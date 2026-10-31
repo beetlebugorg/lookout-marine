@@ -213,6 +213,8 @@ jobs:
           distribution: temurin
           java-version: "17"
       - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
 
       # The versions android/app/build.gradle names.
       - name: Install NDK
