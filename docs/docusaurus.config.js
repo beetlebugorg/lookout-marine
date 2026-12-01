@@ -79,14 +79,8 @@ const config = {
     /** @type {import('@docusaurus/preset-classic').ThemeConfig} */
     ({
       navbar: {
-        // There is no drawn wordmark: the name is set in the UI face at
-        // semibold, with the mark at the cap-height of the text and one space
-        // of clearance. custom.css holds that lockup to the ratio.
-        title: 'Lookout Marine',
-        logo: {
-          alt: '',
-          src: 'lookout-beacon.svg',
-        },
+        // The logo is the kit glyph (beetlebug.css) and the name.
+        title: 'lookout marine',
         items: [
           // The beetlebug project switcher, from the site kit. CSS puts it before the logo.
           {
