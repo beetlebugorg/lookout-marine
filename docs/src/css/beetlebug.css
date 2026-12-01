@@ -211,4 +211,15 @@
 .bb-menu a[aria-current] { box-shadow: inset 2px 0 var(--accent); }
 .bb-menu small { color: var(--text-3); font-size: 12px; }
 
-@media (max-width: 996px) { .navbar__title { font-size: 18px; } .navbar__inner { padding: 0 16px; } }
+.lm-hero__panel { border-radius: 0; box-shadow: none; }
+.lm-hero__title { font-family: var(--head); }
+
+@media (max-width: 996px) {
+  .navbar__inner { padding: 0 16px; }
+  .navbar__items { gap: 8px; }
+  .navbar__toggle { order: -2; margin-right: 0; }
+  .navbar__item.bb-item { gap: 0; padding-right: 0; }
+  .bb-switch summary span, .bb-item .bb-sep { display: none; }
+  .navbar__brand { margin-right: 0; }
+  .navbar__title { font-size: 18px; }
+}
