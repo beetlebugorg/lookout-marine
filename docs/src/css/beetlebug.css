@@ -1,0 +1,214 @@
+/* The beetlebug site kit: fonts and color tokens, as in beetlebug.org/kit/bb.css.
+   The rules after the tokens map Infima to the tokens and flatten the navbar.
+   This file loads after custom.css, so its values win. */
+@font-face { font-family: "Inter"; font-weight: 400 500; font-style: normal; font-display: swap; src: local("Inter"), local("Inter Regular"), url("./fonts/Inter-Regular.ttf") format("truetype"); }
+@font-face { font-family: "Inter"; font-weight: 600 800; font-style: normal; font-display: swap; src: local("Inter Bold"), local("Inter-Bold"), url("./fonts/Inter-Bold.ttf") format("truetype"); }
+@font-face { font-family: "IBM Plex Mono"; font-weight: 400; font-style: normal; font-display: swap; src: local("IBM Plex Mono"), local("IBMPlexMono"), url("./fonts/IBMPlexMono-Regular-Latin1.woff2") format("woff2"); unicode-range: U+0000, U+000D, U+0020-007E, U+00A0-00FF, U+0131, U+0152-0153, U+02C6, U+02DA, U+02DC, U+2013-2014, U+2018-201A, U+201C-201E, U+2020-2022, U+2026, U+2030, U+2039-203A, U+2044, U+2074, U+20AC, U+2122, U+2212, U+FB01-FB02; }
+@font-face { font-family: "IBM Plex Mono"; font-weight: 600 700; font-style: normal; font-display: swap; src: local("IBM Plex Mono Bold"), local("IBMPlexMono-Bold"), url("./fonts/IBMPlexMono-Bold-Latin1.woff2") format("woff2"); unicode-range: U+0000, U+000D, U+0020-007E, U+00A0-00FF, U+0131, U+0152-0153, U+02C6, U+02DA, U+02DC, U+2013-2014, U+2018-201A, U+201C-201E, U+2020-2022, U+2026, U+2030, U+2039-203A, U+2044, U+2074, U+20AC, U+2122, U+2212, U+FB01-FB02; }
+:root {
+  color-scheme: light dark;
+  --accent: #1f3a6e;
+  --accent-strong: #152a52;
+  --accent-soft: #e2e6ee;
+  --accent-ink: #f8f4ea;
+  --sib: #5c574d;
+  --bg: #f8f4ea;
+  --bg-soft: #efe9da;
+  --bg-deep: #e5ddc9;
+  --surface: #fbf8f1;
+  --code-bg: #efe9da;
+  --text: #2a2721;
+  --text-2: #45413a;
+  --text-3: #5c574d;
+  --line: #e2dacb;
+  --line-strong: #cbc1ac;
+  --ink-bar: #2a2721;
+  --ink-bar-text: #f8f4ea;
+  --bar-muted: #a39a86;
+  --warn: #8a4600;
+  --warn-soft: #f6e6c8;
+  --tok-kw: #1f3a6e;
+  --tok-str: #6a4b1c;
+  --tok-var: #45413a;
+  --tok-com: #5c574d;
+  --tok-num: #6a4b1c;
+  --shadow: none;
+  --head: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --sans: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SF Mono", "Cascadia Code", "DejaVu Sans Mono", Menlo, Consolas, monospace;
+  --wrap: 1180px;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --accent: #a9c1ee;
+    --accent-strong: #c9d8f5;
+    --accent-soft: #232d40;
+    --accent-ink: #14161b;
+    --sib: #9d9687;
+    --bg: #1a1915;
+    --bg-soft: #23211b;
+    --bg-deep: #2d2a23;
+    --surface: #1f1d18;
+    --code-bg: #23211b;
+    --text: #e4ddcd;
+    --text-2: #c6bfb0;
+    --text-3: #9d9687;
+    --line: #332f28;
+    --line-strong: #555046;
+    --ink-bar: #2d2a23;
+    --ink-bar-text: #ece6d8;
+    --bar-muted: #6b6558;
+    --warn: #f0b867;
+    --warn-soft: #2e2617;
+    --tok-kw: #a9c1ee;
+    --tok-str: #dcc08e;
+    --tok-var: #c6bfb0;
+    --tok-com: #9d9687;
+    --tok-num: #dcc08e;
+    --shadow: none;
+  }
+}
+:root[data-theme="dark"] {
+    --accent: #a9c1ee;
+    --accent-strong: #c9d8f5;
+    --accent-soft: #232d40;
+    --accent-ink: #14161b;
+    --sib: #9d9687;
+    --bg: #1a1915;
+    --bg-soft: #23211b;
+    --bg-deep: #2d2a23;
+    --surface: #1f1d18;
+    --code-bg: #23211b;
+    --text: #e4ddcd;
+    --text-2: #c6bfb0;
+    --text-3: #9d9687;
+    --line: #332f28;
+    --line-strong: #555046;
+    --ink-bar: #2d2a23;
+    --ink-bar-text: #ece6d8;
+    --bar-muted: #6b6558;
+    --warn: #f0b867;
+    --warn-soft: #2e2617;
+    --tok-kw: #a9c1ee;
+    --tok-str: #dcc08e;
+    --tok-var: #c6bfb0;
+    --tok-com: #9d9687;
+    --tok-num: #dcc08e;
+    --shadow: none;
+}
+
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
+
+/* ── infima ← kit tokens ────────────────────────────────────────────────── */
+
+:root {
+  --ifm-color-primary: var(--accent);
+  --ifm-color-primary-dark: var(--accent-strong);
+  --ifm-color-primary-darker: var(--accent-strong);
+  --ifm-color-primary-darkest: var(--accent-strong);
+  --ifm-color-primary-light: color-mix(in srgb, var(--accent) 80%, var(--bg));
+  --ifm-color-primary-lighter: color-mix(in srgb, var(--accent) 60%, var(--bg));
+  --ifm-color-primary-lightest: var(--accent-soft);
+  --ifm-font-family-base: var(--sans);
+  --ifm-font-family-monospace: var(--mono);
+  --ifm-heading-font-family: var(--head);
+  --ifm-font-color-base: var(--text);
+  --ifm-heading-color: var(--text);
+  --ifm-link-color: var(--accent);
+  --ifm-link-hover-color: var(--accent-strong);
+  --ifm-background-color: var(--bg);
+  --ifm-background-surface-color: var(--surface);
+  --ifm-hr-border-color: var(--line);
+  --ifm-toc-border-color: var(--line);
+  --ifm-table-border-color: var(--line);
+  --ifm-table-stripe-background: var(--bg-soft);
+  --ifm-blockquote-color: var(--text-2);
+  --ifm-blockquote-border-color: var(--line-strong);
+  --ifm-code-background: var(--code-bg);
+  --ifm-pre-background: var(--code-bg);
+  --ifm-pre-color: var(--text);
+  --ifm-menu-color: var(--text);
+  --ifm-menu-color-active: var(--accent);
+  --ifm-menu-color-background-active: var(--bg-soft);
+  --ifm-menu-color-background-hover: var(--bg-soft);
+  --ifm-global-radius: 0;
+  --ifm-global-shadow-lw: none;
+  --ifm-global-shadow-md: none;
+  --ifm-global-shadow-tl: none;
+  --ifm-navbar-height: 60px;
+  --ifm-navbar-background-color: var(--bg);
+  --ifm-navbar-link-color: var(--text-2);
+  --ifm-navbar-link-hover-color: var(--text);
+  --ifm-footer-background-color: var(--bg-soft);
+  --ifm-footer-color: var(--text);
+  --ifm-footer-link-color: var(--text-2);
+  --ifm-footer-title-color: var(--text);
+  --docusaurus-highlighted-code-line-bg: var(--bg-soft);
+  /* The docs pages use these tokens from the app design system. */
+  --chrome-panel: var(--bg);
+  --chrome-surface: var(--surface);
+  --surface-chrome: var(--surface);
+  --text-primary: var(--text);
+  --text-secondary: var(--text-2);
+  --text-link: var(--accent);
+  --border-rule: var(--line);
+  --surface-sunken: var(--bg-soft);
+  --state-selected: var(--bg-soft);
+  --state-flat-hover: var(--bg-soft);
+  --font-ui: var(--sans);
+  --font-mono: var(--mono);
+  /* Square corners and no shadows. */
+  --radius-6: 0;
+  --radius-8: 0;
+  --radius-12: 0;
+  --radius-pill: 0;
+  --shadow-bubble: none;
+  --shadow-bubble-pressed: none;
+  --shadow-panel: none;
+  --shadow-capsule: none;
+  --shadow-viewer: none;
+}
+
+[data-theme='dark'] {
+  --ifm-color-primary: var(--accent);
+  --ifm-color-primary-dark: var(--accent-strong);
+  --ifm-color-primary-darker: var(--accent-strong);
+  --ifm-color-primary-darkest: var(--accent-strong);
+  --ifm-color-primary-light: color-mix(in srgb, var(--accent) 80%, var(--bg));
+  --ifm-color-primary-lighter: color-mix(in srgb, var(--accent) 60%, var(--bg));
+  --ifm-color-primary-lightest: var(--accent-soft);
+  --ifm-background-surface-color: var(--surface);
+  --ifm-footer-background-color: var(--bg-soft);
+}
+
+/* ── navbar: a flat bar with the switcher first ─────────────────────────── */
+
+.navbar { padding: 0; height: var(--ifm-navbar-height); background: var(--bg); border-bottom: 1px solid var(--line-strong); }
+.navbar::before { display: none; }
+.navbar__inner { width: 100%; max-width: var(--wrap); height: 100%; margin: 0 auto; padding: 0 24px; background: none; border-radius: 0; box-shadow: none; }
+.navbar__brand { margin-right: 8px; padding-right: 0; border-right: 0; }
+.navbar__title { font: 700 22px/1 var(--head); }
+.navbar__link { border-radius: 0; font: 600 17px/1 var(--head); font-variant-caps: all-small-caps; letter-spacing: .04em; color: var(--text-2); }
+.navbar__link:hover { background: var(--bg-soft); color: var(--text); }
+.navbar__link--active { background: none; color: var(--text); box-shadow: inset 0 -2px var(--text); font-weight: 600; }
+.navbar__item.bb-item { order: -1; display: flex; align-items: center; gap: 16px; padding: 0 8px 0 0; }
+.bb-item .bb-sep { color: var(--text-3); font-size: 13px; margin-left: -4px; }
+.navbar-sidebar { background: var(--surface); }
+.footer { border-top: 1px solid var(--line-strong); }
+
+/* The project switcher. */
+.bb-switch { position: relative; }
+.bb-switch summary { display: inline-flex; align-items: center; gap: 6px; list-style: none; cursor: pointer; color: var(--text-2); font-size: 13px; font-weight: 600; }
+.bb-switch summary::-webkit-details-marker { display: none; }
+.bb-switch summary::after { content: "\25BE"; color: var(--text-3); font-size: 11px; }
+.bb-switch summary:hover, .bb-switch[open] summary { color: var(--text); }
+.bb-switch summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+.bb-menu { position: absolute; top: calc(100% + 14px); left: -12px; z-index: 60; min-width: 260px; padding: 8px 0; background: var(--surface); border: 1px solid var(--line-strong); border-radius: 0; box-shadow: none; }
+.bb-menu p { margin: 8px 0 0; padding: 4px 16px; color: var(--text-3); font: 600 12px/1.2 var(--head); font-variant-caps: all-small-caps; letter-spacing: .08em; }
+.bb-menu a { display: flex; justify-content: space-between; gap: 16px; align-items: baseline; padding: 6px 16px; color: var(--text); text-decoration: none; font-size: 15px; }
+.bb-menu a:hover { background: var(--bg-soft); color: var(--text); }
+.bb-menu a[aria-current] { box-shadow: inset 2px 0 var(--accent); }
+.bb-menu small { color: var(--text-3); font-size: 12px; }
+
+@media (max-width: 996px) { .navbar__title { font-size: 18px; } .navbar__inner { padding: 0 16px; } }
