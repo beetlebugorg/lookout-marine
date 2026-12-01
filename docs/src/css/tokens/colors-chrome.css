@@ -1,3 +1,4 @@
+/* The chrome colors follow the beetlebug site kit tokens (beetlebug.css). */
 /* Chrome palette — the app's own UI, above the chart.
    Source of truth: windows/ui/MainWindow.xaml, mirrored in
    apple/LookoutMarine/Chrome.swift. Light values are the XAML literals; the
@@ -14,45 +15,45 @@
 
 :root {
   /* base — light appearance */
-  --chrome-ink: #1a1a1a;
-  --chrome-muted: #6b6b6b;
-  --chrome-accent: #1b49c4;
+  --chrome-ink: var(--text);
+  --chrome-muted: var(--text-2);
+  --chrome-accent: var(--accent);
   --chrome-amber: #f59e0b;
   --chrome-overscale: #d83b01;
   --chrome-magenta: #db198c;
-  --chrome-surface: #ffffff;
-  --chrome-panel: #f8f8f8;
-  --chrome-rule: #dddddd;
-  --chrome-edge: rgba(0, 0, 0, 0.2);
-  --chrome-hover-fill: #f2f2f2;
-  --chrome-press-fill: #dedede;
+  --chrome-surface: var(--surface);
+  --chrome-panel: var(--bg);
+  --chrome-rule: var(--line);
+  --chrome-edge: var(--line-strong);
+  --chrome-hover-fill: var(--bg-soft);
+  --chrome-press-fill: var(--bg-deep);
   --chrome-needle: #d42e2e;
 
   /* fills with the XAML alpha baked in */
-  --chrome-panel-95: rgba(248, 248, 248, 0.95);
-  --chrome-panel-90: rgba(248, 248, 248, 0.9);
+  --chrome-panel-95: var(--bg);
+  --chrome-panel-90: var(--bg);
   --chrome-scrim: rgba(0, 0, 0, 0.22);
   --chrome-scrim-heavy: rgba(0, 0, 0, 0.55);
 }
 
 html[data-appearance="dark"],
 html[data-theme="dark"] {
-  --chrome-ink: #d6d2c8;
-  --chrome-muted: #8f8b83;
-  --chrome-accent: #7ea1f5;
+  --chrome-ink: var(--text);
+  --chrome-muted: var(--text-2);
+  --chrome-accent: var(--accent);
   --chrome-amber: #f59e0b;
   --chrome-overscale: #f46a34;
   --chrome-magenta: #db198c;
-  --chrome-surface: #16181c;
-  --chrome-panel: #1e2126;
-  --chrome-rule: #3a3d42;
-  --chrome-edge: rgba(255, 255, 255, 0.28);
-  --chrome-hover-fill: #2a2d32;
-  --chrome-press-fill: #373b3f;
+  --chrome-surface: var(--surface);
+  --chrome-panel: var(--bg);
+  --chrome-rule: var(--line);
+  --chrome-edge: var(--line-strong);
+  --chrome-hover-fill: var(--bg-soft);
+  --chrome-press-fill: var(--bg-deep);
   --chrome-needle: #d42e2e;
 
-  --chrome-panel-95: rgba(30, 33, 38, 0.95);
-  --chrome-panel-90: rgba(30, 33, 38, 0.9);
+  --chrome-panel-95: var(--bg);
+  --chrome-panel-90: var(--bg);
 }
 
 /* The Android shell's Material scheme. Marine blues instead of Material's

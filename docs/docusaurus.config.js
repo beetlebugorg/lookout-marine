@@ -40,6 +40,8 @@ const config = {
     // lights baked in. Add it back when the regenerated ladder lands.
   ],
 
+  clientModules: ['./src/clientModules/bb-switch.js'],
+
   onBrokenLinks: 'warn',
 
   markdown: {
@@ -65,10 +67,9 @@ const config = {
         },
         blog: false,
         theme: {
-          // One entry only. custom.css @imports the token files itself, so a
-          // token edit reaches the dev server on save — a config change does
-          // not, it needs a restart.
-          customCss: './src/css/custom.css',
+          // custom.css @imports the token files itself. beetlebug.css loads
+          // after it and holds the site kit look.
+          customCss: ['./src/css/custom.css', './src/css/beetlebug.css'],
         },
       }),
     ],
@@ -78,15 +79,16 @@ const config = {
     /** @type {import('@docusaurus/preset-classic').ThemeConfig} */
     ({
       navbar: {
-        // There is no drawn wordmark: the name is set in the UI face at
-        // semibold, with the mark at the cap-height of the text and one space
-        // of clearance. custom.css holds that lockup to the ratio.
-        title: 'Lookout Marine',
-        logo: {
-          alt: '',
-          src: 'lookout-beacon.svg',
-        },
+        // The logo is the kit glyph (beetlebug.css) and the name.
+        title: 'lookout marine',
         items: [
+          // The beetlebug project switcher, from the site kit. CSS puts it before the logo.
+          {
+            type: 'html',
+            position: 'left',
+            className: 'bb-item',
+            value: '<details class="bb-switch"><summary aria-label="beetlebug projects"><svg width="18" height="18" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M11 6.5 8.5 3.5M21 6.5l2.5-3"/><circle cx="16" cy="9" r="4"/><path d="M16 13c-5.5 0-8.5 4-8.5 8.5S11 29 16 29s8.5-3 8.5-7.5S21.5 13 16 13Z"/><path d="M16 13v16"/><path d="M7.5 18 4 16.5M7.6 23.5 4 25M24.5 18l3.5-1.5M24.4 23.5 28 25"/></svg><span>beetlebug</span><span class="bb-caret">▾</span></summary><div class="bb-menu"><a class="bb-home" href="https://beetlebug.org/"><span class="bb-glyph"><svg width="16" height="16" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M11 6.5 8.5 3.5M21 6.5l2.5-3"/><circle cx="16" cy="9" r="4"/><path d="M16 13c-5.5 0-8.5 4-8.5 8.5S11 29 16 29s8.5-3 8.5-7.5S21.5 13 16 13Z"/><path d="M16 13v16"/><path d="M7.5 18 4 16.5M7.6 23.5 4 25M24.5 18l3.5-1.5M24.4 23.5 28 25"/></svg></span><span class="bb-name">beetlebug.org</span><small>All projects and builds</small></a><p>Toolkit</p><a href="https://beetlebug.org/ztcl/"><span class="bb-glyph">tcl</span><span class="bb-name">ztcl</span><small>Tcl in Zig</small></a><a href="https://beetlebug.org/ztk/"><span class="bb-glyph">tk</span><span class="bb-name">ztk</span><small>Tk in Zig</small></a><p>Printing</p><a href="https://zslice.beetlebug.org/docs.html"><span class="bb-glyph">zs</span><span class="bb-name">zslice</span><small>FDM slicer in Zig</small></a><a href="https://beetlebug.org/printdeck/"><span class="bb-glyph">pd</span><span class="bb-name">printdeck</span><small>Klipper touch deck</small></a><a href="https://printdeck.beetlebug.org/"><span class="bb-glyph">pd</span><span class="bb-name">printdeck cloud</span><small>Prints from anywhere</small></a><p>Marine</p><a href="https://beetlebug.org/lookout-marine/" aria-current="page"><span class="bb-glyph">lm</span><span class="bb-name">lookout marine</span><small>ENC chartplotter</small></a></div></details><span class="bb-sep">/</span>',
+          },
           // The guide switch. activeBaseRegex lights whichever guide is being
           // read, so the capsule always states which of the two you are in.
           // (activeBasePath is the usual way to say this, but it throws during
