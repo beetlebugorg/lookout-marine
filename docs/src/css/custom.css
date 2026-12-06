@@ -14,11 +14,12 @@
  * The token files in ./tokens/ are the design system, carried over as-is. This
  * file is the only mapping layer: it points Docusaurus's infima variables at
  * those tokens and adds the few pieces of chrome the docs have that the app
- * does not — the guide capsule and the landing page.
+ * does not: the landing page. The header is the beetlebug site kit
+ * (src/theme/Navbar/, bb-site.css).
  *
  * The organising rule is the app's own: the chart is the ground, and every
  * piece of chrome is a small opaque object floating on it. So the page clears
- * to NODTA, and the article, the rail and the capsule are opaque panels.
+ * to NODTA, and the article and the rail are opaque panels.
  *
  * Dark mode is the design system's [data-appearance="dark"] arm, which the
  * token files also key to [data-theme="dark"] for Docusaurus.
@@ -51,8 +52,7 @@
   /* Infima's own page ground, not the chart's. The chart ground is the
      LANDING's idea, not the whole site's: a reference page is read for minutes
      at a time and wants a neutral sheet behind the type, not #93aebb. Named
-     rather than left at Infima's `transparent`, because the capsule strip
-     clears to this and a transparent strip masks nothing. --chrome-panel is the
+     rather than left at Infima's `transparent`. --chrome-panel is the
      system's near-white (and its near-black by night): neutral, untinted, and
      one step off the article's --chrome-surface, so the article still reads as
      a panel sitting on a ground rather than dissolving into it. */
@@ -82,22 +82,6 @@
   --ifm-global-shadow-lw: var(--shadow-bubble);
   --ifm-global-shadow-md: var(--shadow-capsule);
   --ifm-global-shadow-tl: var(--shadow-panel);
-
-  /* The capsule is 44px tall and clears the window edge by the chrome margin,
-     top and bottom: 76px, the zone the capsule itself occupies. */
-  --lm-capsule-zone: calc(var(--chrome-capsule-h) + var(--chrome-margin) * 2);
-  /* Below it, the distance over which the scrim lets go of the page — see the
-     capsule section. Content must not start inside it, or a heading would sit
-     permanently half-faded at the top of the page. */
-  --lm-scrim-fade: var(--space-11);
-  /* So the header reserves both. This one number is what Docusaurus offsets the
-     article, the sidebar, the page rail and every anchor jump by, which is why
-     the dissolve is part of it rather than something added afterwards. */
-  --ifm-navbar-height: calc(var(--lm-capsule-zone) + var(--lm-scrim-fade));
-  --ifm-navbar-background-color: transparent;
-  --ifm-navbar-shadow: none;
-  --ifm-navbar-link-color: var(--text-primary);
-  --ifm-navbar-link-hover-color: var(--text-primary);
 
   --ifm-footer-background-color: var(--chrome-panel);
   --ifm-footer-color: var(--text-primary);
@@ -171,132 +155,6 @@
 .lm-num {
   font-variant-numeric: tabular-nums lining-nums;
   font-feature-settings: var(--num-tabular);
-}
-
-/* ── the guide capsule (nav) ────────────────────────────────────────────── */
-
-/* The navbar is not a bar. It is the app's readout capsule: one opaque object,
-   holding the switch between the two guides.
-   On a documentation route it behaves like any docs header and nothing more:
-   Docusaurus's own sticky header, in the flow, its --ifm-navbar-height reserved
-   ahead of the content, which is the same height the sidebar and the page rail
-   offset themselves by. No absolute positioning, no negative margins, no
-   z-index of ours — those belong to the landing, where the capsule floats on
-   the hero, and they are scoped to it there.
-   The strip itself is transparent. What softens the scroll edge is the scrim
-   below, not a slab of colour. */
-.navbar {
-  padding: var(--chrome-margin) var(--chrome-margin) 0;
-  background: transparent;
-  box-shadow: none;
-  height: var(--ifm-navbar-height);
-}
-
-/* The scrim. A sticky header that carries an opaque band guillotines every line
-   of type that reaches it; one that carries nothing lets the type run into the
-   capsule. This is the third thing: the page's own ground, at full strength
-   across the capsule's zone and let go of over the --lm-scrim-fade below it, so
-   a line dissolves as it rises instead of being cut.
-   It fills the header box exactly, and the header box reserves both parts, so
-   nothing is ever parked inside the dissolve.
-   It is a child of the strip, so it inherits the strip's stickiness, and it
-   takes --ifm-background-color, so it is the right colour in either scheme
-   without being named twice. z-index -1 puts it under the capsule and still
-   above the article, because the strip is its own stacking context. */
-.navbar::before {
-  content: '';
-  position: absolute;
-  z-index: -1;
-  top: 0;
-  right: 0;
-  left: 0;
-  height: var(--ifm-navbar-height);
-  pointer-events: none;
-  background: linear-gradient(
-    to bottom,
-    var(--ifm-background-color) 0,
-    var(--ifm-background-color) var(--lm-capsule-zone),
-    transparent var(--ifm-navbar-height)
-  );
-}
-
-.navbar__inner {
-  width: fit-content;
-  max-width: 100%;
-  height: var(--chrome-capsule-h);
-  margin: 0 auto;
-  padding: 0 var(--space-3) 0 var(--space-8);
-  gap: var(--space-1);
-  background: var(--surface-chrome);
-  border-radius: var(--radius-pill);
-  box-shadow: var(--shadow-capsule);
-}
-
-.navbar__items {
-  gap: var(--space-1);
-}
-
-.navbar__brand {
-  margin-right: var(--space-4);
-  padding-right: var(--space-7);
-  border-right: var(--hairline) solid var(--border-rule);
-}
-
-.navbar__title {
-  font-weight: var(--weight-semibold);
-  font-size: var(--text-14);
-  color: var(--text-primary);
-  white-space: nowrap;
-}
-
-/* The lockup. No drawn wordmark exists, so the name is the UI face at semibold
-   and the mark is held to the cap height of that text — 0.72em in the system
-   faces — with one space of clearance beside it. */
-.navbar__logo {
-  height: 0.72em;
-  width: auto;
-  margin-right: 0.25em;
-  font-size: var(--text-14);
-  /* flex, so the img is a flex item and cannot pick up the inline baseline gap
-     that was pushing the mark a third of its height below the cap line. */
-  display: flex;
-  align-items: center;
-  align-self: center;
-}
-
-.navbar__logo img {
-  display: block;
-  height: 100%;
-  width: auto;
-}
-
-.navbar__link {
-  padding: var(--space-4) var(--space-6);
-  border-radius: 16px;
-  font-size: var(--text-14);
-  font-weight: var(--weight-medium);
-  white-space: nowrap;
-}
-
-.navbar__link:hover {
-  background: var(--state-flat-hover);
-  text-decoration: none;
-}
-
-/* The guide you are reading is the selected segment, exactly as a selected
-   control reads in the app's chrome. */
-.navbar__link--active {
-  background: var(--state-selected);
-  color: var(--text-link);
-  font-weight: var(--weight-semibold);
-}
-
-.navbar__toggle {
-  color: var(--text-primary);
-}
-
-.navbar-sidebar {
-  background: var(--surface-chrome);
 }
 
 /* ── the footer ─────────────────────────────────────────────────────────── */
@@ -659,26 +517,6 @@ body:has(.lm-landing) [class*="docMainContainer"] > .container {
   box-shadow: 0 none;
 }
 
-/* On the landing the ground is the ramp itself, so the capsule floats on the
-   hero — option 1a — instead of sitting in a header strip. It is absolute
-   rather than sticky so it belongs to the hero and scrolls away with it, which
-   is also what stops hero copy sliding visibly behind it. This is the ONLY
-   route that moves the capsule out of the flow. */
-body:has(.lm-landing) .navbar {
-  position: absolute;
-  width: 100%;
-  /* The hero is positioned and comes later in the DOM, so without this the
-     ramp paints over the capsule. */
-  z-index: 200;
-}
-
-/* And no scrim: the ground here is the ramp, so a wash of page colour across
-   the top of it would be a band of the wrong thing over the chart. The capsule
-   scrolls away instead, which is the same problem solved by not having it. */
-body:has(.lm-landing) .navbar::before {
-  content: none;
-}
-
 .lm-landing {
   --lm-landing-pad: clamp(var(--space-10), 5vw, 64px);
 }
@@ -687,8 +525,6 @@ body:has(.lm-landing) .navbar::before {
    the full width of the viewport. The height is FIXED, not fluid — the band
    proportions are a composition at this size, and letting it grow with the
    viewport turns the ladder into page-scale slabs. */
-/* No negative margin: the landing's navbar is absolute, so it already takes no
-   space in the flow and the ramp starts at the top of the page on its own. */
 .lm-hero {
   position: relative;
   height: 560px;
@@ -725,8 +561,8 @@ body:has(.lm-landing) .navbar::before {
 .lm-hero__panel {
   position: absolute;
   left: var(--lm-landing-pad);
-  /* 76px down, as the canvas sets its copy — the panel reads as sitting high on
-     the ramp, with the capsule just clear above it. */
+  /* 76px down, as the canvas sets its copy: the panel reads as sitting high on
+     the ramp. */
   top: 76px;
   width: min(600px, calc(100% - var(--lm-landing-pad) * 2));
   padding: var(--space-11) 30px var(--space-10);
@@ -984,27 +820,15 @@ body:has(.lm-landing) .navbar::before {
 
 /* ── narrow ─────────────────────────────────────────────────────────────── */
 
-/* At 390px the rail is already a bubble (Docusaurus's own toggle) and the
-   capsule survives: it loses the guide links to the drawer but keeps the mark
-   and the wordmark. The ladder takes the narrow column better than a
-   screenshot hero would. */
+/* At 390px the rail is already a bubble (Docusaurus's own toggle). The ladder
+   takes the narrow column better than a screenshot hero would. */
 @media (max-width: 996px) {
-  /* The guide links move into the drawer at this width, so the rule that
-     separated them from the wordmark would divide the capsule from nothing. */
-  .navbar__brand {
-    margin-right: 0;
-    padding-right: 0;
-    border-right: none;
-  }
-
   /* The panel cannot float inside a fixed hero on a narrow screen — it is
      taller than the hero. The hero grows to the panel instead, and the bands
      (absolute, inset 0) fill whatever height that comes to. */
-  /* The capsule's own zone, not the header height: the landing has no scrim, so
-     it does not owe the dissolve any room. */
   .lm-hero {
     height: auto;
-    padding: calc(var(--lm-capsule-zone) + var(--space-6)) var(--space-8) var(--space-10);
+    padding: var(--space-10) var(--space-8);
   }
 
   /* relative, not static: the bands are absolute and would otherwise paint
