@@ -869,3 +869,84 @@ body:has(.lm-landing) [class*="docMainContainer"] > .container {
     justify-content: center;
   }
 }
+
+/* The sizes of the site kit (bb.css): the frame, the text column, and the
+   type scale are the same on each beetlebug site. The frame has a max
+   width and side gutters. The docs menu is inside the frame, with its text
+   at the left edge of the frame. */
+html:root {
+  --ifm-font-size-base: var(--fs-body);
+  --ifm-line-height-base: var(--lh-body);
+  --ifm-heading-line-height: var(--lh-head);
+  --ifm-h1-font-size: var(--fs-h1);
+  --ifm-h2-font-size: var(--fs-h2);
+  --ifm-h3-font-size: var(--fs-h3);
+  --doc-sidebar-width: 220px;
+}
+html .markdown h1:first-child { --ifm-h1-font-size: var(--fs-h1); }
+html .markdown > h2 { --ifm-h2-font-size: var(--fs-h2); }
+html .markdown > h3 { --ifm-h3-font-size: var(--fs-h3); }
+.main-wrapper {
+  width: 100%;
+  max-width: var(--wrap);
+  margin: 0 auto;
+  padding: 0 var(--gutter);
+}
+.theme-doc-markdown { max-width: var(--measure); }
+@media (min-width: 997px) {
+  /* The menu and its links have 22 px of padding: the menu starts 22 px into the
+     gutter, and the main column takes the rest of the frame. */
+  .theme-doc-sidebar-container { margin-left: -22px; }
+  [class*="docMainContainer"] { max-width: none; }
+  /* The text column has the measure. The table of contents takes the rest. */
+  .row > .col[class*="docItemCol"] {
+    flex: 0 1 calc(var(--measure) + 2 * var(--ifm-spacing-horizontal));
+    max-width: none !important;
+    min-width: 0;
+  }
+  .row > [class*="docItemCol"] + .col { flex: 1 0 180px; max-width: none; }
+}
+@media (max-width: 996px) {
+  /* The frame has the gutters: the page column has none of its own. */
+  .main-wrapper .container { padding-left: 0; padding-right: 0; }
+}
+
+/* The article panel of this site with the sizes of the kit. The text in
+   the panel has the measure. The panel has the gutter as its side padding.
+   On a narrow screen the panel goes to the edges of the screen, so that
+   its text is at the edge of the frame. */
+html .markdown h1:first-child { font-size: var(--fs-h1); }
+.theme-doc-markdown {
+  max-width: calc(var(--measure) + 2 * var(--gutter) + 2 * var(--hairline));
+  padding-left: var(--gutter);
+  padding-right: var(--gutter);
+}
+@media (min-width: 997px) {
+  .row > .col[class*="docItemCol"] {
+    flex-basis: calc(var(--measure) + 2 * var(--gutter) + 2 * var(--hairline) + 2 * var(--ifm-spacing-horizontal));
+  }
+  .row > [class*="docItemCol"] + .col { flex-basis: 170px; }
+}
+@media (max-width: 996px) {
+  .theme-doc-markdown {
+    max-width: none;
+    margin-left: calc(-1 * var(--gutter));
+    margin-right: calc(-1 * var(--gutter));
+    padding-left: var(--gutter);
+    padding-right: var(--gutter);
+    border-left: 0;
+    border-right: 0;
+    border-radius: 0;
+  }
+}
+
+/* The landing goes to the edges of the screen. Its text starts at the left
+   edge of the frame. */
+.main-wrapper:has(.lm-landing),
+.main-wrapper:has(.lm-landing) .theme-doc-markdown { max-width: none; padding: 0; margin: 0; }
+.lm-landing {
+  --lm-landing-pad: max(var(--gutter), calc((100% - var(--wrap)) / 2 + var(--gutter)));
+}
+@media (max-width: 996px) {
+  .lm-hero { padding-left: var(--gutter); padding-right: var(--gutter); }
+}
