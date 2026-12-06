@@ -2,7 +2,8 @@
 // its links (at most five; bb-keep stays on a phone), and the close sites.
 // "active" is a pattern of the path that marks a link as the current one.
 export default {
-  here: 'https://beetlebug.org/lookout-marine/',
+  // The line of this site in beetlebug.org/kit/menu.html.
+  menu: {url: 'https://beetlebug.org/lookout-marine/', glyph: 'lm', name: 'lookout marine', note: 'ENC chartplotter'},
   glyph: 'lm',
   name: 'lookout marine',
   links: [

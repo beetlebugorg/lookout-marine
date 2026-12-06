@@ -53,7 +53,7 @@ export default function Navbar() {
     <div className={clsx('navbar', 'navbar--fixed-top', 'bb-navbar', mobileSidebar.shown && 'navbar-sidebar--show')}>
       <header className="bb-top">
         <div className="bb-wrap">
-          <details className="bb-switch" dangerouslySetInnerHTML={{__html: kitSwitch(site.here)}} />
+          <details className="bb-switch" dangerouslySetInnerHTML={{__html: kitSwitch(site.menu)}} />
           <span className="bb-sep">/</span>
           <a className="bb-logo" href={home}><span className="bb-glyph">{site.glyph}</span><span className="bb-logo-name">{site.name}</span></a>
           <nav className="bb-links" aria-label="Site">
