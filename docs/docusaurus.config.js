@@ -25,6 +25,8 @@ const config = {
   headTags: [
     // bb-head.html of the kit: the theme choice before the first paint.
     {tagName: 'script', attributes: {}, innerHTML: 'try{var t=localStorage.getItem("beetlebug-theme");if(t=="light"||t=="dark")document.documentElement.dataset.theme=t}catch(e){}'},
+    // menu.js of the kit puts the project menu of beetlebug.org/kit/menu.html in the header.
+    {tagName: 'script', attributes: {src: 'https://beetlebug.org/kit/menu.js', defer: true}},
     // Docusaurus reads its own key "theme" before the first paint. It
     // takes the choice of the kit, which may come from another site.
     {
