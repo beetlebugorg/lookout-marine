@@ -1078,9 +1078,3 @@ body:has(.lm-landing) main.prose > :not(.lm-landing):not(.lm-tail) { display: no
 .lm-landing .lm-hero__title { margin: 0; }
 .prose .lm-landing h2 { counter-increment: none; border-bottom: 0; padding: 0; }
 .prose .lm-landing h2::before { content: none; }
-/* The name of the site and the four links of the header stay on one line. */
-.top .wrap { gap: 16px; }
-.top .logo, .top .toplinks a { white-space: nowrap; }
-.top form.search input { width: 11em; }
-.top .bb-switch, .top .bb-switch svg { flex-shrink: 0; }
-@media (max-width: 640px) { .top .toplinks a:not(:first-child) { display: none; } }
