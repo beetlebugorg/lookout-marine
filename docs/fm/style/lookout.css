@@ -1,0 +1,1086 @@
+/* The design system of Lookout Marine (docs/fm/style/lookout.css): the tokens
+   of src/css/tokens/ of the old site, and the parts of its style sheet
+   that the pages use: the numbers, the annotated screenshots, and the
+   landing. A dark block of a token file also applies to the dark scheme
+   of the system when the reader chose no theme. */
+
+
+/* src/css/tokens/colors-chart.css */
+/* S-52 chart colours — the depth ramp and every other charted colour.
+
+   GENERATED, NOT AUTHORED. Verbatim from the chart engine's colour tables:
+     zig-pkg/tile57-<version-hash>/bindings/wasm/assets/colortables.json
+   The design system's rule is that a chart colour is never hand-tuned, so if a
+   value here disagrees with a mockup, this file wins. Regenerate rather than edit.
+
+   Day sits on :root. Dusk and night are selected by [data-chart-scheme], which
+   the docs theme couples to the reader's light/dark choice — see custom.css. */
+
+:root {
+  /* day */
+  --chart-adinf: #a5a527;
+  --chart-aplrt: #e38039;
+  --chart-arpat: #2da879;
+  --chart-bkaj1: #0e1315;
+  --chart-bkaj2: #1c2327;
+  --chart-chblk: #000000;
+  --chart-chbrn: #a19653;
+  --chart-chcor: #e38039;
+  --chart-chgrd: #4c5b63;
+  --chart-chgrf: #768c97;
+  --chart-chgrn: #52e83b;
+  --chart-chmgd: #c045d1;
+  --chart-chmgf: #cba9f9;
+  --chart-chred: #ea5471;
+  --chart-chwht: #c9edff;
+  --chart-chylw: #e1e139;
+  --chart-cstln: #4c5b63;
+  --chart-cursr: #e38039;
+  --chart-depcn: #768c97;
+  --chart-depdw: #c9edff;
+  --chart-depit: #58af9c;
+  --chart-depmd: #a7d9fb;
+  --chart-depms: #82caff;
+  --chart-depsc: #4c5b63;
+  --chart-depvs: #61b7ff;
+  --chart-dnghl: #ea5471;
+  --chart-isdng: #c045d1;
+  --chart-landa: #bfbe8f;
+  --chart-landf: #8d642e;
+  --chart-litgn: #52e83b;
+  --chart-litrd: #ea5471;
+  --chart-lityw: #e1e139;
+  --chart-marbl: #0080ff;
+  --chart-marcy: #008f84;
+  --chart-marmg: #c64da6;
+  --chart-marwh: #717f77;
+  --chart-ninfo: #e38039;
+  --chart-nodta: #93aebb;
+  --chart-outll: #8d642e;
+  --chart-outlw: #000000;
+  --chart-plrte: #d63f24;
+  --chart-pstrk: #000000;
+  --chart-radhi: #52e83b;
+  --chart-radlo: #2f8e20;
+  --chart-res01: #768c97;
+  --chart-res02: #768c97;
+  --chart-res03: #768c97;
+  --chart-resbl: #2e7bff;
+  --chart-resgr: #768c97;
+  --chart-sclbr: #e38039;
+  --chart-ships: #000000;
+  --chart-sndg1: #768c97;
+  --chart-sndg2: #000000;
+  --chart-sytrk: #768c97;
+  --chart-trfcd: #c045d1;
+  --chart-trfcf: #cba9f9;
+  --chart-uiafd: #61b7ff;
+  --chart-uiaff: #bfbe8f;
+  --chart-uibck: #c9edff;
+  --chart-uibdr: #4c5b63;
+  --chart-uinfb: #2e7bff;
+  --chart-uinfd: #000000;
+  --chart-uinff: #4c5b63;
+  --chart-uinfg: #52e83b;
+  --chart-uinfm: #c045d1;
+  --chart-uinfo: #e38039;
+  --chart-uinfr: #ea5471;
+}
+
+/* BUILT-CSS SAFETY: each selector below is qualified with `html` so it outranks
+   :root on specificity. The minifier merges all :root blocks and emits them
+   after these, which would otherwise let the light values win in dark mode. */
+
+/* The docs pair a dark reader with the DUSK ramp, not night: night's four
+   deepest bands differ by a few units of RGB, so the ladder stops reading as a
+   ladder. Night stays available by asking for it — the block below wins by
+   coming later. This pairing is the docs' own; the token files do not say which
+   chart scheme a dark appearance takes. */
+html[data-chart-scheme="dusk"],
+html[data-theme="dark"]  {
+  /* dusk */
+  --chart-adinf: #646514;
+  --chart-aplrt: #86491e;
+  --chart-arpat: #21825c;
+  --chart-bkaj1: #000000;
+  --chart-bkaj2: #101518;
+  --chart-chblk: #6b7f89;
+  --chart-chbrn: #57502a;
+  --chart-chcor: #86491e;
+  --chart-chgrd: #6b7f89;
+  --chart-chgrf: #4c5b63;
+  --chart-chgrn: #2f8e20;
+  --chart-chmgd: #826ca1;
+  --chart-chmgf: #772782;
+  --chart-chred: #9b3549;
+  --chart-chwht: #8ca6b3;
+  --chart-chylw: #8b8b1f;
+  --chart-cstln: #6b7f89;
+  --chart-cursr: #86491e;
+  --chart-depcn: #4c5b63;
+  --chart-depdw: #000000;
+  --chart-depit: #234c44;
+  --chart-depmd: #0f1b21;
+  --chart-depms: #1d3246;
+  --chart-depsc: #6b7f89;
+  --chart-depvs: #1e4165;
+  --chart-dnghl: #9b3549;
+  --chart-isdng: #826ca1;
+  --chart-landa: #40402e;
+  --chart-landf: #7f5a29;
+  --chart-litgn: #2f8e20;
+  --chart-litrd: #9b3549;
+  --chart-lityw: #8b8b1f;
+  --chart-marbl: #0077f3;
+  --chart-marcy: #00857a;
+  --chart-marmg: #b8479a;
+  --chart-marwh: #69766e;
+  --chart-ninfo: #86491e;
+  --chart-nodta: #404d53;
+  --chart-outll: #40402e;
+  --chart-outlw: #000000;
+  --chart-plrte: #952916;
+  --chart-pstrk: #8ca6b3;
+  --chart-radhi: #2f8e20;
+  --chart-radlo: #195710;
+  --chart-res01: #4c5b63;
+  --chart-res02: #4c5b63;
+  --chart-res03: #4c5b63;
+  --chart-resbl: #1d55b4;
+  --chart-resgr: #6b7f89;
+  --chart-sclbr: #86491e;
+  --chart-ships: #8ca6b3;
+  --chart-sndg1: #4c5b63;
+  --chart-sndg2: #8ca6b3;
+  --chart-sytrk: #4c5b63;
+  --chart-trfcd: #826ca1;
+  --chart-trfcf: #772782;
+  --chart-uiafd: #1e4165;
+  --chart-uiaff: #7f5a29;
+  --chart-uibck: #000000;
+  --chart-uibdr: #6b7f89;
+  --chart-uinfb: #1d55b4;
+  --chart-uinfd: #8ca6b3;
+  --chart-uinff: #6b7f89;
+  --chart-uinfg: #2f8e20;
+  --chart-uinfm: #826ca1;
+  --chart-uinfo: #86491e;
+  --chart-uinfr: #9b3549;
+}
+@media (prefers-color-scheme: dark) {
+html:not([data-theme="light"])  {
+  /* dusk */
+  --chart-adinf: #646514;
+  --chart-aplrt: #86491e;
+  --chart-arpat: #21825c;
+  --chart-bkaj1: #000000;
+  --chart-bkaj2: #101518;
+  --chart-chblk: #6b7f89;
+  --chart-chbrn: #57502a;
+  --chart-chcor: #86491e;
+  --chart-chgrd: #6b7f89;
+  --chart-chgrf: #4c5b63;
+  --chart-chgrn: #2f8e20;
+  --chart-chmgd: #826ca1;
+  --chart-chmgf: #772782;
+  --chart-chred: #9b3549;
+  --chart-chwht: #8ca6b3;
+  --chart-chylw: #8b8b1f;
+  --chart-cstln: #6b7f89;
+  --chart-cursr: #86491e;
+  --chart-depcn: #4c5b63;
+  --chart-depdw: #000000;
+  --chart-depit: #234c44;
+  --chart-depmd: #0f1b21;
+  --chart-depms: #1d3246;
+  --chart-depsc: #6b7f89;
+  --chart-depvs: #1e4165;
+  --chart-dnghl: #9b3549;
+  --chart-isdng: #826ca1;
+  --chart-landa: #40402e;
+  --chart-landf: #7f5a29;
+  --chart-litgn: #2f8e20;
+  --chart-litrd: #9b3549;
+  --chart-lityw: #8b8b1f;
+  --chart-marbl: #0077f3;
+  --chart-marcy: #00857a;
+  --chart-marmg: #b8479a;
+  --chart-marwh: #69766e;
+  --chart-ninfo: #86491e;
+  --chart-nodta: #404d53;
+  --chart-outll: #40402e;
+  --chart-outlw: #000000;
+  --chart-plrte: #952916;
+  --chart-pstrk: #8ca6b3;
+  --chart-radhi: #2f8e20;
+  --chart-radlo: #195710;
+  --chart-res01: #4c5b63;
+  --chart-res02: #4c5b63;
+  --chart-res03: #4c5b63;
+  --chart-resbl: #1d55b4;
+  --chart-resgr: #6b7f89;
+  --chart-sclbr: #86491e;
+  --chart-ships: #8ca6b3;
+  --chart-sndg1: #4c5b63;
+  --chart-sndg2: #8ca6b3;
+  --chart-sytrk: #4c5b63;
+  --chart-trfcd: #826ca1;
+  --chart-trfcf: #772782;
+  --chart-uiafd: #1e4165;
+  --chart-uiaff: #7f5a29;
+  --chart-uibck: #000000;
+  --chart-uibdr: #6b7f89;
+  --chart-uinfb: #1d55b4;
+  --chart-uinfd: #8ca6b3;
+  --chart-uinff: #6b7f89;
+  --chart-uinfg: #2f8e20;
+  --chart-uinfm: #826ca1;
+  --chart-uinfo: #86491e;
+  --chart-uinfr: #9b3549;
+}
+}
+
+html[data-chart-scheme="night"] {
+  /* night */
+  --chart-adinf: #222203;
+  --chart-aplrt: #301705;
+  --chart-arpat: #052a1b;
+  --chart-bkaj1: #000000;
+  --chart-bkaj2: #020304;
+  --chart-chblk: #252d31;
+  --chart-chbrn: #211e0c;
+  --chart-chcor: #301705;
+  --chart-chgrd: #252d31;
+  --chart-chgrf: #181e21;
+  --chart-chgrn: #0c3406;
+  --chart-chmgd: #411247;
+  --chart-chmgf: #411247;
+  --chart-chred: #390e16;
+  --chart-chwht: #364147;
+  --chart-chylw: #323206;
+  --chart-cstln: #252d31;
+  --chart-cursr: #301705;
+  --chart-depcn: #181e21;
+  --chart-depdw: #000000;
+  --chart-depit: #0b201c;
+  --chart-depmd: #03070a;
+  --chart-depms: #050e16;
+  --chart-depsc: #252d31;
+  --chart-depvs: #071727;
+  --chart-dnghl: #390e16;
+  --chart-isdng: #411247;
+  --chart-landa: #17160e;
+  --chart-landf: #2f1f0a;
+  --chart-litgn: #0c3406;
+  --chart-litrd: #390e16;
+  --chart-lityw: #323206;
+  --chart-marbl: #002655;
+  --chart-marcy: #002b27;
+  --chart-marmg: #3f1333;
+  --chart-marwh: #202522;
+  --chart-ninfo: #301705;
+  --chart-nodta: #171e21;
+  --chart-outll: #17160e;
+  --chart-outlw: #000000;
+  --chart-plrte: #330803;
+  --chart-pstrk: #364147;
+  --chart-radhi: #0c3406;
+  --chart-radlo: #041b02;
+  --chart-res01: #181e21;
+  --chart-res02: #181e21;
+  --chart-res03: #181e21;
+  --chart-resbl: #051b44;
+  --chart-resgr: #181e21;
+  --chart-sclbr: #301705;
+  --chart-ships: #364147;
+  --chart-sndg1: #181e21;
+  --chart-sndg2: #364147;
+  --chart-sytrk: #181e21;
+  --chart-trfcd: #411247;
+  --chart-trfcf: #411247;
+  --chart-uiafd: #071727;
+  --chart-uiaff: #442e12;
+  --chart-uibck: #000000;
+  --chart-uibdr: #252d31;
+  --chart-uinfb: #051b44;
+  --chart-uinfd: #364147;
+  --chart-uinff: #252d31;
+  --chart-uinfg: #0c3406;
+  --chart-uinfm: #411247;
+  --chart-uinfo: #301705;
+  --chart-uinfr: #390e16;
+}
+
+
+/* src/css/tokens/colors-chrome.css */
+/* The chrome colors follow the beetlebug site kit tokens (beetlebug.css). */
+/* Chrome palette — the app's own UI, above the chart.
+   Source of truth: windows/ui/MainWindow.xaml, mirrored in
+   apple/LookoutMarine/Chrome.swift. Light values are the XAML literals; the
+   dark twins are the Chrome.swift dyn() dark arms.
+
+   The chrome is OPAQUE. It never uses a system material, because a material
+   takes its colour from the chart below it and differs on every platform. */
+/* ADAPTED FOR DOCUSAURUS: the dark selector below is the design system's
+   [data-appearance="dark"] widened to also match [data-theme="dark"], which is
+   what Docusaurus stamps on <html>. Every value is verbatim from the system.
+   Both are qualified with `html` so they outrank the merged :root the minifier
+   emits after them. */
+
+
+:root {
+  /* base — light appearance */
+  --chrome-ink: var(--text);
+  --chrome-muted: var(--text-2);
+  --chrome-accent: var(--accent);
+  --chrome-amber: #f59e0b;
+  --chrome-overscale: #d83b01;
+  --chrome-magenta: #db198c;
+  --chrome-surface: var(--surface);
+  --chrome-panel: var(--bg);
+  --chrome-rule: var(--line);
+  --chrome-edge: var(--line-strong);
+  --chrome-hover-fill: var(--bg-soft);
+  --chrome-press-fill: var(--bg-deep);
+  --chrome-needle: #d42e2e;
+
+  /* fills with the XAML alpha baked in */
+  --chrome-panel-95: var(--bg);
+  --chrome-panel-90: var(--bg);
+  --chrome-scrim: rgba(0, 0, 0, 0.22);
+  --chrome-scrim-heavy: rgba(0, 0, 0, 0.55);
+}
+
+html[data-appearance="dark"],
+html[data-theme="dark"]  {
+  --chrome-ink: var(--text);
+  --chrome-muted: var(--text-2);
+  --chrome-accent: var(--accent);
+  --chrome-amber: #f59e0b;
+  --chrome-overscale: #f46a34;
+  --chrome-magenta: #db198c;
+  --chrome-surface: var(--surface);
+  --chrome-panel: var(--bg);
+  --chrome-rule: var(--line);
+  --chrome-edge: var(--line-strong);
+  --chrome-hover-fill: var(--bg-soft);
+  --chrome-press-fill: var(--bg-deep);
+  --chrome-needle: #d42e2e;
+
+  --chrome-panel-95: var(--bg);
+  --chrome-panel-90: var(--bg);
+}
+@media (prefers-color-scheme: dark) {
+html:not([data-theme="light"])  {
+  --chrome-ink: var(--text);
+  --chrome-muted: var(--text-2);
+  --chrome-accent: var(--accent);
+  --chrome-amber: #f59e0b;
+  --chrome-overscale: #f46a34;
+  --chrome-magenta: #db198c;
+  --chrome-surface: var(--surface);
+  --chrome-panel: var(--bg);
+  --chrome-rule: var(--line);
+  --chrome-edge: var(--line-strong);
+  --chrome-hover-fill: var(--bg-soft);
+  --chrome-press-fill: var(--bg-deep);
+  --chrome-needle: #d42e2e;
+
+  --chrome-panel-95: var(--bg);
+  --chrome-panel-90: var(--bg);
+}
+}
+
+/* The Android shell's Material scheme. Marine blues instead of Material's
+   default purple, so the chrome reads as part of the chart. Source:
+   android/.../Theme.kt */
+:root {
+  --android-light-primary: #1c5f87;
+  --android-light-on-primary: #ffffff;
+  --android-light-secondary: #4e626f;
+  --android-light-background: #f6f9fb;
+  --android-light-surface: #ffffff;
+  --android-light-on-surface: #161d22;
+  --android-light-on-surface-variant: #48606e;
+  --android-light-error: #b3261e;
+
+  --android-dark-primary: #7fb6d9;
+  --android-dark-on-primary: #00344c;
+  --android-dark-secondary: #b0c9d8;
+  --android-dark-background: #0b1218;
+  --android-dark-surface: #121c24;
+  --android-dark-on-surface: #dde4ea;
+  --android-dark-on-surface-variant: #9fb0bd;
+  --android-dark-error: #ffb4a6;
+}
+
+/* The docs site. Deep-water blue, shared with the tile57 docs so the engine
+   and the app read as one project. Source: docs/src/css/custom.css */
+:root {
+  --docs-primary: #0b6ea8;
+  --docs-primary-dark: #0a6397;
+  --docs-primary-darker: #095e8e;
+  --docs-primary-darkest: #074d75;
+  --docs-primary-light: #0c79b9;
+  --docs-primary-lighter: #0d7ec2;
+  --docs-primary-lightest: #1090d8;
+
+  --docs-primary-on-dark: #4fb3e6;
+  --docs-primary-on-dark-dark: #2ea4e1;
+  --docs-primary-on-dark-darkest: #1781b8;
+  --docs-primary-on-dark-light: #70c2eb;
+  --docs-primary-on-dark-lightest: #b3e0f5;
+}
+
+
+/* src/css/tokens/typography.css */
+/* Type. Lookout ships NO webfont: every shell asks its platform for the system
+   UI face — SF Pro on Apple, Segoe UI Variable on Windows, Roboto on Android,
+   the GNOME default on Linux — and the docs site uses the Docusaurus system
+   stack. The stacks below reproduce that on the web. There is no @font-face
+   rule in this design system because there is no font binary to ship.
+
+   NUMERALS ARE TABULAR. Every readout in the app is monospacedDigit(): the
+   position, the scale, the zoom, the size multipliers. A jittering coordinate
+   is the fastest way to make a chartplotter feel wrong. */
+
+:root {
+  --font-ui: var(--sans);
+  --font-mono: var(--mono);
+  --font-num: var(--font-ui);
+  --num-tabular: "tnum" 1, "lnum" 1; /* @kind other */
+
+  /* sizes — every one of these is a literal from the shells */
+  --text-9: 9px;    /* depth band legend caption */
+  --text-10: 10px;  /* preset chip sub-label */
+  --text-11: 11px;  /* pick footnote, list header, aux file text */
+  --text-12: 12px;  /* scale bar label, hints, secondary readouts, raster pill */
+  --text-13: 13px;  /* pick subtitle, panel body copy, building pill */
+  --text-14: 14px;  /* readout capsule, panel titles, north "N" */
+  --text-16: 16px;  /* settings pane title */
+  --text-17: 17px;  /* scale entry field */
+  --text-18: 18px;  /* bubble glyph, empty-state title */
+  --text-19: 19px;  /* pick report title */
+  --text-20: 20px;  /* loader wordmark */
+
+  --weight-regular: 400;
+  --weight-medium: 500;
+  --weight-semibold: 600;
+  --weight-bold: 700;
+
+  --leading-tight: 1.15;
+  --leading-snug: 1.3;
+  --leading-body: 1.55;
+
+  /* the one tracked style in the product: the pick report's column header */
+  --tracking-caps: 0.08em;
+}
+
+
+/* src/css/tokens/space.css */
+/* Geometry, elevation and motion. Every number is a literal from
+   windows/ui/MainWindow.xaml or apple/LookoutMarine/Chrome.swift. They are not
+   a 4/8 grid and they are not rounded here. */
+
+:root {
+  /* chrome geometry */
+  --chrome-bubble: 48px;      /* Bubble style: 48x48, CornerRadius 24 */
+  --chrome-gap: 10px;         /* Spacing between chrome items */
+  --chrome-margin: 16px;      /* chrome to window edge */
+  --chrome-capsule-h: 44px;   /* HudPill height, CornerRadius 22 */
+  --chrome-glyph: 18px;       /* FontIcon size inside a bubble */
+  --chrome-marker: 34px;      /* pick marker diameter */
+  --scalebar-h: 6px;
+  --scalebar-max: 140px;      /* the bar is 140pt or less */
+  --settings-pane-w: 380px;
+  --scale-panel-w: 340px;
+  --pick-list-w: 200px;
+  --search-field-w: 320px;
+
+  /* spacing steps actually used in the panels */
+  --space-1: 2px;
+  --space-2: 4px;
+  --space-3: 6px;
+  --space-4: 8px;
+  --space-5: 10px;
+  --space-6: 12px;
+  --space-7: 14px;
+  --space-8: 16px;
+  --space-9: 22px;
+  --space-10: 24px;
+  --space-11: 28px;
+
+  /* radii */
+  --radius-6: 6px;    /* flat control, inline image */
+  --radius-8: 8px;    /* panel, raster pill, overscale badge */
+  --radius-10: 10px;  /* preset chip, scale field, picture viewer */
+  --radius-12: 12px;  /* pick card, empty state, scale panel */
+  --radius-14: 14px;  /* building pill */
+  --radius-pill: 999px;
+
+  /* borders */
+  --hairline: 1px;
+  --hairline-thin: 0.5px;
+
+  /* elevation — the two shadows the product has */
+  --shadow-bubble: 0 2px 5px rgba(0, 0, 0, 0.18);
+  --shadow-bubble-pressed: 0 1px 3px rgba(0, 0, 0, 0.1);
+  --shadow-panel: 0 4px 12px rgba(0, 0, 0, 0.18);
+  --shadow-capsule: 0 2px 6px rgba(0, 0, 0, 0.18);
+  --shadow-viewer: 0 8px 20px rgba(0, 0, 0, 0.4);
+
+  /* motion — one duration, one curve, everywhere */
+  --ease-out: cubic-bezier(0, 0, 0.58, 1); /* @kind other */
+  --duration: 120ms; /* @kind other */
+  --press-scale: 0.94; /* @kind other */
+  --disabled-opacity: 0.45; /* @kind other */
+}
+
+
+/* src/css/tokens/semantic.css */
+/* Semantic aliases. Reach for these first; drop to the base tokens only when
+   naming a chart feature the app has no UI name for. */
+/* ADAPTED FOR DOCUSAURUS: the dark selector below is the design system's
+   [data-appearance="dark"] widened to also match [data-theme="dark"], which is
+   what Docusaurus stamps on <html>. Every value is verbatim from the system.
+   Both are qualified with `html` so they outrank the merged :root the minifier
+   emits after them. */
+
+
+:root {
+  --text-primary: var(--chrome-ink);
+  --text-secondary: var(--chrome-muted);
+  --text-link: var(--chrome-accent);
+  --text-warning: var(--chrome-overscale);
+  --text-on-accent: #ffffff;
+
+  --surface-chrome: var(--chrome-surface);   /* bubbles, capsule, pick card */
+  --surface-panel: var(--chrome-panel);      /* settings pane, empty state */
+  --surface-sunken: rgba(26, 26, 26, 0.06);  /* text field well */
+  --surface-nodata: var(--chart-nodta);      /* what the window clears to */
+
+  --border-panel: var(--chrome-edge);
+  --border-rule: var(--chrome-rule);
+
+  --state-hover: var(--chrome-hover-fill);
+  --state-press: var(--chrome-press-fill);
+  --state-flat-hover: rgba(26, 26, 26, 0.1);
+  --state-flat-press: rgba(26, 26, 26, 0.16);
+  --state-selected: rgba(27, 73, 196, 0.14);
+
+  /* status — each colour means one thing and only that thing */
+  --status-live: var(--chrome-amber);        /* the capsule's dot; raster off */
+  --status-overscale: var(--chrome-overscale);
+  --status-pick: var(--chrome-magenta);      /* S-52 highlights in magenta */
+  --status-drawn: var(--chrome-accent);      /* raster chart drawn */
+
+  /* the depth ladder, deep to dry */
+  --depth-deep: var(--chart-depdw);
+  --depth-medium-deep: var(--chart-depmd);
+  --depth-medium-shallow: var(--chart-depms);
+  --depth-shallow: var(--chart-depvs);
+  --depth-intertidal: var(--chart-depit);
+  --depth-land: var(--chart-landa);
+  --depth-contour: var(--chart-depcn);
+}
+
+html[data-appearance="dark"],
+html[data-theme="dark"]  {
+  --surface-sunken: rgba(214, 210, 200, 0.08);
+  --state-flat-hover: rgba(214, 210, 200, 0.1);
+  --state-flat-press: rgba(214, 210, 200, 0.16);
+  --state-selected: rgba(126, 161, 245, 0.18);
+  --text-on-accent: #00344c;
+}
+@media (prefers-color-scheme: dark) {
+html:not([data-theme="light"])  {
+  --surface-sunken: rgba(214, 210, 200, 0.08);
+  --state-flat-hover: rgba(214, 210, 200, 0.1);
+  --state-flat-press: rgba(214, 210, 200, 0.16);
+  --state-selected: rgba(126, 161, 245, 0.18);
+  --text-on-accent: #00344c;
+}
+}
+
+
+/* Every numeric readout in the product is monospacedDigit(). Same here. */
+.lm-num {
+  font-variant-numeric: tabular-nums lining-nums;
+  font-feature-settings: var(--num-tabular);
+}
+
+/* ── annotated screenshots ──────────────────────────────────────────────── */
+
+.lm-shot-annotated {
+  margin: 0 0 var(--space-10);
+}
+
+.lm-shot-annotated__frame {
+  position: relative;
+  border: var(--hairline) solid var(--border-panel);
+  border-radius: var(--radius-8);
+  overflow: hidden;
+  /* The redesigned settings window is light, so the frame backs it in the
+     panel colour rather than the near-black the tabbed window needed. */
+  background: var(--chrome-panel);
+}
+
+.lm-shot-annotated__frame img {
+  width: 100%;
+  display: block;
+  border-radius: 0;
+}
+
+.lm-mark {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  display: grid;
+  place-items: center;
+  width: var(--chrome-marker);
+  height: var(--chrome-marker);
+  border-radius: 50%;
+  border: 2px solid #ffffff;
+  background: var(--status-pick);
+  box-shadow: var(--shadow-bubble);
+  color: #ffffff;
+  font-size: 15px;
+  font-weight: var(--weight-semibold);
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.lm-mark__lead {
+  position: absolute;
+  height: 1px;
+  background: var(--status-pick);
+}
+
+.lm-shot-annotated__caption {
+  margin-top: var(--space-4);
+  font-size: var(--text-13);
+  line-height: var(--leading-body);
+  color: var(--text-secondary);
+}
+
+.lm-legend {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-7) var(--space-9);
+  margin-top: var(--space-10);
+}
+
+.lm-legend__row {
+  display: flex;
+  gap: var(--space-6);
+  font-size: 15px;
+  line-height: var(--leading-body);
+}
+
+.lm-legend__n {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  flex: none;
+  margin-top: 2px;
+  border-radius: 50%;
+  background: var(--status-pick);
+  color: #ffffff;
+  font-size: var(--text-12);
+  font-weight: var(--weight-semibold);
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 996px) {
+  .lm-legend {
+    grid-template-columns: 1fr;
+  }
+}
+
+
+/* ── landing ────────────────────────────────────────────────────────────── */
+
+/* The landing is a document route (routeBasePath is '/'), so it arrives inside
+   the doc layout. Every width cap in that chain has to go or the "chart as
+   ground" premise fails: the ground must reach both edges of the viewport.
+   The [class*=] selectors catch Docusaurus's hashed CSS-module wrappers. */
+
+/* Docusaurus pads that container with infima's padding-top--md and
+   padding-bottom--lg utilities, which carry !important and so survive the rule
+   above. On the landing they showed as strips of bare NODTA above the ramp and
+   below the last panel. */
+
+
+/* A landing page has nothing to be a breadcrumb to. */
+
+/* Nor a previous and a next page, nor an invitation to edit it: both belong to
+   a document being read, and both were leaving a tall band of bare NODTA
+   between the last card and the footer. */
+
+
+.lm-landing {
+  --lm-landing-pad: clamp(var(--space-10), 5vw, 64px);
+}
+
+/* The hero: the S-52 depth ramp, deep at the top to dry at the bottom, running
+   the full width of the viewport. The height is FIXED, not fluid — the band
+   proportions are a composition at this size, and letting it grow with the
+   viewport turns the ladder into page-scale slabs. */
+.lm-hero {
+  position: relative;
+  height: 560px;
+  overflow: hidden;
+}
+
+/* One SVG, stretched to the hero. The band edges and the two contours are paths
+   inside it (see Landing.js), so the curves stay crisp at any zoom and the
+   colours are still the --chart-* tokens, taken through `fill`/`stroke` — which
+   means dark mode swaps them exactly as it swaps a background. */
+.lm-hero__bands {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* Colour is set per figure from --chart-sndg1/2, the S-52 rule. */
+.lm-hero__sounding {
+  position: absolute;
+  font-size: var(--text-11);
+  line-height: 1;
+}
+
+/* NO TEXT ON THE LADDER. The band names, the contour's name and the unit
+   statement all came off: a chart's colours and lines are the legend, and the
+   hero's only prose belongs in the info panel. What is left on the ground is
+   what a chart itself would carry — the bands, their edges, the two contour
+   lines, and the soundings. */
+
+/* Option 1a's info box: one opaque panel with the product's single hairline and
+   single panel shadow, floated low-left on the ground. */
+.lm-hero__panel {
+  position: absolute;
+  left: var(--lm-landing-pad);
+  /* 76px down, as the canvas sets its copy: the panel reads as sitting high on
+     the ramp. */
+  top: 76px;
+  width: min(600px, calc(100% - var(--lm-landing-pad) * 2));
+  padding: var(--space-11) 30px var(--space-10);
+  background: var(--surface-chrome);
+  border: var(--hairline) solid var(--border-panel);
+  border-radius: var(--radius-12);
+  box-shadow: var(--shadow-panel);
+}
+
+.lm-hero__title {
+  margin: 0 0 var(--space-8);
+  font-size: 38px;
+  font-weight: var(--weight-semibold);
+  line-height: 1.05;
+  letter-spacing: -0.025em;
+  color: var(--text-primary);
+}
+
+.lm-hero__lede {
+  margin: 0 0 var(--space-8);
+  font-size: var(--text-17);
+  line-height: var(--leading-body);
+  color: var(--text-primary);
+  text-wrap: pretty;
+}
+
+/* The caution is a standing fact carried at chrome weight — one dot, one line —
+   not a coloured slab. */
+.lm-caution {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-5);
+  padding: var(--space-5) var(--space-7);
+  margin-bottom: var(--space-9);
+  background: var(--surface-sunken);
+  border-radius: var(--radius-8);
+}
+
+.lm-caution__dot {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--status-overscale);
+}
+
+.lm-caution__term {
+  flex: none;
+  font-size: var(--text-11);
+  font-weight: var(--weight-semibold);
+  line-height: 1;
+  letter-spacing: var(--tracking-caps);
+  text-transform: uppercase;
+  color: var(--status-overscale);
+}
+
+.lm-caution__body {
+  font-size: var(--text-13);
+  line-height: 1.4;
+  color: var(--text-secondary);
+}
+
+.lm-hero__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-5);
+}
+
+.lm-btn {
+  display: inline-flex;
+  align-items: center;
+  height: 40px;
+  padding: 0 18px;
+  border-radius: var(--radius-8);
+  border: var(--hairline) solid var(--border-panel);
+  background: transparent;
+  color: var(--text-primary);
+  font-size: var(--text-14);
+  font-weight: var(--weight-medium);
+}
+
+.lm-btn:hover {
+  color: var(--text-primary);
+  text-decoration: none;
+  background: var(--state-flat-hover);
+}
+
+.lm-btn--primary {
+  border-color: var(--chrome-ink);
+  background: var(--chrome-ink);
+  color: var(--chrome-surface);
+  font-weight: var(--weight-semibold);
+}
+
+.lm-btn--primary:hover {
+  background: var(--chrome-ink);
+  color: var(--chrome-surface);
+  opacity: 0.9;
+}
+
+/* The proof strip and the two guide cards sit on the chrome panel below the
+   hero, the way option 1a lays the page out. */
+.lm-strip,
+.lm-cards {
+  padding: 32px var(--lm-landing-pad) 0;
+  background: var(--chrome-panel);
+}
+
+/* The strip's last child carried a bottom margin through the section's zero
+   bottom padding — a collapsed margin, which showed as a stripe of bare NODTA
+   between the panel and the cards. The gap between the two is the cards'
+   padding-top and nothing else. */
+.lm-strip > :last-child {
+  margin-bottom: 0;
+}
+
+.lm-cards {
+  padding-bottom: 32px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-7);
+}
+
+.lm-strip__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  margin-bottom: var(--space-8);
+}
+
+.lm-strip__title {
+  margin: 0;
+  font-size: 22px;
+  font-weight: var(--weight-semibold);
+  line-height: 1.2;
+}
+
+.lm-strip__note {
+  font-size: var(--text-13);
+  color: var(--text-secondary);
+}
+
+.lm-strip__grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: var(--space-7);
+  margin-bottom: var(--space-10);
+}
+
+/* The framed handhelds keep their own proportions and sit centred under the
+   desktop row rather than in it. */
+.lm-strip__devices {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 34px;
+  margin-bottom: var(--space-10);
+}
+
+.lm-device {
+  margin: 0;
+  text-align: center;
+}
+
+.lm-device img {
+  max-width: 100%;
+  height: auto;
+  display: block;
+  margin: 0 auto;
+}
+
+.lm-device figcaption,
+.lm-shot figcaption {
+  margin-top: var(--space-4);
+  font-size: var(--text-13);
+  line-height: 1.3;
+  color: var(--text-secondary);
+}
+
+.lm-device figcaption b,
+.lm-shot figcaption b {
+  color: var(--text-primary);
+  font-weight: var(--weight-semibold);
+}
+
+.lm-shot {
+  margin: 0;
+}
+
+.lm-shot img {
+  width: 100%;
+  aspect-ratio: 1600 / 1021;
+  object-fit: cover;
+  display: block;
+  border: var(--hairline) solid var(--border-panel);
+  border-radius: var(--radius-6);
+}
+
+.lm-card {
+  display: block;
+  padding: var(--space-9) var(--space-10);
+  background: var(--surface-chrome);
+  border: var(--hairline) solid var(--border-panel);
+  border-radius: var(--radius-12);
+  box-shadow: var(--shadow-panel);
+}
+
+.lm-card:hover {
+  background: var(--chrome-hover-fill);
+  text-decoration: none;
+}
+
+.lm-card__bars {
+  display: flex;
+  gap: 3px;
+  margin-bottom: var(--space-7);
+}
+
+.lm-card__bars > span {
+  width: 26px;
+  height: 6px;
+  border-radius: 3px;
+}
+
+.lm-card__title {
+  display: block;
+  margin-bottom: var(--space-3);
+  font-size: 18px;
+  font-weight: var(--weight-semibold);
+  line-height: 1.2;
+  color: var(--text-primary);
+}
+
+.lm-card__body {
+  display: block;
+  font-size: var(--text-14);
+  line-height: var(--leading-body);
+  color: var(--text-secondary);
+}
+
+/* The tail prose carries the landing's remaining links. It continues the same
+   panel the cards sit on, so the page ends on one surface. */
+.lm-tail {
+  padding: 0 clamp(var(--space-10), 5vw, 64px) 32px;
+  background: var(--chrome-panel);
+}
+
+.lm-tail > :last-child {
+  margin-bottom: 0;
+}
+
+
+/* ── narrow ─────────────────────────────────────────────────────────────── */
+
+/* At 390px the rail is already a bubble (Docusaurus's own toggle). The ladder
+   takes the narrow column better than a screenshot hero would. */
+@media (max-width: 996px) {
+  /* The panel cannot float inside a fixed hero on a narrow screen — it is
+     taller than the hero. The hero grows to the panel instead, and the bands
+     (absolute, inset 0) fill whatever height that comes to. */
+  .lm-hero {
+    height: auto;
+    padding: var(--space-10) var(--space-8);
+  }
+
+  /* relative, not static: the bands are absolute and would otherwise paint
+     over a static panel and hide the whole hero. */
+  .lm-hero__panel {
+    position: relative;
+    top: auto;
+    left: auto;
+    width: auto;
+  }
+
+  .lm-hero__sounding {
+    display: none;
+  }
+
+  .lm-cards,
+  .lm-strip__grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 560px) {
+  .lm-hero__title {
+    font-size: 30px;
+  }
+
+  .lm-hero__lede {
+    font-size: var(--text-16);
+  }
+
+  .lm-hero__actions .lm-btn {
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+}
+
+/* The landing in the page of Flight Manual: no menu, and the ground
+   reaches both edges of the page. */
+body:has(.lm-landing) .sidebar, body:has(.lm-landing) .toc-button, body:has(.lm-landing) .pager { display: none; }
+body:has(.lm-landing) .docs { display: block; max-width: none; padding: 0; margin: 0; }
+body:has(.lm-landing) main.prose { max-width: none; padding: 0; margin: 0; }
+body:has(.lm-landing) main.prose > :not(.lm-landing):not(.lm-tail) { display: none; }
+.lm-tail { max-width: var(--measure); margin: 0 auto; padding: 32px var(--gutter) 48px; }
+.lm-landing .lm-hero__title { margin: 0; }
+.prose .lm-landing h2 { counter-increment: none; border-bottom: 0; padding: 0; }
+.prose .lm-landing h2::before { content: none; }
+/* The name of the site and the four links of the header stay on one line. */
+.top .wrap { gap: 16px; }
+.top .logo, .top .toplinks a { white-space: nowrap; }
+.top form.search input { width: 11em; }
+.top .bb-switch, .top .bb-switch svg { flex-shrink: 0; }
+@media (max-width: 640px) { .top .toplinks a:not(:first-child) { display: none; } }

@@ -94,8 +94,9 @@ Each page has one h1 (`#`), and it is the page title.
 
 ## Anchors
 
-Docusaurus makes the anchor from the heading text. When you change a heading,
-you change its anchor, and each link to the old anchor breaks.
+The site makes the anchor from the heading text, with the rule of GitHub. When
+you change a heading, you change its anchor, and each link to the old anchor
+breaks.
 
 Do this every time you change a heading.
 

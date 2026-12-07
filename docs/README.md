@@ -1,13 +1,14 @@
 # Lookout Marine docs
 
-The documentation site, built with [Docusaurus](https://docusaurus.io/). The pages
-are in `docs/`, and the screenshots are in `docs/img/`.
+The documentation site. [Flight Manual](https://beetlebug.org/flight-manual/) builds it from `site.fm` at the top of the repository. The pages are in `docs/`, and the screenshots are in `docs/img/`.
+
+From the top of the repository:
 
 ```sh
-npm install
-npm start        # local dev server
-npm run build    # static site into build/
+flight-manual serve              # a local server that builds again on each change
+flight-manual build -strict _site
 ```
 
-CI builds this site and deploys it to GitHub Pages — see
-`.github/workflows/docs.yml`.
+The order of the menu is in `site.fm`. The style is in `fm/style/`: `lookout.css` has the tokens of the design and the styles of the landing, the annotated screenshots, and the tabs. The plugin `fm/docusaurus.tcl` reads the front matter, the admonitions, the explicit heading ids, and the tabs of the pages.
+
+CI builds this site and deploys it to GitHub Pages. See `.github/workflows/docs.yml`.

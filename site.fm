@@ -1,0 +1,68 @@
+# The docs site of Lookout Marine, built by Flight Manual:
+#
+#   flight-manual build -strict _site
+#
+# The page paths keep the URLs of the old Docusaurus site. The plugin
+# docs/fm/docusaurus.tcl reads the forms of Docusaurus in the pages: the
+# front matter, the admonitions, and the tabs. The style docs/fm/style/
+# has the tokens of the design of Lookout (lookout.css), and the landing
+# of the home page is HTML in docs/docs/intro.md, so html is keep.
+format  1
+title   {Lookout Marine}
+url     https://beetlebug.org/lookout-marine/
+description {Lookout Marine is a marine chart app: official ENC charts drawn with the IHO portrayal rules, straight to the GPU, on six platforms.}
+repo    https://github.com/beetlebugorg/lookout-marine
+html    keep
+style   docs/fm/style
+panel   1
+plugins docs/fm/docusaurus.tcl
+allow   file
+icons   {docs/static/lookout-beacon.svg}
+image   social-preview.png
+assets {
+    docs/docs/img                     img
+    docs/docs/img/social-preview.png  ""
+    docs/static/kit                   kit
+    docs/static/lookout-beacon.svg    ""
+    docs/static/lookout-beacon-mono.svg ""
+}
+pages {
+    docs/docs/intro.md  ""  "Lookout Marine"
+    group {User guide}
+    docs/docs/user-guide/getting-started.md  user-guide/getting-started/  "Getting started"
+    docs/docs/user-guide/chart-window.md  user-guide/chart-window/  "Chart window"
+    docs/docs/user-guide/moving-the-chart.md  user-guide/moving-the-chart/  "Moving the chart"
+    docs/docs/user-guide/mariner-settings.md  user-guide/mariner-settings/  "Mariner settings"
+    docs/docs/user-guide/raster-charts.md  user-guide/raster-charts/  "Raster charts"
+    docs/docs/user-guide/instrument-connections.md  user-guide/instrument-connections/  "Instrument connections"
+    docs/docs/user-guide/signal-k-servers.md  user-guide/signal-k-servers/  "Signal K servers"
+    docs/docs/user-guide/your-boat.md  user-guide/your-boat/  "Your boat on the chart"
+    docs/docs/user-guide/ais-traffic.md  user-guide/ais-traffic/  "AIS traffic"
+    group {Developer guide}
+    docs/docs/developer-guide/architecture.md  developer-guide/architecture/  "Architecture"
+    docs/docs/developer-guide/macos.md  developer-guide/macos/  "macOS, iPadOS and iOS"
+    docs/docs/developer-guide/linux.md  developer-guide/linux/  "Linux"
+    docs/docs/developer-guide/windows.md  developer-guide/windows/  "Windows"
+    docs/docs/developer-guide/android.md  developer-guide/android/  "Android"
+    docs/docs/developer-guide/screenshots.md  developer-guide/screenshots/  "Screenshot protocol"
+    group {Developer guide/Plugins}
+    docs/docs/developer-guide/plugins/index.md  developer-guide/plugins/  "Plugins"
+    docs/docs/developer-guide/plugins/recipes.md  developer-guide/plugins/recipes/  "Recipes"
+    docs/docs/developer-guide/plugins/build-your-first.md  developer-guide/plugins/build-your-first/  "Build your first plugin"
+    docs/docs/developer-guide/plugins/sdk/index.md  developer-guide/plugins/sdk/  "The plugin SDK"
+    docs/docs/developer-guide/plugins/sdk/subscribing.md  developer-guide/plugins/sdk/subscribing/  "Subscribing to data"
+    docs/docs/developer-guide/plugins/sdk/drawing.md  developer-guide/plugins/sdk/drawing/  "Drawing on the chart"
+    docs/docs/developer-guide/plugins/sdk/canvas.md  developer-guide/plugins/sdk/canvas/  "Drawing with a canvas"
+    docs/docs/developer-guide/plugins/sdk/publishing.md  developer-guide/plugins/sdk/publishing/  "Publishing data"
+    docs/docs/developer-guide/plugins/sdk/settings.md  developer-guide/plugins/sdk/settings/  "Adding settings"
+    docs/docs/developer-guide/plugins/sdk/connections.md  developer-guide/plugins/sdk/connections/  "Connecting to instruments"
+    docs/docs/developer-guide/plugins/sdk/events.md  developer-guide/plugins/sdk/events/  "Handling events"
+    docs/docs/developer-guide/plugins/sdk/raw.md  developer-guide/plugins/sdk/raw/  "The raw calls"
+    docs/docs/developer-guide/plugins/sdk/alerts.md  developer-guide/plugins/sdk/alerts/  "Logging, clocks and alerts"
+    docs/docs/developer-guide/plugins/sdk/glossary.md  developer-guide/plugins/sdk/glossary/  "Capabilities and store data"
+    docs/docs/developer-guide/plugins/wire.md  developer-guide/plugins/wire/  "The wire protocol"
+    docs/docs/developer-guide/plugins/rules.md  developer-guide/plugins/rules/  "The rules"
+    docs/docs/developer-guide/plugins/dev-harness.md  developer-guide/plugins/dev-harness/  "The dev harness"
+    group More
+    docs/docs/roadmap.md  roadmap/  "Roadmap"
+}

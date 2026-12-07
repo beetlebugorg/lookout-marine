@@ -4,9 +4,6 @@ title: Mariner settings
 sidebar_position: 4
 ---
 
-import AnnotatedShot from '@site/src/components/AnnotatedShot';
-import settingsDisplay from '../img/settings-display.webp';
-
 # Mariner settings
 
 The gear opens the settings. ⌘, (Ctrl+,) does the same. Every change applies to
@@ -14,23 +11,7 @@ the chart at once and is kept for the next time.
 
 ## Choosing the colour scheme and detail
 
-<AnnotatedShot
-  src={settingsDisplay}
-  alt="The Display section of mariner settings on macOS"
-  caption="The Display section on macOS. Markers use the S-52 mariner magenta, the same colour the app uses for a pick."
-  marks={[
-    {n: 1, x: 10.8, y: 56.1},
-    {n: 2, x: 20.8, y: 22.1, lead: 2.5},
-    {n: 3, x: 20.8, y: 60.3, lead: 2.5},
-    {n: 4, x: 20.8, y: 85.3, lead: 2.5},
-  ]}
-  legend={[
-    {n: 1, term: 'Sections.', body: 'Display, Depths, Text, Charts, Vessels, Alarms, Connections and Advanced. Vessels, Alarms and Connections appear only while a plugin fills them.'},
-    {n: 2, term: 'Colour scheme.', body: 'Day, dusk and night palettes switch instantly. The chrome follows the chart, not the OS, so at night the settings window is dark too.'},
-    {n: 3, term: 'Display category.', body: 'How much of the chart is drawn. Base ⊂ Standard ⊂ Other.'},
-    {n: 4, term: 'Soundings.', body: 'Spot soundings switch independently of the category.'},
-  ]}
-/>
+<figure class="lm-shot-annotated"><div class="lm-shot-annotated__frame"><img src="../../img/settings-display.webp" alt="The Display section of mariner settings on macOS"><span class="lm-mark" style="left:10.8%;top:56.1%" aria-hidden="true">1</span><span class="lm-mark__lead" style="left:22.5%;width:2.5%;top:22.1%" aria-hidden="true"></span><span class="lm-mark" style="left:20.8%;top:22.1%" aria-hidden="true">2</span><span class="lm-mark__lead" style="left:22.5%;width:2.5%;top:60.3%" aria-hidden="true"></span><span class="lm-mark" style="left:20.8%;top:60.3%" aria-hidden="true">3</span><span class="lm-mark__lead" style="left:22.5%;width:2.5%;top:85.3%" aria-hidden="true"></span><span class="lm-mark" style="left:20.8%;top:85.3%" aria-hidden="true">4</span></div><figcaption class="lm-shot-annotated__caption">The Display section on macOS. Markers use the S-52 mariner magenta, the same colour the app uses for a pick.</figcaption><div class="lm-legend"><div class="lm-legend__row"><span class="lm-legend__n">1</span><div><b>Sections.</b> Display, Depths, Text, Charts, Vessels, Alarms, Connections and Advanced. Vessels, Alarms and Connections appear only while a plugin fills them.</div></div><div class="lm-legend__row"><span class="lm-legend__n">2</span><div><b>Colour scheme.</b> Day, dusk and night palettes switch instantly. The chrome follows the chart, not the OS, so at night the settings window is dark too.</div></div><div class="lm-legend__row"><span class="lm-legend__n">3</span><div><b>Display category.</b> How much of the chart is drawn. Base ⊂ Standard ⊂ Other.</div></div><div class="lm-legend__row"><span class="lm-legend__n">4</span><div><b>Soundings.</b> Spot soundings switch independently of the category.</div></div></div></figure>
 
 **Colour scheme.** Day, dusk or night. Night dims the whole palette for a dark
 wheelhouse. ⌘L steps through the three.
