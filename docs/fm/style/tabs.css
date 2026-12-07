@@ -1,0 +1,8 @@
+/* The tabs of the pages (tabs.js). With no script, each tab shows its
+   label above it. */
+.prose div.tabs { margin: 1.2em 0; }
+.prose div.tabs:not(.tabs-on) > div.tab::before { content: attr(data-label); display: block; font: 600 13px/1.4 var(--sans); color: var(--text-3); margin: 1em 0 .3em; }
+.prose .tab-list { display: flex; gap: 2px; border-bottom: 1px solid var(--line-strong); margin-bottom: .6em; }
+.prose .tab-list button { font: 600 14px/1 var(--sans); padding: 8px 14px; border: 0; background: none; color: var(--text-3); cursor: pointer; box-shadow: none; }
+.prose .tab-list button[aria-selected="true"] { color: var(--accent); box-shadow: inset 0 -2px var(--accent); }
+.prose .tab-list button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }

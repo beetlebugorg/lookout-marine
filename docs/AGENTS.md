@@ -1,6 +1,7 @@
 # The published site
 
-Docusaurus. `docs/STYLE.md` carries the rules and they are enforced by review.
+Flight Manual builds it from `site.fm` at the top of the repository.
+`docs/STYLE.md` carries the rules and they are enforced by review.
 
 ## What must stay true
 
