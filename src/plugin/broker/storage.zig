@@ -234,7 +234,7 @@ test "a plugin's storage round-trips, caps what it holds and survives a restart"
         defer fx.deinit(a);
         const b = &fx.br;
         b.setStorageDir(dir);
-        var p = Plugin{ .broker = b, .index = 0, .id = "org.beetlebug.grib", .source = 1, .caps = Caps.initEmpty() };
+        var p = Plugin{ .broker = b, .index = 0, .id = "org.beetlebug.grib", .source = 1, .caps = Caps.empty };
         try b.registerPlugin(&p);
 
         // Absent is -1, not zero: a key that was never written and a key
@@ -291,7 +291,7 @@ test "a plugin's storage round-trips, caps what it holds and survives a restart"
         defer fx.deinit(a);
         const b = &fx.br;
         b.setStorageDir(dir);
-        var p = Plugin{ .broker = b, .index = 0, .id = "org.beetlebug.grib", .source = 1, .caps = Caps.initEmpty() };
+        var p = Plugin{ .broker = b, .index = 0, .id = "org.beetlebug.grib", .source = 1, .caps = Caps.empty };
         try b.registerPlugin(&p);
         try t.expectEqual(@as(i32, 13), b.storageGet(0, "last_run", &value));
         try t.expectEqualStrings("1754400000123", value[0..13]);
@@ -306,7 +306,7 @@ test "a plugin's storage round-trips, caps what it holds and survives a restart"
         defer fx.deinit(a);
         const b = &fx.br;
         b.setStorageDir(dir);
-        var other = Plugin{ .broker = b, .index = 0, .id = "org.beetlebug.other", .source = 1, .caps = Caps.initEmpty() };
+        var other = Plugin{ .broker = b, .index = 0, .id = "org.beetlebug.other", .source = 1, .caps = Caps.empty };
         try b.registerPlugin(&other);
         try t.expectEqual(@as(i32, -1), b.storageGet(0, "last_run", &value));
     }

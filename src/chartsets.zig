@@ -2105,9 +2105,11 @@ test "a list and a file read held across a finished scan stay valid through more
     try t.expect(!w.wasFreed(held[0].path));
     try t.expectEqualStrings(dir, std.mem.span(rows[0].path));
 
-    // A call that changes the list ends the borrow.
+    // A call that changes the list ends the borrow. It frees `held` too, so
+    // the path is taken before.
+    const held_path = held[0].path;
     try t.expect(s.setOn(dir, false));
-    try t.expect(w.wasFreed(held[0].path));
+    try t.expect(w.wasFreed(held_path));
 }
 
 test "reads between two changes allocate once" {

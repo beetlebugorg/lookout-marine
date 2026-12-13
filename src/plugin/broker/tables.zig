@@ -283,7 +283,7 @@ const TableFixture = struct {
             .index = 0,
             .id = "org.example.table",
             .source = 1,
-            .caps = Caps.initEmpty(),
+            .caps = Caps.empty,
             .table_keys = &test_table_keys,
         };
         return self;

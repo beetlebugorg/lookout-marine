@@ -2860,7 +2860,7 @@ test "dropping a plugin takes its queued events and its store contributions" {
         .id = "org.beetlebug.gone",
         .source = 1,
         .source_span = 3,
-        .caps = Caps.initEmpty(),
+        .caps = Caps.empty,
     };
     try b.registerPlugin(&p);
     for ([_]SourceId{ 1, 2, 3 }) |sid| {
@@ -2895,11 +2895,11 @@ test "a bus frame reaches exactly the plugins whose grant lists the topic" {
     var b = Broker.init(t.allocator, &vessels, &ais, .{});
     defer b.deinit();
 
-    var pub_caps = Caps.initEmpty();
+    var pub_caps = Caps.empty;
     pub_caps.insert(.bus_publish);
     // The publisher also reads the topic, to prove it never hears itself.
     pub_caps.insert(.bus_read);
-    var read_caps = Caps.initEmpty();
+    var read_caps = Caps.empty;
     read_caps.insert(.bus_read);
 
     const topic_list = [_][]const u8{"nmea0183"};
@@ -2927,7 +2927,7 @@ test "a bus frame reaches exactly the plugins whose grant lists the topic" {
         .index = 2,
         .id = "org.example.revoked",
         .source = 3,
-        .caps = Caps.initEmpty(),
+        .caps = Caps.empty,
         .sub_topics = &topic_list,
     };
     // Holds bus.read for a different topic: no delivery.
@@ -2979,10 +2979,10 @@ test "withdrawing a grant takes back every source the plugin owns" {
         .id = "org.beetlebug.nmea0183",
         .source = 1,
         .source_span = 3,
-        .caps = Caps.initEmpty(),
+        .caps = Caps.empty,
     };
     try b.registerPlugin(&p);
-    var other = Plugin{ .broker = &b, .index = 1, .id = "org.beetlebug.signalk", .source = 4, .caps = Caps.initEmpty() };
+    var other = Plugin{ .broker = &b, .index = 1, .id = "org.beetlebug.signalk", .source = 4, .caps = Caps.empty };
     try b.registerPlugin(&other);
     for ([_]SourceId{ 1, 2, 3, 4 }) |sid| {
         try vessels.registerSource(sid);
@@ -3015,7 +3015,7 @@ test "dropping a plugin closes its UDP ports and its files" {
     const fx = try Fixture.init(a);
     defer fx.deinit(a);
     const b = &fx.br;
-    var p = Plugin{ .broker = b, .index = 0, .id = "org.beetlebug.gone", .source = 1, .caps = Caps.initEmpty() };
+    var p = Plugin{ .broker = b, .index = 0, .id = "org.beetlebug.gone", .source = 1, .caps = Caps.empty };
     try b.registerPlugin(&p);
 
     try t.expect(b.openUdp(0, 0) > 0);

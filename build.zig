@@ -847,6 +847,7 @@ pub fn build(b: *std.Build) void {
         });
         wasm_mod.addIncludePath(b.path(b.fmt("{s}/include", .{wamr_dir})));
         wasm_mod.addObjectFile(b.path(b.fmt("{s}/lib/libvmlib.a", .{wamr_dir})));
+        wasm_mod.addImport("c_wamr", cfg.cmods.wamr.?);
 
         const smoke_mod = b.createModule(.{
             .root_source_file = b.path("test/wasm_smoke.zig"),
@@ -875,6 +876,7 @@ pub fn build(b: *std.Build) void {
         host_mod.addImport("owned", owned_mod);
         host_mod.addIncludePath(b.path(b.fmt("{s}/include", .{wamr_dir})));
         host_mod.addObjectFile(b.path(b.fmt("{s}/lib/libvmlib.a", .{wamr_dir})));
+        host_mod.addImport("c_wamr", cfg.cmods.wamr.?);
         test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = host_mod })).step);
 
         // The whole plugin layer end to end: manifests, grants, the broker's
@@ -892,6 +894,8 @@ pub fn build(b: *std.Build) void {
             // it takes the renderer's camera even in a host test that never
             // draws anything.
             ov_mod.addImport("charttable", cfg.charttable_mod);
+            // Zig 0.17 keeps the Vulkan calls the camera's module pulls in.
+            if (cfg.vk_loader) ov_mod.linkSystemLibrary("vulkan", .{});
 
             const host_smoke_mod = b.createModule(.{
                 .root_source_file = b.path("test/host_smoke.zig"),

@@ -222,7 +222,7 @@ pub fn parseGrants(alloc: std.mem.Allocator, text: []const u8) ?broker.Caps {
     if (parsed.value != .object) return null;
     const list = parsed.value.object.get("granted") orelse return null;
     if (list != .array) return null;
-    var caps = broker.Caps.initEmpty();
+    var caps = broker.Caps.empty;
     for (list.array.items) |item| switch (item) {
         .string => |s| if (broker.Cap.fromName(s)) |cap| caps.insert(cap),
         else => return null,
@@ -375,7 +375,7 @@ test "the consent sentences read exactly as install.md words them" {
 
 test "grants.json round-trips, and a malformed one grants nothing" {
     const a = t.allocator;
-    var caps = broker.Caps.initEmpty();
+    var caps = broker.Caps.empty;
     caps.insert(.ais_read);
     caps.insert(.overlay_draw);
     caps.insert(.net_http);

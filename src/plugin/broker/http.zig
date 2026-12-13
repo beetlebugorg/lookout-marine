@@ -254,7 +254,7 @@ const TestHttp = struct {
 
     /// `bytes=a-b` out of a request head, or null.
     fn rangeOf(text: []const u8) ?[2]usize {
-        const at = std.ascii.indexOfIgnoreCase(text, "range: bytes=") orelse return null;
+        const at = std.ascii.findIgnoreCase(text, "range: bytes=") orelse return null;
         const rest = text[at + "range: bytes=".len ..];
         const end = std.mem.indexOf(u8, rest, "\r\n") orelse return null;
         const dash = std.mem.indexOfScalar(u8, rest[0..end], '-') orelse return null;
