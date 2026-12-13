@@ -281,7 +281,7 @@ pub fn planFetches(
 
     // How many cells each picked district still owes. The count decides, not
     // the bytes: the cost being managed here is requests against NOAA.
-    var bundled = [_]bool{false} ** 256;
+    var bundled = @as([256]bool, @splat(false));
     for (districts) |d| {
         if (d == 0) continue;
         var missing: u32 = 0;

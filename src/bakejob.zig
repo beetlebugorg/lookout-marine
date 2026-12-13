@@ -354,7 +354,7 @@ fn emptyJob(n: usize) !*Job {
         i.* = try std.fmt.allocPrintSentinel(gpa, "/in/{d}", .{k}, 0);
         o.* = try std.fmt.allocPrintSentinel(gpa, "/out/{d}", .{k}, 0);
     }
-    const src = try gpa.dupeZ(u8, "/source");
+    const src = try gpa.dupeSentinel(u8, "/source", 0);
     return Job.start(gpa, src, ins, outs, 0, 0, 0, false).?;
 }
 
@@ -426,12 +426,12 @@ fn namedJob() !*Job {
     const gpa = t.allocator;
     const ins = try gpa.alloc([:0]u8, 3);
     const outs = try gpa.alloc([:0]u8, 3);
-    const names = [_][]const u8{ "a" ** 80, "US4MD11M", "US5MD1MC" };
+    const names = [_][]const u8{ &repeated(u8, "a", 80), "US4MD11M", "US5MD1MC" };
     for (ins, outs, names) |*i, *o, name| {
         i.* = try std.fmt.allocPrintSentinel(gpa, "/in/{s}.000", .{name}, 0);
         o.* = try std.fmt.allocPrintSentinel(gpa, "/out/{s}/{s}.pmtiles", .{ name, name }, 0);
     }
-    const src = try gpa.dupeZ(u8, "/source");
+    const src = try gpa.dupeSentinel(u8, "/source", 0);
     return Job.start(gpa, src, ins, outs, 0, 0, 0, false).?;
 }
 
@@ -458,7 +458,7 @@ test "a poll is one read, and is the same from any thread" {
 
 test "a job with no paths never starts" {
     const gpa = t.allocator;
-    const src = try gpa.dupeZ(u8, "/source");
+    const src = try gpa.dupeSentinel(u8, "/source", 0);
     const ins = try gpa.alloc([:0]u8, 0);
     const outs = try gpa.alloc([:0]u8, 0);
     const job = Job.start(gpa, src, ins, outs, 0, 0, 0, false).?;
@@ -481,4 +481,11 @@ test "a progress report that lands late does not walk the bar backwards" {
     // A later chart still moves it.
     _ = Job.progress(job, 6, 8);
     try t.expectEqual(@as(u32, 6), job.poll().done);
+}
+
+fn repeated(comptime T: type, comptime s: []const T, comptime n: usize) [s.len * n]T {
+    @setEvalBranchQuota(1_000_000);
+    var o: [s.len * n]T = undefined;
+    for (0..n) |i| @memcpy(o[i * s.len ..][0..s.len], s);
+    return o;
 }

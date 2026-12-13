@@ -56,16 +56,16 @@ fn bake(
     const outs = try a.alloc([:0]u8, items.len);
     const io = std.Io.Threaded.global_single_threaded.io();
     for (items, ins, outs) |item, *i, *o| {
-        i.* = try a.dupeZ(u8, item.path);
+        i.* = try a.dupeSentinel(u8, item.path, 0);
         const p = try rules.outputPath(a, out_dir, source, item);
-        o.* = try a.dupeZ(u8, p);
+        o.* = try a.dupeSentinel(u8, p, 0);
         std.Io.Dir.cwd().createDirPath(io, std.fs.path.dirname(p).?) catch {};
         if (outs_seen) |s| try s.append(a, o.*);
     }
 
     const job = bakejob.Job.start(
         a,
-        try a.dupeZ(u8, source),
+        try a.dupeSentinel(u8, source, 0),
         ins,
         outs,
         items.len,

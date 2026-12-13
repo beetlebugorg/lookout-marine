@@ -10,7 +10,7 @@ const std = @import("std");
 
 /// True when a sibling checkout of `name` exists next to this repo.
 fn haveLocalDep(b: *std.Build, comptime name: []const u8) bool {
-    const probe = b.pathFromRoot("../" ++ name ++ "/build.zig");
+    const probe = (b.root.joinString(b.allocator, "../" ++ name ++ "/build.zig") catch @panic("OOM"));
     std.Io.Dir.accessAbsolute(b.graph.io, probe, .{}) catch return false;
     return true;
 }
@@ -55,7 +55,7 @@ fn wamrDist(target: std.Build.ResolvedTarget) ?WamrDist {
 }
 
 fn haveFile(b: *std.Build, rel: []const u8) bool {
-    std.Io.Dir.accessAbsolute(b.graph.io, b.pathFromRoot(rel), .{}) catch return false;
+    std.Io.Dir.accessAbsolute(b.graph.io, (b.root.joinString(b.allocator, rel) catch @panic("OOM")), .{}) catch return false;
     return true;
 }
 
@@ -64,7 +64,7 @@ fn haveFile(b: *std.Build, rel: []const u8) bool {
 /// `<id>.manifest.json`). Falls back to the directory name, which keeps a
 /// plugin buildable while its manifest is being written.
 fn manifestId(b: *std.Build, dir_name: []const u8) []const u8 {
-    const path = b.pathFromRoot(b.fmt("plugins/{s}/manifest.json", .{dir_name}));
+    const path = (b.root.joinString(b.allocator, b.fmt("plugins/{s}/manifest.json", .{dir_name})) catch @panic("OOM"));
     const text = std.Io.Dir.cwd().readFileAlloc(b.graph.io, path, b.allocator, .limited(64 * 1024)) catch
         return dir_name;
     const parsed = std.json.parseFromSlice(std.json.Value, b.allocator, text, .{}) catch
@@ -104,7 +104,7 @@ fn carriesTests(text: []const u8) bool {
 fn checkTestCoverage(b: *std.Build, step: *std.Build.Step, roots: []const []const u8, reached: []const []const u8) void {
     const io = b.graph.io;
     for ([_][]const u8{ "src", "plugins", "test", "tools" }) |tree| {
-        var dir = std.Io.Dir.cwd().openDir(io, b.pathFromRoot(tree), .{ .iterate = true }) catch continue;
+        var dir = std.Io.Dir.cwd().openDir(io, (b.root.joinString(b.allocator, tree) catch @panic("OOM")), .{ .iterate = true }) catch continue;
         defer dir.close(io);
         var walker = dir.walk(b.allocator) catch continue;
         defer walker.deinit();
@@ -116,7 +116,7 @@ fn checkTestCoverage(b: *std.Build, step: *std.Build.Step, roots: []const []cons
             // of them is reported as uncollected and the test step never runs.
             const rel = b.fmt("{s}/{s}", .{ tree, entry.path });
             std.mem.replaceScalar(u8, rel, '\\', '/');
-            const text = std.Io.Dir.cwd().readFileAlloc(io, b.pathFromRoot(rel), b.allocator, .limited(4 * 1024 * 1024)) catch continue;
+            const text = std.Io.Dir.cwd().readFileAlloc(io, (b.root.joinString(b.allocator, rel) catch @panic("OOM")), b.allocator, .limited(4 * 1024 * 1024)) catch continue;
             if (!carriesTests(text)) continue;
             var declared = false;
             for (roots) |p| declared = declared or std.mem.eql(u8, p, rel);
@@ -183,7 +183,7 @@ pub fn build(b: *std.Build) void {
     // drops frames (and bakes/tessellates far slower). `-Doptimize=Debug` for
     // development. (Same rationale + mechanism as tile57's build.zig — NOT
     // standardOptimizeOption, which would keep the no-flag default at Debug.)
-    const optimize = b.option(std.builtin.OptimizeMode, "optimize", "Prioritize performance, safety, or binary size") orelse .ReleaseFast;
+    const optimize = b.option(std.builtin.OptimizeMode, "optimize", "Prioritize performance, safety, or binary size") orelse .fast;
 
     // charttable draws the chart. It owns the style, the tile sources, the
     // tessellators and the GPU; src/ct/ drives it and the host keeps only what
@@ -306,14 +306,14 @@ pub fn build(b: *std.Build) void {
     // and a host tool built under a phone's SDK has no libc to link against.
     const basemap_step = b.step("basemap", "Bake vendor/gshhg/coastline.geojson.gz into basemap.pmtiles");
     if (if (haveLocalDep(b, "tile57"))
-        b.lazyDependency("tile57_local", .{ .target = b.graph.host, .optimize = .ReleaseFast })
+        b.lazyDependency("tile57_local", .{ .target = b.graph.host, .optimize = .fast })
     else
-        b.lazyDependency("tile57", .{ .target = b.graph.host, .optimize = .ReleaseFast })) |host_t57|
+        b.lazyDependency("tile57", .{ .target = b.graph.host, .optimize = .fast })) |host_t57|
     {
         const bake_mod = b.createModule(.{
             .root_source_file = b.path("tools/basemap.zig"),
             .target = b.graph.host,
-            .optimize = .ReleaseFast,
+            .optimize = .fast,
             .link_libc = true,
         });
         bake_mod.addImport("tiles", host_t57.module("tiles"));
@@ -337,6 +337,8 @@ pub fn build(b: *std.Build) void {
         /// executable on a Vulkan target links it (the meson and gradle
         /// shells do the same for theirs).
         vk_loader: bool,
+        /// The translated C headers, one module each for every module.
+        cmods: CModules,
         /// `link_archives` adds the prebuilt archives (tile57, and WAMR when
         /// the plugin host is on): always for an exe, but for a static lib
         /// only where the linker copes with it (see addObjectFile below).
@@ -370,7 +372,7 @@ pub fn build(b: *std.Build) void {
             // Non-macOS Apple targets (-Dtarget=aarch64-ios[-simulator]) need
             // that SDK's libc AND framework headers (Metal/QuartzCore for the
             // shim): pass --sysroot; Zig only bundles macOS's.
-            if (bb.sysroot) |sysroot| {
+            if (sysrootOption(bb)) |sysroot| {
                 mod.addSystemIncludePath(.{ .cwd_relative = bb.pathJoin(&.{ sysroot, "usr/include" }) });
                 mod.addSystemFrameworkPath(.{ .cwd_relative = bb.pathJoin(&.{ sysroot, "System/Library/Frameworks" }) });
             }
@@ -396,10 +398,14 @@ pub fn build(b: *std.Build) void {
                 // is not.
                 mod.addIncludePath(bb.path(bb.fmt("{s}/include", .{self.wamr_dir})));
                 if (link_archives) mod.addObjectFile(bb.path(bb.fmt("{s}/lib/libvmlib.a", .{self.wamr_dir})));
+                mod.addImport("c_wamr", self.cmods.wamr.?);
             }
+            mod.addImport("c_core", self.cmods.core);
+            if (self.cmods.jni) |m| mod.addImport("c_jni", m);
         }
     };
-    const cfg = Cfg{ .b = b, .tile57_inc = tile57_inc, .tile57_lib = tile57_lib, .charttable_mod = charttable_mod, .android = is_android, .build_opts_mod = build_opts_mod, .plugins = plugins, .wamr_dir = wamr_dir, .vk_loader = is_android or is_linux };
+    const cmods = cModules(b, target, optimize, tile57_inc, if (plugins) b.path(b.fmt("{s}/include", .{wamr_dir})) else null, is_android);
+    const cfg = Cfg{ .cmods = cmods, .b = b, .tile57_inc = tile57_inc, .tile57_lib = tile57_lib, .charttable_mod = charttable_mod, .android = is_android, .build_opts_mod = build_opts_mod, .plugins = plugins, .wamr_dir = wamr_dir, .vk_loader = is_android or is_linux };
 
     // A read's arena and its publishing helpers. Both the plugin shapes and
     // src/pick.zig hang off it, and a file belongs to one module, so it is a
@@ -469,6 +475,38 @@ pub fn build(b: *std.Build) void {
     // no plugin host.
     if (plugins_fail) |fail| lib_step.dependOn(fail);
 
+    // ---- the ztk shell (docs/dev/ztk-port.md) ----
+    // lookout-ztk: a ztk app that links the core through the C API, the same
+    // API as each other shell.
+    const ztk_step = b.step("ztk", "Build the ztk shell (lookout-ztk)");
+    // A sibling ../ztk checkout wins over the pin, as for tile57.
+    if (!haveLocalDep(b, "ztk")) {
+        ztk_step.dependOn(&b.addFail("ztk: the ztk shell needs a ztk checkout at ../ztk").step);
+    } else if (b.lazyDependency("ztk_local", .{ .target = target, .optimize = optimize, .backends = if (is_linux) "wayland,headless" else "headless", .vulkan = false })) |ztk_dep| {
+        const ztk_mod = b.createModule(.{
+            .root_source_file = b.path("ztk/src/main.zig"),
+            .target = target,
+            .optimize = optimize,
+            .link_libc = true,
+        });
+        ztk_mod.addImport("ztk", ztk_dep.module("ztk"));
+        // The ztcl module that ztk itself imports: one interpreter type.
+        ztk_mod.addImport("ztcl", ztk_dep.module("ztk").import_table.get("ztcl").?);
+        ztk_mod.addAnonymousImport("main_tcl", .{ .root_source_file = b.path("ztk/app/main.tcl") });
+        const lookout_c = b.addTranslateC(.{ .root_source_file = b.path("include/lookout.h"), .target = target, .optimize = optimize });
+        lookout_c.addIncludePath(tile57_inc);
+        lookout_c.addIncludePath(b.path("include"));
+        ztk_mod.addImport("c_lookout", lookout_c.createModule());
+        ztk_mod.linkLibrary(lib);
+        if (!is_apple) {
+            ztk_mod.addObjectFile(tile57_lib);
+            if (plugins) ztk_mod.addObjectFile(b.path(b.fmt("{s}/lib/libvmlib.a", .{wamr_dir})));
+        }
+        if (is_android or is_linux) ztk_mod.linkSystemLibrary("vulkan", .{});
+        const ztk_exe = b.addExecutable(.{ .name = "lookout-ztk", .root_module = ztk_mod });
+        ztk_step.dependOn(&b.addInstallArtifact(ztk_exe, .{}).step);
+    }
+
     // ---- the demo executable + tests (host platforms only: an iOS cross-build
     // `-Dtarget=aarch64-ios` produces just the static libs for the app to link) ----
     const cross_only = target.result.os.tag == .ios or
@@ -487,7 +525,7 @@ pub fn build(b: *std.Build) void {
 
     const run = b.addRunArtifact(exe);
     run.step.dependOn(b.getInstallStep());
-    if (b.args) |a| run.addArgs(a);
+    run.addPassthruArgs();
     b.step("run", "Run the lookout demo").dependOn(&run.step);
 
     // ---- the plugin replay harness ----
@@ -675,14 +713,14 @@ pub fn build(b: *std.Build) void {
     const lk_mod = b.createModule(.{
         .root_source_file = b.path("plugins/common/lk.zig"),
         .target = wasm_target,
-        .optimize = .ReleaseSmall,
+        .optimize = .small,
     });
     // lk v2: the simple surface. It roots its own copy of lk.zig as the raw
     // shim below it, so a plugin imports one or the other and never both.
     const lk2_mod = b.createModule(.{
         .root_source_file = b.path("plugins/common/lk2.zig"),
         .target = wasm_target,
-        .optimize = .ReleaseSmall,
+        .optimize = .small,
     });
     const plugins_step = b.step("plugins", "Build the wasm plugin modules into zig-out/plugins (and the shipped set into zig-out/plugins-bundled)");
     // The shipped set: the plugins the app carries inside itself, which are
@@ -714,7 +752,7 @@ pub fn build(b: *std.Build) void {
         const mod = b.createModule(.{
             .root_source_file = b.path(main_rel),
             .target = wasm_target,
-            .optimize = .ReleaseSmall,
+            .optimize = .small,
         });
         mod.addImport("lk", lk_mod);
         mod.addImport("lk2", lk2_mod);
@@ -793,7 +831,7 @@ pub fn build(b: *std.Build) void {
         const smoke_plugin_mod = b.createModule(.{
             .root_source_file = b.path("test/smoke_plugin.zig"),
             .target = wasm_target,
-            .optimize = .ReleaseSmall,
+            .optimize = .small,
         });
         const smoke_plugin = b.addExecutable(.{ .name = "smoke_plugin", .root_module = smoke_plugin_mod });
         smoke_plugin.entry = .disabled;
@@ -975,7 +1013,7 @@ pub fn build(b: *std.Build) void {
             const spin_mod = b.createModule(.{
                 .root_source_file = b.path("test/spin_plugin.zig"),
                 .target = wasm_target,
-                .optimize = .ReleaseSmall,
+                .optimize = .small,
             });
             spin_mod.addImport("lk", lk_mod);
             const spin_plugin = b.addExecutable(.{ .name = "spin_plugin", .root_module = spin_mod });
@@ -1006,7 +1044,7 @@ pub fn build(b: *std.Build) void {
             const trap_mod = b.createModule(.{
                 .root_source_file = b.path("test/trap_plugin.zig"),
                 .target = wasm_target,
-                .optimize = .ReleaseSmall,
+                .optimize = .small,
             });
             trap_mod.addImport("lk", lk_mod);
             const trap_plugin = b.addExecutable(.{ .name = "trap_plugin", .root_module = trap_mod });
@@ -1092,4 +1130,40 @@ pub fn build(b: *std.Build) void {
         "test/bake_host.zig",
     };
     checkTestCoverage(b, test_step, &pure_test_roots, &reached_test_files);
+}
+
+var sysroot_value: ?[]const u8 = null;
+var sysroot_read = false;
+/// `-Dsysroot`: the SDK root of a cross build, such as the iOS SDK.
+fn sysrootOption(b: *std.Build) ?[]const u8 {
+    if (!sysroot_read) {
+        sysroot_value = b.option([]const u8, "sysroot", "The SDK root of a cross build, such as the iOS SDK");
+        sysroot_read = true;
+    }
+    return sysroot_value;
+}
+
+const CModules = struct { core: *std.Build.Module, wamr: ?*std.Build.Module, jni: ?*std.Build.Module };
+
+/// Translates the C headers that the core imports: src/cdefs/*.h.
+fn cModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, tile57_inc: std.Build.LazyPath, wamr_inc: ?std.Build.LazyPath, android: bool) CModules {
+    const Make = struct {
+        fn one(bb: *std.Build, t: std.Build.ResolvedTarget, o: std.builtin.OptimizeMode, header: []const u8, incs: []const std.Build.LazyPath, droid: bool) *std.Build.Module {
+            const tc = bb.addTranslateC(.{ .root_source_file = bb.path(header), .target = t, .optimize = o });
+            for (incs) |i| tc.addIncludePath(i);
+            if (sysrootOption(bb)) |sr| tc.addSystemIncludePath(.{ .cwd_relative = bb.pathJoin(&.{ sr, "usr/include" }) });
+            if (droid) {
+                // bionic's nullability keywords on array parameters stop translate-c.
+                tc.defineCMacro("_Nonnull", "");
+                tc.defineCMacro("_Nullable", "");
+                tc.defineCMacro("_Null_unspecified", "");
+            }
+            return tc.createModule();
+        }
+    };
+    return .{
+        .core = Make.one(b, target, optimize, "src/cdefs/core.h", &.{ tile57_inc, b.path("vendor/stb") }, android),
+        .wamr = if (wamr_inc) |w| Make.one(b, target, optimize, "src/cdefs/wamr.h", &.{w}, android) else null,
+        .jni = if (android) Make.one(b, target, optimize, "src/cdefs/jni.h", &.{}, true) else null,
+    };
 }

@@ -15,10 +15,7 @@
 //! thread with the frame loop stopped.
 const std = @import("std");
 
-const j = @cImport({
-    @cInclude("jni.h");
-    @cInclude("android/native_window_jni.h");
-});
+const j = @import("c_jni");
 
 // tile57's own types (mariner struct, pick callback) come from the SHARED
 // cImport the rest of the core uses — never a hand-copied layout. The mariner
@@ -152,7 +149,7 @@ fn copyPathArray(env: [*c]j.JNIEnv, paths: j.jobjectArray, n: usize) ?[][*:0]con
             gpa.free(cs);
             return null;
         };
-        const copy = gpa.dupeZ(u8, std.mem.span(@as([*:0]const u8, @ptrCast(c)))) catch {
+        const copy = gpa.dupeSentinel(u8, std.mem.span(@as([*:0]const u8, @ptrCast(c))), 0) catch {
             env_(env).ReleaseStringUTFChars.?(env, s, c);
             env_(env).DeleteLocalRef.?(env, s);
             for (cs[0..got]) |p| gpa.free(std.mem.span(p));
@@ -532,14 +529,14 @@ const MI = struct {
 /// for the pair.
 const mariner_keys = blk: {
     const n: usize = @intCast(MI.count);
-    var names = [_][:0]const u8{""} ** n;
+    var names: [n][:0]const u8 = @splat("");
     var seen: usize = 0;
-    for (@typeInfo(MI).@"struct".decls) |d| {
-        if (std.mem.eql(u8, d.name, "count")) continue;
-        const idx: usize = @field(MI, d.name);
-        if (idx >= n) @compileError("MI." ++ d.name ++ " is past MI.count");
-        if (names[idx].len != 0) @compileError("two MI fields share an index: " ++ d.name);
-        names[idx] = d.name;
+    for (@typeInfo(MI).@"struct".decl_names) |d_name| {
+        if (std.mem.eql(u8, d_name, "count")) continue;
+        const idx: usize = @field(MI, d_name);
+        if (idx >= n) @compileError("MI." ++ d_name ++ " is past MI.count");
+        if (names[idx].len != 0) @compileError("two MI fields share an index: " ++ d_name);
+        names[idx] = d_name;
         seen += 1;
     }
     if (seen != n) @compileError("MI declares fewer fields than MI.count");
@@ -1324,7 +1321,7 @@ export fn Java_org_beetlebug_lookout_Lookout_nBakeStart(env: [*c]j.JNIEnv, cls: 
     if (n_ins != want or n_outs != want or want == 0) return 0;
 
     const csrc = env_(env).GetStringUTFChars.?(env, source, null) orelse return 0;
-    const src_copy = gpa.dupeZ(u8, std.mem.span(@as([*:0]const u8, @ptrCast(csrc)))) catch {
+    const src_copy = gpa.dupeSentinel(u8, std.mem.span(@as([*:0]const u8, @ptrCast(csrc))), 0) catch {
         env_(env).ReleaseStringUTFChars.?(env, source, csrc);
         return 0;
     };
@@ -1343,7 +1340,7 @@ export fn Java_org_beetlebug_lookout_Lookout_nBakeStart(env: [*c]j.JNIEnv, cls: 
                     gpa.free(out);
                     return null;
                 };
-                const copy = gpa.dupeZ(u8, std.mem.span(@as([*:0]const u8, @ptrCast(c)))) catch {
+                const copy = gpa.dupeSentinel(u8, std.mem.span(@as([*:0]const u8, @ptrCast(c))), 0) catch {
                     env_(e).ReleaseStringUTFChars.?(e, s, c);
                     env_(e).DeleteLocalRef.?(e, s);
                     for (out[0..got]) |x| gpa.free(x);
@@ -1894,9 +1891,9 @@ export fn Java_org_beetlebug_lookout_Lookout_nNoaaRegions(env: [*c]j.JNIEnv, cls
     while (i < n) : (i += 1) {
         const r = rows[i];
         var extent: [96]u8 = undefined;
-        const text = std.fmt.bufPrintZ(&extent, "{d},{d},{d},{d}", .{ r.west, r.south, r.east, r.north }) catch "0,0,0,0";
+        const text = std.fmt.bufPrintSentinel(&extent, "{d},{d},{d},{d}", .{ r.west, r.south, r.east, r.north }, 0) catch "0,0,0,0";
         var panel: [16]u8 = undefined;
-        const ptext = std.fmt.bufPrintZ(&panel, "{d}", .{r.panel}) catch "0";
+        const ptext = std.fmt.bufPrintSentinel(&panel, "{d}", .{r.panel}, 0) catch "0";
         const cells = [_]?[*:0]const u8{ r.id, r.name, r.blurb, text.ptr, ptext.ptr };
         for (cells, 0..) |cell, k| {
             const js = jstr(env, cell) orelse continue;
@@ -2527,7 +2524,7 @@ fn valuePairs(env: [*c]j.JNIEnv, values: []const ?*const c_value) j.jobjectArray
             1 => jstr(env, if (v.number != 0) "true" else "false"),
             // NUMBER
             0 => blk: {
-                const z = std.fmt.bufPrintZ(&buf, "{d}", .{v.number}) catch break :blk jstr(env, "");
+                const z = std.fmt.bufPrintSentinel(&buf, "{d}", .{v.number}, 0) catch break :blk jstr(env, "");
                 break :blk env_(env).NewStringUTF.?(env, z.ptr);
             },
             else => jstr(env, v.text),
@@ -2582,7 +2579,7 @@ export fn Java_org_beetlebug_lookout_Lookout_nAlerts(env: [*c]j.JNIEnv, cls: j.j
     var buf: [32]u8 = undefined;
     const put = struct {
         fn num(e: [*c]j.JNIEnv, a: j.jobjectArray, at: usize, b: []u8, v: i64) void {
-            const z = std.fmt.bufPrintZ(b, "{d}", .{v}) catch return;
+            const z = std.fmt.bufPrintSentinel(b, "{d}", .{v}, 0) catch return;
             const s = env_(e).NewStringUTF.?(e, z.ptr) orelse return;
             env_(e).SetObjectArrayElement.?(e, a, @intCast(at), s);
             env_(e).DeleteLocalRef.?(e, s);

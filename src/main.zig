@@ -103,7 +103,7 @@ fn scanReport(alloc: std.mem.Allocator, path: []const u8) !void {
     defer s.deinit();
     const ms = clock.ticksMs() - t0;
 
-    var bands = [_]usize{0} ** 7;
+    var bands = @as([7]usize, @splat(0));
     var sources: usize = 0;
     for (s.cells) |c| {
         if (c.band <= 6) bands[c.band] += 1;
@@ -283,7 +283,7 @@ pub fn main(init: std.process.Init) !void {
             const key = pair[0..eq];
             const val = pair[eq + 1 ..];
             var hit = false;
-            inline for (@typeInfo(@TypeOf(m)).@"struct".fields) |f| {
+            inline for (comptime fieldList(@TypeOf(m))) |f| {
                 if (std.mem.eql(u8, f.name, key)) {
                     switch (@typeInfo(f.type)) {
                         .bool => @field(m, f.name) = val.len > 0 and (val[0] == '1' or val[0] == 't'),
@@ -470,3 +470,19 @@ pub fn main(init: std.process.Init) !void {
     std.debug.print("wrote lookout-zoom.png (zoomed via MVP only, no re-tessellation)\n", .{});
     std.debug.print("MSAA: {s}\n", .{if (l.ct.g) |g| (if (g.msaa_used) "4x" else "off (unsupported)") else "no surface"});
 }
+
+/// The fields of a struct as one list, for an inline loop.
+fn fieldList(comptime T: type) [@typeInfo(T).@"struct".field_names.len]FieldItem {
+    const info = @typeInfo(T).@"struct";
+    var out: [info.field_names.len]FieldItem = undefined;
+    for (&out, info.field_names, info.field_types, info.field_attrs) |*o, fname, ftype, fattrs| o.* = .{ .name = fname, .type = ftype, .attrs = fattrs };
+    return out;
+}
+const FieldItem = struct {
+    name: [:0]const u8,
+    type: type,
+    attrs: @import("std").builtin.Type.Struct.FieldAttributes,
+    pub fn defaultValue(comptime f: FieldItem) ?f.type {
+        return f.attrs.defaultValue(f.type);
+    }
+};

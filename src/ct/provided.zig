@@ -108,7 +108,7 @@ pub const Provided = struct {
         }
         const s = try self.alloc.create(Source);
         errdefer self.alloc.destroy(s);
-        s.name = try self.alloc.dupeZ(u8, name);
+        s.name = try self.alloc.dupeSentinel(u8, name, 0);
         errdefer self.alloc.free(s.name);
         s.provider = ct.provider.Provider.init(self.alloc);
         // Request ids must be unique across ALL of these: one sink and one

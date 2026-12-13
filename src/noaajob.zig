@@ -547,7 +547,7 @@ pub const Service = struct {
 
     fn issue(self: *Service, url: []const u8, kind: Kind, job: usize) u64 {
         const get = self.get orelse return 0;
-        const z = self.alloc.dupeZ(u8, url) catch return 0;
+        const z = self.alloc.dupeSentinel(u8, url, 0) catch return 0;
         defer self.alloc.free(z);
         const id = self.next_req | id_mark;
         self.next_req += 1;
@@ -2492,8 +2492,8 @@ pub const Handle = struct {
         for (items, 0..) |it, i| {
             const out = bake.outputPath(a, out_dir, self.prep.path, it) catch break;
             if (std.fs.path.dirname(out)) |d| encunpack.makeDir(d) catch {};
-            ins[i] = alloc.dupeZ(u8, it.path) catch break;
-            outs[i] = alloc.dupeZ(u8, out) catch {
+            ins[i] = alloc.dupeSentinel(u8, it.path, 0) catch break;
+            outs[i] = alloc.dupeSentinel(u8, out, 0) catch {
                 alloc.free(ins[i]);
                 break;
             };
@@ -2501,7 +2501,7 @@ pub const Handle = struct {
             counts[@intCast(@intFromEnum(it.work))] += 1;
             if (bands) |x| x[i] = it.band;
         }
-        const source = alloc.dupeZ(u8, self.prep.path) catch null;
+        const source = alloc.dupeSentinel(u8, self.prep.path, 0) catch null;
         if (made != items.len or source == null or bands == null) {
             for (ins[0..made], outs[0..made]) |x, y| {
                 alloc.free(x);
@@ -2762,7 +2762,7 @@ test "a catalog the cache does not hold leaves the service idle" {
 test "the snapshot fits a long error into its buffer" {
     var s = Service.init(testing.allocator);
     defer s.deinit();
-    const long = "x" ** 400;
+    const long = &repeated(u8, "x", 400);
     s.setErr(long);
     const snap = s.snapshot();
     try testing.expectEqual(@as(u8, 0), snap.err[255]);
@@ -2788,7 +2788,7 @@ test "two reads of the same state match byte for byte" {
     Handle.read(&two, &b);
     try testing.expectEqualSlices(u8, std.mem.asBytes(&a), std.mem.asBytes(&b));
     // The six bytes between date and checked_at.
-    try testing.expectEqualSlices(u8, &(.{0} ** 6), std.mem.asBytes(&a)[18..24]);
+    try testing.expectEqualSlices(u8, &@as([6]u8, @splat(0)), std.mem.asBytes(&a)[18..24]);
 }
 
 test "copyZ terminates a value that fits and one that does not" {
@@ -2911,14 +2911,14 @@ test "a bundle part way down counts the charts its bytes have brought" {
 
     // Half the bytes have landed and nothing has finished.
     const id = rec.ids.items[0];
-    const half = [_]u8{0} ** 15000;
+    const half = @as([15000]u8, @splat(0));
     s.respondChunk(id, &half, 200, false);
     const mid = s.snapshot();
     try testing.expectEqual(@as(u32, 15), mid.done);
     try testing.expectEqual(@as(u64, 15000), mid.bytes_done);
 
     // It never runs past the plan.
-    const rest = [_]u8{0} ** 30000;
+    const rest = @as([30000]u8, @splat(0));
     s.respondChunk(id, &rest, 200, false);
     try testing.expectEqual(@as(u32, 30), s.snapshot().done);
 
@@ -4308,4 +4308,11 @@ test "a managed set left unprepared is finished once the sets are read" {
     try testing.expectEqual(@as(u8, 0), f.h.poll().preparing);
     // No run was ordered, so none is numbered.
     try testing.expectEqual(@as(u32, 0), f.h.poll().run);
+}
+
+fn repeated(comptime T: type, comptime s: []const T, comptime n: usize) [s.len * n]T {
+    @setEvalBranchQuota(1_000_000);
+    var o: [s.len * n]T = undefined;
+    for (0..n) |i| @memcpy(o[i * s.len ..][0..s.len], s);
+    return o;
 }

@@ -4,8 +4,4 @@
 //! cImport and match across the seam (Zig treats types from separate @cImport
 //! blocks as distinct). Platform transport headers live per-backend: the Metal
 //! shim in c_metal.zig, SDL3 in c_sdl.zig.
-pub const c = @cImport({
-    @cInclude("tile57.h");
-    @cDefine("STBI_NO_STDIO", "1");
-    @cInclude("stb_image.h");
-});
+pub const c = @import("c_core");

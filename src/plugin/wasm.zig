@@ -26,9 +26,7 @@
 const std = @import("std");
 const builtin = @import("builtin");
 
-pub const c = @cImport({
-    @cInclude("wasm_export.h");
-});
+pub const c = @import("c_wamr");
 
 pub const Error = error{
     RuntimeInit,

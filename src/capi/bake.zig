@@ -25,7 +25,7 @@ fn take(items: ?[*]const [*:0]const u8, n: usize) ?[][:0]u8 {
         gpa.free(out);
     }
     while (got < n) : (got += 1) {
-        out[got] = gpa.dupeZ(u8, std.mem.span(src[got])) catch {
+        out[got] = gpa.dupeSentinel(u8, std.mem.span(src[got]), 0) catch {
             for (out[0..got]) |s| gpa.free(s);
             gpa.free(out);
             return null;
@@ -46,7 +46,7 @@ export fn lookout_bake_start(
 ) ?*lookout_bake {
     const n = cells + sheets + lifts;
     if (n == 0) return null;
-    const src = gpa.dupeZ(u8, if (source) |s| std.mem.span(s) else "") catch return null;
+    const src = gpa.dupeSentinel(u8, if (source) |s| std.mem.span(s) else "", 0) catch return null;
     const in_z = take(ins, n) orelse {
         gpa.free(src);
         return null;

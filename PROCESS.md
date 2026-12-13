@@ -1,8 +1,8 @@
 # Development process
 
-This page is the work model of the project. One coordinator and one worker for each platform do the work. Each of them is an AI session. The owner sets the goals and makes the decisions.
+There are no pull requests. In this page, a PR is a branch of one change, and a merge is a land: the coordinator rebases the branch on `main`, runs the gates of AGENTS.md, and pushes it to `main` with a fast-forward (AGENTS.md: Commits and lands).
 
-Each primary repository of the organization uses this work model. The work in this repository starts when the owner sets its milestones.
+This page is the work model of Lookout Marine, the same as the model of ztk. One coordinator and one worker for each platform do the work. Each of them is an AI session. The owner sets the goals and makes the decisions.
 
 The model has two aims: `main` stays correct, and the work goes in at a steady pace. Quality comes before the count of changes.
 
@@ -57,7 +57,7 @@ The model has two aims: `main` stays correct, and the work goes in at a steady p
 3. The coordinator merges them on `main` in one test tree and runs the gate of the repository on that tree.
 4. If the gate fails, the coordinator finds the PR that causes the failure, removes it from the tree, and tells its worker.
 5. The coordinator checks that the head of each PR did not move during the test.
-6. The coordinator rebases each PR on `main`, writes the test result in a comment, and merges by rebase.
+6. The coordinator lands each change: it rebases the branch on `main`, runs the gates, pushes to `main` with a fast-forward, and comments on its issues.
 7. The workers continue to push during steps 2 to 6. A PR that arrives during a test goes into the next tree.
 
 One test tree for several PRs is the key step. The gate runs one time for the set, and it also tests the PRs together.
@@ -65,22 +65,22 @@ One test tree for several PRs is the key step. The gate runs one time for the se
 ## Rules of the coordinator
 
 - Test before each merge. A check that CI runs must also be in the local gate.
-- Build the docs site before the merge of each docs change, when the repository has one.
+- Build the docs site before the merge of each docs change (`docs/README.md`).
 - Show a visual change to the owner before the merge.
 - Compare the head of a PR before and after the test.
 - State in the PR what ran and what did not run, for example "No emulator ran here."
 - Do not do an action for a worker that the permission check of that worker denied. Ask the owner.
 - Keep an idea of the owner private until the owner asks for an issue or a page.
-- Keep security findings private: local files and direct messages only, with plain PR titles and bodies.
+- Keep security findings private: local files and direct messages only, with plain titles and bodies.
 
 ## Messages
 
-Messages between sessions and thoughts use a short form: symbols, issue numbers, paths, and key words.
+Messages between sessions and thoughts use the short form of the section "Token use" in AGENTS.md.
 
-- A message to a worker has the goal, the scope, the rules that differ from the rules of the repository, and the form of the report.
+- A message to a worker has the goal, the scope, the rules that differ from AGENTS.md, and the form of the report.
 - A report has one line for each item: the PR number, the state, and the checks that ran.
 - Point to a file, an issue, or a PR. Do not copy its text.
-- The text that a person reads has short and plain sentences: commits, PRs, issues, docs, and the report to the owner. It follows WRITING.md when the repository has one.
+- The text that a person reads follows WRITING.md: commits, PRs, issues, docs, and the report to the owner.
 
 ## Limits of a machine
 
@@ -94,10 +94,11 @@ Messages between sessions and thoughts use a short form: symbols, issue numbers,
 A release comes out each morning, after the QA pass of the night.
 
 1. At midnight the coordinator names the head of `main` as the release candidate. A PR that merges later goes into the next release.
-2. The coordinator and each worker run the QA pass on the candidate, each on its platform: the tests, the release build, and the user paths of the notes. A worker reports pass or fail for each area, with the faults that stop the release first.
+2. The coordinator and each worker run the QA pass on the candidate, each on its platform: the gates, the day-run bar, the release build of each shell, and the user paths of the notes. A worker reports pass or fail for each area, with the faults that stop the release first.
 3. A fault that stops the release gets a fix PR, and the fix goes through the loop. Each other fault gets an issue with a milestone and a line in the known limits of the notes.
 4. The coordinator makes the version PR with the notes and merges it.
 5. The coordinator waits for a green CI run of `main`, and then tags. It watches the release jobs, checks the packages, and adds the highlights to the release notes.
-6. The workers do not stop for a release.
+6. The ztk shell pins ztk at the commit of a ztk tag. A change of the pin is a PR of its own.
+7. The workers do not stop for a release.
 
 Each open issue has the milestone of the release that plans to close it. When a release comes out, the coordinator closes its milestone and moves each issue that stays open to the next one.

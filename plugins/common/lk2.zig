@@ -1628,7 +1628,7 @@ pub fn table(comptime opts: TableOpts) type {
             var w = TableWriter.init(&t);
             w.raw("{\"id\":");
             w.str(id);
-            inline for (@typeInfo(R).@"struct".fields) |f| {
+            inline for (comptime fieldList(R)) |f| {
                 if (comptime !std.mem.eql(u8, f.name, "id")) {
                     w.raw(",\"" ++ f.name ++ "\":");
                     if (comptime std.mem.eql(u8, f.name, "band")) {
@@ -1968,12 +1968,9 @@ fn isTextColumn(comptime ctype: ?ColumnType) bool {
 /// would show as a dash forever, so it is a compile error instead.
 fn checkRow(comptime opts: TableOpts, comptime R: type) void {
     comptime {
-        const info = switch (@typeInfo(R)) {
-            .@"struct" => |s| s,
-            else => @compileError("a table row is a struct literal"),
-        };
+        if (@typeInfo(R) != .@"struct") @compileError("a table row is a struct literal");
         var has_id = false;
-        for (info.fields) |f| {
+        for (fieldList(R)) |f| {
             if (std.mem.eql(u8, f.name, "id")) {
                 has_id = true;
                 continue;
@@ -2611,8 +2608,8 @@ fn Declared(comptime P: type) type {
         const inputs: []const type = blk: {
             if (!@hasDecl(P, "inputs")) break :blk &.{};
             var out: []const type = &.{};
-            for (@typeInfo(P.inputs).@"struct".decls) |d| {
-                const T = @field(P.inputs, d.name);
+            for (@typeInfo(P.inputs).@"struct".decl_names) |d_name| {
+                const T = @field(P.inputs, d_name);
                 if (@TypeOf(T) != type) continue;
                 if (@hasDecl(T, "lk_path")) out = out ++ &[_]type{T};
             }
@@ -2622,8 +2619,8 @@ fn Declared(comptime P: type) type {
         /// Every table the plugin declared at its root, in declaration order.
         const tables: []const type = blk: {
             var out: []const type = &.{};
-            for (@typeInfo(P).@"struct".decls) |d| {
-                const T = @field(P, d.name);
+            for (@typeInfo(P).@"struct".decl_names) |d_name| {
+                const T = @field(P, d_name);
                 if (@TypeOf(T) != type) continue;
                 if (@hasDecl(T, "lk_table")) out = out ++ &[_]type{T};
             }
@@ -2633,8 +2630,8 @@ fn Declared(comptime P: type) type {
         const has_ais = Ais != void;
         const Ais: type = blk: {
             if (!@hasDecl(P, "inputs")) break :blk void;
-            for (@typeInfo(P.inputs).@"struct".decls) |d| {
-                const T = @field(P.inputs, d.name);
+            for (@typeInfo(P.inputs).@"struct".decl_names) |d_name| {
+                const T = @field(P.inputs, d_name);
                 if (@TypeOf(T) != type) continue;
                 if (@hasDecl(T, "lk_ais")) break :blk T;
             }
@@ -3542,7 +3539,7 @@ test "a rebuild that will not fit passes the whole batch through" {
     // The fallback, which is what keeps the buffer a working set rather than a
     // correctness bound: the plugin sees everything, including values it
     // already has, rather than nothing.
-    const long = "x" ** (store_spill_bytes / 8);
+    const long = &repeated(u8, "x", (store_spill_bytes / 8));
     var many: [16]raw_lk.PathValue = @splat(pathValue(raw_path, .{ .string = long }, 6, 0));
     const src = "{\"values\":[]}";
     const routed = routeValues(&.{MixedSpeed}, &many, src, 400_000);
@@ -3578,3 +3575,26 @@ test "subscribeAlso sends the declared paths beside the plugin's own" {
     declared_paths = &full;
     try expect.expect(unionPaths(&all, &.{"one.too.many"}) == null);
 }
+
+fn repeated(comptime T: type, comptime s: []const T, comptime n: usize) [s.len * n]T {
+    @setEvalBranchQuota(1_000_000);
+    var o: [s.len * n]T = undefined;
+    for (0..n) |i| @memcpy(o[i * s.len ..][0..s.len], s);
+    return o;
+}
+
+/// The fields of a struct as one list, for an inline loop.
+fn fieldList(comptime T: type) [@typeInfo(T).@"struct".field_names.len]FieldItem {
+    const info = @typeInfo(T).@"struct";
+    var out: [info.field_names.len]FieldItem = undefined;
+    for (&out, info.field_names, info.field_types, info.field_attrs) |*o, fname, ftype, fattrs| o.* = .{ .name = fname, .type = ftype, .attrs = fattrs };
+    return out;
+}
+const FieldItem = struct {
+    name: [:0]const u8,
+    type: type,
+    attrs: @import("std").builtin.Type.Struct.FieldAttributes,
+    pub fn defaultValue(comptime f: FieldItem) ?f.type {
+        return f.attrs.defaultValue(f.type);
+    }
+};

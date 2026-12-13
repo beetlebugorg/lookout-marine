@@ -4,8 +4,16 @@ A cross-platform S-57/S-101 chartplotter. A Zig core renders and holds state;
 each platform has a native shell; wasm plugins bring the boat's data in and
 draw on the chart.
 
-Read this before exploring. It exists so you do not have to read 16,000 lines
-to find out where something lives.
+Read these pages before you work:
+
+0. [PROCESS.md](PROCESS.md), the work model: one coordinator, one worker for
+   each platform, and the loop of test and land.
+1. [WRITING.md](WRITING.md), before you write code comments, commits, issues,
+   or docs.
+2. This page, before you open a file. It has the map, so you do not read 16,000
+   lines to find where something is.
+3. [docs/dev/ztk-port.md](docs/dev/ztk-port.md), before you work on the ztk
+   shell.
 
 ## Where things are
 
@@ -17,6 +25,8 @@ to find out where something lives.
 | `plugins/<name>/` | the shipped plugins: nmea0183, signalk, ownship, ais, laylines |
 | `apple/LookoutMarine/` | the macOS and iOS shell, SwiftUI. THE REFERENCE SHELL |
 | `android/`, `linux/`, `windows/` | the other shells |
+| `ztk/` | the ztk shell: one Tcl and Zig app for every platform that ztk runs on |
+| `docs/dev/` | plans, task lists, and reports. Not published |
 | `include/lookout.h` | the C API every shell calls. Read this first for anything cross-shell |
 | `specs/plugins/` | design contracts, gitignored. Read the one for your feature BEFORE coding |
 | `docs/docs/` | the published site. See docs/STYLE.md, its rules are enforced |
@@ -106,9 +116,42 @@ macOS: `xcodebuild -project apple/LookoutMarine.xcodeproj -scheme LookoutMarine
   clean when the string is still on disk. Verify with `git grep -n --untracked`
   for what ships, and `command grep -rn <dir>` for one ignored directory.
   `command grep -rn .` from the root walks `.zig-cache` and takes minutes.
-## House style
+## Rules
 
-Comments and commit messages: plain technical English, short sentences, no
-narration, no em dashes, no provenance ("moved from…"), no AI attribution
-trailers. A commit message is a subject line with no body. Docs follow
-`docs/STYLE.md`, which is enforced by review.
+1. Do one item at a time. Do what the item says and stop at its scope.
+2. Run the gates before each commit. A test that did not run is skipped or
+   blocked. It is not a pass.
+3. Do not change a golden file to make a test pass.
+4. Do not name an AI model or an AI vendor in a file or in a commit message.
+5. Keep local paths and private data out of the repository.
+6. Stop only your own processes, by PID.
+7. Do not change the ztk repository. A request for ztk goes to the
+   coordinator of ztk, and a line in `docs/dev/ztk-requests.md`.
+8. Each number in a doc is measured. Give the command, the date, and the
+   machine.
+
+## Token use
+
+Use as few tokens as the work permits. These rules apply to your thoughts, to
+the messages between agents and sessions, and to the tool calls. The text that
+a person reads follows WRITING.md.
+
+- Write in short form: symbols, issue numbers, paths, and key words.
+- State a decision one time. Do not list the options that you do not use.
+- A message to an agent has the goal, the scope, the rules that differ from
+  this file, and the form of the report. Point to a file or an issue.
+- An agent reports one line for each item: the issue, the commit, the state.
+- Limit each output: `grep -n`, `sed -n A,Bp`, `head`, `tail`. Send a long
+  build to the background with its output in a log file.
+
+## Commits and lands
+
+- Follow the commit rules in WRITING.md: a subject line with no body, no
+  attribution lines, co-author lines, or session links.
+- Open no pull request. Work on a branch, with no merge commit.
+- Name the issue in each commit: `#N` for a part of the work, `Closes #N` for
+  the last part.
+- Only the coordinator lands on `main` (PROCESS.md). It rebases the branch on
+  `main`, runs the gates, and pushes with a fast-forward.
+- Do not push, add a remote, or make a tag, unless the user or the coordinator
+  asks.

@@ -553,7 +553,7 @@ test "a value parses as number, position or null" {
     try t.expectError(error.UnsupportedValue, parseValue(a, "\"TANGERINE OTTER\""));
     try t.expectError(error.UnsupportedValue, parseValue(a, "{\"lat\":1}"));
     try t.expectError(error.InvalidValueJson, parseValue(a, "{lat:1}"));
-    try t.expectError(error.ValueTooLarge, parseValue(a, "0" ** (max_value_json + 1)));
+    try t.expectError(error.ValueTooLarge, parseValue(a, &repeated(u8, "0", (max_value_json + 1))));
 }
 
 test "a value writes back the JSON the payload carries" {
@@ -781,9 +781,16 @@ test "unsubscribing stops the changes" {
 test "a path past the caps is refused; known paths keep working" {
     var s = try Store.init(t.allocator);
     defer s.deinit();
-    const long = "x" ** (max_path + 1);
+    const long = &repeated(u8, "x", (max_path + 1));
     try t.expectError(error.PathTooLong, s.set(long, "1", 0, 1));
     try t.expectError(error.PathTooLong, s.set("", "1", 0, 1));
     try s.set("navigation.position", pos_a, 0, 1);
     try s.set("navigation.position", pos_b, 1, 1); // an existing path is never refused
+}
+
+fn repeated(comptime T: type, comptime s: []const T, comptime n: usize) [s.len * n]T {
+    @setEvalBranchQuota(1_000_000);
+    var o: [s.len * n]T = undefined;
+    for (0..n) |i| @memcpy(o[i * s.len ..][0..s.len], s);
+    return o;
 }

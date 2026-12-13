@@ -863,7 +863,7 @@ pub fn main(init: std.process.Init) !void {
             // openCharts does not fail on a missing file, and the run went on
             // with no chart under it.
             std.Io.Dir.cwd().access(io, p, .{}) catch fail("no chart at {s}", .{p});
-            try chart_paths.append(alloc, try alloc.dupeZ(u8, p));
+            try chart_paths.append(alloc, try alloc.dupeSentinel(u8, p, 0));
         }
     }
     if (chart_paths.items.len == 0) fail("no .pmtiles found in the --chart path(s)", .{});
@@ -881,7 +881,7 @@ pub fn main(init: std.process.Init) !void {
     var listener = Listener.open() catch fail("cannot bind a loopback listener", .{});
     defer listener.close();
     var nmea_env: [64]u8 = undefined;
-    const nmea = std.fmt.bufPrintZ(&nmea_env, "127.0.0.1:{d}", .{listener.port}) catch unreachable;
+    const nmea = std.fmt.bufPrintSentinel(&nmea_env, "127.0.0.1:{d}", .{listener.port}, 0) catch unreachable;
     _ = setenv("LOOKOUT_NMEA", nmea.ptr, 1);
     if (a.plugins_dir) |dir| {
         _ = setenv("LOOKOUT_PLUGINS", dir.ptr, 1);

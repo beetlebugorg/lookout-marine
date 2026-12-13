@@ -66,7 +66,7 @@ fn fromView(v: lk.View) lookout_view {
 
 // ---- lifecycle -------------------------------------------------------------
 export fn lookout_open(chart_path: [*:0]const u8, width: u32, height: u32, want_window: c_int, want_msaa: c_int) ?*lookout {
-    const path_z = gpa.dupeZ(u8, std.mem.span(chart_path)) catch return null;
+    const path_z = gpa.dupeSentinel(u8, std.mem.span(chart_path), 0) catch return null;
     defer gpa.free(path_z);
     const l = lk.Lookout.open(gpa, path_z, .{
         .width = width,
@@ -96,7 +96,7 @@ export fn lookout_open_charts(paths: [*]const [*:0]const u8, n: usize, width: u3
 /// app keeps its own toolkit + event loop. Then call lookout_render() each
 /// frame and feed input via lookout_pan/zoom/set_view/resize. NULL on error.
 export fn lookout_open_in_window(kind: c_int, native_handle: ?*anyopaque, chart_path: [*:0]const u8, width: u32, height: u32, want_msaa: c_int) ?*lookout {
-    const path_z = gpa.dupeZ(u8, std.mem.span(chart_path)) catch return null;
+    const path_z = gpa.dupeSentinel(u8, std.mem.span(chart_path), 0) catch return null;
     defer gpa.free(path_z);
     const l = lk.Lookout.open(gpa, path_z, .{
         .width = width,

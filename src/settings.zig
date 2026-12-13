@@ -242,7 +242,7 @@ pub const Store = struct {
             self.gpa.free(owned);
         }
         for (items, owned) |src, *dst| {
-            dst.* = self.gpa.dupeZ(u8, src) catch {
+            dst.* = self.gpa.dupeSentinel(u8, src, 0) catch {
                 for (owned[0..made]) |o| self.gpa.free(o);
                 self.gpa.free(owned);
                 return;
@@ -374,7 +374,7 @@ pub const Store = struct {
                         .string => |v| v,
                         else => continue,
                     };
-                    try owned.append(self.gpa, try self.gpa.dupeZ(u8, text_item));
+                    try owned.append(self.gpa, try self.gpa.dupeSentinel(u8, text_item, 0));
                 }
                 // An empty array is a key with no items, which is how an unset
                 // key reads anyway.
@@ -429,7 +429,7 @@ pub const Store = struct {
     /// call that adds one, so a caller holding it across lines holds an index.
     fn addGroupLocked(self: *Store, name: []const u8) !*Group {
         if (self.groupLocked(name)) |g| return g;
-        const owned = try self.gpa.dupeZ(u8, name);
+        const owned = try self.gpa.dupeSentinel(u8, name, 0);
         errdefer self.gpa.free(owned);
         try self.groups.append(self.gpa, .{ .name = owned });
         return &self.groups.items[self.groups.items.len - 1];
@@ -445,14 +445,14 @@ pub const Store = struct {
 
     /// Store one already-escaped value.
     fn putLocked(self: *Store, g: *Group, key: []const u8, value: []const u8, kind: Kind) !void {
-        const owned = try self.gpa.dupeZ(u8, value);
+        const owned = try self.gpa.dupeSentinel(u8, value, 0);
         errdefer self.gpa.free(owned);
         try self.replaceLocked(g, key, owned, kind, &.{});
     }
 
     /// Store an already-owned list under `key`.
     fn putListLocked(self: *Store, g: *Group, key: []const u8, items: [][:0]u8) !void {
-        const empty = try self.gpa.dupeZ(u8, "");
+        const empty = try self.gpa.dupeSentinel(u8, "", 0);
         errdefer self.gpa.free(empty);
         try self.replaceLocked(g, key, empty, .list, items);
     }
@@ -469,7 +469,7 @@ pub const Store = struct {
             e.items = items;
             return;
         }
-        const k = try self.gpa.dupeZ(u8, key);
+        const k = try self.gpa.dupeSentinel(u8, key, 0);
         errdefer self.gpa.free(k);
         try g.entries.append(self.gpa, .{ .key = k, .value = value, .kind = kind, .items = items });
     }

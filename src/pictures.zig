@@ -690,7 +690,7 @@ test "a picture covers its card and is cropped evenly off the long side" {
     try testing.expectEqualSlices(u8, &.{ 0, 128, 128, 255 }, &one);
 
     // Growing keeps a flat colour flat.
-    var flat = [_]u8{ 10, 20, 30, 255 } ** 4;
+    var flat = repeated(u8, &.{ 10, 20, 30, 255 }, 4);
     var big: [8 * 4 * 4]u8 = undefined;
     fill(&flat, 2, 2, &big, 8, 4);
     for (0..32) |i| try testing.expectEqualSlices(u8, flat[0..4], big[i * 4 ..][0..4]);
@@ -958,3 +958,10 @@ test "a render runs to the end in the frame step within 256 KB of stack" {
 /// Bytes the stack probe fills: far more than the frame step may use, and
 /// half of the thread the tests give it.
 const painted = 2 * 1024 * 1024;
+
+fn repeated(comptime T: type, comptime s: []const T, comptime n: usize) [s.len * n]T {
+    @setEvalBranchQuota(1_000_000);
+    var o: [s.len * n]T = undefined;
+    for (0..n) |i| @memcpy(o[i * s.len ..][0..s.len], s);
+    return o;
+}

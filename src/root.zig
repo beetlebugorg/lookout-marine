@@ -1378,7 +1378,7 @@ pub const Lookout = struct {
     /// Record cell name -> directory for one opened archive, and keep the path
     /// itself: a single-chart open binds that archive to the renderer.
     fn noteChartDir(self: *Lookout, path: []const u8) void {
-        if (self.alloc.dupeZ(u8, path)) |owned| {
+        if (self.alloc.dupeSentinel(u8, path, 0)) |owned| {
             self.chart_paths.append(self.alloc, owned) catch self.alloc.free(owned);
         } else |_| {}
         const base = std.fs.path.basename(path);
@@ -3829,7 +3829,7 @@ fn takeInventory(
     path: []const u8,
     out: *std.ArrayList(library.InventoryRow),
 ) bool {
-    const zpath = alloc.dupeZ(u8, path) catch return false;
+    const zpath = alloc.dupeSentinel(u8, path, 0) catch return false;
     defer alloc.free(zpath);
     var inv: ?*cc.tile57_inventory = null;
     var err: cc.tile57_error = undefined;
@@ -3890,7 +3890,7 @@ pub fn scanCharts(alloc: std.mem.Allocator, io: std.Io, path: []const u8) !libra
 /// takes back, and it is deliberately not a filesystem path: there is no file
 /// to open until something asks for one.
 pub fn scanZip(alloc: std.mem.Allocator, path: []const u8) !library.Scan {
-    const pz = try alloc.dupeZ(u8, path);
+    const pz = try alloc.dupeSentinel(u8, path, 0);
     defer alloc.free(pz);
 
     var out: ?[*]u8 = null;
@@ -4361,8 +4361,8 @@ test "the mariner settings go into the store field for field" {
     m.sounding_size_scale = 1.5;
     m.date_dependent = false;
     m.highlight_date_dependent = true;
-    _ = std.fmt.bufPrintZ(&m.date_view, "20260401", .{}) catch unreachable;
-    _ = std.fmt.bufPrintZ(&m.preferred_language, "zho", .{}) catch unreachable;
+    _ = std.fmt.bufPrintSentinel(&m.date_view, "20260401", .{}, 0) catch unreachable;
+    _ = std.fmt.bufPrintSentinel(&m.preferred_language, "zho", .{}, 0) catch unreachable;
     Lookout.writeMariner(f.store, m);
 
     var got: Mariner = undefined;
@@ -4406,14 +4406,14 @@ test "an empty date reads as today, whatever was saved before" {
 
     var m: Mariner = undefined;
     cc.tile57_mariner_defaults(&m);
-    _ = std.fmt.bufPrintZ(&m.date_view, "20260401", .{}) catch unreachable;
+    _ = std.fmt.bufPrintSentinel(&m.date_view, "20260401", .{}, 0) catch unreachable;
     Lookout.writeMariner(f.store, m);
     @memset(&m.date_view, 0);
     Lookout.writeMariner(f.store, m);
 
     var got: Mariner = undefined;
     cc.tile57_mariner_defaults(&got);
-    _ = std.fmt.bufPrintZ(&got.date_view, "20251231", .{}) catch unreachable;
+    _ = std.fmt.bufPrintSentinel(&got.date_view, "20251231", .{}, 0) catch unreachable;
     Lookout.restoreMariner(f.store, &got);
     try t.expectEqualStrings("", std.mem.sliceTo(&got.date_view, 0));
 }

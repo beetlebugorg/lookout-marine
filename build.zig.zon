@@ -1,7 +1,7 @@
 .{
     .name = .lookout_marine,
     .version = "0.1.0",
-    .minimum_zig_version = "0.16.0",
+    .minimum_zig_version = "0.17.1",
     .fingerprint = 0x40d25cc1551ceccf,
     .dependencies = .{
         // The tile57 chart engine, built from source inside this build. Both
@@ -24,6 +24,10 @@
             .lazy = true,
         },
         .charttable_local = .{ .path = "../charttable", .lazy = true },
+        // ztk, for the ztk shell in ztk/ (docs/dev/ztk-port.md): a sibling
+        // ../ztk checkout. The pin waits for ztk to ship packaging/ in its
+        // package (docs/dev/ztk-requests.md, R10).
+        .ztk_local = .{ .path = "../ztk", .lazy = true },
     },
-    .paths = .{ "build.zig", "build.zig.zon", "src", "shaders", "vendor", "include" },
+    .paths = .{ "build.zig", "build.zig.zon", "src", "shaders", "vendor", "include", "ztk" },
 }
