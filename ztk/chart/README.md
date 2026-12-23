@@ -146,6 +146,22 @@ cd ztk/chart && zig build -Dtarget=x86_64-windows-gnu
 
 `main.zig` then gives the core `roundq`, which the std of Zig 0.16 calls and the compiler_rt of Zig 0.17 has no more. A debug build for Windows uses LLVM, because the backend of Zig builds no inline assembly of ztcl there.
 
+For a Raspberry Pi, `scripts/package-raspberry-pi.sh` builds everything on another machine and makes one file:
+
+```sh
+ZIG16=... ZIG17=... sh scripts/package-raspberry-pi.sh 0.0.1 US5MD1MC.pmtiles
+```
+
+On the Pi, in a terminal of its desktop:
+
+```sh
+tar -xf LookoutChart-0.0.1-raspberry-pi.tar.xz
+cd LookoutChart-0.0.1-raspberry-pi
+sh bench.sh
+```
+
+`bench.sh` runs the shared texture, the copy, and the canvas at two sizes and writes `report.txt`. **No Pi has run it.** On 2026-12-23 the program drew the chart in an emulator of ARM (qemu 8.2) with Mesa 25.2: 5 frames of the copy in a window on X11, and the canvas with no display. The emulator says nothing about the speed. With Mesa 24.0 it crashed inside a shader that the software driver of Mesa had compiled. `check` did not finish, because the emulator is slower than its limit of 20 s.
+
 macOS needs no other library: the core has libpng and libwebp in it. `US5MD1MC.000` is in the repository tile57-testsuite, and in `bindings/go/testdata` of tile57. The bench needs a display: the headless backend draws no window.
 
 The folder of a Windows release, with the plugin host and the plugins:

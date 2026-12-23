@@ -212,8 +212,9 @@ proc chart::Down {id x y} {
         2 {
             Forget
             if {$mode eq "held"} return
+            # A second finger during a drag is often the palm, and no tap.
+            set since [expr {$mode eq "wait" ? [Now] : 0}]
             set mode two
-            set since [Now]
             Two
         }
         default {
@@ -272,16 +273,15 @@ proc chart::Up {id x y} {
     dict unset fingers $id
     set left [dict size $fingers]
     if {$left} {
-        if {$mode eq "pinch"} {
-            # The other finger must move again before it drags, so the lift of
-            # two fingers moves nothing.
-            if {$left == 1} {
-                set mode rest
-                set start [lindex [dict values $fingers] 0]
-                set last $start
-                set trail {}
-            } else { Two }
-        } elseif {$mode eq "two" && $left > 1} { Two }
+        if {$mode ni {two pinch}} return
+        if {$mode eq "pinch"} { set since 0 }
+        if {$left > 1} { Two; return }
+        # The other finger must move again before it drags, so the lift of two
+        # fingers moves nothing.
+        set mode rest
+        set start [lindex [dict values $fingers] 0]
+        set last $start
+        set trail {}
         return
     }
     set was $mode
@@ -289,7 +289,8 @@ proc chart::Up {id x y} {
     switch $was {
         wait { if {$id eq "mouse"} { Tap $x $y mouse } }
         drag { Fling $x $y }
-        two {
+        rest {
+            # Both fingers of a tap of two are up.
             if {[Now] - $since < $twotap} { ::lookout::chart zoom -1 -at [lrange $first 0 1] }
         }
     }
