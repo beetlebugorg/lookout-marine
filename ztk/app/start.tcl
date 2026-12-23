@@ -1,6 +1,9 @@
 # The first screen: what this build is, and the way to a chart.
 
-namespace eval start { variable version "" }
+namespace eval start {
+    variable version ""
+    if {[info commands ::lookout::build] ne "" && [::lookout::build] ne ""} { set version "Build of [::lookout::build]" }
+}
 
 proc start::show {} {
     variable version

@@ -96,6 +96,7 @@ The core draws each frame out of sight, on the chart thread, and `src/surface.zi
 |---|---|---|
 | `view` gives `lon lat zoom rotation` | S | `lookout_get_view` |
 | `scale`, `overscale` | S | `lookout_scale_denominator` `lookout_overscale` |
+| `remembered` gives 1 when the settings had a place of the chart as the app started. Each chart opens at the last place, and the app then does not call `fit` at the start | S | `lookout_set_store` `lookout_store_has` |
 | `building` gives 0 or 1 | S | `lookout_is_building` `lookout_frame_next` |
 | `follow ?on?`, `courseup ?on?` give `off`, `on`, or `waiting` | S, A | `lookout_follow_set` `lookout_follow_active` `lookout_course_up_set` `lookout_course_up_active` |
 | `pan DX DY`, `fling VX VY` | A | `lookout_pan_logical` `lookout_fling_start` |
@@ -214,6 +215,8 @@ lookout::plugin config org.beetlebug.signalk {
 **`lookout::setup`**, the first start: `state`, `act ACTION ?ARGUMENT?`. Core: `lookout_setup_new` `lookout_setup_note` `lookout_setup_act` `lookout_setup_read`.
 
 **`lookout::format`** and **`lookout::parse`**, text for a person and back: `position LON LAT ?-short BOOL?`, `scale`, `depth`, `count`, `bytes`, `duration`, `band`. Core: `lookout_fmt_position` `lookout_fmt_position_compact` `lookout_fmt_scale` `lookout_fmt_depth` `lookout_fmt_count` `lookout_fmt_bytes` `lookout_fmt_duration` `lookout_band_name` `lookout_parse_position` `lookout_parse_scale`.
+
+**`lookout::build`** gives the day and the commit of the source, such as `2026-12-23, 3e0d5ec`, or nothing when the source has no git.
 
 **`lookout::about`**: `version`, `licenses`. Core: `lookout_licenses_read` `lookout_licenses_app` `lookout_licenses_all`.
 

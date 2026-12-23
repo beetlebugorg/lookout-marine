@@ -32,13 +32,14 @@ proc core::screen {} {
     clear
     namespace eval ::core {
         variable state open view {-76.4767 38.9763 14 0} scale 25000.0 overscale 1.0 follow off courseup off
-        variable fix {state live lon -76.4596 lat 38.9671} pins {} at {-76.4663 38.9702} symbol {} objects {} alerts {} connections {org.beetlebug.signalk {} org.beetlebug.nmea0183 {}} answer reconnecting scheme day charts {} sets {} progress {state idle path {} done 0 total 0 chart {} reason {}}
+        variable fix {state live lon -76.4596 lat 38.9671} pins {} at {-76.4663 38.9702} symbol {} objects {} alerts {} remembered 0 connections {org.beetlebug.signalk {} org.beetlebug.nmea0183 {}} answer reconnecting scheme day charts {} sets {} progress {state idle path {} done 0 total 0 chart {} reason {}}
     }
     boat {value 2.675 age 0.4 state live} {value 327.2 age 0.4 state live} {value 5.42 age 0.8 state live}
     does chart {verb args} {
         switch $verb {
             view - scale - overscale - state - pins { return [set ::core::$verb] }
             building { return 0 }
+            remembered { return $::core::remembered }
             follow - courseup { if {$args eq ""} { return [set ::core::$verb] } }
             place { {*}[lindex $args end] ok $::core::at }
             pin { set ::core::pins [list [lindex $args 0] [list 640 300]] }

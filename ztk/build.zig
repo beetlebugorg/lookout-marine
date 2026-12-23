@@ -29,6 +29,12 @@ pub fn build(b: *std.Build) void {
         .link_libcpp = true,
         .imports = &.{ .{ .name = "ztk", .module = ztk }, .{ .name = "ztcl", .module = ztcl } },
     });
+    // The first screen says which build this is. A source with no git says nothing.
+    var code: u8 = 0;
+    const commit = b.runAllowFail(&.{ "git", "log", "-1", "--format=%cs, %h" }, &code, .ignore) catch "";
+    const about = b.addOptions();
+    about.addOption([]const u8, "text", std.mem.trim(u8, commit, " \n"));
+    mod.addOptions("build", about);
     // How the core and ztk share a texture, with the test program that measures it.
     const shared = b.createModule(.{ .root_source_file = b.path("chart/shared.zig"), .target = target, .optimize = optimize, .link_libc = true, .imports = &.{.{ .name = "ztk", .module = ztk }} });
     mod.addImport("shared", shared);

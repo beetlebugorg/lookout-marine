@@ -66,7 +66,11 @@ proc ready::Read {} {
     if {$opening} {
         set sets [::lookout::library list]
         foreach s $sets { if {![dict get $s read]} return }
-        if {[::lookout::library charts] ne ""} { All }
+        if {[::lookout::library charts] ne ""} {
+            All
+            # The core goes to the last place by itself.
+            if {[::lookout::chart remembered]} { set ::chart::fitting 0 }
+        }
     }
 }
 

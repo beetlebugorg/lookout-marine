@@ -181,6 +181,7 @@ const Core = struct {
     configs: u32 = 0,
     /// The settings file: one key.
     saved: [512:0]u8 = @splat(0),
+    kept: bool = false,
     flushed: u32 = 0,
     mariner: c.Mariner = .{ .rest = @splat(7) },
     /// The reads that nobody freed.
@@ -257,6 +258,7 @@ const Core = struct {
         .config_set = configSet,
         .store_keys = storeKeys,
         .store_text = storeText,
+        .set_store = setStore,
         .store_set_text = storeSetText,
         .store_flush = storeFlush,
     };
@@ -336,6 +338,9 @@ const Core = struct {
         if (!std.mem.eql(u8, std.mem.span(group), "plugins.v1")) return;
         const t = std.mem.span(text);
         @memcpy(of(@ptrCast(s)).saved[0 .. t.len + 1], t[0 .. t.len + 1]);
+    }
+    fn setStore(h: *c.Handle, s: ?*c.Store) callconv(.c) void {
+        of(h).kept = s != null;
     }
     fn storeFlush(s: *c.Store) callconv(.c) void {
         of(@ptrCast(s)).flushed += 1;
@@ -1092,6 +1097,35 @@ test "the words of a scale come from the core" {
     try r.expect("lookout::format scale 25000", "1:25000");
     try r.expect("list [lookout::format band 4000] [lookout::format band 25000]", "Berthing Harbor");
     try r.expect("list [catch {lookout::format band 0}] $::errorCode", "1 {LOOKOUT format NUMBER}");
+}
+
+test "the state belongs to the last open, also when the thread is late" {
+    var r: Rig = undefined;
+    try r.init();
+    defer r.deinit();
+    _ = try r.it.eval("lookout::chart open {a}");
+    try r.until("lookout::chart state", "open");
+    try r.expect("lookout::chart open {b}; lookout::chart state", "opening");
+    try r.until("lookout::chart state", "open");
+}
+
+test "the scheme of the last time is there before a chart opens" {
+    var r: Rig = undefined;
+    try r.init();
+    defer r.deinit();
+    const mariner = @import("areas/mariner.zig");
+    r.ch.store = @ptrCast(&r.core);
+    for ([_][]const u8{ "2", "red", "7" }) |text| {
+        @memcpy(r.core.saved[0..text.len], text);
+        r.core.saved[text.len] = 0;
+        mariner.recall(&r.ch);
+        // A word that is no scheme changes nothing.
+        try r.expect("lookout::mariner get scheme", "night");
+    }
+    r.core.saved[0] = 0;
+    _ = try r.it.eval("lookout::chart open {a}");
+    try r.until("lookout::chart state", "open");
+    try testing.expect(r.core.kept);
 }
 
 test "the scheme goes to the chart, keeps the other settings, and a new chart gets it" {

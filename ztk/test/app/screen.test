@@ -392,6 +392,26 @@ test library.ready-3 {the charts of this device open at the start, when the core
     lappend out [core::calls {chart open *}] [.start.look cget -text] [.start.early cget -text]
 } -result {1 {{chart open {}} {chart open /d/a.pmtiles}} {Show my charts} {Early build. Not for navigation.}}
 
+test chart.last-1 {the app starts at the last place, and a chart that a person opens comes into view} -body {
+    set out {}
+    foreach was {0 1} {
+        set chart::fitting 0
+        screen_on phone remembered $was charts {/c/A.pmtiles} sets {{read 1}}
+        ready::open
+        core::tell Chart
+        lappend out [llength [core::calls {chart fit*}]]
+        chart::open {/x/B.pmtiles}
+        core::tell Chart
+        lappend out [llength [core::calls {chart fit*}]]
+    }
+    set out
+} -result {1 2 0 1}
+
+test chart.last-2 {the night of the last time is there at the start} -body {
+    screen_on phone scheme night
+    list $screen::night [.bar.buttons.night cget -text]
+} -result {1 Day}
+
 test boat.source-1 {one press connects Signal K on this computer} -body {
     screen_on phone
     drive::click "Boat data"

@@ -66,6 +66,7 @@ proc screen::open {} {
     app::on . <<LookoutChart>> chart::State
     app::on . <<LookoutView>> chart::Behind
     layout
+    if {[::lookout::mariner get scheme] eq "night"} { scheme night }
     chart::State
 }
 
