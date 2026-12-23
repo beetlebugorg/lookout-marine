@@ -1982,6 +1982,45 @@ test "a landing scan retires the file arena rather than freeing it" {
     try t.expectEqual(@as(usize, 0), after_change);
 }
 
+test "a reader walks every row while scans land" {
+    var f = try Fixture.init();
+    defer f.deinit();
+    var names: [300][]const u8 = undefined;
+    var made: usize = 0;
+    defer for (names[0..made]) |n| t.allocator.free(n);
+    for (&names, 0..) |*n, i| {
+        n.* = try std.fmt.allocPrint(t.allocator, "US5MD{d:0>3}.000", .{i});
+        made += 1;
+    }
+    const a = try f.folderNamed("Set A", &names);
+    defer t.allocator.free(a);
+    const b = try f.folderNamed("Set B", names[0..200]);
+    defer t.allocator.free(b);
+
+    // The page allocator unmaps what it frees, so a read of a freed row
+    // crashes. The test allocator keeps the page and the read passes.
+    const s = try Sets.open(std.heap.page_allocator, f.io, f.store, "", null);
+    defer s.close();
+    try t.expect(s.add(a));
+    try t.expect(s.add(b));
+    settle(s);
+
+    // One shell thread asks for a scan and reads until it lands.
+    for (0..20) |n| {
+        const dir = if (n % 2 == 0) a else b;
+        try t.expect(s.rescan(dir));
+        _ = s.takeChanged();
+        while (!s.takeChanged()) {
+            for (s.all()) |r| {
+                const of = std.mem.span(r.path);
+                try t.expect(std.mem.span(r.title).len > 0);
+                for (s.files(of)) |x| try t.expect(std.mem.span(x.path).len > 0);
+                for (s.toPrepare(of)) |x| try t.expect(std.mem.span(x.name).len == 8);
+            }
+        }
+    }
+}
+
 test "the list stays valid across a file read after a scan lands" {
     var f = try Fixture.init();
     defer f.deinit();
