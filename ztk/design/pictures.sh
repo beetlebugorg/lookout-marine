@@ -17,11 +17,13 @@ while read -r dev view size; do
       --scale 2 --no-other --no-names --soundings --safety 2 --shallow 2 --deep 5 > /dev/null 2>&1
   done
 done < "$tmp/views"
-# one NAME DEVICE PALETTE ALARM OLD ?PANEL?
+n=0 pids=
+done_() { for p in $pids; do wait "$p"; done; n=0 pids=; }
 one() {
   case $2 in tablet) size=1180x820;; computer) size=1440x868;; *) size=390x844;; esac
   HERE=$tmp CSCL=12000 DEVICE=$2 PALETTE=$3 ALARM=$4 OLD=$5 PANEL=${6:-} OUT=$out/$1.png \
-    "${ZTK:-ztk}" --headless --scale 2 --size $size --allow file,channels,clock,event,env "$here/chart.tcl"
+    "${ZTK:-ztk}" --headless --scale 2 --size $size --allow file,channels,clock,event,env "$here/chart.tcl" &
+  pids="$pids $!"; n=$((n + 1)); [ $n -lt 4 ] || done_
 }
 for pal in day night; do
   for dev in phone tablet computer; do
@@ -32,7 +34,10 @@ for pal in day night; do
     for panel in depths charts object; do one $dev-$pal-$panel $dev $pal 0 0 $panel; done
     one $dev-$pal-vessel $dev $pal 1 0 vessel
   done
+  for panel in display text vesselpage alarms connections plugins advanced vessels welcome source setup; do one phone-$pal-$panel phone $pal 0 0 $panel; done
   one phone-$pal-settings phone $pal 0 0 settings
   one phone-$pal-moved moved $pal 0 0
   one phone-$pal-no-depth phone $pal 0 2
 done
+for dev in tablet computer; do for panel in vessels alarms setup; do one $dev-day-$panel $dev day 0 0 $panel; done; done
+done_

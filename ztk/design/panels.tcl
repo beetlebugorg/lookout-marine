@@ -2,9 +2,11 @@
 #   settings  the sections, on a phone only    depths  the page of the depths
 #   charts    the charts and their sets        vessel  the card of a vessel
 #   object    the report of an object of the chart
+#   vessels   the list of all vessels              welcome, source, setup  the first start
+#   display, text, vesselpage, alarms, connections, plugins, advanced      pages of the settings
 # A big panel leaves the numbers of the boat free on a wide screen.
 set touch $D(touch); set rowh [expr {$touch ? 60 : 50}]
-array set C [expr {$pal eq "day" ? {shallow #61b7ff middle #a7d9fb deep #c9edff land #bfbe8f ink #14212b go #0b5cad bad #b3131b} : {shallow #071727 middle #03070a deep #000000 land #17160e ink #a9a08f go #7a4a12 bad #c0262c}}]
+array set C [expr {$pal eq "day" ? {shallow #61b7ff middle #a7d9fb deep #c9edff land #bfbe8f ink #14212b card #ffffff go #0b5cad bad #b3131b} : {shallow #071727 middle #03070a deep #000000 land #17160e ink #a9a08f card #0d1215 go #7a4a12 bad #c0262c}}]
 ztk::style add "
 .sheet { background: var(--card); border: 1px solid var(--edge); border-radius: 20px; box-shadow: 0 2px 14px var(--shade); }
 Label.title { font-size: [expr {$small ? 20 : 20}]px; font-weight: 700; }
@@ -17,6 +19,7 @@ Label.head { font-size: [expr {$touch ? 14 : 13}]px; font-weight: 700; color: va
 .press { border: 1px solid var(--line); border-radius: 14px; background: transparent; }
 .main { border: 1px solid var(--go); border-radius: 14px; background: var(--go); }
 .main Label { color: var(--goink); }
+.ring { background: transparent; border: 3px solid var(--go); border-radius: 14px; }
 .rest { background: transparent; border: 1px solid transparent; }
 .picked { background: var(--line); border-radius: 12px; }
 .off { background: transparent; border: 2px solid var(--soft); border-radius: 16px; }
@@ -58,8 +61,8 @@ proc name {x y h title {sub ""}} {
     }
 }
 # A number with minus and plus: no keyboard on a boat that moves.
-proc stepper {x y value} {
-    set b [expr {$::touch ? 48 : 36}]; set w [expr {2*$b + 62}]
+proc stepper {x y value {room 62}} {
+    set b [expr {$::touch ? 48 : 36}]; set w [expr {2*$b + $room}]
     set f [new]; frame $f; ztk::class $f add press
     label $f.m -image minus; label $f.p -image plus; label $f.v -text $value; ztk::class $f.v add num
     place $f.m -x [expr {$b/2}] -rely .5 -anchor center; place $f.p -x [expr {$w-$b/2}] -rely .5 -anchor center
@@ -94,22 +97,28 @@ proc sheet {title {w 480} {icon close}} {
         set ::W $w; open_ $m $D(top) $w [expr {$D(h) - $D(low) - $::H - 16 - $D(top)}] $title
     }
 }
-set sections [list Display [expr {$pal eq "day" ? "Day" : "Night"}] Depths "2 m" Text "" Charts "2 sets" Vessels "" Alarms "120 m" Connections "1 on" Plugins 5 Advanced ""]
+set sections [list Display [expr {$pal eq "day" ? "Day" : "Night"}] Depths "2 m" Text "" Charts "2 sets" Vessels "" Alarms "300 m" Connections "1 on" Plugins 5 Advanced ""]
 
-# The page of the depths, at X with the width W.
-proc depths {x y w} {
-    global C rowh touch
-    set r [expr {$x + $w}]; set h [expr {$touch ? 92 : 84}]
+proc preview {x y w h safe deep} {
+    global C
     set c [new]; canvas $c -highlightthickness 0 -borderwidth 0 -background $C(deep) -width $w -height $h
     set a [expr {$w*.16}]; set b [expr {$w*.44}]; set d [expr {$w*.68}]
     $c create rectangle 0 0 $a $h -fill $C(land) -width 0 -outline {}
     $c create rectangle $a 0 $b $h -fill $C(shallow) -width 0 -outline {}
     $c create rectangle $b 0 $d $h -fill $C(middle) -width 0 -outline {}
     $c create line $b 0 $b $h -width 4 -fill $C(ink); $c create line $d 0 $d $h -width 1.5 -fill $C(ink)
-    $c create text [expr {$b+9}] 16 -text "3.6 m" -anchor w -font {Inter 14 bold} -fill $C(ink)
-    $c create text [expr {$d+7}] 16 -text "5.4 m" -anchor w -font {Inter 14} -fill $C(ink)
+    $c create text [expr {$b+9}] 16 -text $safe -anchor w -font {Inter 14 bold} -fill $C(ink)
+    $c create text [expr {$d+7}] 16 -text $deep -anchor w -font {Inter 14} -fill $C(ink)
     foreach {px t} [list [expr {($a+$b)/2}] Shallow [expr {($b+$d)/2}] Safe [expr {($d+$w)/2}] Deep] {$c create text $px [expr {$h-18}] -text $t -font {Inter 14 bold} -fill $C(ink)}
     place $c -x $x -y $y -width $w -height $h
+}
+source [file join [file dirname [file normalize [info script]]] pages.tcl]
+
+# The page of the depths, at X with the width W.
+proc depths {x y w} {
+    global C rowh touch
+    set r [expr {$x + $w}]; set h [expr {$touch ? 92 : 84}]
+    preview $x $y $w $h "3.6 m" "5.4 m"
     set y [expr {$y + $h + 8}]
     foreach {t s v} {
         "Safety line" "This chart draws it at 3.6 m" "2 m"
@@ -131,18 +140,22 @@ switch $env(PANEL) {
             incr y $rowh; if {$t ne "Advanced"} {rule 20 $y [expr {$W-40}]}
         }
     }
-    depths {
-        if {$small} {sheet Depths 0 back; depths 20 72 [expr {$W-40}]} else {
+    depths - display - text - vesselpage - alarms - connections - plugins - advanced {
+        set at [dict get {depths Depths display Display text Text vesselpage Vessels alarms Alarms connections Connections plugins Plugins advanced Advanced} $env(PANEL)]
+        proc show {at x y w} {if {$at eq "Depths"} {depths $x $y $w} else {page $::pages($at) $x $y $w}}
+        if {$small} {sheet $at 0 back; show $at 20 72 [expr {$W-40}]} else {
             sheet Settings [expr {$touch ? 640 : 620}]; set y 72; set lh [expr {$touch ? 58 : 48}]
             foreach {t v} $sections {
-                if {$t eq "Depths"} {set f [new]; frame $f; ztk::class $f add picked; place $f -x 12 -y $y -width 196 -height $lh}
-                set l [text 26 [expr {$y+$lh/2}] row $t -anchor w]; if {$t eq "Depths"} {raise $l; ztk::style add "$l { background: var(--line); }"}
+                if {$t eq $at} {set f [new]; frame $f; ztk::class $f add picked; place $f -x 12 -y $y -width 196 -height $lh}
+                set l [text 26 [expr {$y+$lh/2}] row $t -anchor w]; if {$t eq $at} {raise $l; ztk::style add "$l { background: var(--line); }"}
                 incr y $lh
             }
             set f [new]; frame $f; ztk::class $f add rule; place $f -x 220 -y 72 -width 1 -height [expr {$lh*9}]
-            depths 240 72 [expr {$W-260}]
+            show $at 240 72 [expr {$W-260}]
         }
     }
+    vessels {sheet Vessels; allVessels}
+    welcome - source - setup {setup [dict get {welcome welcome source source setup depths} $env(PANEL)]}
     charts {
         sheet Charts; set r [expr {$W-20}]; set y 68
         text 20 $y head "Shown now"; incr y 24
@@ -192,5 +205,23 @@ switch $env(PANEL) {
             text 20 190 sub "38°58.30'N  76°27.72'W, 0.30 nm at 337°"
             press 20 $yb $wb $hb press "2 more here" i-list; press [expr {32+$wb}] $yb $wb $hb press "Copy" i-copy
         }
+    }
+}
+
+# A text must not lie on a control or on another text, and must end in the panel.
+update; update
+set seen {}
+foreach w [winfo children .p] {
+    if {[winfo ismapped $w] && ([winfo class $w] eq "Label" || [llength [winfo children $w]])} {
+        lappend seen $w [winfo x $w] [winfo y $w] [expr {[winfo x $w]+[winfo width $w]}] [expr {[winfo y $w]+[winfo height $w]}]
+    }
+}
+proc what {w} {expr {[winfo class $w] eq "Label" ? "\"[$w cget -text]\"[$w cget -image]" : "a control"}}
+foreach {w x y r b} $seen {
+    if {[winfo class $w] ne "Label" || [$w cget -text] eq ""} continue
+    if {$r > [winfo width .p]-8} {puts stderr "$env(OUT): [what $w] goes out of the panel"; exit 1}
+    foreach {v x2 y2 r2 b2} $seen {
+        if {$v eq $w || ([winfo class $v] ne "Label" && $x >= $x2 && $r <= $r2 && $y >= $y2 && $b <= $b2)} continue
+        if {$x < $r2-1 && $x2 < $r-1 && $y+4 < $b2-3 && $y2+3 < $b-4} {puts stderr "$env(OUT): [what $w] lies on [what $v]"; exit 1}
     }
 }
