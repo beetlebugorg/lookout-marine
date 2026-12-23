@@ -461,10 +461,11 @@ pub fn build(b: *std.Build) void {
     const lib_step = b.step("lib", "Build the static core + headers only");
     lib_step.dependOn(&b.addInstallArtifact(lib, .{}).step);
     lib_step.dependOn(&b.addInstallLibFile(tile57_lib, "libtile57.a").step);
-    // Off Apple the static lib embeds neither archive (see addObjectFile
-    // above), so the wasm runtime rides beside libtile57.a for the shell to
-    // link. Nothing else in <prefix>/lib resolves the WAMR symbols.
-    if (plugins and !is_apple) {
+    // The wasm runtime rides beside libtile57.a for the shell to link. Off
+    // Apple the static lib embeds neither archive (see addObjectFile above),
+    // so nothing else in <prefix>/lib resolves the WAMR symbols. On Apple the
+    // Xcode project links its own copy, and the app in ztk/ links this one.
+    if (plugins) {
         const vmlib = b.path(b.fmt("{s}/lib/libvmlib.a", .{wamr_dir}));
         b.getInstallStep().dependOn(&b.addInstallLibFile(vmlib, "libvmlib.a").step);
         lib_step.dependOn(&b.addInstallLibFile(vmlib, "libvmlib.a").step);
