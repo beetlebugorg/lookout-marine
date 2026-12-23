@@ -56,6 +56,7 @@ This is step 4 of [the plan](../PLAN.md): how the chart screen and its panels lo
 - A tap on open water opens the report. A mouse click does not.
 - The settings with the depths, the charts, a vessel, and the report of an object.
 - The list of vessels, the first start with its three steps, and the other pages of the settings.
+- The waters of NOAA, the rules of the charts, the download, the question before a plugin, "Go to", and a marker.
 - The two signs above, for an old value and for an alarm.
 
 ## Make the pictures again
