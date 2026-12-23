@@ -162,7 +162,7 @@ There are no commands that toggle. A toggle reads the value and sets the other o
 
 **`lookout::setup`**, the first start: `state`, `act ACTION ?ARGUMENT?`. Core: `lookout_setup_new` `lookout_setup_note` `lookout_setup_act` `lookout_setup_read`.
 
-**`lookout::format`** and **`lookout::parse`**, text for a person and back: `position`, `scale`, `depth`, `count`, `bytes`, `duration`, `band`. Core: `lookout_fmt_position` `lookout_fmt_scale` `lookout_fmt_depth` `lookout_fmt_count` `lookout_fmt_bytes` `lookout_fmt_duration` `lookout_band_name` `lookout_parse_position` `lookout_parse_scale`.
+**`lookout::format`** and **`lookout::parse`**, text for a person and back: `position LON LAT ?-short BOOL?`, `scale`, `depth`, `count`, `bytes`, `duration`, `band`. Core: `lookout_fmt_position` `lookout_fmt_position_compact` `lookout_fmt_scale` `lookout_fmt_depth` `lookout_fmt_count` `lookout_fmt_bytes` `lookout_fmt_duration` `lookout_band_name` `lookout_parse_position` `lookout_parse_scale`.
 
 **`lookout::about`**: `version`, `licenses`. Core: `lookout_licenses_read` `lookout_licenses_app` `lookout_licenses_all`.
 
@@ -195,7 +195,9 @@ An event says "this changed, read it again". It has no data. Events of the same 
 
 The bindings of the chart widget are in Tcl, in `app/chart/gestures.tcl`, and call `lookout::chart pan`, `zoom`, and `rotate`. One call for each move of a finger is small work, and Tess can test each gesture with no core.
 
-The widget gives three events for the screens, each with `%x %y`, and `%d` as `touch` or `mouse`: `<<ChartTap>>`, `<<ChartMenu>>`, and `<<ChartHover>>`. So the rule of Jeremy is one line in one place: a tap of a finger on open water opens the report, and a click of a mouse does not.
+The widget gives four events for the screens, each with `%x %y`, and `%d` as `touch` or `mouse`: `<<ChartTap>>`, `<<ChartMenu>>`, `<<ChartHover>>`, and `<<ChartMoved>>` when a hand starts to move the chart. So the rule of Jeremy is one line in one place: a tap of a finger on open water opens the report, and a click of a mouse does not.
+
+`chart::gestures CHART` gives the bindings to the chart widget. `chart::over WIDGET` lets the fingers through a widget that is above the chart, such as the cross. `hud::cross CHART -top N -bottom N` makes the cross in the middle of the part that no panel covers.
 
 ## Folders
 
@@ -242,11 +244,11 @@ Two functions, each with tests in `src/`. They change nothing for the old apps.
 ## What ztk needs
 
 1. **A program with own commands on each system.** The web build of ztk takes a module of the app (`webWasm` with `extensions` in `build.zig`). The programs of the desktop, Android, and iOS have no such place. It must be there before the app starts on a phone.
-2. **The angle of a twist.** `<<PinchMoved>>` gives the middle and the distance of two fingers, and no angle (`src/gesture.zig`). `chart.twist` needs it.
+2. **Fingers on X11.** ztk gets them there as a mouse. So a tap opens no report, a pinch does nothing, and the cross does not show. On Wayland, Windows, and the phones each finger has its own events, and `app/chart/gestures.tcl` gets the angle of a twist from them.
 3. **The surface of the chart,** by the result of step 2.
 4. **The place of an open menu.** `winfo` gives 0 0 1 1 for it (found by Tess).
 
-I take 1 and 2. **Open:** which HTTPS client the network thread uses. It must read the certificates of each system, Android and iOS too. The search for servers on the network of the boat can use the DNS-SD code of ztcl.
+I take 1. **Open:** which HTTPS client the network thread uses. It must read the certificates of each system, Android and iOS too. The search for servers on the network of the boat can use the DNS-SD code of ztcl.
 
 ## Build it and add an area
 
@@ -256,7 +258,9 @@ zig build lib plugins -Doptimize=ReleaseFast -Dplugins=true   # Zig 0.16, in the
 cd ztk
 zig build test                              # Zig 0.17, about 20 s, no core and no GPU
 zig build -Doptimize=debug                  # the program zig-out/bin/lookout
+ztk test                                    # the screens, with a stand-in for the core
 ZTK_HEADLESS=1 zig-out/bin/lookout test/core/chart.tcl    # the commands with the real core
+ZTK_HEADLESS=1 zig-out/bin/lookout test/core/gestures.tcl # the fingers and the cross with it
 ```
 
 With a core that has no plugin host, give `-Dplugins=false` to the build of the app.

@@ -1,0 +1,14 @@
+/* The colors of the app. A screen names a token, and only this file has colors.
+   The values are from design/chart.tcl. */
+:root {
+    --card: #ffffff; --ink: #14212b; --edge: #ffffff; --shade: rgba(10,25,40,0.28);
+    --cross: #14212b; --halo: #ffffff;
+}
+:root.night {
+    --card: #0d1215; --ink: #a9a08f; --edge: #333a3e; --shade: rgba(0,0,0,0.6);
+    --cross: #a9a08f; --halo: #05080a;
+}
+Frame.crosshalo { background: var(--halo); border-radius: 3px; }
+Frame.crossline { background: var(--cross); border-radius: 1px; }
+Frame.crosscard { background: var(--card); border: 1px solid var(--edge); border-radius: 14px; box-shadow: 0 2px 10px var(--shade); }
+Label.crosstext { background: transparent; color: var(--ink); padding: 0; font-size: 14px; font-weight: 600; }

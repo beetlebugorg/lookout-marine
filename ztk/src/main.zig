@@ -52,6 +52,7 @@ pub fn main(init: std.process.Init) !void {
     };
     command.app = .{ .chart = &ch, .answers = &answers };
     try ui.app.it.register("lookout::chart", @import("areas/chart.zig").run);
+    try ui.app.it.register("lookout::format", @import("areas/format.zig").run);
     try ch.start();
     defer ch.stop();
 

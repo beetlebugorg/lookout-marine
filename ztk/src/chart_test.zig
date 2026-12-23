@@ -61,6 +61,8 @@ const Core = struct {
         .course_up_set = courseupSet,
         .course_up_active = courseupActive,
         .own_ship = ownShip,
+        .fmt_position = fmtFull,
+        .fmt_position_compact = fmtShort,
         .memory_warning = kick,
         .set_wake = setWake,
         .charts_count = count,
@@ -159,6 +161,12 @@ const Core = struct {
     fn courseupActive(h: *c.Handle) callconv(.c) c_int {
         return of(h).courseup;
     }
+    fn fmtFull(lat: f64, lon: f64, out: ?[*]u8, cap: usize) callconv(.c) usize {
+        return (std.fmt.bufPrint(out.?[0..cap], "lat {d} lon {d}", .{ lat, lon }) catch return 0).len;
+    }
+    fn fmtShort(lat: f64, lon: f64, out: ?[*]u8, cap: usize) callconv(.c) usize {
+        return (std.fmt.bufPrint(out.?[0..cap], "short {d} {d}", .{ lat, lon }) catch return 0).len;
+    }
     fn ownShip(_: *c.Handle, _: ?*f64, _: ?*f64) callconv(.c) c_int {
         return 0;
     }
@@ -206,6 +214,7 @@ const Rig = struct {
         };
         command.app = .{ .chart = &r.ch, .answers = &r.answers };
         try r.it.register("lookout::chart", @import("areas/chart.zig").run);
+        try r.it.register("lookout::format", @import("areas/format.zig").run);
         _ = try r.it.eval("set events {}; set got {}; proc answer {args} {lappend ::got $args}");
         try r.ch.start();
     }
@@ -445,4 +454,13 @@ test "a wrong word is an error at once, with a code" {
         try testing.expectEqualStrings(try std.fmt.allocPrint(a, "LOOKOUT chart {s}", .{x[1]}), try r.it.str(l[1]));
     }
     try r.expect("catch {lookout::chart jump} m; string range $m 0 43", "unknown verb \"jump\": must be view, scale, ov");
+}
+
+test "the text of a position comes from the core, with the latitude first" {
+    var r: Rig = undefined;
+    try r.init();
+    defer r.deinit();
+    try r.expect("lookout::format position -76.5 39", "lat 39 lon -76.5");
+    try r.expect("lookout::format position -76.5 39 -short 1", "short 39 -76.5");
+    try r.expect("list [catch {lookout::format position 39 -176} m o] $m [dict get $o -errorcode]", "1 {expected a longitude and a latitude but got \"39 -176\"} {LOOKOUT format PLACE}");
 }

@@ -51,6 +51,8 @@ pub const Api = struct {
     course_up_set: *const fn (*Handle, c_int) callconv(.c) void,
     course_up_active: *const fn (*Handle) callconv(.c) c_int,
     own_ship: *const fn (*Handle, ?*f64, ?*f64) callconv(.c) c_int,
+    fmt_position: *const fn (f64, f64, ?[*]u8, usize) callconv(.c) usize,
+    fmt_position_compact: *const fn (f64, f64, ?[*]u8, usize) callconv(.c) usize,
     memory_warning: *const fn (*Handle) callconv(.c) void,
     set_wake: *const fn (*Handle, ?WakeFn, ?*anyopaque) callconv(.c) void,
     charts_count: *const fn (*Handle) callconv(.c) u32,
@@ -84,6 +86,8 @@ pub const core: Api = .{
     .course_up_set = lookout_course_up_set,
     .course_up_active = lookout_course_up_active,
     .own_ship = lookout_own_ship,
+    .fmt_position = lookout_fmt_position,
+    .fmt_position_compact = lookout_fmt_position_compact,
     .memory_warning = lookout_memory_warning,
     .set_wake = lookout_set_wake,
     .charts_count = lookout_charts_count,
@@ -115,6 +119,8 @@ extern fn lookout_follow_active(h: *Handle) c_int;
 extern fn lookout_course_up_set(h: *Handle, on: c_int) void;
 extern fn lookout_course_up_active(h: *Handle) c_int;
 extern fn lookout_own_ship(h: *Handle, lon: ?*f64, lat: ?*f64) c_int;
+extern fn lookout_fmt_position(lat: f64, lon: f64, out: ?[*]u8, cap: usize) usize;
+extern fn lookout_fmt_position_compact(lat: f64, lon: f64, out: ?[*]u8, cap: usize) usize;
 extern fn lookout_memory_warning(h: *Handle) void;
 // include/lookout-library.h
 extern fn lookout_charts_count(h: *Handle) u32;
