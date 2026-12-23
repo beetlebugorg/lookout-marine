@@ -1,10 +1,12 @@
 //! `lookout::chart`: the live chart of the Lookout core as a ztk widget.
 //!
 //! The core draws each frame out of sight, at the size of the widget in
-//! device pixels. The widget gives the pixels to ztk as an external image
-//! (`text/external.zig` of ztk), a picture with a texture of its own in the
-//! scene. So a widget of ztk over the chart is only a later quad of the
-//! same scene: it can be clear, round, and animated on each system.
+//! device pixels. On macOS and Linux it draws into a texture that ztk shows
+//! (`shared.zig`). When ztk refuses it, and with `LOOKOUT_COPY=1`, the widget
+//! gives the pixels to ztk. Both are an external image of ztk
+//! (`text/external.zig`), a picture with a texture of its own in the scene. So
+//! a widget of ztk over the chart is only a later quad of the same scene: it
+//! can be clear, round, and animated on each system.
 //!
 //! The core says when a frame is due (`lookout_frame_next`): render, wait, or
 //! idle. `tick` asks it, and with `idle` no timer stays: a still chart uses no
@@ -14,6 +16,7 @@ const std = @import("std");
 const ztk = @import("ztk");
 const ztcl = @import("ztcl");
 const c = @import("core.zig");
+const shared = @import("shared.zig");
 const Widget = ztk.widget.Widget;
 const Value = ztcl.Value;
 
@@ -22,6 +25,9 @@ pub var chart_path: [:0]const u8 = "";
 
 /// The view of the first frame, or null for the default view of the core.
 pub var first_view: ?c.View = null;
+
+/// False with `LOOKOUT_COPY=1`: each frame is a copy of its pixels.
+pub var share = shared.available;
 
 /// The clock of the times. The clock of a headless backend stands still.
 pub fn nowUs() i64 {
@@ -45,13 +51,21 @@ const frame_us = 8_000;
 
 pub const Stats = struct {
     frames: u64 = 0,
-    /// The frame of the core, with the copy of its pixels out of the GPU.
+    /// The time to the complete frame of the core. With no shared texture it
+    /// has the copy of the pixels out of the GPU.
     core_us: i64 = 0,
 };
 
 const Data = struct {
     h: ?*c.Handle = null,
     pixels: []u8 = &.{},
+    /// The textures of the frames, when nothing is copied.
+    ring: ?shared.Ring = null,
+    /// Until then the widget looks if ztk refused the first texture. A still
+    /// chart draws no other frame that would tell.
+    look_until: i64 = 0,
+    /// The size that the core has, in device pixels.
+    core_size: [2]u32 = .{ 0, 0 },
     /// Of the last frame and of the size sent to the core, in device pixels.
     w: u32 = 0,
     ht: u32 = 0,
@@ -112,7 +126,10 @@ fn teardown(w: *Widget) void {
 fn deinit(w: *Widget) void {
     const d = data(w);
     w.app.atlas.ext.drop(w.app.gpa, image_id) catch {};
-    if (d.h) |h| c.lookout_close(h);
+    if (d.h) |h| {
+        if (shared.available) if (d.ring) |*r| r.destroy(h);
+        c.lookout_close(h);
+    }
     w.app.gpa.free(d.pixels);
     w.app.gpa.destroy(d);
     w.data = null;
@@ -185,39 +202,82 @@ pub fn tick(w: *Widget) ?i64 {
         d.h = h;
         break :blk h;
     };
-    if (d.pixels.len != @as(usize, pw) * ph * 4) {
+    if (!std.meta.eql(d.core_size, .{ pw, ph })) {
+        // The view stays when the shared textures end and the copy begins.
+        const first = d.core_size[0] == 0 and d.stats.frames == 0;
+        d.core_size = .{ pw, ph };
         c.lookout_set_pixel_density(h, d.sent[2]);
         _ = c.lookout_resize(h, @intFromFloat(d.sent[0]), @intFromFloat(d.sent[1]));
-        const first = d.pixels.len == 0;
-        d.pixels = w.app.gpa.realloc(d.pixels, @as(usize, pw) * ph * 4) catch return null;
+        if (shared.available and share) {
+            if (d.ring) |*r| r.destroy(h);
+            d.ring = shared.Ring.create(h);
+            d.look_until = nowUs() + 1_000_000;
+            if (d.ring == null) share = false;
+        }
+        if (!share) {
+            d.pixels = w.app.gpa.realloc(d.pixels, @as(usize, pw) * ph * 4) catch return null;
+            // `set` keeps the slice of the pixels: give it the new one at once.
+            d.w = 0;
+        }
         if (first) {
             var v: c.View = undefined;
             if (first_view) |x| v = x else c.lookout_default_view(h, &v);
             c.lookout_set_view(h, &v);
         }
-        // `set` keeps the slice of the pixels: give it the new one at once.
-        d.w = 0;
     }
+    if (shared.available) if (d.ring) |*r| if (r.refused()) {
+        r.destroy(h);
+        d.ring = null;
+        share = false;
+        d.core_size = .{ 0, 0 };
+        c.lookout_frame_kick(h);
+        return 0;
+    };
+    const look = d.ring != null and nowUs() < d.look_until;
     var f: c.Frame = undefined;
     c.lookout_frame_next(h, &f);
     d.building = f.building != 0;
     switch (f.verdict) {
-        .idle => return null,
+        .idle => return if (look) frame_us else null,
         .wait => return if (f.wait_ms > 0) @as(i64, f.wait_ms) * 1000 else frame_us * 2,
         .render => {},
     }
     const t0 = nowUs();
+    if (shared.available) if (d.ring) |*r| switch (r.draw(h)) {
+        .frame => |tex| {
+            d.stats.core_us += nowUs() - t0;
+            w.app.atlas.ext.show(w.app.gpa, image_id, tex) catch return null;
+            shown(w, r.w, r.h);
+            return frame_us;
+        },
+        // The draw of the window gives a texture back.
+        .busy, .no_frame => return frame_us,
+        .failed => {
+            // The core cannot draw into a texture: copy from now on.
+            r.destroy(h);
+            d.ring = null;
+            share = false;
+            d.core_size = .{ 0, 0 };
+            return 0;
+        },
+    };
     if (c.lookout_render_rgba(h, d.pixels.ptr, d.pixels.len) == 1) {
         d.stats.core_us += nowUs() - t0;
-        d.stats.frames += 1;
         const ext = &w.app.atlas.ext;
         ext.set(w.app.gpa, image_id, pw, ph, d.pixels) catch return null;
         ext.mark(w.app.gpa, image_id, .{ 0, 0, pw, ph }) catch return null;
-        d.w = pw;
-        d.ht = ph;
-        w.invalidate(.{ .style = false, .measure = false, .layout = false, .paint = true });
+        shown(w, pw, ph);
     }
     return frame_us;
+}
+
+/// A new frame of PW by PH pixels is in the external image: paint it.
+fn shown(w: *Widget, pw: u32, ph: u32) void {
+    const d = data(w);
+    d.stats.frames += 1;
+    d.w = pw;
+    d.ht = ph;
+    w.invalidate(.{ .style = false, .measure = false, .layout = false, .paint = true });
 }
 
 fn onEvent(w: *Widget, ev: *const ztk.bind.WidgetEvent) void {

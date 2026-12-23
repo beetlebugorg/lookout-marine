@@ -1,15 +1,20 @@
 # The chart in a ztk window
 
-This folder is step 2 of [the plan](../PLAN.md): a live chart of the Lookout core in a window of ztk, with ztk widgets above it. It is a test program and not the app. It is half done: it copies the pixels of each frame, and the step after it shares a texture.
+This folder is step 2 of [the plan](../PLAN.md): a live chart of the Lookout core in a window of ztk, with ztk widgets above it. It is a test program and not the app.
+
+**On a Mac the shared texture runs in a real window** (Apple M1): `check` finds no pixel that differs from the copy, and a drag has the full 144 frames per second of the display. On Linux no window has shown it yet: `check` ran it with a software driver of Vulkan: the core drew into a texture, the Vulkan renderer of ztk drew that texture out of sight, and all pixels were those of the copy.
+
+- On macOS, and on Linux with Wayland and Vulkan, the core draws into a texture that ztk shows, with no copy.
+- On X11 ztk draws with the CPU and refuses the texture. There and on Windows the program copies the pixels of each frame.
 
 ## The answer so far
 
-The plan holds on Linux with X11, with one condition: the core must draw into a texture that ztk shows. A copy of the pixels works, and it is too slow for a large window.
+The plan holds on Linux with X11, with one condition: the core must draw into a texture that ztk shows. That was measured with the copy. A copy of the pixels works, and it is too slow for a large window.
 
 - The chart is a widget of ztk, `lookout::chart`. The buttons and the clear label above it are normal widgets in the same scene, and they blend with the chart.
 - A click on "+" zooms, a drag moves the chart, and the wheel handler is in the code but was not tested.
 - The core says when a frame is due (`lookout_frame_next`). With `idle` no timer stays.
-- ztk needed no change for this. The core got one new call, `lookout_render_rgba`.
+- The copy needed no change of ztk. The core got one new call for it, `lookout_render_rgba`.
 
 ## What was measured
 
@@ -50,7 +55,15 @@ At 1350x900 the window waits for the screen at 60 Hz, so the share of ztk includ
 
 The picture `first-chart-windows.png` is a frame of the debug build, with the buttons and the label of ztk above the chart.
 
-Not tested: Wayland, macOS, and a phone. The 60 fps of the plan are shown only for a small window on Windows.
+2026-12-23, a Mac with an Apple M1 and a display with 2 pixels for each point, a build with `-Doptimize=fast`, the same chart and view, 300 frames of a drag:
+
+| | Shared texture, 2000x1400 px | Copy | Shared texture, 2880x1800 px | Copy |
+|---|---|---|---|---|
+| Frames per second | 144.9 | 82.7 | 144.6 | 50.7 |
+| The core, median | 1.5 ms | 7.1 ms | 2.4 ms | 11.8 ms |
+| One frame, median and p95 | 6.9 and 7.3 ms | 12.0 and 12.9 ms | 6.9 and 8.0 ms | 19.4 and 20.7 ms |
+
+Not tested: Wayland and a phone. Windows reaches 60 fps only in a small window.
 
 ## The chart on the canvas of ztk
 
@@ -90,13 +103,20 @@ The canvas does not do these things yet:
 - A child window on X11 or Windows covers the widgets of ztk below it, and a clear widget above it needs a window of its own.
 - ztk gives each external image a texture of its own (`src/text/external.zig` of ztk), so a texture of the core has a place in the scene.
 
+## How the texture is shared
+
+- `lookout_render_texture` of the core draws a frame into a texture of `lookout_texture_create`, and returns when the GPU has drawn it. `lookout_texture_get_handle` gives the `id<MTLTexture>`, or the memory of the Vulkan image.
+- `Externals.show` of ztk shows such a texture in a widget. It is on the branch `feature/external-image-from-a-program-texture-2` of ztk, and `build.zig.zon` names its commit.
+- `shared.zig` has a ring of three textures. The core gets a texture only after ztk has given it back, so it never draws into the one on the screen.
+- When the core gives no texture, or ztk refuses it (`Texture.refused`), the program copies the pixels.
+
+`LOOKOUT_COPY=1` turns the sharing off, to compare the two.
+
 ## The next step
 
-1. ztk: an external image that is a texture of the program and not bytes, in `external.zig` and the three GPU renderers.
-2. macOS: `Gpu.renderTexture` of charttable already draws into a texture of the host. ztk and charttable both take the default device of Metal, so the texture needs no copy. This is the shortest way to a number on a real GPU.
-3. Linux: charttable exports its image as a dma-buf, and ztk imports it. `createExported` in `vulkan.zig` of ztk is the same work in the other direction.
-4. Windows: a shared Direct3D 12 texture. ztk keeps external images in buffers there today.
-5. A ring of two or three textures, so the core never draws into the one that ztk shows, and the core on a thread of its own.
+1. Linux: run both on Wayland with a real GPU.
+2. Windows: a shared Direct3D 12 texture. ztk keeps external images in buffers there today.
+3. The core on a thread of its own.
 
 ## Two things to decide or fix
 
@@ -110,8 +130,11 @@ zig build lib -Doptimize=ReleaseFast     # Zig 0.16, in the root of the reposito
 cd ztk/chart && zig build -Doptimize=debug   # Zig 0.17
 zig-out/bin/lookout-chart bake US5MD1MC.000 US5MD1MC.pmtiles
 LOOKOUT_VIEW=-76.4767,38.9763,14 zig-out/bin/lookout-chart US5MD1MC.pmtiles
+LOOKOUT_VIEW=-76.4767,38.9763,14 zig-out/bin/lookout-chart US5MD1MC.pmtiles check
 LOOKOUT_SIZE=1920x1080 zig-out/bin/lookout-chart US5MD1MC.pmtiles bench 300 shot.png
 ```
+
+`check` compares the shared texture with the copy and prints how many pixels differ. It needs no display. The bench says in its first line if it shares a texture or copies. Run it a second time with `LOOKOUT_COPY=1` in front to get the numbers of the copy. With shared textures `shot.png` has no chart in it: the snapshot of ztk draws on the CPU, and skips a texture of the program. `-Doptimize=fast` makes the optimized build of this folder.
 
 On Windows, build the core for windows-gnu, because ztk builds for no other ABI, and take the compiler_rt of Zig 0.16 out of libtile57.a, because the one of Zig 0.17 has the same symbols:
 
@@ -123,4 +146,16 @@ cd ztk/chart && zig build -Dtarget=x86_64-windows-gnu
 
 `main.zig` then gives the core `roundq`, which the std of Zig 0.16 calls and the compiler_rt of Zig 0.17 has no more. A debug build for Windows uses LLVM, because the backend of Zig builds no inline assembly of ztcl there.
 
-`build.zig` links the libraries of Linux, or of Windows for a Windows target. macOS needs its frameworks in place of Vulkan. `US5MD1MC.000` is in the repository tile57-testsuite. The bench needs a display: the headless backend draws no window.
+macOS needs no other library: the core has libpng and libwebp in it. `US5MD1MC.000` is in the repository tile57-testsuite, and in `bindings/go/testdata` of tile57. The bench needs a display: the headless backend draws no window.
+
+The folder of a Windows release, with the plugin host and the plugins:
+
+```sh
+bash scripts/build-wamr.sh windows-x64-gnu
+zig build lib -Dtarget=x86_64-windows-gnu -Doptimize=ReleaseFast -Dplugins=true   # Zig 0.16
+zig build plugins -Doptimize=ReleaseFast                                         # Zig 0.16
+zig ar d zig-out/lib/libtile57.a compiler_rt.obj                                 # Zig 0.17
+cd ztk/chart && zig build package -Dtarget=x86_64-windows-gnu -Doptimize=ReleaseFast -Dplugins=true -Dversion=VERSION -Dplugin-dir=../../zig-out/plugins-bundled
+```
+
+It writes `zig-out/package/LookoutMarine/`: `LookoutMarine.exe`, made by `ztk bundle` of the pinned ztk with the icon, the name, and the version, and `plugins/`. The program asks `ztk.appbin.own` for its payload, so it has the app slot that `ztk bundle --runner` needs. macOS needs its frameworks in place of Vulkan. `US5MD1MC.000` is in the repository tile57-testsuite. The bench needs a display: the headless backend draws no window.

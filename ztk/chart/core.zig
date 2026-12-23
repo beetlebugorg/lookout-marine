@@ -25,6 +25,26 @@ pub extern fn lookout_frame_next(h: *Handle, out: *Frame) void;
 pub extern fn lookout_frame_kick(h: *Handle) void;
 pub extern fn lookout_render_rgba(h: *Handle, dst: [*]u8, len: usize) c_int;
 
+pub const Texture = opaque {};
+/// `kind` is 1 for Metal and 2 for Vulkan.
+pub const TextureHandle = extern struct {
+    kind: c_int,
+    width: u32,
+    height: u32,
+    metal: ?*anyopaque,
+    fd: c_int,
+    memory_type: u32,
+    size: u64,
+    dedicated: u32,
+    device: [16]u8,
+    driver: [16]u8,
+};
+pub extern fn lookout_texture_create(h: *Handle) ?*Texture;
+pub extern fn lookout_texture_destroy(h: *Handle, t: *Texture) void;
+pub extern fn lookout_render_texture(h: *Handle, t: *Texture) c_int;
+pub extern fn lookout_texture_get_handle(h: *Handle, t: *Texture, out: *TextureHandle) c_int;
+pub extern fn lookout_texture_handle_free(handle: *TextureHandle) void;
+
 pub const Bake = opaque {};
 pub extern fn lookout_bake_start(source: ?[*:0]const u8, ins: [*]const [*:0]const u8, outs: [*]const [*:0]const u8, cells: usize, sheets: usize, lifts: usize, archive: c_int) ?*Bake;
 pub extern fn lookout_bake_free(b: *Bake) void;

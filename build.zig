@@ -46,7 +46,12 @@ fn wamrDist(target: std.Build.ResolvedTarget) ?WamrDist {
         // built on the ARM64 Windows machine itself (`bash
         // scripts/build-wamr.sh windows-arm64` under Git Bash).
         .windows => switch (t.cpu.arch) {
-            .x86_64 => WamrDist{ .dir = "vendor/wamr-dist-windows-x64", .mode = "windows-x64" },
+            // The app made with ztk builds for windows-gnu, with the mingw
+            // archive of `scripts/build-wamr.sh windows-x64-gnu`.
+            .x86_64 => if (t.abi == .gnu)
+                WamrDist{ .dir = "vendor/wamr-dist-windows-x64-gnu", .mode = "windows-x64-gnu" }
+            else
+                WamrDist{ .dir = "vendor/wamr-dist-windows-x64", .mode = "windows-x64" },
             .aarch64 => WamrDist{ .dir = "vendor/wamr-dist-windows-arm64", .mode = "windows-arm64" },
             else => null,
         },
