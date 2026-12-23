@@ -584,4 +584,5 @@ fn copy(a: Allocator, v: anytype) Allocator.Error!@TypeOf(v) {
 
 test {
     _ = @import("chart_test.zig");
+    _ = @import("disk.zig");
 }
