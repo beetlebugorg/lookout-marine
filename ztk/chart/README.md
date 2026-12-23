@@ -35,7 +35,22 @@ The debug build, 40 frames at each size, one run. The fill code of ztk is optimi
 
 The share of ztk grows with the pixels. A frame at 60 fps has 16.7 ms. The larger sizes were not measured with the optimized build.
 
-Not tested: a real GPU, Wayland, macOS, Windows, and a phone. The 60 fps of the plan are not shown on any system.
+### Windows
+
+2026-12-23, a laptop with an Intel Iris Xe GPU and Windows 11, the same chart and view. The core drew with Direct3D 12, and ztk drew the window. The screen is 1504x983 points at 1.5, so a larger window of `LOOKOUT_SIZE` gets the size of the screen.
+
+The optimized build, 300 frames:
+
+| Window | Frames | One frame, median and p95 | Core, median | Share of ztk, median |
+|---|---|---|---|---|
+| 1350x900 px, the first size | 60.0 fps | 16.7 and 17.1 ms | 5.7 ms | 11.0 ms |
+| 2256x1475 px | 38.8 fps | 25.9 and 28.5 ms | 11.9 ms | 13.4 ms |
+
+At 1350x900 the window waits for the screen at 60 Hz, so the share of ztk includes that wait. At the size of the screen the frame is 25.9 ms, and the copy of the pixels to ztk is half of it. The debug build gave 26.7 ms at the size of the screen, and 60 fps at the first size of the window. A still chart used 0 ms of CPU in 10 s.
+
+The picture `first-chart-windows.png` is a frame of the debug build, with the buttons and the label of ztk above the chart.
+
+Not tested: Wayland, macOS, and a phone. The 60 fps of the plan are shown only for a small window on Windows.
 
 ## Why a texture and not a surface
 
@@ -66,4 +81,14 @@ LOOKOUT_VIEW=-76.4767,38.9763,14 zig-out/bin/lookout-chart US5MD1MC.pmtiles
 LOOKOUT_SIZE=1920x1080 zig-out/bin/lookout-chart US5MD1MC.pmtiles bench 300 shot.png
 ```
 
-`build.zig` links the libraries of Linux. macOS needs its frameworks in place of Vulkan. `US5MD1MC.000` is in the repository tile57-testsuite. The bench needs a display: the headless backend draws no window.
+On Windows, build the core for windows-gnu, because ztk builds for no other ABI, and take the compiler_rt of Zig 0.16 out of libtile57.a, because the one of Zig 0.17 has the same symbols:
+
+```sh
+zig build lib -Dtarget=x86_64-windows-gnu -Doptimize=ReleaseFast   # Zig 0.16
+zig ar d zig-out/lib/libtile57.a compiler_rt.obj                   # Zig 0.17
+cd ztk/chart && zig build -Dtarget=x86_64-windows-gnu
+```
+
+`main.zig` then gives the core `roundq`, which the std of Zig 0.16 calls and the compiler_rt of Zig 0.17 has no more. A debug build for Windows uses LLVM, because the backend of Zig builds no inline assembly of ztcl there.
+
+`build.zig` links the libraries of Linux, or of Windows for a Windows target. macOS needs its frameworks in place of Vulkan. `US5MD1MC.000` is in the repository tile57-testsuite. The bench needs a display: the headless backend draws no window.

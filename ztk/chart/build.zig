@@ -5,6 +5,9 @@ const std = @import("std");
 pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
+    // The backend of Zig for Debug builds no inline assembly of ztcl for
+    // Windows (gc.zig, coro.zig), so LLVM builds it there.
+    const windows = target.result.os.tag == .windows;
     const dep = b.dependency("ztk", .{ .target = target, .optimize = optimize });
     const mod = b.createModule(.{
         .root_source_file = b.path("main.zig"),
@@ -19,8 +22,17 @@ pub fn build(b: *std.Build) void {
         },
     });
     const lib = b.option(std.Build.LazyPath, "core", "The folder of liblookout_marine.a and libtile57.a") orelse b.path("../../zig-out/lib");
-    mod.addObjectFile(lib.path(b, "liblookout_marine.a"));
-    mod.addObjectFile(lib.path(b, "libtile57.a"));
-    for ([_][]const u8{ "vulkan", "png16", "webp", "z" }) |name| mod.linkSystemLibrary(name, .{});
-    b.installArtifact(b.addExecutable(.{ .name = "lookout-chart", .root_module = mod, .use_llvm = if (optimize == .debug) false else null, .use_lld = if (optimize == .debug) false else null }));
+    if (target.result.os.tag == .windows) {
+        // The core of windows-gnu: ztk builds for no other ABI. Its
+        // libtile57.a must have no compiler_rt.obj: that of Zig 0.16 has the
+        // same symbols as the one of Zig 0.17 here.
+        mod.addObjectFile(lib.path(b, "lookout_marine.lib"));
+        mod.addObjectFile(lib.path(b, "libtile57.a"));
+        for ([_][]const u8{ "ntdll", "gdi32", "shell32", "user32", "winmm", "dnsapi", "d3d12", "dxgi", "dxguid", "winhttp" }) |name| mod.linkSystemLibrary(name, .{});
+    } else {
+        mod.addObjectFile(lib.path(b, "liblookout_marine.a"));
+        mod.addObjectFile(lib.path(b, "libtile57.a"));
+        for ([_][]const u8{ "vulkan", "png16", "webp", "z" }) |name| mod.linkSystemLibrary(name, .{});
+    }
+    b.installArtifact(b.addExecutable(.{ .name = "lookout-chart", .root_module = mod, .use_llvm = if (optimize == .debug and !windows) false else null, .use_lld = if (optimize == .debug and !windows) false else null }));
 }

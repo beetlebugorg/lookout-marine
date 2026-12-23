@@ -104,3 +104,13 @@ fn bench(ui: *ztk.Ui, gpa: std.mem.Allocator, n: usize, shot: ?[]const u8) !void
     std.debug.print("  the core median {d:.2} ms, p95 {d:.2} ms\n", .{ at(core, 50), at(core, 95) });
     std.debug.print("  ztk      median {d:.2} ms, p95 {d:.2} ms\n", .{ at(rest, 50), at(rest, 95) });
 }
+
+// Zig 0.16's std.json in the core calls roundq, which the compiler_rt of
+// Zig 0.17 has no more. Only Windows links the core without its own
+// compiler_rt.
+comptime {
+    if (@import("builtin").os.tag == .windows) @export(&roundq, .{ .name = "roundq" });
+}
+fn roundq(x: f128) callconv(.c) f128 {
+    return @round(x);
+}
