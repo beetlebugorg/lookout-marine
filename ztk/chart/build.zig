@@ -36,6 +36,13 @@ pub fn build(b: *std.Build) void {
         mod.addObjectFile(lib.path(b, "libtile57.a"));
         if (target.result.os.tag == .macos) {
             mod.linkSystemLibrary("objc", .{});
+            // ztk brings stubs of the frameworks with only the symbols that it
+            // uses, so that it builds with no SDK. The core uses more of Metal
+            // and Foundation, so the SDK comes before the stubs.
+            const sdk = b.option([]const u8, "sdk", "The SDK of macOS (default: xcrun --show-sdk-path)") orelse
+                std.mem.trim(u8, b.run(&.{ "xcrun", "--sdk", "macosx", "--show-sdk-path" }), " \n");
+            mod.addFrameworkPath(.{ .cwd_relative = b.pathJoin(&.{ sdk, "System/Library/Frameworks" }) });
+            mod.addLibraryPath(.{ .cwd_relative = b.pathJoin(&.{ sdk, "usr/lib" }) });
             for ([_][]const u8{ "Foundation", "Metal", "QuartzCore", "CoreGraphics", "CoreText" }) |name| mod.linkFramework(name, .{});
             // The core has libpng and libwebp in its archive.
             mod.linkSystemLibrary("z", .{});

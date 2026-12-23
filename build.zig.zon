@@ -19,8 +19,8 @@
         // charttable draws the chart: it holds the style, the tile sources, the
         // tessellators and the GPU. Same local-or-pinned pair as tile57.
         .charttable = .{
-            .url = "git+https://github.com/beetlebugorg/charttable?ref=speed/shared-frame-texture#9977734125a41bf211b115140a556c78686bc147",
-            .hash = "charttable-0.0.0-dev-3P4mHlqGGQCrf-ge75MHCh9rko96J0Ps8DhNB4Z-pII2",
+            .url = "git+https://github.com/beetlebugorg/charttable?ref=fix/metal-size-in-points#01e4a25923e0b00d379325bf0615ae86d3aad758",
+            .hash = "charttable-0.0.0-dev-3P4mHj-KGQB9DHkmPVd8Ccv5ZgaXsE53_r3q4pibyybX",
             .lazy = true,
         },
         .charttable_local = .{ .path = "../charttable", .lazy = true },

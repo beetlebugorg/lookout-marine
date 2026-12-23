@@ -2,7 +2,7 @@
 
 This folder is step 2 of [the plan](../PLAN.md): a live chart of the Lookout core in a window of ztk, with ztk widgets above it. It is a test program and not the app.
 
-**No Mac has run the shared texture, and no window has shown it.** On Linux, `check` ran it with a software driver of Vulkan: the core drew into a texture, the Vulkan renderer of ztk drew that texture out of sight, and all pixels were those of the copy.
+**On a Mac the shared texture runs in a real window** (Apple M1): `check` finds no pixel that differs from the copy, and a drag has the full 144 frames per second of the display. On Linux no window has shown it yet: `check` ran it with a software driver of Vulkan: the core drew into a texture, the Vulkan renderer of ztk drew that texture out of sight, and all pixels were those of the copy.
 
 - On macOS, and on Linux with Wayland and Vulkan, the core draws into a texture that ztk shows, with no copy.
 - On X11 ztk draws with the CPU and refuses the texture. There and on Windows the program copies the pixels of each frame.
@@ -55,7 +55,15 @@ At 1350x900 the window waits for the screen at 60 Hz, so the share of ztk includ
 
 The picture `first-chart-windows.png` is a frame of the debug build, with the buttons and the label of ztk above the chart.
 
-Not tested: Wayland, macOS, and a phone. The 60 fps of the plan are shown only for a small window on Windows.
+2026-12-23, a Mac with an Apple M1 and a display with 2 pixels for each point, a build with `-Doptimize=fast`, the same chart and view, 300 frames of a drag:
+
+| | Shared texture, 2000x1400 px | Copy | Shared texture, 2880x1800 px | Copy |
+|---|---|---|---|---|
+| Frames per second | 144.9 | 82.7 | 144.6 | 50.7 |
+| The core, median | 1.5 ms | 7.1 ms | 2.4 ms | 11.8 ms |
+| One frame, median and p95 | 6.9 and 7.3 ms | 12.0 and 12.9 ms | 6.9 and 8.0 ms | 19.4 and 20.7 ms |
+
+Not tested: Wayland and a phone. Windows reaches 60 fps only in a small window.
 
 ## Why a texture and not a surface
 
@@ -74,10 +82,9 @@ Not tested: Wayland, macOS, and a phone. The 60 fps of the plan are shown only f
 
 ## The next step
 
-1. macOS: run `check` and the bench on a Mac, and write the numbers here.
-2. Linux: run both on Wayland with a real GPU.
-3. Windows: a shared Direct3D 12 texture. ztk keeps external images in buffers there today.
-4. The core on a thread of its own.
+1. Linux: run both on Wayland with a real GPU.
+2. Windows: a shared Direct3D 12 texture. ztk keeps external images in buffers there today.
+3. The core on a thread of its own.
 
 ## Two things to decide or fix
 
