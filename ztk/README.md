@@ -1,0 +1,263 @@
+# The structure of the new app
+
+This is step 3 of [the plan](PLAN.md). It says how the new app is built, so that many people can build parts of it at the same time: the threads, the commands `lookout::`, the events, and the folders.
+
+**State:** a design. No code of it exists yet. It comes from reading `include/`, `src/`, the old apps, and ztk. What is not proven has the word "open" and a name.
+
+## The app in one picture
+
+```
+ app/*.tcl        the screens: widgets, layout, words
+    |  lookout::AREA COMMAND ...          ^  <<Lookout...>> events, answers
+    v                                     |
+ src/areas/*.zig  the commands, one file for each area        (main thread)
+    |  a queue of jobs                    ^  a copy of the state
+    v                                     |
+ src/chart.zig    owns the chart handle, draws the frames     (chart thread)
+    |
+    v
+ include/lookout.h   the core, with no change of its rules
+```
+
+- **The core decides, the app shows.** A rule about charts, depths, or safety stays in the core. When a screen needs a new one, it goes into the core with a test.
+- **Zig first, Tcl on top.** Zig has the threads, the core, and the network. Tcl has the screens. A screen never sees a pointer, a handle, or a thread.
+- **A missing piece of ztk is made in ztk,** with a test, and not here.
+
+## Building the core and the app with two versions of Zig
+
+The core needs Zig 0.16, and ztk needs Zig 0.17. So the app does not import the core as Zig code. It links the static library that `zig build lib` makes today, and calls only `include/`, as the old apps do.
+
+This keeps the two apart: the core can move to 0.17 on its own day. **Open, Grace:** link one library of each version into one program, on each system. Nobody has tried it.
+
+## Threads
+
+| Thread | What it does | What it must never do |
+|---|---|---|
+| Main | The interpreter, the widgets, the input | Call a function that takes a `lookout *`, wait for a disk, or wait for the network |
+| Chart | Owns the `lookout *`. Does the jobs, asks `lookout_frame_next`, draws, and copies the state | Touch the interpreter or a widget |
+| Work | One slow job at a time: `lookout_scan_read`, `lookout_bake_sweep`, `lookout_bake_free` | Touch the interpreter or the chart |
+| Network | Fetches for the core, and answers with `lookout_http_respond_chunk` | Call another function of the core |
+
+**Why the main thread does not call the chart.** Each call with a `lookout *` takes one lock, and a frame holds that lock until it is on the screen. A comment in the Mac app gives 0.2 ms for a usual frame, and 73 ms for the slowest 1 % (`ChartController.swift`, `step`). A finger on a button would wait for that. With one owner, the main thread never waits, and no call can meet a handle that closes.
+
+**What the main thread may call itself:** the functions with no `lookout *` that return at once. These are the formats, the depth plan, the colors, the coastline, the licenses, the settings file, the setup, the list of chart sets, the NOAA service, and the progress of a bake.
+
+**The chart sets belong to the main thread alone.** Only it calls the functions of the sets, and it copies each row before it returns. The core may change the list in any call, so a second thread would read rows that are gone (Paige tried it, `attacks.md`). The chart thread gets the composed list of files as a copy in its job.
+
+The settings file, the chart sets, and the NOAA service must live longer than the chart, because it borrows them. The end of the app goes in this order: network, NOAA service, chart, chart sets, settings file.
+
+### Jobs from the main thread to the chart
+
+- The jobs run in order. Moves that wait are added up: ten drags of 3 points become one of 30. So a slow frame never makes a queue of old moves.
+- A job wakes the chart thread. When `lookout_frame_next` says idle and no job waits, the thread sleeps with no timer.
+- When it says wait, the thread sleeps for `wait_ms`. With plugins running, the core asks for that some times each second. A callback of the core in place of it would save power: see [what the core needs](#what-the-core-needs).
+
+### State from the chart to the main thread
+
+After each frame the chart thread copies one small record: the view, the scale, follow, course up, own ship, the build, and the places of the pins. It wakes the main thread only when the record changed. The main thread always reads the last whole record, with no wait.
+
+The record belongs to the frame that is on the screen. So a card on a vessel and the vessel under it move together.
+
+## The surface of the chart
+
+Max measures two ways in step 2. The rest of the app does not depend on the answer, because only `src/surface.zig` knows it:
+
+| Way | What the core gets | What ztk must have |
+|---|---|---|
+| A window of the system under the widgets | The layer, the window, or the surface of the system | A place in the window where ztk draws nothing, with its widgets above |
+| A picture | Nothing, it draws into a texture | A texture of the GPU as an image of a widget. `ztk::webview` shows its pages like that today, but through the memory of the computer (`src/text/external.zig` of ztk) |
+
+In both ways the chart is one widget, `lookout::view PATH`. Buttons and panels are normal widgets placed above it.
+
+## Commands
+
+### Rules for each command
+
+1. A command is `lookout::AREA VERB ?ARGUMENT ...? ?-OPTION VALUE ...?`. An area is one file in Zig and has one owner at a time.
+2. **Three kinds, and no other:**
+   - **State** returns at once, from the last record. `lookout::chart scale` gives `25000.0`.
+   - **Action** returns at once with an empty value, and the chart does it soon. `lookout::chart zoom 1`.
+   - **Question** has `-command`. The answer comes later as one call: `CMD ok VALUE`, or `CMD error MESSAGE`. It comes exactly one time, also when the chart closes.
+3. A wrong word or number is an error of Tcl at once, with the error code `LOOKOUT AREA REASON`.
+4. **Units are SI:** meters, meters per second, degrees true, seconds. A place is always `LON LAT`, in this order. A point is `X Y` in points of the chart widget. Only `lookout::format` makes text for a person.
+5. A record is a dict, and a list of records is a list of dicts. A key that has no value is not there. A made-up 0 is never a value.
+6. An action does not change what a state command returns before the next frame. The one exception is `mariner`: the app is the only one that writes it, so `get` after `set` gives the new value at once.
+
+7. No command gives Tcl a pointer or text that the core still owns. Each answer is a copy.
+8. **Text from outside is never a script.** A vessel can have the name `[exit]`. A command gives it as a value, `answer.zig` calls `-command` with a list and not with joined text, and a screen puts it into a widget with `-text` or into a list, never into a script or a binding.
+
+### The areas
+
+"Kind" is S for state, A for action, and Q for question. The last column has the functions of the core.
+
+**`lookout::chart`**, the view and the camera
+
+| Command | Kind | Core |
+|---|---|---|
+| `view` gives `lon lat zoom rotation` | S | `lookout_get_view` |
+| `scale`, `overscale` | S | `lookout_scale_denominator` `lookout_overscale` |
+| `building` gives 0 or 1 | S | `lookout_is_building` `lookout_frame_next` |
+| `follow ?on?`, `courseup ?on?` give `off`, `on`, or `waiting` | S, A | `lookout_follow_set` `lookout_follow_active` `lookout_course_up_set` `lookout_course_up_active` |
+| `pan DX DY`, `fling VX VY` | A | `lookout_pan_logical` `lookout_fling_start` |
+| `zoom STEPS ?-at {X Y}? ?-ease BOOL?` | A | `lookout_zoom_at_logical` `lookout_zoom_about_logical` |
+| `rotate X0 Y0 X1 Y1`, `northup` | A | `lookout_rotate_drag_logical` `lookout_reset_rotation` |
+| `go LON LAT ?-zoom Z? ?-scale N? ?-rotation D?`, `fit` | A | `lookout_set_view` `lookout_zoom_delta_for_scale` `lookout_fit_chart` |
+| `place X Y` gives `lon lat` | Q | `lookout_screen_to_geo` |
+| `pin NAME LON LAT`, `unpin NAME`, `pins` gives `NAME {X Y} ...` | A, S | `lookout_geo_to_screen` |
+| `open PATHS`, `close`, `state` gives `none`, `opening`, `open`, or `failed` with the reason | A, S | `lookout_open_in_window` `lookout_open_charts_in_window` `lookout_charts_add` `lookout_default_view` `lookout_close` `lookout_atlas_cache_ready` |
+| `memory low` | A | `lookout_memory_warning` |
+
+With no charts, `open {}` shows the coastline of the world. So a chart handle is always there after the start, and no screen needs a case for "no chart".
+
+**`lookout::pick`**, what is at a place
+
+| Command | Kind | Core |
+|---|---|---|
+| `at LON LAT` gives the list of objects, best first, with title, rows, notes, source, and raw text | Q | `lookout_picks_read` `lookout_picks_all` `lookout_pick_rows` `lookout_pick_notes` `lookout_pick_source` |
+| `file CELL NAME` gives `type bytes` | Q | `lookout_aux_file` |
+| `symbol X Y` gives the vessel or symbol of a plugin there, with its id, place, and rows | Q | `lookout_overlay_hit` `lookout_overlay_at` |
+| `symbol -id ID` gives the same for one that a card shows | Q | `lookout_overlay_info` |
+
+**`lookout::marker`**: `list`, `at X Y`, `add LON LAT`, `rename ID NAME`, `remove ID`. All are questions, because each answer needs the chart. Core: `lookout_marker_count` `lookout_marker_get` `lookout_marker_at` `lookout_marker_add` `lookout_marker_rename` `lookout_marker_remove`.
+
+**`lookout::mariner`**, the settings of the chart display
+
+| Command | Kind | Core |
+|---|---|---|
+| `get ?NAME?`, `set NAME VALUE ...` | S, A | `lookout_get_mariner` `lookout_set_mariner` `lookout_store_read_mariner` `lookout_store_write_mariner` |
+| `defaults` | S | `lookout_mariner_defaults` |
+| `languages` | S | `lookout_chart_languages` |
+| `color TOKEN` for the scheme of now | S | `lookout_s52_color` |
+| `depthplan DRAFT CLEARANCE UNIT` | S | `lookout_depth_plan` `lookout_depth_preview` |
+
+There are no commands that toggle. A toggle reads the value and sets the other one. So `lookout_toggle_text`, `lookout_toggle_soundings`, and `lookout_toggle_other_category` are not used. The font for other scripts is chosen inside `mariner.zig`, with `lookout_font_covers` `lookout_label_font_covers` `lookout_set_fallback_font`.
+
+**`lookout::settings`**, what the app itself keeps: `get GROUP KEY ?DEFAULT?`, `set GROUP KEY VALUE`, `remove GROUP KEY`, `keys GROUP`. It is the file `settings.json` of the old app, at the same place. A new key of the app goes in the new group `app`. Core: `lookout_store_text` `lookout_store_list` `lookout_store_keys` `lookout_store_set_text` `lookout_store_remove`.
+
+**`lookout::library`**, the charts on this device
+
+| Command | Kind | Core |
+|---|---|---|
+| `list` gives the sets: path, name, count, size, bands, on, refused | S | `lookout_chart_sets_all` `lookout_usage_band_name` |
+| `scan PATH` says what is there, before the app adds it | Q | `lookout_scan_read` `lookout_scan_zip_read` `lookout_scan_cells` `lookout_scan_raster` |
+| `add PATH`, `remove PATH`, `switch PATH on` | A | `lookout_chart_sets_add` `lookout_chart_sets_remove` `lookout_chart_sets_set_on` `lookout_bake_sweep` |
+| `prepare PATH`, `stop`, `progress` | A, S | `lookout_bake_order` `lookout_bake_start` `lookout_bake_poll` `lookout_bake_cancel` `lookout_chart_set_to_prepare` `lookout_chart_sets_note_cancel` |
+| `openfile PATH` gives `chart`, `plugin`, or `unknown` | Q | `lookout_open_file` |
+
+**`lookout::raster`**, pictures of charts: `list`, `select INDEX`, `next`, `add PATH`, `forget ?PATH?`, `hidechart ?BOOL?`. Core: `lookout_raster_set_count` `lookout_raster_set_name` `lookout_raster_set_in_view` `lookout_raster_select` `lookout_raster_cycle` `lookout_raster_add` `lookout_raster_set_enabled` `lookout_set_chart_hidden` `lookout_chart_hidden`.
+
+**`lookout::online`**, charts by link: `list`, `state`, `add LINK`, `select ?URL?`, `refresh URL`, `remove URL`, `picture URL ...`. Core: `lookout_links_read` `lookout_links_state` `lookout_links_all` `lookout_chart_link_add` `lookout_chart_link_select` `lookout_chart_link_refresh` `lookout_chart_link_remove` `lookout_chart_link_picture`.
+
+**`lookout::noaa`**, charts from NOAA: `regions`, `region ID`, `coverage ID`, `state`, `refresh`, `cost IDS`, `givesback IDS`, `apply IDS ?-again BOOL?`, `update`, `updatecheck ?CADENCE?`, `cancel`. Core: `lookout_noaa_regions` `lookout_noaa_region_state` `lookout_noaa_region_coverage` `lookout_noaa_poll` `lookout_noaa_refresh` `lookout_noaa_cost` `lookout_noaa_gives_back` `lookout_noaa_apply` `lookout_noaa_download` `lookout_noaa_update` `lookout_noaa_outdated` `lookout_noaa_update_due` `lookout_noaa_set_update_check` `lookout_noaa_cancel`.
+
+**`lookout::plugin`**, all questions: `list`, `inspect PATH`, `install PATH`, `uninstall ID`, `grant ID CAPABILITY BOOL`, `config ID ?DICT?`, `services ID KEY`. Core: `lookout_plugins_read` `lookout_plugins_all` `lookout_plugin_capabilities` `lookout_plugin_settings` `lookout_plugin_setting_fields` `lookout_plugin_setting_items` `lookout_plugin_setting_services` `lookout_plugin_inspect` `lookout_plugin_install` `lookout_plugin_uninstall` `lookout_plugin_grant_set` `lookout_plugin_config_get` `lookout_plugin_config_set`.
+
+**`lookout::table`**, the tables of the plugins, such as the list of vessels: `list`, `open ID KEY BOOL`, `rows ID KEY`. Core: `lookout_tables_read` `lookout_tables_all` `lookout_plugin_table_open` `lookout_table_rows_read` `lookout_table_rows_all`.
+
+**`lookout::alert`**: `list` is state, because an alarm may not wait for a question. `ack ID` is an action. Core: `lookout_alerts_read` `lookout_alerts_all` `lookout_plugin_alert_ack`.
+
+**`lookout::boat`**, the numbers of own ship: `position` gives `state live lon L lat L`, `state lost`, or `state none`. `value PATH ...` gives for each path `value V age SECONDS state live`, or only its state. Core: `lookout_own_ship`, and a function that does not exist yet: see [what the core needs](#what-the-core-needs).
+
+**`lookout::setup`**, the first start: `state`, `act ACTION ?ARGUMENT?`. Core: `lookout_setup_new` `lookout_setup_note` `lookout_setup_act` `lookout_setup_read`.
+
+**`lookout::format`** and **`lookout::parse`**, text for a person and back: `position`, `scale`, `depth`, `count`, `bytes`, `duration`, `band`. Core: `lookout_fmt_position` `lookout_fmt_scale` `lookout_fmt_depth` `lookout_fmt_count` `lookout_fmt_bytes` `lookout_fmt_duration` `lookout_band_name` `lookout_parse_position` `lookout_parse_scale`.
+
+**`lookout::about`**: `version`, `licenses`. Core: `lookout_licenses_read` `lookout_licenses_app` `lookout_licenses_all`.
+
+These parts have no command. The app does them inside: the network (`lookout_set_http_provider` `lookout_http_respond` `lookout_http_respond_chunk`), the size of the chart (`lookout_resize`), the frames (`lookout_frame_kick`), the surface that goes and comes back (`lookout_attach_surface` `lookout_detach_surface`), the settings file at the start (`lookout_store_open` `lookout_set_store`), the sets that the chart draws (`lookout_chart_sets_compose`), and the online charts of an old installation (`lookout_chart_links_import`).
+
+## Events
+
+An event says "this changed, read it again". It has no data. Events of the same name that wait become one. So a screen that missed one is still right after the next, and a test needs only one line: `event generate . <<LookoutAlerts>>`.
+
+| Event on `.` | Read again |
+|---|---|
+| `<<LookoutView>>` | `chart view`, `scale`, `overscale`, `pins` |
+| `<<LookoutFollow>>` | `chart follow`, `courseup` |
+| `<<LookoutChart>>` | `chart state`, `building`, `mariner languages` |
+| `<<LookoutBoat>>` | `boat position`, `boat value` |
+| `<<LookoutAlerts>>` | `alert list` |
+| `<<LookoutMariner>>` | `mariner get`, and the colors of the panels |
+| `<<LookoutLibrary>>` | `library list`, `library progress` |
+| `<<LookoutRaster>>` | `raster list` |
+| `<<LookoutOnline>>` | `online list`, `online state`, a picture that was not ready |
+| `<<LookoutNoaa>>` | `noaa state`, `noaa region` |
+| `<<LookoutPlugins>>` | `plugin list`, `table list` |
+| `<<LookoutTable>>` | `table rows` of the tables that are open |
+
+- `<<LookoutView>>` comes at most one time for each frame. A readout sets its text only when the text is a new one, so that a still number draws nothing.
+- `<<LookoutBoat>>` also comes when a value gets old, one time. An old value must look old.
+- A screen listens with `app::on WIDGET EVENT COMMAND` (`app/app.tcl`). It ends with the widget, so a closed screen gets no events.
+
+### Input on the chart
+
+The bindings of the chart widget are in Tcl, in `app/chart/gestures.tcl`, and call `lookout::chart pan`, `zoom`, and `rotate`. One call for each move of a finger is small work, and Tess can test each gesture with no core.
+
+The widget gives three events for the screens, each with `%x %y`, and `%d` as `touch` or `mouse`: `<<ChartTap>>`, `<<ChartMenu>>`, and `<<ChartHover>>`. So the rule of Jeremy is one line in one place: a tap of a finger on open water opens the report, and a click of a mouse does not.
+
+## Folders
+
+```
+ztk/
+  PLAN.md  README.md  features.md
+  build.zig  build.zig.zon     the app, with Zig 0.17
+  src/
+    main.zig                   the start and the end, in the right order
+    c.zig                      the functions of include/
+    chart.zig                  the chart thread and the jobs
+    state.zig                  the record of a frame
+    surface.zig                the way of the chart to the screen (Max)
+    view.zig                   the widget lookout::view
+    work.zig  net.zig          the work thread, the network
+    answer.zig                 the way back to the main thread: answers, events
+    areas/AREA.zig             the commands of one area, with their tests
+  app/
+    main.tcl  app.tcl          the start, app::on, the narrow and the wide form
+    theme.css                  the colors as tokens, by day, dusk, and night
+    chart/ hud/ menu/ pick/ alarm/ settings/ library/
+    noaa/ online/ boat/ vessels/ plugins/ setup/ about/
+  design/                      the pictures of Faye
+  test/                        the driver and the tests of Tess
+```
+
+**Rules for the folders**
+
+- A screen is one folder in `app/` with one namespace of the same name, such as `settings::open`. It makes its widgets, and uses other screens only through their commands.
+- A screen uses `lookout::` and `app::`, and no other way to the core.
+- A file in `areas/` knows `chart.zig`, `state.zig`, `work.zig`, and `answer.zig`, and no other area.
+- `theme.css` is the only file with colors. A screen names a token.
+- `test/` follows the names of `features.md`, and not the folders.
+
+## What the core needs
+
+Each is small, goes to `feature/ztk` with a test in `src/`, and changes nothing for the old apps.
+
+1. **The numbers of the boat.** Faye's screen shows speed, course, and depth, each with its age. The store of the plugins has them (`navigation.speedOverGround`, `navigation.courseOverGroundTrue`, `environment.depth.belowTransducer`), but `include/` gives only the position. Proposal: `lookout_boat_value(h, path, &value, &age_s)`, which returns none, old, or live, as `lookout_own_ship` does.
+2. **A wake.** `void lookout_set_wake(h, wake, user)`: the core calls it from any thread when it wants a frame. The NOAA service has the same already. Then no timer runs for the plugins.
+
+## What ztk needs
+
+1. **A program with own commands on each system.** The web build of ztk takes a module of the app (`webWasm` with `extensions` in `build.zig`). The programs of the desktop, Android, and iOS have no such place. It must be there before the app starts on a phone.
+2. **The angle of a twist.** `<<PinchMoved>>` gives the middle and the distance of two fingers, and no angle (`src/gesture.zig`). `chart.twist` needs it.
+3. **The surface of the chart,** by the result of step 2.
+4. **The place of an open menu.** `winfo` gives 0 0 1 1 for it (found by Tess).
+
+I take 1 and 2. **Open:** which HTTPS client the network thread uses. It must read the certificates of each system, Android and iOS too. The search for servers on the network of the boat can use the DNS-SD code of ztcl.
+
+## Who can start now
+
+Nothing here waits for the surface, except the picture of the chart itself.
+
+| Part | Needs first | Good for |
+|---|---|---|
+| `c.zig`, `chart.zig`, `state.zig`, `answer.zig`, and `areas/chart.zig` as the example | nothing | Drew |
+| `surface.zig`, `view.zig` | nothing | Max |
+| The two functions of the core | nothing | Drew |
+| Each screen in `app/`, with the stand-in of `test/core.tcl` | the pictures of Faye | one person for each folder |
+| `areas/format.zig`, `about.zig`, `settings.zig`, `setup.zig`: no chart thread | `c.zig` | anybody |
+| The other areas | `areas/chart.zig` | one person for each area |
+| `net.zig` | the answer about HTTPS | Paige or Cole |
+
+**A screen and its area can be built at the same time,** because this page is the contract between them. Who must change a command changes this page in the same commit.
+
+**For Tess:** the stand-in has one level of names. It must know the areas, so that `core::answer {chart scale} 25000` answers `lookout::chart scale`, and it must answer a question through `-command`.
