@@ -25,6 +25,14 @@ pub var first_view: ?c.View = null;
 
 /// The clock of the times. The clock of a headless backend stands still.
 pub fn nowUs() i64 {
+    if (@import("builtin").os.tag == .windows) {
+        const w = std.os.windows;
+        var n: w.LARGE_INTEGER = undefined;
+        var f: w.LARGE_INTEGER = undefined;
+        _ = w.ntdll.RtlQueryPerformanceCounter(&n);
+        _ = w.ntdll.RtlQueryPerformanceFrequency(&f);
+        return @intCast(@divTrunc(@as(i128, n) * 1_000_000, f));
+    }
     var t: std.c.timespec = undefined;
     _ = std.c.clock_gettime(.MONOTONIC, &t);
     return @as(i64, t.sec) * 1_000_000 + @divTrunc(@as(i64, t.nsec), 1000);
