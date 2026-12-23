@@ -15,6 +15,7 @@ const c = @import("c.zig");
 const answer = @import("answer.zig");
 const chart = @import("chart.zig");
 const command = @import("command.zig");
+const sound = @import("sound.zig");
 const surface = @import("surface.zig");
 const view = @import("view.zig");
 
@@ -46,7 +47,8 @@ pub fn main(init: std.process.Init) !void {
     ui.app.on_exit = exit;
     // The scripts are a part of the app. Text from a chart, a plugin, or the
     // network never runs as one.
-    try ui.it.allow(@backingInt(ztcl.interp.Capability.file) | @backingInt(ztcl.interp.Capability.channels));
+    try ui.it.allow(@backingInt(ztcl.interp.Capability.file) | @backingInt(ztcl.interp.Capability.channels) | sound.capability);
+    sound.open(&ui.it, gpa);
     try ztcl.fsroot.setHost(&ui.it);
     ui.it.script_name = path;
     answers = .{ .gpa = gpa, .io = init.io, .wake = wake, .send = send, .run = run };
@@ -84,6 +86,8 @@ pub fn main(init: std.process.Init) !void {
             .progress = .{ .gpa = gpa, .io = init.io },
         },
     };
+    if (store) |s| ch.remembers = c.lookout_store_has(s, c.store_view, "zoom") != 0;
+    @import("areas/mariner.zig").recall(&ch);
     view.ch = &ch;
     view.screen = &screen;
     try view.register(ui.app);
@@ -95,6 +99,7 @@ pub fn main(init: std.process.Init) !void {
     try ui.app.it.register("lookout::library", @import("areas/library.zig").run);
     try ui.app.it.register("lookout::plugin", @import("areas/plugin.zig").run);
     try ui.app.it.register("lookout::mariner", @import("areas/mariner.zig").run);
+    try ui.app.it.register("lookout::build", build);
     const words = try ui.it.alloc().alloc(ztcl.Value, rest.len);
     for (rest, words) |t, *w| w.* = .{ .str = t };
     try ui.it.setVar("argv", try ztcl.value.newList(ui.it.alloc(), words));
@@ -107,6 +112,12 @@ pub fn main(init: std.process.Init) !void {
         exit(1);
     };
     try ui.run();
+}
+
+/// `lookout::build`: the day and the commit of the source, or nothing.
+fn build(it: *ztcl.Interp, argv: []const ztcl.Value, _: ?*ztcl.interp.Cmd) ztcl.Error!ztcl.Value {
+    if (argv.len != 1) return it.wrongArgs("lookout::build");
+    return .{ .str = std.mem.trim(u8, @embedFile("build.txt"), " \r\n") };
 }
 
 /// The path of `name` in the folder of the program, or null if it is not there.

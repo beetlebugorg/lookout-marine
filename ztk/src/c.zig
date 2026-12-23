@@ -93,6 +93,8 @@ pub const ItemValue = extern struct { key: Text, kind: SettingKind, number: f64,
 pub const Store = opaque {};
 /// `LOOKOUT_STORE_PLUGINS`
 pub const store_plugins = "plugins.v1";
+pub const store_view = "view";
+pub const store_mariner = "mariner.v1";
 
 /// `lookout_chart_sets`, the charts on this device
 pub const Sets = opaque {};
@@ -223,6 +225,7 @@ pub const Api = struct {
     store_text: *const fn (*Store, [*:0]const u8, [*:0]const u8) callconv(.c) Text,
     store_set_text: *const fn (*Store, [*:0]const u8, [*:0]const u8, [*:0]const u8) callconv(.c) void,
     store_flush: *const fn (*Store) callconv(.c) void,
+    set_store: *const fn (*Handle, ?*Store) callconv(.c) void,
 };
 
 /// The core itself.
@@ -292,6 +295,7 @@ pub const core: Api = .{
     .store_text = lookout_store_text,
     .store_set_text = lookout_store_set_text,
     .store_flush = lookout_store_flush,
+    .set_store = lookout_set_store,
 };
 
 /// The functions for the charts on this device. They need no chart.
@@ -419,10 +423,12 @@ extern fn lookout_bake_prepared_name(source: [*:0]const u8, out: [*]u8, cap: usi
 // include/lookout-shell.h
 pub extern fn lookout_store_open(dir: [*:0]const u8) ?*Store;
 pub extern fn lookout_store_close(s: *Store) void;
+pub extern fn lookout_store_has(s: *Store, group: [*:0]const u8, key: [*:0]const u8) c_int;
 extern fn lookout_store_keys(s: *Store, group: [*:0]const u8, out_n: *usize) ?[*]const Text;
 extern fn lookout_store_text(s: *Store, group: [*:0]const u8, key: [*:0]const u8) Text;
 extern fn lookout_store_set_text(s: *Store, group: [*:0]const u8, key: [*:0]const u8, value: [*:0]const u8) void;
 extern fn lookout_store_flush(s: *Store) void;
+extern fn lookout_set_store(h: *Handle, s: ?*Store) void;
 extern fn lookout_frame_next(h: *Handle, out: *Frame) void;
 extern fn lookout_frame_kick(h: *Handle) void;
 extern fn lookout_fmt_scale(denominator: f64, out: ?[*]u8, cap: usize) usize;

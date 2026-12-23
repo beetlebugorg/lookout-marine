@@ -7,13 +7,17 @@ proc number {id} { .bar.numbers.$id.value cget -text }
 proc wait {ms} { after $ms { set ::waited 1 }; vwait ::waited; drive::Settle }
 # A tap of a finger, and the time in which a second one could come.
 proc tap {x y} { ztk::inject . touch down 1 $x $y; ztk::inject . touch up 1 $x $y; wait 350 }
+proc danger {id severity {answered 0}} {
+    dict create id $id severity $severity title "AIS CPA alarm" body "Thunder Bay is closing inside your CPA limit" plugin ais raised 0 acknowledged $answered
+}
+set work {state working path /c/charts.zip done 12 total 42 chart US5MD1MC reason {} left 170}
 proc box {w} { list [winfo rootx $w] [winfo rooty $w] [expr {[winfo rootx $w] + [winfo width $w]}] [expr {[winfo rooty $w] + [winfo height $w]}] }
 # The parts of the screen that lie on each other, or go out of the window.
 proc wrong {} {
     drive::Settle
     set out {}
     set seen {}
-    foreach w {.bar .scale .zoom .follow .compass .report .note} {
+    foreach w {.bar .scale .zoom .follow .compass .report .note .ready .alert} {
         if {![winfo exists $w] || ![winfo ismapped $w]} continue
         lassign [box $w] x y r b
         if {$x < 0 || $y < 0 || $r > [winfo width .] || $b > [winfo height .]} { lappend out "$w is outside" }
@@ -253,15 +257,15 @@ test window.building-1 {the screen says that a chart opens, and why one did not}
 
 test window.building-2 {an open chart comes into view one time} -body {
     screen_on phone state none
-    chart::open {/a.000}
+    chart::open {/a.pmtiles}
     set ::core::state open
     core::tell Chart Chart
     list [core::calls {chart open *}] [core::calls {chart fit}]
-} -result {{{chart open /a.000}} {{chart fit}}}
+} -result {{{chart open /a.pmtiles}} {{chart fit}}}
 
 test hud.narrow-1 {no part lies on another one, at each size} -body {
     set bad {}
-    foreach size {360x640 390x844 500x700 640x480 844x390 1024x600 1280x800 1920x1080} {
+    foreach size {360x640 390x844 500x700 640x480 799x600 800x600 844x390 1024x600 1280x800 1920x1080} {
         foreach {follow objects} [list off {} on {} off [list $::buoy]] {
             screen_on computer follow $follow objects $objects
             wm geometry . $size
@@ -269,9 +273,196 @@ test hud.narrow-1 {no part lies on another one, at each size} -body {
             if {$objects ne ""} { pick::ask 100 100 }
             foreach w [wrong] { lappend bad "$size: $w" }
         }
+        screen_on computer follow on alerts [list [danger 1 alarm] [danger 2 alarm] [danger 3 alarm]] progress $::work
+        wm geometry . $size
+        foreach w [wrong] { lappend bad "$size with an alarm: $w" }
     }
     join $bad \n
 } -result {}
+
+test hud.scale-place-1 {the scale has its place as soon as the chart opens} -body {
+    screen_on computer scale 0 state none
+    wm geometry . 1000x700
+    drive::Settle
+    set out [winfo ismapped .scale]
+    set ::core::scale 25000.0
+    core::tell View
+    lappend out [winfo ismapped .scale] [wrong]
+    set ::core::scale 12500000.0
+    core::tell View
+    lappend out [wrong]
+} -result {0 1 {} {}}
+
+test alarm.banner-1 {an alarm says what comes, and OK answers it} -body {
+    screen_on phone
+    set out [winfo exists .alert]
+    set ::core::alerts [list [danger 7 alarm]]
+    core::tell Alerts
+    lappend out [.alert.r1.title cget -text] [lindex [ztk::announce] end]
+    drive::click OK
+    lappend out [core::calls {alert ack *}]
+    set ::core::alerts [list [danger 7 alarm 1]]
+    core::tell Alerts
+    drive::Settle
+    lappend out [winfo exists .alert]
+} -result {0 {Thunder Bay passes very close} {Thunder Bay passes very close. This ship comes inside your safe distance.} {{alert ack 7}} 0}
+
+test alarm.banner-2 {at most two, the first one the most urgent, and a count of the others} -body {
+    screen_on computer alerts [list [danger 1 alarm] [danger 2 warning] [danger 3 warning] [danger 4 warning]]
+    drive::Settle
+    list [llength [lsearch -all [winfo children .alert] .alert.r*]] [string match {2 more*} [.alert.more cget -text]]
+} -result {2 1}
+
+test alarm.banner-3 {the words of another plugin stay as they are} -body {
+    list [alarm::Words "Anchor drags" "42 m"] [alarm::Words "AIS CPA alarm" "367000001 is closing inside your CPA limit"] [alarm::Words "" "Only this"]
+} -result {{{Anchor drags} {42 m}} {{A ship passes very close} {Ship 367000001 comes inside your safe distance.}} {{Only this} {}}}
+
+test alarm.sound-1 {an alarm sounds at once and again until its answer, and a warning does not} -setup {
+    set ::beeps 0
+    namespace eval ::ztcl {}
+    proc ::ztcl::audio {verb args} { if {$verb eq "play"} { incr ::beeps }; return [expr {$verb eq "cget" ? "none" : $verb}] }
+    set ::siren::notes {}
+    set ::siren::every 100
+} -body {
+    screen_on phone alerts [list [danger 1 warning]]
+    set out $::beeps
+    set ::core::alerts [list [danger 2 alarm]]
+    core::tell Alerts
+    lappend out $::beeps
+    wait 150
+    lappend out $::beeps [winfo exists .alert.more]
+    set ::core::alerts [list [danger 2 alarm 1]]
+    core::tell Alerts
+    wait 250
+    lappend out $::beeps
+} -cleanup {
+    siren::sound 0
+    rename ::ztcl::audio {}
+    set ::siren::every 10000
+} -result {0 6 12 0 12}
+
+test alarm.sound-2 {with no sound the banner says so} -body {
+    set ::siren::notes {}
+    screen_on phone alerts [list [danger 1 alarm]]
+    drive::Settle
+    .alert.more cget -text
+} -cleanup { siren::sound 0 } -result {This computer makes no sound.}
+
+test library.ready-1 {a cell gets ready with its progress, and opens} -body {
+    screen_on phone
+    chart::open {/c/US5MD1MC.000 /c/one.pmtiles}
+    set out [list [core::calls {library prepare *}] [core::calls {chart open *}]]
+    set ::core::progress $::work
+    core::tell Library
+    lappend out [.ready.name cget -text] [.ready.now cget -text]
+    drive::click Stop
+    lappend out [core::calls {library stop}]
+    dict set ::core::progress state done
+    set ::core::charts {/d/a.pmtiles /d/b.pmtiles}
+    core::tell Library
+    lappend out [winfo exists .ready] [lindex [core::calls {chart open *}] end]
+    # The new charts come into view, then all of them open there.
+    core::tell Chart
+    set ::core::view {-76.5 38.9 12 0}
+    core::tell View Chart
+    lappend out [lindex [core::calls {chart open *}] end] [lindex [core::calls {chart go *}] end]
+} -cleanup { set ::chart::loose {} } -result {{{library prepare /c/US5MD1MC.000}} {{chart open /c/one.pmtiles}} charts.zip {12 of 42, about 3 minutes left} {{library stop}} 0 {chart open {/d/a.pmtiles /d/b.pmtiles}} {chart open {/c/one.pmtiles /d/a.pmtiles /d/b.pmtiles}} {chart go -76.5 38.9 -zoom 12 -rotation 0}}
+
+test library.ready-2 {a file that is no chart says why} -body {
+    screen_on phone progress $::work
+    dict set ::core::progress state failed
+    dict set ::core::progress reason "there is no chart in it"
+    core::tell Library
+    set out [list [.note.text cget -text] [core::calls {chart open *}]]
+    # Another chart opens now, and the reason stays until a person closes it.
+    foreach s {opening open} { set ::core::state $s; core::tell Chart }
+    lappend out [winfo exists .note]
+    drive::click "Close the message"
+    lappend out [winfo exists .note]
+} -result {{charts.zip did not open: there is no chart in it.} {} 1 0}
+
+test library.ready-3 {the charts of this device open at the start, when the core read all sets} -body {
+    screen_on phone sets {{read 1} {read 0}} charts /d/a.pmtiles
+    ready::open
+    start::show
+    set out [list [llength [core::calls {chart open *}]]]
+    set ::core::sets {{read 1} {read 1}}
+    core::tell Library
+    core::tell Library
+    lappend out [core::calls {chart open *}] [.start.look cget -text] [.start.early cget -text]
+} -result {1 {{chart open {}} {chart open /d/a.pmtiles}} {Show my charts} {Early build. Not for navigation.}}
+
+test chart.last-1 {the app starts at the last place, and a chart that a person opens comes into view} -body {
+    set out {}
+    foreach was {0 1} {
+        set chart::fitting 0
+        screen_on phone remembered $was charts {/c/A.pmtiles} sets {{read 1}}
+        ready::open
+        core::tell Chart
+        lappend out [llength [core::calls {chart fit*}]]
+        chart::open {/x/B.pmtiles}
+        core::tell Chart
+        lappend out [llength [core::calls {chart fit*}]]
+    }
+    set out
+} -result {1 2 0 1}
+
+test chart.last-2 {the night of the last time is there at the start} -body {
+    screen_on phone scheme night
+    list $screen::night [.bar.buttons.night cget -text]
+} -result {1 Day}
+
+test boat.source-1 {one press connects Signal K on this computer} -body {
+    screen_on phone
+    drive::click "Boat data"
+    set out [list $boat::host $boat::port [.source.state cget -text]]
+    drive::click Connect
+    lappend out [dict get $::core::connections org.beetlebug.signalk] [.source.go cget -text] [.source.state cget -text]
+    set ::core::answer connected
+    boat::Ask
+    lappend out [.source.state cget -text]
+    drive::click Disconnect
+    lappend out [dict get [lindex [dict get $::core::connections org.beetlebug.signalk] 0] enabled]
+    drive::click "Close the numbers of the boat"
+    lappend out [winfo exists .source]
+} -result {localhost 3000 {Not connected.} {{id boat name {} host localhost port 3000 enabled 1 websocket 1}} Disconnect {No answer yet from localhost, port 3000. The app tries again by itself.} {Connected. The boat is on the chart.} 0 0}
+
+test boat.source-4 {the connection that the core has of its own does not hide the first choice} -body {
+    set out {}
+    foreach answer {unreachable connected} {
+        screen_on phone answer $answer connections {
+            org.beetlebug.signalk {} org.beetlebug.nmea0183 {{id lookout-nmea name "" host 127.0.0.1 port 10110.0 enabled 1}}
+        }
+        drive::click "Boat data"
+        lappend out $boat::kind
+    }
+    set out
+} -result {signalk nmea}
+
+test boat.source-2 {another source turns the first one off, and the other connections stay} -body {
+    screen_on computer connections {
+        org.beetlebug.signalk {{id a name "" host pi.local port 3000.0 websocket 1 enabled 1} {id b name Old host x port 1.0 websocket 0 enabled 0}}
+        org.beetlebug.nmea0183 {}
+    }
+    drive::click "Boat data"
+    set out [list $boat::kind $boat::host $boat::port]
+    drive::click "NMEA 0183"
+    set boat::host 192.168.4.1
+    drive::click Connect
+    lappend out [lmap r [dict get $::core::connections org.beetlebug.signalk] { list [dict get $r id] [dict get $r enabled] }] [dict get $::core::connections org.beetlebug.nmea0183]
+} -result {signalk pi.local 3000 {{a 0} {b 0}} {{id boat name {} host 192.168.4.1 port 10110 enabled 1}}}
+
+test boat.source-3 {a wrong address or port says so, and changes nothing} -body {
+    screen_on phone
+    drive::click "Boat data"
+    drive::click "NMEA 0183"
+    drive::click Connect
+    set out [list [.source.state cget -text]]
+    set boat::host gps
+    set boat::port 99999
+    drive::click Connect
+    lappend out [.source.state cget -text] [core::calls {plugin config *}]
+} -result {{Write the address of the server first.} {The port is a number from 1 to 65535.} {}}
 
 test app.access-1 {each control has a name, and is large enough for a finger} -body {
     set out {}
@@ -279,6 +470,7 @@ test app.access-1 {each control has a name, and is large enough for a finger} -b
         screen_on $device objects [list $::buoy $::area]
         pick::ask 200 300
         start::show
+        boat::open
         lappend out [drive::unnamed] [drive::small]
     }
     set out

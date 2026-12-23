@@ -8,8 +8,12 @@ foreach {name data} {
     night "M20 14.5a8.5 8.5 0 1 1-10.5-10.5a7 7 0 0 0 10.5 10.5z"
     day "M12 8a4 4 0 1 0 0 8a4 4 0 0 0 0-8M12 2v2.5M12 19.5v2.5M2 12h2.5M19.5 12h2.5M5 5l1.7 1.7M17.3 17.3l1.7 1.7M5 19l1.7-1.7M17.3 6.7l1.7-1.7"
     boat "M12 2.5c3.5 4 4.5 8 4.5 12v6.5h-9v-6.5c0-4 1-8 4.5-12z"
+    signal "M12 13a1.500 1.500 0 1 0 0-3a1.500 1.500 0 0 0 0 3M12 13v8M8 15.500a5.700 5.700 0 0 1 0-8M16 7.500a5.700 5.700 0 0 1 0 8M5 18.500a10 10 0 0 1 0-14M19 4.500a10 10 0 0 1 0 14"
     close "M6 6l12 12M18 6L6 18"
     copy "M8 8h12v12h-12zM4 16v-12h12"
+    alarm "M8 2.5h8l5.500 5.500v8l-5.500 5.500h-8l-5.500-5.500v-8zM12 7v6M12 16.500v.2"
+    warning "M12 3.500l9.500 16.500h-19zM12 10v4.500M12 17.300v.2"
+    notice "M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18M12 11v5.500M12 7.500v.2"
     list "M4 7h16M4 12h16M4 17h16"
 } { image create icon icon-$name -data $data -size 26 -stroke 2 -viewbox {0 0 24 24} }
 image create icon icon-clock -data "M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18M12 7v5l3.5 2" -size 14 -stroke 2.5 -viewbox {0 0 24 24}
