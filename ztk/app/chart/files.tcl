@@ -1,4 +1,5 @@
-# Opens a chart from a file.
+# Opens a chart from a file. The core opens a prepared chart (.pmtiles). It
+# cannot open a cell (.000) before `lookout::library prepare` exists.
 #
 #   chart::choose            asks for the files
 #   chart::open PATHS        opens them and shows all of the chart
@@ -6,7 +7,7 @@
 namespace eval chart { variable fitting 0 }
 
 proc chart::choose {} {
-    set files [tk_getOpenFile -title "Open a chart" -multiple 1 -filetypes {{"Charts" {.000 .pmtiles}} {"All files" *}}]
+    set files [tk_getOpenFile -title "Open a chart" -multiple 1 -filetypes {{"Charts" .pmtiles} {"All files" *}}]
     if {$files ne ""} { open $files }
 }
 

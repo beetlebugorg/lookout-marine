@@ -51,11 +51,12 @@ proc hud::Turned {} {
 proc hud::Needle {} {
     variable compass
     variable angle
-    set to [expr {-round([lindex [::lookout::chart view] 3])}]
+    set to [expr {round([lindex [::lookout::chart view] 3])}]
     if {$to != $angle} {
         set angle $to
         set a [expr {$to * acos(-1) / 180}]
-        # The needle turns about the middle of its box.
+        # A positive angle of the core turns the chart clockwise, seen with
+        # the real core. The needle turns about the middle of its box.
         set points [concat {*}[lmap {x y} {0 -9 5 7 0 3.5 -5 7} {
             list [format %.2f [expr {12 + $x * cos($a) - $y * sin($a)}]] [format %.2f [expr {12 + $x * sin($a) + $y * cos($a)}]]
         }]]

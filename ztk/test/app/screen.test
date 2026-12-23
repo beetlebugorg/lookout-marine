@@ -83,6 +83,14 @@ test chart.compass-1 {a turned chart goes to north, and then turns with the boat
     list {*}[core::calls {chart northup}] {*}[core::calls {chart courseup ?}]
 } -result {{chart northup} {chart northup} {chart courseup 1} {chart courseup 0}}
 
+test chart.compass-2 {the needle points to the north of the chart} -body {
+    screen_on phone view {-76 38 14 90}
+    core::tell View
+    # The tip is the first point: at the right for a chart that turned clockwise.
+    regexp {^M([0-9.]+) ([0-9.]+)} [icon-north cget -data] -> x y
+    list [expr {$x > 20}] [expr {abs($y - 12) < 0.1}]
+} -result {1 1}
+
 test hud.scale-bar-1 {the bar has the length that its text says} -body {
     screen_on computer
     set wrong {}
