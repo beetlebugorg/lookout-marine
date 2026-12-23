@@ -8,8 +8,8 @@
 //! `bench` moves the chart a few points for each frame, waits for the draw of
 //! the window, and prints the times. `ZTK_HEADLESS=1` runs it with no display.
 //! `LOOKOUT_VIEW=LON,LAT,ZOOM` sets the first view,
-//! and `LOOKOUT_SIZE=WIDTHxHEIGHT` the size of the window. On macOS the core
-//! draws into textures that ztk shows, and `LOOKOUT_COPY=1` copies the pixels
+//! and `LOOKOUT_SIZE=WIDTHxHEIGHT` the size of the window. The core draws
+//! into textures that ztk shows, and `LOOKOUT_COPY=1` copies the pixels
 //! instead, to compare the two.
 
 const std = @import("std");
@@ -26,7 +26,7 @@ pub fn main(init: std.process.Init) !void {
         return;
     }
     if (args.len < 2) {
-        std.debug.print("usage: lookout-chart CHART.pmtiles ?bench FRAMES ?SHOT.png??\n", .{});
+        std.debug.print("usage: lookout-chart CHART.pmtiles ?check | bench FRAMES ?SHOT.png??\n", .{});
         std.process.exit(2);
     }
     chart.chart_path = args[1];
@@ -36,6 +36,7 @@ pub fn main(init: std.process.Init) !void {
         inline for (.{ "lon", "lat", "zoom" }) |f| @field(v, f) = try std.fmt.parseFloat(f64, it.next() orelse return error.BadView);
         chart.first_view = v;
     }
+    if (args.len == 3 and std.mem.eql(u8, args[2], "check")) return @import("check.zig").run(init.gpa, init.io);
     if (init.environ_map.get("LOOKOUT_COPY") != null) chart.share = false;
     var ui: ztk.Ui = undefined;
     try ui.init(init.gpa, .{ .io = init.io, .environ_map = init.environ_map });

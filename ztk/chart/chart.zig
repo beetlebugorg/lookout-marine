@@ -1,8 +1,8 @@
 //! `lookout::chart`: the live chart of the Lookout core as a ztk widget.
 //!
 //! The core draws each frame out of sight, at the size of the widget in
-//! device pixels. On macOS it draws into a texture that ztk shows
-//! (`shared.zig`). On the other systems, and with `LOOKOUT_COPY=1`, the widget
+//! device pixels. On macOS and Linux it draws into a texture that ztk shows
+//! (`shared.zig`). When ztk refuses it, and with `LOOKOUT_COPY=1`, the widget
 //! gives the pixels to ztk. Both are an external image of ztk
 //! (`text/external.zig`), a picture with a texture of its own in the scene. So
 //! a widget of ztk over the chart is only a later quad of the same scene: it
@@ -61,6 +61,9 @@ const Data = struct {
     pixels: []u8 = &.{},
     /// The textures of the frames, when nothing is copied.
     ring: ?shared.Ring = null,
+    /// Until then the widget looks if ztk refused the first texture. A still
+    /// chart draws no other frame that would tell.
+    look_until: i64 = 0,
     /// The size that the core has, in device pixels.
     core_size: [2]u32 = .{ 0, 0 },
     /// Of the last frame and of the size sent to the core, in device pixels.
@@ -208,6 +211,7 @@ pub fn tick(w: *Widget) ?i64 {
         if (shared.available and share) {
             if (d.ring) |*r| r.destroy(h);
             d.ring = shared.Ring.create(h);
+            d.look_until = nowUs() + 1_000_000;
             if (d.ring == null) share = false;
         }
         if (!share) {
@@ -221,11 +225,20 @@ pub fn tick(w: *Widget) ?i64 {
             c.lookout_set_view(h, &v);
         }
     }
+    if (shared.available) if (d.ring) |*r| if (r.refused()) {
+        r.destroy(h);
+        d.ring = null;
+        share = false;
+        d.core_size = .{ 0, 0 };
+        c.lookout_frame_kick(h);
+        return 0;
+    };
+    const look = d.ring != null and nowUs() < d.look_until;
     var f: c.Frame = undefined;
     c.lookout_frame_next(h, &f);
     d.building = f.building != 0;
     switch (f.verdict) {
-        .idle => return null,
+        .idle => return if (look) frame_us else null,
         .wait => return if (f.wait_ms > 0) @as(i64, f.wait_ms) * 1000 else frame_us * 2,
         .render => {},
     }
@@ -233,7 +246,7 @@ pub fn tick(w: *Widget) ?i64 {
     if (shared.available) if (d.ring) |*r| switch (r.draw(h)) {
         .frame => |tex| {
             d.stats.core_us += nowUs() - t0;
-            w.app.atlas.ext.setTexture(w.app.gpa, image_id, r.w, r.h, tex) catch return null;
+            w.app.atlas.ext.show(w.app.gpa, image_id, tex) catch return null;
             shown(w, r.w, r.h);
             return frame_us;
         },

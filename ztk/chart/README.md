@@ -2,10 +2,10 @@
 
 This folder is step 2 of [the plan](../PLAN.md): a live chart of the Lookout core in a window of ztk, with ztk widgets above it. It is a test program and not the app.
 
-**The shared texture of macOS was never run.** It was written and compiled for macOS on a Linux machine. The first run on a Mac is the test of it.
+**No Mac has run the shared texture, and no window has shown it.** On Linux, `check` ran it with a software driver of Vulkan: the core drew into a texture, the Vulkan renderer of ztk drew that texture out of sight, and all pixels were those of the copy.
 
-- On macOS the core draws into a texture that ztk shows, with no copy.
-- On Linux and Windows it copies the pixels of each frame.
+- On macOS, and on Linux with Wayland and Vulkan, the core draws into a texture that ztk shows, with no copy.
+- On X11 ztk draws with the CPU and refuses the texture. There and on Windows the program copies the pixels of each frame.
 
 ## The answer so far
 
@@ -63,19 +63,19 @@ Not tested: Wayland, macOS, and a phone. The 60 fps of the plan are shown only f
 - A child window on X11 or Windows covers the widgets of ztk below it, and a clear widget above it needs a window of its own.
 - ztk gives each external image a texture of its own (`src/text/external.zig` of ztk), so a texture of the core has a place in the scene.
 
-## How macOS shares the texture
+## How the texture is shared
 
-- `lookout_render_texture` of the core draws a frame into a texture of `lookout_texture_create`, and returns when the GPU has drawn it. `lookout_texture_get_handle` gives the `id<MTLTexture>`.
-- `Externals.setTexture` of ztk shows such a texture in a widget. It is on the branch `feature/external-image-texture` of ztk, and `build.zig.zon` names its commit.
+- `lookout_render_texture` of the core draws a frame into a texture of `lookout_texture_create`, and returns when the GPU has drawn it. `lookout_texture_get_handle` gives the `id<MTLTexture>`, or the memory of the Vulkan image.
+- `Externals.show` of ztk shows such a texture in a widget. It is on the branch `feature/external-image-from-a-program-texture-2` of ztk, and `build.zig.zon` names its commit.
 - `shared.zig` has a ring of three textures. The core gets a texture only after ztk has given it back, so it never draws into the one on the screen.
-- When Metal gives no texture, or the core fails to draw into it, the program copies the pixels.
+- When the core gives no texture, or ztk refuses it (`Texture.refused`), the program copies the pixels.
 
 `LOOKOUT_COPY=1` turns the sharing off, to compare the two.
 
 ## The next step
 
-1. macOS: run it on a Mac and write the numbers here.
-2. Linux: ztk imports the Vulkan image of the core. `lookout_texture_get_handle` gives its memory already. The Vulkan renderer of ztk does not show a texture of the program yet.
+1. macOS: run `check` and the bench on a Mac, and write the numbers here.
+2. Linux: run both on Wayland with a real GPU.
 3. Windows: a shared Direct3D 12 texture. ztk keeps external images in buffers there today.
 4. The core on a thread of its own.
 
@@ -91,10 +91,11 @@ zig build lib -Doptimize=ReleaseFast     # Zig 0.16, in the root of the reposito
 cd ztk/chart && zig build -Doptimize=debug   # Zig 0.17
 zig-out/bin/lookout-chart bake US5MD1MC.000 US5MD1MC.pmtiles
 LOOKOUT_VIEW=-76.4767,38.9763,14 zig-out/bin/lookout-chart US5MD1MC.pmtiles
+LOOKOUT_VIEW=-76.4767,38.9763,14 zig-out/bin/lookout-chart US5MD1MC.pmtiles check
 LOOKOUT_SIZE=1920x1080 zig-out/bin/lookout-chart US5MD1MC.pmtiles bench 300 shot.png
 ```
 
-The bench says in its first line if it shares a texture or copies. Run it a second time with `LOOKOUT_COPY=1` in front to get the numbers of the copy. With shared textures `shot.png` has no chart in it: the snapshot of ztk draws on the CPU, and skips a texture of the program. `-Doptimize=fast` makes the optimized build of this folder.
+`check` compares the shared texture with the copy and prints how many pixels differ. It needs no display. The bench says in its first line if it shares a texture or copies. Run it a second time with `LOOKOUT_COPY=1` in front to get the numbers of the copy. With shared textures `shot.png` has no chart in it: the snapshot of ztk draws on the CPU, and skips a texture of the program. `-Doptimize=fast` makes the optimized build of this folder.
 
 On Windows, build the core for windows-gnu, because ztk builds for no other ABI, and take the compiler_rt of Zig 0.16 out of libtile57.a, because the one of Zig 0.17 has the same symbols:
 
