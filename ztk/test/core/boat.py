@@ -5,11 +5,16 @@
 
 It sends position, course, speed, and depth five times a second, and one vessel
 that comes toward the boat, so the AIS plugin raises an alarm. After QUIET
-seconds it sends nothing more.
+seconds, 8 without a window and an hour with one, it sends nothing more.
+
+To look at it in a window, with a chart in place of the test:
+
+    ZTK_HEADLESS= test/core/boat.py zig-out/bin/lookout CHART.pmtiles
 """
 import os, socket, subprocess, sys, threading, time
 
-QUIET = float(os.environ.get("QUIET", "8"))
+WINDOW = os.environ.get("ZTK_HEADLESS") == ""
+QUIET = float(os.environ.get("QUIET", "3600" if WINDOW else "8"))
 LAT, LON = 38.9763, -76.4767
 
 
@@ -60,8 +65,7 @@ def feed(server):
 
 server = socket.create_server(("127.0.0.1", 0))
 threading.Thread(target=feed, args=(server,), daemon=True).start()
-# ZTK_HEADLESS= shows the window.
 env = dict({"ZTK_HEADLESS": "1"}, **os.environ, LOOKOUT_NMEA=f"127.0.0.1:{server.getsockname()[1]}")
-if not env["ZTK_HEADLESS"]:
+if WINDOW:
     del env["ZTK_HEADLESS"]
-sys.exit(subprocess.run(sys.argv[1:], env=env, timeout=60).returncode)
+sys.exit(subprocess.run(sys.argv[1:], env=env, timeout=None if WINDOW else 60).returncode)
