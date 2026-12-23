@@ -117,7 +117,7 @@ pub fn main(init: std.process.Init) !void {
 /// `lookout::build`: the day and the commit of the source, or nothing.
 fn build(it: *ztcl.Interp, argv: []const ztcl.Value, _: ?*ztcl.interp.Cmd) ztcl.Error!ztcl.Value {
     if (argv.len != 1) return it.wrongArgs("lookout::build");
-    return .{ .str = @import("build").text };
+    return .{ .str = std.mem.trim(u8, @embedFile("build.txt"), " \r\n") };
 }
 
 /// The path of `name` in the folder of the program, or null if it is not there.
