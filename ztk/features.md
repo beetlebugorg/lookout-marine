@@ -267,15 +267,15 @@ The apps for reMarkable and visionOS are not in the plan. `apple/LookoutMarine-v
 
 ## Lines that a test with no screen cannot prove
 
-| Lines | Reason | What proves them |
+| Reason | Lines | What proves them |
 |---|---|---|
-| `chart.pan`, `chart.fling`, `chart.pinch-zoom` at 60 fps, `chart.idle` | A stand-in has no GPU | The measurement of step 2 on each system |
-| `chart.pinch-zoom`, `chart.twist`, `chart.two-finger-tap` | Real fingers and a real panel are different from sent events. A resistive panel on Linux loses the contact, and the old code repairs it (`linux/src/ui/chart/view.c`, `lk_chart_view_touch`) | A person with a tablet |
-| `settings.fallback-font`, `hud.night` | It needs the drawing of the real core | The second set of tests with the real core |
-| `boat.discovery` | It needs the service of the system: Bonjour, Avahi, DNS-SD, NSD | One test on each system with a real service |
-| `alarm.sound` | A person must hear it, also with a silent phone | A person on each system |
-| `alarm.background`, `app.memory`, `app.surface`, `library.sandbox` | The system decides | A device or an emulator |
-| `library.opened-file`, `app.packages` | The installer makes the link of the file type | The package on a clean system |
+| A stand-in has no GPU | `chart.pan`, `chart.fling`, `chart.pinch-zoom` at 60 fps, `chart.idle` | The measurement of step 2 on each system |
+| Real fingers and a real panel are different from sent events. A resistive panel on Linux loses the contact, and the old code repairs it (`linux/src/ui/chart/view.c`, `lk_chart_view_touch`) | `chart.pinch-zoom`, `chart.twist`, `chart.two-finger-tap` | A person with a tablet |
+| It needs the drawing of the real core | `settings.fallback-font`, `hud.night` | The second set of tests with the real core |
+| It needs the service of the system: Bonjour, Avahi, DNS-SD, NSD | `boat.discovery` | One test on each system with a real service |
+| A person must hear it, also with a silent phone | `alarm.sound` | A person on each system |
+| The system decides | `alarm.background`, `app.memory`, `app.surface`, `library.sandbox` | A device or an emulator |
+| The installer makes the link of the file type | `library.opened-file`, `app.packages` | The package on a clean system |
 
 ## The switches for tests in the old apps
 
