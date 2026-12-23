@@ -34,6 +34,13 @@ An old interface is deleted on this branch when its system has all four.
 
 Steps 1 to 4 start at once. Step 2 decides if the plan holds, so its first result comes before step 5.
 
+## The canvas of ztk
+
+The chart itself comes from the core, on the graphics card. Jeremy asked if the canvas of ztk can draw it. This is the way there:
+
+1. **What moves on the chart is drawn by the canvas of ztk:** own ship, vessels with name and course, routes, markers, the ruler, and the sign of an alarm. It is a real test of the canvas on each system.
+2. **The whole chart on the canvas is an experiment behind a switch,** and is measured against the core: the time of a frame while the chart moves, turns, and zooms, and the memory. What is too slow is repaired in ztk. The core stays the main way until the numbers say something else.
+
 ## Decisions that are open
 
 - **The surface of the chart.** The core draws with Metal, Direct3D 12, or Vulkan on a surface that it gets. ztk must give it one, and draw its own widgets above it. Or the core draws into a texture that ztk shows. Step 2 measures both.
