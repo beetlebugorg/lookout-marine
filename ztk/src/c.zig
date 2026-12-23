@@ -21,6 +21,9 @@ pub const Verdict = enum(c_int) { render = 0, wait = 1, idle = 2, _ };
 /// `lookout_frame`
 pub const Frame = extern struct { verdict: Verdict, wait_ms: c_int, building: c_int };
 
+/// `lookout_wake`
+pub const WakeFn = *const fn (user: ?*anyopaque) callconv(.c) void;
+
 pub const Api = struct {
     close: *const fn (*Handle) callconv(.c) void,
     resize: *const fn (*Handle, u32, u32) callconv(.c) c_int,
@@ -49,6 +52,7 @@ pub const Api = struct {
     course_up_active: *const fn (*Handle) callconv(.c) c_int,
     own_ship: *const fn (*Handle, ?*f64, ?*f64) callconv(.c) c_int,
     memory_warning: *const fn (*Handle) callconv(.c) void,
+    set_wake: *const fn (*Handle, ?WakeFn, ?*anyopaque) callconv(.c) void,
     charts_count: *const fn (*Handle) callconv(.c) u32,
 };
 
@@ -81,6 +85,7 @@ pub const core: Api = .{
     .course_up_active = lookout_course_up_active,
     .own_ship = lookout_own_ship,
     .memory_warning = lookout_memory_warning,
+    .set_wake = lookout_set_wake,
     .charts_count = lookout_charts_count,
 };
 
@@ -116,4 +121,5 @@ extern fn lookout_charts_count(h: *Handle) u32;
 // include/lookout-shell.h
 extern fn lookout_frame_next(h: *Handle, out: *Frame) void;
 extern fn lookout_frame_kick(h: *Handle) void;
+extern fn lookout_set_wake(h: *Handle, wake: ?WakeFn, user: ?*anyopaque) void;
 extern fn lookout_zoom_delta_for_scale(current: f64, wanted: f64) f64;

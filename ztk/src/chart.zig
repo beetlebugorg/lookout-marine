@@ -16,7 +16,8 @@
 //! arguments, so a job never reads memory of the interpreter.
 //!
 //! **The frames.** `lookout_frame_next` says render, wait, or idle. With `idle`
-//! and no job the thread sleeps with no timer.
+//! and no job the thread sleeps with no timer. The core ends that sleep when a
+//! plugin has something new (`lookout_set_wake`).
 
 const std = @import("std");
 const c = @import("c.zig");
@@ -84,6 +85,8 @@ pub const Chart = struct {
     first: ?*Job = null,
     last: ?*Job = null,
     quit: bool = false,
+    /// A plugin has something new, and the core had stopped the frames.
+    woken: bool = false,
 
     // Only the chart thread:
     /// The chart, or null. A job that needs it calls `handle`.
@@ -233,6 +236,7 @@ pub const Chart = struct {
         // never has to end and start again (lookout-marine#98).
         if (ch.h) |old| ch.api.close(old);
         ch.h = new;
+        ch.api.set_wake(new, wake, ch);
         ch.resize(ch.size);
         var v: c.View = .{};
         ch.api.default_view(new, &v);
@@ -262,7 +266,7 @@ pub const Chart = struct {
 
     // ---- The thread ---------------------------------------------------------
 
-    const Taken = struct { jobs: ?*Job, quit: bool };
+    const Taken = struct { jobs: ?*Job, quit: bool, woken: bool };
     /// When to wake with no job.
     const Until = union(enum) { none, never, at: i64 };
 
@@ -270,7 +274,7 @@ pub const Chart = struct {
     fn take(ch: *Chart, until: Until) Taken {
         ch.lock.lockUncancelable(ch.io);
         defer ch.lock.unlock(ch.io);
-        while (ch.first == null and !ch.quit) switch (until) {
+        while (ch.first == null and !ch.quit and !ch.woken) switch (until) {
             .none => break,
             .never => ch.due.waitUncancelable(ch.io, &ch.lock),
             .at => |t| {
@@ -282,7 +286,19 @@ pub const Chart = struct {
         const jobs = ch.first;
         ch.first = null;
         ch.last = null;
-        return .{ .jobs = jobs, .quit = ch.quit };
+        defer ch.woken = false;
+        return .{ .jobs = jobs, .quit = ch.quit, .woken = ch.woken };
+    }
+
+    /// The core calls this from a thread of a plugin.
+    fn wake(user: ?*anyopaque) callconv(.c) void {
+        const ch: *Chart = @ptrCast(@alignCast(user.?));
+        {
+            ch.lock.lockUncancelable(ch.io);
+            defer ch.lock.unlock(ch.io);
+            ch.woken = true;
+        }
+        ch.due.signal(ch.io);
     }
 
     fn clock(ch: *Chart) i64 {
@@ -304,7 +320,7 @@ pub const Chart = struct {
                 next = j.next;
                 ch.do(j);
             }
-            if (t.jobs != null) if (ch.h) |h| ch.api.frame_kick(h);
+            if (t.jobs != null or t.woken) if (ch.h) |h| ch.api.frame_kick(h);
             if (ch.h != null and ch.clock() < free_at) {
                 until = .{ .at = free_at };
                 continue;

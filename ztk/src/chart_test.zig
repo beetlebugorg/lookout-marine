@@ -24,6 +24,8 @@ const Core = struct {
     eased: bool = false,
     paths: usize = 0,
     charts: u32 = 0,
+    wake: ?c.WakeFn = null,
+    user: ?*anyopaque = null,
     /// The draw of a frame waits while it is set.
     hold: std.atomic.Value(bool) = .init(false),
     drawing: std.atomic.Value(bool) = .init(false),
@@ -60,9 +62,14 @@ const Core = struct {
         .course_up_active = courseupActive,
         .own_ship = ownShip,
         .memory_warning = kick,
+        .set_wake = setWake,
         .charts_count = count,
     };
 
+    fn setWake(h: *c.Handle, f: ?c.WakeFn, user: ?*anyopaque) callconv(.c) void {
+        of(h).wake = f;
+        of(h).user = user;
+    }
     fn count(h: *c.Handle) callconv(.c) u32 {
         return of(h).charts;
     }
@@ -308,6 +315,10 @@ test "a chart at rest draws no frame" {
     const n = r.core.frames;
     testing.io.sleep(.fromMilliseconds(50), .awake) catch {};
     try testing.expectEqual(n, r.core.frames);
+    // A plugin has something new, for example the boat has moved.
+    r.core.view.lon = 5;
+    r.core.wake.?(r.core.user);
+    try r.until("lindex [lookout::chart view] 0", "5.0");
 }
 
 test "a question gets one answer, with the density of the screen" {

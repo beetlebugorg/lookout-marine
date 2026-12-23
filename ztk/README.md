@@ -50,7 +50,7 @@ The settings file, the chart sets, and the NOAA service must live longer than th
 
 - The jobs run in order. Moves that wait are added up: ten drags of 3 points become one of 30. So a slow frame never makes a queue of old moves.
 - A job wakes the chart thread. When `lookout_frame_next` says idle and no job waits, the thread sleeps with no timer.
-- When it says wait, the thread sleeps for `wait_ms`. With plugins running, the core asks for that some times each second. A callback of the core in place of it would save power: see [what the core needs](#what-the-core-needs).
+- When it says wait, the thread sleeps for `wait_ms`. With plugins running, the core asks for that some times each second. When the plugins are quiet for 6 seconds it says idle, and `lookout_set_wake` starts the frames again.
 
 ### State from the chart to the main thread
 
@@ -158,7 +158,7 @@ There are no commands that toggle. A toggle reads the value and sets the other o
 
 **`lookout::alert`**: `list` is state, because an alarm may not wait for a question. `ack ID` is an action. Core: `lookout_alerts_read` `lookout_alerts_all` `lookout_plugin_alert_ack`.
 
-**`lookout::boat`**, the numbers of own ship: `position` gives `state live lon L lat L`, `state lost`, or `state none`. `value PATH ...` gives for each path `value V age SECONDS state live`, or only its state. Core: `lookout_own_ship`, and a function that does not exist yet: see [what the core needs](#what-the-core-needs).
+**`lookout::boat`**, the numbers of own ship: `position` gives `state live lon L lat L`, `state lost`, or `state none`. `value PATH ...` gives for each path `value V age SECONDS state live`, or only its state. Core: `lookout_own_ship`, `lookout_boat_value`.
 
 **`lookout::setup`**, the first start: `state`, `act ACTION ?ARGUMENT?`. Core: `lookout_setup_new` `lookout_setup_note` `lookout_setup_act` `lookout_setup_read`.
 
@@ -232,12 +232,12 @@ ztk/
 - `theme.css` is the only file with colors. A screen names a token.
 - `test/` follows the names of `features.md`, and not the folders.
 
-## What the core needs
+## What the core got
 
-Each is small, goes to `feature/ztk` with a test in `src/`, and changes nothing for the old apps.
+Two functions, each with tests in `src/`. They change nothing for the old apps.
 
-1. **The numbers of the boat.** Faye's screen shows speed, course, and depth, each with its age. The store of the plugins has them (`navigation.speedOverGround`, `navigation.courseOverGroundTrue`, `environment.depth.belowTransducer`), but `include/` gives only the position. Proposal: `lookout_boat_value(h, path, &value, &age_s)`, which returns none, old, or live, as `lookout_own_ship` does.
-2. **A wake.** `void lookout_set_wake(h, wake, user)`: the core calls it from any thread when it wants a frame. The NOAA service has the same already. Then no timer runs for the plugins.
+1. **The numbers of the boat.** `lookout_boat_value(h, path, &value, &age_s)` gives none, lost, or live, as `lookout_own_ship` does. A lost value keeps its old number and its age, so the screen can show it as old.
+2. **A wake.** `lookout_set_wake(h, wake, user)`: the core calls it when a plugin has something new and the frames have stopped. It comes one time for each stop, not for each message of the boat.
 
 ## What ztk needs
 
@@ -251,12 +251,15 @@ I take 1 and 2. **Open:** which HTTPS client the network thread uses. It must re
 ## Build it and add an area
 
 ```sh
-zig build lib -Doptimize=ReleaseFast        # Zig 0.16, in the root of the repository
+scripts/build-wamr.sh linux-x64             # one time: the wasm runtime of the plugins
+zig build lib plugins -Doptimize=ReleaseFast -Dplugins=true   # Zig 0.16, in the root of the repository
 cd ztk
 zig build test                              # Zig 0.17, about 20 s, no core and no GPU
 zig build -Doptimize=debug                  # the program zig-out/bin/lookout
 ZTK_HEADLESS=1 zig-out/bin/lookout test/core/chart.tcl    # the commands with the real core
 ```
+
+With a core that has no plugin host, give `-Dplugins=false` to the build of the app.
 
 The program needs Vulkan (Mesa's software driver is enough), libpng, libwebp, and `glslc`. Only Linux builds today: `build.zig` names no framework of the other systems yet.
 
@@ -275,7 +278,6 @@ Nothing here waits for the surface, except the picture of the chart itself.
 |---|---|---|
 | `c.zig`, `chart.zig`, `state.zig`, `answer.zig`, and `areas/chart.zig` as the example | nothing | Drew |
 | `surface.zig`, `view.zig` | nothing | Max |
-| The two functions of the core | nothing | Drew |
 | Each screen in `app/`, with the stand-in of `test/core.tcl` | the pictures of Faye | one person for each folder |
 | `areas/format.zig`, `about.zig`, `settings.zig`, `setup.zig`: no chart thread | `c.zig` | anybody |
 | The other areas | `areas/chart.zig` | one person for each area |

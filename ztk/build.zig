@@ -32,6 +32,9 @@ pub fn build(b: *std.Build) void {
     const lib = b.option(std.Build.LazyPath, "core", "The folder of liblookout_marine.a and libtile57.a") orelse b.path("../zig-out/lib");
     mod.addObjectFile(lib.path(b, "liblookout_marine.a"));
     mod.addObjectFile(lib.path(b, "libtile57.a"));
+    // The wasm runtime, which a core with the plugin host needs.
+    if (b.option(bool, "plugins", "The core has the plugin host (default: true)") orelse true)
+        mod.addObjectFile(lib.path(b, "libvmlib.a"));
     for ([_][]const u8{ "vulkan", "png16", "webp", "z" }) |name| mod.linkSystemLibrary(name, .{});
     // The own backend of Zig makes the debug build in a minute, LLVM in ten.
     const llvm: ?bool = if (optimize == .debug) false else null;
