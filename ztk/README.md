@@ -2,7 +2,7 @@
 
 This is step 3 of [the plan](PLAN.md). It says how the new app is built, so that many people can build parts of it at the same time: the threads, the commands `lookout::`, the events, and the folders.
 
-**State:** a design. No code of it exists yet. It comes from reading `include/`, `src/`, the old apps, and ztk. What is not proven has the word "open" and a name.
+**State:** the chart thread and `lookout::chart` exist (`src/`), with tests that need no GPU. The rest is a design. It comes from reading `include/`, `src/`, the old apps, and ztk. What is not proven has the word "open" and a name.
 
 ## The app in one picture
 
@@ -27,7 +27,7 @@ This is step 3 of [the plan](PLAN.md). It says how the new app is built, so that
 
 The core needs Zig 0.16, and ztk needs Zig 0.17. So the app does not import the core as Zig code. It links the static library that `zig build lib` makes today, and calls only `include/`, as the old apps do.
 
-This keeps the two apart: the core can move to 0.17 on its own day. **Open, Grace:** link one library of each version into one program, on each system. Nobody has tried it.
+This keeps the two apart: the core can move to 0.17 on its own day. On Linux the two link into one program and run. **Open, Grace:** the same on each other system.
 
 ## Threads
 
@@ -106,6 +106,8 @@ In both ways the chart is one widget, `lookout::view PATH`. Buttons and panels a
 | `pin NAME LON LAT`, `unpin NAME`, `pins` gives `NAME {X Y} ...` | A, S | `lookout_geo_to_screen` |
 | `open PATHS`, `close`, `state` gives `none`, `opening`, `open`, or `failed` with the reason | A, S | `lookout_open_in_window` `lookout_open_charts_in_window` `lookout_charts_add` `lookout_default_view` `lookout_close` `lookout_atlas_cache_ready` |
 | `memory low` | A | `lookout_memory_warning` |
+
+`go` and `fit` turn `follow` off, as a pan does. Otherwise the next frame takes the chart back to the boat. A `pin` has a name of 64 bytes at most, and there are 64 pins at most.
 
 With no charts, `open {}` shows the coastline of the world. So a chart handle is always there after the start, and no screen needs a case for "no chart".
 
@@ -206,10 +208,11 @@ ztk/
     c.zig                      the functions of include/
     chart.zig                  the chart thread and the jobs
     state.zig                  the record of a frame
-    surface.zig                the way of the chart to the screen (Max)
+    surface.zig                the way of the chart to the screen (Max). Today with no screen
     view.zig                   the widget lookout::view
     work.zig  net.zig          the work thread, the network
     answer.zig                 the way back to the main thread: answers, events
+    command.zig                what each area shares: verbs, arguments, errors
     areas/AREA.zig             the commands of one area, with their tests
   app/
     main.tcl  app.tcl          the start, app::on, the narrow and the wide form
@@ -224,7 +227,8 @@ ztk/
 
 - A screen is one folder in `app/` with one namespace of the same name, such as `settings::open`. It makes its widgets, and uses other screens only through their commands.
 - A screen uses `lookout::` and `app::`, and no other way to the core.
-- A file in `areas/` knows `chart.zig`, `state.zig`, `work.zig`, and `answer.zig`, and no other area.
+- A file in `areas/` knows `command.zig`, `chart.zig`, `state.zig`, `work.zig`, and `answer.zig`, and no other area.
+- A job calls the core through the table `Api` of `c.zig`. A test gives a stand-in there (`src/chart_test.zig`), so it runs with no GPU and no library of the core.
 - `theme.css` is the only file with colors. A screen names a token.
 - `test/` follows the names of `features.md`, and not the folders.
 
@@ -243,6 +247,25 @@ Each is small, goes to `feature/ztk` with a test in `src/`, and changes nothing 
 4. **The place of an open menu.** `winfo` gives 0 0 1 1 for it (found by Tess).
 
 I take 1 and 2. **Open:** which HTTPS client the network thread uses. It must read the certificates of each system, Android and iOS too. The search for servers on the network of the boat can use the DNS-SD code of ztcl.
+
+## Build it and add an area
+
+```sh
+zig build lib -Doptimize=ReleaseFast        # Zig 0.16, in the root of the repository
+cd ztk
+zig build test                              # Zig 0.17, about 20 s, no core and no GPU
+zig build -Doptimize=debug                  # the program zig-out/bin/lookout
+ZTK_HEADLESS=1 zig-out/bin/lookout test/core/chart.tcl    # the commands with the real core
+```
+
+The program needs Vulkan (Mesa's software driver is enough), libpng, libwebp, and `glslc`. Only Linux builds today: `build.zig` names no framework of the other systems yet.
+
+1. Add the functions of the core to `c.zig`: the declaration, the field of `Api`, and the field of `core`.
+2. Write `src/areas/AREA.zig` as `areas/chart.zig`: the verbs above, the jobs below.
+3. Give the new area to the interpreter in `main.zig`, one line.
+4. Write its tests with a stand-in for the core, as in `src/chart_test.zig`, and name the file in the `test` block of `chart.zig`. Add a script to `test/core/` for the real core: it found an answer that ran in the wrong frame, which the stand-in did not.
+
+An error has the code `LOOKOUT AREA REASON`, such as `LOOKOUT chart NUMBER`. `command.zig` has the list of the reasons.
 
 ## Who can start now
 

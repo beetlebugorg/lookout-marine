@@ -1,0 +1,440 @@
+//! The chart thread: it owns the `lookout *`, does the jobs, asks the core when
+//! a frame is due, draws it, and copies the state for the main thread.
+//!
+//! **Why a thread.** Each call with a `lookout *` takes one lock, and a frame
+//! holds that lock until it is on the screen. The main thread never makes such
+//! a call, so a button never waits for a frame, and no call can meet a handle
+//! that closes.
+//!
+//! **A job** is a function and a copy of its arguments:
+//!
+//!     try ch.act(goJob, .{ .lon = lon, .lat = lat });         an action
+//!     try ch.ask(command, placeJob, .{ .x = x, .y = y });     a question
+//!
+//! The jobs run in order. Drags that wait are added up, so a slow frame never
+//! makes a queue of old moves. `copy` copies each text and each list in the
+//! arguments, so a job never reads memory of the interpreter.
+//!
+//! **The frames.** `lookout_frame_next` says render, wait, or idle. With `idle`
+//! and no job the thread sleeps with no timer.
+
+const std = @import("std");
+const c = @import("c.zig");
+const answer = @import("answer.zig");
+const state = @import("state.zig");
+const Allocator = std.mem.Allocator;
+const State = state.State;
+
+pub const Data = answer.Data;
+/// `Fail` has its message in `Chart.message` (`Chart.fail`).
+pub const Failure = error{ Fail, OutOfMemory };
+
+/// The size of the chart widget: points, and pixels for each point.
+pub const Size = struct { w: u32 = 1024, h: u32 = 768, density: f32 = 1 };
+
+/// The way of the chart to the screen (`surface.zig`). Each function runs on
+/// the chart thread.
+pub const Surface = struct {
+    ctx: ?*anyopaque = null,
+    /// Opens the charts `paths` on this surface. With none, the core shows the
+    /// coastline of the world. Null when it does not work.
+    open: *const fn (ctx: ?*anyopaque, paths: []const [*:0]const u8, size: Size) ?*c.Handle,
+    /// Draws one frame. `size` is the one that the core has.
+    draw: *const fn (ctx: ?*anyopaque, h: *c.Handle, size: Size) Drawn,
+    /// The least time between two frames. 0 for a surface whose `draw` waits
+    /// for the screen.
+    frame_ms: i64 = 8,
+
+    pub const Drawn = enum {
+        drawn,
+        /// No picture this time, for example while a chart opens.
+        later,
+        /// No picture now. The next frame comes after the next job, for example
+        /// the one that gives the surface back.
+        hidden,
+    };
+};
+
+const Job = struct {
+    next: ?*Job = null,
+    arena: std.heap.ArenaAllocator,
+    question: ?*answer.Question = null,
+    work: union(enum) {
+        pan: [2]f64,
+        call: struct {
+            args: *const anyopaque,
+            run: *const fn (ch: *Chart, a: Allocator, args: *const anyopaque) Failure!Data,
+        },
+    },
+};
+
+pub const Chart = struct {
+    /// Used from two threads.
+    gpa: Allocator,
+    io: std.Io,
+    api: *const c.Api,
+    surface: Surface,
+    answers: *answer.Answers,
+    shared: state.Shared,
+    thread: ?std.Thread = null,
+
+    lock: std.Io.Mutex = .init,
+    due: std.Io.Condition = .init,
+    // Under `lock`:
+    first: ?*Job = null,
+    last: ?*Job = null,
+    quit: bool = false,
+
+    // Only the chart thread:
+    /// The chart, or null. A job that needs it calls `handle`.
+    h: ?*c.Handle = null,
+    size: Size = .{},
+    now: State = .{},
+    places: [state.max_pins]Place = undefined,
+    /// The reason of `error.Fail`.
+    message: []const u8 = "",
+
+    /// The place of a pin on the earth.
+    pub const Place = struct { id: u32, lon: f64, lat: f64 };
+
+    /// `ch` must stay at its address until `stop`.
+    pub fn start(ch: *Chart) !void {
+        ch.thread = try std.Thread.spawn(.{}, run, .{ch});
+    }
+
+    /// Ends the thread and closes the chart. Each question that waits gets the
+    /// answer that the chart is closed. Only the main thread.
+    pub fn stop(ch: *Chart) void {
+        {
+            ch.lock.lockUncancelable(ch.io);
+            defer ch.lock.unlock(ch.io);
+            ch.quit = true;
+        }
+        ch.due.signal(ch.io);
+        if (ch.thread) |t| t.join();
+        ch.thread = null;
+        // A job that came after the end, or before a start.
+        ch.dropJobs(ch.take(.none).jobs);
+    }
+
+    // ---- For the main thread ------------------------------------------------
+
+    /// The state after the last frame.
+    pub fn read(ch: *Chart) State {
+        return ch.shared.get();
+    }
+
+    /// Does `f(ch, args)` on the chart thread.
+    pub fn act(ch: *Chart, comptime f: anytype, args: anytype) Allocator.Error!void {
+        const Args = @TypeOf(args);
+        const S = struct {
+            fn call(x: *Chart, _: Allocator, p: *const anyopaque) Failure!Data {
+                f(x, @as(*const Args, @ptrCast(@alignCast(p))).*);
+                return .none;
+            }
+        };
+        ch.push(try ch.job(args, S.call));
+    }
+
+    /// Does `f(ch, arena, args)` on the chart thread, and gives its result to
+    /// `command`. The result lies in `arena`, or is static.
+    pub fn ask(ch: *Chart, command: []const u8, comptime f: anytype, args: anytype) Allocator.Error!void {
+        const Args = @TypeOf(args);
+        const S = struct {
+            fn call(x: *Chart, a: Allocator, p: *const anyopaque) Failure!Data {
+                return f(x, a, @as(*const Args, @ptrCast(@alignCast(p))).*);
+            }
+        };
+        const j = try ch.job(args, S.call);
+        errdefer ch.freeJob(j);
+        j.question = try ch.answers.ask(command);
+        ch.push(j);
+    }
+
+    /// Moves the chart by points.
+    pub fn pan(ch: *Chart, dx: f64, dy: f64) Allocator.Error!void {
+        const j = try ch.gpa.create(Job);
+        j.* = .{ .arena = .init(ch.gpa), .work = .{ .pan = .{ dx, dy } } };
+        ch.push(j);
+    }
+
+    fn job(ch: *Chart, args: anytype, f: *const fn (*Chart, Allocator, *const anyopaque) Failure!Data) Allocator.Error!*Job {
+        const j = try ch.gpa.create(Job);
+        errdefer ch.gpa.destroy(j);
+        j.* = .{ .arena = .init(ch.gpa), .work = undefined };
+        errdefer j.arena.deinit();
+        const p = try j.arena.allocator().create(@TypeOf(args));
+        p.* = try copy(j.arena.allocator(), args);
+        j.work = .{ .call = .{ .args = @ptrCast(p), .run = f } };
+        return j;
+    }
+
+    fn push(ch: *Chart, j: *Job) void {
+        {
+            ch.lock.lockUncancelable(ch.io);
+            defer ch.lock.unlock(ch.io);
+            if (j.work == .pan) if (ch.last) |l| if (l.work == .pan) {
+                l.work.pan[0] += j.work.pan[0];
+                l.work.pan[1] += j.work.pan[1];
+                return ch.freeJob(j);
+            };
+            if (ch.last) |l| l.next = j else ch.first = j;
+            ch.last = j;
+        }
+        ch.due.signal(ch.io);
+    }
+
+    fn freeJob(ch: *Chart, j: *Job) void {
+        j.arena.deinit();
+        ch.gpa.destroy(j);
+    }
+
+    fn dropJobs(ch: *Chart, jobs: ?*Job) void {
+        var next = jobs;
+        while (next) |j| {
+            next = j.next;
+            if (j.question) |q| ch.answers.fail(q, "the chart is closed");
+            ch.freeJob(j);
+        }
+    }
+
+    // ---- For a job ----------------------------------------------------------
+
+    /// The chart, for a question.
+    pub fn handle(ch: *Chart) Failure!*c.Handle {
+        return ch.h orelse ch.fail("no chart is open");
+    }
+
+    /// The answer of a question that did not work. `message` is static, or in
+    /// the arena of the question.
+    pub fn fail(ch: *Chart, message: []const u8) Failure {
+        ch.message = message;
+        return error.Fail;
+    }
+
+    /// Opens `paths` in place of the chart that is there. When that does not
+    /// work, the old chart stays.
+    pub fn open(ch: *Chart, paths: []const [:0]const u8) void {
+        ch.now.status = .opening;
+        ch.now.reason_len = 0;
+        ch.publish();
+        const a = ch.gpa;
+        const names = a.alloc([*:0]const u8, paths.len) catch return ch.refuse("out of memory");
+        defer a.free(names);
+        for (paths, names) |p, *n| n.* = p.ptr;
+        const why = if (paths.len == 1) "the chart did not open" else "the charts did not open";
+        const new = ch.surface.open(ch.surface.ctx, names, ch.size) orelse return ch.refuse(why);
+        // The core skips a file that it cannot read, and opens with none.
+        if (paths.len > 0 and ch.api.charts_count(new) == 0) {
+            ch.api.close(new);
+            return ch.refuse(why);
+        }
+        // The old one goes after the new one is there, so the graphics device
+        // never has to end and start again (lookout-marine#98).
+        if (ch.h) |old| ch.api.close(old);
+        ch.h = new;
+        ch.resize(ch.size);
+        var v: c.View = .{};
+        ch.api.default_view(new, &v);
+        ch.api.set_view(new, &v);
+        ch.now.status = .open;
+        ch.now.ready = true;
+    }
+
+    fn refuse(ch: *Chart, why: []const u8) void {
+        ch.now.status = .failed;
+        ch.now.setReason(why);
+    }
+
+    pub fn close(ch: *Chart) void {
+        if (ch.h) |h| ch.api.close(h);
+        ch.h = null;
+        const pins = ch.now.pin_count;
+        ch.now = .{ .pin_count = pins, .pins = ch.now.pins };
+    }
+
+    pub fn resize(ch: *Chart, size: Size) void {
+        ch.size = size;
+        const h = ch.h orelse return;
+        ch.api.set_pixel_density(h, size.density);
+        _ = ch.api.resize(h, size.w, size.h);
+    }
+
+    // ---- The thread ---------------------------------------------------------
+
+    const Taken = struct { jobs: ?*Job, quit: bool };
+    /// When to wake with no job.
+    const Until = union(enum) { none, never, at: i64 };
+
+    /// The jobs that wait. With none, sleeps until one comes or until the time.
+    fn take(ch: *Chart, until: Until) Taken {
+        ch.lock.lockUncancelable(ch.io);
+        defer ch.lock.unlock(ch.io);
+        while (ch.first == null and !ch.quit) switch (until) {
+            .none => break,
+            .never => ch.due.waitUncancelable(ch.io, &ch.lock),
+            .at => |t| {
+                const left = t - ch.clock();
+                if (left <= 0) break;
+                ch.due.waitTimeout(ch.io, &ch.lock, .{ .duration = .{ .raw = .fromMilliseconds(left), .clock = .awake } }) catch {};
+            },
+        };
+        const jobs = ch.first;
+        ch.first = null;
+        ch.last = null;
+        return .{ .jobs = jobs, .quit = ch.quit };
+    }
+
+    fn clock(ch: *Chart) i64 {
+        return std.Io.Clock.awake.now(ch.io).toMilliseconds();
+    }
+
+    fn run(ch: *Chart) void {
+        var until: Until = .never;
+        // The end of the least time between two frames.
+        var free_at: i64 = std.math.minInt(i64);
+        while (true) {
+            const t = ch.take(until);
+            if (t.quit) {
+                ch.dropJobs(t.jobs);
+                break;
+            }
+            var next = t.jobs;
+            while (next) |j| {
+                next = j.next;
+                ch.do(j);
+            }
+            if (t.jobs != null) if (ch.h) |h| ch.api.frame_kick(h);
+            if (ch.h != null and ch.clock() < free_at) {
+                until = .{ .at = free_at };
+                continue;
+            }
+            const began = ch.clock();
+            until = ch.frame();
+            free_at = began + ch.surface.frame_ms;
+            if (until == .none) until = .{ .at = free_at };
+        }
+        if (ch.h) |h| ch.api.close(h);
+        ch.h = null;
+    }
+
+    fn do(ch: *Chart, j: *Job) void {
+        defer ch.freeJob(j);
+        switch (j.work) {
+            .pan => |d| if (ch.h) |h| ch.api.pan_logical(h, @floatCast(d[0]), @floatCast(d[1])),
+            .call => |k| {
+                const q = j.question orelse {
+                    _ = k.run(ch, j.arena.allocator(), k.args) catch {};
+                    return;
+                };
+                if (k.run(ch, q.arena.allocator(), k.args)) |data| {
+                    ch.answers.ok(q, data);
+                } else |e| ch.answers.fail(q, switch (e) {
+                    error.Fail => ch.message,
+                    error.OutOfMemory => "out of memory",
+                });
+            },
+        }
+    }
+
+    /// One step of the frame loop. `.none` asks for the next frame at once.
+    fn frame(ch: *Chart) Until {
+        const h = ch.h orelse {
+            ch.publish();
+            return .never;
+        };
+        var f: c.Frame = undefined;
+        ch.api.frame_next(h, &f);
+        ch.now.building = f.building != 0;
+        const next: Until = switch (f.verdict) {
+            .render => switch (ch.surface.draw(ch.surface.ctx, h, ch.size)) {
+                .drawn => .none,
+                .later => .{ .at = ch.clock() + 16 },
+                .hidden => .never,
+            },
+            // 0 is the next picture of the screen.
+            .wait => .{ .at = ch.clock() + if (f.wait_ms > 0) f.wait_ms else 16 },
+            .idle, _ => .never,
+        };
+        ch.publish();
+        return next;
+    }
+
+    /// Copies the state for the main thread, and says what changed.
+    fn publish(ch: *Chart) void {
+        const s = &ch.now;
+        if (ch.h) |h| {
+            const api = ch.api;
+            api.get_view(h, &s.view);
+            s.scale = api.scale_denominator(h);
+            s.overscale = api.overscale(h);
+            s.follow = mode(api.follow_active(h));
+            s.courseup = mode(api.course_up_active(h));
+            s.fix = switch (api.own_ship(h, &s.lon, &s.lat)) {
+                2 => .live,
+                1 => .lost,
+                else => .none,
+            };
+            const px = ch.density(h);
+            for (ch.places[0..s.pin_count], s.pins[0..s.pin_count]) |p, *out| {
+                var x: f32 = 0;
+                var y: f32 = 0;
+                api.geo_to_screen(h, p.lon, p.lat, &x, &y);
+                out.* = .{ .id = p.id, .x = x / px, .y = y / px };
+            }
+        }
+        const old = ch.shared.get();
+        const set = old.changes(s);
+        if (@as(u32, @bitCast(set)) == 0) return;
+        ch.shared.put(s);
+        ch.answers.changed(set);
+    }
+
+    /// The pixels for each point.
+    pub fn density(ch: *Chart, h: *c.Handle) f32 {
+        const d = ch.api.pixel_density(h);
+        return if (d > 0) d else 1;
+    }
+
+    fn mode(v: c_int) state.Mode {
+        return switch (v) {
+            0 => .off,
+            1 => .on,
+            else => .waiting,
+        };
+    }
+};
+
+/// A copy of `v` with each text and each list in it. A pointer to anything
+/// else does not compile: a job must not read memory of another thread.
+fn copy(a: Allocator, v: anytype) Allocator.Error!@TypeOf(v) {
+    const T = @TypeOf(v);
+    switch (@typeInfo(T)) {
+        .int, .float, .bool, .@"enum", .void => return v,
+        .optional => return if (v) |x| try copy(a, x) else null,
+        .array => {
+            var out: T = undefined;
+            for (v, &out) |x, *o| o.* = try copy(a, x);
+            return out;
+        },
+        .@"struct" => |s| {
+            var out: T = undefined;
+            inline for (s.field_names) |name| @field(out, name) = try copy(a, @field(v, name));
+            return out;
+        },
+        .pointer => |p| {
+            if (p.size != .slice) @compileError("a job must not have a pointer: " ++ @typeName(T));
+            const out = if (comptime std.meta.sentinel(T) != null)
+                try a.allocSentinel(p.child, v.len, comptime std.meta.sentinel(T).?)
+            else
+                try a.alloc(p.child, v.len);
+            for (v, out) |x, *o| o.* = try copy(a, x);
+            return out;
+        },
+        else => @compileError("a job cannot have a " ++ @typeName(T)),
+    }
+}
+
+test {
+    _ = @import("chart_test.zig");
+}

@@ -1,0 +1,437 @@
+//! The chart thread, the answers, and `lookout::chart`, with a stand-in for the
+//! core. No GPU and no library of the core.
+
+const std = @import("std");
+const ztcl = @import("ztcl");
+const c = @import("c.zig");
+const answer = @import("answer.zig");
+const chart = @import("chart.zig");
+const command = @import("command.zig");
+const testing = std.testing;
+
+/// A core with a camera of numbers only. A point is 0.001 degrees.
+const Core = struct {
+    view: c.View = .{},
+    follow: c_int = 0,
+    courseup: c_int = 0,
+    dirty: bool = true,
+    density: f32 = 1,
+    w: u32 = 0,
+    pans: u32 = 0,
+    frames: u32 = 0,
+    closed: u32 = 0,
+    zoom_at: [2]f32 = .{ 0, 0 },
+    eased: bool = false,
+    paths: usize = 0,
+    charts: u32 = 0,
+    /// The draw of a frame waits while it is set.
+    hold: std.atomic.Value(bool) = .init(false),
+    drawing: std.atomic.Value(bool) = .init(false),
+
+    fn of(h: *c.Handle) *Core {
+        return @ptrCast(@alignCast(h));
+    }
+
+    const api: c.Api = .{
+        .close = close,
+        .resize = resize,
+        .set_pixel_density = setDensity,
+        .pixel_density = getDensity,
+        .frame_next = frameNext,
+        .frame_kick = kick,
+        .get_view = getView,
+        .set_view = setView,
+        .default_view = defaultView,
+        .fit_chart = fitChart,
+        .scale_denominator = scale,
+        .overscale = one,
+        .zoom_delta_for_scale = delta,
+        .pan_logical = pan,
+        .fling_start = fling,
+        .zoom_at_logical = zoomAt,
+        .zoom_about_logical = zoomAbout,
+        .rotate_drag_logical = rotate,
+        .reset_rotation = northup,
+        .screen_to_geo = toGeo,
+        .geo_to_screen = toScreen,
+        .follow_set = followSet,
+        .follow_active = followActive,
+        .course_up_set = courseupSet,
+        .course_up_active = courseupActive,
+        .own_ship = ownShip,
+        .memory_warning = kick,
+        .charts_count = count,
+    };
+
+    fn count(h: *c.Handle) callconv(.c) u32 {
+        return of(h).charts;
+    }
+    fn close(h: *c.Handle) callconv(.c) void {
+        of(h).closed += 1;
+    }
+    fn resize(h: *c.Handle, w: u32, _: u32) callconv(.c) c_int {
+        of(h).w = w;
+        return 0;
+    }
+    fn setDensity(h: *c.Handle, d: f32) callconv(.c) void {
+        of(h).density = d;
+    }
+    fn getDensity(h: *c.Handle) callconv(.c) f32 {
+        return of(h).density;
+    }
+    fn frameNext(h: *c.Handle, f: *c.Frame) callconv(.c) void {
+        f.* = .{ .verdict = if (of(h).dirty) .render else .idle, .wait_ms = 0, .building = 0 };
+    }
+    fn kick(h: *c.Handle) callconv(.c) void {
+        of(h).dirty = true;
+    }
+    fn getView(h: *c.Handle, v: *c.View) callconv(.c) void {
+        v.* = of(h).view;
+    }
+    fn setView(h: *c.Handle, v: *const c.View) callconv(.c) void {
+        of(h).view = v.*;
+    }
+    fn defaultView(_: *c.Handle, v: *c.View) callconv(.c) void {
+        v.* = .{ .lon = -76, .lat = 39, .zoom = 10 };
+    }
+    fn fitChart(_: *c.Handle, v: *c.View) callconv(.c) void {
+        v.* = .{ .lon = 1, .lat = 2, .zoom = 3 };
+    }
+    fn scale(h: *c.Handle) callconv(.c) f64 {
+        const v = of(h).view;
+        return @cos(std.math.degreesToRadians(v.lat)) * 1e8 / @exp2(v.zoom);
+    }
+    fn one(_: *c.Handle) callconv(.c) f64 {
+        return 1;
+    }
+    fn delta(now: f64, wanted: f64) callconv(.c) f64 {
+        return @log2(now / wanted);
+    }
+    fn pan(h: *c.Handle, dx: f32, dy: f32) callconv(.c) void {
+        const x = of(h);
+        x.pans += 1;
+        x.follow = 0;
+        x.view.lon -= dx * 0.001;
+        x.view.lat += dy * 0.001;
+    }
+    fn fling(_: *c.Handle, _: f64, _: f64) callconv(.c) void {}
+    fn zoomAt(h: *c.Handle, n: f64, x: f32, y: f32) callconv(.c) void {
+        zoomAbout(h, n, x, y);
+        of(h).eased = true;
+    }
+    fn zoomAbout(h: *c.Handle, n: f64, x: f32, y: f32) callconv(.c) void {
+        of(h).view.zoom += n;
+        of(h).zoom_at = .{ x, y };
+        of(h).eased = false;
+    }
+    fn rotate(h: *c.Handle, _: f32, _: f32, _: f32, _: f32) callconv(.c) void {
+        of(h).view.rotation_deg = 90;
+    }
+    fn northup(h: *c.Handle) callconv(.c) void {
+        of(h).view.rotation_deg = 0;
+    }
+    fn toGeo(h: *c.Handle, x: f32, y: f32, lon: *f64, lat: *f64) callconv(.c) void {
+        const k = of(h);
+        lon.* = k.view.lon + x / k.density * 0.5;
+        lat.* = k.view.lat - y / k.density * 0.5;
+    }
+    fn toScreen(h: *c.Handle, lon: f64, lat: f64, x: *f32, y: *f32) callconv(.c) void {
+        const k = of(h);
+        x.* = @floatCast((lon - k.view.lon) * 2 * k.density);
+        y.* = @floatCast((k.view.lat - lat) * 2 * k.density);
+    }
+    fn followSet(h: *c.Handle, on: c_int) callconv(.c) void {
+        of(h).follow = if (on != 0) 2 else 0;
+    }
+    fn followActive(h: *c.Handle) callconv(.c) c_int {
+        return of(h).follow;
+    }
+    fn courseupSet(h: *c.Handle, on: c_int) callconv(.c) void {
+        of(h).courseup = on;
+    }
+    fn courseupActive(h: *c.Handle) callconv(.c) c_int {
+        return of(h).courseup;
+    }
+    fn ownShip(_: *c.Handle, _: ?*f64, _: ?*f64) callconv(.c) c_int {
+        return 0;
+    }
+
+    fn open(ctx: ?*anyopaque, paths: []const [*:0]const u8, _: chart.Size) ?*c.Handle {
+        const x: *Core = @ptrCast(@alignCast(ctx.?));
+        x.charts = 0;
+        for (paths) |p| {
+            const name = std.mem.span(p);
+            if (std.mem.eql(u8, name, "bad")) return null;
+            if (!std.mem.eql(u8, name, "gone")) x.charts += 1;
+        }
+        x.paths = paths.len;
+        return @ptrCast(x);
+    }
+    fn draw(ctx: ?*anyopaque, h: *c.Handle, _: chart.Size) chart.Surface.Drawn {
+        const x: *Core = @ptrCast(@alignCast(ctx.?));
+        x.drawing.store(true, .release);
+        while (x.hold.load(.acquire)) std.Thread.yield() catch {};
+        x.drawing.store(false, .release);
+        of(h).dirty = false;
+        x.frames += 1;
+        return .drawn;
+    }
+};
+
+const Rig = struct {
+    it: ztcl.Interp,
+    core: Core,
+    answers: answer.Answers,
+    ch: chart.Chart,
+
+    fn init(r: *Rig) !void {
+        const gpa = testing.allocator;
+        try r.it.init(gpa);
+        r.core = .{};
+        r.answers = .{ .gpa = gpa, .io = testing.io, .wake = wake, .send = send, .run = run, .ctx = r };
+        r.ch = .{
+            .gpa = gpa,
+            .io = testing.io,
+            .api = &Core.api,
+            .surface = .{ .ctx = &r.core, .open = Core.open, .draw = Core.draw, .frame_ms = 0 },
+            .answers = &r.answers,
+            .shared = .{ .io = testing.io },
+        };
+        command.app = .{ .chart = &r.ch, .answers = &r.answers };
+        try r.it.register("lookout::chart", @import("areas/chart.zig").run);
+        _ = try r.it.eval("set events {}; set got {}; proc answer {args} {lappend ::got $args}");
+        try r.ch.start();
+    }
+
+    fn deinit(r: *Rig) void {
+        r.ch.stop();
+        _ = r.answers.drain(&r.it);
+        r.answers.deinit();
+        r.it.deinit();
+    }
+
+    fn wake(_: ?*anyopaque) void {}
+    fn send(ctx: ?*anyopaque, name: [:0]const u8) void {
+        const r: *Rig = @ptrCast(@alignCast(ctx.?));
+        _ = r.it.eval(std.fmt.allocPrint(r.it.alloc(), "lappend ::events {s}", .{name}) catch return) catch {};
+    }
+    fn run(ctx: ?*anyopaque, script: []const u8) void {
+        const r: *Rig = @ptrCast(@alignCast(ctx.?));
+        _ = r.it.eval(script) catch {
+            _ = r.it.eval("lappend ::events failed") catch {};
+        };
+    }
+
+    fn expect(r: *Rig, script: []const u8, want: []const u8) !void {
+        try testing.expectEqualStrings(want, try r.it.str(try r.it.eval(script)));
+    }
+
+    /// Waits until `script` gives `want`, 10 s at most.
+    fn until(r: *Rig, script: []const u8, want: []const u8) !void {
+        for (0..10_000) |_| {
+            _ = r.answers.drain(&r.it);
+            const got = r.it.eval(script) catch |e| {
+                std.debug.print("{s}: {s}\n", .{ script, try r.it.str(r.it.result) });
+                return e;
+            };
+            if (std.mem.eql(u8, want, try r.it.str(got))) return;
+            testing.io.sleep(.fromMilliseconds(1), .awake) catch {};
+        }
+        return r.expect(script, want);
+    }
+};
+
+fn rig(r: *Rig) !void {
+    try r.init();
+    errdefer r.deinit();
+    _ = try r.it.eval("lookout::chart open {a b}");
+    try r.until("lookout::chart state", "open");
+    try r.until("lookout::chart view", "-76.0 39.0 10.0 0.0");
+}
+
+test "the state is the one after the last frame, and an action changes it later" {
+    var r: Rig = undefined;
+    try rig(&r);
+    defer r.deinit();
+    try testing.expectEqual(2, r.core.paths);
+    try r.expect("lookout::chart zoom 1", "");
+    try r.until("lindex [lookout::chart view] 2", "11.0");
+    // The middle of the chart, eased.
+    try testing.expectEqual([2]f32{ 512, 384 }, r.core.zoom_at);
+    try testing.expect(r.core.eased);
+    try r.expect("lookout::chart zoom -1 -at {10 20} -ease no", "");
+    try r.until("lindex [lookout::chart view] 2", "10.0");
+    try testing.expectEqual([2]f32{ 10, 20 }, r.core.zoom_at);
+    try testing.expect(!r.core.eased);
+    try r.expect("lookout::chart rotate 0 0 1 1; lookout::chart courseup on", "");
+    try r.until("list [lindex [lookout::chart view] 3] [lookout::chart courseup]", "90.0 on");
+    try r.expect("lookout::chart northup; lookout::chart fit", "");
+    try r.until("lookout::chart view", "1.0 2.0 3.0 0.0");
+}
+
+test "go takes the chart away from the boat, and a scale is right at the new latitude" {
+    var r: Rig = undefined;
+    try rig(&r);
+    defer r.deinit();
+    _ = try r.it.eval("lookout::chart follow on");
+    try r.until("lookout::chart follow", "waiting");
+    _ = try r.it.eval("lookout::chart go 10 60 -scale 25000 -rotation 5");
+    try r.until("lookout::chart follow", "off");
+    try r.until("expr {round([lookout::chart scale])}", "25000");
+    try r.expect("lreplace [lookout::chart view] 2 2", "10.0 60.0 5.0");
+    _ = try r.it.eval("lookout::chart go 1 2 -zoom 7");
+    try r.until("lookout::chart view", "1.0 2.0 7.0 5.0");
+}
+
+test "a slow frame does not hold the main thread, and the moves that wait become one" {
+    var r: Rig = undefined;
+    try rig(&r);
+    defer r.deinit();
+    const before = r.core.pans;
+    r.core.hold.store(true, .release);
+    _ = try r.it.eval("lookout::chart pan 1 0");
+    while (!r.core.drawing.load(.acquire)) std.Thread.yield() catch {};
+    // The frame stands. These calls return, and so does the state.
+    _ = try r.it.eval("for {set i 0} {$i < 100} {incr i} {lookout::chart pan 10 -10}");
+    try r.expect("lookout::chart state", "open");
+    r.core.hold.store(false, .release);
+    try r.until("format %.3f [lindex [lookout::chart view] 0]", "-77.001");
+    try r.expect("format %.3f [lindex [lookout::chart view] 1]", "38.000");
+    try testing.expectEqual(before + 2, r.core.pans);
+}
+
+test "a chart at rest draws no frame" {
+    var r: Rig = undefined;
+    try rig(&r);
+    defer r.deinit();
+    testing.io.sleep(.fromMilliseconds(20), .awake) catch {};
+    const n = r.core.frames;
+    testing.io.sleep(.fromMilliseconds(50), .awake) catch {};
+    try testing.expectEqual(n, r.core.frames);
+}
+
+test "a question gets one answer, with the density of the screen" {
+    var r: Rig = undefined;
+    try rig(&r);
+    defer r.deinit();
+    try r.ch.act(chart.Chart.resize, chart.Size{ .w = 300, .h = 200, .density = 2 });
+    _ = try r.it.eval("lookout::chart place 2 4 -command {answer {a b}}");
+    try r.until("set got", "{{a b} ok {-75.0 37.0}}");
+    try testing.expectEqual(300, r.core.w);
+}
+
+test "a question gets its answer when no chart is open, and when the chart ends first" {
+    var r: Rig = undefined;
+    try r.init();
+    _ = try r.it.eval("lookout::chart place 1 1 -command answer");
+    try r.until("set got", "{error {no chart is open}}");
+    r.ch.stop();
+    _ = try r.it.eval("set got {}; lookout::chart place 1 1 -command answer");
+    r.ch.stop();
+    _ = r.answers.drain(&r.it);
+    try r.expect("set got", "{error {the chart is closed}}");
+    r.deinit();
+}
+
+test "text from outside is a value and never a script" {
+    var r: Rig = undefined;
+    try r.init();
+    defer r.deinit();
+    const q = try r.answers.ask("answer");
+    r.answers.ok(q, .{ .dict = &.{ .{ "name", .{ .text = "[error x] $y {" } }, .{ "n", .{ .int = 3 } } } });
+    try r.until("dict get [lindex $got 0 1] name", "[error x] $y {");
+    try r.expect("lindex $got 0 0", "ok");
+}
+
+test "an error in the command of a question is reported, and the next answer still comes" {
+    var r: Rig = undefined;
+    try r.init();
+    defer r.deinit();
+    r.answers.ok(try r.answers.ask("nosuch"), .none);
+    r.answers.ok(try r.answers.ask("answer"), .{ .number = 0.5 });
+    try r.until("set got", "{ok 0.5}");
+    try r.expect("set events", "failed");
+}
+
+test "events with one name that wait become one" {
+    var r: Rig = undefined;
+    try r.init();
+    defer r.deinit();
+    r.answers.changed(.{ .LookoutView = true });
+    r.answers.changed(.{ .LookoutView = true, .LookoutAlerts = true });
+    _ = r.answers.drain(&r.it);
+    try r.expect("lsort $events", "LookoutAlerts LookoutView");
+    try testing.expect(!r.answers.drain(&r.it));
+}
+
+test "an open that fails says so, and the old chart stays" {
+    var r: Rig = undefined;
+    try rig(&r);
+    defer r.deinit();
+    _ = try r.it.eval("set events {}; lookout::chart open bad");
+    try r.until("lookout::chart state", "failed {the chart did not open}");
+    try r.until("expr {{LookoutChart} in $events}", "1");
+    try testing.expectEqual(0, r.core.closed);
+    try r.expect("lookout::chart view", "-76.0 39.0 10.0 0.0");
+    _ = try r.it.eval("lookout::chart close");
+    try r.until("lookout::chart state", "none");
+    try testing.expectEqual(1, r.core.closed);
+    // The core opens with no chart when it can read no file of the list.
+    _ = try r.it.eval("lookout::chart open {gone gone}");
+    try r.until("lookout::chart state", "failed {the charts did not open}");
+    try testing.expectEqual(2, r.core.closed);
+    _ = try r.it.eval("lookout::chart open {}");
+    try r.until("lookout::chart state", "open");
+}
+
+test "a pin moves with the chart, and a new pin never shows at the place of an old one" {
+    var r: Rig = undefined;
+    try rig(&r);
+    defer r.deinit();
+    _ = try r.it.eval("lookout::chart pin {a b} -75 38; lookout::chart pin c -76 39");
+    try r.until("lookout::chart pins", "{a b} {2.0 2.0} c {0.0 0.0}");
+    _ = try r.it.eval("lookout::chart go -75 38 -zoom 10");
+    try r.until("lookout::chart pins", "{a b} {0.0 0.0} c {-2.0 -2.0}");
+    r.core.hold.store(true, .release);
+    _ = try r.it.eval("lookout::chart unpin {a b}; lookout::chart unpin {a b}");
+    try r.expect("lookout::chart pins", "c {-2.0 -2.0}");
+    _ = try r.it.eval("lookout::chart pin {a b} -74 38");
+    try r.expect("lookout::chart pins", "c {-2.0 -2.0}");
+    r.core.hold.store(false, .release);
+    try r.until("lookout::chart pins", "c {-2.0 -2.0} {a b} {2.0 0.0}");
+    _ = try r.it.eval("for {set i 0} {$i < 62} {incr i} {lookout::chart pin p$i 0 0}");
+    try r.expect("list [catch {lookout::chart pin more 0 0} m o] $m [dict get $o -errorcode]", "1 {there are 64 pins already} {LOOKOUT chart FULL}");
+    try r.until("dict size [lookout::chart pins]", "64");
+    _ = try r.it.eval("foreach {n p} [lookout::chart pins] {lookout::chart unpin $n}");
+    try r.until("lookout::chart pins", "");
+}
+
+test "a wrong word is an error at once, with a code" {
+    var r: Rig = undefined;
+    try r.init();
+    defer r.deinit();
+    const cases = [_][3][]const u8{
+        .{ "", "ARGS", "wrong # args: should be \"lookout::chart verb ?argument ...?\"" },
+        .{ "pan 1", "ARGS", "wrong # args: should be \"lookout::chart pan dx dy\"" },
+        .{ "view 1", "ARGS", "wrong # args: should be \"lookout::chart view\"" },
+        .{ "pan 1 x", "NUMBER", "expected a number but got \"x\"" },
+        .{ "pan 1 NaN", "NUMBER", "expected a number but got \"NaN\"" },
+        .{ "pan 1 1e999", "NUMBER", "expected a number but got \"1e999\"" },
+        .{ "follow maybe", "BOOL", "expected a boolean but got \"maybe\"" },
+        .{ "zoom 1 -at 3", "POINT", "expected a point \"x y\" but got \"3\"" },
+        .{ "zoom 1 -to 3", "OPTION", "unknown option \"-to\": must be -at or -ease" },
+        .{ "zoom 1 -at", "ARGS", "value for \"-at\" missing" },
+        .{ "go 39 -176", "PLACE", "expected a longitude and a latitude but got \"39 -176\"" },
+        .{ "go 1 1 -zoom 1 -scale 1", "OPTION", "-zoom and -scale do not go together" },
+        .{ "go 1 1 -scale 0", "NUMBER", "expected a scale above 0 but got \"0\"" },
+        .{ "memory high", "ARGS", "bad memory state \"high\": must be low" },
+    };
+    for (cases) |x| {
+        const a = r.it.alloc();
+        const got = try r.it.eval(try std.fmt.allocPrint(a, "catch {{lookout::chart {s}}} m o; list $m [dict get $o -errorcode]", .{x[0]}));
+        const l = try r.it.list(got);
+        try testing.expectEqualStrings(x[2], try r.it.str(l[0]));
+        try testing.expectEqualStrings(try std.fmt.allocPrint(a, "LOOKOUT chart {s}", .{x[1]}), try r.it.str(l[1]));
+    }
+    try r.expect("catch {lookout::chart jump} m; string range $m 0 43", "unknown verb \"jump\": must be view, scale, ov");
+}

@@ -1,0 +1,11 @@
+.{
+    .name = .lookout,
+    .version = "0.0.0",
+    .fingerprint = 0x99366075007ebcbd,
+    .minimum_zig_version = "0.17.0",
+    .dependencies = .{ .ztk = .{
+        .url = "git+https://github.com/beetlebugorg/ztk#dfbdd540b7fda921ae62383d3ea7dd62202d75f1",
+        .hash = "ztk-1.0.0-beta.28-pPTF2FhYRQFhLJwnsHCTs8h_XfOepwXDiUy42z2kjEkM",
+    } },
+    .paths = .{ "build.zig", "build.zig.zon", "src" },
+}
