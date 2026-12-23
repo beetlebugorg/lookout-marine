@@ -17,6 +17,34 @@ The six interfaces in `apple/`, `linux/`, `android/`, and `windows/` go. One app
 
 An old interface is deleted on this branch when its system has all four.
 
+## The first goal: a preview that one real person can try
+
+Jeremy, 2026-12-23: "lets get a preview build going". mgrouch, who builds a Raspberry Pi system for boats, asked for the cross in the middle in October (#101) and gets this build first.
+
+**It can do this, and nothing more:**
+
+| | |
+|---|---|
+| Chart | open a cell or a prepared chart, drag, turn, zoom, by touch, trackpad, and mouse |
+| Cross | on a touch screen while the chart is moved, with its position and the distance from the boat |
+| Report | a tap opens what is at the place, a mouse click opens it from the menu |
+| Boat | position, course, and speed from Signal K or NMEA 0183, and "Back to boat" |
+| Look | day and night, from the design of Faye |
+| Not in it | downloads from NOAA, plugins to install, routes, all other settings. A button for something that is missing is not there |
+
+**The systems, in this order:** Linux on a Raspberry Pi 4 and 5 (arm64), Linux on a PC (x86_64), Windows. macOS after them, because an app without a signature needs extra steps there.
+
+**The form:** one file to download for each system, unpack, start. No installation, no build, no terminal. The first screen says "Early build. Not for navigation.", and the version has the commit.
+
+**Before it goes to anybody:**
+1. One of us, who did not build it, downloads it from the page as a stranger, on that system, and uses it for ten minutes with a chart and a moving boat.
+2. It runs for an hour, and an idle chart uses no CPU.
+3. It keeps apart from an old installation: its own folder for settings.
+4. What was not tried stands in the first lines of the text beside the download.
+5. Jeremy says yes to the release.
+
+The chart comes from the core as a copied or shared picture. The canvas takes its place when it is as good, so the preview does not wait for it.
+
 ## The steps
 
 | Step | Result | Who leads |
