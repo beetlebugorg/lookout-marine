@@ -249,6 +249,18 @@ void lookout_frame_next(lookout *h, lookout_frame *out);
  * opened chart, a setting. */
 void lookout_frame_kick(lookout *h);
 
+/* Called when a plugin has something new, a position, a target, an alert, or a
+ * table, while the loop is stopped. Kick the loop then. With a wake set, the
+ * loop stops when the plugins are quiet for some seconds: lookout_frame_next
+ * then answers LOOKOUT_FRAME_IDLE. With none it asks again four times a second
+ * for as long as a plugin runs.
+ *
+ * It comes once for each stop of the loop, from any thread. Post to the shell's
+ * own loop and return. Do not call into lookout from it. After the function
+ * returns with wake NULL, no call runs any more. */
+typedef void (*lookout_wake)(void *user);
+void lookout_set_wake(lookout *h, lookout_wake wake, void *user);
+
 /* ---- the format kit ----------------------------------------------------
  *
  * The strings a mariner reads and the text a mariner types. Each writes into

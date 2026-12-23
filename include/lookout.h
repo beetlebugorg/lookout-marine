@@ -223,6 +223,18 @@ typedef enum {
  * asked for permission (phones and tablets). */
 int lookout_own_ship(lookout *h, double *lon, double *lat);
 
+/* One number of the boat, by its Signal K path, in SI units: for example
+ * navigation.speedOverGround, navigation.courseOverGroundTrue,
+ * environment.depth.belowTransducer.
+ *
+ * Returns a lookout_fix_state. LOST is a value past its freshness window, or a
+ * source that says it has none now. *age_s is the age of the last word of the
+ * source. For LOST, *value has the old number when there is one, so a readout
+ * can show it as old. It must never look live.
+ *
+ * Both are NaN when there is no such number, and either may be NULL. */
+int lookout_boat_value(lookout *h, const char *path, double *value, double *age_s);
+
 /* ---- markers ------------------------------------------------------------- */
 /*
  * The mariner's own mark on the water: a rock they were told about, a crab

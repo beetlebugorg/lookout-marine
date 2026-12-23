@@ -87,6 +87,7 @@ fn hostMonoMs(env: wasm.c.wasm_exec_env_t) callconv(.c) i64 {
 
 fn hostPublish(env: wasm.c.wasm_exec_env_t, ptr: [*c]const u8, len: u32) callconv(.c) i32 {
     const p = caller(env) orelse return -1;
+    defer p.broker.tellNews();
     if (!allow(p, .vessel_publish, "publish")) return -1;
     return applyPublish(p, bytes(ptr, len));
 }
@@ -147,6 +148,7 @@ fn applyPublish(p: *Plugin, json: []const u8) i32 {
 
 fn hostAisUpsert(env: wasm.c.wasm_exec_env_t, ptr: [*c]const u8, len: u32) callconv(.c) i32 {
     const p = caller(env) orelse return -1;
+    defer p.broker.tellNews();
     if (!allow(p, .ais_publish, "ais_upsert")) return -1;
     return applyAisUpsert(p, bytes(ptr, len));
 }
@@ -207,6 +209,7 @@ fn applyAisUpsert(p: *Plugin, json: []const u8) i32 {
 
 fn hostOverlay(env: wasm.c.wasm_exec_env_t, ptr: [*c]const u8, len: u32) callconv(.c) i32 {
     const p = caller(env) orelse return -1;
+    defer p.broker.tellNews();
     if (!allow(p, .overlay_draw, "overlay")) return -1;
     p.broker.overlay.apply(p.id, bytes(ptr, len)) catch |e| {
         p.broker.say(level_warn, p.id, "overlay: {s}", .{@errorName(e)});
@@ -220,7 +223,9 @@ fn hostChromeStatus(env: wasm.c.wasm_exec_env_t, ptr: [*c]const u8, len: u32) ca
     const text = bytes(ptr, len);
     // Only transitions: a plugin posting the same status at 1 Hz would
     // otherwise fill the log with the line that says nothing changed.
-    if (p.setStatus(text)) p.broker.say(level_info, p.id, "status {s}", .{text});
+    if (!p.setStatus(text)) return;
+    p.broker.say(level_info, p.id, "status {s}", .{text});
+    p.broker.tellNews();
 }
 
 /// A table declaration, and the rows that feed it. Chrome, like
@@ -228,11 +233,13 @@ fn hostChromeStatus(env: wasm.c.wasm_exec_env_t, ptr: [*c]const u8, len: u32) ca
 /// mariner what the plugin is already allowed to know.
 fn hostTableDeclare(env: wasm.c.wasm_exec_env_t, ptr: [*c]const u8, len: u32) callconv(.c) i32 {
     const p = caller(env) orelse return -1;
+    defer p.broker.tellNews();
     return p.broker.declareTable(p, bytes(ptr, len));
 }
 
 fn hostTableUpdate(env: wasm.c.wasm_exec_env_t, ptr: [*c]const u8, len: u32) callconv(.c) i32 {
     const p = caller(env) orelse return -1;
+    defer p.broker.tellNews();
     return p.broker.updateTable(p, bytes(ptr, len));
 }
 
@@ -256,6 +263,7 @@ fn alertLevel(json: []const u8) u32 {
 /// where -1 means the grant is missing or the payload did not fit.
 fn hostAlert(env: wasm.c.wasm_exec_env_t, ptr: [*c]const u8, len: u32) callconv(.c) i32 {
     const p = caller(env) orelse return -1;
+    defer p.broker.tellNews();
     if (!allow(p, .alerts_raise, "alert")) return -1;
     const text = bytes(ptr, len);
     if (std.mem.trim(u8, text, " \t\r\n").len == 0) return -1;

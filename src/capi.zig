@@ -595,6 +595,20 @@ export fn lookout_own_ship(h: ?*lookout, lon: ?*f64, lat: ?*f64) c_int {
     return @intFromEnum(state);
 }
 
+/// One number of the boat and how much to believe it. See lookout.h.
+export fn lookout_boat_value(h: ?*lookout, path: ?[*:0]const u8, value: ?*f64, age_s: ?*f64) c_int {
+    const l = locked(h);
+    defer l.apiUnlock();
+    const r = if (path) |p| l.boatValue(std.mem.span(p)) else @TypeOf(l.boatValue("")){};
+    if (value) |o| o.* = r.value;
+    if (age_s) |o| o.* = r.age_s;
+    return switch (r.state) {
+        .none => 0,
+        .lost => 1,
+        .live => 2,
+    };
+}
+
 // ---- markers ----------------------------------------------------------------
 /// One marker as the core holds it. `name` is NUL-terminated and borrowed
 /// until the next call that changes the markers.

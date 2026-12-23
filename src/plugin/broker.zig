@@ -297,6 +297,11 @@ pub const Broker = struct {
     ais: *ais_store.AisStore,
     overlay: OverlaySink,
     watchdog: WatchdogSink = .{},
+    /// Told after a plugin changed something that a shell can show, so a
+    /// frame loop that stopped starts again. Set before the first plugin
+    /// starts. Called from any thread, with no lock of the broker held.
+    news_ctx: ?*anyopaque = null,
+    news_fn: ?*const fn (ctx: ?*anyopaque) void = null,
     log_ctx: ?*anyopaque = null,
     log_fn: LogFn = defaultLog,
     /// The metered ceilings every plugin lives inside. The shipped numbers
@@ -741,6 +746,19 @@ pub const Broker = struct {
         if (id.len > 0) self.overlay.remove(id);
         self.clearVesselSources(source, span, now_ms);
         self.clearAisSources(source, span);
+        self.tellNews();
+    }
+
+    pub fn tellNews(self: *Broker) void {
+        if (self.news_fn) |f| f(self.news_ctx);
+    }
+
+    /// True while an alert is up. One that nobody repeats goes away after
+    /// `alert_clear_ms`, with no message, so a loop must look for that.
+    pub fn alertsUp(self: *Broker) bool {
+        self.mu.lock();
+        defer self.mu.unlock();
+        return self.alerts.items.len > 0;
     }
 
     /// Take back what a capability produced, for a plugin that still runs.
@@ -783,6 +801,7 @@ pub const Broker = struct {
             .alerts_raise => self.dropAlerts(index),
             else => {},
         }
+        self.tellNews();
     }
 
     /// Drop the values every id in a plugin's block published. The whole block
