@@ -7,5 +7,5 @@
         .url = "git+https://github.com/beetlebugorg/ztk#dfbdd540b7fda921ae62383d3ea7dd62202d75f1",
         .hash = "ztk-1.0.0-beta.28-pPTF2FhYRQFhLJwnsHCTs8h_XfOepwXDiUy42z2kjEkM",
     } },
-    .paths = .{ "build.zig", "build.zig.zon", "app.tcl", "chart.zig", "core.zig", "main.zig" },
+    .paths = .{ "build.zig", "build.zig.zon", "app.tcl", "canvas.tcl", "chart.zig", "core.zig", "main.zig", "surface.zig" },
 }

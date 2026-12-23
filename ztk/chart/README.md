@@ -52,6 +52,38 @@ The picture `first-chart-windows.png` is a frame of the debug build, with the bu
 
 Not tested: Wayland, macOS, and a phone. The 60 fps of the plan are shown only for a small window on Windows.
 
+## The chart on the canvas of ztk
+
+`surface.zig` draws the same chart with items of the canvas of ztk and without the renderer of the core. `tile57_chart_surface` gives each area, line, sign, and text one time, and each becomes a `path` item. Then only the view moves. Both renderers start at the same place with the same settings:
+
+```sh
+export LOOKOUT_VIEW=-76.4767,38.9763,14
+lookout-chart CHART.pmtiles -renderer core bench 200 core.png
+lookout-chart CHART.pmtiles -renderer canvas bench 200 canvas.png
+```
+
+The first form draws the whole chart, and it is slow. In `canvas-and-core.png` the core is on the left and the canvas on the right.
+
+US5MD1MC at zoom 14 is 717 areas, 2,674 lines, 4,316 signs, and 130 texts: 7,837 items or a few more, because the halo of a text is an item of its own. They have 397,050 points. Another 6,494 calls are below their scale limit at this zoom and make no item.
+
+2026-12-23, the cloud machine of the first table, 1000x700 pixels, X11, the CPU renderer of ztk, a build with `-Doptimize=safe`, 200 frames of a drag, one run each:
+
+| | Canvas | Core |
+|---|---|---|
+| Load | 359 ms | not measured |
+| First frame | 1,068 ms | not measured |
+| One frame of a drag, median and p95 | 92.6 and 103.4 ms | 57.8 and 67.4 ms |
+
+The core drew with a software Vulkan driver, so neither column says how a real GPU does. With no display (`ZTK_HEADLESS=1`) the canvas needed 133 to 137 ms for one frame.
+
+The canvas does not do these things yet:
+
+- Signs, texts, and line widths grow with the zoom. The core keeps their size.
+- An area with a pattern has a clear color.
+- A text is an outline and no string, and its place is not the one of the core.
+- A scale limit holds for the first zoom only. Another zoom loads no items.
+- The base map around the chart is missing.
+
 ## Why a texture and not a surface
 
 - ztk speaks the Wayland protocol itself, without libwayland. Vulkan needs the `wl_display` of libwayland, so the core cannot get a `wl_surface` of ztk.
