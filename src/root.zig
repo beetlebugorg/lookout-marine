@@ -3648,7 +3648,6 @@ pub const Lookout = struct {
         return out;
     }
 
-
     // ---- the raster underlay --------------------------------------------------
     //
     // The mariner's picture charts, held by ct/raster.zig as SETS and served
@@ -3867,7 +3866,6 @@ fn verifyArchive(_: ?*anyopaque, path: [:0]const u8, out: *library.Facts) librar
     return .chart;
 }
 
-
 /// One DSID field as a number. 0 for an empty or unparseable string. tile57
 /// reports an empty string for a file with no dataset identity.
 fn tagNumber(p: [*c]const u8) u32 {
@@ -3885,6 +3883,8 @@ fn takeInventory(
     path: []const u8,
     out: *std.ArrayList(library.InventoryRow),
 ) bool {
+    // The engine's inventory opens files and folders. An archive is listed.
+    if (bake_rules.isArchive(path)) return takeZip(alloc, path, out) catch false;
     const zpath = alloc.dupeZ(u8, path) catch return false;
     defer alloc.free(zpath);
     var inv: ?*cc.tile57_inventory = null;
@@ -3925,6 +3925,33 @@ fn takeInventory(
             alloc.free(row_name);
             return false;
         };
+    }
+    return true;
+}
+
+/// The charts of a .zip, each under its entry name. False when it is no archive.
+fn takeZip(alloc: std.mem.Allocator, path: []const u8, out: *std.ArrayList(library.InventoryRow)) !bool {
+    var scan = try scanZip(alloc, path);
+    defer scan.deinit();
+    for ([_][]const library.Cell{ scan.cells, scan.raster }) |list| {
+        for (list) |c| {
+            const row_path = try alloc.dupe(u8, c.path);
+            errdefer alloc.free(row_path);
+            const row_name = try alloc.dupe(u8, c.name);
+            errdefer alloc.free(row_name);
+            try out.append(alloc, .{
+                .path = row_path,
+                .name = row_name,
+                .kind = switch (c.kind) {
+                    .source => .source,
+                    .baked => .baked,
+                    .raster, .raster_source => .raster,
+                    .update => .update,
+                    .other => .other,
+                },
+                .bytes = c.bytes,
+            });
+        }
     }
     return true;
 }
@@ -4002,6 +4029,32 @@ test "an S-52 colour reads the same on every call, and an unknown token reads no
     const night = s52Color("DEPDW", cc.TILE57_SCHEME_NIGHT) orelse return error.TestUnexpectedResult;
     try std.testing.expect(!std.meta.eql(first, night));
     try std.testing.expectEqual(@as(?[4]f32, null), s52Color("NOSUCHTOKEN", cc.TILE57_SCHEME_DAY));
+}
+
+test "a scan of a zip lists its charts by entry name, and none that leads out of it" {
+    const alloc = std.testing.allocator;
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const zip = try encunpack.testZip(alloc, &.{
+        .{ .name = "ENC_ROOT/US5MD1MC/US5MD1MC.000", .data = "cell" },
+        .{ .name = "ENC_ROOT/US5MD1MC/US5MD1MC.TXT", .data = "text" },
+        .{ .name = "US4TE3W0.pmtiles", .data = "baked" },
+        .{ .name = "../../US5XX1XX.000", .data = "cell" },
+        .{ .name = "a\\..\\..\\US5YY1YY.000", .data = "cell" },
+    });
+    defer alloc.free(zip);
+    try tmp.dir.writeFile(io, .{ .sub_path = "Set.zip", .data = zip });
+    const path = try std.fmt.allocPrint(alloc, ".zig-cache/tmp/{s}/Set.zip", .{tmp.sub_path});
+    defer alloc.free(path);
+
+    var scan = try library.scanWith(alloc, io, path, null, null, inventory, null);
+    defer scan.deinit();
+    try std.testing.expectEqual(@as(usize, 2), scan.cells.len);
+    try std.testing.expectEqualStrings("ENC_ROOT/US5MD1MC/US5MD1MC.000", scan.cells[0].path);
+    try std.testing.expect(scan.cells[0].kind == .source);
+    try std.testing.expectEqual(@as(u8, 5), scan.cells[0].band);
+    try std.testing.expectEqualStrings("US4TE3W0.pmtiles", scan.cells[1].path);
 }
 
 test "camera roundtrip" {
@@ -4536,7 +4589,6 @@ test "what the engine does not persist stays out of the store" {
     try t.expect(!f.store.has(g, "scamin_filter_gate"));
     try t.expect(!f.store.has(g, "viewing_groups_off"));
 }
-
 
 test "a NOAA download on its own handle runs through two chart handles closing" {
     const alloc = std.testing.allocator;
