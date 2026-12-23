@@ -19,6 +19,9 @@ const stackprobe = @import("stackprobe.zig");
 const builtin = @import("builtin");
 const cc = @import("c.zig").c;
 const cthost = @import("ct/host.zig"); // the renderer, behind one struct
+pub const SharedTexture = cthost.SharedTexture;
+pub const SharedHandle = @import("charttable").gpu.SharedHandle;
+pub const freeSharedHandle = cthost.freeSharedHandle;
 const cstyle = @import("ct/style.zig");
 const craster = @import("ct/raster.zig"); // the raster underlay's data half
 const ctprovided = @import("ct/provided.zig");
@@ -3229,7 +3232,7 @@ pub const Lookout = struct {
     }
 
     pub fn render(self: *Lookout) !bool {
-        return self.renderInto(null);
+        return self.renderInto(.window);
     }
 
     /// `render` for a host that shows the chart as a picture in a scene of its
@@ -3238,10 +3241,19 @@ pub const Lookout = struct {
     /// for each frame of the display. With `false` nothing was written.
     pub fn renderRgba(self: *Lookout, dst: []u8) !bool {
         if (dst.len < @as(usize, self.ct.width()) * self.ct.height() * 4) return error.BufferTooSmall;
-        return self.renderInto(dst);
+        return self.renderInto(.{ .pixels = dst });
     }
 
-    fn renderInto(self: *Lookout, dst: ?[]u8) !bool {
+    /// `renderRgba` without the copy: the frame goes into a texture that the
+    /// renderer of the host samples. It returns when the GPU has drawn it.
+    pub fn renderTexture(self: *Lookout, t: *SharedTexture) !bool {
+        if (!self.ct.fitsShared(t)) return error.OtherSize;
+        return self.renderInto(.{ .texture = t });
+    }
+
+    const Target = union(enum) { window, pixels: []u8, texture: *SharedTexture };
+
+    fn renderInto(self: *Lookout, target: Target) !bool {
         if (self.loadingPulse()) return false;
         // $LOOKOUT_PHASE_PROF splits the frame into its four phases. The
         // offscreen harnesses measure a settled camera and report 5.68 ms; the
@@ -3286,7 +3298,11 @@ pub const Lookout = struct {
             const was_dirty = self.view_dirty;
             self.view_dirty = false;
             self.apiUnlock();
-            ok = if (dst) |d| self.ct.renderPixels(uniforms, d) else self.ct.renderPresent(uniforms);
+            ok = switch (target) {
+                .window => self.ct.renderPresent(uniforms),
+                .pixels => |d| self.ct.renderPixels(uniforms, d),
+                .texture => |t| self.ct.renderShared(uniforms, t),
+            };
             self.apiLock();
             if (ok) {
                 self.ct.m.markDrawnAs(shows);

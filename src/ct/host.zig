@@ -73,6 +73,16 @@ pub const RasterBinding = struct {
     provider: *ct.provider.Provider,
 };
 
+/// Stands for the shared texture on a backend that has none, so the C calls
+/// link on each target and report that they cannot share.
+const NoShared = struct { width: u32, height: u32 };
+pub const SharedTexture = if (ct.gpu.SharedTexture == void) NoShared else ct.gpu.SharedTexture;
+
+pub fn freeSharedHandle(h: *ct.gpu.SharedHandle) void {
+    if (comptime SharedTexture == NoShared) return;
+    ct.gpu.Gpu.freeSharedHandle(h);
+}
+
 pub const Host = struct {
     alloc: std.mem.Allocator,
     m: Map,
@@ -1021,6 +1031,51 @@ pub const Host = struct {
         if (px.len > dst.len) return false;
         @memcpy(dst[0..px.len], px);
         return true;
+    }
+
+    /// A texture of the size of the frame for the renderer of a host.
+    pub fn createShared(self: *Host) !*SharedTexture {
+        if (comptime SharedTexture == NoShared) return error.Unsupported;
+        self.gpu_mu.lock();
+        defer self.gpu_mu.unlock();
+        const g = if (self.g) |*g| g else return Error.SurfaceFailed;
+        const t = try self.alloc.create(SharedTexture);
+        errdefer self.alloc.destroy(t);
+        t.* = try g.createShared();
+        return t;
+    }
+
+    pub fn destroyShared(self: *Host, t: *SharedTexture) void {
+        if (comptime SharedTexture == NoShared) return;
+        self.gpu_mu.lock();
+        defer self.gpu_mu.unlock();
+        if (self.g) |*g| g.destroyShared(t);
+        self.alloc.destroy(t);
+    }
+
+    pub fn sharedHandle(self: *Host, t: *SharedTexture) !ct.gpu.SharedHandle {
+        if (comptime SharedTexture == NoShared) return error.Unsupported;
+        self.gpu_mu.lock();
+        defer self.gpu_mu.unlock();
+        const g = if (self.g) |*g| g else return Error.SurfaceFailed;
+        return g.sharedHandle(t);
+    }
+
+    pub fn fitsShared(self: *const Host, t: *const SharedTexture) bool {
+        if (comptime SharedTexture == NoShared) return false;
+        return t.width == self.width() and t.height == self.height();
+    }
+
+    /// `renderPresent` into a texture of `createShared`.
+    pub fn renderShared(self: *Host, u: Uniforms, t: *SharedTexture) bool {
+        if (comptime SharedTexture == NoShared) return false;
+        self.gpu_mu.lock();
+        defer self.gpu_mu.unlock();
+        const g = if (self.g) |*g| g else return false;
+        const t0 = clock.ticksUs();
+        const drew = g.renderShared(u, t);
+        self.prof_present_us = clock.ticksUs() - t0;
+        return drew;
     }
 
     /// Render offscreen. The caller owns the returned pixels.

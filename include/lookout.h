@@ -364,6 +364,44 @@ int lookout_render(lookout *h);                /* one window frame (1=drawn, 0=h
  * x 4 bytes, in PIXELS. Returns 1 when it wrote a frame, 0 when there was none,
  * -1 on an error. Unlike lookout_snapshot_rgba it never waits for a build. */
 int lookout_render_rgba(lookout *h, uint8_t *dst, size_t dst_len);
+
+/* A texture that lookout draws a frame into and that the renderer of the host
+ * samples with no copy, on the same GPU. It works for a handle with no window
+ * (LOOKOUT_NATIVE_NONE), with Metal and with Vulkan on Linux.
+ *
+ * The host makes two or three at the size of the chart, draws into one that
+ * its renderer does not use, and shows it. After a resize it makes new ones. */
+typedef struct lookout_texture lookout_texture;
+/* A new texture at the current size, or NULL when the GPU cannot share one:
+ * then use lookout_render_rgba. */
+lookout_texture *lookout_texture_create(lookout *h);
+/* Call it before lookout_close. A handle of the texture stays valid. */
+void lookout_texture_destroy(lookout *h, lookout_texture *t);
+/* As lookout_render, into the texture. It returns when the GPU has drawn the
+ * frame. -1 also when the chart has another size than the texture. */
+int lookout_render_texture(lookout *h, lookout_texture *t);
+
+typedef struct {
+    int kind;               /* 1 = Metal, 2 = Vulkan */
+    uint32_t width, height; /* PIXELS */
+    void *metal;            /* id<MTLTexture>, BGRA8Unorm, one reference */
+    /* Vulkan: an OPAQUE_FD of the memory of a VkImage. The importer makes its
+     * image with the same values: 2D, one level, layer and sample, optimal
+     * tiling, R8G8B8A8_UNORM, usage color attachment, sampled and transfer
+     * source. A drawn frame has the layout SHADER_READ_ONLY_OPTIMAL and is
+     * released to VK_QUEUE_FAMILY_EXTERNAL. */
+    int fd;
+    uint32_t memory_type;   /* memoryTypeIndex */
+    uint64_t size;          /* allocationSize */
+    uint32_t dedicated;     /* 1 = the allocation is dedicated to the image */
+    uint8_t device[16];     /* deviceUUID: only the same GPU and driver can */
+    uint8_t driver[16];     /* driverUUID  read the memory */
+} lookout_texture_handle;
+/* What the renderer of the host needs. Returns 1, or 0 on an error. The host
+ * frees the handle with lookout_texture_handle_free, on any thread, also after
+ * lookout_texture_destroy and lookout_close. */
+int lookout_texture_get_handle(lookout *h, lookout_texture *t, lookout_texture_handle *out);
+void lookout_texture_handle_free(lookout_texture_handle *handle);
 /* 1 if a redraw is needed (view/state changed, a build is filling in, or the
  * view left coverage). When 0 the chart is static — block on events, no CPU.
  * Render on demand: call lookout_render only when this returns 1. */

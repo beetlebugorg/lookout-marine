@@ -375,6 +375,37 @@ export fn lookout_render_rgba(h: ?*lookout, dst: ?[*]u8, dst_len: usize) c_int {
     const ok = l.renderRgba(d[0..dst_len]) catch return -1;
     return if (ok) 1 else 0;
 }
+
+/// A texture for the renderer of the host. See lookout.h.
+export fn lookout_texture_create(h: ?*lookout) ?*lk.SharedTexture {
+    const l = locked(h);
+    defer l.apiUnlock();
+    return l.ct.createShared() catch null;
+}
+export fn lookout_texture_destroy(h: ?*lookout, t: ?*lk.SharedTexture) void {
+    const x = t orelse return;
+    const l = locked(h);
+    defer l.apiUnlock();
+    l.ct.destroyShared(x);
+}
+export fn lookout_render_texture(h: ?*lookout, t: ?*lk.SharedTexture) c_int {
+    const x = t orelse return -1;
+    const l = locked(h);
+    defer l.apiUnlock();
+    const ok = l.renderTexture(x) catch return -1;
+    return if (ok) 1 else 0;
+}
+export fn lookout_texture_get_handle(h: ?*lookout, t: ?*lk.SharedTexture, out: ?*lk.SharedHandle) c_int {
+    const x = t orelse return 0;
+    const o = out orelse return 0;
+    const l = locked(h);
+    defer l.apiUnlock();
+    o.* = l.ct.sharedHandle(x) catch return 0;
+    return 1;
+}
+export fn lookout_texture_handle_free(handle: ?*lk.SharedHandle) void {
+    lk.freeSharedHandle(handle orelse return);
+}
 /// 1 if a redraw is needed (view/state changed, a build is filling in, or the
 /// view left coverage). When 0 the chart is static — your loop can block on
 /// events and use no CPU. Call lookout_render only when this is 1.
