@@ -17,6 +17,9 @@ const chart = @import("chart.zig");
 
 pub fn main(init: std.process.Init) !void {
     const args = try init.minimal.args.toSlice(init.arena.allocator());
+    // The payload of `ztk bundle --runner`: this call gives the program the
+    // app slot of ztcl. The scripts of this test program are inside it.
+    if (try ztk.appbin.own(init.io, init.arena.allocator())) |bytes| std.debug.print("app payload: {d} bytes\n", .{bytes.len});
     if (args.len == 4 and std.mem.eql(u8, args[1], "bake")) {
         const b = c.lookout_bake_start(null, &.{args[2]}, &.{args[3]}, 1, 0, 0, 0) orelse return error.BakeFailed;
         // The free of a bake waits for its end.
