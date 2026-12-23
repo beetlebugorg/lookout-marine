@@ -147,3 +147,15 @@ cd ztk/chart && zig build -Dtarget=x86_64-windows-gnu
 `main.zig` then gives the core `roundq`, which the std of Zig 0.16 calls and the compiler_rt of Zig 0.17 has no more. A debug build for Windows uses LLVM, because the backend of Zig builds no inline assembly of ztcl there.
 
 macOS needs no other library: the core has libpng and libwebp in it. `US5MD1MC.000` is in the repository tile57-testsuite, and in `bindings/go/testdata` of tile57. The bench needs a display: the headless backend draws no window.
+
+The folder of a Windows release, with the plugin host and the plugins:
+
+```sh
+bash scripts/build-wamr.sh windows-x64-gnu
+zig build lib -Dtarget=x86_64-windows-gnu -Doptimize=ReleaseFast -Dplugins=true   # Zig 0.16
+zig build plugins -Doptimize=ReleaseFast                                         # Zig 0.16
+zig ar d zig-out/lib/libtile57.a compiler_rt.obj                                 # Zig 0.17
+cd ztk/chart && zig build package -Dtarget=x86_64-windows-gnu -Doptimize=ReleaseFast -Dplugins=true -Dversion=VERSION -Dplugin-dir=../../zig-out/plugins-bundled
+```
+
+It writes `zig-out/package/LookoutMarine/`: `LookoutMarine.exe`, made by `ztk bundle` of the pinned ztk with the icon, the name, and the version, and `plugins/`. The program asks `ztk.appbin.own` for its payload, so it has the app slot that `ztk bundle --runner` needs. macOS needs its frameworks in place of Vulkan. `US5MD1MC.000` is in the repository tile57-testsuite. The bench needs a display: the headless backend draws no window.

@@ -11,6 +11,7 @@
 #   linux-x64      vendor/wamr-dist-linux-x64/
 #   linux-arm64    vendor/wamr-dist-linux-arm64/
 #   windows-x64    vendor/wamr-dist-windows-x64/    MSVC ABI on Windows — see WINDOWS below
+#   windows-x64-gnu vendor/wamr-dist-windows-x64-gnu/ mingw ABI on any host, for the ztk app
 #   windows-arm64  vendor/wamr-dist-windows-arm64/  MSVC ABI — see WINDOWS below
 #   android-arm64  vendor/wamr-dist-android-arm64/  arm64-v8a, NDK API 24
 #
@@ -74,10 +75,10 @@ ANDROID_API="24"
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 src="$root/vendor/wamr"
 
-usage="usage: ${BASH_SOURCE[0]##*/} [macos|ios|iossim|linux-x64|linux-arm64|windows-x64|windows-arm64|android-arm64|apple|all] [--print-msvc]"
+usage="usage: ${BASH_SOURCE[0]##*/} [macos|ios|iossim|linux-x64|linux-arm64|windows-x64|windows-x64-gnu|windows-arm64|android-arm64|apple|all] [--print-msvc]"
 target="${1:-macos}"
 case "$target" in
-    macos|ios|iossim|linux-x64|linux-arm64|windows-x64|windows-arm64|android-arm64) targets=("$target") ;;
+    macos|ios|iossim|linux-x64|linux-arm64|windows-x64|windows-x64-gnu|windows-arm64|android-arm64) targets=("$target") ;;
     apple) targets=(macos ios iossim) ;;
     # windows-arm64 is not in `all`: it builds only on the ARM64 Windows
     # machine (see WINDOWS above).
@@ -657,6 +658,19 @@ build_one() {
                 check_arch="amd64 COFF"
                 label="$triple (mingw ABI)"
             fi
+            ;;
+        windows-x64-gnu)
+            # The mingw ABI on each host, also on Windows: the app made with
+            # ztk builds for windows-gnu, and an MSVC archive asks the linker
+            # for msvcrt.lib. A dist of its own, so the MSVC archive of the
+            # WinUI app stays. The DLL macros are those of the MSVC case.
+            dist="$root/vendor/wamr-dist-windows-x64-gnu"
+            wamr_platform=windows; wamr_target=X86_64
+            platform_flags=(-DCMAKE_SYSTEM_NAME=Windows -DCMAKE_SYSTEM_PROCESSOR=AMD64)
+            triple="x86_64-windows-gnu"
+            if [ -n "$host_windows" ]; then check_arch="x86-64 COFF"; else check_arch="amd64 COFF"; fi
+            cc_flags=(-DWASM_API_EXTERN= -DWASM_RUNTIME_API_EXTERN= -DWASM_RUNTIME_STATIC_API)
+            label="$triple (mingw ABI)"
             ;;
         windows-arm64)
             # MSVC ABI, and only on the ARM64 Windows machine itself: zig cc
