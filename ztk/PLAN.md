@@ -34,12 +34,29 @@ An old interface is deleted on this branch when its system has all four.
 
 Steps 1 to 4 start at once. Step 2 decides if the plan holds, so its first result comes before step 5.
 
-## The canvas of ztk
+## The whole chart on the canvas of ztk
 
-The chart itself comes from the core, on the graphics card. Jeremy asked if the canvas of ztk can draw it. This is the way there:
+Jeremy, 2026-12-23: test a full canvas implementation, and use it to drive the speed of the canvas. So this is a track of its own, beside the chart of the core, from the first day.
 
-1. **What moves on the chart is drawn by the canvas of ztk:** own ship, vessels with name and course, routes, markers, the ruler, and the sign of an alarm. It is a real test of the canvas on each system.
-2. **The whole chart on the canvas is an experiment behind a switch,** and is measured against the core: the time of a frame while the chart moves, turns, and zooms, and the memory. What is too slow is repaired in ztk. The core stays the main way until the numbers say something else.
+**Why it can be more than a test.** With the chart on the canvas there is one renderer and one scene. The core needs no surface, no shared texture, and no second GPU device, and buttons, boats, and the chart are drawn together. The canvas gets a real and hard task: a harbor chart has thousands of areas, lines, signs, and texts that turn and zoom.
+
+**How:** `lookout::view -renderer core|canvas`. Both show the same chart at the same place, so that a picture and a number can be compared at any time. tile57 gives the areas, lines, signs, and texts with their order, colors, and scale limits. The canvas draws them. The rules of the chart stay in tile57.
+
+**What is measured,** in an optimized build, with the chart US5MD1MC and with a library of 139 charts, at 1000x700, 1920x1080, and 3840x2160, on macOS, Windows, Linux, and a phone:
+
+| | Aim |
+|---|---|
+| Drag, turn, and zoom | 16.7 ms for a frame, also for the slowest 1 % |
+| The first picture of a chart | not slower than the core |
+| Change of day and night, or of a depth setting | under 100 ms |
+| Memory | not more than two times the core |
+| A chart that nobody touches | no frame, no CPU |
+
+**The way:** first all of it, also when it is slow. Then the slowest thing, one after the other, each as a change of ztk with a test and a number before and after. A repair goes into the canvas of ztk, never into a special path only for Lookout.
+
+**When it wins:** the numbers and the pictures are as good as the ones of the core on each system. Then the canvas becomes the way, and Jeremy decides that with both pictures. Until then the app uses the core.
+
+What moves on the chart (own ship, vessels, routes, markers, the ruler, the sign of an alarm) is drawn by the canvas in both cases.
 
 ## Decisions that are open
 
