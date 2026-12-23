@@ -8,7 +8,7 @@
 set root [file dirname [file dirname [file dirname [file normalize [info script]]]]]
 source [file join $root test/drive.tcl]
 source [file join $root test/core.tcl]
-foreach file {app icons chart/gestures chart/menu chart/files hud/cross hud/numbers hud/scale hud/buttons pick/report screen start} {
+foreach file {app icons chart/gestures chart/menu chart/files hud/cross hud/numbers hud/scale hud/buttons pick/report alarm/sound alarm/banner library/ready screen start} {
     source [file join $root app/$file.tcl]
 }
 set f [open [file join $root app/theme.css]]
@@ -25,7 +25,7 @@ proc core::screen {} {
     clear
     namespace eval ::core {
         variable state open view {-76.4767 38.9763 14 0} scale 25000.0 overscale 1.0 follow off courseup off
-        variable fix {state live lon -76.4596 lat 38.9671} pins {} at {-76.4663 38.9702} symbol {} objects {} alerts {} scheme day
+        variable fix {state live lon -76.4596 lat 38.9671} pins {} at {-76.4663 38.9702} symbol {} objects {} alerts {} scheme day charts {} sets {} progress {state idle path {} done 0 total 0 chart {} reason {}}
     }
     boat {value 2.675 age 0.4 state live} {value 327.2 age 0.4 state live} {value 5.42 age 0.8 state live}
     does chart {verb args} {
@@ -46,6 +46,7 @@ proc core::screen {} {
     does pick {verb args} { {*}[lindex $args end] ok [expr {$verb eq "symbol" ? $::core::symbol : $::core::objects}] }
     does mariner {verb name args} { if {$verb eq "set"} { set ::core::scheme [lindex $args 0] }; return $::core::scheme }
     does alert {verb args} { if {$verb eq "list"} { return $::core::alerts } }
+    does library {verb args} { if {$verb in {list charts progress}} { return [set ::core::[dict get {list sets charts charts progress progress} $verb]] } }
     does format {verb args} {
         switch $verb {
             position { return [expr {"-short" in $args ? "38°58.21'N 076°27.98'W" : "38°58.212'N 076°27.978'W"}] }

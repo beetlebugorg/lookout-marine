@@ -19,6 +19,12 @@ proc wait {condition {ms 20000}} {
     return 1
 }
 set failed 0
+proc shoot {file} {
+    update
+    set f [open $file wb]
+    puts -nonewline $f [binary decode base64 [ztk::snapshot .]]
+    close $f
+}
 proc check {what condition} {
     if {[wait $condition 8000]} { puts "ok      $what" } else { puts "FAILED  $what"; set ::failed 1 }
 }
@@ -51,15 +57,16 @@ check "the copy has the title" {[lindex [split [clipboard get] \n] 0] eq [.repor
 check "night" {[lookout::mariner get scheme] eq "night" && [.bar.buttons.night cget -text] eq "Day"}
 if {$boat eq "boat"} {
     check "the numbers of the boat come" {[string is double [.bar.numbers.speed.value cget -text]] && [string is double [.bar.numbers.depth.value cget -text]] && [string match *° [.bar.numbers.course.value cget -text]]}
+    check "the banner of the alarm" {[winfo exists .alert] && [winfo ismapped .alert] && [string match "*passes very close" [.alert.r1.title cget -text]]}
+    puts "   [.alert.r1.title cget -text] / [.alert.r1.body cget -text] / sound [siren::works]"
+    if {$picture ne ""} { shoot [file rootname $picture]-alarm.png }
+    .alert.r1.ok invoke
+    check "OK answers it" {![winfo exists .alert] && $::siren::next eq "" && [dict get [lindex [lookout::alert list] 0] acknowledged]}
     check "the button of the boat is there" {$::hud::form eq "back" && [winfo ismapped .follow]}
     .follow invoke
     check "the chart follows the boat" {$::hud::form eq "on"}
     puts "speed [.bar.numbers.speed.value cget -text], course [.bar.numbers.course.value cget -text], depth [.bar.numbers.depth.value cget -text]"
 }
-if {$picture ne ""} {
-    set f [open $picture wb]
-    puts -nonewline $f [binary decode base64 [ztk::snapshot .]]
-    close $f
-}
+if {$picture ne ""} { shoot $picture }
 puts [expr {$failed ? "FAILED" : "ok"}]
 exit $failed

@@ -5,7 +5,7 @@
 :root {
     --card: #ffffff; --ink: #14212b; --soft: #52616c; --line: #d9e0e5;
     --go: #0b5cad; --goink: #ffffff; --edge: #ffffff; --shade: rgba(10,25,40,0.28);
-    --press: #e6ecf1; --warn: #8a4b00;
+    --press: #e6ecf1; --warn: #8a4b00; --bad: #b3131b; --badink: #ffffff;
     --cross: #14212b; --halo: #ffffff;
     --number: 34px;
     background: #c9edff;
@@ -14,7 +14,7 @@
 :root.night {
     --card: #0d1215; --ink: #a9a08f; --soft: #857d70; --line: #252b2f;
     --go: #7a4a12; --goink: #e0c9a6; --edge: #333a3e; --shade: rgba(0,0,0,0.6);
-    --press: #1b2226; --warn: #b98235;
+    --press: #1b2226; --warn: #b98235; --bad: #7a1216; --badink: #f0c4bc;
     --cross: #a9a08f; --halo: #05080a;
     background: #000000;
 }
@@ -67,3 +67,20 @@ Label.crosstext { background: transparent; color: var(--ink); padding: 0; font-s
 Label.early { font-size: 17px; font-weight: 700; color: var(--warn); }
 /* The ring around the object of the report */
 Frame.mark { background: transparent; border: 3px solid var(--cross); border-radius: 26px; outline: 2px solid var(--halo); outline-offset: 0px; }
+
+/* The banner of an alarm (app/alarm/banner.tcl). Only an alarm is filled. */
+Frame.alert { background: var(--card); border: 2px solid var(--warn); border-radius: 18px; box-shadow: 0 2px 12px var(--shade); }
+Frame.alarm { background: var(--bad); border-color: var(--bad); }
+Label.alerttitle { font-size: 18px; font-weight: 700; }
+Label.alertbody { font-size: 15px; }
+Label.alerticon { color: var(--warn); }
+Label.onbad { color: var(--badink); }
+Button.ok { min-width: 88px; min-height: 52px; border: 2px solid var(--line); }
+Button.onbad { color: var(--badink); border-color: var(--badink); }
+Button.onbad:hover, Button.onbad:active { background: rgba(255,255,255,0.15); }
+Button.onbad:focus-visible { outline-color: var(--badink); }
+
+/* The work on a new chart (app/library/ready.tcl) */
+Frame.track { background: var(--line); border-radius: 4px; }
+Frame.done { background: var(--go); border-radius: 4px; }
+Label.now { font-size: 15px; font-weight: 600; }

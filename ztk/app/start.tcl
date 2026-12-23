@@ -19,5 +19,12 @@ proc start::show {} {
     pack $w.open -fill x -padx 24 -pady {20 0}
     pack $w.look -fill x -padx 24 -pady {10 24}
     place $w -relx .5 -rely .45 -anchor center -width 310
+    if {[::lookout::library charts] ne ""} charts
 }
 proc start::close {} { destroy .start }
+
+# The charts of this device are behind the first screen.
+proc start::charts {} {
+    if {![winfo exists .start]} return
+    .start.look configure -text "Show my charts"
+}

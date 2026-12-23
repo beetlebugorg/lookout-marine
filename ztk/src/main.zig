@@ -15,6 +15,7 @@ const c = @import("c.zig");
 const answer = @import("answer.zig");
 const chart = @import("chart.zig");
 const command = @import("command.zig");
+const sound = @import("sound.zig");
 const surface = @import("surface.zig");
 const view = @import("view.zig");
 
@@ -46,7 +47,8 @@ pub fn main(init: std.process.Init) !void {
     ui.app.on_exit = exit;
     // The scripts are a part of the app. Text from a chart, a plugin, or the
     // network never runs as one.
-    try ui.it.allow(@backingInt(ztcl.interp.Capability.file) | @backingInt(ztcl.interp.Capability.channels));
+    try ui.it.allow(@backingInt(ztcl.interp.Capability.file) | @backingInt(ztcl.interp.Capability.channels) | sound.capability);
+    sound.open(&ui.it, gpa);
     try ztcl.fsroot.setHost(&ui.it);
     ui.it.script_name = path;
     answers = .{ .gpa = gpa, .io = init.io, .wake = wake, .send = send, .run = run };

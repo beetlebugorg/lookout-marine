@@ -203,7 +203,7 @@ lookout::plugin config org.beetlebug.signalk {
 
 **`lookout::table`**, the tables of the plugins, such as the list of vessels: `list`, `open ID KEY BOOL`, `rows ID KEY`. Core: `lookout_tables_read` `lookout_tables_all` `lookout_plugin_table_open` `lookout_table_rows_read` `lookout_table_rows_all`.
 
-**`lookout::alert`**: `list` is state, because an alarm may not wait for a question. `ack ID` is an action. An alert is a dict: `id`, `severity` (`notice`, `warning`, `alarm`), `title`, `body`, `plugin`, `raised` in seconds since 1970, and `acknowledged`. The order is of the core: the first one is the most urgent. An alert stays in the list after `ack`, until the danger is over. Core: `lookout_alerts_read` `lookout_alerts_all` `lookout_plugin_alert_ack`.
+**`lookout::alert`**: `list` is state, because an alarm may not wait for a question. `app/alarm/banner.tcl` shows it, and `app/alarm/sound.tcl` sounds an alarm with `ztcl::audio` (`src/sound.zig`). `ack ID` is an action. An alert is a dict: `id`, `severity` (`notice`, `warning`, `alarm`), `title`, `body`, `plugin`, `raised` in seconds since 1970, and `acknowledged`. The order is of the core: the first one is the most urgent. An alert stays in the list after `ack`, until the danger is over. Core: `lookout_alerts_read` `lookout_alerts_all` `lookout_plugin_alert_ack`.
 
 **`lookout::boat`**, the numbers of own ship. Both verbs are state. Core: `lookout_own_ship`, `lookout_boat_value`.
 

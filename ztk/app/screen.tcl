@@ -15,6 +15,8 @@ namespace eval screen {
     variable edge 12
     variable gap 12
     variable due 0
+    # 1 when the chart has a scale
+    variable scaled 0
 }
 
 proc screen::open {} {
@@ -55,10 +57,13 @@ proc screen::open {} {
     bind .chart <<ChartTap>> {+screen::Tap %x %y %d}
     bind .chart <<ChartMenu>> {+chart::menu %x %y}
     bind . <Escape> pick::close
+    alarm::watch screen::layout
+    ready::watch screen::layout
     foreach {key steps} {plus 1 equal 1 KP_Add 1 minus -1 KP_Subtract -1} { bind . <Key-$key> [list ::lookout::chart zoom $steps] }
     bind .chart <Configure> {+screen::layout}
     app::on . <<LookoutView>> screen::Follow
     app::on . <<LookoutChart>> chart::State
+    app::on . <<LookoutView>> chart::Behind
     layout
     chart::State
 }
@@ -101,22 +106,46 @@ proc screen::Layout {} {
     set right [expr {$wide && $side >= [winfo reqwidth .zoom] ? $foot : $above}]
     set left [expr {$wide && $side >= [winfo reqwidth .scale] ? $foot : $above}]
 
-    place .compass -x [expr {$w - $edge}] -y $edge -anchor ne
     # On a narrow window a report takes the place of these.
     set sheet [expr {!$wide && [pick::shown]}]
     if {$sheet} { foreach p {.zoom .scale .follow} { place forget $p } } else {
         place .zoom -x [expr {$w - $edge}] -y $right -anchor se
-        set top [expr {$right - [winfo reqheight .zoom] - $gap}]
+        set next [expr {$right - [winfo reqheight .zoom] - $gap}]
         switch $::hud::form {
-            on { place .follow -x [expr {$w - $edge}] -y $top -anchor se }
+            on { place .follow -x [expr {$w - $edge}] -y $next -anchor se }
             back { place .follow -x $edge -y $left -anchor sw; incr left [expr {-$::hud::size - $gap}] }
             none { place forget .follow }
         }
-        place .scale -x $edge -y $left -anchor sw
+        # Before the first chart there is no scale, and no empty box for it.
+        if {[.scale.number cget -text] ne ""} { place .scale -x $edge -y $left -anchor sw } else { place forget .scale }
     }
-    Report $w $h $above
-    hud::cross .chart -top [expr {$edge + $::hud::size}] -bottom [expr {$h - $above}]
-    if {[winfo exists .note]} { place .note -relx .5 -y $edge -anchor n; .note.text configure -wraplength [expr {max(80, min(440, $w - 2 * ($edge + $::hud::size + $gap) - 40))}] }
+    # From the top: the alarms, the messages, and the work on a new chart. A
+    # narrow window has the compass below them. What finds no room there waits,
+    # and the alarm goes before all others.
+    set middle [expr {$wide ? $w - 2 * ($edge + $::hud::size + $gap) : $w - 2 * $edge}]
+    set top [expr {$edge + [alarm::place $edge [expr {min(620, $middle)}] [expr {$h < 700 ? 1 : 2}]]}]
+    set limit $above
+    if {!$wide} {
+        foreach part {.zoom .scale .follow} {
+            if {[winfo manager $part] eq ""} continue
+            set y [expr {[dict get [place info $part] -y] - [winfo reqheight $part]}]
+            if {$y < $top} { place forget $part } else { set limit [expr {min($limit, $y)}] }
+        }
+    }
+    if {$top > $edge} { incr top $gap }
+    foreach {part text} {.note .note.text .ready .ready.name} {
+        if {![winfo exists $part]} continue
+        $text configure -wraplength [expr {max(80, min(440, $middle - 80))}]
+        update idletasks
+        set high [winfo reqheight $part]
+        if {$top + $high > $limit} { place forget $part; continue }
+        place $part -relx .5 -y $top -anchor n
+        incr top [expr {$high + $gap}]
+    }
+    set low [expr {$wide ? $edge : $top}]
+    if {$low + $::hud::size > $limit} { place forget .compass } else { place .compass -x [expr {$w - $edge}] -y $low -anchor ne }
+    Report $w $h $above [expr {$wide ? $top : $low}]
+    hud::cross .chart -top [expr {max($top, $low + $::hud::size)}] -bottom [expr {$h - $above}]
 }
 
 # The numbers and the buttons of the bar: one line, or two.
@@ -144,7 +173,7 @@ proc screen::Bar {} {
 }
 
 # The report never covers its object, and all of it is in the window.
-proc screen::Report {w h above} {
+proc screen::Report {w h above first} {
     variable wide
     variable edge
     variable gap
@@ -153,7 +182,7 @@ proc screen::Report {w h above} {
     .report.title configure -wraplength $wrap
     .report.sub configure -wraplength [expr {$wrap + 40}]
     if {!$wide} {
-        set high [expr {min(330, $above - $edge - $::hud::size - $gap)}]
+        set high [expr {min(330, $above - $first - $::hud::size - $gap)}]
         place .report -x $edge -y $above -anchor sw -width [expr {$w - 2 * $edge}] -height $high
         # An object below the sheet comes up, one time.
         if {$::pick::touched ne ""} {
@@ -166,7 +195,7 @@ proc screen::Report {w h above} {
         return
     }
     set wide_ 370
-    set high [expr {min(340, $above - $edge)}]
+    set high [expr {min(340, $above - $first)}]
     set at [::lookout::chart pins]
     Mark
     lassign [expr {[dict exists $at report] ? [dict get $at report] : [list [expr {$w / 2}] [expr {$h / 2}]]}] x y
@@ -180,7 +209,7 @@ proc screen::Report {w h above} {
     # With no room at a side, the chart moves one time.
     if {$::pick::touched ne "" && $x > $left - $space && $x < $left + $wide_} { ::lookout::chart pan [expr {$left - $space - $x}] 0 }
     set ::pick::touched ""
-    set top [expr {max($edge, min($y - 120, $above - $high))}]
+    set top [expr {max($first, min($y - 120, $above - $high))}]
     place .report -x [expr {round($left)}] -y [expr {round($top)}] -anchor nw -width $wide_ -height $high
 }
 
@@ -194,11 +223,18 @@ proc screen::Mark {} {
 }
 
 # The object moved with the chart.
-proc screen::Follow {} { if {[pick::shown]} layout }
+proc screen::Follow {} {
+    variable scaled
+    set s [expr {[.scale.number cget -text] ne ""}]
+    if {$s != $scaled} { set scaled $s; layout }
+    if {[pick::shown]} layout
+}
 
 # ---- The rest
 
 proc screen::note {text {bad 0}} {
+    # A bad message stays until a person closes it.
+    if {!$bad && [winfo exists .note] && [winfo manager .note.close] ne ""} return
     if {$text eq ""} { destroy .note; return }
     if {![winfo exists .note]} {
         frame .note
