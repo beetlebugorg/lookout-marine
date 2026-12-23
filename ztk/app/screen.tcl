@@ -5,7 +5,7 @@
 #   screen::note TEXT ?BAD?   a line at the top, or none for an empty TEXT
 #   screen::scheme day|night
 #
-# A window below 720 points is narrow: the numbers have two lines, and a report
+# A window below 800 points is narrow: the numbers have two lines, and a report
 # is a sheet above them. Else it is wide.
 
 namespace eval screen {
@@ -15,7 +15,7 @@ namespace eval screen {
     variable edge 12
     variable gap 12
     variable due 0
-    # 1 when the chart has a scale
+    # The length of the words of the scale. A longer one can need another place.
     variable scaled 0
 }
 
@@ -46,6 +46,7 @@ proc screen::open {} {
     ztk::class .bar.buttons add clear
     foreach {id icon text command} {
         open charts "Open chart" chart::choose
+        source signal "Boat data" boat::open
         night night Night screen::toggle
     } {
         button .bar.buttons.$id -image icon-$icon -text $text -compound top -command $command
@@ -91,7 +92,7 @@ proc screen::Layout {} {
     set w [winfo width .chart]
     set h [winfo height .chart]
     if {$w < 2} return
-    set wide [expr {$w >= 720}]
+    set wide [expr {$w >= 800}]
     ztk::class . [expr {$wide ? "add" : "remove"}] wide
     set edge [expr {$wide ? 16 : 12}]
     Bar
@@ -133,6 +134,7 @@ proc screen::Layout {} {
         }
     }
     if {$top > $edge} { incr top $gap }
+    set under $top
     foreach {part text} {.note .note.text .ready .ready.name} {
         if {![winfo exists $part]} continue
         $text configure -wraplength [expr {max(80, min(440, $middle - 80))}]
@@ -141,6 +143,14 @@ proc screen::Layout {} {
         if {$top + $high > $limit} { place forget $part; continue }
         place $part -relx .5 -y $top -anchor n
         incr top [expr {$high + $gap}]
+    }
+    # The panel that a person opened lies on the others, below an alarm.
+    if {[winfo exists .source]} {
+        set room [expr {min(400, $w - 2 * $edge)}]
+        foreach part {sub state} { .source.$part configure -wraplength [expr {$room - 40}] }
+        place .source -relx .5 -y $under -anchor n -width $room
+        raise .source
+        if {[winfo exists .alert]} { raise .alert }
     }
     set low [expr {$wide ? $edge : $top}]
     if {$low + $::hud::size > $limit} { place forget .compass } else { place .compass -x [expr {$w - $edge}] -y $low -anchor ne }
@@ -153,17 +163,17 @@ proc screen::Bar {} {
     variable wide
     set n .bar.numbers
     set b .bar.buttons
-    foreach x [list $n $b .bar.line $n.speed $n.course $n.depth $b.open $b.night] { pack forget $x }
+    foreach x [list $n $b .bar.line $n.speed $n.course $n.depth $b.open $b.source $b.night] { pack forget $x }
     if {$wide} {
         foreach x {speed course depth} { pack $n.$x -side left -padx 14; $n.$x.room configure -width 112 }
-        foreach x {open night} { pack $b.$x -side left }
+        foreach x {open source night} { pack $b.$x -side left }
         pack $n -side left -padx {14 8} -pady 12
         .bar.line configure -width 1 -height 1
         pack .bar.line -side left -fill y -pady 20
         pack $b -side left -padx 10
     } else {
         foreach x {speed course depth} { pack $n.$x -side left -expand 1; $n.$x.room configure -width 98 }
-        foreach x {open night} { pack $b.$x -side left -expand 1 }
+        foreach x {open source night} { pack $b.$x -side left -expand 1 }
         pack $n -fill x -padx 4 -pady {12 10}
         .bar.line configure -width 1 -height 1
         pack .bar.line -fill x -padx 16
@@ -225,7 +235,7 @@ proc screen::Mark {} {
 # The object moved with the chart.
 proc screen::Follow {} {
     variable scaled
-    set s [expr {[.scale.number cget -text] ne ""}]
+    set s [string length [.scale.number cget -text][.scale.band cget -text][.scale.over cget -text]]
     if {$s != $scaled} { set scaled $s; layout }
     if {[pick::shown]} layout
 }

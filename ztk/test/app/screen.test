@@ -265,7 +265,7 @@ test window.building-2 {an open chart comes into view one time} -body {
 
 test hud.narrow-1 {no part lies on another one, at each size} -body {
     set bad {}
-    foreach size {360x640 390x844 500x700 640x480 844x390 1024x600 1280x800 1920x1080} {
+    foreach size {360x640 390x844 500x700 640x480 799x600 800x600 844x390 1024x600 1280x800 1920x1080} {
         foreach {follow objects} [list off {} on {} off [list $::buoy]] {
             screen_on computer follow $follow objects $objects
             wm geometry . $size
@@ -279,6 +279,19 @@ test hud.narrow-1 {no part lies on another one, at each size} -body {
     }
     join $bad \n
 } -result {}
+
+test hud.scale-place-1 {the scale has its place as soon as the chart opens} -body {
+    screen_on computer scale 0 state none
+    wm geometry . 1000x700
+    drive::Settle
+    set out [winfo ismapped .scale]
+    set ::core::scale 25000.0
+    core::tell View
+    lappend out [winfo ismapped .scale] [wrong]
+    set ::core::scale 12500000.0
+    core::tell View
+    lappend out [wrong]
+} -result {0 1 {} {}}
 
 test alarm.banner-1 {an alarm says what comes, and OK answers it} -body {
     screen_on phone
@@ -379,12 +392,65 @@ test library.ready-3 {the charts of this device open at the start, when the core
     lappend out [core::calls {chart open *}] [.start.look cget -text] [.start.early cget -text]
 } -result {1 {{chart open {}} {chart open /d/a.pmtiles}} {Show my charts} {Early build. Not for navigation.}}
 
+test boat.source-1 {one press connects Signal K on this computer} -body {
+    screen_on phone
+    drive::click "Boat data"
+    set out [list $boat::host $boat::port [.source.state cget -text]]
+    drive::click Connect
+    lappend out [dict get $::core::connections org.beetlebug.signalk] [.source.go cget -text] [.source.state cget -text]
+    set ::core::answer connected
+    boat::Ask
+    lappend out [.source.state cget -text]
+    drive::click Disconnect
+    lappend out [dict get [lindex [dict get $::core::connections org.beetlebug.signalk] 0] enabled]
+    drive::click "Close the numbers of the boat"
+    lappend out [winfo exists .source]
+} -result {localhost 3000 {Not connected.} {{id boat name {} host localhost port 3000 enabled 1 websocket 1}} Disconnect {No answer yet from localhost, port 3000. The app tries again by itself.} {Connected. The boat is on the chart.} 0 0}
+
+test boat.source-4 {the connection that the core has of its own does not hide the first choice} -body {
+    set out {}
+    foreach answer {unreachable connected} {
+        screen_on phone answer $answer connections {
+            org.beetlebug.signalk {} org.beetlebug.nmea0183 {{id lookout-nmea name "" host 127.0.0.1 port 10110.0 enabled 1}}
+        }
+        drive::click "Boat data"
+        lappend out $boat::kind
+    }
+    set out
+} -result {signalk nmea}
+
+test boat.source-2 {another source turns the first one off, and the other connections stay} -body {
+    screen_on computer connections {
+        org.beetlebug.signalk {{id a name "" host pi.local port 3000.0 websocket 1 enabled 1} {id b name Old host x port 1.0 websocket 0 enabled 0}}
+        org.beetlebug.nmea0183 {}
+    }
+    drive::click "Boat data"
+    set out [list $boat::kind $boat::host $boat::port]
+    drive::click "NMEA 0183"
+    set boat::host 192.168.4.1
+    drive::click Connect
+    lappend out [lmap r [dict get $::core::connections org.beetlebug.signalk] { list [dict get $r id] [dict get $r enabled] }] [dict get $::core::connections org.beetlebug.nmea0183]
+} -result {signalk pi.local 3000 {{a 0} {b 0}} {{id boat name {} host 192.168.4.1 port 10110 enabled 1}}}
+
+test boat.source-3 {a wrong address or port says so, and changes nothing} -body {
+    screen_on phone
+    drive::click "Boat data"
+    drive::click "NMEA 0183"
+    drive::click Connect
+    set out [list [.source.state cget -text]]
+    set boat::host gps
+    set boat::port 99999
+    drive::click Connect
+    lappend out [.source.state cget -text] [core::calls {plugin config *}]
+} -result {{Write the address of the server first.} {The port is a number from 1 to 65535.} {}}
+
 test app.access-1 {each control has a name, and is large enough for a finger} -body {
     set out {}
     foreach device {phone computer} {
         screen_on $device objects [list $::buoy $::area]
         pick::ask 200 300
         start::show
+        boat::open
         lappend out [drive::unnamed] [drive::small]
     }
     set out

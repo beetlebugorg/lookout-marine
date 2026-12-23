@@ -84,3 +84,7 @@ Button.onbad:focus-visible { outline-color: var(--badink); }
 Frame.track { background: var(--line); border-radius: 4px; }
 Frame.done { background: var(--go); border-radius: 4px; }
 Label.now { font-size: 15px; font-weight: 600; }
+
+/* A field to type in */
+Entry.field { background: var(--card); color: var(--ink); border: 1px solid var(--soft); border-radius: 12px; font-size: 17px; min-height: 48px; padding: 0 12px; }
+Entry.field:focus { border: 2px solid var(--go); outline: none; }
