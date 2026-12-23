@@ -2,7 +2,7 @@
 
 This is step 3 of [the plan](PLAN.md). It says how the new app is built, so that many people can build parts of it at the same time: the threads, the commands `lookout::`, the events, and the folders.
 
-**State:** a design. No code of it exists yet. It comes from reading `include/`, `src/`, the old apps, and ztk. What is not proven has the word "open" and a name.
+**State:** the chart thread and `lookout::chart` exist (`src/`), with tests that need no GPU. The rest is a design. It comes from reading `include/`, `src/`, the old apps, and ztk. What is not proven has the word "open" and a name.
 
 ## The app in one picture
 
@@ -27,7 +27,7 @@ This is step 3 of [the plan](PLAN.md). It says how the new app is built, so that
 
 The core needs Zig 0.16, and ztk needs Zig 0.17. So the app does not import the core as Zig code. It links the static library that `zig build lib` makes today, and calls only `include/`, as the old apps do.
 
-This keeps the two apart: the core can move to 0.17 on its own day. **Open, Grace:** link one library of each version into one program, on each system. Nobody has tried it.
+This keeps the two apart: the core can move to 0.17 on its own day. On Linux the two link into one program and run. **Open, Grace:** the same on each other system.
 
 ## Threads
 
@@ -50,7 +50,7 @@ The settings file, the chart sets, and the NOAA service must live longer than th
 
 - The jobs run in order. Moves that wait are added up: ten drags of 3 points become one of 30. So a slow frame never makes a queue of old moves.
 - A job wakes the chart thread. When `lookout_frame_next` says idle and no job waits, the thread sleeps with no timer.
-- When it says wait, the thread sleeps for `wait_ms`. With plugins running, the core asks for that some times each second. A callback of the core in place of it would save power: see [what the core needs](#what-the-core-needs).
+- When it says wait, the thread sleeps for `wait_ms`. With plugins running, the core asks for that some times each second. When the plugins are quiet for 6 seconds it says idle, and `lookout_set_wake` starts the frames again.
 
 ### State from the chart to the main thread
 
@@ -107,6 +107,8 @@ In both ways the chart is one widget, `lookout::view PATH`. Buttons and panels a
 | `open PATHS`, `close`, `state` gives `none`, `opening`, `open`, or `failed` with the reason | A, S | `lookout_open_in_window` `lookout_open_charts_in_window` `lookout_charts_add` `lookout_default_view` `lookout_close` `lookout_atlas_cache_ready` |
 | `memory low` | A | `lookout_memory_warning` |
 
+`go` and `fit` turn `follow` off, as a pan does. Otherwise the next frame takes the chart back to the boat. A `pin` has a name of 64 bytes at most, and there are 64 pins at most.
+
 With no charts, `open {}` shows the coastline of the world. So a chart handle is always there after the start, and no screen needs a case for "no chart".
 
 **`lookout::pick`**, what is at a place
@@ -156,7 +158,7 @@ There are no commands that toggle. A toggle reads the value and sets the other o
 
 **`lookout::alert`**: `list` is state, because an alarm may not wait for a question. `ack ID` is an action. Core: `lookout_alerts_read` `lookout_alerts_all` `lookout_plugin_alert_ack`.
 
-**`lookout::boat`**, the numbers of own ship: `position` gives `state live lon L lat L`, `state lost`, or `state none`. `value PATH ...` gives for each path `value V age SECONDS state live`, or only its state. Core: `lookout_own_ship`, and a function that does not exist yet: see [what the core needs](#what-the-core-needs).
+**`lookout::boat`**, the numbers of own ship: `position` gives `state live lon L lat L`, `state lost`, or `state none`. `value PATH ...` gives for each path `value V age SECONDS state live`, or only its state. Core: `lookout_own_ship`, `lookout_boat_value`.
 
 **`lookout::setup`**, the first start: `state`, `act ACTION ?ARGUMENT?`. Core: `lookout_setup_new` `lookout_setup_note` `lookout_setup_act` `lookout_setup_read`.
 
@@ -206,10 +208,11 @@ ztk/
     c.zig                      the functions of include/
     chart.zig                  the chart thread and the jobs
     state.zig                  the record of a frame
-    surface.zig                the way of the chart to the screen (Max)
+    surface.zig                the way of the chart to the screen (Max). Today with no screen
     view.zig                   the widget lookout::view
     work.zig  net.zig          the work thread, the network
     answer.zig                 the way back to the main thread: answers, events
+    command.zig                what each area shares: verbs, arguments, errors
     areas/AREA.zig             the commands of one area, with their tests
   app/
     main.tcl  app.tcl          the start, app::on, the narrow and the wide form
@@ -224,16 +227,17 @@ ztk/
 
 - A screen is one folder in `app/` with one namespace of the same name, such as `settings::open`. It makes its widgets, and uses other screens only through their commands.
 - A screen uses `lookout::` and `app::`, and no other way to the core.
-- A file in `areas/` knows `chart.zig`, `state.zig`, `work.zig`, and `answer.zig`, and no other area.
+- A file in `areas/` knows `command.zig`, `chart.zig`, `state.zig`, `work.zig`, and `answer.zig`, and no other area.
+- A job calls the core through the table `Api` of `c.zig`. A test gives a stand-in there (`src/chart_test.zig`), so it runs with no GPU and no library of the core.
 - `theme.css` is the only file with colors. A screen names a token.
 - `test/` follows the names of `features.md`, and not the folders.
 
-## What the core needs
+## What the core got
 
-Each is small, goes to `feature/ztk` with a test in `src/`, and changes nothing for the old apps.
+Two functions, each with tests in `src/`. They change nothing for the old apps.
 
-1. **The numbers of the boat.** Faye's screen shows speed, course, and depth, each with its age. The store of the plugins has them (`navigation.speedOverGround`, `navigation.courseOverGroundTrue`, `environment.depth.belowTransducer`), but `include/` gives only the position. Proposal: `lookout_boat_value(h, path, &value, &age_s)`, which returns none, old, or live, as `lookout_own_ship` does.
-2. **A wake.** `void lookout_set_wake(h, wake, user)`: the core calls it from any thread when it wants a frame. The NOAA service has the same already. Then no timer runs for the plugins.
+1. **The numbers of the boat.** `lookout_boat_value(h, path, &value, &age_s)` gives none, lost, or live, as `lookout_own_ship` does. A lost value keeps its old number and its age, so the screen can show it as old.
+2. **A wake.** `lookout_set_wake(h, wake, user)`: the core calls it when a plugin has something new and the frames have stopped. It comes one time for each stop, not for each message of the boat.
 
 ## What ztk needs
 
@@ -244,6 +248,28 @@ Each is small, goes to `feature/ztk` with a test in `src/`, and changes nothing 
 
 I take 1 and 2. **Open:** which HTTPS client the network thread uses. It must read the certificates of each system, Android and iOS too. The search for servers on the network of the boat can use the DNS-SD code of ztcl.
 
+## Build it and add an area
+
+```sh
+scripts/build-wamr.sh linux-x64             # one time: the wasm runtime of the plugins
+zig build lib plugins -Doptimize=ReleaseFast -Dplugins=true   # Zig 0.16, in the root of the repository
+cd ztk
+zig build test                              # Zig 0.17, about 20 s, no core and no GPU
+zig build -Doptimize=debug                  # the program zig-out/bin/lookout
+ZTK_HEADLESS=1 zig-out/bin/lookout test/core/chart.tcl    # the commands with the real core
+```
+
+With a core that has no plugin host, give `-Dplugins=false` to the build of the app.
+
+The program needs Vulkan (Mesa's software driver is enough), libpng, libwebp, and `glslc`. Only Linux builds today: `build.zig` names no framework of the other systems yet.
+
+1. Add the functions of the core to `c.zig`: the declaration, the field of `Api`, and the field of `core`.
+2. Write `src/areas/AREA.zig` as `areas/chart.zig`: the verbs above, the jobs below.
+3. Give the new area to the interpreter in `main.zig`, one line.
+4. Write its tests with a stand-in for the core, as in `src/chart_test.zig`, and name the file in the `test` block of `chart.zig`. Add a script to `test/core/` for the real core: it found an answer that ran in the wrong frame, which the stand-in did not.
+
+An error has the code `LOOKOUT AREA REASON`, such as `LOOKOUT chart NUMBER`. `command.zig` has the list of the reasons.
+
 ## Who can start now
 
 Nothing here waits for the surface, except the picture of the chart itself.
@@ -252,7 +278,6 @@ Nothing here waits for the surface, except the picture of the chart itself.
 |---|---|---|
 | `c.zig`, `chart.zig`, `state.zig`, `answer.zig`, and `areas/chart.zig` as the example | nothing | Drew |
 | `surface.zig`, `view.zig` | nothing | Max |
-| The two functions of the core | nothing | Drew |
 | Each screen in `app/`, with the stand-in of `test/core.tcl` | the pictures of Faye | one person for each folder |
 | `areas/format.zig`, `about.zig`, `settings.zig`, `setup.zig`: no chart thread | `c.zig` | anybody |
 | The other areas | `areas/chart.zig` | one person for each area |

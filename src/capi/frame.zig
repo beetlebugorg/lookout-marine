@@ -36,6 +36,13 @@ export fn lookout_frame_next(h: ?*lookout, out: ?*lookout_frame) void {
     });
 }
 
+/// Who to call when a plugin has something new and the loop has stopped. Does
+/// not take the api lock: a frame can hold it. See lookout-shell.h.
+export fn lookout_set_wake(h: ?*lookout, wake: ?*const fn (user: ?*anyopaque) callconv(.c) void, user: ?*anyopaque) void {
+    if (h == null) return;
+    capi.cast(h).wake.set(wake, user);
+}
+
 /// Start the loop again after a change the shell made itself.
 export fn lookout_frame_kick(h: ?*lookout) void {
     const l = locked(h);

@@ -1,0 +1,349 @@
+//! `lookout::chart`: the view and the camera, with ztk/README.md as the
+//! contract.
+//!
+//! It is the example for the other areas. Each verb is one of three kinds:
+//!
+//! - **State** reads `ch.read()`, the copy of the last frame.
+//! - **Action** gives a job to the chart thread with `ch.act`.
+//! - **Question** does the same with `ch.ask`, and the job gives a value back.
+//!
+//! The verbs are above, and run on the main thread. The jobs are below, and run
+//! on the chart thread. A job never uses the interpreter.
+
+const std = @import("std");
+const ztcl = @import("ztcl");
+const chart = @import("../chart.zig");
+const command = @import("../command.zig");
+const state = @import("../state.zig");
+const Call = command.Call;
+const Chart = chart.Chart;
+const Value = ztcl.Value;
+const Result = ztcl.Error!Value;
+
+pub const run = command.area("chart", .{
+    .view = view,
+    .scale = scale,
+    .overscale = overscale,
+    .building = building,
+    .follow = follow,
+    .courseup = courseup,
+    .pan = pan,
+    .fling = fling,
+    .zoom = zoom,
+    .rotate = rotate,
+    .northup = northup,
+    .go = go,
+    .fit = fit,
+    .place = place,
+    .pin = pin,
+    .unpin = unpin,
+    .pins = pins,
+    .open = open,
+    .close = close,
+    .state = status,
+    .memory = memory,
+});
+
+fn ch() *Chart {
+    return command.app.chart;
+}
+
+// ---- State -------------------------------------------------------------------
+
+fn view(c: Call) Result {
+    try c.count(0, 0, "");
+    const v = ch().read().view;
+    return c.list(.{ v.lon, v.lat, v.zoom, v.rotation_deg });
+}
+
+fn scale(c: Call) Result {
+    try c.count(0, 0, "");
+    return .{ .double = ch().read().scale };
+}
+
+fn overscale(c: Call) Result {
+    try c.count(0, 0, "");
+    return .{ .double = ch().read().overscale };
+}
+
+fn building(c: Call) Result {
+    try c.count(0, 0, "");
+    return .{ .int = @intFromBool(ch().read().building) };
+}
+
+fn status(c: Call) Result {
+    try c.count(0, 0, "");
+    const s = ch().read();
+    const name: Value = .{ .str = @tagName(s.status) };
+    if (s.status != .failed) return name;
+    return c.list(.{ name, try c.it.alloc().dupe(u8, s.reasonText()) });
+}
+
+fn follow(c: Call) Result {
+    try c.count(0, 1, "?on?");
+    if (c.args.len == 0) return .{ .str = @tagName(ch().read().follow) };
+    try ch().act(followJob, try c.boolean(0));
+    return .empty;
+}
+
+fn courseup(c: Call) Result {
+    try c.count(0, 1, "?on?");
+    if (c.args.len == 0) return .{ .str = @tagName(ch().read().courseup) };
+    try ch().act(courseupJob, try c.boolean(0));
+    return .empty;
+}
+
+// ---- Actions -----------------------------------------------------------------
+
+fn pan(c: Call) Result {
+    try c.count(2, 2, "dx dy");
+    const dx = try c.number(0);
+    try ch().pan(dx, try c.number(1));
+    return .empty;
+}
+
+fn fling(c: Call) Result {
+    try c.count(2, 2, "vx vy");
+    const vx = try c.number(0);
+    try ch().act(flingJob, [2]f64{ vx, try c.number(1) });
+    return .empty;
+}
+
+const Zoom = struct { steps: f64, at: ?[2]f64, ease: bool };
+
+fn zoom(c: Call) Result {
+    try c.count(1, null, "steps ?-at {x y}? ?-ease bool?");
+    const steps = try c.number(0);
+    const o = try c.options(1, struct { at: ?[2]f64 = null, ease: bool = true });
+    try ch().act(zoomJob, Zoom{ .steps = steps, .at = o.at, .ease = o.ease });
+    return .empty;
+}
+
+fn rotate(c: Call) Result {
+    try c.count(4, 4, "x0 y0 x1 y1");
+    var p: [4]f64 = undefined;
+    for (&p, 0..) |*x, i| x.* = try c.number(i);
+    try ch().act(rotateJob, p);
+    return .empty;
+}
+
+fn northup(c: Call) Result {
+    try c.count(0, 0, "");
+    try ch().act(northupJob, {});
+    return .empty;
+}
+
+const Go = struct { at: [2]f64, zoom: ?f64, scale: ?f64, rotation: ?f64 };
+
+fn go(c: Call) Result {
+    try c.count(2, null, "lon lat ?-zoom z? ?-scale n? ?-rotation degrees?");
+    const at = try c.place(0);
+    const o = try c.options(2, struct { zoom: ?f64 = null, scale: ?f64 = null, rotation: ?f64 = null });
+    if (o.zoom != null and o.scale != null) return c.fail("OPTION", "-zoom and -scale do not go together", .{});
+    if (o.scale) |n| if (n <= 0) return c.fail("NUMBER", "expected a scale above 0 but got \"{d}\"", .{n});
+    try ch().act(goJob, Go{ .at = at, .zoom = o.zoom, .scale = o.scale, .rotation = o.rotation });
+    return .empty;
+}
+
+fn fit(c: Call) Result {
+    try c.count(0, 0, "");
+    try ch().act(fitJob, {});
+    return .empty;
+}
+
+fn open(c: Call) Result {
+    try c.count(1, 1, "paths");
+    const a = c.it.alloc();
+    const words = try c.it.list(c.args[0]);
+    const paths = try a.alloc([:0]const u8, words.len);
+    for (words, paths) |w, *p| p.* = try a.dupeSentinel(u8, try c.it.str(w), 0);
+    try ch().act(Chart.open, @as([]const [:0]const u8, paths));
+    return .empty;
+}
+
+fn close(c: Call) Result {
+    try c.count(0, 0, "");
+    try ch().act(closeJob, {});
+    return .empty;
+}
+
+fn memory(c: Call) Result {
+    try c.count(1, 1, "low");
+    if (!std.mem.eql(u8, try c.text(0), "low")) return c.fail("ARGS", "bad memory state \"{s}\": must be low", .{try c.text(0)});
+    try ch().act(memoryJob, {});
+    return .empty;
+}
+
+// ---- Questions ---------------------------------------------------------------
+
+fn place(c: Call) Result {
+    try c.count(4, 4, "x y -command cmd");
+    const x = try c.number(0);
+    const y = try c.number(1);
+    const o = try c.options(2, struct { command: []const u8 = "" });
+    try ch().ask(o.command, placeJob, [2]f64{ x, y });
+    return .empty;
+}
+
+// ---- Pins --------------------------------------------------------------------
+
+/// The names of the pins. The chart thread knows only the ids, and each `pin`
+/// takes a new id, so a pin never shows at the place of an old one with the
+/// same name. Only the main thread.
+var names: [state.max_pins]Name = @splat(.{});
+var last_id: u32 = 0;
+
+const Name = struct {
+    /// 0 for a free row.
+    id: u32 = 0,
+    buf: [64]u8 = undefined,
+    len: usize = 0,
+
+    fn text(n: *const Name) []const u8 {
+        return n.buf[0..n.len];
+    }
+};
+
+fn find(name: []const u8) ?*Name {
+    for (&names) |*n| if (n.id != 0 and std.mem.eql(u8, n.text(), name)) return n;
+    return null;
+}
+
+fn pin(c: Call) Result {
+    try c.count(3, 3, "name lon lat");
+    const name = try c.text(0);
+    const at = try c.place(1);
+    if (name.len > @as(Name, undefined).buf.len) return c.fail("ARGS", "the name of a pin has more than 64 bytes", .{});
+    const n = find(name) orelse for (&names) |*n| {
+        if (n.id == 0) break n;
+    } else return c.fail("FULL", "there are {d} pins already", .{state.max_pins});
+    // The old place goes and the new one comes in one job, so no frame is
+    // without the pin.
+    const id = last_id +% 1;
+    try ch().act(pinJob, Pin{ .old = n.id, .new = .{ .id = id, .lon = at[0], .lat = at[1] } });
+    last_id = id;
+    n.id = id;
+    n.len = name.len;
+    @memcpy(n.buf[0..name.len], name);
+    return .empty;
+}
+
+fn unpin(c: Call) Result {
+    try c.count(1, 1, "name");
+    // A screen that closes may do it twice.
+    const n = find(try c.text(0)) orelse return .empty;
+    try ch().act(unpinJob, n.id);
+    n.id = 0;
+    return .empty;
+}
+
+fn pins(c: Call) Result {
+    try c.count(0, 0, "");
+    const s = ch().read();
+    const a = c.it.alloc();
+    var out: std.ArrayList(Value) = .empty;
+    if (s.ready) for (s.pins[0..s.pin_count]) |p| for (&names) |*n| if (n.id == p.id) {
+        try out.append(a, .{ .str = try a.dupe(u8, n.text()) });
+        try out.append(a, try c.list(.{ p.x, p.y }));
+    };
+    return ztcl.value.newList(a, out.items);
+}
+
+// ---- Jobs, on the chart thread -------------------------------------------------
+
+fn followJob(x: *Chart, on: bool) void {
+    if (x.h) |h| x.api.follow_set(h, @intFromBool(on));
+}
+
+fn courseupJob(x: *Chart, on: bool) void {
+    if (x.h) |h| x.api.course_up_set(h, @intFromBool(on));
+}
+
+fn flingJob(x: *Chart, v: [2]f64) void {
+    if (x.h) |h| x.api.fling_start(h, v[0], v[1]);
+}
+
+fn zoomJob(x: *Chart, z: Zoom) void {
+    const h = x.h orelse return;
+    const at = z.at orelse [2]f64{ @as(f64, @floatFromInt(x.size.w)) / 2, @as(f64, @floatFromInt(x.size.h)) / 2 };
+    const f = if (z.ease) x.api.zoom_at_logical else x.api.zoom_about_logical;
+    f(h, z.steps, @floatCast(at[0]), @floatCast(at[1]));
+}
+
+fn rotateJob(x: *Chart, p: [4]f64) void {
+    if (x.h) |h| x.api.rotate_drag_logical(h, @floatCast(p[0]), @floatCast(p[1]), @floatCast(p[2]), @floatCast(p[3]));
+}
+
+fn northupJob(x: *Chart, _: void) void {
+    if (x.h) |h| x.api.reset_rotation(h);
+}
+
+fn goJob(x: *Chart, g: Go) void {
+    const h = x.h orelse return;
+    const api = x.api;
+    // With follow on, the next frame would take the chart back to the boat.
+    api.follow_set(h, 0);
+    var v: @import("../c.zig").View = .{};
+    api.get_view(h, &v);
+    v.lon = g.at[0];
+    v.lat = g.at[1];
+    if (g.zoom) |z| v.zoom = z;
+    if (g.rotation) |d| v.rotation_deg = d;
+    api.set_view(h, &v);
+    const n = g.scale orelse return;
+    // The scale of a zoom depends on the latitude, so it is read at the new
+    // place.
+    v.zoom += api.zoom_delta_for_scale(api.scale_denominator(h), n);
+    api.set_view(h, &v);
+}
+
+fn fitJob(x: *Chart, _: void) void {
+    const h = x.h orelse return;
+    x.api.follow_set(h, 0);
+    var v: @import("../c.zig").View = .{};
+    x.api.fit_chart(h, &v);
+    x.api.set_view(h, &v);
+}
+
+fn closeJob(x: *Chart, _: void) void {
+    x.close();
+}
+
+fn memoryJob(x: *Chart, _: void) void {
+    if (x.h) |h| x.api.memory_warning(h);
+}
+
+fn placeJob(x: *Chart, a: std.mem.Allocator, p: [2]f64) chart.Failure!chart.Data {
+    const h = try x.handle();
+    const px = x.density(h);
+    var lon: f64 = 0;
+    var lat: f64 = 0;
+    // The core takes pixels here, and points in the other functions.
+    x.api.screen_to_geo(h, @as(f32, @floatCast(p[0])) * px, @as(f32, @floatCast(p[1])) * px, &lon, &lat);
+    return .{ .list = try a.dupe(chart.Data, &.{ .{ .number = lon }, .{ .number = lat } }) };
+}
+
+const Pin = struct { old: u32, new: Chart.Place };
+
+fn pinJob(x: *Chart, p: Pin) void {
+    drop(x, p.old);
+    // `names` has as many rows, so there is room.
+    x.places[x.now.pin_count] = p.new;
+    x.now.pin_count += 1;
+}
+
+fn unpinJob(x: *Chart, id: u32) void {
+    drop(x, id);
+}
+
+/// Takes the pin away. The last one goes to its row.
+fn drop(x: *Chart, id: u32) void {
+    const n = &x.now.pin_count;
+    for (x.places[0..n.*], 0..) |p, i| if (p.id == id) {
+        n.* -= 1;
+        x.places[i] = x.places[n.*];
+        // An unused row stays the same, so it makes no event.
+        x.now.pins[n.*] = .{};
+        return;
+    };
+}

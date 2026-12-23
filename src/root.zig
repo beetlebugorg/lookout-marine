@@ -225,6 +225,8 @@ pub const OpenOptions = struct {
 pub const NativeKind = cthost.NativeKind;
 
 const Lock = @import("lock.zig").Lock;
+const Wake = @import("wake.zig").Wake;
+const Reading = @import("plugin/store.zig").Reading;
 const RwLock = @import("lock.zig").RwLock;
 const sleepMs = @import("lock.zig").sleepMs;
 
@@ -248,7 +250,7 @@ const PluginSystem = if (plugins_on) struct {
     /// by the caller until the next such call, like every other query here.
     json: std.ArrayList(u8) = .empty,
 
-    fn create(alloc: std.mem.Allocator, overlay: *ov.Store, install_root: []const u8) !*@This() {
+    fn create(alloc: std.mem.Allocator, overlay: *ov.Store, wake: *Wake, install_root: []const u8) !*@This() {
         const self = try alloc.create(@This());
         errdefer alloc.destroy(self);
         self.* = .{
@@ -263,6 +265,8 @@ const PluginSystem = if (plugins_on) struct {
             .applyFn = applyOverlay,
             .removeFn = removeOverlay,
         });
+        self.br.news_ctx = wake;
+        self.br.news_fn = news;
         var opts = optionsFromEnv();
         // Borrowed for the host's life; the Lookout's copy outlives it.
         opts.install_root = install_root;
@@ -295,6 +299,11 @@ const PluginSystem = if (plugins_on) struct {
         opts.nmea_host = text[0..colon];
         opts.nmea_port = std.fmt.parseInt(u16, text[colon + 1 ..], 10) catch return .{};
         return opts;
+    }
+
+    fn news(ctx: ?*anyopaque) void {
+        const w: *Wake = @ptrCast(@alignCast(ctx.?));
+        w.news(clock.ticksMs());
     }
 
     fn applyOverlay(ctx: ?*anyopaque, source: []const u8, json: []const u8) anyerror!void {
@@ -766,6 +775,8 @@ pub const Lookout = struct {
     /// in a row have found nothing to draw.
     last_tick_ms: i64 = 0,
     ticks_since_change: u32 = 0,
+    /// Starts the loop of the shell again when a plugin has something new.
+    wake: Wake = .{},
     last_change_ms: i64 = 0, // when the view last moved
     /// When a frame last went out for own ship's own motion (see SHIP_FRAME_MS).
     last_ship_frame_ms: i64 = 0,
@@ -1490,7 +1501,7 @@ pub const Lookout = struct {
     pub fn loadPlugins(self: *Lookout, dir: []const u8) !void {
         if (plugins_on) {
             const ps = self.plugins orelse blk: {
-                const created = try PluginSystem.create(self.alloc, &self.overlay, self.plugin_install_root orelse "");
+                const created = try PluginSystem.create(self.alloc, &self.overlay, &self.wake, self.plugin_install_root orelse "");
                 self.plugins = created;
                 break :blk created;
             };
@@ -1814,6 +1825,20 @@ pub const Lookout = struct {
         if (r.stale or r.value != .position) return .lost;
         out.* = .{ r.value.position.lon, r.value.position.lat };
         return .live;
+    }
+
+    /// A number of the boat, such as `navigation.speedOverGround`, with its
+    /// age. See `Store.reading`.
+    pub fn boatValue(self: *Lookout, path: []const u8) Reading {
+        if (!plugins_on) return .{};
+        const ps = self.plugins orelse return .{};
+        return ps.vessels.reading(path, phost.broker.wallMs());
+    }
+
+    fn alertsUp(self: *Lookout) bool {
+        if (!plugins_on) return false;
+        const ps = self.plugins orelse return false;
+        return ps.br.alertsUp();
     }
 
     // ---- follow mode --------------------------------------------------------
@@ -2463,6 +2488,7 @@ pub const Lookout = struct {
     /// say when to ask again. The gap is measured here and capped.
     pub fn frameStep(self: *Lookout) frame_rules.Step {
         const now = clock.ticksMs();
+        self.wake.deciding();
         const dt = frame_rules.delta(self.last_tick_ms, now);
         self.last_tick_ms = now;
 
@@ -2482,11 +2508,12 @@ pub const Lookout = struct {
             .animating = self.cam.animating(),
             .needs_redraw = self.needsRedraw(),
             .building = self.isBuilding(),
-            .plugins_active = self.pluginsActive(),
+            .plugins_active = self.pluginsActive() and (self.wake.mustPoll(now) or self.alertsUp()),
             .ticks_since_change = self.ticks_since_change,
         });
         self.ticks_since_change = step.ticks_since_change;
         step = frame_rules.withPictures(step, pictures_busy);
+        self.wake.decided(step.verdict == .idle);
         return step;
     }
 

@@ -118,6 +118,14 @@ pub const PathValue = struct {
     stale: bool,
 };
 
+/// The answer of `Store.reading`.
+pub const Reading = struct {
+    pub const State = enum { none, lost, live };
+    state: State = .none,
+    value: f64 = std.math.nan(f64),
+    age_s: f64 = std.math.nan(f64),
+};
+
 /// One coalesced change for a subscriber. `value` is null when the path has
 /// no value at all any more, which is what a subscriber sees after the source
 /// that owned the path was cleared.
@@ -346,6 +354,22 @@ pub const Store = struct {
         defer self.mu.unlock();
         const idx = self.index.get(path) orelse return null;
         return self.electLocked(&self.entries.items[idx], now_ms);
+    }
+
+    /// A number for a readout, and how much to believe it. The state follows
+    /// own ship's position: `none` when no source ever had the path, `lost`
+    /// when the newest value is stale or the source says it has none, `live`.
+    /// `value` and `age_s` are NaN when there is no such number. A `lost`
+    /// value has both, so a readout can show it as old.
+    pub fn reading(self: *Store, path: []const u8, now_ms: i64) Reading {
+        const r = self.readElected(path, now_ms) orelse return .{};
+        const live = !r.stale and r.value == .number;
+        return .{
+            .state = if (live) .live else .lost,
+            .value = if (r.value == .number) r.value.number else std.math.nan(f64),
+            // A source with a clock ahead of this one gives no negative age.
+            .age_s = @as(f64, @floatFromInt(@max(r.age_ms, 0))) / 1000.0,
+        };
     }
 
     // -- subscriptions -------------------------------------------------------
@@ -600,6 +624,31 @@ test "a stale elected value falls back to the next fresh source" {
     // Source 1 speaks again and takes the path back.
     try s.set("navigation.position", pos_a, 21_000, 1);
     try t.expectEqual(@as(SourceId, 1), s.readElected("navigation.position", 21_100).?.source);
+}
+
+test "a reading is live, then lost with its age, and never a made-up number" {
+    var s = try Store.init(t.allocator);
+    defer s.deinit();
+    const path = "environment.depth.belowTransducer";
+    const none = s.reading(path, 1_000);
+    try t.expectEqual(Reading.State.none, none.state);
+    try t.expect(std.math.isNan(none.value) and std.math.isNan(none.age_s));
+
+    try s.registerSource(1);
+    try s.set(path, "4.2", 1_000, 1);
+    try t.expectEqual(Reading{ .state = .live, .value = 4.2, .age_s = 0.5 }, s.reading(path, 1_500));
+    try t.expectEqual(Reading{ .state = .live, .value = 4.2, .age_s = 0 }, s.reading(path, 900));
+    try t.expectEqual(Reading{ .state = .lost, .value = 4.2, .age_s = 60 }, s.reading(path, 61_000));
+
+    // The sounder says that it has no depth, and a position is no number.
+    try s.set(path, "null", 61_000, 1);
+    try s.set("navigation.position", pos_a, 61_000, 1);
+    for ([_][]const u8{ path, "navigation.position" }) |p| {
+        const r = s.reading(p, 61_000);
+        try t.expectEqual(Reading.State.lost, r.state);
+        try t.expect(std.math.isNan(r.value));
+        try t.expectEqual(@as(f64, 0), r.age_s);
+    }
 }
 
 test "with every source stale the most recent value reads as stale" {
