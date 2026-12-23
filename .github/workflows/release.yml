@@ -163,37 +163,29 @@ jobs:
 
   windows:
     name: Windows zip
+    # The ztk app of ztk/chart (scripts/package-windows.sh): the core with
+    # Zig 0.16 for windows-gnu, and the app with Zig 0.17, as ztk needs.
     # x64, not ARM64: the aarch64-windows Zig 0.16.0 binary segfaults whenever
-    # it resolves the MSVC libc, which is every core and WAMR compile there.
+    # it resolves the MSVC libc.
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
       - uses: mlugg/setup-zig@v2
         with:
-          version: ${{ env.ZIG_VERSION }}
-      - uses: microsoft/setup-msbuild@v2
-
-      - name: Build WAMR
+          version: 0.17.0
+      - name: Keep the path of Zig 0.17
         shell: bash
-        run: scripts/build-wamr.sh windows-x64
+        run: echo "ZIG17=$(command -v zig)" >> "$GITHUB_ENV"
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: ${{ env.ZIG_VERSION }}
 
-      - name: Build core
-        run: pwsh windows/build-core.ps1 -Configuration Release -Platform x64
-
-      - name: Build
+      - name: Build and package
+        shell: bash
         run: |
-          msbuild windows/LookoutMarine.vcxproj -t:Restore /p:Configuration=Release /p:Platform=x64
-          msbuild windows/LookoutMarine.vcxproj /p:Configuration=Release /p:Platform=x64
-
-      # The build is self-contained: the Windows App SDK runtime and the
-      # plugins already sit beside the exe in the output directory.
-      - name: Package
-        shell: pwsh
-        run: |
-          $version = $env:GITHUB_REF_NAME -replace '^v', ''
-          if ($env:GITHUB_REF_TYPE -ne 'tag') { $version = '0.0.0' }
-          Compress-Archive -Path windows\x64\Release\* `
-            -DestinationPath "LookoutMarine-$version-windows-x64.zip"
+          version=${GITHUB_REF_NAME#v}
+          [ "$GITHUB_REF_TYPE" = tag ] || version=0.0.0
+          ZIG16=zig sh scripts/package-windows.sh "$version"
 
       - uses: actions/upload-artifact@v5
         with:
