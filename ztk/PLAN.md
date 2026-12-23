@@ -36,7 +36,14 @@ Steps 1 to 4 start at once. Step 2 decides if the plan holds, so its first resul
 
 ## The whole chart on the canvas of ztk
 
-Jeremy, 2026-12-23: test a full canvas implementation, and use it to drive the speed of the canvas. So this is a track of its own, beside the chart of the core, from the first day.
+Jeremy, 2026-12-23: test a full canvas implementation, use it to drive the speed of the canvas, and "then charttable is just a secondary map type". So this is the goal:
+
+| Map | Drawn by |
+|---|---|
+| The nautical chart: S-57 and S-101 cells, with the rules of tile57 | the canvas of ztk |
+| A map with a style of its own: MapLibre styles by link, such as Seascape | charttable, as a picture in a texture |
+| Satellite pictures and raster charts (MBTiles, BSB/KAP) | open: tiles are pictures, so the canvas can show them too |
+| What moves: own ship, vessels, routes, markers, the ruler, alarms | the canvas of ztk, above each map |
 
 **Why it can be more than a test.** With the chart on the canvas there is one renderer and one scene. The core needs no surface, no shared texture, and no second GPU device, and buttons, boats, and the chart are drawn together. The canvas gets a real and hard task: a harbor chart has thousands of areas, lines, signs, and texts that turn and zoom.
 
@@ -54,9 +61,7 @@ Jeremy, 2026-12-23: test a full canvas implementation, and use it to drive the s
 
 **The way:** first all of it, also when it is slow. Then the slowest thing, one after the other, each as a change of ztk with a test and a number before and after. A repair goes into the canvas of ztk, never into a special path only for Lookout.
 
-**When it wins:** the numbers and the pictures are as good as the ones of the core on each system. Then the canvas becomes the way, and Jeremy decides that with both pictures. Until then the app uses the core.
-
-What moves on the chart (own ship, vessels, routes, markers, the ruler, the sign of an alarm) is drawn by the canvas in both cases.
+**Until the numbers are there,** the chart also runs through charttable, as today. `-renderer core` shows it. So the app is never without a chart, and each step of the canvas has something to be compared with. The canvas takes over on a system when its numbers and its pictures are as good there, and Jeremy sees both pictures first.
 
 ## Decisions that are open
 
