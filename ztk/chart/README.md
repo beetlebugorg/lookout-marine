@@ -94,7 +94,7 @@ LOOKOUT_VIEW=-76.4767,38.9763,14 zig-out/bin/lookout-chart US5MD1MC.pmtiles
 LOOKOUT_SIZE=1920x1080 zig-out/bin/lookout-chart US5MD1MC.pmtiles bench 300 shot.png
 ```
 
-The bench says in its first line if it shares a texture or copies. Run it a second time with `LOOKOUT_COPY=1` in front to get the numbers of the copy.
+The bench says in its first line if it shares a texture or copies. Run it a second time with `LOOKOUT_COPY=1` in front to get the numbers of the copy. With shared textures `shot.png` has no chart in it: the snapshot of ztk draws on the CPU, and skips a texture of the program. `-Doptimize=fast` makes the optimized build of this folder.
 
 On Windows, build the core for windows-gnu, because ztk builds for no other ABI, and take the compiler_rt of Zig 0.16 out of libtile57.a, because the one of Zig 0.17 has the same symbols:
 
