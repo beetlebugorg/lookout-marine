@@ -5,7 +5,7 @@
 //! With no script it runs `app/main.tcl` beside the program. The script has
 //! `lookout::`, the widgets of ztk, and the commands for files, so it can
 //! `source` the other files of the app. `ZTK_HEADLESS=1` runs it with no
-//! display.
+//! display, and `LOOKOUT_COPY=1` copies each frame of the chart (`surface.zig`).
 
 const std = @import("std");
 const ztk = @import("ztk");
@@ -15,10 +15,12 @@ const answer = @import("answer.zig");
 const chart = @import("chart.zig");
 const command = @import("command.zig");
 const surface = @import("surface.zig");
+const view = @import("view.zig");
 
 var ui: ztk.Ui = undefined;
 var answers: answer.Answers = undefined;
 var ch: chart.Chart = undefined;
+var screen: surface.Screen = undefined;
 /// The drain that ztk had before.
 var next_drain: ?*const fn (*ztk.App) bool = null;
 
@@ -52,18 +54,23 @@ pub fn main(init: std.process.Init) !void {
     // that no event can end.
     ui.app.inbox_sources += 1;
 
-    var offscreen: surface.Offscreen = .{ .gpa = gpa };
-    defer offscreen.deinit();
+    screen = .{ .gpa = gpa, .io = init.io, .wake = wake };
+    // The snapshot of ztk draws with the CPU and has a hole for a texture, and
+    // a test with no display takes pictures with it.
+    if (init.environ_map.get("LOOKOUT_COPY") != null or init.environ_map.get("ZTK_HEADLESS") != null) screen.share = false;
     ch = .{
         .gpa = gpa,
         .io = init.io,
         .api = &c.core,
-        .surface = offscreen.surface(),
+        .surface = screen.surface(),
         .answers = &answers,
         .shared = .{ .io = init.io },
         .alerts = .{ .gpa = gpa, .io = init.io },
         .plugins = try beside(init.io, a, "plugins"),
     };
+    view.ch = &ch;
+    view.screen = &screen;
+    try view.register(ui.app);
     command.app = .{ .chart = &ch, .answers = &answers };
     try ui.app.it.register("lookout::chart", @import("areas/chart.zig").run);
     try ui.app.it.register("lookout::pick", @import("areas/pick.zig").run);
@@ -107,6 +114,7 @@ fn wake(_: ?*anyopaque) void {
 }
 
 fn drain(app: *ztk.App) bool {
+    view.refresh();
     const ran = answers.drain(app.it);
     return (if (next_drain) |f| f(app) else false) or ran;
 }
@@ -117,4 +125,13 @@ fn send(_: ?*anyopaque, name: [:0]const u8) void {
 
 fn run(_: ?*anyopaque, script: []const u8) void {
     ui.app.callback(script);
+}
+
+// Zig 0.16's std.json in the core calls roundq, which the compiler_rt of
+// Zig 0.17 has no more. Only Windows links the core without its own.
+comptime {
+    if (@import("builtin").os.tag == .windows) @export(&roundq, .{ .name = "roundq" });
+}
+fn roundq(x: f128) callconv(.c) f128 {
+    return @round(x);
 }

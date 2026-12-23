@@ -116,7 +116,7 @@ proc screen::Layout {} {
     }
     Report $w $h $above
     hud::cross .chart -top [expr {$edge + $::hud::size}] -bottom [expr {$h - $above}]
-    if {[winfo exists .note]} { place .note -relx .5 -y $edge -anchor n; .note.text configure -wraplength [expr {min(440, $w - 2 * ($edge + $::hud::size + $gap) - 40)}] }
+    if {[winfo exists .note]} { place .note -relx .5 -y $edge -anchor n; .note.text configure -wraplength [expr {max(80, min(440, $w - 2 * ($edge + $::hud::size + $gap) - 40))}] }
 }
 
 # The numbers and the buttons of the bar: one line, or two.

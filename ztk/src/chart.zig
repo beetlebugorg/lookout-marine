@@ -42,6 +42,8 @@ pub const Surface = struct {
     open: *const fn (ctx: ?*anyopaque, paths: []const [*:0]const u8, size: Size) ?*c.Handle,
     /// Draws one frame. `size` is the one that the core has.
     draw: *const fn (ctx: ?*anyopaque, h: *c.Handle, size: Size) Drawn,
+    /// The chart `h` ends after this call.
+    close: ?*const fn (ctx: ?*anyopaque, h: *c.Handle) void = null,
     /// The least time between two frames. 0 for a surface whose `draw` waits
     /// for the screen.
     frame_ms: i64 = 8,
@@ -50,6 +52,8 @@ pub const Surface = struct {
         drawn,
         /// No picture this time, for example while a chart opens.
         later,
+        /// The screen still has each picture that this surface can have.
+        busy,
         /// No picture now. The next frame comes after the next job, for example
         /// the one that gives the surface back.
         hidden,
@@ -242,12 +246,12 @@ pub const Chart = struct {
         const new = ch.surface.open(ch.surface.ctx, names, ch.size) orelse return ch.refuse(why);
         // The core skips a file that it cannot read, and opens with none.
         if (paths.len > 0 and ch.api.charts_count(new) == 0) {
-            ch.api.close(new);
+            ch.shut(new);
             return ch.refuse(why);
         }
         // The old one goes after the new one is there, so the graphics device
         // never has to end and start again (lookout-marine#98).
-        if (ch.h) |old| ch.api.close(old);
+        if (ch.h) |old| ch.shut(old);
         ch.h = new;
         ch.alerts_seq = null;
         ch.api.set_wake(new, wake, ch);
@@ -276,8 +280,13 @@ pub const Chart = struct {
         ch.now.setReason(why);
     }
 
+    fn shut(ch: *Chart, h: *c.Handle) void {
+        if (ch.surface.close) |f| f(ch.surface.ctx, h);
+        ch.api.close(h);
+    }
+
     pub fn close(ch: *Chart) void {
-        if (ch.h) |h| ch.api.close(h);
+        if (ch.h) |h| ch.shut(h);
         ch.h = null;
         ch.alerts_seq = null;
         const pins = ch.now.pin_count;
@@ -358,7 +367,7 @@ pub const Chart = struct {
             free_at = began + ch.surface.frame_ms;
             if (until == .none) until = .{ .at = free_at };
         }
-        if (ch.h) |h| ch.api.close(h);
+        if (ch.h) |h| ch.shut(h);
         ch.h = null;
     }
 
@@ -394,6 +403,7 @@ pub const Chart = struct {
             .render => switch (ch.surface.draw(ch.surface.ctx, h, ch.size)) {
                 .drawn => .none,
                 .later => .{ .at = ch.clock() + 16 },
+                .busy => .{ .at = ch.clock() + 4 },
                 .hidden => .never,
             },
             // 0 is the next picture of the screen.

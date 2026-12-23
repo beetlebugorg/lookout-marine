@@ -29,19 +29,37 @@ pub fn build(b: *std.Build) void {
         .link_libcpp = true,
         .imports = &.{ .{ .name = "ztk", .module = ztk }, .{ .name = "ztcl", .module = ztcl } },
     });
+    // How the core and ztk share a texture, with the test program that measures it.
+    const shared = b.createModule(.{ .root_source_file = b.path("chart/shared.zig"), .target = target, .optimize = optimize, .link_libc = true, .imports = &.{.{ .name = "ztk", .module = ztk }} });
+    mod.addImport("shared", shared);
     const lib = b.option(std.Build.LazyPath, "core", "The folder of liblookout_marine.a and libtile57.a") orelse b.path("../zig-out/lib");
-    mod.addObjectFile(lib.path(b, "liblookout_marine.a"));
+    const os = target.result.os.tag;
+    // The notes on each system are in chart/build.zig, which has the same lines.
+    mod.addObjectFile(lib.path(b, if (os == .windows) "lookout_marine.lib" else "liblookout_marine.a"));
     mod.addObjectFile(lib.path(b, "libtile57.a"));
+    switch (os) {
+        .windows => for ([_][]const u8{ "ntdll", "gdi32", "shell32", "user32", "winmm", "dnsapi", "d3d12", "dxgi", "dxguid", "winhttp" }) |name| mod.linkSystemLibrary(name, .{}),
+        .macos => {
+            const sdk = b.option([]const u8, "sdk", "The SDK of macOS (default: xcrun --show-sdk-path)") orelse
+                std.mem.trim(u8, b.run(&.{ "xcrun", "--sdk", "macosx", "--show-sdk-path" }), " \n");
+            mod.addFrameworkPath(.{ .cwd_relative = b.pathJoin(&.{ sdk, "System/Library/Frameworks" }) });
+            mod.addLibraryPath(.{ .cwd_relative = b.pathJoin(&.{ sdk, "usr/lib" }) });
+            for ([_][]const u8{ "Foundation", "Metal", "QuartzCore", "CoreGraphics", "CoreText" }) |name| mod.linkFramework(name, .{});
+            for ([_][]const u8{ "objc", "z" }) |name| mod.linkSystemLibrary(name, .{});
+        },
+        else => for ([_][]const u8{ "vulkan", "png16", "webp", "z" }) |name| mod.linkSystemLibrary(name, .{}),
+    }
     // The program runs app/main.tcl beside it.
     b.installDirectory(.{ .source_dir = b.path("app"), .install_dir = .bin, .install_subdir = "app" });
     // The wasm runtime, which a core with the plugin host needs.
     if (b.option(bool, "plugins", "The core has the plugin host (default: true)") orelse true) {
         mod.addObjectFile(lib.path(b, "libvmlib.a"));
+        if (os == .windows) mod.linkSystemLibrary("api-ms-win-core-path-l1-1-0", .{});
         // The app loads the plugins beside the program.
         b.installDirectory(.{ .source_dir = b.path("../zig-out/plugins"), .install_dir = .bin, .install_subdir = "plugins" });
     }
-    for ([_][]const u8{ "vulkan", "png16", "webp", "z" }) |name| mod.linkSystemLibrary(name, .{});
-    // The own backend of Zig makes the debug build in a minute, LLVM in ten.
-    const llvm: ?bool = if (optimize == .debug) false else null;
+    // The own backend of Zig makes the debug build in a minute, LLVM in ten. It
+    // has no threads on ARM and no inline assembly of ztcl for Windows.
+    const llvm: ?bool = if (optimize == .debug and os == .linux and target.result.cpu.arch == .x86_64) false else null;
     b.installArtifact(b.addExecutable(.{ .name = "lookout", .root_module = mod, .use_llvm = llvm, .use_lld = llvm }));
 }

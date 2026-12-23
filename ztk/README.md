@@ -60,14 +60,14 @@ The record belongs to the frame that is on the screen. So a card on a vessel and
 
 ## The surface of the chart
 
-Max measures two ways in step 2. The rest of the app does not depend on the answer, because only `src/surface.zig` knows it:
+The chart is one widget, `lookout::view PATH ?-width N? ?-height N? ?-background COLOR?`. Buttons and panels are normal widgets placed above it. The app has one at a time. It has no bindings: `app/chart/gestures.tcl` moves the chart.
 
-| Way | What the core gets | What ztk must have |
-|---|---|---|
-| A window of the system under the widgets | The layer, the window, or the surface of the system | A place in the window where ztk draws nothing, with its widgets above |
-| A picture | Nothing, it draws into a texture | A texture of the GPU as an image of a widget. `ztk::webview` shows its pages like that today, but through the memory of the computer (`src/text/external.zig` of ztk) |
+The core draws each frame out of sight, on the chart thread, and `src/surface.zig` gives it to the main thread. `src/view.zig` shows it. There are two ways, and the app takes the first one that works:
 
-In both ways the chart is one widget, `lookout::view PATH`. Buttons and panels are normal widgets placed above it.
+1. **A texture** that ztk samples with no copy (`chart/shared.zig`), with Metal, and with Vulkan on Wayland. `chart/README.md` has the speed.
+2. **A copy of the pixels**, where ztk has no such texture: on X11, on Windows, and on a GPU that cannot share. `LOOKOUT_COPY=1` forces it.
+
+`xvfb-run zig-out/bin/lookout test/window/view.tcl CHART OTHER-CHART` tests it in a real window.
 
 ## Commands
 
@@ -223,7 +223,7 @@ ztk/
     c.zig                      the functions of include/
     chart.zig                  the chart thread and the jobs
     state.zig                  the record of a frame
-    surface.zig                the way of the chart to the screen (Max). Today with no screen
+    surface.zig                the way of a frame to the screen: a texture or a copy
     view.zig                   the widget lookout::view
     work.zig  net.zig          the work thread, the network
     answer.zig                 the way back to the main thread: answers, events
@@ -258,8 +258,7 @@ Two functions, each with tests in `src/`. They change nothing for the old apps.
 
 1. **A program with own commands on each system.** The web build of ztk takes a module of the app (`webWasm` with `extensions` in `build.zig`). The programs of the desktop, Android, and iOS have no such place. It must be there before the app starts on a phone.
 2. **Fingers on X11.** ztk gets them there as a mouse. So a tap opens no report, a pinch does nothing, and the cross does not show. On Wayland, Windows, and the phones each finger has its own events, and `app/chart/gestures.tcl` gets the angle of a twist from them.
-3. **The surface of the chart,** by the result of step 2.
-4. **The place of an open menu.** `winfo` gives 0 0 1 1 for it (found by Tess).
+3. **The place of an open menu.** `winfo` gives 0 0 1 1 for it (found by Tess).
 
 I take 1. **Open:** which HTTPS client the network thread uses. It must read the certificates of each system, Android and iOS too. The search for servers on the network of the boat can use the DNS-SD code of ztcl.
 
@@ -277,7 +276,7 @@ ZTK_HEADLESS=1 zig-out/bin/lookout test/core/chart.tcl    # the commands with th
 
 With a core that has no plugin host, give `-Dplugins=false` to the build of the app.
 
-The program needs Vulkan (Mesa's software driver is enough), libpng, libwebp, and `glslc`. Only Linux builds today: `build.zig` names no framework of the other systems yet.
+The program needs Vulkan (Mesa's software driver is enough), libpng, libwebp, and `glslc`. Only the build for Linux on x86-64 was tried. `build.zig` has the libraries of macOS and Windows from `chart/build.zig`, and nobody has run them for this program.
 
 1. Add the functions of the core to `c.zig`: the declaration, the field of `Api`, and the field of `core`.
 2. Write `src/areas/AREA.zig` as `areas/chart.zig`: the verbs above, the jobs below.
@@ -294,12 +293,9 @@ An error has the code `LOOKOUT AREA REASON`, such as `LOOKOUT chart NUMBER`. `co
 
 ## Who can start now
 
-Nothing here waits for the surface, except the picture of the chart itself.
-
 | Part | Needs first | Good for |
 |---|---|---|
 | `c.zig`, `chart.zig`, `state.zig`, `answer.zig`, and `areas/chart.zig` as the example | nothing | Drew |
-| `surface.zig`, `view.zig` | nothing | Max |
 | Each screen in `app/`, with the stand-in of `test/core.tcl` | the pictures of Faye | one person for each folder |
 | `areas/format.zig`, `about.zig`, `settings.zig`, `setup.zig`: no chart thread | `c.zig` | anybody |
 | The other areas | `areas/chart.zig` | one person for each area |

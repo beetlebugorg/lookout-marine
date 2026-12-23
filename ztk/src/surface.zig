@@ -1,42 +1,187 @@
 //! The way of the chart to the screen.
 //!
-//! This one has no screen: the core draws each frame out of sight, and
-//! `Offscreen.pixels` has the last one. The surface of the window takes its
-//! place here, and nothing else changes.
+//! The core draws each frame out of sight, and the widget `lookout::view`
+//! (`view.zig`) shows it as an image in the scene of ztk. So a button above the
+//! chart is a widget like each other one.
+//!
+//! A frame goes from the chart thread to the main thread in `Screen.next`:
+//!
+//! - **A texture** that the renderer of ztk samples, with no copy
+//!   (`../chart/shared.zig`). The use that ztk counts for each texture says when
+//!   the core can draw into it again.
+//! - **Pixels**, when the core has no such texture, or when the renderer of ztk
+//!   refused it, as the CPU renderer of X11 does.
+//!
+//! With no widget the frames are pixels that nobody shows, so a script works
+//! with no window.
 
 const std = @import("std");
 const c = @import("c.zig");
 const chart = @import("chart.zig");
+const shared = @import("shared");
+const Texture = @import("ztk").external.Texture;
 
-pub const Offscreen = struct {
+pub const Frame = struct {
+    /// In pixels.
+    w: u32,
+    h: u32,
+    of: union(enum) {
+        /// With one use, which the owner of the frame ends.
+        texture: *Texture,
+        /// RGBA. It goes back with `Screen.giveBack`.
+        pixels: []u8,
+    },
+};
+
+pub const Screen = struct {
     gpa: std.mem.Allocator,
-    /// RGBA, each point with `density` pixels in each direction.
-    pixels: []u8 = &.{},
-    frames: u32 = 0,
+    io: std.Io,
+    /// Ends the wait of the main thread, which then takes the frame.
+    wake: *const fn (ctx: ?*anyopaque) void,
+    /// False: each frame is a copy of its pixels.
+    share: bool = shared.available,
 
-    pub fn surface(o: *Offscreen) chart.Surface {
-        return .{ .ctx = o, .open = open, .draw = draw };
+    // Only the chart thread:
+    ring: ?shared.Ring = null,
+    /// The size that `ring` was made for, in pixels.
+    ring_size: [2]u32 = .{ 0, 0 },
+
+    lock: std.Io.Mutex = .init,
+    // Under `lock`:
+    next: ?Frame = null,
+    /// A widget shows the frames.
+    viewed: bool = false,
+    /// Memory for the pixels of the next frames.
+    spare: [2][]u8 = .{ &.{}, &.{} },
+
+    pub fn surface(s: *Screen) chart.Surface {
+        return .{ .ctx = s, .open = open, .draw = draw, .close = close };
     }
 
-    pub fn deinit(o: *Offscreen) void {
-        o.gpa.free(o.pixels);
+    /// After the chart thread and the widget.
+    pub fn deinit(s: *Screen) void {
+        s.discard(s.next);
+        for (s.spare) |p| s.gpa.free(p);
+    }
+
+    // ---- For the main thread ------------------------------------------------
+
+    pub fn setViewed(s: *Screen, on: bool) void {
+        s.lock.lockUncancelable(s.io);
+        s.viewed = on;
+        s.lock.unlock(s.io);
+        if (!on) s.discard(s.take());
+    }
+
+    /// The new frame, or null. The caller owns it.
+    pub fn take(s: *Screen) ?Frame {
+        s.lock.lockUncancelable(s.io);
+        defer s.lock.unlock(s.io);
+        defer s.next = null;
+        return s.next;
+    }
+
+    /// The pixels of a frame that nothing shows any more.
+    pub fn giveBack(s: *Screen, pixels: []u8) void {
+        s.lock.lockUncancelable(s.io);
+        const old = s.spare[1];
+        s.spare[1] = s.spare[0];
+        s.spare[0] = pixels;
+        s.lock.unlock(s.io);
+        s.gpa.free(old);
+    }
+
+    // ---- For the chart thread -----------------------------------------------
+
+    /// The renderer of ztk could not show a texture: copy from now on.
+    pub fn refuse(s: *Screen, h: ?*c.Handle) void {
+        s.share = false;
+        if (h) |x| close(s, x);
     }
 
     fn open(_: ?*anyopaque, paths: []const [*:0]const u8, size: chart.Size) ?*c.Handle {
         return c.lookout_open_charts(paths.ptr, paths.len, size.w, size.h, 0, 1);
     }
 
+    /// The textures of a chart end before it.
+    fn close(ctx: ?*anyopaque, h: *c.Handle) void {
+        const s: *Screen = @ptrCast(@alignCast(ctx.?));
+        if (!shared.available) return;
+        if (s.ring) |*r| r.destroy(@ptrCast(h));
+        s.ring = null;
+    }
+
     fn draw(ctx: ?*anyopaque, h: *c.Handle, size: chart.Size) chart.Surface.Drawn {
-        const o: *Offscreen = @ptrCast(@alignCast(ctx.?));
-        const n = px(size.w, size.density) * px(size.h, size.density) * 4;
-        if (n != o.pixels.len) o.pixels = o.gpa.realloc(o.pixels, n) catch return .hidden;
+        const s: *Screen = @ptrCast(@alignCast(ctx.?));
+        const viewed = blk: {
+            s.lock.lockUncancelable(s.io);
+            defer s.lock.unlock(s.io);
+            // The main thread is behind: a frame that nobody sees is lost work.
+            if (s.viewed and s.next != null) return .busy;
+            break :blk s.viewed;
+        };
+        const w = px(size.w, size.density);
+        const ht = px(size.h, size.density);
+        if (shared.available and s.share and viewed) {
+            if (s.ring != null and !std.meta.eql(s.ring_size, .{ w, ht })) close(s, h);
+            if (s.ring == null) s.ring = shared.Ring.create(@ptrCast(h));
+            s.ring_size = .{ w, ht };
+            if (s.ring) |*r| switch (r.draw(@ptrCast(h))) {
+                .frame => |t| {
+                    t.retain();
+                    s.put(.{ .w = r.w, .h = r.h, .of = .{ .texture = t } });
+                    return .drawn;
+                },
+                .busy => return .busy,
+                .no_frame => return .later,
+                .failed => {},
+            };
+            s.refuse(h);
+        }
+        const n = @as(usize, w) * ht * 4;
+        const pixels = s.memory(n) catch return .later;
         // 0 while the core opens a chart.
-        if (c.lookout_render_rgba(h, o.pixels.ptr, o.pixels.len) != 1) return .later;
-        o.frames += 1;
+        if (c.lookout_render_rgba(h, pixels.ptr, n) != 1) {
+            s.giveBack(pixels);
+            return .later;
+        }
+        s.put(.{ .w = w, .h = ht, .of = .{ .pixels = pixels } });
         return .drawn;
     }
 
-    fn px(points: u32, density: f32) usize {
+    fn put(s: *Screen, f: Frame) void {
+        const old = blk: {
+            s.lock.lockUncancelable(s.io);
+            defer s.lock.unlock(s.io);
+            defer s.next = f;
+            break :blk s.next;
+        };
+        s.discard(old);
+        s.wake(null);
+    }
+
+    fn discard(s: *Screen, frame: ?Frame) void {
+        const f = frame orelse return;
+        switch (f.of) {
+            .texture => |t| t.release(),
+            .pixels => |p| s.giveBack(p),
+        }
+    }
+
+    fn memory(s: *Screen, n: usize) std.mem.Allocator.Error![]u8 {
+        const p = blk: {
+            s.lock.lockUncancelable(s.io);
+            defer s.lock.unlock(s.io);
+            for (&s.spare) |*x| if (x.len == n) {
+                defer x.* = &.{};
+                break :blk x.*;
+            };
+            break :blk @as([]u8, &.{});
+        };
+        return if (p.len == n) p else s.gpa.alloc(u8, n);
+    }
+
+    fn px(points: u32, density: f32) u32 {
         return @intFromFloat(@round(@as(f32, @floatFromInt(points)) * density));
     }
 };
