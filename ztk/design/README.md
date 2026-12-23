@@ -25,6 +25,30 @@ This is step 4 of [the plan](../PLAN.md): how the chart screen and its panels lo
 - **The report says a light in words first,** and then as the chart writes it. The facts of Buoy 5 are from the cell. The chart sets, the download, and "2 more here" are made up.
 - On a wide screen, a card stands beside its object. On a phone it is a sheet above the numbers.
 
+## Marks and routes
+
+The design for [lookout-marine#58](https://github.com/beetlebugorg/lookout-marine/issues/58) and [lookout-marine#55](https://github.com/beetlebugorg/lookout-marine/issues/55). The phone has 360 points here. All marks and routes are made up.
+
+| | Day | Night |
+|---|---|---|
+| The marks | [phone](pictures/narrow-day-marks.webp), [computer](pictures/computer-day-marks.webp) | [phone](pictures/narrow-night-marks.webp), [computer](pictures/computer-night-marks.webp) |
+| One mark | [phone](pictures/narrow-day-mark.webp), [computer](pictures/computer-day-mark.webp) | [phone](pictures/narrow-night-mark.webp), [computer](pictures/computer-night-mark.webp) |
+| A mark, to change | [phone](pictures/narrow-day-markedit.webp), [computer](pictures/computer-day-markedit.webp) | [phone](pictures/narrow-night-markedit.webp), [computer](pictures/computer-night-markedit.webp) |
+| The routes | [phone](pictures/narrow-day-routes.webp), [computer](pictures/computer-day-routes.webp) | [phone](pictures/narrow-night-routes.webp), [computer](pictures/computer-night-routes.webp) |
+| A new route | [phone](pictures/narrow-day-newroute.webp), [computer](pictures/computer-day-newroute.webp) | [phone](pictures/narrow-night-newroute.webp), [computer](pictures/computer-night-newroute.webp) |
+| A route, to change | [phone](pictures/narrow-day-route.webp), [computer](pictures/computer-day-route.webp) | [phone](pictures/narrow-night-route.webp), [computer](pictures/computer-night-route.webp) |
+
+- **One new button, "Places",** opens the marks, the routes, and the tracks. The nearest mark comes first, with its distance and its course from the boat.
+- **A mark is a pin with a sign.** The point of the pin is the place. The sign says what it is, so the color is not needed.
+- **There is no red and no green for a mark,** because those belong to the buoys and the lights.
+- **A finger does not hide the point that it moves.** The picked point of a route has a handle 78 points below it, and the finger moves the handle. A mark moves in the same way after a long press.
+- **A mistake costs nothing.** Undo takes back each step, so the app asks no question before it removes a point.
+- **A plus in the middle of a leg** puts a new point there.
+- **A new route needs one thumb:** the chart moves below the cross, and one large button adds the point. A long press on the chart adds one too, and on a computer a click.
+- **The panel says that nobody checked the route against the depths.** That line stays until the app can check it.
+
+**Not decided:** the colors and the lines of a route. The red here is the color of S-52 for a planned route, `PLRTE`, by day. By night, S-52 has it so dark that these pictures use a lighter one. Reed writes what S-52 asks for.
+
 ## Signs that work without color
 
 - **An old value** has a clock with its age beside its name, thin digits, and a dashed line below them. When it is too old to use, dashes replace the number, and the age stays. After how many seconds a value is old, and when it goes away, is open.

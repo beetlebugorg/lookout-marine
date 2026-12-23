@@ -1,9 +1,11 @@
 # The chart screen of Lookout Marine as a design, from widgets of ztk.
-#   DEVICE phone|moved|tablet|computer   PALETTE day|night   ALARM 0|1   OUT file.png
+#   DEVICE narrow|phone|moved|tablet|computer   PALETTE day|night   ALARM 0|1   OUT file.png
 #   PANEL settings|depths|charts|vessel|object, or nothing: see panels.tcl
+#         marks|mark|markedit|routes|route|newroute: see places.tcl
 #   OLD 0|1|2: the depth is new, 3 minutes old, or too old to show
 set dev $env(DEVICE); set pal $env(PALETTE); set alarm $env(ALARM); set old [expr {[info exists env(OLD)] ? $env(OLD) : 0}]; set here $env(HERE)
 array set D [dict get {
+    narrow   {w 360 h 780 z 15.35 bx 262 by 372 top 54 low 20 m 12 b 56 touch 1}
     phone    {w 390 h 844 z 15.35 bx 235 by 470 top 54 low 20 m 12 b 56 touch 1}
     moved    {w 390 h 844 z 15.0 bx 290 by 560 top 54 low 20 m 12 b 56 touch 1}
     tablet   {w 1180 h 820 z 15.7 bx 740 by 520 top 28 low 16 m 16 b 60 touch 1}
@@ -42,6 +44,7 @@ foreach {n d} {
     search "M10.5 4a6.5 6.5 0 1 0 0 13a6.5 6.5 0 0 0 0-13M15.3 15.3L20.5 20.5"
     plus "M12 5v14M5 12h14" minus "M5 12h14"
     charts "M3 6l6-2.5l6 2.5l6-2.5v14.5l-6 2.5l-6-2.5l-6 2.5zM9 3.5v14.5M15 6v14.5"
+    places "M12 3a6.500 6.500 0 0 1 6.500 6.500c0 4.500-6.500 11.500-6.500 11.500s-6.500-7-6.500-11.500a6.500 6.500 0 0 1 6.500-6.500M12 7.500a2 2 0 1 0 0 4a2 2 0 0 0 0-4"
     vessels "M4 14h16l-2.5 6h-11zM7 14v-4h8l2 4M10 10v-5"
     night "M20 14.5a8.5 8.5 0 1 1-10.5-10.5a7 7 0 0 0 10.5 10.5z"
     day "M12 8a4 4 0 1 0 0 8a4 4 0 0 0 0-8M12 2v2.5M12 19.5v2.5M2 12h2.5M19.500 12h2.5M5 5l1.700 1.700M17.300 17.300l1.700 1.700M5 19l1.700-1.700M17.300 6.700l1.700-1.700"
@@ -136,7 +139,8 @@ proc value {w name v unit {age ""}} {
 }
 frame .bar; ztk::class .bar add card
 value .bar.speed Speed 5.2 kn; value .bar.course Course 327° {}; value .bar.depth Depth {*}[lindex {{5.4 m} {5.4 m "3 min"} {"– –" m "12 min"}} $old]
-set navs [list charts Charts vessels Vessels [expr {$pal eq "day" ? "night" : "day"}] [expr {$pal eq "day" ? "Night" : "Day"}] settings Settings]
+set places [expr {[info exists env(PANEL)] && $env(PANEL) in {marks mark markedit routes route newroute}}]
+set navs [list charts Charts {*}[expr {$places ? {places Places} : {}}] vessels Vessels [expr {$pal eq "day" ? "night" : "day"}] [expr {$pal eq "day" ? "Night" : "Day"}] settings Settings]
 foreach {i t} $navs {
     label .bar.$i -image $i -text $t -compound top; ztk::class .bar.$i add nav
 }
@@ -150,16 +154,16 @@ foreach e {l r} {frame .sc.$e -width 3 -height 9; ztk::class .sc.$e add tick}
 
 if {$small} {
     set H 178; place .bar -x $m -y [expr {$D(h) - $D(low) - $H}] -width [expr {$D(w) - 2*$m}] -height $H
-    foreach {p x} {speed 20 course 138 depth 256} {place .bar.$p -x $x -y 14}
+    foreach {p x} [list speed 20 course [expr {$D(w) - 252}] depth [expr {$D(w) - 134}]] {place .bar.$p -x $x -y 14}
     frame .bar.l -height 1; ztk::class .bar.l add rule; place .bar.l -x 16 -y 98 -relwidth 1 -width -32 -height 1
-    set n 0; foreach {i t} $navs {place .bar.$i -relx [expr {.125 + .25 * $n}] -y 137 -anchor center; incr n}
+    set n 0; foreach {i t} $navs {place .bar.$i -relx [expr {($n + .5) / ([llength $navs] / 2)}] -y 137 -anchor center; incr n}
     set by [expr {$D(h) - $D(low) - $H - 12}]
 } else {
     set H [expr {$D(touch) ? 96 : 80}]; set W [expr {$D(touch) ? 900 : 860}]
     place .bar -x [expr {$D(w)/2}] -y [expr {$D(h) - $D(low)}] -anchor s -width $W -height $H
     foreach {p x} {speed 28 course 178 depth 322} {place .bar.$p -x $x -rely .5 -anchor w}
     frame .bar.l -width 1; ztk::class .bar.l add rule; place .bar.l -x 460 -rely .2 -relheight .6 -width 1
-    set n 0; foreach {i t} $navs {place .bar.$i -x [expr {516 + $n * ($W - 576) / 3}] -rely .5 -anchor center; incr n}
+    set n 0; foreach {i t} $navs {place .bar.$i -x [expr {516 + $n * ($W - 576) / ([llength $navs] / 2 - 1)}] -rely .5 -anchor center; incr n}
     set by [expr {$D(h) - $D(low)}]
 }
 place .search -x $m -y $D(top); place .compass -x $R -y $D(top) -anchor ne
@@ -220,7 +224,7 @@ if {$alarm} {
     }
 }
 if {$small} {.c create text 34 28 -text 9:41 -anchor w -font {Inter 16 bold} -fill $K(boat)}
-if {[info exists env(PANEL)] && $env(PANEL) ne ""} {source [file join [file dirname [file normalize [info script]]] panels.tcl]}
+if {[info exists env(PANEL)] && $env(PANEL) ne ""} {source [file join [file dirname [file normalize [info script]]] [expr {$places ? "places.tcl" : "panels.tcl"}]]}
 update; update
 set f [open $env(OUT) wb]; puts -nonewline $f [binary decode base64 [ztk::snapshot .]]; close $f
 exit

@@ -19,7 +19,7 @@ while read -r dev view size; do
 done < "$tmp/views"
 # one NAME DEVICE PALETTE ALARM OLD ?PANEL?
 one() {
-  case $2 in tablet) size=1180x820;; computer) size=1440x868;; *) size=390x844;; esac
+  case $2 in narrow) size=360x780;; tablet) size=1180x820;; computer) size=1440x868;; *) size=390x844;; esac
   HERE=$tmp CSCL=12000 DEVICE=$2 PALETTE=$3 ALARM=$4 OLD=$5 PANEL=${6:-} OUT=$out/$1.png \
     "${ZTK:-ztk}" --headless --scale 2 --size $size --allow file,channels,clock,event,env "$here/chart.tcl"
 }
@@ -31,6 +31,9 @@ for pal in day night; do
   for dev in phone tablet computer; do
     for panel in depths charts object; do one $dev-$pal-$panel $dev $pal 0 0 $panel; done
     one $dev-$pal-vessel $dev $pal 1 0 vessel
+  done
+  for dev in narrow computer; do
+    for panel in marks mark markedit routes newroute route; do one $dev-$pal-$panel $dev $pal 0 0 $panel; done
   done
   one phone-$pal-settings phone $pal 0 0 settings
   one phone-$pal-moved moved $pal 0 0
