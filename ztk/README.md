@@ -260,7 +260,6 @@ zig build test                              # Zig 0.17, about 20 s, no core and 
 zig build -Doptimize=debug                  # the program zig-out/bin/lookout
 ztk test                                    # the screens, with a stand-in for the core
 ZTK_HEADLESS=1 zig-out/bin/lookout test/core/chart.tcl    # the commands with the real core
-ZTK_HEADLESS=1 zig-out/bin/lookout test/core/gestures.tcl # the fingers and the cross with it
 ```
 
 With a core that has no plugin host, give `-Dplugins=false` to the build of the app.
