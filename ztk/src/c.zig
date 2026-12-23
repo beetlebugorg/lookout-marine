@@ -24,6 +24,37 @@ pub const Frame = extern struct { verdict: Verdict, wait_ms: c_int, building: c_
 /// `lookout_wake`
 pub const WakeFn = *const fn (user: ?*anyopaque) callconv(.c) void;
 
+/// `lookout_picks`
+pub const Picks = opaque {};
+/// `lookout_pick_feature`
+pub const Feature = extern struct {
+    cls: Text,
+    chart: Text,
+    title: Text,
+    subtitle: Text,
+    chip: Text,
+    footnote: Text,
+    empty: c_int,
+    raw: Text,
+};
+/// `lookout_pick_row`
+pub const Row = extern struct { label: Text, value: Text, depth: c_int, file: c_int, picture: c_int };
+/// A list of the core: the pointer, and the count behind `*usize`.
+pub fn List(comptime T: type) type {
+    return ?[*]const *const T;
+}
+pub const Text = ?[*:0]const u8;
+
+/// `lookout_overlay_obj`
+pub const Overlay = extern struct { id: Text = null, id_len: usize = 0, info: ?[*]const u8 = null, info_len: usize = 0, lon: f64 = 0, lat: f64 = 0 };
+
+/// `lookout_alerts`
+pub const Alerts = opaque {};
+/// `lookout_alert_severity`
+pub const Severity = enum(c_int) { notice = 0, warning = 1, alarm = 2, _ };
+/// `lookout_alert`
+pub const Alert = extern struct { id: u64, plugin: Text, title: Text, body: Text, severity: Severity, acknowledged: c_int, raised: i64 };
+
 pub const Api = struct {
     close: *const fn (*Handle) callconv(.c) void,
     resize: *const fn (*Handle, u32, u32) callconv(.c) c_int,
@@ -51,8 +82,26 @@ pub const Api = struct {
     course_up_set: *const fn (*Handle, c_int) callconv(.c) void,
     course_up_active: *const fn (*Handle) callconv(.c) c_int,
     own_ship: *const fn (*Handle, ?*f64, ?*f64) callconv(.c) c_int,
+    fmt_position: *const fn (f64, f64, ?[*]u8, usize) callconv(.c) usize,
+    fmt_position_compact: *const fn (f64, f64, ?[*]u8, usize) callconv(.c) usize,
     memory_warning: *const fn (*Handle) callconv(.c) void,
     set_wake: *const fn (*Handle, ?WakeFn, ?*anyopaque) callconv(.c) void,
+    boat_value: *const fn (*Handle, [*:0]const u8, ?*f64, ?*f64) callconv(.c) c_int,
+    picks_read: *const fn (*Handle, f64, f64) callconv(.c) ?*Picks,
+    picks_free: *const fn (*Picks) callconv(.c) void,
+    picks_all: *const fn (*const Picks, *usize) callconv(.c) List(Feature),
+    pick_notes: *const fn (*const Feature, *usize) callconv(.c) ?[*]const Text,
+    pick_rows: *const fn (*const Feature, *usize) callconv(.c) List(Row),
+    pick_source: *const fn (*const Feature, *usize) callconv(.c) List(Row),
+    aux_file: *const fn (*Handle, [*:0]const u8, [*:0]const u8, *?[*]const u8, *usize, *Text) callconv(.c) void,
+    overlay_hit: *const fn (*Handle, f32, f32, *Overlay) callconv(.c) c_int,
+    overlay_info: *const fn (*Handle, [*:0]const u8, *Overlay) callconv(.c) c_int,
+    alerts_read: *const fn (*Handle) callconv(.c) ?*Alerts,
+    alerts_free: *const fn (*Alerts) callconv(.c) void,
+    alerts_seq: *const fn (*const Alerts) callconv(.c) u64,
+    alerts_all: *const fn (*const Alerts, *usize) callconv(.c) List(Alert),
+    alert_ack: *const fn (*Handle, u64) callconv(.c) c_int,
+    plugins_load: *const fn (*Handle, [*:0]const u8) callconv(.c) c_int,
     charts_count: *const fn (*Handle) callconv(.c) u32,
 };
 
@@ -84,8 +133,26 @@ pub const core: Api = .{
     .course_up_set = lookout_course_up_set,
     .course_up_active = lookout_course_up_active,
     .own_ship = lookout_own_ship,
+    .fmt_position = lookout_fmt_position,
+    .fmt_position_compact = lookout_fmt_position_compact,
     .memory_warning = lookout_memory_warning,
     .set_wake = lookout_set_wake,
+    .boat_value = lookout_boat_value,
+    .picks_read = lookout_picks_read,
+    .picks_free = lookout_picks_free,
+    .picks_all = lookout_picks_all,
+    .pick_notes = lookout_pick_notes,
+    .pick_rows = lookout_pick_rows,
+    .pick_source = lookout_pick_source,
+    .aux_file = lookout_aux_file,
+    .overlay_hit = lookout_overlay_hit,
+    .overlay_info = lookout_overlay_info,
+    .alerts_read = lookout_alerts_read,
+    .alerts_free = lookout_alerts_free,
+    .alerts_seq = lookout_alerts_seq,
+    .alerts_all = lookout_alerts_all,
+    .alert_ack = lookout_plugin_alert_ack,
+    .plugins_load = lookout_plugins_load,
     .charts_count = lookout_charts_count,
 };
 
@@ -115,7 +182,26 @@ extern fn lookout_follow_active(h: *Handle) c_int;
 extern fn lookout_course_up_set(h: *Handle, on: c_int) void;
 extern fn lookout_course_up_active(h: *Handle) c_int;
 extern fn lookout_own_ship(h: *Handle, lon: ?*f64, lat: ?*f64) c_int;
+extern fn lookout_fmt_position(lat: f64, lon: f64, out: ?[*]u8, cap: usize) usize;
+extern fn lookout_fmt_position_compact(lat: f64, lon: f64, out: ?[*]u8, cap: usize) usize;
 extern fn lookout_memory_warning(h: *Handle) void;
+extern fn lookout_boat_value(h: *Handle, path: [*:0]const u8, value: ?*f64, age_s: ?*f64) c_int;
+extern fn lookout_picks_read(h: *Handle, lon: f64, lat: f64) ?*Picks;
+extern fn lookout_picks_free(p: *Picks) void;
+extern fn lookout_picks_all(p: *const Picks, out_n: *usize) List(Feature);
+extern fn lookout_pick_notes(f: *const Feature, out_n: *usize) ?[*]const Text;
+extern fn lookout_pick_rows(f: *const Feature, out_n: *usize) List(Row);
+extern fn lookout_pick_source(f: *const Feature, out_n: *usize) List(Row);
+extern fn lookout_aux_file(h: *Handle, cell: [*:0]const u8, name: [*:0]const u8, bytes: *?[*]const u8, len: *usize, mime: *Text) void;
+// include/lookout-plugins.h
+extern fn lookout_plugins_load(h: *Handle, dir: [*:0]const u8) c_int;
+extern fn lookout_overlay_hit(h: *Handle, x_pt: f32, y_pt: f32, out: *Overlay) c_int;
+extern fn lookout_overlay_info(h: *Handle, id: [*:0]const u8, out: *Overlay) c_int;
+extern fn lookout_alerts_read(h: *Handle) ?*Alerts;
+extern fn lookout_alerts_free(a: *Alerts) void;
+extern fn lookout_alerts_seq(a: *const Alerts) u64;
+extern fn lookout_alerts_all(a: *const Alerts, out_n: *usize) List(Alert);
+extern fn lookout_plugin_alert_ack(h: *Handle, id: u64) c_int;
 // include/lookout-library.h
 extern fn lookout_charts_count(h: *Handle) u32;
 // include/lookout-shell.h

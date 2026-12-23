@@ -75,6 +75,7 @@ const alerts = @import("broker/alerts.zig");
 const budgets = @import("broker/budgets.zig");
 const tables = @import("broker/tables.zig");
 const queue = @import("broker/queue.zig");
+const stack = @import("stack.zig");
 const sockets = @import("broker/sockets.zig");
 const http = @import("broker/http.zig");
 // `ws` names a local in the handle test below, so this one is suffixed.
@@ -1855,7 +1856,7 @@ pub const Broker = struct {
             // Counted before the spawn: `stop` waits on this, and the thread
             // may finish before spawn even returns.
             _ = self.workers.fetchAdd(1, .acq_rel);
-            const th = std.Thread.spawn(.{ .stack_size = resolver_stack_bytes }, resolveMain, .{req}) catch |e| {
+            const th = std.Thread.spawn(.{ .stack_size = stack.size(resolver_stack_bytes) }, resolveMain, .{req}) catch |e| {
                 _ = self.workers.fetchSub(1, .acq_rel);
                 self.alloc.destroy(req);
                 self.say(level_warn, "host", "no thread to resolve a connect: {s}", .{@errorName(e)});
@@ -2272,7 +2273,7 @@ pub const Broker = struct {
         self.mu.unlock();
 
         _ = self.workers.fetchAdd(1, .acq_rel);
-        const th = std.Thread.spawn(.{ .stack_size = worker_stack_bytes }, fetchMain, .{f}) catch |e| {
+        const th = std.Thread.spawn(.{ .stack_size = stack.size(worker_stack_bytes) }, fetchMain, .{f}) catch |e| {
             _ = self.workers.fetchSub(1, .acq_rel);
             self.say(level_warn, self.idOf(plugin), "http_fetch: no thread: {s}", .{@errorName(e)});
             self.retireFetch(f);
@@ -2328,7 +2329,7 @@ pub const Broker = struct {
         self.mu.unlock();
 
         _ = self.workers.fetchAdd(1, .acq_rel);
-        const th = std.Thread.spawn(.{ .stack_size = worker_stack_bytes }, wsMain, .{w}) catch |e| {
+        const th = std.Thread.spawn(.{ .stack_size = stack.size(worker_stack_bytes) }, wsMain, .{w}) catch |e| {
             _ = self.workers.fetchSub(1, .acq_rel);
             self.say(level_warn, self.idOf(plugin), "ws_connect: no thread: {s}", .{@errorName(e)});
             self.retireWs(w);

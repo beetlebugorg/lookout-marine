@@ -1,0 +1,377 @@
+# The hand on the chart, and the cross. The core is a stand-in: these tests say
+# what the core gets. test/core/gestures.tcl says that the place stays under the
+# fingers with the real core.
+
+set root [file dirname [file dirname [file dirname [file normalize [info script]]]]]
+source [file join $root test/drive.tcl]
+source [file join $root test/core.tcl]
+source [file join $root app/app.tcl]
+source [file join $root app/chart/gestures.tcl]
+source [file join $root app/hud/cross.tcl]
+
+# The clock stands still, so the speed of a finger is the same in each run.
+proc chart::Now {} { return $::now }
+
+proc screen {{device phone}} {
+    drive::reset
+    core::clear
+    set ::now 100000
+    set ::follow off
+    set ::place {-76.46633 38.97017}
+    set ::ask {}
+    set ::events {}
+    core::does chart {verb args} {
+        switch $verb {
+            follow { return $::follow }
+            place { set ::ask [lindex $args end] }
+        }
+    }
+    core::does format {verb lon lat args} { return "$lat $lon" }
+    core::does boat {verb} { return $::boat }
+    set ::boat {state live lon -76.4623 lat 38.9624}
+    canvas .chart -width 400 -height 400 -highlightthickness 0 -borderwidth 0
+    ztk::accessible .chart -name Chart
+    pack .chart -fill both -expand 1
+    chart::gestures .chart
+    foreach e {ChartTap ChartMenu ChartMoved} { bind .chart <<$e>> [list lappend ::events $e %x %y %d] }
+    drive::device $device
+}
+
+# `touch` WHAT ID X Y, with 10 ms for each.
+proc touch {args} {
+    foreach {what id x y} $args {
+        incr ::now 10
+        ztk::inject . touch $what $id $x $y
+    }
+    drive::Settle
+}
+proc wait {ms} {
+    incr ::now $ms
+    after $ms { set ::waited 1 }
+    vwait ::waited
+    drive::Settle
+}
+# The calls of the chart that change it, with numbers of two decimals.
+proc moves {{pattern *}} {
+    lmap c [core::calls] {
+        if {[lindex $c 0] ne "chart" || [lindex $c 1] in {follow place} || ![string match $pattern [lindex $c 1]]} continue
+        lmap word [lrange $c 1 end] { short $word }
+    }
+}
+proc short {word} {
+    lmap x $word { expr {[string is double -strict $x] && ![string is integer $x] ? [format %.4g $x] : $x} }
+}
+# The sum of the pans, and of the steps of the zooms.
+proc panned {} {
+    set x 0; set y 0
+    foreach c [core::calls {chart pan *}] { set x [expr {$x + [lindex $c 2]}]; set y [expr {$y + [lindex $c 3]}] }
+    list [expr {round($x)}] [expr {round($y)}]
+}
+proc zoomed {} {
+    set z 0
+    foreach c [core::calls {chart zoom *}] { set z [expr {$z + [lindex $c 2]}] }
+    format %.2f $z
+}
+# The degrees of all turns about the middle of the widget.
+proc turned {} {
+    set d 0
+    set cx [expr {[winfo width .chart] / 2.0}]; set cy [expr {[winfo height .chart] / 2.0}]
+    foreach c [core::calls {chart rotate *}] {
+        lassign [lrange $c 2 end] x0 y0 x1 y1
+        set d [expr {$d + (atan2($y1 - $cy, $x1 - $cx) - atan2($y0 - $cy, $x0 - $cx)) * 180 / acos(-1)}]
+    }
+    expr {round($d)}
+}
+# Two fingers R from X Y that turn from 0 to DEG in steps of 2 degrees.
+proc twist {x y r deg} {
+    touch down 0 [expr {$x - $r}] $y down 1 [expr {$x + $r}] $y
+    for {set d 2} {$d <= $deg} {incr d 2} {
+        set a [expr {$d * acos(-1) / 180}]
+        set dx [expr {$r * cos($a)}]; set dy [expr {$r * sin($a)}]
+        touch move 0 [expr {$x - $dx}] [expr {$y - $dy}] move 1 [expr {$x + $dx}] [expr {$y + $dy}]
+    }
+}
+
+# ---- Drag and glide
+
+test chart.pan-1 {the chart goes as far as the finger} -setup screen -body {
+    touch down 0 100 100 move 0 105 100 move 0 150 130 move 0 180 90
+    list [panned] $::events
+} -result {{80 -10} {ChartMoved 100 100 touch}}
+test chart.pan-2 {the chart goes as far as the mouse, and no finger has part in it} -setup {screen computer} -body {
+    drive::drag Chart 60 40
+    list [panned] [lindex $::events 3]
+} -result {{60 40} mouse}
+test chart.pan-3 {a finger that shakes a little moves nothing} -setup screen -body {
+    touch down 0 100 100 move 0 105 104 move 0 97 100
+    moves
+} -result {}
+test chart.fling-1 {the chart gets the speed of the finger at its lift} -setup screen -body {
+    touch down 0 100 100 move 0 130 100 move 0 160 100 move 0 190 100 up 0 190 100
+    moves fling
+} -result {{fling 2000 0}}
+test chart.fling-2 {a finger that rests before the lift gives no speed} -setup screen -body {
+    touch down 0 100 100 move 0 130 100 move 0 160 100
+    incr ::now 200
+    touch up 0 160 100
+    moves fling
+} -result {}
+test chart.fling-3 {a finger stops the glide, and that touch is no tap} -setup screen -body {
+    touch down 0 100 100 move 0 130 100 move 0 160 100 up 0 160 100
+    set ::events {}
+    touch down 0 200 200 up 0 200 200
+    wait 350
+    list [lindex [moves fling] end] $::events
+} -result {{fling 0 0} {}}
+test chart.fling-4 {after the glide a tap is a tap} -setup screen -body {
+    touch down 0 100 100 move 0 130 100 move 0 160 100 up 0 160 100
+    incr ::now 5000
+    set ::events {}
+    touch down 0 200 200 up 0 200 200
+    wait 350
+    set ::events
+} -result {ChartTap 200 200 touch}
+
+# ---- Taps
+
+test chart.tap-1 {a tap says that it was a finger} -setup screen -body {
+    touch down 0 120 130 move 0 122 131 up 0 122 131
+    wait 350
+    list [moves] $::events
+} -result {{} {ChartTap 120 130 touch}}
+test chart.tap-2 {a click says that it was a mouse} -setup {screen computer} -body {
+    drive::click Chart
+    wait 350
+    list [moves] [lindex $::events 0] [lindex $::events 3]
+} -result {{} ChartTap mouse}
+test chart.tap-3 {a touch that the system takes away is no tap} -setup screen -body {
+    touch down 0 120 130 cancel 0 120 130
+    wait 350
+    set ::events
+} -result {}
+test chart.tap-4 {two taps far from each other are two} -setup screen -body {
+    touch down 0 50 50 up 0 50 50 down 0 250 250 up 0 250 250
+    wait 350
+    list [moves] $::events
+} -result {{} {ChartTap 50 50 touch ChartTap 250 250 touch}}
+test chart.tap-5 {a mouse after a finger is a mouse again} -setup screen -body {
+    touch down 0 50 50 up 0 50 50
+    wait 350
+    set ::events {}
+    ztk::inject . motion 200 200
+    ztk::inject . press 1 200 200
+    ztk::inject . release 1 200 200
+    drive::Settle
+    wait 350
+    set ::events
+} -result {ChartTap 200 200 mouse}
+test chart.double-zoom-1 {a double tap zooms in at its place and opens nothing} -setup screen -body {
+    touch down 0 120 130 up 0 120 130 down 0 124 128 up 0 124 128
+    wait 350
+    list [moves] $::events
+} -result {{{zoom 1 -at {124 128}}} {}}
+test chart.double-zoom-2 {a double click does the same} -setup {screen computer} -body {
+    foreach i {1 2} { ztk::inject . motion 90 80; ztk::inject . press 1 90 80; ztk::inject . release 1 90 80 }
+    drive::Settle
+    wait 350
+    list [moves] $::events
+} -result {{{zoom 1 -at {90 80}}} {}}
+test chart.double-zoom-3 {the third tap is a new one} -setup screen -body {
+    foreach i {1 2 3} { touch down 0 120 130 up 0 120 130 }
+    wait 350
+    list [moves] $::events
+} -result {{{zoom 1 -at {120 130}}} {ChartTap 120 130 touch}}
+test chart.two-finger-tap-1 {a tap with two fingers zooms out} -setup screen -body {
+    touch down 0 100 200 down 1 200 200 up 0 100 200 up 1 201 200
+    wait 350
+    list [moves] $::events
+} -result {{{zoom -1 -at {150 200}}} {}}
+test chart.two-finger-tap-2 {two fingers that rest do nothing} -setup screen -body {
+    touch down 0 100 200 down 1 200 200
+    incr ::now 400
+    touch up 0 100 200 up 1 200 200
+    moves
+} -result {}
+test chart.two-finger-tap-3 {three fingers do nothing} -setup screen -body {
+    touch down 0 100 200 down 1 200 200 down 2 150 100 up 0 100 200 up 1 200 200 up 2 150 100
+    wait 350
+    list [moves] $::events
+} -result {{} {}}
+test menu.open-1 {a long press, and the chart stays when the finger moves after it} -setup screen -body {
+    touch down 0 120 130
+    wait 600
+    touch move 0 160 160 up 0 160 160
+    wait 350
+    list [moves] $::events
+} -result {{} {ChartMenu 120 130 touch}}
+test menu.open-2 {the right button} -setup {screen computer} -body {
+    ztk::inject . motion 90 80
+    ztk::inject . press 3 90 80
+    ztk::inject . release 3 90 80
+    drive::Settle
+    set ::events
+} -result {ChartMenu 90 80 mouse}
+
+# ---- Two fingers
+
+test chart.pinch-zoom-1 {twice the distance is one level, at the middle, with no turn} -setup screen -body {
+    touch down 0 160 200 down 1 200 200
+    foreach d {25 30 35 40} { touch move 0 [expr {180 - $d}] 200 move 1 [expr {180 + $d}] 200 }
+    list [zoomed] [panned] [turned] [lrange [lindex [moves zoom] end] 2 end] $::events
+} -result {1.00 {0 0} 0 {-at {180 200} -ease 0} {ChartMoved 180 200 touch}}
+test chart.pinch-zoom-2 {two fingers that move together move the chart} -setup screen -body {
+    touch down 0 100 200 down 1 200 200
+    foreach d {10 20 30} { touch move 0 [expr {100 + $d}] 200 move 1 [expr {200 + $d}] 200 }
+    list [zoomed] [panned]
+} -result {0.00 {30 0}}
+test chart.pinch-zoom-3 {the chart that follows the boat keeps following} -setup screen -body {
+    set ::follow on
+    touch down 0 100 200 down 1 200 200
+    foreach d {10 20 30} { touch move 0 [expr {100 - $d}] 200 }
+    list [expr {[zoomed] > 0.3}] [moves pan]
+} -result {1 {}}
+test chart.pinch-zoom-4 {the last finger must move again before it drags} -setup screen -body {
+    touch down 0 100 200 down 1 200 200 move 1 300 200 up 0 100 200
+    core::clear
+    screen_answers
+    touch move 1 304 203 up 1 304 203
+    wait 350
+    list [moves] [lsearch -all -inline $::events ChartTap]
+} -result {{} {}} -setup {
+    screen
+    proc screen_answers {} { core::does chart {verb args} { if {$verb eq "follow"} { return off } } }
+}
+test chart.pinch-zoom-5 {a touchpad zooms at the pointer} -setup {screen computer} -body {
+    foreach {e d} {Began 1.0 Moved 1.5 Moved 2.0 Ended 2.0} { event generate .chart <<Pinch$e>> -x 70 -y 60 -data $d }
+    drive::Settle
+    list [zoomed] [lrange [lindex [moves] end] 2 end]
+} -result {1.00 {-at {70 60} -ease 0}}
+test chart.twist-1 {10 degrees turn nothing} -setup screen -body {
+    twist 200 300 100 10
+    list [turned] [moves]
+} -result {0 {}}
+test chart.twist-2 {40 degrees turn the chart by what is past the first 18} -setup screen -body {
+    twist 200 300 100 40
+    list [turned] [zoomed]
+} -result {22 0.00}
+test chart.twist-3 {the other direction} -setup screen -body {
+    touch down 0 100 300 down 1 300 300
+    foreach d {4 8 12 16 20 24 28 32} {
+        set a [expr {$d * acos(-1) / 180}]
+        touch move 1 [expr {100 + 200 * cos($a)}] [expr {300 - 200 * sin($a)}]
+    }
+    turned
+} -result -14
+test chart.twist-4 {a gesture that zoomed first never turns} -setup screen -body {
+    touch down 0 100 300 down 1 200 300 move 1 240 300
+    foreach d {10 20 30 40} {
+        set a [expr {$d * acos(-1) / 180}]
+        touch move 1 [expr {100 + 140 * cos($a)}] [expr {300 + 140 * sin($a)}]
+    }
+    turned
+} -result 0
+test chart.rotate-drag-1 {Shift and a drag turn the chart, and pan nothing} -setup {screen computer} -body {
+    ztk::inject . motion 500 100
+    ztk::inject . press 1 500 100 -state 1
+    ztk::inject . motion 550 150 -state 257
+    ztk::inject . release 1 550 150 -state 257
+    drive::Settle
+    moves
+} -result {{rotate 500 100 550 150}}
+test chart.wheel-zoom-1 {one step of the wheel zooms at the pointer} -setup {screen computer} -body {
+    ztk::inject . wheel 70 60 120
+    drive::Settle
+    moves
+} -result {{zoom 0.25 -at {70 60}}}
+
+# ---- The cross
+
+proc answer {status value} { set ask $::ask; set ::ask {}; {*}$ask $status $value; drive::Settle }
+proc cross {} {
+    if {![winfo ismapped .chart.crossline1]} { return "" }
+    if {![winfo ismapped .chart.crosscard]} { return cross }
+    .chart.crosscard.text cget -text
+}
+proc crossscreen {args} {
+    screen {*}$args
+    hud::cross .chart -top 26 -bottom 210
+    drive::Settle
+}
+proc fingermoves {} { touch down 0 100 100 move 0 130 100; incr ::now 500; touch up 0 130 100 }
+
+test hud.cross-1 {no cross before a finger moved the chart} -setup crossscreen -body {
+    set a [cross]
+    fingermoves
+    set b [cross]
+    answer ok $::place
+    list $a $b [cross]
+} -result [list {} cross "38.97017 -76.46633\n0.50 nm from the boat, 338°"]
+test hud.cross-2 {it asks for the place in the middle of the free part} -setup crossscreen -body {
+    fingermoves
+    lindex [core::calls {chart place *}] 0
+} -result {chart place 195 330 -command hud::Answer}
+test hud.cross-3 {it goes when the chart follows the boat} -setup crossscreen -body {
+    fingermoves
+    answer ok $::place
+    set ::follow on
+    event generate . <<LookoutFollow>>
+    drive::Settle
+    cross
+} -result {}
+test hud.cross-4 {no distance with no live boat} -setup crossscreen -body {
+    fingermoves
+    set ::boat {state lost}
+    answer ok $::place
+    set a [cross]
+    set ::boat {state none}
+    event generate . <<LookoutBoat>>
+    drive::Settle
+    list $a [cross]
+} -result {{38.97017 -76.46633} {38.97017 -76.46633}}
+test hud.cross-5 {a mouse shows no cross} -setup {crossscreen computer} -body {
+    drive::drag Chart 60 40
+    cross
+} -result {}
+test hud.cross-6 {one question at a time, and one more when the chart moved after it} -setup crossscreen -body {
+    fingermoves
+    foreach i {1 2 3} { event generate . <<LookoutView>> }
+    drive::Settle
+    set a [llength [core::calls {chart place *}]]
+    answer ok $::place
+    set b [llength [core::calls {chart place *}]]
+    answer ok $::place
+    list $a $b [llength [core::calls {chart place *}]]
+} -result {1 2 2}
+test hud.cross-7 {a chart that closed has no position} -setup crossscreen -body {
+    fingermoves
+    answer ok $::place
+    event generate . <<LookoutView>>
+    drive::Settle
+    answer error "no chart"
+    cross
+} -result cross
+test hud.cross-8 {a finger on the cross and on its card moves the chart} -setup crossscreen -body {
+    fingermoves
+    answer ok $::place
+    set a [panned]
+    touch down 0 195 385 move 0 195 345; incr ::now 500; touch up 0 195 345
+    set b [panned]
+    touch down 0 182 330 move 0 222 330
+    list $a $b [panned]
+} -result {{30 0} {30 -40} {70 -40}}
+test hud.cross-9 {the distance and the direction} -setup crossscreen -body {
+    set out {}
+    foreach place {{0 0 0 1} {0 0 1 0} {-76 39 -76 38.9} {179.9 0 -179.9 0} {5 5 5 5} {0 60 -10 60}} {
+        lassign [hud::Range {*}$place] m d
+        lappend out "[hud::Miles $m] [expr {round($d) % 360}]"
+    }
+    set out
+} -result {{60.0 nm 0} {60.0 nm 90} {6.00 nm 180} {12.0 nm 90} {0.00 nm 0} {300 nm 274}}
+test hud.cross-10 {the cross of a chart that is gone takes no events} -setup crossscreen -body {
+    fingermoves
+    destroy .chart
+    event generate . <<LookoutView>>
+    event generate . <<LookoutBoat>>
+    drive::Settle
+    llength [core::calls {boat *}]
+} -result 0

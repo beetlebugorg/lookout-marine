@@ -6,8 +6,10 @@
 //! waits for the graphics card.
 
 const std = @import("std");
+const ztcl = @import("ztcl");
 const c = @import("c.zig");
 const Event = @import("answer.zig").Event;
+const Data = @import("answer.zig").Data;
 
 /// `follow` and `courseup`: off, on, or on and waiting for a position.
 pub const Mode = enum { off, on, waiting };
@@ -18,6 +20,12 @@ pub const Fix = enum { none, lost, live };
 pub const max_pins = 64;
 /// A place that a screen follows, in points of the chart widget.
 pub const Pin = struct { id: u32 = 0, x: f32 = 0, y: f32 = 0 };
+
+/// The paths of `boat value` that the chart thread reads after each frame.
+pub const max_values = 32;
+/// A number of the boat. `at` is the time of its last word, on the clock of the
+/// chart thread in milliseconds, so its age grows with no new frame.
+pub const Reading = struct { fix: Fix = .none, value: ?f64 = null, at: ?i64 = null };
 
 pub const State = struct {
     /// `opening` and `failed` tell of the last `open`. A chart that was there
@@ -37,6 +45,7 @@ pub const State = struct {
     fix: Fix = .none,
     lon: f64 = 0,
     lat: f64 = 0,
+    values: [max_values]Reading = @splat(.{}),
 
     /// The events for the parts that are different in `b`.
     pub fn changes(a: *const State, b: *const State) Event.Set {
@@ -47,6 +56,10 @@ pub const State = struct {
         s.LookoutChart = a.status != b.status or a.ready != b.ready or a.building != b.building or
             !std.mem.eql(u8, a.reasonText(), b.reasonText());
         s.LookoutBoat = a.fix != b.fix or a.lon != b.lon or a.lat != b.lat;
+        // A word that says the same again is no event: only its age changed.
+        for (a.values, b.values) |x, y| {
+            if (x.fix != y.fix or x.value != y.value) s.LookoutBoat = true;
+        }
         return s;
     }
 
@@ -60,6 +73,39 @@ pub const State = struct {
         while (n > 0 and n < text.len and text[n] & 0xc0 == 0x80) n -= 1;
         @memcpy(s.reason[0..n], text[0..n]);
         s.reason_len = @intCast(n);
+    }
+};
+
+/// The alerts of the plugins, as the value of `alert list`. An alarm must not
+/// wait for a question, so the chart thread puts each change here.
+pub const Alerts = struct {
+    gpa: std.mem.Allocator,
+    io: std.Io,
+    lock: std.Io.Mutex = .init,
+    arena: std.heap.ArenaAllocator.State = .{},
+    list: []const Data = &.{},
+
+    /// Takes `arena`, which has `list`.
+    pub fn put(s: *Alerts, arena: std.heap.ArenaAllocator, list: []const Data) void {
+        var old: std.heap.ArenaAllocator = undefined;
+        {
+            s.lock.lockUncancelable(s.io);
+            defer s.lock.unlock(s.io);
+            old = s.arena.promote(s.gpa);
+            s.arena = arena.state;
+            s.list = list;
+        }
+        old.deinit();
+    }
+
+    pub fn value(s: *Alerts, it: *ztcl.Interp) ztcl.Error!ztcl.Value {
+        s.lock.lockUncancelable(s.io);
+        defer s.lock.unlock(s.io);
+        return (Data{ .list = s.list }).value(it);
+    }
+
+    pub fn deinit(s: *Alerts) void {
+        s.put(.init(s.gpa), &.{});
     }
 };
 

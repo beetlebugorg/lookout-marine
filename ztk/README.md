@@ -109,16 +109,23 @@ In both ways the chart is one widget, `lookout::view PATH`. Buttons and panels a
 
 `go` and `fit` turn `follow` off, as a pan does. Otherwise the next frame takes the chart back to the boat. A `pin` has a name of 64 bytes at most, and there are 64 pins at most.
 
+`open` starts with an overview at zoom 5. A person who opened one chart wants to see it, so the screen calls `fit` after it.
+
 With no charts, `open {}` shows the coastline of the world. So a chart handle is always there after the start, and no screen needs a case for "no chart".
 
 **`lookout::pick`**, what is at a place
 
 | Command | Kind | Core |
 |---|---|---|
-| `at LON LAT` gives the list of objects, best first, with title, rows, notes, source, and raw text | Q | `lookout_picks_read` `lookout_picks_all` `lookout_pick_rows` `lookout_pick_notes` `lookout_pick_source` |
-| `file CELL NAME` gives `type bytes` | Q | `lookout_aux_file` |
-| `symbol X Y` gives the vessel or symbol of a plugin there, with its id, place, and rows | Q | `lookout_overlay_hit` `lookout_overlay_at` |
-| `symbol -id ID` gives the same for one that a card shows | Q | `lookout_overlay_info` |
+| `at LON LAT` gives the list of objects, best first | Q | `lookout_picks_read` `lookout_picks_all` `lookout_pick_rows` `lookout_pick_notes` `lookout_pick_source` |
+| `file CELL NAME` gives `TYPE BYTES`, or an error when the chart has no such file | Q | `lookout_aux_file` |
+| `symbol X Y` gives the vessel or symbol of a plugin near a point, or nothing | Q | `lookout_overlay_hit` |
+| `symbol -id ID` gives the same for one that a card shows, or nothing when it is gone | Q | `lookout_overlay_info` |
+
+- An object is a dict: `title`, `subtitle`, `chip`, `class`, `cell`, `empty`, `notes`, `rows`, `source`, `footnote`, and `raw`. `empty` says why there is nothing to read: `attributes` or `source`, or it is empty.
+- A row is a dict: `label`, `value`, `depth`, and `file`, which is `text`, `picture`, or empty.
+- A symbol is a dict: `id`, `lon`, `lat`, `title`, and `rows`, a list of `{KEY VALUE}`.
+- A tap asks for a symbol first, and for the objects only when there is none.
 
 **`lookout::marker`**: `list`, `at X Y`, `add LON LAT`, `rename ID NAME`, `remove ID`. All are questions, because each answer needs the chart. Core: `lookout_marker_count` `lookout_marker_get` `lookout_marker_at` `lookout_marker_add` `lookout_marker_rename` `lookout_marker_remove`.
 
@@ -156,13 +163,17 @@ There are no commands that toggle. A toggle reads the value and sets the other o
 
 **`lookout::table`**, the tables of the plugins, such as the list of vessels: `list`, `open ID KEY BOOL`, `rows ID KEY`. Core: `lookout_tables_read` `lookout_tables_all` `lookout_plugin_table_open` `lookout_table_rows_read` `lookout_table_rows_all`.
 
-**`lookout::alert`**: `list` is state, because an alarm may not wait for a question. `ack ID` is an action. Core: `lookout_alerts_read` `lookout_alerts_all` `lookout_plugin_alert_ack`.
+**`lookout::alert`**: `list` is state, because an alarm may not wait for a question. `ack ID` is an action. An alert is a dict: `id`, `severity` (`notice`, `warning`, `alarm`), `title`, `body`, `plugin`, `raised` in seconds since 1970, and `acknowledged`. The order is of the core: the first one is the most urgent. An alert stays in the list after `ack`, until the danger is over. Core: `lookout_alerts_read` `lookout_alerts_all` `lookout_plugin_alert_ack`.
 
-**`lookout::boat`**, the numbers of own ship: `position` gives `state live lon L lat L`, `state lost`, or `state none`. `value PATH ...` gives for each path `value V age SECONDS state live`, or only its state. Core: `lookout_own_ship`, `lookout_boat_value`.
+**`lookout::boat`**, the numbers of own ship. Both verbs are state. Core: `lookout_own_ship`, `lookout_boat_value`.
+
+- `position` gives `state live lon L lat L`, `state lost`, or `state none`.
+- `value PATH ...` gives a list with one dict for each path: `value V age SECONDS state live`, or `state none`. A lost number keeps its old value: show it as old. The first ask of a path says `none`, and `<<LookoutBoat>>` comes when it is there. Up to 32 paths.
+- The paths of the first screen: `navigation.speedOverGround` in m/s, `navigation.courseOverGroundTrue` in degrees, `environment.depth.belowTransducer` in metres.
 
 **`lookout::setup`**, the first start: `state`, `act ACTION ?ARGUMENT?`. Core: `lookout_setup_new` `lookout_setup_note` `lookout_setup_act` `lookout_setup_read`.
 
-**`lookout::format`** and **`lookout::parse`**, text for a person and back: `position`, `scale`, `depth`, `count`, `bytes`, `duration`, `band`. Core: `lookout_fmt_position` `lookout_fmt_scale` `lookout_fmt_depth` `lookout_fmt_count` `lookout_fmt_bytes` `lookout_fmt_duration` `lookout_band_name` `lookout_parse_position` `lookout_parse_scale`.
+**`lookout::format`** and **`lookout::parse`**, text for a person and back: `position LON LAT ?-short BOOL?`, `scale`, `depth`, `count`, `bytes`, `duration`, `band`. Core: `lookout_fmt_position` `lookout_fmt_position_compact` `lookout_fmt_scale` `lookout_fmt_depth` `lookout_fmt_count` `lookout_fmt_bytes` `lookout_fmt_duration` `lookout_band_name` `lookout_parse_position` `lookout_parse_scale`.
 
 **`lookout::about`**: `version`, `licenses`. Core: `lookout_licenses_read` `lookout_licenses_app` `lookout_licenses_all`.
 
@@ -195,7 +206,9 @@ An event says "this changed, read it again". It has no data. Events of the same 
 
 The bindings of the chart widget are in Tcl, in `app/chart/gestures.tcl`, and call `lookout::chart pan`, `zoom`, and `rotate`. One call for each move of a finger is small work, and Tess can test each gesture with no core.
 
-The widget gives three events for the screens, each with `%x %y`, and `%d` as `touch` or `mouse`: `<<ChartTap>>`, `<<ChartMenu>>`, and `<<ChartHover>>`. So the rule of Jeremy is one line in one place: a tap of a finger on open water opens the report, and a click of a mouse does not.
+The widget gives four events for the screens, each with `%x %y`, and `%d` as `touch` or `mouse`: `<<ChartTap>>`, `<<ChartMenu>>`, `<<ChartHover>>`, and `<<ChartMoved>>` when a hand starts to move the chart. So the rule of Jeremy is one line in one place: a tap of a finger on open water opens the report, and a click of a mouse does not.
+
+`chart::gestures CHART` gives the bindings to the chart widget. `chart::over WIDGET` lets the fingers through a widget that is above the chart, such as the cross. `hud::cross CHART -top N -bottom N` makes the cross in the middle of the part that no panel covers.
 
 ## Folders
 
@@ -242,11 +255,11 @@ Two functions, each with tests in `src/`. They change nothing for the old apps.
 ## What ztk needs
 
 1. **A program with own commands on each system.** The web build of ztk takes a module of the app (`webWasm` with `extensions` in `build.zig`). The programs of the desktop, Android, and iOS have no such place. It must be there before the app starts on a phone.
-2. **The angle of a twist.** `<<PinchMoved>>` gives the middle and the distance of two fingers, and no angle (`src/gesture.zig`). `chart.twist` needs it.
+2. **Fingers on X11.** ztk gets them there as a mouse. So a tap opens no report, a pinch does nothing, and the cross does not show. On Wayland, Windows, and the phones each finger has its own events, and `app/chart/gestures.tcl` gets the angle of a twist from them.
 3. **The surface of the chart,** by the result of step 2.
 4. **The place of an open menu.** `winfo` gives 0 0 1 1 for it (found by Tess).
 
-I take 1 and 2. **Open:** which HTTPS client the network thread uses. It must read the certificates of each system, Android and iOS too. The search for servers on the network of the boat can use the DNS-SD code of ztcl.
+I take 1. **Open:** which HTTPS client the network thread uses. It must read the certificates of each system, Android and iOS too. The search for servers on the network of the boat can use the DNS-SD code of ztcl.
 
 ## Build it and add an area
 
@@ -256,6 +269,7 @@ zig build lib plugins -Doptimize=ReleaseFast -Dplugins=true   # Zig 0.16, in the
 cd ztk
 zig build test                              # Zig 0.17, about 20 s, no core and no GPU
 zig build -Doptimize=debug                  # the program zig-out/bin/lookout
+ztk test                                    # the screens, with a stand-in for the core
 ZTK_HEADLESS=1 zig-out/bin/lookout test/core/chart.tcl    # the commands with the real core
 ```
 
@@ -267,6 +281,12 @@ The program needs Vulkan (Mesa's software driver is enough), libpng, libwebp, an
 2. Write `src/areas/AREA.zig` as `areas/chart.zig`: the verbs above, the jobs below.
 3. Give the new area to the interpreter in `main.zig`, one line.
 4. Write its tests with a stand-in for the core, as in `src/chart_test.zig`, and name the file in the `test` block of `chart.zig`. Add a script to `test/core/` for the real core: it found an answer that ran in the wrong frame, which the stand-in did not.
+
+The other tests with the real core: `ZTK_HEADLESS=1 zig-out/bin/lookout test/core/pick.tcl CHART`, and `test/core/boat.py zig-out/bin/lookout test/core/boat.tcl`, a simulated boat with a vessel on a collision course.
+
+`lookout ?SCRIPT.tcl? ?ARGUMENT ...?` runs a script, and with none `app/main.tcl` beside the program. The build puts the folder `app` there. A script reads the other files with `source [file join [file dirname [info script]] NAME.tcl]`, and a style with `open`, `read`, and `ztk::style add`. The file commands use the real paths, as in wish.
+
+The app loads the plugins from the folder `plugins` beside the program. The build puts them there, and a package must have them there too. `LOOKOUT_NMEA=HOST:PORT` gives the boat a source, until there is a screen for it.
 
 An error has the code `LOOKOUT AREA REASON`, such as `LOOKOUT chart NUMBER`. `command.zig` has the list of the reasons.
 

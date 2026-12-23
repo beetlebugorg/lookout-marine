@@ -74,6 +74,7 @@ pub const wasm = @import("wasm.zig");
 pub const store = @import("store.zig");
 pub const aisstore = @import("aisstore.zig");
 pub const broker = @import("broker.zig");
+const stack = @import("stack.zig");
 pub const webio = @import("webio.zig");
 
 const manifest_mod = @import("host/manifest.zig");
@@ -1667,7 +1668,7 @@ pub const Host = struct {
         const e = self.entries.items[index];
         e.stopping.store(false, .release);
         e.thread = std.Thread.spawn(
-            .{ .stack_size = dispatch_stack_bytes },
+            .{ .stack_size = stack.size(dispatch_stack_bytes) },
             dispatchMain,
             .{ self, index },
         ) catch |err| {

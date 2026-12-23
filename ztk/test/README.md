@@ -3,6 +3,7 @@
 A test starts the window of the app with no screen and uses it as a person does. It needs only the program `ztk` (1.0.0-beta.28 or newer): no GPU, no chart, and no display.
 
 ```sh
+cd ztk && ztk test                                           # the screens of the app
 cd ztk/test && ztk test                                      # the driver itself
 ztk --headless --allow file,channels features.tcl -count     # how many features have a test
 ```
@@ -13,6 +14,8 @@ ztk --headless --allow file,channels features.tcl -count     # how many features
 | `core.tcl` | A stand-in for the commands `lookout::` of the core. |
 | `features.tcl` | Fails when a line of `ztk/features.md` has no test. |
 | `by-hand.txt` | The lines that a test with no screen cannot prove, each with its reason. |
+| `app/` | The tests of the screens. `ztk/ztcl.project` names the files that they use. |
+| `core/` | Scripts for the program `lookout` with the real core. |
 | `driver/` | The tests of these files. |
 
 ## A test

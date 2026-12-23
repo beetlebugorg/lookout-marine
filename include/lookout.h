@@ -223,7 +223,8 @@ typedef enum {
  * asked for permission (phones and tablets). */
 int lookout_own_ship(lookout *h, double *lon, double *lat);
 
-/* One number of the boat, by its Signal K path, in SI units: for example
+/* One number of the boat, by its Signal K path: metres, metres per second,
+ * kelvin, pascals, and degrees for an angle, not radians. For example
  * navigation.speedOverGround, navigation.courseOverGroundTrue,
  * environment.depth.belowTransducer.
  *

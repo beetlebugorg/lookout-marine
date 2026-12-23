@@ -1,0 +1,9 @@
+format 1
+kind app
+name lookout
+version 0.1.0
+tcl 9.1
+main app/app.tcl
+files {app/chart/gestures.tcl app/hud/cross.tcl test/drive.tcl test/core.tcl}
+tests test/app
+allow {event clock}
