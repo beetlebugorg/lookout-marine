@@ -103,9 +103,12 @@ proc hud::Resized {} {
 proc hud::Show {} {
     variable hand
     variable shown
+    variable at
     set want [expr {$hand && [::lookout::chart follow] eq "off"}]
     if {$want == $shown} return
     set shown $want
+    # The old position must not show when the cross comes back.
+    set at {}
     Layout
     Ask
 }

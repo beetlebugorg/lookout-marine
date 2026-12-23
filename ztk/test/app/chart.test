@@ -132,6 +132,19 @@ test chart.fling-4 {after the glide a tap is a tap} -setup screen -body {
     set ::events
 } -result {ChartTap 200 200 touch}
 
+test chart.pan-4 {a palm on the glass does not stop the drag, and does not zoom} -setup screen -body {
+    touch down 0 100 100 move 0 140 100 down 1 300 380 up 1 300 380 move 0 200 100
+    list [panned] [moves zoom]
+} -result {{100 0} {}}
+test chart.pan-5 {a finger that lifts just after a palm came does not zoom} -setup screen -body {
+    touch down 0 100 100 move 0 140 100 down 1 300 380 up 0 140 100 up 1 300 380
+    moves zoom
+} -result {}
+test chart.pan-6 {the second finger can go on after the first} -setup screen -body {
+    touch down 0 100 100 down 1 200 200 up 0 100 100 move 1 230 200
+    list [panned] [moves zoom]
+} -result {{30 0} {}}
+
 # ---- Taps
 
 test chart.tap-1 {a tap says that it was a finger} -setup screen -body {
@@ -342,6 +355,14 @@ test hud.cross-6 {one question at a time, and one more when the chart moved afte
     answer ok $::place
     list $a $b [llength [core::calls {chart place *}]]
 } -result {1 2 2}
+test hud.cross-11 {a cross that comes back does not show the old position} -setup crossscreen -body {
+    fingermoves
+    answer ok $::place
+    set out {}
+    foreach f {on off} { set ::follow $f; event generate . <<LookoutFollow>>; drive::Settle; lappend out [cross] }
+    answer ok {-76 38}
+    lappend out [lindex [split [cross] \n] 0]
+} -result {{} cross {38 -76}}
 test hud.cross-7 {a chart that closed has no position} -setup crossscreen -body {
     fingermoves
     answer ok $::place
