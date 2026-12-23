@@ -1007,6 +1007,22 @@ pub const Host = struct {
         return drew;
     }
 
+    /// `renderPresent` into memory: draws the prepared frame offscreen and
+    /// copies its RGBA rows to `dst`. False when the frame did not draw or
+    /// has more bytes than `dst`.
+    pub fn renderPixels(self: *Host, u: Uniforms, dst: []u8) bool {
+        self.gpu_mu.lock();
+        defer self.gpu_mu.unlock();
+        const g = if (self.g) |*g| g else return false;
+        const t0 = clock.ticksUs();
+        const px = g.renderOffscreen(self.alloc, u) catch return false;
+        defer self.alloc.free(px);
+        self.prof_present_us = clock.ticksUs() - t0;
+        if (px.len > dst.len) return false;
+        @memcpy(dst[0..px.len], px);
+        return true;
+    }
+
     /// Render offscreen. The caller owns the returned pixels.
     ///
     /// Under gpu_mu from the atlas sync on: this can arrive on the input

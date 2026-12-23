@@ -359,6 +359,11 @@ int lookout_s52_color(const char *token, uint32_t scheme, float out[4]);
 /* ---- build + render ---------------------------------------------------- */
 int lookout_build(lookout *h);                 /* force (re)tessellation */
 int lookout_render(lookout *h);                /* one window frame (1=drawn, 0=headless) */
+/* One live frame as RGBA rows from the top, for a host that draws the chart as
+ * a picture in a scene of its own (LOOKOUT_NATIVE_NONE). dst has width x height
+ * x 4 bytes, in PIXELS. Returns 1 when it wrote a frame, 0 when there was none,
+ * -1 on an error. Unlike lookout_snapshot_rgba it never waits for a build. */
+int lookout_render_rgba(lookout *h, uint8_t *dst, size_t dst_len);
 /* 1 if a redraw is needed (view/state changed, a build is filling in, or the
  * view left coverage). When 0 the chart is static — block on events, no CPU.
  * Render on demand: call lookout_render only when this returns 1. */
