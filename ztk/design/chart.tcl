@@ -1,5 +1,6 @@
 # The chart screen of Lookout Marine as a design, from widgets of ztk.
 #   DEVICE phone|moved|tablet|computer   PALETTE day|night   ALARM 0|1   OUT file.png
+#   PANEL settings|depths|charts|vessel|object, or nothing: see panels.tcl
 #   OLD 0|1|2: the depth is new, 3 minutes old, or too old to show
 set dev $env(DEVICE); set pal $env(PALETTE); set alarm $env(ALARM); set old [expr {[info exists env(OLD)] ? $env(OLD) : 0}]; set here $env(HERE)
 array set D [dict get {
@@ -86,7 +87,7 @@ proc ship {x y deg color v name {side w} {danger 0}} {
         .c create text $tx $y -text $name -anchor $side -font {Inter 13 bold} -fill $color
     }
 }
-ship {*}[at -136 -232] 150 [expr {$alarm ? $K(bad) : $K(ais)}] [expr {$small ? 60 : 86}] [expr {$dev eq "moved" ? "" : "Thunder Bay"}] [expr {$small ? "w" : "e"}] $alarm
+ship {*}[at -136 -232] 180 [expr {$alarm ? $K(bad) : $K(ais)}] [expr {$small ? 60 : 86}] [expr {$dev eq "moved" ? "" : "Thunder Bay"}] [expr {$small ? "w" : "e"}] $alarm
 ship {*}[at 150 -90] 262 $K(ais) 40 [expr {$small ? "" : "Osprey"}] w
 ship {*}[at -300 -330] 20 $K(ais) 0 [expr {$small ? "" : "Harbor Queen"}] e
 if {!$small} {ship {*}[at 330 60] 205 $K(ais) 62 "Bay Runner" w}
@@ -219,6 +220,7 @@ if {$alarm} {
     }
 }
 if {$small} {.c create text 34 28 -text 9:41 -anchor w -font {Inter 16 bold} -fill $K(boat)}
+if {[info exists env(PANEL)] && $env(PANEL) ne ""} {source [file join [file dirname [file normalize [info script]]] panels.tcl]}
 update; update
 set f [open $env(OUT) wb]; puts -nonewline $f [binary decode base64 [ztk::snapshot .]]; close $f
 exit
