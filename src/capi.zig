@@ -367,6 +367,14 @@ export fn lookout_render(h: ?*lookout) c_int {
     const ok = l.render() catch return -1;
     return if (ok) 1 else 0;
 }
+/// One live frame into the caller's memory. See lookout.h.
+export fn lookout_render_rgba(h: ?*lookout, dst: ?[*]u8, dst_len: usize) c_int {
+    const d = dst orelse return -1;
+    const l = locked(h);
+    defer l.apiUnlock();
+    const ok = l.renderRgba(d[0..dst_len]) catch return -1;
+    return if (ok) 1 else 0;
+}
 /// 1 if a redraw is needed (view/state changed, a build is filling in, or the
 /// view left coverage). When 0 the chart is static — your loop can block on
 /// events and use no CPU. Call lookout_render only when this is 1.
