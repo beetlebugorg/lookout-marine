@@ -11,7 +11,9 @@
 //! `bench` moves the chart a few points for each frame, waits for the draw of
 //! the window, and prints the times. `ZTK_HEADLESS=1` runs it with no display.
 //! `LOOKOUT_VIEW=LON,LAT,ZOOM` sets the first view,
-//! and `LOOKOUT_SIZE=WIDTHxHEIGHT` the size of the window.
+//! and `LOOKOUT_SIZE=WIDTHxHEIGHT` the size of the window. The core draws
+//! into textures that ztk shows, and `LOOKOUT_COPY=1` copies the pixels
+//! instead, to compare the two.
 
 const std = @import("std");
 const ztk = @import("ztk");
@@ -28,7 +30,7 @@ pub fn main(init: std.process.Init) !void {
         return;
     }
     if (args.len < 2) {
-        std.debug.print("usage: lookout-chart CHART.pmtiles ?bench FRAMES ?SHOT.png??\n", .{});
+        std.debug.print("usage: lookout-chart CHART.pmtiles ?check | bench FRAMES ?SHOT.png??\n", .{});
         std.process.exit(2);
     }
     chart.chart_path = args[1];
@@ -38,6 +40,8 @@ pub fn main(init: std.process.Init) !void {
         inline for (.{ "lon", "lat", "zoom" }) |f| @field(v, f) = try std.fmt.parseFloat(f64, it.next() orelse return error.BadView);
         chart.first_view = v;
     }
+    if (args.len == 3 and std.mem.eql(u8, args[2], "check")) return @import("check.zig").run(init.gpa, init.io);
+    if (init.environ_map.get("LOOKOUT_COPY") != null) chart.share = false;
     var ui: ztk.Ui = undefined;
     try ui.init(init.gpa, .{ .io = init.io, .environ_map = init.environ_map });
     defer ui.deinit();
@@ -140,7 +144,13 @@ fn bench(ui: *ztk.Ui, gpa: std.mem.Allocator, n: usize, shot: ?[]const u8) !void
         c.lookout_pan_logical(d.h.?, if (back) 4 else -4, if (back) 2 else -2);
         const t0 = chart.nowUs();
         const before = d.stats.core_us;
-        _ = chart.tick(w);
+        // A shared texture can still be with ztk: then the next tick draws.
+        const have = d.stats.frames;
+        while (d.stats.frames == have and chart.nowUs() - t0 < 100_000) {
+            const next = chart.tick(w) orelse break;
+            if (d.stats.frames != have) break;
+            ui.io.?.sleep(.fromMicroseconds(@min(next, 200)), .awake) catch {};
+        }
         try ui.update();
         a.* = chart.nowUs() - t0;
         k.* = d.stats.core_us - before;
@@ -155,6 +165,7 @@ fn bench(ui: *ztk.Ui, gpa: std.mem.Allocator, n: usize, shot: ?[]const u8) !void
             return @as(f64, @floatFromInt(s[@min(s.len - 1, s.len * p / 100)])) / 1000;
         }
     }.at;
+    std.debug.print("{s}\n", .{if (chart.share) "shared textures, no copy" else "a copy of the pixels of each frame"});
     std.debug.print("{d}x{d} px, {d} of {d} frames of the core, {d:.1} fps\n", .{ d.w, d.ht, d.stats.frames - frames0, n, @as(f64, @floatFromInt(n)) * 1e6 / @as(f64, @floatFromInt(total)) });
     std.debug.print("one frame median {d:.2} ms, p95 {d:.2} ms\n", .{ at(all, 50), at(all, 95) });
     std.debug.print("  the core median {d:.2} ms, p95 {d:.2} ms\n", .{ at(core, 50), at(core, 95) });
