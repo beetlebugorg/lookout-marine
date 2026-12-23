@@ -1,0 +1,9 @@
+format 1
+kind app
+name lookout-test-driver
+version 0.1.0
+tcl 9.1
+main sample.tcl
+files {drive.tcl core.tcl features.tcl}
+tests driver
+allow {event clock}

@@ -1,0 +1,137 @@
+# The tests of the driver itself. Half of them show that it fails when a person
+# would: a driver that always says yes finds no fault.
+
+set here [file dirname [file dirname [info script]]]
+source [file join $here drive.tcl]
+source [file join $here core.tcl]
+
+proc sample {} {
+    drive::reset
+    core::clear
+    foreach name {zoom depth} { core::answer $name "" }
+    uplevel #0 [list source [file join $::here sample.tcl]]
+    update
+}
+
+test drive.click-1 {a click reaches the command of a button by its name} -setup sample -body {
+    drive::click "Zoom in"
+    core::calls
+} -result {{zoom 1}}
+test drive.click-2 {a tap does the same on a phone} -setup { sample; drive::device phone } -body {
+    drive::click "Zoom in"
+    core::calls
+} -result {{zoom 1}}
+test drive.click-3 {a disabled button} -setup sample -body {
+    list [catch { drive::click Delete } e] $e $::taps
+} -result {1 {"Delete" is disabled} 0}
+test drive.click-4 {a covered button} -setup sample -body {
+    frame .banner
+    place .banner -in .save -relwidth 1 -relheight 1
+    raise .banner
+    list [catch { drive::click Save } e] $e $::taps
+} -result {1 {a person cannot reach "Save" (.save: .banner covers it)} 0}
+test drive.click-5 {a button below the edge of the window} -setup sample -body {
+    wm geometry . 300x150
+    list [catch { drive::click Save } e] [string match {a person cannot reach "Save"*} $e]
+} -result {1 1}
+test drive.click-6 {a name that is not there gives the names on the screen} -setup sample -body {
+    catch { drive::click Sve } e
+    string match {no control has the name "Sve". On the screen: Chart, Zoom in, *Save*} $e
+} -result 1
+test drive.click-7 {two controls with one name} -setup sample -body {
+    button .two -text Save
+    pack .two
+    list [catch { drive::click Save } e] [string match {2 controls have the name "Save"*} $e]
+} -result {1 1}
+
+test drive.sees-1 {what a person sees} -setup sample -body {
+    list [drive::sees Ready] [drive::sees Save] [drive::sees Away]
+} -result {1 1 0}
+test drive.sees-2 {a hidden control} -setup sample -body {
+    pack forget .save
+    drive::sees Save
+} -result 0
+
+test drive.fill-1 {the new text replaces the old one} -setup sample -body {
+    drive::fill "Safety depth" 7.5
+    drive::click Save
+    core::calls depth*
+} -result {{depth 7.5}}
+test drive.fill-2 {on a phone} -setup { sample; drive::device phone } -body {
+    drive::fill "Safety depth" 12
+    set ::depth
+} -result 12
+
+test drive.choose-1 {a line of a menu, after a separator} -setup sample -body {
+    drive::choose More Settings
+    drive::sees "Settings open"
+} -result 1
+test drive.choose-2 {a line that is not there} -setup sample -body {
+    list [catch { drive::choose More Quit } e] $e
+} -result {1 {the menu of "More" has no line "Quit": Charts, Settings, Print}}
+test drive.choose-3 {a disabled line} -setup sample -body {
+    list [catch { drive::choose More Print } e] $e
+} -result {1 {the line "Print" of "More" is disabled}}
+
+test drive.drag-1 {a drag moves by the distance} -setup sample -body {
+    drive::drag Chart 40 -20
+    set ::dragged
+} -result {190 80}
+test drive.drag-2 {on a phone} -setup { sample; drive::device phone; unset -nocomplain ::dragged } -body {
+    drive::drag Chart 40 -20
+    set ::dragged
+} -result {190 80}
+test drive.pinch-1 {two fingers that spread} -setup { sample; drive::device tablet; unset -nocomplain ::pinch } -body {
+    bind .chart <<PinchMoved>> { set ::pinch %d }
+    drive::pinch Chart 2
+    expr {abs($::pinch - 2) < 0.01}
+} -result 1
+test drive.pinch-2 {two fingers that come together} -setup { sample; drive::device tablet; unset -nocomplain ::pinch } -body {
+    bind .chart <<PinchMoved>> { set ::pinch %d }
+    drive::pinch Chart 0.5
+    expr {abs($::pinch - 0.5) < 0.01}
+} -result 1
+test drive.wheel-1 {the wheel over the chart} -setup sample -body {
+    drive::wheel Chart -120
+    core::calls
+} -result {{zoom -1}}
+
+test drive.until-1 {a change that comes later} -setup sample -body {
+    after 60 { set ::status Done }
+    drive::until { [drive::sees Done] }
+} -result {}
+test drive.until-2 {a change that does not come} -setup sample -body {
+    list [catch { drive::until { [drive::sees Never] } 60 } e] [string match {after 60 ms it is still not true:*} $e]
+} -result {1 1}
+
+test drive.frames-1 {an idle window draws nothing} -setup sample -body { drive::frames 200 } -result 0
+test drive.frames-2 {a window that wakes on a clock is found} -setup sample -body {
+    proc ::tick {} { incr ::n; set ::status "tick $::n"; set ::timer [after 30 ::tick] }
+    ::tick
+    expr {[drive::frames 200] > 2}
+} -cleanup { after cancel $::timer } -result 1
+
+test drive.color-1 {a pixel of the window} -setup sample -body { drive::color Chart } -result 3366cc
+test drive.small-1 {the controls that are too small for a finger} -setup sample -body {
+    set before [lmap c [drive::small] { lindex $c 0 }]
+    pack configure .save -ipadx 40 -ipady 40
+    list [expr {"Save" in $before}] [expr {"Save" in [lmap c [drive::small] { lindex $c 0 }]}]
+} -result {1 0}
+test drive.unnamed-1 {a control with no name} -setup sample -body {
+    set before [drive::unnamed]
+    button .icon -width 4
+    pack .icon
+    list $before [drive::unnamed]
+} -result {{} .icon}
+
+test core.unknown-1 {a call with no answer is an error} -setup sample -body {
+    list [catch { lookout::pan 1 2 } e] $e
+} -result {1 {invalid command name "lookout::pan"}}
+test core.unknown-2 {the same in the command of a button fails the test} -setup sample -body {
+    .plus configure -command { lookout::pan 1 2 }
+    list [catch { drive::click "Zoom in" } e] $e
+} -result {1 {the app had an error: invalid command name "lookout::pan"}}
+test core.does-1 {an answer that is a script} -setup sample -body {
+    core::does scale {n} { expr {$n * 2} }
+    list [lookout::scale 4] [core::calls]
+} -result {8 {{scale 4}}}
