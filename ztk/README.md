@@ -42,6 +42,8 @@ This keeps the two apart: the core can move to 0.17 on its own day. **Open, Grac
 
 **What the main thread may call itself:** the functions with no `lookout *` that return at once. These are the formats, the depth plan, the colors, the coastline, the licenses, the settings file, the setup, the list of chart sets, the NOAA service, and the progress of a bake.
 
+**The chart sets belong to the main thread alone.** Only it calls the functions of the sets, and it copies each row before it returns. The core may change the list in any call, so a second thread would read rows that are gone (Paige tried it, `attacks.md`). The chart thread gets the composed list of files as a copy in its job.
+
 The settings file, the chart sets, and the NOAA service must live longer than the chart, because it borrows them. The end of the app goes in this order: network, NOAA service, chart, chart sets, settings file.
 
 ### Jobs from the main thread to the chart
@@ -80,6 +82,9 @@ In both ways the chart is one widget, `lookout::view PATH`. Buttons and panels a
 4. **Units are SI:** meters, meters per second, degrees true, seconds. A place is always `LON LAT`, in this order. A point is `X Y` in points of the chart widget. Only `lookout::format` makes text for a person.
 5. A record is a dict, and a list of records is a list of dicts. A key that has no value is not there. A made-up 0 is never a value.
 6. An action does not change what a state command returns before the next frame. The one exception is `mariner`: the app is the only one that writes it, so `get` after `set` gives the new value at once.
+
+7. No command gives Tcl a pointer or text that the core still owns. Each answer is a copy.
+8. **Text from outside is never a script.** A vessel can have the name `[exit]`. A command gives it as a value, `answer.zig` calls `-command` with a list and not with joined text, and a screen puts it into a widget with `-text` or into a list, never into a script or a binding.
 
 ### The areas
 
