@@ -84,6 +84,8 @@ pub const Chart = struct {
     alerts: state.Alerts,
     /// The folder of the plugins that come with the app, or null.
     plugins: ?[:0]const u8 = null,
+    /// The settings file, or null. It ends after `stop`.
+    store: ?*c.Store = null,
     thread: ?std.Thread = null,
 
     lock: std.Io.Mutex = .init,
@@ -257,6 +259,7 @@ pub const Chart = struct {
         ch.api.set_wake(new, wake, ch);
         // With none the chart still works, so this is no reason to fail.
         if (ch.plugins) |dir| _ = ch.api.plugins_load(new, dir.ptr);
+        ch.restorePlugins(new);
         ch.resize(ch.size);
         var v: c.View = .{};
         ch.api.default_view(new, &v);
@@ -264,6 +267,18 @@ pub const Chart = struct {
         if (ch.scheme) |s| ch.setScheme(s);
         ch.now.status = .open;
         ch.now.ready = true;
+    }
+
+    /// Gives each plugin the settings that the person chose before. A plugin
+    /// that is not there keeps its settings in the file.
+    fn restorePlugins(ch: *Chart, h: *c.Handle) void {
+        const store = ch.store orelse return;
+        var n: usize = 0;
+        const ids = ch.api.store_keys(store, c.store_plugins, &n) orelse return;
+        for (ids[0..n]) |id| {
+            const json = ch.api.store_text(store, c.store_plugins, id orelse continue) orelse continue;
+            _ = ch.api.config_set(h, id.?, json);
+        }
     }
 
     pub fn setScheme(ch: *Chart, new: c_int) void {

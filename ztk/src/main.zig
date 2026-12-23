@@ -70,6 +70,7 @@ pub fn main(init: std.process.Init) !void {
         .shared = .{ .io = init.io },
         .alerts = .{ .gpa = gpa, .io = init.io },
         .plugins = try beside(init.io, a, "plugins"),
+        .store = if (try settings(init.environ_map, a)) |dir| c.lookout_store_open(dir) else null,
     };
     view.ch = &ch;
     view.screen = &screen;
@@ -79,13 +80,14 @@ pub fn main(init: std.process.Init) !void {
     try ui.app.it.register("lookout::pick", @import("areas/pick.zig").run);
     try ui.app.it.register("lookout::boat", @import("areas/boat.zig").run);
     try ui.app.it.register("lookout::alert", @import("areas/alert.zig").run);
+    try ui.app.it.register("lookout::plugin", @import("areas/plugin.zig").run);
     try ui.app.it.register("lookout::mariner", @import("areas/mariner.zig").run);
     const words = try ui.it.alloc().alloc(ztcl.Value, rest.len);
     for (rest, words) |t, *w| w.* = .{ .str = t };
     try ui.it.setVar("argv", try ztcl.value.newList(ui.it.alloc(), words));
     try ui.app.it.register("lookout::format", @import("areas/format.zig").run);
     try ch.start();
-    defer ch.stop();
+    defer end();
 
     ui.app.runScript(script) catch {
         std.debug.print("{s}\n", .{ui.lastError()});
@@ -101,6 +103,17 @@ fn beside(io: std.Io, a: std.mem.Allocator, name: []const u8) !?[:0]const u8 {
     return path;
 }
 
+/// The folder of `settings.json`. It is the one of the old app, so a person
+/// keeps the settings. Null when the system names no folder.
+fn settings(env: *const std.process.Environ.Map, a: std.mem.Allocator) !?[:0]const u8 {
+    const parts: [3][]const u8 = switch (@import("builtin").os.tag) {
+        .windows => .{ env.get("APPDATA") orelse return null, "", "lookout-marine" },
+        .macos => .{ env.get("HOME") orelse return null, "Library/Application Support", "LookoutMarine" },
+        else => if (env.get("XDG_CONFIG_HOME")) |x| (if (std.fs.path.isAbsolute(x)) .{ x, "", "lookout-marine" } else return null) else .{ env.get("HOME") orelse return null, ".config", "lookout-marine" },
+    };
+    return try std.fs.path.joinZ(a, &parts);
+}
+
 /// The text of `puts`.
 fn write(_: ?*anyopaque, bytes: []const u8) void {
     std.debug.print("{s}", .{bytes});
@@ -108,8 +121,14 @@ fn write(_: ?*anyopaque, bytes: []const u8) void {
 
 /// `exit`: the chart closes first, so the core writes its settings.
 fn exit(code: u8) noreturn {
-    ch.stop();
+    end();
     std.process.exit(code);
+}
+
+fn end() void {
+    ch.stop();
+    if (ch.store) |s| c.lookout_store_close(s);
+    ch.store = null;
 }
 
 fn wake(_: ?*anyopaque) void {

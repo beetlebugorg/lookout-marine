@@ -161,7 +161,33 @@ There are no commands that toggle. A toggle reads the value and sets the other o
 
 **`lookout::noaa`**, charts from NOAA: `regions`, `region ID`, `coverage ID`, `state`, `refresh`, `cost IDS`, `givesback IDS`, `apply IDS ?-again BOOL?`, `update`, `updatecheck ?CADENCE?`, `cancel`. Core: `lookout_noaa_regions` `lookout_noaa_region_state` `lookout_noaa_region_coverage` `lookout_noaa_poll` `lookout_noaa_refresh` `lookout_noaa_cost` `lookout_noaa_gives_back` `lookout_noaa_apply` `lookout_noaa_download` `lookout_noaa_update` `lookout_noaa_outdated` `lookout_noaa_update_due` `lookout_noaa_set_update_check` `lookout_noaa_cancel`.
 
-**`lookout::plugin`**, all questions: `list`, `inspect PATH`, `install PATH`, `uninstall ID`, `grant ID CAPABILITY BOOL`, `config ID ?DICT?`, `services ID KEY`. Core: `lookout_plugins_read` `lookout_plugins_all` `lookout_plugin_capabilities` `lookout_plugin_settings` `lookout_plugin_setting_fields` `lookout_plugin_setting_items` `lookout_plugin_setting_services` `lookout_plugin_inspect` `lookout_plugin_install` `lookout_plugin_uninstall` `lookout_plugin_grant_set` `lookout_plugin_config_get` `lookout_plugin_config_set`.
+**`lookout::plugin`**, the plugins and their settings
+
+| Command | Kind | Core |
+|---|---|---|
+| `list` gives each plugin with its state and its settings | Q | `lookout_plugins_read` `lookout_plugins_all` `lookout_plugin_settings` `lookout_plugin_setting_fields` `lookout_plugin_setting_items` |
+| `config ID` gives the values, as a dict | Q | `lookout_plugins_find` `lookout_plugin_item_values` |
+| `config ID DICT` changes the values in `DICT`, and gives all values | Q | `lookout_plugin_config_set` `lookout_plugin_config_get` `lookout_store_set_text` |
+| `inspect PATH`, `install PATH`, `uninstall ID`, `grant ID CAPABILITY BOOL`, `services ID KEY` | Q | `lookout_plugin_inspect` `lookout_plugin_install` `lookout_plugin_uninstall` `lookout_plugin_capabilities` `lookout_plugin_grant_set` `lookout_plugin_setting_services` |
+
+**State:** the last row does not exist yet.
+
+- A plugin is a dict: `id`, `name`, `version`, `origin`, `live`, `state`, `detail`, `items`, and `settings`. `items` has the state of each server or connection: `id`, `state` such as `connected` or `reconnecting`, and `detail`.
+- A setting is a dict: `key`, `label`, `about`, `kind` (`number`, `toggle`, `text`, or `list`), `section`, `group`, and `value`. A number also has `unit`, `min`, `max`, and `default`. A `list` has its items as `value`, the shape of one item as `fields`, and `max`, `add`, `empty`, `footer`, and `switch`.
+- The app gives each item its `id`, for example `local`, and keeps it. A change of a list sends all items: one that is missing is deleted.
+- A wrong key or value is an error, and then nothing changes.
+- A change works at once. It goes into `settings.json`, and the next start has it again.
+- A plugin does not say when its state changes. A screen that shows the state asks `list` once a second while it is open.
+
+The source of the boat's numbers is a setting of a plugin. This reads a Signal K server on this device:
+
+```tcl
+lookout::plugin config org.beetlebug.signalk {
+    servers {{id local name {This device} host localhost port 3000 websocket 1 enabled 1}}
+} -command saved
+```
+
+`org.beetlebug.nmea0183` has the list `connections` with `host` and `port` for a gateway with NMEA 0183.
 
 **`lookout::table`**, the tables of the plugins, such as the list of vessels: `list`, `open ID KEY BOOL`, `rows ID KEY`. Core: `lookout_tables_read` `lookout_tables_all` `lookout_plugin_table_open` `lookout_table_rows_read` `lookout_table_rows_all`.
 
@@ -197,7 +223,7 @@ An event says "this changed, read it again". It has no data. Events of the same 
 | `<<LookoutRaster>>` | `raster list` |
 | `<<LookoutOnline>>` | `online list`, `online state`, a picture that was not ready |
 | `<<LookoutNoaa>>` | `noaa state`, `noaa region` |
-| `<<LookoutPlugins>>` | `plugin list`, `table list` |
+| `<<LookoutPlugins>>` | `plugin config`, `table list` |
 | `<<LookoutTable>>` | `table rows` of the tables that are open |
 
 - `<<LookoutView>>` comes at most one time for each frame. A readout sets its text only when the text is a new one, so that a still number draws nothing.
@@ -283,7 +309,7 @@ The program needs Vulkan (Mesa's software driver is enough), libpng, libwebp, an
 3. Give the new area to the interpreter in `main.zig`, one line.
 4. Write its tests with a stand-in for the core, as in `src/chart_test.zig`, and name the file in the `test` block of `chart.zig`. Add a script to `test/core/` for the real core: it found an answer that ran in the wrong frame, which the stand-in did not.
 
-The other tests with the real core: `ZTK_HEADLESS=1 zig-out/bin/lookout test/core/pick.tcl CHART`, and `test/core/boat.py zig-out/bin/lookout test/core/boat.tcl`, a simulated boat with a vessel on a collision course.
+The other tests with the real core: `ZTK_HEADLESS=1 zig-out/bin/lookout test/core/pick.tcl CHART`, and `test/core/boat.py zig-out/bin/lookout test/core/boat.tcl`, a simulated boat with a vessel on a collision course. `test/core/signalk.py zig-out/bin/lookout test/core/signalk.tcl` runs a small Signal K server, chooses it, and starts the app again to see that the choice stays.
 
 `lookout ?CHART ...?` starts the app: it runs `app/main.tcl` beside the program. `lookout SCRIPT.tcl ?ARGUMENT ...?` runs another script. The build puts the folder `app` there. A script reads the other files with `source [file join [file dirname [info script]] NAME.tcl]`, and a style with `open`, `read`, and `ztk::style add`. The file commands use the real paths, as in wish.
 

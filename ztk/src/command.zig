@@ -153,7 +153,7 @@ pub const Call = struct {
         };
     }
 
-    fn toNumber(c: Call, v: Value) ztcl.Error!f64 {
+    pub fn toNumber(c: Call, v: Value) ztcl.Error!f64 {
         const x = (ztcl.expr.numberOf(c.it, v) catch null) orelse
             return c.fail("NUMBER", "expected a number but got \"{s}\"", .{try c.it.str(v)});
         const f: f64 = switch (x) {
