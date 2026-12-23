@@ -1,0 +1,66 @@
+#!/bin/sh
+# Builds the new Lookout Marine and starts it, on a Mac:
+#
+#   sh scripts/try-on-a-mac.sh mac [CHART ...]
+#   sh scripts/try-on-a-mac.sh iphone [CHART.pmtiles]      in the simulator, with Xcode
+#
+# It gets Zig 0.16 for the core and Zig 0.17 for the app from ziglang.org into
+# zig-out/tools, unless ZIG16 and ZIG17 name them. The first build takes many
+# minutes, and the next ones are short.
+set -eu
+what=${1:-}
+case $what in mac | iphone) shift ;; *) sed -n '2,5p' "$0" | cut -c3-; exit 2 ;; esac
+[ "$(uname)" = Darwin ] || { echo "This script needs a Mac." >&2; exit 1; }
+command -v cmake > /dev/null || { echo "The plugins need cmake: brew install cmake" >&2; exit 1; }
+if [ $what = iphone ]; then
+  xcrun --sdk iphonesimulator --show-sdk-path > /dev/null 2>&1 || { echo "The iPhone needs Xcode with its iOS platform, and: sudo xcode-select -s /Applications/Xcode.app" >&2; exit 1; }
+fi
+
+# A chart can have a path from the folder of the person.
+here=$PWD
+n=$#
+while [ "$n" -gt 0 ]; do
+  f=$1; shift; n=$((n - 1))
+  case $f in /*) ;; *) f=$here/$f ;; esac
+  [ -e "$f" ] || { echo "There is no chart $f" >&2; exit 1; }
+  set -- "$@" "$f"
+done
+cd "$(dirname "$0")/.."
+top=$PWD
+
+case $(uname -m) in arm64) cpu=aarch64 ;; *) cpu=x86_64 ;; esac
+zig() {
+  name=zig-$cpu-macos-$1
+  if [ ! -x "$top/zig-out/tools/$name/zig" ]; then
+    echo "Zig $1 comes from ziglang.org" >&2
+    mkdir -p "$top/zig-out/tools"
+    curl -fL "https://ziglang.org/download/$1/$name.tar.xz" -o "$top/zig-out/tools/$name.tar.xz" >&2
+    tar -xf "$top/zig-out/tools/$name.tar.xz" -C "$top/zig-out/tools"
+  fi
+  echo "$top/zig-out/tools/$name/zig"
+}
+ZIG16=${ZIG16:-$(zig 0.16.0)}
+ZIG17=${ZIG17:-$(zig 0.17.0)}
+export ZIG16 ZIG17
+# scripts/build-wamr.sh finds zig by its name.
+PATH=$(dirname "$ZIG16"):$PATH
+
+if [ $what = iphone ]; then
+  sh scripts/package-iphone.sh "$@"
+  app=$top/zig-out/iphone/LookoutMarine.app
+  xcrun simctl list devices booted | grep -q Booted || {
+    phone=$(xcrun simctl list devices available | sed -n 's/^ *iPhone.*(\([0-9A-F-]\{36\}\)).*/\1/p' | tail -1)
+    [ -n "$phone" ] || { echo "Xcode has no iPhone for its simulator: Xcode, Settings, Components" >&2; exit 1; }
+    xcrun simctl bootstatus "$phone" -b
+  }
+  open -a Simulator
+  xcrun simctl install booted "$app"
+  exec xcrun simctl launch --console-pty booted org.beetlebug.lookout-marine.preview
+fi
+
+scripts/build-wamr.sh macos
+"$ZIG16" build lib plugins -Doptimize=ReleaseFast -Dplugins=true
+# The build of the core does not copy this one on a Mac.
+cp vendor/wamr-dist/lib/libvmlib.a zig-out/lib/
+(cd ztk && "$ZIG17" build -Doptimize=fast)
+exec ztk/zig-out/bin/lookout "$@"

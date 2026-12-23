@@ -32,6 +32,8 @@ pub const State = struct {
     /// before it stays, so `ready` says if there is a chart at all.
     status: Status = .none,
     ready: bool = false,
+    /// The count of the `open` that ended, well or not.
+    opens: u32 = 0,
     reason: [160]u8 = @splat(0),
     reason_len: u8 = 0,
     building: bool = false,
@@ -53,7 +55,7 @@ pub const State = struct {
         s.LookoutView = !std.meta.eql(a.view, b.view) or a.scale != b.scale or a.overscale != b.overscale or
             a.pin_count != b.pin_count or !std.meta.eql(a.pins, b.pins) or a.ready != b.ready;
         s.LookoutFollow = a.follow != b.follow or a.courseup != b.courseup;
-        s.LookoutChart = a.status != b.status or a.ready != b.ready or a.building != b.building or
+        s.LookoutChart = a.status != b.status or a.opens != b.opens or a.ready != b.ready or a.building != b.building or
             !std.mem.eql(u8, a.reasonText(), b.reasonText());
         s.LookoutBoat = a.fix != b.fix or a.lon != b.lon or a.lat != b.lat;
         // A word that says the same again is no event: only its age changed.

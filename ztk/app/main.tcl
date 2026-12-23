@@ -3,7 +3,7 @@
 #   lookout ?CHART ...?
 
 set home [file dirname [file normalize [info script]]]
-foreach file {app icons chart/gestures chart/menu chart/files hud/cross hud/numbers hud/scale hud/buttons pick/report screen start} {
+foreach file {app icons chart/gestures chart/menu chart/files hud/cross hud/numbers hud/scale hud/buttons pick/report alarm/sound alarm/banner library/ready boat/source screen start} {
     source [file join $home $file.tcl]
 }
 set f [open [file join $home theme.css]]
@@ -15,6 +15,6 @@ wm geometry . 1280x800
 wm minsize . 360 480
 screen::open
 if {[info exists argv] && $argv ne ""} { chart::open $argv } else {
-    ::lookout::chart open {}
+    ready::open
     start::show
 }
