@@ -32,6 +32,8 @@ pub fn build(b: *std.Build) void {
     const lib = b.option(std.Build.LazyPath, "core", "The folder of liblookout_marine.a and libtile57.a") orelse b.path("../zig-out/lib");
     mod.addObjectFile(lib.path(b, "liblookout_marine.a"));
     mod.addObjectFile(lib.path(b, "libtile57.a"));
+    // The program runs app/main.tcl beside it.
+    b.installDirectory(.{ .source_dir = b.path("app"), .install_dir = .bin, .install_subdir = "app" });
     // The wasm runtime, which a core with the plugin host needs.
     if (b.option(bool, "plugins", "The core has the plugin host (default: true)") orelse true) {
         mod.addObjectFile(lib.path(b, "libvmlib.a"));

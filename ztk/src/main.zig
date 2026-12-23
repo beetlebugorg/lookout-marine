@@ -1,9 +1,11 @@
 //! The new app: the start and the end of its parts, in the right order.
 //!
-//!     lookout SCRIPT.tcl ?ARGUMENT ...?
+//!     lookout ?SCRIPT.tcl? ?ARGUMENT ...?
 //!
-//! The script has `lookout::` and the widgets of ztk. `ZTK_HEADLESS=1` runs it
-//! with no display.
+//! With no script it runs `app/main.tcl` beside the program. The script has
+//! `lookout::`, the widgets of ztk, and the commands for files, so it can
+//! `source` the other files of the app. `ZTK_HEADLESS=1` runs it with no
+//! display.
 
 const std = @import("std");
 const ztk = @import("ztk");
@@ -23,16 +25,25 @@ var next_drain: ?*const fn (*ztk.App) bool = null;
 pub fn main(init: std.process.Init) !void {
     const gpa = init.gpa;
     const args = try init.minimal.args.toSlice(init.arena.allocator());
-    if (args.len < 2) {
+    const a = init.arena.allocator();
+    const path = if (args.len > 1) args[1] else try beside(init.io, a, "app/main.tcl") orelse {
         std.debug.print("usage: lookout SCRIPT.tcl ?ARGUMENT ...?\n", .{});
         std.process.exit(2);
-    }
-    const script = try std.Io.Dir.cwd().readFileAlloc(init.io, args[1], init.arena.allocator(), .limited(16 << 20));
+    };
+    const script = std.Io.Dir.cwd().readFileAlloc(init.io, path, a, .limited(16 << 20)) catch |e| {
+        std.debug.print("lookout: cannot read {s}: {s}\n", .{ path, @errorName(e) });
+        std.process.exit(1);
+    };
 
     try ui.init(gpa, .{ .io = init.io, .environ_map = init.environ_map });
     defer ui.deinit();
     ui.it.output = .{ .ctx = null, .write = write, .err = write };
     ui.app.on_exit = exit;
+    // The scripts are a part of the app. Text from a chart, a plugin, or the
+    // network never runs as one.
+    try ui.it.allow(@backingInt(ztcl.interp.Capability.file) | @backingInt(ztcl.interp.Capability.channels));
+    try ztcl.fsroot.setHost(&ui.it);
+    ui.it.script_name = path;
     answers = .{ .gpa = gpa, .io = init.io, .wake = wake, .send = send, .run = run };
     defer answers.deinit();
     next_drain = ui.app.inbox_drain;
@@ -51,15 +62,15 @@ pub fn main(init: std.process.Init) !void {
         .answers = &answers,
         .shared = .{ .io = init.io },
         .alerts = .{ .gpa = gpa, .io = init.io },
-        .plugins = try pluginFolder(init.io, init.arena.allocator()),
+        .plugins = try beside(init.io, a, "plugins"),
     };
     command.app = .{ .chart = &ch, .answers = &answers };
     try ui.app.it.register("lookout::chart", @import("areas/chart.zig").run);
     try ui.app.it.register("lookout::pick", @import("areas/pick.zig").run);
     try ui.app.it.register("lookout::boat", @import("areas/boat.zig").run);
     try ui.app.it.register("lookout::alert", @import("areas/alert.zig").run);
-    const words = try ui.it.alloc().alloc(ztcl.Value, args.len - 2);
-    for (args[2..], words) |t, *w| w.* = .{ .str = t };
+    const words = try ui.it.alloc().alloc(ztcl.Value, args.len -| 2);
+    for (args[@min(2, args.len)..], words) |t, *w| w.* = .{ .str = t };
     try ui.it.setVar("argv", try ztcl.value.newList(ui.it.alloc(), words));
     try ch.start();
     defer ch.stop();
@@ -71,12 +82,11 @@ pub fn main(init: std.process.Init) !void {
     try ui.run();
 }
 
-/// The folder `plugins` beside the program, if it is there.
-fn pluginFolder(io: std.Io, a: std.mem.Allocator) !?[:0]const u8 {
-    const exe = try std.process.executableDirPathAlloc(io, a);
-    const dir = try std.fs.path.joinZ(a, &.{ exe, "plugins" });
-    std.Io.Dir.cwd().access(io, dir, .{}) catch return null;
-    return dir;
+/// The path of `name` in the folder of the program, or null if it is not there.
+fn beside(io: std.Io, a: std.mem.Allocator, name: []const u8) !?[:0]const u8 {
+    const path = try std.fs.path.joinZ(a, &.{ try std.process.executableDirPathAlloc(io, a), name });
+    std.Io.Dir.cwd().access(io, path, .{}) catch return null;
+    return path;
 }
 
 /// The text of `puts`.

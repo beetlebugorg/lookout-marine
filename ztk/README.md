@@ -281,6 +281,8 @@ The program needs Vulkan (Mesa's software driver is enough), libpng, libwebp, an
 
 The other tests with the real core: `ZTK_HEADLESS=1 zig-out/bin/lookout test/core/pick.tcl CHART`, and `test/core/boat.py zig-out/bin/lookout test/core/boat.tcl`, a simulated boat with a vessel on a collision course.
 
+`lookout ?SCRIPT.tcl? ?ARGUMENT ...?` runs a script, and with none `app/main.tcl` beside the program. The build puts the folder `app` there. A script reads the other files with `source [file join [file dirname [info script]] NAME.tcl]`, and a style with `open`, `read`, and `ztk::style add`. The file commands use the real paths, as in wish.
+
 The app loads the plugins from the folder `plugins` beside the program. The build puts them there, and a package must have them there too. `LOOKOUT_NMEA=HOST:PORT` gives the boat a source, until there is a screen for it.
 
 An error has the code `LOOKOUT AREA REASON`, such as `LOOKOUT chart NUMBER`. `command.zig` has the list of the reasons.
