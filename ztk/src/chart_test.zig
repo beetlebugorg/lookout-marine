@@ -33,6 +33,13 @@ const Core = struct {
     alert_list: [1]*const c.Alert = undefined,
     alert_count: usize = 1,
     plugins: u32 = 0,
+    /// The last JSON that `config_set` got, and how often.
+    config: [512:0]u8 = @splat(0),
+    configs: u32 = 0,
+    /// The settings file: one key.
+    saved: [512:0]u8 = @splat(0),
+    flushed: u32 = 0,
+    mariner: c.Mariner = .{ .rest = @splat(7) },
     /// The reads that nobody freed.
     open_reads: i32 = 0,
     /// The draw of a frame waits while it is set.
@@ -72,6 +79,10 @@ const Core = struct {
         .own_ship = ownShip,
         .fmt_position = fmtFull,
         .fmt_position_compact = fmtShort,
+        .fmt_scale = fmtScale,
+        .band_name = bandName,
+        .get_mariner = getMariner,
+        .set_mariner = setMariner,
         .memory_warning = kick,
         .set_wake = setWake,
         .charts_count = count,
@@ -91,7 +102,101 @@ const Core = struct {
         .alerts_all = alertsAll,
         .alert_ack = alertAck,
         .plugins_load = pluginsLoad,
+        .plugins_read = pluginsRead,
+        .plugins_free = pluginsFree,
+        .plugins_all = pluginsAll,
+        .plugins_find = pluginsFind,
+        .plugin_settings = pluginSettings,
+        .setting_fields = settingFields,
+        .setting_items = settingItems,
+        .item_values = itemValues,
+        .config_get = configGet,
+        .config_set = configSet,
+        .store_keys = storeKeys,
+        .store_text = storeText,
+        .store_set_text = storeSetText,
+        .store_flush = storeFlush,
     };
+
+    // One plugin with a number, a toggle, and a list of servers.
+    const signalk: c.Plugin = .{ .id = "signalk", .name = "Signal K", .version = "1.0", .status = "{\"state\":\"running\",\"detail\":\"1 of 1 [exit]\",\"items\":[{\"id\":\"a\",\"state\":\"connected\",\"detail\":\"\"}]}", .origin = 0, .live = 1 };
+    const plugin_list = [_]*const c.Plugin{&signalk};
+    const limit: c.Setting = .{ .key = "limit", .label = "Limit", .kind = .number, .section = 5, .unit = "m", .min = 10, .max = 900, .default_number = 50, .value = 92.5 };
+    const alarm: c.Setting = .{ .key = "alarm", .label = "Alarm", .kind = .toggle, .section = 99, .default_number = 1, .value = 0 };
+    const servers: c.Setting = .{ .key = "servers", .label = "Servers", .kind = .list, .section = 6, .max_items = 2, .add_label = "Add", .switch_key = "on" };
+    const setting_list = [_]*const c.Setting{ &limit, &alarm, &servers };
+    const host: c.Setting = .{ .key = "host", .label = "Address", .kind = .text, .max_text = 20 };
+    const port: c.Setting = .{ .key = "port", .label = "Port", .kind = .number, .min = 1, .max = 65535, .default_number = 8375 };
+    const enabled: c.Setting = .{ .key = "on", .label = "On", .kind = .toggle, .default_number = 1 };
+    const field_list = [_]*const c.Setting{ &host, &port, &enabled };
+    const server: c.Item = .{ .id = "a" };
+    const item_list = [_]*const c.Item{&server};
+    const value_list = [_]*const c.ItemValue{
+        &.{ .key = "host", .kind = .text, .number = 0, .text = "my {boat" },
+        &.{ .key = "port", .kind = .number, .number = 3000, .text = null },
+        &.{ .key = "on", .kind = .toggle, .number = 1, .text = null },
+    };
+
+    fn pluginsRead(h: *c.Handle) callconv(.c) ?*c.Plugins {
+        of(h).open_reads += 1;
+        return @ptrCast(h);
+    }
+    fn pluginsFree(p: *c.Plugins) callconv(.c) void {
+        of(@ptrCast(p)).open_reads -= 1;
+    }
+    fn pluginsAll(_: *const c.Plugins, n: *usize) callconv(.c) c.List(c.Plugin) {
+        n.* = plugin_list.len;
+        return &plugin_list;
+    }
+    fn pluginsFind(_: *const c.Plugins, id: [*:0]const u8) callconv(.c) ?*const c.Plugin {
+        return if (std.mem.eql(u8, std.mem.span(id), "signalk")) &signalk else null;
+    }
+    fn pluginSettings(_: *const c.Plugin, n: *usize) callconv(.c) c.List(c.Setting) {
+        n.* = setting_list.len;
+        return &setting_list;
+    }
+    fn settingFields(_: *const c.Setting, n: *usize) callconv(.c) c.List(c.Setting) {
+        n.* = field_list.len;
+        return &field_list;
+    }
+    fn settingItems(_: *const c.Setting, n: *usize) callconv(.c) c.List(c.Item) {
+        n.* = item_list.len;
+        return &item_list;
+    }
+    fn itemValues(_: *const c.Item, n: *usize) callconv(.c) c.List(c.ItemValue) {
+        n.* = value_list.len;
+        return &value_list;
+    }
+    fn configGet(h: *c.Handle, _: [*:0]const u8, n: *usize) callconv(.c) ?[*]const u8 {
+        n.* = std.mem.span(@as([*:0]const u8, &of(h).config)).len;
+        return &of(h).config;
+    }
+    fn configSet(h: *c.Handle, id: [*:0]const u8, json: [*:0]const u8) callconv(.c) c_int {
+        if (!std.mem.eql(u8, std.mem.span(id), "signalk")) return -1;
+        const text = std.mem.span(json);
+        @memcpy(of(h).config[0..text.len], text);
+        of(h).config[text.len] = 0;
+        of(h).configs += 1;
+        return 0;
+    }
+    fn storeKeys(s: *c.Store, _: [*:0]const u8, n: *usize) callconv(.c) ?[*]const c.Text {
+        const keys = struct {
+            const all = [_]c.Text{ "signalk", "gone" };
+        };
+        n.* = if (of(@ptrCast(s)).saved[0] == 0) 0 else keys.all.len;
+        return &keys.all;
+    }
+    fn storeText(s: *c.Store, _: [*:0]const u8, _: [*:0]const u8) callconv(.c) c.Text {
+        return &of(@ptrCast(s)).saved;
+    }
+    fn storeSetText(s: *c.Store, group: [*:0]const u8, _: [*:0]const u8, text: [*:0]const u8) callconv(.c) void {
+        if (!std.mem.eql(u8, std.mem.span(group), "plugins.v1")) return;
+        const t = std.mem.span(text);
+        @memcpy(of(@ptrCast(s)).saved[0 .. t.len + 1], t[0 .. t.len + 1]);
+    }
+    fn storeFlush(s: *c.Store) callconv(.c) void {
+        of(@ptrCast(s)).flushed += 1;
+    }
 
     fn boatValue(h: *c.Handle, path: [*:0]const u8, v: ?*f64, age: ?*f64) callconv(.c) c_int {
         const nan = std.math.nan(f64);
@@ -277,6 +382,18 @@ const Core = struct {
     fn fmtShort(lat: f64, lon: f64, out: ?[*]u8, cap: usize) callconv(.c) usize {
         return (std.fmt.bufPrint(out.?[0..cap], "short {d} {d}", .{ lat, lon }) catch return 0).len;
     }
+    fn fmtScale(n: f64, out: ?[*]u8, cap: usize) callconv(.c) usize {
+        return (std.fmt.bufPrint(out.?[0..cap], "1:{d}", .{n}) catch return 0).len;
+    }
+    fn bandName(n: f64) callconv(.c) c.Text {
+        return if (n < 5000) "Berthing" else "Harbor";
+    }
+    fn getMariner(h: *c.Handle, out: *c.Mariner) callconv(.c) void {
+        out.* = of(h).mariner;
+    }
+    fn setMariner(h: *c.Handle, m: *const c.Mariner) callconv(.c) void {
+        of(h).mariner = m.*;
+    }
     fn ownShip(_: *c.Handle, _: ?*f64, _: ?*f64) callconv(.c) c_int {
         return 0;
     }
@@ -324,11 +441,14 @@ const Rig = struct {
             .alerts = .{ .gpa = gpa, .io = testing.io },
         };
         @import("areas/boat.zig").forget();
+        @import("areas/mariner.zig").forget();
         command.app = .{ .chart = &r.ch, .answers = &r.answers };
         try r.it.register("lookout::chart", @import("areas/chart.zig").run);
         try r.it.register("lookout::boat", @import("areas/boat.zig").run);
         try r.it.register("lookout::pick", @import("areas/pick.zig").run);
         try r.it.register("lookout::alert", @import("areas/alert.zig").run);
+        try r.it.register("lookout::plugin", @import("areas/plugin.zig").run);
+        try r.it.register("lookout::mariner", @import("areas/mariner.zig").run);
         try r.it.register("lookout::format", @import("areas/format.zig").run);
         _ = try r.it.eval("set events {}; set got {}; proc answer {args} {lappend ::got $args}");
         try r.ch.start();
@@ -667,6 +787,77 @@ test "a new chart gets the plugins of the app" {
     try testing.expectEqual(1, r.core.plugins);
 }
 
+test "the plugins with their state and their settings" {
+    var r: Rig = undefined;
+    try rig(&r);
+    defer r.deinit();
+    _ = try r.it.eval("lookout::plugin list -command answer; lookout::plugin config signalk -command answer; lookout::plugin config gone -command answer");
+    try r.until("llength $got", "3");
+    try r.expect("set p [lindex $got 0 1 0]; dict remove $p settings", "id signalk name {Signal K} version 1.0 origin bundled live 1 state running detail {1 of 1 [exit]} items {{id a state connected detail {}}}");
+    try r.expect("lassign [dict get $p settings] limit alarm servers; set limit", "key limit label Limit about {} kind number unit m min 10 max 900 default 50 section alarms group {} value 92.5");
+    // A section that the app does not know is the last one.
+    try r.expect("list [dict get $alarm section] [dict get $alarm value]", "advanced 0");
+    try r.expect("list [dict get $servers max] [lmap f [dict get $servers fields] {dict get $f kind}]", "2 {text number toggle}");
+    try r.expect("lindex $got 1", "ok {limit 92.5 alarm 0 servers {{id a host my\\ \\{boat port 3000 on 1}}}");
+    try r.expect("dict get [lindex $got 1 1] servers", "{id a host my\\ \\{boat port 3000 on 1}");
+    try r.expect("lindex $got 2", "error {there is no such plugin}");
+    try testing.expectEqual(0, r.core.open_reads);
+}
+
+test "a setting of a plugin goes to the core with its type, and into the settings file" {
+    var r: Rig = undefined;
+    try r.init();
+    defer r.deinit();
+    r.ch.store = @ptrCast(&r.core);
+    _ = try r.it.eval("lookout::chart open {a}");
+    try r.until("lookout::chart state", "open");
+    try testing.expectEqual(0, r.core.configs);
+    _ = try r.it.eval(
+        \\lookout::plugin config signalk {alarm yes servers {{id b host 12 port 3000 on off} {host "my \"boat"}}} -command answer
+    );
+    try r.until("llength $got", "1");
+    try r.expect("lindex $got 0 0", "ok");
+    const want =
+        \\{"alarm":true,"servers":[{"id":"b","host":"12","port":3000,"on":false},{"host":"my \"boat"}]}
+    ;
+    try testing.expectEqualStrings(want, std.mem.span(@as([*:0]const u8, &r.core.config)));
+    try testing.expectEqualStrings(want, std.mem.span(@as([*:0]const u8, &r.core.saved)));
+    try testing.expectEqual(1, r.core.flushed);
+    try r.until("expr {\"LookoutPlugins\" in $events}", "1");
+    // The next chart has it again.
+    r.core.config[0] = 0;
+    _ = try r.it.eval("lookout::chart open {b}; lookout::plugin list -command answer");
+    try r.until("llength $got", "2");
+    try testing.expectEqualStrings(want, std.mem.span(@as([*:0]const u8, &r.core.config)));
+}
+
+test "a wrong setting of a plugin changes nothing" {
+    var r: Rig = undefined;
+    try rig(&r);
+    defer r.deinit();
+    const wrong = [_][2][]const u8{
+        .{ "nope 1", "the plugin has no setting \"nope\"" },
+        .{ "limit x", "\"limit\" must be a number" },
+        .{ "limit 5", "\"limit\" must be from 10 to 900" },
+        .{ "alarm 7x", "\"alarm\" must be on or off" },
+        .{ "servers boat", "\"servers\" must be a list of dicts" },
+        .{ "servers {{port 0}}", "\"port\" must be from 1 to 65535" },
+        .{ "servers {{prt 1}}", "\"servers\" has no field \"prt\"" },
+        .{ "servers {{} {} {}}", "\"servers\" has room for 2" },
+        .{ "servers {{host 123456789012345678901}}", "\"host\" is longer than 20 bytes" },
+    };
+    for (wrong) |w| {
+        const a = r.it.alloc();
+        _ = try r.it.eval(try std.fmt.allocPrint(a, "set got {{}}; lookout::plugin config signalk {{{s}}} -command answer", .{w[0]}));
+        try r.until("llength $got", "1");
+        try r.expect("lindex $got 0 0", "error");
+        try r.expect("lindex $got 0 1", w[1]);
+    }
+    try testing.expectEqual(0, r.core.configs);
+    try testing.expectEqual(0, r.core.open_reads);
+    try r.expect("catch {lookout::plugin config signalk {a b c} -command x} m o; list $m [dict get $o -errorcode]", "{expected a dict of settings but got \"a b c\"} {LOOKOUT plugin ARGS}");
+}
+
 test "the text of a position comes from the core, with the latitude first" {
     var r: Rig = undefined;
     try r.init();
@@ -674,4 +865,27 @@ test "the text of a position comes from the core, with the latitude first" {
     try r.expect("lookout::format position -76.5 39", "lat 39 lon -76.5");
     try r.expect("lookout::format position -76.5 39 -short 1", "short 39 -76.5");
     try r.expect("list [catch {lookout::format position 39 -176} m o] $m [dict get $o -errorcode]", "1 {expected a longitude and a latitude but got \"39 -176\"} {LOOKOUT format PLACE}");
+}
+
+test "the words of a scale come from the core" {
+    var r: Rig = undefined;
+    try r.init();
+    defer r.deinit();
+    try r.expect("lookout::format scale 25000", "1:25000");
+    try r.expect("list [lookout::format band 4000] [lookout::format band 25000]", "Berthing Harbor");
+    try r.expect("list [catch {lookout::format band 0}] $::errorCode", "1 {LOOKOUT format NUMBER}");
+}
+
+test "the scheme goes to the chart, keeps the other settings, and a new chart gets it" {
+    var r: Rig = undefined;
+    try r.init();
+    defer r.deinit();
+    // No chart is open: the choice waits for one.
+    try r.expect("lookout::mariner set scheme night; lookout::mariner get scheme", "night");
+    _ = try r.it.eval("lookout::chart open {a}");
+    try r.until("lookout::chart state", "open");
+    try testing.expectEqual(2, r.core.mariner.scheme);
+    try testing.expectEqual(7, r.core.mariner.rest[1019]);
+    try r.expect("list [catch {lookout::mariner set scheme red}] $::errorCode [lookout::mariner get scheme]", "1 {LOOKOUT mariner ARGS} night");
+    try r.expect("list [catch {lookout::mariner get speed}] $::errorCode", "1 {LOOKOUT mariner ARGS}");
 }

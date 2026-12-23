@@ -60,5 +60,8 @@ def feed(server):
 
 server = socket.create_server(("127.0.0.1", 0))
 threading.Thread(target=feed, args=(server,), daemon=True).start()
-env = dict(os.environ, ZTK_HEADLESS="1", LOOKOUT_NMEA=f"127.0.0.1:{server.getsockname()[1]}")
+# ZTK_HEADLESS= shows the window.
+env = dict({"ZTK_HEADLESS": "1"}, **os.environ, LOOKOUT_NMEA=f"127.0.0.1:{server.getsockname()[1]}")
+if not env["ZTK_HEADLESS"]:
+    del env["ZTK_HEADLESS"]
 sys.exit(subprocess.run(sys.argv[1:], env=env, timeout=60).returncode)

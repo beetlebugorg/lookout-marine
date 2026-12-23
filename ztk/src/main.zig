@@ -1,11 +1,12 @@
 //! The new app: the start and the end of its parts, in the right order.
 //!
-//!     lookout ?SCRIPT.tcl? ?ARGUMENT ...?
+//!     lookout ?CHART ...?
+//!     lookout SCRIPT.tcl ?ARGUMENT ...?
 //!
-//! With no script it runs `app/main.tcl` beside the program. The script has
+//! The first form runs `app/main.tcl` beside the program. A script has
 //! `lookout::`, the widgets of ztk, and the commands for files, so it can
 //! `source` the other files of the app. `ZTK_HEADLESS=1` runs it with no
-//! display.
+//! display, and `LOOKOUT_COPY=1` copies each frame of the chart (`surface.zig`).
 
 const std = @import("std");
 const ztk = @import("ztk");
@@ -15,10 +16,12 @@ const answer = @import("answer.zig");
 const chart = @import("chart.zig");
 const command = @import("command.zig");
 const surface = @import("surface.zig");
+const view = @import("view.zig");
 
 var ui: ztk.Ui = undefined;
 var answers: answer.Answers = undefined;
 var ch: chart.Chart = undefined;
+var screen: surface.Screen = undefined;
 /// The drain that ztk had before.
 var next_drain: ?*const fn (*ztk.App) bool = null;
 
@@ -26,9 +29,11 @@ pub fn main(init: std.process.Init) !void {
     const gpa = init.gpa;
     const args = try init.minimal.args.toSlice(init.arena.allocator());
     const a = init.arena.allocator();
-    const path = if (args.len > 1) args[1] else try beside(init.io, a, "app/main.tcl") orelse {
-        std.debug.print("usage: lookout SCRIPT.tcl ?ARGUMENT ...?\n", .{});
-        std.process.exit(2);
+    const own = args.len > 1 and std.mem.endsWith(u8, args[1], ".tcl");
+    const rest = args[@min(if (own) @as(usize, 2) else 1, args.len)..];
+    const path = if (own) args[1] else try beside(init.io, a, "app/main.tcl") orelse {
+        std.debug.print("lookout: the folder app is not beside the program\n", .{});
+        std.process.exit(1);
     };
     const script = std.Io.Dir.cwd().readFileAlloc(init.io, path, a, .limited(16 << 20)) catch |e| {
         std.debug.print("lookout: cannot read {s}: {s}\n", .{ path, @errorName(e) });
@@ -52,29 +57,37 @@ pub fn main(init: std.process.Init) !void {
     // that no event can end.
     ui.app.inbox_sources += 1;
 
-    var offscreen: surface.Offscreen = .{ .gpa = gpa };
-    defer offscreen.deinit();
+    screen = .{ .gpa = gpa, .io = init.io, .wake = wake };
+    // The snapshot of ztk draws with the CPU and has a hole for a texture, and
+    // a test with no display takes pictures with it.
+    if (init.environ_map.get("LOOKOUT_COPY") != null or init.environ_map.get("ZTK_HEADLESS") != null) screen.share = false;
     ch = .{
         .gpa = gpa,
         .io = init.io,
         .api = &c.core,
-        .surface = offscreen.surface(),
+        .surface = screen.surface(),
         .answers = &answers,
         .shared = .{ .io = init.io },
         .alerts = .{ .gpa = gpa, .io = init.io },
         .plugins = try beside(init.io, a, "plugins"),
+        .store = if (try settings(init.environ_map, a)) |dir| c.lookout_store_open(dir) else null,
     };
+    view.ch = &ch;
+    view.screen = &screen;
+    try view.register(ui.app);
     command.app = .{ .chart = &ch, .answers = &answers };
     try ui.app.it.register("lookout::chart", @import("areas/chart.zig").run);
     try ui.app.it.register("lookout::pick", @import("areas/pick.zig").run);
     try ui.app.it.register("lookout::boat", @import("areas/boat.zig").run);
     try ui.app.it.register("lookout::alert", @import("areas/alert.zig").run);
-    const words = try ui.it.alloc().alloc(ztcl.Value, args.len -| 2);
-    for (args[@min(2, args.len)..], words) |t, *w| w.* = .{ .str = t };
+    try ui.app.it.register("lookout::plugin", @import("areas/plugin.zig").run);
+    try ui.app.it.register("lookout::mariner", @import("areas/mariner.zig").run);
+    const words = try ui.it.alloc().alloc(ztcl.Value, rest.len);
+    for (rest, words) |t, *w| w.* = .{ .str = t };
     try ui.it.setVar("argv", try ztcl.value.newList(ui.it.alloc(), words));
     try ui.app.it.register("lookout::format", @import("areas/format.zig").run);
     try ch.start();
-    defer ch.stop();
+    defer end();
 
     ui.app.runScript(script) catch {
         std.debug.print("{s}\n", .{ui.lastError()});
@@ -90,6 +103,17 @@ fn beside(io: std.Io, a: std.mem.Allocator, name: []const u8) !?[:0]const u8 {
     return path;
 }
 
+/// The folder of `settings.json`. It is the one of the old app, so a person
+/// keeps the settings. Null when the system names no folder.
+fn settings(env: *const std.process.Environ.Map, a: std.mem.Allocator) !?[:0]const u8 {
+    const parts: [3][]const u8 = switch (@import("builtin").os.tag) {
+        .windows => .{ env.get("APPDATA") orelse return null, "", "lookout-marine" },
+        .macos => .{ env.get("HOME") orelse return null, "Library/Application Support", "LookoutMarine" },
+        else => if (env.get("XDG_CONFIG_HOME")) |x| (if (std.fs.path.isAbsolute(x)) .{ x, "", "lookout-marine" } else return null) else .{ env.get("HOME") orelse return null, ".config", "lookout-marine" },
+    };
+    return try std.fs.path.joinZ(a, &parts);
+}
+
 /// The text of `puts`.
 fn write(_: ?*anyopaque, bytes: []const u8) void {
     std.debug.print("{s}", .{bytes});
@@ -97,8 +121,14 @@ fn write(_: ?*anyopaque, bytes: []const u8) void {
 
 /// `exit`: the chart closes first, so the core writes its settings.
 fn exit(code: u8) noreturn {
-    ch.stop();
+    end();
     std.process.exit(code);
+}
+
+fn end() void {
+    ch.stop();
+    if (ch.store) |s| c.lookout_store_close(s);
+    ch.store = null;
 }
 
 fn wake(_: ?*anyopaque) void {
@@ -106,6 +136,7 @@ fn wake(_: ?*anyopaque) void {
 }
 
 fn drain(app: *ztk.App) bool {
+    view.refresh();
     const ran = answers.drain(app.it);
     return (if (next_drain) |f| f(app) else false) or ran;
 }
@@ -116,4 +147,13 @@ fn send(_: ?*anyopaque, name: [:0]const u8) void {
 
 fn run(_: ?*anyopaque, script: []const u8) void {
     ui.app.callback(script);
+}
+
+// Zig 0.16's std.json in the core calls roundq, which the compiler_rt of
+// Zig 0.17 has no more. Only Windows links the core without its own.
+comptime {
+    if (@import("builtin").os.tag == .windows) @export(&roundq, .{ .name = "roundq" });
+}
+fn roundq(x: f128) callconv(.c) f128 {
+    return @round(x);
 }

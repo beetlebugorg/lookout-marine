@@ -60,14 +60,14 @@ The record belongs to the frame that is on the screen. So a card on a vessel and
 
 ## The surface of the chart
 
-Max measures two ways in step 2. The rest of the app does not depend on the answer, because only `src/surface.zig` knows it:
+The chart is one widget, `lookout::view PATH ?-width N? ?-height N? ?-background COLOR?`. Buttons and panels are normal widgets placed above it. The app has one at a time. It has no bindings: `app/chart/gestures.tcl` moves the chart.
 
-| Way | What the core gets | What ztk must have |
-|---|---|---|
-| A window of the system under the widgets | The layer, the window, or the surface of the system | A place in the window where ztk draws nothing, with its widgets above |
-| A picture | Nothing, it draws into a texture | A texture of the GPU as an image of a widget. `ztk::webview` shows its pages like that today, but through the memory of the computer (`src/text/external.zig` of ztk) |
+The core draws each frame out of sight, on the chart thread, and `src/surface.zig` gives it to the main thread. `src/view.zig` shows it. There are two ways, and the app takes the first one that works:
 
-In both ways the chart is one widget, `lookout::view PATH`. Buttons and panels are normal widgets placed above it.
+1. **A texture** that ztk samples with no copy (`chart/shared.zig`), with Metal, and with Vulkan on Wayland. `chart/README.md` has the speed.
+2. **A copy of the pixels**, where ztk has no such texture: on X11, on Windows, and on a GPU that cannot share. `LOOKOUT_COPY=1` forces it.
+
+`xvfb-run zig-out/bin/lookout test/window/view.tcl CHART OTHER-CHART` tests it in a real window.
 
 ## Commands
 
@@ -139,6 +139,8 @@ With no charts, `open {}` shows the coastline of the world. So a chart handle is
 | `color TOKEN` for the scheme of now | S | `lookout_s52_color` |
 | `depthplan DRAFT CLEARANCE UNIT` | S | `lookout_depth_plan` `lookout_depth_preview` |
 
+**State:** `get` and `set` know one name today, `scheme` with `day`, `dusk`, or `night`. The rest of the table does not exist yet.
+
 There are no commands that toggle. A toggle reads the value and sets the other one. So `lookout_toggle_text`, `lookout_toggle_soundings`, and `lookout_toggle_other_category` are not used. The font for other scripts is chosen inside `mariner.zig`, with `lookout_font_covers` `lookout_label_font_covers` `lookout_set_fallback_font`.
 
 **`lookout::settings`**, what the app itself keeps: `get GROUP KEY ?DEFAULT?`, `set GROUP KEY VALUE`, `remove GROUP KEY`, `keys GROUP`. It is the file `settings.json` of the old app, at the same place. A new key of the app goes in the new group `app`. Core: `lookout_store_text` `lookout_store_list` `lookout_store_keys` `lookout_store_set_text` `lookout_store_remove`.
@@ -159,7 +161,33 @@ There are no commands that toggle. A toggle reads the value and sets the other o
 
 **`lookout::noaa`**, charts from NOAA: `regions`, `region ID`, `coverage ID`, `state`, `refresh`, `cost IDS`, `givesback IDS`, `apply IDS ?-again BOOL?`, `update`, `updatecheck ?CADENCE?`, `cancel`. Core: `lookout_noaa_regions` `lookout_noaa_region_state` `lookout_noaa_region_coverage` `lookout_noaa_poll` `lookout_noaa_refresh` `lookout_noaa_cost` `lookout_noaa_gives_back` `lookout_noaa_apply` `lookout_noaa_download` `lookout_noaa_update` `lookout_noaa_outdated` `lookout_noaa_update_due` `lookout_noaa_set_update_check` `lookout_noaa_cancel`.
 
-**`lookout::plugin`**, all questions: `list`, `inspect PATH`, `install PATH`, `uninstall ID`, `grant ID CAPABILITY BOOL`, `config ID ?DICT?`, `services ID KEY`. Core: `lookout_plugins_read` `lookout_plugins_all` `lookout_plugin_capabilities` `lookout_plugin_settings` `lookout_plugin_setting_fields` `lookout_plugin_setting_items` `lookout_plugin_setting_services` `lookout_plugin_inspect` `lookout_plugin_install` `lookout_plugin_uninstall` `lookout_plugin_grant_set` `lookout_plugin_config_get` `lookout_plugin_config_set`.
+**`lookout::plugin`**, the plugins and their settings
+
+| Command | Kind | Core |
+|---|---|---|
+| `list` gives each plugin with its state and its settings | Q | `lookout_plugins_read` `lookout_plugins_all` `lookout_plugin_settings` `lookout_plugin_setting_fields` `lookout_plugin_setting_items` |
+| `config ID` gives the values, as a dict | Q | `lookout_plugins_find` `lookout_plugin_item_values` |
+| `config ID DICT` changes the values in `DICT`, and gives all values | Q | `lookout_plugin_config_set` `lookout_plugin_config_get` `lookout_store_set_text` |
+| `inspect PATH`, `install PATH`, `uninstall ID`, `grant ID CAPABILITY BOOL`, `services ID KEY` | Q | `lookout_plugin_inspect` `lookout_plugin_install` `lookout_plugin_uninstall` `lookout_plugin_capabilities` `lookout_plugin_grant_set` `lookout_plugin_setting_services` |
+
+**State:** the last row does not exist yet.
+
+- A plugin is a dict: `id`, `name`, `version`, `origin`, `live`, `state`, `detail`, `items`, and `settings`. `items` has the state of each server or connection: `id`, `state` such as `connected` or `reconnecting`, and `detail`.
+- A setting is a dict: `key`, `label`, `about`, `kind` (`number`, `toggle`, `text`, or `list`), `section`, `group`, and `value`. A number also has `unit`, `min`, `max`, and `default`. A `list` has its items as `value`, the shape of one item as `fields`, and `max`, `add`, `empty`, `footer`, and `switch`.
+- The app gives each item its `id`, for example `local`, and keeps it. A change of a list sends all items: one that is missing is deleted.
+- A wrong key or value is an error, and then nothing changes.
+- A change works at once. It goes into `settings.json`, and the next start has it again.
+- A plugin does not say when its state changes. A screen that shows the state asks `list` once a second while it is open.
+
+The source of the boat's numbers is a setting of a plugin. This reads a Signal K server on this device:
+
+```tcl
+lookout::plugin config org.beetlebug.signalk {
+    servers {{id local name {This device} host localhost port 3000 websocket 1 enabled 1}}
+} -command saved
+```
+
+`org.beetlebug.nmea0183` has the list `connections` with `host` and `port` for a gateway with NMEA 0183.
 
 **`lookout::table`**, the tables of the plugins, such as the list of vessels: `list`, `open ID KEY BOOL`, `rows ID KEY`. Core: `lookout_tables_read` `lookout_tables_all` `lookout_plugin_table_open` `lookout_table_rows_read` `lookout_table_rows_all`.
 
@@ -195,7 +223,7 @@ An event says "this changed, read it again". It has no data. Events of the same 
 | `<<LookoutRaster>>` | `raster list` |
 | `<<LookoutOnline>>` | `online list`, `online state`, a picture that was not ready |
 | `<<LookoutNoaa>>` | `noaa state`, `noaa region` |
-| `<<LookoutPlugins>>` | `plugin list`, `table list` |
+| `<<LookoutPlugins>>` | `plugin config`, `table list` |
 | `<<LookoutTable>>` | `table rows` of the tables that are open |
 
 - `<<LookoutView>>` comes at most one time for each frame. A readout sets its text only when the text is a new one, so that a still number draws nothing.
@@ -221,7 +249,7 @@ ztk/
     c.zig                      the functions of include/
     chart.zig                  the chart thread and the jobs
     state.zig                  the record of a frame
-    surface.zig                the way of the chart to the screen (Max). Today with no screen
+    surface.zig                the way of a frame to the screen: a texture or a copy
     view.zig                   the widget lookout::view
     work.zig  net.zig          the work thread, the network
     answer.zig                 the way back to the main thread: answers, events
@@ -256,8 +284,7 @@ Two functions, each with tests in `src/`. They change nothing for the old apps.
 
 1. **A program with own commands on each system.** The web build of ztk takes a module of the app (`webWasm` with `extensions` in `build.zig`). The programs of the desktop, Android, and iOS have no such place. It must be there before the app starts on a phone.
 2. **Fingers on X11.** ztk gets them there as a mouse. So a tap opens no report, a pinch does nothing, and the cross does not show. On Wayland, Windows, and the phones each finger has its own events, and `app/chart/gestures.tcl` gets the angle of a twist from them.
-3. **The surface of the chart,** by the result of step 2.
-4. **The place of an open menu.** `winfo` gives 0 0 1 1 for it (found by Tess).
+3. **The place of an open menu.** `winfo` gives 0 0 1 1 for it (found by Tess).
 
 I take 1. **Open:** which HTTPS client the network thread uses. It must read the certificates of each system, Android and iOS too. The search for servers on the network of the boat can use the DNS-SD code of ztcl.
 
@@ -275,16 +302,16 @@ ZTK_HEADLESS=1 zig-out/bin/lookout test/core/chart.tcl    # the commands with th
 
 With a core that has no plugin host, give `-Dplugins=false` to the build of the app.
 
-The program needs Vulkan (Mesa's software driver is enough), libpng, libwebp, and `glslc`. Only Linux builds today: `build.zig` names no framework of the other systems yet.
+The program needs Vulkan (Mesa's software driver is enough), libpng, libwebp, and `glslc`. Only the build for Linux on x86-64 was tried. `build.zig` has the libraries of macOS and Windows from `chart/build.zig`, and nobody has run them for this program.
 
 1. Add the functions of the core to `c.zig`: the declaration, the field of `Api`, and the field of `core`.
 2. Write `src/areas/AREA.zig` as `areas/chart.zig`: the verbs above, the jobs below.
 3. Give the new area to the interpreter in `main.zig`, one line.
 4. Write its tests with a stand-in for the core, as in `src/chart_test.zig`, and name the file in the `test` block of `chart.zig`. Add a script to `test/core/` for the real core: it found an answer that ran in the wrong frame, which the stand-in did not.
 
-The other tests with the real core: `ZTK_HEADLESS=1 zig-out/bin/lookout test/core/pick.tcl CHART`, and `test/core/boat.py zig-out/bin/lookout test/core/boat.tcl`, a simulated boat with a vessel on a collision course.
+The other tests with the real core: `ZTK_HEADLESS=1 zig-out/bin/lookout test/core/pick.tcl CHART`, and `test/core/boat.py zig-out/bin/lookout test/core/boat.tcl`, a simulated boat with a vessel on a collision course. `test/core/signalk.py zig-out/bin/lookout test/core/signalk.tcl` runs a small Signal K server, chooses it, and starts the app again to see that the choice stays.
 
-`lookout ?SCRIPT.tcl? ?ARGUMENT ...?` runs a script, and with none `app/main.tcl` beside the program. The build puts the folder `app` there. A script reads the other files with `source [file join [file dirname [info script]] NAME.tcl]`, and a style with `open`, `read`, and `ztk::style add`. The file commands use the real paths, as in wish.
+`lookout ?CHART ...?` starts the app: it runs `app/main.tcl` beside the program. `lookout SCRIPT.tcl ?ARGUMENT ...?` runs another script. The build puts the folder `app` there. A script reads the other files with `source [file join [file dirname [info script]] NAME.tcl]`, and a style with `open`, `read`, and `ztk::style add`. The file commands use the real paths, as in wish.
 
 The app loads the plugins from the folder `plugins` beside the program. The build puts them there, and a package must have them there too. `LOOKOUT_NMEA=HOST:PORT` gives the boat a source, until there is a screen for it.
 
@@ -292,12 +319,9 @@ An error has the code `LOOKOUT AREA REASON`, such as `LOOKOUT chart NUMBER`. `co
 
 ## Who can start now
 
-Nothing here waits for the surface, except the picture of the chart itself.
-
 | Part | Needs first | Good for |
 |---|---|---|
 | `c.zig`, `chart.zig`, `state.zig`, `answer.zig`, and `areas/chart.zig` as the example | nothing | Drew |
-| `surface.zig`, `view.zig` | nothing | Max |
 | Each screen in `app/`, with the stand-in of `test/core.tcl` | the pictures of Faye | one person for each folder |
 | `areas/format.zig`, `about.zig`, `settings.zig`, `setup.zig`: no chart thread | `c.zig` | anybody |
 | The other areas | `areas/chart.zig` | one person for each area |

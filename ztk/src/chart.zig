@@ -42,6 +42,8 @@ pub const Surface = struct {
     open: *const fn (ctx: ?*anyopaque, paths: []const [*:0]const u8, size: Size) ?*c.Handle,
     /// Draws one frame. `size` is the one that the core has.
     draw: *const fn (ctx: ?*anyopaque, h: *c.Handle, size: Size) Drawn,
+    /// The chart `h` ends after this call.
+    close: ?*const fn (ctx: ?*anyopaque, h: *c.Handle) void = null,
     /// The least time between two frames. 0 for a surface whose `draw` waits
     /// for the screen.
     frame_ms: i64 = 8,
@@ -50,6 +52,8 @@ pub const Surface = struct {
         drawn,
         /// No picture this time, for example while a chart opens.
         later,
+        /// The screen still has each picture that this surface can have.
+        busy,
         /// No picture now. The next frame comes after the next job, for example
         /// the one that gives the surface back.
         hidden,
@@ -80,6 +84,8 @@ pub const Chart = struct {
     alerts: state.Alerts,
     /// The folder of the plugins that come with the app, or null.
     plugins: ?[:0]const u8 = null,
+    /// The settings file, or null. It ends after `stop`.
+    store: ?*c.Store = null,
     thread: ?std.Thread = null,
 
     lock: std.Io.Mutex = .init,
@@ -101,6 +107,9 @@ pub const Chart = struct {
     paths: [state.max_values]Path = @splat(@splat(0)),
     /// The `lookout_alerts_seq` of `alerts`. Null reads them again.
     alerts_seq: ?u64 = null,
+    /// The colors that the app chose, for each chart that opens. Null keeps
+    /// those of the core.
+    scheme: ?c_int = null,
     /// The reason of `error.Fail`.
     message: []const u8 = "",
 
@@ -239,23 +248,46 @@ pub const Chart = struct {
         const new = ch.surface.open(ch.surface.ctx, names, ch.size) orelse return ch.refuse(why);
         // The core skips a file that it cannot read, and opens with none.
         if (paths.len > 0 and ch.api.charts_count(new) == 0) {
-            ch.api.close(new);
+            ch.shut(new);
             return ch.refuse(why);
         }
         // The old one goes after the new one is there, so the graphics device
         // never has to end and start again (lookout-marine#98).
-        if (ch.h) |old| ch.api.close(old);
+        if (ch.h) |old| ch.shut(old);
         ch.h = new;
         ch.alerts_seq = null;
         ch.api.set_wake(new, wake, ch);
         // With none the chart still works, so this is no reason to fail.
         if (ch.plugins) |dir| _ = ch.api.plugins_load(new, dir.ptr);
+        ch.restorePlugins(new);
         ch.resize(ch.size);
         var v: c.View = .{};
         ch.api.default_view(new, &v);
         ch.api.set_view(new, &v);
+        if (ch.scheme) |s| ch.setScheme(s);
         ch.now.status = .open;
         ch.now.ready = true;
+    }
+
+    /// Gives each plugin the settings that the person chose before. A plugin
+    /// that is not there keeps its settings in the file.
+    fn restorePlugins(ch: *Chart, h: *c.Handle) void {
+        const store = ch.store orelse return;
+        var n: usize = 0;
+        const ids = ch.api.store_keys(store, c.store_plugins, &n) orelse return;
+        for (ids[0..n]) |id| {
+            const json = ch.api.store_text(store, c.store_plugins, id orelse continue) orelse continue;
+            _ = ch.api.config_set(h, id.?, json);
+        }
+    }
+
+    pub fn setScheme(ch: *Chart, new: c_int) void {
+        ch.scheme = new;
+        const h = ch.h orelse return;
+        var m: c.Mariner = .{};
+        ch.api.get_mariner(h, &m);
+        m.scheme = new;
+        ch.api.set_mariner(h, &m);
     }
 
     fn refuse(ch: *Chart, why: []const u8) void {
@@ -263,8 +295,13 @@ pub const Chart = struct {
         ch.now.setReason(why);
     }
 
+    fn shut(ch: *Chart, h: *c.Handle) void {
+        if (ch.surface.close) |f| f(ch.surface.ctx, h);
+        ch.api.close(h);
+    }
+
     pub fn close(ch: *Chart) void {
-        if (ch.h) |h| ch.api.close(h);
+        if (ch.h) |h| ch.shut(h);
         ch.h = null;
         ch.alerts_seq = null;
         const pins = ch.now.pin_count;
@@ -345,7 +382,7 @@ pub const Chart = struct {
             free_at = began + ch.surface.frame_ms;
             if (until == .none) until = .{ .at = free_at };
         }
-        if (ch.h) |h| ch.api.close(h);
+        if (ch.h) |h| ch.shut(h);
         ch.h = null;
     }
 
@@ -381,6 +418,7 @@ pub const Chart = struct {
             .render => switch (ch.surface.draw(ch.surface.ctx, h, ch.size)) {
                 .drawn => .none,
                 .later => .{ .at = ch.clock() + 16 },
+                .busy => .{ .at = ch.clock() + 4 },
                 .hidden => .never,
             },
             // 0 is the next picture of the screen.

@@ -1,0 +1,65 @@
+# The chart screen on the real core, with a prepared chart:
+#     ZTK_HEADLESS=1 zig-out/bin/lookout test/core/screen.tcl CHART.pmtiles ?PICTURE.png|""? ?boat?
+# With the simulated boat of boat.py, and the word `boat`, its numbers too:
+#     test/core/boat.py zig-out/bin/lookout test/core/screen.tcl CHART.pmtiles "" boat
+
+lassign $argv file picture boat
+set argv [list $file]
+source [file join [file dirname [file normalize [info script]]] ../../app/main.tcl]
+
+# With no display the timers run at once, so this waits by the clock.
+proc wait {condition {ms 20000}} {
+    set end [expr {[clock milliseconds] + $ms}]
+    while {![uplevel #0 [list expr $condition]]} {
+        if {[clock milliseconds] > $end} { return 0 }
+        set ::tick 0
+        after 5 { set ::tick 1 }
+        vwait ::tick
+    }
+    return 1
+}
+set failed 0
+proc check {what condition} {
+    if {[wait $condition 8000]} { puts "ok      $what" } else { puts "FAILED  $what"; set ::failed 1 }
+}
+
+check "the chart opens, and the message goes" {[lookout::chart state] eq "open" && ![lookout::chart building] && ![winfo exists .note]}
+check "the scale has its words" {[string match 1:* [.scale.number cget -text]] && [.scale.band cget -text] ne ""}
+set before [lookout::chart scale]
+.zoom.in invoke
+check "plus makes the scale half" {abs([lookout::chart scale] / $before - 0.5) < 0.02}
+
+lookout::chart rotate 740 400 640 500
+check "the needle turns with the chart" {[dict get [ztk::accessible .compass] -name] eq "Turn north up"}
+# The pins say where north is.
+lookout::chart pin a {*}[lrange [lookout::chart view] 0 1]
+lookout::chart pin b [lindex [lookout::chart view] 0] [expr {[lindex [lookout::chart view] 1] + 0.001}]
+check "the needle points to north" {
+    [dict exists [lookout::chart pins] b] && [regexp {^M([0-9.]+) ([0-9.]+)} [icon-north cget -data] -> x y] &&
+    abs(atan2($y - 12, $x - 12) - atan2([lindex [dict get [lookout::chart pins] b] 1] - [lindex [dict get [lookout::chart pins] a] 1],
+        [lindex [dict get [lookout::chart pins] b] 0] - [lindex [dict get [lookout::chart pins] a] 0])) < 0.05
+}
+.compass invoke
+check "a press turns it back" {[dict get [ztk::accessible .compass] -name] eq "Turn with the boat"}
+
+lookout::chart go -76.4625 38.9625
+pick::ask 512 384
+check "the report opens, with a ring" {[pick::shown] && [.report.title cget -text] ne "" && [winfo ismapped .mark]}
+.report.copy invoke
+check "the copy has the title" {[lindex [split [clipboard get] \n] 0] eq [.report.title cget -text]}
+.bar.buttons.night invoke
+check "night" {[lookout::mariner get scheme] eq "night" && [.bar.buttons.night cget -text] eq "Day"}
+if {$boat eq "boat"} {
+    check "the numbers of the boat come" {[string is double [.bar.numbers.speed.value cget -text]] && [string is double [.bar.numbers.depth.value cget -text]] && [string match *° [.bar.numbers.course.value cget -text]]}
+    check "the button of the boat is there" {$::hud::form eq "back" && [winfo ismapped .follow]}
+    .follow invoke
+    check "the chart follows the boat" {$::hud::form eq "on"}
+    puts "speed [.bar.numbers.speed.value cget -text], course [.bar.numbers.course.value cget -text], depth [.bar.numbers.depth.value cget -text]"
+}
+if {$picture ne ""} {
+    set f [open $picture wb]
+    puts -nonewline $f [binary decode base64 [ztk::snapshot .]]
+    close $f
+}
+puts [expr {$failed ? "FAILED" : "ok"}]
+exit $failed

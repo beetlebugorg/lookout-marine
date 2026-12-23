@@ -55,6 +55,49 @@ pub const Severity = enum(c_int) { notice = 0, warning = 1, alarm = 2, _ };
 /// `lookout_alert`
 pub const Alert = extern struct { id: u64, plugin: Text, title: Text, body: Text, severity: Severity, acknowledged: c_int, raised: i64 };
 
+/// `lookout_plugins`
+pub const Plugins = opaque {};
+/// `lookout_plugin`
+pub const Plugin = extern struct { id: Text, name: Text, version: Text, status: Text, origin: c_int, live: c_int };
+/// `lookout_plugin_setting_kind`
+pub const SettingKind = enum(c_int) { number = 0, toggle = 1, text = 2, list = 3, _ };
+/// `lookout_plugin_setting`
+pub const Setting = extern struct {
+    key: Text,
+    label: Text,
+    desc: Text = null,
+    group: Text = null,
+    kind: SettingKind,
+    section: c_int = 0,
+    unit: Text = null,
+    min: f64 = 0,
+    max: f64 = 0,
+    default_number: f64 = 0,
+    default_text: Text = null,
+    placeholder: Text = null,
+    optional: c_int = 0,
+    max_text: usize = 0,
+    footer: Text = null,
+    empty: Text = null,
+    add_label: Text = null,
+    switch_key: Text = null,
+    max_items: usize = 0,
+    value: f64 = 0,
+};
+/// `lookout_plugin_item`
+pub const Item = extern struct { id: Text };
+/// `lookout_plugin_value`
+pub const ItemValue = extern struct { key: Text, kind: SettingKind, number: f64, text: Text };
+
+/// `lookout_store`, the settings file
+pub const Store = opaque {};
+/// `LOOKOUT_STORE_PLUGINS`
+pub const store_plugins = "plugins.v1";
+
+/// `tile57_mariner`. The app changes only its first field, and gives the rest
+/// back as it was. The core writes about 200 bytes.
+pub const Mariner = extern struct { scheme: c_int = 0, rest: [1020]u8 align(8) = @splat(0) };
+
 pub const Api = struct {
     close: *const fn (*Handle) callconv(.c) void,
     resize: *const fn (*Handle, u32, u32) callconv(.c) c_int,
@@ -84,6 +127,10 @@ pub const Api = struct {
     own_ship: *const fn (*Handle, ?*f64, ?*f64) callconv(.c) c_int,
     fmt_position: *const fn (f64, f64, ?[*]u8, usize) callconv(.c) usize,
     fmt_position_compact: *const fn (f64, f64, ?[*]u8, usize) callconv(.c) usize,
+    fmt_scale: *const fn (f64, ?[*]u8, usize) callconv(.c) usize,
+    band_name: *const fn (f64) callconv(.c) Text,
+    get_mariner: *const fn (*Handle, *Mariner) callconv(.c) void,
+    set_mariner: *const fn (*Handle, *const Mariner) callconv(.c) void,
     memory_warning: *const fn (*Handle) callconv(.c) void,
     set_wake: *const fn (*Handle, ?WakeFn, ?*anyopaque) callconv(.c) void,
     boat_value: *const fn (*Handle, [*:0]const u8, ?*f64, ?*f64) callconv(.c) c_int,
@@ -103,6 +150,20 @@ pub const Api = struct {
     alert_ack: *const fn (*Handle, u64) callconv(.c) c_int,
     plugins_load: *const fn (*Handle, [*:0]const u8) callconv(.c) c_int,
     charts_count: *const fn (*Handle) callconv(.c) u32,
+    plugins_read: *const fn (*Handle) callconv(.c) ?*Plugins,
+    plugins_free: *const fn (*Plugins) callconv(.c) void,
+    plugins_all: *const fn (*const Plugins, *usize) callconv(.c) List(Plugin),
+    plugins_find: *const fn (*const Plugins, [*:0]const u8) callconv(.c) ?*const Plugin,
+    plugin_settings: *const fn (*const Plugin, *usize) callconv(.c) List(Setting),
+    setting_fields: *const fn (*const Setting, *usize) callconv(.c) List(Setting),
+    setting_items: *const fn (*const Setting, *usize) callconv(.c) List(Item),
+    item_values: *const fn (*const Item, *usize) callconv(.c) List(ItemValue),
+    config_get: *const fn (*Handle, [*:0]const u8, *usize) callconv(.c) ?[*]const u8,
+    config_set: *const fn (*Handle, [*:0]const u8, [*:0]const u8) callconv(.c) c_int,
+    store_keys: *const fn (*Store, [*:0]const u8, *usize) callconv(.c) ?[*]const Text,
+    store_text: *const fn (*Store, [*:0]const u8, [*:0]const u8) callconv(.c) Text,
+    store_set_text: *const fn (*Store, [*:0]const u8, [*:0]const u8, [*:0]const u8) callconv(.c) void,
+    store_flush: *const fn (*Store) callconv(.c) void,
 };
 
 /// The core itself.
@@ -135,6 +196,10 @@ pub const core: Api = .{
     .own_ship = lookout_own_ship,
     .fmt_position = lookout_fmt_position,
     .fmt_position_compact = lookout_fmt_position_compact,
+    .fmt_scale = lookout_fmt_scale,
+    .band_name = lookout_band_name,
+    .get_mariner = lookout_get_mariner,
+    .set_mariner = lookout_set_mariner,
     .memory_warning = lookout_memory_warning,
     .set_wake = lookout_set_wake,
     .boat_value = lookout_boat_value,
@@ -154,6 +219,20 @@ pub const core: Api = .{
     .alert_ack = lookout_plugin_alert_ack,
     .plugins_load = lookout_plugins_load,
     .charts_count = lookout_charts_count,
+    .plugins_read = lookout_plugins_read,
+    .plugins_free = lookout_plugins_free,
+    .plugins_all = lookout_plugins_all,
+    .plugins_find = lookout_plugins_find,
+    .plugin_settings = lookout_plugin_settings,
+    .setting_fields = lookout_plugin_setting_fields,
+    .setting_items = lookout_plugin_setting_items,
+    .item_values = lookout_plugin_item_values,
+    .config_get = lookout_plugin_config_get,
+    .config_set = lookout_plugin_config_set,
+    .store_keys = lookout_store_keys,
+    .store_text = lookout_store_text,
+    .store_set_text = lookout_store_set_text,
+    .store_flush = lookout_store_flush,
 };
 
 // include/lookout.h
@@ -184,6 +263,8 @@ extern fn lookout_course_up_active(h: *Handle) c_int;
 extern fn lookout_own_ship(h: *Handle, lon: ?*f64, lat: ?*f64) c_int;
 extern fn lookout_fmt_position(lat: f64, lon: f64, out: ?[*]u8, cap: usize) usize;
 extern fn lookout_fmt_position_compact(lat: f64, lon: f64, out: ?[*]u8, cap: usize) usize;
+extern fn lookout_get_mariner(h: *Handle, out: *Mariner) void;
+extern fn lookout_set_mariner(h: *Handle, m: *const Mariner) void;
 extern fn lookout_memory_warning(h: *Handle) void;
 extern fn lookout_boat_value(h: *Handle, path: [*:0]const u8, value: ?*f64, age_s: ?*f64) c_int;
 extern fn lookout_picks_read(h: *Handle, lon: f64, lat: f64) ?*Picks;
@@ -195,6 +276,16 @@ extern fn lookout_pick_source(f: *const Feature, out_n: *usize) List(Row);
 extern fn lookout_aux_file(h: *Handle, cell: [*:0]const u8, name: [*:0]const u8, bytes: *?[*]const u8, len: *usize, mime: *Text) void;
 // include/lookout-plugins.h
 extern fn lookout_plugins_load(h: *Handle, dir: [*:0]const u8) c_int;
+extern fn lookout_plugins_read(h: *Handle) ?*Plugins;
+extern fn lookout_plugins_free(p: *Plugins) void;
+extern fn lookout_plugins_all(p: *const Plugins, out_n: *usize) List(Plugin);
+extern fn lookout_plugins_find(p: *const Plugins, id: [*:0]const u8) ?*const Plugin;
+extern fn lookout_plugin_settings(p: *const Plugin, out_n: *usize) List(Setting);
+extern fn lookout_plugin_setting_fields(s: *const Setting, out_n: *usize) List(Setting);
+extern fn lookout_plugin_setting_items(s: *const Setting, out_n: *usize) List(Item);
+extern fn lookout_plugin_item_values(i: *const Item, out_n: *usize) List(ItemValue);
+extern fn lookout_plugin_config_get(h: *Handle, id: [*:0]const u8, out_len: *usize) ?[*]const u8;
+extern fn lookout_plugin_config_set(h: *Handle, id: [*:0]const u8, json: [*:0]const u8) c_int;
 extern fn lookout_overlay_hit(h: *Handle, x_pt: f32, y_pt: f32, out: *Overlay) c_int;
 extern fn lookout_overlay_info(h: *Handle, id: [*:0]const u8, out: *Overlay) c_int;
 extern fn lookout_alerts_read(h: *Handle) ?*Alerts;
@@ -205,7 +296,15 @@ extern fn lookout_plugin_alert_ack(h: *Handle, id: u64) c_int;
 // include/lookout-library.h
 extern fn lookout_charts_count(h: *Handle) u32;
 // include/lookout-shell.h
+pub extern fn lookout_store_open(dir: [*:0]const u8) ?*Store;
+pub extern fn lookout_store_close(s: *Store) void;
+extern fn lookout_store_keys(s: *Store, group: [*:0]const u8, out_n: *usize) ?[*]const Text;
+extern fn lookout_store_text(s: *Store, group: [*:0]const u8, key: [*:0]const u8) Text;
+extern fn lookout_store_set_text(s: *Store, group: [*:0]const u8, key: [*:0]const u8, value: [*:0]const u8) void;
+extern fn lookout_store_flush(s: *Store) void;
 extern fn lookout_frame_next(h: *Handle, out: *Frame) void;
 extern fn lookout_frame_kick(h: *Handle) void;
+extern fn lookout_fmt_scale(denominator: f64, out: ?[*]u8, cap: usize) usize;
+extern fn lookout_band_name(denominator: f64) Text;
 extern fn lookout_set_wake(h: *Handle, wake: ?WakeFn, user: ?*anyopaque) void;
 extern fn lookout_zoom_delta_for_scale(current: f64, wanted: f64) f64;
