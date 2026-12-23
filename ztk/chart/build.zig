@@ -55,6 +55,9 @@ pub fn build(b: *std.Build) void {
         } else for ([_][]const u8{ "vulkan", "png16", "webp", "z" }) |name| mod.linkSystemLibrary(name, .{});
     }
     const exe = b.addExecutable(.{ .name = "lookout-chart", .root_module = mod, .use_llvm = own, .use_lld = own });
+    // A Raspberry Pi gets its Vulkan from its own system. The one to link here
+    // can ask for a newer libc than the target has.
+    if (target.result.os.tag == .linux and !target.query.isNative()) exe.linker_allow_shlib_undefined = true;
     b.installArtifact(exe);
 
     // `zig build package`: the folder zig-out/package/LookoutMarine of a
