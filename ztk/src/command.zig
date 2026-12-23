@@ -92,6 +92,11 @@ pub const Call = struct {
         return c.toNumber(c.args[i]);
     }
 
+    pub fn whole(c: Call, i: usize) ztcl.Error!i64 {
+        if (ztcl.expr.numberOf(c.it, c.args[i]) catch null) |x| if (x == .int) return x.int;
+        return c.fail("NUMBER", "expected an integer but got \"{s}\"", .{try c.text(i)});
+    }
+
     pub fn boolean(c: Call, i: usize) ztcl.Error!bool {
         return c.toBool(c.args[i]);
     }

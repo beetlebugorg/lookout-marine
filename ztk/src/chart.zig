@@ -77,6 +77,9 @@ pub const Chart = struct {
     surface: Surface,
     answers: *answer.Answers,
     shared: state.Shared,
+    alerts: state.Alerts,
+    /// The folder of the plugins that come with the app, or null.
+    plugins: ?[:0]const u8 = null,
     thread: ?std.Thread = null,
 
     lock: std.Io.Mutex = .init,
@@ -94,11 +97,17 @@ pub const Chart = struct {
     size: Size = .{},
     now: State = .{},
     places: [state.max_pins]Place = undefined,
+    /// The paths of `now.values`. An empty one is not in use.
+    paths: [state.max_values]Path = @splat(@splat(0)),
+    /// The `lookout_alerts_seq` of `alerts`. Null reads them again.
+    alerts_seq: ?u64 = null,
     /// The reason of `error.Fail`.
     message: []const u8 = "",
 
     /// The place of a pin on the earth.
     pub const Place = struct { id: u32, lon: f64, lat: f64 };
+    /// A path of `boat value`, with a 0 at its end.
+    pub const Path = [96]u8;
 
     /// `ch` must stay at its address until `stop`.
     pub fn start(ch: *Chart) !void {
@@ -118,6 +127,7 @@ pub const Chart = struct {
         ch.thread = null;
         // A job that came after the end, or before a start.
         ch.dropJobs(ch.take(.none).jobs);
+        ch.alerts.deinit();
     }
 
     // ---- For the main thread ------------------------------------------------
@@ -236,7 +246,10 @@ pub const Chart = struct {
         // never has to end and start again (lookout-marine#98).
         if (ch.h) |old| ch.api.close(old);
         ch.h = new;
+        ch.alerts_seq = null;
         ch.api.set_wake(new, wake, ch);
+        // With none the chart still works, so this is no reason to fail.
+        if (ch.plugins) |dir| _ = ch.api.plugins_load(new, dir.ptr);
         ch.resize(ch.size);
         var v: c.View = .{};
         ch.api.default_view(new, &v);
@@ -253,6 +266,7 @@ pub const Chart = struct {
     pub fn close(ch: *Chart) void {
         if (ch.h) |h| ch.api.close(h);
         ch.h = null;
+        ch.alerts_seq = null;
         const pins = ch.now.pin_count;
         ch.now = .{ .pin_count = pins, .pins = ch.now.pins };
     }
@@ -301,7 +315,8 @@ pub const Chart = struct {
         ch.due.signal(ch.io);
     }
 
-    fn clock(ch: *Chart) i64 {
+    /// The clock of `Reading.at`. From any thread.
+    pub fn clock(ch: *Chart) i64 {
         return std.Io.Clock.awake.now(ch.io).toMilliseconds();
     }
 
@@ -391,6 +406,22 @@ pub const Chart = struct {
                 1 => .lost,
                 else => .none,
             };
+            const time = ch.clock();
+            for (&ch.paths, &s.values) |*p, *out| {
+                if (p[0] == 0) continue;
+                var v: f64 = 0;
+                var age: f64 = 0;
+                const fix = api.boat_value(h, @ptrCast(p), &v, &age);
+                out.* = .{
+                    .fix = switch (fix) {
+                        2 => .live,
+                        1 => .lost,
+                        else => .none,
+                    },
+                    .value = if (std.math.isFinite(v)) v else null,
+                    .at = if (std.math.isFinite(age)) time - std.math.lossyCast(i64, age * 1000) else null,
+                };
+            }
             const px = ch.density(h);
             for (ch.places[0..s.pin_count], s.pins[0..s.pin_count]) |p, *out| {
                 var x: f32 = 0;
@@ -400,10 +431,65 @@ pub const Chart = struct {
             }
         }
         const old = ch.shared.get();
-        const set = old.changes(s);
-        if (@as(u32, @bitCast(set)) == 0) return;
-        ch.shared.put(s);
-        ch.answers.changed(set);
+        var set = old.changes(s);
+        set.LookoutAlerts = ch.readAlerts() catch false;
+        // Also with no event: the times of the numbers.
+        if (!std.meta.eql(old, s.*)) ch.shared.put(s);
+        if (@as(u32, @bitCast(set)) != 0) ch.answers.changed(set);
+    }
+
+    /// Reads the alerts when they changed, and says if they did.
+    fn readAlerts(ch: *Chart) Allocator.Error!bool {
+        const none = 0;
+        const h = ch.h orelse {
+            if (ch.alerts_seq == none) return false;
+            ch.alerts_seq = none;
+            const had = ch.alerts.list.len > 0;
+            ch.alerts.put(.init(ch.gpa), &.{});
+            return had;
+        };
+        // Null with no plugins.
+        const r = ch.api.alerts_read(h);
+        defer if (r) |x| ch.api.alerts_free(x);
+        const seq = if (r) |x| ch.api.alerts_seq(x) else none;
+        if (ch.alerts_seq == seq) return false;
+        var arena: std.heap.ArenaAllocator = .init(ch.gpa);
+        errdefer arena.deinit();
+        const a = arena.allocator();
+        var n: usize = 0;
+        const all: []const *const c.Alert = if (r) |x| (if (ch.api.alerts_all(x, &n)) |p| p[0..n] else &.{}) else &.{};
+        const out = try a.alloc(Data, all.len);
+        for (all, out) |x, *o| o.* = .{
+            .dict = try a.dupe(Data.Field, &.{
+                .{ "id", .{ .int = @bitCast(x.id) } },
+                .{
+                    "severity",
+                    .{
+                        .text = switch (x.severity) {
+                            .notice => "notice",
+                            .warning => "warning",
+                            // One that this app does not know is loud.
+                            .alarm, _ => "alarm",
+                        },
+                    },
+                },
+                .{ "title", try text(a, x.title) },
+                .{ "body", try text(a, x.body) },
+                .{ "plugin", try text(a, x.plugin) },
+                .{ "raised", .{ .int = @divFloor(x.raised, 1000) } },
+                .{ "acknowledged", .{ .int = @intFromBool(x.acknowledged != 0) } },
+            }),
+        };
+        // Only this thread writes the list, so it can read it with no lock.
+        const same = out.len == 0 and ch.alerts.list.len == 0;
+        ch.alerts.put(arena, out);
+        ch.alerts_seq = seq;
+        return !same;
+    }
+
+    /// A copy of a text of the core, in the arena `a`.
+    pub fn text(a: Allocator, t: c.Text) Allocator.Error!Data {
+        return .{ .text = try a.dupe(u8, std.mem.span(t orelse return .{ .text = "" })) };
     }
 
     /// The pixels for each point.

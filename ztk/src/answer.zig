@@ -58,6 +58,7 @@ pub const Data = union(enum) {
     int: i64,
     number: f64,
     text: []const u8,
+    bytes: []const u8,
     list: []const Data,
     dict: []const Field,
 
@@ -70,6 +71,7 @@ pub const Data = union(enum) {
             .int => |i| .{ .int = i },
             .number => |x| .{ .double = x },
             .text => |t| .{ .str = try a.dupe(u8, t) },
+            .bytes => |b| try ztcl.value.newBytes(a, b),
             .list => |items| blk: {
                 const out = try a.alloc(Value, items.len);
                 @memset(out, .empty);

@@ -26,6 +26,15 @@ const Core = struct {
     charts: u32 = 0,
     wake: ?c.WakeFn = null,
     user: ?*anyopaque = null,
+    fix: c_int = 0,
+    speed: f64 = 0,
+    alerts_seq: u64 = 0,
+    alert: c.Alert = .{ .id = 3, .plugin = "ais", .title = "CPA", .body = "ANNE: {", .severity = .alarm, .acknowledged = 0, .raised = 5999 },
+    alert_list: [1]*const c.Alert = undefined,
+    alert_count: usize = 1,
+    plugins: u32 = 0,
+    /// The reads that nobody freed.
+    open_reads: i32 = 0,
     /// The draw of a frame waits while it is set.
     hold: std.atomic.Value(bool) = .init(false),
     drawing: std.atomic.Value(bool) = .init(false),
@@ -64,7 +73,108 @@ const Core = struct {
         .memory_warning = kick,
         .set_wake = setWake,
         .charts_count = count,
+        .boat_value = boatValue,
+        .picks_read = picksRead,
+        .picks_free = picksFree,
+        .picks_all = picksAll,
+        .pick_notes = pickNotes,
+        .pick_rows = pickRows,
+        .pick_source = pickRows,
+        .aux_file = auxFile,
+        .overlay_hit = overlayHit,
+        .overlay_info = overlayInfo,
+        .alerts_read = alertsRead,
+        .alerts_free = alertsFree,
+        .alerts_seq = alertsSeq,
+        .alerts_all = alertsAll,
+        .alert_ack = alertAck,
+        .plugins_load = pluginsLoad,
     };
+
+    fn boatValue(h: *c.Handle, path: [*:0]const u8, v: ?*f64, age: ?*f64) callconv(.c) c_int {
+        const nan = std.math.nan(f64);
+        const known = std.mem.eql(u8, std.mem.span(path), "speed");
+        v.?.* = if (known) of(h).speed else nan;
+        age.?.* = if (known) 1.5 else nan;
+        return if (known) of(h).fix else 0;
+    }
+
+    // Two rows, one of them a file. The second feature has nothing.
+    const row_a: c.Row = .{ .label = "Color", .value = "red [exit]", .depth = 0, .file = 0, .picture = 0 };
+    const row_b: c.Row = .{ .label = "Picture", .value = "A.TIF", .depth = 1, .file = 1, .picture = 1 };
+    const rows = [_]*const c.Row{ &row_a, &row_b };
+    const notes = [_]c.Text{"Caution {"};
+    const light: c.Feature = .{ .cls = "LIGHTS", .chart = "US5", .title = "Light", .subtitle = "", .chip = null, .footnote = "US5 1:10 000", .empty = 0, .raw = "{}" };
+    const area: c.Feature = .{ .cls = "LNDARE", .chart = "US5", .title = "Land", .subtitle = "", .chip = "", .footnote = "", .empty = 1, .raw = "" };
+    const features = [_]*const c.Feature{ &light, &area };
+
+    fn picksRead(h: *c.Handle, lon: f64, _: f64) callconv(.c) ?*c.Picks {
+        if (lon == 9) return null;
+        of(h).open_reads += 1;
+        return @ptrCast(h);
+    }
+    fn picksFree(p: *c.Picks) callconv(.c) void {
+        of(@ptrCast(p)).open_reads -= 1;
+    }
+    fn picksAll(_: *const c.Picks, n: *usize) callconv(.c) c.List(c.Feature) {
+        n.* = features.len;
+        return &features;
+    }
+    fn pickNotes(f: *const c.Feature, n: *usize) callconv(.c) ?[*]const c.Text {
+        n.* = if (f == &light) 1 else 0;
+        return if (f == &light) &notes else null;
+    }
+    fn pickRows(f: *const c.Feature, n: *usize) callconv(.c) c.List(c.Row) {
+        n.* = if (f == &light) rows.len else 0;
+        return if (f == &light) &rows else null;
+    }
+    fn auxFile(_: *c.Handle, _: [*:0]const u8, name: [*:0]const u8, bytes: *?[*]const u8, len: *usize, mime: *c.Text) callconv(.c) void {
+        if (!std.mem.eql(u8, std.mem.span(name), "A.TIF")) return;
+        bytes.* = "\x00\xff\x80";
+        len.* = 3;
+        mime.* = "image/tiff";
+    }
+    fn overlayHit(_: *c.Handle, x: f32, _: f32, o: *c.Overlay) callconv(.c) c_int {
+        if (x != 7) return 0;
+        const info = "{\"title\":\"ANNE [exit]\",\"rows\":[[\"Speed\",\"6 kn\"]],\"more\":1}";
+        o.* = .{ .id = "ais.1", .id_len = 5, .info = info, .info_len = info.len, .lon = 1, .lat = 2 };
+        return 1;
+    }
+    fn overlayInfo(h: *c.Handle, id: [*:0]const u8, o: *c.Overlay) callconv(.c) c_int {
+        if (!std.mem.eql(u8, std.mem.span(id), "ais.1")) return 0;
+        _ = overlayHit(h, 7, 0, o);
+        // A text that is no JSON.
+        o.info_len = 5;
+        return 1;
+    }
+
+    fn alertsRead(h: *c.Handle) callconv(.c) ?*c.Alerts {
+        if (of(h).alerts_seq == 0) return null;
+        of(h).open_reads += 1;
+        return @ptrCast(h);
+    }
+    fn alertsFree(a: *c.Alerts) callconv(.c) void {
+        of(@ptrCast(a)).open_reads -= 1;
+    }
+    fn alertsSeq(a: *const c.Alerts) callconv(.c) u64 {
+        return of(@ptrCast(@constCast(a))).alerts_seq;
+    }
+    fn alertsAll(a: *const c.Alerts, n: *usize) callconv(.c) c.List(c.Alert) {
+        const x = of(@ptrCast(@constCast(a)));
+        x.alert_list = .{&x.alert};
+        n.* = x.alert_count;
+        return &x.alert_list;
+    }
+    fn alertAck(h: *c.Handle, id: u64) callconv(.c) c_int {
+        if (id != of(h).alert.id) return -1;
+        of(h).alert.acknowledged = 1;
+        of(h).alerts_seq += 1;
+        return 0;
+    }
+    fn pluginsLoad(h: *c.Handle, _: [*:0]const u8) callconv(.c) c_int {
+        of(h).plugins += 1;
+        return 0;
+    }
 
     fn setWake(h: *c.Handle, f: ?c.WakeFn, user: ?*anyopaque) callconv(.c) void {
         of(h).wake = f;
@@ -203,9 +313,14 @@ const Rig = struct {
             .surface = .{ .ctx = &r.core, .open = Core.open, .draw = Core.draw, .frame_ms = 0 },
             .answers = &r.answers,
             .shared = .{ .io = testing.io },
+            .alerts = .{ .gpa = gpa, .io = testing.io },
         };
+        @import("areas/boat.zig").forget();
         command.app = .{ .chart = &r.ch, .answers = &r.answers };
         try r.it.register("lookout::chart", @import("areas/chart.zig").run);
+        try r.it.register("lookout::boat", @import("areas/boat.zig").run);
+        try r.it.register("lookout::pick", @import("areas/pick.zig").run);
+        try r.it.register("lookout::alert", @import("areas/alert.zig").run);
         _ = try r.it.eval("set events {}; set got {}; proc answer {args} {lappend ::got $args}");
         try r.ch.start();
     }
@@ -445,4 +560,100 @@ test "a wrong word is an error at once, with a code" {
         try testing.expectEqualStrings(try std.fmt.allocPrint(a, "LOOKOUT chart {s}", .{x[1]}), try r.it.str(l[1]));
     }
     try r.expect("catch {lookout::chart jump} m; string range $m 0 43", "unknown verb \"jump\": must be view, scale, ov");
+}
+
+/// Something new of a plugin, as the core tells it.
+fn news(r: *Rig) void {
+    r.core.wake.?(r.core.user);
+}
+
+test "a number of the boat comes after the first ask, and its age grows with no frame" {
+    var r: Rig = undefined;
+    try rig(&r);
+    defer r.deinit();
+    r.core.speed = 3.5;
+    r.core.fix = 2;
+    try r.expect("lookout::boat value speed", "{state none}");
+    try r.until("dict get [lindex [lookout::boat value speed] 0] state", "live");
+    try r.expect("lassign [lookout::boat value speed heading] s h; list [dict get $s value] [expr {[dict get $s age] >= 1.5}] $h", "3.5 1 {state none}");
+    try r.expect("set ::age [dict get [lindex [lookout::boat value speed] 0] age]; expr 1", "1");
+    testing.io.sleep(.fromMilliseconds(30), .awake) catch {};
+    try r.expect("expr {[dict get [lindex [lookout::boat value speed] 0] age] > $::age}", "1");
+    _ = r.answers.drain(&r.it);
+    // The same number again is no event. A lost one is.
+    _ = try r.it.eval("set ::events {}");
+    r.core.fix = 1;
+    news(&r);
+    try r.until("set ::events", "LookoutBoat");
+    try r.expect("dict get [lindex [lookout::boat value speed] 0] state", "lost");
+    try r.expect("lookout::boat position", "state none");
+    try r.expect("catch {lookout::boat value {}}; lrange $::errorCode 0 2", "LOOKOUT boat ARGS");
+}
+
+test "an alert is state, and an ack of one that is over does nothing" {
+    var r: Rig = undefined;
+    try rig(&r);
+    defer r.deinit();
+    try r.expect("lookout::alert list", "");
+    _ = r.answers.drain(&r.it);
+    _ = try r.it.eval("set ::events {}");
+    r.core.alerts_seq = 1;
+    news(&r);
+    try r.until("set ::events", "LookoutAlerts");
+    try r.expect("lookout::alert list", "{id 3 severity alarm title CPA body ANNE:\\ \\{ plugin ais raised 5 acknowledged 0}");
+    _ = try r.it.eval("lookout::alert ack 99; lookout::alert ack 3");
+    try r.until("dict get [lindex [lookout::alert list] 0] acknowledged", "1");
+    r.core.alert_count = 0;
+    r.core.alerts_seq = 9;
+    news(&r);
+    try r.until("lookout::alert list", "");
+    try r.expect("catch {lookout::alert ack x}; set ::errorCode", "LOOKOUT alert NUMBER");
+    // A chart that closes takes its alerts away.
+    r.core.alert_count = 1;
+    r.core.alerts_seq = 10;
+    news(&r);
+    try r.until("llength [lookout::alert list]", "1");
+    _ = try r.it.eval("lookout::chart close");
+    try r.until("llength [lookout::alert list]", "0");
+    try testing.expectEqual(0, r.core.open_reads);
+}
+
+test "a pick has the objects with their rows, and text of a chart stays text" {
+    var r: Rig = undefined;
+    try rig(&r);
+    defer r.deinit();
+    _ = try r.it.eval("lookout::pick at -76 39 -command answer");
+    try r.until("llength $got", "1");
+    try r.expect("lindex $got 0 0", "ok");
+    try r.expect("lassign [lindex $got 0 1] a b; list [dict get $a title] [dict get $a chip] [dict get $a notes] [dict get $b title] [dict get $b empty] [dict get $b rows]", "Light {} {Caution\\ \\{} Land attributes {}");
+    try r.expect("dict get $a rows", "{label Color value {red [exit]} depth 0 file {}} {label Picture value A.TIF depth 1 file picture}");
+    _ = try r.it.eval("set got {}; lookout::pick at 9 39 -command answer; lookout::pick file US5 A.TIF -command answer; lookout::pick file US5 B.TXT -command answer");
+    try r.until("llength $got", "3");
+    try r.expect("lindex $got 0", "error {out of memory}");
+    try r.expect("list [lindex $got 1 1 0] [binary encode hex [lindex $got 1 1 1]]", "image/tiff 00ff80");
+    try r.expect("lindex $got 2", "error {the chart has no such file}");
+    try testing.expectEqual(0, r.core.open_reads);
+}
+
+test "a symbol of a plugin is found at a point and by its id" {
+    var r: Rig = undefined;
+    try rig(&r);
+    defer r.deinit();
+    _ = try r.it.eval("foreach w {{7 1} {-8 1} {-id ais.1} {-id gone}} {lookout::pick symbol {*}$w -command answer}");
+    try r.until("llength $got", "4");
+    try r.expect("lindex $got 0", "ok {id ais.1 lon 1.0 lat 2.0 title {ANNE [exit]} rows {{Speed {6 kn}}}}");
+    try r.expect("lindex $got 1", "ok {}");
+    try r.expect("lindex $got 2", "ok {id ais.1 lon 1.0 lat 2.0 title {} rows {}}");
+    try r.expect("lindex $got 3", "ok {}");
+    try r.expect("catch {lookout::pick symbol -x 1 -command answer}; set ::errorCode", "LOOKOUT pick OPTION");
+}
+
+test "a new chart gets the plugins of the app" {
+    var r: Rig = undefined;
+    try r.init();
+    defer r.deinit();
+    r.ch.plugins = "/p";
+    _ = try r.it.eval("lookout::chart open {a}");
+    try r.until("lookout::chart state", "open");
+    try testing.expectEqual(1, r.core.plugins);
 }

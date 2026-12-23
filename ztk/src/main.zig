@@ -1,12 +1,13 @@
 //! The new app: the start and the end of its parts, in the right order.
 //!
-//!     lookout ?SCRIPT.tcl?
+//!     lookout SCRIPT.tcl ?ARGUMENT ...?
 //!
 //! The script has `lookout::` and the widgets of ztk. `ZTK_HEADLESS=1` runs it
 //! with no display.
 
 const std = @import("std");
 const ztk = @import("ztk");
+const ztcl = @import("ztcl");
 const c = @import("c.zig");
 const answer = @import("answer.zig");
 const chart = @import("chart.zig");
@@ -22,8 +23,8 @@ var next_drain: ?*const fn (*ztk.App) bool = null;
 pub fn main(init: std.process.Init) !void {
     const gpa = init.gpa;
     const args = try init.minimal.args.toSlice(init.arena.allocator());
-    if (args.len != 2) {
-        std.debug.print("usage: lookout SCRIPT.tcl\n", .{});
+    if (args.len < 2) {
+        std.debug.print("usage: lookout SCRIPT.tcl ?ARGUMENT ...?\n", .{});
         std.process.exit(2);
     }
     const script = try std.Io.Dir.cwd().readFileAlloc(init.io, args[1], init.arena.allocator(), .limited(16 << 20));
@@ -49,9 +50,17 @@ pub fn main(init: std.process.Init) !void {
         .surface = offscreen.surface(),
         .answers = &answers,
         .shared = .{ .io = init.io },
+        .alerts = .{ .gpa = gpa, .io = init.io },
+        .plugins = try pluginFolder(init.io, init.arena.allocator()),
     };
     command.app = .{ .chart = &ch, .answers = &answers };
     try ui.app.it.register("lookout::chart", @import("areas/chart.zig").run);
+    try ui.app.it.register("lookout::pick", @import("areas/pick.zig").run);
+    try ui.app.it.register("lookout::boat", @import("areas/boat.zig").run);
+    try ui.app.it.register("lookout::alert", @import("areas/alert.zig").run);
+    const words = try ui.it.alloc().alloc(ztcl.Value, args.len - 2);
+    for (args[2..], words) |t, *w| w.* = .{ .str = t };
+    try ui.it.setVar("argv", try ztcl.value.newList(ui.it.alloc(), words));
     try ch.start();
     defer ch.stop();
 
@@ -60,6 +69,14 @@ pub fn main(init: std.process.Init) !void {
         exit(1);
     };
     try ui.run();
+}
+
+/// The folder `plugins` beside the program, if it is there.
+fn pluginFolder(io: std.Io, a: std.mem.Allocator) !?[:0]const u8 {
+    const exe = try std.process.executableDirPathAlloc(io, a);
+    const dir = try std.fs.path.joinZ(a, &.{ exe, "plugins" });
+    std.Io.Dir.cwd().access(io, dir, .{}) catch return null;
+    return dir;
 }
 
 /// The text of `puts`.
