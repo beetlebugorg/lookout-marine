@@ -1,0 +1,21 @@
+# The menu of a place on the chart: the right button, or a long press.
+#
+#   chart::menu X Y
+
+proc chart::menu {x y} { ::lookout::chart place $x $y -command [list chart::Open $x $y] }
+
+proc chart::Open {x y status at args} {
+    variable widget
+    if {$status ne "ok"} return
+    set m $widget.menu
+    destroy $m
+    ::menu $m -tearoff 0
+    # A press on the position copies it, so the title is not a dead line.
+    set text [::lookout::format position {*}$at]
+    $m add command -label "What is here?" -command [list pick::ask $x $y]
+    $m add separator
+    $m add command -label "Copy $text" -command [list chart::CopyText $text]
+    tk_popup $m [expr {[winfo rootx $widget] + $x}] [expr {[winfo rooty $widget] + $y}]
+}
+
+proc chart::CopyText {text} { clipboard clear; clipboard append $text }

@@ -1,14 +1,69 @@
-/* The colors of the app. A screen names a token, and only this file has colors.
-   The values are from design/chart.tcl. */
+/* The colors and sizes of the app. A screen names a token, and only this file
+   has colors. The values are from design/chart.tcl.
+
+   `night` and `wide` are classes of the window, see app/screen.tcl. */
 :root {
-    --card: #ffffff; --ink: #14212b; --edge: #ffffff; --shade: rgba(10,25,40,0.28);
+    --card: #ffffff; --ink: #14212b; --soft: #52616c; --line: #d9e0e5;
+    --go: #0b5cad; --goink: #ffffff; --edge: #ffffff; --shade: rgba(10,25,40,0.28);
+    --press: #e6ecf1; --warn: #8a4b00;
     --cross: #14212b; --halo: #ffffff;
+    --number: 34px;
+    background: #c9edff;
 }
+:root.wide { --number: 38px; }
 :root.night {
-    --card: #0d1215; --ink: #a9a08f; --edge: #333a3e; --shade: rgba(0,0,0,0.6);
+    --card: #0d1215; --ink: #a9a08f; --soft: #857d70; --line: #252b2f;
+    --go: #7a4a12; --goink: #e0c9a6; --edge: #333a3e; --shade: rgba(0,0,0,0.6);
+    --press: #1b2226; --warn: #b98235;
     --cross: #a9a08f; --halo: #05080a;
+    background: #000000;
 }
+* { layout-animation: none; width-hold: none; }
+
+Frame.card, Button.round, Frame.round {
+    background: var(--card); border: 1px solid var(--edge); border-radius: 20px;
+    box-shadow: 0 2px 10px var(--shade);
+}
+Button.round, Frame.round { border-radius: 28px; }
+Frame.small { border-radius: 14px; }
+Frame.clear { background: transparent; }
+Frame.rule { background: var(--line); }
+Frame.tick { background: var(--ink); }
+
+Label { background: transparent; color: var(--ink); padding: 0; font-size: 15px; }
+Label.name { font-size: 13px; font-weight: 600; color: var(--soft); }
+Label.big { font-size: var(--number); font-weight: 700; }
+Label.unit { font-size: 15px; font-weight: 600; color: var(--soft); }
+Label.age { font-size: 13px; font-weight: 700; }
+Label.old { font-weight: 400; color: var(--soft); }
+Frame.dash { border-width: 0; background: var(--ink); }
+Label.chip { font-size: 14px; font-weight: 600; }
+Label.warn { font-size: 13px; font-weight: 600; color: var(--warn); }
+Label.title { font-size: 20px; font-weight: 700; }
+Label.sub { font-size: 14px; color: var(--soft); }
+
+Button { color: var(--ink); background: transparent; border: 1px solid transparent; border-radius: 14px; font-size: 17px; font-weight: 600; box-shadow: none; padding: 0; outline: 3px solid transparent; outline-offset: 1px; }
+Button:hover { background: var(--press); }
+Button:active { background: var(--line); }
+Button:focus-visible { outline-color: var(--go); }
+Button.round { color: var(--ink); min-width: 56px; min-height: 56px; }
+Button.wide { min-width: 176px; }
+Button.north { font-size: 14px; }
+Button.nav { min-width: 92px; min-height: 60px; font-size: 13px; border-radius: 16px; }
+Button.press, Button.main { min-height: 48px; }
+Button.press { border: 1px solid var(--line); }
+Button.on, Button.main { background: var(--go); border: 1px solid var(--go); color: var(--goink); }
+Button.on:hover, Button.main:hover { background: var(--go); }
+/* Two buttons in one round frame */
+Button.half { min-width: 54px; min-height: 54px; border-radius: 26px; }
+
+Text.report { background: var(--card); color: var(--ink); border: none; font-size: 16px; outline: none; }
+Menu { background: var(--card); color: var(--ink); font-size: 16px; }
+
 Frame.crosshalo { background: var(--halo); border-radius: 3px; }
 Frame.crossline { background: var(--cross); border-radius: 1px; }
 Frame.crosscard { background: var(--card); border: 1px solid var(--edge); border-radius: 14px; box-shadow: 0 2px 10px var(--shade); }
 Label.crosstext { background: transparent; color: var(--ink); padding: 0; font-size: 14px; font-weight: 600; }
+Label.early { font-size: 17px; font-weight: 700; color: var(--warn); }
+/* The ring around the object of the report */
+Frame.mark { background: transparent; border: 3px solid var(--cross); border-radius: 26px; outline: 2px solid var(--halo); outline-offset: 0px; }

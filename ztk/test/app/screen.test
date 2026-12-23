@@ -1,0 +1,283 @@
+# The chart screen: the numbers, the buttons, the scale, the report, the menu,
+# and day and night. The core is a stand-in.
+
+source [file join [file dirname [file normalize [info script]]] screen.tcl]
+
+proc number {id} { .bar.numbers.$id.value cget -text }
+proc wait {ms} { after $ms { set ::waited 1 }; vwait ::waited; drive::Settle }
+# A tap of a finger, and the time in which a second one could come.
+proc tap {x y} { ztk::inject . touch down 1 $x $y; ztk::inject . touch up 1 $x $y; wait 350 }
+proc box {w} { list [winfo rootx $w] [winfo rooty $w] [expr {[winfo rootx $w] + [winfo width $w]}] [expr {[winfo rooty $w] + [winfo height $w]}] }
+# The parts of the screen that lie on each other, or go out of the window.
+proc wrong {} {
+    drive::Settle
+    set out {}
+    set seen {}
+    foreach w {.bar .scale .zoom .follow .compass .report .note} {
+        if {![winfo exists $w] || ![winfo ismapped $w]} continue
+        lassign [box $w] x y r b
+        if {$x < 0 || $y < 0 || $r > [winfo width .] || $b > [winfo height .]} { lappend out "$w is outside" }
+        foreach {v x2 y2 r2 b2} $seen { if {$x < $r2 && $x2 < $r && $y < $b2 && $y2 < $b} { lappend out "$w lies on $v" } }
+        lappend seen $w $x $y $r $b
+    }
+    return $out
+}
+
+test boat.numbers-1 {speed in knots, course, and depth} -body {
+    screen_on computer
+    list [number speed] [number course] [number depth]
+} -result {5.2 327° 5.4}
+
+test boat.numbers-2 {a course has three digits, and 359.6 is north} -body {
+    screen_on computer
+    set out {}
+    foreach c {7.2 359.6 0} { core::boat {state none} [list value $c age 0 state live] {state none}; core::tell Boat; lappend out [number course] }
+    lappend out [number speed]
+} -result {007° 000° 000° {– –}}
+
+test boat.numbers-3 {an old number says its age, and after two minutes it is gone} -body {
+    screen_on computer
+    core::boat {value 2 age 1 state live} {value 90 age 1 state live} {value 5.42 age 26 state lost}
+    core::tell Boat
+    set out [list [number depth] [.bar.numbers.depth.age cget -text] [winfo ismapped .bar.numbers.depth.dash] [format %s [dict get [ztk::accessible .bar.numbers.depth.value] -name]]]
+    core::boat {value 2 age 1 state live} {value 90 age 1 state live} {value 5.42 age 130 state lost}
+    core::tell Boat
+    lappend out [number depth] [.bar.numbers.depth.age cget -text]
+    core::boat {value 2 age 1 state live} {value 90 age 1 state live} {value 5.1 age 0 state live}
+    core::tell Boat
+    lappend out [number depth] [winfo ismapped .bar.numbers.depth.age] [winfo ismapped .bar.numbers.depth.dash]
+} -result {5.4 {25 s} 1 {Depth 5.4 m, 25 s old} {– –} {2 min} 5.1 0 0}
+
+test chart.zoom-buttons-1 {the two buttons zoom one level} -body {
+    screen_on phone
+    drive::click "Zoom in"
+    drive::click "Zoom out"
+    core::calls {chart zoom *}
+} -result {{chart zoom 1} {chart zoom -1}}
+
+test chart.follow-1 {"Back to boat" when the chart left it, and a round button when it follows} -body {
+    screen_on phone
+    drive::click "Back to boat"
+    set ::core::follow on
+    core::tell Follow
+    set out [list [drive::sees "Back to boat"] [drive::sees "Stop following the boat"]]
+    drive::click "Stop following the boat"
+    lappend out [core::calls {chart follow ?}]
+} -result {0 1 {{chart follow 1} {chart follow 0}}}
+
+test chart.follow-2 {no button when the app knows no boat} -body {
+    screen_on phone fix {state none}
+    list [drive::sees "Back to boat"] [drive::sees "Stop following the boat"]
+} -result {0 0}
+
+test chart.compass-1 {a turned chart goes to north, and then turns with the boat} -body {
+    screen_on phone view {-76 38 14 40}
+    core::tell View
+    drive::click "Turn north up"
+    set ::core::view {-76 38 14 0}
+    core::tell View
+    drive::click "Turn with the boat"
+    set ::core::courseup on
+    core::tell Follow
+    drive::click "Turn north up"
+    list {*}[core::calls {chart northup}] {*}[core::calls {chart courseup ?}]
+} -result {{chart northup} {chart northup} {chart courseup 1} {chart courseup 0}}
+
+test hud.scale-bar-1 {the bar has the length that its text says} -body {
+    screen_on computer
+    set wrong {}
+    foreach n {1000 7300 25000 180000 4000000} {
+        set ::core::scale $n
+        core::tell View
+        lassign [.scale.distance cget -text] number unit
+        set meters [expr {$number * ($unit eq "km" ? 1000 : 1)}]
+        set length [winfo width .scale.bar]
+        if {abs($length * $n * 0.00028 / $meters - 1) > 0.02 || $length > 131} { lappend wrong $n $length $meters }
+    }
+    set wrong
+} -result {}
+
+test hud.overscale-1 {the warning is there only when the chart is too large} -body {
+    screen_on computer
+    set out [winfo ismapped .scale.over]
+    set ::core::overscale 1.8
+    core::tell View
+    lappend out [.scale.over cget -text]
+    set ::core::overscale 1.0
+    core::tell View
+    lappend out [winfo ismapped .scale.over]
+} -result {0 {Zoomed in ×1.8 past the survey} 0}
+
+test pick.open-1 {a tap opens the report, and a click of a mouse does not} -body {
+    screen_on phone objects [list $::buoy $::area]
+    tap 200 300
+    set out [list [pick::shown] [drive::sees "Lighted Buoy 5"]]
+    drive::click "Close the report"
+    lappend out [pick::shown]
+    screen_on computer objects [list $::buoy $::area]
+    ztk::inject . press 1 640 400; ztk::inject . release 1 640 400
+    wait 350
+    lappend out [pick::shown]
+} -result {1 1 0 0}
+
+test pick.open-2 {a vessel comes before the chart} -body {
+    screen_on phone objects [list $::buoy] symbol {id 7 lon -76.4 lat 38.9 title "Thunder Bay" rows {{Speed "4.0 kn"} {Course 180°}}}
+    tap 200 300
+    list [drive::sees "Thunder Bay"] [.report.rows get 1.0 end-1c] [core::calls {pick at *}]
+} -result "1 {Speed\n4.0 kn\nCourse\n180°} {}"
+
+test pick.open-3 {text of a vessel is never a script} -body {
+    screen_on phone symbol [string cat {id 7 lon -76.4 lat 38.9 title {[exit] $x "} rows {{{[exit]} {$y [exit]}}}}]
+    tap 200 300
+    list [.report.title cget -text] [.report.rows get 1.0 end-1c]
+} -result [list {[exit] $x "} "\[exit]\n\$y \[exit]"]
+
+test pick.open-4 {a place with nothing says so} -body {
+    screen_on phone
+    tap 200 300
+    drive::sees "Nothing here"
+} -result 1
+
+test pick.open-5 {the answer for an older tap does not come back} -body {
+    screen_on phone
+    core::does pick {verb args} { set ::late [lindex $args end] }
+    pick::ask 100 100
+    set first $::late
+    pick::ask 200 200
+    {*}$first ok {id 1 lon 0 lat 0 title Old rows {}}
+    pick::shown
+} -result 0
+
+test pick.list-1 {the button goes through the objects} -body {
+    screen_on phone objects [list $::buoy $::area]
+    tap 200 300
+    drive::click "1 more here"
+    set out [drive::sees "Depth area"]
+    drive::click "1 more here"
+    lappend out [drive::sees "Lighted Buoy 5"]
+} -result {1 1}
+
+test pick.copy-1 {Copy takes all of the report} -body {
+    screen_on phone objects [list $::buoy]
+    tap 200 300
+    drive::click Copy
+    set lines [split [clipboard get] \n]
+    list [lindex $lines 0] [lindex $lines 2] [lsearch -inline $lines Light:*] [llength $lines]
+} -result {{Lighted Buoy 5} {38°58.212'N 076°27.978'W} {Light: Green, flashes each 4 s} 9}
+
+test pick.place-1 {on a phone the object comes up when the sheet would cover it} -body {
+    screen_on phone objects [list $::buoy]
+    tap 200 250
+    set out [llength [core::calls {chart pan *}]]
+    pick::close
+    tap 200 480
+    lassign [lindex [core::calls {chart pan *}] end] a b dx dy
+    lappend out $dx [expr {480 + $dy < [winfo rooty .report]}]
+} -result {0 0 1}
+
+test pick.place-2 {on a wide window the report is beside the object, and inside} -body {
+    screen_on computer objects [list $::buoy]
+    set wrong {}
+    foreach at {{640 300} {20 20} {1270 790} {300 700} {1000 10}} {
+        core::does chart {verb args} { switch $verb { pins { return [list report $::at] } place { {*}[lindex $args end] ok {0 0} } view { return {0 0 9 0} } scale { return 9e3 } overscale { return 1 } default { return off } } }
+        set ::at $at
+        pick::ask {*}$at
+        drive::Settle
+        lassign [box .report] x y r b
+        if {$x < 0 || $y < 0 || $r > 1280 || $b > [winfo rooty .bar]} { lappend wrong "$at outside" }
+        if {[lindex $at 0] > $x && [lindex $at 0] < $r && [lindex $at 1] > $y && [lindex $at 1] < $b} { lappend wrong "$at covered" }
+        pick::close
+    }
+    set wrong
+} -result {}
+
+test pick.place-3 {in a window with no room at a side the chart moves} -body {
+    screen_on phone-wide objects [list $::buoy]
+    core::does chart {verb args} { switch $verb { pins { return {report {400 200}} } place { {*}[lindex $args end] ok {0 0} } view { return {0 0 9 0} } scale { return 9e3 } overscale { return 1 } default { return off } } }
+    pick::ask 400 200
+    drive::Settle
+    lassign [lindex [core::calls {chart pan *}] end] a b dx dy
+    list [expr {400 + $dx < [winfo rootx .report]}] $dy [wrong]
+} -result {1 0 {}}
+
+test pick.keys-1 {Escape closes the report} -body {
+    screen_on computer objects [list $::buoy]
+    pick::ask 640 300
+    drive::Settle
+    drive::key Escape
+    pick::shown
+} -result 0
+
+test menu.open-1 {the right button gives the report and the position of the place} -body {
+    screen_on computer objects [list $::buoy]
+    chart::menu 640 300
+    update
+    set m .chart.menu
+    set out [list [$m entrycget 0 -label] [$m entrycget 2 -label]]
+    $m invoke 2
+    lappend out [clipboard get]
+    $m invoke 0
+    drive::Settle
+    lappend out [drive::sees "Lighted Buoy 5"]
+} -cleanup { destroy .chart.menu } -result {{What is here?} {Copy 38°58.212'N 076°27.978'W} {38°58.212'N 076°27.978'W} 1}
+
+test hud.night-1 {the panels and the chart go to night, and back} -body {
+    screen_on computer
+    set at [list [expr {[winfo width .bar] / 2}] 8]
+    set day [drive::color Chart 640 780]
+    drive::click Night
+    set out [list $::core::scheme [scan [drive::color Chart 640 780] %2x]]
+    drive::click Day
+    lappend out $::core::scheme [expr {[drive::color Chart 640 780] eq $day}]
+} -match glob -result {night * day 1}
+
+test window.building-1 {the screen says that a chart opens, and why one did not} -body {
+    screen_on phone state opening
+    set out [.note.text cget -text]
+    set ::core::state {failed "The file is cut off."}
+    core::tell Chart
+    lappend out [.note.text cget -text]
+    drive::click "Close the message"
+    set ::core::state open
+    core::tell Chart
+    lappend out [winfo exists .note]
+} -result {Opening the chart… {This chart did not open. The file is cut off.} 0}
+
+test window.building-2 {an open chart comes into view one time} -body {
+    screen_on phone state none
+    chart::open {/a.000}
+    set ::core::state open
+    core::tell Chart Chart
+    list [core::calls {chart open *}] [core::calls {chart fit}]
+} -result {{{chart open /a.000}} {{chart fit}}}
+
+test hud.narrow-1 {no part lies on another one, at each size} -body {
+    set bad {}
+    foreach size {360x640 390x844 500x700 640x480 844x390 1024x600 1280x800 1920x1080} {
+        foreach {follow objects} [list off {} on {} off [list $::buoy]] {
+            screen_on computer follow $follow objects $objects
+            wm geometry . $size
+            drive::Settle
+            if {$objects ne ""} { pick::ask 100 100 }
+            foreach w [wrong] { lappend bad "$size: $w" }
+        }
+    }
+    join $bad \n
+} -result {}
+
+test app.access-1 {each control has a name, and is large enough for a finger} -body {
+    set out {}
+    foreach device {phone computer} {
+        screen_on $device objects [list $::buoy $::area]
+        pick::ask 200 300
+        start::show
+        lappend out [drive::unnamed] [drive::small]
+    }
+    set out
+} -result {{} {} {} {}}
+
+test chart.idle-1 {an idle screen draws nothing} -body {
+    screen_on computer
+    wait 200
+    drive::frames
+} -result 0
