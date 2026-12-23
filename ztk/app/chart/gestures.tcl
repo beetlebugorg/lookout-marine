@@ -1,0 +1,448 @@
+# The fingers, the mouse, and the touchpad on the chart.
+#
+#   chart::gestures CHART        the chart widget takes them
+#   chart::over WIDGET           a widget above the chart that lets them through,
+#                                such as the cross
+#
+# They move the chart with lookout::chart. The screens get four events on the
+# chart widget, with %x %y in it, and %d as "touch" or "mouse":
+#
+#   <<ChartTap>>      a tap or a click, and no second one came
+#   <<ChartMenu>>     a long press, or the right button
+#   <<ChartHover>>    the pointer of a mouse moved. A finger gives none
+#   <<ChartMoved>>    a hand starts to move, zoom, or turn the chart
+#
+# The report opens on a tap with %d "touch", and not on a click.
+#
+# A mouse is one more finger here, with the name "mouse". The first finger of a
+# touch screen also gives the events of a mouse, after its own events. ztk says
+# with them what is a tap (the press comes after the lift) and what is a long
+# press (button 3). A touch that the system takes away gives neither.
+
+namespace eval chart {
+    # Logical pixels. The one for a finger is the same as in ztk.
+    variable slop 10
+    variable mouseslop 4
+    # Two fingers do nothing before they are this much nearer or farther, or
+    # their middle is this far from its start.
+    variable spread 8
+    variable drift 10
+    # Milliseconds and pixels between the two taps of a double tap.
+    variable double 300
+    variable near 48
+    variable twotap 300
+    # A twist turns the chart after so many degrees, because each pinch has a
+    # small twist. A gesture that zoomed by `lock` first never turns. Between
+    # two near fingers the angle is noise.
+    variable dead 18.0
+    variable lock 1.25
+    variable minspan 96
+    # The speed of a finger comes from its last `recent` milliseconds. Below
+    # `slowest` pixels in each second the chart does not glide.
+    variable recent 100
+    variable slowest 120
+    # The glide of the core: it loses its speed with this time, and ends at 12
+    # pixels in each second.
+    variable glide 320.0
+
+    variable widget ""
+    variable fingers {}
+    # none, wait, drag, spin (Shift and a mouse), two, pinch, rest (one finger
+    # is left of two), or held (a long press)
+    variable mode none
+    variable touch 0
+    variable start {0 0}
+    variable last {0 0}
+    variable since 0
+    variable trail {}
+    variable coast 0
+    variable caught 0
+    variable tap {}
+    variable timer ""
+    variable second 0
+    variable turning 0
+    variable locked 0
+    variable twist 0.0
+    variable first {}
+    variable prev {}
+    variable pad 1.0
+}
+
+proc chart::gestures {w} {
+    variable widget $w
+    variable fingers {}
+    variable mode none
+    variable touch 0
+    variable tap {}
+    variable second 0
+    variable coast 0
+    variable timer
+    after cancel $timer
+    over $w
+}
+
+proc chart::over {w} {
+    if {"LookoutChart" ni [bindtags $w]} { bindtags $w [linsert [bindtags $w] 1 LookoutChart] }
+}
+
+bind LookoutChart <<TouchBegan>> { chart::Finger Down %W %x %y %d }
+bind LookoutChart <<TouchMoved>> { chart::Finger Move %W %x %y %d }
+bind LookoutChart <<TouchEnded>> { chart::Finger Up %W %x %y %d }
+bind LookoutChart <Button-1> { chart::Press %W %x %y 0 }
+bind LookoutChart <Shift-Button-1> { chart::Press %W %x %y 1 }
+bind LookoutChart <Double-Button-1> { chart::Press %W %x %y 0 }
+bind LookoutChart <B1-Motion> { chart::Mouse Move %W %x %y }
+bind LookoutChart <ButtonRelease-1> { chart::Mouse Up %W %x %y }
+bind LookoutChart <Button-3> { chart::Menu %W %x %y }
+bind LookoutChart <Motion> { chart::Hover %W %x %y }
+bind LookoutChart <MouseWheel> { chart::Wheel %W %x %y [expr {%D / 480.0}] }
+bind LookoutChart <TouchpadScroll> { chart::Wheel %W %x %y [expr {[lindex [tk::PreciseScrollDeltas %D] 1] * 0.01}] }
+bind LookoutChart <<PinchBegan>> { set ::chart::pad 1.0 }
+bind LookoutChart <<PinchMoved>> { chart::Pad %W %x %y %d }
+
+# ---- What comes in
+
+proc chart::Now {} { clock milliseconds }
+
+# X Y of W, in the chart widget.
+proc chart::At {w x y} {
+    variable widget
+    if {$w eq $widget} { return [list $x $y] }
+    list [expr {$x + [winfo rootx $w] - [winfo rootx $widget]}] [expr {$y + [winfo rooty $w] - [winfo rooty $widget]}]
+}
+
+proc chart::Finger {what w x y id} {
+    variable touch 1
+    variable fingers
+    after cancel chart::Lifted
+    $what $id {*}[At $w $x $y]
+    # The events of a mouse that this finger gives come before the event loop
+    # runs again.
+    if {![dict size $fingers]} { after 0 chart::Lifted }
+}
+proc chart::Lifted {} { variable touch 0 }
+
+proc chart::Press {w x y shift} {
+    variable touch
+    variable fingers
+    variable mode
+    lassign [At $w $x $y] x y
+    if {!$touch} {
+        Down mouse $x $y
+        if {$shift && $mode eq "wait"} { set mode spin; Moved }
+    } elseif {![dict size $fingers]} {
+        Tap $x $y touch
+    }
+}
+
+proc chart::Mouse {what w x y} {
+    variable touch
+    if {!$touch} { $what mouse {*}[At $w $x $y] }
+}
+
+proc chart::Menu {w x y} {
+    variable touch
+    variable mode
+    if {$touch} {
+        if {$mode ne "wait"} return
+        set mode held
+    }
+    Forget
+    Say ChartMenu {*}[At $w $x $y] [expr {$touch ? "touch" : "mouse"}]
+}
+
+proc chart::Hover {w x y} {
+    variable touch
+    if {!$touch} { Say ChartHover {*}[At $w $x $y] mouse }
+}
+
+proc chart::Wheel {w x y steps} {
+    if {$steps == 0} return
+    Say ChartMoved {*}[At $w $x $y] mouse
+    ::lookout::chart zoom $steps -at [At $w $x $y]
+}
+
+# The pinch of a touchpad. Two fingers of a touch screen give it too, but
+# their own events say more.
+proc chart::Pad {w x y scale} {
+    variable touch
+    variable pad
+    if {$touch || $scale <= 0} return
+    Say ChartMoved {*}[At $w $x $y] mouse
+    ::lookout::chart zoom [expr {log($scale / $pad) / log(2)}] -at [At $w $x $y] -ease 0
+    set pad $scale
+}
+
+proc chart::Say {event x y kind} {
+    variable widget
+    event generate $widget <<$event>> -x [expr {round($x)}] -y [expr {round($y)}] -data $kind
+}
+
+# A hand moves the chart from here.
+proc chart::Moved {} {
+    variable last
+    variable touch
+    variable second 0
+    Say ChartMoved {*}$last [expr {$touch ? "touch" : "mouse"}]
+}
+
+# ---- One finger, or the mouse
+
+proc chart::Down {id x y} {
+    variable fingers
+    variable mode
+    variable start
+    variable last
+    variable since
+    variable trail
+    variable coast
+    variable caught
+    dict set fingers $id [list $x $y]
+    switch [dict size $fingers] {
+        1 {
+            set mode wait
+            set start [list $x $y]
+            set last $start
+            set trail {}
+            # A finger that stops a glide is no tap.
+            set caught [expr {[Now] < $coast}]
+            if {$coast} { ::lookout::chart fling 0 0; set coast 0 }
+            Second $x $y
+        }
+        2 {
+            Forget
+            if {$mode eq "held"} return
+            set mode two
+            set since [Now]
+            Two
+        }
+        default {
+            # Three fingers are no tap of two.
+            set since 0
+        }
+    }
+}
+
+proc chart::Move {id x y} {
+    variable fingers
+    variable mode
+    variable start
+    variable last
+    variable slop
+    variable mouseslop
+    if {![dict exists $fingers $id]} return
+    dict set fingers $id [list $x $y]
+    switch $mode {
+        wait - rest {
+            lassign $start x0 y0
+            if {hypot($x - $x0, $y - $y0) <= ($id eq "mouse" ? $mouseslop : $slop)} return
+            set mode drag
+            Moved
+            Drag $x $y
+        }
+        drag { Drag $x $y }
+        spin {
+            ::lookout::chart rotate {*}$last $x $y
+            set last [list $x $y]
+        }
+        two - pinch { Pinch }
+    }
+}
+
+proc chart::Drag {x y} {
+    variable last
+    variable trail
+    lassign $last x0 y0
+    ::lookout::chart pan [expr {$x - $x0}] [expr {$y - $y0}]
+    set last [list $x $y]
+    lappend trail [Now] $x $y
+    if {[llength $trail] > 60} { set trail [lrange $trail end-59 end] }
+}
+
+proc chart::Up {id x y} {
+    variable fingers
+    variable mode
+    variable start
+    variable last
+    variable trail
+    variable since
+    variable twotap
+    variable first
+    if {![dict exists $fingers $id]} return
+    dict unset fingers $id
+    set left [dict size $fingers]
+    if {$left} {
+        if {$mode eq "pinch"} {
+            # The other finger must move again before it drags, so the lift of
+            # two fingers moves nothing.
+            if {$left == 1} {
+                set mode rest
+                set start [lindex [dict values $fingers] 0]
+                set last $start
+                set trail {}
+            } else { Two }
+        } elseif {$mode eq "two" && $left > 1} { Two }
+        return
+    }
+    set was $mode
+    set mode none
+    switch $was {
+        wait { if {$id eq "mouse"} { Tap $x $y mouse } }
+        drag { Fling $x $y }
+        two {
+            if {[Now] - $since < $twotap} { ::lookout::chart zoom -1 -at [lrange $first 0 1] }
+        }
+    }
+}
+
+proc chart::Fling {x y} {
+    variable trail
+    variable recent
+    variable slowest
+    variable glide
+    variable coast
+    set now [Now]
+    foreach {t x0 y0} $trail {
+        if {$now - $t <= $recent} break
+    }
+    # A finger that rested before the lift, or with one place only, has no speed.
+    if {$trail eq "" || $now - $t > $recent || $now - $t < 8} return
+    set k [expr {1000.0 / ($now - $t)}]
+    set vx [expr {($x - $x0) * $k}]
+    set vy [expr {($y - $y0) * $k}]
+    set v [expr {hypot($vx, $vy)}]
+    if {$v < $slowest} return
+    ::lookout::chart fling $vx $vy
+    set coast [expr {$now + round($glide * log($v / 12))}]
+}
+
+# ---- Taps
+
+# The first tap waits, because a double tap zooms and must not open a report.
+proc chart::Tap {x y kind} {
+    variable caught
+    variable second
+    variable tap
+    variable timer
+    variable double
+    if {$caught} return
+    if {$second} {
+        set second 0
+        ::lookout::chart zoom 1 -at [list $x $y]
+        return
+    }
+    set tap [list $x $y $kind]
+    set timer [after $double chart::Single]
+}
+
+proc chart::Single {} {
+    variable tap
+    set t $tap
+    Forget
+    if {$t ne ""} { Say ChartTap {*}$t }
+}
+
+# A finger comes down again while a tap waits: near it is the second tap, and
+# elsewhere the first one is done.
+proc chart::Second {x y} {
+    variable tap
+    variable near
+    variable second 0
+    if {$tap eq ""} return
+    lassign $tap x0 y0
+    if {hypot($x - $x0, $y - $y0) > $near} { Single; return }
+    Forget
+    set second 1
+}
+
+proc chart::Forget {} {
+    variable tap {}
+    variable timer
+    variable second 0
+    after cancel $timer
+}
+
+# ---- Two fingers
+
+# The middle, the distance, and the angle in degrees of the first two fingers.
+proc chart::Shape {} {
+    variable fingers
+    lassign [dict values $fingers] a b
+    lassign $a ax ay
+    lassign $b bx by
+    set dx [expr {$bx - $ax}]
+    set dy [expr {$by - $ay}]
+    list [expr {($ax + $bx) / 2.0}] [expr {($ay + $by) / 2.0}] [expr {max(1.0, hypot($dx, $dy))}] \
+        [expr {$dx == 0 && $dy == 0 ? 0.0 : atan2($dy, $dx) * 180 / acos(-1)}]
+}
+
+proc chart::Two {} {
+    variable first [Shape]
+    variable prev $first
+    variable turning 0
+    variable locked 0
+    variable twist 0.0
+}
+
+proc chart::Pinch {} {
+    variable mode
+    variable first
+    variable prev
+    variable last
+    variable spread
+    variable drift
+    set shape [Shape]
+    lassign $shape x y span angle
+    lassign $prev x0 y0 span0 angle0
+    set turn [Twist $span [expr {fmod($angle - $angle0 + 540, 360) - 180}]]
+    if {$mode eq "two"} {
+        lassign $first fx fy fspan
+        if {abs($span - $fspan) <= $spread && hypot($x - $fx, $y - $fy) <= $drift && $turn == 0} {
+            lset prev 3 $angle
+            return
+        }
+        set mode pinch
+        set last [list $x $y]
+        Moved
+    }
+    set prev $shape
+    # The place between the fingers stays there: the chart turns about the
+    # middle of the widget, so a pan brings the place back. A chart that
+    # follows the boat keeps the boat in its place, and a pan would end that.
+    variable widget
+    set cx [expr {[winfo width $widget] / 2.0}]
+    set cy [expr {[winfo height $widget] / 2.0}]
+    set a [expr {$turn * acos(-1) / 180}]
+    if {$turn != 0} {
+        ::lookout::chart rotate [expr {$cx + 100}] $cy [expr {$cx + 100 * cos($a)}] [expr {$cy + 100 * sin($a)}]
+    }
+    if {[::lookout::chart follow] eq "off"} {
+        set px [expr {$x0 - $cx}]
+        set py [expr {$y0 - $cy}]
+        set dx [expr {$x - $cx - ($px * cos($a) - $py * sin($a))}]
+        set dy [expr {$y - $cy - ($px * sin($a) + $py * cos($a))}]
+        if {abs($dx) > 0.01 || abs($dy) > 0.01} { ::lookout::chart pan $dx $dy }
+    }
+    if {$span != $span0} {
+        ::lookout::chart zoom [expr {log($span / $span0) / log(2)}] -at [list $x $y] -ease 0
+    }
+}
+
+# The degrees that the chart turns for D more degrees of the fingers.
+proc chart::Twist {span d} {
+    variable turning
+    variable locked
+    variable twist
+    variable dead
+    variable lock
+    variable minspan
+    variable first
+    if {$span < $minspan} { return 0 }
+    if {$turning} { return $d }
+    set ratio [expr {$span / [lindex $first 2]}]
+    if {$locked || $ratio > $lock || $ratio < 1 / $lock} { set locked 1; return 0 }
+    set twist [expr {$twist + $d}]
+    if {abs($twist) <= $dead} { return 0 }
+    set turning 1
+    expr {$twist > 0 ? $twist - $dead : $twist + $dead}
+}

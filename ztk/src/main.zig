@@ -72,6 +72,7 @@ pub fn main(init: std.process.Init) !void {
     const words = try ui.it.alloc().alloc(ztcl.Value, args.len -| 2);
     for (args[@min(2, args.len)..], words) |t, *w| w.* = .{ .str = t };
     try ui.it.setVar("argv", try ztcl.value.newList(ui.it.alloc(), words));
+    try ui.app.it.register("lookout::format", @import("areas/format.zig").run);
     try ch.start();
     defer ch.stop();
 
