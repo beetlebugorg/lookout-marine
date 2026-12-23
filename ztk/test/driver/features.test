@@ -1,0 +1,24 @@
+source [file join [file dirname [file dirname [info script]]] features.tcl]
+
+set list {
+| ID | Feature |
+|---|---|
+| `chart.pan` | Drag the chart |
+| ais.list | The list of ships |
+| gps.port | A real receiver |
+}
+
+test features.ids-1 {the lines with an ID} -body { features::ids $list } -result {chart.pan ais.list gps.port}
+test features.tested-1 {the tests of a file} -body {
+    features::tested "test chart.pan-1 {x} -body {}\ntest chart.pan-2 {y}\n# test ais.list-1 {no}\n"
+} -result chart.pan
+test features.compare-1 {all lines have a test or a reason} -body {
+    lrange [features::compare [features::ids $list] {chart.pan ais.list} {gps.port {needs a receiver}}] 0 end
+} -result {{3 features: 2 with a test, 1 by hand, 0 with nothing} {} {}}
+test features.compare-2 {a line with no test} -body {
+    lindex [features::compare [features::ids $list] {chart.pan} {gps.port x}] 2
+} -result ais.list
+test features.compare-3 {each other fault} -body {
+    lindex [features::compare {a.a a.a b.b} {a.a b.b c.c} {b.b {} d.d x}] 1
+} -result {{a.a is in the list two times} {a test for c.c, which is not in the list} {by-hand.txt has no reason for b.b} {b.b has a test and is in by-hand.txt} {by-hand.txt has d.d, which is not in the list}}
+test features.compare-4 {an empty list is a fault} -body { lindex [features::compare {} {} {}] 1 } -result {{the list has no line with an ID}}
