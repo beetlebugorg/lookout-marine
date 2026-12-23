@@ -1,8 +1,9 @@
 //! The new app: the start and the end of its parts, in the right order.
 //!
-//!     lookout ?SCRIPT.tcl? ?ARGUMENT ...?
+//!     lookout ?CHART ...?
+//!     lookout SCRIPT.tcl ?ARGUMENT ...?
 //!
-//! With no script it runs `app/main.tcl` beside the program. The script has
+//! The first form runs `app/main.tcl` beside the program. A script has
 //! `lookout::`, the widgets of ztk, and the commands for files, so it can
 //! `source` the other files of the app. `ZTK_HEADLESS=1` runs it with no
 //! display, and `LOOKOUT_COPY=1` copies each frame of the chart (`surface.zig`).
@@ -28,9 +29,11 @@ pub fn main(init: std.process.Init) !void {
     const gpa = init.gpa;
     const args = try init.minimal.args.toSlice(init.arena.allocator());
     const a = init.arena.allocator();
-    const path = if (args.len > 1) args[1] else try beside(init.io, a, "app/main.tcl") orelse {
-        std.debug.print("usage: lookout SCRIPT.tcl ?ARGUMENT ...?\n", .{});
-        std.process.exit(2);
+    const own = args.len > 1 and std.mem.endsWith(u8, args[1], ".tcl");
+    const rest = args[@min(if (own) @as(usize, 2) else 1, args.len)..];
+    const path = if (own) args[1] else try beside(init.io, a, "app/main.tcl") orelse {
+        std.debug.print("lookout: the folder app is not beside the program\n", .{});
+        std.process.exit(1);
     };
     const script = std.Io.Dir.cwd().readFileAlloc(init.io, path, a, .limited(16 << 20)) catch |e| {
         std.debug.print("lookout: cannot read {s}: {s}\n", .{ path, @errorName(e) });
@@ -77,8 +80,8 @@ pub fn main(init: std.process.Init) !void {
     try ui.app.it.register("lookout::boat", @import("areas/boat.zig").run);
     try ui.app.it.register("lookout::alert", @import("areas/alert.zig").run);
     try ui.app.it.register("lookout::mariner", @import("areas/mariner.zig").run);
-    const words = try ui.it.alloc().alloc(ztcl.Value, args.len -| 2);
-    for (args[@min(2, args.len)..], words) |t, *w| w.* = .{ .str = t };
+    const words = try ui.it.alloc().alloc(ztcl.Value, rest.len);
+    for (rest, words) |t, *w| w.* = .{ .str = t };
     try ui.it.setVar("argv", try ztcl.value.newList(ui.it.alloc(), words));
     try ui.app.it.register("lookout::format", @import("areas/format.zig").run);
     try ch.start();
