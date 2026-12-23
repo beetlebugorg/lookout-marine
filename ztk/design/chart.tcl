@@ -1,7 +1,7 @@
 # The chart screen of Lookout Marine as a design, from widgets of ztk.
 #   DEVICE phone|moved|tablet|computer   PALETTE day|night   ALARM 0|1   OUT file.png
 #   PANEL settings|depths|charts|vessel|object, or nothing: see panels.tcl
-#   OLD 0|1|2: the depth is new, 3 minutes old, or too old to show
+#   OLD 0|1|2: the depth is new, 25 seconds old, or too old to show
 set dev $env(DEVICE); set pal $env(PALETTE); set alarm $env(ALARM); set old [expr {[info exists env(OLD)] ? $env(OLD) : 0}]; set here $env(HERE)
 array set D [dict get {
     phone    {w 390 h 844 z 15.35 bx 235 by 470 top 54 low 20 m 12 b 56 touch 1}
@@ -135,7 +135,7 @@ proc value {w name v unit {age ""}} {
     grid configure $w.u -pady [list 0 [expr {$::small ? 6 : 7}]] -padx {3 0}
 }
 frame .bar; ztk::class .bar add card
-value .bar.speed Speed 5.2 kn; value .bar.course Course 327° {}; value .bar.depth Depth {*}[lindex {{5.4 m} {5.4 m "3 min"} {"– –" m "12 min"}} $old]
+value .bar.speed Speed 5.2 kn; value .bar.course Course 327° {}; value .bar.depth Depth {*}[lindex {{5.4 m} {5.4 m "25 s"} {"– –" m "2 min"}} $old]
 set navs [list charts Charts vessels Vessels [expr {$pal eq "day" ? "night" : "day"}] [expr {$pal eq "day" ? "Night" : "Day"}] settings Settings]
 foreach {i t} $navs {
     label .bar.$i -image $i -text $t -compound top; ztk::class .bar.$i add nav

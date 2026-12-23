@@ -11,6 +11,7 @@ here=$(cd "$(dirname "$0")" && pwd); out=$2
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/c" "$out"
 python3 "$here/views.py" > "$tmp/views"
+python3 "$here/coast.py" "$here/../../vendor/gshhg/coastline.geojson.gz" > "$tmp/coast"
 while read -r dev view size; do
   for pal in day night; do
     "${TILE57:-tile57}" png "$1" --view "$view" --size "$size" -o "$tmp/c/$dev-$pal.png" --palette $pal \
@@ -34,10 +35,10 @@ for pal in day night; do
     for panel in depths charts object; do one $dev-$pal-$panel $dev $pal 0 0 $panel; done
     one $dev-$pal-vessel $dev $pal 1 0 vessel
   done
-  for panel in display text vesselpage alarms connections plugins advanced vessels welcome source setup; do one phone-$pal-$panel phone $pal 0 0 $panel; done
+  for panel in display text vesselpage alarms connections plugins advanced vessels welcome source waters terms setup ready consent search marker; do one phone-$pal-$panel phone $pal 0 0 $panel; done
   one phone-$pal-settings phone $pal 0 0 settings
   one phone-$pal-moved moved $pal 0 0
   one phone-$pal-no-depth phone $pal 0 2
 done
-for dev in tablet computer; do for panel in vessels alarms setup; do one $dev-day-$panel $dev day 0 0 $panel; done; done
+for dev in tablet computer; do for panel in vessels alarms setup waters search marker; do one $dev-day-$panel $dev day 0 0 $panel; done; done
 done_

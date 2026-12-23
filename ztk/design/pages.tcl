@@ -103,13 +103,14 @@ proc setup {step} {
     global D C small touch m W
     foreach g [winfo children .] {place forget $g}
     place [frame .water -background $C(middle)] -relwidth 1 -relheight 1
-    set W [expr {$small ? $D(w) : 560}]; set h [expr {$small ? $D(h)-54 : 620}]
+    set W [expr {$small ? $D(w) : $step eq "waters" ? 860 : 560}]; set h [expr {$small ? $D(h)-54 : 620}]
     frame .p; ztk::class .p add sheet; place .p -x [expr {($D(w)-$W)/2}] -y [expr {$small ? 54 : ($D(h)-$h)/2}] -width $W -height $h
     set x [expr {$small ? 20 : 36}]; set w [expr {$W-2*$x}]; set yb [expr {$h-($small ? 34 : 28)-54}]; set k [expr {($w-12)/2}]
     set say [list -wraplength $w -justify left]
-    text $x 28 head [dict get {welcome "Step 1 of 4" source "Step 2 of 4" depths "Step 3 of 4"} $step]
-    text $x 52 big [dict get {welcome "Welcome aboard" source "Which charts?" depths "Your boat"} $step]
+    text $x 28 head [dict get {welcome "Step 1 of 4" source "Step 2 of 4" waters "Step 2 of 4" terms "Step 2 of 4" ready "Step 4 of 4" depths "Step 3 of 4"} $step]
+    text $x 52 big [dict get {welcome "Welcome aboard" source "Which charts?" waters "Which waters?" terms "Charts of NOAA" ready "Getting ready" depths "Your boat"} $step]
     switch $step {
+        waters - terms - ready {setup2 $step}
         welcome {
             [text $x 104 val "Lookout draws nautical charts, and shows your boat and the vessels near you."] configure {*}$say
             set f [new]; frame $f; ztk::class $f add press; place $f -x $x -y 176 -width $w -height 150
@@ -135,5 +136,101 @@ proc setup {step} {
             [text $x [expr {$y+152}] sub "Left of the thick line is too shallow for you. When a chart has no line at 2 m, it draws the next deeper one, and the settings say which."] configure {*}$say
             press $x $yb $k 54 press "Back"; press [expr {$x+$k+12}] $yb $k 54 main "Go on"
         }
+    }
+}
+
+# ---- The waters of NOAA. The names and the bounds are those of src/noaa.zig,
+# and the coast is the one that the app has inside.
+set waters {
+    Northeast "Maine to New Jersey" {-74.5 39.6 -66.9 45.2} Mid-Atlantic "New Jersey to North Carolina" {-78.5 33.8 -73.4 40.6}
+    Southeast "South Carolina to Florida, Puerto Rico" {-83.4 24.2 -75.0 33.9} "Gulf Coast" "Florida to Texas, and the rivers" {-97.4 25.8 -81.0 31.4}
+    "Great Lakes" "All five, and the St Lawrence" {-92.4 41.2 -76.0 49.0} California "The whole coast" {-125.0 32.5 -117.1 42.0}
+    "Pacific Northwest" "Oregon and Washington" {-125.4 42.0 -122.0 49.0} "Pacific Islands" "Hawaii, Guam, American Samoa" {} Alaska "All of Alaska" {}
+}
+proc coast {x y w} {
+    global C env waters
+    set f [open $env(HERE)/coast]; set L [split [string trim [read $f]] \n]; close $f
+    set h [expr {round($w*[lindex $L end 1])}]; set c [new]
+    canvas $c -width $w -height $h -highlightthickness 0 -borderwidth 0 -background $C(deep)
+    foreach l [lrange $L 0 end-1] {$c create polygon [lmap v [lrange $l 1 end] {expr {$v*$w}}] -outline {} -fill [expr {[lindex $l 0] eq "land" ? $C(land) : $C(deep)}]}
+    set my {{la} {expr {(1-asinh(tan($la*acos(-1)/180))/acos(-1))/2}}}
+    foreach {t s b} $waters {
+        if {$b eq ""} continue
+        lassign $b x0 y0 x1 y1; set p {}
+        foreach {lo la} [list $x0 $y1 $x1 $y0] {lappend p [expr {($lo+127.5)/62*$w}] [expr {([apply $my $la]-[apply $my 50.5])*360/62*$w}]}
+        set on [expr {$t eq "Mid-Atlantic"}]
+        $c create rectangle {*}$p -outline [expr {$on ? $C(go) : $C(ink)}] -width [expr {$on ? 4 : 1.5}] -fill {}
+        if {$on} {
+            lassign $p a b2 e g; set a [expr {($a+$e)/2}]; set b2 [expr {($b2+$g)/2}]
+            $c create oval [expr {$a-10}] [expr {$b2-10}] [expr {$a+10}] [expr {$b2+10}] -fill $C(go) -outline {} -width 0
+            $c create line [expr {$a-5}] $b2 [expr {$a-1}] [expr {$b2+4}] [expr {$a+5}] [expr {$b2-4}] -fill [expr {$::pal eq "day" ? "#ffffff" : "#e0c9a6"}] -width 2.5
+        }
+    }
+    place $c -x $x -y $y -width $w -height $h; return $h
+}
+proc waterPage {x y w to} {
+    global waters touch small
+    if {$small} {incr y [coast $x $y $w]; incr y 6; set h 54} else {coast $x $y 420; incr x 448; incr w -448; set y 40; set h 50}
+    foreach {t s b} $waters {
+        if {$y+$h > $to} {text $x [expr {$y+4}] sub "Below: Pacific Northwest, Pacific Islands, Alaska"; break}
+        name $x $y $h $t $s; set on [expr {$t eq "Mid-Atlantic"}]
+        set f [new]; frame $f; ztk::class $f add [expr {$on ? "main" : "press"}]; ztk::style add "$f { border-radius: 8px; }"
+        if {$on} {label $f.i -image i-check; ztk::style add "$f.i { color: var(--goink); }"; place $f.i -relx .5 -rely .5 -anchor center}
+        place $f -x [expr {$x+$w}] -y [expr {$y+$h/2}] -anchor e -width 28 -height 28
+        incr y $h; if {$y+$h <= $to} {rule $x $y $w}
+    }
+}
+
+# ---- More steps of the first start
+proc setup2 {step} {
+    global W D small C
+    upvar 1 x x w w yb yb k k h h say say
+    switch $step {
+        waters {waterPage $x 108 $w [expr {$small ? $yb-58 : $yb-20}]; text $x [expr {$small ? $yb-32 : 420}] row "118 charts, 96 MB"; press $x $yb $k 54 press "Back"; press [expr {$x+$k+12}] $yb $k 54 main "Get them"}
+        terms {
+            [text $x 104 val "The charts are free, and they come with three rules."] configure {*}$say; set y 164
+            foreach {t s} {"Keep them new" "NOAA has new editions each week. You are the one who must have the newest." "No promise" "NOAA gives no warranty, and is not liable for what happens with them." "The full text counts" "This page is only a summary."} {
+                text $x $y row $t; [text $x [expr {$y+26}] sub $s] configure {*}$say; incr y 84
+            }
+            press $x $y $w 50 press "Read the full agreement"
+            press $x $yb $k 54 press "No, go back"; press [expr {$x+$k+12}] $yb $k 54 main "I agree"
+        }
+        ready {
+            [text $x 104 val "About 3 minutes left. You can look at the chart now, and the rest comes by itself."] configure {*}$say; set y 170
+            foreach {t s part} {"Download" "118 of 118" 1 "Wide charts, for the way" "18 of 18" 1 "Coast and bays" "12 of 40" .3 "Harbors" "Waits" 0} {
+                text $x $y row $t; text [expr {$x+$w}] $y val $s -anchor ne
+                set f [new]; frame $f; ztk::class $f add rule; place $f -x $x -y [expr {$y+30}] -width $w -height 6
+                if {$part > 0} {set f [new]; frame $f -background $C(go); place $f -x $x -y [expr {$y+30}] -width [expr {$w*$part}] -height 6}
+                incr y 62
+            }
+            press $x [expr {$yb-64}] $w 54 main "Look at the chart"; press $x $yb $w 54 press "Stop, and keep what is ready"
+        }
+    }
+}
+
+# ---- Before a plugin is installed: what it may do, and nothing happens before
+proc consent {} {
+    global W
+    text 20 72 row "Tide Clock 1.2"; text 20 98 sub "From tide-clock.lkplug on this device"
+    text 20 136 head "It may"; set y 162
+    foreach t {"Draw on the chart" "Read your instruments" "Fetch data from: tides.example.com"} {
+        set k [new]; label $k -image i-check; place $k -x 32 -y [expr {$y+16}] -anchor center; text 54 [expr {$y+16}] row $t -anchor w; incr y 38
+    }
+    text 20 [expr {$y+14}] head "It asks for nothing else"; incr y 42
+    [text 20 $y sub "You can take each of these away later, on the page Plugins. Lookout did not check this plugin."] configure -wraplength [expr {$W-40}] -justify left
+    set k [expr {($W-52)/2}]; press 20 [expr {$y+58}] $k 50 press "Cancel"; press [expr {32+$k}] [expr {$y+58}] $k 50 main "Install"
+}
+
+# ---- Go to a place: a position, or one of the markers
+proc goTo {} {
+    global W rowh
+    set f [new]; frame $f; ztk::class $f add ring; place $f -x 20 -y 72 -width [expr {$W-40}] -height 54
+    text 36 99 num "38 58.3 N 76 27.7 W" -anchor w
+    name 20 134 $rowh "38°58.30'N  76°27.70'W" "0.29 nm from the boat, at 341°"; press [expr {$W-20-84}] [expr {134+($rowh-44)/2}] 84 44 main "Go"
+    [text 20 [expr {142+$rowh}] sub "Also good: 38.9717, -76.4617"] configure -wraplength [expr {$W-40}] -justify left
+    set y [expr {184+$rowh}]; text 20 $y head "Your markers"; incr y 24
+    foreach {t s} {"Crab pots" "0.18 nm at 015°" "Good anchorage" "1.4 nm at 214°" "Mark 3" "2.2 nm at 140°"} {
+        name 20 $y $rowh $t $s; set k [new]; label $k -image i-next; place $k -x [expr {$W-28}] -y [expr {$y+$rowh/2}] -anchor center
+        incr y $rowh; rule 20 $y [expr {$W-40}]
     }
 }

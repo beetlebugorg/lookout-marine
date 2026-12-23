@@ -2,7 +2,8 @@
 #   settings  the sections, on a phone only    depths  the page of the depths
 #   charts    the charts and their sets        vessel  the card of a vessel
 #   object    the report of an object of the chart
-#   vessels   the list of all vessels              welcome, source, setup  the first start
+#   vessels   the list of all vessels              the first start: welcome, source, waters, terms, setup, ready
+#   consent   before a plugin is installed         search  go to a place    marker  the card of one
 #   display, text, vesselpage, alarms, connections, plugins, advanced      pages of the settings
 # A big panel leaves the numbers of the boat free on a wide screen.
 set touch $D(touch); set rowh [expr {$touch ? 60 : 50}]
@@ -112,6 +113,7 @@ proc preview {x y w h safe deep} {
     foreach {px t} [list [expr {($a+$b)/2}] Shallow [expr {($b+$d)/2}] Safe [expr {($d+$w)/2}] Deep] {$c create text $px [expr {$h-18}] -text $t -font {Inter 14 bold} -fill $C(ink)}
     place $c -x $x -y $y -width $w -height $h
 }
+set icons [image names]
 source [file join [file dirname [file normalize [info script]]] pages.tcl]
 
 # The page of the depths, at X with the width W.
@@ -155,6 +157,9 @@ switch $env(PANEL) {
         }
     }
     vessels {sheet Vessels; allVessels}
+    waters - terms - ready {setup $env(PANEL)}
+    consent {sheet "Install this plugin?"; consent}
+    search {sheet "Go to"; goTo}
     welcome - source - setup {setup [dict get {welcome welcome source source setup depths} $env(PANEL)]}
     charts {
         sheet Charts; set r [expr {$W-20}]; set y 68
@@ -179,16 +184,26 @@ switch $env(PANEL) {
         incr y [expr {$rowh+8}]
         press 20 $y $wb $hb main "Get charts"; press [expr {32+$wb}] $y $wb $hb press "Add a file"
     }
-    vessel - object {
+    vessel - object - marker {
         if {$small} {foreach g {.zoom .sc .follow} {place forget $g}}
-        lassign [expr {$env(PANEL) eq "vessel" ? [at -136 -232] : [at -102 -238]}] ox oy
+        lassign [expr {$env(PANEL) eq "vessel" ? [at -136 -232] : $env(PANEL) eq "marker" ? [at 40 -152] : [at -102 -238]}] ox oy
         if {$env(PANEL) eq "object"} {
             foreach {w c} [list 7 $K(halo) 3 $C(ink)] {.c create oval [expr {$ox-24}] [expr {$oy-28}] [expr {$ox+24}] [expr {$oy+20}] -width $w -outline $c}
         }
         set ph [expr {$small ? 288 : $touch ? 292 : 268}]; set W [expr {$small ? $D(w)-2*$m : 370}]
         if {$small} {set px $m; set py [expr {$D(h)-$D(low)-$H-12-$ph}]} else {set px [expr {round($ox)-46-$W}]; set py [expr {max($D(top)+100, round($oy)-120)}]}
         set hb [expr {$touch ? 50 : 40}]; set wb [expr {($W-52)/2}]; set yb [expr {$ph-$hb-16}]; set c2 [expr {20+($W-40)/3}]; set c3 [expr {20+($W-40)*2/3}]
-        if {$env(PANEL) eq "vessel"} {
+        if {$env(PANEL) eq "marker"} {
+            set ph [expr {$small ? 220 : 210}]; if {$small} {set py [expr {$D(h)-$D(low)-$H-12-$ph}]}; set yb [expr {$ph-$hb-16}]
+            foreach {q u} [list $C(card) 9 $C(ink) 3] {.c create line $ox $oy $ox [expr {$oy-34}] -width $u -fill $q -capstyle round}
+            .c create polygon $ox [expr {$oy-36}] [expr {$ox+26}] [expr {$oy-27}] $ox [expr {$oy-18}] -fill $C(ink) -outline $C(card) -width 2
+            foreach {i j c} [list -1.5 0 $C(card) 1.5 0 $C(card) 0 -1.5 $C(card) 0 1.5 $C(card) 0 0 $C(ink)] {
+                .c create text [expr {$ox+32+$i}] [expr {$oy-26+$j}] -text "Crab pots" -anchor w -font {Inter 13 bold} -fill $c
+            }
+            open_ $px $py $W $ph "Crab pots"; text 20 56 sub "Your marker, since Sunday"
+            fact 20 84 "Distance" 0.18 nm; fact $c2 84 "Direction" 015° ""
+            press 20 $yb $wb $hb press "Rename"; press [expr {32+$wb}] $yb $wb $hb press "Remove"
+        } elseif {$env(PANEL) eq "vessel"} {
             open_ $px $py $W $ph "Thunder Bay"; text 20 56 sub "Motor yacht, 14 m. Heard 4 seconds ago"
             set b [expr {$alarm ? "badtext" : ""}]
             fact 20 88 "Closest" 120 m $b; fact $c2 88 "In" 2 min $b
@@ -210,6 +225,8 @@ switch $env(PANEL) {
 
 # A text must not lie on a control or on another text, and must end in the panel.
 update; update
+# An image is a command, so a proc with the same name takes the picture away.
+foreach i $icons {if {$i ni [image names]} {puts stderr "the icon $i is gone: a proc has its name"; exit 1}}
 set seen {}
 foreach w [winfo children .p] {
     if {[winfo ismapped $w] && ([winfo class $w] eq "Label" || [llength [winfo children $w]])} {
