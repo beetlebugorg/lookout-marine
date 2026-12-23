@@ -3229,6 +3229,19 @@ pub const Lookout = struct {
     }
 
     pub fn render(self: *Lookout) !bool {
+        return self.renderInto(null);
+    }
+
+    /// `render` for a host that shows the chart as a picture in a scene of its
+    /// own: the frame goes to `dst` as RGBA rows from the top, not to a surface.
+    /// It never waits for a build, as `snapshotRgba` does, so it can run once
+    /// for each frame of the display. With `false` nothing was written.
+    pub fn renderRgba(self: *Lookout, dst: []u8) !bool {
+        if (dst.len < @as(usize, self.ct.width()) * self.ct.height() * 4) return error.BufferTooSmall;
+        return self.renderInto(dst);
+    }
+
+    fn renderInto(self: *Lookout, dst: ?[]u8) !bool {
         if (self.loadingPulse()) return false;
         // $LOOKOUT_PHASE_PROF splits the frame into its four phases. The
         // offscreen harnesses measure a settled camera and report 5.68 ms; the
@@ -3273,7 +3286,7 @@ pub const Lookout = struct {
             const was_dirty = self.view_dirty;
             self.view_dirty = false;
             self.apiUnlock();
-            ok = self.ct.renderPresent(uniforms);
+            ok = if (dst) |d| self.ct.renderPixels(uniforms, d) else self.ct.renderPresent(uniforms);
             self.apiLock();
             if (ok) {
                 self.ct.m.markDrawnAs(shows);
