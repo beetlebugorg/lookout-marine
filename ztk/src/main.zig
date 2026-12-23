@@ -61,6 +61,7 @@ pub fn main(init: std.process.Init) !void {
     // The snapshot of ztk draws with the CPU and has a hole for a texture, and
     // a test with no display takes pictures with it.
     if (init.environ_map.get("LOOKOUT_COPY") != null or init.environ_map.get("ZTK_HEADLESS") != null) screen.share = false;
+    const store: ?*c.Store = if (try settings(init.environ_map, a)) |dir| c.lookout_store_open(dir) else null;
     ch = .{
         .gpa = gpa,
         .io = init.io,
@@ -70,7 +71,18 @@ pub fn main(init: std.process.Init) !void {
         .shared = .{ .io = init.io },
         .alerts = .{ .gpa = gpa, .io = init.io },
         .plugins = try beside(init.io, a, "plugins"),
-        .store = if (try settings(init.environ_map, a)) |dir| c.lookout_store_open(dir) else null,
+        .store = store,
+        .library = .{
+            .gpa = gpa,
+            .io = init.io,
+            .answers = &answers,
+            .api = &c.library,
+            .root = try charts(init.environ_map, a),
+            .store = store,
+            .sets_list = .{ .gpa = gpa, .io = init.io },
+            .paths_list = .{ .gpa = gpa, .io = init.io },
+            .progress = .{ .gpa = gpa, .io = init.io },
+        },
     };
     view.ch = &ch;
     view.screen = &screen;
@@ -80,6 +92,7 @@ pub fn main(init: std.process.Init) !void {
     try ui.app.it.register("lookout::pick", @import("areas/pick.zig").run);
     try ui.app.it.register("lookout::boat", @import("areas/boat.zig").run);
     try ui.app.it.register("lookout::alert", @import("areas/alert.zig").run);
+    try ui.app.it.register("lookout::library", @import("areas/library.zig").run);
     try ui.app.it.register("lookout::plugin", @import("areas/plugin.zig").run);
     try ui.app.it.register("lookout::mariner", @import("areas/mariner.zig").run);
     const words = try ui.it.alloc().alloc(ztcl.Value, rest.len);
@@ -103,15 +116,31 @@ fn beside(io: std.Io, a: std.mem.Allocator, name: []const u8) !?[:0]const u8 {
     return path;
 }
 
-/// The folder of `settings.json`. It is the one of the old app, so a person
-/// keeps the settings. Null when the system names no folder.
+/// The folder of `settings.json`. This one and `charts` are those of the old
+/// app, so a person keeps the settings and the charts. Null when the system
+/// names no folder.
 fn settings(env: *const std.process.Environ.Map, a: std.mem.Allocator) !?[:0]const u8 {
-    const parts: [3][]const u8 = switch (@import("builtin").os.tag) {
-        .windows => .{ env.get("APPDATA") orelse return null, "", "lookout-marine" },
-        .macos => .{ env.get("HOME") orelse return null, "Library/Application Support", "LookoutMarine" },
-        else => if (env.get("XDG_CONFIG_HOME")) |x| (if (std.fs.path.isAbsolute(x)) .{ x, "", "lookout-marine" } else return null) else .{ env.get("HOME") orelse return null, ".config", "lookout-marine" },
+    return switch (@import("builtin").os.tag) {
+        .windows => folder(env, a, "APPDATA", "", "", "lookout-marine"),
+        .macos => folder(env, a, "", "HOME", "Library/Application Support", "LookoutMarine"),
+        else => folder(env, a, "XDG_CONFIG_HOME", "HOME", ".config", "lookout-marine"),
     };
-    return try std.fs.path.joinZ(a, &parts);
+}
+
+/// The folder of the charts that the app prepares.
+fn charts(env: *const std.process.Environ.Map, a: std.mem.Allocator) !?[:0]const u8 {
+    return switch (@import("builtin").os.tag) {
+        .windows => folder(env, a, "LOCALAPPDATA", "", "", "lookout-marine/Charts"),
+        .macos => folder(env, a, "", "HOME", "Library/Application Support", "Lookout/Charts"),
+        else => folder(env, a, "XDG_DATA_HOME", "HOME", ".local/share", "lookout-marine/charts"),
+    };
+}
+
+/// `NAME/last`, or `HOME_NAME/below/last` when `NAME` is not set.
+fn folder(env: *const std.process.Environ.Map, a: std.mem.Allocator, name: []const u8, home: []const u8, below: []const u8, last: []const u8) !?[:0]const u8 {
+    if (name.len > 0) if (env.get(name)) |x| if (std.fs.path.isAbsolute(x)) return try std.fs.path.joinZ(a, &.{ x, last });
+    if (home.len == 0) return null;
+    return try std.fs.path.joinZ(a, &.{ env.get(home) orelse return null, below, last });
 }
 
 /// The text of `puts`.

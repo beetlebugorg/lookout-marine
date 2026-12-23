@@ -496,6 +496,8 @@ pub fn scanEntries(alloc: std.mem.Allocator, root: []const u8, entries: []const 
 
     for (entries) |e| {
         if (e.name.len == 0 or e.name[e.name.len - 1] == '/') continue;
+        // A prepared chart is written under the entry's own path.
+        if (climbs(e.name)) continue;
         const path = try alloc.dupeZ(u8, e.name);
         errdefer alloc.free(path);
         try take(alloc, path, baseName(e.name), e.bytes, null, null, &cells, &raster, &counts);
@@ -520,6 +522,13 @@ pub fn scanEntries(alloc: std.mem.Allocator, root: []const u8, entries: []const 
         .refused = counts.refused,
         .producer = agreedProducer(owned_cells),
     };
+}
+
+/// True for an entry name that leads out of the folder it is unpacked into.
+fn climbs(name: []const u8) bool {
+    var parts = std.mem.tokenizeAny(u8, name, "/\\");
+    while (parts.next()) |p| if (std.mem.eql(u8, p, "..")) return true;
+    return false;
 }
 
 /// Name one file and put it on the list it belongs on. `path` is owned by this

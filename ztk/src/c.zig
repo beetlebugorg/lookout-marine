@@ -94,6 +94,65 @@ pub const Store = opaque {};
 /// `LOOKOUT_STORE_PLUGINS`
 pub const store_plugins = "plugins.v1";
 
+/// `lookout_chart_sets`, the charts on this device
+pub const Sets = opaque {};
+/// `lookout_chart_set`
+pub const Set = extern struct {
+    path: Text,
+    title: Text = null,
+    producer: Text = null,
+    on: c_int = 1,
+    managed: c_int = 0,
+    scanned: c_int = 0,
+    charts: usize = 0,
+    pictures: usize = 0,
+    unprepared: usize = 0,
+    bytes: u64 = 0,
+    band_lo: c_int = 0,
+    band_hi: c_int = 0,
+    held_back: usize = 0,
+    to_prepare: usize = 0,
+    refused: usize = 0,
+    band_todo: [6]usize = @splat(0),
+    band_count: [6]usize = @splat(0),
+};
+/// `lookout_file_kind`
+pub const FileKind = enum(c_int) { baked = 0, source = 1, update = 2, raster = 3, raster_source = 4, other = 5, _ };
+/// `lookout_chart_file`
+pub const File = extern struct {
+    path: Text,
+    name: Text,
+    kind: FileKind,
+    band: c_int = 0,
+    band_name: Text = null,
+    bytes: u64 = 0,
+    scale: f64 = 0,
+    located: c_int = 0,
+    west: f64 = 0,
+    south: f64 = 0,
+    east: f64 = 0,
+    north: f64 = 0,
+    edition: u32 = 0,
+    update: u32 = 0,
+    stale: c_int = 0,
+};
+/// `lookout_bake`
+pub const Bake = opaque {};
+/// `lookout_bake_progress`
+pub const Progress = extern struct {
+    done: u32 = 0,
+    total: u32 = 0,
+    baked: u32 = 0,
+    ok: c_int = 1,
+    running: c_int = 0,
+    chart: [64]u8 = @splat(0),
+    why: [256]u8 = @splat(0),
+};
+/// `lookout_prepare`
+pub const Prepare = enum(c_int) { cell = 0, sheet = 1, lift = 2 };
+/// `lookout_bake_item`
+pub const BakeItem = extern struct { path: Text, name: Text, band: c_int, work: Prepare };
+
 /// `tile57_mariner`. The app changes only its first field, and gives the rest
 /// back as it was. The core writes about 200 bytes.
 pub const Mariner = extern struct { scheme: c_int = 0, rest: [1020]u8 align(8) = @splat(0) };
@@ -235,6 +294,50 @@ pub const core: Api = .{
     .store_flush = lookout_store_flush,
 };
 
+/// The functions for the charts on this device. They need no chart.
+pub const LibraryApi = struct {
+    open: *const fn (*Store, [*:0]const u8) callconv(.c) ?*Sets,
+    close: *const fn (*Sets) callconv(.c) void,
+    changed: *const fn (*Sets) callconv(.c) c_int,
+    all: *const fn (*Sets, *usize) callconv(.c) List(Set),
+    to_prepare: *const fn (*Sets, [*:0]const u8, *usize) callconv(.c) List(File),
+    note_bake: *const fn (*Sets, [*:0]const u8, *const Bake) callconv(.c) c_int,
+    add: *const fn (*Sets, [*:0]const u8) callconv(.c) c_int,
+    rescan: *const fn (*Sets, [*:0]const u8) callconv(.c) c_int,
+    remove: *const fn (*Sets, [*:0]const u8) callconv(.c) c_int,
+    set_on: *const fn (*Sets, [*:0]const u8, c_int) callconv(.c) c_int,
+    compose: *const fn (*Sets, *usize) callconv(.c) ?[*]const Text,
+    bake_start: *const fn ([*:0]const u8, [*]const [*:0]const u8, [*]const [*:0]const u8, usize, usize, usize, c_int) callconv(.c) ?*Bake,
+    bake_cancel: *const fn (*Bake) callconv(.c) void,
+    bake_poll: *const fn (*const Bake, *Progress) callconv(.c) void,
+    bake_free: *const fn (*Bake) callconv(.c) void,
+    order: *const fn ([*]BakeItem, usize) callconv(.c) void,
+    output_path: *const fn ([*:0]const u8, [*:0]const u8, *const BakeItem, [*]u8, usize) callconv(.c) usize,
+    prepared_name: *const fn ([*:0]const u8, [*]u8, usize) callconv(.c) usize,
+};
+
+/// The core itself.
+pub const library: LibraryApi = .{
+    .open = lookout_chart_sets_open,
+    .close = lookout_chart_sets_close,
+    .changed = lookout_chart_sets_changed,
+    .all = lookout_chart_sets_all,
+    .to_prepare = lookout_chart_set_to_prepare,
+    .note_bake = lookout_chart_sets_note_bake,
+    .add = lookout_chart_sets_add,
+    .rescan = lookout_chart_sets_rescan,
+    .remove = lookout_chart_sets_remove,
+    .set_on = lookout_chart_sets_set_on,
+    .compose = lookout_chart_sets_compose,
+    .bake_start = lookout_bake_start,
+    .bake_cancel = lookout_bake_cancel,
+    .bake_poll = lookout_bake_poll,
+    .bake_free = lookout_bake_free,
+    .order = lookout_bake_order,
+    .output_path = lookout_bake_output_path,
+    .prepared_name = lookout_bake_prepared_name,
+};
+
 // include/lookout.h
 pub extern fn lookout_open_charts(paths: ?[*]const [*:0]const u8, n: usize, width: u32, height: u32, want_window: c_int, want_msaa: c_int) ?*Handle;
 pub extern fn lookout_render_rgba(h: *Handle, dst: [*]u8, dst_len: usize) c_int;
@@ -295,6 +398,24 @@ extern fn lookout_alerts_all(a: *const Alerts, out_n: *usize) List(Alert);
 extern fn lookout_plugin_alert_ack(h: *Handle, id: u64) c_int;
 // include/lookout-library.h
 extern fn lookout_charts_count(h: *Handle) u32;
+extern fn lookout_chart_sets_open(store: *Store, prepared_root: [*:0]const u8) ?*Sets;
+extern fn lookout_chart_sets_close(s: *Sets) void;
+extern fn lookout_chart_sets_changed(s: *Sets) c_int;
+extern fn lookout_chart_sets_all(s: *Sets, out_n: *usize) List(Set);
+extern fn lookout_chart_set_to_prepare(s: *Sets, path: [*:0]const u8, out_n: *usize) List(File);
+extern fn lookout_chart_sets_note_bake(s: *Sets, path: [*:0]const u8, b: *const Bake) c_int;
+extern fn lookout_chart_sets_add(s: *Sets, path: [*:0]const u8) c_int;
+extern fn lookout_chart_sets_rescan(s: *Sets, path: [*:0]const u8) c_int;
+extern fn lookout_chart_sets_remove(s: *Sets, path: [*:0]const u8) c_int;
+extern fn lookout_chart_sets_set_on(s: *Sets, path: [*:0]const u8, on: c_int) c_int;
+extern fn lookout_chart_sets_compose(s: *Sets, out_n: *usize) ?[*]const Text;
+extern fn lookout_bake_start(source: [*:0]const u8, ins: [*]const [*:0]const u8, outs: [*]const [*:0]const u8, cells: usize, sheets: usize, lifts: usize, archive: c_int) ?*Bake;
+extern fn lookout_bake_cancel(b: *Bake) void;
+extern fn lookout_bake_poll(b: *const Bake, out: *Progress) void;
+extern fn lookout_bake_free(b: *Bake) void;
+extern fn lookout_bake_order(items: [*]BakeItem, n: usize) void;
+extern fn lookout_bake_output_path(out_dir: [*:0]const u8, source: [*:0]const u8, item: *const BakeItem, out: [*]u8, cap: usize) usize;
+extern fn lookout_bake_prepared_name(source: [*:0]const u8, out: [*]u8, cap: usize) usize;
 // include/lookout-shell.h
 pub extern fn lookout_store_open(dir: [*:0]const u8) ?*Store;
 pub extern fn lookout_store_close(s: *Store) void;
