@@ -101,6 +101,9 @@ pub const Chart = struct {
     paths: [state.max_values]Path = @splat(@splat(0)),
     /// The `lookout_alerts_seq` of `alerts`. Null reads them again.
     alerts_seq: ?u64 = null,
+    /// The colors that the app chose, for each chart that opens. Null keeps
+    /// those of the core.
+    scheme: ?c_int = null,
     /// The reason of `error.Fail`.
     message: []const u8 = "",
 
@@ -254,8 +257,18 @@ pub const Chart = struct {
         var v: c.View = .{};
         ch.api.default_view(new, &v);
         ch.api.set_view(new, &v);
+        if (ch.scheme) |s| ch.setScheme(s);
         ch.now.status = .open;
         ch.now.ready = true;
+    }
+
+    pub fn setScheme(ch: *Chart, new: c_int) void {
+        ch.scheme = new;
+        const h = ch.h orelse return;
+        var m: c.Mariner = .{};
+        ch.api.get_mariner(h, &m);
+        m.scheme = new;
+        ch.api.set_mariner(h, &m);
     }
 
     fn refuse(ch: *Chart, why: []const u8) void {

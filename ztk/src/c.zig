@@ -55,6 +55,10 @@ pub const Severity = enum(c_int) { notice = 0, warning = 1, alarm = 2, _ };
 /// `lookout_alert`
 pub const Alert = extern struct { id: u64, plugin: Text, title: Text, body: Text, severity: Severity, acknowledged: c_int, raised: i64 };
 
+/// `tile57_mariner`. The app changes only its first field, and gives the rest
+/// back as it was. The core writes about 200 bytes.
+pub const Mariner = extern struct { scheme: c_int = 0, rest: [1020]u8 align(8) = @splat(0) };
+
 pub const Api = struct {
     close: *const fn (*Handle) callconv(.c) void,
     resize: *const fn (*Handle, u32, u32) callconv(.c) c_int,
@@ -84,6 +88,10 @@ pub const Api = struct {
     own_ship: *const fn (*Handle, ?*f64, ?*f64) callconv(.c) c_int,
     fmt_position: *const fn (f64, f64, ?[*]u8, usize) callconv(.c) usize,
     fmt_position_compact: *const fn (f64, f64, ?[*]u8, usize) callconv(.c) usize,
+    fmt_scale: *const fn (f64, ?[*]u8, usize) callconv(.c) usize,
+    band_name: *const fn (f64) callconv(.c) Text,
+    get_mariner: *const fn (*Handle, *Mariner) callconv(.c) void,
+    set_mariner: *const fn (*Handle, *const Mariner) callconv(.c) void,
     memory_warning: *const fn (*Handle) callconv(.c) void,
     set_wake: *const fn (*Handle, ?WakeFn, ?*anyopaque) callconv(.c) void,
     boat_value: *const fn (*Handle, [*:0]const u8, ?*f64, ?*f64) callconv(.c) c_int,
@@ -135,6 +143,10 @@ pub const core: Api = .{
     .own_ship = lookout_own_ship,
     .fmt_position = lookout_fmt_position,
     .fmt_position_compact = lookout_fmt_position_compact,
+    .fmt_scale = lookout_fmt_scale,
+    .band_name = lookout_band_name,
+    .get_mariner = lookout_get_mariner,
+    .set_mariner = lookout_set_mariner,
     .memory_warning = lookout_memory_warning,
     .set_wake = lookout_set_wake,
     .boat_value = lookout_boat_value,
@@ -184,6 +196,8 @@ extern fn lookout_course_up_active(h: *Handle) c_int;
 extern fn lookout_own_ship(h: *Handle, lon: ?*f64, lat: ?*f64) c_int;
 extern fn lookout_fmt_position(lat: f64, lon: f64, out: ?[*]u8, cap: usize) usize;
 extern fn lookout_fmt_position_compact(lat: f64, lon: f64, out: ?[*]u8, cap: usize) usize;
+extern fn lookout_get_mariner(h: *Handle, out: *Mariner) void;
+extern fn lookout_set_mariner(h: *Handle, m: *const Mariner) void;
 extern fn lookout_memory_warning(h: *Handle) void;
 extern fn lookout_boat_value(h: *Handle, path: [*:0]const u8, value: ?*f64, age_s: ?*f64) c_int;
 extern fn lookout_picks_read(h: *Handle, lon: f64, lat: f64) ?*Picks;
@@ -207,5 +221,7 @@ extern fn lookout_charts_count(h: *Handle) u32;
 // include/lookout-shell.h
 extern fn lookout_frame_next(h: *Handle, out: *Frame) void;
 extern fn lookout_frame_kick(h: *Handle) void;
+extern fn lookout_fmt_scale(denominator: f64, out: ?[*]u8, cap: usize) usize;
+extern fn lookout_band_name(denominator: f64) Text;
 extern fn lookout_set_wake(h: *Handle, wake: ?WakeFn, user: ?*anyopaque) void;
 extern fn lookout_zoom_delta_for_scale(current: f64, wanted: f64) f64;

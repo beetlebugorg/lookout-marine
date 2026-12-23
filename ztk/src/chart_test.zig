@@ -33,6 +33,7 @@ const Core = struct {
     alert_list: [1]*const c.Alert = undefined,
     alert_count: usize = 1,
     plugins: u32 = 0,
+    mariner: c.Mariner = .{ .rest = @splat(7) },
     /// The reads that nobody freed.
     open_reads: i32 = 0,
     /// The draw of a frame waits while it is set.
@@ -72,6 +73,10 @@ const Core = struct {
         .own_ship = ownShip,
         .fmt_position = fmtFull,
         .fmt_position_compact = fmtShort,
+        .fmt_scale = fmtScale,
+        .band_name = bandName,
+        .get_mariner = getMariner,
+        .set_mariner = setMariner,
         .memory_warning = kick,
         .set_wake = setWake,
         .charts_count = count,
@@ -277,6 +282,18 @@ const Core = struct {
     fn fmtShort(lat: f64, lon: f64, out: ?[*]u8, cap: usize) callconv(.c) usize {
         return (std.fmt.bufPrint(out.?[0..cap], "short {d} {d}", .{ lat, lon }) catch return 0).len;
     }
+    fn fmtScale(n: f64, out: ?[*]u8, cap: usize) callconv(.c) usize {
+        return (std.fmt.bufPrint(out.?[0..cap], "1:{d}", .{n}) catch return 0).len;
+    }
+    fn bandName(n: f64) callconv(.c) c.Text {
+        return if (n < 5000) "Berthing" else "Harbor";
+    }
+    fn getMariner(h: *c.Handle, out: *c.Mariner) callconv(.c) void {
+        out.* = of(h).mariner;
+    }
+    fn setMariner(h: *c.Handle, m: *const c.Mariner) callconv(.c) void {
+        of(h).mariner = m.*;
+    }
     fn ownShip(_: *c.Handle, _: ?*f64, _: ?*f64) callconv(.c) c_int {
         return 0;
     }
@@ -324,11 +341,13 @@ const Rig = struct {
             .alerts = .{ .gpa = gpa, .io = testing.io },
         };
         @import("areas/boat.zig").forget();
+        @import("areas/mariner.zig").forget();
         command.app = .{ .chart = &r.ch, .answers = &r.answers };
         try r.it.register("lookout::chart", @import("areas/chart.zig").run);
         try r.it.register("lookout::boat", @import("areas/boat.zig").run);
         try r.it.register("lookout::pick", @import("areas/pick.zig").run);
         try r.it.register("lookout::alert", @import("areas/alert.zig").run);
+        try r.it.register("lookout::mariner", @import("areas/mariner.zig").run);
         try r.it.register("lookout::format", @import("areas/format.zig").run);
         _ = try r.it.eval("set events {}; set got {}; proc answer {args} {lappend ::got $args}");
         try r.ch.start();
@@ -674,4 +693,27 @@ test "the text of a position comes from the core, with the latitude first" {
     try r.expect("lookout::format position -76.5 39", "lat 39 lon -76.5");
     try r.expect("lookout::format position -76.5 39 -short 1", "short 39 -76.5");
     try r.expect("list [catch {lookout::format position 39 -176} m o] $m [dict get $o -errorcode]", "1 {expected a longitude and a latitude but got \"39 -176\"} {LOOKOUT format PLACE}");
+}
+
+test "the words of a scale come from the core" {
+    var r: Rig = undefined;
+    try r.init();
+    defer r.deinit();
+    try r.expect("lookout::format scale 25000", "1:25000");
+    try r.expect("list [lookout::format band 4000] [lookout::format band 25000]", "Berthing Harbor");
+    try r.expect("list [catch {lookout::format band 0}] $::errorCode", "1 {LOOKOUT format NUMBER}");
+}
+
+test "the scheme goes to the chart, keeps the other settings, and a new chart gets it" {
+    var r: Rig = undefined;
+    try r.init();
+    defer r.deinit();
+    // No chart is open: the choice waits for one.
+    try r.expect("lookout::mariner set scheme night; lookout::mariner get scheme", "night");
+    _ = try r.it.eval("lookout::chart open {a}");
+    try r.until("lookout::chart state", "open");
+    try testing.expectEqual(2, r.core.mariner.scheme);
+    try testing.expectEqual(7, r.core.mariner.rest[1019]);
+    try r.expect("list [catch {lookout::mariner set scheme red}] $::errorCode [lookout::mariner get scheme]", "1 {LOOKOUT mariner ARGS} night");
+    try r.expect("list [catch {lookout::mariner get speed}] $::errorCode", "1 {LOOKOUT mariner ARGS}");
 }
