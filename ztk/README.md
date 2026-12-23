@@ -149,11 +149,23 @@ There are no commands that toggle. A toggle reads the value and sets the other o
 
 | Command | Kind | Core |
 |---|---|---|
-| `list` gives the sets: path, name, count, size, bands, on, refused | S | `lookout_chart_sets_all` `lookout_usage_band_name` |
+| `prepare PATH` makes charts of a cell (`.000`), a folder, or a `.zip`, and puts it on the list | A | `lookout_chart_sets_add` `lookout_chart_set_to_prepare` `lookout_bake_order` `lookout_bake_output_path` `lookout_bake_start` `lookout_chart_sets_note_bake` `lookout_chart_sets_rescan` |
+| `progress` gives how far it is | S | `lookout_bake_poll` |
+| `stop` | A | `lookout_bake_cancel` |
+| `charts` gives the paths for `chart open` | S | `lookout_chart_sets_compose` |
+| `list` gives the sets | S | `lookout_chart_sets_all` |
+| `add PATH`, `remove PATH`, `switch PATH BOOL` | A | `lookout_chart_sets_add` `lookout_chart_sets_remove` `lookout_chart_sets_set_on` |
 | `scan PATH` says what is there, before the app adds it | Q | `lookout_scan_read` `lookout_scan_zip_read` `lookout_scan_cells` `lookout_scan_raster` |
-| `add PATH`, `remove PATH`, `switch PATH on` | A | `lookout_chart_sets_add` `lookout_chart_sets_remove` `lookout_chart_sets_set_on` `lookout_bake_sweep` |
-| `prepare PATH`, `stop`, `progress` | A, S | `lookout_bake_order` `lookout_bake_start` `lookout_bake_poll` `lookout_bake_cancel` `lookout_chart_set_to_prepare` `lookout_chart_sets_note_cancel` |
 | `openfile PATH` gives `chart`, `plugin`, or `unknown` | Q | `lookout_open_file` |
+
+**State:** `scan` and `openfile` do not exist yet. `remove` leaves the prepared charts on the disk.
+
+- `progress` is a dict: `state`, `path`, `done`, `total`, `chart`, and `reason`. The states of the work are `idle`, `reading`, `working`, and at the end `done`, `stopped`, or `failed`. `reason` has the text for the person. `left` has the seconds that are left, when the app can say it.
+- More than one `prepare` goes in a row, and `path` says which one is at work. `stop` ends all of them. Charts that are ready stay.
+- A set is a dict: `path`, `name`, `on`, `read`, `charts`, `pictures`, `unprepared`, `refused`, and `size`. While `read` is 0, the core still reads the set, and its numbers are old or 0.
+- `<<LookoutLibrary>>` says that one of the three changed. The app does not open the charts by itself: at `done` the screen calls `chart open [lookout::library charts]`.
+- The list is there again at the next start. The core reads the sets again then, so `charts` is empty for a moment, and the event says when it is not.
+- The charts lie where the old app put them: `~/.local/share/lookout-marine/charts` on Linux.
 
 **`lookout::raster`**, pictures of charts: `list`, `select INDEX`, `next`, `add PATH`, `forget ?PATH?`, `hidechart ?BOOL?`. Core: `lookout_raster_set_count` `lookout_raster_set_name` `lookout_raster_set_in_view` `lookout_raster_select` `lookout_raster_cycle` `lookout_raster_add` `lookout_raster_set_enabled` `lookout_set_chart_hidden` `lookout_chart_hidden`.
 
@@ -309,7 +321,7 @@ The program needs Vulkan (Mesa's software driver is enough), libpng, libwebp, an
 3. Give the new area to the interpreter in `main.zig`, one line.
 4. Write its tests with a stand-in for the core, as in `src/chart_test.zig`, and name the file in the `test` block of `chart.zig`. Add a script to `test/core/` for the real core: it found an answer that ran in the wrong frame, which the stand-in did not.
 
-The other tests with the real core: `ZTK_HEADLESS=1 zig-out/bin/lookout test/core/pick.tcl CHART`, and `test/core/boat.py zig-out/bin/lookout test/core/boat.tcl`, a simulated boat with a vessel on a collision course. `test/core/signalk.py zig-out/bin/lookout test/core/signalk.tcl` runs a small Signal K server, chooses it, and starts the app again to see that the choice stays.
+The other tests with the real core: `ZTK_HEADLESS=1 zig-out/bin/lookout test/core/pick.tcl CHART`, and `test/core/boat.py zig-out/bin/lookout test/core/boat.tcl`, a simulated boat with a vessel on a collision course. `test/core/signalk.py zig-out/bin/lookout test/core/signalk.tcl` runs a small Signal K server, chooses it, and starts the app again to see that the choice stays. `test/core/library.sh zig-out/bin/lookout` makes charts of a cell and of a zip, and starts the app again to see that they stay.
 
 `lookout ?CHART ...?` starts the app: it runs `app/main.tcl` beside the program. `lookout SCRIPT.tcl ?ARGUMENT ...?` runs another script. The build puts the folder `app` there. A script reads the other files with `source [file join [file dirname [info script]] NAME.tcl]`, and a style with `open`, `read`, and `ztk::style add`. The file commands use the real paths, as in wish.
 

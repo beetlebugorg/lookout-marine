@@ -76,9 +76,9 @@ pub const State = struct {
     }
 };
 
-/// The alerts of the plugins, as the value of `alert list`. An alarm must not
-/// wait for a question, so the chart thread puts each change here.
-pub const Alerts = struct {
+/// A list that the chart thread changes and the main thread reads, such as the
+/// value of `alert list`: an alarm must not wait for a question.
+pub const List = struct {
     gpa: std.mem.Allocator,
     io: std.Io,
     lock: std.Io.Mutex = .init,
@@ -86,7 +86,7 @@ pub const Alerts = struct {
     list: []const Data = &.{},
 
     /// Takes `arena`, which has `list`.
-    pub fn put(s: *Alerts, arena: std.heap.ArenaAllocator, list: []const Data) void {
+    pub fn put(s: *List, arena: std.heap.ArenaAllocator, list: []const Data) void {
         var old: std.heap.ArenaAllocator = undefined;
         {
             s.lock.lockUncancelable(s.io);
@@ -98,13 +98,13 @@ pub const Alerts = struct {
         old.deinit();
     }
 
-    pub fn value(s: *Alerts, it: *ztcl.Interp) ztcl.Error!ztcl.Value {
+    pub fn value(s: *List, it: *ztcl.Interp) ztcl.Error!ztcl.Value {
         s.lock.lockUncancelable(s.io);
         defer s.lock.unlock(s.io);
         return (Data{ .list = s.list }).value(it);
     }
 
-    pub fn deinit(s: *Alerts) void {
+    pub fn deinit(s: *List) void {
         s.put(.init(s.gpa), &.{});
     }
 };

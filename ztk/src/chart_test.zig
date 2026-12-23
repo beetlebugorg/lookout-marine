@@ -9,6 +9,149 @@ const chart = @import("chart.zig");
 const command = @import("command.zig");
 const testing = std.testing;
 
+/// The list of sets and the work on them. A set is read at the second look,
+/// and a chart of the work is ready at each look. `new` says what is in it.
+const Sets = struct {
+    set: c.Set = .{ .path = null },
+    path: [128:0]u8 = @splat(0),
+    list: [1]*const c.Set = undefined,
+    here: bool = false,
+    reads: u32 = 0,
+    file: c.File = .{ .path = "/a/US5.000", .name = "US5.000", .kind = .source },
+    files: [1]*const c.File = undefined,
+    baking: bool = false,
+    cancelled: bool = false,
+    looks: u32 = 0,
+    freed: u32 = 0,
+    noted: u32 = 0,
+    closed: u32 = 0,
+    out: [256:0]u8 = @splat(0),
+
+    fn of(p: anytype) *Sets {
+        return @ptrCast(@alignCast(@constCast(p)));
+    }
+
+    const api: c.LibraryApi = .{
+        .open = open,
+        .close = close,
+        .changed = changed,
+        .all = all,
+        .to_prepare = toPrepare,
+        .note_bake = note,
+        .add = add,
+        .rescan = rescan,
+        .remove = remove,
+        .set_on = turn,
+        .compose = compose,
+        .bake_start = start,
+        .bake_cancel = cancel,
+        .bake_poll = poll,
+        .bake_free = free,
+        .order = order,
+        .output_path = outputPath,
+        .prepared_name = name,
+    };
+
+    fn open(s: *c.Store, _: [*:0]const u8) callconv(.c) ?*c.Sets {
+        return @ptrCast(s);
+    }
+    fn close(s: *c.Sets) callconv(.c) void {
+        of(s).closed += 1;
+    }
+    fn changed(s: *c.Sets) callconv(.c) c_int {
+        const x = of(s);
+        if (!x.here or x.set.scanned != 0) return 0;
+        x.reads += 1;
+        if (x.reads % 2 == 1) return 0;
+        x.set.scanned = 1;
+        return 1;
+    }
+    fn all(s: *c.Sets, n: *usize) callconv(.c) c.List(c.Set) {
+        const x = of(s);
+        x.list[0] = &x.set;
+        n.* = @intFromBool(x.here);
+        return &x.list;
+    }
+    fn toPrepare(s: *c.Sets, _: [*:0]const u8, n: *usize) callconv(.c) c.List(c.File) {
+        const x = of(s);
+        x.files[0] = &x.file;
+        n.* = x.set.to_prepare;
+        return &x.files;
+    }
+    fn note(s: *c.Sets, _: [*:0]const u8, _: *const c.Bake) callconv(.c) c_int {
+        of(s).noted += 1;
+        return 1;
+    }
+    /// The name of the path says what is in it.
+    fn add(s: *c.Sets, path: [*:0]const u8) callconv(.c) c_int {
+        const x = of(s);
+        const p = std.mem.span(path);
+        if (x.here and std.mem.eql(u8, p, std.mem.span(x.set.path.?))) return 0;
+        @memcpy(x.path[0 .. p.len + 1], p[0 .. p.len + 1]);
+        x.here = true;
+        x.set = .{ .path = &x.path, .title = "NOAA", .to_prepare = if (std.mem.find(u8, p, "empty") != null) 0 else 1 };
+        x.cancelled = false;
+        return 1;
+    }
+    fn rescan(s: *c.Sets, _: [*:0]const u8) callconv(.c) c_int {
+        of(s).set.scanned = 0;
+        return @intFromBool(of(s).here);
+    }
+    fn remove(s: *c.Sets, _: [*:0]const u8) callconv(.c) c_int {
+        of(s).here = false;
+        return 1;
+    }
+    fn turn(s: *c.Sets, _: [*:0]const u8, on: c_int) callconv(.c) c_int {
+        of(s).set.on = on;
+        return 1;
+    }
+    fn compose(s: *c.Sets, n: *usize) callconv(.c) ?[*]const c.Text {
+        const one = struct {
+            const list = [_]c.Text{"/p/US5.pmtiles"};
+        };
+        n.* = of(s).set.charts;
+        return &one.list;
+    }
+    var working: ?*Sets = null;
+    fn start(_: [*:0]const u8, _: [*]const [*:0]const u8, outs: [*]const [*:0]const u8, cells: usize, sheets: usize, lifts: usize, archive: c_int) callconv(.c) ?*c.Bake {
+        const x = working.?;
+        if (cells != 1 or sheets != 0 or lifts != 0 or archive != 0) return null;
+        const o = std.mem.span(outs[0]);
+        @memcpy(x.out[0 .. o.len + 1], o[0 .. o.len + 1]);
+        x.looks = 0;
+        x.baking = true;
+        return @ptrCast(x);
+    }
+    fn cancel(b: *c.Bake) callconv(.c) void {
+        of(b).cancelled = true;
+    }
+    fn poll(b: *const c.Bake, p: *c.Progress) callconv(.c) void {
+        const x = of(b);
+        x.looks += 1;
+        const long = std.mem.find(u8, &x.path, "long") != null;
+        const bad = std.mem.find(u8, &x.path, "bad") != null;
+        p.* = .{ .total = 1, .running = @intFromBool(!x.cancelled and (long or x.looks < 3)) };
+        if (p.running != 0 or x.cancelled) return;
+        p.done = 1;
+        if (bad) return;
+        p.baked = 1;
+        x.set.charts = 1;
+        x.set.to_prepare = 0;
+    }
+    fn free(b: *c.Bake) callconv(.c) void {
+        of(b).baking = false;
+        of(b).freed += 1;
+    }
+    fn order(_: [*]c.BakeItem, _: usize) callconv(.c) void {}
+    fn outputPath(dir: [*:0]const u8, _: [*:0]const u8, _: *const c.BakeItem, out: [*]u8, cap: usize) callconv(.c) usize {
+        return (std.fmt.bufPrint(out[0..cap], "{s}/US5/US5.pmtiles", .{dir}) catch return 0).len;
+    }
+    fn name(_: [*:0]const u8, out: [*]u8, _: usize) callconv(.c) usize {
+        @memcpy(out[0..3], "set");
+        return 3;
+    }
+};
+
 /// A core with a camera of numbers only. A point is 0.001 degrees.
 const Core = struct {
     view: c.View = .{},
@@ -425,8 +568,14 @@ const Rig = struct {
     core: Core,
     answers: answer.Answers,
     ch: chart.Chart,
+    library: struct { root: ?[:0]const u8 = null, store: ?*c.Store = null },
 
     fn init(r: *Rig) !void {
+        r.library = .{};
+        try r.start();
+    }
+
+    fn start(r: *Rig) !void {
         const gpa = testing.allocator;
         try r.it.init(gpa);
         r.core = .{};
@@ -439,6 +588,17 @@ const Rig = struct {
             .answers = &r.answers,
             .shared = .{ .io = testing.io },
             .alerts = .{ .gpa = gpa, .io = testing.io },
+            .library = .{
+                .gpa = gpa,
+                .io = testing.io,
+                .answers = &r.answers,
+                .root = r.library.root,
+                .store = r.library.store,
+                .api = &Sets.api,
+                .sets_list = .{ .gpa = gpa, .io = testing.io },
+                .paths_list = .{ .gpa = gpa, .io = testing.io },
+                .progress = .{ .gpa = gpa, .io = testing.io },
+            },
         };
         @import("areas/boat.zig").forget();
         @import("areas/mariner.zig").forget();
@@ -447,6 +607,7 @@ const Rig = struct {
         try r.it.register("lookout::boat", @import("areas/boat.zig").run);
         try r.it.register("lookout::pick", @import("areas/pick.zig").run);
         try r.it.register("lookout::alert", @import("areas/alert.zig").run);
+        try r.it.register("lookout::library", @import("areas/library.zig").run);
         try r.it.register("lookout::plugin", @import("areas/plugin.zig").run);
         try r.it.register("lookout::mariner", @import("areas/mariner.zig").run);
         try r.it.register("lookout::format", @import("areas/format.zig").run);
@@ -856,6 +1017,63 @@ test "a wrong setting of a plugin changes nothing" {
     try testing.expectEqual(0, r.core.configs);
     try testing.expectEqual(0, r.core.open_reads);
     try r.expect("catch {lookout::plugin config signalk {a b c} -command x} m o; list $m [dict get $o -errorcode]", "{expected a dict of settings but got \"a b c\"} {LOOKOUT plugin ARGS}");
+}
+
+test "a chart is made of a file, with progress" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var root: [128:0]u8 = undefined;
+    var sets: Sets = .{};
+    Sets.working = &sets;
+    var r: Rig = undefined;
+    r.library = .{ .root = try std.fmt.bufPrintSentinel(&root, ".zig-cache/tmp/{s}", .{tmp.sub_path}, 0), .store = @ptrCast(&sets) };
+    try r.start();
+    defer r.deinit();
+    try r.expect("list [lookout::library list] [lookout::library charts]", "{} {}");
+    _ = try r.it.eval("lookout::library prepare /a/US5.000");
+    try r.until("dict get [lookout::library progress] state", "working");
+    try r.expect("dict get [lookout::library progress] path", "/a/US5.000");
+    try r.until("lookout::library progress", "state done path /a/US5.000 done 1 total 1 chart {} reason {}");
+    try r.expect("lookout::library charts", "/p/US5.pmtiles");
+    try r.expect("lookout::library list", "{path /a/US5.000 name NOAA on 1 read 1 charts 1 pictures 0 unprepared 0 refused 0 size 0}");
+    try r.until("expr {\"LookoutLibrary\" in $events}", "1");
+    try testing.expect(std.mem.endsWith(u8, std.mem.span(@as([*:0]const u8, &sets.out)), "/set/US5/US5.pmtiles"));
+    try tmp.dir.access(testing.io, "set/US5", .{});
+    // Again: the core reads it one more time, and there is no work.
+    _ = try r.it.eval("lookout::library prepare /a/US5.000");
+    try r.until("lookout::library progress", "state done path /a/US5.000 done 0 total 0 chart {} reason {}");
+    try testing.expectEqual(1, sets.noted);
+    try testing.expectEqual(1, sets.freed);
+}
+
+test "a file with no chart leaves the list, and a stop ends the work" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var root: [128:0]u8 = undefined;
+    var sets: Sets = .{};
+    Sets.working = &sets;
+    var r: Rig = undefined;
+    r.library = .{ .root = try std.fmt.bufPrintSentinel(&root, ".zig-cache/tmp/{s}", .{tmp.sub_path}, 0), .store = @ptrCast(&sets) };
+    try r.start();
+    defer r.deinit();
+    _ = try r.it.eval("lookout::library prepare /a/empty");
+    try r.until("lookout::library progress", "state failed path /a/empty done 0 total 0 chart {} reason {there is no chart in it}");
+    try r.expect("lookout::library list", "");
+    _ = try r.it.eval("lookout::library prepare /a/bad.000");
+    try r.until("lookout::library progress", "state failed path /a/bad.000 done 1 total 1 chart {} reason {the chart could not be read}");
+    try r.expect("lookout::library list", "");
+    // The one that waits goes too.
+    _ = try r.it.eval("lookout::library prepare /a/long; lookout::library prepare /a/next");
+    try r.until("dict get [lookout::library progress] state", "working");
+    _ = try r.it.eval("lookout::library stop");
+    try r.until("dict get [lookout::library progress] state", "stopped");
+    try r.expect("dict get [lindex [lookout::library list] 0] path", "/a/long");
+    // The app ends in the middle of the work.
+    _ = try r.it.eval("lookout::library remove /a/long; lookout::library prepare /a/long");
+    try r.until("dict get [lookout::library progress] state", "working");
+    r.ch.stop();
+    try testing.expect(!sets.baking);
+    try testing.expectEqual(1, sets.closed);
 }
 
 test "the text of a position comes from the core, with the latitude first" {

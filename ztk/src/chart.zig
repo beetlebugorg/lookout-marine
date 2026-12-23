@@ -23,6 +23,7 @@ const std = @import("std");
 const c = @import("c.zig");
 const answer = @import("answer.zig");
 const state = @import("state.zig");
+const Library = @import("library.zig").Library;
 const Allocator = std.mem.Allocator;
 const State = state.State;
 
@@ -81,7 +82,8 @@ pub const Chart = struct {
     surface: Surface,
     answers: *answer.Answers,
     shared: state.Shared,
-    alerts: state.Alerts,
+    alerts: state.List,
+    library: Library,
     /// The folder of the plugins that come with the app, or null.
     plugins: ?[:0]const u8 = null,
     /// The settings file, or null. It ends after `stop`.
@@ -137,6 +139,7 @@ pub const Chart = struct {
         // A job that came after the end, or before a start.
         ch.dropJobs(ch.take(.none).jobs);
         ch.alerts.deinit();
+        ch.library.deinit();
     }
 
     // ---- For the main thread ------------------------------------------------
@@ -361,6 +364,8 @@ pub const Chart = struct {
         var until: Until = .never;
         // The end of the least time between two frames.
         var free_at: i64 = std.math.minInt(i64);
+        ch.library.open();
+        defer ch.library.close();
         while (true) {
             const t = ch.take(until);
             if (t.quit) {
@@ -372,6 +377,7 @@ pub const Chart = struct {
                 next = j.next;
                 ch.do(j);
             }
+            const look: Until = if (ch.library.step()) |ms| .{ .at = ch.clock() + ms } else .never;
             if (t.jobs != null or t.woken) if (ch.h) |h| ch.api.frame_kick(h);
             if (ch.h != null and ch.clock() < free_at) {
                 until = .{ .at = free_at };
@@ -381,6 +387,7 @@ pub const Chart = struct {
             until = ch.frame();
             free_at = began + ch.surface.frame_ms;
             if (until == .none) until = .{ .at = free_at };
+            if (look == .at and (until == .never or look.at < until.at)) until = look;
         }
         if (ch.h) |h| ch.shut(h);
         ch.h = null;
