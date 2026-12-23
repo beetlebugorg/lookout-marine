@@ -17,6 +17,7 @@ This is step 4 of [the plan](../PLAN.md): how the chart screen looks on a phone,
 
 - The depth numbers of the chart show at first, with a switch in the settings.
 - A tap on open water opens the report. A mouse click does not.
+- The two signs above, for an old value and for an alarm.
 
 ## Make the pictures again
 
