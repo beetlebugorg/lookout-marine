@@ -26,7 +26,7 @@
 #   - The words that just went do not come back within `back` ms.
 
 namespace eval aim {
-    variable every 100
+    variable every 300
     variable settle 150
     variable each 250
     variable back 500
