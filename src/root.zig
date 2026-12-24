@@ -1571,7 +1571,7 @@ pub const Lookout = struct {
         // atlas, so bold canvas text draws in the regular face.
         if (self.ct.glyph_atlas != null) {
             self.glyph_face = .{ .atlas = &self.ct.glyph_atlas.?, .em_px = self.glyph_em_px };
-            const src = ov.Font{ .ctx = @ptrCast(&self.glyph_face), .lookup = overlayGlyphLookup };
+            const src = ov.Font{ .ctx = @ptrCast(&self.glyph_face), .lookup = overlayGlyphLookup, .rev = self.ct.glyph_rev };
             self.overlay.setFonts(src, src);
         }
         // The view rotation goes in because a canvas may hold a readout level
