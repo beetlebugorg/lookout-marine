@@ -102,8 +102,8 @@ proc screen::open {} {
         ztk::class .bar.buttons.$id add nav
     }
 
-    # The rule of Jeremy: a tap of a finger opens the report, and a click of a
-    # mouse does not. A click has the menu.
+    # The rule of Jeremy: a tap of a finger moves the chart until the place is under
+    # the cross. A click of a mouse does not. It has the menu.
     bind .chart <<ChartTap>> {+screen::Tap %x %y %d}
     tip::open
     set ::hud::names aim::look
@@ -189,7 +189,27 @@ proc screen::Tap {x y kind} {
     # The cross itself opens the report too, as a thumb does not reach the top.
     if {$::hud::shown && [aim::on $x $y]} { aim::open; return }
     # A click with a mouse opens a vessel, and nothing else of the chart.
-    pick::ask $x $y {*}[expr {$kind eq "touch" ? "" : "symbol"}]
+    if {$kind ne "touch"} { pick::ask $x $y symbol; return }
+    pick::close
+    Bring $x $y
+}
+
+# Glides the chart until the point X Y is under the cross. The line at the top
+# names the place at once.
+proc screen::Bring {x y} {
+    lassign [hud::Middle] mx my
+    hud::Hand touch
+    ::lookout::chart place $x $y -command [list screen::Name $x $y]
+    # `chart go` takes the place for the middle of the window, and the cross can
+    # stand higher.
+    ::lookout::chart place [expr {[winfo width .chart] / 2.0 + $x - $mx}] [expr {[winfo height .chart] / 2.0 + $y - $my}] -command screen::Glide
+}
+
+proc screen::Name {x y status at args} { if {$status eq "ok"} { aim::goes $at $x $y } }
+
+proc screen::Glide {status at args} {
+    if {$status ne "ok"} return
+    motion::near [list ::lookout::chart go {*}$at]
 }
 
 # ---- The places
@@ -351,7 +371,7 @@ proc screen::Place {} {
     } else { place .what -x $x0 -y [expr {$y0 + ($::hud::size - 40) / 2}] -anchor nw -width [expr {$x1 - $x0 - $::hud::size - $gap}] -height 40 }
     if {[page::shown]} { Page $x0 $y0 $x1 $y1 $w $h $above $under }
     Report $x0 $x1 $above [expr {$wide ? $top : $top - $::hud::size - $gap}]
-    hud::cross .chart -top [expr {$rest ? ($top > $first ? $top : $y0) : max($top, $y0 + $::hud::size)}] -bottom [expr {$h - $above - ($::hud::shown ? 43 : 0)}]
+    hud::cross .chart -top [expr {$rest ? ($top > $first ? $top : $y0) : max($top, $y0 + $::hud::size)}] -bottom [expr {$h - $above}]
     # What covers the foot of the chart does not cover the credit.
     foreach part {.page .report} {
         if {![motion::here $part] || [winfo manager $part] eq ""} continue

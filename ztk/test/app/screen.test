@@ -8,6 +8,8 @@ proc number {id} { .bar.numbers.$id.value cget -text }
 proc wait {ms} { after $ms { set ::waited 1 }; vwait ::waited; drive::Settle }
 # A tap of a finger, and the time in which a second one could come.
 proc tap {x y} { ztk::inject . touch down 1 $x $y; ztk::inject . touch up 1 $x $y; wait 350 }
+# The report of a place, as the menu of the chart opens it
+proc report {x y} { pick::ask $x $y; drive::Settle }
 proc danger {id severity {answered 0}} {
     dict create id $id severity $severity title "AIS CPA alarm" body "Thunder Bay is closing inside your CPA limit" plugin ais raised 0 acknowledged $answered
 }
@@ -270,6 +272,9 @@ test window.building-5 {charts that get ready show their share, also while the p
 # computer. So the line of the cross has a clock that goes with `wait`.
 set ticks 100000
 proc aim::Clock {} { return $::ticks }
+proc moving {device args} { screen_on $device {*}$args; set ::less 0; motion::Setting }
+set less 1
+proc motion::less {} { return $::less }
 proc walk {ms} { for {set n 0} {$n < $ms} {incr n 10} { wait 10; incr ::ticks 10 } }
 
 # A light on its structure, a wreck, and the water, as the core has them.
@@ -313,10 +318,9 @@ test pick.cross-3 {the next drag closes the report and shows the cross again} -b
     walk 350
     list [pick::shown] $::hud::shown [lindex [oncross] 0]
 } -result {0 1 {Harbor Entrance Light 5 · Fl G 4s 4.5m 4M}}
-test pick.cross-4 {a drag does not close the report of a tap} -body {
+test pick.cross-4 {a drag does not close the report of the menu} -body {
     crossover [list $light]
-    event generate .chart <<ChartTap>> -x 100 -y 200 -data touch
-    drive::Settle
+    report 100 200
     event generate .chart <<ChartMoved>> -data touch
     drive::Settle
     pick::shown
@@ -565,21 +569,69 @@ test hud.overscale-2 {fingers that rest near the limit do not make the warning b
     set out
 } -result {0 1 1 1 1 1 0 0}
 
-test pick.open-1 {a tap opens the report, and a click of a mouse does not} -body {
-    screen_on phone objects [list $::buoy $::area]
+test pick.open-1 {the line opens the report, and a click of a mouse on the chart does not} -body {
+    screen_on phone follow off objects [list $::buoy $::area]
     tap 200 300
-    set out [list [pick::shown] [drive::sees "Lighted Buoy 5"]]
+    set out [pick::shown]
+    drive::click "Open the report: Lighted Buoy 5"
+    lappend out [pick::shown] [drive::sees "Lighted Buoy 5"]
     drive::click "Close the report"
     lappend out [pick::shown]
     screen_on computer objects [list $::buoy $::area]
     ztk::inject . press 1 640 400; ztk::inject . release 1 640 400
     wait 350
     lappend out [pick::shown]
-} -result {1 1 0 0}
+} -result {0 1 1 0 0}
+
+# The chart answers with the point itself, so a test sees which one it asked for.
+proc points {} {
+    rename ::lookout::chart ::lookout::chart0
+    proc ::lookout::chart {verb args} {
+        if {$verb ne "place"} { return [chart0 $verb {*}$args] }
+        lassign $args x y
+        {*}[lindex $args end] ok [list [expr {$x / 1000.0}] [expr {$y / 1000.0}]]
+    }
+}
+
+test pick.tap-1 {a tap of a finger glides the place under the cross, and the line names it with no report} -setup { moving phone follow off objects [list $light]; at_rest; points } -body {
+    lassign [hud::Middle] mx my
+    tap 100 200
+    lassign [lindex [core::calls {chart go *}] 0] - - lon lat
+    list [expr {round($lon * 1000 - ([winfo width .chart] / 2.0 + 100 - $mx))}] [expr {round($lat * 1000 - ([winfo height .chart] / 2.0 + 200 - $my))}] \
+        [lrange [core::calls {chart glide *}] end-2 end] $::hud::shown [lindex $::hud::name 0] [pick::shown] [expr {[hud::Middle] eq [list $mx $my]}]
+} -cleanup { set ::less 1; rename ::lookout::chart {}; rename ::lookout::chart0 ::lookout::chart } -result {0 0 {{chart glide 0.42} {chart glide 0.3} {chart glide 0.42}} 1 {Light, Fl G 4s 4.5m 4M} 0 1}
+
+test pick.tap-2 {the line says the new place at once, keeps it while the chart glides, and asks again at the end} -setup { moving phone follow off objects [list $water]; at_rest } -body {
+    event generate .chart <<ChartMoved>> -data touch
+    drive::Settle
+    walk 400
+    set out [list [lindex $::hud::name 0]]
+    set ::core::objects [list $light]
+    set before [llength [core::calls {pick at *}]]
+    screen::Bring 100 200
+    lappend out [lindex $::hud::name 0]
+    set ::core::objects [list $wreck]
+    set ::core::at {-76.4664 38.9703}
+    core::tell View
+    walk 200
+    lappend out [lindex $::hud::name 0] [expr {[llength [core::calls {pick at *}]] - $before}]
+    walk 400
+    lappend out [lindex $::hud::name 0]
+} -cleanup { set ::less 1 } -result {{Depth 1.8 to 3.6 m} {Light, Fl G 4s 4.5m 4M} {Light, Fl G 4s 4.5m 4M} 1 Wreck}
+
+test pick.tap-3 {a tap closes the report, and a finger that stops the glide is no tap} -setup { moving phone follow off objects [list $light]; at_rest } -body {
+    pick::ask 100 100
+    drive::Settle
+    set out [pick::shown]
+    event generate .chart <<ChartTap>> -x 100 -y 200 -data touch
+    lappend out [pick::shown] [llength [core::calls {chart go *}]]
+    ztk::inject . touch down 1 200 200; ztk::inject . touch up 1 200 200
+    lappend out [core::calls {chart fling *}] $::chart::tap
+} -cleanup { set ::less 1 } -result {1 0 1 {{chart fling 0 0}} {}}
 
 test pick.open-2 {a vessel comes before the chart} -body {
     screen_on phone objects [list $::buoy] symbol {id 7 lon -76.4 lat 38.9 title "Thunder Bay" rows {{Speed "4.0 kn"} {Course 180°}}}
-    tap 200 300
+    report 200 300
     list [drive::sees "Thunder Bay"] [.report.rows get 1.0 end-1c] [core::calls {pick at *}]
 } -result "1 {Speed\t4.0 kn\nCourse\t180°} {}"
 
@@ -599,7 +651,7 @@ test overlay.pin-1 {a click opens the card of a vessel, in the words of a sailor
 
 test overlay.pin-5 {how near a vessel comes stands first, and the number of one with no name stands there one time} -body {
     screen_on phone symbol [vessel "MMSI 367000001" rows {{MMSI 367000001} {SOG "8.0 kn"} {CPA "12 m"} {TCPA "3.6 min"}}]
-    tap 200 300
+    report 200 300
     list [.report.title cget -text] [.report.rows get 1.0 end-1c]
 } -result "{MMSI 367000001} {Passes at\t12 m\nPasses in\t3.6 min\nSpeed\t8.0 kn}"
 
@@ -645,13 +697,13 @@ test overlay.hover-2 {all of the tip is in the window at each edge, and a finger
         lappend out [expr {$right <= [winfo width .] && $foot <= [winfo height .] && ($right <= $x || [winfo rootx .tip] >= $x)}]
     }
     screen_on phone symbol [vessel ANNE]
-    tap 200 300
+    report 200 300
     lappend out [winfo exists .tip]
 } -result {1 1 0}
 
 test overlay.pin-2 {the card goes with the vessel, and has its newest values} -body {
     screen_on phone symbol [vessel ANNE]
-    tap 200 300
+    report 200 300
     core::does pick {verb args} { set ::asked $args; {*}[lindex $args end] ok $::core::symbol }
     set ::core::symbol [vessel ANNE lon -76.3 rows {{SOG "9.5 kn"}}]
     wait 1100
@@ -660,7 +712,7 @@ test overlay.pin-2 {the card goes with the vessel, and has its newest values} -b
 
 test overlay.pin-3 {a vessel that is gone takes its card with it and says so, but one missed answer does not} -body {
     screen_on phone symbol [vessel ANNE]
-    tap 200 300
+    report 200 300
     set ::core::symbol {}
     wait 1100
     set out [pick::shown]
@@ -676,7 +728,7 @@ test overlay.pin-3 {a vessel that is gone takes its card with it and says so, bu
 test overlay.pin-4 {a person who reads further down stays there, and a closed card asks nothing more} -body {
     set rows [lmap i [lseq 1 30] { list "Row $i" $i }]
     screen_on phone symbol [vessel ANNE rows $rows]
-    tap 200 300
+    report 200 300
     .report.rows yview moveto 0.4
     set before [.report.rows index @0,0]
     set ::core::symbol [vessel ANNE rows [lreplace $rows 0 0 {"Row 1" new}]]
@@ -690,13 +742,13 @@ test overlay.pin-4 {a person who reads further down stays there, and a closed ca
 
 test pick.open-3 {text of a vessel is never a script} -body {
     screen_on phone symbol [string cat {id 7 lon -76.4 lat 38.9 title {[exit] $x "} rows {{{[exit]} {$y [exit]}}}}]
-    tap 200 300
+    report 200 300
     list [.report.title cget -text] [.report.rows get 1.0 end-1c]
 } -result [list {[exit] $x "} "\[exit]\t\$y \[exit]"]
 
 test pick.open-4 {a place with nothing says so} -body {
     screen_on phone
-    tap 200 300
+    report 200 300
     drive::sees "Nothing here"
 } -result 1
 
@@ -712,7 +764,7 @@ test pick.open-5 {the answer for an older tap does not come back} -body {
 
 test pick.list-1 {the button goes through the objects} -body {
     screen_on phone objects [list $::buoy $::area]
-    tap 200 300
+    report 200 300
     drive::click "1 more here"
     set out [drive::sees "Depth area"]
     drive::click "1 more here"
@@ -721,7 +773,7 @@ test pick.list-1 {the button goes through the objects} -body {
 
 test pick.copy-1 {Copy takes all of the report} -body {
     screen_on phone objects [list $::buoy]
-    tap 200 300
+    report 200 300
     drive::click Copy
     set lines [split [clipboard get] \n]
     list [lindex $lines 0] [lindex $lines 2] [lsearch -inline $lines Light:*] [llength $lines]
@@ -735,10 +787,10 @@ proc room {} {
 
 test pick.place-1 {on a phone the object comes up when the sheet would cover it} -body {
     screen_on phone objects [list $::buoy]
-    tap 200 200
+    report 200 200
     set out [llength [core::calls {chart go *}]]
     pick::close
-    tap 200 480
+    report 200 480
     lassign [room] dx dy
     lappend out $dx [expr {480 + $dy < [winfo rooty .report]}]
 } -result {0 0 1}
@@ -796,15 +848,15 @@ test settings.open-4 {the arrows of all rows stand in one line, and a button end
     dict map {kind list} $ends { lsort -unique $list }
 } -cleanup { set ::chart::loose $::loose } -result {arrow {12 e} button {20 e}}
 
-test page.close-1 {a press beside an open page closes it and opens no report, and the next press opens one} -body {
+test page.close-1 {a press beside an open page closes it and moves nothing, and the next press moves the chart} -body {
     screen_on phone objects [list $::buoy]
     page::open More
     drive::Settle
     set out [winfo exists .page]
     tap 200 100
-    lappend out [winfo exists .page] [pick::shown]
+    lappend out [winfo exists .page] [llength [core::calls {chart go *}]]
     tap 200 100
-    lappend out [pick::shown]
+    lappend out [llength [core::calls {chart go *}]]
 } -result {1 0 0 1}
 
 test pick.keys-1 {Escape closes the report} -body {
@@ -919,14 +971,14 @@ test marker.remove-2 {a marker that did not change says why} -body {
 
 test pick.notes-1 {the notes of the chart stand before the rows} -body {
     screen_on phone objects [list $::buoy]
-    tap 200 300
+    report 200 300
     lrange [split [.report.rows get 1.0 end-1c] \n] 0 1
 } -result [list "Replaced by a nun buoy in ice." "Light\tGreen, flashes each 4 s"]
 
 test pick.source-1 {the fold has each attribute, and it is closed at the start} -body {
     set raw {{label OBJNAM value "Buoy \[exit]" depth 0 file ""} {label RTPBCN value "" depth 0 file ""} {label SIGPER value 4 depth 1 file ""}}
     screen_on phone objects [list [dict replace $::buoy source $raw] $::area]
-    tap 200 300
+    report 200 300
     set out [list [string match *OBJNAM* [.report.rows get 1.0 end]]]
     .report.rows see end
     drive::click "Data of the chart"

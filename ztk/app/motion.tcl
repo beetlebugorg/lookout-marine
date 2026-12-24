@@ -17,6 +17,8 @@
 #                             lookout::chart go
 #   motion::slide DX DY       the chart glides by so many points. It waits for the
 #                             end of a glide to another place
+#   motion::near SCRIPT       SCRIPT moves the chart a short way, so its glide is
+#                             short. A finger that stops it is no tap
 #   motion::less              1 when the system asks for no motion
 #   motion::shown PARTS       these parts fade in when they were not there
 #
@@ -47,6 +49,7 @@ namespace eval motion {
     variable out 240
     variable fade 150
     variable chart 420
+    variable near 300
     # A sheet starts as low as its height, in steps
     variable step 80
     variable steps 14
@@ -123,6 +126,17 @@ proc motion::Setting {} {
 # 1 for a card that fades. ztk fades each part of it by itself, so the style has
 # a rule for all of them, and the text of a report fades by its color.
 proc motion::Soft {form} { variable way; expr {$way eq "soft" && $form ne "fade"} }
+
+proc motion::near {script} {
+    variable near
+    variable chart
+    if {[less]} { {*}$script; return }
+    ::lookout::chart glide [expr {$near / 1000.0}]
+    {*}$script
+    ::lookout::chart glide [expr {$chart / 1000.0}]
+    set ::chart::coast [expr {[chart::Now] + $near}]
+    variable until [expr {[Now] + $near}]
+}
 
 proc motion::here {w} { variable going; expr {[winfo exists $w] && ![dict exists $going $w]} }
 
