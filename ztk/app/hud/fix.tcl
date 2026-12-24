@@ -88,7 +88,8 @@ proc hud::Fix {} {
             set do {page::open "Boat data"}
         }
     }
-    if {$shape eq "column"} { set text [string map {"N " "N\n" "S " "S\n" " for" "\nfor" " a p" " a\np"} $text] }
+    # Two spaces, so that nobody reads the two numbers as one.
+    set text [string map [expr {$shape eq "column" ? {"N " "N\n" "S " "S\n" " for" "\nfor" " a p" " a\np"} : {"N " "N  " "S " "S  "}}] $text]
     Set $b -text $text
     Set $b -command $do
     if {[dict get [ztk::accessible $b] -name] ne $name} { ztk::accessible $b -name $name }
