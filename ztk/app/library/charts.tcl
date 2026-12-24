@@ -30,7 +30,7 @@ proc charts::Page {} {
     }
     Work
     dict for {path reason} $failed {
-        page::state "[file tail $path] did not open" "[string toupper $reason 0 0]." "" bad
+        page::state "[Fit [file tail $path]] did not open" "[string toupper $reason 0 0]." "" bad
         page::buttons [list [list "Try again" [list charts::Again $path]] [list "Forget it" [list charts::Forget $path]]]
     }
     if {![noaa::here]} { page::to "Charts from NOAA" "Free, for the waters of the United States" "" noaa::open }
@@ -42,7 +42,7 @@ proc charts::Page {} {
 proc charts::Work {} {
     set p [::lookout::library progress]
     if {[dict get $p state] ni {reading working}} return
-    page::bar [dict get $p done] [dict get $p total] "Getting ready: [file tail [dict get $p path]], [ready::Far $p]"
+    page::bar [dict get $p done] [dict get $p total] "Getting ready: [Fit [file tail [dict get $p path]]], [ready::Far $p]"
     page::buttons {{Stop {::lookout::library stop}}}
 }
 
@@ -50,14 +50,35 @@ proc charts::Find {path} {
     foreach s [::lookout::library list] { if {[dict get $s path] eq $path} { return $s } }
 }
 # The core names a set after the office that made it, so two can have one name.
+# Then the name of the file comes too, and for the same file in two folders the
+# last part of the folder that is not the same.
 proc charts::Name {path} {
     set s [Find $path]
     if {$s eq ""} { return Charts }
     set name [dict get $s name]
+    set others {}
     foreach x [::lookout::library list] {
-        if {[dict get $x name] eq $name && [dict get $x path] ne $path} { return "$name, [file tail $path]" }
+        if {[dict get $x name] eq $name && [dict get $x path] ne $path} { lappend others [dict get $x path] }
     }
-    return $name
+    set short [Fit $name]
+    if {$others eq ""} { return $short }
+    set tail [file tail $path]
+    if {$tail ne $name} { append short ", [Fit $tail]" }
+    set at [file dirname $path]
+    set others [lmap o $others { if {[file tail $o] ne $tail} continue; file dirname $o }]
+    if {$others eq ""} { return $short }
+    while {[file dirname $at] ne $at && [file tail $at] in [lmap o $others { file tail $o }]} {
+        set at [file dirname $at]
+        set others [lmap o $others { file dirname $o }]
+    }
+    return "$short, in [expr {[file tail $at] eq "" ? $at : [Fit [file tail $at]]}]"
+}
+# A long word has dots in the middle. A line would break inside of it, such as
+# in the ending of a file, because it has no space.
+proc charts::Fit {text} {
+    join [lmap word [split $text " "] {
+        expr {[string length $word] > 24 ? "[string range $word 0 12]…[string range $word end-9 end]" : $word}
+    }] " "
 }
 
 # "42 charts, 96 MB", and what is wrong with it
