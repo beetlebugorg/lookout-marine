@@ -10,6 +10,7 @@
 
 const std = @import("std");
 const c = @import("c.zig");
+const disk = @import("disk.zig");
 const answer = @import("answer.zig");
 const state = @import("state.zig");
 const Allocator = std.mem.Allocator;
@@ -235,7 +236,7 @@ pub const Library = struct {
             const len = l.api.output_path(dir, path, i, &buf, buf.len);
             if (len == 0) continue;
             const out = try a.dupeSentinel(u8, buf[0..len], 0);
-            std.Io.Dir.cwd().createDirPath(l.io, std.fs.path.dirname(out) orelse dir) catch return error.Folder;
+            disk.makeFolder(l.io, std.fs.path.dirname(out) orelse dir) catch return error.Folder;
             ins[used] = in;
             outs[used] = out;
             used += 1;
@@ -288,7 +289,7 @@ pub const Library = struct {
             const per = @as(f64, @floatFromInt(l.clock() - l.began)) / 1000 / @as(f64, @floatFromInt(p.done));
             try f.append(a, .{ "left", .{ .int = @trunc(per * @as(f64, @floatFromInt(p.total - p.done))) } });
         }
-        l.progress.put(arena, try a.dupe(Data, &.{.{ .dict = f.items }}));
+        l.progress.put(&arena, try a.dupe(Data, &.{.{ .dict = f.items }}));
     }
 
     fn publish(l: *Library) void {
@@ -316,7 +317,7 @@ pub const Library = struct {
                 .{ "refused", .{ .int = @intCast(x.refused) } },
                 .{ "size", .{ .int = @intCast(x.bytes) } },
             }) };
-            l.sets_list.put(arena, out);
+            l.sets_list.put(&arena, out);
         }
         var arena: std.heap.ArenaAllocator = .init(l.gpa);
         errdefer arena.deinit();
@@ -325,7 +326,7 @@ pub const Library = struct {
         const paths: []const c.Text = if (l.api.compose(s, &n)) |p| p[0..n] else &.{};
         const out = try a.alloc(Data, paths.len);
         for (paths, out) |p, *o| o.* = try text(a, p);
-        l.paths_list.put(arena, out);
+        l.paths_list.put(&arena, out);
     }
 
     fn text(a: Allocator, t: c.Text) Allocator.Error!Data {

@@ -89,6 +89,10 @@ pub const Chart = struct {
     plugins: ?[:0]const u8 = null,
     /// The settings file, or null. It ends after `stop`.
     store: ?*c.Store = null,
+    /// The settings had a place of the chart when the app started.
+    remembers: bool = false,
+    /// The count of the `open` that the script gave. Only the main thread.
+    asked: u32 = 0,
     thread: ?std.Thread = null,
 
     lock: std.Io.Mutex = .init,
@@ -268,9 +272,14 @@ pub const Chart = struct {
         var v: c.View = .{};
         ch.api.default_view(new, &v);
         ch.api.set_view(new, &v);
+        // The core goes to the last place and takes the settings of the display,
+        // and it writes both when they change. The chart before has written its
+        // own when it closed.
+        if (ch.store) |s| ch.api.set_store(new, s);
         ch.showMariner();
         ch.readLanguages(new);
         ch.now.status = .open;
+        ch.now.opens += 1;
         ch.now.ready = true;
     }
 
@@ -310,6 +319,7 @@ pub const Chart = struct {
 
     fn refuse(ch: *Chart, why: []const u8) void {
         ch.now.status = .failed;
+        ch.now.opens += 1;
         ch.now.setReason(why);
     }
 
@@ -323,7 +333,7 @@ pub const Chart = struct {
         ch.h = null;
         ch.alerts_seq = null;
         const pins = ch.now.pin_count;
-        ch.now = .{ .pin_count = pins, .pins = ch.now.pins };
+        ch.now = .{ .opens = ch.now.opens, .pin_count = pins, .pins = ch.now.pins };
     }
 
     pub fn resize(ch: *Chart, size: Size) void {
@@ -505,7 +515,7 @@ pub const Chart = struct {
             if (ch.alerts_seq == none) return false;
             ch.alerts_seq = none;
             const had = ch.alerts.list.len > 0;
-            ch.alerts.put(.init(ch.gpa), &.{});
+            ch.alerts.deinit();
             return had;
         };
         // Null with no plugins.
@@ -542,7 +552,7 @@ pub const Chart = struct {
         };
         // Only this thread writes the list, so it can read it with no lock.
         const same = out.len == 0 and ch.alerts.list.len == 0;
-        ch.alerts.put(arena, out);
+        ch.alerts.put(&arena, out);
         ch.alerts_seq = seq;
         return !same;
     }
@@ -599,4 +609,5 @@ fn copy(a: Allocator, v: anytype) Allocator.Error!@TypeOf(v) {
 
 test {
     _ = @import("chart_test.zig");
+    _ = @import("disk.zig");
 }

@@ -96,6 +96,7 @@ The core draws each frame out of sight, on the chart thread, and `src/surface.zi
 |---|---|---|
 | `view` gives `lon lat zoom rotation` | S | `lookout_get_view` |
 | `scale`, `overscale` | S | `lookout_scale_denominator` `lookout_overscale` |
+| `remembered` gives 1 when the settings had a place of the chart as the app started. Each chart opens at the last place, and the app then does not call `fit` at the start | S | `lookout_set_store` `lookout_store_has` |
 | `building` gives 0 or 1 | S | `lookout_is_building` `lookout_frame_next` |
 | `follow ?on?`, `courseup ?on?` give `off`, `on`, or `waiting` | S, A | `lookout_follow_set` `lookout_follow_active` `lookout_course_up_set` `lookout_course_up_active` |
 | `pan DX DY`, `fling VX VY` | A | `lookout_pan_logical` `lookout_fling_start` |
@@ -223,7 +224,7 @@ lookout::plugin config org.beetlebug.signalk {
 
 **`lookout::table`**, the tables of the plugins, such as the list of vessels: `list`, `open ID KEY BOOL`, `rows ID KEY`. Core: `lookout_tables_read` `lookout_tables_all` `lookout_plugin_table_open` `lookout_table_rows_read` `lookout_table_rows_all`.
 
-**`lookout::alert`**: `list` is state, because an alarm may not wait for a question. `ack ID` is an action. An alert is a dict: `id`, `severity` (`notice`, `warning`, `alarm`), `title`, `body`, `plugin`, `raised` in seconds since 1970, and `acknowledged`. The order is of the core: the first one is the most urgent. An alert stays in the list after `ack`, until the danger is over. Core: `lookout_alerts_read` `lookout_alerts_all` `lookout_plugin_alert_ack`.
+**`lookout::alert`**: `list` is state, because an alarm may not wait for a question. `app/alarm/banner.tcl` shows it, and `app/alarm/sound.tcl` sounds an alarm with `ztcl::audio` (`src/sound.zig`). `ack ID` is an action. An alert is a dict: `id`, `severity` (`notice`, `warning`, `alarm`), `title`, `body`, `plugin`, `raised` in seconds since 1970, and `acknowledged`. The order is of the core: the first one is the most urgent. An alert stays in the list after `ack`, until the danger is over. Core: `lookout_alerts_read` `lookout_alerts_all` `lookout_plugin_alert_ack`.
 
 **`lookout::boat`**, the numbers of own ship. Both verbs are state. Core: `lookout_own_ship`, `lookout_boat_value`.
 
@@ -234,6 +235,8 @@ lookout::plugin config org.beetlebug.signalk {
 **`lookout::setup`**, the first start: `state`, `act ACTION ?ARGUMENT?`. Core: `lookout_setup_new` `lookout_setup_note` `lookout_setup_act` `lookout_setup_read`.
 
 **`lookout::format`** and **`lookout::parse`**, text for a person and back: `position LON LAT ?-short BOOL?`, `scale`, `depth`, `count`, `bytes`, `duration`, `band`. Core: `lookout_fmt_position` `lookout_fmt_position_compact` `lookout_fmt_scale` `lookout_fmt_depth` `lookout_fmt_count` `lookout_fmt_bytes` `lookout_fmt_duration` `lookout_band_name` `lookout_parse_position` `lookout_parse_scale`.
+
+**`lookout::build`** gives the day and the commit of the source, such as `2026-12-23, 3e0d5ec`, or nothing when the source has no git.
 
 **`lookout::about`**: `version`, `licenses`. Core: `lookout_licenses_read` `lookout_licenses_app` `lookout_licenses_all`.
 
@@ -336,10 +339,14 @@ With a core that has no plugin host, give `-Dplugins=false` to the build of the 
 
 The program needs Vulkan (Mesa's software driver is enough), libpng, libwebp, and `glslc`. Only the build for Linux on x86-64 was tried. `build.zig` has the libraries of macOS and Windows from `chart/build.zig`, and nobody has run them for this program.
 
+**For an iPhone or iPad,** on a Mac with Xcode: `ZIG16=... ZIG17=... sh scripts/package-iphone.sh CHART.pmtiles` makes `zig-out/iphone/LookoutMarine.app` for the simulator, with that chart in it. The script says how to make it for a device. `main.zig` has a second start there, because UIKit calls the program. The `std.Io` of iOS opens and reads files, and each other function of it fails: use `disk.zig` for the rest.
+
 1. Add the functions of the core to `c.zig`: the declaration, the field of `Api`, and the field of `core`.
 2. Write `src/areas/AREA.zig` as `areas/chart.zig`: the verbs above, the jobs below.
 3. Give the new area to the interpreter in `main.zig`, one line.
 4. Write its tests with a stand-in for the core, as in `src/chart_test.zig`, and name the file in the `test` block of `chart.zig`. Add a script to `test/core/` for the real core: it found an answer that ran in the wrong frame, which the stand-in did not.
+
+`app/page.tcl` is the panel for the settings and the charts. A page is a command that writes its rows, such as `page::on` and `page::step`, and `page::section` puts it into the list of the settings. `app/library/charts.tcl` is an example. `test/core/charts.sh zig-out/bin/lookout CHART.pmtiles` uses the page of the charts with the real core.
 
 The other tests with the real core: `ZTK_HEADLESS=1 zig-out/bin/lookout test/core/pick.tcl CHART`, and `test/core/boat.py zig-out/bin/lookout test/core/boat.tcl`, a simulated boat with a vessel on a collision course. `test/core/signalk.py zig-out/bin/lookout test/core/signalk.tcl` runs a small Signal K server, chooses it, and starts the app again to see that the choice stays. `test/core/library.sh zig-out/bin/lookout` makes charts of a cell and of a zip, and starts the app again to see that they stay.
 

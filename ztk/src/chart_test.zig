@@ -181,6 +181,7 @@ const Core = struct {
     configs: u32 = 0,
     /// The settings file: one key.
     saved: [512:0]u8 = @splat(0),
+    kept: bool = false,
     flushed: u32 = 0,
     mariner: c.Mariner = .{ .device_scale = 3, .rest = @splat(7) },
     /// The settings in the file
@@ -261,6 +262,7 @@ const Core = struct {
         .config_set = configSet,
         .store_keys = storeKeys,
         .store_text = storeText,
+        .set_store = setStore,
         .store_set_text = storeSetText,
         .store_flush = storeFlush,
         .store_read_mariner = readMariner,
@@ -342,6 +344,9 @@ const Core = struct {
         if (!std.mem.eql(u8, std.mem.span(group), "plugins.v1")) return;
         const t = std.mem.span(text);
         @memcpy(of(@ptrCast(s)).saved[0 .. t.len + 1], t[0 .. t.len + 1]);
+    }
+    fn setStore(h: *c.Handle, s: ?*c.Store) callconv(.c) void {
+        of(h).kept = s != null;
     }
     fn storeFlush(s: *c.Store) callconv(.c) void {
         of(@ptrCast(s)).flushed += 1;
@@ -817,18 +822,20 @@ test "an error in the command of a question is reported, and the next answer sti
     r.answers.ok(try r.answers.ask("nosuch"), .none);
     r.answers.ok(try r.answers.ask("answer"), .{ .number = 0.5 });
     try r.until("set got", "{ok 0.5}");
-    try r.expect("set events", "failed");
+    // The other threads can send their own events at any time.
+    try r.expect("lsearch -all -inline -not $events Lookout*", "failed");
 }
 
 test "events with one name that wait become one" {
     var r: Rig = undefined;
     try r.init();
     defer r.deinit();
-    r.answers.changed(.{ .LookoutView = true });
-    r.answers.changed(.{ .LookoutView = true, .LookoutAlerts = true });
+    // Two that no other thread sends here.
+    r.answers.changed(.{ .LookoutMariner = true });
+    r.answers.changed(.{ .LookoutMariner = true, .LookoutAlerts = true });
     _ = r.answers.drain(&r.it);
-    try r.expect("lsort $events", "LookoutAlerts LookoutView");
-    try testing.expect(!r.answers.drain(&r.it));
+    _ = r.answers.drain(&r.it);
+    try r.expect("list [llength [lsearch -all $events LookoutMariner]] [llength [lsearch -all $events LookoutAlerts]]", "1 1");
 }
 
 test "an open that fails says so, and the old chart stays" {
@@ -1143,6 +1150,16 @@ test "the words of a scale come from the core" {
     try r.expect("lookout::format scale 25000", "1:25000");
     try r.expect("list [lookout::format band 4000] [lookout::format band 25000]", "Berthing Harbor");
     try r.expect("list [catch {lookout::format band 0}] $::errorCode", "1 {LOOKOUT format NUMBER}");
+}
+
+test "the state belongs to the last open, also when the thread is late" {
+    var r: Rig = undefined;
+    try r.init();
+    defer r.deinit();
+    _ = try r.it.eval("lookout::chart open {a}");
+    try r.until("lookout::chart state", "open");
+    try r.expect("lookout::chart open {b}; lookout::chart state", "opening");
+    try r.until("lookout::chart state", "open");
 }
 
 test "a setting goes to the chart and into the file, keeps what is not of the person, and a new chart gets it" {

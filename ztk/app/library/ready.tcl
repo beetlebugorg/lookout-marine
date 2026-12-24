@@ -1,0 +1,149 @@
+# "Getting the chart ready": the core makes a chart of a file from a chart
+# office. The person can use the chart behind it, and can stop it.
+#
+#   ready::watch COMMAND     follows the work, and runs COMMAND when the panel
+#                            has another size
+#   ready::prepare PATH      makes the chart of a cell, a zip, or a folder
+#   ready::open              opens the charts of this device
+
+namespace eval ready {
+    variable changed ""
+    variable busy 0
+    variable opening 0
+    # The charts before the work
+    variable had {}
+    # A person switched a set or removed one, and the chart does not know yet
+    variable turned 0
+}
+
+proc ready::watch {command} {
+    variable changed $command
+    variable busy 0
+    variable opening 0
+    app::on . <<LookoutLibrary>> ready::Read
+    Read
+}
+
+proc ready::prepare {path} {
+    ::lookout::library prepare $path
+}
+
+# The core reads the sets first. Until then there is only the map of the world.
+proc ready::open {} {
+    variable opening 1
+    ::lookout::chart open {}
+    Read
+}
+
+proc ready::Read {} {
+    variable busy
+    variable opening
+    variable had
+    set p [::lookout::library progress]
+    set state [dict get $p state]
+    if {$state in {reading working}} {
+        if {!$busy} { set had [::lookout::library charts] }
+        set busy 1
+        Show $p
+        page::refresh
+        return
+    }
+    if {$busy} {
+        set busy 0
+        destroy .ready
+        {*}$::ready::changed
+        # A stop keeps the charts that are ready.
+        if {$state eq "failed"} {
+            charts::Failed [dict get $p path] [dict get $p reason]
+            # The page says it, when a person looks at it.
+            if {[page::at] ne "Charts"} { screen::note "[file tail [dict get $p path]] did not open: [dict get $p reason]." 1 }
+        }
+        if {$state eq "done" || ($state eq "stopped" && [dict get $p done] > 0)} {
+            set new {}
+            set name [file rootname [file tail [dict get $p path]]]
+            foreach c [::lookout::library charts] { if {$c ni $had} { lappend new $c } }
+            # A cell that was ready before comes into view again.
+            if {$new eq ""} { foreach c [::lookout::library charts] { if {[file rootname [file tail $c]] eq $name} { lappend new $c } } }
+            All $new
+            page::refresh
+            return
+        }
+    }
+    if {$opening} {
+        set sets [::lookout::library list]
+        foreach s $sets { if {![dict get $s read]} return }
+        if {[::lookout::library charts] ne ""} {
+            All
+            # The core goes to the last place by itself.
+            if {[::lookout::chart remembered]} { set ::chart::fitting 0 }
+        }
+    } elseif {$::ready::turned} {
+        set ::ready::turned 0
+        chart::Reload
+    }
+    page::refresh
+}
+
+# Opens the charts of this device, with NEW in view.
+proc ready::All {{new {}}} {
+    variable opening 0
+    set charts [::lookout::library charts]
+    if {$charts eq "" && $::chart::loose eq ""} return
+    start::charts
+    chart::Show [list {*}$::chart::loose {*}$charts] $new
+}
+
+proc ready::Show {p} {
+    variable changed
+    set w .ready
+    set new [expr {![winfo exists $w]}]
+    if {$new} {
+        frame $w
+        ztk::class $w add card small
+        label $w.title -text "Getting the chart ready"
+        label $w.name -justify left
+        frame $w.bar -width 300 -height 8
+        frame $w.bar.done
+        ztk::class $w.bar.done add done
+        ztk::accessible $w.bar -role progressbar -name "Getting the chart ready"
+        label $w.now -justify left
+        button $w.stop -text Stop -command {::lookout::library stop}
+        foreach {part class} {title title name sub bar track now now stop press} { ztk::class $w.$part add $class }
+        grid $w.title -columnspan 2 -sticky w -padx 18 -pady {14 0}
+        grid $w.name -columnspan 2 -sticky w -padx 18 -pady {2 0}
+        grid $w.bar -columnspan 2 -sticky ew -padx 18 -pady {12 0}
+        grid $w.now $w.stop -sticky w -padx {18 0} -pady {8 12}
+        grid configure $w.stop -sticky e -padx 14
+        grid columnconfigure $w 0 -weight 1
+        $w.stop configure -width 7
+    }
+    set done [dict get $p done]
+    set total [dict get $p total]
+    set text [Far $p]
+    set name [file tail [dict get $p path]]
+    # With one chart there is nothing to count.
+    if {$total < 2} { if {[winfo manager $w.bar] ne ""} { grid remove $w.bar; set new 1 } } else {
+        if {[winfo manager $w.bar] eq ""} { grid $w.bar; set new 1 }
+        place $w.bar.done -x 0 -y 0 -relheight 1 -relwidth [expr {double($done) / $total}]
+    }
+    if {[$w.name cget -text] ne $name} { $w.name configure -text $name; set new 1 }
+    $w.now configure -text $text
+    if {$new} { {*}$changed }
+}
+
+# How far the work is, in words
+proc ready::Far {p} {
+    if {[dict get $p state] eq "reading"} { return "Looking at the files…" }
+    if {[dict get $p total] < 2} { return "This can take a minute." }
+    set text "[dict get $p done] of [dict get $p total]"
+    if {[dict exists $p left]} { append text ", [Left [dict get $p left]]" }
+    return $text
+}
+
+proc ready::Left {seconds} {
+    if {$seconds < 60} { return "less than a minute left" }
+    set m [expr {round($seconds / 60.0)}]
+    if {$m == 1} { return "about 1 minute left" }
+    if {$m < 90} { return "about $m minutes left" }
+    return "about [expr {round($m / 60.0)}] hours left"
+}

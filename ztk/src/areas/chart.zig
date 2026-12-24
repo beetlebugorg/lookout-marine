@@ -25,6 +25,7 @@ pub const run = command.area("chart", .{
     .scale = scale,
     .overscale = overscale,
     .building = building,
+    .remembered = remembered,
     .follow = follow,
     .courseup = courseup,
     .pan = pan,
@@ -71,9 +72,16 @@ fn building(c: Call) Result {
     return .{ .int = @intFromBool(ch().read().building) };
 }
 
+fn remembered(c: Call) Result {
+    try c.count(0, 0, "");
+    return .{ .int = @intFromBool(ch().remembers) };
+}
+
 fn status(c: Call) Result {
     try c.count(0, 0, "");
     const s = ch().read();
+    // The chart before says `open` until the thread takes the new order.
+    if (s.opens != ch().asked) return .{ .str = "opening" };
     const name: Value = .{ .str = @tagName(s.status) };
     if (s.status != .failed) return name;
     return c.list(.{ name, try c.it.alloc().dupe(u8, s.reasonText()) });
@@ -158,6 +166,7 @@ fn open(c: Call) Result {
     const paths = try a.alloc([:0]const u8, words.len);
     for (words, paths) |w, *p| p.* = try a.dupeSentinel(u8, try c.it.str(w), 0);
     try ch().act(Chart.open, @as([]const [:0]const u8, paths));
+    ch().asked += 1;
     return .empty;
 }
 
