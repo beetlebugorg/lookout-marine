@@ -379,7 +379,7 @@ The other tests with the real core: `test/core/names.sh zig-out/bin/lookout`, na
 
 `lookout ?CHART ...?` starts the app: it runs `app/main.tcl` beside the program. `lookout SCRIPT.tcl ?ARGUMENT ...?` runs another script. The build puts the folder `app` there. A script reads the other files with `source [file join [file dirname [info script]] NAME.tcl]`, and a style with `open`, `read`, and `ztk::style add`. The file commands use the real paths, as in wish.
 
-The app loads the plugins from the folder `plugins` beside the program. The build puts them there, and a package must have them there too. `LOOKOUT_NMEA=HOST:PORT` gives the boat a source, until there is a screen for it.
+The app loads the plugins from the folder `plugins` beside the program. The build puts them there, and a package must have them there too. `LOOKOUT_NMEA=HOST:PORT` gives the boat a source, until there is a screen for it. A second start gives its files to the window that is open (`app/single.tcl`), also from another session of the same person. `LOOKOUT_MULTI=1` opens one more window.
 
 An error has the code `LOOKOUT AREA REASON`, such as `LOOKOUT chart NUMBER`. `command.zig` has the list of the reasons.
 

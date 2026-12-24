@@ -5,6 +5,22 @@ namespace eval chart { proc Given files { set ::got $files } }
 proc want {what is should} { if {$is ne $should} { puts "$what: $is, and not $should"; exit 1 } }
 set front 0
 lassign $argv folder chart
+
+# A program that has the port of an app that crashed, and says yes to all.
+if {$chart eq "false"} {
+    set ::heard {}
+    proc said c { if {[gets $c line] >= 0} { lappend ::heard $line; puts $c yes } elseif {[eof $c]} { close $c; set ::end 1 } }
+    set s [socket -server {apply {{c host port} { fconfigure $c -blocking 0 -buffering line; fileevent $c readable [list said $c] }}} -myaddr 127.0.0.1 0]
+    file mkdir $folder
+    set f [open [file join $folder window] w]
+    puts $f "[lindex [fconfigure $s -sockname] 2] secret"
+    close $f
+    after 20000 { set end 1 }
+    vwait end
+    want "what a false app hears" [llength $heard] 1
+    want "the length of it" [string length [lindex $heard 0]] 32
+    exit
+}
 want "the first start" [single::first $folder secret {}] 1
 
 # A stranger has no word, or a wrong one, or sends a page of a browser.

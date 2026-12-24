@@ -169,13 +169,27 @@ fn given(io: std.Io, a: std.mem.Allocator, dir: [:0]const u8) !bool {
     var secret: [16]u8 = undefined;
     io.randomSecure(&secret) catch return false;
     try ui.it.setVar("folder", .{ .str = dir });
-    try ui.it.setVar("word", .{ .str = try a.dupe(u8, &std.fmt.bytesToHex(secret, .lower)) });
+    const word = try a.dupe(u8, &std.fmt.bytesToHex(secret, .lower));
+    try ui.it.setVar("word", .{ .str = word });
     try ui.it.setVar("single", .{ .str = path });
     const first = ui.it.eval("source $single; single::first $folder $word $argv") catch |e| {
         std.debug.print("lookout: no search for an open window: {s}\n", .{@errorName(e)});
         return false;
     };
-    return std.mem.eql(u8, try ui.it.str(first), "0");
+    if (std.mem.eql(u8, try ui.it.str(first), "0")) return true;
+    door = .{ .path = try std.fs.path.joinZ(a, &.{ dir, "window" }), .word = word };
+    return false;
+}
+
+/// The file with the port and the word of this app, see single.tcl.
+var door: ?struct { path: [:0]const u8, word: []const u8 } = null;
+
+/// Takes the file away, if it is not that of a later app.
+fn close() void {
+    const d = door orelse return;
+    var buf: [256]u8 = undefined;
+    const text = std.Io.Dir.cwd().readFile(clock_io, d.path, &buf) catch return;
+    if (std.mem.indexOf(u8, text, d.word) != null) std.Io.Dir.cwd().deleteFile(clock_io, d.path) catch {};
 }
 
 var clock_io: std.Io = undefined;
@@ -237,6 +251,7 @@ fn exit(code: u8) noreturn {
 }
 
 fn end() void {
+    close();
     ch.stop();
     if (ch.store) |s| c.lookout_store_close(s);
     ch.store = null;

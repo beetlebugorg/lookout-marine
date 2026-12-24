@@ -22,6 +22,15 @@ cd "$home"
 timeout 20 "$app" "a [chart] {ä.pmtiles" gone.pmtiles || fail "the second start did not end"
 wait $first || { cat "$home/out" >&2; fail "the first program"; }
 
+# Another program can have the port of an app that crashed. It gets no path, and
+# the app opens.
+rm "$door"
+"$app" "$here/single.tcl" "$home/config/lookout-marine" false > "$home/out" 2>&1 & first=$!
+up
+timeout 15 "$app" "$chart" > "$home/more" 2>&1 || true
+grep -q "charts opened" "$home/more" || fail "a false app keeps the app closed"
+wait $first || { cat "$home/out" >&2; fail "a false app"; }
+
 # The door of a program that ended keeps nobody out. This one is the app itself.
 old=$(cat "$door")
 "$app" > "$home/out" 2>&1 & first=$!
