@@ -81,9 +81,8 @@ proc look {} {
     say "saw [clock milliseconds] [dict get $p state] $at $way [string map {\n " "} $text]"
     if {[clock milliseconds] - $::drawn >= 5000} Look
     if {$::pinned ne "" && [clock milliseconds] - $::drawn >= 150} Picture
-    if {!$::ships} return
     # Once a second, as the page of the vessels does. More costs a whole processor.
-    if {[clock milliseconds] - $::asked >= 1000} {
+    if {$::ships && [clock milliseconds] - $::asked >= 1000} {
         set ::asked [clock milliseconds]
         ::lookout::table open org.beetlebug.ais targets 1
         ::lookout::table rows org.beetlebug.ais targets -command listed

@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """Gives the judge of one.py false screens, with no app. Each one must fail, and
-the true one must pass. The first four are the idea of Josephine."""
+the true one must pass. The first four are the idea of Josephine. With the source
+of the chart, false.py CELL.000, it has the warnings of shallow water too."""
 import os, sys
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from one import at, here, judge, position, read
+from depth import Cell
+from one import at, here, judge, judge_depth, position, read
 
 trip = read(here + "/annapolis.trip")
 sent = [(1000.0 + s, *at(trip, s)[:4]) for s in range(300)]
@@ -37,4 +39,19 @@ for name, saw in screens.items():
     right = (not bad) == (name == "a true one")
     print(f"{'ok' if right else 'FAILED'} {name}: {len(bad)} faults{', first: ' + bad[0][1] if bad else ''}")
     code |= not right
+if len(sys.argv) > 1:
+    cell, trip = Cell(sys.argv[1]), read(here + "/shoal.trip")
+    sent = [(1000.0 + s, *at(trip, s)[:4]) for s in range(660)]
+    due = [cell.ahead(*e[1:], 3.6, 120) is not None for e in sent]
+    for name, when in {
+        "a true warning": lambda s: due[s],
+        "a warning 30 s early": lambda s: due[min(659, s + 30)],
+        "a warning 20 s late": lambda s: due[max(0, s - 20)],
+        "a warning that is always there": lambda s: True,
+    }.items():
+        alarms = [(1000.05 + s, [["Shallow water ahead", "0"]] if when(s) else [], "") for s in range(660)]
+        bad, _, _ = judge_depth(cell, sent, alarms, {}, 3.6, 120)
+        right = (not bad) == (name == "a true warning")
+        print(f"{'ok' if right else 'FAILED'} {name}: {len(bad)} faults{', first: ' + bad[0][1] if bad else ''}")
+        code |= not right
 sys.exit(code)

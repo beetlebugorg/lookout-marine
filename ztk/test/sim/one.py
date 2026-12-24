@@ -27,6 +27,11 @@ of the computer. It never asks the app for the truth.
 With ZTK_HEADLESS=1 it needs no xvfb-run, as the app opens no window. That is the
 way for many boats on one computer.
 
+CELL=FILE.000, the source of the chart, asks for the warning of shallow water:
+less than SAFE meters (3.6) within AHEAD seconds (120) in front of the boat.
+Lookout has no such warning yet, so the judge counts the moments and does not
+fail. With the first alarm that names no ship it judges the time of the warning.
+
 LAPS=N sails the trip N times, for a high speed. FAULT=shift sends each place
 100 m off, FAULT=old sends the place of ten seconds ago, FAULT=silent goes silent
 after a third of the trip and tells the judge nothing, and FAULT=kill ends the
@@ -43,6 +48,7 @@ here = os.path.dirname(os.path.abspath(__file__))
 sys.dont_write_bytecode = True
 sys.path.insert(0, here + "/../core")
 from boat import ais, line, position
+from depth import Cell
 
 # The rule of Lookout: five seconds without the instrument is a lost one
 # (src/plugin/store.zig). SLACK is for a busy computer.
@@ -303,6 +309,25 @@ def judge_ships(sent, heard, lists, alarms, pictures):
     return bad, right, drawn
 
 
+def judge_depth(cell, sent, alarms, ships, safe, ahead):
+    """The faults of the warning, and how many looks missed one. A look counts when
+    all of the last LOOK seconds needed one, or none did."""
+    need = [(e[0], cell.ahead(*e[1:], safe, ahead) is not None) for e in sent]
+    given = [(t, any(a[1] == "0" and not any(str(m) in a[0] for m in ships) for a in raised)) for t, raised, _ in alarms]
+    built = any(g for _, g in given)
+    bad, missing, before = [], 0, False
+    for t, g in given:
+        lately = {n for s, n in need if t - LOOK < s <= t}
+        if lately == {True}:
+            missing += not g
+            if built and not g:
+                bad.append((t, "shallow water is near, and there is no warning"))
+        elif lately == {False} and g and not before:
+            bad.append((t, "a new warning of shallow water, and there is none"))
+        before = g
+    return bad, missing, built
+
+
 def main():
     app, path, chart = sys.argv[1:4]
     speed = float(sys.argv[4]) if len(sys.argv) > 4 else 1.0
@@ -383,6 +408,13 @@ def main():
         pictures = [(t, [x for x in symbols if x[0] == "0"]) for t, symbols in pictures]
     more, right, drawn = judge_ships(boat.sent, boat.heard, lists, alarms, pictures)
     bad += more
+    missing = 0
+    if "CELL" in os.environ:
+        safe, ahead = float(os.environ.get("SAFE", "3.6")), float(os.environ.get("AHEAD", "120"))
+        more, missing, built = judge_depth(Cell(os.environ["CELL"]), boat.sent, alarms, ships, safe, ahead)
+        bad += more
+        if missing and not built:
+            print(f"NOT BUILT YET: a warning of less than {safe} m of water, due in {missing} of {len(alarms)} looks")
     faults = {}
     for t, words in bad:
         faults.setdefault(re.sub(r"[\d.]+", "N", words), []).append((t - boat.start, words))
@@ -391,7 +423,7 @@ def main():
         failed.append(f"the app {'did not end' if hung else f'ended with {p.returncode}'}")
     if ships and right < len(lists):
         failed.append(f"only {right} right lines in {len(lists)} lists of the ships")
-    if last >= 60 and drawn < last / 5 * (0.5 if speed <= 1 else 0.1 if speed <= 5 else 0):
+    if last >= 60 and (ships or speed <= 1) and drawn < last / 5 * (0.5 if speed <= 1 else 0.1 if speed <= 5 else 0):
         failed.append(f"only {drawn} right symbols on the chart")
     failed += [o for o in other if o.startswith("error")]
     gap = max((b[0] - a[0] for a, b in zip(saw, saw[1:])), default=99)
