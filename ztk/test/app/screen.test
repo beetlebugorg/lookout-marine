@@ -3,6 +3,7 @@
 
 source [file join [file dirname [file normalize [info script]]] screen.tcl]
 
+proc number_press {} { lassign [box .bar.numbers.course.value] x y; tap [expr {$x + 5}] [expr {$y + 5}] }
 proc number {id} { .bar.numbers.$id.value cget -text }
 proc wait {ms} { after $ms { set ::waited 1 }; vwait ::waited; drive::Settle }
 # A tap of a finger, and the time in which a second one could come.
@@ -129,7 +130,7 @@ test hud.no-gps-3 {nothing moves when the position goes or comes} -body {
     set bad
 } -result {}
 
-test hud.small-1 {a phone has small numbers, and what is not known takes no room} -body {
+test hud.small-1 {the line at the foot has the numbers, and what is not known takes no room} -body {
     set live {value 2.7 age 0.4 state live}
     set none {state none}
     set out {}
@@ -138,29 +139,27 @@ test hud.small-1 {a phone has small numbers, and what is not known takes no room
         screen_on phone fix $fix
         core::boat {*}$boat
         core::tell Boat
-        drive::Settle
-        lappend out [list [hud::small] [lmap x {fix speed course depth} { winfo ismapped .bar.numbers.$x }] [expr {[winfo height .bar] <= 135}] [wrong]]
+        at_rest
+        lappend out [list [hud::small] [lmap x {fix speed course depth} { winfo ismapped .bar.numbers.$x }] [expr {[winfo height .bar] <= 50}] [wrong]]
     }
     set out
 } -result {{numbers {0 1 1 1} 1 {}} {beside {1 0 0 1} 1 {}} {beside {1 0 0 1} 1 {}} {link {1 0 0 0} 1 {}} {both {1 1 1 1} 0 {}}}
 
-test hud.small-2 {a press on the numbers opens the large ones with the position, and the next press closes them} -body {
+test hud.small-3 {an old number says its age in the line, and no button moves} -body {
     screen_on phone
-    set out {}
-    foreach press {1 2} {
-        lassign [box .bar.numbers.depth.value] x y
-        tap [expr {$x + 5}] [expr {$y + 5}]
-        drive::Settle
-        lappend out [hud::small] [winfo ismapped .bar.numbers.fix] [wrong]
-    }
-    lappend out [pick::shown]
-} -cleanup { set hud::large 0 } -result {large 1 {} numbers 0 {} 0}
+    at_rest
+    set was [box .bar.turn]
+    core::boat {value 2.7 age 0.4 state live} {value 45 age 0.4 state live} {value 38.1 age 47 state lost}
+    core::tell Boat
+    drive::Settle
+    list [number depth] [.bar.numbers.depth.unit cget -text] [cut .bar.numbers.depth.unit] [winfo ismapped .bar.numbers.depth.dash] [expr {$was eq [box .bar.turn]}] [wrong]
+} -result {38.1 {45 s} 0 1 1 {}}
 
-test hud.small-3 {the form changes when the boat sends its first data} -body {
+test hud.small-2 {the line changes when the boat sends its first data} -body {
     screen_on phone fix {state none}
     core::boat {state none} {state none} {state none}
     core::tell Boat
-    drive::Settle
+    at_rest
     set out [hud::small]
     set ::core::fix {state live lon -76.4 lat 38.9}
     core::boat {value 2.7 age 0.4 state live} {value 45 age 0.4 state live} {value 4.2 age 0.4 state live}
@@ -168,6 +167,89 @@ test hud.small-3 {the form changes when the boat sends its first data} -body {
     drive::Settle
     lappend out [hud::small] [winfo ismapped .bar.numbers.speed] [winfo ismapped .bar.numbers.fix] [wrong]
 } -result {link numbers 1 0 {}}
+
+proc covered {} {
+    set area 0
+    foreach w [winfo children .] { if {$w ni {.chart .mark} && [winfo ismapped $w] } { incr area [expr {[winfo width $w] * [winfo height $w]}] } }
+    expr {100.0 * $area / ([winfo width .] * [winfo height .])}
+}
+
+test window.rest-1 {a small window is almost all chart, and a large one has its controls} -body {
+    set bad {}
+    foreach size {320x568 360x640 390x844 640x360 800x480 1024x600} {
+        screen_on phone follow off
+        wm geometry . $size
+        at_rest
+        set now [covered]
+        if {$now > 17 || [wrong] ne "" || [winfo ismapped .zoom] || [winfo ismapped .bar.buttons]} { lappend bad $size $now [wrong] }
+        if {[winfo width .bar] != [winfo width .] || [winfo y .bar] + [winfo height .bar] != [winfo height .]} { lappend bad $size edge }
+    }
+    screen_on computer
+    wm geometry . 1280x800
+    at_rest
+    list $bad [winfo ismapped .zoom] [winfo ismapped .bar.buttons]
+} -result {{} 1 1}
+
+test window.rest-2 {a press on the numbers or on the button shows the controls, and a press on the chart or a drag puts them away} -body {
+    screen_on phone
+    at_rest
+    set out {}
+    foreach show {number button number} hide {tap drag number} {
+        if {$show eq "button"} { drive::click "Show the buttons" } else { number_press }
+        drive::Settle
+        lappend out [lmap w {.bar.buttons .zoom .bar.numbers.fix .compass} { winfo ismapped $w }] [wrong]
+        switch $hide {
+            tap { tap 200 200 }
+            drag { event generate .chart <<ChartMoved>> -data touch }
+            number { number_press }
+        }
+        drive::Settle
+        lappend out [lmap w {.bar.buttons .zoom .bar.numbers.fix .compass} { winfo ismapped $w }]
+    }
+    # The press on the chart did nothing else.
+    lappend out [pick::shown]
+} -result {{1 1 1 1} {} {0 0 0 0} {1 1 1 1} {} {0 0 0 0} {1 1 1 1} {} {0 0 0 0} 0}
+
+test window.rest-3 {an open page puts the controls away, and Escape does too} -body {
+    screen_on phone
+    at_rest
+    screen::turn 1
+    drive::Settle
+    drive::click Settings
+    set out [page::at]
+    page::close
+    drive::Settle
+    lappend out [winfo ismapped .bar.buttons]
+    screen::turn 1
+    drive::Settle
+    screen::Escape
+    drive::Settle
+    lappend out [winfo ismapped .bar.buttons]
+} -result {Settings 0 0}
+
+test window.rest-4 {at rest the compass shows on a turned chart only, and "Back to boat" when the chart is away from the boat} -body {
+    screen_on phone follow on
+    at_rest
+    set out [lmap w {.compass .follow} { winfo ismapped $w }]
+    set ::core::view {-76.4767 38.9763 14 40}
+    set ::core::follow off
+    core::tell View Follow
+    drive::Settle
+    lappend out {*}[lmap w {.compass .follow} { winfo ismapped $w }] [wrong]
+    drive::click "Back to boat"
+    lappend out [core::calls {chart follow ?}]
+} -result {0 0 1 1 {} {{chart follow 1}}}
+
+test window.rest-5 {the cross of a finger goes when the chart stands still} -body {
+    screen_on phone follow off
+    at_rest
+    set ::hud::still 200
+    event generate .chart <<ChartMoved>> -data touch
+    drive::Settle
+    set out $::hud::shown
+    wait 400
+    lappend out $::hud::shown
+} -result {1 0}
 
 test chart.zoom-buttons-1 {the two buttons zoom one level} -body {
     screen_on phone

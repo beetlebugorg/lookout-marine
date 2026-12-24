@@ -71,6 +71,7 @@ proc page::open {name args} {
     variable trail
     pick::close
     goto::close
+    screen::rest
     # A second press on the button of the bar closes it.
     if {[winfo exists .page] && [lindex $trail 0] eq [list $name {*}$args]} { close; return }
     set trail [list [list $name {*}$args]]

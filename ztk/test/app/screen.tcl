@@ -266,9 +266,15 @@ proc screen_on {device args} {
     foreach {name value} {all {} rows {} known 0 at {} next ""} { set ::table::$name $value }
     foreach {name value} {all {} known 0 next ""} { set ::plugin::$name $value }
     proc ::screen::insets {} { tk insets . }
+    # The most tests are about the controls, so they show and stay. `at_rest`
+    # gives the window that a person sees.
+    set ::screen::opened 1
+    set ::screen::stay 1
     screen::open
     drive::device $device
 }
+
+proc at_rest {} { set ::screen::stay 0; screen::turn 0; drive::Settle }
 
 set ::buoy {
     title "Lighted Buoy 5" subtitle "Annapolis Harbor Channel, port side" chip "" class BOYLAT cell US5MD1MC empty ""
