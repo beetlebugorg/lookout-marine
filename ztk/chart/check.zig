@@ -6,6 +6,9 @@
 //! ztk draws that texture out of sight, as it does in a window, and the pixels
 //! are compared with those of `lookout_render_rgba` for the same view. More
 //! frames than textures make sure that each texture comes back.
+//!
+//! Two empty pictures are equal too, so each picture must also have the colors
+//! of a chart.
 
 const std = @import("std");
 const builtin = @import("builtin");
@@ -16,6 +19,8 @@ const shared = @import("shared.zig");
 
 const w = 1000;
 const h = 700;
+/// A chart has thousands of colors, and an empty picture has one or two.
+const least_colors = 100;
 const Renderer = if (builtin.os.tag == .macos) ztk.metal.Metal else ztk.vulkan.Vulkan;
 
 pub fn run(gpa: std.mem.Allocator, io: std.Io) !void {
@@ -83,10 +88,21 @@ pub fn run(gpa: std.mem.Allocator, io: std.Io) !void {
             };
         }
         worst = @max(worst, differ);
-        std.debug.print("frame {d}: {d} of {d} pixels differ\n", .{ step, differ, w * h });
+        const copy_colors = try colors(gpa, want);
+        const shared_colors = try colors(gpa, got.pixels);
+        std.debug.print("frame {d}: {d} of {d} pixels differ, {d} colors in the copy, {d} in the shared texture\n", .{ step, differ, w * h, copy_colors, shared_colors });
+        if (@min(copy_colors, shared_colors) < least_colors) return error.EmptyChart;
     }
     if (worst > w * h / 1000) return error.PicturesDiffer;
     std.debug.print("the shared texture shows the same chart as the copy\n", .{});
+}
+
+/// The number of different colors of the RGBA pixels `px`, with no alpha.
+fn colors(gpa: std.mem.Allocator, px: []const u8) !usize {
+    var seen = try std.DynamicBitSetUnmanaged.initEmpty(gpa, 1 << 24);
+    defer seen.deinit(gpa);
+    for (0..px.len / 4) |i| seen.set(std.mem.readInt(u24, px[i * 4 ..][0..3], .little));
+    return seen.count();
 }
 
 /// Draws until the core has nothing new, 20 s at most.
