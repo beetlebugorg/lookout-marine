@@ -327,11 +327,9 @@ fn memoryJob(x: *Chart, _: void) void {
 
 fn placeJob(x: *Chart, a: std.mem.Allocator, p: [2]f64) chart.Failure!chart.Data {
     const h = try x.handle();
-    const px = x.density(h);
     var lon: f64 = 0;
     var lat: f64 = 0;
-    // The core takes pixels here, and points in the other functions.
-    x.api.screen_to_geo(h, @as(f32, @floatCast(p[0])) * px, @as(f32, @floatCast(p[1])) * px, &lon, &lat);
+    x.api.screen_to_geo(h, @floatCast(p[0]), @floatCast(p[1]), &lon, &lat);
     return .{ .list = try a.dupe(chart.Data, &.{ .{ .number = lon }, .{ .number = lat } }) };
 }
 

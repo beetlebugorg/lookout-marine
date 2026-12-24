@@ -2376,12 +2376,12 @@ pub const Lookout = struct {
         self.follow.pan(self.cam, dx, dy);
         self.markDirty();
     }
-    pub fn zoomAt(self: *Lookout, dzoom: f64, x_px: f32, y_px: f32) void {
-        self.follow.zoomAbout(self.cam, dzoom, x_px, y_px);
+    pub fn zoomAt(self: *Lookout, dzoom: f64, x_pt: f32, y_pt: f32) void {
+        self.follow.zoomAbout(self.cam, dzoom, x_pt, y_pt);
         self.markDirty();
     }
-    pub fn screenToGeo(self: *Lookout, x_px: f32, y_px: f32) View {
-        const ll = camera.worldToLonLat(self.cam.screenToWorld(x_px, y_px));
+    pub fn screenToGeo(self: *Lookout, x_pt: f32, y_pt: f32) View {
+        const ll = camera.worldToLonLat(self.cam.screenToWorld(x_pt, y_pt));
         return .{ .lon = ll.x, .lat = ll.y, .zoom = cthost.fromCt(self.cam.zoom) };
     }
     pub fn geoToScreen(self: *Lookout, lon: f64, lat: f64) [2]f32 {

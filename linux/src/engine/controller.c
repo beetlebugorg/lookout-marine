@@ -667,19 +667,14 @@ lk_chart_controller_screen_of (LkChartController *self,
   if (self->handle == NULL)
     return FALSE;
 
-  /* lookout_geo_to_screen answers PIXELS, and every geometry this shell handles
-   * is in logical points, so the density it was told about divides back out. */
+  /* Points, as each other place in this shell. */
   float x = 0, y = 0;
   lookout_geo_to_screen (self->handle, lon, lat, &x, &y);
 
-  float density = lookout_pixel_density (self->handle);
-  if (density <= 0)
-    density = 1;
-
   if (out_x != NULL)
-    *out_x = x / density;
+    *out_x = x;
   if (out_y != NULL)
-    *out_y = y / density;
+    *out_y = y;
   return TRUE;
 }
 

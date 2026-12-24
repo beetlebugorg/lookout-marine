@@ -242,16 +242,16 @@ export fn lookout_pixel_density(h: ?*lookout) f32 {
     return l.pixelDensity();
 }
 
-// ---- interaction (pixel coords; *_logical scale by HiDPI density) ----------
-export fn lookout_pan(h: ?*lookout, dx: f32, dy: f32) void {
+// ---- interaction (points; the camera knows no pixels) -----------------------
+export fn lookout_pan(h: ?*lookout, dx_pt: f32, dy_pt: f32) void {
     const l = locked(h);
     defer l.apiUnlock();
-    l.panPixels(dx, dy);
+    l.panPixels(dx_pt, dy_pt);
 }
-export fn lookout_zoom_at(h: ?*lookout, dzoom: f64, x_px: f32, y_px: f32) void {
+export fn lookout_zoom_at(h: ?*lookout, dzoom: f64, x_pt: f32, y_pt: f32) void {
     const l = locked(h);
     defer l.apiUnlock();
-    l.zoomAt(dzoom, x_px, y_px);
+    l.zoomAt(dzoom, x_pt, y_pt);
 }
 export fn lookout_pan_logical(h: ?*lookout, dx_pt: f32, dy_pt: f32) void {
     const l = locked(h);
@@ -268,19 +268,19 @@ export fn lookout_zoom_about_logical(h: ?*lookout, dzoom: f64, x_pt: f32, y_pt: 
     defer l.apiUnlock();
     l.zoomAboutLogical(dzoom, x_pt, y_pt);
 }
-export fn lookout_screen_to_geo(h: ?*lookout, x_px: f32, y_px: f32, lon: *f64, lat: *f64) void {
+export fn lookout_screen_to_geo(h: ?*lookout, x_pt: f32, y_pt: f32, lon: *f64, lat: *f64) void {
     const l = locked(h);
     defer l.apiUnlock();
-    const g = l.screenToGeo(x_px, y_px);
+    const g = l.screenToGeo(x_pt, y_pt);
     lon.* = g.lon;
     lat.* = g.lat;
 }
-export fn lookout_geo_to_screen(h: ?*lookout, lon: f64, lat: f64, x_px: *f32, y_px: *f32) void {
+export fn lookout_geo_to_screen(h: ?*lookout, lon: f64, lat: f64, x_pt: *f32, y_pt: *f32) void {
     const l = locked(h);
     defer l.apiUnlock();
     const s = l.geoToScreen(lon, lat);
-    x_px.* = s[0];
-    y_px.* = s[1];
+    x_pt.* = s[0];
+    y_pt.* = s[1];
 }
 
 // ---- mariner (ALL S-52 settings) -------------------------------------------
