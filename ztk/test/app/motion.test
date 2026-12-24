@@ -6,7 +6,7 @@ source [file join [file dirname [file normalize [info script]]] screen.tcl]
 # The motion is on from the open screen to the end of BODY.
 set less 1
 proc motion::less {} { return $::less }
-proc moving {device args} { screen_on $device {*}$args; set ::less 0 }
+proc moving {device args} { screen_on $device {*}$args; set ::less 0; set ::motion::way soft }
 proc rest {} { set ::less 1; motion::end .page; motion::end .report }
 # `after` does not wait in a test, so the time is here too. Each look at it takes 4
 # milliseconds.
@@ -53,13 +53,62 @@ test motion.page-3 {the window turns while the page moves, and the page is in it
     lappend out [expr {[list $x $y $h] eq [list [winfo x .page] [winfo y .page] [winfo height .page]]}]
 } -cleanup { rest; drive::device phone } -result {{} 1}
 
-test motion.slide-1 {the other form goes the whole way from the edge} -setup { set ::motion::way slide; moving phone } -body {
+# The top and the lower edge of W, and the width and the height of each part of it
+proc edges {w} { update idletasks; list [winfo y $w] [expr {[winfo y $w] + [winfo height $w]}] }
+proc parts {w} { lmap c [grid slaves $w] { list [winfo width $c] [winfo height $c] } }
+
+test motion.grow-1 {a page grows out of the bar: only its top edge moves, and nothing in it gets another size} -setup { moving phone; set ::motion::way grow; set ::now 0; proc motion::Next {w} {} } -body {
+    page::open Settings
+    lassign [edges .page] top low
+    set sizes [parts .page]
+    set all {}
+    foreach ms {60 60 60 60} { incr ::now $ms; motion::Edge .page; lappend all {*}[edges .page]; if {[parts .page] ne $sizes} { lappend all size } }
+    set tops [lmap {a b} $all { set a }]
+    incr ::now 400
+    motion::Step .page [winfo id .page]
+    list [expr {$top > [winfo y .bar] - 60}] [expr {$tops eq [lsort -integer -decreasing -unique $tops]}] [lsort -unique [concat $low [lmap {a b} $all { set b }]]] \
+        [expr {[lindex [edges .page] 0] < [lindex $tops end]}] [expr {[parts .page] eq $sizes}] $::motion::grows [grid rowconfigure .page 1 -weight]
+} -cleanup { rest; proc motion::Next {w} { after 12 [list motion::Step $w [winfo id $w]] } } -result {1 1 844 1 1 {} 1}
+
+test motion.grow-2 {it goes back the same way, and a page that opens in the middle of that stays} -setup { moving phone; set ::motion::way grow } -body {
+    page::open Settings
+    wait 500
+    set out [list [edges .page] $::motion::grows]
+    page::close
+    lappend out [dict get $::motion::grows .page to] [page::at]
+    wait 400
+    lappend out [winfo exists .page] $::motion::grows
+    page::open Charts
+    page::close
+    page::open Settings
+    wait 500
+    lappend out [winfo exists .page] $::motion::grows
+} -cleanup rest -match glob -result {{* 844} {} 0.0 {} 0 {} 1 {}}
+
+test motion.grow-3 {the report grows, and one beside its object opens from its top edge} -setup { moving tablet objects {{title "Fl G 4s" subtitle Light rows {} notes {} empty "" footnote ""}}; set ::motion::way grow } -body {
+    pick::ask 300 200
+    update
+    set y [winfo y .report]
+    wait 500
+    list [pick::shown] [expr {[winfo y .report] == $y}] $::motion::grows
+} -cleanup { pick::close; rest; drive::device phone } -result {1 1 {}}
+
+test motion.room-1 {the chart makes room for a report with a glide, after the end of one to another place} -setup { moving phone } -body {
+    motion::go -76.4 38.9
+    motion::slide 0 -100
+    set out [llength [core::calls {chart place * *}]]
+    wait 500
+    set c [lindex [core::calls {chart place * *}] end]
+    lappend out [expr {[lindex $c 3] - [winfo height .chart] / 2.0}] [llength [core::calls {chart go *}]] [llength [core::calls {chart pan *}]]
+} -cleanup rest -result {0 100.0 2 0}
+
+test motion.slide-1 {the other form goes the whole way from the edge} -setup { moving phone; set ::motion::way slide } -body {
     page::open Settings
     update
     set out [list [ways .page]]
     page::close
     lappend out [ways .page]
-} -cleanup { set ::motion::way soft; rest } -match glob -result {m-in {m-low* m-out}}
+} -cleanup rest -match glob -result {m-in {m-low* m-out}}
 
 test motion.page-4 {with less motion in the system each part is there and gone at once, and the chart jumps} -setup { screen_on phone } -body {
     set ::less 0
