@@ -88,6 +88,23 @@ test online.add-3 {a file of this device} -body {
     list [core::calls {online add *}] [chosen "my chart.json"] [drive::sees "From a file of this device"]
 } -result {{{online add {/maps/my chart.json}}} Chosen 1}
 
+test online.add-4 {a state from before the link is no answer to it} -body {
+    gallery phone
+    drive::click "Add an online chart" -role button
+    drive::fill Link https://maps.example.org/wrong
+    drive::click "Add it"
+    # The core has not seen the next link yet, and the old problem comes again.
+    set ::core::late 1
+    drive::fill Link https://maps.example.org/tiles.json
+    drive::click "Add it"
+    event generate . <<LookoutOnline>>
+    set out [list [page::at] $::online::wanted [drive::sees "It did not open"]]
+    unset ::core::late
+    lookout::online add https://maps.example.org/tiles.json
+    update
+    lappend out [page::at] $::online::wanted
+} -cleanup { unset -nocomplain ::core::late } -result {{Add online} https://maps.example.org/tiles.json 0 Shown {}}
+
 test online.manage-1 {read it again, and remove it} -body {
     gallery phone {*}$::harbor
     drive::click "Harbor map: more"

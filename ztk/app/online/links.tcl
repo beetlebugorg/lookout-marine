@@ -18,6 +18,8 @@ namespace eval online {
     # What a person chose, until the core has read it
     variable wanted ""
     variable begun 0
+    # The count of links in the first state that knows the chosen one
+    variable turn 0
     variable link ""
     # The pictures: {URL KIND} to {PLACE IMAGE STATE}
     variable pictures {}
@@ -64,7 +66,7 @@ proc online::Path {url} {
 
 proc online::State {} {
     set s [::lookout::online state]
-    expr {$s eq "" ? {active "" credit "" problem "" busy 0 missing 0 links {}} : $s}
+    expr {$s eq "" ? {active "" credit "" problem "" busy 0 missing 0 added 0 links {}} : $s}
 }
 proc online::shown {} { expr {[dict get [State] active] ne ""} }
 
@@ -82,7 +84,9 @@ proc online::Changed {} {
         }
         if {[$label cget -text] ne $credit} { $label configure -text $credit; screen::layout }
     }
-    if {[dict get $s busy]} { set begun 1 } elseif {$begun || [dict get $s active] eq $wanted || [dict get $s problem] ne ""} {
+    variable turn
+    # A state from before the link can still have the problem of the last one.
+    if {[dict get $s added] < $turn} {} elseif {[dict get $s busy]} { set begun 1 } elseif {$begun || [dict get $s active] eq $wanted || [dict get $s problem] ne ""} {
         set begun 0
         # A wrong link on the page to add one: the page says why, and stays.
         if {[page::at] eq "Add online" && $wanted ne "" && [dict get $s problem] eq ""} { set wanted ""; page::back; return }
@@ -219,12 +223,14 @@ proc online::Problem {s} {
     if {[dict get $s problem] ne ""} { page::state "It did not open" "[string trimright [string toupper [dict get $s problem] 0 0] .]." "" bad }
 }
 
+proc online::Want {url} {
+    variable wanted $url
+    variable turn [expr {[dict get [State] added] + 1}]
+    ::lookout::online add $url
+}
+
 proc online::Select {url} {
-    variable wanted
-    if {$url ne "" && ![dict exists [dict get [State] links] $url]} {
-        set wanted $url
-        ::lookout::online add $url
-    } else { ::lookout::online select {*}[expr {$url eq "" ? "" : [list $url]}] }
+    if {$url ne "" && ![dict exists [dict get [State] links] $url]} { Want $url } else { ::lookout::online select {*}[expr {$url eq "" ? "" : [list $url]}] }
     page::refresh
 }
 
@@ -287,11 +293,9 @@ proc online::Add {} {
 
 proc online::Go {} {
     variable link
-    variable wanted
     set url [string trim $link]
     if {$url eq ""} return
-    set wanted $url
-    ::lookout::online add $url
+    Want $url
     page::refresh
 }
 
