@@ -703,16 +703,23 @@ proc screen::Half {x y room above} {
 # is. So the report waits for the chart: it is as large as the chart made room.
 #
 # `touched` is {X Y AXIS CORNER FIRST END}: the place at the start, the axis x or y,
-# the corner of the report on it, its size as the line, and that at the end.
+# the corner of the report on it, its size as the line, and that at the end. The
+# place is first the point that was pressed. The line can name a thing that a moved
+# chart has at another point by then, so the first word of the core on the ring is
+# the right one.
 proc screen::Carry {wide high} {
     variable touched
     variable carried
     variable clear
     variable goal [list $wide $high]
     if {$touched eq ""} { Grown; return }
-    lassign $touched x y axis corner first end
     variable ring
-    if {$ring eq "" && !$carried} { set ring [Ring] }
+    if {$ring eq "" && [set ring [Ring]] ne ""} {
+        set n [expr {[lindex $touched 2] eq "y"}]
+        lset ring $n [expr {[lindex $ring $n] - $carried}]
+        set touched [lreplace $touched 0 1 {*}$ring]
+    }
+    lassign $touched x y axis corner first end
     set size [expr {$axis eq "x" ? $wide : $high}]
     set at [expr {$axis eq "x" ? $x : $y}]
     # A place under the line itself comes out step by step.
@@ -736,7 +743,7 @@ proc screen::Grown {} {
     if {$touched ne "" && $ring ne "" && [set now [Ring]] ne ""} {
         lassign $touched - - axis - first
         set n [expr {$axis eq "y"}]
-        set late [expr {max(0, round($carried - ([lindex $now $n] - [lindex $ring $n])))}]
+        set late [expr {max(0, min($carried, round($carried - ([lindex $now $n] - [lindex $ring $n]))))}]
         if {$n} { set high [expr {max(min($first, $high), $high - $late)}] } else { set wide [expr {max(min($first, $wide), $wide - $late)}] }
     }
     place .report -width $wide -height $high
@@ -795,8 +802,6 @@ proc screen::Under {x y room above} {
         variable ring {}
         variable rests 1
         set touched [list $px $py $axis]
-        # Beside the report, or below it
-        if {$axis eq "y" ? $px > $x + $room + $clear : $py > $y + $high + $clear} { set touched {} }
     }
     if {$touched ne ""} {
         lassign [motion::size .what] w0 h0

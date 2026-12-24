@@ -220,9 +220,8 @@ proc touches {ms script} {
         set ::core::late {}
         wait 12
         if {![winfo exists .report]} continue
+        if {[dict exists $::core::pins report]} { set ::place [dict get $::core::pins report] }
         lassign $::place x y
-        # The test has the pin at 640 300 at first.
-        if {[dict exists $::core::pins report]} { lassign [dict get $::core::pins report] px py; set x [expr {$x + $px - 640}]; set y [expr {$y + $py - 300}] }
         set l [winfo x .report]; set t0 [winfo y .report]
         set r [expr {$l + [winfo width .report]}]; set b [expr {$t0 + [winfo height .report]}]
         incr ::pictures
@@ -243,7 +242,7 @@ test motion.report-2 {the report never touches the ring, in no picture of its wa
             drive::Settle
             event generate .chart <<ChartMoved>> -data touch
             wait 400
-            set ::place [hud::Middle]
+            set ::place [set ::core::pinned [hud::Middle]]
             set ::hits {}; set ::highs {}; set ::pictures 0
             set ::core::late {}
             touches 420 aim::open
@@ -260,6 +259,29 @@ test motion.report-2 {the report never touches the ring, in no picture of its wa
     }
     set out
 } -cleanup { unset -nocomplain ::core::late; rest; set ::motion::way soft } -result [concat {*}[lrepeat 8 {{} 1 1 0 0}]]
+
+test motion.report-5 {a chart that moved since the line got its words: the report makes room for the place where it is now} -body {
+    set out {}
+    foreach size {390x720 800x480 1024x600 844x390} {
+        foreach way {{19 -60} {-60 -19} {19 60}} {
+            moving phone follow off objects [list [dict create title "Buoy 5" subtitle Light rows [lrepeat 20 {label Shape value pillar depth 0 file ""}] notes {} empty "" footnote ""]]
+            set ::motion::way grow
+            wm geometry . $size
+            drive::Settle
+            event generate .chart <<ChartMoved>> -data touch
+            wait 400
+            set ::place [set ::core::pinned [lmap a [hud::Middle] b $way { expr {$a + $b} }]]
+            set ::hits {}; set ::highs {}; set ::pictures 0
+            set ::core::late {}
+            touches 420 aim::open
+            touches 300 pick::close
+            set moved 0
+            foreach call [core::calls {chart pan *}] { incr moved [expr {[lindex $call 2] + [lindex $call 3]}] }
+            lappend out $::hits $moved [winfo exists .report]
+        }
+    }
+    set out
+} -cleanup { unset -nocomplain ::core::late; rest; set ::motion::way soft } -result [concat {*}[lrepeat 12 {{} 0 0}]]
 
 test motion.report-4 {the ring stays until the report is the line again, and the line and the numbers of the cross never change} -body {
     moving phone follow off objects [list [dict create title "Buoy 5" class BOYLAT subtitle Light rows [lrepeat 20 {label Shape value pillar depth 0 file ""}] notes {} empty "" footnote ""]]
@@ -286,6 +308,7 @@ test motion.report-4 {the ring stays until the report is the line again, and the
 test motion.report-3 {a chart that a person moved does not go back with the report} -body {
     moving phone follow off objects [list [dict create title "Buoy 5" subtitle Light rows {} notes {} empty "" footnote ""]]
     set ::motion::way grow
+    set ::core::pinned {200 60}
     pick::ask 200 60
     wait 500
     set out [expr {[llength [core::calls {chart pan *}]] > 0}]
