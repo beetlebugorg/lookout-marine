@@ -160,13 +160,14 @@ cd LookoutChart-0.0.1-raspberry-pi
 sh bench.sh
 ```
 
-`sh start.sh` starts the chart. On Wayland it sets `ZTK_RENDERER=cpu` for the graphics chip of the Pi (driver v3d), because ztk loses the picture of the chart there when it draws the window with the chip. X11 needs no setting.
+`sh start.sh` starts the app. `bench.sh` measures the chart with the small program `lookout-chart`: the shared texture, the copy, and the canvas at three sizes, and writes `report.txt`.
 
-`bench.sh` runs the shared texture, the copy, and the canvas at three sizes and writes `report.txt`. The first run on a real Pi was on 2026-12-23: a Raspberry Pi 5 with 4 GB, Debian 13, Mesa 26.2.8, and its touch screen of 720x1280. The median of one frame while the chart moves, with a picture of the screen for each row:
+The first run on a real Pi was on 2026-12-23: a Raspberry Pi 5 with 4 GB, Debian 13, Mesa 26.2.8, and its touch screen of 720x1280. The median of one frame while the chart moves, with a look at the screen for each number:
 
 | Window | 720x700 | 720x1280 |
 |---|---|---|
-| Wayland (Weston 14), `start.sh` | 14.4 ms | 22.4 ms |
+| Wayland (Weston 14), shared texture | 7.1 ms | 11.0 ms |
+| Wayland, `LOOKOUT_COPY=1` | 11.4 ms | 18.9 ms |
 | X11 (Xorg 21.1, Openbox) | 15.9 ms | not measured |
 
 macOS needs no other library: the core has libpng and libwebp in it. `US5MD1MC.000` is in the repository tile57-testsuite, and in `bindings/go/testdata` of tile57. The bench needs a display: the headless backend draws no window.
