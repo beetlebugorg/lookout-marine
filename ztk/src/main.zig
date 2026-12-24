@@ -32,8 +32,9 @@ fn sleep(_: ?*anyopaque, micros: i64) void {
     ui.app.io.?.sleep(.fromMicroseconds(micros), .awake) catch {};
 }
 
-/// Where the scripts can connect to: NOAA, and this device for a test.
-const net = "allow=charts.noaa.gov:443,www.charts.noaa.gov:443,localhost,127.0.0.1";
+/// Where the scripts can connect to. An online chart can be on any server, also
+/// on one of the boat.
+const net = "any";
 
 var ui: ztk.Ui = undefined;
 var answers: answer.Answers = undefined;
@@ -147,6 +148,7 @@ fn start(init: std.process.Init) !void {
             .progress = .{ .gpa = gpa, .io = init.io },
         },
         .noaa = .{ .api = &c.noaa, .folder = try downloads(init.environ_map, a), .state = .{ .gpa = gpa, .io = init.io } },
+        .online = .{ .state = .{ .gpa = gpa, .io = init.io } },
     };
     if (store) |s| ch.remembers = c.lookout_store_has(s, c.store_view, "zoom") != 0;
     @import("areas/mariner.zig").recall(&ch);
@@ -161,6 +163,7 @@ fn start(init: std.process.Init) !void {
     try ui.app.it.register("lookout::alert", @import("areas/alert.zig").run);
     try ui.app.it.register("lookout::library", @import("areas/library.zig").run);
     try ui.app.it.register("lookout::noaa", @import("areas/noaa.zig").run);
+    try ui.app.it.register("lookout::online", @import("areas/online.zig").run);
     try ui.app.it.register("lookout::plugin", @import("areas/plugin.zig").run);
     try ui.app.it.register("lookout::table", @import("areas/table.zig").run);
     try ui.app.it.register("lookout::mariner", @import("areas/mariner.zig").run);

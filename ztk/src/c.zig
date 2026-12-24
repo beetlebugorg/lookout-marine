@@ -257,6 +257,11 @@ pub const Mariner = extern struct {
     rest: [512]u8 = @splat(0),
 };
 
+/// What `links_read` gives: the charts by link.
+pub const Links = opaque {};
+pub const Link = extern struct { url: Text, name: Text };
+pub const LinkState = extern struct { active: Text, attribution: Text, err: Text, busy: c_int, missing: c_int = 0 };
+
 pub const Api = struct {
     close: *const fn (*Handle) callconv(.c) void,
     resize: *const fn (*Handle, u32, u32) callconv(.c) c_int,
@@ -328,6 +333,19 @@ pub const Api = struct {
     table_rows_all: *const fn (*const TableRows, *usize) callconv(.c) List(TableRow),
     table_row_cells: *const fn (*const TableRow, *usize) callconv(.c) List(Cell),
     alerts_read: *const fn (*Handle) callconv(.c) ?*Alerts,
+    set_http_provider: *const fn (*Handle, ?*const fn (?*anyopaque, u64, [*:0]const u8, c_int) callconv(.c) void, ?*const fn (?*anyopaque, u64) callconv(.c) void, ?*anyopaque) callconv(.c) void,
+    http_respond_chunk: *const fn (*Handle, u64, ?[*]const u8, usize, c_int, c_int) callconv(.c) void,
+    chart_link_add: *const fn (*Handle, [*:0]const u8) callconv(.c) void,
+    chart_link_select: *const fn (*Handle, ?[*:0]const u8) callconv(.c) void,
+    chart_link_refresh: *const fn (*Handle, [*:0]const u8) callconv(.c) void,
+    chart_link_remove: *const fn (*Handle, [*:0]const u8) callconv(.c) void,
+    chart_link_picture: *const fn (*Handle, [*:0]const u8, c_int, f64, f64, f64, c_int, c_int, [*]u8) callconv(.c) c_int,
+    chart_link_pictures_cancel: *const fn (*Handle) callconv(.c) void,
+    chart_links_changed: *const fn (*Handle) callconv(.c) c_int,
+    links_read: *const fn (*Handle) callconv(.c) ?*Links,
+    links_free: *const fn (*Links) callconv(.c) void,
+    links_state: *const fn (*const Links) callconv(.c) *const LinkState,
+    links_all: *const fn (*const Links, *usize) callconv(.c) List(Link),
     alerts_free: *const fn (*Alerts) callconv(.c) void,
     alerts_seq: *const fn (*const Alerts) callconv(.c) u64,
     alerts_all: *const fn (*const Alerts, *usize) callconv(.c) List(Alert),
@@ -435,6 +453,19 @@ pub const core: Api = .{
     .table_rows_all = lookout_table_rows_all,
     .table_row_cells = lookout_table_row_cells,
     .alerts_read = lookout_alerts_read,
+    .set_http_provider = lookout_set_http_provider,
+    .http_respond_chunk = lookout_http_respond_chunk,
+    .chart_link_add = lookout_chart_link_add,
+    .chart_link_select = lookout_chart_link_select,
+    .chart_link_refresh = lookout_chart_link_refresh,
+    .chart_link_remove = lookout_chart_link_remove,
+    .chart_link_picture = lookout_chart_link_picture,
+    .chart_link_pictures_cancel = lookout_chart_link_pictures_cancel,
+    .chart_links_changed = lookout_chart_links_changed,
+    .links_read = lookout_links_read,
+    .links_free = lookout_links_free,
+    .links_state = lookout_links_state,
+    .links_all = lookout_links_all,
     .alerts_free = lookout_alerts_free,
     .alerts_seq = lookout_alerts_seq,
     .alerts_all = lookout_alerts_all,
@@ -648,6 +679,19 @@ extern fn lookout_table_rows_free(r: *TableRows) void;
 extern fn lookout_table_rows_all(r: *const TableRows, out_n: *usize) List(TableRow);
 extern fn lookout_table_row_cells(row: *const TableRow, out_n: *usize) List(Cell);
 extern fn lookout_alerts_read(h: *Handle) ?*Alerts;
+extern fn lookout_set_http_provider(h: *Handle, get: ?*const fn (?*anyopaque, u64, [*:0]const u8, c_int) callconv(.c) void, cancel: ?*const fn (?*anyopaque, u64) callconv(.c) void, user: ?*anyopaque) void;
+extern fn lookout_http_respond_chunk(h: *Handle, id: u64, bytes: ?[*]const u8, len: usize, status: c_int, done: c_int) void;
+extern fn lookout_chart_link_add(h: *Handle, link: [*:0]const u8) void;
+extern fn lookout_chart_link_select(h: *Handle, url: ?[*:0]const u8) void;
+extern fn lookout_chart_link_refresh(h: *Handle, url: [*:0]const u8) void;
+extern fn lookout_chart_link_remove(h: *Handle, url: [*:0]const u8) void;
+extern fn lookout_chart_link_picture(h: *Handle, url: [*:0]const u8, kind: c_int, lon: f64, lat: f64, zoom: f64, w: c_int, height: c_int, dst: [*]u8) c_int;
+extern fn lookout_chart_link_pictures_cancel(h: *Handle) void;
+extern fn lookout_chart_links_changed(h: *Handle) c_int;
+extern fn lookout_links_read(h: *Handle) ?*Links;
+extern fn lookout_links_free(r: *Links) void;
+extern fn lookout_links_state(r: *const Links) *const LinkState;
+extern fn lookout_links_all(r: *const Links, n: *usize) List(Link);
 extern fn lookout_alerts_free(a: *Alerts) void;
 extern fn lookout_alerts_seq(a: *const Alerts) u64;
 extern fn lookout_alerts_all(a: *const Alerts, out_n: *usize) List(Alert);

@@ -26,6 +26,7 @@ const mariner = @import("areas/mariner.zig");
 const state = @import("state.zig");
 const Library = @import("library.zig").Library;
 const Noaa = @import("areas/noaa.zig").Noaa;
+const Online = @import("areas/online.zig").Online;
 const Allocator = std.mem.Allocator;
 const State = state.State;
 
@@ -87,6 +88,7 @@ pub const Chart = struct {
     alerts: state.List,
     library: Library,
     noaa: Noaa,
+    online: Online,
     /// The folder of the plugins that come with the app, or null.
     plugins: ?[:0]const u8 = null,
     /// The settings file, or null. It ends after `stop`.
@@ -150,6 +152,7 @@ pub const Chart = struct {
         ch.alerts.deinit();
         ch.library.deinit();
         ch.noaa.state.deinit();
+        ch.online.state.deinit();
     }
 
     // ---- For the main thread ------------------------------------------------
@@ -289,6 +292,7 @@ pub const Chart = struct {
         ch.showMariner();
         ch.showFont();
         ch.readLanguages(new);
+        ch.online.opened(ch, new);
         ch.now.status = .open;
         ch.now.opens += 1;
         ch.now.ready = true;
@@ -414,6 +418,7 @@ pub const Chart = struct {
         defer ch.library.close();
         ch.noaa.open(ch);
         defer ch.noaa.close(ch);
+        defer ch.online.close(ch);
         while (true) {
             const t = ch.take(until);
             if (t.quit) {
@@ -427,6 +432,7 @@ pub const Chart = struct {
             }
             const look: Until = if (ch.library.step()) |ms| .{ .at = ch.clock() + ms } else .never;
             ch.noaa.step(ch);
+            ch.online.step(ch);
             if (t.jobs != null or t.woken) if (ch.h) |h| ch.api.frame_kick(h);
             if (ch.h != null and ch.clock() < free_at) {
                 until = .{ .at = free_at };

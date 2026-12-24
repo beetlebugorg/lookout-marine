@@ -74,6 +74,9 @@ pub const Sink = struct {
     tileRespond: *const fn (ctx: *anyopaque, provider_req: u64, bytes: []const u8, status: TileStatus) void,
 };
 
+/// Tiles in a row that did not come before the UI says that parts are missing.
+const few_missed = 2;
+
 /// How many tiles may be outstanding at once. Resolve fetches (style,
 /// sibling, TileJSON, sprites) are always few and have no budget, so a
 /// mariner's new `add` is sent at once rather than wait behind a tile budget
@@ -262,6 +265,8 @@ pub const State = extern struct {
     err: [*:0]const u8,
     /// 1 while a resolve is in flight.
     busy: c_int,
+    /// 1 while the tiles of the active link do not come.
+    missing: c_int,
 };
 
 /// The link list, held until the shell frees it.
@@ -309,6 +314,9 @@ pub const Links = struct {
     /// Raised whenever the snapshot the UI renders changes. ONE consumer: the
     /// shell's frame loop owns the poll.
     changed: bool = false,
+    /// Tiles in a row that did not come: no connection, or a fault of the
+    /// service. From `few_missed` on, the UI says that parts are missing.
+    missed: u32 = 0,
 
     epoch: u64 = 0,
     rs: ?*Resolve = null,
@@ -606,6 +614,9 @@ pub const Links = struct {
                 .empty
             else
                 .failed;
+            const said = self.missed >= few_missed;
+            self.missed = if (st == .failed) self.missed +| 1 else 0;
+            if (said != (self.missed >= few_missed)) self.changed = true;
             self.sink.tileRespond(self.sink.ctx, req.kind.tile, a.bytes, st);
             return;
         }
@@ -1426,6 +1437,7 @@ pub const Links = struct {
     /// more.
     fn clearSources(self: *Links) void {
         self.cancelTiles();
+        self.missed = 0;
         for (self.sources.items) |*s| {
             for (s.templates.items) |t| self.alloc.free(t);
             s.templates.deinit(self.alloc);
@@ -1507,6 +1519,7 @@ pub const Links = struct {
             .attribution = try owned.str(a, self.attribution),
             .err = try owned.str(a, self.err),
             .busy = @intFromBool(self.rs != null),
+            .missing = @intFromBool(self.missed >= few_missed),
         });
         return out;
     }
@@ -2603,6 +2616,19 @@ test "chartlinks: a tile is fetched through the same door and answered back" {
     try f.answer("4/5/5.png", "", 500);
     try testing.expectEqual(TileStatus.failed, f.tiles.items[2].status);
 
+    // One fault can be chance. From the second one on, the UI says it, and the
+    // next good tile ends it.
+    try testing.expect(f.links.missed < few_missed);
+    f.links.changed = false;
+    f.links.askTile("base", 81, 4, 6, 5);
+    try f.answer("4/6/5.png", "", 0);
+    try testing.expect(f.links.missed >= few_missed and f.links.changed);
+    f.links.changed = false;
+    f.links.askTile("base", 82, 4, 7, 5);
+    try f.answer("4/7/5.png", "TILE", 200);
+    try testing.expect(f.links.missed == 0 and f.links.changed);
+    f.tiles.shrinkRetainingCapacity(3);
+
     // A tile for a source with no template is ANSWERED, not dropped: a tile
     // nobody answers is a hole in the chart that never fills.
     f.links.askTile("nobody", 80, 4, 3, 5);
@@ -3030,6 +3056,7 @@ test "chartlinks: lookout's own chart reads as an empty active url" {
     try testing.expectEqualStrings("", std.mem.span(r.state.attribution));
     try testing.expectEqualStrings("", std.mem.span(r.state.err));
     try testing.expectEqual(@as(c_int, 0), r.state.busy);
+    try testing.expectEqual(@as(c_int, 0), r.state.missing);
 }
 
 test "chartlinks: a preview names one tile of a chart, at a point" {

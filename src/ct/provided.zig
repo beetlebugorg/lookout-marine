@@ -72,6 +72,8 @@ pub const Provided = struct {
     pub const Source = struct {
         name: [:0]u8,
         provider: ct.provider.Provider,
+        /// The map takes the tiles of this name from the provider now.
+        bound: bool = false,
     };
 
     pub fn init(alloc: std.mem.Allocator) Provided {
@@ -108,6 +110,7 @@ pub const Provided = struct {
         }
         const s = try self.alloc.create(Source);
         errdefer self.alloc.destroy(s);
+        s.bound = false;
         s.name = try self.alloc.dupeZ(u8, name);
         errdefer self.alloc.free(s.name);
         s.provider = ct.provider.Provider.init(self.alloc);

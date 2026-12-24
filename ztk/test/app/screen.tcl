@@ -9,7 +9,7 @@ set root [file dirname [file dirname [file dirname [file normalize [info script]
 source [file join $root test/drive.tcl]
 source [file join $root test/core.tcl]
 source [file join $root test/app/plugins.tcl]
-foreach file {app net icons chart/gestures chart/menu chart/files chart/goto chart/font hud/cross hud/numbers hud/scale hud/buttons hud/fix pick/report pick/hover alarm/sound alarm/banner library/ready page settings/chart library/charts noaa/coast noaa/waters plugins boat/nearby boat/tables settings/advanced licenses about window single commands menu screen start} {
+foreach file {app net icons chart/gestures chart/menu chart/files chart/goto chart/font hud/cross hud/numbers hud/scale hud/buttons hud/fix pick/report pick/hover alarm/sound alarm/banner library/ready page settings/chart library/charts noaa/coast noaa/waters online/links plugins boat/nearby boat/tables settings/advanced licenses about window single commands menu screen start} {
     source [file join $root app/$file.tcl]
 }
 set f [open [file join $root app/theme.css]]
@@ -79,7 +79,7 @@ proc core::screen {} {
     namespace eval ::lan { variable now {} on 1 }
     namespace eval ::core {
         variable state open building 0 view {-76.4767 38.9763 14 0} scale 25000.0 overscale 1.0 follow off courseup off
-        variable fix {state live lon -76.4596 lat 38.9671} pins {} at {-76.4663 38.9702} symbol {} objects {} alerts {} remembered 0 plugins $::plugins table {} open 0 file {} config {} answer reconnecting scheme day mariner {} languages {} charts {} sets {} noaa {} here {} progress {state idle path {} done 0 total 0 chart {} reason {}} marks {} on {} full 0
+        variable fix {state live lon -76.4596 lat 38.9671} pins {} at {-76.4663 38.9702} symbol {} objects {} alerts {} remembered 0 plugins $::plugins table {} open 0 file {} config {} answer reconnecting scheme day mariner {} languages {} charts {} sets {} noaa {} here {} online {} pictures {} added {} progress {state idle path {} done 0 total 0 chart {} reason {}} marks {} on {} full 0
     }
     boat {value 2.675 age 0.4 state live} {value 327.2 age 0.4 state live} {value 5.42 age 0.8 state live}
     does chart {verb args} {
@@ -176,6 +176,28 @@ proc core::screen {} {
         {*}[lindex $args end] ok [expr {[dict get $args -down] ? [lreverse $rows] : $rows}]
     }
     does library {verb args} { if {$verb in {list charts progress}} { return [set ::core::[dict get {list sets charts charts progress progress} $verb]] } }
+    # The state is the default with the changes in ::core::online. A new chart is
+    # there at once, and a link with "wrong" in it has a problem. ::core::pictures
+    # says for a URL what the core answers, and the default is none.
+    does online {verb args} {
+        set url [lindex $args 0]
+        switch $verb {
+            state { return [dict merge {active "" credit "" problem "" busy 0 missing 0 links {}} $::core::online] }
+            add {
+                dict set ::core::online problem ""
+                if {[string match *wrong* $url]} { dict set ::core::online problem "the link did not answer" } else {
+                    dict set ::core::online links $url ""
+                    dict set ::core::online active $url
+                    dict set ::core::online credit "© OpenStreetMap contributors"
+                }
+            }
+            select { dict set ::core::online active $url }
+            remove { dict unset ::core::online links $url; if {[dict get $::core::online active] eq $url} { dict set ::core::online active "" } }
+            picture { {*}[lindex $args end] ok [expr {[dict exists $::core::pictures $url] ? [dict get $::core::pictures $url] : "none"}]; return }
+            default { return }
+        }
+        event generate . <<LookoutOnline>> -when tail
+    }
     # The state is the default with the changes in ::core::noaa. The waters that
     # are here are in ::core::here, and each has 118 charts.
     does noaa {verb args} {

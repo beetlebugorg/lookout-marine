@@ -26,3 +26,6 @@ image create icon icon-north -data "M12 3l5 16l-5-3.5l-5 3.5z" -size 26 -stroke 
 image create icon icon-dot -data "M12 9a3 3 0 1 0 0 6a3 3 0 0 0 0-6" -size 16 -stroke 6 -viewbox {0 0 24 24}
 image create icon icon-ring -data "M12 5a7 7 0 1 0 0 14a7 7 0 0 0 0-14" -size 16 -stroke 3 -viewbox {0 0 24 24}
 image create icon icon-check -data "M6 12.500l4 4l8-9" -size 16 -stroke 3 -viewbox {0 0 24 24}
+image create icon icon-chosen -data "M5 12.500l5 5l9-11" -size 26 -stroke 3 -viewbox {0 0 24 24}
+# With an image, a size is in points. With none, it is in letters.
+image create photo icon-none -width 16 -height 16

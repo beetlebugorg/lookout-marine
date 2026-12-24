@@ -21,6 +21,7 @@ proc charts::Short {} {
 proc charts::Page {} {
     variable failed
     set sets [::lookout::library list]
+    online::Row
     page::head "Your charts"
     if {$sets eq "" && $failed eq ""} { page::say "There is no chart on this device yet. Add a file or a folder from a chart office, or a chart that is ready (.pmtiles)." }
     foreach s $sets {

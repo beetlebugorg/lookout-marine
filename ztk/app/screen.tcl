@@ -79,6 +79,8 @@ proc screen::open {} {
     if {[tk windowingsystem] eq "aqua"} { proc ::tk::mac::ShowPreferences {} { page::open Settings } }
     alarm::watch screen::layout
     noaa::start
+    online::credit .credit
+    online::start
     ready::watch screen::layout
     foreach {key steps} {plus 1 equal 1 KP_Add 1 minus -1 KP_Subtract -1} { bind . <Key-$key> [list screen::Key %W [list ::lookout::chart zoom $steps]] }
     foreach {key step} {Down 1 Up -1} { bind . <Key-$key> [list screen::Key %W [list screen::Object $step]] }
@@ -212,8 +214,9 @@ proc screen::Layout {} {
     set middle [expr {$x1 - $x0 - ($wide ? 2 * ($::hud::size + $gap) : 0)}]
     set top [expr {$y0 + [alarm::place $center $y0 [expr {min(620, $middle)}] [expr {$h < 700 ? 1 : 2}]]}]
     set limit $above
+    Credit $x0 $x1 $left
     if {!$wide || $h < 480} {
-        foreach part {.zoom .scale .follow} {
+        foreach part {.zoom .scale .follow .credit} {
             if {[winfo manager $part] eq ""} continue
             set y [expr {[dict get [place info $part] -y] - [winfo reqheight $part]}]
             if {$y < $top} { place forget $part } else { set limit [expr {min($limit, $y)}] }
@@ -253,7 +256,31 @@ proc screen::Layout {} {
     if {[winfo exists .page]} { Page $x0 $y0 $x1 $y1 $w $h $above $under }
     Report $x0 $x1 $above [expr {$wide ? $top : $low}]
     hud::cross .chart -top [expr {max($top, $low + $::hud::size)}] -bottom [expr {$h - $above}]
+    # What covers the foot of the chart does not cover the credit.
+    foreach part {.page .report} {
+        if {![winfo exists $part] || [winfo manager $part] eq ""} continue
+        if {$wide && $part eq ".page"} { Credit [expr {$x0 + [winfo reqwidth $part]}] $x1 $above } elseif {!$wide} { Credit $x0 $x1 [Top $part] }
+    }
     if {[winfo exists .start]} { place .start -x $center -y [expr {($y0 + $y1) * .45}] -anchor center -width 310 }
+}
+
+# The credit of an online chart: above the scale, or above LOW with no scale.
+proc screen::Credit {x0 x1 low} {
+    variable gap
+    variable wide
+    if {[.credit cget -text] eq ""} { place forget .credit; return }
+    if {[winfo manager .scale] ne ""} { incr low [expr {-[winfo reqheight .scale] - $gap}] }
+    # On a wide window the scale is beside the numbers, and this is wider.
+    if {$wide && [winfo manager .bar] ne ""} { set low [expr {min($low, [dict get [place info .bar] -y] - [winfo reqheight .bar] - $gap)}] }
+    # The buttons at the right stay free.
+    .credit configure -wraplength [expr {max(120, min(360, $x1 - $x0 - $::hud::size - 2 * $gap))}]
+    place .credit -x $x0 -y $low -anchor sw
+    raise .credit
+}
+proc screen::Top {part} {
+    set at [place info $part]
+    set y [dict get $at -y]
+    expr {round([dict get $at -anchor] in {sw s se} ? $y - [dict get $at -height] : $y) - 6}
 }
 
 # The panel with pages. On a narrow window it is a sheet that covers the

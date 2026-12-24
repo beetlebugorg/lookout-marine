@@ -26,6 +26,7 @@ proc settings::Pick {text sub name choices} { page::pick $text $sub $choices [ge
 proc settings::Scheme {} { string totitle [get scheme] }
 
 proc settings::Display {} {
+    online::Note
     page::head Colors
     Schemes
     page::head "How much the chart shows"
@@ -122,6 +123,7 @@ proc settings::Depth {meters} {
 proc settings::Safety {} { Depth [get safety-contour] }
 
 proc settings::Depths {} {
+    online::Note
     set four [expr {[get shades] == 4}]
     Water $four
     foreach {text sub name} {
@@ -195,6 +197,7 @@ proc settings::Ink {color} {
 # ---- Text
 
 proc settings::Text {} {
+    online::Note
     page::head "On the chart"
     On "Names of places" "" names
     On Lights "Such as Fl G 4s" light-descriptions

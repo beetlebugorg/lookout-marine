@@ -1,0 +1,165 @@
+# The online charts with the real core, the loader, and the map service of
+# online.py in DIR. online.sh starts it two times: the second is the next start.
+lassign $argv dir start
+set argv ""
+set f [open $dir/port]
+set server http://127.0.0.1:[read $f]
+close $f
+source [file join [file dirname [file normalize [info script]]] ../../app/main.tcl]
+# The clock with no screen jumps from timer to timer, so 30 seconds are over
+# before a file is here.
+set net::quiet 1000000000
+set bad 0
+proc check {name script} {
+    if {[catch {uplevel #0 [list expr $script]} out] || !$out} { incr ::bad; puts "FAIL $name: $out [lookout::online state] $net::wants" } else { puts "ok $name" }
+}
+proc until {script {ms 25000}} {
+    set end [expr {[clock milliseconds] + $ms}]
+    while {[clock milliseconds] < $end} {
+        if {[uplevel #0 [list expr $script]]} { return 1 }
+        after 10 { set ::tick 1 }
+        vwait ::tick
+    }
+    return 0
+}
+proc S {key} { dict getdef [lookout::online state] $key "" }
+proc turn {name on} { if {$on} { close [open $::dir/$name w] } else { file delete $::dir/$name } }
+# {CONNECTION PATH ...}
+proc asked {} { if {![file exists $::dir/log]} return; set f [open $::dir/log]; set out [read $f]; close $f; return $out }
+proc tiles {} { lsearch -all -inline [asked] /t/* }
+proc forget {} { file delete $::dir/log }
+proc picture {url {lon -76.48}} { set ::got ""; lookout::online picture $url $lon 38.97 9 168 126 -command {apply {{ok answer} { set ::got [lindex $answer 0]; set ::bytes [lindex $answer 1] }}}; until {$::got ne ""}; return $::got }
+# At its start the core says that it needs no file. That would also drop the
+# files of this script, so wait for it.
+set cleared 0
+trace add execution net::drop enter {apply {{args} { set ::cleared 1 }}}
+start::close
+until {[lookout::online state] ne "" && $cleared}
+
+if {$start eq "first"} {
+    check "at the start: the chart of Lookout" {[S active] eq "" && [S links] eq ""}
+
+    # The loader
+    proc loads {path} { loads2 $::server$path }
+    proc loads2 {url} { set ::end ""; net::small x $url {apply {{bytes status} { set ::got $bytes; set ::end $status }}}; until {$::end ne ""}; return $::end }
+    check "a small file, one that moved, and one that is not there" {[loads /satellite/tiles.json] == 200 && [string match *Satellite* $got] && [loads /satellite/moved.json] == 200 && [string match *Satellite* $got] && [loads /gone] == 404 && $got eq ""}
+    check "an address in capitals that moved" {[loads2 [string map {http:// HTTP://} $server]/satellite/moved.json] == 200 && [string match *Satellite* $got]}
+    set net::quiet 300
+    turn slow 1
+    check "no answer in time" {[loads /t/1/1/1.png] == 0 && [dict size $net::crew] == 0}
+    set net::quiet 1000000000
+    turn slow 0
+    forget
+    set n 0
+    for {set i 0} {$i < 60} {incr i} { net::small $i $server/t/9/$i/1.png {apply {{bytes status} { incr ::n [expr {$status == 200 && [string length $bytes] > 100}] }}} }
+    check "60 tiles come over at most 6 connections" {[until {$n == 60}] && [llength [lsort -unique [dict keys [asked]]]] <= 6 && [dict size $net::crew] <= 6}
+    set n 0
+    for {set i 0} {$i < 60} {incr i} { net::small $i $server/t/9/$i/1.png {apply {{args} { incr ::n }}} }
+    net::drop
+    until 0 300
+    check "nobody needs them: no answer, and the queue is empty" {[until {$net::queue eq ""}] && $n == 0 && $net::queue eq "" && $net::wants eq ""}
+
+    # A service that does not answer
+    turn slow 1
+    for {set i 0} {$i < 30} {incr i} { net::small $i $server/t/9/$i/1.png {apply {{args} {}}} }
+    until 0 200
+    set other [string map {127.0.0.1 localhost} $server]
+    proc soon {url} { set ::end ""; net::small x $url {apply {{bytes status} { set ::end $status }}}; expr {[until {$::end ne ""} 1000] && $::end == 200} }
+    check "a dead service does not stop another one" {[soon $other/satellite/tiles.json] && [llength $net::queue] == 24}
+    net::drop
+    check "nobody needs its files: it can load others at once" {[soon $server/satellite/tiles.json]}
+    turn slow 0
+
+    # A chart
+    page::open Charts
+    page::go Shown
+    page::go "Add online"
+    set online::link $server/gone.json
+    online::Go
+    check "a wrong link: a reason, and no chart" {[until {[S problem] ne "" && ![S busy]}] && [S links] eq "" && [page::at] eq "Add online"}
+    puts "   it says: [S problem]"
+    forget
+    set online::link " $server/style.json "
+    online::Go
+    check "a style: it shows, and the page goes back" {[until {[S active] eq "$server/style.json"}] && [S problem] eq "" && [dict get [S links] $server/style.json] eq "Harbor map" && [until {[page::at] eq "Shown"}]}
+    check "the credit is on the chart, with no HTML" {[S credit] eq "© The mappers" && [.credit cget -text] eq "© The mappers"}
+    lookout::chart go -76.48 38.97 -zoom 12
+    check "the tiles come" {[until {[llength [tiles]] > 4}]}
+    online::Select $server/satellite/moved.json
+    check "a TileJSON that moved" {[until {[S active] eq "$server/satellite/moved.json"}] && [dict get [S links] $server/satellite/moved.json] eq "Satellite"}
+    check "a picture of the one that does not show" {[until {[picture $server/style.json] eq "ready"}] && [string range $bytes 0 14] eq "P6 168 126 255\n" && [string length $bytes] == 15 + 168 * 126 * 3}
+    # A press on the row of the first one
+    online::Select $server/style.json
+    check "back to the first one" {[until {[S active] eq "$server/style.json"}]}
+
+    # Many styles use one name for their source, and each has its own tiles.
+    # The core keeps a picture for its place, so each one is for a new place.
+    proc shown {lon} {
+        if {[picture [S active] $lon] ne "ready"} { return none }
+        binary scan [string range $::bytes end-2999 end] cu* all
+        set n 0
+        foreach {r - -} $all { incr n [expr {$r > 130}] }
+        expr {$n > 900 ? "red" : $n < 100 ? "blue" : "both $n"}
+    }
+    set seen {}
+    set place 0
+    foreach {name color} {red red style blue red red style blue} {
+        online::Select $server/$name.json
+        until {[S active] eq "$server/$name.json"}
+        incr place 5
+        until {[set now [shown $place]] ne "none"}
+        lappend seen [expr {$now eq $color}]
+    }
+    check "another chart with the same names in it shows its own tiles" {$seen eq {1 1 1 1}}
+    lookout::online remove $server/red.json
+
+    online::Select $server/broken.json
+    check "tiles that do not come: the app says so" {[until {[string match "Parts of this chart are missing*" [.credit cget -text]]}]}
+    online::Select $server/style.json
+    check "and no longer, with a chart that comes" {[until {[.credit cget -text] eq "© The mappers"}]}
+    lookout::online remove $server/broken.json
+
+    # A map has room for 8 sources at one time.
+    set seen {}
+    for {set i 0} {$i < 12} {incr i} { online::Select $server/n$i.json; lappend seen [until {[S active] eq "$server/n$i.json"} 3000]; lookout::online remove $server/n$i.json }
+    check "12 charts, each with another name in it" {0 ni $seen}
+    online::Select $server/style.json
+    until {[S active] eq "$server/style.json"}
+
+    # A chart from the network that names files of this device
+    set spied {}
+    trace add execution open enter {apply {{call op} { if {[string match */secret/* $call]} { lappend ::spied $call } }}}
+    set named {}
+    trace add execution online::Load enter {apply {{call op} { if {[lindex $call 2 0] eq "get" && [string match file:* [lindex $call 2 2]]} { lappend ::named [lindex $call 2 3] } }}}
+    online::Select $server/spy.json
+    check "a chart from the network reads no file here" {[until {[S active] eq "$server/spy.json"}] && ![until {1 in $named} 1500] && $spied eq ""}
+    lookout::online remove $server/spy.json
+    check "removed: the chart of Lookout shows" {[until {[S active] eq ""}] && ![dict exists [S links] $server/spy.json] && [until {[.credit cget -text] eq ""}]}
+
+    # A file of this device
+    set f [open "$dir/my chart.json" w]
+    puts $f [string map [list SERVER $server] {{"version": 8, "name": "Mine", "sources": {"a": {"type": "raster", "tiles": ["SERVER/t/{z}/{x}/{y}.png"], "tileSize": 256}}, "layers": [{"id": "a", "type": "raster", "source": "a"}]}}]
+    close $f
+    lookout::online add "$dir/my chart.json"
+    check "a style from a file" {[until {[S active] ne ""}] && [dict values [S links]] eq {{Harbor map} Satellite Mine}}
+
+    # The core needs no tile of a chart that does not show any more.
+    lookout::online select $server/style.json
+    until {[S active] eq "$server/style.json"}
+    until {$net::wants eq ""}
+    turn slow 1
+    lookout::chart go 10 54 -zoom 13
+    until {[dict size $net::wants] > 10}
+    set old [dict keys $net::wants]
+    lookout::online select
+    check "another chart: the tiles that wait are dropped" {[llength $old] > 10 && [until {![llength [lmap id $old { if {![dict exists $net::wants $id]} continue; set id }]]} 4000]}
+    lookout::online select $server/style.json
+    until {[S active] eq "$server/style.json"}
+    turn slow 0
+} else {
+    check "the next start shows the same chart" {[until {[S active] eq "$server/style.json"}] && [dict values [S links]] eq {{Harbor map} Satellite Mine} && [until {[.credit cget -text] eq "© The mappers"}]}
+    lookout::online select
+    check "the chart of Lookout again" {[until {[S active] eq ""}] && [until {[.credit cget -text] eq ""}]}
+}
+puts [expr {$bad ? "$bad failed" : "$start: all passed"}]
+exit $bad
