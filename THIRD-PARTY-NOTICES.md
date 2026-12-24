@@ -31,7 +31,7 @@ The S-57, S-101 and raster chart engine.
 Renders the chart.
 
 - License: MIT
-- Commit: `5bcf6ba4d2712e6ab5151e763fe3db7079329cd7`
+- Commit: `13cb5d591b8416309f4d43253ee41b927516d498`
 - Copyright: © 2026 Jeremy Collins
 - Pinned in: `build.zig.zon`
 - Upstream: <https://github.com/beetlebugorg/charttable>
@@ -113,8 +113,8 @@ Decodes the WebP tiles a chart link serves.
 Reads interlaced and 16-bit PNGs.
 
 - License: PNG Reference Library License version 2
-- Version: 1.6.44
-- Copyright: © 1995-2024 The PNG Reference Library Authors
+- Version: 1.6.59
+- Copyright: © 1995-2026 The PNG Reference Library Authors
 - Pinned in: `charttable's build.zig.zon`
 - Upstream: <https://github.com/pnggroup/libpng>
 - Ships on: macOS, iOS, Android, Linux, Windows

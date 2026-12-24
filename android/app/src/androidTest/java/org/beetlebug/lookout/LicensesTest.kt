@@ -90,7 +90,7 @@ class LicensesTest {
             "https://github.com/webmproject/libwebp",
             "Redistribution and use in source and binary forms"),
         Expected("libpng", "Reads interlaced and 16-bit PNGs.", "libpng-2.0",
-            "PNG Reference Library License version 2", "1.6.44", "charttable's build.zig.zon",
+            "PNG Reference Library License version 2", "1.6.59", "charttable's build.zig.zon",
             "https://github.com/pnggroup/libpng", "COPYRIGHT NOTICE, DISCLAIMER, and LICENSE"),
         Expected("zlib", "Deflate compression.", "Zlib", "zlib License", "1.3.1",
             "charttable's build.zig.zon", "https://github.com/madler/zlib",
