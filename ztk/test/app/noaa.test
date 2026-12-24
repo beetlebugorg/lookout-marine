@@ -124,6 +124,22 @@ test noaa.download-7 {after a restart the charts that are ready open at once, an
     set out
 } -result {{{chart open {}} {chart open /n/a.pmtiles}} {chart open {/n/a.pmtiles /n/b.pmtiles}} 0 {{chart open {}} {chart open /n/a.pmtiles}} {chart open /n/b.pmtiles} 1}
 
+test noaa.download-8 {an order that brought no new chart does not move the map at the work after it} -body {
+    screen_on phone remembered 1 charts /n/a.pmtiles noaa {work none}
+    ready::order
+    core::tell Noaa
+    set out $::ready::ordered
+    foreach {work charts} {done /n/a.pmtiles done {/n/a.pmtiles /n/b.pmtiles}} {
+        set ::core::noaa {work running}
+        core::tell Noaa
+        lappend out $::ready::ordered
+        set ::core::charts $charts
+        set ::core::noaa [list work $work]
+        core::tell Noaa
+    }
+    lappend out [lindex [core::calls {chart open *}] end] $::chart::fitting
+} -result {1 1 0 {chart open {/n/a.pmtiles /n/b.pmtiles}} 0}
+
 test noaa.updates-2 {a new edition has the name of the old chart, so the chart opens again} -body {
     screen_on phone charts /n/a.pmtiles noaa {work running}
     core::tell Noaa

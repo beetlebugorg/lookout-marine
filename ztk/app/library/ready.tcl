@@ -18,8 +18,8 @@ namespace eval ready {
     variable from library
     # The charts before the work
     variable had {}
-    # A person ordered the work since this start. Work that an earlier start
-    # left goes on by itself, and then the place of the map stays.
+    # 1 when a person ordered the work, and 2 when that work has ended. Work that
+    # an earlier start left goes on by itself, and then the place of the map stays.
     variable ordered 0
     # The new charts of the last work are not on the list yet
     variable late 0
@@ -37,11 +37,14 @@ proc ready::watch {command} {
     Read
 }
 
+# A person orders charts now.
+proc ready::order {} { variable ordered 1 }
+
 proc ready::prepare {path} {
     variable asked $path
     variable busy
     variable had
-    variable ordered 1
+    order
     if {!$busy} { set had [::lookout::library charts] }
     ::lookout::library prepare $asked
 }
@@ -79,6 +82,7 @@ proc ready::New {} {
 }
 
 proc ready::Read {} {
+    variable ordered
     variable late
     variable from
     variable busy
@@ -88,7 +92,11 @@ proc ready::Read {} {
     set p [Now]
     set state [dict get $p state]
     if {$state in {reading working}} {
-        if {!$busy} { set had [::lookout::library charts]; set late 0 }
+        if {!$busy} {
+            set had [::lookout::library charts]
+            if {$ordered == 2} { set ordered 0 }
+            set late 0
+        }
         set busy 1
         # At a start the charts that are ready do not wait for the others.
         if {[First]} { set had [::lookout::library charts] }
@@ -98,6 +106,7 @@ proc ready::Read {} {
     }
     if {$busy || ($asked ne "" && $state ne "idle" && [dict get $p path] eq $asked)} {
         set busy 0
+        if {$ordered} { set ordered 2 }
         if {[dict get $p path] eq $asked} { set asked "" }
         destroy .ready
         {*}$::ready::changed
