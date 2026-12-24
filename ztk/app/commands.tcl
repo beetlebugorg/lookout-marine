@@ -86,7 +86,7 @@ commands::define boat "Boat data" "" boat::open
 commands::define licenses Licenses "" {page::open Licenses}
 commands::define about "About Lookout Marine" "" {page::open About}
 commands::define settings Settings Comma {page::open Settings} field
-commands::define full "Full screen" [expr {$tcl_platform(os) eq "Darwin" ? "" : "F11"}] window::full field
+commands::define full "Full screen" [expr {[tk windowingsystem] eq "aqua" ? "" : "F11"}] window::full field
 
 # Day, dusk, night, and day again
 proc commands::Scheme {} {
