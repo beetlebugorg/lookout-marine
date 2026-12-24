@@ -683,6 +683,18 @@ test plugin.install-1 {a file shows what it may do, and only the button installs
     lappend out [core::calls {plugin install *}] [page::at] [drive::sees Tides]
 } -result {Install 1 0 Plugins 0 {{plugin install /d/Tides.lkplug -command {plugin::Installed Tides}}} Plugins 1}
 
+test plugin.open-1 {a plugin that another app opens asks, and a chart goes on the list} -body {
+    screen_on phone file $::tides
+    start::show
+    event generate . <<OpenFile>> -data "/d/My Tides.lkplug"
+    update
+    set out [list [page::at] [core::calls {plugin inspect *}] [winfo exists .start] [llength [core::calls {plugin install *}]] [core::calls {library prepare *}]]
+    page::close
+    event generate . <<OpenFile>> -data "/d/My Bay.zip"
+    update
+    lappend out [core::calls {library prepare *}] [page::at]
+} -result {Install {{plugin inspect {/d/My Tides.lkplug} -command {plugin::Offered {/d/My Tides.lkplug}}}} 0 0 {} {{library prepare {/d/My Bay.zip}}} Charts}
+
 test plugin.install-2 {an update says what is new, and an older version says so} -body {
     screen_on computer file [dict merge $::tides {installed {version 2.0 origin installed adds {"Raise alarms."} drops {} older 1}}]
     plugin::Offer /d/Tides.lkplug
