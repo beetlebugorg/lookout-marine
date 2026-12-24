@@ -44,6 +44,12 @@ proc noaa::Load {ok words} {
 }
 
 proc noaa::open {} {
+    Look
+    if {[page::at] eq ""} { page::open Charts }
+    page::go Waters
+}
+# The page begins with the waters that this device has.
+proc noaa::Look {} {
     variable picked
     variable touched
     set s [::lookout::noaa state]
@@ -51,8 +57,6 @@ proc noaa::open {} {
     # A choice of this person stays while the app works on it.
     if {!$touched || ![Busy $s]} { set touched 0; set picked [Chosen $s] }
     if {$s ne "" && ![dict get $s catalog]} { ::lookout::noaa refresh }
-    if {[page::at] eq ""} { page::open Charts }
-    page::go Waters
 }
 
 proc noaa::Chosen {s} {
@@ -64,6 +68,14 @@ proc noaa::here {} {
     return 0
 }
 proc noaa::Busy {s} { expr {$s ne "" && [dict get $s work] eq "running"} }
+
+# 1 when there is nothing to order: the work has begun, or all is here.
+proc noaa::Ready {} {
+    variable picked
+    variable cost
+    if {[Busy [::lookout::noaa state]]} { return 1 }
+    expr {$picked ne "" && [lindex $cost 0] eq $picked && ![dict get [lindex $cost 1] charts] && [dict get [lindex $cost 1] gone] eq ""}
+}
 
 proc noaa::Changed {} {
     variable picked
@@ -151,7 +163,10 @@ proc noaa::Foot {s} {
     } elseif {$gone ne ""} {
         page::say "[Names $gone] will go from this device"
         page::buttons {{"Take away" noaa::Get main}}
-    } elseif {$picked eq ""} { page::say "Choose your waters. The charts are free." } else {
+    } elseif {$picked eq ""} {
+        page::say "Choose your waters. The charts are free."
+        page::buttons {{"Get them" "" main}}
+    } else {
         page::say "[charts::Count [dict get $c here] chart], all here"
     }
 }
@@ -223,6 +238,7 @@ proc noaa::Apply {args} {
     variable touched 1
     ready::order
     ::lookout::noaa apply $picked {*}$args
+    if {[page::at] eq "Waters"} setup::next
 }
 proc noaa::Update {} { ready::order; ::lookout::noaa update }
 proc noaa::Again {} {

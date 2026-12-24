@@ -82,7 +82,7 @@ proc depths::Page {} {
     } { page::state $text $sub [settings::Depth [dict get $plan $name]] none }
     page::say "The depths of a chart have no tide and no waves in them, and a survey can be old. Leave room for that."
     variable half
-    if {$why eq "" && $half eq "" && ![Is $plan]} { page::foot; page::buttons {{"Use these depths" depths::Use main}} }
+    if {$::page::guide eq "" && $why eq "" && $half eq "" && ![Is $plan]} { page::foot; page::buttons {{"Use these depths" depths::Use main}} }
 }
 # The field, or nothing before the page has one
 proc depths::Field {} {

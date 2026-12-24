@@ -25,9 +25,9 @@ proc start::show {} {
     set order {noaa open online look}
     foreach s [::lookout::library list] { if {[dict get $s on]} { set order {look noaa open online}; break } }
     foreach b $order { button $w.$b }
-    $w.noaa configure -text "Get free charts from NOAA" -command { start::close; noaa::open }
-    $w.open configure -text "Use charts on this device" -command { start::close; page::open Charts; chart::choose }
-    $w.online configure -text "Choose an online chart" -command { start::close; online::open }
+    $w.noaa configure -text "Get free charts from NOAA" -command { setup::from noaa }
+    $w.open configure -text "Use charts on this device" -command { setup::from device }
+    $w.online configure -text "Choose an online chart" -command { setup::from online }
     $w.look configure -text "Show my charts" -command start::over
     if {[lindex $order 0] ne "look" || ![ready::finding]} charts
     foreach {part class} {title title early early warning sub version sub} { ztk::class $w.$part add $class }
@@ -66,7 +66,7 @@ proc start::Place {x0 y0 x1 y1} {
 proc start::close {} { destroy .start }
 
 # A person who wants no charts now is not asked again.
-proc start::over {} { ::lookout::setup done 1; close }
+proc start::over {} { setup::over; close }
 
 # The core has read the charts of this device. They are behind the first page, or
 # there are none, as when their folder is gone.
