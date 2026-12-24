@@ -186,9 +186,11 @@ proc chart::Warning {} {
 proc chart::Tell {} {
     variable seen
     set state [lindex [::lookout::chart state] 0]
-    # The map of the world at the start is no chart.
+    # The map of the world at the start is no chart. With one chart seen this asks
+    # no more: the list of all charts of NOAA has 7236 paths, and a chart that
+    # moves tells of itself for each picture.
     variable loose
-    if {$state eq "open" && ![ready::finding] && ($loose ne "" || [::lookout::library charts] ne "")} { set seen 1 }
+    if {!$seen && $state eq "open" && ![ready::finding] && ($loose ne "" || [::lookout::library charts] ne "")} { set seen 1 }
     hud::working chart [expr {$state eq "opening" || [::lookout::chart building] ? -1 : ""}]
     screen::note [Step]
 }
