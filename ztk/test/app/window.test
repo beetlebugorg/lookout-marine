@@ -221,9 +221,9 @@ test chart.goto-5 {the first touch of a finger opens the keyboard of ztk for a f
     goto::close
     drive::Settle
     lappend out [dict get [ztk::keyboard state] visible]
-    foreach panel {scale place} { goto::$panel; drive::Settle; lappend out [dict get [ztk::keyboard state] page]; goto::close; drive::Settle }
+    foreach panel {scale place {name 1 "Mark 1"} place} { goto::[lindex $panel 0] {*}[lrange $panel 1 end]; drive::Settle; lappend out [dict get [ztk::keyboard state] page]; goto::close; drive::Settle }
     set out
-} -cleanup { set ::app::finger 0; ztk::keyboard configure -mode off; goto::close } -result {0 1 1 0 digits letters}
+} -cleanup { set ::app::finger 0; ztk::keyboard configure -mode off; goto::close } -result {0 1 1 0 digits position letters position}
 
 test chart.goto-6 {a phone, a Mac, and Windows keep the keyboard of their system} -body {
     set out {}
