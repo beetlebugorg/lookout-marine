@@ -99,10 +99,10 @@ fn remembering(
 
     var known = std.StringHashMap(Known).init(a);
     const file = try std.fmt.allocPrint(a, "{s}/sources-{x:0>16}.txt", .{ memory, std.hash.Wyhash.hash(0, root) });
-    try read(a, io, file, root, &known);
+    const last = try read(a, io, file, root, &known);
 
     var kept: usize = 0;
-    var sources: usize = 0;
+    var sources = false;
     var paths = std.ArrayList([]const u8).empty;
     var stats = std.StringHashMap(std.Io.File.Stat).init(a);
     var walker = try dir.walk(a);
@@ -113,7 +113,7 @@ fn remembering(
         if (!source and !isOtherChart(e.basename)) continue;
         const path = try std.fs.path.join(a, &.{ root, e.path });
         if (source) {
-            sources += 1;
+            sources = true;
             const st = try dir.statFile(io, e.path, .{});
             try stats.put(path, st);
             if (known.get(path)) |k| {
@@ -139,10 +139,8 @@ fn remembering(
             return std.mem.lessThan(u8, x.path, y.path);
         }
     }.lessThan);
-    // The same sources as in the file, so it stays.
-    if (kept == sources and known.count() == sources) return true;
     // A disk that takes no file only costs the time of the next look.
-    if (sources > 0) write(a, io, file, root, out.items, &stats) catch {};
+    if (sources) write(a, io, file, last, root, out.items, &stats) catch {};
     return true;
 }
 
@@ -157,21 +155,22 @@ fn append(alloc: std.mem.Allocator, out: *std.ArrayList(Row), row: Row) !void {
 
 /// The lines after the head and the folder: the size, the two times, the kind,
 /// the scale, the edition, the update, the four bounds or `-`, the name, and the
-/// path. A tab is between two of them.
-fn read(a: std.mem.Allocator, io: std.Io, file: []const u8, root: []const u8, known: *std.StringHashMap(Known)) !void {
-    const text = std.Io.Dir.cwd().readFileAlloc(io, file, a, .limited(64 << 20)) catch return;
+/// path. A tab is between two of them. Gives the text of the file.
+fn read(a: std.mem.Allocator, io: std.Io, file: []const u8, root: []const u8, known: *std.StringHashMap(Known)) ![]const u8 {
+    const text = std.Io.Dir.cwd().readFileAlloc(io, file, a, .limited(64 << 20)) catch return "";
     // The last line says that the file is whole.
-    if (!std.mem.endsWith(u8, text, "\nend\n")) return;
+    if (!std.mem.endsWith(u8, text, "\nend\n")) return text;
     var lines = std.mem.splitScalar(u8, text[0 .. text.len - "\nend\n".len], '\n');
-    if (!std.mem.eql(u8, lines.next() orelse "", head)) return;
-    if (!std.mem.eql(u8, lines.next() orelse "", root)) return;
+    if (!std.mem.eql(u8, lines.next() orelse "", head)) return text;
+    if (!std.mem.eql(u8, lines.next() orelse "", root)) return text;
     while (lines.next()) |line| {
         const k = parse(line) orelse {
             known.clearRetainingCapacity();
-            return;
+            return text;
         };
         try known.put(k.row.path, k);
     }
+    return text;
 }
 
 fn parse(line: []const u8) ?Known {
@@ -197,10 +196,12 @@ fn parse(line: []const u8) ?Known {
     return if (f.next() == null and k.row.path.len > 0) k else null;
 }
 
+/// Writes the list, when it differs from the text `last` of its file.
 fn write(
     a: std.mem.Allocator,
     io: std.Io,
     file: []const u8,
+    last: []const u8,
     root: []const u8,
     rows: []const Row,
     stats: *const std.StringHashMap(std.Io.File.Stat),
@@ -211,7 +212,8 @@ fn write(
     try w.print("{s}\n{s}\n", .{ head, root });
     for (rows) |r| {
         const st = stats.get(r.path) orelse continue;
-        if (r.bytes != st.size) continue;
+        // A file that is no chart may be one that could not be read this time.
+        if (r.kind == .other or r.bytes != st.size) continue;
         if (now - @max(st.mtime.nanoseconds, st.ctime.nanoseconds) < settled_ns) continue;
         if (std.mem.indexOfAny(u8, r.path, "\t\n") != null or std.mem.indexOfAny(u8, r.name, "\t\n") != null) continue;
         try w.print("{d}\t{d}\t{d}\t{t}\t{d}\t{d}\t{d}\t", .{ st.size, st.mtime.nanoseconds, st.ctime.nanoseconds, r.kind, r.scale, r.edition, r.update });
@@ -219,6 +221,7 @@ fn write(
         try w.print("\t{s}\t{s}\n", .{ r.name, r.path });
     }
     try w.writeAll("end\n");
+    if (std.mem.eql(u8, last, text.written())) return;
     var atomic = try std.Io.Dir.cwd().createFileAtomic(io, file, .{ .replace = true });
     defer atomic.deinit(io);
     try atomic.file.writeStreamingAll(io, text.written());
@@ -233,6 +236,8 @@ const t = std.testing;
 /// first letter of a file is its edition.
 const Engine = struct {
     read: usize = 0,
+    /// The files cannot be read, so each one is no chart.
+    loose: bool = false,
 
     fn ask(ctx: ?*anyopaque, alloc: std.mem.Allocator, path: []const u8, out: *std.ArrayList(Row)) bool {
         const self: *Engine = @ptrCast(@alignCast(ctx.?));
@@ -262,7 +267,7 @@ const Engine = struct {
         try append(alloc, out, .{
             .path = path,
             .name = if (source) base[0 .. base.len - 4] else base,
-            .kind = if (!source) .baked else if (std.mem.endsWith(u8, base, ".000")) .source else .update,
+            .kind = if (self.loose) .other else if (!source) .baked else if (std.mem.endsWith(u8, base, ".000")) .source else .update,
             .bytes = data.len,
             .scale = 12000,
             .bounds = if (source) .{ -76.5, 38.9, -76.25, 39.0125 } else null,
@@ -328,7 +333,7 @@ const Look = struct {
 test "a second look reads only what is new or differs, and says the same" {
     var l = try Look.init();
     defer l.deinit();
-    for (0..20) |i| {
+    for (0..40) |i| {
         var name: [40]u8 = undefined;
         try l.put(try std.fmt.bufPrint(&name, "charts/a/US5MD{d:0>2}M.000", .{i}), "4 one");
     }
@@ -339,12 +344,12 @@ test "a second look reads only what is new or differs, and says the same" {
 
     // A file that is this new does not stay in the list.
     _ = try l.look(&one);
-    try t.expectEqual(@as(usize, 22), l.engine.read);
+    try t.expectEqual(@as(usize, 42), l.engine.read);
     _ = try l.look(&one);
-    try t.expectEqual(@as(usize, 22), l.engine.read);
+    try t.expectEqual(@as(usize, 42), l.engine.read);
     l.settle();
     const first = try l.look(&one);
-    try t.expectEqual(@as(usize, 22), l.engine.read);
+    try t.expectEqual(@as(usize, 42), l.engine.read);
 
     // Only the prepared chart.
     try t.expectEqualStrings(first, try l.look(&two));
@@ -359,7 +364,7 @@ test "a second look reads only what is new or differs, and says the same" {
     try t.expect(std.mem.indexOf(u8, next, "a/US5MD04M.000 US5MD04M source 5 5.3") != null);
     try t.expect(std.mem.indexOf(u8, next, "a/US5MD90M.000 US5MD90M source 5 1.3") != null);
     try t.expect(std.mem.indexOf(u8, next, "US5MD05M") == null);
-    try t.expectEqual(@as(usize, 22), std.mem.count(u8, next, "\n"));
+    try t.expectEqual(@as(usize, 42), std.mem.count(u8, next, "\n"));
 }
 
 test "a broken list, or one of another form, is no list" {
@@ -391,4 +396,37 @@ test "a broken list, or one of another form, is no list" {
     try l.tmp.dir.deleteTree(Look.io, "memory");
     try t.expectEqualStrings(first, try l.look(&two));
     try t.expectEqual(@as(usize, 2), l.engine.read);
+}
+
+test "a chart that could not be read one time is read again" {
+    var l = try Look.init();
+    defer l.deinit();
+    try l.put("charts/US5MD01M.000", "4 one");
+    l.settle();
+    var buf: [2000]u8 = undefined;
+    l.engine.loose = true;
+    try t.expect(std.mem.indexOf(u8, try l.look(&buf), " other ") != null);
+    l.engine.loose = false;
+    try t.expect(std.mem.indexOf(u8, try l.look(&buf), " source ") != null);
+}
+
+test "a list that says the same is not written again" {
+    var l = try Look.init();
+    defer l.deinit();
+    try l.put("charts/US5MD01M.000", "4 one");
+    try l.put("charts/US5MD02M.000", "4 one");
+    l.settle();
+    var buf: [2000]u8 = undefined;
+    // With `loose` neither one is kept, as with the catalog of an exchange set.
+    for ([_]bool{ true, false }) |loose| {
+        l.engine.loose = loose;
+        _ = try l.look(&buf);
+        const name = try std.fmt.allocPrint(t.allocator, "memory/sources-{x:0>16}.txt", .{std.hash.Wyhash.hash(0, l.root)});
+        defer t.allocator.free(name);
+        const before = try l.tmp.dir.statFile(Look.io, name, .{});
+        _ = try l.look(&buf);
+        const after = try l.tmp.dir.statFile(Look.io, name, .{});
+        try t.expectEqual(before.inode, after.inode);
+        try t.expectEqual(before.mtime.nanoseconds, after.mtime.nanoseconds);
+    }
 }
