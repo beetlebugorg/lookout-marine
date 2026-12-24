@@ -861,6 +861,7 @@ pub fn build(b: *std.Build) void {
             // it takes the renderer's camera even in a host test that never
             // draws anything.
             ov_mod.addImport("charttable", cfg.charttable_mod);
+            if (cfg.vk_loader) ov_mod.linkSystemLibrary("vulkan", .{});
 
             const host_smoke_mod = b.createModule(.{
                 .root_source_file = b.path("test/host_smoke.zig"),
