@@ -291,6 +291,11 @@ export fn lookout_screen_to_geo(h: ?*lookout, x_pt: f32, y_pt: f32, lon: *f64, l
     lon.* = g.lon;
     lat.* = g.lat;
 }
+export fn lookout_water_logical(h: ?*lookout, x_pt: f32, y_pt: f32, most: f32, out: [*]f32, count: usize) void {
+    const l = locked(h);
+    defer l.apiUnlock();
+    l.waterLogical(x_pt, y_pt, most, out[0..count]);
+}
 export fn lookout_geo_to_screen(h: ?*lookout, lon: f64, lat: f64, x_pt: *f32, y_pt: *f32) void {
     const l = locked(h);
     defer l.apiUnlock();

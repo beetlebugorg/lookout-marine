@@ -3615,6 +3615,31 @@ pub const Lookout = struct {
         }
     }
 
+    /// The largest distance of `waterLogical`, in logical points.
+    pub const max_water_pt = 64;
+
+    /// How far the charted water goes from a logical point, at most `most`
+    /// points, for an effect that must stay on the water. The first direction is
+    /// straight up on the screen, and the others follow clockwise. 0 is land, or
+    /// no chart.
+    pub fn waterLogical(self: *Lookout, x_pt: f32, y_pt: f32, most: f32, out: []f32) void {
+        @memset(out, 0);
+        // As for a pick: the depths of the ENC are not on the screen now.
+        if (self.alt_style != null) return;
+        const at = self.screenToGeo(x_pt, y_pt);
+        const up = -std.math.radiansToDegrees(self.cam.rotation);
+        self.engine_mu.lock();
+        defer self.engine_mu.unlock();
+        var err: cc.tile57_error = undefined;
+        const st = if (self.compose) |c|
+            cc.tile57_compose_water(c, at.lon, at.lat, at.zoom, most, up, out.ptr, out.len, &err)
+        else if (self.charts.items.len > 0)
+            cc.tile57_chart_water(self.charts.items[0], at.lon, at.lat, at.zoom, most, up, out.ptr, out.len, &err)
+        else
+            return;
+        if (st != cc.TILE57_OK) @memset(out, 0);
+    }
+
     /// The pick a shell should show: the objects worth reporting, best first,
     /// with their depths in the mariner's unit (see pick.zig). Collected,
     /// ranked, converted, then replayed through `cb` in order, so a host reads
