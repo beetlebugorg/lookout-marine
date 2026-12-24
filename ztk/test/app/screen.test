@@ -2215,16 +2215,32 @@ test settings.shades-1 {with two colors the two lines that the chart does not us
     list [settings::get shades] [expr {"Shallow water" in [text_of]}] [expr {"Deep water" in [text_of]}] [expr {"Safety line" in [text_of]}]
 } -result {2 0 0 1}
 
+# The texts of a canvas
+proc words {c} { set out {}; foreach i [$c find all] { if {[$c type $i] eq "text"} { lappend out [$c itemcget $i -text] } }; lsort $out }
+
 test settings.depth-preview-1 {the picture has the numbers and the colors of now} -body {
     screen_on computer mariner {shallow-contour 2.0 safety-contour 3.0 deep-contour 9.0}
     page::open Depths
     update
     set c [lindex $settings::water 0]
-    proc words {c} { set out {}; foreach i [$c find all] { if {[$c type $i] eq "text"} { lappend out [$c itemcget $i -text] } }; lsort $out }
     set out [list [words $c]]
     drive::click "Safety line: more"
     lappend out [words $c] [lindex [ztk::accessible $c] [expr {[lsearch [ztk::accessible $c] -name] + 1}]]
 } -result {{{2 m} {3 m} {9 m} Deep Safe Shallow} {{2 m} {4 m} {9 m} Deep Safe Shallow} {Shallow water up to 2 m, the safety line at 4 m, deep water from 9 m}}
+
+test settings.boat-picture-1 {with no draft the picture says what its colors are, and with one it has the depths, at the same height} -body {
+    screen_on phone
+    page::open Boat
+    drive::Settle
+    set c ""
+    set all .page
+    while {$all ne "" && $c eq ""} { set all [lassign $all w]; if {[winfo class $w] eq "Canvas" && [$w cget -height] == 156} { set c $w }; lappend all {*}[winfo children $w] }
+    set out [list [words $c] [winfo height $c]]
+    focus [depths::Field]
+    [depths::Field] insert end 1.8
+    drive::Settle
+    lappend out [expr {[llength [words $c]] > 7}] [expr {"Your draft gives the depths." in [words $c]}] [winfo height $c]
+} -cleanup { page::close; drive::Settle } -result {{Danger Deep Safe Shallow {Your draft gives the depths.}} 156 1 0 156}
 
 # What the chart has of the four depths
 proc depths_of {} { lmap n {safety-depth shallow-contour safety-contour deep-contour} { format %.2f [settings::get $n] } }

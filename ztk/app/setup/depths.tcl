@@ -212,19 +212,21 @@ proc depths::Draw {c} {
         $c create text [expr {$x * $w}] [expr {min($high - 9, max(9, $y * $high))}] -text $depth -font [expr {$bold ? "Inter 14 bold" : "Inter 13"}] -fill [settings::Ink $color]
     }
     lassign [lmap name {safety-depth safety-contour deep-contour} { settings::Depth [dict get $now $name] }] need safe deep
-    # With no draft it is only a picture of a shore: numbers would be of nobody's boat.
-    if {[dict get $now spots] eq ""} { ztk::accessible $c -name "Your draft gives the depths of this picture."; return }
+    # With no draft, numbers would be of nobody's boat. The words say what the
+    # colors are, and hold the place for the numbers.
+    set known [expr {[dict get $now spots] ne ""}]
     # The key: a part of the water that has no depth of its own is not in it.
     set key [list DEPVS Danger "to $need" DEPMS Shallow "[lindex $need 0]\u2013$safe" DEPMD Safe "[lindex $safe 0]\u2013$deep" DEPDW Deep "from $deep"]
-    if {$need eq $safe} { set key [lreplace $key 3 5] }
+    if {$known && $need eq $safe} { set key [lreplace $key 3 5] }
     set ink [expr {[settings::get scheme] eq "day" ? "#14212b" : "#a9a08f"}]
     set wide [expr {($w + 6.0) / ([llength $key] / 3)}]
     set x 0
     foreach {token word range} $key {
         $c create rectangle $x 112 [expr {$x + $wide - 6}] 118 -fill [::lookout::mariner color $token] -outline {} -width 0
         $c create text $x 130 -text $word -anchor w -font {Inter -14 bold} -fill $ink
-        $c create text $x 146 -text $range -anchor w -font {Inter -14} -fill $ink
+        if {$known} { $c create text $x 146 -text $range -anchor w -font {Inter -14} -fill $ink }
         set x [expr {$x + $wide}]
     }
-    ztk::accessible $c -name "Your boat needs $need. The safety line is at $safe, and deep water is from $deep."
+    if {!$known} { $c create text 0 146 -text "Your draft gives the depths." -anchor w -font {Inter -14} -fill $ink }
+    ztk::accessible $c -name [expr {$known ? "Your boat needs $need. The safety line is at $safe, and deep water is from $deep." : "Your draft gives the depths of this picture."}]
 }
