@@ -911,6 +911,34 @@ test library.list-5 {a file that is open and not on the list says so, and can go
     lappend out [charts::Short] [charts::Loose]
 } -cleanup { set ::chart::loose $::loose } -result {None {1 file} 1 0 {1 set} {}}
 
+test library.add-2 {a file that a person opens and that is no chart says so by its name, and is not among those that are open} -setup { set ::loose $::chart::loose } -body {
+    screen_on phone
+    set ::chart::loose {/a/harbor.pmtiles}
+    chart::open {/a/half.pmtiles}
+    set ::core::state {failed {the chart did not open}}
+    core::tell Chart
+    set out [list $::chart::loose [.note.text cget -text]]
+    chart::open {/a/a.pmtiles /a/b.pmtiles}
+    set ::core::state {failed {the charts did not open}}
+    core::tell Chart
+    lappend out $::chart::loose [.note.text cget -text]
+    # A good one stays, also when a later chart does not open.
+    chart::open {/a/good.pmtiles}
+    set ::core::state open
+    core::tell Chart
+    set ::core::state {failed {out of memory}}
+    core::tell Chart
+    # The charts of the list
+    set ::chart::tried {}
+    set ::core::state {failed {the charts did not open}}
+    core::tell Chart
+    lappend out [.note.text cget -text]
+    # Its keys still work.
+    lappend out $::chart::loose [commands::can zoom-in]
+    set ::core::scale 0.0
+    lappend out [commands::can zoom-in]
+} -cleanup { set ::chart::loose $::loose; set ::core::state open; set ::core::scale 25000.0 } -result {/a/harbor.pmtiles {half.pmtiles did not open. It is no chart, or a part of it is missing.} /a/harbor.pmtiles {a.pmtiles and b.pmtiles did not open. They are no charts, or a part of them is missing.} {This chart did not open.} {/a/good.pmtiles /a/harbor.pmtiles} 1 0}
+
 test settings.open-4 {the arrows of all rows stand in one line, and a button ends where the line ends} -setup { set ::loose $::chart::loose } -body {
     screen_on phone
     set ::chart::loose {/a/harbor.pmtiles}
@@ -1405,7 +1433,7 @@ test chart.open-view-3 {the charts of this device open at the start, when the co
     core::tell Library
     core::tell Library
     lappend out [core::calls {chart open *}] [.start.look cget -text] [.start.early cget -text]
-} -result {1 {{chart open {}} {chart open /d/a.pmtiles}} {Show my charts} {Early build. Not for navigation.}}
+} -result {1 {{chart open {}} {chart open /d/a.pmtiles}} {Show my charts} {Not for navigation}}
 
 test start.charts-1 {with charts on this device, the way to them is the first and the main button, and no button moves when the core has read them} -body {
     set out {}
@@ -1420,17 +1448,17 @@ test start.charts-1 {with charts on this device, the way to them is the first an
                 core::tell Library
             }
             update
-            set buttons [lmap w [pack slaves .start] { if {[winfo class $w] ne "Button"} continue; set w }]
+            set buttons [lmap w [pack slaves .start.ways] { if {[winfo class $w] ne "Button"} continue; set w }]
             lappend out [lmap w $buttons { list [winfo name $w] [expr {"main" in [ztk::class $w]}] }] [winfo name [tk_focusNext [lindex $buttons 0]]] [.start.look cget -text]
         }
     }
     join $out \n
 } -result {{noaa 1} {open 0} {online 0} {look 0}
 open
-Look around first
+Set up later
 {noaa 1} {open 0} {online 0} {look 0}
 open
-Look around first
+Set up later
 {look 1} {noaa 0} {open 0} {online 0}
 noaa
 Show my charts
@@ -1442,13 +1470,13 @@ noaa
 Show my charts
 {look 1} {noaa 0} {open 0} {online 0}
 noaa
-Look around first
+Set up later
 {noaa 1} {open 0} {online 0} {look 0}
 open
-Look around first
+Set up later
 {noaa 1} {open 0} {online 0} {look 0}
 open
-Look around first}
+Set up later}
 
 test chart.open-view-1 {the app starts at the last place, and a chart that a person opens comes into view} -body {
     set out {}
@@ -1502,6 +1530,34 @@ test chart.fit-3 {a slow device that needs many seconds for the first view goes 
     rename ::lookout::chart ""
     rename ::lookout::Quick ::lookout::chart
 } -result {{-76.46 38.96 14.05}}
+
+test library.add-4 {files whose work begins and ends between two looks of the app come into view, or say why not} -setup { set ::failed $::charts::failed } -body {
+    screen_on phone remembered 1
+    set ::charts::failed {}
+    foreach f {/d/A.000 /d/text.000 /d/B.000 /d/gone.000 /d/C.000} { ready::prepare $f }
+    set ::core::progress {state working path /d/A.000 done 0 total 1 chart {} reason {}}
+    core::tell Library
+    set ::core::calls {}
+    # A and the text are done, and nobody saw it.
+    set ::core::charts {/c/A.pmtiles}
+    set ::core::sets {{path /d/A.000 name A.000 on 1 read 1 charts 1 pictures 0 unprepared 0 refused 0 noaa 0 size 5 bands {}}}
+    dict set ::core::progress path /d/B.000
+    core::tell Library Library
+    set out [list [core::calls {chart open *}] [.note.text cget -text] $::ready::asked]
+    # B fails with a look at it, and the work on C goes on.
+    dict set ::core::progress state failed
+    dict set ::core::progress reason "the chart could not be read"
+    core::tell Library
+    lappend out [.note.text cget -text] $::ready::asked
+    # A stop: the core takes none of the others.
+    set ::core::progress {state working path /d/gone.000 done 0 total 1 chart {} reason {}}
+    core::tell Library
+    ready::stop
+    lappend out [llength [core::calls {library stop}]] $::ready::asked
+    dict set ::core::progress state stopped
+    core::tell Library
+    lappend out [dict keys $::charts::failed]
+} -cleanup { set ::charts::failed $::failed; set ::ready::asked {} } -result {{{chart open /c/A.pmtiles}} {text.000 did not open: there is no chart in it.} {/d/B.000 /d/gone.000 /d/C.000} {B.000 did not open: the chart could not be read.} {/d/gone.000 /d/C.000} 1 {} {/d/text.000 /d/B.000}}
 
 test chart.fit-4 {a chart that is ready right after another one comes into view too} -body {
     screen_on phone state none view {-76 38 5 0} scale 5000000
@@ -2117,6 +2173,195 @@ test settings.depth-preview-1 {the picture has the numbers and the colors of now
     lappend out [words $c] [lindex [ztk::accessible $c] [expr {[lsearch [ztk::accessible $c] -name] + 1}]]
 } -result {{{2 m} {3 m} {9 m} Deep Safe Shallow} {{2 m} {4 m} {9 m} Deep Safe Shallow} {Shallow water up to 2 m, the safety line at 4 m, deep water from 9 m}}
 
+# What the chart has of the four depths
+proc depths_of {} { lmap n {safety-depth shallow-contour safety-contour deep-contour} { format %.2f [settings::get $n] } }
+
+# The parts of the first page that are not whole in the window, or that lie on another
+proc hidden_on_start {} {
+    set boxes [lmap w [winfo children .start] {
+        if {[winfo class $w] eq "Frame"} continue
+        set x [winfo rootx $w]; set y [winfo rooty $w]
+        list $w $x $y [expr {$x + [winfo width $w]}] [expr {$y + [winfo height $w]}]
+    }]
+    set out {}
+    foreach a $boxes {
+        lassign $a w x0 y0 x1 y1
+        if {![winfo ismapped $w] || $x0 < [winfo rootx .] || $y0 < [winfo rooty .] || $x1 > [winfo rootx .] + [winfo width .] || $y1 > [winfo rooty .] + [winfo height .] || [winfo height $w] < [winfo reqheight $w]} { lappend out $w }
+        foreach b $boxes { lassign $b other a0 b0 a1 b1; if {$other ne $w && $x0 < $a1 && $a0 < $x1 && $y0 < $b1 && $b0 < $y1} { lappend out [list $w $other] } }
+    }
+    return $out
+}
+
+test setup.warning-1 {the first page says that this is a prototype and no certified system, whole at each size of the window} -body {
+    set out {}
+    foreach {width height} {320 480 320 568 390 844 568 320 667 375 844 390 800 480 1024 768 1280 800} {
+        screen_on phone
+        set ::start::version "Build of 2026-12-24, 3e0d5ec"
+        wm geometry . ${width}x$height
+        start::show
+        drive::Settle
+        lappend out {*}[hidden_on_start]
+    }
+    lappend out [.start.early cget -text] [.start.warning cget -text]
+} -cleanup { set ::start::version "" } -result {{Not for navigation} {Lookout is a prototype, and no certified navigation system. Always have official charts aboard.}}
+
+# The rows of the open page that have a word at their right
+proc rows_of {} {
+    set rows {}
+    foreach w [dict values $::page::rows] { if {[winfo exists $w.word]} { lappend rows [$w.name cget -text] [$w.word cget -text] } }
+    return $rows
+}
+
+test setup.depths-1 {the draft and the water under the keel give the depths, which show and are on the chart} -body {
+    screen_on phone
+    page::open Boat
+    drive::Settle
+    drive::fill "Draft in meters" 1.8
+    drive::click "0.6 m"
+    drive::Settle
+    list [rows_of] [depths_of] [::lookout::mariner boat] [drive::sees "Use these depths"] \
+        [dict get [ztk::accessible [dict get $::page::rows {own ground}].c] -name]
+} -result {{{Your boat needs} {3 m} {Safety line} {5 m} {Deep water} {10 m}} {3.00 3.00 5.00 10.00} {1.8 0.6} 0 {Your boat needs 3 m. The safety line is at 5 m, and deep water is from 10 m.}}
+
+test setup.depths-2 {a text that is no draft changes nothing, and says why} -body {
+    screen_on phone hull {1.8 0.6}
+    page::open Boat
+    set out {}
+    foreach text {{} . 0 -2 1x 1e3 0x9 nan 31 2,4} {
+        drive::fill "Draft in meters" $text
+        depths::Done
+        drive::Settle
+        set w [winfo parent [depths::Field]]
+        lappend out [lindex [::lookout::mariner boat] 0] [lindex [split [$w.text cget -text] ,] 0]
+    }
+    lsort -unique -stride 2 -index 1 $out
+} -result {1.8 {30 m is the most} 2.4 {From the waterline to the lowest point of the keel} 1.8 {Type a number}}
+
+test setup.depths-3 {the chart gets a typed draft at Enter, at the way out of the field, and with the page, and not before} -body {
+    set out {}
+    foreach how {{event generate [depths::Field] <Return>} {focus .} page::close {drive::click Feet} {drive::click "1 m"}} {
+        screen_on phone
+        page::open Boat
+        drive::fill "Draft in meters" 12
+        after 900 {set ::tick 1}; vwait ::tick
+        lappend out [::lookout::mariner boat]
+        eval $how
+        drive::until {[::lookout::mariner boat] ne ""}
+        lappend out [::lookout::mariner boat]
+    }
+    set out
+} -result {{} {12.0 0.6} {} {12.0 0.6} {} {12.0 0.6} {} {12.0 0.6} {} {12.0 1.0}}
+
+test setup.depths-7 {with no draft there is no boat: the field is empty, the page shows no depths, and nothing saves an example} -body {
+    screen_on phone
+    page::open Boat
+    drive::Settle
+    set out [list [[depths::Field] get] [rows_of] [drive::sees "Use these depths"] [drive::sees "With no number the safety line stays at 5 m."]]
+    drive::click "1 m"
+    drive::click Feet
+    drive::click Meters
+    depths::Use
+    focus -force [depths::Field]
+    focus .
+    page::close
+    drive::Settle
+    lappend out [::lookout::mariner boat] [depths_of]
+    # The water under the keel that a person chose first is there with the draft.
+    page::open Boat
+    drive::click "1 m"
+    drive::fill "Draft in meters" 1.8
+    depths::Done
+    drive::Settle
+    lappend out [::lookout::mariner boat]
+} -result {{} {} 0 1 {} {5.00 2.00 5.00 10.00} {1.8 1.0}}
+
+test setup.depths-8 {a number that is deleted slowly leaves the boat of before} -body {
+    screen_on phone hull {2.5 0.6}
+    page::open Boat
+    set out {}
+    foreach text {2.5 2. 2 {}} {
+        drive::fill "Draft in meters" $text
+        after 900 {set ::tick 1}; vwait ::tick
+        lappend out [::lookout::mariner boat]
+    }
+    focus .
+    page::close
+    drive::Settle
+    lappend out [::lookout::mariner boat]
+} -result {{2.5 0.6} {2.5 0.6} {2.5 0.6} {2.5 0.6} {2.5 0.6}}
+
+test setup.depths-9 {a boat and its depths are one command, so the file never has one of them alone} -body {
+    screen_on phone hull {1.8 0.6} mariner {safety-depth 3.0 shallow-contour 3.0 safety-contour 5.0 deep-contour 10.0}
+    page::open Settings
+    page::go Boat
+    drive::fill "Draft in meters" 5.5
+    set ::core::calls {}
+    event generate [depths::Field] <Return>
+    update
+    drive::Settle
+    list [llength [core::calls {mariner boat ?*}]] [core::calls {mariner set *}] [::lookout::mariner boat] [depths_of]
+} -result {1 {} {5.5 0.6} {7.00 7.00 10.00 20.00}}
+
+test setup.depths-10 {depths that are too small for the boat get deeper at a start with a word, and those of a person stay} -body {
+    set out {}
+    foreach {hull depths hand} {
+        {5.5 0.6} {safety-depth 3.0 shallow-contour 3.0 safety-contour 5.0 deep-contour 30.0} 0
+        {5.5 0.6} {safety-depth 3.0 shallow-contour 3.0 safety-contour 5.0 deep-contour 10.0} 1
+        {5.5 0.6} {safety-depth 8.0 shallow-contour 7.0 safety-contour 20.0 deep-contour 30.0} 0
+        {} {safety-depth 3.0 shallow-contour 3.0 safety-contour 5.0 deep-contour 10.0} 0
+    } {
+        screen_on phone hull $hull mariner $depths byhand $hand
+        depths::Check
+        lappend out [depths_of] [expr {[winfo exists .note] ? [.note.text cget -text] : ""}]
+        if {[winfo exists .note]} { drive::click "Close the message" }
+        drive::Settle
+    }
+    set out
+} -result {{7.00 7.00 10.00 30.00} {The depths on the chart were too small for your boat. A draft of 5.5 m has the safety line at 10 m now.} {3.00 3.00 5.00 10.00} {} {8.00 7.00 20.00 30.00} {} {3.00 3.00 5.00 10.00} {}}
+
+test setup.depths-12 {the depths of the other unit are enough water, so a start after a change of the unit says nothing} -body {
+    screen_on phone
+    set out {}
+    foreach {from to} {feet meters meters feet} {
+        foreach draft {0.9 1.6764 1.8 2.5 4.1 5.5} {
+            set boat [list $draft 0.6]
+            set there [list depth-unit $to]
+            set plan [::lookout::mariner depthplan {*}$boat $from]
+            foreach name {safety-depth shallow-contour safety-contour deep-contour} { lappend there $name [dict get $plan $name] }
+            screen_on phone hull $boat mariner $there
+            set was [depths_of]
+            depths::Check
+            lappend out [expr {[depths_of] eq $was && ![winfo exists .note]}]
+            drive::Settle
+        }
+    }
+    set out
+} -result {1 1 1 1 1 1 1 1 1 1 1 1}
+
+test setup.depths-4 {feet leave the boat as it is, and the depths are whole feet} -body {
+    screen_on computer hull {1.8 0.6} mariner {safety-depth 3.0 shallow-contour 3.0 safety-contour 5.0 deep-contour 10.0}
+    page::open Settings
+    page::go Depths
+    drive::Settle
+    set out [list [[drive::find "Your boat" -role button] cget -text]]
+    page::go Boat
+    drive::click Feet
+    lappend out [[depths::Field] get] [::lookout::mariner boat] [lmap n {safety-depth safety-contour deep-contour} { settings::Depth [settings::get $n] }]
+    drive::click Meters
+    lappend out [[depths::Field] get] [::lookout::mariner boat] [depths_of]
+} -result {{1.8 m} 5.91 {1.8 0.6} {{8 ft} {12 ft} {30 ft}} 1.8 {1.8 0.6} {3.00 3.00 5.00 10.00}}
+
+test setup.depths-5 {with depths that a person set by hand, only the button changes them} -body {
+    screen_on phone hull {1.8 0.6} mariner {safety-contour 8.0}
+    page::open Boat
+    drive::Settle
+    drive::click Feet
+    drive::click Meters
+    set out [depths_of]
+    drive::click "Use these depths"
+    lappend out {*}[depths_of]
+} -result {5.00 2.00 8.00 10.00 3.00 3.00 5.00 10.00}
+
 test settings.soundings-1 {the depth numbers follow the amount, or are always or never there} -body {
     screen_on computer
     page::open Depths
@@ -2464,9 +2709,9 @@ test window.building-20 {a chart that its producer withdrew says so for as long 
 test window.open-error-2 {a file that is not a chart gives a reason, and the app stays open} -body {
     screen_on phone state none
     chart::open {/letter.pmtiles}
-    set ::core::state {failed "It is not a chart."}
+    set ::core::state {failed "it is not a chart"}
     core::tell Chart
-    set out [drive::sees "This chart did not open. It is not a chart."]
+    set out [drive::sees "letter.pmtiles did not open: it is not a chart."]
     drive::click "Close the message"
     drive::click Charts
     lappend out [page::at]

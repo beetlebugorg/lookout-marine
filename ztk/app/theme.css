@@ -70,6 +70,8 @@ Button.round { color: var(--ink); min-width: 56px; min-height: 56px; }
 /* The name of the picture under the chart (app/hud/picture.tcl) */
 Button.picture { min-height: 44px; font-size: 14px; border-radius: 14px; padding: 0 14px; }
 Button.off { color: var(--warn); }
+/* "Later" in the place of the cross, in the steps of the first start */
+Button.word { color: var(--go); padding: 0 10px; min-height: 44px; }
 Button.wide { min-width: 176px; }
 /* The position of the boat. The same height in each form, app/hud/fix.tcl */
 Button.fix { min-height: 44px; padding: 0 8px; border-radius: 12px; font-size: 15px; font-weight: 600; }

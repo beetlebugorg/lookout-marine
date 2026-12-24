@@ -60,7 +60,7 @@ proc charts::Work {} {
         return
     }
     page::bar [dict get $p done] [dict get $p total] "Getting ready: [Fit [file tail [dict get $p path]]], [ready::Far $p]"
-    page::buttons {{Stop {::lookout::library stop}}}
+    page::buttons {{Stop ready::stop}}
 }
 
 proc charts::Find {path} {
@@ -148,8 +148,28 @@ proc charts::Remove {path} {
         -message "Remove \"[Name $path]\" from the list?" -detail "The charts that the app made of it are deleted. Your own files are not."]
     if {$answer ne "ok"} return
     set ::ready::turned 1
+    ready::forget $path
     ::lookout::library remove $path
     page::back
+}
+
+# The sets with pictures and no charts
+proc charts::WithPictures {} {
+    lmap s [::lookout::library list] {
+        if {![dict get $s read] || ![dict get $s pictures] || [dict get $s charts]} continue
+        dict get $s path
+    }
+}
+
+# A set that also has charts stays, as the core removes only a whole one.
+proc charts::ForgetPictures {} {
+    set paths [WithPictures]
+    set n [tcl::mathop::+ {*}[lmap path $paths { dict get [Find $path] pictures }]]
+    set answer [tk_messageBox -type okcancel -default cancel -icon question -title "Forget" \
+        -message "Forget [expr {$n == 1 ? "the picture" : "all $n pictures"}]?" -detail "They leave your list of charts. Your own files stay where they are."]
+    if {$answer ne "ok"} return
+    set ::ready::turned 1
+    foreach path $paths { ready::forget $path; ::lookout::library remove $path }
 }
 
 proc charts::Again {path} { Forget $path; ready::prepare $path }

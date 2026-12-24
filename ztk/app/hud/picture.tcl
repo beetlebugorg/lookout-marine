@@ -4,6 +4,9 @@
 #
 #   hud::picture W COMMAND    the label. COMMAND runs when it comes, goes, or
 #                             has another size.
+#   hud::fitpicture ?ROOM?    cuts the name so that the label is not wider than
+#                             ROOM. The state stays whole, and with no room
+#                             for both it stands alone.
 #   hud::pictures             the pictures in this view: dicts of
 #                             `lookout::raster list`, each with its `index`
 #   hud::NextPicture          the next one, then none, then the first one
@@ -12,6 +15,8 @@
 namespace eval hud {
     variable picture ""
     variable pictured ""
+    # The name and the state that the label has, with no cut
+    variable label {"" ""}
     # The marks of its menu
     variable chosen -1
     variable alone 0
@@ -46,20 +51,37 @@ proc hud::Named {} {
 proc hud::Picture {} {
     variable picture
     variable pictured
+    variable label
     set p [Named]
-    set text ""
+    set now {"" ""}
     if {$p ne ""} {
         set state [expr {![dict get $p active] ? "off" : [::lookout::raster hidechart] ? "chart hidden" : ""}]
-        set text [Short [Plain [dict get $p name]]][expr {$state ne "" ? " · $state" : ""}]
+        set now [list [Plain [dict get $p name]] $state]
         ztk::accessible $picture -name "The picture under the chart: [Plain [dict get $p name]][expr {$state ne "" ? ", $state" : ""}]"
         ztk::class $picture [expr {$state eq "off" ? "add" : "remove"}] off
     }
-    if {[$picture cget -text] ne $text} { $picture configure -text $text; {*}$pictured }
+    if {$label ne $now || ([$picture cget -text] eq "") != ($p eq "")} { set label $now; fitpicture; {*}$pictured }
 }
 
-# The file of a KAP keeps its ending in the core.
-proc hud::Plain {name} { regsub -nocase {\.(kap|mbtiles|pmtiles)$} $name {} }
-proc hud::Short {name} { expr {[string length $name] > 26 ? "[string trimright [string range $name 0 24]]…" : $name} }
+proc hud::fitpicture {{room 10000}} {
+    variable picture
+    variable label
+    lassign $label name state
+    set tail [expr {$state ne "" ? " · $state" : ""}]
+    for {set n 26} {$n >= 4} {incr n -1} {
+        set text [Short $name $n]$tail
+        if {[$picture cget -text] ne $text} { $picture configure -text $text }
+        if {[winfo reqwidth $picture] <= $room} return
+        set n [expr {min($n, [string length $name])}]
+    }
+    # On the smallest phone the state goes before the name.
+    if {$state ne ""} { $picture configure -text [string totitle $state] }
+}
+
+# The file of a KAP keeps its ending in the core. Some makers of files write a
+# line in the place of a blank.
+proc hud::Plain {name} { string map {_ " "} [regsub -nocase {\.(kap|mbtiles|pmtiles)$} $name {}] }
+proc hud::Short {name most} { expr {[string length $name] > $most ? "[string trimright [string range $name 0 $most-2]]…" : $name} }
 
 proc hud::PictureMenu {} {
     variable picture

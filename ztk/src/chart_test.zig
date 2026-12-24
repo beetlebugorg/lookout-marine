@@ -358,6 +358,9 @@ const Core = struct {
     saved: [512:0]u8 = @splat(0),
     kept: bool = false,
     flushed: u32 = 0,
+    by_hand: bool = false,
+    /// The text of the boat in the settings file
+    boat: [64:0]u8 = @splat(0),
     mariner: c.Mariner = .{ .device_scale = 3, .rest = @splat(7) },
     /// The settings in the file
     stored: ?c.Mariner = null,
@@ -424,6 +427,8 @@ const Core = struct {
         .get_mariner = getMariner,
         .set_mariner = setMariner,
         .mariner_defaults = marinerDefaults,
+        .depth_plan = depthPlan,
+        .depth_preview = depthPreview,
         .set_fallback_font = setFont,
         .font_covers = fontCovers,
         .label_font_covers = labelCovers,
@@ -690,12 +695,19 @@ const Core = struct {
         n.* = if (of(@ptrCast(s)).saved[0] == 0) 0 else keys.all.len;
         return &keys.all;
     }
-    fn storeText(s: *c.Store, _: [*:0]const u8, _: [*:0]const u8) callconv(.c) c.Text {
+    fn storeText(s: *c.Store, group: [*:0]const u8, key: [*:0]const u8) callconv(.c) c.Text {
+        if (std.mem.eql(u8, std.mem.span(key), "by")) return if (of(@ptrCast(s)).by_hand) "hand" else "boat";
+        if (std.mem.eql(u8, std.mem.span(group), "depths")) return if (of(@ptrCast(s)).boat[0] == 0) null else &of(@ptrCast(s)).boat;
         return &of(@ptrCast(s)).saved;
     }
-    fn storeSetText(s: *c.Store, group: [*:0]const u8, _: [*:0]const u8, text: [*:0]const u8) callconv(.c) void {
-        if (!std.mem.eql(u8, std.mem.span(group), "plugins.v1")) return;
+    fn storeSetText(s: *c.Store, group: [*:0]const u8, key: [*:0]const u8, text: [*:0]const u8) callconv(.c) void {
         const t = std.mem.span(text);
+        if (std.mem.eql(u8, std.mem.span(key), "by")) {
+            of(@ptrCast(s)).by_hand = std.mem.eql(u8, t, "hand");
+            return;
+        }
+        if (std.mem.eql(u8, std.mem.span(group), "depths")) @memcpy(of(@ptrCast(s)).boat[0 .. t.len + 1], t[0 .. t.len + 1]);
+        if (!std.mem.eql(u8, std.mem.span(group), "plugins.v1")) return;
         @memcpy(of(@ptrCast(s)).saved[0 .. t.len + 1], t[0 .. t.len + 1]);
     }
     fn setStore(h: *c.Handle, s: ?*c.Store) callconv(.c) void {
@@ -1076,6 +1088,16 @@ const Core = struct {
     fn marinerDefaults(out: *c.Mariner) callconv(.c) void {
         out.* = defaults;
     }
+    /// The rules are in the core. This one only shows what comes in and goes out.
+    fn depthPlan(draft: f64, clearance: f64, feet: c_int, out: *c.DepthPlan) callconv(.c) void {
+        out.* = .{ .draft_m = draft, .clearance_m = clearance, .safety_depth_m = 3, .shallow_contour_m = 3, .safety_contour_m = 5, .deep_contour_m = 10, .clearances = .{ 1, 2, 3, 5 }, .metres_per_unit = if (feet != 0) 0.5 else 1, .draft_max = 30 };
+    }
+    fn depthPreview(plan: *const c.DepthPlan, out: *c.DepthPreview) callconv(.c) void {
+        out.y[3][48] = 0.25;
+        out.spot_x[1] = 0.5;
+        out.spot_sounding[1] = @intFromFloat(plan.safety_contour_m);
+        out.spot_bold[1] = 1;
+    }
     fn readMariner(s: *c.Store, out: *c.Mariner) callconv(.c) void {
         if (of(@ptrCast(s)).stored) |m| out.* = m;
     }
@@ -1170,6 +1192,7 @@ const Rig = struct {
         try r.it.register("lookout::plugin", @import("areas/plugin.zig").run);
         try r.it.register("lookout::table", @import("areas/table.zig").run);
         try r.it.register("lookout::mariner", @import("areas/mariner.zig").run);
+        try r.it.register("lookout::setup", @import("areas/setup.zig").run);
         try r.it.register("lookout::font", @import("areas/font.zig").run);
         try r.it.register("lookout::format", @import("areas/format.zig").run);
         try r.it.register("lookout::parse", @import("areas/format.zig").read);
@@ -1734,11 +1757,16 @@ test "a chart is made of a file, with progress" {
     try r.until("expr {\"LookoutLibrary\" in $events}", "1");
     try testing.expect(std.mem.endsWith(u8, std.mem.span(@as([*:0]const u8, &sets.out)), "/set/US5/US5.pmtiles"));
     try tmp.dir.access(testing.io, "set/US5", .{});
+    // The band of a file says how much of each scale is ready.
+    sets.file.band = 5;
+    sets.set.to_prepare = 1;
+    _ = try r.it.eval("lookout::library prepare /a/US5.000");
+    try r.until("lookout::library progress", "state done path /a/US5.000 done 1 total 1 chart {} reason {} bands {Harbor {done 1 total 1}}");
     // Again: the core reads it one more time, and there is no work.
     _ = try r.it.eval("lookout::library prepare /a/US5.000");
     try r.until("lookout::library progress", "state done path /a/US5.000 done 0 total 0 chart {} reason {}");
-    try testing.expectEqual(1, sets.noted);
-    try testing.expectEqual(1, sets.freed);
+    try testing.expectEqual(2, sets.noted);
+    try testing.expectEqual(2, sets.freed);
 }
 
 test "the pictures of the library come under the chart, and the choice of the person stays" {
@@ -1913,6 +1941,71 @@ test "a setting goes to the chart and into the file, keeps what is not of the pe
     try r.until("lookout::mariner languages", "und zho");
     try testing.expect(!r.core.mariner.text_names);
     try testing.expectEqual(2, r.core.flushed);
+}
+
+test "the boat is there at the next start, and the plan for it is the one of the core" {
+    var r: Rig = undefined;
+    try r.init();
+    defer r.deinit();
+    r.ch.store = @ptrCast(&r.core);
+    try r.expect("lookout::mariner boat", "");
+    try r.expect("lookout::mariner boat 1.8 0.6; lookout::mariner boat", "1.8 0.6");
+    try r.expect("list [catch {lookout::mariner boat 0 0.6}] $::errorCode [lookout::mariner boat]", "1 {LOOKOUT mariner NUMBER} {1.8 0.6}");
+    // The chart thread writes the file.
+    _ = try r.it.eval("lookout::chart open {a}");
+    try r.until("lookout::chart state", "open");
+    const mariner = @import("areas/mariner.zig");
+    mariner.forget();
+    try r.expect("lookout::mariner boat", "");
+    mariner.recall(&r.ch);
+    try r.expect("lookout::mariner boat", "1.8 0.6");
+    // The boat and its depths go into the file together.
+    const writes = r.core.flushed;
+    try r.expect("lookout::mariner boat 2 0.6 safety-contour 7 safety-depth 3; list [lookout::mariner boat] [lookout::mariner get safety-contour] [lookout::mariner byhand]", "{2.0 0.6} 7.0 0");
+    try r.until("llength [lookout::mariner list]; expr {[lookout::mariner get safety-depth] == 3}", "1");
+    while (r.core.flushed == writes) try r.expect("after 5; update; expr 1", "1");
+    try testing.expectEqual(writes + 1, r.core.flushed);
+    try testing.expectEqualStrings("2 0.6", std.mem.sliceTo(&r.core.boat, 0));
+    try testing.expectEqual(7, r.core.stored.?.safety_contour);
+    try testing.expect(!r.core.by_hand);
+    // A wrong name behind the boat changes nothing.
+    try r.expect("list [catch {lookout::mariner boat 3 1 nothing 4}] [lookout::mariner boat]", "1 {2.0 0.6}");
+    // A depth that a person chooses is marked, also at the next start.
+    try r.expect("lookout::mariner set names off; lookout::mariner byhand", "0");
+    try r.expect("lookout::mariner set safety-contour 4; lookout::mariner byhand", "1");
+    while (r.core.flushed == writes + 1 or !r.core.by_hand) try r.expect("after 5; update; expr 1", "1");
+    mariner.forget();
+    mariner.recall(&r.ch);
+    try r.expect("lookout::mariner byhand", "1");
+    // A file that a hand broke says nothing.
+    for ([_][]const u8{ "1.8", "-1 2", "a b", "nan 1", "1.8 9999" }) |bad| {
+        r.core.boat = @splat(0);
+        @memcpy(r.core.boat[0..bad.len], bad);
+        mariner.forget();
+        mariner.recall(&r.ch);
+        try r.expect("lookout::mariner boat", "");
+    }
+
+    _ = try r.it.eval("set p [lookout::mariner depthplan 1.8 0.6 feet]");
+    try r.expect("lmap k {draft clearance safety-depth shallow-contour safety-contour deep-contour clearances max} { dict get $p $k }", "1.8 0.6 3.0 3.0 5.0 10.0 {0.5 1.0 1.5 2.5} 15.0");
+    try r.expect("list [llength [dict get $p lines]] [lindex $p end-2 3 48] [llength [dict get $p spots]] [lindex [dict get $p spots] 1]", "4 0.25 12 {0.5 0.0 5 1}");
+    try r.expect("list [catch {lookout::mariner depthplan 1.8 0.6 fathoms}] $::errorCode", "1 {LOOKOUT mariner ARGS}");
+}
+
+test "the first start is over for good after one time" {
+    var r: Rig = undefined;
+    try r.init();
+    defer r.deinit();
+    r.ch.store = @ptrCast(&r.core);
+    const setup = @import("areas/setup.zig");
+    setup.recall(&r.ch);
+    try r.expect("lookout::setup done", "0");
+    try r.expect("lookout::setup done yes; lookout::setup done", "1");
+    _ = try r.it.eval("lookout::chart open {a}");
+    try r.until("lookout::chart state", "open");
+    setup.recall(&r.ch);
+    try r.expect("lookout::setup done", "1");
+    try r.expect("lookout::setup done 0", "0");
 }
 
 test "each setting has a type, a value, a default, and its limits" {
@@ -2097,7 +2190,7 @@ test "the charts of NOAA: the script brings the files, and the service orders th
     {
         defer r.deinit();
         _ = try r.it.eval("lookout::noaa loader {lappend loads}");
-        try r.until("llength [lookout::noaa state]", "42");
+        try r.until("llength [lookout::noaa state]", "44");
         try testing.expectEqual(@as(u32, 1), x.resumed);
         try r.expect("dict get [lookout::noaa state] catalog", "0");
         try r.expect("lookout::noaa regions", "{id d5 name Mid-Atlantic box {-78.5 33.8 -73.4 40.6} panel states} {id d17 name Alaska box {-169.0 51.5 -130.5 71.4} panel alaska}");
