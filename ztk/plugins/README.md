@@ -9,11 +9,12 @@
 | Each position, ship, line, and row is JSON text | Records with types. JSON is left for the settings and the manifest |
 | Each failure is -1, and the reason is only in the log | A named error, and a sentence for it |
 | A bad object is left out, and the rest goes on | The same for values and ships: a wrong depth never costs the position beside it. For the rest, all of a call or nothing, so a fault shows at the first try |
-| 27 functions, with one way to close for each kind of handle | 29 functions, with one `close`, and one `send` for TCP and WebSocket |
-| An alert goes away only with the plugin | `alert-end` ends it when its reason is over |
+| 27 functions, with one way to close for each kind of handle | 30 functions, with one `close`, and one `send` for TCP and WebSocket |
+| An alert ends 2 minutes after the person acknowledged it | `alert-end` says that its reason is over. Only a person ends an alarm |
 | 18 kinds of events, three of them for a WebSocket | 15 kinds, the same ones for each connection |
 | A clock stops a plugin that runs too long | Units of work stop it, so it stops at the same place on each machine |
-| A plugin that failed is off until the next start of the app | It starts again three times, with a longer wait each time |
+| A connection is a number of a row, which moves when the person deletes the row above | `source` gives a number that stays with the item |
+| A tap on a ship shows ready text, and the table shows units | Both have numbers, and the app writes them in the units of the person |
 
 ## What stays
 
@@ -23,9 +24,12 @@
 - SI units, and colors as names, so day and night are right.
 - The settings and the tables stand in the manifest, so a screen can show them with no plugin running.
 
+- A plugin that fails starts again after 1, 5, and 30 seconds, and has its three starts back after 5 minutes without a fault.
+- A plugin that can raise alarms and does not start again leaves an alarm of the app: "AIS targets has stopped". Its own alerts are gone, and silence would say that all is well.
+
 ## What a screen needs
 
-`lookout::plugin` hides the version, so a page does not change when a plugin moves to version 2. Two things are new for it: a state `restarting` with the reason, and the time of the next start.
+`lookout::plugin` hides the version, so a page does not change when a plugin moves to version 2. New for it are the states `retrying` and `waiting`. `waiting` names the setting that is missing, so a page can show a button to it.
 
 ## The order
 

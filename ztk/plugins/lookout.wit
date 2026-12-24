@@ -66,10 +66,17 @@ interface host {
     // Ends a timer, a connection, a socket, a request, or a file.
     close: func(h: handle) -> s32;
 
-    enum state { starting, running, degraded, stopped }
-    // One line for the person. `row` is the row of the list of connections
-    // from 1, or 0 for the plugin itself.
-    status: func(row: u32, s: state, detail: string) -> s32;
+    // The number of an item of a list setting, such as one server, from its
+    // `id` in the settings. The person can delete the item before it: then its
+    // number stays, and only a call with the number of a deleted one gives
+    // `handle`. 0 is the plugin itself, in each `source` below.
+    source: func(id: string) -> s32;
+
+    // `retrying` tries again by itself. `waiting` needs the person, for example
+    // for an address that is missing, and `field` is the key of that setting.
+    enum state { starting, running, retrying, waiting, stopped }
+    // One line for the person.
+    status: func(source: s32, s: state, detail: string, field: option<string>) -> s32;
 
     // ---- Values of the boat: vessel.publish, vessel.read ------------------
 
@@ -80,8 +87,8 @@ interface host {
     // `number` uses x. `position` has the latitude in x and the longitude in y.
     record value { path: s32, kind: kind, x: f64, y: f64, at: time }
     // The count of values that the store took. A bad one is left out, so a wrong
-    // depth never costs the position beside it. `row` as in `status`.
-    publish: func(row: u32, values: list<value>) -> s32;
+    // depth never costs the position beside it.
+    publish: func(source: s32, values: list<value>) -> s32;
     // Takes the place of the paths of the call before.
     subscribe: func(paths: list<s32>) -> s32;
 
@@ -98,14 +105,18 @@ interface host {
         name: option<string>,
         at: time,
     }
-    ships-publish: func(row: u32, ships: list<ship>) -> s32;
+    ships-publish: func(source: s32, ships: list<ship>) -> s32;
     ships-subscribe: func() -> s32;
 
     // ---- The chart: overlay.draw, view.read ---------------------------------
 
     enum color { ownship, target, target-danger, track, layline-port, layline-stbd, warning }
     enum sign { ownship, target, aid, aid-virtual }
-    record row { label: string, text: string }
+    // What a tap on the symbol shows. A number is in the units of this file, and
+    // the app writes it in the units of the person, as in a table. With no
+    // number, `text` is shown as it is.
+    enum unit { none, meters, meters-per-second, degrees-true, kelvin, seconds }
+    record row { label: string, number: option<f64>, unit: unit, text: option<string> }
     // `follows` moves the object with the boat between two positions.
     record symbol {
         id: string, sign: sign, color: color, at: place,
@@ -128,9 +139,11 @@ interface host {
 
     enum severity { alarm, warning, notice }
     // One `key` is one alert. A second call with the key changes its text, and
-    // an alarm that the person silenced stays silent.
-    alert: func(key: string, s: severity, title: string, body: string) -> s32;
-    // The reason of the alert is over.
+    // an alarm that the person silenced stays silent. A tap on the alert goes to
+    // the object `shows` of this plugin on the chart.
+    alert: func(key: string, s: severity, title: string, body: string, shows: option<string>) -> s32;
+    // The reason of the alert is over. A warning goes. An alarm that nobody
+    // acknowledged stays and says that it is over: only a person ends an alarm.
     alert-end: func(key: string) -> s32;
 
     // ---- Tables that the person opens ----------------------------------------
@@ -139,6 +152,8 @@ interface host {
     // names before the plugin runs.
     //   `band` sorts first: 0 is above 1, whatever the person sorts by.
     //   `cells` has one cell for each column.
+    //   `id` of a row and of a symbol of `draw` is the same thing, for example
+    //   one ship: a tap on the row marks it on the chart.
     record cell { number: option<f64>, text: option<string> }
     record table-row { id: string, band: s32, at: option<place>, cells: list<cell> }
     table-set: func(table: string, rows: list<table-row>) -> s32;
