@@ -15,6 +15,9 @@ proc check {what condition} {
 # The work is fast, so this writes down what the line said.
 set said {}
 trace add execution hud::Say leave {apply {args { lappend ::said [.what.name cget -text] }}}
+# And the charts that had the thin line at the bar.
+set lined {}
+trace add execution hud::working enter {apply {{call op} { if {[lindex $call 1] eq "ready" && [lindex $call 2] ne ""} { lappend ::lined [file tail [dict get [lookout::library progress] path]] } }}}
 proc drawn {} { expr {[lookout::chart state] eq "open" && ![lookout::chart building]} }
 proc shoot {name} {
     if {$::picture eq ""} return
@@ -24,7 +27,8 @@ proc shoot {name} {
 if {$step eq "make"} {
     # Three small charts can be ready before the line counts one.
     check "the line for the zip" {[lsearch $said "Looking at*"] >= 0 || [lsearch $said "Preparing charts*"] >= 0}
-    check "the line for a cell" {"Preparing the chart…" in $said}
+    # A chart is open now, so the line at the top stays for the place under the cross.
+    check "only the thin line for a cell" {"US5MD1MC.000" in $lined && "Preparing the chart…" ni $said}
     shoot work
     check "a file that is no chart says so" {[winfo exists .note] && [string match "text.000 did not open: *" [.note.text cget -text]]}
     puts "   [.note.text cget -text]"
