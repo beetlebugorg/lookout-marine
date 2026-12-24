@@ -1,0 +1,86 @@
+# The beetle at the start, and the still parts that move so slowly that nobody
+# sees it. The core is a stand-in.
+
+source [file join [file dirname [file normalize [info script]]] screen.tcl]
+
+set less 0
+proc motion::less {} { return $::less }
+# The clock stands still in a test, so each look at the time takes 20 ms.
+set now 0
+proc splash::Now {} { incr ::now 20 }
+proc begin {args} { screen_on phone {*}$args; splash::show; update }
+proc for_ms {ms} { set ::ripe 0; after $ms { set ::ripe 1 }; vwait ::ripe; update }
+
+test splash.show-1 {the beetle covers the window, and the chart waits under it} -body {
+    begin
+    list [winfo width .splash] [expr {[winfo height .splash] == [winfo height .]}] [lindex [winfo children .] 0]
+} -cleanup { splash::End } -match glob -result {* 1 *}
+
+test splash.done-1 {the beetle flies off when the chart is whole, and leaves nothing} -body {
+    begin
+    splash::done { set ::flew 1 }
+    set ::flew 0
+    for_ms 1500
+    list [winfo exists .splash] $::flew
+} -result {0 1}
+
+test splash.done-2 {with reduced motion it goes with no flight} -setup { set ::less 1 } -body {
+    begin
+    splash::done
+    winfo exists .splash
+} -cleanup { set ::less 0 } -result 0
+
+test splash.touch-1 {a touch ends it at once, and it does not come back} -body {
+    begin
+    splash::wait
+    event generate .splash <ButtonPress-1> -x 100 -y 100
+    set gone [winfo exists .splash]
+    for_ms 200
+    list $gone [winfo exists .splash]
+} -result {0 0}
+
+test splash.wait-1 {with no chart to wait for, the app is there after a moment} -setup {
+    rename ::splash::Whole ::splash::Whole1
+    proc ::splash::Whole {} { return 1 }
+} -body {
+    begin
+    splash::wait
+    for_ms 400
+    expr {$::splash::left ne "" || ![winfo exists .splash]}
+} -cleanup { rename ::splash::Whole {}; rename ::splash::Whole1 ::splash::Whole; splash::End } -result 1
+
+test splash.wait-2 {a chart that never comes does not hold the app} -setup {
+    rename ::splash::Whole ::splash::Whole1
+    proc ::splash::Whole {} { return 0 }
+} -body {
+    begin
+    set ::splash::longest 200
+    splash::wait
+    for_ms 100
+    set early $::splash::left
+    for_ms 300
+    list $early [expr {$::splash::left ne ""}]
+} -cleanup { set ::splash::longest 20000; rename ::splash::Whole {}; rename ::splash::Whole1 ::splash::Whole; splash::End } -result {{} 1}
+
+test glass.drift-1 {the still parts take no step in a window that does not fill the screen} -body {
+    screen_on phone
+    set was [place info .bar]
+    glass::Step
+    glass::Step
+    list $::glass::at [expr {[place info .bar] eq $was}]
+} -cleanup { after cancel glass::Step } -result {0 1}
+
+test glass.drift-2 {each part goes at most two points, and comes back to its place} -body {
+    screen_on phone
+    set w .compass
+    set x0 [winfo x $w]
+    set y0 [winfo y $w]
+    set far 0
+    for {set i 1} {$i <= 12} {incr i} {
+        set ::glass::at [expr {$i % 12}]
+        glass::Shift
+        update
+        set far [expr {max($far, abs([winfo x $w] - $x0), abs([winfo y $w] - $y0))}]
+    }
+    list $far [expr {[winfo x $w] - $x0}] [expr {[winfo y $w] - $y0}]
+} -result {2 0 0}
