@@ -1,0 +1,35 @@
+# Where can we anchor tonight? A person on board looks around, with no cut: the
+# boat sails in at its true speed all the time. It needs the chart US5MD1MC.
+try "Show my charts"
+try "Close the report"
+way 38.9717 -76.4611  38.9746 -76.4638  38.9768 -76.4644  38.9780 -76.4657  38.9791 -76.4668  38.9786 -76.4692  38.9768 -76.4708  38.9752 -76.4722
+boat 560 5
+start 38.9768 -76.4646 15.6
+wait 2.5
+# Over there, south of the channel: how deep is it?
+move 38.9757 -76.4690 2.4
+wait 1.4
+move 38.9743 -76.4722 2.2
+wait 1.8
+# A closer look
+zoom 0.9 1.7
+wait 1.2
+move 38.9730 -76.4736 1.8
+wait 1.6
+# Too near to Horn Point. Back a little, and what does the chart say of this place?
+move 38.9748 -76.4712 1.8
+wait 1.2
+tap 38.9750 -76.4705
+wait 4
+try "Close the report"
+wait 1
+# The larger picture: is there something better up the river?
+zoom -1.9 2.4
+wait 1.8
+move 38.9808 -76.4700 2.4
+wait 1.6
+# And where are we now?
+try "Back to boat"
+wait 3
+zoom 1.0 1.8
+wait 4
