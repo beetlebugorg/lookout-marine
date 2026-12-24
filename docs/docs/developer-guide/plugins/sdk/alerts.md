@@ -42,9 +42,7 @@ _ = lk.alertKeyed(
 );
 ```
 
-Go and Rust take the same four arguments, as `lk.AlertKeyed(key, sev, title,
-body)` and `lk::alert_keyed(key, sev, title, body)`. Lookout cuts a key at 64
-bytes. An empty key is no key.
+Lookout cuts a key at 64 bytes. An empty key is no key.
 
 ## Keeping a moving figure out of the body
 

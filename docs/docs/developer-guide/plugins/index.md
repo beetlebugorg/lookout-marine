@@ -11,36 +11,19 @@ and compile it to wasm. The manifest says who the plugin is and what it is
 allowed to do. Lookout loads the pair, runs the module in a sandbox, and gives it
 a fixed set of calls into Lookout.
 
-You write one to get something off your boat and onto the chart. **Zig, Go and
-Rust are currently supported.**
+You write one to get something off your boat and onto the chart. **You write it
+in Zig,** with the SDK `plugins/common/lk2.zig`. The target is
+`wasm32-freestanding`, and a module is 75 to 150 KB.
 
-| Language | Target | Module size |
-|---|---|---|
-| Zig | `wasm32-freestanding` | 75–150 KB |
-| Rust | `wasm32-wasip1`, `crate-type = ["cdylib"]` | ~120 KB |
-| Go 1.24+ | `GOOS=wasip1 GOARCH=wasm`, `-buildmode=c-shared` | about 4.6 MB |
-
-Go and Rust programs need WASI to start. The host provides a minimal version:
-clocks, random numbers, and stdout and stderr redirected to the plugin log. There
-is no file system and no network in it; real capabilities go through the
-`lookout` imports and your manifest.
-[The wire protocol page](wire.md#the-wasi-floor) lists exactly which WASI calls work.
-
-Only the Zig SDK, `plugins/common/lk2.zig`, is settled. The Go and Rust
-SDKs under `sdk/` implement the same API as the Zig one, so write Zig today
-unless you are prepared to update your code as they change.
-
-One rule is the same in all three languages: **a plugin is single-threaded, and
-it runs only while the host is calling into it.** No background goroutines, no
-threads, no sleeping. Do the work in the handler and return; to wake up later,
+One rule comes first: **a plugin is single-threaded, and it runs only while the
+host is calling into it.** No threads, no sleeping. Do the work in the handler and return; to wake up later,
 ask for a timer.
 
 Start with [Build your first plugin](build-your-first.md): a manifest, one
 file, and a dashed line drawn on a real chart, with every command on the way.
 [Recipes](recipes.md) is what to read next, one page with a dozen things a
 plugin might do and a complete short listing for each.
-[The plugin SDK](sdk/index.md) is the reference both of them call, and it
-opens with the entry points in Zig, Go and Rust.
+[The plugin SDK](sdk/index.md) is the reference both of them call.
 
 ## What you can build
 
@@ -72,7 +55,7 @@ runtime. If your manifest asked for the permission, the host does it.
                 ▼                                ▼
    ┌───────────────────────────────────────────────────────┐
    │  your plugin:  <id>.wasm  +  <id>.manifest.json       │
-   │  Zig, Go or Rust · single-threaded · WASI floor only  │
+   │  Zig · single-threaded                                │
    └──────────────┬────────────────────────────────────────┘
                   │  twenty-seven imports in, every one of them
                   │  checked against your manifest
@@ -141,9 +124,7 @@ Built and usable today:
 
 - The twenty-seven `lookout` imports and the twelve capabilities.
 - WASI preview1, bounded to a language floor: no filesystem, no sockets, no
-  environment, no sleeping. It is what lets a Go or Rust module boot at all. The
-  `windline` plugin has been run in the harness in Zig, in Go and in Rust
-  against one replay log.
+  environment, no sleeping. A plugin made with the SDK does not need it.
 - The vessel store, with an election between competing sources and one 5 s
   staleness window, and the AIS store, MMSI-keyed and aged.
 - The retained overlay: symbols, polylines, polygons, colour tokens, pick
@@ -192,7 +173,7 @@ handed. What that means for you:
 |---|---|
 | [Build your first plugin](build-your-first.md) | The walkthrough in Zig: a directory, a manifest, a module, the harness, Lookout |
 | [Recipes](recipes.md) | One recipe per thing you might want to do, with the permissions it needs |
-| [The plugin SDK](sdk/index.md) | The API you write against: the entry points in three languages, inputs, drawing, settings, connections |
+| [The plugin SDK](sdk/index.md) | The API you write against: the entry points, inputs, drawing, settings, connections |
 | [The wire protocol](wire.md) | The reference under the SDK: imports, event kinds, payload formats, the manifest |
 | [The rules](rules.md) | The rules the host enforces, and the reason behind each one |
 | [The dev harness](dev-harness.md) | `lookout-plugin-dev`: the replay log, what it prints, and golden tests |
@@ -212,10 +193,6 @@ plugins/nmea0183/          TCP clients, NMEA 0183 and AIVDM parsing, publishing,
 plugins/signalk/           a second publisher: a JSON line protocol, a unit conversion, one seam per transport
 plugins/ais/               targets, CPA/TCPA, the collision alarm, aids to navigation
 src/plugin/                the host: the imports, the grants, the stores, the watchdog
-
-sdk/rust/, sdk/go/       the Rust and Go SDKs and their windline example;
-                         read them for how a wasip1 module speaks the wire
-                         protocol
 ```
 
 `nmea0183` and `signalk` are worth reading as a pair. They do the same job from

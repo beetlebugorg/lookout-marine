@@ -22,16 +22,11 @@ checked against, and installed beside the shipped plugins it would draw a second
 line off own ship. You are going to write your own copy under your own id, so
 that yours is installed and you can change it without touching the reference.
 
-The walkthrough is in Zig.
-[The plugin SDK](sdk/index.md) has the same entry points in
-Go and Rust, and
-[building the plugin in Go and in Rust](#building-the-plugin-in-go-and-in-rust)
-has those toolchains.
+The walkthrough is in Zig, the language of the plugin SDK.
 
 ## Before you start
 
-- **Zig 0.16.** Lookout's build is Zig, and so is the walkthrough. A Go or Rust
-  plugin still needs it, to build the harness you will run the plugin in.
+- **Zig 0.16.** Lookout's build is Zig, and so is the walkthrough.
 - **A checkout of Lookout.** Note the commit you are on: the ABI is unstable,
   and this is what you will pin to.
 - **macOS.** It is the only platform where the whole loop (build, harness, app)
@@ -189,77 +184,6 @@ what `lk.plugin` declared. The command emits `root.wasm`. Rename it to
 under it import only `std`.
 
 The module is about 80 KB.
-
-## Building the plugin in Go and in Rust
-
-Zig is not the only way in. The plugin above exists in all three languages, so
-you can read the one you already know:
-
-```
-plugins/windline/                 the Zig listing above
-sdk/go/examples/windline/         the same plugin in Go
-sdk/rust/examples/windline/       the same plugin in Rust
-```
-
-All three SDKs give you the same API under the same names.
-[The plugin SDK](sdk/index.md) shows them side by side, and
-[the names in Zig, Go and Rust](sdk/index.md#the-names-in-zig-go-and-rust) is the
-name-by-name mapping and the three differences that are not cosmetic.
-
-Neither the Go nor the Rust module is built by `zig build`. You build it with
-your own toolchain and drop the pair into a plugin directory yourself, which is
-what an out-of-tree plugin does anyway.
-
-### Building in Go
-
-Go 1.24 or later. `GOOS=wasip1 GOARCH=wasm` with `-buildmode=c-shared` emits a
-reactor module.
-
-```sh
-cd sdk/go/examples/windline
-GOOS=wasip1 GOARCH=wasm go build -buildmode=c-shared -o org.example.windline.go.wasm .
-
-cp org.example.windline.go.wasm ../../../../zig-out/plugins/
-cp manifest.json ../../../../zig-out/plugins/org.example.windline.go.manifest.json
-```
-
-Three things a Go author has to know.
-
-- **`main` never runs.** A reactor is initialised by `_initialize`, which runs
-  package initialisation and then hands control back. Package `main` still needs
-  a `main` function to compile; leave it empty and register in an `init`
-  function or in a package-level variable.
-- **Goroutines make no progress after you return.** There is one thread and it is
-  only inside your module while the host is calling it. No background workers, no
-  `time.Sleep`: it fails rather than sleeping, so a sleep loop is a spin loop
-  and the watchdog will kill it. Ask the host for a timer.
-- **The module is about 4.6 MB**, whatever the plugin does; that is the Go
-  runtime. `tinygo build -target=wasip1` emits tens of kilobytes from the same
-  source, with the usual TinyGo standard library caveats.
-
-### Building in Rust
-
-`wasm32-wasip1`, `crate-type = ["cdylib"]`. Add the target once.
-
-```sh
-rustup target add wasm32-wasip1
-cd sdk/rust
-cargo build --release --target wasm32-wasip1
-
-cp target/wasm32-wasip1/release/windline.wasm \
-   ../../zig-out/plugins/org.example.windline.rs.wasm
-cp examples/windline/manifest.json \
-   ../../zig-out/plugins/org.example.windline.rs.manifest.json
-```
-
-`cargo test` runs on your own machine, off wasm, where every host call answers
-"refused". The geodesy, the scene diff, the settings schema and the connection
-list are all testable there without a boat or an emulator.
-
-`std` works: `String`, `Vec`, `format!`, `SystemTime` and `println!` all do what
-you expect. `File::open`, `TcpStream::connect` and `thread::spawn` do not. See
-[the WASI floor](wire.md#the-wasi-floor) for the exact list. A panic traps the
-instance and the message reaches your log, so do not panic on data off the wire.
 
 The module is about 110 KB.
 
