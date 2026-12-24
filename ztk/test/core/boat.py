@@ -6,7 +6,7 @@
 It sends position, course, speed, and depth five times a second, and one vessel
 that comes toward the boat, so the AIS plugin raises an alarm. After QUIET
 seconds it sends nothing more. With MOVE=1 the boat really moves, 0.0002 degrees
-each time: east for 5 seconds, and then south.
+each time: east for 5 seconds, and then south. The program has LIMIT seconds, or 60.
 """
 import os, socket, subprocess, sys, tempfile, threading, time
 
@@ -91,5 +91,5 @@ if not env["ZTK_HEADLESS"]:
 # settings of the person who runs this.
 with tempfile.TemporaryDirectory() as home:
     env.update(HOME=home, XDG_CONFIG_HOME=home + "/config", XDG_DATA_HOME=home + "/data", APPDATA=home)
-    code = subprocess.run(sys.argv[1:], env=env, timeout=60).returncode
+    code = subprocess.run(sys.argv[1:], env=env, timeout=float(os.environ.get("LIMIT", "60"))).returncode
 sys.exit(code)
