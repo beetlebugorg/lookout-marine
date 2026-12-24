@@ -81,8 +81,8 @@ pub fn isTrash(name: []const u8) bool {
 /// compare a picture against. Anything only being lifted out of an archive
 /// last, because it is the cheapest and the least urgent.
 pub fn before(a: Item, b: Item) bool {
-    const ra = @intFromEnum(a.work);
-    const rb = @intFromEnum(b.work);
+    const ra = @backingInt(a.work);
+    const rb = @backingInt(b.work);
     if (ra != rb) return ra < rb;
     if (a.band != b.band) return a.band < b.band;
     // By name after that, so a run is repeatable.

@@ -57,7 +57,7 @@ pub const Severity = enum {
     }
 
     pub fn louderThan(self: Severity, other: Severity) bool {
-        return @intFromEnum(self) > @intFromEnum(other);
+        return @backingInt(self) > @backingInt(other);
     }
 };
 
@@ -217,7 +217,7 @@ const AlertFixture = struct {
             .index = 0,
             .id = "org.example.alarm",
             .source = 1,
-            .caps = Caps.initEmpty(),
+            .caps = Caps.empty,
         };
         try self.broker.registerPlugin(&self.plugin);
         return self;

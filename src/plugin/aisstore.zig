@@ -57,7 +57,7 @@ pub const Target = struct {
     cog: ?f64 = null,
     /// True heading, degrees in [0,360).
     heading: ?f64 = null,
-    name_buf: [max_name]u8 = [_]u8{0} ** max_name,
+    name_buf: [max_name]u8 = @splat(0),
     name_len: u8 = 0,
     /// True once the target has reported as an aid to navigation. An AtoN ages
     /// on its own clock and gets no CPA: it is not going anywhere.

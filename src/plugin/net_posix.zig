@@ -108,7 +108,7 @@ fn lookup(host: []const u8, port: u16, out: *[max_addrs]Addr, socktype: i32, num
     @memcpy(host_z[0..host.len], host);
     host_z[host.len] = 0;
     var port_z: [8]u8 = undefined;
-    const ps = try std.fmt.bufPrintZ(&port_z, "{d}", .{port});
+    const ps = try std.fmt.bufPrintSentinel(&port_z, "{d}", .{port}, 0);
 
     var hints: std.c.addrinfo = std.mem.zeroes(std.c.addrinfo);
     hints.family = std.c.AF.UNSPEC;
@@ -116,7 +116,7 @@ fn lookup(host: []const u8, port: u16, out: *[max_addrs]Addr, socktype: i32, num
     // AI_NUMERICHOST. The value is 4 on Darwin, the BSDs and glibc.
     if (numeric) hints.flags = @bitCast(@as(u32, 4));
     var res: ?*std.c.addrinfo = null;
-    if (std.c.getaddrinfo(@ptrCast(&host_z), ps.ptr, &hints, &res) != @as(std.c.EAI, @enumFromInt(0)))
+    if (std.c.getaddrinfo(@ptrCast(&host_z), ps.ptr, &hints, &res) != @as(std.c.EAI, @fromBackingInt(@intCast(0))))
         return error.ResolveFailed;
     const list = res orelse return error.ResolveFailed;
     defer std.c.freeaddrinfo(list);

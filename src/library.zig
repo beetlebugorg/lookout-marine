@@ -379,7 +379,7 @@ pub fn scanWith(
                     },
                     else => {},
                 };
-                const path = try alloc.dupeZ(u8, r.path);
+                const path = try alloc.dupeSentinel(u8, r.path, 0);
                 errdefer alloc.free(path);
                 // A Cell's name is a slice of its path, and the Scan frees the
                 // path alone. The engine states the name; this locates it in the
@@ -451,7 +451,7 @@ pub fn scanWith(
     } else |_| {
         // A single file. The open panel takes one archive as readily as a
         // folder of them.
-        const path = try alloc.dupeZ(u8, root);
+        const path = try alloc.dupeSentinel(u8, root, 0);
         errdefer alloc.free(path);
         try take(alloc, path, baseName(root), fileSize(io, path), verify, verify_ctx, &cells, &raster, &counts);
     }
@@ -509,7 +509,7 @@ pub fn scanEntries(alloc: std.mem.Allocator, root: []const u8, entries: []const 
         if (e.name.len == 0 or e.name[e.name.len - 1] == '/') continue;
         // A prepared chart is written under the entry's own path.
         if (climbs(e.name)) continue;
-        const path = try alloc.dupeZ(u8, e.name);
+        const path = try alloc.dupeSentinel(u8, e.name, 0);
         errdefer alloc.free(path);
         try take(alloc, path, baseName(e.name), e.bytes, null, null, &cells, &raster, &counts);
     }

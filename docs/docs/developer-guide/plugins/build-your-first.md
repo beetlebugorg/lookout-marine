@@ -26,7 +26,7 @@ The walkthrough is in Zig, the language of the plugin SDK.
 
 ## Before you start
 
-- **Zig 0.16.** Lookout's build is Zig, and so is the walkthrough.
+- **Zig 0.17.** Lookout's build is Zig, and so is the walkthrough.
 - **A checkout of Lookout.** Note the commit you are on: the ABI is unstable,
   and this is what you will pin to.
 - **macOS.** It is the only platform where the whole loop (build, harness, app)
@@ -173,7 +173,7 @@ no `lkplug pack`. Building outside the tree means doing the same thing by hand.
 With Zig it is one command:
 
 ```sh
-zig build-exe -target wasm32-freestanding -O ReleaseSmall -fno-entry -rdynamic \
+zig build-exe -target wasm32-freestanding -Osmall -fno-entry -rdynamic \
     --dep lk2 -Mroot=main.zig -Mlk2=/path/to/lookout-marine/plugins/common/lk2.zig
 ```
 

@@ -112,35 +112,15 @@ pub const Region = struct {
 pub const Panel = enum(u8) { lower48 = 0, alaska = 1, hawaii = 2 };
 
 pub const regions = [_]Region{
-    .{ .id = "d1", .district = 1, .name = "Northeast",
-       .blurb = "Maine south to northern New Jersey",
-       .west = -74.5, .south = 39.6, .east = -66.9, .north = 45.2 },
-    .{ .id = "d5", .district = 5, .name = "Mid-Atlantic",
-       .blurb = "New Jersey to North Carolina, and the Chesapeake and Delaware bays",
-       .west = -78.5, .south = 33.8, .east = -73.4, .north = 40.6 },
-    .{ .id = "d7", .district = 7, .name = "Southeast",
-       .blurb = "South Carolina, Georgia and eastern Florida, with Puerto Rico and the Virgin Islands",
-       .west = -83.4, .south = 24.2, .east = -75.0, .north = 33.9 },
-    .{ .id = "d8", .district = 8, .name = "Gulf Coast",
-       .blurb = "Western Florida to Texas, and the Western Rivers",
-       .west = -97.4, .south = 25.8, .east = -81.0, .north = 31.4 },
-    .{ .id = "d9", .district = 9, .name = "Great Lakes",
-       .blurb = "All five lakes and the St Lawrence Seaway",
-       .west = -92.4, .south = 41.2, .east = -76.0, .north = 49.0 },
-    .{ .id = "d11", .district = 11, .name = "California",
-       .blurb = "The California coast",
-       .west = -125.0, .south = 32.5, .east = -117.1, .north = 42.0 },
-    .{ .id = "d13", .district = 13, .name = "Pacific Northwest",
-       .blurb = "Oregon and Washington",
-       .west = -125.4, .south = 42.0, .east = -122.0, .north = 49.0 },
-    .{ .id = "d14", .district = 14, .name = "Pacific Islands",
-       .blurb = "Hawaii, Guam and American Samoa",
-       .west = -160.6, .south = 18.6, .east = -154.6, .north = 22.4,
-       .panel = .hawaii },
-    .{ .id = "d17", .district = 17, .name = "Alaska",
-       .blurb = "All of Alaska",
-       .west = -169.0, .south = 51.5, .east = -130.5, .north = 71.4,
-       .panel = .alaska },
+    .{ .id = "d1", .district = 1, .name = "Northeast", .blurb = "Maine south to northern New Jersey", .west = -74.5, .south = 39.6, .east = -66.9, .north = 45.2 },
+    .{ .id = "d5", .district = 5, .name = "Mid-Atlantic", .blurb = "New Jersey to North Carolina, and the Chesapeake and Delaware bays", .west = -78.5, .south = 33.8, .east = -73.4, .north = 40.6 },
+    .{ .id = "d7", .district = 7, .name = "Southeast", .blurb = "South Carolina, Georgia and eastern Florida, with Puerto Rico and the Virgin Islands", .west = -83.4, .south = 24.2, .east = -75.0, .north = 33.9 },
+    .{ .id = "d8", .district = 8, .name = "Gulf Coast", .blurb = "Western Florida to Texas, and the Western Rivers", .west = -97.4, .south = 25.8, .east = -81.0, .north = 31.4 },
+    .{ .id = "d9", .district = 9, .name = "Great Lakes", .blurb = "All five lakes and the St Lawrence Seaway", .west = -92.4, .south = 41.2, .east = -76.0, .north = 49.0 },
+    .{ .id = "d11", .district = 11, .name = "California", .blurb = "The California coast", .west = -125.0, .south = 32.5, .east = -117.1, .north = 42.0 },
+    .{ .id = "d13", .district = 13, .name = "Pacific Northwest", .blurb = "Oregon and Washington", .west = -125.4, .south = 42.0, .east = -122.0, .north = 49.0 },
+    .{ .id = "d14", .district = 14, .name = "Pacific Islands", .blurb = "Hawaii, Guam and American Samoa", .west = -160.6, .south = 18.6, .east = -154.6, .north = 22.4, .panel = .hawaii },
+    .{ .id = "d17", .district = 17, .name = "Alaska", .blurb = "All of Alaska", .west = -169.0, .south = 51.5, .east = -130.5, .north = 71.4, .panel = .alaska },
 };
 
 /// The region with this id, or null.
@@ -281,7 +261,7 @@ pub fn planFetches(
 
     // How many cells each picked district still owes. The count decides, not
     // the bytes: the cost being managed here is requests against NOAA.
-    var bundled = [_]bool{false} ** 256;
+    var bundled: [256]bool = @splat(false);
     for (districts) |d| {
         if (d == 0) continue;
         var missing: u32 = 0;
@@ -750,10 +730,10 @@ test "outdated names only what NOAA has actually reissued" {
     defer cat.deinit();
 
     const have = [_]Installed{
-        .{ .name = "US5MD1MC", .edition = 27, .update = 3 },  // current
-        .{ .name = "US5MD2MC", .edition = 11, .update = 9 },  // older edition
-        .{ .name = "US5NJ1MC", .edition = 4, .update = 0 },   // same edition, older update
-        .{ .name = "US5XX9MC", .edition = 1, .update = 0 },   // withdrawn: not listed
+        .{ .name = "US5MD1MC", .edition = 27, .update = 3 }, // current
+        .{ .name = "US5MD2MC", .edition = 11, .update = 9 }, // older edition
+        .{ .name = "US5NJ1MC", .edition = 4, .update = 0 }, // same edition, older update
+        .{ .name = "US5XX9MC", .edition = 1, .update = 0 }, // withdrawn: not listed
     };
     const stale = try outdated(testing.allocator, &cat, &have);
     defer testing.allocator.free(stale);
@@ -872,7 +852,8 @@ fn manyDistricts(alloc: std.mem.Allocator, per: u32) !Catalog {
             // by accident. The straddler below is the only cell that does.
             const lat: f64 = @as(f64, @floatFromInt(r.district)) * 2.0;
             const lon: f64 = @as(f64, @floatFromInt(k)) * 0.5 - 80.0;
-            const row = try std.fmt.allocPrint(alloc,
+            const row = try std.fmt.allocPrint(
+                alloc,
                 "<cell><name>US5{d:0>2}{d:0>3}</name><lname>Cell</lname>" ++
                     "<cscale>20000</cscale><edtn>1</edtn><updn>0</updn>" ++
                     "<zipfile_location>https://charts.noaa.gov/ENCs/US5{d:0>2}{d:0>3}.zip</zipfile_location>" ++
@@ -881,8 +862,8 @@ fn manyDistricts(alloc: std.mem.Allocator, per: u32) !Catalog {
                     "<panel><vertex><lat>{d:.2}</lat><long>{d:.2}</long></vertex>" ++
                     "<vertex><lat>{d:.2}</lat><long>{d:.2}</long></vertex></panel></cell>",
                 .{
-                    r.district, k, r.district, k, r.district,
-                    lat,        lon, lat + 0.4, lon + 0.4,
+                    r.district, k,   r.district, k,         r.district,
+                    lat,        lon, lat + 0.4,  lon + 0.4,
                 },
             );
             defer alloc.free(row);
@@ -893,7 +874,8 @@ fn manyDistricts(alloc: std.mem.Allocator, per: u32) !Catalog {
     // first. A bundle for the first district does not carry it.
     const a = regions[0].district;
     const b = regions[1].district;
-    const strad = try std.fmt.allocPrint(alloc,
+    const strad = try std.fmt.allocPrint(
+        alloc,
         "<cell><name>US5STRAD1</name><lname>Straddler</lname>" ++
             "<cscale>20000</cscale><edtn>1</edtn><updn>0</updn>" ++
             "<zipfile_location>https://charts.noaa.gov/ENCs/US5STRAD1.zip</zipfile_location>" ++

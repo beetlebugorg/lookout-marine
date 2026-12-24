@@ -9,9 +9,8 @@
 # of Apple, and Xcode a profile for the device: scripts/signing-of-iphone.py
 # finds both.
 #
-# It gets Zig 0.16 for the core and Zig 0.17 for the app from ziglang.org into
-# zig-out/tools, unless ZIG16 and ZIG17 name them. The first build takes many
-# minutes, and the next ones are short.
+# It gets Zig 0.17 from ziglang.org into zig-out/tools, unless ZIG names one.
+# The first build takes many minutes, and the next ones are short.
 set -eu
 what=${1:-}
 case $what in mac | iphone) shift ;; *) sed -n '2,6p' "$0" | cut -c3-; exit 2 ;; esac
@@ -48,8 +47,6 @@ zig() {
     curl -fL "https://ziglang.org/download/$1/$name.tar.xz" -o "$top/zig-out/tools/$name.tar.xz" >&2
     # The numbers are from https://ziglang.org/download/index.json.
     case $1-$cpu in
-      0.16.0-aarch64) sum=b23d70deaa879b5c2d486ed3316f7eaa53e84acf6fc9cc747de152450d401489 ;;
-      0.16.0-x86_64) sum=0387557ed1877bc6a2e1802c8391953baddba76081876301c522f52977b52ba7 ;;
       0.17.0-aarch64) sum=b607e9b9234790a008116ae5bdb71c6243b84b9fb42a53a9e70fde41c06c536a ;;
       0.17.0-x86_64) sum=4f9a1c5269aa17ebda5e6d3c2b89d6cbf36f7d2b22a0306e9ab98f25f95529c6 ;;
     esac
@@ -58,18 +55,17 @@ zig() {
   fi
   echo "$top/zig-out/tools/$name/zig"
 }
-ZIG16=${ZIG16:-$(zig 0.16.0)}
-ZIG17=${ZIG17:-$(zig 0.17.0)}
-export ZIG16 ZIG17
+ZIG=${ZIG:-$(zig 0.17.0)}
+export ZIG
 # scripts/build-wamr.sh finds zig by its name.
-PATH=$(dirname "$ZIG16"):$PATH
+PATH=$(dirname "$ZIG"):$PATH
 # Zig compiles the build file of a tile57 or a charttable beside this folder,
-# also when the pinned one is used. The core needs Zig 0.16, and a neighbour for
-# a newer Zig stops it. Then all is built in a copy with no neighbours.
+# also when the pinned one is used. The core needs Zig 0.17, and a neighbour for
+# an older Zig stops it. Then all is built in a copy with no neighbours.
 for near in ../tile57 ../charttable; do
-  if [ -f $near/build.zig.zon ] && ! grep -q 'minimum_zig_version = "0\.1[0-6]\.' $near/build.zig.zon; then
+  if [ -f $near/build.zig.zon ] && grep -q 'minimum_zig_version = "0\.1[0-6]\.' $near/build.zig.zon; then
     copy=$top/zig-out/alone/lookout
-    echo "$near needs a newer Zig than the core, so this builds in $copy, from your last commit" >&2
+    echo "$near needs an older Zig than the core, so this builds in $copy, from your last commit" >&2
     if [ -e "$copy/.git" ]; then git -C "$copy" checkout -q --detach "$(git rev-parse HEAD)"; else
       git worktree prune
       git worktree add -q --detach "$copy" HEAD
@@ -79,7 +75,7 @@ for near in ../tile57 ../charttable; do
 done
 # All packages first. Else the first build prints "invalid option: -Dcpu" for a
 # package that it does not have yet, and then goes on.
-"$ZIG16" build --fetch=all
+"$ZIG" build --fetch=all
 
 if [ $what = iphone ]; then
   sh scripts/package-iphone.sh "$@"
@@ -99,8 +95,6 @@ if [ $what = iphone ]; then
 fi
 
 scripts/build-wamr.sh macos
-"$ZIG16" build lib plugins -Doptimize=ReleaseFast -Dplugins=true
-# The build of the core does not copy this one on a Mac.
-cp vendor/wamr-dist/lib/libvmlib.a zig-out/lib/
-(cd ztk && "$ZIG17" build -Doptimize=fast)
+"$ZIG" build lib plugins -Doptimize=fast -Dplugins=true
+(cd ztk && "$ZIG" build -Doptimize=fast)
 exec ztk/zig-out/bin/lookout "$@"

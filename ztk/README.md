@@ -23,11 +23,9 @@ This is step 3 of [the plan](PLAN.md). It says how the new app is built, so that
 - **Zig first, Tcl on top.** Zig has the threads, the core, and the network. Tcl has the screens. A screen never sees a pointer, a handle, or a thread.
 - **A missing piece of ztk is made in ztk,** with a test, and not here.
 
-## Building the core and the app with two versions of Zig
+## Building the core and the app
 
-The core needs Zig 0.16, and ztk needs Zig 0.17. So the app does not import the core as Zig code. It links the static library that `zig build lib` makes today, and calls only `include/`, as the old apps do.
-
-This keeps the two apart: the core can move to 0.17 on its own day. On Linux the two link into one program and run. **Open, Grace:** the same on each other system.
+The core and ztk both need Zig 0.17. The app does not import the core as Zig code yet. It links the static library that `zig build lib` makes, and calls only `include/`, as the old apps do. On Linux the two link into one program and run. **Open, Grace:** the same on each other system.
 
 ## Threads
 
@@ -389,9 +387,9 @@ I take 1. The search for servers on the network of the boat can use the DNS-SD c
 
 ```sh
 scripts/build-wamr.sh linux-x64             # one time: the wasm runtime of the plugins
-zig build lib plugins -Doptimize=ReleaseFast -Dplugins=true   # Zig 0.16, in the root of the repository
+zig build lib plugins -Dplugins=true        # in the root of the repository
 cd ztk
-zig build test                              # Zig 0.17, about 20 s, no core and no GPU
+zig build test                              # about 20 s, no core and no GPU
 zig build -Doptimize=debug                  # the program zig-out/bin/lookout
 ztk test                                    # the screens, with a stand-in for the core
 ZTK_HEADLESS=1 zig-out/bin/lookout test/core/chart.tcl    # the commands with the real core
@@ -401,7 +399,7 @@ With a core that has no plugin host, give `-Dplugins=false` to the build of the 
 
 The program needs Vulkan (Mesa's software driver is enough), libpng, libwebp, and `glslc`. Only the build for Linux on x86-64 was tried. `build.zig` has the libraries of macOS and Windows from `chart/build.zig`, and nobody has run them for this program.
 
-**For an iPhone or iPad,** on a Mac with Xcode: `ZIG16=... ZIG17=... sh scripts/package-iphone.sh CHART.pmtiles` makes `zig-out/iphone/LookoutMarine.app` for the simulator, with that chart in it. The script says how to make it for a device. `main.zig` has a second start there, because UIKit calls the program. The `std.Io` of iOS opens and reads files, and each other function of it fails: use `disk.zig` for the rest.
+**For an iPhone or iPad,** on a Mac with Xcode: `sh scripts/package-iphone.sh CHART.pmtiles` makes `zig-out/iphone/LookoutMarine.app` for the simulator, with that chart in it. The script says how to make it for a device. `main.zig` has a second start there, because UIKit calls the program. The `std.Io` of iOS opens and reads files, and each other function of it fails: use `disk.zig` for the rest.
 
 1. Add the functions of the core to `c.zig`: the declaration, the field of `Api`, and the field of `core`.
 2. Write `src/areas/AREA.zig` as `areas/chart.zig`: the verbs above, the jobs below.

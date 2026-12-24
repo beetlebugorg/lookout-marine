@@ -19,7 +19,7 @@ systems of the new app in [ztk/](ztk/), which has its own lists: `ztk-linux`,
 The S-57, S-101 and raster chart engine.
 
 - License: MIT
-- Commit: `3b8f64a8c084c7c9785d617b8fddb3cc1265bbab`
+- Commit: `6b29c513d97ebb91fd505702a255989f91c31b72`
 - Copyright: © 2026 Jeremy Collins
 - Pinned in: `build.zig.zon`
 - Upstream: <https://github.com/beetlebugorg/tile57>
@@ -31,7 +31,7 @@ The S-57, S-101 and raster chart engine.
 Renders the chart.
 
 - License: MIT
-- Commit: `cc51b239640519fcb8100c041af5743153b34987`
+- Commit: `5bcf6ba4d2712e6ab5151e763fe3db7079329cd7`
 - Copyright: © 2026 Jeremy Collins
 - Pinned in: `build.zig.zon`
 - Upstream: <https://github.com/beetlebugorg/charttable>
@@ -320,7 +320,7 @@ The tables of the text encodings in ztcl.
 The base of ztk, ztcl, tile57, and the app.
 
 - License: MIT
-- Version: 0.16.0 in the core, 0.17.0 in the app
+- Version: 0.17.0
 - Copyright: © Zig contributors
 - Pinned in: `ztk/build.zig.zon`
 - Upstream: <https://ziglang.org>

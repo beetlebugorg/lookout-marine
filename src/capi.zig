@@ -66,7 +66,7 @@ fn fromView(v: lk.View) lookout_view {
 
 // ---- lifecycle -------------------------------------------------------------
 export fn lookout_open(chart_path: [*:0]const u8, width: u32, height: u32, want_window: c_int, want_msaa: c_int) ?*lookout {
-    const path_z = gpa.dupeZ(u8, std.mem.span(chart_path)) catch return null;
+    const path_z = gpa.dupeSentinel(u8, std.mem.span(chart_path), 0) catch return null;
     defer gpa.free(path_z);
     const l = lk.Lookout.open(gpa, path_z, .{
         .width = width,
@@ -96,7 +96,7 @@ export fn lookout_open_charts(paths: [*]const [*:0]const u8, n: usize, width: u3
 /// app keeps its own toolkit + event loop. Then call lookout_render() each
 /// frame and feed input via lookout_pan/zoom/set_view/resize. NULL on error.
 export fn lookout_open_in_window(kind: c_int, native_handle: ?*anyopaque, chart_path: [*:0]const u8, width: u32, height: u32, want_msaa: c_int) ?*lookout {
-    const path_z = gpa.dupeZ(u8, std.mem.span(chart_path)) catch return null;
+    const path_z = gpa.dupeSentinel(u8, std.mem.span(chart_path), 0) catch return null;
     defer gpa.free(path_z);
     const l = lk.Lookout.open(gpa, path_z, .{
         .width = width,
@@ -605,7 +605,7 @@ export fn lookout_follow_set(h: ?*lookout, on: c_int) void {
 export fn lookout_follow_active(h: ?*lookout) c_int {
     const l = locked(h);
     defer l.apiUnlock();
-    return @intFromEnum(l.followState());
+    return @backingInt(l.followState());
 }
 
 /// Course up: turn the chart so own ship's heading points up the screen, and
@@ -625,7 +625,7 @@ export fn lookout_course_up_set(h: ?*lookout, on: c_int) void {
 export fn lookout_course_up_active(h: ?*lookout) c_int {
     const l = locked(h);
     defer l.apiUnlock();
-    return @intFromEnum(l.courseUpState());
+    return @backingInt(l.courseUpState());
 }
 
 /// The current view's 1:N scale denominator, from the authoritative camera math.
@@ -650,7 +650,7 @@ export fn lookout_own_ship(h: ?*lookout, lon: ?*f64, lat: ?*f64) c_int {
         if (lon) |o| o.* = p[0];
         if (lat) |o| o.* = p[1];
     }
-    return @intFromEnum(state);
+    return @backingInt(state);
 }
 
 /// One number of the boat and how much to believe it. See lookout.h.
@@ -763,7 +763,7 @@ comptime {
     _ = @import("capi/setup.zig");
     // The Android Java shell's JNI natives ride in the same archive (they
     // wrap this C ABI for org.beetlebug.lookout.Lookout). Only an android
-    // target analyzes the file: it @cImports the NDK's jni.h, which only the
+    // target analyzes the file: it takes the NDK's jni.h, which only the
     // NDK sysroot holds.
     if (builtin.abi.isAndroid()) {
         _ = @import("jni_android.zig");

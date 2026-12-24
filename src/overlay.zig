@@ -251,7 +251,7 @@ const TOKENS: [7][3]Rgba = .{
 
 /// The RGBA a token resolves to under `scheme`.
 pub fn resolve(tok: Token, scheme: Scheme) Rgba {
-    return TOKENS[@intFromEnum(tok)][@intFromEnum(scheme)];
+    return TOKENS[@backingInt(tok)][@backingInt(scheme)];
 }
 
 /// One overlay vertex: world position + colour. 24 bytes, mirrored by

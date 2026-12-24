@@ -32,7 +32,7 @@ derives its pixel density from surface px / resize() points.
 ## Build
 
 Prerequisites: JDK 17, Android SDK (platform 35, build-tools 35, **NDK
-27.2.12479018**, CMake 3.22.1), and **Zig 0.16**. Point the SDK/NDK via
+27.2.12479018**, CMake 3.22.1), and **Zig 0.17**. Point the SDK/NDK via
 `local.properties` (`sdk.dir=…`) and `ANDROID_NDK`.
 
 ```sh
@@ -48,8 +48,8 @@ JAVA_HOME=/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home \
 
 One step: gradle's `buildZigCore<Variant>` task runs `build-libs.sh` before the
 CMake link (with the exact NDK gradle resolved from `ndkVersion`). The debug
-APK compiles the core `-Doptimize=Debug` (fast iteration); release gets
-ReleaseFast; override with `-PcoreOpt=<mode>`. Per ABI it runs
+APK compiles the core `-Doptimize=debug` (fast iteration); release gets
+`fast`; override with `-PcoreOpt=<mode>`. Per ABI it runs
 `zig build -Dtarget=<triple> -Dandroid-ndk=$ANDROID_NDK` (backend defaults to
 vk on android) and copies `liblookout_marine.a` + `libtile57.a` into
 `app/jni/prebuilt/<abi>/`. Only `arm64-v8a` is wired today (Apple-silicon

@@ -169,7 +169,7 @@ export fn lookout_chart_link_picture(
     defer l.apiUnlock();
     const u: []const u8 = if (url) |s| std.mem.span(s) else "";
     const len = @as(usize, w) * ht * 4;
-    return @intFromEnum(l.chartLinkPicture(u, k, lon, lat, zoom, w, ht, out[0..len]));
+    return @backingInt(l.chartLinkPicture(u, k, lon, lat, zoom, w, ht, out[0..len]));
 }
 
 /// Drop every picture still pending. See lookout-library.h.
@@ -409,7 +409,7 @@ const noaa_regions = blk: {
             .south = r.south,
             .east = r.east,
             .north = r.north,
-            .panel = @intFromEnum(r.panel),
+            .panel = @backingInt(r.panel),
         });
     }
     break :blk out;
@@ -420,4 +420,3 @@ export fn lookout_noaa_regions(out: ?*[*]const lookout_noaa_region) usize {
     if (out) |o| o.* = &noaa_regions;
     return noaa_regions.len;
 }
-

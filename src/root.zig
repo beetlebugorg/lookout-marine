@@ -45,7 +45,7 @@ pub const Scheme = cc.tile57_scheme;
 
 /// The wasm plugin host. Off unless build.zig turned it on (macOS with the
 /// WAMR archive present), and the import itself is behind the flag: without
-/// `-Dplugins` there are no WAMR headers for src/plugin/wasm.zig's @cImport to
+/// `-Dplugins` there are no WAMR headers for src/plugin/wasm.zig's C module to
 /// find, so the file must not be analysed at all.
 const plugins_on = @import("build_options").plugins;
 const plugin_read = @import("plugins");
@@ -1239,6 +1239,12 @@ pub const Lookout = struct {
         const json_name = std.fmt.bufPrint(&jn, "{s}.json", .{key}) catch return;
         const scale_name = std.fmt.bufPrint(&sn, "{s}.scale", .{key}) catch return;
 
+        const patterns = self.patternSheet(scheme);
+        defer if (patterns) |p| {
+            self.alloc.free(p.json);
+            self.alloc.free(p.png);
+        };
+
         if (self.readCache(png_name)) |png_b| {
             defer self.alloc.free(png_b);
             if (self.readCache(json_name)) |json| {
@@ -1250,7 +1256,7 @@ pub const Lookout = struct {
                 }
                 const size = pngSize(png_b) orelse [2]u32{ 0, 0 };
                 if (@max(size[0], size[1]) <= spriteMaxDim() and
-                    self.ct.setSprite(json, png_b, scale, scheme))
+                    self.ct.setSprite(.{ .json = json, .png = png_b }, patterns, scale, scheme))
                 {
                     self.sprite_density = scale;
                     self.reapplyAltSprites(); // the new sheet lost the alt style's cells
@@ -1259,14 +1265,40 @@ pub const Lookout = struct {
                 }
             }
         }
-        self.bakeAndCacheSprite(scheme, density, png_name, json_name, scale_name);
+        self.bakeAndCacheSprite(scheme, density, patterns, png_name, json_name, scale_name);
+    }
+
+    /// The sheet of the area patterns, from the app cache or baked. It is the
+    /// same for each display density. The caller frees both parts.
+    fn patternSheet(self: *Lookout, scheme: Scheme) ?cthost.Host.Sheet {
+        var pn: [40]u8 = undefined;
+        var jn: [40]u8 = undefined;
+        const png_name = std.fmt.bufPrint(&pn, "sprite-pat-{s}.png", .{schemeName(scheme)}) catch return null;
+        const json_name = std.fmt.bufPrint(&jn, "sprite-pat-{s}.json", .{schemeName(scheme)}) catch return null;
+        if (self.readCache(png_name)) |png_b| {
+            if (self.readCache(json_name)) |json| return .{ .json = json, .png = png_b };
+            self.alloc.free(png_b);
+        }
+        var assets: cc.tile57_assets = std.mem.zeroes(cc.tile57_assets);
+        var err: cc.tile57_error = undefined;
+        if (cc.tile57_bake_sprite_patterns(null, 1, scheme, &assets, &err) != cc.TILE57_OK) return null;
+        defer cc.tile57_assets_free(&assets);
+        if (assets.pattern_png == null or assets.pattern_json == null) return null;
+        const json = self.alloc.dupe(u8, assets.pattern_json[0..assets.pattern_json_len]) catch return null;
+        const png_b = self.alloc.dupe(u8, assets.pattern_png[0..assets.pattern_png_len]) catch {
+            self.alloc.free(json);
+            return null;
+        };
+        self.writeCache(png_name, png_b);
+        self.writeCache(json_name, json);
+        return .{ .json = json, .png = png_b };
     }
 
     // Bake the sheet at the display density, hand it over, and write it to the
     // app cache so later opens skip the (slow) rasterize. iOS cannot take the
     // full-density result as one texture, so shrink the bake scale until it
     // fits spriteMaxDim() and remember which scale that was.
-    fn bakeAndCacheSprite(self: *Lookout, scheme: Scheme, density: f32, png_name: []const u8, json_name: []const u8, scale_name: []const u8) void {
+    fn bakeAndCacheSprite(self: *Lookout, scheme: Scheme, density: f32, patterns: ?cthost.Host.Sheet, png_name: []const u8, json_name: []const u8, scale_name: []const u8) void {
         const max_dim: u32 = spriteMaxDim();
         var scale: f32 = density;
         var attempts: u8 = 0;
@@ -1286,7 +1318,7 @@ pub const Lookout = struct {
                 std.debug.print("sprite sheet {d}x{d} exceeds max texture {d}; rebaking at {d:.2}x\n", .{ size[0], size[1], max_dim, scale });
                 continue;
             }
-            if (!self.ct.setSprite(json, png_bytes, scale, scheme)) return;
+            if (!self.ct.setSprite(.{ .json = json, .png = png_bytes }, patterns, scale, scheme)) return;
             self.sprite_density = scale;
             self.reapplyAltSprites(); // the new sheet lost the alt style's cells
             std.debug.print("sprite sheet: {s} {d}x{d} @ {d:.2}x (baked)\n", .{ schemeName(scheme), size[0], size[1], scale });
@@ -1449,7 +1481,7 @@ pub const Lookout = struct {
     /// Record cell name -> directory for one opened archive, and keep the path
     /// itself: a single-chart open binds that archive to the renderer.
     fn noteChartDir(self: *Lookout, path: []const u8) void {
-        if (self.alloc.dupeZ(u8, path)) |owned| {
+        if (self.alloc.dupeSentinel(u8, path, 0)) |owned| {
             self.chart_paths.append(self.alloc, owned) catch self.alloc.free(owned);
         } else |_| {}
         const base = std.fs.path.basename(path);
@@ -4086,7 +4118,7 @@ fn takeInventory(
 ) bool {
     // The engine's inventory opens files and folders. An archive is listed.
     if (bake_rules.isArchive(path)) return takeZip(alloc, path, out) catch false;
-    const zpath = alloc.dupeZ(u8, path) catch return false;
+    const zpath = alloc.dupeSentinel(u8, path, 0) catch return false;
     defer alloc.free(zpath);
     var inv: ?*cc.tile57_inventory = null;
     var err: cc.tile57_error = undefined;
@@ -4174,7 +4206,7 @@ pub fn scanCharts(alloc: std.mem.Allocator, io: std.Io, path: []const u8) !libra
 /// takes back, and it is deliberately not a filesystem path: there is no file
 /// to open until something asks for one.
 pub fn scanZip(alloc: std.mem.Allocator, path: []const u8) !library.Scan {
-    const pz = try alloc.dupeZ(u8, path);
+    const pz = try alloc.dupeSentinel(u8, path, 0);
     defer alloc.free(pz);
 
     var out: ?[*]u8 = null;
@@ -4719,8 +4751,8 @@ test "the mariner settings go into the store field for field" {
     m.sounding_size_scale = 1.5;
     m.date_dependent = false;
     m.highlight_date_dependent = true;
-    _ = std.fmt.bufPrintZ(&m.date_view, "20260401", .{}) catch unreachable;
-    _ = std.fmt.bufPrintZ(&m.preferred_language, "zho", .{}) catch unreachable;
+    _ = std.fmt.bufPrintSentinel(&m.date_view, "20260401", .{}, 0) catch unreachable;
+    _ = std.fmt.bufPrintSentinel(&m.preferred_language, "zho", .{}, 0) catch unreachable;
     Lookout.writeMariner(f.store, m);
 
     var got: Mariner = undefined;
@@ -4764,14 +4796,14 @@ test "an empty date reads as today, whatever was saved before" {
 
     var m: Mariner = undefined;
     cc.tile57_mariner_defaults(&m);
-    _ = std.fmt.bufPrintZ(&m.date_view, "20260401", .{}) catch unreachable;
+    _ = std.fmt.bufPrintSentinel(&m.date_view, "20260401", .{}, 0) catch unreachable;
     Lookout.writeMariner(f.store, m);
     @memset(&m.date_view, 0);
     Lookout.writeMariner(f.store, m);
 
     var got: Mariner = undefined;
     cc.tile57_mariner_defaults(&got);
-    _ = std.fmt.bufPrintZ(&got.date_view, "20251231", .{}) catch unreachable;
+    _ = std.fmt.bufPrintSentinel(&got.date_view, "20251231", .{}, 0) catch unreachable;
     Lookout.restoreMariner(f.store, &got);
     try t.expectEqualStrings("", std.mem.sliceTo(&got.date_view, 0));
 }
@@ -4896,12 +4928,12 @@ test "a NOAA download on its own handle runs through two chart handles closing" 
     defer alloc.free(zip);
     n.respondChunk(f.ids.items[0], zip, 200, true);
     var tries: usize = 0;
-    while (n.poll().outcome == @intFromEnum(noaajob.Outcome.running) and tries < 2000) : (tries += 1) {
+    while (n.poll().outcome == @backingInt(noaajob.Outcome.running) and tries < 2000) : (tries += 1) {
         _ = n.changed();
         sleepMs(1);
     }
     const st = n.poll();
-    try std.testing.expectEqual(@as(u8, @intFromEnum(noaajob.Outcome.finished)), st.outcome);
+    try std.testing.expectEqual(@as(u8, @backingInt(noaajob.Outcome.finished)), st.outcome);
     try std.testing.expectEqual(@as(u32, 1), st.done);
 }
 

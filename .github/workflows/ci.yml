@@ -22,7 +22,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  ZIG_VERSION: "0.16.0"
+  ZIG_VERSION: "0.17.0"
 
 jobs:
   # Which jobs have anything to do. Every shell links the core, so a change
@@ -126,7 +126,7 @@ jobs:
       - name: Build
         working-directory: linux
         run: |
-          meson setup build --prefix=/usr -Dcore-optimize=Debug
+          meson setup build --prefix=/usr -Dcore-optimize=debug
           ninja -C build
           DESTDIR="$PWD/dist" meson install -C build
 

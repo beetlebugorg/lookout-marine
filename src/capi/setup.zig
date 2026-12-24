@@ -37,7 +37,7 @@ export fn lookout_setup_act(s: ?*lookout_setup, action: c_int, arg: c_int) c_int
     const x = s orelse return -1;
     const a = std.enums.fromInt(firstrun.Action, action) orelse return -1;
     const src = x.act(a, arg) orelse return -1;
-    return @intFromEnum(src);
+    return @backingInt(src);
 }
 
 export fn lookout_setup_read(s: ?*lookout_setup, out: ?*lookout_setup_state) void {

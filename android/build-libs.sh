@@ -40,8 +40,8 @@ echo "using NDK: $NDK"
 # ABIs to build (space-separated). macOS ships bash 3.2 — no associative arrays.
 ABIS="${ABIS:-arm64-v8a}"
 # Zig optimize mode. Debug compiles ~2.4x faster but runs ~8.7x slower in compose,
-# so gradle passes ReleaseFast for both APKs; OPT= overrides from the CLI.
-OPT="${OPT:-ReleaseFast}"
+# so gradle passes fast for both APKs; OPT= overrides from the CLI.
+OPT="${OPT:-fast}"
 
 # The wasm plugin host. Own ship, AIS targets, laylines and the two source
 # plugins are wasm modules, so an APK without the host is a chartplotter with

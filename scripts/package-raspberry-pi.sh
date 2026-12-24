@@ -4,10 +4,9 @@
 # checkout. The build of a Pi itself needs more memory than most have:
 # ztk/chart alone took 9 GB.
 #
-#   ZIG16=... ZIG17=... sh scripts/package-raspberry-pi.sh VERSION [CHART.pmtiles]
+#   sh scripts/package-raspberry-pi.sh VERSION [CHART.pmtiles]
 #
-# The core builds with Zig 0.16 (ZIG16) and ztk/chart with Zig 0.17
-# (ZIG17); both default to zig. The program runs on a Pi 4 and later with a
+# It needs Zig 0.17 (ZIG, or zig on the path). The program runs on a Pi 4 and later with a
 # 64-bit system of glibc 2.36 or later (Raspberry Pi OS 12). It has libpng,
 # libwebp, and zlib in it, and takes Vulkan from the system.
 #
@@ -16,8 +15,7 @@
 set -eu
 version=${1:?usage: sh scripts/package-raspberry-pi.sh VERSION [CHART.pmtiles]}
 chart=${2:+$(cd "$(dirname "$2")" && pwd)/$(basename "$2")}
-z16=${ZIG16:-zig}
-z17=${ZIG17:-zig}
+zig=${ZIG:-zig}
 top=$(cd "$(dirname "$0")/.." && pwd)
 cd "$top"
 
@@ -49,15 +47,15 @@ done
 
 pi='-Dtarget=aarch64-linux-gnu.2.36 -Dcpu=cortex_a72'
 # The runtime of the plugins, once. It finds zig by its name.
-[ -f vendor/wamr-dist-linux-arm64/lib/libvmlib.a ] || PATH=$(dirname "$(command -v "$z16")"):$PATH bash scripts/build-wamr.sh linux-arm64
-"$z16" build lib $pi -Doptimize=ReleaseFast -Dplugins=true --search-prefix "$libs/usr" --prefix "$top/zig-out/pi"
+[ -f vendor/wamr-dist-linux-arm64/lib/libvmlib.a ] || PATH=$(dirname "$(command -v "$zig")"):$PATH bash scripts/build-wamr.sh linux-arm64
+"$zig" build lib $pi -Doptimize=fast -Dplugins=true --search-prefix "$libs/usr" --prefix "$top/zig-out/pi"
 [ -f "$top/zig-out/pi/lib/libvmlib.a" ] || cp vendor/wamr-dist-linux-arm64/lib/libvmlib.a "$top/zig-out/pi/lib/"
 # The plugins are wasm, so they are the same on each system.
-"$z16" build plugins -Doptimize=ReleaseFast
+"$zig" build plugins -Doptimize=fast
 # The app with its plugins, and the small program that measures the chart.
 for part in ztk ztk/chart; do
   cd "$top/$part"
-  "$z17" build $pi -Doptimize=fast -Dplugins=true "-Dcore=$top/zig-out/pi/lib" --search-prefix "$libs/usr" --prefix "$top/zig-out/pi"
+  "$zig" build $pi -Doptimize=fast -Dplugins=true "-Dcore=$top/zig-out/pi/lib" --search-prefix "$libs/usr" --prefix "$top/zig-out/pi"
 done
 
 name=LookoutChart-$version-raspberry-pi

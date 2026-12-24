@@ -690,7 +690,7 @@ test "a picture covers its card and is cropped evenly off the long side" {
     try testing.expectEqualSlices(u8, &.{ 0, 128, 128, 255 }, &one);
 
     // Growing keeps a flat colour flat.
-    var flat = [_]u8{ 10, 20, 30, 255 } ** 4;
+    var flat: [16]u8 = @bitCast(@as([4][4]u8, @splat(.{ 10, 20, 30, 255 })));
     var big: [8 * 4 * 4]u8 = undefined;
     fill(&flat, 2, 2, &big, 8, 4);
     for (0..32) |i| try testing.expectEqualSlices(u8, flat[0..4], big[i * 4 ..][0..4]);

@@ -152,7 +152,7 @@ const Server = struct {
         // The path is the spec's, and a plugin that dialled the web page
         // instead of the stream would show up here.
         if (std.mem.indexOf(u8, text, "GET /signalk/v1/stream") == null) return false;
-        const at = std.ascii.indexOfIgnoreCase(text, "sec-websocket-key:") orelse return false;
+        const at = std.ascii.findIgnoreCase(text, "sec-websocket-key:") orelse return false;
         const rest = text[at + "sec-websocket-key:".len ..];
         const end = std.mem.indexOf(u8, rest, "\r\n") orelse return false;
         const key = std.mem.trim(u8, rest[0..end], " \t");

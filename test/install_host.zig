@@ -761,7 +761,7 @@ test "a developer copy from LOOKOUT_PLUGINS overrides the bundled plugin of the 
 
     // The one thing that separates a developer copy from a bundled one is
     // that LOOKOUT_PLUGINS names its directory.
-    const dev_z = try alloc.dupeZ(u8, dev_dir);
+    const dev_z = try alloc.dupeSentinel(u8, dev_dir, 0);
     defer alloc.free(dev_z);
     _ = setenv("LOOKOUT_PLUGINS", dev_z.ptr, 1);
     defer _ = unsetenv("LOOKOUT_PLUGINS");

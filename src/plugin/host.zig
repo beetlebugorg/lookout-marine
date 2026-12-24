@@ -353,7 +353,7 @@ pub const Entry = struct {
     origin: Origin = .bundled,
     /// The capabilities in force: the manifest's set minus what the mariner
     /// switched off in Settings. `state.caps` is always a copy of this.
-    grants: broker.Caps = broker.Caps.initEmpty(),
+    grants: broker.Caps = broker.Caps.empty,
     /// The directory this plugin was loaded from, owned. For an installed
     /// plugin that is its own directory under the install root — the one
     /// `uninstall` deletes; for a flat set it is the shared directory, which
@@ -763,7 +763,7 @@ pub const Host = struct {
                 // A permissions file that will not parse grants NOTHING.
                 // Failing open is the one wrong answer here.
                 self.br.say(broker.level_err, manifest.id, "{s} is unreadable; granting nothing until it is rewritten", .{grants_name});
-                break :blk broker.Caps.initEmpty();
+                break :blk broker.Caps.empty;
             };
             break :blk saved.intersectWith(manifest.caps);
         };

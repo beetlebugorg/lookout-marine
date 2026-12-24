@@ -1,7 +1,7 @@
 //! The functions of the core that the new app calls (`include/`).
 //!
-//! The core builds with Zig 0.16 and this app with Zig 0.17, so the two meet
-//! only at the C interface. A function that needs the chart is a field of
+//! The core and this app are two builds, so they meet only at the C
+//! interface. A function that needs the chart is a field of
 //! `Api`: the chart thread calls it through that table. The app gives it
 //! `core`, and a test gives it a stand-in, so a test needs no GPU and no
 //! library of the core.

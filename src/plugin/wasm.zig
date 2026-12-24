@@ -26,9 +26,8 @@
 const std = @import("std");
 const builtin = @import("builtin");
 
-pub const c = @cImport({
-    @cInclude("wasm_export.h");
-});
+/// wasm_export.h of WAMR, a translate-c module of build.zig.
+pub const c = @import("wamr_c");
 
 pub const Error = error{
     RuntimeInit,

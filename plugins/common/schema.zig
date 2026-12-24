@@ -135,7 +135,7 @@ pub fn groupTab(comptime G: type) Tab {
 
 /// The metadata a field carries as its default value. A field with no default
 /// has no metadata and cannot be rendered.
-pub fn spec(comptime f: std.builtin.Type.StructField) f.type {
+pub fn spec(comptime f: Field) f.type {
     return f.defaultValue() orelse @compileError(
         "settings field '" ++ f.name ++ "' needs a default holding its label and range: " ++
             "`" ++ f.name ++ ": lk.Num = .{ .label = \"…\", .min = 0, .max = 1, .default = 0 }`",
@@ -143,7 +143,7 @@ pub fn spec(comptime f: std.builtin.Type.StructField) f.type {
 }
 
 /// The value type one settings field holds.
-fn ValueType(comptime f: std.builtin.Type.StructField) type {
+fn ValueType(comptime f: Field) type {
     return switch (f.type) {
         Num => f64,
         Flag => bool,
@@ -155,13 +155,38 @@ fn ValueType(comptime f: std.builtin.Type.StructField) type {
     };
 }
 
+/// One field of a struct, as `fieldsOf` lists it.
+pub const Field = struct {
+    name: [:0]const u8,
+    type: type,
+    default_value_ptr: ?*const anyopaque,
+
+    pub fn defaultValue(comptime f: Field) ?f.type {
+        const p: *const f.type = @ptrCast(@alignCast(f.default_value_ptr orelse return null));
+        return p.*;
+    }
+};
+
+/// The fields of the struct `T`, in order.
+pub fn fieldsOf(comptime T: type) []const Field {
+    comptime {
+        const s = @typeInfo(T).@"struct";
+        var out: [s.field_names.len]Field = undefined;
+        for (&out, s.field_names, s.field_types, s.field_attrs) |*f, name, F, attrs| {
+            f.* = .{ .name = name, .type = F, .default_value_ptr = attrs.default_value_ptr };
+        }
+        const done = out;
+        return &done;
+    }
+}
+
 /// The plain struct a plugin reads: the same field names, carrying values
 /// rather than metadata.
 pub fn Values(comptime G: type) type {
-    const in = @typeInfo(G).@"struct".fields;
+    const in = comptime fieldsOf(G);
     comptime var names: [in.len][:0]const u8 = undefined;
     comptime var types: [in.len]type = undefined;
-    comptime var attrs: [in.len]std.builtin.Type.StructField.Attributes = undefined;
+    comptime var attrs: [in.len]std.lang.Type.Struct.FieldAttributes = undefined;
     inline for (in, 0..) |f, i| {
         const T = ValueType(f);
         const default: T = spec(f).default;
@@ -182,7 +207,7 @@ pub fn defaults(comptime G: type) Values(G) {
 /// is a partial update rather than a reset to defaults.
 pub fn read(comptime G: type, out: *Values(G), config: std.json.Value) void {
     if (config != .object) return;
-    inline for (@typeInfo(G).@"struct".fields) |f| {
+    inline for (comptime fieldsOf(G)) |f| {
         if (config.object.get(f.name)) |v| switch (f.type) {
             Num => {
                 const d = comptime spec(f);
@@ -295,11 +320,11 @@ pub fn settingsJson(comptime spec_list: anytype) []const u8 {
                     if (i > 0) out = out ++ ",";
                     if (@TypeOf(entry) == type) {
                         out = out ++ fieldsGroupJson(entry);
-                        total += @typeInfo(entry).@"struct".fields.len;
+                        total += fieldsOf(entry).len;
                     } else {
                         out = out ++ listGroupJson(entry[0], entry[1], entry[2]);
-                        total += @typeInfo(@TypeOf(entry[1])).@"struct".fields.len +
-                            @typeInfo(entry[2]).@"struct".fields.len;
+                        total += fieldsOf(@TypeOf(entry[1])).len +
+                            fieldsOf(entry[2]).len;
                     }
                 }
                 if (total > max_fields) @compileError(std.fmt.comptimePrint(
@@ -315,7 +340,7 @@ pub fn settingsJson(comptime spec_list: anytype) []const u8 {
 fn fieldsGroupJson(comptime G: type) []const u8 {
     comptime {
         var out: []const u8 = "{" ++ labelAndTab(groupLabel(G), groupTab(G)) ++ ",\"fields\":[";
-        for (@typeInfo(G).@"struct".fields, 0..) |f, i| {
+        for (fieldsOf(G), 0..) |f, i| {
             if (i > 0) out = out ++ ",";
             out = out ++ fieldJson(f.name, spec(f));
         }
@@ -353,13 +378,13 @@ fn listGroupJson(comptime list: ListSpec, comptime fixed: RowColumns, comptime E
         out = out ++ ",\"switch_key\":" ++ str(list.switch_key) ++ ",\"item_fields\":[";
 
         var n = 0;
-        for (@typeInfo(RowColumns).@"struct".fields) |f| {
+        for (fieldsOf(RowColumns)) |f| {
             if (std.mem.eql(u8, f.name, "enabled")) continue; // the switch goes last
             if (n > 0) out = out ++ ",";
             n += 1;
             out = out ++ fieldJson(f.name, @field(fixed, f.name));
         }
-        for (@typeInfo(Extra).@"struct".fields) |f| {
+        for (fieldsOf(Extra)) |f| {
             if (std.mem.eql(u8, f.name, "id")) @compileError(
                 "a connection column may not be called 'id': the host writes that key itself",
             );

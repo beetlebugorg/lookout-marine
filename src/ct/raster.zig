@@ -185,7 +185,7 @@ pub const Rasters = struct {
             if (std.mem.eql(u8, s.name, name)) return s;
         }
         if (self.sets.items.len >= MAX_SETS) return null;
-        const owned = self.alloc.dupeZ(u8, name) catch return null;
+        const owned = self.alloc.dupeSentinel(u8, name, 0) catch return null;
         const p = self.alloc.create(ct.provider.Provider) catch {
             self.alloc.free(owned);
             return null;

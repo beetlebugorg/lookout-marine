@@ -94,7 +94,7 @@ pub const Store = struct {
     pub fn add(self: *Store, lon: f64, lat: f64, now_ms: i64) u64 {
         if (self.list.items.len >= max_markers) return 0;
         var buf: [16]u8 = undefined;
-        const name = self.alloc.dupeZ(u8, self.nextName(&buf)) catch return 0;
+        const name = self.alloc.dupeSentinel(u8, self.nextName(&buf), 0) catch return 0;
         errdefer self.alloc.free(name);
         const id = self.next_id;
         self.list.append(self.alloc, .{
@@ -120,7 +120,7 @@ pub const Store = struct {
             if (m.id != id) continue;
             const want = clipName(std.mem.trim(u8, name, " \t\r\n"));
             if (want.len == 0) return true;
-            const owned = self.alloc.dupeZ(u8, want) catch return true;
+            const owned = self.alloc.dupeSentinel(u8, want, 0) catch return true;
             self.alloc.free(m.name);
             m.name = owned;
             self.save();
@@ -187,7 +187,7 @@ pub const Store = struct {
             const raw = if (o.get("name")) |n| (if (n == .string) n.string else "") else "";
             var buf: [16]u8 = undefined;
             const want = clipName(std.mem.trim(u8, raw, " \t\r\n"));
-            const name = self.alloc.dupeZ(u8, if (want.len > 0) want else self.nextName(&buf)) catch continue;
+            const name = self.alloc.dupeSentinel(u8, if (want.len > 0) want else self.nextName(&buf), 0) catch continue;
             self.list.append(self.alloc, .{
                 .id = if (id > 0) id else self.next_id,
                 .lon = lon,
@@ -399,17 +399,17 @@ test "a rename holds, and an empty field keeps the old name" {
 }
 
 test "a name is cut to 32 characters on a character boundary" {
-    try t.expectEqual(@as(usize, 32), clipName("a" ** 40).len);
-    try t.expectEqualStrings("a" ** 32, clipName("a" ** 40));
+    try t.expectEqual(@as(usize, 32), clipName(&@as([40]u8, @splat('a'))).len);
+    try t.expectEqualStrings(&@as([32]u8, @splat('a')), clipName(&@as([40]u8, @splat('a'))));
     // Thirty-three three-byte characters clip to thirty-two whole ones.
-    const wide = "\u{00e5}" ** 33;
+    const wide = std.mem.asBytes(&@as([33]["\u{00e5}".len]u8, @splat("\u{00e5}".*)));
     try t.expectEqual(@as(usize, 64), clipName(wide).len);
     try t.expect(std.unicode.utf8ValidateSlice(clipName(wide)));
 
     var s = Store.init(t.allocator);
     defer s.deinit();
     const id = s.add(-76.4, 38.9, 0);
-    try t.expect(s.rename(id, "b" ** 100));
+    try t.expect(s.rename(id, &@as([100]u8, @splat('b'))));
     try t.expectEqual(@as(usize, 32), s.find(id).?.name.len);
 }
 

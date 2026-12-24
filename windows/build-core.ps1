@@ -20,10 +20,10 @@
 # failing, and says so.
 #
 # A DEBUG CORE DOES NOT RUN. -Configuration Debug builds the core with
-# -Doptimize=Debug, and the app then dies at startup with a stack overflow
-# (0xC00000FD): Zig's Debug frames are far larger than ReleaseFast's and the
+# -Doptimize=debug, and the app then dies at startup with a stack overflow
+# (0xC00000FD): Zig's Debug frames are far larger than fast's and the
 # app's default 1 MB stack does not hold them. The same shell relinked against
-# a ReleaseFast core starts and runs normally, so it is the core's frames, not
+# a fast core starts and runs normally, so it is the core's frames, not
 # the shell's. Debug is still worth building — it is what CI compiles, and it
 # catches what a Release build's inlining hides — but to RUN the app, build the
 # core Release even when building the shell Debug.
@@ -38,8 +38,8 @@ param(
 $ErrorActionPreference = 'Stop'
 
 $repo = (Resolve-Path "$PSScriptRoot\..").Path
-# The core chases 60 fps; ReleaseFast unless developing the engine itself.
-$opt = if ($Configuration -eq 'Debug') { 'Debug' } else { 'ReleaseFast' }
+# The core chases 60 fps; fast unless developing the engine itself.
+$opt = if ($Configuration -eq 'Debug') { 'debug' } else { 'fast' }
 $zigTarget = if ($Platform -eq 'x64') { 'x86_64-windows-msvc' } else { 'aarch64-windows-msvc' }
 
 # The archive the plugin host links, one dist per architecture (see

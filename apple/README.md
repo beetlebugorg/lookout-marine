@@ -10,7 +10,7 @@ lives at the `sdl-gpu` git tag.)
 ## Prerequisites
 
 - **Xcode** — the deployment target is macOS 26 / iOS 26 (`apple/project.yml`).
-- **Zig 0.16.0** on `PATH` (`brew install zig`).
+- **Zig 0.17** on `PATH` (`brew install zig`).
 - **XcodeGen** to generate the project (`brew install xcodegen`).
 - **CMake** to build the WAMR runtime (`brew install cmake`).
 
@@ -28,11 +28,11 @@ open LookoutMarine.xcodeproj
 ```
 
 Pick a target and Run. The pre-build script runs
-`zig build -Doptimize=ReleaseFast -Dplugins=true`, which builds the tile57
+`zig build -Doptimize=fast -Dplugins=true`, which builds the tile57
 engine + the lookout core and installs the archives and headers into
 `../zig-out*/` (per-platform prefixes for iOS device vs simulator); the app
 links the libtool-repacked pair as `liblookoutall.a`. The Zig cores are
-ReleaseFast in every configuration — build the app itself with Xcode's Release
+`fast` in every configuration — build the app itself with Xcode's Release
 configuration for a fully non-debug binary.
 
 Nothing has to be built by hand first. The same phase runs

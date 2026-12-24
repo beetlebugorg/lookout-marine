@@ -179,10 +179,10 @@ export fn lookout_noaa_update_due(n: ?*lookout_noaa) c_int {
 }
 
 export fn lookout_noaa_update_check(n: ?*lookout_noaa) c_int {
-    const x = n orelse return @intFromEnum(noaajob.Cadence.daily);
+    const x = n orelse return @backingInt(noaajob.Cadence.daily);
     x.mu.lock();
     defer x.mu.unlock();
-    return @intFromEnum(x.cadence());
+    return @backingInt(x.cadence());
 }
 
 export fn lookout_noaa_set_update_check(n: ?*lookout_noaa, cadence: c_int) void {
