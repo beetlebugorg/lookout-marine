@@ -68,6 +68,8 @@ proc screen::open {} {
     bind . <<DropEnter>> {screen::note "Let go to add this to your charts."}
     bind . <<DropLeave>> {screen::note ""}
     bind . <<Drop:DND_Files>> {chart::Dropped %D}
+    # A file that another app opens in this one, such as the Finder or a mail
+    bind . <<OpenFile>> {chart::Dropped [list %d]}
     commands::keys .
     menu::open .menu
     # The item in the menu of a Mac

@@ -179,9 +179,8 @@ There are no commands that toggle. A toggle reads the value and sets the other o
 | `list` gives the sets | S | `lookout_chart_sets_all` |
 | `add PATH`, `remove PATH`, `switch PATH BOOL` | A | `lookout_chart_sets_add` `lookout_chart_sets_remove` `lookout_chart_sets_set_on` |
 | `scan PATH` says what is there, before the app adds it | Q | `lookout_scan_read` `lookout_scan_zip_read` `lookout_scan_cells` `lookout_scan_raster` |
-| `openfile PATH` gives `chart`, `plugin`, or `unknown` | Q | `lookout_open_file` |
 
-**State:** `scan` and `openfile` do not exist yet. `remove` leaves the prepared charts on the disk.
+**State:** `scan` does not exist yet. A file that another app opens needs no command: `<<OpenFile>>` of ztk goes the way of a dropped file, and `.lkplug` is a plugin. `remove` leaves the prepared charts on the disk.
 
 - `progress` is a dict: `state`, `path`, `done`, `total`, `chart`, and `reason`. The states of the work are `idle`, `reading`, `working`, and at the end `done`, `stopped`, or `failed`. `reason` has the text for the person. `left` has the seconds that are left, when the app can say it.
 - More than one `prepare` goes in a row, and `path` says which one is at work. `stop` ends all of them. Charts that are ready stay.
