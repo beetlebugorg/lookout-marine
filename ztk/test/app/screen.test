@@ -296,7 +296,7 @@ test pick.cross-1 {the line says what is under the cross} -body {
     }
     join $out \n
 } -result {{Harbor Entrance Light 5 · Fl G 4s 4.5m 4M} 1
-{Fl G 4s 4.5m 4M · Light, flashing green} 1
+{Light, Fl G 4s 4.5m 4M · flashing green} 1
 {Wreck · and Harbor Entrance Light 5} 1
 {Depth 1.8 to 3.6 m} 0
 {No chart here} 0}
@@ -351,7 +351,7 @@ test pick.cross-8 {a vessel that sails away gives its place to the chart} -body 
     set ::core::symbol {}
     walk 1500
     lappend out [lindex [oncross] 0]
-} -result {EVER {Fl G 4s 4.5m 4M · Light, flashing green}}
+} -result {EVER {Light, Fl G 4s 4.5m 4M · flashing green}}
 
 # Moves the chart by hand: each {DY MS THINGS} is a step of DY points in MS, with
 # THINGS under the cross from then on. Gives {TIME TEXT} for each change of the
@@ -396,7 +396,7 @@ test pick.cross-9 {the line is live while the chart moves, and says each thing a
         for {set n 0} {$n < 20} {incr n} { lappend steps 2 40 $things }
     }
     lmap x [scrub $steps] { lindex $x 1 }
-} -result {{Fl G 4s 4.5m 4M · Light, flashing green} {Depth 3.6 to 5.4 m} Wreck {Depth 5.4 to 9.1 m}}
+} -result {{Light, Fl G 4s 4.5m 4M · flashing green} {Depth 3.6 to 5.4 m} Wreck {Depth 5.4 to 9.1 m}}
 test pick.cross-10 {a fast drag of five seconds over a harbor: the words are calm, and nothing moves} -body {
     wm geometry . 360x640
     crossover [list $water]
