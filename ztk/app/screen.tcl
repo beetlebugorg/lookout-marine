@@ -292,7 +292,7 @@ proc screen::Place {} {
     # window has them below the menu and the compass, so a message moves no
     # button from under a finger. An open page covers these two.
     set covered [expr {!$wide && [winfo exists .page]}]
-    set first [expr {$wide || $covered || ($rest && !$::hud::turned) ? $y0 : $y0 + $::hud::size + $gap}]
+    set first [expr {$wide || $covered ? $y0 : $y0 + $::hud::size + $gap}]
     set middle [expr {$x1 - $x0 - ($wide ? 2 * ($::hud::size + $gap) : 0)}]
     set alarms [list [expr {min(620, $middle)}] [expr {$h < 700 ? 1 : 2}]]
     set top [expr {$first + [alarm::place $center $first {*}$alarms]}]
@@ -340,7 +340,7 @@ proc screen::Place {} {
     }
     foreach {part x anchor} [list .compass $x1 ne .menu $x0 nw] {
         if {![winfo exists $part]} continue
-        if {$covered || ($rest && !$::hud::turned) || $y0 + $::hud::size > $limit || ($part eq ".menu" && $more)} { place forget $part } else { place $part -x $x -y $y0 -anchor $anchor }
+        if {$covered || ($rest && $part ne ".compass") || $y0 + $::hud::size > $limit || ($part eq ".menu" && $more)} { place forget $part } else { place $part -x $x -y $y0 -anchor $anchor }
     }
     if {[winfo exists .page]} { Page $x0 $y0 $x1 $y1 $w $h $above $under }
     Report $x0 $x1 $above [expr {$wide ? $top : $top - $::hud::size - $gap}]
