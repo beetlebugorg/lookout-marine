@@ -1,5 +1,5 @@
 # The boat, its numbers, and its alarms, with the real core and the real
-# plugins. test/core/boat.py starts it.
+# plugins. test/core/boat.sh starts it.
 set events {}
 foreach e {LookoutBoat LookoutAlerts} { bind . <<$e>> [list lappend events $e] }
 
