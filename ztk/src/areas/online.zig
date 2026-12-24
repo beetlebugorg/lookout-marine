@@ -40,6 +40,9 @@ pub const Online = struct {
     /// Each chart that opens counts its requests from 1, so an answer has the
     /// number of its chart in the bits from `shift` on.
     turn: u15 = 0,
+    /// The links that `add` gave to the core. The script knows by it whether a
+    /// state is older than its link.
+    added: i64 = 0,
 
     const shift = 48;
 
@@ -85,6 +88,7 @@ pub const Online = struct {
             .{ "problem", try Chart.text(a, s.err) },
             .{ "busy", .{ .int = s.busy } },
             .{ "missing", .{ .int = s.missing } },
+            .{ "added", .{ .int = x.added } },
             .{ "links", .{ .dict = links } },
         }) }});
         x.state.put(&arena, list);
@@ -194,7 +198,9 @@ fn giveJob(ch: *Chart, x: Answer) void {
     ch.api.http_respond_chunk(h, id, x.bytes.ptr, x.bytes.len, x.status, 1);
 }
 fn addJob(ch: *Chart, link: [:0]const u8) void {
-    if (ch.h) |h| ch.api.chart_link_add(h, link.ptr);
+    const h = ch.h orelse return;
+    ch.online.added += 1;
+    ch.api.chart_link_add(h, link.ptr);
 }
 fn selectJob(ch: *Chart, url: ?[:0]const u8) void {
     if (ch.h) |h| ch.api.chart_link_select(h, if (url) |u| u.ptr else null);

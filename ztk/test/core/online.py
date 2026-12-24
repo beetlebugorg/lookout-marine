@@ -5,7 +5,7 @@
 It writes its port to DIR/port and each request to DIR/log. /style.json is a map
 style with PNG tiles, /red.json another one with the same names in it, and
 /n0.json and so on have a name of their own. The tiles
-of /broken.json do not come. /spy.json is one that names files of this device.
+of /broken.json do not come, and /gap.json has one hole in each 16 tiles. /spy.json is one that names files of this device.
 /satellite/tiles.json is a TileJSON, and /satellite/moved.json an address that
 moved to it. They have a folder of their own, because the core takes a style.json
 beside a TileJSON. With the file DIR/slow, a tile takes 5 seconds."""
@@ -48,6 +48,11 @@ class Service(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def gap(self):
+        """One tile of each 16 does not come."""
+        z, x, y = self.path[5:-4].split("/")
+        return int(x) % 4 == 0 and int(y) % 4 == 0
+
     def do_GET(self):
         with open(os.path.join(here, "log"), "a") as f:
             f.write(f"{self.client_address[1]} {self.path}\n")
@@ -64,6 +69,12 @@ class Service(http.server.BaseHTTPRequestHandler):
             source["tiles"] = [base + "/broken/{z}/{x}/{y}.png"]
             style = {"version": 8, "name": "Broken", "sources": {"a": source}, "layers": [{"id": "a", "type": "raster", "source": "a"}]}
             self.answer(200, json.dumps(style).encode())
+        elif self.path == "/gap.json":
+            source["tiles"] = [base + "/gap/{z}/{x}/{y}.png"]
+            style = {"version": 8, "name": "Gap", "sources": {"a": source}, "layers": [{"id": "a", "type": "raster", "source": "a"}]}
+            self.answer(200, json.dumps(style).encode())
+        elif self.path.startswith("/gap/") and self.gap():
+            self.answer(503, b"")
         elif self.path.startswith("/broken/"):
             self.answer(503, b"")
         elif self.path.startswith("/n"):
@@ -78,7 +89,7 @@ class Service(http.server.BaseHTTPRequestHandler):
             self.answer(200, json.dumps({"tilejson": "2.2.0", "name": "Satellite", **{k: v for k, v in source.items() if k not in ("type", "tileSize")}}).encode())
         elif self.path == "/satellite/moved.json":
             self.answer(302, b"", Location="/satellite/tiles.json")
-        elif self.path.startswith(("/t/", "/red/")):
+        elif self.path.startswith(("/t/", "/red/", "/gap/")):
             if os.path.exists(os.path.join(here, "slow")):
                 time.sleep(5)
             kind, z, x, y = self.path[1:-4].split("/")

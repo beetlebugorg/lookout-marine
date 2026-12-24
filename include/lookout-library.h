@@ -796,7 +796,7 @@ typedef struct {
     const char *error;
     /* 1 while a resolve is in flight. */
     int busy;
-    /* 1 while the tiles of the active link do not come: no connection, or a
+    /* 1 while a tile in the view did not come: no connection, or a
      * fault of its service. Parts of the chart are missing then. Say so. */
     int missing;
 } lookout_link_state;

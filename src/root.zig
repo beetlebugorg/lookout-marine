@@ -2500,6 +2500,8 @@ pub const Lookout = struct {
         }
         // A resolve's answer stalls on the first one without this.
         self.links.adopt();
+        const seen = craster.visibleBox(self.cam.*);
+        self.links.look(.{ .x0 = seen.x0, .y0 = seen.y0, .x1 = seen.x1, .y1 = seen.y1 }, self.cam.zoom);
         // After the adopt, which passes the second handle its responses.
         const pictures_busy = self.pictures.step(self);
         // The store coalesces its writes, so something has to ask it whether

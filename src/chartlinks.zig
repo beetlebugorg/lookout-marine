@@ -74,8 +74,12 @@ pub const Sink = struct {
     tileRespond: *const fn (ctx: *anyopaque, provider_req: u64, bytes: []const u8, status: TileStatus) void,
 };
 
-/// Tiles in a row that did not come before the UI says that parts are missing.
-const few_missed = 2;
+/// A part of the world, in fractions of it. Y runs from the north.
+pub const Box = struct { x0: f64, y0: f64, x1: f64, y1: f64 };
+
+/// The most tiles that did not come and that are kept in mind. Past it the
+/// oldest one is forgotten.
+const MAX_HOLES = 512;
 
 /// How many tiles may be outstanding at once. Resolve fetches (style,
 /// sibling, TileJSON, sprites) are always few and have no budget, so a
@@ -130,6 +134,31 @@ const TileSource = struct {
     templates: std.ArrayList([]u8) = .empty,
     /// TMS counts y from the south; the style spec counts from the north.
     tms: bool = false,
+    /// The largest zoom that was asked for. A view past it draws these tiles
+    /// larger, so a hole of this zoom shows at each deeper one.
+    deepest: i32 = 0,
+};
+
+/// The place of one tile. `source` is the index of its TileSource.
+const TileKey = struct {
+    source: usize,
+    z: i32,
+    x: i32,
+    y: i32,
+
+    /// Whether the tile is a part of a view: `box` is the view in fractions of
+    /// the world, and `zoom` its zoom.
+    fn shows(k: TileKey, deepest: i32, box: Box, zoom: f64) bool {
+        const z: f64 = @floatFromInt(k.z);
+        if (z > zoom + 2 or (z < zoom - 1.5 and k.z < deepest)) return false;
+        const n = std.math.exp2(z);
+        const x = @as(f64, @floatFromInt(k.x)) / n;
+        const y = @as(f64, @floatFromInt(k.y)) / n;
+        if (y >= box.y1 or y + 1 / n <= box.y0) return false;
+        // The view can lie on the next copy of the world, on each side.
+        for ([_]f64{ -1, 0, 1 }) |w| if (x + w < box.x1 and x + w + 1 / n > box.x0) return true;
+        return false;
+    }
 };
 
 /// `preview` draws a style and changes no state a mariner owns: it never
@@ -194,8 +223,8 @@ const Kind = union(enum) {
     /// Index into the resolve's packs.
     sprite_json: usize,
     sprite_png: usize,
-    /// The renderer's own request id for this tile.
-    tile: u64,
+    /// A tile, with the renderer's own request id for it.
+    tile: struct { req: u64, at: TileKey },
     /// Index into `preview_jobs`: a style fetched only to read a tile
     /// template out of, for a shell's thumbnail. The slot is emptied when the
     /// response arrives and is then reused, so an index stays valid while its
@@ -235,6 +264,7 @@ pub const Relay = struct {
 /// A tile ask waiting for a budget slot.
 const TileAsk = struct {
     provider_req: u64,
+    at: TileKey,
     url: []u8,
 };
 
@@ -314,9 +344,11 @@ pub const Links = struct {
     /// Raised whenever the snapshot the UI renders changes. ONE consumer: the
     /// shell's frame loop owns the poll.
     changed: bool = false,
-    /// Tiles in a row that did not come: no connection, or a fault of the
-    /// service. From `few_missed` on, the UI says that parts are missing.
-    missed: u32 = 0,
+    /// The tiles that did not come and have not come since: no connection, or a
+    /// fault of the service.
+    holes: std.ArrayList(TileKey) = .empty,
+    /// One of the holes is on the screen (`look`), and the UI says so.
+    missing: bool = false,
 
     epoch: u64 = 0,
     rs: ?*Resolve = null,
@@ -364,6 +396,7 @@ pub const Links = struct {
         self.freeStr(&self.err);
         self.clearSources();
         self.sources.deinit(self.alloc);
+        self.holes.deinit(self.alloc);
         for (self.tile_queue.items) |q| self.alloc.free(q.url);
         self.tile_queue.deinit(self.alloc);
         self.reqs.deinit(self.alloc);
@@ -496,7 +529,7 @@ pub const Links = struct {
             }
             const r = self.reqs.swapRemove(i);
             self.tiles_inflight -= 1;
-            self.sink.tileRespond(self.sink.ctx, r.kind.tile, &.{}, .failed);
+            self.sink.tileRespond(self.sink.ctx, r.kind.tile.req, &.{}, .failed);
             self.gather.drop(r.id);
             if (self.cancel) |c| c(self.user, r.id);
         }
@@ -614,10 +647,7 @@ pub const Links = struct {
                 .empty
             else
                 .failed;
-            const said = self.missed >= few_missed;
-            self.missed = if (st == .failed) self.missed +| 1 else 0;
-            if (said != (self.missed >= few_missed)) self.changed = true;
-            self.sink.tileRespond(self.sink.ctx, req.kind.tile, a.bytes, st);
+            self.answerTile(req.kind.tile.req, req.kind.tile.at, a.bytes, st);
             return;
         }
         if (req.kind == .preview) {
@@ -1380,6 +1410,30 @@ pub const Links = struct {
 
     /// What the renderer wants: source S at z/x/y. The template is filled here
     /// and the fetch goes out as any other url does.
+    /// Answers one tile, and keeps in mind when it did not come.
+    fn answerTile(self: *Links, provider_req: u64, at: TileKey, bytes: []const u8, st: TileStatus) void {
+        for (self.holes.items, 0..) |h, i| if (std.meta.eql(h, at)) {
+            _ = self.holes.swapRemove(i);
+            break;
+        };
+        if (st == .failed) {
+            if (self.holes.items.len >= MAX_HOLES) _ = self.holes.orderedRemove(0);
+            self.holes.append(self.alloc, at) catch {};
+        }
+        self.sink.tileRespond(self.sink.ctx, provider_req, bytes, st);
+    }
+
+    /// Tells the machine what is on the screen, once for each frame. A hole in
+    /// the chart looks like open water, so the UI says while one is in view.
+    pub fn look(self: *Links, box: Box, zoom: f64) void {
+        const now = for (self.holes.items) |h| {
+            if (h.source < self.sources.items.len and h.shows(self.sources.items[h.source].deepest, box, zoom)) break true;
+        } else false;
+        if (now == self.missing) return;
+        self.missing = now;
+        self.changed = true;
+    }
+
     pub fn askTile(self: *Links, source: []const u8, provider_req: u64, z: i32, x: i32, y: i32) void {
         const url = self.tileUrl(source, z, x, y) orelse {
             // Answered, not dropped: a tile nobody answers is a hole in the
@@ -1387,10 +1441,15 @@ pub const Links = struct {
             self.sink.tileRespond(self.sink.ctx, provider_req, &.{}, .failed);
             return;
         };
+        const at: TileKey = .{ .source = for (self.sources.items, 0..) |*s, i| {
+            if (!std.mem.eql(u8, s.name, source)) continue;
+            s.deepest = @max(s.deepest, z);
+            break i;
+        } else unreachable, .z = z, .x = x, .y = y };
         if (self.tiles_inflight < MAX_TILE_INFLIGHT) {
             defer self.alloc.free(url);
-            if (self.issue(url, false, .{ .tile = provider_req }) == 0) {
-                self.sink.tileRespond(self.sink.ctx, provider_req, &.{}, .failed);
+            if (self.issue(url, false, .{ .tile = .{ .req = provider_req, .at = at } }) == 0) {
+                self.answerTile(provider_req, at, &.{}, .failed);
             }
             return;
         }
@@ -1399,11 +1458,11 @@ pub const Links = struct {
         if (self.tile_queue.items.len >= MAX_TILE_QUEUE) {
             const oldest = self.tile_queue.orderedRemove(0);
             self.alloc.free(oldest.url);
-            self.sink.tileRespond(self.sink.ctx, oldest.provider_req, &.{}, .failed);
+            self.answerTile(oldest.provider_req, oldest.at, &.{}, .failed);
         }
-        self.tile_queue.append(self.alloc, .{ .provider_req = provider_req, .url = url }) catch {
+        self.tile_queue.append(self.alloc, .{ .provider_req = provider_req, .at = at, .url = url }) catch {
             self.alloc.free(url);
-            self.sink.tileRespond(self.sink.ctx, provider_req, &.{}, .failed);
+            self.answerTile(provider_req, at, &.{}, .failed);
         };
     }
 
@@ -1411,8 +1470,8 @@ pub const Links = struct {
         while (self.tile_queue.items.len != 0 and self.tiles_inflight < MAX_TILE_INFLIGHT) {
             const ask = self.tile_queue.orderedRemove(0);
             defer self.alloc.free(ask.url);
-            if (self.issue(ask.url, false, .{ .tile = ask.provider_req }) == 0) {
-                self.sink.tileRespond(self.sink.ctx, ask.provider_req, &.{}, .failed);
+            if (self.issue(ask.url, false, .{ .tile = .{ .req = ask.provider_req, .at = ask.at } }) == 0) {
+                self.answerTile(ask.provider_req, ask.at, &.{}, .failed);
             }
         }
     }
@@ -1437,7 +1496,9 @@ pub const Links = struct {
     /// more.
     fn clearSources(self: *Links) void {
         self.cancelTiles();
-        self.missed = 0;
+        self.holes.clearRetainingCapacity();
+        if (self.missing) self.changed = true;
+        self.missing = false;
         for (self.sources.items) |*s| {
             for (s.templates.items) |t| self.alloc.free(t);
             s.templates.deinit(self.alloc);
@@ -1519,7 +1580,7 @@ pub const Links = struct {
             .attribution = try owned.str(a, self.attribution),
             .err = try owned.str(a, self.err),
             .busy = @intFromBool(self.rs != null),
-            .missing = @intFromBool(self.missed >= few_missed),
+            .missing = @intFromBool(self.missing),
         });
         return out;
     }
@@ -2616,17 +2677,32 @@ test "chartlinks: a tile is fetched through the same door and answered back" {
     try f.answer("4/5/5.png", "", 500);
     try testing.expectEqual(TileStatus.failed, f.tiles.items[2].status);
 
-    // One fault can be chance. From the second one on, the UI says it, and the
-    // next good tile ends it.
-    try testing.expect(f.links.missed < few_missed);
+    // Tile 4/5/5 is a hole. The UI says so while it is on the screen, and also
+    // after another tile came.
+    const all: Box = .{ .x0 = 0, .y0 = 0, .x1 = 1, .y1 = 1 };
     f.links.changed = false;
-    f.links.askTile("base", 81, 4, 6, 5);
-    try f.answer("4/6/5.png", "", 0);
-    try testing.expect(f.links.missed >= few_missed and f.links.changed);
-    f.links.changed = false;
-    f.links.askTile("base", 82, 4, 7, 5);
+    f.links.look(all, 4);
+    try testing.expect(f.links.missing and f.links.changed);
+    f.links.askTile("base", 81, 4, 7, 5);
     try f.answer("4/7/5.png", "TILE", 200);
-    try testing.expect(f.links.missed == 0 and f.links.changed);
+    f.links.look(all, 4);
+    try testing.expect(f.links.missing);
+    // Another place, and a zoom that draws other tiles, have no hole.
+    f.links.look(.{ .x0 = 0.5, .y0 = 0, .x1 = 1, .y1 = 1 }, 4);
+    try testing.expect(!f.links.missing);
+    f.links.look(all, 1);
+    try testing.expect(!f.links.missing);
+    // A view past the largest zoom of the source draws the hole larger.
+    f.links.look(all, 9);
+    try testing.expect(f.links.missing);
+    // A view over the edge of the world map sees it on the next copy.
+    f.links.look(.{ .x0 = 1.2, .y0 = 0.2, .x1 = 1.4, .y1 = 0.5 }, 4);
+    try testing.expect(f.links.missing);
+    // The tile comes at the second try.
+    f.links.askTile("base", 82, 4, 5, 5);
+    try f.answer("4/5/5.png", "TILE", 200);
+    f.links.look(all, 4);
+    try testing.expect(!f.links.missing);
     f.tiles.shrinkRetainingCapacity(3);
 
     // A tile for a source with no template is ANSWERED, not dropped: a tile
