@@ -13,6 +13,15 @@ test window.size-1 {1280 by 800 at the start, and the smallest size of each syst
     lmap system {Darwin Linux "Windows NT"} { window::size $system; update; list [wm geometry .] [wm minsize .] }
 } -match glob -cleanup { wm minsize . 1 1 } -result {{1280x800+* {720 520}} {1280x800+* {640 480}} {1280x800+* {360 480}}}
 
+test window.size-3 {on a small screen the window has all of it} -setup {
+    rename winfo Winfo
+    proc winfo {what args} { switch $what { screenwidth { return 360 } screenheight { return 640 } }; uplevel 1 [list Winfo $what {*}$args] }
+} -body {
+    window::size Linux
+    update
+    list [wm geometry .] [wm minsize .] [wm attributes . -zoomed]
+} -match glob -cleanup { rename winfo {}; rename Winfo winfo; wm attributes . -zoomed 0; wm minsize . 1 1; wm geometry . 1280x800; update } -result {360x640+* {320 480} 1}
+
 test window.size-2 {at the smallest size each part is in the window} -body {
     screen_on computer
     lmap size {720x520 640x480 360x480} {
@@ -164,6 +173,20 @@ Charts
 Settings Ctrl+,
 -
 {About Lookout Marine}}
+
+test window.menu-4 {after the touch of a finger the rows are high, and a narrow window shows no keys} -constraints !mac -body {
+    screen_on computer
+    set out {}
+    foreach finger {0 1} {
+        set ::menu::finger $finger
+        wm geometry . 360x640
+        drive::Settle
+        menu::Post .menu
+        lappend out [ztk::class .menu.m] [.menu.m entrycget Settings -accelerator] [expr {[.menu.m yposition 1] - [.menu.m yposition 0] >= 40}]
+        destroy .menu.m
+    }
+    set out
+} -cleanup { set ::menu::finger 0; destroy .menu.m } -result {{} Ctrl+, 0 finger {} 1}
 
 test window.menu-2 {the menu of the chart, and what is off with no chart} -constraints !mac -body {
     screen_on computer state none
