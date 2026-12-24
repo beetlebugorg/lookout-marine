@@ -22,6 +22,7 @@
 const std = @import("std");
 const c = @import("c.zig");
 const answer = @import("answer.zig");
+const mariner = @import("areas/mariner.zig");
 const state = @import("state.zig");
 const Library = @import("library.zig").Library;
 const Allocator = std.mem.Allocator;
@@ -109,9 +110,8 @@ pub const Chart = struct {
     paths: [state.max_values]Path = @splat(@splat(0)),
     /// The `lookout_alerts_seq` of `alerts`. Null reads them again.
     alerts_seq: ?u64 = null,
-    /// The colors that the app chose, for each chart that opens. Null keeps
-    /// those of the core.
-    scheme: ?c_int = null,
+    /// The settings that the person chose, for each chart that opens.
+    mariner: c.Mariner = .{},
     /// The reason of `error.Fail`.
     message: []const u8 = "",
 
@@ -122,6 +122,7 @@ pub const Chart = struct {
 
     /// `ch` must stay at its address until `stop`.
     pub fn start(ch: *Chart) !void {
+        ch.mariner = mariner.start(ch, true);
         ch.thread = try std.Thread.spawn(.{}, run, .{ch});
     }
 
@@ -267,7 +268,8 @@ pub const Chart = struct {
         var v: c.View = .{};
         ch.api.default_view(new, &v);
         ch.api.set_view(new, &v);
-        if (ch.scheme) |s| ch.setScheme(s);
+        ch.showMariner();
+        ch.readLanguages(new);
         ch.now.status = .open;
         ch.now.ready = true;
     }
@@ -284,13 +286,26 @@ pub const Chart = struct {
         }
     }
 
-    pub fn setScheme(ch: *Chart, new: c_int) void {
-        ch.scheme = new;
+    /// Gives the settings to the chart that is open.
+    pub fn showMariner(ch: *Chart) void {
         const h = ch.h orelse return;
         var m: c.Mariner = .{};
         ch.api.get_mariner(h, &m);
-        m.scheme = new;
+        mariner.copy(&m, &ch.mariner);
         ch.api.set_mariner(h, &m);
+    }
+
+    /// The languages do not change while a chart is open.
+    fn readLanguages(ch: *Chart, h: *c.Handle) void {
+        ch.now.language_count = 0;
+        var n: usize = 0;
+        const codes = ch.api.chart_languages(h, &n) orelse return;
+        for (codes[0..n]) |code| {
+            const t = std.mem.span(code orelse continue);
+            if (t.len != 3 or ch.now.language_count == state.max_languages) continue;
+            ch.now.languages[ch.now.language_count] = .{ t[0], t[1], t[2], 0 };
+            ch.now.language_count += 1;
+        }
     }
 
     fn refuse(ch: *Chart, why: []const u8) void {

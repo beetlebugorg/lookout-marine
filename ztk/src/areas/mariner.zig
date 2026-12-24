@@ -1,51 +1,308 @@
-//! `lookout::mariner`: the settings of the chart display. The preview has one,
-//! `scheme`: the colors of the chart by day, at dusk, and at night.
+//! `lookout::mariner`: the settings of the chart display. `table` has each one
+//! with its type, its limits, and its place in the struct of the core. A screen
+//! builds its rows from `list` and `info`, so it writes down no limit itself.
+//!
+//! The app is the only one that changes them, so `get` has the new value at
+//! once. A change goes to the chart and into the settings file together.
 
 const std = @import("std");
 const ztcl = @import("ztcl");
+const c_api = @import("../c.zig");
 const command = @import("../command.zig");
 const Chart = @import("../chart.zig").Chart;
+const Mariner = c_api.Mariner;
 const Call = command.Call;
-const Result = ztcl.Error!ztcl.Value;
+const Value = ztcl.Value;
+const Result = ztcl.Error!Value;
 
-pub const run = command.area("mariner", .{ .get = get, .set = set });
+pub const run = command.area("mariner", .{ .get = get, .set = set, .info = info, .list = list, .languages = languages });
 
-/// In the order of `tile57_scheme`.
-const Scheme = enum(c_int) { day, dusk, night };
+/// One foot in meters
+const foot = 0.3048;
+/// The highest contour and safety depth. The old app had 660 too.
+const deepest = 660;
 
-/// The app is the only one that sets it, so `get` has the new value at once.
-/// Only the main thread.
-var scheme: Scheme = .day;
+const Kind = union(enum) {
+    /// A `bool`
+    on,
+    /// A number of the core that has a word for each value from 0
+    choice: []const []const u8,
+    /// Meters, from 0 to `deepest`
+    depth,
+    /// A factor
+    size,
+    category,
+    language,
+    date,
+};
 
-fn get(c: Call) Result {
-    try c.count(1, 1, "name");
-    try known(c);
-    return .{ .str = @tagName(scheme) };
+const Row = struct { name: []const u8, field: []const u8, kind: Kind };
+
+/// In the order of the pages: Display, Depths, Text, Advanced.
+const table = [_]Row{
+    .{ .name = "scheme", .field = "scheme", .kind = .{ .choice = &.{ "day", "dusk", "night" } } },
+    .{ .name = "category", .field = "display_base", .kind = .category },
+    .{ .name = "simple-symbols", .field = "simplified_points", .kind = .on },
+    .{ .name = "boundaries", .field = "boundary_style", .kind = .{ .choice = &.{ "symbolized", "plain" } } },
+    .{ .name = "sectors", .field = "show_full_sector_lines", .kind = .on },
+    .{ .name = "depth-unit", .field = "depth_unit", .kind = .{ .choice = &.{ "meters", "feet" } } },
+    .{ .name = "shades", .field = "four_shade_water", .kind = .{ .choice = &.{ "2", "4" } } },
+    .{ .name = "shallow-contour", .field = "shallow_contour", .kind = .depth },
+    .{ .name = "safety-contour", .field = "safety_contour", .kind = .depth },
+    .{ .name = "deep-contour", .field = "deep_contour", .kind = .depth },
+    .{ .name = "safety-depth", .field = "safety_depth", .kind = .depth },
+    .{ .name = "soundings", .field = "soundings", .kind = .{ .choice = &.{ "category", "on", "off" } } },
+    .{ .name = "names", .field = "text_names", .kind = .on },
+    .{ .name = "light-descriptions", .field = "show_light_descriptions", .kind = .on },
+    .{ .name = "other-text", .field = "text_other", .kind = .on },
+    .{ .name = "language", .field = "preferred_language", .kind = .language },
+    .{ .name = "data-quality", .field = "data_quality", .kind = .on },
+    .{ .name = "isolated-dangers", .field = "show_isolated_dangers_shallow", .kind = .on },
+    .{ .name = "callouts", .field = "show_inform_callouts", .kind = .on },
+    .{ .name = "meta-bounds", .field = "show_meta_bounds", .kind = .on },
+    .{ .name = "overscale", .field = "show_overscale", .kind = .on },
+    .{ .name = "size", .field = "size_scale", .kind = .size },
+    .{ .name = "text-size", .field = "text_size_scale", .kind = .size },
+    .{ .name = "sounding-size", .field = "sounding_size_scale", .kind = .size },
+    .{ .name = "dates", .field = "date_dependent", .kind = .on },
+    .{ .name = "mark-dates", .field = "highlight_date_dependent", .kind = .on },
+    .{ .name = "date", .field = "date_view", .kind = .date },
+};
+
+const categories = [_][]const u8{ "base", "standard", "other" };
+
+/// The settings of now. Null until a command needs them. Only the main thread.
+var now: ?Mariner = null;
+
+fn current() *Mariner {
+    if (now == null) now = start(command.app.chart, true);
+    return &now.?;
 }
 
-fn set(c: Call) Result {
-    try c.count(2, 2, "name value");
-    try known(c);
-    const word = try c.text(1);
-    const new = std.meta.stringToEnum(Scheme, word) orelse
-        return c.fail("ARGS", "bad scheme \"{s}\": must be day, dusk, or night", .{word});
-    try command.app.chart.act(schemeJob, @backingInt(new));
-    scheme = new;
-    return .empty;
+/// The settings at the start: those of the file, or those of the core. A value
+/// of the file that is not in its limits goes back to the one of the core.
+/// Before a chart is open.
+pub fn start(ch: *Chart, saved: bool) Mariner {
+    var core: Mariner = .{};
+    ch.api.mariner_defaults(&core);
+    var m = core;
+    if (!saved) return m;
+    ch.api.store_read_mariner(ch.store orelse return m, &m);
+    inline for (table) |r| {
+        const p = &@field(m, r.field);
+        const good = switch (r.kind) {
+            .on, .category => true,
+            .choice => |words| if (@TypeOf(p.*) == bool) true else p.* >= 0 and p.* < words.len,
+            .depth => p.* >= 0 and p.* <= deepest,
+            .size => p.* >= 0.5 and p.* <= 2,
+            .language => isLanguage(std.mem.sliceTo(p, 0)),
+            .date => isDate(std.mem.sliceTo(p, 0)),
+        };
+        if (!good) p.* = @field(core, r.field);
+    }
+    return m;
 }
 
-fn known(c: Call) ztcl.Error!void {
-    if (!std.mem.eql(u8, try c.text(0), "scheme"))
-        return c.fail("ARGS", "unknown setting \"{s}\": must be scheme", .{try c.text(0)});
-}
-
-// ---- Jobs, on the chart thread -------------------------------------------------
-
-fn schemeJob(x: *Chart, new: c_int) void {
-    x.setScheme(new);
+/// Copies the settings of the table from `from`. The rest of `to` belongs to
+/// the core and the device, such as the pixels of a point.
+pub fn copy(to: *Mariner, from: *const Mariner) void {
+    inline for (table) |r| @field(to, r.field) = @field(from, r.field);
+    to.display_standard = from.display_standard;
+    to.display_other = from.display_other;
 }
 
 /// For a test, which starts with a new chart.
 pub fn forget() void {
-    scheme = .day;
+    now = null;
+}
+
+// ---- The verbs ---------------------------------------------------------------
+
+fn get(c: Call) Result {
+    try c.count(0, 1, "?name?");
+    if (c.args.len == 1) return value(c, current(), try find(c, 0));
+    var out: [table.len * 2]Value = @splat(.empty);
+    for (table, 0..) |r, i| {
+        out[2 * i] = .{ .str = r.name };
+        out[2 * i + 1] = try value(c, current(), i);
+    }
+    return ztcl.value.newList(c.it.alloc(), &out);
+}
+
+fn list(c: Call) Result {
+    try c.count(0, 0, "");
+    var out: [table.len]Value = @splat(.empty);
+    for (table, &out) |r, *o| o.* = .{ .str = r.name };
+    return ztcl.value.newList(c.it.alloc(), &out);
+}
+
+/// All or nothing: a wrong value changes none of them.
+fn set(c: Call) Result {
+    if (c.args.len == 0 or c.args.len % 2 != 0) try c.count(2, 2, "name value ?name value ...?");
+    var new = current().*;
+    var i: usize = 0;
+    while (i < c.args.len) : (i += 2) try change(c, &new, try find(c, i), i + 1);
+    if (std.meta.eql(new, current().*)) return .empty;
+    try command.app.chart.act(apply, new);
+    now = new;
+    command.app.answers.changed(.{ .LookoutMariner = true });
+    return .empty;
+}
+
+/// `type`, `value`, `default`, and the limits that the type has.
+fn info(c: Call) Result {
+    try c.count(1, 1, "name");
+    const at = try find(c, 0);
+    const core = start(command.app.chart, false);
+    const type_name: []const u8 = switch (table[at].kind) {
+        .on => "switch",
+        .choice, .category, .language => "choice",
+        .depth => "depth",
+        .size => "size",
+        .date => "date",
+    };
+    const base = [_]Value{
+        .{ .str = "type" },    .{ .str = type_name },
+        .{ .str = "value" },   try value(c, current(), at),
+        .{ .str = "default" }, try value(c, &core, at),
+    };
+    const more: []const Value = switch (table[at].kind) {
+        .on, .date => &.{},
+        .choice => |words| &.{ .{ .str = "values" }, try strings(c, words) },
+        .category => &.{ .{ .str = "values" }, try strings(c, &categories) },
+        .language => &.{ .{ .str = "values" }, try languages(.{ .it = c.it, .area = c.area, .verb = c.verb, .args = &.{} }) },
+        .depth => &.{
+            .{ .str = "min" },  .{ .double = 0 },
+            .{ .str = "max" },  .{ .double = deepest },
+            .{ .str = "step" }, .{ .double = if (current().depth_unit == 1) foot else 1 },
+        },
+        .size => &.{
+            .{ .str = "min" },  .{ .double = 0.5 },
+            .{ .str = "max" },  .{ .double = 2 },
+            .{ .str = "step" }, .{ .double = 0.05 },
+        },
+    };
+    return ztcl.value.newList(c.it.alloc(), try std.mem.concat(c.it.alloc(), Value, &.{ &base, more }));
+}
+
+/// The languages of the names on the open charts, with codes such as `zho`.
+/// Only `und` means that the charts have one national name and do not say in
+/// which language.
+fn languages(c: Call) Result {
+    try c.count(0, 0, "");
+    const s = command.app.chart.read();
+    var out: [s.languages.len]Value = @splat(.empty);
+    for (s.languages[0..s.language_count], out[0..s.language_count]) |*code, *o|
+        o.* = .{ .str = try c.it.alloc().dupe(u8, std.mem.sliceTo(code, 0)) };
+    return ztcl.value.newList(c.it.alloc(), out[0..s.language_count]);
+}
+
+// ---- One setting -------------------------------------------------------------
+
+/// The place in `table` of the name in word `i`.
+fn find(c: Call, i: usize) ztcl.Error!usize {
+    const name = try c.text(i);
+    for (table, 0..) |r, at| if (std.mem.eql(u8, r.name, name)) return at;
+    return c.fail("ARGS", "unknown setting \"{s}\": see \"lookout::mariner list\"", .{name});
+}
+
+fn value(c: Call, m: *const Mariner, at: usize) Result {
+    switch (at) {
+        inline 0...table.len - 1 => |i| {
+            const r = table[i];
+            const x = @field(m, r.field);
+            return switch (r.kind) {
+                .on => .{ .int = @intFromBool(x) },
+                .choice => |words| .{ .str = words[if (@TypeOf(x) == bool) @intFromBool(x) else @intCast(x)] },
+                .depth, .size => .{ .double = x },
+                .category => .{ .str = categories[if (m.display_other) 2 else if (m.display_standard) 1 else 0] },
+                .language, .date => .{ .str = try c.it.alloc().dupe(u8, std.mem.sliceTo(&x, 0)) },
+            };
+        },
+        else => unreachable,
+    }
+}
+
+/// Puts word `i` into the setting `at` of `m`.
+fn change(c: Call, m: *Mariner, at: usize, i: usize) ztcl.Error!void {
+    switch (at) {
+        inline 0...table.len - 1 => |k| {
+            const r = table[k];
+            const p = &@field(m, r.field);
+            const T = @TypeOf(p.*);
+            switch (r.kind) {
+                .on => p.* = try c.boolean(i),
+                .choice => |words| {
+                    const n = try word(c, i, r.name, words);
+                    p.* = if (T == bool) n == 1 else @intCast(n);
+                },
+                .depth => p.* = try number(c, i, r.name, 0, deepest),
+                .size => p.* = try number(c, i, r.name, 0.5, 2),
+                .category => {
+                    const n = try word(c, i, r.name, &categories);
+                    m.display_base = true;
+                    m.display_standard = n >= 1;
+                    m.display_other = n == 2;
+                },
+                .language => {
+                    const t = try c.text(i);
+                    if (!isLanguage(t)) return c.fail("ARGS", "bad language \"{s}\": must be a code of three letters, or empty", .{t});
+                    p.* = @splat(0);
+                    @memcpy(p[0..t.len], t);
+                },
+                .date => {
+                    const t = try c.text(i);
+                    if (!isDate(t)) return c.fail("ARGS", "bad date \"{s}\": must be YYYYMMDD, or empty for today", .{t});
+                    p.* = @splat(0);
+                    @memcpy(p[0..t.len], t);
+                },
+            }
+        },
+        else => unreachable,
+    }
+}
+
+fn word(c: Call, i: usize, name: []const u8, words: []const []const u8) ztcl.Error!usize {
+    const t = try c.text(i);
+    for (words, 0..) |w, n| if (std.mem.eql(u8, w, t)) return n;
+    return c.fail("ARGS", "bad {s} \"{s}\": must be one of {s}", .{ name, t, try std.mem.join(c.it.alloc(), ", ", words) });
+}
+
+fn number(c: Call, i: usize, name: []const u8, min: f64, max: f64) ztcl.Error!f64 {
+    const x = try c.number(i);
+    if (x < min or x > max) return c.fail("NUMBER", "bad {s} \"{s}\": must be from {d} to {d}", .{ name, try c.text(i), min, max });
+    return x;
+}
+
+fn strings(c: Call, words: []const []const u8) Result {
+    const out = try c.it.alloc().alloc(Value, words.len);
+    for (words, out) |w, *o| o.* = .{ .str = w };
+    return ztcl.value.newList(c.it.alloc(), out);
+}
+
+fn isLanguage(t: []const u8) bool {
+    if (t.len != 0 and t.len != 3) return false;
+    for (t) |x| if (!std.ascii.isLower(x)) return false;
+    return true;
+}
+
+/// A day that is in the calendar, or empty.
+fn isDate(t: []const u8) bool {
+    if (t.len == 0) return true;
+    if (t.len != 8) return false;
+    for (t) |x| if (!std.ascii.isDigit(x)) return false;
+    const year = std.fmt.parseInt(std.time.epoch.Year, t[0..4], 10) catch return false;
+    const month = std.fmt.parseInt(u4, t[4..6], 10) catch return false;
+    const day = std.fmt.parseInt(u8, t[6..8], 10) catch return false;
+    return month >= 1 and month <= 12 and day >= 1 and day <= std.time.epoch.getDaysInMonth(year, @enumFromInt(month));
+}
+
+// ---- Jobs, on the chart thread -------------------------------------------------
+
+fn apply(x: *Chart, new: Mariner) void {
+    x.mariner = new;
+    x.showMariner();
+    const store = x.store orelse return;
+    x.api.store_write_mariner(store, &new);
+    x.api.store_flush(store);
 }
