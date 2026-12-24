@@ -19,6 +19,14 @@ if {$chart eq "false"} {
     vwait end
     want "what a false app hears" [llength $heard] 1
     want "the length of it" [string length [lindex $heard 0]] 32
+    # The app that opens now has a word of its own, and it is not what we heard.
+    after 1500 { set end 2 }
+    vwait end
+    set f [open [file join $folder window]]
+    set new [lindex [gets $f] 1]
+    close $f
+    want "a new door" [expr {$new ne "secret"}] 1
+    want "a false app knows the new word" [expr {$new eq [lindex $heard 0]}] 0
     exit
 }
 want "the first start" [single::first $folder secret {}] 1

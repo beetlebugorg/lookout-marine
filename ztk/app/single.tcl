@@ -15,7 +15,10 @@ namespace eval single {}
 
 proc single::first {folder word files} {
     set path [file join $folder window]
-    if {[Give $path $word [lmap f $files { file normalize $f }]]} { return 0 }
+    # The question goes to a program that can be a false one, and WORD is the
+    # secret of this app from now on. So the question only comes from it.
+    set mine [string range [Proof $word question] 0 31]
+    if {[Give $path $mine [lmap f $files { file normalize $f }]]} { return 0 }
     if {[catch { Listen $path $word } fault]} { puts stderr "lookout: a second start opens a window of its own: $fault" }
     return 1
 }
