@@ -747,6 +747,13 @@ export fn lookout_marker_remove(h: ?*lookout, id: u64) c_int {
     return if (l.markerRemove(id)) 0 else -1;
 }
 
+/// The charts that are known and not ready to draw. See lookout.h.
+export fn lookout_set_waiting(h: ?*lookout, areas: ?[*]const @import("waiting.zig").Area, n: usize) void {
+    const l = locked(h);
+    defer l.apiUnlock();
+    l.setWaiting(if (areas) |a| a[0..n] else &.{});
+}
+
 comptime {
     _ = lookout_open;
     // A Zig build emits a part's exports only when it analyses the file, and a

@@ -352,6 +352,9 @@ const Core = struct {
     courseup: c_int = 0,
     dirty: bool = true,
     density: f32 = 1,
+    /// What the chart says is not ready
+    waits: usize = 0,
+    wait: c.Area = undefined,
     withdrawn: bool = false,
     w: u32 = 0,
     pans: u32 = 0,
@@ -474,6 +477,7 @@ const Core = struct {
         .marker_at = markerAt,
         .marker_rename = markerRename,
         .marker_remove = markerRemove,
+        .set_waiting = setWaiting,
         .overlay_hit = overlayHit,
         .overlay_info = overlayInfo,
         .alerts_read = alertsRead,
@@ -878,6 +882,10 @@ const Core = struct {
         of(h).mark.name = if (std.mem.eql(u8, std.mem.span(name), "Anchor {")) "Anchor {" else "?";
         return 0;
     }
+    fn setWaiting(h: *c.Handle, areas: [*]const c.Area, n: usize) callconv(.c) void {
+        of(h).waits = n;
+        if (n > 0) of(h).wait = areas[0];
+    }
     fn markerRemove(h: *c.Handle, id: u64) callconv(.c) c_int {
         if (id == 0 or of(h).mark.id != id) return -1;
         of(h).mark = .{};
@@ -1220,6 +1228,14 @@ const Rig = struct {
             r.ch.store = @ptrCast(&r.core);
         }
         try r.ch.start();
+    }
+
+    fn waits(r: *Rig, n: usize) !void {
+        for (0..400) |_| {
+            if (@atomicLoad(usize, &r.core.waits, .acquire) == n) return;
+            try testing.io.sleep(.fromMilliseconds(10), .awake);
+        }
+        return error.Late;
     }
 
     fn deinit(r: *Rig) void {
@@ -1934,6 +1950,36 @@ test "what a person ordered goes on after an early end" {
     try r.until("dict get [lookout::library progress] state", "done");
     try r.expect("string range [dict get [lookout::library progress] path] end-3 end", "next");
     try testing.expectEqual(0, sets.order_count);
+}
+
+test "the chart says where one of the library is not ready" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var root: [128:0]u8 = undefined;
+    var sets: Sets = .{};
+    sets.file.located = 1;
+    sets.file.west = -76.6;
+    sets.file.south = 38.9;
+    sets.file.east = -76.4;
+    sets.file.north = 39;
+    Sets.working = &sets;
+    var r: Rig = undefined;
+    r.library = .{ .root = try std.fmt.bufPrintSentinel(&root, ".zig-cache/tmp/{s}", .{tmp.sub_path}, 0), .store = @ptrCast(&sets) };
+    try r.start();
+    defer r.deinit();
+    _ = try r.it.eval("lookout::chart open {}; lookout::library add /a/US5.000");
+    try r.waits(1);
+    try testing.expectEqual(c.Area{ .west = -76.6, .south = 38.9, .east = -76.4, .north = 39 }, r.core.wait);
+    _ = try r.it.eval("lookout::library switch /a/US5.000 0");
+    try r.waits(0);
+    _ = try r.it.eval("lookout::library switch /a/US5.000 1");
+    try r.waits(1);
+    // A new chart knows it from its start.
+    r.core.waits = 0;
+    _ = try r.it.eval("lookout::chart open /b.pmtiles");
+    try r.waits(1);
+    _ = try r.it.eval("lookout::library prepare /a/US5.000");
+    try r.waits(0);
 }
 
 fn missing(dir: std.Io.Dir, name: []const u8) !void {

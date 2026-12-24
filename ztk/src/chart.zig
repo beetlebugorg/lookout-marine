@@ -325,6 +325,7 @@ pub const Chart = struct {
         ch.resize(ch.size);
         // Before the view: with no other chart, the pictures say where to look.
         ch.pictures.start(ch, new);
+        ch.showWaiting(new);
         var v: c.View = .{};
         ch.api.default_view(new, &v);
         ch.api.set_view(new, &v);
@@ -453,6 +454,14 @@ pub const Chart = struct {
         return std.Io.Clock.awake.now(ch.io).toMilliseconds();
     }
 
+    /// The chart says where one of the library is not ready.
+    fn showWaiting(ch: *Chart, h: *c.Handle) void {
+        var arena: std.heap.ArenaAllocator = .init(ch.gpa);
+        defer arena.deinit();
+        const areas = ch.library.waiting(arena.allocator()) catch return;
+        ch.api.set_waiting(h, areas.ptr, areas.len);
+    }
+
     fn run(ch: *Chart) void {
         var until: Until = .never;
         // The end of the least time between two frames.
@@ -480,7 +489,10 @@ pub const Chart = struct {
             const look: Until = if (ch.library.step()) |ms| .{ .at = ch.clock() + ms } else .never;
             ch.noaa.step(ch);
             ch.online.step(ch);
-            if (ch.library.moved) if (ch.h) |h| ch.pictures.sync(ch, h) catch {};
+            if (ch.library.moved) if (ch.h) |h| {
+                ch.pictures.sync(ch, h) catch {};
+                ch.showWaiting(h);
+            };
             ch.library.moved = false;
             if (t.jobs != null or t.woken) if (ch.h) |h| ch.api.frame_kick(h);
             if (ch.h != null and ch.clock() < free_at) {

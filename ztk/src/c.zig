@@ -167,6 +167,8 @@ pub const File = extern struct {
     update: u32 = 0,
     stale: c_int = 0,
 };
+/// `lookout_area`
+pub const Area = extern struct { west: f64, south: f64, east: f64, north: f64 };
 /// `lookout_bake`
 pub const Bake = opaque {};
 /// `lookout_bake_progress`
@@ -360,6 +362,8 @@ pub const Api = struct {
     marker_at: *const fn (*Handle, f32, f32, *Marker) callconv(.c) c_int,
     marker_rename: *const fn (*Handle, u64, [*:0]const u8) callconv(.c) c_int,
     marker_remove: *const fn (*Handle, u64) callconv(.c) c_int,
+    /// The charts that are known and not ready.
+    set_waiting: *const fn (*Handle, [*]const Area, usize) callconv(.c) void,
     overlay_hit: *const fn (*Handle, f32, f32, *Overlay) callconv(.c) c_int,
     overlay_info: *const fn (*Handle, [*:0]const u8, *Overlay) callconv(.c) c_int,
     tables_read: *const fn (*Handle) callconv(.c) ?*Tables,
@@ -502,6 +506,7 @@ pub const core: Api = .{
     .marker_at = lookout_marker_at,
     .marker_rename = lookout_marker_rename,
     .marker_remove = lookout_marker_remove,
+    .set_waiting = lookout_set_waiting,
     .overlay_hit = lookout_overlay_hit,
     .overlay_info = lookout_overlay_info,
     .tables_read = lookout_tables_read,
@@ -759,6 +764,7 @@ extern fn lookout_marker_by_id(h: *Handle, id: u64, out: *Marker) c_int;
 extern fn lookout_marker_at(h: *Handle, x_pt: f32, y_pt: f32, out: *Marker) c_int;
 extern fn lookout_marker_rename(h: *Handle, id: u64, name: [*:0]const u8) c_int;
 extern fn lookout_marker_remove(h: *Handle, id: u64) c_int;
+extern fn lookout_set_waiting(h: *Handle, areas: [*]const Area, n: usize) void;
 extern fn lookout_overlay_hit(h: *Handle, x_pt: f32, y_pt: f32, out: *Overlay) c_int;
 extern fn lookout_overlay_info(h: *Handle, id: [*:0]const u8, out: *Overlay) c_int;
 extern fn lookout_tables_read(h: *Handle) ?*Tables;

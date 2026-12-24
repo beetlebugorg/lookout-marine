@@ -310,6 +310,20 @@ int lookout_marker_rename(lookout *h, uint64_t id, const char *name);
 /* Remove one marker. Returns 0, or -1 for an unknown id. */
 int lookout_marker_remove(lookout *h, uint64_t id);
 
+/* The edges of a chart, in degrees. */
+typedef struct {
+    double west, south, east, north;
+} lookout_area;
+
+/* Say on the chart where a chart is known and not ready to draw. Each area in
+ * view gets a dashed outline, and the words "Chart not ready yet" where they
+ * have room. The list takes the place of the one before it, and it is copied.
+ * With `n` 0 it is empty. An area over the 180th meridian is left out. A new
+ * handle has no areas. The shell gives the files of
+ * lookout_chart_set_to_prepare that are `located` and not `stale`: a stale one
+ * still draws its older chart. */
+void lookout_set_waiting(lookout *h, const lookout_area *areas, size_t n);
+
 /* Free a string the API handed over. lookout and the shell need not share a
  * malloc, so bytes lookout allocates only lookout can free. */
 void lookout_string_free(char *s);

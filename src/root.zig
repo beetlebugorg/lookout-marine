@@ -37,6 +37,7 @@ const ctpng = @import("charttable").png; // the renderer's decoder, for the glyp
 const ctglyphs = @import("charttable").glyphs;
 const ctscene = @import("charttable").scene;
 const ov = @import("overlay.zig");
+const waiting = @import("waiting.zig"); // where a chart is not ready yet
 const marks = @import("markers.zig"); // the mariner's own marks on the water
 const cachedir = @import("cachedir.zig"); // where files that can be made again live
 
@@ -959,6 +960,13 @@ pub const Lookout = struct {
     /// colour as RGBA rather than a plugin palette token, so a scheme change
     /// has to re-post them; comparing here is what notices.
     markers_scheme: ov.Scheme = .day,
+    /// The charts that are known and not ready. Owned.
+    waits: []waiting.Area = &.{},
+    /// The views that their words and their outlines were placed for, and the
+    /// palette of the words.
+    words_at: ?waiting.Pose = null,
+    outlines_at: ?waiting.Pose = null,
+    waits_scheme: ov.Scheme = .day,
 
     /// Follow mode and course-up, off until a shell turns them on.
     follow: Follow = .{},
@@ -1656,6 +1664,7 @@ pub const Lookout = struct {
         // several, and one that forgot would leave a day-bright magenta on a
         // night chart.
         if (self.markers_scheme != self.overlayScheme()) self.postMarkers();
+        if (self.waitsMoved()) self.postWaiting();
         // Hand the store the glyph face, so canvas text lays out against the
         // same atlas the labels draw with. Idempotent: only a change marks the
         // store dirty. One face for both slots — the renderer holds a single
@@ -1699,7 +1708,7 @@ pub const Lookout = struct {
     /// the chart sat idle would not appear until the mariner touched the
     /// screen. The same reason raster.wantsFrame exists.
     fn overlayWantsFrame(self: *Lookout) bool {
-        if (self.markers_scheme != self.overlayScheme()) return true;
+        if (self.markers_scheme != self.overlayScheme() or self.waitsMoved()) return true;
         return self.overlay.needsRebuild(self.cam.zoom, self.cam.rotation, self.overlayScheme(), self.ship_at);
     }
 
@@ -1843,6 +1852,55 @@ pub const Lookout = struct {
         };
         self.overlay.applyBatch(marker_source, json.items) catch |e| {
             std.debug.print("markers: batch refused: {s}\n", .{@errorName(e)});
+        };
+    }
+
+    /// The overlay source of the charts that are not ready.
+    const waiting_source = "lookout.waiting";
+    const waiting_words = "lookout.waiting.words";
+
+    /// Say on the chart where a chart is known and not ready. Takes the place
+    /// of the list before it.
+    pub fn setWaiting(self: *Lookout, areas: []const waiting.Area) void {
+        if (std.mem.eql(u8, std.mem.sliceAsBytes(areas), std.mem.sliceAsBytes(self.waits))) return;
+        const own = self.alloc.dupe(waiting.Area, areas) catch return;
+        self.alloc.free(self.waits);
+        self.waits = own;
+        self.outlines_at = null;
+        self.postWaiting();
+    }
+
+    fn waitsMoved(self: *Lookout) bool {
+        if (self.waits.len == 0) return false;
+        const at = self.words_at orelse return true;
+        return self.waits_scheme != self.overlayScheme() or at.wordsMoved(self.cam.*);
+    }
+
+    fn postWaiting(self: *Lookout) void {
+        const cam = self.cam.*;
+        const scheme = self.overlayScheme();
+        self.waits_scheme = scheme;
+        self.words_at = waiting.Pose.of(cam);
+        const ink: [4]f64, const paper: [4]f64 = switch (scheme) {
+            .day => .{ .{ 0.45, 0.20, 0, 1 }, .{ 1, 1, 1, 0.9 } },
+            .dusk => .{ .{ 0.94, 0.63, 0.25, 1 }, .{ 0, 0, 0, 0.8 } },
+            .night => .{ .{ 0.49, 0.31, 0.03, 1 }, .{ 0, 0, 0, 0.8 } },
+        };
+        var json = std.ArrayList(u8).empty;
+        defer json.deinit(self.alloc);
+        waiting.labels(self.alloc, &json, self.waits, cam, ink, paper) catch return;
+        self.replaceSource(waiting_words, json.items);
+        if (self.outlines_at) |at| if (!at.outlinesMoved(cam)) return;
+        json.clearRetainingCapacity();
+        waiting.outlines(self.alloc, &json, self.waits, cam) catch return;
+        self.replaceSource(waiting_source, json.items);
+        self.outlines_at = waiting.Pose.of(cam);
+    }
+
+    fn replaceSource(self: *Lookout, source: []const u8, json: []const u8) void {
+        self.overlay.removeSource(source);
+        self.overlay.applyBatch(source, json) catch |e| {
+            std.debug.print("{s}: batch refused: {s}\n", .{ source, @errorName(e) });
         };
     }
 
@@ -2263,6 +2321,7 @@ pub const Lookout = struct {
         // Now that nothing else can post into them.
         self.overlay.deinit();
         self.markers.deinit();
+        self.alloc.free(self.waits);
         // BEFORE the links: the second handle's fetches are relayed through
         // them, and closing it cancels those.
         self.pictures.deinit(self);

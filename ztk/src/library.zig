@@ -448,6 +448,23 @@ pub const Library = struct {
         return out.items;
     }
 
+    /// Where a chart is known and not ready: the files that a set which is on
+    /// still has to prepare. One with an older chart is not here, as that one
+    /// draws. A file in a zip says no place before it is out of it.
+    pub fn waiting(l: *Library, a: Allocator) Allocator.Error![]const c.Area {
+        var out: std.ArrayList(c.Area) = .empty;
+        const s = l.sets orelse return out.items;
+        var n: usize = 0;
+        for (slice(c.Set, l.api.all(s, &n), n)) |x| {
+            if (x.on == 0) continue;
+            var len: usize = 0;
+            for (slice(c.File, l.api.to_prepare(s, x.path orelse continue, &len), len)) |f| {
+                if (f.located != 0 and f.stale == 0) try out.append(a, .{ .west = f.west, .south = f.south, .east = f.east, .north = f.north });
+            }
+        }
+        return out.items;
+    }
+
     fn find(l: *Library, s: *c.Sets, path: []const u8) ?*const c.Set {
         var n: usize = 0;
         for (slice(c.Set, l.api.all(s, &n), n)) |x| if (std.mem.eql(u8, std.mem.span(x.path orelse continue), path)) return x;
