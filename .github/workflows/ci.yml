@@ -40,6 +40,19 @@ jobs:
       - uses: mlugg/setup-zig@v2
         with:
           version: ${{ env.ZIG_VERSION }}
+          use-cache: false
+
+      # Zig 0.17.0 stops with a fault when the global and the local cache are
+      # one folder, as setup-zig makes them, and when it fetches a package in
+      # the middle of a build (beetlebugorg/ztcl#1119). So the global cache has
+      # its own folder, and the packages come first.
+      - name: Fetch the packages
+        run: |
+          export ZIG_GLOBAL_CACHE_DIR="$RUNNER_TEMP/zig-global"
+          echo "ZIG_GLOBAL_CACHE_DIR=$ZIG_GLOBAL_CACHE_DIR" >> "$GITHUB_ENV"
+          zig build --fetch=all || zig build --fetch=all
+          cd ztk
+          zig build --fetch=all || zig build --fetch=all
 
       # mesa-vulkan-drivers has lavapipe, a Vulkan driver that needs no GPU.
       - name: Install the libraries
