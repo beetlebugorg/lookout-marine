@@ -38,6 +38,7 @@ const ctglyphs = @import("charttable").glyphs;
 const ctscene = @import("charttable").scene;
 const ov = @import("overlay.zig");
 const marks = @import("markers.zig"); // the mariner's own marks on the water
+const sourcelist = @import("sourcelist.zig"); // the sources of a folder, from the last look
 const cachedir = @import("cachedir.zig"); // where files that can be made again live
 
 pub const Mariner = cc.tile57_mariner;
@@ -4140,10 +4141,23 @@ fn tagNumber(p: [*c]const u8) u32 {
     return std.fmt.parseInt(u32, std.mem.trim(u8, text, " "), 10) catch 0;
 }
 
+/// What a path holds. The sources of a folder that did not change since the last
+/// look come from the cache, and the engine reads the rest.
+fn takeInventory(
+    ctx: ?*anyopaque,
+    alloc: std.mem.Allocator,
+    path: []const u8,
+    out: *std.ArrayList(library.InventoryRow),
+) bool {
+    const memory = atlasCacheDir(alloc) orelse return askEngine(ctx, alloc, path, out);
+    defer alloc.free(memory);
+    return sourcelist.take(std.Io.Threaded.global_single_threaded.io(), memory, askEngine, ctx, alloc, path, out);
+}
+
 /// tile57's answer for one path: what each file that looks like a chart
 /// actually is. This is the whole of the shell's knowledge about chart file
 /// formats now, and it amounts to passing the path along.
-fn takeInventory(
+fn askEngine(
     _: ?*anyopaque,
     alloc: std.mem.Allocator,
     path: []const u8,
@@ -4281,6 +4295,7 @@ test {
     _ = craster;
     // The baked license manifest, whose tests check what the shells decode.
     _ = @import("licenses.zig");
+    _ = @import("sourcelist.zig");
     // The bake job, which needs the engine's headers and so cannot be a test
     // root of its own.
     _ = bakejob;
