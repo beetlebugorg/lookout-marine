@@ -1,7 +1,10 @@
 # All commands in one menu.
 #
-#   menu::open W    on Linux and Windows the button W on the chart, and on a Mac
-#                   the menu bar of the system. A phone and a tablet have none.
+#   menu::open W B  on Linux and Windows the button W on a large window, and on a
+#                   Mac the menu bar of the system. A small window, a phone, and a
+#                   tablet have the button B in the bar at the foot. It opens the
+#                   page "More", which has only what is nowhere else on the screen.
+#   menu::more SMALL     1 when the window has the button B and not W
 #   menu::fill M    writes the menu as it is now
 #   menu::new M     an empty menu. Its rows are high after the first touch of a
 #                   finger.
@@ -14,13 +17,30 @@ namespace eval menu {
     array set on {}
 }
 
-proc menu::open {w {system ""}} {
+proc menu::open {w more {system ""}} {
     if {$system eq ""} { set system [tk windowingsystem] }
+    destroy $more
     if {$system eq "aqua"} { Bar; return }
+    button $more -image icon-more -text More -compound top -command {page::open More}
+    ztk::class $more add nav
     if {$system in {uikit android}} return
     hud::round $w list Menu [list menu::Post $w] menu
     $w configure -text Menu -compound top
 }
+
+proc menu::more {small} { expr {[winfo exists .bar.buttons.more] && ($small || ![winfo exists .menu])} }
+
+# The rows of "More". A row with no arrow does its work at once.
+proc menu::More {} {
+    page::to "Go to a place" "" "" goto::place 0 icon-none
+    if {[commands::can fit]} { page::to [commands::text fit] "" "" {menu::Leave fit} 0 icon-none }
+    page::to [commands::text vessels] "" "" {page::go Table "" ""}
+    # The window of a phone is the whole screen.
+    if {[tk windowingsystem] ni {uikit android}} { page::to [Full] "" "" {menu::Leave full} 0 icon-none }
+}
+page::define More menu::More
+proc menu::Leave {id} { page::close; commands::run $id }
+proc menu::Full {} { expr {[window::isfull] ? "Leave full screen" : [commands::text full]} }
 
 proc menu::new {m} {
     ::menu $m -tearoff 0
@@ -60,15 +80,13 @@ proc menu::Chart {m} {
 proc menu::Items {m ids} {
     foreach id $ids {
         if {$id eq "-"} { $m add separator; continue }
-        set text [expr {$id eq "full" && [window::isfull] ? "Leave full screen" : [commands::text $id]}]
+        set text [expr {$id eq "full" ? [Full] : [commands::text $id]}]
         $m add command -label $text {*}[Rest $id]
     }
 }
 
-# A narrow window has no room for the keys, and a touch screen has mostly none.
 proc menu::Rest {id} {
-    set key [expr {$::app::finger && !$::screen::wide ? "" : [commands::label $id]}]
-    list -accelerator $key -command [list commands::run $id] -state [expr {[commands::can $id] ? "normal" : "disabled"}]
+    list -accelerator [commands::label $id] -command [list commands::run $id] -state [expr {[commands::can $id] ? "normal" : "disabled"}]
 }
 
 # The bar of a Mac. Its first menu has About, and the system adds the settings
