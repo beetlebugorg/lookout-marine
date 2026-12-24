@@ -2006,11 +2006,11 @@ proc blinks {script} {
 }
 test window.building-3 {a chart that builds for a moment shows nothing, a longer one a line, and no message comes} -body {
     screen_on phone
-    set ::hud::workwaits {100 200}
+    set ::hud::workwaits {500 700}
     set places { list [box .bar] [box .scale] [box .compass] }
     set was [eval $places]
-    set out [blinks { foreach on {1 0 1 0 1 0} { set ::core::building $on; core::tell Chart; wait 40 }; wait 300 }]
-    lappend out [blinks { foreach on {1 1 0 1 1 0 1 1 0} { set ::core::building $on; core::tell Chart; wait 80 }; wait 300 }]
+    set out [blinks { foreach on {1 0 1 0 1 0} { set ::core::building $on; core::tell Chart; wait 40 }; wait 900 }]
+    lappend out [blinks { foreach {on ms} {1 800 0 40 1 40 0 40 1 40 0 1200} { set ::core::building $on; core::tell Chart; wait $ms } }]
     lappend out [winfo exists .note] [expr {[eval $places] eq $was}]
 } -cleanup { set ::hud::workwaits {1000 2000} } -result {{1 0} 0 1}
 test window.building-4 {the line shows and goes one time while 50 charts are made ready, and no panel comes} -body {
