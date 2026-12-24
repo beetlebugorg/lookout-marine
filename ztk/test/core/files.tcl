@@ -5,8 +5,9 @@
 #   png RED GREEN BLUE             a picture of 256 x 256 in one color
 #   database TABLES                a file of SQLite with {NAME COLUMNS ROWS ...}. A
 #                                  value is {int N}, {text WORDS}, or {blob BYTES}
+#   records BYTES                  the records of a chart cell, which is ISO 8211
 #   mbtiles PATH COLOR WEST SOUTH EAST NORTH    a chart in one color
-namespace eval made {}
+namespace eval made { namespace export number }
 
 proc made::put {path data} {
     file mkdir [file dirname $path]
@@ -16,6 +17,17 @@ proc made::put {path data} {
 }
 proc made::read {path} { set f [open $path rb]; set data [::read $f]; close $f; return $data }
 proc made::text {words} { encoding convertto utf-8 $words }
+
+# The digits can begin with zeros.
+proc made::number {digits} { scan $digits %d }
+proc made::records {data} {
+    set out {}
+    for {set at 0} {$at < [string length $data]} {incr at $n} {
+        set n [number [string range $data $at [expr {$at + 4}]]]
+        lappend out [string range $data $at [expr {$at + $n - 1}]]
+    }
+    return $out
+}
 
 proc made::zip {pairs {pack 0}} {
     set out ""

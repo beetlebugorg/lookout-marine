@@ -7,7 +7,7 @@
 source [file join [file dirname [info script]] files.tcl]
 lassign $argv to cell cells where
 
-proc number {digits} { scan $digits %d }
+namespace import made::number
 # A record of ISO 8211 to {TAG OFFSET ...}, where the first field of each TAG begins
 proc fields {r} {
     set base [number [string range $r 12 16]]
@@ -31,11 +31,7 @@ proc change {r tag byte bytes} {
 }
 
 set data [made::read $cell]
-set records {}
-for {set at 0} {$at < [string length $data]} {incr at $n} {
-    set n [number [string range $data $at [expr {$at + 4}]]]
-    lappend records [string range $data $at [expr {$at + $n - 1}]]
-}
+set records [made::records $data]
 set buoy ""
 set factor 10000000
 foreach r [lrange $records 1 end] {
