@@ -327,6 +327,10 @@ Two functions, each with tests in `src/`. They change nothing for the old apps.
 
 I take 1. **Open:** which HTTPS client the network thread uses. It must read the certificates of each system, Android and iOS too. The search for servers on the network of the boat can use the DNS-SD code of ztcl.
 
+## Keys and commands of the app
+
+`app/commands.tcl` has one table of what a person can do with a key, and the menu reads the same table. A new command is one line, `commands::define ID TEXT KEY COMMAND ?chart? ?field?`. A key belongs to the text field that a person types in, except the keys of the settings and of full screen.
+
 ## Build it and add an area
 
 ```sh

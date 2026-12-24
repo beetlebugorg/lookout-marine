@@ -66,7 +66,7 @@ proc boat::open {} {
     grid $w.state -row 5 -column 0 -columnspan 2 -sticky w -padx 18 -pady {12 0}
     grid $w.go -row 6 -column 0 -columnspan 2 -sticky ew -padx 18 -pady {12 18}
     grid columnconfigure $w {0 1} -weight 1 -uniform half
-    foreach e {host port} { bind $w.$e <Return> boat::Go; bind $w.$e <Escape> boat::close }
+    foreach e {host port} { bind $w.$e <Return> boat::Go }
     Fill
     Ask
     screen::layout
