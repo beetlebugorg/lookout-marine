@@ -6,7 +6,7 @@
     --card: #ffffff; --ink: #14212b; --soft: #52616c; --line: #d9e0e5;
     --go: #0b5cad; --goink: #ffffff; --edge: #ffffff; --shade: rgba(10,25,40,0.28);
     --press: #e6ecf1; --warn: #8a4b00; --bad: #b3131b; --badink: #ffffff;
-    --cross: #14212b; --halo: #ffffff;
+    --badtext: #b3131b; --cross: #14212b; --halo: #ffffff;
     --number: 34px;
     background: #c9edff;
 }
@@ -15,7 +15,7 @@
     --card: #0d1215; --ink: #a9a08f; --soft: #857d70; --line: #252b2f;
     --go: #7a4a12; --goink: #e0c9a6; --edge: #333a3e; --shade: rgba(0,0,0,0.6);
     --press: #1b2226; --warn: #b98235; --bad: #7a1216; --badink: #f0c4bc;
-    --cross: #a9a08f; --halo: #05080a;
+    --badtext: #d8504c; --cross: #a9a08f; --halo: #05080a;
     background: #000000;
 }
 * { layout-animation: none; width-hold: none; }
@@ -49,7 +49,7 @@ Button:focus-visible { outline-color: var(--go); }
 Button.round { color: var(--ink); min-width: 56px; min-height: 56px; }
 Button.wide { min-width: 176px; }
 Button.north { font-size: 14px; }
-Button.nav { min-width: 92px; min-height: 60px; font-size: 13px; border-radius: 16px; }
+Button.nav { min-width: 84px; min-height: 60px; font-size: 13px; border-radius: 16px; }
 Button.press, Button.main { min-height: 48px; }
 Button.press { border: 1px solid var(--line); }
 Button.on, Button.main { background: var(--go); border: 1px solid var(--go); color: var(--goink); }
@@ -88,3 +88,20 @@ Label.now { font-size: 15px; font-weight: 600; }
 /* A field to type in */
 Entry.field { background: var(--card); color: var(--ink); border: 1px solid var(--soft); border-radius: 12px; font-size: 17px; min-height: 48px; padding: 0 12px; }
 Entry.field:focus { border: 2px solid var(--go); outline: none; }
+
+/* The panel with pages (app/page.tcl) */
+Frame.view { background: transparent; display: flex; flex-direction: column; overflow-y: auto; }
+Frame.rows { background: transparent; flex-shrink: 0; padding: 0 0 16px 0; }
+Label.group { font-size: 14px; font-weight: 700; color: var(--soft); }
+Label.row { font-size: 17px; font-weight: 600; }
+Label.word { font-size: 14px; font-weight: 600; color: var(--soft); }
+Label.badtext { color: var(--badtext); }
+Frame.box { background: transparent; border: 1px solid var(--line); border-radius: 14px; }
+Button.choice { min-height: 46px; min-width: 76px; }
+Button.to { min-height: 48px; min-width: 48px; font-weight: 400; color: var(--soft); }
+Button.section { min-height: 48px; min-width: 176px; padding: 0 14px; }
+Button.picked, Button.picked:hover { background: var(--line); }
+Checkbutton { background: transparent; min-height: 48px; min-width: 56px; padding: 0; font-size: 25px; outline: 3px solid transparent; }
+Checkbutton:focus-visible { outline-color: var(--go); border-radius: 14px; }
+Checkbutton.switch::indicator { background-color: var(--soft); color: var(--card); border: 0; border-radius: 16px; }
+Checkbutton.switch:checked::indicator { background-color: var(--go); color: var(--goink); }

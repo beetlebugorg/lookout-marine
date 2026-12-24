@@ -1,7 +1,8 @@
 # Opens a chart from a file. The core draws a prepared chart (.pmtiles). Of
 # each other file it makes one first, see library/ready.tcl.
 #
-#   chart::choose            asks for the files
+#   chart::choose            asks for files, and adds them to the list
+#   chart::folder            the same for a folder
 #   chart::open PATHS        opens them and shows all of the chart
 
 namespace eval chart {
@@ -18,7 +19,15 @@ namespace eval chart {
 
 proc chart::choose {} {
     set files [tk_getOpenFile -title "Open a chart" -multiple 1 -filetypes {{"Charts" {.000 .zip .pmtiles .kap}} {"All files" *}}]
-    if {$files ne ""} { destroy .note; open $files }
+    Add $files
+}
+
+proc chart::folder {} { Add [list [tk_chooseDirectory -title "Add a folder with charts" -mustexist 1]] }
+
+# What a person chose goes on the list, so it is there again at the next start.
+proc chart::Add {files} {
+    destroy .note
+    foreach f $files { if {$f ne ""} { ready::prepare $f } }
 }
 
 proc chart::open {files} {
@@ -30,6 +39,15 @@ proc chart::open {files} {
     if {$new eq ""} return
     set loose $new
     Show $new
+}
+
+# The list of the charts changed, and the place stays.
+proc chart::Reload {} {
+    variable loose
+    variable fitting 0
+    variable all ""
+    variable place [::lookout::chart view]
+    ::lookout::chart open [list {*}$loose {*}[::lookout::library charts]]
 }
 
 # Draws these prepared charts, and shows all of them. With NEW it shows only

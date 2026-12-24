@@ -503,7 +503,7 @@ proc covered {size insets} {
 set upright {top 59 left 0 bottom 34 right 0 keyboard 0}
 set side {top 0 left 59 bottom 21 right 59 keyboard 0}
 
-test screen.notch-1 {no part is under the notch or the bar at the foot of a phone} -body {
+test hud.narrow-1 {no part is under the notch or the bar at the foot of a phone} -body {
     set out {}
     foreach {size insets} [list 393x852 $upright 852x393 $side] {
         foreach open {{} start::show {pick::ask 200 200} boat::open {screen::note "A line"}} {
@@ -515,7 +515,7 @@ test screen.notch-1 {no part is under the notch or the bar at the foot of a phon
     set out
 } -result {{} {} {} {} {} {} {} {} {} {}}
 
-test screen.notch-2 {the field with the focus stays above the keyboard} -body {
+test hud.narrow-2 {the field with the focus stays above the keyboard} -body {
     set out {}
     foreach {size insets keyboard} [list 393x852 $upright 336 852x393 $side 209] {
         screen_on phone
@@ -528,3 +528,113 @@ test screen.notch-2 {the field with the focus stays above the keyboard} -body {
     }
     set out
 } -result {1 1}
+
+# ---- The panel with pages, and the page of the charts
+
+set two {
+    {path /d/Annapolis name Annapolis on 1 read 1 charts 1 pictures 0 unprepared 0 refused 0 size 2400000}
+    {path "/d/The Bay.zip" name "The Bay" on 0 read 1 charts 42 pictures 1 unprepared 3 refused 2 size 96000000}
+}
+proc text_of {{w .page}} {
+    concat {*}[lmap x [drive::Widgets $w] {
+        if {[winfo class $x] ne "Label" || ![winfo viewable $x] || [$x cget -text] eq ""} continue
+        list [$x cget -text]
+    }]
+}
+
+test library.list-1 {the page names each set, its size, and what is wrong with it} -body {
+    screen_on computer sets $two
+    drive::click Charts
+    set out {}
+    foreach l {Annapolis "1 chart, 2 MB" "The Bay" "42 charts, 1 picture, 96 MB. 3 files not ready. 2 files did not open"} { lappend out [expr {$l in [text_of]}] }
+    set out
+} -result {1 1 1 1}
+
+test library.switch-1 {the switch of a set changes the chart, and the place stays} -body {
+    set chart::loose {}
+    screen_on phone sets $two charts /d/a.pmtiles
+    drive::click Charts
+    drive::click "The Bay" -role "check box"
+    set ::core::sets [lreplace $::two 1 1 [dict replace [lindex $::two 1] on 1]]
+    set ::core::charts {/d/a.pmtiles /d/b.pmtiles}
+    core::tell Library
+    list [core::calls {library switch *}] [core::calls {chart open *}] $chart::fitting $chart::place
+} -result {{{library switch {/d/The Bay.zip} 1}} {{chart open {/d/a.pmtiles /d/b.pmtiles}}} 0 {-76.4767 38.9763 14 0}}
+
+test library.remove-1 {a set has a page of its own, and Remove asks first} -setup {
+    rename ::tk_messageBox ::real_box
+    proc ::tk_messageBox {args} { lappend ::asked [dict get $args -message]; return $::answer }
+} -cleanup { rename ::tk_messageBox {}; rename ::real_box ::tk_messageBox } -body {
+    set ::asked {}
+    set out {}
+    foreach ::answer {cancel ok} {
+        screen_on phone sets $two
+        drive::click Charts
+        drive::click "The Bay: more"
+        lappend out [.page.top.title cget -text]
+        drive::click "Remove from the list"
+        lappend out [core::calls {library remove *}] [page::at]
+    }
+    lappend out $::asked
+} -result {{The Bay} {} Set {The Bay} {{library remove {/d/The Bay.zip}}} Charts {{Remove "The Bay" from the list?} {Remove "The Bay" from the list?}}}
+
+test library.stop-2 {the page shows the work, and Stop ends it} -body {
+    screen_on phone sets $two
+    drive::click Charts
+    set ::core::progress {state working path "/d/The Bay.zip" done 1 total 4 chart x reason {} left 170}
+    core::tell Library
+    set out [list [expr {"Getting ready: The Bay.zip, 1 of 4, about 3 minutes left" in [text_of]}] [winfo ismapped .ready]]
+    drive::click Stop
+    lappend out [core::calls {library stop}]
+    set ::core::progress {state failed path "/d/The Bay.zip" done 1 total 4 chart x reason "the disk is full"}
+    core::tell Library
+    lappend out [expr {"The Bay.zip did not open" in [text_of]}] [expr {"The disk is full." in [text_of]}] [winfo exists .note]
+} -result {1 0 {{library stop}} 1 1 0}
+
+test settings.open-1 {on a computer the settings have their list beside the page, on a phone one after the other} -body {
+    screen_on computer
+    drive::click Settings
+    set out [list [winfo ismapped .page.side] [winfo ismapped .page.top.back]]
+    drive::click About
+    lappend out [.page.top.title cget -text] [expr {"Lookout Marine" in [text_of]}]
+    screen_on phone
+    drive::click Settings -role button
+    drive::click About -role button
+    lappend out [winfo ismapped .page.side] [.page.top.title cget -text]
+    drive::click Back
+    lappend out [.page.top.title cget -text]
+    drive::click Close
+    lappend out [winfo exists .page]
+} -result {1 0 Settings 1 0 About Settings 0}
+
+test settings.open-2 {a refresh keeps the rows, the focus, and the scroll} -body {
+    screen_on phone sets [lmap n {1 2 3 4 5 6 7 8 9 10 11 12 13 14} { list path /d/$n name "Set $n" on 1 read 1 charts $n pictures 0 unprepared 0 refused 0 size 1000 }]
+    drive::click Charts
+    set last [drive::Widgets .page.view.rows]
+    flex scroll .page.view 0 200
+    focus -force [drive::find "Set 6" -role "check box"]
+    update
+    set before [list [focus] [flex scroll .page.view]]
+    core::tell Library
+    list [expr {[list [focus] [flex scroll .page.view]] eq $before}] [expr {[drive::Widgets .page.view.rows] eq $last}] [expr {[lindex [flex scroll .page.view] 1] > 0}]
+} -result {1 1 1}
+
+test settings.open-3 {each kind of row gives its value to its command} -body {
+    screen_on computer
+    set ::got {}
+    proc ::kinds {} {
+        page::on Names "" 0 {lappend ::got on}
+        page::step Depth "Up to here" "2 m" {lappend ::got step}
+        page::pick Unit "" {m Meters ft Feet} m {lappend ::got pick}
+        page::to More "" "" {lappend ::got to}
+    }
+    page::define Kinds kinds
+    page::open Kinds
+    update
+    drive::click Names -role "check box"
+    drive::click "Depth: more"
+    drive::click "Depth: less"
+    drive::click Feet
+    drive::click More -role button
+    list $::got [drive::small] [drive::unnamed]
+} -result {{on 1 step 1 step -1 pick ft to} {} {}}
