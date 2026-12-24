@@ -11,8 +11,8 @@
         // dependency is fetched automatically, so a fresh clone of this repo
         // alone builds. Bump the commit + hash here to move the pin.
         .tile57 = .{
-            .url = "git+https://github.com/beetlebugorg/tile57?ref=merge/for-lookout-round-8#6b29c513d97ebb91fd505702a255989f91c31b72",
-            .hash = "tile57-0.0.0-dev-SAveCN_LeQHb6IRz10sPva2D_3veHqaT3tYbAoA2HHhD",
+            .url = "git+https://github.com/beetlebugorg/tile57?ref=merge/for-lookout-round-8#1fca44e06f5f5a4d22a815e0b439aff88d398875",
+            .hash = "tile57-0.0.0-dev-SAveCAvdeQHmdyUxYjjKA0jXHmjWqJj64cS2pbQ4EgaJ",
             .lazy = true,
         },
         .tile57_local = .{ .path = "../tile57", .lazy = true },
