@@ -126,7 +126,8 @@ proc screen::Escape {} {
 }
 
 proc screen::Tap {x y kind} {
-    if {$kind eq "touch"} { pick::ask $x $y } elseif {[pick::shown]} { pick::close }
+    # A click with a mouse opens a vessel, and nothing else of the chart.
+    pick::ask $x $y {*}[expr {$kind eq "touch" ? "" : "symbol"}]
 }
 
 # ---- The places
@@ -323,6 +324,18 @@ proc screen::Bar {free} {
     update idletasks
 }
 
+# The left edge for the report: right of an open page, or "" when the window has
+# no room for the two beside each other.
+proc screen::beside {} {
+    variable edge
+    variable gap
+    variable wide
+    if {!$wide} { return "" }
+    set at [place info .page]
+    set x [expr {[dict get $at -x] + [dict get $at -width] + $gap}]
+    expr {$x + 370 + $gap + $::hud::size + $edge <= [winfo width .] ? $x : ""}
+}
+
 # The report never covers its object, and all of it is in the window.
 proc screen::Report {x0 x1 above first} {
     variable wide
@@ -355,6 +368,7 @@ proc screen::Report {x0 x1 above first} {
     set left [expr {$x - $space - $wide_}]
     # The menu at the left edge and the buttons at the right one stay free.
     if {[winfo exists .menu]} { incr x0 [expr {$::hud::size + $gap}] }
+    if {[winfo exists .page] && [set free [beside]] ne ""} { set x0 [expr {max($x0, $free)}] }
     if {$left < $x0} { set left [expr {$x + $space}] }
     set last [expr {$x1 - $::hud::size - $gap - $wide_}]
     set left [expr {max($x0, min($left, $last))}]

@@ -70,9 +70,11 @@ def feed(c):
     while time.time() - start < QUIET:
         lat, lon, course = way()
         t = time.gmtime()
+        # Degrees that the vessel came nearer: 8 knots toward the southwest
+        gone = 8.0 / 3600 / 60 * 0.7071 * (time.time() - start)
         rmc = f"GPRMC,{time.strftime('%H%M%S', t)}.00,A,{position(lat, 2)},N,{position(lon, 3)},W,6.0,{course},{time.strftime('%d%m%y', t)},,,A"
         try:
-            c.sendall((line(rmc) + line("SDDBT,13.8,f,4.2,M,2.3,F") + ais(LAT + 0.01, LON + 0.0129, 8.0, 225.0)).encode())
+            c.sendall((line(rmc) + line("SDDBT,13.8,f,4.2,M,2.3,F") + ais(LAT + 0.01 - gone, LON + 0.0129 - gone * 1.29, 8.0, 225.0)).encode())
         except OSError:
             return
         time.sleep(0.2)

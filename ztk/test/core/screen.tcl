@@ -53,6 +53,8 @@ pick::ask 512 384
 check "the report opens, with a ring" {[pick::shown] && [.report.title cget -text] ne "" && [winfo ismapped .mark]}
 .report.copy invoke
 check "the copy has the title" {[lindex [split [clipboard get] \n] 0] eq [.report.title cget -text]}
+# The app remembers the colors of the run before.
+screen::scheme day
 .bar.buttons.night invoke
 check "night" {[lookout::mariner get scheme] eq "night" && [.bar.buttons.night cget -text] eq "Day"}
 proc fix {} { string map {\n " "} [.bar.numbers.fix.value cget -text] }
