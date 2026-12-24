@@ -23,7 +23,7 @@
 #                                                gets each new text, and ENTER runs
 #                                                at the key Return. With WRONG, SUB
 #                                                says what is wrong
-#   page::to NAME SUB VALUE COMMAND              goes to another page
+#   page::to NAME SUB VALUE COMMAND ?BAD?        goes to another page
 #   page::state NAME SUB TEXT good|bad|off|none ?COMMAND?
 #   page::parts {TEXT NUMBER ...}                under the row before: a bar with a
 #                                                part for each number, light to dark
@@ -390,7 +390,7 @@ proc page::step {name sub text command} {
 }
 
 proc page::pick {name sub choices chosen command} {
-    if {$name eq ""} { lassign [Row pick $choices] w new } else { lassign [Named pick $name $sub] w new }
+    if {$name eq ""} { lassign [Row pick [dict keys $choices]] w new } else { lassign [Named pick $name $sub] w new }
     if {$new} {
         frame $w.c
         ztk::class $w.c add box
@@ -408,7 +408,7 @@ proc page::pick {name sub choices chosen command} {
         ztk::class $w.c.b$n add choice
         ztk::class $w.c.b$n [expr {$key eq $chosen ? "add" : "remove"}] main
         ztk::accessible $w.c.b$n -description [expr {$key eq $chosen ? "Chosen" : ""}]
-        $w.c.b$n configure -command [list {*}$command $key]
+        $w.c.b$n configure -text $text -command [list {*}$command $key]
         incr n
     }
 }
@@ -441,7 +441,7 @@ proc page::field {name sub text command enter {wrong 0}} {
 }
 proc page::Typed {w args} { variable value; {*}$value($w,typed) $value($w) }
 
-proc page::to {name sub text command} {
+proc page::to {name sub text command {bad 0}} {
     lassign [Named to $name $sub] w new
     if {$new} {
         button $w.c -image icon-next -compound right
@@ -453,6 +453,7 @@ proc page::to {name sub text command} {
     }
     Set $w.c $text
     ztk::accessible $w.c -description $text
+    ztk::class $w.c [expr {$bad ? "add" : "remove"}] badtext
     $w.c configure -command $command
 }
 

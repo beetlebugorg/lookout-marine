@@ -35,7 +35,7 @@ namespace eval plugin {
 }
 
 page::define "Boat data" {plugin::Section connections}
-page::define Vessels {plugin::Section vessels}
+page::define Vessels plugin::Vessels
 page::define Alarms {plugin::Section alarms}
 page::define Connection plugin::Connection plugin::Title
 page::define Plugins plugin::List
@@ -105,6 +105,11 @@ proc plugin::Did {status value args} {
 }
 
 # ---- The rows of a page
+
+proc plugin::Vessels {} {
+    page::to "Vessels around you" "A list, with the closest pass first" "" {page::go Table "" ""}
+    Section vessels
+}
 
 proc plugin::Section {section} {
     variable all

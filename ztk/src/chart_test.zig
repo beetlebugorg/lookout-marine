@@ -284,6 +284,15 @@ const Core = struct {
         .plugins_all = pluginsAll,
         .plugins_find = pluginsFind,
         .plugin_settings = pluginSettings,
+        .tables_read = tablesRead,
+        .tables_free = tablesFree,
+        .tables_all = tablesAll,
+        .table_columns = tableColumns,
+        .table_open = tableOpen,
+        .table_rows_read = tableRowsRead,
+        .table_rows_free = tableRowsFree,
+        .table_rows_all = tableRowsAll,
+        .table_row_cells = tableRowCells,
         .setting_fields = settingFields,
         .setting_items = settingItems,
         .item_values = itemValues,
@@ -372,6 +381,50 @@ const Core = struct {
     fn serviceValues(_: *const c.Service, n: *usize) callconv(.c) c.List(c.ItemValue) {
         n.* = 1;
         return value_list[1..].ptr;
+    }
+
+    // One table: a vessel with a place, and one that sent only its name.
+    const table_list = [_]*const c.Table{&.{ .plugin = "ais", .key = "targets", .title = "Vessels [exit]", .menu = "Vessels", .sort_key = "cpa", .sort_ascending = 1, .at_lat = "lat", .at_lon = "lon", .open = 0, .rows = 2, .seq = 1 }};
+    const column_list = [_]*const c.TableColumn{ &.{ .key = "name", .label = "Vessel", .type = .text }, &.{ .key = "cpa", .label = "CPA", .type = .distance } };
+    const row_list = [_]*const c.TableRow{ &.{ .id = "1", .band = 0, .located = 1, .lon = -76.5, .lat = 38.5 }, &.{ .id = "2", .band = 1, .located = 0 } };
+    const cell_list = [_]*const c.Cell{ &.{ .type = .text, .kind = .text, .text = "ANNE {" }, &.{ .type = .distance, .kind = .number, .number = 0 }, &.{ .type = .distance, .kind = .absent } };
+    fn tablesRead(h: *c.Handle) callconv(.c) ?*c.Tables {
+        of(h).open_reads += 1;
+        return @ptrCast(h);
+    }
+    fn tablesFree(t: *c.Tables) callconv(.c) void {
+        of(@ptrCast(t)).open_reads -= 1;
+    }
+    fn tablesAll(_: *const c.Tables, n: *usize) callconv(.c) c.List(c.Table) {
+        n.* = table_list.len;
+        return &table_list;
+    }
+    fn tableColumns(_: *const c.Table, n: *usize) callconv(.c) c.List(c.TableColumn) {
+        n.* = column_list.len;
+        return &column_list;
+    }
+    fn tableOpen(h: *c.Handle, _: [*:0]const u8, key: [*:0]const u8, on: c_int) callconv(.c) c_int {
+        say(h, key);
+        of(h).grants += if (on == 1) 1 else 100;
+        return 0;
+    }
+    fn tableRowsRead(h: *c.Handle, _: [*:0]const u8, key: [*:0]const u8, sort: c.Text, up: c_int) callconv(.c) ?*c.TableRows {
+        if (!std.mem.eql(u8, std.mem.span(key), "targets")) return null;
+        say(h, sort orelse "none");
+        of(h).grants += if (up == 1) 1 else 100;
+        of(h).open_reads += 1;
+        return @ptrCast(h);
+    }
+    fn tableRowsFree(t: *c.TableRows) callconv(.c) void {
+        of(@ptrCast(t)).open_reads -= 1;
+    }
+    fn tableRowsAll(_: *const c.TableRows, n: *usize) callconv(.c) c.List(c.TableRow) {
+        n.* = row_list.len;
+        return &row_list;
+    }
+    fn tableRowCells(r: *const c.TableRow, n: *usize) callconv(.c) c.List(c.Cell) {
+        n.* = 2;
+        return if (r.band == 0) &cell_list else cell_list[1..].ptr;
     }
 
     fn pluginsRead(h: *c.Handle) callconv(.c) ?*c.Plugins {
@@ -764,6 +817,7 @@ const Rig = struct {
         try r.it.register("lookout::alert", @import("areas/alert.zig").run);
         try r.it.register("lookout::library", @import("areas/library.zig").run);
         try r.it.register("lookout::plugin", @import("areas/plugin.zig").run);
+        try r.it.register("lookout::table", @import("areas/table.zig").run);
         try r.it.register("lookout::mariner", @import("areas/mariner.zig").run);
         try r.it.register("lookout::format", @import("areas/format.zig").run);
         try r.it.register("lookout::parse", @import("areas/format.zig").read);
@@ -1194,6 +1248,31 @@ test "a plugin says what it may do before it is installed" {
     try r.until("set got", "{ok {}} {ok {}}");
     try testing.expectEqual(100, r.core.grants);
     try testing.expectEqualStrings("wind", std.mem.span(@as([*:0]const u8, &r.core.plugin_word)));
+}
+
+test "the table of a plugin with its columns and its rows" {
+    var r: Rig = undefined;
+    try rig(&r);
+    defer r.deinit();
+    for ([_][3][]const u8{
+        .{ "list", "ok {{plugin ais key targets title {Vessels [exit]} menu Vessels sort cpa down 0 columns {{key name label Vessel type text} {key cpa label CPA type distance}}}}", "" },
+        // A number that nobody sent is empty, and 0 is 0.
+        .{ "rows ais targets", "ok {{id 1 at {-76.5 38.5} cells {ANNE\\ \\{ 0.0}} {id 2 at {} cells {0.0 {}}}}", "none" },
+        .{ "rows ais targets -sort name -down 1", "", "name" },
+        .{ "rows ais nothing", "error {there is no such table}", "name" },
+    }) |s| {
+        var buffer: [256]u8 = undefined;
+        _ = try r.it.eval(try std.fmt.bufPrint(&buffer, "set got {{}}; lookout::table {s} -command answer", .{s[0]}));
+        try r.until("expr {$got ne {}}", "1");
+        if (s[1].len > 0) try r.expect("lindex $got 0", s[1]);
+        if (s[2].len > 0) try testing.expectEqualStrings(s[2], std.mem.span(@as([*:0]const u8, &r.core.plugin_word)));
+    }
+    try testing.expectEqual(101, r.core.grants);
+    try testing.expectEqual(0, r.core.open_reads);
+    _ = try r.it.eval("lookout::table open ais targets 1; set got {}; lookout::table list -command answer");
+    try r.until("expr {$got ne {}}", "1");
+    try testing.expectEqual(102, r.core.grants);
+    try r.expect("catch {lookout::table open ais targets perhaps} m; set m", "expected a boolean but got \"perhaps\"");
 }
 
 test "a wrong setting of a plugin changes nothing" {

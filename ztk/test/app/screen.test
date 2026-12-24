@@ -653,6 +653,56 @@ test plugin.list-3 {a plugin that waits has a page, and says what for} -body {
     list [drive::sees Waiting] [drive::sees "Version 1.0. Part of the app. Waiting for position."]
 } -result {1 1}
 
+set ::ships {
+    {id 1 at {-76.45 38.99} cells {ANNE 367000001 1703.8 45.2 4.1 92.6 250 alarm}}
+    {id 2 at {-76.50 38.95} cells {"" 367000002 3704 270 0 "" "" ""}}
+    {id 3 at {} cells {"BAY PILOT" 367000003 "" "" 10.3 1852 4500 ""}}
+}
+
+test ais.target-list-1 {each vessel with what is known, and nothing for what is not} -body {
+    screen_on phone table $::ships
+    table::open
+    drive::Settle
+    after 50 {set ::go 1}; vwait ::go
+    drive::Settle
+    list [drive::sees "0.92 nm away, at 045°, 8.0 kn, passes at 0.05 nm, in 4 min, MMSI 367000001"] \
+        [drive::sees "2.00 nm away, at 270°, 0.0 kn"] [drive::sees "20.0 kn, passes at 1.00 nm, in 1 h 15 min, MMSI 367000003"] \
+        [dict get [ztk::accessible [drive::find ANNE -role button]] -description] [drive::sees 367000002] $::core::open
+} -result {1 1 1 Alarm 1 1}
+
+test ais.target-list-2 {a second press on a choice turns the order, and the plugin stops when the page goes} -body {
+    screen_on computer table $::ships
+    table::open
+    drive::Settle
+    set out {}
+    drive::click "Passes ↑"
+    lappend out [lrange [lindex [core::calls {table rows *}] end] 4 7]
+    drive::click Distance
+    lappend out [lrange [lindex [core::calls {table rows *}] end] 4 7] [drive::sees "Distance ↑"]
+    drive::click Close
+    table::Ask
+    lappend out $::core::open
+} -result {{-sort cpa -down 1} {-sort range -down 0} 1 0}
+
+test ais.target-list-3 {a press on a vessel shows it on the chart, and one with no place stays} -body {
+    screen_on phone table $::ships
+    table::open
+    drive::Settle
+    drive::click ANNE -role button
+    list [core::calls {chart go *}] [page::at] [llength [core::calls {pick symbol *}]]
+} -result {{{chart go -76.45 38.99}} {} 1}
+
+test ais.target-list-4 {with no vessel, and with no plugin, the page says so} -body {
+    set out {}
+    foreach rows {{} none} text {{Nothing to show yet.*} {Nothing here can*}} {
+        screen_on phone table $rows
+        table::open
+        drive::Settle
+        lappend out [llength [lsearch -all [drive::names] $text]]
+    }
+    set out
+} -result {1 1}
+
 test plugin.list-2 {an app with no plugins says so} -body {
     screen_on phone plugins {}
     page::open Plugins

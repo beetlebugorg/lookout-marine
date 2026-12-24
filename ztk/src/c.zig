@@ -93,6 +93,23 @@ pub const Item = extern struct { id: Text };
 /// `lookout_plugin_value`
 pub const ItemValue = extern struct { key: Text, kind: SettingKind, number: f64, text: Text };
 
+/// `lookout_tables`
+pub const Tables = opaque {};
+/// `lookout_table_rows`
+pub const TableRows = opaque {};
+/// `lookout_column_type`
+pub const ColumnType = enum(c_int) { distance = 0, speed = 1, bearing = 2, duration = 3, number = 4, text = 5, flag = 6, _ };
+/// `lookout_table_column`
+pub const TableColumn = extern struct { key: Text, label: Text, type: ColumnType };
+/// `lookout_table`
+pub const Table = extern struct { plugin: Text, key: Text, title: Text, menu: Text, sort_key: Text, sort_ascending: c_int, at_lat: Text, at_lon: Text, open: c_int, rows: usize, seq: u64 };
+/// `lookout_table_row`
+pub const TableRow = extern struct { id: Text, band: i32, located: c_int, lon: f64 = 0, lat: f64 = 0 };
+/// `lookout_table_cell_kind`
+pub const CellKind = enum(c_int) { absent = 0, number = 1, text = 2, _ };
+/// `lookout_table_cell`
+pub const Cell = extern struct { type: ColumnType, kind: CellKind, number: f64 = 0, text: Text = null };
+
 /// `lookout_store`, the settings file
 pub const Store = opaque {};
 /// `LOOKOUT_STORE_PLUGINS`
@@ -252,6 +269,15 @@ pub const Api = struct {
     aux_file: *const fn (*Handle, [*:0]const u8, [*:0]const u8, *?[*]const u8, *usize, *Text) callconv(.c) void,
     overlay_hit: *const fn (*Handle, f32, f32, *Overlay) callconv(.c) c_int,
     overlay_info: *const fn (*Handle, [*:0]const u8, *Overlay) callconv(.c) c_int,
+    tables_read: *const fn (*Handle) callconv(.c) ?*Tables,
+    tables_free: *const fn (*Tables) callconv(.c) void,
+    tables_all: *const fn (*const Tables, *usize) callconv(.c) List(Table),
+    table_columns: *const fn (*const Table, *usize) callconv(.c) List(TableColumn),
+    table_open: *const fn (*Handle, [*:0]const u8, [*:0]const u8, c_int) callconv(.c) c_int,
+    table_rows_read: *const fn (*Handle, [*:0]const u8, [*:0]const u8, Text, c_int) callconv(.c) ?*TableRows,
+    table_rows_free: *const fn (*TableRows) callconv(.c) void,
+    table_rows_all: *const fn (*const TableRows, *usize) callconv(.c) List(TableRow),
+    table_row_cells: *const fn (*const TableRow, *usize) callconv(.c) List(Cell),
     alerts_read: *const fn (*Handle) callconv(.c) ?*Alerts,
     alerts_free: *const fn (*Alerts) callconv(.c) void,
     alerts_seq: *const fn (*const Alerts) callconv(.c) u64,
@@ -339,6 +365,15 @@ pub const core: Api = .{
     .aux_file = lookout_aux_file,
     .overlay_hit = lookout_overlay_hit,
     .overlay_info = lookout_overlay_info,
+    .tables_read = lookout_tables_read,
+    .tables_free = lookout_tables_free,
+    .tables_all = lookout_tables_all,
+    .table_columns = lookout_table_columns,
+    .table_open = lookout_plugin_table_open,
+    .table_rows_read = lookout_table_rows_read,
+    .table_rows_free = lookout_table_rows_free,
+    .table_rows_all = lookout_table_rows_all,
+    .table_row_cells = lookout_table_row_cells,
     .alerts_read = lookout_alerts_read,
     .alerts_free = lookout_alerts_free,
     .alerts_seq = lookout_alerts_seq,
@@ -489,6 +524,15 @@ extern fn lookout_plugin_config_get(h: *Handle, id: [*:0]const u8, out_len: *usi
 extern fn lookout_plugin_config_set(h: *Handle, id: [*:0]const u8, json: [*:0]const u8) c_int;
 extern fn lookout_overlay_hit(h: *Handle, x_pt: f32, y_pt: f32, out: *Overlay) c_int;
 extern fn lookout_overlay_info(h: *Handle, id: [*:0]const u8, out: *Overlay) c_int;
+extern fn lookout_tables_read(h: *Handle) ?*Tables;
+extern fn lookout_tables_free(t: *Tables) void;
+extern fn lookout_tables_all(t: *const Tables, out_n: *usize) List(Table);
+extern fn lookout_table_columns(t: *const Table, out_n: *usize) List(TableColumn);
+extern fn lookout_plugin_table_open(h: *Handle, id: [*:0]const u8, key: [*:0]const u8, open: c_int) c_int;
+extern fn lookout_table_rows_read(h: *Handle, id: [*:0]const u8, key: [*:0]const u8, sort_key: Text, ascending: c_int) ?*TableRows;
+extern fn lookout_table_rows_free(r: *TableRows) void;
+extern fn lookout_table_rows_all(r: *const TableRows, out_n: *usize) List(TableRow);
+extern fn lookout_table_row_cells(row: *const TableRow, out_n: *usize) List(Cell);
 extern fn lookout_alerts_read(h: *Handle) ?*Alerts;
 extern fn lookout_alerts_free(a: *Alerts) void;
 extern fn lookout_alerts_seq(a: *const Alerts) u64;

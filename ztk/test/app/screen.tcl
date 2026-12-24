@@ -9,7 +9,7 @@ set root [file dirname [file dirname [file dirname [file normalize [info script]
 source [file join $root test/drive.tcl]
 source [file join $root test/core.tcl]
 source [file join $root test/app/plugins.tcl]
-foreach file {app icons chart/gestures chart/menu chart/files chart/goto hud/cross hud/numbers hud/scale hud/buttons pick/report alarm/sound alarm/banner library/ready page settings/chart library/charts plugins settings/advanced about window commands menu screen start} {
+foreach file {app icons chart/gestures chart/menu chart/files chart/goto hud/cross hud/numbers hud/scale hud/buttons pick/report alarm/sound alarm/banner library/ready page settings/chart library/charts plugins boat/tables settings/advanced about window commands menu screen start} {
     source [file join $root app/$file.tcl]
 }
 set f [open [file join $root app/theme.css]]
@@ -43,7 +43,7 @@ proc core::screen {} {
     clear
     namespace eval ::core {
         variable state open view {-76.4767 38.9763 14 0} scale 25000.0 overscale 1.0 follow off courseup off
-        variable fix {state live lon -76.4596 lat 38.9671} pins {} at {-76.4663 38.9702} symbol {} objects {} alerts {} remembered 0 plugins $::plugins file {} config {} answer reconnecting scheme day mariner {} languages {} charts {} sets {} progress {state idle path {} done 0 total 0 chart {} reason {}}
+        variable fix {state live lon -76.4596 lat 38.9671} pins {} at {-76.4663 38.9702} symbol {} objects {} alerts {} remembered 0 plugins $::plugins table {} open 0 file {} config {} answer reconnecting scheme day mariner {} languages {} charts {} sets {} progress {state idle path {} done 0 total 0 chart {} reason {}}
     }
     boat {value 2.675 age 0.4 state live} {value 327.2 age 0.4 state live} {value 5.42 age 0.8 state live}
     does chart {verb args} {
@@ -111,6 +111,18 @@ proc core::screen {} {
         }
         {*}[lindex $args end] ok [switch $verb list core::plugins inspect { set ::core::file } default { string cat "" }]
     }
+    # ::core::table has the rows. The stand-in turns them when a page asks for it.
+    does table {verb args} {
+        if {$verb eq "open"} { set ::core::open [lindex $args 2]; return }
+        if {$verb eq "list"} {
+            {*}[lindex $args end] ok [expr {$::core::table eq "none" ? "" : {{plugin org.beetlebug.ais key targets title "AIS Targets" menu Vessels sort cpa down 0 columns {
+                {key name label Vessel type text} {key mmsi label MMSI type text} {key range label Range type distance} {key brg label Bearing type bearing}
+                {key sog label SOG type speed} {key cpa label CPA type distance} {key tcpa label TCPA type duration} {key state label {} type flag}}}}}]
+            return
+        }
+        set rows [expr {$::core::open ? $::core::table : ""}]
+        {*}[lindex $args end] ok [expr {[dict get $args -down] ? [lreverse $rows] : $rows}]
+    }
     does library {verb args} { if {$verb in {list charts progress}} { return [set ::core::[dict get {list sets charts charts progress progress} $verb]] } }
     does parse {verb text} {
         switch $verb\ $text {
@@ -135,6 +147,8 @@ proc screen_on {device args} {
     core::screen
     foreach {name value} $args { set ::core::$name $value }
     after cancel $::plugin::next
+    after cancel $::table::next
+    foreach {name value} {all {} rows {} known 0 at {} next ""} { set ::table::$name $value }
     foreach {name value} {all {} known 0 next ""} { set ::plugin::$name $value }
     proc ::screen::insets {} { tk insets . }
     screen::open

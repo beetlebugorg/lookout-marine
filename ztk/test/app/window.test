@@ -155,6 +155,7 @@ test window.menu-1 {the button opens a menu with all commands and their keys} -c
     join [entries .menu.m] \n
 } -cleanup { destroy .menu.m } -result {Chart
 {Boat data}
+{Vessels around you}
 -
 Charts
 {Add a folder with charts…} Ctrl+O
