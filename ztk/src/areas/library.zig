@@ -55,7 +55,7 @@ fn stop(c: Call) Result {
 
 fn turn(c: Call) Result {
     try c.count(2, 2, "path on");
-    try command.app.chart.act(turnJob, Turn{ .path = try absolute(c), .on = try c.boolean(1) });
+    try command.app.chart.keep(turnJob, Turn{ .path = try absolute(c), .on = try c.boolean(1) });
     return .empty;
 }
 

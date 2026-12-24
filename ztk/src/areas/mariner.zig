@@ -151,7 +151,7 @@ fn set(c: Call) Result {
     var i: usize = 0;
     while (i < c.args.len) : (i += 2) try change(c, &new, try find(c, i), i + 1);
     if (std.meta.eql(new, current().*)) return .empty;
-    try command.app.chart.act(apply, new);
+    try command.app.chart.keep(apply, new);
     now = new;
     command.app.answers.changed(.{ .LookoutMariner = true });
     return .empty;
