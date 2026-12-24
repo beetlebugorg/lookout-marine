@@ -167,6 +167,20 @@ void lookout_geo_to_screen(lookout *h, double lon, double lat, float *x_pt, floa
  * the screen, and the others follow clockwise around the whole circle. A
  * distance is at most `most`, and at most 64. 0 is land, or no chart. */
 void lookout_water_logical(lookout *h, float x_pt, float y_pt, float most, float *out, size_t count);
+/* A question that holds up no frame, in two steps. First make a spot: a place
+ * with what the view of now says about it. That takes the lock of a frame, for
+ * an instant. Then ask with the spot, from a thread of your own. The question
+ * takes no lock of a frame, and its answer is the one for the view of the spot,
+ * also when the chart has moved since. lookout_close must wait for the question.
+ * The fields are for the core. */
+typedef struct {
+    double lon, lat, zoom, up_deg;
+    int feet, hidden;
+} lookout_spot;
+void lookout_spot_at(lookout *h, double lon, double lat, lookout_spot *out);
+void lookout_spot_at_logical(lookout *h, float x_pt, float y_pt, lookout_spot *out);
+/* As lookout_water_logical. */
+void lookout_water_at_spot(lookout *h, const lookout_spot *spot, float most, float *out, size_t count);
 
 /* ---- follow mode -------------------------------------------------------- */
 /* Hold own ship at a fixed point on screen — the horizontal centre, three
@@ -519,6 +533,8 @@ typedef struct {
 /* The features under a point, best first, by the rules lookout_pick_ranked
  * applies. NULL only when the read cannot be allocated. */
 lookout_picks *lookout_picks_read(lookout *h, double lon, double lat);
+/* The same for a spot, with no lock of a frame. */
+lookout_picks *lookout_picks_at_spot(lookout *h, const lookout_spot *spot);
 void           lookout_picks_free(lookout_picks *p);
 const lookout_pick_feature *const *lookout_picks_all(const lookout_picks *p, size_t *out_n);
 /* What the cell wrote for a mariner to read. */

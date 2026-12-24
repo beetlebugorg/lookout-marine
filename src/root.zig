@@ -871,14 +871,16 @@ pub const Lookout = struct {
     // which serializes ENGINE access between API calls and the build worker;
     // api_mu is always the OUTER lock of the two.
     api_mu: Lock = .{},
-    // Serializes ENGINE entry from other threads against the build worker: the
-    // engine mutates shared state on any access (reader directory caches decode
-    // lazily, the geometry cache inserts/evicts), so a main-thread pick during
-    // an in-flight worker build is a data race without this. Held for the whole
-    // engine call; a tap during a slow build waits rather than corrupting.
+    // Guards the charts and the composition against their replacement. A tile, a
+    // pick, and the water around a place only read them, so they take it SHARED
+    // and never wait for each other. Opening, swapping, closing, and trimming
+    // take it alone. Held for the whole engine call.
     // os_unfair_lock (kernel-blocking, not a spin) because Zig 0.16 puts
     // std's mutex behind an Io, which this layer does not take.
     engine_mu: RwLock = .{},
+    // One pick at a time: the engine keeps the shapes of symbols in a cache
+    // that a pick fills. A tile never reads it. Always taken before engine_mu.
+    pick_mu: Lock = .{},
     // viewMaxZoom cache (see there).
     zl_valid: bool = false,
     zl_center: camera.Vec2 = .{ .x = 0, .y = 0 },
@@ -3753,46 +3755,78 @@ pub const Lookout = struct {
         return if (over <= 0) 1.0 else std.math.exp2(over);
     }
 
-    pub fn pick(self: *Lookout, lon: f64, lat: f64, cb: *const cc.tile57_query_cb) void {
+    /// A place on the chart and what the view says about it: all that a question
+    /// needs from the state of the chart. Made under api_mu. The question then
+    /// needs no api_mu, so a frame never waits for it.
+    pub const Spot = extern struct {
+        lon: f64 = 0,
+        lat: f64 = 0,
+        zoom: f64 = 0,
+        /// The direction that is straight up on the screen, in degrees.
+        up_deg: f64 = 0,
+        /// The depths of the report are in feet.
+        feet: c_int = 0,
+        /// The ENC is not on the screen, so nothing is here.
+        hidden: c_int = 0,
+    };
+
+    pub fn spotAt(self: *Lookout, lon: f64, lat: f64) Spot {
+        return .{
+            .lon = lon,
+            .lat = lat,
+            .zoom = cthost.fromCt(self.cam.zoom),
+            .up_deg = -std.math.radiansToDegrees(self.cam.rotation),
+            .feet = @intFromBool(self.mariner.depth_unit == cc.TILE57_DEPTH_FEET),
+            .hidden = @intFromBool(self.alt_style != null),
+        };
+    }
+
+    pub fn spotAtLogical(self: *Lookout, x_pt: f32, y_pt: f32) Spot {
+        const at = self.screenToGeo(x_pt, y_pt);
+        return self.spotAt(at.lon, at.lat);
+    }
+
+    /// From any thread, with or without api_mu.
+    pub fn pick(self: *Lookout, spot: Spot, cb: *const cc.tile57_query_cb) void {
         // An alt chart is a WHOLE chart, not an overlay: while one is up the
         // ENC is not what the mariner is looking at, and answering a tap
         // from it reports objects that are not on screen. No alt-chart
         // feature pick exists yet, so the honest answer is nothing.
-        if (self.alt_style != null) return;
-        self.engine_mu.lock();
-        defer self.engine_mu.unlock();
+        if (spot.hidden != 0) return;
+        self.pick_mu.lock();
+        defer self.pick_mu.unlock();
+        // Shared, as for a tile: a pick only reads the charts.
+        self.engine_mu.lockShared();
+        defer self.engine_mu.unlockShared();
         var err: cc.tile57_error = undefined;
         // The query hides what the chart does not show at this zoom, and it
         // counts in tiles of 256 px.
-        const zoom = cthost.fromCt(self.cam.zoom);
         if (self.compose) |c| {
-            _ = cc.tile57_compose_query(c, lon, lat, zoom, cb, &err);
+            _ = cc.tile57_compose_query(c, spot.lon, spot.lat, spot.zoom, cb, &err);
         } else {
             if (self.charts.items.len == 0) return;
-            _ = cc.tile57_chart_query(self.charts.items[0], lon, lat, zoom, cb, &err);
+            _ = cc.tile57_chart_query(self.charts.items[0], spot.lon, spot.lat, spot.zoom, cb, &err);
         }
     }
 
-    /// The largest distance of `waterLogical`, in logical points.
+    /// The largest distance of `water`, in logical points.
     pub const max_water_pt = 64;
 
-    /// How far the charted water goes from a logical point, at most `most`
+    /// How far the charted water goes from a place, at most `most` logical
     /// points, for an effect that must stay on the water. The first direction is
     /// straight up on the screen, and the others follow clockwise. 0 is land, or
-    /// no chart.
-    pub fn waterLogical(self: *Lookout, x_pt: f32, y_pt: f32, most: f32, out: []f32) void {
+    /// no chart. From any thread, with or without api_mu.
+    pub fn water(self: *Lookout, spot: Spot, most: f32, out: []f32) void {
         @memset(out, 0);
         // As for a pick: the depths of the ENC are not on the screen now.
-        if (self.alt_style != null) return;
-        const at = self.screenToGeo(x_pt, y_pt);
-        const up = -std.math.radiansToDegrees(self.cam.rotation);
-        self.engine_mu.lock();
-        defer self.engine_mu.unlock();
+        if (spot.hidden != 0) return;
+        self.engine_mu.lockShared();
+        defer self.engine_mu.unlockShared();
         var err: cc.tile57_error = undefined;
         const st = if (self.compose) |c|
-            cc.tile57_compose_water(c, at.lon, at.lat, at.zoom, most, up, out.ptr, out.len, &err)
+            cc.tile57_compose_water(c, spot.lon, spot.lat, spot.zoom, most, spot.up_deg, out.ptr, out.len, &err)
         else if (self.charts.items.len > 0)
-            cc.tile57_chart_water(self.charts.items[0], at.lon, at.lat, at.zoom, most, up, out.ptr, out.len, &err)
+            cc.tile57_chart_water(self.charts.items[0], spot.lon, spot.lat, spot.zoom, most, spot.up_deg, out.ptr, out.len, &err)
         else
             return;
         if (st != cc.TILE57_OK) @memset(out, 0);
@@ -3802,11 +3836,11 @@ pub const Lookout = struct {
     /// with their depths in the mariner's unit (see pick.zig). Collected,
     /// ranked, converted, then replayed through `cb` in order, so a host reads
     /// the same callback it already has.
-    pub fn pickRanked(self: *Lookout, lon: f64, lat: f64, cb: *const cc.tile57_query_cb) void {
+    pub fn pickRanked(self: *Lookout, spot: Spot, cb: *const cc.tile57_query_cb) void {
         var arena = std.heap.ArenaAllocator.init(self.alloc);
         defer arena.deinit();
         const a = arena.allocator();
-        const kept = self.rankedFeatures(a, lon, lat);
+        const kept = self.rankedFeatures(a, spot);
 
         // The engine composes each feature's page. The page and the raw
         // payload travel together as {"report":...,"s57":...}: the report
@@ -3815,7 +3849,7 @@ pub const Lookout = struct {
         // reads in the mariner's unit and the source keeps the cell's
         // metres. When the compose fails, the core emits the raw payload
         // alone and the shell still shows the fold.
-        const feet = self.mariner.depth_unit == cc.TILE57_DEPTH_FEET;
+        const feet = spot.feet != 0;
         if (cb.feature) |emit| {
             for (kept) |f| {
                 const converted = pick_rules.depthsInUnit(a, f.s57, feet);
@@ -3839,7 +3873,7 @@ pub const Lookout = struct {
     /// it reports twice, best first. Allocated in `a`. Both `pickRanked` and
     /// `pickRead` start here, so the two answer with the same objects in the
     /// same order.
-    fn rankedFeatures(self: *Lookout, a: std.mem.Allocator, lon: f64, lat: f64) []pick_rules.Feature {
+    fn rankedFeatures(self: *Lookout, a: std.mem.Allocator, spot: Spot) []pick_rules.Feature {
         var collected = std.ArrayList(pick_rules.Feature).empty;
         const Collect = struct {
             list: *std.ArrayList(pick_rules.Feature),
@@ -3862,7 +3896,7 @@ pub const Lookout = struct {
         };
         var collector = Collect{ .list = &collected, .alloc = a };
         var collect_cb = cc.tile57_query_cb{ .ctx = &collector, .feature = Collect.feature };
-        self.pick(lon, lat, &collect_cb);
+        self.pick(spot, &collect_cb);
 
         // Drop what a pick should not report and what it reports twice, then
         // order what is left.
@@ -3881,7 +3915,8 @@ pub const Lookout = struct {
 
     /// The same pick, as structs: the composed page beside the payload the
     /// cell states. The read holds one arena and the caller frees it.
-    pub fn pickRead(self: *Lookout, lon: f64, lat: f64) !*pick_rules.Read {
+    /// From any thread, with or without api_mu.
+    pub fn pickRead(self: *Lookout, spot: Spot) !*pick_rules.Read {
         const out = try pick_rules.Read.init(self.alloc);
         errdefer out.free();
         const a = out.alloc();
@@ -3889,9 +3924,9 @@ pub const Lookout = struct {
         var scratch = std.heap.ArenaAllocator.init(self.alloc);
         defer scratch.deinit();
         const sa = scratch.allocator();
-        const kept = self.rankedFeatures(sa, lon, lat);
+        const kept = self.rankedFeatures(sa, spot);
 
-        const feet = self.mariner.depth_unit == cc.TILE57_DEPTH_FEET;
+        const feet = spot.feet != 0;
         const recs = try a.alloc(pick_rules.ReportRec, kept.len);
         for (kept, recs) |f, *rec| {
             // Depths convert before the compose, so the page reads in the

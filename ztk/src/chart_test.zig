@@ -379,6 +379,11 @@ const Core = struct {
     /// The draw of a frame waits while it is set.
     hold: std.atomic.Value(bool) = .init(false),
     drawing: std.atomic.Value(bool) = .init(false),
+    /// The question about the water waits while it is set.
+    think: std.atomic.Value(bool) = .init(false),
+    thinking: std.atomic.Value(bool) = .init(false),
+    /// The chart closed while a question read it.
+    torn: bool = false,
 
     const Layer = struct { path: [32:0]u8, on: bool = true, shown: bool };
 
@@ -411,7 +416,9 @@ const Core = struct {
         .rotate_drag_logical = rotate,
         .reset_rotation = northup,
         .screen_to_geo = toGeo,
-        .water_logical = waterAt,
+        .spot_at = spotAt,
+        .spot_at_logical = spotAtPoint,
+        .water_at_spot = waterAt,
         .geo_to_screen = toScreen,
         .follow_set = followSet,
         .follow_active = followActive,
@@ -437,7 +444,7 @@ const Core = struct {
         .set_wake = setWake,
         .charts_count = count,
         .boat_value = boatValue,
-        .picks_read = picksRead,
+        .picks_at_spot = picksAt,
         .picks_free = picksFree,
         .picks_all = picksAll,
         .pick_notes = pickNotes,
@@ -809,8 +816,8 @@ const Core = struct {
     const area: c.Feature = .{ .cls = "LNDARE", .chart = "US5", .title = "Land", .subtitle = "", .chip = "", .footnote = "", .empty = 1, .raw = "" };
     const features = [_]*const c.Feature{ &light, &area };
 
-    fn picksRead(h: *c.Handle, lon: f64, _: f64) callconv(.c) ?*c.Picks {
-        if (lon == 9) return null;
+    fn picksAt(h: *c.Handle, spot: *const c.Spot) callconv(.c) ?*c.Picks {
+        if (spot.lon == 9) return null;
         of(h).open_reads += 1;
         return @ptrCast(h);
     }
@@ -916,6 +923,7 @@ const Core = struct {
     }
     fn close(h: *c.Handle) callconv(.c) void {
         of(h).closed += 1;
+        if (of(h).thinking.load(.acquire)) of(h).torn = true;
     }
     fn resize(h: *c.Handle, w: u32, _: u32) callconv(.c) c_int {
         of(h).w = w;
@@ -995,9 +1003,22 @@ const Core = struct {
         lon.* = k.view.lon + x * 0.5;
         lat.* = k.view.lat - y * 0.5;
     }
-    /// Water to the right of the point only.
-    fn waterAt(_: *c.Handle, _: f32, _: f32, most: f32, out: [*]f32, n: usize) callconv(.c) void {
+    fn spotAt(h: *c.Handle, lon: f64, lat: f64, out: *c.Spot) callconv(.c) void {
+        out.* = .{ .lon = lon, .lat = lat, .zoom = of(h).view.zoom };
+    }
+    fn spotAtPoint(h: *c.Handle, x: f32, y: f32, out: *c.Spot) callconv(.c) void {
+        out.* = .{ .zoom = of(h).view.zoom };
+        toGeo(h, x, y, &out.lon, &out.lat);
+    }
+    /// Water to the right of the point only. The first length is the longitude
+    /// of the place when it is east of 0.
+    fn waterAt(h: *c.Handle, spot: *const c.Spot, most: f32, out: [*]f32, n: usize) callconv(.c) void {
+        const x = of(h);
+        x.thinking.store(true, .release);
+        while (x.think.load(.acquire)) std.Thread.yield() catch {};
         for (out[0..n], 0..) |*o, i| o.* = if (i > 0 and i < n / 2) most else 0;
+        out[0] = @floatCast(@max(spot.lon, 0));
+        x.thinking.store(false, .release);
     }
     fn toScreen(h: *c.Handle, lon: f64, lat: f64, x: *f32, y: *f32) callconv(.c) void {
         const k = of(h);
@@ -1369,6 +1390,45 @@ test "the water around a point is one length for each of 48 directions" {
     try r.expect("catch {lookout::chart water 2 4 65 -command answer} m; set m", "expected a distance from 0 to 64 but got \"65\"");
 }
 
+test "a question that takes long holds up no frame, and its answer is for the view of its moment" {
+    var r: Rig = undefined;
+    try rig(&r);
+    defer r.deinit();
+    _ = try r.it.eval("lookout::chart go 10 60 -zoom 7");
+    r.core.think.store(true, .release);
+    _ = try r.it.eval("lookout::chart water 0 0 52 -command {answer water}; lookout::chart go 20 60 -zoom 7; lookout::chart place 0 0 -command {answer place}");
+    // The question stands. The chart moves and draws, and another one has its answer.
+    try r.until("lindex [lookout::chart view] 0", "20.0");
+    try r.until("lindex $got 0 0", "place");
+    try testing.expect(r.core.thinking.load(.acquire));
+    r.core.think.store(false, .release);
+    try r.until("list [lindex $got 1 0] [lindex $got 1 1] [lindex $got 1 2 0]", "water ok 10.0");
+}
+
+test "a chart never closes while a question reads it" {
+    var r: Rig = undefined;
+    try rig(&r);
+    defer r.deinit();
+    r.core.think.store(true, .release);
+    _ = try r.it.eval("lookout::chart water 0 0 52 -command {answer 1}; lookout::chart water 0 0 52 -command {answer 2}; lookout::chart open next");
+    while (!r.core.thinking.load(.acquire)) std.Thread.yield() catch {};
+    testing.io.sleep(.fromMilliseconds(20), .awake) catch {};
+    r.core.think.store(false, .release);
+    try r.until("lookout::chart state", "open");
+    try r.until("list [lindex $got 0 0] [lindex $got 1 0] [lindex $got 1 1]", "1 2 ok");
+    // The app ends with one at work, and with one that did not begin.
+    r.core.think.store(true, .release);
+    _ = try r.it.eval("set got {}; lookout::chart water 0 0 52 -command {answer 3}; lookout::chart water 0 0 52 -command {answer 4}");
+    while (!r.core.thinking.load(.acquire)) std.Thread.yield() catch {};
+    const t = try std.Thread.spawn(.{}, chart.Chart.stop, .{&r.ch});
+    testing.io.sleep(.fromMilliseconds(20), .awake) catch {};
+    r.core.think.store(false, .release);
+    t.join();
+    _ = r.answers.drain(&r.it);
+    try r.expect("lsort [lmap x $got {lrange $x 0 1}]", "{3 ok} {4 error}");
+    try testing.expect(!r.core.torn);
+}
+
 test "a question gets its answer when no chart is open, and when the chart ends first" {
     var r: Rig = undefined;
     try r.init();
@@ -1552,11 +1612,11 @@ test "a pick has the objects with their rows, and text of a chart stays text" {
     try r.expect("lindex $got 0 0", "ok");
     try r.expect("lassign [lindex $got 0 1] a b; list [dict get $a title] [dict get $a chip] [dict get $a notes] [dict get $b title] [dict get $b empty] [dict get $b rows]", "Light {} {Caution\\ \\{} Land attributes {}");
     try r.expect("dict get $a rows", "{label Color value {red [exit]} depth 0 file {}} {label Picture value A.TIF depth 1 file picture}");
-    _ = try r.it.eval("set got {}; lookout::pick at 9 39 -command answer; lookout::pick file US5 A.TIF -command answer; lookout::pick file US5 B.TXT -command answer");
-    try r.until("llength $got", "3");
-    try r.expect("lindex $got 0", "error {out of memory}");
-    try r.expect("list [lindex $got 1 1 0] [binary encode hex [lindex $got 1 1 1]]", "image/tiff 00ff80");
-    try r.expect("lindex $got 2", "error {the chart has no such file}");
+    _ = try r.it.eval("set got {}; set gone {}; lookout::pick at 9 39 -command {lappend ::gone}; lookout::pick file US5 A.TIF -command answer; lookout::pick file US5 B.TXT -command answer");
+    try r.until("set gone", "error {out of memory}");
+    try r.until("llength $got", "2");
+    try r.expect("list [lindex $got 0 1 0] [binary encode hex [lindex $got 0 1 1]]", "image/tiff 00ff80");
+    try r.expect("lindex $got 1", "error {the chart has no such file}");
     try testing.expectEqual(0, r.core.open_reads);
 }
 

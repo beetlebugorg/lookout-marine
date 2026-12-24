@@ -24,6 +24,16 @@ pub const Frame = extern struct { verdict: Verdict, wait_ms: c_int, building: c_
 /// `lookout_wake`
 pub const WakeFn = *const fn (user: ?*anyopaque) callconv(.c) void;
 
+/// `lookout_spot`: a place, with what the view says about it
+pub const Spot = extern struct {
+    lon: f64 = 0,
+    lat: f64 = 0,
+    zoom: f64 = 0,
+    up_deg: f64 = 0,
+    feet: c_int = 0,
+    hidden: c_int = 0,
+};
+
 /// `lookout_picks`
 pub const Picks = opaque {};
 /// `lookout_pick_feature`
@@ -321,7 +331,10 @@ pub const Api = struct {
     rotate_drag_logical: *const fn (*Handle, f32, f32, f32, f32) callconv(.c) void,
     reset_rotation: *const fn (*Handle) callconv(.c) void,
     screen_to_geo: *const fn (*Handle, f32, f32, *f64, *f64) callconv(.c) void,
-    water_logical: *const fn (*Handle, f32, f32, f32, [*]f32, usize) callconv(.c) void,
+    spot_at: *const fn (*Handle, f64, f64, *Spot) callconv(.c) void,
+    spot_at_logical: *const fn (*Handle, f32, f32, *Spot) callconv(.c) void,
+    /// From any thread.
+    water_at_spot: *const fn (*Handle, *const Spot, f32, [*]f32, usize) callconv(.c) void,
     geo_to_screen: *const fn (*Handle, f64, f64, *f32, *f32) callconv(.c) void,
     follow_set: *const fn (*Handle, c_int) callconv(.c) void,
     follow_active: *const fn (*Handle) callconv(.c) c_int,
@@ -346,7 +359,8 @@ pub const Api = struct {
     memory_warning: *const fn (*Handle) callconv(.c) void,
     set_wake: *const fn (*Handle, ?WakeFn, ?*anyopaque) callconv(.c) void,
     boat_value: *const fn (*Handle, [*:0]const u8, ?*f64, ?*f64) callconv(.c) c_int,
-    picks_read: *const fn (*Handle, f64, f64) callconv(.c) ?*Picks,
+    /// From any thread.
+    picks_at_spot: *const fn (*Handle, *const Spot) callconv(.c) ?*Picks,
     picks_free: *const fn (*Picks) callconv(.c) void,
     picks_all: *const fn (*const Picks, *usize) callconv(.c) List(Feature),
     pick_notes: *const fn (*const Feature, *usize) callconv(.c) ?[*]const Text,
@@ -463,7 +477,9 @@ pub const core: Api = .{
     .rotate_drag_logical = lookout_rotate_drag_logical,
     .reset_rotation = lookout_reset_rotation,
     .screen_to_geo = lookout_screen_to_geo,
-    .water_logical = lookout_water_logical,
+    .spot_at = lookout_spot_at,
+    .spot_at_logical = lookout_spot_at_logical,
+    .water_at_spot = lookout_water_at_spot,
     .geo_to_screen = lookout_geo_to_screen,
     .follow_set = lookout_follow_set,
     .follow_active = lookout_follow_active,
@@ -488,7 +504,7 @@ pub const core: Api = .{
     .memory_warning = lookout_memory_warning,
     .set_wake = lookout_set_wake,
     .boat_value = lookout_boat_value,
-    .picks_read = lookout_picks_read,
+    .picks_at_spot = lookout_picks_at_spot,
     .picks_free = lookout_picks_free,
     .picks_all = lookout_picks_all,
     .pick_notes = lookout_pick_notes,
@@ -699,7 +715,9 @@ extern fn lookout_zoom_about_logical(h: *Handle, dzoom: f64, x_pt: f32, y_pt: f3
 extern fn lookout_rotate_drag_logical(h: *Handle, x0_pt: f32, y0_pt: f32, x1_pt: f32, y1_pt: f32) void;
 extern fn lookout_reset_rotation(h: *Handle) void;
 extern fn lookout_screen_to_geo(h: *Handle, x_pt: f32, y_pt: f32, lon: *f64, lat: *f64) void;
-extern fn lookout_water_logical(h: *Handle, x_pt: f32, y_pt: f32, most: f32, out: [*]f32, count: usize) void;
+extern fn lookout_spot_at(h: *Handle, lon: f64, lat: f64, out: *Spot) void;
+extern fn lookout_spot_at_logical(h: *Handle, x_pt: f32, y_pt: f32, out: *Spot) void;
+extern fn lookout_water_at_spot(h: *Handle, spot: *const Spot, most: f32, out: [*]f32, count: usize) void;
 extern fn lookout_geo_to_screen(h: *Handle, lon: f64, lat: f64, x_pt: *f32, y_pt: *f32) void;
 extern fn lookout_follow_set(h: *Handle, on: c_int) void;
 extern fn lookout_follow_active(h: *Handle) c_int;
@@ -717,7 +735,7 @@ extern fn lookout_label_font_covers(codepoint: u32) c_int;
 extern fn lookout_chart_languages(h: *Handle, out_n: *usize) ?[*]const Text;
 extern fn lookout_memory_warning(h: *Handle) void;
 extern fn lookout_boat_value(h: *Handle, path: [*:0]const u8, value: ?*f64, age_s: ?*f64) c_int;
-extern fn lookout_picks_read(h: *Handle, lon: f64, lat: f64) ?*Picks;
+extern fn lookout_picks_at_spot(h: *Handle, spot: *const Spot) ?*Picks;
 extern fn lookout_picks_free(p: *Picks) void;
 extern fn lookout_picks_all(p: *const Picks, out_n: *usize) List(Feature);
 extern fn lookout_pick_notes(f: *const Feature, out_n: *usize) ?[*]const Text;
