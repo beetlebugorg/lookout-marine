@@ -119,6 +119,7 @@ pub const Store = opaque {};
 pub const store_plugins = "plugins.v1";
 pub const store_view = "view";
 pub const store_mariner = "mariner.v1";
+pub const store_raster = "raster";
 
 /// `lookout_chart_sets`, the charts on this device
 pub const Sets = opaque {};
@@ -379,6 +380,23 @@ pub const Api = struct {
     set_store: *const fn (*Handle, ?*Store) callconv(.c) void,
     store_read_mariner: *const fn (*Store, *Mariner) callconv(.c) void,
     store_write_mariner: *const fn (*Store, *const Mariner) callconv(.c) void,
+    store_list: *const fn (*Store, [*:0]const u8, [*:0]const u8, *usize) callconv(.c) ?[*]const Text,
+    store_set_list: *const fn (*Store, [*:0]const u8, [*:0]const u8, [*]const [*:0]const u8, usize) callconv(.c) void,
+    store_flag: *const fn (*Store, [*:0]const u8, [*:0]const u8, c_int) callconv(.c) c_int,
+    store_set_flag: *const fn (*Store, [*:0]const u8, [*:0]const u8, c_int) callconv(.c) void,
+    raster_add: *const fn (*Handle, [*:0]const u8) callconv(.c) c_int,
+    raster_set_count: *const fn (*Handle) callconv(.c) u32,
+    raster_set_name: *const fn (*Handle, u32, *usize) callconv(.c) ?[*]const u8,
+    raster_set_name_for: *const fn ([*:0]const u8, *usize) callconv(.c) ?[*]const u8,
+    raster_set_in_view: *const fn (*Handle, u32) callconv(.c) c_int,
+    raster_active_index: *const fn (*Handle) callconv(.c) i32,
+    raster_select: *const fn (*Handle, i32) callconv(.c) void,
+    raster_cycle: *const fn (*Handle) callconv(.c) void,
+    raster_shown: *const fn (*Handle, u32) callconv(.c) c_int,
+    raster_set_shown: *const fn (*Handle, u32, c_int) callconv(.c) void,
+    raster_set_enabled: *const fn (*Handle, [*:0]const u8, c_int) callconv(.c) c_int,
+    chart_hidden: *const fn (*Handle) callconv(.c) c_int,
+    set_chart_hidden: *const fn (*Handle, c_int) callconv(.c) void,
 };
 
 /// The core itself.
@@ -498,6 +516,23 @@ pub const core: Api = .{
     .set_store = lookout_set_store,
     .store_read_mariner = lookout_store_read_mariner,
     .store_write_mariner = lookout_store_write_mariner,
+    .store_list = lookout_store_list,
+    .store_set_list = lookout_store_set_list,
+    .store_flag = lookout_store_flag,
+    .store_set_flag = lookout_store_set_flag,
+    .raster_add = lookout_raster_add,
+    .raster_set_count = lookout_raster_set_count,
+    .raster_set_name = lookout_raster_set_name,
+    .raster_set_name_for = lookout_raster_set_name_for,
+    .raster_set_in_view = lookout_raster_set_in_view,
+    .raster_active_index = lookout_raster_active_index,
+    .raster_select = lookout_raster_select,
+    .raster_cycle = lookout_raster_cycle,
+    .raster_shown = lookout_raster_shown,
+    .raster_set_shown = lookout_raster_set_shown,
+    .raster_set_enabled = lookout_raster_set_enabled,
+    .chart_hidden = lookout_chart_hidden,
+    .set_chart_hidden = lookout_set_chart_hidden,
 };
 
 /// The functions for the charts on this device. They need no chart.
@@ -506,6 +541,7 @@ pub const LibraryApi = struct {
     close: *const fn (*Sets) callconv(.c) void,
     changed: *const fn (*Sets) callconv(.c) c_int,
     all: *const fn (*Sets, *usize) callconv(.c) List(Set),
+    files: *const fn (*Sets, [*:0]const u8, *usize) callconv(.c) List(File),
     to_prepare: *const fn (*Sets, [*:0]const u8, *usize) callconv(.c) List(File),
     note_bake: *const fn (*Sets, [*:0]const u8, *const Bake) callconv(.c) c_int,
     add: *const fn (*Sets, [*:0]const u8) callconv(.c) c_int,
@@ -532,6 +568,7 @@ pub const library: LibraryApi = .{
     .close = lookout_chart_sets_close,
     .changed = lookout_chart_sets_changed,
     .all = lookout_chart_sets_all,
+    .files = lookout_chart_set_files,
     .to_prepare = lookout_chart_set_to_prepare,
     .note_bake = lookout_chart_sets_note_bake,
     .add = lookout_chart_sets_add,
@@ -698,10 +735,24 @@ extern fn lookout_alerts_all(a: *const Alerts, out_n: *usize) List(Alert);
 extern fn lookout_plugin_alert_ack(h: *Handle, id: u64) c_int;
 // include/lookout-library.h
 extern fn lookout_charts_count(h: *Handle) u32;
+extern fn lookout_raster_add(h: *Handle, path: [*:0]const u8) c_int;
+extern fn lookout_raster_set_count(h: *Handle) u32;
+extern fn lookout_raster_set_name(h: *Handle, i: u32, out_len: *usize) ?[*]const u8;
+extern fn lookout_raster_set_name_for(path: [*:0]const u8, out_len: *usize) ?[*]const u8;
+extern fn lookout_raster_set_in_view(h: *Handle, i: u32) c_int;
+extern fn lookout_raster_active_index(h: *Handle) i32;
+extern fn lookout_raster_select(h: *Handle, i: i32) void;
+extern fn lookout_raster_cycle(h: *Handle) void;
+extern fn lookout_raster_shown(h: *Handle, i: u32) c_int;
+extern fn lookout_raster_set_shown(h: *Handle, i: u32, shown: c_int) void;
+extern fn lookout_raster_set_enabled(h: *Handle, path: [*:0]const u8, enabled: c_int) c_int;
+extern fn lookout_chart_hidden(h: *Handle) c_int;
+extern fn lookout_set_chart_hidden(h: *Handle, hidden: c_int) void;
 extern fn lookout_chart_sets_open(store: *Store, prepared_root: [*:0]const u8) ?*Sets;
 extern fn lookout_chart_sets_close(s: *Sets) void;
 extern fn lookout_chart_sets_changed(s: *Sets) c_int;
 extern fn lookout_chart_sets_all(s: *Sets, out_n: *usize) List(Set);
+extern fn lookout_chart_set_files(s: *Sets, path: [*:0]const u8, out_n: *usize) List(File);
 extern fn lookout_chart_set_to_prepare(s: *Sets, path: [*:0]const u8, out_n: *usize) List(File);
 extern fn lookout_chart_sets_note_bake(s: *Sets, path: [*:0]const u8, b: *const Bake) c_int;
 extern fn lookout_chart_sets_add(s: *Sets, path: [*:0]const u8) c_int;
@@ -730,6 +781,10 @@ extern fn lookout_store_flush(s: *Store) void;
 extern fn lookout_set_store(h: *Handle, s: ?*Store) void;
 extern fn lookout_store_read_mariner(s: *Store, out: *Mariner) void;
 extern fn lookout_store_write_mariner(s: *Store, m: *const Mariner) void;
+extern fn lookout_store_list(s: *Store, group: [*:0]const u8, key: [*:0]const u8, out_n: *usize) ?[*]const Text;
+extern fn lookout_store_set_list(s: *Store, group: [*:0]const u8, key: [*:0]const u8, items: [*]const [*:0]const u8, n: usize) void;
+extern fn lookout_store_flag(s: *Store, group: [*:0]const u8, key: [*:0]const u8, fallback: c_int) c_int;
+extern fn lookout_store_set_flag(s: *Store, group: [*:0]const u8, key: [*:0]const u8, value: c_int) void;
 extern fn lookout_frame_next(h: *Handle, out: *Frame) void;
 extern fn lookout_frame_kick(h: *Handle) void;
 extern fn lookout_fmt_scale(denominator: f64, out: ?[*]u8, cap: usize) usize;
