@@ -80,5 +80,9 @@ proc hud::Scale {} {
     if {$over > 1.05} {
         Set $scale.over -text [format "Zoomed in ×%.1f past the survey" $over]
         if {[winfo manager $scale.over] eq ""} { grid $scale.over -row 2 -columnspan 2 -sticky w -padx 14 -pady {0 8} }
-    } else { grid forget $scale.over }
+    } else {
+        # The screen looks at the words, to see that the scale has another height.
+        Set $scale.over -text ""
+        grid forget $scale.over
+    }
 }
