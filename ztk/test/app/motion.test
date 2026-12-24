@@ -6,7 +6,7 @@ source [file join [file dirname [file normalize [info script]]] screen.tcl]
 # The motion is on from the open screen to the end of BODY.
 set less 1
 proc motion::less {} { return $::less }
-proc moving {device args} { screen_on $device {*}$args; set ::less 0; set ::motion::way soft }
+proc moving {device args} { screen_on $device {*}$args; set ::motion::slow 0; set ::less 0; set ::motion::way soft }
 proc rest {} { set ::less 1; motion::end .page; motion::end .report }
 # `after` does not wait in a test, so the time is here too. Each look at it takes 4
 # milliseconds.
@@ -62,13 +62,46 @@ test motion.grow-1 {a page grows out of the bar: only its top edge moves, and no
     lassign [edges .page] top low
     set sizes [parts .page]
     set all {}
-    foreach ms {60 60 60 60} { incr ::now $ms; motion::Edge .page; lappend all {*}[edges .page]; if {[parts .page] ne $sizes} { lappend all size } }
+    foreach ms {50 50 50 50} { incr ::now $ms; motion::Edge .page; lappend all {*}[edges .page]; if {[parts .page] ne $sizes} { lappend all size } }
     set tops [lmap {a b} $all { set a }]
-    incr ::now 400
+    dict set ::motion::cards .page seen [incr ::now 400]
     motion::Step .page [winfo id .page]
-    list [expr {$top > [winfo y .bar] - 60}] [expr {$tops eq [lsort -integer -decreasing -unique $tops]}] [lsort -unique [concat $low [lmap {a b} $all { set b }]]] \
+    list [expr {$top > [winfo y .bar] - 90}] [expr {$tops eq [lsort -integer -decreasing -unique $tops]}] [lsort -unique [concat $low [lmap {a b} $all { set b }]]] \
         [expr {[lindex [edges .page] 0] < [lindex $tops end]}] [expr {[parts .page] eq $sizes}] $::motion::cards [grid rowconfigure .page 1 -weight]
 } -cleanup { rest; proc motion::Next {w} { after 12 [list motion::Step $w [winfo id $w]] } } -result {1 1 844 1 1 {} 1}
+
+test motion.slow-1 {a picture that takes long takes no more than a sixth of the time} -setup { moving phone; set ::motion::way grow; set ::now 0; proc motion::Next {w} {} } -body {
+    page::open Settings
+    update idletasks
+    set parts {}
+    foreach i {1 2 3} { incr ::now 300; motion::Step .page [winfo id .page]; lappend parts [motion::Part .page] }
+    lassign $parts a b c
+    # A clock with no such rule has the page at its end after the second one.
+    list [expr {$a < .7}] [expr {$a < $b && $b < $c && $c < 1}] [dict exists $::motion::cards .page]
+} -cleanup { rest; proc motion::Next {w} { after 12 [list motion::Step $w [winfo id $w]] } } -result {1 1 1}
+
+test motion.slow-2 {after a card with slow pictures the next one fades at its place, and it can be pulled, and a fast one brings the travel back} -setup { moving phone; set ::motion::way grow } -body {
+    set out {}
+    foreach ms {90 5} {
+        # The pictures of a card, so many milliseconds each
+        set ::now 0
+        motion::Count . 0 0 0 200
+        after cancel [lindex [after info] end]
+        for {set n 1} {$n < 40} {incr n} { incr ::now $ms; if {$::now >= 200} { motion::Count . 4 $::now $n 200; break } }
+        lappend out $::motion::slow
+        page::open Settings
+        update idletasks
+        set at [dict get [motion::at .page] -y]
+        lappend out [dict exists $::motion::cards .page] [ways .page] [dict get $::motion::came .page]
+        wait 600
+        lappend out [ways .page] [expr {[winfo y .page] == $at}]
+        page::close
+        wait 600
+        lappend out [winfo exists .page]
+        set ::motion::slow 0
+    }
+    set out
+} -cleanup { set ::motion::slow 0; rest } -result {1 0 m-soft sheet {} 1 0 0 1 {} sheet {} 1 0}
 
 test motion.grow-2 {it goes back the same way, and a page that opens in the middle of that stays} -setup { moving phone; set ::motion::way grow } -body {
     page::open Settings
