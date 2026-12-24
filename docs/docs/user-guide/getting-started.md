@@ -83,6 +83,20 @@ On the other platforms, download the new build and install it over the old one. 
 
 The developer guide has the build steps for each platform: [macOS, iPadOS and iOS](../developer-guide/macos.md#building-and-running), [Linux](../developer-guide/linux.md#building-and-running), [Windows](../developer-guide/windows.md#building-and-running), and [Android](../developer-guide/android.md#building-and-running).
 
+## Setting up at the first start
+
+At the first start, Lookout asks where your charts come from. There are three
+choices:
+
+- **NOAA charts.** Pick the waters you sail in, and Lookout downloads their
+  charts and prepares them. You need an internet connection.
+- **Files on this computer.** A folder of cells, or a chart you prepared before.
+- **Online chart.** A map from a link. It needs a connection while you use it.
+
+Then type the draft of your boat, and Lookout sets the safety contour for it.
+**Set Up Later** on the first page skips the setup. You can do each step later in
+the settings.
+
 ## Getting your charts
 
 The app comes with no charts. NOAA publishes the ENC cells for United States waters at no cost. Download the whole library as one file, `All_ENCs.zip`, or the cells for your area, from [NOAA's ENC page](https://charts.noaa.gov/ENCs/ENCs.shtml). Each cell is a file such as `US5MD1MC.000`.

@@ -25,9 +25,9 @@
 | Platform | How to install |
 |---|---|
 | macOS 26 or later, Apple silicon | `brew install --cask beetlebugorg/tap/lookout-marine` |
-| Ubuntu 24.04 or later, amd64 or arm64 | `sudo apt install ./lookout-marine_0.1.0_amd64.deb` |
-| Windows 10 1809 or later, x64 | Unzip `LookoutMarine-0.1.0-windows-x64.zip`, run `LookoutMarine.exe` |
-| Android 7 or later, arm64 | Install `LookoutMarine-0.1.0-android-arm64.apk` |
+| Ubuntu 24.04 or later, amd64 or arm64 | `sudo apt install ./lookout-marine_*_amd64.deb` |
+| Windows 10 1809 or later, x64 | Unzip `LookoutMarine-*-windows-x64.zip`, run `LookoutMarine.exe` |
+| Android 7 or later, arm64 | Install `LookoutMarine-*-android-arm64.apk` |
 | iPhone and iPad | Build it with Xcode. Refer to [the build notes](https://beetlebugorg.github.io/lookout-marine/developer-guide/macos) |
 
 Downloads are on the [latest release](https://github.com/beetlebugorg/lookout-marine/releases/latest). [Getting started](https://beetlebugorg.github.io/lookout-marine/user-guide/getting-started) has the steps for each platform.
@@ -44,7 +44,7 @@ Open NOAA's `All_ENCs.zip`, or a folder of cells. Lookout prepares the whole dow
 
 Metal on Mac, iPad and iPhone. Direct3D 12 on Windows. Vulkan on Linux and Android. The chart reaches the GPU through the platform's own API, with no abstraction layer in between, and holds 60 fps while you drag, pinch, rotate and switch to night.
 
-A boat runs off a battery, so power is a rule throughout: nothing repaints without a reason to repaint, and no timer keeps running once it has nothing left to report. An idle chart uses no CPU.
+A boat runs off a battery, so power is a rule throughout: nothing repaints without a reason to repaint, and no timer keeps running once it has nothing left to report.
 
 ## Every symbol comes from the IHO catalog
 

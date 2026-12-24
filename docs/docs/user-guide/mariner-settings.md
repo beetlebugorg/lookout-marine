@@ -34,7 +34,7 @@ Other.
 
 ![The Depths section of mariner settings on macOS](../img/settings-depths.webp)
 
-**Depth unit.** Metres, feet or fathoms. It changes the numbers you type below,
+**Depth unit.** Metres or feet. It changes the numbers you type below,
 and the soundings.
 
 **Water shading.** Two shades or four.

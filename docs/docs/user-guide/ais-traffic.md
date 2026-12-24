@@ -118,13 +118,22 @@ an hour from now is not an alarm. Neither is one passing a mile away in two
 minutes. A vessel already past its closest point never alarms, however close it
 came.
 
-The alarm fires once, as the target crosses into the limits. It does not fire
-again until that target has left them and come back.
+The alarm starts as the target crosses into the limits. Three things show it:
 
-:::warning What the alarm does today
-The alarm makes no sound, and it puts no banner on the screen. What you get is
-the target turning red on the chart and its row going red at the top of the AIS
-Targets list. Do not leave the screen and expect to be called.
+- The target turns red on the chart, and its row goes red at the top of the AIS
+  Targets list.
+- A banner on the chart names the vessel. It has an **Acknowledge** button.
+- A tone sounds at once, and again every ten seconds.
+
+The tone goes on until you press **Acknowledge**, also when the vessel has
+already passed. The same target can raise a new alarm after it has left the
+limits and come back.
+
+:::warning Keep a lookout
+Do not leave the screen and expect to be called. The tone uses the sound output
+of your device, so a low volume or a missing speaker makes it silent. Nobody has
+tested on a boat how well you can hear it. It also needs Lookout to be running,
+and a connection that carries both your position and AIS.
 :::
 
 Without a position of your own there is no approach to work out. The traffic
