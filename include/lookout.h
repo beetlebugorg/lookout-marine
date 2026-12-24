@@ -553,6 +553,11 @@ int  lookout_animating(lookout *h);
 void lookout_tick_anim(lookout *h, double dt);
 /* 1 while a background tessellation is filling in — use a short idle timeout. */
 int  lookout_is_building(lookout *h);
+/* 1 when the producer withdrew what is open, and nothing current is with it. The
+ * chart still draws, with stripes, so the app must say that it is not for
+ * navigation. A withdrawn chart in a set with others does not draw at all, and
+ * then this is 0. The answer comes some moments after the open. */
+int  lookout_withdrawn(lookout *h);
 /* The current view's 1:N scale denominator (for the HUD), from the camera math. */
 /* Live overscale factor (>=1); indicate when > ~1.05. */
 double lookout_overscale(lookout *h);

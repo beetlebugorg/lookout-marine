@@ -547,6 +547,12 @@ export fn lookout_is_building(h: ?*lookout) c_int {
     defer l.apiUnlock();
     return if (l.isBuilding()) 1 else 0;
 }
+/// 1 when the producer withdrew what is open, and nothing current is with it.
+export fn lookout_withdrawn(h: ?*lookout) c_int {
+    const l = locked(h);
+    defer l.apiUnlock();
+    return @intFromBool(l.withdrawn);
+}
 /// Live overscale factor (>= 1): how far the view is zoomed past the deepest
 /// data at the centre. Show an overscale indication when > ~1.05 (S-52 wants
 /// overscale INDICATED, not forbidden).
