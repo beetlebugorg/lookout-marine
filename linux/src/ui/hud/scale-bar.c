@@ -7,8 +7,8 @@
 /* ---- the distance bar --------------------------------------------------- */
 
 /* Ground metres per logical point at a 1:1 display scale, from the standard
- * 0.28 mm pixel the engine's denominator is defined against. */
-#define LK_METRES_PER_POINT_AT_1_TO_1 0.00028
+ * 0.2645 mm pixel the engine's denominator is defined against. */
+#define LK_METRES_PER_POINT_AT_1_TO_1 0.0002645
 
 /* The bar is this wide or less; the distance rounds down to a round number, so
  * the label always reads as one. */

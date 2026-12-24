@@ -2499,8 +2499,11 @@ pub const Lookout = struct {
 
     /// The current view's S-52 display-scale denominator (the N in 1:N), from the
     /// authoritative camera math (center latitude + zoom). For the HUD readout.
+    /// The renderer counts with the pixel of 0.28 mm of the map services on the
+    /// web. SCAMIN and the symbols count with 1/96 inch, and a person compares
+    /// this number with them.
     pub fn scaleDenominator(self: *Lookout) f64 {
-        return self.cam.displayScale();
+        return self.cam.displayScale() * (0.28 / 0.2645);
     }
 
     // ---- mariner (ALL S-52 settings) ---------------------------------------

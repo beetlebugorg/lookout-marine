@@ -152,11 +152,11 @@ namespace winrt::LookoutMarine::implementation
         }
         ScaleBar().Visibility(Visibility::Visible);
 
-        // Ground metres per logical point. The engine gives the OGC/WMTS
-        // denominator: metres per camera pixel divided by 0.00028, the standard
-        // 0.28 mm pixel. One camera pixel is one logical point. A 96 dpi value
+        // Ground metres per logical point. The engine gives the SCAMIN
+        // denominator: metres per camera pixel divided by 0.0002645, a
+        // pixel of 1/96 inch. One camera pixel is one logical point. A 96 dpi value
         // here made the bar 5% too long for its label.
-        double m_per_pt = denom * 0.00028;
+        double m_per_pt = denom * 0.0002645;
         static constexpr double nice[] = { 10, 20, 50, 100, 200, 500, 1000, 2000, 5000,
                                            10000, 20000, 50000, 100000, 200000, 500000 };
         double target = 140.0 * m_per_pt;

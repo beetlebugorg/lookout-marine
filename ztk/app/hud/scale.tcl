@@ -5,7 +5,7 @@
 
 namespace eval hud {
     # The meters of a point at 1:1, as in the core
-    variable point 0.00028
+    variable point 0.0002645
     variable longest 130
     variable scale ""
 }

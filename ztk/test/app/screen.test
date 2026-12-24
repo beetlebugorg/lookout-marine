@@ -177,7 +177,7 @@ test hud.scale-bar-1 {the bar has the length that its text says} -body {
         lassign [.scale.distance cget -text] number unit
         set meters [expr {$number * ($unit eq "km" ? 1000 : 1)}]
         set length [winfo width .scale.bar]
-        if {abs($length * $n * 0.00028 / $meters - 1) > 0.01 || $length > 131} { lappend wrong $n $length $meters }
+        if {abs($length * $n * 0.0002645 / $meters - 1) > 0.01 || $length > 131} { lappend wrong $n $length $meters }
     }
     set wrong
 } -result {}

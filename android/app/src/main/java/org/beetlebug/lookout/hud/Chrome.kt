@@ -93,8 +93,8 @@ object Chrome {
      */
     val amber = Color(0xFFF59E0B)
 
-    /** Ground metres per dp at a 1:1 display scale, from the 0.28 mm pixel. */
-    const val METRES_PER_DP_AT_1_TO_1 = 0.00028
+    /** Ground metres per dp at a 1:1 display scale, from the 0.2645 mm pixel. */
+    const val METRES_PER_DP_AT_1_TO_1 = 0.0002645
 }
 
 /** A round chrome control over the chart. */

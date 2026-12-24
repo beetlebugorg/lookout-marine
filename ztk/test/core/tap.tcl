@@ -46,14 +46,11 @@ for {set x 32} {$x < 1024} {incr x 64} {
     }
 }
 if {[dict size $places] < 2} { puts "FAILED: this chart has too few objects with a smallest scale: $places"; exit 1 }
-# The scale on the screen counts with a pixel of 0.28 mm and SCAMIN with one of
-# 0.2645 mm. So an object of 1:30,000 shows from 1:28,340 of the screen on.
-set limit [expr {.2645 / .28}]
 set bad 0
 dict for {n at} $places {
     set seen {}
     foreach part {.5 .97 1.03 1.5} {
-        go {*}$at [expr {$n * $limit * $part}]
+        go {*}$at [expr {$n * $part}]
         lappend seen [expr {[llength [found $at $n]] > 0}]
     }
     # A harbor chart begins at 1:36,123, and its bake shows all objects from there

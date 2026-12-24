@@ -108,11 +108,11 @@ enum Chrome {
 
     /// Ground metres per logical point at a 1:N display scale.
     ///
-    /// The engine gives the OGC/WMTS denominator: metres per camera pixel
-    /// divided by 0.00028, the standard 0.28 mm pixel. One camera pixel is one
+    /// The engine gives the denominator of SCAMIN: metres per camera pixel
+    /// divided by 0.0002645, a pixel of 1/96 inch. One camera pixel is one
     /// logical point (see lookout_resize). This constant inverts that math, so
     /// the bar is correct at any display density.
-    static let metresPerPointAt1to1 = 0.00028
+    static let metresPerPointAt1to1 = 0.0002645
 }
 
 extension View {
