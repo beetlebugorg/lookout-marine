@@ -12,8 +12,12 @@
 # "Data of the chart" opens a fold with each attribute as the chart file has it. The
 # up and down arrows go through the objects.
 # Its card stays with it: it has the newest values, and goes with the vessel.
-# On a wide window the report is a card beside the object, and moves with it.
-# On a narrow one it is a sheet above the numbers (app/screen.tcl places both).
+# What opens comes out of the thing that a person touched. The report of the line
+# at the top grows out of that line, and the line is its first line (`top`). It has
+# at most the upper half, and a pull at it brings the rest. A push up, its arrow, a
+# press on its first line or on the chart, and Escape send it back into the line. On
+# a narrow window each report is there. On a wide one the report of a vessel that a
+# person clicked is a card beside it, and moves with it (app/screen.tcl places both).
 
 namespace eval pick {
     variable card .report
@@ -23,6 +27,15 @@ namespace eval pick {
     variable turn 0
     # 1 while the fold with the data of the chart is open
     variable fold 0
+    # 1 while the line at the top opens it, and 1 when the line opened this one
+    variable coming 0
+    variable line 0
+    # 1 for the form that grows out of the line, 1 when it has more than the upper
+    # half, its two heights, and the width of the card
+    variable top 0
+    variable tall 0
+    variable heights {0 0}
+    variable wide 370
     # Where it is on the screen, until the report has its place
     variable touched ""
     # The symbol of a plugin that the card shows, what it said, when the card
@@ -43,6 +56,8 @@ proc pick::shown {} { variable card; motion::here $card }
 proc pick::ask {x y {only ""}} {
     variable turn
     variable touched
+    variable coming
+    variable line $coming
     incr turn
     set touched [list $x $y]
     ::lookout::pick symbol $x $y -command [list pick::Symbol $turn $x $y $only]
@@ -52,6 +67,8 @@ proc pick::ask {x y {only ""}} {
 proc pick::these {list lon lat x y} {
     variable turn
     variable touched [list $x $y]
+    variable coming
+    variable line $coming
     incr turn
     Show $list $lon $lat
 }
@@ -59,6 +76,8 @@ proc pick::these {list lon lat x y} {
 proc pick::object {id {x ""} {y ""}} {
     variable turn
     variable touched
+    variable coming
+    variable line $coming
     incr turn
     set touched [expr {$x eq "" ? "" : [list $x $y]}]
     ::lookout::pick symbol -id $id -command [list pick::Symbol $turn $x $y object]
@@ -69,7 +88,13 @@ proc pick::Symbol {mine x y only status value args} {
     if {$mine != $turn} return
     if {$status eq "ok" && $value ne ""} { Live $value; return }
     # A plugin can have other names for its symbols than for its rows.
-    if {$only eq "object" && $x ne ""} { ask $x $y symbol; return }
+    if {$only eq "object" && $x ne ""} {
+        variable line
+        variable coming $line
+        ask $x $y symbol
+        set coming 0
+        return
+    }
     if {$only ne ""} { close; return }
     ::lookout::chart place $x $y -command [list pick::Place $mine]
 }
@@ -120,7 +145,7 @@ proc pick::Renew {old new} {
         if {$was ne $is} { lappend lines $n.[expr {$beside ? [string length [dict get $a label]] + 1 : 0}] $n.end $is }
     }
     variable needs {}
-    $card.title configure -text [dict get $new title]
+    Title $new
     $card.rows configure -state normal
     foreach {from to text} $lines { $card.rows replace $from $to $text value }
     $card.rows configure -state disabled
@@ -201,6 +226,8 @@ proc pick::Show {list lon lat} {
 proc pick::Make {} {
     variable card
     variable form 0
+    variable top 0
+    variable tall 0
     variable needs {}
     motion::end $card
     frame $card
@@ -241,7 +268,10 @@ proc pick::Make {} {
     grid $card.buttons -row 3 -column 0 -columnspan 3 -sticky ew -padx 20 -pady {10 16}
     grid columnconfigure $card.buttons {0 1} -weight 1
     grid propagate $card 0
-    motion::pull [list $card $card.title $card.sub] $card pick::close
+    # The edge that a finger pulls for more
+    frame $card.grab
+    ztk::class $card.grab add grab
+    motion::pull [list $card.title $card $card.sub $card.buttons $card.grab] $card pick::close pick::stretch
 }
 
 # The bar is there only when the rows do not fit.
@@ -251,6 +281,14 @@ proc pick::Scrolled {bar first last} {
     $bar set $first $last
     set card [winfo parent $bar]
     if {$last >= 1} { place forget $card.rows.fade } elseif {[winfo manager $card.rows.fade] eq ""} { place $card.rows.fade -in $card.rows -x 0 -rely 1 -anchor sw -relwidth 1 }
+    variable top
+    if {$top} {
+        # It lies in the margin, so no line of the text gets another end.
+        grid forget $bar
+        if {$first <= 0 && $last >= 1} { place forget $bar } else { place $bar -in $card.rows -relx 1 -x 4 -y 0 -relheight 1 -anchor nw }
+        return
+    }
+    place forget $bar
     if {$first <= 0 && $last >= 1} { grid forget $bar } elseif {[winfo manager $bar] eq ""} {
         grid $bar -row 2 -column 2 -sticky ns -padx {0 8}
     }
@@ -264,7 +302,7 @@ proc pick::Fill {} {
     variable fold
     set thing [lindex $things $index]
     set known [dict merge {title "" subtitle "" rows {} notes {} empty "" footnote "" source {}} $thing]
-    $card.title configure -text [dict get $known title]
+    Title $known
     $card.sub configure -text [dict get $known subtitle]
     if {[dict get $known subtitle] eq ""} { grid remove $card.sub } else { grid $card.sub }
     set t $card.rows
@@ -300,8 +338,10 @@ proc pick::Column {rows} {
 # full width.
 proc pick::Beside {column value} {
     variable form
-    # The gaps at the sides and the scrollbar take 64.
-    set room [expr {($form ? 520 - 168 : $::screen::wide ? 370 : min(370, [winfo width .] - 24)) - 64 - $column}]
+    variable top
+    variable wide
+    # The gaps at the sides and the scrollbar take 64, and 34 without its own column.
+    set room [expr {($form ? 520 - 168 : $wide) - ($top ? 34 : 64) - $column}]
     expr {$column && [string first \n $value] < 0 && [font measure {Inter -16 bold} $value] <= $room}
 }
 
@@ -313,13 +353,101 @@ proc pick::need {w} {
     # The chart asks at each step of a drag, and the answer changes only with
     # the content, the form, and the width.
     if {[dict exists $needs $form,$w]} { return [dict get $needs $form,$w] }
-    # High enough for now, so each part has its place and its width. The count
-    # does not have the space of 8 above the first line.
-    place $card -width $w -height 420
+    # It has its width before its height. A new card waits outside the window, as
+    # `update idletasks` shows a picture, and one that is there keeps its place.
+    if {[winfo manager $card] eq ""} { place $card -x -4000 -y 0 -width $w -height 420 }
+    if {[winfo width $card] != $w && ![motion::grows $card]} { place $card -width $w }
     update idletasks
-    set high [expr {420 - [winfo height $card.rows] + [$card.rows count -update -ypixels 1.0 end] + 8}]
+    # The count does not have the space of 8 above the first line.
+    set high [expr {[$card.rows count -update -ypixels 1.0 end] + 10}]
+    for {set row 0} {$row < 4} {incr row} {
+        set most 0
+        foreach c [grid slaves $card -row $row] {
+            set pad [dict get [grid info $c] -pady]
+            set gaps [expr {[lindex $pad 0] + [lindex $pad end]}]
+            if {$row == 2} { if {$c eq "$card.rows"} { incr high $gaps } } else { set most [expr {max($most, $gaps + [winfo reqheight $c])}] }
+        }
+        if {$row != 2} { incr high [expr {max($most, [grid rowconfigure $card $row -minsize])}] }
+    }
     dict set needs $form,$w $high
     return $high
+}
+
+# The first line: the words of the line at the top when that opened the report, so
+# nothing changes there. A name that the line cut has all its words here.
+proc pick::Title {thing} {
+    variable card
+    variable top
+    variable line
+    variable index
+    variable symbol
+    set text [dict get $thing title]
+    if {$top && $line && $index == 0 && $symbol eq "" && [winfo exists .what.name]} {
+        set says [.what.name cget -text]
+        if {$says ne "" && [string first … $says] < 0} { set text $says }
+    }
+    $card.title configure -text $text
+}
+
+# The form of the card: WIDTH points, and with ON the one that grows out of the line
+proc pick::shape {on width} {
+    variable card
+    variable top
+    variable wide
+    if {$on == $top && $width == $wide} return
+    set wide $width
+    if {$on} { form 0 }
+    set top $on
+    foreach {w class} [list $card small $card.title lined $card.close arrow] { ztk::class $w [expr {$on ? "add" : "remove"}] $class }
+    ztk::class $card.title [expr {$on ? "remove" : "add"}] title
+    if {$on} {
+        # The words and the arrow stand where the line has them.
+        grid forget $card.close
+        $card.close configure -image icon-arrow0 -width 40 -height 40
+        place $card.close -relx 1 -x -3 -y 20 -anchor e
+        grid rowconfigure $card 0 -minsize 39
+        grid configure $card.title -columnspan 3 -padx {13 37} -pady 0
+        grid configure $card.sub -padx 13 -pady {0 6}
+        grid configure $card.rows -padx {13 14} -columnspan 3
+        grid configure $card.buttons -padx 13 -pady {8 16}
+    } else {
+        place forget $card.close
+        $card.close configure -image icon-close -width 44 -height 44
+        grid $card.close -row 0 -column 1 -columnspan 2 -sticky ne -padx {4 1} -pady {8 0}
+        grid rowconfigure $card 0 -minsize 0
+        grid configure $card.title -columnspan 1 -padx {20 0} -pady {8 0}
+        grid configure $card.sub -padx 20 -pady {0 8}
+        grid configure $card.rows -padx {20 8} -columnspan 2
+        grid configure $card.buttons -padx 20 -pady {10 16}
+        place forget $card.grab
+    }
+    # The rows have another width now.
+    Fill
+}
+
+# The heights of the form at the top: the upper half, and all that has room
+proc pick::sizes {half most} {
+    variable card
+    variable heights [list $half $most]
+    variable tall
+    if {$most > $half} { place $card.grab -relx .5 -rely 1 -y -5 -anchor s -width 36 -height 4 } else { place forget $card.grab }
+    lindex $heights $tall
+}
+
+proc pick::stretch {what} {
+    variable heights
+    variable tall
+    if {$what eq "most"} { return [lindex $heights 1] }
+    if {$what eq "tall"} { return $tall }
+    set tall $what
+    lindex $heights $what
+}
+
+# The arrow of the first line, PART of its way from down to up
+proc pick::arrow {part} {
+    variable card
+    variable top
+    if {$top && [winfo exists $card.close]} { $card.close configure -image icon-arrow[expr {round(8 * $part)}] }
 }
 
 # The buttons stand below the rows, or, with ASIDE, beside them. A low window
@@ -350,7 +478,12 @@ proc pick::Buttons {} {
     variable card
     variable form
     variable things
+    variable top
     grid forget $card.next $card.copy
+    # Beside "3 more here" the narrow form has room for the picture alone.
+    set short [expr {$top && [llength $things] > 1}]
+    if {[$card.copy cget -text] ne "Copied"} { $card.copy configure -text [expr {$short ? "" : "Copy"}] }
+    grid columnconfigure $card.buttons 1 -weight [expr {!$short}]
     if {[llength $things] < 2} {
         grid $card.copy -in $card.buttons -row 0 -column 0 -columnspan 2 -sticky ew
     } elseif {$form} {
@@ -422,7 +555,7 @@ proc pick::Copy {} {
     $card.copy configure -text Copied
     after 1500 [list pick::Copied $card.copy]
 }
-proc pick::Copied {b} { if {[winfo exists $b]} { $b configure -text Copy } }
+proc pick::Copied {b} { if {[winfo exists $b]} { $b configure -text Copy; Buttons } }
 
 proc pick::close {} {
     variable card

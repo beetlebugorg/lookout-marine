@@ -211,7 +211,7 @@ test motion.pull-2 {the screen lays out its parts, and the page stays with the f
     lappend out [expr {[winfo y .page] - $top}]
 } -cleanup { set ::motion::grip {}; rest } -result {50 0}
 
-test motion.report-1 {the report comes from behind the bar, and a new one in the middle of its way out stays} -setup { moving phone objects {{title "Fl G 4s" subtitle Light rows {} notes {} empty "" footnote ""}} } -body {
+test motion.report-1 {the report comes out of the line at the top, and a new one in the middle of its way out stays} -setup { moving phone objects {{title "Fl G 4s" subtitle Light rows {} notes {} empty "" footnote ""}} } -body {
     pick::ask 200 300
     update
     set out [list [pick::shown] [ways .report]]
@@ -220,7 +220,7 @@ test motion.report-1 {the report comes from behind the bar, and a new one in the
     pick::ask 200 300
     wait 350
     lappend out [pick::shown] [ways .report] $::motion::going
-} -cleanup { pick::close; rest } -match glob -result {1 m-soft 0 1 0 1 {} {}}
+} -cleanup { pick::close; rest } -match glob -result {1 {m-soft m-under} 0 1 0 1 m-under {}}
 
 test motion.small-1 {the buttons fade in when they come back, but an alarm and a lost boat are there at once} -setup { moving phone; at_rest } -body {
     screen::turn 1

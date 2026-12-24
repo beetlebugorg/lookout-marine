@@ -355,9 +355,11 @@ proc aim::open {} {
     variable now
     variable mine
     if {$at eq ""} return
+    set ::pick::coming 1
     if {$now eq "" || ([dict get $now symbol] eq "" && ![llength [dict get $now things]])} { pick::ask {*}$point } elseif {[dict get $now symbol] ne ""} {
         pick::object [dict get $now symbol] {*}$point
     } else { pick::these [dict get $now things] {*}[dict get $now place] {*}$point }
+    set ::pick::coming 0
     set mine $::pick::turn
 }
 

@@ -15,6 +15,9 @@
 #   hud::whatsize ROOM           {WIDTH HEIGHT} of the line now, with ROOM points
 #                                for its width
 #
+# The arrow points down: the report opens there, out of this line, and the line is
+# the first line of it (pick/report.tcl).
+#
 # The words of the cross go before those of the app. It stands at the top, where
 # the hand that moves the chart does not cover it. An alarm and a fault have
 # their own place (alarm/banner.tcl, screen::note).
@@ -58,7 +61,7 @@ proc hud::what {w command changed} {
     ztk::class $w.name add what
     place $w.name -x 0 -y 0 -width 120 -height 40
     # The arrow has its own place, so no long name goes under it.
-    label $w.go -image icon-next
+    label $w.go -image icon-arrow0
     ztk::class $w.go add whatgo
     bind $w.go <ButtonRelease-1> hud::Press
 }
@@ -112,7 +115,8 @@ proc hud::Say {} {
     } elseif {$status ne ""} {
         lassign $status text command
         set says $text
-        set arrow [expr {$command ne ""}]
+        # A page opens from the foot, so no arrow points down to it.
+        set arrow 0
     } else {
         if {$talks} { after $pause hud::Quiet }
         return
