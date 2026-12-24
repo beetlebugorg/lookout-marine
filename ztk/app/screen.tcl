@@ -25,6 +25,10 @@ namespace eval screen {
     variable clear 48
     variable touched {}
     variable carried 0
+    # The size that the report goes to, and where the core had the ring before the
+    # chart moved
+    variable goal {}
+    variable ring {}
     # 0 when a person moved the chart since the report came
     variable rests 1
     variable night 0
@@ -672,14 +676,20 @@ proc screen::Half {x y room above} {
 # points beyond its edge in each picture: the chart moves with the edge, and moves
 # back with it. A chart that a person moved since stays where it is.
 #
+# The core draws the chart one picture later or more, and says then where the ring
+# is. So the report waits for the chart: it is as large as the chart made room.
+#
 # `touched` is {X Y AXIS CORNER FIRST END}: the place at the start, the axis x or y,
 # the corner of the report on it, its size as the line, and that at the end.
 proc screen::Carry {wide high} {
     variable touched
     variable carried
     variable clear
-    if {$touched eq ""} return
+    variable goal [list $wide $high]
+    if {$touched eq ""} { Grown; return }
     lassign $touched x y axis corner first end
+    variable ring
+    if {$ring eq "" && !$carried} { set ring [Ring] }
     set size [expr {$axis eq "x" ? $wide : $high}]
     set at [expr {$axis eq "x" ? $x : $y}]
     # A place under the line itself comes out step by step.
@@ -687,6 +697,26 @@ proc screen::Carry {wide high} {
     set want [expr {round(max(0, $corner + $size + $clear - $at) - (1 - $part) * max(0, $corner + $first + $clear - $at))}]
     Pan [expr {$want - $carried}] $axis
     set carried $want
+    Grown
+}
+
+proc screen::Ring {} { dict getdef [::lookout::chart pins] report "" }
+
+# The report gets the size that it goes to, less what the chart did not do yet.
+proc screen::Grown {} {
+    variable goal
+    variable touched
+    variable carried
+    variable ring
+    if {$goal eq "" || ![winfo exists .report]} return
+    lassign $goal wide high
+    if {$touched ne "" && $ring ne "" && [set now [Ring]] ne ""} {
+        lassign $touched - - axis - first
+        set n [expr {$axis eq "y"}]
+        set late [expr {max(0, round($carried - ([lindex $now $n] - [lindex $ring $n])))}]
+        if {$n} { set high [expr {max(min($first, $high), $high - $late)}] } else { set wide [expr {max(min($first, $wide), $wide - $late)}] }
+    }
+    place .report -width $wide -height $high
 }
 
 proc screen::Pan {way axis} {
@@ -702,6 +732,7 @@ proc screen::Uncarry {} {
     if {$touched ne "" && $carried} { Glided [expr {-$carried}] [lindex $touched 2] }
     set carried 0
     set touched {}
+    variable goal {}
 }
 
 proc screen::Glided {way axis} { if {$way} { motion::slide {*}[expr {$axis eq "x" ? [list $way 0] : [list 0 $way]}] } }
@@ -738,6 +769,7 @@ proc screen::Under {x y room above} {
         set ::pick::touched ""
         set new 1
         set carried 0
+        variable ring {}
         variable rests 1
         set touched [list $px $py $axis]
         # Beside the report, or below it
@@ -820,7 +852,7 @@ proc screen::Follow {} {
     set s [string length [.scale.number cget -text][.scale.band cget -text][.scale.over cget -text]]
     if {$s != $scaled} { set scaled $s; layout }
     # Each picture of a report that moves the chart needs only the ring.
-    if {[pick::shown] && $::pick::top && ([motion::grows .report] || [motion::held])} { Mark; return }
+    if {[pick::shown] && $::pick::top && ([motion::grows .report] || [motion::held])} { Mark; Grown; return }
     if {[pick::shown] || [hold::shown]} layout
 }
 

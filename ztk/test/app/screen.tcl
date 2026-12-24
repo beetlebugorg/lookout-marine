@@ -71,6 +71,8 @@ set licenses::all [dict create app {name "Lookout Marine" summary {} license MIT
     inter Inter Fonts "The font of the app." "SIL Open Font License 1.1" {ztk-linux ztk-ios} "The terms of Inter"
 } { dict create id $id name $name group $group summary $summary license $license license_short $license license_note {} version {} commit 69b3b1adcf61 copyright "© $name" url https://example.org/$id shells $shells text $text notice {} }]]
 
+proc core::Pan {dx dy} { dict for {id at} $::core::pins { dict set ::core::pins $id [list [expr {[lindex $at 0] + $dx}] [expr {[lindex $at 1] + $dy}]] } }
+
 proc core::screen {} {
     clear
     set ::licenses::find ""
@@ -90,6 +92,11 @@ proc core::screen {} {
             follow - courseup { if {$args eq ""} { return [set ::core::$verb] } }
             place { {*}[lindex $args end] ok $::core::at }
             pin { dict set ::core::pins [lindex $args 0] [list 640 300] }
+            pan {
+                # With a "late" the chart moves with the next picture.
+                if {[info exists ::core::late]} { lappend ::core::late {*}$args; return }
+                Pan {*}$args
+            }
             unpin { dict unset ::core::pins [lindex $args 0] }
             water { {*}[lindex $args end] ok $::core::water }
         }

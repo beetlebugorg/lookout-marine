@@ -212,23 +212,28 @@ test motion.pull-2 {the screen lays out its parts, and the page stays with the f
 } -cleanup { set ::motion::grip {}; rest } -result {50 0}
 
 # The square of the ring and that of the report, in each picture of SCRIPT for MS
-# milliseconds. The chart of the test does not move, so the pans count.
+# milliseconds. The chart moves one picture after the core got the word.
 proc touches {ms script} {
     uplevel #0 $script
     for {set t 0} {$t < $ms} {incr t 16} {
+        set moves $::core::late
+        set ::core::late {}
         wait 12
         if {![winfo exists .report]} continue
         lassign $::place x y
-        foreach call [core::calls {chart pan *}] { set x [expr {$x + [lindex $call 2]}]; set y [expr {$y + [lindex $call 3]}] }
+        # The test has the pin at 640 300 at first.
+        if {[dict exists $::core::pins report]} { lassign [dict get $::core::pins report] px py; set x [expr {$x + $px - 640}]; set y [expr {$y + $py - 300}] }
         set l [winfo x .report]; set t0 [winfo y .report]
         set r [expr {$l + [winfo width .report]}]; set b [expr {$t0 + [winfo height .report]}]
         incr ::pictures
         lappend ::highs [winfo height .report]
-        if {$x + 28 > $l && $x - 28 < $r && $y + 28 > $t0 && $y - 28 < $b} { lappend ::hits "[winfo height .report]: $x $y" }
+        if {$x + 34 > $l && $x - 34 < $r && $y + 34 > $t0 && $y - 34 < $b} { lappend ::hits "[winfo height .report]: $x $y" }
+        foreach {dx dy} $moves { core::Pan $dx $dy }
+        if {$moves ne ""} screen::Follow
     }
 }
 
-test motion.report-2 {the report never lies on the place that it tells about, in no picture of its way, with a pull, and on the way back} -body {
+test motion.report-2 {the report never touches the ring, in no picture of its way, with a pull, and on the way back} -body {
     set out {}
     foreach size {390x720 800x480 1024x600 844x390} {
         foreach rows {1 20} {
@@ -240,6 +245,7 @@ test motion.report-2 {the report never lies on the place that it tells about, in
             wait 400
             set ::place [hud::Middle]
             set ::hits {}; set ::highs {}; set ::pictures 0
+            set ::core::late {}
             touches 420 aim::open
             set grown $::highs
             touches 60 { motion::Grip .report 100; motion::Pull .report 180 pick::stretch }
@@ -253,7 +259,7 @@ test motion.report-2 {the report never lies on the place that it tells about, in
         }
     }
     set out
-} -cleanup { rest; set ::motion::way soft } -result [concat {*}[lrepeat 8 {{} 1 1 0 0}]]
+} -cleanup { unset -nocomplain ::core::late; rest; set ::motion::way soft } -result [concat {*}[lrepeat 8 {{} 1 1 0 0}]]
 
 test motion.report-4 {the ring stays until the report is the line again, and the line and the numbers of the cross never change} -body {
     moving phone follow off objects [list [dict create title "Buoy 5" class BOYLAT subtitle Light rows [lrepeat 20 {label Shape value pillar depth 0 file ""}] notes {} empty "" footnote ""]]

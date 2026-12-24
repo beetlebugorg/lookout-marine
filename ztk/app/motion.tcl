@@ -490,7 +490,6 @@ proc motion::Edge {w} {
         set first [dict getdef $starts $w {120 40}]
         set p [Part $w]
         lassign [lmap a $first b [list [dict get $at -width] [dict get $at -height]] { expr {max(1, round($a + ($b - $a) * $p))} }] wide high
-        place $w -width $wide -height $high
         pick::arrow $p
         screen::Carry $wide $high
         dict set cards $w last [place info $w]
@@ -574,8 +573,7 @@ proc motion::Pull {w y {stretch ""}} {
     if {$now - $t > 80} { set grip [list $y0 $top $now $y] }
     if {[dict get $came $w] eq "line"} {
         set high [expr {max(40, min([{*}$stretch most], $top + $y - $y0))}]
-        place $w -height $high
-        screen::Carry [winfo width $w] $high
+        screen::Carry [dict get [place info $w] -width] $high
         return
     }
     place $w -y [expr {$top + max(0, $y - $y0)}]
@@ -629,8 +627,7 @@ proc motion::Stretch {w from to since long} {
     if {![here $w]} return
     set left [expr {[less] ? 0 : max(0, 1 - ([Now] - $since) / double($long))}]
     set high [expr {round($to + ($from - $to) * $left ** 3)}]
-    place $w -height $high
-    screen::Carry [winfo width $w] $high
+    screen::Carry [dict get [place info $w] -width] $high
     if {$left == 0} { set back ""; screen::layout; return }
     set back [after 12 [list motion::Stretch $w $from $to $since $long]]
 }
