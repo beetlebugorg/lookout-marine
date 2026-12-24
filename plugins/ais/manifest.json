@@ -30,7 +30,7 @@
         "fields": [
           {"key": "cpa_limit", "label": "Closest approach (CPA)", "desc": "Alarm when a vessel will pass closer than this.", "kind": "number", "unit": "m", "min": 93, "max": 9260, "default": 926},
           {"key": "tcpa_limit", "label": "Time to closest approach (TCPA)", "desc": "Alarm only when that pass is this soon or sooner.", "kind": "number", "unit": "min", "min": 1, "max": 60, "default": 10},
-          {"key": "cpa_alarm", "label": "Collision alarm", "desc": "Sound the alarm and colour the vessel red. Off silences both.", "kind": "toggle", "default": true}
+          {"key": "cpa_alarm", "label": "Collision alarm", "desc": "Sound the alarm and color the vessel red. Off silences both.", "kind": "toggle", "default": true}
         ]
       },
       {

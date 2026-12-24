@@ -78,7 +78,7 @@ proc hud::zoom {w} {
     frame $w
     ztk::class $w add round
     foreach {id icon name steps} {in plus "Zoom in" 1 out minus "Zoom out" -1} {
-        button $w.$id -image icon-$icon -width 44 -height 44 -command [list ::lookout::chart zoom $steps]
+        button $w.$id -image icon-$icon -width 42 -height 44 -command [list ::lookout::chart zoom $steps]
         ztk::class $w.$id add half
         ztk::accessible $w.$id -name $name
     }

@@ -20,7 +20,7 @@ namespace eval goto {
 
 proc goto::place {} {
     Make position "Go to" Position "Close Go to"
-    grid [button .goto.go -text Go -command goto::Go] -row 3 -column 0 -columnspan 6 -sticky ew -padx 18 -pady {12 18}
+    grid [button .goto.go -text Go -command goto::Go] -row 3 -column 0 -columnspan 6 -sticky ew -padx 20 -pady {12 18}
     ztk::class .goto.go add main
     Show
 }
@@ -28,19 +28,21 @@ proc goto::place {} {
 proc goto::scale {} {
     variable scales
     Make scale "Scale of the chart" Scale "Close the scale"
+    # Three in the first line, and two in the second one
+    frame .goto.scales
+    ztk::class .goto.scales add clear
+    grid .goto.scales -row 3 -column 0 -columnspan 6 -sticky ew -padx 16
+    grid columnconfigure .goto.scales {0 1 2 3 4 5} -weight 1 -uniform sixth
     set i 0
     foreach {name n} $scales {
-        # Three in the first line, and two in the second one
-        button .goto.b$n -text "$name\n[::lookout::format scale $n]" -command [list goto::To $n]
-        ztk::class .goto.b$n add press
-        ztk::accessible .goto.b$n -name "$name, [::lookout::format scale $n]"
+        set b [button .goto.scales.b$n -width 1 -text "$name\n[::lookout::format scale $n]" -command [list goto::To $n]]
+        ztk::class $b add press two
+        ztk::accessible $b -name "$name, [::lookout::format scale $n]"
         set wide [expr {$i < 3 ? 2 : 3}]
-        set column [expr {$i < 3 ? $i * 2 : ($i - 3) * 3}]
-        grid .goto.b$n -row [expr {3 + $i / 3}] -column $column -columnspan $wide -sticky ew \
-            -padx [list [expr {$column ? 4 : 18}] [expr {$column + $wide == 6 ? 18 : 4}]] -pady 4
+        grid $b -row [expr {$i / 3}] -column [expr {$i % 3 * $wide}] -columnspan $wide -sticky ew -padx 4 -pady 4
         incr i
     }
-    grid [button .goto.go -text Show -command goto::Go] -row 5 -column 0 -columnspan 6 -sticky ew -padx 18 -pady {8 18}
+    grid [button .goto.go -text Show -command goto::Go] -row 5 -column 0 -columnspan 6 -sticky ew -padx 20 -pady {8 18}
     ztk::class .goto.go add main
     Show
 }
@@ -50,7 +52,7 @@ proc goto::name {id name} {
     variable marker $id
     Make name "Name of the marker" Name "Close the name"
     set text $name
-    grid [button .goto.go -text Save -command goto::Go] -row 3 -column 0 -columnspan 6 -sticky ew -padx 18 -pady {12 18}
+    grid [button .goto.go -text Save -command goto::Go] -row 3 -column 0 -columnspan 6 -sticky ew -padx 20 -pady {12 18}
     ztk::class .goto.go add main
     Show
     # The first letter that a person writes replaces the old name.
@@ -82,10 +84,10 @@ proc goto::Make {what title field shut} {
     ztk::keyboard field $w.text -inputtype [expr {$what eq "scale" ? "number" : "text"}]
     label $w.sub -justify left -anchor w
     foreach {part class} {title title text field sub sub} { ztk::class $w.$part add $class }
-    grid $w.title -row 0 -column 0 -columnspan 5 -sticky w -padx 18 -pady {16 10}
-    grid $w.close -row 0 -column 5 -sticky ne -padx 8 -pady {8 0}
-    grid $w.text -row 1 -column 0 -columnspan 6 -sticky ew -padx 18
-    grid $w.sub -row 2 -column 0 -columnspan 6 -sticky w -padx 18 -pady {8 4}
+    grid $w.title -row 0 -column 0 -columnspan 5 -sticky w -padx 20 -pady {16 10}
+    grid $w.close -row 0 -column 5 -sticky ne -padx {0 1} -pady {8 0}
+    grid $w.text -row 1 -column 0 -columnspan 6 -sticky ew -padx 20
+    grid $w.sub -row 2 -column 0 -columnspan 6 -sticky w -padx 20 -pady {8 4}
     grid columnconfigure $w {0 1 2 3 4 5} -weight 1 -uniform sixth
     bind $w.text <Return> goto::Go
     bind $w.text <KP_Enter> goto::Go
@@ -118,7 +120,7 @@ proc goto::Read {} {
     }
     set got [expr {[string trim $text] eq "" ? "" : [::lookout::parse $kind $text]}]
     if {$kind eq "position"} {
-        set line "Such as 38 58.3 N 76 27.7 W, or 38.9717, -76.4617"
+        set line "Such as 38 58.3 N 76 27.7 W\nor 38.9717, -76.4617"
         if {$got ne ""} {
             set line [::lookout::format position {*}$got]
             set boat [::lookout::boat position]

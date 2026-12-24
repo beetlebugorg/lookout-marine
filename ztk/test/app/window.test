@@ -322,6 +322,88 @@ test window.full-screen-3 {a new size that comes in the middle of a layout moves
     set out
 } -result {12 12 12}
 
+# How far the last sign, box, or word of W ends from the right edge of the page
+proc right {w} { expr {[winfo rootx .page] + [winfo width .page] - [winfo rootx $w] - [winfo width $w]} }
+
+test window.grid-1 {on each page, words begin at one margin, and controls end at the same one} -body {
+    set out {}
+    foreach size {320x568 390x844 844x390 1024x768} {
+        screen_on phone
+        wm geometry . $size
+        foreach page {Settings More Display Depths Text Charts "Boat data" Vessels Alarms Plugins Advanced} {
+            page::open $page
+            drive::Settle
+            # The button has space around its sign, so it ends nearer to the edge.
+            if {[right .page.top.close] != 2} { lappend out "$size $page close" }
+            if {[winfo rootx .page.top.title] - [winfo rootx .page] != 21 && [winfo manager .page.top.back] eq ""} { lappend out "$size $page title" }
+            foreach w [winfo children .page.view.rows] {
+                foreach part {name sub text} {
+                    if {[winfo exists $w.$part] && [winfo ismapped $w.$part] && [winfo rootx $w.$part] - [winfo rootx $w] != 20} { lappend out "$size $page $w.$part" }
+                }
+                if {[winfo exists $w.c] && [winfo ismapped $w.c]} {
+                    set end [expr {[winfo rootx $w] + [winfo width $w] - [winfo rootx $w.c] - [winfo width $w.c]}]
+                    if {$end ni {12 20}} { lappend out "$size $page $w.c $end" }
+                }
+            }
+        }
+        page::close
+    }
+    set out
+} -result {}
+
+test window.grid-2 {no name on a page is broken in the middle of a word, also on the smallest phone} -constraints !mac -body {
+    set out {}
+    foreach size {320x568 360x640} {
+        screen_on phone
+        wm geometry . $size
+        foreach page {Settings More Display Depths Text Charts "Boat data" Vessels Alarms Plugins Advanced} {
+            page::open $page
+            drive::Settle
+            foreach w [winfo children .page.view.rows] {
+                if {![winfo exists $w.name] || ![winfo ismapped $w.name]} continue
+                foreach word [split [$w.name cget -text]] {
+                    if {[font measure [$w.name cget -font] $word] > [$w.name cget -wraplength]} { lappend out "$size $page $word" }
+                }
+            }
+        }
+        page::close
+    }
+    set out
+} -result {}
+
+test window.grid-3 {each section of the settings can be reached on a low window} -body {
+    set out {}
+    foreach size {844x390 800x480 720x400 1024x600 1024x768} {
+        screen_on computer
+        wm geometry . $size
+        page::open Settings
+        drive::Settle
+        # A person scrolls to it, when it is not beside the page.
+        if {[winfo manager .page.side] eq ""} { ztk::inject . wheel 200 200 -1200; set role {-role button} } else { set role {} }
+        drive::Settle
+        drive::click About {*}$role
+        drive::Settle
+        lappend out [drive::sees "Chart engine"]
+        page::close
+    }
+    set out
+} -result {1 1 1 1 1}
+
+test window.grid-4 {on a phone, the columns of the numbers and of the buttons are equal, and the report is as high as its rows} -body {
+    screen_on phone objects [list $::buoy]
+    wm geometry . 390x844
+    drive::Settle
+    set out {}
+    foreach list {{speed course depth} {charts source night settings more}} parent {.bar.numbers .bar.buttons} {
+        set x [lmap n $list { winfo rootx $parent.$n }]
+        set steps [lmap a [lrange $x 0 end-1] b [lrange $x 1 end] { expr {$b - $a} }]
+        lappend out [expr {[tcl::mathfunc::max {*}$steps] - [tcl::mathfunc::min {*}$steps] <= 1}]
+    }
+    pick::ask 200 200
+    drive::Settle
+    lappend out [.report.rows yview] [expr {[winfo width .zoom] == [winfo width .compass]}]
+} -result {1 1 {0.0 1.0} 1}
+
 test window.more-2 {the buttons of the bar are for a finger, and no word is cut, also with no menu} -constraints !mac -body {
     set out {}
     foreach menu {1 0} {
@@ -448,6 +530,86 @@ test window.licenses-6 {a long license is in pieces, and no word is lost} -body 
     list [llength $pieces] [expr {[join $pieces \n\n] eq $text}]
 } -result {5 1}
 
+proc layers {args} { lmap {name here active} $args { dict create name $name here $here shown $active active $active } }
+
+test window.picture-1 {the label names the picture that covers the view, and says when it is off or alone} -body {
+    screen_on computer
+    drive::Settle
+    set out [list [winfo ismapped .picture] [commands::can alone]]
+    foreach {pictures alone} [list [layers Bing 1 0 Esri 1 1] 0 [layers Bing 1 0 Esri 1 1] 1 [layers Bing.kap 1 0 Esri 1 0] 0 [layers Bing 0 1] 0] {
+        set ::core::layers $pictures
+        set ::core::alone $alone
+        core::tell Raster
+        drive::Settle
+        lappend out [winfo ismapped .picture] [.picture cget -text]
+    }
+    set out
+} -result {0 0 1 Esri 1 {Esri · chart hidden} 1 {Bing · off} 0 {}}
+
+test window.picture-2 {its menu has each picture of this view, and the next one is the one that a person chose} -constraints !mac -body {
+    screen_on computer layers [layers Far 0 1 Bing 1 0 Esri 1 1]
+    core::tell Raster
+    hud::PictureMenu
+    set m .picture.m
+    set out [list $::hud::chosen]
+    for {set i 0} {$i <= [$m index end]} {incr i} { if {[$m type $i] ne "separator"} { lappend out [$m entrycget $i -label] } }
+    foreach label {Bing "No picture" "Only the picture"} { $m invoke $label }
+    commands::run picture
+    concat $out [core::calls {raster [sn]*}] [core::calls {raster hidechart ?*}]
+} -cleanup { destroy .picture.m } -result {2 Bing Esri {No picture} {Only the picture} {Add a file…} {raster select 1} {raster select -1} {raster next} {raster hidechart 1}}
+
+test window.picture-3 {with no chart a new picture comes into view, and with one the place stays} -body {
+    screen_on computer
+    drive::Settle
+    ready::open
+    set out {}
+    set set {{path /p/Bing.mbtiles name Bing on 1 read 1 charts 0 pictures 1 unprepared 0 refused 0 size 10}}
+    foreach {remembered charts} {0 {} 1 {} 1 /a.pmtiles} {
+        set ::core::calls {}
+        set ::core::sets $set
+        set ::core::remembered $remembered
+        set ::core::charts $charts
+        foreach state {working done} { dict set ::core::progress state $state; dict set ::core::progress path /p/Bing.mbtiles; core::tell Library }
+        lappend out [core::calls {chart fit*}] [core::calls {chart open*}]
+    }
+    # A set of charts that is made again is drawn again.
+    set ::core::calls {}
+    lset ::core::sets 0 [dict replace [lindex $::core::sets 0] charts 1]
+    foreach state {working done} { dict set ::core::progress state $state; core::tell Library }
+    lappend out [core::calls {chart fit*}] [core::calls {chart open*}]
+    # The next start goes to the last place, which the core knows.
+    set ::core::calls {}
+    set ::core::charts {}
+    ready::open
+    lappend out [core::calls {chart fit*}]
+} -result {{{chart fit}} {} {{chart fit}} {} {} {} {} {{chart open /a.pmtiles}} {}}
+
+test window.picture-4 {a long name of a picture never goes under the bar} -body {
+    screen_on computer layers [layers "Annapolis from above" 1 1]
+    lmap {size alone} {1280x800 0 1280x800 1 1000x700 1 844x390 1 390x844 1} {
+        wm geometry . $size
+        set ::core::alone $alone
+        core::tell Raster
+        drive::Settle
+        expr {[winfo rootx .picture] + [winfo width .picture] <= [winfo rootx .bar] || [winfo rooty .picture] + [winfo height .picture] <= [winfo rooty .bar]}
+    }
+} -result {1 1 1 1 1}
+
+test window.picture-5 {the label is in the line of the scale when that is above the bar, a long one is above it, and the credit is above both} -body {
+    set out {}
+    foreach {size name} {390x844 Esri 390x844 "NOAA Mid Atlantic" 320x568 Esri 844x390 Esri 1280x800 Esri 1700x900 Esri} {
+        screen_on computer layers [layers $name 1 1] online {active https://a.example/style.json credit "© OpenStreetMap contributors"}
+        wm geometry . $size
+        core::tell Raster
+        core::tell Online
+        drive::Settle
+        foreach part {scale picture credit zoom} { lassign [list [winfo rootx .$part] [winfo rooty .$part] [winfo width .$part] [winfo height .$part]] at($part,x) at($part,y) at($part,w) at($part,h) }
+        lappend out [list [expr {$at(picture,y) == $at(scale,y) && $at(picture,h) == $at(scale,h) ? "beside" : $at(picture,x) == $at(scale,x) && $at(picture,y) + $at(picture,h) < $at(scale,y) ? "above" : "?"}] \
+            [expr {$at(picture,x) + $at(picture,w) < $at(zoom,x) || $at(picture,y) + $at(picture,h) < $at(zoom,y)}] [winfo ismapped .credit] [expr {$at(credit,y) + $at(credit,h) < min($at(scale,y), $at(picture,y))}]]
+    }
+    set out
+} -result {{beside 1 1 1} {above 1 1 1} {above 1 1 1} {beside 1 1 1} {beside 1 1 1} {above 1 1 1}}
+
 # The parts that are not all in the window
 proc outside {} {
     set out {}
@@ -460,7 +622,7 @@ proc outside {} {
 
 test window.rotate-1 {after a turn of the device no part is off the screen, and an open one stays} -body {
     lmap open {{} {page::open Settings} {pick::ask 100 100} goto::place} {
-        screen_on phone objects [list $::buoy]
+        screen_on phone objects [list $::buoy] layers [layers "NOAA Mid Atlantic" 1 1]
         eval $open
         drive::Settle
         set had [lmap w {.page .report .goto} { winfo exists $w }]

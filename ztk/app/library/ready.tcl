@@ -116,7 +116,7 @@ proc ready::Read {} {
                 set late 1
                 if {$state eq "done" && $had ne ""} { set ::ready::turned 1 }
             } else {
-                All $new
+                if {$new eq "" && [Only [dict get $p path]]} { Pictures 1 } else { All $new }
                 page::refresh
                 return
             }
@@ -135,6 +135,10 @@ proc ready::Read {} {
             All
             # The core goes to the last place by itself.
             if {[::lookout::chart remembered]} { set ::chart::fitting 0 }
+        } else {
+            set opening 0
+            start::charts
+            Pictures
         }
     } elseif {$::ready::turned} {
         set ::ready::turned 0
@@ -152,6 +156,22 @@ proc ready::All {{new {}}} {
     chart::Show [list {*}$::chart::loose {*}$charts] $new
 }
 
+# 1 when the set at PATH has pictures and no charts
+proc ready::Only {path} {
+    foreach s [::lookout::library list] { if {[dict get $s path] eq $path} { return [expr {[dict get $s pictures] && ![dict get $s charts]}] } }
+    return 0
+}
+
+# A picture lies under the chart that is open, and the place stays. With no
+# chart at all the pictures say where to look, for a NEW one or at a first start.
+proc ready::Pictures {{new 0}} {
+    set all 0
+    foreach s [::lookout::library list] { if {[dict get $s on]} { incr all [dict get $s pictures] } }
+    if {!$all || [::lookout::library charts] ne "" || $::chart::loose ne ""} return
+    start::charts
+    if {$new || ![::lookout::chart remembered]} { ::lookout::chart fit }
+}
+
 proc ready::Show {p} {
     variable changed
     set w .ready
@@ -161,18 +181,18 @@ proc ready::Show {p} {
         ztk::class $w add card small
         label $w.title -text "Getting the chart ready"
         label $w.name -justify left
-        frame $w.bar -width 300 -height 8
+        frame $w.bar -width 240 -height 8
         frame $w.bar.done
         ztk::class $w.bar.done add done
         ztk::accessible $w.bar -role progressbar -name "Getting the chart ready"
         label $w.now -justify left
         button $w.stop -text Stop
         foreach {part class} {title title name sub bar track now now stop press} { ztk::class $w.$part add $class }
-        grid $w.title -columnspan 2 -sticky w -padx 18 -pady {14 0}
-        grid $w.name -columnspan 2 -sticky w -padx 18 -pady {2 0}
-        grid $w.bar -columnspan 2 -sticky ew -padx 18 -pady {12 0}
-        grid $w.now $w.stop -sticky w -padx {18 0} -pady {8 12}
-        grid configure $w.stop -sticky e -padx 14
+        grid $w.title -columnspan 2 -sticky w -padx 20 -pady {14 0}
+        grid $w.name -columnspan 2 -sticky w -padx 20 -pady {2 0}
+        grid $w.bar -columnspan 2 -sticky ew -padx 20 -pady {12 0}
+        grid $w.now $w.stop -sticky w -padx {20 0} -pady {8 14}
+        grid configure $w.stop -sticky e -padx {12 20}
         grid columnconfigure $w 0 -weight 1
         $w.stop configure -width 7
     }

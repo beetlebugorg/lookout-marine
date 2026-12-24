@@ -24,7 +24,7 @@ namespace eval chart {
 }
 
 proc chart::choose {} {
-    set files [tk_getOpenFile -title "Open a chart" -multiple 1 -filetypes {{"Charts" {.000 .zip .pmtiles .kap}} {"All files" *}}]
+    set files [tk_getOpenFile -title "Open a chart" -multiple 1 -filetypes {{"Charts" {.000 .zip .pmtiles .kap .mbtiles}} {"All files" *}}]
     Add $files
 }
 

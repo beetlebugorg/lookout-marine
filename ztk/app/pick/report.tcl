@@ -97,6 +97,7 @@ proc pick::Thing {value} {
 # Writes only the lines with a new value, so a person who reads further down
 # stays there. It gives 0 when the card has other lines now.
 proc pick::Renew {old new} {
+    variable column
     variable card
     set lines {}
     set n 0
@@ -104,12 +105,14 @@ proc pick::Renew {old new} {
         if {$a eq "" || $b eq "" || [dict get $a label] ne [dict get $b label]} { return 0 }
         lassign [list [dict get $a value] [dict get $b value]] was is
         if {[string first \n "[dict get $a label]$was$is"] >= 0} { return 0 }
-        incr n 2
-        if {$was ne $is} { lappend lines $n $is }
+        set beside [Beside $column $is]
+        if {$beside != [Beside $column $was]} { return 0 }
+        incr n [expr {$beside ? 1 : 2}]
+        if {$was ne $is} { lappend lines $n.[expr {$beside ? [string length [dict get $a label]] + 1 : 0}] $n.end $is }
     }
     $card.title configure -text [dict get $new title]
     $card.rows configure -state normal
-    foreach {n text} $lines { $card.rows replace $n.0 $n.end $text value }
+    foreach {from to text} $lines { $card.rows replace $from $to $text value }
     $card.rows configure -state disabled
     return 1
 }
@@ -187,6 +190,7 @@ proc pick::Show {list lon lat} {
 
 proc pick::Make {} {
     variable card
+    variable form 0
     frame $card
     ztk::class $card add card
     label $card.title -anchor w -justify left
@@ -197,8 +201,13 @@ proc pick::Make {} {
     ztk::accessible $card.close -name "Close the report"
     # A ring around the object. The fingers go through it.
     frame .mark
+    # Two frames, and not the outline of one: an outline lies on the panels too.
     ztk::class .mark add mark
+    frame .mark.ring
+    ztk::class .mark.ring add ring
+    place .mark.ring -relwidth 1 -relheight 1
     chart::over .mark
+    chart::over .mark.ring
     text $card.rows -wrap word -state disabled -highlightthickness 0 -borderwidth 0 -padx 0 -pady 0 -cursor "" -yscrollcommand [list pick::Scrolled $card.bar] -width 10 -height 4
     ztk::class $card.rows add report
     ztk::accessible $card.rows -name "What the chart says"
@@ -206,8 +215,8 @@ proc pick::Make {} {
     button $card.next -image icon-list -compound left -command pick::Next
     button $card.copy -image icon-copy -compound left -text Copy -command pick::Copy
     foreach b {next copy} { ztk::class $card.$b add press }
-    grid $card.title -row 0 -column 0 -sticky w -padx {20 0} -pady {14 0}
-    grid $card.close -row 0 -column 1 -columnspan 2 -sticky ne -padx {4 8} -pady {8 0}
+    grid $card.title -row 0 -column 0 -sticky w -padx {20 0} -pady {8 0}
+    grid $card.close -row 0 -column 1 -columnspan 2 -sticky ne -padx {4 1} -pady {8 0}
     grid $card.sub -row 1 -column 0 -columnspan 3 -sticky w -padx 20 -pady {0 8}
     grid $card.rows -row 2 -column 0 -columnspan 2 -sticky nsew -padx {20 8}
     grid columnconfigure $card 0 -weight 1
@@ -215,7 +224,7 @@ proc pick::Make {} {
     frame $card.buttons
     ztk::class $card.buttons add clear
     grid $card.buttons -row 3 -column 0 -columnspan 3 -sticky ew -padx 20 -pady {10 16}
-    grid columnconfigure $card.buttons {0 1} -weight 1 -uniform half
+    grid columnconfigure $card.buttons {0 1} -weight 1
     grid propagate $card 0
 }
 
@@ -242,26 +251,87 @@ proc pick::Fill {} {
     set t $card.rows
     $t configure -state normal
     $t delete 1.0 end
+    variable column [Column [dict get $known rows]]
     foreach {part text} [Text $known] {
-        if {[$t index end-1c] ne "1.0"} { $t insert end \n }
+        if {[$t index end-1c] ne "1.0"} { $t insert end [expr {$part eq "value" && [Beside $column $text] ? "\t" : "\n"}] value }
         $t insert end $text $part
     }
     if {[dict get $known source] ne ""} { Source $t [dict get $known source] }
     $t configure -state disabled
     $t tag configure label -font {Inter -14} -spacing1 8
     $t tag configure value -font {Inter -16 bold}
+    $t configure -tabs [expr {$column ? $column : ""}]
     $t tag configure note -font {Inter -16} -spacing1 8
     $t tag configure raw -font {Inter -14}
     # An open fold begins at the top, so a person sees its data at once.
     $t yview [expr {$fold ? "data" : "1.0"}]
     set more [expr {[llength $things] - 1}]
     $card.next configure -text "$more more here"
-    if {$more} {
+    Buttons
+}
+
+# The place of the values, or 0 when they stand below their labels
+proc pick::Column {rows} {
+    set all 0
+    foreach r $rows { set all [expr {max($all, [font measure {Inter -14} [dict get $r label]] + 14)}] }
+    expr {$all <= 165 ? $all : 0}
+}
+
+# 1 when a value has room beside its label. A longer one stands below it, in the
+# full width.
+proc pick::Beside {column value} {
+    variable form
+    set room [expr {($form ? 520 - 168 : $::screen::wide ? 370 : min(370, [winfo width .] - 24)) - 44 - $column}]
+    expr {$column && [string first \n $value] < 0 && [font measure {Inter -16 bold} $value] <= $room}
+}
+
+# The height that all of the report needs in the width W
+proc pick::need {w} {
+    variable card
+    # High enough for now, so each part has its place and its width. The count
+    # does not have the space of 8 above the first line.
+    place $card -width $w -height 420
+    update idletasks
+    expr {420 - [winfo height $card.rows] + [$card.rows count -update -ypixels 1.0 end] + 8}
+}
+
+# The buttons stand below the rows, or, with ASIDE, beside them. A low window
+# has the width for it, and the rows need the height.
+proc pick::form {aside} {
+    variable card
+    variable form
+    if {$form == $aside} return
+    set form $aside
+    if {$aside} {
+        grid $card.buttons -row 2 -column 3 -columnspan 1 -sticky sew -padx {8 20} -pady {0 16}
+        grid configure $card.close -columnspan 3
+        grid configure $card.sub -columnspan 4
+        grid configure $card.rows -pady {0 16}
+        grid columnconfigure $card.buttons 0 -minsize 140
+    } else {
+        grid $card.buttons -row 3 -column 0 -columnspan 3 -sticky ew -padx 20 -pady {10 16}
+        grid configure $card.close -columnspan 2
+        grid configure $card.sub -columnspan 3
+        grid configure $card.rows -pady 0
+        grid columnconfigure $card.buttons 0 -minsize 0
+    }
+    # The rows have another width now.
+    Fill
+}
+
+proc pick::Buttons {} {
+    variable card
+    variable form
+    variable things
+    grid forget $card.next $card.copy
+    if {[llength $things] < 2} {
+        grid $card.copy -in $card.buttons -row 0 -column 0 -columnspan 2 -sticky ew
+    } elseif {$form} {
+        grid $card.next -in $card.buttons -row 0 -column 0 -columnspan 2 -sticky ew -pady {0 8}
+        grid $card.copy -in $card.buttons -row 1 -column 0 -columnspan 2 -sticky ew
+    } else {
         grid $card.next -in $card.buttons -row 0 -column 0 -sticky ew -padx {0 6}
         grid $card.copy -in $card.buttons -row 0 -column 1 -sticky ew -padx {6 0}
-    } else {
-        grid forget $card.next
-        grid $card.copy -in $card.buttons -row 0 -column 0 -columnspan 2 -sticky ew
     }
     raise $card.next
     raise $card.copy

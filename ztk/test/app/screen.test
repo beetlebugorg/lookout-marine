@@ -209,7 +209,7 @@ test pick.open-2 {a vessel comes before the chart} -body {
     screen_on phone objects [list $::buoy] symbol {id 7 lon -76.4 lat 38.9 title "Thunder Bay" rows {{Speed "4.0 kn"} {Course 180°}}}
     tap 200 300
     list [drive::sees "Thunder Bay"] [.report.rows get 1.0 end-1c] [core::calls {pick at *}]
-} -result "1 {Speed\n4.0 kn\nCourse\n180°} {}"
+} -result "1 {Speed\t4.0 kn\nCourse\t180°} {}"
 
 # A vessel that the core tells at each question
 proc vessel {name args} { dict merge [list id org.beetlebug.ais/t1 lon -76.4 lat 38.9 title $name rows {{SOG "4.0 kn"} {Age "3 s"}}] $args }
@@ -223,13 +223,13 @@ test overlay.pin-1 {a click opens the card of a vessel, in the words of a sailor
     ztk::inject . press 1 900 500; ztk::inject . release 1 900 500
     wait 350
     lappend out [pick::shown] [core::calls {pick at *}]
-} -result "{Thunder Bay} {Speed\n4.0 kn\nLast report\n3 s ago} 0 {}"
+} -result "{Thunder Bay} {Speed\t4.0 kn\nLast report\t3 s ago} 0 {}"
 
 test overlay.pin-5 {how near a vessel comes stands first, and the number of one with no name stands there one time} -body {
     screen_on phone symbol [vessel "MMSI 367000001" rows {{MMSI 367000001} {SOG "8.0 kn"} {CPA "12 m"} {TCPA "3.6 min"}}]
     tap 200 300
     list [.report.title cget -text] [.report.rows get 1.0 end-1c]
-} -result "{MMSI 367000001} {Passes at\n12 m\nPasses in\n3.6 min\nSpeed\n8.0 kn}"
+} -result "{MMSI 367000001} {Passes at\t12 m\nPasses in\t3.6 min\nSpeed\t8.0 kn}"
 
 test overlay.hover-1 {the pointer rests on a vessel: its data shows, and it goes with the pointer, the vessel, or a click} -body {
     screen_on computer symbol [vessel ANNE]
@@ -284,7 +284,7 @@ test overlay.pin-2 {the card goes with the vessel, and has its newest values} -b
     set ::core::symbol [vessel ANNE lon -76.3 rows {{SOG "9.5 kn"}}]
     wait 1100
     list [lrange $::asked 0 1] [lindex [core::calls {chart pin *}] end] [.report.rows get 1.0 end-1c]
-} -result "{-id org.beetlebug.ais/t1} {chart pin report -76.3 38.9} {Speed\n9.5 kn}"
+} -result "{-id org.beetlebug.ais/t1} {chart pin report -76.3 38.9} {Speed\t9.5 kn}"
 
 test overlay.pin-3 {a vessel that is gone takes its card with it and says so, but one missed answer does not} -body {
     screen_on phone symbol [vessel ANNE]
@@ -302,14 +302,14 @@ test overlay.pin-3 {a vessel that is gone takes its card with it and says so, bu
 } -match glob -result {1 1 0 1 *}
 
 test overlay.pin-4 {a person who reads further down stays there, and a closed card asks nothing more} -body {
-    set rows [lmap i {1 2 3 4 5 6 7 8 9 10 11 12} { list "Row $i" $i }]
+    set rows [lmap i [lseq 1 30] { list "Row $i" $i }]
     screen_on phone symbol [vessel ANNE rows $rows]
     tap 200 300
     .report.rows yview moveto 0.4
     set before [.report.rows index @0,0]
     set ::core::symbol [vessel ANNE rows [lreplace $rows 0 0 {"Row 1" new}]]
     wait 1100
-    set out [list [expr {$before > 5 && [.report.rows index @0,0] == $before}] [string match "Row 1\nnew*" [.report.rows get 1.0 end]]]
+    set out [list [expr {$before > 5 && [.report.rows index @0,0] == $before}] [string match "Row 1\tnew*" [.report.rows get 1.0 end]]]
     drive::click "Close the report"
     set n [llength [core::calls {pick *}]]
     wait 1300
@@ -320,7 +320,7 @@ test pick.open-3 {text of a vessel is never a script} -body {
     screen_on phone symbol [string cat {id 7 lon -76.4 lat 38.9 title {[exit] $x "} rows {{{[exit]} {$y [exit]}}}}]
     tap 200 300
     list [.report.title cget -text] [.report.rows get 1.0 end-1c]
-} -result [list {[exit] $x "} "\[exit]\n\$y \[exit]"]
+} -result [list {[exit] $x "} "\[exit]\t\$y \[exit]"]
 
 test pick.open-4 {a place with nothing says so} -body {
     screen_on phone
@@ -416,7 +416,18 @@ test settings.open-4 {the arrows of all rows stand in one line, and a button end
         }
     }
     dict map {kind list} $ends { lsort -unique $list }
-} -cleanup { set ::chart::loose $::loose } -result {arrow {10 e} button {20 e}}
+} -cleanup { set ::chart::loose $::loose } -result {arrow {12 e} button {20 e}}
+
+test page.close-1 {a press beside an open page closes it and opens no report, and the next press opens one} -body {
+    screen_on phone objects [list $::buoy]
+    page::open More
+    drive::Settle
+    set out [winfo exists .page]
+    tap 200 100
+    lappend out [winfo exists .page] [pick::shown]
+    tap 200 100
+    lappend out [pick::shown]
+} -result {1 0 0 1}
 
 test pick.keys-1 {Escape closes the report} -body {
     screen_on computer objects [list $::buoy]
@@ -532,7 +543,7 @@ test pick.notes-1 {the notes of the chart stand before the rows} -body {
     screen_on phone objects [list $::buoy]
     tap 200 300
     lrange [split [.report.rows get 1.0 end-1c] \n] 0 1
-} -result {{Replaced by a nun buoy in ice.} Light}
+} -result [list "Replaced by a nun buoy in ice." "Light\tGreen, flashes each 4 s"]
 
 test pick.source-1 {the fold has each attribute, and it is closed at the start} -body {
     set raw {{label OBJNAM value "Buoy \[exit]" depth 0 file ""} {label RTPBCN value "" depth 0 file ""} {label SIGPER value 4 depth 1 file ""}}
@@ -582,7 +593,7 @@ test chart.goto-2 {a wrong text says so, and nothing moves} -body {
     lappend out [string match "This is not*" [.goto.sub cget -text]]
     drive::key Escape
     lappend out [winfo exists .goto]
-} -result {{This is not a position. Such as 38 58.3 N 76 27.7 W, or 38.9717, -76.4617} {} 0 0}
+} -result [list "This is not a position. Such as 38 58.3 N 76 27.7 W\nor 38.9717, -76.4617" {} 0 0]
 
 test chart.goto-4 {one panel at a time, and Escape closes it} -body {
     screen_on phone
@@ -812,21 +823,64 @@ test window.open-error-1 {a file that is no chart says why} -body {
 } -result {{charts.zip did not open: there is no chart in it.} {} 1 0}
 
 test chart.open-view-3 {the charts of this device open at the start, when the core read all sets} -body {
-    screen_on phone sets {{read 1} {read 0}} charts /d/a.pmtiles
+    screen_on phone sets {{on 1 read 1} {on 1 read 0}} charts /d/a.pmtiles
     ready::open
     start::show
     set out [list [llength [core::calls {chart open *}]]]
-    set ::core::sets {{read 1} {read 1}}
+    set ::core::sets {{on 1 read 1} {on 1 read 1}}
     core::tell Library
     core::tell Library
     lappend out [core::calls {chart open *}] [.start.look cget -text] [.start.early cget -text]
 } -result {1 {{chart open {}} {chart open /d/a.pmtiles}} {Show my charts} {Early build. Not for navigation.}}
 
+test start.charts-1 {with charts on this device, the way to them is the first and the main button, and no button moves when the core has read them} -body {
+    set out {}
+    foreach {sets charts} {{} {} {{on 1 read 0}} /d/a.pmtiles {{on 1 read 0}} {} {{on 0 read 0}} {}} {
+        screen_on phone sets $sets charts {}
+        ready::open
+        start::show
+        foreach step {0 1} {
+            if {$step} {
+                set ::core::charts $charts
+                set ::core::sets [lmap s $sets { dict replace $s read 1 }]
+                core::tell Library
+            }
+            update
+            set buttons [lmap w [pack slaves .start] { if {[winfo class $w] ne "Button"} continue; set w }]
+            lappend out [lmap w $buttons { list [winfo name $w] [expr {"main" in [ztk::class $w]}] }] [winfo name [tk_focusNext [lindex $buttons 0]]] [.start.look cget -text]
+        }
+    }
+    join $out \n
+} -result {{noaa 1} {open 0} {online 0} {look 0}
+open
+Look around first
+{noaa 1} {open 0} {online 0} {look 0}
+open
+Look around first
+{look 1} {noaa 0} {open 0} {online 0}
+noaa
+Show my charts
+{look 1} {noaa 0} {open 0} {online 0}
+noaa
+Show my charts
+{look 1} {noaa 0} {open 0} {online 0}
+noaa
+Show my charts
+{look 1} {noaa 0} {open 0} {online 0}
+noaa
+Look around first
+{noaa 1} {open 0} {online 0} {look 0}
+open
+Look around first
+{noaa 1} {open 0} {online 0} {look 0}
+open
+Look around first}
+
 test chart.open-view-1 {the app starts at the last place, and a chart that a person opens comes into view} -body {
     set out {}
     foreach was {0 1} {
         set chart::fitting 0
-        screen_on phone remembered $was charts {/c/A.pmtiles} sets {{read 1}}
+        screen_on phone remembered $was charts {/c/A.pmtiles} sets {{on 1 read 1}}
         ready::open
         core::tell Chart
         lappend out [llength [core::calls {chart fit*}]]

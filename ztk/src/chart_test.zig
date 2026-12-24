@@ -171,6 +171,7 @@ const Sets = struct {
         .close = close,
         .changed = changed,
         .all = all,
+        .files = allFiles,
         .to_prepare = toPrepare,
         .note_bake = note,
         .add = add,
@@ -225,6 +226,16 @@ const Sets = struct {
         x.files[0] = &x.file;
         n.* = x.set.to_prepare;
         return &x.files;
+    }
+    /// A set with "pictures" in its name has two pictures of one water.
+    fn allFiles(s: *c.Sets, _: [*:0]const u8, n: *usize) callconv(.c) c.List(c.File) {
+        const files = struct {
+            const two = [_]c.File{ .{ .path = "/p/Bing.mbtiles", .name = "Bing", .kind = .raster }, .{ .path = "/p/Esri.mbtiles", .name = "Esri", .kind = .raster } };
+            const list = [_]*const c.File{ &two[0], &two[1] };
+        };
+        const x = of(s);
+        n.* = if (std.mem.find(u8, &x.path, "pictures") != null and x.set.scanned != 0) 2 else 0;
+        return &files.list;
     }
     fn note(s: *c.Sets, _: [*:0]const u8, _: *const c.Bake) callconv(.c) c_int {
         of(s).noted += 1;
@@ -342,12 +353,23 @@ const Core = struct {
     mariner: c.Mariner = .{ .device_scale = 3, .rest = @splat(7) },
     /// The settings in the file
     stored: ?c.Mariner = null,
-    /// The reads that nobody freed.
+    /// The pictures: one file is one layer, and all lie over one water.
+    layers: [2]Layer = undefined,
+    layer_count: u32 = 0,
+    alone: c_int = 0,
+    /// The settings of the pictures in the file. They stay when the chart ends.
+    hidden: [2][8:0]u8 = undefined,
+    hidden_list: [2]c.Text = undefined,
+    hidden_count: usize = 0,
+    alone_saved: c_int = 0,
     mark: c.Marker = .{},
+    /// The reads that nobody freed.
     open_reads: i32 = 0,
     /// The draw of a frame waits while it is set.
     hold: std.atomic.Value(bool) = .init(false),
     drawing: std.atomic.Value(bool) = .init(false),
+
+    const Layer = struct { path: [32:0]u8, on: bool = true, shown: bool };
 
     fn of(h: *c.Handle) *Core {
         return @ptrCast(@alignCast(h));
@@ -464,6 +486,23 @@ const Core = struct {
         .config_set = configSet,
         .store_keys = storeKeys,
         .store_text = storeText,
+        .store_list = storeList,
+        .store_set_list = storeSetList,
+        .store_flag = storeFlag,
+        .store_set_flag = storeSetFlag,
+        .raster_add = layerAdd,
+        .raster_set_count = layerCount,
+        .raster_set_name = layerName,
+        .raster_set_name_for = nameOf,
+        .raster_set_in_view = layerHere,
+        .raster_active_index = layerActive,
+        .raster_select = layerSelect,
+        .raster_cycle = layerNext,
+        .raster_shown = layerShown,
+        .raster_set_shown = layerShow,
+        .raster_set_enabled = layerOn,
+        .chart_hidden = isAlone,
+        .set_chart_hidden = setAlone,
         .set_store = setStore,
         .store_set_text = storeSetText,
         .store_flush = storeFlush,
@@ -653,6 +692,81 @@ const Core = struct {
     }
     fn storeFlush(s: *c.Store) callconv(.c) void {
         of(@ptrCast(s)).flushed += 1;
+    }
+
+    fn storeList(s: *c.Store, _: [*:0]const u8, _: [*:0]const u8, n: *usize) callconv(.c) ?[*]const c.Text {
+        const x = of(@ptrCast(s));
+        for (&x.hidden, &x.hidden_list) |*t, *o| o.* = t;
+        n.* = x.hidden_count;
+        return &x.hidden_list;
+    }
+    fn storeSetList(s: *c.Store, _: [*:0]const u8, _: [*:0]const u8, items: [*]const [*:0]const u8, n: usize) callconv(.c) void {
+        const x = of(@ptrCast(s));
+        x.hidden_count = n;
+        for (items[0..n], x.hidden[0..n]) |t, *o| {
+            const text = std.mem.span(t);
+            @memcpy(o[0 .. text.len + 1], text[0 .. text.len + 1]);
+        }
+    }
+    fn storeFlag(s: *c.Store, _: [*:0]const u8, _: [*:0]const u8, _: c_int) callconv(.c) c_int {
+        return of(@ptrCast(s)).alone_saved;
+    }
+    fn storeSetFlag(s: *c.Store, _: [*:0]const u8, _: [*:0]const u8, on: c_int) callconv(.c) void {
+        of(@ptrCast(s)).alone_saved = on;
+    }
+
+    fn layerAdd(h: *c.Handle, path: [*:0]const u8) callconv(.c) c_int {
+        const x = of(h);
+        const p = std.mem.span(path);
+        const l = &x.layers[x.layer_count];
+        l.* = .{ .path = undefined, .shown = layerActive(h) < 0 };
+        @memcpy(l.path[0 .. p.len + 1], p[0 .. p.len + 1]);
+        x.layer_count += 1;
+        return 1;
+    }
+    fn layerCount(h: *c.Handle) callconv(.c) u32 {
+        return of(h).layer_count;
+    }
+    fn layerName(h: *c.Handle, i: u32, n: *usize) callconv(.c) ?[*]const u8 {
+        return nameOf(&of(h).layers[i].path, n);
+    }
+    fn nameOf(path: [*:0]const u8, n: *usize) callconv(.c) ?[*]const u8 {
+        const name = std.fs.path.stem(std.mem.span(path));
+        n.* = name.len;
+        return name.ptr;
+    }
+    fn layerHere(h: *c.Handle, i: u32) callconv(.c) c_int {
+        return @intFromBool(of(h).layers[i].on);
+    }
+    fn layerActive(h: *c.Handle) callconv(.c) i32 {
+        for (of(h).layers[0..of(h).layer_count], 0..) |l, i| if (l.shown) return @intCast(i);
+        return -1;
+    }
+    fn layerSelect(h: *c.Handle, i: i32) callconv(.c) void {
+        for (of(h).layers[0..of(h).layer_count], 0..) |*l, k| l.shown = k == i;
+    }
+    fn layerNext(h: *c.Handle) callconv(.c) void {
+        const i = layerActive(h) + 1;
+        layerSelect(h, if (i < of(h).layer_count) i else -1);
+    }
+    fn layerShown(h: *c.Handle, i: u32) callconv(.c) c_int {
+        return @intFromBool(of(h).layers[i].shown);
+    }
+    fn layerShow(h: *c.Handle, i: u32, on: c_int) callconv(.c) void {
+        if (on != 0) layerSelect(h, @intCast(i)) else of(h).layers[i].shown = false;
+    }
+    fn layerOn(h: *c.Handle, path: [*:0]const u8, on: c_int) callconv(.c) c_int {
+        for (of(h).layers[0..of(h).layer_count]) |*l| if (std.mem.orderZ(u8, &l.path, path) == .eq) {
+            l.on = on != 0;
+            if (on == 0) l.shown = false;
+        };
+        return 1;
+    }
+    fn isAlone(h: *c.Handle) callconv(.c) c_int {
+        return of(h).alone;
+    }
+    fn setAlone(h: *c.Handle, on: c_int) callconv(.c) void {
+        of(h).alone = on;
     }
 
     fn boatValue(h: *c.Handle, path: [*:0]const u8, v: ?*f64, age: ?*f64) callconv(.c) c_int {
@@ -1030,6 +1144,7 @@ const Rig = struct {
         try r.it.register("lookout::library", @import("areas/library.zig").run);
         try r.it.register("lookout::noaa", @import("areas/noaa.zig").run);
         try r.it.register("lookout::online", @import("areas/online.zig").run);
+        try r.it.register("lookout::raster", @import("areas/raster.zig").run);
         try r.it.register("lookout::plugin", @import("areas/plugin.zig").run);
         try r.it.register("lookout::table", @import("areas/table.zig").run);
         try r.it.register("lookout::mariner", @import("areas/mariner.zig").run);
@@ -1573,6 +1688,44 @@ test "a chart is made of a file, with progress" {
     try testing.expectEqual(1, sets.freed);
 }
 
+test "the pictures of the library come under the chart, and the choice of the person stays" {
+    var sets: Sets = .{};
+    var r: Rig = undefined;
+    r.library = .{ .root = "/none", .store = @ptrCast(&sets) };
+    try r.start();
+    defer r.deinit();
+    r.ch.store = @ptrCast(&r.core);
+    _ = try r.it.eval("proc names {} { lmap l [lookout::raster list] { list [dict get $l name] [dict get $l here] [dict get $l shown] [dict get $l active] } }");
+    _ = try r.it.eval("lookout::chart open /a.pmtiles; lookout::library add /a/pictures");
+    // The core chose the first one, and the chart did not open again.
+    try r.until("names", "{Bing 1 1 1} {Esri 1 0 0}");
+    try r.until("expr {\"LookoutRaster\" in $events}", "1");
+    _ = try r.it.eval("lookout::raster next");
+    try r.until("names", "{Bing 1 0 0} {Esri 1 1 1}");
+    _ = try r.it.eval("lookout::raster hidechart 1");
+    try r.until("lookout::raster hidechart", "1");
+    // A new chart has none of it, and the settings file has all.
+    r.core.alone = 0;
+    r.core.layer_count = 0;
+    _ = try r.it.eval("lookout::chart open /b.pmtiles");
+    try r.until("lindex [lookout::chart state] 0", "open");
+    try r.until("names", "{Bing 1 0 0} {Esri 1 1 1}");
+    try r.expect("lookout::raster hidechart", "1");
+    // A set that is off keeps the choice.
+    _ = try r.it.eval("lookout::library switch /a/pictures 0");
+    try r.until("names", "{Bing 0 0 0} {Esri 0 0 0}");
+    _ = try r.it.eval("lookout::library switch /a/pictures 1");
+    try r.until("names", "{Bing 1 0 0} {Esri 1 1 1}");
+    _ = try r.it.eval("lookout::raster select -1");
+    try r.until("names", "{Bing 1 0 0} {Esri 1 0 0}");
+    try testing.expectEqual(2, r.core.hidden_count);
+    // One that is removed forgets it.
+    _ = try r.it.eval("lookout::library remove /a/pictures");
+    try r.until("names", "{Bing 0 0 0} {Esri 0 0 0}");
+    try testing.expectEqual(0, r.core.hidden_count);
+    try r.expect("catch {lookout::raster select 2} e; set e", "no picture \"2\"");
+}
+
 test "a file with no chart leaves the list, and a stop ends the work" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
@@ -1823,6 +1976,7 @@ test "a choice that waits when the app closes is kept, and a move of the chart i
     var r: Rig = undefined;
     r.library = .{ .root = try std.fmt.bufPrintSentinel(&root, ".zig-cache/tmp/{s}", .{tmp.sub_path}, 0), .store = @ptrCast(&sets), .settings = Core.broken };
     try r.start();
+    r.ch.store = @ptrCast(&r.core);
     _ = try r.it.eval("lookout::chart open {a}");
     try r.until("lookout::chart state", "open");
     // The chart thread is busy until the app closes, as with a large library.
@@ -1852,7 +2006,7 @@ test "a choice that waits when the app closes is kept, and a move of the chart i
     {
         defer r.deinit();
         _ = try r.it.eval("lookout::mariner set safety-contour 7; lookout::library switch /p 0; lookout::noaa check never");
-        _ = try r.it.eval("lookout::plugin config signalk {limit 200} -command answer; lookout::plugin grant signalk ais.read off -command answer");
+        _ = try r.it.eval("lookout::plugin config signalk {limit 200} -command answer; lookout::plugin grant signalk ais.read off -command answer; lookout::raster hidechart 1");
         try r.ch.act(busy.move, {});
     }
     try testing.expectEqual(7, r.core.stored.?.safety_contour);
@@ -1862,6 +2016,7 @@ test "a choice that waits when the app closes is kept, and a move of the chart i
     try testing.expect(!busy.moved);
     try testing.expectEqual(1, r.core.configs);
     try testing.expectEqual(100, r.core.grants);
+    try testing.expectEqual(1, r.core.alone_saved);
 }
 
 test "a color of the chart, in the scheme of now and in another one" {

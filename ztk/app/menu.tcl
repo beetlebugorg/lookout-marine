@@ -75,6 +75,18 @@ proc menu::Chart {m} {
         set on($id) [commands::shows $id]
         $m add checkbutton -label [commands::text $id] -variable ::menu::on($id) {*}[Rest $id]
     }
+    if {[hud::pictures] ne ""} {
+        $m add separator
+        Items $m picture
+        Alone $m
+    }
+}
+
+# Where a picture is, it covers the chart.
+proc menu::Alone {m} {
+    variable on
+    set on(alone) [::lookout::raster hidechart]
+    $m add checkbutton -label [commands::text alone] -variable ::menu::on(alone) {*}[Rest alone]
 }
 
 proc menu::Items {m ids} {

@@ -48,6 +48,8 @@ pub const Library = struct {
     bins: u32 = 0,
     /// The count of the changes of the sets.
     changes: u32 = 0,
+    /// The sets changed, and the chart does not know their pictures yet.
+    moved: bool = false,
 
     const Gone = struct { path: [:0]u8, tries: u32 = 0 };
     /// Windows keeps a folder while the chart has a file of it open.
@@ -352,6 +354,25 @@ pub const Library = struct {
         l.bake = l.api.bake_start(path, ins.ptr, outs.ptr, counts[0], counts[1], counts[2], @intFromBool(archive)) orelse return error.Start;
     }
 
+    /// The files of the pictures that are ready, of each set that is on, or of
+    /// the set `path` alone.
+    pub fn pictures(l: *Library, a: Allocator, path: ?[]const u8) Allocator.Error![]const [:0]const u8 {
+        var out: std.ArrayList([:0]const u8) = .empty;
+        const s = l.sets orelse return out.items;
+        var n: usize = 0;
+        for (slice(c.Set, l.api.all(s, &n), n)) |x| {
+            const own = x.path orelse continue;
+            if (if (path) |p| !std.mem.eql(u8, p, std.mem.span(own)) else x.on == 0) continue;
+            var len: usize = 0;
+            for (slice(c.File, l.api.files(s, own, &len), len)) |f| {
+                const p = std.mem.span(f.path orelse continue);
+                // In a zip it has only a name, until it is out of it.
+                if (f.kind == .raster and std.fs.path.isAbsolute(p)) try out.append(a, try a.dupeSentinel(u8, p, 0));
+            }
+        }
+        return out.items;
+    }
+
     fn find(l: *Library, s: *c.Sets, path: []const u8) ?*const c.Set {
         var n: usize = 0;
         for (slice(c.Set, l.api.all(s, &n), n)) |x| if (std.mem.eql(u8, std.mem.span(x.path orelse continue), path)) return x;
@@ -399,6 +420,7 @@ pub const Library = struct {
     }
 
     fn publish(l: *Library) void {
+        l.moved = true;
         l.publishSets() catch return;
         l.answers.changed(.{ .LookoutLibrary = true });
     }

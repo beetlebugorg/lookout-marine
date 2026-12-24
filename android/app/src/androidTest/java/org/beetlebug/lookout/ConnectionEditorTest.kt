@@ -89,7 +89,7 @@ class ConnectionEditorTest {
                     desc = "Alarm when a vessel will pass closer than this."),
                 PluginFixture.toggle("cpa_alarm", "Collision alarm",
                     group = "Collision alarm", tab = "alarms", on = true,
-                    desc = "Sound the alarm and colour the vessel red."),
+                    desc = "Sound the alarm and color the vessel red."),
             ),
         ),
         PluginFixture.plugin(
