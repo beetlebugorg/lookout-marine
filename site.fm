@@ -28,6 +28,8 @@ assets {
 }
 pages {
     docs/docs/intro.md  ""  "Lookout Marine"
+    group {On the water}
+    docs/docs/on-the-water/a-night-at-anchor.md  on-the-water/a-night-at-anchor/  "A night at anchor"
     group {User guide}
     docs/docs/user-guide/getting-started.md  user-guide/getting-started/  "Getting started"
     docs/docs/user-guide/chart-window.md  user-guide/chart-window/  "Chart window"

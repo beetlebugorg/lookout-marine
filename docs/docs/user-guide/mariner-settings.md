@@ -21,9 +21,10 @@ the chart at once, and Lookout keeps it. There is no button to save.
   many marks and dangers are not on it.
 - **Standard** is right for most trips. It adds buoys, beacons, lights, and
   restricted areas.
-- **All** adds the depth numbers and the depth lines, and all else that the chart
-  knows, such as the seabed and the cables. In **Standard** most depth numbers do not
-  show, although the chart has them.
+- **All** adds the depth lines, and all else that the chart knows, such as the
+  seabed and the cables.
+
+Depth numbers show with each of the three, unless you change that on the page **Depths**.
 
 **Simple symbols.** Shapes that are easy to see from far away, in place of those
 of a paper chart.
