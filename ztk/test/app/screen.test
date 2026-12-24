@@ -612,8 +612,8 @@ test hud.narrow-2 {the field with the focus stays above the keyboard} -body {
 # ---- The panel with pages, and the page of the charts
 
 set two {
-    {path /d/Annapolis name Annapolis on 1 read 1 charts 1 pictures 0 unprepared 0 refused 0 size 2400000}
-    {path "/d/The Bay.zip" name "The Bay" on 0 read 1 charts 42 pictures 1 unprepared 3 refused 2 size 96000000}
+    {path /d/Annapolis name Annapolis on 1 read 1 charts 1 pictures 0 unprepared 0 refused 0 size 2400000 bands {Overview 0 General 0 Coastal 0 Approach 0 Harbor 1 Berthing 0}}
+    {path "/d/The Bay.zip" name "The Bay" on 0 read 1 charts 42 pictures 1 unprepared 3 refused 2 size 96000000 bands {Overview 0 General 2 Coastal 10 Approach 0 Harbor 30 Berthing 0}}
 }
 proc text_of {{w .page}} {
     concat {*}[lmap x [drive::Widgets $w] {
@@ -826,7 +826,7 @@ test settings.live-1 {each page has controls with names and sizes for a finger, 
 } -result {{} {} {} {} {} {} {} {} {} {}}
 
 test settings.open-2 {a refresh keeps the rows, the focus, and the scroll} -body {
-    screen_on phone sets [lmap n {1 2 3 4 5 6 7 8 9 10 11 12 13 14} { list path /d/$n name "Set $n" on 1 read 1 charts $n pictures 0 unprepared 0 refused 0 size 1000 }]
+    screen_on phone sets [lmap n {1 2 3 4 5 6 7 8 9 10 11 12 13 14} { list path /d/$n name "Set $n" on 1 read 1 charts $n pictures 0 unprepared 0 refused 0 size 1000 bands {} }]
     drive::click Charts
     set last [drive::Widgets .page.view.rows]
     flex scroll .page.view 0 200
@@ -856,3 +856,32 @@ test settings.open-3 {each kind of row gives its value to its command} -body {
     drive::click More -role button
     list $::got [drive::small] [drive::unnamed]
 } -result {{on 1 step 1 step -1 pick ft to} {} {}}
+
+test library.list-2 {a bar shows how many charts are for each scale} -body {
+    screen_on phone sets $two
+    drive::click Charts
+    set bars [lsearch -all -inline [drive::Widgets .page] *.parts]
+    set second [lindex $bars 1]
+    set out [list [llength $bars] [expr {[dict get [ztk::accessible $second] -name] eq "General 2, Coastal 10, Harbor 30"}]]
+    foreach p [winfo children $second] { if {[winfo ismapped $p]} { lappend out [lindex [split $p .] end] [expr {round(100.0 * [winfo width $p] / [winfo width $second])}] } }
+    drive::click "The Bay: more"
+    lappend out [expr {"General 2, Coastal 10, Harbor 30" in [text_of]}]
+} -match glob -result {2 1 p1 [45] p2 2[34] p4 7[01] 1}
+
+test library.drop-1 {a drop on the window goes the way of the dialog} -body {
+    screen_on computer
+    event generate . <<DropEnter>>
+    update
+    set out [list [.note.text cget -text]]
+    event generate . <<Drop:DND_Files>> -data [list /d/US5.000 "/d/My charts"]
+    update
+    lappend out [core::calls {library prepare *}] [page::at] [winfo exists .note]
+} -result {{Let go to add this to your charts.} {{library prepare /d/US5.000} {library prepare {/d/My charts}}} Charts 0}
+
+test library.list-3 {two sets of one office have the name of their file too} -body {
+    screen_on phone sets [list [dict replace [lindex $two 0] name NOAA] [dict replace [lindex $two 1] name NOAA]]
+    drive::click Charts
+    set out [lmap n {NOAA "NOAA, Annapolis" "NOAA, The Bay.zip"} { expr {$n in [text_of]} }]
+    drive::click "NOAA, The Bay.zip: more"
+    lappend out [.page.top.title cget -text]
+} -result {0 1 1 {NOAA, The Bay.zip}}

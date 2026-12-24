@@ -8,6 +8,8 @@
     --press: #e6ecf1; --warn: #8a4b00; --bad: #b3131b; --badink: #ffffff;
     --badtext: #b3131b; --cross: #14212b; --halo: #ffffff;
     --number: 34px;
+    /* The scales from overview to berthing: BAND1 to BAND6 of the core */
+    --part0: #e4f5ff; --part1: #c9edff; --part2: #a7d9fb; --part3: #82caff; --part4: #61b7ff; --part5: #2f8fe0;
     background: #c9edff;
 }
 :root.wide { --number: 38px; }
@@ -16,6 +18,7 @@
     --go: #7a4a12; --goink: #e0c9a6; --edge: #333a3e; --shade: rgba(0,0,0,0.6);
     --press: #1b2226; --warn: #b98235; --bad: #7a1216; --badink: #f0c4bc;
     --badtext: #d8504c; --cross: #a9a08f; --halo: #05080a;
+    --part0: #0a131c; --part1: #0d1a27; --part2: #112234; --part3: #152b43; --part4: #1a3552; --part5: #1f3f63;
     background: #000000;
 }
 * { layout-animation: none; width-hold: none; }
@@ -93,6 +96,13 @@ Entry.field:focus { border: 2px solid var(--go); outline: none; }
 /* The panel with pages (app/page.tcl) */
 Frame.view { background: transparent; display: flex; flex-direction: column; overflow-y: auto; }
 Frame.rows { background: transparent; flex-shrink: 0; padding: 0 0 16px 0; }
+Frame.parts { background: transparent; border: 1px solid var(--soft); border-radius: 5px; }
+Frame.part0 { background: var(--part0); }
+Frame.part1 { background: var(--part1); }
+Frame.part2 { background: var(--part2); }
+Frame.part3 { background: var(--part3); }
+Frame.part4 { background: var(--part4); }
+Frame.part5 { background: var(--part5); }
 Label.group { font-size: 14px; font-weight: 700; color: var(--soft); }
 Label.row { font-size: 17px; font-weight: 600; }
 Label.word { font-size: 14px; font-weight: 600; color: var(--soft); }

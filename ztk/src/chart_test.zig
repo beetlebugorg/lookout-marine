@@ -50,7 +50,20 @@ const Sets = struct {
         .order = order,
         .output_path = outputPath,
         .prepared_name = name,
+        .trash_prefix = prefix,
+        .sweep = sweep,
+        .band_name = band,
     };
+
+    fn prefix() callconv(.c) [*:0]const u8 {
+        return ".removing-";
+    }
+    fn sweep(_: [*:0]const u8) callconv(.c) usize {
+        return 0;
+    }
+    fn band(b: c_int) callconv(.c) c.Text {
+        return if (b == 5) "Harbor" else "Other";
+    }
 
     fn open(s: *c.Store, _: [*:0]const u8) callconv(.c) ?*c.Sets {
         return @ptrCast(s);
@@ -136,6 +149,7 @@ const Sets = struct {
         if (bad) return;
         p.baked = 1;
         x.set.charts = 1;
+        x.set.band_count[4] = 1;
         x.set.to_prepare = 0;
     }
     fn free(b: *c.Bake) callconv(.c) void {
@@ -1112,7 +1126,7 @@ test "a chart is made of a file, with progress" {
     try r.expect("dict get [lookout::library progress] path", "/a/US5.000");
     try r.until("lookout::library progress", "state done path /a/US5.000 done 1 total 1 chart {} reason {}");
     try r.expect("lookout::library charts", "/p/US5.pmtiles");
-    try r.expect("lookout::library list", "{path /a/US5.000 name NOAA on 1 read 1 charts 1 pictures 0 unprepared 0 refused 0 size 0}");
+    try r.expect("lookout::library list", "{path /a/US5.000 name NOAA on 1 read 1 charts 1 pictures 0 unprepared 0 refused 0 size 0 bands {Other 0 Other 0 Other 0 Other 0 Harbor 1 Other 0}}");
     try r.until("expr {\"LookoutLibrary\" in $events}", "1");
     try testing.expect(std.mem.endsWith(u8, std.mem.span(@as([*:0]const u8, &sets.out)), "/set/US5/US5.pmtiles"));
     try tmp.dir.access(testing.io, "set/US5", .{});
@@ -1151,6 +1165,45 @@ test "a file with no chart leaves the list, and a stop ends the work" {
     r.ch.stop();
     try testing.expect(!sets.baking);
     try testing.expectEqual(1, sets.closed);
+}
+
+test "remove deletes the charts that the app made, and never during the work" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var root: [128:0]u8 = undefined;
+    var sets: Sets = .{};
+    Sets.working = &sets;
+    var r: Rig = undefined;
+    r.library = .{ .root = try std.fmt.bufPrintSentinel(&root, ".zig-cache/tmp/{s}", .{tmp.sub_path}, 0), .store = @ptrCast(&sets) };
+    try r.start();
+    defer r.deinit();
+    try tmp.dir.createDirPath(testing.io, "other/US6");
+    _ = try r.it.eval("lookout::library prepare /a/US5.000");
+    try r.until("dict get [lookout::library progress] state", "done");
+    try tmp.dir.access(testing.io, "set/US5", .{});
+    _ = try r.it.eval("lookout::library remove /a/US5.000");
+    try missing(tmp.dir, "set");
+    try tmp.dir.access(testing.io, "other/US6", .{});
+    // In the middle of the work, and at once again: the folder of the second
+    // work is there at its end.
+    _ = try r.it.eval("lookout::library prepare /a/long");
+    try r.until("dict get [lookout::library progress] state", "working");
+    _ = try r.it.eval("lookout::library remove /a/long; lookout::library prepare /a/US5.000");
+    try r.until("dict get [lookout::library progress] state", "done");
+    try tmp.dir.access(testing.io, "set/US5", .{});
+    try r.expect("dict get [lindex [lookout::library list] 0] path", "/a/US5.000");
+    // A set that waits does not come back.
+    _ = try r.it.eval("lookout::library prepare /a/long; lookout::library prepare /a/next; lookout::library remove /a/next; lookout::library stop");
+    try r.until("dict get [lookout::library progress] state", "stopped");
+    try r.expect("dict get [lindex [lookout::library list] 0] path", "/a/long");
+}
+
+fn missing(dir: std.Io.Dir, name: []const u8) !void {
+    for (0..400) |_| {
+        dir.access(testing.io, name, .{}) catch return;
+        try testing.io.sleep(.fromMilliseconds(10), .awake);
+    }
+    return error.StillThere;
 }
 
 test "the text of a position comes from the core, with the latitude first" {

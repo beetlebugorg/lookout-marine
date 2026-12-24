@@ -42,6 +42,14 @@ pub const Library = struct {
     began: i64 = 0,
     last: c.Progress = .{},
     shown: Shown = .{},
+    /// The sets that a person removed, whose prepared charts still have to go.
+    /// Owned.
+    gone: std.ArrayList(Gone) = .empty,
+    bins: u32 = 0,
+
+    const Gone = struct { path: [:0]u8, tries: u32 = 0 };
+    /// Windows keeps a folder while the chart has a file of it open.
+    const tries_max = 100;
 
     const Phase = enum {
         idle,
@@ -63,6 +71,7 @@ pub const Library = struct {
         l.show(.idle, "");
         const root = l.root orelse return;
         l.sets = l.api.open(l.store orelse return, root);
+        l.sweep(root);
         l.publish();
     }
 
@@ -78,6 +87,9 @@ pub const Library = struct {
         for (l.queue.items) |p| l.gpa.free(p);
         l.queue.deinit(l.gpa);
         l.queue = .empty;
+        for (l.gone.items) |g| l.gpa.free(g.path);
+        l.gone.deinit(l.gpa);
+        l.gone = .empty;
         l.phase = .idle;
     }
 
@@ -90,7 +102,8 @@ pub const Library = struct {
 
     pub fn prepare(l: *Library, path: [:0]const u8) void {
         if (l.sets == null) return l.show(.failed, "the app has no folder for its charts");
-        for (l.queue.items) |p| if (std.mem.eql(u8, p, path)) return;
+        // A set whose work comes to its end can start again after it.
+        for (l.queue.items, 0..) |p, i| if (std.mem.eql(u8, p, path) and !(i == 0 and l.stopped)) return;
         const own = l.gpa.dupeSentinel(u8, path, 0) catch return;
         l.queue.append(l.gpa, own) catch l.gpa.free(own);
     }
@@ -108,11 +121,26 @@ pub const Library = struct {
         l.publish();
     }
 
+    /// Takes the set from the list, and deletes the charts that the app made
+    /// of it. The files of the person stay.
     pub fn remove(l: *Library, path: [:0]const u8) void {
         const s = l.sets orelse return;
         // The core would write into a set that is gone.
-        if (l.queue.items.len > 0 and std.mem.eql(u8, l.queue.items[0], path)) l.stop();
-        _ = l.api.remove(s, path);
+        if (l.queue.items.len > 0 and std.mem.eql(u8, l.queue.items[0], path)) {
+            l.stopped = true;
+            if (l.bake) |b| l.api.bake_cancel(b);
+        }
+        // Else its turn would put it on the list again.
+        var i = l.queue.items.len;
+        while (i > 1) {
+            i -= 1;
+            if (std.mem.eql(u8, l.queue.items[i], path)) l.gpa.free(l.queue.orderedRemove(i));
+        }
+        if (l.api.remove(s, path) != 0) {
+            if (l.gpa.dupeSentinel(u8, path, 0)) |own| {
+                l.gone.append(l.gpa, .{ .path = own }) catch l.gpa.free(own);
+            } else |_| {}
+        }
         l.publish();
     }
 
@@ -129,8 +157,81 @@ pub const Library = struct {
         const s = l.sets orelse return null;
         const changed = l.api.changed(s) != 0;
         if (changed) l.publish();
+        l.clean(s);
         if (l.queue.items.len > 0) l.advance(s, l.queue.items[0]);
-        return if (l.queue.items.len > 0 or l.reads(s)) look_ms else null;
+        return if (l.queue.items.len > 0 or l.gone.items.len > 0 or l.reads(s)) look_ms else null;
+    }
+
+    /// Deletes the prepared charts of the sets that are gone. The folder gets
+    /// another name at once, and a thread of its own deletes it.
+    fn clean(l: *Library, s: *c.Sets) void {
+        const root = l.root orelse return;
+        var any = false;
+        var i: usize = 0;
+        while (i < l.gone.items.len) {
+            const g = &l.gone.items[i];
+            var name: [512]u8 = undefined;
+            const dir = name[0..l.api.prepared_name(g.path, &name, name.len)];
+            // The work still writes into it.
+            if (l.phase != .idle and l.same(l.queue.items[0], dir)) {
+                i += 1;
+                continue;
+            }
+            if (!l.inUse(s, dir)) {
+                if (l.bin(root, dir)) |moved| any = any or moved else |_| {
+                    g.tries += 1;
+                    if (g.tries < tries_max) {
+                        i += 1;
+                        continue;
+                    }
+                }
+            }
+            l.gpa.free(g.path);
+            _ = l.gone.orderedRemove(i);
+        }
+        if (any) l.sweep(root);
+    }
+
+    /// Two sets with the same name in two places have one folder.
+    fn inUse(l: *Library, s: *c.Sets, dir: []const u8) bool {
+        var n: usize = 0;
+        for (slice(c.Set, l.api.all(s, &n), n)) |x| if (l.same(x.path orelse continue, dir)) return true;
+        return false;
+    }
+
+    /// Many systems see no difference between "Bay" and "bay".
+    fn same(l: *Library, path: [*:0]const u8, dir: []const u8) bool {
+        var name: [512]u8 = undefined;
+        return std.ascii.eqlIgnoreCase(name[0..l.api.prepared_name(path, &name, name.len)], dir);
+    }
+
+    /// False when the set had no prepared chart.
+    fn bin(l: *Library, root: []const u8, dir: []const u8) !bool {
+        // Never the root itself, and nothing outside of it.
+        if (dir.len == 0 or dir[0] == '.' or std.mem.findAny(u8, dir, "/\\") != null) return false;
+        const from = try std.fs.path.joinZ(l.gpa, &.{ root, dir });
+        defer l.gpa.free(from);
+        if (!disk.exists(l.io, from)) return false;
+        l.bins += 1;
+        var buf: [96]u8 = undefined;
+        const name = try std.fmt.bufPrint(&buf, "{s}{x}-{d}", .{ std.mem.span(l.api.trash_prefix()), std.Io.Clock.real.now(l.io).toMilliseconds(), l.bins });
+        const to = try std.fs.path.joinZ(l.gpa, &.{ root, name });
+        defer l.gpa.free(to);
+        try disk.rename(l.io, from, to);
+        return true;
+    }
+
+    /// Deletes what `bin` moved, also from a run that ended too early. When
+    /// the app ends in the middle, the next start does the rest.
+    fn sweep(l: *Library, root: []const u8) void {
+        const a = std.heap.page_allocator;
+        const own = a.dupeSentinel(u8, root, 0) catch return;
+        const t = std.Thread.spawn(.{}, sweepThread, .{ l.api, own }) catch return a.free(own);
+        t.detach();
+    }
+    fn sweepThread(api: *const c.LibraryApi, root: [:0]u8) void {
+        _ = api.sweep(root);
+        std.heap.page_allocator.free(root);
     }
 
     fn advance(l: *Library, s: *c.Sets, path: [:0]const u8) void {
@@ -306,17 +407,22 @@ pub const Library = struct {
             var n: usize = 0;
             const all = slice(c.Set, l.api.all(s, &n), n);
             const out = try a.alloc(Data, all.len);
-            for (all, out) |x, *o| o.* = .{ .dict = try a.dupe(Data.Field, &.{
-                .{ "path", try text(a, x.path) },
-                .{ "name", try text(a, x.title) },
-                .{ "on", .{ .int = @intFromBool(x.on != 0) } },
-                .{ "read", .{ .int = @intFromBool(x.scanned != 0) } },
-                .{ "charts", .{ .int = @intCast(x.charts) } },
-                .{ "pictures", .{ .int = @intCast(x.pictures) } },
-                .{ "unprepared", .{ .int = @intCast(x.to_prepare) } },
-                .{ "refused", .{ .int = @intCast(x.refused) } },
-                .{ "size", .{ .int = @intCast(x.bytes) } },
-            }) };
+            for (all, out) |x, *o| {
+                const bands = try a.alloc(Data.Field, x.band_count.len);
+                for (x.band_count, bands, 1..) |have, *b, i| b.* = .{ try a.dupe(u8, std.mem.span(l.api.band_name(@intCast(i)) orelse "")), .{ .int = @intCast(have) } };
+                o.* = .{ .dict = try a.dupe(Data.Field, &.{
+                    .{ "path", try text(a, x.path) },
+                    .{ "name", try text(a, x.title) },
+                    .{ "on", .{ .int = @intFromBool(x.on != 0) } },
+                    .{ "read", .{ .int = @intFromBool(x.scanned != 0) } },
+                    .{ "charts", .{ .int = @intCast(x.charts) } },
+                    .{ "pictures", .{ .int = @intCast(x.pictures) } },
+                    .{ "unprepared", .{ .int = @intCast(x.to_prepare) } },
+                    .{ "refused", .{ .int = @intCast(x.refused) } },
+                    .{ "size", .{ .int = @intCast(x.bytes) } },
+                    .{ "bands", .{ .dict = bands } },
+                }) };
+            }
             l.sets_list.put(arena, out);
         }
         var arena: std.heap.ArenaAllocator = .init(l.gpa);

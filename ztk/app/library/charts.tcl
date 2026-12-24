@@ -25,7 +25,8 @@ proc charts::Page {} {
     if {$sets eq "" && $failed eq ""} { page::say "There is no chart on this device yet. Add a file or a folder from a chart office, or a chart that is ready (.pmtiles)." }
     foreach s $sets {
         set path [dict get $s path]
-        page::on [dict get $s name] [About $s] [dict get $s on] [list charts::Switch $path] [list page::go Set $path]
+        page::on [Name $path] [About $s] [dict get $s on] [list charts::Switch $path] [list page::go Set $path]
+        page::parts [dict get $s bands]
     }
     Work
     dict for {path reason} $failed {
@@ -47,7 +48,16 @@ proc charts::Work {} {
 proc charts::Find {path} {
     foreach s [::lookout::library list] { if {[dict get $s path] eq $path} { return $s } }
 }
-proc charts::Name {path} { set s [Find $path]; expr {$s eq "" ? "Charts" : [dict get $s name]} }
+# The core names a set after the office that made it, so two can have one name.
+proc charts::Name {path} {
+    set s [Find $path]
+    if {$s eq ""} { return Charts }
+    set name [dict get $s name]
+    foreach x [::lookout::library list] {
+        if {[dict get $x name] eq $name && [dict get $x path] ne $path} { return "$name, [file tail $path]" }
+    }
+    return $name
+}
 
 # "42 charts, 96 MB", and what is wrong with it
 proc charts::About {s} {
@@ -75,13 +85,18 @@ proc charts::One {path} {
     if {$s eq ""} { page::say "This is not on the list any more."; return }
     page::on "Show on the chart" "" [dict get $s on] [list charts::Switch $path]
     page::state "What is in it" [About $s] "" [expr {[dict get $s refused] ? "bad" : "good"}]
+    set scales [lmap {name n} [dict get $s bands] { if {!$n} continue; set _ "$name $n" }]
+    if {$scales ne ""} {
+        page::state "Made for" [join $scales ", "] "" good
+        page::parts [dict get $s bands]
+    }
     page::state "Where it is" $path "" off
     if {[dict get $s unprepared] && [dict get [::lookout::library progress] state] ni {reading working}} {
         page::buttons [list [list "Get [charts::Count [dict get $s unprepared] file] ready" [list ready::prepare $path] main]]
     }
     Work
     page::buttons [list [list "Remove from the list" [list charts::Remove $path]]]
-    page::say "Your own files are not deleted."
+    page::say "This deletes the charts that the app made. Your own files stay."
 }
 
 proc charts::Switch {path on} {
@@ -91,7 +106,7 @@ proc charts::Switch {path on} {
 
 proc charts::Remove {path} {
     set answer [tk_messageBox -type okcancel -default cancel -icon question -title "Remove" \
-        -message "Remove \"[Name $path]\" from the list?" -detail "It goes from the chart. Your own files are not deleted."]
+        -message "Remove \"[Name $path]\" from the list?" -detail "The charts that the app made of it are deleted. Your own files are not."]
     if {$answer ne "ok"} return
     set ::ready::turned 1
     ::lookout::library remove $path
