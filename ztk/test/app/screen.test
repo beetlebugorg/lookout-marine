@@ -2149,29 +2149,31 @@ test setup.warning-1 {the first page says that this is a prototype and no certif
     lappend out [.start.early cget -text] [.start.warning cget -text]
 } -cleanup { set ::start::version "" } -result {{Not for navigation} {Lookout is a prototype, and no certified navigation system. Always have official charts aboard.}}
 
+# The rows of the open page that have a word at their right
+proc rows_of {} {
+    set rows {}
+    foreach w [dict values $::page::rows] { if {[winfo exists $w.word]} { lappend rows [$w.name cget -text] [$w.word cget -text] } }
+    return $rows
+}
+
 test setup.depths-1 {the draft and the water under the keel give the depths, which show and are on the chart} -body {
     screen_on phone
-    set ::depths::stop 0
     page::open Boat
     drive::Settle
-    # A boat to start with is on no chart before a person says so.
-    set out [list [depths_of] [::lookout::mariner boat] [drive::sees "Use these depths"]]
     drive::fill "Draft in meters" 1.8
     drive::click "0.6 m"
     drive::Settle
-    set rows {}
-    foreach w [dict values $::page::rows] { if {[winfo exists $w.word]} { lappend rows [$w.name cget -text] [$w.word cget -text] } }
-    lappend out $rows [depths_of] [::lookout::mariner boat] [drive::sees "Use these depths"]
-    lappend out [dict get [ztk::accessible [dict get $::page::rows {own ground}].c] -name]
-} -result {{5.00 2.00 5.00 10.00} {} 1 {{Your boat needs} {3 m} {Safety line} {5 m} {Deep water} {10 m}} {3.00 3.00 5.00 10.00} {1.8 0.6} 0 {Your boat needs 3 m. The safety line is at 5 m, and deep water is from 10 m.}}
+    list [rows_of] [depths_of] [::lookout::mariner boat] [drive::sees "Use these depths"] \
+        [dict get [ztk::accessible [dict get $::page::rows {own ground}].c] -name]
+} -result {{{Your boat needs} {3 m} {Safety line} {5 m} {Deep water} {10 m}} {3.00 3.00 5.00 10.00} {1.8 0.6} 0 {Your boat needs 3 m. The safety line is at 5 m, and deep water is from 10 m.}}
 
 test setup.depths-2 {a text that is no draft changes nothing, and says why} -body {
     screen_on phone hull {1.8 0.6}
-    set ::depths::stop 0
     page::open Boat
     set out {}
     foreach text {{} . 0 -2 1x 1e3 0x9 nan 31 2,4} {
         drive::fill "Draft in meters" $text
+        depths::Done
         drive::Settle
         set w [winfo parent [depths::Field]]
         lappend out [lindex [::lookout::mariner boat] 0] [lindex [split [$w.text cget -text] ,] 0]
@@ -2179,20 +2181,58 @@ test setup.depths-2 {a text that is no draft changes nothing, and says why} -bod
     lsort -unique -stride 2 -index 1 $out
 } -result {1.8 {30 m is the most} 2.4 {From the waterline to the lowest point of the keel} 1.8 {Type a number}}
 
-test setup.depths-3 {the chart waits until the hands stop, and gets the depths when a person goes on or closes the page} -body {
+test setup.depths-3 {the chart gets a typed draft at Enter, at the way out of the field, and with the page, and not before} -body {
     set out {}
-    foreach how {{focus .} page::close {drive::click Feet}} {
+    foreach how {{event generate [depths::Field] <Return>} {focus .} page::close {drive::click Feet} {drive::click "1 m"}} {
         screen_on phone
-        set ::depths::stop 60000
         page::open Boat
         drive::fill "Draft in meters" 12
+        after 900 {set ::tick 1}; vwait ::tick
         lappend out [::lookout::mariner boat]
-        {*}$how
+        eval $how
         drive::until {[::lookout::mariner boat] ne ""}
         lappend out [::lookout::mariner boat]
     }
     set out
-} -cleanup { set ::depths::stop 700 } -result {{} {12.0 0.6} {} {12.0 0.6} {} {12.0 0.6}}
+} -result {{} {12.0 0.6} {} {12.0 0.6} {} {12.0 0.6} {} {12.0 0.6} {} {12.0 1.0}}
+
+test setup.depths-7 {with no draft there is no boat: the field is empty, the page shows no depths, and nothing saves an example} -body {
+    screen_on phone
+    page::open Boat
+    drive::Settle
+    set out [list [[depths::Field] get] [rows_of] [drive::sees "Use these depths"] [drive::sees "With no number the safety line stays at 5 m."]]
+    drive::click "1 m"
+    drive::click Feet
+    drive::click Meters
+    depths::Use
+    focus -force [depths::Field]
+    focus .
+    page::close
+    drive::Settle
+    lappend out [::lookout::mariner boat] [depths_of]
+    # The water under the keel that a person chose first is there with the draft.
+    page::open Boat
+    drive::click "1 m"
+    drive::fill "Draft in meters" 1.8
+    depths::Done
+    drive::Settle
+    lappend out [::lookout::mariner boat]
+} -result {{} {} 0 1 {} {5.00 2.00 5.00 10.00} {1.8 1.0}}
+
+test setup.depths-8 {a number that is deleted slowly leaves the boat of before} -body {
+    screen_on phone hull {2.5 0.6}
+    page::open Boat
+    set out {}
+    foreach text {2.5 2. 2 {}} {
+        drive::fill "Draft in meters" $text
+        after 900 {set ::tick 1}; vwait ::tick
+        lappend out [::lookout::mariner boat]
+    }
+    focus .
+    page::close
+    drive::Settle
+    lappend out [::lookout::mariner boat]
+} -result {{2.5 0.6} {2.5 0.6} {2.5 0.6} {2.5 0.6} {2.5 0.6}}
 
 test setup.depths-4 {feet leave the boat as it is, and the depths are whole feet} -body {
     screen_on computer hull {1.8 0.6} mariner {safety-depth 3.0 shallow-contour 3.0 safety-contour 5.0 deep-contour 10.0}

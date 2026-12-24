@@ -17,12 +17,14 @@ start::close
 page::open Boat
 check "the page is there ($step)" {[depths::Field] ne "none"}
 if {$step eq "first"} {
-    check "it begins with a small boat of the core" {[[depths::Field] get] eq "1.7"}
+    check "it begins with no boat" {[[depths::Field] get] eq "" && [::lookout::mariner boat] eq ""}
     set before [depths_of]
     focus -force [depths::Field]
     update
     [depths::Field] delete 0 end
     [depths::Field] insert end 1.8
+    check "the chart waits for the end of the typing" {[depths_of] eq $before}
+    event generate [depths::Field] <Return>
     check "1.8 m and 0.6 m need 3 m, with the lines at 5 m and 10 m" {[depths_of] eq {3.0 3.0 5.0 10.0}}
     set p [depths::Plan]
     check "the picture has four lines and twelve numbers, and those up to 3 m are bold" {

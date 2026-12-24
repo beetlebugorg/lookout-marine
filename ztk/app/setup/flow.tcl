@@ -22,7 +22,7 @@ proc setup::from {source} {
     }
 }
 
-proc setup::over {} { ::lookout::setup done 1 }
+proc setup::over {} { depths::Drop; ::lookout::setup done 1 }
 
 proc setup::next {} {
     if {![on]} return
@@ -32,6 +32,7 @@ proc setup::next {} {
             page::close
         }
         Boat {
+            if {[depths::Mine] eq ""} return
             depths::Use
             # The core may not have begun with what a person ordered just now.
             if {[Working] || $::ready::ordered == 1} { page::go Preparing } else page::close

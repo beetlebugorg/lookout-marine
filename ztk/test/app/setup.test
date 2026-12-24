@@ -14,7 +14,6 @@ proc begin {args} {
     set ::noaa::picked {}
     set ::noaa::touched 0
     set ::noaa::cost {}
-    set ::depths::stop 0
     set ::preparing::from library
     ready::watch
     start::show
@@ -83,7 +82,11 @@ test setup.flow-2 {files of this device: the list, the boat, and the work} -body
     set out [list [here] [core::calls {library prepare *}]]
     set ::core::progress {state working path /c/US5MD1MC.000 done 1 total 4 chart {} reason {}}
     core::tell Library
-    foreach n {1 2} { drive::click "Go on"; lappend out [here] }
+    drive::click "Go on"
+    lappend out [here]
+    drive::fill "Draft in meters" 1.8
+    drive::click "Go on"
+    lappend out [here]
     set ::core::progress {state done path /c/US5MD1MC.000 done 4 total 4 chart {} reason {}}
     set ::core::charts /d/US5MD1MC.pmtiles
     core::tell Library
@@ -124,6 +127,25 @@ test setup.flow-4 {"Later" is at each step, and the app does not ask again} -bod
     lappend out [drive::sees Close] [drive::sees Later] [drive::sees Back] [can "Go on"]
 } -result {{} 1 {} 1 {} 1 {} 1 1 0 0 {}}
 
+test setup.flow-5 {"Go on" waits for the draft, and "Later" keeps the depths of the core also with a number in the field} -body {
+    begin
+    drive::click "Get free charts from NOAA"
+    setup::next
+    page::go Boat
+    drive::Settle
+    set out [list [here] [can "Go on"]]
+    setup::next
+    lappend out [here] [::lookout::mariner boat]
+    drive::fill "Draft in meters" 1.
+    lappend out [can "Go on"]
+    drive::fill "Draft in meters" 31
+    lappend out [can "Go on"]
+    drive::fill "Draft in meters" 1
+    drive::click Later
+    drive::Settle
+    lappend out [here] [::lookout::mariner boat] [settings::get safety-contour] [::lookout::setup done]
+} -result {Boat 0 Boat {} 1 0 {} {} 5.0 1}
+
 test setup.importing-1 {the last page has the download, the charts, and the count of each scale} -body {
     begin
     drive::click "Get free charts from NOAA"
@@ -146,7 +168,9 @@ test setup.importing-2 {"Stop" opens the chart with what is ready} -body {
     drive::click "Use charts on this device"
     set ::core::progress [dict merge $::work {done 12 total 42 bands {General {done 8 total 8} Harbor {done 4 total 34}}}]
     core::tell Library
-    foreach n {1 2} { drive::click "Go on" }
+    drive::click "Go on"
+    drive::fill "Draft in meters" 1.8
+    drive::click "Go on"
     set out [list [word_of General] [word_of Harbor] [drive::sees "About 3 minutes left"]]
     drive::click Stop
     lappend out [core::calls {library stop}]

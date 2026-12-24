@@ -6,24 +6,28 @@
 # also when the page shows feet, so a change of the unit does not change the boat.
 
 namespace eval depths {
-    # What is in the field, the boat of a person who still types, how long a stop
-    # of the hands is in ms, and the picture as it is drawn now
+    # What is in the field, the boat of a person who still types, the water under
+    # the keel that a person chose before the draft, and the picture as it is drawn
     variable typed ""
     variable half {}
-    variable stop 700
+    variable room ""
     variable drawn {}
 }
 
 page::define Boat depths::Page {string cat "Your boat"}
 
-# {DRAFT CLEARANCE} of the person, or of a small boat to start with
+# {DRAFT CLEARANCE} that a person typed, or nothing. The core has an example boat
+# for a page with none, but an example is nobody's boat: it is not saved, and the
+# page shows no depths of it.
+proc depths::Mine {} { variable half; expr {$half ne "" ? $half : [::lookout::mariner boat]} }
+
+# The same, or the example where the core needs a boat
 proc depths::Boat {} {
-    variable half
-    if {$half ne ""} { return $half }
-    set boat [::lookout::mariner boat]
+    set boat [Mine]
     if {$boat ne ""} { return $boat }
     set p [::lookout::mariner depthplan 0 0 [settings::get depth-unit]]
-    list [dict get $p draft] [dict get $p clearance]
+    variable room
+    list [dict get $p draft] [expr {$room eq "" ? [dict get $p clearance] : $room}]
 }
 proc depths::Plan {{boat ""}} {
     if {$boat eq ""} { set boat [Boat] }
@@ -62,24 +66,35 @@ proc depths::Page {} {
     set feet [expr {[settings::get depth-unit] eq "feet"}]
     # The field has its own text while a person writes in it.
     set now [expr {[Read $typed] ne "" ? [Read $typed] : -1}]
-    if {[focus] ne [Field] && abs($now - $draft) > 1e-6} { set typed [Bare $draft] }
+    set mine [expr {[Mine] ne ""}]
+    if {[focus] ne [Field] && (!$mine || abs($now - $draft) > 1e-6)} { set typed [expr {$mine ? [Bare $draft] : ""}] }
     set why [Wrong $typed $plan]
-    Picture $plan
-    page::field "Draft in [expr {$feet ? "feet" : "meters"}]" [expr {$why ne "" ? $why : "From the waterline to the lowest point of the keel"}] $typed depths::Type {depths::Done; focus .} [expr {$why ne ""}]
-    # A person who goes on to another part, or closes the page, is done.
-    foreach e {<FocusOut> <Destroy>} { bind [Field] $e depths::Done }
+    set sub "From the waterline to the lowest point of the keel"
+    # An empty field of a new person is no mistake.
+    if {!$mine && $typed eq ""} { set why ""; append sub ", such as [Such]" }
+    Picture [expr {$mine ? $plan : [dict merge $plan {spots {}}]}]
+    page::field "Draft in [expr {$feet ? "feet" : "meters"}]" [expr {$why ne "" ? $why : $sub}] $typed depths::Type {depths::Done; focus .} [expr {$why ne ""}]
+    bind [Field] <FocusOut> depths::Out
+    # The page closes. A program that ends does not come to this, so it does not
+    # save the "1" of "12".
+    bind [Field] <Destroy> {after 0 depths::Done}
     page::pick Unit "" {meters Meters feet Feet} [settings::get depth-unit] depths::Measure
     page::head "Water under the keel"
     set choices {}
     foreach x [dict get $plan clearances] { lappend choices [format %.4f $x] [settings::Depth $x] }
     page::pick "" "" $choices [format %.4f [dict get $plan clearance]] depths::Keep
     page::say "What must be left at the shallowest place of your way."
+    if {!$mine} {
+        page::say "With no number the safety line stays at [settings::Depth [settings::get safety-contour]]."
+        return
+    }
     page::head "What the chart shows for it"
     foreach {name sub text} {
         safety-depth "Depth numbers are bold up to here" "Your boat needs"
-        safety-contour "The next line that charts have. Less is not safe" "Safety line"
+        safety-contour "Less is not safe" "Safety line"
         deep-contour "From this depth" "Deep water"
     } { page::state $text $sub [settings::Depth [dict get $plan $name]] none }
+    page::say "A chart has lines only at some depths. With none at your number, it draws the next deeper one."
     page::say "The depths of a chart have no tide and no waves in them, and a survey can be old. Leave room for that."
     variable half
     if {$::page::guide eq "" && $why eq "" && $half eq "" && ![Is $plan]} { page::foot; page::buttons {{"Use these depths" depths::Use main}} }
@@ -90,42 +105,51 @@ proc depths::Field {} {
     return none
 }
 
+proc depths::Such {} { expr {[Unit] == 1 ? "1.8" : "5.5"} }
+
 proc depths::Wrong {text plan} {
     set draft [Read $text]
-    if {$draft eq ""} { return "Type a number, such as [expr {[Unit] == 1 ? "1.8" : "5.5"}]" }
+    if {$draft eq ""} { return "Type a number, such as [Such]" }
     if {$draft > [dict get $plan max] + 1e-6} { return "[settings::Depth [dict get $plan max]] is the most" }
 }
 
 # The page shows the depths for each number at once. The chart gets them when the
-# hands stop: the "1" of "12" is another boat, and one that needs less water.
+# person says that the number is whole: at Enter, at the way out of the field, and
+# at "Go on". No clock does it: the "1" of "12", and the "2." of a "2.5" that
+# somebody deletes, is another boat, and one that needs less water.
 proc depths::Type {text} {
     variable typed
     # The page itself put this text there, such as after a change of the unit.
     if {$text eq $typed} return
     set typed $text
     variable half
-    variable stop
-    after cancel depths::Done
-    set boat [Boat]
-    if {[Wrong $text [Plan]] ne ""} { set half {} } else {
-        set half [list [Read $text] [lindex $boat 1]]
-        after $stop depths::Done
-    }
+    set clearance [lindex [Boat] 1]
+    set half [expr {[Wrong $text [Plan]] eq "" ? [list [Read $text] $clearance] : {}}]
     page::refresh Boat
 }
 proc depths::Done {} {
     variable half
-    after cancel depths::Done
     if {$half ne ""} Use
 }
-proc depths::Keep {clearance} { variable half; set half [list [lindex [Boat] 0] [expr {$clearance + 0}]]; Use }
+# The field has no focus any more. When the whole window lost it, such as to
+# another app, the person is not done with the number.
+proc depths::Out {} { if {[focus] ne ""} Done }
+# The person wants no setup now: what still stands in the field is not saved.
+proc depths::Drop {} { variable half {}; variable room ""; variable typed "" }
+
+proc depths::Keep {clearance} {
+    variable half
+    variable room [expr {$clearance + 0}]
+    if {[Mine] eq ""} { page::refresh Boat; return }
+    set half [list [lindex [Boat] 0] $room]
+    Use
+}
 
 # A plan has whole meters or whole feet, so another unit has other depths.
 proc depths::Measure {unit} {
     Done
     if {$unit eq [settings::get depth-unit]} return
-    set boat [Boat]
-    set was [Is [Plan]]
+    set was [expr {[Mine] ne "" && [Is [Plan]]}]
     variable typed ""
     settings::Set depth-unit $unit
     if {$was} Use
@@ -134,7 +158,8 @@ proc depths::Measure {unit} {
 
 proc depths::Use {} {
     variable half
-    set boat [Boat]
+    set boat [Mine]
+    if {$boat eq ""} return
     set half {}
     ::lookout::mariner boat {*}$boat
     set plan [Plan $boat]
@@ -187,6 +212,8 @@ proc depths::Draw {c} {
         $c create text [expr {$x * $w}] [expr {min($high - 9, max(9, $y * $high))}] -text $depth -font [expr {$bold ? "Inter 14 bold" : "Inter 13"}] -fill [settings::Ink $color]
     }
     lassign [lmap name {safety-depth safety-contour deep-contour} { settings::Depth [dict get $now $name] }] need safe deep
+    # With no draft it is only a picture of a shore: numbers would be of nobody's boat.
+    if {[dict get $now spots] eq ""} { ztk::accessible $c -name "Your draft gives the depths of this picture."; return }
     # The key: a part of the water that has no depth of its own is not in it.
     set key [list DEPVS Danger "to $need" DEPMS Shallow "[lindex $need 0]\u2013$safe" DEPMD Safe "[lindex $safe 0]\u2013$deep" DEPDW Deep "from $deep"]
     if {$need eq $safe} { set key [lreplace $key 3 5] }

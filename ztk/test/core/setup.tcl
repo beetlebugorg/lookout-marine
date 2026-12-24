@@ -19,7 +19,11 @@ if {$step eq "first"} {
     .start.open invoke
     # Few charts are ready in a second, so a check by the clock comes too late.
     set steps [list [page::at] [winfo exists .start]]
-    foreach n {1 2} { setup::next; lappend steps [page::at] }
+    foreach n {1 2} {
+        setup::next
+        lappend steps [page::at]
+        if {$n == 1} { update; [depths::Field] insert end 1.8 }
+    }
     check "it leads to the list of the charts, the boat, and the work" {$steps eq {Charts 0 Boat Preparing}}
     set all [llength [glob [file join $folder *.000]]]
     check "each chart is made" {[dict get [::lookout::library progress] state] eq "done"}
