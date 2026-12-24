@@ -44,6 +44,9 @@ ZIG17=${ZIG17:-$(zig 0.17.0)}
 export ZIG16 ZIG17
 # scripts/build-wamr.sh finds zig by its name.
 PATH=$(dirname "$ZIG16"):$PATH
+# All packages first. Else the first build prints "invalid option: -Dcpu" for a
+# package that it does not have yet, and then goes on.
+"$ZIG16" build --fetch=all
 
 if [ $what = iphone ]; then
   sh scripts/package-iphone.sh "$@"

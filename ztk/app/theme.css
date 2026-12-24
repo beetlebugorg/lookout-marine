@@ -58,7 +58,7 @@ Button.on:hover, Button.main:hover { background: var(--go); }
 Button.half { min-width: 54px; min-height: 54px; border-radius: 26px; }
 
 Text.report { background: var(--card); color: var(--ink); border: none; font-size: 16px; outline: none; }
-Menu { background: var(--card); color: var(--ink); font-size: 16px; }
+Menu { background: var(--card); color: var(--ink); font-size: 16px; border: 1px solid var(--edge); border-radius: 12px; box-shadow: 0 2px 10px var(--shade); }
 
 Frame.crosshalo { background: var(--halo); border-radius: 3px; }
 Frame.crossline { background: var(--cross); border-radius: 1px; }
