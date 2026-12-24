@@ -518,6 +518,17 @@ test hud.overscale-1 {the warning is there only when the chart is too large} -bo
     lappend out [winfo ismapped .scale.over]
 } -result {0 {Zoomed in ×1.8 past the survey} 0}
 
+test hud.overscale-2 {fingers that rest near the limit do not make the warning blink} -body {
+    screen_on computer
+    set out {}
+    foreach n {1.04 1.06 1.04 1.06 1.01 1.05 1.0 1.04} {
+        set ::core::overscale $n
+        core::tell View
+        lappend out [winfo ismapped .scale.over]
+    }
+    set out
+} -result {0 1 1 1 1 1 0 0}
+
 test pick.open-1 {a tap opens the report, and a click of a mouse does not} -body {
     screen_on phone objects [list $::buoy $::area]
     tap 200 300
