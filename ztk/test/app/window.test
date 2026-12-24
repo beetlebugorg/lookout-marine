@@ -304,3 +304,29 @@ test window.licenses-6 {a long license is in pieces, and no word is lost} -body 
     set pieces [licenses::Cut $text]
     list [llength $pieces] [expr {[join $pieces \n\n] eq $text}]
 } -result {5 1}
+
+# The parts that are not all in the window
+proc outside {} {
+    set out {}
+    foreach w [winfo children .] {
+        if {![winfo ismapped $w] || $w in {.chart .mark .crossh .crossv}} continue
+        if {[winfo rootx $w] < 0 || [winfo rooty $w] < 0 || [winfo rootx $w] + [winfo width $w] > [winfo width .] || [winfo rooty $w] + [winfo height $w] > [winfo height .]} { lappend out $w }
+    }
+    return $out
+}
+
+test window.rotate-1 {after a turn of the device no part is off the screen, and an open one stays} -body {
+    lmap open {{} {page::open Settings} {pick::ask 100 100} goto::place} {
+        screen_on phone objects [list $::buoy]
+        eval $open
+        drive::Settle
+        set had [lmap w {.page .report .goto} { winfo exists $w }]
+        set out [list $had]
+        foreach size {844x390 390x844} {
+            wm geometry . $size
+            drive::Settle
+            lappend out {*}[outside] [expr {[lmap w {.page .report .goto} { winfo exists $w }] eq $had}] [expr {[winfo width .chart] == [winfo width .]}]
+        }
+        set out
+    }
+} -result {{{0 0 0} 1 1 1 1} {{1 0 0} 1 1 1 1} {{0 1 0} 1 1 1 1} {{0 0 1} 1 1 1 1}}
