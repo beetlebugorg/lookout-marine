@@ -24,10 +24,15 @@
 # An alarm, and a sign that says "do not trust this", never move and never fade.
 
 namespace eval motion {
-    # Milliseconds: a part comes, a part goes, a small part fades, and the chart
-    # goes to another place
-    variable in 260
-    variable out 180
+    # How a page and a report come: "soft" fades in over a short way, and "slide"
+    # goes the whole way from the edge
+    variable way soft
+    # Milliseconds: a part comes and goes softly, it slides in and out, a small
+    # part fades, and the chart goes to another place
+    variable soft 220
+    variable softout 150
+    variable in 380
+    variable out 240
     variable fade 150
     variable chart 420
     variable near 300
@@ -36,7 +41,7 @@ namespace eval motion {
     variable steps 14
     # The way of a page from the left edge, and of a card
     variable side 700
-    variable lift 28
+    variable lift 24
     # A pull closes the sheet after this part of its height, or with this speed in
     # points for each second
     variable part 0.3
@@ -59,6 +64,8 @@ proc motion::begin {} {
     variable there {}
     variable going {}
     variable grip {}
+    variable soft
+    variable softout
     variable in
     variable out
     variable fade
@@ -67,8 +74,14 @@ proc motion::begin {} {
     variable side
     variable lift
     set css "
-        .m-in { transition: translate ${in}ms cubic-bezier(0.2, 0.9, 0.3, 1), opacity ${fade}ms ease-out; }
-        .m-out { transition: translate ${out}ms cubic-bezier(0.4, 0, 0.9, 0.6), opacity ${fade}ms ease-in; }
+        .m-in { transition: translate ${in}ms cubic-bezier(0.25, 0.8, 0.2, 1), opacity ${fade}ms ease-out, box-shadow 140ms linear [expr {$in - 140}]ms; }
+        .m-out { transition: translate ${out}ms cubic-bezier(0.5, 0, 0.8, 0.7), opacity ${fade}ms ease-in; }
+        .m-soft, .m-soft * { transition: opacity ${soft}ms ease-out, translate ${soft}ms cubic-bezier(0.2, 0.7, 0.2, 1), color ${soft}ms ease-out, box-shadow [expr {$soft / 2}]ms linear [expr {$soft / 2}]ms; }
+        .m-softout, .m-softout * { transition: opacity ${softout}ms ease-in, translate ${softout}ms ease-in, color ${softout}ms ease-in, box-shadow [expr {$softout / 3}]ms linear; }
+        .m-thin { translate: 0px ${lift}px; box-shadow: 0 2px 10px rgba(0,0,0,0); }
+        .m-thin, .m-thin * { opacity: 0; }
+        .m-soft Text, .m-softout Text { opacity: 1; background: transparent; }
+        .m-thin Text { opacity: 1; background: transparent; color: transparent; }
         .m-side { translate: -${side}px 0px; }
         .m-lift { translate: 0px ${lift}px; }
         .m-gone { opacity: 0; }
@@ -106,14 +119,17 @@ proc motion::near {script} {
     set ::chart::coast [expr {[chart::Now] + $near}]
 }
 
+# 1 for a card that fades. ztk fades each part of it by itself, so the style has
+# a rule for all of them, and the text of a report fades by its color.
+proc motion::Soft {form} { variable way; expr {$way eq "soft" && $form ne "fade"} }
+
 proc motion::here {w} { variable going; expr {[winfo exists $w] && ![dict exists $going $w]} }
 
 # The class of W outside of its place
 proc motion::Away {w form} {
     variable step
     variable steps
-    # ztk fades each part of a card by itself, so its shadow shows through and a
-    # list stays. A card with content moves, and only a small part fades.
+    if {[Soft $form]} { return m-thin }
     switch $form { fade { return m-gone } side { return m-side } lift { return m-lift } }
     set high [expr {[winfo height $w] > 1 ? [winfo height $w] : [winfo reqheight $w]}]
     return m-low[expr {min($steps, max(1, int(ceil($high / double($step)))))}]
@@ -132,9 +148,16 @@ proc motion::in {w form} {
     ztk::class $w add $away
     if {$form eq "fade"} { Flat $w }
     update idletasks
-    ztk::class $w add m-in
+    ztk::class $w add [expr {[Soft $form] ? "m-soft" : "m-in"}]
     ztk::class $w remove $away
+    if {[Soft $form]} {
+        variable soft
+        after [expr {$soft + 60}] [list motion::Calm $w [winfo id $w]]
+    }
 }
+
+# The fade is over. A new color, as at night, comes at once in all parts.
+proc motion::Calm {w id} { if {[here $w] && [winfo id $w] eq $id} { ztk::class $w remove m-soft } }
 
 # The shadow comes when the part is there: through a thin one it looks dark.
 proc motion::Flat {w} {
@@ -149,16 +172,20 @@ proc motion::out {w {script ""}} {
     variable came
     variable going
     variable out
+    variable softout
     if {![here $w]} return
     dict set going $w $script
-    if {[less] || ![dict exists $came $w] || [dict get $came $w] eq "lift" || ![winfo ismapped $w]} { end $w; return }
+    if {[less] || ![dict exists $came $w] || ![winfo ismapped $w]} { end $w; return }
+    set form [dict get $came $w]
+    set soft [Soft $form]
+    if {$form eq "lift" && !$soft} { end $w; return }
     if {[string match $w.* [focus]]} { focus . }
     Free $w
-    ztk::class $w remove m-in
-    ztk::class $w add m-out
-    if {[dict get $came $w] eq "fade"} { ztk::class $w add m-flat }
-    ztk::class $w add [Away $w [dict get $came $w]]
-    after $out [list motion::Over $w [winfo id $w]]
+    foreach c {m-in m-soft} { ztk::class $w remove $c }
+    ztk::class $w add [expr {$soft ? "m-softout" : "m-out"}]
+    if {$form eq "fade"} { ztk::class $w add m-flat }
+    ztk::class $w add [Away $w $form]
+    after [expr {$soft ? $softout : $out}] [list motion::Over $w [winfo id $w]]
 }
 
 # A press on W and its parts goes to the chart from now on.
