@@ -522,12 +522,11 @@ pub const Chart = struct {
                     .at = if (std.math.isFinite(age)) time - std.math.lossyCast(i64, age * 1000) else null,
                 };
             }
-            const px = ch.density(h);
             for (ch.places[0..s.pin_count], s.pins[0..s.pin_count]) |p, *out| {
                 var x: f32 = 0;
                 var y: f32 = 0;
                 api.geo_to_screen(h, p.lon, p.lat, &x, &y);
-                out.* = .{ .id = p.id, .x = x / px, .y = y / px };
+                out.* = .{ .id = p.id, .x = x, .y = y };
             }
         }
         const old = ch.shared.get();
@@ -590,12 +589,6 @@ pub const Chart = struct {
     /// A copy of a text of the core, in the arena `a`.
     pub fn text(a: Allocator, t: c.Text) Allocator.Error!Data {
         return .{ .text = try a.dupe(u8, std.mem.span(t orelse return .{ .text = "" })) };
-    }
-
-    /// The pixels for each point.
-    pub fn density(ch: *Chart, h: *c.Handle) f32 {
-        const d = ch.api.pixel_density(h);
-        return if (d > 0) d else 1;
     }
 
     fn mode(v: c_int) state.Mode {

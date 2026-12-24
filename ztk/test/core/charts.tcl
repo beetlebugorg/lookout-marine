@@ -29,7 +29,8 @@ if {$step eq "first"} {
     check "the file is on the list" {[until {[lookout::library list] ne "" && [lookout::library charts] ne ""}]}
     check "it opens" {[until {[lindex [lookout::chart state] 0] eq "open"}]}
     set path [dict get [lindex [lookout::library list] 0] path]
-    check "it is in view" {[until {[lindex [lookout::chart view] 2] > 6}]}
+    # First all of the chart, and then on to 1:20,000. Only that is the place.
+    check "it is in view" {[until {abs([lookout::chart scale] - 20000) < 200}]}
     # A place of its own, as the view of the whole chart comes also by itself.
     lookout::chart go -76.47 38.97 -zoom 12
     check "a place of its own" {[until {abs([lindex [lookout::chart view] 2] - 12) < 0.01}]}

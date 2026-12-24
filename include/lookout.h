@@ -137,9 +137,12 @@ float lookout_pixel_density(lookout *h);                          /* HiDPI px/pt
  * catch between the two values. */
 void lookout_set_pixel_density(lookout *h, float density);
 
-/* ---- interaction (pixel coords; *_logical scale by pixel density) ------- */
-void lookout_pan(lookout *h, float dx_px, float dy_px);
-void lookout_zoom_at(lookout *h, double dzoom, float x_px, float y_px);
+/* ---- interaction --------------------------------------------------------- */
+/* Each place on the screen is in points from the top left corner of the view,
+ * the unit of lookout_resize, also on a screen with more than one pixel for a
+ * point. Do not multiply or divide by the pixel density. */
+void lookout_pan(lookout *h, float dx_pt, float dy_pt);
+void lookout_zoom_at(lookout *h, double dzoom, float x_pt, float y_pt);
 void lookout_pan_logical(lookout *h, float dx_pt, float dy_pt);
 /* Zoom by `dzoom` about a point, eased: the camera reaches the new zoom about
  * 85 ms later. For a wheel click or a keyboard step, so a discrete input draws
@@ -149,8 +152,8 @@ void lookout_zoom_at_logical(lookout *h, double dzoom, float x_pt, float y_pt);
  * such as a pinch. The chart holds the point under the fingers and follows
  * them frame for frame. Clears an ease already running. */
 void lookout_zoom_about_logical(lookout *h, double dzoom, float x_pt, float y_pt);
-void lookout_screen_to_geo(lookout *h, float x_px, float y_px, double *lon, double *lat);
-void lookout_geo_to_screen(lookout *h, double lon, double lat, float *x_px, float *y_px);
+void lookout_screen_to_geo(lookout *h, float x_pt, float y_pt, double *lon, double *lat);
+void lookout_geo_to_screen(lookout *h, double lon, double lat, float *x_pt, float *y_pt);
 
 /* ---- follow mode -------------------------------------------------------- */
 /* Hold own ship at a fixed point on screen — the horizontal centre, three

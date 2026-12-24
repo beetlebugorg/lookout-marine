@@ -354,7 +354,6 @@ const Core = struct {
         .close = close,
         .resize = resize,
         .set_pixel_density = setDensity,
-        .pixel_density = getDensity,
         .frame_next = frameNext,
         .frame_kick = kick,
         .get_view = getView,
@@ -784,9 +783,6 @@ const Core = struct {
     fn setDensity(h: *c.Handle, d: f32) callconv(.c) void {
         of(h).density = d;
     }
-    fn getDensity(h: *c.Handle) callconv(.c) f32 {
-        return of(h).density;
-    }
     fn frameNext(h: *c.Handle, f: *c.Frame) callconv(.c) void {
         f.* = .{ .verdict = if (of(h).dirty) .render else .idle, .wait_ms = 0, .building = 0 };
     }
@@ -845,13 +841,13 @@ const Core = struct {
     }
     fn toGeo(h: *c.Handle, x: f32, y: f32, lon: *f64, lat: *f64) callconv(.c) void {
         const k = of(h);
-        lon.* = k.view.lon + x / k.density * 0.5;
-        lat.* = k.view.lat - y / k.density * 0.5;
+        lon.* = k.view.lon + x * 0.5;
+        lat.* = k.view.lat - y * 0.5;
     }
     fn toScreen(h: *c.Handle, lon: f64, lat: f64, x: *f32, y: *f32) callconv(.c) void {
         const k = of(h);
-        x.* = @floatCast((lon - k.view.lon) * 2 * k.density);
-        y.* = @floatCast((k.view.lat - lat) * 2 * k.density);
+        x.* = @floatCast((lon - k.view.lon) * 2);
+        y.* = @floatCast((k.view.lat - lat) * 2);
     }
     fn followSet(h: *c.Handle, on: c_int) callconv(.c) void {
         of(h).follow = if (on != 0) 2 else 0;
@@ -1152,13 +1148,16 @@ test "a chart at rest draws no frame" {
     try r.until("lindex [lookout::chart view] 0", "5.0");
 }
 
-test "a question gets one answer, with the density of the screen" {
+test "a place and a pin are in points, also on a screen with two pixels for each" {
     var r: Rig = undefined;
     try rig(&r);
     defer r.deinit();
     try r.ch.act(chart.Chart.resize, chart.Size{ .w = 300, .h = 200, .density = 2 });
     _ = try r.it.eval("lookout::chart place 2 4 -command {answer {a b}}");
     try r.until("set got", "{{a b} ok {-75.0 37.0}}");
+    _ = try r.it.eval("lookout::chart pin here -75 37");
+    try r.until("lookout::chart pins", "here {2.0 4.0}");
+    _ = try r.it.eval("lookout::chart unpin here");
     try testing.expectEqual(300, r.core.w);
 }
 

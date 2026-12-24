@@ -93,6 +93,11 @@ fn start(init: std.process.Init) !void {
         .platform = if (ios) (try ztk.uikit.UIKit.init(gpa)).platform() else null,
     });
     defer ui.deinit();
+    // A test with no display on a screen with more than one pixel for a point,
+    // as each phone and most new computers have.
+    if (init.environ_map.get("ZTK_HEADLESS") != null) if (init.environ_map.get("ZTK_SCALE")) |v| {
+        if (ui.app.window) |w| w.scale = try std.fmt.parseFloat(f32, v);
+    };
     ui.it.output = .{ .ctx = null, .write = write, .err = write };
     ui.app.on_exit = exit;
     ui.it.hosts.event = .{ .now = now, .sleep = sleep };
