@@ -63,7 +63,7 @@ extern fn lookout_tick_anim(h: ?*anyopaque, dt: f64) void;
 extern fn lookout_cycle_scheme(h: ?*anyopaque) void;
 extern fn lookout_pixel_density(h: ?*anyopaque) f32;
 extern fn lookout_set_pixel_density(h: ?*anyopaque, d: f32) void;
-extern fn lookout_screen_to_geo(h: ?*anyopaque, x_px: f32, y_px: f32, lon: *f64, lat: *f64) void;
+extern fn lookout_screen_to_geo(h: ?*anyopaque, x_pt: f32, y_pt: f32, lon: *f64, lat: *f64) void;
 extern fn lookout_overscale(h: ?*anyopaque) f64;
 extern fn lookout_scale_denominator(h: ?*anyopaque) f64;
 extern fn lookout_is_building(h: ?*anyopaque) c_int;

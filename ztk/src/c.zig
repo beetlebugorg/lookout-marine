@@ -261,7 +261,6 @@ pub const Api = struct {
     close: *const fn (*Handle) callconv(.c) void,
     resize: *const fn (*Handle, u32, u32) callconv(.c) c_int,
     set_pixel_density: *const fn (*Handle, f32) callconv(.c) void,
-    pixel_density: *const fn (*Handle) callconv(.c) f32,
     frame_next: *const fn (*Handle, *Frame) callconv(.c) void,
     frame_kick: *const fn (*Handle) callconv(.c) void,
     get_view: *const fn (*Handle, *View) callconv(.c) void,
@@ -368,7 +367,6 @@ pub const core: Api = .{
     .close = lookout_close,
     .resize = lookout_resize,
     .set_pixel_density = lookout_set_pixel_density,
-    .pixel_density = lookout_pixel_density,
     .frame_next = lookout_frame_next,
     .frame_kick = lookout_frame_kick,
     .get_view = lookout_get_view,
@@ -569,7 +567,6 @@ pub extern fn lookout_render_rgba(h: *Handle, dst: [*]u8, dst_len: usize) c_int;
 extern fn lookout_close(h: *Handle) void;
 extern fn lookout_resize(h: *Handle, width: u32, height: u32) c_int;
 extern fn lookout_set_pixel_density(h: *Handle, density: f32) void;
-extern fn lookout_pixel_density(h: *Handle) f32;
 extern fn lookout_get_view(h: *Handle, out: *View) void;
 extern fn lookout_set_view(h: *Handle, v: *const View) void;
 extern fn lookout_default_view(h: *Handle, out: *View) void;
@@ -583,8 +580,8 @@ extern fn lookout_zoom_at_logical(h: *Handle, dzoom: f64, x_pt: f32, y_pt: f32) 
 extern fn lookout_zoom_about_logical(h: *Handle, dzoom: f64, x_pt: f32, y_pt: f32) void;
 extern fn lookout_rotate_drag_logical(h: *Handle, x0_pt: f32, y0_pt: f32, x1_pt: f32, y1_pt: f32) void;
 extern fn lookout_reset_rotation(h: *Handle) void;
-extern fn lookout_screen_to_geo(h: *Handle, x_px: f32, y_px: f32, lon: *f64, lat: *f64) void;
-extern fn lookout_geo_to_screen(h: *Handle, lon: f64, lat: f64, x_px: *f32, y_px: *f32) void;
+extern fn lookout_screen_to_geo(h: *Handle, x_pt: f32, y_pt: f32, lon: *f64, lat: *f64) void;
+extern fn lookout_geo_to_screen(h: *Handle, lon: f64, lat: f64, x_pt: *f32, y_pt: *f32) void;
 extern fn lookout_follow_set(h: *Handle, on: c_int) void;
 extern fn lookout_follow_active(h: *Handle) c_int;
 extern fn lookout_course_up_set(h: *Handle, on: c_int) void;
