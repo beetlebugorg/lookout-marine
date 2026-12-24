@@ -152,6 +152,12 @@ test overlay.pin-1 {a click opens the card of a vessel, in the words of a sailor
     lappend out [pick::shown] [core::calls {pick at *}]
 } -result "{Thunder Bay} {Speed\n4.0 kn\nLast report\n3 s ago} 0 {}"
 
+test overlay.pin-5 {how near a vessel comes stands first, and the number of one with no name stands there one time} -body {
+    screen_on phone symbol [vessel "MMSI 367000001" rows {{MMSI 367000001} {SOG "8.0 kn"} {CPA "12 m"} {TCPA "3.6 min"}}]
+    tap 200 300
+    list [.report.title cget -text] [.report.rows get 1.0 end-1c]
+} -result "{MMSI 367000001} {Passes at\n12 m\nPasses in\n3.6 min\nSpeed\n8.0 kn}"
+
 test overlay.pin-2 {the card goes with the vessel, and has its newest values} -body {
     screen_on phone symbol [vessel ANNE]
     tap 200 300
@@ -856,6 +862,21 @@ test ais.locate-1 {a row goes to its own vessel and opens its card, also when tw
     }
     set out
 } -result {{{chart go -76.45 38.99}} {The right one} 1 {{chart go -76.45 38.99}} {The right one} 1}
+
+test ais.locate-4 {the card stands beside the list, and without room for both the list goes} -body {
+    set out {}
+    foreach width {1280 1040 900} {
+        screen_on computer table $::ships symbol [vessel ANNE]
+        wm geometry . ${width}x800; update
+        table::open; drive::Settle
+        drive::click ANNE -role button
+        drive::Settle
+        set right [expr {[winfo rootx .report] + [winfo width .report]}]
+        lappend out [winfo exists .page] [expr {$right <= $width}]
+        if {[winfo exists .page]} { lappend out [expr {[winfo rootx .report] > [winfo rootx .page] + [winfo width .page]}] }
+    }
+    set out
+} -result {1 1 1 1 1 1 0 1}
 
 test ais.locate-2 {a plugin with other names for its symbols: the card is of the one at the place, and never of the chart} -body {
     screen_on phone table $::ships objects [list $::buoy]

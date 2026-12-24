@@ -180,7 +180,7 @@ proc table::Row {columns row} {
 proc table::Go {id lon lat} {
     variable at
     set plugin [lindex $at 0]
-    if {!$::screen::wide} page::close
+    if {[screen::beside] eq ""} page::close
     ::lookout::chart go $lon $lat
     # The chart gives a symbol the name PLUGIN/ID.
     pick::object $plugin/$id [expr {[winfo width .chart] / 2}] [expr {[winfo height .chart] / 2}]

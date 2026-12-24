@@ -73,10 +73,16 @@ proc pick::Live {value} {
     Later
 }
 
-# The same form as an object of the chart
+# The same form as an object of the chart. How near a vessel comes stands first,
+# and a line that only repeats the title goes.
 proc pick::Thing {value} {
     variable words
-    set rows [lmap row [dict get $value rows] {
+    set first {}
+    set rest {}
+    foreach row [dict get $value rows] {
+        if {[lindex $row 0] in {CPA TCPA}} { lappend first $row } elseif {[join $row] ne [dict get $value title]} { lappend rest $row }
+    }
+    set rows [lmap row [concat $first $rest] {
         lassign $row name text
         lassign [dict getdef $words $name [list $name %s]] name form
         list label $name value [string map [list %s $text] $form] depth 0 file ""
@@ -167,6 +173,8 @@ proc pick::Show {list lon lat} {
     variable next
     after cancel $next
     if {![winfo exists $card]} Make
+    # The page would cover the card.
+    if {[winfo exists .page] && [screen::beside] eq ""} page::close
     ::lookout::chart pin report $lon $lat
     Fill
     screen::layout
