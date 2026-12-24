@@ -105,6 +105,25 @@ test noaa.download-3 {the set can come after the end of the work} -body {
     core::calls {chart open *}
 } -result {{chart open /n/b.pmtiles}}
 
+test noaa.download-7 {after a restart the charts that are ready open at once, and the place stays when the rest comes} -body {
+    core::screen
+    set out {}
+    foreach pressed {0 1} {
+        screen_on phone remembered 1 noaa {work running loading 1}
+        set ::ready::ordered $pressed
+        ready::open
+        set ::core::sets {{path /n name NOAA on 1 read 1 noaa 1 pictures 0 charts 1}}
+        set ::core::charts /n/a.pmtiles
+        core::tell Library
+        lappend out [core::calls {chart open *}]
+        set ::core::charts {/n/a.pmtiles /n/b.pmtiles}
+        set ::core::noaa {work done}
+        core::tell Noaa
+        lappend out [lindex [core::calls {chart open *}] end] $::chart::fitting
+    }
+    set out
+} -result {{{chart open {}} {chart open /n/a.pmtiles}} {chart open {/n/a.pmtiles /n/b.pmtiles}} 0 {{chart open {}} {chart open /n/a.pmtiles}} {chart open /n/b.pmtiles} 1}
+
 test noaa.updates-2 {a new edition has the name of the old chart, so the chart opens again} -body {
     screen_on phone charts /n/a.pmtiles noaa {work running}
     core::tell Noaa
