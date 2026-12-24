@@ -1,0 +1,55 @@
+# A tap finds an object from the scale on at which the chart shows it, with the
+# real core and a real chart:
+#     ZTK_HEADLESS=1 zig-out/bin/lookout test/core/tap.tcl CHART.pmtiles
+#
+# SCAMIN is the smallest scale of an object. The core gave the engine a zoom that
+# was one too small, and the engine did not count the latitude. So a tap at 39
+# degrees north missed what the chart showed from 1:30,000 to 1:25,000. The two
+# faults hid each other in part, and each one alone is worse.
+proc done {status value} { set ::answer [list $status $value] }
+proc ask {args} { unset -nocomplain ::answer; {*}$args -command done; if {![info exists ::answer]} {vwait ::answer}; return $::answer }
+proc settle {} {
+    # The answer of a question comes after the jobs before it.
+    ask lookout::chart place 0 0
+    while {[lookout::chart state] in {none opening} || [lookout::chart building]} { set ::tick 0; after 20 {set ::tick 1}; vwait ::tick }
+}
+# The words of each object at AT with the smallest scale N
+proc found {at n} {
+    set out {}
+    foreach f [lindex [ask lookout::pick at {*}$at] 1] {
+        if {[regexp {"SCAMIN":"(\d+)"} [dict get $f raw] - s] && $s == $n} { lappend out "[dict get $f class] [dict get $f raw]" }
+    }
+    lsort -unique $out
+}
+lookout::chart open $argv
+settle
+if {[lookout::chart state] ne "open"} { puts "FAILED [lookout::chart state]"; exit 1 }
+lookout::chart fit
+settle
+lassign [lookout::chart view] lon lat
+lookout::chart go $lon $lat -scale 8000
+settle
+
+# One place for each smallest scale
+set places {}
+for {set x 32} {$x < [winfo width .]} {incr x 64} {
+    for {set y 32} {$y < [winfo height .]} {incr y 64} {
+        set at [lindex [ask lookout::chart place $x $y] 1]
+        foreach f [lindex [ask lookout::pick at {*}$at] 1] {
+            if {[regexp {"SCAMIN":"(\d+)"} [dict get $f raw] - s] && $s > 9000 && ![dict exists $places $s]} { dict set places $s $at }
+        }
+    }
+}
+if {[dict size $places] < 2} { puts "FAILED: this chart has too few objects with a smallest scale: $places"; exit 1 }
+set bad 0
+dict for {n at} $places {
+    set seen {}
+    foreach part {.5 .97 1.03 1.5} {
+        lookout::chart go {*}$at -scale [expr {$n * $part}]
+        settle
+        lappend seen [expr {[llength [found $at $n]] > 0}]
+    }
+    if {$seen eq {1 1 0 0}} { puts "ok 1:$n at $at" } else { incr bad; puts "FAILED 1:$n at $at: at .5, .97, 1.03, and 1.5 of it a tap finds $seen" }
+}
+puts [expr {$bad ? "$bad failed" : "ok all"}]
+exit [expr {$bad > 0}]
