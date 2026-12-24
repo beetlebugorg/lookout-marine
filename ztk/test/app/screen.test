@@ -789,10 +789,10 @@ test overlay.pin-1 {a click opens the card of a vessel, in the words of a sailor
 } -result "{Thunder Bay} {Speed\t4.0 kn\nLast report\t3 s ago} 0 {}"
 
 test overlay.pin-5 {how near a vessel comes stands first, and the number of one with no name stands there one time} -body {
-    screen_on phone symbol [vessel "MMSI 367000001" rows {{MMSI 367000001} {SOG "8.0 kn"} {CPA "12 m"} {TCPA "3.6 min"}}]
+    screen_on phone symbol [vessel "MMSI 899000001" rows {{MMSI 899000001} {SOG "8.0 kn"} {CPA "12 m"} {TCPA "3.6 min"}}]
     report 200 300
     list [.report.title cget -text] [.report.rows get 1.0 end-1c]
-} -result "{Ship 367000001} {Passes at\t0.01 nm\nPasses in\t4 min\nSpeed\t8.0 kn}"
+} -result "{Ship 899000001} {Passes at\t0.01 nm\nPasses in\t4 min\nSpeed\t8.0 kn}"
 
 test overlay.hover-1 {the pointer rests on a vessel: its data shows, and it goes with the pointer, the vessel, or a click} -body {
     screen_on computer symbol [vessel ANNE]
@@ -1507,8 +1507,8 @@ test alarm.banner-2 {at most two, the first one the most urgent, and a count of 
 } -result {2 1}
 
 test alarm.banner-3 {the words of another plugin stay as they are} -body {
-    list [alarm::Words "Anchor drags" "42 m"] [alarm::Words "AIS CPA alarm" "367000001 is closing inside your CPA limit"] [alarm::Words "" "Only this"]
-} -result {{{Anchor drags} {42 m}} {{A ship passes very close} {Ship 367000001 comes inside your safe distance.}} {{Only this} {}}}
+    list [alarm::Words "Anchor drags" "42 m"] [alarm::Words "AIS CPA alarm" "899000001 is closing inside your CPA limit"] [alarm::Words "" "Only this"]
+} -result {{{Anchor drags} {42 m}} {{A ship passes very close} {Ship 899000001 comes inside your safe distance.}} {{Only this} {}}}
 
 test alarm.sound-1 {an alarm sounds at once and again until its answer, and a warning does not} -setup {
     set ::beeps 0
@@ -2032,7 +2032,7 @@ test plugin.list-3 {a plugin that waits has a page, and says what for} -body {
 } -result {1 1}
 
 set ::ships {
-    {id 1 at {-76.45 38.99} cells {ANNE 367000001 1703.8 45.2 4.1 92.6 250 alarm}}
+    {id 1 at {-76.45 38.99} cells {ANNE 899000001 1703.8 45.2 4.1 92.6 250 alarm}}
     {id 2 at {-76.50 38.95} cells {"" 367000002 3704 270 0 "" "" ""}}
     {id 3 at {} cells {"BAY PILOT" 367000003 "" "" 10.3 1852 4500 ""}}
 }
@@ -2043,7 +2043,7 @@ test ais.target-list-1 {each vessel with what is known, and nothing for what is 
     drive::Settle
     after 50 {set ::go 1}; vwait ::go
     drive::Settle
-    list [drive::sees "0.92 nm away, at 045°, 8.0 kn, passes at 0.05 nm, in 4 min, MMSI 367000001"] \
+    list [drive::sees "0.92 nm away, at 045°, 8.0 kn, passes at 0.05 nm, in 4 min, MMSI 899000001"] \
         [drive::sees "2.00 nm away, at 270°, 0.0 kn"] [drive::sees "20.0 kn, passes at 1.00 nm, in 1 h 15 min, MMSI 367000003"] \
         [dict get [ztk::accessible [drive::find ANNE -role button]] -description] [drive::sees "Ship 367000002"] $::core::open
 } -result {1 1 1 Alarm 1 1}
