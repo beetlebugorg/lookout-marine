@@ -13,7 +13,7 @@ The screens of the app (`../app`) on ztk alone, with no core. `cards.tcl` shows 
 
 `drawn.tcl` shows a chart of shapes in the place of the prepared pictures: a region of `tile57 drawing --area`. It is sharp at each zoom, and it has day, dusk, and night in one file. It gives the same commands as `cards.tcl`.
 
-1. `tile57 drawing FOLDER --area -76.60,38.85,-76.35,39.05 --zooms 11-16 -o pack/chart.t57` writes the chart.
+1. `tile57 drawing FOLDER --area -76.60,38.85,-76.35,39.05 --zooms 11-16 --no-other -o pack/chart.t57` writes the chart. `--no-other` gives the standard display, as the prepared pictures have it. Without it the file also has the depth numbers and the rest of the category "other".
 2. Put `drawn.tcl` into `pack`, and `tools/drawing/drawing.tcl` and `tools/drawing/region.tcl` of tile57.
 
 `main.tcl` uses the drawn chart when `pack/chart.t57` is there. `ztk --headless --allow file,channels,clock,event drawn-check.tcl pack` checks the commands with no window, at the 800 by 444 points of the board.
