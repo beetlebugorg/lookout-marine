@@ -140,11 +140,26 @@ test hud.small-1 {the line at the foot has the numbers, and what is not known ta
         core::boat {*}$boat
         core::tell Boat
         at_rest
-        lappend out [list [hud::small] [lmap x {fix speed course depth} { winfo ismapped .bar.numbers.$x }] [expr {[winfo height .bar] <= 50}] [wrong]]
+        lappend out [list [hud::small] [lmap x {fix speed course depth} { winfo ismapped .bar.numbers.$x }] [expr {[winfo height .bar] <= 66}] [wrong]]
     }
     set out
-} -result {{numbers {0 1 1 1} 1 {}} {beside {1 0 0 1} 1 {}} {beside {1 0 0 1} 1 {}} {link {1 0 0 0} 1 {}} {both {1 1 1 1} 0 {}}}
+} -result {{both {1 1 1 1} 1 {}} {both {1 1 1 1} 1 {}} {both {1 1 1 1} 1 {}} {link {1 0 0 0} 1 {}} {both {1 1 1 1} 1 {}}}
 
+test hud.small-4 {the line at the foot says whose position it has, and a lost boat too} -body {
+    set out {}
+    foreach {fix follow} {{state live lon -76.4596 lat 38.9671} on {state live lon -76.4596 lat 38.9671} off {state lost} off {state none} off} {
+        screen_on phone follow $follow fix $fix
+        wm geometry . 360x640
+        at_rest
+        event generate .chart <<ChartMoved>> -data touch
+        drive::Settle
+        lappend out [list [.bar.numbers.fix.who cget -text] [.bar.numbers.fix.value cget -text] [.bar.numbers.fix.far cget -text] [.bar.numbers.fix.far cget -image] [lmap w {who value far} { expr {[winfo width .bar.numbers.fix.$w] < [winfo reqwidth .bar.numbers.fix.$w]} }] [expr {[winfo rootx .bar.numbers.fix] + [winfo reqwidth .bar.numbers.fix] <= 356}] [winfo ismapped .chart.crosscard] [wrong]]
+    }
+    join $out \n
+} -result {Boat {38°58.212'N  076°27.978'W} {} {} {0 0 0} 1 0 {}
+Cross {38°58.21'N  076°27.98'W} {0.36 nm, 301°} {} {0 0 0} 1 0 {}
+Cross {38°58.21'N  076°27.98'W} {Boat unknown} icon-clock {0 0 0} 1 0 {}
+Cross {38°58.21'N  076°27.98'W} {} {} {0 0 0} 1 0 {}}
 test hud.small-3 {an old number says its age in the line, and no button moves} -body {
     screen_on phone
     at_rest
@@ -166,7 +181,7 @@ test hud.small-2 {the line changes when the boat sends its first data} -body {
     core::tell Boat
     drive::Settle
     lappend out [hud::small] [winfo ismapped .bar.numbers.speed] [winfo ismapped .bar.numbers.fix] [wrong]
-} -result {link numbers 1 0 {}}
+} -result {link both 1 1 {}}
 
 proc covered {} {
     set area 0
@@ -181,7 +196,7 @@ test window.rest-1 {a small window is almost all chart, and a large one has its 
         wm geometry . $size
         at_rest
         set now [covered]
-        if {$now > 17 || [wrong] ne "" || [winfo ismapped .zoom] || [winfo ismapped .bar.buttons]} { lappend bad $size $now [wrong] }
+        if {$now > 19 || [wrong] ne "" || [winfo ismapped .zoom] || [winfo ismapped .bar.buttons]} { lappend bad $size $now [wrong] }
         if {[winfo width .bar] != [winfo width .] || [winfo y .bar] + [winfo height .bar] != [winfo height .]} { lappend bad $size edge }
     }
     screen_on computer
@@ -208,7 +223,7 @@ test window.rest-2 {a press on the numbers or on the button shows the controls, 
     }
     # The press on the chart did nothing else.
     lappend out [pick::shown]
-} -result {{1 1 1 1} {} {0 0 0 0} {1 1 1 1} {} {0 0 0 0} {1 1 1 1} {} {0 0 0 0} 0}
+} -result {{1 1 1 1} {} {0 0 1 1} {1 1 1 1} {} {0 0 1 1} {1 1 1 1} {} {0 0 1 1} 0}
 
 test window.rest-3 {an open page puts the controls away, and Escape does too} -body {
     screen_on phone
@@ -227,7 +242,7 @@ test window.rest-3 {an open page puts the controls away, and Escape does too} -b
     lappend out [winfo ismapped .bar.buttons]
 } -result {Settings 0 0}
 
-test window.rest-4 {at rest the compass shows on a turned chart only, and "Back to boat" when the chart is away from the boat} -body {
+test window.rest-4 {at rest the compass stays, and "Back to boat" shows when the chart is away from the boat} -body {
     screen_on phone follow on
     at_rest
     set out [lmap w {.compass .follow} { winfo ismapped $w }]
@@ -238,8 +253,111 @@ test window.rest-4 {at rest the compass shows on a turned chart only, and "Back 
     lappend out {*}[lmap w {.compass .follow} { winfo ismapped $w }] [wrong]
     drive::click "Back to boat"
     lappend out [core::calls {chart follow ?}]
-} -result {0 0 1 1 {} {{chart follow 1}}}
+} -result {1 0 1 1 {} {{chart follow 1}}}
 
+# A light on its structure, a wreck, and the water, as the core has them.
+set light {title "Fl G 4s 4.5m 4M" subtitle "Light, flashing green" chip "Fl G 4s 4.5m 4M" class LIGHTS cell US5 empty {} notes {} rows {} source {} footnote {} raw {}}
+set beacon {title "Harbor Entrance Light 5" subtitle "Beacon Lateral, green stake" chip "Beacon Lateral" class BCNLAT cell US5 empty {} notes {} rows {} source {} footnote {} raw {}}
+set wreck {title Wreck subtitle "" chip Wreck class WRECKS cell US5 empty {} notes {} rows {} source {} footnote {} raw {}}
+set water {title "1.8 m–3.6 m" subtitle "Depth Area" chip "Depth Area" class DEPARE cell US5 empty {} notes {} rows {} source {} footnote {} raw {}}
+
+proc crossover {objects args} {
+    screen_on phone follow off objects $objects {*}$args
+    at_rest
+    event generate .chart <<ChartMoved>> -data touch
+    drive::Settle
+    wait 350
+}
+proc oncross {} { list [.chart.crosscard.name cget -text] [.chart.crosscard.about cget -text] $::hud::hold }
+proc cardpress {} {
+    set c .chart.crosscard
+    event generate .chart <<ChartTap>> -x [expr {[winfo x $c] + 20}] -y [expr {[winfo y $c] + 12}] -data touch
+    drive::Settle
+}
+
+test pick.cross-1 {the card says what is under the cross} -body {
+    set out {}
+    foreach list [list [list $light $beacon $water] [list $light $water] [list $light $beacon $wreck $water] [list $water] {}] {
+        crossover $list
+        lappend out [oncross]
+    }
+    join $out \n
+} -result {{Harbor Entrance Light 5} {Fl G 4s 4.5m 4M} 1
+{Fl G 4s 4.5m 4M} {Light, flashing green} 1
+Wreck {and Harbor Entrance Light 5} 1
+{1.8 m–3.6 m deep} {} 0
+{} {} 0}
+test pick.cross-2 {a press on the card opens the report of what the card names} -body {
+    crossover [list $light $beacon $water]
+    cardpress
+    list [.report.title cget -text] [llength $::pick::things] $::hud::shown [llength [core::calls {pick at *}]] [wrong]
+} -result {{Harbor Entrance Light 5} 3 0 1 {}}
+test pick.cross-3 {the next drag closes the report and shows the cross again} -body {
+    crossover [list $light $beacon $water]
+    cardpress
+    event generate .chart <<ChartMoved>> -data touch
+    drive::Settle
+    wait 350
+    list [pick::shown] $::hud::shown [lindex [oncross] 0]
+} -result {0 1 {Harbor Entrance Light 5}}
+test pick.cross-4 {a drag does not close the report of a tap} -body {
+    crossover [list $light]
+    event generate .chart <<ChartTap>> -x 100 -y 200 -data touch
+    drive::Settle
+    event generate .chart <<ChartMoved>> -data touch
+    drive::Settle
+    pick::shown
+} -result 1
+test pick.cross-5 {the cross stays for a thing, and goes over plain water} -body {
+    set out {}
+    foreach list [list [list $light] [list $water]] {
+        crossover $list
+        set ::hud::still 200
+        hud::Wait 1
+        wait 500
+        lappend out $::hud::shown
+    }
+    set out
+} -result {1 0}
+test pick.cross-6 {a name goes as soon as the chart moves} -body {
+    crossover [list $light]
+    set ::core::at {-76.5 38.9}
+    event generate . <<LookoutView>>
+    drive::Settle
+    set out [oncross]
+    wait 350
+    list $out [lindex [oncross] 0]
+} -result {{{} {} 0} {Fl G 4s 4.5m 4M}}
+test pick.cross-7 {a vessel under the cross, and its report} -body {
+    crossover [list $light] symbol {id ais.1 title EVER lon -76.5 lat 38.9 rows {{SOG "8.1 kn"} {COG 120°} {Class A}}}
+    set out [oncross]
+    cardpress
+    lappend out [.report.title cget -text] $::pick::symbol
+} -result {EVER {Speed 8.1 kn, Course 120°} 1 EVER ais.1}
+test pick.cross-8 {a vessel that sails away gives its place to the chart} -body {
+    crossover [list $light] symbol {id ais.1 title EVER lon -76.5 lat 38.9 rows {}}
+    set out [lindex [oncross] 0]
+    set ::core::symbol {}
+    wait 1200
+    lappend out [lindex [oncross] 0]
+} -result {EVER {Fl G 4s 4.5m 4M}}
+
+test pick.fade-1 {a finger and a wheel on the fade scroll the report, and it goes at the end} -body {
+    set rows [lmap n {1 2 3 4 5 6 7 8 9 10 11 12 13 14 15} { list label "Row $n" value "Value $n" depth 0 file "" }]
+    screen_on phone objects [list [dict create title Long subtitle "" rows $rows]]
+    wm geometry . 360x640
+    at_rest
+    pick::ask 100 100
+    drive::Settle
+    set f .report.rows.fade
+    set out [winfo ismapped $f]
+    ztk::inject . wheel [expr {[winfo rootx $f] + 40}] [expr {[winfo rooty $f] + 10}] -120
+    wait 300
+    lappend out [expr {[lindex [.report.rows yview] 0] > 0}]
+    .report.rows yview moveto 1
+    wait 100
+    lappend out [winfo ismapped $f]
+} -result {1 1 0}
 test window.rest-5 {the cross of a finger goes when the chart stands still} -body {
     screen_on phone follow off
     at_rest

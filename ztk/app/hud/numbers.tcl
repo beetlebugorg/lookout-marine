@@ -7,12 +7,11 @@
 # seconds it is dashes. None of the signs needs a color.
 #
 #   hud::small                what the line at the foot of a small window shows:
-#                             "numbers", "beside", "both", or "link"
+#                             "both", or "link" with no boat data at all
 #   hud::arrange SMALL        puts the numbers and the position in that form, or
 #                             in the large one for ""
 #
-# The line has no names and no position. A lost position takes the place of the
-# speed and the course, so nothing moves.
+# It has the position above the numbers, and the numbers have no names there.
 
 namespace eval hud {
     variable gone 120
@@ -97,10 +96,7 @@ bind HudNumber <ButtonRelease-1> screen::turn
 proc hud::small {} {
     variable states
     variable fixed
-    if {$fixed eq "live"} { return numbers }
-    if {"live" in [list [dict get $states speed] [dict get $states course]]} { return both }
-    if {$fixed eq "lost" || [dict get $states depth] ne "none"} { return beside }
-    return link
+    expr {$fixed in {none ""} && [join [lsort -unique [dict values $states]]] eq "none" ? "link" : "both"}
 }
 
 # Another form needs another height, so the screen lays out its parts again.
@@ -123,11 +119,9 @@ proc hud::arrange {form} {
             grid $n.$x.room -row 2 -column 0 -columnspan 3 -sticky w
         }
     }
-    switch $form {
-        numbers { grid forget $n.fix }
-        beside { grid forget $n.speed $n.course; grid configure $n.fix -row 1 -columnspan 2 }
-        link { grid forget $n.speed $n.course $n.depth }
-    }
+    if {$form eq "link"} { grid forget $n.speed $n.course $n.depth }
+    foreach part {who value far} { ztk::class $n.fix.$part [expr {$little ? "add" : "remove"}] little }
+    Fix
     # The age has another place in each form.
     Numbers
 }

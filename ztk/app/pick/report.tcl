@@ -4,6 +4,7 @@
 #                            it. With `symbol` it shows only a vessel or another
 #                            symbol of a plugin, and closes when there is none.
 #   pick::object ID ?X Y?    shows the symbol ID of a plugin, or the one at X Y
+#   pick::these LIST LON LAT X Y   shows these objects of the core
 #   pick::close
 #   pick::shown          1 while the report is there
 #
@@ -45,6 +46,14 @@ proc pick::ask {x y {only ""}} {
     incr turn
     set touched [list $x $y]
     ::lookout::pick symbol $x $y -command [list pick::Symbol $turn $x $y $only]
+}
+
+# Shows these objects of the place, which somebody asked for before.
+proc pick::these {list lon lat x y} {
+    variable turn
+    variable touched [list $x $y]
+    incr turn
+    Show $list $lon $lat
 }
 
 proc pick::object {id {x ""} {y ""}} {
@@ -214,6 +223,9 @@ proc pick::Make {} {
     ztk::class $card.rows add report
     ztk::accessible $card.rows -name "What the chart says"
     scrollbar $card.bar -command [list $card.rows yview]
+    # More lines below fade out, so none is cut through its middle.
+    frame $card.rows.fade -height 28
+    ztk::class $card.rows.fade add fade
     button $card.next -image icon-list -compound left -command pick::Next
     button $card.copy -image icon-copy -compound left -text Copy -command pick::Copy
     foreach b {next copy} { ztk::class $card.$b add press }
@@ -235,6 +247,8 @@ proc pick::Scrolled {bar first last} {
     # The text tells it one more time when the report goes.
     if {![winfo exists $bar]} return
     $bar set $first $last
+    set card [winfo parent $bar]
+    if {$last >= 1} { place forget $card.rows.fade } elseif {[winfo manager $card.rows.fade] eq ""} { place $card.rows.fade -in $card.rows -x 0 -rely 1 -anchor sw -relwidth 1 }
     if {$first <= 0 && $last >= 1} { grid forget $bar } elseif {[winfo manager $bar] eq ""} {
         grid $bar -row 2 -column 2 -sticky ns -padx {0 8}
     }
@@ -284,7 +298,8 @@ proc pick::Column {rows} {
 # full width.
 proc pick::Beside {column value} {
     variable form
-    set room [expr {($form ? 520 - 168 : $::screen::wide ? 370 : min(370, [winfo width .] - 24)) - 44 - $column}]
+    # The gaps at the sides and the scrollbar take 58.
+    set room [expr {($form ? 520 - 168 : $::screen::wide ? 370 : min(370, [winfo width .] - 24)) - 58 - $column}]
     expr {$column && [string first \n $value] < 0 && [font measure {Inter -16 bold} $value] <= $room}
 }
 

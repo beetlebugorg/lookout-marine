@@ -3,7 +3,7 @@
 #
 #   ZTK_HEADLESS=1 zig-out/bin/lookout test/core/gestures.tcl
 
-foreach f {app.tcl chart/gestures.tcl hud/cross.tcl} { source [file join [file dirname [info script]] ../../app $f] }
+foreach f {app.tcl icons.tcl chart/gestures.tcl hud/cross.tcl} { source [file join [file dirname [info script]] ../../app $f] }
 
 set failed 0
 proc spin {} { after 5 {incr ::tick}; vwait ::tick }
@@ -80,14 +80,14 @@ until "turned by 60 less 18 degrees" {abs(abs(fmod([view 3] + 540, 360) - 180) -
 touch up 0 650 413 up 1 750 587
 
 set boat [list state live lon [view 0] lat [view 1]]
-until "the cross has a text" {[.chart.crosscard.text cget -text] ne ""}
+until "the cross has a text" {$hud::where ne ""}
 set at [whereis 512 284]
-until "the cross says its place" {[lindex [split [.chart.crosscard.text cget -text] \n] 0] eq [lookout::format position {*}$at -short 1]}
+until "the cross says its place" {[lindex $hud::where 0] eq [lookout::format position {*}$at -short 1]}
 event generate . <<LookoutBoat>>
 # The boat is in the middle of the chart, and the cross 100 points above it.
 set want [hud::Miles [lindex [hud::Range [dict get $boat lon] [dict get $boat lat] {*}$at] 0]]
-until "the cross says the distance from the boat" {[string match "*\n$want from the boat, *" [.chart.crosscard.text cget -text]]}
-puts [.chart.crosscard.text cget -text]
+until "the cross says the distance from the boat" {[string match "$want, *" [lindex $hud::where 1]]}
+puts $hud::where
 
 set z [view 2]
 touch down 0 300 300 up 0 300 300 down 0 300 300 up 0 300 300

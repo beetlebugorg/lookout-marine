@@ -7,6 +7,7 @@ source [file join $root test/drive.tcl]
 source [file join $root test/core.tcl]
 source [file join $root app/app.tcl]
 source [file join $root app/chart/gestures.tcl]
+source [file join $root app/icons.tcl]
 source [file join $root app/hud/cross.tcl]
 
 # The clock stands still, so the speed of a finger is the same in each run.
@@ -302,8 +303,8 @@ test chart.wheel-zoom-1 {one step of the wheel zooms at the pointer} -setup {scr
 proc answer {status value} { set ask $::ask; set ::ask {}; {*}$ask $status $value; drive::Settle }
 proc cross {} {
     if {![winfo ismapped .chart.crossline1]} { return "" }
-    if {![winfo ismapped .chart.crosscard]} { return cross }
-    .chart.crosscard.text cget -text
+    if {$::hud::where eq ""} { return cross }
+    join [lsearch -all -inline -not -exact $::hud::where ""] \n
 }
 proc crossscreen {args} {
     screen {*}$args
@@ -318,11 +319,18 @@ test hud.cross-1 {no cross before a finger moved the chart} -setup crossscreen -
     set b [cross]
     answer ok $::place
     list $a $b [cross]
-} -result [list {} cross "38.97017 -76.46633\n0.50 nm from the boat, 338°"]
+} -result [list {} cross "38.97017 -76.46633\n0.50 nm, 338°"]
 test hud.cross-2 {it asks for the place in the middle of the free part} -setup crossscreen -body {
     fingermoves
     lindex [core::calls {chart place *}] 0
 } -result {chart place 195 330 -command hud::Answer}
+test hud.cross-13 {it asks again when a panel moves it} -setup crossscreen -body {
+    fingermoves
+    answer ok $::place
+    set a [llength [core::calls {chart place *}]]
+    hud::cross .chart -top 126 -bottom 210
+    list [expr {[llength [core::calls {chart place *}]] - $a}] [lindex [core::calls {chart place *}] end]
+} -result {1 {chart place 195 380 -command hud::Answer}}
 test hud.cross-3 {it goes when the chart follows the boat} -setup crossscreen -body {
     fingermoves
     answer ok $::place

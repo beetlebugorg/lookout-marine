@@ -101,6 +101,7 @@ proc screen::open {} {
     # mouse does not. A click has the menu.
     bind .chart <<ChartTap>> {+screen::Tap %x %y %d}
     tip::open
+    set ::hud::names aim::look
     bind .chart <<ChartMenu>> {+chart::menu %x %y}
     screen::Scale
 
@@ -123,7 +124,7 @@ proc screen::open {} {
     foreach {key steps} {plus 1 equal 1 KP_Add 1 minus -1 KP_Subtract -1} { bind . <Key-$key> [list screen::Key %W [list ::lookout::chart zoom $steps]] }
     foreach {key step} {Down 1 Up -1} { bind . <Key-$key> [list screen::Key %W [list screen::Object $step]] }
     bind .chart <Configure> {+screen::layout}
-    bind .chart <<ChartMoved>> {+screen::rest}
+    bind .chart <<ChartMoved>> {+screen::Moved}
     bind . <<Insets>> {+screen::layout}
     bind . <FocusIn> {+if {[string match .page.* %W] || [string match .goto.* %W]} screen::layout}
     app::on . <<LookoutView>> screen::Follow
@@ -168,11 +169,18 @@ proc screen::Escape {} {
     if {[winfo exists .goto]} goto::close elseif {[page::at] eq "" && [rest]} return elseif {[page::at] ne ""} page::back elseif {[pick::shown]} pick::close elseif {[winfo exists .note.close] && [winfo manager .note.close] ne ""} { .note.close invoke }
 }
 
+# A person who moves on with the cross is done with the report that it opened.
+proc screen::Moved {} {
+    rest
+    if {[aim::shows]} pick::close
+}
+
 proc screen::Tap {x y kind} {
     # A press beside an open page closes it, and does nothing else. On a large
     # window the page stands beside the chart, and the chart has its own work.
     if {[winfo exists .page] && [beside] eq ""} { page::close; return }
     if {[rest]} return
+    if {[hud::oncard $x $y]} { aim::open; return }
     # A click with a mouse opens a vessel, and nothing else of the chart.
     pick::ask $x $y {*}[expr {$kind eq "touch" ? "" : "symbol"}]
 }
@@ -241,7 +249,7 @@ proc screen::Place {} {
     hud::scaleform $rest
     hud::followform $rest
     variable stay
-    set ::hud::busy [expr {$compact && $opened && !$stay}]
+    set ::hud::busy [expr {($compact && $opened && !$stay) || [aim::shows]}]
     set ::hud::still [expr {$rest ? 4000 : 0}]
     Bar $free $rest [expr {$rest ? [list [dict get [insets] left] [dict get [insets] right] [dict get [insets] bottom]] : ""}]
     set high [winfo reqheight .bar]
@@ -284,7 +292,7 @@ proc screen::Place {} {
     # window has them below the menu and the compass, so a message moves no
     # button from under a finger. An open page covers these two.
     set covered [expr {!$wide && [winfo exists .page]}]
-    set first [expr {$wide || $covered || ($rest && !$::hud::turned) ? $y0 : $y0 + $::hud::size + $gap}]
+    set first [expr {$wide || $covered ? $y0 : $y0 + $::hud::size + $gap}]
     set middle [expr {$x1 - $x0 - ($wide ? 2 * ($::hud::size + $gap) : 0)}]
     set alarms [list [expr {min(620, $middle)}] [expr {$h < 700 ? 1 : 2}]]
     set top [expr {$first + [alarm::place $center $first {*}$alarms]}]
@@ -332,11 +340,11 @@ proc screen::Place {} {
     }
     foreach {part x anchor} [list .compass $x1 ne .menu $x0 nw] {
         if {![winfo exists $part]} continue
-        if {$covered || ($rest && !$::hud::turned) || $y0 + $::hud::size > $limit || ($part eq ".menu" && $more)} { place forget $part } else { place $part -x $x -y $y0 -anchor $anchor }
+        if {$covered || $y0 + $::hud::size > $limit || ($part eq ".menu" && $more)} { place forget $part } else { place $part -x $x -y $y0 -anchor $anchor }
     }
     if {[winfo exists .page]} { Page $x0 $y0 $x1 $y1 $w $h $above $under }
     Report $x0 $x1 $above [expr {$wide ? $top : $top - $::hud::size - $gap}]
-    hud::cross .chart -top [expr {$rest ? $top : max($top, $y0 + $::hud::size)}] -bottom [expr {$h - $above}]
+    hud::cross .chart -top [expr {$rest ? ($top > $first ? $top : $y0) : max($top, $y0 + $::hud::size)}] -bottom [expr {$h - $above}]
     # What covers the foot of the chart does not cover the credit.
     foreach part {.page .report} {
         if {![winfo exists $part] || [winfo manager $part] eq ""} continue
@@ -437,7 +445,10 @@ proc screen::Bar {free rest insets} {
     set b .bar.buttons
     set all {charts source night settings}
     if {$more} { lappend all more } elseif {[winfo exists $b.more]} { grid forget $b.more }
-    pack forget $n $b .bar.line .bar.turn
+    pack forget $n $b .bar.line
+    place forget .bar.turn
+    grid columnconfigure $n {0 1 2 3 4} -weight 0 -uniform "" -minsize 0
+    grid configure $n.fix -pady 0
     ztk::class .bar [expr {$rest ? "add" : "remove"}] line
     if {$rest} { set beside 0 }
     # Five buttons in one narrow line
@@ -460,7 +471,7 @@ proc screen::Bar {free rest insets} {
     hud::arrange $small
     if {$rest} { Line {*}$insets; return }
     # On a narrow window the numbers and the buttons are in equal columns.
-    grid columnconfigure $n {0 1 2} -minsize 0 -weight [expr {!$wide}] -uniform [expr {$wide ? "" : "number"}]
+    grid columnconfigure $n {0 1 2} -minsize [expr {$wide ? 0 : 90}] -weight [expr {!$wide}] -uniform [expr {$wide ? "" : "number"}]
     set column 0
     foreach x $all { grid $b.$x -row 0 -column $column -sticky ew; incr column }
     grid columnconfigure $b {0 1 2 3 4} -weight 0 -uniform ""
@@ -481,10 +492,23 @@ proc screen::Bar {free rest insets} {
 # The line at the foot of a small window: the numbers, and the button for the rest
 proc screen::Line {left right bottom} {
     set n .bar.numbers
+    set link [expr {[hud::small] eq "link"}]
+    set one [expr {[winfo width .chart] - $left - $right >= 620}]
+    # The button stands beside the numbers, so the position has the full width.
+    grid $n.fix -row 0 -column 0 -columnspan [expr {$one ? 1 : 4}] -padx 0 -pady [expr {$link || $one ? 8 : {3 0}}]
+    if {!$link} {
+        set column $one
+        foreach x {speed course depth} { grid $n.$x -row [expr {$one ? 0 : 1}] -column $column; incr column }
+    }
     # A number with its age can have more than its third.
-    grid columnconfigure $n {0 1 2} -weight 1 -uniform "" -minsize 72
-    pack .bar.turn -side right -padx [list 0 [expr {$right + 6}]] -pady [list 0 $bottom]
-    pack $n -side left -fill x -expand 1 -padx [list [expr {$left + 5}] 0] -pady [list 0 [expr {$bottom + ([hud::small] eq "both" ? 6 : 0)}]]
+    grid columnconfigure $n {0 1 2 3} -weight 1 -uniform "" -minsize 72
+    # The widest text of the position, so the numbers beside it stay.
+    if {$one} { grid columnconfigure $n 0 -weight 0 -minsize 340 }
+    # The room of the button
+    grid columnconfigure $n [expr {3 + $one}] -weight 0 -minsize 54
+    pack $n -side left -fill x -expand 1 -padx [list $left $right] -pady [list 0 $bottom]
+    place .bar.turn -relx 1 -rely 1 -x [expr {-$right - 6}] -y [expr {5 - $bottom}] -anchor se
+    raise .bar.turn
     update idletasks
 }
 
