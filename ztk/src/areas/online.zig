@@ -151,7 +151,7 @@ fn act(c: Call, comptime what: []const u8, comptime f: anytype) Result {
 /// With no url, the chart of Lookout.
 fn select(c: Call) Result {
     try c.count(0, 1, "?url?");
-    try command.app.chart.act(selectJob, if (c.args.len > 0) try c.it.alloc().dupeSentinel(u8, try c.text(0), 0) else null);
+    try command.app.chart.keep(selectJob, if (c.args.len > 0) try c.it.alloc().dupeSentinel(u8, try c.text(0), 0) else null);
     return .empty;
 }
 
