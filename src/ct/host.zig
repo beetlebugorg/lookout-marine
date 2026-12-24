@@ -31,6 +31,7 @@ const ct = @import("charttable");
 const cstyle = @import("style.zig");
 const ctiles = @import("tiles.zig");
 const cprovided = @import("provided.zig");
+const cjpeg = @import("jpeg.zig");
 const cbasemap = @import("../basemap.zig");
 const Lock = @import("../lock.zig").Lock;
 const RwLock = @import("../lock.zig").RwLock;
@@ -167,6 +168,8 @@ pub const Host = struct {
             .provided = cprovided.Provided.init(alloc),
         };
         errdefer h.deinit();
+        // Before the first source, as the tile workers read it with no lock.
+        h.m.setTileDecoder(cjpeg.decoder) catch unreachable;
         // Always: a device with no layer still renders, offscreen, which is
         // what every snapshot and the replay harness use. Only presenting
         // needs a layer.

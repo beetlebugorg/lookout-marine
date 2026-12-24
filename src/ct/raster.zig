@@ -1,7 +1,7 @@
 //! The raster underlay: the mariner's picture charts (community MBTiles,
 //! baked BSB/KAP sheets) served to charttable as raster sources.
 //!
-//! charttable owns the drawing — it decodes PNG and WebP, draws a raster
+//! charttable owns the drawing — it decodes PNG and WebP, and JPEG with jpeg.zig, draws a raster
 //! layer as world-space quads in style order, and parks slow tiles rather
 //! than caching them as missing. This file holds what charttable cannot know:
 //!

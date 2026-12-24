@@ -4012,6 +4012,7 @@ test {
     _ = ctprovided;
     _ = cthost;
     _ = craster;
+    _ = @import("ct/jpeg.zig");
     // The baked license manifest, whose tests check what the shells decode.
     _ = @import("licenses.zig");
     // The bake job, which needs the engine's headers and so cannot be a test
