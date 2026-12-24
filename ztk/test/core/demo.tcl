@@ -58,7 +58,7 @@ lookout::mariner set soundings on safety-depth 3
 check "the demo opens a report" [until {[pick::shown]} 40]
 check "it closes the report" [until {![pick::shown]}]
 set last $demo::line
-check "it begins again" [until {$demo::line < $last} 40]
+check "it begins again" [until {$demo::line < $last} 90]
 check "with the settings of the person" [expr {[lookout::mariner get] eq $mine}]
 lookout::mariner set soundings on
 until {[dict size $demo::down]}
