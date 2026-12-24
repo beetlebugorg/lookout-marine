@@ -502,6 +502,9 @@ pub const Chart = struct {
 
     /// The thread of the questions that take long.
     fn runAsides(ch: *Chart) void {
+        // On one core a frame would share its time with a question. On Linux the
+        // number 0 is this thread alone.
+        if (@import("builtin").os.tag == .linux) _ = setpriority(0, 0, 10);
         const s = &ch.asides;
         ch.lock.lockUncancelable(ch.io);
         defer ch.lock.unlock(ch.io);
@@ -522,6 +525,8 @@ pub const Chart = struct {
             s.works = false;
         }
     }
+
+    extern "c" fn setpriority(which: c_int, who: c_uint, prio: c_int) c_int;
 
     /// Gives the question to its thread. With no thread, the frame waits.
     fn aside(ch: *Chart, j: *Job) void {
