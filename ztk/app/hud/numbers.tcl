@@ -112,7 +112,7 @@ proc hud::arrange {form} {
     set all {speed course depth}
     set little [expr {$form ne ""}]
     foreach x $all {
-        ztk::class $n.$x.value [expr {$little ? "add" : "remove"}] little
+        app::class $n.$x.value [expr {$little ? "add" : "remove"}] little
         grid configure $n.$x.unit -pady [list 0 [expr {$little ? 4 : 6}]]
         if {$little} { grid forget $n.$x.name $n.$x.room } else {
             grid $n.$x.name -row 0 -column 0 -columnspan 2 -sticky w
@@ -120,7 +120,7 @@ proc hud::arrange {form} {
         }
     }
     if {$form eq "link"} { grid forget $n.speed $n.course $n.depth }
-    foreach part {who value far} { ztk::class $n.fix.$part [expr {$little ? "add" : "remove"}] little }
+    foreach part {who value far} { app::class $n.fix.$part [expr {$little ? "add" : "remove"}] little }
     Fix
     # The age has another place in each form.
     Numbers
@@ -142,12 +142,12 @@ proc hud::Number {f name text unit age} {
     Set $f.unit -image [expr {$line ? "icon-clock" : ""}]
     Set $f.unit -compound [expr {$line ? "left" : "none"}]
     if {$age eq ""} {
-        ztk::class $f.value remove old
+        app::class $f.value remove old
         place forget $f.age
         place forget $f.dash
     } else {
         Set $f.age -text $age
-        ztk::class $f.value add old
+        app::class $f.value add old
         if {$line} { place forget $f.age } else { place $f.age -in $f.name -relx 1 -x 8 -rely .5 -anchor w }
         if {$known} { place $f.dash -in $f.value -relx 0 -rely 1 -y -2 -relwidth 1 -height 2 } else { place forget $f.dash }
     }

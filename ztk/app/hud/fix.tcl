@@ -59,7 +59,7 @@ proc hud::fixform {form} {
         grid $fix.value -row 1 -column 1 -sticky w
         grid $fix.far -row 1 -column 2
     }
-    ztk::class $fix.value [expr {$form eq "column" ? "add" : "remove"}] column
+    app::class $fix.value [expr {$form eq "column" ? "add" : "remove"}] column
     Fix
 }
 
@@ -97,7 +97,10 @@ proc hud::Fix {} {
             set text [lost]
             set name "No position of the boat"
             set do {page::open "Boat data"}
-            set clock [after 1000 hud::Fix]
+            # The next look is when the age in words changes, not each second.
+            set old [expr {[clock seconds] - $since}]
+            set step [expr {$old < 60 ? 5 : $old < 3600 ? 60 : 3600}]
+            set clock [after [expr {($step - $old % $step) * 1000}] hud::Fix]
         }
         none {
             set text "Connect a position"
@@ -130,8 +133,8 @@ proc hud::Fix {} {
     variable said
     if {$said eq $state} return
     set said $state
-    ztk::class $b [expr {$state eq "lost" ? "add" : "remove"}] lost
-    ztk::class $b [expr {$state eq "none" ? "add" : "remove"}] connect
+    app::class $b [expr {$state eq "lost" ? "add" : "remove"}] lost
+    app::class $b [expr {$state eq "none" ? "add" : "remove"}] connect
     # With an image and -compound none, the text would not show.
     if {$state eq "lost"} { $b configure -image icon-clock -compound left } else { $b configure -image "" -compound none }
 }
