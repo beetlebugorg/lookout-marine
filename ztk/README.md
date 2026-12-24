@@ -40,7 +40,7 @@ This keeps the two apart: the core can move to 0.17 on its own day. On Linux the
 
 **Why the main thread does not call the chart.** Each call with a `lookout *` takes one lock, and a frame holds that lock until it is on the screen. A comment in the Mac app gives 0.2 ms for a usual frame, and 73 ms for the slowest 1 % (`ChartController.swift`, `step`). A finger on a button would wait for that. With one owner, the main thread never waits, and no call can meet a handle that closes.
 
-**What the main thread may call itself:** the functions with no `lookout *` that return at once. These are the formats, the depth plan, the colors, the coastline, the licenses, the settings file, the setup, the list of chart sets, the NOAA service, and the progress of a bake.
+**What the main thread may call itself:** the functions with no `lookout *` that return at once. These are the formats, the depth plan, the colors, the coastline, the licenses, the settings file, the setup, and the progress of a bake.
 
 **The chart sets belong to the main thread alone.** Only it calls the functions of the sets, and it copies each row before it returns. The core may change the list in any call, so a second thread would read rows that are gone (Paige tried it, `attacks.md`). The chart thread gets the composed list of files as a copy in its job.
 
@@ -185,7 +185,7 @@ There are no commands that toggle. A toggle reads the value and sets the other o
 
 - `progress` is a dict: `state`, `path`, `done`, `total`, `chart`, and `reason`. The states of the work are `idle`, `reading`, `working`, and at the end `done`, `stopped`, or `failed`. `reason` has the text for the person. `left` has the seconds that are left, when the app can say it.
 - More than one `prepare` goes in a row, and `path` says which one is at work. `stop` ends all of them. Charts that are ready stay.
-- A set is a dict: `path`, `name`, `on`, `read`, `charts`, `pictures`, `unprepared`, `refused`, and `size`. While `read` is 0, the core still reads the set, and its numbers are old or 0.
+- A set is a dict: `path`, `name`, `on`, `read`, `charts`, `pictures`, `unprepared`, `refused`, `noaa`, `size`, and `bands`. `noaa` is 1 for the set that the app loaded from NOAA. While `read` is 0, the core still reads the set, and its numbers are old or 0.
 - `<<LookoutLibrary>>` says that one of the three changed. The app does not open the charts by itself: at `done` the screen calls `chart open [lookout::library charts]`.
 - The list is there again at the next start. The core reads the sets again then, so `charts` is empty for a moment, and the event says when it is not.
 - The charts lie where the old app put them: `~/.local/share/lookout-marine/charts` on Linux.
@@ -194,7 +194,23 @@ There are no commands that toggle. A toggle reads the value and sets the other o
 
 **`lookout::online`**, charts by link: `list`, `state`, `add LINK`, `select ?URL?`, `refresh URL`, `remove URL`, `picture URL ...`. Core: `lookout_links_read` `lookout_links_state` `lookout_links_all` `lookout_chart_link_add` `lookout_chart_link_select` `lookout_chart_link_refresh` `lookout_chart_link_remove` `lookout_chart_link_picture`.
 
-**`lookout::noaa`**, charts from NOAA: `regions`, `region ID`, `coverage ID`, `state`, `refresh`, `cost IDS`, `givesback IDS`, `apply IDS ?-again BOOL?`, `update`, `updatecheck ?CADENCE?`, `cancel`. Core: `lookout_noaa_regions` `lookout_noaa_region_state` `lookout_noaa_region_coverage` `lookout_noaa_poll` `lookout_noaa_refresh` `lookout_noaa_cost` `lookout_noaa_gives_back` `lookout_noaa_apply` `lookout_noaa_download` `lookout_noaa_update` `lookout_noaa_outdated` `lookout_noaa_update_due` `lookout_noaa_set_update_check` `lookout_noaa_cancel`.
+**`lookout::noaa`**, charts from NOAA
+
+| Command | Kind | Core |
+|---|---|---|
+| `state` gives the service as a dict | S | `lookout_noaa_poll` `lookout_noaa_region_state` `lookout_noaa_outdated` `lookout_noaa_update_check` |
+| `regions` gives the waters: `id`, `name`, `box` as `{WEST SOUTH EAST NORTH}`, and the `panel` of the map | S | `lookout_noaa_regions` |
+| `refresh` reads the list of NOAA | A | `lookout_noaa_refresh` |
+| `cost IDS` gives `charts` and `size` of what is missing, `here` and `again` of what is here, and the waters that are `gone` with this choice | Q | `lookout_noaa_cost` `lookout_noaa_gives_back` |
+| `apply IDS ?-again BOOL?` makes the device have the charts of these waters, and no others from NOAA | A | `lookout_noaa_apply` |
+| `update` gets the new editions, `check never\|start\|daily` says when to look for them, `stop` ends the work | A | `lookout_noaa_update` `lookout_noaa_set_update_check` `lookout_noaa_update_due` `lookout_noaa_cancel` |
+| `loader CMD` and `give ID BYTES STATUS DONE` are the network | A | `lookout_noaa_set_http_provider` `lookout_noaa_http_respond_chunk` |
+
+- `state` has the list of NOAA in `catalog`, `reading`, and `problem`. The last order is in `work`: `none`, `running`, `done`, `empty`, `stopped`, `failed`, or `refused`, with a `reason`. While it runs, `loading`, `done`, `total`, `failed`, `bytes`, and `size` count the download, and `preparing`, `prepared`, and `toprepare` count the charts that the core makes.
+- `waters` in `state` has `charts`, `here`, and `chosen` for each id. A water is chosen when a person asked for it and all of its charts are here.
+- The core opens no connection. It calls the loader with `ok {get ID URL}` and `ok {cancel ID}`. `app/net.tcl` loads the file with the `http` package of ztcl, on a thread of its own, because a secure connection blocks while it starts. `src/main.zig` names the hosts that it can reach.
+- The files go into `~/.local/share/lookout-marine/downloads/NOAA` on Linux, as in the old app, so the charts that the old app loaded are there.
+- `<<LookoutNoaa>>` says that `state` changed.
 
 **`lookout::plugin`**, the plugins and their settings
 
@@ -259,7 +275,7 @@ An event says "this changed, read it again". It has no data. Events of the same 
 | `<<LookoutLibrary>>` | `library list`, `library progress` |
 | `<<LookoutRaster>>` | `raster list` |
 | `<<LookoutOnline>>` | `online list`, `online state`, a picture that was not ready |
-| `<<LookoutNoaa>>` | `noaa state`, `noaa region` |
+| `<<LookoutNoaa>>` | `noaa state` |
 | `<<LookoutPlugins>>` | `plugin config`, `table list` |
 | `<<LookoutTable>>` | `table rows` of the tables that are open |
 
@@ -288,12 +304,13 @@ ztk/
     state.zig                  the record of a frame
     surface.zig                the way of a frame to the screen: a texture or a copy
     view.zig                   the widget lookout::view
-    work.zig  net.zig          the work thread, the network
+    work.zig                   the work thread
     answer.zig                 the way back to the main thread: answers, events
     command.zig                what each area shares: verbs, arguments, errors
     areas/AREA.zig             the commands of one area, with their tests
   app/
     main.tcl  app.tcl          the start, app::on, the narrow and the wide form
+    net.tcl                    the network
     theme.css                  the colors as tokens, by day, dusk, and night
     chart/ hud/ menu/ pick/ alarm/ settings/ library/
     noaa/ online/ boat/ vessels/ plugins/ setup/ about/
@@ -323,7 +340,7 @@ Two functions, each with tests in `src/`. They change nothing for the old apps.
 2. **Fingers on X11.** ztk gets them there as a mouse. So a tap opens no report, a pinch does nothing, and the cross does not show. On Wayland, Windows, and the phones each finger has its own events, and `app/chart/gestures.tcl` gets the angle of a twist from them.
 3. **The place of an open menu.** `winfo` gives 0 0 1 1 for it (found by Tess).
 
-I take 1. **Open:** which HTTPS client the network thread uses. It must read the certificates of each system, Android and iOS too. The search for servers on the network of the boat can use the DNS-SD code of ztcl.
+I take 1. The search for servers on the network of the boat can use the DNS-SD code of ztcl.
 
 ## Keys and commands of the app
 
@@ -354,7 +371,7 @@ The program needs Vulkan (Mesa's software driver is enough), libpng, libwebp, an
 
 `app/page.tcl` is the panel for the settings and the charts. A page is a command that writes its rows, such as `page::on` and `page::step`, and `page::section` puts it into the list of the settings. `app/library/charts.tcl` is an example. `test/core/charts.sh zig-out/bin/lookout CHART.pmtiles` uses the page of the charts with the real core. `test/core/sets.sh zig-out/bin/lookout` adds a damaged file, stops the work, and looks at what "Remove" deletes.
 
-The other tests with the real core: `ZTK_HEADLESS=1 zig-out/bin/lookout test/core/moving.tcl`, each way to move the chart. `ZTK_HEADLESS=1 zig-out/bin/lookout test/core/pick.tcl CHART`, and `test/core/boat.py zig-out/bin/lookout test/core/boat.tcl`, a simulated boat with a vessel on a collision course. `test/core/signalk.py zig-out/bin/lookout test/core/signalk.tcl` runs a small Signal K server, chooses it, and starts the app again to see that the choice stays. `test/core/library.sh zig-out/bin/lookout` makes charts of a cell and of a zip, and starts the app again to see that they stay.
+The other tests with the real core: `ZTK_HEADLESS=1 zig-out/bin/lookout test/core/moving.tcl`, each way to move the chart. `ZTK_HEADLESS=1 zig-out/bin/lookout test/core/pick.tcl CHART`, and `test/core/boat.py zig-out/bin/lookout test/core/boat.tcl`, a simulated boat with a vessel on a collision course. `test/core/signalk.py zig-out/bin/lookout test/core/signalk.tcl` runs a small Signal K server, chooses it, and starts the app again to see that the choice stays. `test/core/library.sh zig-out/bin/lookout` makes charts of a cell and of a zip, and starts the app again to see that they stay. `test/core/noaa.sh zig-out/bin/lookout` plays the server of NOAA with three charts: a stop in the middle, a new edition, and a water that goes.
 
 `lookout ?CHART ...?` starts the app: it runs `app/main.tcl` beside the program. `lookout SCRIPT.tcl ?ARGUMENT ...?` runs another script. The build puts the folder `app` there. A script reads the other files with `source [file join [file dirname [info script]] NAME.tcl]`, and a style with `open`, `read`, and `ztk::style add`. The file commands use the real paths, as in wish.
 

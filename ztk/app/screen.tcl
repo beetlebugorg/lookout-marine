@@ -205,6 +205,8 @@ proc screen::Layout {} {
     foreach {part text} {.note .note.text .ready .ready.name} {
         if {![winfo exists $part] || ($ready && $part eq ".ready")} continue
         $text configure -wraplength [expr {max(80, min(440, $middle - 80))}]
+        # "Stop" is at the right of this one.
+        if {$part eq ".ready"} { .ready.now configure -wraplength [expr {max(80, min(440, $middle - 140))}] }
         update idletasks
         set high [winfo reqheight $part]
         if {$top + $high > $limit} { place forget $part; continue }

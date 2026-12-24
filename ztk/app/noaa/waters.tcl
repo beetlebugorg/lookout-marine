@@ -177,9 +177,10 @@ proc noaa::Count {} {
 proc noaa::Counted {ids ok answer} {
     variable cost
     variable asked {}
-    if {$ok eq "ok"} { set cost [list $ids $answer] }
     # With an error the next change asks again.
-    if {$ok eq "ok"} { page::refresh Waters }
+    if {$ok ne "ok"} return
+    set cost [list $ids $answer]
+    after idle {page::refresh Waters}
 }
 
 # ---- What the buttons do

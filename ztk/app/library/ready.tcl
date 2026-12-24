@@ -14,6 +14,8 @@ namespace eval ready {
     variable from library
     # The charts before the work
     variable had {}
+    # The new charts of the last work are not on the list yet
+    variable late 0
     # A person switched a set or removed one, and the chart does not know yet
     variable turned 0
 }
@@ -49,7 +51,14 @@ proc ready::Now {} {
     return $p
 }
 
+# The charts that came since the start of the work
+proc ready::New {} {
+    variable had
+    lmap c [::lookout::library charts] { if {$c in $had} continue; set c }
+}
+
 proc ready::Read {} {
+    variable late
     variable from
     variable busy
     variable opening
@@ -57,7 +66,7 @@ proc ready::Read {} {
     set p [Now]
     set state [dict get $p state]
     if {$state in {reading working}} {
-        if {!$busy} { set had [::lookout::library charts] }
+        if {!$busy} { set had [::lookout::library charts]; set late 0 }
         set busy 1
         Show $p
         page::refresh
@@ -76,24 +85,27 @@ proc ready::Read {} {
             if {[page::at] ne "Charts"} { screen::note "[file tail [dict get $p path]] did not open: [dict get $p reason]." 1 }
         }
         if {$state eq "done" || $from eq "noaa" || ($state eq "stopped" && [dict get $p done] > 0)} {
-            set new {}
+            set new [New]
             set name [file rootname [file tail [dict get $p path]]]
-            foreach c [::lookout::library charts] { if {$c ni $had} { lappend new $c } }
             # A cell that was ready before comes into view again.
             if {$new eq ""} { foreach c [::lookout::library charts] { if {[file rootname [file tail $c]] eq $name} { lappend new $c } } }
-            if {$new ne "" || $from ne "noaa"} {
-                set ::ready::turned 0
+            if {$new eq "" && $from eq "noaa"} {
+                # The set can come to the list after the end of the work. And a
+                # new edition of a chart has the name of the old one.
+                set late 1
+                if {$state eq "done" && $had ne ""} { set ::ready::turned 1 }
+            } else {
                 All $new
                 page::refresh
                 return
             }
-            # A new edition has the name of the old one. And the set of NOAA can
-            # come to the list after the end of the work.
-            if {$state eq "done"} chart::Reload
-            set ::ready::turned [expr {[::lookout::library charts] eq $had}]
-            page::refresh
-            return
         }
+    }
+    if {$late && [New] ne ""} {
+        set late 0
+        All [New]
+        page::refresh
+        return
     }
     if {$opening} {
         set sets [::lookout::library list]
