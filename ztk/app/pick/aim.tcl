@@ -4,6 +4,8 @@
 #
 #   aim::look AT X Y   the cross is at the place AT, {lon lat}, which is the point
 #                      X Y of the chart. With no AT there is no cross
+#   aim::goes AT X Y   the chart glides until AT is under the cross. It is at the
+#                      point X Y now, and the line names it at once
 #   aim::open          opens the report of what the line names
 #   aim::on X Y        1 when this point of the chart is on the cross
 #   aim::shows         1 while that report is there. The next drag closes it
@@ -50,6 +52,10 @@ namespace eval aim {
     # when and where an answer had it last. `past` is the key before it.
     variable now {}
     variable since 0
+    # The end of a glide to a place that the line names already
+    variable there 0
+    # 1 when the next answer needs no wait
+    variable sure 0
     variable seen 0
     variable place {}
     variable past ""
@@ -81,6 +87,8 @@ proc aim::look {to {x ""} {y ""}} {
         variable where {}
         variable asked 0
         set asking 0
+        variable there 0
+        variable sure 0
         set at {}
         set now {}
         hud::named "" "" 0
@@ -95,6 +103,19 @@ proc aim::look {to {x ""} {y ""}} {
     set at $to
     set moved $t
     if {!$asking} Next
+}
+
+proc aim::goes {to x y} {
+    variable at $to
+    variable point
+    variable turn
+    variable sure 1
+    variable there [expr {[Clock] + ([motion::less] ? 0 : $::motion::near)}]
+    incr turn
+    set was $point
+    set point [list $x $y]
+    Ask $turn
+    if {$was ne {{} {}}} { set point $was }
 }
 
 proc aim::Points {a b} {
@@ -118,8 +139,9 @@ proc aim::Next {} {
     variable new
     variable turn
     after cancel $next
+    variable there
     set wait [expr {$at ne $where || $new ne "" ? $every : 1000}]
-    set next [after [expr {max(0, min($wait, $wait - ([Clock] - $asked)))}] [list aim::Ask $turn]]
+    set next [after [expr {max(0, $there - [Clock], min($wait, $wait - ([Clock] - $asked)))}] [list aim::Ask $turn]]
 }
 
 proc aim::Ask {mine} {
@@ -191,7 +213,8 @@ proc aim::Judge {things water} {
     set t [Clock]
     if {$water eq ""} { set water [dict create kind water key "" name "" about "" symbol "" things {}] }
     set best [expr {[llength $things] ? [lindex $things 0] : $water}]
-    if {$now eq ""} { Say $best; return }
+    variable sure
+    if {$now eq "" || $sure} { set sure 0; Say $best; return }
     set key [dict get $now key]
     set thing [expr {[dict get $now kind] eq "thing"}]
     # While the chart moves, the thing on the line goes before its neighbor, but

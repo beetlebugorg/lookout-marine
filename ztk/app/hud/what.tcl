@@ -86,6 +86,8 @@ proc hud::Say {} {
     after cancel hud::Quiet
     if {$shown} {
         lassign $name title about
+        # The line comes with its first words.
+        if {$title eq "" && !$talks} return
         set text [Fitted [expr {[winfo width $what] - 52}] $title $about]
         set says [expr {$title eq "" ? "What is here" : "Open the report: $title"}]
         set arrow 1
