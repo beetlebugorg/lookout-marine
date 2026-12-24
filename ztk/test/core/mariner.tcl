@@ -57,7 +57,8 @@ if {$step eq "again"} {
 puts "   [lookout::mariner get]"
 puts "   languages: [lookout::mariner languages]"
 lookout::chart fit
-lookout::chart zoom 1 -ease no
+# Two steps in: at one, the chart has no soundings yet.
+lookout::chart zoom 2 -ease no
 set before [picture]
 check "the same picture twice" {[picture] eq $before}
 foreach {name value} {
