@@ -1,0 +1,24 @@
+# What is that? A press on a buoy with a light, on one without, and on the light of
+# a class of the Naval Academy: it flashes 4 and 3 for the class of 1943. About 25
+# seconds. It needs the chart US5MD1MC of NOAA.
+try "Show my charts"
+try "Close the report"
+start 38.9778 -76.4690 15
+wait 1.5
+# Annapolis Harbor Lighted Buoy 9: its light comes first
+tap 38.97839 -76.46690
+wait 3.5
+tap "Close the report"
+wait 0.5
+move 38.9762 -76.4800 2.5
+wait 0.8
+# Spa Creek Entrance Buoy 1SC
+tap 38.97642 -76.47997
+wait 3.5
+tap "Close the report"
+wait 0.8
+# The light of the class of 1943
+tap 38.97736 -76.48266
+wait 4.5
+tap "Close the report"
+wait 1.5

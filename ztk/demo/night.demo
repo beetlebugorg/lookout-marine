@@ -1,0 +1,21 @@
+# Day and night: the harbor in both, and back to day at the end. About 25 seconds.
+# It begins and ends with the colors of the day. It needs the chart US5MD1MC of NOAA.
+try "Show my charts"
+try "Close the report"
+start 38.9680 -76.4610 14
+wait 2
+# A small screen has the buttons behind one.
+try "Show the buttons"
+wait 0.8
+tap Night
+wait 2
+move 38.9780 -76.4690 3.5
+wait 0.8
+zoom 1 2
+wait 2
+zoom -1 1.5
+wait 0.8
+try "Show the buttons"
+wait 0.8
+tap Day
+wait 2.5

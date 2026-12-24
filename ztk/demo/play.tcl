@@ -178,7 +178,7 @@ proc demo::do-zoom {levels seconds} {
     set n [expr {max(1, int(ceil(abs($levels) / 1.5)))}]
     set ms [expr {max(200, ($seconds * 1000 - ($n - 1) * 250) / $n)}]
     set wide [expr {min(420, .75 * min([winfo width .chart], [winfo height .chart]))}]
-    set near [expr {$wide / 2 ** (abs($levels) / $n)}]
+    set near [expr {$wide / 2.0 ** (abs($levels) / $n)}]
     lassign [expr {$levels > 0 ? [list $near $wide] : [list $wide $near]}] a b
     for {set i 0} {$i < $n} {incr i} {
         lassign [Hand] x y
