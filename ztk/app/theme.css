@@ -6,7 +6,7 @@
     --card: #ffffff; --ink: #14212b; --soft: #52616c; --line: #d9e0e5;
     --go: #0b5cad; --goink: #ffffff; --edge: #ffffff; --shade: rgba(10,25,40,0.28);
     --press: #e6ecf1; --warn: #8a4b00; --bad: #b3131b; --badink: #ffffff;
-    --badtext: #b3131b; --cross: #14212b; --halo: #ffffff;
+    --clear: rgba(255,255,255,0); --badtext: #b3131b; --cross: #14212b; --halo: #ffffff;
     /* The scales from overview to berthing: BAND1 to BAND6 of the core */
     --part0: #e4f5ff; --part1: #c9edff; --part2: #a7d9fb; --part3: #82caff; --part4: #61b7ff; --part5: #2f8fe0;
     background: #c9edff;
@@ -17,7 +17,7 @@
     --card: #0d1215; --ink: #a9a08f; --soft: #857d70; --line: #252b2f;
     --go: #7a4a12; --goink: #e0c9a6; --edge: #333a3e; --shade: rgba(0,0,0,0.6);
     --press: #1b2226; --warn: #b98235; --bad: #7a1216; --badink: #f0c4bc;
-    --badtext: #d8504c; --cross: #a9a08f; --halo: #05080a;
+    --clear: rgba(13,18,21,0); --badtext: #d8504c; --cross: #a9a08f; --halo: #05080a;
     --part0: #0a131c; --part1: #0d1a27; --part2: #112234; --part3: #152b43; --part4: #1a3552; --part5: #1f3f63;
     background: #000000;
 }
@@ -74,6 +74,8 @@ Button.off { color: var(--warn); }
 Button.wide { min-width: 176px; }
 /* The position of the boat. The same height in each form, app/hud/fix.tcl */
 Button.fix { min-height: 44px; padding: 0 8px; border-radius: 12px; font-size: 15px; font-weight: 600; }
+Button.fix.little { min-height: 24px; padding: 0 6px; font-size: 14px; }
+Label.name.little { font-size: 13px; color: var(--ink); font-weight: 500; }
 Button.fix.column { font-size: 17px; min-height: 48px; }
 Button.fix.lost { color: var(--warn); }
 Button.fix.column.lost { font-size: 15px; }
@@ -82,6 +84,7 @@ Button.north { font-size: 14px; }
 Button.menu { font-size: 12px; min-width: 60px; min-height: 60px; }
 Button.nav { min-width: 84px; min-height: 60px; font-size: 13px; border-radius: 16px; }
 Button.five { min-width: 56px; min-height: 56px; padding: 0; }
+:root.slim Button.fix { font-size: 13px; padding: 0 6px; }
 :root.slim Button.five { font-size: 12px; }
 Button.press, Button.main { min-height: 48px; }
 /* A button with two lines */
@@ -93,6 +96,7 @@ Button.on:hover, Button.main:hover { background: var(--go); }
 /* Two buttons in one round frame */
 Button.half { min-width: 50px; min-height: 54px; border-radius: 26px; }
 
+Frame.fade { background: linear-gradient(to bottom, var(--clear), var(--card)); }
 Text.report { background: var(--card); color: var(--ink); border: none; font-size: 16px; outline: none; }
 Menu { background: var(--card); color: var(--ink); font-size: 16px; border: 1px solid var(--edge); border-radius: 12px; box-shadow: 0 2px 10px var(--shade); }
 Menu::item, Menu::item-active { border-radius: 8px; color: var(--ink); }

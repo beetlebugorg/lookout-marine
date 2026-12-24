@@ -223,6 +223,9 @@ proc pick::Make {} {
     ztk::class $card.rows add report
     ztk::accessible $card.rows -name "What the chart says"
     scrollbar $card.bar -command [list $card.rows yview]
+    # More lines below fade out, so none is cut through its middle.
+    frame $card.rows.fade -height 28
+    ztk::class $card.rows.fade add fade
     button $card.next -image icon-list -compound left -command pick::Next
     button $card.copy -image icon-copy -compound left -text Copy -command pick::Copy
     foreach b {next copy} { ztk::class $card.$b add press }
@@ -244,6 +247,8 @@ proc pick::Scrolled {bar first last} {
     # The text tells it one more time when the report goes.
     if {![winfo exists $bar]} return
     $bar set $first $last
+    set card [winfo parent $bar]
+    if {$last >= 1} { place forget $card.rows.fade } elseif {[winfo manager $card.rows.fade] eq ""} { place $card.rows.fade -in $card.rows -x 0 -rely 1 -anchor sw -relwidth 1 }
     if {$first <= 0 && $last >= 1} { grid forget $bar } elseif {[winfo manager $bar] eq ""} {
         grid $bar -row 2 -column 2 -sticky ns -padx {0 8}
     }

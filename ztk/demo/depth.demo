@@ -1,0 +1,42 @@
+# How deep is my boat? The app begins with a safety line of 10 meters, so all of the
+# harbor looks shallow. A boat that needs less sets 3 meters, and the water that is
+# deep enough shows. At the end the line is back. About 45 seconds. It needs the
+# chart US5MD1MC of NOAA, and the safety line of a new app.
+try "Show my charts"
+try "Close the report"
+start 38.9640 -76.4620 14
+wait 2
+try "Show the buttons"
+wait 0.8
+tap Settings
+wait 0.8
+tap Depths
+wait 1.5
+tap "Safety line: less"
+tap "Safety line: less"
+tap "Safety line: less"
+tap "Safety line: less"
+tap "Safety line: less"
+tap "Safety line: less"
+tap "Safety line: less"
+wait 1
+tap Close
+wait 2
+move 38.9770 -76.4720 3.5
+wait 2.5
+try "Show the buttons"
+wait 0.8
+tap Settings
+wait 0.5
+try Depths
+wait 0.5
+tap "Safety line: more"
+tap "Safety line: more"
+tap "Safety line: more"
+tap "Safety line: more"
+tap "Safety line: more"
+tap "Safety line: more"
+tap "Safety line: more"
+wait 0.5
+tap Close
+wait 2

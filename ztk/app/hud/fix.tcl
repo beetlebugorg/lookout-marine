@@ -1,7 +1,10 @@
-# The position of the boat, with its other numbers, and if a person can trust it.
+# The position: that of the boat, and if a person can trust it, or that of the
+# cross while it shows. The word "Boat" or "Cross" stands before it, because the
+# one must never look like the other.
 #
-#   hud::fix W                     makes the frame W with .name and .value
-#   hud::fixform "line"|"column"   one line, or two below the word "Position"
+#   hud::fix W                     makes the frame W with .name, .who, .value, and
+#                                  .far, the way from the boat to the cross
+#   hud::fixform "line"|"column"   one line, or two below the word
 #   hud::lost                      "No position for 40 s", or "" when it is not lost
 #
 # With a position, a press copies it. When the source is silent, the time since
@@ -14,6 +17,8 @@ namespace eval hud {
     variable shape ""
     # none, lost, or live, and "" before the first look
     variable fixed ""
+    # What the button says now: live, lost, or none
+    variable said ""
     # When the position was lost. The core waits 5 seconds before it says so.
     variable since 0
     variable silent 5
@@ -23,18 +28,18 @@ namespace eval hud {
 proc hud::fix {w} {
     variable fix $w
     variable fixed ""
+    variable said ""
     variable shape ""
     frame $w
     ztk::class $w add clear
-    label $w.name -text Position
-    ztk::class $w.name add name
+    foreach {part class} {name name who name far name} { label $w.$part; ztk::class $w.$part add $class }
     button $w.value -justify left -anchor w
     ztk::class $w.value add fix
-    grid $w.value -row 1 -sticky w
     # In a column each form is as wide as a position.
     frame $w.room -width 146 -height 0
     ztk::class $w.room add clear
     app::on $w <<LookoutBoat>> hud::Fix
+    app::on $w <<HudCross>> hud::Fix
     fixform line
 }
 
@@ -43,7 +48,17 @@ proc hud::fixform {form} {
     variable shape
     if {$form eq $shape} return
     set shape $form
-    if {$form eq "column"} { grid $fix.name -row 0 -sticky w -padx 8; grid $fix.room -row 2 } else { grid forget $fix.name $fix.room }
+    if {$form eq "column"} {
+        grid forget $fix.who $fix.far
+        grid $fix.name -row 0 -sticky w -padx 8
+        grid $fix.value -row 1 -column 0 -sticky w
+        grid $fix.room -row 2
+    } else {
+        grid forget $fix.name $fix.room
+        grid $fix.who -row 1 -column 0 -padx {9 0}
+        grid $fix.value -row 1 -column 1 -sticky w
+        grid $fix.far -row 1 -column 2
+    }
     ztk::class $fix.value [expr {$form eq "column" ? "add" : "remove"}] column
     Fix
 }
@@ -66,6 +81,7 @@ proc hud::Fix {} {
     set before $fixed
     set fixed [dict get $now state]
     set b $fix.value
+    set who ""
     if {$fixed eq "lost" && $before ne "lost"} {
         set since [expr {[clock seconds] - $silent}]
         ztk::announce "No position"
@@ -75,6 +91,7 @@ proc hud::Fix {} {
             set text [::lookout::format position [dict get $now lon] [dict get $now lat]]
             set name "Position of the boat, $text"
             set do [list chart::CopyText $text]
+            set who Boat
         }
         lost {
             set text [lost]
@@ -88,15 +105,34 @@ proc hud::Fix {} {
             set do {page::open "Boat data"}
         }
     }
+    set far ""
+    set state $fixed
+    if {$::hud::where ne ""} {
+        lassign $::hud::where text far
+        set who Cross
+        set state live
+        set name "Position of the cross, $text[expr {$far eq "" ? "" : ", $far from the boat"}]"
+        set do [list chart::CopyText $text]
+        if {$fixed eq "lost"} { set far "Boat unknown" }
+    }
+    # At rest a press on the line shows the buttons.
+    if {$::hud::arranged ne "" && $state eq "live"} { set do screen::turn }
+    foreach w {name who} { Set $fix.$w -text $who }
+    Set $fix.far -text $far
+    set old [expr {$::hud::where ne "" && $fixed eq "lost"}]
+    Set $fix.far -image [expr {$old ? "icon-clock" : ""}]
+    Set $fix.far -compound [expr {$old ? "left" : "none"}]
     # Two spaces, so that nobody reads the two numbers as one.
     set text [string map [expr {$shape eq "column" ? {"N " "N\n" "S " "S\n" " for" "\nfor" " a p" " a\np"} : {"N " "N  " "S " "S  "}}] $text]
     Set $b -text $text
     Set $b -command $do
     if {[dict get [ztk::accessible $b] -name] ne $name} { ztk::accessible $b -name $name }
-    if {$fixed eq $before} return
-    Arranged
-    ztk::class $b [expr {$fixed eq "lost" ? "add" : "remove"}] lost
-    ztk::class $b [expr {$fixed eq "none" ? "add" : "remove"}] connect
+    if {$fixed ne $before} Arranged
+    variable said
+    if {$said eq $state} return
+    set said $state
+    ztk::class $b [expr {$state eq "lost" ? "add" : "remove"}] lost
+    ztk::class $b [expr {$state eq "none" ? "add" : "remove"}] connect
     # With an image and -compound none, the text would not show.
-    if {$fixed eq "lost"} { $b configure -image icon-clock -compound left } else { $b configure -image "" -compound none }
+    if {$state eq "lost"} { $b configure -image icon-clock -compound left } else { $b configure -image "" -compound none }
 }
