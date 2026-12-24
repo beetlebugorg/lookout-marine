@@ -590,6 +590,11 @@ export fn lookout_withdrawn(h: ?*lookout) c_int {
     defer l.apiUnlock();
     return @intFromBool(l.withdrawn);
 }
+export fn lookout_scheme_shown(h: ?*lookout) c_int {
+    const l = locked(h);
+    defer l.apiUnlock();
+    return @intCast(l.schemeShown());
+}
 /// Live overscale factor (>= 1): how far the view is zoomed past the deepest
 /// data at the centre. Show an overscale indication when > ~1.05 (S-52 wants
 /// overscale INDICATED, not forbidden).

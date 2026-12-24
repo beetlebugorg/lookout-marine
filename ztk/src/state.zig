@@ -43,6 +43,8 @@ pub const State = struct {
     building: bool = false,
     /// The producer withdrew the chart.
     withdrawn: bool = false,
+    /// The colors of the picture, day, dusk, or night
+    scheme: c_int = 0,
     view: c.View = .{},
     scale: f64 = 0,
     overscale: f64 = 1,
@@ -68,6 +70,7 @@ pub const State = struct {
         s.LookoutChart = a.status != b.status or a.opens != b.opens or a.ready != b.ready or a.building != b.building or a.withdrawn != b.withdrawn or
             a.language_count != b.language_count or !std.meta.eql(a.languages, b.languages) or
             !std.mem.eql(u8, a.reasonText(), b.reasonText());
+        s.LookoutMariner = a.scheme != b.scheme;
         s.LookoutRaster = !std.meta.eql(a.pictures, b.pictures);
         s.LookoutBoat = a.fix != b.fix or a.lon != b.lon or a.lat != b.lat;
         // A word that says the same again is no event: only its age changed.

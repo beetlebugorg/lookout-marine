@@ -757,14 +757,15 @@ proc screen::note {text {bad 0}} {
     layout
 }
 
-proc screen::toggle {} { variable night; scheme [expr {$night ? "day" : "night"}] }
+proc screen::toggle {} { scheme [expr {[::lookout::mariner get scheme] eq "day" ? "night" : "day"}] }
 
 proc screen::scheme {name} { ::lookout::mariner set scheme $name; Scheme }
 
-# The window follows the colors of the chart, also those of the last time. At
-# dusk it is dark too: a white panel would blind a person.
+# The window has the colors of the picture of the chart, also those of the last
+# time, so nothing bright stands beside a dark chart. At dusk it is dark too: a
+# white panel would blind a person.
 proc screen::Scheme {} {
-    variable night [expr {[::lookout::mariner get scheme] ne "day"}]
+    variable night [expr {[::lookout::mariner shown] ne "day"}]
     ztk::class . [expr {$night ? "add" : "remove"}] night
     # The menus and the dialogs of the system follow.
     ztk::style scheme [expr {$night ? "dark" : "light"}]

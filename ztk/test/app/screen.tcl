@@ -166,6 +166,7 @@ proc core::screen {} {
                 return [list type depth value [dict get $all $name] min [lindex $limits 0] max [lindex $limits 1] step [lindex $limits 2]]
             }
             languages { return $::core::languages }
+            shown { return $scheme }
             boat {
                 if {$args eq ""} { return $::core::hull }
                 set ::core::hull [lrange $args 0 1]

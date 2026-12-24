@@ -356,6 +356,8 @@ const Core = struct {
     waits: usize = 0,
     wait: c.Area = undefined,
     withdrawn: bool = false,
+    /// The colors of the picture, or -1 for those of the settings
+    shown: c_int = -1,
     w: u32 = 0,
     pans: u32 = 0,
     frames: u32 = 0,
@@ -433,6 +435,7 @@ const Core = struct {
         .scale_denominator = scale,
         .overscale = one,
         .withdrawn = isWithdrawn,
+        .scheme_shown = schemeShown,
         .atlas_cache_ready = symbolsReady,
         .s52_color = s52Color,
         .zoom_delta_for_scale = delta,
@@ -1000,6 +1003,10 @@ const Core = struct {
     }
     fn isWithdrawn(h: *c.Handle) callconv(.c) c_int {
         return @intFromBool(of(h).withdrawn);
+    }
+    fn schemeShown(h: *c.Handle) callconv(.c) c_int {
+        const now = @atomicLoad(c_int, &of(h).shown, .acquire);
+        return if (now < 0) @intCast(of(h).mariner.scheme) else now;
     }
     fn one(_: *c.Handle) callconv(.c) f64 {
         return 1;
@@ -2135,6 +2142,21 @@ test "a setting goes to the chart and into the file, keeps what is not of the pe
     try r.until("lookout::mariner languages", "und zho");
     try testing.expect(!r.core.mariner.text_names);
     try testing.expectEqual(2, r.core.flushed);
+}
+
+test "the app has the colors of the picture, and waits for them a moment and no longer" {
+    var r: Rig = undefined;
+    try rig(&r);
+    defer r.deinit();
+    @atomicStore(c_int, &r.core.shown, 0, .release);
+    try r.expect("set events {}; lookout::mariner set scheme night; list [lookout::mariner get scheme] [lookout::mariner shown]", "night day");
+    try r.expect("string equal [lookout::mariner color DEPDW] [lookout::mariner color DEPDW day]", "1");
+    @atomicStore(c_int, &r.core.shown, 2, .release);
+    _ = try r.it.eval("set events {}; lookout::chart pan 1 1");
+    try r.until("list [lookout::mariner shown] [expr {\"LookoutMariner\" in $events}]", "night 1");
+    // A chart that never gets them does not hold the app.
+    _ = try r.it.eval("lookout::mariner set scheme dusk");
+    try r.until("lookout::mariner shown", "dusk");
 }
 
 test "the boat is there at the next start, and the plan for it is the one of the core" {

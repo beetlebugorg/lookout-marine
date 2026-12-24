@@ -63,7 +63,7 @@ proc ripple::Water {of status {lengths {}}} {
     variable since
     if {$of != $turn || $at eq "" || $status ne "ok" || [tcl::mathfunc::max 0 {*}$lengths] < 6} return
     variable look
-    variable colors [dict get $look [::lookout::mariner get scheme]]
+    variable colors [dict get $look [::lookout::mariner shown]]
     set far $lengths
     set since [Now]
     Make

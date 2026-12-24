@@ -601,6 +601,10 @@ int  lookout_is_building(lookout *h);
  * navigation. A withdrawn chart in a set with others does not draw at all, and
  * then this is 0. The answer comes some moments after the open. */
 int  lookout_withdrawn(lookout *h);
+/* The colors (tile57_scheme) of the picture that is up. After a change of the
+ * scheme this follows some frames later, so change the colors of the app with
+ * it, and nothing bright stands beside a dark chart. */
+int  lookout_scheme_shown(lookout *h);
 /* The current view's 1:N scale denominator (for the HUD), from the camera math. */
 /* Live overscale factor (>=1); indicate when > ~1.05. */
 double lookout_overscale(lookout *h);

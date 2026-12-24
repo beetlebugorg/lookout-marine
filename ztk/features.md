@@ -63,7 +63,7 @@ The line numbers are those of commit `35d630c`.
 | `hud.credit` ✓ | The credit of an online chart is at the scale bar while that chart shows. The terms of the map services need it. | all | Apple `Chrome/Chrome.swift:394`<br>Linux `model/links.c:99`<br>Windows `app/ui/MainWindow.xaml:142`<br>Android `chart/ChartScreen.kt:185` | `lookout_links_state` | Select an online chart that has a credit. The text is on the screen. Select the Lookout chart: it goes. |
 | `hud.raster-pill` ✓ | A label names the picture under the chart, and says OFF or ENC OFF. A press opens a list: each picture in this view, None, hide the ENC, add pictures. It shows only where a picture covers the view. | all | Apple `Hud/RasterPill.swift:13`<br>Linux `ui/hud/hud.c:474`<br>Windows `library/ui/Raster.cpp:33`<br>Android `hud/Hud.kt:268` | `lookout_raster_set_in_view`<br>`lookout_raster_select` | Open a picture and go there: the label shows. Select None: OFF. Hide the ENC: ENC OFF. Go away: no label. |
 | `hud.narrow` | On a narrow window or a phone the readouts take less room, and nothing is cut. The phones use two lines when there is a position. Linux drops the band and uses smaller text below 700 points. Windows has no narrow form. | all but Windows | Apple `Hud/ReadoutsCapsule.swift:25`<br>Linux `ui/hud/hud.c:149`<br>Android `hud/Hud.kt:159` |  | At a width of 360 points, each readout shows its full text and is on the screen. |
-| `hud.night` | The buttons and panels follow the colour scheme of the chart, so that they do not blind at night. | all | Apple `Engine/ChartUIView.swift:83`<br>Linux `ui/window.c:1067`<br>Windows `hud/ui/Hud.cpp:31`<br>Android `LookoutActivity.kt:121` | `lookout_get_mariner` | Set Night. The mean brightness of the window with the settings open is below that of Day, and no panel is white. |
+| `hud.night` ✓ | The buttons and panels follow the colour scheme of the chart, so that they do not blind at night. | all | Apple `Engine/ChartUIView.swift:83`<br>Linux `ui/window.c:1067`<br>Windows `hud/ui/Hud.cpp:31`<br>Android `LookoutActivity.kt:121` | `lookout_get_mariner` | Set Night. The mean brightness of the window with the settings open is below that of Day, and no panel is white. |
 
 ## Asking what is at a place
 
@@ -280,7 +280,7 @@ The apps for reMarkable and visionOS are not in the plan. `apple/LookoutMarine-v
 |---|---|---|
 | A stand-in has no GPU | `chart.pan`, `chart.fling`, `chart.pinch-zoom` at 60 fps, `chart.idle` | The measurement of step 2 on each system |
 | Real fingers and a real panel are different from sent events. A resistive panel on Linux loses the contact, and the old code repairs it (`linux/src/ui/chart/view.c`, `lk_chart_view_touch`) | `chart.pinch-zoom`, `chart.twist`, `chart.two-finger-tap` | A person with a tablet |
-| It needs the drawing of the real core | `settings.fallback-font`, `hud.night` | The second set of tests with the real core |
+| It needs the drawing of the real core | `settings.fallback-font` | The second set of tests with the real core |
 | It needs the service of the system: Bonjour, Avahi, DNS-SD, NSD | `boat.discovery` | One test on each system with a real service |
 | A person must hear it, also with a silent phone | `alarm.sound` | A person on each system |
 | The system decides | `alarm.background`, `app.memory`, `app.surface`, `library.sandbox` | A device or an emulator |

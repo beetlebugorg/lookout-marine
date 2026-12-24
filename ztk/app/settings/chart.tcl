@@ -164,7 +164,7 @@ proc settings::Draw {} {
     variable water
     lassign $water c four
     if {![winfo exists $c]} return
-    set say [list $four [get scheme] [Depth [get shallow-contour]] [Depth [get safety-contour]] [Depth [get deep-contour]] [winfo width $c]]
+    set say [list $four [::lookout::mariner shown] [Depth [get shallow-contour]] [Depth [get safety-contour]] [Depth [get deep-contour]] [winfo width $c]]
     variable drawn
     # A still picture draws nothing.
     if {[info exists drawn] && $drawn eq [list $c $say] && [$c find all] ne ""} return

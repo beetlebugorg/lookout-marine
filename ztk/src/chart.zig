@@ -142,6 +142,9 @@ pub const Chart = struct {
     alerts_seq: ?u64 = null,
     /// The settings that the person chose, for each chart that opens.
     mariner: c.Mariner = .{},
+    /// The scheme that the picture must get, and since when
+    scheme: c_int = 0,
+    scheme_at: i64 = 0,
     /// A font for names in other scripts. The core borrows it.
     font: ?[]const u8 = null,
     /// The app closes: a job only writes down its choice, and starts nothing.
@@ -659,6 +662,9 @@ pub const Chart = struct {
         });
     }
 
+    /// The longest time that the app waits for a chart in new colors
+    const scheme_ms = 2000;
+
     /// One step of the frame loop. `.none` asks for the next frame at once.
     fn frame(ch: *Chart) Until {
         const h = ch.h orelse {
@@ -680,7 +686,13 @@ pub const Chart = struct {
             .idle, _ => .never,
         };
         ch.publish();
-        return next;
+        if (ch.now.scheme == ch.scheme) return next;
+        const end = ch.scheme_at + scheme_ms;
+        return switch (next) {
+            .none => next,
+            .never => .{ .at = end },
+            .at => |t| .{ .at = @min(t, end) },
+        };
     }
 
     /// Copies the state for the main thread, and says what changed.
@@ -692,6 +704,11 @@ pub const Chart = struct {
             s.scale = api.scale_denominator(h);
             s.overscale = api.overscale(h);
             s.withdrawn = api.withdrawn(h) != 0;
+            const want: c_int = @intCast(ch.mariner.scheme);
+            if (ch.scheme != want) ch.scheme_at = ch.clock();
+            ch.scheme = want;
+            const has = api.scheme_shown(h);
+            s.scheme = if (has != want and ch.clock() - ch.scheme_at >= scheme_ms) want else has;
             s.follow = mode(api.follow_active(h));
             s.courseup = mode(api.course_up_active(h));
             s.fix = switch (api.own_ship(h, &s.lon, &s.lat)) {

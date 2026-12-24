@@ -901,6 +901,12 @@ pub const Lookout = struct {
 
     /// The authoritative S-52 display state. Edit via get/setMariner.
     mariner: Mariner = undefined,
+    /// The colors of the picture that is up, or null before the first one. A
+    /// change of the scheme shows some frames later, when its scene is built.
+    shown_scheme: ?Scheme = null,
+    /// The colors of the last style, and the scene that was there before it.
+    style_scheme: Scheme = cc.TILE57_SCHEME_DAY,
+    style_scene: u64 = 0,
     /// The style is stale and has to be rebuilt before the next frame. Set by
     /// any mariner change: in charttable the mariner lives in the STYLE, not in
     /// a uniform, so applying one means building the style again and setting
@@ -1644,8 +1650,16 @@ pub const Lookout = struct {
     }
 
     /// The overlay palette scheme that matches the chart's.
+    /// The colors of the picture that is up. A shell changes its own ones with
+    /// it, so nothing bright stands beside a dark chart. The chart of another
+    /// publisher has its own colors, and there it is the scheme of the mariner.
+    pub fn schemeShown(self: *const Lookout) Scheme {
+        if (self.loading or self.alt_style != null) return self.mariner.scheme;
+        return self.shown_scheme orelse self.mariner.scheme;
+    }
+
     fn overlayScheme(self: *Lookout) ov.Scheme {
-        return switch (self.mariner.scheme) {
+        return switch (self.schemeShown()) {
             cc.TILE57_SCHEME_NIGHT => .night,
             cc.TILE57_SCHEME_DUSK => .dusk,
             else => .day,
@@ -3371,8 +3385,11 @@ pub const Lookout = struct {
             .rasters = rsets,
         }) catch |e| {
             std.debug.print("style: {s}\n", .{@errorName(e)});
+            self.shown_scheme = null;
             return;
         };
+        self.style_scheme = self.mariner.scheme;
+        self.style_scene = self.ct.m.scene_generation;
         // The engine's own style is what the renderer holds now, so an alt
         // style kept from before has to be set again to come back.
         self.alt_applied = false;
@@ -3613,6 +3630,10 @@ pub const Lookout = struct {
             self.apiLock();
             if (ok) {
                 self.ct.m.markDrawnAs(shows);
+                if (shows.scene_generation != self.style_scene and self.shown_scheme != self.style_scheme) {
+                    self.shown_scheme = self.style_scheme;
+                    self.markDirty(); // for the overlay
+                }
                 // Own ship is drawn in EVERY frame, whatever raised it, so any
                 // frame that lands restarts the ship clock (see SHIP_FRAME_MS).
                 // Stamping only the ship's own frames would let a panning
