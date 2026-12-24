@@ -18,7 +18,7 @@ glass::drift
 set files [expr {[info exists argv] ? [lmap f $argv { file normalize $f }] : ""}]
 if {[lsearch -not -glob [string tolower $files] *.lkplug] < 0} {
     ready::open
-    start::show
+    if {![::lookout::setup done]} { start::show }
 }
 chart::Given $files
 splash::wait

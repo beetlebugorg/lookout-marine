@@ -1186,6 +1186,7 @@ const Rig = struct {
         try r.it.register("lookout::plugin", @import("areas/plugin.zig").run);
         try r.it.register("lookout::table", @import("areas/table.zig").run);
         try r.it.register("lookout::mariner", @import("areas/mariner.zig").run);
+        try r.it.register("lookout::setup", @import("areas/setup.zig").run);
         try r.it.register("lookout::font", @import("areas/font.zig").run);
         try r.it.register("lookout::format", @import("areas/format.zig").run);
         try r.it.register("lookout::parse", @import("areas/format.zig").read);
@@ -1960,6 +1961,22 @@ test "the boat is there at the next start, and the plan for it is the one of the
     try r.expect("lmap k {draft clearance safety-depth shallow-contour safety-contour deep-contour clearances max} { dict get $p $k }", "1.8 0.6 3.0 3.0 5.0 10.0 {0.5 1.0 1.5 2.5} 15.0");
     try r.expect("list [llength [dict get $p lines]] [lindex $p end-2 3 48] [llength [dict get $p spots]] [lindex [dict get $p spots] 1]", "4 0.25 12 {0.5 0.0 5 1}");
     try r.expect("list [catch {lookout::mariner depthplan 1.8 0.6 fathoms}] $::errorCode", "1 {LOOKOUT mariner ARGS}");
+}
+
+test "the first start is over for good after one time" {
+    var r: Rig = undefined;
+    try r.init();
+    defer r.deinit();
+    r.ch.store = @ptrCast(&r.core);
+    const setup = @import("areas/setup.zig");
+    setup.recall(&r.ch);
+    try r.expect("lookout::setup done", "0");
+    try r.expect("lookout::setup done yes; lookout::setup done", "1");
+    _ = try r.it.eval("lookout::chart open {a}");
+    try r.until("lookout::chart state", "open");
+    setup.recall(&r.ch);
+    try r.expect("lookout::setup done", "1");
+    try r.expect("lookout::setup done 0", "0");
 }
 
 test "each setting has a type, a value, a default, and its limits" {

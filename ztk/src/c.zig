@@ -121,6 +121,8 @@ pub const store_view = "view";
 pub const store_mariner = "mariner.v1";
 /// Its key `boat` has the draft and the clearance under the keel, in meters.
 pub const store_depths = "depths";
+/// Its key `done` is 1 when a person went through the first start.
+pub const store_setup = "setup";
 pub const store_raster = "raster";
 
 /// `lookout_chart_sets`, the charts on this device

@@ -160,6 +160,7 @@ fn start(init: std.process.Init) !void {
     };
     if (store) |s| ch.remembers = c.lookout_store_has(s, c.store_view, "zoom") != 0;
     @import("areas/mariner.zig").recall(&ch);
+    @import("areas/setup.zig").recall(&ch);
     view.ch = &ch;
     view.screen = &screen;
     try view.register(ui.app);
@@ -176,6 +177,7 @@ fn start(init: std.process.Init) !void {
     try ui.app.it.register("lookout::plugin", @import("areas/plugin.zig").run);
     try ui.app.it.register("lookout::table", @import("areas/table.zig").run);
     try ui.app.it.register("lookout::mariner", @import("areas/mariner.zig").run);
+    try ui.app.it.register("lookout::setup", @import("areas/setup.zig").run);
     try ui.app.it.register("lookout::build", build);
     try ui.app.it.register("lookout::font", @import("areas/font.zig").run);
     try ui.app.it.register("lookout::format", @import("areas/format.zig").run);

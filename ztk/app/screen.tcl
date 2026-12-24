@@ -408,7 +408,7 @@ proc screen::Place {} {
     Ride
     # A lost position is there at once.
     motion::shown [list .zoom .scale .picture .compass .note .credit {*}[expr {$::hud::known eq "lost" ? "" : ".follow"}]]
-    if {[winfo exists .start]} { place .start -x $center -y [expr {max($y0 + [winfo reqheight .start] / 2, ($y0 + $y1) * .45)}] -anchor center -width 310 }
+    if {[winfo exists .start]} { start::Place $x0 $y0 $x1 $y1 }
 }
 
 # The card with the numbers on a small window. It gets higher for the buttons, and
