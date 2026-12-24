@@ -15,7 +15,7 @@ const Call = command.Call;
 const Value = ztcl.Value;
 const Result = ztcl.Error!Value;
 
-pub const run = command.area("mariner", .{ .get = get, .set = set, .info = info, .list = list, .languages = languages });
+pub const run = command.area("mariner", .{ .get = get, .set = set, .info = info, .list = list, .languages = languages, .color = color });
 
 /// One foot in meters
 const foot = 0.3048;
@@ -195,6 +195,20 @@ fn languages(c: Call) Result {
     for (s.languages[0..s.language_count], out[0..s.language_count]) |*code, *o|
         o.* = .{ .str = try c.it.alloc().dupe(u8, std.mem.sliceTo(code, 0)) };
     return ztcl.value.newList(c.it.alloc(), out[0..s.language_count]);
+}
+
+/// A color of the chart as `#rrggbb`, in the scheme of now or in another one.
+fn color(c: Call) Result {
+    try c.count(1, 2, "token ?scheme?");
+    const schemes = table[0].kind.choice;
+    const scheme: usize = if (c.args.len == 2) try word(c, 1, "scheme", schemes) else @intCast(current().scheme);
+    const token = try c.it.alloc().dupeSentinel(u8, try c.text(0), 0);
+    var out: [4]f32 = @splat(0);
+    if (command.app.chart.api.s52_color(token, @intCast(scheme), &out) == 0)
+        return c.fail("ARGS", "no color \"{s}\" on the chart", .{token});
+    var rgb: [3]u8 = undefined;
+    for (&rgb, out[0..3]) |*b, x| b.* = @intFromFloat(@round(std.math.clamp(x, 0, 1) * 255));
+    return .{ .str = try std.fmt.allocPrint(c.it.alloc(), "#{x:0>2}{x:0>2}{x:0>2}", .{ rgb[0], rgb[1], rgb[2] }) };
 }
 
 // ---- One setting -------------------------------------------------------------

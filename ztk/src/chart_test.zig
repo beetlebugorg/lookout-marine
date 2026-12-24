@@ -209,6 +209,7 @@ const Core = struct {
         .fit_chart = fitChart,
         .scale_denominator = scale,
         .overscale = one,
+        .s52_color = s52Color,
         .zoom_delta_for_scale = delta,
         .pan_logical = pan,
         .fling_start = fling,
@@ -540,6 +541,12 @@ const Core = struct {
     }
     fn fmtScale(n: f64, out: ?[*]u8, cap: usize) callconv(.c) usize {
         return (std.fmt.bufPrint(out.?[0..cap], "1:{d}", .{n}) catch return 0).len;
+    }
+    /// Only DEPDW: white by day, black in the other schemes
+    fn s52Color(token: [*:0]const u8, scheme: u32, out: *[4]f32) callconv(.c) c_int {
+        if (!std.mem.eql(u8, std.mem.span(token), "DEPDW")) return 0;
+        out.* = if (scheme == 0) .{ 1, 0.5, 1, 1 } else .{ 0, 0, 0, 1 };
+        return 1;
     }
     /// Only "39 -76.5"
     fn parsePosition(text: [*:0]const u8, lat: *f64, lon: *f64) callconv(.c) c_int {
@@ -1303,4 +1310,14 @@ test "the settings of the file are there at the start, and a broken one is that 
     try r.until("lookout::chart state", "open");
     try testing.expectEqual(12, r.core.mariner.safety_contour);
     try testing.expectEqual(0, r.core.mariner.scheme);
+}
+
+test "a color of the chart, in the scheme of now and in another one" {
+    var r: Rig = undefined;
+    try r.init();
+    defer r.deinit();
+    try r.expect("lookout::mariner color DEPDW", "#ff80ff");
+    try r.expect("lookout::mariner color DEPDW night", "#000000");
+    try r.expect("lookout::mariner set scheme dusk; lookout::mariner color DEPDW", "#000000");
+    try r.expect("list [catch {lookout::mariner color NONE} m] $m", "1 {no color \"NONE\" on the chart}");
 }

@@ -211,6 +211,7 @@ pub const Api = struct {
     fit_chart: *const fn (*Handle, *View) callconv(.c) void,
     scale_denominator: *const fn (*Handle) callconv(.c) f64,
     overscale: *const fn (*Handle) callconv(.c) f64,
+    s52_color: *const fn ([*:0]const u8, u32, *[4]f32) callconv(.c) c_int,
     zoom_delta_for_scale: *const fn (f64, f64) callconv(.c) f64,
     pan_logical: *const fn (*Handle, f32, f32) callconv(.c) void,
     fling_start: *const fn (*Handle, f64, f64) callconv(.c) void,
@@ -287,6 +288,7 @@ pub const core: Api = .{
     .fit_chart = lookout_fit_chart,
     .scale_denominator = lookout_scale_denominator,
     .overscale = lookout_overscale,
+    .s52_color = lookout_s52_color,
     .zoom_delta_for_scale = lookout_zoom_delta_for_scale,
     .pan_logical = lookout_pan_logical,
     .fling_start = lookout_fling_start,
@@ -491,4 +493,5 @@ extern fn lookout_band_name(denominator: f64) Text;
 extern fn lookout_parse_position(text: [*:0]const u8, lat: *f64, lon: *f64) c_int;
 extern fn lookout_parse_scale(text: [*:0]const u8, denominator: *f64) c_int;
 extern fn lookout_set_wake(h: *Handle, wake: ?WakeFn, user: ?*anyopaque) void;
+extern fn lookout_s52_color(token: [*:0]const u8, scheme: u32, out: *[4]f32) c_int;
 extern fn lookout_zoom_delta_for_scale(current: f64, wanted: f64) f64;

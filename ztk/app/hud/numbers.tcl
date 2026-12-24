@@ -42,6 +42,7 @@ proc hud::numbers {w} {
         ztk::accessible $f.value -name $name
     }
     app::on $w <<LookoutBoat>> hud::Numbers
+    app::on $w <<LookoutMariner>> hud::Numbers
     Numbers
 }
 
@@ -52,8 +53,10 @@ proc hud::Numbers {} {
     variable ages
     after cancel $ages
     set values [::lookout::boat value {*}[lmap {id name path factor format unit} $paths { set path }]]
+    set feet [expr {[::lookout::mariner get depth-unit] eq "feet"}]
     set next 0
     foreach v $values {id name path factor format unit} $paths {
+        if {$id eq "depth" && $feet} { set factor [expr {1 / 0.3048}]; set unit ft }
         set text "– –"
         set age ""
         set state [dict get $v state]
