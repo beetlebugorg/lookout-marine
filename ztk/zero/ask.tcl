@@ -42,7 +42,7 @@ proc ask::Things {lon lat} {
     lassign $box west south east north nx ny
     set gx [expr {($lon - $west) / ($east - $west) * $nx - .5}]
     set gy [expr {($north - $lat) / ($north - $south) * $ny - .5}]
-    if {$gx < 0 || $gy < 0 || $gx > $nx - 1 || $gy > $ny - 1} { return [list {title "" class ""}] }
+    if {$gx < 0 || $gy < 0 || $gx > $nx - 1 || $gy > $ny - 1} { return {} }
     set list [Cell [expr {round($gx)}] [expr {round($gy)}]]
     set mine [Depth $list]
     if {$mine eq ""} { return $list }

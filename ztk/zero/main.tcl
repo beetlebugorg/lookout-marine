@@ -361,7 +361,16 @@ screen::open
 board::open
 # The compass turns the chart, and this build cannot.
 rename screen::Place screen::PlaceAll
-proc screen::Place {} { PlaceAll; place forget .compass }
+# And the buttons of the zoom stay, as not each panel feels two fingers.
+proc screen::Place {} {
+    variable compact
+    variable opened
+    PlaceAll
+    place forget .compass
+    if {$compact && !$opened && [page::at] eq "" && ![winfo exists .goto] && ![pick::shown]} {
+        place .zoom -x [expr {[winfo width .chart] - 12}] -y [expr {[winfo height .chart] - [winfo reqheight .bar] - 12}] -anchor se
+    }
+}
 start::show
 . configure -menu {}
 raise .splash

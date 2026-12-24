@@ -16,7 +16,10 @@ namespace eval cards {
     variable ax 0.0 ay 0.0
     # Tiles in the canvas: X_Y to item. Pictures: SCHEME/ZOOM/X_Y to image, oldest first
     variable items {} pictures {} there {}
-    variable levels {11 17} zooms {10.7 18.3}
+    variable levels {11 17} zooms {11 17}
+    # The whole zoom that the chart stands at, or goes to. A picture is sharp only
+    # there, one point of it on one of the screen.
+    variable goal 13
     variable timer "" told "" motion "" settle ""
     variable frames 0 loads 0
     # Where no chart is: the gray of S-52 for no data, NODTA, and no color of land
@@ -26,8 +29,9 @@ namespace eval cards {
 
 proc cards::open {folder lon lat zoom} {
     variable home $folder
-    variable z $zoom
-    variable level [expr {round($zoom)}]
+    variable z [expr {round($zoom)}]
+    variable level $z
+    variable goal $z
     variable there
     variable x
     variable y
@@ -104,6 +108,8 @@ proc cards::Show {{all 0}} {
     set n [Size]
     set nx [expr {$x * $n - [winfo width $w] / 2.0 / $f}]
     set ny [expr {$y * $n - [winfo height $w] / 2.0 / $f}]
+    # At rest between two points of the screen each picture would be blurred.
+    if {$f == 1} { set nx [expr {round($nx)}]; set ny [expr {round($ny)}] }
     if {[$w cget -zoom] != $f} { $w configure -zoom $f }
     if {[dict size $items]} { $w move tile [expr {$ax - $nx}] [expr {$ay - $ny}] }
     set ax $nx
@@ -216,13 +222,17 @@ proc cards::zoom {steps {at ""} {ease 1}} {
     variable motion
     if {$at eq ""} { set at [list [expr {[winfo width $w] / 2.0}] [expr {[winfo height $w] / 2.0}]] }
     after cancel $motion
-    set to [expr {min(max($z + $steps, [lindex $zooms 0]), [lindex $zooms 1])}]
+    variable goal
+    # A button or a double tap goes one whole step from where the chart goes to.
+    if {$ease && $steps == round($steps)} { set to [expr {$goal + $steps}] } else { set to [expr {$z + $steps}] }
+    set to [expr {min(max($to, [lindex $zooms 0]), [lindex $zooms 1])}]
+    if {$to == round($to)} { set to [expr {round($to)}]; set goal $to }
     if {$ease} { Ease $to $at [clock milliseconds] $z } else { To $to $at }
 }
 proc cards::Ease {to at start from} {
     variable motion
     set t [expr {min(1.0, ([clock milliseconds] - $start) / 200.0)}]
-    To [expr {$from + ($to - $from) * (1 - (1 - $t) ** 3)}] $at
+    To [expr {$t == 1 ? $to : $from + ($to - $from) * (1 - (1 - $t) ** 3)}] $at
     if {$t < 1} { set motion [after 8 [list cards::Ease $to $at $start $from]] }
 }
 # The place under AT stays there.
@@ -244,9 +254,21 @@ proc cards::To {to at} {
     set z $to
     set best [expr {min(max(round($z), [lindex $levels 0]), [lindex $levels 1])}]
     after cancel $settle
+    set settle [after 160 [list cards::Settle $at]]
     if {$best != $level && abs($z - $level) > 0.85} { Turn $best; return }
     Show
-    if {$best != $level} { set settle [after 160 [list cards::Turn $best]] }
+}
+# After a pinch the chart goes on to the next whole zoom, in the way of the
+# fingers. A pinch of less than an eighth goes back.
+proc cards::Settle {at} {
+    variable z
+    variable goal
+    variable level
+    variable settle
+    if {[dict size $::chart::fingers]} { set settle [after 160 [list cards::Settle $at]]; return }
+    if {$z == round($z)} { set goal [expr {round($z)}]; if {$level != $goal} { Turn $goal }; return }
+    set goal [expr {int($z > $goal ? ceil($z - 0.125) : floor($z + 0.125))}]
+    Ease $goal $at [clock milliseconds] $z
 }
 
 # A glide of the speed VX VY in points in a second, as the one of the core.
@@ -274,7 +296,7 @@ proc cards::go {lon lat args} {
     variable motion
     after cancel $motion
     lassign [World $lon $lat] x y
-    if {[dict exists $args -zoom]} { set z [expr {min(max([dict get $args -zoom], [lindex $zooms 0]), [lindex $zooms 1])}] }
+    if {[dict exists $args -zoom]} { set z [expr {round(min(max([dict get $args -zoom], [lindex $zooms 0]), [lindex $zooms 1]))}] }
     To $z {0 0}
 }
 
