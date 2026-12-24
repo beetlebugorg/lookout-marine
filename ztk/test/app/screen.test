@@ -390,6 +390,34 @@ test pick.place-3 {in a window with no room at a side the chart moves} -body {
     list [expr {400 + $dx < [winfo rootx .report]}] $dy [wrong]
 } -result {1 0 {}}
 
+test library.list-5 {a file that is open and not on the list says so, and can go on it} -setup { set ::loose $::chart::loose } -body {
+    screen_on phone
+    set out [list [charts::Short]]
+    set ::chart::loose {/a/harbor.pmtiles}
+    lappend out [charts::Short]
+    page::open Charts
+    drive::Settle
+    lappend out [drive::sees "harbor.pmtiles"] [string match "*There is no chart*" [lmap w [drive::Widgets] { if {[winfo class $w] ne "Label"} continue; $w cget -text }]]
+    set ::core::sets {{path /a/harbor.pmtiles name harbor.pmtiles on 1 read 1 charts 1 pictures 0 unprepared 0 refused 0 noaa 0 size 5 bands {Overview 0 General 0 Coastal 0 Approach 0 Harbor 1 Berthing 0}}}
+    lappend out [charts::Short] [charts::Loose]
+} -cleanup { set ::chart::loose $::loose } -result {None {1 file} 1 0 {1 set} {}}
+
+test settings.open-4 {the arrows of all rows stand in one line, and a button ends where the line ends} -setup { set ::loose $::chart::loose } -body {
+    screen_on phone
+    set ::chart::loose {/a/harbor.pmtiles}
+    set ends {}
+    foreach page {Settings Charts} {
+        page::open $page
+        drive::Settle
+        foreach w [winfo children .page.view.rows] {
+            if {![winfo exists $w.c] || [winfo class $w.c] ne "Button"} continue
+            set side [expr {[winfo rootx $w] + [winfo width $w] - [winfo rootx $w.c] - [winfo width $w.c]}]
+            dict lappend ends [expr {[$w.c cget -image] eq "" ? "button" : "arrow"}] $side [$w.c cget -anchor]
+        }
+    }
+    dict map {kind list} $ends { lsort -unique $list }
+} -cleanup { set ::chart::loose $::loose } -result {arrow {10 e} button {20 e}}
+
 test pick.keys-1 {Escape closes the report} -body {
     screen_on computer objects [list $::buoy]
     pick::ask 640 300

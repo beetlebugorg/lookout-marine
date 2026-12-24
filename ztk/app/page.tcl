@@ -461,16 +461,18 @@ proc page::Typed {w args} { variable value; {*}$value($w,typed) $value($w) }
 proc page::to {name sub text command {bad 0} {icon icon-next}} {
     lassign [Named to $name $sub] w new
     if {$new} {
-        button $w.c -compound right
+        # The arrow of a row with no value stands below those of the others.
+        button $w.c -compound right -anchor e
         ztk::class $w.c add to
         ztk::accessible $w.c -name $name
         Control $w $w.c
-        grid configure $w.c -padx {0 10}
         Words $w $w.c
     }
     Set $w.c $text
     $w.c configure -image $icon
     ztk::class $w.c [expr {$icon eq "" ? "add" : "remove"}] do
+    # An arrow has free room of its own at its right.
+    grid configure $w.c -padx [list 0 [expr {$icon eq "" ? 20 : 10}]]
     ztk::accessible $w.c -description $text
     ztk::class $w.c [expr {$bad ? "add" : "remove"}] badtext
     $w.c configure -command $command

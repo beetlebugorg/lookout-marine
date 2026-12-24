@@ -15,14 +15,24 @@ page::section Charts charts::Short
 
 proc charts::Short {} {
     set n [llength [::lookout::library list]]
-    expr {$n == 1 ? "1 set" : $n ? "$n sets" : "None"}
+    if {$n} { return [expr {$n == 1 ? "1 set" : "$n sets"}] }
+    set n [llength [Loose]]
+    expr {$n == 1 ? "1 file" : $n ? "$n files" : "None"}
+}
+
+# The files that a person opened with the app and that are not on the list. They
+# are gone at the next start.
+proc charts::Loose {} {
+    set all [lmap s [::lookout::library list] { dict get $s path }]
+    lmap f $::chart::loose { if {$f in $all} continue; set f }
 }
 
 proc charts::Page {} {
     variable failed
     set sets [::lookout::library list]
     page::head "Your charts"
-    if {$sets eq "" && $failed eq ""} { page::say "There is no chart on this device yet. Add a file or a folder from a chart office, or a chart that is ready (.pmtiles)." }
+    foreach f [Loose] { page::to [Fit [file tail $f]] "Open now, and not on your list" "Add to the list" [list ready::prepare $f] 0 "" }
+    if {$sets eq "" && $failed eq "" && [Loose] eq ""} { page::say "There is no chart on this device yet. Add a file or a folder from a chart office, or a chart that is ready (.pmtiles)." }
     foreach s $sets {
         set path [dict get $s path]
         page::on [Name $path] [About $s] [dict get $s on] [list charts::Switch $path] [expr {[dict get $s noaa] ? "noaa::open" : [list page::go Set $path]}]
