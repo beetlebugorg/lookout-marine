@@ -107,6 +107,7 @@ Menu::accelerator { color: var(--soft); }
 Frame.crosshalo { background: var(--halo); border-radius: 3px; }
 Frame.crossline { background: var(--cross); border-radius: 1px; }
 Button.what { background: transparent; border: 0; color: var(--ink); min-height: 38px; padding: 0 0 0 13px; border-radius: 12px; font-size: 16px; font-weight: 700; transition: none; }
+Label.holdname { font-size: 16px; font-weight: 700; }
 Label.whatgo { background: transparent; padding: 0; }
 Label.early { font-size: 17px; font-weight: 700; color: var(--warn); }
 /* The ring around the object of the report */

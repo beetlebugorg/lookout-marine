@@ -906,6 +906,72 @@ proc choose {pattern} { .chart.menu unpost; .chart.menu invoke $pattern; drive::
 proc menu_at {x y} { chart::menu $x $y; update }
 set mark {id 1 name "Mark 1" lon -76.4663 lat 38.9702}
 
+# A finger rests at X Y, and the card stands in the window beside it.
+proc rest_at {x y} { set ::core::at {-76.4663 38.9702}; event generate .chart <<ChartMenu>> -x $x -y $y -data touch; set ::core::pins [list hold [list $x $y]]; screen::layout; drive::Settle }
+
+test pick.hold-1 {a finger that rests opens a card with the words, and the chart stays} -body {
+    screen_on phone follow off objects [list $light $beacon $water]
+    at_rest
+    rest_at 180 400
+    set out [list [hold::shown] [.hold.name cget -text] [.hold.about cget -text] [lmap b {report marker copy} { .hold.work.$b cget -text }]]
+    lappend out [core::calls {chart go *}] [core::calls {chart pan *}] [winfo exists .chart.menu] [expr {[lindex [box .hold] 3] < 400 - 28}] [wrong]
+    drive::click Report
+    lappend out [hold::shown] [.report.title cget -text] [winfo exists .holdmark]
+} -result {1 {Harbor Entrance Light 5} {Fl G 4s 4.5m 4M} {Report Marker Copy} {} {} 0 1 {} 0 {Harbor Entrance Light 5} 0}
+
+test pick.hold-2 {the card is in the window at each edge, and never on the place} -body {
+    set bad {}
+    foreach size {320x568 360x640 800x480} {
+        screen_on phone follow off objects [list $light $beacon $water]
+        wm geometry . $size
+        at_rest
+        lassign [split $size x] w h
+        foreach x [list 5 [expr {$w / 2}] [expr {$w - 5}]] {
+            foreach y [list 5 100 [expr {$h / 2}] [expr {$h - 90}]] {
+                rest_at $x $y
+                lassign [box .hold] l t r b
+                if {$l < 8 || $t < 8 || $r > $w - 8 || $b > $h - 8 || ($t < $y && $b > $y)} { lappend bad $size $x $y [box .hold] }
+                hold::close
+            }
+        }
+    }
+    set bad
+} -result {}
+
+test pick.hold-3 {the next touch, a move of the chart, and Escape close the card, and do nothing else} -body {
+    screen_on phone follow off objects [list $light]
+    at_rest
+    set out {}
+    foreach how {{tap 100 200} {event generate .chart <<ChartMoved>> -data touch} screen::Escape {drive::click "Change the scale"; goto::close}} {
+        rest_at 180 400
+        lappend out [hold::shown]
+        eval $how
+        drive::Settle
+        lappend out [hold::shown] [winfo exists .holdmark]
+    }
+    lappend out [core::calls {chart go *}] [pick::shown]
+} -result {1 0 0 1 0 0 1 0 0 1 0 0 {} 0}
+
+test pick.hold-4 {the card drops a marker, and has the name of one that is there} -body {
+    screen_on phone follow off objects [list $water]
+    at_rest
+    rest_at 180 400
+    drive::click Marker
+    set out [list [llength $::core::marks] [hold::shown]]
+    set ::core::on {180 400}
+    rest_at 180 400
+    lappend out [.hold.name cget -text] [.hold.about cget -text]
+    drive::click Remove
+    lappend out [llength $::core::marks]
+} -result {1 0 {Mark 1} {Depth 1.8 to 3.6 m} 0}
+
+test pick.hold-5 {a right click of a mouse opens the menu and no card} -body {
+    screen_on computer
+    event generate .chart <<ChartMenu>> -x 300 -y 300 -data mouse
+    drive::Settle
+    list [hold::shown] [winfo exists .chart.menu]
+} -cleanup { destroy .chart.menu } -result {0 1}
+
 test menu.open-3 {the entries for a place, and for a marker} -body {
     screen_on computer objects [list $::buoy] marks [list $::mark] on {300 200}
     menu_at 640 300
