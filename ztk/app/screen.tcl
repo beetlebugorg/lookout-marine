@@ -23,6 +23,7 @@ namespace eval screen {
 }
 
 proc screen::open {} {
+    variable scaled 0
     wm title . "Lookout Marine"
     # The chart is a widget of the program. A test has a canvas in its place.
     if {[llength [info commands ::lookout::view]]} { ::lookout::view .chart } else {

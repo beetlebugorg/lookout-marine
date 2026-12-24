@@ -58,12 +58,15 @@ proc chart::Given {files} {
 proc chart::open {files} {
     variable loose
     set new {}
+    set old {}
     foreach f $files {
         if {[string tolower [file extension $f]] eq ".pmtiles"} { lappend new $f } else { ready::prepare $f }
     }
     if {$new eq ""} return
-    set loose $new
-    Show [list {*}$new {*}[::lookout::library charts]] $new
+    # Those that were opened before stay, behind the new ones.
+    foreach f $loose { if {$f ni $new} { lappend old $f } }
+    set loose [list {*}$new {*}$old]
+    Show [list {*}$loose {*}[::lookout::library charts]] $new
 }
 
 # The list of the charts changed, and the place stays.
