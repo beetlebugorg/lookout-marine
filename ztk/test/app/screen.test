@@ -481,3 +481,50 @@ test chart.idle-1 {an idle screen draws nothing} -body {
     wait 200
     drive::frames
 } -result 0
+
+# The parts that a phone covers with the notch, the bars, and the keyboard.
+# `{part ...}` that lie on one of them.
+proc covered {size insets} {
+    wm geometry . $size
+    proc ::screen::insets {} [list return $insets]
+    event generate . <<Insets>>
+    update
+    lassign [split $size x] w h
+    dict with insets {}
+    set out {}
+    foreach p {.bar .zoom .scale .follow .compass .start .report .source .alert .note} {
+        if {![winfo exists $p] || ![winfo ismapped $p]} continue
+        set x [winfo rootx $p]
+        set y [winfo rooty $p]
+        if {$x < $left || $y < $top || $x + [winfo width $p] > $w - $right || $y + [winfo height $p] > $h - $bottom} { lappend out $p }
+    }
+    set out
+}
+set upright {top 59 left 0 bottom 34 right 0 keyboard 0}
+set side {top 0 left 59 bottom 21 right 59 keyboard 0}
+
+test screen.notch-1 {no part is under the notch or the bar at the foot of a phone} -body {
+    set out {}
+    foreach {size insets} [list 393x852 $upright 852x393 $side] {
+        foreach open {{} start::show {pick::ask 200 200} boat::open {screen::note "A line"}} {
+            screen_on phone objects [list $::buoy]
+            eval $open
+            lappend out [covered $size $insets]
+        }
+    }
+    set out
+} -result {{} {} {} {} {} {} {} {} {} {}}
+
+test screen.notch-2 {the field with the focus stays above the keyboard} -body {
+    set out {}
+    foreach {size insets keyboard} [list 393x852 $upright 336 852x393 $side 209] {
+        screen_on phone
+        boat::open
+        update
+        covered $size [dict replace $insets keyboard $keyboard]
+        focus -force .source.port
+        update
+        lappend out [expr {[winfo rooty .source.port] + [winfo height .source.port] <= [lindex [split $size x] 1] - $keyboard && [winfo rooty .source.port] >= 0}]
+    }
+    set out
+} -result {1 1}

@@ -21,7 +21,7 @@ proc start::show {} {
     if {$version ne ""} { pack $w.version -padx 24 -pady {4 0} }
     pack $w.open -fill x -padx 24 -pady {20 0}
     pack $w.look -fill x -padx 24 -pady {10 24}
-    place $w -relx .5 -rely .45 -anchor center -width 310
+    screen::layout
     if {[::lookout::library charts] ne ""} charts
 }
 proc start::close {} { destroy .start }

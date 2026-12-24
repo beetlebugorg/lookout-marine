@@ -76,6 +76,7 @@ proc screen_on {device args} {
     set ::app::listeners {}
     core::screen
     foreach {name value} $args { set ::core::$name $value }
+    proc ::screen::insets {} { tk insets . }
     screen::open
     drive::device $device
 }
