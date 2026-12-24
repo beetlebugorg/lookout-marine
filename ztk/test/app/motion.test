@@ -102,6 +102,20 @@ test motion.room-1 {the chart makes room for a report with a glide, after the en
     lappend out [expr {[lindex $c 3] - [winfo height .chart] / 2.0}] [llength [core::calls {chart go *}]] [llength [core::calls {chart pan *}]]
 } -cleanup rest -result {0 100.0 2 0}
 
+test motion.card-1 {a small card fades as one, whatever form a page has} -setup { moving phone; set ::motion::way grow } -body {
+    frame .part
+    label .part.words -text "4.6 m"
+    pack .part.words
+    place .part -x 50 -y 50
+    motion::in .part card
+    set out [list [ways .part]]
+    update
+    motion::out .part
+    lappend out [ways .part] $::motion::cards
+    wait 200
+    lappend out [winfo exists .part]
+} -cleanup rest -result {m-soft {m-softout m-thin} {} 0}
+
 test motion.slide-1 {the other form goes the whole way from the edge} -setup { moving phone; set ::motion::way slide } -body {
     page::open Settings
     update
