@@ -80,7 +80,11 @@ pub fn build(b: *std.Build) void {
     // The own backend of Zig makes the debug build in a minute, LLVM in ten. It
     // has no threads on ARM and no inline assembly of ztcl for Windows.
     const llvm: ?bool = if (optimize == .debug and os == .linux and target.result.cpu.arch == .x86_64) false else null;
-    b.installArtifact(b.addExecutable(.{ .name = "lookout", .root_module = mod, .use_llvm = llvm, .use_lld = llvm }));
+    const exe = b.addExecutable(.{ .name = "lookout", .root_module = mod, .use_llvm = llvm, .use_lld = llvm });
+    // A Raspberry Pi gets its Vulkan from its own system. The one to link here
+    // can ask for a newer libc than the target has.
+    if (os == .linux and !target.query.isNative()) exe.linker_allow_shlib_undefined = true;
+    b.installArtifact(exe);
 }
 
 /// `zig build package -Dtarget=aarch64-ios-simulator`: the app of an iPhone and an
