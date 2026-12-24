@@ -38,7 +38,7 @@ class Cell:
         with open(path, "rb") as f:
             all = list(records(f.read()))[1:]
         scale = next(struct.unpack_from("<I", r["DSPM"], 16)[0] for r in all if "DSPM" in r)
-        lines, self.areas = {}, []
+        lines, self.areas, self.contours = {}, [], set()
         for r in all:
             if "VRID" in r:
                 points = [(y / scale, x / scale) for y, x in struct.iter_unpack("<ii", r.get("SG2D", b""))]
@@ -63,6 +63,13 @@ class Cell:
             box = [f(p[k] for e in edges for p in e) for k in (0, 1) for f in (min, max)]
             low = -math.inf if kind == LNDARE else float(values[DRVAL1]) if values.get(DRVAL1) else None
             self.areas.append((box, edges, low))
+            if kind == DEPARE and low is not None:
+                self.contours.add(low)
+
+    def contour(self, safe):
+        """The safety contour that counts: the next deeper one, when the chart has none of SAFE
+        (S-52 PresLib 10.5.12)."""
+        return min((low for low in self.contours if low >= safe), default=safe)
 
     def at(self, lat, lon):
         """The least depth at a place, minus infinity on land, and None when the chart does not know."""
@@ -93,8 +100,8 @@ class Cell:
 def main():
     from one import at, read
     cell, trip = Cell(sys.argv[1]), read(sys.argv[2])
-    safe = float(sys.argv[3]) if len(sys.argv) > 3 else 2 * trip[0][5]
-    seconds = float(sys.argv[4]) if len(sys.argv) > 4 else 120
+    safe = cell.contour(float(sys.argv[3]) if len(sys.argv) > 3 else 2 * trip[0][5])
+    seconds = float(sys.argv[4]) if len(sys.argv) > 4 else 360
     before = 0
     for t in range(int(trip[-1][0])):
         lat, lon, course, knots, _ = at(trip, t)

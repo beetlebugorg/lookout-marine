@@ -855,6 +855,18 @@ pub fn build(b: *std.Build) void {
         host_mod.addObjectFile(b.path(b.fmt("{s}/lib/libvmlib.a", .{wamr_dir})));
         test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = host_mod })).step);
 
+        // The plugins with no window and no chart, for many boats on one
+        // computer: ztk/test/sim. Not part of an install.
+        const deck_mod = b.createModule(.{
+            .root_source_file = b.path("test/deck.zig"),
+            .target = target,
+            .optimize = optimize,
+            .link_libc = true,
+        });
+        deck_mod.addImport("host", host_mod);
+        const deck = b.addExecutable(.{ .name = "lookout-deck", .root_module = deck_mod });
+        b.step("deck", "Build Lookout with no window, for ztk/test/sim").dependOn(&b.addInstallArtifact(deck, .{}).step);
+
         // The whole plugin layer end to end: manifests, grants, the broker's
         // natives, the event loop and the overlay store, driven by the echo
         // plugin. The overlay store rides in as its own module and is wired to

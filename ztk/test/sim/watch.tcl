@@ -1,6 +1,7 @@
 # The app of test/sim/one.py. Ten times a second it writes what a person sees:
 #   saw MILLISECONDS STATE LONGITUDE LATITUDE SPEED COURSE TEXT
 #   ships MILLISECONDS JSON                  the list of the vessels
+#   middle MILLISECONDS LONGITUDE LATITUDE   where a chart that follows the boat shows it
 #   alarm MILLISECONDS JSON                  {number of the vessel, answered} of each alarm,
 #                                            and the words of the banner
 #   picture MILLISECONDS JSON                each fifth second, for each symbol: the number
@@ -8,7 +9,7 @@
 #                                            points of the color dark, red, and violet are
 #                                            there, before the bow, and behind it
 # TEXT is the readout on the screen. The judge is one.py, not this.
-set argv [lassign $argv last beat ships]
+set argv [lassign $argv last beat ships follow]
 source [file join [file dirname [file normalize [info script]]] ../../app/main.tcl]
 proc say {text} { puts $text; flush stdout }
 proc bgerror {text} { say "error $text" }
@@ -28,10 +29,11 @@ proc Symbols {} {
     concat $out $::listed
 }
 proc Look {} {
+    if {$::follow} return
     set ::drawn [clock milliseconds]
     # The boat and the ships of the trip stay inside this. Not at the start, as a
     # new chart flies to its own place.
-    lookout::chart go -76.437 38.9645 -scale 40000
+    lookout::chart go -76.437 38.9645 -scale 40000 -ease 0
     set ::pinned [Symbols]
     foreach s $::pinned {
         lassign $s id lon lat course
@@ -51,10 +53,18 @@ proc Picture {} {
         # A symbol that moved in this time says nothing.
         if {$s ni [Symbols]} continue
         lassign $s id lon lat
+        # On a busy computer the chart has not placed each pin yet.
+        if {![dict exists $pins stern$id]} continue
         set counts {}
         foreach name {at bow stern} {
             set n {dark 0 red 0 violet 0}
             lassign [dict get $pins $name$id] x y
+            # A bar or an alarm over it hides it from a person too.
+            set free 1
+            foreach {i j} {-6 -6 6 -6 -6 6 6 6} {
+                if {![string match .chart* [winfo containing [expr {[winfo rootx .chart] + round($x + $i)}] [expr {[winfo rooty .chart] + round($y + $j)}]]]} { set free 0 }
+            }
+            if {!$free} continue
             if {$x < 5 || $y < 5 || $x > [winfo width .chart] - 6 || $y > [winfo height .chart] - 6} continue
             for {set i -4} {$i <= 4} {incr i} { for {set j -4} {$j <= 4} {incr j} {
                 lassign [picture get [expr {round(($x + $i) * $by)}] [expr {round(($y + $j) * $by)}]] r g b
@@ -70,7 +80,25 @@ proc Picture {} {
     set ::pinned {}
     if {$out ne ""} { say "picture [clock milliseconds] [json $out]" }
 }
+# Where the chart shows a boat that it follows: in the middle, at three quarters of
+# the height (src/root.zig, anchor). The world has 256 points at zoom 0.
+proc Followed {} {
+    lassign [lookout::chart view] lon lat zoom
+    set pi [expr {acos(-1)}]
+    set y [expr {log(tan($pi / 4 + $lat * $pi / 360)) - 2 * $pi * 0.25 * [winfo height .chart] / (256 * 2 ** $zoom)}]
+    list $lon [expr {(2 * atan(exp($y)) - $pi / 2) * 180 / $pi}]
+}
 proc look {} {
+    if {$::follow} {
+        if {$::follow == 1 && [dict get [lookout::boat position] state] eq "live"} {
+            set ::follow 2
+            lookout::chart go -76.437 38.9645 -scale 5000 -ease 0
+            lookout::chart follow 1
+        }
+        if {[lookout::chart follow] eq "on"} { say "middle [clock milliseconds] [Followed]" }
+        # The rest ten times a second
+        if {[incr ::looks] % 5} return
+    }
     set p [lookout::boat position]
     set at {- -}
     if {[dict exists $p lon]} { set at [list [dict get $p lon] [dict get $p lat]] }
@@ -123,14 +151,12 @@ if {$beat} { set beats [socket 127.0.0.1 $beat] }
 proc watch {last} {
     set begin [clock milliseconds]
     while {[clock milliseconds] - $begin < $last * 1000} {
-        if {$::beat} {
-            # With no window the timers do not wait, so one.py gives the beat.
-            if {[gets $::beats line] < 0} break
-            update
-        } else {
-            after 100 {set ::tick 1}
-            vwait ::tick
-        }
+        # With no window the timers of the app do not wait for the clock: each wait
+        # moves them on at once. So one.py gives the beat, and each beat is one wait
+        # of the same length. An "update" alone would never fire a timer.
+        if {$::beat && [gets $::beats line] < 0} break
+        after [expr {$::follow ? 20 : 100}] {set ::tick 1}
+        vwait ::tick
         look
     }
 }

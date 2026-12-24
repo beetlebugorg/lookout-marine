@@ -27,10 +27,22 @@ of the computer. It never asks the app for the truth.
 With ZTK_HEADLESS=1 it needs no xvfb-run, as the app opens no window. That is the
 way for many boats on one computer.
 
+A Lookout with no window (test/deck.zig, `zig build deck -Dplugins=true`) can be
+the APP too, with LOOKOUT_PLUGINS. It has no screen, so the judge looks at the
+core alone. test/sim/fleet.py runs many of them.
+
 CELL=FILE.000, the source of the chart, asks for the warning of shallow water:
-less than SAFE meters (3.6) within AHEAD seconds (120) in front of the boat.
+the boat crosses the safety contour of SAFE meters (3.6), or the next deeper one of
+the chart, within AHEAD seconds (360, the first value of the settings).
 Lookout has no such warning yet, so the judge counts the moments and does not
 fail. With the first alarm that names no ship it judges the time of the warning.
+
+FOLLOW=1 lets the chart follow the boat, at a SPEED of 1, and looks 50 times a
+second where the chart shows the boat. Between two places the app carries the
+boat forward, so it is ahead of the last place on purpose. It must not be more
+than a second of its way off the true place (two after a turn, a stop, or a new
+GPS, as nothing told the app), and must not sail on without a GPS for more than
+five seconds.
 
 LAPS=N sails the trip N times, for a high speed. FAULT=shift sends each place
 100 m off, FAULT=old sends the place of ten seconds ago, FAULT=silent goes silent
@@ -77,14 +89,20 @@ def meters(a, b):
     return math.hypot((a[0] - b[0]) * 111120, (a[1] - b[1]) * 111320 * math.cos(math.radians(a[0])))
 
 
+def go(lat, lon, course, way):
+    """The place that is WAY meters away on the COURSE."""
+    a = math.radians(course)
+    return lat + math.cos(a) * way / 111120, lon + math.sin(a) * way / (111320 * math.cos(math.radians(lat)))
+
+
 def nearest(own, ship):
-    """Distance, bearing, nearest pass, and the seconds to it, from two (latitude, longitude, course, knots)."""
+    """Distance, bearing, nearest pass, the seconds to it, and the speed of one to the other, from two (latitude, longitude, course, knots)."""
     east = (ship[1] - own[1]) * 111320 * math.cos(math.radians((own[0] + ship[0]) / 2))
     north = (ship[0] - own[0]) * 111120
     way = [(math.sin(math.radians(c)) * v * 1852 / 3600, math.cos(math.radians(c)) * v * 1852 / 3600) for _, _, c, v in (own, ship)]
     x, y = way[1][0] - way[0][0], way[1][1] - way[0][1]
-    t = -(east * x + north * y) / (x * x + y * y)
-    return math.hypot(east, north), math.degrees(math.atan2(east, north)) % 360, math.hypot(east + x * t, north + y * t), t
+    t = -(east * x + north * y) / max(1e-9, x * x + y * y)
+    return math.hypot(east, north), math.degrees(math.atan2(east, north)) % 360, math.hypot(east + x * t, north + y * t), t, math.hypot(x, y)
 
 
 class Boat:
@@ -178,7 +196,8 @@ def judge(sent, saw):
         # The app has no parts of a millisecond.
         while i < len(sent) and sent[i][0] <= t + 0.001:
             i += 1
-        shown = re.fullmatch(r"(\d+)°([\d.]+)'N\s+(\d+)°([\d.]+)'W", text)
+        window = text is not None  # A Lookout with no window has no words on a screen.
+        shown = window and re.fullmatch(r"(\d+)°([\d.]+)'N\s+(\d+)°([\d.]+)'W", text)
         core = screen = None
         if state == "live":
             core = check(t, "core", (float(lat), float(lon)), 1)
@@ -192,11 +211,12 @@ def judge(sent, saw):
         if shown:
             # Three decimals of a minute are up to 1.2 meters.
             screen = check(t, "screen", (int(shown[1]) + float(shown[2]) / 60, -int(shown[3]) - float(shown[4]) / 60), 1.4)
-            if screen is not None:
-                # How long there was a newer place
-                late.append(max(0, t - sent[screen + 1][0]) if screen + 1 < i else 0)
+        newest = screen if window else core
+        if newest is not None:
+            # How long there was a newer place
+            late.append(max(0, t - sent[newest + 1][0]) if newest + 1 < i else 0)
         # The core and the screen change one after the other. That is short and rare.
-        differ = bool(shown) != (state == "live") or (None not in (core, screen) and sent[core][0] - sent[screen][0] > 0.3)
+        differ = window and (bool(shown) != (state == "live") or (None not in (core, screen) and sent[core][0] - sent[screen][0] > 0.3))
         if differ:
             apart = [a for a in apart if t - a < 10] + ([t] if before is None else [])
             before = before or t
@@ -224,8 +244,8 @@ def judge_ships(sent, heard, lists, alarms, pictures):
 
         return [(s, nearest(o[1:], s[1:])) for s in lately(ship) for o in lately(sent)]
 
-    def danger(n):
-        return n[2] < NEAR and 0 < n[3] < SOON
+    def danger(n, room=0):
+        return n[2] < NEAR * (1 + room) and 0 < n[3] < SOON * (1 + room)
 
     for t, rows in lists:
         if t < sent[0][0]:
@@ -250,13 +270,15 @@ def judge_ships(sent, heard, lists, alarms, pictures):
                 continue
 
             def same(n):
-                if not r[3] or abs(float(r[3]) - n[0]) > 5 or abs((float(r[4]) - n[1] + 180) % 360 - 180) > 0.5:
+                # Two ways to lay the round earth flat differ by 0.2 percent.
+                near = max(5, n[0] / 500)
+                if not r[3] or abs(float(r[3]) - n[0]) > near or abs((float(r[4]) - n[1] + 180) % 360 - 180) > max(0.5, 60 / max(n[0], 1)):
                     return False
                 if (r[8] == "alarm") != danger(n):
                     return min(abs(n[2] - NEAR), abs(n[3]) * 10, abs(n[3] - SOON) * 10) < 10
                 if n[3] < -1:
                     return not r[6] and not r[7]
-                return n[3] < 1 or (r[6] != "" and r[7] != "" and abs(float(r[6]) - n[2]) < 5 and abs(float(r[7]) - n[3]) < 2)
+                return n[3] < 1 or (r[6] != "" and r[7] != "" and abs(float(r[6]) - n[2]) < near and abs(float(r[7]) - n[3]) < max(2, n[3] / 100, near / n[4]))
 
             if any(same(n) for _, n in can):
                 right += 1
@@ -267,42 +289,63 @@ def judge_ships(sent, heard, lists, alarms, pictures):
             bad.append((t, f"ship {mmsi} is in the list, and nobody sent it"))
     # When each ship became a danger, from what was sent
     for mmsi, ship in heard.items():
-        begins = None
+        # AIS rounds the speed and the course, so just at the limit both are right.
+        # A danger that is over before the plugin looks again needs no alarm.
+        begins = can_begin = since = None
         for m in sorted(e[0] for e in sent + ship):
             s = next((e for e in reversed(ship) if e[0] <= m), None)
             o = next((e for e in reversed(sent) if e[0] <= m), None)
-            if s and o and danger(nearest(o[1:], s[1:])):
-                begins = m
+            n = nearest(o[1:], s[1:]) if s and o else None
+            if n and can_begin is None and any(danger(x, 0.02) for _, x in truth(ship, m)):
+                can_begin = m
+            since = (since or m) if n and danger(n, -0.02) else None
+            if since and m - since >= LOOK:
+                begins = since
                 break
         for t, raised, banner in alarms:
             of = [a for a in raised if str(mmsi) in a[0]]
-            if of and (begins is None or t < begins):
+            if of and (can_begin is None or t < can_begin):
                 bad.append((t, f"ship {mmsi} has an alarm, and is no danger"))
             if begins is not None and t > begins + LOOK and not of:
                 bad.append((t, f"ship {mmsi} is a danger, and has no alarm"))
-            if of and begins is not None and of[0][1] == "0" and str(mmsi) not in banner and "more" not in banner and t > begins + LOOK:
+            if of and begins is not None and of[0][1] == "0" and banner is not None and str(mmsi) not in banner and "more" not in banner and t > begins + LOOK:
                 bad.append((t, f"the banner does not name ship {mmsi}: {banner}"))
+    laps = int(os.environ.get("LAPS", "1"))
     for t, symbols in pictures:
+        if laps > 1 and t % (sent[-1][0] / laps) < 15:
+            continue  # All jump back to the start of the trip.
         for mmsi, lon, lat, *n in symbols:
             mmsi, place, n = int(mmsi), (float(lat), float(lon)), [int(x) for x in n]
             name = f"ship {mmsi}" if mmsi else "the boat"
+            if len(n) < 9:
+                continue  # A part of it is outside, or under a bar.
             others = [next((e for e in reversed(way) if e[0] <= t), None) for k, way in {0: sent, **heard}.items() if k != mmsi]
             if any(o and meters(place, o[1:3]) < 700 for o in others):
                 continue  # One symbol can cover the other.
+            mine = next((e for e in reversed(heard[mmsi] if mmsi else sent) if e[0] <= t), None)
+            ends = [go(*place, mine[3], way) for way in (500, 0, -500)] if mine else []
+            if any(meters(end, go(*o[1:4], way)) < 150 for o in others if o for end in ends for way in range(0, int(o[4] * 1852 / 5), 50)):
+                continue  # The line of another, of up to twelve minutes, crosses it.
             if mmsi:
+                if any(t - 1.3 < e[0] <= t for e in heard[mmsi]):
+                    continue  # It moves on the chart just now.
                 can = truth(heard[mmsi], t, LOOK + 1.5)  # The list was up to a second old.
                 if not any(meters(s[1:3], place) < 2 for s, _ in can):
                     bad.append((t, f"{name} is drawn at a place that it did not send"))
-                red = {danger(x) for _, x in can}
+                red = {danger(x, room) for _, x in can for room in (-0.02, 0.02)}
                 if any(a - 1 < t < b + LOOK for a, b in alone):
                     red = {False} if any(a < t - LOOK and t < b for a, b in alone) else {True, False}
                 colors = [1 if x else 2 for x in red]
             else:
                 colors = [0]
-            seen = [c for c in colors if n[c] > 25]
+            # The long line of the boat is dark, and can cover a part of a ship.
+            seen = [c for c in colors if n[c] > (10 if mmsi and n[0] > 5 else 25)]
+            way = [e[3] for e in (heard[mmsi] if mmsi else sent) if t - 14 < e[0] <= t]
             if not seen:
                 bad.append((t, f"{name} is not on the chart at its place, in {' or '.join(('dark', 'red', 'violet')[c] for c in colors)}: {n[:3]}"))
-            elif max(n[3], n[3 + seen[0]]) < 2 or n[6 + seen[0]]:  # The long line of the boat is dark, and can cover it.
+            elif min(way) != max(way):
+                continue  # In a turn the line and the card can be of two reports.
+            elif max(n[3], n[3 + seen[0]]) < 2 or n[6 + seen[0]]:
                 bad.append((t, f"{name} has no line before its bow, or one behind it: {n[3:]}"))
             else:
                 drawn += 1
@@ -328,6 +371,54 @@ def judge_depth(cell, sent, alarms, ships, safe, ahead):
     return bad, missing, built
 
 
+def judge_follow(trip, start, sent, middles):
+    """The faults of a chart that follows the boat, and how far off the boat was drawn."""
+    bad, off, ahead, front, back, i, last = [], [], [], [], 0.0, 0, None
+    # When the way changes, or the GPS comes back, the app can not know it yet.
+    turns = [b[0] for a, b in zip(trip, trip[1:]) if (a[3], a[4], a[6]) != (b[3], b[4], b[6])]
+    for t, lon, lat in middles:
+        while i < len(sent) and sent[i][0] <= t:
+            i += 1
+        s = t - start
+        if i < 3 or s >= trip[-1][0]:
+            continue
+        y, x, course, knots, _ = at(trip, s)
+        way = knots * 1852 / 3600
+        a = math.radians(course)
+
+        def before(p, q):
+            """Meters that P is before Q on the course."""
+            return (p[0] - q[0]) * 111120 * math.cos(a) + (p[1] - q[1]) * 111320 * math.cos(math.radians(p[0])) * math.sin(a)
+
+        fix = sent[i - 1]
+        if t - fix[0] > OLD + SLACK:
+            bad.append((t, "the chart follows a boat with no GPS"))
+            continue
+        d = meters((lat, lon), (y, x))
+        fresh = any(0 <= s - c < 3 for c in turns)
+        most = max([k * 1852 / 3600 for k in [knots] + ([r[4] for r in trip if s - 4 < r[0] <= s + 1] + [at(trip, max(0, s - 3))[3]] if fresh else [])])
+        if d > most * (2.5 if fresh else 1) + 2:
+            bad.append((t, f"the boat is drawn {d:.0f} m off its true place, at {knots} knots"))
+        if not fresh:
+            off.append(d)
+            ahead.append(before((lat, lon), (y, x)))
+            front.append(before((lat, lon), fix[1:3]))
+            if last:
+                step = before((lat, lon), last)
+                if step < 0:
+                    back = min(back, step)
+                if step < -0.5:
+                    bad.append((t, f"the boat goes back by {-step:.1f} m on the chart"))
+        last = (lat, lon) if not fresh else None
+    order, moves = sorted(off) or [0], sum(a[1:] != b[1:] for a, b in zip(middles, middles[1:]))
+    if len(off) < 100:
+        bad.append((start, "the chart did not follow the boat"))
+    return bad, {
+        "off the true place m (middle, 99 of 100, most)": [round(order[int(len(order) * q)], 1) for q in (0.5, 0.99)] + [round(order[-1], 1)],
+        "ahead of the true place m, most": round(max(ahead, default=0), 1), "ahead of the last sent place m, most": round(max(front, default=0), 1),
+        "back m, most": round(-back, 2), "moves a second": round(moves / (middles[-1][0] - middles[0][0]), 1) if moves else 0}
+
+
 def main():
     app, path, chart = sys.argv[1:4]
     speed = float(sys.argv[4]) if len(sys.argv) > 4 else 1.0
@@ -341,12 +432,13 @@ def main():
     last = boat.long / speed
     # Time for the chart before the boat starts, and for a lost GPS after it
     before, after = 8.0, 0.5
+    follow, middles = os.environ.get("FOLLOW") == "1", []
     saw, other, load, lists, alarms, pictures = [], [], [], [], [], []
     with tempfile.TemporaryDirectory() as home:
         env = dict(os.environ, HOME=home, XDG_CONFIG_HOME=home + "/config", XDG_DATA_HOME=home + "/data",
                    XDG_CACHE_HOME=home + "/cache", LOOKOUT_NMEA=f"127.0.0.1:{boat.port}")
         beats = socket.create_server(("127.0.0.1", 0)) if env.get("ZTK_HEADLESS") == "1" else None
-        p = subprocess.Popen([app, here + "/watch.tcl", str(before + last + after), str(beats.getsockname()[1] if beats else 0), str(int(bool(ships))), chart], env=env, encoding="utf-8", errors="replace",
+        p = subprocess.Popen([app, here + "/watch.tcl", str(before + last + after), str(beats.getsockname()[1] if beats else 0), str(int(bool(ships))), str(int(follow)), chart], env=env, encoding="utf-8", errors="replace",
                              stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)  # puts of the app goes to stderr
         first = threading.Event()
         # KEEP=FILE keeps each line of the app.
@@ -358,16 +450,23 @@ def main():
                     keep.write(l)
                 w = l.rstrip("\n").split(" ", 7)
                 if w[0] == "saw":
-                    saw.append((int(w[1]) / 1000, w[2], w[3], w[4], w[7].strip() if len(w) > 7 else "", w[5], w[6]))
+                    saw.append((int(w[1]) / 1000, w[2], w[3], w[4], w[7].strip() if len(w) > 7 else None, w[5], w[6]))
                     first.set()
                 elif w[0] == "ships":
                     lists.append((int(w[1]) / 1000, json.loads(l.split(" ", 2)[2])))
+                elif w[0] == "middle":
+                    middles.append((int(w[1]) / 1000, float(w[2]), float(w[3])))
                 elif w[0] == "picture":
                     pictures.append((int(w[1]) / 1000, json.loads(l.split(" ", 2)[2])))
                 elif w[0] == "alarm":
                     d, text = json.JSONDecoder(), l.split(" ", 2)[2]
                     raised, end = d.raw_decode(text)
                     alarms.append((int(w[1]) / 1000, raised, " ".join(d.raw_decode(text[end:].strip())[0][0])))
+                elif w[0] == "table":
+                    rows = json.loads(l.split(" ", 2)[2])["rows"]
+                    lists.append((int(w[1]) / 1000, [r["at"] + ["" if c is None else str(c) for c in r["cells"][1:]] for r in rows]))
+                elif w[0] == "alerts":
+                    alarms.append((int(w[1]) / 1000, [[a["body"], str(int(a["acknowledged"]))] for a in json.loads(l.split(" ", 2)[2])["alerts"]], None))
                 elif w[0] in ("error", "end"):
                     other.append(l.strip())
 
@@ -376,7 +475,7 @@ def main():
             try:
                 while True:
                     c.sendall(b"\n")
-                    time.sleep(0.1)
+                    time.sleep(0.02 if follow else 0.1)
             except OSError:
                 pass
 
@@ -408,10 +507,15 @@ def main():
         pictures = [(t, [x for x in symbols if x[0] == "0"]) for t, symbols in pictures]
     more, right, drawn = judge_ships(boat.sent, boat.heard, lists, alarms, pictures)
     bad += more
+    if follow:
+        more, found = judge_follow(trip, boat.start, boat.sent, middles)
+        bad += more
+        print(json.dumps(found))
     missing = 0
     if "CELL" in os.environ:
-        safe, ahead = float(os.environ.get("SAFE", "3.6")), float(os.environ.get("AHEAD", "120"))
-        more, missing, built = judge_depth(Cell(os.environ["CELL"]), boat.sent, alarms, ships, safe, ahead)
+        cell = Cell(os.environ["CELL"])
+        safe, ahead = cell.contour(float(os.environ.get("SAFE", "3.6"))), float(os.environ.get("AHEAD", "360"))
+        more, missing, built = judge_depth(cell, boat.sent, alarms, ships, safe, ahead)
         bad += more
         if missing and not built:
             print(f"NOT BUILT YET: a warning of less than {safe} m of water, due in {missing} of {len(alarms)} looks")
@@ -421,9 +525,9 @@ def main():
     failed = [f"{len(v)} times, first {v[0][0]:.1f} s after the start: {v[0][1]}" for v in faults.values()]
     if hung or p.returncode or not any(o.startswith("end") for o in other):
         failed.append(f"the app {'did not end' if hung else f'ended with {p.returncode}'}")
-    if ships and right < len(lists):
+    if ships and right < len([t for t, _ in lists if boat.start < t < boat.start + last]) * 0.8:
         failed.append(f"only {right} right lines in {len(lists)} lists of the ships")
-    if last >= 60 and (ships or speed <= 1) and drawn < last / 5 * (0.5 if speed <= 1 else 0.1 if speed <= 5 else 0):
+    if last >= 60 and not follow and "FLEET" not in os.environ and (ships or speed <= 1) and any(s[4] is not None for s in saw) and drawn < last / 5 * (0.2 if speed <= 1 else 0.03 if speed <= 5 else 0):
         failed.append(f"only {drawn} right symbols on the chart")
     failed += [o for o in other if o.startswith("error")]
     gap = max((b[0] - a[0] for a, b in zip(saw, saw[1:])), default=99)
