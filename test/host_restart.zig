@@ -41,6 +41,8 @@ const trap_id = "org.beetlebug.trap";
 /// The copy that traps inside `lk_start`. Named to sort FIRST, so it is loaded
 /// before the plugins whose schemas have to survive it.
 const broken_id = "org.beetlebug.aabroken";
+/// The same one, that arrives while the host runs.
+const late_id = "org.beetlebug.zzlate";
 
 /// The timer id test/trap_plugin.zig treats as "trap now".
 const trap_timer_id: u64 = 515151;
@@ -67,6 +69,7 @@ fn fixtureManifest(comptime id: []const u8, comptime trap_at_start: []const u8) 
 
 const trap_manifest = fixtureManifest(trap_id, "false");
 const broken_manifest = fixtureManifest(broken_id, "true");
+const late_manifest = fixtureManifest(late_id, "true");
 
 const io = std.Io.Threaded.global_single_threaded.io();
 
@@ -247,8 +250,8 @@ fn waitCount(sink: *LogSink, needle: []const u8, n: usize) !void {
     return error.TimedOut;
 }
 
-// THE REGRESSION. A plugin that trapped on the way up must be absent from the
-// settings schema, and nothing else about that schema may change. The window
+// THE REGRESSION. A plugin that trapped on the way up stays in the settings
+// with its reason, and nothing about the other schemas may change. The window
 // losing Vessels, Alarms and Connections because one third-party plugin could
 // not start is the failure this test exists to catch.
 test "a plugin that traps inside lk_start leaves every other schema whole" {
@@ -259,12 +262,13 @@ test "a plugin that traps inside lk_start leaves every other schema whole" {
 
     try rig.h.loadDir(rig.dir_path);
 
-    // The broken one is gone and said why; the other two are up.
-    try std.testing.expectEqual(@as(usize, 2), rig.h.count());
+    // The broken one is down and says why; the other two are up.
+    try std.testing.expectEqual(@as(usize, 3), rig.h.count());
     try std.testing.expect(rig.sink.has("lk_start trapped: "));
     try std.testing.expect(rig.sink.has("unreachable"));
-    try std.testing.expect(rig.sink.has("plugins: " ++ broken_id ++ " not loaded"));
-    try std.testing.expect(rig.h.find(broken_id) == null);
+    const broken = rig.h.find(broken_id) orelse return error.BrokenNotListed;
+    try std.testing.expect(!broken.enabled);
+    try std.testing.expect(std.mem.indexOf(u8, broken.status(), "unreachable") != null);
     try std.testing.expect(rig.h.find(echo_id) != null);
     try std.testing.expect(rig.h.find(trap_id) != null);
 
@@ -284,8 +288,8 @@ test "a plugin that traps inside lk_start leaves every other schema whole" {
     try std.testing.expect(std.mem.indexOf(u8, s, "\"key\":\"connections\"") != null);
     try std.testing.expect(std.mem.indexOf(u8, s, "\"tab\":\"connections\"") != null);
     try std.testing.expect(std.mem.indexOf(u8, s, "\"key\":\"port\"") != null);
-    // The plugin that never started is simply absent.
-    try std.testing.expect(std.mem.indexOf(u8, s, broken_id) == null);
+    // The plugin that never started is there too, so the mariner sees it.
+    try std.testing.expect(std.mem.indexOf(u8, s, broken_id) != null);
 
     // HOW MANY ROWS THE LIST HOLDS travels with the schema, so a shell can stop
     // offering Add at the cap instead of letting the mariner add a row the host
@@ -311,16 +315,16 @@ test "a plugin that traps inside lk_start leaves every other schema whole" {
     // that cannot start arrives anyway.
     var hot = std.testing.tmpDir(.{ .iterate = true });
     defer hot.cleanup();
-    try hot.dir.writeFile(io, .{ .sub_path = broken_id ++ ".wasm", .data = trap_wasm });
-    try hot.dir.writeFile(io, .{ .sub_path = broken_id ++ ".manifest.json", .data = broken_manifest });
+    try hot.dir.writeFile(io, .{ .sub_path = late_id ++ ".wasm", .data = trap_wasm });
+    try hot.dir.writeFile(io, .{ .sub_path = late_id ++ ".manifest.json", .data = late_manifest });
     const hot_dir = try std.fmt.allocPrint(alloc, ".zig-cache/tmp/{s}", .{hot.sub_path});
     defer alloc.free(hot_dir);
     try rig.h.loadDir(hot_dir);
 
-    try std.testing.expectEqual(@as(usize, 2), rig.h.count());
-    try std.testing.expect(rig.h.find(broken_id) == null);
+    try std.testing.expectEqual(@as(usize, 4), rig.h.count());
+    try std.testing.expect(rig.h.find(late_id) != null);
     try rig.registry(&reg);
-    try std.testing.expect(std.mem.indexOf(u8, reg.items, broken_id) == null);
+    try std.testing.expect(std.mem.indexOf(u8, reg.items, late_id) != null);
     try std.testing.expect(std.mem.indexOf(u8, reg.items, "\"key\":\"draw\"") != null);
     try std.testing.expect(std.mem.indexOf(u8, reg.items, "\"key\":\"scale\"") != null);
     try std.testing.expect(std.mem.indexOf(u8, reg.items, "\"key\":\"mark\"") != null);
@@ -420,14 +424,19 @@ test "a trapped plugin comes back after a second, with its settings and connecti
 
     const pushed = broker.monoMs();
     rig.br.push(trap.index, broker.Kind.timer, trap_timer_id, "");
-    _ = try waitFor(patience_ms, trap, isDown);
+    // The status is the last thing that the host writes when a plugin goes down.
+    _ = try waitFor(patience_ms, trap, struct {
+        fn f(p: *broker.Plugin) bool {
+            return std.mem.indexOf(u8, p.status(), "restarting (attempt 1 of 3)") != null;
+        }
+    }.f);
+    try std.testing.expect(isDown(trap));
 
     // Down, and everything it drew went with it — the existing fault path, not
     // a second one.
     try std.testing.expect(!hasObject(rig.ov, trap_id ++ "/trap"));
     try std.testing.expect(rig.sink.has("lk_event trapped: "));
     try std.testing.expect(rig.sink.has("restarting in 1000 ms (attempt 1 of 3)"));
-    try std.testing.expect(std.mem.indexOf(u8, trap.status(), "restarting (attempt 1 of 3)") != null);
 
     // The other plugin is untouched, and so is its settings schema: this is the
     // regression in the runtime path, where the entry is still in the registry.
@@ -442,7 +451,9 @@ test "a trapped plugin comes back after a second, with its settings and connecti
     while (broker.monoMs() - pushed < 600) broker.sleepMs(5);
     try std.testing.expect(!trap.enabled);
 
-    _ = try waitFor(patience_ms, trap, isUp);
+    // This line is the last thing that the host does when a plugin comes back.
+    try waitCount(rig.sink, "restarted (attempt 1 of 3)", 1);
+    try std.testing.expect(isUp(trap));
     // It waited the first second of the schedule. Only the LOWER bound is a
     // wall-clock assertion: load can only make a restart later, never earlier,
     // so an upper bound here would be measuring this machine rather than the
@@ -454,7 +465,6 @@ test "a trapped plugin comes back after a second, with its settings and connecti
     // the mariner left them — and no globals: the event counter the last
     // instance had is gone, because the instance is gone.
     try std.testing.expect(rig.sink.has("trap fixture start: mark 42, 1 connection(s), 0 event(s) remembered"));
-    try std.testing.expect(rig.sink.has("restarted (attempt 1 of 3)"));
     // ...and a scene it drew again itself, rather than one that was left behind.
     try std.testing.expect(hasObject(rig.ov, trap_id ++ "/trap"));
 
@@ -541,6 +551,48 @@ test "three failed restarts stop the plugin, and the status line says so" {
     try std.testing.expect(echo.enabled);
     rig.br.push(echo.index, broker.Kind.timer, 1, "");
     try std.testing.expect(echo.enabled);
+    rig.h.stop();
+}
+
+// A plugin that never came up at all is the same loss to the mariner as one
+// that broke at sea, so it has the same end.
+test "a plugin that fails its first start has its restarts, and then raises the alarm" {
+    const alloc = std.testing.allocator;
+    var rig = try Rig.init(alloc, .{ .restart_backoff_ms = &.{ 30, 60, 90 } });
+    defer rig.deinit();
+    try rig.stage(true);
+    try rig.h.loadDir(rig.dir_path);
+    // Nothing is tried again before the host runs, and nobody hears an alarm.
+    broker.sleepMs(100);
+    try std.testing.expectEqual(@as(usize, 1), rig.sink.count("trapping on purpose inside lk_start"));
+    try std.testing.expect(!rig.br.alertsUp());
+
+    try rig.h.start();
+    try waitCount(rig.sink, "stopped after 3 failed restarts", 1);
+    var tries: usize = 0;
+    while (!rig.br.alertsUp() and tries < 200) : (tries += 1) broker.sleepMs(10);
+    var up: std.ArrayList(u8) = .empty;
+    defer up.deinit(alloc);
+    try rig.br.alertsJson(&up);
+    try std.testing.expect(std.mem.indexOf(u8, up.items, "\"plugin\":\"" ++ broken_id ++ "\",\"severity\":\"alarm\",\"title\":\"Trap fixture has stopped\"") != null);
+    try std.testing.expectEqual(@as(usize, 1), std.mem.count(u8, up.items, "\"severity\""));
+    // The first start and three more.
+    try std.testing.expectEqual(@as(usize, 4), rig.sink.count("trapping on purpose inside lk_start"));
+    rig.h.stop();
+}
+
+test "a plugin that failed its first start runs when its settings are right" {
+    const alloc = std.testing.allocator;
+    var rig = try Rig.init(alloc, .{ .restart_backoff_ms = &.{ 30, 60, 90 } });
+    defer rig.deinit();
+    try rig.stage(true);
+    try rig.h.loadDir(rig.dir_path);
+    try rig.h.configSet(broken_id, "{\"trap_at_start\":false}");
+    try rig.h.start();
+    try waitCount(rig.sink, "restarted (attempt 1 of 3)", 1);
+    const broken = rig.h.find(broken_id) orelse return error.BrokenNotListed;
+    try std.testing.expect(broken.enabled);
+    try std.testing.expect(!rig.br.alertsUp());
     rig.h.stop();
 }
 

@@ -628,12 +628,12 @@ pub const Host = struct {
 
         for (names.items) |n| {
             const stem = n[0 .. n.len - manifest_suffix.len];
-            self.loadOne(dir, stem, n, flat_origin, dir_path) catch |e| {
+            self.loadOne(dir, stem, n, flat_origin, dir_path, .restart) catch |e| {
                 self.br.say(broker.level_err, "host", "plugins: {s} not loaded: {s}", .{ stem, @errorName(e) });
             };
         }
         for (subdirs.items) |n| {
-            self.loadInstalledOne(dir_path, n) catch |e| {
+            self.loadInstalledOne(dir_path, n, .restart) catch |e| {
                 self.br.say(broker.level_err, "host", "plugins: {s} not loaded: {s}", .{ n, @errorName(e) });
             };
         }
@@ -641,23 +641,29 @@ pub const Host = struct {
 
     const manifest_suffix = ".manifest.json";
 
+    /// What a plugin gets whose first `lk_start` traps or refuses. A plugin that
+    /// is on this device stays in the registry and has the same restarts as one
+    /// that breaks later, so the mariner sees it and hears that its alarms are
+    /// gone. One that is about to be installed is refused.
+    const FailedStart = enum { restart, refuse };
+
     /// One installed plugin: `<root>/<name>/manifest.json` beside its module.
     /// A subdirectory with no manifest is not a plugin and is left alone.
-    fn loadInstalledOne(self: *Host, root_path: []const u8, name: []const u8) !void {
+    fn loadInstalledOne(self: *Host, root_path: []const u8, name: []const u8, failed_start: FailedStart) !void {
         const dir_path = try std.fs.path.join(self.alloc, &.{ root_path, name });
         defer self.alloc.free(dir_path);
         var sub = std.Io.Dir.cwd().openDir(io, dir_path, .{}) catch return;
         defer sub.close(io);
         const probe = sub.openFile(io, "manifest.json", .{}) catch return;
         probe.close(io);
-        try self.loadOne(sub, "", "manifest.json", .installed, dir_path);
+        try self.loadOne(sub, "", "manifest.json", .installed, dir_path, failed_start);
     }
 
     /// Read, validate, instantiate and start one plugin. `stem` names the
     /// module file (`<stem>.wasm`); empty means the manifest's id names it,
     /// which is the installed layout. `plugin_dir` is copied into the entry;
     /// the caller keeps its own.
-    fn loadOne(self: *Host, dir: std.Io.Dir, stem: []const u8, manifest_name: []const u8, origin: Origin, plugin_dir: []const u8) !void {
+    fn loadOne(self: *Host, dir: std.Io.Dir, stem: []const u8, manifest_name: []const u8, origin: Origin, plugin_dir: []const u8, failed_start: FailedStart) !void {
         const manifest_text = try dir.readFileAlloc(io, manifest_name, self.alloc, .limited(max_manifest_bytes));
         defer self.alloc.free(manifest_text);
         var manifest = try parseManifest(self.alloc, manifest_text);
@@ -831,18 +837,26 @@ pub const Host = struct {
 
         const cfg = try self.startJson(&manifest, values, rows);
         defer self.alloc.free(cfg);
-        const rc = inst.start(cfg) catch |e| {
+        var why_buf: [max_reason]u8 = undefined;
+        var failed: ?[]const u8 = null;
+        if (inst.start(cfg)) |rc| {
+            if (rc != 0) {
+                failed = std.fmt.bufPrint(&why_buf, "lk_start refused with {d}", .{rc}) catch "lk_start refused";
+                self.br.say(broker.level_err, manifest.id, "{s}", .{failed.?});
+                if (failed_start == .refuse) return Error.StartRefused;
+            }
+        } else |e| {
+            const text = inst.exception() orelse @errorName(e);
+            const kept = why_buf[0..@min(text.len, why_buf.len)];
+            @memcpy(kept, text[0..kept.len]);
+            failed = kept;
             self.reportTrap(&inst, manifest.id, "lk_start");
-            return e;
-        };
-        if (rc != 0) {
-            self.br.say(broker.level_err, manifest.id, "lk_start refused with {d}", .{rc});
-            return Error.StartRefused;
+            if (failed_start == .refuse) return e;
         }
         // First thing behind `lk_start`: what the mariner has left on. A plugin
         // whose grant was switched off in an earlier run learns it here rather
         // than by having its calls refused one at a time.
-        self.pushGrants(state.index, grants);
+        if (failed == null) self.pushGrants(state.index, grants);
 
         const dir_owned: []u8 = if (plugin_dir.len > 0) try self.alloc.dupe(u8, plugin_dir) else &.{};
         errdefer if (dir_owned.len > 0) self.alloc.free(dir_owned);
@@ -860,9 +874,9 @@ pub const Host = struct {
             .grants = grants,
             .dir = dir_owned,
         };
-        // `lk_start` returned cleanly above, so the clean run starts here. This
-        // is what `scheduleRestart` measures a first fault against.
-        entry.clean_since_ms.store(broker.monoMs(), .release);
+        // The clean run starts here. This is what `scheduleRestart` measures a
+        // first fault against.
+        if (failed == null) entry.clean_since_ms.store(broker.monoMs(), .release);
 
         self.next_source += state.source_span;
         {
@@ -870,7 +884,11 @@ pub const Host = struct {
             defer self.reg_mu.unlock();
             try self.entries.append(self.alloc, entry);
         }
-        if (state.source_span > 1) self.br.say(
+        if (failed) |why| {
+            // Its dispatch thread brings it back, now or after `start`.
+            self.retire(state.index, true, why);
+            self.scheduleRestart(state.index, why);
+        } else if (state.source_span > 1) self.br.say(
             broker.level_info,
             manifest.id,
             "started ({s}, sources {d}..{d}, one per connection)",
@@ -1473,7 +1491,7 @@ pub const Host = struct {
             return;
         }
 
-        self.loadInstalledOne(root, up.manifest.id) catch |e| {
+        self.loadInstalledOne(root, up.manifest.id, .refuse) catch |e| {
             // Nothing half-installed: a module that will not start leaves no
             // directory behind, and the sentence says which plugin failed.
             cwd.deleteTree(io, final) catch {};
@@ -1648,7 +1666,8 @@ pub const Host = struct {
         try self.br.start();
         self.started = true;
         for (self.entries.items, 0..) |e, i| {
-            if (e.removed or !e.isLive() or e.thread != null) continue;
+            const waits = e.restart_at.load(.acquire) != 0;
+            if (e.removed or e.thread != null or !(e.isLive() or waits)) continue;
             self.spawnDispatch(@intCast(i));
         }
     }
@@ -1918,8 +1937,8 @@ pub const Host = struct {
     /// Arrange for a faulted plugin's own dispatch thread to bring it back, or
     /// say on its status line that this was the last time.
     ///
-    /// Called from that thread, right after `retire`, so a plugin with no
-    /// thread to serve the restart is never promised one.
+    /// Called right after `retire`, from that thread, or from `loadOne` before
+    /// the thread is there.
     fn scheduleRestart(self: *Host, index: u32, reason: []const u8) void {
         const e = self.entryAt(index);
         const schedule = self.opts.restart_backoff_ms;
