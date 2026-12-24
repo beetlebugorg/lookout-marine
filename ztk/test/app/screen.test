@@ -153,7 +153,7 @@ test hud.small-4 {the line at the foot says whose position it has, and a lost bo
         at_rest
         event generate .chart <<ChartMoved>> -data touch
         drive::Settle
-        lappend out [list [.bar.numbers.fix.who cget -text] [.bar.numbers.fix.value cget -text] [.bar.numbers.fix.far cget -text] [.bar.numbers.fix.far cget -image] [lmap w {who value far} { expr {[winfo width .bar.numbers.fix.$w] < [winfo reqwidth .bar.numbers.fix.$w]} }] [expr {[winfo rootx .bar.numbers.fix] + [winfo reqwidth .bar.numbers.fix] <= 356}] [winfo ismapped .chart.crosscard] [wrong]]
+        lappend out [list [.bar.numbers.fix.who cget -text] [.bar.numbers.fix.value cget -text] [.bar.numbers.fix.far cget -text] [.bar.numbers.fix.far cget -image] [lmap w {who value far} { expr {[winfo width .bar.numbers.fix.$w] < [winfo reqwidth .bar.numbers.fix.$w]} }] [expr {[winfo rootx .bar.numbers.fix] + [winfo reqwidth .bar.numbers.fix] <= 356}] $::hud::carded [wrong]]
     }
     join $out \n
 } -result {Boat {38°58.212'N  076°27.978'W} {} {} {0 0 0} 1 0 {}
@@ -279,26 +279,22 @@ proc crossover {objects args} {
     drive::Settle
     wait 350
 }
-proc oncross {} { list [.chart.crosscard.name cget -text] [.chart.crosscard.about cget -text] $::hud::hold }
-proc cardpress {} {
-    set c .chart.crosscard
-    event generate .chart <<ChartTap>> -x [expr {[winfo x $c] + 20}] -y [expr {[winfo y $c] + 12}] -data touch
-    drive::Settle
-}
+proc oncross {} { list [expr {$::hud::carded ? [.bar.what.name cget -text] : ""}] $::hud::hold }
+proc cardpress {} { .bar.what.name invoke; drive::Settle }
 
-test pick.cross-1 {the card says what is under the cross} -body {
+test pick.cross-1 {the bar says what is under the cross} -body {
     set out {}
     foreach list [list [list $light $beacon $water] [list $light $water] [list $light $beacon $wreck $water] [list $water] {}] {
         crossover $list
         lappend out [oncross]
     }
     join $out \n
-} -result {{Harbor Entrance Light 5} {Fl G 4s 4.5m 4M} 1
-{Fl G 4s 4.5m 4M} {Light, flashing green} 1
-Wreck {and Harbor Entrance Light 5} 1
-{1.8 m–3.6 m deep} {} 0
-{} {} 0}
-test pick.cross-2 {a press on the card opens the report of what the card names} -body {
+} -result {{Harbor Entrance Light 5 · Fl G 4s 4.5m 4M} 1
+{Fl G 4s 4.5m 4M · Light, flashing green} 1
+{Wreck · and Harbor Entrance Light 5} 1
+{1.8 m–3.6 m deep} 0
+{} 0}
+test pick.cross-2 {a press on the name opens the report of what the bar names} -body {
     crossover [list $light $beacon $water]
     cardpress
     list [.report.title cget -text] [llength $::pick::things] $::hud::shown [llength [core::calls {pick at *}]] [wrong]
@@ -310,7 +306,7 @@ test pick.cross-3 {the next drag closes the report and shows the cross again} -b
     drive::Settle
     wait 350
     list [pick::shown] $::hud::shown [lindex [oncross] 0]
-} -result {0 1 {Harbor Entrance Light 5}}
+} -result {0 1 {Harbor Entrance Light 5 · Fl G 4s 4.5m 4M}}
 test pick.cross-4 {a drag does not close the report of a tap} -body {
     crossover [list $light]
     event generate .chart <<ChartTap>> -x 100 -y 200 -data touch
@@ -338,20 +334,94 @@ test pick.cross-6 {a name goes as soon as the chart moves} -body {
     set out [oncross]
     wait 350
     list $out [lindex [oncross] 0]
-} -result {{{} {} 0} {Fl G 4s 4.5m 4M}}
+} -result {{{} 0} {Fl G 4s 4.5m 4M · Light, flashing green}}
 test pick.cross-7 {a vessel under the cross, and its report} -body {
     crossover [list $light] symbol {id ais.1 title EVER lon -76.5 lat 38.9 rows {{SOG "8.1 kn"} {COG 120°} {Class A}}}
     set out [oncross]
     cardpress
     lappend out [.report.title cget -text] $::pick::symbol
-} -result {EVER {Speed 8.1 kn, Course 120°} 1 EVER ais.1}
+} -result {{EVER · Speed 8.1 kn, Course 120°} 1 EVER ais.1}
 test pick.cross-8 {a vessel that sails away gives its place to the chart} -body {
     crossover [list $light] symbol {id ais.1 title EVER lon -76.5 lat 38.9 rows {}}
     set out [lindex [oncross] 0]
     set ::core::symbol {}
     wait 1200
     lappend out [lindex [oncross] 0]
-} -result {EVER {Fl G 4s 4.5m 4M}}
+} -result {EVER {Fl G 4s 4.5m 4M · Light, flashing green}}
+
+# A drag over a light, water, and a wreck, with a rest at each place. The core
+# answers after a while, as a real one does.
+test pick.cross-9 {a slow drag with five rests: the name goes one time, comes one time, and nothing moves} -body {
+    wm geometry . 360x640
+    screen_on phone objects [list $light $beacon] follow off
+    drive::Settle
+    at_rest
+    event generate .chart <<ChartMoved>> -data touch
+    drive::Settle
+    wait 350
+    set out [list [oncross]]
+    set ::names {}
+    trace add execution ztk::class leave {apply {{call args} { if {[lindex $call 1] eq ".bar.what.name"} { lappend ::names [lindex $call 2] } }}}
+    set places { lmap w {.bar .bar.what .bar.numbers .scale .compass .chart.crossline1} { box $w } }
+    set was [eval $places]
+    set moved 0
+    chart::Finger Down .chart 180 300 1
+    set y 300
+    foreach things [list [list $light] {} [list $wreck] {} [list $beacon]] {
+        set ::core::objects $things
+        foreach step {1 2 3} {
+            incr y 10
+            chart::Finger Move .chart 180 $y 1
+            set ::core::at [list -76.5 [expr {38 + $y / 1000.0}]]
+            event generate . <<LookoutView>>
+            wait 30
+            incr moved [expr {[eval $places] ne $was}]
+        }
+        wait 500
+    }
+    lappend out $::names
+    chart::Finger Up .chart 180 $y 1
+    # The chart glides on. The clock of this file stands still, so the end of
+    # the glide comes by hand.
+    set ::chart::coast [expr {[chart::Now] + 500}]
+    wait 400
+    lappend out $::names
+    set ::chart::coast 0
+    wait 500
+    lappend out $::names $moved [oncross] [expr {[eval $places] eq $was}]
+} -cleanup {
+    foreach t [trace info execution ztk::class] { trace remove execution ztk::class {*}$t }
+} -result {{{Harbor Entrance Light 5 · Fl G 4s 4.5m 4M} 1} remove remove {remove add} 0 {{Harbor Entrance Light 5 · Beacon Lateral, green stake} 1} 1}
+test pick.cross-10 {a small move over the same thing changes nothing} -body {
+    screen_on phone objects [list $light] follow off
+    event generate .chart <<ChartMoved>> -data touch
+    drive::Settle
+    wait 350
+    set ::names {}
+    trace add execution ztk::class leave {apply {{call args} { if {[lindex $call 1] eq ".bar.what.name"} { lappend ::names [lindex $call 2] } }}}
+    lassign $::hud::at lon lat
+    foreach n {1 2 3} {
+        set ::core::at [list $lon [expr {$lat + $n * 0.00001}]]
+        event generate . <<LookoutView>>
+        wait 100
+    }
+    wait 350
+    list $::names [lindex [oncross] 0]
+} -cleanup {
+    foreach t [trace info execution ztk::class] { trace remove execution ztk::class {*}$t }
+} -result {{} {Fl G 4s 4.5m 4M · Light, flashing green}}
+test pick.cross-11 {a long name has one line, and the line is high enough for a finger} -body {
+    screen_on phone objects [list $light] follow off
+    wm geometry . 320x568
+    at_rest
+    event generate .chart <<ChartMoved>> -data touch
+    drive::Settle
+    wait 350
+    set was [box .bar]
+    hud::named "The very long name of a light at the end of a very long pier" "Fl G 4s 4.5m 4M" 1
+    drive::Settle
+    list [expr {[box .bar] eq $was}] [expr {[winfo height .bar.what.name] >= 40}] [wrong]
+} -result {1 1 {}}
 
 test pick.fade-1 {a finger and a wheel on the fade scroll the report, and it goes at the end} -body {
     set rows [lmap n {1 2 3 4 5 6 7 8 9 10 11 12 13 14 15} { list label "Row $n" value "Value $n" depth 0 file "" }]
