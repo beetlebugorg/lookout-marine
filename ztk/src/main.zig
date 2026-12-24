@@ -100,6 +100,9 @@ fn start(init: std.process.Init) !void {
     };
     ui.it.output = .{ .ctx = null, .write = write, .err = write };
     ui.app.on_exit = exit;
+    // ztk starts a Zig program with no motion, for the pictures of a test. This is
+    // an app: without this line no transition and no animation of it runs.
+    ui.app.animations = init.environ_map.get("ZTK_NO_ANIMATION") == null;
     ui.it.hosts.event = .{ .now = now, .sleep = sleep };
     // The scripts are a part of the app. Text from a chart, a plugin, or the
     // network never runs as one.
