@@ -54,6 +54,13 @@ test ripple.late-1 {an answer for a touch before this one draws nothing, and an 
     llength $::drawn
 } -cleanup { set ::core::water [lrepeat 48 60]; ripple::stop } -result 0
 
+test ripple.gone-1 {a new screen in the middle of a ripple ends it with no error} -setup { screen_on phone } -body {
+    chart::Down 0 200 300
+    destroy .ripple
+    ripple::Draw
+    list $::ripple::at [dict exists $::core::pins ripple]
+} -cleanup { chart::Up 0 200 300; drive::Settle } -result {{} 0}
+
 test ripple.less-1 {with less motion in the system there is no ripple and no question for one} -setup { screen_on phone; set ::less 1; core::calls } -body {
     set n [llength [core::calls {chart water *}]]
     press 200 300

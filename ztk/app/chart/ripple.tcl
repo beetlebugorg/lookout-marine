@@ -99,7 +99,8 @@ proc ripple::Draw {} {
     variable next
     variable reach
     set p [expr {([Now] - $since) / double($ms)}]
-    if {$p >= 1 || $at eq ""} { stop; return }
+    # A new screen has none.
+    if {$p >= 1 || $at eq "" || ![winfo exists .ripple]} { stop; return }
     lassign [Shape $p] stops shape
     .ripple paint configure water -stops $stops
     .ripple coords water $shape
