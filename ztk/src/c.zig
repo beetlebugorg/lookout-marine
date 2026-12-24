@@ -178,6 +178,8 @@ pub const File = extern struct {
     update: u32 = 0,
     stale: c_int = 0,
 };
+/// `lookout_area`
+pub const Area = extern struct { west: f64, south: f64, east: f64, north: f64 };
 /// `lookout_bake`
 pub const Bake = opaque {};
 /// `lookout_bake_progress`
@@ -322,6 +324,7 @@ pub const Api = struct {
     scale_denominator: *const fn (*Handle) callconv(.c) f64,
     overscale: *const fn (*Handle) callconv(.c) f64,
     withdrawn: *const fn (*Handle) callconv(.c) c_int,
+    scheme_shown: *const fn (*Handle) callconv(.c) c_int,
     atlas_cache_ready: *const fn () callconv(.c) c_int,
     s52_color: *const fn ([*:0]const u8, u32, *[4]f32) callconv(.c) c_int,
     zoom_delta_for_scale: *const fn (f64, f64) callconv(.c) f64,
@@ -375,6 +378,8 @@ pub const Api = struct {
     marker_at: *const fn (*Handle, f32, f32, *Marker) callconv(.c) c_int,
     marker_rename: *const fn (*Handle, u64, [*:0]const u8) callconv(.c) c_int,
     marker_remove: *const fn (*Handle, u64) callconv(.c) c_int,
+    /// The charts that are known and not ready.
+    set_waiting: *const fn (*Handle, [*]const Area, usize) callconv(.c) void,
     overlay_hit: *const fn (*Handle, f32, f32, *Overlay) callconv(.c) c_int,
     overlay_info: *const fn (*Handle, [*:0]const u8, *Overlay) callconv(.c) c_int,
     tables_read: *const fn (*Handle) callconv(.c) ?*Tables,
@@ -468,6 +473,7 @@ pub const core: Api = .{
     .scale_denominator = lookout_scale_denominator,
     .overscale = lookout_overscale,
     .withdrawn = lookout_withdrawn,
+    .scheme_shown = lookout_scheme_shown,
     .atlas_cache_ready = lookout_atlas_cache_ready,
     .s52_color = lookout_s52_color,
     .zoom_delta_for_scale = lookout_zoom_delta_for_scale,
@@ -519,6 +525,7 @@ pub const core: Api = .{
     .marker_at = lookout_marker_at,
     .marker_rename = lookout_marker_rename,
     .marker_remove = lookout_marker_remove,
+    .set_waiting = lookout_set_waiting,
     .overlay_hit = lookout_overlay_hit,
     .overlay_info = lookout_overlay_info,
     .tables_read = lookout_tables_read,
@@ -620,6 +627,10 @@ pub const LibraryApi = struct {
     /// Deletes each folder in the root whose name begins with the prefix. Slow.
     sweep: *const fn ([*:0]const u8) callconv(.c) usize,
     band_name: *const fn (c_int) callconv(.c) Text,
+    /// The settings file: a list in it, and to write it now.
+    list: *const fn (*Store, [*:0]const u8, [*:0]const u8, *usize) callconv(.c) ?[*]const Text,
+    set_list: *const fn (*Store, [*:0]const u8, [*:0]const u8, [*]const [*:0]const u8, usize) callconv(.c) void,
+    flush: *const fn (*Store) callconv(.c) void,
 };
 
 /// The core itself.
@@ -646,6 +657,9 @@ pub const library: LibraryApi = .{
     .trash_prefix = lookout_bake_trash_prefix,
     .sweep = lookout_bake_sweep,
     .band_name = lookout_usage_band_name,
+    .list = lookout_store_list,
+    .set_list = lookout_store_set_list,
+    .flush = lookout_store_flush,
 };
 
 // include/lookout.h
@@ -708,6 +722,7 @@ extern fn lookout_fit_all(h: *Handle, out: *View) void;
 extern fn lookout_scale_denominator(h: *Handle) f64;
 extern fn lookout_overscale(h: *Handle) f64;
 extern fn lookout_withdrawn(h: *Handle) c_int;
+extern fn lookout_scheme_shown(h: *Handle) c_int;
 extern fn lookout_atlas_cache_ready() c_int;
 extern fn lookout_pan_logical(h: *Handle, dx_pt: f32, dy_pt: f32) void;
 extern fn lookout_fling_start(h: *Handle, vx: f64, vy: f64) void;
@@ -771,6 +786,7 @@ extern fn lookout_marker_by_id(h: *Handle, id: u64, out: *Marker) c_int;
 extern fn lookout_marker_at(h: *Handle, x_pt: f32, y_pt: f32, out: *Marker) c_int;
 extern fn lookout_marker_rename(h: *Handle, id: u64, name: [*:0]const u8) c_int;
 extern fn lookout_marker_remove(h: *Handle, id: u64) c_int;
+extern fn lookout_set_waiting(h: *Handle, areas: [*]const Area, n: usize) void;
 extern fn lookout_overlay_hit(h: *Handle, x_pt: f32, y_pt: f32, out: *Overlay) c_int;
 extern fn lookout_overlay_info(h: *Handle, id: [*:0]const u8, out: *Overlay) c_int;
 extern fn lookout_tables_read(h: *Handle) ?*Tables;

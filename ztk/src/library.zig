@@ -33,8 +33,12 @@ pub const Library = struct {
     // Only the chart thread:
     sets: ?*c.Sets = null,
     bake: ?*c.Bake = null,
-    /// The sets that wait for `prepare`, the first one at work. Owned.
-    queue: std.ArrayList([:0]u8) = .empty,
+    /// The sets that wait for `prepare`, the first one at work. The settings
+    /// file has them too, so the next start goes on when this one ends early.
+    queue: std.ArrayList(Order) = .empty,
+    /// The orders whose files are not there now, such as a stick that is not
+    /// in. They only wait in the settings file, for a start that finds them.
+    away: std.ArrayList(Order) = .empty,
     phase: Phase = .idle,
     /// The set was not on the list before.
     fresh: bool = false,
@@ -59,6 +63,22 @@ pub const Library = struct {
 
     const Failure = struct { path: [:0]u8, reason: []u8 };
     const failures_max = 32;
+    const Order = struct {
+        /// Owned.
+        path: [:0]u8,
+        /// How many times the work began since the last chart that came out of
+        /// it. See `begins_max`.
+        begins: u8 = 0,
+        /// It comes from an earlier run.
+        again: bool = false,
+    };
+    /// A file that ends the app must not do so at each start. So a set whose
+    /// work began so often, and made no chart, waits for the person.
+    const begins_max = 3;
+    /// In the group of the core's list of the sets. One item is "BEGINS PATH".
+    const orders_group = "chartsets";
+    const orders_key = "ordered";
+
     const Gone = struct { path: [:0]u8, tries: u32 = 0 };
     /// Windows keeps a folder while the chart has a file of it open.
     const tries_max = 100;
@@ -84,7 +104,58 @@ pub const Library = struct {
         const root = l.root orelse return;
         l.sets = l.api.open(l.store orelse return, root);
         l.sweep(root);
+        l.goOn() catch {};
         l.publish();
+    }
+
+    /// Takes what an earlier run did not finish.
+    fn goOn(l: *Library) Allocator.Error!void {
+        const s = l.sets orelse return;
+        var n: usize = 0;
+        const all = l.api.list(l.store.?, orders_group, orders_key, &n) orelse return;
+        for (all[0..n]) |x| {
+            const item = std.mem.span(x orelse continue);
+            const at = std.mem.findScalar(u8, item, ' ') orelse continue;
+            const begins = std.fmt.parseInt(u8, item[0..at], 10) catch continue;
+            const path = item[at + 1 ..];
+            if (begins >= begins_max) continue;
+            // The core goes on with the charts of NOAA by itself.
+            if (l.find(s, path)) |set| if (set.managed != 0) continue;
+            const own = try l.gpa.dupeSentinel(u8, path, 0);
+            errdefer l.gpa.free(own);
+            const list = if (disk.exists(l.io, own)) &l.queue else &l.away;
+            try list.append(l.gpa, .{ .path = own, .begins = begins, .again = true });
+        }
+        l.save();
+    }
+
+    /// Writes what a person ordered and what is not finished. At once, as the
+    /// app can end in the middle.
+    fn save(l: *Library) void {
+        l.saveOrders() catch {};
+    }
+    fn saveOrders(l: *Library) Allocator.Error!void {
+        const store = l.store orelse return;
+        var arena: std.heap.ArenaAllocator = .init(l.gpa);
+        defer arena.deinit();
+        const a = arena.allocator();
+        var out: std.ArrayList([*:0]const u8) = .empty;
+        for (l.queue.items, 0..) |o, i| {
+            if (i == 0 and l.stopped) continue;
+            try out.append(a, try std.fmt.allocPrintSentinel(a, "{d} {s}", .{ o.begins, o.path }, 0));
+        }
+        for (l.away.items) |o| try out.append(a, try std.fmt.allocPrintSentinel(a, "{d} {s}", .{ o.begins, o.path }, 0));
+        l.api.set_list(store, orders_group, orders_key, out.items.ptr, out.items.len);
+        l.api.flush(store);
+    }
+
+    /// Forgets the order of a file that is away, or of all of them.
+    fn forget(l: *Library, path: ?[]const u8) void {
+        var i = l.away.items.len;
+        while (i > 0) {
+            i -= 1;
+            if (path == null or std.mem.eql(u8, l.away.items[i].path, path.?)) l.gpa.free(l.away.orderedRemove(i).path);
+        }
     }
 
     /// Ends the work. A cell that is at work ends first.
@@ -96,9 +167,12 @@ pub const Library = struct {
         l.bake = null;
         if (l.sets) |s| l.api.close(s);
         l.sets = null;
-        for (l.queue.items) |p| l.gpa.free(p);
+        for (l.queue.items) |o| l.gpa.free(o.path);
         l.queue.deinit(l.gpa);
         l.queue = .empty;
+        l.forget(null);
+        l.away.deinit(l.gpa);
+        l.away = .empty;
         for (l.gone.items) |g| l.gpa.free(g.path);
         l.gone.deinit(l.gpa);
         l.gone = .empty;
@@ -118,16 +192,20 @@ pub const Library = struct {
     pub fn prepare(l: *Library, path: [:0]const u8) void {
         if (l.sets == null) return l.show(.failed, "the app has no folder for its charts");
         // A set whose work comes to its end can start again after it.
-        for (l.queue.items, 0..) |p, i| if (std.mem.eql(u8, p, path) and !(i == 0 and l.stopped)) return;
+        for (l.queue.items, 0..) |o, i| if (std.mem.eql(u8, o.path, path) and !(i == 0 and l.stopped)) return;
         const own = l.gpa.dupeSentinel(u8, path, 0) catch return;
-        l.queue.append(l.gpa, own) catch l.gpa.free(own);
+        l.queue.append(l.gpa, .{ .path = own }) catch return l.gpa.free(own);
+        l.forget(path);
+        l.save();
     }
 
     /// The charts that are ready stay.
     pub fn stop(l: *Library) void {
-        while (l.queue.items.len > 1) l.gpa.free(l.queue.pop().?);
-        if (l.queue.items.len == 0) return;
+        while (l.queue.items.len > 1) l.gpa.free(l.queue.pop().?.path);
+        l.forget(null);
+        if (l.queue.items.len == 0) return l.save();
         l.stopped = true;
+        l.save();
         if (l.bake) |b| l.api.bake_cancel(b);
     }
 
@@ -141,7 +219,7 @@ pub const Library = struct {
     pub fn remove(l: *Library, path: [:0]const u8) void {
         const s = l.sets orelse return;
         // The core would write into a set that is gone.
-        if (l.queue.items.len > 0 and std.mem.eql(u8, l.queue.items[0], path)) {
+        if (l.queue.items.len > 0 and std.mem.eql(u8, l.queue.items[0].path, path)) {
             l.stopped = true;
             if (l.bake) |b| l.api.bake_cancel(b);
         }
@@ -149,8 +227,10 @@ pub const Library = struct {
         var i = l.queue.items.len;
         while (i > 1) {
             i -= 1;
-            if (std.mem.eql(u8, l.queue.items[i], path)) l.gpa.free(l.queue.orderedRemove(i));
+            if (std.mem.eql(u8, l.queue.items[i].path, path)) l.gpa.free(l.queue.orderedRemove(i).path);
         }
+        l.forget(path);
+        l.save();
         if (l.api.remove(s, path) != 0) {
             if (l.gpa.dupeSentinel(u8, path, 0)) |own| {
                 l.gone.append(l.gpa, .{ .path = own }) catch l.gpa.free(own);
@@ -176,7 +256,7 @@ pub const Library = struct {
             l.publish();
         }
         l.clean(s);
-        if (l.queue.items.len > 0) l.advance(s, l.queue.items[0]);
+        if (l.queue.items.len > 0) l.advance(s, l.queue.items[0].path);
         return if (l.queue.items.len > 0 or l.gone.items.len > 0 or l.reads(s)) look_ms else null;
     }
 
@@ -191,7 +271,7 @@ pub const Library = struct {
             var name: [512]u8 = undefined;
             const dir = name[0..l.api.prepared_name(g.path, &name, name.len)];
             // The work still writes into it.
-            if (l.phase != .idle and l.same(l.queue.items[0], dir)) {
+            if (l.phase != .idle and l.same(l.queue.items[0].path, dir)) {
                 i += 1;
                 continue;
             }
@@ -262,8 +342,11 @@ pub const Library = struct {
                     break;
                 };
                 l.fresh = l.api.add(s, path) != 0;
-                // The files can be other ones by now.
-                if (!l.fresh) _ = l.api.rescan(s, path);
+                // The files can be other ones by now. At the start the core
+                // reads each set anyway.
+                const first = &l.queue.items[0];
+                const reading = first.again and if (l.find(s, path)) |set| set.scanned == 0 else false;
+                if (!l.fresh and !reading) _ = l.api.rescan(s, path);
                 l.phase = .reading;
                 l.show(.reading, "");
             },
@@ -277,6 +360,8 @@ pub const Library = struct {
                     l.finish(s, .done, "")
                 else
                     l.finish(s, .failed, if (set.refused > 0) "the chart could not be read" else "there is no chart in it");
+                l.queue.items[0].begins += 1;
+                l.save();
                 l.start(path, files) catch |e| return l.finish(s, .failed, switch (e) {
                     error.OutOfMemory => "out of memory",
                     error.Folder => "the app cannot write its charts",
@@ -290,6 +375,10 @@ pub const Library = struct {
                 const b = l.bake.?;
                 const before = l.last;
                 l.api.bake_poll(b, &l.last);
+                if (l.last.baked > before.baked and l.queue.items[0].begins > 0) {
+                    l.queue.items[0].begins = 0;
+                    if (!l.stopped) l.save();
+                }
                 if (l.last.running != 0) {
                     if (before.done != l.last.done or before.total != l.last.total or !std.mem.eql(u8, &before.chart, &l.last.chart)) l.show(.working, "");
                     return;
@@ -315,7 +404,7 @@ pub const Library = struct {
     }
 
     fn finish(l: *Library, s: *c.Sets, end: State, why: []const u8) void {
-        const path = l.queue.items[0];
+        const path = l.queue.items[0].path;
         // A file with no chart does not stay on the list.
         if (end == .failed and l.fresh) if (l.find(s, path)) |set| if (set.charts + set.pictures == 0) {
             _ = l.api.remove(s, path);
@@ -323,9 +412,10 @@ pub const Library = struct {
         l.publish();
         l.show(end, why);
         if (end == .failed) l.blame(path, why) catch {};
-        l.gpa.free(l.queue.orderedRemove(0));
+        l.gpa.free(l.queue.orderedRemove(0).path);
         l.phase = .idle;
         l.stopped = false;
+        l.save();
     }
 
     fn blame(l: *Library, path: [:0]const u8, why: []const u8) Allocator.Error!void {
@@ -405,6 +495,23 @@ pub const Library = struct {
         return out.items;
     }
 
+    /// Where a chart is known and not ready: the files that a set which is on
+    /// still has to prepare. One with an older chart is not here, as that one
+    /// draws. A file in a zip says no place before it is out of it.
+    pub fn waiting(l: *Library, a: Allocator) Allocator.Error![]const c.Area {
+        var out: std.ArrayList(c.Area) = .empty;
+        const s = l.sets orelse return out.items;
+        var n: usize = 0;
+        for (slice(c.Set, l.api.all(s, &n), n)) |x| {
+            if (x.on == 0) continue;
+            var len: usize = 0;
+            for (slice(c.File, l.api.to_prepare(s, x.path orelse continue, &len), len)) |f| {
+                if (f.located != 0 and f.stale == 0) try out.append(a, .{ .west = f.west, .south = f.south, .east = f.east, .north = f.north });
+            }
+        }
+        return out.items;
+    }
+
     fn find(l: *Library, s: *c.Sets, path: []const u8) ?*const c.Set {
         var n: usize = 0;
         for (slice(c.Set, l.api.all(s, &n), n)) |x| if (std.mem.eql(u8, std.mem.span(x.path orelse continue), path)) return x;
@@ -437,7 +544,7 @@ pub const Library = struct {
         var f: std.ArrayList(Data.Field) = .empty;
         try f.appendSlice(a, &.{
             .{ "state", .{ .text = @tagName(l.shown.state) } },
-            .{ "path", .{ .text = try a.dupe(u8, if (l.queue.items.len > 0) l.queue.items[0] else "") } },
+            .{ "path", .{ .text = try a.dupe(u8, if (l.queue.items.len > 0) l.queue.items[0].path else "") } },
             .{ "done", .{ .int = p.done } },
             .{ "total", .{ .int = p.total } },
             .{ "chart", .{ .text = try a.dupe(u8, std.mem.sliceTo(&p.chart, 0)) } },

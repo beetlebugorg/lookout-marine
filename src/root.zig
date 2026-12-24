@@ -37,6 +37,7 @@ const ctpng = @import("charttable").png; // the renderer's decoder, for the glyp
 const ctglyphs = @import("charttable").glyphs;
 const ctscene = @import("charttable").scene;
 const ov = @import("overlay.zig");
+const waiting = @import("waiting.zig"); // where a chart is not ready yet
 const marks = @import("markers.zig"); // the mariner's own marks on the water
 const cachedir = @import("cachedir.zig"); // where files that can be made again live
 
@@ -511,27 +512,26 @@ fn pixelsApart(cam: camera.Camera, a: camera.Vec2, b: camera.Vec2) f64 {
 /// One overlay batch describing every mark. A free function so the tests can
 /// feed the same text to a bare overlay store: a canvas the store refuses
 /// draws nothing and says so only in a log line.
-fn markerBatch(a: std.mem.Allocator, json: *std.ArrayList(u8), list: []const marks.Marker, c: [4]f64) !void {
+fn markerBatch(a: std.mem.Allocator, json: *std.ArrayList(u8), list: []const marks.Marker, c: [4]f64, edge: f64) !void {
     try json.appendSlice(a, "{\"set\":[");
     for (list, 0..) |m, i| {
         if (i > 0) try json.append(a, ',');
         // `sa` first: the mark and its name hold their screen orientation
-        // while the chart turns under course up. A ring with a white halo
-        // under it, so the mark reads on a dark chart as well as a light
-        // one, and a dot at the position itself: the ring says "about
-        // here", the dot says where.
+        // while the chart turns under course up. A ring with a halo under it
+        // in the grey `edge`, so the mark reads on land and on water, and a
+        // dot at the position itself: the ring says "about here", the dot
+        // says where.
         try json.print(a, "{{\"id\":\"{d}\",\"kind\":\"canvas\",\"space\":\"points\"," ++
             "\"at\":[{d},{d}],\"cmds\":[[\"sa\"]," ++
-            "[\"ss\",[1,1,1,0.85]],[\"lw\",3.5],[\"P\"],[\"A\",0,0,6.5,0,360],[\"S\"]," ++
+            "[\"ss\",[{d},{d},{d},0.85]],[\"lw\",3.5],[\"P\"],[\"A\",0,0,6.5,0,360],[\"S\"]," ++
             "[\"ss\",[{d},{d},{d},{d}]],[\"lw\",2],[\"P\"],[\"A\",0,0,6.5,0,360],[\"S\"]," ++
             "[\"fs\",[{d},{d},{d},{d}]],[\"P\"],[\"A\",0,0,2.2,0,360],[\"F\"]," ++
             "[\"font\",12,\"bold\"],[\"ta\",\"left\"],", .{
-            m.id, m.lon, m.lat, c[0], c[1], c[2], c[3], c[0], c[1], c[2], c[3],
+            m.id, m.lon, m.lat, edge, edge, edge, c[0], c[1], c[2], c[3], c[0], c[1], c[2], c[3],
         });
-        // The name, in white four ways round and then in magenta over it.
-        // Canvas text has no outline of its own, and a chart is as likely
-        // to be dark under the label as light.
-        try json.appendSlice(a, "[\"fs\",[1,1,1,0.9]],");
+        // The name, in the grey four ways round and then in magenta over it.
+        // Canvas text has no outline of its own.
+        try json.print(a, "[\"fs\",[{d},{d},{d},0.9]],", .{ edge, edge, edge });
         for ([4][2]f64{ .{ 11, 3 }, .{ 13, 3 }, .{ 11, 5 }, .{ 13, 5 } }) |o| {
             try json.print(a, "[\"T\",{d},{d},", .{ o[0], o[1] });
             try marks.jsonString(a, json, m.name);
@@ -901,6 +901,12 @@ pub const Lookout = struct {
 
     /// The authoritative S-52 display state. Edit via get/setMariner.
     mariner: Mariner = undefined,
+    /// The colors of the picture that is up, or null before the first one. A
+    /// change of the scheme shows some frames later, when its scene is built.
+    shown_scheme: ?Scheme = null,
+    /// The colors of the last style, and the scene that was there before it.
+    style_scheme: Scheme = cc.TILE57_SCHEME_DAY,
+    style_scene: u64 = 0,
     /// The style is stale and has to be rebuilt before the next frame. Set by
     /// any mariner change: in charttable the mariner lives in the STYLE, not in
     /// a uniform, so applying one means building the style again and setting
@@ -962,10 +968,20 @@ pub const Lookout = struct {
     /// colour as RGBA rather than a plugin palette token, so a scheme change
     /// has to re-post them; comparing here is what notices.
     markers_scheme: ov.Scheme = .day,
+    /// The charts that are known and not ready. Owned.
+    waits: []waiting.Area = &.{},
+    /// The views that their words and their outlines were placed for, and the
+    /// palette of the words.
+    words_at: ?waiting.Pose = null,
+    outlines_at: ?waiting.Pose = null,
+    waits_scheme: ov.Scheme = .day,
 
     /// Follow mode and course-up, off until a shell turns them on.
     follow: Follow = .{},
     glide: Glide = .{},
+    /// Since when the last picture stays up, as the renderer has nothing yet
+    /// for a view that the chart jumped to. 0 when it does not.
+    hold_ms: i64 = 0,
     /// Own ship between fixes, and where this frame draws it (lon, lat).
     ship: ShipDisplay = .{},
     ship_at: ?[2]f64 = null,
@@ -1637,8 +1653,16 @@ pub const Lookout = struct {
     }
 
     /// The overlay palette scheme that matches the chart's.
+    /// The colors of the picture that is up. A shell changes its own ones with
+    /// it, so nothing bright stands beside a dark chart. The chart of another
+    /// publisher has its own colors, and there it is the scheme of the mariner.
+    pub fn schemeShown(self: *const Lookout) Scheme {
+        if (self.loading or self.alt_style != null) return self.mariner.scheme;
+        return self.shown_scheme orelse self.mariner.scheme;
+    }
+
     fn overlayScheme(self: *Lookout) ov.Scheme {
-        return switch (self.mariner.scheme) {
+        return switch (self.schemeShown()) {
             cc.TILE57_SCHEME_NIGHT => .night,
             cc.TILE57_SCHEME_DUSK => .dusk,
             else => .day,
@@ -1659,13 +1683,14 @@ pub const Lookout = struct {
         // several, and one that forgot would leave a day-bright magenta on a
         // night chart.
         if (self.markers_scheme != self.overlayScheme()) self.postMarkers();
+        if (self.waitsMoved()) self.postWaiting();
         // Hand the store the glyph face, so canvas text lays out against the
         // same atlas the labels draw with. Idempotent: only a change marks the
         // store dirty. One face for both slots — the renderer holds a single
         // atlas, so bold canvas text draws in the regular face.
         if (self.ct.glyph_atlas != null) {
             self.glyph_face = .{ .atlas = &self.ct.glyph_atlas.?, .em_px = self.glyph_em_px };
-            const src = ov.Font{ .ctx = @ptrCast(&self.glyph_face), .lookup = overlayGlyphLookup };
+            const src = ov.Font{ .ctx = @ptrCast(&self.glyph_face), .lookup = overlayGlyphLookup, .rev = self.ct.glyph_rev };
             self.overlay.setFonts(src, src);
         }
         // The view rotation goes in because a canvas may hold a readout level
@@ -1687,7 +1712,12 @@ pub const Lookout = struct {
         // would draw the mariner's marks as noise rather than fail.
         comptime std.debug.assert(@sizeOf(ov.Vertex) == @sizeOf(ctscene.OverlayVertex));
         const verts: []const ctscene.OverlayVertex = @ptrCast(frame.verts);
-        self.ct.setOverlay(verts, frame.generation, u) catch |e| {
+        self.ct.setOverlay(.{
+            .generation = frame.generation,
+            .triangles = verts,
+            .letters = frame.letters,
+            .letter_paint = frame.letter_paint,
+        }, u) catch |e| {
             std.debug.print("overlay upload failed: {s}\n", .{@errorName(e)});
         };
     }
@@ -1697,7 +1727,7 @@ pub const Lookout = struct {
     /// the chart sat idle would not appear until the mariner touched the
     /// screen. The same reason raster.wantsFrame exists.
     fn overlayWantsFrame(self: *Lookout) bool {
-        if (self.markers_scheme != self.overlayScheme()) return true;
+        if (self.markers_scheme != self.overlayScheme() or self.waitsMoved()) return true;
         return self.overlay.needsRebuild(self.cam.zoom, self.cam.rotation, self.overlayScheme(), self.ship_at);
     }
 
@@ -1815,6 +1845,13 @@ pub const Lookout = struct {
         };
     }
 
+    /// The grey around a marker and its name: white by day, and black on the
+    /// two dark charts. White hurts an eye that is used to the night, and
+    /// the magenta of these charts is hard to read on it.
+    fn markerEdge(scheme: ov.Scheme) f64 {
+        return if (scheme == .day) 1 else 0;
+    }
+
     /// Re-post every mark as an overlay canvas. Called on any change and on a
     /// scheme change; a handful of objects, so the whole set goes at once
     /// rather than tracking deltas.
@@ -1828,12 +1865,61 @@ pub const Lookout = struct {
         const c = markerRgba(scheme);
         var json = std.ArrayList(u8).empty;
         defer json.deinit(self.alloc);
-        markerBatch(self.alloc, &json, list, c) catch |e| {
+        markerBatch(self.alloc, &json, list, c, markerEdge(scheme)) catch |e| {
             std.debug.print("markers: batch not built: {s}\n", .{@errorName(e)});
             return;
         };
         self.overlay.applyBatch(marker_source, json.items) catch |e| {
             std.debug.print("markers: batch refused: {s}\n", .{@errorName(e)});
+        };
+    }
+
+    /// The overlay source of the charts that are not ready.
+    const waiting_source = "lookout.waiting";
+    const waiting_words = "lookout.waiting.words";
+
+    /// Say on the chart where a chart is known and not ready. Takes the place
+    /// of the list before it.
+    pub fn setWaiting(self: *Lookout, areas: []const waiting.Area) void {
+        if (std.mem.eql(u8, std.mem.sliceAsBytes(areas), std.mem.sliceAsBytes(self.waits))) return;
+        const own = self.alloc.dupe(waiting.Area, areas) catch return;
+        self.alloc.free(self.waits);
+        self.waits = own;
+        self.outlines_at = null;
+        self.postWaiting();
+    }
+
+    fn waitsMoved(self: *Lookout) bool {
+        if (self.waits.len == 0) return false;
+        const at = self.words_at orelse return true;
+        return self.waits_scheme != self.overlayScheme() or at.wordsMoved(self.cam.*);
+    }
+
+    fn postWaiting(self: *Lookout) void {
+        const cam = self.cam.*;
+        const scheme = self.overlayScheme();
+        self.waits_scheme = scheme;
+        self.words_at = waiting.Pose.of(cam);
+        const ink: [4]f64, const paper: [4]f64 = switch (scheme) {
+            .day => .{ .{ 0.45, 0.20, 0, 1 }, .{ 1, 1, 1, 0.9 } },
+            .dusk => .{ .{ 0.94, 0.63, 0.25, 1 }, .{ 0, 0, 0, 0.8 } },
+            .night => .{ .{ 0.49, 0.31, 0.03, 1 }, .{ 0, 0, 0, 0.8 } },
+        };
+        var json = std.ArrayList(u8).empty;
+        defer json.deinit(self.alloc);
+        waiting.labels(self.alloc, &json, self.waits, cam, ink, paper) catch return;
+        self.replaceSource(waiting_words, json.items);
+        if (self.outlines_at) |at| if (!at.outlinesMoved(cam)) return;
+        json.clearRetainingCapacity();
+        waiting.outlines(self.alloc, &json, self.waits, cam) catch return;
+        self.replaceSource(waiting_source, json.items);
+        self.outlines_at = waiting.Pose.of(cam);
+    }
+
+    fn replaceSource(self: *Lookout, source: []const u8, json: []const u8) void {
+        self.overlay.removeSource(source);
+        self.overlay.applyBatch(source, json) catch |e| {
+            std.debug.print("{s}: batch refused: {s}\n", .{ source, @errorName(e) });
         };
     }
 
@@ -1958,8 +2044,10 @@ pub const Lookout = struct {
         if (!on) return self.follow.clear();
         self.follow.on = true;
         self.follow.applied = null;
+        const old = self.cam.*;
         self.tickShip();
         self.followTick();
+        self.jumped(old);
     }
 
     /// Turn course-up on or off. On, the chart turns so own ship's heading
@@ -2254,6 +2342,7 @@ pub const Lookout = struct {
         // Now that nothing else can post into them.
         self.overlay.deinit();
         self.markers.deinit();
+        self.alloc.free(self.waits);
         // BEFORE the links: the second handle's fetches are relayed through
         // them, and closing it cancels those.
         self.pictures.deinit(self);
@@ -2418,6 +2507,7 @@ pub const Lookout = struct {
     /// ground may want build() for fresh detail.
     pub fn setView(self: *Lookout, v: View) void {
         self.glide.stop();
+        const old = self.cam.*;
         self.cam.center = camera.lonLatToWorld(v.lon, v.lat);
         self.cam.zoom = cthost.toCt(v.zoom);
         self.cam.rotation = v.rotation_deg * std.math.pi / 180.0;
@@ -2426,8 +2516,43 @@ pub const Lookout = struct {
         // stale cursor pivot) on the next frames.
         self.cam.setTarget();
         self.cam.clampY();
+        self.jumped(old);
         self.markDirty();
     }
+
+    /// The longest time that the last picture stays up after a jump.
+    const hold_max_ms: i64 = 500;
+
+    /// The view is at another place at once. Ground that the renderer has not
+    /// made yet draws as the sign for "no chart here", and that is not true. So
+    /// the last picture stays until the new one is ready. A host that moves the
+    /// view in small steps gets each of them.
+    fn jumped(self: *Lookout, old: camera.Camera) void {
+        if (self.ct.m.built == null or self.sceneCovers()) {
+            self.hold_ms = 0;
+            return;
+        }
+        if (self.hold_ms != 0) return;
+        const at = old.worldToScreen(self.cam.center);
+        const way = std.math.hypot(at.x - old.vw / 2, at.y - old.vh / 2);
+        if (way > 0.25 * @min(old.vw, old.vh) or @abs(self.cam.zoom - old.zoom) > 0.5) self.hold_ms = clock.ticksMs();
+    }
+
+    fn sceneCovers(self: *Lookout) bool {
+        const m = &self.ct.m;
+        if (!m.has_coverage) return false;
+        const he = self.cam.halfExtents();
+        return @abs(camera.wrapDx(self.cam.center.x, m.cov_origin.x)) + he.x <= m.cov_hw and
+            @abs(self.cam.center.y - m.cov_origin.y) + he.y <= m.cov_hh;
+    }
+
+    fn holds(self: *Lookout) bool {
+        if (self.hold_ms == 0) return false;
+        if (clock.ticksMs() - self.hold_ms < hold_max_ms and (self.ct.m.scene_partial or !self.sceneCovers())) return true;
+        self.hold_ms = 0;
+        return false;
+    }
+
     /// Glide from the view `from` to the one that is set now, in `seconds`. A
     /// hand on the chart ends it where it is. With follow on, own ship leads.
     pub fn glideFrom(self: *Lookout, from: View, seconds: f64) void {
@@ -2436,6 +2561,7 @@ pub const Lookout = struct {
         old.zoom = cthost.toCt(from.zoom);
         old.rotation = from.rotation_deg * std.math.pi / 180.0;
         self.glide.start(self.cam, old, if (self.follow.on) self.shipWorld() else null, seconds);
+        if (self.sceneCovers()) self.hold_ms = 0;
         self.markDirty();
     }
     pub fn view(self: *Lookout) View {
@@ -2630,7 +2756,8 @@ pub const Lookout = struct {
     /// scaminLat, and `styleLatMoved` handles that.
     pub fn tickAnim(self: *Lookout, dt: f64) void {
         self.cam.tick(dt);
-        self.glide.tick(self.cam, dt, if (self.follow.on) self.shipWorld() else null);
+        // Nobody sees the way while the last picture stays.
+        if (self.hold_ms == 0) self.glide.tick(self.cam, dt, if (self.follow.on) self.shipWorld() else null);
         self.markDirty();
     }
 
@@ -3301,8 +3428,11 @@ pub const Lookout = struct {
             .rasters = rsets,
         }) catch |e| {
             std.debug.print("style: {s}\n", .{@errorName(e)});
+            self.shown_scheme = null;
             return;
         };
+        self.style_scheme = self.mariner.scheme;
+        self.style_scene = self.ct.m.scene_generation;
         // The engine's own style is what the renderer holds now, so an alt
         // style kept from before has to be set again to come back.
         self.alt_applied = false;
@@ -3351,6 +3481,7 @@ pub const Lookout = struct {
     const BUILD_SPIN_MAX: u32 = 5000;
 
     pub fn build(self: *Lookout) !void {
+        self.hold_ms = 0;
         self.ensureAtlases();
         self.ensureStyle();
         self.flushSheets();
@@ -3528,6 +3659,7 @@ pub const Lookout = struct {
         // surface, under the host's gpu lock.
         var ok = false;
         if (self.ct.renderPrepare()) |uniforms| {
+            if (self.holds()) return false;
             // Captured while the lock is held: what this frame actually shows.
             // A gesture landing mid-present moves the camera, and marking THAT
             // view drawn would swallow its frame.
@@ -3543,6 +3675,10 @@ pub const Lookout = struct {
             self.apiLock();
             if (ok) {
                 self.ct.m.markDrawnAs(shows);
+                if (shows.scene_generation != self.style_scene and self.shown_scheme != self.style_scheme) {
+                    self.shown_scheme = self.style_scheme;
+                    self.markDirty(); // for the overlay
+                }
                 // Own ship is drawn in EVERY frame, whatever raised it, so any
                 // frame that lands restarts the ship clock (see SHIP_FRAME_MS).
                 // Stamping only the ship's own frames would let a panning
@@ -4646,7 +4782,7 @@ test "a marker posts a canvas the overlay store draws" {
 
     var json: std.ArrayList(u8) = .empty;
     defer json.deinit(a);
-    try markerBatch(a, &json, &list, Lookout.markerRgba(.day));
+    try markerBatch(a, &json, &list, Lookout.markerRgba(.day), Lookout.markerEdge(.day));
 
     var store = ov.Store.init(a);
     defer store.deinit();
@@ -4668,6 +4804,57 @@ test "a marker posts a canvas the overlay store draws" {
     try t.expect(std.mem.indexOf(u8, json.items, "\\\"rock\\\"") != null);
 }
 
+test "the name of a marker shows on the chart, and is twice as wide on a sharp screen" {
+    const t = std.testing;
+    var tmp = t.tmpDir(.{});
+    defer tmp.cleanup();
+    const home = try std.fmt.allocPrint(t.allocator, ".zig-cache/tmp/{s}", .{tmp.sub_path});
+    defer t.allocator.free(home);
+    marks.test_support_dir = home;
+    defer marks.test_support_dir = null;
+    cachedir.setRoot(home);
+
+    var width: [2]usize = .{ 0, 0 };
+    for (&width, [_]u32{ 1, 2 }) |*w, density| {
+        const l = Lookout.openCharts(std.heap.c_allocator, &.{}, .{ .width = 300 * density, .height = 100 * density }) catch |e| switch (e) {
+            error.SurfaceFailed => return error.SkipZigTest,
+            else => return e,
+        };
+        defer l.close();
+        l.setPixelDensity(@floatFromInt(density));
+        l.host_pt_w = 300;
+        l.host_pt_h = 100;
+        l.ct.m.setViewport(300, 100);
+        l.setView(.{ .lon = -76.4767, .lat = 38.9763, .zoom = 15 });
+        const px = try t.allocator.alloc(u8, 300 * 100 * 4 * density * density);
+        defer t.allocator.free(px);
+        try l.snapshotNow(px);
+        try t.expectEqual(@as(usize, 0), letterColumns(px, 300 * density));
+        const id = l.markerAdd(-76.4767, 38.9763);
+        defer _ = l.markerRemove(id); // the next handle reads the same store
+        try t.expect(l.markerRename(id, "HHHH"));
+        try l.snapshotNow(px);
+        w.* = letterColumns(px, 300 * density);
+    }
+    try t.expect(width[0] > 20 and width[0] < 60);
+    try t.expectApproxEqAbs(@as(f64, 2), @as(f64, @floatFromInt(width[1])) / @as(f64, @floatFromInt(width[0])), 0.1);
+}
+
+/// From the first to the last column with the magenta of a marker, right of
+/// the ring of a marker in the middle.
+fn letterColumns(px: []const u8, w: usize) usize {
+    var first: usize = w;
+    var last: usize = 0;
+    const from = w / 2 + 10 * w / 300;
+    for (0..px.len / 4) |i| {
+        const p = px[i * 4 ..][0..4];
+        if (i % w < from or @as(i32, p[0]) - p[1] < 60) continue;
+        first = @min(first, i % w);
+        last = @max(last, i % w);
+    }
+    return if (last < first) 0 else last + 1 - first;
+}
+
 // The night palette rule the overlay's own tokens keep: a mark must not undo a
 // night-adapted eye.
 test "the marker magenta is dim at night and differs by scheme" {
@@ -4679,6 +4866,8 @@ test "the marker magenta is dim at night and differs by scheme" {
     try t.expect(lum < 0.35);
     for (day) |ch| try t.expect(ch >= 0 and ch <= 1);
     for (night) |ch| try t.expect(ch >= 0 and ch <= 1);
+    // The halo of a mark covers more than the mark, so it has to be dark too.
+    try t.expectEqual(@as(f64, 0), Lookout.markerEdge(.night));
 }
 
 // The settings pane is only honest if the style is built from what the mariner

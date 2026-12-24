@@ -692,6 +692,7 @@ pub fn build(b: *std.Build) void {
         "src/plugin/aisstore.zig",
         "src/overlay.zig",
         "src/markers.zig",
+        "src/waiting.zig",
         "src/chartlinks.zig",
         "src/noaa.zig",
         "src/wake.zig",

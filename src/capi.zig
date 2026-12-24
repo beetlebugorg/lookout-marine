@@ -590,6 +590,11 @@ export fn lookout_withdrawn(h: ?*lookout) c_int {
     defer l.apiUnlock();
     return @intFromBool(l.withdrawn);
 }
+export fn lookout_scheme_shown(h: ?*lookout) c_int {
+    const l = locked(h);
+    defer l.apiUnlock();
+    return @intCast(l.schemeShown());
+}
 /// Live overscale factor (>= 1): how far the view is zoomed past the deepest
 /// data at the centre. Show an overscale indication when > ~1.05 (S-52 wants
 /// overscale INDICATED, not forbidden).
@@ -761,6 +766,13 @@ export fn lookout_marker_remove(h: ?*lookout, id: u64) c_int {
     const l = locked(h);
     defer l.apiUnlock();
     return if (l.markerRemove(id)) 0 else -1;
+}
+
+/// The charts that are known and not ready to draw. See lookout.h.
+export fn lookout_set_waiting(h: ?*lookout, areas: ?[*]const @import("waiting.zig").Area, n: usize) void {
+    const l = locked(h);
+    defer l.apiUnlock();
+    l.setWaiting(if (areas) |a| a[0..n] else &.{});
 }
 
 comptime {

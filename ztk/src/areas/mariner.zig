@@ -15,7 +15,7 @@ const Call = command.Call;
 const Value = ztcl.Value;
 const Result = ztcl.Error!Value;
 
-pub const run = command.area("mariner", .{ .get = get, .set = set, .info = info, .list = list, .languages = languages, .color = color, .boat = boat, .byhand = byhand, .depthplan = depthplan });
+pub const run = command.area("mariner", .{ .get = get, .set = set, .info = info, .list = list, .languages = languages, .color = color, .shown = shown, .boat = boat, .byhand = byhand, .depthplan = depthplan });
 
 /// One foot in meters
 const foot = 0.3048;
@@ -242,11 +242,24 @@ fn languages(c: Call) Result {
     return ztcl.value.newList(c.it.alloc(), out[0..s.language_count]);
 }
 
-/// A color of the chart as `#rrggbb`, in the scheme of now or in another one.
+/// The colors of the picture that is up. After a change of `scheme` the chart
+/// needs a moment for the new ones, and the app takes its own with them.
+fn schemeShown() usize {
+    const s = command.app.chart.read();
+    return @intCast(std.math.clamp(if (s.ready) s.scheme else @as(c_int, @intCast(current().scheme)), 0, 2));
+}
+
+fn shown(c: Call) Result {
+    try c.count(0, 0, "");
+    return .{ .str = table[0].kind.choice[schemeShown()] };
+}
+
+/// A color of the chart as `#rrggbb`, in the scheme that is shown or in another
+/// one.
 fn color(c: Call) Result {
     try c.count(1, 2, "token ?scheme?");
     const schemes = table[0].kind.choice;
-    const scheme: usize = if (c.args.len == 2) try word(c, 1, "scheme", schemes) else @intCast(current().scheme);
+    const scheme: usize = if (c.args.len == 2) try word(c, 1, "scheme", schemes) else schemeShown();
     const token = try c.it.alloc().dupeSentinel(u8, try c.text(0), 0);
     var out: [4]f32 = @splat(0);
     if (command.app.chart.api.s52_color(token, @intCast(scheme), &out) == 0)

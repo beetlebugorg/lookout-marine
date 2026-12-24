@@ -142,6 +142,9 @@ pub const Chart = struct {
     alerts_seq: ?u64 = null,
     /// The settings that the person chose, for each chart that opens.
     mariner: c.Mariner = .{},
+    /// The scheme that the picture must get, and since when
+    scheme: c_int = 0,
+    scheme_at: i64 = 0,
     /// A font for names in other scripts. The core borrows it.
     font: ?[]const u8 = null,
     /// The app closes: a job only writes down its choice, and starts nothing.
@@ -374,6 +377,7 @@ pub const Chart = struct {
         ch.resize(ch.size);
         // Before the view: with no other chart, the pictures say where to look.
         ch.pictures.start(ch, new);
+        ch.showWaiting(new);
         var v: c.View = .{};
         ch.api.default_view(new, &v);
         ch.api.set_view(new, &v);
@@ -572,12 +576,22 @@ pub const Chart = struct {
         s.thread = null;
     }
 
+    /// The chart says where one of the library is not ready.
+    fn showWaiting(ch: *Chart, h: *c.Handle) void {
+        var arena: std.heap.ArenaAllocator = .init(ch.gpa);
+        defer arena.deinit();
+        const areas = ch.library.waiting(arena.allocator()) catch return;
+        ch.api.set_waiting(h, areas.ptr, areas.len);
+    }
+
     fn run(ch: *Chart) void {
         ch.asides.thread = std.Thread.spawn(.{}, runAsides, .{ch}) catch null;
         var until: Until = .never;
         // The end of the least time between two frames.
         var free_at: i64 = std.math.minInt(i64);
         ch.library.open();
+        // What an earlier run did not finish goes on with no word of a screen.
+        if (ch.library.queue.items.len > 0) until = .{ .at = ch.clock() };
         defer ch.library.close();
         ch.noaa.open(ch);
         defer ch.noaa.close(ch);
@@ -598,7 +612,10 @@ pub const Chart = struct {
             const look: Until = if (ch.library.step()) |ms| .{ .at = ch.clock() + ms } else .never;
             ch.noaa.step(ch);
             ch.online.step(ch);
-            if (ch.library.moved) if (ch.h) |h| ch.pictures.sync(ch, h) catch {};
+            if (ch.library.moved) if (ch.h) |h| {
+                ch.pictures.sync(ch, h) catch {};
+                ch.showWaiting(h);
+            };
             ch.library.moved = false;
             if (t.jobs != null or t.woken) if (ch.h) |h| ch.api.frame_kick(h);
             if (ch.h != null and ch.clock() < free_at) {
@@ -645,6 +662,9 @@ pub const Chart = struct {
         });
     }
 
+    /// The longest time that the app waits for a chart in new colors
+    const scheme_ms = 2000;
+
     /// One step of the frame loop. `.none` asks for the next frame at once.
     fn frame(ch: *Chart) Until {
         const h = ch.h orelse {
@@ -666,7 +686,13 @@ pub const Chart = struct {
             .idle, _ => .never,
         };
         ch.publish();
-        return next;
+        if (ch.now.scheme == ch.scheme) return next;
+        const end = ch.scheme_at + scheme_ms;
+        return switch (next) {
+            .none => next,
+            .never => .{ .at = end },
+            .at => |t| .{ .at = @min(t, end) },
+        };
     }
 
     /// Copies the state for the main thread, and says what changed.
@@ -678,6 +704,11 @@ pub const Chart = struct {
             s.scale = api.scale_denominator(h);
             s.overscale = api.overscale(h);
             s.withdrawn = api.withdrawn(h) != 0;
+            const want: c_int = @intCast(ch.mariner.scheme);
+            if (ch.scheme != want) ch.scheme_at = ch.clock();
+            ch.scheme = want;
+            const has = api.scheme_shown(h);
+            s.scheme = if (has != want and ch.clock() - ch.scheme_at >= scheme_ms) want else has;
             s.follow = mode(api.follow_active(h));
             s.courseup = mode(api.course_up_active(h));
             s.fix = switch (api.own_ship(h, &s.lon, &s.lat)) {

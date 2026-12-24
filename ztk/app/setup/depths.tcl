@@ -215,7 +215,7 @@ proc depths::Draw {c} {
     variable now
     variable drawn
     set w [winfo width $c]
-    set say [list $c $now $w [settings::get scheme] [settings::get depth-unit]]
+    set say [list $c $now $w [::lookout::mariner shown] [settings::get depth-unit]]
     # A still picture draws nothing.
     if {$w < 50 || ($drawn eq $say && [$c find all] ne "")} return
     set drawn $say
@@ -245,7 +245,7 @@ proc depths::Draw {c} {
     # The key: a part of the water that has no depth of its own is not in it.
     set key [list DEPVS Danger "to $need" DEPMS Shallow "[lindex $need 0]\u2013$safe" DEPMD Safe "[lindex $safe 0]\u2013$deep" DEPDW Deep "from $deep"]
     if {$known && $need eq $safe} { set key [lreplace $key 3 5] }
-    set ink [expr {[settings::get scheme] eq "day" ? "#14212b" : "#a9a08f"}]
+    set ink [expr {[::lookout::mariner shown] eq "day" ? "#14212b" : "#a9a08f"}]
     set wide [expr {($w + 6.0) / ([llength $key] / 3)}]
     set x 0
     foreach {token word range} $key {
