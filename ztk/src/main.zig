@@ -157,6 +157,7 @@ fn start(init: std.process.Init) !void {
     try ui.app.it.register("lookout::noaa", @import("areas/noaa.zig").run);
     try ui.app.it.register("lookout::online", @import("areas/online.zig").run);
     try ui.app.it.register("lookout::plugin", @import("areas/plugin.zig").run);
+    try ui.app.it.register("lookout::table", @import("areas/table.zig").run);
     try ui.app.it.register("lookout::mariner", @import("areas/mariner.zig").run);
     try ui.app.it.register("lookout::build", build);
     const words = try ui.it.alloc().alloc(ztcl.Value, rest.len);

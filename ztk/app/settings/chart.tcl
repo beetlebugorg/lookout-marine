@@ -40,6 +40,7 @@ proc settings::Display {} {
     On "Full lines of the lights" "To the end of their range" sectors
     page::on "Symbols on boundaries" "Not only a line" [expr {[get boundaries] eq "symbolized"}] settings::Boundaries
     Size "All symbols and text" size
+    plugin::Section display
 }
 
 proc settings::Boundaries {on} { Set boundaries [expr {$on ? "symbolized" : "plain"}] }

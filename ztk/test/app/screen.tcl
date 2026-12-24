@@ -8,7 +8,8 @@
 set root [file dirname [file dirname [file dirname [file normalize [info script]]]]]
 source [file join $root test/drive.tcl]
 source [file join $root test/core.tcl]
-foreach file {app net icons chart/gestures chart/menu chart/files chart/goto hud/cross hud/numbers hud/scale hud/buttons pick/report alarm/sound alarm/banner library/ready boat/source page settings/chart library/charts noaa/coast noaa/waters settings/advanced about window commands menu screen start} {
+source [file join $root test/app/plugins.tcl]
+foreach file {app net icons chart/gestures chart/menu chart/files chart/goto hud/cross hud/numbers hud/scale hud/buttons pick/report alarm/sound alarm/banner library/ready page settings/chart library/charts noaa/coast noaa/waters plugins boat/tables settings/advanced about window commands menu screen start} {
     source [file join $root app/$file.tcl]
 }
 set f [open [file join $root app/theme.css]]
@@ -21,10 +22,20 @@ proc core::boat {speed course depth} {
 }
 proc core::tell {args} { foreach e $args { event generate . <<Lookout$e>> }; update }
 
+# The five plugins. ::core::set has the values that a person changed, ID to
+# {KEY VALUE ...}, and ::core::answer the state of each connection.
 proc core::plugins {} {
-    lmap {id key} {org.beetlebug.signalk servers org.beetlebug.nmea0183 connections} {
-        set rows [dict get $::core::connections $id]
-        dict create id $id settings [list [dict create key $key value $rows]] items [lmap r $rows { dict create id [dict get $r id] state $::core::answer detail "" }]
+    lmap p $::core::plugins {
+        set id [dict get $p id]
+        set items {}
+        dict set p settings [lmap s [dict get $p settings] {
+            set key [dict get $s key]
+            if {[dict exists $::core::config $id $key]} { dict set s value [dict get $::core::config $id $key] }
+            if {[dict get $s kind] eq "list"} { foreach r [dict get $s value] { lappend items [dict create id [dict get $r id] state $::core::answer detail ""] } }
+            set s
+        }]
+        dict set p items $items
+        set p
     }
 }
 
@@ -32,7 +43,7 @@ proc core::screen {} {
     clear
     namespace eval ::core {
         variable state open view {-76.4767 38.9763 14 0} scale 25000.0 overscale 1.0 follow off courseup off
-        variable fix {state live lon -76.4596 lat 38.9671} pins {} at {-76.4663 38.9702} symbol {} objects {} alerts {} remembered 0 connections {org.beetlebug.signalk {} org.beetlebug.nmea0183 {}} answer reconnecting scheme day mariner {} languages {} charts {} sets {} noaa {} here {} progress {state idle path {} done 0 total 0 chart {} reason {}}
+        variable fix {state live lon -76.4596 lat 38.9671} pins {} at {-76.4663 38.9702} symbol {} objects {} alerts {} remembered 0 plugins $::plugins table {} open 0 file {} config {} answer reconnecting scheme day mariner {} languages {} charts {} sets {} progress {state idle path {} done 0 total 0 chart {} reason {}} noaa {} here {}
     }
     boat {value 2.675 age 0.4 state live} {value 327.2 age 0.4 state live} {value 5.42 age 0.8 state live}
     does chart {verb args} {
@@ -84,9 +95,33 @@ proc core::screen {} {
     does alert {verb args} { if {$verb eq "list"} { return $::core::alerts } }
     does plugin {verb args} {
         if {$verb eq "config" && [llength $args] == 4} {
-            foreach {key rows} [lindex $args 1] { dict set ::core::connections [lindex $args 0] $rows }
+            foreach {key value} [lindex $args 1] { dict set ::core::config [lindex $args 0] $key $value }
         }
-        {*}[lindex $args end] ok [expr {$verb eq "list" ? [core::plugins] : ""}]
+        set id [lindex $args 0]
+        switch $verb {
+            inspect { if {$::core::file eq ""} { {*}[lindex $args end] error "a.lkplug is not a plugin package this host can read."; return } }
+            install { lappend ::core::plugins [dict create id [dict get $::core::file id] name [dict get $::core::file name] version [dict get $::core::file version] origin installed live 1 state running detail "" items {} rights {} settings {}] }
+            uninstall { set ::core::plugins [lmap p $::core::plugins { if {[dict get $p id] eq $id} continue; set p }] }
+            grant {
+                set ::core::plugins [lmap p $::core::plugins {
+                    if {[dict get $p id] eq $id} { dict set p rights [lmap r [dict get $p rights] { if {[dict get $r id] eq [lindex $args 1]} { dict set r on [lindex $args 2] }; set r }] }
+                    set p
+                }]
+            }
+        }
+        {*}[lindex $args end] ok [switch $verb list core::plugins inspect { set ::core::file } default { string cat "" }]
+    }
+    # ::core::table has the rows. The stand-in turns them when a page asks for it.
+    does table {verb args} {
+        if {$verb eq "open"} { set ::core::open [lindex $args 2]; return }
+        if {$verb eq "list"} {
+            {*}[lindex $args end] ok [expr {$::core::table eq "none" ? "" : {{plugin org.beetlebug.ais key targets title "AIS Targets" menu Vessels sort cpa down 0 columns {
+                {key name label Vessel type text} {key mmsi label MMSI type text} {key range label Range type distance} {key brg label Bearing type bearing}
+                {key sog label SOG type speed} {key cpa label CPA type distance} {key tcpa label TCPA type duration} {key state label {} type flag}}}}}]
+            return
+        }
+        set rows [expr {$::core::open ? $::core::table : ""}]
+        {*}[lindex $args end] ok [expr {[dict get $args -down] ? [lreverse $rows] : $rows}]
     }
     does library {verb args} { if {$verb in {list charts progress}} { return [set ::core::[dict get {list sets charts charts progress progress} $verb]] } }
     # The state is the default with the changes in ::core::noaa. The waters that
@@ -138,6 +173,10 @@ proc screen_on {device args} {
     set ::app::listeners {}
     core::screen
     foreach {name value} $args { set ::core::$name $value }
+    after cancel $::plugin::next
+    after cancel $::table::next
+    foreach {name value} {all {} rows {} known 0 at {} next ""} { set ::table::$name $value }
+    foreach {name value} {all {} known 0 next ""} { set ::plugin::$name $value }
     proc ::screen::insets {} { tk insets . }
     screen::open
     drive::device $device
