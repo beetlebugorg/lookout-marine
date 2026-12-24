@@ -9,7 +9,7 @@ set root [file dirname [file dirname [file dirname [file normalize [info script]
 source [file join $root test/drive.tcl]
 source [file join $root test/core.tcl]
 source [file join $root test/app/plugins.tcl]
-foreach file {app net icons chart/gestures chart/menu chart/files chart/goto chart/font hud/cross hud/numbers hud/scale hud/buttons hud/fix pick/report alarm/sound alarm/banner library/ready page settings/chart library/charts noaa/coast noaa/waters plugins boat/nearby boat/tables settings/advanced licenses about window commands menu screen start} {
+foreach file {app net icons chart/gestures chart/menu chart/files chart/goto chart/font hud/cross hud/numbers hud/scale hud/buttons hud/fix pick/report pick/hover alarm/sound alarm/banner library/ready page settings/chart library/charts noaa/coast noaa/waters plugins boat/nearby boat/tables settings/advanced licenses about window commands menu screen start} {
     source [file join $root app/$file.tcl]
 }
 set f [open [file join $root app/theme.css]]
@@ -229,6 +229,8 @@ proc screen_on {device args} {
     foreach {name value} $args { set ::core::$name $value }
     after cancel $::plugin::next
     after cancel $::table::next
+    after cancel $::pick::next
+    after cancel $::tip::next
     foreach {name value} {all {} rows {} known 0 at {} next ""} { set ::table::$name $value }
     foreach {name value} {all {} known 0 next ""} { set ::plugin::$name $value }
     proc ::screen::insets {} { tk insets . }

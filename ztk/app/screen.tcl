@@ -61,6 +61,7 @@ proc screen::open {} {
     # The rule of Jeremy: a tap of a finger opens the report, and a click of a
     # mouse does not. A click has the menu.
     bind .chart <<ChartTap>> {+screen::Tap %x %y %d}
+    tip::open
     bind .chart <<ChartMenu>> {+chart::menu %x %y}
     screen::Scale
 

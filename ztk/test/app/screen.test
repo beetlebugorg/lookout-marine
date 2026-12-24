@@ -231,6 +231,52 @@ test overlay.pin-5 {how near a vessel comes stands first, and the number of one 
     list [.report.title cget -text] [.report.rows get 1.0 end-1c]
 } -result "{MMSI 367000001} {Passes at\n12 m\nPasses in\n3.6 min\nSpeed\n8.0 kn}"
 
+test overlay.hover-1 {the pointer rests on a vessel: its data shows, and it goes with the pointer, the vessel, or a click} -body {
+    screen_on computer symbol [vessel ANNE]
+    ztk::inject . motion 640 400
+    drive::Settle
+    set out [winfo exists .tip]
+    wait 250
+    lappend out [.tip.title cget -text] [.tip.names cget -text] [.tip.values cget -text]
+    # A small move leaves it, a new value comes, and a move away takes it.
+    ztk::inject . motion 643 402
+    set ::core::symbol [vessel ANNE rows {{SOG "9.5 kn"}}]
+    wait 1050
+    lappend out [.tip.values cget -text]
+    ztk::inject . motion 900 500
+    drive::Settle
+    lappend out [winfo exists .tip]
+    wait 250
+    set ::core::symbol {}
+    wait 1050
+    lappend out [winfo exists .tip]
+    set ::core::symbol [vessel ANNE]
+    ztk::inject . motion 640 400
+    wait 250
+    ztk::inject . press 1 640 400; ztk::inject . release 1 640 400
+    wait 350
+    lappend out [winfo exists .tip] [pick::shown]
+    # The card says it already.
+    ztk::inject . motion 645 401
+    wait 250
+    lappend out [winfo exists .tip]
+} -result "0 ANNE {Speed\nLast report} {4.0 kn\n3 s ago} {9.5 kn} 0 0 0 1 0"
+
+test overlay.hover-2 {all of the tip is in the window at each edge, and a finger opens none} -body {
+    screen_on computer symbol [vessel "A vessel with a long name"]
+    set out {}
+    foreach {x y} {1100 640 300 200} {
+        ztk::inject . motion $x $y
+        wait 250
+        set right [expr {[winfo rootx .tip] + [winfo width .tip]}]
+        set foot [expr {[winfo rooty .tip] + [winfo height .tip]}]
+        lappend out [expr {$right <= [winfo width .] && $foot <= [winfo height .] && ($right <= $x || [winfo rootx .tip] >= $x)}]
+    }
+    screen_on phone symbol [vessel ANNE]
+    tap 200 300
+    lappend out [winfo exists .tip]
+} -result {1 1 0}
+
 test overlay.pin-2 {the card goes with the vessel, and has its newest values} -body {
     screen_on phone symbol [vessel ANNE]
     tap 200 300
