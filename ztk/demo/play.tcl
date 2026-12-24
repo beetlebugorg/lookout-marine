@@ -38,6 +38,8 @@ namespace eval demo {
     variable speed {0 0 0 1}
     variable since 0
     variable depth ""
+    # The place where a finger made a ripple, until its mark shows
+    variable marked {}
     # 0 in the first round, and one more with each new one
     variable round 0
     variable words {start 3 way {} boat 2 speed 2 back 1 move 3 zoom 2 tap {1 2} try 1 wait 1}
@@ -86,12 +88,27 @@ proc demo::Touch {what id x y} {
         foreach i [dict keys $down] { place forget .demofinger$i }
         update idletasks
     }
+    variable marked
     if {$what eq "up"} { dict unset down $id } else { dict set down $id [list $x $y] }
+    if {$what eq "down"} { dict set marked $id [expr {[Rippled $x $y] ? [list $x $y] : ""}] }
     try { ztk::inject . touch $what $id [expr {round($x)}] [expr {round($y)}] } finally { set own 0 }
     dict for {i at} $down { Circle $i {*}$at }
 }
 
+# 1 when a touch at this place makes a ripple of its own
+proc demo::Rippled {x y} {
+    expr {[info commands ::ripple::touch] ne "" && ![::motion::less] && [winfo containing [expr {[winfo rootx .] + round($x)}] [expr {[winfo rooty .] + round($y)}]] in {.chart .ripple}}
+}
+
 proc demo::Circle {id x y} {
+    # The water shows the touch. The mark comes when the finger goes a longer way,
+    # so that a person can follow it.
+    variable marked
+    set from [dict getdef $marked $id ""]
+    if {$from ne ""} {
+        if {hypot($x - [lindex $from 0], $y - [lindex $from 1]) < 40} return
+        dict set marked $id ""
+    }
     set w .demofinger$id
     if {![winfo exists $w]} {
         frame $w
@@ -400,24 +417,22 @@ proc demo::do-tap {args} {
 }
 
 proc demo::Aim {lat lon} {
-    set wait 1.4
-    # The second time is the small move of a person who is almost there.
-    for {set i 0} {$i < 5} {incr i} {
+    # A place that is off the screen comes nearer first.
+    lassign [Away $lat $lon] dx dy
+    lassign [hud::Middle] x y
+    set x [expr {$x - [winfo width .chart] / 2.0}]
+    set y [expr {$y - [winfo height .chart] / 2.0}]
+    if {abs($dx) > .4 * [winfo width .chart] || abs($dy) > .27 * [winfo height .chart]} { do-move $lat $lon 1.4 }
+    for {set i 0} {$i < 4} {incr i} {
         Still
-        # The cross can be beside the middle of the chart, when a panel covers a part.
-        lassign [hud::Middle] x y
-        set x [expr {$x - [winfo width .chart] / 2.0}]
-        set y [expr {$y - [winfo height .chart] / 2.0}]
         lassign [Away $lat $lon] dx dy
-        set off [expr {hypot($dx - $x, $dy - $y)}]
-        # The chart does not move for less: that is a finger that lies still.
-        if {$off <= $::chart::slop + 2 && $::hud::shown} break
-        do-move $lat $lon $wait [list $x $y]
-        set wait .7
+        # On the cross itself a tap opens the report, and that is what comes next.
+        if {hypot($dx - $x, $dy - $y) < 8 && $::hud::shown} break
+        # A tap brings the place under the cross.
+        Press [expr {[winfo width .chart] / 2.0 + $dx}] [expr {[winfo height .chart] / 2.0 + $dy}]
     }
-    if {$i == 5} { error "the cross did not reach $lat $lon: [expr {round($off)}] points beside it" }
-    # The report has a new name each time, so the last one is no answer yet.
-    Wait 300
+    if {$i == 4} { error "the place $lat $lon did not come under the cross" }
+    # A person reads the line at the top, and wants more.
     Press {*}[Middle [Seen "Open the report: *"]]
 }
 
