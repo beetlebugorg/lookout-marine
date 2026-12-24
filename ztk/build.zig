@@ -28,7 +28,8 @@ pub fn build(b: *std.Build) void {
         .target = target,
         .optimize = optimize,
         .link_libc = true,
-        .link_libcpp = true,
+        // An iPhone brings its own C++ library: Zig cannot build one for it.
+        .link_libcpp = target.result.os.tag != .ios,
         .imports = &.{ .{ .name = "ztk", .module = ztk }, .{ .name = "ztcl", .module = ztcl } },
     });
     // The first screen says which build this is. Git answers in each build: Zig
@@ -62,7 +63,7 @@ pub fn build(b: *std.Build) void {
         .ios => {
             for ([_][]const u8{ "Foundation", "Metal", "QuartzCore", "CoreGraphics", "CoreText" }) |name| mod.linkFramework(name, .{});
             // The core has libpng in its archive.
-            if (target.result.abi == .simulator) mod.linkSystemLibrary("z", .{}) else mod.addObjectFile(zlibOfDevice(b, &target.result));
+            for ([_][]const u8{ "libz", "libc++", "libc++abi" }) |name| mod.addObjectFile(ofSdk(b, &target.result, name));
         },
         else => for ([_][]const u8{ "vulkan", "png16", "webp", "z" }) |name| mod.linkSystemLibrary(name, .{}),
     }
@@ -125,10 +126,11 @@ fn hereOf(b: *std.Build) []const u8 {
     return std.process.currentPathAlloc(b.graph.io, b.allocator) catch @panic("no current folder");
 }
 
-/// The zlib of a device, with the name of our program in it, as ztk does it with
-/// the other libraries.
-fn zlibOfDevice(b: *std.Build, t: *const std.Target) std.Build.LazyPath {
-    const sdk = std.zig.system.darwin.getSdk(b.allocator, b.graph.io, t) orelse @panic("an app for a phone needs the iOS SDK of Xcode");
-    const text = std.Io.Dir.cwd().readFileAlloc(b.graph.io, b.pathJoin(&.{ sdk, "usr/lib/libz.tbd" }), b.allocator, .limited(1 << 20)) catch @panic("the iOS SDK has no libz.tbd");
-    return b.addWriteFiles().add("libz.tbd", std.mem.replaceOwned(u8, b.allocator, text, "[ arm64e-ios,", "[ arm64-ios, arm64e-ios,") catch @panic("OOM"));
+/// A library of the SDK of iOS. Those of a device get the name of our program in
+/// them, as ztk does it with the other libraries.
+fn ofSdk(b: *std.Build, t: *const std.Target, name: []const u8) std.Build.LazyPath {
+    const file = b.fmt("{s}.tbd", .{name});
+    const sdk = std.zig.system.darwin.getSdk(b.allocator, b.graph.io, t) orelse @panic("an app for an iPhone needs the iOS SDK of Xcode");
+    const text = std.Io.Dir.cwd().readFileAlloc(b.graph.io, b.pathJoin(&.{ sdk, "usr/lib", file }), b.allocator, .limited(8 << 20)) catch @panic("the iOS SDK lacks a library");
+    return b.addWriteFiles().add(file, std.mem.replaceOwned(u8, b.allocator, text, "[ arm64e-ios,", "[ arm64-ios, arm64e-ios,") catch @panic("OOM"));
 }
