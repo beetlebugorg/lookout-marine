@@ -48,12 +48,16 @@ for f in "$libs"/usr/lib/aarch64-linux-gnu/*.a "$libs"/usr/lib/aarch64-linux-gnu
 done
 
 pi='-Dtarget=aarch64-linux-gnu.2.36 -Dcpu=cortex_a72'
-"$z16" build lib $pi -Doptimize=ReleaseFast --search-prefix "$libs/usr" --prefix "$top/zig-out/pi"
-# The app, and the small program that measures the chart. The app has no plugins
-# here yet: the wasm runtime is not built for this system.
+# The runtime of the plugins, once. It finds zig by its name.
+[ -f vendor/wamr-dist-linux-arm64/lib/libvmlib.a ] || PATH=$(dirname "$(command -v "$z16")"):$PATH bash scripts/build-wamr.sh linux-arm64
+"$z16" build lib $pi -Doptimize=ReleaseFast -Dplugins=true --search-prefix "$libs/usr" --prefix "$top/zig-out/pi"
+[ -f "$top/zig-out/pi/lib/libvmlib.a" ] || cp vendor/wamr-dist-linux-arm64/lib/libvmlib.a "$top/zig-out/pi/lib/"
+# The plugins are wasm, so they are the same on each system.
+"$z16" build plugins -Doptimize=ReleaseFast
+# The app with its plugins, and the small program that measures the chart.
 for part in ztk ztk/chart; do
   cd "$top/$part"
-  "$z17" build $pi -Doptimize=fast -Dplugins=false "-Dcore=$top/zig-out/pi/lib" --search-prefix "$libs/usr" --prefix "$top/zig-out/pi"
+  "$z17" build $pi -Doptimize=fast -Dplugins=true "-Dcore=$top/zig-out/pi/lib" --search-prefix "$libs/usr" --prefix "$top/zig-out/pi"
 done
 
 name=LookoutChart-$version-raspberry-pi
@@ -62,6 +66,7 @@ rm -rf "$out"
 mkdir -p "$out"
 cp "$top/zig-out/pi/bin/lookout" "$top/zig-out/pi/bin/lookout-chart" "$out/"
 cp -R "$top/zig-out/pi/bin/app" "$out/app"
+cp -R "$top/zig-out/pi/bin/plugins" "$out/plugins"
 # The debug data is three quarters of the program. The objcopy of Zig 0.17
 # cannot remove it, and the strip of macOS reads no Linux program.
 for strip in llvm-strip aarch64-linux-gnu-strip; do
