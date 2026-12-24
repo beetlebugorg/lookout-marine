@@ -96,7 +96,6 @@ pub const Noaa = struct {
                 .{ "chosen", .{ .int = h.recorded } },
             }) } };
         }
-        // Before `put`, which copies the arena.
         const list = try a.dupe(Data, &.{.{ .dict = try a.dupe(Data.Field, &.{
             .{ "catalog", .{ .int = s.have_catalog } },
             .{ "reading", .{ .int = @intFromBool(s.phase == .reading) } },
@@ -120,7 +119,7 @@ pub const Noaa = struct {
             .{ "outdated", .{ .int = x.api.outdated(n) } },
             .{ "waters", .{ .dict = waters } },
         }) }});
-        x.state.put(arena, list);
+        x.state.put(&arena, list);
     }
 
     // The core calls these two with its lock held, so they only leave a word for

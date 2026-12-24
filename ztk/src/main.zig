@@ -25,10 +25,10 @@ const surface = @import("surface.zig");
 const view = @import("view.zig");
 
 fn now(_: ?*anyopaque) i64 {
-    return std.Io.Clock.awake.now(ui.app.io).toMicroseconds();
+    return std.Io.Clock.awake.now(ui.app.io.?).toMicroseconds();
 }
 fn sleep(_: ?*anyopaque, micros: i64) void {
-    ui.app.io.sleep(.fromMicroseconds(micros), .awake) catch {};
+    ui.app.io.?.sleep(.fromMicroseconds(micros), .awake) catch {};
 }
 
 /// Where the scripts can connect to: NOAA, and this device for a test.
@@ -142,6 +142,7 @@ fn start(init: std.process.Init) !void {
         .noaa = .{ .api = &c.noaa, .folder = try downloads(init.environ_map, a), .state = .{ .gpa = gpa, .io = init.io } },
     };
     if (store) |s| ch.remembers = c.lookout_store_has(s, c.store_view, "zoom") != 0;
+    @import("areas/mariner.zig").recall(&ch);
     view.ch = &ch;
     view.screen = &screen;
     try view.register(ui.app);
