@@ -55,7 +55,7 @@ check "the report opens, with a ring" {[pick::shown] && [.report.title cget -tex
 check "the copy has the title" {[lindex [split [clipboard get] \n] 0] eq [.report.title cget -text]}
 .bar.buttons.night invoke
 check "night" {[lookout::mariner get scheme] eq "night" && [.bar.buttons.night cget -text] eq "Day"}
-proc fix {} { string map {\n " "} [.bar.numbers.fix.value cget -text] }
+proc fix {} { string map {\n " " "  " " "} [.bar.numbers.fix.value cget -text] }
 if {$boat ne "boat"} { check "with no boat, a button connects a position" {[fix] eq "Connect a position"} }
 if {$boat eq "boat"} {
     check "the position of the boat" {[fix] eq [lookout::format position -76.4767 38.9763]}

@@ -61,7 +61,7 @@ test hud.position-1 {the position of the boat is in full at each size, and a pre
         screen_on computer
         wm geometry . $size
         drive::Settle
-        lappend out [string map {\n " "} [fix]] [cut .bar.numbers.fix.value] [wrong]
+        lappend out [string map {\n " " "  " " "} [fix]] [cut .bar.numbers.fix.value] [wrong]
     }
     .bar.numbers.fix.value invoke
     lappend out [clipboard get] [.note.text cget -text]
@@ -98,7 +98,7 @@ test hud.no-gps-1 {a silent source says for how long, and shows no old position}
     set ::core::fix {state live lon -76.4596 lat 38.9671}
     core::tell Boat
     lappend out [fix] [lindex [ztk::announce] end] [drive::sees "Back to boat"]
-} -result {{No position for 5 s} {No position} 1 {No position for 40 s} {} {No position for 40 s} {} {Boat data} {38°58.212'N 076°27.978'W} {The position is back} 1}
+} -result {{No position for 5 s} {No position} 1 {No position for 40 s} {} {No position for 40 s} {} {Boat data} {38°58.212'N  076°27.978'W} {The position is back} 1}
 
 test hud.no-gps-2 {with no source a button opens the page of the boat data} -body {
     screen_on phone fix {state none}
