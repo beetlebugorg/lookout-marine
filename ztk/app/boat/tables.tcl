@@ -55,6 +55,8 @@ proc table::Ask {} {
     if {[page::at] ne "Table"} { Shut; return }
     set next [after 1000 table::Ask]
     if {$at eq ""} { ::lookout::table list -command [list table::Known $turn]; return }
+    # A new chart starts the plugins again, and they forget what is open.
+    ::lookout::table open {*}$at 1
     ::lookout::table rows {*}$at -sort $sort -down $down -command [list table::Got $turn]
 }
 
@@ -72,7 +74,6 @@ proc table::Known {mine status value args} {
     set at [list [dict get $t plugin] [dict get $t key]]
     set sort [dict get $t sort]
     set down [dict get $t down]
-    ::lookout::table open {*}$at 1
     Ask
 }
 
