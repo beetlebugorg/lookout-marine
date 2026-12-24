@@ -22,7 +22,7 @@ def line(body, start="$"):
     return f"{start}{body}*{k:02X}\r\n"
 
 
-def ais(lat, lon, sog, cog):
+def ais(lat, lon, sog, cog, mmsi=899000001):
     """A position report of a class A vessel (message 1)."""
     bits = ""
 
@@ -30,7 +30,7 @@ def ais(lat, lon, sog, cog):
         nonlocal bits
         bits += format(v & ((1 << n) - 1), f"0{n}b")
 
-    for v, n in [(1, 6), (0, 2), (367000001, 30), (0, 4), (128, 8), (int(sog * 10), 10), (1, 1),
+    for v, n in [(1, 6), (0, 2), (mmsi, 30), (0, 4), (128, 8), (int(sog * 10), 10), (1, 1),
                  (round(lon * 600000), 28), (round(lat * 600000), 27), (int(cog * 10), 12), (int(cog), 9),
                  (time.gmtime().tm_sec, 6), (0, 2), (0, 3), (0, 1), (0, 19)]:
         put(v, n)
@@ -81,15 +81,16 @@ def feed(c):
     time.sleep(60)
 
 
-server = socket.create_server(("127.0.0.1", 0))
-threading.Thread(target=take, args=(server,), daemon=True).start()
-# ZTK_HEADLESS= shows the window.
-env = dict({"ZTK_HEADLESS": "1"}, **os.environ, LOOKOUT_NMEA=f"127.0.0.1:{server.getsockname()[1]}")
-if not env["ZTK_HEADLESS"]:
-    del env["ZTK_HEADLESS"]
-# A home of its own: the app remembers a turned chart, and it must not change the
-# settings of the person who runs this.
-with tempfile.TemporaryDirectory() as home:
-    env.update(HOME=home, XDG_CONFIG_HOME=home + "/config", XDG_DATA_HOME=home + "/data", APPDATA=home)
-    code = subprocess.run(sys.argv[1:], env=env, timeout=60).returncode
-sys.exit(code)
+if __name__ == "__main__":
+    server = socket.create_server(("127.0.0.1", 0))
+    threading.Thread(target=take, args=(server,), daemon=True).start()
+    # ZTK_HEADLESS= shows the window.
+    env = dict({"ZTK_HEADLESS": "1"}, **os.environ, LOOKOUT_NMEA=f"127.0.0.1:{server.getsockname()[1]}")
+    if not env["ZTK_HEADLESS"]:
+        del env["ZTK_HEADLESS"]
+    # A home of its own: the app remembers a turned chart, and it must not change the
+    # settings of the person who runs this.
+    with tempfile.TemporaryDirectory() as home:
+        env.update(HOME=home, XDG_CONFIG_HOME=home + "/config", XDG_DATA_HOME=home + "/data", APPDATA=home)
+        code = subprocess.run(sys.argv[1:], env=env, timeout=60).returncode
+    sys.exit(code)

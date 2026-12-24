@@ -16,7 +16,7 @@ proc check {what condition} {
 }
 start::close
 table::open
-check "the vessel is on the list, and its alarm" {[string match {*367000001* Alarm} [lindex [rows] 0]]}
+check "the vessel is on the list, and its alarm" {[string match {*899000001* Alarm} [lindex [rows] 0]]}
 puts "   [lindex [rows] 0]"
 check "it has its speed and its distance" {[string match "*nm away, at 0*8.0 kn*" [lindex [rows] 0 1]]}
 # The chart flies to its first place, and the plugin draws the vessel.
@@ -27,7 +27,7 @@ check "the start is over, and the vessel is on the chart" {[apply {{} {
     set old $::view
     after 500 {set ::tick 1}; vwait ::tick
     set ::view [lookout::chart view]
-    lookout::pick symbol -id org.beetlebug.ais/t367000001 -command drawn
+    lookout::pick symbol -id org.beetlebug.ais/t899000001 -command drawn
     expr {$old eq $::view && $::drawn}
 }}]}
 set row [lindex $table::rows 0]
@@ -49,13 +49,13 @@ screen::Tap 5 [expr {[winfo height .chart] / 2}] mouse
 check "a click on open water closes it" {![pick::shown]}
 page::close
 table::open
-check "the list is back" {[string match {*367000001* Alarm} [lindex [rows] 0]]}
+check "the list is back" {[string match {*899000001* Alarm} [lindex [rows] 0]]}
 lookout::chart open {}
 # The chart thread works in order, so the new plugins answer what is asked after
 # the open. The old rows go here: the plugins can be back before the next ask.
 set table::rows {}
 table::Ask
-check "a new chart: the plugins start again, and the list fills" {[string match {*367000001*} [lindex $table::rows 0]]}
+check "a new chart: the plugins start again, and the list fills" {[string match {*899000001*} [lindex $table::rows 0]]}
 page::close
 table::Ask
 check "the page asks no more" {$table::at eq "" && $table::next eq ""}
