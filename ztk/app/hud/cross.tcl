@@ -8,13 +8,17 @@
 # It shows when a finger moved the chart, and goes when the chart follows the
 # boat again or when a mouse is in use. A mouse has its own place to read.
 #
-# The card says the position, and the distance and the true direction from the
-# boat. With no live position of the boat it says only the position: a distance
-# from an old place would look like a true one.
+# The position of the cross stands in the bar at the foot (hud/fix.tcl), with the
+# distance and the true direction from the boat. With no live position of the
+# boat it has only the position: a distance from an old place would look like a
+# true one. The card at the cross has only the name of the thing under it.
 #
-#   hud::named NAME ABOUT HOLD   the thing under the cross, above the position.
+#   hud::named NAME ABOUT HOLD   the thing under the cross, on the card.
 #                                With HOLD the cross stays for it
 #   hud::oncard X Y              1 when this point of the chart is on the card
+#
+#   hud::where                   {POSITION WAY}, or nothing with no cross. With
+#                                a new one comes the event <<HudCross>>
 #
 # Each time the chart stands still, it calls hud::names with {lon lat} and the
 # point X Y. It calls it with nothing when the cross goes (pick/aim.tcl).
@@ -37,6 +41,7 @@ namespace eval hud {
     variable hold 0
     # The place under the cross as {lon lat}, or nothing before the first answer
     variable at {}
+    variable where {}
     # 1 while a question for the place is on its way, 2 when the chart moved
     # after it
     variable asked 0
@@ -69,6 +74,7 @@ proc hud::Make {} {
     variable shown 0
     variable asked 0
     variable at {}
+    variable where {}
     # Four lines with a hole in the middle, so the place itself stays free. The
     # halo is below all of them.
     foreach {kind wide} {crosshalo 6 crossline 2} {
@@ -87,7 +93,7 @@ proc hud::Make {} {
     set card $chart.crosscard
     frame $card
     ztk::class $card add crosscard
-    foreach part {name about text} {
+    foreach part {name about} {
         label $card.$part -justify left -anchor w -wraplength 240
         ztk::class $card.$part add crosstext
     }
@@ -95,7 +101,6 @@ proc hud::Make {} {
     ztk::class $card.about add crossabout
     label $card.go -image icon-next
     ztk::class $card.go add crosstext
-    grid $card.text -row 2 -column 0 -sticky w -padx 14 -pady 7
     foreach f [list $card {*}[winfo children $card]] { chart::over $f }
     bind $chart <<ChartMoved>> {+hud::Hand %d}
     bind $chart <<ChartHover>> {+hud::Hand %d}
@@ -155,6 +160,7 @@ proc hud::Show {} {
     # The old position must not show when the cross comes back.
     set at {}
     named "" "" 0
+    Text
     Look
     Layout
     Ask
@@ -174,14 +180,13 @@ proc hud::named {name about holds} {
     set card $chart.crosscard
     if {$name eq [$card.name cget -text] && $about eq [$card.about cget -text]} return
     $card.name configure -text $name
+    Layout
     $card.about configure -text $about
     if {$name eq ""} { grid remove $card.name $card.about $card.go } else {
-        grid $card.name -row 0 -column 0 -sticky w -padx 14 -pady {8 0}
-        if {$about eq ""} { grid remove $card.about } else { grid $card.about -row 1 -column 0 -sticky w -padx 14 }
-        grid $card.go -row 0 -column 1 -rowspan 3 -padx {0 10}
+        grid $card.name -row 0 -column 0 -sticky w -padx {14 6} -pady [list 8 [expr {$about eq "" ? 8 : 0}]]
+        if {$about eq ""} { grid remove $card.about } else { grid $card.about -row 1 -column 0 -sticky w -padx {14 6} -pady {0 8} }
+        grid $card.go -row 0 -column 1 -rowspan 2 -padx {0 10}
     }
-    Text
-    grid configure $card.text -pady [list [expr {$name eq "" ? 7 : 2}] 8]
     ztk::accessible $card -role button -name [expr {$name eq "" ? "What is here" : "Open the report: $name"}]
 }
 
@@ -204,8 +209,8 @@ proc hud::Layout {} {
     foreach {f dx dy w h} $parts {
         if {$shown} { place $f -x [expr {$x + $dx}] -y [expr {$y + $dy}] -width $w -height $h } else { place forget $f }
     }
-    # No card before there is a position to say.
-    if {$shown && $at ne ""} { place $chart.crosscard -x $x -y [expr {$y + 40}] -anchor n } else { place forget $chart.crosscard }
+    # Over plain water there is no card.
+    if {$shown && [$chart.crosscard.name cget -text] ne ""} { place $chart.crosscard -x $x -y [expr {$y + 40}] -anchor n } else { place forget $chart.crosscard }
 }
 
 # The position comes from the core as an answer. One question is on its way at
@@ -243,17 +248,19 @@ proc hud::Text {} {
     variable chart
     variable at
     variable shown
-    if {!$shown || $at eq ""} return
-    set text [::lookout::format position {*}$at -short 1]
-    set boat [::lookout::boat position]
-    if {[dict get $boat state] eq "live"} {
-        lassign [Range [dict get $boat lon] [dict get $boat lat] {*}$at] meters degrees
-        # The card stays small: with a name it says only the way from the boat.
-        if {[$chart.crosscard.name cget -text] eq ""} { append text \n } else { set text "" }
-        append text "[Miles $meters] from the boat, [expr {round($degrees) % 360}]°"
+    variable where
+    set new {}
+    if {$shown && $at ne ""} {
+        set new [list [::lookout::format position {*}$at -short 1] ""]
+        set boat [::lookout::boat position]
+        if {[dict get $boat state] eq "live"} {
+            lassign [Range [dict get $boat lon] [dict get $boat lat] {*}$at] meters degrees
+            lset new 1 "[Miles $meters], [expr {round($degrees) % 360}]°"
+        }
     }
-    # A still number draws nothing.
-    if {[$chart.crosscard.text cget -text] ne $text} { $chart.crosscard.text configure -text $text }
+    if {$new eq $where} return
+    set where $new
+    event generate . <<HudCross>>
 }
 
 # The meters and the true direction at the start of the shortest way from the

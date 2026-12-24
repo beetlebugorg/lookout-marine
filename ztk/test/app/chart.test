@@ -303,8 +303,8 @@ test chart.wheel-zoom-1 {one step of the wheel zooms at the pointer} -setup {scr
 proc answer {status value} { set ask $::ask; set ::ask {}; {*}$ask $status $value; drive::Settle }
 proc cross {} {
     if {![winfo ismapped .chart.crossline1]} { return "" }
-    if {![winfo ismapped .chart.crosscard]} { return cross }
-    .chart.crosscard.text cget -text
+    if {$::hud::where eq ""} { return cross }
+    join [lsearch -all -inline -not -exact $::hud::where ""] \n
 }
 proc crossscreen {args} {
     screen {*}$args
@@ -319,7 +319,7 @@ test hud.cross-1 {no cross before a finger moved the chart} -setup crossscreen -
     set b [cross]
     answer ok $::place
     list $a $b [cross]
-} -result [list {} cross "38.97017 -76.46633\n0.50 nm from the boat, 338°"]
+} -result [list {} cross "38.97017 -76.46633\n0.50 nm, 338°"]
 test hud.cross-2 {it asks for the place in the middle of the free part} -setup crossscreen -body {
     fingermoves
     lindex [core::calls {chart place *}] 0

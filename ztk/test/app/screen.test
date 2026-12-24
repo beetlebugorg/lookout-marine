@@ -140,11 +140,26 @@ test hud.small-1 {the line at the foot has the numbers, and what is not known ta
         core::boat {*}$boat
         core::tell Boat
         at_rest
-        lappend out [list [hud::small] [lmap x {fix speed course depth} { winfo ismapped .bar.numbers.$x }] [expr {[winfo height .bar] <= 50}] [wrong]]
+        lappend out [list [hud::small] [lmap x {fix speed course depth} { winfo ismapped .bar.numbers.$x }] [expr {[winfo height .bar] <= 66}] [wrong]]
     }
     set out
-} -result {{numbers {0 1 1 1} 1 {}} {beside {1 0 0 1} 1 {}} {beside {1 0 0 1} 1 {}} {link {1 0 0 0} 1 {}} {both {1 1 1 1} 0 {}}}
+} -result {{both {1 1 1 1} 1 {}} {both {1 1 1 1} 1 {}} {both {1 1 1 1} 1 {}} {link {1 0 0 0} 1 {}} {both {1 1 1 1} 1 {}}}
 
+test hud.small-4 {the line at the foot says whose position it has, and a lost boat too} -body {
+    set out {}
+    foreach {fix follow} {{state live lon -76.4596 lat 38.9671} on {state live lon -76.4596 lat 38.9671} off {state lost} off {state none} off} {
+        screen_on phone follow $follow fix $fix
+        wm geometry . 360x640
+        at_rest
+        event generate .chart <<ChartMoved>> -data touch
+        drive::Settle
+        lappend out [list [.bar.numbers.fix.who cget -text] [.bar.numbers.fix.value cget -text] [.bar.numbers.fix.far cget -text] [.bar.numbers.fix.far cget -image] [lmap w {who value far} { expr {[winfo width .bar.numbers.fix.$w] < [winfo reqwidth .bar.numbers.fix.$w]} }] [expr {[winfo rootx .bar.numbers.fix] + [winfo reqwidth .bar.numbers.fix] <= 356}] [winfo ismapped .chart.crosscard] [wrong]]
+    }
+    join $out \n
+} -result {Boat {38°58.212'N  076°27.978'W} {} {} {0 0 0} 1 0 {}
+Cross {38°58.21'N  076°27.98'W} {0.36 nm, 301°} {} {0 0 0} 1 0 {}
+Cross {38°58.21'N  076°27.98'W} {Boat unknown} icon-clock {0 0 0} 1 0 {}
+Cross {38°58.21'N  076°27.98'W} {} {} {0 0 0} 1 0 {}}
 test hud.small-3 {an old number says its age in the line, and no button moves} -body {
     screen_on phone
     at_rest
@@ -166,7 +181,7 @@ test hud.small-2 {the line changes when the boat sends its first data} -body {
     core::tell Boat
     drive::Settle
     lappend out [hud::small] [winfo ismapped .bar.numbers.speed] [winfo ismapped .bar.numbers.fix] [wrong]
-} -result {link numbers 1 0 {}}
+} -result {link both 1 1 {}}
 
 proc covered {} {
     set area 0
@@ -208,7 +223,7 @@ test window.rest-2 {a press on the numbers or on the button shows the controls, 
     }
     # The press on the chart did nothing else.
     lappend out [pick::shown]
-} -result {{1 1 1 1} {} {0 0 0 1} {1 1 1 1} {} {0 0 0 1} {1 1 1 1} {} {0 0 0 1} 0}
+} -result {{1 1 1 1} {} {0 0 1 1} {1 1 1 1} {} {0 0 1 1} {1 1 1 1} {} {0 0 1 1} 0}
 
 test window.rest-3 {an open page puts the controls away, and Escape does too} -body {
     screen_on phone
