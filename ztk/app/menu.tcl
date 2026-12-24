@@ -12,9 +12,6 @@ namespace eval menu {
     # The marks of the entries that are on or off
     variable on
     array set on {}
-    # `tk touchscreen` does not know the screens of Linux.
-    variable finger 0
-    bind all <<TouchBegan>> {+set ::menu::finger 1}
 }
 
 proc menu::open {w {system ""}} {
@@ -26,9 +23,8 @@ proc menu::open {w {system ""}} {
 }
 
 proc menu::new {m} {
-    variable finger
     ::menu $m -tearoff 0
-    if {$finger} { ztk::class $m add finger }
+    if {$::app::finger} { ztk::class $m add finger }
     return $m
 }
 
@@ -71,8 +67,7 @@ proc menu::Items {m ids} {
 
 # A narrow window has no room for the keys, and a touch screen has mostly none.
 proc menu::Rest {id} {
-    variable finger
-    set key [expr {$finger && !$::screen::wide ? "" : [commands::label $id]}]
+    set key [expr {$::app::finger && !$::screen::wide ? "" : [commands::label $id]}]
     list -accelerator $key -command [list commands::run $id] -state [expr {[commands::can $id] ? "normal" : "disabled"}]
 }
 
