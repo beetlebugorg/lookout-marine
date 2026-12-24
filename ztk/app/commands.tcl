@@ -3,7 +3,8 @@
 #   commands::define ID TEXT KEY COMMAND ?chart? ?field?
 #        KEY is such as "Shift+O". Ctrl is part of it, and on a Mac it is
 #        Command. "" is no key, and F11 has no Ctrl.
-#        With `chart` the command does nothing before a chart is open. With
+#        With `chart` the command does nothing before a chart is open, and with
+#        `picture` nothing where no picture is. With
 #        `field` the key also works while a person types in a field. Each other
 #        key belongs to the field then.
 #   commands::run ID
@@ -25,7 +26,10 @@ proc commands::text {id} { variable all; lindex [dict get $all $id] 0 }
 proc commands::key {id} { variable all; lindex [dict get $all $id] 1 }
 proc commands::Has {id flag} { variable all; expr {$flag in [lindex [dict get $all $id] 3]} }
 
-proc commands::can {id} { expr {![Has $id chart] || [lindex [::lookout::chart state] 0] eq "open"} }
+proc commands::can {id} {
+    if {[Has $id picture] && [hud::pictures] eq ""} { return 0 }
+    expr {![Has $id chart] || [lindex [::lookout::chart state] 0] eq "open"}
+}
 proc commands::run {id} {
     variable all
     if {[can $id]} { uplevel #0 [lindex [dict get $all $id] 2] }
@@ -79,6 +83,9 @@ commands::define scheme "Next colors" L commands::Scheme
 commands::define text "Text on the chart" T commands::Text chart
 commands::define soundings "Depth numbers" Shift+S commands::Soundings chart
 commands::define other "Everything on the chart" D commands::Other chart
+commands::define picture "Next picture under the chart" I hud::NextPicture chart
+commands::define alone "Only the picture" Shift+H hud::Alone picture
+commands::define pictures "Add a picture…" Shift+I chart::choose
 commands::define folder "Add a folder with charts…" O chart::folder
 commands::define file "Add a file…" Shift+O chart::choose
 commands::define charts Charts "" {page::open Charts}

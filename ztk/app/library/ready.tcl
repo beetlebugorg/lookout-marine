@@ -116,7 +116,7 @@ proc ready::Read {} {
                 set late 1
                 if {$state eq "done" && $had ne ""} { set ::ready::turned 1 }
             } else {
-                All $new
+                if {$new eq "" && [Only [dict get $p path]]} { Pictures 1 } else { All $new }
                 page::refresh
                 return
             }
@@ -135,7 +135,11 @@ proc ready::Read {} {
             All
             # The core goes to the last place by itself.
             if {[::lookout::chart remembered]} { set ::chart::fitting 0 }
-        } else { start::charts }
+        } else {
+            set opening 0
+            start::charts
+            Pictures
+        }
     } elseif {$::ready::turned} {
         set ::ready::turned 0
         chart::Reload
@@ -150,6 +154,22 @@ proc ready::All {{new {}}} {
     if {$charts eq "" && $::chart::loose eq ""} return
     start::charts
     chart::Show [list {*}$::chart::loose {*}$charts] $new
+}
+
+# 1 when the set at PATH has pictures and no charts
+proc ready::Only {path} {
+    foreach s [::lookout::library list] { if {[dict get $s path] eq $path} { return [expr {[dict get $s pictures] && ![dict get $s charts]}] } }
+    return 0
+}
+
+# A picture lies under the chart that is open, and the place stays. With no
+# chart at all the pictures say where to look, for a NEW one or at a first start.
+proc ready::Pictures {{new 0}} {
+    set all 0
+    foreach s [::lookout::library list] { if {[dict get $s on]} { incr all [dict get $s pictures] } }
+    if {!$all || [::lookout::library charts] ne "" || $::chart::loose ne ""} return
+    start::charts
+    if {$new || ![::lookout::chart remembered]} { ::lookout::chart fit }
 }
 
 proc ready::Show {p} {

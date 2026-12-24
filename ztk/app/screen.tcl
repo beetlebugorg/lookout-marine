@@ -39,6 +39,7 @@ proc screen::open {} {
     frame .scale
     ztk::class .scale add card small
     hud::scale .scale
+    hud::picture .picture screen::layout
     frame .bar
     ztk::class .bar add card
     frame .bar.numbers
@@ -207,7 +208,7 @@ proc screen::Place {} {
 
     # On a narrow window a report takes the place of these.
     set sheet [expr {!$wide && [pick::shown]}]
-    if {$sheet} { foreach p {.zoom .scale .follow} { place forget $p } } else {
+    if {$sheet} { foreach p {.zoom .scale .picture .follow} { place forget $p } } else {
         place .zoom -x $x1 -y $right -anchor se
         set next [expr {$right - [winfo reqheight .zoom] - $gap}]
         switch $::hud::form {
@@ -223,6 +224,7 @@ proc screen::Place {} {
         }
         # Before the first chart there is no scale, and no empty box for it.
         if {[.scale.number cget -text] ne ""} { place .scale -x $x0 -y $left -anchor sw } else { place forget .scale }
+        Picture $x0 $x1 $left $above $side
     }
     # From the top: the alarms, the messages, and the work on a new chart. What
     # finds no room there waits, and the alarm goes before all others. A narrow
@@ -243,7 +245,7 @@ proc screen::Place {} {
     set limit $above
     Credit $x0 $x1 $left
     if {!$wide || $h < 480} {
-        foreach part {.zoom .scale .follow .credit} {
+        foreach part {.zoom .scale .picture .follow .credit} {
             if {[winfo manager $part] eq ""} continue
             set y [expr {[dict get [place info $part] -y] - [winfo reqheight $part]}]
             if {$y < $top} { place forget $part } else { set limit [expr {min($limit, $y)}] }
@@ -290,6 +292,22 @@ proc screen::Place {} {
     if {[winfo exists .start]} { place .start -x $center -y [expr {($y0 + $y1) * .45}] -anchor center -width 310 }
 }
 
+# The label of the picture under the chart. With the scale above the bar, it is in
+# the line of the scale, at its right. A long name goes above the scale, and so does
+# each one with the scale beside the bar.
+proc screen::Picture {x0 x1 low above side} {
+    variable gap
+    if {[.picture cget -text] eq ""} { place forget .picture; return }
+    set need [winfo reqwidth .picture]
+    if {[winfo manager .scale] ne ""} {
+        set high [winfo reqheight .scale]
+        set x [expr {$x0 + [winfo reqwidth .scale] + $gap}]
+        if {$low <= $above && $x + $need + $gap <= $x1 - [winfo reqwidth .zoom]} { place .picture -x $x -y $low -anchor sw -height $high; return }
+        incr low [expr {-$high - $gap}]
+    }
+    place .picture -x $x0 -y [expr {$side >= $need ? $low : min($low, $above)}] -anchor sw -height {}
+}
+
 # The credit of an online chart: above the scale, or above LOW with no scale.
 proc screen::Credit {x0 x1 low} {
     variable gap
@@ -298,6 +316,7 @@ proc screen::Credit {x0 x1 low} {
     if {[winfo manager .scale] ne ""} { incr low [expr {-[winfo reqheight .scale] - $gap}] }
     # On a wide window the scale is beside the numbers, and this is wider.
     if {$wide && [winfo manager .bar] ne ""} { set low [expr {min($low, [dict get [place info .bar] -y] - [winfo reqheight .bar] - $gap)}] }
+    if {[winfo manager .picture] ne "" && [dict get [place info .picture] -x] == $x0} { set low [expr {min($low, [dict get [place info .picture] -y] - [winfo reqheight .picture] - $gap)}] }
     # The buttons at the right stay free.
     .credit configure -wraplength [expr {max(120, min(360, $x1 - $x0 - $::hud::size - 2 * $gap))}]
     place .credit -x $x0 -y $low -anchor sw
@@ -321,12 +340,12 @@ proc screen::Page {x0 y0 x1 y1 w h above under} {
         set low [expr {$above - $under >= 420 ? $above : $y1}]
         set width [expr {min($x1 - $x0, [lindex $::page::trail 0 0] eq "Settings" ? 680 : 480)}]
         page::Place $x0 $under $width [expr {$low - $under}] 1
-        foreach part {.scale .follow} { if {[winfo manager $part] ne "" && [dict get [place info $part] -anchor] eq "sw"} { place forget $part } }
+        foreach part {.scale .picture .follow} { if {[winfo manager $part] ne "" && [dict get [place info $part] -anchor] eq "sw"} { place forget $part } }
     } else {
         # A part of the chart shows above it.
         set top [expr {max($under, $y0 + 40)}]
         page::Place 0 $top $w [expr {$h - $top}] 0
-        foreach part {.compass .zoom .scale .follow} { place forget $part }
+        foreach part {.compass .zoom .scale .picture .follow} { place forget $part }
     }
     # The lowest part leaves room for the bar of a phone.
     set low [expr {$wide ? 8 : $h - $y1}]
