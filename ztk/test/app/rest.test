@@ -23,7 +23,7 @@ proc still {device args} {
 proc box {w} { list [winfo rootx $w] [winfo rooty $w] [expr {[winfo rootx $w] + [winfo width $w]}] [expr {[winfo rooty $w] + [winfo height $w]}] }
 proc later {seconds} { incr ::now [expr {$seconds * 1000}]; rest::Step; after cancel $::rest::timer; drive::Settle }
 proc there {} { lmap w {.menu .zoom .compass .follow .scale .bar .bar.buttons .bar.numbers.fix .note .alert} { if {![winfo exists $w] || ![winfo ismapped $w]} continue; set w } }
-proc done {} { rest::watch 0; after cancel $::rest::timer; destroy .rest; unset -nocomplain ::demo::own; drive::device phone }
+proc done {} { rest::watch 0; after cancel $::rest::timer; destroy .rest; unset -nocomplain ::demo::own ::demo::playing ::demo::still; drive::device phone }
 set boat {200 300}
 set objects {{title "Fl G 4s" subtitle Light rows {} notes {} empty "" footnote ""}}
 
@@ -202,6 +202,36 @@ test rest.touch-2 {the finger of the demo is no person} -body {
     set out [rest::state]
     set ::demo::own 0
     event generate .chart <<ChartTouch>> -data touch
+    lappend out [rest::state]
+} -cleanup done -result {rest chart}
+
+test rest.demo-1 {a demo comes to rest by the clock alone, while its finger is still, and with its boat off the screen} -body {
+    still phone follow off
+    dict set ::core::pins rest {-900 300}
+    namespace eval ::demo { variable playing 1 own 1 still 0 }
+    pick::ask 100 200
+    drive::Settle
+    later 185
+    set out [rest::state]
+    set ::demo::still 1
+    later 5
+    lappend out [rest::state] [pick::shown] [there]
+    later 5
+    lappend out [rest::state]
+    set ::demo::own 0
+    set ::demo::playing 0
+    event generate .chart <<ChartTouch>> -data touch
+    lappend out [rest::state]
+} -cleanup done -result {chart rest 0 {.scale .bar} rest chart}
+
+test rest.demo-2 {an alarm wakes a demo too} -body {
+    still phone
+    namespace eval ::demo { variable playing 1 own 0 still 1 }
+    later 185
+    set out [rest::state]
+    set ::core::alerts {{id 1 plugin org.beetlebug.ais severity alarm title "899000001 passes at 0.1 NM" body "" acknowledged 0 raised 0}}
+    event generate . <<LookoutAlerts>>
+    drive::Settle
     lappend out [rest::state]
 } -cleanup done -result {rest chart}
 
