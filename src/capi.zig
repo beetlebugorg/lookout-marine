@@ -204,6 +204,12 @@ export fn lookout_fit_chart(h: ?*lookout, out: *lookout_view) void {
     defer l.apiUnlock();
     owned.fill(lookout_view, out, fromView(l.fitChart()));
 }
+/// All open charts in one view.
+export fn lookout_fit_all(h: ?*lookout, out: *lookout_view) void {
+    const l = locked(h);
+    defer l.apiUnlock();
+    owned.fill(lookout_view, out, fromView(l.fitAll()));
+}
 /// The view to open with when the host has NOTHING saved: the library framed,
 /// pulled back to an overview zoom. Pair with lookout_set_view; a host that has
 /// a saved pose should restore that instead.
@@ -216,6 +222,16 @@ export fn lookout_set_view(h: ?*lookout, v: *const lookout_view) void {
     const l = locked(h);
     defer l.apiUnlock();
     l.setView(toView(v.*));
+}
+/// Glide from the view `from` to the one that is set now, in `seconds`. Call it
+/// after lookout_set_view, lookout_follow_set, lookout_course_up_set, or
+/// lookout_reset_rotation, with the view of before. A view far away starts near
+/// its end. A pan, a zoom, a turn, or a fling with 0,0 ends it where it is. With
+/// 0 seconds the new view stays as it is.
+export fn lookout_glide_from(h: ?*lookout, from: *const lookout_view, seconds: f64) void {
+    const l = locked(h);
+    defer l.apiUnlock();
+    l.glideFrom(toView(from.*), seconds);
 }
 export fn lookout_get_view(h: ?*lookout, out: *lookout_view) void {
     const l = locked(h);

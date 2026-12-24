@@ -335,6 +335,8 @@ const Core = struct {
     closed: u32 = 0,
     zoom_at: [2]f32 = .{ 0, 0 },
     eased: bool = false,
+    glided: c.View = .{},
+    glide: f64 = 0,
     paths: usize = 0,
     charts: u32 = 0,
     wake: ?c.WakeFn = null,
@@ -389,8 +391,10 @@ const Core = struct {
         .frame_kick = kick,
         .get_view = getView,
         .set_view = setView,
+        .glide_from = glideFrom,
         .default_view = defaultView,
         .fit_chart = fitChart,
+        .fit_all = fitAll,
         .scale_denominator = scale,
         .overscale = one,
         .withdrawn = isWithdrawn,
@@ -919,10 +923,17 @@ const Core = struct {
     fn setView(h: *c.Handle, v: *const c.View) callconv(.c) void {
         of(h).view = v.*;
     }
+    fn glideFrom(h: *c.Handle, from: *const c.View, seconds: f64) callconv(.c) void {
+        of(h).glided = from.*;
+        of(h).glide = seconds;
+    }
     fn defaultView(_: *c.Handle, v: *c.View) callconv(.c) void {
         v.* = .{ .lon = -76, .lat = 39, .zoom = 10 };
     }
     fn fitChart(_: *c.Handle, v: *c.View) callconv(.c) void {
+        v.* = .{ .lon = 4, .lat = 5, .zoom = 6 };
+    }
+    fn fitAll(_: *c.Handle, v: *c.View) callconv(.c) void {
         v.* = .{ .lon = 1, .lat = 2, .zoom = 3 };
     }
     fn scale(h: *c.Handle) callconv(.c) f64 {
@@ -1229,6 +1240,8 @@ test "the state is the one after the last frame, and an action changes it later"
     try r.until("list [lindex [lookout::chart view] 3] [lookout::chart courseup]", "90.0 on");
     try r.expect("lookout::chart northup; lookout::chart fit", "");
     try r.until("lookout::chart view", "1.0 2.0 3.0 0.0");
+    try r.expect("lookout::chart fit -detail 1", "");
+    try r.until("lookout::chart view", "4.0 5.0 6.0 0.0");
 }
 
 test "go takes the chart away from the boat, and a scale is right at the new latitude" {
@@ -1243,6 +1256,26 @@ test "go takes the chart away from the boat, and a scale is right at the new lat
     try r.expect("lreplace [lookout::chart view] 2 2", "10.0 60.0 5.0");
     _ = try r.it.eval("lookout::chart go 1 2 -zoom 7");
     try r.until("lookout::chart view", "1.0 2.0 7.0 5.0");
+}
+
+test "a move glides from the view of before, and with no time for it each move is a jump" {
+    var r: Rig = undefined;
+    try rig(&r);
+    defer r.deinit();
+    _ = try r.it.eval("lookout::chart go 1 2 -zoom 7");
+    try r.until("lookout::chart view", "1.0 2.0 7.0 0.0");
+    try testing.expectEqual(0, r.core.glide);
+    _ = try r.it.eval("lookout::chart glide 0.4; lookout::chart go 10 60 -scale 25000");
+    try r.until("lindex [lookout::chart view] 0", "10.0");
+    try testing.expectEqual(0.4, r.core.glide);
+    try testing.expectEqual(c.View{ .lon = 1, .lat = 2, .zoom = 7 }, r.core.glided);
+    _ = try r.it.eval("lookout::chart fit -ease 0; lookout::chart follow 1");
+    try r.until("lookout::chart follow", "waiting");
+    try testing.expectEqual(1, r.core.glided.lon);
+    _ = try r.it.eval("lookout::chart glide 0; lookout::chart go 5 5; lookout::chart zoom 1");
+    try r.until("lookout::chart view", "5.0 5.0 4.0 0.0");
+    try testing.expectEqual(1, r.core.glided.lon);
+    try testing.expect(!r.core.eased);
 }
 
 test "a slow frame does not hold the main thread, and the moves that wait become one" {

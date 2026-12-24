@@ -13,6 +13,7 @@
 const std = @import("std");
 const ztcl = @import("ztcl");
 const chart = @import("../chart.zig");
+const core = @import("../c.zig");
 const command = @import("../command.zig");
 const state = @import("../state.zig");
 const Call = command.Call;
@@ -36,6 +37,7 @@ pub const run = command.area("chart", .{
     .northup = northup,
     .go = go,
     .fit = fit,
+    .glide = glide,
     .place = place,
     .pin = pin,
     .unpin = unpin,
@@ -150,21 +152,32 @@ fn northup(c: Call) Result {
     return .empty;
 }
 
-const Go = struct { at: [2]f64, zoom: ?f64, scale: ?f64, rotation: ?f64 };
+const Go = struct { at: [2]f64, zoom: ?f64, scale: ?f64, rotation: ?f64, ease: bool };
 
 fn go(c: Call) Result {
-    try c.count(2, null, "lon lat ?-zoom z? ?-scale n? ?-rotation degrees?");
+    try c.count(2, null, "lon lat ?-zoom z? ?-scale n? ?-rotation degrees? ?-ease bool?");
     const at = try c.place(0);
-    const o = try c.options(2, struct { zoom: ?f64 = null, scale: ?f64 = null, rotation: ?f64 = null });
+    const o = try c.options(2, struct { zoom: ?f64 = null, scale: ?f64 = null, rotation: ?f64 = null, ease: bool = true });
     if (o.zoom != null and o.scale != null) return c.fail("OPTION", "-zoom and -scale do not go together", .{});
     if (o.scale) |n| if (n <= 0) return c.fail("NUMBER", "expected a scale above 0 but got \"{d}\"", .{n});
-    try ch().act(goJob, Go{ .at = at, .zoom = o.zoom, .scale = o.scale, .rotation = o.rotation });
+    try ch().act(goJob, Go{ .at = at, .zoom = o.zoom, .scale = o.scale, .rotation = o.rotation, .ease = o.ease });
     return .empty;
 }
 
+/// All open charts, or with `detail` the one with the most detail
+const Fit = struct { detail: bool = false, ease: bool = true };
+
 fn fit(c: Call) Result {
-    try c.count(0, 0, "");
-    try ch().act(fitJob, {});
+    try c.count(0, null, "?-detail bool? ?-ease bool?");
+    try ch().act(fitJob, try c.options(0, Fit));
+    return .empty;
+}
+
+/// How long the chart glides to a new view, in seconds. With 0 each move is
+/// there at once, a zoom too.
+fn glide(c: Call) Result {
+    try c.count(1, 1, "seconds");
+    try ch().act(glideJob, try c.number(0));
     return .empty;
 }
 
@@ -269,12 +282,40 @@ fn pins(c: Call) Result {
 
 // ---- Jobs, on the chart thread -------------------------------------------------
 
+/// The view before a move, and the glide from there after it.
+const Before = struct {
+    x: *Chart,
+    h: *core.Handle,
+    v: core.View = .{},
+
+    fn at(x: *Chart, h: *core.Handle) Before {
+        var b: Before = .{ .x = x, .h = h };
+        x.api.get_view(h, &b.v);
+        return b;
+    }
+
+    fn glideOn(b: Before) void {
+        const seconds = b.x.glide orelse return;
+        if (seconds > 0) b.x.api.glide_from(b.h, &b.v, seconds);
+    }
+};
+
+fn glideJob(x: *Chart, seconds: f64) void {
+    x.glide = seconds;
+}
+
 fn followJob(x: *Chart, on: bool) void {
-    if (x.h) |h| x.api.follow_set(h, @intFromBool(on));
+    const h = x.h orelse return;
+    const old = Before.at(x, h);
+    x.api.follow_set(h, @intFromBool(on));
+    if (on) old.glideOn();
 }
 
 fn courseupJob(x: *Chart, on: bool) void {
-    if (x.h) |h| x.api.course_up_set(h, @intFromBool(on));
+    const h = x.h orelse return;
+    const old = Before.at(x, h);
+    x.api.course_up_set(h, @intFromBool(on));
+    if (on) old.glideOn();
 }
 
 fn flingJob(x: *Chart, v: [2]f64) void {
@@ -284,7 +325,7 @@ fn flingJob(x: *Chart, v: [2]f64) void {
 fn zoomJob(x: *Chart, z: Zoom) void {
     const h = x.h orelse return;
     const at = z.at orelse [2]f64{ @as(f64, @floatFromInt(x.size.w)) / 2, @as(f64, @floatFromInt(x.size.h)) / 2 };
-    const f = if (z.ease) x.api.zoom_at_logical else x.api.zoom_about_logical;
+    const f = if (z.ease and (x.glide orelse 1) > 0) x.api.zoom_at_logical else x.api.zoom_about_logical;
     f(h, z.steps, @floatCast(at[0]), @floatCast(at[1]));
 }
 
@@ -293,15 +334,20 @@ fn rotateJob(x: *Chart, p: [4]f64) void {
 }
 
 fn northupJob(x: *Chart, _: void) void {
-    if (x.h) |h| x.api.reset_rotation(h);
+    const h = x.h orelse return;
+    const old = Before.at(x, h);
+    x.api.reset_rotation(h);
+    old.glideOn();
 }
 
 fn goJob(x: *Chart, g: Go) void {
     const h = x.h orelse return;
     const api = x.api;
+    const old = Before.at(x, h);
+    defer if (g.ease) old.glideOn();
     // With follow on, the next frame would take the chart back to the boat.
     api.follow_set(h, 0);
-    var v: @import("../c.zig").View = .{};
+    var v: core.View = .{};
     api.get_view(h, &v);
     v.lon = g.at[0];
     v.lat = g.at[1];
@@ -315,12 +361,14 @@ fn goJob(x: *Chart, g: Go) void {
     api.set_view(h, &v);
 }
 
-fn fitJob(x: *Chart, _: void) void {
+fn fitJob(x: *Chart, f: Fit) void {
     const h = x.h orelse return;
+    const old = Before.at(x, h);
     x.api.follow_set(h, 0);
-    var v: @import("../c.zig").View = .{};
-    x.api.fit_chart(h, &v);
+    var v: core.View = .{};
+    (if (f.detail) x.api.fit_chart else x.api.fit_all)(h, &v);
     x.api.set_view(h, &v);
+    if (f.ease) old.glideOn();
 }
 
 fn closeJob(x: *Chart, _: void) void {

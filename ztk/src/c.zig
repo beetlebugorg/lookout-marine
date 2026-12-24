@@ -271,8 +271,10 @@ pub const Api = struct {
     frame_kick: *const fn (*Handle) callconv(.c) void,
     get_view: *const fn (*Handle, *View) callconv(.c) void,
     set_view: *const fn (*Handle, *const View) callconv(.c) void,
+    glide_from: *const fn (*Handle, *const View, f64) callconv(.c) void,
     default_view: *const fn (*Handle, *View) callconv(.c) void,
     fit_chart: *const fn (*Handle, *View) callconv(.c) void,
+    fit_all: *const fn (*Handle, *View) callconv(.c) void,
     scale_denominator: *const fn (*Handle) callconv(.c) f64,
     overscale: *const fn (*Handle) callconv(.c) f64,
     withdrawn: *const fn (*Handle) callconv(.c) c_int,
@@ -408,8 +410,10 @@ pub const core: Api = .{
     .frame_kick = lookout_frame_kick,
     .get_view = lookout_get_view,
     .set_view = lookout_set_view,
+    .glide_from = lookout_glide_from,
     .default_view = lookout_default_view,
     .fit_chart = lookout_fit_chart,
+    .fit_all = lookout_fit_all,
     .scale_denominator = lookout_scale_denominator,
     .overscale = lookout_overscale,
     .withdrawn = lookout_withdrawn,
@@ -641,8 +645,10 @@ extern fn lookout_resize(h: *Handle, width: u32, height: u32) c_int;
 extern fn lookout_set_pixel_density(h: *Handle, density: f32) void;
 extern fn lookout_get_view(h: *Handle, out: *View) void;
 extern fn lookout_set_view(h: *Handle, v: *const View) void;
+extern fn lookout_glide_from(h: *Handle, from: *const View, seconds: f64) void;
 extern fn lookout_default_view(h: *Handle, out: *View) void;
 extern fn lookout_fit_chart(h: *Handle, out: *View) void;
+extern fn lookout_fit_all(h: *Handle, out: *View) void;
 extern fn lookout_scale_denominator(h: *Handle) f64;
 extern fn lookout_overscale(h: *Handle) f64;
 extern fn lookout_withdrawn(h: *Handle) c_int;

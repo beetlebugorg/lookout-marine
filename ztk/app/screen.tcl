@@ -65,6 +65,7 @@ proc screen::open {} {
     ztk::accessible .chart -name Chart
     place .chart -x 0 -y 0 -relwidth 1 -relheight 1
     chart::gestures .chart
+    motion::begin
 
     hud::compass .compass
     hud::zoom .zoom
@@ -129,6 +130,7 @@ proc screen::open {} {
     foreach {key step} {Down 1 Up -1} { bind . <Key-$key> [list screen::Key %W [list screen::Object $step]] }
     bind .chart <Configure> {+screen::layout}
     bind .chart <<ChartMoved>> {+screen::Moved}
+    bind .chart <<ChartTouch>> {+ripple::touch %x %y}
     bind . <<Insets>> {+screen::layout}
     bind . <FocusIn> {+if {[string match .page.* %W] || [string match .goto.* %W]} screen::layout}
     app::on . <<LookoutView>> screen::Follow
@@ -182,7 +184,7 @@ proc screen::Moved {} {
 proc screen::Tap {x y kind} {
     # A press beside an open page closes it, and does nothing else. On a large
     # window the page stands beside the chart, and the chart has its own work.
-    if {[winfo exists .page] && [beside] eq ""} { page::close; return }
+    if {[page::shown] && [beside] eq ""} { page::close; return }
     if {[rest]} return
     # The cross itself opens the report too, as a thumb does not reach the top.
     if {$::hud::shown && [aim::on $x $y]} { aim::open; return }
@@ -296,7 +298,7 @@ proc screen::Place {} {
     # finds no room there waits, and the alarm goes before all others. A narrow
     # window has them below the menu and the compass, so a message moves no
     # button from under a finger. An open page covers these two.
-    set covered [expr {!$wide && [winfo exists .page]}]
+    set covered [expr {!$wide && [page::shown]}]
     set first [expr {$wide || $covered ? $y0 : $y0 + $::hud::size + $gap}]
     set middle [expr {$x1 - $x0 - ($wide ? 2 * ($::hud::size + $gap) : 0)}]
     set alarms [list [expr {min(620, $middle)}] [expr {$h < 700 ? 1 : 2}]]
@@ -319,7 +321,7 @@ proc screen::Place {} {
     }
     if {$top > $first} { incr top $gap }
     set under $top
-    if {[winfo exists .note]} {
+    if {[motion::here .note]} {
         .note.text configure -wraplength [expr {max(80, min(440, $middle - 80))}]
         update idletasks
         set high [winfo reqheight .note]
@@ -344,17 +346,19 @@ proc screen::Place {} {
     }
     # The line with the words (hud/what.tcl): at the left of the compass, or on a wide window in the
     # middle. An alarm or a message goes before it, and so do a report and a page.
-    if {![hud::says] || $covered || [pick::shown] || [winfo exists .page]} { place forget .what } elseif {$wide} {
+    if {![hud::says] || $covered || [pick::shown] || [page::shown]} { place forget .what } elseif {$wide} {
         place .what -x $center -y $top -anchor n -width [expr {min(480, $middle)}] -height 40
     } else { place .what -x $x0 -y [expr {$y0 + ($::hud::size - 40) / 2}] -anchor nw -width [expr {$x1 - $x0 - $::hud::size - $gap}] -height 40 }
-    if {[winfo exists .page]} { Page $x0 $y0 $x1 $y1 $w $h $above $under }
+    if {[page::shown]} { Page $x0 $y0 $x1 $y1 $w $h $above $under }
     Report $x0 $x1 $above [expr {$wide ? $top : $top - $::hud::size - $gap}]
     hud::cross .chart -top [expr {$rest ? ($top > $first ? $top : $y0) : max($top, $y0 + $::hud::size)}] -bottom [expr {$h - $above - ($::hud::shown ? 43 : 0)}]
     # What covers the foot of the chart does not cover the credit.
     foreach part {.page .report} {
-        if {![winfo exists $part] || [winfo manager $part] eq ""} continue
+        if {![motion::here $part] || [winfo manager $part] eq ""} continue
         if {$wide && $part eq ".page"} { Credit [expr {$x0 + [winfo reqwidth $part]}] $x1 $above } elseif {!$wide} { Credit $x0 $x1 [Top $part] }
     }
+    # A lost position is there at once.
+    motion::shown [list .zoom .scale .picture .compass .note .credit {*}[expr {$::hud::known eq "lost" ? "" : ".follow"}]]
     if {[winfo exists .start]} { place .start -x $center -y [expr {($y0 + $y1) * .45}] -anchor center -width 310 }
 }
 
@@ -399,6 +403,7 @@ proc screen::Top {part} {
 # leaves enough height.
 proc screen::Page {x0 y0 x1 y1 w h above under} {
     variable wide
+    if {[motion::held]} return
     # The keyboard of a phone covers the foot of the window.
     set keys [dict get [insets] keyboard]
     if {$keys} { incr h -$keys; set y1 [expr {$h - 8}]; set above $y1 }
@@ -538,7 +543,7 @@ proc screen::Report {x0 x1 above first} {
     variable wide
     variable edge
     variable gap
-    if {![pick::shown]} return
+    if {![pick::shown] || [motion::held]} return
     set wrap [expr {($wide ? 370 : $x1 - $x0) - 80}]
     .report.title configure -wraplength $wrap
     .report.sub configure -wraplength [expr {$wrap + 40}]
@@ -553,6 +558,9 @@ proc screen::Report {x0 x1 above first} {
             if {$y > $low} { ::lookout::chart pan 0 [expr {max($low, 40) - $y}] }
             set ::pick::touched ""
         }
+        # It comes from behind the bar.
+        lower .report .bar
+        motion::in .report sheet
         Mark
         return
     }
@@ -568,7 +576,7 @@ proc screen::Report {x0 x1 above first} {
     set left [expr {$x - $space - $wide_}]
     # The menu at the left edge and the buttons at the right one stay free.
     if {[winfo exists .menu]} { incr x0 [expr {$::hud::size + $gap}] }
-    if {[winfo exists .page] && [set free [beside]] ne ""} { set x0 [expr {max($x0, $free)}] }
+    if {[page::shown] && [set free [beside]] ne ""} { set x0 [expr {max($x0, $free)}] }
     # The wide form stands beside the scale and "Back to boat", not on them.
     if {$aside} {
         foreach w {.scale .follow} {
@@ -583,6 +591,7 @@ proc screen::Report {x0 x1 above first} {
     set ::pick::touched ""
     set top [expr {max($first, min($y - 120, $above - $high))}]
     place .report -x [expr {round($left)}] -y [expr {round($top)}] -anchor nw -width $wide_ -height $high
+    motion::in .report lift
 }
 
 proc screen::Mark {} {
@@ -606,15 +615,16 @@ proc screen::Follow {} {
 
 proc screen::note {text {bad 0}} {
     # A bad message stays until a person closes it.
-    if {!$bad && [winfo exists .note] && [winfo manager .note.close] ne ""} return
+    if {!$bad && [motion::here .note] && [winfo manager .note.close] ne ""} return
     # What must stay on the screen is there again after each other message.
     if {$text eq ""} { set text [chart::Warning] }
-    if {$text eq ""} { destroy .note; return }
-    if {![winfo exists .note]} {
+    if {$text eq ""} { motion::out .note; return }
+    if {![motion::here .note]} {
+        motion::end .note
         frame .note
         ztk::class .note add card small
         label .note.text -justify left
-        button .note.close -image icon-close -width 40 -height 40 -command { destroy .note; screen::note "" }
+        button .note.close -image icon-close -width 40 -height 40 -command { motion::out .note; screen::note "" }
         ztk::accessible .note.close -name "Close the message"
         pack .note.text -side left -padx 16 -pady 12
     }

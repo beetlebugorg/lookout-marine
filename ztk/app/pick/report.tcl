@@ -38,7 +38,7 @@ namespace eval pick {
     }
 }
 
-proc pick::shown {} { variable card; winfo exists $card }
+proc pick::shown {} { variable card; motion::here $card }
 
 proc pick::ask {x y {only ""}} {
     variable turn
@@ -190,9 +190,9 @@ proc pick::Show {list lon lat} {
     variable symbol ""
     variable next
     after cancel $next
-    if {![winfo exists $card]} Make
+    if {![shown]} Make
     # The page would cover the card.
-    if {[winfo exists .page] && [screen::beside] eq ""} page::close
+    if {[page::shown] && [screen::beside] eq ""} page::close
     ::lookout::chart pin report $lon $lat
     Fill
     screen::layout
@@ -202,6 +202,7 @@ proc pick::Make {} {
     variable card
     variable form 0
     variable needs {}
+    motion::end $card
     frame $card
     ztk::class $card add card
     label $card.title -anchor w -justify left
@@ -240,6 +241,7 @@ proc pick::Make {} {
     grid $card.buttons -row 3 -column 0 -columnspan 3 -sticky ew -padx 20 -pady {10 16}
     grid columnconfigure $card.buttons {0 1} -weight 1
     grid propagate $card 0
+    motion::pull [list $card $card.title $card.sub] $card pick::close
 }
 
 # The bar is there only when the rows do not fit.
@@ -429,8 +431,9 @@ proc pick::close {} {
     variable next
     incr turn
     after cancel $next
-    if {![winfo exists $card]} return
-    destroy $card .mark
+    if {![shown]} return
+    motion::out $card
+    destroy .mark
     ::lookout::chart unpin report
     screen::layout
 }

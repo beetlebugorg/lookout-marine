@@ -124,9 +124,16 @@ int lookout_atlas_cache_ready(void);
 void lookout_set_cache_dir(const char *path);
 
 /* ---- view -------------------------------------------------------------- */
-void lookout_fit_chart(lookout *h, lookout_view *out); /* fit the whole cell */
+void lookout_fit_chart(lookout *h, lookout_view *out); /* fit the chart with the most detail */
+void lookout_fit_all(lookout *h, lookout_view *out); /* fit all open charts */
 void lookout_default_view(lookout *h, lookout_view *out); /* opening view, no saved pose */
 void lookout_set_view(lookout *h, const lookout_view *v);
+/* Glide from the view `from` to the one that is set now, in `seconds`. Call it
+ * after lookout_set_view, lookout_follow_set, lookout_course_up_set, or
+ * lookout_reset_rotation, with the view of before. A view far away starts near
+ * its end. A pan, a zoom, a turn, or a fling with 0,0 ends it where it is. With
+ * 0 seconds the new view stays as it is. */
+void lookout_glide_from(lookout *h, const lookout_view *from, double seconds);
 void lookout_get_view(lookout *h, lookout_view *out);
 int  lookout_resize(lookout *h, uint32_t width, uint32_t height); /* points */
 float lookout_pixel_density(lookout *h);                          /* HiDPI px/pt */

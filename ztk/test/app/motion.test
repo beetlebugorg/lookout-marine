@@ -1,0 +1,130 @@
+# Pages, reports, and small parts that come and go. `ztk test` shows the end of
+# each motion at once, so these tests see its steps and not its pictures.
+
+source [file join [file dirname [file normalize [info script]]] screen.tcl]
+
+# The motion is on from the open screen to the end of BODY.
+set less 1
+proc motion::less {} { return $::less }
+proc moving {device args} { screen_on $device {*}$args; set ::less 0 }
+proc rest {} { set ::less 1; motion::end .page; motion::end .report }
+# `after` does not wait in a test, so the time is here too. Each look at it takes 4
+# milliseconds.
+set now 0
+proc motion::Now {} { incr ::now 4 }
+proc wait {ms} { incr ::now $ms; after $ms {set ::waited 1}; vwait ::waited; update }
+proc ways {w} { lsort [lsearch -all -inline [ztk::class $w] m-*] }
+
+test motion.page-1 {a page comes up, is there for a press at once, and goes down with the chart free} -setup { moving phone } -body {
+    page::open Settings
+    update
+    set out [list [page::at] [ways .page]]
+    drive::click "Close"
+    lappend out [page::at] [winfo exists .page] [ways .page]
+    # The page is still on its way, and the press goes through it.
+    set b [lindex [bindtags .page.top.title] 0]
+    lappend out $b [winfo ismapped .zoom]
+    wait 300
+    lappend out [winfo exists .page]
+} -cleanup rest -match glob -result {Settings m-in {} 1 {m-low* m-out} LookoutChart * 0}
+
+test motion.page-2 {a second press in the middle opens the page again, and it stays} -setup { moving phone } -body {
+    page::open Charts
+    update
+    page::close
+    update
+    page::open Settings
+    wait 400
+    list [page::at] [winfo exists .page] [ways .page] [expr {[winfo y .page] + [winfo height .page]}] $::motion::going
+} -cleanup rest -result {Settings 1 m-in 844 {}}
+
+test motion.page-3 {the window turns while the page moves, and the page is in its place} -setup { moving phone } -body {
+    page::open Settings
+    update
+    wm geometry . 844x390
+    drive::Settle
+    wait 350
+    set out [list [ways .page]]
+    lassign [list [winfo x .page] [winfo y .page] [winfo height .page]] x y h
+    set ::less 1
+    page::close
+    page::open Settings
+    drive::Settle
+    lappend out [expr {[list $x $y $h] eq [list [winfo x .page] [winfo y .page] [winfo height .page]]}]
+} -cleanup { rest; drive::device phone } -result {m-in 1}
+
+test motion.page-4 {with less motion in the system each part is there and gone at once, and the chart jumps} -setup { screen_on phone } -body {
+    set ::less 0
+    motion::Setting
+    set ::less 1
+    motion::Setting
+    page::open Settings
+    drive::Settle
+    set out [list [ways .page]]
+    page::close
+    lappend out [winfo exists .page] [core::calls {chart glide *}]
+} -cleanup rest -match glob -result {{} 0 {*{chart glide 0.42} {chart glide 0}}}
+
+test motion.chart-1 {a finger on the chart stops it on its way to another place, and with less motion there is nothing to stop} -setup { moving phone; motion::Setting } -body {
+    core::calls
+    chart::Down 0 100 300
+    chart::Up 0 100 300
+    set out [llength [core::calls {chart fling 0 0}]]
+    set ::less 1
+    motion::Setting
+    chart::Down 0 200 400
+    chart::Up 0 200 400
+    lappend out [llength [core::calls {chart fling 0 0}]]
+} -cleanup rest -result {1 1}
+
+test motion.pull-1 {a finger pulls the page down: a long pull closes it, and a short one brings it back} -setup { moving phone; page::open Settings; wait 350 } -body {
+    set top [winfo y .page]
+    set out {}
+    foreach {way after} {40 400 260 300} {
+        set x [expr {[winfo rootx .page.top.title] + 10}]
+        set y [expr {[winfo rooty .page.top.title] + 10}]
+        event generate .page.top.title <Button-1> -x 10 -y 10 -rootx $x -rooty $y
+        foreach part {.5 1} { event generate .page.top.title <B1-Motion> -x 10 -y 10 -rootx $x -rooty [expr {round($y + $way * $part)}]; wait 120 }
+        lappend out [expr {[winfo y .page] - $top}]
+        event generate .page.top.title <ButtonRelease-1> -x 10 -y 10 -rootx $x -rooty [expr {$y + $way}]
+        wait $after
+        lappend out [page::at] [expr {[winfo exists .page] ? [winfo y .page] - $top : "gone"}]
+    }
+    set out
+} -cleanup rest -result {40 Settings 0 260 {} gone}
+
+test motion.pull-2 {the screen lays out its parts, and the page stays with the finger} -setup { moving phone; page::open Settings; wait 350 } -body {
+    set top [winfo y .page]
+    motion::Grip .page 100
+    motion::Pull .page 150
+    screen::layout
+    drive::Settle
+    set out [expr {[winfo y .page] - $top}]
+    # The system took the finger away, and it never lets go.
+    set ::motion::pulled 0
+    screen::layout
+    drive::Settle
+    lappend out [expr {[winfo y .page] - $top}]
+} -cleanup { set ::motion::grip {}; rest } -result {50 0}
+
+test motion.report-1 {the report comes from behind the bar, and a new one in the middle of its way out stays} -setup { moving phone objects {{title "Fl G 4s" subtitle Light rows {} notes {} empty "" footnote ""}} } -body {
+    pick::ask 200 300
+    update
+    set out [list [pick::shown] [ways .report]]
+    pick::close
+    lappend out [pick::shown] [winfo exists .report] [winfo exists .mark]
+    pick::ask 200 300
+    wait 350
+    lappend out [pick::shown] [ways .report] $::motion::going
+} -cleanup { pick::close; rest } -match glob -result {1 m-in 0 1 0 1 m-in {}}
+
+test motion.small-1 {the buttons fade in when they come back, but an alarm and a lost boat are there at once} -setup { moving phone; at_rest } -body {
+    screen::turn 1
+    drive::Settle
+    set out [list [ways .zoom]]
+    set ::core::fix {state lost lon -76 lat 38}
+    set ::core::alerts {{id 1 plugin ais severity alarm title "CPA 0.1 nm" body "" acknowledged 0 raised 0}}
+    core::tell Boat Alerts
+    drive::Settle
+    lappend out [ways .follow] [expr {[winfo exists .alert] ? [ways .alert] : "none"}]
+} -cleanup rest -result {{m-flat m-in} {} {}}
