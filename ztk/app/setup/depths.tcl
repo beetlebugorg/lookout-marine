@@ -173,16 +173,22 @@ proc depths::Use {} {
 # At a start: the depths of the file can be too small for the boat of the file,
 # such as after an older version that wrote them one after the other. Then the
 # deeper ones count, and the screen says so. Depths that a person chose stay.
+#
+# A person can change the unit on another page and keep the depths. Those of the
+# other unit are other whole numbers, and enough water too: too small is only what
+# is less than both.
 proc depths::Check {} {
     set boat [::lookout::mariner boat]
     if {$boat eq "" || [::lookout::mariner byhand]} return
     set plan [Plan $boat]
+    set feet [::lookout::mariner depthplan {*}$boat feet]
+    set meters [::lookout::mariner depthplan {*}$boat meters]
     set less 0
     set new {}
     foreach name {safety-depth shallow-contour safety-contour deep-contour} {
         set is [settings::get $name]
         set need [dict get $plan $name]
-        if {$is < $need - 1e-6} { set less 1 }
+        if {$is < min([dict get $feet $name], [dict get $meters $name]) - 1e-6} { set less 1 }
         lappend new $name [expr {max($is, $need)}]
     }
     if {!$less} return

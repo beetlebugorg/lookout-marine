@@ -2319,6 +2319,24 @@ test setup.depths-10 {depths that are too small for the boat get deeper at a sta
     set out
 } -result {{7.00 7.00 10.00 30.00} {The depths on the chart were too small for your boat. A draft of 5.5 m has the safety line at 10 m now.} {3.00 3.00 5.00 10.00} {} {8.00 7.00 20.00 30.00} {} {3.00 3.00 5.00 10.00} {}}
 
+test setup.depths-12 {the depths of the other unit are enough water, so a start after a change of the unit says nothing} -body {
+    screen_on phone
+    set out {}
+    foreach {from to} {feet meters meters feet} {
+        foreach draft {0.9 1.6764 1.8 2.5 4.1 5.5} {
+            set boat [list $draft 0.6]
+            set there [list depth-unit $to]
+            set plan [::lookout::mariner depthplan {*}$boat $from]
+            foreach name {safety-depth shallow-contour safety-contour deep-contour} { lappend there $name [dict get $plan $name] }
+            screen_on phone hull $boat mariner $there
+            set was [depths_of]
+            depths::Check
+            lappend out [expr {[depths_of] eq $was && ![winfo exists .note]}]
+        }
+    }
+    set out
+} -result {1 1 1 1 1 1 1 1 1 1 1 1}
+
 test setup.depths-4 {feet leave the boat as it is, and the depths are whole feet} -body {
     screen_on computer hull {1.8 0.6} mariner {safety-depth 3.0 shallow-contour 3.0 safety-contour 5.0 deep-contour 10.0}
     page::open Settings
