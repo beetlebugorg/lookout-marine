@@ -4,7 +4,8 @@
 #
 #   alarm::watch COMMAND         reads the alerts, and runs COMMAND when the
 #                                banner has another size
-#   alarm::place Y WIDTH ROWS    shows at most ROWS of them, and gives the height
+#   alarm::place X Y WIDTH ROWS  shows at most ROWS of them with the middle at X,
+#                                and gives the height
 #
 # An alarm sounds (alarm/sound.tcl). A warning and a notice do not.
 
@@ -64,7 +65,7 @@ proc alarm::Words {title body} {
 
 proc alarm::OK {id} { ::lookout::alert ack $id }
 
-proc alarm::place {y width rows} {
+proc alarm::place {x y width rows} {
     variable open
     variable shown
     if {$open eq ""} { destroy .alert; set shown ""; return 0 }
@@ -74,7 +75,7 @@ proc alarm::place {y width rows} {
     foreach row [winfo children .alert] {
         if {[winfo exists $row.title]} { foreach part {title body} { $row.$part configure -wraplength [expr {$width - 180}] } }
     }
-    ::place .alert -relx .5 -x 0 -y $y -anchor n -width $width
+    ::place .alert -x $x -y $y -anchor n -width $width
     if {[winfo exists .alert.more]} { .alert.more configure -wraplength [expr {$width - 66}] }
     raise .alert
     update idletasks
