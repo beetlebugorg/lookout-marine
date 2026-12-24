@@ -110,6 +110,7 @@ proc pick::Renew {old new} {
         incr n [expr {$beside ? 1 : 2}]
         if {$was ne $is} { lappend lines $n.[expr {$beside ? [string length [dict get $a label]] + 1 : 0}] $n.end $is }
     }
+    variable needs {}
     $card.title configure -text [dict get $new title]
     $card.rows configure -state normal
     foreach {from to text} $lines { $card.rows replace $from $to $text value }
@@ -191,6 +192,7 @@ proc pick::Show {list lon lat} {
 proc pick::Make {} {
     variable card
     variable form 0
+    variable needs {}
     frame $card
     ztk::class $card add card
     label $card.title -anchor w -justify left
@@ -239,6 +241,7 @@ proc pick::Scrolled {bar first last} {
 }
 
 proc pick::Fill {} {
+    variable needs {}
     variable card
     variable things
     variable index
@@ -288,11 +291,18 @@ proc pick::Beside {column value} {
 # The height that all of the report needs in the width W
 proc pick::need {w} {
     variable card
+    variable form
+    variable needs
+    # The chart asks at each step of a drag, and the answer changes only with
+    # the content, the form, and the width.
+    if {[dict exists $needs $form,$w]} { return [dict get $needs $form,$w] }
     # High enough for now, so each part has its place and its width. The count
     # does not have the space of 8 above the first line.
     place $card -width $w -height 420
     update idletasks
-    expr {420 - [winfo height $card.rows] + [$card.rows count -update -ypixels 1.0 end] + 8}
+    set high [expr {420 - [winfo height $card.rows] + [$card.rows count -update -ypixels 1.0 end] + 8}]
+    dict set needs $form,$w $high
+    return $high
 }
 
 # The buttons stand below the rows, or, with ASIDE, beside them. A low window

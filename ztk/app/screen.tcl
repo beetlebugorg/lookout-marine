@@ -42,6 +42,8 @@ proc screen::open {} {
     hud::picture .picture screen::layout
     frame .bar
     ztk::class .bar add card
+    # The form that the bar has now
+    variable form ""
     frame .bar.numbers
     ztk::class .bar.numbers add clear
     hud::numbers .bar.numbers
@@ -372,8 +374,14 @@ proc screen::Above {panel y h} {
 proc screen::Bar {free} {
     variable wide
     variable more
+    variable form
     set tight [expr {$free < 900}]
     set beside [expr {$free >= 1060}]
+    set small [expr {$wide ? "" : [hud::small]}]
+    # A drag of the chart with an open report lays out the screen at each step.
+    set is [list $wide $tight $beside $more $small [expr {"slim" in [ztk::class .]}]]
+    if {$is eq $form} return
+    set form $is
     set n .bar.numbers
     set b .bar.buttons
     set all {charts source night settings}
@@ -385,7 +393,7 @@ proc screen::Bar {free} {
     # The room of the widest number, so the next one stays in its place
     foreach x {speed course depth} {
         foreach size {wide slim} { ztk::class $n.$x.value [expr {$size in [ztk::class .] ? "add" : "remove"}] $size }
-        $n.$x.room configure -width [expr {!$wide ? 84 : $tight ? 98 : 112}]
+        $n.$x.room configure -width [expr {!$wide ? 84 : $tight ? 100 : 112}]
     }
     # Each text begins at the same margin of 16. The position is a button, and
     # its words begin 9 points further in than its edge.
@@ -396,6 +404,7 @@ proc screen::Bar {free} {
         grid $n.$x -row [expr {$beside ? 0 : 1}] -column $column -sticky w -padx [list [expr {$beside ? 0 : 9}] $gap]
         incr column
     }
+    hud::arrange $small
     # On a narrow window the numbers and the buttons are in equal columns.
     grid columnconfigure $n {0 1 2} -weight [expr {!$wide}] -uniform [expr {$wide ? "" : "number"}]
     set column 0
@@ -408,9 +417,9 @@ proc screen::Bar {free} {
         pack .bar.line -side left -fill y -pady 20
         pack $b -side left -padx 10
     } else {
-        pack $n -fill x -padx {7 0} -pady {2 10}
+        pack $n -fill x -padx {7 0} -pady [dict get {large {2 10} both {2 6} numbers {8 6} beside {8 6} link 0} $small]
         pack .bar.line -fill x -padx 16
-        pack $b -fill x -padx 4 -pady {6 8}
+        pack $b -fill x -padx 4 -pady {3 4}
     }
     update idletasks
 }

@@ -94,6 +94,7 @@ proc hud::Fix {} {
     Set $b -command $do
     if {[dict get [ztk::accessible $b] -name] ne $name} { ztk::accessible $b -name $name }
     if {$fixed eq $before} return
+    Arranged
     ztk::class $b [expr {$fixed eq "lost" ? "add" : "remove"}] lost
     ztk::class $b [expr {$fixed eq "none" ? "add" : "remove"}] connect
     # With an image and -compound none, the text would not show.
