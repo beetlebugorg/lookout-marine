@@ -54,11 +54,12 @@ jobs:
           cd ztk
           zig build --fetch=all || zig build --fetch=all
 
-      # mesa-vulkan-drivers has lavapipe, a Vulkan driver that needs no GPU.
+      # glslc makes the shaders of ztk. mesa-vulkan-drivers has lavapipe, a Vulkan
+      # driver that needs no GPU.
       - name: Install the libraries
         run: |
           sudo apt-get update
-          sudo apt-get install -y libvulkan-dev libpng-dev libwebp-dev mesa-vulkan-drivers
+          sudo apt-get install -y libvulkan-dev libpng-dev libwebp-dev glslc mesa-vulkan-drivers
 
       - name: Build WAMR for the plugins
         run: scripts/build-wamr.sh linux-x64
