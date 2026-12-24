@@ -20,6 +20,12 @@ set place [dict get [lindex $table::rows 0] at]
 [lindex [winfo children .page.view.rows] end].c invoke
 check "a press takes the chart to it" {[lindex [lookout::chart view] 0] ne "" && abs([lindex [lookout::chart view] 0] - [lindex $place 0]) < 0.001}
 page::close
+table::open
+check "the list is back" {[string match {*367000001* Alarm} [lindex [rows] 0]]}
+lookout::chart open {}
+check "a new chart: the plugins start again" {[rows] eq ""}
+check "the list fills again" {[string match {*367000001*} [lindex [rows] 0]]}
+page::close
 table::Ask
 check "the page asks no more" {$table::at eq "" && $table::next eq ""}
 exit

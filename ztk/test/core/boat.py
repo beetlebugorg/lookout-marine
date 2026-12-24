@@ -44,8 +44,13 @@ def position(v, wide):
     return f"{int(v):0{wide}d}{v % 1 * 60:07.4f}"
 
 
-def feed(server):
-    c, _ = server.accept()
+def take(server):
+    # A new chart starts the plugins again, so they connect again.
+    while True:
+        threading.Thread(target=feed, args=(server.accept()[0],), daemon=True).start()
+
+
+def feed(c):
     start = time.time()
     while time.time() - start < QUIET:
         t = time.gmtime()
@@ -59,7 +64,7 @@ def feed(server):
 
 
 server = socket.create_server(("127.0.0.1", 0))
-threading.Thread(target=feed, args=(server,), daemon=True).start()
+threading.Thread(target=take, args=(server,), daemon=True).start()
 # ZTK_HEADLESS= shows the window.
 env = dict({"ZTK_HEADLESS": "1"}, **os.environ, LOOKOUT_NMEA=f"127.0.0.1:{server.getsockname()[1]}")
 if not env["ZTK_HEADLESS"]:
