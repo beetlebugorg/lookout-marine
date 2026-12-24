@@ -782,3 +782,46 @@ test "a developer copy from LOOKOUT_PLUGINS overrides the bundled plugin of the 
     try must(std.mem.indexOf(u8, reg.items, "\"version\":\"9.9\"") != null, "and it is the one running");
     try must(rig.log.has("already loaded (developer copy wins); bundled copy skipped"), "the log says which copy won");
 }
+
+test "a grant that goes off for a plugin of the app stays off, and the folder of the app is not written" {
+    const alloc = std.testing.allocator;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try tmpPath(alloc, &tmp, "plugins");
+    defer alloc.free(root);
+    const app = try tmpPath(alloc, &tmp, "app");
+    defer alloc.free(app);
+    try tmp.dir.createDirPath(io, "app");
+    try tmp.dir.writeFile(io, .{ .sub_path = "app/" ++ downwind_id ++ ".manifest.json", .data = manifest_v1 });
+    try tmp.dir.writeFile(io, .{ .sub_path = "app/" ++ downwind_id ++ ".wasm", .data = windline_wasm });
+    const own = "plugins/" ++ downwind_id ++ ".grants.json";
+    const beside = "app/" ++ downwind_id ++ ".grants.json";
+    const no_draw = "{\"v\":1,\"granted\":[\"vessel.read\"]}";
+
+    // Each start is a new host, as after the app closed or another chart opened.
+    const Start = struct {
+        fn draws(a: std.mem.Allocator, r: []const u8, dir: []const u8, switch_to: ?bool) !bool {
+            var rig = try Rig.init(a, r);
+            defer rig.deinit();
+            rig.h.opts.grants_in_root = true;
+            try rig.h.loadDir(dir);
+            const p = rig.h.find(downwind_id) orelse return error.NotLoaded;
+            const had = p.caps.contains(.overlay_draw);
+            if (switch_to) |on| try rig.h.grantSet(downwind_id, "overlay.draw", on);
+            return had;
+        }
+    };
+    try must(try Start.draws(alloc, root, app, false), "all that the manifest asked for, at first");
+    try must(!try Start.draws(alloc, root, app, null), "the grant stays off");
+    try std.testing.expectError(error.FileNotFound, tmp.dir.access(io, beside, .{}));
+
+    // The file of an earlier version, beside the wasm, counts until the first switch.
+    try tmp.dir.deleteFile(io, own);
+    try tmp.dir.writeFile(io, .{ .sub_path = beside, .data = no_draw });
+    try must(!try Start.draws(alloc, root, app, true), "the older file is read");
+    try must(try Start.draws(alloc, root, app, null), "the own file of the person wins");
+
+    // A file that nobody can read grants nothing.
+    try tmp.dir.writeFile(io, .{ .sub_path = own, .data = "x" ** 5000 });
+    try must(!try Start.draws(alloc, root, app, null), "a file that is too long grants nothing");
+}

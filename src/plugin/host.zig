@@ -398,6 +398,11 @@ pub const Options = struct {
     /// (install.md's table). Tests point it at scratch; a platform with no
     /// path in the environment (Android) must set it.
     install_root: []const u8 = "",
+    /// The app sets it. The grants of a plugin that came with the app go to the
+    /// install root then, because the app's own folder is often read-only, and
+    /// more than one person can use it. Without it they stay beside the wasm,
+    /// so a test never reads or writes in the home of the person who runs it.
+    grants_in_root: bool = false,
 };
 
 /// Longest disable reason kept. It has to fit inside the JSON status line the
@@ -734,17 +739,25 @@ pub const Host = struct {
         defer self.alloc.free(raw);
 
         // The grants in force: what the manifest asked for, minus whatever the
-        // mariner switched off. The file lives beside the wasm — `grants.json`
-        // in an installed plugin's directory, `<id>.grants.json` in a flat one
-        // — and its absence means everything the manifest asked for.
+        // mariner switched off. `grantsPath` says where the file is. A plugin
+        // that came with the app can have an older one beside its wasm. No file
+        // means everything the manifest asked for.
         const grants = blk: {
-            var name_buf: [160]u8 = undefined;
-            const grants_name = if (stem.len > 0)
-                std.fmt.bufPrint(&name_buf, "{s}.grants.json", .{manifest.id}) catch break :blk manifest.caps
-            else
-                grants_file;
-            const text = dir.readFileAlloc(io, grants_name, self.alloc, .limited(max_grants_bytes)) catch
-                break :blk manifest.caps;
+            const grants_name = try self.grantsPath(origin, plugin_dir, manifest.id);
+            defer self.alloc.free(grants_name);
+            const text = self.readGrants(grants_name) catch |first| second: {
+                if (first == error.FileNotFound and origin == .bundled) {
+                    const beside = try besidePath(self.alloc, plugin_dir, manifest.id);
+                    defer self.alloc.free(beside);
+                    break :second self.readGrants(beside);
+                }
+                break :second first;
+            } catch |e| switch (e) {
+                error.FileNotFound => break :blk manifest.caps,
+                error.OutOfMemory => return e,
+                // Below, as a file that will not parse.
+                else => try self.alloc.dupe(u8, ""),
+            };
             defer self.alloc.free(text);
             const saved = parseGrants(self.alloc, text) orelse {
                 // A permissions file that will not parse grants NOTHING.
@@ -1604,21 +1617,36 @@ pub const Host = struct {
         self.br.push(index, broker.Kind.grants_changed, 0, json.items);
     }
 
-    /// Write the grants file beside the plugin's wasm, atomically. A set that
-    /// cannot be written (the app bundle is read-only) keeps the flip for
-    /// this run and says so.
+    /// Where the grants of a plugin are: `grants.json` in the directory of an
+    /// installed one, else `<id>.grants.json`, in the install root for a plugin
+    /// that came with the app and beside the wasm for a developer's copy.
+    fn grantsPath(self: *Host, origin: Origin, dir: []const u8, id: []const u8) ![]u8 {
+        if (origin == .installed) return std.fs.path.join(self.alloc, &.{ dir, grants_file });
+        if (origin == .bundled and self.opts.grants_in_root) {
+            if (self.installRoot()) |root| return besidePath(self.alloc, root, id) else |e| if (e == error.OutOfMemory) return e;
+        }
+        return besidePath(self.alloc, dir, id);
+    }
+
+    fn besidePath(alloc: std.mem.Allocator, dir: []const u8, id: []const u8) ![]u8 {
+        const name = try std.fmt.allocPrint(alloc, "{s}.grants.json", .{id});
+        defer alloc.free(name);
+        return std.fs.path.join(alloc, &.{ dir, name });
+    }
+
+    fn readGrants(self: *Host, path: []const u8) ![]u8 {
+        return std.Io.Dir.cwd().readFileAlloc(io, path, self.alloc, .limited(max_grants_bytes));
+    }
+
+    /// Write the grants file, atomically. A set that cannot be written keeps
+    /// the flip for this run and says so.
     fn persistGrants(self: *Host, id: []const u8, caps: broker.Caps) !void {
         const e = self.entryFor(id) orelse return Error.UnknownPlugin;
         if (e.dir.len == 0) return;
         var json: std.ArrayList(u8) = .empty;
         defer json.deinit(self.alloc);
         try writeGrantsJson(&json, self.alloc, caps);
-        const name = if (e.origin == .installed)
-            try self.alloc.dupe(u8, grants_file)
-        else
-            try std.fmt.allocPrint(self.alloc, "{s}.grants.json", .{id});
-        defer self.alloc.free(name);
-        const final = try std.fs.path.join(self.alloc, &.{ e.dir, name });
+        const final = try self.grantsPath(e.origin, e.dir, id);
         defer self.alloc.free(final);
         const tmp = try std.fmt.allocPrint(self.alloc, "{s}.tmp", .{final});
         defer self.alloc.free(tmp);

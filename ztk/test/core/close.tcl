@@ -18,7 +18,7 @@ proc got {status value} { set ::answer $value }
 proc ask {args} { unset -nocomplain ::answer; {*}$args -command got; while {![info exists ::answer]} { real 10 }; return $::answer }
 while {[lookout::chart state] ne "open"} { real 10 }
 set ship org.beetlebug.ownship
-# The core keeps this in a file beside the plugin, so it is no part of the new home.
+# The core keeps this in the folder of the plugins that a person installed.
 proc right {} {
     foreach p [ask lookout::plugin list] {
         if {[dict get $p id] eq $::ship} { foreach r [dict get $p rights] { if {[dict get $r id] eq "overlay.draw"} { return [dict get $r on] } } }
