@@ -50,6 +50,7 @@ if {$step eq "again"} {
         set i [lookout::mariner info $name]
         if {[dict get $i value] eq [dict get $i default]} { lappend wrong $name }
     }
+    #: test settings.live-2 {each setting is there after a new start}
     check "each setting is there after a new start" {$wrong eq ""}
     exit
 }
