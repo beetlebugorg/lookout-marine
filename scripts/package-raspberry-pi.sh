@@ -63,6 +63,7 @@ for strip in llvm-strip aarch64-linux-gnu-strip; do
   if command -v $strip > /dev/null; then $strip -g "$out/lookout-chart"; break; fi
 done
 cp "$top/ztk/chart/bench-pi.sh" "$out/bench.sh"
+cp "$top/ztk/chart/start-pi.sh" "$out/start.sh"
 [ -z "$chart" ] || cp "$chart" "$out/chart.pmtiles"
 tar -cJf "$top/$name.tar.xz" -C "$top/zig-out" "$name"
 echo "$top/$name.tar.xz"
