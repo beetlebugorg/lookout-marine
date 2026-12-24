@@ -36,6 +36,9 @@ pub const Library = struct {
     /// The sets that wait for `prepare`, the first one at work. The settings
     /// file has them too, so the next start goes on when this one ends early.
     queue: std.ArrayList(Order) = .empty,
+    /// The orders whose files are not there now, such as a stick that is not
+    /// in. They only wait in the settings file, for a start that finds them.
+    away: std.ArrayList(Order) = .empty,
     phase: Phase = .idle,
     /// The set was not on the list before.
     fresh: bool = false,
@@ -110,12 +113,13 @@ pub const Library = struct {
             const at = std.mem.findScalar(u8, item, ' ') orelse continue;
             const begins = std.fmt.parseInt(u8, item[0..at], 10) catch continue;
             const path = item[at + 1 ..];
-            if (begins >= begins_max or !disk.exists(l.io, path)) continue;
+            if (begins >= begins_max) continue;
             // The core goes on with the charts of NOAA by itself.
             if (l.find(s, path)) |set| if (set.managed != 0) continue;
             const own = try l.gpa.dupeSentinel(u8, path, 0);
             errdefer l.gpa.free(own);
-            try l.queue.append(l.gpa, .{ .path = own, .begins = begins, .again = true });
+            const list = if (disk.exists(l.io, own)) &l.queue else &l.away;
+            try list.append(l.gpa, .{ .path = own, .begins = begins, .again = true });
         }
         l.save();
     }
@@ -135,8 +139,18 @@ pub const Library = struct {
             if (i == 0 and l.stopped) continue;
             try out.append(a, try std.fmt.allocPrintSentinel(a, "{d} {s}", .{ o.begins, o.path }, 0));
         }
+        for (l.away.items) |o| try out.append(a, try std.fmt.allocPrintSentinel(a, "{d} {s}", .{ o.begins, o.path }, 0));
         l.api.set_list(store, orders_group, orders_key, out.items.ptr, out.items.len);
         l.api.flush(store);
+    }
+
+    /// Forgets the order of a file that is away, or of all of them.
+    fn forget(l: *Library, path: ?[]const u8) void {
+        var i = l.away.items.len;
+        while (i > 0) {
+            i -= 1;
+            if (path == null or std.mem.eql(u8, l.away.items[i].path, path.?)) l.gpa.free(l.away.orderedRemove(i).path);
+        }
     }
 
     /// Ends the work. A cell that is at work ends first.
@@ -151,6 +165,9 @@ pub const Library = struct {
         for (l.queue.items) |o| l.gpa.free(o.path);
         l.queue.deinit(l.gpa);
         l.queue = .empty;
+        l.forget(null);
+        l.away.deinit(l.gpa);
+        l.away = .empty;
         for (l.gone.items) |g| l.gpa.free(g.path);
         l.gone.deinit(l.gpa);
         l.gone = .empty;
@@ -170,13 +187,15 @@ pub const Library = struct {
         for (l.queue.items, 0..) |o, i| if (std.mem.eql(u8, o.path, path) and !(i == 0 and l.stopped)) return;
         const own = l.gpa.dupeSentinel(u8, path, 0) catch return;
         l.queue.append(l.gpa, .{ .path = own }) catch return l.gpa.free(own);
+        l.forget(path);
         l.save();
     }
 
     /// The charts that are ready stay.
     pub fn stop(l: *Library) void {
         while (l.queue.items.len > 1) l.gpa.free(l.queue.pop().?.path);
-        if (l.queue.items.len == 0) return;
+        l.forget(null);
+        if (l.queue.items.len == 0) return l.save();
         l.stopped = true;
         l.save();
         if (l.bake) |b| l.api.bake_cancel(b);
@@ -202,6 +221,7 @@ pub const Library = struct {
             i -= 1;
             if (std.mem.eql(u8, l.queue.items[i].path, path)) l.gpa.free(l.queue.orderedRemove(i).path);
         }
+        l.forget(path);
         l.save();
         if (l.api.remove(s, path) != 0) {
             if (l.gpa.dupeSentinel(u8, path, 0)) |own| {

@@ -1923,6 +1923,10 @@ test "what a person ordered goes on after an early end" {
     try testing.expectEqual(2, sets.order_count);
     try testing.expect(std.mem.startsWith(u8, &sets.orders[0], "1 "));
     try testing.expect(std.mem.startsWith(u8, &sets.orders[1], "0 "));
+    // The names of the sets are full paths.
+    var full_buf: [160]u8 = undefined;
+    const second = std.mem.sliceTo(&sets.orders[1], 0);
+    const full = try std.fmt.bufPrint(&full_buf, "{s}", .{second["0 ".len .. second.len - "/next".len]});
     {
         r.library = .{ .root = root, .store = @ptrCast(&sets) };
         try r.start();
@@ -1937,10 +1941,11 @@ test "what a person ordered goes on after an early end" {
         try testing.expectEqual(0, sets.order_count);
     }
     // One that ended the app three times and made no chart waits for the
-    // person, and so does one that is not there. The one behind them goes on.
+    // person. One that is not there now keeps its order for another start, and
+    // the one behind it goes on.
     var item: [160]u8 = undefined;
     for ([_][]const u8{ "3 ", "0 ", "0 " }, [_][]const u8{ "long", "away", "next" }, 0..) |begins, name, i| {
-        const x = try std.fmt.bufPrintSentinel(&item, "{s}{s}/{s}", .{ begins, root, name }, 0);
+        const x = try std.fmt.bufPrintSentinel(&item, "{s}{s}/{s}", .{ begins, full, name }, 0);
         @memcpy(sets.orders[i][0 .. x.len + 1], x[0 .. x.len + 1]);
     }
     sets.order_count = 3;
@@ -1949,6 +1954,14 @@ test "what a person ordered goes on after an early end" {
     defer r.deinit();
     try r.until("dict get [lookout::library progress] state", "done");
     try r.expect("string range [dict get [lookout::library progress] path] end-3 end", "next");
+    try testing.expectEqual(1, sets.order_count);
+    try testing.expect(std.mem.endsWith(u8, std.mem.sliceTo(&sets.orders[0], 0), "/away"));
+    // Until the person removes it, or stops all.
+    _ = try r.it.eval(try std.fmt.bufPrint(&script, "lookout::library remove {s}/away", .{root}));
+    for (0..400) |_| {
+        if (@atomicLoad(usize, &sets.order_count, .acquire) == 0) break;
+        try testing.io.sleep(.fromMilliseconds(10), .awake);
+    }
     try testing.expectEqual(0, sets.order_count);
 }
 
