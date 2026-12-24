@@ -726,7 +726,7 @@ pub fn marinerDefaults() cc.tile57_mariner {
 
 pub const Lookout = struct {
     alloc: std.mem.Allocator,
-    charts: std.ArrayList(*cc.tile57_chart) = .empty, // 1 (single) or many (composed)
+    charts: std.ArrayList(*cc.tile57_chart) = .empty, // 1 or many, always composed
     /// Cell name -> the directory the archive sits in. A cell's referenced text
     /// and pictures live there (see tile57_aux_*), and a pick report names the
     /// cell, so this is what turns that name into files.
@@ -735,7 +735,7 @@ pub const Lookout = struct {
     chart_paths: std.ArrayList([:0]u8) = .empty,
     /// The aux handles already opened, by cell name. Opened on first ask.
     aux: std.StringHashMapUnmanaged(?*cc.tile57_aux) = .empty,
-    compose: ?*cc.tile57_compose = null, // set when >1 chart (ENC_ROOT / library)
+    compose: ?*cc.tile57_compose = null, // set once the partition is built
     /// The renderer: charttable's map, surface, style, atlases and sources.
     ct: cthost.Host,
     /// charttable's camera, borrowed. There is only ever one camera, and it is
@@ -1460,21 +1460,14 @@ pub const Lookout = struct {
         // Set an immediate view + zoom clamps from the FIRST cell — no compositor
         // needed — so the window can render right away.
         self.applyZoomAndView();
-        // What the renderer draws from. ONE chart binds straight to its archive
-        // and never touches the compositor: charttable reads pmtiles itself, so
-        // the whole tile path for a single cell is inside it. A library goes
-        // through tile57's compositor below, once the partition is built.
+        // What the renderer draws from: always tile57's compositor, also for ONE
+        // chart. The compositor walks each complex line and places its symbols.
+        // The archive alone has no such walk, and there the edge of a restricted
+        // area loses most of its signs.
         self.refreshLibraryFacts();
-        if (self.charts.items.len == 1) {
-            if (self.chartPath(0)) |p| {
-                self.ct.bindChart(p) catch |e| {
-                    std.debug.print("chart source: {s}\n", .{@errorName(e)});
-                };
-            }
-        }
         // Compose over the whole library (the slow ownership-partition build) on a
         // worker thread; the window shows a loader until it lands (see tick).
-        if (self.charts.items.len > 1) {
+        if (self.charts.items.len > 0) {
             self.loading = true;
             self.compose_done.store(false, .release);
             self.compose_thread = std.Thread.spawn(.{}, composeWorker, .{self}) catch blk: {
