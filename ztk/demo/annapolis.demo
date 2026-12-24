@@ -1,0 +1,22 @@
+# Sailing into Annapolis: from the bay past Tolly Point to the mouth of Spa Creek,
+# with a press on the buoy there. About 30 seconds. It needs the chart US5MD1MC of
+# NOAA, and the charts around it.
+try "Show my charts"
+start 38.9380 -76.4300 12
+# The way of the boat has 3.2 m of water or more in the chart (Marlowe).
+boat 75 6.0  38.9380 -76.4300  38.9520 -76.4450  38.9695 -76.4600  38.9760 -76.4640  38.9787 -76.4675  38.9790 -76.4745  38.9778 -76.4773
+wait 1.5
+zoom 1.4 2.5
+wait 0.8
+move 38.9520 -76.4450 2.5
+wait 1.5
+move 38.9680 -76.4600 2.5
+wait 1
+zoom 1.2 2
+wait 0.8
+move 38.9762 -76.4775 4
+wait 1.5
+tap 38.97685 -76.48036
+wait 4
+try "Close the report"
+wait 2
