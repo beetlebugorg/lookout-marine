@@ -430,6 +430,14 @@ proc demo::Seen {name} {
 
 proc demo::do-try {name} {
     set w [Control $name]
+    # The first window of the app lies over the chart, and each finger would land
+    # on it. It can come a moment after the demo began.
+    if {$name eq "Show my charts"} {
+        set end [expr {[Now] + 3000}]
+        while {![winfo exists .start] && [Now] < $end} { Later 50 }
+        catch { start::close }
+        return
+    }
     if {$w ne ""} { Press {*}[Middle $w] }
 }
 
