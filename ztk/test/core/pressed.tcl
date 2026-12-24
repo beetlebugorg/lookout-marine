@@ -1,5 +1,5 @@
-# What the checks of the features share: switches.tcl and shelf.tcl. They press
-# the controls as a finger does, with the real core.
+# What the checks of the features share: switches.tcl, shelf.tcl, and
+# onchart.tcl. They press the controls as a finger does, with the real core.
 
 # With ZTK_HEADLESS a timer runs at once, but the core needs the real time.
 proc wait {ms} {
@@ -57,3 +57,54 @@ proc press {args} {
     error $w
 }
 proc hide {} { page::close; until {![winfo exists .page]}; wait 60 }
+
+# ---- A line for each feature
+
+set bad 0
+set checks 0
+# Runs BODY. It gives the words of the line, and an error is a failure.
+proc feature {id body} {
+    incr ::checks
+    if {[catch { uplevel #0 $body } said]} { incr ::bad; puts "$id FAILED [string map {\n " "} $said]" } else { puts "$id ok $said" }
+}
+proc need {what condition {ms 40000}} { if {![until $condition $ms]} { error "$what: nothing after $ms ms, on the screen: [join [drive::names] {, }]" } }
+
+# ---- The chart
+
+# The answer of a command of the core that has -command
+proc ask {args} {
+    set ::answered {}
+    {*}$args -command {lappend ::answered}
+    if {![until {$::answered ne ""} 10000]} { error "no answer to $args" }
+    lassign $::answered status value
+    if {$status ne "ok"} { error "$args: $value" }
+    return $value
+}
+proc view {i} { lindex [lookout::chart view] $i }
+# How far the chart is turned, from 0 to 180
+proc turned {} { set d [expr {fmod([view 3] + 720, 360)}]; expr {min($d, 360 - $d)} }
+# Points between two places on the screen of now
+proc points {a b} {
+    lassign [ask lookout::chart place 300 300] x0 y0
+    lassign [ask lookout::chart place 301 300] x1 y1
+    lassign $a ax ay
+    lassign $b bx by
+    set k [expr {cos($ay * acos(-1) / 180)}]
+    expr {hypot(($bx - $ax) * $k, $by - $ay) / hypot(($x1 - $x0) * $k, $y1 - $y0)}
+}
+# KIND FINGER X Y ...
+proc finger {args} { foreach {what id x y} $args { ztk::inject . touch $what $id $x $y }; update }
+# The view, when it did not move for a second. A slow computer draws an eased zoom
+# in a few steps, with a long time between two of them.
+proc still {} {
+    set last ""
+    set since [clock milliseconds]
+    set end [expr {$since + 20000}]
+    while {[clock milliseconds] < min($end, $since + 1000)} {
+        wait 25
+        set now [lookout::chart view]
+        if {$now ne $last} { set since [clock milliseconds] }
+        set last $now
+    }
+    return $last
+}

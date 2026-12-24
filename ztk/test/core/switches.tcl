@@ -20,13 +20,11 @@ set drive::touch 1
 
 source [file join $root test core pressed.tcl]
 
-set bad 0
-set n 0
 # ID NAME PAGE WORDS BACK: presses WORDS on PAGE, and then BACK. Both are lists
 # of controls.
 proc try {id name page words back} {
-    incr ::n
-    set key [format %02d-%s $::n $name]
+    incr ::checks
+    set key [format %02d-%s $::checks $name]
     if {[catch {
         set was [lookout::mariner get $name]
         set before [picture $key-a]
@@ -122,5 +120,5 @@ switch_ settings.dates mark-dates Advanced "Mark seasonal objects"
 lookout::mariner set date {}
 # Half a year from today. In July this is January, and in both the buoys change.
 try settings.view-date date Date [lrepeat 6 {"Month: more"}] {{"Back to today"}}
-puts "$n controls, $bad failed"
+puts "$checks controls, $bad failed"
 exit [expr {$bad > 0}]

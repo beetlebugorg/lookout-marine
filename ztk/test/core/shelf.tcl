@@ -16,14 +16,6 @@ set drive::touch 1
 set folder ""
 source [file join $root test core pressed.tcl]
 
-set bad 0
-set n 0
-# Runs BODY. It gives the words of the line, and an error is a failure.
-proc feature {id body} {
-    incr ::n
-    if {[catch { uplevel #0 $body } said]} { incr ::bad; puts "$id FAILED [string map {\n " "} $said]" } else { puts "$id ok $said" }
-}
-proc need {what condition {ms 40000}} { if {![until $condition $ms]} { error "$what: [lookout::library progress], on the screen: [join [drive::names] {, }]" } }
 proc now {{key state}} { dict get [lookout::library progress] $key }
 proc set_of {name} { charts::Find $::dir/$name }
 proc bytes {name} { set out {}; foreach p [lsort [glob $::dir/$name/*]] { set c [open $p rb]; lappend out $p [read $c]; close $c }; return $out }
@@ -169,5 +161,5 @@ feature library.opened-file {
     need "the file is on the list" {[set_of given.pmtiles] ne ""} 10000
     set _ "a file from another app comes to the list"
 }
-puts "$n checks, $bad failed"
+puts "$checks checks, $bad failed"
 exit [expr {$bad > 0}]
