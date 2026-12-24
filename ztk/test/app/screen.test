@@ -492,57 +492,112 @@ test chart.last-2 {the night of the last time is there at the start} -body {
     list $screen::night [.bar.buttons.night cget -text]
 } -result {1 Day}
 
-test boat.source-1 {one press connects Signal K on this computer} -body {
+test boat.connections-1 {one press connects Signal K on this computer} -body {
     screen_on phone
     drive::click "Boat data"
-    set out [list $boat::host $boat::port [.source.state cget -text]]
-    drive::click Connect
-    lappend out [dict get $::core::connections org.beetlebug.signalk] [.source.go cget -text] [.source.state cget -text]
+    drive::click "Signal K on this device"
+    set out [list [dict remove [lindex [dict get $::core::config org.beetlebug.signalk servers] 0] id]]
+    lappend out [drive::sees "Not connected. The app tries again by itself."]
     set ::core::answer connected
-    boat::Ask
-    lappend out [.source.state cget -text]
-    drive::click Disconnect
-    lappend out [dict get [lindex [dict get $::core::connections org.beetlebug.signalk] 0] enabled]
-    drive::click "Close the numbers of the boat"
-    lappend out [winfo exists .source]
-} -result {localhost 3000 {Not connected.} {{id boat name {} host localhost port 3000 enabled 1 websocket 1}} Disconnect {No answer yet from localhost, port 3000. The app tries again by itself.} {Connected. The boat is on the chart.} 0 0}
+    plugin::Ask
+    update
+    lappend out [drive::sees Connected] [drive::sees "Signal K on this device"]
+    drive::click "This device" -role "check box"
+    lappend out [drive::sees Off] [dict get [lindex [dict get $::core::config org.beetlebug.signalk servers] 0] enabled]
+} -result {{name {} host localhost port 3000 websocket 1 enabled 1} 1 1 0 1 0}
 
-test boat.source-4 {the connection that the core has of its own does not hide the first choice} -body {
+test boat.connections-2 {a second connection, and the first one stays} -body {
+    screen_on computer config {org.beetlebug.nmea0183 {connections {{id a name Mast host 10.0.0.2 port 10110 enabled 1}}}}
+    drive::click "Boat data"
+    drive::click "Add connection"
+    set out [list [drive::sees "New connection"]]
+    drive::fill Address 192.168.4.1
+    drive::fill Port 2000
+    drive::click Connect
+    lappend out [drive::sees Mast] [drive::sees 192.168.4.1]
+    lappend out [lmap c [dict get $::core::config org.beetlebug.nmea0183 connections] { list [dict get $c host] [dict get $c port] [dict get $c enabled] }]
+} -result {1 1 1 {{10.0.0.2 10110 1} {192.168.4.1 2000 1}}}
+
+test boat.connections-3 {a wrong address or port says so, and changes nothing} -body {
+    screen_on phone
+    drive::click "Boat data"
+    drive::click "Add connection"
+    drive::click Connect
+    set out [list [drive::sees "Write the address first."]]
+    drive::fill Address gps
+    drive::fill Port 99999
+    drive::click Connect
+    lappend out [drive::sees "This is a number from 1 to 65535."] [drive::sees "Write the address first."] [core::calls {plugin config *}]
+} -result {1 1 0 {}}
+
+test boat.connections-4 {change a connection, and remove it with a second press} -body {
+    screen_on phone config {org.beetlebug.nmea0183 {connections {{id a name Mast host 10.0.0.2 port 10110 enabled 0} {id b name "" host gps port 1 enabled 1}}}}
+    drive::click "Boat data"
+    drive::click "Mast: more"
+    drive::fill Name Masthead
+    drive::click Save
+    set rows {lmap c [dict get $::core::config org.beetlebug.nmea0183 connections] { lmap k {id name host port enabled} { dict get $c $k } }}
+    set out [list [eval $rows]]
+    drive::click "Masthead: more"
+    drive::click Remove
+    lappend out [llength [dict get $::core::config org.beetlebug.nmea0183 connections]]
+    drive::click "Yes, remove it"
+    lappend out [eval $rows] [page::at]
+} -result {{{a Masthead 10.0.0.2 10110 0} {b {} gps 1 1}} 2 {{b {} gps 1 1}} {Boat data}}
+
+test boat.connections-5 {an answer that comes while a person writes changes no field} -body {
+    screen_on phone
+    drive::click "Boat data"
+    drive::click "Add connection"
+    drive::fill Address 192.168
+    set ::core::answer connected
+    plugin::Ask
+    page::refresh
+    update
+    [drive::find Address -role "text field"] get
+} -result 192.168
+
+test plugin.settings-1 {the pages show what each plugin has for them, with no plugin by name} -body {
     set out {}
-    foreach answer {unreachable connected} {
-        screen_on phone answer $answer connections {
-            org.beetlebug.signalk {} org.beetlebug.nmea0183 {{id lookout-nmea name "" host 127.0.0.1 port 10110.0 enabled 1}}
-        }
-        drive::click "Boat data"
-        lappend out $boat::kind
+    foreach {page name} {Vessels "Course vector" Alarms "Collision alarm" Display "Upwind angle"} {
+        screen_on computer
+        page::open Settings
+        drive::click $page
+        lappend out [expr {$name in [lmap w [drive::Widgets .page] { drive::Name $w }]}]
     }
     set out
-} -result {signalk nmea}
+} -result {1 1 1}
 
-test boat.source-2 {another source turns the first one off, and the other connections stay} -body {
-    screen_on computer connections {
-        org.beetlebug.signalk {{id a name "" host pi.local port 3000.0 websocket 1 enabled 1} {id b name Old host x port 1.0 websocket 0 enabled 0}}
-        org.beetlebug.nmea0183 {}
+test settings.plugin-reset-1 {a step, its limits, and back to the default} -body {
+    screen_on computer
+    page::open Alarms
+    set out [list [drive::sees "0.5 nm"]]
+    drive::click "Closest approach (CPA): more"
+    lappend out [drive::sees "0.6 nm"] [dict get $::core::config org.beetlebug.ais cpa_limit]
+    for {set i 0} {$i < 9} {incr i} { drive::click "Closest approach (CPA): less" }
+    lappend out [dict get $::core::config org.beetlebug.ais cpa_limit]
+    drive::click "Reset to defaults"
+    lappend out [dict get $::core::config org.beetlebug.ais cpa_limit] [drive::sees "Reset to defaults"]
+} -result {1 1 1111.2 93 926 0}
+
+test plugin.list-1 {a plugin that stopped says why} -body {
+    set stopped [lmap p $::plugins { if {[dict get $p name] eq "Laylines"} { dict set p live 0; dict set p state disabled; dict set p detail "It used too much time." }; set p }]
+    screen_on computer plugins $stopped
+    page::open Plugins
+    list [drive::sees On] [drive::sees Stopped] [drive::sees "Version 1.0. Part of the app. It used too much time."]
+} -result {1 1 1}
+
+test boat.connections-6 {the state of a connection is in the words of a sailor} -body {
+    lmap {state detail} {connected "42 msg/s" connected "0 deltas/s" connected "own ship not named" reconnecting "" unreachable ""} {
+        plugin::State [dict create items [list [dict create id a state $state detail $detail]]] {id a} 1
     }
-    drive::click "Boat data"
-    set out [list $boat::kind $boat::host $boat::port]
-    drive::click "NMEA 0183"
-    set boat::host 192.168.4.1
-    drive::click Connect
-    lappend out [lmap r [dict get $::core::connections org.beetlebug.signalk] { list [dict get $r id] [dict get $r enabled] }] [dict get $::core::connections org.beetlebug.nmea0183]
-} -result {signalk pi.local 3000 {{a 0} {b 0}} {{id boat name {} host 192.168.4.1 port 10110 enabled 1}}}
+} -result {Connected {Connected. Nothing comes yet.} {Connected. Own ship not named.} {Not connected. The app tries again by itself.} {No answer. Is the address right, and is it switched on?}}
 
-test boat.source-3 {a wrong address or port says so, and changes nothing} -body {
-    screen_on phone
-    drive::click "Boat data"
-    drive::click "NMEA 0183"
-    drive::click Connect
-    set out [list [.source.state cget -text]]
-    set boat::host gps
-    set boat::port 99999
-    drive::click Connect
-    lappend out [.source.state cget -text] [core::calls {plugin config *}]
-} -result {{Write the address of the server first.} {The port is a number from 1 to 65535.} {}}
+test plugin.list-2 {an app with no plugins says so} -body {
+    screen_on phone plugins {}
+    page::open Plugins
+    drive::sees "This app has no plugins."
+} -result 1
 
 test app.access-1 {each control has a name, and is large enough for a finger} -body {
     set out {}
@@ -550,7 +605,7 @@ test app.access-1 {each control has a name, and is large enough for a finger} -b
         screen_on $device objects [list $::buoy $::area]
         pick::ask 200 300
         start::show
-        boat::open
+        page::open "Boat data"
         lappend out [drive::unnamed] [drive::small]
     }
     set out
@@ -572,7 +627,7 @@ proc covered {size insets} {
     lassign [split $size x] w h
     dict with insets {}
     set out {}
-    foreach p {.bar .zoom .scale .follow .compass .start .report .source .alert .note} {
+    foreach p {.bar .zoom .scale .follow .compass .start .report .alert .note} {
         if {![winfo exists $p] || ![winfo ismapped $p]} continue
         set x [winfo rootx $p]
         set y [winfo rooty $p]
@@ -586,7 +641,7 @@ set side {top 0 left 59 bottom 21 right 59 keyboard 0}
 test hud.narrow-1 {no part is under the notch or the bar at the foot of a phone} -body {
     set out {}
     foreach {size insets} [list 393x852 $upright 852x393 $side] {
-        foreach open {{} start::show {pick::ask 200 200} boat::open {screen::note "A line"}} {
+        foreach open {{} start::show {pick::ask 200 200} {page::open "Boat data"} {screen::note "A line"}} {
             screen_on phone objects [list $::buoy]
             eval $open
             lappend out [covered $size $insets]
@@ -599,12 +654,14 @@ test hud.narrow-2 {the field with the focus stays above the keyboard} -body {
     set out {}
     foreach {size insets keyboard} [list 393x852 $upright 336 852x393 $side 209] {
         screen_on phone
-        boat::open
+        page::open "Boat data"
         update
+        drive::click "Add connection"
         covered $size [dict replace $insets keyboard $keyboard]
-        focus -force .source.port
+        set port [lsearch -inline -glob [lmap w [drive::Widgets .page] { expr {[winfo class $w] eq "Entry" && [drive::Name $w] eq "Port" ? $w : ""} }] .*]
+        focus -force $port
         update
-        lappend out [expr {[winfo rooty .source.port] + [winfo height .source.port] <= [lindex [split $size x] 1] - $keyboard && [winfo rooty .source.port] >= 0}]
+        lappend out [expr {[winfo rooty $port] + [winfo height $port] <= [lindex [split $size x] 1] - $keyboard && [winfo rooty $port] >= 0}]
     }
     set out
 } -result {1 1}

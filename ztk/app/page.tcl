@@ -19,6 +19,10 @@
 #   page::step NAME SUB TEXT COMMAND             minus and plus: -1 or 1
 #   page::pick NAME SUB {KEY TEXT ...} KEY COMMAND      one of two to four. With
 #                                                no NAME it takes the whole line
+#   page::field NAME SUB TEXT COMMAND ENTER ?WRONG?      a line to type in. COMMAND
+#                                                gets each new text, and ENTER runs
+#                                                at the key Return. With WRONG, SUB
+#                                                says what is wrong
 #   page::to NAME SUB VALUE COMMAND              goes to another page
 #   page::state NAME SUB TEXT good|bad|off ?COMMAND?
 #   page::parts {TEXT NUMBER ...}                under the row before: a bar with a
@@ -59,7 +63,6 @@ proc page::at {} { if {[winfo exists .page]} { lindex [Shown] end 0 } }
 proc page::open {name args} {
     variable trail
     pick::close
-    boat::close
     goto::close
     # A second press on the button of the bar closes it.
     if {[winfo exists .page] && [lindex $trail 0] eq [list $name {*}$args]} { close; return }
@@ -169,6 +172,7 @@ proc page::Fill {} {
         set w [dict get $rows $key]
         destroy $w
         array unset value $w
+        array unset value $w,typed
         dict unset rows $key
     }
     if {$old ne $order} {
@@ -409,6 +413,34 @@ proc page::pick {name sub choices chosen command} {
     }
 }
 
+proc page::field {name sub text command enter {wrong 0}} {
+    variable value
+    lassign [Row field $name] w new
+    if {$new} {
+        label $w.name -text $name -anchor w
+        ztk::class $w.name add row
+        entry $w.c -textvariable ::page::value($w)
+        ztk::class $w.c add field
+        ztk::accessible $w.c -name $name
+        label $w.text -anchor w -justify left
+        ztk::class $w.text add sub
+        grid $w.name -sticky w -padx 20 -pady {12 4}
+        grid $w.c -sticky ew -padx 20
+        grid $w.text -sticky w -padx 20 -pady {4 4}
+        grid columnconfigure $w 0 -weight 1
+        set value($w) $text
+        set value($w,typed) $command
+        trace add variable ::page::value($w) write [list page::Typed $w]
+    }
+    # A person who writes here has the newest text.
+    if {!$new && [focus] ne "$w.c" && $value($w) ne $text} { set value($w) $text }
+    Set $w.text $sub
+    ztk::class $w.text [expr {$wrong ? "add" : "remove"}] warn
+    ztk::accessible $w.c -description $sub
+    foreach key {Return KP_Enter} { bind $w.c <$key> $enter }
+}
+proc page::Typed {w args} { variable value; {*}$value($w,typed) $value($w) }
+
 proc page::to {name sub text command} {
     lassign [Named to $name $sub] w new
     if {$new} {
@@ -509,7 +541,7 @@ proc page::Wrap {} {
     if {$all < 100} return
     foreach w [dict values $rows] {
         set room [expr {$all - 40}]
-        foreach c [list $w.both $w.c $w.word] { if {[winfo exists $w.name] && [winfo exists $c]} { set room [expr {$all - 48 - [winfo reqwidth $c]}]; break } }
+        foreach c [list $w.both $w.c $w.word] { if {[winfo exists $w.rule] && [winfo exists $c]} { set room [expr {$all - 48 - [winfo reqwidth $c]}]; break } }
         foreach l [list $w.name $w.sub $w.text] {
             if {[winfo exists $l] && [$l cget -wraplength] != $room} { $l configure -wraplength $room }
         }

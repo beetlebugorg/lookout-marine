@@ -101,6 +101,8 @@ proc pick::Make {} {
 
 # The bar is there only when the rows do not fit.
 proc pick::Scrolled {bar first last} {
+    # The text tells it one more time when the report goes.
+    if {![winfo exists $bar]} return
     $bar set $first $last
     if {$first <= 0 && $last >= 1} { grid forget $bar } elseif {[winfo manager $bar] eq ""} {
         grid $bar -row 2 -column 2 -sticky ns -padx {0 8}

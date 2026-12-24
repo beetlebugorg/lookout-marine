@@ -8,7 +8,8 @@
 set root [file dirname [file dirname [file dirname [file normalize [info script]]]]]
 source [file join $root test/drive.tcl]
 source [file join $root test/core.tcl]
-foreach file {app icons chart/gestures chart/menu chart/files chart/goto hud/cross hud/numbers hud/scale hud/buttons pick/report alarm/sound alarm/banner library/ready boat/source page settings/chart library/charts settings/advanced about window commands menu screen start} {
+source [file join $root test/app/plugins.tcl]
+foreach file {app icons chart/gestures chart/menu chart/files chart/goto hud/cross hud/numbers hud/scale hud/buttons pick/report alarm/sound alarm/banner library/ready page settings/chart library/charts plugins settings/advanced about window commands menu screen start} {
     source [file join $root app/$file.tcl]
 }
 set f [open [file join $root app/theme.css]]
@@ -21,10 +22,20 @@ proc core::boat {speed course depth} {
 }
 proc core::tell {args} { foreach e $args { event generate . <<Lookout$e>> }; update }
 
+# The five plugins. ::core::set has the values that a person changed, ID to
+# {KEY VALUE ...}, and ::core::answer the state of each connection.
 proc core::plugins {} {
-    lmap {id key} {org.beetlebug.signalk servers org.beetlebug.nmea0183 connections} {
-        set rows [dict get $::core::connections $id]
-        dict create id $id settings [list [dict create key $key value $rows]] items [lmap r $rows { dict create id [dict get $r id] state $::core::answer detail "" }]
+    lmap p $::core::plugins {
+        set id [dict get $p id]
+        set items {}
+        dict set p settings [lmap s [dict get $p settings] {
+            set key [dict get $s key]
+            if {[dict exists $::core::config $id $key]} { dict set s value [dict get $::core::config $id $key] }
+            if {[dict get $s kind] eq "list"} { foreach r [dict get $s value] { lappend items [dict create id [dict get $r id] state $::core::answer detail ""] } }
+            set s
+        }]
+        dict set p items $items
+        set p
     }
 }
 
@@ -32,7 +43,7 @@ proc core::screen {} {
     clear
     namespace eval ::core {
         variable state open view {-76.4767 38.9763 14 0} scale 25000.0 overscale 1.0 follow off courseup off
-        variable fix {state live lon -76.4596 lat 38.9671} pins {} at {-76.4663 38.9702} symbol {} objects {} alerts {} remembered 0 connections {org.beetlebug.signalk {} org.beetlebug.nmea0183 {}} answer reconnecting scheme day mariner {} languages {} charts {} sets {} progress {state idle path {} done 0 total 0 chart {} reason {}}
+        variable fix {state live lon -76.4596 lat 38.9671} pins {} at {-76.4663 38.9702} symbol {} objects {} alerts {} remembered 0 plugins $::plugins config {} answer reconnecting scheme day mariner {} languages {} charts {} sets {} progress {state idle path {} done 0 total 0 chart {} reason {}}
     }
     boat {value 2.675 age 0.4 state live} {value 327.2 age 0.4 state live} {value 5.42 age 0.8 state live}
     does chart {verb args} {
@@ -84,7 +95,7 @@ proc core::screen {} {
     does alert {verb args} { if {$verb eq "list"} { return $::core::alerts } }
     does plugin {verb args} {
         if {$verb eq "config" && [llength $args] == 4} {
-            foreach {key rows} [lindex $args 1] { dict set ::core::connections [lindex $args 0] $rows }
+            foreach {key value} [lindex $args 1] { dict set ::core::config [lindex $args 0] $key $value }
         }
         {*}[lindex $args end] ok [expr {$verb eq "list" ? [core::plugins] : ""}]
     }
@@ -111,6 +122,8 @@ proc screen_on {device args} {
     set ::app::listeners {}
     core::screen
     foreach {name value} $args { set ::core::$name $value }
+    after cancel $::plugin::next
+    foreach {name value} {all {} known 0 next ""} { set ::plugin::$name $value }
     proc ::screen::insets {} { tk insets . }
     screen::open
     drive::device $device

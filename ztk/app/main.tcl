@@ -3,7 +3,7 @@
 #   lookout ?CHART ...?
 
 set home [file dirname [file normalize [info script]]]
-foreach file {app icons chart/gestures chart/menu chart/files chart/goto hud/cross hud/numbers hud/scale hud/buttons pick/report alarm/sound alarm/banner library/ready boat/source page settings/chart library/charts settings/advanced about window commands menu screen start} {
+foreach file {app icons chart/gestures chart/menu chart/files chart/goto hud/cross hud/numbers hud/scale hud/buttons pick/report alarm/sound alarm/banner library/ready page settings/chart library/charts plugins settings/advanced about window commands menu screen start} {
     source [file join $home $file.tcl]
 }
 set f [open [file join $home theme.css]]

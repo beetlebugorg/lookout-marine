@@ -49,7 +49,7 @@ proc screen::open {} {
     ztk::class .bar.buttons add clear
     foreach {id icon text command} {
         charts charts Charts {page::open Charts}
-        source signal "Boat data" boat::open
+        source signal "Boat data" {page::open "Boat data"}
         night night Night screen::toggle
         settings settings Settings {page::open Settings}
     } {
@@ -77,7 +77,7 @@ proc screen::open {} {
     foreach {key steps} {plus 1 equal 1 KP_Add 1 minus -1 KP_Subtract -1} { bind . <Key-$key> [list screen::Key %W [list ::lookout::chart zoom $steps]] }
     bind .chart <Configure> {+screen::layout}
     bind . <<Insets>> {+screen::layout}
-    bind . <FocusIn> {+if {[string match .source.* %W] || [string match .goto.* %W]} screen::layout}
+    bind . <FocusIn> {+if {[string match .page.* %W] || [string match .goto.* %W]} screen::layout}
     app::on . <<LookoutView>> screen::Follow
     app::on . <<LookoutChart>> chart::State
     app::on . <<LookoutView>> chart::Behind
@@ -109,9 +109,7 @@ proc screen::Scale {} {
 # One press closes one thing: the panel, then the report below it. A message of
 # a fault is last, because a person has to read it.
 proc screen::Escape {} {
-    if {[winfo exists .goto]} goto::close elseif {[page::at] ne ""} page::back elseif {[winfo exists .source]} {
-        boat::close
-    } elseif {[pick::shown]} pick::close elseif {[winfo exists .note.close] && [winfo manager .note.close] ne ""} { .note.close invoke }
+    if {[winfo exists .goto]} goto::close elseif {[page::at] ne ""} page::back elseif {[pick::shown]} pick::close elseif {[winfo exists .note.close] && [winfo manager .note.close] ne ""} { .note.close invoke }
 }
 
 proc screen::Tap {x y kind} {
@@ -211,7 +209,7 @@ proc screen::Layout {} {
         incr top [expr {$high + $gap}]
     }
     # The panel that a person opened lies on the others, below an alarm.
-    foreach panel {.source .goto} {
+    foreach panel .goto {
         if {![winfo exists $panel]} continue
         set room [expr {min(400, $x1 - $x0)}]
         foreach part {sub state} { if {[winfo exists $panel.$part]} { $panel.$part configure -wraplength [expr {$room - 40}] } }
@@ -236,6 +234,9 @@ proc screen::Layout {} {
 # leaves enough height.
 proc screen::Page {x0 y0 x1 y1 w h above under} {
     variable wide
+    # The keyboard of a phone covers the foot of the window.
+    set keys [dict get [insets] keyboard]
+    if {$keys} { incr h -$keys; set y1 [expr {$h - 8}]; set above $y1 }
     if {$wide} {
         set low [expr {$above - $under >= 420 ? $above : $y1}]
         set width [expr {min($x1 - $x0, [lindex $::page::trail 0 0] eq "Settings" ? 680 : 480)}]
