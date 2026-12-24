@@ -325,7 +325,7 @@ An event says "this changed, read it again". It has no data. Events of the same 
 
 The bindings of the chart widget are in Tcl, in `app/chart/gestures.tcl`, and call `lookout::chart pan`, `zoom`, and `rotate`. One call for each move of a finger is small work, and Tess can test each gesture with no core.
 
-The widget gives four events for the screens, each with `%x %y`, and `%d` as `touch` or `mouse`: `<<ChartTap>>`, `<<ChartMenu>>`, `<<ChartHover>>`, and `<<ChartMoved>>` when a hand starts to move the chart. So the rule of Jeremy is one line in one place: a tap of a finger on open water opens the report, and a click of a mouse does not.
+The widget gives four events for the screens, each with `%x %y`, and `%d` as `touch` or `mouse`: `<<ChartTap>>`, `<<ChartMenu>>`, `<<ChartHover>>`, and `<<ChartMoved>>` when a hand starts to move the chart. So the rule of Jeremy is one line in one place: a tap of a finger moves the chart until the place is under the cross, and a click of a mouse does not.
 
 `chart::gestures CHART` gives the bindings to the chart widget. `chart::over WIDGET` lets the fingers through a widget that is above the chart, such as the cross. `hud::cross CHART -top N -bottom N` makes the cross in the middle of the part that no panel covers.
 
@@ -375,7 +375,7 @@ Two functions, each with tests in `src/`. They change nothing for the old apps.
 ## What ztk needs
 
 1. **A program with own commands on each system.** The web build of ztk takes a module of the app (`webWasm` with `extensions` in `build.zig`). The programs of the desktop, Android, and iOS have no such place. It must be there before the app starts on a phone.
-2. **Fingers on X11.** ztk gets them there as a mouse. So a tap opens no report, a pinch does nothing, and the cross does not show. On Wayland, Windows, and the phones each finger has its own events, and `app/chart/gestures.tcl` gets the angle of a twist from them.
+2. **Fingers on X11.** ztk gets them there as a mouse. So a tap does not move the chart, a pinch does nothing, and the cross does not show. On Wayland, Windows, and the phones each finger has its own events, and `app/chart/gestures.tcl` gets the angle of a twist from them.
 3. **The place of an open menu.** `winfo` gives 0 0 1 1 for it (found by Tess).
 
 I take 1. The search for servers on the network of the boat can use the DNS-SD code of ztcl.

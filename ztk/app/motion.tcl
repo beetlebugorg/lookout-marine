@@ -12,6 +12,8 @@
 #   motion::end W             ends the way out of W at once
 #   motion::pull HANDLES W COMMAND     a finger pulls the sheet W down by one of
 #                             HANDLES. COMMAND closes it
+#   motion::near SCRIPT       SCRIPT moves the chart a short way, so its glide is
+#                             short. A finger that stops it is no tap
 #   motion::less              1 when the system asks for no motion
 #   motion::shown PARTS       these parts fade in when they were not there
 #
@@ -28,6 +30,7 @@ namespace eval motion {
     variable out 180
     variable fade 150
     variable chart 420
+    variable near 300
     # A sheet starts as low as its height, in steps
     variable step 80
     variable steps 14
@@ -91,6 +94,16 @@ proc motion::Setting {} {
     set still $new
     set ::chart::glides [expr {!$still}]
     ::lookout::chart glide [expr {$still ? 0 : $chart / 1000.0}]
+}
+
+proc motion::near {script} {
+    variable near
+    variable chart
+    if {[less]} { {*}$script; return }
+    ::lookout::chart glide [expr {$near / 1000.0}]
+    {*}$script
+    ::lookout::chart glide [expr {$chart / 1000.0}]
+    set ::chart::coast [expr {[chart::Now] + $near}]
 }
 
 proc motion::here {w} { variable going; expr {[winfo exists $w] && ![dict exists $going $w]} }
