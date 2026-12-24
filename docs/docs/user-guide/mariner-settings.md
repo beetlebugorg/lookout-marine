@@ -127,12 +127,14 @@ water already shaded unsafe. S-52 allows both; some mariners want the reminder.
 **Information callouts** and **meta boundaries** show the notes and the data
 limits carried in the cell.
 
-**Overscale indication.** The amber badge when you magnify past the survey.
+**Overscale indication.** Vertical lines over a chart that is shown at two times
+its scale or more, beside a more detailed chart. What lies under the lines is
+larger, not more accurate. The lines are on until you turn them off.
 
 **Sizing.** Symbol, text and sounding size. Raise it for a wheelhouse screen
 you read from two paces back.
 
 **Dates.** Charts carry features that only apply between two dates, such as a
 seasonal buoy. Set a view date to see the chart as it will be then. Leave it
-empty for today, and switch **highlight** on to see which features are
-date-dependent.
+empty for today, the day on this computer's clock. The chart follows at
+midnight. Switch **highlight** on to see which features are date-dependent.

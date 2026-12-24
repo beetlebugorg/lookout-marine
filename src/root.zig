@@ -750,7 +750,8 @@ pub const FrameProf = struct {
 /// tile57's defaults are already half-way there (day scheme, four-shade
 /// graduated-blue water, symbolized boundaries, full point symbols, and none
 /// of the "simplified" ECDIS symbology). What is left is the content. A paper
-/// chart has no display categories and no ECDIS overscale indicator.
+/// chart has no display categories. The lines over a chart that is shown much
+/// larger than its scale are not on paper, and stay on: they are a warning.
 ///
 /// lookout_mariner_defaults returns this, so a host that reads the defaults
 /// before opening a chart gets what the engine itself starts with. It used to
@@ -764,8 +765,6 @@ pub fn marinerDefaults() cc.tile57_mariner {
     m.display_other = true;
     // Paper is covered in spot soundings. Show them whatever the category.
     m.soundings = 1;
-    // AP(OVERSC01) hatch is an ECDIS artifact that paper never has.
-    m.show_overscale = false;
     // The ECDIS-only OTHER overlays (info callouts, meta boundaries, data
     // quality) stay off in tile57's defaults, so display_other gives the paper
     // content without the ECDIS clutter. finishOpen -> applyZoomAndView
@@ -991,6 +990,10 @@ pub const Lookout = struct {
     last_view_box: ?[4]f64 = null,
     /// The SCAMIN latitude the current style was built at. See STYLE_LAT_DRIFT.
     style_lat: f64 = 0,
+    /// The viewing date of the style in the renderer. See `viewingDate`.
+    style_date: [9]u8 = @splat(0),
+    /// The day of now on board. A test gives its own.
+    today: *const fn () ?clock.Day = clock.localDay,
     /// ensureStyle's own microseconds, handed up from prepareFrame.
     prof_style_us: i64 = 0,
 
@@ -2670,6 +2673,8 @@ pub const Lookout = struct {
         // The same for the pose: a pan that ended inside the cadence is
         // written here, with no frame after it.
         self.saveView(false);
+        // Past midnight a chart with nothing else to draw needs a frame.
+        if (self.dayChanged()) self.style_dirty = true;
 
         var step = frame_rules.decide(.{
             .animating = self.animating(),
@@ -2831,7 +2836,7 @@ pub const Lookout = struct {
         store.setFlag(g, "show_isolated_dangers_shallow", m.show_isolated_dangers_shallow);
         store.setFlag(g, "show_inform_callouts", m.show_inform_callouts);
         store.setFlag(g, "show_meta_bounds", m.show_meta_bounds);
-        store.setFlag(g, "show_overscale", m.show_overscale);
+        store.setFlag(g, "overscale_lines", m.show_overscale);
         store.setNumber(g, "size_scale", m.size_scale);
         store.setNumber(g, "text_size_scale", m.text_size_scale);
         store.setNumber(g, "sounding_size_scale", m.sounding_size_scale);
@@ -2889,7 +2894,10 @@ pub const Lookout = struct {
         if (flag(store, "show_isolated_dangers_shallow")) |v| m.show_isolated_dangers_shallow = v;
         if (flag(store, "show_inform_callouts")) |v| m.show_inform_callouts = v;
         if (flag(store, "show_meta_bounds")) |v| m.show_meta_bounds = v;
-        if (flag(store, "show_overscale")) |v| m.show_overscale = v;
+        // Not "show_overscale", the old key. It was off by default and each
+        // change of any setting saved it, so an old file cannot tell who chose
+        // "off". S-52 wants these lines on at the start.
+        if (flag(store, "overscale_lines")) |v| m.show_overscale = v;
         // A zero scale is an unset field, which reads as 1.0. Saving one back
         // would turn every symbol on the chart into nothing.
         if (num(store, "size_scale")) |v| {
@@ -3249,6 +3257,7 @@ pub const Lookout = struct {
     /// safety-contour nudge is a style swap and a relayout of the resident
     /// tiles. Nothing is refetched and nothing is re-composed.
     fn ensureStyle(self: *Lookout) void {
+        if (self.dayChanged()) self.style_dirty = true;
         if (!self.style_dirty) return;
         self.style_dirty = false;
         // Stamped for BOTH paths, before the alt-style return: it is what stops
@@ -3271,6 +3280,8 @@ pub const Lookout = struct {
         // size_scale is the style's physical calibration and ct/style.zig owns
         // it. The mariner's own multiplier goes to the renderer's uniform
         // below, so changing it never rebuilds the style.
+        m.date_view = self.viewingDate();
+        self.style_date = m.date_view;
         m.device_scale = 1.0; // the camera is in LOGICAL px; density lives in the projection
         // The raster underlay's sets ride the style, and their providers are
         // re-bound after every parse (Host.raster_bindings).
@@ -3431,6 +3442,28 @@ pub const Lookout = struct {
 
     fn styleLatMoved(self: *Lookout) bool {
         return @abs(self.scaminLat() - self.style_lat) > STYLE_LAT_DRIFT;
+    }
+
+    /// The viewing date for the engine. An empty one in the settings is the day
+    /// of now, in the time zone of the computer.
+    ///
+    /// The engine gets the day and not its word "today": it reads that word
+    /// once for a style, and in UTC, so a boat that sails over midnight kept the
+    /// buoys of the day before.
+    fn viewingDate(self: *Lookout) [9]u8 {
+        var date = self.mariner.date_view;
+        if (date[0] != 0) return date;
+        // With no clock each object stays, which is the safer fault.
+        const now = self.today() orelse return date;
+        @memcpy(date[0..now.len], &now);
+        return date;
+    }
+
+    /// True when the style in the renderer is for another day. A publisher's
+    /// style has no dates.
+    fn dayChanged(self: *Lookout) bool {
+        if (self.alt_style != null or !self.mariner.date_dependent) return false;
+        return !std.mem.eql(u8, &self.viewingDate(), &self.style_date);
     }
 
     pub fn render(self: *Lookout) !bool {
@@ -4827,6 +4860,24 @@ test "a key the store does not hold leaves the field alone" {
     Lookout.restoreMariner(f.store, &m);
     try t.expectEqual(@as(f64, 3.0), m.safety_contour);
     try t.expect(!m.text_names);
+}
+
+test "the overscale lines are on at the start, also with an old settings file" {
+    const t = std.testing;
+    var f = try StoreFixture.init();
+    defer f.deinit();
+
+    f.store.setFlag(settings.group_mariner, "show_overscale", false);
+    var m = marinerDefaults();
+    Lookout.restoreMariner(f.store, &m);
+    try t.expect(m.show_overscale);
+
+    // A person who turns them off after that keeps them off.
+    m.show_overscale = false;
+    Lookout.writeMariner(f.store, m);
+    m = marinerDefaults();
+    Lookout.restoreMariner(f.store, &m);
+    try t.expect(!m.show_overscale);
 }
 
 test "a zero scale never lands on the mariner" {
