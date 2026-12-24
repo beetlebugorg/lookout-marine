@@ -192,7 +192,24 @@ There are no commands that toggle. A toggle reads the value and sets the other o
 
 **`lookout::raster`**, pictures of charts: `list`, `select INDEX`, `next`, `add PATH`, `forget ?PATH?`, `hidechart ?BOOL?`. Core: `lookout_raster_set_count` `lookout_raster_set_name` `lookout_raster_set_in_view` `lookout_raster_select` `lookout_raster_cycle` `lookout_raster_add` `lookout_raster_set_enabled` `lookout_set_chart_hidden` `lookout_chart_hidden`.
 
-**`lookout::online`**, charts by link: `list`, `state`, `add LINK`, `select ?URL?`, `refresh URL`, `remove URL`, `picture URL ...`. Core: `lookout_links_read` `lookout_links_state` `lookout_links_all` `lookout_chart_link_add` `lookout_chart_link_select` `lookout_chart_link_refresh` `lookout_chart_link_remove` `lookout_chart_link_picture`.
+**`lookout::online`**, charts by link
+
+| Command | Kind | Core |
+|---|---|---|
+| `state` gives the `active` link, its `credit`, the last `problem`, `busy`, and `links` as `URL NAME ...` | S | `lookout_links_read` `lookout_links_state` `lookout_links_all` |
+| `add LINK` reads a style or a TileJSON, keeps it, and shows it | A | `lookout_chart_link_add` |
+| `select ?URL?` shows a chart of the list, or with no URL the chart of Lookout | A | `lookout_chart_link_select` |
+| `refresh URL`, `remove URL` | A | `lookout_chart_link_refresh` `lookout_chart_link_remove` |
+| `picture URL LON LAT ZOOM W H ?-render BOOL?` gives `ready PPM`, `pending`, or `none` | Q | `lookout_chart_link_picture` |
+| `rest` ends the work on pictures, when the page goes | A | `lookout_chart_link_pictures_cancel` |
+| `loader CMD` and `give ID BYTES STATUS` are the network | A | `lookout_set_http_provider` `lookout_http_respond_chunk` |
+
+- An empty `active` is the chart of Lookout. The core keeps the choice, so it is there at the next start.
+- `<<LookoutOnline>>` says that `state` changed. After `pending`, ask for the picture again at this event.
+- The core calls the loader with `ok {get ID URL FILE}`, `ok {cancel ID}`, and `ok clear`. FILE is 1 only for what a person named. For every other request the loader reads no file of this device, so a style from the network cannot name one.
+- `net::small` in `app/net.tcl` loads the tiles: six threads at most, and each one keeps its connection. An address never moves from https to http.
+- The terms of the map services ask for the `credit`, so `.credit` shows it on the chart also beside a page and a report.
+- A server on the boat has any name and often no https. So the program can reach each host (`src/main.zig`).
 
 **`lookout::noaa`**, charts from NOAA
 
@@ -389,7 +406,7 @@ The program needs Vulkan (Mesa's software driver is enough), libpng, libwebp, an
 
 `app/plugins.tcl` makes the pages "Boat data", "Vessels", and "Alarms" of what the plugins say about their settings, so it knows no plugin by name. A setting goes to the page of its `section`. `plugin::Section NAME` writes these rows, also on a page that has other rows, as "Display" does.
 
-The other tests with the real core: `ZTK_HEADLESS=1 zig-out/bin/lookout test/core/moving.tcl`, each way to move the chart. `ZTK_HEADLESS=1 zig-out/bin/lookout test/core/pick.tcl CHART`, and `test/core/boat.py zig-out/bin/lookout test/core/boat.tcl`, a simulated boat with a vessel on a collision course. `test/core/boat.py zig-out/bin/lookout test/core/vessels.screen.tcl` opens the list of the vessels with the same boat. `test/core/signalk.py zig-out/bin/lookout test/core/signalk.tcl` runs a small Signal K server, chooses it, and starts the app again to see that the choice stays. `test/core/plugins.sh zig-out/bin/lookout zig-out/bin/plugins/org.beetlebug.ownship.wasm` installs, updates, and removes a plugin. `test/core/library.sh zig-out/bin/lookout` makes charts of a cell and of a zip, and starts the app again to see that they stay.
+The other tests with the real core: `test/core/noaa.sh zig-out/bin/lookout` and `test/core/online.sh zig-out/bin/lookout`, the charts from NOAA and the online charts, each with a stand-in server on this device. `ZTK_HEADLESS=1 zig-out/bin/lookout test/core/moving.tcl`, each way to move the chart. `ZTK_HEADLESS=1 zig-out/bin/lookout test/core/pick.tcl CHART`, and `test/core/boat.py zig-out/bin/lookout test/core/boat.tcl`, a simulated boat with a vessel on a collision course. `test/core/boat.py zig-out/bin/lookout test/core/vessels.screen.tcl` opens the list of the vessels with the same boat. `test/core/signalk.py zig-out/bin/lookout test/core/signalk.tcl` runs a small Signal K server, chooses it, and starts the app again to see that the choice stays. `test/core/plugins.sh zig-out/bin/lookout zig-out/bin/plugins/org.beetlebug.ownship.wasm` installs, updates, and removes a plugin. `test/core/library.sh zig-out/bin/lookout` makes charts of a cell and of a zip, and starts the app again to see that they stay.
 
 `lookout ?CHART ...?` starts the app: it runs `app/main.tcl` beside the program. `lookout SCRIPT.tcl ?ARGUMENT ...?` runs another script. The build puts the folder `app` there. A script reads the other files with `source [file join [file dirname [info script]] NAME.tcl]`, and a style with `open`, `read`, and `ztk::style add`. The file commands use the real paths, as in wish.
 

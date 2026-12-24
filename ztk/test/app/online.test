@@ -1,0 +1,163 @@
+# The online charts: the page "Shown now", the page of one chart, the page to add
+# one, and the credit. The core is a stand-in: test/core/online.sh has the real
+# one, with the loader of the network.
+
+source [file join [file dirname [file normalize [info script]]] screen.tcl]
+
+proc gallery {device args} {
+    screen_on $device {*}$args
+    foreach {name value} {wanted "" begun 0 link "" pictures {} place {}} { set ::online::$name $value }
+    drive::click Charts
+    drive::click "Shown now: [expr {[dict exists $::core::online active] ? "Harbor map" : "Lookout chart"}]" -role button
+}
+# The core with one chart that a person added, and it shows
+set ::harbor {online {active https://maps.example.org/style.json credit "© The mappers" links {https://maps.example.org/style.json "Harbor map"}}}
+set ::seamap https://tiles.openwaters.io/seamap/style.json
+# A copy: the text of ztk::accessible can change under the script.
+proc chosen {name} { format %s [dict get [ztk::accessible [drive::find $name -role radio]] -description] }
+proc word {w} { expr {[winfo viewable $w] ? [drive::Why $w] : "hidden"} }
+
+test online.gallery-1 {each chart has a row and a picture, and the one that shows has the mark} -body {
+    gallery phone pictures [list $::seamap [list ready "P6 2 1 255\nabcdef"]]
+    set out [lmap n {"Lookout chart" "Open Waters Seamap" "Open Waters Seascape"} { chosen $n }]
+    lappend out [lmap c [core::calls {online picture *}] { lindex $c 2 }]
+    set w [winfo parent [drive::find "Open Waters Seamap" -role radio]]
+    lappend out [image width [$w.picture cget -image]]
+} -result {Chosen {} {} {{} https://tiles.openwaters.io/seamap/style.json https://tiles.openwaters.io/seascape/style.json https://tiles.openwaters.io/seascape/style.json} 1}
+
+test online.gallery-2 {a picture that is not ready comes later, and the work ends with the page} -body {
+    set out {}
+    gallery computer pictures [list $::seamap pending]
+    set asked {llength [core::calls "online picture $::seamap *"]}
+    set n [eval $asked]
+    core::tell Online
+    set later [eval $asked]
+    lappend out $n [expr {$later > $n}] [llength [core::calls {online rest}]]
+    drive::click Close
+    core::tell Online
+    lappend out [llength [core::calls {online rest}]] [expr {[eval $asked] == $later}] $::online::pictures
+} -result {1 1 0 1 1 {}}
+
+test online.select-1 {a press shows a chart, and the other press shows the one of Lookout} -body {
+    gallery phone
+    drive::click "Open Waters Seamap" -role radio
+    set out [list [chosen "Open Waters Seamap"] [chosen "Lookout chart"]]
+    drive::click "Lookout chart" -role radio
+    lappend out [chosen "Lookout chart"]
+    drive::click "Open Waters Seamap" -role radio
+    # The core has it already, so it is not added again.
+    lappend out {*}[lmap c [concat [core::calls {online add *}] [core::calls {online select*}]] { lrange $c 1 end }]
+} -result [list Chosen {} Chosen [list add $::seamap] {select} [list select $::seamap]]
+
+test online.select-2 {the settings that do nothing now say so} -body {
+    set out {}
+    foreach more [list {} $::harbor] {
+        foreach page {Display Depths Text} {
+            screen_on computer {*}$more
+            page::open Settings
+            drive::click $page
+            lappend out [drive::sees "An online chart shows now. It looks as its maker drew it, so this page does not change it."]
+        }
+    }
+    set out
+} -result {0 0 0 1 1 1}
+
+test online.add-1 {a link that a person types, and the key Return} -body {
+    gallery phone
+    drive::click "Add an online chart" -role button
+    drive::fill Link " https://maps.example.org/tiles.json"
+    drive::key Return
+    list [core::calls {online add *}] [page::at] [chosen maps.example.org]
+} -result {{{online add https://maps.example.org/tiles.json}} Shown Chosen}
+
+test online.add-2 {a wrong link says so, and the text stays for a repair} -body {
+    gallery phone
+    drive::click "Add an online chart" -role button
+    drive::click "Add it"
+    set out [llength [core::calls {online add *}]]
+    drive::fill Link https://maps.example.org/wrong
+    drive::click "Add it"
+    lappend out [page::at] [drive::sees "It did not open"] [drive::sees "The link did not answer."] [[drive::find Link -role "text field"] get] $::online::wanted
+} -result {0 {Add online} 1 1 https://maps.example.org/wrong {}}
+
+test online.add-3 {a file of this device} -body {
+    proc tk_getOpenFile {args} { return "/maps/my chart.json" }
+    gallery computer
+    drive::click "Add an online chart" -role button
+    drive::click "From a file"
+    list [core::calls {online add *}] [chosen "my chart.json"] [drive::sees "From a file of this device"]
+} -result {{{online add {/maps/my chart.json}}} Chosen 1}
+
+test online.manage-1 {read it again, and remove it} -body {
+    gallery phone {*}$::harbor
+    drive::click "Harbor map: more"
+    set out [list [drive::sees "Not for navigation. The chart looks as its maker drew it. Depths and marks can be missing, old, or wrong, and Lookout does not change them."]]
+    drive::click "Read it again"
+    lappend out [core::calls {online refresh *}]
+    drive::click Remove
+    lappend out [core::calls {online remove *}] [page::at] [chosen "Lookout chart"] [drive::sees "Harbor map"]
+} -result {1 {{online refresh https://maps.example.org/style.json}} {{online remove https://maps.example.org/style.json}} Shown Chosen 0}
+
+test online.manage-2 {a chart that everybody has cannot go, and a press shows it} -body {
+    gallery phone
+    drive::click "Open Waters Seamap: more"
+    set out [drive::sees Remove]
+    drive::click "Show this chart"
+    lappend out [core::calls {online add *}] [drive::sees Remove] [drive::sees "Show this chart"]
+} -result [list 0 [list [list online add $::seamap]] 0 0]
+
+test online.gallery-3 {each control has a name and room for a finger} -body {
+    gallery phone {*}$::harbor
+    set out [list [drive::unnamed] [drive::small]]
+    drive::click "Harbor map: more"
+    lappend out [drive::unnamed] [drive::small]
+    drive::click Back
+    drive::click "Add an online chart" -role button
+    lappend out [drive::unnamed] [drive::small]
+} -result {{} {} {} {} {} {}}
+
+test hud.credit-1 {the credit is on the chart while it shows, also with a page or a report open} -body {
+    set out {}
+    foreach device {phone computer} {
+        screen_on $device {*}$::harbor
+        core::tell Online
+        lappend out [.credit cget -text] [word .credit]
+        page::open Charts
+        drive::Settle
+        lappend out [word .credit]
+        page::close
+        pick::Show {{class LIGHTS name "Thomas Point" rows {}}} -76.4663 38.9702
+        drive::Settle
+        lappend out [word .credit]
+        ::lookout::online select
+        drive::Settle
+        lappend out [winfo manager .credit]
+    }
+    set out
+} -result {{© The mappers} {} {} {} {} {© The mappers} {} {} {} {}}
+
+test setup.online-1 {the first screen leads to the online charts} -body {
+    screen_on phone
+    start::show
+    drive::Settle
+    drive::click "Choose an online chart"
+    list [winfo exists .start] [page::at] [chosen "Lookout chart"]
+} -result {0 Shown Chosen}
+
+test online.network-1 {a file is read only when the core says so, and nothing else than http goes out} -body {
+    screen_on computer
+    set small [info body ::net::small]
+    proc ::net::small {id url command} { lappend ::sent $url }
+    set ::sent {}
+    set path [file join $::root app/theme.css]
+    online::Load ok [list get 1 $path 0]
+    online::Load ok [list get 2 $path 1]
+    online::Load ok [list get 3 ftp://example.org/a 0]
+    online::Load ok [list get 4 HTTP://boat.local/a 0]
+    proc ::net::small {id url command} $small
+    list [lmap c [core::calls {online give *}] { list [lindex $c 2] [string match "*Frame.card*" [lindex $c 3]] [lindex $c 4] }] $::sent
+} -result {{{1 0 0} {2 1 200} {3 0 0}} HTTP://boat.local/a}
+
+test online.network-2 {the path of a file link} -body {
+    lmap url {file:///maps/my%20chart%25.json file://localhost/a/%C3%A9.json file:///C:/maps/a.json {/maps/a [b] $c%20.json}} { online::Path $url }
+} -result [list "/maps/my chart%.json" /a/é.json C:/maps/a.json {/maps/a [b] $c%20.json}]

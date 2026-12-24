@@ -391,12 +391,12 @@ proc page::choice {name sub is command image {more ""}} {
     if {$new} {
         label $w.picture
         ztk::class $w.picture add thumb
-        place $w.picture -x 20 -rely 0.5 -y -1 -width 84 -height 63 -anchor w
+        place $w.picture -x 20 -rely 0.5 -y -1 -width 72 -height 54 -anchor w
         grid rowconfigure $w {0 3} -minsize 18
         frame $w.both
         ztk::class $w.both add clear
         # The check says it with more than a color.
-        button $w.c -width 48 -height 48
+        button $w.c -image icon-none -width 48 -height 48
         ztk::class $w.c add to
         ztk::accessible $w.c -name $name -role radio
         pack $w.c -in $w.both -side left
@@ -412,11 +412,12 @@ proc page::choice {name sub is command image {more ""}} {
         Words $w $w.c
         bind $w.picture <ButtonRelease-1> [list page::Press $w.c %W %x %y]
     }
-    foreach l [list $w.name $w.sub] { if {[winfo manager $l] ne ""} { grid configure $l -padx {118 8} } }
+    foreach l [list $w.name $w.sub] { if {[winfo manager $l] ne ""} { grid configure $l -padx {104 8} } }
     if {[$w.picture cget -image] ne $image} { $w.picture configure -image $image }
-    set image [expr {$is ? "icon-check" : ""}]
+    set image [expr {$is ? "icon-chosen" : "icon-none"}]
     if {[$w.c cget -image] ne $image} { $w.c configure -image $image }
     ztk::accessible $w.c -description [expr {$is ? "Chosen" : ""}]
+    ztk::class $w.c [expr {$is ? "add" : "remove"}] chosen
     $w.c configure -command $command
     if {$more ne ""} { $w.both.more configure -command $more }
 }
@@ -602,7 +603,7 @@ proc page::Wrap {} {
     foreach w [dict values $rows] {
         set room [expr {$all - 40}]
         foreach c [list $w.both $w.c $w.word] { if {[winfo exists $w.rule] && [winfo exists $c]} { set room [expr {$all - 48 - [winfo reqwidth $c]}]; break } }
-        if {[winfo exists $w.picture]} { set room [expr {max(40, $room - 98)}] }
+        if {[winfo exists $w.picture]} { set room [expr {max(40, $room - 72)}] }
         foreach l [list $w.name $w.sub $w.text] {
             if {[winfo exists $l] && [$l cget -wraplength] != $room} { $l configure -wraplength $room }
         }

@@ -21,6 +21,8 @@ namespace eval online {
     variable link ""
     # The pictures: {URL KIND} to {PLACE IMAGE STATE}
     variable pictures {}
+    # The key of a picture to the other kind that it needs
+    variable kinds {}
     # The place that the pictures show
     variable place {}
     variable label ""
@@ -33,7 +35,6 @@ page::define "Add online" online::Add {string cat "Add an online chart"}
 proc online::start {} {
     ::lookout::online loader online::Load
     app::on . <<LookoutOnline>> online::Changed
-    app::on . <<LookoutMariner>> online::Again
 }
 
 # The core asks for a file, or needs it no more. A file of this device is read
@@ -108,16 +109,19 @@ proc online::Picture {url kind} {
         dict set pictures $key [list "" ask]
         Ask $key
     }
-    lindex [dict get $pictures $key] 0
+    lassign [dict get $pictures $key] image state
+    expr {$image eq "" && $kind eq "list" && $state eq "none" ? "icon-charts" : $image}
 }
 
 proc online::Ask {key} {
     variable place
     variable pictures
     dict set pictures $key [lreplace [dict get $pictures $key] 1 1 busy]
+    variable kinds
     lassign $key url kind
+    if {[dict exists $kinds $key]} { set kind [dict get $kinds $key] }
     # Two pixels for each point, for a screen with small pixels
-    set size [dict get {list {9 168 126 0} large {12 880 440 1}} $kind]
+    set size [dict get {list {9 144 108 0} drawn {9 144 108 1} large {12 880 360 1}} $kind]
     lassign $size zoom w h render
     ::lookout::online picture $url {*}$place $zoom $w $h -render $render -command [list online::Got $key]
 }
@@ -132,8 +136,24 @@ proc online::Got {key ok answer} {
         if {$image eq ""} { set image [image create photo -density 2] }
         $image configure -data $data -format ppm
         dict set pictures $key [list $image ready]
-        page::refresh
-    } else { dict set pictures $key [list $image $state] }
+        # The rows can be in the making.
+        after idle page::refresh
+        return
+    }
+    # A chart with no tile that is a picture: the core draws one.
+    if {$state eq "none" && [lindex $key 1] eq "list" && [lindex $key 0] ne ""} { Swap $key drawn; return }
+    dict set pictures $key [list $image $state]
+    if {$state eq "none"} { after idle page::refresh }
+}
+
+# The picture of KEY gets another KIND from the core, and keeps its place.
+proc online::Swap {key kind} {
+    variable pictures
+    variable kinds
+    if {[dict exists $kinds $key]} { dict set pictures $key [list "" none]; after idle page::refresh; return }
+    dict set kinds $key $kind
+    dict set pictures $key [list "" ask]
+    Ask $key
 }
 
 # A picture that was not ready can be ready now.
@@ -150,6 +170,7 @@ proc online::Rest {} {
     ::lookout::online rest
     dict for {- p} $pictures { if {[lindex $p 0] ne ""} { image delete [lindex $p 0] } }
     set pictures {}
+    variable kinds {}
 }
 
 # ---- The page "Shown now"
@@ -165,7 +186,7 @@ proc online::About {url} {
     variable known
     variable wanted
     if {$wanted eq $url && $url ne ""} { return "Reading it…" }
-    if {$url eq ""} { return "Drawn from your charts below" }
+    if {$url eq ""} { return "Drawn from your charts" }
     if {![regexp -nocase {^https?://} $url]} { return "From a file of this device" }
     expr {[dict exists $known $url] ? "Online, needs a connection" : "Online, from [Host $url]"}
 }
@@ -204,7 +225,7 @@ proc online::Select {url} {
 
 # For the settings that shape only the chart of Lookout
 proc online::Note {} {
-    if {[shown]} { page::say "An online chart shows now. It looks as its maker drew it, so nothing on this page changes it." }
+    if {[shown]} { page::say "An online chart shows now. It looks as its maker drew it, so this page does not change it." }
 }
 
 # ---- One online chart
@@ -218,20 +239,23 @@ proc online::One {url} {
     set image [Picture $url large]
     lassign [page::own [list picture $url]] w new
     if {$new} {
-        label $w.picture -height 200 -anchor center
+        frame $w.room -height 180
+        ztk::class $w.room add clear
+        label $w.picture -anchor center
         ztk::class $w.picture add thumb
         ztk::accessible $w.picture -role image -name "Picture of the chart"
-        grid $w.picture -sticky ew -padx 20 -pady {8 6}
+        place $w.picture -in $w.room -x 0 -y 0 -relwidth 1 -relheight 1
+        grid $w.room -sticky ew -padx 20 -pady {8 6}
         grid columnconfigure $w 0 -weight 1
     }
     if {[$w.picture cget -image] ne $image} { $w.picture configure -image $image }
-    set none [expr {$image eq "" ? [lindex [dict get $online::pictures [list $url large]] 1] : ""}]
+    set none [expr {$image eq "" ? [lindex [dict get $::online::pictures [list $url large]] 1] : ""}]
     page::Set $w.picture [dict get {"" "" ask "" busy "" pending "Drawing a picture of this place…" none "There is no picture of this place."} $none]
     if {$active} { page::state "Shown now" "" "" good } else { page::buttons [list [list "Show this chart" [list online::Select $url] main]] }
     Problem $s
     page::say "Not for navigation. The chart looks as its maker drew it. Depths and marks can be missing, old, or wrong, and Lookout does not change them."
-    page::state "Where it comes from" $url "" off
-    if {$active && [dict get $s credit] ne ""} { page::state "Made by" [dict get $s credit] "" off }
+    page::state "Where it comes from" $url "" none
+    if {$active && [dict get $s credit] ne ""} { page::state "Made by" [dict get $s credit] "" none }
     if {![dict exists [dict get $s links] $url]} return
     set more [list [list [expr {[dict get $s busy] ? "Reading it…" : "Read it again"}] [list ::lookout::online refresh $url]]]
     if {![dict exists $known $url]} { lappend more [list Remove [list online::Remove $url]] }

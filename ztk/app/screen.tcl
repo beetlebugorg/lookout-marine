@@ -243,8 +243,11 @@ proc screen::Layout {} {
 # The credit of an online chart: above the scale, or above LOW with no scale.
 proc screen::Credit {x0 x1 low} {
     variable gap
+    variable wide
     if {[.credit cget -text] eq ""} { place forget .credit; return }
     if {[winfo manager .scale] ne ""} { incr low [expr {-[winfo reqheight .scale] - $gap}] }
+    # On a wide window the scale is beside the numbers, and this is wider.
+    if {$wide && [winfo manager .bar] ne ""} { set low [expr {min($low, [dict get [place info .bar] -y] - [winfo reqheight .bar] - $gap)}] }
     # The buttons at the right stay free.
     .credit configure -wraplength [expr {max(120, min(360, $x1 - $x0 - $::hud::size - 2 * $gap))}]
     place .credit -x $x0 -y $low -anchor sw

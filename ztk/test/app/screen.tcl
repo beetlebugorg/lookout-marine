@@ -144,7 +144,7 @@ proc core::screen {} {
             picture { {*}[lindex $args end] ok [expr {[dict exists $::core::pictures $url] ? [dict get $::core::pictures $url] : "none"}]; return }
             default { return }
         }
-        app::said LookoutOnline
+        event generate . <<LookoutOnline>> -when tail
     }
     # The state is the default with the changes in ::core::noaa. The waters that
     # are here are in ::core::here, and each has 118 charts.
