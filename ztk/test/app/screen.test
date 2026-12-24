@@ -2121,6 +2121,13 @@ proc blinks {script} {
     try { uplevel 1 $script } finally { trace remove execution hud::Work leave {lappend ::turns $::hud::worked ;#} }
     return $::turns
 }
+test window.building-21 {a chart that moves does not ask for the list of all charts each time} -setup { set ::chart::loose {}; screen_on phone charts {/a.pmtiles /b.pmtiles} state open } -body {
+    core::tell Chart
+    set ::asked 0
+    trace add execution ::lookout::library enter {apply {{call op} { if {[lindex $call 1] eq "charts"} { incr ::asked } }}}
+    foreach on {1 0 1 0 1} { set ::core::building $on; core::tell Chart }
+    list $::chart::seen $::asked
+} -cleanup { foreach t [trace info execution ::lookout::library] { trace remove execution ::lookout::library {*}$t }; set ::core::building 0; core::tell Chart } -result {1 0}
 test window.building-3 {a chart that builds for a moment shows nothing, a longer one a line, and no message comes} -body {
     screen_on phone
     set ::hud::workwaits {500 700}
