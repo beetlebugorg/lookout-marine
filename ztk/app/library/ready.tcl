@@ -18,6 +18,9 @@ namespace eval ready {
     variable from library
     # The charts before the work
     variable had {}
+    # A person ordered the work since this start. Work that an earlier start
+    # left goes on by itself, and then the place of the map stays.
+    variable ordered 0
     # The new charts of the last work are not on the list yet
     variable late 0
     # A person switched a set or removed one, and the chart does not know yet
@@ -38,6 +41,7 @@ proc ready::prepare {path} {
     variable asked $path
     variable busy
     variable had
+    variable ordered 1
     if {!$busy} { set had [::lookout::library charts] }
     ::lookout::library prepare $asked
 }
@@ -86,6 +90,8 @@ proc ready::Read {} {
     if {$state in {reading working}} {
         if {!$busy} { set had [::lookout::library charts]; set late 0 }
         set busy 1
+        # At a start the charts that are ready do not wait for the others.
+        if {[First]} { set had [::lookout::library charts] }
         Show $p
         page::refresh
         return
@@ -116,7 +122,7 @@ proc ready::Read {} {
                 set late 1
                 if {$state eq "done" && $had ne ""} { set ::ready::turned 1 }
             } else {
-                if {$new eq "" && [Only [dict get $p path]]} { Pictures 1 } else { All $new }
+                if {$new eq "" && [Only [dict get $p path]]} { Pictures 1 } else { Came $new }
                 page::refresh
                 return
             }
@@ -124,18 +130,14 @@ proc ready::Read {} {
     }
     if {$late && [New] ne ""} {
         set late 0
-        All [New]
+        Came [New]
         page::refresh
         return
     }
     if {$opening} {
         chart::Tell
         if {[finding]} return
-        if {[::lookout::library charts] ne ""} {
-            All
-            # The core goes to the last place by itself.
-            if {[::lookout::chart remembered]} { set ::chart::fitting 0 }
-        } else {
+        if {![First]} {
             set opening 0
             start::charts
             Pictures
@@ -145,6 +147,26 @@ proc ready::Read {} {
         chart::Reload
     }
     page::refresh
+}
+
+# Opens the charts of this device at a start. 0 when there are none, or when the
+# core has not read all of the sets yet.
+proc ready::First {} {
+    variable opening
+    if {!$opening || [finding] || [::lookout::library charts] eq ""} { return 0 }
+    All
+    # The core goes to the last place by itself.
+    if {[::lookout::chart remembered]} { set ::chart::fitting 0 }
+    return 1
+}
+
+# NEW charts are ready. A person who ordered them wants to see them.
+proc ready::Came {new} {
+    variable ordered
+    variable had
+    set see [expr {$ordered || $had eq "" || ![::lookout::chart remembered]}]
+    set ordered 0
+    if {$see} { All $new } else { chart::Reload }
 }
 
 # Opens the charts of this device, with NEW in view.

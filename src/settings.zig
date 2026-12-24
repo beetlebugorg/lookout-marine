@@ -287,6 +287,15 @@ pub const Store = struct {
         self.flushLocked();
     }
 
+    /// How long until `tick` writes the file, in milliseconds. Null when
+    /// nothing is waiting.
+    pub fn dueIn(self: *Store) ?i64 {
+        self.mu.lock();
+        defer self.mu.unlock();
+        const since = self.dirty_at orelse return null;
+        return @max(0, coalesce_ms - (clock.wallMs() - since));
+    }
+
     /// Write the file now, whatever the coalesce window says. Does nothing
     /// when there is nothing waiting.
     pub fn flush(self: *Store) void {

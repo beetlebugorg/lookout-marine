@@ -167,6 +167,12 @@ export fn lookout_noaa_update(n: ?*lookout_noaa, dest_dir: ?[*:0]const u8) void 
     x.update(std.mem.span(dest));
 }
 
+export fn lookout_noaa_resume(n: ?*lookout_noaa, dest_dir: ?[*:0]const u8) void {
+    const x = n orelse return;
+    const dest = dest_dir orelse return;
+    x.@"resume"(std.mem.span(dest));
+}
+
 export fn lookout_noaa_update_due(n: ?*lookout_noaa) c_int {
     const x = n orelse return 0;
     return @intFromBool(x.updateDue(@divFloor(clock.wallMs(), 1000)));

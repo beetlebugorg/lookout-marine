@@ -28,6 +28,8 @@ const Service = struct {
     check: c_int = 2,
     dues: u32 = 0,
     closed: u32 = 0,
+    /// How often the loader asked for the rest of an old download.
+    resumed: u32 = 0,
 
     /// Larger than a signed number of 64 bits.
     const id: u64 = 0xF000_0000_0000_0001;
@@ -50,6 +52,7 @@ const Service = struct {
         .gives_back = givesBack,
         .outdated = outdated,
         .update = update,
+        .@"resume" = goOn,
         .update_check = checkOf,
         .set_update_check = setCheck,
         .update_due = due,
@@ -79,6 +82,9 @@ const Service = struct {
         x.body_len += len;
         x.status = status;
         if (done != 0) _ = x.ends.fetchAdd(1, .release);
+    }
+    fn goOn(n: *c.Noaa, folder: [*:0]const u8) callconv(.c) void {
+        if (of(n).get != null and std.mem.eql(u8, std.mem.span(folder), "/d/NOAA")) of(n).resumed += 1;
     }
     fn changed(n: *c.Noaa) callconv(.c) c_int {
         defer of(n).changes = false;
@@ -2045,6 +2051,7 @@ test "the charts of NOAA: the script brings the files, and the service orders th
         defer r.deinit();
         _ = try r.it.eval("lookout::noaa loader {lappend loads}");
         try r.until("llength [lookout::noaa state]", "42");
+        try testing.expectEqual(@as(u32, 1), x.resumed);
         try r.expect("dict get [lookout::noaa state] catalog", "0");
         try r.expect("lookout::noaa regions", "{id d5 name Mid-Atlantic box {-78.5 33.8 -73.4 40.6} panel states} {id d17 name Alaska box {-169.0 51.5 -130.5 71.4} panel alaska}");
         _ = try r.it.eval("lookout::noaa cost d5 -command answer");

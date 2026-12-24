@@ -2536,6 +2536,9 @@ pub const Lookout = struct {
         // the window has passed. A settings file written once at startup and
         // never again would otherwise never reach the disk.
         if (self.store) |s| s.tick();
+        // The same for the pose: a pan that ended inside the cadence is
+        // written here, with no frame after it.
+        self.saveView(false);
 
         var step = frame_rules.decide(.{
             .animating = self.cam.animating(),
@@ -2546,6 +2549,7 @@ pub const Lookout = struct {
         });
         self.ticks_since_change = step.ticks_since_change;
         step = frame_rules.withPictures(step, pictures_busy);
+        step = frame_rules.withUnsaved(step, self.unsavedMs());
         self.wake.decided(step.verdict == .idle);
         return step;
     }
@@ -2632,6 +2636,15 @@ pub const Lookout = struct {
         self.saved_view = v;
         self.saved_view_ms = now;
         writeView(store, v);
+    }
+
+    /// How long until something this handle persists may be written, or null
+    /// when all of it is on the disk.
+    fn unsavedMs(self: *Lookout) ?i64 {
+        const store = self.store orelse return null;
+        if (store.dueIn()) |ms| return ms;
+        if (!viewMoved(self.saved_view, self.view())) return null;
+        return view_save_ms - (clock.wallMs() - self.saved_view_ms);
     }
 
     /// True when this pose is a different one from the last written down.
