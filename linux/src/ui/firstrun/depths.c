@@ -218,7 +218,7 @@ lk_depth_fill_pills (LkDepthStep *step)
   while ((child = gtk_widget_get_first_child (step->pills)) != NULL)
     gtk_box_remove (GTK_BOX (step->pills), child);
 
-  for (guint i = 0; i < G_N_ELEMENTS (plan.clearances); i++)
+  for (guint i = 0; i < G_N_ELEMENTS (plan.clearances) && plan.clearances[i] > 0; i++)
     {
       double metres = plan.clearances[i] * plan.metres_per_unit;
       g_autofree char *text = lk_depth_measure (step, metres, 0);

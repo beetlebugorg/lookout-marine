@@ -78,7 +78,10 @@ namespace lkw
         struct ::lookout_depth_plan const &plan() const { return plan_; }
         std::vector<double> Clearances() const
         {
-            return { std::begin(plan_.clearances), std::end(plan_.clearances) };
+            std::vector<double> out;
+            for (double c : plan_.clearances)
+                if (c > 0) out.push_back(c);
+            return out;
         }
         // The illustration's seabed and soundings, from the core
         // (lookout_depth_preview).
