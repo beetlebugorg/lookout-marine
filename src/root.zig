@@ -59,6 +59,7 @@ pub const noaa = @import("noaa.zig");
 pub const bakejob = @import("bakejob.zig");
 pub const bake_rules = @import("shell/bake.zig");
 const frame_rules = @import("shell/frame.zig"); // when the next frame is
+const Glide = @import("shell/glide.zig").Glide; // the way to a new view
 const palette = @import("shell/palette.zig"); // the colours the core adds
 
 const MAX_SCHEMES = 3; // day / dusk / night
@@ -913,6 +914,7 @@ pub const Lookout = struct {
 
     /// Follow mode and course-up, off until a shell turns them on.
     follow: Follow = .{},
+    glide: Glide = .{},
     /// Own ship between fixes, and where this frame draws it (lon, lat).
     ship: ShipDisplay = .{},
     ship_at: ?[2]f64 = null,
@@ -1865,6 +1867,7 @@ pub const Lookout = struct {
     /// Turn follow mode on or off. Turning it on moves the chart at once when
     /// a fresh fix exists; with none, follow waits armed and the camera holds.
     pub fn setFollow(self: *Lookout, on: bool) void {
+        self.glide.stop();
         if (!on) return self.follow.clear();
         self.follow.on = true;
         self.follow.applied = null;
@@ -1875,6 +1878,7 @@ pub const Lookout = struct {
     /// Turn course-up on or off. On, the chart turns so own ship's heading
     /// points up the screen and keeps turning with it.
     pub fn setCourseUp(self: *Lookout, on: bool) void {
+        self.glide.stop();
         self.follow.course_up = on;
         if (on) {
             self.tickShip();
@@ -1901,6 +1905,8 @@ pub const Lookout = struct {
     /// heading. The display position moves every frame, so this runs every
     /// frame; when nothing moved it costs one comparison.
     fn followTick(self: *Lookout) void {
+        // The glide holds own ship until it has arrived.
+        if (self.glide.on) return;
         var moved = self.follow.rotate(self.cam, self.ship.upDeg());
         if (self.follow.apply(self.cam, self.shipWorld())) moved = true;
         if (moved) self.markDirty();
@@ -2306,6 +2312,7 @@ pub const Lookout = struct {
     /// Move the camera. Pan/zoom/rotate never re-tessellate; a big jump to new
     /// ground may want build() for fresh detail.
     pub fn setView(self: *Lookout, v: View) void {
+        self.glide.stop();
         self.cam.center = camera.lonLatToWorld(v.lon, v.lat);
         self.cam.zoom = cthost.toCt(v.zoom);
         self.cam.rotation = v.rotation_deg * std.math.pi / 180.0;
@@ -2314,6 +2321,16 @@ pub const Lookout = struct {
         // stale cursor pivot) on the next frames.
         self.cam.setTarget();
         self.cam.clampY();
+        self.markDirty();
+    }
+    /// Glide from the view `from` to the one that is set now, in `seconds`. A
+    /// hand on the chart ends it where it is. With follow on, own ship leads.
+    pub fn glideFrom(self: *Lookout, from: View, seconds: f64) void {
+        var old = self.cam.*;
+        old.center = camera.lonLatToWorld(from.lon, from.lat);
+        old.zoom = cthost.toCt(from.zoom);
+        old.rotation = from.rotation_deg * std.math.pi / 180.0;
+        self.glide.start(self.cam, old, if (self.follow.on) self.shipWorld() else null, seconds);
         self.markDirty();
     }
     pub fn view(self: *Lookout) View {
@@ -2405,10 +2422,12 @@ pub const Lookout = struct {
     // Pan and zoom go through the follow controller: a pan turns follow off, a
     // zoom keeps it on and pivots on own ship.
     pub fn panPixels(self: *Lookout, dx: f32, dy: f32) void {
+        self.glide.stop();
         self.follow.pan(self.cam, dx, dy);
         self.markDirty();
     }
     pub fn zoomAt(self: *Lookout, dzoom: f64, x_pt: f32, y_pt: f32) void {
+        self.zoomByHand();
         self.follow.zoomAbout(self.cam, dzoom, x_pt, y_pt);
         self.markDirty();
     }
@@ -2423,10 +2442,16 @@ pub const Lookout = struct {
     // Mouse coords from a HiDPI window arrive in logical points — which is the
     // camera's own unit now, so they pass straight through.
     pub fn panLogical(self: *Lookout, dx_pt: f32, dy_pt: f32) void {
+        self.glide.stop();
         self.follow.pan(self.cam, dx_pt, dy_pt);
         self.markDirty();
     }
+    /// A zoom ends a glide that zooms too. One that only moves goes on.
+    fn zoomByHand(self: *Lookout) void {
+        if (self.glide.zoom1 != null or !self.follow.on) self.glide.stop();
+    }
     pub fn zoomAtLogical(self: *Lookout, dzoom: f64, x_pt: f32, y_pt: f32) void {
+        self.zoomByHand();
         self.follow.zoomToward(self.cam, dzoom, x_pt, y_pt); // eases in tickAnim
         self.markDirty();
     }
@@ -2438,6 +2463,7 @@ pub const Lookout = struct {
     /// so the chart trails the fingers and arrives after they stop. This
     /// entry also clears an ease already running.
     pub fn zoomAboutLogical(self: *Lookout, dzoom: f64, x_pt: f32, y_pt: f32) void {
+        self.zoomByHand();
         self.follow.zoomAbout(self.cam, dzoom, x_pt, y_pt);
         self.markDirty();
     }
@@ -2454,6 +2480,7 @@ pub const Lookout = struct {
         const cy = sz[1] * 0.5;
         const a0 = std.math.atan2(@as(f64, prev_y - cy), @as(f64, prev_x - cx));
         const a1 = std.math.atan2(@as(f64, cur_y - cy), @as(f64, cur_x - cx));
+        self.glide.stop();
         self.follow.course_up = false; // the mariner turned the chart by hand
         self.cam.rotation += a1 - a0;
         self.markDirty();
@@ -2461,6 +2488,7 @@ pub const Lookout = struct {
 
     /// Snap the view back to north-up.
     pub fn resetRotation(self: *Lookout) void {
+        self.glide.stop();
         self.follow.course_up = false; // north-up is the opposite of course-up
         if (self.cam.rotation == 0) return;
         self.cam.rotation = 0;
@@ -2469,12 +2497,14 @@ pub const Lookout = struct {
 
     /// Start a fling (momentum pan) with a logical-px/sec velocity.
     pub fn flingStart(self: *Lookout, vx: f64, vy: f64) void {
+        self.glide.stop();
         self.cam.flingStart(vx, vy);
     }
 
-    /// True while the camera is easing a zoom or coasting a fling.
+    /// True while the camera is easing a zoom, coasting a fling, or gliding to
+    /// a new view.
     pub fn animating(self: *Lookout) bool {
-        return self.cam.animating();
+        return self.cam.animating() or self.glide.on;
     }
 
     /// Advance camera animations by `dt` seconds; call each frame while animating.
@@ -2495,6 +2525,7 @@ pub const Lookout = struct {
     /// scaminLat, and `styleLatMoved` handles that.
     pub fn tickAnim(self: *Lookout, dt: f64) void {
         self.cam.tick(dt);
+        self.glide.tick(self.cam, dt, if (self.follow.on) self.shipWorld() else null);
         self.markDirty();
     }
 
@@ -2523,7 +2554,7 @@ pub const Lookout = struct {
         const dt = frame_rules.delta(self.last_tick_ms, now);
         self.last_tick_ms = now;
 
-        if (self.cam.animating()) {
+        if (self.animating()) {
             self.tickAnim(dt);
         }
         // A resolve's answer stalls on the first one without this.
@@ -2538,7 +2569,7 @@ pub const Lookout = struct {
         if (self.store) |s| s.tick();
 
         var step = frame_rules.decide(.{
-            .animating = self.cam.animating(),
+            .animating = self.animating(),
             .needs_redraw = self.needsRedraw(),
             .building = self.isBuilding(),
             .plugins_active = self.pluginsActive() and (self.wake.mustPoll(now) or self.alertsUp()),
@@ -4052,6 +4083,8 @@ test {
     _ = bakejob;
     // Pictures of charts, which open a handle and so cannot be a root either.
     _ = pics;
+    // The way to a new view, on the camera of charttable.
+    _ = @import("shell/glide.zig");
 }
 
 test "an S-52 colour reads the same on every call, and an unknown token reads none" {

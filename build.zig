@@ -1063,6 +1063,7 @@ pub fn build(b: *std.Build) void {
         "src/pick.zig",
         // Pictures of charts open a second handle, so they cannot be a root.
         "src/pictures.zig",
+        "src/shell/glide.zig",
         // The bake job @cImports tile57, so it cannot be a root of its own:
         // only a compilation with the engine's include path analyses it.
         "src/bakejob.zig",

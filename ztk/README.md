@@ -103,7 +103,8 @@ The core draws each frame out of sight, on the chart thread, and `src/surface.zi
 | `pan DX DY`, `fling VX VY` | A | `lookout_pan_logical` `lookout_fling_start` |
 | `zoom STEPS ?-at {X Y}? ?-ease BOOL?` | A | `lookout_zoom_at_logical` `lookout_zoom_about_logical` |
 | `rotate X0 Y0 X1 Y1`, `northup` | A | `lookout_rotate_drag_logical` `lookout_reset_rotation` |
-| `go LON LAT ?-zoom Z? ?-scale N? ?-rotation D?`, `fit` | A | `lookout_set_view` `lookout_zoom_delta_for_scale` `lookout_fit_chart` |
+| `go LON LAT ?-zoom Z? ?-scale N? ?-rotation D? ?-ease BOOL?`, `fit ?-ease BOOL?` | A | `lookout_set_view` `lookout_zoom_delta_for_scale` `lookout_fit_chart` |
+| `glide SECONDS`: `go`, `fit`, `northup`, and turning `follow` or `courseup` on glide to the new view in this time. With 0 nothing eases, a zoom too | A | `lookout_glide_from` |
 | `place X Y` gives `lon lat` | Q | `lookout_screen_to_geo` |
 | `pin NAME LON LAT`, `unpin NAME`, `pins` gives `NAME {X Y} ...` | A, S | `lookout_geo_to_screen` |
 | `open PATHS`, `close`, `state` gives `none`, `opening`, `open`, or `failed` with the reason. `opening symbols` is the first start on a device, which makes the symbols | A, S | `lookout_open_in_window` `lookout_open_charts_in_window` `lookout_charts_add` `lookout_default_view` `lookout_close` `lookout_atlas_cache_ready` |

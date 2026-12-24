@@ -126,5 +126,37 @@ foreach {text n} {1:25k 25000 25,000 25000 700000 700000 1:2000 2000} {
 }
 check "a wrong text is no scale" [expr {[lookout::parse scale abc] eq ""}]
 
+# A move that glides goes there in steps, and ends in the same place.
+start
+lookout::chart glide 0.4
+set from [view 0]
+lookout::chart go -76.47 38.97
+spin 150
+check "a move glides" [expr {[view 0] > $from && [view 0] < -76.47}]
+rest
+check "and ends in its place" [expr {abs([view 0] + 76.47) < 1e-9 && abs([view 1] - 38.97) < 1e-9 && abs([view 2] - 13) < 1e-9}]
+set p [whereis 250 250]
+lookout::chart zoom 1 -at {250 250}
+rest
+check "a step of the zoom is a whole one" [expr {abs([view 2] - 14) < 0.001}]
+stays "about its place" $p 250 250
+set view [lookout::chart view]
+lookout::chart go -76.2 38.9 -ease 0
+lookout::chart place 0 0 -command list
+spin 100
+check "with -ease 0 it jumps" [expr {[view 0] == -76.2}]
+lookout::chart go -76.48 38.97 -ease 0
+rest
+lookout::chart go -76.47 38.97
+spin 100
+touch down 0 600 500
+lookout::chart fling 0 0
+spin 100
+set held [lookout::chart view]
+spin 300
+check "a finger stops it where it is" [expr {$held eq [lookout::chart view] && [view 0] < -76.47}] "was at $held"
+touch up 0 600 500
+lookout::chart glide 0
+
 puts [expr {$failed ? "$failed FAILED" : "all passed"}]
 exit [expr {$failed > 0}]

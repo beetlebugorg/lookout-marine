@@ -112,7 +112,7 @@ proc chart::Closer {} {
     if {$scale <= 20000 || $scale > 100000} return
     set from $view
     lassign $view lon lat zoom turn
-    ::lookout::chart go $lon $lat -zoom [expr {$zoom + log($scale / 20000.0) / log(2)}] -rotation $turn
+    ::lookout::chart go $lon $lat -zoom [expr {$zoom + log($scale / 20000.0) / log(2)}] -rotation $turn -ease 0
 }
 
 # The new charts are in view, so now all charts open at the same place.
@@ -151,7 +151,7 @@ proc chart::State {} {
                 variable closer 1
                 variable late
                 after cancel $late
-                ::lookout::chart fit
+                ::lookout::chart fit -ease 0
                 # The chart does its work in order, so this answer comes after
                 # the fit. A slow device can take many seconds for its first one.
                 variable fits
@@ -159,7 +159,7 @@ proc chart::State {} {
             } elseif {$place ne ""} {
                 lassign $place lon lat zoom turn
                 set place ""
-                ::lookout::chart go $lon $lat -zoom $zoom -rotation $turn
+                ::lookout::chart go $lon $lat -zoom $zoom -rotation $turn -ease 0
             }
         }
         default Tell
