@@ -143,7 +143,8 @@ With no charts, `open {}` shows the coastline of the world. So a chart handle is
 | `info NAME` gives `type`, `value`, `default`, and `values` or `min max step` | S | `lookout_mariner_defaults` |
 | `languages` | S | `lookout_chart_languages` |
 | `color TOKEN ?SCHEME?` as `#rrggbb`, for the scheme of now or another one | S | `lookout_s52_color` |
-| `boat ?DRAFT CLEARANCE?` keeps the draft and the water under the keel, in meters. Nothing when nobody said it | S | |
+| `boat ?DRAFT CLEARANCE ?NAME VALUE ...??` keeps the draft and the water under the keel, in meters, and in the same write the settings behind them. Nothing when nobody said it | S | |
+| `byhand` is 1 when a person chose the depths, and 0 when they come from the boat | S | |
 | `depthplan DRAFT CLEARANCE UNIT` gives the depths for a boat in whole `meters` or `feet`, and the picture of the ground | S | `lookout_depth_plan` `lookout_depth_preview` |
 
 | Page | Names | `type` |
