@@ -15,6 +15,8 @@ namespace eval chart {
     variable from {}
     variable place {}
     variable late {}
+    # The first view can go closer.
+    variable closer 0
 }
 
 proc chart::choose {} {
@@ -59,12 +61,29 @@ proc chart::Show {paths {new {}}} {
     ::lookout::chart open [expr {$all ne "" ? $new : $paths}]
 }
 
+# All of a harbor chart is often at 1:40,000, and there the chart itself hides
+# its buoys and lights. So the first view goes on to 1:20,000. A chart of a
+# coast stays as it is, as its middle would be open water.
+proc chart::Closer {} {
+    variable closer
+    variable from
+    set view [::lookout::chart view]
+    if {!$closer || $view eq $from} return
+    set closer 0
+    set scale [::lookout::chart scale]
+    if {$scale <= 20000 || $scale > 100000} return
+    set from $view
+    lassign $view lon lat zoom turn
+    ::lookout::chart go $lon $lat -zoom [expr {$zoom + log($scale / 20000.0) / log(2)}] -rotation $turn
+}
+
 # The new charts are in view, so now all charts open at the same place.
 proc chart::Behind {} {
     variable all
     variable place
     variable from
     variable late
+    Closer
     if {$all eq "" || $from eq "" || [::lookout::chart view] eq $from} return
     after cancel $late
     set place [::lookout::chart view]
@@ -90,12 +109,12 @@ proc chart::State {} {
             if {$fitting} {
                 set fitting 0
                 variable all
-                variable from ""
-                if {$all ne ""} {
-                    set from [::lookout::chart view]
-                    # The view can be the right one already.
-                    variable late [after 2000 { set ::chart::from none; chart::Behind }]
-                }
+                variable from [::lookout::chart view]
+                variable closer 1
+                # The view can be the right one already.
+                variable late
+                after cancel $late
+                set late [after 2000 { set ::chart::from none; chart::Behind; set ::chart::closer 0 }]
                 ::lookout::chart fit
             } elseif {$place ne ""} {
                 lassign $place lon lat zoom turn
