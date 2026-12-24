@@ -364,11 +364,14 @@ proc screen::Place {} {
         if {![winfo exists $part]} continue
         if {$covered || $y0 + $::hud::size > $limit || ($part eq ".menu" && $more)} { place forget $part } else { place $part -x $x -y $y0 -anchor $anchor }
     }
-    # The line with the words (hud/what.tcl): at the left of the compass, or on a wide window in the
-    # middle. An alarm or a message goes before it, and so do a report and a page.
-    if {![hud::says] || $covered || [pick::shown] || [page::shown]} { place forget .what } elseif {$wide} {
-        place .what -x $center -y $top -anchor n -width [expr {min(480, $middle)}] -height 40
-    } else { place .what -x $x0 -y [expr {$y0 + ($::hud::size - 40) / 2}] -anchor nw -width [expr {$x1 - $x0 - $::hud::size - $gap}] -height 40 }
+    # The line with the words (hud/what.tcl): between the menu and the compass. An
+    # alarm or a message goes before it on a wide window, and so do a report and a
+    # page.
+    if {![hud::says] || $covered || [pick::shown] || [page::shown]} { place forget .what } else {
+        set x [expr {$x0 + ([winfo exists .menu] && [winfo manager .menu] ne "" ? $::hud::size + $gap : 0)}]
+        lassign [hud::whatsize [expr {min(480, $x1 - $::hud::size - $gap - $x)}]] wide_ high_
+        place .what -x $x -y [expr {$wide && $top > $first ? $top : $y0 + ($::hud::size - 40) / 2}] -anchor nw -width $wide_ -height $high_
+    }
     if {[page::shown]} { Page $x0 $y0 $x1 $y1 $w $h $above $under }
     Report $x0 $x1 $above [expr {$wide ? $top : $top - $::hud::size - $gap}]
     hud::cross .chart -top [expr {$rest ? ($top > $first ? $top : $y0) : max($top, $y0 + $::hud::size)}] -bottom [expr {$h - $above}]
