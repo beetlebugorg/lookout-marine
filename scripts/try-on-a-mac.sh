@@ -63,6 +63,20 @@ ZIG17=${ZIG17:-$(zig 0.17.0)}
 export ZIG16 ZIG17
 # scripts/build-wamr.sh finds zig by its name.
 PATH=$(dirname "$ZIG16"):$PATH
+# Zig compiles the build file of a tile57 or a charttable beside this folder,
+# also when the pinned one is used. The core needs Zig 0.16, and a neighbour for
+# a newer Zig stops it. Then all is built in a copy with no neighbours.
+for near in ../tile57 ../charttable; do
+  if [ -f $near/build.zig.zon ] && ! grep -q 'minimum_zig_version = "0\.1[0-6]\.' $near/build.zig.zon; then
+    copy=$top/zig-out/alone/lookout
+    echo "$near needs a newer Zig than the core, so this builds in $copy, from your last commit" >&2
+    if [ -e "$copy/.git" ]; then git -C "$copy" checkout -q --detach "$(git rev-parse HEAD)"; else
+      git worktree prune
+      git worktree add -q --detach "$copy" HEAD
+    fi
+    exec sh "$copy/scripts/try-on-a-mac.sh" $what "$@"
+  fi
+done
 # All packages first. Else the first build prints "invalid option: -Dcpu" for a
 # package that it does not have yet, and then goes on.
 "$ZIG16" build --fetch=all
