@@ -138,6 +138,9 @@ pub const Host = struct {
     sprite: ?ct.sprite.Sprite = null,
     glyph_atlas: ?ct.glyphs.GlyphAtlas = null,
     sprite_uploaded: u32 = 0,
+    /// The scene that was up when the sheets last changed. It has the places of
+    /// its signs in the old sheets, so the GPU keeps those until the next scene.
+    sheets_after: ?u64 = null,
     glyphs_dirty: bool = false,
     /// Missing-image names already answered, so a name is rendered once and
     /// not once per frame.
@@ -240,6 +243,7 @@ pub const Host = struct {
         // A fresh device holds none of the old one's buffers or textures.
         self.uploaded = .{};
         self.sprite_uploaded = 0;
+        self.sheets_after = null;
         self.glyphs_dirty = self.glyph_atlas != null;
         self.m.setViewport(@floatFromInt(opts.width), @floatFromInt(opts.height));
     }
@@ -499,7 +503,7 @@ pub const Host = struct {
     /// charttable decodes the PNG itself, so the host hands over bytes and
     /// keeps no atlas of its own.
     pub fn setSprite(self: *Host, index_json: []const u8, png_bytes: []const u8, ratio: f32, scheme: cc.tile57_scheme) bool {
-        self.m.waitForBuild(); // a build in flight is reading the atlases
+        self.beforeSheets();
         // The sheet's index states the real pixelRatio per cell — tile57 writes
         // the bake scale into it (1 at a 1x bake, 2 at 2x) — so charttable
         // already draws each cell at its authored logical size. Do NOT correct
@@ -512,8 +516,8 @@ pub const Host = struct {
         self.applyAssets();
         self.asset_ratio = ratio;
         self.asset_scheme = scheme;
-        // A new sheet is new pixels AND new cells: both streams are stale.
-        self.uploaded = .{};
+        // A new sheet is new pixels AND new cells. It goes up with the scene
+        // that is built with it.
         self.sprite_uploaded = 0;
         // Symbol runs answered for the old sheet were rendered in the old
         // palette at the old density.
@@ -535,7 +539,7 @@ pub const Host = struct {
     /// tile57's SDF glyph sheet, which is exactly the shape charttable's
     /// addSdfSheet takes — so no fontnik PBFs are needed anywhere.
     pub fn setGlyphSheet(self: *Host, index_json: []const u8, rgba: []const u8, w: u32, h: u32) bool {
-        self.m.waitForBuild();
+        self.beforeSheets();
         if (self.glyph_atlas == null) {
             self.glyph_atlas = ct.glyphs.GlyphAtlas.init(self.alloc, ct.glyphs.default_width) catch return false;
         }
@@ -551,6 +555,34 @@ pub const Host = struct {
             .sprite = if (self.sprite) |*s| s else null,
             .glyph_atlas = if (self.glyph_atlas) |*a| a else null,
         });
+        self.sheets_after = self.m.scene_generation;
+    }
+
+    /// Whether the scene that is up was built with the sheets of now. A sheet
+    /// that changes moves its cells: a new one has others, and one that grows
+    /// moves all of them, as a scene holds each place as a part of the height.
+    /// Such a sheet below the old scene draws wrong signs all over the chart.
+    fn sheetsFit(self: *const Host) bool {
+        return self.sheets_after == null or self.sheets_after.? != self.m.scene_generation;
+    }
+
+    /// The scene and its sheets to the GPU, together. Never the sheets alone:
+    /// they wait for the scene that is built with them. Under gpu_mu, as a
+    /// present can run without the api lock, and this frees what it draws.
+    fn land(self: *Host) void {
+        self.gpu_mu.lock();
+        defer self.gpu_mu.unlock();
+        const g = if (self.g) |*g| g else return;
+        if (!self.sheetsFit()) return;
+        self.syncAtlases();
+        _ = self.m.uploadIfChanged(g, &self.uploaded) catch {};
+    }
+
+    /// Before a sheet changes. The worker reads the sheets, so its build ends
+    /// first, and that scene goes up while its sheets are still here.
+    fn beforeSheets(self: *Host) void {
+        self.m.waitForBuild();
+        self.land();
     }
 
     /// Fold one MapLibre sprite PACK — an alt style's, fetched by the shell —
@@ -591,7 +623,7 @@ pub const Host = struct {
     /// that has a thread to spare does it there and comes here with the
     /// pixels. `img.rgba` is borrowed for the call.
     pub fn addSpriteCells(self: *Host, prefix: []const u8, index_json: []const u8, img: ct.png.Image) usize {
-        self.m.waitForBuild(); // the build worker reads the sprite
+        self.beforeSheets();
         var tmp = std.heap.ArenaAllocator.init(self.alloc);
         defer tmp.deinit();
         const ta = tmp.allocator();
@@ -972,7 +1004,12 @@ pub const Host = struct {
         // swap instead of a buffer upload.
         self.m.setStagingGpu(if (self.g) |*g| g else null);
         self.tick = self.m.update() catch .{};
+        // Before the missing signs below: they change the sheet for the next
+        // scene, and this one needs it as it was.
+        const ta = clock.ticksUs();
+        self.land();
         const t0 = clock.ticksUs();
+        self.prof_atlas_us = t0 - ta;
         self.tiles.pump();
         self.provided.pump();
         if (self.raster_pump) |f| f(self.raster_pump_ctx.?);
@@ -1023,10 +1060,7 @@ pub const Host = struct {
         if (self.g == null) return null;
         const t0 = clock.ticksUs();
         self.update();
-        const ta = clock.ticksUs();
-        self.syncAtlases();
         const t1 = clock.ticksUs();
-        self.prof_atlas_us = t1 - ta;
         _ = self.m.uploadIfChanged(&self.g.?, &self.uploaded) catch return null;
         const t2 = clock.ticksUs();
         self.prof_update_us = t1 - t0;
@@ -1111,7 +1145,7 @@ pub const Host = struct {
 
     /// Render offscreen. The caller owns the returned pixels.
     ///
-    /// Under gpu_mu from the atlas sync on: this can arrive on the input
+    /// Under gpu_mu: this can arrive on the input
     /// thread while the render thread is presenting without the api lock, and
     /// uploadIfChanged frees the scene buffers that present is encoding.
     pub fn snapshotRgba(self: *Host) ![]u8 {
@@ -1119,7 +1153,6 @@ pub const Host = struct {
         self.gpu_mu.lock();
         defer self.gpu_mu.unlock();
         const g = if (self.g) |*g| g else return Error.SurfaceFailed;
-        self.syncAtlases();
         _ = try self.m.uploadIfChanged(g, &self.uploaded);
         return g.renderOffscreen(self.alloc, self.m.uniforms());
     }
