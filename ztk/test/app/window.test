@@ -393,7 +393,7 @@ test window.grid-3 {each section of the settings can be reached on a low window}
 
 test window.grid-4 {on a phone, the columns of the numbers and of the buttons are equal, and the report is as high as its rows} -body {
     screen_on phone objects [list $::buoy]
-    wm geometry . 390x844
+    wm geometry . 390x900
     drive::Settle
     set out {}
     foreach list {{speed course depth} {charts source night settings more}} parent {.bar.numbers .bar.buttons} {

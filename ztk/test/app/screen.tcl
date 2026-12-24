@@ -95,6 +95,7 @@ proc core::plan {draft clearance unit} {
         safety-contour [expr {$safe * $one}] deep-contour [expr {$deep * $one}] clearances [lmap x $offers { expr {$x * $one} }] max $most \
         lines [lmap y {.9 .7 .5 .2} { lrepeat 49 $y }] spots $spots
 }
+proc core::Pan {dx dy} { dict for {id at} $::core::pins { dict set ::core::pins $id [list [expr {[lindex $at 0] + $dx}] [expr {[lindex $at 1] + $dy}]] } }
 
 proc core::screen {} {
     clear
@@ -115,6 +116,11 @@ proc core::screen {} {
             follow - courseup { if {$args eq ""} { return [set ::core::$verb] } }
             place { {*}[lindex $args end] ok $::core::at }
             pin { dict set ::core::pins [lindex $args 0] [list 640 300] }
+            pan {
+                # With a "late" the chart moves with the next picture.
+                if {[info exists ::core::late]} { lappend ::core::late {*}$args; return }
+                Pan {*}$args
+            }
             unpin { dict unset ::core::pins [lindex $args 0] }
             water { {*}[lindex $args end] ok $::core::water }
         }

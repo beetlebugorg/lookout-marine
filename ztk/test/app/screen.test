@@ -415,7 +415,7 @@ test pick.cross-15 {the report begins with the water that the line says} -body {
     set out [list [lindex $::hud::name 0]]
     cardpress
     lappend out [.report.title cget -text]
-} -result {{Depth 1.8 to 3.6 m} {1.8 m–3.6 m}}
+} -result {{Depth 1.8 to 3.6 m} {Depth 1.8 to 3.6 m}}
 
 test pick.cross-16 {a mark with no name says the text of the chart} -body {
     crossover [list [dict merge $beacon {title Daymark chip Daymark class DAYMAR notes {"Danger Rock."}}] $water]
@@ -440,7 +440,7 @@ test pick.cross-17 {on the arc of a far light the line gives the depth, and at t
 Lighted Buoy 5 · Annapolis Harbor Channel, port side
 Harbor Entrance Light 5 · Fl G 4s 4.5m 4M
 Light, Fl G 4s 4.5m 4M · flashing green
-1.8 m–3.6 m
+Depth 1.8 to 3.6 m
 2}
 
 test pick.cross-2 {a press on the name opens the report of what the line names} -body {
@@ -480,7 +480,7 @@ test pick.cross-6 {a tap on the cross opens the report too} -body {
     event generate .chart <<ChartTap>> -x [expr {round($x) + 10}] -y [expr {round($y)}] -data touch
     drive::Settle
     list [.report.title cget -text] [llength [core::calls {pick at *}]]
-} -result {{Fl G 4s 4.5m 4M} 1}
+} -result {{Light, Fl G 4s 4.5m 4M} 1}
 test pick.cross-7 {a vessel under the cross, and its report} -body {
     crossover [list $light] symbol {id ais.1 title EVER lon -76.5 lat 38.9 rows {{SOG "8.1 kn"} {COG 120°} {Class A}}}
     set out [oncross]
@@ -759,7 +759,7 @@ test pick.tap-2 {the line says the new place at once, keeps it while the chart g
 } -cleanup { set ::less 1 } -result {{Depth 1.8 to 3.6 m} {Light, Fl G 4s 4.5m 4M} {Light, Fl G 4s 4.5m 4M} 1 Wreck}
 
 test pick.tap-3 {a tap closes the report, and a finger that stops the glide is no tap} -setup { moving phone follow off objects [list $light]; at_rest } -body {
-    pick::ask 100 100
+    pick::ask 100 500
     drive::Settle
     set out [pick::shown]
     event generate .chart <<ChartTap>> -x 100 -y 200 -data touch
@@ -924,14 +924,64 @@ proc room {} {
     set way
 }
 
-test pick.place-1 {on a phone the object comes up when the sheet would cover it} -body {
+# The report of the line at the top is that line, larger.
+test pick.line-1 {the report keeps the place and the words of the line, ends above the cross, and leaves the bar and the compass} -body {
+    set out {}
+    foreach size {320x640 390x844 800x480 1024x600 1280x800} {
+        crossover [list $light $beacon $water]
+        wm geometry . $size
+        drive::Settle
+        set line [list [winfo rootx .what] [winfo rooty .what] [.what.name cget -text]]
+        cardpress
+        lassign [box .report] x y r b
+        lassign [hud::Middle] cx cy
+        lappend out [expr {[list $x $y [.report.title cget -text]] eq $line}] [expr {$b <= $cy - 16 || $r <= $cx - 16}] \
+            [winfo ismapped .bar] [winfo ismapped .compass] [wrong]
+        pick::close
+    }
+    set out
+} -result [concat {*}[lrepeat 5 {1 1 1 1 {}}]]
+
+test pick.line-2 {a pull down brings the rest, a pull up takes it away, and one more closes the report} -body {
+    set rows [lrepeat 14 {label Shape value pillar depth 0 file ""}]
+    screen_on phone objects [list [dict merge $::buoy [list rows $rows]]]
+    report 200 480
+    set small [winfo height .report]
+    set out {}
+    foreach way {200 -200 -200} {
+        set x [expr {[winfo rootx .report] + 40}]; set y [expr {[winfo rooty .report.title] + 6}]
+        event generate .report.title <Button-1> -x 5 -y 5 -rootx $x -rooty $y
+        foreach part {.5 1} { event generate .report.title <B1-Motion> -x 5 -y 5 -rootx $x -rooty [expr {round($y + $way * $part)}] }
+        event generate .report.title <ButtonRelease-1> -x 5 -y 5 -rootx $x -rooty [expr {$y + $way}]
+        drive::Settle
+        lappend out [pick::shown] [expr {[winfo exists .report] ? [winfo height .report] - $small > 60 : 0}]
+    }
+    set out
+} -result {1 1 1 0 0 0}
+
+test pick.line-3 {the arrow points down in the line and up in the report, and a press on it or on the first line closes} -body {
+    crossover [list $light $beacon $water]
+    set out [.what.go cget -image]
+    cardpress
+    lappend out [.report.close cget -image]
+    .report.close invoke
+    drive::Settle
+    lappend out [pick::shown]
+    cardpress
+    set x [expr {[winfo rootx .report.title] + 20}]; set y [expr {[winfo rooty .report.title] + 10}]
+    ztk::inject . press 1 $x $y; ztk::inject . release 1 $x $y
+    drive::Settle
+    lappend out [pick::shown]
+} -result {icon-arrow0 icon-arrow8 0 0}
+
+test pick.place-1 {on a phone the object comes down when the report at the top would cover it} -body {
     screen_on phone objects [list $::buoy]
-    report 200 200
+    report 200 480
     set out [llength [core::calls {chart go *}]]
     pick::close
-    report 200 480
+    report 200 150
     lassign [room] dx dy
-    lappend out $dx [expr {480 + $dy < [winfo rooty .report]}]
+    lappend out $dx [expr {150 + $dy > [winfo rooty .report] + [winfo height .report]}]
 } -result {0 0 1}
 
 test pick.place-4 {a value beside its label is on one line, at each width of a phone} -body {
@@ -1221,11 +1271,11 @@ test marker.remove-2 {a marker that did not change says why} -body {
     .note.text cget -text
 } -cleanup { destroy .chart.menu } -result {The marker did not change: there is no such marker.}
 
-test pick.notes-1 {the notes of the chart stand before the rows} -body {
+test pick.notes-1 {the notes of the chart stand before the rows, and a value with no room beside its label is below it} -body {
     screen_on phone objects [list $::buoy]
     report 200 300
     lrange [split [.report.rows get 1.0 end-1c] \n] 0 1
-} -result [list "Replaced by a nun buoy in ice." "Light\tGreen, flashes each 4 s"]
+} -result [list "Replaced by a nun buoy in ice." "Light"]
 
 test pick.source-1 {the fold has each attribute, and it is closed at the start} -body {
     set raw {{label OBJNAM value "Buoy \[exit]" depth 0 file ""} {label RTPBCN value "" depth 0 file ""} {label SIGPER value 4 depth 1 file ""}}
@@ -2814,7 +2864,7 @@ test window.loader-2 {the line at the top says the work on the first charts, a p
     .what.name invoke
     drive::Settle
     lappend out [page::at] [winfo ismapped .what]
-} -result {0 {Preparing charts, 120 of 939} 1 {} {Depth 1.8 to 3.6 m} 1 {Preparing charts, 120 of 939} Charts 0}
+} -result {0 {Preparing charts, 120 of 939} 0 {} {Depth 1.8 to 3.6 m} 1 {Preparing charts, 120 of 939} Charts 0}
 test hud.what-1 {a long name gets a second line, and a longer one keeps its number} -body {
     lmap {room name about} {
         400 "Eastport Harbor Entrance Light 5" "Fl G 4s"
