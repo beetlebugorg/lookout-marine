@@ -119,7 +119,7 @@ proc splash::wait {} {
 proc splash::Whole {} {
     if {[ready::finding] || [::lookout::chart building]} { return 0 }
     if {$::chart::loose eq "" && [::lookout::library charts] eq ""} { return 1 }
-    expr {[::lookout::chart state] eq "open"}
+    expr {[lindex [::lookout::chart state] 0] in {open failed}}
 }
 
 proc splash::done {{command ""}} {

@@ -30,7 +30,7 @@ proc commands::Has {id flag} { variable all; expr {$flag in [lindex [dict get $a
 proc commands::can {id} {
     if {[Has $id picture] && [hud::pictures] eq ""} { return 0 }
     if {[Has $id pictures] && [charts::WithPictures] eq ""} { return 0 }
-    expr {![Has $id chart] || [lindex [::lookout::chart state] 0] eq "open"}
+    expr {![Has $id chart] || [chart::There]}
 }
 proc commands::run {id} {
     variable all

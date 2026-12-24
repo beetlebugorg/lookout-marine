@@ -3,8 +3,9 @@
     kinds.py DIR US5MD1MC.000 FOLDER_WITH_CELLS
 
 DIR/cell/US5MD1MC.000 is the cell. DIR/updated has the same cell and an update,
-which deletes its first buoy. DIR/set.zip is an exchange set. It prints the place
-of that buoy, as LON LAT."""
+which deletes its first buoy. DIR/set.zip is an exchange set. DIR/s101 has a small chart of S-101 and an update,
+which adds an obstruction: both are made up here, as the test charts of tile57 are.
+It prints the place of that buoy, as LON LAT."""
 import os, struct, sys, zipfile
 
 to, cell, cells = sys.argv[1:]
@@ -73,3 +74,55 @@ open(f"{to}/updated/US5MD1MC.001", "wb").write(head + name + gone)
 with zipfile.ZipFile(f"{to}/set.zip", "w", zipfile.ZIP_DEFLATED) as z:
     for n in ("US3CU1EF", "US4TE3W0", "US5OR2XF"):
         z.write(f"{cells}/{n}.000", f"ENC_ROOT/{n}/{n}.000")
+
+
+# ---- S-101: a square of water from 20 to 30 m, and in its update an obstruction
+WEST, EAST, SOUTH, NORTH = -76.5, -76.4, 38.9, 39.0
+
+
+def record(kind, *parts):
+    """A record of ISO 8211 with these (TAG, DATA)"""
+    table, body = b"", b""
+    for tag, d in parts:
+        d += b"\x1e"
+        table += tag.encode() + b"%03d%04d" % (len(d), len(body))
+        body += d
+    base = 24 + len(table) + 1
+    return b"%05d3%c 1 09%05d   3404" % (base + len(body), kind, base) + table + b"\x1e" + body
+
+
+def at(*lat_lon):
+    return b"".join(struct.pack("<i", round(v * 1e7)) for v in lat_lon)
+
+
+def names(*words):
+    return b"".join(w.encode() + b"\x1f" + struct.pack("<H", i) for i, w in enumerate(words, 1))
+
+
+def dsid(update, counts):
+    text = "S-100 Part 10a\x1f5.2\x1fINT.IHO.S-101.2.1\x1f2.1\x1f%d\x1f101TESTAA.%03d\x1f\x1f%sEN\x1f\x1f2.0\x1f" % (
+        2 if update else 1, update, "20261222" if update else "20261221")
+    size = struct.pack("<3d3I7I", 0, 0, 0, 10**7, 10**7, 100 if update else 10, *counts)
+    return record(ord("D"), ("DSID", bytes([10, 1, 0, 0, 0]) + text.encode()), ("DSSI", size),
+        ("ATCS", names("optimumDisplayScale", "depthRangeMinimumValue", "depthRangeMaximumValue", "valueOfSounding", "waterLevelEffect", "fileReference")),
+        ("FTCS", names("DataCoverage", "DepthArea", "Obstruction")), ("ITCS", names("NauticalInformation")))
+
+
+def feature(number, kind, spatial, place, **values):
+    attrs = b"".join(struct.pack("<HHHB", int(k[1:]), 1, 0, 1) + v.encode() + b"\x1f" for k, v in values.items())
+    return record(ord("D"), ("FRID", struct.pack("<BIHHB", 100, number, kind, 1, 1)), ("FOID", struct.pack("<HIH", 550, number, 1)),
+        ("ATTR", attrs), ("SPAS", struct.pack("<BIBIIB", spatial, place, 1, 0, 0, 1)))
+
+
+start = record(ord("L"), ("FTCS", b"0000;&   "))
+chart = start + dsid(0, (0, 1, 0, 1, 0, 1, 2)) + b"".join((
+    record(ord("D"), ("PRID", bytes([110, 1, 0, 0, 0, 1, 0, 1])), ("C2IT", at(SOUTH, WEST))),
+    record(ord("D"), ("CRID", bytes([120, 1, 0, 0, 0, 1, 0, 1])), ("PTAS", bytes([110, 1, 0, 0, 0, 1, 110, 1, 0, 0, 0, 2])),
+        ("C2IL", at(SOUTH, EAST, NORTH, EAST, NORTH, WEST))),
+    record(ord("D"), ("SRID", bytes([130, 1, 0, 0, 0, 1, 0, 1])), ("RIAS", bytes([120, 1, 0, 0, 0, 1, 1, 1]))),
+    feature(1, 1, 130, 1, a1="12000"), feature(2, 2, 130, 1, a2="20", a3="30")))
+update = start + dsid(1, (0,) * 7) + record(ord("D"), ("PRID", struct.pack("<BIHB", 110, 9001, 1, 1)), ("C2IT", at(38.95, -76.45))) + \
+    feature(9001, 3, 110, 9001, a4="1", a5="3")
+os.mkdir(f"{to}/s101")
+open(f"{to}/s101/101TESTAA.000", "wb").write(chart)
+open(f"{to}/s101/101TESTAA.001", "wb").write(update)

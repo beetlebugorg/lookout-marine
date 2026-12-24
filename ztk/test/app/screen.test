@@ -911,6 +911,34 @@ test library.list-5 {a file that is open and not on the list says so, and can go
     lappend out [charts::Short] [charts::Loose]
 } -cleanup { set ::chart::loose $::loose } -result {None {1 file} 1 0 {1 set} {}}
 
+test library.add-2 {a file that a person opens and that is no chart says so by its name, and is not among those that are open} -setup { set ::loose $::chart::loose } -body {
+    screen_on phone
+    set ::chart::loose {/a/harbor.pmtiles}
+    chart::open {/a/half.pmtiles}
+    set ::core::state {failed {the chart did not open}}
+    core::tell Chart
+    set out [list $::chart::loose [.note.text cget -text]]
+    chart::open {/a/a.pmtiles /a/b.pmtiles}
+    set ::core::state {failed {the charts did not open}}
+    core::tell Chart
+    lappend out $::chart::loose [.note.text cget -text]
+    # A good one stays, also when a later chart does not open.
+    chart::open {/a/good.pmtiles}
+    set ::core::state open
+    core::tell Chart
+    set ::core::state {failed {out of memory}}
+    core::tell Chart
+    # The charts of the list
+    set ::chart::tried {}
+    set ::core::state {failed {the charts did not open}}
+    core::tell Chart
+    lappend out [.note.text cget -text]
+    # Its keys still work.
+    lappend out $::chart::loose [commands::can zoom-in]
+    set ::core::scale 0.0
+    lappend out [commands::can zoom-in]
+} -cleanup { set ::chart::loose $::loose; set ::core::state open; set ::core::scale 25000.0 } -result {/a/harbor.pmtiles {half.pmtiles did not open. It is no chart, or a part of it is missing.} /a/harbor.pmtiles {a.pmtiles and b.pmtiles did not open. They are no charts, or a part of them is missing.} {This chart did not open.} {/a/good.pmtiles /a/harbor.pmtiles} 1 0}
+
 test settings.open-4 {the arrows of all rows stand in one line, and a button ends where the line ends} -setup { set ::loose $::chart::loose } -body {
     screen_on phone
     set ::chart::loose {/a/harbor.pmtiles}
@@ -2605,9 +2633,9 @@ test window.building-20 {a chart that its producer withdrew says so for as long 
 test window.open-error-2 {a file that is not a chart gives a reason, and the app stays open} -body {
     screen_on phone state none
     chart::open {/letter.pmtiles}
-    set ::core::state {failed "It is not a chart."}
+    set ::core::state {failed "it is not a chart"}
     core::tell Chart
-    set out [drive::sees "This chart did not open. It is not a chart."]
+    set out [drive::sees "letter.pmtiles did not open: it is not a chart."]
     drive::click "Close the message"
     drive::click Charts
     lappend out [page::at]

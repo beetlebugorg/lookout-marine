@@ -8,7 +8,7 @@ proc pass {ms} { set end [expr {[clock milliseconds] + $ms}]; while {[clock mill
 proc check {what condition} {
     set end [expr {[clock milliseconds] + 60000}]
     while {![uplevel #0 [list expr $condition]]} {
-        if {[clock milliseconds] > $end} { puts "FAILED $what: [::lookout::library progress] [::lookout::library list]"; exit 1 }
+        if {[clock milliseconds] > $end} { puts "FAILED $what: [::lookout::library progress] [::lookout::library list]\n[expr {[info exists ::classes] ? $::classes : ""}]"; exit 1 }
         pass 20
     }
     puts "ok $what"
@@ -21,14 +21,17 @@ proc counts {name} {
 }
 proc answer {status list} { set ::found $list }
 # The number of buoys at the place of the one that the update deletes
-proc buoys {} {
-    ::lookout::chart go $::lon $::lat -scale 5000
+# How many objects of this class are at the place
+proc at {lon lat class} {
+    ::lookout::chart go $lon $lat -scale 5000
     pass 300
     set ::found ""
-    ::lookout::pick at $::lon $::lat -command answer
+    ::lookout::pick at $lon $lat -command answer
     pass 300
-    llength [lsearch -all [lmap f $::found { dict get $f class }] BOYLAT]
+    set ::classes [lmap f $::found { dict get $f class }]
+    llength [lsearch -all $::classes $class]
 }
+proc buoys {} { at $::lon $::lat BOYLAT }
 proc drop {path} { event generate . <<Drop:DND_Files>> -data [list $path]; update }
 
 wm geometry . 800x600
@@ -54,11 +57,13 @@ drop $dir/folder
 check "a folder with three MBTiles files that a person drops" {[counts folder] eq {0 3}}
 drop $dir/cell/US5MD1MC.000
 check "a cell that a person drops" {[counts cell/US5MD1MC.000] eq {1 0}}
-if {[file exists $dir/s101]} {
-    chart::Add [list $dir/s101]
-    check "a file of S-101" {[counts s101] eq {1 0}}
-    check "it opens" {[::lookout::chart state] eq "open"}
-} else { puts "no file of S-101 was given" }
-check "each one has a row" {[page::at] eq "Charts" && [llength [::lookout::library list]] == ([file exists $::dir/s101] ? 7 : 6)}
+check "each one has a row" {[page::at] eq "Charts" && [llength [::lookout::library list]] == 6}
+foreach s [::lookout::library list] { ::lookout::library remove [dict get $s path] }
+check "all are gone" {[::lookout::library list] eq ""}
+chart::Add [list $dir/s101]
+check "a chart of S-101 and its update are one chart" {[counts s101] eq {1 0}}
+check "it opens" {[::lookout::chart state] eq "open"}
+if {[file exists $dir/s101/101TESTAA.001]} { check "the obstruction of the update is there" {[at -76.45 38.95 Obstruction] == 1} }
+check "each one has a row" {[page::at] eq "Charts" && [llength [::lookout::library list]] == 1}
 pass 300
 exit
