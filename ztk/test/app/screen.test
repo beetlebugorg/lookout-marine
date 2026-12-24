@@ -854,6 +854,27 @@ test chart.fit-2 {the first view of a harbor goes on to 1:20,000, one time, and 
     set out
 } -result {{{-76.46 38.96 14.05}} {{-76.46 38.96 14.84}} {} {}}
 
+test chart.fit-3 {a slow device that needs many seconds for the first view goes on to 1:20,000 too} -body {
+    screen_on phone state none view {-76 38 5 0} scale 5000000
+    rename ::lookout::chart ::lookout::Quick
+    proc ::lookout::chart {args} {
+        if {[lindex $args 0] eq "place"} { set ::slow [lindex $args end]; return }
+        uplevel 1 [list ::lookout::Quick {*}$args]
+    }
+    chart::open {/a.pmtiles}
+    set ::core::state open
+    core::tell Chart
+    wait 2500
+    set ::core::view {-76.46 38.96 13 0}
+    set ::core::scale 41356
+    core::tell View
+    {*}$::slow ok {}
+    lmap c [core::calls {chart go *}] { format "%s %s %.2f" [lindex $c 2] [lindex $c 3] [lindex $c 5] }
+} -cleanup {
+    rename ::lookout::chart ""
+    rename ::lookout::Quick ::lookout::chart
+} -result {{-76.46 38.96 14.05}}
+
 test chart.open-view-2 {the night of the last time is there at the start} -body {
     screen_on phone scheme night
     list $screen::night [.bar.buttons.night cget -text]

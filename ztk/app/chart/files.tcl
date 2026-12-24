@@ -19,6 +19,8 @@ namespace eval chart {
     variable late {}
     # The first view can go closer.
     variable closer 0
+    # The number of the last fit
+    variable fits 0
 }
 
 proc chart::choose {} {
@@ -137,11 +139,13 @@ proc chart::State {} {
                 variable all
                 variable from [::lookout::chart view]
                 variable closer 1
-                # The view can be the right one already.
                 variable late
                 after cancel $late
-                set late [after 2000 { set ::chart::from none; chart::Behind; set ::chart::closer 0 }]
                 ::lookout::chart fit
+                # The chart does its work in order, so this answer comes after
+                # the fit. A slow device can take many seconds for its first one.
+                variable fits
+                ::lookout::chart place 0 0 -command [list chart::Fitted [incr fits]]
             } elseif {$place ne ""} {
                 lassign $place lon lat zoom turn
                 set place ""
@@ -150,6 +154,14 @@ proc chart::State {} {
         }
         default Tell
     }
+}
+
+# The fit is done. The view can be the right one already, and then no event
+# comes for it.
+proc chart::Fitted {fit args} {
+    variable fits
+    variable late
+    if {$fit == $fits} { set late [after 2000 { set ::chart::from none; chart::Behind; set ::chart::closer 0 }] }
 }
 
 # What the app does now, in the line at the top. A pan builds a picture for a
