@@ -39,6 +39,8 @@ namespace eval net {
         proc moved {url token} {
             set to [http::metaValue $token location]
             if {[http::ncode $token] ni {301 302 303 307 308}} return
+            # HTTP:// is right too
+            set url [string tolower $url 0 [string first : $url]]
             regexp {^([a-z]+:)//[^/]+} $url host way
             if {[string match //* $to]} { set to $way$to } elseif {[string match /* $to]} { set to $host$to }
             if {[string match https://* $to] || ($way eq "http:" && [string match http://* $to])} { return $to }
@@ -188,7 +190,9 @@ proc net::Next {} {
         set host [Host $url]
         set thread [lindex [dict keys [dict filter $crew value ""]] 0]
         if {[dict exists $busy $host] && [dict get $busy $host] >= $most || $thread eq "" && [dict size $crew] >= $room} { lappend wait $id; continue }
-        if {$thread eq "" && [catch { thread::create "[list set window [thread::id]]; $common; $helper; thread::wait" } thread]} { after idle [list net::Late $id]; continue }
+        # A bad service can send a small file that grows without end, so a thread
+        # has a limit.
+        if {$thread eq "" && [catch { thread::create -memory 64000000 "[list set window [thread::id]]; $common; $helper; thread::wait" } thread]} { after idle [list net::Late $id]; continue }
         dict incr busy $host
         dict set crew $thread $id
         # A thread that blocks says nothing, so this side looks at the time too.
