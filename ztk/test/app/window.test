@@ -135,3 +135,103 @@ test keys.escape-2 {in the settings Escape goes back one page, and then closes t
     drive::key Escape
     lappend out [page::at]
 } -result {Text Settings {}}
+
+# LABEL KEY of each entry, and "off" for one that does nothing
+proc entries {m} {
+    set out {}
+    for {set i 0} {$i <= [$m index end]} {incr i} {
+        if {[$m type $i] eq "separator"} { lappend out -; continue }
+        set line [list [$m entrycget $i -label]]
+        if {[$m type $i] ne "cascade" && [$m entrycget $i -accelerator] ne ""} { lappend line [$m entrycget $i -accelerator] }
+        if {[$m entrycget $i -state] eq "disabled"} { lappend line off }
+        lappend out $line
+    }
+    return $out
+}
+
+test window.menu-1 {the button opens a menu with all commands and their keys} -constraints !mac -body {
+    screen_on computer
+    drive::click Menu
+    join [entries .menu.m] \n
+} -cleanup { destroy .menu.m } -result {Chart
+{Boat data}
+-
+Charts
+{Add a folder with charts…} Ctrl+O
+{Add a file…} Ctrl+Shift+O
+-
+{Full screen} F11
+Settings Ctrl+,
+-
+{About Lookout Marine}}
+
+test window.menu-2 {the menu of the chart, and what is off with no chart} -constraints !mac -body {
+    screen_on computer state none
+    drive::click Menu
+    join [entries .menu.m.chart] \n
+} -cleanup { destroy .menu.m } -result {{Zoom in} Ctrl++ off
+{Zoom out} Ctrl+- off
+{Show all of the chart} Ctrl+0 off
+{North up} Ctrl+Up off
+-
+{Go to…} Ctrl+F
+Scale… off
+-
+Colors
+{Text on the chart} Ctrl+T off
+{Depth numbers} Ctrl+Shift+S off
+{Everything on the chart} Ctrl+D off}
+
+test window.menu-3 {each entry runs its command, and the marks say what is on} -constraints !mac -body {
+    screen_on computer
+    drive::click Menu
+    set m .menu.m.chart
+    foreach entry {"Zoom in" "Text on the chart" "Depth numbers"} { $m invoke $entry }
+    $m.colors invoke Dusk
+    drive::Settle
+    set out [list [moves] [settings names soundings scheme]]
+    destroy .menu.m
+    drive::click Menu
+    lappend out [lmap id {scheme text soundings other} { set ::menu::on($id) }]
+    foreach entry {Charts Settings "About Lookout Marine"} { .menu.m invoke $entry; drive::Settle; lappend out [.page.top.title cget -text]; page::close }
+    .menu.m invoke "Boat data"
+    lappend out [winfo exists .source]
+} -cleanup { destroy .menu.m } -result {{{chart zoom 1}} {0 on dusk} {dusk 0 1 0} Charts Settings About 1}
+
+test window.full-screen-2 {in full screen the menu says Leave} -constraints !mac -body {
+    screen_on computer
+    drive::click Menu
+    .menu.m invoke "Full screen"
+    destroy .menu.m
+    drive::click Menu
+    set out [window::isfull]
+    .menu.m invoke "Leave full screen"
+    lappend out [window::isfull]
+} -cleanup { destroy .menu.m } -result {1 0}
+
+test window.menu-4 {the button of the menu lies on nothing, in each size} -body {
+    set out {}
+    foreach {device open} {computer 0 computer 1 phone 0 phone 1 phone-wide 1} {
+        screen_on $device objects [list $::buoy] alerts {}
+        if {$open} { pick::ask 40 60 }
+        drive::Settle
+        if {![winfo ismapped .menu]} { lappend out hidden; continue }
+        foreach w {.bar .scale .zoom .follow .compass .report} {
+            if {![winfo exists $w] || ![winfo ismapped $w]} continue
+            if {[winfo rootx $w] < [winfo rootx .menu] + [winfo width .menu] && [winfo rootx .menu] < [winfo rootx $w] + [winfo width $w]
+                && [winfo rooty $w] < [winfo rooty .menu] + [winfo height .menu] && [winfo rooty .menu] < [winfo rooty $w] + [winfo height $w]} { lappend out "$device $open $w" }
+        }
+    }
+    set out
+} -result {}
+
+test window.menu-5 {a Mac has the menu bar and no button, and a phone has neither} -body {
+    screen_on computer
+    destroy .menu
+    menu::open .menu aqua
+    set out [list [winfo exists .menu] [. cget -menu] [entries .menubar.apple] [entries .menubar.file]]
+    . configure -menu ""
+    destroy .menubar
+    menu::open .menu uikit
+    lappend out [winfo exists .menu] [winfo exists .menubar]
+} -match glob -result {0 .menubar {{{About Lookout Marine}}} {Charts {{Add a folder with charts…} *O} {{Add a file…} *O} - {{Boat data}}} 0 0}

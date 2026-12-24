@@ -60,6 +60,13 @@ proc commands::Sequences {key} {
     lmap k [expr {[dict exists $names $last] ? [dict get $names $last] : [list $last]}] { string cat <$with-Key- $k > }
 }
 
+# The key as a person reads it in a menu
+proc commands::label {id} {
+    set key [key $id]
+    if {$key eq "" || $key eq "F11"} { return $key }
+    string cat [expr {[tk windowingsystem] eq "aqua" ? "Command+" : "Ctrl+"}] [string map {Plus + Minus - Comma ,} $key]
+}
+
 # ---- The commands
 
 commands::define zoom-in "Zoom in" Plus {::lookout::chart zoom 1} chart
@@ -67,12 +74,16 @@ commands::define zoom-out "Zoom out" Minus {::lookout::chart zoom -1} chart
 commands::define fit "Show all of the chart" 0 {::lookout::chart fit} chart
 commands::define north "North up" Up hud::north chart
 commands::define goto "Go to…" F goto::place
+commands::define scale "Scale…" "" goto::scale chart
 commands::define scheme "Next colors" L commands::Scheme
 commands::define text "Text on the chart" T commands::Text chart
 commands::define soundings "Depth numbers" Shift+S commands::Soundings chart
 commands::define other "Everything on the chart" D commands::Other chart
 commands::define folder "Add a folder with charts…" O chart::folder
 commands::define file "Add a file…" Shift+O chart::choose
+commands::define charts Charts "" {page::open Charts}
+commands::define boat "Boat data" "" boat::open
+commands::define about "About Lookout Marine" "" {page::open About}
 commands::define settings Settings Comma {page::open Settings} field
 commands::define full "Full screen" [expr {$tcl_platform(os) eq "Darwin" ? "" : "F11"}] window::full field
 
@@ -82,17 +93,22 @@ proc commands::Scheme {} {
 }
 # Off when one of the three kinds of text shows, else all on
 proc commands::Text {} {
-    set kinds {names light-descriptions other-text}
-    set on 1
-    foreach k $kinds { if {[::lookout::mariner get $k]} { set on 0 } }
-    ::lookout::mariner set {*}[concat {*}[lmap k $kinds { list $k $on }]]
+    set on [expr {![shows text]}]
+    ::lookout::mariner set names $on light-descriptions $on other-text $on
 }
-# Off when they show now, else on. "category" shows them with everything else.
-proc commands::Soundings {} {
-    set now [::lookout::mariner get soundings]
-    set shown [expr {$now eq "on" || ($now eq "category" && [::lookout::mariner get category] eq "other")}]
-    ::lookout::mariner set soundings [expr {$shown ? "off" : "on"}]
-}
-proc commands::Other {} {
-    ::lookout::mariner set category [expr {[::lookout::mariner get category] eq "other" ? "standard" : "other"}]
+proc commands::Soundings {} { ::lookout::mariner set soundings [expr {[shows soundings] ? "off" : "on"}] }
+proc commands::Other {} { ::lookout::mariner set category [expr {[shows other] ? "standard" : "other"}] }
+
+# commands::shows text|soundings|other: 1 when the chart shows it now
+proc commands::shows {id} {
+    set other [expr {[::lookout::mariner get category] eq "other"}]
+    switch $id {
+        text { foreach k {names light-descriptions other-text} { if {[::lookout::mariner get $k]} { return 1 } }; return 0 }
+        soundings {
+            # "category" shows them with everything else.
+            set now [::lookout::mariner get soundings]
+            return [expr {$now eq "on" || ($now eq "category" && $other)}]
+        }
+        other { return $other }
+    }
 }

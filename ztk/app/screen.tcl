@@ -65,6 +65,7 @@ proc screen::open {} {
 
     bind . <Escape> screen::Escape
     commands::keys .
+    menu::open .menu
     # The item in the menu of a Mac
     if {[tk windowingsystem] eq "aqua"} { proc ::tk::mac::ShowPreferences {} { page::open Settings } }
     alarm::watch screen::layout
@@ -216,7 +217,10 @@ proc screen::Layout {} {
         if {[winfo exists .alert]} { raise .alert }
     }
     set low [expr {$wide ? $y0 : $top}]
-    if {$low + $::hud::size > $limit} { place forget .compass } else { place .compass -x $x1 -y $low -anchor ne }
+    foreach {part x anchor} [list .compass $x1 ne .menu $x0 nw] {
+        if {![winfo exists $part]} continue
+        if {$low + $::hud::size > $limit} { place forget $part } else { place $part -x $x -y $low -anchor $anchor }
+    }
     if {[winfo exists .page]} { Page $x0 $y0 $x1 $y1 $w $h $above $under }
     Report $x0 $x1 $above [expr {$wide ? $top : $low}]
     hud::cross .chart -top [expr {max($top, $low + $::hud::size)}] -bottom [expr {$h - $above}]
@@ -312,8 +316,9 @@ proc screen::Report {x0 x1 above first} {
     set space 36
     # At the left of the object, else at its right.
     set left [expr {$x - $space - $wide_}]
+    # The menu at the left edge and the buttons at the right one stay free.
+    if {[winfo exists .menu]} { incr x0 [expr {$::hud::size + $gap}] }
     if {$left < $x0} { set left [expr {$x + $space}] }
-    # The buttons at the right edge stay free.
     set last [expr {$x1 - $::hud::size - $gap - $wide_}]
     set left [expr {max($x0, min($left, $last))}]
     # With no room at a side, the chart moves one time.
