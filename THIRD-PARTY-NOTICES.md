@@ -31,7 +31,7 @@ The S-57, S-101 and raster chart engine.
 Renders the chart.
 
 - License: MIT
-- Commit: `25636cd9e0dd4d119b30eb96e02d062c5ee798a0`
+- Commit: `5bcf6ba4d2712e6ab5151e763fe3db7079329cd7`
 - Copyright: © 2026 Jeremy Collins
 - Pinned in: `build.zig.zon`
 - Upstream: <https://github.com/beetlebugorg/charttable>

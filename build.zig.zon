@@ -19,8 +19,8 @@
         // charttable draws the chart: it holds the style, the tile sources, the
         // tessellators and the GPU. Same local-or-pinned pair as tile57.
         .charttable = .{
-            .url = "git+https://github.com/beetlebugorg/charttable?ref=firefly/beatrix-metal-size#25636cd9e0dd4d119b30eb96e02d062c5ee798a0",
-            .hash = "charttable-0.0.0-dev-3P4mHrThMgBOvxVVhubBXybIGiJRTwip_MIcL2n26egV",
+            .url = "git+https://github.com/beetlebugorg/charttable?ref=firefly/beatrix-metal-size#5bcf6ba4d2712e6ab5151e763fe3db7079329cd7",
+            .hash = "charttable-0.0.0-dev-3P4mHj77MgBrUpvxGnvBoTY-_V9JGS3NGHGZw_9gSofy",
             .lazy = true,
         },
         .charttable_local = .{ .path = "../charttable", .lazy = true },
