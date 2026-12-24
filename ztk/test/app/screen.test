@@ -973,6 +973,25 @@ test chart.fit-3 {a slow device that needs many seconds for the first view goes 
     rename ::lookout::Quick ::lookout::chart
 } -result {{-76.46 38.96 14.05}}
 
+test chart.fit-4 {a chart that is ready right after another one comes into view too} -body {
+    screen_on phone state none view {-76 38 5 0} scale 5000000
+    set list {/a.pmtiles /b.pmtiles}
+    chart::Show $list /a.pmtiles
+    set ::core::state open
+    core::tell Chart
+    set ::core::view {-76.46 38.96 13 0}
+    set ::core::scale 41356
+    core::tell View
+    # The first one is in view, and the second one still opens.
+    set ::core::state opening
+    set ::core::view {-76.46 38.96 14.05 0}
+    chart::Show $list /b.pmtiles
+    set before [llength [core::calls {chart open *}]]
+    wait 2500
+    core::tell View
+    list [expr {[llength [core::calls {chart open *}]] - $before}] [lindex [core::calls {chart open *}] end]
+} -result {0 {chart open /b.pmtiles}}
+
 test chart.open-view-2 {the night of the last time is there at the start} -body {
     screen_on phone scheme night
     list $screen::night [.bar.buttons.night cget -text]

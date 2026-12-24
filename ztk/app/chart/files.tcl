@@ -83,6 +83,14 @@ proc chart::Reload {} {
 # Draws these prepared charts, and shows all of them. With NEW it shows only
 # those: they open alone, and the others come behind them.
 proc chart::Show {paths {new {}}} {
+    # What the chart before this one still waits for has no meaning now. The view
+    # is still the old one, and it would count as that of the new charts.
+    variable late
+    after cancel $late
+    variable from ""
+    variable closer 0
+    variable fits
+    incr fits
     variable fitting 1
     variable all [expr {$new ne "" && [llength $new] < [llength $paths] ? $paths : ""}]
     variable place ""
