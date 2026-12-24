@@ -16,7 +16,6 @@ const ztcl = @import("ztcl");
 const chart = @import("../chart.zig");
 const core = @import("../c.zig");
 const command = @import("../command.zig");
-const core = @import("../c.zig");
 const state = @import("../state.zig");
 const Call = command.Call;
 const Chart = chart.Chart;

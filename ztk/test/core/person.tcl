@@ -94,6 +94,7 @@ proc person::folder {} {
     Until {[dict get [::lookout::library progress] done] >= $::person::count}
 }
 # The next start: the other charts are made, or a word on the chart says so.
+#: test library.go-on-1 {after a hard stop with three of eight charts, the next start makes the rest by itself}
 proc person::rest {} {
     Beat 3000
     if {[At] eq "Start"} { drive::click [.start.look cget -text] }

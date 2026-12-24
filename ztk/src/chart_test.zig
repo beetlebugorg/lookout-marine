@@ -167,6 +167,9 @@ const Sets = struct {
     noted: u32 = 0,
     closed: u32 = 0,
     out: [256:0]u8 = @splat(0),
+    orders: [4][160:0]u8 = @splat(@splat(0)),
+    order_ptrs: [4]c.Text = @splat(null),
+    order_count: usize = 0,
 
     fn of(p: anytype) *Sets {
         return @ptrCast(@alignCast(@constCast(p)));
@@ -195,7 +198,27 @@ const Sets = struct {
         .trash_prefix = prefix,
         .sweep = sweep,
         .band_name = band,
+        .list = list_,
+        .set_list = setList,
+        .flush = flush,
     };
+
+    /// The settings file has the one key of the orders.
+    fn list_(s: *c.Store, _: [*:0]const u8, _: [*:0]const u8, n: *usize) callconv(.c) ?[*]const c.Text {
+        const x = of(s);
+        n.* = x.order_count;
+        for (0..x.order_count) |i| x.order_ptrs[i] = &x.orders[i];
+        return &x.order_ptrs;
+    }
+    fn setList(s: *c.Store, _: [*:0]const u8, _: [*:0]const u8, items: [*]const [*:0]const u8, n: usize) callconv(.c) void {
+        const x = of(s);
+        x.order_count = n;
+        for (0..n) |i| {
+            const p = std.mem.span(items[i]);
+            @memcpy(x.orders[i][0 .. p.len + 1], p[0 .. p.len + 1]);
+        }
+    }
+    fn flush(_: *c.Store) callconv(.c) void {}
 
     fn prefix() callconv(.c) [*:0]const u8 {
         return ".removing-";
@@ -252,6 +275,7 @@ const Sets = struct {
         const x = of(s);
         const p = std.mem.span(path);
         if (x.here and std.mem.eql(u8, p, std.mem.span(x.set.path.?))) return 0;
+        x.path = @splat(0);
         @memcpy(x.path[0 .. p.len + 1], p[0 .. p.len + 1]);
         x.here = true;
         x.set = .{ .path = &x.path, .title = "NOAA", .to_prepare = if (std.mem.find(u8, p, "empty") != null) 0 else 1 };
@@ -328,6 +352,9 @@ const Core = struct {
     courseup: c_int = 0,
     dirty: bool = true,
     density: f32 = 1,
+    /// What the chart says is not ready
+    waits: usize = 0,
+    wait: c.Area = undefined,
     withdrawn: bool = false,
     w: u32 = 0,
     pans: u32 = 0,
@@ -458,6 +485,7 @@ const Core = struct {
         .marker_at = markerAt,
         .marker_rename = markerRename,
         .marker_remove = markerRemove,
+        .set_waiting = setWaiting,
         .overlay_hit = overlayHit,
         .overlay_info = overlayInfo,
         .alerts_read = alertsRead,
@@ -867,6 +895,10 @@ const Core = struct {
         of(h).mark.name = if (std.mem.eql(u8, std.mem.span(name), "Anchor {")) "Anchor {" else "?";
         return 0;
     }
+    fn setWaiting(h: *c.Handle, areas: [*]const c.Area, n: usize) callconv(.c) void {
+        of(h).waits = n;
+        if (n > 0) of(h).wait = areas[0];
+    }
     fn markerRemove(h: *c.Handle, id: u64) callconv(.c) c_int {
         if (id == 0 or of(h).mark.id != id) return -1;
         of(h).mark = .{};
@@ -1223,6 +1255,14 @@ const Rig = struct {
             r.ch.store = @ptrCast(&r.core);
         }
         try r.ch.start();
+    }
+
+    fn waits(r: *Rig, n: usize) !void {
+        for (0..400) |_| {
+            if (@atomicLoad(usize, &r.core.waits, .acquire) == n) return;
+            try testing.io.sleep(.fromMilliseconds(10), .awake);
+        }
+        return error.Late;
     }
 
     fn deinit(r: *Rig) void {
@@ -1926,6 +1966,99 @@ test "remove deletes the charts that the app made, and never during the work" {
     _ = try r.it.eval("lookout::library prepare /a/long; lookout::library prepare /a/next; lookout::library remove /a/next; lookout::library stop");
     try r.until("dict get [lookout::library progress] state", "stopped");
     try r.expect("dict get [lindex [lookout::library list] 0] path", "/a/long");
+}
+
+test "what a person ordered goes on after an early end" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var buf: [128:0]u8 = undefined;
+    const root = try std.fmt.bufPrintSentinel(&buf, ".zig-cache/tmp/{s}", .{tmp.sub_path}, 0);
+    for ([_][]const u8{ "long", "next" }) |n| try tmp.dir.writeFile(testing.io, .{ .sub_path = n, .data = "x" });
+    var script: [400]u8 = undefined;
+    var sets: Sets = .{};
+    Sets.working = &sets;
+    var r: Rig = undefined;
+    {
+        r.library = .{ .root = root, .store = @ptrCast(&sets) };
+        try r.start();
+        defer r.deinit();
+        _ = try r.it.eval(try std.fmt.bufPrint(&script, "lookout::library prepare {s}/long; lookout::library prepare {s}/next", .{ root, root }));
+        try r.until("dict get [lookout::library progress] state", "working");
+    }
+    // The one at work, and the one that waits.
+    try testing.expectEqual(2, sets.order_count);
+    try testing.expect(std.mem.startsWith(u8, &sets.orders[0], "1 "));
+    try testing.expect(std.mem.startsWith(u8, &sets.orders[1], "0 "));
+    // The names of the sets are full paths.
+    var full_buf: [160]u8 = undefined;
+    const second = std.mem.sliceTo(&sets.orders[1], 0);
+    const full = try std.fmt.bufPrint(&full_buf, "{s}", .{second["0 ".len .. second.len - "/next".len]});
+    {
+        r.library = .{ .root = root, .store = @ptrCast(&sets) };
+        try r.start();
+        defer r.deinit();
+        // With no word of a screen.
+        try r.until("dict get [lookout::library progress] state", "working");
+        try r.expect("string range [dict get [lookout::library progress] path] end-3 end", "long");
+        try testing.expect(std.mem.startsWith(u8, &sets.orders[0], "2 "));
+        // What a person stops stays stopped.
+        _ = try r.it.eval("lookout::library stop");
+        try r.until("dict get [lookout::library progress] state", "stopped");
+        try testing.expectEqual(0, sets.order_count);
+    }
+    // One that ended the app three times and made no chart waits for the
+    // person. One that is not there now keeps its order for another start, and
+    // the one behind it goes on.
+    var item: [160]u8 = undefined;
+    for ([_][]const u8{ "3 ", "0 ", "0 " }, [_][]const u8{ "long", "away", "next" }, 0..) |begins, name, i| {
+        const x = try std.fmt.bufPrintSentinel(&item, "{s}{s}/{s}", .{ begins, full, name }, 0);
+        @memcpy(sets.orders[i][0 .. x.len + 1], x[0 .. x.len + 1]);
+    }
+    sets.order_count = 3;
+    r.library = .{ .root = root, .store = @ptrCast(&sets) };
+    try r.start();
+    defer r.deinit();
+    try r.until("dict get [lookout::library progress] state", "done");
+    try r.expect("string range [dict get [lookout::library progress] path] end-3 end", "next");
+    try testing.expectEqual(1, sets.order_count);
+    try testing.expect(std.mem.endsWith(u8, std.mem.sliceTo(&sets.orders[0], 0), "/away"));
+    // Until the person removes it, or stops all.
+    _ = try r.it.eval(try std.fmt.bufPrint(&script, "lookout::library remove {s}/away", .{root}));
+    for (0..400) |_| {
+        if (@atomicLoad(usize, &sets.order_count, .acquire) == 0) break;
+        try testing.io.sleep(.fromMilliseconds(10), .awake);
+    }
+    try testing.expectEqual(0, sets.order_count);
+}
+
+test "the chart says where one of the library is not ready" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var root: [128:0]u8 = undefined;
+    var sets: Sets = .{};
+    sets.file.located = 1;
+    sets.file.west = -76.6;
+    sets.file.south = 38.9;
+    sets.file.east = -76.4;
+    sets.file.north = 39;
+    Sets.working = &sets;
+    var r: Rig = undefined;
+    r.library = .{ .root = try std.fmt.bufPrintSentinel(&root, ".zig-cache/tmp/{s}", .{tmp.sub_path}, 0), .store = @ptrCast(&sets) };
+    try r.start();
+    defer r.deinit();
+    _ = try r.it.eval("lookout::chart open {}; lookout::library add /a/US5.000");
+    try r.waits(1);
+    try testing.expectEqual(c.Area{ .west = -76.6, .south = 38.9, .east = -76.4, .north = 39 }, r.core.wait);
+    _ = try r.it.eval("lookout::library switch /a/US5.000 0");
+    try r.waits(0);
+    _ = try r.it.eval("lookout::library switch /a/US5.000 1");
+    try r.waits(1);
+    // A new chart knows it from its start.
+    r.core.waits = 0;
+    _ = try r.it.eval("lookout::chart open /b.pmtiles");
+    try r.waits(1);
+    _ = try r.it.eval("lookout::library prepare /a/US5.000");
+    try r.waits(0);
 }
 
 fn missing(dir: std.Io.Dir, name: []const u8) !void {
