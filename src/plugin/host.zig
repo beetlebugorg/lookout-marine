@@ -1977,6 +1977,7 @@ pub const Host = struct {
             .{ e.restarts, plural(e.restarts), reason },
         );
         setFaultStatus(e, "stopped after {d} failed restart{s}: {s}", .{ e.restarts, plural(e.restarts), reason });
+        if (e.grants.contains(.alerts_raise)) self.br.alarmStopped(index, e.manifest.name);
     }
 
     fn deliverTo(self: *Host, index: u32, kind: u32, handle: u64, payload: []const u8) void {

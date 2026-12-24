@@ -889,6 +889,32 @@ pub const Broker = struct {
         self.alerts_seq += 1;
     }
 
+    /// The alarm of the host itself, for a plugin that can raise alarms and does
+    /// not run any more. Its own alerts are gone with it, and a mariner who
+    /// hears nothing believes that nothing is near. It goes like each alert:
+    /// after an acknowledgement, or when the plugin is there again.
+    pub fn alarmStopped(self: *Broker, index: u32, name: []const u8) void {
+        const p = blk: {
+            self.mu.lock();
+            defer self.mu.unlock();
+            for (self.plugins.items) |p| if (p.index == index) break :blk p;
+            return;
+        };
+        var json: std.ArrayList(u8) = .empty;
+        defer json.deinit(self.alloc);
+        self.writeStopped(&json, name) catch return;
+        self.raiseAlert(p, json.items);
+        self.tellNews();
+    }
+
+    fn writeStopped(self: *Broker, json: *std.ArrayList(u8), name: []const u8) !void {
+        const title = try std.fmt.allocPrint(self.alloc, "{s} has stopped", .{name});
+        defer self.alloc.free(title);
+        try json.appendSlice(self.alloc, "{\"severity\":\"alarm\",\"key\":\"lookout:stopped\",\"title\":");
+        try writeJsonString(json, self.alloc, title);
+        try json.appendSlice(self.alloc, ",\"body\":\"Its alarms do not work now. Start Lookout again.\"}");
+    }
+
     /// Put the restated words on an alert already up. True when they are not
     /// what it was already saying, so the caller moves the sequence and the
     /// shell re-reads. An allocation that fails leaves the older words in

@@ -51,7 +51,7 @@ const trap_timer_id: u64 = 515151;
 /// watch every restart fail.
 fn fixtureManifest(comptime id: []const u8, comptime trap_at_start: []const u8) []const u8 {
     return "{\"id\":\"" ++ id ++ "\",\"name\":\"Trap fixture\",\"api\":1," ++
-        "\"capabilities\":[\"overlay.draw\"]," ++
+        "\"capabilities\":[\"overlay.draw\",\"alerts.raise\"]," ++
         "\"settings\":{\"groups\":[" ++
         "{\"label\":\"Fixture\",\"tab\":\"advanced\",\"fields\":[" ++
         "{\"key\":\"mark\",\"label\":\"Mark\",\"kind\":\"number\",\"min\":0,\"max\":1000,\"default\":0}," ++
@@ -499,6 +499,19 @@ test "three failed restarts stop the plugin, and the status line says so" {
             return s.has("stopped after 3 failed restarts");
         }
     }.f);
+
+    // THE MARINER HEARS IT. The alarms of this plugin are gone with it, and
+    // silence would say that all is well.
+    var tries: usize = 0;
+    while (!rig.br.alertsUp() and tries < 200) : (tries += 1) broker.sleepMs(10);
+    var up: std.ArrayList(u8) = .empty;
+    defer up.deinit(alloc);
+    try rig.br.alertsJson(&up);
+    try std.testing.expect(std.mem.indexOf(u8, up.items, "\"plugin\":\"" ++ trap_id ++ "\",\"severity\":\"alarm\",\"title\":\"Trap fixture has stopped\"") != null);
+    try std.testing.expectEqual(@as(usize, 1), std.mem.count(u8, up.items, "\"severity\""));
+    // It goes when the right to raise alarms goes: then nothing is missing.
+    try rig.h.grantSet(trap_id, "alerts.raise", false);
+    try std.testing.expect(!rig.br.alertsUp());
 
     // Three attempts, no more, and each one really did enter the module.
     try std.testing.expectEqual(@as(usize, 3), rig.sink.count("trapping on purpose inside lk_start"));
