@@ -12,31 +12,41 @@ const noaa = @import("noaa.zig");
 /// pick. Extracting turns the directory into an ordinary ENC_ROOT, and a
 /// district bundle unpacks the same way a cell does.
 ///
-/// Each cell directory in the archive is deleted first. An update or a
-/// repair unpacks over the installed edition, and std.zip does not
-/// overwrite files, so the old cell stayed and a reissue's update files
-/// were written beside a base they do not apply to.
+/// The archive is written beside `dest` first (stageDir), and each cell
+/// directory is then renamed into place whole. A process that ends in the
+/// middle leaves a cell as it was or complete: half a base cell, or a base
+/// with some of its updates missing, would be read as a chart. The edition
+/// on the disk goes with the rename, so a reissue's update files never land
+/// beside a base they do not apply to.
 ///
-/// An entry in the directory of a cell named in `skip` is left out of
-/// both the delete and the extract.
+/// An entry in the directory of a cell named in `skip` is left out.
 pub fn unpack(alloc: std.mem.Allocator, zip_path: []const u8, dest: []const u8, skip: []const []const u8) !void {
     const io = std.Io.Threaded.global_single_threaded.io();
-    var dir = try std.Io.Dir.cwd().openDir(io, dest, .{});
+    const cwd = std.Io.Dir.cwd();
+    var dir = try cwd.openDir(io, dest, .{});
     defer dir.close(io);
-    var f = try std.Io.Dir.cwd().openFile(io, zip_path, .{});
+    var f = try cwd.openFile(io, zip_path, .{});
     defer f.close(io);
     var reader_buf: [4096]u8 = undefined;
     var fr = f.reader(io, &reader_buf);
 
-    try clearCellDirs(alloc, &fr, dir, skip);
+    const beside = try stageDir(alloc, dest);
+    defer alloc.free(beside);
+    const own = try std.fs.path.join(alloc, &.{ beside, std.fs.path.basename(zip_path) });
+    defer alloc.free(own);
+    try cwd.deleteTree(io, own);
+    // The last archive out takes the directory with it. Another thread's
+    // archive in it keeps it.
+    defer {
+        cwd.deleteTree(io, own) catch {};
+        cwd.deleteDir(io, beside) catch {};
+    }
+    try cwd.createDirPath(io, own);
+    var stage = try cwd.openDir(io, own, .{ .iterate = true });
+    defer stage.close(io);
 
-    // Entry by entry. std.zip.extract stops at the first file already on
-    // disk, every cell's exchange set holds its own ENC_ROOT/CATALOG.031,
-    // and they all unpack into the one directory. From the second cell on
-    // that entry collided and the rest of the archive went unread, so 828
-    // of 829 cells counted as failures. The cell directories were deleted
-    // above, so the only collisions left are files every exchange set
-    // shares.
+    // Entry by entry. std.zip.extract stops at the first file already there,
+    // and an archive may hold one name twice.
     var iter = try std.zip.Iterator.init(&fr);
     var name_buf: [std.fs.max_path_bytes]u8 = undefined;
     while (try iter.next()) |entry| {
@@ -44,37 +54,119 @@ pub fn unpack(alloc: std.mem.Allocator, zip_path: []const u8, dest: []const u8, 
             const path = try entryName(&fr, entry, &name_buf) orelse continue;
             if (inSkippedCell(path, skip)) continue;
         }
-        entry.extract(&fr, .{ .allow_backslashes = true }, &name_buf, dir) catch |e| switch (e) {
+        entry.extract(&fr, .{ .allow_backslashes = true }, &name_buf, stage) catch |e| switch (e) {
             error.PathAlreadyExists => {},
+            else => return e,
+        };
+    }
+    try reachDisk(alloc, stage);
+
+    var cells = try cellDirs(alloc, &fr, skip);
+    defer {
+        for (cells.items) |c| alloc.free(c);
+        cells.deinit(alloc);
+    }
+    for (cells.items, 0..) |c, i| {
+        if (std.fs.path.dirname(c)) |up| try dir.createDirPath(io, up);
+        // The old edition leaves by a rename too, so the cell is gone for one
+        // step and not for the length of a delete.
+        var old_buf: [32]u8 = undefined;
+        const old = std.fmt.bufPrint(&old_buf, "old-{d}", .{i}) catch unreachable;
+        dir.rename(c, stage, old, io) catch |e| switch (e) {
+            error.FileNotFound => {},
+            else => return e,
+        };
+        try stage.rename(c, dir, c, io);
+    }
+
+    // What is in no cell's directory: every cell's exchange set holds its own
+    // ENC_ROOT/CATALOG.031, and the first one stays.
+    iter = try std.zip.Iterator.init(&fr);
+    while (try iter.next()) |entry| {
+        const path = try entryName(&fr, entry, &name_buf) orelse continue;
+        if (path.len == 0 or path[path.len - 1] == '/' or inSkippedCell(path, skip)) continue;
+        if (std.fs.path.dirname(path)) |up| {
+            if (among(cells.items, up)) continue;
+            try dir.createDirPath(io, up);
+        }
+        if (dir.access(io, path, .{})) |_| continue else |_| {}
+        stage.rename(path, dir, path, io) catch |e| switch (e) {
+            error.FileNotFound => {},
             else => return e,
         };
     }
 }
 
-/// Delete every cell directory under `dir` that this archive holds a cell
-/// file for.
-fn clearCellDirs(alloc: std.mem.Allocator, fr: *std.Io.File.Reader, dir: std.Io.Dir, skip: []const []const u8) !void {
+/// Where an archive for `dest` is written before its cells are renamed in: a
+/// directory beside it, because a scan of `dest` reads every file under it.
+/// Owned by `alloc`.
+pub fn stageDir(alloc: std.mem.Allocator, dest: []const u8) ![]u8 {
+    return std.fmt.allocPrint(alloc, "{s}.new", .{std.mem.trimEnd(u8, dest, "/\\")});
+}
+
+/// Delete what a process that ended in the middle of a download left at
+/// `dest`: the staged archives, and the transfers' part files. Call it with
+/// no download running.
+pub fn clearLeftovers(alloc: std.mem.Allocator, dest: []const u8) void {
     const io = std.Io.Threaded.global_single_threaded.io();
+    const cwd = std.Io.Dir.cwd();
+    if (stageDir(alloc, dest)) |p| {
+        defer alloc.free(p);
+        cwd.deleteTree(io, p) catch {};
+    } else |_| {}
+    var dir = cwd.openDir(io, dest, .{ .iterate = true }) catch return;
+    defer dir.close(io);
+    var it = dir.iterate();
+    while (it.next(io) catch null) |e| {
+        if (e.kind == .file and std.mem.endsWith(u8, e.name, ".zip.part")) dir.deleteFile(io, e.name) catch {};
+    }
+}
+
+/// Wait until the files under `dir` are on the disk. A rename can reach the
+/// disk before the bytes it names, so a boat that switches the power off
+/// would find whole names on empty files.
+fn reachDisk(alloc: std.mem.Allocator, dir: std.Io.Dir) !void {
+    const io = std.Io.Threaded.global_single_threaded.io();
+    if (@import("builtin").os.tag == .linux) {
+        // One call for a district's thousands of files.
+        if (std.os.linux.errno(std.os.linux.syncfs(dir.handle)) == .SUCCESS) return;
+    }
+    var w = try dir.walk(alloc);
+    defer w.deinit();
+    while (try w.next(io)) |e| {
+        if (e.kind != .file) continue;
+        var f = try dir.openFile(io, e.path, .{ .mode = .read_write });
+        defer f.close(io);
+        try f.sync(io);
+    }
+}
+
+/// Every cell directory this archive holds a cell file for. Free each and the
+/// list with `alloc`.
+fn cellDirs(alloc: std.mem.Allocator, fr: *std.Io.File.Reader, skip: []const []const u8) !std.ArrayList([]u8) {
     var cells: std.ArrayList([]u8) = .empty;
-    defer {
+    errdefer {
         for (cells.items) |c| alloc.free(c);
         cells.deinit(alloc);
     }
-
     var iter = try std.zip.Iterator.init(fr);
     var name_buf: [std.fs.max_path_bytes]u8 = undefined;
     while (try iter.next()) |entry| {
         const path = try entryName(fr, entry, &name_buf) orelse continue;
         const cell = cellDirOf(path) orelse continue;
-        if (inSkippedCell(path, skip)) continue;
-        var seen = false;
-        for (cells.items) |c| {
-            if (std.mem.eql(u8, c, cell)) seen = true;
-        }
-        if (seen) continue;
-        try cells.append(alloc, try alloc.dupe(u8, cell));
+        if (inSkippedCell(path, skip) or among(cells.items, cell)) continue;
+        const own = try alloc.dupe(u8, cell);
+        errdefer alloc.free(own);
+        try cells.append(alloc, own);
     }
-    for (cells.items) |c| try dir.deleteTree(io, c);
+    return cells;
+}
+
+fn among(cells: []const []u8, path: []const u8) bool {
+    for (cells) |c| {
+        if (std.mem.eql(u8, c, path)) return true;
+    }
+    return false;
 }
 
 /// The cell directory that holds an exchange set entry, or null when the
@@ -251,4 +343,60 @@ test "a reissued cell replaces the edition already unpacked" {
     try testing.expect(!exists(dest ++ "/ENC_ROOT/US5MD1MC/US5MD1MC.001"));
     // A cell missing from the reissue is untouched.
     try testing.expect(exists(dest ++ "/ENC_ROOT/US5MD1MD/US5MD1MD.000"));
+}
+
+test "an archive that breaks off leaves the edition on the disk whole" {
+    const alloc = testing.allocator;
+    const io = std.Io.Threaded.global_single_threaded.io();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const dest = try std.fmt.allocPrint(alloc, ".zig-cache/tmp/{s}/NOAA", .{tmp.sub_path});
+    defer alloc.free(dest);
+    const path = try std.fmt.allocPrint(alloc, "{s}/a.zip.part", .{dest});
+    defer alloc.free(path);
+    try makeDir(dest);
+    const cwd = std.Io.Dir.cwd();
+
+    const first = try testZip(alloc, &.{
+        .{ .name = "ENC_ROOT/US5MD1MC/US5MD1MC.000", .data = "edition 27" },
+        .{ .name = "ENC_ROOT/US5MD1MC/US5MD1MC.001", .data = "update 1" },
+    });
+    defer alloc.free(first);
+    try cwd.writeFile(io, .{ .sub_path = path, .data = first });
+    try unpack(alloc, path, dest, &.{});
+
+    // The second file of the reissue has a local header that is no header.
+    const second = try testZip(alloc, &.{
+        .{ .name = "ENC_ROOT/US5MD1MC/US5MD1MC.000", .data = "edition 28" },
+        .{ .name = "ENC_ROOT/US5MD1MC/US5MD1MC.001", .data = "update 9" },
+    });
+    defer alloc.free(second);
+    second[std.mem.indexOfPos(u8, second, 4, "PK\x03\x04").?] = 'x';
+    try cwd.writeFile(io, .{ .sub_path = path, .data = second });
+    if (unpack(alloc, path, dest, &.{})) |_| return error.TestUnexpectedResult else |_| {}
+
+    var buf: [32]u8 = undefined;
+    try testing.expectEqualStrings("edition 27", try tmp.dir.readFile(io, "NOAA/ENC_ROOT/US5MD1MC/US5MD1MC.000", &buf));
+    try testing.expectEqualStrings("update 1", try tmp.dir.readFile(io, "NOAA/ENC_ROOT/US5MD1MC/US5MD1MC.001", &buf));
+    // And nothing half is left, beside it or in it.
+    try testing.expectError(error.FileNotFound, tmp.dir.access(io, "NOAA.new", .{}));
+}
+
+test "what a process left in the middle of a download goes, and the charts stay" {
+    const alloc = testing.allocator;
+    const io = std.Io.Threaded.global_single_threaded.io();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const dest = try std.fmt.allocPrint(alloc, ".zig-cache/tmp/{s}/NOAA", .{tmp.sub_path});
+    defer alloc.free(dest);
+    try tmp.dir.createDirPath(io, "NOAA/ENC_ROOT/US5MD1MC");
+    try tmp.dir.createDirPath(io, "NOAA.new/05CGD_ENCs.zip.part/ENC_ROOT/US5MD1BC");
+    for ([_][]const u8{ "NOAA/ENC_ROOT/US5MD1MC/US5MD1MC.000", "NOAA/05CGD_ENCs.zip.part", "NOAA.new/05CGD_ENCs.zip.part/ENC_ROOT/US5MD1BC/US5MD1BC.000" }) |p|
+        try tmp.dir.writeFile(io, .{ .sub_path = p, .data = "x" });
+
+    clearLeftovers(alloc, dest);
+
+    try tmp.dir.access(io, "NOAA/ENC_ROOT/US5MD1MC/US5MD1MC.000", .{});
+    try testing.expectError(error.FileNotFound, tmp.dir.access(io, "NOAA/05CGD_ENCs.zip.part", .{}));
+    try testing.expectError(error.FileNotFound, tmp.dir.access(io, "NOAA.new", .{}));
 }
