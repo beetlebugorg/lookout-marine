@@ -86,7 +86,7 @@ fn start(init: std.process.Init) !void {
     ui.app.on_exit = exit;
     // The scripts are a part of the app. Text from a chart, a plugin, or the
     // network never runs as one.
-    try ui.it.allow(@backingInt(ztcl.interp.Capability.file) | @backingInt(ztcl.interp.Capability.channels) | sound.capability | nearby.capability);
+    try ui.it.allow(@backingInt(ztcl.interp.Capability.file) | @backingInt(ztcl.interp.Capability.channels) | sound.capability | nearby.capability | @backingInt(ztcl.interp.Capability.socket) | @backingInt(ztcl.interp.Capability.event));
     sound.open(&ui.it, gpa);
     nearby.open(&ui.it);
     // An open search is asked for its answers at times, and that needs a clock.
@@ -106,7 +106,12 @@ fn start(init: std.process.Init) !void {
     // The snapshot of ztk draws with the CPU and has a hole for a texture, and
     // a test with no display takes pictures with it.
     if (init.environ_map.get("LOOKOUT_COPY") != null or init.environ_map.get("ZTK_HEADLESS") != null) screen.share = false;
-    const store: ?*c.Store = if (try settings(init.environ_map, a)) |dir| c.lookout_store_open(dir) else null;
+    const words = try ui.it.alloc().alloc(ztcl.Value, rest.len);
+    for (rest, words) |t, *w| w.* = .{ .str = t };
+    try ui.it.setVar("argv", try ztcl.value.newList(ui.it.alloc(), words));
+    const dir = try settings(init.environ_map, a);
+    if (!own and !ios and init.environ_map.get("LOOKOUT_MULTI") == null) if (dir) |d| if (try given(init.io, a, d)) return;
+    const store: ?*c.Store = if (dir) |d| c.lookout_store_open(d) else null;
     ch = .{
         .gpa = gpa,
         .io = init.io,
@@ -144,9 +149,6 @@ fn start(init: std.process.Init) !void {
     try ui.app.it.register("lookout::table", @import("areas/table.zig").run);
     try ui.app.it.register("lookout::mariner", @import("areas/mariner.zig").run);
     try ui.app.it.register("lookout::build", build);
-    const words = try ui.it.alloc().alloc(ztcl.Value, rest.len);
-    for (rest, words) |t, *w| w.* = .{ .str = t };
-    try ui.it.setVar("argv", try ztcl.value.newList(ui.it.alloc(), words));
     try ui.app.it.register("lookout::font", @import("areas/font.zig").run);
     try ui.app.it.register("lookout::format", @import("areas/format.zig").run);
     try ui.app.it.register("lookout::parse", @import("areas/format.zig").read);
@@ -158,6 +160,22 @@ fn start(init: std.process.Init) !void {
         exit(1);
     };
     try ui.run();
+}
+
+/// Whether an app that is open took the files of this start, see single.tcl.
+/// A fault there is no reason to open no window.
+fn given(io: std.Io, a: std.mem.Allocator, dir: [:0]const u8) !bool {
+    const path = try beside(io, a, "app/single.tcl") orelse return false;
+    var secret: [16]u8 = undefined;
+    io.randomSecure(&secret) catch return false;
+    try ui.it.setVar("folder", .{ .str = dir });
+    try ui.it.setVar("word", .{ .str = try a.dupe(u8, &std.fmt.bytesToHex(secret, .lower)) });
+    try ui.it.setVar("single", .{ .str = path });
+    const first = ui.it.eval("source $single; single::first $folder $word $argv") catch |e| {
+        std.debug.print("lookout: no search for an open window: {s}\n", .{@errorName(e)});
+        return false;
+    };
+    return std.mem.eql(u8, try ui.it.str(first), "0");
 }
 
 var clock_io: std.Io = undefined;

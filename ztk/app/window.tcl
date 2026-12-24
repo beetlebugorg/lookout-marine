@@ -3,6 +3,7 @@
 #   window::size ?SYSTEM?    the size at the start, and the smallest one
 #   window::full             full screen, or back
 #   window::isfull
+#   window::front            to the front, for a second start of the app
 
 namespace eval window {}
 
@@ -22,6 +23,12 @@ proc window::size {{system ""}} {
         x11 { list 640 480 }
         default { list 360 480 }
     }]
+}
+
+proc window::front {} {
+    wm deiconify .
+    raise .
+    focus -force .
 }
 
 proc window::isfull {} { wm attributes . -fullscreen }

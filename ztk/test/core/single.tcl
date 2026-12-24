@@ -1,0 +1,32 @@
+# The first program of single.sh: it takes one start of the app, and no other.
+source [file join [file dirname [info script]] ../../app/single.tcl]
+namespace eval window { proc front {} { incr ::front } }
+namespace eval chart { proc Given files { set ::got $files } }
+proc want {what is should} { if {$is ne $should} { puts "$what: $is, and not $should"; exit 1 } }
+set front 0
+lassign $argv folder chart
+want "the first start" [single::first $folder secret {}] 1
+
+# A stranger has no word, or a wrong one, or sends a page of a browser.
+set f [open [file join $folder window]]
+lassign [gets $f] port word
+close $f
+foreach line [list "" "GET / HTTP/1.1" "wrong [binary encode base64 /etc/passwd]" "\{ \{" "secret"] {
+    set c [socket 127.0.0.1 $port]
+    fconfigure $c -blocking 0 -buffering line
+    puts $c $line
+    set end 0
+    set wait [after 3000 { set end 1 }]
+    fileevent $c readable { if {[gets $c said] >= 0} { puts "a stranger got: $said"; exit 1 } elseif {[eof $c]} { set end 2 } }
+    vwait end
+    after cancel $wait
+    close $c
+    want "the end of a stranger" $end 2
+}
+want "a window for a stranger" $front 0
+
+after 20000 { puts "no second start came"; exit 1 }
+vwait got
+want "to the front" $front 1
+want "the files that are there" $got [list $chart]
+exit
