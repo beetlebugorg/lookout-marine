@@ -12,9 +12,9 @@ proc check {what condition} {
     }
     puts "ok $what"
 }
-# The work is fast, so this writes down what the panel said.
+# The work is fast, so this writes down what the line said.
 set said {}
-trace add execution ready::Show leave {apply {args { lappend ::said "[.ready.name cget -text]: [.ready.now cget -text]" }}}
+trace add execution hud::Say leave {apply {args { lappend ::said [.what.name cget -text] }}}
 proc drawn {} { expr {[lookout::chart state] eq "open" && ![lookout::chart building]} }
 proc shoot {name} {
     if {$::picture eq ""} return
@@ -22,13 +22,13 @@ proc shoot {name} {
     set f [open $::picture-$name.png wb]; puts -nonewline $f [binary decode base64 [ztk::snapshot .]]; close $f
 }
 if {$step eq "make"} {
-    # Three small charts can be ready before the panel counts one.
-    check "the panel of the zip" {[lsearch $said "three.zip: *"] >= 0}
-    check "the panel of a cell" {"US5MD1MC.000: This can take a minute." in $said}
+    # Three small charts can be ready before the line counts one.
+    check "the line for the zip" {[lsearch $said "Looking at*"] >= 0 || [lsearch $said "Preparing charts*"] >= 0}
+    check "the line for a cell" {"Preparing the chart…" in $said}
     shoot work
     check "a file that is no chart says so" {[winfo exists .note] && [string match "text.000 did not open: *" [.note.text cget -text]]}
     puts "   [.note.text cget -text]"
-    check "the panel is gone, and all four charts are there" {![winfo exists .ready] && [llength [lookout::library charts]] == 4}
+    check "the line is away, and all four charts are there" {![winfo ismapped .what] && [llength [lookout::library charts]] == 4}
     check "the new cell is in view, and not all of the country" {[drawn] && $::chart::all eq "" && $::chart::place eq "" && [lindex [lookout::chart view] 2] > 9 && abs([lindex [lookout::chart view] 1] - 38.96) < 0.1}
 } else {
     check "the first screen has the charts behind it" {[.start.look cget -text] eq "Show my charts" && [drawn]}

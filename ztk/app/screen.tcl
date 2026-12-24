@@ -83,7 +83,7 @@ proc screen::open {} {
     ztk::class .bar.numbers add clear
     hud::numbers .bar.numbers
     hud::fix .bar.numbers.fix
-    hud::what .bar.what aim::open
+    hud::what .what aim::open screen::layout
     set ::hud::changed screen::layout
     button .bar.turn -image icon-list -width 48 -height 38 -command screen::turn
     ztk::accessible .bar.turn -name "Show the buttons"
@@ -124,7 +124,7 @@ proc screen::open {} {
     noaa::start
     online::credit .credit
     online::start
-    ready::watch screen::layout
+    ready::watch
     foreach {key steps} {plus 1 equal 1 KP_Add 1 minus -1 KP_Subtract -1} { bind . <Key-$key> [list screen::Key %W [list ::lookout::chart zoom $steps]] }
     foreach {key step} {Down 1 Up -1} { bind . <Key-$key> [list screen::Key %W [list screen::Object $step]] }
     bind .chart <Configure> {+screen::layout}
@@ -184,6 +184,8 @@ proc screen::Tap {x y kind} {
     # window the page stands beside the chart, and the chart has its own work.
     if {[winfo exists .page] && [beside] eq ""} { page::close; return }
     if {[rest]} return
+    # The cross itself opens the report too, as a thumb does not reach the top.
+    if {$::hud::shown && [aim::on $x $y]} { aim::open; return }
     # A click with a mouse opens a vessel, and nothing else of the chart.
     pick::ask $x $y {*}[expr {$kind eq "touch" ? "" : "symbol"}]
 }
@@ -290,7 +292,7 @@ proc screen::Place {} {
         if {[.scale.number cget -text] ne ""} { place .scale -x $x0 -y $left -anchor sw } else { place forget .scale }
         Picture $x0 $x1 $left $above $side
     }
-    # From the top: the alarms, the messages, and the work on a new chart. What
+    # From the top: the alarms, the messages, and the line of the cross. What
     # finds no room there waits, and the alarm goes before all others. A narrow
     # window has them below the menu and the compass, so a message moves no
     # button from under a finger. An open page covers these two.
@@ -317,19 +319,14 @@ proc screen::Place {} {
     }
     if {$top > $first} { incr top $gap }
     set under $top
-    # An open page covers this one, and "Charts" shows the work itself.
-    set ready [expr {[winfo exists .ready] && [page::at] ne ""}]
-    if {$ready} { place forget .ready }
-    foreach {part text} {.note .note.text .ready .ready.name} {
-        if {![winfo exists $part] || ($ready && $part eq ".ready")} continue
-        $text configure -wraplength [expr {max(80, min(440, $middle - 80))}]
-        # "Stop" is at the right of this one.
-        if {$part eq ".ready"} { .ready.now configure -wraplength [expr {max(80, min(440, $middle - 140))}] }
+    if {[winfo exists .note]} {
+        .note.text configure -wraplength [expr {max(80, min(440, $middle - 80))}]
         update idletasks
-        set high [winfo reqheight $part]
-        if {$top + $high > $limit} { place forget $part; continue }
-        place $part -x $center -y $top -anchor n -width [expr {$wide ? {} : $x1 - $x0}]
-        incr top [expr {$high + $gap}]
+        set high [winfo reqheight .note]
+        if {$top + $high > $limit} { place forget .note } else {
+            place .note -x $center -y $top -anchor n -width [expr {$wide ? {} : $x1 - $x0}]
+            incr top [expr {$high + $gap}]
+        }
     }
     # The panel that a person opened lies on the others, below an alarm.
     foreach panel .goto {
@@ -345,9 +342,13 @@ proc screen::Place {} {
         if {![winfo exists $part]} continue
         if {$covered || $y0 + $::hud::size > $limit || ($part eq ".menu" && $more)} { place forget $part } else { place $part -x $x -y $y0 -anchor $anchor }
     }
+    # The line with the words (hud/what.tcl): at the left of the compass, or on a wide window in the
+    # middle. An alarm or a message goes before it, and so do a report and a page.
+    if {![hud::says] || $covered || [pick::shown] || [winfo exists .page]} { place forget .what } elseif {$wide} {
+        place .what -x $center -y $top -anchor n -width [expr {min(480, $middle)}] -height 40
+    } else { place .what -x $x0 -y [expr {$y0 + ($::hud::size - 40) / 2}] -anchor nw -width [expr {$x1 - $x0 - $::hud::size - $gap}] -height 40 }
     if {[winfo exists .page]} { Page $x0 $y0 $x1 $y1 $w $h $above $under }
     Report $x0 $x1 $above [expr {$wide ? $top : $top - $::hud::size - $gap}]
-    # The line for the name comes with the cross, and must not move it.
     hud::cross .chart -top [expr {$rest ? ($top > $first ? $top : $y0) : max($top, $y0 + $::hud::size)}] -bottom [expr {$h - $above - ($::hud::shown ? 43 : 0)}]
     # What covers the foot of the chart does not cover the credit.
     foreach part {.page .report} {
@@ -442,17 +443,14 @@ proc screen::Bar {free rest insets} {
     set beside [expr {$free >= 1060}]
     set small [expr {$rest ? [hud::small] : ""}]
     # A drag of the chart with an open report lays out the screen at each step.
-    set is [list $wide $tight $beside $more $small [expr {"slim" in [ztk::class .]}] $insets $::hud::shown]
+    set is [list $wide $tight $beside $more $small [expr {"slim" in [ztk::class .]}] $insets]
     if {$is eq $form} return
     set form $is
     set n .bar.numbers
     set b .bar.buttons
     set all {charts source night settings}
     if {$more} { lappend all more } elseif {[winfo exists $b.more]} { grid forget $b.more }
-    pack forget $n $b .bar.line .bar.what
-    # The name of what lies under the cross, above the position of the cross
-    if {$::hud::shown} { pack .bar.what -side top -fill x -padx [expr {$rest ? [list [lindex $insets 0] [lindex $insets 1]] : {7 7}}] -pady {3 0} }
-    place forget .bar.turn
+    pack forget $n $b .bar.line
     grid columnconfigure $n {0 1 2 3 4} -weight 0 -uniform "" -minsize 0
     grid configure $n.fix -pady 0
     ztk::class .bar [expr {$rest ? "add" : "remove"}] line

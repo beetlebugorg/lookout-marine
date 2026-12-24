@@ -11,25 +11,14 @@
 # The position of the cross stands in the bar at the foot (hud/fix.tcl), with the
 # distance and the true direction from the boat. With no live position of the
 # boat it has only the position: a distance from an old place would look like a
-# true one. The name of what lies under the cross stands in the bar too, so over
-# the chart there is only the cross.
-#
-#   hud::what W COMMAND          the line for the name, a button that runs COMMAND.
-#                                It is a frame of one height, with a name or not
-#   hud::named NAME ABOUT HOLD   the thing under the cross. With HOLD the cross
-#                                stays for it
+# true one. The name of what lies under the cross stands in the line at the top
+# (hud/what.tcl).
 #
 #   hud::where                   {POSITION WAY}, or nothing with no cross. With
 #                                a new one comes the event <<HudCross>>
 #
-# The name goes one time when a hand moves the chart away from the thing, and
-# comes back one time when the fingers are up and the chart stands still. A rest
-# in the middle of a drag does not count. As long as the cross is within `near`
-# points of the place that it asked for, the same thing is under it, and the name
-# stays. An old name never stands at a new place.
-#
-# Each time the chart stands still, it calls hud::names with {lon lat} and the
-# point X Y. It calls it with nothing when the cross goes (pick/aim.tcl).
+# At each new place it calls hud::names with {lon lat} and the point X Y. It calls
+# it with nothing when the cross goes (pick/aim.tcl).
 
 namespace eval hud {
     variable chart ""
@@ -42,17 +31,8 @@ namespace eval hud {
     variable stop ""
     # 1 while other parts lie on the chart, so the cross does not
     variable busy 0
-    # Who says what lies under the cross, and the milliseconds before the question
+    # Who says what lies under the cross
     variable names ""
-    variable calm 250
-    variable soon ""
-    variable hold 0
-    variable near 12
-    # The line with the name, the place that the name is for, and 1 while it shows
-    variable what ""
-    variable named {}
-    variable carded 0
-    variable fade 150
     # What runs when the cross comes or goes
     variable changed ""
     # The place under the cross as {lon lat}, or nothing before the first answer
@@ -91,8 +71,8 @@ proc hud::Make {} {
     variable asked 0
     variable at {}
     variable where {}
-    variable named {}
-    variable carded 0
+    variable names
+    if {$names ne ""} { {*}$names {} 0 0 }
     # Four lines with a hole in the middle, so the place itself stays free. The
     # halo is below all of them.
     foreach {kind wide} {crosshalo 6 crossline 2} {
@@ -162,95 +142,19 @@ proc hud::Show {} {
     variable at
     variable busy
     variable changed
+    variable names
     set want [expr {$hand && [::lookout::chart follow] eq "off" && !$busy}]
     if {$want == $shown} return
     set shown $want
     # The old position must not show when the cross comes back.
     set at {}
-    Leave
+    if {$names ne ""} { {*}$names {} {*}[Middle] }
     Text
+    Say
     Layout
     # The line for the name comes and goes with the cross.
     if {$changed ne ""} { {*}$changed }
     Ask
-}
-
-proc hud::Look {} {
-    variable names
-    variable at
-    variable soon
-    variable named
-    after cancel $soon
-    # A finger that rests, and a chart that still glides, are not at their end.
-    if {[dict size $::chart::fingers] || [chart::Now] < $::chart::coast} { set soon [after 100 hud::Look]; return }
-    set named $at
-    if {$names ne ""} { {*}$names $at {*}[Middle] }
-}
-
-# Nothing has a name now, and no late answer brings one.
-proc hud::Leave {} {
-    variable names
-    variable soon
-    variable named {}
-    after cancel $soon
-    if {$names ne ""} { {*}$names {} {*}[Middle] }
-    named "" "" 0
-}
-
-# 1 when the cross is still at the place that it asked for, or almost
-proc hud::Near {} {
-    variable at
-    variable named
-    variable near
-    variable point
-    if {$named eq "" || $at eq ""} { return 0 }
-    if {$named eq $at} { return 1 }
-    set scale [::lookout::chart scale]
-    expr {$scale > 0 && [lindex [Range {*}$named {*}$at] 0] <= $near * $scale * $point}
-}
-
-proc hud::what {w command} {
-    variable what $w
-    variable carded 0
-    frame $w -height 40 -width 1
-    ztk::class $w add clear
-    button $w.name -anchor w -justify left -command $command
-    ztk::class $w.name add what
-    ztk::accessible $w.name -name "Nothing under the cross"
-    place $w.name -x 0 -y 0 -relwidth 1 -relheight 1
-    # The arrow has its own place, so a long name ends with "…" before it.
-    label $w.go -image icon-next
-    ztk::class $w.go add whatgo
-    bind $w.go <ButtonRelease-1> $command
-    place $w.go -relx 1 -rely .5 -x -13 -anchor e
-}
-
-proc hud::named {name about holds} {
-    variable hold $holds
-    variable what
-    variable carded
-    variable fade
-    if {![winfo exists $what]} return
-    set b $what.name
-    after cancel hud::Unname
-    if {$name eq ""} {
-        # The text fades out.
-        if {$carded} { ztk::class $b remove shown; ztk::class $what.go remove shown; ztk::accessible $b -name "Nothing under the cross" }
-        set carded 0
-        after $fade hud::Unname
-        return
-    }
-    set text $name[expr {$about eq "" ? "" : " · $about"}]
-    if {$carded && $text eq [$b cget -text]} return
-    set carded 1
-    $b configure -text $text
-    ztk::class $b add shown
-    ztk::class $what.go add shown
-    ztk::accessible $b -name "Open the report: $name"
-}
-proc hud::Unname {} {
-    variable what
-    if {[winfo exists $what]} { $what.name configure -text "" }
 }
 
 proc hud::Layout {} {
@@ -281,17 +185,14 @@ proc hud::Answer {status value args} {
     variable at
     set again [expr {$asked == 2}]
     set asked 0
-    variable soon
-    variable calm
     variable shown
-    variable named
+    variable names
     set was $at
     set at [expr {$status eq "ok" ? $value : ""}]
-    if {$at ne $was} { Wait $shown }
-    # Another thing can be under the cross now. No name is better than a wrong one.
-    if {$named ne "" && ![Near]} Leave
-    after cancel $soon
-    if {$shown} { set soon [after $calm hud::Look] }
+    if {$at ne $was} {
+        Wait $shown
+        if {$shown && $names ne ""} { {*}$names $at {*}[Middle] }
+    }
     Text
     Layout
     if {$again} Ask
