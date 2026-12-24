@@ -1,0 +1,308 @@
+//! `lookout::noaa`: the charts of NOAA. The core has the service: it reads the
+//! catalogue, says what the waters cost, orders the files, unpacks them, and
+//! makes the charts. This file passes the calls on and has no rule of its own.
+//!
+//! The core opens no connection. `loader CMD` gives it the one of the script
+//! (`app/net.tcl`): `CMD ok {get ID URL}` asks for a file, `CMD ok
+//! {cancel ID}` says that nobody needs it any more, and `give ID BYTES STATUS
+//! DONE` answers, in as many pieces as the script likes.
+//!
+//! The service borrows the chart sets, so it runs on the chart thread as they do.
+
+const std = @import("std");
+const ztcl = @import("ztcl");
+const chart = @import("../chart.zig");
+const command = @import("../command.zig");
+const core = @import("../c.zig");
+const state = @import("../state.zig");
+const Chart = chart.Chart;
+const Data = chart.Data;
+const Call = command.Call;
+const Result = ztcl.Error!ztcl.Value;
+const Allocator = std.mem.Allocator;
+
+pub const run = command.area("noaa", .{
+    .state = now,
+    .regions = regions,
+    .loader = loader,
+    .give = give,
+    .refresh = refresh,
+    .cost = cost,
+    .apply = apply,
+    .update = update,
+    .check = check,
+    .stop = stop,
+});
+
+/// The service, on the chart thread. The main thread reads `state`, and gives
+/// the pieces of a file to `n`.
+pub const Noaa = struct {
+    api: *const core.NoaaApi,
+    /// Where the files go, or null: then nothing loads.
+    folder: ?[:0]const u8 = null,
+    n: std.atomic.Value(?*core.Noaa) = .init(null),
+    state: state.List,
+    /// The command of `loader`, owned.
+    command: []const u8 = "",
+    /// `Library.changes` at the last look.
+    seen: u32 = 0,
+
+    pub fn open(x: *Noaa, ch: *Chart) void {
+        x.n.store(x.api.open(ch.store, ch.library.sets orelse return), .release);
+        x.publish(ch);
+    }
+
+    /// Before the end of the sets. No script runs any more.
+    pub fn close(x: *Noaa, ch: *Chart) void {
+        if (x.n.swap(null, .acq_rel)) |n| x.api.close(n);
+        ch.gpa.free(x.command);
+        x.command = "";
+    }
+
+    pub fn step(x: *Noaa, ch: *Chart) void {
+        const n = x.n.load(.acquire) orelse return;
+        var changed = x.api.changed(n) != 0;
+        if (x.seen != ch.library.changes) {
+            x.seen = ch.library.changes;
+            _ = x.api.update_due(n);
+            changed = true;
+        }
+        if (changed) x.publish(ch);
+    }
+
+    fn publish(x: *Noaa, ch: *Chart) void {
+        if (x.n.load(.acquire) == null) return;
+        x.copyState(ch) catch return;
+        ch.answers.changed(.{ .LookoutNoaa = true });
+    }
+
+    fn copyState(x: *Noaa, ch: *Chart) Allocator.Error!void {
+        const n = x.n.load(.acquire) orelse return;
+        var arena: std.heap.ArenaAllocator = .init(ch.gpa);
+        errdefer arena.deinit();
+        const a = arena.allocator();
+        var s: core.NoaaState = .{};
+        x.api.poll(n, &s);
+        var all: ?[*]const core.NoaaRegion = null;
+        const count = x.api.regions(&all);
+        const waters = try a.alloc(Data.Field, count);
+        for (waters, 0..) |*w, i| {
+            const id = all.?[i].id.?;
+            var h: core.NoaaHeld = .{};
+            _ = x.api.region_state(n, id, &h);
+            w.* = .{ std.mem.span(id), .{ .dict = try a.dupe(Data.Field, &.{
+                .{ "charts", .{ .int = h.cells } },
+                .{ "here", .{ .int = h.held } },
+                .{ "chosen", .{ .int = h.recorded } },
+            }) } };
+        }
+        // Before `put`, which copies the arena.
+        const list = try a.dupe(Data, &.{.{ .dict = try a.dupe(Data.Field, &.{
+            .{ "catalog", .{ .int = s.have_catalog } },
+            .{ "reading", .{ .int = @intFromBool(s.phase == .reading) } },
+            .{ "problem", .{ .text = try a.dupe(u8, std.mem.sliceTo(&s.catalog_error, 0)) } },
+            .{ "work", .{ .text = @tagName(s.outcome) } },
+            .{ "loading", .{ .int = @intFromBool(s.phase == .loading) } },
+            .{ "done", .{ .int = s.done } },
+            .{ "total", .{ .int = s.total } },
+            .{ "failed", .{ .int = s.failed } },
+            .{ "bytes", .{ .int = @intCast(s.bytes_done) } },
+            .{ "size", .{ .int = @intCast(s.bytes_total) } },
+            .{ "preparing", .{ .int = s.preparing } },
+            .{ "prepared", .{ .int = s.prepared } },
+            .{ "toprepare", .{ .int = s.to_prepare } },
+            .{ "reason", .{ .text = try a.dupe(u8, std.mem.sliceTo(&s.err, 0)) } },
+            .{ "run", .{ .int = s.run } },
+            .{ "removing", .{ .int = s.removing } },
+            .{ "check", .{ .text = cadences[@intCast(std.math.clamp(x.api.update_check(n), 0, 2))] } },
+            .{ "checking", .{ .int = s.update_checking } },
+            .{ "checked", .{ .int = s.update_checked_at } },
+            .{ "outdated", .{ .int = x.api.outdated(n) } },
+            .{ "waters", .{ .dict = waters } },
+        }) }});
+        x.state.put(arena, list);
+    }
+
+    // The core calls these two with its lock held, so they only leave a word for
+    // the main thread.
+    fn get(user: ?*anyopaque, id: u64, url: [*:0]const u8, _: c_int) callconv(.c) void {
+        const ch: *Chart = @ptrCast(@alignCast(user.?));
+        ch.noaa.tell(ch, "get", id, std.mem.span(url)) catch if (ch.noaa.n.load(.acquire)) |n| ch.noaa.api.http_respond_chunk(n, id, null, 0, 0, 1);
+    }
+    fn cancel(user: ?*anyopaque, id: u64) callconv(.c) void {
+        const ch: *Chart = @ptrCast(@alignCast(user.?));
+        ch.noaa.tell(ch, "cancel", id, null) catch {};
+    }
+    fn tell(x: *Noaa, ch: *Chart, what: []const u8, id: u64, url: ?[]const u8) Allocator.Error!void {
+        const q = try ch.answers.ask(x.command);
+        const a = q.arena.allocator();
+        const words = a.alloc(Data, if (url == null) 2 else 3) catch return ch.answers.fail(q, "out of memory");
+        words[0] = .{ .text = what };
+        // The id has 64 bits with no sign.
+        words[1] = .{ .int = @bitCast(id) };
+        if (url) |u| words[2] = .{ .text = a.dupe(u8, u) catch return ch.answers.fail(q, "out of memory") };
+        ch.answers.ok(q, .{ .list = words });
+    }
+};
+
+const cadences = [_][]const u8{ "never", "start", "daily" };
+const Command = struct { command: []const u8 = "" };
+
+// ---- Commands ------------------------------------------------------------------
+
+fn now(c: Call) Result {
+    try c.count(0, 0, "");
+    const one = try c.it.list(try command.app.chart.noaa.state.value(c.it));
+    return if (one.len > 0) one[0] else .empty;
+}
+
+/// They never change.
+fn regions(c: Call) Result {
+    try c.count(0, 0, "");
+    var all: ?[*]const core.NoaaRegion = null;
+    const n = command.app.chart.noaa.api.regions(&all);
+    const out = try c.it.alloc().alloc(ztcl.Value, n);
+    for (out, 0..) |*o, i| {
+        const r = all.?[i];
+        o.* = try c.list(.{
+            "id",  std.mem.span(r.id orelse ""),                      "name",  std.mem.span(r.name orelse ""),
+            "box", try c.list(.{ r.west, r.south, r.east, r.north }), "panel",
+            @as([]const u8, switch (r.panel) {
+                1 => "alaska",
+                2 => "hawaii",
+                else => "states",
+            }),
+        });
+    }
+    return ztcl.value.newList(c.it.alloc(), out);
+}
+
+fn loader(c: Call) Result {
+    try c.count(1, 1, "command");
+    try command.app.chart.act(loaderJob, try c.text(0));
+    return .empty;
+}
+
+fn give(c: Call) Result {
+    try c.count(4, 4, "id bytes status done");
+    const x = &command.app.chart.noaa;
+    const id: u64 = @bitCast(try c.whole(0));
+    const bytes = try ztcl.more.toBytes(c.it, try c.text(1));
+    const status = std.math.cast(c_int, try c.whole(2)) orelse 0;
+    const done = try c.boolean(3);
+    // The core copies the bytes, and takes no lock.
+    if (x.n.load(.acquire)) |n| x.api.http_respond_chunk(n, id, bytes.ptr, bytes.len, status, @intFromBool(done));
+    return .empty;
+}
+
+fn refresh(c: Call) Result {
+    try c.count(0, 0, "");
+    try command.app.chart.act(refreshJob, {});
+    return .empty;
+}
+
+fn cost(c: Call) Result {
+    try c.count(3, 3, "ids -command cmd");
+    try command.app.chart.ask((try c.options(1, Command)).command, costJob, try ids(c));
+    return .empty;
+}
+
+fn apply(c: Call) Result {
+    try c.count(1, 3, "ids ?-again bool?");
+    const o = try c.options(1, struct { again: bool = false });
+    try command.app.chart.act(applyJob, Order{ .ids = try ids(c), .again = o.again });
+    return .empty;
+}
+
+fn update(c: Call) Result {
+    try c.count(0, 0, "");
+    try command.app.chart.act(updateJob, {});
+    return .empty;
+}
+
+fn check(c: Call) Result {
+    try c.count(1, 1, "never|start|daily");
+    const word = try c.text(0);
+    for (cadences, 0..) |x, i| if (std.mem.eql(u8, x, word)) {
+        try command.app.chart.act(checkJob, @as(c_int, @intCast(i)));
+        return .empty;
+    };
+    return c.fail("ARGS", "bad time \"{s}\": must be never, start, or daily", .{word});
+}
+
+fn stop(c: Call) Result {
+    try c.count(0, 0, "");
+    try command.app.chart.act(stopJob, {});
+    return .empty;
+}
+
+/// A list of ids, as the core reads it: with commas.
+fn ids(c: Call) ztcl.Error![:0]const u8 {
+    const a = c.it.alloc();
+    const words = try c.it.list(c.args[0]);
+    const texts = try a.alloc([]const u8, words.len);
+    for (words, texts) |w, *t| t.* = try c.it.str(w);
+    return std.mem.joinZ(a, ",", texts);
+}
+
+// ---- Jobs, on the chart thread --------------------------------------------------
+
+const Order = struct { ids: [:0]const u8, again: bool };
+
+fn loaderJob(ch: *Chart, words: []const u8) void {
+    const x = &ch.noaa;
+    const n = x.n.load(.acquire) orelse return;
+    const own = ch.gpa.dupe(u8, words) catch return;
+    ch.gpa.free(x.command);
+    x.command = own;
+    x.api.set_http_provider(n, Noaa.get, Noaa.cancel, Chart.wake, ch);
+    _ = x.api.update_due(n);
+    x.publish(ch);
+}
+fn refreshJob(ch: *Chart, _: void) void {
+    if (ch.noaa.n.load(.acquire)) |n| ch.noaa.api.refresh(n);
+    ch.noaa.publish(ch);
+}
+fn applyJob(ch: *Chart, o: Order) void {
+    const x = &ch.noaa;
+    if (x.n.load(.acquire)) |n| _ = x.api.apply(n, o.ids, x.folder orelse return, @intFromBool(o.again));
+    x.publish(ch);
+}
+fn updateJob(ch: *Chart, _: void) void {
+    const x = &ch.noaa;
+    if (x.n.load(.acquire)) |n| x.api.update(n, x.folder orelse return);
+    x.publish(ch);
+}
+fn checkJob(ch: *Chart, cadence: c_int) void {
+    const x = &ch.noaa;
+    if (x.n.load(.acquire)) |n| {
+        x.api.set_update_check(n, cadence);
+        _ = x.api.update_due(n);
+    }
+    x.publish(ch);
+}
+fn stopJob(ch: *Chart, _: void) void {
+    if (ch.noaa.n.load(.acquire)) |n| ch.noaa.api.cancel(n);
+    ch.noaa.publish(ch);
+}
+
+fn costJob(ch: *Chart, a: Allocator, picked: [:0]const u8) chart.Failure!Data {
+    const x = &ch.noaa;
+    const n = x.n.load(.acquire) orelse return ch.fail("the app has no folder for its charts");
+    var charts: u32 = 0;
+    var size: u64 = 0;
+    var here: u32 = 0;
+    var again: u64 = 0;
+    if (x.api.cost(n, picked, &charts, &size, &here, &again) == 0) return ch.fail("there is no catalogue yet");
+    var gone: [32]core.Text = undefined;
+    const count = @min(x.api.gives_back(n, picked, &gone, gone.len), gone.len);
+    const back = try a.alloc(Data, count);
+    for (gone[0..count], back) |g, *b| b.* = .{ .text = std.mem.span(g orelse "") };
+    return .{ .dict = try a.dupe(Data.Field, &.{
+        .{ "charts", .{ .int = charts } },
+        .{ "size", .{ .int = @intCast(size) } },
+        .{ "here", .{ .int = here } },
+        .{ "again", .{ .int = @intCast(again) } },
+        .{ "gone", .{ .list = back } },
+    }) };
+}

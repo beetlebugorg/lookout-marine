@@ -100,6 +100,7 @@ Entry.field:focus { border: 2px solid var(--go); outline: none; }
 
 /* The panel with pages (app/page.tcl) */
 Frame.view { background: transparent; display: flex; flex-direction: column; overflow-y: auto; }
+Frame.foot { background: var(--card); border: 0; padding: 0; }
 Frame.rows { background: transparent; flex-shrink: 0; padding: 0 0 16px 0; }
 Frame.parts { background: transparent; border: 1px solid var(--soft); border-radius: 5px; }
 Frame.part0 { background: var(--part0); }
@@ -121,3 +122,8 @@ Checkbutton { background: transparent; min-height: 48px; min-width: 56px; paddin
 Checkbutton:focus-visible { outline-color: var(--go); border-radius: 14px; }
 Checkbutton.switch::indicator { background-color: var(--soft); color: var(--card); border: 0; border-radius: 16px; }
 Checkbutton.switch:checked::indicator { background-color: var(--go); color: var(--goink); }
+
+/* The map of the waters (app/noaa/waters.tcl) */
+Frame.water { background: transparent; border: 1px solid var(--ink); }
+Frame.water.picked { border: 3px solid var(--go); }
+Label.watermark { background: var(--go); color: var(--goink); border-radius: 11px; min-width: 22px; min-height: 22px; }

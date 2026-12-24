@@ -11,6 +11,139 @@ const testing = std.testing;
 
 /// The list of sets and the work on them. A set is read at the second look,
 /// and a chart of the work is ready at each look. `new` says what is in it.
+/// A stand-in for the service of NOAA with two waters.
+const Service = struct {
+    held: bool = false,
+    changes: bool = false,
+    state: c.NoaaState = .{},
+    get: ?*const fn (?*anyopaque, u64, [*:0]const u8, c_int) callconv(.c) void = null,
+    cancelled: ?*const fn (?*anyopaque, u64) callconv(.c) void = null,
+    user: ?*anyopaque = null,
+    order: [256]u8 = undefined,
+    order_len: usize = 0,
+    body: [16]u8 = undefined,
+    body_len: usize = 0,
+    ends: std.atomic.Value(u32) = .init(0),
+    status: c_int = 0,
+    check: c_int = 2,
+    closed: u32 = 0,
+
+    /// Larger than a signed number of 64 bits.
+    const id: u64 = 0xF000_0000_0000_0001;
+    const waters = [2]c.NoaaRegion{
+        .{ .id = "d5", .name = "Mid-Atlantic", .west = -78.5, .south = 33.8, .east = -73.4, .north = 40.6 },
+        .{ .id = "d17", .name = "Alaska", .west = -169, .south = 51.5, .east = -130.5, .north = 71.4, .panel = 1 },
+    };
+    const api: c.NoaaApi = .{
+        .open = open,
+        .close = close,
+        .set_http_provider = provider,
+        .http_respond_chunk = respond,
+        .changed = changed,
+        .poll = poll,
+        .refresh = refresh,
+        .regions = regions,
+        .cost = cost,
+        .region_state = regionState,
+        .apply = apply,
+        .gives_back = givesBack,
+        .outdated = outdated,
+        .update = update,
+        .update_check = checkOf,
+        .set_update_check = setCheck,
+        .update_due = due,
+        .cancel = stop,
+    };
+    var working: ?*Service = null;
+
+    fn of(n: *c.Noaa) *Service {
+        return @ptrCast(@alignCast(n));
+    }
+    fn open(_: ?*c.Store, _: ?*c.Sets) callconv(.c) ?*c.Noaa {
+        return @ptrCast(working);
+    }
+    fn close(n: *c.Noaa) callconv(.c) void {
+        of(n).closed += 1;
+    }
+    fn provider(n: *c.Noaa, get: ?*const fn (?*anyopaque, u64, [*:0]const u8, c_int) callconv(.c) void, cancelled: ?*const fn (?*anyopaque, u64) callconv(.c) void, _: ?*const fn (?*anyopaque) callconv(.c) void, user: ?*anyopaque) callconv(.c) void {
+        const x = of(n);
+        x.get = get;
+        x.cancelled = cancelled;
+        x.user = user;
+    }
+    fn respond(n: *c.Noaa, got: u64, bytes: ?[*]const u8, len: usize, status: c_int, done: c_int) callconv(.c) void {
+        const x = of(n);
+        if (got != id) return;
+        if (len > 0) @memcpy(x.body[x.body_len..][0..len], bytes.?[0..len]);
+        x.body_len += len;
+        x.status = status;
+        if (done != 0) _ = x.ends.fetchAdd(1, .release);
+    }
+    fn changed(n: *c.Noaa) callconv(.c) c_int {
+        defer of(n).changes = false;
+        return @intFromBool(of(n).changes);
+    }
+    fn poll(n: *c.Noaa, out: *c.NoaaState) callconv(.c) void {
+        out.* = of(n).state;
+    }
+    fn refresh(n: *c.Noaa) callconv(.c) void {
+        const x = of(n);
+        x.state.phase = .reading;
+        x.get.?(x.user, id, "https://charts.example/list.xml", 0);
+    }
+    fn regions(out: *?[*]const c.NoaaRegion) callconv(.c) usize {
+        out.* = &waters;
+        return waters.len;
+    }
+    fn cost(n: *c.Noaa, _: [*:0]const u8, charts: *u32, size: *u64, here: *u32, again: *u64) callconv(.c) c_int {
+        if (of(n).state.have_catalog == 0) return 0;
+        charts.* = 118;
+        size.* = 96_000_000;
+        here.* = 2;
+        again.* = 7;
+        return 1;
+    }
+    fn regionState(n: *c.Noaa, region: [*:0]const u8, out: *c.NoaaHeld) callconv(.c) c_int {
+        const mine = std.mem.eql(u8, std.mem.span(region), "d5") and of(n).held;
+        out.* = .{ .cells = 118, .held = if (mine) 118 else 0, .recorded = @intFromBool(mine) };
+        return 1;
+    }
+    fn did(n: *c.Noaa, comptime fmt: []const u8, args: anytype) void {
+        const x = of(n);
+        x.order_len = (std.fmt.bufPrint(&x.order, fmt, args) catch unreachable).len;
+    }
+    fn apply(n: *c.Noaa, ids: [*:0]const u8, folder: [*:0]const u8, again: c_int) callconv(.c) u32 {
+        did(n, "apply {s} {s} {d}", .{ ids, folder, again });
+        of(n).state.outcome = .running;
+        return 0;
+    }
+    fn givesBack(_: *c.Noaa, _: [*:0]const u8, out: ?[*]c.Text, _: usize) callconv(.c) usize {
+        out.?[0] = "d17";
+        return 1;
+    }
+    fn outdated(_: *c.Noaa) callconv(.c) u32 {
+        return 3;
+    }
+    fn update(n: *c.Noaa, folder: [*:0]const u8) callconv(.c) void {
+        did(n, "update {s}", .{folder});
+    }
+    fn checkOf(n: *c.Noaa) callconv(.c) c_int {
+        return of(n).check;
+    }
+    fn setCheck(n: *c.Noaa, cadence: c_int) callconv(.c) void {
+        of(n).check = cadence;
+    }
+    fn due(_: *c.Noaa) callconv(.c) c_int {
+        return 0;
+    }
+    fn stop(n: *c.Noaa) callconv(.c) void {
+        const x = of(n);
+        did(n, "stop", .{});
+        x.cancelled.?(x.user, id);
+        x.state.outcome = .stopped;
+    }
+};
+
 const Sets = struct {
     set: c.Set = .{ .path = null },
     path: [128:0]u8 = @splat(0),
@@ -685,6 +818,7 @@ const Rig = struct {
                 .paths_list = .{ .gpa = gpa, .io = testing.io },
                 .progress = .{ .gpa = gpa, .io = testing.io },
             },
+            .noaa = .{ .api = &Service.api, .folder = "/d/NOAA", .state = .{ .gpa = gpa, .io = testing.io } },
         };
         @import("areas/boat.zig").forget();
         @import("areas/mariner.zig").forget();
@@ -694,6 +828,7 @@ const Rig = struct {
         try r.it.register("lookout::pick", @import("areas/pick.zig").run);
         try r.it.register("lookout::alert", @import("areas/alert.zig").run);
         try r.it.register("lookout::library", @import("areas/library.zig").run);
+        try r.it.register("lookout::noaa", @import("areas/noaa.zig").run);
         try r.it.register("lookout::plugin", @import("areas/plugin.zig").run);
         try r.it.register("lookout::mariner", @import("areas/mariner.zig").run);
         try r.it.register("lookout::format", @import("areas/format.zig").run);
@@ -1126,7 +1261,7 @@ test "a chart is made of a file, with progress" {
     try r.expect("dict get [lookout::library progress] path", "/a/US5.000");
     try r.until("lookout::library progress", "state done path /a/US5.000 done 1 total 1 chart {} reason {}");
     try r.expect("lookout::library charts", "/p/US5.pmtiles");
-    try r.expect("lookout::library list", "{path /a/US5.000 name NOAA on 1 read 1 charts 1 pictures 0 unprepared 0 refused 0 size 0 bands {Other 0 Other 0 Other 0 Other 0 Harbor 1 Other 0}}");
+    try r.expect("lookout::library list", "{path /a/US5.000 name NOAA on 1 read 1 charts 1 pictures 0 unprepared 0 refused 0 noaa 0 size 0 bands {Other 0 Other 0 Other 0 Other 0 Harbor 1 Other 0}}");
     try r.until("expr {\"LookoutLibrary\" in $events}", "1");
     try testing.expect(std.mem.endsWith(u8, std.mem.span(@as([*:0]const u8, &sets.out)), "/set/US5/US5.pmtiles"));
     try tmp.dir.access(testing.io, "set/US5", .{});
@@ -1373,4 +1508,53 @@ test "a color of the chart, in the scheme of now and in another one" {
     try r.expect("lookout::mariner color DEPDW night", "#000000");
     try r.expect("lookout::mariner set scheme dusk; lookout::mariner color DEPDW", "#000000");
     try r.expect("list [catch {lookout::mariner color NONE} m] $m", "1 {no color \"NONE\" on the chart}");
+}
+
+test "the charts of NOAA: the script brings the files, and the service orders them" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var root: [128:0]u8 = undefined;
+    var sets: Sets = .{};
+    Sets.working = &sets;
+    var x: Service = .{};
+    Service.working = &x;
+    defer Service.working = null;
+    var r: Rig = undefined;
+    r.library = .{ .root = try std.fmt.bufPrintSentinel(&root, ".zig-cache/tmp/{s}", .{tmp.sub_path}, 0), .store = @ptrCast(&sets) };
+    try r.start();
+    {
+        defer r.deinit();
+        _ = try r.it.eval("lookout::noaa loader {lappend loads}");
+        try r.until("llength [lookout::noaa state]", "42");
+        try r.expect("dict get [lookout::noaa state] catalog", "0");
+        try r.expect("lookout::noaa regions", "{id d5 name Mid-Atlantic box {-78.5 33.8 -73.4 40.6} panel states} {id d17 name Alaska box {-169.0 51.5 -130.5 71.4} panel alaska}");
+        _ = try r.it.eval("lookout::noaa cost d5 -command answer");
+        try r.until("lindex $got 0", "error {there is no catalogue yet}");
+
+        // The id comes back as the number that went out.
+        _ = try r.it.eval("lookout::noaa refresh");
+        try r.until("info exists loads", "1");
+        try r.expect("lassign [lindex $loads 1] what id url; list [lindex $loads 0] $what $url", "ok get https://charts.example/list.xml");
+        _ = try r.it.eval("lookout::noaa give $id \\x00\\xffa 200 0; lookout::noaa give $id b 200 1");
+        try testing.expectEqualStrings("\x00\xffab", x.body[0..x.body_len]);
+        try testing.expectEqual(1, x.ends.load(.acquire));
+        try testing.expectEqual(200, x.status);
+
+        x.state.have_catalog = 1;
+        _ = try r.it.eval("set got {}; lookout::noaa cost {d5 d17} -command answer");
+        try r.until("lindex $got 0", "ok {charts 118 size 96000000 here 2 again 7 gone d17}");
+        _ = try r.it.eval("lookout::noaa apply {d5 d17} -again 1");
+        try r.until("dict get [lookout::noaa state] work", "running");
+        try testing.expectEqualStrings("apply d5,d17 /d/NOAA 1", x.order[0..x.order_len]);
+        _ = try r.it.eval("set loads {}; lookout::noaa stop");
+        try r.until("dict get [lookout::noaa state] work", "stopped");
+        try r.until("lindex $loads 1 0", "cancel");
+
+        x.held = true;
+        _ = try r.it.eval("lookout::noaa check never; lookout::noaa update");
+        try r.until("list [dict get [lookout::noaa state] check] [dict get [lookout::noaa state] outdated] [dict get [lookout::noaa state] waters]", "never 3 {d5 {charts 118 here 118 chosen 1} d17 {charts 118 here 0 chosen 0}}");
+        try r.expect("expr {\"LookoutNoaa\" in $events}", "1");
+        try r.expect("catch {lookout::noaa check weekly} m o; list $m [dict get $o -errorcode]", "{bad time \"weekly\": must be never, start, or daily} {LOOKOUT noaa ARGS}");
+    }
+    try testing.expectEqual(1, x.closed);
 }

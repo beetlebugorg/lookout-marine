@@ -46,6 +46,8 @@ pub const Library = struct {
     /// Owned.
     gone: std.ArrayList(Gone) = .empty,
     bins: u32 = 0,
+    /// The count of the changes of the sets.
+    changes: u32 = 0,
 
     const Gone = struct { path: [:0]u8, tries: u32 = 0 };
     /// Windows keeps a folder while the chart has a file of it open.
@@ -156,7 +158,10 @@ pub const Library = struct {
     pub fn step(l: *Library) ?i64 {
         const s = l.sets orelse return null;
         const changed = l.api.changed(s) != 0;
-        if (changed) l.publish();
+        if (changed) {
+            l.changes +%= 1;
+            l.publish();
+        }
         l.clean(s);
         if (l.queue.items.len > 0) l.advance(s, l.queue.items[0]);
         return if (l.queue.items.len > 0 or l.gone.items.len > 0 or l.reads(s)) look_ms else null;
@@ -419,6 +424,7 @@ pub const Library = struct {
                     .{ "pictures", .{ .int = @intCast(x.pictures) } },
                     .{ "unprepared", .{ .int = @intCast(x.to_prepare) } },
                     .{ "refused", .{ .int = @intCast(x.refused) } },
+                    .{ "noaa", .{ .int = @intFromBool(x.managed != 0) } },
                     .{ "size", .{ .int = @intCast(x.bytes) } },
                     .{ "bands", .{ .dict = bands } },
                 }) };

@@ -1,0 +1,342 @@
+# The page "Charts from NOAA": a person chooses the waters, and the app gets the
+# charts and makes them ready. The core has the service (`lookout::noaa`).
+#
+#   noaa::open        the page
+#   noaa::start       gives the core the network, one time at the start
+#   noaa::here        1 when charts from NOAA are on this device
+#   noaa::Progress    the work, for the card "Getting the chart ready"
+
+namespace eval noaa {
+    # The waters that a person chose on the page, and 1 when they did
+    variable picked {}
+    variable touched 0
+    # What `picked` costs: {FOR DICT}, and the choice that the core counts now
+    variable cost {}
+    variable asked {}
+    variable agreed 0
+    variable about {
+        d1 "Maine to New Jersey" d5 "New Jersey to North Carolina" d7 "South Carolina to Florida, Puerto Rico"
+        d8 "Florida to Texas, and the rivers" d9 "All five, and the St Lawrence" d11 "The whole coast"
+        d13 "Oregon and Washington" d14 "Hawaii, Guam, American Samoa" d17 "All of Alaska"
+    }
+    variable agreement https://www.charts.noaa.gov/ENCs/ENC_Agreement.shtml
+}
+
+page::define Waters noaa::Page noaa::Title
+page::define Terms noaa::Terms noaa::Title
+
+proc noaa::Title {} { return "Charts from NOAA" }
+
+proc noaa::start {} {
+    ::lookout::noaa loader noaa::Load
+    app::on . <<LookoutNoaa>> noaa::Changed
+    app::on . <<LookoutLibrary>> noaa::Changed
+}
+
+# The core asks for a file, or needs it no more.
+proc noaa::Load {ok words} {
+    if {$ok ne "ok"} return
+    lassign $words what id url
+    if {$what eq "cancel"} { net::cancel $id } else { net::get $id $url [list ::lookout::noaa give $id] }
+}
+
+proc noaa::open {} {
+    variable picked
+    variable touched
+    set s [::lookout::noaa state]
+    # The core calls a water chosen when all of its charts are here.
+    if {![Busy $s]} { set touched 0; set picked [Chosen $s] }
+    if {$s ne "" && ![dict get $s catalog]} { ::lookout::noaa refresh }
+    if {[page::at] eq ""} { page::open Charts }
+    page::go Waters
+}
+
+proc noaa::Chosen {s} {
+    if {$s eq ""} return
+    lmap {id w} [dict get $s waters] { if {![dict get $w chosen]} continue; set id }
+}
+proc noaa::here {} {
+    foreach s [::lookout::library list] { if {[dict get $s noaa]} { return 1 } }
+    return 0
+}
+proc noaa::Busy {s} { expr {$s ne "" && [dict get $s work] eq "running"} }
+
+proc noaa::Changed {} {
+    variable picked
+    variable touched
+    variable cost {}
+    if {!$touched} { set picked [Chosen [::lookout::noaa state]] }
+    page::refresh Waters
+    page::refresh Charts
+}
+
+# ---- The page
+
+proc noaa::Page {} {
+    variable picked
+    variable about
+    set s [::lookout::noaa state]
+    if {$s eq ""} { page::say "This device gives the app no folder for its charts."; return }
+    set old [dict get $s outdated]
+    if {$old && ![Busy $s]} {
+        page::state "NOAA has new editions" "Of [charts::Count $old chart] on this device" "" none
+        page::buttons [list [list "Get [charts::Count $old {new edition}]" noaa::Update main]]
+    }
+    lassign [page::own map] w new
+    if {$new} { Map $w }
+    Marks $w
+    foreach r [::lookout::noaa regions] {
+        set id [dict get $r id]
+        set n [expr {[dict exists $s waters $id] ? [dict get $s waters $id here] : 0}]
+        set sub [expr {[dict exists $about $id] ? [dict get $about $id] : ""}]
+        if {$n} { append sub ". [charts::Count $n chart] here" }
+        page::on [dict get $r name] $sub [expr {$id in $picked}] [list noaa::Pick $id]
+    }
+    if {[here]} {
+        page::head "Look for new editions"
+        page::pick "" "" {never Never start "Each start" daily "Each day"} [dict get $s check] {::lookout::noaa check}
+        page::say [Looked $s]
+        if {![Busy $s] && [dict get $s catalog]} { page::buttons {{"Get all of them again" noaa::Again}} }
+    }
+    page::foot
+    Foot $s
+}
+
+proc noaa::Looked {s} {
+    if {[dict get $s checking]} { return "Looking now…" }
+    set at [dict get $s checked]
+    if {!$at} { return "The app did not look yet." }
+    set day [clock format $at -format %Y-%m-%d]
+    return "The app looked [expr {$day eq [clock format [clock seconds] -format %Y-%m-%d] ? "today at" : "on $day at"}] [clock format $at -format %H:%M]."
+}
+
+# What the choice costs, or how far the work is, and the button for it
+proc noaa::Foot {s} {
+    variable picked
+    variable cost
+    if {[Busy $s]} {
+        lassign [Far $s] done total text
+        page::bar $done $total $text
+        page::buttons {{Stop {::lookout::noaa stop}}}
+        return
+    }
+    if {![dict get $s catalog]} {
+        if {[dict get $s reading] || [dict get $s problem] eq ""} { page::say "Asking NOAA for the list of charts…"; return }
+        page::state "The list of charts did not come" "[Sentence [dict get $s problem]] Look at the connection to the internet." "" bad
+        page::buttons {{"Try again" {::lookout::noaa refresh} main}}
+        return
+    }
+    if {[dict get $s work] in {failed refused}} { page::state "The charts did not come" [Sentence [dict get $s reason]] "" bad } \
+    elseif {[dict get $s failed]} { page::state "[charts::Count [dict get $s failed] chart] did not come" "Choose them again to get the rest." "" bad }
+    Count
+    if {[lindex $cost 0] ne $picked || [llength $cost] < 2} { page::say "Counting the charts…"; return }
+    set c [lindex $cost 1]
+    set gone [dict get $c gone]
+    if {[dict get $c charts]} {
+        set text "[charts::Count [dict get $c charts] chart], [charts::Size [dict get $c size]]"
+        if {[dict get $c here]} { append text ". [dict get $c here] more [expr {[dict get $c here] == 1 ? "is" : "are"}] here already" }
+        page::say $text
+        page::buttons {{"Get them" noaa::Get main}}
+    } elseif {$gone ne ""} {
+        page::say "[Names $gone] will go from this device"
+        page::buttons {{"Take away" noaa::Get main}}
+    } elseif {$picked eq ""} { page::say "Choose your waters. The charts are free." } else {
+        page::say "[charts::Count [dict get $c here] chart], all here"
+    }
+}
+proc noaa::Sentence {text} {
+    if {$text eq ""} { return "" }
+    string cat [string toupper $text 0 0] [expr {[string index $text end] in {. !} ? "" : "."}]
+}
+proc noaa::Names {ids} {
+    set names [lmap r [::lookout::noaa regions] { if {[dict get $r id] ni $ids} continue; dict get $r name }]
+    if {[llength $names] < 2} { return [lindex $names 0] }
+    return "[join [lrange $names 0 end-1] {, }] and [lindex $names end]"
+}
+
+proc noaa::Pick {id on} {
+    variable picked
+    variable touched 1
+    # In the order of the list, so one choice has one text
+    set picked [lmap r [::lookout::noaa regions] {
+        set r [dict get $r id]
+        if {!($r eq $id ? $on : $r in $picked)} continue
+        set r
+    }]
+    page::refresh Waters
+}
+
+proc noaa::Count {} {
+    variable picked
+    variable cost
+    variable asked
+    if {($cost ne "" && [lindex $cost 0] eq $picked) || $asked eq [list $picked]} return
+    set asked [list $picked]
+    ::lookout::noaa cost $picked -command [list noaa::Counted $picked]
+}
+proc noaa::Counted {ids ok answer} {
+    variable cost
+    variable asked {}
+    if {$ok eq "ok"} { set cost [list $ids $answer] }
+    # With an error the next change asks again.
+    if {$ok eq "ok"} { page::refresh Waters }
+}
+
+# ---- What the buttons do
+
+proc noaa::Get {} {
+    variable picked
+    variable cost
+    variable agreed
+    if {[dict get [lindex $cost 1] charts] && !$agreed && ![here]} { page::go Terms; return }
+    set gone [dict get [lindex $cost 1] gone]
+    if {$gone ne ""} {
+        set answer [tk_messageBox -type okcancel -default cancel -icon question -title "Take away" -message "Take [Names $gone] away?" \
+            -detail "The charts that only [expr {[llength $gone] == 1 ? "this water needs" : "these waters need"}] are deleted from this device. You can get them again."]
+        if {$answer ne "ok"} return
+        set ::ready::turned 1
+    }
+    Apply
+}
+proc noaa::Apply {args} {
+    variable picked
+    variable touched 1
+    ::lookout::noaa apply $picked {*}$args
+}
+proc noaa::Update {} { ::lookout::noaa update }
+proc noaa::Again {} {
+    variable picked
+    set picked [Chosen [::lookout::noaa state]]
+    ::lookout::noaa cost $picked -command noaa::AgainFor
+}
+proc noaa::AgainFor {ok answer} {
+    if {$ok ne "ok"} return
+    set n [expr {[dict get $answer charts] + [dict get $answer here]}]
+    set size [charts::Size [expr {[dict get $answer size] + [dict get $answer again]}]]
+    if {[tk_messageBox -type okcancel -default cancel -icon question -title "Get again" -message "Get [charts::Count $n chart] again, $size?" -detail "This helps when a chart is damaged."] eq "ok"} { Apply -again 1 }
+}
+
+# ---- The three rules, before the first download
+
+proc noaa::Terms {} {
+    page::say "The charts are free, and they come with three rules."
+    page::state "Keep them new" "NOAA has new editions each week. You are the one who must have the newest." "" none
+    page::state "No promise" "NOAA gives no warranty, and is not liable for what happens with them." "" none
+    page::state "The full text counts" "This page is only a summary." "" none
+    page::buttons {{"Read the full agreement" noaa::Read}}
+    page::foot
+    page::buttons {{"No, go back" page::back} {"I agree" noaa::Agree main}}
+}
+proc noaa::Agree {} {
+    variable agreed 1
+    page::back
+    Get
+}
+proc noaa::Read {} {
+    variable agreement
+    if {[catch { ztcl::open $agreement }]} { screen::note "This device opened no browser. The agreement is at $agreement" 1 }
+}
+
+# ---- How far the work is
+
+# DONE TOTAL TEXT
+proc noaa::Far {s} {
+    dict with s {}
+    if {$loading || !$preparing} {
+        if {!$size} { return [list 0 1 "Asking NOAA for the charts…"] }
+        return [list $bytes $size "Download: $done of $total, [charts::Size $bytes] of [charts::Size $size]"]
+    }
+    list $prepared $toprepare "Getting ready: $prepared of $toprepare. The wide charts come first."
+}
+
+proc noaa::Progress {} {
+    set s [::lookout::noaa state]
+    if {$s eq ""} { return {state idle} }
+    set p [dict create state [dict get {none idle running working done done empty done stopped stopped failed failed refused failed} [dict get $s work]] \
+        path "Charts from NOAA" reason [dict get $s reason] stop {::lookout::noaa stop}]
+    lassign [Far $s] done total text
+    dict set p done $done
+    dict set p total $total
+    dict set p text $text
+}
+
+# ---- The map: the coast in the colors of the chart, and a box for each water
+
+proc noaa::Map {w} {
+    foreach part {states alaska hawaii} {
+        canvas $w.$part -width 10 -height 10 -highlightthickness 0 -borderwidth 0
+        dict with ::noaa::coast $part {}
+        foreach {kind list} [list land $land lake $lake] {
+            foreach points $list { $w.$part create polygon $points -outline {} -tags $kind }
+        }
+        $w.$part configure -scrollregion {}
+    }
+    foreach r [::lookout::noaa regions] {
+        dict with r {}
+        set b $w.$panel.$id
+        frame $b
+        ztk::class $b add water
+        label $b.mark -image icon-check
+        ztk::class $b.mark add watermark
+        foreach x [list $b $b.mark] { bind $x <ButtonRelease-1> [list noaa::Touch $id %W %x %y]; $x configure -cursor hand2 }
+    }
+    place $w.states -x 20 -y 6
+    grid columnconfigure $w 0 -weight 1
+    bind $w <Configure> { noaa::Lay %W }
+}
+
+# Each part has the size that the page leaves for the map.
+proc noaa::Lay {w} {
+    variable coast
+    variable laid
+    set wide [expr {[winfo width .page.view] - 40}]
+    if {$wide < 100 || ([info exists laid($w)] && $laid($w) == $wide)} return
+    set laid($w) $wide
+    set high [expr {round([dict get $coast states high] * $wide / 1000.0)}]
+    $w configure -height [expr {$high + 14}]
+    # Alaska and Hawaii stand where the map has Mexico and the sea.
+    set small [expr {round($high * .38)}]
+    set x 0
+    foreach part {states alaska hawaii} {
+        set size [expr {$part eq "states" ? $wide : round($small * 1000 / [dict get $coast $part high])}]
+        set h [expr {$part eq "states" ? $high : $small}]
+        set c $w.$part
+        $c configure -width $size -height $h
+        set n 0
+        foreach points [list {*}[dict get $coast $part land] {*}[dict get $coast $part lake]] { $c coords [incr n] [lmap v $points { expr {$v * $size / 1000.0} }] }
+        if {$part ne "states"} { place $c -x [expr {20 + $x}] -y [expr {6 + $high - $small}]; raise $c; incr x [expr {$size + 3}] }
+        foreach r [::lookout::noaa regions] {
+            if {[dict get $r panel] ne $part} continue
+            lassign [dict get $r box] west south east north
+            lassign [Point $part $west $north $size] x0 y0
+            lassign [Point $part $east $south $size] x1 y1
+            place $c.[dict get $r id] -x [expr {round($x0)}] -y [expr {round($y0)}] -width [expr {round($x1 - $x0)}] -height [expr {round($y1 - $y0)}]
+        }
+    }
+}
+proc noaa::Up {lat} { expr {(1 - asinh(tan($lat * acos(-1) / 180)) / acos(-1)) / 2} }
+proc noaa::Point {part lon lat size} {
+    lassign [dict get $::noaa::coast $part box] west south east north
+    list [expr {($lon - $west) / ($east - $west) * $size}] [expr {([Up $lat] - [Up $north]) * 360 / ($east - $west) * $size}]
+}
+
+proc noaa::Marks {w} {
+    variable picked
+    foreach part {states alaska hawaii} {
+        $w.$part configure -background [::lookout::mariner color DEPDW]
+        $w.$part itemconfigure land -fill [::lookout::mariner color LANDA]
+        $w.$part itemconfigure lake -fill [::lookout::mariner color DEPDW]
+    }
+    foreach r [::lookout::noaa regions] {
+        dict with r {}
+        set b $w.$panel.$id
+        set on [expr {$id in $picked}]
+        ztk::class $b [expr {$on ? "add" : "remove"}] picked
+        if {$on} { place $b.mark -relx .5 -rely .5 -anchor center; raise $b } else { place forget $b.mark }
+        ztk::accessible $b -role {check box} -name "$name on the map"
+    }
+}
+proc noaa::Touch {id w x y} {
+    variable picked
+    if {$x >= 0 && $y >= 0 && $x < [winfo width $w] && $y < [winfo height $w]} { Pick $id [expr {$id ni $picked}] }
+}

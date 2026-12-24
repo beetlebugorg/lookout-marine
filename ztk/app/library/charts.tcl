@@ -25,7 +25,7 @@ proc charts::Page {} {
     if {$sets eq "" && $failed eq ""} { page::say "There is no chart on this device yet. Add a file or a folder from a chart office, or a chart that is ready (.pmtiles)." }
     foreach s $sets {
         set path [dict get $s path]
-        page::on [Name $path] [About $s] [dict get $s on] [list charts::Switch $path] [list page::go Set $path]
+        page::on [Name $path] [About $s] [dict get $s on] [list charts::Switch $path] [expr {[dict get $s noaa] ? "noaa::open" : [list page::go Set $path]}]
         page::parts [dict get $s bands]
     }
     Work
@@ -33,6 +33,7 @@ proc charts::Page {} {
         page::state "[file tail $path] did not open" "[string toupper $reason 0 0]." "" bad
         page::buttons [list [list "Try again" [list charts::Again $path]] [list "Forget it" [list charts::Forget $path]]]
     }
+    if {![noaa::here]} { page::to "Charts from NOAA" "Free, for the waters of the United States" "" noaa::open }
     page::buttons {{"Add a file" chart::choose main} {"Add a folder" chart::folder}}
     page::say "Your files stay where they are. The app makes its own charts from them."
 }

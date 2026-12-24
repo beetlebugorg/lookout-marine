@@ -10,6 +10,8 @@ namespace eval ready {
     variable changed ""
     variable busy 0
     variable opening 0
+    # Who does the work: the chart sets, or the service of NOAA
+    variable from library
     # The charts before the work
     variable had {}
     # A person switched a set or removed one, and the chart does not know yet
@@ -21,6 +23,7 @@ proc ready::watch {command} {
     variable busy 0
     variable opening 0
     app::on . <<LookoutLibrary>> ready::Read
+    app::on . <<LookoutNoaa>> ready::Read
     Read
 }
 
@@ -35,11 +38,23 @@ proc ready::open {} {
     Read
 }
 
+# The work of the sets, or else of NOAA. One of them keeps the card to its end.
+proc ready::Now {} {
+    variable busy
+    variable from
+    set p [::lookout::library progress]
+    if {$busy && $from eq "library" || [dict get $p state] in {reading working}} { set from library; return $p }
+    set n [noaa::Progress]
+    if {$busy || [dict get $n state] eq "working"} { set from noaa; return $n }
+    return $p
+}
+
 proc ready::Read {} {
+    variable from
     variable busy
     variable opening
     variable had
-    set p [::lookout::library progress]
+    set p [Now]
     set state [dict get $p state]
     if {$state in {reading working}} {
         if {!$busy} { set had [::lookout::library charts] }
@@ -53,18 +68,29 @@ proc ready::Read {} {
         destroy .ready
         {*}$::ready::changed
         # A stop keeps the charts that are ready.
-        if {$state eq "failed"} {
+        if {$from eq "noaa"} {
+            if {$state eq "failed" && [page::at] ne "Waters"} { screen::note "The charts from NOAA did not come. [noaa::Sentence [dict get $p reason]]" 1 }
+        } elseif {$state eq "failed"} {
             charts::Failed [dict get $p path] [dict get $p reason]
             # The page says it, when a person looks at it.
             if {[page::at] ne "Charts"} { screen::note "[file tail [dict get $p path]] did not open: [dict get $p reason]." 1 }
         }
-        if {$state eq "done" || ($state eq "stopped" && [dict get $p done] > 0)} {
+        if {$state eq "done" || $from eq "noaa" || ($state eq "stopped" && [dict get $p done] > 0)} {
             set new {}
             set name [file rootname [file tail [dict get $p path]]]
             foreach c [::lookout::library charts] { if {$c ni $had} { lappend new $c } }
             # A cell that was ready before comes into view again.
             if {$new eq ""} { foreach c [::lookout::library charts] { if {[file rootname [file tail $c]] eq $name} { lappend new $c } } }
-            All $new
+            if {$new ne "" || $from ne "noaa"} {
+                set ::ready::turned 0
+                All $new
+                page::refresh
+                return
+            }
+            # A new edition has the name of the old one. And the set of NOAA can
+            # come to the list after the end of the work.
+            if {$state eq "done"} chart::Reload
+            set ::ready::turned [expr {[::lookout::library charts] eq $had}]
             page::refresh
             return
         }
@@ -107,7 +133,7 @@ proc ready::Show {p} {
         ztk::class $w.bar.done add done
         ztk::accessible $w.bar -role progressbar -name "Getting the chart ready"
         label $w.now -justify left
-        button $w.stop -text Stop -command {::lookout::library stop}
+        button $w.stop -text Stop
         foreach {part class} {title title name sub bar track now now stop press} { ztk::class $w.$part add $class }
         grid $w.title -columnspan 2 -sticky w -padx 18 -pady {14 0}
         grid $w.name -columnspan 2 -sticky w -padx 18 -pady {2 0}
@@ -128,11 +154,13 @@ proc ready::Show {p} {
     }
     if {[$w.name cget -text] ne $name} { $w.name configure -text $name; set new 1 }
     $w.now configure -text $text
+    $w.stop configure -command [dict getdef $p stop {::lookout::library stop}]
     if {$new} { {*}$changed }
 }
 
 # How far the work is, in words
 proc ready::Far {p} {
+    if {[dict exists $p text]} { return [dict get $p text] }
     if {[dict get $p state] eq "reading"} { return "Looking at the files…" }
     if {[dict get $p total] < 2} { return "This can take a minute." }
     set text "[dict get $p done] of [dict get $p total]"

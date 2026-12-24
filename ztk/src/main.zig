@@ -24,6 +24,16 @@ const sound = @import("sound.zig");
 const surface = @import("surface.zig");
 const view = @import("view.zig");
 
+fn now(_: ?*anyopaque) i64 {
+    return std.Io.Clock.awake.now(ui.app.io).toMicroseconds();
+}
+fn sleep(_: ?*anyopaque, micros: i64) void {
+    ui.app.io.sleep(.fromMicroseconds(micros), .awake) catch {};
+}
+
+/// Where the scripts can connect to: NOAA, and this device for a test.
+const net = "allow=charts.noaa.gov:443,www.charts.noaa.gov:443,localhost,127.0.0.1";
+
 var ui: ztk.Ui = undefined;
 var answers: answer.Answers = undefined;
 var ch: chart.Chart = undefined;
@@ -83,9 +93,15 @@ fn start(init: std.process.Init) !void {
     defer ui.deinit();
     ui.it.output = .{ .ctx = null, .write = write, .err = write };
     ui.app.on_exit = exit;
+    ui.it.hosts.event = .{ .now = now, .sleep = sleep };
     // The scripts are a part of the app. Text from a chart, a plugin, or the
     // network never runs as one.
-    try ui.it.allow(@backingInt(ztcl.interp.Capability.file) | @backingInt(ztcl.interp.Capability.channels) | sound.capability);
+    const Can = ztcl.interp.Capability;
+    try ui.it.allow(@backingInt(Can.file) | @backingInt(Can.channels) | @backingInt(Can.package) | @backingInt(Can.socket) | @backingInt(Can.event) | @backingInt(Can.thread) | @backingInt(Can.launch) | sound.capability);
+    // For the thread of a download (app/net.tcl), which has the event loop of
+    // ztcl. The window keeps the one of ztk.
+    try ztk.loop.register(ui.app);
+    ui.it.hosts.net = (try ztcl.sock.parsePolicy(a, net)).?;
     sound.open(&ui.it, gpa);
     try ztcl.fsroot.setHost(&ui.it);
     ui.it.script_name = path;
@@ -123,6 +139,7 @@ fn start(init: std.process.Init) !void {
             .paths_list = .{ .gpa = gpa, .io = init.io },
             .progress = .{ .gpa = gpa, .io = init.io },
         },
+        .noaa = .{ .api = &c.noaa, .folder = try downloads(init.environ_map, a), .state = .{ .gpa = gpa, .io = init.io } },
     };
     if (store) |s| ch.remembers = c.lookout_store_has(s, c.store_view, "zoom") != 0;
     view.ch = &ch;
@@ -134,6 +151,7 @@ fn start(init: std.process.Init) !void {
     try ui.app.it.register("lookout::boat", @import("areas/boat.zig").run);
     try ui.app.it.register("lookout::alert", @import("areas/alert.zig").run);
     try ui.app.it.register("lookout::library", @import("areas/library.zig").run);
+    try ui.app.it.register("lookout::noaa", @import("areas/noaa.zig").run);
     try ui.app.it.register("lookout::plugin", @import("areas/plugin.zig").run);
     try ui.app.it.register("lookout::mariner", @import("areas/mariner.zig").run);
     try ui.app.it.register("lookout::build", build);
@@ -181,6 +199,15 @@ fn charts(env: *const std.process.Environ.Map, a: std.mem.Allocator) !?[:0]const
         .windows => folder(env, a, "LOCALAPPDATA", "", "", "lookout-marine/Charts"),
         .macos, .ios => folder(env, a, "", "HOME", "Library/Application Support", "Lookout/Charts"),
         else => folder(env, a, "XDG_DATA_HOME", "HOME", ".local/share", "lookout-marine/charts"),
+    };
+}
+
+/// The folder of the files from NOAA.
+fn downloads(env: *const std.process.Environ.Map, a: std.mem.Allocator) !?[:0]const u8 {
+    return switch (builtin.os.tag) {
+        .windows => folder(env, a, "LOCALAPPDATA", "", "", "lookout-marine/Downloads"),
+        .macos, .ios => folder(env, a, "", "HOME", "Documents", "Charts/NOAA"),
+        else => folder(env, a, "XDG_DATA_HOME", "HOME", ".local/share", "lookout-marine/downloads/NOAA"),
     };
 }
 
