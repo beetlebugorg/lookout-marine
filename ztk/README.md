@@ -162,7 +162,7 @@ With no charts, `open {}` shows the coastline of the world. So a chart handle is
 - **`text-size` and `sounding-size` do nothing on the chart yet.** The core saves them, but the style that draws the chart does not read them. It is the same in the old app.
 - `test/core/mariner.sh` proves the others with the picture of a real chart and a second start.
 
-- `depthplan` is a dict. In meters: `draft`, `clearance`, `rounded`, `safety-depth`, `shallow-contour`, `safety-contour`, `deep-contour`, `clearances` with the four to choose from, and `max` for the draft. For the picture, in parts of its size: `lines` has the 49 heights of the shore, the safety depth, the safety line, and the deep water, and `spots` has each number as `{X Y DEPTH BOLD}`. It changes no setting. A draft of 0 gives a small boat to start with. `app/setup/depths.tcl` is the page.
+- `depthplan` is a dict. In meters: `draft`, `clearance`, `rounded`, `safety-depth`, `shallow-contour`, `safety-contour`, `deep-contour`, `clearances` with the four or five to choose from, and `max` for the draft. For the picture, in parts of its size: `lines` has the 49 heights of the shore, the safety depth, the safety line, and the deep water, and `spots` has each number as `{X Y DEPTH BOLD}`. It changes no setting. A draft of 0 gives a small boat to start with. `app/setup/depths.tcl` is the page.
 
 The pages are `app/settings/chart.tcl` (Display, Depths, Text) and `app/settings/advanced.tcl`. They have no row for `text-size` and `sounding-size`, because those do nothing.
 

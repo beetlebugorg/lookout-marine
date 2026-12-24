@@ -268,8 +268,13 @@ fn depthplan(c: Call) Result {
         .{ .int = picture.spot_sounding[i] },
         .{ .int = @intFromBool(picture.spot_bold[i] != 0) },
     });
-    var clearances = p.clearances;
-    for (&clearances) |*x| x.* *= p.metres_per_unit;
+    // A unit with fewer choices than places has a 0 in the rest.
+    var clearances: [p.clearances.len]f64 = undefined;
+    var n: usize = 0;
+    for (p.clearances) |x| if (x > 0) {
+        clearances[n] = x * p.metres_per_unit;
+        n += 1;
+    };
     return ztcl.value.newList(c.it.alloc(), &.{
         .{ .str = "draft" },           .{ .double = p.draft_m },
         .{ .str = "clearance" },       .{ .double = p.clearance_m },
@@ -278,7 +283,7 @@ fn depthplan(c: Call) Result {
         .{ .str = "shallow-contour" }, .{ .double = p.shallow_contour_m },
         .{ .str = "safety-contour" },  .{ .double = p.safety_contour_m },
         .{ .str = "deep-contour" },    .{ .double = p.deep_contour_m },
-        .{ .str = "clearances" },      try doubles(c, &clearances),
+        .{ .str = "clearances" },      try doubles(c, clearances[0..n]),
         .{ .str = "max" },             .{ .double = p.draft_max * p.metres_per_unit },
         .{ .str = "lines" },           try ztcl.value.newList(c.it.alloc(), &lines),
         .{ .str = "spots" },           try ztcl.value.newList(c.it.alloc(), &spots),

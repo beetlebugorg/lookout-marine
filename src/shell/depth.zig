@@ -19,8 +19,21 @@ pub const ladder_metres = [_]f64{ 2, 5, 10, 20, 30, 50, 75, 100 };
 pub const ladder_feet = [_]f64{ 6, 12, 18, 30, 60, 90, 120, 180, 240, 300 };
 
 /// The clearances offered, round in both units.
-pub const clearances_metres = [4]f64{ 0.3, 0.6, 1, 1.5 };
-pub const clearances_feet = [4]f64{ 1, 2, 3, 5 };
+pub const clearances_metres = [_]f64{ 0.3, 0.6, 1, 1.5 };
+pub const clearances_feet = [_]f64{ 1, 2, 3, 4, 5 };
+
+/// The places for them in a plan. A unit with fewer has a 0 in the rest.
+const max_clearances = 5;
+
+fn clearancesOf(feet: bool) []const f64 {
+    return if (feet) &clearances_feet else &clearances_metres;
+}
+
+fn offered(feet: bool) [max_clearances]f64 {
+    var out: [max_clearances]f64 = @splat(0);
+    for (clearancesOf(feet), out[0..clearancesOf(feet).len]) |c, *o| o.* = c;
+    return out;
+}
 
 /// The starting boat, a small keelboat, in the unit on screen. The stored
 /// safety depth is no help as a start: it begins at the engine's 10 m, and a
@@ -43,7 +56,7 @@ pub const Plan = extern struct {
     safety_depth: f64,
     safety_contour: f64,
     deep_contour: f64,
-    clearances: [4]f64,
+    clearances: [max_clearances]f64,
     metres_per_unit: f64,
     /// One press of the draft stepper, and the deepest draft the step accepts,
     /// in the unit on screen.
@@ -79,7 +92,7 @@ const clearance_slack_m: f64 = 0.015;
 /// The nearest one would turn 1 m into 3 ft, which is 8.6 cm less water than
 /// the person asked for.
 fn offeredClearance(feet: bool, want: f64) f64 {
-    const all = if (feet) clearances_feet else clearances_metres;
+    const all = clearancesOf(feet);
     const slack = if (feet) clearance_slack_m / metres_per_foot else clearance_slack_m;
     for (all) |c| if (c + slack >= want) return c;
     return all[all.len - 1];
@@ -132,7 +145,7 @@ pub fn plan(draft_m: f64, clearance_m: f64, feet: bool) Plan {
         .safety_depth = safety_depth,
         .safety_contour = safety_contour,
         .deep_contour = deep_contour,
-        .clearances = if (feet) clearances_feet else clearances_metres,
+        .clearances = offered(feet),
         .metres_per_unit = mpu,
         .draft_step = step,
         .draft_max = most,
@@ -334,18 +347,20 @@ test "the clearance snaps to one the unit offers" {
     // Beyond either end, the end choice is used.
     try t.expectEqual(@as(f64, 5), plan(1, 99, true).clearance);
     try t.expectEqual(@as(f64, 0.3), plan(1, 0, false).clearance);
-    try t.expectEqual(@as(f64, 5), plan(1, 99, true).clearances[3]);
+    try t.expectEqual(@as(f64, 5), plan(1, 99, true).clearances[4]);
+    // Meters have four choices, and a 0 in the last place.
+    try t.expectEqual([5]f64{ 0.3, 0.6, 1, 1.5, 0 }, plan(1, 1, false).clearances);
 }
 
 test "a change of unit never takes water from under the keel" {
     // 1 m is 3.28 ft, so 3 ft is less than the person asked for.
-    try t.expectEqual(@as(f64, 5), plan(1, 1, true).clearance);
+    try t.expectEqual(@as(f64, 4), plan(1, 1, true).clearance);
     // Each choice survives the way to the other unit with at most the slack
     // lost. The largest one of feet, 5 ft, has only 1.5 m to go to.
     for (clearances_metres) |c| {
         try t.expect(plan(1, c, true).clearance_m >= c - clearance_slack_m);
     }
-    for (clearances_feet[0..3]) |c| {
+    for (clearances_feet[0..4]) |c| {
         const m = c * metres_per_foot;
         try t.expect(plan(1, m, false).clearance_m >= m - clearance_slack_m);
     }

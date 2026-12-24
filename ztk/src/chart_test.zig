@@ -1084,7 +1084,7 @@ const Core = struct {
     }
     /// The rules are in the core. This one only shows what comes in and goes out.
     fn depthPlan(draft: f64, clearance: f64, feet: c_int, out: *c.DepthPlan) callconv(.c) void {
-        out.* = .{ .draft_m = draft, .clearance_m = clearance, .safety_depth_m = 3, .shallow_contour_m = 3, .safety_contour_m = 5, .deep_contour_m = 10, .clearances = .{ 1, 2, 3, 5 }, .metres_per_unit = if (feet != 0) 0.5 else 1, .draft_max = 30 };
+        out.* = .{ .draft_m = draft, .clearance_m = clearance, .safety_depth_m = 3, .shallow_contour_m = 3, .safety_contour_m = 5, .deep_contour_m = 10, .clearances = .{ 1, 2, 3, 5, 0 }, .metres_per_unit = if (feet != 0) 0.5 else 1, .draft_max = 30 };
     }
     fn depthPreview(plan: *const c.DepthPlan, out: *c.DepthPreview) callconv(.c) void {
         out.y[3][48] = 0.25;
