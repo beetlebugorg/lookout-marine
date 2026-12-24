@@ -19,7 +19,7 @@ namespace eval goto {
 }
 
 proc goto::place {} {
-    Make position "Go to" Position "Close Go to"
+    Make position "Go to a place" Position "Close the place"
     grid [button .goto.go -text Go -command goto::Go] -row 3 -column 0 -columnspan 6 -sticky ew -padx 20 -pady {12 18}
     ztk::class .goto.go add main
     Show

@@ -101,6 +101,7 @@ proc hold::Open {what} {
         grid columnconfigure .hold.work $column -weight 1 -uniform work
     }
     ztk::accessible .hold.work.copy -name "Copy the position"
+    if {$mark eq ""} { ztk::accessible .hold.work.marker -name "Drop a marker" }
     # The ring at the place itself. The fingers go through it.
     frame .holdmark
     ztk::class .holdmark add mark

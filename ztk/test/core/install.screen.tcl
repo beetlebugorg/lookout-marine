@@ -24,7 +24,7 @@ proc asks {button} {
     till "it is on the list" {[page::at] eq "Plugins" && [find Test] ne ""}
 }
 asks Install
-till "the plugins of the app are there" {[find "AIS targets"] ne ""}
+till "the plugins of the app are there" {[find "Ships (AIS)"] ne ""}
 chart::Dropped [list $folder/text.lkplug]
 till "a damaged file says so" {[winfo exists .note.text] && [string match "text.lkplug is not a plugin*" [.note.text cget -text]]}
 destroy .note

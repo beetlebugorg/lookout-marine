@@ -53,8 +53,11 @@ proc alarm::Read {} {
 # the same to a person who does not know the letters. Other words stay.
 proc alarm::Words {title body} {
     if {$title eq "AIS CPA alarm" && [regexp {^(.+) is closing inside your CPA limit$} $body -> who]} {
-        if {[string is digit $who]} { return [list "A ship passes very close" "Ship $who comes inside your safe distance."] }
-        return [list "$who passes very close" "This ship comes inside your safe distance."]
+        if {[string is digit $who]} {
+            set kind [table::Kind $who]
+            return [list [expr {$kind eq "Ship" ? "A ship passes very close" : "$kind, very close"}] "[table::Called $who] comes inside your safe distance."]
+        }
+        return [list "$who passes very close" "It comes inside your safe distance."]
     }
     if {$title eq "AtoN off position" && [regexp {^(.+) reports itself off position$} $body -> who]} {
         return [list "A buoy is not in its place" $who]
