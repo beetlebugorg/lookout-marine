@@ -822,6 +822,6 @@ test "a grant that goes off for a plugin of the app stays off, and the folder of
     try must(try Start.draws(alloc, root, app, null), "the own file of the person wins");
 
     // A file that nobody can read grants nothing.
-    try tmp.dir.writeFile(io, .{ .sub_path = own, .data = "x" ** 5000 });
+    try tmp.dir.writeFile(io, .{ .sub_path = own, .data = &@as([5000]u8, @splat('x')) });
     try must(!try Start.draws(alloc, root, app, null), "a file that is too long grants nothing");
 }
