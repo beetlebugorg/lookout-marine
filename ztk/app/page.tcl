@@ -441,10 +441,11 @@ proc page::field {name sub text command enter {wrong 0}} {
 }
 proc page::Typed {w args} { variable value; {*}$value($w,typed) $value($w) }
 
-proc page::to {name sub text command {bad 0}} {
+# The arrow says that another page comes. ICON "" is for a press that does it here.
+proc page::to {name sub text command {bad 0} {icon icon-next}} {
     lassign [Named to $name $sub] w new
     if {$new} {
-        button $w.c -image icon-next -compound right
+        button $w.c -compound right
         ztk::class $w.c add to
         ztk::accessible $w.c -name $name
         Control $w $w.c
@@ -452,6 +453,8 @@ proc page::to {name sub text command {bad 0}} {
         Words $w $w.c
     }
     Set $w.c $text
+    $w.c configure -image $icon
+    ztk::class $w.c [expr {$icon eq "" ? "add" : "remove"}] do
     ztk::accessible $w.c -description $text
     ztk::class $w.c [expr {$bad ? "add" : "remove"}] badtext
     $w.c configure -command $command

@@ -151,7 +151,7 @@ With no charts, `open {}` shows the coastline of the world. So a chart handle is
 | Text | `names`, `light-descriptions`, `other-text` | switch |
 | | `language`: `values` has the codes of the open charts. Empty is the name that the chart shows | choice |
 | Advanced | `data-quality`, `isolated-dangers`, `callouts`, `meta-bounds`, `overscale`, `dates`, `mark-dates` | switch |
-| | `size`, `text-size`, `sounding-size`: 0.5 to 2 | size |
+| | `size`, `text-size`: 1 to 2. `sounding-size`: 1 to 1.5. S-52 3.1.5 allows none below 1 | size |
 | | `date`: YYYYMMDD, or empty for today | date |
 
 - A change is on the chart and in the settings file at once. The file is that of the old app, with the same names in it.
@@ -237,6 +237,8 @@ lookout::plugin config org.beetlebug.signalk {
     servers {{id local name {This device} host localhost port 3000 websocket 1 enabled 1}}
 } -command saved
 ```
+
+The search on the network has no command of its own. `app/boat/nearby.tcl` asks `ztcl::device services` for each type in `services` while the page "Boat data" is open. `src/nearby.zig` has the list of the types that the app may look for, and `NSBonjourServices` of the iPhone has the same list. A new type needs both.
 
 `org.beetlebug.nmea0183` has the list `connections` with `host` and `port` for a gateway with NMEA 0183.
 
@@ -372,7 +374,7 @@ The program needs Vulkan (Mesa's software driver is enough), libpng, libwebp, an
 
 `app/plugins.tcl` makes the pages "Boat data", "Vessels", and "Alarms" of what the plugins say about their settings, so it knows no plugin by name. A setting goes to the page of its `section`. `plugin::Section NAME` writes these rows, also on a page that has other rows, as "Display" does.
 
-The other tests with the real core: `ZTK_HEADLESS=1 zig-out/bin/lookout test/core/moving.tcl`, each way to move the chart. `ZTK_HEADLESS=1 zig-out/bin/lookout test/core/pick.tcl CHART`, and `test/core/boat.py zig-out/bin/lookout test/core/boat.tcl`, a simulated boat with a vessel on a collision course. `test/core/boat.py zig-out/bin/lookout test/core/vessels.screen.tcl` opens the list of the vessels with the same boat. `test/core/signalk.py zig-out/bin/lookout test/core/signalk.tcl` runs a small Signal K server, chooses it, and starts the app again to see that the choice stays. `test/core/plugins.sh zig-out/bin/lookout zig-out/bin/plugins/org.beetlebug.ownship.wasm` installs, updates, and removes a plugin. `test/core/library.sh zig-out/bin/lookout` makes charts of a cell and of a zip, and starts the app again to see that they stay.
+The other tests with the real core: `ZTK_HEADLESS=1 zig-out/bin/lookout test/core/moving.tcl`, each way to move the chart. `ZTK_HEADLESS=1 zig-out/bin/lookout test/core/pick.tcl CHART`, and `test/core/boat.py zig-out/bin/lookout test/core/boat.tcl`, a simulated boat with a vessel on a collision course. `test/core/boat.py zig-out/bin/lookout test/core/vessels.screen.tcl` opens the list of the vessels with the same boat. `test/core/signalk.py zig-out/bin/lookout test/core/signalk.tcl` runs a small Signal K server, chooses it, and starts the app again to see that the choice stays. `NEARBY=1 test/core/signalk.py zig-out/bin/lookout test/core/nearby.screen.tcl` finds the same server on the network; it needs a running `avahi-daemon`, `avahi-publish`, and `libnss-mdns`. `test/core/plugins.sh zig-out/bin/lookout zig-out/bin/plugins/org.beetlebug.ownship.wasm` installs, updates, and removes a plugin. `test/core/library.sh zig-out/bin/lookout` makes charts of a cell and of a zip, and starts the app again to see that they stay.
 
 `lookout ?CHART ...?` starts the app: it runs `app/main.tcl` beside the program. `lookout SCRIPT.tcl ?ARGUMENT ...?` runs another script. The build puts the folder `app` there. A script reads the other files with `source [file join [file dirname [info script]] NAME.tcl]`, and a style with `open`, `read`, and `ztk::style add`. The file commands use the real paths, as in wish.
 

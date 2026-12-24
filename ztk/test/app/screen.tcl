@@ -9,7 +9,7 @@ set root [file dirname [file dirname [file dirname [file normalize [info script]
 source [file join $root test/drive.tcl]
 source [file join $root test/core.tcl]
 source [file join $root test/app/plugins.tcl]
-foreach file {app icons chart/gestures chart/menu chart/files chart/goto hud/cross hud/numbers hud/scale hud/buttons pick/report alarm/sound alarm/banner library/ready page settings/chart library/charts plugins boat/tables settings/advanced about window commands menu screen start} {
+foreach file {app icons chart/gestures chart/menu chart/files chart/goto hud/cross hud/numbers hud/scale hud/buttons pick/report alarm/sound alarm/banner library/ready page settings/chart library/charts plugins boat/nearby boat/tables settings/advanced about window commands menu screen start} {
     source [file join $root app/$file.tcl]
 }
 set f [open [file join $root app/theme.css]]
@@ -20,6 +20,29 @@ close $f
 proc core::boat {speed course depth} {
     set ::core::values [dict create navigation.speedOverGround $speed navigation.courseOverGroundTrue $course environment.depth.belowTransducer $depth]
 }
+# The network of the boat. `net::says TYPE ANSWER` is what the search of the system
+# gives, and ::net::now has the searches and questions that are open.
+namespace eval net { variable now {} last 0 on 1 }
+namespace eval ::ztcl {}
+proc ::ztcl::device {verb args} {
+    if {$verb eq "cancel"} { dict unset ::net::now [lindex $args 0]; return }
+    if {!$::net::on} { error "DNS-SD is not available on this platform" }
+    dict set ::net::now device[incr ::net::last] $args
+    return device$::net::last
+}
+proc net::says {what type answer} {
+    foreach {handle asked} $::net::now {
+        if {[lindex $asked 0] ne $what || $type ni $asked} continue
+        if {$what eq "resolve"} { dict unset ::net::now $handle }
+        {*}[lindex $asked end] $answer
+    }
+    update
+}
+proc net::server {type name host port} {
+    says browse $type [dict create found $name type $type domain local.]
+    says resolve $type [dict create resolved $name host $host port $port txt {}]
+}
+
 proc core::tell {args} { foreach e $args { event generate . <<Lookout$e>> }; update }
 
 # The five plugins. ::core::set has the values that a person changed, ID to
@@ -41,6 +64,8 @@ proc core::plugins {} {
 
 proc core::screen {} {
     clear
+    nearby::Stop
+    namespace eval ::net { variable now {} on 1 }
     namespace eval ::core {
         variable state open view {-76.4767 38.9763 14 0} scale 25000.0 overscale 1.0 follow off courseup off
         variable fix {state live lon -76.4596 lat 38.9671} pins {} at {-76.4663 38.9702} symbol {} objects {} alerts {} remembered 0 plugins $::plugins table {} open 0 file {} config {} answer reconnecting scheme day mariner {} languages {} charts {} sets {} progress {state idle path {} done 0 total 0 chart {} reason {}}
@@ -84,7 +109,7 @@ proc core::screen {} {
             }
             info {
                 set name [lindex $args 0]
-                set limits [expr {$name in {size text-size sounding-size} ? {0.5 2.0 0.05} : [list 0.0 660.0 [expr {[dict get $all depth-unit] eq "feet" ? 0.3048 : 1.0}]]}]
+                set limits [expr {$name in {size text-size sounding-size} ? {1.0 2.0 0.05} : [list 0.0 660.0 [expr {[dict get $all depth-unit] eq "feet" ? 0.3048 : 1.0}]]}]
                 return [list type depth value [dict get $all $name] min [lindex $limits 0] max [lindex $limits 1] step [lindex $limits 2]]
             }
             languages { return $::core::languages }

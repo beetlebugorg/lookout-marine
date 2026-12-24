@@ -110,8 +110,10 @@ const Sets = struct {
         of(s).set.scanned = 0;
         return @intFromBool(of(s).here);
     }
-    fn remove(s: *c.Sets, _: [*:0]const u8) callconv(.c) c_int {
-        of(s).here = false;
+    fn remove(s: *c.Sets, path: [*:0]const u8) callconv(.c) c_int {
+        const x = of(s);
+        if (!x.here or !std.mem.eql(u8, std.mem.span(path), std.mem.span(x.set.path.?))) return 0;
+        x.here = false;
         return 1;
     }
     fn turn(s: *c.Sets, _: [*:0]const u8, on: c_int) callconv(.c) c_int {
@@ -1476,6 +1478,11 @@ test "each setting has a type, a value, a default, and its limits" {
     try r.expect("lookout::mariner info names", "type switch value 1 default 1");
     try r.expect("lookout::mariner info language", "type choice value {} default {} values {}");
     try r.expect("lookout::mariner info date", "type date value {} default {}");
+    try r.expect("lookout::mariner info size", "type size value 1.0 default 1.0 min 1.0 max 2.0 step 0.05");
+    try r.expect("dict get [lookout::mariner info sounding-size] max", "1.5");
+    // S-52 3.1.5: nothing is smaller than in the symbol library.
+    try r.expect("list [catch {lookout::mariner set size 0.95}] $::errorCode", "1 {LOOKOUT mariner NUMBER}");
+    try r.expect("list [catch {lookout::mariner set sounding-size 1.55}] $::errorCode", "1 {LOOKOUT mariner NUMBER}");
     // Each one takes its own value back.
     _ = try r.it.eval("foreach {n v} [lookout::mariner get] { lookout::mariner set $n $v }");
     // Each category has the one before in it.

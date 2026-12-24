@@ -557,6 +557,70 @@ test boat.connections-5 {an answer that comes while a person writes changes no f
     [drive::find Address -role "text field"] get
 } -result 192.168
 
+test boat.nearby-1 {a server on the network is one press away, and then it is in the list} -body {
+    screen_on phone
+    drive::click "Boat data"
+    set out [list [drive::sees "On the network of the boat"]]
+    net::server _signalk-ws._tcp "Signal K of Aurora" aurora.local. 3000
+    lappend out [drive::sees "On the network of the boat"] [drive::sees "aurora.local, port 3000"]
+    drive::click "Signal K of Aurora" -role button
+    lappend out [dict remove [lindex [dict get $::core::config org.beetlebug.signalk servers] 0] id]
+    lappend out [drive::sees "On the network of the boat"] [drive::sees "Signal K of Aurora"]
+} -result {0 1 1 {name {Signal K of Aurora} host aurora.local port 3000 websocket 1 enabled 1} 0 1}
+
+test boat.nearby-2 {one server on two networks is one row, and it goes when both are gone} -body {
+    screen_on phone
+    drive::click "Boat data"
+    net::server _nmea-0183._tcp Gateway gw.local. 10110
+    set gone {lost Gateway type _nmea-0183._tcp domain local.}
+    net::says browse _nmea-0183._tcp {found Gateway type _nmea-0183._tcp domain local.}
+    set out [list [drive::sees Gateway]]
+    net::says browse _nmea-0183._tcp $gone
+    lappend out [drive::sees Gateway]
+    net::says browse _nmea-0183._tcp $gone
+    lappend out [drive::sees Gateway]
+} -result {1 1 0}
+
+test boat.nearby-3 {a server that is in the list already is not offered} -body {
+    screen_on phone config {org.beetlebug.nmea0183 {connections {{id a name Mast host GW.local port 10110 enabled 1}}}}
+    drive::click "Boat data"
+    net::server _nmea-0183._tcp Gateway gw.local. 10110
+    set out [list [drive::sees Gateway]]
+    net::server _nmea-0183._tcp Other gw.local. 2000
+    lappend out [drive::sees Other]
+} -result {0 1}
+
+test boat.nearby-4 {the search runs only while the page is open} -body {
+    screen_on phone
+    set out [dict size $::net::now]
+    drive::click "Boat data"
+    lappend out [dict size $::net::now]
+    net::says browse _nmea-0183._tcp {found Slow type _nmea-0183._tcp domain local.}
+    lappend out [dict size $::net::now]
+    page::close
+    after 700 {set ::waited 1}
+    vwait ::waited
+    lappend out [dict size $::net::now]
+    page::open "Boat data"
+    update
+    lappend out [dict size $::net::now] [drive::sees Slow]
+} -result {0 2 3 0 2 0}
+
+test boat.nearby-5 {a system with no search shows the page as before, and an error has its reason} -body {
+    screen_on phone
+    set ::net::on 0
+    page::open "Boat data"
+    update
+    set out [list [drive::sees "Add connection"]]
+    page::close
+    nearby::Stop
+    set ::net::on 1
+    page::open "Boat data"
+    update
+    net::says browse _nmea-0183._tcp {error {the Avahi daemon is not running}}
+    lappend out [drive::sees "The app cannot search the network here: the Avahi daemon is not running."] [drive::sees "Add connection"]
+} -result {1 1 1}
+
 test plugin.settings-1 {the pages show what each plugin has for them, with no plugin by name} -body {
     set out {}
     foreach {page name} {Vessels "Course vector" Alarms "Collision alarm" Display "Upwind angle"} {
@@ -881,15 +945,15 @@ test settings.symbols-1 {the three switches of the symbols} -body {
         [setting boundaries { drive::click "Symbols on boundaries" -role "check box" }]
 } -result {1 1 plain}
 
-test settings.sizes-1 {the size stops at half and at twice} -body {
-    screen_on computer mariner {size 0.55}
+test settings.sizes-1 {the size stops at the one of the standard and at twice} -body {
+    screen_on computer mariner {size 1.05}
     page::open Display
     set out {}
     foreach n {1 2} { lappend out [format %.2f [setting size { drive::click "All symbols and text: less" }]] }
     lookout::mariner set size 1.98
     foreach n {1 2} { lappend out [format %.2f [setting size { drive::click "All symbols and text: more" }]] }
     set out
-} -result {0.50 0.50 2.00 2.00}
+} -result {1.00 1.00 2.00 2.00}
 
 test settings.contours-1 {the safety line takes the other two with it, and they never move it} -body {
     screen_on computer mariner {shallow-contour 4.0 safety-contour 5.0 deep-contour 6.0}
