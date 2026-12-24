@@ -88,13 +88,13 @@ proc chart::State {} {
     variable place
     lassign [::lookout::chart state] state reason
     switch $state {
-        opening { screen::note "Opening the chart…" }
+        opening Tell
         failed {
             set fitting 0
             screen::note "This chart did not open. $reason" 1
         }
         open {
-            screen::note ""
+            Tell
             # An open chart starts as an overview of the world.
             if {$fitting} {
                 set fitting 0
@@ -112,6 +112,26 @@ proc chart::State {} {
                 ::lookout::chart go $lon $lat -zoom $zoom -rotation $turn
             }
         }
-        default { screen::note "" }
+        default Tell
     }
+}
+
+# What the app does now, in the line at the top. A pan builds a picture for a
+# moment, and only a longer one gets a message.
+proc chart::Tell {} {
+    after cancel chart::Built
+    set text [Step]
+    if {$text eq "" && [::lookout::chart building]} {
+        if {[winfo exists .note] && [.note.text cget -text] eq "Building chart…"} return
+        after 400 chart::Built
+    }
+    screen::note $text
+}
+proc chart::Built {} { if {[Step] eq "" && [::lookout::chart building]} { screen::note "Building chart…" } }
+
+proc chart::Step {} {
+    lassign [::lookout::chart state] state what
+    if {$state eq "opening" && $what eq "symbols"} { return "Preparing the symbols, only at the first start…" }
+    if {[ready::finding]} { return "Finding your charts…" }
+    if {$state eq "opening"} { return "Opening the chart…" }
 }
