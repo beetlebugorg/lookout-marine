@@ -5,6 +5,7 @@
 #                            has another size
 #   ready::prepare PATH      makes the chart of a cell, a zip, or a folder
 #   ready::open              opens the charts of this device
+#   ready::finding           1 until the core has read the list of them
 
 namespace eval ready {
     variable changed ""
@@ -33,6 +34,13 @@ proc ready::open {} {
     variable opening 1
     ::lookout::chart open {}
     Read
+}
+
+proc ready::finding {} {
+    variable opening
+    if {!$opening} { return 0 }
+    foreach s [::lookout::library list] { if {![dict get $s read]} { return 1 } }
+    return 0
 }
 
 proc ready::Read {} {
@@ -70,8 +78,8 @@ proc ready::Read {} {
         }
     }
     if {$opening} {
-        set sets [::lookout::library list]
-        foreach s $sets { if {![dict get $s read]} return }
+        chart::Tell
+        if {[finding]} return
         if {[::lookout::library charts] ne ""} {
             All
             # The core goes to the last place by itself.

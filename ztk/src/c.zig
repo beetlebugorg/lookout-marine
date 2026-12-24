@@ -211,6 +211,7 @@ pub const Api = struct {
     fit_chart: *const fn (*Handle, *View) callconv(.c) void,
     scale_denominator: *const fn (*Handle) callconv(.c) f64,
     overscale: *const fn (*Handle) callconv(.c) f64,
+    atlas_cache_ready: *const fn () callconv(.c) c_int,
     s52_color: *const fn ([*:0]const u8, u32, *[4]f32) callconv(.c) c_int,
     zoom_delta_for_scale: *const fn (f64, f64) callconv(.c) f64,
     pan_logical: *const fn (*Handle, f32, f32) callconv(.c) void,
@@ -288,6 +289,7 @@ pub const core: Api = .{
     .fit_chart = lookout_fit_chart,
     .scale_denominator = lookout_scale_denominator,
     .overscale = lookout_overscale,
+    .atlas_cache_ready = lookout_atlas_cache_ready,
     .s52_color = lookout_s52_color,
     .zoom_delta_for_scale = lookout_zoom_delta_for_scale,
     .pan_logical = lookout_pan_logical,
@@ -408,6 +410,7 @@ extern fn lookout_default_view(h: *Handle, out: *View) void;
 extern fn lookout_fit_chart(h: *Handle, out: *View) void;
 extern fn lookout_scale_denominator(h: *Handle) f64;
 extern fn lookout_overscale(h: *Handle) f64;
+extern fn lookout_atlas_cache_ready() c_int;
 extern fn lookout_pan_logical(h: *Handle, dx_pt: f32, dy_pt: f32) void;
 extern fn lookout_fling_start(h: *Handle, vx: f64, vy: f64) void;
 extern fn lookout_zoom_at_logical(h: *Handle, dzoom: f64, x_pt: f32, y_pt: f32) void;

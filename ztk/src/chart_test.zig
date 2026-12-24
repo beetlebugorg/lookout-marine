@@ -209,6 +209,7 @@ const Core = struct {
         .fit_chart = fitChart,
         .scale_denominator = scale,
         .overscale = one,
+        .atlas_cache_ready = symbolsReady,
         .s52_color = s52Color,
         .zoom_delta_for_scale = delta,
         .pan_logical = pan,
@@ -481,6 +482,11 @@ const Core = struct {
     fn scale(h: *c.Handle) callconv(.c) f64 {
         const v = of(h).view;
         return @cos(std.math.degreesToRadians(v.lat)) * 1e8 / @exp2(v.zoom);
+    }
+    /// The symbols are on the disk. A test of the first start sets it to 0.
+    var symbols: c_int = 1;
+    fn symbolsReady() callconv(.c) c_int {
+        return symbols;
     }
     fn one(_: *c.Handle) callconv(.c) f64 {
         return 1;
@@ -1178,6 +1184,9 @@ test "the state belongs to the last open, also when the thread is late" {
     _ = try r.it.eval("lookout::chart open {a}");
     try r.until("lookout::chart state", "open");
     try r.expect("lookout::chart open {b}; lookout::chart state", "opening");
+    Core.symbols = 0;
+    defer Core.symbols = 1;
+    try r.expect("lookout::chart open {b}; lookout::chart state", "opening symbols");
     try r.until("lookout::chart state", "open");
 }
 
