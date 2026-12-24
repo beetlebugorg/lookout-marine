@@ -161,6 +161,15 @@ proc screen::Room {w h} {
 
 proc screen::Layout {} {
     variable due 0
+    if {![winfo exists .chart]} return
+    set was [list [winfo width .chart] [winfo height .chart]]
+    Place
+    # The parts ask for an update to know their size, and a new size of the
+    # window can come right then, as in full screen. So the places are old.
+    if {[winfo exists .chart] && [list [winfo width .chart] [winfo height .chart]] ne $was} layout
+}
+
+proc screen::Place {} {
     variable wide
     variable edge
     variable gap
