@@ -104,7 +104,7 @@ test hud.scale-bar-1 {the bar has the length that its text says} -body {
         lassign [.scale.distance cget -text] number unit
         set meters [expr {$number * ($unit eq "km" ? 1000 : 1)}]
         set length [winfo width .scale.bar]
-        if {abs($length * $n * 0.00028 / $meters - 1) > 0.02 || $length > 131} { lappend wrong $n $length $meters }
+        if {abs($length * $n * 0.00028 / $meters - 1) > 0.01 || $length > 131} { lappend wrong $n $length $meters }
     }
     set wrong
 } -result {}
@@ -360,7 +360,7 @@ test hud.narrow-1 {no part lies on another one, at each size} -body {
     join $bad \n
 } -result {}
 
-test hud.scale-place-1 {the scale has its place as soon as the chart opens} -body {
+test hud.scale-1 {the scale has its place as soon as the chart opens} -body {
     screen_on computer scale 0 state none
     wm geometry . 1000x700
     drive::Settle
@@ -428,7 +428,7 @@ test alarm.sound-2 {with no sound the banner says so} -body {
     .alert.more cget -text
 } -cleanup { siren::sound 0 } -result {This computer makes no sound.}
 
-test library.ready-1 {a cell gets ready with its progress, and opens} -body {
+test library.prepare-1 {a cell gets ready with its progress, and opens} -body {
     screen_on phone
     chart::open {/c/US5MD1MC.000 /c/one.pmtiles}
     set out [list [core::calls {library prepare *}] [core::calls {chart open *}]]
@@ -448,7 +448,7 @@ test library.ready-1 {a cell gets ready with its progress, and opens} -body {
     lappend out [lindex [core::calls {chart open *}] end] [lindex [core::calls {chart go *}] end]
 } -cleanup { set ::chart::loose {} } -result {{{library prepare /c/US5MD1MC.000}} {{chart open /c/one.pmtiles}} charts.zip {12 of 42, about 3 minutes left} {{library stop}} 0 {chart open {/d/a.pmtiles /d/b.pmtiles}} {chart open {/c/one.pmtiles /d/a.pmtiles /d/b.pmtiles}} {chart go -76.5 38.9 -zoom 12 -rotation 0}}
 
-test library.ready-2 {a file that is no chart says why} -body {
+test window.open-error-1 {a file that is no chart says why} -body {
     screen_on phone progress $::work
     dict set ::core::progress state failed
     dict set ::core::progress reason "there is no chart in it"
@@ -461,7 +461,7 @@ test library.ready-2 {a file that is no chart says why} -body {
     lappend out [winfo exists .note]
 } -result {{charts.zip did not open: there is no chart in it.} {} 1 0}
 
-test library.ready-3 {the charts of this device open at the start, when the core read all sets} -body {
+test chart.open-view-3 {the charts of this device open at the start, when the core read all sets} -body {
     screen_on phone sets {{read 1} {read 0}} charts /d/a.pmtiles
     ready::open
     start::show
@@ -472,7 +472,7 @@ test library.ready-3 {the charts of this device open at the start, when the core
     lappend out [core::calls {chart open *}] [.start.look cget -text] [.start.early cget -text]
 } -result {1 {{chart open {}} {chart open /d/a.pmtiles}} {Show my charts} {Early build. Not for navigation.}}
 
-test chart.last-1 {the app starts at the last place, and a chart that a person opens comes into view} -body {
+test chart.open-view-1 {the app starts at the last place, and a chart that a person opens comes into view} -body {
     set out {}
     foreach was {0 1} {
         set chart::fitting 0
@@ -487,12 +487,12 @@ test chart.last-1 {the app starts at the last place, and a chart that a person o
     set out
 } -result {1 2 0 1}
 
-test chart.last-2 {the night of the last time is there at the start} -body {
+test chart.open-view-2 {the night of the last time is there at the start} -body {
     screen_on phone scheme night
     list $screen::night [.bar.buttons.night cget -text]
 } -result {1 Day}
 
-test boat.source-1 {one press connects Signal K on this computer} -body {
+test boat.connections-1 {one press connects Signal K on this computer} -body {
     screen_on phone
     drive::click "Boat data"
     set out [list $boat::host $boat::port [.source.state cget -text]]
@@ -507,7 +507,7 @@ test boat.source-1 {one press connects Signal K on this computer} -body {
     lappend out [winfo exists .source]
 } -result {localhost 3000 {Not connected.} {{id boat name {} host localhost port 3000 enabled 1 websocket 1}} Disconnect {No answer yet from localhost, port 3000. The app tries again by itself.} {Connected. The boat is on the chart.} 0 0}
 
-test boat.source-4 {the connection that the core has of its own does not hide the first choice} -body {
+test boat.connections-4 {the connection that the core has of its own does not hide the first choice} -body {
     set out {}
     foreach answer {unreachable connected} {
         screen_on phone answer $answer connections {
@@ -519,7 +519,7 @@ test boat.source-4 {the connection that the core has of its own does not hide th
     set out
 } -result {signalk nmea}
 
-test boat.source-2 {another source turns the first one off, and the other connections stay} -body {
+test boat.connections-2 {another source turns the first one off, and the other connections stay} -body {
     screen_on computer connections {
         org.beetlebug.signalk {{id a name "" host pi.local port 3000.0 websocket 1 enabled 1} {id b name Old host x port 1.0 websocket 0 enabled 0}}
         org.beetlebug.nmea0183 {}
@@ -532,7 +532,7 @@ test boat.source-2 {another source turns the first one off, and the other connec
     lappend out [lmap r [dict get $::core::connections org.beetlebug.signalk] { list [dict get $r id] [dict get $r enabled] }] [dict get $::core::connections org.beetlebug.nmea0183]
 } -result {signalk pi.local 3000 {{a 0} {b 0}} {{id boat name {} host 192.168.4.1 port 10110 enabled 1}}}
 
-test boat.source-3 {a wrong address or port says so, and changes nothing} -body {
+test boat.connections-3 {a wrong address or port says so, and changes nothing} -body {
     screen_on phone
     drive::click "Boat data"
     drive::click "NMEA 0183"

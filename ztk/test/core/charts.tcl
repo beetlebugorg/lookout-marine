@@ -41,6 +41,7 @@ if {$step eq "first"} {
     charts::Switch $path 0
     until {[lookout::library charts] eq ""}
 } else {
+    #: test library.switch-2 {a set that is off is still off at the next start}
     check "the set is still there, and off" {[until {[lookout::library list] ne "" && [dict get [lindex [lookout::library list] 0] read]}] && ![dict get [lindex [lookout::library list] 0] on]}
     page::open Charts
     set path [dict get [lindex [lookout::library list] 0] path]

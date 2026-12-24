@@ -3,22 +3,39 @@ source [file join [file dirname [file dirname [info script]]] features.tcl]
 set list {
 | ID | Feature |
 |---|---|
-| `chart.pan` | Drag the chart |
+| `chart.pan` ✓ | Drag the chart |
 | ais.list | The list of ships |
-| gps.port | A real receiver |
+| gps.port ✓ | A real receiver |
+| `chart.fit`✓ | No space before the mark |
+| chart.go | A ✓ in the text is no mark |
 }
+proc lines {args} { concat {*}[lmap id $args { list [string trimright $id +] [string match *+ $id] }] }
 
-test features.ids-1 {the lines with an ID} -body { features::ids $list } -result {chart.pan ais.list gps.port}
-test features.tested-1 {the tests of a file} -body {
-    features::tested "test chart.pan-1 {x} -body {}\ntest chart.pan-2 {y}\n# test ais.list-1 {no}\n"
-} -result chart.pan
-test features.compare-1 {all lines have a test or a reason} -body {
-    lrange [features::compare [features::ids $list] {chart.pan ais.list} {gps.port {needs a receiver}}] 0 end
-} -result {{3 features: 2 with a test, 1 by hand, 0 with nothing} {} {}}
-test features.compare-2 {a line with no test} -body {
-    lindex [features::compare [features::ids $list] {chart.pan} {gps.port x}] 2
-} -result ais.list
-test features.compare-3 {each other fault} -body {
-    lindex [features::compare {a.a a.a b.b} {a.a b.b c.c} {b.b {} d.d x}] 1
+test features.lines-1 {the lines with an ID, and their marks} -body {
+    features::lines $list
+} -result {chart.pan 1 ais.list 0 gps.port 1 chart.fit 1 chart.go 0}
+test features.tests-1 {the tests of a file, for each line} -body {
+    features::tests "test chart.pan-1 {x} -body {}\ntest chart.fit-1 {z}\ntest chart.pan-2 {y}\n# test ais.list-1 {no}\n"
+} -result {chart.pan {chart.pan-1 chart.pan-2} chart.fit chart.fit-1}
+test features.tests-2 {a comment in a script for the real core names its line} -body {
+    features::tests "#: test library.stop-3 {the rest}\n    #: test library.stop-4 {more}\n#: a test library.no-1 {x}\n"
+} -result {library.stop {library.stop-3 library.stop-4}}
+test features.each-1 {a word for each line} -body {
+    join [features::each [lines a.a+ b.b c.c+ d.d] {a.a {a.a-1 a.a-2} b.b b.b-1} {c.c {needs a receiver}}] \n
+} -result {a.a works, with the tests a.a-1 a.a-2
+b.b works in part, with the test b.b-1
+c.c works, by hand: needs a receiver
+d.d is missing}
+test features.compare-1 {all lines work, by a test or by hand} -body {
+    features::compare [lines a.a+ b.b+] a.a {b.b {needs a receiver}}
+} -result {2 2 {} {} {}}
+test features.compare-2 {a line with a test and no mark does not count} -body {
+    features::compare [lines a.a+ b.b c.c] {a.a b.b} {}
+} -result {1 3 {} c.c b.b}
+test features.compare-3 {a mark with no test does not count, and is a fault} -body {
+    features::compare [lines a.a+ b.b+] a.a {}
+} -result {1 2 {{b.b has the mark and no test}} b.b {}}
+test features.compare-4 {each other fault} -body {
+    lindex [features::compare [lines a.a a.a b.b] {a.a b.b c.c} {b.b {} d.d x}] 2
 } -result {{a.a is in the list two times} {a test for c.c, which is not in the list} {by-hand.txt has no reason for b.b} {b.b has a test and is in by-hand.txt} {by-hand.txt has d.d, which is not in the list}}
-test features.compare-4 {an empty list is a fault} -body { lindex [features::compare {} {} {}] 1 } -result {{the list has no line with an ID}}
+test features.compare-5 {an empty list is a fault} -body { lindex [features::compare {} {} {}] 2 } -result {{the list has no line with an ID}}

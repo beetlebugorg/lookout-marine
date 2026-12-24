@@ -147,27 +147,27 @@ test chart.pan-6 {the second finger can go on after the first} -setup screen -bo
 
 # ---- Taps
 
-test chart.tap-1 {a tap says that it was a finger} -setup screen -body {
+test pick.open-6 {a tap says that it was a finger} -setup screen -body {
     touch down 0 120 130 move 0 122 131 up 0 122 131
     wait 350
     list [moves] $::events
 } -result {{} {ChartTap 120 130 touch}}
-test chart.tap-2 {a click says that it was a mouse} -setup {screen computer} -body {
+test pick.open-7 {a click says that it was a mouse} -setup {screen computer} -body {
     drive::click Chart
     wait 350
     list [moves] [lindex $::events 0] [lindex $::events 3]
 } -result {{} ChartTap mouse}
-test chart.tap-3 {a touch that the system takes away is no tap} -setup screen -body {
+test pick.open-8 {a touch that the system takes away is no tap} -setup screen -body {
     touch down 0 120 130 cancel 0 120 130
     wait 350
     set ::events
 } -result {}
-test chart.tap-4 {two taps far from each other are two} -setup screen -body {
+test pick.open-9 {two taps far from each other are two} -setup screen -body {
     touch down 0 50 50 up 0 50 50 down 0 250 250 up 0 250 250
     wait 350
     list [moves] $::events
 } -result {{} {ChartTap 50 50 touch ChartTap 250 250 touch}}
-test chart.tap-5 {a mouse after a finger is a mouse again} -setup screen -body {
+test pick.open-10 {a mouse after a finger is a mouse again} -setup screen -body {
     touch down 0 50 50 up 0 50 50
     wait 350
     set ::events {}

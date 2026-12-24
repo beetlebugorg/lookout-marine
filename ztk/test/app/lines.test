@@ -1,0 +1,38 @@
+# Lines of ztk/features.md that work and had no test. The core is a stand-in.
+
+source [file join [file dirname [file normalize [info script]]] screen.tcl]
+
+test hud.band-1 {the word follows the scale, with the name that the core gives} -body {
+    screen_on phone
+    core::does format {verb args} { switch $verb { band { return "Band [lindex $args 0]" } default { return $args } } }
+    set out {}
+    foreach n {2000.0 700000.0} { set ::core::scale $n; core::tell View; lappend out [drive::sees "Band $n"] }
+    set out
+} -result {1 1}
+
+test chart.north-up-2 {north up turns the chart back, and the next zoom is at the pointer} -body {
+    screen_on computer view {-76 38 14 40}
+    core::tell View
+    drive::click "Turn north up"
+    set ::core::view {-76 38 14 0}
+    core::tell View
+    ztk::inject . motion 300 200
+    ztk::inject . wheel 300 200 120
+    drive::Settle
+    core::calls {chart [nz]o*}
+} -result {{chart northup} {chart zoom 0.25 -at {300 200}}}
+
+test window.title-1 {the title is the name of the app, also with an open chart} -body {
+    screen_on computer
+    set out [list [wm title .]]
+    chart::open /c/one.pmtiles
+    core::tell Chart
+    lappend out [wm title .]
+} -result {{Lookout Marine} {Lookout Marine}}
+
+test hud.scale-2 {the number is that of the core after each zoom} -body {
+    screen_on computer
+    set out {}
+    foreach n {25000.0 1000000.0} { set ::core::scale $n; core::tell View; lappend out [.scale.number cget -text] }
+    set out
+} -result {1:25,000 1:1,000,000}
