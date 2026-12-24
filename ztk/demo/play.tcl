@@ -85,7 +85,7 @@ proc demo::Touch {what id x y} {
     # The circle would be the thing under the finger, so it is away for the press
     # and for the lift.
     if {$what ne "move"} {
-        foreach i [dict keys $down] { place forget .demofinger$i }
+        foreach i [dict keys $down] { if {[winfo exists .demofinger$i]} { place forget .demofinger$i } }
         update idletasks
     }
     variable marked
@@ -299,6 +299,8 @@ proc demo::do-move {lat lon seconds {beside {0 0}}} {
     lassign [Away $lat $lon] dx dy
     set dx [expr {$dx - $bx}]
     set dy [expr {$dy - $by}]
+    # So short a drag is a hold, and that opens the menu.
+    if {hypot($dx, $dy) < 12} return
     set n [expr {max(1, int(ceil(max(abs($dx) / (.9 * [winfo width .chart]), abs($dy) / (.75 * [winfo height .chart])))))}]
     set pause .5
     set each [expr {max(.5, double($seconds) / $n - $pause)}]
@@ -419,17 +421,16 @@ proc demo::do-tap {args} {
 proc demo::Aim {lat lon} {
     # A place that is off the screen comes nearer first.
     lassign [Away $lat $lon] dx dy
-    lassign [hud::Middle] x y
-    set x [expr {$x - [winfo width .chart] / 2.0}]
-    set y [expr {$y - [winfo height .chart] / 2.0}]
     if {abs($dx) > .4 * [winfo width .chart] || abs($dy) > .27 * [winfo height .chart]} { do-move $lat $lon 1.4 }
     for {set i 0} {$i < 4} {incr i} {
         Still
         lassign [Away $lat $lon] dx dy
         # On the cross itself a tap opens the report, and that is what comes next.
-        if {hypot($dx - $x, $dy - $y) < 8 && $::hud::shown} break
+        set px [expr {[winfo width .chart] / 2.0 + $dx}]
+        set py [expr {[winfo height .chart] / 2.0 + $dy}]
+        if {[aim::on $px $py] && $::hud::shown} break
         # A tap brings the place under the cross.
-        Press [expr {[winfo width .chart] / 2.0 + $dx}] [expr {[winfo height .chart] / 2.0 + $dy}]
+        Press $px $py
     }
     if {$i == 4} { error "the place $lat $lon did not come under the cross" }
     # A person reads the line at the top, and wants more.
