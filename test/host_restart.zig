@@ -581,6 +581,36 @@ test "a plugin that fails its first start has its restarts, and then raises the 
     rig.h.stop();
 }
 
+test "two plugins that stop have an alarm each" {
+    const alloc = std.testing.allocator;
+    var rig = try Rig.init(alloc, .{ .restart_backoff_ms = &.{ 30, 60, 90 } });
+    defer rig.deinit();
+    try rig.stage(true);
+    try rig.h.loadDir(rig.dir_path);
+    const trap = rig.h.find(trap_id) orelse return error.TrapNotLoaded;
+    try rig.h.start();
+    try waitCount(rig.sink, "stopped after 3 failed restarts", 1);
+
+    // The first one has stopped, and now the second one breaks.
+    try rig.h.configSet(trap_id, "{\"trap_at_start\":true}");
+    try waitCount(rig.sink, "events, new settings", 1);
+    rig.br.push(trap.index, broker.Kind.timer, trap_timer_id, "");
+    try waitCount(rig.sink, "stopped after 3 failed restarts", 2);
+
+    var up: std.ArrayList(u8) = .empty;
+    defer up.deinit(alloc);
+    var tries: usize = 0;
+    while (tries < 200) : (tries += 1) {
+        up.clearRetainingCapacity();
+        try rig.br.alertsJson(&up);
+        if (std.mem.count(u8, up.items, "\"severity\"") == 2) break;
+        broker.sleepMs(10);
+    }
+    inline for (.{ broken_id, trap_id }) |id|
+        try std.testing.expect(std.mem.indexOf(u8, up.items, "\"plugin\":\"" ++ id ++ "\",\"severity\":\"alarm\",\"title\":\"Trap fixture has stopped\"") != null);
+    rig.h.stop();
+}
+
 test "a plugin that failed its first start runs when its settings are right" {
     const alloc = std.testing.allocator;
     var rig = try Rig.init(alloc, .{ .restart_backoff_ms = &.{ 30, 60, 90 } });
