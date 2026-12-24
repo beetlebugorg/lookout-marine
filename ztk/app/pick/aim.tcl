@@ -296,6 +296,12 @@ proc aim::Choose {list} {
             set mark [lindex [list {*}$named {*}$other] 0]
             if {$mark ne ""} { set about "[expr {$about eq "" ? "" : "$about, "}]and [dict get [lindex $list $mark] title]" }
         } elseif {$light ni [list "" $title]} { set about $light }
+        # A mark with no name can have a text of the chart, such as "Danger Rock".
+        set note [lindex [dict getdef $thing notes ""] 0]
+        if {$note ne "" && $n ni $danger && $n ni $named && [string length $note] <= 60} {
+            set about [dict getdef $thing chip $title]
+            set title [string trimright $note .]
+        }
         # "Q W 1s 3m" alone says nothing to a person who does not know the short form.
         if {[dict getdef $thing class ""] eq "LIGHTS"} { set title "Light, $title"; regsub {^Light(,| —) } $about "" about }
         lappend all [dict create kind thing key [list [dict getdef $thing class ""] $title] name $title about $about symbol "" things [linsert [lreplace $list $n $n] 0 $thing] danger [expr {$n in $danger}]]

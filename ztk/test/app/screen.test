@@ -338,6 +338,11 @@ test pick.cross-15 {the report begins with the water that the line says} -body {
     lappend out [.report.title cget -text]
 } -result {{Depth 1.8 to 3.6 m} {1.8 m–3.6 m}}
 
+test pick.cross-16 {a mark with no name says the text of the chart} -body {
+    crossover [list [dict merge $beacon {title Daymark chip Daymark class DAYMAR notes {"Danger Rock."}}] $water]
+    oncross
+} -result {{Danger Rock · Daymark} 1}
+
 test pick.cross-2 {a press on the name opens the report of what the line names} -body {
     crossover [list $light $beacon $water]
     cardpress
@@ -822,6 +827,25 @@ test pick.place-1 {on a phone the object comes up when the sheet would cover it}
     lassign [lindex [core::calls {chart pan *}] end] a b dx dy
     lappend out $dx [expr {480 + $dy < [winfo rooty .report]}]
 } -result {0 0 1}
+
+test pick.place-4 {a value beside its label is on one line, at each width of a phone} -body {
+    set bad {}
+    foreach w {320 360 430} {
+        for {set n 10} {$n < 22} {incr n} {
+            set value "port-hand mark [string repeat i $n]"
+            set rows [lrepeat 14 [dict create label "Buoy shape" value $value depth 0 file ""]]
+            screen_on phone objects [list [dict merge $::buoy [list rows $rows]]]
+            wm geometry . ${w}x640
+            drive::Settle
+            report 200 200
+            # A value beside its label has a tab before it.
+            foreach at [.report.rows search -all \t 1.0 end] {
+                if {[.report.rows count -displaylines "$at linestart" "$at lineend"]} { lappend bad "$w $n"; break }
+            }
+        }
+    }
+    set bad
+} -result {}
 
 test pick.place-2 {on a wide window the report is beside the object, and inside} -body {
     screen_on computer objects [list $::buoy]

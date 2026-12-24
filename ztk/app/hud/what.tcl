@@ -106,7 +106,7 @@ proc hud::Say {} {
         lassign $name title about
         # The line comes with its first words.
         if {$title eq ""} return
-        set text [Fitted [expr {$lineroom - 58}] $title $about]
+        set text [Fitted [expr {$lineroom - 62}] $title $about]
         set says [expr {$title eq "" ? "What is here" : "Open the report: $title"}]
         set arrow 1
     } elseif {$status ne ""} {
@@ -123,7 +123,7 @@ proc hud::Say {} {
     if {$arrow} { place $what.go -relx 1 -y 20 -x -10 -anchor e } else { place forget $what.go }
     set lines [split $text \n]
     set wide [tcl::mathfunc::max {*}[lmap line $lines { font measure {Inter -16 bold} $line }]]
-    set lineneed [list [expr {min($lineroom, max(120, $wide + ($arrow ? 58 : 28)))}] [expr {[llength $lines] > 1 ? 56 : 40}]]
+    set lineneed [list [expr {min($lineroom, max(120, $wide + ($arrow ? 62 : 28)))}] [expr {[llength $lines] > 1 ? 56 : 40}]]
     if {!$talks} {
         motion::size $what {*}$lineneed
         set linegoal $lineneed
