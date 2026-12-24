@@ -4,7 +4,7 @@ set ::plugins {
     {id org.beetlebug.ais name {AIS targets} version {} origin bundled live 1 state running detail {} items {} rights {{id vessel.read about {Read your instruments: position, heading, depth, wind.} on 1 only {}} {id ais.read about {Read AIS traffic.} on 1 only {}} {id overlay.draw about {Draw on the chart.} on 1 only {}} {id alerts.raise about {Raise alarms.} on 1 only {}}} settings {
         {key cpa_limit label {Closest approach (CPA)} about {Alarm when a vessel will pass closer than this.} kind number unit m min 93 max 9260 default 926 section alarms group {Collision alarm} value 926}
         {key tcpa_limit label {Time to closest approach (TCPA)} about {Alarm only when that pass is this soon or sooner.} kind number unit min min 1 max 60 default 10 section alarms group {Collision alarm} value 10}
-        {key cpa_alarm label {Collision alarm} about {Sound the alarm and colour the vessel red. Off silences both.} kind toggle default 1 section alarms group {Collision alarm} value 1}
+        {key cpa_alarm label {Collision alarm} about {Sound the alarm and color the vessel red. Off silences both.} kind toggle default 1 section alarms group {Collision alarm} value 1}
         {key vector_min label {Course vectors} about {How far ahead of each vessel its course line is drawn.} kind number unit min min 1 max 24 default 6 section vessels group {AIS targets} value 6}
         {key min_sog label {Hide targets under} about {Leave out vessels slower than this. Zero shows every one, moored ships included.} kind number unit kn min 0 max 5 default 0 section vessels group {AIS targets} value 0}
     }}

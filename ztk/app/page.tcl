@@ -371,7 +371,7 @@ proc page::Form {w} {
 }
 
 # A box with a border stays away from the lines above and below it.
-proc page::Pad {control below} { expr {"box" in [ztk::class $control] ? ($below ? {6 2} : 6) : ($below ? {4 0} : 0)} }
+proc page::Pad {control below} { expr {"box" in [ztk::class $control] ? ($below ? {5 2} : 5) : ($below ? {4 0} : 0)} }
 
 proc page::Control {w control} { grid $control -row 0 -column 1 -rowspan 4 -sticky e -padx {0 20} -pady [Pad $control 0] }
 
@@ -458,7 +458,7 @@ proc page::step {name sub text command} {
         label $w.c.now -anchor center
         ztk::class $w.c.now add now
         foreach {b say} {less Less more More} {
-            $w.c.$b configure -width 36 -height 36 -repeatdelay 500 -repeatinterval 120
+            $w.c.$b configure -width 42 -height 42 -repeatdelay 500 -repeatinterval 120
             ztk::accessible $w.c.$b -name "$name: [string tolower $say]"
         }
         grid $w.c.less $w.c.now $w.c.more -sticky nsew
