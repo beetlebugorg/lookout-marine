@@ -1,13 +1,12 @@
 # The thing under the cross. A finger moves the chart until the thing is there,
-# the card of the cross says what it is, and a press on the card opens the
-# report. So no finger covers the thing, and the target is always large.
+# the bar at the foot names it, and a press on the name opens the report. So no finger covers the thing, and the target is always large.
 #
 #   aim::look AT X Y   the cross stands still at the place AT, {lon lat}, which is
 #                      the point X Y of the chart. With no AT there is no cross
-#   aim::open          opens the report of what the card names
+#   aim::open          opens the report of what the bar names
 #   aim::shows         1 while that report is there. The next drag closes it
 #
-# The report has the same objects as one of a tap. The card has room for one, so
+# The report has the same objects as one of a tap. The line has room for one, so
 # it takes a danger first, then a mark with a name, then what the core has first.
 # The cross stays for these. For the depth of open water it does not.
 
@@ -17,10 +16,10 @@ namespace eval aim {
     variable next ""
     variable at {}
     variable point {}
-    # What the card names: the ID of a vessel or another symbol, or the objects
+    # What the bar names: the ID of a vessel or another symbol, or the objects
     variable symbol ""
     variable things {}
-    # The turn of the report that the card opened
+    # The turn of the report that the name opened
     variable mine -1
     variable dangers {WRECKS OBSTRN UWTROC}
     variable marks {LIGHTS LITVES LITFLT BOY??? BCN??? DAYMAR TOPMAR LNDMRK MORFAC PILPNT BRIDGE OFSPLF HULKES RTPBCN RADSTA FOGSIG CRANES PYLONS SILTNK}
@@ -77,7 +76,7 @@ proc aim::Objects {mine status value args} {
     hud::named $name $about $hold
 }
 
-# The number of the object that the card names, its two lines, and 1 when the
+# The number of the object that the bar names, its two lines, and 1 when the
 # cross stays for it.
 proc aim::Choose {list} {
     variable dangers
