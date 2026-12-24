@@ -7,8 +7,16 @@ set -e
 here=$(cd "$(dirname "$0")" && pwd)
 app=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
 home=$(mktemp -d)
-trap 'kill $first 2>/dev/null; rm -rf "$home"' EXIT
-export HOME="$home" XDG_CONFIG_HOME="$home/config" XDG_DATA_HOME="$home/data" ZTK_HEADLESS=1
+trap 'kill $first $xvfb 2>/dev/null; rm -rf "$home"' EXIT
+export HOME="$home" XDG_CONFIG_HOME="$home/config" XDG_DATA_HOME="$home/data"
+# With ZTK_HEADLESS=1 the timers of ztk run at once, also the one that hangs up
+# on a silent program after 5 s. So this one needs a display.
+if [ "$(uname)" = Linux ] && [ -z "$DISPLAY$WAYLAND_DISPLAY" ]; then
+    Xvfb -displayfd 3 -screen 0 1400x1000x24 3> "$home/display" 2>/dev/null & xvfb=$!
+    for i in $(seq 50); do [ -s "$home/display" ] && break; sleep 0.1; done
+    [ -s "$home/display" ] || { echo "single: SKIP, no display and no Xvfb"; exit 77; }
+    export DISPLAY=":$(cat "$home/display")"
+fi
 door="$home/config/lookout-marine/window"
 chart="$home/a [chart] {ä.pmtiles"
 cp "$2" "$chart"
@@ -39,8 +47,8 @@ for i in $(seq 100); do [ "$(cat "$door")" != "$old" ] && break; sleep 0.1; done
 timeout 20 "$app" > "$home/more" 2>&1 || fail "the second start did not end"
 grep -q "charts opened" "$home/more" && fail "the second start opened a window"
 kill -0 $first || fail "the first window closed"
-# With no screen the app ends when nothing is left to wait for. So the sign of
-# a window is that the core opened, and a start that ends early opens no core.
-LOOKOUT_MULTI=1 timeout 10 "$app" > "$home/more" 2>&1 || true
+# The sign of a window is that the core opened: a start that ends early opens no
+# core.
+LOOKOUT_MULTI=1 timeout 5 "$app" > "$home/more" 2>&1 || true
 grep -q "charts opened" "$home/more" || fail "LOOKOUT_MULTI opened no window"
 echo "single: passed"

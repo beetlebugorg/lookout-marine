@@ -37,7 +37,7 @@ lassign [gets $f] port word
 close $f
 # In a proc, as a vwait in a loop of a script does not wait before ztk 1.0.0-beta.29.
 proc strangers {port} {
-    global end said
+    global end said c
     foreach line [list "" "GET / HTTP/1.1" "wrong [binary encode base64 /etc/passwd]" "\{ \{" "secret"] {
         set c [socket 127.0.0.1 $port]
         fconfigure $c -blocking 0 -buffering line
