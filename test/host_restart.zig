@@ -223,6 +223,10 @@ fn isDown(p: *broker.Plugin) bool {
     return !p.enabled;
 }
 
+fn isRestarting(p: *broker.Plugin) bool {
+    return !p.enabled and std.mem.indexOf(u8, p.status(), "restarting (attempt 1 of 3)") != null;
+}
+
 fn isUp(p: *broker.Plugin) bool {
     return p.enabled;
 }
@@ -420,7 +424,9 @@ test "a trapped plugin comes back after a second, with its settings and connecti
 
     const pushed = broker.monoMs();
     rig.br.push(trap.index, broker.Kind.timer, trap_timer_id, "");
-    _ = try waitFor(patience_ms, trap, isDown);
+    // The host marks the plugin down first and says why after that. The status
+    // is the last of it.
+    _ = try waitFor(patience_ms, trap, isRestarting);
 
     // Down, and everything it drew went with it — the existing fault path, not
     // a second one.
@@ -442,7 +448,12 @@ test "a trapped plugin comes back after a second, with its settings and connecti
     while (broker.monoMs() - pushed < 600) broker.sleepMs(5);
     try std.testing.expect(!trap.enabled);
 
-    _ = try waitFor(patience_ms, trap, isUp);
+    _ = try waitFor(patience_ms, rig.sink, struct {
+        fn f(s: *LogSink) bool {
+            return s.has("restarted (attempt 1 of 3)");
+        }
+    }.f);
+    try std.testing.expect(trap.enabled);
     // It waited the first second of the schedule. Only the LOWER bound is a
     // wall-clock assertion: load can only make a restart later, never earlier,
     // so an upper bound here would be measuring this machine rather than the

@@ -3041,6 +3041,8 @@ test "dropping a plugin closes its UDP ports and its files" {
     try t.expect(b.openUdp(0, 0) > 0);
     const handle = try b.grantFile(0, src, false);
     b.dropPlugin(0, 0);
+    // The I/O thread closes the ports, and this test has none.
+    b.reapClosing();
 
     b.mu.lock();
     const udps = b.udps.items.len;
