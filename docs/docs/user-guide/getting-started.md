@@ -66,8 +66,11 @@ Type the draft of your boat, and choose how much water must be left under the ke
 ![The page Your boat, with the depths for a draft of 1.8 meters](../img/your-boat.webp)
 
 The picture shows at once what your chart will color as danger, shallow, safe, and deep.
-A chart has no tide and no waves in its depths, and a survey can be old. Leave room for
-that.
+
+:::warning The water can be lower than the chart says
+The depths of a chart are for low water. A tide or the wind can take the water lower
+still. Waves take more, and a survey can be old. Leave room for that.
+:::
 
 You can change this later. It is on the page
 [Depths](mariner-settings.md#setting-the-safety-line-and-the-colors-of-the-water) in the
@@ -87,7 +90,8 @@ fetches only the charts that are old.
 
 ### Getting charts of other countries
 
-Lookout reads charts in the format S-57 that are not encrypted. Most chart offices
+Lookout reads charts in the format S-57, and in the newer S-101, that are not
+encrypted. Most chart offices
 sell their charts, and most encrypt them with S-63. Lookout cannot read those yet.
 
 ## Opening your charts

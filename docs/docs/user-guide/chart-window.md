@@ -16,7 +16,8 @@ the buttons. Everything else on the chart is small and stays at the edges.
 - **Boat.** The position of your boat. Press it to copy it.
 - **Speed** over ground, in knots.
 - **Course** over ground, in degrees true.
-- **Depth**, as your depth sounder sends it.
+- **Depth**, as your depth sounder sends it. Most send the water under the sensor, so
+  your keel is nearer to the ground.
 
 A number that your boat sent some time ago shows a clock and its age. After two
 minutes it becomes a dash.

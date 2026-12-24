@@ -21,7 +21,9 @@ the chart at once, and Lookout keeps it. There is no button to save.
   many marks and dangers are not on it.
 - **Standard** is right for most trips. It adds buoys, beacons, lights, and
   restricted areas.
-- **All** has everything that the chart knows, such as the seabed and the cables.
+- **All** adds the depth numbers and the depth lines, and all else that the chart
+  knows, such as the seabed and the cables. In **Standard** most depth numbers do not
+  show, although the chart has them.
 
 **Simple symbols.** Shapes that are easy to see from far away, in place of those
 of a paper chart.
@@ -66,8 +68,9 @@ numbers, and not the colors.
 **Depth numbers.** With **All**, always, or never.
 
 :::warning Colors are no depth sounder
-The colors come from the survey of the chart, and know no tide. Lookout does not
-warn you of shallow water ahead.
+The colors come from the survey of the chart, for low water. A tide or the wind can
+take the water lower still, and a survey can be old. Lookout does not warn you of
+shallow water ahead.
 :::
 
 ## Choosing the text
@@ -113,7 +116,9 @@ wants to do. Install only what you trust.
 ![The page Advanced](../img/settings-advanced.webp)
 
 **Zoomed in too far.** Lines over a chart that is shown much larger than its
-survey. What lies under them is larger, not more accurate.
+survey. What lies under them is larger, not more accurate. The lines come only when a
+more detailed chart is near. With one chart alone there are none, and the words
+**Zoomed in ×1.4 past the survey** beside the scale tell you.
 
 **Dangers in shallow water.** Shows the danger sign also in water that is not safe
 already.
