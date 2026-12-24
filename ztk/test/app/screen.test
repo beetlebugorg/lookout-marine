@@ -1669,7 +1669,7 @@ test library.add-4 {files whose work begins and ends between two looks of the ap
     set ::core::calls {}
     # A and the text are done, and nobody saw it.
     set ::core::charts {/c/A.pmtiles}
-    set ::core::sets {{path /d/A.000 name A.000 on 1 read 1 charts 1 pictures 0 unprepared 0 refused 0 noaa 0 size 5 bands {}}}
+    set ::core::sets {{path /d/A.000 name A.000 on 1 read 1 charts 1 pictures 0 unprepared 0 refused 0 outdated 0 noaa 0 size 5 bands {}}}
     dict set ::core::progress path /d/B.000
     core::tell Library Library
     set out [list [core::calls {chart open *}] [.note.text cget -text] $::ready::asked]
