@@ -57,6 +57,9 @@ proc different {a b} {
 set chart [lindex $argv 0]
 close [file tempfile copy .pmtiles]
 file copy -force $chart $copy
+# The edges of lines round by the place that the chart had before. So one picture
+# goes first and does not count, and the two others begin at the same place.
+picture [list $chart]
 set alone [picture [list $chart]]
 set both [picture [list $chart $copy]]
 file delete $copy
