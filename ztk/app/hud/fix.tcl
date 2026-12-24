@@ -4,7 +4,8 @@
 #
 #   hud::fix W                     makes the frame W with .name, .who, .value, and
 #                                  .far, the way from the boat to the cross
-#   hud::fixform "line"|"column"   one line, or two below the word
+#   hud::fixform FORM              "line", "column" (two lines below the word), or
+#                                  "stack" (a line, and .far below it)
 #   hud::lost                      "No position for 40 s", or "" when it is not lost
 #
 # With a position, a press copies it. When the source is silent, the time since
@@ -57,7 +58,7 @@ proc hud::fixform {form} {
         grid forget $fix.name $fix.room
         grid $fix.who -row 1 -column 0 -padx {9 0}
         grid $fix.value -row 1 -column 1 -sticky w
-        grid $fix.far -row 1 -column 2
+        if {$form eq "stack"} { grid $fix.far -row 2 -column 1 -sticky w -padx 6 } else { grid $fix.far -row 1 -column 2 -sticky "" -padx 0 }
     }
     app::class $fix.value [expr {$form eq "column" ? "add" : "remove"}] column
     Fix
@@ -124,6 +125,8 @@ proc hud::Fix {} {
     if {$::hud::arranged ne "" && $state eq "live"} { set do screen::turn }
     foreach w {name who} { Set $fix.$w -text $who }
     Set $fix.far -text $far
+    # With nothing to say below it, the position is in the middle of the bar.
+    if {$shape eq "stack"} { if {$far eq ""} { grid remove $fix.far } else { grid $fix.far } }
     # Two spaces, so that nobody reads the two numbers as one.
     set text [string map [expr {$shape eq "column" ? {"N " "N\n" "S " "S\n" " for" "\nfor" " a p" " a\np"} : {"N " "N  " "S " "S  "}}] $text]
     Set $b -text $text

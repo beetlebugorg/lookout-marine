@@ -177,6 +177,49 @@ test hud.small-3 {an old number says its age in the line, and no button moves} -
     list [number depth] [.bar.numbers.depth.unit cget -text] [cut .bar.numbers.depth.unit] [winfo ismapped .bar.numbers.depth.dash] [expr {$was eq [box .bar.turn]}] [wrong]
 } -result {38.1 {45 s} 0 1 1 {}}
 
+test hud.small-5 {each number of the line is whole at each width, with its unit, and in one line from 711 points} -body {
+    set out {}
+    set lines {}
+    screen_on phone
+    foreach width {320 360 480 600 620 640 700 710 711 720 799} {
+        wm geometry . ${width}x640
+        foreach depth {4.2 38.1 188.8} {
+            core::boat {value 8.9 age 0.4 state live} {value 1.571 age 0.4 state live} [list value $depth age 0.4 state live]
+            core::tell Boat
+            at_rest
+            foreach x {speed course depth} {
+                set f .bar.numbers.$x
+                foreach p {value unit} { if {[winfo x $f.$p] + [winfo reqwidth $f.$p] > [winfo width $f]} { lappend out $width $depth $x $p } }
+            }
+        }
+        lappend lines $width [expr {[winfo x .bar.numbers.speed] >= [winfo width .bar.numbers.fix]}]
+        if {[number depth] ne "189"} { lappend out $width [number depth] }
+    }
+    list $out $lines
+} -result {{} {320 0 360 0 480 0 600 0 620 0 640 0 700 0 710 0 711 1 720 1 799 1}}
+
+test hud.small-6 {a phone on its side has one line, with the distance below the position} -body {
+    set out {}
+    foreach size {636x360 667x375 710x400} {
+        screen_on phone follow off fix {state live lon -76.4596 lat 38.9671}
+        wm geometry . $size
+        core::boat {value 12.7 age 0.4 state live} {value 1.571 age 0.4 state live} {value 38.1 age 0.4 state live}
+        core::tell Boat
+        at_rest
+        set f .bar.numbers.fix
+        lappend out [expr {abs([winfo rooty $f.value] + [winfo height $f.value] / 2 - [winfo rooty .bar] - [winfo height .bar] / 2) <= 2}]
+        event generate .chart <<ChartMoved>> -data touch
+        drive::Settle
+        set cut {}
+        foreach w [list $f.value $f.far .bar.numbers.speed.unit .bar.numbers.depth.unit] {
+            set in [winfo parent $w]
+            if {[winfo x $w] + [winfo reqwidth $w] > [winfo width $in] || [winfo y $w] + [winfo reqheight $w] > [winfo height $in]} { lappend cut $w }
+        }
+        lappend out [expr {[winfo y $f.far] >= [winfo y $f.value] + 20}] [expr {[winfo x .bar.numbers.speed] >= [winfo x $f] + [winfo reqwidth $f]}] [expr {[winfo height .bar] <= 60}] $cut [wrong]
+    }
+    set out
+} -result {1 1 1 1 {} {} 1 1 1 1 {} {} 1 1 1 1 {} {}}
+
 test hud.small-2 {the line changes when the boat sends its first data} -body {
     screen_on phone fix {state none}
     core::boat {state none} {state none} {state none}
