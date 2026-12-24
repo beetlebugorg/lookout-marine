@@ -9,6 +9,9 @@
 namespace eval ready {
     variable changed ""
     variable busy 0
+    # What a person asked for last, until it is on the chart. A chart that is
+    # ready already is done at once, and nobody sees the work on it.
+    variable asked ""
     variable opening 0
     # The charts before the work
     variable had {}
@@ -19,13 +22,18 @@ namespace eval ready {
 proc ready::watch {command} {
     variable changed $command
     variable busy 0
+    variable asked ""
     variable opening 0
     app::on . <<LookoutLibrary>> ready::Read
     Read
 }
 
 proc ready::prepare {path} {
-    ::lookout::library prepare $path
+    variable asked $path
+    variable busy
+    variable had
+    if {!$busy} { set had [::lookout::library charts] }
+    ::lookout::library prepare $asked
 }
 
 # The core reads the sets first. Until then there is only the map of the world.
@@ -39,6 +47,7 @@ proc ready::Read {} {
     variable busy
     variable opening
     variable had
+    variable asked
     set p [::lookout::library progress]
     set state [dict get $p state]
     if {$state in {reading working}} {
@@ -48,8 +57,9 @@ proc ready::Read {} {
         page::refresh
         return
     }
-    if {$busy} {
+    if {$busy || ($asked ne "" && $state ne "idle" && [dict get $p path] eq $asked)} {
         set busy 0
+        if {[dict get $p path] eq $asked} { set asked "" }
         destroy .ready
         {*}$::ready::changed
         # A stop keeps the charts that are ready.
@@ -61,9 +71,10 @@ proc ready::Read {} {
         if {$state eq "done" || ($state eq "stopped" && [dict get $p done] > 0)} {
             set new {}
             set name [file rootname [file tail [dict get $p path]]]
-            foreach c [::lookout::library charts] { if {$c ni $had} { lappend new $c } }
-            # A cell that was ready before comes into view again.
-            if {$new eq ""} { foreach c [::lookout::library charts] { if {[file rootname [file tail $c]] eq $name} { lappend new $c } } }
+            # One cell has its name. At the start the other charts can be new
+            # to the app too, and a cell that was ready before is not new.
+            foreach c [::lookout::library charts] { if {[string equal -nocase [file rootname [file tail $c]] $name]} { lappend new $c } }
+            if {$new eq ""} { foreach c [::lookout::library charts] { if {$c ni $had} { lappend new $c } } }
             All $new
             page::refresh
             return

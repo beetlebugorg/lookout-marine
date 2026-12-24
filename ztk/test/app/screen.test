@@ -985,6 +985,25 @@ test library.list-2 {a bar shows how many charts are for each scale} -body {
     lappend out [expr {"General 2, Coastal 10, Harbor 30" in [text_of]}]
 } -match glob -result {2 1 p1 [45] p2 2[34] p4 7[01] 1}
 
+test library.ready-9 {a chart that is ready already comes into view, and not all the others} -body {
+    screen_on phone charts {/c/A.pmtiles /c/US5MD1MC.pmtiles /c/Z.pmtiles}
+    chart::open {/d/US5MD1MC.000}
+    set ::core::progress {state done path /d/US5MD1MC.000 done 0 total 0 chart {} reason {}}
+    core::tell Library Library
+    core::calls {chart open *}
+} -result {{chart open /c/US5MD1MC.pmtiles}}
+
+test library.ready-10 {the charts of before that the app reads during the work are not new} -body {
+    screen_on phone
+    chart::open {/d/US5MD1MC.000}
+    set ::core::progress {state working path /d/US5MD1MC.000 done 0 total 1 chart {} reason {}}
+    core::tell Library
+    set ::core::charts {/c/A.pmtiles /c/US5MD1MC.pmtiles /c/Z.pmtiles}
+    dict set ::core::progress state done
+    core::tell Library
+    core::calls {chart open *}
+} -result {{chart open /c/US5MD1MC.pmtiles}}
+
 test library.drop-1 {a drop on the window goes the way of the dialog} -body {
     screen_on computer
     event generate . <<DropEnter>>

@@ -13,7 +13,7 @@ close $f
 
 window::size
 screen::open
-if {[info exists argv] && $argv ne ""} { chart::open $argv } else {
+if {[info exists argv] && $argv ne ""} { chart::open [lmap f $argv { file normalize $f }] } else {
     ready::open
     start::show
 }
