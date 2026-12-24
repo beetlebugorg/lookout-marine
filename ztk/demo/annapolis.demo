@@ -4,8 +4,6 @@
 #
 # The way goes in by the marks: Light 4 to starboard, 5 to port, 6 to starboard,
 # between 7 and 8, between 9 and the junction buoy SC, and south to the anchorage.
-try "Show my charts"
-try "Close the report"
 way 38.9620 -76.4540  38.9676 -76.4590  38.9717 -76.4611  38.9746 -76.4638  38.9768 -76.4644  38.9780 -76.4657  38.9791 -76.4668  38.9786 -76.4692  38.9768 -76.4708  38.9752 -76.4722
 boat 850 6
 start 38.9660 -76.4570 13.6

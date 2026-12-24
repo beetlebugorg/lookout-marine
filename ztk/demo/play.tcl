@@ -201,7 +201,16 @@ proc demo::do-start {lat lon zoom} {
         Later 50
     }
     Whole
+    Clear
     Cover 0
+}
+
+# Only the chart is there: the first window of the app, a page, and a report close.
+proc demo::Clear {} {
+    if {[winfo exists .start]} { start::close }
+    if {[winfo exists .page]} { page::close }
+    if {[pick::shown]} { pick::close }
+    Later 100
 }
 
 # Waits until the picture of the chart is whole, and at most 20 seconds.
@@ -402,6 +411,13 @@ proc demo::Aim {lat lon} {
 # With a mouse: the right button, and the first line of the menu.
 proc demo::Menu {x y} {
     Bring $x $y
+    if {[tk windowingsystem] eq "aqua"} {
+        # The menu is one of the system there, and no part of this window. So the
+        # report opens as its line "What is here?" does it.
+        Wait 400
+        pick::ask [expr {$x - [winfo rootx .chart] + [winfo rootx .]}] [expr {$y - [winfo rooty .chart] + [winfo rooty .]}]
+        return
+    }
     Mouse press $x $y 3
     Wait 90
     Mouse release $x $y 3
@@ -602,6 +618,7 @@ proc demo::play {} {
     variable playing 1
     variable steps
     variable again
+    variable down
     # The first view of a chart moves for some seconds.
     set was ""
     set same 0
@@ -613,16 +630,22 @@ proc demo::play {} {
     }
     variable mine [::lookout::mariner get]
     while 1 {
+        set fault ""
         foreach step $steps {
             variable line
             set args [lassign $step line only word]
             if {$only ne "" && ![Is $only]} continue
             if {[catch { do-$word {*}$args } fault]} {
                 puts stderr "demo, line $line: $fault"
-                Later 0
-                after 0 demo::Stop
-                yield
+                break
             }
+            set fault ""
+        }
+        # A demo that stands still tells nobody why.
+        if {$fault ne ""} {
+            foreach id [dict keys $down] { Touch up $id {*}[dict get $down $id] }
+            Cover 1 [expr {$again ? "The demo stopped, and begins again" : "The demo stopped"}]
+            Wait 4000
         }
         if {!$again} break
         Cover 1
