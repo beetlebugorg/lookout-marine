@@ -56,8 +56,8 @@ start
 
 set p [whereis 200 600]
 event generate .chart <MouseWheel> -x 200 -y 600 -delta 480
+until "the wheel zooms" {abs([view 2] - 14) < 0.02}
 rest
-check "the wheel zooms" [expr {abs([view 2] - 14) < 0.02}]
 stays "the wheel zooms at the pointer" $p 200 600
 
 start
@@ -71,8 +71,7 @@ touch down 0 200 400
 foreach x {230 270 320 380} { touch move 0 $x 400; spin 12 }
 touch up 0 380 400
 set lift [view 0]
-spin 100
-check "the chart glides after the lift" [expr {[view 0] < $lift}]
+until "the chart glides after the lift" {[view 0] < $lift}
 rest
 set still [lookout::chart view]
 check "the glide ends" [expr {$still eq [lookout::chart view]}]
@@ -82,8 +81,8 @@ foreach x {260 330 420 520} { touch move 0 $x 400; spin 12 }
 touch up 0 520 400
 spin 60
 set before [view 0]
-spin 60
-check "it glides again" [expr {[view 0] < $before}]
+# A slow machine takes longer than this for one picture.
+until "it glides again" {[view 0] < $before}
 touch down 0 600 500
 spin 60
 set held [lookout::chart view]
@@ -142,9 +141,9 @@ check "a step of the zoom is a whole one" [expr {abs([view 2] - 14) < 0.001}]
 stays "about its place" $p 250 250
 set view [lookout::chart view]
 lookout::chart go -76.2 38.9 -ease 0
-lookout::chart place 0 0 -command list
-spin 100
-check "with -ease 0 it jumps" [expr {[view 0] == -76.2}]
+# There is no view between the old one and the new one.
+until "with -ease 0 it jumps" {[lookout::chart view] ne $view}
+check "to its place at once" [expr {[view 0] == -76.2}]
 lookout::chart go -76.48 38.97 -ease 0
 rest
 lookout::chart go -76.47 38.97
