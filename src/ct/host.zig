@@ -1002,9 +1002,9 @@ pub const Host = struct {
     ///
     /// The upload is skipped while the generation is unchanged, so calling
     /// this every frame costs one compare.
-    pub fn setOverlay(self: *Host, verts: []const ct.scene.OverlayVertex, generation: u64, u: Uniforms) !void {
+    pub fn setOverlay(self: *Host, o: ct.scene.Overlay, u: Uniforms) !void {
         const g = if (self.g) |*g| g else return;
-        try g.setOverlay(verts, generation, u);
+        try g.setOverlay(o, u);
     }
 
     pub fn clearOverlay(self: *Host) void {

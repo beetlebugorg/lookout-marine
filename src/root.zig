@@ -1685,7 +1685,12 @@ pub const Lookout = struct {
         // would draw the mariner's marks as noise rather than fail.
         comptime std.debug.assert(@sizeOf(ov.Vertex) == @sizeOf(ctscene.OverlayVertex));
         const verts: []const ctscene.OverlayVertex = @ptrCast(frame.verts);
-        self.ct.setOverlay(verts, frame.generation, u) catch |e| {
+        self.ct.setOverlay(.{
+            .generation = frame.generation,
+            .triangles = verts,
+            .letters = frame.letters,
+            .letter_paint = frame.letter_paint,
+        }, u) catch |e| {
             std.debug.print("overlay upload failed: {s}\n", .{@errorName(e)});
         };
     }
@@ -4630,6 +4635,57 @@ test "a marker posts a canvas the overlay store draws" {
 
     // A name with a quote in it is escaped, not a broken batch.
     try t.expect(std.mem.indexOf(u8, json.items, "\\\"rock\\\"") != null);
+}
+
+test "the name of a marker shows on the chart, and is twice as wide on a sharp screen" {
+    const t = std.testing;
+    var tmp = t.tmpDir(.{});
+    defer tmp.cleanup();
+    const home = try std.fmt.allocPrint(t.allocator, ".zig-cache/tmp/{s}", .{tmp.sub_path});
+    defer t.allocator.free(home);
+    marks.test_support_dir = home;
+    defer marks.test_support_dir = null;
+    cachedir.setRoot(home);
+
+    var width: [2]usize = .{ 0, 0 };
+    for (&width, [_]u32{ 1, 2 }) |*w, density| {
+        const l = Lookout.openCharts(std.heap.c_allocator, &.{}, .{ .width = 300 * density, .height = 100 * density }) catch |e| switch (e) {
+            error.SurfaceFailed => return error.SkipZigTest,
+            else => return e,
+        };
+        defer l.close();
+        l.setPixelDensity(@floatFromInt(density));
+        l.host_pt_w = 300;
+        l.host_pt_h = 100;
+        l.ct.m.setViewport(300, 100);
+        l.setView(.{ .lon = -76.4767, .lat = 38.9763, .zoom = 15 });
+        const px = try t.allocator.alloc(u8, 300 * 100 * 4 * density * density);
+        defer t.allocator.free(px);
+        try l.snapshotNow(px);
+        try t.expectEqual(@as(usize, 0), letterColumns(px, 300 * density));
+        const id = l.markerAdd(-76.4767, 38.9763);
+        defer _ = l.markerRemove(id); // the next handle reads the same store
+        try t.expect(l.markerRename(id, "HHHH"));
+        try l.snapshotNow(px);
+        w.* = letterColumns(px, 300 * density);
+    }
+    try t.expect(width[0] > 20 and width[0] < 60);
+    try t.expectApproxEqAbs(@as(f64, 2), @as(f64, @floatFromInt(width[1])) / @as(f64, @floatFromInt(width[0])), 0.1);
+}
+
+/// From the first to the last column with the magenta of a marker, right of
+/// the ring of a marker in the middle.
+fn letterColumns(px: []const u8, w: usize) usize {
+    var first: usize = w;
+    var last: usize = 0;
+    const from = w / 2 + 10 * w / 300;
+    for (0..px.len / 4) |i| {
+        const p = px[i * 4 ..][0..4];
+        if (i % w < from or @as(i32, p[0]) - p[1] < 60) continue;
+        first = @min(first, i % w);
+        last = @max(last, i % w);
+    }
+    return if (last < first) 0 else last + 1 - first;
 }
 
 // The night palette rule the overlay's own tokens keep: a mark must not undo a
