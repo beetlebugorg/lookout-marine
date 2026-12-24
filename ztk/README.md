@@ -141,7 +141,8 @@ With no charts, `open {}` shows the coastline of the world. So a chart handle is
 | `info NAME` gives `type`, `value`, `default`, and `values` or `min max step` | S | `lookout_mariner_defaults` |
 | `languages` | S | `lookout_chart_languages` |
 | `color TOKEN ?SCHEME?` as `#rrggbb`, for the scheme of now or another one | S | `lookout_s52_color` |
-| `depthplan DRAFT CLEARANCE UNIT` | S | `lookout_depth_plan` `lookout_depth_preview` |
+| `boat ?DRAFT CLEARANCE?` keeps the draft and the water under the keel, in meters. Nothing when nobody said it | S | |
+| `depthplan DRAFT CLEARANCE UNIT` gives the depths for a boat in whole `meters` or `feet`, and the picture of the ground | S | `lookout_depth_plan` `lookout_depth_preview` |
 
 | Page | Names | `type` |
 |---|---|---|
@@ -161,7 +162,7 @@ With no charts, `open {}` shows the coastline of the world. So a chart handle is
 - **`text-size` and `sounding-size` do nothing on the chart yet.** The core saves them, but the style that draws the chart does not read them. It is the same in the old app.
 - `test/core/mariner.sh` proves the others with the picture of a real chart and a second start.
 
-**State:** `depthplan` does not exist yet.
+- `depthplan` is a dict. In meters: `draft`, `clearance`, `rounded`, `safety-depth`, `shallow-contour`, `safety-contour`, `deep-contour`, `clearances` with the four to choose from, and `max` for the draft. For the picture, in parts of its size: `lines` has the 49 heights of the shore, the safety depth, the safety line, and the deep water, and `spots` has each number as `{X Y DEPTH BOLD}`. It changes no setting. A draft of 0 gives a small boat to start with. `app/setup/depths.tcl` is the page.
 
 The pages are `app/settings/chart.tcl` (Display, Depths, Text) and `app/settings/advanced.tcl`. They have no row for `text-size` and `sounding-size`, because those do nothing.
 
@@ -183,7 +184,7 @@ There are no commands that toggle. A toggle reads the value and sets the other o
 
 **State:** `scan` does not exist yet. A file that another app opens needs no command: `<<OpenFile>>` of ztk goes the way of a dropped file, and `.lkplug` is a plugin. `remove` leaves the prepared charts on the disk.
 
-- `progress` is a dict: `state`, `path`, `done`, `total`, `chart`, and `reason`. The states of the work are `idle`, `reading`, `working`, and at the end `done`, `stopped`, or `failed`. `reason` has the text for the person. `left` has the seconds that are left, when the app can say it.
+- `progress` is a dict: `state`, `path`, `done`, `total`, `chart`, and `reason`. The states of the work are `idle`, `reading`, `working`, and at the end `done`, `stopped`, or `failed`. `reason` has the text for the person. `left` has the seconds that are left, when the app can say it. `bands` has each scale with work, as `{NAME {done N total N} ...}`: the core goes from the wide charts to the close ones, so the count fills them in that order.
 - More than one `prepare` goes in a row, and `path` says which one is at work. `stop` ends all of them. Charts that are ready stay.
 - A set is a dict: `path`, `name`, `on`, `read`, `charts`, `pictures`, `unprepared`, `refused`, `noaa`, `size`, and `bands`. `noaa` is 1 for the set that the app loaded from NOAA. While `read` is 0, the core still reads the set, and its numbers are old or 0.
 - `<<LookoutLibrary>>` says that one of the three changed. The app does not open the charts by itself: at `done` the screen calls `chart open [lookout::library charts]`.
@@ -223,7 +224,7 @@ There are no commands that toggle. A toggle reads the value and sets the other o
 | `update` gets the new editions, `check never\|start\|daily` says when to look for them, `stop` ends the work | A | `lookout_noaa_update` `lookout_noaa_set_update_check` `lookout_noaa_update_due` `lookout_noaa_cancel` |
 | `loader CMD` and `give ID BYTES STATUS DONE` are the network | A | `lookout_noaa_set_http_provider` `lookout_noaa_http_respond_chunk` |
 
-- `state` has the list of NOAA in `catalog`, `reading`, and `problem`. The last order is in `work`: `none`, `running`, `done`, `empty`, `stopped`, `failed`, or `refused`, with a `reason`. While it runs, `loading`, `done`, `total`, `failed`, `bytes`, and `size` count the download, and `preparing`, `prepared`, and `toprepare` count the charts that the core makes.
+- `state` has the list of NOAA in `catalog`, `reading`, and `problem`. The last order is in `work`: `none`, `running`, `done`, `empty`, `stopped`, `failed`, or `refused`, with a `reason`. While it runs, `loading`, `done`, `total`, `failed`, `bytes`, and `size` count the download, and `preparing`, `prepared`, and `toprepare` count the charts that the core makes. `bands` has the same count for each scale, as in `library progress`.
 - `waters` in `state` has `charts`, `here`, and `chosen` for each id. A water is chosen when a person asked for it and all of its charts are here.
 - The core opens no connection. It calls the loader with `ok {get ID URL}` and `ok {cancel ID}`. `app/net.tcl` loads the file with the `http` package of ztcl, on a thread of its own, because a secure connection blocks while it starts. `src/main.zig` names the hosts that it can reach.
 - The files go into `~/.local/share/lookout-marine/downloads/NOAA` on Linux, as in the old app, so the charts that the old app loaded are there.
@@ -285,7 +286,7 @@ The search on the network has no command of its own. `app/boat/nearby.tcl` asks 
 - `value PATH ...` gives a list with one dict for each path: `value V age SECONDS state live`, or `state none`. A lost number keeps its old value: show it as old. The first ask of a path says `none`, and `<<LookoutBoat>>` comes when it is there. Up to 32 paths.
 - The paths of the first screen: `navigation.speedOverGround` in m/s, `navigation.courseOverGroundTrue` in degrees, `environment.depth.belowTransducer` in metres.
 
-**`lookout::setup`**, the first start: `state`, `act ACTION ?ARGUMENT?`. Core: `lookout_setup_new` `lookout_setup_note` `lookout_setup_act` `lookout_setup_read`.
+**`lookout::setup`**, the first start: `done ?BOOL?` is state, and 1 after a person went through it one time. The next start has it again, so the app asks one time only. The flow of the core (`lookout_setup_*`) asks at each start with no chart, so the app does not use it. The steps are in `app/start.tcl` and `app/setup/`. Core: `lookout_store_flag` `lookout_store_set_flag`.
 
 **`lookout::format`** and **`lookout::parse`**, text for a person and back: `position LON LAT ?-short BOOL?`, `scale`, `depth`, `count`, `bytes`, `duration`, `band`. Core: `lookout_fmt_position` `lookout_fmt_position_compact` `lookout_fmt_scale` `lookout_fmt_depth` `lookout_fmt_count` `lookout_fmt_bytes` `lookout_fmt_duration` `lookout_band_name` `lookout_parse_position` `lookout_parse_scale`. `lookout::parse` has `position TEXT` (gives `LON LAT`) and `scale TEXT`, and gives nothing for a wrong text.
 

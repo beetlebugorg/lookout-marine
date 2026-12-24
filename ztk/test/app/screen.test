@@ -1405,7 +1405,7 @@ test chart.open-view-3 {the charts of this device open at the start, when the co
     core::tell Library
     core::tell Library
     lappend out [core::calls {chart open *}] [.start.look cget -text] [.start.early cget -text]
-} -result {1 {{chart open {}} {chart open /d/a.pmtiles}} {Show my charts} {Early build. Not for navigation.}}
+} -result {1 {{chart open {}} {chart open /d/a.pmtiles}} {Show my charts} {Not for navigation}}
 
 test start.charts-1 {with charts on this device, the way to them is the first and the main button, and no button moves when the core has read them} -body {
     set out {}
@@ -1420,17 +1420,17 @@ test start.charts-1 {with charts on this device, the way to them is the first an
                 core::tell Library
             }
             update
-            set buttons [lmap w [pack slaves .start] { if {[winfo class $w] ne "Button"} continue; set w }]
+            set buttons [lmap w [pack slaves .start.ways] { if {[winfo class $w] ne "Button"} continue; set w }]
             lappend out [lmap w $buttons { list [winfo name $w] [expr {"main" in [ztk::class $w]}] }] [winfo name [tk_focusNext [lindex $buttons 0]]] [.start.look cget -text]
         }
     }
     join $out \n
 } -result {{noaa 1} {open 0} {online 0} {look 0}
 open
-Look around first
+Set up later
 {noaa 1} {open 0} {online 0} {look 0}
 open
-Look around first
+Set up later
 {look 1} {noaa 0} {open 0} {online 0}
 noaa
 Show my charts
@@ -1442,13 +1442,13 @@ noaa
 Show my charts
 {look 1} {noaa 0} {open 0} {online 0}
 noaa
-Look around first
+Set up later
 {noaa 1} {open 0} {online 0} {look 0}
 open
-Look around first
+Set up later
 {noaa 1} {open 0} {online 0} {look 0}
 open
-Look around first}
+Set up later}
 
 test chart.open-view-1 {the app starts at the last place, and a chart that a person opens comes into view} -body {
     set out {}
@@ -2116,6 +2116,147 @@ test settings.depth-preview-1 {the picture has the numbers and the colors of now
     drive::click "Safety line: more"
     lappend out [words $c] [lindex [ztk::accessible $c] [expr {[lsearch [ztk::accessible $c] -name] + 1}]]
 } -result {{{2 m} {3 m} {9 m} Deep Safe Shallow} {{2 m} {4 m} {9 m} Deep Safe Shallow} {Shallow water up to 2 m, the safety line at 4 m, deep water from 9 m}}
+
+# What the chart has of the four depths
+proc depths_of {} { lmap n {safety-depth shallow-contour safety-contour deep-contour} { format %.2f [settings::get $n] } }
+
+# The parts of the first page that are not whole in the window, or that lie on another
+proc hidden_on_start {} {
+    set boxes [lmap w [winfo children .start] {
+        if {[winfo class $w] eq "Frame"} continue
+        set x [winfo rootx $w]; set y [winfo rooty $w]
+        list $w $x $y [expr {$x + [winfo width $w]}] [expr {$y + [winfo height $w]}]
+    }]
+    set out {}
+    foreach a $boxes {
+        lassign $a w x0 y0 x1 y1
+        if {![winfo ismapped $w] || $x0 < [winfo rootx .] || $y0 < [winfo rooty .] || $x1 > [winfo rootx .] + [winfo width .] || $y1 > [winfo rooty .] + [winfo height .] || [winfo height $w] < [winfo reqheight $w]} { lappend out $w }
+        foreach b $boxes { lassign $b other a0 b0 a1 b1; if {$other ne $w && $x0 < $a1 && $a0 < $x1 && $y0 < $b1 && $b0 < $y1} { lappend out [list $w $other] } }
+    }
+    return $out
+}
+
+test setup.warning-1 {the first page says that this is a prototype and no certified system, whole at each size of the window} -body {
+    set out {}
+    foreach {width height} {320 480 320 568 390 844 568 320 667 375 844 390 800 480 1024 768 1280 800} {
+        screen_on phone
+        set ::start::version "Build of 2026-12-24, 3e0d5ec"
+        wm geometry . ${width}x$height
+        start::show
+        drive::Settle
+        lappend out {*}[hidden_on_start]
+    }
+    lappend out [.start.early cget -text] [.start.warning cget -text]
+} -cleanup { set ::start::version "" } -result {{Not for navigation} {Lookout is a prototype, and no certified navigation system. Always have official charts aboard.}}
+
+# The rows of the open page that have a word at their right
+proc rows_of {} {
+    set rows {}
+    foreach w [dict values $::page::rows] { if {[winfo exists $w.word]} { lappend rows [$w.name cget -text] [$w.word cget -text] } }
+    return $rows
+}
+
+test setup.depths-1 {the draft and the water under the keel give the depths, which show and are on the chart} -body {
+    screen_on phone
+    page::open Boat
+    drive::Settle
+    drive::fill "Draft in meters" 1.8
+    drive::click "0.6 m"
+    drive::Settle
+    list [rows_of] [depths_of] [::lookout::mariner boat] [drive::sees "Use these depths"] \
+        [dict get [ztk::accessible [dict get $::page::rows {own ground}].c] -name]
+} -result {{{Your boat needs} {3 m} {Safety line} {5 m} {Deep water} {10 m}} {3.00 3.00 5.00 10.00} {1.8 0.6} 0 {Your boat needs 3 m. The safety line is at 5 m, and deep water is from 10 m.}}
+
+test setup.depths-2 {a text that is no draft changes nothing, and says why} -body {
+    screen_on phone hull {1.8 0.6}
+    page::open Boat
+    set out {}
+    foreach text {{} . 0 -2 1x 1e3 0x9 nan 31 2,4} {
+        drive::fill "Draft in meters" $text
+        depths::Done
+        drive::Settle
+        set w [winfo parent [depths::Field]]
+        lappend out [lindex [::lookout::mariner boat] 0] [lindex [split [$w.text cget -text] ,] 0]
+    }
+    lsort -unique -stride 2 -index 1 $out
+} -result {1.8 {30 m is the most} 2.4 {From the waterline to the lowest point of the keel} 1.8 {Type a number}}
+
+test setup.depths-3 {the chart gets a typed draft at Enter, at the way out of the field, and with the page, and not before} -body {
+    set out {}
+    foreach how {{event generate [depths::Field] <Return>} {focus .} page::close {drive::click Feet} {drive::click "1 m"}} {
+        screen_on phone
+        page::open Boat
+        drive::fill "Draft in meters" 12
+        after 900 {set ::tick 1}; vwait ::tick
+        lappend out [::lookout::mariner boat]
+        eval $how
+        drive::until {[::lookout::mariner boat] ne ""}
+        lappend out [::lookout::mariner boat]
+    }
+    set out
+} -result {{} {12.0 0.6} {} {12.0 0.6} {} {12.0 0.6} {} {12.0 0.6} {} {12.0 1.0}}
+
+test setup.depths-7 {with no draft there is no boat: the field is empty, the page shows no depths, and nothing saves an example} -body {
+    screen_on phone
+    page::open Boat
+    drive::Settle
+    set out [list [[depths::Field] get] [rows_of] [drive::sees "Use these depths"] [drive::sees "With no number the safety line stays at 5 m."]]
+    drive::click "1 m"
+    drive::click Feet
+    drive::click Meters
+    depths::Use
+    focus -force [depths::Field]
+    focus .
+    page::close
+    drive::Settle
+    lappend out [::lookout::mariner boat] [depths_of]
+    # The water under the keel that a person chose first is there with the draft.
+    page::open Boat
+    drive::click "1 m"
+    drive::fill "Draft in meters" 1.8
+    depths::Done
+    drive::Settle
+    lappend out [::lookout::mariner boat]
+} -result {{} {} 0 1 {} {5.00 2.00 5.00 10.00} {1.8 1.0}}
+
+test setup.depths-8 {a number that is deleted slowly leaves the boat of before} -body {
+    screen_on phone hull {2.5 0.6}
+    page::open Boat
+    set out {}
+    foreach text {2.5 2. 2 {}} {
+        drive::fill "Draft in meters" $text
+        after 900 {set ::tick 1}; vwait ::tick
+        lappend out [::lookout::mariner boat]
+    }
+    focus .
+    page::close
+    drive::Settle
+    lappend out [::lookout::mariner boat]
+} -result {{2.5 0.6} {2.5 0.6} {2.5 0.6} {2.5 0.6} {2.5 0.6}}
+
+test setup.depths-4 {feet leave the boat as it is, and the depths are whole feet} -body {
+    screen_on computer hull {1.8 0.6} mariner {safety-depth 3.0 shallow-contour 3.0 safety-contour 5.0 deep-contour 10.0}
+    page::open Settings
+    page::go Depths
+    drive::Settle
+    set out [list [[drive::find "Your boat" -role button] cget -text]]
+    page::go Boat
+    drive::click Feet
+    lappend out [[depths::Field] get] [::lookout::mariner boat] [lmap n {safety-depth safety-contour deep-contour} { settings::Depth [settings::get $n] }]
+    drive::click Meters
+    lappend out [[depths::Field] get] [::lookout::mariner boat] [depths_of]
+} -result {{1.8 m} 5.91 {1.8 0.6} {{8 ft} {12 ft} {30 ft}} 1.8 {1.8 0.6} {3.00 3.00 5.00 10.00}}
+
+test setup.depths-5 {with depths that a person set by hand, only the button changes them} -body {
+    screen_on phone hull {1.8 0.6} mariner {safety-contour 8.0}
+    page::open Boat
+    drive::Settle
+    drive::click Feet
+    drive::click Meters
+    set out [depths_of]
+    drive::click "Use these depths"
+    lappend out {*}[depths_of]
+} -result {5.00 2.00 8.00 10.00 3.00 3.00 5.00 10.00}
 
 test settings.soundings-1 {the depth numbers follow the amount, or are always or never there} -body {
     screen_on computer

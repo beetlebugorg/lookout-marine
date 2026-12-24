@@ -126,6 +126,7 @@ proc settings::Depths {} {
     online::Note
     set four [expr {[get shades] == 4}]
     Water $four
+    page::to "Your boat" "The depths for its draft" [depths::Short] {page::go Boat}
     foreach {text sub name} {
         "Safety line" "Less is not safe" safety-contour
         "Shallow water" "Up to this depth" shallow-contour

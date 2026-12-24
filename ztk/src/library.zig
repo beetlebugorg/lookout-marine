@@ -41,6 +41,9 @@ pub const Library = struct {
     stopped: bool = false,
     began: i64 = 0,
     last: c.Progress = .{},
+    /// How many files of each band the work has. It goes from the wide charts to
+    /// the close ones.
+    bands: [6]u32 = @splat(0),
     shown: Shown = .{},
     /// The sets that a person removed, whose prepared charts still have to go.
     /// Owned.
@@ -245,6 +248,7 @@ pub const Library = struct {
         switch (l.phase) {
             .idle => {
                 l.last = .{};
+                l.bands = @splat(0);
                 l.fresh = l.api.add(s, path) != 0;
                 // The files can be other ones by now.
                 if (!l.fresh) _ = l.api.rescan(s, path);
@@ -349,6 +353,7 @@ pub const Library = struct {
             outs[used] = out;
             used += 1;
             counts[@intCast(@backingInt(i.work))] += 1;
+            if (i.band >= 1 and i.band <= l.bands.len) l.bands[@intCast(i.band - 1)] += 1;
         }
         if (used == 0) return error.Folder;
         l.bake = l.api.bake_start(path, ins.ptr, outs.ptr, counts[0], counts[1], counts[2], @intFromBool(archive)) orelse return error.Start;
@@ -416,7 +421,26 @@ pub const Library = struct {
             const per = @as(f64, @floatFromInt(l.clock() - l.began)) / 1000 / @as(f64, @floatFromInt(p.done));
             try f.append(a, .{ "left", .{ .int = @trunc(per * @as(f64, @floatFromInt(p.total - p.done))) } });
         }
+        // The count goes through the bands in their order.
+        var before: u32 = 0;
+        var ready = l.bands;
+        for (&ready) |*n| {
+            const all = n.*;
+            n.* = @min(p.done -| before, all);
+            before += all;
+        }
+        if (before > 0) try f.append(a, .{ "bands", try l.bandData(a, &ready, &l.bands) });
         l.progress.put(&arena, try a.dupe(Data, &.{.{ .dict = f.items }}));
+    }
+
+    /// `{NAME {done N total N} ...}`, with the bands that have a chart
+    pub fn bandData(l: *Library, a: Allocator, ready: *const [6]u32, all: *const [6]u32) Allocator.Error!Data {
+        var out: std.ArrayList(Data.Field) = .empty;
+        for (ready, all, 1..) |have, total, i| if (total > 0) try out.append(a, .{
+            try a.dupe(u8, std.mem.span(l.api.band_name(@intCast(i)) orelse "")),
+            .{ .dict = try a.dupe(Data.Field, &.{ .{ "done", .{ .int = have } }, .{ "total", .{ .int = total } } }) },
+        });
+        return .{ .dict = out.items };
     }
 
     fn publish(l: *Library) void {

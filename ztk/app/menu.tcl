@@ -75,11 +75,13 @@ proc menu::Chart {m} {
         set on($id) [commands::shows $id]
         $m add checkbutton -label [commands::text $id] -variable ::menu::on($id) {*}[Rest $id]
     }
+    $m add separator
     if {[hud::pictures] ne ""} {
-        $m add separator
         Items $m picture
         Alone $m
     }
+    Items $m pictures
+    if {[commands::can forget]} { Items $m forget }
 }
 
 # Where a picture is, it covers the chart.
