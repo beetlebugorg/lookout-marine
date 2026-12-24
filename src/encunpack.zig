@@ -66,12 +66,14 @@ pub fn unpack(alloc: std.mem.Allocator, zip_path: []const u8, dest: []const u8, 
         for (cells.items) |c| alloc.free(c);
         cells.deinit(alloc);
     }
-    for (cells.items, 0..) |c, i| {
+    for (cells.items) |c| {
         if (std.fs.path.dirname(c)) |up| try dir.createDirPath(io, up);
         // The old edition leaves by a rename too, so the cell is gone for one
-        // step and not for the length of a delete.
-        var old_buf: [32]u8 = undefined;
-        const old = std.fmt.bufPrint(&old_buf, "old-{d}", .{i}) catch unreachable;
+        // step and not for the length of a delete. clearLeftovers brings it
+        // back when the process ends in that step.
+        const old = try std.fs.path.join(alloc, &.{ old_dir, c });
+        defer alloc.free(old);
+        try stage.createDirPath(io, std.fs.path.dirname(old).?);
         dir.rename(c, stage, old, io) catch |e| switch (e) {
             error.FileNotFound => {},
             else => return e,
@@ -104,15 +106,59 @@ pub fn stageDir(alloc: std.mem.Allocator, dest: []const u8) ![]u8 {
     return std.fmt.allocPrint(alloc, "{s}.new", .{std.mem.trimEnd(u8, dest, "/\\")});
 }
 
+/// Where a staged archive keeps the editions it replaces. No exchange set has
+/// a directory of this name.
+const old_dir = "old edition";
+
+/// Put back each cell that left `dest` with no new edition in its place.
+fn bringBack(alloc: std.mem.Allocator, staged: []const u8, dest: []const u8) !void {
+    const io = std.Io.Threaded.global_single_threaded.io();
+    const cwd = std.Io.Dir.cwd();
+    var dir = try cwd.openDir(io, dest, .{});
+    defer dir.close(io);
+    var all = cwd.openDir(io, staged, .{ .iterate = true }) catch return;
+    defer all.close(io);
+    var cells: std.ArrayList([]u8) = .empty;
+    defer {
+        for (cells.items) |c| alloc.free(c);
+        cells.deinit(alloc);
+    }
+    var it = all.iterate();
+    while (try it.next(io)) |archive| {
+        const sub = try std.fs.path.join(alloc, &.{ archive.name, old_dir });
+        defer alloc.free(sub);
+        var old = all.openDir(io, sub, .{ .iterate = true }) catch continue;
+        defer old.close(io);
+        var w = try old.walk(alloc);
+        defer w.deinit();
+        while (try w.next(io)) |e| {
+            const cell = std.fs.path.dirname(e.path) orelse continue;
+            if (e.kind != .file or among(cells.items, cell)) continue;
+            const own = try alloc.dupe(u8, cell);
+            errdefer alloc.free(own);
+            try cells.append(alloc, own);
+        }
+        for (cells.items) |c| {
+            if (dir.access(io, c, .{})) |_| continue else |_| {}
+            if (std.fs.path.dirname(c)) |up| try dir.createDirPath(io, up);
+            old.rename(c, dir, c, io) catch {};
+        }
+        for (cells.items) |c| alloc.free(c);
+        cells.clearRetainingCapacity();
+    }
+}
+
 /// Delete what a process that ended in the middle of a download left at
-/// `dest`: the staged archives, and the transfers' part files. Call it with
-/// no download running.
+/// `dest`: the staged archives, and the transfers' part files. A cell whose new
+/// edition was not in place yet gets its old one back. Call it with no download
+/// running.
 pub fn clearLeftovers(alloc: std.mem.Allocator, dest: []const u8) void {
     const io = std.Io.Threaded.global_single_threaded.io();
     const cwd = std.Io.Dir.cwd();
     if (stageDir(alloc, dest)) |p| {
         defer alloc.free(p);
-        cwd.deleteTree(io, p) catch {};
+        // With an old edition still in it, the directory stays.
+        if (bringBack(alloc, p, dest)) |_| cwd.deleteTree(io, p) catch {} else |_| {}
     } else |_| {}
     var dir = cwd.openDir(io, dest, .{ .iterate = true }) catch return;
     defer dir.close(io);
@@ -398,5 +444,35 @@ test "what a process left in the middle of a download goes, and the charts stay"
 
     try tmp.dir.access(io, "NOAA/ENC_ROOT/US5MD1MC/US5MD1MC.000", .{});
     try testing.expectError(error.FileNotFound, tmp.dir.access(io, "NOAA/05CGD_ENCs.zip.part", .{}));
+    try testing.expectError(error.FileNotFound, tmp.dir.access(io, "NOAA.new", .{}));
+}
+
+test "a cell that ended between its two editions gets the old one back" {
+    const alloc = testing.allocator;
+    const io = std.Io.Threaded.global_single_threaded.io();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const dest = try std.fmt.allocPrint(alloc, ".zig-cache/tmp/{s}/NOAA", .{tmp.sub_path});
+    defer alloc.free(dest);
+    // US5MD1MC has its new edition already, and US5MD1BC has none.
+    const files = [_][2][]const u8{
+        .{ "NOAA/ENC_ROOT/US5MD1MC", "US5MD1MC.000" },
+        .{ "NOAA.new/a.zip.part/" ++ old_dir ++ "/ENC_ROOT/US5MD1MC", "US5MD1MC.001" },
+        .{ "NOAA.new/a.zip.part/" ++ old_dir ++ "/ENC_ROOT/US5MD1BC", "US5MD1BC.000" },
+        .{ "NOAA.new/a.zip.part/ENC_ROOT/US5MD1BC", "US5MD1BC.000" },
+    };
+    for (files) |f| {
+        try tmp.dir.createDirPath(io, f[0]);
+        const path = try std.fs.path.join(alloc, &.{ f[0], f[1] });
+        defer alloc.free(path);
+        try tmp.dir.writeFile(io, .{ .sub_path = path, .data = if (std.mem.indexOf(u8, path, old_dir) != null) "old" else "new" });
+    }
+
+    clearLeftovers(alloc, dest);
+
+    var buf: [8]u8 = undefined;
+    try testing.expectEqualStrings("new", try tmp.dir.readFile(io, "NOAA/ENC_ROOT/US5MD1MC/US5MD1MC.000", &buf));
+    try testing.expectError(error.FileNotFound, tmp.dir.access(io, "NOAA/ENC_ROOT/US5MD1MC/US5MD1MC.001", .{}));
+    try testing.expectEqualStrings("old", try tmp.dir.readFile(io, "NOAA/ENC_ROOT/US5MD1BC/US5MD1BC.000", &buf));
     try testing.expectError(error.FileNotFound, tmp.dir.access(io, "NOAA.new", .{}));
 }

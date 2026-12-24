@@ -221,10 +221,10 @@ proc noaa::Get {} {
 proc noaa::Apply {args} {
     variable picked
     variable touched 1
-    set ::ready::ordered 1
+    ready::order
     ::lookout::noaa apply $picked {*}$args
 }
-proc noaa::Update {} { set ::ready::ordered 1; ::lookout::noaa update }
+proc noaa::Update {} { ready::order; ::lookout::noaa update }
 proc noaa::Again {} {
     variable picked
     set picked [Chosen [::lookout::noaa state]]
