@@ -1751,11 +1751,16 @@ test "a chart is made of a file, with progress" {
     try r.until("expr {\"LookoutLibrary\" in $events}", "1");
     try testing.expect(std.mem.endsWith(u8, std.mem.span(@as([*:0]const u8, &sets.out)), "/set/US5/US5.pmtiles"));
     try tmp.dir.access(testing.io, "set/US5", .{});
+    // The band of a file says how much of each scale is ready.
+    sets.file.band = 5;
+    sets.set.to_prepare = 1;
+    _ = try r.it.eval("lookout::library prepare /a/US5.000");
+    try r.until("lookout::library progress", "state done path /a/US5.000 done 1 total 1 chart {} reason {} bands {Harbor {done 1 total 1}}");
     // Again: the core reads it one more time, and there is no work.
     _ = try r.it.eval("lookout::library prepare /a/US5.000");
     try r.until("lookout::library progress", "state done path /a/US5.000 done 0 total 0 chart {} reason {}");
-    try testing.expectEqual(1, sets.noted);
-    try testing.expectEqual(1, sets.freed);
+    try testing.expectEqual(2, sets.noted);
+    try testing.expectEqual(2, sets.freed);
 }
 
 test "the pictures of the library come under the chart, and the choice of the person stays" {
@@ -2161,7 +2166,7 @@ test "the charts of NOAA: the script brings the files, and the service orders th
     {
         defer r.deinit();
         _ = try r.it.eval("lookout::noaa loader {lappend loads}");
-        try r.until("llength [lookout::noaa state]", "42");
+        try r.until("llength [lookout::noaa state]", "44");
         try testing.expectEqual(@as(u32, 1), x.resumed);
         try r.expect("dict get [lookout::noaa state] catalog", "0");
         try r.expect("lookout::noaa regions", "{id d5 name Mid-Atlantic box {-78.5 33.8 -73.4 40.6} panel states} {id d17 name Alaska box {-169.0 51.5 -130.5 71.4} panel alaska}");

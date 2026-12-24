@@ -186,7 +186,7 @@ There are no commands that toggle. A toggle reads the value and sets the other o
 
 **State:** `scan` does not exist yet. A file that another app opens needs no command: `<<OpenFile>>` of ztk goes the way of a dropped file, and `.lkplug` is a plugin. `remove` leaves the prepared charts on the disk.
 
-- `progress` is a dict: `state`, `path`, `done`, `total`, `chart`, and `reason`. The states of the work are `idle`, `reading`, `working`, and at the end `done`, `stopped`, or `failed`. `reason` has the text for the person. `left` has the seconds that are left, when the app can say it.
+- `progress` is a dict: `state`, `path`, `done`, `total`, `chart`, and `reason`. The states of the work are `idle`, `reading`, `working`, and at the end `done`, `stopped`, or `failed`. `reason` has the text for the person. `left` has the seconds that are left, when the app can say it. `bands` has each scale with work, as `{NAME {done N total N} ...}`: the core goes from the wide charts to the close ones, so the count fills them in that order.
 - More than one `prepare` goes in a row, and `path` says which one is at work. `stop` ends all of them. Charts that are ready stay.
 - A set is a dict: `path`, `name`, `on`, `read`, `charts`, `pictures`, `unprepared`, `refused`, `noaa`, `size`, and `bands`. `noaa` is 1 for the set that the app loaded from NOAA. While `read` is 0, the core still reads the set, and its numbers are old or 0.
 - `<<LookoutLibrary>>` says that one of the three changed. The app does not open the charts by itself: at `done` the screen calls `chart open [lookout::library charts]`.
@@ -226,7 +226,7 @@ There are no commands that toggle. A toggle reads the value and sets the other o
 | `update` gets the new editions, `check never\|start\|daily` says when to look for them, `stop` ends the work | A | `lookout_noaa_update` `lookout_noaa_set_update_check` `lookout_noaa_update_due` `lookout_noaa_cancel` |
 | `loader CMD` and `give ID BYTES STATUS DONE` are the network | A | `lookout_noaa_set_http_provider` `lookout_noaa_http_respond_chunk` |
 
-- `state` has the list of NOAA in `catalog`, `reading`, and `problem`. The last order is in `work`: `none`, `running`, `done`, `empty`, `stopped`, `failed`, or `refused`, with a `reason`. While it runs, `loading`, `done`, `total`, `failed`, `bytes`, and `size` count the download, and `preparing`, `prepared`, and `toprepare` count the charts that the core makes.
+- `state` has the list of NOAA in `catalog`, `reading`, and `problem`. The last order is in `work`: `none`, `running`, `done`, `empty`, `stopped`, `failed`, or `refused`, with a `reason`. While it runs, `loading`, `done`, `total`, `failed`, `bytes`, and `size` count the download, and `preparing`, `prepared`, and `toprepare` count the charts that the core makes. `bands` has the same count for each scale, as in `library progress`.
 - `waters` in `state` has `charts`, `here`, and `chosen` for each id. A water is chosen when a person asked for it and all of its charts are here.
 - The core opens no connection. It calls the loader with `ok {get ID URL}` and `ok {cancel ID}`. `app/net.tcl` loads the file with the `http` package of ztcl, on a thread of its own, because a secure connection blocks while it starts. `src/main.zig` names the hosts that it can reach.
 - The files go into `~/.local/share/lookout-marine/downloads/NOAA` on Linux, as in the old app, so the charts that the old app loaded are there.
