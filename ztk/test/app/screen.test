@@ -2332,6 +2332,7 @@ test setup.depths-12 {the depths of the other unit are enough water, so a start 
             set was [depths_of]
             depths::Check
             lappend out [expr {[depths_of] eq $was && ![winfo exists .note]}]
+            drive::Settle
         }
     }
     set out
