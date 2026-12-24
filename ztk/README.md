@@ -151,7 +151,7 @@ With no charts, `open {}` shows the coastline of the world. So a chart handle is
 | Text | `names`, `light-descriptions`, `other-text` | switch |
 | | `language`: `values` has the codes of the open charts. Empty is the name that the chart shows | choice |
 | Advanced | `data-quality`, `isolated-dangers`, `callouts`, `meta-bounds`, `overscale`, `dates`, `mark-dates` | switch |
-| | `size`, `text-size`, `sounding-size`: 0.5 to 2 | size |
+| | `size`, `text-size`: 1 to 2. `sounding-size`: 1 to 1.5. S-52 3.1.5 allows none below 1 | size |
 | | `date`: YYYYMMDD, or empty for today | date |
 
 - A change is on the chart and in the settings file at once. The file is that of the old app, with the same names in it.

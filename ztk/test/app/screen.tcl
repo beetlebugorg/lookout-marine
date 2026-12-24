@@ -109,7 +109,7 @@ proc core::screen {} {
             }
             info {
                 set name [lindex $args 0]
-                set limits [expr {$name in {size text-size sounding-size} ? {0.5 2.0 0.05} : [list 0.0 660.0 [expr {[dict get $all depth-unit] eq "feet" ? 0.3048 : 1.0}]]}]
+                set limits [expr {$name in {size text-size sounding-size} ? {1.0 2.0 0.05} : [list 0.0 660.0 [expr {[dict get $all depth-unit] eq "feet" ? 0.3048 : 1.0}]]}]
                 return [list type depth value [dict get $all $name] min [lindex $limits 0] max [lindex $limits 1] step [lindex $limits 2]]
             }
             languages { return $::core::languages }
