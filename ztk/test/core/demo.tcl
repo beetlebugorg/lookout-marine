@@ -6,8 +6,10 @@
 # CHART has the waters of Annapolis (US5MD1MC).
 
 set here [file dirname [file normalize [info script]]]
-set argv [list [file join $here ../../demo/annapolis.demo] -again {*}$argv]
+set argv [list [file join $here ../../demo/annapolis.demo] -again -finger {*}$argv]
 source [file join $here ../../demo/play.tcl]
+wm minsize . 320 400
+wm geometry . 400x700
 
 set failed 0
 proc check {what ok} { puts "[expr {$ok ? "ok" : "FAILED"}] $what"; if {!$ok} { set ::failed 1 } }
@@ -49,14 +51,21 @@ check "each sentence of it has the right sum" [expr {[llength $lines] > 9 && 0 n
 set was [lookout::chart view]
 check "a finger is on the glass" [until {[dict size $demo::down] && [winfo exists .demofinger90]}]
 check "the chart moves" [until {[lookout::chart view] ne $was}]
+# A demo that sets something, as depth.demo does
+set mine [lookout::mariner get]
+lookout::mariner set soundings on safety-depth 3
 # A tap on the report is the last thing before the demo begins again.
 check "the demo opens a report" [until {[pick::shown]} 40]
 check "it closes the report" [until {![pick::shown]}]
-check "it begins again" [until {$demo::line < 8} 10]
+set last $demo::line
+check "it begins again" [until {$demo::line < $last} 40]
+check "with the settings of the person" [expr {[lookout::mariner get] eq $mine}]
+lookout::mariner set soundings on
 until {[dict size $demo::down]}
 
 ztk::inject . touch down 0 100 150
 check "a real touch ends the demo" [expr {!$demo::playing && ![winfo exists .demomark] && ![winfo exists .demofinger90]}]
+check "the settings of the person are back" [expr {[lookout::mariner get] eq $mine}]
 check "no finger of the demo is left on the chart" [expr {[dict keys $chart::fingers] eq "0"}]
 check "the boat is gone" [until {[info exists ended]} 3]
 check "and nobody can connect to it" [catch { socket 127.0.0.1 10110 }]

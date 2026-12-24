@@ -1,26 +1,19 @@
 # Plays a demo of Lookout by itself.
 #
-#   lookout demo/play.tcl demo/annapolis.demo ?-again? ?CHART ...?
+#   lookout demo/play.tcl demo/annapolis.demo ?-again? ?-finger|-mouse? ?CHART ...?
 #
 # The app starts as always, and this script then uses it as a person does: each
 # finger goes through ztk::inject, so the hit test and the gestures are the real
-# ones. A soft circle shows the finger. With -again the demo begins again at its
-# end. A real touch, a click, or a key stops the demo, and the app goes on.
+# ones. A soft circle shows the finger. A wide window gets a mouse and a pointer
+# in its place. With -again the demo begins again at its end. A real touch, a
+# click, or a key stops the demo, and the app goes on with the settings that the
+# person had before it.
 #
 # It is no part of the app: the folder app/ has none of it. So a person who opens
 # Lookout never meets the boat of a demo, which is not real.
 #
-# A demo is a text with one step in each line. It is no program: another word than
-# these is an error. Places are degrees, north and east. SECONDS can be 1.5.
-#
-#   start LAT LON ZOOM            the chart is there at once, with no finger
-#   boat TIMES KNOTS LAT LON ...  a boat sails this way, TIMES faster than real
-#   move LAT LON SECONDS          drags until this place is in the middle
-#   zoom LEVELS SECONDS           two fingers: 1 is twice as large, -1 half
-#   tap NAME                      a press on the control with this name
-#   tap LAT LON                   a press on this place of the chart
-#   try NAME                      as tap, and nothing when no such control shows
-#   wait SECONDS
+# demo/README.md has the steps of a demo. It is no program: a word that is no step
+# is an error.
 
 namespace eval demo {
     # The time of the demo in milliseconds. All of the player reads it here, so a
@@ -40,7 +33,17 @@ namespace eval demo {
     variable server ""
     variable sail ""
     variable way {}
-    variable words {start 3 boat {} move 3 zoom 2 tap {1 2} try 1 wait 1}
+    # The meters of the way behind the boat, its speed in m/s, and when that was
+    variable gone 0
+    variable speed {0 0 0 1}
+    variable since 0
+    variable depth ""
+    variable words {start 3 way {} boat 2 speed 2 later {2 5} move 3 zoom 2 tap {1 2} try 1 wait 1}
+    # finger or mouse, or "" for the one that fits the window
+    variable form ""
+    variable pointer {}
+    # The settings of the person
+    variable mine {}
 }
 
 proc demo::Read {file} {
@@ -56,15 +59,16 @@ proc demo::Read {file} {
         set line [string trim $line]
         if {$line eq "" || [string index $line 0] eq "#"} continue
         if {![string is list $line]} { error "$file, line $n: the quotes do not match" }
-        set args [lassign $line word]
+        set only [expr {[lindex $line 0] in {finger mouse} ? [lindex $line 0] : ""}]
+        set args [lassign [lrange $line [expr {$only ne ""}] end] word]
         if {![dict exists $words $word]} { error "$file, line $n: no step \"$word\": must be [join [dict keys $words] {, }]" }
         set counts [dict get $words $word]
         set count [llength $args]
-        if {$counts ne "" ? $count ni $counts : $count < 6 || $count % 2} { error "$file, line $n: wrong count of words for \"$word\"" }
+        if {$counts ne "" ? $count ni $counts : $count < 4 || $count % 2} { error "$file, line $n: wrong count of words for \"$word\"" }
         if {$word ni {tap try} || $count == 2} {
             foreach x $args { if {![string is double -strict $x]} { error "$file, line $n: \"$x\" is no number" } }
         }
-        lappend out [list $n $word {*}$args]
+        lappend out [list $n $only $word {*}$args]
     }
     return $out
 }
@@ -101,23 +105,65 @@ proc demo::Wait {ms} {
 }
 
 proc demo::Later {ms} {
+    # A message that came meanwhile goes below the cover.
+    if {[winfo exists .democover]} { raise .democover; raise .demomark }
     variable next [after $ms [info coroutine]]
     yield
 }
 
-# Runs SCRIPT for each frame of MS milliseconds, with T from 0 to 1. The way of LONG
-# points starts and ends softly, so the chart does not glide on. The first 14 points
-# are done in 0.25 seconds, because a finger that rests longer is a long press.
-proc demo::Glide {ms long script} {
+# Runs SCRIPT for each frame of MS milliseconds, with T from 0 to 1. A "stop" begins
+# and ends softly. A "throw" begins softly and is still fast at its end, as a finger
+# is that lets go: 1/MS of the way in each millisecond.
+proc demo::Glide {ms how script} {
     upvar 1 t t
     set from [Now]
     while 1 {
-        set at [expr {min(1.0, ([Now] - $from) / double($ms))}]
-        set t [expr {min(1.0, max($at * $at * (3 - 2 * $at), 14 / max($long, 14.0) * min(1, $at * $ms / 250)))}]
+        set u [expr {min(1.0, ([Now] - $from) / double($ms))}]
+        set t [expr {$how eq "throw" ? $u * $u * (2 - $u) : $u * $u * (3 - 2 * $u)}]
         uplevel 1 $script
-        if {$at >= 1} return
-        Later 15
+        if {$u >= 1} return
+        Later 8
     }
+}
+
+# ---- The mouse
+
+proc demo::Mouse {what x y {button 1}} {
+    variable own 1
+    variable pointer
+    set pointer [list $x $y]
+    set at [list [expr {round($x)}] [expr {round($y)}]]
+    try {
+        switch $what {
+            press - release { ztk::inject . $what $button {*}$at }
+            drag { ztk::inject . motion {*}$at -state 256 }
+            default { ztk::inject . motion {*}$at }
+        }
+    } finally { set own 0 }
+    if {![winfo exists .demopointer]} {
+        image create icon demo-pointer -data "M2 2l0 17l4.500-4l3 7l3.500-1.500l-3-6.500l6 0z" -size 26 -stroke 1.500 -viewbox {0 0 24 24}
+        label .demopointer -image demo-pointer
+        ztk::class .demopointer add demopointer
+    }
+    # The tip is beside the place, so the arrow never is the thing that is pressed.
+    place .demopointer -x [expr {[lindex $at 0] + 1}] -y [expr {[lindex $at 1] + 1}]
+    raise .demopointer
+}
+
+# A hand brings the pointer to X Y.
+proc demo::Bring {x y} {
+    variable pointer
+    if {$pointer eq ""} { set pointer [Hand] }
+    lassign $pointer x0 y0
+    set long [expr {hypot($x - $x0, $y - $y0)}]
+    if {$long < 1} return
+    Glide [expr {250 + 40 * sqrt($long)}] stop { Mouse move [expr {$x0 + ($x - $x0) * $t}] [expr {$y0 + ($y - $y0) * $t}] }
+    Wait 150
+}
+
+proc demo::Is {what} {
+    variable form
+    expr {($form ne "" ? $form : $::screen::compact ? "finger" : "mouse") eq $what}
 }
 
 # ---- The chart
@@ -151,33 +197,115 @@ proc demo::do-start {lat lon zoom} {
     set end [expr {[Now] + 5000}]
     while {[Now] < $end} {
         lassign [Away $lat $lon] x y
-        if {hypot($x, $y) < 2 && abs([lindex [::lookout::chart view] 2] - $zoom) < .01} return
+        if {hypot($x, $y) < 2 && abs([lindex [::lookout::chart view] 2] - $zoom) < .01} break
+        Later 50
+    }
+    Whole
+    Cover 0
+}
+
+# Waits until the picture of the chart is whole, and at most 20 seconds.
+proc demo::Whole {} {
+    set end [expr {[Now] + 20000}]
+    set quiet [Now]
+    while {[Now] < $end && [Now] - $quiet < 1000} {
+        if {[::lookout::chart state] ne "open" || [::lookout::chart building]} { set quiet [Now] }
+
         Later 50
     }
 }
 
-proc demo::do-move {lat lon seconds} {
+# One surface over all of the window, with TEXT on it. No one sees a chart that is
+# not whole, and a cut in the time says so.
+proc demo::Cover {on {text ""}} {
+    set w .democover
+    if {$on} {
+        if {![winfo exists $w]} {
+            frame $w
+            ztk::class $w add democover
+            label $w.text
+            place $w.text -relx .5 -rely .5 -anchor center
+        }
+        $w.text configure -text $text
+        place $w -x 0 -y 0 -relwidth 1 -relheight 1
+        raise $w
+        if {[winfo exists .demomark]} { raise .demomark }
+    } elseif {![winfo exists $w]} return
+    foreach alpha [expr {$on ? "0 1 2 3" : "3 2 1 0"}] {
+        ztk::class $w remove {*}[lsearch -all -inline [ztk::class $w] a?]
+        ztk::class $w add a$alpha
+        ztk::class $w.text [expr {$alpha == 3 ? "remove" : "add"}] away
+        if {[info coroutine] ne ""} { Later 50 }
+    }
+    if {!$on} { destroy $w }
+}
+
+# Waits until the chart stands still: after a report closes, it goes back.
+proc demo::Still {} {
+    set end [expr {[Now] + 4000}]
+    set was ""
+    set since [Now]
+    while {[Now] < $end && [Now] - $since < 250} {
+        Later 30
+        set now [::lookout::chart view]
+        if {$now ne $was} { set was $now; set since [Now] }
+    }
+}
+
+# The place comes to the middle of the chart, or to BESIDE the middle.
+proc demo::do-move {lat lon seconds {beside {0 0}}} {
+    lassign $beside bx by
+    # The chart glides on after the lift, and loses its speed with this time.
+    set after [expr {$::chart::glide / 1000}]
     lassign [Away $lat $lon] dx dy
-    set n [expr {max(1, int(ceil(max(abs($dx) / (.6 * [winfo width .chart]), abs($dy) / (.5 * [winfo height .chart])))))}]
-    set pause 250
-    set ms [expr {max(200, ($seconds * 1000 - ($n - 1) * $pause) / $n)}]
+    set dx [expr {$dx - $bx}]
+    set dy [expr {$dy - $by}]
+    set n [expr {max(1, int(ceil(max(abs($dx) / (.9 * [winfo width .chart]), abs($dy) / (.75 * [winfo height .chart])))))}]
+    set pause .5
+    set each [expr {max(.5, double($seconds) / $n - $pause)}]
     for {set i $n} {$i > 0} {incr i -1} {
         lassign [Away $lat $lon] dx dy
+        set dx [expr {$dx - $bx}]
+        set dy [expr {$dy - $by}]
         lassign [Hand] x y
-        set x0 [expr {$x + $dx / $i / 2}]
-        set y0 [expr {$y + $dy / $i / 2}]
-        Touch down 90 $x0 $y0
-        Glide $ms [expr {hypot($dx, $dy) / $i}] { Touch move 90 [expr {$x0 - $dx / $i * $t}] [expr {$y0 - $dy / $i * $t}] }
-        Wait 120
-        Touch up 90 [expr {$x0 - $dx / $i}] [expr {$y0 - $dy / $i}]
-        if {$i > 1} { Wait $pause }
+        # The hand does this part of the way, and the glide does the rest.
+        # A short move has no glide: the finger brings the place there and rests.
+        set short [expr {hypot($dx, $dy) < 70}]
+        set k [expr {$short ? 1 : 1 / (1 + $after / $each) / $i}]
+        set dx [expr {$dx * $k}]
+        set dy [expr {$dy * $k}]
+        set x0 [expr {$x + $dx / 2}]
+        set y0 [expr {$y + $dy / 2}]
+        # A finger goes a little beside the straight line.
+        set bow [expr {hypot($dx, $dy) * .04}]
+        set at { [expr {$x0 - $dx * $t + $side * $dy}] [expr {$y0 - $dy * $t - $side * $dx}] }
+        set side 0
+        set t 0
+        if {[Is mouse]} { Bring $x0 $y0; Mouse press $x0 $y0 } else { Touch down 90 $x0 $y0 }
+        Glide [expr {$each * 1000}] [expr {$short ? "stop" : "throw"}] {
+            set side [expr {.04 * sin($t * acos(-1))}]
+            if {[Is mouse]} { Mouse drag {*}[subst $at] } else { Touch move 90 {*}[subst $at] }
+        }
+        if {[Is mouse]} { Mouse release {*}[subst $at] } else { Touch up 90 {*}[subst $at] }
+        Wait [expr {$pause * 1000 + 400}]
     }
 }
 
 proc demo::do-zoom {levels seconds} {
-    set n [expr {max(1, int(ceil(abs($levels) / 1.5)))}]
-    set ms [expr {max(200, ($seconds * 1000 - ($n - 1) * 250) / $n)}]
-    set wide [expr {min(420, .75 * min([winfo width .chart], [winfo height .chart]))}]
+    if {[Is mouse]} {
+        # As two fingers on a touchpad: many small steps of the wheel. The app
+        # zooms one level for 480.
+        Bring {*}[Hand]
+        set done 0
+        Glide [expr {$seconds * 1000}] stop {
+            set new [expr {round($levels * 480 * $t) - $done}]
+            if {$new} { Wheel $new; incr done $new }
+        }
+        return
+    }
+    set n [expr {max(1, int(ceil(abs($levels) / 1.7)))}]
+    set ms [expr {max(300, ($seconds * 1000 - ($n - 1) * 400) / $n)}]
+    set wide [expr {min(420, .8 * min([winfo width .chart], [winfo height .chart]))}]
     set near [expr {$wide / 2.0 ** (abs($levels) / $n)}]
     lassign [expr {$levels > 0 ? [list $near $wide] : [list $wide $near]}] a b
     for {set i 0} {$i < $n} {incr i} {
@@ -185,14 +313,20 @@ proc demo::do-zoom {levels seconds} {
         # The two fingers stand as those of a right hand do.
         set at { [expr {$x + $side * $r * .5 * .8}] [expr {$y - $side * $r * .5 * .6}] }
         foreach {id side} {90 -1 91 1} { set r $a; Touch down $id {*}[subst $at] }
-        Glide $ms [expr {abs($b - $a) / 2}] {
+        Glide $ms stop {
             set r [expr {$a * ($b / $a) ** $t}]
             foreach {id side} {90 -1 91 1} { Touch move $id {*}[subst $at] }
         }
         Wait 80
         foreach {id side} {90 -1 91 1} { Touch up $id {*}[subst $at] }
-        if {$i < $n - 1} { Wait 250 }
+        if {$i < $n - 1} { Wait 400 }
     }
+}
+
+proc demo::Wheel {delta} {
+    variable own 1
+    variable pointer
+    try { ztk::inject . wheel {*}[lmap v $pointer { expr {round($v)} }] $delta } finally { set own 0 }
 }
 
 # The control with the name NAME that a person can press now, or ""
@@ -202,7 +336,7 @@ proc demo::Control {name} {
         if {[winfo toplevel $w] ne "." || $w eq "." || ![winfo viewable $w]} continue
         set is [dict get [ztk::accessible $w] -name]
         if {$is eq "" && [catch { $w cget -text } is]} continue
-        if {$is ne $name} continue
+        if {![string match $name $is]} continue
         lassign [Middle $w] x y
         set at [winfo containing [expr {[winfo rootx .] + round($x)}] [expr {[winfo rooty .] + round($y)}]]
         if {$at eq $w || [string match $w.* $at]} { return $w }
@@ -214,30 +348,84 @@ proc demo::Middle {w} {
 }
 
 proc demo::Press {x y} {
-    Touch down 90 $x $y
-    Wait 180
-    Touch up 90 $x $y
+    if {[Is mouse]} {
+        Bring $x $y
+        Mouse press $x $y
+        Wait 90
+        Mouse release $x $y
+    } else {
+        Touch down 90 $x $y
+        Wait 180
+        Touch up 90 $x $y
+    }
     Wait 400
 }
 
 proc demo::do-tap {args} {
     if {[llength $args] == 2} {
         lassign $args lat lon
+        # A finger brings the thing under the cross, and presses the card there.
+        if {[Is finger]} { Aim $lat $lon; return }
         lassign [Away $lat $lon] dx dy
         lassign [Hand] x y
         set x [expr {$x + $dx}]
         set y [expr {$y + $dy}]
         if {$x < 0 || $y < 0 || $x > [winfo width .] || $y > [winfo height .]} { error "the place $lat $lon is not on the screen" }
-        Press $x $y
+        Menu $x $y
         return
     }
-    # A new page can need a moment.
-    set end [expr {[Now] + 3000}]
-    while {[set w [Control [lindex $args 0]]] eq ""} {
-        if {[Now] > $end} { error "a person sees no \"[lindex $args 0]\" now" }
+    Press {*}[Middle [Seen [lindex $args 0]]]
+}
+
+proc demo::Aim {lat lon} {
+    set wait 1.4
+    # The second time is the small move of a person who is almost there.
+    for {set i 0} {$i < 5} {incr i} {
+        Still
+        # The cross can be beside the middle of the chart, when a panel covers a part.
+        lassign [hud::Middle] x y
+        set x [expr {$x - [winfo width .chart] / 2.0}]
+        set y [expr {$y - [winfo height .chart] / 2.0}]
+        lassign [Away $lat $lon] dx dy
+        set off [expr {hypot($dx - $x, $dy - $y)}]
+        # The chart does not move for less: that is a finger that lies still.
+        if {$off <= $::chart::slop + 2 && $::hud::shown} break
+        do-move $lat $lon $wait [list $x $y]
+        set wait .7
+    }
+    if {$i == 5} { error "the cross did not reach $lat $lon: [expr {round($off)}] points beside it" }
+    # The report has a new name each time, so the last one is no answer yet.
+    Wait 300
+    Press {*}[Middle [Seen "Open the report: *"]]
+}
+
+# With a mouse: the right button, and the first line of the menu.
+proc demo::Menu {x y} {
+    Bring $x $y
+    Mouse press $x $y 3
+    Wait 90
+    Mouse release $x $y 3
+    set m .chart.menu
+    set end [expr {[Now] + 4000}]
+    while {![winfo exists $m] || ![winfo viewable $m] || [winfo width $m] < 9} {
+        if {[Now] > $end} { error "no menu of the chart at $x $y" }
         Later 50
     }
-    Press {*}[Middle $w]
+    Wait 500
+    lassign [Middle $m] mx
+    Press $mx [expr {[winfo rooty $m] - [winfo rooty .] + [$m yposition 0] + 12}]
+}
+
+# The control with this name, when a person sees it. A new page can need a moment.
+proc demo::Seen {name} {
+    set end [expr {[Now] + 4000}]
+    while {[set w [Control $name]] eq ""} {
+        if {[Now] > $end} { error "a person sees no \"$name\" now" }
+        Later 50
+    }
+    # A person reads it first.
+    if {[string match "*: \*" $name]} { Wait 1300 }
+    return $w
 }
 
 proc demo::do-try {name} {
@@ -249,25 +437,80 @@ proc demo::do-wait {seconds} { Wait [expr {$seconds * 1000}] }
 
 # ---- The boat, as NMEA 0183 on this device, where the app looks by itself
 
-proc demo::do-boat {times knots args} {
-    variable server
-    variable way
-    variable sail
-    after cancel $sail
-    # The meters of each part of the way
-    set parts {}
-    foreach {lat lon} [lrange $args 0 end-2] {lat1 lon1} [lrange $args 2 end] {
+# The way as {LAT LON METERS COURSE ...}. A boat turns in a bow and not on the spot,
+# so each corner is cut four times. The new points stay inside the old line.
+proc demo::Bend {points} {
+    for {set i 0} {$i < 4} {incr i} {
+        set out [lrange $points 0 1]
+        foreach {lat lon} [lrange $points 0 end-2] {lat1 lon1} [lrange $points 2 end] {
+            foreach k {.25 .75} { lappend out [expr {$lat + ($lat1 - $lat) * $k}] [expr {$lon + ($lon1 - $lon) * $k}] }
+        }
+        set points [list {*}$out {*}[lrange $points end-1 end]]
+    }
+    set out {}
+    set gone 0
+    foreach {lat lon} [lrange $points 0 end-2] {lat1 lon1} [lrange $points 2 end] {
         set north [expr {($lat1 - $lat) * 111120}]
         set east [expr {($lon1 - $lon) * 111320 * cos($lat * acos(-1) / 180)}]
-        lappend parts $lat $lon $lat1 $lon1 [expr {hypot($north, $east)}] [expr {fmod(atan2($east, $north) * 180 / acos(-1) + 360, 360)}]
+        set course [expr {fmod(atan2($east, $north) * 180 / acos(-1) + 360, 360)}]
+        lappend out $lat $lon $gone $course
+        set gone [expr {$gone + hypot($north, $east)}]
     }
-    set way [list [Now] $times $knots $parts]
+    list {*}$out $lat1 $lon1 $gone $course
+}
+
+# LAT LON COURSE of the way after METERS
+proc demo::Along {way meters} {
+    foreach {lat lon from course} [lrange $way 0 end-4] {lat1 lon1 to -} [lrange $way 4 end] {
+        if {$meters <= $to} {
+            set k [expr {$to > $from ? max(0, ($meters - $from) / ($to - $from)) : 0}]
+            return [list [expr {$lat + ($lat1 - $lat) * $k}] [expr {$lon + ($lon1 - $lon) * $k}] $course]
+        }
+    }
+    list $lat1 $lon1 $course
+}
+
+proc demo::do-way {args} { variable way [Bend $args] }
+
+proc demo::do-boat {meters knots} {
+    variable server
+    variable sail
+    variable way
+    variable gone $meters
+    variable since [Now]
+    variable speed [list $knots $knots [Now] 1]
+    variable depth ""
+    if {$way eq ""} { error "the boat has no way yet" }
+    after cancel $sail
     # Another program that sails a boat on this port keeps it.
     if {$server eq "" && [catch { socket -server demo::Came -myaddr 127.0.0.1 10110 } server]} {
         puts stderr "demo: no boat of its own: $server"
         set server ""
     }
     if {$server ne ""} Sail
+}
+
+proc demo::do-speed {knots seconds} {
+    variable speed
+    set speed [list [Knots] $knots [Now] [expr {max(1, $seconds * 1000)}]]
+}
+
+# A cut: the boat is at METERS, and the words say how long it needed for that.
+proc demo::do-later {meters knots {lat ""} {lon ""} {zoom ""}} {
+    variable gone
+    set mean [expr {([Knots] + $knots) / 2.0 * 1852 / 3600}]
+    set n [expr {max(1, round(($meters - $gone) / $mean / 60))}]
+    Cover 1 "$n minute[expr {$n == 1 ? "" : "s"}] later"
+    do-boat $meters $knots
+    set from [Now]
+    if {$lat ne ""} {
+        ::lookout::chart follow 0
+        ::lookout::chart go $lon $lat -zoom $zoom -rotation 0
+        Wait 300
+    }
+    Whole
+    Wait [expr {max(0, 1400 - ([Now] - $from))}]
+    Cover 0
 }
 
 proc demo::Came {c host port} {
@@ -287,26 +530,51 @@ proc demo::Gone {c {all 0}} {
 proc demo::Sail {} {
     variable clients
     variable sail [after 200 demo::Sail]
-    set text [Sentences {*}[Place]]
+    variable gone
+    variable since
+    variable way
+    variable depth
+    set now [Now]
+    set knots [Knots]
+    set gone [expr {$gone + $knots * 1852 / 3600000 * ($now - $since)}]
+    set since $now
+    lassign [Along $way $gone] lat lon course
+    ::lookout::pick at $lon $lat -command demo::Water
+    # The numbers of a real sensor are never quite still.
+    set text [Sentences $lat $lon $course [expr {max(0, $knots + ($knots > .2 ? .1 * sin($now / 900.0) : 0))}] $depth]
     foreach c $clients { if {[catch { puts -nonewline $c $text }]} { Gone $c 1 } }
 }
 
-# Where the boat is now: LAT LON COURSE KNOTS DEPTH. At the end of its way it
-# stands still.
-proc demo::Place {} {
-    variable way
-    lassign $way from times knots parts
-    set t [expr {([Now] - $from) / 1000.0}]
-    set left [expr {$t * $times * $knots * 1852 / 3600}]
-    foreach {lat lon lat1 lon1 long course} $parts {
-        if {$left <= $long} {
-            set k [expr {$long > 0 ? $left / $long : 0}]
-            return [list [expr {$lat + ($lat1 - $lat) * $k}] [expr {$lon + ($lon1 - $lon) * $k}] $course \
-                [expr {$knots + .3 * sin($t / 2)}] [expr {6.4 + 1.2 * sin($t / 3)}]]
-        }
-        set left [expr {$left - $long}]
+proc demo::Knots {} {
+    variable speed
+    lassign $speed was new from ms
+    expr {$was + ($new - $was) * min(1.0, ([Now] - $from) / double($ms))}
+}
+
+# The depth that the chart has at the boat, and none where it has none.
+proc demo::Water {status value args} {
+    variable depth
+    if {$status ne "ok"} return
+    lassign [Depth $value] low high
+    if {$low eq ""} { set depth ""; return }
+    set new [expr {$low + ($high - $low) * .4}]
+    set depth [expr {$depth eq "" ? $new : $depth + ($new - $depth) * .04}]
+}
+
+# The least and the most water of a depth area among these objects, in meters
+proc demo::Depth {things} {
+    set out {}
+    foreach thing $things {
+        if {[dict get $thing class] ni {DEPARE DRGARE}} continue
+        set of {DRVAL1 "" DRVAL2 ""}
+        foreach row [dict get $thing source] { dict set of [dict get $row label] [dict get $row value] }
+        set low [dict get $of DRVAL1]
+        if {$low eq ""} continue
+        set high [dict get $of DRVAL2]
+        # The shallower one counts where two meet.
+        if {$out eq "" || $low < [lindex $out 0]} { set out [list $low [expr {$high eq "" ? $low : $high}]] }
     }
-    list $lat1 $lon1 $course 0.0 5.2
+    return $out
 }
 
 proc demo::Sentences {lat lon course knots depth} {
@@ -314,7 +582,7 @@ proc demo::Sentences {lat lon course knots depth} {
     set out ""
     foreach body [list \
         "GPRMC,[clock format $now -format %H%M%S.00 -gmt 1],A,[Degrees $lat 2 N S],[Degrees $lon 3 E W],[format %.1f,%.1f $knots $course],[clock format $now -format %d%m%y -gmt 1],,,A" \
-        [format HCHDT,%.1f,T $course] [format SDDPT,%.1f,0.0 $depth]] {
+        [format HCHDT,%.1f,T $course] {*}[expr {$depth eq "" ? "" : [list [format SDDPT,%.1f,0.0 $depth]]}]] {
         set sum 0
         foreach c [split $body ""] { set sum [expr {$sum ^ [scan $c %c]}] }
         append out [format "$%s*%02X\r\n" $body $sum]
@@ -343,13 +611,12 @@ proc demo::play {} {
         set same [expr {[::lookout::chart state] eq "open" && $is eq $was ? $same + 1 : 0}]
         set was $is
     }
-    label .demomark -text "Demo"
-    ztk::class .demomark add demomark
-    place .demomark -relx .5 -y 10 -anchor n
+    variable mine [::lookout::mariner get]
     while 1 {
         foreach step $steps {
             variable line
-            set args [lassign $step line word]
+            set args [lassign $step line only word]
+            if {$only ne "" && ![Is $only]} continue
             if {[catch { do-$word {*}$args } fault]} {
                 puts stderr "demo, line $line: $fault"
                 Later 0
@@ -358,8 +625,21 @@ proc demo::play {} {
             }
         }
         if {!$again} break
+        Cover 1
+        Back
     }
     after 0 demo::Stop
+}
+
+# The settings of the person come back.
+proc demo::Back {} {
+    variable mine
+    if {$mine eq ""} return
+    set now [::lookout::mariner get]
+    set change {}
+    dict for {name value} $mine { if {$name ne "scheme" && [dict get $now $name] ne $value} { lappend change $name $value } }
+    if {$change ne ""} { ::lookout::mariner set {*}$change }
+    if {[dict get $now scheme] ne [dict get $mine scheme]} { screen::scheme [dict get $mine scheme] }
 }
 
 proc demo::Stop {} {
@@ -383,7 +663,13 @@ proc demo::Stop {} {
     }
     set own 0
     set down {}
-    destroy .demofinger90 .demofinger91 .demomark
+    if {[winfo exists .demopointer]} {
+        set own 1
+        catch { ztk::inject . release 1 {*}[lmap v $demo::pointer { expr {round($v)} }] }
+        set own 0
+    }
+    destroy .demofinger90 .demofinger91 .demomark .demopointer .democover
+    Back
     foreach c $clients { Gone $c 1 }
     if {$server ne ""} { close $server; set server "" }
     puts "demo: the end"
@@ -397,17 +683,33 @@ proc demo::Real {{button ""}} {
     if {!$own && ($button ne "3" || ![dict size $down])} Stop
 }
 
+# ---- The start
+
 set app [file join [file dirname [info nameofexecutable]] app main.tcl]
 if {![file exists $app]} { set app [file join [file dirname [file dirname [file normalize [info script]]]] app main.tcl] }
 set ::demo::again [expr {"-again" in $argv}]
+foreach f {finger mouse} { if {"-$f" in $argv} { set ::demo::form $f; set argv [lsearch -all -inline -exact -not $argv -$f] } }
 set argv [lassign [lsearch -all -inline -exact -not $argv -again] file]
 if {$file eq ""} { puts stderr "lookout play.tcl DEMO ?-again? ?CHART ...?"; exit 2 }
 if {[catch { demo::Read $file } ::demo::steps]} { puts stderr $::demo::steps; exit 2 }
 uplevel #0 [list source $app]
 ztk::style add {
     Frame.demofinger { background: rgba(40, 50, 60, 0.30); border: 2px solid rgba(255, 255, 255, 0.85); border-radius: 26px; }
+    Label.demopointer { background: transparent; color: #101820; padding: 0px; }
+    Label.demopointer:hover { background: transparent; }
+    Frame.democover.a0 { background: rgba(16, 32, 44, 0.15); }
+    Frame.democover.a1 { background: rgba(16, 32, 44, 0.45); }
+    Frame.democover.a2 { background: rgba(16, 32, 44, 0.75); }
+    Frame.democover.a3 { background: rgb(16, 32, 44); }
+    Frame.democover Label { background: transparent; color: white; font-size: 24px; font-weight: 600; }
+    Frame.democover Label.away { color: transparent; }
     Label.demomark { background: rgba(40, 50, 60, 0.70); color: white; font-size: 13px; font-weight: 600; border-radius: 9px; padding: 2px 10px; }
 }
 foreach e {<<TouchBegan>> <Key> <MouseWheel>} { bind all $e +demo::Real }
 bind all <Button> {+demo::Real %b}
+demo::Cover 1
+label .demomark -text "Demo"
+ztk::class .demomark add demomark
+place .demomark -relx .5 -y 10 -anchor n
+raise .demomark
 after 0 { coroutine demo::Player demo::play }
