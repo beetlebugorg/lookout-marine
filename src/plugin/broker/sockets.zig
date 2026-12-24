@@ -340,8 +340,5 @@ test "udp_send reaches a port, and refuses a name it would have to resolve" {
     try t.expectEqual(@as(i32, -1), b.sendUdp(0, id, &big, "127.0.0.1", peer_port));
 
     b.closeUdp(0, id);
-    b.mu.lock();
-    const left = b.udps.items.len;
-    b.mu.unlock();
-    try t.expectEqual(@as(usize, 0), left);
+    try t.expectEqual(@as(usize, 0), broker.udpsLeft(b));
 }
