@@ -309,6 +309,19 @@ test window.more-1 {a narrow or a low window has More in the bar and no Menu, an
     set out
 } -result {10 10 01 01 01 01 10}
 
+test window.full-screen-3 {a new size that comes in the middle of a layout moves the bar too} -body {
+    screen_on phone
+    set out {}
+    foreach size {390x844 390x814 390x844} {
+        # The window has its new size at the first update inside of the layout.
+        wm geometry . $size
+        screen::Layout
+        drive::Settle
+        lappend out [expr {[winfo height .chart] - [dict get [place info .bar] -y]}]
+    }
+    set out
+} -result {12 12 12}
+
 test window.more-2 {the buttons of the bar are for a finger, and no word is cut, also with no menu} -constraints !mac -body {
     set out {}
     foreach menu {1 0} {
