@@ -18,7 +18,7 @@ wait 1.5
 # Too near to Horn Point. Back into the anchorage, and what does the chart say of this place?
 tap 38.9765 -76.4759
 wait 2.5
-tap "*more here"
+tap "Next: *"
 wait 3.5
 tap "Close the report"
 wait 1

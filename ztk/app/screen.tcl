@@ -626,7 +626,7 @@ proc screen::Line {width} {
     }
     if {!$link} {
         set column $one
-        foreach x {speed course depth} { grid $n.$x -row [expr {$one ? 0 : 1}] -column $column -padx [list 9 [expr {$width < 340 ? 0 : 2}]]; incr column }
+        foreach x {speed course depth} { grid $n.$x -row [expr {$one ? 0 : 1}] -column $column -padx [list 9 [expr {$width < 340 || $::hud::aged ? 0 : 2}]]; incr column }
     }
     # Three equal columns, so no number moves another one. Where a third is too
     # little for a speed with its unit, the course gives some of its own: it has none.
@@ -634,7 +634,11 @@ proc screen::Line {width} {
     set parts [expr {$room >= 297 ? {1 1 1} : {99 85 99}}]
     grid columnconfigure $n {0 1 2 3} -weight 1 -uniform "" -minsize 0
     set column $one
-    foreach part $parts { grid columnconfigure $n $column -minsize [expr {$room * $part / [tcl::mathop::+ {*}$parts]}]; incr column }
+    foreach part $parts {
+        # An age takes the room that its number needs.
+        grid columnconfigure $n $column -minsize [expr {$::hud::aged ? 0 : $room * $part / [tcl::mathop::+ {*}$parts]}]
+        incr column
+    }
     # The widest text of the position, so the numbers beside it stay.
     if {$one} { grid columnconfigure $n 0 -weight 0 -minsize $first }
     # The room of the button

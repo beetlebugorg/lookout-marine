@@ -43,8 +43,8 @@ proc chart::Open {mine x y at status mark args} {
     }
     $m add command -label "Copy $text" -command [list chart::CopyText $text]
     $m add separator
-    $m add command -label "Go to…" -command goto::place
-    $m add command -label "Show all charts" -command { ::lookout::chart fit }
+    $m add command -label [commands::text goto] -command goto::place
+    $m add command -label [commands::text fit] -command { ::lookout::chart fit }
     tk_popup $m [expr {[winfo rootx $widget] + $x}] [expr {[winfo rooty $widget] + $y}]
 }
 

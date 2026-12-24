@@ -17,6 +17,8 @@ namespace eval hud {
     variable gone 120
     variable numbers ""
     variable ages ""
+    # 1 while a number of a narrow window has its age beside it
+    variable aged 0
     # The state of each number in the core, and what a narrow window shows now
     variable states {speed none course none depth none}
     variable arranged ""
@@ -62,9 +64,15 @@ proc hud::Numbers {} {
     variable paths
     variable gone
     variable ages
+    set all {}
     after cancel $ages
     set values [::lookout::boat value {*}[lmap {id name path factor format unit} $paths { set path }]]
     set feet [expr {[::lookout::mariner get depth-unit] eq "feet"}]
+    # In the line at the foot, "No position for 20 s" says the age of each number
+    # that went silent with the position. The three have no room for it.
+    set line [expr {$::hud::arranged ne ""}]
+    set told [expr {$line && $::hud::where eq "" && [lost] ne "" ? [clock seconds] - $::hud::since + 10 : 0}]
+    set shown {}
     set next 0
     foreach v $values {id name path factor format unit} $paths {
         if {$id eq "depth" && $feet} { set factor [expr {1 / 0.3048}]; set unit ft }
@@ -86,8 +94,20 @@ proc hud::Numbers {} {
                 set text [expr {$format eq "course" ? "[format %03d [expr {round($n) % 360}]]°" : [format [expr {$n >= 99.95 ? "%.0f" : $format}] $n]}]
             }
         }
-        Number $numbers.$id $name $text $unit $age
+        set say [expr {$age ne "" && $seconds > $told}]
+        if {$say} { lappend shown $id }
+        lappend all $numbers.$id $name $text $unit $age $say
     }
+    # An age is wider than a unit. On a phone the numbers get smaller for it, and
+    # two ages have no clock.
+    variable aged
+    set was $aged
+    set aged [expr {$line && $shown ne "" && [winfo width .] < 480}]
+    foreach {f name text unit age say} $all {
+        ztk::class $f.value [expr {$aged ? "add" : "remove"}] aged
+        Number $f $name $text $unit $age $say [expr {!$aged || [llength $shown] < 2}]
+    }
+    if {$aged != $was} { set ::screen::form ""; screen::layout }
     if {$next} { set ages [after [expr {$next * 1000}] hud::Numbers] }
     Arranged
 }
@@ -134,14 +154,16 @@ proc hud::Age {seconds} {
 }
 
 # A still number draws nothing: each widget gets only what is new.
-proc hud::Number {f name text unit age} {
+# SAY is 0 when another part says the age, and CLOCK is 0 for an age with no clock.
+proc hud::Number {f name text unit age say clock} {
     set known [expr {$text ne "– –"}]
     Set $f.value -text $text
     # In the line, the age takes the place of the unit.
-    set line [expr {$::hud::arranged ne "" && $age ne ""}]
+    set small [expr {$::hud::arranged ne ""}]
+    set line [expr {$small && $age ne "" && $say}]
     Set $f.unit -text [expr {$line ? $age : $known ? $unit : ""}]
-    Set $f.unit -image [expr {$line ? "icon-clock" : ""}]
-    Set $f.unit -compound [expr {$line ? "left" : "none"}]
+    Set $f.unit -image [expr {$line && $clock ? "icon-clock" : ""}]
+    Set $f.unit -compound [expr {$line && $clock ? "left" : "none"}]
     if {$age eq ""} {
         ztk::class $f.value remove old
         place forget $f.age
@@ -149,12 +171,12 @@ proc hud::Number {f name text unit age} {
     } else {
         Set $f.age -text $age
         ztk::class $f.value add old
-        if {$line} { place forget $f.age } else { place $f.age -in $f.name -relx 1 -x 8 -rely .5 -anchor w }
+        if {$small} { place forget $f.age } else { place $f.age -in $f.name -relx 1 -x 8 -rely .5 -anchor w }
         if {$known} { place $f.dash -in $f.value -relx 0 -rely 1 -y -2 -relwidth 1 -height 2 } else { place forget $f.dash }
     }
-    set say "$name [expr {$known ? "$text $unit" : {not known}}]"
-    if {$age ne ""} { append say ", $age old" }
-    if {[dict get [ztk::accessible $f.value] -name] ne $say} { ztk::accessible $f.value -name $say }
+    set words "$name [expr {$known ? "$text $unit" : {not known}}]"
+    if {$age ne ""} { append words ", $age old" }
+    if {[dict get [ztk::accessible $f.value] -name] ne $words} { ztk::accessible $f.value -name $words }
 }
 
 proc hud::Set {w option value} {

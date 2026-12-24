@@ -229,10 +229,10 @@ test window.menu-2 {the menu of the chart, and what is off with no chart} -const
     join [entries .menu.m.chart] \n
 } -cleanup { destroy .menu.m } -result {{Zoom in} Ctrl++ off
 {Zoom out} Ctrl+- off
-{Show all of the chart} Ctrl+0 off
+{Show all charts} Ctrl+0 off
 {North up} Ctrl+Up off
 -
-{Go to…} Ctrl+F
+{Go to a place…} Ctrl+F
 Scale… off
 -
 Colors
@@ -437,7 +437,7 @@ test window.more-3 {More has what is nowhere else, each row is for a finger, and
     drive::Settle
     drive::click More
     lappend out {*}[lsort [rows]]
-} -result {{Full screen} {Go to a place} {Ships around you} {Show all of the chart} 0 {Full screen} {Go to a place} {Ships around you}}
+} -result {{Full screen} {Go to a place} {Ships around you} {Show all charts} 0 {Full screen} {Go to a place} {Ships around you}}
 
 test window.more-4 {each row does its work, and the arrow of the vessels goes back} -constraints !mac -body {
     screen_on computer
@@ -449,7 +449,7 @@ test window.more-4 {each row does its work, and the arrow of the vessels goes ba
     lappend out [winfo exists .goto] [page::at]
     goto::close
     drive::click More
-    drive::click "Show all of the chart" -role button
+    drive::click "Show all charts" -role button
     lappend out [moves] [page::at]
     drive::click More
     drive::click "Ships around you" -role button

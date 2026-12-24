@@ -43,7 +43,7 @@ Label.big.wide { font-size: 38px; }
 Label.big.slim { font-size: 30px; }
 /* The numbers of a narrow window, before a person opens the large ones */
 Label.big.little { font-size: 28px; }
-Label.big.little.slim { font-size: 24px; }
+Label.big.little.slim, Label.big.little.aged { font-size: 24px; }
 Label.unit { font-size: 15px; font-weight: 600; color: var(--soft); }
 Label.age { font-size: 13px; font-weight: 700; }
 Label.old { font-weight: 400; color: var(--soft); }

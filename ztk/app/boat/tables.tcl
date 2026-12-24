@@ -20,6 +20,10 @@ namespace eval table {
     variable down 0
     variable turn 0
     variable next ""
+    # When the table was opened. A plugin fills it a moment later, so for this many
+    # milliseconds an empty table says nothing.
+    variable opened 0
+    variable patience 1500
     # The words of a sailor for the short ones of a plugin: the button that
     # sorts, and the text with the value
     variable words {
@@ -38,6 +42,13 @@ proc table::Find {plugin key} {
 }
 # The core says "AIS Targets", and a person sees ships.
 proc table::Name {t} { expr {[dict get $t title] eq "AIS Targets" ? "Ships around you" : [dict get $t title]} }
+
+# A ship with no name has its number, the MMSI. The list, the report, and the
+# alarm say it in one way. A number that begins with 99 is a buoy or a beacon.
+proc table::Called {name} {
+    if {![regexp {^(?:MMSI |AtoN )?(\d{7,10})$} $name - number]} { return $name }
+    string cat [expr {[string match 99* $number] && [string length $number] == 9 ? "Buoy or beacon" : "Ship"}] " " $number
+}
 proc table::Title {plugin key} { set t [Find $plugin $key]; expr {$t eq "" ? "Ships around you" : [Name $t]} }
 
 # ---- What the core says
@@ -74,6 +85,7 @@ proc table::Known {mine status value args} {
     set at [list [dict get $t plugin] [dict get $t key]]
     set sort [dict get $t sort]
     set down [dict get $t down]
+    variable opened [clock milliseconds]
     Ask
 }
 
@@ -83,7 +95,12 @@ proc table::Got {mine status value args} {
     variable turn
     if {$mine != $turn} return
     # The plugin can stop while its table is open.
-    if {$status ne "ok"} { Shut; set value {} }
+    if {$status ne "ok"} { Shut; set value {} } elseif {!$known && $value eq ""} {
+        variable opened
+        variable patience
+        variable next
+        if {[clock milliseconds] - $opened < $patience} { after cancel $next; set next [after 60 table::Ask]; return }
+    }
     if {$known && $value eq $rows} return
     set known 1
     set rows $value
@@ -164,13 +181,13 @@ proc table::Row {columns row} {
         set text [text $type $value]
         if {$key eq $sort} { set right $text }
         if {$type eq "text"} {
-            if {$name eq ""} { set name $text } else { lappend last [string trim "$label $text"] }
+            if {$name eq ""} { set name [Called $text] } else { lappend last [string trim "$label $text"] }
             continue
         }
         lappend parts [expr {[dict exists $words $label] ? [format [lindex [dict get $words $label] 1] $text] : "$label $text"}]
     }
     set line [join [concat $parts $last] ", "]
-    if {$flag eq "alarm"} { set right Alarm } elseif {$flag ne ""} { set right [string totitle $flag] } elseif {$right eq $name} { set right "" }
+    if {$flag eq "alarm"} { set right Alarm } elseif {$flag ne ""} { set right [string totitle $flag] } elseif {[Called $right] eq $name} { set right "" }
     set at [dict get $row at]
     page::to [expr {$name eq "" ? "No name" : $name}] $line $right [expr {$at eq "" ? "" : [list table::Go [dict get $row id] {*}$at]}] [expr {$flag ne ""}]
 }

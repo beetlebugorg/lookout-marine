@@ -197,6 +197,41 @@ test hud.small-5 {each number of the line is whole at each width, with its unit,
     list $out $lines
 } -result {{} {320 0 360 0 480 0 600 0 620 0 640 0 700 0 710 0 711 1 720 1 799 1}}
 
+test hud.small-7 {the age of an old number is whole on a phone, and "No position" says it for all} -body {
+    set out {}
+    set old {state lost age 95}
+    foreach width {360 390} {
+        foreach {fix speed course} {{state live lon -76.4 lat 38.9} 0 0 {state live lon -76.4 lat 38.9} 1 0 {state lost} 1 1} {
+            screen_on phone fix $fix
+            wm geometry . ${width}x720
+            set numbers {}
+            foreach value {12.7 1.571 38.1} is [list $speed $course 1] { lappend numbers [dict merge [list value $value age 0.4 state live] [expr {$is ? $old : ""}]] }
+            core::boat {*}$numbers
+            core::tell Boat
+            set ::hud::since [expr {[clock seconds] - 95}]
+            hud::Numbers
+            at_rest
+            foreach x {speed course depth} {
+                set f .bar.numbers.$x
+                foreach p {value unit} { if {[winfo x $f.$p] + [winfo reqwidth $f.$p] > [winfo width $f]} { lappend out "$width $x $p" } }
+            }
+            lappend out [lmap x {speed course depth} { .bar.numbers.$x.unit cget -text }] [winfo ismapped .bar.numbers.depth.dash]
+        }
+    }
+    join $out \n
+} -result {kn {} {1 min}
+1
+{1 min} {} {1 min}
+1
+kn {} m
+1
+kn {} {1 min}
+1
+{1 min} {} {1 min}
+1
+kn {} m
+1}
+
 test hud.small-6 {a phone on its side has one line, with the distance below the position} -body {
     set out {}
     foreach size {636x360 667x375 710x400} {
@@ -756,7 +791,7 @@ test overlay.pin-5 {how near a vessel comes stands first, and the number of one 
     screen_on phone symbol [vessel "MMSI 367000001" rows {{MMSI 367000001} {SOG "8.0 kn"} {CPA "12 m"} {TCPA "3.6 min"}}]
     report 200 300
     list [.report.title cget -text] [.report.rows get 1.0 end-1c]
-} -result "{MMSI 367000001} {Passes at\t12 m\nPasses in\t3.6 min\nSpeed\t8.0 kn}"
+} -result "{Ship 367000001} {Passes at\t0.01 nm\nPasses in\t4 min\nSpeed\t8.0 kn}"
 
 test overlay.hover-1 {the pointer rests on a vessel: its data shows, and it goes with the pointer, the vessel, or a click} -body {
     screen_on computer symbol [vessel ANNE]
@@ -868,9 +903,9 @@ test pick.open-5 {the answer for an older tap does not come back} -body {
 test pick.list-1 {the button goes through the objects} -body {
     screen_on phone objects [list $::buoy $::area]
     report 200 300
-    drive::click "1 more here"
+    drive::click "Next: 2 of 2"
     set out [drive::sees "Depth area"]
-    drive::click "1 more here"
+    drive::click "Next: 1 of 2"
     lappend out [drive::sees "Lighted Buoy 5"]
 } -result {1 1}
 
@@ -1078,7 +1113,7 @@ test pick.hold-4 {the card drops a marker, and has the name of one that is there
     screen_on phone follow off objects [list $water]
     at_rest
     rest_at 180 400
-    drive::click Marker
+    drive::click "Drop a marker"
     set out [list [llength $::core::marks] [hold::shown]]
     set ::core::on {180 400}
     rest_at 180 400
@@ -1102,7 +1137,7 @@ test menu.open-3 {the entries for a place, and for a marker} -body {
     lappend out [drive::sees "Lighted Buoy 5"]
     menu_at 300 200
     lappend out [lrange [choices] 1 2]
-} -cleanup { destroy .chart.menu } -result {{{What is here?} {Drop a marker} {Copy 38°58.212'N 076°27.978'W} {Go to…} {Show all charts}} 1 {{Rename “Mark 1”…} {Remove “Mark 1”}}}
+} -cleanup { destroy .chart.menu } -result {{{What is here?} {Drop a marker} {Copy 38°58.212'N 076°27.978'W} {Go to a place…} {Show all charts}} 1 {{Rename “Mark 1”…} {Remove “Mark 1”}}}
 
 test menu.open-4 {a press beside the menu closes it, and does nothing else} -body {
     screen_on computer objects [list $::buoy]
@@ -1204,7 +1239,7 @@ test pick.source-1 {the fold has each attribute, and it is closed at the start} 
     drive::click "Hide the data of the chart"
     lappend out [string match *OBJNAM* [.report.rows get 1.0 end]]
     # The second object has no data, so it has no fold.
-    drive::click "1 more here"
+    drive::click "Next: 2 of 2"
     lappend out [drive::sees "Data of the chart"]
 } -result [list 0 [list {OBJNAM  Buoy [exit]} RTPBCN "\u2003SIGPER  4"] 0 0]
 
@@ -1221,7 +1256,7 @@ test chart.goto-1 {a position that a person types is in the middle, and the pane
     screen_on phone
     chart::menu 200 300
     update
-    .chart.menu invoke "Go to…"
+    .chart.menu invoke "Go to a place…"
     drive::fill Position "38 58.3 N 76 27.7 W"
     set out [list [.goto.sub cget -text] [core::calls {chart go *}]]
     drive::click Go
@@ -1887,7 +1922,7 @@ test ais.target-list-1 {each vessel with what is known, and nothing for what is 
     drive::Settle
     list [drive::sees "0.92 nm away, at 045°, 8.0 kn, passes at 0.05 nm, in 4 min, MMSI 367000001"] \
         [drive::sees "2.00 nm away, at 270°, 0.0 kn"] [drive::sees "20.0 kn, passes at 1.00 nm, in 1 h 15 min, MMSI 367000003"] \
-        [dict get [ztk::accessible [drive::find ANNE -role button]] -description] [drive::sees 367000002] $::core::open
+        [dict get [ztk::accessible [drive::find ANNE -role button]] -description] [drive::sees "Ship 367000002"] $::core::open
 } -result {1 1 1 Alarm 1 1}
 
 test ais.target-list-2 {a second press on a choice turns the order, and the plugin stops when the page goes} -body {
@@ -1955,7 +1990,26 @@ test ais.locate-2 {a plugin with other names for its symbols: the card is of the
     lappend out [pick::shown] [core::calls {pick at *}]
 } -result {At the place 0 {}}
 
+test ais.target-list-5 {the page waits a moment for the first ships, and does not say that there are none} -body {
+    screen_on phone table {}
+    table::open
+    drive::Settle
+    set out [llength [lsearch -all [drive::names] "Nothing to show yet.*"]]
+    set ::core::table $::ships
+    after 200 {set ::go 1}; vwait ::go
+    drive::Settle
+    lappend out [drive::sees ANNE]
+    page::close
+    set ::core::table {}
+    table::open
+    drive::Settle
+    after 1800 {set ::go 1}; vwait ::go
+    drive::Settle
+    lappend out [llength [lsearch -all [drive::names] "Nothing to show yet.*"]]
+} -result {0 1 1}
+
 test ais.target-list-4 {with no vessel, and with no plugin, the page says so} -body {
+    set ::table::patience 0
     set out {}
     foreach rows {{} none} text {{Nothing to show yet.*} {Nothing here can*}} {
         screen_on phone table $rows
@@ -1964,7 +2018,7 @@ test ais.target-list-4 {with no vessel, and with no plugin, the page says so} -b
         lappend out [llength [lsearch -all [drive::names] $text]]
     }
     set out
-} -result {1 1}
+} -cleanup { set ::table::patience 1500 } -result {1 1}
 
 test plugin.list-2 {an app with no plugins says so} -body {
     screen_on phone plugins {}
