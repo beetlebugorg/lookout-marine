@@ -94,8 +94,9 @@ pub const List = struct {
     arena: std.heap.ArenaAllocator.State = .{},
     list: []const Data = &.{},
 
-    /// Takes `arena`, which has `list`.
-    pub fn put(s: *List, arena: std.heap.ArenaAllocator, list: []const Data) void {
+    /// Takes `arena`, which has `list`. A pointer, because a copy that is made
+    /// before the list is ready does not know the last memory of the arena.
+    pub fn put(s: *List, arena: *std.heap.ArenaAllocator, list: []const Data) void {
         var old: std.heap.ArenaAllocator = undefined;
         {
             s.lock.lockUncancelable(s.io);
@@ -113,8 +114,10 @@ pub const List = struct {
         return (Data{ .list = s.list }).value(it);
     }
 
+    /// Frees the list. An empty one takes its place.
     pub fn deinit(s: *List) void {
-        s.put(.init(s.gpa), &.{});
+        var none: std.heap.ArenaAllocator = .init(s.gpa);
+        s.put(&none, &.{});
     }
 };
 

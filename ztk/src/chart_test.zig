@@ -855,18 +855,20 @@ test "an error in the command of a question is reported, and the next answer sti
     r.answers.ok(try r.answers.ask("nosuch"), .none);
     r.answers.ok(try r.answers.ask("answer"), .{ .number = 0.5 });
     try r.until("set got", "{ok 0.5}");
-    try r.expect("set events", "failed");
+    // The other threads can send their own events at any time.
+    try r.expect("lsearch -all -inline -not $events Lookout*", "failed");
 }
 
 test "events with one name that wait become one" {
     var r: Rig = undefined;
     try r.init();
     defer r.deinit();
-    r.answers.changed(.{ .LookoutView = true });
-    r.answers.changed(.{ .LookoutView = true, .LookoutAlerts = true });
+    // Two that no other thread sends here.
+    r.answers.changed(.{ .LookoutMariner = true });
+    r.answers.changed(.{ .LookoutMariner = true, .LookoutAlerts = true });
     _ = r.answers.drain(&r.it);
-    try r.expect("lsort $events", "LookoutAlerts LookoutView");
-    try testing.expect(!r.answers.drain(&r.it));
+    _ = r.answers.drain(&r.it);
+    try r.expect("list [llength [lsearch -all $events LookoutMariner]] [llength [lsearch -all $events LookoutAlerts]]", "1 1");
 }
 
 test "an open that fails says so, and the old chart stays" {

@@ -525,7 +525,7 @@ pub const Chart = struct {
             if (ch.alerts_seq == none) return false;
             ch.alerts_seq = none;
             const had = ch.alerts.list.len > 0;
-            ch.alerts.put(.init(ch.gpa), &.{});
+            ch.alerts.deinit();
             return had;
         };
         // Null with no plugins.
@@ -562,7 +562,7 @@ pub const Chart = struct {
         };
         // Only this thread writes the list, so it can read it with no lock.
         const same = out.len == 0 and ch.alerts.list.len == 0;
-        ch.alerts.put(arena, out);
+        ch.alerts.put(&arena, out);
         ch.alerts_seq = seq;
         return !same;
     }
