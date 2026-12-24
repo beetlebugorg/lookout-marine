@@ -1400,7 +1400,8 @@ test "a question that takes long holds up no frame, and its answer is for the vi
     // The question stands. The chart moves and draws, and another one has its answer.
     try r.until("lindex [lookout::chart view] 0", "20.0");
     try r.until("lindex $got 0 0", "place");
-    try testing.expect(r.core.thinking.load(.acquire));
+    // Its thread can come to it later than the chart to the other one.
+    while (!r.core.thinking.load(.acquire)) std.Thread.yield() catch {};
     r.core.think.store(false, .release);
     try r.until("list [lindex $got 1 0] [lindex $got 1 1] [lindex $got 1 2 0]", "water ok 10.0");
 }
@@ -2251,6 +2252,11 @@ test "the charts of NOAA: the script brings the files, and the service orders th
         defer r.deinit();
         _ = try r.it.eval("lookout::noaa loader {lappend loads}");
         try r.until("llength [lookout::noaa state]", "44");
+        // The page is there first, and then the service goes on.
+        for (0..400) |_| {
+            if (@atomicLoad(u32, &x.resumed, .acquire) != 0) break;
+            try testing.io.sleep(.fromMilliseconds(10), .awake);
+        }
         try testing.expectEqual(@as(u32, 1), x.resumed);
         try r.expect("dict get [lookout::noaa state] catalog", "0");
         try r.expect("lookout::noaa regions", "{id d5 name Mid-Atlantic box {-78.5 33.8 -73.4 40.6} panel states} {id d17 name Alaska box {-169.0 51.5 -130.5 71.4} panel alaska}");
