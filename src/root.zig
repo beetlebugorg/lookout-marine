@@ -1446,21 +1446,14 @@ pub const Lookout = struct {
         // Set an immediate view + zoom clamps from the FIRST cell — no compositor
         // needed — so the window can render right away.
         self.applyZoomAndView();
-        // What the renderer draws from. ONE chart binds straight to its archive
-        // and never touches the compositor: charttable reads pmtiles itself, so
-        // the whole tile path for a single cell is inside it. A library goes
-        // through tile57's compositor below, once the partition is built.
+        // Each chart goes through tile57's compositor, also one chart alone. Its
+        // archive keeps the signs of a line as a run of the line, and only the
+        // compositor sets the signs along it. Bound straight to the renderer, the
+        // limits of areas had most of their signs missing.
         self.refreshLibraryFacts();
-        if (self.charts.items.len == 1) {
-            if (self.chartPath(0)) |p| {
-                self.ct.bindChart(p) catch |e| {
-                    std.debug.print("chart source: {s}\n", .{@errorName(e)});
-                };
-            }
-        }
         // Compose over the whole library (the slow ownership-partition build) on a
         // worker thread; the window shows a loader until it lands (see tick).
-        if (self.charts.items.len > 1) {
+        if (self.charts.items.len > 0) {
             self.loading = true;
             self.compose_done.store(false, .release);
             self.compose_thread = std.Thread.spawn(.{}, composeWorker, .{self}) catch blk: {
