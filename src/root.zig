@@ -4764,7 +4764,7 @@ test "a chart added to one that the compositor refuses shows, and the first alon
     const side = 128;
     const Look = struct {
         /// How many colors stand in a view of the chart at `path`.
-        fn colors(l: *Lookout, path: [:0]const u8, zoom: enum { whole, near }) !usize {
+        fn colors(l: *Lookout, path: [:0]const u8, zoom: enum { whole, each }) !usize {
             var err: cc.tile57_error = undefined;
             var chart: ?*cc.tile57_chart = null;
             if (cc.tile57_chart_open(path.ptr, &chart, &err) != cc.TILE57_OK) return error.NoChart;
@@ -4776,14 +4776,15 @@ test "a chart added to one that the compositor refuses shows, and the first alon
             l.apiLock();
             // The limits of the zoom come with the composition.
             l.pollCompose(true);
-            l.setView(.{ .lon = (info.west + info.east) / 2, .lat = (info.south + info.north) / 2, .zoom = switch (zoom) {
-                .whole => @log2(360.0 * side / 256.0 / (info.east - info.west)),
-                .near => @floatFromInt(info.max_zoom),
-            } });
             l.apiUnlock();
+            const levels: usize = if (zoom == .each) info.max_zoom - info.min_zoom + 1 else 1;
             var most: usize = 0;
-            for (0..400) |_| {
+            for (0..levels * 200) |n| {
                 l.apiLock();
+                if (n % 200 == 0) l.setView(.{ .lon = (info.west + info.east) / 2, .lat = (info.south + info.north) / 2, .zoom = switch (zoom) {
+                    .whole => @log2(360.0 * side / 256.0 / (info.east - info.west)),
+                    .each => @floatFromInt(info.min_zoom + n / 200),
+                } });
                 _ = l.frameStep();
                 const drawn = l.renderRgba(pixels) catch false;
                 l.apiUnlock();
@@ -4803,7 +4804,7 @@ test "a chart added to one that the compositor refuses shows, and the first alon
         else => return e,
     };
     defer l.close();
-    const alone = try Look.colors(l, paths[0], .near);
+    const alone = try Look.colors(l, paths[0], .each);
     const empty = try Look.colors(l, paths[1], .whole);
     l.apiLock();
     const added = l.chartsAdd(&.{paths[1]});
