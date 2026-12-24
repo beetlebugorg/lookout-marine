@@ -129,6 +129,8 @@ pub fn parsePosition(raw: []const u8) ?Position {
     if (i < raw.len and std.mem.findScalar(u8, ",;/", raw[i]) != null) i += 1;
     const second = parseHalf(raw, &i) orelse return null;
     if (i != raw.len) return null;
+    // In "N38 20 16 27 W" nothing says whether 16 is a second or a degree.
+    if (first.axis != .none and second.axis != .none and first.leads != second.leads) return null;
     // Latitude first in a pair with no letters
     if (first.axis == .none and second.axis == .none) return inRange(first.value, second.value);
     if (first.axis == .lat and second.axis == .lon) return inRange(first.value, second.value);
@@ -158,10 +160,10 @@ fn wrapLon(lon: f64) f64 {
     return if (shifted <= 0) shifted + 180 else shifted - 180;
 }
 
-const Half = struct { value: f64, axis: enum { none, lat, lon } };
+const Half = struct { value: f64, axis: enum { none, lat, lon }, leads: bool = false };
 
 /// The marks after the degrees, the minutes and the seconds
-const part_marks = [3][]const []const u8{ &.{ "°", "º" }, &.{ "'", "′", "’" }, &.{ "\"", "″", "”" } };
+const part_marks = [3][]const []const u8{ &.{ "°", "º" }, &.{ "'", "′", "’" }, &.{ "\"", "″", "”", "''", "′′", "’’" } };
 
 /// "deg [min [sec]]" with a hemisphere before or after it, or one signed number.
 /// `at` ends past the spaces behind it.
@@ -179,7 +181,11 @@ fn parseHalf(s: []const u8, at: *usize) ?Half {
         if (parts > 0 and n.value >= 60) return null;
         value += n.value / unit;
         parts += 1;
-        const fraction = std.mem.findScalar(u8, s[i..n.end], '.') != null;
+        const point = std.mem.findScalar(u8, s[i..n.end], '.');
+        const fraction = point != null;
+        // A GPS writes "0058.3N" for 0 degrees and 58.3 minutes. No degree has
+        // four digits, and no minute or second has three.
+        if ((point orelse n.end - i) > @as(usize, if (parts == 1) 3 else 2)) return null;
         i = skipSpace(s, n.end);
         if (skipAny(s, &i, marks)) {
             i = skipSpace(s, i);
@@ -202,6 +208,7 @@ fn parseHalf(s: []const u8, at: *usize) ?Half {
     return .{
         .value = if (letter == 's' or letter == 'w') -value else value,
         .axis = if (letter == 'n' or letter == 's') .lat else .lon,
+        .leads = leads,
     };
 }
 
@@ -578,6 +585,16 @@ test "the usage bands are numbered from the overview" {
     try t.expectEqualStrings("Berthing", bandName(6));
     try t.expectEqualStrings("Unknown", bandName(0));
     try t.expectEqualStrings("Unknown", bandName(7));
+}
+
+test "a position that can be read in two ways is refused" {
+    for ([_][]const u8{
+        "0058.3N 00127.7W", "0030N 00115W",     "N38 20 16 27 W",
+        "N38-20-16-27W",    "38 0036 N 76 W",   "N38,5W",
+        "38 20 N W 76 27",  "3858.3N 07627.7W",
+    }) |s| try t.expect(parsePosition(s) == null);
+    try expectPosition("38°58'30''N 76°27'42''W", 38.975, -(76 + 27.0 / 60.0 + 42.0 / 3600.0));
+    try expectPosition("38°58′30′′N 76°27’42’’W", 38.975, -(76 + 27.0 / 60.0 + 42.0 / 3600.0));
 }
 
 fn expectPosition(raw: []const u8, lat: f64, lon: f64) !void {
