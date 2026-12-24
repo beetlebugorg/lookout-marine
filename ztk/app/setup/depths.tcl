@@ -1,0 +1,203 @@
+# The page "Your boat": a person types the draft and the water that must be left
+# under the keel, and the chart gets the depths for it. The first start has this
+# page, and so do the settings.
+#
+# The core has the rules (`lookout::mariner depthplan`). The boat stays in meters,
+# also when the page shows feet, so a change of the unit does not change the boat.
+
+namespace eval depths {
+    # What is in the field, the boat of a person who still types, how long a stop
+    # of the hands is in ms, and the picture as it is drawn now
+    variable typed ""
+    variable half {}
+    variable stop 700
+    variable drawn {}
+}
+
+page::define Boat depths::Page {string cat "Your boat"}
+
+# {DRAFT CLEARANCE} of the person, or of a small boat to start with
+proc depths::Boat {} {
+    variable half
+    if {$half ne ""} { return $half }
+    set boat [::lookout::mariner boat]
+    if {$boat ne ""} { return $boat }
+    set p [::lookout::mariner depthplan 0 0 [settings::get depth-unit]]
+    list [dict get $p draft] [dict get $p clearance]
+}
+proc depths::Plan {{boat ""}} {
+    if {$boat eq ""} { set boat [Boat] }
+    ::lookout::mariner depthplan {*}$boat [settings::get depth-unit]
+}
+proc depths::Unit {} { expr {[settings::get depth-unit] eq "feet" ? 0.3048 : 1.0} }
+
+# Meters for the field, in the unit of the person and without it
+proc depths::Bare {meters} {
+    set text [format %.2f [expr {$meters / [Unit]}]]
+    string trimright [string trimright $text 0] .
+}
+
+# The draft of the text in meters, or nothing for a text that is no draft
+proc depths::Read {text} {
+    set text [string map {, .} [string trim $text]]
+    if {![regexp {^\d*\.?\d*$} $text] || ![string is double -strict $text] || $text <= 0} return
+    expr {$text * [Unit]}
+}
+
+# The draft for a row, when a person typed one
+proc depths::Short {} { set b [::lookout::mariner boat]; expr {$b eq "" ? "" : "[Bare [lindex $b 0]] [expr {[Unit] == 1 ? "m" : "ft"}]"} }
+
+# 1 when the chart has the depths of the plan
+proc depths::Is {plan} {
+    foreach name {safety-depth shallow-contour safety-contour deep-contour} {
+        if {abs([settings::get $name] - [dict get $plan $name]) > 1e-6} { return 0 }
+    }
+    return 1
+}
+
+proc depths::Page {} {
+    variable typed
+    lassign [Boat] draft clearance
+    set plan [Plan]
+    set feet [expr {[settings::get depth-unit] eq "feet"}]
+    # The field has its own text while a person writes in it.
+    set now [expr {[Read $typed] ne "" ? [Read $typed] : -1}]
+    if {[focus] ne [Field] && abs($now - $draft) > 1e-6} { set typed [Bare $draft] }
+    set why [Wrong $typed $plan]
+    Picture $plan
+    page::field "Draft in [expr {$feet ? "feet" : "meters"}]" [expr {$why ne "" ? $why : "From the waterline to the lowest point of the keel"}] $typed depths::Type {depths::Done; focus .} [expr {$why ne ""}]
+    # A person who goes on to another part, or closes the page, is done.
+    foreach e {<FocusOut> <Destroy>} { bind [Field] $e depths::Done }
+    page::pick Unit "" {meters Meters feet Feet} [settings::get depth-unit] depths::Measure
+    page::head "Water under the keel"
+    set choices {}
+    foreach x [dict get $plan clearances] { lappend choices [format %.4f $x] [settings::Depth $x] }
+    page::pick "" "" $choices [format %.4f [dict get $plan clearance]] depths::Keep
+    page::say "What must be left at the shallowest place of your way."
+    page::head "What the chart shows for it"
+    foreach {name sub text} {
+        safety-depth "Depth numbers are bold up to here" "Your boat needs"
+        safety-contour "The next line that charts have. Less is not safe" "Safety line"
+        deep-contour "From this depth" "Deep water"
+    } { page::state $text $sub [settings::Depth [dict get $plan $name]] none }
+    page::say "The depths of a chart have no tide and no waves in them, and a survey can be old. Leave room for that."
+    variable half
+    if {$why eq "" && $half eq "" && ![Is $plan]} { page::foot; page::buttons {{"Use these depths" depths::Use main}} }
+}
+# The field, or nothing before the page has one
+proc depths::Field {} {
+    foreach w [dict values $::page::rows] { if {[winfo exists $w.c] && [winfo class $w.c] eq "Entry"} { return $w.c } }
+    return none
+}
+
+proc depths::Wrong {text plan} {
+    set draft [Read $text]
+    if {$draft eq ""} { return "Type a number, such as [expr {[Unit] == 1 ? "1.8" : "5.5"}]" }
+    if {$draft > [dict get $plan max] + 1e-6} { return "[settings::Depth [dict get $plan max]] is the most" }
+}
+
+# The page shows the depths for each number at once. The chart gets them when the
+# hands stop: the "1" of "12" is another boat, and one that needs less water.
+proc depths::Type {text} {
+    variable typed
+    # The page itself put this text there, such as after a change of the unit.
+    if {$text eq $typed} return
+    set typed $text
+    variable half
+    variable stop
+    after cancel depths::Done
+    set boat [Boat]
+    if {[Wrong $text [Plan]] ne ""} { set half {} } else {
+        set half [list [Read $text] [lindex $boat 1]]
+        after $stop depths::Done
+    }
+    page::refresh Boat
+}
+proc depths::Done {} {
+    variable half
+    after cancel depths::Done
+    if {$half ne ""} Use
+}
+proc depths::Keep {clearance} { variable half; set half [list [lindex [Boat] 0] [expr {$clearance + 0}]]; Use }
+
+# A plan has whole meters or whole feet, so another unit has other depths.
+proc depths::Measure {unit} {
+    Done
+    if {$unit eq [settings::get depth-unit]} return
+    set boat [Boat]
+    set was [Is [Plan]]
+    variable typed ""
+    settings::Set depth-unit $unit
+    if {$was} Use
+    page::refresh Boat
+}
+
+proc depths::Use {} {
+    variable half
+    set boat [Boat]
+    set half {}
+    ::lookout::mariner boat {*}$boat
+    set plan [Plan $boat]
+    set new {}
+    foreach name {safety-depth shallow-contour safety-contour deep-contour} { lappend new $name [dict get $plan $name] }
+    settings::Set2 {*}$new
+    page::refresh Boat
+}
+
+# ---- The picture: the ground from the shore to deep water, with its depths
+
+proc depths::Picture {plan} {
+    lassign [page::own ground] w new
+    if {$new} {
+        canvas $w.c -height 156 -width 200 -highlightthickness 0 -borderwidth 0
+        grid $w.c -sticky ew -padx 20 -pady {8 4}
+        grid columnconfigure $w 0 -weight 1
+        bind $w.c <Configure> {depths::Draw %W}
+        ztk::accessible $w.c -role image
+    }
+    variable now $plan
+    Draw $w.c
+}
+
+proc depths::Draw {c} {
+    variable now
+    variable drawn
+    set w [winfo width $c]
+    set say [list $c $now $w [settings::get scheme] [settings::get depth-unit]]
+    # A still picture draws nothing.
+    if {$w < 50 || ($drawn eq $say && [$c find all] ne "")} return
+    set drawn $say
+    $c delete all
+    set high 104
+    $c create rectangle 0 0 $w $high -fill [::lookout::mariner color DEPDW] -outline {} -width 0
+    # From the deep water to the land, each over the one before
+    foreach line [lreverse [dict get $now lines]] token {DEPMD DEPMS DEPVS LANDA} {
+        set points [list 0 $high]
+        set n 0
+        foreach y $line { lappend points [expr {$n / 48.0 * $w}] [expr {$y * $high}]; incr n }
+        lappend points $w $high
+        $c create polygon {*}$points -fill [::lookout::mariner color $token] -outline {}
+        # The safety line is the thick one, as on the chart.
+        if {$token eq "DEPMS"} { set safe [lrange $points 2 end-2] }
+    }
+    $c create line {*}$safe -width 3 -fill [settings::Ink [::lookout::mariner color DEPMD]]
+    foreach spot [dict get $now spots] {
+        lassign $spot x y depth bold
+        set color [::lookout::mariner color [expr {$bold ? "DEPVS" : "DEPDW"}]]
+        $c create text [expr {$x * $w}] [expr {min($high - 9, max(9, $y * $high))}] -text $depth -font [expr {$bold ? "Inter 14 bold" : "Inter 13"}] -fill [settings::Ink $color]
+    }
+    lassign [lmap name {safety-depth safety-contour deep-contour} { settings::Depth [dict get $now $name] }] need safe deep
+    # The key: a part of the water that has no depth of its own is not in it.
+    set key [list DEPVS Danger "to $need" DEPMS Shallow "[lindex $need 0]\u2013$safe" DEPMD Safe "[lindex $safe 0]\u2013$deep" DEPDW Deep "from $deep"]
+    if {$need eq $safe} { set key [lreplace $key 3 5] }
+    set ink [expr {[settings::get scheme] eq "day" ? "#14212b" : "#a9a08f"}]
+    set wide [expr {($w + 6.0) / ([llength $key] / 3)}]
+    set x 0
+    foreach {token word range} $key {
+        $c create rectangle $x 112 [expr {$x + $wide - 6}] 118 -fill [::lookout::mariner color $token] -outline {} -width 0
+        $c create text $x 130 -text $word -anchor w -font {Inter -14 bold} -fill $ink
+        $c create text $x 146 -text $range -anchor w -font {Inter -14} -fill $ink
+        set x [expr {$x + $wide}]
+    }
+    ztk::accessible $c -name "Your boat needs $need. The safety line is at $safe, and deep water is from $deep."
+}

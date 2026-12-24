@@ -119,6 +119,8 @@ pub const Store = opaque {};
 pub const store_plugins = "plugins.v1";
 pub const store_view = "view";
 pub const store_mariner = "mariner.v1";
+/// Its key `boat` has the draft and the clearance under the keel, in meters.
+pub const store_depths = "depths";
 pub const store_raster = "raster";
 
 /// `lookout_chart_sets`, the charts on this device
@@ -215,6 +217,35 @@ pub const NoaaState = extern struct {
     catalog_error: [256]u8 = @splat(0),
 };
 
+/// `lookout_depth_plan`: what a boat needs from the chart, in meters. The fields
+/// from `draft` on are for the screen, in the unit of the person.
+pub const DepthPlan = extern struct {
+    draft_m: f64 = 0,
+    clearance_m: f64 = 0,
+    draft_rounded_m: f64 = 0,
+    safety_depth_m: f64 = 0,
+    shallow_contour_m: f64 = 0,
+    safety_contour_m: f64 = 0,
+    deep_contour_m: f64 = 0,
+    draft: f64 = 0,
+    clearance: f64 = 0,
+    safety_depth: f64 = 0,
+    safety_contour: f64 = 0,
+    deep_contour: f64 = 0,
+    clearances: [4]f64 = @splat(0),
+    metres_per_unit: f64 = 1,
+    draft_step: f64 = 0,
+    draft_max: f64 = 0,
+};
+/// `lookout_depth_preview`: a seabed in a square of 1 by 1, with y down
+pub const DepthPreview = extern struct {
+    y: [4][49]f64 = @splat(@splat(0)),
+    spot_x: [12]f64 = @splat(0),
+    spot_y: [12]f64 = @splat(0),
+    spot_sounding: [12]c_int = @splat(0),
+    spot_bold: [12]c_int = @splat(0),
+};
+
 /// `tile57_mariner`, field for field. tile57 only adds new ones at the end, and
 /// `rest` has room for them. `areas/mariner.zig` says which ones a person sets.
 /// The app gives the others back as they were.
@@ -304,6 +335,8 @@ pub const Api = struct {
     get_mariner: *const fn (*Handle, *Mariner) callconv(.c) void,
     set_mariner: *const fn (*Handle, *const Mariner) callconv(.c) void,
     mariner_defaults: *const fn (*Mariner) callconv(.c) void,
+    depth_plan: *const fn (f64, f64, c_int, *DepthPlan) callconv(.c) void,
+    depth_preview: *const fn (*const DepthPlan, *DepthPreview) callconv(.c) void,
     set_fallback_font: *const fn (*Handle, ?[*]const u8, usize) callconv(.c) void,
     font_covers: *const fn ([*]const u8, usize, u32) callconv(.c) c_int,
     label_font_covers: *const fn (u32) callconv(.c) c_int,
@@ -444,6 +477,8 @@ pub const core: Api = .{
     .get_mariner = lookout_get_mariner,
     .set_mariner = lookout_set_mariner,
     .mariner_defaults = lookout_mariner_defaults,
+    .depth_plan = lookout_depth_plan,
+    .depth_preview = lookout_depth_preview,
     .set_fallback_font = lookout_set_fallback_font,
     .font_covers = lookout_font_covers,
     .label_font_covers = lookout_label_font_covers,
@@ -796,6 +831,8 @@ extern fn lookout_store_list(s: *Store, group: [*:0]const u8, key: [*:0]const u8
 extern fn lookout_store_set_list(s: *Store, group: [*:0]const u8, key: [*:0]const u8, items: [*]const [*:0]const u8, n: usize) void;
 extern fn lookout_store_flag(s: *Store, group: [*:0]const u8, key: [*:0]const u8, fallback: c_int) c_int;
 extern fn lookout_store_set_flag(s: *Store, group: [*:0]const u8, key: [*:0]const u8, value: c_int) void;
+extern fn lookout_depth_plan(draft_m: f64, clearance_m: f64, feet: c_int, out: *DepthPlan) void;
+extern fn lookout_depth_preview(plan: *const DepthPlan, out: *DepthPreview) void;
 extern fn lookout_frame_next(h: *Handle, out: *Frame) void;
 extern fn lookout_frame_kick(h: *Handle) void;
 extern fn lookout_fmt_scale(denominator: f64, out: ?[*]u8, cap: usize) usize;

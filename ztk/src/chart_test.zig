@@ -358,6 +358,8 @@ const Core = struct {
     saved: [512:0]u8 = @splat(0),
     kept: bool = false,
     flushed: u32 = 0,
+    /// The text of the boat in the settings file
+    boat: [64:0]u8 = @splat(0),
     mariner: c.Mariner = .{ .device_scale = 3, .rest = @splat(7) },
     /// The settings in the file
     stored: ?c.Mariner = null,
@@ -424,6 +426,8 @@ const Core = struct {
         .get_mariner = getMariner,
         .set_mariner = setMariner,
         .mariner_defaults = marinerDefaults,
+        .depth_plan = depthPlan,
+        .depth_preview = depthPreview,
         .set_fallback_font = setFont,
         .font_covers = fontCovers,
         .label_font_covers = labelCovers,
@@ -690,12 +694,14 @@ const Core = struct {
         n.* = if (of(@ptrCast(s)).saved[0] == 0) 0 else keys.all.len;
         return &keys.all;
     }
-    fn storeText(s: *c.Store, _: [*:0]const u8, _: [*:0]const u8) callconv(.c) c.Text {
+    fn storeText(s: *c.Store, group: [*:0]const u8, _: [*:0]const u8) callconv(.c) c.Text {
+        if (std.mem.eql(u8, std.mem.span(group), "depths")) return if (of(@ptrCast(s)).boat[0] == 0) null else &of(@ptrCast(s)).boat;
         return &of(@ptrCast(s)).saved;
     }
     fn storeSetText(s: *c.Store, group: [*:0]const u8, _: [*:0]const u8, text: [*:0]const u8) callconv(.c) void {
-        if (!std.mem.eql(u8, std.mem.span(group), "plugins.v1")) return;
         const t = std.mem.span(text);
+        if (std.mem.eql(u8, std.mem.span(group), "depths")) @memcpy(of(@ptrCast(s)).boat[0 .. t.len + 1], t[0 .. t.len + 1]);
+        if (!std.mem.eql(u8, std.mem.span(group), "plugins.v1")) return;
         @memcpy(of(@ptrCast(s)).saved[0 .. t.len + 1], t[0 .. t.len + 1]);
     }
     fn setStore(h: *c.Handle, s: ?*c.Store) callconv(.c) void {
@@ -1075,6 +1081,16 @@ const Core = struct {
     };
     fn marinerDefaults(out: *c.Mariner) callconv(.c) void {
         out.* = defaults;
+    }
+    /// The rules are in the core. This one only shows what comes in and goes out.
+    fn depthPlan(draft: f64, clearance: f64, feet: c_int, out: *c.DepthPlan) callconv(.c) void {
+        out.* = .{ .draft_m = draft, .clearance_m = clearance, .safety_depth_m = 3, .shallow_contour_m = 3, .safety_contour_m = 5, .deep_contour_m = 10, .clearances = .{ 1, 2, 3, 5 }, .metres_per_unit = if (feet != 0) 0.5 else 1, .draft_max = 30 };
+    }
+    fn depthPreview(plan: *const c.DepthPlan, out: *c.DepthPreview) callconv(.c) void {
+        out.y[3][48] = 0.25;
+        out.spot_x[1] = 0.5;
+        out.spot_sounding[1] = @intFromFloat(plan.safety_contour_m);
+        out.spot_bold[1] = 1;
     }
     fn readMariner(s: *c.Store, out: *c.Mariner) callconv(.c) void {
         if (of(@ptrCast(s)).stored) |m| out.* = m;
@@ -1913,6 +1929,37 @@ test "a setting goes to the chart and into the file, keeps what is not of the pe
     try r.until("lookout::mariner languages", "und zho");
     try testing.expect(!r.core.mariner.text_names);
     try testing.expectEqual(2, r.core.flushed);
+}
+
+test "the boat is there at the next start, and the plan for it is the one of the core" {
+    var r: Rig = undefined;
+    try r.init();
+    defer r.deinit();
+    r.ch.store = @ptrCast(&r.core);
+    try r.expect("lookout::mariner boat", "");
+    try r.expect("lookout::mariner boat 1.8 0.6; lookout::mariner boat", "1.8 0.6");
+    try r.expect("list [catch {lookout::mariner boat 0 0.6}] $::errorCode [lookout::mariner boat]", "1 {LOOKOUT mariner NUMBER} {1.8 0.6}");
+    // The chart thread writes the file.
+    _ = try r.it.eval("lookout::chart open {a}");
+    try r.until("lookout::chart state", "open");
+    const mariner = @import("areas/mariner.zig");
+    mariner.forget();
+    try r.expect("lookout::mariner boat", "");
+    mariner.recall(&r.ch);
+    try r.expect("lookout::mariner boat", "1.8 0.6");
+    // A file that a hand broke says nothing.
+    for ([_][]const u8{ "1.8", "-1 2", "a b", "nan 1", "1.8 9999" }) |bad| {
+        r.core.boat = @splat(0);
+        @memcpy(r.core.boat[0..bad.len], bad);
+        mariner.forget();
+        mariner.recall(&r.ch);
+        try r.expect("lookout::mariner boat", "");
+    }
+
+    _ = try r.it.eval("set p [lookout::mariner depthplan 1.8 0.6 feet]");
+    try r.expect("lmap k {draft clearance safety-depth shallow-contour safety-contour deep-contour clearances max} { dict get $p $k }", "1.8 0.6 3.0 3.0 5.0 10.0 {0.5 1.0 1.5 2.5} 15.0");
+    try r.expect("list [llength [dict get $p lines]] [lindex $p end-2 3 48] [llength [dict get $p spots]] [lindex [dict get $p spots] 1]", "4 0.25 12 {0.5 0.0 5 1}");
+    try r.expect("list [catch {lookout::mariner depthplan 1.8 0.6 fathoms}] $::errorCode", "1 {LOOKOUT mariner ARGS}");
 }
 
 test "each setting has a type, a value, a default, and its limits" {
