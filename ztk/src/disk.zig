@@ -1,7 +1,7 @@
 //! Files and folders of the system, on each system of the app.
 //!
 //! The `std.Io` that ztk has on iOS opens and reads files, and every other
-//! function of it fails. So these two use libc there.
+//! function of it fails. So these use libc there.
 
 const std = @import("std");
 const ios = @import("builtin").os.tag == .ios;
@@ -17,6 +17,13 @@ pub fn exists(io: std.Io, path: [:0]const u8) bool {
 pub fn makeFolder(io: std.Io, path: []const u8) !void {
     if (ios) return makeEach(path);
     try std.Io.Dir.cwd().createDirPath(io, path);
+}
+
+/// Gives `from` the name `to`, in one step.
+pub fn rename(io: std.Io, from: [:0]const u8, to: [:0]const u8) !void {
+    if (ios) return if (std.c.rename(from, to) == 0) {} else error.Rename;
+    const here = std.Io.Dir.cwd();
+    try here.rename(from, here, to, io);
 }
 
 fn makeEach(path: []const u8) !void {

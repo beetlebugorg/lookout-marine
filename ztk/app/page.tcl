@@ -21,6 +21,8 @@
 #                                                no NAME it takes the whole line
 #   page::to NAME SUB VALUE COMMAND              goes to another page
 #   page::state NAME SUB TEXT good|bad|off ?COMMAND?
+#   page::parts {TEXT NUMBER ...}                under the row before: a bar with a
+#                                                part for each number, light to dark
 #   page::bar DONE TOTAL TEXT                    how far a work is
 #   page::buttons {TEXT COMMAND ?main? ...}      one line: {{TEXT COMMAND main} ...}
 #   page::own KEY                                {PATH NEW}: a frame for a widget
@@ -432,6 +434,33 @@ proc page::state {name sub text sign {command ""}} {
     $w.word configure -image icon-[dict get {good dot bad alarm off ring} $sign]
     ztk::class $w.word [expr {$sign eq "bad" ? "add" : "remove"}] badtext
     if {$command ne ""} { foreach l [list $w $w.name $w.sub $w.word] { bind $l <ButtonRelease-1> $command } }
+}
+
+proc page::parts {counts} {
+    variable rows
+    variable order
+    set w [dict get $rows [lindex $order end]].parts
+    if {![winfo exists $w]} {
+        frame $w -height 10
+        ztk::class $w add parts
+        grid $w -row 3 -column 0 -sticky ew -padx {20 8} -pady {5 10}
+        for {set n 0} {$n < [llength $counts] / 2} {incr n} { frame $w.p$n; ztk::class $w.p$n add part$n }
+    }
+    set all 0
+    set text {}
+    foreach {name n} $counts { incr all $n; if {$n} { lappend text "$name $n" } }
+    if {!$all} { grid remove $w; return }
+    grid $w
+    set text [join $text ", "]
+    if {[dict get [ztk::accessible $w] -name] ne $text} { ztk::accessible $w -role image -name $text }
+    set n 0
+    set x 0.0
+    foreach {- count} $counts {
+        set part [expr {double($count) / $all}]
+        if {$count} { place $w.p$n -relx $x -y 0 -relheight 1 -relwidth $part } else { place forget $w.p$n }
+        set x [expr {$x + $part}]
+        incr n
+    }
 }
 
 proc page::bar {done total text} {

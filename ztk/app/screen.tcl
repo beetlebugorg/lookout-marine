@@ -62,6 +62,10 @@ proc screen::open {} {
     bind .chart <<ChartTap>> {+screen::Tap %x %y %d}
     bind .chart <<ChartMenu>> {+chart::menu %x %y}
     bind . <Escape> screen::Escape
+    tkdnd::drop_target register . DND_Files
+    bind . <<DropEnter>> {screen::note "Let go to add this to your charts."}
+    bind . <<DropLeave>> {screen::note ""}
+    bind . <<Drop:DND_Files>> {chart::Dropped %D}
     # The key of each system for the settings, and the item in the menu of a Mac
     bind . <Control-comma> {page::open Settings}
     if {[tk windowingsystem] eq "aqua"} {

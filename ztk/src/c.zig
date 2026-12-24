@@ -318,6 +318,10 @@ pub const LibraryApi = struct {
     order: *const fn ([*]BakeItem, usize) callconv(.c) void,
     output_path: *const fn ([*:0]const u8, [*:0]const u8, *const BakeItem, [*]u8, usize) callconv(.c) usize,
     prepared_name: *const fn ([*:0]const u8, [*]u8, usize) callconv(.c) usize,
+    trash_prefix: *const fn () callconv(.c) [*:0]const u8,
+    /// Deletes each folder in the root whose name begins with the prefix. Slow.
+    sweep: *const fn ([*:0]const u8) callconv(.c) usize,
+    band_name: *const fn (c_int) callconv(.c) Text,
 };
 
 /// The core itself.
@@ -340,6 +344,9 @@ pub const library: LibraryApi = .{
     .order = lookout_bake_order,
     .output_path = lookout_bake_output_path,
     .prepared_name = lookout_bake_prepared_name,
+    .trash_prefix = lookout_bake_trash_prefix,
+    .sweep = lookout_bake_sweep,
+    .band_name = lookout_usage_band_name,
 };
 
 // include/lookout.h
@@ -420,6 +427,9 @@ extern fn lookout_bake_free(b: *Bake) void;
 extern fn lookout_bake_order(items: [*]BakeItem, n: usize) void;
 extern fn lookout_bake_output_path(out_dir: [*:0]const u8, source: [*:0]const u8, item: *const BakeItem, out: [*]u8, cap: usize) usize;
 extern fn lookout_bake_prepared_name(source: [*:0]const u8, out: [*]u8, cap: usize) usize;
+extern fn lookout_bake_trash_prefix() [*:0]const u8;
+extern fn lookout_bake_sweep(root: [*:0]const u8) usize;
+extern fn lookout_usage_band_name(band: c_int) Text;
 // include/lookout-shell.h
 pub extern fn lookout_store_open(dir: [*:0]const u8) ?*Store;
 pub extern fn lookout_store_close(s: *Store) void;
