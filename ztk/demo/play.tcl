@@ -126,6 +126,7 @@ proc demo::Wait {ms} {
 proc demo::Later {ms} {
     # A message that came meanwhile goes below the cover.
     if {[winfo exists .democover]} { raise .democover; raise .demomark }
+    if {[winfo exists .splash]} { raise .splash }
     variable next [after $ms [info coroutine]]
     yield
 }
@@ -258,6 +259,14 @@ proc demo::Whole {} {
 # not whole, and a cut in the time says so.
 proc demo::Cover {on {text ""}} {
     set w .democover
+    # At a start the beetle of the app covers the window. It flies off when the
+    # first scene stands, and not when the first chart does.
+    if {[winfo exists .splash]} {
+        after cancel $::splash::look
+        if {!$on} { splash::done; return }
+        if {$text eq ""} { raise .splash; return }
+        splash::End
+    }
     if {$on} {
         if {![winfo exists $w]} {
             frame $w
@@ -777,5 +786,5 @@ demo::Cover 1
 label .demomark -text "Demo"
 ztk::class .demomark add demomark
 place .demomark -relx .5 -y 10 -anchor n
-raise .demomark
+raise [expr {[winfo exists .splash] ? ".splash" : ".demomark"}]
 after 0 { coroutine demo::Player demo::play }

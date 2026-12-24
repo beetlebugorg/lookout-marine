@@ -29,6 +29,8 @@ proc glass::Step {} {
     variable at
     variable way
     variable every
+    # A card on its way would jump.
+    if {[motion::busy]} { after 500 glass::Step; return }
     set at [expr {[wm attributes . -fullscreen] ? ($at + 1) % [llength $way] : 0}]
     Shift
     after $every glass::Step
