@@ -120,12 +120,12 @@ test keys.escape-1 {one Escape closes one thing, from the top} -body {
     screen::note "This chart did not open." 1
     pick::ask 640 300
     drive::Settle
-    boat::open
+    goto::place
     drive::Settle
-    focus -force .source.host
+    focus -force .goto.text
     set out {}
     foreach - {1 2 3 4} {
-        lappend out [list [winfo exists .source] [pick::shown] [winfo exists .note]]
+        lappend out [list [winfo exists .goto] [pick::shown] [winfo exists .note]]
         drive::key Escape
     }
     set out
@@ -164,6 +164,7 @@ test window.menu-1 {the button opens a menu with all commands and their keys} -c
     join [entries .menu.m] \n
 } -cleanup { destroy .menu.m } -result {Chart
 {Boat data}
+{Vessels around you}
 -
 Charts
 {Add a folder with charts…} Ctrl+O
@@ -254,8 +255,9 @@ test window.menu-3 {each entry runs its command, and the marks say what is on} -
     lappend out [lmap id {scheme text soundings other} { set ::menu::on($id) }]
     foreach entry {Charts Settings Licenses "About Lookout Marine"} { .menu.m invoke $entry; drive::Settle; lappend out [.page.top.title cget -text]; page::close }
     .menu.m invoke "Boat data"
-    lappend out [winfo exists .source]
-} -cleanup { destroy .menu.m } -result {{{chart zoom 1}} {0 on dusk} {dusk 0 1 0} Charts Settings Licenses About 1}
+    drive::Settle
+    lappend out [page::at]
+} -cleanup { destroy .menu.m } -result {{{chart zoom 1}} {0 on dusk} {dusk 0 1 0} Charts Settings Licenses About {Boat data}}
 
 test window.full-screen-2 {in full screen the menu says Leave} -constraints !mac -body {
     screen_on computer

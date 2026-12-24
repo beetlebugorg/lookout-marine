@@ -177,7 +177,8 @@ proc drive::Press {w} {
 proc drive::click {name args} { Press [Use $name {*}$args] }
 
 proc drive::fill {name text} {
-    set w [Use $name]
+    # The label above a field has the same name.
+    set w [Use $name -role "text field"]
     Press $w
     set top [winfo toplevel $w]
     ztk::inject $top key End

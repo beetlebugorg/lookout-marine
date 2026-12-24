@@ -37,6 +37,9 @@ proc chart::Add {files} {
 proc chart::Dropped {files} {
     screen::note ""
     if {[winfo exists .start]} { start::close }
+    foreach f $files { if {[plugin::Is $f]} { plugin::Offer $f } }
+    set files [lmap f $files { if {[plugin::Is $f]} continue; set f }]
+    if {$files eq ""} return
     if {[page::at] ne "Charts"} { page::open Charts }
     Add $files
 }

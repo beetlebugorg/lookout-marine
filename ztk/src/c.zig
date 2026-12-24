@@ -59,6 +59,10 @@ pub const Alert = extern struct { id: u64, plugin: Text, title: Text, body: Text
 pub const Plugins = opaque {};
 /// `lookout_plugin`
 pub const Plugin = extern struct { id: Text, name: Text, version: Text, status: Text, origin: c_int, live: c_int };
+/// `lookout_plugin_capability`
+pub const Right = extern struct { name: Text, sentence: Text, granted: c_int };
+/// `lookout_plugin_service`
+pub const Service = extern struct { type: Text };
 /// `lookout_plugin_setting_kind`
 pub const SettingKind = enum(c_int) { number = 0, toggle = 1, text = 2, list = 3, _ };
 /// `lookout_plugin_setting`
@@ -88,6 +92,23 @@ pub const Setting = extern struct {
 pub const Item = extern struct { id: Text };
 /// `lookout_plugin_value`
 pub const ItemValue = extern struct { key: Text, kind: SettingKind, number: f64, text: Text };
+
+/// `lookout_tables`
+pub const Tables = opaque {};
+/// `lookout_table_rows`
+pub const TableRows = opaque {};
+/// `lookout_column_type`
+pub const ColumnType = enum(c_int) { distance = 0, speed = 1, bearing = 2, duration = 3, number = 4, text = 5, flag = 6, _ };
+/// `lookout_table_column`
+pub const TableColumn = extern struct { key: Text, label: Text, type: ColumnType };
+/// `lookout_table`
+pub const Table = extern struct { plugin: Text, key: Text, title: Text, menu: Text, sort_key: Text, sort_ascending: c_int, at_lat: Text, at_lon: Text, open: c_int, rows: usize, seq: u64 };
+/// `lookout_table_row`
+pub const TableRow = extern struct { id: Text, band: i32, located: c_int, lon: f64 = 0, lat: f64 = 0 };
+/// `lookout_table_cell_kind`
+pub const CellKind = enum(c_int) { absent = 0, number = 1, text = 2, _ };
+/// `lookout_table_cell`
+pub const Cell = extern struct { type: ColumnType, kind: CellKind, number: f64 = 0, text: Text = null };
 
 /// `lookout_store`, the settings file
 pub const Store = opaque {};
@@ -287,6 +308,15 @@ pub const Api = struct {
     aux_file: *const fn (*Handle, [*:0]const u8, [*:0]const u8, *?[*]const u8, *usize, *Text) callconv(.c) void,
     overlay_hit: *const fn (*Handle, f32, f32, *Overlay) callconv(.c) c_int,
     overlay_info: *const fn (*Handle, [*:0]const u8, *Overlay) callconv(.c) c_int,
+    tables_read: *const fn (*Handle) callconv(.c) ?*Tables,
+    tables_free: *const fn (*Tables) callconv(.c) void,
+    tables_all: *const fn (*const Tables, *usize) callconv(.c) List(Table),
+    table_columns: *const fn (*const Table, *usize) callconv(.c) List(TableColumn),
+    table_open: *const fn (*Handle, [*:0]const u8, [*:0]const u8, c_int) callconv(.c) c_int,
+    table_rows_read: *const fn (*Handle, [*:0]const u8, [*:0]const u8, Text, c_int) callconv(.c) ?*TableRows,
+    table_rows_free: *const fn (*TableRows) callconv(.c) void,
+    table_rows_all: *const fn (*const TableRows, *usize) callconv(.c) List(TableRow),
+    table_row_cells: *const fn (*const TableRow, *usize) callconv(.c) List(Cell),
     alerts_read: *const fn (*Handle) callconv(.c) ?*Alerts,
     alerts_free: *const fn (*Alerts) callconv(.c) void,
     alerts_seq: *const fn (*const Alerts) callconv(.c) u64,
@@ -294,6 +324,16 @@ pub const Api = struct {
     alert_ack: *const fn (*Handle, u64) callconv(.c) c_int,
     plugins_load: *const fn (*Handle, [*:0]const u8) callconv(.c) c_int,
     charts_count: *const fn (*Handle) callconv(.c) u32,
+    plugins_load_installed: *const fn (*Handle) callconv(.c) c_int,
+    plugin_inspect: *const fn (*Handle, [*:0]const u8, *usize) callconv(.c) ?[*]const u8,
+    /// Null when it worked, else the reason.
+    plugin_install: *const fn (*Handle, [*:0]const u8) callconv(.c) Text,
+    plugin_uninstall: *const fn (*Handle, [*:0]const u8) callconv(.c) c_int,
+    plugin_grant: *const fn (*Handle, [*:0]const u8, [*:0]const u8, c_int) callconv(.c) c_int,
+    plugin_rights: *const fn (*const Plugin, *usize) callconv(.c) List(Right),
+    right_allows: *const fn (*const Right, *usize) callconv(.c) ?[*]const Text,
+    setting_services: *const fn (*const Setting, *usize) callconv(.c) List(Service),
+    service_values: *const fn (*const Service, *usize) callconv(.c) List(ItemValue),
     plugins_read: *const fn (*Handle) callconv(.c) ?*Plugins,
     plugins_free: *const fn (*Plugins) callconv(.c) void,
     plugins_all: *const fn (*const Plugins, *usize) callconv(.c) List(Plugin),
@@ -368,6 +408,15 @@ pub const core: Api = .{
     .aux_file = lookout_aux_file,
     .overlay_hit = lookout_overlay_hit,
     .overlay_info = lookout_overlay_info,
+    .tables_read = lookout_tables_read,
+    .tables_free = lookout_tables_free,
+    .tables_all = lookout_tables_all,
+    .table_columns = lookout_table_columns,
+    .table_open = lookout_plugin_table_open,
+    .table_rows_read = lookout_table_rows_read,
+    .table_rows_free = lookout_table_rows_free,
+    .table_rows_all = lookout_table_rows_all,
+    .table_row_cells = lookout_table_row_cells,
     .alerts_read = lookout_alerts_read,
     .alerts_free = lookout_alerts_free,
     .alerts_seq = lookout_alerts_seq,
@@ -375,6 +424,15 @@ pub const core: Api = .{
     .alert_ack = lookout_plugin_alert_ack,
     .plugins_load = lookout_plugins_load,
     .charts_count = lookout_charts_count,
+    .plugins_load_installed = lookout_plugins_load_installed,
+    .plugin_inspect = lookout_plugin_inspect,
+    .plugin_install = lookout_plugin_install,
+    .plugin_uninstall = lookout_plugin_uninstall,
+    .plugin_grant = lookout_plugin_grant_set,
+    .plugin_rights = lookout_plugin_capabilities,
+    .right_allows = lookout_plugin_capability_allows,
+    .setting_services = lookout_plugin_setting_services,
+    .service_values = lookout_plugin_service_values,
     .plugins_read = lookout_plugins_read,
     .plugins_free = lookout_plugins_free,
     .plugins_all = lookout_plugins_all,
@@ -535,6 +593,15 @@ extern fn lookout_pick_source(f: *const Feature, out_n: *usize) List(Row);
 extern fn lookout_aux_file(h: *Handle, cell: [*:0]const u8, name: [*:0]const u8, bytes: *?[*]const u8, len: *usize, mime: *Text) void;
 // include/lookout-plugins.h
 extern fn lookout_plugins_load(h: *Handle, dir: [*:0]const u8) c_int;
+extern fn lookout_plugins_load_installed(h: *Handle) c_int;
+extern fn lookout_plugin_inspect(h: *Handle, path: [*:0]const u8, out_len: *usize) ?[*]const u8;
+extern fn lookout_plugin_install(h: *Handle, path: [*:0]const u8) Text;
+extern fn lookout_plugin_uninstall(h: *Handle, id: [*:0]const u8) c_int;
+extern fn lookout_plugin_grant_set(h: *Handle, id: [*:0]const u8, cap: [*:0]const u8, on: c_int) c_int;
+extern fn lookout_plugin_capabilities(p: *const Plugin, out_n: *usize) List(Right);
+extern fn lookout_plugin_capability_allows(r: *const Right, out_n: *usize) ?[*]const Text;
+extern fn lookout_plugin_setting_services(s: *const Setting, out_n: *usize) List(Service);
+extern fn lookout_plugin_service_values(s: *const Service, out_n: *usize) List(ItemValue);
 extern fn lookout_plugins_read(h: *Handle) ?*Plugins;
 extern fn lookout_plugins_free(p: *Plugins) void;
 extern fn lookout_plugins_all(p: *const Plugins, out_n: *usize) List(Plugin);
@@ -547,6 +614,15 @@ extern fn lookout_plugin_config_get(h: *Handle, id: [*:0]const u8, out_len: *usi
 extern fn lookout_plugin_config_set(h: *Handle, id: [*:0]const u8, json: [*:0]const u8) c_int;
 extern fn lookout_overlay_hit(h: *Handle, x_pt: f32, y_pt: f32, out: *Overlay) c_int;
 extern fn lookout_overlay_info(h: *Handle, id: [*:0]const u8, out: *Overlay) c_int;
+extern fn lookout_tables_read(h: *Handle) ?*Tables;
+extern fn lookout_tables_free(t: *Tables) void;
+extern fn lookout_tables_all(t: *const Tables, out_n: *usize) List(Table);
+extern fn lookout_table_columns(t: *const Table, out_n: *usize) List(TableColumn);
+extern fn lookout_plugin_table_open(h: *Handle, id: [*:0]const u8, key: [*:0]const u8, open: c_int) c_int;
+extern fn lookout_table_rows_read(h: *Handle, id: [*:0]const u8, key: [*:0]const u8, sort_key: Text, ascending: c_int) ?*TableRows;
+extern fn lookout_table_rows_free(r: *TableRows) void;
+extern fn lookout_table_rows_all(r: *const TableRows, out_n: *usize) List(TableRow);
+extern fn lookout_table_row_cells(row: *const TableRow, out_n: *usize) List(Cell);
 extern fn lookout_alerts_read(h: *Handle) ?*Alerts;
 extern fn lookout_alerts_free(a: *Alerts) void;
 extern fn lookout_alerts_seq(a: *const Alerts) u64;

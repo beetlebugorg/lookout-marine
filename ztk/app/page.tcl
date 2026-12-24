@@ -19,7 +19,11 @@
 #   page::step NAME SUB TEXT COMMAND             minus and plus: -1 or 1
 #   page::pick NAME SUB {KEY TEXT ...} KEY COMMAND      one of two to four. With
 #                                                no NAME it takes the whole line
-#   page::to NAME SUB VALUE COMMAND              goes to another page
+#   page::field NAME SUB TEXT COMMAND ENTER ?WRONG?      a line to type in. COMMAND
+#                                                gets each new text, and ENTER runs
+#                                                at the key Return. With WRONG, SUB
+#                                                says what is wrong
+#   page::to NAME SUB VALUE COMMAND ?BAD?        goes to another page
 #   page::state NAME SUB TEXT good|bad|off|none ?COMMAND?
 #   page::parts {TEXT NUMBER ...}                under the row before: a bar with a
 #                                                part for each number, light to dark
@@ -63,7 +67,6 @@ proc page::at {} { if {[winfo exists .page]} { lindex [Shown] end 0 } }
 proc page::open {name args} {
     variable trail
     pick::close
-    boat::close
     goto::close
     # A second press on the button of the bar closes it.
     if {[winfo exists .page] && [lindex $trail 0] eq [list $name {*}$args]} { close; return }
@@ -182,6 +185,7 @@ proc page::Fill {} {
         set w [dict get $rows $key]
         destroy $w
         array unset value $w
+        array unset value $w,typed
         dict unset rows $key
     }
     if {$old ne $order} {
@@ -404,7 +408,7 @@ proc page::step {name sub text command} {
 }
 
 proc page::pick {name sub choices chosen command} {
-    if {$name eq ""} { lassign [Row pick $choices] w new } else { lassign [Named pick $name $sub] w new }
+    if {$name eq ""} { lassign [Row pick [dict keys $choices]] w new } else { lassign [Named pick $name $sub] w new }
     if {$new} {
         frame $w.c
         ztk::class $w.c add box
@@ -422,15 +426,44 @@ proc page::pick {name sub choices chosen command} {
         ztk::class $w.c.b$n add choice
         ztk::class $w.c.b$n [expr {$key eq $chosen ? "add" : "remove"}] main
         ztk::accessible $w.c.b$n -description [expr {$key eq $chosen ? "Chosen" : ""}]
-        $w.c.b$n configure -command [list {*}$command $key]
+        $w.c.b$n configure -text $text -command [list {*}$command $key]
         incr n
     }
 }
 
-proc page::to {name sub text command} {
+proc page::field {name sub text command enter {wrong 0}} {
+    variable value
+    lassign [Row field $name] w new
+    if {$new} {
+        label $w.name -text $name -anchor w
+        ztk::class $w.name add row
+        entry $w.c -textvariable ::page::value($w)
+        ztk::class $w.c add field
+        ztk::accessible $w.c -name $name
+        label $w.text -anchor w -justify left
+        ztk::class $w.text add sub
+        grid $w.name -sticky w -padx 20 -pady {12 4}
+        grid $w.c -sticky ew -padx 20
+        grid $w.text -sticky w -padx 20 -pady {4 4}
+        grid columnconfigure $w 0 -weight 1
+        set value($w) $text
+        set value($w,typed) $command
+        trace add variable ::page::value($w) write [list page::Typed $w]
+    }
+    # A person who writes here has the newest text.
+    if {!$new && [focus] ne "$w.c" && $value($w) ne $text} { set value($w) $text }
+    Set $w.text $sub
+    ztk::class $w.text [expr {$wrong ? "add" : "remove"}] warn
+    ztk::accessible $w.c -description $sub
+    foreach key {Return KP_Enter} { bind $w.c <$key> $enter }
+}
+proc page::Typed {w args} { variable value; {*}$value($w,typed) $value($w) }
+
+# The arrow says that another page comes. ICON "" is for a press that does it here.
+proc page::to {name sub text command {bad 0} {icon icon-next}} {
     lassign [Named to $name $sub] w new
     if {$new} {
-        button $w.c -image icon-next -compound right
+        button $w.c -compound right
         ztk::class $w.c add to
         ztk::accessible $w.c -name $name
         Control $w $w.c
@@ -438,6 +471,10 @@ proc page::to {name sub text command} {
         Words $w $w.c
     }
     Set $w.c $text
+    $w.c configure -image $icon
+    ztk::class $w.c [expr {$icon eq "" ? "add" : "remove"}] do
+    ztk::accessible $w.c -description $text
+    ztk::class $w.c [expr {$bad ? "add" : "remove"}] badtext
     $w.c configure -command $command
 }
 
@@ -450,7 +487,7 @@ proc page::state {name sub text sign {command ""}} {
         Control $w $w.word
     }
     Set $w.word $text
-    $w.word configure -image [dict get {good icon-dot bad icon-alarm off icon-ring none {}} $sign]
+    $w.word configure -image [dict get {good icon-dot bad icon-alarm off icon-ring none ""} $sign]
     ztk::class $w.word [expr {$sign eq "bad" ? "add" : "remove"}] badtext
     if {$command ne ""} { foreach l [list $w $w.name $w.sub $w.word] { bind $l <ButtonRelease-1> $command } }
 }
@@ -529,7 +566,7 @@ proc page::Wrap {} {
     if {$all < 100} return
     foreach w [dict values $rows] {
         set room [expr {$all - 40}]
-        foreach c [list $w.both $w.c $w.word] { if {[winfo exists $w.name] && [winfo exists $c]} { set room [expr {$all - 48 - [winfo reqwidth $c]}]; break } }
+        foreach c [list $w.both $w.c $w.word] { if {[winfo exists $w.rule] && [winfo exists $c]} { set room [expr {$all - 48 - [winfo reqwidth $c]}]; break } }
         foreach l [list $w.name $w.sub $w.text] {
             if {[winfo exists $l] && [$l cget -wraplength] != $room} { $l configure -wraplength $room }
         }

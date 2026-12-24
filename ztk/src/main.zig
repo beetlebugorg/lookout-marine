@@ -20,6 +20,7 @@ const answer = @import("answer.zig");
 const chart = @import("chart.zig");
 const command = @import("command.zig");
 const disk = @import("disk.zig");
+const nearby = @import("nearby.zig");
 const sound = @import("sound.zig");
 const surface = @import("surface.zig");
 const view = @import("view.zig");
@@ -97,12 +98,13 @@ fn start(init: std.process.Init) !void {
     // The scripts are a part of the app. Text from a chart, a plugin, or the
     // network never runs as one.
     const Can = ztcl.interp.Capability;
-    try ui.it.allow(@backingInt(Can.file) | @backingInt(Can.channels) | @backingInt(Can.package) | @backingInt(Can.socket) | @backingInt(Can.event) | @backingInt(Can.thread) | @backingInt(Can.launch) | sound.capability);
+    try ui.it.allow(@backingInt(Can.file) | @backingInt(Can.channels) | @backingInt(Can.package) | @backingInt(Can.socket) | @backingInt(Can.event) | @backingInt(Can.thread) | @backingInt(Can.launch) | sound.capability | nearby.capability);
     // For the thread of a download (app/net.tcl), which has the event loop of
     // ztcl. The window keeps the one of ztk.
     try ztk.loop.register(ui.app);
     ui.it.hosts.net = (try ztcl.sock.parsePolicy(a, net)).?;
     sound.open(&ui.it, gpa);
+    nearby.open(&ui.it);
     try ztcl.fsroot.setHost(&ui.it);
     ui.it.script_name = path;
     answers = .{ .gpa = gpa, .io = init.io, .wake = wake, .send = send, .run = run };
@@ -154,6 +156,7 @@ fn start(init: std.process.Init) !void {
     try ui.app.it.register("lookout::library", @import("areas/library.zig").run);
     try ui.app.it.register("lookout::noaa", @import("areas/noaa.zig").run);
     try ui.app.it.register("lookout::plugin", @import("areas/plugin.zig").run);
+    try ui.app.it.register("lookout::table", @import("areas/table.zig").run);
     try ui.app.it.register("lookout::mariner", @import("areas/mariner.zig").run);
     try ui.app.it.register("lookout::build", build);
     const words = try ui.it.alloc().alloc(ztcl.Value, rest.len);

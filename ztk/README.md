@@ -151,7 +151,7 @@ With no charts, `open {}` shows the coastline of the world. So a chart handle is
 | Text | `names`, `light-descriptions`, `other-text` | switch |
 | | `language`: `values` has the codes of the open charts. Empty is the name that the chart shows | choice |
 | Advanced | `data-quality`, `isolated-dangers`, `callouts`, `meta-bounds`, `overscale`, `dates`, `mark-dates` | switch |
-| | `size`, `text-size`: 1 to 2, `sounding-size`: 1 to 1.5 | size |
+| | `size`, `text-size`: 1 to 2. `sounding-size`: 1 to 1.5. S-52 3.1.5 allows none below 1 | size |
 | | `date`: YYYYMMDD, or empty for today | date |
 
 - A change is on the chart and in the settings file at once. The file is that of the old app, with the same names in it.
@@ -212,6 +212,18 @@ There are no commands that toggle. A toggle reads the value and sets the other o
 - The files go into `~/.local/share/lookout-marine/downloads/NOAA` on Linux, as in the old app, so the charts that the old app loaded are there.
 - `<<LookoutNoaa>>` says that `state` changed.
 
+**`lookout::table`**, the tables of the plugins, for example the vessels
+
+| Command | Kind | Core |
+|---|---|---|
+| `list` gives each table with its columns | Q | `lookout_tables_read` `lookout_tables_all` `lookout_table_columns` |
+| `open ID KEY BOOL` says that the table is on the screen | A | `lookout_plugin_table_open` |
+| `rows ID KEY ?-sort COLUMN? ?-down BOOL?` gives the rows in their order | Q | `lookout_table_rows_read` `lookout_table_rows_all` `lookout_table_row_cells` |
+
+- A plugin sends rows only while its table is open, so close it when the page goes.
+- A row is a dict: `id`, `at` with `lon lat` or nothing, and `cells`, one for each column. A value that nobody sent is empty, and never 0. The core gives meters, meters per second, degrees, and seconds.
+- A row with an alarm stays at the top in each order. `app/boat/tables.tcl` is the page.
+
 **`lookout::plugin`**, the plugins and their settings
 
 | Command | Kind | Core |
@@ -219,12 +231,16 @@ There are no commands that toggle. A toggle reads the value and sets the other o
 | `list` gives each plugin with its state and its settings | Q | `lookout_plugins_read` `lookout_plugins_all` `lookout_plugin_settings` `lookout_plugin_setting_fields` `lookout_plugin_setting_items` |
 | `config ID` gives the values, as a dict | Q | `lookout_plugins_find` `lookout_plugin_item_values` |
 | `config ID DICT` changes the values in `DICT`, and gives all values | Q | `lookout_plugin_config_set` `lookout_plugin_config_get` `lookout_store_set_text` |
-| `inspect PATH`, `install PATH`, `uninstall ID`, `grant ID CAPABILITY BOOL`, `services ID KEY` | Q | `lookout_plugin_inspect` `lookout_plugin_install` `lookout_plugin_uninstall` `lookout_plugin_capabilities` `lookout_plugin_grant_set` `lookout_plugin_setting_services` |
+| `grant ID RIGHT BOOL` switches a right of the plugin on or off | Q | `lookout_plugin_grant_set` |
+| `inspect PATH` reads a `.lkplug` file and installs nothing | Q | `lookout_plugin_inspect` |
+| `install PATH` installs it and gives its id | Q | `lookout_plugin_install` |
+| `uninstall ID` removes it, with all that it drew and saved | Q | `lookout_plugin_uninstall` |
 
-**State:** the last row does not exist yet.
-
-- A plugin is a dict: `id`, `name`, `version`, `origin`, `live`, `state`, `detail`, `items`, and `settings`. `items` has the state of each server or connection: `id`, `state` such as `connected` or `reconnecting`, and `detail`.
-- A setting is a dict: `key`, `label`, `about`, `kind` (`number`, `toggle`, `text`, or `list`), `section`, `group`, and `value`. A number also has `unit`, `min`, `max`, and `default`. A `list` has its items as `value`, the shape of one item as `fields`, and `max`, `add`, `empty`, `footer`, and `switch`.
+- A plugin is a dict: `id`, `name`, `version`, `origin`, `live`, `state`, `detail`, `items`, `rights`, and `settings`. Only one with the `origin` `installed` can be uninstalled. `items` has the state of each server or connection: `id`, `state` such as `connected` or `reconnecting`, and `detail`.
+- A right is a dict: `id` such as `net.http`, `about` with a sentence for the person, `on`, and `only` with the servers, ports, or kinds of files that it is good for. A switch works at once, and the next start has it again.
+- `inspect` gives `id`, `name`, `version`, and the sentences as `rights`. When the plugin is there already, `installed` has its `version`, its `origin`, what the new one `adds` and `drops`, and `older`, which is 1 when the file has an older version. A file that the core refuses is an error with a sentence for the person.
+- **Show `inspect` to the person and ask before `install`.** `install` asks nobody. An update keeps the settings, and all rights of the new version are on.
+- A setting is a dict: `key`, `label`, `about`, `kind` (`number`, `toggle`, `text`, or `list`), `section`, `group`, and `value`. A number also has `unit`, `min`, `max`, and `default`. A `list` has its items as `value`, the shape of one item as `fields`, and `max`, `add`, `empty`, `footer`, `switch`, and `services`: what to look for on the network of the boat, each with a `type` such as `_signalk-ws._tcp` and the `values` of an item that comes from there.
 - The app gives each item its `id`, for example `local`, and keeps it. A change of a list sends all items: one that is missing is deleted.
 - A wrong key or value is an error, and then nothing changes.
 - A change works at once. It goes into `settings.json`, and the next start has it again.
@@ -237,6 +253,8 @@ lookout::plugin config org.beetlebug.signalk {
     servers {{id local name {This device} host localhost port 3000 websocket 1 enabled 1}}
 } -command saved
 ```
+
+The search on the network has no command of its own. `app/boat/nearby.tcl` asks `ztcl::device services` for each type in `services` while the page "Boat data" is open. `src/nearby.zig` has the list of the types that the app may look for, and `NSBonjourServices` of the iPhone has the same list. A new type needs both.
 
 `org.beetlebug.nmea0183` has the list `connections` with `host` and `port` for a gateway with NMEA 0183.
 
@@ -373,7 +391,9 @@ The program needs Vulkan (Mesa's software driver is enough), libpng, libwebp, an
 
 `app/page.tcl` is the panel for the settings and the charts. A page is a command that writes its rows, such as `page::on` and `page::step`, and `page::section` puts it into the list of the settings. `app/library/charts.tcl` is an example. `test/core/charts.sh zig-out/bin/lookout CHART.pmtiles` uses the page of the charts with the real core. `test/core/sets.sh zig-out/bin/lookout` adds a damaged file, stops the work, and looks at what "Remove" deletes.
 
-The other tests with the real core: `test/core/names.sh zig-out/bin/lookout`, names in Japanese. `ZTK_HEADLESS=1 zig-out/bin/lookout test/core/moving.tcl`, each way to move the chart. `ZTK_HEADLESS=1 zig-out/bin/lookout test/core/pick.tcl CHART`, and `test/core/boat.py zig-out/bin/lookout test/core/boat.tcl`, a simulated boat with a vessel on a collision course. `test/core/signalk.py zig-out/bin/lookout test/core/signalk.tcl` runs a small Signal K server, chooses it, and starts the app again to see that the choice stays. `test/core/library.sh zig-out/bin/lookout` makes charts of a cell and of a zip, and starts the app again to see that they stay. `test/core/noaa.sh zig-out/bin/lookout` plays the server of NOAA with three charts: a stop in the middle, a new edition, and a water that goes.
+`app/plugins.tcl` makes the pages "Boat data", "Vessels", and "Alarms" of what the plugins say about their settings, so it knows no plugin by name. A setting goes to the page of its `section`. `plugin::Section NAME` writes these rows, also on a page that has other rows, as "Display" does.
+
+The other tests with the real core: `test/core/names.sh zig-out/bin/lookout`, names in Japanese. `ZTK_HEADLESS=1 zig-out/bin/lookout test/core/moving.tcl`, each way to move the chart. `ZTK_HEADLESS=1 zig-out/bin/lookout test/core/pick.tcl CHART`, and `test/core/boat.py zig-out/bin/lookout test/core/boat.tcl`, a simulated boat with a vessel on a collision course. `test/core/boat.py zig-out/bin/lookout test/core/vessels.screen.tcl` opens the list of the vessels with the same boat. `test/core/signalk.py zig-out/bin/lookout test/core/signalk.tcl` runs a small Signal K server, chooses it, and starts the app again to see that the choice stays. `NEARBY=1 test/core/signalk.py zig-out/bin/lookout test/core/nearby.screen.tcl` finds the same server on the network; it needs a running `avahi-daemon`, `avahi-publish`, and `libnss-mdns`. `test/core/plugins.sh zig-out/bin/lookout zig-out/bin/plugins/org.beetlebug.ownship.wasm` installs, updates, and removes a plugin. `test/core/library.sh zig-out/bin/lookout` makes charts of a cell and of a zip, and starts the app again to see that they stay. `test/core/noaa.sh zig-out/bin/lookout` plays the server of NOAA with three charts: a stop in the middle, a new edition, and a water that goes.
 
 `lookout ?CHART ...?` starts the app: it runs `app/main.tcl` beside the program. `lookout SCRIPT.tcl ?ARGUMENT ...?` runs another script. The build puts the folder `app` there. A script reads the other files with `source [file join [file dirname [info script]] NAME.tcl]`, and a style with `open`, `read`, and `ztk::style add`. The file commands use the real paths, as in wish.
 
