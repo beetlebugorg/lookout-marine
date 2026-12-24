@@ -118,6 +118,13 @@ if {$start eq "first"} {
     online::Select $server/style.json
     check "and no longer, with a chart that comes" {[until {[.credit cget -text] eq "© The mappers"}]}
     lookout::online remove $server/broken.json
+    # One hole between tiles that come. It stays, so the line stays too.
+    online::Select $server/gap.json
+    check "one tile that does not come: the app says so" {[until {[string match "Parts of this chart are missing*" [.credit cget -text]]}]}
+    check "and it says so for as long as the hole is there" {![until {![string match "Parts of this chart are missing*" [.credit cget -text]]} 2000]}
+    online::Select $server/style.json
+    until {[S active] eq "$server/style.json"}
+    lookout::online remove $server/gap.json
 
     # A map has room for 8 sources at one time.
     set seen {}
@@ -143,16 +150,18 @@ if {$start eq "first"} {
     lookout::online add "$dir/my chart.json"
     check "a style from a file" {[until {[S active] ne ""}] && [dict values [S links]] eq {{Harbor map} Satellite Mine}}
 
-    # The core needs no tile of a chart that does not show any more.
+    # The core needs no tile of a chart that does not show any more. The map asks
+    # for zoom 13, and a small picture of a chart for zoom 9.
+    proc waits {} { lsearch -all -inline -not -glob [lmap w [dict values $net::wants] { lindex $w 0 }] */t/9/* }
     lookout::online select $server/style.json
     until {[S active] eq "$server/style.json"}
     until {$net::wants eq ""}
     turn slow 1
     lookout::chart go 10 54 -zoom 13
-    until {[dict size $net::wants] > 10}
-    set old [dict keys $net::wants]
+    until {[llength [waits]] > 10}
+    set old [waits]
     lookout::online select
-    check "another chart: the tiles that wait are dropped" {[llength $old] > 10 && [until {![llength [lmap id $old { if {![dict exists $net::wants $id]} continue; set id }]]} 4000]}
+    check "another chart: the tiles that wait are dropped" {[llength $old] > 10 && [until {[waits] eq ""} 4000]}
     lookout::online select $server/style.json
     until {[S active] eq "$server/style.json"}
     turn slow 0

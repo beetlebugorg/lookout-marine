@@ -35,7 +35,7 @@ const Camera = ct.camera.Camera;
 pub const MAX_SETS = 8;
 const WORKERS = 2;
 
-const Box = struct { x0: f64, y0: f64, x1: f64, y1: f64 };
+pub const Box = struct { x0: f64, y0: f64, x1: f64, y1: f64 };
 
 /// One open raster chart.
 const Chart = struct {
@@ -659,7 +659,9 @@ pub const Rasters = struct {
 
 // ---- geometry ---------------------------------------------------------------
 
-fn visibleBox(cam: Camera) Box {
+/// The part of the world on the screen, in fractions of the world. X runs past
+/// 0 and 1 where the view crosses 180 degrees.
+pub fn visibleBox(cam: Camera) Box {
     var dx0: f64 = 1e9;
     var dx1: f64 = -1e9;
     var y0: f64 = 1e9;
