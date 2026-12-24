@@ -138,6 +138,59 @@ test pick.open-2 {a vessel comes before the chart} -body {
     list [drive::sees "Thunder Bay"] [.report.rows get 1.0 end-1c] [core::calls {pick at *}]
 } -result "1 {Speed\n4.0 kn\nCourse\n180°} {}"
 
+# A vessel that the core tells at each question
+proc vessel {name args} { dict merge [list id org.beetlebug.ais/t1 lon -76.4 lat 38.9 title $name rows {{SOG "4.0 kn"} {Age "3 s"}}] $args }
+
+test overlay.pin-1 {a click opens the card of a vessel, in the words of a sailor, and a click beside it closes the card} -body {
+    screen_on computer objects [list $::buoy] symbol [vessel "Thunder Bay"]
+    ztk::inject . press 1 640 400; ztk::inject . release 1 640 400
+    wait 350
+    set out [list [.report.title cget -text] [.report.rows get 1.0 end-1c]]
+    set ::core::symbol {}
+    ztk::inject . press 1 900 500; ztk::inject . release 1 900 500
+    wait 350
+    lappend out [pick::shown] [core::calls {pick at *}]
+} -result "{Thunder Bay} {Speed\n4.0 kn\nLast report\n3 s ago} 0 {}"
+
+test overlay.pin-2 {the card goes with the vessel, and has its newest values} -body {
+    screen_on phone symbol [vessel ANNE]
+    tap 200 300
+    core::does pick {verb args} { set ::asked $args; {*}[lindex $args end] ok $::core::symbol }
+    set ::core::symbol [vessel ANNE lon -76.3 rows {{SOG "9.5 kn"}}]
+    wait 1100
+    list [lrange $::asked 0 1] [lindex [core::calls {chart pin *}] end] [.report.rows get 1.0 end-1c]
+} -result "{-id org.beetlebug.ais/t1} {chart pin report -76.3 38.9} {Speed\n9.5 kn}"
+
+test overlay.pin-3 {a vessel that is gone takes its card with it and says so, but one missed answer does not} -body {
+    screen_on phone symbol [vessel ANNE]
+    tap 200 300
+    set ::core::symbol {}
+    wait 1100
+    set out [pick::shown]
+    set ::core::symbol [vessel ANNE]
+    wait 1100
+    set ::core::symbol {}
+    wait 2100
+    lappend out [pick::shown]
+    wait 1100
+    lappend out [pick::shown] [drive::sees "ANNE is no longer on the chart."] $::pick::next
+} -match glob -result {1 1 0 1 *}
+
+test overlay.pin-4 {a person who reads further down stays there, and a closed card asks nothing more} -body {
+    set rows [lmap i {1 2 3 4 5 6 7 8 9 10 11 12} { list "Row $i" $i }]
+    screen_on phone symbol [vessel ANNE rows $rows]
+    tap 200 300
+    .report.rows yview moveto 0.4
+    set before [.report.rows index @0,0]
+    set ::core::symbol [vessel ANNE rows [lreplace $rows 0 0 {"Row 1" new}]]
+    wait 1100
+    set out [list [expr {$before > 5 && [.report.rows index @0,0] == $before}] [string match "Row 1\nnew*" [.report.rows get 1.0 end]]]
+    drive::click "Close the report"
+    set n [llength [core::calls {pick *}]]
+    wait 1300
+    lappend out [expr {[llength [core::calls {pick *}]] - $n}] [after info]
+} -result {1 1 0 {}}
+
 test pick.open-3 {text of a vessel is never a script} -body {
     screen_on phone symbol [string cat {id 7 lon -76.4 lat 38.9 title {[exit] $x "} rows {{{[exit]} {$y [exit]}}}}]
     tap 200 300
@@ -787,7 +840,35 @@ test ais.target-list-3 {a press on a vessel shows it on the chart, and one with 
     drive::Settle
     drive::click ANNE -role button
     list [core::calls {chart go *}] [page::at] [llength [core::calls {pick symbol *}]]
-} -result {{{chart go -76.45 38.99}} {} 1}
+} -result {{{chart go -76.45 38.99}} {} 2}
+
+test ais.locate-1 {a row goes to its own vessel and opens its card, also when two lie beside each other} -body {
+    set out {}
+    foreach device {phone computer} {
+        screen_on $device table $::ships
+        core::does pick {verb args} { {*}[lindex $args end] ok [expr {[lindex $args 0] eq "-id" ? [vessel "The right one"] : [vessel "The one beside it"]}] }
+        table::open
+        drive::Settle
+        set row [lindex $::table::rows 0]
+        table::Go [dict get $row id] -76.45 38.99
+        drive::Settle
+        lappend out [core::calls {chart go *}] [.report.title cget -text] [string match "-id */[dict get $row id] *" [lrange [lindex [core::calls {pick symbol *}] 0] 2 end]]
+    }
+    set out
+} -result {{{chart go -76.45 38.99}} {The right one} 1 {{chart go -76.45 38.99}} {The right one} 1}
+
+test ais.locate-2 {a plugin with other names for its symbols: the card is of the one at the place, and never of the chart} -body {
+    screen_on phone table $::ships objects [list $::buoy]
+    core::does pick {verb args} { {*}[lindex $args end] ok [expr {[lindex $args 0] eq "-id" || $verb eq "at" ? "" : [vessel "At the place"]}] }
+    table::open; drive::Settle
+    drive::click ANNE -role button
+    set out [.report.title cget -text]
+    pick::close
+    core::does pick {verb args} { {*}[lindex $args end] ok "" }
+    pick::object a/b 100 100
+    drive::Settle
+    lappend out [pick::shown] [core::calls {pick at *}]
+} -result {At the place 0 {}}
 
 test ais.target-list-4 {with no vessel, and with no plugin, the page says so} -body {
     set out {}

@@ -118,7 +118,8 @@ proc screen::Escape {} {
 }
 
 proc screen::Tap {x y kind} {
-    if {$kind eq "touch"} { pick::ask $x $y } elseif {[pick::shown]} { pick::close }
+    # A click with a mouse opens a vessel, and nothing else of the chart.
+    pick::ask $x $y {*}[expr {$kind eq "touch" ? "" : "symbol"}]
 }
 
 # ---- The places

@@ -1,10 +1,14 @@
 # The report: what the chart has at a place, in words.
 #
-#   pick::ask X Y        asks for the place at X Y of the chart, and shows it
+#   pick::ask X Y ?symbol?   asks for the place at X Y of the chart, and shows
+#                            it. With `symbol` it shows only a vessel or another
+#                            symbol of a plugin, and closes when there is none.
+#   pick::object ID ?X Y?    shows the symbol ID of a plugin, or the one at X Y
 #   pick::close
 #   pick::shown          1 while the report is there
 #
 # A vessel or another symbol of a plugin comes before the objects of the chart.
+# Its card stays with it: it has the newest values, and goes with the vessel.
 # On a wide window the report is a card beside the object, and moves with it.
 # On a narrow one it is a sheet above the numbers (app/screen.tcl places both).
 
@@ -16,28 +20,128 @@ namespace eval pick {
     variable turn 0
     # Where it is on the screen, until the report has its place
     variable touched ""
+    # The symbol of a plugin that the card shows, what it said, when the card
+    # asks again, and how often it got no answer
+    variable symbol ""
+    variable said ""
+    variable next ""
+    variable missed 0
+    # The words of a sailor for the short ones of a plugin
+    variable words {
+        SOG {Speed "%s"} COG {Course "%s"} HDG {Heading "%s"} Age {"Last report" "%s ago"}
+        CPA {"Passes at" "%s"} TCPA {"Passes in" "%s"}
+    }
 }
 
 proc pick::shown {} { variable card; winfo exists $card }
 
-proc pick::ask {x y} {
+proc pick::ask {x y {only ""}} {
     variable turn
     variable touched
     incr turn
     set touched [list $x $y]
-    ::lookout::pick symbol $x $y -command [list pick::Symbol $turn $x $y]
+    ::lookout::pick symbol $x $y -command [list pick::Symbol $turn $x $y $only]
 }
 
-proc pick::Symbol {mine x y status value args} {
+proc pick::object {id {x ""} {y ""}} {
+    variable turn
+    variable touched
+    incr turn
+    set touched [expr {$x eq "" ? "" : [list $x $y]}]
+    ::lookout::pick symbol -id $id -command [list pick::Symbol $turn $x $y object]
+}
+
+proc pick::Symbol {mine x y only status value args} {
     variable turn
     if {$mine != $turn} return
-    if {$status eq "ok" && $value ne ""} {
-        # The same form as an object of the chart.
-        set rows [lmap row [dict get $value rows] { list label [lindex $row 0] value [lindex $row 1] depth 0 file "" }]
-        Show [list [dict create title [dict get $value title] rows $rows]] [dict get $value lon] [dict get $value lat]
+    if {$status eq "ok" && $value ne ""} { Live $value; return }
+    # A plugin can have other names for its symbols than for its rows.
+    if {$only eq "object" && $x ne ""} { ask $x $y symbol; return }
+    if {$only ne ""} { close; return }
+    ::lookout::chart place $x $y -command [list pick::Place $mine]
+}
+
+# ---- A symbol that moves
+
+proc pick::Live {value} {
+    variable symbol
+    variable said
+    variable missed 0
+    set said $value
+    Show [list [Thing $value]] [dict get $value lon] [dict get $value lat]
+    set symbol [dict get $value id]
+    Later
+}
+
+# The same form as an object of the chart
+proc pick::Thing {value} {
+    variable words
+    set rows [lmap row [dict get $value rows] {
+        lassign $row name text
+        lassign [dict getdef $words $name [list $name %s]] name form
+        list label $name value [string map [list %s $text] $form] depth 0 file ""
+    }]
+    dict create title [dict get $value title] rows $rows
+}
+
+# Writes only the lines with a new value, so a person who reads further down
+# stays there. It gives 0 when the card has other lines now.
+proc pick::Renew {old new} {
+    variable card
+    set lines {}
+    set n 0
+    foreach a [dict get $old rows] b [dict get $new rows] {
+        if {$a eq "" || $b eq "" || [dict get $a label] ne [dict get $b label]} { return 0 }
+        lassign [list [dict get $a value] [dict get $b value]] was is
+        if {[string first \n "[dict get $a label]$was$is"] >= 0} { return 0 }
+        incr n 2
+        if {$was ne $is} { lappend lines $n $is }
+    }
+    $card.title configure -text [dict get $new title]
+    $card.rows configure -state normal
+    foreach {n text} $lines { $card.rows replace $n.0 $n.end $text value }
+    $card.rows configure -state disabled
+    return 1
+}
+
+proc pick::Later {} {
+    variable next
+    after cancel $next
+    set next [after 1000 pick::Again]
+}
+
+proc pick::Again {} {
+    variable turn
+    variable symbol
+    ::lookout::pick symbol -id $symbol -command [list pick::News $turn]
+}
+
+proc pick::News {mine status value args} {
+    variable turn
+    variable said
+    variable missed
+    variable things
+    variable place
+    if {$mine != $turn} return
+    if {$status ne "ok" || $value eq ""} {
+        # A new chart starts the plugins again, and that takes a moment.
+        if {[incr missed] < 3} { Later; return }
+        set title [dict get $said title]
+        close
+        screen::note "[expr {$title eq "" ? "This symbol" : $title}] is no longer on the chart."
         return
     }
-    ::lookout::chart place $x $y -command [list pick::Place $mine]
+    set missed 0
+    Later
+    if {$value eq $said} return
+    set said $value
+    set old [lindex $things 0]
+    set new [Thing $value]
+    set things [list $new]
+    if {![Renew $old $new]} Fill
+    set place [list [dict get $value lon] [dict get $value lat]]
+    ::lookout::chart pin report {*}$place
+    screen::layout
 }
 
 proc pick::Place {mine status value args} {
@@ -59,6 +163,9 @@ proc pick::Show {list lon lat} {
     variable things $list
     variable index 0
     variable place [list $lon $lat]
+    variable symbol ""
+    variable next
+    after cancel $next
     if {![winfo exists $card]} Make
     ::lookout::chart pin report $lon $lat
     Fill
@@ -182,7 +289,10 @@ proc pick::Copied {b} { if {[winfo exists $b]} { $b configure -text Copy } }
 proc pick::close {} {
     variable card
     variable turn
+    variable symbol ""
+    variable next
     incr turn
+    after cancel $next
     if {![winfo exists $card]} return
     destroy $card .mark
     ::lookout::chart unpin report

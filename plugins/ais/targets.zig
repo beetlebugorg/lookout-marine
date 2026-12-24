@@ -22,8 +22,10 @@ const cpa = @import("cpa.zig");
 const aton = @import("aton.zig");
 
 /// The MMSI, as text: it is an identifier, not a quantity, and nobody wants it
-/// with a thousands separator or sorted as a number.
-const max_mmsi_text = 10;
+/// with a thousands separator or sorted as a number. A row has the id of the
+/// target's symbol (`objectId` in main.zig), a `t` and the MMSI, so a shell can
+/// open the symbol of a row by its id.
+const max_mmsi_text = 11;
 
 pub const Targets = lk.table(.{
     .key = "targets",
@@ -55,7 +57,7 @@ pub fn vessel(
     in_gate: bool,
 ) void {
     var id_buf: [max_mmsi_text]u8 = undefined;
-    const id = std.fmt.bufPrint(&id_buf, "{d}", .{t.mmsi}) catch return;
+    const id = std.fmt.bufPrint(&id_buf, "t{d}", .{t.mmsi}) catch return;
 
     // Only a closing target has a time to closest approach worth reading; a
     // solution that has already passed is history, not a warning.
@@ -76,7 +78,7 @@ pub fn vessel(
         // the top of the table whatever column the mariner sorted by.
         .band = @as(i32, if (in_gate) 0 else 1),
         .name = if (t.name().len > 0) t.name() else null,
-        .mmsi = id,
+        .mmsi = id[1..],
         .range = rangeTo(own, at),
         .brg = bearingTo(own, at),
         .sog = t.sog_mps,
@@ -92,13 +94,13 @@ pub fn vessel(
 /// table; it is not going anywhere, so its speed and its approach are dashes.
 pub fn aid(t: *const lk.Target, at: lk.Point, own: ?cpa.State) void {
     var id_buf: [max_mmsi_text]u8 = undefined;
-    const id = std.fmt.bufPrint(&id_buf, "{d}", .{t.mmsi}) catch return;
+    const id = std.fmt.bufPrint(&id_buf, "t{d}", .{t.mmsi}) catch return;
 
     Targets.upsert(.{
         .id = id,
         .band = @as(i32, 1),
         .name = @as(?[]const u8, aton.navaidName(t.aton_type)),
-        .mmsi = id,
+        .mmsi = id[1..],
         .range = rangeTo(own, at),
         .brg = bearingTo(own, at),
         // An aid that says it has drifted is worth a coloured row: it is in

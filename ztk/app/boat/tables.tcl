@@ -172,15 +172,18 @@ proc table::Row {columns row} {
     set line [join [concat $parts $last] ", "]
     if {$flag eq "alarm"} { set right Alarm } elseif {$flag ne ""} { set right [string totitle $flag] } elseif {$right eq $name} { set right "" }
     set at [dict get $row at]
-    page::to [expr {$name eq "" ? "No name" : $name}] $line $right [expr {$at eq "" ? "" : [list table::Go {*}$at]}] [expr {$flag ne ""}]
+    page::to [expr {$name eq "" ? "No name" : $name}] $line $right [expr {$at eq "" ? "" : [list table::Go [dict get $row id] {*}$at]}] [expr {$flag ne ""}]
 }
 
 # Shows it on the chart, with what the chart knows about it. The page goes on a
 # narrow window, where it covers the chart.
-proc table::Go {lon lat} {
+proc table::Go {id lon lat} {
+    variable at
+    set plugin [lindex $at 0]
     if {!$::screen::wide} page::close
     ::lookout::chart go $lon $lat
-    if {!$::screen::wide} { pick::ask [expr {[winfo width .chart] / 2}] [expr {[winfo height .chart] / 2}] }
+    # The chart gives a symbol the name PLUGIN/ID.
+    pick::object $plugin/$id [expr {[winfo width .chart] / 2}] [expr {[winfo height .chart] / 2}]
 }
 
 # The core gives meters, meters per second, degrees, and seconds.
