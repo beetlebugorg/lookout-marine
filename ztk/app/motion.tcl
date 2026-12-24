@@ -33,6 +33,13 @@
 # none: the press goes to the chart below it. Nothing waits for a motion, so a
 # second press in the middle turns it around from where it is.
 #
+# A slow computer can need 100 ms and more for a picture, most of all for the first
+# one of a new card. So the time of a card counts from its last picture, and one
+# picture uses no more than a sixth of the time: the way takes longer there, and has
+# six pictures or more. The app measures the pictures of each card. After a card
+# with slow ones, the next cards do not travel: they fade in at their place, over
+# the last points of the way. A fast card later brings the travel back.
+#
 # An alarm, and a sign that says "do not trust this", never move and never fade.
 
 namespace eval motion {
@@ -44,9 +51,16 @@ namespace eval motion {
     variable rise 340
     variable shrink 240
     variable small 44
+    # Milliseconds for one picture, from which on a computer is slow. "slow" is 1
+    # after a card with such pictures. The cards that came in while it was 1 are
+    # in "plain".
+    variable heavy 40
+    variable slow 0
+    variable plain {}
     # When the glide of the chart is over
     variable until 0
-    # Each card on its way: {place PLACE row ROW from PART to PART since TIME}
+    # Each card on its way: {place PLACE row ROW from PART to PART since TIME seen
+    # TIME}, with the time of the last picture in "seen"
     variable cards {}
     # Milliseconds: a part comes and goes softly, it slides in and out, a small
     # part fades, and the chart goes to another place
@@ -58,7 +72,7 @@ namespace eval motion {
     variable chart 420
     variable near 300
     variable grow 150
-    # W to {WIDTH HEIGHT} now, and to {FROM GOAL TIME SCRIPT} while it grows
+    # W to {WIDTH HEIGHT} now, and to {FROM GOAL TIME SCRIPT SEEN} while it grows
     variable sizes {}
     variable grows {}
     variable ticks ""
@@ -90,6 +104,8 @@ proc motion::begin {} {
     variable grows {}
     variable cards {}
     variable came {}
+    variable plain {}
+    variable slow 0
     variable there {}
     variable going {}
     variable grip {}
@@ -143,8 +159,21 @@ proc motion::Setting {} {
 
 # 1 for a card that fades. ztk fades each part of it by itself, so the style has
 # a rule for all of them, and the text of a report fades by its color.
-proc motion::Soft {form} { variable way; expr {$form eq "card" || ($way eq "soft" && $form ne "fade")} }
-proc motion::Grows {form} { variable way; expr {$way eq "grow" && $form ni {fade card}} }
+proc motion::Soft {w form} { variable way; variable plain; expr {$form eq "card" || ($form ne "fade" && ($way eq "soft" || $w in $plain))} }
+proc motion::Grows {w form} { variable way; variable plain; expr {$way eq "grow" && $form ni {fade card} && $w ni $plain} }
+
+# Counts the pictures of the card W for MS milliseconds, and says then if the
+# computer is slow. The first one also makes the card, so it does not count.
+proc motion::Measure {w ms} { after 12 [list motion::Count $w [Now] [Now] 0 $ms] }
+
+proc motion::Count {w start last n ms} {
+    variable heavy
+    variable slow
+    set now [Now]
+    if {$n == 0} { set start $now }
+    if {[winfo exists $w] && $now - $start < $ms} { after 12 [list motion::Count $w $start $now [incr n] $ms]; return }
+    if {$n > 0} { set slow [expr {($now - $start) / double($n) > $heavy}] }
+}
 
 proc motion::size {w args} {
     variable sizes
@@ -161,7 +190,7 @@ proc motion::grow {w width height {script ""}} {
     set now [size $w]
     if {$now eq "" || [less]} { size $w {*}$to; Sized $w $script; return }
     if {[dict exists $grows $w] ? [lindex [dict get $grows $w] 1] eq $to : $now eq $to} return
-    dict set grows $w [list $now $to [Now] $script]
+    dict set grows $w [list $now $to [Now] $script [Now]]
     after cancel $ticks
     Tick
 }
@@ -178,7 +207,9 @@ proc motion::Tick {} {
     variable ticks
     foreach w [dict keys $grows] {
         if {![dict exists $grows $w]} continue
-        lassign [dict get $grows $w] from to t script
+        lassign [dict get $grows $w] from to t script seen
+        incr t [Slow $seen $grow]
+        dict set grows $w [list $from $to $t $script [Now]]
         set left [expr {max(0, 1 - ([Now] - $t) / double($grow)) ** 3}]
         dict set sizes $w [lmap a $from b $to { expr {round($b + ($a - $b) * $left)} }]
         if {$left == 0} { dict unset grows $w }
@@ -186,6 +217,10 @@ proc motion::Tick {} {
     }
     if {[dict size $grows]} { set ticks [after 12 motion::Tick] }
 }
+
+# The milliseconds that do not count: what the last picture took more than a sixth
+# of LONG, the time of the whole way
+proc motion::Slow {seen long} { expr {max(0, [Now] - $seen - $long / 6)} }
 
 proc motion::near {script} {
     variable near
@@ -211,7 +246,7 @@ proc motion::here {w} { variable going; expr {[winfo exists $w] && ![dict exists
 proc motion::Away {w form} {
     variable step
     variable steps
-    if {[Soft $form]} { return m-thin }
+    if {[Soft $w $form]} { return m-thin }
     switch $form { fade { return m-gone } side { return m-side } lift { return m-lift } }
     set high [expr {[winfo height $w] > 1 ? [winfo height $w] : [winfo reqheight $w]}]
     return m-low[expr {min($steps, max(1, int(ceil($high / double($step)))))}]
@@ -220,14 +255,20 @@ proc motion::Away {w form} {
 proc motion::in {w form} {
     variable came
     variable way
-    if {[Grows $form]} {
-        set new [expr {![dict exists $came $w]}]
+    variable slow
+    variable plain
+    set new [expr {![dict exists $came $w]}]
+    if {$new} {
+        set plain [lsearch -all -inline -not -exact $plain $w]
+        if {$slow} { lappend plain $w }
+        if {$form ne "fade" && ![less]} { Measure $w 200 }
+    }
+    if {[Grows $w $form]} {
         dict set came $w $form
         Rise $w $new
         return
     }
     # A window that turned can have another form of it.
-    set new [expr {![dict exists $came $w]}]
     dict set came $w $form
     if {!$new} return
     if {[less]} return
@@ -237,9 +278,9 @@ proc motion::in {w form} {
     ztk::class $w add $away
     if {$form eq "fade"} { Flat $w }
     update idletasks
-    ztk::class $w add [expr {[Soft $form] ? "m-soft" : "m-in"}]
+    ztk::class $w add [expr {[Soft $w $form] ? "m-soft" : "m-in"}]
     ztk::class $w remove $away
-    if {[Soft $form]} {
+    if {[Soft $w $form]} {
         variable soft
         after [expr {$soft + 60}] [list motion::Calm $w [winfo id $w]]
     }
@@ -267,13 +308,13 @@ proc motion::out {w {script ""}} {
     if {[less] || ![dict exists $came $w] || ![winfo ismapped $w]} { end $w; return }
     set form [dict get $came $w]
     variable way
-    if {[Grows $form]} {
+    if {[Grows $w $form]} {
         if {[string match $w.* [focus]]} { focus . }
         Free $w
         Fall $w
         return
     }
-    set soft [Soft $form]
+    set soft [Soft $w $form]
     if {$form eq "lift" && !$soft} { end $w; return }
     if {[string match $w.* [focus]]} { focus . }
     Free $w
@@ -349,7 +390,7 @@ proc motion::Rise {w new} {
         return
     }
     if {!$new || [less]} return
-    dict set cards $w [dict create place $at from 0.0 to 1.0 since [Now] last "" row ""]
+    dict set cards $w [dict create place $at from 0.0 to 1.0 since [Now] seen [Now] last "" row ""]
     Freeze $w
     Edge $w
     Next $w
@@ -373,6 +414,7 @@ proc motion::Fall {w} {
     dict set cards $w from $part
     dict set cards $w to 0.0
     dict set cards $w since [Now]
+    dict set cards $w seen [Now]
     Next $w
 }
 
@@ -380,7 +422,12 @@ proc motion::Next {w} { after 12 [list motion::Step $w [winfo id $w]] }
 
 proc motion::Step {w id} {
     variable cards
+    variable rise
+    variable shrink
     if {![winfo exists $w] || [winfo id $w] ne $id || ![dict exists $cards $w]} return
+    dict with cards $w {}
+    dict set cards $w since [expr {$since + [Slow $seen [expr {$to > 0 ? $rise : $shrink}]]}]
+    dict set cards $w seen [Now]
     Edge $w
     if {[Part $w] != [dict get $cards $w to]} { Next $w; return }
     if {[dict get $cards $w to] == 0} { end $w; return }
