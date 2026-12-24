@@ -1146,7 +1146,7 @@ test library.list-2 {a bar shows how many charts are for each scale} -body {
     lappend out [expr {"General 2, Coastal 10, Harbor 30" in [text_of]}]
 } -match glob -result {2 1 p1 [45] p2 2[34] p4 7[01] 1}
 
-test library.ready-9 {a chart that is ready already comes into view, and not all the others} -body {
+test library.prepare-2 {a chart that is ready already comes into view, and not all the others} -body {
     screen_on phone charts {/c/A.pmtiles /c/US5MD1MC.pmtiles /c/Z.pmtiles}
     chart::open {/d/US5MD1MC.000}
     set ::core::progress {state done path /d/US5MD1MC.000 done 0 total 0 chart {} reason {}}
@@ -1154,7 +1154,7 @@ test library.ready-9 {a chart that is ready already comes into view, and not all
     core::calls {chart open *}
 } -result {{chart open /c/US5MD1MC.pmtiles}}
 
-test library.ready-10 {the charts of before that the app reads during the work are not new} -body {
+test library.prepare-3 {the charts of before that the app reads during the work are not new} -body {
     screen_on phone
     chart::open {/d/US5MD1MC.000}
     set ::core::progress {state working path /d/US5MD1MC.000 done 0 total 1 chart {} reason {}}
@@ -1164,6 +1164,23 @@ test library.ready-10 {the charts of before that the app reads during the work a
     core::tell Library
     core::calls {chart open *}
 } -result {{chart open /c/US5MD1MC.pmtiles}}
+
+test library.prepare-4 {after a download from NOAA, a file of the person shows, or says why it does not} -body {
+    screen_on phone noaa {work running}
+    core::tell Noaa
+    set ::core::charts {/n/A.pmtiles /c/US5MD1MC.pmtiles}
+    set ::core::noaa {work done}
+    core::tell Noaa
+    set ::core::calls {}
+    chart::open {/d/US5MD1MC.000}
+    set ::core::progress {state done path /d/US5MD1MC.000 done 0 total 0 chart {} reason {}}
+    core::tell Library
+    set out [list [core::calls {chart open *}]]
+    chart::open {/d/text.000}
+    set ::core::progress {state failed path /d/text.000 done 0 total 0 chart {} reason {there is no chart in it}}
+    core::tell Library
+    lappend out [.note.text cget -text]
+} -result {{{chart open /c/US5MD1MC.pmtiles}} {text.000 did not open: there is no chart in it.}}
 
 test library.drop-1 {a drop on the window goes the way of the dialog} -body {
     screen_on computer
