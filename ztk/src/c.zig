@@ -185,7 +185,7 @@ pub const Noaa = opaque {};
 /// `lookout_noaa_region`
 pub const NoaaRegion = extern struct { id: Text, name: Text, blurb: Text = null, district: c_int = 0, west: f64, south: f64, east: f64, north: f64, panel: c_int = 0 };
 /// `lookout_noaa_region_info`
-pub const NoaaHeld = extern struct { cells: u32 = 0, held: u32 = 0, bytes: u64 = 0, held_bytes: u64 = 0, all_held: u8 = 0, recorded: u8 = 0 };
+pub const NoaaHeld = extern struct { cells: u32 = 0, held: u32 = 0, bytes: u64 = 0, held_bytes: u64 = 0, all_held: u8 = 0, recorded: u8 = 0, coming: u8 = 0 };
 /// `lookout_noaa_state`
 pub const NoaaState = extern struct {
     phase: enum(u8) { idle = 0, reading = 1, ready = 2, loading = 3, _ } = .idle,
@@ -288,6 +288,7 @@ pub const Api = struct {
     rotate_drag_logical: *const fn (*Handle, f32, f32, f32, f32) callconv(.c) void,
     reset_rotation: *const fn (*Handle) callconv(.c) void,
     screen_to_geo: *const fn (*Handle, f32, f32, *f64, *f64) callconv(.c) void,
+    water_logical: *const fn (*Handle, f32, f32, f32, [*]f32, usize) callconv(.c) void,
     geo_to_screen: *const fn (*Handle, f64, f64, *f32, *f32) callconv(.c) void,
     follow_set: *const fn (*Handle, c_int) callconv(.c) void,
     follow_active: *const fn (*Handle) callconv(.c) c_int,
@@ -427,6 +428,7 @@ pub const core: Api = .{
     .rotate_drag_logical = lookout_rotate_drag_logical,
     .reset_rotation = lookout_reset_rotation,
     .screen_to_geo = lookout_screen_to_geo,
+    .water_logical = lookout_water_logical,
     .geo_to_screen = lookout_geo_to_screen,
     .follow_set = lookout_follow_set,
     .follow_active = lookout_follow_active,
@@ -610,6 +612,7 @@ pub const NoaaApi = struct {
     gives_back: *const fn (*Noaa, [*:0]const u8, ?[*]Text, usize) callconv(.c) usize,
     outdated: *const fn (*Noaa) callconv(.c) u32,
     update: *const fn (*Noaa, [*:0]const u8) callconv(.c) void,
+    @"resume": *const fn (*Noaa, [*:0]const u8) callconv(.c) void,
     update_check: *const fn (*Noaa) callconv(.c) c_int,
     set_update_check: *const fn (*Noaa, c_int) callconv(.c) void,
     update_due: *const fn (*Noaa) callconv(.c) c_int,
@@ -630,6 +633,7 @@ pub const noaa: NoaaApi = .{
     .gives_back = lookout_noaa_gives_back,
     .outdated = lookout_noaa_outdated,
     .update = lookout_noaa_update,
+    .@"resume" = lookout_noaa_resume,
     .update_check = lookout_noaa_update_check,
     .set_update_check = lookout_noaa_set_update_check,
     .update_due = lookout_noaa_update_due,
@@ -658,6 +662,7 @@ extern fn lookout_zoom_about_logical(h: *Handle, dzoom: f64, x_pt: f32, y_pt: f3
 extern fn lookout_rotate_drag_logical(h: *Handle, x0_pt: f32, y0_pt: f32, x1_pt: f32, y1_pt: f32) void;
 extern fn lookout_reset_rotation(h: *Handle) void;
 extern fn lookout_screen_to_geo(h: *Handle, x_pt: f32, y_pt: f32, lon: *f64, lat: *f64) void;
+extern fn lookout_water_logical(h: *Handle, x_pt: f32, y_pt: f32, most: f32, out: [*]f32, count: usize) void;
 extern fn lookout_geo_to_screen(h: *Handle, lon: f64, lat: f64, x_pt: *f32, y_pt: *f32) void;
 extern fn lookout_follow_set(h: *Handle, on: c_int) void;
 extern fn lookout_follow_active(h: *Handle) c_int;
@@ -814,6 +819,7 @@ extern fn lookout_noaa_apply(a0: *Noaa, a1: [*:0]const u8, a2: [*:0]const u8, a3
 extern fn lookout_noaa_gives_back(a0: *Noaa, a1: [*:0]const u8, a2: ?[*]Text, a3: usize) usize;
 extern fn lookout_noaa_outdated(a0: *Noaa) u32;
 extern fn lookout_noaa_update(a0: *Noaa, a1: [*:0]const u8) void;
+extern fn lookout_noaa_resume(a0: *Noaa, a1: [*:0]const u8) void;
 extern fn lookout_noaa_update_check(a0: *Noaa) c_int;
 extern fn lookout_noaa_set_update_check(a0: *Noaa, a1: c_int) void;
 extern fn lookout_noaa_update_due(a0: *Noaa) c_int;

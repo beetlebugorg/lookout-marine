@@ -1,0 +1,37 @@
+# Where can we anchor tonight? The boat sails in between the buoys, at its true
+# speed, and a person looks around for a place. About 60 seconds in one take. It
+# needs the chart US5MD1MC of NOAA. The first draft is Chase's.
+way 38.9620 -76.4540  38.9676 -76.4590  38.9717 -76.4611  38.9746 -76.4638  38.9768 -76.4644  38.9780 -76.4657  38.9791 -76.4668  38.9786 -76.4692  38.9768 -76.4708  38.9752 -76.4722
+boat 1780 5
+start 38.9764 -76.4645 15.6
+wait 2.5
+# Over there, south of the channel: how deep is it?
+move 38.9762 -76.4685 2
+wait 1.2
+move 38.9740 -76.4722 1.8
+wait 1.5
+# A closer look
+zoom 0.9 1.4
+wait 1
+move 38.9727 -76.4738 1.4
+wait 1.5
+# Too near to Horn Point. Back into the anchorage, and what does the chart say of this place?
+tap 38.9765 -76.4759
+wait 2.5
+tap "*more here"
+wait 3.5
+tap "Close the report"
+wait 1
+# Is there something better in the creek?
+boat 1780 5
+zoom -1.9 1.8
+wait 1
+move 38.9765 -76.4800 1.6
+wait 1.8
+move 38.9730 -76.4740 1.4
+wait 1
+# And where are we now?
+back 1.5
+wait 1
+zoom 1 1.2
+wait 3

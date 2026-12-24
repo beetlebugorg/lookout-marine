@@ -4,12 +4,13 @@
 #   chart::over WIDGET           a widget above the chart that lets them through,
 #                                such as the cross
 #
-# They move the chart with lookout::chart. The screens get four events on the
+# They move the chart with lookout::chart. The screens get five events on the
 # chart widget, with %x %y in it, and %d as "touch" or "mouse":
 #
 #   <<ChartTap>>      a tap or a click, and no second one came
 #   <<ChartMenu>>     a long press, or the right button
 #   <<ChartHover>>    the pointer of a mouse moved. A finger gives none
+#   <<ChartTouch>>    a finger or the button of a mouse comes down, the first one
 #   <<ChartMoved>>    a hand starts to move, zoom, or turn the chart
 #
 # The report opens on a tap with %d "touch", and not on a click.
@@ -212,6 +213,7 @@ proc chart::Down {id x y} {
             variable glides
             if {$coast || $glides} { ::lookout::chart fling 0 0; set coast 0 }
             Second $x $y
+            Say ChartTouch $x $y [expr {$id eq "mouse" ? "mouse" : "touch"}]
         }
         2 {
             Forget

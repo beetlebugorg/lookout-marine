@@ -91,6 +91,29 @@ pub fn withPictures(step: Step, pending: bool) Step {
     };
 }
 
+/// The step with own ship taken into account, which walks on between two fixes
+/// with nothing behind it. `ms` is how long it needs for a way that a person
+/// can see, null when it stands. A slow poll would show it in hops.
+pub fn withShip(step: Step, ms: ?c_int) Step {
+    const due = ms orelse return step;
+    if (step.verdict == .render or (step.verdict == .wait and step.wait_ms <= due)) return step;
+    return .{ .verdict = .wait, .wait_ms = due, .ticks_since_change = step.ticks_since_change };
+}
+
+/// The step with an unwritten change taken into account: the pose, or a
+/// setting. A stopped loop asks nothing, so the last pan before a mariner sits
+/// down to read never reached the disk. `ms` is how long until the change may
+/// be written, null with none. A step that already comes back is unchanged.
+pub fn withUnsaved(step: Step, ms: ?i64) Step {
+    const due = ms orelse return step;
+    if (step.verdict != .idle) return step;
+    return .{
+        .verdict = .wait,
+        .wait_ms = @intCast(std.math.clamp(due, 1, 60_000)),
+        .ticks_since_change = step.ticks_since_change,
+    };
+}
+
 // ---- tests ---------------------------------------------------------------------
 
 const t = std.testing;
@@ -185,4 +208,33 @@ test "a pending picture keeps the loop ticking, and with none the step is unchan
     try t.expectEqual(now, withPictures(now, true));
     const frame = Step{ .verdict = .render };
     try t.expectEqual(frame, withPictures(frame, true));
+}
+
+test "own ship on its way is asked for in time, and a standing one is not" {
+    const stopped = Step{ .verdict = .idle, .ticks_since_change = 3 };
+    const poll = Step{ .verdict = .wait, .wait_ms = poll_ms, .ticks_since_change = 3 };
+    try t.expectEqual(stopped, withShip(stopped, null));
+    try t.expectEqual(poll, withShip(poll, null));
+    try t.expectEqual(@as(c_int, 40), withShip(stopped, 40).wait_ms);
+    try t.expectEqual(Verdict.wait, withShip(stopped, 40).verdict);
+    try t.expectEqual(@as(c_int, 40), withShip(poll, 40).wait_ms);
+    // A step that comes sooner keeps its time.
+    try t.expectEqual(poll, withShip(poll, 900));
+    const frame = Step{ .verdict = .render };
+    try t.expectEqual(frame, withShip(frame, 40));
+}
+
+test "an unwritten change brings a stopped loop back once" {
+    const stopped = Step{ .verdict = .idle, .ticks_since_change = 3 };
+    try t.expectEqual(stopped, withUnsaved(stopped, null));
+    const step = withUnsaved(stopped, 1200);
+    try t.expectEqual(Verdict.wait, step.verdict);
+    try t.expectEqual(@as(c_int, 1200), step.wait_ms);
+    // The count stands, so the next tick with nothing to write stops again.
+    try t.expectEqual(@as(u32, 3), step.ticks_since_change);
+    // Overdue is soon, and never at once: 0 is the next picture.
+    try t.expectEqual(@as(c_int, 1), withUnsaved(stopped, -5).wait_ms);
+    // A loop that comes back anyway keeps its own time.
+    const poll = Step{ .verdict = .wait, .wait_ms = poll_ms };
+    try t.expectEqual(poll, withUnsaved(poll, 1));
 }

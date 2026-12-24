@@ -28,6 +28,8 @@ const Service = struct {
     check: c_int = 2,
     dues: u32 = 0,
     closed: u32 = 0,
+    /// How often the loader asked for the rest of an old download.
+    resumed: u32 = 0,
 
     /// Larger than a signed number of 64 bits.
     const id: u64 = 0xF000_0000_0000_0001;
@@ -50,6 +52,7 @@ const Service = struct {
         .gives_back = givesBack,
         .outdated = outdated,
         .update = update,
+        .@"resume" = goOn,
         .update_check = checkOf,
         .set_update_check = setCheck,
         .update_due = due,
@@ -79,6 +82,9 @@ const Service = struct {
         x.body_len += len;
         x.status = status;
         if (done != 0) _ = x.ends.fetchAdd(1, .release);
+    }
+    fn goOn(n: *c.Noaa, folder: [*:0]const u8) callconv(.c) void {
+        if (of(n).get != null and std.mem.eql(u8, std.mem.span(folder), "/d/NOAA")) of(n).resumed += 1;
     }
     fn changed(n: *c.Noaa) callconv(.c) c_int {
         defer of(n).changes = false;
@@ -402,6 +408,7 @@ const Core = struct {
         .rotate_drag_logical = rotate,
         .reset_rotation = northup,
         .screen_to_geo = toGeo,
+        .water_logical = waterAt,
         .geo_to_screen = toScreen,
         .follow_set = followSet,
         .follow_active = followActive,
@@ -976,6 +983,10 @@ const Core = struct {
         lon.* = k.view.lon + x * 0.5;
         lat.* = k.view.lat - y * 0.5;
     }
+    /// Water to the right of the point only.
+    fn waterAt(_: *c.Handle, _: f32, _: f32, most: f32, out: [*]f32, n: usize) callconv(.c) void {
+        for (out[0..n], 0..) |*o, i| o.* = if (i > 0 and i < n / 2) most else 0;
+    }
     fn toScreen(h: *c.Handle, lon: f64, lat: f64, x: *f32, y: *f32) callconv(.c) void {
         const k = of(h);
         x.* = @floatCast((lon - k.view.lon) * 2);
@@ -1324,6 +1335,15 @@ test "a place and a pin are in points, also on a screen with two pixels for each
     try r.until("lookout::chart pins", "here {2.0 4.0}");
     _ = try r.it.eval("lookout::chart unpin here");
     try testing.expectEqual(300, r.core.w);
+}
+
+test "the water around a point is one length for each of 48 directions" {
+    var r: Rig = undefined;
+    try rig(&r);
+    defer r.deinit();
+    _ = try r.it.eval("lookout::chart water 2 4 52 -command answer");
+    try r.until("list [lindex $got 0 0] [expr {[lindex $got 0 1] eq [list 0.0 {*}[lrepeat 23 52.0] {*}[lrepeat 24 0.0]]}]", "ok 1");
+    try r.expect("catch {lookout::chart water 2 4 65 -command answer} m; set m", "expected a distance from 0 to 64 but got \"65\"");
 }
 
 test "a question gets its answer when no chart is open, and when the chart ends first" {
@@ -2078,6 +2098,7 @@ test "the charts of NOAA: the script brings the files, and the service orders th
         defer r.deinit();
         _ = try r.it.eval("lookout::noaa loader {lappend loads}");
         try r.until("llength [lookout::noaa state]", "42");
+        try testing.expectEqual(@as(u32, 1), x.resumed);
         try r.expect("dict get [lookout::noaa state] catalog", "0");
         try r.expect("lookout::noaa regions", "{id d5 name Mid-Atlantic box {-78.5 33.8 -73.4 40.6} panel states} {id d17 name Alaska box {-169.0 51.5 -130.5 71.4} panel alaska}");
         _ = try r.it.eval("lookout::noaa cost d5 -command answer");

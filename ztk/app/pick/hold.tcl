@@ -137,7 +137,7 @@ proc hold::stand {left top right bottom} {
     place .hold -x [expr {round(max($left, min($x - $w / 2.0, $right - $w)))}] -y [expr {round($to)}] -anchor nw
     lower .holdmark .compass
     raise .hold
-    motion::in .hold fade
+    motion::in .hold card
 }
 
 proc hold::close {} {

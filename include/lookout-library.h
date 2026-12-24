@@ -1105,6 +1105,10 @@ typedef struct {
      * region held whole reads 1, so a library downloaded before the record
      * existed opens ticked. */
     uint8_t recorded;
+    /* 1 while a download fetches the region, and when an earlier process or
+     * a lost connection left its charts unfinished. A picker ticks it as
+     * well, because the mariner has asked for it. */
+    uint8_t coming;
 } lookout_noaa_region_info;
 
 /* Fill `out` for the region `region_id` ("d5"). Returns 1, or 0 with `out`
@@ -1193,6 +1197,17 @@ void lookout_noaa_set_update_check(lookout_noaa *n, int cadence);
  * No timer starts a check. Call this when a chart opens and when
  * lookout_chart_sets_changed returns 1. */
 int lookout_noaa_update_due(lookout_noaa *n);
+
+/* Go on with the download into `dest_dir` that an earlier process did not
+ * finish, because it was closed or ended in the middle. Does nothing when
+ * there is none. Call it once, after lookout_noaa_set_http_provider.
+ *
+ * What arrived is put on the list and prepared, and only the cells that are
+ * not there are fetched. A district's bundle that was cut off starts from its
+ * beginning. A download the mariner stopped is not one of these; one whose
+ * charts the connection lost is. The store the handle was opened with has the
+ * record, in the chart sets group under "noaa-unfinished". */
+void lookout_noaa_resume(lookout_noaa *n, const char *dest_dir);
 
 /* Stop the download that is running and drop its outstanding requests. The
  * cells already written stay where they are, and are prepared. A cancel

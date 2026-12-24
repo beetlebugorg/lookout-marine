@@ -141,6 +141,7 @@ proc screen::open {} {
     foreach {key step} {Down 1 Up -1} { bind . <Key-$key> [list screen::Key %W [list screen::Object $step]] }
     bind .chart <Configure> {+screen::layout}
     bind .chart <<ChartMoved>> {+screen::Moved}
+    bind .chart <<ChartTouch>> {+ripple::touch %x %y}
     bind . <<Insets>> {+screen::layout}
     bind . <FocusIn> {+if {[string match .page.* %W] || [string match .goto.* %W]} screen::layout}
     app::on . <<LookoutView>> screen::Follow
@@ -515,6 +516,8 @@ proc screen::Page {x0 y0 x1 y1 w h above under} {
     grid configure .page.view -pady [list 0 [expr {$::page::foot eq "" ? $low : 0}]]
     if {$::page::foot ne ""} { grid configure .page.foot -pady [list 0 $low] }
     raise .page
+    # A page that ends above the bar grows out from behind it.
+    if {[winfo manager .bar] ne "" && ![page::covers]} { raise .bar .page }
     if {[winfo exists .alert]} { raise .alert }
     if {[winfo exists .note] && [winfo manager .note] ne ""} { raise .note }
 }
@@ -652,7 +655,7 @@ proc screen::Report {x0 x1 above first} {
         if {$::pick::touched ne ""} {
             set low [expr {$above - $high - 48}]
             set y [lindex $::pick::touched 1]
-            if {$y > $low} { ::lookout::chart pan 0 [expr {max($low, 40) - $y}] }
+            if {$y > $low} { motion::slide 0 [expr {max($low, 40) - $y}] }
             set ::pick::touched ""
         }
         # It comes from behind the bar.
@@ -684,7 +687,7 @@ proc screen::Report {x0 x1 above first} {
     set last [expr {$x1 - $::hud::size - $gap - $wide_}]
     set left [expr {max($x0, min($left, $last))}]
     # With no room at a side, the chart moves one time.
-    if {$::pick::touched ne "" && $x > $left - $space && $x < $left + $wide_} { ::lookout::chart pan [expr {$left - $space - $x}] 0 }
+    if {$::pick::touched ne "" && $x > $left - $space && $x < $left + $wide_} { motion::slide [expr {$left - $space - $x}] 0 }
     set ::pick::touched ""
     set top [expr {max($first, min($y - 120, $above - $high))}]
     place .report -x [expr {round($left)}] -y [expr {round($top)}] -anchor nw -width $wide_ -height $high

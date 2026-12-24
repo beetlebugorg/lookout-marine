@@ -112,6 +112,7 @@ Label.whatgo { background: transparent; padding: 0; }
 Label.early { font-size: 17px; font-weight: 700; color: var(--warn); }
 /* The ring around the object of the report */
 Frame.mark { background: transparent; border: 2px solid var(--halo); border-radius: 28px; }
+Canvas.ripple { background: transparent; }
 Frame.ring { background: transparent; border: 3px solid var(--cross); border-radius: 26px; }
 
 /* The banner of an alarm (app/alarm/banner.tcl). Only an alarm is filled. */

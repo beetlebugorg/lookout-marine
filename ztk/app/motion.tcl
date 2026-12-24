@@ -4,7 +4,9 @@
 #   motion::in W FORM         W has its place now, and comes in. FORM is "sheet"
 #                             for one that rises from the foot of the window,
 #                             "side" for one from the left edge, "lift" for a card
-#                             in the middle, which goes at once, or "fade"
+#                             in the middle, "card" for a small card with words,
+#                             or "fade" for one thing. The first three need -y,
+#                             -height, and the anchor nw or sw in the place
 #   motion::out W ?SCRIPT?    W goes the same way back, and is destroyed then.
 #                             SCRIPT runs after that
 #   motion::here W            1 when W exists and is not on its way out. Ask this,
@@ -12,10 +14,16 @@
 #   motion::end W             ends the way out of W at once
 #   motion::pull HANDLES W COMMAND     a finger pulls the sheet W down by one of
 #                             HANDLES. COMMAND closes it
+#   motion::go LON LAT ?OPTION VALUE ...?      the chart glides there, as with
+#                             lookout::chart go
+#   motion::slide DX DY       the chart glides by so many points. It waits for the
+#                             end of a glide to another place
 #   motion::grow W WIDTH HEIGHT ?SCRIPT?    the edges of W go to that size. Nothing
 #                             in W moves with them, so more or less of it shows.
 #                             SCRIPT runs after each step
 #   motion::size W ?WIDTH HEIGHT?    the size that W has now, or a new one at once
+#   motion::busy              1 while an edge is on its way. A new place for a part
+#                             ends its way with a jump, so wait for the end
 #   motion::near SCRIPT       SCRIPT moves the chart a short way, so its glide is
 #                             short. A finger that stops it is no tap
 #   motion::less              1 when the system asks for no motion
@@ -28,10 +36,24 @@
 # An alarm, and a sign that says "do not trust this", never move and never fade.
 
 namespace eval motion {
-    # Milliseconds: a part comes, a part goes, a small part fades, and the chart
-    # goes to another place
-    variable in 260
-    variable out 180
+    # How a page and a report come: "grow" is one card that gets higher, out of
+    # the bar, "soft" fades in over a short way, and "slide" goes the whole way
+    # from the edge
+    variable way grow
+    # Milliseconds and the first height of a card that grows
+    variable rise 340
+    variable shrink 240
+    variable small 44
+    # When the glide of the chart is over
+    variable until 0
+    # Each card on its way: {place PLACE row ROW from PART to PART since TIME}
+    variable cards {}
+    # Milliseconds: a part comes and goes softly, it slides in and out, a small
+    # part fades, and the chart goes to another place
+    variable soft 220
+    variable softout 150
+    variable in 380
+    variable out 240
     variable fade 150
     variable chart 420
     variable near 300
@@ -45,7 +67,7 @@ namespace eval motion {
     variable steps 14
     # The way of a page from the left edge, and of a card
     variable side 700
-    variable lift 28
+    variable lift 24
     # A pull closes the sheet after this part of its height, or with this speed in
     # points for each second
     variable part 0.3
@@ -66,10 +88,13 @@ namespace eval motion {
 proc motion::begin {} {
     variable sizes {}
     variable grows {}
+    variable cards {}
     variable came {}
     variable there {}
     variable going {}
     variable grip {}
+    variable soft
+    variable softout
     variable in
     variable out
     variable fade
@@ -77,13 +102,22 @@ proc motion::begin {} {
     variable steps
     variable side
     variable lift
+    # The type of the widget is in the rules of a shadow, or that of Frame.card is
+    # the stronger one.
     set css "
-        .m-in { transition: translate ${in}ms cubic-bezier(0.2, 0.9, 0.3, 1), opacity ${fade}ms ease-out; }
-        .m-out { transition: translate ${out}ms cubic-bezier(0.4, 0, 0.9, 0.6), opacity ${fade}ms ease-in; }
+        .m-in { transition: translate ${in}ms cubic-bezier(0.25, 0.8, 0.2, 1), opacity ${fade}ms ease-out, box-shadow 140ms linear [expr {$in - 140}]ms; }
+        .m-out { transition: translate ${out}ms cubic-bezier(0.5, 0, 0.8, 0.7), opacity ${fade}ms ease-in; }
+        .m-soft, .m-soft * { transition: opacity ${soft}ms ease-out, translate ${soft}ms cubic-bezier(0.2, 0.7, 0.2, 1), color ${soft}ms ease-out, box-shadow [expr {$soft / 2}]ms linear [expr {$soft / 2}]ms; }
+        .m-softout, .m-softout * { transition: opacity ${softout}ms ease-in, translate ${softout}ms ease-in, color ${softout}ms ease-in, box-shadow [expr {$softout / 3}]ms linear; }
+        .m-thin { translate: 0px ${lift}px; }
+        Frame.m-thin { box-shadow: 0 2px 10px rgba(0,0,0,0); }
+        .m-thin, .m-thin * { opacity: 0; }
+        .m-soft Text, .m-softout Text { opacity: 1; background: transparent; }
+        .m-thin Text { opacity: 1; background: transparent; color: transparent; }
         .m-side { translate: -${side}px 0px; }
         .m-lift { translate: 0px ${lift}px; }
         .m-gone { opacity: 0; }
-        .m-flat { box-shadow: none; }"
+        Frame.m-flat, Button.m-flat { box-shadow: none; }"
     for {set i 1} {$i <= $steps} {incr i} { append css "\n        .m-low$i { translate: 0px [expr {$i * $step}]px; }" }
     ztk::style add $css
     # The setting can change while the app runs, and has no event.
@@ -106,6 +140,11 @@ proc motion::Setting {} {
     set ::chart::glides [expr {!$still}]
     ::lookout::chart glide [expr {$still ? 0 : $chart / 1000.0}]
 }
+
+# 1 for a card that fades. ztk fades each part of it by itself, so the style has
+# a rule for all of them, and the text of a report fades by its color.
+proc motion::Soft {form} { variable way; expr {$form eq "card" || ($way eq "soft" && $form ne "fade")} }
+proc motion::Grows {form} { variable way; expr {$way eq "grow" && $form ni {fade card}} }
 
 proc motion::size {w args} {
     variable sizes
@@ -156,6 +195,14 @@ proc motion::near {script} {
     {*}$script
     ::lookout::chart glide [expr {$chart / 1000.0}]
     set ::chart::coast [expr {[chart::Now] + $near}]
+    variable until [expr {[Now] + $near}]
+}
+
+proc motion::busy {} {
+    variable cards
+    variable grows
+    variable going
+    expr {[dict size $cards] + [dict size $grows] + [dict size $going] > 0}
 }
 
 proc motion::here {w} { variable going; expr {[winfo exists $w] && ![dict exists $going $w]} }
@@ -164,8 +211,7 @@ proc motion::here {w} { variable going; expr {[winfo exists $w] && ![dict exists
 proc motion::Away {w form} {
     variable step
     variable steps
-    # ztk fades each part of a card by itself, so its shadow shows through and a
-    # list stays. A card with content moves, and only a small part fades.
+    if {[Soft $form]} { return m-thin }
     switch $form { fade { return m-gone } side { return m-side } lift { return m-lift } }
     set high [expr {[winfo height $w] > 1 ? [winfo height $w] : [winfo reqheight $w]}]
     return m-low[expr {min($steps, max(1, int(ceil($high / double($step)))))}]
@@ -173,6 +219,13 @@ proc motion::Away {w form} {
 
 proc motion::in {w form} {
     variable came
+    variable way
+    if {[Grows $form]} {
+        set new [expr {![dict exists $came $w]}]
+        dict set came $w $form
+        Rise $w $new
+        return
+    }
     # A window that turned can have another form of it.
     set new [expr {![dict exists $came $w]}]
     dict set came $w $form
@@ -184,9 +237,16 @@ proc motion::in {w form} {
     ztk::class $w add $away
     if {$form eq "fade"} { Flat $w }
     update idletasks
-    ztk::class $w add m-in
+    ztk::class $w add [expr {[Soft $form] ? "m-soft" : "m-in"}]
     ztk::class $w remove $away
+    if {[Soft $form]} {
+        variable soft
+        after [expr {$soft + 60}] [list motion::Calm $w [winfo id $w]]
+    }
 }
+
+# The fade is over. A new color, as at night, comes at once in all parts.
+proc motion::Calm {w id} { if {[here $w] && [winfo id $w] eq $id} { ztk::class $w remove m-soft } }
 
 # The shadow comes when the part is there: through a thin one it looks dark.
 proc motion::Flat {w} {
@@ -201,16 +261,27 @@ proc motion::out {w {script ""}} {
     variable came
     variable going
     variable out
+    variable softout
     if {![here $w]} return
     dict set going $w $script
-    if {[less] || ![dict exists $came $w] || [dict get $came $w] eq "lift" || ![winfo ismapped $w]} { end $w; return }
+    if {[less] || ![dict exists $came $w] || ![winfo ismapped $w]} { end $w; return }
+    set form [dict get $came $w]
+    variable way
+    if {[Grows $form]} {
+        if {[string match $w.* [focus]]} { focus . }
+        Free $w
+        Fall $w
+        return
+    }
+    set soft [Soft $form]
+    if {$form eq "lift" && !$soft} { end $w; return }
     if {[string match $w.* [focus]]} { focus . }
     Free $w
-    ztk::class $w remove m-in
-    ztk::class $w add m-out
-    if {[dict get $came $w] eq "fade"} { ztk::class $w add m-flat }
-    ztk::class $w add [Away $w [dict get $came $w]]
-    after $out [list motion::Over $w [winfo id $w]]
+    foreach c {m-in m-soft} { ztk::class $w remove $c }
+    ztk::class $w add [expr {$soft ? "m-softout" : "m-out"}]
+    if {$form eq "fade"} { ztk::class $w add m-flat }
+    ztk::class $w add [Away $w $form]
+    after [expr {$soft ? $softout : $out}] [list motion::Over $w [winfo id $w]]
 }
 
 # A press on W and its parts goes to the chart from now on.
@@ -224,12 +295,156 @@ proc motion::Over {w id} { if {[winfo exists $w] && [winfo id $w] eq $id} { end 
 proc motion::end {w} {
     variable came
     variable going
+    variable cards
     dict unset came $w
+    dict unset cards $w
     if {![dict exists $going $w]} return
     set script [dict get $going $w]
     dict unset going $w
     destroy $w
     uplevel #0 $script
+}
+
+# ---- The chart
+
+proc motion::go {args} {
+    variable until
+    variable chart
+    if {![less]} { set until [expr {[Now] + $chart}] }
+    ::lookout::chart go {*}$args
+}
+
+proc motion::slide {dx dy} {
+    variable until
+    # The core moves the chart from where it is, and that is not the end yet.
+    set wait [expr {$until - [Now]}]
+    if {$wait > 0} { after $wait [list motion::slide $dx $dy]; return }
+    # The point that comes to the middle
+    ::lookout::chart place [expr {[winfo width .chart] / 2.0 - $dx}] [expr {[winfo height .chart] / 2.0 - $dy}] -command [list motion::Slid $dx $dy]
+}
+
+proc motion::Slid {dx dy status {at ""}} {
+    if {$status eq "ok" && $at ne ""} { go {*}$at } else { ::lookout::chart pan $dx $dy }
+}
+
+# ---- A card that grows
+#
+# Only its edges move, so its corners stay round and nothing in it is scaled or
+# fades. The row that takes the free height is as high as at the end from the
+# first picture on, so no picture lays the rows out again: they come into view as
+# behind a curtain.
+
+# W has its place for the end now. A new one in the middle of the way is the new end.
+proc motion::Rise {w new} {
+    variable cards
+    variable going
+    set at [place info $w]
+    if {[dict exists $cards $w]} {
+        # The screen gave no new place: it is the one of the last picture.
+        if {$at eq [dict get $cards $w last]} return
+        Thaw $w
+        dict set cards $w place $at
+        Freeze $w
+        Edge $w
+        return
+    }
+    if {!$new || [less]} return
+    dict set cards $w [dict create place $at from 0.0 to 1.0 since [Now] last "" row ""]
+    Freeze $w
+    Edge $w
+    Next $w
+}
+
+# The place that W has at the end
+proc motion::at {w} {
+    variable cards
+    expr {[dict exists $cards $w] ? [dict get $cards $w place] : [place info $w]}
+}
+
+proc motion::Bottom {at} { expr {[dict get $at -y] + ([dict get $at -anchor] eq "sw" ? 0 : [dict get $at -height])} }
+
+proc motion::Fall {w} {
+    variable cards
+    set part 1.0
+    if {[dict exists $cards $w]} { set part [Part $w] } else {
+        dict set cards $w [dict create place [place info $w] row "" last ""]
+        Freeze $w
+    }
+    dict set cards $w from $part
+    dict set cards $w to 0.0
+    dict set cards $w since [Now]
+    Next $w
+}
+
+proc motion::Next {w} { after 12 [list motion::Step $w [winfo id $w]] }
+
+proc motion::Step {w id} {
+    variable cards
+    if {![winfo exists $w] || [winfo id $w] ne $id || ![dict exists $cards $w]} return
+    Edge $w
+    if {[Part $w] != [dict get $cards $w to]} { Next $w; return }
+    if {[dict get $cards $w to] == 0} { end $w; return }
+    Thaw $w
+    place $w {*}[dict get $cards $w place]
+    dict unset cards $w
+}
+
+# The part of the way, from 0 to 1, with a soft end, and a soft start for the way
+# back.
+proc motion::Part {w} {
+    variable cards
+    variable rise
+    variable shrink
+    dict with cards $w {}
+    set t [expr {min(1.0, ([Now] - $since) / double($to > 0 ? $rise : $shrink))}]
+    if {$t == 1} { return $to }
+    set e [expr {$to > 0 ? 1 - (1 - $t) ** 3 : $t < .5 ? 2 * $t * $t : 1 - 2 * (1 - $t) ** 2}]
+    expr {$from + ($to - $from) * $e}
+}
+
+# Puts W at its part of the way. A card on the bar starts behind it, and one that
+# covers the bar starts as the bar. A card beside its object opens from its top.
+proc motion::Edge {w} {
+    variable cards
+    variable came
+    variable small
+    set at [dict get $cards $w place]
+    set high [dict get $at -height]
+    set top [expr {[dict get $at -y] - ([dict get $at -anchor] eq "sw" ? $high : 0)}]
+    set end [expr {$top + $high}]
+    set first $top
+    if {[dict get $came $w] ne "lift" && [winfo manager .bar] ne ""} { set first [expr {max($top, min([winfo y .bar] + 2, $end - $small + 48))}] }
+    set last [expr {[winfo manager .bar] ne "" && $end > [winfo y .bar] + 2 ? $end : $first + $small}]
+    set p [Part $w]
+    set y [expr {round($first + ($top - $first) * $p)}]
+    set h [expr {max(1, round($last + ($end - $last) * $p) - $y)}]
+    place $w -anchor nw -y $y -height $h
+    dict set cards $w last [place info $w]
+}
+
+# The row of W that takes the free height keeps the height of the end.
+proc motion::Freeze {w} {
+    variable cards
+    set row ""
+    lassign [grid size $w] columns rows
+    set free [dict get $cards $w place -height]
+    for {set i 0} {$i < $rows} {incr i} {
+        if {[grid rowconfigure $w $i -weight] > 0} { set row $i; continue }
+        set high 0
+        foreach c [grid slaves $w -row $i] {
+            set pad [dict get [grid info $c] -pady]
+            set high [expr {max($high, [winfo reqheight $c] + [lindex $pad 0] + [lindex $pad end])}]
+        }
+        incr free -$high
+    }
+    dict set cards $w row $row
+    if {$row ne ""} { grid rowconfigure $w $row -weight 0 -minsize [expr {max(1, $free - 2)}] }
+}
+
+proc motion::Thaw {w} {
+    variable cards
+    set row [dict get $cards $w row]
+    if {$row ne ""} { grid rowconfigure $w $row -weight 1 -minsize 0 }
 }
 
 # ---- A finger pulls a sheet down
@@ -248,6 +463,8 @@ proc motion::Grip {w y} {
     variable back
     if {![here $w] || ![dict exists $came $w] || [dict get $came $w] ne "sheet"} return
     after cancel $back
+    variable cards
+    if {[dict exists $cards $w]} return
     set grip [list $y [dict get [place info $w] -y] [Now] $y]
 }
 

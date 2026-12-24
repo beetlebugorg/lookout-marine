@@ -283,6 +283,9 @@ pub const Service = struct {
     /// Ordering again can clear the cause: the catalog was missing, or a
     /// transfer failed on the network.
     retry: bool = false,
+    /// A transfer of this run failed on the connection, not on the server's
+    /// word that the file is gone or on this disk.
+    unreached: bool = false,
     /// Set by the Handle when it prepares what a download writes. A run that
     /// wrote a cell then ends when the prepare does.
     prepares: bool = false,
@@ -801,6 +804,7 @@ pub const Service = struct {
         self.run +%= 1;
         self.outcome = .running;
         self.retry = false;
+        self.unreached = false;
         self.transfers_end = null;
         if (!self.prep.preparing) self.prep = .{};
         self.changed = true;
@@ -1000,7 +1004,7 @@ pub const Service = struct {
         dropPart(st.dest, st.name);
         self.alloc.free(st.name);
         if (st.dest.len != 0) self.alloc.free(st.dest);
-        self.post(.{ .id = req_id, .bytes = &.{}, .status = if (st.broken) 0 else status });
+        self.post(.{ .id = req_id, .bytes = &.{}, .status = if (st.broken and status >= 200 and status < 300) 0 else status });
     }
 
     /// Remove the part file of a transfer that will not be unpacked.
@@ -1311,6 +1315,9 @@ pub const Service = struct {
             // failed reaches the total.
             self.failed += self.plan.items[job].cells;
             if (a.write_failed) self.setErr("could not write a downloaded chart") else self.retry = true;
+            // A server that says the file is not there will say so again.
+            // Anything else is a connection, and may be back later.
+            if (!a.write_failed and (a.status < 400 or a.status >= 500)) self.unreached = true;
             self.changed = true;
             return;
         }
@@ -1564,6 +1571,7 @@ pub const RegionInfo = extern struct {
     held_bytes: u64 = 0,
     all_held: u8 = 0,
     recorded: u8 = 0,
+    coming: u8 = 0,
 };
 
 /// One box of a region's coverage, in degrees.
@@ -1668,6 +1676,13 @@ pub const Handle = struct {
     record: ?u64 = null,
     record_read: bool = false,
 
+    /// The download on the disk's record (unfinished_key), or null: a mask of
+    /// noaa.regions, 0 for an update.
+    unfinished: ?u64 = null,
+    /// A download an earlier process left, waiting for a scan of `path` and a
+    /// catalog. Owned.
+    left: ?struct { mask: u64, path: []u8, after: u64 } = null,
+
     /// The bake a prepare runs through. With none, no prepare runs, and a run
     /// ends when its transfers do.
     baker: ?Baker = null,
@@ -1695,6 +1710,8 @@ pub const Handle = struct {
             b.free(j);
         };
         self.retired.deinit(self.svc.alloc);
+        // The record of an unfinished download stays, for the next process.
+        self.dropLeft();
         self.svc.deinit();
     }
 
@@ -1735,6 +1752,8 @@ pub const Handle = struct {
         self.mu.lock();
         defer self.mu.unlock();
         self.svc.adopt();
+        self.stepLeft();
+        self.settleUnfinished();
         self.stepPrepare();
         self.settleCheck();
         if (self.svc.changed) self.svc.publish();
@@ -1836,6 +1855,7 @@ pub const Handle = struct {
     pub fn download(self: *Handle, districts: []const u8, dest: []const u8, again: bool) void {
         self.mu.lock();
         defer self.mu.unlock();
+        self.dropLeft();
         const add = maskOf(districts);
         if (add != 0) self.writeRecord((self.readRecord() orelse 0) | add);
         self.syncHeld();
@@ -1887,18 +1907,8 @@ pub const Handle = struct {
         self.record = mask;
         self.record_read = true;
         const st = self.store orelse return;
-        var buf: [noaa.regions.len * 8]u8 = undefined;
-        var n: usize = 0;
-        for (noaa.regions, 0..) |r, i| {
-            if (mask & bit(i) == 0) continue;
-            if (n != 0) {
-                buf[n] = ',';
-                n += 1;
-            }
-            @memcpy(buf[n..][0..r.id.len], r.id);
-            n += r.id.len;
-        }
-        st.setText(settings.group_chartsets, record_key, buf[0..n]);
+        var buf: [ids_max]u8 = undefined;
+        st.setText(settings.group_chartsets, record_key, idsOf(mask, &buf));
         st.flush();
     }
 
@@ -1960,6 +1970,7 @@ pub const Handle = struct {
             .held_bytes = h.held_bytes,
             .all_held = @intFromBool(whole),
             .recorded = @intFromBool(whole and (rec == null or rec.? & bit(at) != 0)),
+            .coming = @intFromBool(self.unfinishedOnDisk() & bit(at) != 0),
         };
     }
 
@@ -1977,6 +1988,9 @@ pub const Handle = struct {
         defer self.mu.unlock();
         defer self.svc.publish();
         const alloc = self.svc.alloc;
+        self.dropLeft();
+        // A download the pick keeps goes on, and so does its record.
+        defer if (self.svc.phase != .downloading) self.noteUnfinished(null);
         self.syncHeld();
 
         const picked = maskOf(districts);
@@ -2183,6 +2197,12 @@ pub const Handle = struct {
     pub fn update(self: *Handle, dest: []const u8) void {
         self.mu.lock();
         defer self.mu.unlock();
+        self.dropLeft();
+        self.startUpdate(dest);
+        self.svc.publish();
+    }
+
+    fn startUpdate(self: *Handle, dest: []const u8) void {
         const alloc = self.svc.alloc;
         const held = self.managedEditions() catch return;
         defer chartsets.Sets.freeHeld(alloc, held);
@@ -2193,7 +2213,7 @@ pub const Handle = struct {
         const before = self.svc.run;
         self.svc.startUpdate(list, dest);
         self.replacedPrepare(before);
-        self.svc.publish();
+        if (self.svc.phase == .downloading) self.noteUnfinished(0);
     }
 
     pub const cadence_key = "noaa-update-check";
@@ -2295,7 +2315,9 @@ pub const Handle = struct {
         self.mu.lock();
         defer self.mu.unlock();
         const ended = self.svc.phase != .downloading and self.svc.transfers_end != null;
+        self.dropLeft();
         self.svc.cancelAll();
+        self.noteUnfinished(null);
         switch (self.prep.stage) {
             .none => if (ended) {
                 self.svc.transfers_end = .cancelled;
@@ -2325,6 +2347,117 @@ pub const Handle = struct {
         const before = self.svc.run;
         self.svc.start(districts, dest, again);
         self.replacedPrepare(before);
+        if (self.svc.phase == .downloading) self.noteUnfinished(maskOf(districts));
+    }
+
+    // ---- a download an earlier process left --------------------------------
+
+    /// The store key for the download that runs: the region ids, comma
+    /// separated, or `unfinished_update`. It is there from the first request
+    /// until what arrived is in a set on the list, so a process that finds it
+    /// ended in between.
+    pub const unfinished_key = "noaa-unfinished";
+    const unfinished_update = "update";
+
+    /// Go on with the download into `dest` that an earlier process did not
+    /// finish. Does nothing when there is none.
+    ///
+    /// What arrived is put on the list and prepared, and only the cells that
+    /// are not there are fetched, once a catalog and a scan of `dest` are in.
+    /// A district's bundle that was cut off starts from its beginning.
+    /// lookout_noaa_cancel ends it.
+    pub fn @"resume"(self: *Handle, dest: []const u8) void {
+        self.mu.lock();
+        defer self.mu.unlock();
+        defer self.svc.publish();
+        if (self.svc.phase == .downloading or self.left != null or dest.len == 0) return;
+        const st = self.store orelse return;
+        const sets = self.sets orelse return;
+        const text = st.text(settings.group_chartsets, unfinished_key) orelse return;
+        const mask = maskOfIds(text);
+        if (mask == 0 and !std.mem.eql(u8, text, unfinished_update)) return self.noteUnfinished(null);
+
+        const path = self.svc.alloc.dupe(u8, dest) catch return;
+        encunpack.clearLeftovers(self.svc.alloc, path);
+        encunpack.makeDir(path) catch {};
+        // A set the last process already listed is scanned as this one
+        // starts, and may have been read by now.
+        const count = sets.scanCount();
+        const after: u64 = if (sets.add(path)) count else 0;
+        _ = sets.setManaged(path, true);
+        self.unfinished = mask;
+        self.left = .{ .mask = mask, .path = path, .after = after };
+        self.svc.loadCachedCatalog();
+        if (self.svc.cat == null) self.svc.refresh();
+        self.stepLeft();
+    }
+
+    /// Start the download resume found, once what it needs is in.
+    fn stepLeft(self: *Handle) void {
+        const left = self.left orelse return;
+        const sets = self.sets orelse return;
+        switch (sets.scannedSince(left.path, left.after)) {
+            .waiting => return,
+            // The mariner took the set off the list.
+            .gone => {
+                self.dropLeft();
+                return self.noteUnfinished(null);
+            },
+            .read => {},
+        }
+        if (self.svc.cat == null or self.svc.get == null) return;
+        self.left = null;
+        defer self.svc.alloc.free(left.path);
+        self.syncHeld();
+        if (left.mask == 0) return self.startUpdate(left.path);
+        var buf: [noaa.regions.len]u8 = undefined;
+        const districts = districtsOf(left.mask, &buf);
+        // All of it is there, and only the preparing was cut off.
+        if (self.svc.costOf(districts).cells != 0) self.startRun(districts, left.path, false);
+    }
+
+    fn dropLeft(self: *Handle) void {
+        const left = self.left orelse return;
+        self.svc.alloc.free(left.path);
+        self.left = null;
+    }
+
+    /// The regions of the record: the ones a download fetches now or at the
+    /// next start. None for an update.
+    fn unfinishedOnDisk(self: *Handle) u64 {
+        const st = self.store orelse return 0;
+        return maskOfIds(st.text(settings.group_chartsets, unfinished_key) orelse return 0);
+    }
+
+    /// Write which download runs, or that none does. At once: this is for a
+    /// process that ends with no warning.
+    fn noteUnfinished(self: *Handle, mask: ?u64) void {
+        self.unfinished = mask;
+        const st = self.store orelse return;
+        const g = settings.group_chartsets;
+        if (mask) |m| {
+            var buf: [ids_max]u8 = undefined;
+            st.setText(g, unfinished_key, if (m == 0) unfinished_update else idsOf(m, &buf));
+        } else {
+            if (!st.has(g, unfinished_key)) return;
+            st.remove(g, unfinished_key);
+        }
+        st.flush();
+    }
+
+    /// Take the record away once the transfers have ended and the set that
+    /// holds them is on the list. A set on the list finishes its prepare by
+    /// itself at the next start. With charts the connection lost the record
+    /// stays, and the next start asks for them again.
+    fn settleUnfinished(self: *Handle) void {
+        if (self.unfinished == null or self.left != null) return;
+        if (self.svc.phase == .downloading) return;
+        if (self.svc.transfers_end != null and self.prep.stage == .none) return;
+        if (self.svc.unreached) {
+            self.unfinished = null;
+        } else self.noteUnfinished(null);
+        // A run that brought nothing stopped the prepare of what was there.
+        self.scans_moved.store(true, .release);
     }
 
     /// A new download writes into the set a prepare may be reading. The
@@ -2622,6 +2755,23 @@ fn maskOf(districts: []const u8) u64 {
 fn maskOfIds(ids: []const u8) u64 {
     var buf: [noaa.regions.len]u8 = undefined;
     return maskOf(noaa.districtsFromIds(&buf, ids));
+}
+
+const ids_max = noaa.regions.len * 8;
+
+/// The region ids of a mask, comma separated, written into `buf`.
+fn idsOf(mask: u64, buf: *[ids_max]u8) []const u8 {
+    var n: usize = 0;
+    for (noaa.regions, 0..) |r, i| {
+        if (mask & bit(i) == 0) continue;
+        if (n != 0) {
+            buf[n] = ',';
+            n += 1;
+        }
+        @memcpy(buf[n..][0..r.id.len], r.id);
+        n += r.id.len;
+    }
+    return buf[0..n];
 }
 
 /// The districts of a mask, written into `buf`.
@@ -4308,4 +4458,128 @@ test "a managed set left unprepared is finished once the sets are read" {
     try testing.expectEqual(@as(u8, 0), f.h.poll().preparing);
     // No run was ordered, so none is numbered.
     try testing.expectEqual(@as(u32, 0), f.h.poll().run);
+}
+
+// ---- a download an earlier process left ------------------------------------
+
+fn unfinishedOf(f: *ApplyFixture) []const u8 {
+    return f.store.text(settings.group_chartsets, Handle.unfinished_key) orelse "(none)";
+}
+
+fn oneCame(st: State) bool {
+    return st.done == 1;
+}
+
+/// Order district 5, answer its first cell, and let the process end there. A
+/// new handle stands in its place, and with `first` the set is not on the
+/// list, as in a first download.
+fn endInTheMiddle(f: *ApplyFixture, first: bool) !void {
+    const alloc = testing.allocator;
+    if (first) _ = f.sets.remove(f.dest);
+    f.h.download(&.{5}, f.dest, false);
+    try testing.expectEqual(@as(usize, 3), f.rec.ids.items.len);
+    const zip = try encunpack.testZip(alloc, &.{.{ .name = "ENC_ROOT/US500001/US500001.000", .data = "cell" }});
+    defer alloc.free(zip);
+    f.h.respondChunk(f.rec.ids.items[0], zip, 200, true);
+    _ = adoptUntil(f, oneCame);
+    // Half of the second file is there.
+    f.h.respondChunk(f.rec.ids.items[1], "half", 200, false);
+    f.h.deinit();
+    try testing.expectEqualStrings("d5", unfinishedOf(f));
+    f.rec.deinit();
+    f.rec = .{ .alloc = alloc };
+    f.h = Handle.init(alloc);
+    f.h.store = f.store;
+    f.h.sets = f.sets;
+    f.h.svc.cat = try noaa.parse(alloc, apply_xml);
+    f.h.svc.phase = .ready;
+    f.h.setProvider(Recorder.get, null, null, &f.rec);
+    // A process reads its sets as it starts.
+    _ = f.sets.rescan(f.dest);
+    f.settle();
+    f.h.baker = fake_baker;
+    f.h.follow();
+}
+
+fn askedAgain(st: State) bool {
+    return st.phase == @intFromEnum(Phase.downloading);
+}
+
+test "a download that a process left goes on with the charts that are not there" {
+    for ([_]bool{ false, true }) |first| {
+        var f: ApplyFixture = undefined;
+        try prepareFixture(&f);
+        defer f.deinit();
+        try endInTheMiddle(&f, first);
+        // With no word from the shell nothing starts.
+        f.h.adopt();
+        try testing.expectEqual(@as(usize, 0), f.rec.ids.items.len);
+        // A picker ticks the water that was asked for, and no other.
+        try testing.expectEqual(@as(u8, 1), f.h.regionState("d5").?.coming);
+        try testing.expectEqual(@as(u8, 0), f.h.regionState("d5").?.recorded);
+        try testing.expectEqual(@as(u8, 0), f.h.regionState("d7").?.coming);
+
+        f.h.@"resume"(f.dest);
+        _ = adoptUntil(&f, askedAgain);
+        try testing.expectEqual(@as(usize, 2), f.rec.urls.items.len);
+        for (f.rec.urls.items) |u| try testing.expect(std.mem.indexOf(u8, u, "US500001") == null);
+        try respondCells(&f, 0);
+        const st = adoptUntil(&f, runEnded);
+        try testing.expectEqual(@as(u8, @intFromEnum(Outcome.finished)), st.outcome);
+        // The one that came before is prepared with the other two.
+        f.settle();
+        try testing.expectEqual(@as(usize, 3), onlySet(&f).charts);
+        try testing.expectEqualStrings("(none)", unfinishedOf(&f));
+        try testing.expectEqual(@as(u8, 0), f.h.regionState("d5").?.coming);
+        try testing.expectEqual(@as(u8, 1), f.h.regionState("d5").?.recorded);
+        try testing.expect(!f.has("NOAA/US500002.zip.part"));
+    }
+}
+
+test "a stop and a finished download leave nothing to go on with" {
+    var f: ApplyFixture = undefined;
+    try prepareFixture(&f);
+    defer f.deinit();
+    f.h.download(&.{5}, f.dest, false);
+    try testing.expectEqualStrings("d5", unfinishedOf(&f));
+    f.h.cancel();
+    try testing.expectEqualStrings("(none)", unfinishedOf(&f));
+
+    const from = f.rec.ids.items.len;
+    f.h.download(&.{5}, f.dest, false);
+    try respondCells(&f, from);
+    _ = adoptUntil(&f, runEnded);
+    try testing.expectEqualStrings("(none)", unfinishedOf(&f));
+    const asked = f.rec.ids.items.len;
+    f.h.@"resume"(f.dest);
+    f.h.adopt();
+    try testing.expectEqual(asked, f.rec.ids.items.len);
+}
+
+test "with no connection the rest waits for the next start, and what is there is prepared" {
+    var f: ApplyFixture = undefined;
+    try prepareFixture(&f);
+    defer f.deinit();
+    try endInTheMiddle(&f, true);
+    f.h.@"resume"(f.dest);
+    _ = adoptUntil(&f, askedAgain);
+    for (f.rec.ids.items) |id| f.h.respondChunk(id, "", 0, true);
+    for (0..5000) |_| {
+        f.h.adopt();
+        if (f.has("Charts/NOAA/US500001/US500001.pmtiles") and f.h.poll().preparing == 0) break;
+        lock.sleepMs(1);
+    }
+    try testing.expect(f.has("Charts/NOAA/US500001/US500001.pmtiles"));
+    try testing.expectEqualStrings("d5", unfinishedOf(&f));
+}
+
+test "a chart the server does not have is not asked for at each start" {
+    var f: ApplyFixture = undefined;
+    try prepareFixture(&f);
+    defer f.deinit();
+    f.h.download(&.{5}, f.dest, false);
+    for (f.rec.ids.items) |id| f.h.respondChunk(id, "", 404, true);
+    _ = adoptUntil(&f, runEnded);
+    f.h.adopt();
+    try testing.expectEqualStrings("(none)", unfinishedOf(&f));
 }

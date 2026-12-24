@@ -839,13 +839,19 @@ test pick.copy-1 {Copy takes all of the report} -body {
     list [lindex $lines 0] [lindex $lines 2] [lsearch -inline $lines Light:*] [llength $lines]
 } -result {{Lighted Buoy 5} {38°58.212'N 076°27.978'W} {Light: Green, flashes each 4 s} 9}
 
+# The way of the last glide that made room for a report
+proc room {} {
+    foreach c [core::calls {chart place * *}] { if {[lindex $c end 0] eq "motion::Slid"} { set way [lrange [lindex $c end] 1 2] } }
+    set way
+}
+
 test pick.place-1 {on a phone the object comes up when the sheet would cover it} -body {
     screen_on phone objects [list $::buoy]
     report 200 200
-    set out [llength [core::calls {chart pan *}]]
+    set out [llength [core::calls {chart go *}]]
     pick::close
     report 200 480
-    lassign [lindex [core::calls {chart pan *}] end] a b dx dy
+    lassign [room] dx dy
     lappend out $dx [expr {480 + $dy < [winfo rooty .report]}]
 } -result {0 0 1}
 
@@ -889,7 +895,7 @@ test pick.place-3 {in a window with no room at a side the chart moves} -body {
     core::does chart {verb args} { switch $verb { pins { return {report {400 200}} } place { {*}[lindex $args end] ok {0 0} } view { return {0 0 9 0} } scale { return 9e3 } overscale { return 1 } default { return off } } }
     pick::ask 400 200
     drive::Settle
-    lassign [lindex [core::calls {chart pan *}] end] a b dx dy
+    lassign [room] dx dy
     list [expr {400 + $dx < [winfo rootx .report]}] $dy [wrong]
 } -result {1 0 {}}
 
@@ -1807,7 +1813,7 @@ test ais.locate-1 {a row goes to its own vessel and opens its card, also when tw
         set row [lindex $::table::rows 0]
         table::Go [dict get $row id] -76.45 38.99
         drive::Settle
-        lappend out [core::calls {chart go *}] [.report.title cget -text] [string match "-id */[dict get $row id] *" [lrange [lindex [core::calls {pick symbol *}] 0] 2 end]]
+        lappend out [lrange [core::calls {chart go *}] 0 0] [.report.title cget -text] [string match "-id */[dict get $row id] *" [lrange [lindex [core::calls {pick symbol *}] 0] 2 end]]
     }
     set out
 } -result {{{chart go -76.45 38.99}} {The right one} 1 {{chart go -76.45 38.99}} {The right one} 1}

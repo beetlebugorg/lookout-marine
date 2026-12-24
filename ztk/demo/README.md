@@ -1,0 +1,45 @@
+# Demos that play by themselves
+
+The app uses itself as a person does: each finger and each click goes through the real window. A small window gets a finger, with a soft circle. A wide one gets a mouse, with a pointer.
+
+```sh
+zig-out/bin/lookout demo/play.tcl demo/annapolis.demo           # one time
+zig-out/bin/lookout demo/play.tcl demo/annapolis.demo -again    # again and again with no seam, for a table
+zig-out/bin/lookout demo/play.tcl demo/annapolis.demo -finger   # or -mouse, whatever the window is
+```
+
+A path of a chart (`.pmtiles`) at the end opens this chart too. A touch, a click, or a key stops the demo, and the app goes on from there, with the settings that the person had before.
+
+**The boat of a demo is not real.** So no file of the app itself can start it, "Demo" stands at the top for as long as a demo plays, and the boat ends with it. Do not play a demo on a boat that is under way.
+
+| Demo | What it shows |
+|---|---|
+| `annapolis.demo` | One minute on board. The boat sails in between buoys 7 and 8, and a person looks around |
+| `anchorage.demo` | A person on board looks for a place to anchor, and the boat sails on |
+| `what-is-that.demo` | A press on two buoys and on a light, and the app says what they are |
+| `night.demo` | The harbor by day and by night |
+| `depth.demo` | A safety line of 3 meters in place of 10, and the water that is deep enough shows. |
+
+## A demo is a text
+
+One step in each line, and `#` begins a comment. Places are degrees, latitude first. An unknown word is an error with its line.
+
+| Step | What it does |
+|---|---|
+| `start LAT LON ZOOM` | The first view. The demo shows it when its picture is whole. In a new round a hand goes back there |
+| `way LAT LON LAT LON ...` | The way of the boat. It turns in a bow at each corner, inside the line |
+| `boat METERS KNOTS` | The boat is on the way, this far from its start, and sails at its true speed. In a new round it sails on. Near the end of the way it begins anew at the next `boat` that finds it off the screen. It sends NMEA 0183 on port 10110 of this device, where the app looks by itself, with the depth of the chart |
+| `speed KNOTS SECONDS` | The boat goes to this speed in this time |
+| `back SECONDS` | A press on "Back to boat", and the wait until the chart is there |
+| `move LAT LON SECONDS` | Drags until this place is in the middle, with as many strokes as it needs |
+| `zoom LEVELS SECONDS` | Two fingers, or the wheel. 1 is twice as large, -1 is half |
+| `tap LAT LON` | Opens the report of what is there. A finger taps the place, the chart brings it under the cross, and the finger presses its name in the line at the top. A mouse uses the menu of the chart, "What is here?" |
+| `tap NAME` | A press on the control that has this name for a person. `*` stands for any text. On a small screen it opens the buttons first when it needs them |
+| `try NAME` | The same, and nothing when no such control shows. For a step that only one size of window has |
+| `wait SECONDS` | |
+
+With `finger` or `mouse` before it, a step is only for this form.
+
+Each way must pass `test/core/way.tcl`: no land, at least 3 meters of water, 50 meters from each danger, and each buoy on its right side.
+
+`test/core/demo.tcl` is the test of the player. It needs a display: with none, the time is not real, and each press becomes a long one.

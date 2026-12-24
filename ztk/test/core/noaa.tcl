@@ -1,5 +1,7 @@
 # The page of the waters with the real core, the loader, and the server of
-# noaa.py in DIR. noaa.sh starts it two times: the second is the next start.
+# noaa.py in DIR. noaa.sh starts it once for each START: `first` and `again` are
+# two days of one device, and `cut`, `goes-on`, and `stays` are another device,
+# where the app is killed two times.
 lassign $argv dir start
 set argv ""
 set f [open $dir/port]
@@ -36,10 +38,49 @@ proc choose {args} {
 proc cells {} { lsort [lmap p [glob -nocomplain -directory $::dir/home/data/lookout-marine/downloads/NOAA -types d */US* US*] { file tail $p }] }
 proc on_chart {} { lsort [lmap c [lookout::library charts] { file rootname [file tail $c] }] }
 proc tk_messageBox {args} { return ok }
+# The end with no warning, as from the system: noaa.sh kills the app when it sees
+# the file.
+proc die {} {
+    if {$::bad} { puts "$::bad failed"; exit 1 }
+    turn kill 1
+    until 0 20000
+    puts "FAIL: nobody killed it"
+    exit 1
+}
 start::close
 until {[lookout::noaa state] ne ""}
 
-if {$start eq "first"} {
+if {$start eq "cut"} {
+    # A first download, and the app is killed in the middle of it. `slow` never
+    # ends the third file.
+    turn slow 1
+    noaa::open
+    check "a list to choose from" {[until {[S catalog]}]}
+    choose d5 d7
+    noaa::Get
+    noaa::Agree
+    check "two charts came, the third is on its way" {[until {[S work] eq "running" && [S done] == 2}] && [S total] == 3}
+    die
+} elseif {$start eq "goes-on"} {
+    # noaa.sh has turned `slow` off, and nobody presses a thing.
+    check "the page has the waters of the choice" {[until {[dict get [water d5] chosen]}] && [noaa::open; set noaa::picked] eq {d5 d7}}
+    page::close
+    check "the rest comes by itself, and only the rest" {[until {[S work] eq "done"}] && [lsearch -all -inline [asked] *.zip] eq "US4TE3W0.zip"}
+    check "all three are on the chart" {[until {[on_chart] eq {US3CU1EF US4TE3W0 US4TE9X9}}] && [cells] eq {US3CU1EF US4TE3W0 US4TE9X9}}
+    check "nothing half is left" {[glob -nocomplain -directory $dir/home/data/lookout-marine/downloads *.new NOAA/*.part] eq ""}
+    # The place, with one move and then no frame that would write it
+    check "a chart is open" {[until {[lindex [lookout::chart state] 0] eq "open"}]}
+    until 0 4000
+    lookout::chart go -76.25 35.5 -zoom 9.5
+    until 0 500
+    lookout::chart go -76.5 35.25 -zoom 10.5
+    until 0 6000
+    die
+} elseif {$start eq "stays"} {
+    check "the place is the one of the kill" {[until {[lindex [lookout::chart state] 0] eq "open"}] && [until {[lmap v [lrange [lookout::chart view] 0 2] { format %.3f $v }] eq {-76.500 35.250 10.500}} 5000]}
+    until 0 1000
+    check "it asks for no chart again" {[lsearch -all -inline [asked] *.zip] eq ""}
+} elseif {$start eq "first"} {
     # The loader
     proc loads {path} {
         set ::got ""

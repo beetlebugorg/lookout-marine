@@ -150,7 +150,7 @@ proc goto::Go {} {
     }
     if {$got eq ""} { screen::layout; return }
     if {$kind eq "scale"} { To $got; return }
-    ::lookout::chart go {*}$got
+    motion::go {*}$got
     close
 }
 

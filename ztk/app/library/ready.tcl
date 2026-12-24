@@ -18,6 +18,9 @@ namespace eval ready {
     variable from library
     # The charts before the work
     variable had {}
+    # 1 when a person ordered the work, and 2 when that work has ended. Work that
+    # an earlier start left goes on by itself, and then the place of the map stays.
+    variable ordered 0
     # The new charts of the last work are not on the list yet
     variable late 0
     # A person switched a set or removed one, and the chart does not know yet
@@ -35,10 +38,14 @@ proc ready::watch {} {
     Read
 }
 
+# A person orders charts now.
+proc ready::order {} { variable ordered 1 }
+
 proc ready::prepare {path} {
     variable asked $path
     variable busy
     variable had
+    order
     if {!$busy} { set had [::lookout::library charts] }
     ::lookout::library prepare $asked
 }
@@ -76,6 +83,7 @@ proc ready::New {} {
 }
 
 proc ready::Read {} {
+    variable ordered
     variable late
     variable from
     variable busy
@@ -88,11 +96,14 @@ proc ready::Read {} {
         variable first
         if {!$busy} {
             set had [::lookout::library charts]
+            if {$ordered == 2} { set ordered 0 }
             set late 0
             set first [expr {$had eq "" && $::chart::loose eq ""}]
             ztk::announce "Getting charts ready"
         }
         set busy 1
+        # At a start the charts that are ready do not wait for the others.
+        if {[First]} { set had [::lookout::library charts] }
         if {$first} { hud::status ready [Words $p] {page::open Charts} }
         set total [dict get $p total]
         hud::working ready [expr {$total < 2 ? 0 : double([dict get $p done]) / $total}]
@@ -101,6 +112,7 @@ proc ready::Read {} {
     }
     if {$busy || ($asked ne "" && $state ne "idle" && [dict get $p path] eq $asked)} {
         set busy 0
+        if {$ordered} { set ordered 2 }
         if {[dict get $p path] eq $asked} { set asked "" }
         hud::status ready ""
         hud::working ready ""
@@ -125,7 +137,7 @@ proc ready::Read {} {
                 set late 1
                 if {$state eq "done" && $had ne ""} { set ::ready::turned 1 }
             } else {
-                if {$new eq "" && [Only [dict get $p path]]} { Pictures 1 } else { All $new }
+                if {$new eq "" && [Only [dict get $p path]]} { Pictures 1 } else { Came $new }
                 page::refresh
                 return
             }
@@ -133,18 +145,14 @@ proc ready::Read {} {
     }
     if {$late && [New] ne ""} {
         set late 0
-        All [New]
+        Came [New]
         page::refresh
         return
     }
     if {$opening} {
         chart::Tell
         if {[finding]} return
-        if {[::lookout::library charts] ne ""} {
-            All
-            # The core goes to the last place by itself.
-            if {[::lookout::chart remembered]} { set ::chart::fitting 0 }
-        } else {
+        if {![First]} {
             set opening 0
             start::charts
             Pictures
@@ -154,6 +162,26 @@ proc ready::Read {} {
         chart::Reload
     }
     page::refresh
+}
+
+# Opens the charts of this device at a start. 0 when there are none, or when the
+# core has not read all of the sets yet.
+proc ready::First {} {
+    variable opening
+    if {!$opening || [finding] || [::lookout::library charts] eq ""} { return 0 }
+    All
+    # The core goes to the last place by itself.
+    if {[::lookout::chart remembered]} { set ::chart::fitting 0 }
+    return 1
+}
+
+# NEW charts are ready. A person who ordered them wants to see them.
+proc ready::Came {new} {
+    variable ordered
+    variable had
+    set see [expr {$ordered || $had eq "" || ![::lookout::chart remembered]}]
+    set ordered 0
+    if {$see} { All $new } else { chart::Reload }
 }
 
 # Opens the charts of this device, with NEW in view.
