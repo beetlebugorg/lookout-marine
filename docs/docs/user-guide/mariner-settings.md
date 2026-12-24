@@ -134,5 +134,5 @@ you read from two paces back.
 
 **Dates.** Charts carry features that only apply between two dates, such as a
 seasonal buoy. Set a view date to see the chart as it will be then. Leave it
-empty for today, and switch **highlight** on to see which features are
-date-dependent.
+empty for today, the day on this computer's clock. The chart follows at
+midnight. Switch **highlight** on to see which features are date-dependent.

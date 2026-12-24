@@ -958,3 +958,56 @@ test "a render runs to the end in the frame step within 256 KB of stack" {
 /// Bytes the stack probe fills: far more than the frame step may use, and
 /// half of the thread the tests give it.
 const painted = 2 * 1024 * 1024;
+
+// The handle for a test is here, so this test of the frame loop is too.
+test "an empty date is the day on board, and midnight changes the style" {
+    const Board = struct {
+        var day: ?@import("clock.zig").Day = "20260228".*;
+        fn now() ?@import("clock.zig").Day {
+            return day;
+        }
+        /// Draws until nothing is left to draw.
+        fn settle(main: *Lookout) !void {
+            for (0..1000) |_| {
+                presented(main);
+                for (0..4) |_| if (main.frameStep().verdict == .idle) return;
+                @import("lock.zig").sleepMs(5);
+            }
+            return error.NeverIdle;
+        }
+    };
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var f: TestFetch = .{};
+    defer f.deinit();
+    const main = (try openForTest(&tmp, &f)) orelse return error.SkipZigTest;
+    defer closeForTest(main);
+    main.today = Board.now;
+
+    try Board.settle(main);
+    try testing.expectEqualStrings("20260228", std.mem.sliceTo(&main.style_date, 0));
+
+    // Midnight: a frame, and the style of the new day in it.
+    Board.day = "20260301".*;
+    try testing.expectEqual(frame.Verdict.render, main.frameStep().verdict);
+    try Board.settle(main);
+    try testing.expectEqualStrings("20260301", std.mem.sliceTo(&main.style_date, 0));
+    // The settings keep the field empty, so tomorrow is not pinned either.
+    try testing.expectEqual(0, main.getMariner().date_view[0]);
+
+    // A date of the mariner stands, whatever day it is.
+    var m = main.getMariner();
+    @memcpy(m.date_view[0..8], "20260715");
+    main.setMariner(m);
+    try Board.settle(main);
+    Board.day = "20260302".*;
+    try testing.expectEqual(frame.Verdict.idle, main.frameStep().verdict);
+    try testing.expectEqualStrings("20260715", std.mem.sliceTo(&main.style_date, 0));
+
+    // With no clock there is no date, and each object shows.
+    m.date_view = @splat(0);
+    main.setMariner(m);
+    Board.day = null;
+    presented(main);
+    try testing.expectEqual(0, main.style_date[0]);
+}

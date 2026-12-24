@@ -934,6 +934,10 @@ pub const Lookout = struct {
     last_view_box: ?[4]f64 = null,
     /// The SCAMIN latitude the current style was built at. See STYLE_LAT_DRIFT.
     style_lat: f64 = 0,
+    /// The viewing date of the style in the renderer. See `viewingDate`.
+    style_date: [9]u8 = @splat(0),
+    /// The day of now on board. A test gives its own.
+    today: *const fn () ?clock.Day = clock.localDay,
     /// ensureStyle's own microseconds, handed up from prepareFrame.
     prof_style_us: i64 = 0,
 
@@ -2538,6 +2542,8 @@ pub const Lookout = struct {
         // the window has passed. A settings file written once at startup and
         // never again would otherwise never reach the disk.
         if (self.store) |s| s.tick();
+        // Past midnight a chart with nothing else to draw needs a frame.
+        if (self.dayChanged()) self.style_dirty = true;
 
         var step = frame_rules.decide(.{
             .animating = self.cam.animating(),
@@ -3106,6 +3112,7 @@ pub const Lookout = struct {
     /// safety-contour nudge is a style swap and a relayout of the resident
     /// tiles. Nothing is refetched and nothing is re-composed.
     fn ensureStyle(self: *Lookout) void {
+        if (self.dayChanged()) self.style_dirty = true;
         if (!self.style_dirty) return;
         self.style_dirty = false;
         // Stamped for BOTH paths, before the alt-style return: it is what stops
@@ -3128,6 +3135,8 @@ pub const Lookout = struct {
         // size_scale is the style's physical calibration and ct/style.zig owns
         // it. The mariner's own multiplier goes to the renderer's uniform
         // below, so changing it never rebuilds the style.
+        m.date_view = self.viewingDate();
+        self.style_date = m.date_view;
         m.device_scale = 1.0; // the camera is in LOGICAL px; density lives in the projection
         // The raster underlay's sets ride the style, and their providers are
         // re-bound after every parse (Host.raster_bindings).
@@ -3288,6 +3297,28 @@ pub const Lookout = struct {
 
     fn styleLatMoved(self: *Lookout) bool {
         return @abs(self.scaminLat() - self.style_lat) > STYLE_LAT_DRIFT;
+    }
+
+    /// The viewing date for the engine. An empty one in the settings is the day
+    /// of now, in the time zone of the computer.
+    ///
+    /// The engine gets the day and not its word "today": it reads that word
+    /// once for a style, and in UTC, so a boat that sails over midnight kept the
+    /// buoys of the day before.
+    fn viewingDate(self: *Lookout) [9]u8 {
+        var date = self.mariner.date_view;
+        if (date[0] != 0) return date;
+        // With no clock each object stays, which is the safer fault.
+        const now = self.today() orelse return date;
+        @memcpy(date[0..now.len], &now);
+        return date;
+    }
+
+    /// True when the style in the renderer is for another day. A publisher's
+    /// style has no dates.
+    fn dayChanged(self: *Lookout) bool {
+        if (self.alt_style != null or !self.mariner.date_dependent) return false;
+        return !std.mem.eql(u8, &self.viewingDate(), &self.style_date);
     }
 
     pub fn render(self: *Lookout) !bool {
