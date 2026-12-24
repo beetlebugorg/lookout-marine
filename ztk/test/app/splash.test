@@ -49,6 +49,16 @@ test splash.wait-1 {with no chart to wait for, the app is there after a moment} 
     expr {$::splash::left ne "" || ![winfo exists .splash]}
 } -cleanup { rename ::splash::Whole {}; rename ::splash::Whole1 ::splash::Whole; splash::End } -result 1
 
+test splash.whole-1 {a folder that is read, and whose charts are not in the library yet, is no empty library} -body {
+    set out {}
+    foreach {on charts} {1 7236 1 0 0 7236} {
+        begin sets [list [dict create path /n name NOAA on $on read 1 charts $charts pictures 0 unprepared 0 refused 0 outdated 0 noaa 1 size 5 bands {}]] charts {}
+        lappend out [splash::Whole]
+        splash::End
+    }
+    set out
+} -result {0 1 1}
+
 test splash.wait-2 {a chart that never comes does not hold the app} -setup {
     rename ::splash::Whole ::splash::Whole1
     proc ::splash::Whole {} { return 0 }
