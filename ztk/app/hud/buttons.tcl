@@ -5,6 +5,9 @@
 #   hud::zoom W             a frame with plus and minus
 #   hud::follow W           the boat in the chart: on, or "Back to boat"
 #
+#   hud::followform BRIEF   1: "Back to boat" is only its icon
+#   hud::turned             1 when north is not up, or the chart turns with the boat
+#
 # hud::followed SCRIPT runs SCRIPT when the form of the follow button changes.
 
 namespace eval hud {
@@ -12,7 +15,9 @@ namespace eval hud {
     variable size 56
     variable compass ""
     variable angle 0
+    variable turned 0
     variable follow ""
+    variable brief 0
     # none (no boat), on, or back
     variable form ""
     # The state of the position: none, lost, or live
@@ -70,7 +75,12 @@ proc hud::Needle {} {
         }]]
         icon-north configure -data "M[lrange $points 0 1]L[lrange $points 2 end]z"
     }
-    set name [expr {[::lookout::chart courseup] ne "off" || [Turned] ? "Turn north up" : "Turn with the boat"}]
+    variable turned
+    set was $turned
+    set turned [expr {[::lookout::chart courseup] ne "off" || [Turned]}]
+    # At rest a small window has the compass only on a turned chart.
+    if {$turned != $was} screen::layout
+    set name [expr {$turned ? "Turn north up" : "Turn with the boat"}]
     if {[dict get [ztk::accessible $compass] -name] ne $name} { ztk::accessible $compass -name $name }
 }
 
@@ -90,6 +100,7 @@ proc hud::zoom {w} {
 }
 
 proc hud::follow {w formed_} {
+    variable brief 0
     variable follow $w
     variable form ""
     variable known ""
@@ -98,6 +109,22 @@ proc hud::follow {w formed_} {
     ztk::class $w add round
     foreach e {<<LookoutFollow>> <<LookoutBoat>>} { app::on $w $e hud::Follow }
     Follow
+}
+
+proc hud::followform {want} {
+    variable brief
+    variable form
+    if {$want == $brief} return
+    set brief $want
+    # The same form again, with other words, and no news for the screen
+    if {$form eq "back"} { Words }
+}
+
+proc hud::Words {} {
+    variable follow
+    variable brief
+    ztk::class $follow [expr {$brief ? "remove" : "add"}] wide
+    if {$brief} { $follow configure -text "" -compound none -width 46 -height 46 } else { $follow configure -text "Back to boat" -compound left -width 0 -height 0 }
 }
 
 proc hud::Follow {} {
@@ -119,8 +146,8 @@ proc hud::Follow {} {
     ztk::class $follow [expr {$lost ? "add" : "remove"}] unknown
     $follow configure -image [expr {$lost ? "icon-noboat" : "icon-boat"}]
     if {$new eq "back"} {
-        ztk::class $follow add wide
-        $follow configure -text "Back to boat" -compound left -width 0 -height 0 -command {::lookout::chart follow 1}
+        Words
+        $follow configure -command {::lookout::chart follow 1}
         ztk::accessible $follow -name "Back to boat"
     } else {
         ztk::class $follow remove wide
