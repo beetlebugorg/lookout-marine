@@ -129,6 +129,18 @@ def half():
     return bad
 
 
+def fit():
+    """A settings file whose depths are of a smaller boat, such as one of an older version"""
+    home = TOP + "/fit"
+    shutil.copytree(ready(), home)
+    file = home + "/config/lookout-marine/settings.json"
+    data = json.load(open(file))
+    data["depths"]["boat"] = "5.5 0.6"
+    with open(file, "w") as f:
+        json.dump(data, f)
+    return start(home, "look")[0]
+
+
 def unit():
     home = TOP + "/unit"
     shutil.copytree(ready(), home)
@@ -149,7 +161,7 @@ def walks():
     return [b for seed in (1, 2, 3) for b in walk(seed)]
 
 
-CHECKS = dict(old=old, walks=walks, half=half, unit=unit, rest=rest)
+CHECKS = dict(old=old, walks=walks, half=half, fit=fit, unit=unit, rest=rest)
 red = 0
 try:
     for name in sys.argv[3:4] or CHECKS:
