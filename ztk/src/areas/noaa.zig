@@ -216,7 +216,7 @@ fn check(c: Call) Result {
     try c.count(1, 1, "never|start|daily");
     const word = try c.text(0);
     for (cadences, 0..) |x, i| if (std.mem.eql(u8, x, word)) {
-        try command.app.chart.act(checkJob, @as(c_int, @intCast(i)));
+        try command.app.chart.keep(checkJob, @as(c_int, @intCast(i)));
         return .empty;
     };
     return c.fail("ARGS", "bad time \"{s}\": must be never, start, or daily", .{word});
@@ -267,7 +267,7 @@ fn checkJob(ch: *Chart, cadence: c_int) void {
     const x = &ch.noaa;
     if (x.n.load(.acquire)) |n| {
         x.api.set_update_check(n, cadence);
-        _ = x.api.update_due(n);
+        if (!ch.closes) _ = x.api.update_due(n);
     }
     x.publish(ch);
 }
