@@ -130,6 +130,7 @@ proc screen::open {} {
     foreach {key step} {Down 1 Up -1} { bind . <Key-$key> [list screen::Key %W [list screen::Object $step]] }
     bind .chart <Configure> {+screen::layout}
     bind .chart <<ChartMoved>> {+screen::Moved}
+    bind .chart <<ChartTouch>> {+ripple::touch %x %y}
     bind . <<Insets>> {+screen::layout}
     bind . <FocusIn> {+if {[string match .page.* %W] || [string match .goto.* %W]} screen::layout}
     app::on . <<LookoutView>> screen::Follow

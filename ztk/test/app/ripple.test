@@ -1,0 +1,68 @@
+# The ripple of a finger on the water. The core is a stand-in, and the time goes on
+# with each look at it.
+
+source [file join [file dirname [file normalize [info script]]] screen.tcl]
+
+set less 0
+proc motion::less {} { return $::less }
+set now 0
+proc ripple::Now {} { incr ::now 40 }
+# The outline and the light of each picture of one ripple
+set drawn {}
+rename ripple::Shape ripple::Shape1
+proc ripple::Shape {p} { set s [ripple::Shape1 $p]; lappend ::drawn $s; return $s }
+
+proc press {x y} { set ::drawn {}; chart::Down 0 $x $y; chart::Up 0 $x $y; for {set i 0} {$i < 60 && $::ripple::at ne ""} {incr i} ripple::Draw; update }
+proc alphas {} { lmap s $::drawn { tcl::mathfunc::max {*}[lmap {at color} [lindex $s 0] { scan [string range $color end-1 end] %x }] } }
+proc widest {} { tcl::mathfunc::max {*}[lmap s $::drawn { expr {[tcl::mathfunc::max {*}[lindex $s 1]] - $::ripple::reach - 2} }] }
+
+test ripple.touch-1 {a finger on the water makes a ripple that grows, gets weaker, and is gone} -setup { screen_on phone } -body {
+    press 200 300
+    set a [alphas]
+    list [expr {[llength $::drawn] > 10}] [expr {[lindex $a end] < [tcl::mathfunc::max {*}$a] / 4}] \
+        [expr {[widest] > 50 && [widest] <= 60}] [winfo ismapped .ripple] [dict exists $::core::pins ripple] $::ripple::at
+} -result {1 1 1 0 0 {}}
+
+test ripple.touch-2 {a finger on land, or where there is no chart, makes none} -setup { screen_on phone water [lrepeat 48 0] } -body {
+    press 200 300
+    llength $::drawn
+} -cleanup { set ::core::water [lrepeat 48 60] } -result 0
+
+test ripple.shore-1 {the shore ends the ripple in its direction only} -setup { screen_on phone water [list {*}[lrepeat 12 60] {*}[lrepeat 24 14] {*}[lrepeat 12 60]] } -body {
+    press 200 300
+    set c [expr {$::ripple::reach + 2}]
+    set up 0
+    set down 0
+    foreach s $::drawn { foreach {x y} [lindex $s 1] { set up [expr {max($up, $c - $y)}]; set down [expr {max($down, $y - $c)}] } }
+    list [expr {$up > 50}] [expr {round($down)}]
+} -cleanup { set ::core::water [lrepeat 48 60] } -result {1 14}
+
+test ripple.stay-1 {the ripple stays at its place of the water when the chart moves} -setup { screen_on phone } -body {
+    chart::Down 0 200 300
+    set out [list [dict exists $::core::pins ripple]]
+    dict set ::core::pins ripple {150 260}
+    ripple::Draw
+    lappend out [expr {[dict get [place info .ripple] -x] + $::ripple::reach + 2}] [expr {[dict get [place info .ripple] -y] + $::ripple::reach + 2}]
+} -cleanup { chart::Up 0 200 300; drive::Settle } -result {1 150 260}
+
+test ripple.late-1 {an answer for a touch before this one draws nothing, and an error too} -setup { screen_on phone water {} } -body {
+    set ::drawn {}
+    chart::Down 0 200 300
+    chart::Up 0 200 300
+    ripple::Water [expr {$::ripple::turn - 1}] ok [lrepeat 48 60]
+    ripple::Water $::ripple::turn error "the chart is closed"
+    llength $::drawn
+} -cleanup { set ::core::water [lrepeat 48 60]; ripple::stop } -result 0
+
+test ripple.less-1 {with less motion in the system there is no ripple and no question for one} -setup { screen_on phone; set ::less 1; core::calls } -body {
+    set n [llength [core::calls {chart water *}]]
+    press 200 300
+    list [llength $::drawn] [expr {[llength [core::calls {chart water *}]] - $n}]
+} -cleanup { set ::less 0 } -result {0 0}
+
+test ripple.press-1 {a press on the ripple is one on the chart, and each button lies above it} -setup { screen_on phone } -body {
+    chart::Down 0 200 300
+    set all [winfo children .]
+    set at [lsearch -exact $all .ripple]
+    list [bindtags .ripple] [lmap w {.chart .compass .bar .scale} { expr {[lsearch -exact $all $w] > $at} }]
+} -cleanup { chart::Up 0 200 300; ripple::stop } -result {{LookoutChart all} {0 1 1 1}}
