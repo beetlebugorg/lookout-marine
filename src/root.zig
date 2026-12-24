@@ -511,27 +511,26 @@ fn pixelsApart(cam: camera.Camera, a: camera.Vec2, b: camera.Vec2) f64 {
 /// One overlay batch describing every mark. A free function so the tests can
 /// feed the same text to a bare overlay store: a canvas the store refuses
 /// draws nothing and says so only in a log line.
-fn markerBatch(a: std.mem.Allocator, json: *std.ArrayList(u8), list: []const marks.Marker, c: [4]f64) !void {
+fn markerBatch(a: std.mem.Allocator, json: *std.ArrayList(u8), list: []const marks.Marker, c: [4]f64, edge: f64) !void {
     try json.appendSlice(a, "{\"set\":[");
     for (list, 0..) |m, i| {
         if (i > 0) try json.append(a, ',');
         // `sa` first: the mark and its name hold their screen orientation
-        // while the chart turns under course up. A ring with a white halo
-        // under it, so the mark reads on a dark chart as well as a light
-        // one, and a dot at the position itself: the ring says "about
-        // here", the dot says where.
+        // while the chart turns under course up. A ring with a halo under it
+        // in the grey `edge`, so the mark reads on land and on water, and a
+        // dot at the position itself: the ring says "about here", the dot
+        // says where.
         try json.print(a, "{{\"id\":\"{d}\",\"kind\":\"canvas\",\"space\":\"points\"," ++
             "\"at\":[{d},{d}],\"cmds\":[[\"sa\"]," ++
-            "[\"ss\",[1,1,1,0.85]],[\"lw\",3.5],[\"P\"],[\"A\",0,0,6.5,0,360],[\"S\"]," ++
+            "[\"ss\",[{d},{d},{d},0.85]],[\"lw\",3.5],[\"P\"],[\"A\",0,0,6.5,0,360],[\"S\"]," ++
             "[\"ss\",[{d},{d},{d},{d}]],[\"lw\",2],[\"P\"],[\"A\",0,0,6.5,0,360],[\"S\"]," ++
             "[\"fs\",[{d},{d},{d},{d}]],[\"P\"],[\"A\",0,0,2.2,0,360],[\"F\"]," ++
             "[\"font\",12,\"bold\"],[\"ta\",\"left\"],", .{
-            m.id, m.lon, m.lat, c[0], c[1], c[2], c[3], c[0], c[1], c[2], c[3],
+            m.id, m.lon, m.lat, edge, edge, edge, c[0], c[1], c[2], c[3], c[0], c[1], c[2], c[3],
         });
-        // The name, in white four ways round and then in magenta over it.
-        // Canvas text has no outline of its own, and a chart is as likely
-        // to be dark under the label as light.
-        try json.appendSlice(a, "[\"fs\",[1,1,1,0.9]],");
+        // The name, in the grey four ways round and then in magenta over it.
+        // Canvas text has no outline of its own.
+        try json.print(a, "[\"fs\",[{d},{d},{d},0.9]],", .{ edge, edge, edge });
         for ([4][2]f64{ .{ 11, 3 }, .{ 13, 3 }, .{ 11, 5 }, .{ 13, 5 } }) |o| {
             try json.print(a, "[\"T\",{d},{d},", .{ o[0], o[1] });
             try marks.jsonString(a, json, m.name);
@@ -1818,6 +1817,13 @@ pub const Lookout = struct {
         };
     }
 
+    /// The grey around a marker and its name: white by day, and black on the
+    /// two dark charts. White hurts an eye that is used to the night, and
+    /// the magenta of these charts is hard to read on it.
+    fn markerEdge(scheme: ov.Scheme) f64 {
+        return if (scheme == .day) 1 else 0;
+    }
+
     /// Re-post every mark as an overlay canvas. Called on any change and on a
     /// scheme change; a handful of objects, so the whole set goes at once
     /// rather than tracking deltas.
@@ -1831,7 +1837,7 @@ pub const Lookout = struct {
         const c = markerRgba(scheme);
         var json = std.ArrayList(u8).empty;
         defer json.deinit(self.alloc);
-        markerBatch(self.alloc, &json, list, c) catch |e| {
+        markerBatch(self.alloc, &json, list, c, markerEdge(scheme)) catch |e| {
             std.debug.print("markers: batch not built: {s}\n", .{@errorName(e)});
             return;
         };
@@ -4615,7 +4621,7 @@ test "a marker posts a canvas the overlay store draws" {
 
     var json: std.ArrayList(u8) = .empty;
     defer json.deinit(a);
-    try markerBatch(a, &json, &list, Lookout.markerRgba(.day));
+    try markerBatch(a, &json, &list, Lookout.markerRgba(.day), Lookout.markerEdge(.day));
 
     var store = ov.Store.init(a);
     defer store.deinit();
@@ -4699,6 +4705,8 @@ test "the marker magenta is dim at night and differs by scheme" {
     try t.expect(lum < 0.35);
     for (day) |ch| try t.expect(ch >= 0 and ch <= 1);
     for (night) |ch| try t.expect(ch >= 0 and ch <= 1);
+    // The halo of a mark covers more than the mark, so it has to be dark too.
+    try t.expectEqual(@as(f64, 0), Lookout.markerEdge(.night));
 }
 
 // The settings pane is only honest if the style is built from what the mariner
