@@ -24,6 +24,7 @@
 
 const std = @import("std");
 const builtin = @import("builtin");
+const atomicfile = @import("atomicfile.zig");
 
 /// The longest name a marker carries, in characters. A name, not a note: it
 /// has to fit beside the mark on the chart and be readable over the radio.
@@ -333,24 +334,7 @@ pub const Store = struct {
         std.Io.Dir.cwd().createDirPath(io, dir) catch {};
         const tmp = std.fmt.allocPrint(self.alloc, "{s}.tmp", .{path}) catch return;
         defer self.alloc.free(tmp);
-        const cwd = std.Io.Dir.cwd();
-        cwd.writeFile(io, .{ .sub_path = tmp, .data = text.items }) catch return;
-        // Put the bytes on the disk before the rename points the real name at
-        // them. A rename can reach the disk ahead of the data it names, so a
-        // power loss here could otherwise leave a whole name on an empty file.
-        var f = cwd.openFile(io, tmp, .{ .mode = .read_write }) catch {
-            cwd.deleteFile(io, tmp) catch {};
-            return;
-        };
-        f.sync(io) catch {
-            f.close(io);
-            cwd.deleteFile(io, tmp) catch {};
-            return;
-        };
-        f.close(io);
-        cwd.rename(tmp, cwd, path, io) catch {
-            cwd.deleteFile(io, tmp) catch {};
-        };
+        atomicfile.writeSyncRename(io, tmp, path, text.items) catch return;
     }
 
     fn write(self: *const Store, out: *std.ArrayList(u8)) !void {
