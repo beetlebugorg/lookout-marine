@@ -4,7 +4,8 @@
 
 It writes its port to DIR/port and each request to DIR/log. /style.json is a map
 style with PNG tiles, /red.json another one with the same names in it, and
-/n0.json and so on have a name of their own. /spy.json is one that names files of this device.
+/n0.json and so on have a name of their own. The tiles
+of /broken.json do not come. /spy.json is one that names files of this device.
 /satellite/tiles.json is a TileJSON, and /satellite/moved.json an address that
 moved to it. They have a folder of their own, because the core takes a style.json
 beside a TileJSON. With the file DIR/slow, a tile takes 5 seconds."""
@@ -59,6 +60,12 @@ class Service(http.server.BaseHTTPRequestHandler):
             source["tiles"] = [base + "/red/{z}/{x}/{y}.png"]
             style = {"version": 8, "name": "Red map", "sources": {"a": source}, "layers": [{"id": "a", "type": "raster", "source": "a"}]}
             self.answer(200, json.dumps(style).encode())
+        elif self.path == "/broken.json":
+            source["tiles"] = [base + "/broken/{z}/{x}/{y}.png"]
+            style = {"version": 8, "name": "Broken", "sources": {"a": source}, "layers": [{"id": "a", "type": "raster", "source": "a"}]}
+            self.answer(200, json.dumps(style).encode())
+        elif self.path.startswith("/broken/"):
+            self.answer(503, b"")
         elif self.path.startswith("/n"):
             name = self.path[1:-5]
             style = {"version": 8, "name": name, "sources": {name: source}, "layers": [{"id": "a", "type": "raster", "source": name}]}

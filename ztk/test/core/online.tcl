@@ -40,8 +40,10 @@ if {$start eq "first"} {
     check "at the start: the chart of Lookout" {[S active] eq "" && [S links] eq ""}
 
     # The loader
-    proc loads {path} { set ::end ""; net::small x $::server$path {apply {{bytes status} { set ::got $bytes; set ::end $status }}}; until {$::end ne ""}; return $::end }
+    proc loads {path} { loads2 $::server$path }
+    proc loads2 {url} { set ::end ""; net::small x $url {apply {{bytes status} { set ::got $bytes; set ::end $status }}}; until {$::end ne ""}; return $::end }
     check "a small file, one that moved, and one that is not there" {[loads /satellite/tiles.json] == 200 && [string match *Satellite* $got] && [loads /satellite/moved.json] == 200 && [string match *Satellite* $got] && [loads /gone] == 404 && $got eq ""}
+    check "an address in capitals that moved" {[loads2 [string map {http:// HTTP://} $server]/satellite/moved.json] == 200 && [string match *Satellite* $got]}
     set net::quiet 300
     turn slow 1
     check "no answer in time" {[loads /t/1/1/1.png] == 0 && [dict size $net::crew] == 0}
@@ -110,6 +112,12 @@ if {$start eq "first"} {
     }
     check "another chart with the same names in it shows its own tiles" {$seen eq {1 1 1 1}}
     lookout::online remove $server/red.json
+
+    online::Select $server/broken.json
+    check "tiles that do not come: the app says so" {[until {[string match "Parts of this chart are missing*" [.credit cget -text]]}]}
+    online::Select $server/style.json
+    check "and no longer, with a chart that comes" {[until {[.credit cget -text] eq "© The mappers"}]}
+    lookout::online remove $server/broken.json
 
     # A map has room for 8 sources at one time.
     set seen {}

@@ -257,7 +257,7 @@ pub const Mariner = extern struct {
 /// What `links_read` gives: the charts by link.
 pub const Links = opaque {};
 pub const Link = extern struct { url: Text, name: Text };
-pub const LinkState = extern struct { active: Text, attribution: Text, err: Text, busy: c_int };
+pub const LinkState = extern struct { active: Text, attribution: Text, err: Text, busy: c_int, missing: c_int = 0 };
 
 pub const Api = struct {
     close: *const fn (*Handle) callconv(.c) void,

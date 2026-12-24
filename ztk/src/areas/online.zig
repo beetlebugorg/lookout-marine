@@ -84,6 +84,7 @@ pub const Online = struct {
             .{ "credit", try Chart.text(a, s.attribution) },
             .{ "problem", try Chart.text(a, s.err) },
             .{ "busy", .{ .int = s.busy } },
+            .{ "missing", .{ .int = s.missing } },
             .{ "links", .{ .dict = links } },
         }) }});
         x.state.put(&arena, list);

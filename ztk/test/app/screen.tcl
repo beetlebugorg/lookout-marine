@@ -166,7 +166,7 @@ proc core::screen {} {
     does online {verb args} {
         set url [lindex $args 0]
         switch $verb {
-            state { return [dict merge {active "" credit "" problem "" busy 0 links {}} $::core::online] }
+            state { return [dict merge {active "" credit "" problem "" busy 0 missing 0 links {}} $::core::online] }
             add {
                 dict set ::core::online problem ""
                 if {[string match *wrong* $url]} { dict set ::core::online problem "the link did not answer" } else {

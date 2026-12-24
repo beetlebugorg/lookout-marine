@@ -136,6 +136,22 @@ test hud.credit-1 {the credit is on the chart while it shows, also with a page o
     set out
 } -result {{© The mappers} {} {} {} {} {© The mappers} {} {} {} {}}
 
+test hud.credit-2 {parts that do not come are missing on the chart, so the app says it} -body {
+    screen_on phone {*}$::harbor
+    core::tell Online
+    dict set ::core::online missing 1
+    core::tell Online
+    set out [list [.credit cget -text] [word .credit]]
+    dict set ::core::online missing 0
+    core::tell Online
+    lappend out [.credit cget -text]
+    dict set ::core::online missing 1
+    ::lookout::online select
+    drive::Settle
+    lappend out [.credit cget -text]
+} -result {{Parts of this chart are missing: no answer from its service.
+© The mappers} {} {© The mappers} {}}
+
 test setup.online-1 {the first screen leads to the online charts} -body {
     screen_on phone
     start::show

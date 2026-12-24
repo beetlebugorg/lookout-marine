@@ -64,7 +64,7 @@ proc online::Path {url} {
 
 proc online::State {} {
     set s [::lookout::online state]
-    expr {$s eq "" ? {active "" credit "" problem "" busy 0 links {}} : $s}
+    expr {$s eq "" ? {active "" credit "" problem "" busy 0 missing 0 links {}} : $s}
 }
 proc online::shown {} { expr {[dict get [State] active] ne ""} }
 
@@ -74,7 +74,12 @@ proc online::Changed {} {
     set s [State]
     variable begun
     if {$label ne ""} {
-        set credit [expr {[dict get $s active] eq "" ? "" : [dict get $s credit]}]
+        set credit ""
+        if {[dict get $s active] ne ""} {
+            set credit [dict get $s credit]
+            # An empty place must not look like open water.
+            if {[dict get $s missing]} { set credit [string trim "Parts of this chart are missing: no answer from its service.\n$credit"] }
+        }
         if {[$label cget -text] ne $credit} { $label configure -text $credit; screen::layout }
     }
     if {[dict get $s busy]} { set begun 1 } elseif {$begun || [dict get $s active] eq $wanted || [dict get $s problem] ne ""} {
