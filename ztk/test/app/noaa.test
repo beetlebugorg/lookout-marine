@@ -10,7 +10,7 @@ proc waters {device args} {
     drive::click Charts
     drive::click [expr {$::core::here eq "" ? "Charts from NOAA" : "NOAA ENC: more"}] -role button
 }
-set ::set_of_noaa {{path /n name "NOAA ENC" on 1 read 1 charts 118 pictures 0 unprepared 0 refused 0 noaa 1 size 96000000 bands {Overview 0 Harbor 118}}}
+set ::set_of_noaa {{path /n name "NOAA ENC" on 1 read 1 charts 118 pictures 0 unprepared 0 refused 0 outdated 0 noaa 1 size 96000000 bands {Overview 0 Harbor 118}}}
 proc answer_with {word} { proc tk_messageBox {args} "lappend ::asked \[dict get \$args -message\]; return $word"; set ::asked {} }
 proc on {id} { expr {$id in $::noaa::picked} }
 
@@ -114,7 +114,7 @@ test noaa.download-7 {after a restart the charts that are ready open at once, an
         screen_on phone remembered 1 noaa {work running loading 1}
         set ::ready::ordered $pressed
         ready::open
-        set ::core::sets {{path /n name NOAA on 1 read 1 noaa 1 pictures 0 charts 1}}
+        set ::core::sets {{path /n name NOAA on 1 read 1 outdated 0 noaa 1 pictures 0 charts 1}}
         set ::core::charts /n/a.pmtiles
         core::tell Library
         lappend out [core::calls {chart open *}]

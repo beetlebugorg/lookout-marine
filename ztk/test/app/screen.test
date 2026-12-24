@@ -1036,7 +1036,7 @@ test library.list-5 {a file that is open and not on the list says so, and can go
     page::open Charts
     drive::Settle
     lappend out [drive::sees "harbor.pmtiles"] [string match "*There is no chart*" [lmap w [drive::Widgets] { if {[winfo class $w] ne "Label"} continue; $w cget -text }]]
-    set ::core::sets {{path /a/harbor.pmtiles name harbor.pmtiles on 1 read 1 charts 1 pictures 0 unprepared 0 refused 0 noaa 0 size 5 bands {Overview 0 General 0 Coastal 0 Approach 0 Harbor 1 Berthing 0}}}
+    set ::core::sets {{path /a/harbor.pmtiles name harbor.pmtiles on 1 read 1 charts 1 pictures 0 unprepared 0 refused 0 outdated 0 noaa 0 size 5 bands {Overview 0 General 0 Coastal 0 Approach 0 Harbor 1 Berthing 0}}}
     lappend out [charts::Short] [charts::Loose]
 } -cleanup { set ::chart::loose $::loose } -result {None {1 file} 1 0 {1 set} {}}
 
@@ -1554,11 +1554,11 @@ test window.open-error-1 {a file that is no chart says why} -body {
 } -result {{charts.zip did not open: there is no chart in it.} {} 1 0}
 
 test chart.open-view-3 {the charts of this device open at the start, when the core read all sets} -body {
-    screen_on phone sets {{on 1 read 1} {on 1 read 0}} charts /d/a.pmtiles
+    screen_on phone sets {{on 1 read 1 outdated 0} {on 1 read 0 outdated 0}} charts /d/a.pmtiles
     ready::open
     start::show
     set out [list [llength [core::calls {chart open *}]]]
-    set ::core::sets {{on 1 read 1} {on 1 read 1}}
+    set ::core::sets {{on 1 read 1 outdated 0} {on 1 read 1 outdated 0}}
     core::tell Library
     core::tell Library
     lappend out [core::calls {chart open *}] [.start.look cget -text] [.start.early cget -text]
@@ -1566,7 +1566,7 @@ test chart.open-view-3 {the charts of this device open at the start, when the co
 
 test start.charts-1 {with charts on this device, the way to them is the first and the main button, and no button moves when the core has read them} -body {
     set out {}
-    foreach {sets charts} {{} {} {{on 1 read 0}} /d/a.pmtiles {{on 1 read 0}} {} {{on 0 read 0}} {}} {
+    foreach {sets charts} {{} {} {{on 1 read 0 outdated 0}} /d/a.pmtiles {{on 1 read 0 outdated 0}} {} {{on 0 read 0 outdated 0}} {}} {
         screen_on phone sets $sets charts {}
         ready::open
         start::show
@@ -1611,7 +1611,7 @@ test chart.open-view-1 {the app starts at the last place, and a chart that a per
     set out {}
     foreach was {0 1} {
         set chart::fitting 0
-        screen_on phone remembered $was charts {/c/A.pmtiles} sets {{on 1 read 1}}
+        screen_on phone remembered $was charts {/c/A.pmtiles} sets {{on 1 read 1 outdated 0}}
         ready::open
         core::tell Chart
         lappend out [llength [core::calls {chart fit*}]]
@@ -2230,8 +2230,8 @@ test hud.narrow-2 {the field with the focus stays above the keyboard} -body {
 # ---- The panel with pages, and the page of the charts
 
 set two {
-    {path /d/Annapolis name Annapolis on 1 read 1 charts 1 pictures 0 unprepared 0 refused 0 noaa 0 size 2400000 bands {Overview 0 General 0 Coastal 0 Approach 0 Harbor 1 Berthing 0}}
-    {path "/d/The Bay.zip" name "The Bay" on 0 read 1 charts 42 pictures 1 unprepared 3 refused 2 noaa 0 size 96000000 bands {Overview 0 General 2 Coastal 10 Approach 0 Harbor 30 Berthing 0}}
+    {path /d/Annapolis name Annapolis on 1 read 1 charts 1 pictures 0 unprepared 0 refused 0 outdated 0 noaa 0 size 2400000 bands {Overview 0 General 0 Coastal 0 Approach 0 Harbor 1 Berthing 0}}
+    {path "/d/The Bay.zip" name "The Bay" on 0 read 1 charts 42 pictures 1 unprepared 3 refused 2 outdated 0 noaa 0 size 96000000 bands {Overview 0 General 2 Coastal 10 Approach 0 Harbor 30 Berthing 0}}
 }
 proc text_of {{w .page}} {
     concat {*}[lmap x [drive::Widgets $w] {
@@ -2675,7 +2675,7 @@ test settings.live-1 {each page has controls with names and sizes for a finger, 
 } -result {{} {} {} {} {} {} {} {} {} {}}
 
 test settings.open-2 {a refresh keeps the rows, the focus, and the scroll} -body {
-    screen_on phone sets [lmap n {1 2 3 4 5 6 7 8 9 10 11 12 13 14} { list path /d/$n name "Set $n" on 1 read 1 charts $n pictures 0 unprepared 0 refused 0 noaa 0 size 1000 bands {} }]
+    screen_on phone sets [lmap n {1 2 3 4 5 6 7 8 9 10 11 12 13 14} { list path /d/$n name "Set $n" on 1 read 1 charts $n pictures 0 unprepared 0 refused 0 outdated 0 noaa 0 size 1000 bands {} }]
     drive::click Charts
     set last [drive::Widgets .page.view.rows]
     flex scroll .page.view 0 200
@@ -2724,6 +2724,26 @@ test library.prepare-2 {a chart that is ready already comes into view, and not a
     core::tell Library Library
     core::calls {chart open *}
 } -result {{chart open /c/US5MD1MC.pmtiles}}
+
+test library.old-1 {a chart of an older Lookout says so at the top and on its page, as long as it is on} -body {
+    set out {}
+    foreach {on unprepared} {1 1 1 0 0 0} {
+        set ::core::sets [list [list path /d/Bay name Bay on $on read 1 charts 3 pictures 0 unprepared $unprepared refused 0 outdated 2 noaa 0 size 2400000 bands {Harbor 3}]]
+        screen_on phone sets $::core::sets
+        ready::Read
+        lappend out [lindex [hud::Status] 0]
+        page::open Charts
+        charts::One /d/Bay
+        update
+        lappend out [charts::About [charts::Find /d/Bay]]
+    }
+    join $out \n
+} -result {Old charts can miss a danger
+3 charts, 2 MB. 1 file not ready. 2 charts can miss a danger
+Old charts can miss a danger
+3 charts, 2 MB. 2 charts can miss a danger
+
+3 charts, 2 MB. 2 charts can miss a danger}
 
 test library.prepare-3 {the charts of before that the app reads during the work are not new} -body {
     screen_on phone
@@ -2811,7 +2831,7 @@ test window.building-3 {a chart that builds for a moment shows nothing, a longer
     lappend out [winfo exists .note] [expr {[eval $places] eq $was}]
 } -cleanup { set ::hud::workwaits {1000 2000} } -result {{1 0} 0 1}
 test window.building-4 {the line shows and goes one time while 50 charts are made ready, and no panel comes} -body {
-    screen_on phone sets {{id a name Bay kind folder path /d/Bay on 1 read 1 charts 1 bytes 1 pictures 0 waiting 0 failed 0}} charts {/a.pmtiles}
+    screen_on phone sets {{id a name Bay kind folder path /d/Bay on 1 read 1 outdated 0 charts 1 bytes 1 pictures 0 waiting 0 failed 0}} charts {/a.pmtiles}
     set ::hud::workwaits {15 200}
     set panel 0
     set turns [blinks {
@@ -2829,7 +2849,7 @@ test window.building-4 {the line shows and goes one time while 50 charts are mad
 } -cleanup { set ::hud::workwaits {1000 2000} } -result {{1 0} 0}
 
 test window.loader-1 {the start says each step, and the symbols only when they are made} -body {
-    set set {{id a name Bay kind folder path /d/Bay on 1 read 0 charts 1 bytes 1 pictures 0 waiting 0 failed 0}}
+    set set {{id a name Bay kind folder path /d/Bay on 1 read 0 outdated 0 charts 1 bytes 1 pictures 0 waiting 0 failed 0}}
     screen_on phone state {opening symbols} sets $set
     ready::open
     set out [list [.what.name cget -text]]

@@ -4221,6 +4221,7 @@ fn takeInventory(
             // baked archive and picture.
             .edition = tagNumber(r.edition),
             .update = tagNumber(r.update),
+            .outdated = r.outdated,
         }) catch {
             alloc.free(row_path);
             alloc.free(row_name);

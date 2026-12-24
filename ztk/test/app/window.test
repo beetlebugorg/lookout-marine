@@ -577,7 +577,7 @@ test hud.raster-pill-3 {with no chart a new picture comes into view, and with on
     drive::Settle
     ready::open
     set out {}
-    set set {{path /p/Bing.mbtiles name Bing on 1 read 1 charts 0 pictures 1 unprepared 0 refused 0 size 10}}
+    set set {{path /p/Bing.mbtiles name Bing on 1 read 1 charts 0 pictures 1 unprepared 0 refused 0 outdated 0 size 10}}
     foreach {remembered charts} {0 {} 1 {} 1 /a.pmtiles} {
         set ::core::calls {}
         set ::core::sets $set

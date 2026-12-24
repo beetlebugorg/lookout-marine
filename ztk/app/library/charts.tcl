@@ -108,6 +108,7 @@ proc charts::About {s} {
     if {$size} { lappend out [Size $size] }
     set out [join $out ", "]
     if {$unprepared} { append out ". [Count $unprepared file] not ready" }
+    if {$outdated} { append out ". [Count $outdated chart] can miss a danger" }
     if {$refused} { append out ". [Count $refused file] did not open" }
     return $out
 }
@@ -123,7 +124,7 @@ proc charts::One {path} {
     set s [Find $path]
     if {$s eq ""} { page::say "This is not on the list any more."; return }
     page::on "Show on the chart" "" [dict get $s on] [list charts::Switch $path]
-    page::state "What is in it" [About $s] "" [expr {[dict get $s refused] ? "bad" : "good"}]
+    page::state "What is in it" [About $s] "" [expr {[dict get $s refused] || [dict get $s outdated] ? "bad" : "good"}]
     set scales [lmap {name n} [dict get $s bands] { if {!$n} continue; set _ "$name $n" }]
     if {$scales ne ""} {
         page::state "Made for" [join $scales ", "] "" good
@@ -132,6 +133,9 @@ proc charts::One {path} {
     page::state "Where it is" $path "" off
     if {[dict get $s unprepared] && [dict get [::lookout::library progress] state] ni {reading working}} {
         page::buttons [list [list "Get [charts::Count [dict get $s unprepared] file] ready" [list ready::prepare $path] main]]
+    }
+    if {[dict get $s outdated]} {
+        page::say "An older Lookout made [charts::Count [dict get $s outdated] chart] of these, and it did not mark each danger. [expr {[dict get $s unprepared] ? "Get the files ready, and the marks are there." : "The files they came from are not here, so get these charts again."}]"
     }
     Work
     page::buttons [list [list "Remove from the list" [list charts::Remove $path]]]

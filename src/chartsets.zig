@@ -68,6 +68,9 @@ pub const Set = extern struct {
     /// band 1. `charts` and the vector files in `unprepared`, less any cell
     /// with no band. Pictures are in no entry.
     band_count: [6]usize = @splat(0),
+    /// Of `charts`, those that an older engine made and that can miss a danger.
+    /// They draw. With its source here, a chart is in `to_prepare` too.
+    outdated: usize = 0,
 };
 
 /// One chart that can be handed to the engine, and the dataset it holds.
@@ -111,6 +114,7 @@ const Row = struct {
     band_lo: u8 = 0,
     band_hi: u8 = 0,
     band_count: [6]usize = @splat(0),
+    outdated: usize = 0,
     /// Every chart in this set that can be handed to the engine now, sorted.
     openable: []Openable = &.{},
     /// Every file the scan found, as the scan found it. A shell bakes from
@@ -558,6 +562,7 @@ pub const Sets = struct {
                 .refused = todo.refused,
                 .band_todo = todo.bands,
                 .band_count = r.band_count,
+                .outdated = r.outdated,
             });
             p.* = dst;
         }
@@ -1077,7 +1082,8 @@ pub const Sets = struct {
         // The stems whose prepared chart is older than the cell it was made
         // from. An update writes a new base cell beside the chart prepared
         // from the edition before it, and that chart goes on drawing the old
-        // edition until it is prepared again.
+        // edition until it is prepared again. A chart of an older engine is
+        // stale too, because it can miss a danger.
         var stale = std.StringHashMap(void).init(self.gpa);
         defer stale.deinit();
         if (prepared) |p| {
@@ -1085,6 +1091,12 @@ pub const Sets = struct {
                 for (list) |c| {
                     const stem = library.stemOf(c.name);
                     const o = sources.get(stem) orelse continue;
+                    // A baked chart in an archive is only lifted out, so it
+                    // would come out as old as before.
+                    if (c.facts.outdated and o.kind == .source) {
+                        stale.put(stem, {}) catch {};
+                        continue;
+                    }
                     const at = self.modifiedAt(c.path) orelse continue;
                     const src = self.modifiedAt(o.path) orelse continue;
                     if (src > at) stale.put(stem, {}) catch {};
@@ -1147,12 +1159,14 @@ pub const Sets = struct {
         var lo: u8 = 0;
         var hi: u8 = 0;
         var bands: [6]usize = @splat(0);
+        var outdated: usize = 0;
         // The prepared charts first, then whatever the source folder still
         // holds that they did not replace.
         if (prepared) |p| {
             for (p.cells) |c| {
                 if (c.kind == .source) continue;
                 charts += 1;
+                if (c.facts.outdated) outdated += 1;
                 openable.append(self.gpa, self.openableOf(c, &known) catch continue) catch {};
                 if (c.band >= 1 and c.band <= 6) {
                     if (lo == 0 or c.band < lo) lo = c.band;
@@ -1170,6 +1184,7 @@ pub const Sets = struct {
                 unprepared += 1;
             } else {
                 charts += 1;
+                if (c.facts.outdated) outdated += 1;
                 openable.append(self.gpa, self.openableOf(c, &known) catch continue) catch {};
             }
             if (c.band >= 1 and c.band <= 6) {
@@ -1210,6 +1225,7 @@ pub const Sets = struct {
             r.band_lo = lo;
             r.band_hi = hi;
             r.band_count = bands;
+            r.outdated = outdated;
             r.scanned = true;
             r.last_scan = number;
             // The agency when the charts agree on one, else the folder name.
@@ -2253,6 +2269,65 @@ test "a stale cell is listed to prepare" {
     const row = s.all()[0];
     try t.expectEqual(@as(usize, 1), row.to_prepare);
     try t.expectEqual(@as(usize, 1), row.band_todo[4]);
+}
+
+/// The set folder of `editionByFolder` as the source file alone, and the
+/// folder that a bake writes into as one chart of an older engine. A folder
+/// "Alone" has such a chart and no source.
+fn olderEngine(
+    _: ?*anyopaque,
+    alloc: std.mem.Allocator,
+    path: []const u8,
+    out: *std.ArrayList(library.InventoryRow),
+) bool {
+    const baked = std.mem.indexOf(u8, path, "Prepared") != null or std.mem.endsWith(u8, path, "Alone");
+    const file = std.fmt.allocPrint(alloc, "{s}/US5MD1MC.{s}", .{ path, if (baked) "pmtiles" else "000" }) catch return false;
+    out.append(alloc, .{
+        .path = file,
+        .name = alloc.dupe(u8, "US5MD1MC") catch return false,
+        .kind = if (baked) .baked else .source,
+        .bytes = 900,
+        .outdated = baked,
+    }) catch return false;
+    return true;
+}
+
+test "a chart of an older engine draws, and is made again when its source is here" {
+    var f = try Fixture.init();
+    defer f.deinit();
+    const src = try f.folderNamed("Set A", &.{"US5MD1MC.000"});
+    defer t.allocator.free(src);
+    const alone = try f.folderNamed("Alone", &.{"US5MD1MC.pmtiles"});
+    defer t.allocator.free(alone);
+    const root = try f.folderNamed("Prepared", &.{});
+    defer t.allocator.free(root);
+    // The chart is newer than its source, so only the engine makes it old.
+    sleepMs(20);
+    try prepare(&f, "Set A", "US5MD1MC");
+
+    const s = try Sets.open(t.allocator, f.io, f.store, root, olderEngine);
+    defer s.close();
+    try t.expect(s.add(src));
+    settle(s);
+    const list = s.toPrepare(src);
+    try t.expectEqual(@as(usize, 1), list.len);
+    try t.expectEqual(library.FileKind.source, list[0].kind);
+    try t.expectEqual(@as(c_int, 1), list[0].stale);
+    try t.expectEqual(@as(usize, 1), s.all()[0].charts);
+    try t.expectEqual(@as(usize, 1), s.all()[0].outdated);
+
+    // With no source there is nothing to make, and the set still says it.
+    const bare = try Sets.open(t.allocator, f.io, f.store, "", olderEngine);
+    defer bare.close();
+    try t.expect(bare.add(alone));
+    settle(bare);
+    for (bare.all()) |row| {
+        if (!std.mem.endsWith(u8, std.mem.span(row.path), "Alone")) continue;
+        try t.expectEqual(@as(usize, 0), row.to_prepare);
+        try t.expectEqual(@as(usize, 1), row.outdated);
+        return;
+    }
+    return error.NoRow;
 }
 
 test "a set counts its vector charts by band, prepared or not" {

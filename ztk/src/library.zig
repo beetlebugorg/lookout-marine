@@ -470,6 +470,7 @@ pub const Library = struct {
                     .{ "pictures", .{ .int = @intCast(x.pictures) } },
                     .{ "unprepared", .{ .int = @intCast(x.to_prepare) } },
                     .{ "refused", .{ .int = @intCast(x.refused) } },
+                    .{ "outdated", .{ .int = @intCast(x.outdated) } },
                     .{ "noaa", .{ .int = @intFromBool(x.managed != 0) } },
                     .{ "size", .{ .int = @intCast(x.bytes) } },
                     .{ "bands", .{ .dict = bands } },

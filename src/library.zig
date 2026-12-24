@@ -174,6 +174,8 @@ pub const Facts = struct {
     /// entry read from a zip listing.
     edition: u32 = 0,
     update: u32 = 0,
+    /// An older engine made this chart, and it can miss a danger.
+    outdated: bool = false,
 };
 
 /// What a baked archive turned out to hold.
@@ -208,6 +210,8 @@ pub const InventoryRow = struct {
     /// DSID EDTN and UPDN. 0 when the file states neither.
     edition: u32 = 0,
     update: u32 = 0,
+    /// An older engine made this chart, and it can miss a danger.
+    outdated: bool = false,
 };
 
 /// What a path holds. Appends a row per file that looks like a chart and
@@ -418,6 +422,7 @@ pub fn scanWith(
                             @max(r.update, applied.get(split(path).stem) orelse 0)
                         else
                             r.update,
+                        .outdated = r.outdated,
                     },
                 };
                 if (picture) try raster.append(alloc, cell) else try cells.append(alloc, cell);
@@ -672,8 +677,8 @@ pub const File = extern struct {
     edition: u32,
     update: u32,
     /// 1 when this source cell was written after the chart prepared from it,
-    /// so the chart draws an older edition until it is prepared again. 0 for
-    /// every other file.
+    /// so the chart draws an older edition until it is prepared again. Also 1
+    /// when an older engine made that chart. 0 for every other file.
     stale: c_int = 0,
 };
 
