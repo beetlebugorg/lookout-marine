@@ -6,105 +6,70 @@ sidebar_position: 6
 
 # Instrument connections
 
-A gateway is a box on the boat that repeats what the instrument network says
-over WiFi, so a tablet or a laptop can read it. Almost every gateway sold for a
-boat serves NMEA 0183 over TCP, and that is the one Lookout reads.
+A connection puts your boat and the traffic around you on the chart. You need none
+to read a chart.
 
-You need none of this to read a chart. A connection is what puts your boat and
-the traffic around you on it.
+Most boats have a **gateway**: a small box that sends the data of the instruments
+over WiFi. Lookout reads NMEA 0183 over TCP, and almost every gateway has it. It
+also reads [Signal K servers](signal-k-servers.md).
 
 ## Adding a connection
 
-Open the gear (⌘, or Ctrl+,), choose **Connections**, then **Add Connection**.
-The new row opens itself, because it has no address yet.
+Join the WiFi of your boat first. Then press **Boat data** in the bar, and **Add
+connection**.
 
-![The Connections section of mariner settings on macOS](../img/settings-connections.webp)
+![The page Boat data](../img/settings-boat-data.webp)
 
-- **Name.** What you call this source. Leave it empty and the row shows the
-  address instead.
-- **Address.** The gateway's name or IP address on the boat's network, such as
-  `192.168.4.1`.
-- **Port.** Most gateways serve NMEA 0183 on port 10110. The gateway's manual
-  gives the number it uses.
-- **On.** The switch at the right of the row.
+- **Name.** What you call it. Without a name, the page shows the address.
+- **Address.** The name or the IP address of the gateway, such as `192.168.4.1`. Its
+  manual has it.
+- **Port.** Most gateways use 10110.
 
-Press Return after you type an address, or click away from the field. The
-address is sent when you finish, not letter by letter. Lookout dials as soon as
-there is something to dial. Fold the row away with the chevron; the state stays
-on the line.
+Press **Connect**. For a second gateway, add another connection. All that are on feed
+the same chart.
 
-A boat can have more than one gateway: a masthead AIS on one address, a plotter
-bridging the instruments on another. Add a row for each. Everything switched on
-feeds the same chart.
+## Adding a gateway that announces itself
 
-## Adding one that announces itself
+Some gateways tell the network that they are there. While the page is open, Lookout
+looks for them and lists them, and you type nothing. Most gateways do not do this, so
+use the address from the manual.
 
-Some gateways announce themselves on the boat's network. Those show up in the
-list above **Add Connection**, under the name they announce and the address
-they answered on. The **+** beside one fills a row in: name, address, port, and
-switched on.
+## Reading the state of a connection
 
-Lookout looks only while the settings window is open, and only for the kind of
-source each list takes. A gateway whose address is already in the list is not
-offered again.
-
-Nothing announcing itself means nothing to show, which is most gateways: the
-address in the manual is the way in.
-
-## Reading what a connection is doing
-
-The line under the name says what that connection is doing now. The dot beside
-it says the same thing in colour.
-
-| The line reads | What it means |
+| The line says | What it means |
 |---|---|
-| **Connected**, and a rate | The stream is open. The rate counts the complete sentences arriving each second. |
-| **Reconnecting** | The stream dropped, or the first attempt has not answered yet. Lookout tries again every two seconds, for as long as the row is switched on. |
-| **Unreachable · check the address** | Three attempts in a row went unanswered. Nothing is listening at that address and port, or you are on the wrong network. |
-| **Paused** | You switched the row off. |
-| **No address** | The row is empty. Open it and type one. |
+| **Connected** | Data arrives. |
+| **Connected. Nothing comes yet.** | The gateway answers and sends nothing. The address is right. Look at the instruments. |
+| **Connecting…** | Lookout waits for the first answer. |
+| **Not connected. The app tries again by itself.** | The connection broke. Lookout tries again every two seconds. |
+| **No answer. Is the address right, and is it switched on?** | Three tries had no answer. |
+| **Off** | You switched it off. |
 
-A connected row at 0 msg/s means the gateway took the connection and is sending
-nothing down it. That is a different fault from an unreachable one, and the
-address is not the thing to check.
+## Switching a connection off, or removing it
 
-## Pausing a connection
+The switch on the row closes the connection and keeps its address. To remove it,
+press the row, then **Remove**, then **Yes, remove it**.
 
-The switch on the row closes the stream and stops the retries. The row reads
-**Paused** and its dot goes grey. Switch it on again and Lookout dials from the
-start.
+## Seeing what a connection brings
 
-The address stays, so switching the row on again needs no typing. To lose the
-address as well, open the row and press **Remove Connection**.
+- The position, the speed, the course, and the depth in the bar.
+- [Your boat](your-boat.md) on the chart, with its lines.
+- [The vessels around you](ais-traffic.md), if there is an AIS receiver.
+- The [laylines](your-boat.md#reading-the-port-and-starboard-laylines), if the
+  instruments send the true wind.
 
-## Seeing what the connection puts on the chart
+## Working out why no boat shows
 
-With a connection running:
+**No answer.** Look at the WiFi first: is this device on the network of the boat? Then
+look at the power of the gateway, the address, and the port.
 
-- Your boat draws where the GPS puts it, with a line along its heading and a
-  line along its course. See [Your boat on the chart](your-boat.md).
-- Every vessel the receiver hears draws as a triangle, and every aid to
-  navigation as a diamond. See [AIS traffic](ais-traffic.md).
-- A true wind direction draws the four
-  [laylines](your-boat.md#reading-the-port-and-starboard-laylines).
+**Connected, and no boat.** The gateway sends no position. Look at the GPS, and at what
+the gateway passes on.
 
-Depth and speed arrive over the same stream. Nothing on the screen shows either
-of them yet.
+**Vessels, and no boat.** The same: AIS comes, and your own position does not.
 
-## Working out why nothing draws
+**A boat, and no vessels.** The gateway sends no AIS. Some gateways have a port of its
+own for it.
 
-**The row says Unreachable.** You are not on the boat's network, the gateway is
-not powered, or the port is not the one it serves. Check the network first: a
-phone or a laptop on the same WiFi tells you whether the boat's network is up
-before you go looking for a typing mistake.
-
-**The row says Connected and the chart is empty.** The gateway is repeating
-sentences that draw nothing. A stream of depth and speed alone leaves the chart
-as it was, because neither of them is drawn anywhere.
-
-**The traffic draws and your boat does not.** The stream carries AIS but no
-position. That is the GPS, or a gateway that is not bridging it.
-
-**Your boat draws and the traffic does not.** The stream carries no AIS. The
-receiver is a separate instrument from the GPS, and some gateways serve it on a
-port of its own.
+**A dash for the depth.** The depth sounder is off, or has sent nothing for two
+minutes.

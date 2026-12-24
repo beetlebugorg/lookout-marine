@@ -6,8 +6,8 @@ sidebar_position: 4
 
 # Roadmap
 
-This page lists what Lookout does today and what a chartplotter still needs. The
-first list describes release 0.3.0. Nothing in the later lists has a date.
+This page lists what Lookout does today and what a chartplotter still needs. Nothing
+in the later lists has a date.
 
 ## What works today
 
@@ -15,9 +15,9 @@ first list describes release 0.3.0. Nothing in the later lists has a date.
 
 - S-57 cells and native S-101 datasets, drawn with the S-101 Portrayal Catalogue.
 - Many cells opened as one library, with the most detailed chart at each point.
-- Charts of NOAA, downloaded inside the app by area.
-- Raster charts below the ENC, and online charts from a style link.
-- The mariner settings: colour scheme, display category, depths, text and symbols.
+- Charts of NOAA, which the app gets for the waters that you choose.
+- Raster charts below the ENC, and online charts from a list or a link.
+- The mariner settings: colors, how much the chart shows, depths, text, and symbols.
 
 **The pick report**
 
@@ -27,6 +27,7 @@ first list describes release 0.3.0. Nothing in the later lists has a date.
 **Your boat**
 
 - Position, course and heading from NMEA 0183 over TCP, or from a Signal K server.
+- Speed, course, and depth on the screen, with their age when they are old.
 - The boat on the chart, with a heading line, a course line, a track and laylines.
 - The chart locked to the boat, with north up or course up.
 - Markers that you drop on the chart and name.
@@ -43,17 +44,22 @@ first list describes release 0.3.0. Nothing in the later lists has a date.
 
 ## Reading the chart
 
-- **Search for a name.** The search field goes to a position. It does not find a
+- **Search for a name.** **Go to…** finds a position. It does not find a
   harbor or a buoy by its name yet.
 - **The outline of a picked object.** The report marks the point you picked. It
   does not trace the line or the area that the object covers.
+
+## Running on phones and tablets
+
+- **Phones and tablets.** The app has screens for them. There is no build to install
+  yet.
 
 ## Connecting the boat
 
 - **The position of the device itself.** Lookout does not read the GPS of a phone,
   a tablet or a computer yet.
 - **NMEA 0183 over serial, USB and UDP.** Only TCP works today.
-- **More instruments on the screen**, such as wind and water temperature.
+- **More instruments on the screen**, such as wind, heading, and water temperature.
 
 ## Planning and recording a voyage
 

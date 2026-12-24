@@ -8,88 +8,84 @@ sidebar_position: 3
 
 ## Turning the chart, and squaring it up
 
-Shift + drag with a mouse, or twist two fingers on a touch screen. The chart
-turns about the centre of the view.
+Hold Shift and drag with a mouse, or twist two fingers on a touch screen. The
+chart turns about the center of the view.
 
-![The chart turned 45 degrees](../img/macos-rotated.webp)
+The needle of the compass points north the whole time. Press the compass on a
+turned chart, and north is up again. Ctrl+↑ does the same.
 
-The north bubble in the top right corner points north the whole time. Press ⌘↑
-(Ctrl+↑) and the chart returns to north-up.
+Press the compass when north is up already, and the chart turns with your boat.
+See [turning the chart course up](your-boat.md#turning-the-chart-course-up).
 
-Clicking or tapping the bubble does something else: it locks the chart to your
-boat. See [holding the boat on the
-screen](your-boat.md#holding-the-boat-on-the-screen).
-
-![The north bubble on a turned chart](../img/detail/north-bubble.webp)
-
-On a touch screen the twist waits until you have turned about 18 degrees. Two
-fingers never pinch without some twist, and without the pause every zoom would
-also spin the chart.
+On a touch screen, the twist waits until you have turned about 18 degrees. Two
+fingers never pinch without some twist, and without this pause every zoom would
+also turn the chart.
 
 ## Going to a scale
 
-Click the blue scale in the bar at the bottom.
+Press the scale at the bottom left.
 
-![The scale entry](../img/detail/scale-entry.webp)
+![The window for the scale of the chart](../img/scale.webp)
 
-- Type a scale and press Return. `25000`, `25,000`, `1:25000` and `25k` all mean
-  the same thing.
-- Or pick a band: Berthing, Harbor, Approach, Coastal, General. The band you are
-  in is marked.
+- Type a scale and press **Show**. `25,000`, `1:25,000`, and `1:25k` all work.
+- Or press one of the five buttons, from Berthing at 1:2,000 to General at
+  1:700,000.
 
-If you ask for more than the survey holds, the chart stops at the closest scale
-it has.
+## Going to a position
 
-## Searching for a position
+Choose **Go to…** in the menu, or press Ctrl+F. On a small screen, it is **Go to a
+place** under **More**. Type the latitude first:
 
-The search bubble is in the top left corner. Type a position and press Return.
-Latitude first:
+- `38 58.3 N 76 27.7 W`
+- `38.9717, -76.4617`
 
-![The search field](../img/detail/search-field.webp)
-
-- `38.978, -76.492`
-- `38°58'40"N 076°29'32"W`, or `38 58 40 N, 76 29 32 W`
-
-The zoom and the rotation stay as they are. Search by place name is not
-available yet.
+The zoom and the rotation stay as they are. Lookout does not find a place by its
+name yet.
 
 ## Keyboard shortcuts
 
-Mac uses Command. Windows and Linux use Control.
+A Mac uses Command in place of Ctrl.
 
 | Key | Action |
 |---|---|
-| ⌘O | Open a chart or a folder |
-| ⌘+ and ⌘− | Zoom in and out |
-| ⌘0 | Fit the whole chart |
-| ⌘↑ | North-up |
-| ⌘L | Next colour scheme: day, dusk, night |
-| ⌘T | Text on or off |
-| ⌘⇧S | Soundings on or off |
-| ⌘D | Full detail on or off |
-| ⌘, | Mariner settings |
-| Ctrl+F | Search (Windows and Linux) |
+| Ctrl+O | Add a folder with charts |
+| Ctrl+Shift+O | Add a file |
+| Ctrl++ and Ctrl+− | Zoom in and out |
+| Ctrl+0 | Show all of the chart |
+| Ctrl+↑ | North up |
+| Ctrl+F | Go to a position |
+| Ctrl+L | Next colors: day, dusk, night |
+| Ctrl+T | Text on or off |
+| Ctrl+Shift+S | Depth numbers on or off |
+| Ctrl+D | Everything on the chart, or the standard |
+| Ctrl+I | Next picture under the chart |
+| Ctrl+Shift+I | Add a picture |
+| Ctrl+Shift+H | Only the picture |
+| Ctrl+, | Settings |
+| F11 | Full screen |
 
 ## Mouse and trackpad gestures
 
 | Action | Result |
 |---|---|
-| Drag | Pan. Throw it and the chart coasts to a stop. |
-| **Shift + drag** | Turn the chart about the centre. It follows the drag. |
-| Wheel, or two-finger scroll | Zoom at the pointer. |
-| Pinch on a trackpad | Zoom at the pointer. |
-| Click a vessel | Pin its bubble. A click elsewhere closes it. |
-| Right-click | The chart menu: the pick report, a mark, the position. |
-| Double-click (Windows and Linux) | Zoom in at the pointer. |
+| Drag | Moves the chart. Let go while you move, and it glides to a stop. |
+| Shift and drag | Turns the chart. |
+| Wheel, or two fingers on a trackpad | Zooms at the pointer. |
+| Pinch on a trackpad | Zooms at the pointer. |
+| Double click | Zooms in at the pointer. |
+| Right button | Opens the menu of that place. |
+| Pointer on a vessel | Shows its data. |
+| Click on a vessel | Keeps its card open. A click elsewhere closes it. |
 
 ## Touch gestures
 
 | Action | Result |
 |---|---|
-| Drag one finger | Pan. Throw it and the chart coasts to a stop. |
-| Pinch | Zoom between the fingers. |
-| Twist two fingers | Turn the chart. |
-| Tap a vessel | Pin its bubble. A tap elsewhere closes it. |
-| Press and hold (Linux) | The chart menu at the finger. |
-| Double tap | Zoom in. |
-| Two finger tap (iPad and iPhone) | Zoom out. |
+| Drag one finger | Moves the chart. Let go while you move, and it glides to a stop. |
+| Pinch | Zooms between the fingers. |
+| Twist two fingers | Turns the chart. |
+| Tap | Brings that place under the cross, and names it. |
+| Tap a vessel | Opens its card. |
+| Rest one finger | Opens a small card: what is there, a marker, and the position. |
+| Double tap | Zooms in. |
+| Tap with two fingers | Zooms out. |

@@ -6,9 +6,11 @@ sidebar_position: 9
 
 # AIS traffic
 
-Every AIS target your receiver hears draws on the chart, and any vessel that
-will pass close raises an alarm. All of it needs a
-[connection](instrument-connections.md) that carries AIS.
+Lookout shows every vessel that your AIS receiver hears, and raises an alarm for one
+that will pass close. It needs a [connection](instrument-connections.md) that has
+AIS.
+
+A vessel without AIS, or with its AIS off, is not on the chart.
 
 ## Reading the target symbols
 
@@ -16,8 +18,8 @@ A vessel is a magenta triangle, pointing where it is heading. A target that
 reports no heading is pointed along its course over ground instead, and one
 that reports neither is left pointing north.
 
-Two lines run out of the triangle, the same pair
-[your own boat flies](your-boat.md#reading-the-boat-the-heading-line-and-the-course-line).
+Two lines run out of the triangle, the same pair as on
+[your own boat](your-boat.md#reading-the-boat-the-heading-line-and-the-course-line).
 
 - **The heading line** is solid and short. It is where the vessel's bow points.
   A target that has not reported a heading flies no heading line.
@@ -27,35 +29,25 @@ Two lines run out of the triangle, the same pair
 
 ## Reading a target's details
 
-Rest the pointer on a target and a card appears beside it. Click, or tap on a
-touch screen, and the card stays up with a close button on it. One card is up at
-a time, and a click on open water closes it.
-
-![A vessel in the collision alarm, with its details pinned](../img/detail/ais-target.webp)
-
-The card gives the vessel's name, or its MMSI when it has broadcast no name,
-and then:
+Rest the pointer on a vessel, and its data shows beside it. Click it, or tap it with a
+finger, and a card stays open. The card follows the vessel.
 
 | Row | What it is |
 |---|---|
-| MMSI | The vessel's number. |
-| SOG | Speed over ground, in knots. |
-| COG | Course over ground, degrees true. |
-| HDG | Heading, degrees true. Absent when the vessel reports none. |
-| CPA | How close it will pass. |
-| TCPA | How long until that pass. |
-| Age | How long since its last report. |
+| Speed | Over ground, in knots. |
+| Course | Over ground, in degrees true. |
+| Heading | Where the bow points. Missing when the vessel does not send it. |
+| Passes at | How close it will pass. |
+| Passes in | How long until then. |
+| Last report | How old this data is. |
 
-CPA and TCPA are worked out from your position and course against the target's,
-so they appear only when your own boat has a fix, and only while the target is
-still closing. A vessel already past its nearest point shows neither.
+The two rows about the pass need the position of your own boat. They go when the
+vessel is past its nearest point.
 
 ## Reading the aids to navigation
 
 An aid to navigation broadcasts its own position, and draws as a diamond rather
 than a triangle.
-
-![A physical aid and a virtual aid, side by side](../img/detail/ais-aids.webp)
 
 - **A filled diamond** is a real mark: a buoy or a beacon with a transmitter on
   it.
@@ -67,98 +59,80 @@ An aid flies no heading line and no vector, and never has a CPA. Its card gives
 the MMSI, the kind of mark, whether it is virtual, and whether it says it is on
 station.
 
-An aid that reports itself **off position** draws amber instead of magenta, and
-its row in the AIS Targets list goes amber too. The mark has moved off the
+An aid that reports itself **off position** is amber on the
+chart. The mark has moved off the
 position the chart gives it. Do not take a fix from it until you can see where
 it now is.
 
-## Listing the targets in a table
+## Listing the vessels around you
 
-**Vessels ▸ AIS Targets…** in the menu bar opens the list of everything on the
-chart right now. It refreshes once a second.
+Choose **Vessels around you** in the menu. On a small screen, it is under **More**.
 
-![The AIS Targets dialog](../img/ais-targets.webp)
+![The list of the vessels around you](../img/vessels.webp)
 
-The columns are the vessel's name, its MMSI, its range and bearing from you, its
-speed, and its closest approach with the time to it. Range under a tenth of a
-mile is given in metres.
+Each row has the name, the distance, the bearing, and the speed. It also says how close the
+vessel passes and when. Press a button at the top to sort by it, and press it again to
+turn the order around. The closest pass is first at the start.
 
-A dash is a value the app has never heard. An aid to navigation carries dashes
-for speed and for both approach columns, and a vessel that has broadcast no name
-carries one where its name would be.
-
-The list opens sorted by closest approach, nearest pass first. Click a heading
-to sort by that column instead, and click it again to reverse it.
-
-A vessel in the collision alarm holds the top of the list whatever you sort by.
-Its row is red and its last column reads **ALARM**. An aid that says it is off
-position takes an amber row, and stays in the sort with everything else.
-
-Double-click a row, or select it and press Return, to put that target in the
-middle of the chart with its card pinned. If the chart was locked to your own
-boat, the lock drops, so the chart stays on the target you asked for.
+A vessel in the collision alarm stays at the top, with the word **Alarm** in red.
+Press a row to see that vessel on the chart. The chart then stops following your
+boat.
 
 ## Setting the collision alarm
 
-Every vessel on the chart is run against your own boat once a second, for how
-close it will pass and how long until it does. The two limits that decide what
-is close enough and soon enough are in **Settings ▸ Alarms**.
+Lookout works out for each vessel, once a second, how close it will pass and when. Two
+limits on the page **Alarms** decide when that is an alarm.
 
-![The Alarms section of mariner settings on macOS](../img/settings-alarms.webp)
+![The page Alarms](../img/settings-alarms.webp)
 
-- **Closest approach (CPA).** Alarm when a vessel will pass closer than this.
-  It starts at 926 m, which is half a nautical mile, and takes anything from
-  93 m to 9260 m.
-- **Time to closest approach (TCPA).** Alarm only when that pass is this soon.
-  It starts at 10 minutes, and takes 1 to 60.
-- **Collision alarm.** Off silences the alarm and the red colour with it.
+- **Closest approach (CPA).** Alarm when a vessel passes closer than this. It starts
+  at half a nautical mile, and goes from 0.05 to 5.
+- **Time to closest approach (TCPA).** Alarm only when the pass is this soon. It starts
+  at 10 minutes, and goes from 1 to 60.
+- **Collision alarm.** Off silences the tone and takes the red color away.
 
-A target has to fail both limits at once. A ship that will pass fifty metres off
-an hour from now is not an alarm. Neither is one passing a mile away in two
-minutes. A vessel already past its closest point never alarms, however close it
-came.
+Both limits must be true at once. A ship that passes 50 meters away in an hour is no
+alarm yet. A vessel that is past its nearest point is none either.
 
-The alarm starts as the target crosses into the limits. Three things show it:
+## Answering a collision alarm
 
-- The target turns red on the chart, and its row goes red at the top of the AIS
-  Targets list.
-- A banner on the chart names the vessel. It has an **Acknowledge** button.
+![A collision alarm for a vessel that passes close](../img/alarm.webp)
+
+- The vessel turns red on the chart.
+- A red banner names it. With more than two, the banner has a count.
 - A tone sounds at once, and again every ten seconds.
 
-The tone goes on until you press **Acknowledge**, also when the vessel has
-already passed. The same target can raise a new alarm after it has left the
-limits and come back.
+Look around, and act. Then press **OK** to end the tone. The same vessel can raise a new
+alarm when it has left the limits and comes back.
 
 :::warning Keep a lookout
-Do not leave the screen and expect to be called. The tone uses the sound output
-of your device, so a low volume or a missing speaker makes it silent. Nobody has
-tested on a boat how well you can hear it. It also needs Lookout to be running,
-and a connection that carries both your position and AIS.
+Do not leave the screen and expect to be called. The tone comes out of the speaker of
+your device, and can be too quiet to hear. If the device has no sound, the banner says
+**This computer makes no sound.** Lookout must run, and needs your position and AIS.
 :::
 
-Without a position of your own there is no approach to work out. The traffic
-still draws, and nothing is ever flagged.
+Without a position of your own, no alarm can come. The vessels still show.
 
 ## Setting how far the course vectors reach
 
-![The Vessels section of mariner settings on macOS](../img/settings-vessels.webp)
+![The page Vessels](../img/settings-vessels.webp)
 
-**Course vectors**, in **Settings ▸ Vessels**, is how many minutes ahead each
+**Course vectors**, on the page **Vessels**, is how many minutes ahead each
 vessel's dashed line is drawn. Six minutes is the start, and it takes 1 to 24. A
 longer vector shows which ships are converging on you. A shorter one keeps a
-crowded harbour readable. It changes the vessels' lines only, not your own
+crowded harbor readable. It changes the vessels' lines only, not your own
 boat's.
 
 ## Hiding the targets that are not moving
 
-**Hide targets under**, in the same **Vessels** section, leaves out any vessel
+**Hide targets under**, on the same page, leaves out any vessel
 slower than the speed you give. It starts at zero, which shows everything,
 moored ships included, and takes up to 5 knots.
 
 A limit of half a knot leaves out moored and anchored vessels and keeps the ones
 under way. Aids to navigation are never hidden by it.
 
-## Ageing out a target that has stopped reporting
+## Dropping a target that has stopped reporting
 
 A vessel that has not been heard for three minutes comes off the chart and out
 of the list. It comes back the moment it reports again.

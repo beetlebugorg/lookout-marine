@@ -10,7 +10,7 @@
 format  1
 title   {Lookout Marine}
 url     https://beetlebug.org/lookout-marine/
-description {Lookout Marine is a marine chart app: official ENC charts drawn with the IHO portrayal rules, straight to the GPU, on six platforms.}
+description {Lookout Marine is a marine chart app: official ENC charts, your boat, and the traffic around you, on the Mac, Linux, the Raspberry Pi, and Windows.}
 repo    https://github.com/beetlebugorg/lookout-marine
 html    keep
 style   docs/fm/style

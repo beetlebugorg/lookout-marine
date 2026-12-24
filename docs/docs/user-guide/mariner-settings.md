@@ -6,135 +6,121 @@ sidebar_position: 4
 
 # Mariner settings
 
-The gear opens the settings. ⌘, (Ctrl+,) does the same. Every change applies to
-the chart at once and is kept for the next time.
+Press **Settings** in the bar, or Ctrl+, (Command on a Mac). Every change shows on
+the chart at once, and Lookout keeps it. There is no button to save.
 
-## Choosing the colour scheme and detail
+## Choosing the colors and the detail
 
-<figure class="lm-shot-annotated"><div class="lm-shot-annotated__frame"><img src="../../img/settings-display.webp" alt="The Display section of mariner settings on macOS"><span class="lm-mark" style="left:10.8%;top:56.1%" aria-hidden="true">1</span><span class="lm-mark__lead" style="left:22.5%;width:2.5%;top:22.1%" aria-hidden="true"></span><span class="lm-mark" style="left:20.8%;top:22.1%" aria-hidden="true">2</span><span class="lm-mark__lead" style="left:22.5%;width:2.5%;top:60.3%" aria-hidden="true"></span><span class="lm-mark" style="left:20.8%;top:60.3%" aria-hidden="true">3</span><span class="lm-mark__lead" style="left:22.5%;width:2.5%;top:85.3%" aria-hidden="true"></span><span class="lm-mark" style="left:20.8%;top:85.3%" aria-hidden="true">4</span></div><figcaption class="lm-shot-annotated__caption">The Display section on macOS. Markers use the S-52 mariner magenta, the same colour the app uses for a pick.</figcaption><div class="lm-legend"><div class="lm-legend__row"><span class="lm-legend__n">1</span><div><b>Sections.</b> Display, Depths, Text, Charts, Vessels, Alarms, Connections and Advanced. Vessels, Alarms and Connections appear only while a plugin fills them.</div></div><div class="lm-legend__row"><span class="lm-legend__n">2</span><div><b>Colour scheme.</b> Day, dusk and night palettes switch instantly. The chrome follows the chart, not the OS, so at night the settings window is dark too.</div></div><div class="lm-legend__row"><span class="lm-legend__n">3</span><div><b>Display category.</b> How much of the chart is drawn. Base ⊂ Standard ⊂ Other.</div></div><div class="lm-legend__row"><span class="lm-legend__n">4</span><div><b>Soundings.</b> Spot soundings switch independently of the category.</div></div></div></figure>
+![The page Display](../img/settings-display.webp)
 
-**Colour scheme.** Day, dusk or night. Night dims the whole palette for a dark
-wheelhouse. ⌘L steps through the three.
+**Colors.** Day, dusk, or night. At night the bar and the pages are dark too.
 
-**Display category.** How much the chart shows.
+**How much the chart shows.**
 
-- **Base** is the minimum an ECDIS may never hide: the coastline, the safety
-  contour, dangers, traffic separation.
-- **Standard** adds what you steer by day to day: buoys, beacons, lights,
-  restricted areas, ferry routes.
-- **Other** adds the rest: spot soundings, contour labels, seabed quality,
-  submarine cables and the like.
+- **Base** is the least that a chart may show. It is not enough to find your way:
+  many marks and dangers are not on it.
+- **Standard** is right for most trips. It adds buoys, beacons, lights, and
+  restricted areas.
+- **All** has everything that the chart knows, such as the seabed and the cables.
 
-Each category contains the one before it. ⌘D switches between Standard and
-Other.
+**Simple symbols.** Shapes that are easy to see from far away, in place of those
+of a paper chart.
 
-**Soundings.** Spot depths, on or off, whatever the category. ⌘⇧S.
+**Full lines of the lights.** Draws each sector of a light to the end of its
+range.
 
-## Setting the safety contour and depth shading
+**Symbols on boundaries.** Draws the edge of an area with symbols, and not only as
+a line.
 
-![The Depths section of mariner settings on macOS](../img/settings-depths.webp)
+**All symbols and text.** A size from 100 % to 200 %. Raise it for a screen that
+you read from two steps away.
 
-**Depth unit.** Metres or feet. It changes the numbers you type below,
-and the soundings.
+**Laylines.** The two angles of your boat to the wind. See
+[the laylines](your-boat.md#reading-the-port-and-starboard-laylines).
 
-**Water shading.** Two shades or four.
+## Setting the safety line and the colors of the water
 
-- **Two shades**: everything deeper than your safety contour is white, and
-  everything shallower is blue.
-- **Four shades**: very shallow, shallow, deep and very deep get their own tint,
-  which reads better in pilotage water.
+![The page Depths](../img/settings-depths.webp)
 
-**Safety contour.** The depth your boat needs. Water shallower than it is shaded
-as unsafe, and the contour itself is drawn bold.
+**Safety line.** The depth that your boat needs. Lookout colors shallower water as
+not safe, and draws the line bold.
 
-The chart can only draw the contours it holds, usually 2, 5, 10, 20 and 30
-metres. If you ask for 7 m, the app uses the next **deeper** contour in the
-data, which is 10 m. That is the conservative choice and it is what an ECDIS
-does. The bold line on the chart is the contour actually in use, not the number
-you typed.
+A chart has lines only at some depths, often 2, 5, 10, 20, and 30 meters. With none
+at your number, it draws the next **deeper** one. Ask for 7 m, and you can get the line of
+10 m.
 
-**Shallow and deep contours.** Where the four-shade tints change. They do not
-affect the safety contour.
+**Shallow water** and **deep water.** Where the lightest and the darkest of the
+four colors begin. They do not move the safety line.
 
-**Safety depth.** Soundings at or shallower than this print bold. It changes
-only the sounding numbers, not the water shading.
+**Bold depth numbers.** Numbers up to this depth are bold. It changes only the
+numbers, and not the colors.
 
-## Choosing what text and symbols appear
+**Colors of the water.** Two or four. With two, there is only safe and not safe.
 
-![The Text section of mariner settings on macOS](../img/settings-text.webp)
+**Unit.** Meters or feet.
 
-Feature names, light descriptions and other text can each be switched off when
-the chart gets busy. ⌘T switches all text.
+**Depth numbers.** With **All**, always, or never.
 
-**Simplified point symbols.** The paper-chart buoy shapes, or the simplified
-ECDIS ones.
+:::warning Colors are no depth sounder
+The colors come from the survey of the chart, and know no tide. Lookout does not
+warn you of shallow water ahead.
+:::
 
-**Boundaries.** Plain or symbolised area limits.
+## Choosing the text
 
-**Full light-sector lines.** Draw each sector out to its full range, instead of
-a short leader. It is useful on approach and noisy in a crowded harbour.
+![The page Text](../img/settings-text.webp)
 
-## Managing your chart library
+Names of places, the text of the lights, and other text each have a switch. Ctrl+T
+switches all three. If your charts have names in a national language, this page
+lets you choose it.
 
-![The Charts section of mariner settings on macOS](../img/settings-charts.webp)
+## Managing your charts
 
-The open library, the recent ones, and the button to add more.
+![The page Charts](../img/settings-charts.webp)
 
-## Adding a connection
+- **Shown now.** The chart of your own files, or an online chart.
+- **Your charts.** Each set has a switch. Off takes it from the chart and deletes
+  nothing. Press the row to see what is in the set, or to remove it.
+- **Charts from NOAA.** Free charts for the waters of the United States.
+- **Add a file** and **Add a folder.** See
+  [opening your charts](getting-started.md#opening-your-charts).
 
-![The Connections section of mariner settings on macOS](../img/settings-connections.webp)
+## Connecting your instruments
 
-Where the boat's data comes from. You need none of this to read a chart. A
-connection is what puts your boat and the traffic around you on it.
+**Boat data** has the connections to your boat. Two pages explain them:
+[instrument connections](instrument-connections.md) and
+[Signal K servers](signal-k-servers.md).
 
-Two pages carry this in full: [instrument
-connections](instrument-connections.md) and [Signal K
-servers](signal-k-servers.md).
+## Setting the vessels and the alarm
 
-There are two kinds of source and a section for each. A boat can have both, and
-more than one of either.
+**Vessels** and **Alarms** belong to the traffic around you. See
+[AIS traffic](ais-traffic.md).
 
-**Connections.** NMEA 0183 over TCP, which is what almost every WiFi
-instrument gateway serves. Give it the gateway's address and port; most of them
-use port 10110.
+## Adding a plugin
 
-**Signal K servers.** A Signal K server on the boat. Signal K is an open
-marine data standard: the server reads every instrument it can reach and streams
-the values in one format. Give it the server's address and port. The stream is
-usually on port 8375. Port 3000 is the server's own web page, which is not the
-stream.
+A plugin adds something to the chart, or reads your instruments. **Plugins** lists
+those that you have. Each has a page with a switch, and says what it may do.
 
-Under each row is what that source is doing right now: connected and how fast
-data is arriving, paused, or unreachable. The switch on the right pauses a
-source without deleting it: the connection closes and stays closed until you
-switch it back on. Open a row with the chevron to change its address.
-
-Everything switched on here feeds the same chart. When two sources carry the
-same value (a Signal K server and a NMEA gateway both reporting heading), the
-chart uses one of them and falls back to the other if the first goes quiet for
-five seconds. You cannot yet choose which one wins.
+**Install a plugin…** takes a `.lkplug` file. Lookout first shows what the plugin
+wants to do. Install only what you trust.
 
 ## Changing the Advanced settings
 
-![The Advanced section of mariner settings on macOS](../img/settings-advanced.webp)
+![The page Advanced](../img/settings-advanced.webp)
 
-**Data quality overlay.** The zones of confidence, so you can see which surveys
-are old or sparse.
+**Zoomed in too far.** Lines over a chart that is shown much larger than its
+survey. What lies under them is larger, not more accurate.
 
-**Isolated dangers in shallow water.** Show the isolated danger symbol inside
-water already shaded unsafe. S-52 allows both; some mariners want the reminder.
+**Dangers in shallow water.** Shows the danger sign also in water that is not safe
+already.
 
-**Information callouts** and **meta boundaries** show the notes and the data
-limits carried in the cell.
+**Quality of the survey.** Shows which surveys are old or have gaps.
 
-**Overscale indication.** Vertical lines over a chart that is shown at two times
-its scale or more, beside a more detailed chart. What lies under the lines is
-larger, not more accurate. The lines are on until you turn them off.
+**Signs for more information** and **Edges of the data** show the notes of the
+chart, and where a survey or a buoyage system ends.
 
-**Sizing.** Symbol, text and sounding size. Raise it for a wheelhouse screen
-you read from two paces back.
+**Seasonal objects.** Shows them only on the days when they are there, such as a
+buoy in summer. **Mark seasonal objects** puts a sign on them.
 
-**Dates.** Charts carry features that only apply between two dates, such as a
-seasonal buoy. Set a view date to see the chart as it will be then. Leave it
-empty for today, the day on this computer's clock. The chart follows at
-midnight. Switch **highlight** on to see which features are date-dependent.
+**Date of the chart.** Shows the chart as it is on another day, for a trip in
+another season. **Back to today** ends it.
