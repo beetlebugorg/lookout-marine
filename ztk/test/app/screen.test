@@ -52,6 +52,79 @@ test boat.numbers-3 {an old number says its age, and after two minutes it is gon
     lappend out [number depth] [winfo ismapped .bar.numbers.depth.age] [winfo ismapped .bar.numbers.depth.dash]
 } -result {5.4 {25 s} 1 {Depth 5.4 m, 25 s old} {– –} {2 min} 5.1 0 0}
 
+proc fix {} { .bar.numbers.fix.value cget -text }
+proc cut {w} { expr {[winfo width $w] < [winfo reqwidth $w] || [winfo height $w] < [winfo reqheight $w]} }
+
+test hud.position-1 {the position of the boat is in full at each size, and a press copies it} -body {
+    set out {}
+    foreach size {320x640 390x844 640x360 844x390 800x600 1059x700 1280x800} {
+        screen_on computer
+        wm geometry . $size
+        drive::Settle
+        lappend out [string map {\n " "} [fix]] [cut .bar.numbers.fix.value] [wrong]
+    }
+    .bar.numbers.fix.value invoke
+    lappend out [clipboard get] [.note.text cget -text]
+    wait 1600
+    lappend out [winfo exists .note]
+    lsort -unique $out
+} -result {{} 0 {38°58.212'N 076°27.978'W} Copied}
+
+test hud.position-2 {it is the boat, and not the middle of the chart} -body {
+    screen_on phone
+    set asked {}
+    rename ::lookout::format Format
+    proc ::lookout::format {verb args} { if {$verb eq "position"} { lappend ::asked $args }; Format $verb {*}$args }
+    set ::core::fix {state live lon -76.4 lat 38.9}
+    set ::core::view {-70 30 14 0}
+    core::tell View Boat
+    lsort -unique $asked
+} -cleanup { rename ::lookout::format ""; rename Format ::lookout::format } -result {{-76.4 38.9}}
+
+test hud.no-gps-1 {a silent source says for how long, and shows no old position} -body {
+    screen_on phone
+    set ::core::fix {state lost}
+    core::tell Boat
+    set out [list [fix] [lindex [ztk::announce] end] [drive::sees "No position of the boat"]]
+    incr ::hud::since -35
+    wait 1100
+    lappend out [fix] [wrong]
+    # The button of the boat stays, and says why the chart does not go there.
+    drive::click "The place of the boat is not known"
+    lappend out [.note.text cget -text] [core::calls {chart follow ?}]
+    drive::click "No position of the boat"
+    lappend out [page::at]
+    page::back
+    set ::core::fix {state live lon -76.4596 lat 38.9671}
+    core::tell Boat
+    lappend out [fix] [lindex [ztk::announce] end] [drive::sees "Back to boat"]
+} -result {{No position for 5 s} {No position} 1 {No position for 40 s} {} {No position for 40 s} {} {Boat data} {38°58.212'N 076°27.978'W} {The position is back} 1}
+
+test hud.no-gps-2 {with no source a button opens the page of the boat data} -body {
+    screen_on phone fix {state none}
+    set out [list [fix] [wrong]]
+    drive::click "Connect a position"
+    lappend out [page::at]
+} -result {{Connect a position} {} {Boat data}}
+
+test hud.no-gps-3 {nothing moves when the position goes or comes} -body {
+    set bad {}
+    # The first widgets of ztk do not follow the class `wide` of the window yet
+    # (ztk, fix/class-of-a-parent-restyles-children), so the first one of each
+    # size does not count.
+    foreach size {320x640 390x844 844x390 1000x700 1280x800} {
+        set seen {}
+        foreach state {{state none} {state live lon 1 lat 1} {state lost} {state none}} {
+            screen_on computer fix $state follow on
+            wm geometry . $size
+            drive::Settle
+            lappend seen [lmap w {.bar .bar.numbers.speed .bar.buttons.settings .zoom} { box $w }]
+        }
+        if {[llength [lsort -unique [lrange $seen 1 end]]] != 1} { lappend bad $size $seen }
+    }
+    set bad
+} -result {}
+
 test chart.zoom-buttons-1 {the two buttons zoom one level} -body {
     screen_on phone
     drive::click "Zoom in"
@@ -179,7 +252,7 @@ test pick.copy-1 {Copy takes all of the report} -body {
 
 test pick.place-1 {on a phone the object comes up when the sheet would cover it} -body {
     screen_on phone objects [list $::buoy]
-    tap 200 250
+    tap 200 200
     set out [llength [core::calls {chart pan *}]]
     pick::close
     tap 200 480

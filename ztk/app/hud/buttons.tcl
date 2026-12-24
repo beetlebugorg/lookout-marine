@@ -15,6 +15,8 @@ namespace eval hud {
     variable follow ""
     # none (no boat), on, or back
     variable form ""
+    # The state of the position: none, lost, or live
+    variable known ""
     variable formed ""
 }
 
@@ -90,6 +92,7 @@ proc hud::zoom {w} {
 proc hud::follow {w formed_} {
     variable follow $w
     variable form ""
+    variable known ""
     variable formed $formed_
     button $w -image icon-boat -command {::lookout::chart follow 1}
     ztk::class $w add round
@@ -101,13 +104,20 @@ proc hud::Follow {} {
     variable follow
     variable form
     variable formed
-    # The chart cannot go to a boat that it does not know, so there is no
-    # button for it.
-    set new [expr {[dict get [::lookout::boat position] state] ne "live" ? "none" : [::lookout::chart follow] eq "off" ? "back" : "on"}]
-    if {$new eq $form} return
+    variable known
+    # The chart cannot go to a boat that it never knew, so there is no button
+    # for it. When the position is lost the button stays, and a press says so.
+    set state [dict get [::lookout::boat position] state]
+    set new [expr {$state eq "none" ? "none" : [::lookout::chart follow] eq "off" ? "back" : "on"}]
+    if {$new eq $form && $state eq $known} return
+    set same [expr {$new eq $form}]
     set form $new
+    set known $state
+    set lost [expr {$state eq "lost"}]
     # The button is filled in both forms: blue says that it is about the boat.
-    ztk::class $follow add on
+    ztk::class $follow [expr {$lost ? "remove" : "add"}] on
+    ztk::class $follow [expr {$lost ? "add" : "remove"}] unknown
+    $follow configure -image [expr {$lost ? "icon-noboat" : "icon-boat"}]
     if {$new eq "back"} {
         ztk::class $follow add wide
         $follow configure -text "Back to boat" -compound left -width 0 -height 0 -command {::lookout::chart follow 1}
@@ -117,5 +127,10 @@ proc hud::Follow {} {
         $follow configure -text "" -compound none -width 46 -height 46 -command {::lookout::chart follow 0}
         ztk::accessible $follow -name "Stop following the boat"
     }
+    if {$lost} {
+        $follow configure -command { screen::note [hud::lost]; after 4000 { if {[winfo exists .note] && [string match "No position*" [.note.text cget -text]]} { screen::note "" } } }
+        ztk::accessible $follow -name "The place of the boat is not known"
+    }
+    if {$same} return
     {*}$formed
 }

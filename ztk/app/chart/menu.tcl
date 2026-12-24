@@ -53,4 +53,9 @@ proc chart::Marked {status value args} {
     if {$status ne "ok"} { screen::note "The marker did not change: $value." 1 }
 }
 
-proc chart::CopyText {text} { clipboard clear; clipboard append $text }
+proc chart::CopyText {text} {
+    clipboard clear
+    clipboard append $text
+    screen::note Copied
+    after 1500 { if {[winfo exists .note] && [.note.text cget -text] eq "Copied"} { screen::note "" } }
+}
