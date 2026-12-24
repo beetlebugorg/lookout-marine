@@ -7,6 +7,7 @@ source [file join $root test/drive.tcl]
 source [file join $root test/core.tcl]
 source [file join $root app/app.tcl]
 source [file join $root app/chart/gestures.tcl]
+source [file join $root app/icons.tcl]
 source [file join $root app/hud/cross.tcl]
 
 # The clock stands still, so the speed of a finger is the same in each run.

@@ -3,7 +3,7 @@
 #
 #   ZTK_HEADLESS=1 zig-out/bin/lookout test/core/gestures.tcl
 
-foreach f {app.tcl chart/gestures.tcl hud/cross.tcl} { source [file join [file dirname [info script]] ../../app $f] }
+foreach f {app.tcl icons.tcl chart/gestures.tcl hud/cross.tcl} { source [file join [file dirname [info script]] ../../app $f] }
 
 set failed 0
 proc spin {} { after 5 {incr ::tick}; vwait ::tick }

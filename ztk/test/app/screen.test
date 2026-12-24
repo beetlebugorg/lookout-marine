@@ -240,6 +240,93 @@ test window.rest-4 {at rest the compass shows on a turned chart only, and "Back 
     lappend out [core::calls {chart follow ?}]
 } -result {0 0 1 1 {} {{chart follow 1}}}
 
+# A light on its structure, a wreck, and the water, as the core has them.
+set light {title "Fl G 4s 4.5m 4M" subtitle "Light, flashing green" chip "Fl G 4s 4.5m 4M" class LIGHTS cell US5 empty {} notes {} rows {} source {} footnote {} raw {}}
+set beacon {title "Harbor Entrance Light 5" subtitle "Beacon Lateral, green stake" chip "Beacon Lateral" class BCNLAT cell US5 empty {} notes {} rows {} source {} footnote {} raw {}}
+set wreck {title Wreck subtitle "" chip Wreck class WRECKS cell US5 empty {} notes {} rows {} source {} footnote {} raw {}}
+set water {title "1.8 m–3.6 m" subtitle "Depth Area" chip "Depth Area" class DEPARE cell US5 empty {} notes {} rows {} source {} footnote {} raw {}}
+
+proc crossover {objects args} {
+    screen_on phone follow off objects $objects {*}$args
+    at_rest
+    event generate .chart <<ChartMoved>> -data touch
+    drive::Settle
+    wait 350
+}
+proc oncross {} { list [.chart.crosscard.name cget -text] [.chart.crosscard.about cget -text] $::hud::hold }
+proc cardpress {} {
+    set c .chart.crosscard
+    event generate .chart <<ChartTap>> -x [expr {[winfo x $c] + 20}] -y [expr {[winfo y $c] + 12}] -data touch
+    drive::Settle
+}
+
+test pick.cross-1 {the card says what is under the cross} -body {
+    set out {}
+    foreach list [list [list $light $beacon $water] [list $light $water] [list $light $beacon $wreck $water] [list $water] {}] {
+        crossover $list
+        lappend out [oncross]
+    }
+    join $out \n
+} -result {{Harbor Entrance Light 5} {Fl G 4s 4.5m 4M} 1
+{Fl G 4s 4.5m 4M} {Light, flashing green} 1
+Wreck {and Harbor Entrance Light 5} 1
+{1.8 m–3.6 m deep} {} 0
+{} {} 0}
+test pick.cross-2 {a press on the card opens the report of what the card names} -body {
+    crossover [list $light $beacon $water]
+    cardpress
+    list [.report.title cget -text] [llength $::pick::things] $::hud::shown [llength [core::calls {pick at *}]] [wrong]
+} -result {{Harbor Entrance Light 5} 3 0 1 {}}
+test pick.cross-3 {the next drag closes the report and shows the cross again} -body {
+    crossover [list $light $beacon $water]
+    cardpress
+    event generate .chart <<ChartMoved>> -data touch
+    drive::Settle
+    wait 350
+    list [pick::shown] $::hud::shown [lindex [oncross] 0]
+} -result {0 1 {Harbor Entrance Light 5}}
+test pick.cross-4 {a drag does not close the report of a tap} -body {
+    crossover [list $light]
+    event generate .chart <<ChartTap>> -x 100 -y 200 -data touch
+    drive::Settle
+    event generate .chart <<ChartMoved>> -data touch
+    drive::Settle
+    pick::shown
+} -result 1
+test pick.cross-5 {the cross stays for a thing, and goes over plain water} -body {
+    set out {}
+    foreach list [list [list $light] [list $water]] {
+        crossover $list
+        set ::hud::still 200
+        hud::Wait 1
+        wait 500
+        lappend out $::hud::shown
+    }
+    set out
+} -result {1 0}
+test pick.cross-6 {a name goes as soon as the chart moves} -body {
+    crossover [list $light]
+    set ::core::at {-76.5 38.9}
+    event generate . <<LookoutView>>
+    drive::Settle
+    set out [oncross]
+    wait 350
+    list $out [lindex [oncross] 0]
+} -result {{{} {} 0} {Fl G 4s 4.5m 4M}}
+test pick.cross-7 {a vessel under the cross, and its report} -body {
+    crossover [list $light] symbol {id ais.1 title EVER lon -76.5 lat 38.9 rows {{SOG "8.1 kn"} {COG 120°} {Class A}}}
+    set out [oncross]
+    cardpress
+    lappend out [.report.title cget -text] $::pick::symbol
+} -result {EVER {Speed 8.1 kn, Course 120°} 1 EVER ais.1}
+test pick.cross-8 {a vessel that sails away gives its place to the chart} -body {
+    crossover [list $light] symbol {id ais.1 title EVER lon -76.5 lat 38.9 rows {}}
+    set out [lindex [oncross] 0]
+    set ::core::symbol {}
+    wait 1200
+    lappend out [lindex [oncross] 0]
+} -result {EVER {Fl G 4s 4.5m 4M}}
+
 test window.rest-5 {the cross of a finger goes when the chart stands still} -body {
     screen_on phone follow off
     at_rest

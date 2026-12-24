@@ -101,6 +101,7 @@ proc screen::open {} {
     # mouse does not. A click has the menu.
     bind .chart <<ChartTap>> {+screen::Tap %x %y %d}
     tip::open
+    set ::hud::names aim::look
     bind .chart <<ChartMenu>> {+chart::menu %x %y}
     screen::Scale
 
@@ -123,7 +124,7 @@ proc screen::open {} {
     foreach {key steps} {plus 1 equal 1 KP_Add 1 minus -1 KP_Subtract -1} { bind . <Key-$key> [list screen::Key %W [list ::lookout::chart zoom $steps]] }
     foreach {key step} {Down 1 Up -1} { bind . <Key-$key> [list screen::Key %W [list screen::Object $step]] }
     bind .chart <Configure> {+screen::layout}
-    bind .chart <<ChartMoved>> {+screen::rest}
+    bind .chart <<ChartMoved>> {+screen::Moved}
     bind . <<Insets>> {+screen::layout}
     bind . <FocusIn> {+if {[string match .page.* %W] || [string match .goto.* %W]} screen::layout}
     app::on . <<LookoutView>> screen::Follow
@@ -168,11 +169,18 @@ proc screen::Escape {} {
     if {[winfo exists .goto]} goto::close elseif {[page::at] eq "" && [rest]} return elseif {[page::at] ne ""} page::back elseif {[pick::shown]} pick::close elseif {[winfo exists .note.close] && [winfo manager .note.close] ne ""} { .note.close invoke }
 }
 
+# A person who moves on with the cross is done with the report that it opened.
+proc screen::Moved {} {
+    rest
+    if {[aim::shows]} pick::close
+}
+
 proc screen::Tap {x y kind} {
     # A press beside an open page closes it, and does nothing else. On a large
     # window the page stands beside the chart, and the chart has its own work.
     if {[winfo exists .page] && [beside] eq ""} { page::close; return }
     if {[rest]} return
+    if {[hud::oncard $x $y]} { aim::open; return }
     # A click with a mouse opens a vessel, and nothing else of the chart.
     pick::ask $x $y {*}[expr {$kind eq "touch" ? "" : "symbol"}]
 }
@@ -241,7 +249,7 @@ proc screen::Place {} {
     hud::scaleform $rest
     hud::followform $rest
     variable stay
-    set ::hud::busy [expr {$compact && $opened && !$stay}]
+    set ::hud::busy [expr {($compact && $opened && !$stay) || [aim::shows]}]
     set ::hud::still [expr {$rest ? 4000 : 0}]
     Bar $free $rest [expr {$rest ? [list [dict get [insets] left] [dict get [insets] right] [dict get [insets] bottom]] : ""}]
     set high [winfo reqheight .bar]
