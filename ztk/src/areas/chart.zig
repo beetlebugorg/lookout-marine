@@ -37,6 +37,7 @@ pub const run = command.area("chart", .{
     .go = go,
     .fit = fit,
     .place = place,
+    .water = water,
     .pin = pin,
     .unpin = unpin,
     .pins = pins,
@@ -203,6 +204,15 @@ fn place(c: Call) Result {
     return .empty;
 }
 
+fn water(c: Call) Result {
+    try c.count(5, 5, "x y distance -command cmd");
+    const p: [3]f64 = .{ try c.number(0), try c.number(1), try c.number(2) };
+    if (p[2] < 0 or p[2] > max_water) return c.fail("NUMBER", "expected a distance from 0 to {d} but got \"{d}\"", .{ max_water, p[2] });
+    const o = try c.options(3, struct { command: []const u8 = "" });
+    try ch().ask(o.command, waterJob, p);
+    return .empty;
+}
+
 // ---- Pins --------------------------------------------------------------------
 
 /// The names of the pins. The chart thread knows only the ids, and each `pin`
@@ -337,6 +347,19 @@ fn placeJob(x: *Chart, a: std.mem.Allocator, p: [2]f64) chart.Failure!chart.Data
     var lat: f64 = 0;
     x.api.screen_to_geo(h, @floatCast(p[0]), @floatCast(p[1]), &lon, &lat);
     return .{ .list = try a.dupe(chart.Data, &.{ .{ .number = lon }, .{ .number = lat } }) };
+}
+
+/// The directions that `water` gives, and its largest distance in points.
+const water_ways = 48;
+const max_water = 64;
+
+fn waterJob(x: *Chart, a: std.mem.Allocator, p: [3]f64) chart.Failure!chart.Data {
+    const h = try x.handle();
+    var far: [water_ways]f32 = undefined;
+    x.api.water_logical(h, @floatCast(p[0]), @floatCast(p[1]), @floatCast(p[2]), &far, far.len);
+    const out = try a.alloc(chart.Data, far.len);
+    for (far, out) |f, *o| o.* = .{ .number = f };
+    return .{ .list = out };
 }
 
 const Pin = struct { old: u32, new: Chart.Place };

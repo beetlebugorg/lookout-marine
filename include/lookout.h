@@ -154,6 +154,12 @@ void lookout_zoom_at_logical(lookout *h, double dzoom, float x_pt, float y_pt);
 void lookout_zoom_about_logical(lookout *h, double dzoom, float x_pt, float y_pt);
 void lookout_screen_to_geo(lookout *h, float x_pt, float y_pt, double *lon, double *lat);
 void lookout_geo_to_screen(lookout *h, double lon, double lat, float *x_pt, float *y_pt);
+/* How far the charted water goes from a point of the screen, in points, for an
+ * effect that must stay on the water, such as the ripple of a touch. It fills
+ * out[0..count] with a distance for each direction: the first is straight up on
+ * the screen, and the others follow clockwise around the whole circle. A
+ * distance is at most `most`, and at most 64. 0 is land, or no chart. */
+void lookout_water_logical(lookout *h, float x_pt, float y_pt, float most, float *out, size_t count);
 
 /* ---- follow mode -------------------------------------------------------- */
 /* Hold own ship at a fixed point on screen — the horizontal centre, three
