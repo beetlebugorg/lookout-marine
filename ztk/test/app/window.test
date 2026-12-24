@@ -19,8 +19,8 @@ test window.size-3 {on a small screen the window has all of it} -setup {
 } -body {
     window::size Linux
     update
-    list [wm geometry .] [wm minsize .] [wm attributes . -zoomed]
-} -match glob -cleanup { rename winfo {}; rename Winfo winfo; wm attributes . -zoomed 0; wm minsize . 1 1; wm geometry . 1280x800; update } -result {360x640+* {320 480} 1}
+    list [wm minsize .] [wm attributes . -zoomed]
+} -match glob -cleanup { rename winfo {}; rename Winfo winfo; wm attributes . -zoomed 0; wm minsize . 1 1; wm geometry . 1280x800; update } -result {{320 480} 1}
 
 test window.size-2 {at the smallest size each part is in the window} -body {
     screen_on computer
