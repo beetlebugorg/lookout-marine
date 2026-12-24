@@ -144,6 +144,39 @@ test noaa.again-1 {all charts come again, after a question with the size} -setup
     list $::asked [core::calls {noaa apply *}]
 } -cleanup { rename tk_messageBox {} } -result {{{Get 118 charts again, 96 MB?}} {{noaa apply d5 -again 1}}}
 
+proc wait {ms} { after $ms { set ::waited 1 }; vwait ::waited; drive::Settle }
+# How often the page says that it counts, and how many rows it makes, in SCRIPT
+proc jumps {script} {
+    set ::counting 0
+    set was $::page::next
+    # The core counts on a thread of its own, so its answer is late.
+    rename ::lookout::noaa ::noaa_now
+    proc ::lookout::noaa {args} { if {[lindex $args 0] eq "cost"} { after 20 [list ::noaa_now {*}$args] } else { ::noaa_now {*}$args } }
+    trace add execution page::say enter {apply {{call args} { if {[lindex $call 1] eq "Counting the charts…"} { incr ::counting } }}}
+    try { uplevel 1 $script } finally { trace remove execution page::say enter [lindex [trace info execution page::say] 0 1]; rename ::lookout::noaa {}; rename ::noaa_now ::lookout::noaa }
+    list $::counting [expr {$::page::next - $was}]
+}
+test noaa.still-1 {the page stands still while the app makes charts} -body {
+    waters phone here d5 sets $::set_of_noaa
+    drive::Settle
+    set was [llength [core::calls {noaa cost *}]]
+    set out [jumps { foreach n {1 2 3} { core::tell Library; drive::Settle; wait 60 } }]
+    lappend out [expr {[llength [core::calls {noaa cost *}]] > $was}] [drive::sees "118 charts, all here"]
+} -result {0 0 1 1}
+test noaa.still-2 {a choice changes the count in one step} -body {
+    waters phone here d5 sets $::set_of_noaa
+    drive::Settle
+    set out [lindex [jumps { noaa::Pick d1 1; drive::Settle; wait 60 }] 0]
+    lappend out [drive::sees "118 charts, 96 MB. 118 more are here already"]
+} -result {0 1}
+test noaa.still-3 {a press on Get before the count is right does nothing} -body {
+    waters phone here d5 sets $::set_of_noaa
+    noaa::Pick d1 1
+    set ::noaa::picked {d1 d5 d7}
+    noaa::Get
+    list [page::at] [core::calls {noaa apply *}]
+} -result {Waters {}}
+
 test noaa.updates-1 {the app says when it looked, and gets only the new editions} -body {
     set day [clock scan "2026-03-02 09:41"]
     waters computer here d5 sets $::set_of_noaa noaa [list outdated 3 checked $day check start]
