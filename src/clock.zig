@@ -47,6 +47,9 @@ extern "c" fn localtime_r(time: *const std.c.time_t, out: *Tm) ?*Tm;
 /// A calendar day as `YYYYMMDD`.
 pub const Day = [8]u8;
 
+/// The minute of the last look at the time zone.
+var zone_minute: std.atomic.Value(i64) = .init(-1);
+
 /// The day of now in the time zone of the computer. Null when the platform
 /// clock cannot be read.
 pub fn localDay() ?Day {
@@ -58,8 +61,10 @@ pub fn localDay() ?Day {
     }
     const ms = wallMs();
     if (ms <= 0) return null;
-    // A boat can cross into another zone while the program runs.
-    tzset();
+    // A boat can cross into another zone while the program runs. That look can
+    // read a file, and a frame asks for the day, so it is once each minute.
+    const minute = @divFloor(ms, 60_000);
+    if (zone_minute.swap(minute, .monotonic) != minute) tzset();
     const s: std.c.time_t = @intCast(@divFloor(ms, 1000));
     var tm: Tm = .{};
     if (localtime_r(&s, &tm) == null) return null;
