@@ -28,6 +28,9 @@ proc picture {paths} {
     # A first start makes its signs before it goes anywhere.
     until {[lindex [lookout::chart view] 0] != 0} { lookout::chart fit -ease 0 }
     wait 500
+    # The app can go to the place of its last start in between.
+    lookout::chart fit -ease 0
+    wait 500
     # At the scale of the whole chart the core has no room for the signs.
     lookout::chart go {*}[lrange [lookout::chart view] 0 1] -scale 20000
     set last ""
