@@ -2,6 +2,10 @@
 # stand-in for the core, so this one says if the two are the same.
 #
 #   ZTK_HEADLESS=1 zig-out/bin/lookout test/core/chart.tcl
+#   ZTK_HEADLESS=1 ZTK_SCALE=2 zig-out/bin/lookout test/core/chart.tcl 2
+#
+# The second one is a screen with two pixels for each point, and the 2 at the end
+# checks that it is one. Run both.
 #
 # With no display the clock of ztk does not run, so each step waits for its
 # result and not for a time.
@@ -28,6 +32,13 @@ proc view {i} { lindex [lookout::chart view] $i }
 set changes 0
 bind . <<LookoutView>> {incr changes}
 
+# The chart hears the density of the screen from its widget.
+lookout::view .view -width 1024 -height 768
+pack .view
+update
+binary scan [string range [binary decode base64 [ztk::snapshot .view]] 16 19] I wide
+until "[lindex [concat $argv 1] 0] pixels for each point" {$wide == [winfo width .view] * [lindex [concat $argv 1] 0] && [winfo width .view] == 1024 && [winfo height .view] == 768}
+
 lookout::chart open {}
 until "open with no charts" {[lookout::chart state] eq "open" && [lookout::chart scale] > 0}
 lookout::chart go -124.4 42.8 -scale 50000
@@ -37,6 +48,26 @@ until "a pin in the middle" {[near [lindex [lookout::chart pins] 1 0] 512 1] && 
 set got {}
 lookout::chart place 512 384 -command {lappend got}
 until "a place" {[lindex $got 0] eq "ok" && [near [lindex $got 1 0] -124.4] && [near [lindex $got 1 1] 42.8]}
+# Places far from the middle, worked out here from the view and with no help of
+# the core. A pin and a place can be wrong together, and then they agree.
+#: test marker.drop-3 {the place of a point and the point of a place are right}
+#: test hud.cross-12 {the position of a point is right on a sharp screen too}
+proc by_hand {x y} {
+    lassign [lookout::chart view] lon lat zoom
+    set pi [expr {acos(-1)}]
+    set world [expr {256 * 2 ** $zoom}]
+    set down [expr {log(tan($pi / 4 + $lat * $pi / 360)) - ($y - 384) * 2 * $pi / $world}]
+    list [expr {$lon + ($x - 512) * 360. / $world}] [expr {atan(sinh($down)) * 180 / $pi}]
+}
+foreach {x y} {100 90 900 700 512 40 30 384} {
+    set by [by_hand $x $y]
+    set got {}
+    lookout::chart place $x $y -command {lappend got}
+    lookout::chart pin me {*}$by
+    until "the place of $x $y" {[lindex $got 0] eq "ok" && [near [lindex $got 1 0] [lindex $by 0] 1e-5] && [near [lindex $got 1 1] [lindex $by 1] 1e-5]}
+    until "a pin at $x $y" {[near [lindex [lookout::chart pins] 1 0] $x .5] && [near [lindex [lookout::chart pins] 1 1] $y .5]}
+}
+lookout::chart pin me -124.4 42.8
 set before [view 2]
 lookout::chart zoom 1
 until "zoom with an ease" {[near [view 2] [expr {$before + 1}]]}

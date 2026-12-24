@@ -59,7 +59,7 @@ foreach turn {0 30} {
     }
 }
 lookout::chart go -76.4767 38.9763 -zoom 12 -rotation 0
-#: test marker.drop-3 {a marker is at the point of the press on a sharp screen, by two witnesses}
+#: test marker.drop-4 {a marker is at the point of the press on a sharp screen, by two witnesses}
 set hand [hand 700 90]
 lookout::marker add {*}$hand -command answer
 wait 300
