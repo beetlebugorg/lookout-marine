@@ -83,5 +83,9 @@ proc hud::Scale {} {
     if {$over > ($there ? 1.0 : 1.05)} {
         Set $scale.over -text [expr {$over < 1.05 ? "Zoomed in past the survey" : [format "Zoomed in ×%.1f past the survey" $over]}]
         if {!$there} { grid $scale.over -row 2 -columnspan 2 -sticky w -padx 14 -pady {0 8} }
-    } elseif {$there} { grid forget $scale.over }
+    } elseif {$there} {
+        # The screen looks at the words, to see that the scale has another height.
+        Set $scale.over -text ""
+        grid forget $scale.over
+    }
 }

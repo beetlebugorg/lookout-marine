@@ -546,6 +546,18 @@ test window.picture-1 {the label names the picture that covers the view, and say
     set out
 } -result {0 0 1 Esri 1 {Esri · chart hidden} 1 {Bing · off} 0 {}}
 
+test window.picture-6 {the label is as high as the scale beside it, also when the warning of the scale goes} -body {
+    screen_on computer layers [layers Esri 1 1]
+    set out {}
+    foreach over {1.0 1.8 1.0} {
+        set ::core::overscale $over
+        core::tell View
+        drive::Settle
+        lappend out [winfo ismapped .scale.over] [expr {[winfo height .picture] == [winfo height .scale]}]
+    }
+    set out
+} -result {0 1 1 1 0 1}
+
 test window.picture-2 {its menu has each picture of this view, and the next one is the one that a person chose} -constraints !mac -body {
     screen_on computer layers [layers Far 0 1 Bing 1 0 Esri 1 1]
     core::tell Raster
