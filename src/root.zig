@@ -187,6 +187,21 @@ pub fn atlasCacheDir(alloc: std.mem.Allocator) ?[]u8 {
     return dir;
 }
 
+/// Which chart owns which ground takes the engine 4 seconds on a Pi 5 for all
+/// charts of NOAA. So its answer stays in a file of the cache for the next start.
+/// The engine checks each piece of it against the charts. A smaller library than
+/// this takes some milliseconds, and it leaves the file to the large one.
+const partition_charts = 200;
+var partition_mu: Lock = .{};
+
+/// The file of the partition, in `room`. Null: the engine works it out each time.
+fn partitionFile(room: *[std.fs.max_path_bytes]u8) ?[:0]const u8 {
+    var buf: [2 * std.fs.max_path_bytes]u8 = undefined;
+    var fixed = std.heap.FixedBufferAllocator.init(&buf);
+    const dir = atlasCacheDir(fixed.allocator()) orelse return null;
+    return std.fmt.bufPrintSentinel(room, "{s}/library.tpart", .{dir}, 0) catch null;
+}
+
 /// True when the atlas cache is already populated (the density-independent glyph
 /// atlas is present) — i.e. the next open will NOT need the one-time bake. The
 /// host queries this to show a "preparing symbols" message only on first run.
@@ -2140,10 +2155,13 @@ pub const Lookout = struct {
     fn composeWorker(self: *Lookout) void {
         var err: cc.tile57_error = undefined;
         var c: ?*cc.tile57_compose = null;
-        // No partition path: the engine finds the sidecar its own bake wrote next
-        // to the archives, and builds one in memory if there is none. Where that
-        // file lives, and whether it is reusable, is the engine's business.
-        if (cc.tile57_compose_open(self.charts.items.ptr, self.charts.items.len, null, &c, &err) == cc.TILE57_OK and c != null) {
+        var room: [std.fs.max_path_bytes]u8 = undefined;
+        const file = if (self.charts.items.len < partition_charts) null else partitionFile(&room);
+        // One open at a time writes the file, and there can be more than one handle.
+        if (file != null) partition_mu.lock();
+        const st = cc.tile57_compose_open(self.charts.items.ptr, self.charts.items.len, if (file) |f| f.ptr else null, &c, &err);
+        if (file != null) partition_mu.unlock();
+        if (st == cc.TILE57_OK and c != null) {
             // charttable follows the style spec's 512 px world tile, while
             // S-101 lays its linestyle figures out in 256-px-per-tile space.
             // The composed tiles' linestyle rhythms are restated in ours. The
