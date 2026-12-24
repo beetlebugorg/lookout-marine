@@ -71,7 +71,7 @@ const table = [_]Row{
 
 const categories = [_][]const u8{ "base", "standard", "other" };
 
-/// The settings of now. Null until a command needs them. Only the main thread.
+/// The settings of now. Null in a test, until a command needs them. Only the main thread.
 var now: ?Mariner = null;
 
 fn current() *Mariner {
@@ -109,6 +109,12 @@ pub fn copy(to: *Mariner, from: *const Mariner) void {
     inline for (table) |r| @field(to, r.field) = @field(from, r.field);
     to.display_standard = from.display_standard;
     to.display_other = from.display_other;
+}
+
+/// Reads the settings of the last time, before the chart thread starts. After
+/// that the file belongs to that thread.
+pub fn recall(ch: *Chart) void {
+    now = start(ch, true);
 }
 
 /// For a test, which starts with a new chart.
@@ -308,7 +314,7 @@ fn isDate(t: []const u8) bool {
     const year = std.fmt.parseInt(std.time.epoch.Year, t[0..4], 10) catch return false;
     const month = std.fmt.parseInt(u4, t[4..6], 10) catch return false;
     const day = std.fmt.parseInt(u8, t[6..8], 10) catch return false;
-    return month >= 1 and month <= 12 and day >= 1 and day <= std.time.epoch.getDaysInMonth(year, @enumFromInt(month));
+    return month >= 1 and month <= 12 and day >= 1 and day <= std.time.epoch.getDaysInMonth(year, @fromBackingInt(@intCast(month)));
 }
 
 // ---- Jobs, on the chart thread -------------------------------------------------
