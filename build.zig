@@ -600,6 +600,7 @@ pub fn build(b: *std.Build) void {
         "src/shell/coastline.zig",
         "src/shell/bake.zig",
         "src/shell/frame.zig",
+        "src/shell/extent.zig",
         "src/settings.zig",
         "src/chartsets.zig",
         "src/plugins.zig",

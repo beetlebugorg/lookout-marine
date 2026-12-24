@@ -152,7 +152,7 @@ proc chart::State {} {
                 variable closer 1
                 variable late
                 after cancel $late
-                ::lookout::chart fit -ease 0
+                ::lookout::chart fit -detail 1 -ease 0
                 # The chart does its work in order, so this answer comes after
                 # the fit. A slow device can take many seconds for its first one.
                 variable fits

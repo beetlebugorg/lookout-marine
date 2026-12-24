@@ -58,6 +58,7 @@ pub const chartsets = @import("chartsets.zig");
 pub const noaa = @import("noaa.zig");
 pub const bakejob = @import("bakejob.zig");
 pub const bake_rules = @import("shell/bake.zig");
+const extent = @import("shell/extent.zig"); // the box around all charts
 const frame_rules = @import("shell/frame.zig"); // when the next frame is
 const Glide = @import("shell/glide.zig").Glide; // the way to a new view
 const palette = @import("shell/palette.zig"); // the colours the core adds
@@ -2294,19 +2295,37 @@ pub const Lookout = struct {
             }
         }
         if (!has_bounds) return .{ .lon = 0, .lat = 0, .zoom = 2 };
-        const wl = camera.lonLatToWorld(west, north);
-        const wr = camera.lonLatToWorld(east, south);
+        return self.frameBox(.{ .west = west, .south = south, .east = east, .north = north }, min_zoom, max_zoom);
+    }
+
+    /// All open charts in one view, for "Show all". `fitChart` goes to the chart
+    /// with the most detail, which is right for a first start and wrong for this.
+    pub fn fitAll(self: *Lookout) View {
+        var boxes: std.ArrayList(extent.Box) = .empty;
+        defer boxes.deinit(self.alloc);
+        for (self.charts.items) |ch| {
+            var info: cc.tile57_info = undefined;
+            cc.tile57_chart_get_info(ch, &info);
+            if (!info.has_bounds) continue;
+            boxes.append(self.alloc, .{ .west = info.west, .south = info.south, .east = info.east, .north = info.north }) catch return self.fitChart();
+        }
+        const box = extent.around(boxes.items) orelse return self.fitChart();
+        return self.frameBox(box, 0, 22);
+    }
+
+    fn frameBox(self: *Lookout, box: extent.Box, min_zoom: u8, max_zoom: u8) View {
         const lw, const lh = self.logicalSize();
         const vw: f64 = lw;
         const vh: f64 = lh;
+        const high = @abs(camera.lonLatToWorld(0, box.south).y - camera.lonLatToWorld(0, box.north).y);
         // Fitted in the RENDERER's convention (a 512 px world tile), because
         // the bounds it is clamped against are tile levels. The result crosses
         // back to the ABI's convention on the way out, once.
-        const zx = std.math.log2(vw / (512.0 * @max(@abs(wr.x - wl.x), 1e-12)));
-        const zy = std.math.log2(vh / (512.0 * @max(@abs(wr.y - wl.y), 1e-12)));
+        const zx = std.math.log2(vw / (512.0 * @max((box.east - box.west) / 360, 1e-12)));
+        const zy = std.math.log2(vh / (512.0 * @max(high, 1e-12)));
         var z = @min(zx, zy) - 0.15;
         z = std.math.clamp(z, @as(f64, @floatFromInt(min_zoom)), @as(f64, @floatFromInt(max_zoom)) + 1.0);
-        return .{ .lon = (west + east) * 0.5, .lat = (south + north) * 0.5, .zoom = cthost.fromCt(z) };
+        return .{ .lon = extent.wrap((box.west + box.east) * 0.5), .lat = (box.south + box.north) * 0.5, .zoom = cthost.fromCt(z) };
     }
 
     /// Move the camera. Pan/zoom/rotate never re-tessellate; a big jump to new

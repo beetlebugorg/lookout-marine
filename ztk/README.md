@@ -103,7 +103,7 @@ The core draws each frame out of sight, on the chart thread, and `src/surface.zi
 | `pan DX DY`, `fling VX VY` | A | `lookout_pan_logical` `lookout_fling_start` |
 | `zoom STEPS ?-at {X Y}? ?-ease BOOL?` | A | `lookout_zoom_at_logical` `lookout_zoom_about_logical` |
 | `rotate X0 Y0 X1 Y1`, `northup` | A | `lookout_rotate_drag_logical` `lookout_reset_rotation` |
-| `go LON LAT ?-zoom Z? ?-scale N? ?-rotation D? ?-ease BOOL?`, `fit ?-ease BOOL?` | A | `lookout_set_view` `lookout_zoom_delta_for_scale` `lookout_fit_chart` |
+| `go LON LAT ?-zoom Z? ?-scale N? ?-rotation D? ?-ease BOOL?`, `fit ?-detail BOOL? ?-ease BOOL?`, which shows all open charts, or with `-detail` the one with the most detail | A | `lookout_set_view` `lookout_zoom_delta_for_scale` `lookout_fit_all` `lookout_fit_chart` |
 | `glide SECONDS`: `go`, `fit`, `northup`, and turning `follow` or `courseup` on glide to the new view in this time. With 0 nothing eases, a zoom too | A | `lookout_glide_from` |
 | `place X Y` gives `lon lat` | Q | `lookout_screen_to_geo` |
 | `pin NAME LON LAT`, `unpin NAME`, `pins` gives `NAME {X Y} ...` | A, S | `lookout_geo_to_screen` |
