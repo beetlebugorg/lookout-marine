@@ -51,9 +51,12 @@ proc ready::prepare {path} {
 }
 
 # The core reads the sets first. Until then there is only the map of the world.
+# With no last place the core begins in the Arctic, which looks like a fault. This
+# is the Atlantic, with the coasts of America and Europe.
 proc ready::open {} {
     variable opening 1
     ::lookout::chart open {}
+    if {![::lookout::chart remembered] && [::lookout::library list] eq ""} { set ::chart::place {-72 36 3 0} }
     Read
 }
 
