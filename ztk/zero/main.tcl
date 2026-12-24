@@ -286,26 +286,45 @@ proc start::show {} {
     pack configure .start.look -pady {20 24}
     screen::layout
 }
-# A position as "38.9717, -76.4617" or "38 58.3 N 76 27.7 W", and a scale as
-# "25,000", "1:25000", or "25k".
+# A position is "38.9717, -76.4617", or "38 58.3 N 76 27.7 W" with its two letters,
+# also with seconds and with the signs of a copied one. A scale is "25,000",
+# "1:25000", or "25k". A text that can mean two places means none: the answer is
+# empty, as from the core, and the panel says what it takes.
 proc ::lookout::parse {kind text} {
     set text [string toupper [string trim $text]]
     if {$kind eq "scale"} {
-        if {![regexp {^(?:1\s*:\s*)?([0-9][0-9, .]*)(K?)$} $text - n k]} { error "not a scale" }
-        set n [string map {, {} { } {}} $n]
-        if {![string is double -strict $n] || $n <= 0} { error "not a scale" }
-        return [expr {$n * ($k eq "K" ? 1000.0 : 1.0)}]
+        if {![regexp {^(?:1\s*:\s*)?([0-9]+|[0-9]{1,3}(?:[, ][0-9]{3})+|[0-9]+\.[0-9]+(?=\s*K))\s*(K?)$} $text - n k]} return
+        # scan, as Tcl reads 010 as eight
+        set n [expr {[scan [string map {, {} { } {}} $n] %f] * ($k eq "K" ? 1000 : 1)}]
+        return [expr {$n > 0 ? $n : ""}]
     }
-    set got {}
-    foreach {- sign d m s half} [regexp -all -inline {([-+]?)([0-9]+(?:\.[0-9]+)?)(?:[^0-9NSEW,+-]+([0-9]+(?:\.[0-9]+)?))?(?:[^0-9NSEW,+-]+([0-9]+(?:\.[0-9]+)?))?[^0-9NSEW,+-]*([NSEW]?)} $text] {
-        set v [expr {$d + ($m eq "" ? 0 : $m) / 60.0 + ($s eq "" ? 0 : $s) / 3600.0}]
-        lappend got [expr {$sign eq "-" || $half in {S W} ? -$v : $v}] $half
+    set text [string map {\u2212 - \u00b0 " " \u00ba " " ' " " \u2019 " " \u2032 " " \" " " \u201d " " \u2033 " "} $text]
+    set n {([0-9]+(?:\.[0-9]+)?)}
+    if {[regexp "^(\[-+]?$n)(?:\\s*,\\s*|\\s+(?=\[-+]))(\[-+]?$n)\$" $text - lat - lon]} {
+        set lat [scan $lat %f]
+        set lon [scan $lon %f]
+    } else {
+        # 38-58.3N is a way to write it too.
+        regsub -all {([0-9])-(?=[0-9])} $text {\1 } text
+        set half "$n\(?:\\s+$n)?(?:\\s+$n)?"
+        if {[regexp "^$half\\s*(\[NS])\[\\s,;/]*$half\\s*(\[EW])\$" $text - a b c h d e f k]} {
+        } elseif {![regexp "^(\[NS])\\s*$half\[\\s,;/]*(\[EW])\\s*$half\$" $text - h a b c k d e f]} return
+        set lat [Degrees $a $b $c]
+        set lon [Degrees $d $e $f]
+        if {$lat eq "" || $lon eq ""} return
+        if {$h eq "S"} { set lat [expr {-$lat}] }
+        if {$k eq "W"} { set lon [expr {-$lon}] }
     }
-    if {[llength $got] != 4} { error "not a position" }
-    lassign $got lat h1 lon h2
-    if {$h1 in {E W} || $h2 in {N S} || ($h1 eq "") != ($h2 eq "")} { error "not a position" }
-    if {abs($lat) > 85 || abs($lon) > 180} { error "not a position" }
+    if {abs($lat) > 85 || abs($lon) > 180} return
     return [list $lon $lat]
+}
+# Degrees, minutes, and seconds as one number: only the last one has a fraction,
+# and minutes and seconds are less than 60. Empty for all else.
+proc ::lookout::Degrees {d m s} {
+    if {($m ne "" && [string first . $d] >= 0) || ($s ne "" && [string first . $m] >= 0)} return
+    foreach v {m s} { set $v [expr {[set $v] eq "" ? 0.0 : [scan [set $v] %f]}] }
+    if {$m >= 60 || $s >= 60} return
+    return [expr {[scan $d %f] + $m / 60 + $s / 3600}]
 }
 
 namespace eval board {
@@ -323,17 +342,23 @@ proc board::open {} {
         pack $w.text -padx 12 -pady 6
     }
     app::on .truth <<LookoutView>> board::look
+    bind .scale <Configure> {+after idle {catch board::look}}
     look
 }
 proc board::look {} {
-    place .truth -x 16 -rely 1 -y -76 -anchor sw
-    if {[cards::covered]} { place forget .nochart } else { place .nochart -relx .5 -rely .42 -anchor center }
+    # Above the scale, which grows when the chart is larger than its survey
+    set top [expr {[winfo exists .scale] && [winfo ismapped .scale] ? [winfo y .scale] - 12 : [winfo height .] - 76}]
+    place .truth -x 16 -y $top -anchor sw
+    if {[cards::covered]} { place forget .nochart } else { place .nochart -relx .5 -rely .5 -y -60 -anchor center }
 }
 
 cards::open $home/charts -76.4767 38.9763 13.4
 window::size
 screen::open
 board::open
+# The compass turns the chart, and this build cannot.
+rename screen::Place screen::PlaceAll
+proc screen::Place {} { PlaceAll; place forget .compass }
 start::show
 . configure -menu {}
 if {[info exists ::env(ZERO_SHOT)]} {source $::env(ZERO_SHOT)}
