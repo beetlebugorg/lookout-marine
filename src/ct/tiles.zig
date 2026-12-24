@@ -151,16 +151,22 @@ pub const Tiles = struct {
         self.provider.deinit();
     }
 
-    /// Point the workers at a different composition. The old one may still be
-    /// in a worker's hands, so the caller closes it only after this returns
-    /// and the workers have drained (see drain).
+    /// Point the workers at a different composition. A worker reads it under
+    /// the engine lock, so the caller holds that lock from here to the close of
+    /// the old one.
     pub fn setCompose(self: *Tiles, c: ?*cc.tile57_compose) void {
         self.mu.lock();
         defer self.mu.unlock();
         self.compose = c;
-        // Whatever is queued was asked of the old composition. Those tiles
-        // are still wanted — charttable will ask again — but answering them
-        // from the new one is right, so the queue stands.
+    }
+
+    /// Drop each ask and each answer. One that a worker has in its hands comes
+    /// to nothing. Charttable asks again for the tiles that it still wants.
+    pub fn forget(self: *Tiles) void {
+        self.mu.lock();
+        self.queue.clearRetainingCapacity();
+        self.mu.unlock();
+        self.provider.reset();
     }
 
     /// Take charttable's outstanding asks and hand them to the workers. Call
@@ -249,14 +255,6 @@ pub const Tiles = struct {
             self.in_flight -= 1;
             self.mu.unlock();
         }
-        self.mu.lock();
-        const compose = self.compose;
-        self.mu.unlock();
-        if (compose == null) {
-            self.provider.respond(job.id, "", .failed);
-            return;
-        }
-
         var bytes: [*c]u8 = null;
         var len: usize = 0;
         var owned: bool = false;
@@ -266,6 +264,15 @@ pub const Tiles = struct {
         // after another, which is what a zoom waited on.
         const t0 = clock.ticksUs();
         self.engine_mu.lockShared();
+        // Under the lock, as the close of a composition is.
+        self.mu.lock();
+        const compose = self.compose;
+        self.mu.unlock();
+        if (compose == null) {
+            self.engine_mu.unlockShared();
+            self.provider.respond(job.id, "", .failed);
+            return;
+        }
         const t1 = clock.ticksUs();
         const st = cc.tile57_compose_tile(compose, job.z, job.x, job.y, &bytes, &len, &owned, &err);
         const t2 = clock.ticksUs();
@@ -310,6 +317,29 @@ test "tiles: an ask with no composition is answered, not dropped" {
     const job = t.take() orelse return error.NothingQueued;
     t.serve(job);
     try std.testing.expect(src.fetch(src.ptr, arena.allocator(), id) == .failed);
+}
+
+test "tiles: a new composition forgets each ask, and the next one is new" {
+    var engine_mu: RwLock = .{};
+    var t = Tiles.init(std.testing.allocator, &engine_mu);
+    defer t.deinit();
+
+    const src = t.provider.source();
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const held = ct.coord.TileId{ .z = 5, .x = 9, .y = 12 };
+    const queued = ct.coord.TileId{ .z = 5, .x = 9, .y = 13 };
+    try std.testing.expect(src.fetch(src.ptr, arena.allocator(), held) == .not_ready);
+    _ = t.enqueueAsks();
+    const job = t.take() orelse return error.NothingQueued;
+    try std.testing.expect(src.fetch(src.ptr, arena.allocator(), queued) == .not_ready);
+    _ = t.enqueueAsks();
+
+    t.forget();
+    try std.testing.expectEqual(@as(usize, 0), t.queue.items.len);
+    t.serve(job); // the answer of before, late
+    try std.testing.expect(src.fetch(src.ptr, arena.allocator(), held) == .not_ready);
+    try std.testing.expectEqual(@as(usize, 1), t.enqueueAsks());
 }
 
 test "tiles: pump moves every ask onto the queue" {
