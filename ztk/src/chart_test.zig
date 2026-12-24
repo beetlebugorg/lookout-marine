@@ -110,8 +110,11 @@ const Sets = struct {
         of(s).set.scanned = 0;
         return @intFromBool(of(s).here);
     }
-    fn remove(s: *c.Sets, _: [*:0]const u8) callconv(.c) c_int {
-        of(s).here = false;
+    fn remove(s: *c.Sets, path: [*:0]const u8) callconv(.c) c_int {
+        const x = of(s);
+        // The chart thread can have added another set by now, and that one stays.
+        if (!x.here or !std.mem.eql(u8, std.mem.span(path), std.mem.span(x.set.path.?))) return 0;
+        x.here = false;
         return 1;
     }
     fn turn(s: *c.Sets, _: [*:0]const u8, on: c_int) callconv(.c) c_int {
