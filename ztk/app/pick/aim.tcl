@@ -3,7 +3,8 @@
 # the report. So no finger covers the thing, and the target is always large.
 #
 #   aim::look AT X Y   the cross is at the place AT, {lon lat}, which is the point
-#                      X Y of the chart. With no AT there is no cross
+#                      X Y of the chart. With no AT there is no cross, and with
+#                      "pause" the words stay and ask nothing until the next AT
 #   aim::goes AT X Y   the chart glides until AT is under the cross. It is at the
 #                      point X Y now, and the line names it at once
 #   aim::open          opens the report of what the line names
@@ -79,6 +80,13 @@ proc aim::look {to {x ""} {y ""}} {
     variable speed
     variable asking
     variable now
+    if {$to eq "pause"} {
+        incr turn
+        after cancel $next
+        variable new ""
+        set asking 0
+        return
+    }
     if {$to eq ""} {
         incr turn
         after cancel $next

@@ -98,13 +98,15 @@ namespace eval motion {
     variable going {}
     # The parts that came in, W to its form
     variable came {}
-    # W to the part that it grows out of
+    # W to the size {WIDTH HEIGHT} of the part that it grows out of
     variable starts {}
     variable there {}
     variable still 0
     # The press on a handle: its y, the place of the sheet, and the time and the y
     # of a moment before, for the speed
     variable grip {}
+    # 1 for a card that a finger pushed away: it goes on with no soft start
+    variable thrown 0
     variable pulled 0
     variable back ""
 }
@@ -115,6 +117,7 @@ proc motion::begin {} {
     variable cards {}
     variable came {}
     variable starts {}
+    variable thrown 0
     variable plain {}
     variable slow 0
     variable there {}
@@ -269,7 +272,8 @@ proc motion::Away {w form} {
 
 proc motion::in {w form {from ""}} {
     variable starts
-    if {$from eq ""} { dict unset starts $w } else { dict set starts $w $from }
+    # Its size now, as the part goes when W is there.
+    if {$from eq ""} { dict unset starts $w } elseif {[size $from] ne ""} { dict set starts $w [size $from] }
     ztk::class $w [expr {$form eq "line" ? "add" : "remove"}] m-under
     variable came
     variable way
@@ -357,6 +361,7 @@ proc motion::end {w} {
     variable cards
     dict unset came $w
     dict unset cards $w
+    variable thrown 0
     if {![dict exists $going $w]} return
     set script [dict get $going $w]
     dict unset going $w
@@ -391,7 +396,8 @@ proc motion::Slid {dx dy status {at ""}} {
 # Only its edges move, so its corners stay round and nothing in it is scaled or
 # fades. The row that takes the free height is as high as at the end from the
 # first picture on, so no picture lays the rows out again: they come into view as
-# behind a curtain.
+# behind a curtain. In the form "line" the lower row moves with the edge: the buttons
+# are at the foot of the card in each picture, and only the free row gets higher.
 
 # W has its place for the end now. A new one in the middle of the way is the new end.
 proc motion::Rise {w new} {
@@ -442,6 +448,7 @@ proc motion::Step {w id} {
     variable cards
     variable rise
     variable shrink
+    variable came
     if {![winfo exists $w] || [winfo id $w] ne $id || ![dict exists $cards $w]} return
     dict with cards $w {}
     dict set cards $w since [expr {$since + [Slow $seen [expr {$to > 0 ? $rise : $shrink}]]}]
@@ -452,6 +459,7 @@ proc motion::Step {w id} {
     Thaw $w
     place $w {*}[dict get $cards $w place]
     dict unset cards $w
+    if {[dict get $came $w] eq "line"} pick::Scroll
 }
 
 # The part of the way, from 0 to 1, with a soft end, and a soft start for the way
@@ -463,7 +471,8 @@ proc motion::Part {w} {
     dict with cards $w {}
     set t [expr {min(1.0, ([Now] - $since) / double($to > 0 ? $rise : $shrink))}]
     if {$t == 1} { return $to }
-    set e [expr {$to > 0 ? 1 - (1 - $t) ** 3 : $t < .5 ? 2 * $t * $t : 1 - 2 * (1 - $t) ** 2}]
+    variable thrown
+    set e [expr {$to > 0 || $thrown ? 1 - (1 - $t) ** 3 : $t < .5 ? 2 * $t * $t : 1 - 2 * (1 - $t) ** 2}]
     expr {$from + ($to - $from) * $e}
 }
 
@@ -478,12 +487,12 @@ proc motion::Edge {w} {
     set at [dict get $cards $w place]
     if {[dict get $came $w] eq "line"} {
         # The corner at the left stays, and the other one goes.
-        set first [size [dict getdef $starts $w ""]]
-        if {$first eq ""} { set first {120 40} }
+        set first [dict getdef $starts $w {120 40}]
         set p [Part $w]
         lassign [lmap a $first b [list [dict get $at -width] [dict get $at -height]] { expr {max(1, round($a + ($b - $a) * $p))} }] wide high
         place $w -width $wide -height $high
         pick::arrow $p
+        screen::Carry $wide $high
         dict set cards $w last [place info $w]
         return
     }
@@ -503,6 +512,11 @@ proc motion::Edge {w} {
 # The row of W that takes the free height keeps the height of the end.
 proc motion::Freeze {w} {
     variable cards
+    variable came
+    if {[dict getdef $came $w ""] eq "line"} {
+        grid columnconfigure $w 0 -weight 0 -minsize [expr {[dict get $cards $w place -width] - 2}]
+        return
+    }
     set row ""
     lassign [grid size $w] columns rows
     set free [dict get $cards $w place -height]
@@ -511,13 +525,11 @@ proc motion::Freeze {w} {
         set high 0
         foreach c [grid slaves $w -row $i] {
             set pad [dict get [grid info $c] -pady]
-            set high [expr {max($high, [grid rowconfigure $w $i -minsize], [winfo reqheight $c] + [lindex $pad 0] + [lindex $pad end])}]
+            set high [expr {max($high, [winfo reqheight $c] + [lindex $pad 0] + [lindex $pad end])}]
         }
         incr free -$high
     }
     dict set cards $w row $row
-    variable came
-    if {[dict getdef $came $w ""] eq "line"} { grid columnconfigure $w 0 -weight 0 -minsize [expr {[dict get $cards $w place -width] - 2}] }
     if {$row ne ""} { grid rowconfigure $w $row -weight 0 -minsize [expr {max(1, $free - 2)}] }
 }
 
@@ -541,6 +553,7 @@ proc motion::pull {handles w command {stretch ""}} {
 
 proc motion::Grip {w y} {
     variable grip {}
+    variable thrown 0
     variable came
     variable back
     if {![here $w] || ![dict exists $came $w] || [dict get $came $w] ni {sheet line}} return
@@ -560,7 +573,9 @@ proc motion::Pull {w y {stretch ""}} {
     set now [Now]
     if {$now - $t > 80} { set grip [list $y0 $top $now $y] }
     if {[dict get $came $w] eq "line"} {
-        place $w -height [expr {max(40, min([{*}$stretch most], $top + $y - $y0))}]
+        set high [expr {max(40, min([{*}$stretch most], $top + $y - $y0))}]
+        place $w -height $high
+        screen::Carry [winfo width $w] $high
         return
     }
     place $w -y [expr {$top + max(0, $y - $y0)}]
@@ -581,9 +596,16 @@ proc motion::Let {w y command {stretch ""} {closes 0}} {
         if {abs($way) < 6} { if {$closes} { {*}$command } else { screen::layout }; return }
         set up [expr {$way < -$part * $top || ($way < -16 && $fast < -$speed)}]
         set tall [{*}$stretch tall]
-        if {$up && !$tall} { {*}$command; return }
+        if {$up && !$tall} {
+            variable thrown 1
+            {*}$command
+            return
+        }
         set to [{*}$stretch [expr {$up ? 0 : $way > 24 || $tall}]]
-        Stretch $w [winfo height $w] $to [Now]
+        # It goes on with the speed of the finger, and gets slower to its end.
+        variable out
+        set left [expr {$to - [winfo height $w]}]
+        Stretch $w [winfo height $w] $to [Now] [expr {$fast * $left > 0 ? min(420, max(140, 3000 * $left / $fast)) : $out}]
         return
     }
     if {$way > $part * [winfo height $w] || ($way > 16 && $fast > $speed)} { {*}$command; return }
@@ -602,14 +624,15 @@ proc motion::Back {w top way since} {
 }
 
 # The lower edge goes to its place after a pull.
-proc motion::Stretch {w from to since} {
+proc motion::Stretch {w from to since long} {
     variable back
-    variable out
     if {![here $w]} return
-    set left [expr {[less] ? 0 : max(0, 1 - ([Now] - $since) / double($out))}]
-    place $w -height [expr {round($to + ($from - $to) * $left ** 3)}]
+    set left [expr {[less] ? 0 : max(0, 1 - ([Now] - $since) / double($long))}]
+    set high [expr {round($to + ($from - $to) * $left ** 3)}]
+    place $w -height $high
+    screen::Carry [winfo width $w] $high
     if {$left == 0} { set back ""; screen::layout; return }
-    set back [after 12 [list motion::Stretch $w $from $to $since]]
+    set back [after 12 [list motion::Stretch $w $from $to $since $long]]
 }
 
 # A finger moves the sheet now, or it is on its way back: the screen lets it be. A

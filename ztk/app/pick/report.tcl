@@ -30,6 +30,8 @@ namespace eval pick {
     # 1 while the line at the top opens it, and 1 when the line opened this one
     variable coming 0
     variable line 0
+    # 1 while the report of the line goes back into it
+    variable homing 0
     # 1 for the form that grows out of the line, 1 when it has more than the upper
     # half, its two heights, and the width of the card
     variable top 0
@@ -275,13 +277,17 @@ proc pick::Make {} {
 }
 
 # The bar is there only when the rows do not fit.
+proc pick::Scroll {} { variable card; if {[winfo exists $card.rows]} { Scrolled $card.bar {*}[$card.rows yview] } }
+
 proc pick::Scrolled {bar first last} {
     # The text tells it one more time when the report goes.
     if {![winfo exists $bar]} return
+    variable top
+    # While the card grows, a bar would come and go.
+    if {$top && [motion::grows [winfo parent $bar]]} { place forget $bar; return }
     $bar set $first $last
     set card [winfo parent $bar]
     if {$last >= 1} { place forget $card.rows.fade } elseif {[winfo manager $card.rows.fade] eq ""} { place $card.rows.fade -in $card.rows -x 0 -rely 1 -anchor sw -relwidth 1 }
-    variable top
     if {$top} {
         # It lies in the margin, so no line of the text gets another end.
         grid forget $bar
@@ -302,6 +308,8 @@ proc pick::Fill {} {
     variable fold
     set thing [lindex $things $index]
     set known [dict merge {title "" subtitle "" rows {} notes {} empty "" footnote "" source {}} $thing]
+    # The title says the name already.
+    dict set known rows [lmap r [dict get $known rows] { if {[dict get $r label] eq "Name" && [dict get $r value] eq [dict get $known title]} continue; set r }]
     Title $known
     $card.sub configure -text [dict get $known subtitle]
     if {[dict get $known subtitle] eq ""} { grid remove $card.sub } else { grid $card.sub }
@@ -562,11 +570,31 @@ proc pick::close {} {
     variable turn
     variable symbol ""
     variable next
+    variable top
+    variable homing [expr {$top && [aim::shows] && $::screen::rests}]
     incr turn
     after cancel $next
-    if {![shown]} return
-    motion::out $card
+    if {![shown]} { set homing 0; return }
+    motion::out $card [expr {$top ? "pick::Gone" : ""}]
+    if {![motion::grows $card]} {
+        # Without the edges that move, the chart goes back by itself.
+        if {$top} screen::Uncarry
+        Unmark
+    }
+    screen::layout
+}
+
+# The report is the line again, and the cross takes the place of the ring.
+proc pick::Gone {} {
+    variable homing
+    variable place
+    Unmark
+    if {$homing} { set ::hud::back $place }
+    set homing 0
+    screen::layout
+}
+
+proc pick::Unmark {} {
     destroy .mark
     ::lookout::chart unpin report
-    screen::layout
 }

@@ -211,6 +211,85 @@ test motion.pull-2 {the screen lays out its parts, and the page stays with the f
     lappend out [expr {[winfo y .page] - $top}]
 } -cleanup { set ::motion::grip {}; rest } -result {50 0}
 
+# The square of the ring and that of the report, in each picture of SCRIPT for MS
+# milliseconds. The chart of the test does not move, so the pans count.
+proc touches {ms script} {
+    uplevel #0 $script
+    for {set t 0} {$t < $ms} {incr t 16} {
+        wait 12
+        if {![winfo exists .report]} continue
+        lassign $::place x y
+        foreach call [core::calls {chart pan *}] { set x [expr {$x + [lindex $call 2]}]; set y [expr {$y + [lindex $call 3]}] }
+        set l [winfo x .report]; set t0 [winfo y .report]
+        set r [expr {$l + [winfo width .report]}]; set b [expr {$t0 + [winfo height .report]}]
+        incr ::pictures
+        lappend ::highs [winfo height .report]
+        if {$x + 28 > $l && $x - 28 < $r && $y + 28 > $t0 && $y - 28 < $b} { lappend ::hits "[winfo height .report]: $x $y" }
+    }
+}
+
+test motion.report-2 {the report never lies on the place that it tells about, in no picture of its way, with a pull, and on the way back} -body {
+    set out {}
+    foreach size {390x720 800x480 1024x600 844x390} {
+        foreach rows {1 20} {
+            moving phone follow off objects [list [dict create title "Buoy 5" subtitle Light rows [lrepeat $rows {label Shape value pillar depth 0 file ""}] notes {} empty "" footnote ""]]
+            set ::motion::way grow
+            wm geometry . $size
+            drive::Settle
+            event generate .chart <<ChartMoved>> -data touch
+            wait 400
+            set ::place [hud::Middle]
+            set ::hits {}; set ::highs {}; set ::pictures 0
+            touches 420 aim::open
+            set grown $::highs
+            touches 60 { motion::Grip .report 100; motion::Pull .report 180 pick::stretch }
+            touches 60 { motion::Pull .report 400 pick::stretch }
+            touches 450 { motion::Let .report 400 pick::close pick::stretch }
+            touches 300 pick::close
+            set moved 0
+            foreach call [core::calls {chart pan *}] { incr moved [lindex $call 3] }
+            # It only gets larger on its way, and the chart is back at the end.
+            lappend out $::hits [expr {$grown eq [lsort -integer $grown]}] [expr {$::pictures > 30}] $moved [winfo exists .report]
+        }
+    }
+    set out
+} -cleanup { rest; set ::motion::way soft } -result [concat {*}[lrepeat 8 {{} 1 1 0 0}]]
+
+test motion.report-4 {the ring stays until the report is the line again, and the line and the numbers of the cross never change} -body {
+    moving phone follow off objects [list [dict create title "Buoy 5" class BOYLAT subtitle Light rows [lrepeat 20 {label Shape value pillar depth 0 file ""}] notes {} empty "" footnote ""]]
+    set ::motion::way grow
+    wm geometry . 390x720
+    drive::Settle
+    event generate .chart <<ChartMoved>> -data touch
+    wait 500
+    set was [list [.what.name cget -text] $::hud::where]
+    aim::open
+    wait 500
+    set out {}
+    pick::close
+    for {set n 0} {$n < 40} {incr n} {
+        wait 12
+        set card [winfo exists .report]
+        lappend out "$card [winfo exists .mark] $::hud::shown [expr {[winfo manager .what] ne ""}] [expr {[list [.what.name cget -text] $::hud::where] eq $was}]"
+    }
+    set runs {}
+    foreach x $out { if {$x ne [lindex $runs end]} { lappend runs $x } }
+    set runs
+} -cleanup { rest; set ::motion::way soft } -result {{1 1 0 0 1} {0 0 1 1 1}}
+
+test motion.report-3 {a chart that a person moved does not go back with the report} -body {
+    moving phone follow off objects [list [dict create title "Buoy 5" subtitle Light rows {} notes {} empty "" footnote ""]]
+    set ::motion::way grow
+    pick::ask 200 60
+    wait 500
+    set out [expr {[llength [core::calls {chart pan *}]] > 0}]
+    event generate .chart <<ChartMoved>> -data touch
+    set n [llength [core::calls {chart pan *}]]
+    pick::close
+    wait 400
+    lappend out [expr {[llength [core::calls {chart pan *}]] - $n}]
+} -cleanup { rest; set ::motion::way soft } -result {1 0}
+
 test motion.report-1 {the report comes out of the line at the top, and a new one in the middle of its way out stays} -setup { moving phone objects {{title "Fl G 4s" subtitle Light rows {} notes {} empty "" footnote ""}} } -body {
     pick::ask 200 300
     update
