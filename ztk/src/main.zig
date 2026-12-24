@@ -142,6 +142,7 @@ fn start(init: std.process.Init) !void {
     for (rest, words) |t, *w| w.* = .{ .str = t };
     try ui.it.setVar("argv", try ztcl.value.newList(ui.it.alloc(), words));
     try ui.app.it.register("lookout::format", @import("areas/format.zig").run);
+    try ui.app.it.register("lookout::parse", @import("areas/format.zig").read);
     try ch.start();
     defer end();
 

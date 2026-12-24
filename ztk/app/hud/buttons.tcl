@@ -43,6 +43,12 @@ proc hud::North {} {
     if {[dict get [::lookout::boat position] state] eq "live"} { ::lookout::chart courseup 1 }
 }
 
+# Only north up, from the keys and the menu
+proc hud::north {} {
+    ::lookout::chart courseup 0
+    ::lookout::chart northup
+}
+
 proc hud::Turned {} {
     set d [expr {fmod([lindex [::lookout::chart view] 3], 360)}]
     expr {min(abs($d), 360 - abs($d)) > 0.05}

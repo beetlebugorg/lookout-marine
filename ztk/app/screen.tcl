@@ -60,19 +60,41 @@ proc screen::open {} {
     # mouse does not. A click has the menu.
     bind .chart <<ChartTap>> {+screen::Tap %x %y %d}
     bind .chart <<ChartMenu>> {+chart::menu %x %y}
-    bind . <Escape> pick::close
+    bind . <Escape> { pick::close; goto::close }
+    screen::Scale
     alarm::watch screen::layout
     ready::watch screen::layout
-    foreach {key steps} {plus 1 equal 1 KP_Add 1 minus -1 KP_Subtract -1} { bind . <Key-$key> [list ::lookout::chart zoom $steps] }
+    foreach {key steps} {plus 1 equal 1 KP_Add 1 minus -1 KP_Subtract -1} { bind . <Key-$key> [list screen::Key %W [list ::lookout::chart zoom $steps]] }
+    set key [expr {[tk windowingsystem] eq "aqua" ? "Command" : "Control"}]
+    bind . <$key-Key-0> { ::lookout::chart fit }
+    bind . <$key-Up> { hud::north }
+    bind . <$key-f> { goto::place }
     bind .chart <Configure> {+screen::layout}
     bind . <<Insets>> {+screen::layout}
-    bind . <FocusIn> {+if {[string match .source.* %W]} screen::layout}
+    bind . <FocusIn> {+if {[string match .source.* %W] || [string match .goto.* %W]} screen::layout}
     app::on . <<LookoutView>> screen::Follow
     app::on . <<LookoutChart>> chart::State
     app::on . <<LookoutView>> chart::Behind
     layout
     if {[::lookout::mariner get scheme] eq "night"} { scheme night }
     chart::State
+}
+
+# A key with no Ctrl belongs to the field that a person writes in.
+proc screen::Key {w command} {
+    if {[winfo class $w] ni {Entry TEntry Text}} { {*}$command }
+}
+
+# The scale is a button too: a press opens the field for another one.
+proc screen::Scale {} {
+    foreach w [list .scale {*}[winfo children .scale] {*}[winfo children .scale.bar]] {
+        bind $w <ButtonRelease-1> { goto::scale }
+        $w configure -cursor hand2
+    }
+    .scale configure -takefocus 1
+    bind .scale <Key-space> { goto::scale }
+    bind .scale <Key-Return> { goto::scale }
+    ztk::accessible .scale -role button -name "Change the scale"
 }
 
 proc screen::Tap {x y kind} {
@@ -169,12 +191,13 @@ proc screen::Layout {} {
         incr top [expr {$high + $gap}]
     }
     # The panel that a person opened lies on the others, below an alarm.
-    if {[winfo exists .source]} {
+    foreach panel {.source .goto} {
+        if {![winfo exists $panel]} continue
         set room [expr {min(400, $x1 - $x0)}]
-        foreach part {sub state} { .source.$part configure -wraplength [expr {$room - 40}] }
-        place .source -x $center -y $under -anchor n -width $room
-        Above $under $h
-        raise .source
+        foreach part {sub state} { if {[winfo exists $panel.$part]} { $panel.$part configure -wraplength [expr {$room - 40}] } }
+        place $panel -x $center -y $under -anchor n -width $room
+        Above $panel $under $h
+        raise $panel
         if {[winfo exists .alert]} { raise .alert }
     }
     set low [expr {$wide ? $y0 : $top}]
@@ -186,13 +209,13 @@ proc screen::Layout {} {
 
 # With the keyboard open, the panel with the fields goes up until the field with
 # the focus shows. Its place must be known before.
-proc screen::Above {y h} {
+proc screen::Above {panel y h} {
     set f [focus]
     set keys [dict get [insets] keyboard]
-    if {!$keys || ![string match .source.* $f]} return
+    if {!$keys || ![string match $panel.* $f]} return
     update idletasks
-    set low [expr {[winfo rooty $f] - [winfo rooty .source] + [winfo height $f] + 12}]
-    place .source -y [expr {min($y, $h - $keys - $low)}]
+    set low [expr {[winfo rooty $f] - [winfo rooty $panel] + [winfo height $f] + 12}]
+    place $panel -y [expr {min($y, $h - $keys - $low)}]
 }
 
 # The numbers and the buttons of the bar: one line, or two.

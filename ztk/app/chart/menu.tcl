@@ -15,6 +15,9 @@ proc chart::Open {x y status at args} {
     $m add command -label "What is here?" -command [list pick::ask $x $y]
     $m add separator
     $m add command -label "Copy $text" -command [list chart::CopyText $text]
+    $m add separator
+    $m add command -label "Go to…" -command goto::place
+    $m add command -label "Show all charts" -command { ::lookout::chart fit }
     tk_popup $m [expr {[winfo rootx $widget] + $x}] [expr {[winfo rooty $widget] + $y}]
 }
 

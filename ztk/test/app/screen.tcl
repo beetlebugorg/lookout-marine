@@ -8,7 +8,7 @@
 set root [file dirname [file dirname [file dirname [file normalize [info script]]]]]
 source [file join $root test/drive.tcl]
 source [file join $root test/core.tcl]
-foreach file {app icons chart/gestures chart/menu chart/files hud/cross hud/numbers hud/scale hud/buttons pick/report alarm/sound alarm/banner library/ready boat/source screen start} {
+foreach file {app icons chart/gestures chart/menu chart/files chart/goto hud/cross hud/numbers hud/scale hud/buttons pick/report alarm/sound alarm/banner library/ready boat/source screen start} {
     source [file join $root app/$file.tcl]
 }
 set f [open [file join $root app/theme.css]]
@@ -61,6 +61,13 @@ proc core::screen {} {
         {*}[lindex $args end] ok [expr {$verb eq "list" ? [core::plugins] : ""}]
     }
     does library {verb args} { if {$verb in {list charts progress}} { return [set ::core::[dict get {list sets charts charts progress progress} $verb]] } }
+    does parse {verb text} {
+        switch $verb\ $text {
+            {position 38 58.3 N 76 27.7 W} { return {-76.46167 38.97167} }
+            {scale 1:25k} { return 25000.0 }
+        }
+        return
+    }
     does format {verb args} {
         switch $verb {
             position { return [expr {"-short" in $args ? "38°58.21'N 076°27.98'W" : "38°58.212'N 076°27.978'W"}] }

@@ -233,6 +233,75 @@ test menu.open-1 {the right button gives the report and the position of the plac
     lappend out [drive::sees "Lighted Buoy 5"]
 } -cleanup { destroy .chart.menu } -result {{What is here?} {Copy 38°58.212'N 076°27.978'W} {38°58.212'N 076°27.978'W} 1}
 
+test chart.goto-1 {a position that a person types is in the middle, and the panel says what it means} -body {
+    screen_on phone
+    chart::menu 200 300
+    update
+    .chart.menu invoke "Go to…"
+    drive::fill Position "38 58.3 N 76 27.7 W"
+    set out [list [.goto.sub cget -text] [core::calls {chart go *}]]
+    drive::click Go
+    lappend out [core::calls {chart go *}] [winfo exists .goto]
+} -match glob -result {{38°58.212'N 076°27.978'W
+0.* nm from the boat, *°} {} {{chart go -76.46167 38.97167}} 0}
+
+test chart.goto-2 {a wrong text says so, and nothing moves} -body {
+    screen_on computer
+    goto::place
+    drive::fill Position "abc"
+    drive::key Return
+    set out [list [.goto.sub cget -text] [core::calls {chart go *}]]
+    drive::fill Position "38 58"
+    lappend out [string match "This is not*" [.goto.sub cget -text]]
+    drive::key Escape
+    lappend out [winfo exists .goto]
+} -result {{This is not a position. Such as 38 58.3 N 76 27.7 W, or 38.9717, -76.4617} {} 0 0}
+
+test chart.goto-3 {a minus in a field does not zoom the chart} -body {
+    screen_on computer
+    goto::place
+    drive::key minus
+    set out [llength [core::calls {chart zoom *}]]
+    goto::close
+    drive::key minus
+    lappend out [llength [core::calls {chart zoom *}]]
+} -result {0 1}
+
+test chart.scale-entry-1 {a press on the scale asks for another one} -body {
+    screen_on phone scale 50000.0
+    drive::click "Change the scale"
+    drive::fill Scale "1:25k"
+    set out [list [.goto.sub cget -text]]
+    drive::click Show
+    lappend out [core::calls {chart zoom *}] [winfo exists .goto]
+} -result {{1:25,000 Harbor} {{chart zoom 1.0}} 0}
+
+test chart.scale-entry-2 {a wrong scale says so, and the five known ones are one press} -body {
+    screen_on computer scale 24000.0
+    drive::click "Change the scale"
+    drive::fill Scale abc
+    drive::click Show
+    set out [list [.goto.sub cget -text] [core::calls {chart zoom *}]]
+    drive::click "Harbor, 1:12,000"
+    lappend out [core::calls {chart zoom *}]
+} -result {{This is not a scale. Such as 25,000 or 1:25k} {} {{chart zoom 1.0}}}
+
+test chart.fit-1 {a key and the menu show all charts} -body {
+    screen_on computer
+    drive::key 0 4
+    chart::menu 200 300
+    update
+    .chart.menu invoke "Show all charts"
+    drive::Settle
+    core::calls {chart fit}
+} -result {{chart fit} {chart fit}}
+
+test chart.north-up-1 {the key turns the chart to north and ends course up} -body {
+    screen_on computer courseup on
+    drive::key Up 4
+    concat [core::calls {chart courseup ?*}] [core::calls {chart northup}]
+} -result {{chart courseup 0} {chart northup}}
+
 test hud.night-1 {the panels and the chart go to night, and back} -body {
     screen_on computer
     set at [list [expr {[winfo width .bar] / 2}] 8]
