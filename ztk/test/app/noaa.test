@@ -78,13 +78,15 @@ test noaa.download-1 {the page and the chart show the work, and Stop ends it} -b
     set out [list [drive::sees "Download: 12 of 118, 41 MB of 96 MB"] [on d5]]
     drive::click Stop
     drive::click Close
-    lappend out [.ready.now cget -text]
+    lappend out [.what.name cget -text]
     set ::core::noaa {work running preparing 1 prepared 30 toprepare 118}
     core::tell Noaa
-    lappend out [.ready.now cget -text]
+    lappend out [.what.name cget -text]
+    .what.name invoke
+    drive::Settle
     drive::click Stop
-    lappend out [llength [core::calls {noaa stop}]] [core::calls {library stop}]
-} -result {1 1 {Download: 12 of 118, 41 MB of 96 MB} {Getting ready: 30 of 118. The wide charts come first.} 2 {}}
+    lappend out [page::at] [llength [core::calls {noaa stop}]] [core::calls {library stop}]
+} -result {1 1 {Getting charts, 42 %} {Preparing charts, 30 of 118} Charts 2 {}}
 
 test noaa.download-2 {the new charts open at the end} -body {
     screen_on phone charts /d/a.pmtiles noaa {work running}
@@ -92,7 +94,7 @@ test noaa.download-2 {the new charts open at the end} -body {
     set ::core::charts {/d/a.pmtiles /n/b.pmtiles}
     set ::core::noaa {work done}
     core::tell Noaa
-    list [winfo exists .ready] [core::calls {chart open *}]
+    list [winfo ismapped .what] [core::calls {chart open *}]
 } -result {0 {{chart open /n/b.pmtiles}}}
 
 test noaa.download-3 {the set can come after the end of the work} -body {
