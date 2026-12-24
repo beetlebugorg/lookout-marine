@@ -83,12 +83,22 @@ if {$start eq "first"} {
     check "both waters are chosen" {[dict get [water d5] chosen] && [dict get [water d7] chosen] && ![dict get [water d13] chosen]}
     check "the set leads to the page" {[noaa::here]}
     lookout::noaa check daily
+} elseif {$start in {daily never}} {
+    # noaa.sh made the last look two days old, so a daily one is due.
+    #: test noaa.updates-3 {with never, the app asks nobody at its start, also when the last look is old}
+    check "$start: it is the choice of the file" {[S check] eq $start}
+    check "$start: the charts are there" {[until {[on_chart] ne ""}]}
+    if {$start eq "daily"} {
+        check "daily: it looks for new editions" {[until {[asked] eq "ENCProdCat.xml"}] && [until {[clock seconds] - [S checked] < 1000}]}
+    } else {
+        until 0 5000
+        check "never: it asks nothing" {[asked] eq "" && [clock seconds] - [S checked] > 100000}
+    }
 } else {
     check "the next start has the charts" {[until {[on_chart] eq {US3CU1EF US4TE3W0 US4TE9X9}}]}
-    forget
     lookout::noaa check never
-    until 0 500
-    check "never: it asks nothing" {[asked] eq "" && [S check] eq "never"}
+    # The core opens the charts first, so on a busy machine this takes a second.
+    check "the choice never is there" {[until {[S check] eq "never"}]}
     turn new 1
     noaa::open
     lookout::noaa refresh

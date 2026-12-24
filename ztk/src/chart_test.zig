@@ -26,6 +26,7 @@ const Service = struct {
     ends: std.atomic.Value(u32) = .init(0),
     status: c_int = 0,
     check: c_int = 2,
+    dues: u32 = 0,
     closed: u32 = 0,
 
     /// Larger than a signed number of 64 bits.
@@ -133,7 +134,8 @@ const Service = struct {
     fn setCheck(n: *c.Noaa, cadence: c_int) callconv(.c) void {
         of(n).check = cadence;
     }
-    fn due(_: *c.Noaa) callconv(.c) c_int {
+    fn due(n: *c.Noaa) callconv(.c) c_int {
+        of(n).dues += 1;
         return 0;
     }
     fn stop(n: *c.Noaa) callconv(.c) void {
@@ -1807,6 +1809,54 @@ test "the settings of the file are there at the start, and a broken one is that 
     try r.until("lookout::chart state", "open");
     try testing.expectEqual(12, r.core.mariner.safety_contour);
     try testing.expectEqual(0, r.core.mariner.scheme);
+}
+
+test "a choice that waits when the app closes is kept, and a move of the chart is not" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var root: [128:0]u8 = undefined;
+    var sets: Sets = .{};
+    Sets.working = &sets;
+    var x: Service = .{};
+    Service.working = &x;
+    defer Service.working = null;
+    var r: Rig = undefined;
+    r.library = .{ .root = try std.fmt.bufPrintSentinel(&root, ".zig-cache/tmp/{s}", .{tmp.sub_path}, 0), .store = @ptrCast(&sets), .settings = Core.broken };
+    try r.start();
+    // The chart thread is busy until the app closes, as with a large library.
+    const busy = struct {
+        var moved = false;
+        fn until(ch: *chart.Chart, _: void) void {
+            while (true) {
+                ch.lock.lockUncancelable(ch.io);
+                defer ch.lock.unlock(ch.io);
+                if (ch.quit) return;
+            }
+        }
+        fn move(_: *chart.Chart, _: void) void {
+            moved = true;
+        }
+    };
+    busy.moved = false;
+    try r.ch.act(busy.until, {});
+    // The thread takes all the jobs that wait at once, so the next ones wait
+    // for the end only when it has this one already.
+    while (true) {
+        r.ch.lock.lockUncancelable(r.ch.io);
+        defer r.ch.lock.unlock(r.ch.io);
+        if (r.ch.first == null) break;
+    }
+    const asked = x.dues;
+    {
+        defer r.deinit();
+        _ = try r.it.eval("lookout::mariner set safety-contour 7; lookout::library switch /p 0; lookout::noaa check never");
+        try r.ch.act(busy.move, {});
+    }
+    try testing.expectEqual(7, r.core.stored.?.safety_contour);
+    try testing.expectEqual(0, sets.set.on);
+    try testing.expectEqual(0, x.check);
+    try testing.expectEqual(asked, x.dues);
+    try testing.expect(!busy.moved);
 }
 
 test "a color of the chart, in the scheme of now and in another one" {

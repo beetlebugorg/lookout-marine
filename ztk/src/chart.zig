@@ -9,11 +9,14 @@
 //! **A job** is a function and a copy of its arguments:
 //!
 //!     try ch.act(goJob, .{ .lon = lon, .lat = lat });         an action
+//!     try ch.keep(apply, new);                                a choice to keep
 //!     try ch.ask(command, placeJob, .{ .x = x, .y = y });     a question
 //!
 //! The jobs run in order. Drags that wait are added up, so a slow frame never
 //! makes a queue of old moves. `copy` copies each text and each list in the
-//! arguments, so a job never reads memory of the interpreter.
+//! arguments, so a job never reads memory of the interpreter. A job that waits
+//! when the app closes is dropped, but not a choice: that one goes to the
+//! settings file first.
 //!
 //! **The frames.** `lookout_frame_next` says render, wait, or idle. With `idle`
 //! and no job the thread sleeps with no timer. The core ends that sleep when a
@@ -68,6 +71,8 @@ const Job = struct {
     next: ?*Job = null,
     arena: std.heap.ArenaAllocator,
     question: ?*answer.Question = null,
+    /// Done also when the app closes.
+    keep: bool = false,
     work: union(enum) {
         pan: [2]f64,
         call: struct {
@@ -122,6 +127,8 @@ pub const Chart = struct {
     mariner: c.Mariner = .{},
     /// A font for names in other scripts. The core borrows it.
     font: ?[]const u8 = null,
+    /// The app closes: a job only writes down its choice, and starts nothing.
+    closes: bool = false,
     /// The reason of `error.Fail`.
     message: []const u8 = "",
 
@@ -164,6 +171,16 @@ pub const Chart = struct {
 
     /// Does `f(ch, args)` on the chart thread.
     pub fn act(ch: *Chart, comptime f: anytype, args: anytype) Allocator.Error!void {
+        try ch.order(f, args, false);
+    }
+
+    /// As `act`, for a choice of the person that a next start must know. The
+    /// chart thread can be busy for a second, and the app can close in it.
+    pub fn keep(ch: *Chart, comptime f: anytype, args: anytype) Allocator.Error!void {
+        try ch.order(f, args, true);
+    }
+
+    fn order(ch: *Chart, comptime f: anytype, args: anytype, kept: bool) Allocator.Error!void {
         const Args = @TypeOf(args);
         const S = struct {
             fn call(x: *Chart, _: Allocator, p: *const anyopaque) Failure!Data {
@@ -171,7 +188,9 @@ pub const Chart = struct {
                 return .none;
             }
         };
-        ch.push(try ch.job(args, S.call));
+        const j = try ch.job(args, S.call);
+        j.keep = kept;
+        ch.push(j);
     }
 
     /// Does `f(ch, arena, args)` on the chart thread, and gives its result to
@@ -231,6 +250,10 @@ pub const Chart = struct {
         var next = jobs;
         while (next) |j| {
             next = j.next;
+            if (j.keep and ch.closes) {
+                ch.do(j);
+                continue;
+            }
             if (j.question) |q| ch.answers.fail(q, "the chart is closed");
             ch.freeJob(j);
         }
@@ -422,7 +445,9 @@ pub const Chart = struct {
         while (true) {
             const t = ch.take(until);
             if (t.quit) {
+                ch.closes = true;
                 ch.dropJobs(t.jobs);
+                ch.closes = false;
                 break;
             }
             var next = t.jobs;
