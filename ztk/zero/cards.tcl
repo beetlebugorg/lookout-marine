@@ -41,7 +41,7 @@ proc cards::open {folder lon lat zoom} {
 
 proc cards::World {lon lat} {
     set r [expr {$lat * acos(-1) / 180}]
-    list [expr {($lon + 180) / 360.0}] [expr {(1 - asinh(tan($r)) / acos(-1)) / 2}]
+    list [expr {($lon + 180) / 360.0}] [expr {(1 - log(tan($r) + sqrt(tan($r) * tan($r) + 1)) / acos(-1)) / 2}]
 }
 proc cards::Place {x y} {
     list [expr {$x * 360.0 - 180}] [expr {atan(sinh(acos(-1) * (1 - 2 * $y))) * 180 / acos(-1)}]
@@ -61,6 +61,23 @@ proc cards::Factor {} {
     expr {2.0 ** ($z - $level)}
 }
 proc cards::Size {} { variable level; expr {256.0 * (1 << $level)} }
+
+# The places that the chart keeps, NAME to {LON LAT}
+set ::cards::pinned {}
+
+# The point of the window of a place, and how far north it is on the chart
+proc cards::Point {lon lat} {
+    set w [winfo width .chart]
+    set h [winfo height .chart]
+    lassign [at 0 0] west north
+    lassign [at $w $h] east south
+    set top [North $north]
+    list [expr {($lon - $west) / ($east - $west) * $w}] [expr {($top - [North $lat]) / ($top - [North $south]) * $h}]
+}
+proc cards::North {lat} {
+    set t [expr {tan($lat * 0.0174532925)}]
+    expr {log($t + sqrt($t * $t + 1))}
+}
 
 # The place of a point of the window.
 proc cards::at {px py} {
@@ -306,7 +323,10 @@ proc cards::chart {verb args} {
         state { return open }
         follow - courseup { if {$args eq ""} { return off } }
         building - withdrawn - remembered { return 0 }
-        pins { return {} }
+        pin { dict set ::cards::pinned [lindex $args 0] [lrange $args 1 2] }
+        unpin { dict unset ::cards::pinned [lindex $args 0] }
+        pins { return [concat {*}[lmap {name place} $::cards::pinned { list $name [Point {*}$place] }]] }
+        water { {*}[lindex $args end] ok [ask::water {*}[lrange $args 0 2]] }
     }
     return
 }

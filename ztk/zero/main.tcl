@@ -8,8 +8,10 @@
 set home [file dirname [file normalize [info script]]]
 source $home/core.tcl
 source $home/cards.tcl
+source $home/ask.tcl
+source $home/splash.tcl
 
-foreach file {app net icons chart/gestures chart/menu chart/files chart/goto chart/font hud/cross hud/numbers hud/scale hud/picture hud/buttons hud/fix pick/report pick/hover alarm/sound alarm/banner library/ready page settings/chart library/charts noaa/coast noaa/waters online/links plugins boat/nearby boat/tables settings/advanced licenses about window commands menu screen start} { source [file join $home app $file.tcl] }
+foreach file {app motion net icons chart/gestures chart/ripple chart/menu chart/files chart/goto chart/font hud/cross hud/numbers hud/scale hud/picture hud/buttons hud/fix hud/work hud/what pick/report pick/aim pick/hover alarm/sound alarm/banner library/ready page settings/chart library/charts noaa/coast noaa/waters online/links plugins boat/nearby boat/tables settings/advanced licenses about window commands menu screen start} { source [file join $home app $file.tcl] }
 set f [open $home/app/theme.css]
 fconfigure $f -encoding utf-8
 ztk::style add [read $f]
@@ -231,6 +233,9 @@ set ::core::progress {state idle}
 core::does chart {verb args} { cards::chart $verb {*}$args }
 rename ::lookout::chart {}
 proc ::lookout::chart {verb args} { cards::chart $verb {*}$args }
+core::does pick {verb args} {
+    if {$verb eq "at"} { ask::at {*}[lrange $args 0 1] [lindex $args end] } else { {*}[lindex $args end] ok "" }
+}
 proc ::lookout::view {w} { cards::view $w }
 proc ::lookout::build {} { return "" }
 bind . <<LookoutMariner>> {+cards::scheme [::lookout::mariner get scheme] }
@@ -261,17 +266,13 @@ catch { ztk::keyboard configure -mode on }
 # This build knows only the chart. What it can not do is not offered, and what it
 # says about the water is what the tiles really have.
 rename screen::Bar screen::BarOfAll
-proc screen::Bar {free} {
-    BarOfAll $free
-    pack forget .bar.numbers .bar.line
+proc screen::Bar {free args} {
+    BarOfAll $free {*}$args
+    # No boat is connected, so only the place of the cross stands in the bar.
+    pack forget .bar.line
+    foreach n {speed course depth} { grid forget .bar.numbers.$n }
     foreach b {charts source settings} { if {[winfo exists .bar.buttons.$b]} { grid forget .bar.buttons.$b } }
     update idletasks
-}
-proc screen::Tap {x y kind} {
-    if {[winfo exists .page]} { page::close; return }
-    screen::note "This build cannot tell what is here. Look at the chart."
-    after cancel board::quiet
-    after 4000 board::quiet
 }
 proc chart::menu {x y} {}
 proc menu::More {} {
@@ -352,8 +353,10 @@ proc board::look {} {
     if {[cards::covered]} { place forget .nochart } else { place .nochart -relx .5 -rely .5 -y -60 -anchor center }
 }
 
+ask::open $home/ask
 cards::open $home/charts -76.4767 38.9763 13.4
 window::size
+splash::show
 screen::open
 board::open
 # The compass turns the chart, and this build cannot.
@@ -361,4 +364,6 @@ rename screen::Place screen::PlaceAll
 proc screen::Place {} { PlaceAll; place forget .compass }
 start::show
 . configure -menu {}
+raise .splash
+after 1300 {splash::done}
 if {[info exists ::env(ZERO_SHOT)]} {source $::env(ZERO_SHOT)}
