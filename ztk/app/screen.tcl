@@ -205,11 +205,14 @@ proc screen::Layout {} {
         # Before the first chart there is no scale, and no empty box for it.
         if {[.scale.number cget -text] ne ""} { place .scale -x $x0 -y $left -anchor sw } else { place forget .scale }
     }
-    # From the top: the alarms, the messages, and the work on a new chart. A
-    # narrow window has the compass below them. What finds no room there waits,
-    # and the alarm goes before all others.
+    # From the top: the alarms, the messages, and the work on a new chart. What
+    # finds no room there waits, and the alarm goes before all others. A narrow
+    # window has them below the menu and the compass, so a message moves no
+    # button from under a finger. An open page covers these two.
+    set covered [expr {!$wide && [winfo exists .page]}]
+    set first [expr {$wide || $covered ? $y0 : $y0 + $::hud::size + $gap}]
     set middle [expr {$x1 - $x0 - ($wide ? 2 * ($::hud::size + $gap) : 0)}]
-    set top [expr {$y0 + [alarm::place $center $y0 [expr {min(620, $middle)}] [expr {$h < 700 ? 1 : 2}]]}]
+    set top [expr {$first + [alarm::place $center $first [expr {min(620, $middle)}] [expr {$h < 700 ? 1 : 2}]]}]
     set limit $above
     if {!$wide || $h < 480} {
         foreach part {.zoom .scale .follow} {
@@ -218,7 +221,7 @@ proc screen::Layout {} {
             if {$y < $top} { place forget $part } else { set limit [expr {min($limit, $y)}] }
         }
     }
-    if {$top > $y0} { incr top $gap }
+    if {$top > $first} { incr top $gap }
     set under $top
     # An open page covers this one, and "Charts" shows the work itself.
     set ready [expr {[winfo exists .ready] && [page::at] ne ""}]
@@ -244,14 +247,13 @@ proc screen::Layout {} {
         raise $panel
         if {[winfo exists .alert]} { raise .alert }
     }
-    set low [expr {$wide ? $y0 : $top}]
     foreach {part x anchor} [list .compass $x1 ne .menu $x0 nw] {
         if {![winfo exists $part]} continue
-        if {$low + $::hud::size > $limit} { place forget $part } else { place $part -x $x -y $low -anchor $anchor }
+        if {$covered || $y0 + $::hud::size > $limit} { place forget $part } else { place $part -x $x -y $y0 -anchor $anchor }
     }
     if {[winfo exists .page]} { Page $x0 $y0 $x1 $y1 $w $h $above $under }
-    Report $x0 $x1 $above [expr {$wide ? $top : $low}]
-    hud::cross .chart -top [expr {max($top, $low + $::hud::size)}] -bottom [expr {$h - $above}]
+    Report $x0 $x1 $above [expr {$wide ? $top : $top - $::hud::size - $gap}]
+    hud::cross .chart -top [expr {max($top, $y0 + $::hud::size)}] -bottom [expr {$h - $above}]
     if {[winfo exists .start]} { place .start -x $center -y [expr {($y0 + $y1) * .45}] -anchor center -width 310 }
 }
 
