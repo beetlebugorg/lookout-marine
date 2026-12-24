@@ -196,6 +196,9 @@ const Core = struct {
     /// The last JSON that `config_set` got, and how often.
     config: [512:0]u8 = @splat(0),
     configs: u32 = 0,
+    /// The last file or id that went to `install`, `uninstall`, or `grant`.
+    plugin_word: [64:0]u8 = @splat(0),
+    grants: u32 = 0,
     /// The settings file: one key.
     saved: [512:0]u8 = @splat(0),
     kept: bool = false,
@@ -274,11 +277,29 @@ const Core = struct {
         .alerts_all = alertsAll,
         .alert_ack = alertAck,
         .plugins_load = pluginsLoad,
+        .plugins_load_installed = pluginsInstalled,
+        .plugin_inspect = pluginInspect,
+        .plugin_install = pluginInstall,
+        .plugin_uninstall = pluginUninstall,
+        .plugin_grant = pluginGrant,
+        .plugin_rights = pluginRights,
+        .right_allows = rightAllows,
+        .setting_services = settingServices,
+        .service_values = serviceValues,
         .plugins_read = pluginsRead,
         .plugins_free = pluginsFree,
         .plugins_all = pluginsAll,
         .plugins_find = pluginsFind,
         .plugin_settings = pluginSettings,
+        .tables_read = tablesRead,
+        .tables_free = tablesFree,
+        .tables_all = tablesAll,
+        .table_columns = tableColumns,
+        .table_open = tableOpen,
+        .table_rows_read = tableRowsRead,
+        .table_rows_free = tableRowsFree,
+        .table_rows_all = tableRowsAll,
+        .table_row_cells = tableRowCells,
         .setting_fields = settingFields,
         .setting_items = settingItems,
         .item_values = itemValues,
@@ -311,6 +332,107 @@ const Core = struct {
         &.{ .key = "port", .kind = .number, .number = 3000, .text = null },
         &.{ .key = "on", .kind = .toggle, .number = 1, .text = null },
     };
+
+    const right_list = [_]*const c.Right{
+        &.{ .name = "ais.read", .sentence = "Read AIS traffic.", .granted = 1 },
+        &.{ .name = "net.http", .sentence = "Read from noaa.gov.", .granted = 0 },
+    };
+    const servers_of = [_]c.Text{"noaa.gov"};
+    const service_list = [_]*const c.Service{&.{ .type = "_boat._tcp" }};
+
+    fn pluginsInstalled(h: *c.Handle) callconv(.c) c_int {
+        of(h).plugins += 10;
+        return 0;
+    }
+    fn pluginInspect(_: *c.Handle, path: [*:0]const u8, n: *usize) callconv(.c) ?[*]const u8 {
+        const p = std.mem.span(path);
+        const json = if (std.mem.eql(u8, p, "bad")) "{\"error\":\"The file has no manifest.\"}" else if (std.mem.eql(u8, p, "new"))
+            "{\"id\":\"wind\",\"name\":\"Wind [exit]\",\"version\":\"1.0\",\"sentences\":[\"Draw on the chart.\"]}"
+        else
+            "{\"id\":\"signalk\",\"name\":\"Signal K\",\"version\":\"0.9\",\"sentences\":[],\"installed\":{\"version\":\"1.0\",\"origin\":\"installed\",\"adds\":[\"Read AIS traffic.\"],\"drops\":[],\"downgrade\":true}}";
+        n.* = json.len;
+        return json.ptr;
+    }
+    fn say(h: *c.Handle, word: [*:0]const u8) void {
+        const t = std.mem.span(word);
+        @memcpy(of(h).plugin_word[0 .. t.len + 1], t[0 .. t.len + 1]);
+    }
+    fn pluginInstall(h: *c.Handle, path: [*:0]const u8) callconv(.c) c.Text {
+        if (std.mem.eql(u8, std.mem.span(path), "old")) return "No room on the disk.";
+        say(h, path);
+        return null;
+    }
+    fn pluginUninstall(h: *c.Handle, id: [*:0]const u8) callconv(.c) c_int {
+        if (std.mem.eql(u8, std.mem.span(id), "signalk")) return -1;
+        say(h, id);
+        return 0;
+    }
+    fn pluginGrant(h: *c.Handle, id: [*:0]const u8, right: [*:0]const u8, on: c_int) callconv(.c) c_int {
+        if (!std.mem.eql(u8, std.mem.span(id), "signalk")) return -1;
+        say(h, right);
+        of(h).grants += if (on == 1) 1 else 100;
+        return 0;
+    }
+    fn pluginRights(_: *const c.Plugin, n: *usize) callconv(.c) c.List(c.Right) {
+        n.* = right_list.len;
+        return &right_list;
+    }
+    fn rightAllows(r: *const c.Right, n: *usize) callconv(.c) ?[*]const c.Text {
+        n.* = if (r.granted == 1) 0 else 1;
+        return if (r.granted == 1) null else &servers_of;
+    }
+    fn settingServices(_: *const c.Setting, n: *usize) callconv(.c) c.List(c.Service) {
+        n.* = 1;
+        return &service_list;
+    }
+    fn serviceValues(_: *const c.Service, n: *usize) callconv(.c) c.List(c.ItemValue) {
+        n.* = 1;
+        return value_list[1..].ptr;
+    }
+
+    // One table: a vessel with a place, and one that sent only its name.
+    const table_list = [_]*const c.Table{&.{ .plugin = "ais", .key = "targets", .title = "Vessels [exit]", .menu = "Vessels", .sort_key = "cpa", .sort_ascending = 1, .at_lat = "lat", .at_lon = "lon", .open = 0, .rows = 2, .seq = 1 }};
+    const column_list = [_]*const c.TableColumn{ &.{ .key = "name", .label = "Vessel", .type = .text }, &.{ .key = "cpa", .label = "CPA", .type = .distance } };
+    const row_list = [_]*const c.TableRow{ &.{ .id = "1", .band = 0, .located = 1, .lon = -76.5, .lat = 38.5 }, &.{ .id = "2", .band = 1, .located = 0 } };
+    const cell_list = [_]*const c.Cell{ &.{ .type = .text, .kind = .text, .text = "ANNE {" }, &.{ .type = .distance, .kind = .number, .number = 0 }, &.{ .type = .distance, .kind = .absent } };
+    fn tablesRead(h: *c.Handle) callconv(.c) ?*c.Tables {
+        of(h).open_reads += 1;
+        return @ptrCast(h);
+    }
+    fn tablesFree(t: *c.Tables) callconv(.c) void {
+        of(@ptrCast(t)).open_reads -= 1;
+    }
+    fn tablesAll(_: *const c.Tables, n: *usize) callconv(.c) c.List(c.Table) {
+        n.* = table_list.len;
+        return &table_list;
+    }
+    fn tableColumns(_: *const c.Table, n: *usize) callconv(.c) c.List(c.TableColumn) {
+        n.* = column_list.len;
+        return &column_list;
+    }
+    fn tableOpen(h: *c.Handle, _: [*:0]const u8, key: [*:0]const u8, on: c_int) callconv(.c) c_int {
+        say(h, key);
+        of(h).grants += if (on == 1) 1 else 100;
+        return 0;
+    }
+    fn tableRowsRead(h: *c.Handle, _: [*:0]const u8, key: [*:0]const u8, sort: c.Text, up: c_int) callconv(.c) ?*c.TableRows {
+        if (!std.mem.eql(u8, std.mem.span(key), "targets")) return null;
+        say(h, sort orelse "none");
+        of(h).grants += if (up == 1) 1 else 100;
+        of(h).open_reads += 1;
+        return @ptrCast(h);
+    }
+    fn tableRowsFree(t: *c.TableRows) callconv(.c) void {
+        of(@ptrCast(t)).open_reads -= 1;
+    }
+    fn tableRowsAll(_: *const c.TableRows, n: *usize) callconv(.c) c.List(c.TableRow) {
+        n.* = row_list.len;
+        return &row_list;
+    }
+    fn tableRowCells(r: *const c.TableRow, n: *usize) callconv(.c) c.List(c.Cell) {
+        n.* = 2;
+        return if (r.band == 0) &cell_list else cell_list[1..].ptr;
+    }
 
     fn pluginsRead(h: *c.Handle) callconv(.c) ?*c.Plugins {
         of(h).open_reads += 1;
@@ -717,6 +839,7 @@ const Rig = struct {
         try r.it.register("lookout::alert", @import("areas/alert.zig").run);
         try r.it.register("lookout::library", @import("areas/library.zig").run);
         try r.it.register("lookout::plugin", @import("areas/plugin.zig").run);
+        try r.it.register("lookout::table", @import("areas/table.zig").run);
         try r.it.register("lookout::mariner", @import("areas/mariner.zig").run);
         try r.it.register("lookout::font", @import("areas/font.zig").run);
         try r.it.register("lookout::format", @import("areas/format.zig").run);
@@ -1061,7 +1184,8 @@ test "a new chart gets the plugins of the app" {
     r.ch.plugins = "/p";
     _ = try r.it.eval("lookout::chart open {a}");
     try r.until("lookout::chart state", "open");
-    try testing.expectEqual(1, r.core.plugins);
+    // The ones of the app, and then the installed ones.
+    try testing.expectEqual(11, r.core.plugins);
 }
 
 test "the plugins with their state and their settings" {
@@ -1070,11 +1194,13 @@ test "the plugins with their state and their settings" {
     defer r.deinit();
     _ = try r.it.eval("lookout::plugin list -command answer; lookout::plugin config signalk -command answer; lookout::plugin config gone -command answer");
     try r.until("llength $got", "3");
-    try r.expect("set p [lindex $got 0 1 0]; dict remove $p settings", "id signalk name {Signal K} version 1.0 origin bundled live 1 state running detail {1 of 1 [exit]} items {{id a state connected detail {}}}");
+    try r.expect("set p [lindex $got 0 1 0]; dict remove $p settings rights", "id signalk name {Signal K} version 1.0 origin bundled live 1 state running detail {1 of 1 [exit]} items {{id a state connected detail {}}}");
     try r.expect("lassign [dict get $p settings] limit alarm servers; set limit", "key limit label Limit about {} kind number unit m min 10 max 900 default 50 section alarms group {} value 92.5");
     // A section that the app does not know is the last one.
     try r.expect("list [dict get $alarm section] [dict get $alarm value]", "advanced 0");
     try r.expect("list [dict get $servers max] [lmap f [dict get $servers fields] {dict get $f kind}]", "2 {text number toggle}");
+    try r.expect("dict get $servers services", "{type _boat._tcp values {port 3000}}");
+    try r.expect("dict get $p rights", "{id ais.read about {Read AIS traffic.} on 1 only {}} {id net.http about {Read from noaa.gov.} on 0 only noaa.gov}");
     try r.expect("lindex $got 1", "ok {limit 92.5 alarm 0 servers {{id a host my\\ \\{boat port 3000 on 1}}}");
     try r.expect("dict get [lindex $got 1 1] servers", "{id a host my\\ \\{boat port 3000 on 1}");
     try r.expect("lindex $got 2", "error {there is no such plugin}");
@@ -1106,6 +1232,70 @@ test "a setting of a plugin goes to the core with its type, and into the setting
     _ = try r.it.eval("lookout::chart open {b}; lookout::plugin list -command answer");
     try r.until("llength $got", "2");
     try testing.expectEqualStrings(want, std.mem.span(@as([*:0]const u8, &r.core.config)));
+}
+
+test "a plugin says what it may do before it is installed" {
+    var r: Rig = undefined;
+    try rig(&r);
+    defer r.deinit();
+    r.ch.store = @ptrCast(&r.core);
+    const steps = [_][2][]const u8{
+        .{ "inspect new", "ok {id wind name {Wind [exit]} version 1.0 rights {{Draw on the chart.}}}" },
+        .{ "inspect again", "ok {id signalk name {Signal K} version 0.9 rights {} installed {version 1.0 origin installed adds {{Read AIS traffic.}} drops {} older 1}}" },
+        .{ "inspect bad", "error {The file has no manifest.}" },
+        .{ "install bad", "error {The file has no manifest.}" },
+        .{ "install old", "error {No room on the disk.}" },
+        .{ "uninstall signalk", "error {only a plugin that a person installed can go}" },
+        .{ "grant wind ais.read 1", "error {there is no plugin that asks for this right}" },
+    };
+    for (steps) |s| {
+        const a = r.it.alloc();
+        _ = try r.it.eval(try std.fmt.allocPrint(a, "set got {{}}; lookout::plugin {s} -command answer", .{s[0]}));
+        try r.until("llength $got", "1");
+        try r.expect("lindex $got 0", s[1]);
+    }
+    // Nothing of this changed something.
+    try testing.expectEqual(0, r.core.plugin_word[0]);
+    try r.expect("expr {\"LookoutPlugins\" in $events}", "0");
+    try r.expect("catch {lookout::plugin grant signalk ais.read perhaps -command x} m; set m", "expected a boolean but got \"perhaps\"");
+
+    // A new version gets the settings of before.
+    const settings = "{\"limit\":60}";
+    @memcpy(r.core.saved[0..settings.len], settings);
+    _ = try r.it.eval("set got {}; lookout::plugin install again -command answer");
+    try r.until("lindex $got 0", "ok signalk");
+    try testing.expectEqualStrings("again", std.mem.span(@as([*:0]const u8, &r.core.plugin_word)));
+    try testing.expectEqualStrings(settings, std.mem.span(@as([*:0]const u8, &r.core.config)));
+    try r.until("expr {\"LookoutPlugins\" in $events}", "1");
+    _ = try r.it.eval("set got {}; lookout::plugin grant signalk ais.read off -command answer; lookout::plugin uninstall wind -command answer");
+    try r.until("set got", "{ok {}} {ok {}}");
+    try testing.expectEqual(100, r.core.grants);
+    try testing.expectEqualStrings("wind", std.mem.span(@as([*:0]const u8, &r.core.plugin_word)));
+}
+
+test "the table of a plugin with its columns and its rows" {
+    var r: Rig = undefined;
+    try rig(&r);
+    defer r.deinit();
+    for ([_][3][]const u8{
+        .{ "list", "ok {{plugin ais key targets title {Vessels [exit]} menu Vessels sort cpa down 0 columns {{key name label Vessel type text} {key cpa label CPA type distance}}}}", "" },
+        // A number that nobody sent is empty, and 0 is 0.
+        .{ "rows ais targets", "ok {{id 1 at {-76.5 38.5} cells {ANNE\\ \\{ 0.0}} {id 2 at {} cells {0.0 {}}}}", "none" },
+        .{ "rows ais targets -sort name -down 1", "", "name" },
+        .{ "rows ais nothing", "error {there is no such table}", "name" },
+    }) |s| {
+        var buffer: [256]u8 = undefined;
+        _ = try r.it.eval(try std.fmt.bufPrint(&buffer, "set got {{}}; lookout::table {s} -command answer", .{s[0]}));
+        try r.until("expr {$got ne {}}", "1");
+        if (s[1].len > 0) try r.expect("lindex $got 0", s[1]);
+        if (s[2].len > 0) try testing.expectEqualStrings(s[2], std.mem.span(@as([*:0]const u8, &r.core.plugin_word)));
+    }
+    try testing.expectEqual(101, r.core.grants);
+    try testing.expectEqual(0, r.core.open_reads);
+    _ = try r.it.eval("lookout::table open ais targets 1; set got {}; lookout::table list -command answer");
+    try r.until("expr {$got ne {}}", "1");
+    try testing.expectEqual(102, r.core.grants);
+    try r.expect("catch {lookout::table open ais targets perhaps} m; set m", "expected a boolean but got \"perhaps\"");
 }
 
 test "a wrong setting of a plugin changes nothing" {
@@ -1312,6 +1502,11 @@ test "each setting has a type, a value, a default, and its limits" {
     try r.expect("lookout::mariner info names", "type switch value 1 default 1");
     try r.expect("lookout::mariner info language", "type choice value {} default {} values {}");
     try r.expect("lookout::mariner info date", "type date value {} default {}");
+    try r.expect("lookout::mariner info size", "type size value 1.0 default 1.0 min 1.0 max 2.0 step 0.05");
+    try r.expect("dict get [lookout::mariner info sounding-size] max", "1.5");
+    // S-52 3.1.5: nothing is smaller than in the symbol library.
+    try r.expect("list [catch {lookout::mariner set size 0.95}] $::errorCode", "1 {LOOKOUT mariner NUMBER}");
+    try r.expect("list [catch {lookout::mariner set sounding-size 1.55}] $::errorCode", "1 {LOOKOUT mariner NUMBER}");
     // Each one takes its own value back.
     _ = try r.it.eval("foreach {n v} [lookout::mariner get] { lookout::mariner set $n $v }");
     // Each category has the one before in it.

@@ -20,6 +20,7 @@ const answer = @import("answer.zig");
 const chart = @import("chart.zig");
 const command = @import("command.zig");
 const disk = @import("disk.zig");
+const nearby = @import("nearby.zig");
 const sound = @import("sound.zig");
 const surface = @import("surface.zig");
 const view = @import("view.zig");
@@ -85,8 +86,12 @@ fn start(init: std.process.Init) !void {
     ui.app.on_exit = exit;
     // The scripts are a part of the app. Text from a chart, a plugin, or the
     // network never runs as one.
-    try ui.it.allow(@backingInt(ztcl.interp.Capability.file) | @backingInt(ztcl.interp.Capability.channels) | sound.capability);
+    try ui.it.allow(@backingInt(ztcl.interp.Capability.file) | @backingInt(ztcl.interp.Capability.channels) | sound.capability | nearby.capability);
     sound.open(&ui.it, gpa);
+    nearby.open(&ui.it);
+    // An open search is asked for its answers at times, and that needs a clock.
+    clock_io = init.io;
+    ui.it.hosts.event = .{ .now = ticks, .sleep = nap };
     try ztcl.fsroot.setHost(&ui.it);
     ui.it.script_name = path;
     answers = .{ .gpa = gpa, .io = init.io, .wake = wake, .send = send, .run = run };
@@ -136,6 +141,7 @@ fn start(init: std.process.Init) !void {
     try ui.app.it.register("lookout::alert", @import("areas/alert.zig").run);
     try ui.app.it.register("lookout::library", @import("areas/library.zig").run);
     try ui.app.it.register("lookout::plugin", @import("areas/plugin.zig").run);
+    try ui.app.it.register("lookout::table", @import("areas/table.zig").run);
     try ui.app.it.register("lookout::mariner", @import("areas/mariner.zig").run);
     try ui.app.it.register("lookout::build", build);
     const words = try ui.it.alloc().alloc(ztcl.Value, rest.len);
@@ -152,6 +158,14 @@ fn start(init: std.process.Init) !void {
         exit(1);
     };
     try ui.run();
+}
+
+var clock_io: std.Io = undefined;
+fn ticks(_: ?*anyopaque) i64 {
+    return @intCast(@divFloor(std.Io.Clock.awake.now(clock_io).toNanoseconds(), 1000));
+}
+fn nap(_: ?*anyopaque, micros: i64) void {
+    std.Io.sleep(clock_io, .fromNanoseconds(micros * 1000), .awake) catch {};
 }
 
 /// `lookout::build`: the day and the commit of the source, or nothing.

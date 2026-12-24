@@ -1,0 +1,25 @@
+# The list of the vessels with the real core, the real plugin, and a boat:
+#     test/core/boat.py zig-out/bin/lookout test/core/vessels.screen.tcl
+set argv ""
+source [file join [file dirname [file normalize [info script]]] ../../app/main.tcl]
+proc rows {} { lmap w [winfo children .page.view.rows] { if {![winfo exists $w.sub] || [$w.sub cget -text] eq ""} continue; list [$w.name cget -text] [$w.sub cget -text] [$w.c cget -text] } }
+proc check {what condition} {
+    set end [expr {[clock milliseconds] + 20000}]
+    while {![uplevel #0 [list expr $condition]]} {
+        if {[clock milliseconds] > $end} { puts "FAILED $what: [page::at] $::table::all $::table::rows"; exit 1 }
+        set ::tick 0; after 5 {set ::tick 1}; vwait ::tick
+    }
+    puts "ok $what"
+}
+start::close
+table::open
+check "the vessel is on the list, and its alarm" {[string match {*367000001* Alarm} [lindex [rows] 0]]}
+puts "   [lindex [rows] 0]"
+check "it has its speed and its distance" {[string match "*nm away, at 0*8.0 kn*" [lindex [rows] 0 1]]}
+set place [dict get [lindex $table::rows 0] at]
+[lindex [winfo children .page.view.rows] end].c invoke
+check "a press takes the chart to it" {[lindex [lookout::chart view] 0] ne "" && abs([lindex [lookout::chart view] 0] - [lindex $place 0]) < 0.001}
+page::close
+table::Ask
+check "the page asks no more" {$table::at eq "" && $table::next eq ""}
+exit

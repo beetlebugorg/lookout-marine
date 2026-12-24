@@ -29,8 +29,9 @@ const Kind = union(enum) {
     choice: []const []const u8,
     /// Meters, from 0 to `deepest`
     depth,
-    /// A factor from 1 to this one. S-52 3.1.5 gives the smallest size of
-    /// a symbol and of a text, and 1 is that size.
+    /// A factor from 1 to this one. 1 is the size of the symbol library, and S-52
+    /// 3.1.5 forbids a smaller one. The highest is ours: above it, the text and the
+    /// numbers of the depth run together.
     size: f64,
     category,
     language,

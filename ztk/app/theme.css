@@ -112,10 +112,11 @@ Frame.part5 { background: var(--part5); }
 Label.group { font-size: 14px; font-weight: 700; color: var(--soft); }
 Label.row { font-size: 17px; font-weight: 600; }
 Label.word { font-size: 14px; font-weight: 600; color: var(--soft); }
-Label.badtext { color: var(--badtext); }
+Label.badtext, Button.to.badtext { color: var(--badtext); }
 Frame.box { background: transparent; border: 1px solid var(--line); border-radius: 14px; }
 Button.choice { min-height: 46px; min-width: 76px; }
 Button.to { min-height: 48px; min-width: 48px; font-weight: 400; color: var(--soft); }
+Button.to.do { font-weight: 600; color: var(--ink); text-decoration: underline; }
 Button.section { min-height: 48px; min-width: 176px; padding: 0 14px; }
 Button.picked, Button.picked:hover { background: var(--line); }
 Checkbutton { background: transparent; min-height: 48px; min-width: 56px; padding: 0; font-size: 25px; outline: 3px solid transparent; }

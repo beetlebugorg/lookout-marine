@@ -268,7 +268,12 @@ pub const Chart = struct {
         ch.alerts_seq = null;
         ch.api.set_wake(new, wake, ch);
         // With none the chart still works, so this is no reason to fail.
-        if (ch.plugins) |dir| _ = ch.api.plugins_load(new, dir.ptr);
+        // The ones of the app come first, so an installed one never takes the
+        // place of one of them.
+        if (ch.plugins) |dir| {
+            _ = ch.api.plugins_load(new, dir.ptr);
+            _ = ch.api.plugins_load_installed(new);
+        }
         ch.restorePlugins(new);
         ch.resize(ch.size);
         var v: c.View = .{};
@@ -292,10 +297,13 @@ pub const Chart = struct {
         const store = ch.store orelse return;
         var n: usize = 0;
         const ids = ch.api.store_keys(store, c.store_plugins, &n) orelse return;
-        for (ids[0..n]) |id| {
-            const json = ch.api.store_text(store, c.store_plugins, id orelse continue) orelse continue;
-            _ = ch.api.config_set(h, id.?, json);
-        }
+        for (ids[0..n]) |id| ch.restorePlugin(h, id orelse continue);
+    }
+
+    /// Gives one plugin its settings of before.
+    pub fn restorePlugin(ch: *Chart, h: *c.Handle, id: [*:0]const u8) void {
+        const json = ch.api.store_text(ch.store orelse return, c.store_plugins, id) orelse return;
+        _ = ch.api.config_set(h, id, json);
     }
 
     /// Gives the settings to the chart that is open.
