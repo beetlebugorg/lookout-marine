@@ -398,6 +398,19 @@ const Core = struct {
         .alerts_free = alertsFree,
         .alerts_seq = alertsSeq,
         .alerts_all = alertsAll,
+        .set_http_provider = Net.provider,
+        .http_respond_chunk = Net.respond,
+        .chart_link_add = Net.add,
+        .chart_link_select = Net.select,
+        .chart_link_refresh = Net.refresh,
+        .chart_link_remove = Net.remove,
+        .chart_link_picture = Net.picture,
+        .chart_link_pictures_cancel = Net.rest,
+        .chart_links_changed = Net.changed,
+        .links_read = Net.read,
+        .links_free = Net.free,
+        .links_state = Net.state,
+        .links_all = Net.all,
         .alert_ack = alertAck,
         .plugins_load = pluginsLoad,
         .plugins_read = pluginsRead,
@@ -819,6 +832,7 @@ const Rig = struct {
                 .progress = .{ .gpa = gpa, .io = testing.io },
             },
             .noaa = .{ .api = &Service.api, .folder = "/d/NOAA", .state = .{ .gpa = gpa, .io = testing.io } },
+            .online = .{ .state = .{ .gpa = gpa, .io = testing.io } },
         };
         @import("areas/boat.zig").forget();
         @import("areas/mariner.zig").forget();
@@ -829,6 +843,7 @@ const Rig = struct {
         try r.it.register("lookout::alert", @import("areas/alert.zig").run);
         try r.it.register("lookout::library", @import("areas/library.zig").run);
         try r.it.register("lookout::noaa", @import("areas/noaa.zig").run);
+        try r.it.register("lookout::online", @import("areas/online.zig").run);
         try r.it.register("lookout::plugin", @import("areas/plugin.zig").run);
         try r.it.register("lookout::mariner", @import("areas/mariner.zig").run);
         try r.it.register("lookout::format", @import("areas/format.zig").run);
@@ -1559,4 +1574,122 @@ test "the charts of NOAA: the script brings the files, and the service orders th
         try r.expect("catch {lookout::noaa check weekly} m o; list $m [dict get $o -errorcode]", "{bad time \"weekly\": must be never, start, or daily} {LOOKOUT noaa ARGS}");
     }
     try testing.expectEqual(1, x.closed);
+}
+
+/// The charts by link of the stand-in.
+const Net = struct {
+    var get: ?*const fn (?*anyopaque, u64, [*:0]const u8, c_int) callconv(.c) void = null;
+    var cancelled: ?*const fn (?*anyopaque, u64) callconv(.c) void = null;
+    var user: ?*anyopaque = null;
+    var order: [64]u8 = undefined;
+    var order_len: usize = 0;
+    var body: [16]u8 = undefined;
+    var body_len: usize = 0;
+    var now: c.LinkState = .{ .active = "", .attribution = "", .err = "", .busy = 0 };
+    var fresh = false;
+    var asked: u32 = 0;
+    const link: c.Link = .{ .url = "https://a.example/style.json", .name = "Sea" };
+    const list = [1]*const c.Link{&link};
+
+    fn note(what: []const u8, url: ?[*:0]const u8) void {
+        const t = std.fmt.bufPrint(&order, "{s} {s}", .{ what, if (url) |u| std.mem.span(u) else "-" }) catch unreachable;
+        order_len = t.len;
+        fresh = true;
+    }
+    fn provider(_: *c.Handle, g: ?*const fn (?*anyopaque, u64, [*:0]const u8, c_int) callconv(.c) void, x: ?*const fn (?*anyopaque, u64) callconv(.c) void, u: ?*anyopaque) callconv(.c) void {
+        get = g;
+        cancelled = x;
+        user = u;
+    }
+    fn respond(_: *c.Handle, id: u64, bytes: ?[*]const u8, len: usize, status: c_int, done: c_int) callconv(.c) void {
+        std.debug.assert(id == 7 and status == 200 and done == 1);
+        @memcpy(body[0..len], bytes.?[0..len]);
+        body_len = len;
+        now = .{ .active = link.url, .attribution = "\u{a9} Somebody", .err = "", .busy = 0 };
+        fresh = true;
+    }
+    fn add(_: *c.Handle, url: [*:0]const u8) callconv(.c) void {
+        note("add", url);
+        now.busy = 1;
+        if (get) |f| f(user, 7, url, 1);
+    }
+    fn select(_: *c.Handle, url: ?[*:0]const u8) callconv(.c) void {
+        note("select", url);
+        now.active = "";
+        now.attribution = "";
+    }
+    fn refresh(_: *c.Handle, url: [*:0]const u8) callconv(.c) void {
+        note("refresh", url);
+        if (cancelled) |f| f(user, 7);
+    }
+    fn remove(_: *c.Handle, url: [*:0]const u8) callconv(.c) void {
+        note("remove", url);
+    }
+    fn picture(_: *c.Handle, _: [*:0]const u8, kind: c_int, _: f64, _: f64, _: f64, w: c_int, h: c_int, out: [*]u8) callconv(.c) c_int {
+        asked += 1;
+        if (kind == 1) return 0;
+        if (asked == 1) return 2;
+        for (out[0..@intCast(w * h * 4)], 0..) |*b, i| b.* = @intCast(250 + i % 4);
+        return 1;
+    }
+    fn rest(_: *c.Handle) callconv(.c) void {
+        note("rest", null);
+    }
+    fn changed(_: *c.Handle) callconv(.c) c_int {
+        defer fresh = false;
+        return @intFromBool(fresh);
+    }
+    fn read(_: *c.Handle) callconv(.c) ?*c.Links {
+        return @ptrCast(&now);
+    }
+    fn free(_: *c.Links) callconv(.c) void {}
+    fn state(_: *const c.Links) callconv(.c) *const c.LinkState {
+        return &now;
+    }
+    fn all(_: *const c.Links, n: *usize) callconv(.c) c.List(c.Link) {
+        n.* = 1;
+        return &list;
+    }
+};
+
+test "charts by link: the script brings the files, and an answer for the chart before is lost" {
+    var r: Rig = undefined;
+    try r.init();
+    defer r.deinit();
+    _ = try r.it.eval("lookout::online loader {lappend loads}; lookout::chart open /a.pmtiles");
+    try r.until("lookout::chart state", "open");
+    try r.until("dict get [lookout::online state] links", "https://a.example/style.json Sea");
+    _ = try r.it.eval("set loads {}; lookout::online add https://a.example/style.json");
+    try r.until("llength $loads", "2");
+    try r.expect("lassign [lindex $loads 1] what id url file; list $what $url $file", "get https://a.example/style.json 1");
+    try r.until("dict get [lookout::online state] busy", "1");
+
+    // Another chart opens: the core counts from 1 again.
+    _ = try r.it.eval("set loads {}; lookout::chart open /b.pmtiles");
+    try r.until("lindex $loads 1", "clear");
+    _ = try r.it.eval("lookout::online give $id old 200; set loads {}; lookout::online add https://a.example/style.json");
+    try r.until("llength $loads", "2");
+    try testing.expectEqual(0, Net.body_len);
+    try r.expect("expr {[lindex $loads 1 1] != $id}", "1");
+    _ = try r.it.eval("lookout::online give [lindex $loads 1 1] \\x00\\xff 200");
+    try r.until("dict get [lookout::online state] active", "https://a.example/style.json");
+    try r.expect("dict get [lookout::online state] credit", "\u{a9} Somebody");
+    try testing.expectEqualStrings("\x00\xff", Net.body[0..Net.body_len]);
+    try r.expect("expr {\"LookoutOnline\" in $events}", "1");
+
+    _ = try r.it.eval("set loads {}; lookout::online refresh https://a.example/style.json");
+    try r.until("lindex $loads 1 0", "cancel");
+    _ = try r.it.eval("lookout::online select");
+    try r.until("dict get [lookout::online state] active", "");
+    try testing.expectEqualStrings("select -", Net.order[0..Net.order_len]);
+
+    // A picture: ask again after `pending`.
+    _ = try r.it.eval("lookout::online picture {} -76 39 9 1 1 -command answer");
+    try r.until("lindex $got end", "ok pending");
+    _ = try r.it.eval("lookout::online picture {} -76 39 9 1 1 -command answer");
+    try r.until("llength [lindex $got end 1]", "2");
+    try r.expect("binary encode hex [lindex $got end 1 1]", "50362031203120323535" ++ "0afafbfc");
+    _ = try r.it.eval("lookout::online picture {} -76 39 9 1 1 -render 1 -command answer");
+    try r.until("lindex $got end", "ok none");
+    try r.expect("catch {lookout::online picture {} 0 0 0 0 1 -command answer} m o; dict get $o -errorcode", "LOOKOUT online NUMBER");
 }

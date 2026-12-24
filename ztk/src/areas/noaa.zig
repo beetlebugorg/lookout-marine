@@ -15,6 +15,7 @@ const chart = @import("../chart.zig");
 const command = @import("../command.zig");
 const core = @import("../c.zig");
 const state = @import("../state.zig");
+const Loader = @import("../loader.zig").Loader;
 const Chart = chart.Chart;
 const Data = chart.Data;
 const Call = command.Call;
@@ -42,8 +43,7 @@ pub const Noaa = struct {
     folder: ?[:0]const u8 = null,
     n: std.atomic.Value(?*core.Noaa) = .init(null),
     state: state.List,
-    /// The command of `loader`, owned.
-    command: []const u8 = "",
+    loader: Loader = .{},
     /// `Library.changes` at the last look.
     seen: u32 = 0,
 
@@ -55,8 +55,7 @@ pub const Noaa = struct {
     /// Before the end of the sets. No script runs any more.
     pub fn close(x: *Noaa, ch: *Chart) void {
         if (x.n.swap(null, .acq_rel)) |n| x.api.close(n);
-        ch.gpa.free(x.command);
-        x.command = "";
+        x.loader.deinit(ch.gpa);
     }
 
     pub fn step(x: *Noaa, ch: *Chart) void {
@@ -126,21 +125,15 @@ pub const Noaa = struct {
     // the main thread.
     fn get(user: ?*anyopaque, id: u64, url: [*:0]const u8, _: c_int) callconv(.c) void {
         const ch: *Chart = @ptrCast(@alignCast(user.?));
-        ch.noaa.tell(ch, "get", id, std.mem.span(url)) catch if (ch.noaa.n.load(.acquire)) |n| ch.noaa.api.http_respond_chunk(n, id, null, 0, 0, 1);
+        ch.noaa.loader.tell(ch.answers, &.{ .{ .text = "get" }, word(id), .{ .text = std.mem.span(url) } }) catch if (ch.noaa.n.load(.acquire)) |n| ch.noaa.api.http_respond_chunk(n, id, null, 0, 0, 1);
     }
     fn cancel(user: ?*anyopaque, id: u64) callconv(.c) void {
         const ch: *Chart = @ptrCast(@alignCast(user.?));
-        ch.noaa.tell(ch, "cancel", id, null) catch {};
+        ch.noaa.loader.tell(ch.answers, &.{ .{ .text = "cancel" }, word(id) }) catch {};
     }
-    fn tell(x: *Noaa, ch: *Chart, what: []const u8, id: u64, url: ?[]const u8) Allocator.Error!void {
-        const q = try ch.answers.ask(x.command);
-        const a = q.arena.allocator();
-        const words = a.alloc(Data, if (url == null) 2 else 3) catch return ch.answers.fail(q, "out of memory");
-        words[0] = .{ .text = what };
-        // The id has 64 bits with no sign.
-        words[1] = .{ .int = @bitCast(id) };
-        if (url) |u| words[2] = .{ .text = a.dupe(u8, u) catch return ch.answers.fail(q, "out of memory") };
-        ch.answers.ok(q, .{ .list = words });
+    /// The id has 64 bits with no sign.
+    fn word(id: u64) Data {
+        return .{ .int = @bitCast(id) };
     }
 };
 
@@ -251,9 +244,7 @@ const Order = struct { ids: [:0]const u8, again: bool };
 fn loaderJob(ch: *Chart, words: []const u8) void {
     const x = &ch.noaa;
     const n = x.n.load(.acquire) orelse return;
-    const own = ch.gpa.dupe(u8, words) catch return;
-    ch.gpa.free(x.command);
-    x.command = own;
+    x.loader.set(ch.gpa, words) catch return;
     x.api.set_http_provider(n, Noaa.get, Noaa.cancel, Chart.wake, ch);
     _ = x.api.update_due(n);
     x.publish(ch);
