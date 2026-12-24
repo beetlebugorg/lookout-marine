@@ -215,7 +215,15 @@ proc screen::Layout {} {
     set covered [expr {!$wide && [winfo exists .page]}]
     set first [expr {$wide || $covered ? $y0 : $y0 + $::hud::size + $gap}]
     set middle [expr {$x1 - $x0 - ($wide ? 2 * ($::hud::size + $gap) : 0)}]
-    set top [expr {$first + [alarm::place $center $first [expr {min(620, $middle)}] [expr {$h < 700 ? 1 : 2}]]}]
+    set alarms [list [expr {min(620, $middle)}] [expr {$h < 700 ? 1 : 2}]]
+    set top [expr {$first + [alarm::place $center $first {*}$alarms]}]
+    # A small phone on its side has no room for an alarm between the buttons and
+    # the numbers. The alarm goes before the buttons there.
+    if {!$wide && $top > $first && $top > $above} {
+        set covered 1
+        set first $y0
+        set top [expr {$first + [alarm::place $center $first {*}$alarms]}]
+    }
     set limit $above
     Credit $x0 $x1 $left
     if {!$wide || $h < 480} {
