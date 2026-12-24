@@ -135,7 +135,7 @@ proc ready::Read {} {
             All
             # The core goes to the last place by itself.
             if {[::lookout::chart remembered]} { set ::chart::fitting 0 }
-        }
+        } else { start::charts }
     } elseif {$::ready::turned} {
         set ::ready::turned 0
         chart::Reload

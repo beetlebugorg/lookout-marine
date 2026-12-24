@@ -823,21 +823,64 @@ test window.open-error-1 {a file that is no chart says why} -body {
 } -result {{charts.zip did not open: there is no chart in it.} {} 1 0}
 
 test chart.open-view-3 {the charts of this device open at the start, when the core read all sets} -body {
-    screen_on phone sets {{read 1} {read 0}} charts /d/a.pmtiles
+    screen_on phone sets {{on 1 read 1} {on 1 read 0}} charts /d/a.pmtiles
     ready::open
     start::show
     set out [list [llength [core::calls {chart open *}]]]
-    set ::core::sets {{read 1} {read 1}}
+    set ::core::sets {{on 1 read 1} {on 1 read 1}}
     core::tell Library
     core::tell Library
     lappend out [core::calls {chart open *}] [.start.look cget -text] [.start.early cget -text]
 } -result {1 {{chart open {}} {chart open /d/a.pmtiles}} {Show my charts} {Early build. Not for navigation.}}
 
+test start.charts-1 {with charts on this device, the way to them is the first and the main button, and no button moves when the core has read them} -body {
+    set out {}
+    foreach {sets charts} {{} {} {{on 1 read 0}} /d/a.pmtiles {{on 1 read 0}} {} {{on 0 read 0}} {}} {
+        screen_on phone sets $sets charts {}
+        ready::open
+        start::show
+        foreach step {0 1} {
+            if {$step} {
+                set ::core::charts $charts
+                set ::core::sets [lmap s $sets { dict replace $s read 1 }]
+                core::tell Library
+            }
+            update
+            set buttons [lmap w [pack slaves .start] { if {[winfo class $w] ne "Button"} continue; set w }]
+            lappend out [lmap w $buttons { list [winfo name $w] [expr {"main" in [ztk::class $w]}] }] [winfo name [tk_focusNext [lindex $buttons 0]]] [.start.look cget -text]
+        }
+    }
+    join $out \n
+} -result {{noaa 1} {open 0} {online 0} {look 0}
+open
+Look around first
+{noaa 1} {open 0} {online 0} {look 0}
+open
+Look around first
+{look 1} {noaa 0} {open 0} {online 0}
+noaa
+Show my charts
+{look 1} {noaa 0} {open 0} {online 0}
+noaa
+Show my charts
+{look 1} {noaa 0} {open 0} {online 0}
+noaa
+Show my charts
+{look 1} {noaa 0} {open 0} {online 0}
+noaa
+Look around first
+{noaa 1} {open 0} {online 0} {look 0}
+open
+Look around first
+{noaa 1} {open 0} {online 0} {look 0}
+open
+Look around first}
+
 test chart.open-view-1 {the app starts at the last place, and a chart that a person opens comes into view} -body {
     set out {}
     foreach was {0 1} {
         set chart::fitting 0
-        screen_on phone remembered $was charts {/c/A.pmtiles} sets {{read 1}}
+        screen_on phone remembered $was charts {/c/A.pmtiles} sets {{on 1 read 1}}
         ready::open
         core::tell Chart
         lappend out [llength [core::calls {chart fit*}]]
