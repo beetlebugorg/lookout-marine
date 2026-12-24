@@ -15,7 +15,9 @@
 //!   - an acknowledgement is the mariner's and the plugin cannot take it back.
 //!     The words move under a live alarm, because a target sends its name after
 //!     its first position report, and the alert is keyed on the vessel so all
-//!     of that stays one alert.
+//!     of that stays one alert;
+//!   - a ship that nobody hears any more turns old on the chart and then goes, by
+//!     its age, whatever took its reports away.
 //!
 //! The plugin arrives as an anonymous import, like plugins/echo does for
 //! host_smoke: importing host.zig must never drag a plugin binary into the
@@ -469,4 +471,102 @@ test "one approach is one alarm, however many reports arrive" {
     }.ready);
     try must(!rig.log.has("trapped"), "nothing trapped");
     try must(!rig.log.has("denied"), "no grant was refused");
+}
+
+/// Reports `mmsi` once with the speed `sog`, heard `age_ms` ago, and waits until the
+/// chart has it with the symbol `want`. The two lines of a ship go with the old look.
+fn expectLook(rig: *Rig, mmsi: u32, sog: f64, age_ms: i64, comptime want: overlay.Sym) !void {
+    try rig.ais.upsert(.{
+        .mmsi = mmsi,
+        .lat = latAt(500),
+        .lon = lonAt(500),
+        .sog = sog,
+        .cog = 90,
+        .heading = 90,
+        .ts_ms = broker.wallMs() - age_ms,
+    }, test_source);
+    var name: [64]u8 = undefined;
+    const id = try std.fmt.bufPrint(&name, ais_id ++ "/t{d}", .{mmsi});
+    const until = broker.monoMs() + deadline_ms;
+    while (broker.monoMs() < until) : (broker.sleepMs(20)) {
+        rig.ov.mu.lock();
+        defer rig.ov.mu.unlock();
+        const o = rig.ov.objs.get(id) orelse continue;
+        if (o.sym != want) continue;
+        var line: [72]u8 = undefined;
+        const lines = rig.ov.objs.contains(try std.fmt.bufPrint(&line, "{s}/hdg", .{id}));
+        if (lines == (want == .target)) return;
+    }
+    std.debug.print("\n{s} never had the symbol {s}\n", .{ id, @tagName(want) });
+    return error.TestUnexpectedResult;
+}
+
+test "a ship that nobody hears looks old by its age, and then it goes" {
+    var rig = try Rig.init(std.testing.allocator);
+    defer rig.deinit();
+    try rig.start();
+
+    // One report a second before the limit, and then silence. No other report wakes
+    // the plugin, so the chart changes by the age alone.
+    try expectLook(&rig, target_mmsi, 5, 58_000, .target);
+    try waitFor(rig.ov, struct {
+        fn ready(ov: *overlay.Store) bool {
+            ov.mu.lock();
+            defer ov.mu.unlock();
+            const o = ov.objs.get(ais_id ++ "/t899000101") orelse return false;
+            return o.sym == .target_old;
+        }
+    }.ready);
+    // A new report makes it fresh again. A name alone does not.
+    try expectLook(&rig, target_mmsi, 5, 0, .target);
+    try expectLook(&rig, target_mmsi, 5, 70_000, .target_old);
+    try rig.ais.upsert(.{ .mmsi = target_mmsi, .name = "SPECKLED KETTLE", .ts_ms = broker.wallMs() }, test_source);
+    broker.sleepMs(1_500);
+    try waitFor(rig.ov, struct {
+        fn ready(ov: *overlay.Store) bool {
+            ov.mu.lock();
+            defer ov.mu.unlock();
+            return ov.objs.get(ais_id ++ "/t899000101").?.sym == .target_old;
+        }
+    }.ready);
+
+    // At anchor it reports each three minutes, so it is fresh at 200 s and old at 400 s.
+    try expectLook(&rig, other_mmsi, 0, 200_000, .target);
+    try expectLook(&rig, other_mmsi, 0, 400_000, .target_old);
+
+    // Past its last limit a ship leaves the chart, and the other one stays.
+    try rig.ais.upsert(.{ .mmsi = target_mmsi, .lat = latAt(0), .lon = lonAt(0), .sog = 5, .ts_ms = broker.wallMs() - 179_000 }, test_source);
+    try waitFor(rig.ov, struct {
+        fn ready(ov: *overlay.Store) bool {
+            ov.mu.lock();
+            defer ov.mu.unlock();
+            return !ov.objs.contains(ais_id ++ "/t899000101") and ov.objs.contains(ais_id ++ "/t899000102");
+        }
+    }.ready);
+    try must(!rig.log.has("trapped"), "nothing trapped");
+}
+
+test "a ship in the danger gate stays red when it falls silent" {
+    var rig = try Rig.init(std.testing.allocator);
+    defer rig.deinit();
+    try rig.start();
+    try publishEncounter(rig.vessels, rig.ais, 0);
+    try waitFor(rig.log, alarmed);
+
+    // Its last report becomes old, and own ship is past it. By the numbers alone the
+    // danger is past.
+    const last = rig.ais.get(target_mmsi).?;
+    try rig.ais.upsert(.{ .mmsi = target_mmsi, .lat = last.lat, .lon = last.lon, .ts_ms = broker.wallMs() - 90_000 }, test_source);
+    try waitFor(rig.ov, isOldAndRed);
+    try publishOwnShip(rig.vessels, gap_m + 1_000);
+    broker.sleepMs(2_500);
+    try waitFor(rig.ov, isOldAndRed);
+    try std.testing.expectEqual(@as(usize, 1), rig.log.count("AIS CPA alarm"));
+}
+
+fn isOldAndRed(ov: *overlay.Store) bool {
+    ov.mu.lock();
+    defer ov.mu.unlock();
+    const o = ov.objs.get(ais_id ++ "/t899000101") orelse return false;
+    return o.sym == .target_old and o.token == .target_danger;
 }

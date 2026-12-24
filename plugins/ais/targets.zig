@@ -55,6 +55,7 @@ pub fn vessel(
     own: ?cpa.State,
     sol: ?cpa.Solution,
     in_gate: bool,
+    old: bool,
 ) void {
     var id_buf: [max_mmsi_text]u8 = undefined;
     const id = std.fmt.bufPrint(&id_buf, "t{d}", .{t.mmsi}) catch return;
@@ -84,7 +85,7 @@ pub fn vessel(
         .sog = t.sog_mps,
         .cpa = cpa_m,
         .tcpa = tcpa_s,
-        .state = @as(?[]const u8, if (in_gate) "alarm" else null),
+        .state = @as(?[]const u8, if (in_gate) "alarm" else if (old) "old" else null),
         .lat = at.lat,
         .lon = at.lon,
     });
@@ -92,7 +93,7 @@ pub fn vessel(
 
 /// One aid to navigation. It is in the set the chart draws, so it is in the
 /// table; it is not going anywhere, so its speed and its approach are dashes.
-pub fn aid(t: *const lk.Target, at: lk.Point, own: ?cpa.State) void {
+pub fn aid(t: *const lk.Target, at: lk.Point, own: ?cpa.State, old: bool) void {
     var id_buf: [max_mmsi_text]u8 = undefined;
     const id = std.fmt.bufPrint(&id_buf, "t{d}", .{t.mmsi}) catch return;
 
@@ -105,7 +106,7 @@ pub fn aid(t: *const lk.Target, at: lk.Point, own: ?cpa.State) void {
         .brg = bearingTo(own, at),
         // An aid that says it has drifted is worth a coloured row: it is in
         // the wrong place, and the mariner is steering by it.
-        .state = @as(?[]const u8, if (t.off_position orelse false) "warning" else null),
+        .state = @as(?[]const u8, if (t.off_position orelse false) "warning" else if (old) "old" else null),
         .lat = at.lat,
         .lon = at.lon,
     });

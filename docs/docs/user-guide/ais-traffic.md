@@ -44,7 +44,7 @@ and then:
 | HDG | Heading, degrees true. Absent when the vessel reports none. |
 | CPA | How close it will pass. |
 | TCPA | How long until that pass. |
-| Age | How long since its last report. |
+| Age | How long since it last sent its position. |
 
 CPA and TCPA are worked out from your position and course against the target's,
 so they appear only when your own boat has a fix, and only while the target is
@@ -151,9 +151,24 @@ under way. Aids to navigation are never hidden by it.
 
 ## Ageing out a target that has stopped reporting
 
-A vessel that has not been heard for three minutes comes off the chart and out
-of the list. It comes back the moment it reports again.
+A target that has stopped sending its position first looks old. Its symbol is
+only an outline with a cross over it, at the place that it last reported, and
+the lines for its heading and course are gone. The target can be somewhere else
+by now. Then it comes off the chart and out of the list.
 
-An aid to navigation transmits about every three minutes, so the same rule would
-take a mark off that is sitting exactly where it should be. An aid is given ten
-minutes instead.
+| Target | Looks old after | Goes after |
+|---|---|---|
+| A vessel faster than 2 knots | 1 minute | 3 minutes |
+| A vessel at 2 knots or less | 6 minutes | 10 minutes |
+| A vessel that has not sent its speed | 1 minute | 10 minutes |
+| An aid to navigation | 6 minutes | 10 minutes |
+
+The slow limits are longer because a vessel at anchor and an aid to navigation
+transmit only every three minutes.
+
+It makes no difference why the reports stopped. The vessel can be behind land,
+its transmitter can be off, or your own receiver can have lost its power. If all
+vessels look old at the same time, look at your receiver first.
+
+A vessel that was red stays red while it looks old, because silence does not mean
+that the danger is past. One new position makes a target look normal again.

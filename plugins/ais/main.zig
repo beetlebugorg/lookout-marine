@@ -23,6 +23,10 @@
 //! is off, because a table is data and filling one is not something a plugin
 //! asks permission for.
 //!
+//! AGE. The library ages each report, also when nothing arrives any more. In
+//! age.zig are the two limits: a target first gets the look of an old one, and
+//! then it goes.
+//!
 //! AIDS TO NAVIGATION share the store and nothing else. A buoy is not going
 //! anywhere, so it gets one object — a diamond, broken open when the aid is
 //! virtual — with no CPA, no vector and no heading line, and it ages on its own
@@ -54,6 +58,7 @@ const cpa = @import("cpa.zig");
 const vec = @import("vector.zig");
 const cfg = @import("config.zig");
 const aton = @import("aton.zig");
+const age = @import("age.zig");
 const targets = @import("targets.zig");
 
 comptime {
@@ -69,15 +74,6 @@ pub const Settings = cfg.groups;
 pub const Targets = targets.Targets;
 
 // ---- the numbers, all in one place -----------------------------------------
-
-/// A target not heard from for this long stops being drawn. The host evicts
-/// at 600 s; between the two limits the target is in the store but not drawn.
-const stale_target_ms: i64 = 180_000;
-
-/// An aid to navigation reports about every three minutes, so the vessel limit
-/// would undraw one that is still on station. Undraw at ten minutes; the store
-/// evicts an aid at thirty.
-const stale_aton_ms: i64 = 600_000;
 
 /// Own ship values older than this are not usable for a CPA. Longer than the
 /// library's 5 s window on purpose: a fix a few seconds old still gives a CPA
@@ -101,14 +97,14 @@ pub const inputs = struct {
     /// The traffic. The library records each snapshot and ages it; an empty
     /// sea is not a missing instrument, so this never holds the draw back.
     ///
-    /// The two windows are the ages at which `visible` stops drawing a target,
-    /// so the library wakes this plugin the moment one crosses its own limit.
-    /// A target that stops reporting leaves the chart and the dialog together
-    /// whether or not any other target is still being heard.
+    /// `turns` has the ages at which a target gets its old look and at which
+    /// `visible` stops drawing it, so the library wakes this plugin the moment
+    /// one crosses its own limit. A target that stops reporting turns old and
+    /// leaves the chart and the dialog together, whether or not any other
+    /// target is still being heard.
     pub const traffic = lk.subscribeAis(.{
         .max = max_targets,
-        .max_age_ms = stale_target_ms,
-        .aton_max_age_ms = stale_aton_ms,
+        .turns = turns,
     });
 
     /// Own ship. All three are optional: the CPA needs them and the drawing
@@ -126,6 +122,11 @@ pub const inputs = struct {
         .max_age_ms = max_own_age_ms,
     });
 };
+
+fn turns(t: *const lk.Target) [2]i64 {
+    const l = age.limits(t.aton, t.sog_mps);
+    return .{ l.old_ms, l.gone_ms };
+}
 
 // ---- state that outlives one pass ------------------------------------------
 
@@ -209,7 +210,7 @@ fn evaluate() void {
         }
         if (t.aton) {
             checkAid(t, g);
-            if (Targets.isOpen()) targets.aid(t, t.at.?, own);
+            if (Targets.isOpen()) targets.aid(t, t.at.?, own, isOld(t));
             continue;
         }
         const at = t.at.?;
@@ -224,16 +225,18 @@ fn evaluate() void {
         // With the alarm switched off there is no danger colour either: the
         // mariner chose silence, and a red triangle nobody hears is worse than
         // no red triangle.
-        const in_gate = set.cpa_alarm and if (sol) |s|
-            s.dangerous(set.cpa_limit_m, set.tcpa_limit_s)
-        else
-            false;
+        //
+        // An old ship that was in the gate stays in it until it goes. Own ship
+        // moves on and the last report does not, so the numbers soon say that the
+        // danger is past, and nobody knows that.
+        const near = if (sol) |s| s.dangerous(set.cpa_limit_m, set.tcpa_limit_s) else false;
+        const in_gate = set.cpa_alarm and (near or (g.in_gate and isOld(t)));
         if (in_gate and !g.in_gate) alarm(t);
         g.in_gate = in_gate;
 
         // The row carries the solution the triangle is coloured by, so the
         // table and the chart cannot disagree about which vessel is dangerous.
-        if (Targets.isOpen()) targets.vessel(t, at, own, sol, in_gate);
+        if (Targets.isOpen()) targets.vessel(t, at, own, sol, in_gate, isOld(t));
     }
     prune();
 }
@@ -252,8 +255,13 @@ fn checkAid(t: *const lk.Target, g: *Gate) void {
 /// Applied on both paths, so the picture and the ruling cover the same set.
 fn visible(t: *const lk.Target, set: cfg.Tuned) bool {
     if (t.at == null) return false;
-    if (t.age_ms > staleMs(t.aton)) return false;
+    if (t.age_ms > age.limits(t.aton, t.sog_mps).gone_ms) return false;
     return !set.hidden(t.sog_mps, t.aton);
+}
+
+/// True when nobody heard this target for so long that the mariner must see it.
+fn isOld(t: *const lk.Target) bool {
+    return t.age_ms > age.limits(t.aton, t.sog_mps).old_ms;
 }
 
 // ---- the scene ----------------------------------------------------------------
@@ -292,7 +300,9 @@ pub fn draw(c: *lk.Chart) void {
 }
 
 /// One vessel: the triangle, its heading line and its speed vector, coloured
-/// by the ruling already in its gate.
+/// by the ruling already in its gate. An old one is an open triangle with a
+/// cross and has no lines: nobody knows where it points or goes now. It stays
+/// red when it was dangerous, as silence ends no danger.
 fn drawVessel(
     c: *lk.Chart,
     t: *const lk.Target,
@@ -306,7 +316,8 @@ fn drawVessel(
     var idb: [id_len]u8 = undefined;
     var pick: Pick = .{};
     pick.vessel(t, sol);
-    c.symbol(objectId(&idb, t.mmsi, .symbol), .target, at, .{
+    const old = isOld(t);
+    c.symbol(objectId(&idb, t.mmsi, .symbol), if (old) .target_old else .target, at, .{
         .color = color,
         // Heading is where the hull points and course over ground is where it
         // is going. The symbol claims the first, falls back to the second, and
@@ -314,6 +325,7 @@ fn drawVessel(
         .rot_deg = t.heading_deg orelse t.cog_deg orelse 0,
         .pick = .{ .title = pick.title(t), .rows = pick.rows() },
     });
+    if (old) return;
     // The heading line takes the reported heading alone: a line the target did
     // not claim is a course, not a heading.
     if (vec.ray(at, t.heading_deg, vec.heading_line_m)) |line| {
@@ -332,14 +344,15 @@ fn drawVessel(
     }
 }
 
-/// One aid to navigation: the diamond, broken open when the aid is virtual.
+/// One aid to navigation: the diamond, broken open when the aid is virtual, and
+/// open with a cross when it is old.
 fn drawAid(c: *lk.Chart, t: *const lk.Target, at: lk.Point) void {
     var idb: [id_len]u8 = undefined;
     var pick: Pick = .{};
     pick.aid(t);
     c.symbol(
         objectId(&idb, t.mmsi, .symbol),
-        if (t.virtual_aton) .aton_virtual else .aton,
+        if (isOld(t)) .aton_old else if (t.virtual_aton) .aton_virtual else .aton,
         at,
         .{
             // An aid that has drifted off its charted position is a hazard in
@@ -363,10 +376,6 @@ fn ownShip() ?cpa.State {
         .sog_mps = inputs.sog.fresh() orelse 0,
         .cog_deg = inputs.cog.fresh() orelse 0,
     };
-}
-
-fn staleMs(is_aton: bool) i64 {
-    return if (is_aton) stale_aton_ms else stale_target_ms;
 }
 
 // ---- the gate table -------------------------------------------------------

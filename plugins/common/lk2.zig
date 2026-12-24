@@ -521,6 +521,11 @@ pub const AisOpts = struct {
     /// minutes, so a vessel's window would age one out while it is still on
     /// station.
     aton_max_age_ms: i64 = default_aton_max_age_ms,
+    /// For a plugin whose limits depend on more than the kind of the target. It
+    /// gives the ages at which the plugin treats this target in another way, and
+    /// the library wakes the plugin just past each one. The two windows above
+    /// are not read then.
+    turns: ?*const fn (*const Target) [2]i64 = null,
 };
 
 /// The AIS target set, recorded and aged by the library. Declare it beside the
@@ -575,16 +580,19 @@ pub fn subscribeAis(comptime opts: AisOpts) type {
             at_mono_ms = mono;
         }
 
-        /// When the next target in the set ages out, monotonic, or null when
-        /// none can. Each target keeps its own clock, so the set produces one
+        /// When the next target in the set crosses a limit, monotonic, or null
+        /// when none can. Each target keeps its own clock, so the set produces one
         /// appointment per target rather than one for the snapshot.
         fn lkStaleAt(mono: i64) ?i64 {
             var next: ?i64 = null;
             for (list[0..count]) |*t| {
                 const window = if (t.aton) opts.aton_max_age_ms else opts.max_age_ms;
-                const at = at_mono_ms + window - t.age_ms;
-                if (at <= mono) continue;
-                if (next == null or at < next.?) next = at;
+                const windows = if (opts.turns) |turns| turns(t) else [2]i64{ window, window };
+                for (windows) |w| {
+                    const at = at_mono_ms + w - t.age_ms;
+                    if (at <= mono) continue;
+                    if (next == null or at < next.?) next = at;
+                }
             }
             return next;
         }
@@ -3342,6 +3350,36 @@ test "a plugin with no declared input holds no appointment" {
     try W.onEvent(.{ .store_changed = storeJson("environment.wind.directionTrue", "215") });
     try W.onEvent(.{ .timer = draw_timer });
     try expect.expectEqual(@as(usize, 1), raw_lk.test_hooks.count(.timer_set));
+}
+
+/// A plugin whose limits depend on the speed of the ship.
+const WatchTurns = struct {
+    pub const inputs = struct {
+        pub const traffic = subscribeAis(.{ .max = 2, .turns = turns });
+    };
+    fn turns(t: *const Target) [2]i64 {
+        return if ((t.sog_mps orelse 0) > 1) .{ 60_000, 180_000 } else .{ 360_000, 600_000 };
+    }
+    pub fn onUpdate() void {}
+};
+
+test "a plugin with limits of its own wakes at each one" {
+    raw_lk.test_hooks.reset();
+    defer raw_lk.test_hooks.reset();
+    const W = Wiring(WatchTurns);
+    raw_lk.test_hooks.advance(1);
+    try W.start(.{ .api = raw_lk.api_version, .config = .null });
+    try W.onEvent(.{ .ais_changed = "{\"targets\":[" ++
+        "{\"mmsi\":899000101,\"lat\":38.97,\"lon\":-76.46,\"sog\":5,\"age_ms\":0}," ++
+        "{\"mmsi\":899000102,\"lat\":38.98,\"lon\":-76.47,\"sog\":0,\"age_ms\":0}]}" });
+    var at: i64 = 0;
+    for ([_]i64{ 60_000, 180_000, 360_000, 600_000 }) |limit| {
+        const wake = raw_lk.test_hooks.last(.timer_set).?;
+        at += wake.num;
+        try expect.expectEqual(limit + 1, at);
+        raw_lk.test_hooks.advance(wake.num);
+        try W.onEvent(.{ .timer = wake.id });
+    }
 }
 
 /// A plugin watching the traffic and nothing else.
