@@ -962,14 +962,8 @@ pub const Sets = struct {
     }
 
     /// One openable chart, with the dataset identity compose deduplicates on.
-    ///
-    /// A BAKED archive states no DSID: the identity is in the source cell it
-    /// was made from. That cell is still in the same folder, so the identity is
-    /// read from `source` by stem. A set whose source cells have been deleted reports
-    /// edition 0, and two such copies of a cell fall back to the downloaded
-    /// one winning.
-    fn openableOf(self: *Sets, c: library.Cell, source: *const library.Scan) !Openable {
-        const id = identityOf(c, source);
+    fn openableOf(self: *Sets, c: library.Cell, source: *const Identities) !Openable {
+        const id = source.of(c);
         const path = try self.gpa.dupeSentinel(u8, c.path, 0);
         errdefer self.gpa.free(path);
         return .{
@@ -978,22 +972,6 @@ pub const Sets = struct {
             .edition = id.edition,
             .update = id.update,
         };
-    }
-
-    /// The dataset edition and update number of one chart.
-    ///
-    /// A BAKED archive states no DSID, so the identity is read off the source
-    /// cell it was made from, matched by stem in the same folder. A set whose
-    /// source cells have been deleted reports 0, and an update check skips it.
-    fn identityOf(c: library.Cell, source: *const library.Scan) struct { edition: u32, update: u32 } {
-        if (c.facts.edition != 0) return .{ .edition = c.facts.edition, .update = c.facts.update };
-        const stem = library.stemOf(c.name);
-        for (source.cells) |o| {
-            if (o.facts.edition == 0) continue;
-            if (!std.mem.eql(u8, library.stemOf(o.name), stem)) continue;
-            return .{ .edition = o.facts.edition, .update = o.facts.update };
-        }
-        return .{ .edition = 0, .update = 0 };
     }
 
     /// When a file was last written, in nanoseconds, or null when it cannot be
@@ -1084,6 +1062,9 @@ pub const Sets = struct {
         // chart there is lifted out of the archive.
         const archive = bake.isArchive(path);
 
+        var known = Identities.init(self.gpa, scan);
+        defer known.deinit();
+
         // The first cell to prepare of each stem, for the stale test below.
         var sources = std.StringHashMap(*const library.Cell).init(self.gpa);
         defer sources.deinit();
@@ -1135,7 +1116,7 @@ pub const Sets = struct {
                     // archive has to answer for the edition or a shell asking
                     // what is installed reads none.
                     var f = library.fileOf(fa, c) catch continue;
-                    const id = identityOf(c, scan);
+                    const id = known.of(c);
                     f.edition = id.edition;
                     f.update = id.update;
                     fill(library.File, found.addOne(fa) catch continue, f);
@@ -1147,7 +1128,7 @@ pub const Sets = struct {
                 const stem = library.stemOf(c.name);
                 if (ready.contains(stem)) continue;
                 var f = library.fileOf(fa, c) catch continue;
-                const id = identityOf(c, scan);
+                const id = known.of(c);
                 f.edition = id.edition;
                 f.update = id.update;
                 // A shell prepares this cell again, and the list holds the
@@ -1172,7 +1153,7 @@ pub const Sets = struct {
             for (p.cells) |c| {
                 if (c.kind == .source) continue;
                 charts += 1;
-                openable.append(self.gpa, self.openableOf(c, scan) catch continue) catch {};
+                openable.append(self.gpa, self.openableOf(c, &known) catch continue) catch {};
                 if (c.band >= 1 and c.band <= 6) {
                     if (lo == 0 or c.band < lo) lo = c.band;
                     if (c.band > hi) hi = c.band;
@@ -1189,7 +1170,7 @@ pub const Sets = struct {
                 unprepared += 1;
             } else {
                 charts += 1;
-                openable.append(self.gpa, self.openableOf(c, scan) catch continue) catch {};
+                openable.append(self.gpa, self.openableOf(c, &known) catch continue) catch {};
             }
             if (c.band >= 1 and c.band <= 6) {
                 if (lo == 0 or c.band < lo) lo = c.band;
@@ -1262,6 +1243,42 @@ pub const Sets = struct {
         }
         openable.deinit(self.gpa);
         files_arena.deinit();
+    }
+};
+
+/// The dataset edition and update number of the charts of one set.
+///
+/// A BAKED archive states no DSID: the identity is in the source cell it was
+/// made from. That cell is still in the same folder, so the identity is read
+/// from there by stem. A set whose source cells have been deleted reports
+/// edition 0, an update check skips it, and two such copies of a cell fall
+/// back to the downloaded one winning.
+///
+/// The source cells are in a map: a coast has thousands of charts, and a search
+/// through all cells for each chart costs seconds.
+const Identities = struct {
+    by_stem: std.StringHashMap(Identity),
+
+    const Identity = struct { edition: u32 = 0, update: u32 = 0 };
+
+    /// The strings are those of `source`, so it outlives this.
+    fn init(gpa: std.mem.Allocator, source: *const library.Scan) Identities {
+        var self: Identities = .{ .by_stem = .init(gpa) };
+        for (source.cells) |o| {
+            if (o.facts.edition == 0) continue;
+            const slot = self.by_stem.getOrPut(library.stemOf(o.name)) catch continue;
+            if (!slot.found_existing) slot.value_ptr.* = .{ .edition = o.facts.edition, .update = o.facts.update };
+        }
+        return self;
+    }
+
+    fn deinit(self: *Identities) void {
+        self.by_stem.deinit();
+    }
+
+    fn of(self: *const Identities, c: library.Cell) Identity {
+        if (c.facts.edition != 0) return .{ .edition = c.facts.edition, .update = c.facts.update };
+        return self.by_stem.get(library.stemOf(c.name)) orelse .{};
     }
 };
 
