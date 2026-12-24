@@ -2,9 +2,10 @@
 # stand-in for the core, so this one says if the two are the same.
 #
 #   ZTK_HEADLESS=1 zig-out/bin/lookout test/core/chart.tcl
-#   ZTK_HEADLESS=1 ZTK_SCALE=2 zig-out/bin/lookout test/core/chart.tcl
+#   ZTK_HEADLESS=1 ZTK_SCALE=2 zig-out/bin/lookout test/core/chart.tcl 2
 #
-# The second one is a screen with two pixels for each point. Run both.
+# The second one is a screen with two pixels for each point, and the 2 at the end
+# checks that it is one. Run both.
 #
 # With no display the clock of ztk does not run, so each step waits for its
 # result and not for a time.
@@ -30,6 +31,13 @@ proc view {i} { lindex [lookout::chart view] $i }
 
 set changes 0
 bind . <<LookoutView>> {incr changes}
+
+# The chart hears the density of the screen from its widget.
+lookout::view .view -width 1024 -height 768
+pack .view
+update
+binary scan [string range [binary decode base64 [ztk::snapshot .view]] 16 19] I wide
+until "[lindex [concat $argv 1] 0] pixels for each point" {$wide == [winfo width .view] * [lindex [concat $argv 1] 0] && [winfo width .view] == 1024 && [winfo height .view] == 768}
 
 lookout::chart open {}
 until "open with no charts" {[lookout::chart state] eq "open" && [lookout::chart scale] > 0}
