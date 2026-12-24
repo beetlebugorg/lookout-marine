@@ -11,6 +11,13 @@ A path of a chart (`.pmtiles`) at the end opens this chart too. A touch, a click
 
 **The boat of a demo is not real.** So no file of the app itself can start it, "Demo" stands at the top for as long as a demo plays, and the boat ends with it. Do not play a demo on a boat that is under way.
 
+| Demo | What it shows |
+|---|---|
+| `annapolis.demo` | A boat sails from the bay to the mouth of Spa Creek |
+| `what-is-that.demo` | A press on two buoys and on a light, and the app says what they are |
+| `night.demo` | The harbor by day and by night |
+| `depth.demo` | A safety line of 3 meters in place of 10, and the water that is deep enough shows. Only for a device that no boat uses: when a person stops it in the middle, the safety line stays where it was then |
+
 ## A demo is a text
 
 One step in each line, and `#` begins a comment. Places are degrees, latitude first. An unknown word is an error with its line.
