@@ -1,4 +1,5 @@
-# The first screen: what this build is, and the way to a chart.
+# The first page: what this build is, and the way to a chart. It is there until a
+# person has made the choice one time (`lookout::setup done`).
 
 namespace eval start {
     variable version ""
@@ -10,35 +11,66 @@ namespace eval start {
 proc start::show {} {
     variable version
     set w .start
+    if {[winfo exists $w]} return
     frame $w
     ztk::class $w add card
+    frame $w.words
+    frame $w.ways
+    ztk::class $w.words add clear
+    ztk::class $w.ways add clear
     label $w.title -text "Lookout Marine"
-    label $w.early -text "Early build. Not for navigation."
+    label $w.early -text "Not for navigation"
+    label $w.warning -text "Lookout is a prototype, and no certified navigation system. Always have official charts aboard." -wraplength 262 -justify center
     label $w.version -text $version
     set order {noaa open online look}
     foreach s [::lookout::library list] { if {[dict get $s on]} { set order {look noaa open online}; break } }
     foreach b $order { button $w.$b }
-    $w.noaa configure -text "Get free charts from NOAA" -command { start::close; noaa::open }
-    $w.open configure -text "Open a chart" -image icon-charts -compound left -command { start::close; page::open Charts; chart::choose }
-    $w.online configure -text "Choose an online chart" -command { start::close; online::open }
-    $w.look configure -text "Show my charts" -command start::close
+    $w.noaa configure -text "Get free charts from NOAA" -command { setup::from noaa }
+    $w.open configure -text "Use charts on this device" -command { setup::from device }
+    $w.online configure -text "Choose an online chart" -command { setup::from online }
+    $w.look configure -text "Show my charts" -command start::over
     if {[lindex $order 0] ne "look" || ![ready::finding]} charts
-    foreach {part class} {title title early early version sub} { ztk::class $w.$part add $class }
-    pack $w.title -padx 24 -pady {22 6}
-    pack $w.early -padx 24
-    if {$version ne ""} { pack $w.version -padx 24 -pady {4 0} }
+    foreach {part class} {title title early early warning sub version sub} { ztk::class $w.$part add $class }
+    pack $w.title $w.early -in $w.words
+    pack $w.warning -in $w.words -pady {6 0}
+    if {$version ne ""} { pack $w.version -in $w.words -pady {6 0} }
     foreach b $order {
         set first [expr {$b eq [lindex $order 0]}]
         ztk::class $w.$b add [expr {$first ? "main" : "press"}]
-        pack $w.$b -fill x -padx 24 -pady [list [expr {$first ? 20 : 10}] [expr {$b eq [lindex $order end] ? 24 : 0}]]
+        pack $w.$b -in $w.ways -fill x -pady [list [expr {$first ? 0 : 10}] 0]
+        raise $w.$b
     }
+    foreach part {title early warning version} { raise $w.$part }
     screen::layout
+}
+
+# The words stand above the buttons. In a low window, such as a phone on its side,
+# they stand beside them.
+proc start::Place {x0 y0 x1 y1} {
+    set w .start
+    set room [expr {$y1 - $y0}]
+    set side [expr {$room < 430 && $x1 - $x0 >= 544}]
+    $w.warning configure -wraplength [expr {$side ? 230 : 262}]
+    if {$side} {
+        grid $w.words -row 0 -column 0 -padx {24 12} -pady 20
+        grid $w.ways -row 0 -column 1 -padx {12 24} -pady 20 -sticky ew
+    } else {
+        grid $w.words -row 0 -column 0 -padx 24 -pady {20 0}
+        grid $w.ways -row 1 -column 0 -padx 24 -pady {18 22} -sticky ew
+    }
+    grid columnconfigure $w $side -weight 1
+    update idletasks
+    set high [winfo reqheight $w]
+    place $w -x [expr {($x0 + $x1) / 2}] -y [expr {max($y0 + $high / 2, ($y0 + $y1) * .45)}] -anchor center -width [expr {$side ? min(590, $x1 - $x0) : 310}]
 }
 proc start::close {} { destroy .start }
 
-# The core has read the charts of this device. They are behind the first screen, or
+# A person who wants no charts now is not asked again.
+proc start::over {} { setup::over; close }
+
+# The core has read the charts of this device. They are behind the first page, or
 # there are none, as when their folder is gone.
 proc start::charts {} {
     if {![winfo exists .start]} return
-    .start.look configure -text [expr {[::lookout::library charts] ne "" ? "Show my charts" : "Look around first"}]
+    .start.look configure -text [expr {[::lookout::library charts] ne "" ? "Show my charts" : "Set up later"}]
 }

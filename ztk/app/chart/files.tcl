@@ -11,6 +11,8 @@ namespace eval chart {
     variable fitting 0
     # The prepared charts that a person opened as files
     variable loose {}
+    # Those of them that open just now
+    variable tried {}
     # All charts, the view before the new ones came into view, the view of
     # them, and the end of the wait for it
     variable all {}
@@ -70,6 +72,7 @@ proc chart::open {files} {
     # Those that were opened before stay, behind the new ones.
     foreach f $loose { if {$f ni $new} { lappend old $f } }
     set loose [list {*}$new {*}$old]
+    variable tried $new
     Show [list {*}$loose {*}[::lookout::library charts]] $new
 }
 
@@ -140,9 +143,11 @@ proc chart::State {} {
         failed {
             set fitting 0
             hud::status chart ""
-            screen::note "This chart did not open. $reason" 1
+            screen::note [Unopened $reason] 1
+            page::refresh Charts
         }
         open {
+            variable tried {}
             Tell
             # An open chart starts as an overview of the world.
             if {$fitting} {
@@ -165,6 +170,30 @@ proc chart::State {} {
         }
         default Tell
     }
+}
+
+# 1 when there is a chart. After an open that failed, the one of before stays.
+proc chart::There {} {
+    set state [lindex [::lookout::chart state] 0]
+    expr {$state eq "open" || $state eq "failed" && [::lookout::chart scale] > 0}
+}
+
+# Why the chart did not open, in words. A file that a person opened is not on the
+# chart then, and the chart of before stays.
+proc chart::Unopened {reason} {
+    variable tried
+    variable loose
+    variable all ""
+    set names [join [lmap f $tried { charts::Fit [file tail $f] }] " and "]
+    set many [expr {[llength $tried] > 1}]
+    set loose [lmap f $loose { if {$f in $tried} continue; set f }]
+    # The core has no reason for a file that it cannot read.
+    set none [expr {$reason in {"the chart did not open" "the charts did not open"}}]
+    if {$names eq ""} { return "This chart did not open.[expr {$none ? "" : " [string toupper $reason 0 0]"}]" }
+    if {$none} {
+        return "$names did not open. [expr {$many ? "They are no charts, or a part of them is missing." : "It is no chart, or a part of it is missing."}]"
+    }
+    return "$names did not open: [string trimright $reason .]."
 }
 
 # The fit is done. The view can be the right one already, and then no event

@@ -15,7 +15,7 @@ const Call = command.Call;
 const Value = ztcl.Value;
 const Result = ztcl.Error!Value;
 
-pub const run = command.area("mariner", .{ .get = get, .set = set, .info = info, .list = list, .languages = languages, .color = color });
+pub const run = command.area("mariner", .{ .get = get, .set = set, .info = info, .list = list, .languages = languages, .color = color, .boat = boat, .depthplan = depthplan });
 
 /// One foot in meters
 const foot = 0.3048;
@@ -76,6 +76,10 @@ const categories = [_][]const u8{ "base", "standard", "other" };
 /// The settings of now. Null in a test, until a command needs them. Only the main thread.
 var now: ?Mariner = null;
 
+/// The draft of the boat and the water that a person wants under the keel, in
+/// meters. 0 when nobody said it. Only the main thread.
+var hull: [2]f64 = .{ 0, 0 };
+
 fn current() *Mariner {
     if (now == null) now = start(command.app.chart, true);
     return &now.?;
@@ -117,11 +121,20 @@ pub fn copy(to: *Mariner, from: *const Mariner) void {
 /// that the file belongs to that thread.
 pub fn recall(ch: *Chart) void {
     now = start(ch, true);
+    const saved = std.mem.span(ch.api.store_text(ch.store orelse return, c_api.store_depths, "boat") orelse return);
+    var words = std.mem.tokenizeScalar(u8, saved, ' ');
+    var new: [2]f64 = undefined;
+    for (&new) |*x| {
+        x.* = std.fmt.parseFloat(f64, words.next() orelse return) catch return;
+        if (!(x.* > 0 and x.* <= deepest)) return;
+    }
+    hull = new;
 }
 
 /// For a test, which starts with a new chart.
 pub fn forget() void {
     now = null;
+    hull = .{ 0, 0 };
 }
 
 // ---- The verbs ---------------------------------------------------------------
@@ -217,6 +230,75 @@ fn color(c: Call) Result {
     var rgb: [3]u8 = undefined;
     for (&rgb, out[0..3]) |*b, x| b.* = @intFromFloat(@round(std.math.clamp(x, 0, 1) * 255));
     return .{ .str = try std.fmt.allocPrint(c.it.alloc(), "#{x:0>2}{x:0>2}{x:0>2}", .{ rgb[0], rgb[1], rgb[2] }) };
+}
+
+/// The draft and the clearance, or nothing. With two numbers it saves them.
+/// The settings of the chart stay as they are: `depthplan` says what they need.
+fn boat(c: Call) Result {
+    if (c.args.len == 0) {
+        if (hull[0] == 0) return .empty;
+        return ztcl.value.newList(c.it.alloc(), &.{ .{ .double = hull[0] }, .{ .double = hull[1] } });
+    }
+    try c.count(2, 2, "?draft clearance?");
+    const new = try pair(c);
+    if (std.meta.eql(new, hull)) return .empty;
+    try command.app.chart.keep(saveBoat, new);
+    hull = new;
+    return .empty;
+}
+
+/// What a boat needs, in meters, and the picture of it. The core has the rules.
+/// A draft of 0 stands for a small boat to start with.
+fn depthplan(c: Call) Result {
+    try c.count(3, 3, "draft clearance unit");
+    const units = [_][]const u8{ "meters", "feet" };
+    const size = [2]f64{ try number(c, 0, "draft", 0, deepest), try number(c, 1, "clearance", 0, deepest) };
+    const api = command.app.chart.api;
+    var p: c_api.DepthPlan = .{};
+    api.depth_plan(size[0], size[1], @intCast(try word(c, 2, "unit", &units)), &p);
+    var picture: c_api.DepthPreview = .{};
+    api.depth_preview(&p, &picture);
+
+    var lines: [picture.y.len]Value = @splat(.empty);
+    for (&picture.y, &lines) |*y, *line| line.* = try doubles(c, y);
+    var spots: [picture.spot_x.len]Value = @splat(.empty);
+    for (&spots, 0..) |*spot, i| spot.* = try ztcl.value.newList(c.it.alloc(), &.{
+        .{ .double = picture.spot_x[i] },
+        .{ .double = picture.spot_y[i] },
+        .{ .int = picture.spot_sounding[i] },
+        .{ .int = @intFromBool(picture.spot_bold[i] != 0) },
+    });
+    var clearances = p.clearances;
+    for (&clearances) |*x| x.* *= p.metres_per_unit;
+    return ztcl.value.newList(c.it.alloc(), &.{
+        .{ .str = "draft" },           .{ .double = p.draft_m },
+        .{ .str = "clearance" },       .{ .double = p.clearance_m },
+        .{ .str = "rounded" },         .{ .double = p.draft_rounded_m },
+        .{ .str = "safety-depth" },    .{ .double = p.safety_depth_m },
+        .{ .str = "shallow-contour" }, .{ .double = p.shallow_contour_m },
+        .{ .str = "safety-contour" },  .{ .double = p.safety_contour_m },
+        .{ .str = "deep-contour" },    .{ .double = p.deep_contour_m },
+        .{ .str = "clearances" },      try doubles(c, &clearances),
+        .{ .str = "max" },             .{ .double = p.draft_max * p.metres_per_unit },
+        .{ .str = "lines" },           try ztcl.value.newList(c.it.alloc(), &lines),
+        .{ .str = "spots" },           try ztcl.value.newList(c.it.alloc(), &spots),
+    });
+}
+
+/// The first two words, each more than 0
+fn pair(c: Call) ztcl.Error![2]f64 {
+    var out: [2]f64 = undefined;
+    for (&out, [_][]const u8{ "draft", "clearance" }, 0..) |*x, name, i| {
+        x.* = try number(c, i, name, 0, deepest);
+        if (x.* == 0) return c.fail("NUMBER", "bad {s} \"{s}\": must be more than 0", .{ name, try c.text(i) });
+    }
+    return out;
+}
+
+fn doubles(c: Call, items: []const f64) Result {
+    const out = try c.it.alloc().alloc(Value, items.len);
+    for (items, out) |x, *o| o.* = .{ .double = x };
+    return ztcl.value.newList(c.it.alloc(), out);
 }
 
 // ---- One setting -------------------------------------------------------------
@@ -326,5 +408,13 @@ fn apply(x: *Chart, new: Mariner) void {
     x.showMariner();
     const store = x.store orelse return;
     x.api.store_write_mariner(store, &new);
+    x.api.store_flush(store);
+}
+
+fn saveBoat(x: *Chart, new: [2]f64) void {
+    const store = x.store orelse return;
+    var text: [64]u8 = undefined;
+    const line = std.fmt.bufPrintSentinel(&text, "{d} {d}", .{ new[0], new[1] }, 0) catch return;
+    x.api.store_set_text(store, c_api.store_depths, "boat", line);
     x.api.store_flush(store);
 }

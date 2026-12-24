@@ -408,7 +408,7 @@ proc screen::Place {} {
     Ride
     # A lost position is there at once.
     motion::shown [list .zoom .scale .picture .compass .note .credit {*}[expr {$::hud::known eq "lost" ? "" : ".follow"}]]
-    if {[winfo exists .start]} { place .start -x $center -y [expr {max($y0 + [winfo reqheight .start] / 2, ($y0 + $y1) * .45)}] -anchor center -width 310 }
+    if {[winfo exists .start]} { start::Place $x0 $y0 $x1 $y1 }
 }
 
 # The card with the numbers on a small window. It gets higher for the buttons, and
@@ -456,16 +456,26 @@ proc screen::Rides {} {
 }
 
 # The label of the picture under the chart. With the scale above the bar, it is in
-# the line of the scale, at its right. A long name goes above the scale, and so does
-# each one with the scale beside the bar.
+# the line of the scale, at its right, and its foot is that of the scale. A narrow
+# window cuts a long name, so the label covers no more of the chart. A wide one has
+# room above the scale for it.
 proc screen::Picture {x0 x1 low above side} {
     variable gap
+    variable wide
     if {[.picture cget -text] eq ""} { place forget .picture; return }
+    hud::fitpicture
     set need [winfo reqwidth .picture]
     if {[winfo manager .scale] ne ""} {
         set high [winfo reqheight .scale]
         set x [expr {$x0 + [winfo reqwidth .scale] + $gap}]
-        if {$low <= $above && $x + $need + $gap <= $x1 - [winfo reqwidth .zoom]} { place .picture -x $x -y $low -anchor sw -height $high; return }
+        set room [expr {$x1 - $::hud::size - $gap - $x}]
+        if {$low <= $above && !$wide && $need > $room} {
+            hud::fitpicture $room
+            set need [winfo reqwidth .picture]
+            if {$need > $room} hud::fitpicture
+        }
+        # A finger needs more height than the small scale has.
+        if {$low <= $above && $need <= $room} { place .picture -x $x -y $low -anchor sw -height [expr {max(44, $high)}]; return }
         incr low [expr {-$high - $gap}]
     }
     place .picture -x $x0 -y [expr {$side >= $need ? $low : min($low, $above)}] -anchor sw -height {}
@@ -479,7 +489,7 @@ proc screen::Credit {x0 x1 low} {
     if {[winfo manager .scale] ne ""} { incr low [expr {-[winfo reqheight .scale] - $gap}] }
     # On a wide window the scale is beside the numbers, and this is wider.
     if {$wide && [winfo manager .bar] ne ""} { set low [expr {min($low, [dict get [place info .bar] -y] - [winfo reqheight .bar] - $gap)}] }
-    if {[winfo manager .picture] ne "" && [dict get [place info .picture] -x] == $x0} { set low [expr {min($low, [dict get [place info .picture] -y] - [winfo reqheight .picture] - $gap)}] }
+    if {[winfo manager .picture] ne ""} { set low [expr {min($low, [dict get [place info .picture] -y] - [winfo reqheight .picture] - $gap)}] }
     # The buttons at the right stay free.
     .credit configure -wraplength [expr {max(120, min(360, $x1 - $x0 - $::hud::size - 2 * $gap))}]
     place .credit -x $x0 -y $low -anchor sw

@@ -14,6 +14,11 @@ proc check {what condition} {
 }
 # The work is fast, so this writes down what the line said.
 set said {}
+set early ""
+trace add execution ready::Read enter {apply {args {
+    set p [lookout::library progress]
+    if {$::early eq "" && [dict get $p state] ne "idle"} { set ::early [expr {[dict get $p state] eq "done" || ![string match *.zip [dict get $p path]]}] }
+}}}
 trace add execution hud::Say leave {apply {args { lappend ::said [.what.name cget -text] }}}
 # And the charts that had the thin line at the bar.
 set lined {}
@@ -25,8 +30,9 @@ proc shoot {name} {
     set f [open $::picture-$name.png wb]; puts -nonewline $f [binary decode base64 [ztk::snapshot .]]; close $f
 }
 if {$step eq "make"} {
-    # Three small charts can be ready before the line counts one.
-    check "the line for the zip" {[lsearch $said "Looking at*"] >= 0 || [lsearch $said "Preparing charts*"] >= 0}
+    # Three small charts can be ready before the line counts one, or before the
+    # app looks for the first time.
+    check "the line for the zip" {$early eq 1 || [lsearch $said "Looking at*"] >= 0 || [lsearch $said "Preparing charts*"] >= 0}
     # A chart is open now, so the line at the top stays for the place under the cross.
     check "only the thin line for a cell" {"US5MD1MC.000" in $lined && "Preparing the chart…" ni $said}
     shoot work

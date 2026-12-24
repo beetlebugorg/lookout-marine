@@ -110,6 +110,7 @@ pub const Noaa = struct {
             .{ "preparing", .{ .int = s.preparing } },
             .{ "prepared", .{ .int = s.prepared } },
             .{ "toprepare", .{ .int = s.to_prepare } },
+            .{ "bands", try ch.library.bandData(a, &s.band_done, &s.band_total) },
             .{ "reason", .{ .text = try a.dupe(u8, std.mem.sliceTo(&s.err, 0)) } },
             .{ "run", .{ .int = s.run } },
             .{ "removing", .{ .int = s.removing } },
