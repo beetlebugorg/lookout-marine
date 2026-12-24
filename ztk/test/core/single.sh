@@ -21,11 +21,12 @@ door="$home/config/lookout-marine/window"
 chart="$home/a [chart] {ä.pmtiles"
 cp "$2" "$chart"
 fail() { echo "single: $1" >&2; exit 1; }
+private() { [ "$(stat -c %a "$door" 2>/dev/null || stat -f %Lp "$door")" = 600 ] || fail "the mode of the door is not 600"; }
 up() { for i in $(seq 100); do [ -s "$door" ] && return; sleep 0.1; done; fail "no door after 10 s"; }
 
 "$app" "$here/single.tcl" "$home/config/lookout-marine" "$chart" > "$home/out" 2>&1 & first=$!
 up
-[ "$(stat -c %a "$door" 2>/dev/null || stat -f %Lp "$door")" = 600 ] || fail "others can read the door"
+private
 cd "$home"
 timeout 20 "$app" "a [chart] {ä.pmtiles" gone.pmtiles || fail "the second start did not end"
 wait $first || { cat "$home/out" >&2; fail "the first program"; }
@@ -44,6 +45,9 @@ old=$(cat "$door")
 "$app" > "$home/out" 2>&1 & first=$!
 for i in $(seq 100); do [ "$(cat "$door")" != "$old" ] && break; sleep 0.1; done
 [ "$(cat "$door")" != "$old" ] || fail "an old door keeps the app closed"
+# The app opens its door in a callback, and a script at its top. A number such as
+# 0600 was not the same in both.
+private
 timeout 20 "$app" > "$home/more" 2>&1 || fail "the second start did not end"
 grep -q "charts opened" "$home/more" && fail "the second start opened a window"
 kill -0 $first || fail "the first window closed"

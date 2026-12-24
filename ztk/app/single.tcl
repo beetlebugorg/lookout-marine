@@ -60,7 +60,7 @@ proc single::Listen {path word} {
     file mkdir [file dirname $path]
     set new $path.new
     file delete $new
-    set f [open $new {WRONLY CREAT EXCL} 0600]
+    set f [open $new {WRONLY CREAT EXCL} 0o600]
     puts $f [list [lindex [fconfigure $s -sockname] 2] $word]
     close $f
     file rename -force $new $path
