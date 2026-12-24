@@ -1,0 +1,224 @@
+// The interface between Lookout Marine and a plugin, version 2.
+//
+// This file is the only place that defines it. A tool makes the host side, the
+// Zig kit, and the reference page from it. The plugin is a core WebAssembly
+// module for the engine of ztcl: the component model is not in use, and the
+// file only has the form of WIT. No plugin uses this version yet.
+//
+// How a type crosses the border:
+//
+//   s32, u32, bool, enum, handle   one i32
+//   s64, f64                       one i64, one f64
+//   string, list<u8>               two i32: a pointer and a length in bytes
+//   list of a record               two i32: a pointer and a count. Each record
+//                                  has the layout of an `extern struct` of
+//                                  wasm32, so nobody writes or reads JSON.
+//   string or list in a record     two u32: a pointer and a length
+//   option<f64>, option<f32>       NaN is "nothing"
+//   option<string>                 length 0 is "nothing"
+//
+// Each call checks each range against the memory of the module. The host
+// copies what it keeps before the call ends. A pointer of the host never
+// reaches the module.
+//
+// Each function that gives `s32` gives 0 or a count when it worked. A negative
+// value is an `error-code`, and `last-error` has a sentence for the log.
+//
+// Units: meters, meters per second, degrees true, kelvin, milliseconds.
+
+package lookout:plugin@2.0.0;
+
+interface host {
+    enum error-code {
+        // -1: the person or the manifest does not give this right.
+        denied,
+        // -2: a value is not valid. No part of the call has an effect. Only
+        // `publish` and `ships-publish` leave out a bad one and take the rest.
+        args,
+        // -3: a limit is reached. Try again later or with less.
+        limit,
+        // -4: a wrong or closed handle.
+        handle,
+        // -5: a range outside the memory of the module.
+        memory,
+        // -6: there is no such key.
+        missing,
+    }
+
+    // A connection, a timer, a request, or a file. It belongs to one plugin
+    // and one start of it, and the host never gives the number again.
+    type handle = s32;
+    // Milliseconds since 1970, or 0 for "now".
+    type time = s64;
+
+    record place { lat: f64, lon: f64 }
+
+    // ---- For each plugin, with no right -----------------------------------
+
+    last-error: func(buf: list<u8>) -> s32;
+    enum level { debug, info, warn, error }
+    log: func(l: level, text: string);
+    // The clock of the day. It can jump when the GPS sets it.
+    now: func() -> time;
+    // A clock that never jumps, to measure how long something took.
+    clock: func() -> s64;
+    timer: func(ms: s32, repeat: bool) -> handle;
+    // Ends a timer, a connection, a socket, a request, or a file.
+    close: func(h: handle) -> s32;
+
+    enum state { starting, running, degraded, stopped }
+    // One line for the person. `row` is the row of the list of connections
+    // from 1, or 0 for the plugin itself.
+    status: func(row: u32, s: state, detail: string) -> s32;
+
+    // ---- Values of the boat: vessel.publish, vessel.read ------------------
+
+    // The number of a path, such as "navigation.speedOverGround". A plugin asks
+    // one time and then sends only the number.
+    path: func(name: string) -> s32;
+    enum kind { nothing, number, position }
+    // `number` uses x. `position` has the latitude in x and the longitude in y.
+    record value { path: s32, kind: kind, x: f64, y: f64, at: time }
+    // The count of values that the store took. A bad one is left out, so a wrong
+    // depth never costs the position beside it. `row` as in `status`.
+    publish: func(row: u32, values: list<value>) -> s32;
+    // Takes the place of the paths of the call before.
+    subscribe: func(paths: list<s32>) -> s32;
+
+    // ---- Ships and marks with AIS: ais.publish, ais.read -------------------
+
+    // The bits of `flags`.
+    //   1 it is an aid to navigation   2 a virtual one   4 off its position
+    record ship {
+        mmsi: u32, flags: u32,
+        lat: option<f64>, lon: option<f64>,
+        speed: option<f64>, course: option<f64>, heading: option<f64>,
+        // The type of the aid from 0 to 31, or -1.
+        aid: s32,
+        name: option<string>,
+        at: time,
+    }
+    ships-publish: func(row: u32, ships: list<ship>) -> s32;
+    ships-subscribe: func() -> s32;
+
+    // ---- The chart: overlay.draw, view.read ---------------------------------
+
+    enum color { ownship, target, target-danger, track, layline-port, layline-stbd, warning }
+    enum sign { ownship, target, aid, aid-virtual }
+    record row { label: string, text: string }
+    // `follows` moves the object with the boat between two positions.
+    record symbol {
+        id: string, sign: sign, color: color, at: place,
+        turn: f64, scale: f64, follows: bool,
+        title: option<string>, rows: list<row>,
+    }
+    record line {
+        id: string, color: color, dash: bool, follows: bool,
+        // Points of the screen
+        width: f64,
+        points: list<place>,
+    }
+    record area { id: string, color: color, alpha: f64, ring: list<place> }
+    // First deletes, then sets. An object stays until its id is deleted or set
+    // again. All of the call or nothing.
+    draw: func(delete: list<string>, symbols: list<symbol>, lines: list<line>, areas: list<area>) -> s32;
+    view-subscribe: func() -> s32;
+
+    // ---- Alarms: alerts.raise ------------------------------------------------
+
+    enum severity { alarm, warning, notice }
+    // One `key` is one alert. A second call with the key changes its text, and
+    // an alarm that the person silenced stays silent.
+    alert: func(key: string, s: severity, title: string, body: string) -> s32;
+    // The reason of the alert is over.
+    alert-end: func(key: string) -> s32;
+
+    // ---- Tables that the person opens ----------------------------------------
+
+    // The manifest has the tables with their columns, so an app can show their
+    // names before the plugin runs.
+    //   `band` sorts first: 0 is above 1, whatever the person sorts by.
+    //   `cells` has one cell for each column.
+    record cell { number: option<f64>, text: option<string> }
+    record table-row { id: string, band: s32, at: option<place>, cells: list<cell> }
+    table-set: func(table: string, rows: list<table-row>) -> s32;
+    table-delete: func(table: string, ids: list<string>) -> s32;
+
+    // ---- The network ------------------------------------------------------------
+
+    // Each one gives a handle at once. What happened comes as an event.
+    tcp: func(host: string, port: u32) -> handle;
+    udp: func(port: u32) -> handle;
+    web-socket: func(url: string, protocols: list<string>) -> handle;
+    send: func(h: handle, data: list<u8>) -> s32;
+    // To an address in numbers. The host looks up no name here.
+    send-to: func(h: handle, address: string, port: u32, data: list<u8>) -> s32;
+    record header { name: string, text: string }
+    // GET only. `length` 0 is the whole body, at most 4 MiB.
+    get: func(url: string, headers: list<header>, offset: s64, length: s64) -> handle;
+
+    // ---- Storage, files, and the bus -----------------------------------------
+
+    // Gives the full length. It writes at most the length of `buf`.
+    load: func(key: string, buf: list<u8>) -> s32;
+    // An empty value deletes the key. The file is written before the call ends.
+    save: func(key: string, data: list<u8>) -> s32;
+    read: func(h: handle, offset: s64, buf: list<u8>) -> s32;
+    write: func(h: handle, data: list<u8>) -> s32;
+    // The count of the plugins that got it.
+    bus: func(topic: string, data: list<u8>) -> s32;
+}
+
+// What a module gives to the host. The kit writes these four functions, and a
+// plugin only has its handlers.
+interface plugin {
+    use host.{handle, value, ship, place, kind, header, time};
+
+    // 2 for this file.
+    version: func() -> s32;
+    // Memory for an event. The host writes it, and the module frees it after
+    // the call of `event`.
+    room: func(bytes: u32) -> u32;
+    // `settings` is a JSON object with each setting, as the manifest names them.
+    // It is the only JSON here: its form belongs to the plugin.
+    start: func(settings: string) -> s32;
+    // One event at a time. A plugin ignores a kind that it does not know.
+    event: func(kind: event-kind, h: handle, data: list<u8>);
+
+    // Each kind with the record in `data`.
+    enum event-kind {
+        // string: the settings, as for `start`
+        settings,
+        // u32: the rights that the plugin has now, one bit for each
+        rights,
+        // nothing: `h` is the timer
+        timer,
+        // list<value>: `kind` nothing means that the value is gone
+        values,
+        // list<ship>: all ships, and `at` says when each one was heard
+        ships,
+        // two places: south west and north east. The longitude can be past 180.
+        view,
+        // nothing: `h` is a connection that is open now
+        opened,
+        // bytes: a part of a TCP stream, one datagram, or one whole message
+        data,
+        // string: why the connection or the request ended. The host ends it, not
+        // the plugin.
+        closed,
+        // response, with the bytes of the body
+        response,
+        // file: the person opened a file for this plugin
+        file,
+        // string: the table that is on the screen now, or not any more
+        table-opened,
+        table-closed,
+        // bus-message
+        bus,
+        // nothing: the last event
+        stop,
+    }
+    record response { status: s32, url: string, headers: list<header>, body: list<u8> }
+    record file { name: string, size: s64, writable: bool }
+    record bus-message { topic: string, sender: string, data: list<u8> }
+}
