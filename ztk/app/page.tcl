@@ -67,6 +67,9 @@ proc page::define {name body {title ""}} { variable pages; dict set pages $name 
 proc page::section {name {value ""}} { variable sections; dict set sections $name $value }
 
 proc page::shown {} { motion::here .page }
+
+# 1 when the lower edge of the page lies on the bar or below it
+proc page::covers {} { expr {[motion::Bottom [motion::at .page]] > [winfo y .bar]} }
 proc page::at {} { if {[shown]} { lindex [Shown] end 0 } }
 
 proc page::open {name args} {
