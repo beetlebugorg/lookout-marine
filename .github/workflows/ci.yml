@@ -23,8 +23,9 @@ concurrency:
 
 env:
   ZIG_VERSION: "0.17.0"
-  # The program that runs the tests of the screens. The version is the one that
-  # ztk/build.zig.zon names, and the sum is that of the file in its release.
+  # The program that runs the tests of the screens, and the sum of its file in
+  # the release. The app itself is built with the commit of ztk that
+  # ztk/build.zig.zon names, which is newer than beta 28. Name beta 29 in both.
   ZTK_VERSION: "1.0.0-beta.28"
   ZTK_SHA256: "d0f2ba19f3944baac6cb9fd3b89bd033d698f1ab2b08ef5d5ae164fe130c15ac"
 
@@ -54,11 +55,12 @@ jobs:
           cd ztk
           zig build --fetch=all || zig build --fetch=all
 
-      # mesa-vulkan-drivers has lavapipe, a Vulkan driver that needs no GPU.
+      # glslc makes the shaders of ztk. mesa-vulkan-drivers has lavapipe, a Vulkan
+      # driver that needs no GPU.
       - name: Install the libraries
         run: |
           sudo apt-get update
-          sudo apt-get install -y libvulkan-dev libpng-dev libwebp-dev mesa-vulkan-drivers
+          sudo apt-get install -y libvulkan-dev libpng-dev libwebp-dev glslc mesa-vulkan-drivers
 
       - name: Build WAMR for the plugins
         run: scripts/build-wamr.sh linux-x64
@@ -84,6 +86,6 @@ jobs:
           zig build lib -Doptimize=fast -Dplugins=true
           cd ztk && zig build -Doptimize=safe -Dplugins=true
 
-      - name: Draw a chart with the app
+      - name: Start the app with the real core
         working-directory: ztk
         run: ZTK_HEADLESS=1 zig-out/bin/lookout test/core/chart.tcl
