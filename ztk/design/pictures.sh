@@ -33,7 +33,7 @@ for pal in day night; do
     one $dev-$pal-vessel $dev $pal 1 0 vessel
   done
   for dev in narrow computer; do
-    for panel in marks mark markedit routes newroute route; do one $dev-$pal-$panel $dev $pal 0 0 $panel; done
+    for panel in marks mark markedit routes newroute route active; do one $dev-$pal-$panel $dev $pal 0 0 $panel; done
   done
   one phone-$pal-settings phone $pal 0 0 settings
   one phone-$pal-moved moved $pal 0 0

@@ -3,13 +3,16 @@
 #   marks     the list of the marks           mark      one mark
 #   markedit  its name, sign, and color       routes    the list of the routes
 #   newroute  a route of points at the cross  route     a finger moves a point
+#   active    the route that the boat follows
 set PANEL $env(PANEL); set env(PANEL) ""
 source [file join [file dirname [file normalize [info script]]] panels.tcl]
 
 # No red and no green: those belong to the buoys and the lights of the chart.
 array set M [expr {$pal eq "day"
-    ? {blue #0b5cad teal #00686b orange #b45309 violet #6d3bbf brown #7a4a2b ink #14212b route #d63f24}
-    : {blue #35648f teal #2c6a6b orange #94601f violet #66508f brown #7a5a40 ink #a9a08f route #b0402a}}]
+    ? {blue #0b5cad teal #00686b orange #b45309 violet #6d3bbf brown #7a4a2b ink #14212b route #e38039 active #d63f24}
+    : {blue #35648f teal #2c6a6b orange #94601f violet #66508f brown #7a5a40 ink #a9a08f route #301705 active #330803}}]
+# The colors of S-52 for a route: APLRT, and PLRTE for the active one.
+if {[info exists env(ROUTE)]} {lassign $env(ROUTE) M(route) M(active)}
 foreach {sign d} {
     anchor "M12 7v14M12 3a2 2 0 1 0 0 4a2 2 0 0 0 0-4M8 10.500h8M4.500 14c.5 4 3.500 6.500 7.500 7c4-.5 7-3 7.500-7"
     fuel "M5 21v-16a2 2 0 0 1 2-2h5a2 2 0 0 1 2 2v16M3.500 21h12M5 10h9M14 12h2.500a1.500 1.500 0 0 1 1.500 1.500v3a1.500 1.500 0 0 0 3 0v-8l-3-3"
@@ -76,7 +79,7 @@ proc dot {x y n {picked 0}} {
     set r [expr {$picked ? 17 : 13}]
     .c create oval [expr {$x-$r-2}] [expr {$y-$r-2}] [expr {$x+$r+2}] [expr {$y+$r+2}] -fill $::K(halo) -outline {}
     .c create oval [expr {$x-$r}] [expr {$y-$r}] [expr {$x+$r}] [expr {$y+$r}] -width 3 -outline $::M(route) -fill [expr {$picked ? $::M(route) : $::K(halo)}]
-    .c create text $x $y -text $n -font {Inter 13 bold} -fill [expr {$picked ? $::K(halo) : $::K(boat)}]
+    .c create text $x $y -text $n -font {Inter 13 bold} -fill [expr {$picked && $::pal eq "day" ? "#14212b" : $::K(boat)}]
 }
 # Between two points: a plus puts a new point there.
 proc more {p q} {
@@ -186,6 +189,18 @@ switch $PANEL {
         set k [expr {($W-52)/2}]
         press 20 176 $k 46 press "Remove" s-bin; press [expr {32+$k}] 176 $k 46 press "Undo" s-undo
         press 20 230 [expr {$W-40}] 46 main "Done"
+    }
+    active {
+        # S-52: a heavy dotted line, and the next point has a sign of its own.
+        set M(route) $M(active)
+        foreach p [lrange $way 0 end-1] q [lrange $way 1 end] {
+            .c create line {*}$p {*}$q -fill $K(halo) -width 10 -capstyle round
+            .c create line {*}$p {*}$q -fill $M(route) -width 7 -dash {1 11} -capstyle round
+        }
+        set i 0; foreach p $way {dot {*}$p [incr i]}
+        lassign [lindex $way 1] x y; set r 20
+        .c create oval [expr {$x-$r}] [expr {$y-$r}] [expr {$x+$r}] [expr {$y+$r}] -outline $K(halo) -width 7
+        .c create oval [expr {$x-$r}] [expr {$y-$r}] [expr {$x+$r}] [expr {$y+$r}] -outline $M(route) -width 3.5
     }
     newroute {
         set way [lrange $way 0 2]

@@ -37,6 +37,7 @@ The design for [lookout-marine#58](https://github.com/beetlebugorg/lookout-marin
 | The routes | [phone](pictures/narrow-day-routes.webp), [computer](pictures/computer-day-routes.webp) | [phone](pictures/narrow-night-routes.webp), [computer](pictures/computer-night-routes.webp) |
 | A new route | [phone](pictures/narrow-day-newroute.webp), [computer](pictures/computer-day-newroute.webp) | [phone](pictures/narrow-night-newroute.webp), [computer](pictures/computer-night-newroute.webp) |
 | A route, to change | [phone](pictures/narrow-day-route.webp), [computer](pictures/computer-day-route.webp) | [phone](pictures/narrow-night-route.webp), [computer](pictures/computer-night-route.webp) |
+| The active route | [phone](pictures/narrow-day-active.webp), [computer](pictures/computer-day-active.webp) | [phone](pictures/narrow-night-active.webp), [computer](pictures/computer-night-active.webp) |
 
 - **One new button, "Places",** opens the marks, the routes, and the tracks. The nearest mark comes first, with its distance and its course from the boat.
 - **A mark is a pin with a sign.** The point of the pin is the place. The sign says what it is, so the color is not needed.
@@ -47,7 +48,10 @@ The design for [lookout-marine#58](https://github.com/beetlebugorg/lookout-marin
 - **A new route needs one thumb:** the chart moves below the cross, and one large button adds the point. A long press on the chart adds one too, and on a computer a click.
 - **The panel says that nobody checked the route against the depths.** That line stays until the app can check it.
 
-**Not decided:** the colors and the lines of a route. The red here is the color of S-52 for a planned route, `PLRTE`, by day. By night, S-52 has it so dark that these pictures use a lighter one. Reed writes what S-52 asks for.
+- **The active route looks different without color too:** a heavy dotted line, and a ring around the next point. Each other route is a plain line.
+- **The colors are those of S-52:** `PLRTE` (red) for the active route and `APLRT` (orange) for each other one, by day and at night. The shape of each sign is ours, because S-52 names the signs and does not show them in the parts that we have.
+
+**Not decided:** whether the lines at night are bright enough on a real screen in the dark. S-52 has them this dark on purpose. A lighter line is a choice against S-52.
 
 ## Signs that work without color
 
