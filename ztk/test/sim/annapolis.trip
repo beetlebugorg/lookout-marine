@@ -1,0 +1,11 @@
+# A trip of ten minutes off Annapolis, made by hand. No real vessel sailed it.
+# Seconds, latitude, longitude, course, speed in knots, draft in meters, and if
+# the GPS talks. Between two lines the boat goes straight. The GPS is silent
+# from the fifth to the sixth minute.
+  0 38.956000 -76.430000 330.0 6.0 1.8 1
+150 38.959608 -76.432674 325.0 6.0 1.8 1
+240 38.961656 -76.434515 300.0 6.0 1.8 1
+300 38.962490 -76.436368 300.0 6.0 1.8 0
+360 38.963323 -76.438221 300.0 6.0 1.8 1
+480 38.964990 -76.441927 340.0 5.0 1.8 1
+600 38.967600 -76.443147 340.0 5.0 1.8 1

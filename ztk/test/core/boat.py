@@ -81,15 +81,16 @@ def feed(c):
     time.sleep(60)
 
 
-server = socket.create_server(("127.0.0.1", 0))
-threading.Thread(target=take, args=(server,), daemon=True).start()
-# ZTK_HEADLESS= shows the window.
-env = dict({"ZTK_HEADLESS": "1"}, **os.environ, LOOKOUT_NMEA=f"127.0.0.1:{server.getsockname()[1]}")
-if not env["ZTK_HEADLESS"]:
-    del env["ZTK_HEADLESS"]
-# A home of its own: the app remembers a turned chart, and it must not change the
-# settings of the person who runs this.
-with tempfile.TemporaryDirectory() as home:
-    env.update(HOME=home, XDG_CONFIG_HOME=home + "/config", XDG_DATA_HOME=home + "/data", APPDATA=home)
-    code = subprocess.run(sys.argv[1:], env=env, timeout=60).returncode
-sys.exit(code)
+if __name__ == "__main__":
+    server = socket.create_server(("127.0.0.1", 0))
+    threading.Thread(target=take, args=(server,), daemon=True).start()
+    # ZTK_HEADLESS= shows the window.
+    env = dict({"ZTK_HEADLESS": "1"}, **os.environ, LOOKOUT_NMEA=f"127.0.0.1:{server.getsockname()[1]}")
+    if not env["ZTK_HEADLESS"]:
+        del env["ZTK_HEADLESS"]
+    # A home of its own: the app remembers a turned chart, and it must not change the
+    # settings of the person who runs this.
+    with tempfile.TemporaryDirectory() as home:
+        env.update(HOME=home, XDG_CONFIG_HOME=home + "/config", XDG_DATA_HOME=home + "/data", APPDATA=home)
+        code = subprocess.run(sys.argv[1:], env=env, timeout=60).returncode
+    sys.exit(code)
