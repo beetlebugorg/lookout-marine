@@ -131,8 +131,10 @@ void lookout_set_view(lookout *h, const lookout_view *v);
 /* Glide from the view `from` to the one that is set now, in `seconds`. Call it
  * after lookout_set_view, lookout_follow_set, lookout_course_up_set, or
  * lookout_reset_rotation, with the view of before. A view far away starts near
- * its end. A pan, a zoom, a turn, or a fling with 0,0 ends it where it is. With
- * 0 seconds the new view stays as it is. */
+ * its end, with the zoom and the turn of the new view. The last picture stays
+ * until the renderer has one for the new place, for 0.5 s at most. A pan, a
+ * zoom, a turn, or a fling with 0,0 ends it where it is. With 0 seconds the new
+ * view stays as it is. */
 void lookout_glide_from(lookout *h, const lookout_view *from, double seconds);
 void lookout_get_view(lookout *h, lookout_view *out);
 int  lookout_resize(lookout *h, uint32_t width, uint32_t height); /* points */

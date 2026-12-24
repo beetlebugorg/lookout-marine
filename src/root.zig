@@ -979,6 +979,9 @@ pub const Lookout = struct {
     /// Follow mode and course-up, off until a shell turns them on.
     follow: Follow = .{},
     glide: Glide = .{},
+    /// Since when the last picture stays up, as the renderer has nothing yet
+    /// for a view that the chart jumped to. 0 when it does not.
+    hold_ms: i64 = 0,
     /// Own ship between fixes, and where this frame draws it (lon, lat).
     ship: ShipDisplay = .{},
     ship_at: ?[2]f64 = null,
@@ -2041,8 +2044,10 @@ pub const Lookout = struct {
         if (!on) return self.follow.clear();
         self.follow.on = true;
         self.follow.applied = null;
+        const old = self.cam.*;
         self.tickShip();
         self.followTick();
+        self.jumped(old);
     }
 
     /// Turn course-up on or off. On, the chart turns so own ship's heading
@@ -2502,6 +2507,7 @@ pub const Lookout = struct {
     /// ground may want build() for fresh detail.
     pub fn setView(self: *Lookout, v: View) void {
         self.glide.stop();
+        const old = self.cam.*;
         self.cam.center = camera.lonLatToWorld(v.lon, v.lat);
         self.cam.zoom = cthost.toCt(v.zoom);
         self.cam.rotation = v.rotation_deg * std.math.pi / 180.0;
@@ -2510,8 +2516,43 @@ pub const Lookout = struct {
         // stale cursor pivot) on the next frames.
         self.cam.setTarget();
         self.cam.clampY();
+        self.jumped(old);
         self.markDirty();
     }
+
+    /// The longest time that the last picture stays up after a jump.
+    const hold_max_ms: i64 = 500;
+
+    /// The view is at another place at once. Ground that the renderer has not
+    /// made yet draws as the sign for "no chart here", and that is not true. So
+    /// the last picture stays until the new one is ready. A host that moves the
+    /// view in small steps gets each of them.
+    fn jumped(self: *Lookout, old: camera.Camera) void {
+        if (self.ct.m.built == null or self.sceneCovers()) {
+            self.hold_ms = 0;
+            return;
+        }
+        if (self.hold_ms != 0) return;
+        const at = old.worldToScreen(self.cam.center);
+        const way = std.math.hypot(at.x - old.vw / 2, at.y - old.vh / 2);
+        if (way > 0.25 * @min(old.vw, old.vh) or @abs(self.cam.zoom - old.zoom) > 0.5) self.hold_ms = clock.ticksMs();
+    }
+
+    fn sceneCovers(self: *Lookout) bool {
+        const m = &self.ct.m;
+        if (!m.has_coverage) return false;
+        const he = self.cam.halfExtents();
+        return @abs(camera.wrapDx(self.cam.center.x, m.cov_origin.x)) + he.x <= m.cov_hw and
+            @abs(self.cam.center.y - m.cov_origin.y) + he.y <= m.cov_hh;
+    }
+
+    fn holds(self: *Lookout) bool {
+        if (self.hold_ms == 0) return false;
+        if (clock.ticksMs() - self.hold_ms < hold_max_ms and (self.ct.m.scene_partial or !self.sceneCovers())) return true;
+        self.hold_ms = 0;
+        return false;
+    }
+
     /// Glide from the view `from` to the one that is set now, in `seconds`. A
     /// hand on the chart ends it where it is. With follow on, own ship leads.
     pub fn glideFrom(self: *Lookout, from: View, seconds: f64) void {
@@ -2520,6 +2561,7 @@ pub const Lookout = struct {
         old.zoom = cthost.toCt(from.zoom);
         old.rotation = from.rotation_deg * std.math.pi / 180.0;
         self.glide.start(self.cam, old, if (self.follow.on) self.shipWorld() else null, seconds);
+        if (self.sceneCovers()) self.hold_ms = 0;
         self.markDirty();
     }
     pub fn view(self: *Lookout) View {
@@ -2714,7 +2756,8 @@ pub const Lookout = struct {
     /// scaminLat, and `styleLatMoved` handles that.
     pub fn tickAnim(self: *Lookout, dt: f64) void {
         self.cam.tick(dt);
-        self.glide.tick(self.cam, dt, if (self.follow.on) self.shipWorld() else null);
+        // Nobody sees the way while the last picture stays.
+        if (self.hold_ms == 0) self.glide.tick(self.cam, dt, if (self.follow.on) self.shipWorld() else null);
         self.markDirty();
     }
 
@@ -3438,6 +3481,7 @@ pub const Lookout = struct {
     const BUILD_SPIN_MAX: u32 = 5000;
 
     pub fn build(self: *Lookout) !void {
+        self.hold_ms = 0;
         self.ensureAtlases();
         self.ensureStyle();
         self.flushSheets();
@@ -3615,6 +3659,7 @@ pub const Lookout = struct {
         // surface, under the host's gpu lock.
         var ok = false;
         if (self.ct.renderPrepare()) |uniforms| {
+            if (self.holds()) return false;
             // Captured while the lock is held: what this frame actually shows.
             // A gesture landing mid-present moves the camera, and marking THAT
             // view drawn would swallow its frame.
