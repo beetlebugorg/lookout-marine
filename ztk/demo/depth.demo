@@ -4,8 +4,6 @@
 # chart US5MD1MC of NOAA, and the safety line of a new app.
 start 38.9640 -76.4620 14
 wait 2
-try "Show the buttons"
-wait 0.8
 tap Settings
 wait 0.8
 tap Depths
@@ -22,8 +20,6 @@ tap Close
 wait 2
 move 38.9770 -76.4720 3.5
 wait 2.5
-try "Show the buttons"
-wait 0.8
 tap Settings
 wait 0.5
 try Depths

@@ -97,7 +97,7 @@ proc demo::Circle {id x y} {
         frame $w
         ztk::class $w add demofinger
     }
-    place $w -x [expr {round($x)}] -y [expr {round($y)}] -width 52 -height 52 -anchor center
+    place $w -x [expr {round($x)}] -y [expr {round($y)}] -width 30 -height 30 -anchor center
     raise $w
 }
 
@@ -213,6 +213,8 @@ proc demo::do-start {lat lon zoom} {
     }
     Whole
     Clear
+    # The line of the lookout has the top of a small screen.
+    if {[Is finger]} { place .demomark -relx 0 -x 12 -y 72 -anchor nw }
     Cover 0
 }
 
@@ -448,6 +450,10 @@ proc demo::Seen {name} {
     set end [expr {[Now] + 4000}]
     while {[set w [Control $name]] eq ""} {
         if {[Now] > $end} { error "a person sees no \"$name\" now" }
+        # On a small screen it can be behind the button for the others, which close
+        # by themselves after a while.
+        set more [Control "Show the buttons"]
+        if {$more ne "" && ![string match "*: *" $name]} { Press {*}[Middle $more]; Wait 700; continue }
         Later 50
     }
     # A person reads it first.
@@ -738,7 +744,7 @@ if {$file eq ""} { puts stderr "lookout play.tcl DEMO ?-again? ?CHART ...?"; exi
 if {[catch { demo::Read $file } ::demo::steps]} { puts stderr $::demo::steps; exit 2 }
 uplevel #0 [list source $app]
 ztk::style add {
-    Frame.demofinger { background: rgba(40, 50, 60, 0.30); border: 2px solid rgba(255, 255, 255, 0.85); border-radius: 26px; }
+    Frame.demofinger { background: rgba(255, 255, 255, 0.75); border: 1px solid rgba(16, 32, 44, 0.35); border-radius: 15px; }
     Label.demopointer { background: transparent; color: #101820; padding: 0px; }
     Label.demopointer:hover { background: transparent; }
     Frame.democover.a0 { background: rgba(16, 32, 44, 0.15); }

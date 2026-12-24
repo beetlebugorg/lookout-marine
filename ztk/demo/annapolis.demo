@@ -39,11 +39,7 @@ back 1.5
 wait 1
 zoom 1 1
 wait 3
-try "Show the buttons"
-wait 0.7
 tap Night
 wait 3.5
-try "Show the buttons"
-wait 0.7
 tap Day
 wait 2.5

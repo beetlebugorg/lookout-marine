@@ -15,6 +15,7 @@ A path of a chart (`.pmtiles`) at the end opens this chart too. A touch, a click
 | Demo | What it shows |
 |---|---|
 | `annapolis.demo` | One minute on board. The boat sails in between buoys 7 and 8, and a person looks around |
+| `anchorage.demo` | A person on board looks for a place to anchor, and the boat sails on |
 | `what-is-that.demo` | A press on two buoys and on a light, and the app says what they are |
 | `night.demo` | The harbor by day and by night |
 | `depth.demo` | A safety line of 3 meters in place of 10, and the water that is deep enough shows. |
@@ -33,7 +34,7 @@ One step in each line, and `#` begins a comment. Places are degrees, latitude fi
 | `move LAT LON SECONDS` | Drags until this place is in the middle, with as many strokes as it needs |
 | `zoom LEVELS SECONDS` | Two fingers, or the wheel. 1 is twice as large, -1 is half |
 | `tap LAT LON` | Opens the report of what is there. A finger brings the place under the cross and presses its name. A mouse uses the menu of the chart, "What is here?" |
-| `tap NAME` | A press on the control that has this name for a person |
+| `tap NAME` | A press on the control that has this name for a person. `*` stands for any text. On a small screen it opens the buttons first when it needs them |
 | `try NAME` | The same, and nothing when no such control shows. For a step that only one size of window has |
 | `wait SECONDS` | |
 
