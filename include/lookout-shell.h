@@ -84,9 +84,10 @@ typedef struct {
 } lookout_license;
 
 /* The components `shell` ships with: "macos", "ios", "android", "linux" or
- * "windows". One manifest serves every build, so a shell reads the entries that
- * name it and no others. A shell the manifest never names gets this app's terms
- * and no components. NULL only when the read cannot be allocated. */
+ * "windows", and for the new app in ztk/ "ztk-linux", "ztk-macos", "ztk-windows"
+ * or "ztk-ios". One manifest serves every build, so a shell reads the entries
+ * that name it and no others. A shell the manifest never names gets this app's
+ * terms and no components. NULL only when the read cannot be allocated. */
 lookout_licenses *lookout_licenses_read(const char *shell);
 void              lookout_licenses_free(lookout_licenses *l);
 /* The components, in the order the manifest lists them. Group them by `group`
