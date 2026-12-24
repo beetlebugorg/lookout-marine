@@ -11,7 +11,7 @@ namespace eval chart {
     variable fitting 0
     # The prepared charts that a person opened as files
     variable loose {}
-    # Those of them that open just now
+    # Those of them that open just now, for the words when they do not
     variable tried {}
     # All charts, the view before the new ones came into view, the view of
     # them, and the end of the wait for it
@@ -72,7 +72,6 @@ proc chart::open {files} {
     # Those that were opened before stay, behind the new ones.
     foreach f $loose { if {$f ni $new} { lappend old $f } }
     set loose [list {*}$new {*}$old]
-    variable tried $new
     Show [list {*}$loose {*}[::lookout::library charts]] $new
 }
 
@@ -80,6 +79,7 @@ proc chart::open {files} {
 proc chart::Reload {} {
     variable loose
     variable fitting 0
+    variable tried {}
     variable all ""
     variable place [::lookout::chart view]
     ::lookout::chart open [list {*}$loose {*}[::lookout::library charts]]
@@ -97,6 +97,9 @@ proc chart::Show {paths {new {}}} {
     variable fits
     incr fits
     variable fitting 1
+    # A chart from the list is no file of the person.
+    variable loose
+    variable tried [lmap f $new { if {$f ni $loose} continue; set f }]
     variable all [expr {$new ne "" && [llength $new] < [llength $paths] ? $paths : ""}]
     variable place ""
     ::lookout::chart open [expr {$all ne "" ? $new : $paths}]
@@ -189,7 +192,7 @@ proc chart::Unopened {reason} {
     set loose [lmap f $loose { if {$f in $tried} continue; set f }]
     # The core has no reason for a file that it cannot read.
     set none [expr {$reason in {"the chart did not open" "the charts did not open"}}]
-    if {$names eq ""} { return "This chart did not open.[expr {$none ? "" : " [string toupper $reason 0 0]"}]" }
+    if {$names eq ""} { return "This chart did not open.[expr {$none ? "" : " [string trimright [string toupper $reason 0 0] .]."}]" }
     if {$none} {
         return "$names did not open. [expr {$many ? "They are no charts, or a part of them is missing." : "It is no chart, or a part of it is missing."}]"
     }

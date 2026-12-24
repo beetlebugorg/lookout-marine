@@ -64,8 +64,8 @@ proc ready::stop {} {
 }
 
 # The core works on PATH now, or did so last. Those that a person asked for
-# before it ended with nobody looking.
-proc ready::Passed {path} {
+# before it ended with nobody looking, and WHY has the reasons of the core.
+proc ready::Passed {path {why {}}} {
     variable asked
     variable had
     set at [lsearch -exact $asked $path]
@@ -77,11 +77,15 @@ proc ready::Passed {path} {
     foreach f $before {
         set s [charts::Find $f]
         if {$s ne "" && [dict get $s charts] + [dict get $s pictures]} { set good 1; lappend new {*}[Of $f]; continue }
-        Refused $f [expr {$s ne "" && [dict get $s refused] ? "the chart could not be read" : "there is no chart in it"}]
+        Refused $f [dict getdef $why $f [expr {$s ne "" && [dict get $s refused] ? "the chart could not be read" : "there is no chart in it"}]]
     }
     if {!$good} return
     if {$new eq ""} { set new [New] }
-    if {$new eq ""} return
+    if {$new eq ""} {
+        # Pictures alone say where to look, when there is no chart.
+        foreach f $before { if {[Only $f]} { Pictures 1; break } }
+        return
+    }
     # More comes that the person asked for too.
     variable ordered
     set keep $ordered
@@ -152,7 +156,7 @@ proc ready::Read {} {
     Old
     set p [Now]
     set state [dict get $p state]
-    if {$from eq "library"} { Passed [dict get $p path] }
+    if {$from eq "library"} { Passed [dict get $p path] [dict getdef $p failed {}] }
     if {$state in {reading working}} {
         variable first
         if {!$busy} {

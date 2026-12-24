@@ -45,6 +45,9 @@ pub const Library = struct {
     /// the close ones.
     bands: [6]u32 = @splat(0),
     shown: Shown = .{},
+    /// The last files that failed, and why, for an app that looked too late.
+    /// Owned.
+    failures: std.ArrayList(Failure) = .empty,
     /// The sets that a person removed, whose prepared charts still have to go.
     /// Owned.
     gone: std.ArrayList(Gone) = .empty,
@@ -54,6 +57,8 @@ pub const Library = struct {
     /// The sets changed, and the chart does not know their pictures yet.
     moved: bool = false,
 
+    const Failure = struct { path: [:0]u8, reason: []u8 };
+    const failures_max = 32;
     const Gone = struct { path: [:0]u8, tries: u32 = 0 };
     /// Windows keeps a folder while the chart has a file of it open.
     const tries_max = 100;
@@ -97,6 +102,9 @@ pub const Library = struct {
         for (l.gone.items) |g| l.gpa.free(g.path);
         l.gone.deinit(l.gpa);
         l.gone = .empty;
+        while (l.failures.items.len > 0) l.forgive(l.failures.items.len - 1);
+        l.failures.deinit(l.gpa);
+        l.failures = .empty;
         l.phase = .idle;
     }
 
@@ -249,6 +257,10 @@ pub const Library = struct {
             .idle => {
                 l.last = .{};
                 l.bands = @splat(0);
+                for (l.failures.items, 0..) |f, i| if (std.mem.eql(u8, f.path, path)) {
+                    l.forgive(i);
+                    break;
+                };
                 l.fresh = l.api.add(s, path) != 0;
                 // The files can be other ones by now.
                 if (!l.fresh) _ = l.api.rescan(s, path);
@@ -310,9 +322,24 @@ pub const Library = struct {
         };
         l.publish();
         l.show(end, why);
+        if (end == .failed) l.blame(path, why) catch {};
         l.gpa.free(l.queue.orderedRemove(0));
         l.phase = .idle;
         l.stopped = false;
+    }
+
+    fn blame(l: *Library, path: [:0]const u8, why: []const u8) Allocator.Error!void {
+        if (l.failures.items.len == failures_max) l.forgive(0);
+        try l.failures.ensureUnusedCapacity(l.gpa, 1);
+        const own = try l.gpa.dupeSentinel(u8, path, 0);
+        errdefer l.gpa.free(own);
+        l.failures.appendAssumeCapacity(.{ .path = own, .reason = try l.gpa.dupe(u8, why) });
+    }
+
+    fn forgive(l: *Library, i: usize) void {
+        const f = l.failures.orderedRemove(i);
+        l.gpa.free(f.path);
+        l.gpa.free(f.reason);
     }
 
     fn start(l: *Library, path: [:0]const u8, files: []const *const c.File) error{ OutOfMemory, Folder, Start }!void {
@@ -430,6 +457,12 @@ pub const Library = struct {
             before += all;
         }
         if (before > 0) try f.append(a, .{ "bands", try l.bandData(a, &ready, &l.bands) });
+        // Those that failed before this one
+        if (l.failures.items.len > 0) {
+            const out = try a.alloc(Data.Field, l.failures.items.len);
+            for (l.failures.items, out) |x, *o| o.* = .{ try a.dupe(u8, x.path), .{ .text = try a.dupe(u8, x.reason) } };
+            try f.append(a, .{ "failed", .{ .dict = out } });
+        }
         l.progress.put(&arena, try a.dupe(Data, &.{.{ .dict = f.items }}));
     }
 
