@@ -65,6 +65,7 @@ Button.half { min-width: 54px; min-height: 54px; border-radius: 26px; }
 Text.report { background: var(--card); color: var(--ink); border: none; font-size: 16px; outline: none; }
 Menu { background: var(--card); color: var(--ink); font-size: 16px; border: 1px solid var(--edge); border-radius: 12px; box-shadow: 0 2px 10px var(--shade); }
 Menu::item, Menu::item-active { border-radius: 8px; color: var(--ink); }
+Menu.finger::item, Menu.finger::item-active { padding: 11px 14px; }
 Menu::item-active { background-color: var(--go); color: var(--goink); }
 Menu::separator { background-color: var(--line); }
 Menu::accelerator { color: var(--soft); }

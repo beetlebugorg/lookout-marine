@@ -9,7 +9,7 @@ proc chart::Open {x y status at args} {
     if {$status ne "ok"} return
     set m $widget.menu
     destroy $m
-    ::menu $m -tearoff 0
+    menu::new $m
     # A press on the position copies it, so the title is not a dead line.
     set text [::lookout::format position {*}$at]
     $m add command -label "What is here?" -command [list pick::ask $x $y]
