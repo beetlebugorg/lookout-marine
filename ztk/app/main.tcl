@@ -11,6 +11,7 @@ fconfigure $f -encoding utf-8
 ztk::style add [read $f]
 close $f
 
+source [file join $home motion.tcl]
 window::size
 screen::open
 set files [expr {[info exists argv] ? [lmap f $argv { file normalize $f }] : ""}]
