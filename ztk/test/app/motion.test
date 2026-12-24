@@ -263,14 +263,18 @@ test motion.report-2 {the report never touches the ring, in no picture of its wa
 test motion.report-5 {a chart that moved since the line got its words: the report makes room for the place where it is now} -body {
     set out {}
     foreach size {390x720 800x480 1024x600 844x390} {
-        foreach way {{19 -60} {-60 -19} {19 60}} {
+        foreach way {{19 -60} {-60 -19} {19 60} {near -19}} {
             moving phone follow off objects [list [dict create title "Buoy 5" subtitle Light rows [lrepeat 20 {label Shape value pillar depth 0 file ""}] notes {} empty "" footnote ""]]
             set ::motion::way grow
             wm geometry . $size
             drive::Settle
             event generate .chart <<ChartMoved>> -data touch
             wait 400
-            set ::place [set ::core::pinned [lmap a [hud::Middle] b $way { expr {$a + $b} }]]
+            # The ring can stand at the end of the line, and below it.
+            lassign $way dx dy
+            lassign [hud::Middle] x y
+            if {$dx eq "near"} { set dx [expr {[winfo x .what] + [winfo width .what] + 13 - $x}] }
+            set ::place [set ::core::pinned [list [expr {$x + $dx}] [expr {$y + $dy}]]]
             set ::hits {}; set ::highs {}; set ::pictures 0
             set ::core::late {}
             touches 420 aim::open
@@ -281,7 +285,7 @@ test motion.report-5 {a chart that moved since the line got its words: the repor
         }
     }
     set out
-} -cleanup { unset -nocomplain ::core::late; rest; set ::motion::way soft } -result [concat {*}[lrepeat 12 {{} 0 0}]]
+} -cleanup { unset -nocomplain ::core::late; rest; set ::motion::way soft } -result [concat {*}[lrepeat 16 {{} 0 0}]]
 
 test motion.report-6 {the chart stays when the place is beside the report or below it} -body {
     set out {}

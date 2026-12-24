@@ -722,8 +722,10 @@ proc screen::Carry {wide high} {
     lassign $touched x y axis corner first end
     set size [expr {$axis eq "x" ? $wide : $high}]
     set at [expr {$axis eq "x" ? $x : $y}]
-    # A place under the line itself comes out step by step.
-    set part [expr {$end > $first ? min(1.0, max(0.0, ($size - $first) / double($end - $first))) : 1.0}]
+    # A place under the line itself, or near its end, comes out step by step. A
+    # report that goes to the right also goes down, and that is the longer way. So
+    # there the place is out in the first third.
+    set part [expr {$end > $first ? min(1.0, max(0.0, ($axis eq "x" ? 3 : 1) * ($size - $first) / double($end - $first))) : 1.0}]
     set want [expr {[Aside] ? 0 : round(max(0, $corner + $size + $clear - $at) - (1 - $part) * max(0, $corner + $first + $clear - $at))}]
     Pan [expr {$want - $carried}] $axis
     set carried $want
@@ -750,10 +752,18 @@ proc screen::Grown {} {
     if {$goal eq "" || ![winfo exists .report]} return
     lassign $goal wide high
     if {$touched ne "" && $ring ne "" && [set now [Ring]] ne ""} {
-        lassign $touched - - axis - first
+        lassign $touched - - axis corner first end
         set n [expr {$axis eq "y"}]
         set late [expr {max(0, min($carried, round($carried - ([lindex $now $n] - [lindex $ring $n]))))}]
-        if {$n} { set high [expr {max(min($first, $high), $high - $late)}] } else { set wide [expr {max(min($first, $wide), $wide - $late)}] }
+        if {$n} { set high [expr {max(min($first, $high), $high - $late)}] } else {
+            set wide [expr {max(min($first, $wide), $wide - $late)}]
+            # A ring near the end of the line: the report goes down when it is out.
+            variable clear
+            if {$wide < $end && [lindex $now 0] < $corner + $wide + $clear && ![Aside]} {
+                set top [dict get [place info .report] -y]
+                set high [expr {min($high, max([lindex [motion::size .what] 1], round([lindex $now 1]) - $clear - $top))}]
+            }
+        }
     }
     place .report -width $wide -height $high
 }
