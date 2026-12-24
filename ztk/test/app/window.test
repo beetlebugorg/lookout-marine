@@ -10,14 +10,14 @@ proc moves {} { concat {*}[lmap v {zoom* fit northup} { core::calls "chart $v" }
 proc settings {args} { lmap n $args { ::lookout::mariner get $n } }
 
 test window.size-1 {1280 by 800 at the start, and the smallest size of each system} -body {
-    lmap system {Darwin Linux "Windows NT"} { window::size $system; update; list [wm geometry .] [wm minsize .] }
+    lmap system {aqua x11 win32} { window::size $system; update; list [wm geometry .] [wm minsize .] }
 } -match glob -cleanup { wm minsize . 1 1 } -result {{1280x800+* {720 520}} {1280x800+* {640 480}} {1280x800+* {360 480}}}
 
 test window.size-3 {on a small screen the window has all of it} -setup {
     rename winfo Winfo
     proc winfo {what args} { switch $what { screenwidth { return 360 } screenheight { return 640 } }; uplevel 1 [list Winfo $what {*}$args] }
 } -body {
-    window::size Linux
+    window::size x11
     update
     list [wm minsize .] [wm attributes . -zoomed]
 } -match glob -cleanup { rename winfo {}; rename Winfo winfo; wm attributes . -zoomed 0; wm minsize . 1 1; wm geometry . 1280x800; update } -result {{320 480} 1}
@@ -178,7 +178,7 @@ test window.menu-4 {after the touch of a finger the rows are high, and a narrow 
     screen_on computer
     set out {}
     foreach finger {0 1} {
-        set ::menu::finger $finger
+        set ::app::finger $finger
         wm geometry . 360x640
         drive::Settle
         menu::Post .menu
@@ -186,7 +186,27 @@ test window.menu-4 {after the touch of a finger the rows are high, and a narrow 
         destroy .menu.m
     }
     set out
-} -cleanup { set ::menu::finger 0; destroy .menu.m } -result {{} Ctrl+, 0 finger {} 1}
+} -cleanup { set ::app::finger 0; destroy .menu.m } -result {{} Ctrl+, 0 finger {} 1}
+
+test window.keyboard-1 {the first touch of a finger opens the keyboard of ztk for a field, and the panel stays above it} -constraints !mac -body {
+    screen_on computer
+    wm geometry . 360x640
+    set ::app::finger 0
+    goto::place
+    drive::Settle
+    set out [dict get [ztk::keyboard state] visible]
+    goto::close
+    app::Finger
+    goto::place
+    drive::Settle
+    set keys [dict get [ztk::keyboard state] height]
+    lappend out [dict get [ztk::keyboard state] visible] [expr {$keys > 100 && [winfo rooty .goto] + [winfo height .goto] <= 640 - $keys}]
+    goto::close
+    drive::Settle
+    lappend out [dict get [ztk::keyboard state] visible]
+    foreach panel {scale place} { goto::$panel; drive::Settle; lappend out [dict get [ztk::keyboard state] page]; goto::close; drive::Settle }
+    set out
+} -cleanup { set ::app::finger 0; ztk::keyboard configure -mode off; goto::close } -result {0 1 1 0 digits letters}
 
 test window.menu-2 {the menu of the chart, and what is off with no chart} -constraints !mac -body {
     screen_on computer state none

@@ -64,6 +64,9 @@ proc goto::Make {what title field shut} {
     ztk::accessible $w.close -name $shut
     entry $w.text -textvariable ::goto::text
     ztk::accessible $w.text -name $field
+    # The keyboard for a finger: a scale needs the digits alone. ztk remembers
+    # the kind by the name of the field, so the position says its own too.
+    ztk::keyboard field $w.text -inputtype [expr {$what eq "scale" ? "number" : "text"}]
     label $w.sub -justify left -anchor w
     foreach {part class} {title title text field sub sub} { ztk::class $w.$part add $class }
     grid $w.title -row 0 -column 0 -columnspan 5 -sticky w -padx 18 -pady {16 10}
