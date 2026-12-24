@@ -1000,7 +1000,7 @@ pub const Host = struct {
     /// this every frame costs one compare.
     pub fn setOverlay(self: *Host, verts: []const ct.scene.OverlayVertex, generation: u64, u: Uniforms) !void {
         const g = if (self.g) |*g| g else return;
-        try g.setOverlay(verts, generation, u);
+        try g.setOverlay(.{ .triangles = verts, .generation = generation }, u);
     }
 
     pub fn clearOverlay(self: *Host) void {
