@@ -313,6 +313,10 @@ proc demo::do-move {lat lon seconds {beside {0 0}}} {
     set n [expr {max(1, int(ceil(max(abs($dx) / (.9 * [winfo width .chart]), abs($dy) / (.75 * [winfo height .chart])))))}]
     set pause .5
     set each [expr {max(.5, double($seconds) / $n - $pause)}]
+    # A finger that needs half a second for its first 10 points is a long press, and
+    # that opens the menu. So a stroke is quicker than SECONDS when it must be: it
+    # has gone 14 points after 0.3 seconds.
+    set each [expr {max(.5, min($each, .3 * sqrt(.7 * hypot($dx, $dy) / $n / 7)))}]
     for {set i $n} {$i > 0} {incr i -1} {
         lassign [Away $lat $lon] dx dy
         set dx [expr {$dx - $bx}]
