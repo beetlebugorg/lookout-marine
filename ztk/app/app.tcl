@@ -38,3 +38,7 @@ proc app::Tell {event} {
         list $w $command
     }]]
 }
+
+# A field shows the focus with its border, see app/theme.css. The ring of ztk
+# would lie on it in another color.
+option add *Entry.highlightThickness 0

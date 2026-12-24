@@ -7,12 +7,12 @@
     --go: #0b5cad; --goink: #ffffff; --edge: #ffffff; --shade: rgba(10,25,40,0.28);
     --press: #e6ecf1; --warn: #8a4b00; --bad: #b3131b; --badink: #ffffff;
     --badtext: #b3131b; --cross: #14212b; --halo: #ffffff;
-    --number: 34px;
     /* The scales from overview to berthing: BAND1 to BAND6 of the core */
     --part0: #e4f5ff; --part1: #c9edff; --part2: #a7d9fb; --part3: #82caff; --part4: #61b7ff; --part5: #2f8fe0;
     background: #c9edff;
 }
-:root.wide { --number: 38px; }
+/* What the theme of ztk marks, such as chosen text, has the blue of the app. */
+:root { --accent: var(--go); --accent-fg: var(--goink); --focus: var(--go); }
 :root.night {
     --card: #0d1215; --ink: #a9a08f; --soft: #857d70; --line: #252b2f;
     --go: #7a4a12; --goink: #e0c9a6; --edge: #333a3e; --shade: rgba(0,0,0,0.6);
@@ -35,7 +35,10 @@ Frame.tick { background: var(--ink); }
 
 Label { background: transparent; color: var(--ink); padding: 0; font-size: 15px; }
 Label.name { font-size: 13px; font-weight: 600; color: var(--soft); }
-Label.big { font-size: var(--number); font-weight: 700; }
+Label.big { font-size: 34px; font-weight: 700; }
+Label.big.wide { font-size: 38px; }
+/* A phone of 320 points */
+Label.big.slim { font-size: 30px; }
 Label.unit { font-size: 15px; font-weight: 600; color: var(--soft); }
 Label.age { font-size: 13px; font-weight: 700; }
 Label.old { font-weight: 400; color: var(--soft); }
@@ -69,14 +72,17 @@ Button.fix.connect { color: var(--go); text-decoration: underline; }
 Button.north { font-size: 14px; }
 Button.menu { font-size: 12px; min-width: 60px; min-height: 60px; }
 Button.nav { min-width: 84px; min-height: 60px; font-size: 13px; border-radius: 16px; }
-Button.five { min-width: 58px; padding: 0; }
+Button.five { min-width: 56px; padding: 0; }
+:root.slim Button.five { font-size: 12px; }
 Button.press, Button.main { min-height: 48px; }
+/* A button with two lines */
+Button.two { min-height: 58px; font-size: 15px; padding: 0; }
 Button.press { border: 1px solid var(--line); }
 Button.unknown { color: var(--warn); }
 Button.on, Button.main { background: var(--go); border: 1px solid var(--go); color: var(--goink); }
 Button.on:hover, Button.main:hover { background: var(--go); }
 /* Two buttons in one round frame */
-Button.half { min-width: 54px; min-height: 54px; border-radius: 26px; }
+Button.half { min-width: 50px; min-height: 54px; border-radius: 26px; }
 
 Text.report { background: var(--card); color: var(--ink); border: none; font-size: 16px; outline: none; }
 Menu { background: var(--card); color: var(--ink); font-size: 16px; border: 1px solid var(--edge); border-radius: 12px; box-shadow: 0 2px 10px var(--shade); }
@@ -92,7 +98,8 @@ Frame.crosscard { background: var(--card); border: 1px solid var(--edge); border
 Label.crosstext { background: transparent; color: var(--ink); padding: 0; font-size: 14px; font-weight: 600; }
 Label.early { font-size: 17px; font-weight: 700; color: var(--warn); }
 /* The ring around the object of the report */
-Frame.mark { background: transparent; border: 3px solid var(--cross); border-radius: 26px; outline: 2px solid var(--halo); outline-offset: 0px; }
+Frame.mark { background: transparent; border: 2px solid var(--halo); border-radius: 28px; }
+Frame.ring { background: transparent; border: 3px solid var(--cross); border-radius: 26px; }
 
 /* The banner of an alarm (app/alarm/banner.tcl). Only an alarm is filled. */
 Frame.alert { background: var(--card); border: 2px solid var(--warn); border-radius: 18px; box-shadow: 0 2px 12px var(--shade); }

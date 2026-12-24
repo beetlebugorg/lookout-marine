@@ -175,6 +175,7 @@ proc screen::Layout {} {
     lassign [Room $w $h] x0 y0 x1 y1
     set wide [expr {$free >= 800 || ($h < 480 && $x1 - $x0 >= 720)}]
     ztk::class . [expr {$wide ? "add" : "remove"}] wide
+    ztk::class . [expr {$w < 360 ? "add" : "remove"}] slim
     # A menu that opens to the side has no room on a small panel, such as one of
     # 800 by 480 or 1024 by 600.
     variable more [menu::more [expr {!$wide || $h <= 600}]]
@@ -201,11 +202,11 @@ proc screen::Layout {} {
             on {
                 # On a phone on its side it has no room below the compass.
                 if {$wide && $next - $::hud::size < $y0 + $::hud::size + $gap} {
-                    place .follow -x $x0 -y $left -anchor sw
+                    place .follow -x $x0 -y $left -anchor sw -width {}
                     incr left [expr {-$::hud::size - $gap}]
-                } else { place .follow -x $x1 -y $next -anchor se }
+                } else { place .follow -x $x1 -y $next -anchor se -width {} }
             }
-            back { place .follow -x $x0 -y $left -anchor sw; incr left [expr {-$::hud::size - $gap}] }
+            back { place .follow -x $x0 -y $left -anchor sw -width [expr {max([winfo reqwidth .follow], [winfo reqwidth .scale])}]; incr left [expr {-$::hud::size - $gap}] }
             none { place forget .follow }
         }
         # Before the first chart there is no scale, and no empty box for it.
@@ -249,7 +250,7 @@ proc screen::Layout {} {
         update idletasks
         set high [winfo reqheight $part]
         if {$top + $high > $limit} { place forget $part; continue }
-        place $part -x $center -y $top -anchor n
+        place $part -x $center -y $top -anchor n -width [expr {$wide ? {} : $x1 - $x0}]
         incr top [expr {$high + $gap}]
     }
     # The panel that a person opened lies on the others, below an alarm.
@@ -345,28 +346,40 @@ proc screen::Bar {free} {
     set n .bar.numbers
     set b .bar.buttons
     set all {charts source night settings}
-    if {[winfo exists $b.more]} { pack forget $b.more; if {$more} { lappend all more } }
-    foreach x [list $n $b .bar.line $n.fix $n.speed $n.course $n.depth $b.charts $b.source $b.night $b.settings] { pack forget $x }
+    if {$more} { lappend all more } elseif {[winfo exists $b.more]} { grid forget $b.more }
+    pack forget $n $b .bar.line
     # Five buttons in one narrow line
-    foreach x $all { ztk::class $b.$x [expr {"more" in $all && (!$wide || $tight) ? "add" : "remove"}] five }
+    foreach x $all { ztk::class $b.$x [expr {$more && (!$wide || $tight) ? "add" : "remove"}] five }
     hud::fixform [expr {$beside ? "column" : "line"}]
-    if {$beside} { pack $n.fix -side left -padx {0 14} } else { pack $n.fix -side top -anchor w -padx [expr {$wide ? 0 : 2}] }
+    # The room of the widest number, so the next one stays in its place
+    foreach x {speed course depth} {
+        foreach size {wide slim} { ztk::class $n.$x.value [expr {$size in [ztk::class .] ? "add" : "remove"}] $size }
+        $n.$x.room configure -width [expr {!$wide ? 84 : $tight ? 98 : 112}]
+    }
+    # Each text begins at the same margin of 16. The position is a button, and
+    # its words begin 9 points further in than its edge.
+    set gap [expr {$wide ? $tight ? 14 : 28 : 0}]
+    grid $n.fix -row 0 -column 0 -columnspan [expr {$beside ? 1 : 3}] -sticky w -padx [list 0 [expr {$beside ? 28 : 0}]]
+    set column [expr {$beside ? 1 : 0}]
+    foreach x {speed course depth} {
+        grid $n.$x -row [expr {$beside ? 0 : 1}] -column $column -sticky w -padx [list [expr {$beside ? 0 : 9}] $gap]
+        incr column
+    }
+    # On a narrow window the numbers and the buttons are in equal columns.
+    grid columnconfigure $n {0 1 2} -weight [expr {!$wide}] -uniform [expr {$wide ? "" : "number"}]
+    set column 0
+    foreach x $all { grid $b.$x -row 0 -column $column -sticky ew; incr column }
+    grid columnconfigure $b {0 1 2 3 4} -weight 0 -uniform ""
+    if {!$wide} { grid columnconfigure $b [lsearch -all $all *] -weight 1 -uniform [expr {"slim" in [ztk::class .] ? "" : "button"}] }
+    .bar.line configure -width 1 -height 1
     if {$wide} {
-        # A phone on its side has just enough room for one line.
-        set pad [expr {$tight ? 7 : 14}]
-        foreach x {speed course depth} { pack $n.$x -side left -padx $pad; $n.$x.room configure -width [expr {$tight ? 98 : 112}] }
-        foreach x $all { pack $b.$x -side left }
-        pack $n -side left -padx {14 8} -pady [expr {$beside ? 12 : {2 10}}]
-        .bar.line configure -width 1 -height 1
+        pack $n -side left -padx [expr {$beside ? {7 0} : {7 0}}] -pady [expr {$beside ? 12 : {2 10}}]
         pack .bar.line -side left -fill y -pady 20
         pack $b -side left -padx 10
     } else {
-        foreach x {speed course depth} { pack $n.$x -side left -expand 1; $n.$x.room configure -width 98 }
-        foreach x $all { pack $b.$x -side left -expand 1 -fill x }
-        pack $n -fill x -padx 4 -pady {2 10}
-        .bar.line configure -width 1 -height 1
+        pack $n -fill x -padx {7 0} -pady {2 10}
         pack .bar.line -fill x -padx 16
-        pack $b -fill x -pady {6 8}
+        pack $b -fill x -padx 4 -pady {6 8}
     }
     update idletasks
 }
@@ -385,15 +398,17 @@ proc screen::beside {} {
 
 # The report never covers its object, and all of it is in the window.
 proc screen::Report {x0 x1 above first} {
+    set h [winfo height .chart]
     variable wide
     variable edge
     variable gap
     if {![pick::shown]} return
-    set wrap [expr {($wide ? 370 : $x1 - $x0) - 90}]
+    set wrap [expr {($wide ? 370 : $x1 - $x0) - 80}]
     .report.title configure -wraplength $wrap
     .report.sub configure -wraplength [expr {$wrap + 40}]
     if {!$wide} {
-        set high [expr {min(330, $above - $first - $::hud::size - $gap)}]
+        pick::form 0
+        set high [expr {min([pick::need [expr {$x1 - $x0}]], max(330, $h * .55), $above - $first - $::hud::size - $gap)}]
         place .report -x $x0 -y $above -anchor sw -width [expr {$x1 - $x0}] -height $high
         # An object below the sheet comes up, one time.
         if {$::pick::touched ne ""} {
@@ -405,8 +420,10 @@ proc screen::Report {x0 x1 above first} {
         Mark
         return
     }
-    set wide_ 370
-    set high [expr {min(340, $above - $first)}]
+    set aside [expr {$above - $first < 260}]
+    set wide_ [expr {$aside ? 520 : 370}]
+    pick::form $aside
+    set high [expr {min([pick::need $wide_], max(340, $h * .55), $above - $first)}]
     set at [::lookout::chart pins]
     Mark
     lassign [expr {[dict exists $at report] ? [dict get $at report] : [list [expr {($x0 + $x1) / 2}] [expr {$above / 2}]]}] x y
@@ -416,6 +433,12 @@ proc screen::Report {x0 x1 above first} {
     # The menu at the left edge and the buttons at the right one stay free.
     if {[winfo exists .menu]} { incr x0 [expr {$::hud::size + $gap}] }
     if {[winfo exists .page] && [set free [beside]] ne ""} { set x0 [expr {max($x0, $free)}] }
+    # The wide form stands beside the scale and "Back to boat", not on them.
+    if {$aside} {
+        foreach w {.scale .follow} {
+            if {[winfo manager $w] ne "" && [winfo x $w] < $x0 + $gap} { set x0 [expr {max($x0, [winfo x $w] + [winfo reqwidth $w] + $gap)}] }
+        }
+    }
     if {$left < $x0} { set left [expr {$x + $space}] }
     set last [expr {$x1 - $::hud::size - $gap - $wide_}]
     set left [expr {max($x0, min($left, $last))}]
@@ -430,7 +453,7 @@ proc screen::Mark {} {
     set at [::lookout::chart pins]
     if {![dict exists $at report]} { place forget .mark; return }
     lassign [dict get $at report] x y
-    place .mark -x [expr {round($x)}] -y [expr {round($y)}] -anchor center -width 52 -height 52
+    place .mark -x [expr {round($x)}] -y [expr {round($y)}] -anchor center -width 56 -height 56
     # Below the panels, and above the chart
     lower .mark .compass
 }
@@ -460,7 +483,7 @@ proc screen::note {text {bad 0}} {
         pack .note.text -side left -padx 16 -pady 12
     }
     .note.text configure -text $text
-    if {$bad} { pack .note.close -side left -padx {0 6} } else { pack forget .note.close }
+    if {$bad} { pack .note.close -side right -padx {0 6} } else { pack forget .note.close }
     layout
 }
 

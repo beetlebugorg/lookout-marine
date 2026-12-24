@@ -35,7 +35,7 @@ set place [dict get $row at]
 [lindex [winfo children .page.view.rows] end].c invoke
 check "a press takes the chart to it" {[lindex [lookout::chart view] 0] ne "" && abs([lindex [lookout::chart view] 0] - [lindex $place 0]) < 0.001}
 #: test ais.locate-3 {the card of the row, from the real plugin}
-check "the card of this vessel opens, in the words of a sailor" {[pick::shown] && $pick::symbol eq "org.beetlebug.ais/[dict get $::row id]" && [string match "Passes at\n*\nPasses in\n*\nSpeed\n8.0 kn\nCourse\n*" [.report.rows get 1.0 end]]}
+check "the card of this vessel opens, in the words of a sailor" {[pick::shown] && $pick::symbol eq "org.beetlebug.ais/[dict get $::row id]" && [string match "Passes at\t*\nPasses in\t*\nSpeed\t8.0 kn\nCourse\t*" [.report.rows get 1.0 end]]}
 puts "   [.report.title cget -text]: [string map {\n { }} [.report.rows get 1.0 end-1c]]"
 #: test overlay.pin-6 {the card follows the vessel of the real plugin}
 set from $pick::place

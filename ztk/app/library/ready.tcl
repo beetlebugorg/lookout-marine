@@ -161,18 +161,18 @@ proc ready::Show {p} {
         ztk::class $w add card small
         label $w.title -text "Getting the chart ready"
         label $w.name -justify left
-        frame $w.bar -width 300 -height 8
+        frame $w.bar -width 240 -height 8
         frame $w.bar.done
         ztk::class $w.bar.done add done
         ztk::accessible $w.bar -role progressbar -name "Getting the chart ready"
         label $w.now -justify left
         button $w.stop -text Stop
         foreach {part class} {title title name sub bar track now now stop press} { ztk::class $w.$part add $class }
-        grid $w.title -columnspan 2 -sticky w -padx 18 -pady {14 0}
-        grid $w.name -columnspan 2 -sticky w -padx 18 -pady {2 0}
-        grid $w.bar -columnspan 2 -sticky ew -padx 18 -pady {12 0}
-        grid $w.now $w.stop -sticky w -padx {18 0} -pady {8 12}
-        grid configure $w.stop -sticky e -padx 14
+        grid $w.title -columnspan 2 -sticky w -padx 20 -pady {14 0}
+        grid $w.name -columnspan 2 -sticky w -padx 20 -pady {2 0}
+        grid $w.bar -columnspan 2 -sticky ew -padx 20 -pady {12 0}
+        grid $w.now $w.stop -sticky w -padx {20 0} -pady {8 14}
+        grid configure $w.stop -sticky e -padx {12 20}
         grid columnconfigure $w 0 -weight 1
         $w.stop configure -width 7
     }

@@ -309,6 +309,88 @@ test window.more-1 {a narrow or a low window has More in the bar and no Menu, an
     set out
 } -result {10 10 01 01 01 01 10}
 
+# How far the last sign, box, or word of W ends from the right edge of the page
+proc right {w} { expr {[winfo rootx .page] + [winfo width .page] - [winfo rootx $w] - [winfo width $w]} }
+
+test window.grid-1 {on each page, words begin at one margin, and controls end at the same one} -body {
+    set out {}
+    foreach size {320x568 390x844 844x390 1024x768} {
+        screen_on phone
+        wm geometry . $size
+        foreach page {Settings More Display Depths Text Charts "Boat data" Vessels Alarms Plugins Advanced} {
+            page::open $page
+            drive::Settle
+            # The button has space around its sign, so it ends nearer to the edge.
+            if {[right .page.top.close] != 2} { lappend out "$size $page close" }
+            if {[winfo rootx .page.top.title] - [winfo rootx .page] != 21 && [winfo manager .page.top.back] eq ""} { lappend out "$size $page title" }
+            foreach w [winfo children .page.view.rows] {
+                foreach part {name sub text} {
+                    if {[winfo exists $w.$part] && [winfo ismapped $w.$part] && [winfo rootx $w.$part] - [winfo rootx $w] != 20} { lappend out "$size $page $w.$part" }
+                }
+                if {[winfo exists $w.c] && [winfo ismapped $w.c]} {
+                    set end [expr {[winfo rootx $w] + [winfo width $w] - [winfo rootx $w.c] - [winfo width $w.c]}]
+                    if {$end ni {12 20}} { lappend out "$size $page $w.c $end" }
+                }
+            }
+        }
+        page::close
+    }
+    set out
+} -result {}
+
+test window.grid-2 {no name on a page is broken in the middle of a word, also on the smallest phone} -constraints !mac -body {
+    set out {}
+    foreach size {320x568 360x640} {
+        screen_on phone
+        wm geometry . $size
+        foreach page {Settings More Display Depths Text Charts "Boat data" Vessels Alarms Plugins Advanced} {
+            page::open $page
+            drive::Settle
+            foreach w [winfo children .page.view.rows] {
+                if {![winfo exists $w.name] || ![winfo ismapped $w.name]} continue
+                foreach word [split [$w.name cget -text]] {
+                    if {[font measure [$w.name cget -font] $word] > [$w.name cget -wraplength]} { lappend out "$size $page $word" }
+                }
+            }
+        }
+        page::close
+    }
+    set out
+} -result {}
+
+test window.grid-3 {each section of the settings can be reached on a low window} -body {
+    set out {}
+    foreach size {844x390 800x480 720x400 1024x600 1024x768} {
+        screen_on computer
+        wm geometry . $size
+        page::open Settings
+        drive::Settle
+        # A person scrolls to it, when it is not beside the page.
+        if {[winfo manager .page.side] eq ""} { ztk::inject . wheel 200 200 -1200; set role {-role button} } else { set role {} }
+        drive::Settle
+        drive::click About {*}$role
+        drive::Settle
+        lappend out [drive::sees "Chart engine"]
+        page::close
+    }
+    set out
+} -result {1 1 1 1 1}
+
+test window.grid-4 {on a phone, the columns of the numbers and of the buttons are equal, and the report is as high as its rows} -body {
+    screen_on phone objects [list $::buoy]
+    wm geometry . 390x844
+    drive::Settle
+    set out {}
+    foreach list {{speed course depth} {charts source night settings more}} parent {.bar.numbers .bar.buttons} {
+        set x [lmap n $list { winfo rootx $parent.$n }]
+        set steps [lmap a [lrange $x 0 end-1] b [lrange $x 1 end] { expr {$b - $a} }]
+        lappend out [expr {[tcl::mathfunc::max {*}$steps] - [tcl::mathfunc::min {*}$steps] <= 1}]
+    }
+    pick::ask 200 200
+    drive::Settle
+    lappend out [.report.rows yview] [expr {[winfo width .zoom] == [winfo width .compass]}]
+} -result {1 1 {0.0 1.0} 1}
+
 test window.more-2 {the buttons of the bar are for a finger, and no word is cut, also with no menu} -constraints !mac -body {
     set out {}
     foreach menu {1 0} {

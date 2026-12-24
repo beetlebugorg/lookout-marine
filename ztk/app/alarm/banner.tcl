@@ -76,7 +76,7 @@ proc alarm::place {x y width rows} {
         if {[winfo exists $row.title]} { foreach part {title body} { $row.$part configure -wraplength [expr {$width - 180}] } }
     }
     ::place .alert -x $x -y $y -anchor n -width $width
-    if {[winfo exists .alert.more]} { .alert.more configure -wraplength [expr {$width - 66}] }
+    if {[winfo exists .alert.more]} { .alert.more configure -wraplength [expr {$width - 72}] }
     raise .alert
     update idletasks
     winfo reqheight .alert
@@ -104,10 +104,10 @@ proc alarm::Make {rows} {
         foreach {part class} {icon alerticon title alerttitle body alertbody ok ok} { ztk::class $row.$part add $class {*}$ink }
         ztk::accessible $row.ok -name OK -description $title
         ztk::accessible $row.icon -name [string totitle $severity]
-        grid $row.icon -row 0 -column 0 -rowspan 2 -padx {14 12}
+        grid $row.icon -row 0 -column 0 -rowspan 2 -padx {15 12}
         grid $row.title -row 0 -column 1 -sticky sw
         if {$body ne ""} { grid $row.body -row 1 -column 1 -sticky nw }
-        grid $row.ok -row 0 -column 2 -rowspan 2 -padx {8 12}
+        grid $row.ok -row 0 -column 2 -rowspan 2 -padx {8 15}
         grid columnconfigure $row 1 -weight 1
         pack $row -fill x -pady [expr {$n == 1 ? {12 12} : {0 12}}]
     }
@@ -117,6 +117,6 @@ proc alarm::Make {rows} {
     if {$more ne ""} {
         label .alert.more -text [join $more "  ·  "] -anchor w -justify left
         ztk::class .alert.more add alertbody {*}$ink
-        pack .alert.more -fill x -padx 52 -pady {0 12}
+        pack .alert.more -fill x -padx {53 15} -pady {0 12}
     }
 }
