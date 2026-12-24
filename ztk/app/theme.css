@@ -51,6 +51,9 @@ Label.sub.warn { color: var(--warn); }
 Label.credit { background: var(--card); color: var(--ink); font-size: 12px; border-radius: 8px; padding: 2px 8px; }
 Label.thumb { background: var(--line); color: var(--soft); border-radius: 10px; font-size: 14px; }
 
+/* Only the colors of a button fade. Its size changes at once, or the bar moves
+   for a moment at each new size of the window. */
+Button { transition: color 120ms ease, background-color 120ms ease, border-color 120ms ease; }
 Button { color: var(--ink); background: transparent; border: 1px solid transparent; border-radius: 14px; font-size: 17px; font-weight: 600; box-shadow: none; padding: 0; outline: 3px solid transparent; outline-offset: 1px; }
 Button:hover { background: var(--press); }
 Button:active { background: var(--line); }
@@ -66,6 +69,7 @@ Button.fix.connect { color: var(--go); text-decoration: underline; }
 Button.north { font-size: 14px; }
 Button.menu { font-size: 12px; min-width: 60px; min-height: 60px; }
 Button.nav { min-width: 84px; min-height: 60px; font-size: 13px; border-radius: 16px; }
+Button.five { min-width: 58px; padding: 0; }
 Button.press, Button.main { min-height: 48px; }
 Button.press { border: 1px solid var(--line); }
 Button.unknown { color: var(--warn); }
