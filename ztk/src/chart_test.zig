@@ -193,6 +193,9 @@ const Core = struct {
     /// The last JSON that `config_set` got, and how often.
     config: [512:0]u8 = @splat(0),
     configs: u32 = 0,
+    /// The last file or id that went to `install`, `uninstall`, or `grant`.
+    plugin_word: [64:0]u8 = @splat(0),
+    grants: u32 = 0,
     /// The settings file: one key.
     saved: [512:0]u8 = @splat(0),
     kept: bool = false,
@@ -267,6 +270,15 @@ const Core = struct {
         .alerts_all = alertsAll,
         .alert_ack = alertAck,
         .plugins_load = pluginsLoad,
+        .plugins_load_installed = pluginsInstalled,
+        .plugin_inspect = pluginInspect,
+        .plugin_install = pluginInstall,
+        .plugin_uninstall = pluginUninstall,
+        .plugin_grant = pluginGrant,
+        .plugin_rights = pluginRights,
+        .right_allows = rightAllows,
+        .setting_services = settingServices,
+        .service_values = serviceValues,
         .plugins_read = pluginsRead,
         .plugins_free = pluginsFree,
         .plugins_all = pluginsAll,
@@ -304,6 +316,63 @@ const Core = struct {
         &.{ .key = "port", .kind = .number, .number = 3000, .text = null },
         &.{ .key = "on", .kind = .toggle, .number = 1, .text = null },
     };
+
+    const right_list = [_]*const c.Right{
+        &.{ .name = "ais.read", .sentence = "Read AIS traffic.", .granted = 1 },
+        &.{ .name = "net.http", .sentence = "Read from noaa.gov.", .granted = 0 },
+    };
+    const servers_of = [_]c.Text{"noaa.gov"};
+    const service_list = [_]*const c.Service{&.{ .type = "_boat._tcp" }};
+
+    fn pluginsInstalled(h: *c.Handle) callconv(.c) c_int {
+        of(h).plugins += 10;
+        return 0;
+    }
+    fn pluginInspect(_: *c.Handle, path: [*:0]const u8, n: *usize) callconv(.c) ?[*]const u8 {
+        const p = std.mem.span(path);
+        const json = if (std.mem.eql(u8, p, "bad")) "{\"error\":\"The file has no manifest.\"}" else if (std.mem.eql(u8, p, "new"))
+            "{\"id\":\"wind\",\"name\":\"Wind [exit]\",\"version\":\"1.0\",\"sentences\":[\"Draw on the chart.\"]}"
+        else
+            "{\"id\":\"signalk\",\"name\":\"Signal K\",\"version\":\"0.9\",\"sentences\":[],\"installed\":{\"version\":\"1.0\",\"origin\":\"installed\",\"adds\":[\"Read AIS traffic.\"],\"drops\":[],\"downgrade\":true}}";
+        n.* = json.len;
+        return json.ptr;
+    }
+    fn say(h: *c.Handle, word: [*:0]const u8) void {
+        const t = std.mem.span(word);
+        @memcpy(of(h).plugin_word[0 .. t.len + 1], t[0 .. t.len + 1]);
+    }
+    fn pluginInstall(h: *c.Handle, path: [*:0]const u8) callconv(.c) c.Text {
+        if (std.mem.eql(u8, std.mem.span(path), "old")) return "No room on the disk.";
+        say(h, path);
+        return null;
+    }
+    fn pluginUninstall(h: *c.Handle, id: [*:0]const u8) callconv(.c) c_int {
+        if (std.mem.eql(u8, std.mem.span(id), "signalk")) return -1;
+        say(h, id);
+        return 0;
+    }
+    fn pluginGrant(h: *c.Handle, id: [*:0]const u8, right: [*:0]const u8, on: c_int) callconv(.c) c_int {
+        if (!std.mem.eql(u8, std.mem.span(id), "signalk")) return -1;
+        say(h, right);
+        of(h).grants += if (on == 1) 1 else 100;
+        return 0;
+    }
+    fn pluginRights(_: *const c.Plugin, n: *usize) callconv(.c) c.List(c.Right) {
+        n.* = right_list.len;
+        return &right_list;
+    }
+    fn rightAllows(r: *const c.Right, n: *usize) callconv(.c) ?[*]const c.Text {
+        n.* = if (r.granted == 1) 0 else 1;
+        return if (r.granted == 1) null else &servers_of;
+    }
+    fn settingServices(_: *const c.Setting, n: *usize) callconv(.c) c.List(c.Service) {
+        n.* = 1;
+        return &service_list;
+    }
+    fn serviceValues(_: *const c.Service, n: *usize) callconv(.c) c.List(c.ItemValue) {
+        n.* = 1;
+        return value_list[1..].ptr;
+    }
 
     fn pluginsRead(h: *c.Handle) callconv(.c) ?*c.Plugins {
         of(h).open_reads += 1;
@@ -857,18 +926,20 @@ test "an error in the command of a question is reported, and the next answer sti
     r.answers.ok(try r.answers.ask("nosuch"), .none);
     r.answers.ok(try r.answers.ask("answer"), .{ .number = 0.5 });
     try r.until("set got", "{ok 0.5}");
-    try r.expect("set events", "failed");
+    // The other threads can send their own events at any time.
+    try r.expect("lsearch -all -inline -not $events Lookout*", "failed");
 }
 
 test "events with one name that wait become one" {
     var r: Rig = undefined;
     try r.init();
     defer r.deinit();
-    r.answers.changed(.{ .LookoutView = true });
-    r.answers.changed(.{ .LookoutView = true, .LookoutAlerts = true });
+    // Two that no other thread sends here.
+    r.answers.changed(.{ .LookoutMariner = true });
+    r.answers.changed(.{ .LookoutMariner = true, .LookoutAlerts = true });
     _ = r.answers.drain(&r.it);
-    try r.expect("lsort $events", "LookoutAlerts LookoutView");
-    try testing.expect(!r.answers.drain(&r.it));
+    _ = r.answers.drain(&r.it);
+    try r.expect("list [llength [lsearch -all $events LookoutMariner]] [llength [lsearch -all $events LookoutAlerts]]", "1 1");
 }
 
 test "an open that fails says so, and the old chart stays" {
@@ -1036,7 +1107,8 @@ test "a new chart gets the plugins of the app" {
     r.ch.plugins = "/p";
     _ = try r.it.eval("lookout::chart open {a}");
     try r.until("lookout::chart state", "open");
-    try testing.expectEqual(1, r.core.plugins);
+    // The ones of the app, and then the installed ones.
+    try testing.expectEqual(11, r.core.plugins);
 }
 
 test "the plugins with their state and their settings" {
@@ -1045,11 +1117,13 @@ test "the plugins with their state and their settings" {
     defer r.deinit();
     _ = try r.it.eval("lookout::plugin list -command answer; lookout::plugin config signalk -command answer; lookout::plugin config gone -command answer");
     try r.until("llength $got", "3");
-    try r.expect("set p [lindex $got 0 1 0]; dict remove $p settings", "id signalk name {Signal K} version 1.0 origin bundled live 1 state running detail {1 of 1 [exit]} items {{id a state connected detail {}}}");
+    try r.expect("set p [lindex $got 0 1 0]; dict remove $p settings rights", "id signalk name {Signal K} version 1.0 origin bundled live 1 state running detail {1 of 1 [exit]} items {{id a state connected detail {}}}");
     try r.expect("lassign [dict get $p settings] limit alarm servers; set limit", "key limit label Limit about {} kind number unit m min 10 max 900 default 50 section alarms group {} value 92.5");
     // A section that the app does not know is the last one.
     try r.expect("list [dict get $alarm section] [dict get $alarm value]", "advanced 0");
     try r.expect("list [dict get $servers max] [lmap f [dict get $servers fields] {dict get $f kind}]", "2 {text number toggle}");
+    try r.expect("dict get $servers services", "{type _boat._tcp values {port 3000}}");
+    try r.expect("dict get $p rights", "{id ais.read about {Read AIS traffic.} on 1 only {}} {id net.http about {Read from noaa.gov.} on 0 only noaa.gov}");
     try r.expect("lindex $got 1", "ok {limit 92.5 alarm 0 servers {{id a host my\\ \\{boat port 3000 on 1}}}");
     try r.expect("dict get [lindex $got 1 1] servers", "{id a host my\\ \\{boat port 3000 on 1}");
     try r.expect("lindex $got 2", "error {there is no such plugin}");
@@ -1081,6 +1155,45 @@ test "a setting of a plugin goes to the core with its type, and into the setting
     _ = try r.it.eval("lookout::chart open {b}; lookout::plugin list -command answer");
     try r.until("llength $got", "2");
     try testing.expectEqualStrings(want, std.mem.span(@as([*:0]const u8, &r.core.config)));
+}
+
+test "a plugin says what it may do before it is installed" {
+    var r: Rig = undefined;
+    try rig(&r);
+    defer r.deinit();
+    r.ch.store = @ptrCast(&r.core);
+    const steps = [_][2][]const u8{
+        .{ "inspect new", "ok {id wind name {Wind [exit]} version 1.0 rights {{Draw on the chart.}}}" },
+        .{ "inspect again", "ok {id signalk name {Signal K} version 0.9 rights {} installed {version 1.0 origin installed adds {{Read AIS traffic.}} drops {} older 1}}" },
+        .{ "inspect bad", "error {The file has no manifest.}" },
+        .{ "install bad", "error {The file has no manifest.}" },
+        .{ "install old", "error {No room on the disk.}" },
+        .{ "uninstall signalk", "error {only a plugin that a person installed can go}" },
+        .{ "grant wind ais.read 1", "error {there is no plugin that asks for this right}" },
+    };
+    for (steps) |s| {
+        const a = r.it.alloc();
+        _ = try r.it.eval(try std.fmt.allocPrint(a, "set got {{}}; lookout::plugin {s} -command answer", .{s[0]}));
+        try r.until("llength $got", "1");
+        try r.expect("lindex $got 0", s[1]);
+    }
+    // Nothing of this changed something.
+    try testing.expectEqual(0, r.core.plugin_word[0]);
+    try r.expect("expr {\"LookoutPlugins\" in $events}", "0");
+    try r.expect("catch {lookout::plugin grant signalk ais.read perhaps -command x} m; set m", "expected a boolean but got \"perhaps\"");
+
+    // A new version gets the settings of before.
+    const settings = "{\"limit\":60}";
+    @memcpy(r.core.saved[0..settings.len], settings);
+    _ = try r.it.eval("set got {}; lookout::plugin install again -command answer");
+    try r.until("lindex $got 0", "ok signalk");
+    try testing.expectEqualStrings("again", std.mem.span(@as([*:0]const u8, &r.core.plugin_word)));
+    try testing.expectEqualStrings(settings, std.mem.span(@as([*:0]const u8, &r.core.config)));
+    try r.until("expr {\"LookoutPlugins\" in $events}", "1");
+    _ = try r.it.eval("set got {}; lookout::plugin grant signalk ais.read off -command answer; lookout::plugin uninstall wind -command answer");
+    try r.until("set got", "{ok {}} {ok {}}");
+    try testing.expectEqual(100, r.core.grants);
+    try testing.expectEqualStrings("wind", std.mem.span(@as([*:0]const u8, &r.core.plugin_word)));
 }
 
 test "a wrong setting of a plugin changes nothing" {

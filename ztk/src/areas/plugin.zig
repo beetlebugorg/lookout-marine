@@ -7,6 +7,9 @@
 //!         servers {{id local host localhost port 3000 websocket 1 enabled 1}}
 //!     } -command saved
 //!
+//! A plugin of somebody else comes as a `.lkplug` file. `inspect` says what it
+//! may do and installs nothing, so a page can ask the person before `install`.
+//!
 //! A plugin declares its settings, so the app knows no plugin by name. A change
 //! works at once, and goes into the settings file.
 
@@ -21,7 +24,14 @@ const Call = command.Call;
 const Result = ztcl.Error!ztcl.Value;
 const Allocator = std.mem.Allocator;
 
-pub const run = command.area("plugin", .{ .list = list, .config = config });
+pub const run = command.area("plugin", .{
+    .list = list,
+    .config = config,
+    .inspect = inspect,
+    .install = install,
+    .uninstall = uninstall,
+    .grant = grant,
+});
 
 const Command = struct { command: []const u8 = "" };
 
@@ -44,6 +54,40 @@ fn config(c: Call) Result {
             return c.fail("ARGS", "expected a dict of settings but got \"{s}\"", .{try c.text(1)});
         try command.app.chart.ask(o.command, setJob, Change{ .id = id, .new = new });
     }
+    return .empty;
+}
+
+/// A verb with one word, a path or an id.
+fn one(c: Call, comptime words: []const u8, comptime job: anytype) Result {
+    try c.count(3, 3, words ++ " -command cmd");
+    const word1 = try c.it.alloc().dupeSentinel(u8, try c.text(0), 0);
+    const o = try c.options(1, Command);
+    try command.app.chart.ask(o.command, job, word1);
+    return .empty;
+}
+
+fn inspect(c: Call) Result {
+    return one(c, "path", inspectJob);
+}
+
+fn install(c: Call) Result {
+    return one(c, "path", installJob);
+}
+
+fn uninstall(c: Call) Result {
+    return one(c, "id", uninstallJob);
+}
+
+const Grant = struct { id: [:0]const u8, right: [:0]const u8, on: bool };
+
+fn grant(c: Call) Result {
+    try c.count(5, 5, "id right bool -command cmd");
+    const a = c.it.alloc();
+    const on = ztcl.expr.truthy(c.it, c.args[2]) catch
+        return c.fail("ARGS", "expected a boolean but got \"{s}\"", .{try c.text(2)});
+    const job: Grant = .{ .id = try a.dupeSentinel(u8, try c.text(0), 0), .right = try a.dupeSentinel(u8, try c.text(1), 0), .on = on };
+    const o = try c.options(3, Command);
+    try command.app.chart.ask(o.command, grantJob, job);
     return .empty;
 }
 
@@ -123,6 +167,7 @@ fn listJob(x: *Chart, a: Allocator, _: void) chart.Failure!Data {
             .{ "state", .{ .text = s.state } },
             .{ "detail", .{ .text = s.detail } },
             .{ "items", .{ .list = parts } },
+            .{ "rights", try rights(x, a, p) },
             .{ "settings", try settings(x, a, p) },
         }) };
     }
@@ -145,6 +190,26 @@ fn status(a: Allocator, t: core.Text) Allocator.Error!Status {
         // A plugin can write any text.
         else => .{ .detail = try a.dupe(u8, json) },
     };
+}
+
+/// What the plugin asks for, in the words of the core, and if the person lets it.
+fn rights(x: *Chart, a: Allocator, p: *const core.Plugin) Allocator.Error!Data {
+    var n: usize = 0;
+    const all = slice(core.Right, x.api.plugin_rights(p, &n), n);
+    const out = try a.alloc(Data, all.len);
+    for (all, out) |r, *o| {
+        var count: usize = 0;
+        const names: []const core.Text = if (x.api.right_allows(r, &count)) |t| t[0..count] else &.{};
+        const only = try a.alloc(Data, names.len);
+        for (names, only) |t, *d| d.* = try Chart.text(a, t);
+        o.* = .{ .dict = try a.dupe(Data.Field, &.{
+            .{ "id", try Chart.text(a, r.name) },
+            .{ "about", try Chart.text(a, r.sentence) },
+            .{ "on", flag(r.granted != 0) },
+            .{ "only", .{ .list = only } },
+        }) };
+    }
+    return .{ .list = out };
 }
 
 fn flag(on: bool) Data {
@@ -180,11 +245,35 @@ fn settings(x: *Chart, a: Allocator, p: *const core.Plugin) Allocator.Error!Data
                 .{ "empty", try Chart.text(a, s.empty) },
                 .{ "footer", try Chart.text(a, s.footer) },
                 .{ "switch", try Chart.text(a, s.switch_key) },
+                .{ "services", try services(x, a, s) },
             });
         } else try f.append(a, .{ "value", number(s.kind, s.value) });
         o.* = .{ .dict = f.items };
     }
     return .{ .list = out };
+}
+
+/// What to look for on the network of the boat, and the values that an item has
+/// when it comes from there.
+fn services(x: *Chart, a: Allocator, s: *const core.Setting) Allocator.Error!Data {
+    var n: usize = 0;
+    const all = slice(core.Service, x.api.setting_services(s, &n), n);
+    const out = try a.alloc(Data, all.len);
+    for (all, out) |v, *o| {
+        var count: usize = 0;
+        const values = slice(core.ItemValue, x.api.service_values(v, &count), count);
+        const f = try a.alloc(Data.Field, values.len);
+        for (values, f) |y, *d| d.* = try field(a, y);
+        o.* = .{ .dict = try a.dupe(Data.Field, &.{ .{ "type", try Chart.text(a, v.type) }, .{ "values", .{ .dict = f } } }) };
+    }
+    return .{ .list = out };
+}
+
+fn field(a: Allocator, v: *const core.ItemValue) Allocator.Error!Data.Field {
+    return .{
+        try a.dupe(u8, std.mem.span(v.key orelse "")),
+        if (v.kind == .text) try Chart.text(a, v.text) else number(v.kind, v.number),
+    };
 }
 
 /// What a setting and a field of an item both have.
@@ -241,10 +330,7 @@ fn items(x: *Chart, a: Allocator, s: *const core.Setting) Allocator.Error!Data {
         const values = slice(core.ItemValue, x.api.item_values(item, &count), count);
         const f = try a.alloc(Data.Field, values.len + 1);
         f[0] = .{ "id", try Chart.text(a, item.id) };
-        for (values, f[1..]) |v, *y| y.* = .{
-            try a.dupe(u8, std.mem.span(v.key orelse "")),
-            if (v.kind == .text) try Chart.text(a, v.text) else number(v.kind, v.number),
-        };
+        for (values, f[1..]) |v, *y| y.* = try field(a, v);
         o.* = .{ .dict = f };
     }
     return .{ .list = out };
@@ -265,6 +351,81 @@ fn getJob(x: *Chart, a: Allocator, id: [:0]const u8) chart.Failure!Data {
 }
 
 const unknown = "there is no such plugin";
+
+/// What the core says about a file. `error` is there when it refuses the file.
+const Package = struct {
+    @"error": ?[]const u8 = null,
+    id: []const u8 = "",
+    name: []const u8 = "",
+    version: []const u8 = "",
+    sentences: []const []const u8 = &.{},
+    installed: ?struct {
+        version: []const u8 = "",
+        origin: []const u8 = "",
+        adds: []const []const u8 = &.{},
+        drops: []const []const u8 = &.{},
+        downgrade: bool = false,
+    } = null,
+};
+
+fn read(x: *Chart, a: Allocator, path: [:0]const u8) chart.Failure!Package {
+    var n: usize = 0;
+    const json = x.api.plugin_inspect(try x.handle(), path, &n) orelse return x.fail("this app has no plugins");
+    const p = std.json.parseFromSliceLeaky(Package, a, json[0..n], .{ .ignore_unknown_fields = true, .allocate = .alloc_always }) catch |e| return switch (e) {
+        error.OutOfMemory => error.OutOfMemory,
+        else => x.fail("the file is not a plugin"),
+    };
+    return if (p.@"error") |why| x.fail(why) else p;
+}
+
+fn texts(a: Allocator, all: []const []const u8) Allocator.Error!Data {
+    const out = try a.alloc(Data, all.len);
+    for (all, out) |t, *d| d.* = .{ .text = t };
+    return .{ .list = out };
+}
+
+fn inspectJob(x: *Chart, a: Allocator, path: [:0]const u8) chart.Failure!Data {
+    const p = try read(x, a, path);
+    var f: std.ArrayList(Data.Field) = .empty;
+    try f.appendSlice(a, &.{
+        .{ "id", .{ .text = p.id } },
+        .{ "name", .{ .text = p.name } },
+        .{ "version", .{ .text = p.version } },
+        .{ "rights", try texts(a, p.sentences) },
+    });
+    if (p.installed) |old| try f.append(a, .{ "installed", .{ .dict = try a.dupe(Data.Field, &.{
+        .{ "version", .{ .text = old.version } },
+        .{ "origin", .{ .text = old.origin } },
+        .{ "adds", try texts(a, old.adds) },
+        .{ "drops", try texts(a, old.drops) },
+        .{ "older", flag(old.downgrade) },
+    }) } });
+    return .{ .dict = f.items };
+}
+
+fn installJob(x: *Chart, a: Allocator, path: [:0]const u8) chart.Failure!Data {
+    const h = try x.handle();
+    const p = try read(x, a, path);
+    if (x.api.plugin_install(h, path)) |why| return x.fail(try a.dupe(u8, std.mem.span(why)));
+    // A new version keeps the settings of the person.
+    x.restorePlugin(h, try a.dupeSentinel(u8, p.id, 0));
+    x.answers.changed(.{ .LookoutPlugins = true });
+    return .{ .text = p.id };
+}
+
+fn uninstallJob(x: *Chart, _: Allocator, id: [:0]const u8) chart.Failure!Data {
+    const h = try x.handle();
+    if (x.api.plugin_uninstall(h, id) != 0) return x.fail("only a plugin that a person installed can go");
+    x.answers.changed(.{ .LookoutPlugins = true });
+    return .none;
+}
+
+fn grantJob(x: *Chart, _: Allocator, g: Grant) chart.Failure!Data {
+    const h = try x.handle();
+    if (x.api.plugin_grant(h, g.id, g.right, @intFromBool(g.on)) != 0) return x.fail("there is no plugin that asks for this right");
+    x.answers.changed(.{ .LookoutPlugins = true });
+    return .none;
+}
 
 fn setJob(x: *Chart, a: Allocator, change: Change) chart.Failure!Data {
     const h = try x.handle();
