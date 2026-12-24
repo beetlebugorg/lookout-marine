@@ -3,7 +3,7 @@
 #   lookout ?CHART|PLUGIN ...?
 
 set home [file dirname [file normalize [info script]]]
-foreach file {app net icons chart/gestures chart/menu chart/files chart/goto chart/font hud/cross hud/numbers hud/scale hud/buttons pick/report alarm/sound alarm/banner library/ready page settings/chart library/charts noaa/coast noaa/waters plugins boat/nearby boat/tables settings/advanced licenses about window commands menu screen start} {
+foreach file {app net icons chart/gestures chart/menu chart/files chart/goto chart/font hud/cross hud/numbers hud/scale hud/buttons pick/report pick/hover alarm/sound alarm/banner library/ready page settings/chart library/charts noaa/coast noaa/waters plugins boat/nearby boat/tables settings/advanced licenses about window commands menu screen start} {
     source [file join $home $file.tcl]
 }
 set f [open [file join $home theme.css]]

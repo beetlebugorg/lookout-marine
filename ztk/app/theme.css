@@ -43,6 +43,9 @@ Frame.dash { border-width: 0; background: var(--ink); }
 Label.chip { font-size: 14px; font-weight: 600; }
 Label.warn { font-size: 13px; font-weight: 600; color: var(--warn); }
 Label.title { font-size: 20px; font-weight: 700; }
+Label.tiptitle { font-size: 15px; font-weight: 700; }
+Label.tipnames { font-size: 14px; color: var(--soft); }
+Label.tipvalues { font-size: 14px; font-weight: 600; }
 Label.sub { font-size: 14px; color: var(--soft); }
 Label.sub.warn { color: var(--warn); }
 
