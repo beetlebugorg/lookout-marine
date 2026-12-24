@@ -13,11 +13,12 @@ namespace eval app {
 bind all <<TouchBegan>> {+app::Finger}
 
 # On Linux ztk draws the keyboard for a finger. The other systems have their own.
-proc app::Finger {} {
+# A phone says x11 as its windowing system too, so the question is for the OS.
+proc app::Finger {{os ""}} {
     variable finger
     if {$finger} return
     set finger 1
-    if {[tk windowingsystem] eq "x11"} { ztk::keyboard configure -mode on }
+    if {($os eq "" ? [ztk::platform os] : $os) eq "linux"} { ztk::keyboard configure -mode on }
 }
 
 proc app::on {w event command} {
