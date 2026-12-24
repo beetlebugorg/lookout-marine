@@ -235,6 +235,9 @@ pub const Api = struct {
     get_mariner: *const fn (*Handle, *Mariner) callconv(.c) void,
     set_mariner: *const fn (*Handle, *const Mariner) callconv(.c) void,
     mariner_defaults: *const fn (*Mariner) callconv(.c) void,
+    set_fallback_font: *const fn (*Handle, ?[*]const u8, usize) callconv(.c) void,
+    font_covers: *const fn ([*]const u8, usize, u32) callconv(.c) c_int,
+    label_font_covers: *const fn (u32) callconv(.c) c_int,
     chart_languages: *const fn (*Handle, *usize) callconv(.c) ?[*]const Text,
     memory_warning: *const fn (*Handle) callconv(.c) void,
     set_wake: *const fn (*Handle, ?WakeFn, ?*anyopaque) callconv(.c) void,
@@ -312,6 +315,9 @@ pub const core: Api = .{
     .get_mariner = lookout_get_mariner,
     .set_mariner = lookout_set_mariner,
     .mariner_defaults = lookout_mariner_defaults,
+    .set_fallback_font = lookout_set_fallback_font,
+    .font_covers = lookout_font_covers,
+    .label_font_covers = lookout_label_font_covers,
     .chart_languages = lookout_chart_languages,
     .memory_warning = lookout_memory_warning,
     .set_wake = lookout_set_wake,
@@ -426,6 +432,9 @@ extern fn lookout_fmt_position_compact(lat: f64, lon: f64, out: ?[*]u8, cap: usi
 extern fn lookout_get_mariner(h: *Handle, out: *Mariner) void;
 extern fn lookout_set_mariner(h: *Handle, m: *const Mariner) void;
 extern fn lookout_mariner_defaults(m: *Mariner) void;
+extern fn lookout_set_fallback_font(h: *Handle, bytes: ?[*]const u8, len: usize) void;
+extern fn lookout_font_covers(bytes: [*]const u8, len: usize, codepoint: u32) c_int;
+extern fn lookout_label_font_covers(codepoint: u32) c_int;
 extern fn lookout_chart_languages(h: *Handle, out_n: *usize) ?[*]const Text;
 extern fn lookout_memory_warning(h: *Handle) void;
 extern fn lookout_boat_value(h: *Handle, path: [*:0]const u8, value: ?*f64, age_s: ?*f64) c_int;

@@ -87,6 +87,8 @@ proc screen::open {} {
     app::on . <<LookoutMariner>> screen::Scheme
     app::on . <<LookoutMariner>> page::refresh
     app::on . <<LookoutChart>> page::refresh
+    app::on . <<LookoutChart>> font::Choose
+    app::on . <<LookoutMariner>> font::Choose
     layout
     Scheme
     chart::State

@@ -8,7 +8,7 @@
 set root [file dirname [file dirname [file dirname [file normalize [info script]]]]]
 source [file join $root test/drive.tcl]
 source [file join $root test/core.tcl]
-foreach file {app icons chart/gestures chart/menu chart/files chart/goto hud/cross hud/numbers hud/scale hud/buttons pick/report alarm/sound alarm/banner library/ready boat/source page settings/chart library/charts settings/advanced about screen start} {
+foreach file {app icons chart/gestures chart/menu chart/files chart/goto chart/font hud/cross hud/numbers hud/scale hud/buttons pick/report alarm/sound alarm/banner library/ready boat/source page settings/chart library/charts settings/advanced about screen start} {
     source [file join $root app/$file.tcl]
 }
 set f [open [file join $root app/theme.css]]
@@ -96,6 +96,8 @@ proc core::screen {} {
         }
         return
     }
+    # The system has one font, and the chart needs it for Japanese alone.
+    does font {verb args} { expr {$verb eq "has" && ([lindex $args 0] ne "あ" || [string match *Sans-Regular* [lindex $args 1]])} }
     does format {verb args} {
         switch $verb {
             position { return [expr {"-short" in $args ? "38°58.21'N 076°27.98'W" : "38°58.212'N 076°27.978'W"}] }

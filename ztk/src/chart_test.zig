@@ -233,6 +233,9 @@ const Core = struct {
         .get_mariner = getMariner,
         .set_mariner = setMariner,
         .mariner_defaults = marinerDefaults,
+        .set_fallback_font = setFont,
+        .font_covers = fontCovers,
+        .label_font_covers = labelCovers,
         .chart_languages = chartLanguages,
         .memory_warning = kick,
         .set_wake = setWake,
@@ -542,6 +545,14 @@ const Core = struct {
     fn fmtScale(n: f64, out: ?[*]u8, cap: usize) callconv(.c) usize {
         return (std.fmt.bufPrint(out.?[0..cap], "1:{d}", .{n}) catch return 0).len;
     }
+    /// test/core/names.sh tests the font with the real core.
+    fn setFont(_: *c.Handle, _: ?[*]const u8, _: usize) callconv(.c) void {}
+    fn fontCovers(_: [*]const u8, _: usize, _: u32) callconv(.c) c_int {
+        return 0;
+    }
+    fn labelCovers(letter: u32) callconv(.c) c_int {
+        return @intFromBool(letter < 0x500);
+    }
     /// Only DEPDW: white by day, black in the other schemes
     fn s52Color(token: [*:0]const u8, scheme: u32, out: *[4]f32) callconv(.c) c_int {
         if (!std.mem.eql(u8, std.mem.span(token), "DEPDW")) return 0;
@@ -682,6 +693,7 @@ const Rig = struct {
         try r.it.register("lookout::library", @import("areas/library.zig").run);
         try r.it.register("lookout::plugin", @import("areas/plugin.zig").run);
         try r.it.register("lookout::mariner", @import("areas/mariner.zig").run);
+        try r.it.register("lookout::font", @import("areas/font.zig").run);
         try r.it.register("lookout::format", @import("areas/format.zig").run);
         try r.it.register("lookout::parse", @import("areas/format.zig").read);
         _ = try r.it.eval("set events {}; set got {}; proc answer {args} {lappend ::got $args}");
