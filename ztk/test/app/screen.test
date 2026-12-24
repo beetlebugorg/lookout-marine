@@ -1014,7 +1014,7 @@ test chart.fit-1 {a key and the menu show all charts} -body {
     update
     .chart.menu invoke "Show all charts"
     drive::Settle
-    core::calls {chart fit}
+    core::calls {chart fit*}
 } -result {{chart fit} {chart fit}}
 
 test chart.north-up-1 {the key turns the chart to north and ends course up} -body {
@@ -1050,8 +1050,8 @@ test window.building-2 {an open chart comes into view one time} -body {
     chart::open {/a.pmtiles}
     set ::core::state open
     core::tell Chart Chart
-    list [core::calls {chart open *}] [core::calls {chart fit}]
-} -cleanup { set ::chart::loose {} } -result {{{chart open /a.pmtiles}} {{chart fit}}}
+    list [core::calls {chart open *}] [core::calls {chart fit*}]
+} -cleanup { set ::chart::loose {} } -result {{{chart open /a.pmtiles}} {{chart fit -ease 0}}}
 
 test window.single-1 {a second file from outside comes into view, and the first one stays} -setup { set ::chart::loose {} } -body {
     screen_on computer
@@ -1178,7 +1178,7 @@ test library.prepare-1 {a cell gets ready with its progress, and opens} -body {
     set ::core::view {-76.5 38.9 12 0}
     core::tell View Chart
     lappend out [lindex [core::calls {chart open *}] end] [lindex [core::calls {chart go *}] end]
-} -cleanup { set ::chart::loose {} } -result {{{library prepare /c/US5MD1MC.000}} {{chart open /c/one.pmtiles}} 0 0.2857142857142857 0 {chart open {/d/a.pmtiles /d/b.pmtiles}} {chart open {/c/one.pmtiles /d/a.pmtiles /d/b.pmtiles}} {chart go -76.5 38.9 -zoom 12 -rotation 0}}
+} -cleanup { set ::chart::loose {} } -result {{{library prepare /c/US5MD1MC.000}} {{chart open /c/one.pmtiles}} 0 0.2857142857142857 0 {chart open {/d/a.pmtiles /d/b.pmtiles}} {chart open {/c/one.pmtiles /d/a.pmtiles /d/b.pmtiles}} {chart go -76.5 38.9 -zoom 12 -rotation 0 -ease 0}}
 
 test window.open-error-1 {a file that is no chart says why} -body {
     screen_on phone progress $::work

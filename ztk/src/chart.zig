@@ -117,6 +117,9 @@ pub const Chart = struct {
     // Only the chart thread:
     /// The chart, or null. A job that needs it calls `handle`.
     h: ?*c.Handle = null,
+    /// The seconds of a glide to a new view. Null before a screen said it: then
+    /// only a zoom eases.
+    glide: ?f64 = null,
     size: Size = .{},
     now: State = .{},
     places: [state.max_pins]Place = undefined,
