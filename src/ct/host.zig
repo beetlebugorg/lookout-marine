@@ -142,6 +142,8 @@ pub const Host = struct {
     /// its signs in the old sheets, so the GPU keeps those until the next scene.
     sheets_after: ?u64 = null,
     glyphs_dirty: bool = false,
+    /// Counts the changes of the glyphs in the atlas.
+    glyph_rev: u32 = 0,
     /// Missing-image names already answered, so a name is rendered once and
     /// not once per frame.
     reported: std.StringHashMapUnmanaged(void) = .empty,
@@ -562,6 +564,7 @@ pub const Host = struct {
         const added = self.glyph_atlas.?.addSdfSheet(index_json, rgba, w, h) catch return false;
         if (added == 0) return false;
         self.glyphs_dirty = true;
+        self.glyph_rev +%= 1;
         self.applyAssets();
         return true;
     }
@@ -865,6 +868,7 @@ pub const Host = struct {
         if (probe) std.debug.print("glyph: baked {d}, atlas took {d}\n", .{ n, added });
         if (added == 0) return;
         self.glyphs_dirty = true;
+        self.glyph_rev +%= 1;
         // The resident buckets were laid out with these characters missing, so
         // they measure and place wrongly until they are laid out again.
         self.applyAssets();
