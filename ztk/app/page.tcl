@@ -8,6 +8,7 @@
 #   page::back    page::close
 #   page::refresh ?NAME?             writes the rows again, if NAME is open
 #   page::at                         the page that is open, or nothing
+#   page::shown                      1 while the panel is open
 #
 # BODY gets the arguments of the page, and calls these. A command of a row gets
 # the new value as its last word:
@@ -65,7 +66,8 @@ namespace eval page {
 proc page::define {name body {title ""}} { variable pages; dict set pages $name [list $body $title] }
 proc page::section {name {value ""}} { variable sections; dict set sections $name $value }
 
-proc page::at {} { if {[winfo exists .page]} { lindex [Shown] end 0 } }
+proc page::shown {} { motion::here .page }
+proc page::at {} { if {[shown]} { lindex [Shown] end 0 } }
 
 proc page::open {name args} {
     variable trail
@@ -73,7 +75,7 @@ proc page::open {name args} {
     goto::close
     screen::rest
     # A second press on the button of the bar closes it.
-    if {[winfo exists .page] && [lindex $trail 0] eq [list $name {*}$args]} { close; return }
+    if {[shown] && [lindex $trail 0] eq [list $name {*}$args]} { close; return }
     set trail [list [list $name {*}$args]]
     Make
     screen::layout
@@ -93,12 +95,10 @@ proc page::back {} {
 }
 
 proc page::close {} {
+    if {![shown]} return
+    motion::out .page { array unset ::page::value }
     variable trail {}
     variable rows {}
-    variable value
-    if {![winfo exists .page]} return
-    destroy .page
-    array unset value
     screen::layout
 }
 
@@ -111,6 +111,7 @@ proc page::refresh {{name ""}} {
 # ---- The panel
 
 proc page::Make {} {
+    motion::end .page
     destroy .page
     frame .page
     ztk::class .page add card
@@ -144,6 +145,7 @@ proc page::Make {} {
     pack .page.top.close -side right
     pack .page.top.title -side left -padx {19 4}
     bind .page.view <Configure> {+page::Wrap}
+    motion::pull {.page.top .page.top.title} .page page::close
     Turn
 }
 
@@ -271,6 +273,7 @@ proc page::Place {x y width height is} {
     # A short sheet covers the bar too, and nothing of it looks out behind.
     set high [expr {min($height, max($sheet ? [winfo reqheight .bar] + 32 : 160, $need))}]
     place .page -y [expr {$sheet ? $y + $height - $high : $y}] -height $high
+    motion::in .page [expr {$sheet ? "sheet" : "side"}]
 }
 
 proc page::Need {} {
@@ -284,7 +287,7 @@ proc page::Need {} {
 
 proc page::Grow {} {
     variable need
-    if {[winfo exists .page.view.rows] && [Need] != $need} { screen::layout }
+    if {[shown] && [Need] != $need} { screen::layout }
 }
 
 # The frame of a row, and 1 when it is new.
@@ -628,7 +631,7 @@ proc page::foot {} { variable foot; variable order; set foot [llength $order] }
 proc page::Wrap {} {
     variable rows
     variable value
-    if {![winfo exists .page.view.rows]} return
+    if {![shown] || ![winfo exists .page.view.rows]} return
     set all [winfo width .page.view]
     if {$all < 100} return
     set room [expr {[winfo width .page] - [winfo reqwidth .page.top.close] - ([winfo manager .page.top.back] eq "" ? 25 : 59)}]

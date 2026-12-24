@@ -56,6 +56,8 @@ namespace eval chart {
     variable since 0
     variable trail {}
     variable coast 0
+    # 1 when a new place is a glide and no jump. app/motion.tcl sets it.
+    variable glides 0
     variable caught 0
     variable tap {}
     variable timer ""
@@ -206,7 +208,9 @@ proc chart::Down {id x y} {
             set trail {}
             # A finger that stops a glide is no tap.
             set caught [expr {[Now] < $coast}]
-            if {$coast} { ::lookout::chart fling 0 0; set coast 0 }
+            # The chart can also be on its way to another place, after a button.
+            variable glides
+            if {$coast || $glides} { ::lookout::chart fling 0 0; set coast 0 }
             Second $x $y
         }
         2 {
