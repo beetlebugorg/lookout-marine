@@ -772,6 +772,32 @@ test settings.soundings-1 {the depth numbers follow the amount, or are always or
     list [setting soundings { drive::click Always }] [setting soundings { drive::click Never }] [setting soundings { drive::click "With All" }]
 } -result {on off category}
 
+test settings.fallback-font-1 {a language that the font of the chart cannot write gets a font of the system} -setup {
+    rename ::font::Files kept
+    proc ::font::Files {folder} { expr {$folder eq "/usr/share/fonts" ? {/f/unifont.otf /f/Sans-Bold.otf /f/Sans-Regular.otf} : ""} }
+} -body {
+    screen_on computer
+    set ::font::found {}
+    set ::font::now ""
+    set out [core::calls {font use*}]
+    set ::core::languages {jpn eng}
+    event generate . <<LookoutChart>>
+    event generate . <<LookoutChart>>
+    lappend out {*}[core::calls {font use*}]
+    set ::core::languages {eng}
+    event generate . <<LookoutChart>>
+    lappend out [lindex [core::calls {font use*}] end]
+} -cleanup {
+    rename ::font::Files {}
+    rename kept ::font::Files
+    set ::font::found {}
+    set ::font::now ""
+} -result {{font use /f/Sans-Regular.otf} {font use {}}}
+
+test settings.fallback-font-2 {a plain face goes before a bold one, and a font of points goes last} -body {
+    lmap f [font::Sorted {/f/unifont.otf /f/NotoSansCJK-Bold.ttc /f/NotoSerifCJK-Light.ttc /f/NotoSansCJK-Regular.ttc}] { file tail $f }
+} -result {NotoSansCJK-Regular.ttc NotoSansCJK-Bold.ttc NotoSerifCJK-Light.ttc unifont.otf}
+
 test settings.text-1 {the three switches of the text} -body {
     screen_on computer
     page::open Text
