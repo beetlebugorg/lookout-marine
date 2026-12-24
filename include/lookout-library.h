@@ -390,10 +390,11 @@ const lookout_chart_file *const *lookout_chart_set_to_prepare(lookout_chart_sets
  * lookout_chart_sets_rescan for the set.
  *
  * A bake that ran to the end records as REFUSED each of its `ins` that the
- * rescan still lists to prepare, keyed by the dataset name, edition and update
- * number. A refusal is saved: that edition of the cell leaves
+ * rescan still lists to prepare, keyed by the dataset name, edition, update
+ * number and size. A refusal is saved: that file of the cell leaves
  * lookout_chart_set_to_prepare and counts in `refused`, on this launch and the
- * next. A cancelled or failed bake records a stop, as
+ * next. lookout_chart_sets_remove forgets the refusals of the set, so its files
+ * are tried again when it comes back. A cancelled or failed bake records a stop, as
  * lookout_chart_sets_note_cancel does. The set need not be on the list yet: a
  * refusal waits for the set's next scan.
  *

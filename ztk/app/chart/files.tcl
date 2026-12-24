@@ -3,6 +3,7 @@
 #
 #   chart::choose            asks for files, and adds them to the list
 #   chart::folder            the same for a folder
+#   chart::Dropped PATHS     the same for what a person drops on the window
 #   chart::open PATHS        opens them and shows all of the chart
 
 namespace eval chart {
@@ -28,6 +29,14 @@ proc chart::folder {} { Add [list [tk_chooseDirectory -title "Add a folder with 
 proc chart::Add {files} {
     destroy .note
     foreach f $files { if {$f ne ""} { ready::prepare $f } }
+}
+
+# Files or folders that a person drops on the window go the same way.
+proc chart::Dropped {files} {
+    screen::note ""
+    if {[winfo exists .start]} { start::close }
+    if {[page::at] ne "Charts"} { page::open Charts }
+    Add $files
 }
 
 proc chart::open {files} {
