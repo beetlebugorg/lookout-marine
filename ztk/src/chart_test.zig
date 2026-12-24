@@ -756,6 +756,8 @@ const Core = struct {
         m.scheme = 9;
         m.deep_contour = -4;
         m.size_scale = 1000;
+        // The old apps could make it smaller than S-52 allows.
+        m.text_size_scale = 0.5;
         m.date_view = "20269999".* ++ .{0};
         break :blk m;
     };
@@ -1482,8 +1484,10 @@ test "a wrong value changes no setting, also with a right one beside it" {
         .{ "safety-contour 661", "NUMBER" },
         .{ "safety-contour 10m", "NUMBER" },
         .{ "safety-contour NaN", "NUMBER" },
-        .{ "size 0.4", "NUMBER" },
+        .{ "size 0.95", "NUMBER" },
         .{ "size 2.1", "NUMBER" },
+        .{ "text-size 0.95", "NUMBER" },
+        .{ "sounding-size 1.6", "NUMBER" },
         .{ "names maybe", "BOOL" },
         .{ "language english", "ARGS" },
         .{ "language ZHO", "ARGS" },
@@ -1519,7 +1523,7 @@ test "the settings of the file are there at the start, and a broken one is that 
     try r.start();
     defer r.deinit();
     try r.expect("lookout::mariner get safety-contour", "12.0");
-    try r.expect("list [lookout::mariner get scheme] [lookout::mariner get deep-contour] [lookout::mariner get size] [lookout::mariner get date]", "day 30.0 1.0 {}");
+    try r.expect("list [lookout::mariner get scheme] [lookout::mariner get deep-contour] [lookout::mariner get size] [lookout::mariner get text-size] [lookout::mariner get date]", "day 30.0 1.0 1.0 {}");
     _ = try r.it.eval("lookout::chart open {a}");
     try r.until("lookout::chart state", "open");
     try testing.expectEqual(12, r.core.mariner.safety_contour);

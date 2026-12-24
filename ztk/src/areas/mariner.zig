@@ -29,8 +29,9 @@ const Kind = union(enum) {
     choice: []const []const u8,
     /// Meters, from 0 to `deepest`
     depth,
-    /// A factor
-    size,
+    /// A factor from 1 to this one. S-52 3.1.5 gives the smallest size of
+    /// a symbol and of a text, and 1 is that size.
+    size: f64,
     category,
     language,
     date,
@@ -61,9 +62,9 @@ const table = [_]Row{
     .{ .name = "callouts", .field = "show_inform_callouts", .kind = .on },
     .{ .name = "meta-bounds", .field = "show_meta_bounds", .kind = .on },
     .{ .name = "overscale", .field = "show_overscale", .kind = .on },
-    .{ .name = "size", .field = "size_scale", .kind = .size },
-    .{ .name = "text-size", .field = "text_size_scale", .kind = .size },
-    .{ .name = "sounding-size", .field = "sounding_size_scale", .kind = .size },
+    .{ .name = "size", .field = "size_scale", .kind = .{ .size = 2 } },
+    .{ .name = "text-size", .field = "text_size_scale", .kind = .{ .size = 2 } },
+    .{ .name = "sounding-size", .field = "sounding_size_scale", .kind = .{ .size = 1.5 } },
     .{ .name = "dates", .field = "date_dependent", .kind = .on },
     .{ .name = "mark-dates", .field = "highlight_date_dependent", .kind = .on },
     .{ .name = "date", .field = "date_view", .kind = .date },
@@ -94,7 +95,7 @@ pub fn start(ch: *Chart, saved: bool) Mariner {
             .on, .category => true,
             .choice => |words| if (@TypeOf(p.*) == bool) true else p.* >= 0 and p.* < words.len,
             .depth => p.* >= 0 and p.* <= deepest,
-            .size => p.* >= 0.5 and p.* <= 2,
+            .size => |max| p.* >= 1 and p.* <= max,
             .language => isLanguage(std.mem.sliceTo(p, 0)),
             .date => isDate(std.mem.sliceTo(p, 0)),
         };
@@ -182,9 +183,9 @@ fn info(c: Call) Result {
             .{ .str = "max" },  .{ .double = deepest },
             .{ .str = "step" }, .{ .double = if (current().depth_unit == 1) foot else 1 },
         },
-        .size => &.{
-            .{ .str = "min" },  .{ .double = 0.5 },
-            .{ .str = "max" },  .{ .double = 2 },
+        .size => |max| &.{
+            .{ .str = "min" },  .{ .double = 1 },
+            .{ .str = "max" },  .{ .double = max },
             .{ .str = "step" }, .{ .double = 0.05 },
         },
     };
@@ -257,7 +258,7 @@ fn change(c: Call, m: *Mariner, at: usize, i: usize) ztcl.Error!void {
                     p.* = if (T == bool) n == 1 else @intCast(n);
                 },
                 .depth => p.* = try number(c, i, r.name, 0, deepest),
-                .size => p.* = try number(c, i, r.name, 0.5, 2),
+                .size => |max| p.* = try number(c, i, r.name, 1, max),
                 .category => {
                     const n = try word(c, i, r.name, &categories);
                     m.display_base = true;

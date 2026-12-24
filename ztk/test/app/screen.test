@@ -443,6 +443,10 @@ test library.prepare-1 {a cell gets ready with its progress, and opens} -body {
     lappend out [winfo exists .ready] [lindex [core::calls {chart open *}] end]
     # The new charts come into view, then all of them open there.
     core::tell Chart
+    # The first view goes closer before that.
+    set ::core::view {-76.5 38.9 11 0}
+    set ::core::scale 40000
+    core::tell View Chart
     set ::core::view {-76.5 38.9 12 0}
     core::tell View Chart
     lappend out [lindex [core::calls {chart open *}] end] [lindex [core::calls {chart go *}] end]
@@ -486,6 +490,23 @@ test chart.open-view-1 {the app starts at the last place, and a chart that a per
     }
     set out
 } -result {1 2 0 1}
+
+test chart.first-1 {the first view of a harbor goes on to 1:20,000, one time, and a coast stays} -body {
+    set out {}
+    foreach scale {41356 71459 12000 150000} {
+        screen_on phone state none view {-76 38 5 0} scale 5000000
+        chart::open {/a.pmtiles}
+        set ::core::state open
+        core::tell Chart
+        set ::core::view {-76.46 38.96 13 0}
+        set ::core::scale $scale
+        core::tell View
+        set ::core::view {-76.40 38.90 13 0}
+        core::tell View
+        lappend out [lmap c [core::calls {chart go *}] { format "%s %s %.2f" [lindex $c 2] [lindex $c 3] [lindex $c 5] }]
+    }
+    set out
+} -result {{{-76.46 38.96 14.05}} {{-76.46 38.96 14.84}} {} {}}
 
 test chart.open-view-2 {the night of the last time is there at the start} -body {
     screen_on phone scheme night
@@ -714,15 +735,15 @@ test settings.symbols-1 {the three switches of the symbols} -body {
         [setting boundaries { drive::click "Symbols on boundaries" -role "check box" }]
 } -result {1 1 plain}
 
-test settings.sizes-1 {the size stops at half and at twice} -body {
-    screen_on computer mariner {size 0.55}
+test settings.sizes-1 {the size stops at the one of S-52 and at twice} -body {
+    screen_on computer mariner {size 1.05}
     page::open Display
     set out {}
     foreach n {1 2} { lappend out [format %.2f [setting size { drive::click "All symbols and text: less" }]] }
     lookout::mariner set size 1.98
     foreach n {1 2} { lappend out [format %.2f [setting size { drive::click "All symbols and text: more" }]] }
     set out
-} -result {0.50 0.50 2.00 2.00}
+} -result {1.00 1.00 2.00 2.00}
 
 test settings.contours-1 {the safety line takes the other two with it, and they never move it} -body {
     screen_on computer mariner {shallow-contour 4.0 safety-contour 5.0 deep-contour 6.0}
