@@ -23,6 +23,7 @@ proc bytes {name} { set out {}; foreach p [lsort [glob $::dir/$name/*]] { set c 
 start::close
 page::open Charts
 chart::Add [list $dir/mixed]
+#: test library.refused-1 {a damaged file does not stop the others, and the row counts it}
 check "a damaged file does not stop the others" {[until {[now] in {done failed} && [dict exists [set_of mixed] charts]}] && [dict get [set_of mixed] charts] == 2}
 check "the row says it" {[string match "2 charts, * 1 file did not open" [charts::About [set_of mixed]]]}
 check "the scales are there" {[tcl::mathop::+ {*}[dict values [dict get [set_of mixed] bands]]] == 3}
@@ -35,6 +36,7 @@ set ready [dict get [set_of many] charts]
 page::go Set $dir/many
 # The button of the page
 ready::prepare $dir/many
+#: test library.stop-3 {what is ready stays, and a new start does only the rest}
 check "a new start does only the rest" {[until {[now] eq "working" && [dict get [lookout::library progress] total] > 0}] && [dict get [lookout::library progress] total] == 24 - $ready}
 check "then all are there, also the good copy of the damaged one" {[until {[now] eq "done"}] && [dict get [set_of many] charts] == 24}
 
@@ -43,6 +45,7 @@ set before [bytes many]
 set other [glob -nocomplain $prepared/mixed/*]
 proc tk_messageBox {args} { return ok }
 charts::Remove $dir/many
+#: test library.remove-2 {the prepared charts are gone, and the files of the person are the same}
 check "removed, and its prepared charts are gone from the disk" {[until {[set_of many] eq "" && [glob -nocomplain -types {d} $prepared/many $prepared/.removing-*] eq ""}]}
 check "the files of the person are the same" {[bytes many] eq $::before}
 check "the other set still has its charts" {$::other ne "" && [glob -nocomplain $::prepared/mixed/*] eq $::other}
@@ -50,5 +53,6 @@ check "the other set still has its charts" {$::other ne "" && [glob -nocomplain 
 chart::Add [list $dir/many]
 until {[now] eq "working"}
 charts::Remove $dir/many
+#: test library.remove-3 {Remove in the middle of the work leaves nothing}
 check "removed in the middle of the work: nothing is left" {[until {[now] ni {reading working} && [glob -nocomplain -types {d} $prepared/many $prepared/.removing-*] eq ""}] && [set_of many] eq ""}
 exit [expr {$bad > 0}]
