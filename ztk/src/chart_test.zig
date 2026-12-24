@@ -2023,7 +2023,7 @@ test "the boat is there at the next start, and the plan for it is the one of the
     const writes = r.core.flushed;
     try r.expect("lookout::mariner boat 2 0.6 safety-contour 7 safety-depth 3; list [lookout::mariner boat] [lookout::mariner get safety-contour] [lookout::mariner byhand]", "{2.0 0.6} 7.0 0");
     try r.until("llength [lookout::mariner list]; expr {[lookout::mariner get safety-depth] == 3}", "1");
-    while (r.core.flushed == writes) try r.expect("after 5; update; expr 1", "1");
+    while (r.core.flushed == writes) testing.io.sleep(.fromMilliseconds(1), .awake) catch {};
     try testing.expectEqual(writes + 1, r.core.flushed);
     try testing.expectEqualStrings("2 0.6", std.mem.sliceTo(&r.core.boat, 0));
     try testing.expectEqual(7, r.core.stored.?.safety_contour);
@@ -2033,7 +2033,7 @@ test "the boat is there at the next start, and the plan for it is the one of the
     // A depth that a person chooses is marked, also at the next start.
     try r.expect("lookout::mariner set names off; lookout::mariner byhand", "0");
     try r.expect("lookout::mariner set safety-contour 4; lookout::mariner byhand", "1");
-    while (r.core.flushed == writes + 1 or !r.core.by_hand) try r.expect("after 5; update; expr 1", "1");
+    while (r.core.flushed == writes + 1 or !r.core.by_hand) testing.io.sleep(.fromMilliseconds(1), .awake) catch {};
     mariner.forget();
     mariner.recall(&r.ch);
     try r.expect("lookout::mariner byhand", "1");
