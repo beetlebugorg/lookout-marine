@@ -2,8 +2,8 @@
 //!
 //! A target arrives in pieces — a position report every few seconds, a static
 //! report with the name every few minutes — so an update merges: fields the
-//! caller leaves null keep the value they had. Each target carries the time it
-//! was last updated: a triangle which stopped updating is the dangerous case,
+//! caller leaves null keep the value they had. Each target carries the time of
+//! its last position: a triangle which stopped updating is the dangerous case,
 //! so consumers get the age and present staleness before the target is
 //! dropped.
 //!
@@ -69,7 +69,8 @@ pub const Target = struct {
     /// True when the aid reports itself off its charted position. Null when it
     /// has never said either way.
     off_position: ?bool = null,
-    /// When this target was last updated, as the caller stamped it.
+    /// When this target was last heard to say where it is, as the caller stamped
+    /// it. Until it has a position, when it was last heard at all.
     ts_ms: i64 = 0,
     /// The source that last updated it.
     source: SourceId = 0,
@@ -136,10 +137,9 @@ pub const AisStore = struct {
         self.* = undefined;
     }
 
-    /// Merge one update into the target set and stamp it with `source_id`. An
-    /// update always refreshes the target's timestamp, including a static
-    /// report that carries nothing but a name — hearing the target at all is
-    /// what age measures.
+    /// Merge one update into the target set and stamp it with `source_id`. The age
+    /// of a target is the age of its position, as a mariner steers by the place on
+    /// the chart. So a report with only a name does not refresh the timestamp.
     pub fn upsert(self: *AisStore, u: Update, source_id: SourceId) !void {
         if (u.mmsi == 0) return Error.InvalidMmsi;
         if ((u.lat == null) != (u.lon == null)) return Error.InvalidPosition;
@@ -182,7 +182,8 @@ pub const AisStore = struct {
         if (u.aton_type) |v| tgt.aton_type = v;
         if (u.virtual_aton) |v| tgt.virtual_aton = v;
         if (u.off_position) |v| tgt.off_position = v;
-        tgt.ts_ms = u.ts_ms;
+        // A name says nothing about the place, so it makes no old place fresh.
+        if (u.lat != null or !tgt.hasPosition()) tgt.ts_ms = u.ts_ms;
         tgt.source = source_id;
         self.seq_no +%= 1;
     }
@@ -291,7 +292,8 @@ test "an upsert merges fields and leaves the rest alone" {
     try t.expectEqualStrings("TANGERINE OTTER", a.name().?);
     try t.expectApproxEqAbs(@as(f64, 38.98), a.lat.?, 1e-9);
     try t.expectApproxEqAbs(@as(f64, 5.1), a.sog.?, 1e-9);
-    try t.expectEqual(@as(i64, 2_000), a.ts_ms);
+    // The name came later, and the position is as old as before.
+    try t.expectEqual(@as(i64, 1_000), a.ts_ms);
     try t.expect(a.heading == null);
 
     // A later position report keeps the name.

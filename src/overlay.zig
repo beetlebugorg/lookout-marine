@@ -76,7 +76,8 @@ pub const Kind = enum(u8) { symbol, polyline, polygon, canvas };
 
 /// The symbol shapes the prototype draws. Expanded to vector geometry here —
 /// no sprite atlas, so the overlay pass carries no texture.
-pub const Sym = enum(u8) { ownship, target, aton, aton_virtual };
+/// `target_old` and `aton_old` are for one that nobody heard for some time.
+pub const Sym = enum(u8) { ownship, target, aton, aton_virtual, target_old, aton_old };
 
 /// Straight-alpha RGBA, 0..1 (what the shader wants).
 pub const Rgba = [4]f32;
@@ -376,6 +377,13 @@ const ATON_HALF = 7.0;
 const ATON_STROKE_HALF = 1.15;
 const ATON_DASH = 0.36;
 
+/// The cross over an old target: from its middle to each end, along one axis. Its
+/// ends stand clear of the open triangle, so it reads without color. IMO
+/// SN.1/Circ.243/Rev.2 has crossed lines over the symbol of a lost target.
+const OLD_CROSS = 14.0;
+/// Its outline is thinner than the cross, so the two stay apart where they meet.
+const OLD_SIDE_HALF = 0.7;
+
 const DASH_ON = 7.0;
 const DASH_OFF = 5.0;
 /// Above this many dash cycles a segment draws solid — see emitPolyline.
@@ -390,6 +398,11 @@ pub const ATON_VERTS = 6;
 /// Vertices one `aton_virtual` symbol expands to: eight strokes, two triangles
 /// each.
 pub const ATON_VIRTUAL_VERTS = 8 * 6;
+
+/// Vertices one `target_old` symbol expands to: three sides and the cross.
+pub const TARGET_OLD_VERTS = 5 * 6;
+/// Vertices one `aton_old` symbol expands to: four sides and the cross.
+pub const ATON_OLD_VERTS = 6 * 6;
 
 /// How near a logical point must be to a symbol's anchor for `pickAt` to
 /// report it.
@@ -1183,7 +1196,7 @@ pub const Store = struct {
                     try self.tri(pts[0], pts[i], pts[i + 1], c);
                 }
             },
-            .target => {
+            .target, .target_old => {
                 const px = -fy;
                 const py = fx;
                 const tip = camera.Vec2{ .x = at.x + fx * TARGET_TIP * s, .y = at.y + fy * TARGET_TIP * s };
@@ -1195,12 +1208,13 @@ pub const Store = struct {
                     .x = at.x - fx * TARGET_TAIL * s + px * TARGET_HALF * s,
                     .y = at.y - fy * TARGET_TAIL * s + py * TARGET_HALF * s,
                 };
-                try self.tri(l, tip, r, c);
+                if (o.sym == .target) return self.tri(l, tip, r, c);
+                try self.openWithCross(&.{ l, tip, r }, at, s, c);
             },
             // An aid to navigation is a diamond: filled when there is
             // something in the water, and drawn as a broken outline when a
             // station is broadcasting a mark that is not there.
-            .aton, .aton_virtual => {
+            .aton, .aton_virtual, .aton_old => {
                 const h = ATON_HALF * s;
                 const d = [4]camera.Vec2{
                     .{ .x = at.x, .y = at.y - h },
@@ -1213,6 +1227,7 @@ pub const Store = struct {
                     try self.tri(d[0], d[2], d[3], c);
                     return;
                 }
+                if (o.sym == .aton_old) return self.openWithCross(&d, at, s, c);
                 const hw = ATON_STROKE_HALF * s;
                 for (0..4) |i| {
                     const a = d[i];
@@ -1229,6 +1244,22 @@ pub const Store = struct {
                 }
             },
         }
+    }
+
+    /// The outline of an old target, and a cross over its middle that does not turn
+    /// with the ship.
+    fn openWithCross(self: *Store, corners: []const camera.Vec2, at: camera.Vec2, s: f64, c: Rgba) Error!void {
+        const hw = ATON_STROKE_HALF * s;
+        for (corners, 0..) |a, i| try self.stroke(a, corners[(i + 1) % corners.len], OLD_SIDE_HALF * s, c);
+        const e = OLD_CROSS * s;
+        try self.stroke(.{ .x = at.x - e, .y = at.y - e }, .{ .x = at.x + e, .y = at.y + e }, hw, c);
+        try self.stroke(.{ .x = at.x - e, .y = at.y + e }, .{ .x = at.x + e, .y = at.y - e }, hw, c);
+    }
+
+    fn stroke(self: *Store, a: camera.Vec2, b: camera.Vec2, hw: f64, c: Rgba) Error!void {
+        const len = std.math.hypot(b.x - a.x, b.y - a.y);
+        if (!(len > 0)) return;
+        try self.quad(a, b, (b.x - a.x) / len, (b.y - a.y) / len, hw, c);
     }
 
     // ---- the canvas ---------------------------------------------------------
@@ -2526,6 +2557,44 @@ test "an aid to navigation is a diamond, and a virtual one is broken open" {
     for (ATON_VERTS..fr.verts.len) |i| {
         try t.expect(dist(absAt(fr, i), mid) > ATON_STROKE_HALF * wpp);
     }
+}
+
+test "an old target is an open symbol with a cross that does not turn" {
+    var s = Store.init(t.allocator);
+    defer s.deinit();
+    const zoom = 8.0;
+    const at = geo(.{ -76.4767, 38.9763 });
+    const wpp = worldPerPt(zoom);
+
+    var cross: [2][12]camera.Vec2 = undefined;
+    for ([_][]const u8{ "0", "137" }, &cross) |heading, *ends| {
+        var buf: [256]u8 = undefined;
+        try s.applyBatch("p", try std.fmt.bufPrint(&buf,
+            \\{{"set":[{{"id":"t","kind":"symbol","sym":"target_old","at":[-76.4767,38.9763],"rot_deg":{s},"color":"target"}}]}}
+        , .{heading}));
+        const fr = try s.buildIfNeeded(zoom, 0, .day, null);
+        try t.expectEqual(@as(usize, TARGET_OLD_VERTS), fr.verts.len);
+        for (ends, TARGET_OLD_VERTS - 12..) |*e, i| e.* = absAt(fr, i);
+        // The sides leave a place beside the cross bare, where a fresh one is filled.
+        const inside = if (heading.len == 1) camera.Vec2{ .x = at.x, .y = at.y - 5 * wpp } else continue;
+        for (0..fr.verts.len / 3) |k| {
+            try t.expect(!inTriangle(inside, absAt(fr, 3 * k), absAt(fr, 3 * k + 1), absAt(fr, 3 * k + 2)));
+        }
+    }
+    for (cross[0], cross[1]) |a, b| try t.expect(dist(a, b) < 1e-7);
+
+    try s.applyBatch("p",
+        \\{"del":["t"],"set":[{"id":"a","kind":"symbol","sym":"aton_old","at":[-76.4767,38.9763],"color":"target"}]}
+    );
+    const fr = try s.buildIfNeeded(zoom, 0, .day, null);
+    try t.expectEqual(@as(usize, ATON_OLD_VERTS), fr.verts.len);
+}
+
+fn inTriangle(p: camera.Vec2, a: camera.Vec2, b: camera.Vec2, c: camera.Vec2) bool {
+    const d1 = (p.x - b.x) * (a.y - b.y) - (a.x - b.x) * (p.y - b.y);
+    const d2 = (p.x - c.x) * (b.y - c.y) - (b.x - c.x) * (p.y - c.y);
+    const d3 = (p.x - a.x) * (c.y - a.y) - (c.x - a.x) * (p.y - a.y);
+    return !((d1 < 0 or d2 < 0 or d3 < 0) and (d1 > 0 or d2 > 0 or d3 > 0));
 }
 
 test "symbol expansion vertex counts and orientation" {

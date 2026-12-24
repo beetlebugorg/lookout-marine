@@ -1,0 +1,59 @@
+//! How long the report of a target counts, and when its symbol says that it is old.
+//!
+//! THE AGE DECIDES AND NOTHING ELSE. A receiver without power, a lost network, and
+//! a ship behind an island look the same here, and to the mariner as well: nobody
+//! heard this ship since then.
+//!
+//! WHERE THE NUMBERS COME FROM. ITU-R M.1371 says how often a station transmits. A
+//! ship under way sends each 2 to 10 s (class A) or each 5 to 30 s (class B). A ship
+//! that lies still, and an aid to navigation, send each 3 minutes. So one limit for
+//! all is wrong: at 3 minutes a ship at anchor goes off the chart between two of its
+//! reports. The old look begins when two reports are missing at the slowest rate of
+//! the kind. The standards for radar and ECDIS (IEC 62388) have a table of their own,
+//! which this project does not have.
+
+const std = @import("std");
+
+pub const Limits = struct {
+    /// Older than this, the target has the symbol of an old one, with no lines.
+    old_ms: i64,
+    /// Older than this, it leaves the chart and the list.
+    gone_ms: i64,
+};
+
+/// At this speed or less, a ship can send each 3 minutes. 2 knots, the limit of
+/// class B. Class A has 3 knots and an anchor, which the store does not know.
+pub const slow_mps: f64 = 2.0 * 1852.0 / 3600.0;
+
+const under_way = Limits{ .old_ms = 60_000, .gone_ms = 180_000 };
+/// The host drops a ship at ten minutes as well.
+const each_three_minutes = Limits{ .old_ms = 360_000, .gone_ms = 600_000 };
+
+/// The limits of one target. A ship that never sent its speed can be under way, so
+/// it gets the old look early, and it stays as long as one that lies still.
+pub fn limits(aton: bool, sog_mps: ?f64) Limits {
+    if (aton) return each_three_minutes;
+    const sog = sog_mps orelse return .{ .old_ms = under_way.old_ms, .gone_ms = each_three_minutes.gone_ms };
+    return if (sog <= slow_mps) each_three_minutes else under_way;
+}
+
+const t = std.testing;
+
+test "a ship under way is old after a minute and gone after three" {
+    try t.expectEqual(under_way, limits(false, 5.0));
+    try t.expectEqual(under_way, limits(false, slow_mps + 0.01));
+}
+
+test "a ship at anchor and an aid stay between two of their reports" {
+    const between_ms = 180_000;
+    for ([_]Limits{ limits(false, 0), limits(false, slow_mps), limits(true, null), limits(true, 5) }) |l| {
+        try t.expect(l.old_ms > between_ms);
+        try t.expect(l.gone_ms > l.old_ms);
+    }
+}
+
+test "a ship of unknown speed looks old early and goes late" {
+    const l = limits(false, null);
+    try t.expectEqual(under_way.old_ms, l.old_ms);
+    try t.expectEqual(each_three_minutes.gone_ms, l.gone_ms);
+}

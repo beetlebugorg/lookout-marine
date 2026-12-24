@@ -141,6 +141,11 @@ pub const traffic = lk.subscribeAis(.{
 });
 ```
 
+A plugin whose limits depend on more than the kind of the target gives a function
+as `.turns` instead. It gets the target and returns two ages, and Lookout wakes the
+plugin as the target crosses each one. The `ais` plugin uses it to draw a target as
+an old one first and to drop it later.
+
 Leave them alone and they sit at the host's own eviction clocks, ten minutes
 for a vessel and thirty for an aid. Past those the target is out of the store
 and no snapshot can carry it again.

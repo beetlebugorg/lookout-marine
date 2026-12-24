@@ -360,7 +360,8 @@ The **whole** target set, at most twice a second and only when something moved.
 An unknown field is left out rather than sent as null, because "never heard" and
 "heard as zero" are different facts. Targets are evicted from the store after
 600 s, and an aid to navigation after 1800 s, because an aid transmits about
-every three minutes.
+every three minutes. `ts` and `age_ms` are those of the last position. A report
+with only a name does not make a target younger.
 
 ### overlay
 
@@ -387,7 +388,7 @@ batch can delete a stale object and set a new one with the same id.
 | `id` | all | Required. Yours, inside your namespace. |
 | `kind` | all | `symbol`, `polyline` or `polygon`. Required. |
 | `color` | all | A token, never an RGB. Required. |
-| `sym` | symbol | `ownship`, `target`, `aton` or `aton_virtual`. Required. |
+| `sym` | symbol | `ownship`, `target`, `aton`, `aton_virtual`, `target_old` or `aton_old`. Required. |
 | `at` | symbol | `[lon, lat]`. Required. |
 | `rot_deg` | symbol | True bearing, clockwise from north. Default 0. |
 | `scale` | symbol | Default 1. Outside 0.05..20 it is reset to 1. |

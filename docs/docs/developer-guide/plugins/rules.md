@@ -177,8 +177,9 @@ Age it on with `mono_ms`, never with the wall clock: a GPS that sets the boat's
 clock mid-passage must not make a good fix look ten minutes old. AIS is a
 different mechanism with different numbers, because ships report on minute
 scales. The store evicts a vessel at 600 s and an aid to navigation at 1800 s,
-and the `ais` plugin that ships with Lookout stops drawing a vessel at 180 s and
-an aid at 600 s.
+and the `ais` plugin that ships with Lookout stops drawing a vessel under way at
+180 s, and a slow vessel or an aid at 600 s. Before that it draws them as old
+ones, from 60 s and from 360 s.
 
 ## A refused call returns -1 and logs
 
