@@ -41,6 +41,10 @@ var answers: answer.Answers = undefined;
 var ch: chart.Chart = undefined;
 var screen: surface.Screen = undefined;
 /// The drain that ztk had before.
+var env_map: ?*const std.process.Environ.Map = null;
+fn envGet(name: []const u8) ?[]const u8 {
+    return (env_map orelse return null).get(name);
+}
 var next_drain: ?*const fn (*ztk.App) bool = null;
 
 const ios = builtin.os.tag == .ios;
@@ -113,6 +117,17 @@ fn start(init: std.process.Init) !void {
     nearby.open(&ui.it);
     try ztcl.fsroot.setHost(&ui.it);
     ui.it.script_name = path;
+    // LOOKOUT_OBSERVE=1, or an address: the panel of observe and the tests read
+    // the frames and the memory of the running app. Off by default.
+    if (init.environ_map.get("LOOKOUT_OBSERVE")) |v| {
+        env_map = init.environ_map;
+        const at = ztk.observe.start(&ui.it, ui.app, if (std.mem.eql(u8, v, "1")) "" else v, "lookout", envGet, a) catch |e| blk: {
+            std.debug.print("lookout: no observe service: {s}\n", .{@errorName(e)});
+            break :blk "";
+        };
+        if (at.len > 0) std.debug.print("lookout: observe at {s}\n", .{at});
+    }
+    defer ztk.observe.stop();
     answers = .{ .gpa = gpa, .io = init.io, .wake = wake, .send = send, .run = run };
     defer answers.deinit();
     next_drain = ui.app.inbox_drain;
