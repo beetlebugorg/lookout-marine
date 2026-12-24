@@ -362,7 +362,13 @@ pub fn scanWith(
                 if (n > seen) applied.put(p.stem, n) catch {};
             }
             for (rows.items) |r| {
-                switch (r.kind) {
+                // The engine opens a picture that is ready, and it names a
+                // .kap `other`, because that one bakes first. So its name
+                // decides, as in the walk below. A .bsb beside it holds only
+                // text about the chart. A path with no file has a row too, with
+                // no bytes.
+                const sheet = r.bytes > 0 and std.ascii.eqlIgnoreCase(split(r.path).ext, "kap");
+                if (!sheet) switch (r.kind) {
                     .update => {
                         counts.updates += 1;
                         continue;
@@ -372,23 +378,25 @@ pub fn scanWith(
                         continue;
                     },
                     else => {},
-                }
+                };
                 const path = try alloc.dupeZ(u8, r.path);
                 errdefer alloc.free(path);
                 // A Cell's name is a slice of its path, and the Scan frees the
                 // path alone. The engine states the name; this locates it in the
                 // path so the ownership stays as it was, and falls back to the
-                // stem for a dataset whose DSNM differs from its file name.
+                // stem for a dataset whose DSNM differs from its file name, and
+                // for a picture, which has no name in the engine.
                 const base = std.fs.path.basename(path);
                 const at = base.ptr - path.ptr;
-                const name = if (std.mem.indexOf(u8, base, r.name)) |off|
-                    path[at + off ..][0..r.name.len]
+                const off = if (r.name.len > 0) std.mem.indexOf(u8, base, r.name) else null;
+                const name = if (off) |o|
+                    path[at + o ..][0..r.name.len]
                 else
                     base[0 .. base.len - std.fs.path.extension(base).len];
                 const cell: Cell = .{
                     .path = path,
                     .name = name,
-                    .kind = switch (r.kind) {
+                    .kind = if (sheet) .raster_source else switch (r.kind) {
                         .source => .source,
                         .baked => .baked,
                         .raster => .raster,
@@ -409,7 +417,7 @@ pub fn scanWith(
                             r.update,
                     },
                 };
-                if (r.kind == .raster) try raster.append(alloc, cell) else try cells.append(alloc, cell);
+                if (sheet or r.kind == .raster) try raster.append(alloc, cell) else try cells.append(alloc, cell);
             }
             const found = try cells.toOwnedSlice(alloc);
             return .{
@@ -788,6 +796,33 @@ test "a picture chart is named as one" {
     // for raster charts takes it.
     try std.testing.expectEqual(Kind.raster, classify("ncds_08.mbtiles"));
     try std.testing.expectEqual(Kind.raster_source, classify("11013_1.KAP"));
+}
+
+test "a .kap that the engine names other is a picture to prepare" {
+    const engine = struct {
+        fn take(_: ?*anyopaque, a: std.mem.Allocator, _: []const u8, out: *std.ArrayList(InventoryRow)) bool {
+            for ([_]struct { []const u8, InventoryKind, u64 }{
+                .{ "/c/11013_1.KAP", .other, 900 },
+                .{ "/c/11013.BSB", .other, 900 },
+                .{ "/c/ncds_08.mbtiles", .raster, 900 },
+                .{ "/c/gone.KAP", .other, 0 },
+            }) |row| {
+                const path = a.dupe(u8, row[0]) catch return false;
+                const name = a.dupe(u8, "") catch return false;
+                out.append(a, .{ .path = path, .name = name, .kind = row[1], .bytes = row[2] }) catch return false;
+            }
+            return true;
+        }
+    };
+    var s = try scanWith(std.testing.allocator, std.testing.io, "/c", null, null, engine.take, null);
+    defer s.deinit();
+    try std.testing.expectEqual(0, s.cells.len);
+    try std.testing.expectEqual(2, s.raster.len);
+    try std.testing.expectEqual(Kind.raster_source, s.raster[0].kind);
+    try std.testing.expectEqualStrings("11013_1", s.raster[0].name);
+    try std.testing.expectEqual(Kind.raster, s.raster[1].kind);
+    try std.testing.expectEqualStrings("ncds_08", s.raster[1].name);
+    try std.testing.expectEqual(2, s.other);
 }
 
 test "a dataset name carries the producer and the usage band" {
