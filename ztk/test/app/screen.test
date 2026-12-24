@@ -1552,6 +1552,22 @@ test library.list-3 {two sets of one office have the name of their file too} -bo
     lappend out [.page.top.title cget -text]
 } -result {0 1 1 {NOAA, The Bay.zip}}
 
+
+test library.list-4 {the same file from two folders says which folder, and a long name keeps its ending} -body {
+    screen_on phone
+    set out {}
+    foreach paths {
+        {/home/a/Downloads/US5MD1MC.000 /home/a/Charts/US5MD1MC.000}
+        {/a/new/ENC/US5MD1MC.000 /a/old/ENC/US5MD1MC.000 /a/old/ENC/US4MD1MC.000}
+        {/US5MD1MC.000 /ENC/US5MD1MC.000}
+    } {
+        set ::core::sets [lmap p $paths { dict create path $p name NOAA }]
+        lappend out [lmap p $paths { charts::Name $p }]
+    }
+    set ::core::sets [list [dict create path /c/USA-Atlantic-CMap-Z8-16.mbtiles name USA-Atlantic-CMap-Z8-16.mbtiles]]
+    lappend out [charts::Name /c/USA-Atlantic-CMap-Z8-16.mbtiles]
+} -result {{{NOAA, US5MD1MC.000, in Downloads} {NOAA, US5MD1MC.000, in Charts}} {{NOAA, US5MD1MC.000, in new} {NOAA, US5MD1MC.000, in old} {NOAA, US4MD1MC.000}} {{NOAA, US5MD1MC.000, in /} {NOAA, US5MD1MC.000, in ENC}} USA-Atlantic-…16.mbtiles}
+
 test window.building-3 {a chart that builds for a moment says nothing, and a longer one does} -body {
     screen_on phone building 1
     core::tell Chart

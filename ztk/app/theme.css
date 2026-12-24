@@ -130,7 +130,7 @@ Button.to { min-height: 48px; min-width: 48px; font-weight: 400; color: var(--so
 Button.to.do { font-weight: 600; color: var(--ink); text-decoration: underline; }
 Button.section { min-height: 48px; min-width: 176px; padding: 0 14px; }
 Button.picked, Button.picked:hover { background: var(--line); }
-Checkbutton { background: transparent; min-height: 48px; min-width: 56px; padding: 0; font-size: 25px; outline: 3px solid transparent; }
+Checkbutton { background: transparent; min-height: 48px; padding: 0; font-size: 25px; outline: 3px solid transparent; }
 Checkbutton:focus-visible { outline-color: var(--go); border-radius: 14px; }
 Checkbutton.switch::indicator { background-color: var(--soft); color: var(--card); border: 0; border-radius: 16px; }
 Checkbutton.switch:checked::indicator { background-color: var(--go); color: var(--goink); }

@@ -364,8 +364,7 @@ proc page::on {name sub is command {more ""}} {
         checkbutton $w.c -variable ::page::value($w)
         ztk::class $w.c add switch
         ztk::accessible $w.c -name $name
-        # The switch has room for a text after it, and has none.
-        if {$more eq ""} { Control $w $w.c; grid configure $w.c -padx {0 8}; Words $w $w.c } else {
+        if {$more eq ""} { Control $w $w.c; Words $w $w.c } else {
             # The arrow says that there is a page behind the words.
             frame $w.both
             ztk::class $w.both add clear
@@ -376,7 +375,6 @@ proc page::on {name sub is command {more ""}} {
             pack $w.c -in $w.both -side left
             raise $w.c
             Control $w $w.both
-            grid configure $w.both -padx {0 8}
             Words $w $w.both.more
         }
     }
