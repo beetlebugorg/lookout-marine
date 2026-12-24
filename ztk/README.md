@@ -105,7 +105,7 @@ The core draws each frame out of sight, on the chart thread, and `src/surface.zi
 | `rotate X0 Y0 X1 Y1`, `northup` | A | `lookout_rotate_drag_logical` `lookout_reset_rotation` |
 | `go LON LAT ?-zoom Z? ?-scale N? ?-rotation D?`, `fit` | A | `lookout_set_view` `lookout_zoom_delta_for_scale` `lookout_fit_chart` |
 | `place X Y` gives `lon lat` | Q | `lookout_screen_to_geo` |
-| `water X Y DISTANCE` gives 48 lengths: how far the charted water goes from a point, in points, at most `DISTANCE`, which is at most 64. The first is straight up on the screen, and the others follow clockwise. On land, and with no chart, each is 0. The ripple of a touch takes it to stay on the water | Q | `lookout_water_logical` |
+| `water X Y DISTANCE` gives 48 lengths: how far the charted water goes from a point, in points, at most `DISTANCE`, which is at most 64. The first is straight up on the screen, and the others follow clockwise. On land, and with no chart, each is 0. The ripple of a touch takes it to stay on the water | Q | `lookout_spot_at_logical` `lookout_water_at_spot` |
 | `pin NAME LON LAT`, `unpin NAME`, `pins` gives `NAME {X Y} ...` | A, S | `lookout_geo_to_screen` |
 | `open PATHS`, `close`, `state` gives `none`, `opening`, `open`, or `failed` with the reason. `opening symbols` is the first start on a device, which makes the symbols | A, S | `lookout_open_in_window` `lookout_open_charts_in_window` `lookout_charts_add` `lookout_default_view` `lookout_close` `lookout_atlas_cache_ready` |
 | `memory low` | A | `lookout_memory_warning` |
@@ -120,7 +120,7 @@ With no charts, `open {}` shows the coastline of the world. So a chart handle is
 
 | Command | Kind | Core |
 |---|---|---|
-| `at LON LAT` gives the list of objects, best first | Q | `lookout_picks_read` `lookout_picks_all` `lookout_pick_rows` `lookout_pick_notes` `lookout_pick_source` |
+| `at LON LAT` gives the list of objects, best first | Q | `lookout_spot_at` `lookout_picks_at_spot` `lookout_picks_all` `lookout_pick_rows` `lookout_pick_notes` `lookout_pick_source` |
 | `file CELL NAME` gives `TYPE BYTES`, or an error when the chart has no such file | Q | `lookout_aux_file` |
 | `symbol X Y` gives the vessel or symbol of a plugin near a point, or nothing | Q | `lookout_overlay_hit` |
 | `symbol -id ID` gives the same for one that a card shows, or nothing when it is gone | Q | `lookout_overlay_info` |

@@ -9,6 +9,7 @@ const std = @import("std");
 
 const capi = @import("../capi.zig");
 const pick = @import("../pick.zig");
+const root = @import("../root.zig");
 
 const lookout = capi.lookout;
 const gpa = capi.gpa;
@@ -27,7 +28,12 @@ fn count(out_n: ?*usize, n: usize) void {
 export fn lookout_picks_read(h: ?*lookout, lon: f64, lat: f64) ?*lookout_picks {
     const l = locked(h);
     defer l.apiUnlock();
-    return l.pickRead(lon, lat) catch null;
+    return l.pickRead(l.spotAt(lon, lat)) catch null;
+}
+
+/// The same read for a spot. Takes no API lock.
+export fn lookout_picks_at_spot(h: ?*lookout, spot: *const root.Lookout.Spot) ?*lookout_picks {
+    return capi.cast(h).pickRead(spot.*) catch null;
 }
 
 export fn lookout_picks_free(p: ?*lookout_picks) void {
