@@ -125,7 +125,6 @@ fn start(init: std.process.Init) !void {
         },
     };
     if (store) |s| ch.remembers = c.lookout_store_has(s, c.store_view, "zoom") != 0;
-    @import("areas/mariner.zig").recall(&ch);
     view.ch = &ch;
     view.screen = &screen;
     try view.register(ui.app);

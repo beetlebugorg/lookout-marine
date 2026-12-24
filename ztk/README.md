@@ -134,13 +134,33 @@ With no charts, `open {}` shows the coastline of the world. So a chart handle is
 
 | Command | Kind | Core |
 |---|---|---|
-| `get ?NAME?`, `set NAME VALUE ...` | S, A | `lookout_get_mariner` `lookout_set_mariner` `lookout_store_read_mariner` `lookout_store_write_mariner` |
-| `defaults` | S | `lookout_mariner_defaults` |
+| `list` gives the names, in the order of the pages | S | |
+| `get ?NAME?`, all of them with no name | S | `lookout_get_mariner` `lookout_store_read_mariner` |
+| `set NAME VALUE ...`, all of them or none | A | `lookout_set_mariner` `lookout_store_write_mariner` |
+| `info NAME` gives `type`, `value`, `default`, and `values` or `min max step` | S | `lookout_mariner_defaults` |
 | `languages` | S | `lookout_chart_languages` |
 | `color TOKEN` for the scheme of now | S | `lookout_s52_color` |
 | `depthplan DRAFT CLEARANCE UNIT` | S | `lookout_depth_plan` `lookout_depth_preview` |
 
-**State:** `get` and `set` know one name today, `scheme` with `day`, `dusk`, or `night`. The rest of the table does not exist yet.
+| Page | Names | `type` |
+|---|---|---|
+| Display | `scheme`: day, dusk, night. `category`: base, standard, other, and each has the one before in it. `boundaries`: symbolized, plain | choice |
+| | `simple-symbols`, `sectors` | switch |
+| Depths | `depth-unit`: meters, feet. `shades`: 2, 4. `soundings`: category, on, off | choice |
+| | `shallow-contour`, `safety-contour`, `deep-contour`, `safety-depth`: always meters, 0 to 660 | depth |
+| Text | `names`, `light-descriptions`, `other-text` | switch |
+| | `language`: `values` has the codes of the open charts. Empty is the name that the chart shows | choice |
+| Advanced | `data-quality`, `isolated-dangers`, `callouts`, `meta-bounds`, `overscale`, `dates`, `mark-dates` | switch |
+| | `size`, `text-size`, `sounding-size`: 0.5 to 2 | size |
+| | `date`: YYYYMMDD, or empty for today | date |
+
+- A change is on the chart and in the settings file at once. The file is that of the old app, with the same names in it.
+- `step` of a depth is one meter, or one foot (0.3048) when `depth-unit` is feet.
+- A value of the file that is not in its limits goes back to the default.
+- **`text-size` and `sounding-size` do nothing on the chart yet.** The core saves them, but the style that draws the chart does not read them. It is the same in the old app.
+- `test/core/mariner.sh` proves the others with the picture of a real chart and a second start.
+
+**State:** `color` and `depthplan` do not exist yet.
 
 There are no commands that toggle. A toggle reads the value and sets the other one. So `lookout_toggle_text`, `lookout_toggle_soundings`, and `lookout_toggle_other_category` are not used. The font for other scripts is chosen inside `mariner.zig`, with `lookout_font_covers` `lookout_label_font_covers` `lookout_set_fallback_font`.
 

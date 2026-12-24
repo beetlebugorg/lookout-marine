@@ -155,9 +155,48 @@ pub const Prepare = enum(c_int) { cell = 0, sheet = 1, lift = 2 };
 /// `lookout_bake_item`
 pub const BakeItem = extern struct { path: Text, name: Text, band: c_int, work: Prepare };
 
-/// `tile57_mariner`. The app changes only its first field, and gives the rest
-/// back as it was. The core writes about 200 bytes.
-pub const Mariner = extern struct { scheme: c_int = 0, rest: [1020]u8 align(8) = @splat(0) };
+/// `tile57_mariner`, field for field. tile57 only adds new ones at the end, and
+/// `rest` has room for them. `areas/mariner.zig` says which ones a person sets.
+/// The app gives the others back as they were.
+pub const Mariner = extern struct {
+    scheme: c_int = 0,
+    shallow_contour: f64 = 0,
+    safety_contour: f64 = 0,
+    deep_contour: f64 = 0,
+    safety_depth: f64 = 0,
+    four_shade_water: bool = false,
+    depth_unit: c_int = 0,
+    display_base: bool = false,
+    display_standard: bool = false,
+    display_other: bool = false,
+    data_quality: bool = false,
+    show_inform_callouts: bool = false,
+    show_meta_bounds: bool = false,
+    show_isolated_dangers_shallow: bool = false,
+    boundary_style: c_int = 0,
+    simplified_points: bool = false,
+    show_full_sector_lines: bool = false,
+    text_names: bool = false,
+    show_light_descriptions: bool = false,
+    text_other: bool = false,
+    date_dependent: bool = false,
+    highlight_date_dependent: bool = false,
+    date_view: [9]u8 = @splat(0),
+    ignore_scamin: bool = false,
+    size_scale: f64 = 0,
+    /// An address of the core. The app never reads it.
+    viewing_groups_off: usize = 0,
+    viewing_groups_off_len: u32 = 0,
+    scamin_filter_gate: bool = false,
+    show_overscale: bool = false,
+    text_size_scale: f64 = 0,
+    sounding_size_scale: f64 = 0,
+    soundings: u8 = 0,
+    device_scale: f64 = 0,
+    chart_over_image: bool = false,
+    preferred_language: [4]u8 = @splat(0),
+    rest: [512]u8 = @splat(0),
+};
 
 pub const Api = struct {
     close: *const fn (*Handle) callconv(.c) void,
@@ -194,6 +233,8 @@ pub const Api = struct {
     parse_scale: *const fn ([*:0]const u8, *f64) callconv(.c) c_int,
     get_mariner: *const fn (*Handle, *Mariner) callconv(.c) void,
     set_mariner: *const fn (*Handle, *const Mariner) callconv(.c) void,
+    mariner_defaults: *const fn (*Mariner) callconv(.c) void,
+    chart_languages: *const fn (*Handle, *usize) callconv(.c) ?[*]const Text,
     memory_warning: *const fn (*Handle) callconv(.c) void,
     set_wake: *const fn (*Handle, ?WakeFn, ?*anyopaque) callconv(.c) void,
     boat_value: *const fn (*Handle, [*:0]const u8, ?*f64, ?*f64) callconv(.c) c_int,
@@ -228,6 +269,8 @@ pub const Api = struct {
     store_set_text: *const fn (*Store, [*:0]const u8, [*:0]const u8, [*:0]const u8) callconv(.c) void,
     store_flush: *const fn (*Store) callconv(.c) void,
     set_store: *const fn (*Handle, ?*Store) callconv(.c) void,
+    store_read_mariner: *const fn (*Store, *Mariner) callconv(.c) void,
+    store_write_mariner: *const fn (*Store, *const Mariner) callconv(.c) void,
 };
 
 /// The core itself.
@@ -266,6 +309,8 @@ pub const core: Api = .{
     .parse_scale = lookout_parse_scale,
     .get_mariner = lookout_get_mariner,
     .set_mariner = lookout_set_mariner,
+    .mariner_defaults = lookout_mariner_defaults,
+    .chart_languages = lookout_chart_languages,
     .memory_warning = lookout_memory_warning,
     .set_wake = lookout_set_wake,
     .boat_value = lookout_boat_value,
@@ -300,6 +345,8 @@ pub const core: Api = .{
     .store_set_text = lookout_store_set_text,
     .store_flush = lookout_store_flush,
     .set_store = lookout_set_store,
+    .store_read_mariner = lookout_store_read_mariner,
+    .store_write_mariner = lookout_store_write_mariner,
 };
 
 /// The functions for the charts on this device. They need no chart.
@@ -376,6 +423,8 @@ extern fn lookout_fmt_position(lat: f64, lon: f64, out: ?[*]u8, cap: usize) usiz
 extern fn lookout_fmt_position_compact(lat: f64, lon: f64, out: ?[*]u8, cap: usize) usize;
 extern fn lookout_get_mariner(h: *Handle, out: *Mariner) void;
 extern fn lookout_set_mariner(h: *Handle, m: *const Mariner) void;
+extern fn lookout_mariner_defaults(m: *Mariner) void;
+extern fn lookout_chart_languages(h: *Handle, out_n: *usize) ?[*]const Text;
 extern fn lookout_memory_warning(h: *Handle) void;
 extern fn lookout_boat_value(h: *Handle, path: [*:0]const u8, value: ?*f64, age_s: ?*f64) c_int;
 extern fn lookout_picks_read(h: *Handle, lon: f64, lat: f64) ?*Picks;
@@ -433,6 +482,8 @@ extern fn lookout_store_text(s: *Store, group: [*:0]const u8, key: [*:0]const u8
 extern fn lookout_store_set_text(s: *Store, group: [*:0]const u8, key: [*:0]const u8, value: [*:0]const u8) void;
 extern fn lookout_store_flush(s: *Store) void;
 extern fn lookout_set_store(h: *Handle, s: ?*Store) void;
+extern fn lookout_store_read_mariner(s: *Store, out: *Mariner) void;
+extern fn lookout_store_write_mariner(s: *Store, m: *const Mariner) void;
 extern fn lookout_frame_next(h: *Handle, out: *Frame) void;
 extern fn lookout_frame_kick(h: *Handle) void;
 extern fn lookout_fmt_scale(denominator: f64, out: ?[*]u8, cap: usize) usize;
