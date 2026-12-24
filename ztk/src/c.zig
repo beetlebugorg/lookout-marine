@@ -190,6 +190,8 @@ pub const Api = struct {
     fmt_position_compact: *const fn (f64, f64, ?[*]u8, usize) callconv(.c) usize,
     fmt_scale: *const fn (f64, ?[*]u8, usize) callconv(.c) usize,
     band_name: *const fn (f64) callconv(.c) Text,
+    parse_position: *const fn ([*:0]const u8, *f64, *f64) callconv(.c) c_int,
+    parse_scale: *const fn ([*:0]const u8, *f64) callconv(.c) c_int,
     get_mariner: *const fn (*Handle, *Mariner) callconv(.c) void,
     set_mariner: *const fn (*Handle, *const Mariner) callconv(.c) void,
     memory_warning: *const fn (*Handle) callconv(.c) void,
@@ -260,6 +262,8 @@ pub const core: Api = .{
     .fmt_position_compact = lookout_fmt_position_compact,
     .fmt_scale = lookout_fmt_scale,
     .band_name = lookout_band_name,
+    .parse_position = lookout_parse_position,
+    .parse_scale = lookout_parse_scale,
     .get_mariner = lookout_get_mariner,
     .set_mariner = lookout_set_mariner,
     .memory_warning = lookout_memory_warning,
@@ -433,5 +437,7 @@ extern fn lookout_frame_next(h: *Handle, out: *Frame) void;
 extern fn lookout_frame_kick(h: *Handle) void;
 extern fn lookout_fmt_scale(denominator: f64, out: ?[*]u8, cap: usize) usize;
 extern fn lookout_band_name(denominator: f64) Text;
+extern fn lookout_parse_position(text: [*:0]const u8, lat: *f64, lon: *f64) c_int;
+extern fn lookout_parse_scale(text: [*:0]const u8, denominator: *f64) c_int;
 extern fn lookout_set_wake(h: *Handle, wake: ?WakeFn, user: ?*anyopaque) void;
 extern fn lookout_zoom_delta_for_scale(current: f64, wanted: f64) f64;

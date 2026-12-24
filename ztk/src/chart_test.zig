@@ -225,6 +225,8 @@ const Core = struct {
         .fmt_position_compact = fmtShort,
         .fmt_scale = fmtScale,
         .band_name = bandName,
+        .parse_position = parsePosition,
+        .parse_scale = parseScale,
         .get_mariner = getMariner,
         .set_mariner = setMariner,
         .memory_warning = kick,
@@ -533,6 +535,17 @@ const Core = struct {
     fn fmtScale(n: f64, out: ?[*]u8, cap: usize) callconv(.c) usize {
         return (std.fmt.bufPrint(out.?[0..cap], "1:{d}", .{n}) catch return 0).len;
     }
+    /// Only "39 -76.5"
+    fn parsePosition(text: [*:0]const u8, lat: *f64, lon: *f64) callconv(.c) c_int {
+        if (!std.mem.eql(u8, std.mem.span(text), "39 -76.5")) return 0;
+        lat.* = 39;
+        lon.* = -76.5;
+        return 1;
+    }
+    fn parseScale(text: [*:0]const u8, out: *f64) callconv(.c) c_int {
+        out.* = std.fmt.parseFloat(f64, std.mem.span(text)) catch return 0;
+        return 1;
+    }
     fn bandName(n: f64) callconv(.c) c.Text {
         return if (n < 5000) "Berthing" else "Harbor";
     }
@@ -616,6 +629,7 @@ const Rig = struct {
         try r.it.register("lookout::plugin", @import("areas/plugin.zig").run);
         try r.it.register("lookout::mariner", @import("areas/mariner.zig").run);
         try r.it.register("lookout::format", @import("areas/format.zig").run);
+        try r.it.register("lookout::parse", @import("areas/format.zig").read);
         _ = try r.it.eval("set events {}; set got {}; proc answer {args} {lappend ::got $args}");
         try r.ch.start();
     }
@@ -1140,4 +1154,15 @@ test "the scheme goes to the chart, keeps the other settings, and a new chart ge
     try testing.expectEqual(7, r.core.mariner.rest[1019]);
     try r.expect("list [catch {lookout::mariner set scheme red}] $::errorCode [lookout::mariner get scheme]", "1 {LOOKOUT mariner ARGS} night");
     try r.expect("list [catch {lookout::mariner get speed}] $::errorCode", "1 {LOOKOUT mariner ARGS}");
+}
+
+test "a text that a person typed is a place or a scale, or nothing" {
+    var r: Rig = undefined;
+    try r.init();
+    defer r.deinit();
+    // The core gives the latitude first, and the app takes the longitude first.
+    try r.expect("lookout::parse position {39 -76.5}", "-76.5 39.0");
+    try r.expect("lookout::parse position abc", "");
+    try r.expect("lookout::parse scale 25000", "25000.0");
+    try r.expect("lookout::parse scale {}", "");
 }

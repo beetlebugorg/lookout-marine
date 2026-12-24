@@ -214,7 +214,7 @@ lookout::plugin config org.beetlebug.signalk {
 
 **`lookout::setup`**, the first start: `state`, `act ACTION ?ARGUMENT?`. Core: `lookout_setup_new` `lookout_setup_note` `lookout_setup_act` `lookout_setup_read`.
 
-**`lookout::format`** and **`lookout::parse`**, text for a person and back: `position LON LAT ?-short BOOL?`, `scale`, `depth`, `count`, `bytes`, `duration`, `band`. Core: `lookout_fmt_position` `lookout_fmt_position_compact` `lookout_fmt_scale` `lookout_fmt_depth` `lookout_fmt_count` `lookout_fmt_bytes` `lookout_fmt_duration` `lookout_band_name` `lookout_parse_position` `lookout_parse_scale`.
+**`lookout::format`** and **`lookout::parse`**, text for a person and back: `position LON LAT ?-short BOOL?`, `scale`, `depth`, `count`, `bytes`, `duration`, `band`. Core: `lookout_fmt_position` `lookout_fmt_position_compact` `lookout_fmt_scale` `lookout_fmt_depth` `lookout_fmt_count` `lookout_fmt_bytes` `lookout_fmt_duration` `lookout_band_name` `lookout_parse_position` `lookout_parse_scale`. `lookout::parse` has `position TEXT` (gives `LON LAT`) and `scale TEXT`, and gives nothing for a wrong text.
 
 **`lookout::build`** gives the day and the commit of the source, such as `2026-12-23, 3e0d5ec`, or nothing when the source has no git.
 
@@ -319,12 +319,16 @@ With a core that has no plugin host, give `-Dplugins=false` to the build of the 
 
 The program needs Vulkan (Mesa's software driver is enough), libpng, libwebp, and `glslc`. Only the build for Linux on x86-64 was tried. `build.zig` has the libraries of macOS and Windows from `chart/build.zig`, and nobody has run them for this program.
 
+**For an iPhone or iPad,** on a Mac with Xcode: `ZIG16=... ZIG17=... sh scripts/package-iphone.sh CHART.pmtiles` makes `zig-out/iphone/LookoutMarine.app` for the simulator, with that chart in it. The script says how to make it for a device. `main.zig` has a second start there, because UIKit calls the program. The `std.Io` of iOS opens and reads files, and each other function of it fails: use `disk.zig` for the rest.
+
 1. Add the functions of the core to `c.zig`: the declaration, the field of `Api`, and the field of `core`.
 2. Write `src/areas/AREA.zig` as `areas/chart.zig`: the verbs above, the jobs below.
 3. Give the new area to the interpreter in `main.zig`, one line.
 4. Write its tests with a stand-in for the core, as in `src/chart_test.zig`, and name the file in the `test` block of `chart.zig`. Add a script to `test/core/` for the real core: it found an answer that ran in the wrong frame, which the stand-in did not.
 
-The other tests with the real core: `ZTK_HEADLESS=1 zig-out/bin/lookout test/core/pick.tcl CHART`, and `test/core/boat.py zig-out/bin/lookout test/core/boat.tcl`, a simulated boat with a vessel on a collision course. `test/core/signalk.py zig-out/bin/lookout test/core/signalk.tcl` runs a small Signal K server, chooses it, and starts the app again to see that the choice stays. `test/core/library.sh zig-out/bin/lookout` makes charts of a cell and of a zip, and starts the app again to see that they stay.
+`app/page.tcl` is the panel for the settings and the charts. A page is a command that writes its rows, such as `page::on` and `page::step`, and `page::section` puts it into the list of the settings. `app/library/charts.tcl` is an example. `test/core/charts.sh zig-out/bin/lookout CHART.pmtiles` uses the page of the charts with the real core.
+
+The other tests with the real core: `ZTK_HEADLESS=1 zig-out/bin/lookout test/core/moving.tcl`, each way to move the chart. `ZTK_HEADLESS=1 zig-out/bin/lookout test/core/pick.tcl CHART`, and `test/core/boat.py zig-out/bin/lookout test/core/boat.tcl`, a simulated boat with a vessel on a collision course. `test/core/signalk.py zig-out/bin/lookout test/core/signalk.tcl` runs a small Signal K server, chooses it, and starts the app again to see that the choice stays. `test/core/library.sh zig-out/bin/lookout` makes charts of a cell and of a zip, and starts the app again to see that they stay.
 
 `lookout ?CHART ...?` starts the app: it runs `app/main.tcl` beside the program. `lookout SCRIPT.tcl ?ARGUMENT ...?` runs another script. The build puts the folder `app` there. A script reads the other files with `source [file join [file dirname [info script]] NAME.tcl]`, and a style with `open`, `read`, and `ztk::style add`. The file commands use the real paths, as in wish.
 

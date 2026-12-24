@@ -10,6 +10,7 @@
 
 const std = @import("std");
 const c = @import("c.zig");
+const disk = @import("disk.zig");
 const answer = @import("answer.zig");
 const state = @import("state.zig");
 const Allocator = std.mem.Allocator;
@@ -235,7 +236,7 @@ pub const Library = struct {
             const len = l.api.output_path(dir, path, i, &buf, buf.len);
             if (len == 0) continue;
             const out = try a.dupeSentinel(u8, buf[0..len], 0);
-            std.Io.Dir.cwd().createDirPath(l.io, std.fs.path.dirname(out) orelse dir) catch return error.Folder;
+            disk.makeFolder(l.io, std.fs.path.dirname(out) orelse dir) catch return error.Folder;
             ins[used] = in;
             outs[used] = out;
             used += 1;

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- The plugins connect to the server of the boat, and iOS asks the person first. -->
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Lookout Marine gets the position, the speed, and the depth from the Signal K server or the NMEA gateway of your boat.</string>
+	<key>UIApplicationSupportsIndirectInputEvents</key>
+	<true/>
+</dict>
+</plist>

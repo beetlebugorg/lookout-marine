@@ -13,7 +13,7 @@ proc start::show {} {
     label $w.title -text "Lookout Marine"
     label $w.early -text "Early build. Not for navigation."
     label $w.version -text $version
-    button $w.open -text "Open a chart" -image icon-charts -compound left -command { start::close; chart::choose }
+    button $w.open -text "Open a chart" -image icon-charts -compound left -command { start::close; page::open Charts; chart::choose }
     button $w.look -text "Look around first" -command start::close
     foreach {part class} {title title early early version sub open main look press} { ztk::class $w.$part add $class }
     pack $w.title -padx 24 -pady {22 6}
@@ -21,7 +21,7 @@ proc start::show {} {
     if {$version ne ""} { pack $w.version -padx 24 -pady {4 0} }
     pack $w.open -fill x -padx 24 -pady {20 0}
     pack $w.look -fill x -padx 24 -pady {10 24}
-    place $w -relx .5 -rely .45 -anchor center -width 310
+    screen::layout
     if {[::lookout::library charts] ne ""} charts
 }
 proc start::close {} { destroy .start }

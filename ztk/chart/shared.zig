@@ -16,7 +16,7 @@ const c = @import("core.zig");
 
 /// The systems where the core makes such a texture. The renderer of ztk can
 /// still refuse it, as the CPU renderer of X11 does (`Ring.refused`).
-pub const available = builtin.os.tag == .macos or builtin.os.tag == .linux;
+pub const available = builtin.os.tag.isDarwin() or builtin.os.tag == .linux;
 
 /// One texture as ztk has it. Its own memory: ztk can have the reference
 /// longer than the ring and the core live.
