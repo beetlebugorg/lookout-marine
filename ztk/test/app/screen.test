@@ -1287,6 +1287,20 @@ test hud.narrow-4 {a message or an alarm moves no button of a narrow window, and
     set out
 } -result {1 1 1 1 1 1 1 1 1 1 1}
 
+test hud.narrow-5 {an alarm in a low window lies on no number, and the buttons come back after it} -body {
+    set out {}
+    foreach size {667x375 640x360 360x480 360x440} {
+        screen_on computer follow on alerts [list [danger 1 alarm] [danger 2 alarm]]
+        wm geometry . $size
+        if {![winfo exists .menu]} { button .menu -text Menu }
+        lappend out [wrong] [winfo ismapped .alert]
+        set ::core::alerts {}
+        core::tell Alerts
+        lappend out [wrong] [winfo ismapped .menu] [winfo ismapped .compass]
+    }
+    set out
+} -result {{} 1 {} 1 1 {} 1 {} 1 1 {} 1 {} 1 1 {} 1 {} 1 1}
+
 test hud.narrow-2 {the field with the focus stays above the keyboard} -body {
     set out {}
     foreach {size insets keyboard} [list 393x852 $upright 336 852x393 $side 209] {
