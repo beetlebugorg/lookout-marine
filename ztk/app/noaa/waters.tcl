@@ -13,6 +13,9 @@ namespace eval noaa {
     # What `picked` costs: {FOR DICT}, and the choice that the core counts now
     variable cost {}
     variable asked {}
+    # 1 when the charts changed after the count, and 1 when a count takes long
+    variable stale 0
+    variable slow 0
     variable agreed 0
     variable about {
         d1 "Maine to New Jersey" d5 "New Jersey to North Carolina" d7 "South Carolina to Florida, Puerto Rico"
@@ -65,7 +68,9 @@ proc noaa::Busy {s} { expr {$s ne "" && [dict get $s work] eq "running"} }
 proc noaa::Changed {} {
     variable picked
     variable touched
-    variable cost {}
+    # The work on other charts tells this many times. So the page has the old
+    # count until the new one is here, and nothing on it jumps.
+    variable stale 1
     if {!$touched} { set picked [Chosen [::lookout::noaa state]] }
     page::refresh Waters
     page::refresh Charts
@@ -116,6 +121,8 @@ proc noaa::Foot {s} {
     variable picked
     variable cost
     if {[Busy $s]} {
+        # The count from before the work is wrong after it.
+        set cost {}
         lassign [Far $s] done total text
         page::bar $done $total $text
         page::buttons {{Stop {::lookout::noaa stop}}}
@@ -130,7 +137,10 @@ proc noaa::Foot {s} {
     if {[dict get $s work] in {failed refused}} { page::state "The charts did not come" [Sentence [dict get $s reason]] "" bad } \
     elseif {[dict get $s failed]} { page::state "[charts::Count [dict get $s failed] chart] did not come" "Choose them again to get the rest." "" bad }
     Count
-    if {[lindex $cost 0] ne $picked || [llength $cost] < 2} { page::say "Counting the charts…"; return }
+    # The count of the choice before stays for a moment. Most counts are done then,
+    # and the page does not jump at each press. `Get` waits for the right count.
+    variable slow
+    if {$cost eq "" || ([lindex $cost 0] ne $picked && $slow)} { page::say "Counting the charts…"; return }
     set c [lindex $cost 1]
     set gone [dict get $c gone]
     if {[dict get $c charts]} {
@@ -171,11 +181,18 @@ proc noaa::Count {} {
     variable picked
     variable cost
     variable asked
-    if {($cost ne "" && [lindex $cost 0] eq $picked) || $asked eq [list $picked]} return
+    variable stale
+    if {(!$stale && $cost ne "" && [lindex $cost 0] eq $picked) || $asked eq [list $picked]} return
     set asked [list $picked]
+    set stale 0
+    variable slow 0
+    after cancel noaa::Slow
+    after 500 noaa::Slow
     ::lookout::noaa cost $picked -command [list noaa::Counted $picked]
 }
+proc noaa::Slow {} { variable slow 1; page::refresh Waters }
 proc noaa::Counted {ids ok answer} {
+    after cancel noaa::Slow
     variable cost
     variable asked {}
     # With an error the next change asks again.
@@ -190,6 +207,7 @@ proc noaa::Get {} {
     variable picked
     variable cost
     variable agreed
+    if {[lindex $cost 0] ne $picked} return
     if {[dict get [lindex $cost 1] charts] && !$agreed && ![here]} { page::go Terms; return }
     set gone [dict get [lindex $cost 1] gone]
     if {$gone ne ""} {
