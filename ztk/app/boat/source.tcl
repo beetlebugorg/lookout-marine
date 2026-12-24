@@ -35,6 +35,7 @@ proc boat::open {} {
     variable kind signalk
     close
     goto::close
+    page::close
     set w .source
     frame $w
     ztk::class $w add card

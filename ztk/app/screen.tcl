@@ -48,9 +48,10 @@ proc screen::open {} {
     frame .bar.buttons
     ztk::class .bar.buttons add clear
     foreach {id icon text command} {
-        open charts "Open chart" chart::choose
+        charts charts Charts {page::open Charts}
         source signal "Boat data" boat::open
         night night Night screen::toggle
+        settings settings Settings {page::open Settings}
     } {
         button .bar.buttons.$id -image icon-$icon -text $text -compound top -command $command
         ztk::class .bar.buttons.$id add nav
@@ -62,6 +63,14 @@ proc screen::open {} {
     bind .chart <<ChartMenu>> {+chart::menu %x %y}
     bind . <Escape> { pick::close; goto::close }
     screen::Scale
+
+    bind . <Escape> screen::Escape
+    # The key of each system for the settings, and the item in the menu of a Mac
+    bind . <Control-comma> {page::open Settings}
+    if {[tk windowingsystem] eq "aqua"} {
+        bind . <Command-comma> {page::open Settings}
+        proc ::tk::mac::ShowPreferences {} { page::open Settings }
+    }
     alarm::watch screen::layout
     ready::watch screen::layout
     foreach {key steps} {plus 1 equal 1 KP_Add 1 minus -1 KP_Subtract -1} { bind . <Key-$key> [list screen::Key %W [list ::lookout::chart zoom $steps]] }
@@ -95,6 +104,10 @@ proc screen::Scale {} {
     bind .scale <Key-space> { goto::scale }
     bind .scale <Key-Return> { goto::scale }
     ztk::accessible .scale -role button -name "Change the scale"
+}
+
+proc screen::Escape {} {
+    if {[winfo exists .goto]} goto::close elseif {[page::at] ne ""} page::back else pick::close
 }
 
 proc screen::Tap {x y kind} {
@@ -142,7 +155,7 @@ proc screen::Layout {} {
     set edge [expr {$wide ? 16 : 12}]
     lassign [Room $w $h] x0 y0 x1 y1
     set center [expr {($x0 + $x1) / 2}]
-    Bar [expr {$free < 800}]
+    Bar [expr {$free < 900}]
     set high [winfo reqheight .bar]
     if {$wide} { place .bar -x $center -y $y1 -anchor s -width {} } else {
         place .bar -x $x0 -y $y1 -anchor sw -width [expr {$x1 - $x0}]
@@ -181,8 +194,11 @@ proc screen::Layout {} {
     }
     if {$top > $y0} { incr top $gap }
     set under $top
+    # An open page covers this one, and "Charts" shows the work itself.
+    set ready [expr {[winfo exists .ready] && [page::at] ne ""}]
+    if {$ready} { place forget .ready }
     foreach {part text} {.note .note.text .ready .ready.name} {
-        if {![winfo exists $part]} continue
+        if {![winfo exists $part] || ($ready && $part eq ".ready")} continue
         $text configure -wraplength [expr {max(80, min(440, $middle - 80))}]
         update idletasks
         set high [winfo reqheight $part]
@@ -202,9 +218,32 @@ proc screen::Layout {} {
     }
     set low [expr {$wide ? $y0 : $top}]
     if {$low + $::hud::size > $limit} { place forget .compass } else { place .compass -x $x1 -y $low -anchor ne }
+    if {[winfo exists .page]} { Page $x0 $y0 $x1 $y1 $w $h $above $under }
     Report $x0 $x1 $above [expr {$wide ? $top : $low}]
     hud::cross .chart -top [expr {max($top, $low + $::hud::size)}] -bottom [expr {$h - $above}]
     if {[winfo exists .start]} { place .start -x $center -y [expr {($y0 + $y1) * .45}] -anchor center -width 310 }
+}
+
+# The panel with pages. On a narrow window it is a sheet that covers the
+# numbers, as the design has it. On a wide one the numbers stay free, if that
+# leaves enough height.
+proc screen::Page {x0 y0 x1 y1 w h above under} {
+    variable wide
+    if {$wide} {
+        set low [expr {$above - $under >= 420 ? $above : $y1}]
+        set width [expr {min($x1 - $x0, [lindex $::page::trail 0 0] eq "Settings" ? 680 : 480)}]
+        page::Place $x0 $under $width [expr {$low - $under}] 1
+        foreach part {.scale .follow} { if {[winfo manager $part] ne "" && [dict get [place info $part] -anchor] eq "sw"} { place forget $part } }
+    } else {
+        # A part of the chart shows above it.
+        set top [expr {max($under, $y0 + 40)}]
+        page::Place 0 $top $w [expr {$h - $top}] 0
+        foreach part {.compass .zoom .scale .follow} { place forget $part }
+    }
+    grid configure .page.view -pady [list 0 [expr {$wide ? 8 : $h - $y1}]]
+    raise .page
+    if {[winfo exists .alert]} { raise .alert }
+    if {[winfo exists .note] && [winfo manager .note] ne ""} { raise .note }
 }
 
 # With the keyboard open, the panel with the fields goes up until the field with
@@ -223,19 +262,19 @@ proc screen::Bar {tight} {
     variable wide
     set n .bar.numbers
     set b .bar.buttons
-    foreach x [list $n $b .bar.line $n.speed $n.course $n.depth $b.open $b.source $b.night] { pack forget $x }
+    foreach x [list $n $b .bar.line $n.speed $n.course $n.depth $b.charts $b.source $b.night $b.settings] { pack forget $x }
     if {$wide} {
         # A phone on its side has just enough room for one line.
-        set pad [expr {$tight ? 10 : 14}]
-        foreach x {speed course depth} { pack $n.$x -side left -padx $pad; $n.$x.room configure -width 112 }
-        foreach x {open source night} { pack $b.$x -side left }
+        set pad [expr {$tight ? 7 : 14}]
+        foreach x {speed course depth} { pack $n.$x -side left -padx $pad; $n.$x.room configure -width [expr {$tight ? 98 : 112}] }
+        foreach x {charts source night settings} { pack $b.$x -side left }
         pack $n -side left -padx {14 8} -pady 12
         .bar.line configure -width 1 -height 1
         pack .bar.line -side left -fill y -pady 20
         pack $b -side left -padx 10
     } else {
         foreach x {speed course depth} { pack $n.$x -side left -expand 1; $n.$x.room configure -width 98 }
-        foreach x {open source night} { pack $b.$x -side left -expand 1 }
+        foreach x {charts source night settings} { pack $b.$x -side left -expand 1 }
         pack $n -fill x -padx 4 -pady {12 10}
         .bar.line configure -width 1 -height 1
         pack .bar.line -fill x -padx 16
