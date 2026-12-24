@@ -50,6 +50,7 @@ proc hud::cross {w args} {
     variable parts
     set new [dict merge $covered $args]
     if {[dict size $new] != 2} { error "bad option in \"$args\": must be -top or -bottom" }
+    set moved [expr {$new ne $covered}]
     set covered $new
     if {$chart ne $w || ![winfo exists $w.crosscard]} {
         set chart $w
@@ -58,6 +59,8 @@ proc hud::cross {w args} {
     }
     Layout
     Show
+    # A panel that came or went moved the cross to another place of the chart.
+    if {$moved} Ask
 }
 
 proc hud::Make {} {

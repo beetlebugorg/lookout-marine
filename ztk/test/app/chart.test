@@ -324,6 +324,13 @@ test hud.cross-2 {it asks for the place in the middle of the free part} -setup c
     fingermoves
     lindex [core::calls {chart place *}] 0
 } -result {chart place 195 330 -command hud::Answer}
+test hud.cross-13 {it asks again when a panel moves it} -setup crossscreen -body {
+    fingermoves
+    answer ok $::place
+    set a [llength [core::calls {chart place *}]]
+    hud::cross .chart -top 126 -bottom 210
+    list [expr {[llength [core::calls {chart place *}]] - $a}] [lindex [core::calls {chart place *}] end]
+} -result {1 {chart place 195 380 -command hud::Answer}}
 test hud.cross-3 {it goes when the chart follows the boat} -setup crossscreen -body {
     fingermoves
     answer ok $::place

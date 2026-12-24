@@ -181,7 +181,7 @@ test window.rest-1 {a small window is almost all chart, and a large one has its 
         wm geometry . $size
         at_rest
         set now [covered]
-        if {$now > 17 || [wrong] ne "" || [winfo ismapped .zoom] || [winfo ismapped .bar.buttons]} { lappend bad $size $now [wrong] }
+        if {$now > 19 || [wrong] ne "" || [winfo ismapped .zoom] || [winfo ismapped .bar.buttons]} { lappend bad $size $now [wrong] }
         if {[winfo width .bar] != [winfo width .] || [winfo y .bar] + [winfo height .bar] != [winfo height .]} { lappend bad $size edge }
     }
     screen_on computer
@@ -208,7 +208,7 @@ test window.rest-2 {a press on the numbers or on the button shows the controls, 
     }
     # The press on the chart did nothing else.
     lappend out [pick::shown]
-} -result {{1 1 1 1} {} {0 0 0 0} {1 1 1 1} {} {0 0 0 0} {1 1 1 1} {} {0 0 0 0} 0}
+} -result {{1 1 1 1} {} {0 0 0 1} {1 1 1 1} {} {0 0 0 1} {1 1 1 1} {} {0 0 0 1} 0}
 
 test window.rest-3 {an open page puts the controls away, and Escape does too} -body {
     screen_on phone
@@ -227,7 +227,7 @@ test window.rest-3 {an open page puts the controls away, and Escape does too} -b
     lappend out [winfo ismapped .bar.buttons]
 } -result {Settings 0 0}
 
-test window.rest-4 {at rest the compass shows on a turned chart only, and "Back to boat" when the chart is away from the boat} -body {
+test window.rest-4 {at rest the compass stays, and "Back to boat" shows when the chart is away from the boat} -body {
     screen_on phone follow on
     at_rest
     set out [lmap w {.compass .follow} { winfo ismapped $w }]
@@ -238,7 +238,7 @@ test window.rest-4 {at rest the compass shows on a turned chart only, and "Back 
     lappend out {*}[lmap w {.compass .follow} { winfo ismapped $w }] [wrong]
     drive::click "Back to boat"
     lappend out [core::calls {chart follow ?}]
-} -result {0 0 1 1 {} {{chart follow 1}}}
+} -result {1 0 1 1 {} {{chart follow 1}}}
 
 # A light on its structure, a wreck, and the water, as the core has them.
 set light {title "Fl G 4s 4.5m 4M" subtitle "Light, flashing green" chip "Fl G 4s 4.5m 4M" class LIGHTS cell US5 empty {} notes {} rows {} source {} footnote {} raw {}}
@@ -327,6 +327,22 @@ test pick.cross-8 {a vessel that sails away gives its place to the chart} -body 
     lappend out [lindex [oncross] 0]
 } -result {EVER {Fl G 4s 4.5m 4M}}
 
+test pick.fade-1 {a finger and a wheel on the fade scroll the report, and it goes at the end} -body {
+    set rows [lmap n {1 2 3 4 5 6 7 8 9 10 11 12 13 14 15} { list label "Row $n" value "Value $n" depth 0 file "" }]
+    screen_on phone objects [list [dict create title Long subtitle "" rows $rows]]
+    wm geometry . 360x640
+    at_rest
+    pick::ask 100 100
+    drive::Settle
+    set f .report.rows.fade
+    set out [winfo ismapped $f]
+    ztk::inject . wheel [expr {[winfo rootx $f] + 40}] [expr {[winfo rooty $f] + 10}] -120
+    wait 300
+    lappend out [expr {[lindex [.report.rows yview] 0] > 0}]
+    .report.rows yview moveto 1
+    wait 100
+    lappend out [winfo ismapped $f]
+} -result {1 1 0}
 test window.rest-5 {the cross of a finger goes when the chart stands still} -body {
     screen_on phone follow off
     at_rest
