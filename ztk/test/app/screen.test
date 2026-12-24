@@ -491,7 +491,7 @@ test chart.open-view-1 {the app starts at the last place, and a chart that a per
     set out
 } -result {1 2 0 1}
 
-test chart.first-1 {the first view of a harbor goes on to 1:20,000, one time, and a coast stays} -body {
+test chart.fit-2 {the first view of a harbor goes on to 1:20,000, one time, and a coast stays} -body {
     set out {}
     foreach scale {41356 71459 12000 150000} {
         screen_on phone state none view {-76 38 5 0} scale 5000000

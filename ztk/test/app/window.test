@@ -189,7 +189,7 @@ test window.menu-4 {after the touch of a finger the rows are high, and a narrow 
     set out
 } -cleanup { set ::app::finger 0; destroy .menu.m } -result {{} Ctrl+, 0 finger {} 1}
 
-test window.keyboard-1 {the first touch of a finger opens the keyboard of ztk for a field, and the panel stays above it} -constraints !mac -body {
+test chart.goto-5 {the first touch of a finger opens the keyboard of ztk for a field, and the panel stays above it} -constraints !mac -body {
     screen_on computer
     wm geometry . 360x640
     set ::app::finger 0
@@ -209,7 +209,7 @@ test window.keyboard-1 {the first touch of a finger opens the keyboard of ztk fo
     set out
 } -cleanup { set ::app::finger 0; ztk::keyboard configure -mode off; goto::close } -result {0 1 1 0 digits letters}
 
-test window.keyboard-2 {a phone, a Mac, and Windows keep the keyboard of their system} -body {
+test chart.goto-6 {a phone, a Mac, and Windows keep the keyboard of their system} -body {
     set out {}
     foreach os {ios android macos windows linux} {
         set ::app::finger 0
