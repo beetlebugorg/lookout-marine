@@ -153,7 +153,7 @@ test hud.small-4 {the line at the foot says whose position it has, and a lost bo
         at_rest
         event generate .chart <<ChartMoved>> -data touch
         drive::Settle
-        lappend out [list [.bar.numbers.fix.who cget -text] [.bar.numbers.fix.value cget -text] [.bar.numbers.fix.far cget -text] [.bar.numbers.fix.far cget -image] [lmap w {who value far} { expr {[winfo width .bar.numbers.fix.$w] < [winfo reqwidth .bar.numbers.fix.$w]} }] [expr {[winfo rootx .bar.numbers.fix] + [winfo reqwidth .bar.numbers.fix] <= 356}] [winfo ismapped .chart.crosscard] [wrong]]
+        lappend out [list [.bar.numbers.fix.who cget -text] [.bar.numbers.fix.value cget -text] [.bar.numbers.fix.far cget -text] [.bar.numbers.fix.far cget -image] [lmap w {who value far} { expr {[winfo width .bar.numbers.fix.$w] < [winfo reqwidth .bar.numbers.fix.$w]} }] [expr {[winfo rootx .bar.numbers.fix] + [winfo reqwidth .bar.numbers.fix] <= 356}] $::hud::carded [wrong]]
     }
     join $out \n
 } -result {Boat {38°58.212'N  076°27.978'W} {} {} {0 0 0} 1 0 {}
@@ -255,6 +255,17 @@ test window.rest-4 {at rest the compass stays, and "Back to boat" shows when the
     lappend out [core::calls {chart follow ?}]
 } -result {1 0 1 1 {} {{chart follow 1}}}
 
+test window.building-5 {charts that get ready show their share, also while the picture is built} -body {
+    set ::hud::workwaits {20 100}
+    screen_on phone building 1
+    core::tell Chart
+    hud::working ready .25
+    wait 60
+    set out [list [winfo ismapped .bar.work.done] [expr {round(100.0 * [winfo width .bar.work.done] / [winfo width .bar.work])}]]
+    hud::working ready ""
+    lappend out [winfo ismapped .bar.work.done] $::hud::worked
+} -cleanup { set ::hud::workwaits {1000 2000} } -result {1 25 0 1}
+
 # A light on its structure, a wreck, and the water, as the core has them.
 set light {title "Fl G 4s 4.5m 4M" subtitle "Light, flashing green" chip "Fl G 4s 4.5m 4M" class LIGHTS cell US5 empty {} notes {} rows {} source {} footnote {} raw {}}
 set beacon {title "Harbor Entrance Light 5" subtitle "Beacon Lateral, green stake" chip "Beacon Lateral" class BCNLAT cell US5 empty {} notes {} rows {} source {} footnote {} raw {}}
@@ -268,26 +279,22 @@ proc crossover {objects args} {
     drive::Settle
     wait 350
 }
-proc oncross {} { list [.chart.crosscard.name cget -text] [.chart.crosscard.about cget -text] $::hud::hold }
-proc cardpress {} {
-    set c .chart.crosscard
-    event generate .chart <<ChartTap>> -x [expr {[winfo x $c] + 20}] -y [expr {[winfo y $c] + 12}] -data touch
-    drive::Settle
-}
+proc oncross {} { list [expr {$::hud::carded ? [.bar.what.name cget -text] : ""}] $::hud::hold }
+proc cardpress {} { .bar.what.name invoke; drive::Settle }
 
-test pick.cross-1 {the card says what is under the cross} -body {
+test pick.cross-1 {the bar says what is under the cross} -body {
     set out {}
     foreach list [list [list $light $beacon $water] [list $light $water] [list $light $beacon $wreck $water] [list $water] {}] {
         crossover $list
         lappend out [oncross]
     }
     join $out \n
-} -result {{Harbor Entrance Light 5} {Fl G 4s 4.5m 4M} 1
-{Fl G 4s 4.5m 4M} {Light, flashing green} 1
-Wreck {and Harbor Entrance Light 5} 1
-{1.8 m–3.6 m deep} {} 0
-{} {} 0}
-test pick.cross-2 {a press on the card opens the report of what the card names} -body {
+} -result {{Harbor Entrance Light 5 · Fl G 4s 4.5m 4M} 1
+{Fl G 4s 4.5m 4M · Light, flashing green} 1
+{Wreck · and Harbor Entrance Light 5} 1
+{1.8 m–3.6 m deep} 0
+{} 0}
+test pick.cross-2 {a press on the name opens the report of what the bar names} -body {
     crossover [list $light $beacon $water]
     cardpress
     list [.report.title cget -text] [llength $::pick::things] $::hud::shown [llength [core::calls {pick at *}]] [wrong]
@@ -299,7 +306,7 @@ test pick.cross-3 {the next drag closes the report and shows the cross again} -b
     drive::Settle
     wait 350
     list [pick::shown] $::hud::shown [lindex [oncross] 0]
-} -result {0 1 {Harbor Entrance Light 5}}
+} -result {0 1 {Harbor Entrance Light 5 · Fl G 4s 4.5m 4M}}
 test pick.cross-4 {a drag does not close the report of a tap} -body {
     crossover [list $light]
     event generate .chart <<ChartTap>> -x 100 -y 200 -data touch
@@ -327,20 +334,94 @@ test pick.cross-6 {a name goes as soon as the chart moves} -body {
     set out [oncross]
     wait 350
     list $out [lindex [oncross] 0]
-} -result {{{} {} 0} {Fl G 4s 4.5m 4M}}
+} -result {{{} 0} {Fl G 4s 4.5m 4M · Light, flashing green}}
 test pick.cross-7 {a vessel under the cross, and its report} -body {
     crossover [list $light] symbol {id ais.1 title EVER lon -76.5 lat 38.9 rows {{SOG "8.1 kn"} {COG 120°} {Class A}}}
     set out [oncross]
     cardpress
     lappend out [.report.title cget -text] $::pick::symbol
-} -result {EVER {Speed 8.1 kn, Course 120°} 1 EVER ais.1}
+} -result {{EVER · Speed 8.1 kn, Course 120°} 1 EVER ais.1}
 test pick.cross-8 {a vessel that sails away gives its place to the chart} -body {
     crossover [list $light] symbol {id ais.1 title EVER lon -76.5 lat 38.9 rows {}}
     set out [lindex [oncross] 0]
     set ::core::symbol {}
     wait 1200
     lappend out [lindex [oncross] 0]
-} -result {EVER {Fl G 4s 4.5m 4M}}
+} -result {EVER {Fl G 4s 4.5m 4M · Light, flashing green}}
+
+# A drag over a light, water, and a wreck, with a rest at each place. The core
+# answers after a while, as a real one does.
+test pick.cross-9 {a slow drag with five rests: the name goes one time, comes one time, and nothing moves} -body {
+    wm geometry . 360x640
+    screen_on phone objects [list $light $beacon] follow off
+    drive::Settle
+    at_rest
+    event generate .chart <<ChartMoved>> -data touch
+    drive::Settle
+    wait 350
+    set out [list [oncross]]
+    set ::names {}
+    trace add execution ztk::class leave {apply {{call args} { if {[lindex $call 1] eq ".bar.what.name"} { lappend ::names [lindex $call 2] } }}}
+    set places { lmap w {.bar .bar.what .bar.numbers .scale .compass .chart.crossline1} { box $w } }
+    set was [eval $places]
+    set moved 0
+    chart::Finger Down .chart 180 300 1
+    set y 300
+    foreach things [list [list $light] {} [list $wreck] {} [list $beacon]] {
+        set ::core::objects $things
+        foreach step {1 2 3} {
+            incr y 10
+            chart::Finger Move .chart 180 $y 1
+            set ::core::at [list -76.5 [expr {38 + $y / 1000.0}]]
+            event generate . <<LookoutView>>
+            wait 30
+            incr moved [expr {[eval $places] ne $was}]
+        }
+        wait 500
+    }
+    lappend out $::names
+    chart::Finger Up .chart 180 $y 1
+    # The chart glides on. The clock of this file stands still, so the end of
+    # the glide comes by hand.
+    set ::chart::coast [expr {[chart::Now] + 500}]
+    wait 400
+    lappend out $::names
+    set ::chart::coast 0
+    wait 500
+    lappend out $::names $moved [oncross] [expr {[eval $places] eq $was}]
+} -cleanup {
+    foreach t [trace info execution ztk::class] { trace remove execution ztk::class {*}$t }
+} -result {{{Harbor Entrance Light 5 · Fl G 4s 4.5m 4M} 1} remove remove {remove add} 0 {{Harbor Entrance Light 5 · Beacon Lateral, green stake} 1} 1}
+test pick.cross-10 {a small move over the same thing changes nothing} -body {
+    screen_on phone objects [list $light] follow off
+    event generate .chart <<ChartMoved>> -data touch
+    drive::Settle
+    wait 350
+    set ::names {}
+    trace add execution ztk::class leave {apply {{call args} { if {[lindex $call 1] eq ".bar.what.name"} { lappend ::names [lindex $call 2] } }}}
+    lassign $::hud::at lon lat
+    foreach n {1 2 3} {
+        set ::core::at [list $lon [expr {$lat + $n * 0.00001}]]
+        event generate . <<LookoutView>>
+        wait 100
+    }
+    wait 350
+    list $::names [lindex [oncross] 0]
+} -cleanup {
+    foreach t [trace info execution ztk::class] { trace remove execution ztk::class {*}$t }
+} -result {{} {Fl G 4s 4.5m 4M · Light, flashing green}}
+test pick.cross-11 {a long name has one line, and the line is high enough for a finger} -body {
+    screen_on phone objects [list $light] follow off
+    wm geometry . 320x568
+    at_rest
+    event generate .chart <<ChartMoved>> -data touch
+    drive::Settle
+    wait 350
+    set was [box .bar]
+    hud::named "The very long name of a light at the end of a very long pier" "Fl G 4s 4.5m 4M" 1
+    drive::Settle
+    list [expr {[box .bar] eq $was}] [expr {[winfo height .bar.what.name] >= 40}] [wrong]
+} -result {1 1 {}}
 
 test pick.fade-1 {a finger and a wheel on the fade scroll the report, and it goes at the end} -body {
     set rows [lmap n {1 2 3 4 5 6 7 8 9 10 11 12 13 14 15} { list label "Row $n" value "Value $n" depth 0 file "" }]
@@ -436,6 +517,17 @@ test hud.overscale-1 {the warning is there only when the chart is too large} -bo
     core::tell View
     lappend out [winfo ismapped .scale.over]
 } -result {0 {Zoomed in ×1.8 past the survey} 0}
+
+test hud.overscale-2 {fingers that rest near the limit do not make the warning blink} -body {
+    screen_on computer
+    set out {}
+    foreach n {1.04 1.06 1.04 1.06 1.01 1.05 1.0 1.04} {
+        set ::core::overscale $n
+        core::tell View
+        lappend out [winfo ismapped .scale.over]
+    }
+    set out
+} -result {0 1 1 1 1 1 0 0}
 
 test pick.open-1 {a tap opens the report, and a click of a mouse does not} -body {
     screen_on phone objects [list $::buoy $::area]
@@ -1035,9 +1127,8 @@ test library.prepare-1 {a cell gets ready with its progress, and opens} -body {
     set out [list [core::calls {library prepare *}] [core::calls {chart open *}]]
     set ::core::progress $::work
     core::tell Library
-    lappend out [.ready.name cget -text] [.ready.now cget -text]
-    drive::click Stop
-    lappend out [core::calls {library stop}]
+    # A chart is there already, so only the line at the bar shows the work.
+    lappend out [winfo exists .ready] [dict get $::hud::busywith ready]
     dict set ::core::progress state done
     set ::core::charts {/d/a.pmtiles /d/b.pmtiles}
     core::tell Library
@@ -1051,7 +1142,7 @@ test library.prepare-1 {a cell gets ready with its progress, and opens} -body {
     set ::core::view {-76.5 38.9 12 0}
     core::tell View Chart
     lappend out [lindex [core::calls {chart open *}] end] [lindex [core::calls {chart go *}] end]
-} -cleanup { set ::chart::loose {} } -result {{{library prepare /c/US5MD1MC.000}} {{chart open /c/one.pmtiles}} charts.zip {12 of 42, about 3 minutes left} {{library stop}} 0 {chart open {/d/a.pmtiles /d/b.pmtiles}} {chart open {/c/one.pmtiles /d/a.pmtiles /d/b.pmtiles}} {chart go -76.5 38.9 -zoom 12 -rotation 0}}
+} -cleanup { set ::chart::loose {} } -result {{{library prepare /c/US5MD1MC.000}} {{chart open /c/one.pmtiles}} 0 0.2857142857142857 0 {chart open {/d/a.pmtiles /d/b.pmtiles}} {chart open {/c/one.pmtiles /d/a.pmtiles /d/b.pmtiles}} {chart go -76.5 38.9 -zoom 12 -rotation 0}}
 
 test window.open-error-1 {a file that is no chart says why} -body {
     screen_on phone progress $::work
@@ -1987,18 +2078,39 @@ test library.list-4 {the same file from two folders says which folder, and a lon
     lappend out [charts::Name /c/USA-Atlantic-CMap-Z8-16.mbtiles]
 } -result {{{NOAA, US5MD1MC.000, in Downloads} {NOAA, US5MD1MC.000, in Charts}} {{NOAA, US5MD1MC.000, in new} {NOAA, US5MD1MC.000, in old} {NOAA, US4MD1MC.000}} {{NOAA, US5MD1MC.000, in /} {NOAA, US5MD1MC.000, in ENC}} USA-Atlantic-…16.mbtiles}
 
-test window.building-3 {a chart that builds for a moment says nothing, and a longer one does} -body {
-    screen_on phone building 1
-    core::tell Chart
-    set out [winfo exists .note]
-    after 500 {set ::later 1}; vwait ::later
-    lappend out [drive::sees "Building chart…"]
-    core::tell Chart
-    lappend out [drive::sees "Building chart…"]
-    set ::core::building 0
-    core::tell Chart
-    lappend out [winfo exists .note]
-} -result {0 1 1 0}
+# How often the line at the bar showed and went, in SCRIPT
+proc blinks {script} {
+    set ::turns {}
+    trace add execution hud::Work leave {lappend ::turns $::hud::worked ;#}
+    try { uplevel 1 $script } finally { trace remove execution hud::Work leave {lappend ::turns $::hud::worked ;#} }
+    return $::turns
+}
+test window.building-3 {a chart that builds for a moment shows nothing, a longer one a line, and no message comes} -body {
+    screen_on phone
+    set ::hud::workwaits {500 700}
+    set places { list [box .bar] [box .scale] [box .compass] }
+    set was [eval $places]
+    set out [blinks { foreach on {1 0 1 0 1 0} { set ::core::building $on; core::tell Chart; wait 40 }; wait 900 }]
+    lappend out [blinks { foreach {on ms} {1 800 0 40 1 40 0 40 1 40 0 1200} { set ::core::building $on; core::tell Chart; wait $ms } }]
+    lappend out [winfo exists .note] [expr {[eval $places] eq $was}]
+} -cleanup { set ::hud::workwaits {1000 2000} } -result {{1 0} 0 1}
+test window.building-4 {the line shows and goes one time while 50 charts are made ready, and no panel comes} -body {
+    screen_on phone sets {{id a name Bay kind folder path /d/Bay on 1 read 1 charts 1 bytes 1 pictures 0 waiting 0 failed 0}} charts {/a.pmtiles}
+    set ::hud::workwaits {15 200}
+    set panel 0
+    set turns [blinks {
+        for {set n 0} {$n < 50} {incr n} {
+            foreach {state ms} {working 20 done 5} {
+                set ::core::progress [list state $state path /d/$n.zip done [expr {$n % 5}] total 5 chart {} reason {}]
+                core::tell Library
+                wait $ms
+                if {[winfo exists .ready]} { incr panel }
+            }
+        }
+        wait 400
+    }]
+    list $turns $panel
+} -cleanup { set ::hud::workwaits {1000 2000} } -result {{1 0} 0}
 
 test window.loader-1 {the start says each step, and the symbols only when they are made} -body {
     set set {{id a name Bay kind folder path /d/Bay on 1 read 0 charts 1 bytes 1 pictures 0 waiting 0 failed 0}}

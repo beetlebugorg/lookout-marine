@@ -21,6 +21,8 @@ namespace eval chart {
     variable closer 0
     # The number of the last fit
     variable fits 0
+    # 1 after the first chart opened
+    variable seen 0
 }
 
 proc chart::choose {} {
@@ -179,22 +181,22 @@ proc chart::Warning {} {
     return "This chart is withdrawn by its producer.\nDo not use it to navigate."
 }
 
-# What the app does now, in the line at the top. A pan builds a picture for a
-# moment, and only a longer one gets a message.
+# What the app does now. Before the first chart is open it is a message. After
+# that, the thin line at the bar shows that the chart is not whole yet.
 proc chart::Tell {} {
-    after cancel chart::Built
-    set text [Step]
-    if {$text eq "" && [::lookout::chart building]} {
-        if {[winfo exists .note] && [.note.text cget -text] eq "Building chart…"} return
-        after 400 chart::Built
-    }
-    screen::note $text
+    variable seen
+    set state [lindex [::lookout::chart state] 0]
+    # The map of the world at the start is no chart.
+    variable loose
+    if {$state eq "open" && ![ready::finding] && ($loose ne "" || [::lookout::library charts] ne "")} { set seen 1 }
+    hud::working chart [expr {$state eq "opening" || [::lookout::chart building] ? -1 : ""}]
+    screen::note [Step]
 }
-proc chart::Built {} { if {[Step] eq "" && [::lookout::chart building]} { screen::note "Building chart…" } }
 
 proc chart::Step {} {
     lassign [::lookout::chart state] state what
     if {$state eq "opening" && $what eq "symbols"} { return "Preparing the symbols, only at the first start…" }
     if {[ready::finding]} { return "Finding your charts…" }
-    if {$state eq "opening"} { return "Opening the chart…" }
+    variable seen
+    if {$state eq "opening" && !$seen} { return "Opening the chart…" }
 }

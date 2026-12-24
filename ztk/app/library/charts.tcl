@@ -52,7 +52,13 @@ proc charts::Page {} {
 # The work on new charts, also of a set that is not on the list yet
 proc charts::Work {} {
     set p [::lookout::library progress]
-    if {[dict get $p state] ni {reading working}} return
+    if {[dict get $p state] ni {reading working}} {
+        set p [noaa::Progress]
+        if {[dict get $p state] ne "working"} return
+        page::bar [dict get $p done] [dict get $p total] [dict get $p text]
+        page::buttons [list [list Stop [dict get $p stop]]]
+        return
+    }
     page::bar [dict get $p done] [dict get $p total] "Getting ready: [Fit [file tail [dict get $p path]]], [ready::Far $p]"
     page::buttons {{Stop {::lookout::library stop}}}
 }
