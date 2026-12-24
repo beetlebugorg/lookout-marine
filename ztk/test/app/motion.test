@@ -283,6 +283,26 @@ test motion.report-5 {a chart that moved since the line got its words: the repor
     set out
 } -cleanup { unset -nocomplain ::core::late; rest; set ::motion::way soft } -result [concat {*}[lrepeat 12 {{} 0 0}]]
 
+test motion.report-6 {the chart stays when the place is beside the report or below it} -body {
+    set out {}
+    foreach {size at} {768x1024 {650 300} 744x1133 {640 250} 800x480 {300 440} 390x720 {200 300}} {
+        foreach way {grow soft} {
+            moving phone follow off objects [list [dict create title "Buoy 5" subtitle Light rows [lrepeat [expr {$size eq "800x480" ? 1 : 20}] {label Shape value pillar depth 0 file ""}] notes {} empty "" footnote ""]]
+            set ::motion::way $way
+            wm geometry . $size
+            drive::Settle
+            wait 300
+            set ::core::pinned $at
+            pick::ask {*}$at
+            wait 420
+            lappend out [expr {$::screen::carried > 0}]
+            pick::close
+            wait 400
+        }
+    }
+    set out
+} -cleanup { rest; set ::motion::way soft } -result {0 0 0 0 0 0 1 1}
+
 test motion.report-4 {the ring stays until the report is the line again, and the line and the numbers of the cross never change} -body {
     moving phone follow off objects [list [dict create title "Buoy 5" class BOYLAT subtitle Light rows [lrepeat 20 {label Shape value pillar depth 0 file ""}] notes {} empty "" footnote ""]]
     set ::motion::way grow

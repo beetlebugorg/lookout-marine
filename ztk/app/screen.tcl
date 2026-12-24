@@ -702,11 +702,11 @@ proc screen::Half {x y room above} {
 # The core draws the chart one picture later or more, and says then where the ring
 # is. So the report waits for the chart: it is as large as the chart made room.
 #
-# `touched` is {X Y AXIS CORNER FIRST END}: the place at the start, the axis x or y,
-# the corner of the report on it, its size as the line, and that at the end. The
-# place is first the point that was pressed. The line can name a thing that a moved
-# chart has at another point by then, so the first word of the core on the ring is
-# the right one.
+# `touched` is {X Y AXIS CORNER FIRST END FAR}: the place at the start, the axis x or
+# y, the corner of the report on it, its size as the line, and that at the end. FAR
+# is where the report ends on the other axis, for Aside. The place is first the point
+# that was pressed. The line can name a thing that a moved chart has at another point
+# by then, so the first word of the core on the ring is the right one.
 proc screen::Carry {wide high} {
     variable touched
     variable carried
@@ -724,10 +724,19 @@ proc screen::Carry {wide high} {
     set at [expr {$axis eq "x" ? $x : $y}]
     # A place under the line itself comes out step by step.
     set part [expr {$end > $first ? min(1.0, max(0.0, ($size - $first) / double($end - $first))) : 1.0}]
-    set want [expr {round(max(0, $corner + $size + $clear - $at) - (1 - $part) * max(0, $corner + $first + $clear - $at))}]
+    set want [expr {[Aside] ? 0 : round(max(0, $corner + $size + $clear - $at) - (1 - $part) * max(0, $corner + $first + $clear - $at))}]
     Pan [expr {$want - $carried}] $axis
     set carried $want
     Grown
+}
+
+# 1 when the place needs no room: it is at the right of a report that goes down, or
+# below one that goes to the right.
+proc screen::Aside {} {
+    variable touched
+    variable clear
+    lassign $touched x y axis - - - far
+    expr {($axis eq "x" ? $y : $x) > $far + $clear}
 }
 
 proc screen::Ring {} { dict getdef [::lookout::chart pins] report "" }
@@ -806,7 +815,7 @@ proc screen::Under {x y room above} {
     if {$touched ne ""} {
         lassign [motion::size .what] w0 h0
         if {$w0 eq ""} { lassign {120 40} w0 h0 }
-        set touched [list {*}[lrange $touched 0 2] {*}[expr {$axis eq "x" ? [list $x $w0 $room] : [list $y $h0 $high]}]]
+        set touched [list {*}[lrange $touched 0 2] {*}[expr {$axis eq "x" ? [list $x $w0 $room [expr {$y + $high}]] : [list $y $h0 $high [expr {$x + $room}]]}]]
     }
     # The parts at the left edge that it covers
     foreach part {.scale .picture .follow .credit} {
@@ -815,7 +824,7 @@ proc screen::Under {x y room above} {
     }
     motion::in .report line .what
     # A report that fades in, or that was here, moves the chart one time.
-    if {$new && $touched ne "" && ![motion::grows .report]} {
+    if {$new && $touched ne "" && ![Aside] && ![motion::grows .report]} {
         lassign $touched px py - corner - end
         set carried [expr {max(0, round($corner + $end + $clear - ($axis eq "x" ? $px : $py)))}]
         Glided $carried $axis
