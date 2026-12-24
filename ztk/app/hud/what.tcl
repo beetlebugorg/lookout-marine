@@ -35,16 +35,11 @@ namespace eval hud {
     # Two steps of a start can have a moment between them.
     variable pause 400
     variable lineroom 300
-    # The size now, the one that it goes to, and the one that the words need
-    variable linesize {120 40}
+    # The size that it goes to, and the one that the words need
     variable linegoal {120 40}
     variable lineneed {120 40}
-    # The size at the start of a step of growth, and the time
-    variable linefrom {}
-    variable linegrows ""
     variable lineshrinks ""
-    # Milliseconds: a step of growth, and before it gets smaller
-    variable linegrow 150
+    # Milliseconds before it gets smaller
     variable linelate 1000
 }
 
@@ -54,9 +49,8 @@ proc hud::what {w command changed} {
     variable name {"" ""}
     variable statuses {}
     variable talks 0
-    variable linegrows
     variable lineshrinks
-    foreach id [list $linegrows $lineshrinks] { after cancel $id }
+    after cancel $lineshrinks
     after cancel hud::Quiet
     frame $w
     ztk::class $w add card small
@@ -103,7 +97,6 @@ proc hud::Say {} {
     variable talks
     variable pause
     variable lineroom
-    variable linesize
     variable linegoal
     variable lineneed
     if {![winfo exists $what]} return
@@ -130,9 +123,9 @@ proc hud::Say {} {
     if {$arrow} { place $what.go -relx 1 -y 20 -x -10 -anchor e } else { place forget $what.go }
     set lines [split $text \n]
     set wide [tcl::mathfunc::max {*}[lmap line $lines { font measure {Inter -16 bold} $line }]]
-    set lineneed [list [expr {min($lineroom, max(120, $wide + ($arrow ? 58 : 28)))}] [expr {[llength $lines] > 1 ? 58 : 40}]]
+    set lineneed [list [expr {min($lineroom, max(120, $wide + ($arrow ? 58 : 28)))}] [expr {[llength $lines] > 1 ? 56 : 40}]]
     if {!$talks} {
-        set linesize $lineneed
+        motion::size $what {*}$lineneed
         set linegoal $lineneed
         set talks 1
         Grow
@@ -141,8 +134,8 @@ proc hud::Say {} {
 }
 
 proc hud::whatsize {space} {
+    variable what
     variable lineroom
-    variable linesize
     variable linegoal
     variable lineneed
     if {$space != $lineroom} {
@@ -150,10 +143,10 @@ proc hud::whatsize {space} {
         Say
         # A window with another size is no growth.
         set linegoal $lineneed
-        set linesize $lineneed
+        motion::size $what {*}$lineneed
         Fill
     }
-    return $linesize
+    return [motion::size $what]
 }
 
 # Larger at once, and smaller later
@@ -170,17 +163,10 @@ proc hud::Grow {} {
 }
 
 proc hud::Go {to} {
-    variable linegoal
-    variable linesize
-    variable linefrom
-    variable linegrows
-    if {$to ne $linegoal} {
-        set linegoal $to
-        set linefrom [list {*}$linesize [motion::Now]]
-        after cancel $linegrows
-        Edge
-    }
+    variable what
+    variable linegoal $to
     Fill
+    motion::grow $what {*}$to
 }
 
 # The words have their full width from the start, and the edge shows them.
@@ -189,22 +175,6 @@ proc hud::Fill {} {
     variable linegoal
     variable lineneed
     place $what.name -width [lindex $linegoal 0] -height [lindex $lineneed 1]
-}
-
-proc hud::Edge {} {
-    variable what
-    variable linegoal
-    variable linesize
-    variable linefrom
-    variable linegrow
-    variable linegrows
-    if {![winfo exists $what]} return
-    lassign $linefrom w h t
-    lassign $linegoal w1 h1
-    set left [expr {[motion::less] ? 0 : max(0, 1 - ([motion::Now] - $t) / double($linegrow)) ** 3}]
-    set linesize [list [expr {round($w1 + ($w - $w1) * $left)}] [expr {round($h1 + ($h - $h1) * $left)}]]
-    if {[winfo manager $what] ne ""} { place $what -width [lindex $linesize 0] -height [lindex $linesize 1] }
-    if {$left > 0} { set linegrows [after 12 hud::Edge] }
 }
 
 proc hud::Quiet {} {
@@ -222,6 +192,8 @@ proc hud::Fitted {room name about} {
     if {$room < 60 || [Fits $room $name] || [llength $words] < 2} { return $name }
     set n [llength $words]
     while {$n > 1 && ![Fits $room [join [lrange $words 0 $n-1]]]} { incr n -1 }
+    # No number alone in the second line
+    if {$n > 2 && $n == [llength $words] - 1} { incr n -1 }
     return "[join [lrange $words 0 $n-1]]\n[Ended $room [lrange $words $n end]]"
 }
 

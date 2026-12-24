@@ -114,14 +114,13 @@ proc hud::Fix {} {
         set name "Position of the cross, $text[expr {$far eq "" ? "" : ", $far from the boat"}]"
         set do [list chart::CopyText $text]
         if {$fixed eq "lost"} { set far "Boat unknown" }
+        # A phone of 320 points has room for the distance.
+        if {"slim" in [ztk::class .]} { set far [expr {$fixed eq "lost" ? "" : [lindex [split $far ,] 0]}] }
     }
     # At rest a press on the line shows the buttons.
     if {$::hud::arranged ne "" && $state eq "live"} { set do screen::turn }
     foreach w {name who} { Set $fix.$w -text $who }
     Set $fix.far -text $far
-    set old [expr {$::hud::where ne "" && $fixed eq "lost"}]
-    Set $fix.far -image [expr {$old ? "icon-clock" : ""}]
-    Set $fix.far -compound [expr {$old ? "left" : "none"}]
     # Two spaces, so that nobody reads the two numbers as one.
     set text [string map [expr {$shape eq "column" ? {"N " "N\n" "S " "S\n" " for" "\nfor" " a p" " a\np"} : {"N " "N  " "S " "S  "}}] $text]
     Set $b -text $text

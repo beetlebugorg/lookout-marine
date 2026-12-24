@@ -67,22 +67,22 @@ test motion.grow-1 {a page grows out of the bar: only its top edge moves, and no
     incr ::now 400
     motion::Step .page [winfo id .page]
     list [expr {$top > [winfo y .bar] - 60}] [expr {$tops eq [lsort -integer -decreasing -unique $tops]}] [lsort -unique [concat $low [lmap {a b} $all { set b }]]] \
-        [expr {[lindex [edges .page] 0] < [lindex $tops end]}] [expr {[parts .page] eq $sizes}] $::motion::grows [grid rowconfigure .page 1 -weight]
+        [expr {[lindex [edges .page] 0] < [lindex $tops end]}] [expr {[parts .page] eq $sizes}] $::motion::cards [grid rowconfigure .page 1 -weight]
 } -cleanup { rest; proc motion::Next {w} { after 12 [list motion::Step $w [winfo id $w]] } } -result {1 1 844 1 1 {} 1}
 
 test motion.grow-2 {it goes back the same way, and a page that opens in the middle of that stays} -setup { moving phone; set ::motion::way grow } -body {
     page::open Settings
     wait 500
-    set out [list [edges .page] $::motion::grows]
+    set out [list [edges .page] $::motion::cards]
     page::close
-    lappend out [dict get $::motion::grows .page to] [page::at]
+    lappend out [dict get $::motion::cards .page to] [page::at]
     wait 400
-    lappend out [winfo exists .page] $::motion::grows
+    lappend out [winfo exists .page] $::motion::cards
     page::open Charts
     page::close
     page::open Settings
     wait 500
-    lappend out [winfo exists .page] $::motion::grows
+    lappend out [winfo exists .page] $::motion::cards
 } -cleanup rest -match glob -result {{* 844} {} 0.0 {} 0 {} 1 {}}
 
 test motion.grow-3 {the report grows, and one beside its object opens from its top edge} -setup { moving tablet objects {{title "Fl G 4s" subtitle Light rows {} notes {} empty "" footnote ""}}; set ::motion::way grow } -body {
@@ -90,7 +90,7 @@ test motion.grow-3 {the report grows, and one beside its object opens from its t
     update
     set y [winfo y .report]
     wait 500
-    list [pick::shown] [expr {[winfo y .report] == $y}] $::motion::grows
+    list [pick::shown] [expr {[winfo y .report] == $y}] $::motion::cards
 } -cleanup { pick::close; rest; drive::device phone } -result {1 1 {}}
 
 test motion.room-1 {the chart makes room for a report with a glide, after the end of one to another place} -setup { moving phone } -body {

@@ -5,6 +5,10 @@ source [file join [file dirname [file normalize [info script]]] screen.tcl]
 
 proc number_press {} { lassign [box .bar.numbers.course.value] x y; tap [expr {$x + 5}] [expr {$y + 5}] }
 proc number {id} { .bar.numbers.$id.value cget -text }
+# With `moving`, the motion is on until the test sets ::less to 1.
+proc moving {device args} { screen_on $device {*}$args; set ::less 0; motion::Setting }
+set less 1
+proc motion::less {} { return $::less }
 proc wait {ms} { after $ms { set ::waited 1 }; vwait ::waited; drive::Settle }
 # A tap of a finger, and the time in which a second one could come.
 proc tap {x y} { ztk::inject . touch down 1 $x $y; ztk::inject . touch up 1 $x $y; wait 350 }
@@ -155,12 +159,12 @@ test hud.small-4 {the line at the foot says whose position it has, and a lost bo
         at_rest
         event generate .chart <<ChartMoved>> -data touch
         drive::Settle
-        lappend out [list [.bar.numbers.fix.who cget -text] [.bar.numbers.fix.value cget -text] [.bar.numbers.fix.far cget -text] [.bar.numbers.fix.far cget -image] [lmap w {who value far} { expr {[winfo width .bar.numbers.fix.$w] < [winfo reqwidth .bar.numbers.fix.$w]} }] [expr {[winfo rootx .bar.numbers.fix] + [winfo reqwidth .bar.numbers.fix] <= 356}] [winfo ismapped .what] [wrong]]
+        lappend out [list [.bar.numbers.fix.who cget -text] [.bar.numbers.fix.value cget -text] [.bar.numbers.fix.far cget -text] [.bar.numbers.fix.far cget -image] [lmap w {who value far} { expr {[winfo width .bar.numbers.fix.$w] < [winfo reqwidth .bar.numbers.fix.$w]} }] [expr {[winfo rootx .bar.numbers.fix] + [winfo reqwidth .bar.numbers.fix] <= 350}] [winfo ismapped .what] [wrong]]
     }
     join $out \n
 } -result {Boat {38°58.212'N  076°27.978'W} {} {} {0 0 0} 1 0 {}
 Cross {38°58.21'N  076°27.98'W} {0.36 nm, 301°} {} {0 0 0} 1 1 {}
-Cross {38°58.21'N  076°27.98'W} {Boat unknown} icon-clock {0 0 0} 1 1 {}
+Cross {38°58.21'N  076°27.98'W} {Boat unknown} {} {0 0 0} 1 1 {}
 Cross {38°58.21'N  076°27.98'W} {} {} {0 0 0} 1 1 {}}
 test hud.small-3 {an old number says its age in the line, and no button moves} -body {
     screen_on phone
@@ -199,7 +203,8 @@ test window.rest-1 {a small window is almost all chart, and a large one has its 
         at_rest
         set now [covered]
         if {$now > 19 || [wrong] ne "" || [winfo ismapped .zoom] || [winfo ismapped .bar.buttons]} { lappend bad $size $now [wrong] }
-        if {[winfo width .bar] != [winfo width .] || [winfo y .bar] + [winfo height .bar] != [winfo height .]} { lappend bad $size edge }
+        lassign [box .bar] x y r b
+        if {[list $x $r $b] ne [list 8 [expr {[winfo width .] - 8}] [expr {[winfo height .] - 8}]]} { lappend bad $size edge }
     }
     screen_on computer
     wm geometry . 1280x800
@@ -226,6 +231,30 @@ test window.rest-2 {a press on the numbers or on the button shows the controls, 
     # The press on the chart did nothing else.
     lappend out [pick::shown]
 } -result {{1 1 1 1} {} {0 0 1 1} {1 1 1 1} {} {0 0 1 1} {1 1 1 1} {} {0 0 1 1} 0}
+
+# Waits until no edge moves any more
+proc grown_out {} { drive::Settle; for {set n 0} {$n < 200 && [dict size $::motion::grows]} {incr n} { wait 12 } }
+
+test window.rest-6 {the card gets higher for the buttons, the numbers stay in their place, and what lies above goes with its edge} -setup { moving phone follow off; at_rest } -body {
+    wait 20; grown_out
+    # "Back to boat" stands between the card and the scale.
+    set numbers { lmap w {.bar.numbers.speed.value .bar.numbers.fix.value .bar.turn} { box $w } }
+    set was [eval $numbers]
+    set low [winfo height .bar]
+    set ::steps {}
+    trace add execution screen::Rides leave {apply {{args} { if {$::screen::rides eq ""} return; update idletasks; lappend ::steps [list [winfo height .bar] [expr {[lindex [box .bar] 1] - [lindex [box .scale] 3]}] [eval $::numbers]] }}}
+    set ::numbers $numbers
+    rename motion::Now motion::Now0
+    set ::now 0
+    proc motion::Now {} { incr ::now 5 }
+    screen::turn 1
+    grown_out
+    set out [list [expr {[llength $::steps] > 3}] [expr {[winfo height .bar] > $low + 50}] [lsort -unique [lmap x $::steps { lindex $x 1 }]] [expr {[lsort -unique [lmap x $::steps { lindex $x 2 }]] eq [list $was]}]]
+    screen::turn 0
+    lappend out [winfo ismapped .bar.buttons]
+    grown_out
+    lappend out [winfo ismapped .bar.buttons] [expr {[winfo height .bar] == $low}] [expr {[eval $numbers] eq $was}]
+} -cleanup { set ::less 1; trace remove execution screen::Rides leave [lindex [trace info execution screen::Rides] 0 1]; rename motion::Now {}; rename motion::Now0 motion::Now } -result {1 1 72 1 1 0 1 1}
 
 test window.rest-3 {an open page puts the controls away, and Escape does too} -body {
     screen_on phone
@@ -272,9 +301,6 @@ test window.building-5 {charts that get ready show their share, also while the p
 # computer. So the line of the cross has a clock that goes with `wait`.
 set ticks 100000
 proc aim::Clock {} { return $::ticks }
-proc moving {device args} { screen_on $device {*}$args; set ::less 0; motion::Setting }
-set less 1
-proc motion::less {} { return $::less }
 proc walk {ms} { for {set n 0} {$n < $ms} {incr n 10} { wait 10; incr ::ticks 10 } }
 
 # A light on its structure, a wreck, and the water, as the core has them.
@@ -305,6 +331,13 @@ test pick.cross-1 {the line says what is under the cross} -body {
 {Wreck · and Harbor Entrance Light 5} 1
 {Depth 1.8 to 3.6 m} 0
 {No chart here} 0}
+test pick.cross-15 {the report begins with the water that the line says} -body {
+    crossover [list [dict merge $water {title "Depth Contour" class DEPCNT}] $water]
+    set out [list [lindex $::hud::name 0]]
+    cardpress
+    lappend out [.report.title cget -text]
+} -result {{Depth 1.8 to 3.6 m} {1.8 m–3.6 m}}
+
 test pick.cross-2 {a press on the name opens the report of what the line names} -body {
     crossover [list $light $beacon $water]
     cardpress
@@ -462,7 +495,7 @@ test pick.cross-14 {a long name has two lines, and an alarm goes before the line
     core::tell Alerts
     drive::Settle
     lappend out [winfo ismapped .alert] [wrong]
-} -result {1 58 {} 1 {}}
+} -result {1 56 {} 1 {}}
 
 test pick.fade-1 {a finger and a wheel on the fade scroll the report, and it goes at the end} -body {
     set rows [lmap n {1 2 3 4 5 6 7 8 9 10 11 12 13 14 15} { list label "Row $n" value "Value $n" depth 0 file "" }]
@@ -2259,8 +2292,9 @@ test hud.what-1 {a long name gets a second line, and a longer one keeps its numb
         216 "Annapolis Harbor Channel Lighted Buoy 14" ""
         216 "The very long name of a light at the end of a very long pier Light 5" ""
         216 Wreck ""
+        170 "Harbor Entrance Light 5" ""
     } { set text [hud::Fitted $room $name $about]; list $text [expr {[tcl::mathfunc::max {*}[lmap l [split $text \n] { font measure {Inter -16 bold} $l }]] <= $room}] }
-} -result [list {{Eastport Harbor Entrance Light 5 · Fl G 4s} 1} {{Eastport Harbor Entrance Light 5} 1} "{Eastport Harbor Entrance\nLight 5} 1" "{Annapolis Harbor Channel\nLighted Buoy 14} 1" "{The very long name of a\nlight at the end of… Light 5} 1" {Wreck 1}]
+} -result [list {{Eastport Harbor Entrance Light 5 · Fl G 4s} 1} {{Eastport Harbor Entrance Light 5} 1} "{Eastport Harbor Entrance\nLight 5} 1" "{Annapolis Harbor Channel\nLighted Buoy 14} 1" "{The very long name of a\nlight at the end of… Light 5} 1" {Wreck 1} "{Harbor Entrance\nLight 5} 1"]
 
 # The width, the height, and the corner of the line, less those at the start
 proc grown {} { lmap a [box .what] b $::start { expr {$a - $b} } }
@@ -2279,7 +2313,7 @@ test hud.what-2 {the line grows with its words at once, gets smaller later, and 
     lappend out [expr {[lindex [grown] 2] > 0}]
     wait 500
     lappend out [grown]
-} -result {{0 0 1 0} {0 0 1 0} {0 0 1 18} {0 0 1 18} 1 {0 0 0 0}}
+} -result {{0 0 1 0} {0 0 1 0} {0 0 1 16} {0 0 1 16} 1 {0 0 0 0}}
 
 test hud.what-3 {the edge moves in steps, and the words stay in their place} -setup { moving phone follow off objects [list $water]; at_rest } -body {
     rename motion::Now motion::Now0
@@ -2289,13 +2323,13 @@ test hud.what-3 {the edge moves in steps, and the words stay in their place} -se
     drive::Settle
     walk 400
     set ::sizes {}
-    trace add variable ::hud::linesize write { apply {args { lappend ::sizes [lindex $::hud::linesize 0]; lappend ::words [winfo x .what.name] }} }
+    trace add variable ::motion::sizes write { apply {args { lappend ::sizes [lindex [motion::size .what] 0]; lappend ::words [winfo x .what.name] }} }
     hud::named "Harbor Entrance Light 5" "Fl G 4s" 1
-    wait 400
+    grown_out
     list [expr {[llength $::sizes] > 5}] [expr {$::sizes eq [lsort -integer $::sizes]}] [lsort -unique $::words]
 } -cleanup {
     set ::less 1
-    trace remove variable ::hud::linesize write [lindex [trace info variable ::hud::linesize] 0 1]
+    trace remove variable ::motion::sizes write [lindex [trace info variable ::motion::sizes] 0 1]
     rename motion::Now {}; rename motion::Now0 motion::Now
 } -result {1 1 1}
 
