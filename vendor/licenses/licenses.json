@@ -17,7 +17,7 @@
       "license_short": "MIT",
       "license_note": "",
       "version": "",
-      "commit": "b4b348466aec214f4200632376958662552a66b9",
+      "commit": "4b2c743deac12a000f06fd6f685b34498cf46cf7",
       "pinned_in": "build.zig.zon",
       "copyright": "© 2026 Jeremy Collins",
       "url": "https://github.com/beetlebugorg/tile57",
