@@ -43,11 +43,26 @@ proc table::Find {plugin key} {
 # The core says "AIS Targets", and a person sees ships.
 proc table::Name {t} { expr {[dict get $t title] eq "AIS Targets" ? "Ships around you" : [dict get $t title]} }
 
-# A ship with no name has its number, the MMSI. The list, the report, and the
-# alarm say it in one way. A number that begins with 99 is a buoy or a beacon.
+# What sends with this number, the MMSI. Not each one is a ship: a person in the
+# water sends too. The first digits say it, by ITU-R M.585. The number of a coast
+# station begins with 00, and the core gives it as a number of seven digits.
+proc table::Kind {number} {
+    switch -glob [format %09d [scan $number %d]] {
+        970* { return "Rescue transmitter" }
+        972* { return "Person in the water" }
+        974* { return "Emergency beacon" }
+        99* { return "Buoy or beacon" }
+        111* { return "Rescue aircraft" }
+        00* { return "Coast station" }
+    }
+    return Ship
+}
+
+# One with no name has its number. The list, the report, and the alarm say it in
+# one way.
 proc table::Called {name} {
-    if {![regexp {^(?:MMSI |AtoN )?(\d{7,10})$} $name - number]} { return $name }
-    string cat [expr {[string match 99* $number] && [string length $number] == 9 ? "Buoy or beacon" : "Ship"}] " " $number
+    if {![regexp {^(?:MMSI |AtoN )?(\d{7,9})$} $name - number]} { return $name }
+    string cat [Kind $number] " " [format %09d [scan $number %d]]
 }
 proc table::Title {plugin key} { set t [Find $plugin $key]; expr {$t eq "" ? "Ships around you" : [Name $t]} }
 
