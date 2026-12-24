@@ -14,9 +14,9 @@
 //!   try ov.applyBatch("org.beetlebug.ais", json);   // broker thread, any time
 //!   ov.removeSource("org.beetlebug.ais");           // plugin stopped/failed
 //!   const fr = try ov.buildIfNeeded(cam.zoom, cam.rotation, .day, null); // render thread
-//!   try gpu.setOverlay(fr, u);   // re-uploads iff fr.generation moved; `u` is
-//!                                // the frame uniform with the MVP and wrap
-//!                                // rebuilt for fr.origin
+//!   try gpu.setOverlay(o, u);   // `o` has the lists of `fr`; re-uploads iff
+//!                               // fr.generation moved; `u` is the frame
+//!                               // uniform with the MVP rebuilt for fr.origin
 //!
 //! THREADING. `applyBatch` / `removeSource` run on the broker's worker: they
 //! take the mutex and touch only the object map. `buildIfNeeded` takes the same
