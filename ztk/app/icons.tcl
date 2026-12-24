@@ -22,6 +22,7 @@ foreach {name data} {
 } { image create icon icon-$name -data $data -size 26 -stroke 2 -viewbox {0 0 24 24} }
 image create icon icon-clock -data "M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18M12 7v5l3.5 2" -size 14 -stroke 2.5 -viewbox {0 0 24 24}
 image create icon icon-north -data "M12 3l5 16l-5-3.5l-5 3.5z" -size 26 -stroke 2 -viewbox {0 0 24 24}
+image create icon icon-more -data "M5 12a.5.5 0 1 0 .01 0M12 12a.5.5 0 1 0 .01 0M19 12a.5.5 0 1 0 .01 0" -size 26 -stroke 3.5 -viewbox {0 0 24 24}
 # The signs of a state: a full dot, and a ring
 image create icon icon-dot -data "M12 9a3 3 0 1 0 0 6a3 3 0 0 0 0-6" -size 16 -stroke 6 -viewbox {0 0 24 24}
 image create icon icon-ring -data "M12 5a7 7 0 1 0 0 14a7 7 0 0 0 0-14" -size 16 -stroke 3 -viewbox {0 0 24 24}

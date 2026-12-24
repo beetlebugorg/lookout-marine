@@ -74,7 +74,7 @@ proc screen::open {} {
     # A file that another app opens in this one, such as the Finder or a mail
     bind . <<OpenFile>> {chart::Dropped [list %d]}
     commands::keys .
-    menu::open .menu
+    menu::open .menu .bar.buttons.more
     # The item in the menu of a Mac
     if {[tk windowingsystem] eq "aqua"} { proc ::tk::mac::ShowPreferences {} { page::open Settings } }
     alarm::watch screen::layout
@@ -175,6 +175,9 @@ proc screen::Layout {} {
     lassign [Room $w $h] x0 y0 x1 y1
     set wide [expr {$free >= 800 || ($h < 480 && $x1 - $x0 >= 720)}]
     ztk::class . [expr {$wide ? "add" : "remove"}] wide
+    # A menu that opens to the side has no room on a small panel, such as one of
+    # 800 by 480 or 1024 by 600.
+    variable more [menu::more [expr {!$wide || $h <= 600}]]
     set edge [expr {$wide ? 16 : 12}]
     lassign [Room $w $h] x0 y0 x1 y1
     set center [expr {($x0 + $x1) / 2}]
@@ -261,7 +264,7 @@ proc screen::Layout {} {
     }
     foreach {part x anchor} [list .compass $x1 ne .menu $x0 nw] {
         if {![winfo exists $part]} continue
-        if {$covered || $y0 + $::hud::size > $limit} { place forget $part } else { place $part -x $x -y $y0 -anchor $anchor }
+        if {$covered || $y0 + $::hud::size > $limit || ($part eq ".menu" && $more)} { place forget $part } else { place $part -x $x -y $y0 -anchor $anchor }
     }
     if {[winfo exists .page]} { Page $x0 $y0 $x1 $y1 $w $h $above $under }
     Report $x0 $x1 $above [expr {$wide ? $top : $top - $::hud::size - $gap}]
@@ -336,25 +339,30 @@ proc screen::Above {panel y h} {
 # above the other numbers, and beside them where the window has room for it.
 proc screen::Bar {free} {
     variable wide
+    variable more
     set tight [expr {$free < 900}]
     set beside [expr {$free >= 1060}]
     set n .bar.numbers
     set b .bar.buttons
+    set all {charts source night settings}
+    if {[winfo exists $b.more]} { pack forget $b.more; if {$more} { lappend all more } }
     foreach x [list $n $b .bar.line $n.fix $n.speed $n.course $n.depth $b.charts $b.source $b.night $b.settings] { pack forget $x }
+    # Five buttons in one narrow line
+    foreach x $all { ztk::class $b.$x [expr {"more" in $all && (!$wide || $tight) ? "add" : "remove"}] five }
     hud::fixform [expr {$beside ? "column" : "line"}]
     if {$beside} { pack $n.fix -side left -padx {0 14} } else { pack $n.fix -side top -anchor w -padx [expr {$wide ? 0 : 2}] }
     if {$wide} {
         # A phone on its side has just enough room for one line.
         set pad [expr {$tight ? 7 : 14}]
         foreach x {speed course depth} { pack $n.$x -side left -padx $pad; $n.$x.room configure -width [expr {$tight ? 98 : 112}] }
-        foreach x {charts source night settings} { pack $b.$x -side left }
+        foreach x $all { pack $b.$x -side left }
         pack $n -side left -padx {14 8} -pady [expr {$beside ? 12 : {2 10}}]
         .bar.line configure -width 1 -height 1
         pack .bar.line -side left -fill y -pady 20
         pack $b -side left -padx 10
     } else {
         foreach x {speed course depth} { pack $n.$x -side left -expand 1; $n.$x.room configure -width 98 }
-        foreach x {charts source night settings} { pack $b.$x -side left -expand 1 }
+        foreach x $all { pack $b.$x -side left -expand 1 -fill x }
         pack $n -fill x -padx 4 -pady {2 10}
         .bar.line configure -width 1 -height 1
         pack .bar.line -fill x -padx 16

@@ -176,19 +176,17 @@ Settings Ctrl+,
 Licenses
 {About Lookout Marine}}
 
-test window.menu-4 {after the touch of a finger the rows are high, and a narrow window shows no keys} -constraints !mac -body {
+test window.menu-4 {after the touch of a finger the rows are high} -constraints !mac -body {
     screen_on computer
     set out {}
     foreach finger {0 1} {
         set ::app::finger $finger
-        wm geometry . 360x640
-        drive::Settle
         menu::Post .menu
-        lappend out [ztk::class .menu.m] [.menu.m entrycget Settings -accelerator] [expr {[.menu.m yposition 1] - [.menu.m yposition 0] >= 40}]
+        lappend out [ztk::class .menu.m] [expr {[.menu.m yposition 1] - [.menu.m yposition 0] >= 40}]
         destroy .menu.m
     }
     set out
-} -cleanup { set ::app::finger 0; destroy .menu.m } -result {{} Ctrl+, 0 finger {} 1}
+} -cleanup { set ::app::finger 0; destroy .menu.m } -result {{} 0 finger 1}
 
 test chart.goto-5 {the first touch of a finger opens the keyboard of ztk for a field, and the panel stays above it} -constraints !mac -body {
     screen_on computer
@@ -284,18 +282,90 @@ test window.menu-6 {the button of the menu lies on nothing, in each size} -body 
         }
     }
     set out
-} -result {}
+} -result {hidden hidden hidden}
 
-test window.menu-5 {a Mac has the menu bar and no button, and a phone has neither} -body {
+test window.menu-5 {a Mac has the menu bar and no button, and a phone has "More"} -body {
     screen_on computer
     destroy .menu
-    menu::open .menu aqua
-    set out [list [winfo exists .menu] [. cget -menu] [entries .menubar.apple] [entries .menubar.file]]
+    menu::open .menu .bar.buttons.more aqua
+    set out [list [winfo exists .menu] [winfo exists .bar.buttons.more] [menu::more 1] [. cget -menu] [entries .menubar.apple] [entries .menubar.file]]
     . configure -menu ""
     destroy .menubar
-    menu::open .menu uikit
-    lappend out [winfo exists .menu] [winfo exists .menubar]
-} -match glob -result {0 .menubar {{{About Lookout Marine}}} {Charts {{Add a folder with charts…} *O} {{Add a file…} *O} - {{Boat data}}} 0 0}
+    menu::open .menu .bar.buttons.more uikit
+    lappend out [winfo exists .menu] [winfo exists .menubar] [menu::more 0] [menu::more 1]
+} -match glob -result {0 0 0 .menubar {{{About Lookout Marine}}} {Charts {{Add a folder with charts…} *O} {{Add a file…} *O} - {{Boat data}}} 0 0 1 1}
+
+# "More" in the bar of a narrow window, and in each window with no menu
+proc rows {} { lmap w [grid slaves .page.view.rows] { $w.name cget -text } }
+
+test window.more-1 {a narrow or a low window has More in the bar and no Menu, and a large one has Menu alone} -constraints !mac -body {
+    screen_on computer
+    set out {}
+    foreach size {1280x800 800x601 799x601 800x480 1024x600 390x844 1280x800} {
+        wm geometry . $size
+        drive::Settle
+        lappend out [winfo ismapped .menu][winfo ismapped .bar.buttons.more]
+    }
+    set out
+} -result {10 10 01 01 01 01 10}
+
+test window.more-2 {the buttons of the bar are for a finger, and no word is cut, also with no menu} -constraints !mac -body {
+    set out {}
+    foreach menu {1 0} {
+        foreach size {320x640 360x640 390x844 432x732 720x400 852x393 800x480 1024x600 799x600 1024x768} {
+            screen_on computer
+            if {!$menu} { destroy .menu }
+            wm geometry . $size
+            drive::Settle
+            foreach b [winfo children .bar.buttons] {
+                if {![winfo ismapped $b]} continue
+                if {[winfo width $b] < [winfo reqwidth $b] || [winfo width $b] < 56 || [winfo height $b] < 56} { lappend out "$size $b" }
+            }
+            foreach w {.bar .bar.buttons} { if {[winfo rootx $w] < 0 || [winfo rootx $w] + [winfo reqwidth $w] > [winfo width .]} { lappend out "$size $w" } }
+        }
+    }
+    set out
+} -result {}
+
+test window.more-3 {More has what is nowhere else, each row is for a finger, and none is marked} -constraints !mac -body {
+    screen_on computer
+    wm geometry . 432x732
+    drive::Settle
+    drive::click More
+    set out [lsort [rows]]
+    foreach w [grid slaves .page.view.rows] { if {[winfo height $w] < 56 || [ztk::class $w.c] ne "to"} { lappend out $w } }
+    lappend out [string match .page.* [focus]]
+    screen_on computer state none
+    wm geometry . 432x732
+    drive::Settle
+    drive::click More
+    lappend out {*}[lsort [rows]]
+} -result {{Full screen} {Go to a place} {Show all of the chart} {Vessels around you} 0 {Full screen} {Go to a place} {Vessels around you}}
+
+test window.more-4 {each row does its work, and the arrow of the vessels goes back} -constraints !mac -body {
+    screen_on computer
+    wm geometry . 432x732
+    drive::Settle
+    set out {}
+    drive::click More
+    drive::click "Go to a place" -role button
+    lappend out [winfo exists .goto] [page::at]
+    goto::close
+    drive::click More
+    drive::click "Show all of the chart" -role button
+    lappend out [moves] [page::at]
+    drive::click More
+    drive::click "Vessels around you" -role button
+    lappend out [page::at]
+    drive::click Back
+    lappend out [page::at]
+    drive::click "Full screen" -role button
+    lappend out [window::isfull] [page::at]
+    page::open More
+    drive::Settle
+    drive::click "Leave full screen" -role button
+    lappend out [window::isfull] [page::at]
+} -result {1 {} {{chart fit}} {} Table More 1 {} 0 {}}
 
 test window.about-1 {About has the version of the engine, and goes to the licenses} -body {
     screen_on phone

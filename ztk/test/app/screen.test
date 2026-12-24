@@ -1270,9 +1270,8 @@ test hud.narrow-3 {no part is under the notch or the bar at the foot of a phone}
 test hud.narrow-4 {a message or an alarm moves no button of a narrow window, and lies on none} -body {
     screen_on phone
     wm geometry . 360x640
-    if {![winfo exists .menu]} { button .menu -text Menu }
     drive::Settle
-    set where {{} { lmap w {.menu .compass} { list [winfo ismapped $w] [winfo rootx $w] [winfo rooty $w] } }}
+    set where {{} { lmap w {.compass} { list [winfo ismapped $w] [winfo rootx $w] [winfo rooty $w] } }}
     set before [apply $where]
     set out [lmap w $before { lindex $w 0 }]
     foreach {part open} {
@@ -1282,21 +1281,20 @@ test hud.narrow-4 {a message or an alarm moves no button of a narrow window, and
     } {
         eval $open
         drive::Settle
-        lappend out [winfo ismapped $part] [expr {[apply $where] eq $before}] [expr {[winfo rooty $part] >= [winfo rooty .menu] + [winfo height .menu]}]
+        lappend out [winfo ismapped $part] [expr {[apply $where] eq $before}] [expr {[winfo rooty $part] >= [winfo rooty .compass] + [winfo height .compass]}]
     }
     set out
-} -result {1 1 1 1 1 1 1 1 1 1 1}
+} -result {1 1 1 1 1 1 1 1 1 1}
 
 test hud.narrow-5 {an alarm in a low window lies on no number, and the buttons come back after it} -body {
     set out {}
     foreach size {667x375 640x360 360x480 360x440} {
         screen_on computer follow on alerts [list [danger 1 alarm] [danger 2 alarm]]
         wm geometry . $size
-        if {![winfo exists .menu]} { button .menu -text Menu }
         lappend out [wrong] [winfo ismapped .alert]
         set ::core::alerts {}
         core::tell Alerts
-        lappend out [wrong] [winfo ismapped .menu] [winfo ismapped .compass]
+        lappend out [wrong] [winfo ismapped .bar.buttons.settings] [winfo ismapped .compass]
     }
     set out
 } -result {{} 1 {} 1 1 {} 1 {} 1 1 {} 1 {} 1 1 {} 1 {} 1 1}
