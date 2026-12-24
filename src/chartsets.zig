@@ -248,7 +248,7 @@ pub const Sets = struct {
             for (off_owned.items) |p| gpa.free(p);
             off_owned.deinit(gpa);
         }
-        for (off) |p| try off_owned.append(gpa, try gpa.dupeZ(u8, p));
+        for (off) |p| try off_owned.append(gpa, try gpa.dupeSentinel(u8, p, 0));
 
         const managed = store.list(group, managed_key);
         var managed_owned = std.ArrayList([:0]u8).empty;
@@ -256,7 +256,7 @@ pub const Sets = struct {
             for (managed_owned.items) |p| gpa.free(p);
             managed_owned.deinit(gpa);
         }
-        for (managed) |p| try managed_owned.append(gpa, try gpa.dupeZ(u8, p));
+        for (managed) |p| try managed_owned.append(gpa, try gpa.dupeSentinel(u8, p, 0));
 
         for (store.list(group, refused_key)) |k| {
             const owned = try gpa.dupe(u8, k);
@@ -472,7 +472,7 @@ pub const Sets = struct {
             self.noteCancel(path);
             return;
         }
-        var note: Note = .{ .set = self.gpa.dupeZ(u8, path) catch return, .after = 0 };
+        var note: Note = .{ .set = self.gpa.dupeSentinel(u8, path, 0) catch return, .after = 0 };
         var norm: [std.fs.max_path_bytes]u8 = undefined;
         for (ins) |p| {
             const owned = self.gpa.dupe(u8, sepNormal(&norm, p)) catch break;
@@ -654,7 +654,7 @@ pub const Sets = struct {
             break;
         }
         if (found) {
-            if (self.gpa.dupeZ(u8, path)) |owned| {
+            if (self.gpa.dupeSentinel(u8, path, 0)) |owned| {
                 self.queue.append(self.gpa, owned) catch self.gpa.free(owned);
             } else |_| {}
             self.resetReads();
@@ -895,11 +895,11 @@ pub const Sets = struct {
         for (self.rows.items) |r| {
             if (std.mem.eql(u8, r.path, path)) return false;
         }
-        const owned = try self.gpa.dupeZ(u8, path);
+        const owned = try self.gpa.dupeSentinel(u8, path, 0);
         errdefer self.gpa.free(owned);
-        const title = try self.gpa.dupeZ(u8, library.baseName(path));
+        const title = try self.gpa.dupeSentinel(u8, library.baseName(path), 0);
         errdefer self.gpa.free(title);
-        const producer = try self.gpa.dupeZ(u8, "");
+        const producer = try self.gpa.dupeSentinel(u8, "", 0);
         try self.rows.append(self.gpa, .{
             .path = owned,
             .title = title,
@@ -908,7 +908,7 @@ pub const Sets = struct {
             .managed = managed,
             .scanned = false,
         });
-        try self.queue.append(self.gpa, try self.gpa.dupeZ(u8, path));
+        try self.queue.append(self.gpa, try self.gpa.dupeSentinel(u8, path, 0));
         self.resetReads();
         return true;
     }
@@ -969,7 +969,7 @@ pub const Sets = struct {
     /// one winning.
     fn openableOf(self: *Sets, c: library.Cell, source: *const library.Scan) !Openable {
         const id = identityOf(c, source);
-        const path = try self.gpa.dupeZ(u8, c.path);
+        const path = try self.gpa.dupeSentinel(u8, c.path, 0);
         errdefer self.gpa.free(path);
         return .{
             .path = path,
@@ -1217,7 +1217,7 @@ pub const Sets = struct {
             // A title that has not changed keeps its pointer, so a list read
             // before a rescan still matches one read after it.
             if (scan.producer) |p| {
-                if (self.gpa.dupeZ(u8, &p)) |owned| {
+                if (self.gpa.dupeSentinel(u8, &p, 0)) |owned| {
                     old.producer = r.producer;
                     r.producer = owned;
                 } else |_| {}
@@ -1225,7 +1225,7 @@ pub const Sets = struct {
             const office = if (scan.producer) |p| library.agency(&p) else null;
             const title = office orelse library.baseName(path);
             if (!std.mem.eql(u8, r.title, title)) {
-                if (self.gpa.dupeZ(u8, title)) |owned| {
+                if (self.gpa.dupeSentinel(u8, title, 0)) |owned| {
                     old.title = r.title;
                     r.title = owned;
                 } else |_| {}
@@ -1770,7 +1770,6 @@ test "a set being read again keeps what the last scan found" {
     try t.expectEqual(@as(c_int, 0), rows[0].scanned);
     try t.expectEqual(@as(usize, 1), rows[0].charts);
 }
-
 
 // ---- composing one cell that two sets hold ------------------------------------
 

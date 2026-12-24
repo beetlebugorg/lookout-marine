@@ -95,7 +95,7 @@ pub const Level = enum(u32) { debug = 0, info = 1, warn = 2, err = 3 };
 /// Log one line. Nothing is added: no prefix, no newline — the host stamps the
 /// plugin id and the level.
 pub fn logMsg(level: Level, msg: []const u8) void {
-    host.log(@intFromEnum(level), msg.ptr, @intCast(msg.len));
+    host.log(@backingInt(level), msg.ptr, @intCast(msg.len));
 }
 
 /// Log a formatted line. Truncated at 512 bytes; a log line is never

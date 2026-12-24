@@ -46,7 +46,7 @@ pub const file_fields = 12;
 pub fn fileRow(out: anytype, f: *const File) void {
     out.str(f.path);
     out.str(f.name);
-    out.print("{d}", .{@intFromEnum(f.kind)});
+    out.print("{d}", .{@backingInt(f.kind)});
     out.print("{d}", .{f.band});
     out.str(f.band_name);
     out.print("{d}", .{f.bytes});

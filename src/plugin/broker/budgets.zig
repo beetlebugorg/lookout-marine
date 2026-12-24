@@ -485,7 +485,7 @@ test "a budget note lands on a status line whatever shape the plugin gave it" {
     _ = p.setStatus("running");
     try t.expectEqualStrings("running [budget: memory]", p.status());
     // A status longer than the buffer is truncated, not overflowed.
-    const long = "x" ** (max_status + 64);
+    const long = &@as([max_status + 64]u8, @splat('x'));
     _ = p.setStatus(long);
     try t.expect(p.status().len <= max_status + max_budget_note);
 }

@@ -43,7 +43,7 @@ pub fn Owned(comptime T: type) type {
 
 /// Copy `s` into the arena, NUL-terminated.
 pub fn str(alloc: std.mem.Allocator, s: []const u8) ![*:0]const u8 {
-    return (try alloc.dupeZ(u8, s)).ptr;
+    return (try alloc.dupeSentinel(u8, s, 0)).ptr;
 }
 
 /// Copy each of `items` into the arena.
@@ -83,8 +83,8 @@ fn copyFields(comptime T: type, dst: *T, src: *const T) void {
                 dst.* = src.*;
                 return;
             }
-            inline for (s.fields) |f| {
-                copyFields(f.type, &@field(dst, f.name), &@field(src, f.name));
+            inline for (s.field_names, s.field_types) |name, F| {
+                copyFields(F, &@field(dst, name), &@field(src, name));
             }
         },
         .array => |a| switch (@typeInfo(a.child)) {

@@ -103,7 +103,7 @@ fn scanReport(alloc: std.mem.Allocator, path: []const u8) !void {
     defer s.deinit();
     const ms = clock.ticksMs() - t0;
 
-    var bands = [_]usize{0} ** 7;
+    var bands: [7]usize = @splat(0);
     var sources: usize = 0;
     for (s.cells) |c| {
         if (c.band <= 6) bands[c.band] += 1;
@@ -283,12 +283,13 @@ pub fn main(init: std.process.Init) !void {
             const key = pair[0..eq];
             const val = pair[eq + 1 ..];
             var hit = false;
-            inline for (@typeInfo(@TypeOf(m)).@"struct".fields) |f| {
-                if (std.mem.eql(u8, f.name, key)) {
-                    switch (@typeInfo(f.type)) {
-                        .bool => @field(m, f.name) = val.len > 0 and (val[0] == '1' or val[0] == 't'),
-                        .int => @field(m, f.name) = std.fmt.parseInt(f.type, val, 10) catch @field(m, f.name),
-                        .float => @field(m, f.name) = std.fmt.parseFloat(f.type, val) catch @field(m, f.name),
+            const info = @typeInfo(@TypeOf(m)).@"struct";
+            inline for (info.field_names, info.field_types) |name, F| {
+                if (std.mem.eql(u8, name, key)) {
+                    switch (@typeInfo(F)) {
+                        .bool => @field(m, name) = val.len > 0 and (val[0] == '1' or val[0] == 't'),
+                        .int => @field(m, name) = std.fmt.parseInt(F, val, 10) catch @field(m, name),
+                        .float => @field(m, name) = std.fmt.parseFloat(F, val) catch @field(m, name),
                         else => {},
                     }
                     hit = true;

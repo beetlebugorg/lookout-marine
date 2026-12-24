@@ -83,7 +83,7 @@ export fn lookout_fmt_bytes(bytes: u64, out: ?[*]u8, cap: usize) usize {
 /// About how long a time is. See lookout-shell.h.
 export fn lookout_fmt_duration(seconds: f64, style: c_int, out: ?[*]u8, cap: usize) usize {
     var buf: [format.duration_max]u8 = undefined;
-    const s: format.DurationStyle = if (style == @intFromEnum(format.DurationStyle.about)) .about else .left;
+    const s: format.DurationStyle = if (style == @backingInt(format.DurationStyle.about)) .about else .left;
     return copyOut(out, cap, format.fmtDuration(&buf, seconds, s));
 }
 

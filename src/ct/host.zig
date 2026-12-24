@@ -803,7 +803,7 @@ pub const Host = struct {
     fn renderSymbolRun(self: *Host, name: []const u8) usize {
         const have = if (self.sprite) |*s| s.count() else 0;
         var buf: [256]u8 = undefined;
-        const run = std.fmt.bufPrintZ(&buf, "{s}", .{name}) catch return have;
+        const run = std.fmt.bufPrintSentinel(&buf, "{s}", .{name}, 0) catch return have;
         var rgba: [*c]u8 = null;
         var w: u32 = 0;
         var h: u32 = 0;

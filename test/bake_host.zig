@@ -56,16 +56,16 @@ fn bake(
     const outs = try a.alloc([:0]u8, items.len);
     const io = std.Io.Threaded.global_single_threaded.io();
     for (items, ins, outs) |item, *i, *o| {
-        i.* = try a.dupeZ(u8, item.path);
+        i.* = try a.dupeSentinel(u8, item.path, 0);
         const p = try rules.outputPath(a, out_dir, source, item);
-        o.* = try a.dupeZ(u8, p);
+        o.* = try a.dupeSentinel(u8, p, 0);
         std.Io.Dir.cwd().createDirPath(io, std.fs.path.dirname(p).?) catch {};
         if (outs_seen) |s| try s.append(a, o.*);
     }
 
     const job = bakejob.Job.start(
         a,
-        try a.dupeZ(u8, source),
+        try a.dupeSentinel(u8, source, 0),
         ins,
         outs,
         items.len,
@@ -229,7 +229,8 @@ test "a NOAA download of the carried cells is prepared into charts" {
     try xml.appendSlice(aa, "<ENC_Product_Catalog><date_valid>20250903</date_valid>");
     for (cells) |c| {
         const stem = c.name[0 .. c.name.len - 4];
-        try xml.appendSlice(aa, try std.fmt.allocPrint(aa,
+        try xml.appendSlice(aa, try std.fmt.allocPrint(
+            aa,
             "<cell><name>{s}</name><lname>Cell</lname><cscale>20000</cscale>" ++
                 "<edtn>1</edtn><updn>0</updn>" ++
                 "<zipfile_location>https://charts.noaa.gov/ENCs/{s}.zip</zipfile_location>" ++
@@ -272,13 +273,13 @@ test "a NOAA download of the carried cells is prepared into charts" {
 
     var st = h.poll();
     var waited: usize = 0;
-    while (st.outcome == @intFromEnum(lk.noaajob.Outcome.running) and waited < 1800) : (waited += 1) {
+    while (st.outcome == @backingInt(lk.noaajob.Outcome.running) and waited < 1800) : (waited += 1) {
         h.adopt();
         st = h.poll();
         sleepMs(50);
     }
 
-    try t.expectEqual(@as(u8, @intFromEnum(lk.noaajob.Outcome.finished)), st.outcome);
+    try t.expectEqual(@as(u8, @backingInt(lk.noaajob.Outcome.finished)), st.outcome);
     try t.expectEqual(@as(u32, cells.len), st.to_prepare);
     try t.expectEqual(@as(u32, cells.len), st.prepared);
     // One cell in each of bands 3, 4 and 5.

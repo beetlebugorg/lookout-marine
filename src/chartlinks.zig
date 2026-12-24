@@ -415,7 +415,7 @@ pub const Links = struct {
     /// the request id, or 0 when there is nobody to ask.
     fn issue(self: *Links, url: []const u8, allow_file: bool, kind: Kind) u64 {
         const get = self.get orelse return 0;
-        const z = self.alloc.dupeZ(u8, url) catch return 0;
+        const z = self.alloc.dupeSentinel(u8, url, 0) catch return 0;
         defer self.alloc.free(z);
         const id = self.next_req;
         self.next_req += 1;

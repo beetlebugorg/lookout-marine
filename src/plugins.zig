@@ -180,10 +180,10 @@ pub fn itemValue(it: *const Item, key: []const u8) ?*const Value {
 const t = std.testing;
 
 test "the enum values are the ones the header states" {
-    try t.expectEqual(@as(c_int, 0), @intFromEnum(Section.display));
-    try t.expectEqual(@as(c_int, 7), @intFromEnum(Section.advanced));
-    try t.expectEqual(@as(c_int, 3), @intFromEnum(Kind.list));
-    try t.expectEqual(@as(c_int, 2), @intFromEnum(Origin.developer));
+    try t.expectEqual(@as(c_int, 0), @backingInt(Section.display));
+    try t.expectEqual(@as(c_int, 7), @backingInt(Section.advanced));
+    try t.expectEqual(@as(c_int, 3), @backingInt(Kind.list));
+    try t.expectEqual(@as(c_int, 2), @backingInt(Origin.developer));
 }
 
 test "a public struct is the first field of its record" {
@@ -313,11 +313,11 @@ pub const Cell = extern struct {
 pub const Rows = owned.Owned(Row);
 
 test "the table enum values are the ones the header states" {
-    try t.expectEqual(@as(c_int, 0), @intFromEnum(ColumnType.distance));
-    try t.expectEqual(@as(c_int, 6), @intFromEnum(ColumnType.flag));
-    try t.expectEqual(@as(c_int, 2), @intFromEnum(Severity.alarm));
-    try t.expectEqual(@as(c_int, 0), @intFromEnum(CellKind.absent));
-    try t.expectEqual(@as(c_int, 2), @intFromEnum(CellKind.text));
+    try t.expectEqual(@as(c_int, 0), @backingInt(ColumnType.distance));
+    try t.expectEqual(@as(c_int, 6), @backingInt(ColumnType.flag));
+    try t.expectEqual(@as(c_int, 2), @backingInt(Severity.alarm));
+    try t.expectEqual(@as(c_int, 0), @backingInt(CellKind.absent));
+    try t.expectEqual(@as(c_int, 2), @backingInt(CellKind.text));
     try t.expectEqual(@as(usize, 0), @offsetOf(TableRec, "table"));
     try t.expectEqual(@as(usize, 0), @offsetOf(RowRec, "row"));
     try t.expectEqual(@as(usize, 0), @offsetOf(AlertRec, "alert"));

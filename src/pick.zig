@@ -121,7 +121,7 @@ fn kind(cls: []const u8) u32 {
 pub fn rank(f: Feature) u32 {
     if (isEmpty(f.s57)) return 10_000; // nothing to read: never the answer
     if (isMeta(f.cls)) return 900; // a note, but not what was aimed at
-    return @intFromEnum(primitive(f.cls)) * 100 + kind(f.cls);
+    return @backingInt(primitive(f.cls)) * 100 + kind(f.cls);
 }
 
 /// Sort in place, keeping the engine's order between equals.
@@ -777,8 +777,7 @@ test "a page parses into the structs the shell reads" {
     try std.testing.expectEqualStrings("Fl G 4s", std.mem.span(rec.report.title));
     try std.testing.expectEqualStrings("Light", std.mem.span(rec.report.subtitle));
     try std.testing.expectEqualStrings("Light", std.mem.span(rec.report.chip));
-    try std.testing.expectEqualStrings("US5MD1MC  ·  US,US,graph,Chart 12283",
-        std.mem.span(rec.report.footnote));
+    try std.testing.expectEqualStrings("US5MD1MC  ·  US,US,graph,Chart 12283", std.mem.span(rec.report.footnote));
     try std.testing.expectEqual(Empty.reads, rec.report.empty);
 
     try std.testing.expectEqual(@as(usize, 1), rec.notes_len);
@@ -840,9 +839,7 @@ test "a page that does not parse leaves the class and the cell on screen" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
-    const rec = try record(a, a,
-        .{ .cls = "OBSTRN", .chart = "US5MD1MC", .s57 = "" },
-        "{\"CATOBS\":\"6\"}", "not json at all");
+    const rec = try record(a, a, .{ .cls = "OBSTRN", .chart = "US5MD1MC", .s57 = "" }, "{\"CATOBS\":\"6\"}", "not json at all");
 
     try std.testing.expectEqualStrings("OBSTRN", std.mem.span(rec.report.title));
     try std.testing.expectEqualStrings("OBSTRN", std.mem.span(rec.report.chip));

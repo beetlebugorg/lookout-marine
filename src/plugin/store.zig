@@ -577,7 +577,7 @@ test "a value parses as number, position or null" {
     try t.expectError(error.UnsupportedValue, parseValue(a, "\"TANGERINE OTTER\""));
     try t.expectError(error.UnsupportedValue, parseValue(a, "{\"lat\":1}"));
     try t.expectError(error.InvalidValueJson, parseValue(a, "{lat:1}"));
-    try t.expectError(error.ValueTooLarge, parseValue(a, "0" ** (max_value_json + 1)));
+    try t.expectError(error.ValueTooLarge, parseValue(a, &@as([max_value_json + 1]u8, @splat('0'))));
 }
 
 test "a value writes back the JSON the payload carries" {
@@ -830,7 +830,7 @@ test "unsubscribing stops the changes" {
 test "a path past the caps is refused; known paths keep working" {
     var s = try Store.init(t.allocator);
     defer s.deinit();
-    const long = "x" ** (max_path + 1);
+    const long = &@as([max_path + 1]u8, @splat('x'));
     try t.expectError(error.PathTooLong, s.set(long, "1", 0, 1));
     try t.expectError(error.PathTooLong, s.set("", "1", 0, 1));
     try s.set("navigation.position", pos_a, 0, 1);

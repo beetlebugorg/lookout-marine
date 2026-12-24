@@ -164,9 +164,9 @@ test "with plugins up the loop slows down instead of stopping" {
 }
 
 test "the verdict values are the ones the header states" {
-    try t.expectEqual(@as(c_int, 0), @intFromEnum(Verdict.render));
-    try t.expectEqual(@as(c_int, 1), @intFromEnum(Verdict.wait));
-    try t.expectEqual(@as(c_int, 2), @intFromEnum(Verdict.idle));
+    try t.expectEqual(@as(c_int, 0), @backingInt(Verdict.render));
+    try t.expectEqual(@as(c_int, 1), @backingInt(Verdict.wait));
+    try t.expectEqual(@as(c_int, 2), @backingInt(Verdict.idle));
 }
 
 test "a pending picture keeps the loop ticking, and with none the step is unchanged" {

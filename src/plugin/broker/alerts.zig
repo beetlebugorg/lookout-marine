@@ -57,7 +57,7 @@ pub const Severity = enum {
     }
 
     pub fn louderThan(self: Severity, other: Severity) bool {
-        return @intFromEnum(self) > @intFromEnum(other);
+        return @backingInt(self) > @backingInt(other);
     }
 };
 

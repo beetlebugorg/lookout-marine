@@ -8,10 +8,15 @@ const std = @import("std");
 // Xcode targets consume everything from zig-out*/ with no tile57 checkout,
 // TILE57_DIR, or manual pre-build.
 
+/// The path of a file or directory below the build root.
+fn pathFromRoot(b: *std.Build, rel: []const u8) []const u8 {
+    return b.root.joinString(b.allocator, rel) catch @panic("OOM");
+}
+
 /// True when a sibling checkout of `name` exists next to this repo.
 fn haveLocalDep(b: *std.Build, comptime name: []const u8) bool {
-    const probe = b.pathFromRoot("../" ++ name ++ "/build.zig");
-    std.Io.Dir.accessAbsolute(b.graph.io, probe, .{}) catch return false;
+    const probe = pathFromRoot(b, "../" ++ name ++ "/build.zig");
+    std.Io.Dir.cwd().access(b.graph.io, probe, .{}) catch return false;
     return true;
 }
 
@@ -60,7 +65,7 @@ fn wamrDist(target: std.Build.ResolvedTarget) ?WamrDist {
 }
 
 fn haveFile(b: *std.Build, rel: []const u8) bool {
-    std.Io.Dir.accessAbsolute(b.graph.io, b.pathFromRoot(rel), .{}) catch return false;
+    std.Io.Dir.cwd().access(b.graph.io, pathFromRoot(b, rel), .{}) catch return false;
     return true;
 }
 
@@ -69,7 +74,7 @@ fn haveFile(b: *std.Build, rel: []const u8) bool {
 /// `<id>.manifest.json`). Falls back to the directory name, which keeps a
 /// plugin buildable while its manifest is being written.
 fn manifestId(b: *std.Build, dir_name: []const u8) []const u8 {
-    const path = b.pathFromRoot(b.fmt("plugins/{s}/manifest.json", .{dir_name}));
+    const path = pathFromRoot(b, b.fmt("plugins/{s}/manifest.json", .{dir_name}));
     const text = std.Io.Dir.cwd().readFileAlloc(b.graph.io, path, b.allocator, .limited(64 * 1024)) catch
         return dir_name;
     const parsed = std.json.parseFromSlice(std.json.Value, b.allocator, text, .{}) catch
@@ -109,7 +114,7 @@ fn carriesTests(text: []const u8) bool {
 fn checkTestCoverage(b: *std.Build, step: *std.Build.Step, roots: []const []const u8, reached: []const []const u8) void {
     const io = b.graph.io;
     for ([_][]const u8{ "src", "plugins", "test", "tools" }) |tree| {
-        var dir = std.Io.Dir.cwd().openDir(io, b.pathFromRoot(tree), .{ .iterate = true }) catch continue;
+        var dir = std.Io.Dir.cwd().openDir(io, pathFromRoot(b, tree), .{ .iterate = true }) catch continue;
         defer dir.close(io);
         var walker = dir.walk(b.allocator) catch continue;
         defer walker.deinit();
@@ -121,7 +126,7 @@ fn checkTestCoverage(b: *std.Build, step: *std.Build.Step, roots: []const []cons
             // of them is reported as uncollected and the test step never runs.
             const rel = b.fmt("{s}/{s}", .{ tree, entry.path });
             std.mem.replaceScalar(u8, rel, '\\', '/');
-            const text = std.Io.Dir.cwd().readFileAlloc(io, b.pathFromRoot(rel), b.allocator, .limited(4 * 1024 * 1024)) catch continue;
+            const text = std.Io.Dir.cwd().readFileAlloc(io, pathFromRoot(b, rel), b.allocator, .limited(4 * 1024 * 1024)) catch continue;
             if (!carriesTests(text)) continue;
             var declared = false;
             for (roots) |p| declared = declared or std.mem.eql(u8, p, rel);
@@ -182,13 +187,51 @@ fn androidLibcFile(b: *std.Build, ndk: []const u8, triple: []const u8, api: u32)
     return b.addWriteFiles().add(b.fmt("android-libc-{s}.txt", .{triple}), content);
 }
 
+/// A Zig module of C declarations: translate-c of a header that holds `text`,
+/// with `includes` on its search path.
+fn cModule(
+    b: *std.Build,
+    target: std.Build.ResolvedTarget,
+    name: []const u8,
+    text: []const u8,
+    includes: []const std.Build.LazyPath,
+    ndk: ?[]const u8,
+    sysroot: ?[]const u8,
+) *std.Build.Module {
+    const tc = b.addTranslateC(.{
+        .root_source_file = b.addWriteFiles().add(b.fmt("{s}.h", .{name}), text),
+        .target = target,
+        .optimize = .fast,
+        .link_libc = ndk == null,
+    });
+    for (includes) |dir| tc.addIncludePath(dir);
+    if (ndk) |root| {
+        // translate-c takes no libc file, so the paths of the NDK go in by
+        // hand. bionic's `_Nonnull` on array params does not parse, and the
+        // keywords are hints only, so they are empty here.
+        const inc = b.fmt("{s}/usr/include", .{ndkSysroot(b, root)});
+        tc.addSystemIncludePath(.{ .cwd_relative = b.fmt("{s}/{s}", .{ inc, androidTriple(target).? }) });
+        tc.addSystemIncludePath(.{ .cwd_relative = inc });
+        tc.defineCMacro("_Nonnull", "");
+        tc.defineCMacro("_Nullable", "");
+        tc.defineCMacro("_Null_unspecified", "");
+    }
+    if (sysroot) |root| tc.addSystemIncludePath(.{ .cwd_relative = b.pathJoin(&.{ root, "usr/include" }) });
+    return tc.createModule();
+}
+
 pub fn build(b: *std.Build) void {
+    // This script looks at files that zig does not know about: the sibling
+    // checkouts, the WAMR archive, the plugin manifests, and each file that
+    // carries tests. So zig must run it each time and not keep its result.
+    b.graph.poisonCache();
+
     const target = b.standardTargetOptions(.{});
     // Non-debug by default: the app chases 60 fps and a Debug core visibly
-    // drops frames (and bakes/tessellates far slower). `-Doptimize=Debug` for
+    // drops frames (and bakes/tessellates far slower). `-Doptimize=debug` for
     // development. (Same rationale + mechanism as tile57's build.zig — NOT
     // standardOptimizeOption, which would keep the no-flag default at Debug.)
-    const optimize = b.option(std.builtin.OptimizeMode, "optimize", "Prioritize performance, safety, or binary size") orelse .ReleaseFast;
+    const optimize = b.option(std.builtin.Optimize, "optimize", "Prioritize performance, safety, or binary size") orelse .fast;
 
     // charttable draws the chart. It owns the style, the tile sources, the
     // tessellators and the GPU; src/ct/ drives it and the host keeps only what
@@ -242,7 +285,13 @@ pub fn build(b: *std.Build) void {
         null;
     const is_android = androidTriple(target) != null;
 
-    const dep_args = .{ .target = target, .optimize = optimize, .@"android-ndk" = android_ndk, .@"android-api" = android_api };
+    // The SDK root of an Xcode cross build. This script cannot read the
+    // `--sysroot` flag of `zig build`, so the path comes in as an option too.
+    // Pass both: `--sysroot` goes to each compile, and `-Dsysroot` gives this
+    // script and the two engines the header and framework paths.
+    const sysroot_opt = b.option([]const u8, "sysroot", "SDK root for an Xcode cross build, beside --sysroot");
+
+    const dep_args = .{ .target = target, .optimize = optimize, .@"android-ndk" = android_ndk, .@"android-api" = android_api, .sysroot = sysroot_opt };
     const tile57_dep = (if (haveLocalDep(b, "tile57"))
         b.lazyDependency("tile57_local", dep_args)
     else
@@ -283,6 +332,7 @@ pub fn build(b: *std.Build) void {
         .optimize = optimize,
         .webp = use_webp,
         .libpng = use_libpng,
+        .sysroot = sysroot_opt,
     };
     const charttable_dep = (if (haveLocalDep(b, "charttable"))
         b.lazyDependency("charttable_local", charttable_args)
@@ -311,14 +361,14 @@ pub fn build(b: *std.Build) void {
     // and a host tool built under a phone's SDK has no libc to link against.
     const basemap_step = b.step("basemap", "Bake vendor/gshhg/coastline.geojson.gz into basemap.pmtiles");
     if (if (haveLocalDep(b, "tile57"))
-        b.lazyDependency("tile57_local", .{ .target = b.graph.host, .optimize = .ReleaseFast })
+        b.lazyDependency("tile57_local", .{ .target = b.graph.host, .optimize = .fast })
     else
-        b.lazyDependency("tile57", .{ .target = b.graph.host, .optimize = .ReleaseFast })) |host_t57|
+        b.lazyDependency("tile57", .{ .target = b.graph.host, .optimize = .fast })) |host_t57|
     {
         const bake_mod = b.createModule(.{
             .root_source_file = b.path("tools/basemap.zig"),
             .target = b.graph.host,
-            .optimize = .ReleaseFast,
+            .optimize = .fast,
             .link_libc = true,
         });
         bake_mod.addImport("tiles", host_t57.module("tiles"));
@@ -328,12 +378,33 @@ pub fn build(b: *std.Build) void {
         basemap_step.dependOn(&bake.step);
     }
 
+    // The C declarations of the core, as Zig modules (see cModule).
+    const c_ndk: ?[]const u8 = if (is_android) android_ndk else null;
+    const engine_c = cModule(b, target, "engine_c",
+        \\#include "tile57.h"
+        \\#define STBI_NO_STDIO 1
+        \\#include "stb_image.h"
+        \\
+    , &.{ tile57_inc, b.path("vendor/stb") }, c_ndk, sysroot_opt);
+    const wamr_c: ?*std.Build.Module = if (plugins)
+        cModule(b, target, "wamr_c", "#include \"wasm_export.h\"\n", &.{b.path(b.fmt("{s}/include", .{wamr_dir}))}, c_ndk, sysroot_opt)
+    else
+        null;
+    const jni_c: ?*std.Build.Module = if (is_android)
+        cModule(b, target, "jni_c", "#include <jni.h>\n#include <android/native_window_jni.h>\n", &.{}, c_ndk, sysroot_opt)
+    else
+        null;
+
     const Cfg = struct {
         b: *std.Build,
+        engine_c: *std.Build.Module,
+        wamr_c: ?*std.Build.Module,
+        jni_c: ?*std.Build.Module,
         tile57_inc: std.Build.LazyPath,
         tile57_lib: std.Build.LazyPath,
         charttable_mod: *std.Build.Module,
         android: bool,
+        sysroot: ?[]const u8,
         build_opts_mod: *std.Build.Module,
         plugins: bool,
         /// The vendor/wamr-dist* directory for this target (see wamrDist).
@@ -349,6 +420,9 @@ pub fn build(b: *std.Build) void {
             const bb = self.b;
             mod.addImport("build_options", self.build_opts_mod); // the plugin-host switch
             mod.addImport("charttable", self.charttable_mod);
+            mod.addImport("engine_c", self.engine_c);
+            if (self.wamr_c) |m| mod.addImport("wamr_c", m);
+            if (self.jni_c) |m| mod.addImport("jni_c", m);
             // The world coastline src/basemap.zig embeds. An anonymous import
             // rather than a path: @embedFile cannot reach outside the module's
             // own directory, and the archive sits in vendor/ beside the source
@@ -363,19 +437,19 @@ pub fn build(b: *std.Build) void {
                 .root_source_file = bb.path("vendor/licenses/licenses.json"),
             });
             if (self.android) {
-                // Neutralise bionic's nullability keywords for OUR parse: clang's
-                // translate-c (@cImport of stb_image.h -> stdlib.h) rejects
-                // `_Nonnull` on array params ("cannot be applied to non-pointer
-                // type 'unsigned short [3]'"). Defining them empty drops the hints
-                // — harmless (annotations only) and applies to C-compile + cImport.
+                // Neutralise bionic's nullability keywords for OUR compile of
+                // stb_image.c: `_Nonnull` on array params is an error ("cannot be
+                // applied to non-pointer type 'unsigned short [3]'"). Defining them
+                // empty drops the hints, which are annotations only. cModule does
+                // the same for the parse of the headers.
                 mod.addCMacro("_Nonnull", "");
                 mod.addCMacro("_Nullable", "");
                 mod.addCMacro("_Null_unspecified", "");
             }
             // Non-macOS Apple targets (-Dtarget=aarch64-ios[-simulator]) need
             // that SDK's libc AND framework headers (Metal/QuartzCore for the
-            // shim): pass --sysroot; Zig only bundles macOS's.
-            if (bb.sysroot) |sysroot| {
+            // shim): pass -Dsysroot; Zig only bundles macOS's.
+            if (self.sysroot) |sysroot| {
                 mod.addSystemIncludePath(.{ .cwd_relative = bb.pathJoin(&.{ sysroot, "usr/include" }) });
                 mod.addSystemFrameworkPath(.{ .cwd_relative = bb.pathJoin(&.{ sysroot, "System/Library/Frameworks" }) });
             }
@@ -394,17 +468,16 @@ pub fn build(b: *std.Build) void {
             if (link_archives) mod.addObjectFile(self.tile57_lib);
             if (link_archives and self.vk_loader) mod.linkSystemLibrary("vulkan", .{});
             if (self.plugins) {
-                // WAMR: wasm_export.h for the @cImport in src/plugin/wasm.zig,
-                // libvmlib.a for the interpreter itself. Both come from this
+                // WAMR: the wamr_c module above holds wasm_export.h, and
+                // libvmlib.a is the interpreter itself. Both come from this
                 // target's vendor/wamr-dist* dir, which scripts/build-wamr.sh
                 // fills. The headers are the same on every target; the archive
                 // is not.
-                mod.addIncludePath(bb.path(bb.fmt("{s}/include", .{self.wamr_dir})));
                 if (link_archives) mod.addObjectFile(bb.path(bb.fmt("{s}/lib/libvmlib.a", .{self.wamr_dir})));
             }
         }
     };
-    const cfg = Cfg{ .b = b, .tile57_inc = tile57_inc, .tile57_lib = tile57_lib, .charttable_mod = charttable_mod, .android = is_android, .build_opts_mod = build_opts_mod, .plugins = plugins, .wamr_dir = wamr_dir, .vk_loader = is_android or is_linux };
+    const cfg = Cfg{ .b = b, .engine_c = engine_c, .wamr_c = wamr_c, .jni_c = jni_c, .tile57_inc = tile57_inc, .tile57_lib = tile57_lib, .charttable_mod = charttable_mod, .android = is_android, .sysroot = sysroot_opt, .build_opts_mod = build_opts_mod, .plugins = plugins, .wamr_dir = wamr_dir, .vk_loader = is_android or is_linux };
 
     // A read's arena and its publishing helpers. Both the plugin shapes and
     // src/pick.zig hang off it, and a file belongs to one module, so it is a
@@ -492,7 +565,7 @@ pub fn build(b: *std.Build) void {
 
     const run = b.addRunArtifact(exe);
     run.step.dependOn(b.getInstallStep());
-    if (b.args) |a| run.addArgs(a);
+    run.addPassthruArgs();
     b.step("run", "Run the lookout demo").dependOn(&run.step);
 
     // ---- the plugin replay harness ----
@@ -682,14 +755,14 @@ pub fn build(b: *std.Build) void {
     const lk_mod = b.createModule(.{
         .root_source_file = b.path("plugins/common/lk.zig"),
         .target = wasm_target,
-        .optimize = .ReleaseSmall,
+        .optimize = .small,
     });
     // lk v2: the simple surface. It roots its own copy of lk.zig as the raw
     // shim below it, so a plugin imports one or the other and never both.
     const lk2_mod = b.createModule(.{
         .root_source_file = b.path("plugins/common/lk2.zig"),
         .target = wasm_target,
-        .optimize = .ReleaseSmall,
+        .optimize = .small,
     });
     const plugins_step = b.step("plugins", "Build the wasm plugin modules into zig-out/plugins (and the shipped set into zig-out/plugins-bundled)");
     // The shipped set: the plugins the app carries inside itself, which are
@@ -721,7 +794,7 @@ pub fn build(b: *std.Build) void {
         const mod = b.createModule(.{
             .root_source_file = b.path(main_rel),
             .target = wasm_target,
-            .optimize = .ReleaseSmall,
+            .optimize = .small,
         });
         mod.addImport("lk", lk_mod);
         mod.addImport("lk2", lk2_mod);
@@ -800,7 +873,7 @@ pub fn build(b: *std.Build) void {
         const smoke_plugin_mod = b.createModule(.{
             .root_source_file = b.path("test/smoke_plugin.zig"),
             .target = wasm_target,
-            .optimize = .ReleaseSmall,
+            .optimize = .small,
         });
         const smoke_plugin = b.addExecutable(.{ .name = "smoke_plugin", .root_module = smoke_plugin_mod });
         smoke_plugin.entry = .disabled;
@@ -814,7 +887,7 @@ pub fn build(b: *std.Build) void {
             .optimize = optimize,
             .link_libc = true,
         });
-        wasm_mod.addIncludePath(b.path(b.fmt("{s}/include", .{wamr_dir})));
+        wasm_mod.addImport("wamr_c", wamr_c.?);
         wasm_mod.addObjectFile(b.path(b.fmt("{s}/lib/libvmlib.a", .{wamr_dir})));
 
         const smoke_mod = b.createModule(.{
@@ -842,7 +915,7 @@ pub fn build(b: *std.Build) void {
         });
         host_mod.addImport("plugins", plugins_mod);
         host_mod.addImport("owned", owned_mod);
-        host_mod.addIncludePath(b.path(b.fmt("{s}/include", .{wamr_dir})));
+        host_mod.addImport("wamr_c", wamr_c.?);
         host_mod.addObjectFile(b.path(b.fmt("{s}/lib/libvmlib.a", .{wamr_dir})));
         test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = host_mod })).step);
 
@@ -982,7 +1055,7 @@ pub fn build(b: *std.Build) void {
             const spin_mod = b.createModule(.{
                 .root_source_file = b.path("test/spin_plugin.zig"),
                 .target = wasm_target,
-                .optimize = .ReleaseSmall,
+                .optimize = .small,
             });
             spin_mod.addImport("lk", lk_mod);
             const spin_plugin = b.addExecutable(.{ .name = "spin_plugin", .root_module = spin_mod });
@@ -1013,7 +1086,7 @@ pub fn build(b: *std.Build) void {
             const trap_mod = b.createModule(.{
                 .root_source_file = b.path("test/trap_plugin.zig"),
                 .target = wasm_target,
-                .optimize = .ReleaseSmall,
+                .optimize = .small,
             });
             trap_mod.addImport("lk", lk_mod);
             const trap_plugin = b.addExecutable(.{ .name = "trap_plugin", .root_module = trap_mod });
