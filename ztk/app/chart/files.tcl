@@ -139,6 +139,7 @@ proc chart::State {} {
         opening Tell
         failed {
             set fitting 0
+            hud::status chart ""
             screen::note "This chart did not open. $reason" 1
         }
         open {
@@ -181,7 +182,7 @@ proc chart::Warning {} {
     return "This chart is withdrawn by its producer.\nDo not use it to navigate."
 }
 
-# What the app does now. Before the first chart is open it is a message. After
+# What the app does now. Before the first chart is open the line at the top says it. After
 # that, the thin line at the bar shows that the chart is not whole yet.
 proc chart::Tell {} {
     variable seen
@@ -190,12 +191,13 @@ proc chart::Tell {} {
     variable loose
     if {$state eq "open" && ![ready::finding] && ($loose ne "" || [::lookout::library charts] ne "")} { set seen 1 }
     hud::working chart [expr {$state eq "opening" || [::lookout::chart building] ? -1 : ""}]
-    screen::note [Step]
+    hud::status chart [Step]
+    screen::note ""
 }
 
 proc chart::Step {} {
     lassign [::lookout::chart state] state what
-    if {$state eq "opening" && $what eq "symbols"} { return "Preparing the symbols, only at the first start…" }
+    if {$state eq "opening" && $what eq "symbols"} { return "Preparing the symbols…" }
     if {[ready::finding]} { return "Finding your charts…" }
     variable seen
     if {$state eq "opening" && !$seen} { return "Opening the chart…" }
