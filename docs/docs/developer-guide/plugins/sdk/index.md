@@ -3,9 +3,6 @@ id: index
 title: The plugin SDK
 ---
 
-import Tabs from '@theme/Tabs';
-import TabItem from '@theme/TabItem';
-
 # The plugin SDK
 
 Your plugin declares what it reads. It draws on the chart, publishes values
@@ -39,8 +36,7 @@ instrument and publish what it hears, another can read the store and draw,
 and one plugin can do both.
 
 The Zig SDK, `plugins/common/lk2.zig`, defines the API. When these pages and
-its doc comments disagree, the code is correct. The Go and Rust SDKs
-implement the same API with the same names, in each language's own style.
+its doc comments disagree, the code is correct.
 
 ## What a plugin declares
 
@@ -67,9 +63,6 @@ typo like `Setting` is not an error, it is a plugin with no settings.
 
 ### Registering the plugin
 
-<Tabs groupId="plugin-language">
-<TabItem value="zig" label="Zig" default>
-
 ```zig
 const lk = @import("lk2");
 
@@ -77,43 +70,6 @@ comptime {
     lk.plugin(@This());
 }
 ```
-
-</TabItem>
-<TabItem value="go" label="Go">
-
-```go
-package main
-
-import lk "github.com/beetlebugorg/lookout-marine/sdk/go/lookout"
-
-type windline struct{}
-
-// Registration happens here because a reactor module never runs main.
-func init() { lk.Register(&windline{}) }
-
-func main() {}
-```
-
-</TabItem>
-<TabItem value="rust" label="Rust">
-
-```rust
-use lookout as lk;
-
-#[derive(Default)]
-struct Windline;
-
-lk::plugin!(Windline);
-
-impl lk::Plugin for Windline {}
-```
-
-</TabItem>
-</Tabs>
-
-In Go, register from `init` or from a package-level variable. `main` never
-runs, and package `main` still needs an empty one to compile. In Rust the
-instance is built with `Default` on the first call into the module.
 
 ### Starting and stopping
 
@@ -124,9 +80,6 @@ the last word before the plugin stops. After it returns, Lookout drops every
 overlay object the plugin drew, so there is nothing to clean up on the chart.
 
 ## A complete plugin
-
-<Tabs groupId="plugin-language">
-<TabItem value="zig" label="Zig" default>
 
 ```zig
 const lk = @import("lk2");
@@ -149,125 +102,19 @@ pub fn draw(c: *lk.Chart) void {
 }
 ```
 
-</TabItem>
-<TabItem value="go" label="Go">
-
-```go
-package main
-
-import lk "github.com/beetlebugorg/lookout-marine/sdk/go/lookout"
-
-var (
-	boat = lk.SubscribePosition("navigation.position")
-	twd  = lk.SubscribeNumber("environment.wind.directionTrue", lk.InputOpts{Label: "wind"})
-)
-
-type windline struct{}
-
-func init() { lk.Register(&windline{}) }
-
-func main() {}
-
-func (p *windline) Draw(c *lk.Chart) {
-	from := boat.Get()
-	// The wind direction is where the wind blows FROM, so downwind is the
-	// reciprocal.
-	to := from.Destination(twd.Get()+180, lk.NM(1))
-	c.Line("windline", []lk.Point{from, to}, lk.Line{Color: lk.ColorWarning, Dash: true})
-}
-```
-
-</TabItem>
-<TabItem value="rust" label="Rust">
-
-```rust
-use lookout as lk;
-
-struct Windline {
-    boat: lk::Position,
-    twd: lk::Number,
-}
-
-impl Default for Windline {
-    fn default() -> Self {
-        Windline {
-            boat: lk::subscribe_position("navigation.position"),
-            twd: lk::subscribe_number("environment.wind.directionTrue").label("wind"),
-        }
-    }
-}
-
-lk::plugin!(Windline);
-
-impl lk::Plugin for Windline {
-    fn inputs(&mut self) -> Vec<&mut dyn lk::AnyInput> {
-        vec![&mut self.boat, &mut self.twd]
-    }
-
-    fn draw(&mut self, c: &mut lk::Chart<'_>) {
-        let from = self.boat.get();
-        // The wind direction is where the wind blows FROM, so downwind is the
-        // reciprocal.
-        let to = from.destination(self.twd.get() + 180.0, lk::nm(1.0));
-        c.line(
-            "windline",
-            &[from, to],
-            lk::Line::new(lk::Color::Warning).dashed(),
-        );
-    }
-}
-```
-
-</TabItem>
-</Tabs>
-
 That is a complete plugin. The plugin subscribes to both paths. Lookout
 records and ages what arrives, calls your `draw` function once a second (the
 default; see [Drawing on the chart](drawing.md)), and sends the difference
 between this scene and the last. When either value passes its 5 s window the line comes
 off the chart and the status reads `no position, no wind`.
 
-The windline example is available in each language: `plugins/windline/`,
-`sdk/go/examples/windline/` and `sdk/rust/examples/windline/`.
+This example is in the tree as `plugins/windline/`.
 
-## The names in Zig, Go and Rust
+## Limits
 
-| What it does | Zig | Go | Rust |
-|---|---|---|---|
-| Register | `lk.plugin(@This())` | `lk.Register(&p{})` | `lk::plugin!(P)` |
-| A number input | `lk.subscribeNumber(path, .{})` | `lk.SubscribeNumber(path)` | `lk::subscribe_number(path)` |
-| A position input | `lk.subscribePosition(path, .{})` | `lk.SubscribePosition(path)` | `lk::subscribe_position(path)` |
-| The AIS set | `lk.subscribeAis(.{})` | `lk.SubscribeAIS()` | `lk::subscribe_ais(max)` |
-| Read a value | `in.get()`, `in.fresh()` | `in.Get()`, `in.Fresh()` | `in.get()`, `in.fresh()` |
-| The draw hook | `pub fn draw(c)` | `Draw(*lk.Chart)` | `fn draw(&mut self, c)` |
-| Draw a line | `c.line(id, pts, style)` | `c.Line(id, pts, style)` | `c.line(id, pts, style)` |
-| The status line | `c.status(fmt, args)` | `c.Status(format, a…)` | `c.status(&text)` |
-| The update hook | `pub fn onUpdate()` | `OnUpdate()` | `fn on_update(&mut self)` |
-| Declare a table | `lk.table(.{})` | `lk.NewTable(opts)` | `lk::TableSpec` |
-| Write a row | `T.upsert(.{ … })` | `t.Row(id)…Done()` | `t.row(id)…done()` |
-| Settings values | `lk.settings(G)` | the `Settings` field | `G::get()` |
-| A connection list | `lk.connections(.{})` | `lk.Connections(opts)` | `impl lk::ConnSpec` |
-| The data hook | `pub fn onData(conn, b)` | `OnData(*lk.Conn, []byte)` | `fn on_data(&mut self, …)` |
-| Publish values | `lk.Publish.begin()` | `lk.NewPublish()` | `lk::Publish::begin()` |
-| Raise an alarm | `lk.alert(sev, t, b)` | `lk.Alert(sev, t, b)` | `lk::alert(sev, t, b)` |
-| Raise an alarm about one vessel | `lk.alertKeyed(key, sev, t, b)` | `lk.AlertKeyed(key, sev, t, b)` | `lk::alert_keyed(key, sev, t, b)` |
-
-Four differences between the languages are not cosmetic.
-
-- **Zig catches a misused optional input at compile time.** `get()` on an
-  optional input is a compile error naming the two ways out. Rust encodes the
-  same thing in the type. Go has no way to say it, so `Get()` answers the
-  last value whether or not it is stale.
-- **Zig catches a misdeclared table cell at compile time.** A row field that
-  names no column is a compile error. Rust has one method for a text cell and
-  one for a number, so the column type is checked where you write it. Go takes
-  any value and answers a mismatch with a dash on screen and one log line.
-- **Zig's limits are fixed arrays.** The scene batch is 64 KiB, an overlay id
-  is kept to 48 bytes and a connection list holds 8 connections. Go and Rust
-  grow instead, so a scene or a connection count that Zig drops still goes
-  out from them.
-- **Only Zig is checked by `zig build test`.** A Go plugin's manifest check
-  is a `go test` you run, and a Rust plugin's is a `cargo test`.
-
-The full listings for each language are in `sdk/go/ENTRYPOINTS.md` and
-`sdk/rust/ENTRYPOINTS.md`.
+- **A misused optional input does not compile.** `get()` on an optional input
+  is a compile error that names the two ways out.
+- **A misdeclared table cell does not compile.** A row field that names no
+  column is a compile error.
+- **The limits are fixed arrays.** The scene batch is 64 KiB, an overlay id is
+  kept to 48 bytes, and a connection list holds 8 connections.

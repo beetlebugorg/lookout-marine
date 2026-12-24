@@ -3,9 +3,6 @@ id: subscribing
 title: Subscribing to data
 ---
 
-import Tabs from '@theme/Tabs';
-import TabItem from '@theme/TabItem';
-
 # Subscribing to data
 
 **Capabilities:** `vessel.read`, and `ais.read` for the AIS targets.
@@ -76,9 +73,6 @@ lands, with every input already holding its new value. It is the clock for
 work that is not drawing. A plugin that only watches a condition declares the
 update hook and no `draw` at all.
 
-<Tabs groupId="plugin-language">
-<TabItem value="zig" label="Zig" default>
-
 ```zig
 pub fn onUpdate() void {
     const d = inputs.depth.fresh() orelse return;
@@ -87,42 +81,6 @@ pub fn onUpdate() void {
     was_shallow = shallow;
 }
 ```
-
-</TabItem>
-<TabItem value="go" label="Go">
-
-```go
-func (p *sounder) OnUpdate() {
-	d, ok := depth.Fresh()
-	if !ok {
-		return
-	}
-	shallow := d < p.Settings.Limit
-	if shallow && !p.wasShallow {
-		lk.Alert(lk.Alarm, "Shallow water", "under the limit")
-	}
-	p.wasShallow = shallow
-}
-```
-
-</TabItem>
-<TabItem value="rust" label="Rust">
-
-```rust
-fn on_update(&mut self) {
-    let Some(d) = self.depth.fresh() else {
-        return;
-    };
-    let shallow = d < self.limit;
-    if shallow && !self.was_shallow {
-        lk::alert(lk::Severity::Alarm, "Shallow water", "under the limit");
-    }
-    self.was_shallow = shallow;
-}
-```
-
-</TabItem>
-</Tabs>
 
 The draw rate is a graphics rate you chose for the picture. Decide in the
 update hook and draw the decision, so how often the chart is redrawn cannot
@@ -175,9 +133,6 @@ is still being heard. Set the two windows to the ages at which your plugin
 drops a target. An aid to navigation reports about every three minutes, which
 is why it has a window of its own.
 
-<Tabs groupId="plugin-language">
-<TabItem value="zig" label="Zig" default>
-
 ```zig
 pub const traffic = lk.subscribeAis(.{
     .max = 256,
@@ -185,29 +140,6 @@ pub const traffic = lk.subscribeAis(.{
     .aton_max_age_ms = 600_000,
 });
 ```
-
-</TabItem>
-<TabItem value="go" label="Go">
-
-```go
-var traffic = lk.SubscribeAIS(lk.AISOpts{
-	Max:        256,
-	MaxAge:     180 * time.Second,
-	AtonMaxAge: 600 * time.Second,
-})
-```
-
-</TabItem>
-<TabItem value="rust" label="Rust">
-
-```rust
-traffic: lk::subscribe_ais(256)
-    .max_age(180_000)
-    .aton_max_age(600_000),
-```
-
-</TabItem>
-</Tabs>
 
 Leave them alone and they sit at the host's own eviction clocks, ten minutes
 for a vessel and thirty for an aid. Past those the target is out of the store
@@ -219,9 +151,6 @@ A table is a dialog the shell builds from your declaration, opens from a menu,
 and sorts by any column. Declare one and Lookout tells the host about it at
 startup, so the mariner finds it in the menu whether or not your plugin has
 anything to put in it yet.
-
-<Tabs groupId="plugin-language">
-<TabItem value="zig" label="Zig" default>
 
 ```zig
 pub const Targets = lk.table(.{
@@ -253,83 +182,6 @@ pub fn onUpdate() void {
     }
 }
 ```
-
-</TabItem>
-<TabItem value="go" label="Go">
-
-```go
-var targets = lk.NewTable(lk.TableOpts{
-	Key: "targets", Title: "AIS Targets", Menu: "Vessels",
-	Columns: []lk.Column{
-		{Key: "name", Label: "Vessel", Type: lk.ColText},
-		{Key: "cpa", Label: "CPA", Type: lk.ColDistance},
-		{Key: "state", Type: lk.ColFlag},
-	},
-	Sort: &lk.TableSort{Key: "cpa", Ascending: true},
-	At:   &lk.TableAt{Lat: "lat", Lon: "lon"},
-})
-
-func (p *ais) OnUpdate() {
-	if !targets.IsOpen() {
-		return
-	}
-	for _, t := range traffic.Targets() {
-		at, ok := t.At()
-		if !ok {
-			continue
-		}
-		r := targets.Row(mmsiText(t.MMSI))
-		r.Band(band(t))
-		r.Cell("name", t.Name)
-		r.Cell("cpa", cpaOf(t))
-		r.Cell("state", stateOf(t))
-		r.At(at)
-		r.Done()
-	}
-}
-```
-
-</TabItem>
-<TabItem value="rust" label="Rust">
-
-```rust
-const TARGETS: lk::TableSpec = lk::TableSpec {
-    key: "targets",
-    title: "AIS Targets",
-    menu: "Vessels",
-    columns: &[
-        lk::Column::text("name", "Vessel"),
-        lk::Column::new("cpa", "CPA", lk::ColumnType::Distance),
-        lk::Column::flag("state"),
-    ],
-    sort: Some(lk::TableSort::by("cpa")),
-    at: Some(lk::TableAt { lat: "lat", lon: "lon" }),
-};
-
-fn tables(&mut self) -> Vec<&mut lk::Table> {
-    vec![&mut self.targets]
-}
-
-fn on_update(&mut self) {
-    if !self.targets.is_open() {
-        return;
-    }
-    for t in self.traffic.targets() {
-        let Some((lat, lon)) = t.at() else { continue };
-        self.targets
-            .row(&t.mmsi.to_string())
-            .band(band(t))
-            .text("name", t.name.as_deref())
-            .num("cpa", cpa_of(t))
-            .text("state", state_of(t))
-            .at(lk::Point::new(lat, lon))
-            .done();
-    }
-}
-```
-
-</TabItem>
-</Tabs>
 
 **A table is filled from the update hook.** Rows are data, and a plugin with no
 permission to draw still has a dialog to fill, so Lookout runs the table cycle
@@ -364,9 +216,8 @@ band is the ordering policy: band 0 sorts above band 1, and the mariner's
 column sort never crosses a band. Put an alarmed row in band 0 and it holds the
 top of the table whatever column the mariner sorted by.
 
-The manifest carries the same declaration. `lk.expectTables` in Zig,
-`lk.TablesJSON` in Go and `lk::tables_json` in Rust each render it, so your
-plugin's own test compares the two.
+The manifest carries the same declaration. `lk.expectTables`
+renders it, so your plugin's own test compares the two.
 
 ## When a value goes stale
 

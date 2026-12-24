@@ -47,7 +47,6 @@ cannot decode them.
 |---|---|
 | `Seeing the three states` | `Viewing a raster chart under the ENC` |
 | `Tuning what else the chart shows` | `Changing the Advanced settings` |
-| `The same plugin in Go, and in Rust` | `Building the plugin in Go and in Rust` |
 
 A heading can lean on the page title. It can lean on nothing else. On the page
 "The dev harness", `Reading what it prints` is correct, because "it" is the
