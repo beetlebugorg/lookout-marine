@@ -373,8 +373,19 @@ const ShipDisplay = struct {
     /// the 1 Hz fixes this carries, which is what stops the chart hunting.
     const COURSE_ALPHA: f64 = 0.25;
 
+    /// A new fix is never quite where the carry was. The rest of the way to it
+    /// goes over one gap between fixes and `EASE_MAX_MS` at most, so the chart
+    /// under a followed boat moves evenly.
+    const EASE_MAX_MS: i64 = 1_000;
+    /// A fix farther away than this is a new place, and shows at once.
+    const EASE_MAX_M: f64 = 200.0;
+
     last: ?ShipFix = null,
     prev: ?ShipFix = null,
+    /// From the newest fix back to where the boat was drawn at its time, in
+    /// degrees, and the length of the way in milliseconds.
+    rest: [2]f64 = .{ 0, 0 },
+    rest_ms: i64 = 0,
     cog_deg: ?f64 = null,
     sog_ms: ?f64 = null,
     heading_deg: ?f64 = null,
@@ -388,6 +399,7 @@ const ShipDisplay = struct {
         if (r.fix) |f| {
             const same = if (self.last) |l| l.ts_ms == f.ts_ms and l.lon == f.lon and l.lat == f.lat else false;
             if (!same) {
+                self.ease(f);
                 self.prev = self.last;
                 self.last = f;
                 fresh = true;
@@ -395,6 +407,7 @@ const ShipDisplay = struct {
         } else {
             self.last = null;
             self.prev = null;
+            self.rest_ms = 0;
         }
         self.cog_deg = r.cog_deg;
         self.sog_ms = r.sog_ms;
@@ -402,6 +415,23 @@ const ShipDisplay = struct {
         // Once per fix, not once per frame: the smoothing constant below is in
         // fixes, and this runs on every tick.
         if (fresh) self.trackCourse();
+    }
+
+    /// Begin the way from where the boat is drawn to the fix `f`. The values of
+    /// the last fix are still in place.
+    fn ease(self: *ShipDisplay, f: ShipFix) void {
+        const drawn = self.at(f.ts_ms);
+        self.rest_ms = 0;
+        const l = self.last orelse return;
+        const p = drawn orelse return;
+        const gap = f.ts_ms - l.ts_ms;
+        if (gap <= 0) return;
+        const coslat = @max(0.01, @cos(f.lat * std.math.pi / 180.0));
+        const lon = p[0] - f.lon;
+        const lat = p[1] - f.lat;
+        if (std.math.hypot(lon * coslat, lat) * M_PER_DEG > EASE_MAX_M) return;
+        self.rest = .{ lon, lat };
+        self.rest_ms = @min(gap, EASE_MAX_MS);
     }
 
     /// Fold this frame's course into the smoothed one. A boat under the
@@ -422,9 +452,19 @@ const ShipDisplay = struct {
         self.course_deg = wrap360(prev + COURSE_ALPHA * d);
     }
 
-    /// Where to draw own ship at `now_ms`: the newest fix carried forward.
-    /// Null with no fix, or when the carry has run past the window.
+    /// Where to draw own ship at `now_ms`: the newest fix carried forward, less
+    /// the part of the way to that fix that is still to go. Null with no fix, or
+    /// when the carry has run past the window.
     fn at(self: ShipDisplay, now_ms: i64) ?[2]f64 {
+        const p = self.carried(now_ms) orelse return null;
+        const gone = now_ms - (self.last orelse return p).ts_ms;
+        if (gone >= self.rest_ms) return p;
+        const left = 1.0 - @as(f64, @floatFromInt(@max(gone, 0))) / @as(f64, @floatFromInt(self.rest_ms));
+        return .{ p[0] + self.rest[0] * left, p[1] + self.rest[1] * left };
+    }
+
+    /// The newest fix carried forward along the velocity.
+    fn carried(self: ShipDisplay, now_ms: i64) ?[2]f64 {
         const l = self.last orelse return null;
         const dt_ms = now_ms - l.ts_ms;
         if (dt_ms > CARRY_MS) return null;
@@ -460,6 +500,13 @@ const ShipDisplay = struct {
         return self.course_deg;
     }
 };
+
+/// The way between two world points on the screen, in the unit of the camera.
+fn pixelsApart(cam: camera.Camera, a: camera.Vec2, b: camera.Vec2) f64 {
+    const p = cam.worldToScreen(a);
+    const q = cam.worldToScreen(b);
+    return std.math.hypot(p.x - q.x, p.y - q.y);
+}
 
 /// One overlay batch describing every mark. A free function so the tests can
 /// feed the same text to a bare overlay store: a canvas the store refuses
@@ -790,6 +837,8 @@ pub const Lookout = struct {
     last_change_ms: i64 = 0, // when the view last moved
     /// When a frame last went out for own ship's own motion (see SHIP_FRAME_MS).
     last_ship_frame_ms: i64 = 0,
+    /// Where own ship was in that frame, as a world point.
+    last_ship_world: ?camera.Vec2 = null,
     /// A style the host supplied, drawn instead of the engine's portrayal.
     /// Null means the chart is lookout's own. While one is set, the mariner's
     /// display settings do not shape the chart: it is the publisher's.
@@ -2599,6 +2648,7 @@ pub const Lookout = struct {
         });
         self.ticks_since_change = step.ticks_since_change;
         step = frame_rules.withPictures(step, pictures_busy);
+        step = frame_rules.withShip(step, self.shipStepMs());
         step = frame_rules.withUnsaved(step, self.unsavedMs());
         self.wake.decided(step.verdict == .idle);
         return step;
@@ -3431,6 +3481,7 @@ pub const Lookout = struct {
                 // Stamping only the ship's own frames would let a panning
                 // gesture and the boat interleave into double the frames.
                 self.last_ship_frame_ms = clock.ticksMs();
+                self.last_ship_world = self.shipWorld();
             } else if (was_dirty) {
                 // A SKIPPED frame (swapchain saturated) must not clear the
                 // flag: the pending content still needs a successful present.
@@ -3504,6 +3555,10 @@ pub const Lookout = struct {
     /// harbor scale. Drawing it at display rate instead cost 11% of a core
     /// for motion nobody could perceive.
     ///
+    /// The same measure says when 100 ms is too long: once the boat has gone a
+    /// half a pixel, it gets its frame at once. A fast boat on a harbor chart
+    /// would otherwise go in visible steps.
+    ///
     /// This gates the BOAT only. A gesture, a landing tile, a style change and
     /// a resize are all still immediate — those are the mariner's own actions
     /// and any delay in them is felt at once.
@@ -3534,9 +3589,34 @@ pub const Lookout = struct {
         // and all of it paced rather than drawn as fast as the display allows.
         self.tickShip();
         if (self.overlayWantsFrame() or self.followWantsFrame()) {
-            return clock.ticksMs() - self.last_ship_frame_ms >= SHIP_FRAME_MS;
+            return clock.ticksMs() - self.last_ship_frame_ms >= SHIP_FRAME_MS or self.shipSteps();
         }
         return false;
+    }
+
+    /// The way of own ship on the screen that is worth a frame, in pixels.
+    const SHIP_STEP_PX: f64 = 0.5;
+
+    fn shipPixels(self: *Lookout, from: camera.Vec2, to: camera.Vec2) f64 {
+        return pixelsApart(self.cam.*, from, to) * @max(1.0, self.pixelDensity());
+    }
+
+    fn shipSteps(self: *Lookout) bool {
+        const from = self.last_ship_world orelse return false;
+        const to = self.shipWorld() orelse return false;
+        return self.shipPixels(from, to) >= SHIP_STEP_PX;
+    }
+
+    /// The milliseconds in which own ship goes one step, or null when it stands
+    /// or is so slow that the next fix comes first.
+    fn shipStepMs(self: *Lookout) ?c_int {
+        if (!plugins_on) return null;
+        const now = phost.broker.wallMs();
+        const a = self.ship.at(now) orelse return null;
+        const b = self.ship.at(now + 100) orelse return null;
+        const px = self.shipPixels(camera.lonLatToWorld(a[0], a[1]), camera.lonLatToWorld(b[0], b[1]));
+        const ms = SHIP_STEP_PX * 100.0 / @max(px, 1e-6);
+        return if (ms > 1000) null else @intFromFloat(@max(ms, 1));
     }
 
     pub fn isBuilding(self: *Lookout) bool {
@@ -4342,6 +4422,51 @@ test "the display position carries own ship between fixes" {
     try t.expect(ship.at(6_100) == null);
 }
 
+// A boat that goes faster than its instruments say, as in a demo that plays
+// quicker, gets its fixes well ahead of the carry. It goes there evenly.
+test "a new fix moves the display position evenly and not at once" {
+    const t = std.testing;
+    var ship = ShipDisplay{};
+    // Ten meters east with each fix, three fixes a second, and no speed.
+    const step = 10.0 / (M_PER_DEG * @cos(38.9763 * std.math.pi / 180.0));
+    var now: i64 = 1_000;
+    var n: f64 = 0;
+    var last: ?f64 = null;
+    var most: f64 = 0;
+    var least: f64 = 1;
+    while (now < 5_000) : (now += 16) {
+        n = @floatFromInt(@divTrunc(now - 1_000, 333));
+        const ts: i64 = 1_000 + 333 * @as(i64, @intFromFloat(n));
+        ship.observe(.{ .fix = .{ .lon = -76.5 + step * n, .lat = 38.9763, .ts_ms = ts }, .cog_deg = 90, .sog_ms = 0 });
+        const p = ship.at(now).?;
+        // Never ahead of the last true position.
+        try t.expect(p[0] <= -76.5 + step * n + 1e-12);
+        if (last) |l| if (now > 2_000) {
+            most = @max(most, (p[0] - l) / step);
+            least = @min(least, (p[0] - l) / step);
+        };
+        last = p[0];
+    }
+    // 16 of 333 ms are 0.048 of the way between two fixes, in each frame.
+    try t.expect(most < 0.07 and least > 0.03);
+
+    // It ends on the fix, and a fix in another place shows at once.
+    try t.expectApproxEqAbs(-76.5 + step * n, ship.at(1_000 + 333 * @as(i64, @intFromFloat(n)) + 400).?[0], 1e-12);
+    ship.observe(.{ .fix = .{ .lon = -76.0, .lat = 38.9763, .ts_ms = 5_100 }, .cog_deg = 90, .sog_ms = 0 });
+    try t.expectEqual(@as(f64, -76.0), ship.at(5_100).?[0]);
+}
+
+test "own ship has gone a pixel at a harbor scale and not at an ocean scale" {
+    const t = std.testing;
+    var cam = followTestCamera();
+    const a = camera.lonLatToWorld(-76.4700, 38.98);
+    const b = camera.lonLatToWorld(-76.4699, 38.98); // about 9 m
+    cam.zoom = 15;
+    try t.expect(pixelsApart(cam, a, b) > 1.0);
+    cam.zoom = 5;
+    try t.expect(pixelsApart(cam, a, b) < 1.0);
+}
+
 // A fix with no instruments behind it still carries, on the run between the
 // last two fixes.
 test "the display position falls back to the run between fixes" {
@@ -4349,9 +4474,10 @@ test "the display position falls back to the run between fixes" {
     var ship = ShipDisplay{};
     ship.observe(.{ .fix = .{ .lon = -76.5000, .lat = 38.9763, .ts_ms = 1_000 } });
     ship.observe(.{ .fix = .{ .lon = -76.4990, .lat = 38.9763, .ts_ms = 2_000 } });
-    const at = ship.at(2_500).?;
-    // Half the last second's run again: 0.0005 degrees of longitude.
-    try t.expectApproxEqAbs(@as(f64, -76.4985), at[0], 1e-6);
+    // The way to the second fix is over after one gap. By then the boat has gone
+    // the last second's run again: 0.001 degrees of longitude.
+    try t.expectApproxEqAbs(@as(f64, -76.4990), ship.at(2_500).?[0], 1e-6);
+    try t.expectApproxEqAbs(@as(f64, -76.4980), ship.at(3_000).?[0], 1e-6);
 }
 
 // Rule 5: course up turns to the SMOOTHED display course, and a boat that is
