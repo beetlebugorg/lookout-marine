@@ -74,6 +74,20 @@ foreach x {120 140 160} { ztk::inject . touch move 0 $x 170; until 0 .05 }
 until 0 .2
 ztk::inject . touch up 0 160 170
 check "the same touch moves the chart" [until {[lookout::chart view] ne $was} 3]
+# A slow move is no long press, which opens the menu of the chart.
+wm geometry . 360x640
+until 0 1
+lassign [lookout::chart view] lon lat zoom
+set moved 0
+set menus 0
+bind .chart <<ChartMenu>> {+incr menus}
+set to [expr {$lat + 240 * 360 / (256 * 2 ** $zoom) * cos($lat * acos(-1) / 180)}]
+coroutine mover apply {{lat lon} { demo::do-move $lat $lon 6; set ::moved 1 }} $to $lon
+until {$moved} 10
+lassign [demo::Away $to $lon] x y
+check "a slow move brings the place to the middle, [format %.0f [expr {hypot($x, $y)}]] points beside it" [expr {hypot($x, $y) < 30}]
+check "and opens no menu" [expr {$menus == 0}]
+
 # In a window this wide the two fingers begin 420 points apart, a whole number.
 wm geometry . 1024x768
 until 0 1

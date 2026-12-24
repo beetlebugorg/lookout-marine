@@ -31,7 +31,7 @@ One step in each line, and `#` begins a comment. Places are degrees, latitude fi
 | `boat METERS KNOTS` | The boat is on the way, this far from its start, and sails at its true speed. In a new round it sails on. Near the end of the way it begins anew at the next `boat` that finds it off the screen. It sends NMEA 0183 on port 10110 of this device, where the app looks by itself, with the depth of the chart |
 | `speed KNOTS SECONDS` | The boat goes to this speed in this time |
 | `back SECONDS` | A press on "Back to boat", and the wait until the chart is there |
-| `move LAT LON SECONDS` | Drags until this place is in the middle, with as many strokes as it needs |
+| `move LAT LON SECONDS` | Drags until this place is in the middle, with as many strokes as it needs. A short way is quicker than `SECONDS`, because a finger that begins so slowly is a long press |
 | `zoom LEVELS SECONDS` | Two fingers, or the wheel. 1 is twice as large, -1 is half |
 | `tap LAT LON` | Opens the report of what is there. A finger taps the place, the chart brings it under the cross, and the finger presses its name in the line at the top. A mouse uses the menu of the chart, "What is here?" |
 | `tap NAME` | A press on the control that has this name for a person. `*` stands for any text. On a small screen it opens the buttons first when it needs them |
