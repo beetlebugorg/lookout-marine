@@ -19,7 +19,7 @@
         // charttable draws the chart: it holds the style, the tile sources, the
         // tessellators and the GPU. Same local-or-pinned pair as tile57.
         .charttable = .{
-            .url = "git+https://github.com/beetlebugorg/charttable?ref=firefly/beatrix-one-step#13cb5d591b8416309f4d43253ee41b927516d498",
+            .url = "git+https://github.com/beetlebugorg/charttable?ref=main#13cb5d591b8416309f4d43253ee41b927516d498",
             .hash = "charttable-0.0.0-dev-3P4mHiZrMwB1diTARTuB2LBckn6cjcpARO-bp-8mnhCz",
             .lazy = true,
         },
