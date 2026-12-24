@@ -7,8 +7,9 @@
 //!
 //! WHAT THE CHART IS MADE OF HERE
 //!
-//!   tiles     the same baked .pmtiles. One chart or many, they
-//!             go through tile57's compositor and ct/tiles.zig.
+//!   tiles     the same baked .pmtiles. One chart or many, they go through
+//!             tile57's compositor and ct/tiles.zig. A single chart that
+//!             the compositor refuses binds straight to the archive.
 //!   style     tile57's own S-101 style, built for the mariner (ct/style.zig).
 //!   sprites   tile57's MapLibre sprite sheet, per scheme and density.
 //!   glyphs    tile57's SDF glyph sheet, which charttable takes directly.
@@ -93,6 +94,9 @@ pub const Host = struct {
     /// The sources an alt style names, served by the host. Empty until one is
     /// set — lookout's own chart never goes through here.
     provided: cprovided.Provided,
+    /// The way for a chart that the compositor refuses: charttable reads the
+    /// archive itself.
+    archive: ?*Archive = null,
     /// The embedded world coastline, bound once and re-bound after every
     /// style set. Held for the host's life: it is the same archive whatever
     /// chart is open.
@@ -151,6 +155,11 @@ pub const Host = struct {
     asset_ratio: f32 = 1.0,
     asset_scheme: cc.tile57_scheme = cc.TILE57_SCHEME_DAY,
 
+    const Archive = struct {
+        reader: ct.pmtiles.Reader,
+        src: ct.cache.PmtilesSource,
+    };
+
     pub fn init(alloc: std.mem.Allocator, engine_mu: *RwLock, opts: Options) Error!Host {
         var h = Host{
             .alloc = alloc,
@@ -189,10 +198,19 @@ pub const Host = struct {
         while (it.next()) |k| self.alloc.free(k.*);
         self.reported.deinit(self.alloc);
         self.glyphs_asked.deinit(self.alloc);
-        // After the map has stopped: it holds the source this binds for as
-        // long as it runs.
+        // After the map has stopped: it holds the source this binds, and the
+        // chart archive below, for as long as it runs.
         if (self.basemap) |b| b.destroy(self.alloc);
         self.basemap = null;
+        self.closeArchive();
+    }
+
+    fn closeArchive(self: *Host) void {
+        if (self.archive) |a| {
+            a.reader.deinit();
+            self.alloc.destroy(a);
+            self.archive = null;
+        }
     }
 
     // ---- surface ------------------------------------------------------------
@@ -347,7 +365,7 @@ pub const Host = struct {
     }
 
     /// Whether a style source name is the HOST's to serve. The mariner's chart
-    /// is not: it is already bound to the compositor, and that
+    /// is not: it is already bound to the archive or the compositor, and that
     /// binding is the one that draws the survey. A publisher's style that
     /// happens to name a source "chart" means its own, but ours is the one
     /// that must win.
@@ -383,6 +401,21 @@ pub const Host = struct {
             }
             std.debug.print("  {s}: {s}\n", .{ d.layer, d.message });
         }
+    }
+
+    /// Bind ONE baked chart that the compositor refuses, such as one with no
+    /// coverage: charttable reads the archive itself. The symbols along its
+    /// complex lines are not complete here, as only the compositor places them.
+    pub fn bindChart(self: *Host, path: [:0]const u8) Error!void {
+        self.closeArchive();
+        const a = self.alloc.create(Archive) catch return Error.OutOfMemory;
+        errdefer self.alloc.destroy(a);
+        const io = std.Io.Threaded.global_single_threaded.io();
+        a.reader = ct.pmtiles.Reader.open(self.alloc, io, path) catch return Error.SourceFailed;
+        a.src = .{ .reader = &a.reader };
+        _ = self.m.bindPmtiles(cstyle.source_name, &a.src) catch return Error.SourceFailed;
+        self.archive = a;
+        self.bound = true;
     }
 
     /// Bind a chart SET: the tiles come from tile57's compositor, through the

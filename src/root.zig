@@ -1460,7 +1460,7 @@ pub const Lookout = struct {
         // Set an immediate view + zoom clamps from the FIRST cell — no compositor
         // needed — so the window can render right away.
         self.applyZoomAndView();
-        // What the renderer draws from: always tile57's compositor, also for ONE
+        // What the renderer draws from: tile57's compositor, also for ONE
         // chart. The compositor walks each complex line and places its symbols.
         // The archive alone has no such walk, and there the edge of a restricted
         // area loses most of its signs.
@@ -1968,6 +1968,12 @@ pub const Lookout = struct {
             };
             self.refreshLibraryFacts();
             if (replaced != null) self.style_dirty = true;
+        } else if (self.compose == null and self.charts.items.len == 1) {
+            // A chart with no coverage can own no ground, so there is no
+            // composition of it. The archive alone still shows it.
+            if (self.chartPath(0)) |p| self.ct.bindChart(p) catch |e| {
+                std.debug.print("chart source: {s}\n", .{@errorName(e)});
+            };
         }
         // The loader animated self.g.clear to a dark pulse (see render()); now that
         // we're drawing the chart again, re-derive the live state so the clear goes
