@@ -700,7 +700,8 @@ pub const FrameProf = struct {
 /// tile57's defaults are already half-way there (day scheme, four-shade
 /// graduated-blue water, symbolized boundaries, full point symbols, and none
 /// of the "simplified" ECDIS symbology). What is left is the content. A paper
-/// chart has no display categories and no ECDIS overscale indicator.
+/// chart has no display categories. The lines over a chart that is shown much
+/// larger than its scale are not on paper, and stay on: they are a warning.
 ///
 /// lookout_mariner_defaults returns this, so a host that reads the defaults
 /// before opening a chart gets what the engine itself starts with. It used to
@@ -714,8 +715,6 @@ pub fn marinerDefaults() cc.tile57_mariner {
     m.display_other = true;
     // Paper is covered in spot soundings. Show them whatever the category.
     m.soundings = 1;
-    // AP(OVERSC01) hatch is an ECDIS artifact that paper never has.
-    m.show_overscale = false;
     // The ECDIS-only OTHER overlays (info callouts, meta boundaries, data
     // quality) stay off in tile57's defaults, so display_other gives the paper
     // content without the ECDIS clutter. finishOpen -> applyZoomAndView
@@ -2694,7 +2693,7 @@ pub const Lookout = struct {
         store.setFlag(g, "show_isolated_dangers_shallow", m.show_isolated_dangers_shallow);
         store.setFlag(g, "show_inform_callouts", m.show_inform_callouts);
         store.setFlag(g, "show_meta_bounds", m.show_meta_bounds);
-        store.setFlag(g, "show_overscale", m.show_overscale);
+        store.setFlag(g, "overscale_lines", m.show_overscale);
         store.setNumber(g, "size_scale", m.size_scale);
         store.setNumber(g, "text_size_scale", m.text_size_scale);
         store.setNumber(g, "sounding_size_scale", m.sounding_size_scale);
@@ -2752,7 +2751,10 @@ pub const Lookout = struct {
         if (flag(store, "show_isolated_dangers_shallow")) |v| m.show_isolated_dangers_shallow = v;
         if (flag(store, "show_inform_callouts")) |v| m.show_inform_callouts = v;
         if (flag(store, "show_meta_bounds")) |v| m.show_meta_bounds = v;
-        if (flag(store, "show_overscale")) |v| m.show_overscale = v;
+        // Not "show_overscale", the old key. It was off by default and each
+        // change of any setting saved it, so an old file cannot tell who chose
+        // "off". S-52 wants these lines on at the start.
+        if (flag(store, "overscale_lines")) |v| m.show_overscale = v;
         // A zero scale is an unset field, which reads as 1.0. Saving one back
         // would turn every symbol on the chart into nothing.
         if (num(store, "size_scale")) |v| {
@@ -4609,6 +4611,24 @@ test "a key the store does not hold leaves the field alone" {
     Lookout.restoreMariner(f.store, &m);
     try t.expectEqual(@as(f64, 3.0), m.safety_contour);
     try t.expect(!m.text_names);
+}
+
+test "the overscale lines are on at the start, also with an old settings file" {
+    const t = std.testing;
+    var f = try StoreFixture.init();
+    defer f.deinit();
+
+    f.store.setFlag(settings.group_mariner, "show_overscale", false);
+    var m = marinerDefaults();
+    Lookout.restoreMariner(f.store, &m);
+    try t.expect(m.show_overscale);
+
+    // A person who turns them off after that keeps them off.
+    m.show_overscale = false;
+    Lookout.writeMariner(f.store, m);
+    m = marinerDefaults();
+    Lookout.restoreMariner(f.store, &m);
+    try t.expect(!m.show_overscale);
 }
 
 test "a zero scale never lands on the mariner" {

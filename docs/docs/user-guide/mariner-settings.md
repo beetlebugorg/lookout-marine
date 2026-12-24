@@ -127,7 +127,9 @@ water already shaded unsafe. S-52 allows both; some mariners want the reminder.
 **Information callouts** and **meta boundaries** show the notes and the data
 limits carried in the cell.
 
-**Overscale indication.** The amber badge when you magnify past the survey.
+**Overscale indication.** Vertical lines over a chart that is shown at two times
+its scale or more, beside a more detailed chart. What lies under the lines is
+larger, not more accurate. The lines are on until you turn them off.
 
 **Sizing.** Symbol, text and sounding size. Raise it for a wheelhouse screen
 you read from two paces back.
