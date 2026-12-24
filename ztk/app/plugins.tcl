@@ -6,6 +6,7 @@
 #
 #   plugin::Section NAME     writes the rows for vessels, alarms, connections, ...
 #   plugin::Set ID KEY VALUE
+#   plugin::Offer PATH       shows a .lkplug file, and asks before it installs
 #
 # A change works at once. Only a connection has a button, because an address
 # that is half written is a wrong one.
@@ -23,12 +24,14 @@ namespace eval plugin {
     variable draft {}
     variable wrong {}
     variable sure 0
+    # What the file of a new plugin says, as `lookout::plugin inspect` gives it
+    variable offer {}
     # What a person can add with one press when a list is empty: ID KEY TEXT ITEM
     variable first {
         org.beetlebug.signalk servers "Signal K on this device" {name "" host localhost port 3000 websocket 1 enabled 1}
     }
     # The pages that show the state of a plugin, and ask for it while they are open
-    variable live {Settings "Boat data" Vessels Alarms Plugins Display}
+    variable live {Settings "Boat data" Vessels Alarms Plugins Plugin Display}
 }
 
 page::define "Boat data" {plugin::Section connections}
@@ -36,6 +39,8 @@ page::define Vessels {plugin::Section vessels}
 page::define Alarms {plugin::Section alarms}
 page::define Connection plugin::Connection plugin::Title
 page::define Plugins plugin::List
+page::define Plugin plugin::One plugin::Name
+page::define Install plugin::Question plugin::Asks
 page::section "Boat data" plugin::Linked
 page::section Vessels
 page::section Alarms
@@ -95,7 +100,7 @@ proc plugin::Set {id key value} {
     page::refresh
 }
 proc plugin::Did {status value args} {
-    if {$status ne "ok"} { screen::note "This was not saved: $value" }
+    if {$status ne "ok"} { screen::note "This was not saved: $value" 1 }
     Ask
 }
 
@@ -325,11 +330,112 @@ proc plugin::List {} {
     page::say "A plugin adds something to the chart, or reads the instruments of the boat."
     if {$known && $all eq ""} { page::say "This app has no plugins." }
     foreach p $all {
-        dict with p {}
-        set from [dict get {bundled "Part of the app" installed "You installed it" developer "A copy of a developer"} $origin]
         lassign [Works $p] word sign why
-        page::state $name [string trim "Version $version. $from. $why"] $word $sign
+        page::to [dict get $p name] [string trim "[From $p] $why"] $word [list plugin::Look [dict get $p id]]
     }
+    if {$known} { page::buttons [list [list "Install a plugin…" plugin::Choose]] }
+}
+
+proc plugin::From {p} {
+    return "Version [dict get $p version]. [dict get {bundled "Part of the app." installed "You installed it." developer "A copy of a developer."} [dict get $p origin]]"
+}
+
+proc plugin::Look {id} { variable sure 0; page::go Plugin $id }
+proc plugin::Name {id args} { set p [Find $id]; expr {$p eq "" ? "Plugin" : [dict get $p name]} }
+
+# One plugin, with a switch for each thing that it may do
+proc plugin::One {id} {
+    variable sure
+    Watch
+    set p [Find $id]
+    if {$p eq ""} { page::say "This plugin is not there any more."; return }
+    lassign [Works $p] word sign why
+    page::state State [string trim "[From $p] $why"] $word $sign
+    set rights [dict get $p rights]
+    page::head "What it may do"
+    if {$rights eq ""} { page::say "It asks for nothing." }
+    foreach r $rights {
+        page::on [Line [dict get $r about]] "" [dict get $r on] [list plugin::Grant $id [dict get $r id]]
+    }
+    if {$rights ne "" && [dict get $p origin] eq "bundled"} { page::say "The app needs these for the boat, the vessels, and the alarms. Switch one off only if you know why." }
+    if {[dict get $p origin] eq "installed"} {
+        page::buttons [list [list [expr {$sure ? "Yes, uninstall it" : "Uninstall"}] [list plugin::Uninstall $id]]]
+        page::say "What it drew and its settings go too."
+    }
+}
+
+proc plugin::Grant {id right on} {
+    variable all
+    variable turn
+    incr turn
+    set all [lmap p $all {
+        if {[dict get $p id] eq $id} {
+            dict set p rights [lmap r [dict get $p rights] { if {[dict get $r id] eq $right} { dict set r on $on }; set r }]
+        }
+        set p
+    }]
+    ::lookout::plugin grant $id $right $on -command plugin::Did
+    page::refresh
+}
+
+# The first press asks, and the second one uninstalls.
+proc plugin::Uninstall {id} {
+    variable sure
+    if {!$sure} { set sure 1; page::refresh; return }
+    set sure 0
+    ::lookout::plugin uninstall $id -command [list plugin::Gone [Name $id]]
+}
+proc plugin::Gone {name status value args} {
+    if {$status ne "ok"} { screen::note "$name is still there: $value" 1; return }
+    if {[page::at] eq "Plugin"} page::back
+    Ask
+}
+
+# ---- A plugin from a file: first what it is, and then the question
+
+proc plugin::Choose {} {
+    set path [tk_getOpenFile -title "Install a plugin" -filetypes {{"Plugins" .lkplug} {"All files" *}}]
+    if {$path ne ""} { Offer $path }
+}
+proc plugin::Is {path} { expr {[string tolower [file extension $path]] eq ".lkplug"} }
+
+# Shows what is in the file. Nothing is installed before the person says so.
+proc plugin::Offer {path} { ::lookout::plugin inspect $path -command [list plugin::Offered $path] }
+proc plugin::Offered {path status value args} {
+    variable offer
+    if {$status ne "ok"} { screen::note $value 1; return }
+    set offer $value
+    page::close
+    page::open Plugins
+    page::go Install $path
+}
+
+proc plugin::Question {path} {
+    variable offer
+    dict with offer {}
+    set update [dict exists $offer installed]
+    set old [expr {$update ? [dict get $offer installed] : ""}]
+    page::state $name [expr {$update ? "Version $version, in place of version [dict get $old version]." : "Version $version."}] "" none
+    if {$update && [dict get $old older]} { page::say "This version is older than the one that you have." }
+    if {$update} {
+        set adds [dict get $old adds]
+        if {$adds ne ""} { page::head "New: it wants to" } else { page::say "It asks for nothing new." }
+        foreach line $adds { page::state [Line $line] "" "" none }
+        set rights [lmap line $rights { if {$line in $adds} continue; set line }]
+        if {$rights ne ""} { page::head "It has already" }
+    } else { page::head "It wants to" }
+    if {$rights eq "" && !$update} { page::say "It asks for nothing." }
+    foreach line $rights { page::state [Line $line] "" "" none }
+    page::say "Install only what you trust. You can switch each of these off later."
+    page::buttons [list {Cancel page::back} [list [expr {$update ? "Update" : "Install"}] [list plugin::Install $path $name] main]]
+}
+proc plugin::Asks {path} { variable offer; expr {[dict exists $offer installed] ? "Update" : "Install"} }
+
+proc plugin::Install {path name} { ::lookout::plugin install $path -command [list plugin::Installed $name] }
+proc plugin::Installed {name status value args} {
+    if {$status ne "ok"} { screen::note "$name was not installed. [Line $value]" 1; return }
+    if {[page::at] eq "Install"} page::back
+    Ask
 }
 
 # {WORD SIGN WHY} for the state of a plugin

@@ -27,3 +27,4 @@ pack("theirs", "org.beetlebug.ais", "9.0", ["ais.read"])
 open(f"{home}/text.lkplug", "w").write("no plugin")
 PY
 for step in first again; do "$app" "$here/plugins.tcl" $step "$home"; done
+"$app" "$here/install.screen.tcl" pages "$home"

@@ -584,14 +584,74 @@ test plugin.list-1 {a plugin that stopped says why} -body {
     set stopped [lmap p $::plugins { if {[dict get $p name] eq "Laylines"} { dict set p live 0; dict set p state disabled; dict set p detail "It used too much time." }; set p }]
     screen_on computer plugins $stopped
     page::open Plugins
-    list [drive::sees On] [drive::sees Stopped] [drive::sees "Version 1.0. Part of the app. It used too much time."]
-} -result {1 1 1}
+    set word {name { dict get [ztk::accessible [drive::find $name -role button]] -description }}
+    list [apply $word "AIS targets"] [apply $word Laylines] [drive::sees "Version 1.0. Part of the app. It used too much time."]
+} -result {On Stopped 1}
 
 test boat.connections-6 {the state of a connection is in the words of a sailor} -body {
     lmap {state detail} {connected "42 msg/s" connected "0 deltas/s" connected "own ship not named" reconnecting "" unreachable ""} {
         plugin::State [dict create items [list [dict create id a state $state detail $detail]]] {id a} 1
     }
 } -result {Connected {Connected. Nothing comes yet.} {Connected. Own ship not named.} {Not connected. The app tries again by itself.} {No answer. Is the address right, and is it switched on?}}
+
+set ::tides {id org.example.tides name "Tides" version 1.0 rights {"Draw on the chart." "Fetch data from: tides.example.org."}}
+
+test plugin.grants-1 {a right goes off, and the page says so} -body {
+    screen_on phone
+    page::open Plugins
+    drive::click "AIS targets" -role button
+    drive::click "Read AIS traffic." -role "check box"
+    set out [list [core::calls {plugin grant *}]]
+    update
+    lappend out [dict get [lindex [dict get [plugin::Find org.beetlebug.ais] rights] 1] on] [drive::sees Uninstall]
+} -result {{{plugin grant org.beetlebug.ais ais.read 0 -command plugin::Did}} 0 0}
+
+test plugin.install-1 {a file shows what it may do, and only the button installs it} -body {
+    screen_on phone file $::tides
+    chart::Dropped {/d/Tides.lkplug}
+    update
+    set out [list [page::at] [drive::sees "Fetch data from: tides.example.org."] [llength [core::calls {plugin install *}]]]
+    drive::click Cancel
+    lappend out [page::at] [llength [core::calls {plugin install *}]]
+    chart::Dropped {/d/Tides.lkplug}
+    update
+    drive::click Install -role button
+    lappend out [core::calls {plugin install *}] [page::at] [drive::sees Tides]
+} -result {Install 1 0 Plugins 0 {{plugin install /d/Tides.lkplug -command {plugin::Installed Tides}}} Plugins 1}
+
+test plugin.install-2 {an update says what is new, and an older version says so} -body {
+    screen_on computer file [dict merge $::tides {installed {version 2.0 origin installed adds {"Raise alarms."} drops {} older 1}}]
+    plugin::Offer /d/Tides.lkplug
+    update
+    list [drive::sees "Version 1.0, in place of version 2.0."] [drive::sees "This version is older than the one that you have."] [drive::sees "Raise alarms."] [llength [drive::Name [drive::find Update -role button]]]
+} -result {1 1 1 1}
+
+test plugin.install-3 {a damaged file says why, and opens nothing} -body {
+    screen_on phone
+    chart::Dropped {/d/a.lkplug}
+    update
+    list [drive::sees "a.lkplug is not a plugin package this host can read."] [page::at]
+} -result {1 {}}
+
+test plugin.uninstall-1 {the second press uninstalls} -body {
+    screen_on phone file $::tides
+    plugin::Install /d/Tides.lkplug Tides
+    page::open Plugins
+    update
+    drive::click Tides -role button
+    drive::click Uninstall
+    set out [llength [core::calls {plugin uninstall *}]]
+    drive::click "Yes, uninstall it"
+    lappend out [core::calls {plugin uninstall *}] [page::at] [drive::sees Tides]
+} -result {0 {{plugin uninstall org.example.tides -command {plugin::Gone Tides}}} Plugins 0}
+
+test plugin.list-3 {a plugin that waits has a page, and says what for} -body {
+    screen_on phone plugins [lmap p $::plugins { dict set p state starting; dict set p detail "waiting for position"; set p }]
+    page::open Plugins
+    update
+    drive::click "Own ship" -role button
+    list [drive::sees Waiting] [drive::sees "Version 1.0. Part of the app. Waiting for position."]
+} -result {1 1}
 
 test plugin.list-2 {an app with no plugins says so} -body {
     screen_on phone plugins {}

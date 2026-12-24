@@ -24,7 +24,7 @@
 #                                                at the key Return. With WRONG, SUB
 #                                                says what is wrong
 #   page::to NAME SUB VALUE COMMAND              goes to another page
-#   page::state NAME SUB TEXT good|bad|off ?COMMAND?
+#   page::state NAME SUB TEXT good|bad|off|none ?COMMAND?
 #   page::parts {TEXT NUMBER ...}                under the row before: a bar with a
 #                                                part for each number, light to dark
 #   page::bar DONE TOTAL TEXT                    how far a work is
@@ -452,6 +452,7 @@ proc page::to {name sub text command} {
         Words $w $w.c
     }
     Set $w.c $text
+    ztk::accessible $w.c -description $text
     $w.c configure -command $command
 }
 
@@ -464,7 +465,7 @@ proc page::state {name sub text sign {command ""}} {
         Control $w $w.word
     }
     Set $w.word $text
-    $w.word configure -image icon-[dict get {good dot bad alarm off ring} $sign]
+    $w.word configure -image [dict get {good icon-dot bad icon-alarm off icon-ring none ""} $sign]
     ztk::class $w.word [expr {$sign eq "bad" ? "add" : "remove"}] badtext
     if {$command ne ""} { foreach l [list $w $w.name $w.sub $w.word] { bind $l <ButtonRelease-1> $command } }
 }

@@ -43,7 +43,7 @@ proc core::screen {} {
     clear
     namespace eval ::core {
         variable state open view {-76.4767 38.9763 14 0} scale 25000.0 overscale 1.0 follow off courseup off
-        variable fix {state live lon -76.4596 lat 38.9671} pins {} at {-76.4663 38.9702} symbol {} objects {} alerts {} remembered 0 plugins $::plugins config {} answer reconnecting scheme day mariner {} languages {} charts {} sets {} progress {state idle path {} done 0 total 0 chart {} reason {}}
+        variable fix {state live lon -76.4596 lat 38.9671} pins {} at {-76.4663 38.9702} symbol {} objects {} alerts {} remembered 0 plugins $::plugins file {} config {} answer reconnecting scheme day mariner {} languages {} charts {} sets {} progress {state idle path {} done 0 total 0 chart {} reason {}}
     }
     boat {value 2.675 age 0.4 state live} {value 327.2 age 0.4 state live} {value 5.42 age 0.8 state live}
     does chart {verb args} {
@@ -97,7 +97,19 @@ proc core::screen {} {
         if {$verb eq "config" && [llength $args] == 4} {
             foreach {key value} [lindex $args 1] { dict set ::core::config [lindex $args 0] $key $value }
         }
-        {*}[lindex $args end] ok [expr {$verb eq "list" ? [core::plugins] : ""}]
+        set id [lindex $args 0]
+        switch $verb {
+            inspect { if {$::core::file eq ""} { {*}[lindex $args end] error "a.lkplug is not a plugin package this host can read."; return } }
+            install { lappend ::core::plugins [dict create id [dict get $::core::file id] name [dict get $::core::file name] version [dict get $::core::file version] origin installed live 1 state running detail "" items {} rights {} settings {}] }
+            uninstall { set ::core::plugins [lmap p $::core::plugins { if {[dict get $p id] eq $id} continue; set p }] }
+            grant {
+                set ::core::plugins [lmap p $::core::plugins {
+                    if {[dict get $p id] eq $id} { dict set p rights [lmap r [dict get $p rights] { if {[dict get $r id] eq [lindex $args 1]} { dict set r on [lindex $args 2] }; set r }] }
+                    set p
+                }]
+            }
+        }
+        {*}[lindex $args end] ok [switch $verb list core::plugins inspect { set ::core::file } default { string cat "" }]
     }
     does library {verb args} { if {$verb in {list charts progress}} { return [set ::core::[dict get {list sets charts charts progress progress} $verb]] } }
     does parse {verb text} {
