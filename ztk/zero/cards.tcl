@@ -6,7 +6,7 @@
 # A folder charts/SCHEME/ZOOM/X_Y.png has the tiles of 256 points, by the numbers
 # of the web Mercator grid. The canvas shows the tiles of one zoom, at a scale from
 # 0.6 to 1.8. A tile that is missing loads between two frames, the nearest one
-# first, and each picture stays in memory until 140 of them are there.
+# first, and each picture stays in memory until 70 of them are there.
 
 namespace eval cards {
     variable home "" w "" scheme day
@@ -19,6 +19,9 @@ namespace eval cards {
     variable levels {11 15} zooms {10.7 16.5}
     variable timer "" told "" motion "" settle ""
     variable frames 0 loads 0
+    # Where no chart is: the gray of S-52 for no data, NODTA, and no color of land
+    variable empty
+    array set empty {day #93aebb night #252d31}
 }
 
 proc cards::open {folder lon lat zoom} {
@@ -46,7 +49,7 @@ proc cards::Place {x y} {
 
 proc cards::view {path} {
     variable w $path
-    canvas $w -highlightthickness 0 -borderwidth 0 -confine 0 -background #bfbe8f
+    canvas $w -highlightthickness 0 -borderwidth 0 -confine 0 -background $::cards::empty(day)
     bind $w <Configure> { cards::Show 1 }
     return $w
 }
@@ -149,8 +152,8 @@ proc cards::Add {i j} {
     dict set pictures $key $image
     dict set items ${i}_$j [$w create image [expr {$i * 256 - $ax}] [expr {$j * 256 - $ay}] -image $image -anchor nw -tags tile]
     $w lower tile
-    if {[dict size $pictures] > 140} {
-        foreach old [lrange [dict keys $pictures] 0 19] {
+    if {[dict size $pictures] > 70} {
+        foreach old [lrange [dict keys $pictures] 0 9] {
             if {[string match $scheme/$level/* $old] && [dict exists $items [file tail $old]]} continue
             image delete [dict get $pictures $old]
             dict unset pictures $old
@@ -175,7 +178,7 @@ proc cards::scheme {name} {
     if {$name eq $scheme} return
     set scheme $name
     variable w
-    if {$w ne "" && [winfo exists $w]} { $w configure -background [expr {$name eq "day" ? "#bfbe8f" : "#15150f"}] }
+    if {$w ne "" && [winfo exists $w]} { $w configure -background $::cards::empty($name) }
     Turn $level
 }
 
@@ -256,6 +259,17 @@ proc cards::go {lon lat args} {
     lassign [World $lon $lat] x y
     if {[dict exists $args -zoom]} { set z [expr {min(max([dict get $args -zoom], [lindex $zooms 0]), [lindex $zooms 1])}] }
     To $z {0 0}
+}
+
+# 1 when the middle of the window is on a chart.
+proc cards::covered {} {
+    variable there
+    variable scheme
+    variable level
+    variable x
+    variable y
+    set n [expr {1 << $level}]
+    dict exists $there $scheme/$level/[expr {int($x * $n)}]_[expr {int($y * $n)}]
 }
 
 # The screens hear of a move at most 12 times in a second.

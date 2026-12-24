@@ -6,7 +6,6 @@
 # Made from ztk/app/main.tcl and ztk/test/app/screen.tcl of lookout-marine.
 
 set home [file dirname [file normalize [info script]]]
-# In the image the files of app/ and core.tcl stand beside this one, see README.md.
 source $home/core.tcl
 source $home/cards.tcl
 
@@ -259,15 +258,82 @@ set ::app::finger 1
 catch { ztk::style theme ember }
 catch { ztk::style scheme light }
 catch { ztk::keyboard configure -mode on }
+# This build knows only the chart. What it can not do is not offered, and what it
+# says about the water is what the tiles really have.
 rename screen::Bar screen::BarOfAll
 proc screen::Bar {free} {
     BarOfAll $free
-    if {[dict get [::lookout::boat position] state] eq "none"} { pack forget .bar.numbers .bar.line; update idletasks }
+    pack forget .bar.numbers .bar.line
+    foreach b {charts source settings} { if {[winfo exists .bar.buttons.$b]} { grid forget .bar.buttons.$b } }
+    update idletasks
+}
+proc screen::Tap {x y kind} {
+    if {[winfo exists .page]} { page::close; return }
+    screen::note "This build cannot tell what is here. Look at the chart."
+    after cancel board::quiet
+    after 4000 board::quiet
+}
+proc chart::menu {x y} {}
+proc menu::More {} {
+    page::to "Go to a place" "" "" goto::place 0 icon-none
+    page::to "Show all of the chart" "" "" {menu::Leave fit} 0 icon-none
+}
+rename start::show start::ShowAll
+proc start::show {} {
+    ShowAll
+    foreach b {noaa open online} { pack forget .start.$b }
+    .start.look configure -text "Show the chart"
+    pack configure .start.look -pady {20 24}
+    screen::layout
+}
+# A position as "38.9717, -76.4617" or "38 58.3 N 76 27.7 W", and a scale as
+# "25,000", "1:25000", or "25k".
+proc ::lookout::parse {kind text} {
+    set text [string toupper [string trim $text]]
+    if {$kind eq "scale"} {
+        if {![regexp {^(?:1\s*:\s*)?([0-9][0-9, .]*)(K?)$} $text - n k]} { error "not a scale" }
+        set n [string map {, {} { } {}} $n]
+        if {![string is double -strict $n] || $n <= 0} { error "not a scale" }
+        return [expr {$n * ($k eq "K" ? 1000.0 : 1.0)}]
+    }
+    set got {}
+    foreach {- sign d m s half} [regexp -all -inline {([-+]?)([0-9]+(?:\.[0-9]+)?)(?:[^0-9NSEW,+-]+([0-9]+(?:\.[0-9]+)?))?(?:[^0-9NSEW,+-]+([0-9]+(?:\.[0-9]+)?))?[^0-9NSEW,+-]*([NSEW]?)} $text] {
+        set v [expr {$d + ($m eq "" ? 0 : $m) / 60.0 + ($s eq "" ? 0 : $s) / 3600.0}]
+        lappend got [expr {$sign eq "-" || $half in {S W} ? -$v : $v}] $half
+    }
+    if {[llength $got] != 4} { error "not a position" }
+    lassign $got lat h1 lon h2
+    if {$h1 in {E W} || $h2 in {N S} || ($h1 eq "") != ($h2 eq "")} { error "not a position" }
+    if {abs($lat) > 85 || abs($lon) > 180} { error "not a position" }
+    return [list $lon $lat]
+}
+
+namespace eval board {
+    # These two lines stay on the chart always.
+    variable words "Not for navigation.\nSafety line 10 m. Depths in meters."
+}
+proc board::quiet {} { catch { destroy .note }; screen::layout }
+proc board::open {} {
+    variable words
+    foreach {w text} [list .truth $words .nochart "No chart here"] {
+        frame $w
+        ztk::class $w add card
+        ztk::class $w add small
+        label $w.text -text $text -justify left
+        pack $w.text -padx 12 -pady 6
+    }
+    app::on .truth <<LookoutView>> board::look
+    look
+}
+proc board::look {} {
+    place .truth -x 16 -rely 1 -y -76 -anchor sw
+    if {[cards::covered]} { place forget .nochart } else { place .nochart -relx .5 -rely .42 -anchor center }
 }
 
 cards::open $home/charts -76.4767 38.9763 13.4
 window::size
 screen::open
+board::open
 start::show
 . configure -menu {}
 if {[info exists ::env(ZERO_SHOT)]} {source $::env(ZERO_SHOT)}
