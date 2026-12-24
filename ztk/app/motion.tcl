@@ -4,8 +4,9 @@
 #   motion::in W FORM         W has its place now, and comes in. FORM is "sheet"
 #                             for one that rises from the foot of the window,
 #                             "side" for one from the left edge, "lift" for a card
-#                             in the middle, or "fade". The place needs -y,
-#                             -height, and the anchor nw or sw
+#                             in the middle, "card" for a small card with words,
+#                             or "fade" for one thing. The first three need -y,
+#                             -height, and the anchor nw or sw in the place
 #   motion::out W ?SCRIPT?    W goes the same way back, and is destroyed then.
 #                             SCRIPT runs after that
 #   motion::here W            1 when W exists and is not on its way out. Ask this,
@@ -101,19 +102,22 @@ proc motion::begin {} {
     variable steps
     variable side
     variable lift
+    # The type of the widget is in the rules of a shadow, or that of Frame.card is
+    # the stronger one.
     set css "
         .m-in { transition: translate ${in}ms cubic-bezier(0.25, 0.8, 0.2, 1), opacity ${fade}ms ease-out, box-shadow 140ms linear [expr {$in - 140}]ms; }
         .m-out { transition: translate ${out}ms cubic-bezier(0.5, 0, 0.8, 0.7), opacity ${fade}ms ease-in; }
         .m-soft, .m-soft * { transition: opacity ${soft}ms ease-out, translate ${soft}ms cubic-bezier(0.2, 0.7, 0.2, 1), color ${soft}ms ease-out, box-shadow [expr {$soft / 2}]ms linear [expr {$soft / 2}]ms; }
         .m-softout, .m-softout * { transition: opacity ${softout}ms ease-in, translate ${softout}ms ease-in, color ${softout}ms ease-in, box-shadow [expr {$softout / 3}]ms linear; }
-        .m-thin { translate: 0px ${lift}px; box-shadow: 0 2px 10px rgba(0,0,0,0); }
+        .m-thin { translate: 0px ${lift}px; }
+        Frame.m-thin { box-shadow: 0 2px 10px rgba(0,0,0,0); }
         .m-thin, .m-thin * { opacity: 0; }
         .m-soft Text, .m-softout Text { opacity: 1; background: transparent; }
         .m-thin Text { opacity: 1; background: transparent; color: transparent; }
         .m-side { translate: -${side}px 0px; }
         .m-lift { translate: 0px ${lift}px; }
         .m-gone { opacity: 0; }
-        .m-flat { box-shadow: none; }"
+        Frame.m-flat, Button.m-flat { box-shadow: none; }"
     for {set i 1} {$i <= $steps} {incr i} { append css "\n        .m-low$i { translate: 0px [expr {$i * $step}]px; }" }
     ztk::style add $css
     # The setting can change while the app runs, and has no event.
@@ -139,7 +143,8 @@ proc motion::Setting {} {
 
 # 1 for a card that fades. ztk fades each part of it by itself, so the style has
 # a rule for all of them, and the text of a report fades by its color.
-proc motion::Soft {form} { variable way; expr {$way eq "soft" && $form ne "fade"} }
+proc motion::Soft {form} { variable way; expr {$form eq "card" || ($way eq "soft" && $form ne "fade")} }
+proc motion::Grows {form} { variable way; expr {$way eq "grow" && $form ni {fade card}} }
 
 proc motion::size {w args} {
     variable sizes
@@ -215,7 +220,7 @@ proc motion::Away {w form} {
 proc motion::in {w form} {
     variable came
     variable way
-    if {$way eq "grow" && $form ne "fade"} {
+    if {[Grows $form]} {
         set new [expr {![dict exists $came $w]}]
         dict set came $w $form
         Rise $w $new
@@ -262,7 +267,7 @@ proc motion::out {w {script ""}} {
     if {[less] || ![dict exists $came $w] || ![winfo ismapped $w]} { end $w; return }
     set form [dict get $came $w]
     variable way
-    if {$way eq "grow" && $form ne "fade"} {
+    if {[Grows $form]} {
         if {[string match $w.* [focus]]} { focus . }
         Free $w
         Fall $w

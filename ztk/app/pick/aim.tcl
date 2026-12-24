@@ -26,7 +26,7 @@
 #   - The words that just went do not come back within `back` ms.
 
 namespace eval aim {
-    variable every 100
+    variable every 300
     variable settle 150
     variable each 250
     variable back 500
@@ -163,13 +163,17 @@ proc aim::Symbol {mine status value args} {
     variable where
     if {$mine != $turn} return
     if {$status eq "ok" && $value ne ""} {
-        set thing [pick::Thing $value]
-        set rows [lmap r [lrange [dict get $thing rows] 0 1] { string cat [dict get $r label] " " [dict get $r value] }]
-        set id [dict get $value id]
-        Answer [list [dict create kind thing key [list symbol $id] name [dict get $thing title] about [join $rows ", "] symbol $id things {}]] ""
+        Answer [list [Vessel $value]] ""
         return
     }
     ::lookout::pick at {*}$where -command [list aim::Objects $mine]
+}
+
+proc aim::Vessel {value} {
+    set thing [pick::Thing $value]
+    set rows [lmap r [lrange [dict get $thing rows] 0 1] { string cat [dict get $r label] " " [dict get $r value] }]
+    set id [dict get $value id]
+    dict create kind thing key [list symbol $id] name [dict get $thing title] about [join $rows ", "] symbol $id things {}
 }
 
 proc aim::Objects {mine status value args} {
@@ -293,7 +297,7 @@ proc aim::Choose {list} {
             if {$mark ne ""} { set about "[expr {$about eq "" ? "" : "$about, "}]and [dict get [lindex $list $mark] title]" }
         } elseif {$light ni [list "" $title]} { set about $light }
         # "Q W 1s 3m" alone says nothing to a person who does not know the short form.
-        if {[dict getdef $thing class ""] eq "LIGHTS"} { set title "Light, $title"; regsub {^Light, } $about "" about }
+        if {[dict getdef $thing class ""] eq "LIGHTS"} { set title "Light, $title"; regsub {^Light(,| —) } $about "" about }
         lappend all [dict create kind thing key [list [dict getdef $thing class ""] $title] name $title about $about symbol "" things [linsert [lreplace $list $n $n] 0 $thing] danger [expr {$n in $danger}]]
     }
     set water [Water $list]

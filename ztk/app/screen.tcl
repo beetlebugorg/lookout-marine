@@ -115,9 +115,12 @@ proc screen::open {} {
     bind .chart <<ChartTap>> {+screen::Tap %x %y %d}
     tip::open
     set ::hud::names aim::look
-    bind .chart <<ChartMenu>> {+chart::menu %x %y}
+    bind .chart <<ChartMenu>> {+screen::Hold %x %y %d}
     screen::Scale
 
+    # A press on another part closes the card of a resting finger. The chart does
+    # it by itself.
+    bind . <Button-1> {+if {[hold::shown] && ![string match .hold* %W] && ![string match .chart* %W]} hold::close}
     bind . <Escape> screen::Escape
     tkdnd::drop_target register . DND_Files
     bind . <<DropEnter>> {screen::note "Let go to add this to your charts."}
@@ -180,16 +183,27 @@ proc screen::Scale {} {
 # One press closes one thing: the panel, then the report below it. A message of
 # a fault is last, because a person has to read it.
 proc screen::Escape {} {
+    if {[hold::shown]} { hold::close; return }
     if {[winfo exists .goto]} goto::close elseif {[page::at] eq "" && [rest]} return elseif {[page::at] ne ""} page::back elseif {[pick::shown]} pick::close elseif {[winfo exists .note.close] && [winfo manager .note.close] ne ""} { .note.close invoke }
 }
 
 # A person who moves on with the cross is done with the report that it opened.
 proc screen::Moved {} {
+    hold::close
     rest
     if {[aim::shows]} pick::close
 }
 
+# A finger that rests gets a card beside itself, and a mouse gets a menu.
+proc screen::Hold {x y kind} {
+    if {$kind ne "touch"} { chart::menu $x $y; return }
+    if {[page::shown] && [beside] eq ""} { page::close; return }
+    pick::close
+    hold::at $x $y
+}
+
 proc screen::Tap {x y kind} {
+    if {[hold::shown]} { hold::close; return }
     # A press beside an open page closes it, and does nothing else. On a large
     # window the page stands beside the chart, and the chart has its own work.
     if {[page::shown] && [beside] eq ""} { page::close; return }
@@ -381,6 +395,8 @@ proc screen::Place {} {
         lassign [hud::whatsize [expr {min(480, $x1 - $::hud::size - $gap - $x)}]] wide_ high_
         place .what -x $x -y [expr {$wide && $top > $first ? $top : $y0 + ($::hud::size - 40) / 2}] -anchor nw -width $wide_ -height $high_
     }
+    if {[page::shown] || [pick::shown]} hold::close
+    hold::stand $x0 $y0 $x1 $above
     if {[page::shown]} { Page $x0 $y0 $x1 $y1 $w $h $above $under }
     Report $x0 $x1 $above [expr {$wide ? $top : $top - $::hud::size - $gap}]
     hud::cross .chart -top [expr {$rest ? ($top > $first ? $top : $y0) : max($top, $y0 + $::hud::size)}] -bottom [expr {$h - $above}]
@@ -692,7 +708,7 @@ proc screen::Follow {} {
     variable scaled
     set s [string length [.scale.number cget -text][.scale.band cget -text][.scale.over cget -text]]
     if {$s != $scaled} { set scaled $s; layout }
-    if {[pick::shown]} layout
+    if {[pick::shown] || [hold::shown]} layout
 }
 
 # ---- The rest
