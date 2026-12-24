@@ -12,6 +12,10 @@
 #   motion::end W             ends the way out of W at once
 #   motion::pull HANDLES W COMMAND     a finger pulls the sheet W down by one of
 #                             HANDLES. COMMAND closes it
+#   motion::grow W WIDTH HEIGHT ?SCRIPT?    the edges of W go to that size. Nothing
+#                             in W moves with them, so more or less of it shows.
+#                             SCRIPT runs after each step
+#   motion::size W ?WIDTH HEIGHT?    the size that W has now, or a new one at once
 #   motion::near SCRIPT       SCRIPT moves the chart a short way, so its glide is
 #                             short. A finger that stops it is no tap
 #   motion::less              1 when the system asks for no motion
@@ -31,6 +35,11 @@ namespace eval motion {
     variable fade 150
     variable chart 420
     variable near 300
+    variable grow 150
+    # W to {WIDTH HEIGHT} now, and to {FROM GOAL TIME SCRIPT} while it grows
+    variable sizes {}
+    variable grows {}
+    variable ticks ""
     # A sheet starts as low as its height, in steps
     variable step 80
     variable steps 14
@@ -55,6 +64,8 @@ namespace eval motion {
 }
 
 proc motion::begin {} {
+    variable sizes {}
+    variable grows {}
     variable came {}
     variable there {}
     variable going {}
@@ -94,6 +105,47 @@ proc motion::Setting {} {
     set still $new
     set ::chart::glides [expr {!$still}]
     ::lookout::chart glide [expr {$still ? 0 : $chart / 1000.0}]
+}
+
+proc motion::size {w args} {
+    variable sizes
+    variable grows
+    if {[llength $args]} { dict set sizes $w $args; dict unset grows $w }
+    expr {[dict exists $sizes $w] ? [dict get $sizes $w] : ""}
+}
+
+proc motion::grow {w width height {script ""}} {
+    variable sizes
+    variable grows
+    variable ticks
+    set to [list $width $height]
+    set now [size $w]
+    if {$now eq "" || [less]} { size $w {*}$to; Sized $w $script; return }
+    if {[dict exists $grows $w] ? [lindex [dict get $grows $w] 1] eq $to : $now eq $to} return
+    dict set grows $w [list $now $to [Now] $script]
+    after cancel $ticks
+    Tick
+}
+
+proc motion::Sized {w script} {
+    if {[winfo exists $w] && [winfo manager $w] eq "place"} { place $w -width [lindex [size $w] 0] -height [lindex [size $w] 1] }
+    uplevel #0 $script
+}
+
+proc motion::Tick {} {
+    variable sizes
+    variable grows
+    variable grow
+    variable ticks
+    foreach w [dict keys $grows] {
+        if {![dict exists $grows $w]} continue
+        lassign [dict get $grows $w] from to t script
+        set left [expr {max(0, 1 - ([Now] - $t) / double($grow)) ** 3}]
+        dict set sizes $w [lmap a $from b $to { expr {round($b + ($a - $b) * $left)} }]
+        if {$left == 0} { dict unset grows $w }
+        Sized $w $script
+    }
+    if {[dict size $grows]} { set ticks [after 12 motion::Tick] }
 }
 
 proc motion::near {script} {

@@ -297,6 +297,11 @@ proc aim::Choose {list} {
         lappend all [dict create kind thing key [list [dict getdef $thing class ""] $title] name $title about $about symbol "" things [linsert [lreplace $list $n $n] 0 $thing] danger [expr {$n in $danger}]]
     }
     set water [Water $list]
+    # The report begins with what the line says, and not with a contour beside it.
+    foreach class {LNDARE DRGARE DEPARE} {
+        set n [lsearch -exact [lmap thing $list { dict getdef $thing class "" }] $class]
+        if {$n > 0} { set list [linsert [lreplace $list $n $n] 0 [lindex $list $n]] }
+    }
     list $all [dict create kind water key [list water $water] name $water about "" symbol "" things $list]
 }
 
