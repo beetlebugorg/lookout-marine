@@ -36,6 +36,23 @@ test window.size-2 {at the smallest size each part is in the window} -body {
     }
 } -result {{} {} {}}
 
+test window.grid-9 {no page covers the numbers of the boat on a wide window} -body {
+    screen_on computer
+    set out {}
+    foreach size {1280x800 1024x600 800x480 844x390} {
+        wm geometry . $size
+        drive::Settle
+        foreach page {Settings Display Depths Boat Charts Ships {Boat data} Plugins About} {
+            page::open $page
+            drive::Settle
+            if {[page::covers]} { lappend out "$size $page" }
+            page::close
+            drive::Settle
+        }
+    }
+    set out
+} -cleanup { wm geometry . 1280x800; drive::Settle } -result {}
+
 test window.full-screen-1 {F11 goes to full screen and back, also from a field} -constraints !mac -body {
     screen_on computer
     drive::key F11

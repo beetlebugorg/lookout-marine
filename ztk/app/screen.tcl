@@ -526,8 +526,8 @@ proc screen::Top {part} {
 }
 
 # The panel with pages. On a narrow window it is a sheet that covers the
-# numbers, as the design has it. On a wide one the numbers stay free, if that
-# leaves enough height.
+# numbers, as the design has it. On a wide one the numbers stay free: a person who
+# sets something still sees the speed and the depth.
 proc screen::Page {x0 y0 x1 y1 w h above under} {
     variable wide
     if {[motion::held]} return
@@ -535,9 +535,8 @@ proc screen::Page {x0 y0 x1 y1 w h above under} {
     set keys [dict get [insets] keyboard]
     if {$keys} { incr h -$keys; set y1 [expr {$h - 8}]; set above $y1 }
     if {$wide} {
-        set low [expr {$above - $under >= 420 ? $above : $y1}]
         set width [expr {min($x1 - $x0, [lindex $::page::trail 0 0] eq "Settings" ? 680 : 480)}]
-        page::Place $x0 $under $width [expr {$low - $under}] 1
+        page::Place $x0 $under $width [expr {$above - $under}] 1
         foreach part {.scale .picture .follow} { if {[winfo manager $part] ne "" && [dict get [place info $part] -anchor] eq "sw"} { place forget $part } }
     } else {
         # A part of the chart shows above it.
