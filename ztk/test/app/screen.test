@@ -233,7 +233,7 @@ test window.rest-2 {a press on the numbers or on the button shows the controls, 
 } -result {{1 1 1 1} {} {0 0 1 1} {1 1 1 1} {} {0 0 1 1} {1 1 1 1} {} {0 0 1 1} 0}
 
 # Waits until no edge moves any more
-proc grown_out {} { for {set n 0} {$n < 200 && [dict size $::motion::grows]} {incr n} { wait 12 } }
+proc grown_out {} { drive::Settle; for {set n 0} {$n < 200 && [dict size $::motion::grows]} {incr n} { wait 12 } }
 
 test window.rest-6 {the card gets higher for the buttons, the numbers stay in their place, and what lies above goes with its edge} -setup { moving phone follow off; at_rest } -body {
     wait 20; grown_out
