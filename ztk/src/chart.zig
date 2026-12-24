@@ -458,6 +458,8 @@ pub const Chart = struct {
         // The end of the least time between two frames.
         var free_at: i64 = std.math.minInt(i64);
         ch.library.open();
+        // What an earlier run did not finish goes on with no word of a screen.
+        if (ch.library.queue.items.len > 0) until = .{ .at = ch.clock() };
         defer ch.library.close();
         ch.noaa.open(ch);
         defer ch.noaa.close(ch);

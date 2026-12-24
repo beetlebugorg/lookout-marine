@@ -603,6 +603,10 @@ pub const LibraryApi = struct {
     /// Deletes each folder in the root whose name begins with the prefix. Slow.
     sweep: *const fn ([*:0]const u8) callconv(.c) usize,
     band_name: *const fn (c_int) callconv(.c) Text,
+    /// The settings file: a list in it, and to write it now.
+    list: *const fn (*Store, [*:0]const u8, [*:0]const u8, *usize) callconv(.c) ?[*]const Text,
+    set_list: *const fn (*Store, [*:0]const u8, [*:0]const u8, [*]const [*:0]const u8, usize) callconv(.c) void,
+    flush: *const fn (*Store) callconv(.c) void,
 };
 
 /// The core itself.
@@ -629,6 +633,9 @@ pub const library: LibraryApi = .{
     .trash_prefix = lookout_bake_trash_prefix,
     .sweep = lookout_bake_sweep,
     .band_name = lookout_usage_band_name,
+    .list = lookout_store_list,
+    .set_list = lookout_store_set_list,
+    .flush = lookout_store_flush,
 };
 
 // include/lookout.h
