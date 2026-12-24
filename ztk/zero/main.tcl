@@ -7,7 +7,16 @@
 
 set home [file dirname [file normalize [info script]]]
 source $home/core.tcl
-source $home/cards.tcl
+# With a drawn chart in the folder (`chart.t57` of `tile57 drawing --area`, and the
+# two readers of tile57), the chart is shapes. Without it, it is prepared pictures.
+set chart [expr {[file exists $home/chart.t57] ? "drawn" : "cards"}]
+if {$chart eq "drawn"} {
+    source $home/drawing.tcl
+    source $home/region.tcl
+    source $home/drawn.tcl
+} else {
+    source $home/cards.tcl
+}
 source $home/ask.tcl
 source $home/splash.tcl
 
@@ -230,15 +239,15 @@ set ::core::charts {/charts/annapolis}
 set ::core::progress {state idle}
 
 # The chart, the numbers of the chart, and day and night are real here.
-core::does chart {verb args} { cards::chart $verb {*}$args }
+core::does chart {verb args} { ${::chart}::chart $verb {*}$args }
 rename ::lookout::chart {}
-proc ::lookout::chart {verb args} { cards::chart $verb {*}$args }
+proc ::lookout::chart {verb args} { ${::chart}::chart $verb {*}$args }
 core::does pick {verb args} {
     if {$verb eq "at"} { ask::at {*}[lrange $args 0 1] [lindex $args end] } else { {*}[lindex $args end] ok "" }
 }
-proc ::lookout::view {w} { cards::view $w }
+proc ::lookout::view {w} { ${::chart}::view $w }
 proc ::lookout::build {} { return "" }
-bind . <<LookoutMariner>> {+cards::scheme [::lookout::mariner get scheme] }
+bind . <<LookoutMariner>> {+${::chart}::scheme [::lookout::mariner get scheme] }
 proc Angle {v width plus minus} {
     set a [expr {abs($v)}]; set d [expr {int($a)}]; set m [format %06.3f [expr {($a - $d) * 60}]]
     if {$m eq "60.000"} { incr d; set m 00.000 }
@@ -350,11 +359,11 @@ proc board::look {} {
     # Above the scale, which grows when the chart is larger than its survey
     set top [expr {[winfo exists .scale] && [winfo ismapped .scale] ? [winfo y .scale] - 12 : [winfo height .] - 76}]
     place .truth -x 16 -y $top -anchor sw
-    if {[cards::covered]} { place forget .nochart } else { place .nochart -relx .5 -rely .5 -y -60 -anchor center }
+    if {[${::chart}::covered]} { place forget .nochart } else { place .nochart -relx .5 -rely .5 -y -60 -anchor center }
 }
 
 ask::open $home/ask
-cards::open $home/charts -76.4767 38.9763 13.4
+if {$chart eq "drawn"} { drawn::open $home/chart.t57 -76.4767 38.9763 13.4 } else { cards::open $home/charts -76.4767 38.9763 13.4 }
 window::size
 splash::show
 screen::open
