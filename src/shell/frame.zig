@@ -91,6 +91,15 @@ pub fn withPictures(step: Step, pending: bool) Step {
     };
 }
 
+/// The step with own ship taken into account, which walks on between two fixes
+/// with nothing behind it. `ms` is how long it needs for a way that a person
+/// can see, null when it stands. A slow poll would show it in hops.
+pub fn withShip(step: Step, ms: ?c_int) Step {
+    const due = ms orelse return step;
+    if (step.verdict == .render or (step.verdict == .wait and step.wait_ms <= due)) return step;
+    return .{ .verdict = .wait, .wait_ms = due, .ticks_since_change = step.ticks_since_change };
+}
+
 /// The step with an unwritten change taken into account: the pose, or a
 /// setting. A stopped loop asks nothing, so the last pan before a mariner sits
 /// down to read never reached the disk. `ms` is how long until the change may
@@ -199,6 +208,20 @@ test "a pending picture keeps the loop ticking, and with none the step is unchan
     try t.expectEqual(now, withPictures(now, true));
     const frame = Step{ .verdict = .render };
     try t.expectEqual(frame, withPictures(frame, true));
+}
+
+test "own ship on its way is asked for in time, and a standing one is not" {
+    const stopped = Step{ .verdict = .idle, .ticks_since_change = 3 };
+    const poll = Step{ .verdict = .wait, .wait_ms = poll_ms, .ticks_since_change = 3 };
+    try t.expectEqual(stopped, withShip(stopped, null));
+    try t.expectEqual(poll, withShip(poll, null));
+    try t.expectEqual(@as(c_int, 40), withShip(stopped, 40).wait_ms);
+    try t.expectEqual(Verdict.wait, withShip(stopped, 40).verdict);
+    try t.expectEqual(@as(c_int, 40), withShip(poll, 40).wait_ms);
+    // A step that comes sooner keeps its time.
+    try t.expectEqual(poll, withShip(poll, 900));
+    const frame = Step{ .verdict = .render };
+    try t.expectEqual(frame, withShip(frame, 40));
 }
 
 test "an unwritten change brings a stopped loop back once" {
