@@ -19,7 +19,7 @@ systems of the new app in [ztk/](ztk/), which has its own lists: `ztk-linux`,
 The S-57, S-101 and raster chart engine.
 
 - License: MIT
-- Commit: `5d404970dcba0d5e4d3af0c598026105269cf117`
+- Commit: `3b8f64a8c084c7c9785d617b8fddb3cc1265bbab`
 - Copyright: © 2026 Jeremy Collins
 - Pinned in: `build.zig.zon`
 - Upstream: <https://github.com/beetlebugorg/tile57>

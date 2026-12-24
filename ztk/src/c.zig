@@ -288,6 +288,7 @@ pub const Api = struct {
     rotate_drag_logical: *const fn (*Handle, f32, f32, f32, f32) callconv(.c) void,
     reset_rotation: *const fn (*Handle) callconv(.c) void,
     screen_to_geo: *const fn (*Handle, f32, f32, *f64, *f64) callconv(.c) void,
+    water_logical: *const fn (*Handle, f32, f32, f32, [*]f32, usize) callconv(.c) void,
     geo_to_screen: *const fn (*Handle, f64, f64, *f32, *f32) callconv(.c) void,
     follow_set: *const fn (*Handle, c_int) callconv(.c) void,
     follow_active: *const fn (*Handle) callconv(.c) c_int,
@@ -427,6 +428,7 @@ pub const core: Api = .{
     .rotate_drag_logical = lookout_rotate_drag_logical,
     .reset_rotation = lookout_reset_rotation,
     .screen_to_geo = lookout_screen_to_geo,
+    .water_logical = lookout_water_logical,
     .geo_to_screen = lookout_geo_to_screen,
     .follow_set = lookout_follow_set,
     .follow_active = lookout_follow_active,
@@ -660,6 +662,7 @@ extern fn lookout_zoom_about_logical(h: *Handle, dzoom: f64, x_pt: f32, y_pt: f3
 extern fn lookout_rotate_drag_logical(h: *Handle, x0_pt: f32, y0_pt: f32, x1_pt: f32, y1_pt: f32) void;
 extern fn lookout_reset_rotation(h: *Handle) void;
 extern fn lookout_screen_to_geo(h: *Handle, x_pt: f32, y_pt: f32, lon: *f64, lat: *f64) void;
+extern fn lookout_water_logical(h: *Handle, x_pt: f32, y_pt: f32, most: f32, out: [*]f32, count: usize) void;
 extern fn lookout_geo_to_screen(h: *Handle, lon: f64, lat: f64, x_pt: *f32, y_pt: *f32) void;
 extern fn lookout_follow_set(h: *Handle, on: c_int) void;
 extern fn lookout_follow_active(h: *Handle) c_int;

@@ -408,6 +408,7 @@ const Core = struct {
         .rotate_drag_logical = rotate,
         .reset_rotation = northup,
         .screen_to_geo = toGeo,
+        .water_logical = waterAt,
         .geo_to_screen = toScreen,
         .follow_set = followSet,
         .follow_active = followActive,
@@ -982,6 +983,10 @@ const Core = struct {
         lon.* = k.view.lon + x * 0.5;
         lat.* = k.view.lat - y * 0.5;
     }
+    /// Water to the right of the point only.
+    fn waterAt(_: *c.Handle, _: f32, _: f32, most: f32, out: [*]f32, n: usize) callconv(.c) void {
+        for (out[0..n], 0..) |*o, i| o.* = if (i > 0 and i < n / 2) most else 0;
+    }
     fn toScreen(h: *c.Handle, lon: f64, lat: f64, x: *f32, y: *f32) callconv(.c) void {
         const k = of(h);
         x.* = @floatCast((lon - k.view.lon) * 2);
@@ -1330,6 +1335,15 @@ test "a place and a pin are in points, also on a screen with two pixels for each
     try r.until("lookout::chart pins", "here {2.0 4.0}");
     _ = try r.it.eval("lookout::chart unpin here");
     try testing.expectEqual(300, r.core.w);
+}
+
+test "the water around a point is one length for each of 48 directions" {
+    var r: Rig = undefined;
+    try rig(&r);
+    defer r.deinit();
+    _ = try r.it.eval("lookout::chart water 2 4 52 -command answer");
+    try r.until("list [lindex $got 0 0] [expr {[lindex $got 0 1] eq [list 0.0 {*}[lrepeat 23 52.0] {*}[lrepeat 24 0.0]]}]", "ok 1");
+    try r.expect("catch {lookout::chart water 2 4 65 -command answer} m; set m", "expected a distance from 0 to 64 but got \"65\"");
 }
 
 test "a question gets its answer when no chart is open, and when the chart ends first" {
