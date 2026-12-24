@@ -704,7 +704,7 @@ test plugin.install-1 {a file shows what it may do, and only the button installs
     lappend out [core::calls {plugin install *}] [page::at] [drive::sees Tides]
 } -result {Install 1 0 Plugins 0 {{plugin install /d/Tides.lkplug -command {plugin::Installed Tides}}} Plugins 1}
 
-test plugin.open-1 {a plugin that another app opens asks, and a chart goes on the list} -body {
+test library.opened-file-1 {a plugin that another app opens asks, and a chart goes on the list} -body {
     screen_on phone file $::tides
     start::show
     event generate . <<OpenFile>> -data "/d/My Tides.lkplug"
