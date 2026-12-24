@@ -175,7 +175,7 @@ pub fn build(inputs: Inputs) Error!Style {
     // layer per set, above the area fills, below every line, symbol and
     // label — the picture replaces the water tint, never the survey.
     if (inputs.rasters.len != 0) {
-        const spliced = spliceRasters(std.heap.c_allocator, style.json, inputs.rasters) catch
+        const spliced = spliceRasters(std.heap.c_allocator, style.json, inputs.rasters, cc.tile57_mariner_image_dim(&inputs.mariner)) catch
             return Error.SpliceFailed;
         style.deinit();
         style = .{ .json = spliced, .alloc = std.heap.c_allocator };
@@ -278,7 +278,11 @@ fn layerInsertAfterBackground(json: []const u8, start: usize) usize {
 /// parser: sources go right after `"sources":{`, and the layers go in front
 /// of the first layer whose type is neither `background` nor `fill` — above
 /// every area fill, below every line, symbol and label.
-fn spliceRasters(alloc: std.mem.Allocator, json: []const u8, sets: []const RasterSet) ![]u8 {
+///
+/// `dim` is the brightness of each picture, 0..1. A photo at full brightness
+/// takes the night vision that the dusk and night colors protect. It is no
+/// opacity: the overlay lies over the chart, and the chart would show in it.
+fn spliceRasters(alloc: std.mem.Allocator, json: []const u8, sets: []const RasterSet, dim: f32) ![]u8 {
     var srcs: std.ArrayList(u8) = .empty;
     defer srcs.deinit(alloc);
     var lyrs: std.ArrayList(u8) = .empty;
@@ -289,10 +293,12 @@ fn spliceRasters(alloc: std.mem.Allocator, json: []const u8, sets: []const Raste
         try srcs.print(alloc, "\"{s}\":{{\"type\":\"raster\",\"tiles\":[\"{s}/{{z}}/{{x}}/{{y}}\"]," ++
             "\"tileSize\":{d},\"minzoom\":{d},\"maxzoom\":{d}}},", .{ s.source_name, s.source_name, s.tile_size, s.minzoom, s.maxzoom });
         try lyrs.print(alloc, "{{\"id\":\"{s}-underlay\",\"type\":\"raster\",\"source\":\"{s}\"," ++
-            "\"layout\":{{\"visibility\":\"{s}\"}}}},", .{ s.source_name, s.source_name, if (s.visible) "visible" else "none" });
+            "\"paint\":{{\"raster-brightness-max\":{d:.2}}}," ++
+            "\"layout\":{{\"visibility\":\"{s}\"}}}},", .{ s.source_name, s.source_name, dim, if (s.visible) "visible" else "none" });
         // Leading comma: this rides after the last chart layer.
         try overs.print(alloc, ",{{\"id\":\"{s}-overlay\",\"type\":\"raster\",\"source\":\"{s}\"," ++
-            "\"layout\":{{\"visibility\":\"{s}\"}}}}", .{ s.source_name, s.source_name, if (s.visible_over) "visible" else "none" });
+            "\"paint\":{{\"raster-brightness-max\":{d:.2}}}," ++
+            "\"layout\":{{\"visibility\":\"{s}\"}}}}", .{ s.source_name, s.source_name, dim, if (s.visible_over) "visible" else "none" });
     }
 
     const src_tag = "\"sources\":{";
@@ -605,4 +611,33 @@ test "the basemap dims with the colour scheme" {
     const night = try basemap.layersJson(std.testing.allocator, cc.TILE57_SCHEME_NIGHT);
     defer std.testing.allocator.free(night);
     try std.testing.expect(!std.mem.eql(u8, day, night));
+}
+
+test "a picture dims at night, under the chart and over it" {
+    const json =
+        \\{"version":8,"sources":{"chart":{"type":"vector","tiles":["chart/{z}/{x}/{y}"]}},
+        \\ "layers":[{"id":"bg","type":"background"},{"id":"coalne","type":"line","source":"chart"}]}
+    ;
+    const sets = [_]RasterSet{.{ .source_name = "photo", .minzoom = 0, .maxzoom = 9, .tile_size = 256, .visible = true, .visible_over = false }};
+    var m: cc.tile57_mariner = undefined;
+    cc.tile57_mariner_defaults(&m);
+    for ([_]c_uint{ cc.TILE57_SCHEME_DAY, cc.TILE57_SCHEME_NIGHT }, 0..) |scheme, i| {
+        m.scheme = scheme;
+        const out = try spliceRasters(std.testing.allocator, json, &sets, cc.tile57_mariner_image_dim(&m));
+        defer std.testing.allocator.free(out);
+        const parsed = try std.json.parseFromSlice(std.json.Value, std.testing.allocator, out, .{});
+        defer parsed.deinit();
+        var found: usize = 0;
+        for (parsed.value.object.get("layers").?.array.items) |l| {
+            if (!std.mem.eql(u8, l.object.get("type").?.string, "raster")) continue;
+            found += 1;
+            const b = switch (l.object.get("paint").?.object.get("raster-brightness-max").?) {
+                .float => |x| x,
+                .integer => |x| @as(f64, @floatFromInt(x)),
+                else => return error.NoNumber,
+            };
+            if (i == 0) try std.testing.expectEqual(@as(f64, 1), b) else try std.testing.expect(b > 0.1 and b < 0.5);
+        }
+        try std.testing.expectEqual(@as(usize, 2), found);
+    }
 }
