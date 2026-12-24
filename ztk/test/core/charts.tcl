@@ -30,6 +30,9 @@ if {$step eq "first"} {
     check "it opens" {[until {[lindex [lookout::chart state] 0] eq "open"}]}
     set path [dict get [lindex [lookout::library list] 0] path]
     check "it is in view" {[until {[lindex [lookout::chart view] 2] > 6}]}
+    # A place of its own, as the view of the whole chart comes also by itself.
+    lookout::chart go -76.47 38.97 -zoom 12
+    check "a place of its own" {[until {abs([lindex [lookout::chart view] 2] - 12) < 0.01}]}
     set before [lookout::chart view]
     charts::Switch $path 0
     check "off: no chart is left" {[until {[lookout::library charts] eq ""}]}
