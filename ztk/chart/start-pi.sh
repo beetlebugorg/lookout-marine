@@ -1,7 +1,9 @@
 #!/bin/sh
-# Starts the chart on a Raspberry Pi.
+# Starts Lookout Marine on a Raspberry Pi.
 #
-#   sh start.sh [CHART.pmtiles]
+#   sh start.sh [CHART.pmtiles ...]
+#
+# bench.sh starts the small program lookout-chart with it (LOOKOUT_PROGRAM).
 #
 # On Wayland, ztk loses the picture of the chart when it draws the window with
 # the graphics chip of the Pi (driver v3d). It draws the window on the CPU
@@ -13,4 +15,4 @@ if [ -n "${WAYLAND_DISPLAY:-}" ] && [ -z "${ZTK_RENDERER:-}" ]; then
     case $(readlink "$d") in */v3d) export ZTK_RENDERER=cpu;; esac
   done
 fi
-exec ./lookout-chart "${@:-chart.pmtiles}"
+exec "./${LOOKOUT_PROGRAM:-lookout}" "${@:-chart.pmtiles}"

@@ -7,6 +7,7 @@
 # It says no name of the machine and no address.
 cd "$(dirname "$0")" || exit 1
 chart=${1:-chart.pmtiles}
+export LOOKOUT_PROGRAM=lookout-chart
 export LOOKOUT_VIEW="${LOOKOUT_VIEW:--76.4767,38.9763,14}"
 {
   echo "== machine"

@@ -49,18 +49,23 @@ done
 
 pi='-Dtarget=aarch64-linux-gnu.2.36 -Dcpu=cortex_a72'
 "$z16" build lib $pi -Doptimize=ReleaseFast --search-prefix "$libs/usr" --prefix "$top/zig-out/pi"
-cd ztk/chart
-"$z17" build $pi -Doptimize=fast "-Dcore=$top/zig-out/pi/lib" --search-prefix "$libs/usr" --prefix "$top/zig-out/pi"
+# The app, and the small program that measures the chart. The app has no plugins
+# here yet: the wasm runtime is not built for this system.
+for part in ztk ztk/chart; do
+  cd "$top/$part"
+  "$z17" build $pi -Doptimize=fast -Dplugins=false "-Dcore=$top/zig-out/pi/lib" --search-prefix "$libs/usr" --prefix "$top/zig-out/pi"
+done
 
 name=LookoutChart-$version-raspberry-pi
 out=$top/zig-out/$name
 rm -rf "$out"
 mkdir -p "$out"
-cp "$top/zig-out/pi/bin/lookout-chart" "$out/"
+cp "$top/zig-out/pi/bin/lookout" "$top/zig-out/pi/bin/lookout-chart" "$out/"
+cp -R "$top/zig-out/pi/bin/app" "$out/app"
 # The debug data is three quarters of the program. The objcopy of Zig 0.17
 # cannot remove it, and the strip of macOS reads no Linux program.
 for strip in llvm-strip aarch64-linux-gnu-strip; do
-  if command -v $strip > /dev/null; then $strip -g "$out/lookout-chart"; break; fi
+  if command -v $strip > /dev/null; then $strip -g "$out/lookout" "$out/lookout-chart"; break; fi
 done
 cp "$top/ztk/chart/bench-pi.sh" "$out/bench.sh"
 cp "$top/ztk/chart/start-pi.sh" "$out/start.sh"
