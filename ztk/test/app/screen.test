@@ -404,7 +404,8 @@ test pick.cross-9 {the line is live while the chart moves, and says each thing a
 test pick.cross-10 {a fast drag of five seconds over a harbor: the words are calm, and nothing moves} -body {
     wm geometry . 360x640
     crossover [list $water]
-    set places { lmap w {.what .bar .scale .compass .chart.crossline1} { box $w } }
+    # The right edge of the line goes with its words.
+    set places { list [lrange [box .what] 0 1] {*}[lmap w {.bar .scale .compass .chart.crossline1} { box $w }] }
     set was [eval $places]
     set steps {}
     for {set n 0} {$n < 125} {incr n} {
@@ -446,7 +447,7 @@ test pick.cross-13 {one question at a time, and at most ten in a second} -body {
     }
     list $::most [expr {$::count >= 4 && $::count <= 11}]
 } -result {1 1}
-test pick.cross-14 {a long name has one line, and an alarm goes before the line} -body {
+test pick.cross-14 {a long name has two lines, and an alarm goes before the line} -body {
     screen_on phone objects [list $light] follow off
     wm geometry . 320x568
     at_rest
@@ -456,12 +457,12 @@ test pick.cross-14 {a long name has one line, and an alarm goes before the line}
     set was [box .what]
     hud::named "The very long name of a light at the end of a very long pier" "Fl G 4s 4.5m 4M" 1
     drive::Settle
-    set out [list [expr {[box .what] eq $was}] [expr {[winfo height .what] >= 40}] [wrong]]
+    set out [list [expr {[lrange [box .what] 0 1] eq [lrange $was 0 1]}] [winfo height .what] [wrong]]
     set ::core::alerts [list [danger 1 alarm]]
     core::tell Alerts
     drive::Settle
     lappend out [winfo ismapped .alert] [wrong]
-} -result {1 1 {} 1 {}}
+} -result {1 58 {} 1 {}}
 
 test pick.fade-1 {a finger and a wheel on the fade scroll the report, and it goes at the end} -body {
     set rows [lmap n {1 2 3 4 5 6 7 8 9 10 11 12 13 14 15} { list label "Row $n" value "Value $n" depth 0 file "" }]
@@ -2250,15 +2251,53 @@ test window.loader-2 {the line at the top says the work on the first charts, a p
     drive::Settle
     lappend out [page::at] [winfo ismapped .what]
 } -result {0 {Preparing charts, 120 of 939} 1 {} {Depth 1.8 to 3.6 m} 1 {Preparing charts, 120 of 939} Charts 0}
-test hud.what-1 {a long name loses its middle and not its number} -body {
+test hud.what-1 {a long name gets a second line, and a longer one keeps its number} -body {
     lmap {room name about} {
         400 "Eastport Harbor Entrance Light 5" "Fl G 4s"
         300 "Eastport Harbor Entrance Light 5" "Fl G 4s 4.5m 4M"
         216 "Eastport Harbor Entrance Light 5" "Fl G 4s"
         216 "Annapolis Harbor Channel Lighted Buoy 14" ""
+        216 "The very long name of a light at the end of a very long pier Light 5" ""
         216 Wreck ""
-    } { set text [hud::Fitted $room $name $about]; list $text [expr {[font measure {Inter -16 bold} $text] <= $room}] }
-} -result {{{Eastport Harbor Entrance Light 5 · Fl G 4s} 1} {{Eastport Harbor Entrance Light 5} 1} {{Eastport Harbor… Light 5} 1} {{Annapolis… Buoy 14} 1} {Wreck 1}}
+    } { set text [hud::Fitted $room $name $about]; list $text [expr {[tcl::mathfunc::max {*}[lmap l [split $text \n] { font measure {Inter -16 bold} $l }]] <= $room}] }
+} -result [list {{Eastport Harbor Entrance Light 5 · Fl G 4s} 1} {{Eastport Harbor Entrance Light 5} 1} "{Eastport Harbor Entrance\nLight 5} 1" "{Annapolis Harbor Channel\nLighted Buoy 14} 1" "{The very long name of a\nlight at the end of… Light 5} 1" {Wreck 1}]
+
+# The width, the height, and the corner of the line, less those at the start
+proc grown {} { lmap a [box .what] b $::start { expr {$a - $b} } }
+
+test hud.what-2 {the line grows with its words at once, gets smaller later, and its left and upper edges never move} -body {
+    crossover [list $water]
+    set ::start [box .what]
+    set out {}
+    foreach {name about} {"Harbor Entrance Light 5" "" "Depth 1.8 to 3.6 m" "" "Annapolis Harbor Channel Lighted Buoy 14" "" "Depth 1.8 to 3.6 m" ""} {
+        hud::named $name $about 1
+        drive::Settle
+        lassign [grown] x y r b
+        lappend out [list $x $y [expr {$r > 0}] $b]
+    }
+    wait 700
+    lappend out [expr {[lindex [grown] 2] > 0}]
+    wait 500
+    lappend out [grown]
+} -result {{0 0 1 0} {0 0 1 0} {0 0 1 18} {0 0 1 18} 1 {0 0 0 0}}
+
+test hud.what-3 {the edge moves in steps, and the words stay in their place} -setup { moving phone follow off objects [list $water]; at_rest } -body {
+    rename motion::Now motion::Now0
+    set ::now 0
+    proc motion::Now {} { incr ::now 5 }
+    event generate .chart <<ChartMoved>> -data touch
+    drive::Settle
+    walk 400
+    set ::sizes {}
+    trace add variable ::hud::linesize write { apply {args { lappend ::sizes [lindex $::hud::linesize 0]; lappend ::words [winfo x .what.name] }} }
+    hud::named "Harbor Entrance Light 5" "Fl G 4s" 1
+    wait 400
+    list [expr {[llength $::sizes] > 5}] [expr {$::sizes eq [lsort -integer $::sizes]}] [lsort -unique $::words]
+} -cleanup {
+    set ::less 1
+    trace remove variable ::hud::linesize write [lindex [trace info variable ::hud::linesize] 0 1]
+    rename motion::Now {}; rename motion::Now0 motion::Now
+} -result {1 1 1}
 
 test window.building-20 {a chart that its producer withdrew says so for as long as it is open} -body {
     screen_on phone
