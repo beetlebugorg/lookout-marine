@@ -119,7 +119,12 @@ fn start(init: std.process.Init) !void {
     // The snapshot of ztk draws with the CPU and has a hole for a texture, and
     // a test with no display takes pictures with it.
     if (init.environ_map.get("LOOKOUT_COPY") != null or init.environ_map.get("ZTK_HEADLESS") != null) screen.share = false;
-    const store: ?*c.Store = if (try settings(init.environ_map, a)) |dir| c.lookout_store_open(dir) else null;
+    const words = try ui.it.alloc().alloc(ztcl.Value, rest.len);
+    for (rest, words) |t, *w| w.* = .{ .str = t };
+    try ui.it.setVar("argv", try ztcl.value.newList(ui.it.alloc(), words));
+    const dir = try settings(init.environ_map, a);
+    if (!own and !ios and init.environ_map.get("LOOKOUT_MULTI") == null) if (dir) |d| if (try given(init.io, a, d)) return;
+    const store: ?*c.Store = if (dir) |d| c.lookout_store_open(d) else null;
     ch = .{
         .gpa = gpa,
         .io = init.io,
@@ -160,9 +165,6 @@ fn start(init: std.process.Init) !void {
     try ui.app.it.register("lookout::table", @import("areas/table.zig").run);
     try ui.app.it.register("lookout::mariner", @import("areas/mariner.zig").run);
     try ui.app.it.register("lookout::build", build);
-    const words = try ui.it.alloc().alloc(ztcl.Value, rest.len);
-    for (rest, words) |t, *w| w.* = .{ .str = t };
-    try ui.it.setVar("argv", try ztcl.value.newList(ui.it.alloc(), words));
     try ui.app.it.register("lookout::font", @import("areas/font.zig").run);
     try ui.app.it.register("lookout::format", @import("areas/format.zig").run);
     try ui.app.it.register("lookout::parse", @import("areas/format.zig").read);
@@ -174,6 +176,37 @@ fn start(init: std.process.Init) !void {
         exit(1);
     };
     try ui.run();
+}
+
+/// Whether an app that is open took the files of this start, see single.tcl.
+/// A fault there is no reason to open no window.
+fn given(io: std.Io, a: std.mem.Allocator, dir: [:0]const u8) !bool {
+    const path = try beside(io, a, "app/single.tcl") orelse return false;
+    var secret: [16]u8 = undefined;
+    io.randomSecure(&secret) catch return false;
+    try ui.it.setVar("folder", .{ .str = dir });
+    const word = try a.dupe(u8, &std.fmt.bytesToHex(secret, .lower));
+    try ui.it.setVar("word", .{ .str = word });
+    try ui.it.setVar("single", .{ .str = path });
+    const first = ui.it.eval("source $single; single::first $folder $word $argv") catch |e| {
+        std.debug.print("lookout: no search for an open window: {s}\n", .{@errorName(e)});
+        return false;
+    };
+    if (std.mem.eql(u8, try ui.it.str(first), "0")) return true;
+    door = .{ .path = try std.fs.path.joinZ(a, &.{ dir, "window" }), .word = word };
+    return false;
+}
+
+/// The file with the port and the word of this app, see single.tcl.
+var door: ?struct { path: [:0]const u8, word: []const u8 } = null;
+
+/// Takes the file away, if it is not that of a later app.
+fn close() void {
+    const d = door orelse return;
+    var buf: [256]u8 = undefined;
+    const io = ui.app.io.?;
+    const text = std.Io.Dir.cwd().readFile(io, d.path, &buf) catch return;
+    if (std.mem.indexOf(u8, text, d.word) != null) std.Io.Dir.cwd().deleteFile(io, d.path) catch {};
 }
 
 /// `lookout::build`: the day and the commit of the source, or nothing.
@@ -236,6 +269,7 @@ fn exit(code: u8) noreturn {
 }
 
 fn end() void {
+    close();
     ch.stop();
     if (ch.store) |s| c.lookout_store_close(s);
     ch.store = null;

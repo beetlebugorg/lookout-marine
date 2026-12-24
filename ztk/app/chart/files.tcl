@@ -4,6 +4,7 @@
 #   chart::choose            asks for files, and adds them to the list
 #   chart::folder            the same for a folder
 #   chart::Dropped PATHS     the same for what a person drops on the window
+#   chart::Given PATHS       charts and plugins of a start of the app
 #   chart::open PATHS        opens them and shows all of the chart
 
 namespace eval chart {
@@ -44,15 +45,28 @@ proc chart::Dropped {files} {
     Add $files
 }
 
+proc chart::Given {files} {
+    set plugins [lmap f $files { if {![plugin::Is $f]} continue; set f }]
+    set charts [lmap f $files { if {[plugin::Is $f]} continue; set f }]
+    if {$charts ne ""} {
+        if {[winfo exists .start]} { start::close }
+        open $charts
+    }
+    if {$plugins ne ""} { Dropped $plugins }
+}
+
 proc chart::open {files} {
     variable loose
     set new {}
+    set old {}
     foreach f $files {
         if {[string tolower [file extension $f]] eq ".pmtiles"} { lappend new $f } else { ready::prepare $f }
     }
     if {$new eq ""} return
-    set loose $new
-    Show $new
+    # Those that were opened before stay, behind the new ones.
+    foreach f $loose { if {$f ni $new} { lappend old $f } }
+    set loose [list {*}$new {*}$old]
+    Show [list {*}$loose {*}[::lookout::library charts]] $new
 }
 
 # The list of the charts changed, and the place stays.

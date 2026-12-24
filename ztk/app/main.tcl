@@ -13,11 +13,9 @@ close $f
 
 window::size
 screen::open
-set plugins {}
-set charts {}
-if {[info exists argv]} { foreach f $argv { lappend [expr {[plugin::Is $f] ? "plugins" : "charts"}] [file normalize $f] } }
-if {$charts ne ""} { chart::open $charts } else {
+set files [expr {[info exists argv] ? [lmap f $argv { file normalize $f }] : ""}]
+if {[lsearch -not -glob [string tolower $files] *.lkplug] < 0} {
     ready::open
     start::show
 }
-if {$plugins ne ""} { chart::Dropped $plugins }
+chart::Given $files

@@ -638,7 +638,26 @@ test window.building-2 {an open chart comes into view one time} -body {
     set ::core::state open
     core::tell Chart Chart
     list [core::calls {chart open *}] [core::calls {chart fit}]
-} -result {{{chart open /a.pmtiles}} {{chart fit}}}
+} -cleanup { set ::chart::loose {} } -result {{{chart open /a.pmtiles}} {{chart fit}}}
+
+test window.single-1 {a second file from outside comes into view, and the first one stays} -setup { set ::chart::loose {} } -body {
+    screen_on computer
+    chart::Given {/a.pmtiles}
+    set ::core::view {-76 38 11 0}
+    core::tell Chart
+    set ::core::view {-76 38 12 0}
+    core::tell View Chart
+    chart::Given {/b.pmtiles /a.pmtiles}
+    chart::Given {/c.pmtiles}
+    set out [lindex [core::calls {chart open *}] end]
+    core::tell Chart
+    # The first view goes closer before the others open behind it.
+    foreach zoom {12 13} { set ::core::view [list -70 40 $zoom 0]; core::tell View Chart }
+    lappend out [lindex [core::calls {chart open *}] end]
+} -cleanup {
+    set ::chart::loose {}
+    after cancel $::chart::late
+} -result {chart open /c.pmtiles {chart open {/c.pmtiles /b.pmtiles /a.pmtiles}}}
 
 test hud.narrow-1 {no part lies on another one, at each size} -body {
     set bad {}
