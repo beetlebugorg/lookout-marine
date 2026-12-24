@@ -77,10 +77,14 @@ proc screen::open {} {
     ztk::class .bar add card
     # The form that the bar has now
     variable form ""
+    hud::work .bar.work
+    set ::chart::seen 0
     frame .bar.numbers
     ztk::class .bar.numbers add clear
     hud::numbers .bar.numbers
     hud::fix .bar.numbers.fix
+    hud::what .bar.what aim::open
+    set ::hud::changed screen::layout
     button .bar.turn -image icon-list -width 48 -height 38 -command screen::turn
     ztk::accessible .bar.turn -name "Show the buttons"
     frame .bar.line
@@ -180,7 +184,6 @@ proc screen::Tap {x y kind} {
     # window the page stands beside the chart, and the chart has its own work.
     if {[winfo exists .page] && [beside] eq ""} { page::close; return }
     if {[rest]} return
-    if {[hud::oncard $x $y]} { aim::open; return }
     # A click with a mouse opens a vessel, and nothing else of the chart.
     pick::ask $x $y {*}[expr {$kind eq "touch" ? "" : "symbol"}]
 }
@@ -344,7 +347,8 @@ proc screen::Place {} {
     }
     if {[winfo exists .page]} { Page $x0 $y0 $x1 $y1 $w $h $above $under }
     Report $x0 $x1 $above [expr {$wide ? $top : $top - $::hud::size - $gap}]
-    hud::cross .chart -top [expr {$rest ? ($top > $first ? $top : $y0) : max($top, $y0 + $::hud::size)}] -bottom [expr {$h - $above}]
+    # The line for the name comes with the cross, and must not move it.
+    hud::cross .chart -top [expr {$rest ? ($top > $first ? $top : $y0) : max($top, $y0 + $::hud::size)}] -bottom [expr {$h - $above - ($::hud::shown ? 43 : 0)}]
     # What covers the foot of the chart does not cover the credit.
     foreach part {.page .report} {
         if {![winfo exists $part] || [winfo manager $part] eq ""} continue
@@ -438,14 +442,16 @@ proc screen::Bar {free rest insets} {
     set beside [expr {$free >= 1060}]
     set small [expr {$rest ? [hud::small] : ""}]
     # A drag of the chart with an open report lays out the screen at each step.
-    set is [list $wide $tight $beside $more $small [expr {"slim" in [ztk::class .]}] $insets]
+    set is [list $wide $tight $beside $more $small [expr {"slim" in [ztk::class .]}] $insets $::hud::shown]
     if {$is eq $form} return
     set form $is
     set n .bar.numbers
     set b .bar.buttons
     set all {charts source night settings}
     if {$more} { lappend all more } elseif {[winfo exists $b.more]} { grid forget $b.more }
-    pack forget $n $b .bar.line
+    pack forget $n $b .bar.line .bar.what
+    # The name of what lies under the cross, above the position of the cross
+    if {$::hud::shown} { pack .bar.what -side top -fill x -padx [expr {$rest ? [list [lindex $insets 0] [lindex $insets 1]] : {7 7}}] -pady {3 0} }
     place forget .bar.turn
     grid columnconfigure $n {0 1 2 3 4} -weight 0 -uniform "" -minsize 0
     grid configure $n.fix -pady 0
@@ -469,6 +475,10 @@ proc screen::Bar {free rest insets} {
         incr column
     }
     hud::arrange $small
+    # The large bar has round corners.
+    set in [expr {$rest ? 0 : 20}]
+    place .bar.work -x $in -y 0 -relwidth 1 -width [expr {-2 * $in}] -height 3
+    raise .bar.work
     if {$rest} { Line {*}$insets; return }
     # On a narrow window the numbers and the buttons are in equal columns.
     grid columnconfigure $n {0 1 2} -minsize [expr {$wide ? 0 : 90}] -weight [expr {!$wide}] -uniform [expr {$wide ? "" : "number"}]

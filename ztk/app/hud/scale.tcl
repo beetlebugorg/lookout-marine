@@ -77,8 +77,11 @@ proc hud::Scale {} {
     Set $scale.number -text [::lookout::format scale $n]
     Set $scale.band -text [::lookout::format band $n]
     set over [::lookout::chart overscale]
-    if {$over > 1.05} {
-        Set $scale.over -text [format "Zoomed in ×%.1f past the survey" $over]
-        if {[winfo manager $scale.over] eq ""} { grid $scale.over -row 2 -columnspan 2 -sticky w -padx 14 -pady {0 8} }
-    } else { grid forget $scale.over }
+    # It comes and goes at two numbers, so fingers that rest on a pinch near one
+    # of them do not make it blink.
+    set there [expr {[winfo manager $scale.over] ne ""}]
+    if {$over > ($there ? 1.0 : 1.05)} {
+        Set $scale.over -text [expr {$over < 1.05 ? "Zoomed in past the survey" : [format "Zoomed in ×%.1f past the survey" $over]}]
+        if {!$there} { grid $scale.over -row 2 -columnspan 2 -sticky w -padx 14 -pady {0 8} }
+    } elseif {$there} { grid forget $scale.over }
 }
