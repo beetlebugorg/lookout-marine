@@ -47,7 +47,8 @@ lookout::library prepare $dir/three.zip
 set most 0
 check "a zip of three cells is ready" {set most [expr {max($most, [now total])}]; expr {[ended] && [string match *three.zip [now path]]}}
 puts "   [lookout::library progress]"
-check "the progress counted three" {expr {[now state] eq "done" && $most == 3}}
+# The work can end between the last look and the answer that it ended.
+check "the progress counted three" {set most [expr {max($most, [now total])}]; expr {[now state] eq "done" && $most == 3}}
 check "the charts of both sets" {expr {[names] eq "US3CU1EF US4TE3W0 US5MD1MC US5OR2XF"}}
 
 lookout::library prepare $dir/text.000
