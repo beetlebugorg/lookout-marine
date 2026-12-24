@@ -29,7 +29,8 @@ if {$step eq "first"} {
     check "the file is on the list" {[until {[lookout::library list] ne "" && [lookout::library charts] ne ""}]}
     check "it opens" {[until {[lindex [lookout::chart state] 0] eq "open"}]}
     set path [dict get [lindex [lookout::library list] 0] path]
-    check "it is in view" {[until {[lindex [lookout::chart view] 2] > 6}]}
+    # First all of the chart, and then on to 1:20,000. Only that is the place.
+    check "it is in view" {[until {abs([lookout::chart scale] - 20000) < 200}]}
     set before [lookout::chart view]
     charts::Switch $path 0
     check "off: no chart is left" {[until {[lookout::library charts] eq ""}]}
