@@ -418,6 +418,17 @@ test settings.open-4 {the arrows of all rows stand in one line, and a button end
     dict map {kind list} $ends { lsort -unique $list }
 } -cleanup { set ::chart::loose $::loose } -result {arrow {12 e} button {20 e}}
 
+test page.close-1 {a press beside an open page closes it and opens no report, and the next press opens one} -body {
+    screen_on phone objects [list $::buoy]
+    page::open More
+    drive::Settle
+    set out [winfo exists .page]
+    tap 200 100
+    lappend out [winfo exists .page] [pick::shown]
+    tap 200 100
+    lappend out [pick::shown]
+} -result {1 0 0 1}
+
 test pick.keys-1 {Escape closes the report} -body {
     screen_on computer objects [list $::buoy]
     pick::ask 640 300

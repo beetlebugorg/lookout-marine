@@ -130,6 +130,9 @@ proc screen::Escape {} {
 }
 
 proc screen::Tap {x y kind} {
+    # A press beside an open page closes it, and does nothing else. On a large
+    # window the page stands beside the chart, and the chart has its own work.
+    if {[winfo exists .page] && [beside] eq ""} { page::close; return }
     # A click with a mouse opens a vessel, and nothing else of the chart.
     pick::ask $x $y {*}[expr {$kind eq "touch" ? "" : "symbol"}]
 }
