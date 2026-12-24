@@ -71,14 +71,18 @@ fn rung(feet: bool, depth: f64) f64 {
     return l[l.len - 1];
 }
 
-/// The offered clearance nearest `want`. A tie picks the smaller one.
-fn nearestClearance(feet: bool, want: f64) f64 {
+/// How much smaller than asked an offered clearance may be, in metres. It lets
+/// 2 ft and 0.6 m stand for each other: the difference is 1 cm.
+const clearance_slack_m: f64 = 0.015;
+
+/// The smallest offered clearance that is not under `want`, or the largest one.
+/// The nearest one would turn 1 m into 3 ft, which is 8.6 cm less water than
+/// the person asked for.
+fn offeredClearance(feet: bool, want: f64) f64 {
     const all = if (feet) clearances_feet else clearances_metres;
-    var best = all[0];
-    for (all[1..]) |c| {
-        if (@abs(c - want) < @abs(best - want)) best = c;
-    }
-    return best;
+    const slack = if (feet) clearance_slack_m / metres_per_foot else clearance_slack_m;
+    for (all) |c| if (c + slack >= want) return c;
+    return all[all.len - 1];
 }
 
 /// A value in the unit on screen, cleaned of the error a trip through metres
@@ -102,7 +106,7 @@ pub fn plan(draft_m: f64, clearance_m: f64, feet: bool) Plan {
     const clearance = if (seeded)
         start.clearance
     else
-        nearestClearance(feet, if (std.math.isFinite(clearance_m)) clearance_m / mpu else 0);
+        offeredClearance(feet, if (std.math.isFinite(clearance_m)) clearance_m / mpu else 0);
 
     // Draft plus clearance, rounded up to a whole foot or metre. A chart names
     // its depths in whole numbers, and the fraction belongs to the keel rather
@@ -325,12 +329,30 @@ test "no draft is the starting keelboat" {
 test "the clearance snaps to one the unit offers" {
     // 0.6 m is about 2 ft, and 2 ft is one of the choices.
     try t.expectEqual(@as(f64, 2), plan(1, 0.6, true).clearance);
-    // 3 ft is about 0.9 m, and the nearest metric choice is 1.
+    // 3 ft is about 0.9 m, and the next metric choice is 1.
     try t.expectEqual(@as(f64, 1), plan(1, 3 * metres_per_foot, false).clearance);
     // Beyond either end, the end choice is used.
     try t.expectEqual(@as(f64, 5), plan(1, 99, true).clearance);
     try t.expectEqual(@as(f64, 0.3), plan(1, 0, false).clearance);
     try t.expectEqual(@as(f64, 5), plan(1, 99, true).clearances[3]);
+}
+
+test "a change of unit never takes water from under the keel" {
+    // 1 m is 3.28 ft, so 3 ft is less than the person asked for.
+    try t.expectEqual(@as(f64, 5), plan(1, 1, true).clearance);
+    // Each choice survives the way to the other unit with at most the slack
+    // lost. The largest one of feet, 5 ft, has only 1.5 m to go to.
+    for (clearances_metres) |c| {
+        try t.expect(plan(1, c, true).clearance_m >= c - clearance_slack_m);
+    }
+    for (clearances_feet[0..3]) |c| {
+        const m = c * metres_per_foot;
+        try t.expect(plan(1, m, false).clearance_m >= m - clearance_slack_m);
+    }
+    // More changes of the unit do not make it grow without an end.
+    var m: f64 = 1;
+    for (0..6) |i| m = plan(1, m, i % 2 == 0).clearance_m;
+    try t.expectApproxEqAbs(@as(f64, 1.5), m, 0.03);
 }
 
 test "a change of unit rounds the draft to half a unit" {
