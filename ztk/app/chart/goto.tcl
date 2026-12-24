@@ -1,15 +1,16 @@
-# Two small panels: go to a position that a person types, and show the chart at
-# a scale.
+# Three small panels: go to a position that a person types, show the chart at a
+# scale, and give a marker another name.
 #
 #   goto::place          asks for the position
 #   goto::scale          asks for the scale
+#   goto::name ID NAME   asks for the new name of the marker ID
 #   goto::close
 #
 # The core reads both texts (lookout::parse), so each form that worked in the
 # old apps works here. A wrong text says so and moves nothing.
 
 namespace eval goto {
-    # position or scale
+    # position, scale, or name
     variable kind ""
     variable text ""
     # A person pressed Go with a wrong text, so the panel says what is wrong.
@@ -42,6 +43,19 @@ proc goto::scale {} {
     grid [button .goto.go -text Show -command goto::Go] -row 5 -column 0 -columnspan 6 -sticky ew -padx 18 -pady {8 18}
     ztk::class .goto.go add main
     Show
+}
+
+proc goto::name {id name} {
+    variable text
+    variable marker $id
+    Make name "Name of the marker" Name "Close the name"
+    set text $name
+    grid [button .goto.go -text Save -command goto::Go] -row 3 -column 0 -columnspan 6 -sticky ew -padx 18 -pady {12 18}
+    ztk::class .goto.go add main
+    Show
+    # The first letter that a person writes replaces the old name.
+    .goto.text selection range 0 end
+    .goto.text icursor end
 }
 
 proc goto::close {} {
@@ -96,6 +110,12 @@ proc goto::Read {} {
     variable kind
     variable text
     variable wrong
+    if {$kind eq "name"} {
+        # The core cuts the name there, and an empty one keeps the old name.
+        set got [string range [string trim $text] 0 31]
+        .goto.sub configure -text [expr {[string length [string trim $text]] > 32 ? "The name will be \u201c$got\u201d" : "Up to 32 letters"}]
+        return $got
+    }
     set got [expr {[string trim $text] eq "" ? "" : [::lookout::parse $kind $text]}]
     if {$kind eq "position"} {
         set line "Such as 38 58.3 N 76 27.7 W, or 38.9717, -76.4617"
@@ -120,6 +140,12 @@ proc goto::Go {} {
     variable kind
     variable wrong 1
     set got [Read]
+    if {$kind eq "name"} {
+        variable marker
+        if {$got ne ""} { ::lookout::marker rename $marker $got -command chart::Marked }
+        close
+        return
+    }
     if {$got eq ""} { screen::layout; return }
     if {$kind eq "scale"} { To $got; return }
     ::lookout::chart go {*}$got

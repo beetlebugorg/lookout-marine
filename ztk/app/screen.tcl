@@ -78,6 +78,7 @@ proc screen::open {} {
     noaa::start
     ready::watch screen::layout
     foreach {key steps} {plus 1 equal 1 KP_Add 1 minus -1 KP_Subtract -1} { bind . <Key-$key> [list screen::Key %W [list ::lookout::chart zoom $steps]] }
+    foreach {key step} {Down 1 Up -1} { bind . <Key-$key> [list screen::Key %W [list screen::Object $step]] }
     bind .chart <Configure> {+screen::layout}
     bind . <<Insets>> {+screen::layout}
     bind . <FocusIn> {+if {[string match .page.* %W] || [string match .goto.* %W]} screen::layout}
@@ -97,6 +98,12 @@ proc screen::open {} {
 # A key with no Ctrl belongs to the field that a person writes in.
 proc screen::Key {w command} {
     if {[winfo class $w] ni {Entry TEntry Text}} { {*}$command }
+}
+
+# The arrows go through the objects of a report. An open page has its own use for
+# them.
+proc screen::Object {step} {
+    if {[pick::shown] && [page::at] eq "" && [llength $::pick::things] > 1} { pick::Next $step }
 }
 
 # The scale is a button too: a press opens the field for another one.

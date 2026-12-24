@@ -340,6 +340,7 @@ const Core = struct {
     /// The settings in the file
     stored: ?c.Mariner = null,
     /// The reads that nobody freed.
+    mark: c.Marker = .{},
     open_reads: i32 = 0,
     /// The draw of a frame waits while it is set.
     hold: std.atomic.Value(bool) = .init(false),
@@ -402,6 +403,13 @@ const Core = struct {
         .pick_rows = pickRows,
         .pick_source = pickRows,
         .aux_file = auxFile,
+        .marker_add = markerAdd,
+        .marker_count = markerCount,
+        .marker_get = markerGet,
+        .marker_by_id = markerById,
+        .marker_at = markerAt,
+        .marker_rename = markerRename,
+        .marker_remove = markerRemove,
         .overlay_hit = overlayHit,
         .overlay_info = overlayInfo,
         .alerts_read = alertsRead,
@@ -673,6 +681,36 @@ const Core = struct {
         bytes.* = "\x00\xff\x80";
         len.* = 3;
         mime.* = "image/tiff";
+    }
+    // Room for one mark, with the id 7.
+    fn markerAdd(h: *c.Handle, lon: f64, lat: f64) callconv(.c) u64 {
+        if (of(h).mark.id != 0) return 0;
+        of(h).mark = .{ .id = 7, .lon = lon, .lat = lat, .name = "Mark [exit]" };
+        return 7;
+    }
+    fn markerCount(h: *c.Handle) callconv(.c) u32 {
+        return @intFromBool(of(h).mark.id != 0);
+    }
+    fn markerGet(h: *c.Handle, i: u32, o: *c.Marker) callconv(.c) c_int {
+        return if (i == 0) markerById(h, 7, o) else 0;
+    }
+    fn markerById(h: *c.Handle, id: u64, o: *c.Marker) callconv(.c) c_int {
+        if (id == 0 or of(h).mark.id != id) return 0;
+        o.* = of(h).mark;
+        return 1;
+    }
+    fn markerAt(h: *c.Handle, x: f32, y: f32, o: *c.Marker) callconv(.c) c_int {
+        return if (x == 7 and y == 8) markerById(h, 7, o) else 0;
+    }
+    fn markerRename(h: *c.Handle, id: u64, name: [*:0]const u8) callconv(.c) c_int {
+        if (id == 0 or of(h).mark.id != id) return -1;
+        of(h).mark.name = if (std.mem.eql(u8, std.mem.span(name), "Anchor {")) "Anchor {" else "?";
+        return 0;
+    }
+    fn markerRemove(h: *c.Handle, id: u64) callconv(.c) c_int {
+        if (id == 0 or of(h).mark.id != id) return -1;
+        of(h).mark = .{};
+        return 0;
     }
     fn overlayHit(_: *c.Handle, x: f32, _: f32, o: *c.Overlay) callconv(.c) c_int {
         if (x != 7) return 0;
@@ -970,6 +1008,7 @@ const Rig = struct {
         try r.it.register("lookout::chart", @import("areas/chart.zig").run);
         try r.it.register("lookout::boat", @import("areas/boat.zig").run);
         try r.it.register("lookout::pick", @import("areas/pick.zig").run);
+        try r.it.register("lookout::marker", @import("areas/marker.zig").run);
         try r.it.register("lookout::alert", @import("areas/alert.zig").run);
         try r.it.register("lookout::library", @import("areas/library.zig").run);
         try r.it.register("lookout::noaa", @import("areas/noaa.zig").run);
@@ -1297,6 +1336,22 @@ test "a pick has the objects with their rows, and text of a chart stays text" {
     try r.expect("list [lindex $got 1 1 0] [binary encode hex [lindex $got 1 1 1]]", "image/tiff 00ff80");
     try r.expect("lindex $got 2", "error {the chart has no such file}");
     try testing.expectEqual(0, r.core.open_reads);
+}
+
+test "a mark is dropped, found, renamed, and removed" {
+    var r: Rig = undefined;
+    try rig(&r);
+    defer r.deinit();
+    _ = try r.it.eval("foreach w {{add -76.5 39} {add 1 2} {at 7 8} {at 0 0} {rename 7 Anchor\\ \\{} {rename 8 A} list {remove 7} {remove 7} list {remove -1}} {lookout::marker {*}$w -command answer}");
+    try r.until("llength $got", "11");
+    try r.expect("lindex $got 0", "ok {id 7 name {Mark [exit]} lon -76.5 lat 39.0}");
+    try r.expect("lindex $got 1", "error {the marker was not stored}");
+    try r.expect("lindex $got 2", "ok {id 7 name {Mark [exit]} lon -76.5 lat 39.0}");
+    try r.expect("lindex $got 3", "ok {}");
+    try r.expect("lrange $got 4 5", "{ok {}} {error {there is no such marker}}");
+    try r.expect("dict get [lindex $got 6 1 0] name", "Anchor {");
+    try r.expect("lrange $got 7 end", "{ok {}} {error {there is no such marker}} {ok {}} {error {there is no such marker}}");
+    try r.expect("catch {lookout::marker add 1 95 -command answer}; set ::errorCode", "LOOKOUT marker PLACE");
 }
 
 test "a symbol of a plugin is found at a point and by its id" {

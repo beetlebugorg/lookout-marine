@@ -151,6 +151,7 @@ fn start(init: std.process.Init) !void {
     command.app = .{ .chart = &ch, .answers = &answers };
     try ui.app.it.register("lookout::chart", @import("areas/chart.zig").run);
     try ui.app.it.register("lookout::pick", @import("areas/pick.zig").run);
+    try ui.app.it.register("lookout::marker", @import("areas/marker.zig").run);
     try ui.app.it.register("lookout::boat", @import("areas/boat.zig").run);
     try ui.app.it.register("lookout::alert", @import("areas/alert.zig").run);
     try ui.app.it.register("lookout::library", @import("areas/library.zig").run);

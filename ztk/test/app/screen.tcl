@@ -79,7 +79,7 @@ proc core::screen {} {
     namespace eval ::lan { variable now {} on 1 }
     namespace eval ::core {
         variable state open building 0 view {-76.4767 38.9763 14 0} scale 25000.0 overscale 1.0 follow off courseup off
-        variable fix {state live lon -76.4596 lat 38.9671} pins {} at {-76.4663 38.9702} symbol {} objects {} alerts {} remembered 0 plugins $::plugins table {} open 0 file {} config {} answer reconnecting scheme day mariner {} languages {} charts {} sets {} noaa {} here {} progress {state idle path {} done 0 total 0 chart {} reason {}}
+        variable fix {state live lon -76.4596 lat 38.9671} pins {} at {-76.4663 38.9702} symbol {} objects {} alerts {} remembered 0 plugins $::plugins table {} open 0 file {} config {} answer reconnecting scheme day mariner {} languages {} charts {} sets {} noaa {} here {} progress {state idle path {} done 0 total 0 chart {} reason {}} marks {} on {} full 0
     }
     boat {value 2.675 age 0.4 state live} {value 327.2 age 0.4 state live} {value 5.42 age 0.8 state live}
     does chart {verb args} {
@@ -99,6 +99,22 @@ proc core::screen {} {
         lmap path $args { dict get $::core::values $path }
     }
     does pick {verb args} { {*}[lindex $args end] ok [expr {$verb eq "symbol" ? $::core::symbol : $::core::objects}] }
+    # The marks are {id ID name NAME lon LON lat LAT} in ::core::marks. A press at
+    # the place ::core::on is on the first of them.
+    does marker {verb args} {
+        variable marks
+        set id [lindex $args 0]
+        switch $verb {
+            add { lappend marks [set new [list id [expr {[llength $marks] + 1}] name "Mark [expr {[llength $marks] + 1}]" lon [lindex $args 0] lat [lindex $args 1]]] }
+            rename { set marks [lmap m $marks { if {[dict get $m id] == $id} { dict set m name [lindex $args 1] }; set m }] }
+            remove { set marks [lmap m $marks { if {[dict get $m id] == $id} continue; set m }] }
+        }
+        {*}[lindex $args end] {*}[switch $verb {
+            at { list ok [expr {[lrange $args 0 1] eq $::core::on ? [lindex $marks 0] : ""}] }
+            add { list ok $new }
+            default { expr {$::core::full ? {error {there is no such marker}} : {ok {}}} }
+        }]
+    }
     # The settings that differ from the default are in ::core::mariner.
     does mariner {verb args} {
         variable mariner

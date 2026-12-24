@@ -48,6 +48,9 @@ pub const Text = ?[*:0]const u8;
 /// `lookout_overlay_obj`
 pub const Overlay = extern struct { id: Text = null, id_len: usize = 0, info: ?[*]const u8 = null, info_len: usize = 0, lon: f64 = 0, lat: f64 = 0 };
 
+/// `lookout_marker`
+pub const Marker = extern struct { id: u64 = 0, lon: f64 = 0, lat: f64 = 0, name: Text = null, name_len: usize = 0, dropped: i64 = 0 };
+
 /// `lookout_alerts`
 pub const Alerts = opaque {};
 /// `lookout_alert_severity`
@@ -306,6 +309,13 @@ pub const Api = struct {
     pick_rows: *const fn (*const Feature, *usize) callconv(.c) List(Row),
     pick_source: *const fn (*const Feature, *usize) callconv(.c) List(Row),
     aux_file: *const fn (*Handle, [*:0]const u8, [*:0]const u8, *?[*]const u8, *usize, *Text) callconv(.c) void,
+    marker_add: *const fn (*Handle, f64, f64) callconv(.c) u64,
+    marker_count: *const fn (*Handle) callconv(.c) u32,
+    marker_get: *const fn (*Handle, u32, *Marker) callconv(.c) c_int,
+    marker_by_id: *const fn (*Handle, u64, *Marker) callconv(.c) c_int,
+    marker_at: *const fn (*Handle, f32, f32, *Marker) callconv(.c) c_int,
+    marker_rename: *const fn (*Handle, u64, [*:0]const u8) callconv(.c) c_int,
+    marker_remove: *const fn (*Handle, u64) callconv(.c) c_int,
     overlay_hit: *const fn (*Handle, f32, f32, *Overlay) callconv(.c) c_int,
     overlay_info: *const fn (*Handle, [*:0]const u8, *Overlay) callconv(.c) c_int,
     tables_read: *const fn (*Handle) callconv(.c) ?*Tables,
@@ -406,6 +416,13 @@ pub const core: Api = .{
     .pick_rows = lookout_pick_rows,
     .pick_source = lookout_pick_source,
     .aux_file = lookout_aux_file,
+    .marker_add = lookout_marker_add,
+    .marker_count = lookout_marker_count,
+    .marker_get = lookout_marker_get,
+    .marker_by_id = lookout_marker_by_id,
+    .marker_at = lookout_marker_at,
+    .marker_rename = lookout_marker_rename,
+    .marker_remove = lookout_marker_remove,
     .overlay_hit = lookout_overlay_hit,
     .overlay_info = lookout_overlay_info,
     .tables_read = lookout_tables_read,
@@ -612,6 +629,13 @@ extern fn lookout_plugin_setting_items(s: *const Setting, out_n: *usize) List(It
 extern fn lookout_plugin_item_values(i: *const Item, out_n: *usize) List(ItemValue);
 extern fn lookout_plugin_config_get(h: *Handle, id: [*:0]const u8, out_len: *usize) ?[*]const u8;
 extern fn lookout_plugin_config_set(h: *Handle, id: [*:0]const u8, json: [*:0]const u8) c_int;
+extern fn lookout_marker_add(h: *Handle, lon: f64, lat: f64) u64;
+extern fn lookout_marker_count(h: *Handle) u32;
+extern fn lookout_marker_get(h: *Handle, i: u32, out: *Marker) c_int;
+extern fn lookout_marker_by_id(h: *Handle, id: u64, out: *Marker) c_int;
+extern fn lookout_marker_at(h: *Handle, x_pt: f32, y_pt: f32, out: *Marker) c_int;
+extern fn lookout_marker_rename(h: *Handle, id: u64, name: [*:0]const u8) c_int;
+extern fn lookout_marker_remove(h: *Handle, id: u64) c_int;
 extern fn lookout_overlay_hit(h: *Handle, x_pt: f32, y_pt: f32, out: *Overlay) c_int;
 extern fn lookout_overlay_info(h: *Handle, id: [*:0]const u8, out: *Overlay) c_int;
 extern fn lookout_tables_read(h: *Handle) ?*Tables;

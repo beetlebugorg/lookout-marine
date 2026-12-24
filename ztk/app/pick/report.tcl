@@ -5,6 +5,8 @@
 #   pick::shown          1 while the report is there
 #
 # A vessel or another symbol of a plugin comes before the objects of the chart.
+# "Data of the chart" opens a fold with each attribute as the chart file has it. The
+# up and down arrows go through the objects.
 # On a wide window the report is a card beside the object, and moves with it.
 # On a narrow one it is a sheet above the numbers (app/screen.tcl places both).
 
@@ -14,6 +16,8 @@ namespace eval pick {
     variable index 0
     # The place that a person asked for. An answer for an older one is late.
     variable turn 0
+    # 1 while the fold with the data of the chart is open
+    variable fold 0
     # Where it is on the screen, until the report has its place
     variable touched ""
 }
@@ -59,6 +63,7 @@ proc pick::Show {list lon lat} {
     variable things $list
     variable index 0
     variable place [list $lon $lat]
+    variable fold 0
     if {![winfo exists $card]} Make
     ::lookout::chart pin report $lon $lat
     Fill
@@ -113,8 +118,9 @@ proc pick::Fill {} {
     variable card
     variable things
     variable index
+    variable fold
     set thing [lindex $things $index]
-    set known [dict merge {title "" subtitle "" rows {} notes {} empty "" footnote ""} $thing]
+    set known [dict merge {title "" subtitle "" rows {} notes {} empty "" footnote "" source {}} $thing]
     $card.title configure -text [dict get $known title]
     $card.sub configure -text [dict get $known subtitle]
     if {[dict get $known subtitle] eq ""} { grid remove $card.sub } else { grid $card.sub }
@@ -125,11 +131,14 @@ proc pick::Fill {} {
         if {[$t index end-1c] ne "1.0"} { $t insert end \n }
         $t insert end $text $part
     }
+    if {[dict get $known source] ne ""} { Source $t [dict get $known source] }
     $t configure -state disabled
     $t tag configure label -font {Inter -14} -spacing1 8
     $t tag configure value -font {Inter -16 bold}
     $t tag configure note -font {Inter -16} -spacing1 8
-    $t yview moveto 0
+    $t tag configure raw -font {Inter -14}
+    # An open fold begins at the top, so a person sees its data at once.
+    $t yview [expr {$fold ? "data" : "1.0"}]
     set more [expr {[llength $things] - 1}]
     $card.next configure -text "$more more here"
     if {$more} {
@@ -153,10 +162,34 @@ proc pick::Text {thing} {
     return $out
 }
 
-proc pick::Next {} {
+# The last line of the text is the button of the fold, and its data below it.
+proc pick::Source {t source} {
+    variable fold
+    button $t.fold -text [expr {$fold ? "Hide the data of the chart" : "Data of the chart"}] -font {Inter -16 bold} -padx 16 -command pick::Fold
+    ztk::class $t.fold add press
+    $t insert end \n
+    $t window create end -window $t.fold -pady 10
+    $t mark set data "end -1 line linestart"
+    $t mark gravity data left
+    if {!$fold} return
+    foreach r $source {
+        # A part of another attribute stands below it, a step to the right.
+        $t insert end "\n[string repeat "\u2003" [dict get $r depth]][dict get $r label]" raw
+        if {[dict get $r value] ne ""} { $t insert end "  [dict get $r value]" raw }
+    }
+}
+
+proc pick::Fold {} {
+    variable fold
+    set fold [expr {!$fold}]
+    Fill
+}
+
+proc pick::Next {{step 1}} {
     variable things
     variable index
-    set index [expr {($index + 1) % [llength $things]}]
+    variable fold 0
+    set index [expr {($index + $step) % [llength $things]}]
     Fill
     screen::layout
 }
