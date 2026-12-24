@@ -104,7 +104,7 @@ proc hud::Numbers {} {
     set was $aged
     set aged [expr {$line && $shown ne "" && [winfo width .] < 480}]
     foreach {f name text unit age say} $all {
-        ztk::class $f.value [expr {$aged ? "add" : "remove"}] aged
+        app::class $f.value [expr {$aged ? "add" : "remove"}] aged
         Number $f $name $text $unit $age $say [expr {!$aged || [llength $shown] < 2}]
     }
     if {$aged != $was} { set ::screen::form ""; screen::layout }
