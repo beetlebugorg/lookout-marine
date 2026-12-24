@@ -16,7 +16,12 @@ proc settle {} {
 # A view with the scale 1:N at LON LAT. The core moves in its own time.
 proc go {lon lat n} {
     lookout::chart go $lon $lat -scale $n
-    for {set i 0} {$i < 500 && abs([lookout::chart scale] / $n - 1) > .001} {incr i} { set ::tick 0; after 20 {set ::tick 1}; vwait ::tick }
+    set end [expr {[clock milliseconds] + 10000}]
+    while {[clock milliseconds] < $end} {
+        lassign [lookout::chart view] x y
+        if {abs([lookout::chart scale] / $n - 1) < .001 && abs($x - $lon) < 1e-6 && abs($y - $lat) < 1e-6} break
+        set ::tick 0; after 20 {set ::tick 1}; vwait ::tick
+    }
     settle
 }
 # The words of each object at AT with the smallest scale N
@@ -32,6 +37,14 @@ settle
 if {[lookout::chart state] ne "open"} { puts "FAILED [lookout::chart state]"; exit 1 }
 lookout::chart fit
 settle
+# The view of a new chart moves for a moment.
+set was ""
+while {$was ne [lookout::chart view]} {
+    set was [lookout::chart view]
+    set end [expr {[clock milliseconds] + 300}]
+    while {[clock milliseconds] < $end} { set ::tick 0; after 20 {set ::tick 1}; vwait ::tick }
+}
+puts "the middle is $was"
 lassign [lookout::chart view] lon lat
 go $lon $lat 8000
 
