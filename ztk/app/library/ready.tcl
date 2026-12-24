@@ -11,8 +11,12 @@ namespace eval ready {
     variable changed ""
     variable busy 0
     variable opening 0
+    # Who does the work: the chart sets, or the service of NOAA
+    variable from library
     # The charts before the work
     variable had {}
+    # The new charts of the last work are not on the list yet
+    variable late 0
     # A person switched a set or removed one, and the chart does not know yet
     variable turned 0
 }
@@ -22,6 +26,7 @@ proc ready::watch {command} {
     variable busy 0
     variable opening 0
     app::on . <<LookoutLibrary>> ready::Read
+    app::on . <<LookoutNoaa>> ready::Read
     Read
 }
 
@@ -43,14 +48,33 @@ proc ready::finding {} {
     return 0
 }
 
+# The work of the sets, or else of NOAA. One of them keeps the card to its end.
+proc ready::Now {} {
+    variable busy
+    variable from
+    set p [::lookout::library progress]
+    if {$busy && $from eq "library" || [dict get $p state] in {reading working}} { set from library; return $p }
+    set n [noaa::Progress]
+    if {$busy || [dict get $n state] eq "working"} { set from noaa; return $n }
+    return $p
+}
+
+# The charts that came since the start of the work
+proc ready::New {} {
+    variable had
+    lmap c [::lookout::library charts] { if {$c in $had} continue; set c }
+}
+
 proc ready::Read {} {
+    variable late
+    variable from
     variable busy
     variable opening
     variable had
-    set p [::lookout::library progress]
+    set p [Now]
     set state [dict get $p state]
     if {$state in {reading working}} {
-        if {!$busy} { set had [::lookout::library charts] }
+        if {!$busy} { set had [::lookout::library charts]; set late 0 }
         set busy 1
         Show $p
         page::refresh
@@ -61,21 +85,35 @@ proc ready::Read {} {
         destroy .ready
         {*}$::ready::changed
         # A stop keeps the charts that are ready.
-        if {$state eq "failed"} {
+        if {$from eq "noaa"} {
+            if {$state eq "failed" && [page::at] ne "Waters"} { screen::note "The charts from NOAA did not come. [noaa::Sentence [dict get $p reason]]" 1 }
+        } elseif {$state eq "failed"} {
             charts::Failed [dict get $p path] [dict get $p reason]
             # The page says it, when a person looks at it.
             if {[page::at] ne "Charts"} { screen::note "[file tail [dict get $p path]] did not open: [dict get $p reason]." 1 }
         }
-        if {$state eq "done" || ($state eq "stopped" && [dict get $p done] > 0)} {
-            set new {}
+        if {$state eq "done" || $from eq "noaa" || ($state eq "stopped" && [dict get $p done] > 0)} {
+            set new [New]
             set name [file rootname [file tail [dict get $p path]]]
-            foreach c [::lookout::library charts] { if {$c ni $had} { lappend new $c } }
             # A cell that was ready before comes into view again.
             if {$new eq ""} { foreach c [::lookout::library charts] { if {[file rootname [file tail $c]] eq $name} { lappend new $c } } }
-            All $new
-            page::refresh
-            return
+            if {$new eq "" && $from eq "noaa"} {
+                # The set can come to the list after the end of the work. And a
+                # new edition of a chart has the name of the old one.
+                set late 1
+                if {$state eq "done" && $had ne ""} { set ::ready::turned 1 }
+            } else {
+                All $new
+                page::refresh
+                return
+            }
         }
+    }
+    if {$late && [New] ne ""} {
+        set late 0
+        All [New]
+        page::refresh
+        return
     }
     if {$opening} {
         chart::Tell
@@ -115,7 +153,7 @@ proc ready::Show {p} {
         ztk::class $w.bar.done add done
         ztk::accessible $w.bar -role progressbar -name "Getting the chart ready"
         label $w.now -justify left
-        button $w.stop -text Stop -command {::lookout::library stop}
+        button $w.stop -text Stop
         foreach {part class} {title title name sub bar track now now stop press} { ztk::class $w.$part add $class }
         grid $w.title -columnspan 2 -sticky w -padx 18 -pady {14 0}
         grid $w.name -columnspan 2 -sticky w -padx 18 -pady {2 0}
@@ -136,11 +174,13 @@ proc ready::Show {p} {
     }
     if {[$w.name cget -text] ne $name} { $w.name configure -text $name; set new 1 }
     $w.now configure -text $text
+    $w.stop configure -command [dict getdef $p stop {::lookout::library stop}]
     if {$new} { {*}$changed }
 }
 
 # How far the work is, in words
 proc ready::Far {p} {
+    if {[dict exists $p text]} { return [dict get $p text] }
     if {[dict get $p state] eq "reading"} { return "Looking at the files…" }
     if {[dict get $p total] < 2} { return "This can take a minute." }
     set text "[dict get $p done] of [dict get $p total]"

@@ -73,6 +73,7 @@ proc screen::open {} {
     # The item in the menu of a Mac
     if {[tk windowingsystem] eq "aqua"} { proc ::tk::mac::ShowPreferences {} { page::open Settings } }
     alarm::watch screen::layout
+    noaa::start
     ready::watch screen::layout
     foreach {key steps} {plus 1 equal 1 KP_Add 1 minus -1 KP_Subtract -1} { bind . <Key-$key> [list screen::Key %W [list ::lookout::chart zoom $steps]] }
     bind .chart <Configure> {+screen::layout}
@@ -206,6 +207,8 @@ proc screen::Layout {} {
     foreach {part text} {.note .note.text .ready .ready.name} {
         if {![winfo exists $part] || ($ready && $part eq ".ready")} continue
         $text configure -wraplength [expr {max(80, min(440, $middle - 80))}]
+        # "Stop" is at the right of this one.
+        if {$part eq ".ready"} { .ready.now configure -wraplength [expr {max(80, min(440, $middle - 140))}] }
         update idletasks
         set high [winfo reqheight $part]
         if {$top + $high > $limit} { place forget $part; continue }
@@ -249,7 +252,10 @@ proc screen::Page {x0 y0 x1 y1 w h above under} {
         page::Place 0 $top $w [expr {$h - $top}] 0
         foreach part {.compass .zoom .scale .follow} { place forget $part }
     }
-    grid configure .page.view -pady [list 0 [expr {$wide ? 8 : $h - $y1}]]
+    # The lowest part leaves room for the bar of a phone.
+    set low [expr {$wide ? 8 : $h - $y1}]
+    grid configure .page.view -pady [list 0 [expr {$::page::foot eq "" ? $low : 0}]]
+    if {$::page::foot ne ""} { grid configure .page.foot -pady [list 0 $low] }
     raise .page
     if {[winfo exists .alert]} { raise .alert }
     if {[winfo exists .note] && [winfo manager .note] ne ""} { raise .note }

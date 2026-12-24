@@ -612,8 +612,8 @@ test hud.narrow-2 {the field with the focus stays above the keyboard} -body {
 # ---- The panel with pages, and the page of the charts
 
 set two {
-    {path /d/Annapolis name Annapolis on 1 read 1 charts 1 pictures 0 unprepared 0 refused 0 size 2400000 bands {Overview 0 General 0 Coastal 0 Approach 0 Harbor 1 Berthing 0}}
-    {path "/d/The Bay.zip" name "The Bay" on 0 read 1 charts 42 pictures 1 unprepared 3 refused 2 size 96000000 bands {Overview 0 General 2 Coastal 10 Approach 0 Harbor 30 Berthing 0}}
+    {path /d/Annapolis name Annapolis on 1 read 1 charts 1 pictures 0 unprepared 0 refused 0 noaa 0 size 2400000 bands {Overview 0 General 0 Coastal 0 Approach 0 Harbor 1 Berthing 0}}
+    {path "/d/The Bay.zip" name "The Bay" on 0 read 1 charts 42 pictures 1 unprepared 3 refused 2 noaa 0 size 96000000 bands {Overview 0 General 2 Coastal 10 Approach 0 Harbor 30 Berthing 0}}
 }
 proc text_of {{w .page}} {
     concat {*}[lmap x [drive::Widgets $w] {
@@ -852,7 +852,7 @@ test settings.live-1 {each page has controls with names and sizes for a finger, 
 } -result {{} {} {} {} {} {} {} {} {} {}}
 
 test settings.open-2 {a refresh keeps the rows, the focus, and the scroll} -body {
-    screen_on phone sets [lmap n {1 2 3 4 5 6 7 8 9 10 11 12 13 14} { list path /d/$n name "Set $n" on 1 read 1 charts $n pictures 0 unprepared 0 refused 0 size 1000 bands {} }]
+    screen_on phone sets [lmap n {1 2 3 4 5 6 7 8 9 10 11 12 13 14} { list path /d/$n name "Set $n" on 1 read 1 charts $n pictures 0 unprepared 0 refused 0 noaa 0 size 1000 bands {} }]
     drive::click Charts
     set last [drive::Widgets .page.view.rows]
     flex scroll .page.view 0 200

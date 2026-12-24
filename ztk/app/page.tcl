@@ -20,11 +20,13 @@
 #   page::pick NAME SUB {KEY TEXT ...} KEY COMMAND      one of two to four. With
 #                                                no NAME it takes the whole line
 #   page::to NAME SUB VALUE COMMAND              goes to another page
-#   page::state NAME SUB TEXT good|bad|off ?COMMAND?
+#   page::state NAME SUB TEXT good|bad|off|none ?COMMAND?
 #   page::parts {TEXT NUMBER ...}                under the row before: a bar with a
 #                                                part for each number, light to dark
 #   page::bar DONE TOTAL TEXT                    how far a work is
 #   page::buttons {TEXT COMMAND ?main? ...}      one line: {{TEXT COMMAND main} ...}
+#   page::foot                                   the rows after it stay at the foot
+#                                                of the panel, and do not scroll
 #   page::own KEY                                {PATH NEW}: a frame for a widget
 #                                                of the page itself
 #
@@ -46,6 +48,8 @@ namespace eval page {
     variable rows {}
     variable order {}
     variable next 0
+    # The first row of the foot, in `order`, or nothing
+    variable foot ""
     # The value of each switch, by its path
     variable value
     array set value {}
@@ -120,6 +124,14 @@ proc page::Make {} {
     ztk::class .page.view add view
     grid .page.top -row 0 -column 0 -columnspan 3 -sticky ew -padx 8 -pady {8 0}
     grid .page.view -row 1 -column 2 -sticky nsew
+    frame .page.foot
+    ztk::class .page.foot add foot
+    frame .page.foot.line -height 1
+    ztk::class .page.foot.line add rule
+    frame .page.foot.rows
+    ztk::class .page.foot.rows add clear
+    grid columnconfigure .page.foot.rows 0 -weight 1
+    pack .page.foot.line .page.foot.rows -fill x
     grid columnconfigure .page 2 -weight 1
     grid rowconfigure .page 1 -weight 1
     pack .page.top.close -side right
@@ -133,7 +145,7 @@ proc page::Turn {} {
     variable rows {}
     variable order {}
     variable value
-    destroy .page.view.rows
+    destroy .page.view.rows {*}[winfo children .page.foot.rows]
     array unset value
     frame .page.view.rows
     ztk::class .page.view.rows add rows
@@ -160,6 +172,7 @@ proc page::Fill {} {
     variable value
     set trail [Shown]
     set args [lassign [lindex $trail end] name]
+    variable foot ""
     set old $order
     set order {}
     lassign [dict get $pages $name] body title
@@ -178,12 +191,13 @@ proc page::Fill {} {
             grid $w -row $n -column 0 -sticky ew
             # A line stands between two rows, and not above a heading.
             if {[winfo exists $w.rule]} {
-                set after [lindex $order $n+1]
+                set after [expr {$n + 1 == $foot ? "" : [lindex $order $n+1]}]
                 if {$after ne "" && [winfo exists [dict get $rows $after].rule]} { grid $w.rule } else { grid remove $w.rule }
             }
             incr n
         }
     }
+    if {$foot ne ""} { grid .page.foot -row 2 -column 0 -columnspan 3 -sticky ew } else { grid remove .page.foot }
     Side
     set deep [expr {[llength $trail] > ([Beside] ? 2 : 1)}]
     if {$title ne ""} { set name [{*}$title {*}$args] }
@@ -246,7 +260,8 @@ proc page::Place {x y width height is} {
 proc page::Need {} {
     set rows [expr {max([winfo reqheight .page.view.rows], [Beside] ? [winfo reqheight .page.side] + 16 : 0)}]
     set pad [dict get [grid info .page.view] -pady]
-    expr {[winfo reqheight .page.top] + 8 + $rows + [lindex $pad end] + 4}
+    set low [expr {$::page::foot ne "" ? [winfo reqheight .page.foot] + [lindex [dict get [grid info .page.foot] -pady] end] : 0}]
+    expr {[winfo reqheight .page.top] + 8 + $rows + $low + [lindex $pad end] + 4}
 }
 
 # ---- The rows
@@ -261,11 +276,14 @@ proc page::Row {kind name} {
     variable rows
     variable order
     variable next
+    variable foot
     set key [list $kind $name]
     while {$key in $order} { lappend key again }
+    # A row does not move between the two parts.
+    if {$foot ne ""} { lappend key foot }
     lappend order $key
     if {[dict exists $rows $key]} { return [list [dict get $rows $key] 0] }
-    set w .page.view.rows.r[incr next]
+    set w [expr {$foot ne "" ? ".page.foot.rows" : ".page.view.rows"}].r[incr next]
     frame $w
     ztk::class $w add clear
     dict set rows $key $w
@@ -432,7 +450,7 @@ proc page::state {name sub text sign {command ""}} {
         Control $w $w.word
     }
     Set $w.word $text
-    $w.word configure -image icon-[dict get {good dot bad alarm off ring} $sign]
+    $w.word configure -image [dict get {good icon-dot bad icon-alarm off icon-ring none {}} $sign]
     ztk::class $w.word [expr {$sign eq "bad" ? "add" : "remove"}] badtext
     if {$command ne ""} { foreach l [list $w $w.name $w.sub $w.word] { bind $l <ButtonRelease-1> $command } }
 }
@@ -499,6 +517,8 @@ proc page::buttons {list} {
 }
 
 proc page::own {key} { Row own $key }
+
+proc page::foot {} { variable foot; variable order; set foot [llength $order] }
 
 # The words get the width that the control leaves. The rows are the item of a
 # view that scrolls, so nothing else limits them.
