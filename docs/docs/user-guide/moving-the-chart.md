@@ -33,8 +33,8 @@ Press the scale at the bottom left.
 
 ## Going to a position
 
-Choose **Go to…** in the menu, or press Ctrl+F. On a small screen, it is **Go to a
-place** under **More**. Type the latitude first:
+Choose **Go to a place…** in the menu, or press Ctrl+F. On a small screen, it is under
+**More**. Type the latitude first:
 
 - `38 58.3 N 76 27.7 W`
 - `38.9717, -76.4617`
@@ -51,7 +51,7 @@ A Mac uses Command in place of Ctrl.
 | Ctrl+O | Add a folder with charts |
 | Ctrl+Shift+O | Add a file |
 | Ctrl++ and Ctrl+− | Zoom in and out |
-| Ctrl+0 | Show all of the chart |
+| Ctrl+0 | Show all charts |
 | Ctrl+↑ | North up |
 | Ctrl+F | Go to a position |
 | Ctrl+L | Next colors: day, dusk, night |
@@ -74,8 +74,8 @@ A Mac uses Command in place of Ctrl.
 | Pinch on a trackpad | Zooms at the pointer. |
 | Double click | Zooms in at the pointer. |
 | Right button | Opens the menu of that place. |
-| Pointer on a vessel | Shows its data. |
-| Click on a vessel | Keeps its card open. A click elsewhere closes it. |
+| Pointer on a ship | Shows its data. |
+| Click on a ship | Keeps its card open. A click elsewhere closes it. |
 
 ## Touch gestures
 
@@ -85,7 +85,7 @@ A Mac uses Command in place of Ctrl.
 | Pinch | Zooms between the fingers. |
 | Twist two fingers | Turns the chart. |
 | Tap | Brings that place under the cross, and names it. |
-| Tap a vessel | Opens its card. |
+| Tap a ship | Opens its card. |
 | Rest one finger | Opens a small card: what is there, a marker, and the position. |
 | Double tap | Zooms in. |
 | Tap with two fingers | Zooms out. |

@@ -7,7 +7,7 @@ sidebar_position: 1
 # Getting started
 
 :::warning Not for navigation
-This is an early build. Keep your official charts and your paper backup.
+This is a prototype. Keep your official charts and your paper backup.
 :::
 
 ## Installing Lookout
@@ -44,18 +44,34 @@ protected your PC**. Choose **More info**, then **Run anyway**.
 Download the new file and put it in the place of the old one. Your charts,
 connections, and settings stay.
 
-## Choosing charts at the first start
+## Setting up at the first start
 
-The app comes with a map of the world and no charts. The first screen asks what
-you want.
+The app comes with a map of the world and no charts. The first screen asks where your
+charts come from.
 
 ![The first screen of Lookout](../img/start.webp)
 
 - **Get free charts from NOAA.** For the waters of the United States.
-- **Open a chart.** For charts that you already have as files.
+- **Use charts on this device.** For charts that you already have as files.
 - **Choose an online chart.** A map from the internet. It needs a connection.
-- **Look around first.** Closes the screen. You find all of this again under
-  **Charts** in the bar.
+- **Set up later.** Closes the screen. You find all of this again under **Charts** in the
+  bar.
+
+**Go on** leads to the next step, and the arrow leads back. **Later** ends the setup.
+
+### Setting the depths for your boat
+
+Type the draft of your boat, and choose how much water must be left under the keel.
+
+![The page Your boat, with the depths for a draft of 1.8 meters](../img/your-boat.webp)
+
+The picture shows at once what your chart will color as danger, shallow, safe, and deep.
+A chart has no tide and no waves in its depths, and a survey can be old. Leave room for
+that.
+
+You can change this later. It is on the page
+[Depths](mariner-settings.md#setting-the-safety-line-and-the-colors-of-the-water) in the
+settings.
 
 ## Getting your charts
 
@@ -98,7 +114,7 @@ Your files stay where they are, and Lookout never writes to them.
 
 ## Finding your water
 
-- Press **Go to…** in the menu, and type a position such as `38 58.3 N 76 27.7 W`.
+- Press **Go to a place…** in the menu, and type a position such as `38 58.3 N 76 27.7 W`.
   On a small screen, it is under **More**.
 - Or connect your instruments, and press **Back to boat**.
 

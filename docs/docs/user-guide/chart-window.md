@@ -70,7 +70,7 @@ rests on the chart opens a small card with the same name, and moves nothing.
 ![The report of a depth area](../img/report.webp)
 
 The report says in words what the chart knows about the object, and which chart it
-comes from. **5 more here** opens the list of the other objects at this place.
+comes from. **Next** goes to the other objects at this place, with a count.
 **Data of the chart** shows the values as they are in the file. **Copy** copies
 the whole report as text.
 

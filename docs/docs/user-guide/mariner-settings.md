@@ -42,6 +42,10 @@ you read from two steps away.
 
 ![The page Depths](../img/settings-depths.webp)
 
+**Your boat.** Type the draft of your boat, and choose the water that must be left under
+the keel. **Use these depths** then sets the four numbers below. You can also set each one
+yourself.
+
 **Safety line.** The depth that your boat needs. Lookout colors shallower water as
 not safe, and draws the line bold.
 
@@ -91,9 +95,9 @@ lets you choose it.
 [instrument connections](instrument-connections.md) and
 [Signal K servers](signal-k-servers.md).
 
-## Setting the vessels and the alarm
+## Setting the ships and the alarm
 
-**Vessels** and **Alarms** belong to the traffic around you. See
+**Ships** and **Alarms** belong to the traffic around you. See
 [AIS traffic](ais-traffic.md).
 
 ## Adding a plugin

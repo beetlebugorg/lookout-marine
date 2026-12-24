@@ -54,7 +54,7 @@ press the row, then **Remove**, then **Yes, remove it**.
 
 - The position, the speed, the course, and the depth in the bar.
 - [Your boat](your-boat.md) on the chart, with its lines.
-- [The vessels around you](ais-traffic.md), if there is an AIS receiver.
+- [The ships around you](ais-traffic.md), if there is an AIS receiver.
 - The [laylines](your-boat.md#reading-the-port-and-starboard-laylines), if the
   instruments send the true wind.
 
@@ -66,9 +66,9 @@ look at the power of the gateway, the address, and the port.
 **Connected, and no boat.** The gateway sends no position. Look at the GPS, and at what
 the gateway passes on.
 
-**Vessels, and no boat.** The same: AIS comes, and your own position does not.
+**Ships, and no boat.** The same: AIS comes, and your own position does not.
 
-**A boat, and no vessels.** The gateway sends no AIS. Some gateways have a port of its
+**A boat, and no ships.** The gateway sends no AIS. Some gateways have a port of its
 own for it.
 
 **A dash for the depth.** The depth sounder is off, or has sent nothing for two

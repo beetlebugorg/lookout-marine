@@ -48,7 +48,7 @@ The states are those of
 switch do not belong together.
 
 **Connected, with the words "own ship not named".** The server does not say which
-vessel is yours. Set the identity of your vessel in the server.
+boat is yours. Set the identity of your boat in the server.
 
 **Connected, and no data at all.** The server has no instruments. Its web page on
 port 3000 lists what it receives.

@@ -2,7 +2,7 @@
 
 **A chart app for your boat. It draws official ENC charts, and shows your boat and the traffic around you on them.**
 
-> **Not for navigation. Not an ECDIS.** Lookout is an early build. It is not certified, not type approved, and it has never been through conformance testing. It implements as much of the IHO standards as makes sense for recreational boating.
+> **Not for navigation. Not an ECDIS.** Lookout is a prototype. It is not certified, not type approved, and it has never been through conformance testing. It implements as much of the IHO standards as makes sense for recreational boating.
 
 ![A boat off Annapolis in Lookout, by day](docs/docs/img/chart.webp)
 
@@ -23,9 +23,9 @@ For other waters, add a folder or a `.zip` with S-57 charts. Lookout draws the m
 
 Connect an NMEA 0183 gateway or a Signal K server over the network of your boat. The chart then shows your boat with its course, its track, and its laylines, and the bar shows position, speed, course, and depth.
 
-AIS vessels show on the chart and in a list, with the closest pass first. An alarm warns of a vessel that will pass close.
+Ships with AIS show on the chart and in a list, with the closest pass first. An alarm warns of a ship that will pass close.
 
-![A collision alarm for a vessel that passes close](docs/docs/img/alarm.webp)
+![A collision alarm for a ship that passes close](docs/docs/img/alarm.webp)
 
 ## Every symbol comes from the IHO catalog
 

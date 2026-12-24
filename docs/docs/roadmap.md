@@ -34,8 +34,8 @@ in the later lists has a date.
 
 **Other traffic**
 
-- AIS vessels and aids to navigation on the chart.
-- A list of the targets, sorted by closest approach or by another column.
+- Ships with AIS and aids to navigation on the chart.
+- A list of the ships, sorted by closest approach or by another column.
 - A collision alarm with a banner and a tone.
 
 **Plugins**
@@ -44,7 +44,7 @@ in the later lists has a date.
 
 ## Reading the chart
 
-- **Search for a name.** **Go to…** finds a position. It does not find a
+- **Search for a name.** **Go to a place…** finds a position. It does not find a
   harbor or a buoy by its name yet.
 - **The outline of a picked object.** The report marks the point you picked. It
   does not trace the line or the area that the object covers.

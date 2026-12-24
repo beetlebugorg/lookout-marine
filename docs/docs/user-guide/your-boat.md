@@ -21,7 +21,7 @@ Two lines run out of it.
   bow points, from the compass.
 - **The course line** is longer and has a small circle on its end. It shows your
   way over the ground, from the GPS. It reaches as far as you travel in six
-  minutes. You can change that time under **Vessels** in the settings.
+  minutes. You can change that time under **Ships** in the settings.
 
 In still water the two lines lie on top of each other. In a tide they do not, and
 the angle between them is your drift.
