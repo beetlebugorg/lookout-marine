@@ -273,6 +273,7 @@ const PluginSystem = if (plugins_on) struct {
         var opts = optionsFromEnv();
         // Borrowed for the host's life; the Lookout's copy outlives it.
         opts.install_root = install_root;
+        opts.grants_in_root = true;
         self.host = phost.Host.init(alloc, &self.br, opts);
         return self;
     }

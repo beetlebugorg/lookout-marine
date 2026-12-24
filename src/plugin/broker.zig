@@ -3049,6 +3049,19 @@ test "withdrawing a grant takes back every source the plugin owns" {
     try t.expect(ais.get(899000104) != null);
 }
 
+/// The UDP ports that are open once the I/O thread had time to close the ones
+/// that are marked. `closeUdp` and a drop only mark them.
+pub fn udpsLeft(b: *Broker) usize {
+    var waited: u32 = 0;
+    while (true) : (waited += 2) {
+        b.mu.lock();
+        const n = b.udps.items.len;
+        b.mu.unlock();
+        if (n == 0 or waited >= 2_000) return n;
+        sleepMs(2);
+    }
+}
+
 test "dropping a plugin closes its UDP ports and its files" {
     const a = t.allocator;
     const dir = try scratchDir(a, "drop");
@@ -3061,6 +3074,8 @@ test "dropping a plugin closes its UDP ports and its files" {
     const fx = try Fixture.init(a);
     defer fx.deinit(a);
     const b = &fx.br;
+    // The I/O thread closes the ports, as in the app.
+    try b.start();
     var p = Plugin{ .broker = b, .index = 0, .id = "org.beetlebug.gone", .source = 1, .caps = Caps.initEmpty() };
     try b.registerPlugin(&p);
 
@@ -3068,11 +3083,10 @@ test "dropping a plugin closes its UDP ports and its files" {
     const handle = try b.grantFile(0, src, false);
     b.dropPlugin(0, 0);
 
+    try t.expectEqual(@as(usize, 0), udpsLeft(b));
     b.mu.lock();
-    const udps = b.udps.items.len;
     const files = b.files.items.len;
     b.mu.unlock();
-    try t.expectEqual(@as(usize, 0), udps);
     try t.expectEqual(@as(usize, 0), files);
     var buf: [4]u8 = undefined;
     try t.expectEqual(@as(i32, -1), b.fileRead(0, handle, 0, &buf));
