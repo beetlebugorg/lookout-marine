@@ -87,7 +87,14 @@ class Service(http.server.BaseHTTPRequestHandler):
             self.answer(404, b"")
 
 
-server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Service)
+
+class Server(http.server.ThreadingHTTPServer):
+    # The queue of Python holds 5 new connections. With more, the kernel drops
+    # one, and the app waits 1, 3, or 7 seconds before it tries again.
+    request_queue_size = 128
+
+
+server = Server(("127.0.0.1", 0), Service)
 server.daemon_threads = True
 with open(os.path.join(here, "port.new"), "w") as f:
     f.write(str(server.server_port))
