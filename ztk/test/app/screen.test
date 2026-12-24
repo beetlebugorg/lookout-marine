@@ -667,11 +667,11 @@ test settings.plugin-reset-1 {a step, its limits, and back to the default} -body
 
 test plugin.list-1 {a plugin that stopped says why} -body {
     set stopped [lmap p $::plugins { if {[dict get $p name] eq "Laylines"} { dict set p live 0; dict set p state disabled; dict set p detail "It used too much time." }; set p }]
-    screen_on computer plugins $stopped
+    screen_on computer plugins [list {*}$stopped {id org.example.tides name Tides version 2.1 origin installed live 1 state running detail {} items {} rights {} settings {}}]
     page::open Plugins
     set word {name { dict get [ztk::accessible [drive::find $name -role button]] -description }}
-    list [apply $word "AIS targets"] [apply $word Laylines] [drive::sees "Version 1.0. Part of the app. It used too much time."]
-} -result {On Stopped 1}
+    list [apply $word "AIS targets"] [apply $word Laylines] [drive::sees "Part of the app. It used too much time."] [drive::sees "Version 2.1. You installed it."]
+} -result {On Stopped 1 1}
 
 test boat.connections-6 {the state of a connection is in the words of a sailor} -body {
     lmap {state detail} {connected "42 msg/s" connected "0 deltas/s" connected "own ship not named" reconnecting "" unreachable ""} {
@@ -747,7 +747,7 @@ test plugin.list-3 {a plugin that waits has a page, and says what for} -body {
     page::open Plugins
     update
     drive::click "Own ship" -role button
-    list [drive::sees Waiting] [drive::sees "Version 1.0. Part of the app. Waiting for position."]
+    list [drive::sees Waiting] [drive::sees "Part of the app. Waiting for position."]
 } -result {1 1}
 
 set ::ships {
