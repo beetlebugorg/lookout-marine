@@ -1030,7 +1030,7 @@ pub const Lookout = struct {
             .overlay = ov.Store.init(alloc),
             .markers = if (marks.defaultPathAlloc(alloc)) |p| blk: {
                 defer alloc.free(p);
-                break :blk marks.Store.open(alloc, p);
+                break :blk marks.Store.open(alloc, p, clock.wallMs());
             } else marks.Store.init(alloc),
             .rasters = craster.Rasters.init(alloc),
         };

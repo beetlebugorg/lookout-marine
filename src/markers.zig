@@ -57,6 +57,11 @@ pub const Store = struct {
     /// Where load and save go. Null keeps the store in memory only, which is
     /// what a test and a platform with no per-user directory get.
     path: ?[]u8 = null,
+    /// True once a save may write the file: it was read and parsed, or was not
+    /// there, or a file that would not read was set aside first. False leaves a
+    /// file that did not read untouched, so a save never writes an empty list
+    /// over a mariner's marks.
+    loaded: bool = false,
 
     pub fn init(alloc: std.mem.Allocator) Store {
         return .{ .alloc = alloc };
@@ -65,10 +70,10 @@ pub const Store = struct {
     /// Adopt a file and read whatever is in it. A file that will not parse is
     /// ignored rather than fatal: a mariner losing their marks is bad, and
     /// refusing to open the chart over it is worse.
-    pub fn open(alloc: std.mem.Allocator, path: []const u8) Store {
+    pub fn open(alloc: std.mem.Allocator, path: []const u8, now_ms: i64) Store {
         var s = Store{ .alloc = alloc };
         s.path = alloc.dupe(u8, path) catch null;
-        s.load();
+        s.load(now_ms);
         return s;
     }
 
@@ -155,58 +160,170 @@ pub const Store = struct {
 
     // ---- persistence ---------------------------------------------------------
 
-    /// Read the file, replacing whatever is held. Best effort throughout: an
-    /// unreadable or malformed file leaves an empty store.
-    pub fn load(self: *Store) void {
+    /// Read the file, replacing whatever is held. A file that will not read,
+    /// or will not parse, is set aside under a name with the time in it, so the
+    /// damage is recoverable and a later save does not write over it. When only
+    /// some marks will not read, the good ones load and the whole file is kept
+    /// as a copy. `now_ms` is injected: no wall clock is read here.
+    pub fn load(self: *Store, now_ms: i64) void {
         const path = self.path orelse return;
         const io = std.Io.Threaded.global_single_threaded.io();
-        const text = std.Io.Dir.cwd().readFileAlloc(io, path, self.alloc, .limited(max_file_bytes)) catch return;
+        const text = std.Io.Dir.cwd().readFileAlloc(io, path, self.alloc, .limited(max_file_bytes)) catch |e| {
+            // A missing file is a first launch: an empty store a save may write.
+            // Any other read failure leaves a file we could not read, so set it
+            // aside before a save can write over it.
+            self.loaded = if (e == error.FileNotFound) true else self.setAside(now_ms);
+            return;
+        };
         defer self.alloc.free(text);
-        self.parse(text);
+        switch (self.parse(text)) {
+            // A whole, well formed file: leave it in place for a save to follow.
+            .clean => self.loaded = true,
+            // Some marks would not read: copy the whole file aside and leave
+            // the original in place, then write the good marks over it, so a
+            // whole file is always under the name. A move first would leave no
+            // file if the save then failed or the power was lost between them.
+            // If the copy cannot be made, do not load, so the file is left and
+            // nothing is lost.
+            .some_bad => if (self.copyAside(now_ms, text)) {
+                self.loaded = true;
+                self.save();
+            } else {
+                self.loaded = false;
+            },
+            // Not JSON, or not our shape: set it aside and start empty.
+            .bad_shape => self.loaded = self.setAside(now_ms),
+        }
     }
 
-    fn parse(self: *Store, text: []const u8) void {
-        var parsed = std.json.parseFromSlice(std.json.Value, self.alloc, text, .{}) catch return;
+    const Read = enum { clean, some_bad, bad_shape };
+
+    /// Fill from TEXT. `bad_shape`: not JSON, or not an object with a `markers`
+    /// array, so the caller sets the whole file aside and starts empty.
+    /// `some_bad`: the shape was right but a mark would not read, so the good
+    /// marks are loaded and the caller keeps a copy. `clean`: every mark read.
+    fn parse(self: *Store, text: []const u8) Read {
+        var parsed = std.json.parseFromSlice(std.json.Value, self.alloc, text, .{}) catch return .bad_shape;
         defer parsed.deinit();
-        if (parsed.value != .object) return;
-        const arr = parsed.value.object.get("markers") orelse return;
-        if (arr != .array) return;
+        if (parsed.value != .object) return .bad_shape;
+        const arr = parsed.value.object.get("markers") orelse return .bad_shape;
+        if (arr != .array) return .bad_shape;
 
         for (self.list.items) |m| self.alloc.free(m.name);
         self.list.clearRetainingCapacity();
         self.next_id = 1;
 
+        var bad = false;
         for (arr.array.items) |it| {
-            if (self.list.items.len >= max_markers) break;
-            if (it != .object) continue;
+            if (self.list.items.len >= max_markers) {
+                // More marks than the store holds: keep the file rather than
+                // drop the rest without a copy.
+                bad = true;
+                break;
+            }
+            if (it != .object) {
+                bad = true;
+                continue;
+            }
             const o = it.object;
-            const lon = jnum(o.get("lon")) orelse continue;
-            const lat = jnum(o.get("lat")) orelse continue;
-            if (!std.math.isFinite(lon) or !std.math.isFinite(lat)) continue;
-            const id: u64 = @intFromFloat(@max(0, jnum(o.get("id")) orelse 0));
+            const lon = jnum(o.get("lon")) orelse {
+                bad = true;
+                continue;
+            };
+            const lat = jnum(o.get("lat")) orelse {
+                bad = true;
+                continue;
+            };
+            if (!std.math.isFinite(lon) or !std.math.isFinite(lat)) {
+                bad = true;
+                continue;
+            }
+            // A number too large to hold reads as an unreadable mark, not a
+            // crash: an out-of-range @intFromFloat is undefined, so jint checks
+            // the range first. A missing id or time keeps its default.
+            var id: u64 = 0;
+            if (o.get("id")) |v| {
+                id = jint(u64, v) orelse {
+                    bad = true;
+                    continue;
+                };
+            }
+            var dropped: i64 = 0;
+            if (o.get("dropped_ms")) |v| {
+                dropped = jint(i64, v) orelse {
+                    bad = true;
+                    continue;
+                };
+            }
             const raw = if (o.get("name")) |n| (if (n == .string) n.string else "") else "";
             var buf: [16]u8 = undefined;
             const want = clipName(std.mem.trim(u8, raw, " \t\r\n"));
-            const name = self.alloc.dupeZ(u8, if (want.len > 0) want else self.nextName(&buf)) catch continue;
+            const name = self.alloc.dupeZ(u8, if (want.len > 0) want else self.nextName(&buf)) catch {
+                bad = true;
+                continue;
+            };
             self.list.append(self.alloc, .{
                 .id = if (id > 0) id else self.next_id,
                 .lon = lon,
                 .lat = lat,
                 .name = name,
-                .dropped_ms = @intFromFloat(jnum(o.get("dropped_ms")) orelse 0),
+                .dropped_ms = dropped,
             }) catch {
                 self.alloc.free(name);
+                bad = true;
                 continue;
             };
             const used = self.list.items[self.list.items.len - 1].id;
             if (used >= self.next_id) self.next_id = used + 1;
         }
+        return if (bad) .some_bad else .clean;
     }
 
-    /// Write the file. Through a temporary and a rename, so a machine that
-    /// loses power mid-write keeps the marks it had rather than a half file.
+    var broken_serial: std.atomic.Value(u32) = .init(0);
+
+    /// A fresh `<name>.broken-<ms>-<n>`: the time and a per-process count, so
+    /// repeated damage never writes over an earlier copy. Free it with `alloc`.
+    fn brokenName(self: *Store, now_ms: i64) ?[]u8 {
+        const path = self.path orelse return null;
+        const n = broken_serial.fetchAdd(1, .monotonic);
+        return std.fmt.allocPrint(self.alloc, "{s}.broken-{d}-{d}", .{ path, now_ms, n }) catch null;
+    }
+
+    /// Move a file that will not read at all to a broken name, leaving the path
+    /// free for a fresh save. Returns true when the file is moved, false when
+    /// it could not be (so a save leaves it). Used for a file of the wrong
+    /// shape: there are no good marks to write back, so a move is right.
+    fn setAside(self: *Store, now_ms: i64) bool {
+        const io = std.Io.Threaded.global_single_threaded.io();
+        const path = self.path orelse return false;
+        const broken = self.brokenName(now_ms) orelse return false;
+        defer self.alloc.free(broken);
+        const cwd = std.Io.Dir.cwd();
+        cwd.rename(path, cwd, broken, io) catch return false;
+        return true;
+    }
+
+    /// Copy BYTES to a broken name, leaving the original file in its place.
+    /// Used when some marks read and some do not: the original stays whole
+    /// under its name until the save replaces it, so a crash or a failed save
+    /// never leaves the path empty. Returns true when the copy is written.
+    fn copyAside(self: *Store, now_ms: i64, bytes: []const u8) bool {
+        const io = std.Io.Threaded.global_single_threaded.io();
+        const broken = self.brokenName(now_ms) orelse return false;
+        defer self.alloc.free(broken);
+        std.Io.Dir.cwd().writeFile(io, .{ .sub_path = broken, .data = bytes }) catch return false;
+        return true;
+    }
+
+    /// Write the file. Through a temporary and a rename, and the temporary's
+    /// bytes reach the disk before the rename, so a machine that loses power
+    /// keeps the marks it had rather than a half file or a whole name on an
+    /// empty one.
     pub fn save(self: *Store) void {
         const path = self.path orelse return;
+        // Never write over a file that did not read: the empty list
+        // this would write must not land on a mariner's marks.
+        if (!self.loaded) return;
         var text = std.ArrayList(u8).empty;
         defer text.deinit(self.alloc);
         self.write(&text) catch return;
@@ -218,6 +335,19 @@ pub const Store = struct {
         defer self.alloc.free(tmp);
         const cwd = std.Io.Dir.cwd();
         cwd.writeFile(io, .{ .sub_path = tmp, .data = text.items }) catch return;
+        // Put the bytes on the disk before the rename points the real name at
+        // them. A rename can reach the disk ahead of the data it names, so a
+        // power loss here could otherwise leave a whole name on an empty file.
+        var f = cwd.openFile(io, tmp, .{ .mode = .read_write }) catch {
+            cwd.deleteFile(io, tmp) catch {};
+            return;
+        };
+        f.sync(io) catch {
+            f.close(io);
+            cwd.deleteFile(io, tmp) catch {};
+            return;
+        };
+        f.close(io);
         cwd.rename(tmp, cwd, path, io) catch {
             cwd.deleteFile(io, tmp) catch {};
         };
@@ -271,6 +401,20 @@ fn jnum(v: ?std.json.Value) ?f64 {
         .number_string => |s| std.fmt.parseFloat(f64, s) catch null,
         else => null,
     };
+}
+
+/// A JSON number as an integer of type T, or null when it is not a finite
+/// number T can hold. A value at or past 2^53, where an f64 is no longer an
+/// exact integer, is refused too, so a mark id or time that large reads as
+/// unreadable rather than crash @intFromFloat. No real id or time is that big.
+fn jint(comptime T: type, v: std.json.Value) ?T {
+    const f = jnum(v) orelse return null;
+    if (!std.math.isFinite(f)) return null;
+    const limit: f64 = 9007199254740992.0; // 2^53
+    if (@abs(f) >= limit) return null;
+    const lo: f64 = @floatFromInt(std.math.minInt(T));
+    if (f < lo) return null;
+    return @intFromFloat(f);
 }
 
 /// One JSON string literal, escaped. Control bytes go out as \u00xx. Public
@@ -343,6 +487,23 @@ const t = std.testing;
 /// markers.json inside a test temp directory, as the store takes it.
 fn tmpPath(tmp: *t.TmpDir) ![]u8 {
     return std.fmt.allocPrint(t.allocator, ".zig-cache/tmp/{s}/markers.json", .{tmp.sub_path});
+}
+
+/// The single `markers.json.broken-*` file a damaged open left behind, read
+/// whole. The caller frees it.
+fn readBroken(tmp: *t.TmpDir) ![]u8 {
+    const io = std.Io.Threaded.global_single_threaded.io();
+    const dir_path = try std.fmt.allocPrint(t.allocator, ".zig-cache/tmp/{s}", .{tmp.sub_path});
+    defer t.allocator.free(dir_path);
+    var d = try std.Io.Dir.cwd().openDir(io, dir_path, .{ .iterate = true });
+    defer d.close(io);
+    var it = d.iterate();
+    while (try it.next(io)) |e| {
+        if (e.kind != .file) continue;
+        if (std.mem.startsWith(u8, e.name, "markers.json.broken-"))
+            return d.readFileAlloc(io, e.name, t.allocator, .limited(max_file_bytes));
+    }
+    return error.NoBrokenFile;
 }
 
 test "a drop is named at once, counting up" {
@@ -421,14 +582,14 @@ test "markers survive a restart, with their names and their ids" {
 
     var kept_id: u64 = 0;
     {
-        var s = Store.open(t.allocator, path);
+        var s = Store.open(t.allocator, path, 1_700_000_000_000);
         defer s.deinit();
         _ = s.add(-76.4767, 38.9763, 1_700_000_000_000);
         kept_id = s.add(-76.4700, 38.9800, 1_700_000_001_000);
         try t.expect(s.rename(kept_id, "Crab pot"));
     }
     {
-        var s = Store.open(t.allocator, path);
+        var s = Store.open(t.allocator, path, 1_700_000_000_000);
         defer s.deinit();
         try t.expectEqual(@as(usize, 2), s.items().len);
         try t.expectEqualStrings("Mark 1", s.items()[0].name);
@@ -443,30 +604,126 @@ test "markers survive a restart, with their names and their ids" {
     }
     {
         // And the removal is written through too.
-        var s = Store.open(t.allocator, path);
+        var s = Store.open(t.allocator, path, 1_700_000_000_000);
         defer s.deinit();
         try t.expect(s.remove(kept_id));
     }
     {
-        var s = Store.open(t.allocator, path);
+        var s = Store.open(t.allocator, path, 1_700_000_000_000);
         defer s.deinit();
         try t.expectEqual(@as(usize, 2), s.items().len);
         try t.expect(s.find(kept_id) == null);
     }
 }
 
-test "a corrupt file leaves an empty store instead of failing the open" {
+test "a damaged markers file is set aside, not written over" {
+    const io = std.Io.Threaded.global_single_threaded.io();
+    // Cut in the middle, empty, and not JSON: each is kept aside whole, and the
+    // store that opens over it never writes an empty list back (rule 3).
+    const cases = [_][]const u8{
+        "{\"markers\":[{\"lon\":", // cut in the middle
+        "", // empty
+        "not json at all", // not JSON
+        "{\"markers\":{\"7\":{}}}", // markers is an object, not an array
+        "{\"version\":2,\"marks\":[]}", // a newer shape, with no markers key
+        "[{\"lon\":-76.4,\"lat\":38.9}]", // a bare array, no object around it
+    };
+    for (cases) |bad| {
+        var tmp = t.tmpDir(.{});
+        defer tmp.cleanup();
+        try tmp.dir.writeFile(io, .{ .sub_path = "markers.json", .data = bad });
+        const path = try tmpPath(&tmp);
+        defer t.allocator.free(path);
+
+        var s = Store.open(t.allocator, path, 1_700_000_000_000);
+        defer s.deinit();
+        try t.expectEqual(@as(usize, 0), s.items().len); // empty, not a failed open
+        const kept = try readBroken(&tmp); // the damage is kept aside, whole
+        defer t.allocator.free(kept);
+        try t.expectEqualStrings(bad, kept);
+        try t.expect(s.add(-76.4, 38.9, 0) != 0); // and a drop still saves
+    }
+}
+
+test "an unreadable mark keeps the good ones, a copy, and does not crash" {
+    const io = std.Io.Threaded.global_single_threaded.io();
     var tmp = t.tmpDir(.{});
     defer tmp.cleanup();
-    const io = std.Io.Threaded.global_single_threaded.io();
-    try tmp.dir.writeFile(io, .{ .sub_path = "markers.json", .data = "{\"markers\":[{\"lon\":" });
+    // A good mark, one whose lon is a string, and one whose id is too large to
+    // hold: the last two must not drop the good one and must not crash.
+    const bad =
+        "{\"markers\":[" ++
+        "{\"id\":1,\"lon\":-76.4,\"lat\":38.9,\"name\":\"Rock\"}," ++
+        "{\"id\":2,\"lon\":\"-76.5\",\"lat\":38.9,\"name\":\"bad lon\"}," ++
+        "{\"id\":99999999999999999999,\"lon\":-76.6,\"lat\":38.9,\"name\":\"huge id\"}" ++
+        "]}";
+    try tmp.dir.writeFile(io, .{ .sub_path = "markers.json", .data = bad });
     const path = try tmpPath(&tmp);
     defer t.allocator.free(path);
 
-    var s = Store.open(t.allocator, path);
+    {
+        var s = Store.open(t.allocator, path, 1_700_000_000_000);
+        defer s.deinit();
+        try t.expectEqual(@as(usize, 1), s.items().len);
+        try t.expectEqualStrings("Rock", s.items()[0].name);
+        // The whole original, with the unreadable marks, is kept aside.
+        const kept = try readBroken(&tmp);
+        defer t.allocator.free(kept);
+        try t.expectEqualStrings(bad, kept);
+    }
+    // The good mark was written back: a reopen still has it, and nothing else.
+    var s2 = Store.open(t.allocator, path, 1_700_000_000_001);
+    defer s2.deinit();
+    try t.expectEqual(@as(usize, 1), s2.items().len);
+    try t.expectEqualStrings("Rock", s2.items()[0].name);
+}
+
+test "a failed save leaves the whole file in place, not an empty one" {
+    const io = std.Io.Threaded.global_single_threaded.io();
+    var tmp = t.tmpDir(.{});
+    defer tmp.cleanup();
+    const bad =
+        "{\"markers\":[" ++
+        "{\"id\":1,\"lon\":-76.4,\"lat\":38.9,\"name\":\"Rock\"}," ++
+        "{\"id\":2,\"lon\":\"-76.5\",\"lat\":38.9,\"name\":\"bad lon\"}" ++
+        "]}";
+    try tmp.dir.writeFile(io, .{ .sub_path = "markers.json", .data = bad });
+    // A directory sitting where the save's temporary file must go, so the save
+    // can neither write nor rename. The original must stay whole under its name.
+    try tmp.dir.createDirPath(io, "markers.json.tmp");
+    const path = try tmpPath(&tmp);
+    defer t.allocator.free(path);
+
+    {
+        var s = Store.open(t.allocator, path, 1_700_000_000_000);
+        defer s.deinit();
+        try t.expectEqual(@as(usize, 1), s.items().len);
+    }
+    // Second start: the file was never moved away, so the good mark still
+    // shows. With a move first, this read would find an empty store.
+    var s2 = Store.open(t.allocator, path, 1_700_000_000_001);
+    defer s2.deinit();
+    try t.expectEqual(@as(usize, 1), s2.items().len);
+}
+
+test "a save writes nothing over a file that was not read" {
+    // When the file cannot be read and cannot be set aside, the store does not
+    // load, so a save leaves the bytes rather than overwrite with an empty list.
+    const io = std.Io.Threaded.global_single_threaded.io();
+    var tmp = t.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(io, .{ .sub_path = "markers.json", .data = "not json" });
+    const path = try tmpPath(&tmp);
+    defer t.allocator.free(path);
+
+    var s = Store.init(t.allocator);
     defer s.deinit();
-    try t.expectEqual(@as(usize, 0), s.items().len);
-    try t.expect(s.add(-76.4, 38.9, 0) != 0); // and it still takes a drop
+    s.path = try t.allocator.dupe(u8, path);
+    s.loaded = false; // as if the set-aside had failed
+    s.save();
+    const after = try std.Io.Dir.cwd().readFileAlloc(io, path, t.allocator, .limited(max_file_bytes));
+    defer t.allocator.free(after);
+    try t.expectEqualStrings("not json", after);
 }
 
 test "a name with quotes and newlines round trips" {
@@ -475,12 +732,12 @@ test "a name with quotes and newlines round trips" {
     const path = try tmpPath(&tmp);
     defer t.allocator.free(path);
     {
-        var s = Store.open(t.allocator, path);
+        var s = Store.open(t.allocator, path, 1_700_000_000_000);
         defer s.deinit();
         const id = s.add(-76.4, 38.9, 0);
         try t.expect(s.rename(id, "the \"rock\"\tSam named"));
     }
-    var s = Store.open(t.allocator, path);
+    var s = Store.open(t.allocator, path, 1_700_000_000_000);
     defer s.deinit();
     try t.expectEqualStrings("the \"rock\"\tSam named", s.items()[0].name);
 }
