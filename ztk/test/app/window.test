@@ -163,6 +163,7 @@ Charts
 {Full screen} F11
 Settings Ctrl+,
 -
+Licenses
 {About Lookout Marine}}
 
 test window.menu-2 {the menu of the chart, and what is off with no chart} -constraints !mac -body {
@@ -193,10 +194,10 @@ test window.menu-3 {each entry runs its command, and the marks say what is on} -
     destroy .menu.m
     drive::click Menu
     lappend out [lmap id {scheme text soundings other} { set ::menu::on($id) }]
-    foreach entry {Charts Settings "About Lookout Marine"} { .menu.m invoke $entry; drive::Settle; lappend out [.page.top.title cget -text]; page::close }
+    foreach entry {Charts Settings Licenses "About Lookout Marine"} { .menu.m invoke $entry; drive::Settle; lappend out [.page.top.title cget -text]; page::close }
     .menu.m invoke "Boat data"
     lappend out [winfo exists .source]
-} -cleanup { destroy .menu.m } -result {{{chart zoom 1}} {0 on dusk} {dusk 0 1 0} Charts Settings About 1}
+} -cleanup { destroy .menu.m } -result {{{chart zoom 1}} {0 on dusk} {dusk 0 1 0} Charts Settings Licenses About 1}
 
 test window.full-screen-2 {in full screen the menu says Leave} -constraints !mac -body {
     screen_on computer
@@ -235,3 +236,71 @@ test window.menu-5 {a Mac has the menu bar and no button, and a phone has neithe
     menu::open .menu uikit
     lappend out [winfo exists .menu] [winfo exists .menubar]
 } -match glob -result {0 .menubar {{{About Lookout Marine}}} {Charts {{Add a folder with charts…} *O} {{Add a file…} *O} - {{Boat data}}} 0 0}
+
+test window.about-1 {About has the version of the engine, and goes to the licenses} -body {
+    screen_on phone
+    page::open About
+    drive::Settle
+    set out [list [expr {"tile57 69b3b1a" in [drive::names]}]]
+    drive::click Licenses -role button
+    lappend out [.page.top.title cget -text]
+    drive::click Back
+    lappend out [.page.top.title cget -text]
+} -result {1 Licenses About}
+
+test window.licenses-1 {the list has the parts of this build, and none of the old app} -body {
+    screen_on phone
+    page::open Licenses
+    drive::Settle
+    list [lmap n {"Lookout Marine" tile57 Inter GTK} { drive::sees $n }] [lmap s {x11 aqua win32} { llength [licenses::parts $s] }]
+} -result {{1 1 1 0} {2 1 1}}
+
+test window.licenses-2 {a search finds a part by its name or its license} -body {
+    screen_on computer
+    page::open Licenses
+    drive::Settle
+    set out {}
+    foreach word {INTER "open font" xyz ""} {
+        drive::fill "Find a part" $word
+        lappend out [lmap n {"Lookout Marine" tile57 Inter} { drive::sees $n }]
+    }
+    lappend out [focus]
+} -match glob -result {{0 0 1} {0 0 1} {0 0 0} {1 1 1} .page.view.rows.*.e}
+
+test window.licenses-3 {a part has its full text, and a button copies the address} -body {
+    screen_on phone
+    page::open Licenses
+    drive::Settle
+    drive::click tile57 -role button
+    set out [list [.page.top.title cget -text] [expr {"The terms of tile57" in [drive::names]}]]
+    drive::click "Copy the address"
+    lappend out [clipboard get] [drive::sees Copied]
+    drive::click Back
+    lappend out [drive::sees Inter]
+} -result {tile57 1 https://example.org/tile57 1 1}
+
+test window.licenses-4 {each part can be read and pressed on each device} -body {
+    lmap device {phone tablet} {
+        screen_on $device
+        page::open Licenses
+        drive::Settle
+        list [drive::small] [drive::unnamed]
+    }
+} -result {{{} {}} {{} {}}}
+
+test window.licenses-5 {the lines of a license go on, and its lists and short lines stay} -body {
+    set long "The first line of a paragraph has about seventy letters in it, as here"
+    licenses::Flow "Title\n\n$long\nand more.\n$long\n1. One\n$long\n  * two\n"
+} -result {Title
+
+The first line of a paragraph has about seventy letters in it, as here and more.
+The first line of a paragraph has about seventy letters in it, as here
+1. One
+The first line of a paragraph has about seventy letters in it, as here
+  * two}
+
+test window.licenses-6 {a long license is in pieces, and no word is lost} -body {
+    set text [string trim [string repeat "[string repeat {some words } 40]\n\n" 20]]
+    set pieces [licenses::Cut $text]
+    list [llength $pieces] [expr {[join $pieces \n\n] eq $text}]
+} -result {5 1}

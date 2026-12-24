@@ -8,7 +8,7 @@
 set root [file dirname [file dirname [file dirname [file normalize [info script]]]]]
 source [file join $root test/drive.tcl]
 source [file join $root test/core.tcl]
-foreach file {app icons chart/gestures chart/menu chart/files chart/goto hud/cross hud/numbers hud/scale hud/buttons pick/report alarm/sound alarm/banner library/ready boat/source page settings/chart library/charts settings/advanced about window commands menu screen start} {
+foreach file {app icons chart/gestures chart/menu chart/files chart/goto hud/cross hud/numbers hud/scale hud/buttons pick/report alarm/sound alarm/banner library/ready boat/source page settings/chart library/charts settings/advanced licenses about window commands menu screen start} {
     source [file join $root app/$file.tcl]
 }
 set f [open [file join $root app/theme.css]]
@@ -28,8 +28,18 @@ proc core::plugins {} {
     }
 }
 
+# Three parts in the place of vendor/licenses/licenses.json, which is outside of
+# the project of these tests.
+set licenses::all [dict create app {name "Lookout Marine" summary {} license MIT copyright "© Jeremy Collins" url https://example.org/lookout text "MIT License"} components [lmap {id name group summary license shells text} {
+    tile57 tile57 "Chart and rendering" "The engine of the chart." MIT {linux ztk-linux ztk-macos ztk-ios ztk-windows} "The terms of tile57"
+    gtk GTK Platform "The old window." LGPL {linux} "The terms of GTK"
+    inter Inter Fonts "The font of the app." "SIL Open Font License 1.1" {ztk-linux ztk-ios} "The terms of Inter"
+} { dict create id $id name $name group $group summary $summary license $license license_short $license license_note {} version {} commit 69b3b1adcf61 copyright "© $name" url https://example.org/$id shells $shells text $text notice {} }]]
+
 proc core::screen {} {
     clear
+    set ::licenses::find ""
+    set ::licenses::copied ""
     namespace eval ::core {
         variable state open view {-76.4767 38.9763 14 0} scale 25000.0 overscale 1.0 follow off courseup off
         variable fix {state live lon -76.4596 lat 38.9671} pins {} at {-76.4663 38.9702} symbol {} objects {} alerts {} remembered 0 connections {org.beetlebug.signalk {} org.beetlebug.nmea0183 {}} answer reconnecting scheme day mariner {} languages {} charts {} sets {} progress {state idle path {} done 0 total 0 chart {} reason {}}

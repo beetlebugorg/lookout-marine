@@ -83,6 +83,7 @@ commands::define folder "Add a folder with charts…" O chart::folder
 commands::define file "Add a file…" Shift+O chart::choose
 commands::define charts Charts "" {page::open Charts}
 commands::define boat "Boat data" "" boat::open
+commands::define licenses Licenses "" {page::open Licenses}
 commands::define about "About Lookout Marine" "" {page::open About}
 commands::define settings Settings Comma {page::open Settings} field
 commands::define full "Full screen" [expr {$tcl_platform(os) eq "Darwin" ? "" : "F11"}] window::full field

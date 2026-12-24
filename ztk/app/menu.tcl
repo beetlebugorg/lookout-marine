@@ -30,7 +30,7 @@ proc menu::Post {w} {
 proc menu::fill {m} {
     $m add cascade -label Chart -menu [::menu $m.chart -tearoff 0]
     Chart $m.chart
-    Items $m {boat - charts folder file - full settings - about}
+    Items $m {boat - charts folder file - full settings - licenses about}
 }
 
 proc menu::Chart {m} {
