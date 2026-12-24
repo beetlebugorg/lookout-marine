@@ -117,7 +117,7 @@ proc hud::followform {want} {
 proc hud::Words {} {
     variable follow
     variable brief
-    ztk::class $follow [expr {$brief ? "remove" : "add"}] wide
+    app::class $follow [expr {$brief ? "remove" : "add"}] wide
     if {$brief} { $follow configure -text "" -compound none -width 46 -height 46 } else { $follow configure -text "Back to boat" -compound left -width 0 -height 0 }
 }
 
@@ -136,15 +136,15 @@ proc hud::Follow {} {
     set known $state
     set lost [expr {$state eq "lost"}]
     # The button is filled in both forms: blue says that it is about the boat.
-    ztk::class $follow [expr {$lost ? "remove" : "add"}] on
-    ztk::class $follow [expr {$lost ? "add" : "remove"}] unknown
+    app::class $follow [expr {$lost ? "remove" : "add"}] on
+    app::class $follow [expr {$lost ? "add" : "remove"}] unknown
     $follow configure -image [expr {$lost ? "icon-noboat" : "icon-boat"}]
     if {$new eq "back"} {
         Words
         $follow configure -command {::lookout::chart follow 1}
         ztk::accessible $follow -name "Back to boat"
     } else {
-        ztk::class $follow remove wide
+        app::class $follow remove wide
         $follow configure -text "" -compound none -width 46 -height 46 -command {::lookout::chart follow 0}
         ztk::accessible $follow -name "Stop following the boat"
     }

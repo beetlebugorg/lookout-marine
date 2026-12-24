@@ -93,8 +93,9 @@ test hud.no-gps-1 {a silent source says for how long, and shows no old position}
     set ::core::fix {state lost}
     core::tell Boat
     set out [list [fix] [lindex [ztk::announce] end] [drive::sees "No position of the boat"]]
+    # 35 seconds later, when the clock of the line comes.
     incr ::hud::since -35
-    wait 1100
+    hud::Fix
     lappend out [fix] [wrong]
     # The button of the boat stays, and says why the chart does not go there.
     drive::click "The place of the boat is not known"
@@ -1936,6 +1937,41 @@ test chart.idle-1 {an idle screen draws nothing} -body {
     wait 200
     drive::frames
 } -result 0
+
+test chart.idle-2 {a boat at anchor draws nothing: the same fix and the same numbers come each second} -body {
+    screen_on computer
+    at_rest
+    core::boat {value 0.0 age 0.2 state live} {value 327.2 age 0.2 state live} {value 5.42 age 0.3 state live}
+    core::tell Boat
+    wait 600
+    ztk::debug trace start -kinds frame
+    for {set i 0} {$i < 5} {incr i} {
+        core::boat {value 0.0 age 0.2 state live} {value 327.2 age 0.2 state live} {value 5.42 age 0.3 state live}
+        core::tell Boat
+        wait 60
+    }
+    set n [llength [ztk::debug trace records]]
+    ztk::debug trace stop
+    set n
+} -result 0
+
+test chart.idle-3 {a screen at rest waits for nothing: no timer is set} -body {
+    screen_on computer fix {state none}
+    at_rest
+    wait 1500
+    llength [after info]
+} -result 0
+
+test chart.idle-4 {an old position looks at the clock only when its words change} -body {
+    screen_on computer fix {state lost lon -76.4596 lat 38.9671}
+    core::tell Boat
+    at_rest
+    wait 800
+    # "No position for 5 s" changes each 5 seconds, so the next look is more than a second away.
+    set far 0
+    foreach id [after info] { if {[string match *hud::Fix* [lindex [after info $id] 0]]} { set far 1 } }
+    list $far [drive::frames 700]
+} -result {1 0}
 
 # The parts that a phone covers with the notch, the bars, and the keyboard.
 # `{part ...}` that lie on one of them.
