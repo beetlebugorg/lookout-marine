@@ -238,7 +238,9 @@ Scale… off
 Colors
 {Text on the chart} Ctrl+T off
 {Depth numbers} Ctrl+Shift+S off
-{Everything on the chart} Ctrl+D off}
+{Everything on the chart} Ctrl+D off
+-
+{Add a picture…} Ctrl+Shift+I}
 
 test window.menu-3 {each entry runs its command, and the marks say what is on} -constraints !mac -body {
     screen_on computer
