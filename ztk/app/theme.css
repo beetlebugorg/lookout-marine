@@ -52,11 +52,18 @@ Button:active { background: var(--line); }
 Button:focus-visible { outline-color: var(--go); }
 Button.round { color: var(--ink); min-width: 56px; min-height: 56px; }
 Button.wide { min-width: 176px; }
+/* The position of the boat. The same height in each form, app/hud/fix.tcl */
+Button.fix { min-height: 44px; padding: 0 8px; border-radius: 12px; font-size: 15px; font-weight: 600; }
+Button.fix.column { font-size: 17px; min-height: 48px; }
+Button.fix.lost { color: var(--warn); }
+Button.fix.column.lost { font-size: 15px; }
+Button.fix.connect { color: var(--go); text-decoration: underline; }
 Button.north { font-size: 14px; }
 Button.menu { font-size: 12px; min-width: 60px; min-height: 60px; }
 Button.nav { min-width: 84px; min-height: 60px; font-size: 13px; border-radius: 16px; }
 Button.press, Button.main { min-height: 48px; }
 Button.press { border: 1px solid var(--line); }
+Button.unknown { color: var(--warn); }
 Button.on, Button.main { background: var(--go); border: 1px solid var(--go); color: var(--goink); }
 Button.on:hover, Button.main:hover { background: var(--go); }
 /* Two buttons in one round frame */

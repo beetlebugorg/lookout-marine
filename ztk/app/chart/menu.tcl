@@ -21,4 +21,9 @@ proc chart::Open {x y status at args} {
     tk_popup $m [expr {[winfo rootx $widget] + $x}] [expr {[winfo rooty $widget] + $y}]
 }
 
-proc chart::CopyText {text} { clipboard clear; clipboard append $text }
+proc chart::CopyText {text} {
+    clipboard clear
+    clipboard append $text
+    screen::note Copied
+    after 1500 { if {[winfo exists .note] && [.note.text cget -text] eq "Copied"} { screen::note "" } }
+}
