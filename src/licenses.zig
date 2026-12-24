@@ -256,6 +256,20 @@ test "every component ships on at least one known shell" {
     }
 }
 
+// The page About reads the version of the engine from the list.
+test "a commit in the list is the pinned one" {
+    const p = try parse(std.testing.allocator);
+    defer p.deinit();
+    const zons = [_][2][]const u8{ .{ "build.zig.zon", @embedFile("core_zon") }, .{ "ztk/build.zig.zon", @embedFile("ztk_zon") } };
+    for (p.value.components) |c| for (zons) |zon| {
+        if (c.commit.len == 0 or !std.mem.eql(u8, c.pinned_in, zon[0])) continue;
+        std.testing.expect(std.mem.indexOf(u8, zon[1], c.commit) != null) catch |e| {
+            std.debug.print("{s} has the commit {s}, and {s} pins another one\n", .{ c.id, c.commit, zon[0] });
+            return e;
+        };
+    };
+}
+
 test "ids are unique" {
     const p = try parse(std.testing.allocator);
     defer p.deinit();
