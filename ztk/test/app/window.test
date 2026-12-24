@@ -164,7 +164,7 @@ test window.menu-1 {the button opens a menu with all commands and their keys} -c
     join [entries .menu.m] \n
 } -cleanup { destroy .menu.m } -result {Chart
 {Boat data}
-{Vessels around you}
+{Ships around you}
 -
 Charts
 {Add a folder with charts…} Ctrl+O
@@ -229,10 +229,10 @@ test window.menu-2 {the menu of the chart, and what is off with no chart} -const
     join [entries .menu.m.chart] \n
 } -cleanup { destroy .menu.m } -result {{Zoom in} Ctrl++ off
 {Zoom out} Ctrl+- off
-{Show all of the chart} Ctrl+0 off
+{Show all charts} Ctrl+0 off
 {North up} Ctrl+Up off
 -
-{Go to…} Ctrl+F
+{Go to a place…} Ctrl+F
 Scale… off
 -
 Colors
@@ -332,7 +332,7 @@ test window.grid-1 {on each page, words begin at one margin, and controls end at
     foreach size {320x568 390x844 844x390 1024x768} {
         screen_on phone
         wm geometry . $size
-        foreach page {Settings More Display Depths Text Charts "Boat data" Vessels Alarms Plugins Advanced} {
+        foreach page {Settings More Display Depths Text Charts "Boat data" Ships Alarms Plugins Advanced} {
             page::open $page
             drive::Settle
             # The button has space around its sign, so it ends nearer to the edge.
@@ -358,7 +358,7 @@ test window.grid-2 {no name on a page is broken in the middle of a word, also on
     foreach size {320x568 360x640} {
         screen_on phone
         wm geometry . $size
-        foreach page {Settings More Display Depths Text Charts "Boat data" Vessels Alarms Plugins Advanced} {
+        foreach page {Settings More Display Depths Text Charts "Boat data" Ships Alarms Plugins Advanced} {
             page::open $page
             drive::Settle
             foreach w [winfo children .page.view.rows] {
@@ -437,7 +437,7 @@ test window.more-3 {More has what is nowhere else, each row is for a finger, and
     drive::Settle
     drive::click More
     lappend out {*}[lsort [rows]]
-} -result {{Full screen} {Go to a place} {Show all of the chart} {Vessels around you} 0 {Full screen} {Go to a place} {Vessels around you}}
+} -result {{Full screen} {Go to a place} {Ships around you} {Show all charts} 0 {Full screen} {Go to a place} {Ships around you}}
 
 test window.more-4 {each row does its work, and the arrow of the vessels goes back} -constraints !mac -body {
     screen_on computer
@@ -449,10 +449,10 @@ test window.more-4 {each row does its work, and the arrow of the vessels goes ba
     lappend out [winfo exists .goto] [page::at]
     goto::close
     drive::click More
-    drive::click "Show all of the chart" -role button
+    drive::click "Show all charts" -role button
     lappend out [moves] [page::at]
     drive::click More
-    drive::click "Vessels around you" -role button
+    drive::click "Ships around you" -role button
     lappend out [page::at]
     drive::click Back
     lappend out [page::at]

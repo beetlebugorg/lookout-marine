@@ -571,7 +571,7 @@ test "the shipped AIS plugin declares the collision alarm the readouts show" {
     // The vessel controls go with the other vessel settings.
     const vectors = settingNamed(m, "vector_min") orelse return error.NoVectorMin;
     try t.expectEqual(manifest.Tab.vessels, vectors.tab);
-    try t.expectEqualStrings("AIS targets", vectors.group);
+    try t.expectEqualStrings("Other ships", vectors.group);
 }
 
 test "the shipped NMEA plugin declares the connections the mariner adds" {

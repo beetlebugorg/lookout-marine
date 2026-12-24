@@ -20,6 +20,8 @@ namespace eval nearby {
     array set seen {}
     # What the system says when it cannot search
     variable why ""
+    # The page says one time that there is no search, and not at each list.
+    variable told 0
 }
 
 proc nearby::Of {types} {
@@ -63,6 +65,8 @@ proc nearby::Saw {type answer} {
     if {![dict exists $search $type]} return
     if {[dict exists $answer error]} {
         dict set search $type ""
+        # For a person who repairs it. A sailor can do nothing with these words.
+        if {$why eq ""} { puts stderr "no search for instruments: [dict get $answer error]" }
         set why [dict get $answer error]
         page::refresh "Boat data"
         return
@@ -102,7 +106,11 @@ proc nearby::Rows {id s} {
     set all [Of $types]
     set new {}
     foreach one $all { if {![Has $value $one]} { lappend new $one } }
-    if {$why ne ""} { page::say "The app cannot search the network here: $why." }
+    variable told
+    if {$why ne "" && !$told} {
+        page::say "This computer finds no instruments by itself. Add each one with its address."
+        set told 1
+    }
     if {$new eq ""} return
     page::head "On the network of the boat"
     foreach one $new {

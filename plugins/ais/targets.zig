@@ -32,7 +32,7 @@ pub const Targets = lk.table(.{
     .title = "AIS Targets",
     .menu = "Vessels",
     .columns = &.{
-        .{ .key = "name", .label = "Vessel", .type = .text },
+        .{ .key = "name", .label = "Ship", .type = .text },
         .{ .key = "mmsi", .label = "MMSI", .type = .text },
         .{ .key = "range", .label = "Range", .type = .distance },
         .{ .key = "brg", .label = "Bearing", .type = .bearing },

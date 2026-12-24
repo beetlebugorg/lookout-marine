@@ -26,7 +26,7 @@ pub const Alarms = struct {
 
     cpa_limit: lk.Num = .{
         .label = "Closest approach (CPA)",
-        .desc = "Alarm when a vessel will pass closer than this.",
+        .desc = "Alarm when a ship will pass closer than this.",
         .unit = "m",
         .min = 93,
         .max = 9260,
@@ -42,26 +42,26 @@ pub const Alarms = struct {
     },
     cpa_alarm: lk.Flag = .{
         .label = "Collision alarm",
-        .desc = "Sound the alarm and color the vessel red. Off silences both.",
+        .desc = "Sound the alarm and color the ship red. Off silences both.",
         .default = true,
     },
 };
 
 pub const Vessels = struct {
-    pub const group = "AIS targets";
+    pub const group = "Other ships";
     pub const tab: lk.Tab = .vessels;
 
     vector_min: lk.Num = .{
         .label = "Course vectors",
-        .desc = "How far ahead of each vessel its course line is drawn.",
+        .desc = "How far ahead of each ship its course line is drawn.",
         .unit = "min",
         .min = 1,
         .max = 24,
         .default = 6,
     },
     min_sog: lk.Num = .{
-        .label = "Hide targets under",
-        .desc = "Leave out vessels slower than this. Zero shows every one, moored ships included.",
+        .label = "Hide ships slower than",
+        .desc = "At 0 each ship shows, also one at anchor.",
         .unit = "kn",
         .min = 0,
         .max = 5,

@@ -97,10 +97,14 @@ proc pick::Thing {value} {
     }
     set rows [lmap row [concat $first $rest] {
         lassign $row name text
+        # The plugin has its own units here, and the list of the ships has those of
+        # the app.
+        if {$name eq "CPA" && [scan $text {%f %[m]%s} meters unit rest] == 2} { set text [table::text distance $meters] }
+        if {$name eq "TCPA" && [scan $text {%f %[min]%s} minutes unit rest] == 2} { set text [table::text duration [expr {$minutes * 60}]] }
         lassign [dict getdef $words $name [list $name %s]] name form
         list label $name value [string map [list %s $text] $form] depth 0 file ""
     }]
-    dict create title [dict get $value title] rows $rows
+    dict create title [table::Called [dict get $value title]] rows $rows
 }
 
 # Writes only the lines with a new value, so a person who reads further down
@@ -284,8 +288,8 @@ proc pick::Fill {} {
     $t tag configure raw -font {Inter -14}
     # An open fold begins at the top, so a person sees its data at once.
     $t yview [expr {$fold ? "data" : "1.0"}]
-    set more [expr {[llength $things] - 1}]
-    $card.next configure -text "$more more here"
+    # What a press shows, so a person knows when all of them were there.
+    $card.next configure -text "Next: [expr {($index + 1) % [llength $things] + 1}] of [llength $things]"
     Buttons
 }
 

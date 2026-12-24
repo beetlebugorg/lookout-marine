@@ -203,7 +203,7 @@ proc core::screen {} {
         if {$verb eq "open"} { set ::core::open [lindex $args 2]; return }
         if {$verb eq "list"} {
             {*}[lindex $args end] ok [expr {$::core::table eq "none" ? "" : {{plugin org.beetlebug.ais key targets title "AIS Targets" menu Vessels sort cpa down 0 columns {
-                {key name label Vessel type text} {key mmsi label MMSI type text} {key range label Range type distance} {key brg label Bearing type bearing}
+                {key name label Ship type text} {key mmsi label MMSI type text} {key range label Range type distance} {key brg label Bearing type bearing}
                 {key sog label SOG type speed} {key cpa label CPA type distance} {key tcpa label TCPA type duration} {key state label {} type flag}}}}}]
             return
         }

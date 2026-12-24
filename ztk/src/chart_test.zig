@@ -1440,7 +1440,8 @@ test "a question that takes long holds up no frame, and its answer is for the vi
     // The question stands. The chart moves and draws, and another one has its answer.
     try r.until("lindex [lookout::chart view] 0", "20.0");
     try r.until("lindex $got 0 0", "place");
-    try testing.expect(r.core.thinking.load(.acquire));
+    // Its thread can come to it later than the chart to the other one.
+    while (!r.core.thinking.load(.acquire)) std.Thread.yield() catch {};
     r.core.think.store(false, .release);
     try r.until("list [lindex $got 1 0] [lindex $got 1 1] [lindex $got 1 2 0]", "water ok 10.0");
 }
@@ -1855,7 +1856,7 @@ test "a chart is made of a file, with progress" {
     try r.expect("lookout::library charts", "/p/US5.pmtiles");
     try r.expect("lookout::library list", "{path /a/US5.000 name NOAA on 1 read 1 charts 1 pictures 0 unprepared 0 refused 0 noaa 0 size 0 bands {Other 0 Other 0 Other 0 Other 0 Harbor 1 Other 0}}");
     try r.until("expr {\"LookoutLibrary\" in $events}", "1");
-    try testing.expect(std.mem.endsWith(u8, std.mem.span(@as([*:0]const u8, &sets.out)), "/set/US5/US5.pmtiles"));
+    try testing.expect(std.mem.endsWith(u8, std.mem.span(@as([*:0]const u8, &sets.out)), std.fs.path.sep_str ++ "set/US5/US5.pmtiles"));
     try tmp.dir.access(testing.io, "set/US5", .{});
     // The band of a file says how much of each scale is ready.
     sets.file.band = 5;
@@ -2156,7 +2157,7 @@ test "the boat is there at the next start, and the plan for it is the one of the
     const writes = r.core.flushed;
     try r.expect("lookout::mariner boat 2 0.6 safety-contour 7 safety-depth 3; list [lookout::mariner boat] [lookout::mariner get safety-contour] [lookout::mariner byhand]", "{2.0 0.6} 7.0 0");
     try r.until("llength [lookout::mariner list]; expr {[lookout::mariner get safety-depth] == 3}", "1");
-    while (r.core.flushed == writes) try r.expect("after 5; update; expr 1", "1");
+    while (r.core.flushed == writes) testing.io.sleep(.fromMilliseconds(1), .awake) catch {};
     try testing.expectEqual(writes + 1, r.core.flushed);
     try testing.expectEqualStrings("2 0.6", std.mem.sliceTo(&r.core.boat, 0));
     try testing.expectEqual(7, r.core.stored.?.safety_contour);
@@ -2166,7 +2167,7 @@ test "the boat is there at the next start, and the plan for it is the one of the
     // A depth that a person chooses is marked, also at the next start.
     try r.expect("lookout::mariner set names off; lookout::mariner byhand", "0");
     try r.expect("lookout::mariner set safety-contour 4; lookout::mariner byhand", "1");
-    while (r.core.flushed == writes + 1 or !r.core.by_hand) try r.expect("after 5; update; expr 1", "1");
+    while (r.core.flushed == writes + 1 or !r.core.by_hand) testing.io.sleep(.fromMilliseconds(1), .awake) catch {};
     mariner.forget();
     mariner.recall(&r.ch);
     try r.expect("lookout::mariner byhand", "1");
@@ -2384,6 +2385,11 @@ test "the charts of NOAA: the script brings the files, and the service orders th
         defer r.deinit();
         _ = try r.it.eval("lookout::noaa loader {lappend loads}");
         try r.until("llength [lookout::noaa state]", "44");
+        // The page is there first, and then the service goes on.
+        for (0..400) |_| {
+            if (@atomicLoad(u32, &x.resumed, .acquire) != 0) break;
+            try testing.io.sleep(.fromMilliseconds(10), .awake);
+        }
         try testing.expectEqual(@as(u32, 1), x.resumed);
         try r.expect("dict get [lookout::noaa state] catalog", "0");
         try r.expect("lookout::noaa regions", "{id d5 name Mid-Atlantic box {-78.5 33.8 -73.4 40.6} panel states} {id d17 name Alaska box {-169.0 51.5 -130.5 71.4} panel alaska}");
