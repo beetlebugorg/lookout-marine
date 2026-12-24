@@ -127,7 +127,7 @@ proc settings::Depths {} {
     set four [expr {[get shades] == 4}]
     Water $four
     foreach {text sub name} {
-        "Safety line" "Less water is not safe" safety-contour
+        "Safety line" "Less is not safe" safety-contour
         "Shallow water" "Up to this depth" shallow-contour
         "Deep water" "From this depth" deep-contour
         "Bold depth numbers" "Up to this depth" safety-depth
