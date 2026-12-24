@@ -115,15 +115,59 @@ test hud.no-gps-3 {nothing moves when the position goes or comes} -body {
     foreach size {320x640 390x844 844x390 1000x700 1280x800} {
         set seen {}
         foreach state {{state none} {state live lon 1 lat 1} {state lost} {state none}} {
+            # The speed and the course come from the same source as the position.
+            set old [expr {[dict get $state state] eq "live" ? {value 2.7 age 0.4 state live} : {state none}}]
             screen_on computer fix $state follow on
+            core::boat $old $old {value 5.42 age 0.8 state live}
+            core::tell Boat
             wm geometry . $size
             drive::Settle
-            lappend seen [lmap w {.bar .bar.numbers.speed .bar.buttons.settings .zoom} { box $w }]
+            lappend seen [lmap w {.bar .bar.numbers.depth .bar.buttons.settings .zoom} { box $w }]
         }
         if {[llength [lsort -unique [lrange $seen 1 end]]] != 1} { lappend bad $size $seen }
     }
     set bad
 } -result {}
+
+test hud.small-1 {a phone has small numbers, and what is not known takes no room} -body {
+    set live {value 2.7 age 0.4 state live}
+    set none {state none}
+    set out {}
+    foreach {fix boat} [list {state live lon 1 lat 1} [list $live $live $live] {state lost} [list $none $none $live] {state none} [list $none $none $live] \
+        {state none} [list $none $none $none] {state lost} [list $live $live $live]] {
+        screen_on phone fix $fix
+        core::boat {*}$boat
+        core::tell Boat
+        drive::Settle
+        lappend out [list [hud::small] [lmap x {fix speed course depth} { winfo ismapped .bar.numbers.$x }] [expr {[winfo height .bar] <= 135}] [wrong]]
+    }
+    set out
+} -result {{numbers {0 1 1 1} 1 {}} {beside {1 0 0 1} 1 {}} {beside {1 0 0 1} 1 {}} {link {1 0 0 0} 1 {}} {both {1 1 1 1} 0 {}}}
+
+test hud.small-2 {a press on the numbers opens the large ones with the position, and the next press closes them} -body {
+    screen_on phone
+    set out {}
+    foreach press {1 2} {
+        lassign [box .bar.numbers.depth.value] x y
+        tap [expr {$x + 5}] [expr {$y + 5}]
+        drive::Settle
+        lappend out [hud::small] [winfo ismapped .bar.numbers.fix] [wrong]
+    }
+    lappend out [pick::shown]
+} -cleanup { set hud::large 0 } -result {large 1 {} numbers 0 {} 0}
+
+test hud.small-3 {the form changes when the boat sends its first data} -body {
+    screen_on phone fix {state none}
+    core::boat {state none} {state none} {state none}
+    core::tell Boat
+    drive::Settle
+    set out [hud::small]
+    set ::core::fix {state live lon -76.4 lat 38.9}
+    core::boat {value 2.7 age 0.4 state live} {value 45 age 0.4 state live} {value 4.2 age 0.4 state live}
+    core::tell Boat
+    drive::Settle
+    lappend out [hud::small] [winfo ismapped .bar.numbers.speed] [winfo ismapped .bar.numbers.fix] [wrong]
+} -result {link numbers 1 0 {}}
 
 test chart.zoom-buttons-1 {the two buttons zoom one level} -body {
     screen_on phone

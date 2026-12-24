@@ -5,11 +5,23 @@
 # A number that the boat sent some time ago has a clock with its age, thin
 # digits, and a line below it, so nobody takes it for a new one. After `gone`
 # seconds it is dashes. None of the signs needs a color.
+#
+#   hud::small                what a narrow window shows: "large", "numbers",
+#                             "beside", "both", or "link"
+#   hud::arrange SMALL        puts the numbers and the position in that form
+#
+# A narrow window has small numbers and no position. A press on the numbers opens
+# the large ones with the position, and the next press closes them. A lost
+# position takes the place of the speed and the course, so nothing moves.
 
 namespace eval hud {
     variable gone 120
     variable numbers ""
     variable ages ""
+    variable large 0
+    # The state of each number in the core, and what a narrow window shows now
+    variable states {speed none course none depth none}
+    variable arranged ""
     # NAME, the path in the core, the factor, the format, and the unit
     variable paths {
         speed Speed navigation.speedOverGround 1.9438445 %.1f kn
@@ -40,6 +52,7 @@ proc hud::numbers {w} {
         ztk::class $f.room add clear
         grid $f.room -row 2 -column 0 -columnspan 3 -sticky w
         ztk::accessible $f.value -name $name
+        foreach p [list $f {*}[winfo children $f]] { bindtags $p [linsert [bindtags $p] 1 HudNumber] }
     }
     app::on $w <<LookoutBoat>> hud::Numbers
     app::on $w <<LookoutMariner>> hud::Numbers
@@ -60,6 +73,7 @@ proc hud::Numbers {} {
         set text "– –"
         set age ""
         set state [dict get $v state]
+        dict set ::hud::states $id $state
         if {$state ne "none"} {
             set seconds [expr {int([dict get $v age])}]
             if {$state eq "lost"} {
@@ -76,6 +90,50 @@ proc hud::Numbers {} {
         Number $numbers.$id $name $text $unit $age
     }
     if {$next} { set ages [after [expr {$next * 1000}] hud::Numbers] }
+    Arranged
+}
+
+bind HudNumber <ButtonRelease-1> hud::Turn
+
+proc hud::Turn {} {
+    variable large
+    if {$::screen::wide} return
+    set large [expr {!$large}]
+    screen::layout
+}
+
+proc hud::small {} {
+    variable large
+    variable states
+    variable fixed
+    if {$large} { return large }
+    if {$fixed eq "live"} { return numbers }
+    if {"live" in [list [dict get $states speed] [dict get $states course]]} { return both }
+    if {$fixed eq "lost" || [dict get $states depth] ne "none"} { return beside }
+    return link
+}
+
+# Another form needs another height, so the screen lays out its parts again.
+proc hud::Arranged {} {
+    variable arranged
+    if {$arranged ni [list "" [small]]} screen::layout
+}
+
+proc hud::arrange {form} {
+    variable numbers
+    variable arranged $form
+    set n $numbers
+    set all {speed course depth}
+    set little [expr {$form ni {large ""}}]
+    foreach x $all {
+        ztk::class $n.$x.value [expr {$little ? "add" : "remove"}] little
+        grid configure $n.$x.unit -pady [list 0 [expr {$little ? 4 : 6}]]
+    }
+    switch $form {
+        numbers { grid forget $n.fix }
+        beside { grid forget $n.speed $n.course; grid configure $n.fix -row 1 -columnspan 2 }
+        link { grid forget $n.speed $n.course $n.depth }
+    }
 }
 
 proc hud::Age {seconds} {
