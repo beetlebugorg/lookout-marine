@@ -9,7 +9,7 @@ server=$!
 trap 'kill $server; rm -rf "$t"' EXIT
 while [ ! -f "$t/port" ]; do sleep 0.1; done
 run() {
-    HOME=$t/home XDG_CONFIG_HOME=$t/home/config XDG_DATA_HOME=$t/home/data XDG_CACHE_HOME=$t/home/cache ZTK_HEADLESS=1 "$@"
+    HOME=$t/home XDG_CONFIG_HOME=$t/home/config XDG_DATA_HOME=$t/home/data XDG_CACHE_HOME=$t/home/cache ZTK_HEADLESS="${ZTK_HEADLESS-1}" "$@"
 }
 run "$1" "$here/noaa.tcl" "$t" first
 run "$1" "$here/noaa.tcl" "$t" again

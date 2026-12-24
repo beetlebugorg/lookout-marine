@@ -21,6 +21,6 @@ for name in ("three.zip", "stop.zip"):
 open(f"{to}/text.000", "w").write("This is no chart.")
 P
 for step in make again; do
-  HOME=$t/home XDG_CONFIG_HOME=$t/home/config XDG_DATA_HOME=$t/home/data ZTK_HEADLESS=1 "$1" "$here/library.tcl" "$t/in" $step
+  HOME=$t/home XDG_CONFIG_HOME=$t/home/config XDG_DATA_HOME=$t/home/data ZTK_HEADLESS="${ZTK_HEADLESS-1}" "$1" "$here/library.tcl" "$t/in" $step
 done
 if find "$t" -name 'US5XX1XX.pmtiles' | grep .; then echo 'FAILED a name of the zip left the folder'; exit 1; fi

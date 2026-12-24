@@ -28,10 +28,12 @@ proc is {color lon lat} {
     if {![dict exists [lookout::chart pins] look]} { return 0 }
     lassign [dict get [lookout::chart pins] look] x y
     image create photo picture -data [ztk::snapshot .chart]
+    # The picture has pixels, and a pin stands in points.
+    set by [expr {[image width picture] / double([winfo width .chart])}]
     set found 0
     for {set i -4} {$i <= 4} {incr i} {
         for {set j -4} {$j <= 4} {incr j} {
-            lassign [picture get [expr {round($x) + $i}] [expr {round($y) + $j}]] r g b
+            lassign [picture get [expr {round(($x + $i) * $by)}] [expr {round(($y + $j) * $by)}]] r g b
             if {$color eq "dark" ? $r < 70 && $g < 70 && $b < 80 : $r > 170 && $g < 110 && $b < 110} { incr found }
         }
     }

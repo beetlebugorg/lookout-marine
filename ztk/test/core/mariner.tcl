@@ -74,3 +74,5 @@ foreach {name value} {
 }
 foreach name [lookout::mariner list] { lookout::mariner set $name [other $name] }
 check "all are set" {[picture] ne $before}
+# An app with a window stays open at the end of a script.
+exit
