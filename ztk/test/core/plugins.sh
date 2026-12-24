@@ -9,7 +9,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 app=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
 home=$(mktemp -d)
 trap 'rm -rf "$home"' EXIT
-export HOME="$home" XDG_CONFIG_HOME="$home/config" XDG_DATA_HOME="$home/data" ZTK_HEADLESS=1
+export HOME="$home" XDG_CONFIG_HOME="$home/config" XDG_DATA_HOME="$home/data" ZTK_HEADLESS="${ZTK_HEADLESS-1}"
 python3 - "$2" "$home" <<'PY'
 import json, sys, zipfile
 wasm, home = open(sys.argv[1], "rb").read(), sys.argv[2]

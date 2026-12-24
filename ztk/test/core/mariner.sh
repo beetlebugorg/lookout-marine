@@ -8,5 +8,5 @@ here=$(cd "$(dirname "$0")" && pwd)
 t=$(mktemp -d)
 trap 'rm -rf "$t"' EXIT
 for step in make again; do
-  HOME=$t XDG_CONFIG_HOME=$t/config XDG_DATA_HOME=$t/data APPDATA=$t ZTK_HEADLESS=1 "$1" "$here/mariner.tcl" "$2" $step
+  HOME=$t XDG_CONFIG_HOME=$t/config XDG_DATA_HOME=$t/data APPDATA=$t ZTK_HEADLESS="${ZTK_HEADLESS-1}" "$1" "$here/mariner.tcl" "$2" $step
 done
