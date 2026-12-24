@@ -1,4 +1,4 @@
-"""Plays the server of NOAA for noaa.sh: a list of three charts, and their zips.
+"""Plays the server of NOAA for noaa.sh: a list of four charts, and their zips.
 
     noaa.py CELLS DIR
 
@@ -13,9 +13,11 @@ import time
 import zipfile
 
 cells, here = sys.argv[1:]
-# The name, the district, and the box: WEST SOUTH EAST NORTH. The first two
-# overlap, so the waters 7 need both.
-LIST = [("US3CU1EF", 5, (-77, 35, -75, 36)), ("US4TE3W0", 7, (-78, 33, -76, 35.5)), ("US5OR2XF", 13, (-124, 45, -123, 46))]
+# The name, the district, and the box: WEST SOUTH EAST NORTH. The two of scale 4
+# overlap, so the waters 5 and 7 both need them.
+LIST = [("US3CU1EF", 5, (-77, 35, -75, 36)), ("US4TE3W0", 7, (-78, 33, -76, 35.5)), ("US4TE9X9", 5, (-77, 35, -76, 36)), ("US5OR2XF", 13, (-124, 45, -123, 46))]
+# A chart that is a copy of another one, with a name of its own
+COPY = {"US4TE9X9": "US4TE3W0"}
 
 
 def is_on(name):
@@ -23,13 +25,16 @@ def is_on(name):
 
 
 def pack(name):
+    source = COPY.get(name, name)
+    with open(os.path.join(cells, source + ".000"), "rb") as f:
+        chart = f.read().replace(source.encode(), name.encode())
     out = io.BytesIO()
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
-        z.write(os.path.join(cells, name + ".000"), f"ENC_ROOT/{name}/{name}.000")
+        z.writestr(f"ENC_ROOT/{name}/{name}.000", chart)
     return out.getvalue()
 
 
-ZIPS = {name: pack(name) for name, _, _ in LIST}
+ZIPS = {name: pack(name) for name, *_ in LIST}
 
 
 def catalog():

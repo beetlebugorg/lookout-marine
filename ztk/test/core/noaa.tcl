@@ -3,10 +3,13 @@
 lassign $argv dir start
 set argv ""
 set f [open $dir/port]
-set home http://127.0.0.1:[read $f]
+set server http://127.0.0.1:[read $f]
 close $f
 source [file join [file dirname [file normalize [info script]]] ../../app/main.tcl]
-set net::instead [list https://www.charts.noaa.gov $home]
+set net::instead [list https://www.charts.noaa.gov $server]
+# The clock with no screen jumps from timer to timer, so 30 seconds are over
+# before a file is here.
+set net::quiet 1000000000
 set bad 0
 proc check {name script} {
     if {[catch {uplevel #0 [list expr $script]} out] || !$out} { incr ::bad; puts "FAIL $name: $out [lookout::noaa state] [lookout::library list]" } else { puts "ok $name" }
@@ -41,7 +44,7 @@ if {$start eq "first"} {
     proc loads {path} {
         set ::got ""
         set ::end ""
-        net::get 18446744073709551615 $::home$path {apply {{bytes status done} { append ::got $bytes; if {$done} { lappend ::end $status } }}}
+        net::get 18446744073709551615 $::server$path {apply {{bytes status done} { append ::got $bytes; if {$done} { lappend ::end $status } }}}
         until {$::end ne ""}
         return $::end
     }
@@ -49,10 +52,10 @@ if {$start eq "first"} {
     check "what is not there, or not whole, is no file" {[lmap p {/gone /short /round /other} { loads $p }] eq {404 0 0 0}}
     set net::quiet 300
     check "a server that says nothing" {[loads /quiet] eq "0"}
-    set net::quiet 30000
+    set net::quiet 1000000000
     set t [clock milliseconds]
-    net::get 1 http://192.0.2.1:81/ {set refused}
-    check "a place that the app has no right to" {[until {[info exists refused]}] && $refused eq "1"} 
+    net::get 1 http://192.0.2.1:81/ {apply {{bytes status done} { set ::refused $status }}}
+    check "a place that the app has no right to" {[until {[info exists refused]}] && $refused eq "0"}
     forget
 
     # No connection, then one
@@ -62,7 +65,7 @@ if {$start eq "first"} {
     turn down 0
     lookout::noaa refresh
     check "again: the list is there" {[until {[S catalog]}] && [S problem] eq ""}
-    check "a water needs the charts that reach into it" {[dict get [choose d7] charts] == 2 && [dict get [choose d5] charts] == 1 && [dict get [choose d5 d7] charts] == 2}
+    check "a water needs the charts that reach into it" {[dict get [choose d7] charts] == 2 && [dict get [choose d5] charts] == 3 && [dict get [choose d5 d7] charts] == 3}
     check "nothing loaded yet" {[lsearch -all -inline [asked] *.zip] eq "" && [cells] eq ""}
     noaa::Get
     check "the terms come first" {[page::at] eq "Terms" && [S work] eq "none"}
@@ -70,21 +73,21 @@ if {$start eq "first"} {
     # A stop in the middle
     turn slow 1
     noaa::Agree
-    check "one chart came, the other did not" {[until {[S work] eq "running" && [S done] == 1}] && [S total] == 2}
+    check "two charts came, the third did not" {[until {[S work] eq "running" && [S done] == 2}] && [S total] == 3}
     lookout::noaa stop
-    check "a stop keeps the whole one, and no half one" {[until {[S work] eq "stopped"}] && [cells] eq "US3CU1EF"}
+    check "a stop keeps the whole ones, and no half one" {[until {[S work] eq "stopped"}] && [cells] eq {US3CU1EF US4TE9X9}}
     turn slow 0
-    check "it is on the chart" {[until {[on_chart] eq "US3CU1EF"}] && [until {[lindex [lookout::chart state] 0] eq "open"}]}
+    check "they are on the chart" {[until {[on_chart] eq {US3CU1EF US4TE9X9}}] && [until {[lindex [lookout::chart state] 0] eq "open"}]}
 
     forget
     choose d5 d7
     noaa::Get
-    check "the rest comes, and only the rest" {[until {[S work] eq "done"}] && [asked] eq "US4TE3W0.zip" && [cells] eq {US3CU1EF US4TE3W0} && [until {[on_chart] eq {US3CU1EF US4TE3W0}}]}
+    check "the rest comes, and only the rest" {[until {[S work] eq "done"}] && [asked] eq "US4TE3W0.zip" && [cells] eq {US3CU1EF US4TE3W0 US4TE9X9} && [until {[on_chart] eq {US3CU1EF US4TE3W0 US4TE9X9}}]}
     check "both waters are chosen" {[dict get [water d5] chosen] && [dict get [water d7] chosen] && ![dict get [water d13] chosen]}
     check "the set leads to the page" {[noaa::here]}
     lookout::noaa check daily
 } else {
-    check "the next start has the charts" {[until {[on_chart] eq {US3CU1EF US4TE3W0}}]}
+    check "the next start has the charts" {[until {[on_chart] eq {US3CU1EF US4TE3W0 US4TE9X9}}]}
     forget
     lookout::noaa check never
     until 0 500
@@ -101,14 +104,11 @@ if {$start eq "first"} {
     noaa::open
     set noaa::picked {d5 d7}
     noaa::Apply -again 1
-    check "all of them again" {[until {[S work] eq "running" || [S run] == 2}] && [until {[S work] eq "done"}] && [lsort [asked]] eq {US3CU1EF.zip US4TE3W0.zip}}
+    check "all of them again" {[until {[S work] eq "running" || [S run] == 2}] && [until {[S work] eq "done"}] && [lsort [asked]] eq {US3CU1EF.zip US4TE3W0.zip US4TE9X9.zip}}
 
     check "without 5: it says what goes" {[until {[dict get [water d5] chosen]}] && [dict get [choose d7] gone] eq "d5"}
     noaa::Get
-    check "the chart that both use stays" {[until {![S removing]}] && [cells] eq {US3CU1EF US4TE3W0}}
-    choose d5
-    noaa::Get
-    check "without 7: one chart goes" {[until {[on_chart] eq "US3CU1EF"}] && [cells] eq "US3CU1EF"}
+    check "the charts that both use stay" {[until {[on_chart] eq {US4TE3W0 US4TE9X9}}] && [cells] eq {US4TE3W0 US4TE9X9}}
     choose
     noaa::Get
     check "without all: nothing stays" {[until {[on_chart] eq ""}] && [cells] eq "" && [until {![noaa::here]}]}
