@@ -1,5 +1,5 @@
-//! Builds `lookout-chart` with Zig 0.17. The core comes from the root of the
-//! repository, which builds with Zig 0.16: run `zig build lib` there first.
+//! Builds `lookout-chart`. The core comes from the root of the repository:
+//! run `zig build lib` there first.
 const std = @import("std");
 
 pub fn build(b: *std.Build) void {

@@ -183,7 +183,7 @@ pub fn fieldsOf(comptime T: type) []const Field {
 /// The plain struct a plugin reads: the same field names, carrying values
 /// rather than metadata.
 pub fn Values(comptime G: type) type {
-    const in = fieldsOf(G);
+    const in = comptime fieldsOf(G);
     comptime var names: [in.len][:0]const u8 = undefined;
     comptime var types: [in.len]type = undefined;
     comptime var attrs: [in.len]std.lang.Type.Struct.FieldAttributes = undefined;
@@ -207,7 +207,7 @@ pub fn defaults(comptime G: type) Values(G) {
 /// is a partial update rather than a reset to defaults.
 pub fn read(comptime G: type, out: *Values(G), config: std.json.Value) void {
     if (config != .object) return;
-    inline for (fieldsOf(G)) |f| {
+    inline for (comptime fieldsOf(G)) |f| {
         if (config.object.get(f.name)) |v| switch (f.type) {
             Num => {
                 const d = comptime spec(f);

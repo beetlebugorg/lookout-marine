@@ -23,11 +23,9 @@ This is step 3 of [the plan](PLAN.md). It says how the new app is built, so that
 - **Zig first, Tcl on top.** Zig has the threads, the core, and the network. Tcl has the screens. A screen never sees a pointer, a handle, or a thread.
 - **A missing piece of ztk is made in ztk,** with a test, and not here.
 
-## Building the core and the app with two versions of Zig
+## Building the core and the app
 
-The core needs Zig 0.16, and ztk needs Zig 0.17. So the app does not import the core as Zig code. It links the static library that `zig build lib` makes today, and calls only `include/`, as the old apps do.
-
-This keeps the two apart: the core can move to 0.17 on its own day. On Linux the two link into one program and run. **Open, Grace:** the same on each other system.
+The core and ztk both need Zig 0.17. The app does not import the core as Zig code yet. It links the static library that `zig build lib` makes, and calls only `include/`, as the old apps do. On Linux the two link into one program and run. **Open, Grace:** the same on each other system.
 
 ## Threads
 
@@ -307,9 +305,9 @@ I take 1. **Open:** which HTTPS client the network thread uses. It must read the
 
 ```sh
 scripts/build-wamr.sh linux-x64             # one time: the wasm runtime of the plugins
-zig build lib plugins -Doptimize=ReleaseFast -Dplugins=true   # Zig 0.16, in the root of the repository
+zig build lib plugins -Dplugins=true        # in the root of the repository
 cd ztk
-zig build test                              # Zig 0.17, about 20 s, no core and no GPU
+zig build test                              # about 20 s, no core and no GPU
 zig build -Doptimize=debug                  # the program zig-out/bin/lookout
 ztk test                                    # the screens, with a stand-in for the core
 ZTK_HEADLESS=1 zig-out/bin/lookout test/core/chart.tcl    # the commands with the real core

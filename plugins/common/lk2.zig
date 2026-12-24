@@ -1628,7 +1628,7 @@ pub fn table(comptime opts: TableOpts) type {
             var w = TableWriter.init(&t);
             w.raw("{\"id\":");
             w.str(id);
-            inline for (schema.fieldsOf(R)) |f| {
+            inline for (comptime schema.fieldsOf(R)) |f| {
                 if (comptime !std.mem.eql(u8, f.name, "id")) {
                     w.raw(",\"" ++ f.name ++ "\":");
                     if (comptime std.mem.eql(u8, f.name, "band")) {

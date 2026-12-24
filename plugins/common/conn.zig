@@ -135,7 +135,7 @@ pub const RowState = enum {
 /// The values of the plugin's extra columns: `f64` for a `Num`, `bool` for a
 /// `Flag`, a fixed string for a `Text`.
 fn ColumnValues(comptime Extra: type) type {
-    const in = schema.fieldsOf(Extra);
+    const in = comptime schema.fieldsOf(Extra);
     comptime var names: [in.len][:0]const u8 = undefined;
     comptime var types: [in.len]type = undefined;
     comptime var attrs: [in.len]std.lang.Type.Struct.FieldAttributes = undefined;
@@ -621,7 +621,7 @@ pub fn Connections(comptime opts: Opts) type {
         }
 
         fn readColumns(out: *ColumnValues(opts.Extra), o: std.json.ObjectMap) void {
-            inline for (schema.fieldsOf(opts.Extra)) |f| {
+            inline for (comptime schema.fieldsOf(opts.Extra)) |f| {
                 if (o.get(f.name)) |v| switch (f.type) {
                     schema.Num => {
                         const meta = comptime schema.spec(f);

@@ -41,7 +41,7 @@ if [[ "$1" == "--zig" ]]; then
   echo "==> wasm plugin host (WAMR)"
   scripts/build-wamr.sh macos
   echo "==> zig build cores (lookout + tile57 dependency)"
-  zig build -Doptimize=ReleaseFast -Dplugins=true
+  zig build -Doptimize=fast -Dplugins=true
 fi
 
 # Without --zig this links whatever zig-out already holds. A core built with no

@@ -22,7 +22,7 @@ surface pixels and the size in points that `resize()` states.
 ## Before you build
 
 - **JDK 17**, the **Android SDK** (platform 35, build-tools 35, NDK
-  27.2.12479018, CMake 3.22.1) and **Zig 0.16**.
+  27.2.12479018, CMake 3.22.1) and **Zig 0.17**.
 - Set `sdk.dir` in `local.properties` and `ANDROID_NDK` in the environment.
 
 ## Building and running
@@ -39,7 +39,7 @@ adb logcat -s lookout
 
 Gradle's `buildZigCore<Variant>` task runs `build-libs.sh` before the CMake
 link, with the NDK that `ndkVersion` resolves. A debug APK compiles the core
-`-Doptimize=Debug` for fast iteration; release gets ReleaseFast. Override with
+`-Doptimize=debug` for fast iteration; release gets `fast`. Override with
 `-PcoreOpt=<mode>`.
 
 Only `arm64-v8a` is wired today, which covers Apple-silicon emulators and real

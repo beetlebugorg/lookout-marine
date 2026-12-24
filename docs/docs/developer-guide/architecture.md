@@ -104,7 +104,7 @@ PNG files.
 
 ## Building the core
 
-The core needs **Zig 0.16**. The tile57 engine is a Zig package dependency: the
+The core needs **Zig 0.17**. The tile57 engine is a Zig package dependency: the
 build uses a sibling `../tile57` checkout when there is one, and otherwise
 fetches the commit that `build.zig.zon` pins.
 

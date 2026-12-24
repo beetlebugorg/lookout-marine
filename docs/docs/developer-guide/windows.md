@@ -22,7 +22,7 @@ software rasterizer, so the app still runs.
 
 - **Windows 11**, **Visual Studio 2022** or later with the C++ workload, and the
   **Windows SDK 10.0.22621** or later.
-- **Zig 0.16** on `PATH`.
+- **Zig 0.17** on `PATH`.
 
 NuGet restores `Microsoft.WindowsAppSDK` and `Microsoft.Windows.CppWinRT` at the
 first build. tile57 is not a prerequisite.

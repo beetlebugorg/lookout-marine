@@ -5,6 +5,6 @@ option('wayland', type: 'feature', value: 'auto',
 option('plugins', type: 'boolean', value: true,
        description: 'The wasm plugin host. Own ship, AIS, NMEA 0183, Signal K and laylines are plugins, so a build without it is a chartplotter with no boat and no traffic. Needs the WAMR archive scripts/build-wamr.sh builds for this architecture (x86_64 and aarch64 today)')
 option('core-optimize', type: 'combo',
-       choices: ['ReleaseFast', 'ReleaseSafe', 'ReleaseSmall', 'Debug'],
-       value: 'ReleaseFast',
+       choices: ['fast', 'safe', 'small', 'debug'],
+       value: 'fast',
        description: 'Zig optimize mode for the chart core (a Debug core visibly drops frames)')

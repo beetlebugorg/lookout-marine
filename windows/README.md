@@ -38,7 +38,7 @@ Use `/p:Platform=x64` on an x64 machine. The app is unpackaged and
 self-contained: the build copies the Windows App SDK runtime next to the exe.
 
 **A Debug CORE does not run.** `build-core.ps1 -Configuration Debug` passes
-`-Doptimize=Debug`, and the app then dies at startup with a stack overflow
+`-Doptimize=debug`, and the app then dies at startup with a stack overflow
 (`0xC00000FD`) — Zig's Debug frames do not fit the default 1 MB stack. The same
 shell relinked against a ReleaseFast core starts and runs normally, so it is the
 core's frames, not the shell's. To debug the SHELL, build the core Release and

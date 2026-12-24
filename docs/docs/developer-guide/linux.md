@@ -314,7 +314,7 @@ because the engine permits only one thread and GTK requires the main thread.
 
 - **GTK 4.14** or later, the **Vulkan** headers, a Vulkan loader, and the X11 or
   Wayland client libraries.
-- **Zig 0.16** on `PATH`. **meson** and **ninja**.
+- **Zig 0.17** on `PATH`. **meson** and **ninja**.
 
 ```sh
 sudo apt install libgtk-4-dev libvulkan-dev libx11-dev libwayland-dev \
@@ -338,7 +338,7 @@ ninja -C build
 
 `meson` runs `build-core.sh`. That script runs `zig build lib -Dbackend=vk`. Then
 it copies `liblookout_marine.a`, `libtile57.a`, `lookout.h`, and `tile57.h` into
-the build directory. The core is always `ReleaseFast`. Use `-Dcore-optimize=Debug`
+the build directory. The core is always `fast`. Use `-Dcore-optimize=debug`
 if you must debug the core. The app must hold 60 fps, and a Debug core loses
 frames.
 

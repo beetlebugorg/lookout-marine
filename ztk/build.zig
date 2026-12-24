@@ -1,5 +1,5 @@
-//! The new app, with Zig 0.17. The core comes from the root of the repository,
-//! which builds with Zig 0.16: run `zig build lib` there first.
+//! The new app. The core comes from the root of the repository: run
+//! `zig build lib` there first.
 //!
 //!     zig build           the program `lookout`
 //!     zig build test      the commands, with a stand-in for the core
