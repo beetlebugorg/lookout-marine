@@ -7,6 +7,9 @@
 #
 # A window below 800 points is narrow: the numbers have two lines, and a report
 # is a sheet above them. Else it is wide.
+#
+# The chart fills the window, also behind the notch and the bars of a phone. All
+# parts above it stay clear of those.
 
 namespace eval screen {
     variable night 0
@@ -45,9 +48,10 @@ proc screen::open {} {
     frame .bar.buttons
     ztk::class .bar.buttons add clear
     foreach {id icon text command} {
-        open charts "Open chart" chart::choose
-        source signal "Boat data" boat::open
+        charts charts Charts {page::open Charts}
+        source signal "Boat data" {page::open "Boat data"}
         night night Night screen::toggle
+        settings settings Settings {page::open Settings}
     } {
         button .bar.buttons.$id -image icon-$icon -text $text -compound top -command $command
         ztk::class .bar.buttons.$id add nav
@@ -57,17 +61,60 @@ proc screen::open {} {
     # mouse does not. A click has the menu.
     bind .chart <<ChartTap>> {+screen::Tap %x %y %d}
     bind .chart <<ChartMenu>> {+chart::menu %x %y}
-    bind . <Escape> pick::close
+    screen::Scale
+
+    bind . <Escape> screen::Escape
+    tkdnd::drop_target register . DND_Files
+    bind . <<DropEnter>> {screen::note "Let go to add this to your charts."}
+    bind . <<DropLeave>> {screen::note ""}
+    bind . <<Drop:DND_Files>> {chart::Dropped %D}
+    # A file that another app opens in this one, such as the Finder or a mail
+    bind . <<OpenFile>> {chart::Dropped [list %d]}
+    commands::keys .
+    menu::open .menu
+    # The item in the menu of a Mac
+    if {[tk windowingsystem] eq "aqua"} { proc ::tk::mac::ShowPreferences {} { page::open Settings } }
     alarm::watch screen::layout
+    noaa::start
     ready::watch screen::layout
-    foreach {key steps} {plus 1 equal 1 KP_Add 1 minus -1 KP_Subtract -1} { bind . <Key-$key> [list ::lookout::chart zoom $steps] }
+    foreach {key steps} {plus 1 equal 1 KP_Add 1 minus -1 KP_Subtract -1} { bind . <Key-$key> [list screen::Key %W [list ::lookout::chart zoom $steps]] }
     bind .chart <Configure> {+screen::layout}
+    bind . <<Insets>> {+screen::layout}
+    bind . <FocusIn> {+if {[string match .page.* %W] || [string match .goto.* %W]} screen::layout}
     app::on . <<LookoutView>> screen::Follow
     app::on . <<LookoutChart>> chart::State
     app::on . <<LookoutView>> chart::Behind
+    app::on . <<LookoutMariner>> screen::Scheme
+    app::on . <<LookoutMariner>> page::refresh
+    app::on . <<LookoutChart>> page::refresh
+    app::on . <<LookoutChart>> font::Choose
+    app::on . <<LookoutMariner>> font::Choose
     layout
-    if {[::lookout::mariner get scheme] eq "night"} { scheme night }
+    Scheme
     chart::State
+}
+
+# A key with no Ctrl belongs to the field that a person writes in.
+proc screen::Key {w command} {
+    if {[winfo class $w] ni {Entry TEntry Text}} { {*}$command }
+}
+
+# The scale is a button too: a press opens the field for another one.
+proc screen::Scale {} {
+    foreach w [list .scale {*}[winfo children .scale] {*}[winfo children .scale.bar]] {
+        bind $w <ButtonRelease-1> { goto::scale }
+        $w configure -cursor hand2
+    }
+    .scale configure -takefocus 1
+    bind .scale <Key-space> { goto::scale }
+    bind .scale <Key-Return> { goto::scale }
+    ztk::accessible .scale -role button -name "Change the scale"
+}
+
+# One press closes one thing: the panel, then the report below it. A message of
+# a fault is last, because a person has to read it.
+proc screen::Escape {} {
+    if {[winfo exists .goto]} goto::close elseif {[page::at] ne ""} page::back elseif {[pick::shown]} pick::close elseif {[winfo exists .note.close] && [winfo manager .note.close] ne ""} { .note.close invoke }
 }
 
 proc screen::Tap {x y kind} {
@@ -84,6 +131,21 @@ proc screen::layout {} {
     after idle screen::Layout
 }
 
+# The points that the notch, the bars, and the keyboard of a phone cover.
+proc screen::insets {} { tk insets . }
+
+# The first and the last x and y for a part: LEFT TOP RIGHT BOTTOM.
+proc screen::Room {w h} {
+    variable edge
+    set in [insets]
+    foreach side {left top right bottom} {
+        set n [dict get $in $side]
+        lappend free [expr {$n ? max($edge, $n + 4) : $edge}]
+    }
+    lassign $free left top right bottom
+    list $left $top [expr {$w - $right}] [expr {$h - $bottom}]
+}
+
 proc screen::Layout {} {
     variable due 0
     variable wide
@@ -93,39 +155,42 @@ proc screen::Layout {} {
     set w [winfo width .chart]
     set h [winfo height .chart]
     if {$w < 2} return
-    set wide [expr {$w >= 800}]
+    set free [expr {$w - [dict get [insets] left] - [dict get [insets] right]}]
+    # A phone on its side has no height for a bar of two lines.
+    set wide [expr {$free >= 800 || ($h < 480 && $free >= 640)}]
     ztk::class . [expr {$wide ? "add" : "remove"}] wide
     set edge [expr {$wide ? 16 : 12}]
-    Bar
+    lassign [Room $w $h] x0 y0 x1 y1
+    set center [expr {($x0 + $x1) / 2}]
+    Bar [expr {$free < 900}]
     set high [winfo reqheight .bar]
-    if {$wide} { place .bar -relx .5 -x 0 -rely 1 -y -$edge -anchor s -width {} } else {
-        place .bar -relx 0 -x $edge -rely 1 -y -$edge -anchor sw -width [expr {$w - 2 * $edge}]
+    if {$wide} { place .bar -x $center -y $y1 -anchor s -width {} } else {
+        place .bar -x $x0 -y $y1 -anchor sw -width [expr {$x1 - $x0}]
     }
     # The parts beside the bar go to its foot when they have room there.
-    set side [expr {($w - [winfo reqwidth .bar]) / 2 - $edge - $gap}]
-    set above [expr {$h - $edge - $high - $gap}]
-    set foot [expr {$h - $edge}]
-    set right [expr {$wide && $side >= [winfo reqwidth .zoom] ? $foot : $above}]
-    set left [expr {$wide && $side >= [winfo reqwidth .scale] ? $foot : $above}]
+    set side [expr {($x1 - $x0 - [winfo reqwidth .bar]) / 2 - $gap}]
+    set above [expr {$y1 - $high - $gap}]
+    set right [expr {$wide && $side >= [winfo reqwidth .zoom] ? $y1 : $above}]
+    set left [expr {$wide && $side >= [winfo reqwidth .scale] ? $y1 : $above}]
 
     # On a narrow window a report takes the place of these.
     set sheet [expr {!$wide && [pick::shown]}]
     if {$sheet} { foreach p {.zoom .scale .follow} { place forget $p } } else {
-        place .zoom -x [expr {$w - $edge}] -y $right -anchor se
+        place .zoom -x $x1 -y $right -anchor se
         set next [expr {$right - [winfo reqheight .zoom] - $gap}]
         switch $::hud::form {
-            on { place .follow -x [expr {$w - $edge}] -y $next -anchor se }
-            back { place .follow -x $edge -y $left -anchor sw; incr left [expr {-$::hud::size - $gap}] }
+            on { place .follow -x $x1 -y $next -anchor se }
+            back { place .follow -x $x0 -y $left -anchor sw; incr left [expr {-$::hud::size - $gap}] }
             none { place forget .follow }
         }
         # Before the first chart there is no scale, and no empty box for it.
-        if {[.scale.number cget -text] ne ""} { place .scale -x $edge -y $left -anchor sw } else { place forget .scale }
+        if {[.scale.number cget -text] ne ""} { place .scale -x $x0 -y $left -anchor sw } else { place forget .scale }
     }
     # From the top: the alarms, the messages, and the work on a new chart. A
     # narrow window has the compass below them. What finds no room there waits,
     # and the alarm goes before all others.
-    set middle [expr {$wide ? $w - 2 * ($edge + $::hud::size + $gap) : $w - 2 * $edge}]
-    set top [expr {$edge + [alarm::place $edge [expr {min(620, $middle)}] [expr {$h < 700 ? 1 : 2}]]}]
+    set middle [expr {$x1 - $x0 - ($wide ? 2 * ($::hud::size + $gap) : 0)}]
+    set top [expr {$y0 + [alarm::place $center $y0 [expr {min(620, $middle)}] [expr {$h < 700 ? 1 : 2}]]}]
     set limit $above
     if {!$wide} {
         foreach part {.zoom .scale .follow} {
@@ -134,47 +199,100 @@ proc screen::Layout {} {
             if {$y < $top} { place forget $part } else { set limit [expr {min($limit, $y)}] }
         }
     }
-    if {$top > $edge} { incr top $gap }
+    if {$top > $y0} { incr top $gap }
     set under $top
+    # An open page covers this one, and "Charts" shows the work itself.
+    set ready [expr {[winfo exists .ready] && [page::at] ne ""}]
+    if {$ready} { place forget .ready }
     foreach {part text} {.note .note.text .ready .ready.name} {
-        if {![winfo exists $part]} continue
+        if {![winfo exists $part] || ($ready && $part eq ".ready")} continue
         $text configure -wraplength [expr {max(80, min(440, $middle - 80))}]
+        # "Stop" is at the right of this one.
+        if {$part eq ".ready"} { .ready.now configure -wraplength [expr {max(80, min(440, $middle - 140))}] }
         update idletasks
         set high [winfo reqheight $part]
         if {$top + $high > $limit} { place forget $part; continue }
-        place $part -relx .5 -y $top -anchor n
+        place $part -x $center -y $top -anchor n
         incr top [expr {$high + $gap}]
     }
     # The panel that a person opened lies on the others, below an alarm.
-    if {[winfo exists .source]} {
-        set room [expr {min(400, $w - 2 * $edge)}]
-        foreach part {sub state} { .source.$part configure -wraplength [expr {$room - 40}] }
-        place .source -relx .5 -y $under -anchor n -width $room
-        raise .source
+    foreach panel .goto {
+        if {![winfo exists $panel]} continue
+        set room [expr {min(400, $x1 - $x0)}]
+        foreach part {sub state} { if {[winfo exists $panel.$part]} { $panel.$part configure -wraplength [expr {$room - 40}] } }
+        place $panel -x $center -y $under -anchor n -width $room
+        Above $panel $under $h
+        raise $panel
         if {[winfo exists .alert]} { raise .alert }
     }
-    set low [expr {$wide ? $edge : $top}]
-    if {$low + $::hud::size > $limit} { place forget .compass } else { place .compass -x [expr {$w - $edge}] -y $low -anchor ne }
-    Report $w $h $above [expr {$wide ? $top : $low}]
+    set low [expr {$wide ? $y0 : $top}]
+    foreach {part x anchor} [list .compass $x1 ne .menu $x0 nw] {
+        if {![winfo exists $part]} continue
+        if {$low + $::hud::size > $limit} { place forget $part } else { place $part -x $x -y $low -anchor $anchor }
+    }
+    if {[winfo exists .page]} { Page $x0 $y0 $x1 $y1 $w $h $above $under }
+    Report $x0 $x1 $above [expr {$wide ? $top : $low}]
     hud::cross .chart -top [expr {max($top, $low + $::hud::size)}] -bottom [expr {$h - $above}]
+    if {[winfo exists .start]} { place .start -x $center -y [expr {($y0 + $y1) * .45}] -anchor center -width 310 }
+}
+
+# The panel with pages. On a narrow window it is a sheet that covers the
+# numbers, as the design has it. On a wide one the numbers stay free, if that
+# leaves enough height.
+proc screen::Page {x0 y0 x1 y1 w h above under} {
+    variable wide
+    # The keyboard of a phone covers the foot of the window.
+    set keys [dict get [insets] keyboard]
+    if {$keys} { incr h -$keys; set y1 [expr {$h - 8}]; set above $y1 }
+    if {$wide} {
+        set low [expr {$above - $under >= 420 ? $above : $y1}]
+        set width [expr {min($x1 - $x0, [lindex $::page::trail 0 0] eq "Settings" ? 680 : 480)}]
+        page::Place $x0 $under $width [expr {$low - $under}] 1
+        foreach part {.scale .follow} { if {[winfo manager $part] ne "" && [dict get [place info $part] -anchor] eq "sw"} { place forget $part } }
+    } else {
+        # A part of the chart shows above it.
+        set top [expr {max($under, $y0 + 40)}]
+        page::Place 0 $top $w [expr {$h - $top}] 0
+        foreach part {.compass .zoom .scale .follow} { place forget $part }
+    }
+    # The lowest part leaves room for the bar of a phone.
+    set low [expr {$wide ? 8 : $h - $y1}]
+    grid configure .page.view -pady [list 0 [expr {$::page::foot eq "" ? $low : 0}]]
+    if {$::page::foot ne ""} { grid configure .page.foot -pady [list 0 $low] }
+    raise .page
+    if {[winfo exists .alert]} { raise .alert }
+    if {[winfo exists .note] && [winfo manager .note] ne ""} { raise .note }
+}
+
+# With the keyboard open, the panel with the fields goes up until the field with
+# the focus shows. Its place must be known before.
+proc screen::Above {panel y h} {
+    set f [focus]
+    set keys [dict get [insets] keyboard]
+    if {!$keys || ![string match $panel.* $f]} return
+    update idletasks
+    set low [expr {[winfo rooty $f] - [winfo rooty $panel] + [winfo height $f] + 12}]
+    place $panel -y [expr {min($y, $h - $keys - $low)}]
 }
 
 # The numbers and the buttons of the bar: one line, or two.
-proc screen::Bar {} {
+proc screen::Bar {tight} {
     variable wide
     set n .bar.numbers
     set b .bar.buttons
-    foreach x [list $n $b .bar.line $n.speed $n.course $n.depth $b.open $b.source $b.night] { pack forget $x }
+    foreach x [list $n $b .bar.line $n.speed $n.course $n.depth $b.charts $b.source $b.night $b.settings] { pack forget $x }
     if {$wide} {
-        foreach x {speed course depth} { pack $n.$x -side left -padx 14; $n.$x.room configure -width 112 }
-        foreach x {open source night} { pack $b.$x -side left }
+        # A phone on its side has just enough room for one line.
+        set pad [expr {$tight ? 7 : 14}]
+        foreach x {speed course depth} { pack $n.$x -side left -padx $pad; $n.$x.room configure -width [expr {$tight ? 98 : 112}] }
+        foreach x {charts source night settings} { pack $b.$x -side left }
         pack $n -side left -padx {14 8} -pady 12
         .bar.line configure -width 1 -height 1
         pack .bar.line -side left -fill y -pady 20
         pack $b -side left -padx 10
     } else {
         foreach x {speed course depth} { pack $n.$x -side left -expand 1; $n.$x.room configure -width 98 }
-        foreach x {open source night} { pack $b.$x -side left -expand 1 }
+        foreach x {charts source night settings} { pack $b.$x -side left -expand 1 }
         pack $n -fill x -padx 4 -pady {12 10}
         .bar.line configure -width 1 -height 1
         pack .bar.line -fill x -padx 16
@@ -184,17 +302,17 @@ proc screen::Bar {} {
 }
 
 # The report never covers its object, and all of it is in the window.
-proc screen::Report {w h above first} {
+proc screen::Report {x0 x1 above first} {
     variable wide
     variable edge
     variable gap
     if {![pick::shown]} return
-    set wrap [expr {($wide ? 370 : $w - 2 * $edge) - 90}]
+    set wrap [expr {($wide ? 370 : $x1 - $x0) - 90}]
     .report.title configure -wraplength $wrap
     .report.sub configure -wraplength [expr {$wrap + 40}]
     if {!$wide} {
         set high [expr {min(330, $above - $first - $::hud::size - $gap)}]
-        place .report -x $edge -y $above -anchor sw -width [expr {$w - 2 * $edge}] -height $high
+        place .report -x $x0 -y $above -anchor sw -width [expr {$x1 - $x0}] -height $high
         # An object below the sheet comes up, one time.
         if {$::pick::touched ne ""} {
             set low [expr {$above - $high - 48}]
@@ -209,14 +327,15 @@ proc screen::Report {w h above first} {
     set high [expr {min(340, $above - $first)}]
     set at [::lookout::chart pins]
     Mark
-    lassign [expr {[dict exists $at report] ? [dict get $at report] : [list [expr {$w / 2}] [expr {$h / 2}]]}] x y
+    lassign [expr {[dict exists $at report] ? [dict get $at report] : [list [expr {($x0 + $x1) / 2}] [expr {$above / 2}]]}] x y
     set space 36
     # At the left of the object, else at its right.
     set left [expr {$x - $space - $wide_}]
-    if {$left < $edge} { set left [expr {$x + $space}] }
-    # The buttons at the right edge stay free.
-    set last [expr {$w - $edge - $::hud::size - $gap - $wide_}]
-    set left [expr {max($edge, min($left, $last))}]
+    # The menu at the left edge and the buttons at the right one stay free.
+    if {[winfo exists .menu]} { incr x0 [expr {$::hud::size + $gap}] }
+    if {$left < $x0} { set left [expr {$x + $space}] }
+    set last [expr {$x1 - $::hud::size - $gap - $wide_}]
+    set left [expr {max($x0, min($left, $last))}]
     # With no room at a side, the chart moves one time.
     if {$::pick::touched ne "" && $x > $left - $space && $x < $left + $wide_} { ::lookout::chart pan [expr {$left - $space - $x}] 0 }
     set ::pick::touched ""
@@ -262,12 +381,15 @@ proc screen::note {text {bad 0}} {
 
 proc screen::toggle {} { variable night; scheme [expr {$night ? "day" : "night"}] }
 
-proc screen::scheme {name} {
-    variable night [expr {$name eq "night"}]
+proc screen::scheme {name} { ::lookout::mariner set scheme $name; Scheme }
+
+# The window follows the colors of the chart, also those of the last time. At
+# dusk it is dark too: a white panel would blind a person.
+proc screen::Scheme {} {
+    variable night [expr {[::lookout::mariner get scheme] ne "day"}]
     ztk::class . [expr {$night ? "add" : "remove"}] night
     # The menus and the dialogs of the system follow.
     ztk::style scheme [expr {$night ? "dark" : "light"}]
-    ::lookout::mariner set scheme $name
     set other [expr {$night ? "day" : "night"}]
     .bar.buttons.night configure -image icon-$other -text [string totitle $other]
 }

@@ -14,16 +14,15 @@ or a `(pointer, length)` byte range in your module's own linear memory, and it i
 always copied. You are never handed a pointer into the host's memory. Text is
 UTF-8, and anything structured is JSON.
 
-Your module is `wasm32-freestanding` (Zig) or `wasm32-wasip1` (Go, Rust). Either
-loads. The WASI a wasip1 module gets is a floor for its language runtime and
+Your module is `wasm32-freestanding`. A `wasm32-wasip1` module of another
+language loads too. The WASI that it gets is a floor for its language runtime and
 nothing more: [the WASI floor](#the-wasi-floor) below says exactly what works and
 what does not.
 
 Three files in Lookout are the real contract. Where this page disagrees with
 them, they are right: `plugins/common/lk.zig` is the raw plugin side under
 the SDK, `src/plugin/broker.zig`
-implements every import, and `src/plugin/host.zig` parses every manifest. The Go
-and Rust libraries in `sdk/` mirror `lk.zig`; `src/plugin/wasm.zig` bounds WASI.
+implements every import, and `src/plugin/host.zig` parses every manifest. `src/plugin/wasm.zig` bounds WASI.
 
 The wire protocol version is **1**, and it is unstable:
 [what that means for you](index.md#the-abi-is-version-0-and-unstable). The last
@@ -202,9 +201,9 @@ missing capability does.
 
 ## The WASI floor
 
-Go and Rust do not compile a module that runs without WASI. Their runtimes import
-`wasi_snapshot_preview1` before a line of your code executes, and a module with an
-unresolved import does not instantiate. The host therefore provides WASI, and
+The runtimes of some languages import `wasi_snapshot_preview1` before a line of
+your code executes, and a module with an unresolved import does not instantiate.
+The host therefore provides WASI, and
 this section lists all of it.
 
 **WASI is a floor for language runtimes, not a capability surface.** Every
@@ -216,34 +215,31 @@ them before debugging a call that failed.
 
 | Call | Behaviour |
 |---|---|
-| `clock_time_get`, `clock_res_get` | Real. `SystemTime::now()` and `time.Now()` agree with the host's `now_ms` to the millisecond. `Instant` and monotonic timing work. |
-| `random_get` | Real. Seeds Go's map hashing and Rust's `HashMap`, which is why both need it to boot. |
-| `fd_write` on 1 and 2 | Becomes log lines, one per line written. `println!`, `fmt.Println`, `eprintln!` and a Rust `fatal error` all arrive in the plugin layer's log, never on the terminal Lookout was launched from and never in a file. A line over 512 bytes is cut. Any other descriptor is `EBADF`. |
+| `clock_time_get`, `clock_res_get` | Real. They agree with the host's `now_ms` to the millisecond. |
+| `random_get` | Real. |
+| `fd_write` on 1 and 2 | Becomes log lines, one per line written. They arrive in the plugin layer's log, never on the terminal Lookout was launched from and never in a file. A line over 512 bytes is cut. Any other descriptor is `EBADF`. |
 | `args_*`, `environ_*` | Succeed and report nothing. Zero arguments, zero variables. |
 | `sched_yield` | Real, and pointless: there is nothing else to schedule. |
-| `proc_exit` | Real. It traps the instance, so a Rust panic or a Go `fatal error` fails the plugin loudly instead of half-running. |
+| `proc_exit` | Real. It traps the instance, so a panic fails the plugin loudly instead of half-running. |
 
 **What does not**
 
 | You wrote | You get | Why |
 |---|---|---|
-| `File::open`, `os.Open`, any path at all | `ENOENT` | **Zero preopened directories.** There is no root, so no path resolves, absolute or relative, read or write. `fd_prestat_get(3)` is `EBADF`, which is how the standard library discovers there is no filesystem. |
-| `read_dir`, `os.ReadDir` | `ENOENT` | Same. |
-| `TcpStream::connect`, `net.Dial` | `Unsupported` | No sockets. `sock_open` is refused before a descriptor exists. Use `tcp_connect` with the `net.tcp-client` capability. |
-| `env::var`, `os.Getenv` | not present | The environment is empty on purpose: Lookout's configuration is not the plugin's. Your settings arrive when the plugin starts and in `CONFIG_CHANGED`. |
-| `thread::spawn`, `go func()` | `ENOTSUP`, or a goroutine that never runs | One thread, and it runs only while the host is calling your plugin. |
-| `thread::sleep`, `time.Sleep` | returns at once | `poll_oneoff` never waits. A thread parked in a sleep cannot see the watchdog, so a plugin that could sleep could hold its dispatch thread for as long as it liked. Sleeping is what `timer_set` is for. |
+| Any path at all | `ENOENT` | **Zero preopened directories.** There is no root, so no path resolves, absolute or relative, read or write. `fd_prestat_get(3)` is `EBADF`, which is how the standard library discovers there is no filesystem. |
+| A list of a folder | `ENOENT` | Same. |
+| A socket | `Unsupported` | No sockets. `sock_open` is refused before a descriptor exists. Use `tcp_connect` with the `net.tcp-client` capability. |
+| An environment variable | not present | The environment is empty on purpose: Lookout's configuration is not the plugin's. Your settings arrive when the plugin starts and in `CONFIG_CHANGED`. |
+| A thread | `ENOTSUP` | One thread, and it runs only while the host is calling your plugin. |
+| A sleep | returns at once | `poll_oneoff` never waits. A thread parked in a sleep cannot see the watchdog, so a plugin that could sleep could hold its dispatch thread for as long as it liked. Sleeping is what `timer_set` is for. |
 | `fd_read` on stdin | end of file | Backed by the null device. |
 
 Two consequences worth knowing.
 
-- **A sleep becomes a busy loop.** `time.Sleep(2 * time.Second)` spins instead
-  of waiting, and the watchdog terminates the instance. Write a timer.
-- **A Rust `cdylib` makes WAMR print `warning: a module with WASI apis should be
-  either a command or a reactor` once at load.** It exports neither `_start` nor
-  `_initialize` because `wasm-ld` calls its constructors from the top of each
-  export instead. The warning is cosmetic; the module runs. A Go module exports
-  `_initialize`, and the runtime calls it before anything else.
+- **A sleep becomes a busy loop.** It spins instead of waiting, and the watchdog terminates the instance. Write a timer.
+- **A module with neither `_start` nor `_initialize` makes WAMR print `warning: a module with WASI apis should be
+  either a command or a reactor` once at load.** The warning is cosmetic; the module runs. The
+  runtime calls an `_initialize` before anything else.
 
 ## JSON payloads
 
@@ -895,8 +891,8 @@ the chart.
 
 ## The raw module contract
 
-This section is for building a plugin WITHOUT the Zig SDK: from Go, Rust,
-or any toolchain that emits wasm. With `lk.zig` you never touch any of this:
+This section is for building a plugin WITHOUT the Zig SDK: from any
+toolchain that emits wasm. With `lk.zig` you never touch any of this:
 `lk.plugin(@This())` registers your plugin and routes the host's calls
 to the `start` and `onEvent` functions you write.
 
@@ -915,5 +911,4 @@ The host checks `lk_abi` at load and refuses a mismatch, because the same five
 names could mean something else in another version.
 
 Nothing else about the boundary changes with the toolchain. The imports, the
-event kinds, the JSON and the manifest above are the whole contract; the Go and
-Rust libraries in `sdk/` are conveniences over exactly the same five exports.
+event kinds, the JSON and the manifest above are the whole contract.

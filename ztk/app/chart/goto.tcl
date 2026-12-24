@@ -1,0 +1,134 @@
+# Two small panels: go to a position that a person types, and show the chart at
+# a scale.
+#
+#   goto::place          asks for the position
+#   goto::scale          asks for the scale
+#   goto::close
+#
+# The core reads both texts (lookout::parse), so each form that worked in the
+# old apps works here. A wrong text says so and moves nothing.
+
+namespace eval goto {
+    # position or scale
+    variable kind ""
+    variable text ""
+    # A person pressed Go with a wrong text, so the panel says what is wrong.
+    variable wrong 0
+    variable scales {Berthing 2000 Harbor 12000 Approach 50000 Coastal 150000 General 700000}
+}
+
+proc goto::place {} {
+    Make position "Go to" Position "Close Go to"
+    grid [button .goto.go -text Go -command goto::Go] -row 3 -column 0 -columnspan 6 -sticky ew -padx 18 -pady {12 18}
+    ztk::class .goto.go add main
+    Show
+}
+
+proc goto::scale {} {
+    variable scales
+    Make scale "Scale of the chart" Scale "Close the scale"
+    set i 0
+    foreach {name n} $scales {
+        # Three in the first line, and two in the second one
+        button .goto.b$n -text "$name\n[::lookout::format scale $n]" -command [list goto::To $n]
+        ztk::class .goto.b$n add press
+        ztk::accessible .goto.b$n -name "$name, [::lookout::format scale $n]"
+        set wide [expr {$i < 3 ? 2 : 3}]
+        set column [expr {$i < 3 ? $i * 2 : ($i - 3) * 3}]
+        grid .goto.b$n -row [expr {3 + $i / 3}] -column $column -columnspan $wide -sticky ew \
+            -padx [list [expr {$column ? 4 : 18}] [expr {$column + $wide == 6 ? 18 : 4}]] -pady 4
+        incr i
+    }
+    grid [button .goto.go -text Show -command goto::Go] -row 5 -column 0 -columnspan 6 -sticky ew -padx 18 -pady {8 18}
+    ztk::class .goto.go add main
+    Show
+}
+
+proc goto::close {} {
+    if {[winfo exists .goto]} { destroy .goto; focus .chart }
+}
+
+proc goto::Make {what title field shut} {
+    variable kind $what
+    variable text ""
+    variable wrong 0
+    # One panel at a time
+    page::close
+    destroy .goto
+    set w .goto
+    frame $w
+    ztk::class $w add card
+    label $w.title -text $title
+    button $w.close -image icon-close -width 44 -height 44 -command goto::close
+    ztk::accessible $w.close -name $shut
+    entry $w.text -textvariable ::goto::text
+    ztk::accessible $w.text -name $field
+    # The keyboard for a finger: a scale needs the digits alone. ztk remembers
+    # the kind by the name of the field, so the position says its own too.
+    ztk::keyboard field $w.text -inputtype [expr {$what eq "scale" ? "number" : "text"}]
+    label $w.sub -justify left -anchor w
+    foreach {part class} {title title text field sub sub} { ztk::class $w.$part add $class }
+    grid $w.title -row 0 -column 0 -columnspan 5 -sticky w -padx 18 -pady {16 10}
+    grid $w.close -row 0 -column 5 -sticky ne -padx 8 -pady {8 0}
+    grid $w.text -row 1 -column 0 -columnspan 6 -sticky ew -padx 18
+    grid $w.sub -row 2 -column 0 -columnspan 6 -sticky w -padx 18 -pady {8 4}
+    grid columnconfigure $w {0 1 2 3 4 5} -weight 1 -uniform sixth
+    bind $w.text <Return> goto::Go
+    bind $w.text <KP_Enter> goto::Go
+    bind $w.text <Escape> { goto::close; break }
+}
+
+# A person writes again, so the text is not wrong yet.
+proc goto::Typed {args} {
+    variable wrong 0
+    if {[winfo exists .goto.sub]} Read
+}
+trace add variable ::goto::text write goto::Typed
+
+proc goto::Show {} {
+    Read
+    screen::layout
+    focus .goto.text
+}
+
+# What the text means, before a person presses Go.
+proc goto::Read {} {
+    variable kind
+    variable text
+    variable wrong
+    set got [expr {[string trim $text] eq "" ? "" : [::lookout::parse $kind $text]}]
+    if {$kind eq "position"} {
+        set line "Such as 38 58.3 N 76 27.7 W, or 38.9717, -76.4617"
+        if {$got ne ""} {
+            set line [::lookout::format position {*}$got]
+            set boat [::lookout::boat position]
+            if {[dict get $boat state] eq "live"} {
+                lassign [hud::Range [dict get $boat lon] [dict get $boat lat] {*}$got] meters degrees
+                append line "\n[hud::Miles $meters] from the boat, [expr {round($degrees) % 360}]°"
+            }
+        } elseif {$wrong} { set line "This is not a position. $line" }
+    } else {
+        set line "Such as 25,000 or 1:25k"
+        if {$got ne ""} { set line "[::lookout::format scale $got] [::lookout::format band $got]" } elseif {$wrong} { set line "This is not a scale. $line" }
+    }
+    .goto.sub configure -text $line
+    ztk::class .goto.sub [expr {$wrong && $got eq "" ? "add" : "remove"}] warn
+    return $got
+}
+
+proc goto::Go {} {
+    variable kind
+    variable wrong 1
+    set got [Read]
+    if {$got eq ""} { screen::layout; return }
+    if {$kind eq "scale"} { To $got; return }
+    ::lookout::chart go {*}$got
+    close
+}
+
+# The place in the middle and the turn of the chart stay.
+proc goto::To {n} {
+    set now [::lookout::chart scale]
+    if {$now > 0} { ::lookout::chart zoom [expr {log($now / double($n)) / log(2)}] }
+    close
+}

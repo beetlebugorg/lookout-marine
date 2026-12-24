@@ -1,0 +1,119 @@
+# The page "Charts": the charts on this device.
+#
+# A set is what a person added at one time: a file, a zip, or a folder. A
+# switch takes it from the chart, and "Remove" takes it from the list. Neither
+# touches a file of the person.
+
+namespace eval charts {
+    # What did not open: PATH to the reason
+    variable failed {}
+}
+
+page::define Charts charts::Page
+page::define Set charts::One charts::Name
+page::section Charts charts::Short
+
+proc charts::Short {} {
+    set n [llength [::lookout::library list]]
+    expr {$n == 1 ? "1 set" : $n ? "$n sets" : "None"}
+}
+
+proc charts::Page {} {
+    variable failed
+    set sets [::lookout::library list]
+    page::head "Your charts"
+    if {$sets eq "" && $failed eq ""} { page::say "There is no chart on this device yet. Add a file or a folder from a chart office, or a chart that is ready (.pmtiles)." }
+    foreach s $sets {
+        set path [dict get $s path]
+        page::on [Name $path] [About $s] [dict get $s on] [list charts::Switch $path] [expr {[dict get $s noaa] ? "noaa::open" : [list page::go Set $path]}]
+        page::parts [dict get $s bands]
+    }
+    Work
+    dict for {path reason} $failed {
+        page::state "[file tail $path] did not open" "[string toupper $reason 0 0]." "" bad
+        page::buttons [list [list "Try again" [list charts::Again $path]] [list "Forget it" [list charts::Forget $path]]]
+    }
+    if {![noaa::here]} { page::to "Charts from NOAA" "Free, for the waters of the United States" "" noaa::open }
+    page::buttons {{"Add a file" chart::choose main} {"Add a folder" chart::folder}}
+    page::say "Your files stay where they are. The app makes its own charts from them."
+}
+
+# The work on new charts, also of a set that is not on the list yet
+proc charts::Work {} {
+    set p [::lookout::library progress]
+    if {[dict get $p state] ni {reading working}} return
+    page::bar [dict get $p done] [dict get $p total] "Getting ready: [file tail [dict get $p path]], [ready::Far $p]"
+    page::buttons {{Stop {::lookout::library stop}}}
+}
+
+proc charts::Find {path} {
+    foreach s [::lookout::library list] { if {[dict get $s path] eq $path} { return $s } }
+}
+# The core names a set after the office that made it, so two can have one name.
+proc charts::Name {path} {
+    set s [Find $path]
+    if {$s eq ""} { return Charts }
+    set name [dict get $s name]
+    foreach x [::lookout::library list] {
+        if {[dict get $x name] eq $name && [dict get $x path] ne $path} { return "$name, [file tail $path]" }
+    }
+    return $name
+}
+
+# "42 charts, 96 MB", and what is wrong with it
+proc charts::About {s} {
+    dict with s {}
+    if {!$read} { return "Looking at the files…" }
+    set out {}
+    if {$charts || !$pictures} { lappend out [Count $charts chart] }
+    if {$pictures} { lappend out [Count $pictures picture] }
+    if {$size} { lappend out [Size $size] }
+    set out [join $out ", "]
+    if {$unprepared} { append out ". [Count $unprepared file] not ready" }
+    if {$refused} { append out ". [Count $refused file] did not open" }
+    return $out
+}
+proc charts::Count {n what} { expr {$n == 1 ? "1 $what" : "$n ${what}s"} }
+proc charts::Size {bytes} {
+    if {$bytes >= 1000000000} { return "[format %.1f [expr {$bytes / 1e9}]] GB" }
+    if {$bytes >= 1000000} { return "[expr {round($bytes / 1e6)}] MB" }
+    return "[expr {max(1, round($bytes / 1e3))}] kB"
+}
+
+# One set
+proc charts::One {path} {
+    set s [Find $path]
+    if {$s eq ""} { page::say "This is not on the list any more."; return }
+    page::on "Show on the chart" "" [dict get $s on] [list charts::Switch $path]
+    page::state "What is in it" [About $s] "" [expr {[dict get $s refused] ? "bad" : "good"}]
+    set scales [lmap {name n} [dict get $s bands] { if {!$n} continue; set _ "$name $n" }]
+    if {$scales ne ""} {
+        page::state "Made for" [join $scales ", "] "" good
+        page::parts [dict get $s bands]
+    }
+    page::state "Where it is" $path "" off
+    if {[dict get $s unprepared] && [dict get [::lookout::library progress] state] ni {reading working}} {
+        page::buttons [list [list "Get [charts::Count [dict get $s unprepared] file] ready" [list ready::prepare $path] main]]
+    }
+    Work
+    page::buttons [list [list "Remove from the list" [list charts::Remove $path]]]
+    page::say "This deletes the charts that the app made. Your own files stay."
+}
+
+proc charts::Switch {path on} {
+    set ::ready::turned 1
+    ::lookout::library switch $path $on
+}
+
+proc charts::Remove {path} {
+    set answer [tk_messageBox -type okcancel -default cancel -icon question -title "Remove" \
+        -message "Remove \"[Name $path]\" from the list?" -detail "The charts that the app made of it are deleted. Your own files are not."]
+    if {$answer ne "ok"} return
+    set ::ready::turned 1
+    ::lookout::library remove $path
+    page::back
+}
+
+proc charts::Again {path} { Forget $path; ready::prepare $path }
+proc charts::Forget {path} { variable failed; dict unset failed $path; page::refresh }
+proc charts::Failed {path reason} { variable failed; dict set failed $path $reason }

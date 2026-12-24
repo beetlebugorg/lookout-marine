@@ -60,7 +60,7 @@ A native S-101 dataset renders directly. An S-57 cell converts into the same mod
 
 Lookout ships with plugins for own ship, AIS, NMEA 0183, Signal K and laylines, so a gateway on the boat's network puts your position, your instruments and the traffic around you on the chart, with an alarm for a vessel that will pass close.
 
-A plugin is a WebAssembly module in a sandbox, with a manifest stating what it may reach. It can read the boat's data, publish its own, and render its own geometry on the chart. Write one in Zig, Go or Rust. Refer to [the plugin guide](https://beetlebugorg.github.io/lookout-marine/developer-guide/plugins/).
+A plugin is a WebAssembly module in a sandbox, with a manifest stating what it may reach. It can read the boat's data, publish its own, and render its own geometry on the chart. Write one in Zig. Refer to [the plugin guide](https://beetlebugorg.github.io/lookout-marine/developer-guide/plugins/).
 
 ## Six native apps, written with AI
 

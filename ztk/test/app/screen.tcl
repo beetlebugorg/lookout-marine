@@ -8,7 +8,8 @@
 set root [file dirname [file dirname [file dirname [file normalize [info script]]]]]
 source [file join $root test/drive.tcl]
 source [file join $root test/core.tcl]
-foreach file {app icons chart/gestures chart/menu chart/files hud/cross hud/numbers hud/scale hud/buttons pick/report alarm/sound alarm/banner library/ready boat/source screen start} {
+source [file join $root test/app/plugins.tcl]
+foreach file {app net icons chart/gestures chart/menu chart/files chart/goto chart/font hud/cross hud/numbers hud/scale hud/buttons pick/report alarm/sound alarm/banner library/ready page settings/chart library/charts noaa/coast noaa/waters plugins boat/nearby boat/tables settings/advanced licenses about window commands menu screen start} {
     source [file join $root app/$file.tcl]
 }
 set f [open [file join $root app/theme.css]]
@@ -19,26 +20,72 @@ close $f
 proc core::boat {speed course depth} {
     set ::core::values [dict create navigation.speedOverGround $speed navigation.courseOverGroundTrue $course environment.depth.belowTransducer $depth]
 }
+# The network of the boat. `lan::says TYPE ANSWER` is what the search of the system
+# gives, and ::lan::now has the searches and questions that are open.
+namespace eval net { variable now {} last 0 on 1 }
+namespace eval ::ztcl {}
+proc ::ztcl::device {verb args} {
+    if {$verb eq "cancel"} { dict unset ::lan::now [lindex $args 0]; return }
+    if {!$::lan::on} { error "DNS-SD is not available on this platform" }
+    dict set ::lan::now device[incr ::lan::last] $args
+    return device$::lan::last
+}
+namespace eval lan {}
+proc lan::says {what type answer} {
+    foreach {handle asked} $::lan::now {
+        if {[lindex $asked 0] ne $what || $type ni $asked} continue
+        if {$what eq "resolve"} { dict unset ::lan::now $handle }
+        {*}[lindex $asked end] $answer
+    }
+    update
+}
+proc lan::server {type name host port} {
+    says browse $type [dict create found $name type $type domain local.]
+    says resolve $type [dict create resolved $name host $host port $port txt {}]
+}
+
 proc core::tell {args} { foreach e $args { event generate . <<Lookout$e>> }; update }
 
+# The five plugins. ::core::set has the values that a person changed, ID to
+# {KEY VALUE ...}, and ::core::answer the state of each connection.
 proc core::plugins {} {
-    lmap {id key} {org.beetlebug.signalk servers org.beetlebug.nmea0183 connections} {
-        set rows [dict get $::core::connections $id]
-        dict create id $id settings [list [dict create key $key value $rows]] items [lmap r $rows { dict create id [dict get $r id] state $::core::answer detail "" }]
+    lmap p $::core::plugins {
+        set id [dict get $p id]
+        set items {}
+        dict set p settings [lmap s [dict get $p settings] {
+            set key [dict get $s key]
+            if {[dict exists $::core::config $id $key]} { dict set s value [dict get $::core::config $id $key] }
+            if {[dict get $s kind] eq "list"} { foreach r [dict get $s value] { lappend items [dict create id [dict get $r id] state $::core::answer detail ""] } }
+            set s
+        }]
+        dict set p items $items
+        set p
     }
 }
 
+# Three parts in the place of vendor/licenses/licenses.json, which is outside of
+# the project of these tests.
+set licenses::all [dict create app {name "Lookout Marine" summary {} license MIT copyright "© Jeremy Collins" url https://example.org/lookout text "MIT License"} components [lmap {id name group summary license shells text} {
+    tile57 tile57 "Chart and rendering" "The engine of the chart." MIT {linux ztk-linux ztk-macos ztk-ios ztk-windows} "The terms of tile57"
+    gtk GTK Platform "The old window." LGPL {linux} "The terms of GTK"
+    inter Inter Fonts "The font of the app." "SIL Open Font License 1.1" {ztk-linux ztk-ios} "The terms of Inter"
+} { dict create id $id name $name group $group summary $summary license $license license_short $license license_note {} version {} commit 69b3b1adcf61 copyright "© $name" url https://example.org/$id shells $shells text $text notice {} }]]
+
 proc core::screen {} {
     clear
+    set ::licenses::find ""
+    set ::licenses::copied ""
+    nearby::Stop
+    namespace eval ::lan { variable now {} on 1 }
     namespace eval ::core {
-        variable state open view {-76.4767 38.9763 14 0} scale 25000.0 overscale 1.0 follow off courseup off
-        variable fix {state live lon -76.4596 lat 38.9671} pins {} at {-76.4663 38.9702} symbol {} objects {} alerts {} remembered 0 connections {org.beetlebug.signalk {} org.beetlebug.nmea0183 {}} answer reconnecting scheme day charts {} sets {} progress {state idle path {} done 0 total 0 chart {} reason {}}
+        variable state open building 0 view {-76.4767 38.9763 14 0} scale 25000.0 overscale 1.0 follow off courseup off
+        variable fix {state live lon -76.4596 lat 38.9671} pins {} at {-76.4663 38.9702} symbol {} objects {} alerts {} remembered 0 plugins $::plugins table {} open 0 file {} config {} answer reconnecting scheme day mariner {} languages {} charts {} sets {} noaa {} here {} progress {state idle path {} done 0 total 0 chart {} reason {}}
     }
     boat {value 2.675 age 0.4 state live} {value 327.2 age 0.4 state live} {value 5.42 age 0.8 state live}
     does chart {verb args} {
         switch $verb {
             view - scale - overscale - state - pins { return [set ::core::$verb] }
-            building { return 0 }
+            building { return $::core::building }
             remembered { return $::core::remembered }
             follow - courseup { if {$args eq ""} { return [set ::core::$verb] } }
             place { {*}[lindex $args end] ok $::core::at }
@@ -52,15 +99,103 @@ proc core::screen {} {
         lmap path $args { dict get $::core::values $path }
     }
     does pick {verb args} { {*}[lindex $args end] ok [expr {$verb eq "symbol" ? $::core::symbol : $::core::objects}] }
-    does mariner {verb name args} { if {$verb eq "set"} { set ::core::scheme [lindex $args 0] }; return $::core::scheme }
+    # The settings that differ from the default are in ::core::mariner.
+    does mariner {verb args} {
+        variable mariner
+        variable scheme
+        set all [dict merge {
+            category standard simple-symbols 0 boundaries symbolized sectors 0 depth-unit meters shades 4 shallow-contour 2.0
+            safety-contour 5.0 deep-contour 10.0 safety-depth 5.0 soundings category names 1 light-descriptions 1 other-text 1 language {}
+            data-quality 0 isolated-dangers 0 callouts 0 meta-bounds 0 overscale 1 size 1.0 text-size 1.0 sounding-size 1.0
+            dates 1 mark-dates 0 date {}
+        } $mariner [list scheme $scheme]]
+        switch $verb {
+            get { return [dict get $all [lindex $args 0]] }
+            set {
+                foreach {name value} $args {
+                    if {![dict exists $all $name]} { error "unknown setting $name" }
+                    if {$name eq "scheme"} { set scheme $value } else { dict set mariner $name $value }
+                }
+                event generate . <<LookoutMariner>> -when tail
+            }
+            info {
+                set name [lindex $args 0]
+                set limits [expr {$name in {size text-size sounding-size} ? [list 1.0 [expr {$name eq "sounding-size" ? 1.5 : 2.0}] 0.05] : [list 0.0 660.0 [expr {[dict get $all depth-unit] eq "feet" ? 0.3048 : 1.0}]]}]
+                return [list type depth value [dict get $all $name] min [lindex $limits 0] max [lindex $limits 1] step [lindex $limits 2]]
+            }
+            languages { return $::core::languages }
+            color { return [dict get {LANDA #bfbe8f DEPVS #61b7ff DEPMS #82caff DEPMD #a7d9fb DEPDW #c9edff} [lindex $args 0]] }
+        }
+        return
+    }
     does alert {verb args} { if {$verb eq "list"} { return $::core::alerts } }
     does plugin {verb args} {
         if {$verb eq "config" && [llength $args] == 4} {
-            foreach {key rows} [lindex $args 1] { dict set ::core::connections [lindex $args 0] $rows }
+            foreach {key value} [lindex $args 1] { dict set ::core::config [lindex $args 0] $key $value }
         }
-        {*}[lindex $args end] ok [expr {$verb eq "list" ? [core::plugins] : ""}]
+        set id [lindex $args 0]
+        switch $verb {
+            inspect { if {$::core::file eq ""} { {*}[lindex $args end] error "a.lkplug is not a plugin package this host can read."; return } }
+            install { lappend ::core::plugins [dict create id [dict get $::core::file id] name [dict get $::core::file name] version [dict get $::core::file version] origin installed live 1 state running detail "" items {} rights {} settings {}] }
+            uninstall { set ::core::plugins [lmap p $::core::plugins { if {[dict get $p id] eq $id} continue; set p }] }
+            grant {
+                set ::core::plugins [lmap p $::core::plugins {
+                    if {[dict get $p id] eq $id} { dict set p rights [lmap r [dict get $p rights] { if {[dict get $r id] eq [lindex $args 1]} { dict set r on [lindex $args 2] }; set r }] }
+                    set p
+                }]
+            }
+        }
+        {*}[lindex $args end] ok [switch $verb list core::plugins inspect { set ::core::file } default { string cat "" }]
+    }
+    # ::core::table has the rows. The stand-in turns them when a page asks for it.
+    does table {verb args} {
+        if {$verb eq "open"} { set ::core::open [lindex $args 2]; return }
+        if {$verb eq "list"} {
+            {*}[lindex $args end] ok [expr {$::core::table eq "none" ? "" : {{plugin org.beetlebug.ais key targets title "AIS Targets" menu Vessels sort cpa down 0 columns {
+                {key name label Vessel type text} {key mmsi label MMSI type text} {key range label Range type distance} {key brg label Bearing type bearing}
+                {key sog label SOG type speed} {key cpa label CPA type distance} {key tcpa label TCPA type duration} {key state label {} type flag}}}}}]
+            return
+        }
+        set rows [expr {$::core::open ? $::core::table : ""}]
+        {*}[lindex $args end] ok [expr {[dict get $args -down] ? [lreverse $rows] : $rows}]
     }
     does library {verb args} { if {$verb in {list charts progress}} { return [set ::core::[dict get {list sets charts charts progress progress} $verb]] } }
+    # The state is the default with the changes in ::core::noaa. The waters that
+    # are here are in ::core::here, and each has 118 charts.
+    does noaa {verb args} {
+        switch $verb {
+            state {
+                set waters {}
+                foreach id {d1 d5 d7 d8 d9 d11 d13 d14 d17} { dict set waters $id [expr {$id in $::core::here ? {charts 118 here 118 chosen 1} : {charts 118 here 0 chosen 0}}] }
+                return [dict merge [list catalog 1 reading 0 problem {} work none loading 0 done 0 total 0 failed 0 bytes 0 size 0 preparing 0 prepared 0 toprepare 0 reason {} run 0 removing 0 check daily checking 0 checked 0 outdated 0 waters $waters] $::core::noaa]
+            }
+            regions {
+                return {
+                    {id d1 name Northeast box {-74.5 39.6 -66.9 45.2} panel states} {id d5 name Mid-Atlantic box {-78.5 33.8 -73.4 40.6} panel states}
+                    {id d7 name Southeast box {-83.4 24.2 -75.0 33.9} panel states} {id d8 name {Gulf Coast} box {-97.4 25.8 -81.0 31.4} panel states}
+                    {id d9 name {Great Lakes} box {-92.4 41.2 -76.0 49.0} panel states} {id d11 name California box {-125.0 32.5 -117.1 42.0} panel states}
+                    {id d13 name {Pacific Northwest} box {-125.4 42.0 -122.0 49.0} panel states} {id d14 name {Pacific Islands} box {-160.6 18.6 -154.6 22.4} panel hawaii}
+                    {id d17 name Alaska box {-169.0 51.5 -130.5 71.4} panel alaska}
+                }
+            }
+            cost {
+                set picked [lindex $args 0]
+                set new [llength [lmap id $picked { if {$id in $::core::here} continue; set id }]]
+                set gone [lmap id $::core::here { if {$id in $picked} continue; set id }]
+                {*}[lindex $args end] ok [dict create charts [expr {118 * $new}] size [expr {96000000 * $new}] here [expr {118 * ([llength $picked] - $new)}] again [expr {96000000 * ([llength $picked] - $new)}] gone $gone]
+            }
+        }
+        return
+    }
+    does parse {verb text} {
+        switch $verb\ $text {
+            {position 38 58.3 N 76 27.7 W} { return {-76.46167 38.97167} }
+            {scale 1:25k} { return 25000.0 }
+        }
+        return
+    }
+    # The system has one font, and the chart needs it for Japanese alone.
+    does font {verb args} { expr {$verb eq "has" && ([lindex $args 0] ne "あ" || [string match *Sans-Regular* [lindex $args 1]])} }
     does format {verb args} {
         switch $verb {
             position { return [expr {"-short" in $args ? "38°58.21'N 076°27.98'W" : "38°58.212'N 076°27.978'W"}] }
@@ -76,6 +211,11 @@ proc screen_on {device args} {
     set ::app::listeners {}
     core::screen
     foreach {name value} $args { set ::core::$name $value }
+    after cancel $::plugin::next
+    after cancel $::table::next
+    foreach {name value} {all {} rows {} known 0 at {} next ""} { set ::table::$name $value }
+    foreach {name value} {all {} known 0 next ""} { set ::plugin::$name $value }
+    proc ::screen::insets {} { tk insets . }
     screen::open
     drive::device $device
 }

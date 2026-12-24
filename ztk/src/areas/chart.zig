@@ -81,8 +81,11 @@ fn status(c: Call) Result {
     try c.count(0, 0, "");
     const s = ch().read();
     // The chart before says `open` until the thread takes the new order.
-    if (s.opens != ch().asked) return .{ .str = "opening" };
-    const name: Value = .{ .str = @tagName(s.status) };
+    const opening = s.opens != ch().asked or s.status == .opening;
+    const name: Value = .{ .str = if (opening) "opening" else @tagName(s.status) };
+    // The first start on a device makes the symbols, which takes a moment.
+    if (opening and ch().api.atlas_cache_ready() == 0) return c.list(.{ name, "symbols" });
+    if (opening) return name;
     if (s.status != .failed) return name;
     return c.list(.{ name, try c.it.alloc().dupe(u8, s.reasonText()) });
 }

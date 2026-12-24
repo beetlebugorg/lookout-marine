@@ -7,17 +7,33 @@
 //! `lookout::`, the widgets of ztk, and the commands for files, so it can
 //! `source` the other files of the app. `ZTK_HEADLESS=1` runs it with no
 //! display, and `LOOKOUT_COPY=1` copies each frame of the chart (`surface.zig`).
+//!
+//! An iPhone or iPad has no command line. The app opens `app/first.pmtiles` when
+//! it has that chart, and `ztk bundle` puts the plugins into `app/plugins`.
 
 const std = @import("std");
+const builtin = @import("builtin");
 const ztk = @import("ztk");
 const ztcl = @import("ztcl");
 const c = @import("c.zig");
 const answer = @import("answer.zig");
 const chart = @import("chart.zig");
 const command = @import("command.zig");
+const disk = @import("disk.zig");
+const nearby = @import("nearby.zig");
 const sound = @import("sound.zig");
 const surface = @import("surface.zig");
 const view = @import("view.zig");
+
+fn now(_: ?*anyopaque) i64 {
+    return std.Io.Clock.awake.now(ui.app.io.?).toMicroseconds();
+}
+fn sleep(_: ?*anyopaque, micros: i64) void {
+    ui.app.io.?.sleep(.fromMicroseconds(micros), .awake) catch {};
+}
+
+/// Where the scripts can connect to: NOAA, and this device for a test.
+const net = "allow=charts.noaa.gov:443,www.charts.noaa.gov:443,localhost,127.0.0.1";
 
 var ui: ztk.Ui = undefined;
 var answers: answer.Answers = undefined;
@@ -26,12 +42,41 @@ var screen: surface.Screen = undefined;
 /// The drain that ztk had before.
 var next_drain: ?*const fn (*ztk.App) bool = null;
 
-pub fn main(init: std.process.Init) !void {
+const ios = builtin.os.tag == .ios;
+
+/// The `Io` that Zig gives a program does not compile for iOS. ztk has one, and
+/// starts UIKit, which calls the program back on its main thread. This is the
+/// start of the program of ztk (`src/main.zig` there).
+pub const main = if (ios) mainPhone else start;
+pub const std_options_debug_io: std.Io = if (ios) ztcl.procio.libc_io else std.Options.debug_threaded_io.?.io();
+var phone: std.process.Init.Minimal = undefined;
+
+fn mainPhone(minimal: std.process.Init.Minimal) void {
+    phone = minimal;
+    ztk.uikit.run(startPhone);
+}
+
+fn startPhone() u8 {
+    const gpa = std.heap.c_allocator;
+    var arena: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+    var env = std.process.Environ.createMap(phone.environ, gpa) catch return 1;
+    start(.{ .minimal = phone, .arena = &arena, .gpa = gpa, .io = ztcl.procio.libc_io, .environ_map = &env, .preopens = .empty }) catch |e| {
+        std.debug.print("lookout: {s}\n", .{@errorName(e)});
+        return 1;
+    };
+    return 0;
+}
+
+fn start(init: std.process.Init) !void {
     const gpa = init.gpa;
     const args = try init.minimal.args.toSlice(init.arena.allocator());
     const a = init.arena.allocator();
     const own = args.len > 1 and std.mem.endsWith(u8, args[1], ".tcl");
-    const rest = args[@min(if (own) @as(usize, 2) else 1, args.len)..];
+    var rest = args[@min(if (own) @as(usize, 2) else 1, args.len)..];
+    // A phone has no command line.
+    if (ios and rest.len == 0) if (try beside(init.io, a, "app/first.pmtiles")) |first| {
+        rest = try a.dupe([:0]const u8, &.{first});
+    };
     const path = if (own) args[1] else try beside(init.io, a, "app/main.tcl") orelse {
         std.debug.print("lookout: the folder app is not beside the program\n", .{});
         std.process.exit(1);
@@ -41,14 +86,25 @@ pub fn main(init: std.process.Init) !void {
         std.process.exit(1);
     };
 
-    try ui.init(gpa, .{ .io = init.io, .environ_map = init.environ_map });
+    try ui.init(gpa, .{
+        .io = init.io,
+        .environ_map = init.environ_map,
+        .platform = if (ios) (try ztk.uikit.UIKit.init(gpa)).platform() else null,
+    });
     defer ui.deinit();
     ui.it.output = .{ .ctx = null, .write = write, .err = write };
     ui.app.on_exit = exit;
+    ui.it.hosts.event = .{ .now = now, .sleep = sleep };
     // The scripts are a part of the app. Text from a chart, a plugin, or the
     // network never runs as one.
-    try ui.it.allow(@backingInt(ztcl.interp.Capability.file) | @backingInt(ztcl.interp.Capability.channels) | sound.capability);
+    const Can = ztcl.interp.Capability;
+    try ui.it.allow(@backingInt(Can.file) | @backingInt(Can.channels) | @backingInt(Can.package) | @backingInt(Can.socket) | @backingInt(Can.event) | @backingInt(Can.thread) | @backingInt(Can.launch) | sound.capability | nearby.capability);
+    // For the thread of a download (app/net.tcl), which has the event loop of
+    // ztcl. The window keeps the one of ztk.
+    try ztk.loop.register(ui.app);
+    ui.it.hosts.net = (try ztcl.sock.parsePolicy(a, net)).?;
     sound.open(&ui.it, gpa);
+    nearby.open(&ui.it);
     try ztcl.fsroot.setHost(&ui.it);
     ui.it.script_name = path;
     answers = .{ .gpa = gpa, .io = init.io, .wake = wake, .send = send, .run = run };
@@ -72,7 +128,7 @@ pub fn main(init: std.process.Init) !void {
         .answers = &answers,
         .shared = .{ .io = init.io },
         .alerts = .{ .gpa = gpa, .io = init.io },
-        .plugins = try beside(init.io, a, "plugins"),
+        .plugins = try beside(init.io, a, if (ios) "app/plugins" else "plugins"),
         .store = store,
         .library = .{
             .gpa = gpa,
@@ -85,6 +141,7 @@ pub fn main(init: std.process.Init) !void {
             .paths_list = .{ .gpa = gpa, .io = init.io },
             .progress = .{ .gpa = gpa, .io = init.io },
         },
+        .noaa = .{ .api = &c.noaa, .folder = try downloads(init.environ_map, a), .state = .{ .gpa = gpa, .io = init.io } },
     };
     if (store) |s| ch.remembers = c.lookout_store_has(s, c.store_view, "zoom") != 0;
     @import("areas/mariner.zig").recall(&ch);
@@ -97,13 +154,17 @@ pub fn main(init: std.process.Init) !void {
     try ui.app.it.register("lookout::boat", @import("areas/boat.zig").run);
     try ui.app.it.register("lookout::alert", @import("areas/alert.zig").run);
     try ui.app.it.register("lookout::library", @import("areas/library.zig").run);
+    try ui.app.it.register("lookout::noaa", @import("areas/noaa.zig").run);
     try ui.app.it.register("lookout::plugin", @import("areas/plugin.zig").run);
+    try ui.app.it.register("lookout::table", @import("areas/table.zig").run);
     try ui.app.it.register("lookout::mariner", @import("areas/mariner.zig").run);
     try ui.app.it.register("lookout::build", build);
     const words = try ui.it.alloc().alloc(ztcl.Value, rest.len);
     for (rest, words) |t, *w| w.* = .{ .str = t };
     try ui.it.setVar("argv", try ztcl.value.newList(ui.it.alloc(), words));
+    try ui.app.it.register("lookout::font", @import("areas/font.zig").run);
     try ui.app.it.register("lookout::format", @import("areas/format.zig").run);
+    try ui.app.it.register("lookout::parse", @import("areas/format.zig").read);
     try ch.start();
     defer end();
 
@@ -123,27 +184,35 @@ fn build(it: *ztcl.Interp, argv: []const ztcl.Value, _: ?*ztcl.interp.Cmd) ztcl.
 /// The path of `name` in the folder of the program, or null if it is not there.
 fn beside(io: std.Io, a: std.mem.Allocator, name: []const u8) !?[:0]const u8 {
     const path = try std.fs.path.joinZ(a, &.{ try std.process.executableDirPathAlloc(io, a), name });
-    std.Io.Dir.cwd().access(io, path, .{}) catch return null;
-    return path;
+    return if (disk.exists(io, path)) path else null;
 }
 
 /// The folder of `settings.json`. This one and `charts` are those of the old
 /// app, so a person keeps the settings and the charts. Null when the system
 /// names no folder.
 fn settings(env: *const std.process.Environ.Map, a: std.mem.Allocator) !?[:0]const u8 {
-    return switch (@import("builtin").os.tag) {
+    return switch (builtin.os.tag) {
         .windows => folder(env, a, "APPDATA", "", "", "lookout-marine"),
-        .macos => folder(env, a, "", "HOME", "Library/Application Support", "LookoutMarine"),
+        .macos, .ios => folder(env, a, "", "HOME", "Library/Application Support", "LookoutMarine"),
         else => folder(env, a, "XDG_CONFIG_HOME", "HOME", ".config", "lookout-marine"),
     };
 }
 
 /// The folder of the charts that the app prepares.
 fn charts(env: *const std.process.Environ.Map, a: std.mem.Allocator) !?[:0]const u8 {
-    return switch (@import("builtin").os.tag) {
+    return switch (builtin.os.tag) {
         .windows => folder(env, a, "LOCALAPPDATA", "", "", "lookout-marine/Charts"),
-        .macos => folder(env, a, "", "HOME", "Library/Application Support", "Lookout/Charts"),
+        .macos, .ios => folder(env, a, "", "HOME", "Library/Application Support", "Lookout/Charts"),
         else => folder(env, a, "XDG_DATA_HOME", "HOME", ".local/share", "lookout-marine/charts"),
+    };
+}
+
+/// The folder of the files from NOAA.
+fn downloads(env: *const std.process.Environ.Map, a: std.mem.Allocator) !?[:0]const u8 {
+    return switch (builtin.os.tag) {
+        .windows => folder(env, a, "LOCALAPPDATA", "", "", "lookout-marine/Downloads"),
+        .macos, .ios => folder(env, a, "", "HOME", "Documents", "Charts/NOAA"),
+        else => folder(env, a, "XDG_DATA_HOME", "HOME", ".local/share", "lookout-marine/downloads/NOAA"),
     };
 }
 
@@ -192,7 +261,7 @@ fn run(_: ?*anyopaque, script: []const u8) void {
 // Zig 0.16's std.json in the core calls roundq, which the compiler_rt of
 // Zig 0.17 has no more. Only Windows links the core without its own.
 comptime {
-    if (@import("builtin").os.tag == .windows) @export(&roundq, .{ .name = "roundq" });
+    if (builtin.os.tag == .windows) @export(&roundq, .{ .name = "roundq" });
 }
 fn roundq(x: f128) callconv(.c) f128 {
     return @round(x);

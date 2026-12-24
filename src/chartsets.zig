@@ -670,6 +670,7 @@ pub const Sets = struct {
         var found = false;
         for (self.rows.items, 0..) |*r, i| {
             if (!std.mem.eql(u8, r.path, path)) continue;
+            self.forgetRefused(r.*);
             self.freeRow(r);
             _ = self.rows.orderedRemove(i);
             found = true;
@@ -1038,7 +1039,24 @@ pub const Sets = struct {
             };
             added = true;
         }
-        if (!added) return;
+        if (added) self.saveRefused();
+    }
+
+    /// A set that comes back after a removal starts from nothing, so its files
+    /// are tried again. Called with `mu` held.
+    fn forgetRefused(self: *Sets, r: Row) void {
+        var any = false;
+        for (r.todo) |i| {
+            var buf: [refusal_key_max]u8 = undefined;
+            const gone = self.refused.fetchRemove(refusalKey(&buf, &r.files[i])) orelse continue;
+            self.gpa.free(gone.key);
+            any = true;
+        }
+        if (any) self.saveRefused();
+    }
+
+    /// Called with `mu` held.
+    fn saveRefused(self: *Sets) void {
         var keys = std.ArrayList([]const u8).empty;
         defer keys.deinit(self.gpa);
         var it = self.refused.keyIterator();
@@ -1247,8 +1265,8 @@ pub const Sets = struct {
     }
 };
 
-/// The longest `refusalKey`: an 8 character name with room to spare, and two
-/// u32s.
+/// The longest `refusalKey`: an 8 character name with room to spare, two u32s
+/// and a u64.
 const refusal_key_max = 96;
 
 /// One path in the form a bake note keys on: every separator a forward
@@ -1262,12 +1280,13 @@ fn sepNormal(buf: []u8, p: []const u8) []const u8 {
 }
 
 /// What a refusal is recorded under: the dataset name without its extension,
-/// the edition and the update number. A new edition of a refused cell is a new
-/// key, so it is prepared.
+/// the edition, the update number and the size. A new edition of a refused cell
+/// is a new key, so it is prepared. So is the whole file after a copy that was
+/// cut off: the two have the same name and edition, and different sizes.
 fn refusalKey(buf: *[refusal_key_max]u8, f: *const library.File) []const u8 {
     var name = library.stemOf(std.mem.span(f.name));
-    if (name.len > refusal_key_max - 24) name = name[0 .. refusal_key_max - 24];
-    return std.fmt.bufPrint(buf, "{s}/{d}/{d}", .{ name, f.edition, f.update }) catch unreachable;
+    if (name.len > refusal_key_max - 48) name = name[0 .. refusal_key_max - 48];
+    return std.fmt.bufPrint(buf, "{s}/{d}/{d}/{d}", .{ name, f.edition, f.update, f.bytes }) catch unreachable;
 }
 
 fn keyHash(f: *const library.File) u64 {
@@ -2274,6 +2293,41 @@ test "a refused cell is not listed after its bake result is noted" {
     settle(s);
     try t.expectEqual(@as(usize, 0), s.toPrepare(src).len);
     try t.expectEqual(@as(usize, 1), s.all()[0].refused);
+}
+
+test "the whole file is tried after a copy that was cut off, and so is a set that comes back" {
+    var f = try Fixture.init();
+    defer f.deinit();
+    const bad = try f.folderNamed("Cut off", &.{"US5MD1MC.000"});
+    defer t.allocator.free(bad);
+    const good = try f.folderNamed("Whole", &.{"US5MD1MC.000"});
+    defer t.allocator.free(good);
+    const cell = try std.fmt.allocPrintSentinel(t.allocator, "{s}/US5MD1MC.000", .{bad}, 0);
+    defer t.allocator.free(cell);
+    const whole = try std.fmt.allocPrintSentinel(t.allocator, "{s}/US5MD1MC.000", .{good}, 0);
+    defer t.allocator.free(whole);
+    try std.Io.Dir.cwd().writeFile(f.io, .{ .sub_path = cell, .data = "cut" });
+    try std.Io.Dir.cwd().writeFile(f.io, .{ .sub_path = whole, .data = "cut and the rest" });
+
+    const s = try f.open();
+    defer s.close();
+    try t.expect(s.add(bad));
+    settle(s);
+    s.noteBake(bad, &.{cell}, true);
+    try t.expect(s.rescan(bad));
+    settle(s);
+    try t.expectEqual(@as(usize, 0), s.toPrepare(bad).len);
+
+    try t.expect(s.add(good));
+    settle(s);
+    try t.expectEqual(@as(usize, 1), s.toPrepare(good).len);
+    try t.expectEqual(@as(usize, 0), s.toPrepare(bad).len);
+
+    // The same file again, after the person removed the set.
+    try t.expect(s.remove(bad));
+    try t.expect(s.add(bad));
+    settle(s);
+    try t.expectEqual(@as(usize, 1), s.toPrepare(bad).len);
 }
 
 test "a bake noted while an earlier scan runs waits for the next one" {

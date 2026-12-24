@@ -1,5 +1,8 @@
 //! `lookout::format`: text for a person. The core writes it, so each number
 //! looks the same in all parts of the app. It needs no chart.
+//!
+//! `lookout::parse` is the other way: what a person typed. A text that is not
+//! one gives an empty list and no error, as a person writes it letter by letter.
 
 const std = @import("std");
 const command = @import("../command.zig");
@@ -8,6 +11,29 @@ const Call = command.Call;
 const Result = ztcl.Error!ztcl.Value;
 
 pub const run = command.area("format", .{ .position = position, .scale = scale, .band = band });
+
+pub const read = command.area("parse", .{ .position = readPlace, .scale = readScale });
+
+/// `lon lat`
+fn readPlace(c: Call) Result {
+    try c.count(1, 1, "text");
+    var lat: f64 = 0;
+    var lon: f64 = 0;
+    if (command.app.chart.api.parse_position(try typed(c), &lat, &lon) == 0) return .empty;
+    return c.list(.{ lon, lat });
+}
+
+/// The denominator
+fn readScale(c: Call) Result {
+    try c.count(1, 1, "text");
+    var n: f64 = 0;
+    if (command.app.chart.api.parse_scale(try typed(c), &n) == 0) return .empty;
+    return .{ .double = n };
+}
+
+fn typed(c: Call) ztcl.Error![:0]const u8 {
+    return c.it.alloc().dupeSentinel(u8, try c.text(0), 0);
+}
 
 /// Minutes with three decimals, and with `-short` two: about two meters.
 fn position(c: Call) Result {

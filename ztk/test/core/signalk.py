@@ -6,6 +6,9 @@
 It serves the WebSocket stream of a boat on 127.0.0.1. The program runs two
 times with one new folder for its settings: `choose PORT`, and then `again`,
 which must find the server with no command.
+
+NEARBY=1 says on the network that the server is there, for nearby.screen.tcl. It
+needs a running avahi-daemon and avahi-publish.
 """
 import base64, hashlib, json, os, socket, struct, subprocess, sys, tempfile, threading, time
 
@@ -49,12 +52,16 @@ def listen():
         threading.Thread(target=work, args=(server.accept()[0],), daemon=True).start()
 
 
-server = socket.create_server(("127.0.0.1", 0))
+server = socket.create_server(("0.0.0.0" if os.environ.get("NEARBY") else "127.0.0.1", 0))
 threading.Thread(target=listen, daemon=True).start()
+said = subprocess.Popen(["avahi-publish", "-s", "Signal K of Aurora", "_signalk-ws._tcp", str(server.getsockname()[1])]) if os.environ.get("NEARBY") else None
 with tempfile.TemporaryDirectory() as home:
     env = {"ZTK_HEADLESS": "1", **os.environ, "HOME": home, "XDG_CONFIG_HOME": home, "APPDATA": home}
     env.pop("LOOKOUT_NMEA", None)
     for args in (["choose", str(server.getsockname()[1])], ["again"]):
         code = subprocess.run(sys.argv[1:] + args, env=env, timeout=60).returncode
-        if code:
-            sys.exit(code)
+        if code or said:
+            break
+if said:
+    said.terminate()
+sys.exit(code)

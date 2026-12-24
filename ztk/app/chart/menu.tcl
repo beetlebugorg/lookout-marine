@@ -9,12 +9,15 @@ proc chart::Open {x y status at args} {
     if {$status ne "ok"} return
     set m $widget.menu
     destroy $m
-    ::menu $m -tearoff 0
+    menu::new $m
     # A press on the position copies it, so the title is not a dead line.
     set text [::lookout::format position {*}$at]
     $m add command -label "What is here?" -command [list pick::ask $x $y]
     $m add separator
     $m add command -label "Copy $text" -command [list chart::CopyText $text]
+    $m add separator
+    $m add command -label "Go to…" -command goto::place
+    $m add command -label "Show all charts" -command { ::lookout::chart fit }
     tk_popup $m [expr {[winfo rootx $widget] + $x}] [expr {[winfo rooty $widget] + $y}]
 }
 

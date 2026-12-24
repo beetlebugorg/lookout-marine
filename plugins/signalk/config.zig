@@ -59,7 +59,7 @@ pub const Connections = lk.connections(.{
         },
         .port = .{
             .label = "Port",
-            .desc = "Most Signal K servers stream on port 8375. Port 3000 is the web page, not the stream.",
+            .desc = "Most Signal K servers stream on port 8375, and on port 3000 with WebSocket.",
             .min = 1,
             .max = 65535,
             .default = transport.default_tcp_port,

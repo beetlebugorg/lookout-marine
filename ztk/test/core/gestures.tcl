@@ -52,7 +52,7 @@ hud::cross .chart -bottom 200
 
 lookout::chart open {}
 until "open" {[lookout::chart state] eq "open" && [lookout::chart scale] > 0}
-lookout::chart go -76.48 38.97 -zoom 13
+lookout::chart go -76.48 38.97 -zoom 13 -rotation 0
 until "go" {abs([view 2] - 13) < 0.001}
 
 set p [whereis 400 300]

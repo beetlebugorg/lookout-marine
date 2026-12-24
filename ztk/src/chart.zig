@@ -22,8 +22,10 @@
 const std = @import("std");
 const c = @import("c.zig");
 const answer = @import("answer.zig");
+const mariner = @import("areas/mariner.zig");
 const state = @import("state.zig");
 const Library = @import("library.zig").Library;
+const Noaa = @import("areas/noaa.zig").Noaa;
 const Allocator = std.mem.Allocator;
 const State = state.State;
 
@@ -84,6 +86,7 @@ pub const Chart = struct {
     shared: state.Shared,
     alerts: state.List,
     library: Library,
+    noaa: Noaa,
     /// The folder of the plugins that come with the app, or null.
     plugins: ?[:0]const u8 = null,
     /// The settings file, or null. It ends after `stop`.
@@ -113,9 +116,10 @@ pub const Chart = struct {
     paths: [state.max_values]Path = @splat(@splat(0)),
     /// The `lookout_alerts_seq` of `alerts`. Null reads them again.
     alerts_seq: ?u64 = null,
-    /// The colors that the app chose, for each chart that opens. Null keeps
-    /// those of the core.
-    scheme: ?c_int = null,
+    /// The settings that the person chose, for each chart that opens.
+    mariner: c.Mariner = .{},
+    /// A font for names in other scripts. The core borrows it.
+    font: ?[]const u8 = null,
     /// The reason of `error.Fail`.
     message: []const u8 = "",
 
@@ -126,6 +130,7 @@ pub const Chart = struct {
 
     /// `ch` must stay at its address until `stop`.
     pub fn start(ch: *Chart) !void {
+        ch.mariner = mariner.start(ch, true);
         ch.thread = try std.Thread.spawn(.{}, run, .{ch});
     }
 
@@ -144,6 +149,7 @@ pub const Chart = struct {
         ch.dropJobs(ch.take(.none).jobs);
         ch.alerts.deinit();
         ch.library.deinit();
+        ch.noaa.state.deinit();
     }
 
     // ---- For the main thread ------------------------------------------------
@@ -265,17 +271,24 @@ pub const Chart = struct {
         ch.alerts_seq = null;
         ch.api.set_wake(new, wake, ch);
         // With none the chart still works, so this is no reason to fail.
-        if (ch.plugins) |dir| _ = ch.api.plugins_load(new, dir.ptr);
+        // The ones of the app come first, so an installed one never takes the
+        // place of one of them.
+        if (ch.plugins) |dir| {
+            _ = ch.api.plugins_load(new, dir.ptr);
+            _ = ch.api.plugins_load_installed(new);
+        }
         ch.restorePlugins(new);
         ch.resize(ch.size);
         var v: c.View = .{};
         ch.api.default_view(new, &v);
         ch.api.set_view(new, &v);
-        // The core goes to the last place and takes the settings of the display,
-        // and it writes both when they change. The chart before has written its
-        // own when it closed.
+        // The core goes to the last place, and it writes the place and the
+        // settings when they change. The chart before has written its own when
+        // it closed.
         if (ch.store) |s| ch.api.set_store(new, s);
-        if (ch.scheme) |s| ch.setScheme(s);
+        ch.showMariner();
+        ch.showFont();
+        ch.readLanguages(new);
         ch.now.status = .open;
         ch.now.opens += 1;
         ch.now.ready = true;
@@ -287,19 +300,42 @@ pub const Chart = struct {
         const store = ch.store orelse return;
         var n: usize = 0;
         const ids = ch.api.store_keys(store, c.store_plugins, &n) orelse return;
-        for (ids[0..n]) |id| {
-            const json = ch.api.store_text(store, c.store_plugins, id orelse continue) orelse continue;
-            _ = ch.api.config_set(h, id.?, json);
-        }
+        for (ids[0..n]) |id| ch.restorePlugin(h, id orelse continue);
     }
 
-    pub fn setScheme(ch: *Chart, new: c_int) void {
-        ch.scheme = new;
+    /// Gives one plugin its settings of before.
+    pub fn restorePlugin(ch: *Chart, h: *c.Handle, id: [*:0]const u8) void {
+        const json = ch.api.store_text(ch.store orelse return, c.store_plugins, id) orelse return;
+        _ = ch.api.config_set(h, id, json);
+    }
+
+    /// Gives the settings to the chart that is open.
+    pub fn showMariner(ch: *Chart) void {
         const h = ch.h orelse return;
         var m: c.Mariner = .{};
         ch.api.get_mariner(h, &m);
-        m.scheme = new;
+        mariner.copy(&m, &ch.mariner);
         ch.api.set_mariner(h, &m);
+    }
+
+    /// Gives the font to the chart that is open.
+    pub fn showFont(ch: *Chart) void {
+        const h = ch.h orelse return;
+        const b = ch.font orelse return ch.api.set_fallback_font(h, null, 0);
+        ch.api.set_fallback_font(h, b.ptr, b.len);
+    }
+
+    /// The languages do not change while a chart is open.
+    fn readLanguages(ch: *Chart, h: *c.Handle) void {
+        ch.now.language_count = 0;
+        var n: usize = 0;
+        const codes = ch.api.chart_languages(h, &n) orelse return;
+        for (codes[0..n]) |code| {
+            const t = std.mem.span(code orelse continue);
+            if (t.len != 3 or ch.now.language_count == state.max_languages) continue;
+            ch.now.languages[ch.now.language_count] = .{ t[0], t[1], t[2], 0 };
+            ch.now.language_count += 1;
+        }
     }
 
     fn refuse(ch: *Chart, why: []const u8) void {
@@ -354,8 +390,8 @@ pub const Chart = struct {
         return .{ .jobs = jobs, .quit = ch.quit, .woken = ch.woken };
     }
 
-    /// The core calls this from a thread of a plugin.
-    fn wake(user: ?*anyopaque) callconv(.c) void {
+    /// The core calls this from a thread of its own.
+    pub fn wake(user: ?*anyopaque) callconv(.c) void {
         const ch: *Chart = @ptrCast(@alignCast(user.?));
         {
             ch.lock.lockUncancelable(ch.io);
@@ -376,6 +412,8 @@ pub const Chart = struct {
         var free_at: i64 = std.math.minInt(i64);
         ch.library.open();
         defer ch.library.close();
+        ch.noaa.open(ch);
+        defer ch.noaa.close(ch);
         while (true) {
             const t = ch.take(until);
             if (t.quit) {
@@ -388,6 +426,7 @@ pub const Chart = struct {
                 ch.do(j);
             }
             const look: Until = if (ch.library.step()) |ms| .{ .at = ch.clock() + ms } else .never;
+            ch.noaa.step(ch);
             if (t.jobs != null or t.woken) if (ch.h) |h| ch.api.frame_kick(h);
             if (ch.h != null and ch.clock() < free_at) {
                 until = .{ .at = free_at };
@@ -500,7 +539,7 @@ pub const Chart = struct {
             if (ch.alerts_seq == none) return false;
             ch.alerts_seq = none;
             const had = ch.alerts.list.len > 0;
-            ch.alerts.put(.init(ch.gpa), &.{});
+            ch.alerts.deinit();
             return had;
         };
         // Null with no plugins.
@@ -537,7 +576,7 @@ pub const Chart = struct {
         };
         // Only this thread writes the list, so it can read it with no lock.
         const same = out.len == 0 and ch.alerts.list.len == 0;
-        ch.alerts.put(arena, out);
+        ch.alerts.put(&arena, out);
         ch.alerts_seq = seq;
         return !same;
     }
@@ -594,4 +633,5 @@ fn copy(a: Allocator, v: anytype) Allocator.Error!@TypeOf(v) {
 
 test {
     _ = @import("chart_test.zig");
+    _ = @import("disk.zig");
 }

@@ -1,0 +1,392 @@
+# The window, its keys, and Escape. The core is a stand-in.
+
+source [file join [file dirname [file normalize [info script]]] screen.tcl]
+
+# A key with Ctrl, or with Command on a Mac
+set ctrl [expr {[tk windowingsystem] eq "aqua" ? 8 : 4}]
+set shift 1
+# The moves of the chart
+proc moves {} { concat {*}[lmap v {zoom* fit northup} { core::calls "chart $v" }] }
+proc settings {args} { lmap n $args { ::lookout::mariner get $n } }
+
+test window.size-1 {1280 by 800 at the start, and the smallest size of each system} -body {
+    lmap system {aqua x11 win32} { window::size $system; update; list [wm geometry .] [wm minsize .] }
+} -match glob -cleanup { wm minsize . 1 1 } -result {{1280x800+* {720 520}} {1280x800+* {640 480}} {1280x800+* {360 480}}}
+
+test window.size-3 {on a small screen the window has all of it} -setup {
+    rename winfo Winfo
+    proc winfo {what args} { switch $what { screenwidth { return 360 } screenheight { return 640 } }; uplevel 1 [list Winfo $what {*}$args] }
+} -body {
+    window::size x11
+    update
+    list [wm minsize .] [wm attributes . -zoomed]
+} -match glob -cleanup { rename winfo {}; rename Winfo winfo; wm attributes . -zoomed 0; wm minsize . 1 1; wm geometry . 1280x800; update } -result {{320 480} 1}
+
+test window.size-2 {at the smallest size each part is in the window} -body {
+    screen_on computer
+    lmap size {720x520 640x480 360x480} {
+        wm geometry . $size
+        drive::Settle
+        set out {}
+        foreach w {.bar .zoom .scale} {
+            if {![winfo ismapped $w]} continue
+            if {[winfo rootx $w] < 0 || [winfo rooty $w] < 0 || [winfo rootx $w] + [winfo width $w] > [winfo width .] || [winfo rooty $w] + [winfo height $w] > [winfo height .]} { lappend out $w }
+        }
+        set out
+    }
+} -result {{} {} {}}
+
+test window.full-screen-1 {F11 goes to full screen and back, also from a field} -constraints !mac -body {
+    screen_on computer
+    drive::key F11
+    set out [window::isfull]
+    goto::place
+    drive::Settle
+    drive::key F11
+    lappend out [window::isfull]
+} -result {1 0}
+
+test keys.commands-1 {the keys of the chart} -body {
+    screen_on computer
+    foreach key {plus equal minus 0 Up} { drive::key $key $ctrl }
+    moves
+} -result {{chart zoom 1} {chart zoom 1} {chart zoom -1} {chart fit} {chart northup}}
+
+test keys.commands-2 {L goes from day to dusk, night, and day} -body {
+    screen_on computer
+    lmap - {1 2 3} { drive::key l $ctrl; settings scheme }
+} -result {dusk night day}
+
+test keys.commands-3 {T hides all text when one kind shows, and brings all back} -body {
+    screen_on computer mariner {names 0 light-descriptions 1 other-text 0}
+    lmap - {1 2} { drive::key t $ctrl; settings names light-descriptions other-text }
+} -result {{0 0 0} {1 1 1}}
+
+test keys.commands-4 {Shift and S: the depth numbers go off when they show, else on} -body {
+    screen_on computer mariner {soundings category category standard}
+    set out {}
+    foreach - {1 2} { drive::key S [expr {$ctrl | $shift}]; lappend out [settings soundings] }
+    ::lookout::mariner set soundings category category other
+    drive::key S [expr {$ctrl | $shift}]
+    lappend out [settings soundings]
+} -result {on off off}
+
+test keys.commands-5 {D shows everything, and goes back to standard} -body {
+    screen_on computer
+    lmap - {1 2} { drive::key d $ctrl; settings category }
+} -result {other standard}
+
+test keys.commands-6 {O asks for a folder, and Shift and O for files} -setup {
+    rename chart::folder was_folder; rename chart::choose was_choose
+    proc chart::folder {} { lappend ::asked folder }
+    proc chart::choose {} { lappend ::asked file }
+} -body {
+    screen_on computer
+    set ::asked {}
+    drive::key o $ctrl
+    drive::key O [expr {$ctrl | $shift}]
+    set ::asked
+} -cleanup {
+    rename chart::folder {}; rename chart::choose {}
+    rename was_folder chart::folder; rename was_choose chart::choose
+} -result {folder file}
+
+test keys.commands-7 {a letter works with Caps Lock too} -body {
+    screen_on computer
+    drive::key D [expr {$ctrl | 2}]
+    settings category
+} -result other
+
+test keys.commands-8 {a key in a field stays in the field, and only the settings and full screen go on} -body {
+    screen_on computer
+    goto::place
+    drive::Settle
+    foreach key {t d l 0 Up o} { drive::key $key $ctrl }
+    set out [list [settings category scheme names] [core::calls {chart fit}] [winfo exists .goto]]
+    drive::key comma $ctrl
+    lappend out [winfo exists .page]
+} -result {{standard day 1} {} 1 1}
+
+test keys.commands-9 {without a chart the keys of the chart do nothing, and Go to works} -body {
+    screen_on computer state none
+    foreach key {plus 0 Up t d} { drive::key $key $ctrl }
+    set out [list [moves] [settings category names]]
+    drive::key f $ctrl
+    lappend out [winfo exists .goto]
+} -result {{} {standard 1} 1}
+
+test keys.escape-1 {one Escape closes one thing, from the top} -body {
+    screen_on computer objects [list $::buoy]
+    screen::note "This chart did not open." 1
+    pick::ask 640 300
+    drive::Settle
+    goto::place
+    drive::Settle
+    focus -force .goto.text
+    set out {}
+    foreach - {1 2 3 4} {
+        lappend out [list [winfo exists .goto] [pick::shown] [winfo exists .note]]
+        drive::key Escape
+    }
+    set out
+} -result {{1 1 1} {0 1 1} {0 0 1} {0 0 0}}
+
+test keys.escape-2 {in the settings Escape goes back one page, and then closes them} -body {
+    screen_on phone
+    drive::Settle
+    page::open Settings
+    drive::Settle
+    page::go Text
+    drive::Settle
+    set out [page::at]
+    drive::key Escape
+    lappend out [page::at]
+    drive::key Escape
+    lappend out [page::at]
+} -result {Text Settings {}}
+
+# LABEL KEY of each entry, and "off" for one that does nothing
+proc entries {m} {
+    set out {}
+    for {set i 0} {$i <= [$m index end]} {incr i} {
+        if {[$m type $i] eq "separator"} { lappend out -; continue }
+        set line [list [$m entrycget $i -label]]
+        if {[$m type $i] ne "cascade" && [$m entrycget $i -accelerator] ne ""} { lappend line [$m entrycget $i -accelerator] }
+        if {[$m entrycget $i -state] eq "disabled"} { lappend line off }
+        lappend out $line
+    }
+    return $out
+}
+
+test window.menu-1 {the button opens a menu with all commands and their keys} -constraints !mac -body {
+    screen_on computer
+    drive::click Menu
+    join [entries .menu.m] \n
+} -cleanup { destroy .menu.m } -result {Chart
+{Boat data}
+{Vessels around you}
+-
+Charts
+{Add a folder with charts…} Ctrl+O
+{Add a file…} Ctrl+Shift+O
+-
+{Full screen} F11
+Settings Ctrl+,
+-
+Licenses
+{About Lookout Marine}}
+
+test window.menu-4 {after the touch of a finger the rows are high, and a narrow window shows no keys} -constraints !mac -body {
+    screen_on computer
+    set out {}
+    foreach finger {0 1} {
+        set ::app::finger $finger
+        wm geometry . 360x640
+        drive::Settle
+        menu::Post .menu
+        lappend out [ztk::class .menu.m] [.menu.m entrycget Settings -accelerator] [expr {[.menu.m yposition 1] - [.menu.m yposition 0] >= 40}]
+        destroy .menu.m
+    }
+    set out
+} -cleanup { set ::app::finger 0; destroy .menu.m } -result {{} Ctrl+, 0 finger {} 1}
+
+test chart.goto-5 {the first touch of a finger opens the keyboard of ztk for a field, and the panel stays above it} -constraints !mac -body {
+    screen_on computer
+    wm geometry . 360x640
+    set ::app::finger 0
+    goto::place
+    drive::Settle
+    set out [dict get [ztk::keyboard state] visible]
+    goto::close
+    app::Finger
+    goto::place
+    drive::Settle
+    set keys [dict get [ztk::keyboard state] height]
+    lappend out [dict get [ztk::keyboard state] visible] [expr {$keys > 100 && [winfo rooty .goto] + [winfo height .goto] <= 640 - $keys}]
+    goto::close
+    drive::Settle
+    lappend out [dict get [ztk::keyboard state] visible]
+    foreach panel {scale place} { goto::$panel; drive::Settle; lappend out [dict get [ztk::keyboard state] page]; goto::close; drive::Settle }
+    set out
+} -cleanup { set ::app::finger 0; ztk::keyboard configure -mode off; goto::close } -result {0 1 1 0 digits letters}
+
+test chart.goto-6 {a phone, a Mac, and Windows keep the keyboard of their system} -body {
+    set out {}
+    foreach os {ios android macos windows linux} {
+        set ::app::finger 0
+        ztk::keyboard configure -mode off
+        app::Finger $os
+        goto::place
+        drive::Settle
+        lappend out [dict get [ztk::keyboard state] visible]
+        goto::close
+        drive::Settle
+    }
+    set out
+} -cleanup { set ::app::finger 0; ztk::keyboard configure -mode off; goto::close } -result {0 0 0 0 1}
+
+test window.menu-2 {the menu of the chart, and what is off with no chart} -constraints !mac -body {
+    screen_on computer state none
+    drive::click Menu
+    join [entries .menu.m.chart] \n
+} -cleanup { destroy .menu.m } -result {{Zoom in} Ctrl++ off
+{Zoom out} Ctrl+- off
+{Show all of the chart} Ctrl+0 off
+{North up} Ctrl+Up off
+-
+{Go to…} Ctrl+F
+Scale… off
+-
+Colors
+{Text on the chart} Ctrl+T off
+{Depth numbers} Ctrl+Shift+S off
+{Everything on the chart} Ctrl+D off}
+
+test window.menu-3 {each entry runs its command, and the marks say what is on} -constraints !mac -body {
+    screen_on computer
+    drive::click Menu
+    set m .menu.m.chart
+    foreach entry {"Zoom in" "Text on the chart" "Depth numbers"} { $m invoke $entry }
+    $m.colors invoke Dusk
+    drive::Settle
+    set out [list [moves] [settings names soundings scheme]]
+    destroy .menu.m
+    drive::click Menu
+    lappend out [lmap id {scheme text soundings other} { set ::menu::on($id) }]
+    foreach entry {Charts Settings Licenses "About Lookout Marine"} { .menu.m invoke $entry; drive::Settle; lappend out [.page.top.title cget -text]; page::close }
+    .menu.m invoke "Boat data"
+    drive::Settle
+    lappend out [page::at]
+} -cleanup { destroy .menu.m } -result {{{chart zoom 1}} {0 on dusk} {dusk 0 1 0} Charts Settings Licenses About {Boat data}}
+
+test window.full-screen-2 {in full screen the menu says Leave} -constraints !mac -body {
+    screen_on computer
+    drive::click Menu
+    .menu.m invoke "Full screen"
+    destroy .menu.m
+    drive::click Menu
+    set out [window::isfull]
+    .menu.m invoke "Leave full screen"
+    lappend out [window::isfull]
+} -cleanup { destroy .menu.m } -result {1 0}
+
+test window.menu-6 {the button of the menu lies on nothing, in each size} -body {
+    set out {}
+    foreach {device open} {computer 0 computer 1 phone 0 phone 1 phone-wide 1} {
+        screen_on $device objects [list $::buoy] alerts {}
+        if {$open} { pick::ask 40 60 }
+        drive::Settle
+        if {![winfo ismapped .menu]} { lappend out hidden; continue }
+        foreach w {.bar .scale .zoom .follow .compass .report} {
+            if {![winfo exists $w] || ![winfo ismapped $w]} continue
+            if {[winfo rootx $w] < [winfo rootx .menu] + [winfo width .menu] && [winfo rootx .menu] < [winfo rootx $w] + [winfo width $w]
+                && [winfo rooty $w] < [winfo rooty .menu] + [winfo height .menu] && [winfo rooty .menu] < [winfo rooty $w] + [winfo height $w]} { lappend out "$device $open $w" }
+        }
+    }
+    set out
+} -result {}
+
+test window.menu-5 {a Mac has the menu bar and no button, and a phone has neither} -body {
+    screen_on computer
+    destroy .menu
+    menu::open .menu aqua
+    set out [list [winfo exists .menu] [. cget -menu] [entries .menubar.apple] [entries .menubar.file]]
+    . configure -menu ""
+    destroy .menubar
+    menu::open .menu uikit
+    lappend out [winfo exists .menu] [winfo exists .menubar]
+} -match glob -result {0 .menubar {{{About Lookout Marine}}} {Charts {{Add a folder with charts…} *O} {{Add a file…} *O} - {{Boat data}}} 0 0}
+
+test window.about-1 {About has the version of the engine, and goes to the licenses} -body {
+    screen_on phone
+    page::open About
+    drive::Settle
+    set out [list [expr {"tile57 69b3b1a" in [drive::names]}]]
+    drive::click Licenses -role button
+    lappend out [.page.top.title cget -text]
+    drive::click Back
+    lappend out [.page.top.title cget -text]
+} -result {1 Licenses About}
+
+test window.licenses-1 {the list has the parts of this build, and none of the old app} -body {
+    screen_on phone
+    page::open Licenses
+    drive::Settle
+    list [lmap n {"Lookout Marine" tile57 Inter GTK} { drive::sees $n }] [lmap s {x11 aqua win32} { llength [licenses::parts $s] }]
+} -result {{1 1 1 0} {2 1 1}}
+
+test window.licenses-2 {a search finds a part by its name or its license} -body {
+    screen_on computer
+    page::open Licenses
+    drive::Settle
+    set out {}
+    foreach word {INTER "open font" xyz ""} {
+        drive::fill "Find a part" $word
+        lappend out [lmap n {"Lookout Marine" tile57 Inter} { drive::sees $n }]
+    }
+    lappend out [focus]
+} -match glob -result {{0 0 1} {0 0 1} {0 0 0} {1 1 1} .page.view.rows.*.e}
+
+test window.licenses-3 {a part has its full text, and a button copies the address} -body {
+    screen_on phone
+    page::open Licenses
+    drive::Settle
+    drive::click tile57 -role button
+    set out [list [.page.top.title cget -text] [expr {"The terms of tile57" in [drive::names]}]]
+    drive::click "Copy the address"
+    lappend out [clipboard get] [drive::sees Copied]
+    drive::click Back
+    lappend out [drive::sees Inter]
+} -result {tile57 1 https://example.org/tile57 1 1}
+
+test window.licenses-4 {each part can be read and pressed on each device} -body {
+    lmap device {phone tablet} {
+        screen_on $device
+        page::open Licenses
+        drive::Settle
+        list [drive::small] [drive::unnamed]
+    }
+} -result {{{} {}} {{} {}}}
+
+test window.licenses-5 {the lines of a license go on, and its lists and short lines stay} -body {
+    set long "The first line of a paragraph has about seventy letters in it, as here"
+    licenses::Flow "Title\n\n$long\nand more.\n$long\n1. One\n$long\n  * two\n"
+} -result {Title
+
+The first line of a paragraph has about seventy letters in it, as here and more.
+The first line of a paragraph has about seventy letters in it, as here
+1. One
+The first line of a paragraph has about seventy letters in it, as here
+  * two}
+
+test window.licenses-6 {a long license is in pieces, and no word is lost} -body {
+    set text [string trim [string repeat "[string repeat {some words } 40]\n\n" 20]]
+    set pieces [licenses::Cut $text]
+    list [llength $pieces] [expr {[join $pieces \n\n] eq $text}]
+} -result {5 1}
+
+# The parts that are not all in the window
+proc outside {} {
+    set out {}
+    foreach w [winfo children .] {
+        if {![winfo ismapped $w] || $w in {.chart .mark .crossh .crossv}} continue
+        if {[winfo rootx $w] < 0 || [winfo rooty $w] < 0 || [winfo rootx $w] + [winfo width $w] > [winfo width .] || [winfo rooty $w] + [winfo height $w] > [winfo height .]} { lappend out $w }
+    }
+    return $out
+}
+
+test window.rotate-1 {after a turn of the device no part is off the screen, and an open one stays} -body {
+    lmap open {{} {page::open Settings} {pick::ask 100 100} goto::place} {
+        screen_on phone objects [list $::buoy]
+        eval $open
+        drive::Settle
+        set had [lmap w {.page .report .goto} { winfo exists $w }]
+        set out [list $had]
+        foreach size {844x390 390x844} {
+            wm geometry . $size
+            drive::Settle
+            lappend out {*}[outside] [expr {[lmap w {.page .report .goto} { winfo exists $w }] eq $had}] [expr {[winfo width .chart] == [winfo width .]}]
+        }
+        set out
+    }
+} -result {{{0 0 0} 1 1 1 1} {{1 0 0} 1 1 1 1} {{0 1 0} 1 1 1 1} {{0 0 1} 1 1 1 1}}

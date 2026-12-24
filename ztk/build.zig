@@ -3,6 +3,8 @@
 //!
 //!     zig build           the program `lookout`
 //!     zig build test      the commands, with a stand-in for the core
+//!     zig build package   LookoutMarine.app for an iPhone or its simulator:
+//!                         scripts/package-iphone.sh runs it
 const std = @import("std");
 
 pub fn build(b: *std.Build) void {
@@ -26,7 +28,8 @@ pub fn build(b: *std.Build) void {
         .target = target,
         .optimize = optimize,
         .link_libc = true,
-        .link_libcpp = true,
+        // An iPhone brings its own C++ library: Zig cannot build one for it.
+        .link_libcpp = target.result.os.tag != .ios,
         .imports = &.{ .{ .name = "ztk", .module = ztk }, .{ .name = "ztcl", .module = ztcl } },
     });
     // The first screen says which build this is. Git answers in each build: Zig
@@ -56,10 +59,20 @@ pub fn build(b: *std.Build) void {
             for ([_][]const u8{ "Foundation", "Metal", "QuartzCore", "CoreGraphics", "CoreText" }) |name| mod.linkFramework(name, .{});
             for ([_][]const u8{ "objc", "z" }) |name| mod.linkSystemLibrary(name, .{});
         },
+        // ztk brings the folders of the SDK with its frameworks.
+        .ios => {
+            for ([_][]const u8{ "Foundation", "Metal", "QuartzCore", "CoreGraphics", "CoreText" }) |name| mod.linkFramework(name, .{});
+            // The core has libpng in its archive.
+            for ([_][]const u8{ "libz", "libc++", "libc++abi" }) |name| mod.addObjectFile(ofSdk(b, &target.result, name));
+        },
         else => for ([_][]const u8{ "vulkan", "png16", "webp", "z" }) |name| mod.linkSystemLibrary(name, .{}),
     }
+    if (os == .ios) return iphone(b, mod, target, lib);
     // The program runs app/main.tcl beside it.
     b.installDirectory(.{ .source_dir = b.path("app"), .install_dir = .bin, .install_subdir = "app" });
+    // The page "Licenses" reads it.
+    const licenses = b.path("../vendor/licenses/licenses.json");
+    b.getInstallStep().dependOn(&b.addInstallBinFile(licenses, "app/licenses.json").step);
     // The wasm runtime, which a core with the plugin host needs.
     if (b.option(bool, "plugins", "The core has the plugin host (default: true)") orelse true) {
         mod.addObjectFile(lib.path(b, "libvmlib.a"));
@@ -71,4 +84,57 @@ pub fn build(b: *std.Build) void {
     // has no threads on ARM and no inline assembly of ztcl for Windows.
     const llvm: ?bool = if (optimize == .debug and os == .linux and target.result.cpu.arch == .x86_64) false else null;
     b.installArtifact(b.addExecutable(.{ .name = "lookout", .root_module = mod, .use_llvm = llvm, .use_lld = llvm }));
+}
+
+/// `zig build package -Dtarget=aarch64-ios-simulator`: the app of an iPhone and an
+/// iPad in zig-out. `ztk bundle` writes it round the program, as it does round its
+/// own. Only a Mac with Xcode can build it.
+fn iphone(b: *std.Build, mod: *std.Build.Module, target: std.Build.ResolvedTarget, lib: std.Build.LazyPath) void {
+    const device = target.result.abi != .simulator;
+    const exe = b.addExecutable(.{ .name = "lookout", .root_module = mod });
+    // The folder that ztk makes for a device: the libraries of the SDK of iOS 27
+    // name only arm64e, and the linker of Zig wants the name of the program.
+    if (device) exe.setLibCFile(.{ .cwd_relative = b.pathJoin(&.{ hereOf(b), ".zig-cache/ios-arm64-sdk/libc.txt" }) });
+
+    const all = b.addWriteFiles();
+    _ = all.addCopyDirectory(b.path("app"), "", .{});
+    _ = all.addCopyFile(b.path("../vendor/licenses/licenses.json"), "licenses.json");
+    if (b.option(bool, "plugins", "The core has the plugin host (default: true)") orelse true) {
+        mod.addObjectFile(lib.path(b, "libvmlib.a"));
+        _ = all.addCopyDirectory(b.path("../zig-out/plugins-bundled"), "plugins", .{});
+    }
+    if (b.option(std.Build.LazyPath, "first", "A chart (.pmtiles) that the app has in it and opens at each start")) |chart| _ = all.addCopyFile(chart, "first.pmtiles");
+
+    const host = b.dependency("ztk", .{ .target = b.graph.host, .optimize = .ReleaseFast });
+    const bundle = b.addRunArtifact(host.artifact("ztk"));
+    bundle.addArgs(&.{ "bundle", "--target", if (device) "aarch64-ios" else "aarch64-ios-simulator", "--runner" });
+    bundle.addArtifactArg(exe);
+    // Not the name of the old app, so a phone can have both.
+    bundle.addArgs(&.{ "--id", b.option([]const u8, "id", "The bundle identifier") orelse "org.beetlebug.lookout-marine.preview", "--name", "Lookout Marine" });
+    bundle.addArgs(&.{ "--version", b.option([]const u8, "version", "The version (default 0.0.0)") orelse "0.0.0" });
+    bundle.addArg("--icon");
+    bundle.addFileArg(b.path("../apple/LookoutMarine-iOS/Assets.xcassets/AppIcon.appiconset/icon_1024.png"));
+    bundle.addArg("--ios-plist");
+    bundle.addFileArg(b.path("iphone.plist"));
+    if (b.option([]const u8, "ios-identity", "The identity that signs the app for a device")) |x| bundle.addArgs(&.{ "--ios-identity", x });
+    if (b.option([]const u8, "ios-profile", "The provisioning profile of that app")) |x| bundle.addArgs(&.{ "--ios-profile", x });
+    bundle.addArg("-o");
+    const app = bundle.addOutputDirectoryArg("LookoutMarine.app");
+    bundle.addFileArg(all.getDirectory().path(b, "main.tcl"));
+    bundle.addDirectoryArg(all.getDirectory());
+    b.step("package", "LookoutMarine.app for an iPhone or its simulator").dependOn(&b.addInstallDirectory(.{ .source_dir = app, .install_dir = .prefix, .install_subdir = "LookoutMarine.app" }).step);
+    b.installArtifact(exe);
+}
+
+fn hereOf(b: *std.Build) []const u8 {
+    return std.process.currentPathAlloc(b.graph.io, b.allocator) catch @panic("no current folder");
+}
+
+/// A library of the SDK of iOS. Those of a device get the name of our program in
+/// them, as ztk does it with the other libraries.
+fn ofSdk(b: *std.Build, t: *const std.Target, name: []const u8) std.Build.LazyPath {
+    const file = b.fmt("{s}.tbd", .{name});
+    const sdk = std.zig.system.darwin.getSdk(b.allocator, b.graph.io, t) orelse @panic("an app for an iPhone needs the iOS SDK of Xcode");
+    const text = std.Io.Dir.cwd().readFileAlloc(b.graph.io, b.pathJoin(&.{ sdk, "usr/lib", file }), b.allocator, .limited(8 << 20)) catch @panic("the iOS SDK lacks a library");
+    return b.addWriteFiles().add(file, std.mem.replaceOwned(u8, b.allocator, text, "[ arm64e-ios,", "[ arm64-ios, arm64e-ios,") catch @panic("OOM"));
 }

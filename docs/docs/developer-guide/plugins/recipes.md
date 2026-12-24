@@ -27,17 +27,6 @@ comptime {
 
 That `comptime` block registers your plugin. Nothing else has to be wired up.
 
-:::note Zig first, then Go and Rust
-
-Only the Zig SDK is settled. The wire protocol underneath it is also
-settled: the imports, the events, the WASI floor. A Go or Rust module that
-speaks it loads and runs today. The SDKs in `sdk/go` and `sdk/rust`
-implement the same API as the Zig one, and each recipe gains its Go and Rust
-listing as that lands. Read [the wire protocol](wire.md) for what those SDKs
-are written against.
-
-:::
-
 ## Adding a setting to your plugin
 
 **Capabilities:** none. A setting is declared in the manifest, not granted.

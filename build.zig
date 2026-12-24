@@ -436,6 +436,9 @@ pub fn build(b: *std.Build) void {
             mod.addAnonymousImport("licenses_json", .{
                 .root_source_file = bb.path("vendor/licenses/licenses.json"),
             });
+            // Its tests compare the commits with the pinned ones.
+            mod.addAnonymousImport("core_zon", .{ .root_source_file = bb.path("build.zig.zon") });
+            mod.addAnonymousImport("ztk_zon", .{ .root_source_file = bb.path("ztk/build.zig.zon") });
             if (self.android) {
                 // Neutralise bionic's nullability keywords for OUR compile of
                 // stb_image.c: `_Nonnull` on array params is an error ("cannot be
