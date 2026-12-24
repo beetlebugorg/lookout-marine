@@ -204,6 +204,12 @@ export fn lookout_fit_chart(h: ?*lookout, out: *lookout_view) void {
     defer l.apiUnlock();
     owned.fill(lookout_view, out, fromView(l.fitChart()));
 }
+/// All open charts in one view.
+export fn lookout_fit_all(h: ?*lookout, out: *lookout_view) void {
+    const l = locked(h);
+    defer l.apiUnlock();
+    owned.fill(lookout_view, out, fromView(l.fitAll()));
+}
 /// The view to open with when the host has NOTHING saved: the library framed,
 /// pulled back to an overview zoom. Pair with lookout_set_view; a host that has
 /// a saved pose should restore that instead.

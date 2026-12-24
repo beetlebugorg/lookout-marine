@@ -934,7 +934,7 @@ test window.building-2 {an open chart comes into view one time} -body {
     set ::core::state open
     core::tell Chart Chart
     list [core::calls {chart open *}] [core::calls {chart fit*}]
-} -cleanup { set ::chart::loose {} } -result {{{chart open /a.pmtiles}} {{chart fit -ease 0}}}
+} -cleanup { set ::chart::loose {} } -result {{{chart open /a.pmtiles}} {{chart fit -detail 1 -ease 0}}}
 
 test window.single-1 {a second file from outside comes into view, and the first one stays} -setup { set ::chart::loose {} } -body {
     screen_on computer

@@ -164,10 +164,12 @@ fn go(c: Call) Result {
     return .empty;
 }
 
+/// All open charts, or with `detail` the one with the most detail
+const Fit = struct { detail: bool = false, ease: bool = true };
+
 fn fit(c: Call) Result {
-    try c.count(0, null, "?-ease bool?");
-    const o = try c.options(0, struct { ease: bool = true });
-    try ch().act(fitJob, o.ease);
+    try c.count(0, null, "?-detail bool? ?-ease bool?");
+    try ch().act(fitJob, try c.options(0, Fit));
     return .empty;
 }
 
@@ -359,14 +361,14 @@ fn goJob(x: *Chart, g: Go) void {
     api.set_view(h, &v);
 }
 
-fn fitJob(x: *Chart, ease: bool) void {
+fn fitJob(x: *Chart, f: Fit) void {
     const h = x.h orelse return;
     const old = Before.at(x, h);
     x.api.follow_set(h, 0);
     var v: core.View = .{};
-    x.api.fit_chart(h, &v);
+    (if (f.detail) x.api.fit_chart else x.api.fit_all)(h, &v);
     x.api.set_view(h, &v);
-    if (ease) old.glideOn();
+    if (f.ease) old.glideOn();
 }
 
 fn closeJob(x: *Chart, _: void) void {

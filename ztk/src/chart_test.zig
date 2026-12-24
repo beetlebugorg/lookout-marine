@@ -388,6 +388,7 @@ const Core = struct {
         .glide_from = glideFrom,
         .default_view = defaultView,
         .fit_chart = fitChart,
+        .fit_all = fitAll,
         .scale_denominator = scale,
         .overscale = one,
         .withdrawn = isWithdrawn,
@@ -924,6 +925,9 @@ const Core = struct {
         v.* = .{ .lon = -76, .lat = 39, .zoom = 10 };
     }
     fn fitChart(_: *c.Handle, v: *c.View) callconv(.c) void {
+        v.* = .{ .lon = 4, .lat = 5, .zoom = 6 };
+    }
+    fn fitAll(_: *c.Handle, v: *c.View) callconv(.c) void {
         v.* = .{ .lon = 1, .lat = 2, .zoom = 3 };
     }
     fn scale(h: *c.Handle) callconv(.c) f64 {
@@ -1230,6 +1234,8 @@ test "the state is the one after the last frame, and an action changes it later"
     try r.until("list [lindex [lookout::chart view] 3] [lookout::chart courseup]", "90.0 on");
     try r.expect("lookout::chart northup; lookout::chart fit", "");
     try r.until("lookout::chart view", "1.0 2.0 3.0 0.0");
+    try r.expect("lookout::chart fit -detail 1", "");
+    try r.until("lookout::chart view", "4.0 5.0 6.0 0.0");
 }
 
 test "go takes the chart away from the boat, and a scale is right at the new latitude" {
