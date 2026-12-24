@@ -493,6 +493,7 @@ pub const Chart = struct {
             api.get_view(h, &s.view);
             s.scale = api.scale_denominator(h);
             s.overscale = api.overscale(h);
+            s.withdrawn = api.withdrawn(h) != 0;
             s.follow = mode(api.follow_active(h));
             s.courseup = mode(api.course_up_active(h));
             s.fix = switch (api.own_ship(h, &s.lon, &s.lat)) {

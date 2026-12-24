@@ -1626,6 +1626,23 @@ test window.loader-1 {the start says each step, and the symbols only when they a
     lappend out [winfo exists .note]
 } -result {{Preparing the symbols, only at the first start…} {Finding your charts…} {Finding your charts…} {Opening the chart…} 0}
 
+test window.building-20 {a chart that its producer withdrew says so for as long as it is open} -body {
+    screen_on phone
+    set out [winfo exists .note]
+    set ::core::withdrawn 1
+    core::tell Chart
+    lappend out [.note.text cget -text] [winfo ismapped .note] [winfo manager .note.close]
+    screen::note "The marker did not change." 1
+    drive::click "Close the message"
+    lappend out [string match "*withdrawn*" [.note.text cget -text]]
+    screen::note Copied
+    screen::note ""
+    lappend out [string match "*withdrawn*" [.note.text cget -text]]
+    set ::core::withdrawn 0
+    core::tell Chart
+    lappend out [winfo exists .note]
+} -result [list 0 "This chart is withdrawn by its producer.\nDo not use it to navigate." 1 {} 1 1 0]
+
 test window.open-error-2 {a file that is not a chart gives a reason, and the app stays open} -body {
     screen_on phone state none
     chart::open {/letter.pmtiles}

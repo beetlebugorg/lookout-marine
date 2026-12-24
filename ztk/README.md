@@ -98,6 +98,7 @@ The core draws each frame out of sight, on the chart thread, and `src/surface.zi
 | `scale`, `overscale` | S | `lookout_scale_denominator` `lookout_overscale` |
 | `remembered` gives 1 when the settings had a place of the chart as the app started. Each chart opens at the last place, and the app then does not call `fit` at the start | S | `lookout_set_store` `lookout_store_has` |
 | `building` gives 0 or 1 | S | `lookout_is_building` `lookout_frame_next` |
+| `withdrawn` gives 1 when the producer withdrew the chart that is open. The event is `<<LookoutChart>>` | S | `lookout_withdrawn` |
 | `follow ?on?`, `courseup ?on?` give `off`, `on`, or `waiting` | S, A | `lookout_follow_set` `lookout_follow_active` `lookout_course_up_set` `lookout_course_up_active` |
 | `pan DX DY`, `fling VX VY` | A | `lookout_pan_logical` `lookout_fling_start` |
 | `zoom STEPS ?-at {X Y}? ?-ease BOOL?` | A | `lookout_zoom_at_logical` `lookout_zoom_about_logical` |

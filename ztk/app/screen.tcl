@@ -402,12 +402,14 @@ proc screen::Follow {} {
 proc screen::note {text {bad 0}} {
     # A bad message stays until a person closes it.
     if {!$bad && [winfo exists .note] && [winfo manager .note.close] ne ""} return
+    # What must stay on the screen is there again after each other message.
+    if {$text eq ""} { set text [chart::Warning] }
     if {$text eq ""} { destroy .note; return }
     if {![winfo exists .note]} {
         frame .note
         ztk::class .note add card small
         label .note.text -justify left
-        button .note.close -image icon-close -width 40 -height 40 -command { destroy .note }
+        button .note.close -image icon-close -width 40 -height 40 -command { destroy .note; screen::note "" }
         ztk::accessible .note.close -name "Close the message"
         pack .note.text -side left -padx 16 -pady 12
     }

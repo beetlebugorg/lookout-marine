@@ -569,6 +569,11 @@ pub fn build(b: *std.Build) void {
     test_mod.addImport("plugins", plugins_mod);
     test_mod.addImport("owned", owned_mod);
     cfg.apply(test_mod, true);
+    for ([_][]const u8{ "US4TE3W0", "US5OR2XF" }) |cell| {
+        test_mod.addAnonymousImport(b.fmt("cell_{s}", .{cell}), .{
+            .root_source_file = b.path(b.fmt("test/cells/{s}.000", .{cell})),
+        });
+    }
     const tests = b.addTest(.{ .root_module = test_mod });
     const test_step = b.step("test", "Run unit tests");
     test_step.dependOn(&b.addRunArtifact(tests).step);

@@ -132,7 +132,7 @@ pub const Host = struct {
     /// thread, already sequenced against its own present. Leaf lock: nothing
     /// is acquired while it is held.
     gpu_mu: Lock = .{},
-    bound: bool = false,
+    bound: Bound = .none,
 
     style: cstyle.Style = .{},
     sprite: ?ct.sprite.Sprite = null,
@@ -159,6 +159,9 @@ pub const Host = struct {
         reader: ct.pmtiles.Reader,
         src: ct.cache.PmtilesSource,
     };
+
+    /// Where the chart's own tiles come from.
+    pub const Bound = enum { none, file, compositor };
 
     pub fn init(alloc: std.mem.Allocator, engine_mu: *RwLock, opts: Options) Error!Host {
         var h = Host{
@@ -415,14 +418,15 @@ pub const Host = struct {
         a.src = .{ .reader = &a.reader };
         _ = self.m.bindPmtiles(cstyle.source_name, &a.src) catch return Error.SourceFailed;
         self.archive = a;
-        self.bound = true;
+        self.bound = .file;
     }
 
     /// Bind a chart SET: the tiles come from tile57's compositor, through the
-    /// host-provider door.
+    /// host-provider door. It takes the place of a file that is bound. That
+    /// archive stays open until deinit, as a build can still read it.
     pub fn bindComposed(self: *Host, compose: *cc.tile57_compose, encoding: ct.cache.Encoding) Error!void {
         self.tiles.setCompose(compose);
-        if (!self.bound) {
+        if (self.bound != .compositor) {
             var meta: cc.tile57_compose_meta = std.mem.zeroes(cc.tile57_compose_meta);
             cc.tile57_compose_get_meta(compose, &meta);
             self.tiles.provider.encoding = encoding;
@@ -430,9 +434,17 @@ pub const Host = struct {
             // The source has to declare where its data stops, or the map asks
             // for tiles that can only ever be answered "no tile there".
             self.tiles.provider.maxzoom = meta.max_zoom;
-            _ = self.m.bindProvider(cstyle.source_name, &self.tiles.provider) catch
+            // Not bindProvider: it takes the format of the tiles from the style
+            // of now, and the style of a file names another one.
+            _ = self.m.bindSource(cstyle.source_name, self.tiles.provider.source()) catch
                 return Error.SourceFailed;
-            self.bound = true;
+            if (self.bound == .file) {
+                // The tiles of the file go, and with them each "no tile here":
+                // the next chart can have a tile there.
+                self.m.waitForBuild();
+                self.m.cache.clear();
+            }
+            self.bound = .compositor;
         }
         self.tiles.start();
     }

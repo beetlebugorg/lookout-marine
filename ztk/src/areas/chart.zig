@@ -25,6 +25,7 @@ pub const run = command.area("chart", .{
     .scale = scale,
     .overscale = overscale,
     .building = building,
+    .withdrawn = withdrawn,
     .remembered = remembered,
     .follow = follow,
     .courseup = courseup,
@@ -70,6 +71,11 @@ fn overscale(c: Call) Result {
 fn building(c: Call) Result {
     try c.count(0, 0, "");
     return .{ .int = @intFromBool(ch().read().building) };
+}
+
+fn withdrawn(c: Call) Result {
+    try c.count(0, 0, "");
+    return .{ .int = @intFromBool(ch().read().withdrawn) };
 }
 
 fn remembered(c: Call) Result {

@@ -29,7 +29,7 @@ proc chart::folder {} { Add [list [tk_chooseDirectory -title "Add a folder with 
 
 # What a person chose goes on the list, so it is there again at the next start.
 proc chart::Add {files} {
-    destroy .note
+    screen::note ""
     foreach f $files { if {$f ne ""} { ready::prepare $f } }
 }
 
@@ -136,6 +136,13 @@ proc chart::State {} {
         }
         default Tell
     }
+}
+
+# A chart that its producer withdrew still draws, when it is open alone. A person
+# must know it for as long as it is there, so this message has no button to close.
+proc chart::Warning {} {
+    if {[::lookout::chart withdrawn] ne 1} return
+    return "This chart is withdrawn by its producer.\nDo not use it to navigate."
 }
 
 # What the app does now, in the line at the top. A pan builds a picture for a

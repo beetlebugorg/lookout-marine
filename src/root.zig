@@ -756,6 +756,10 @@ pub const Lookout = struct {
     /// The composition the last one replaced. Closed once the new one is
     /// adopted: the render thread may still be drawing from it until then.
     compose_prev: ?*cc.tile57_compose = null,
+    /// The producer withdrew what is open, so there is no composition of it. The
+    /// worker writes `compose_withdrawn`, and pollCompose takes it over.
+    withdrawn: bool = false,
+    compose_withdrawn: bool = false,
     /// A composition is being rebuilt over a library that is already drawing.
     /// Unlike `loading` this leaves the chart on screen.
     recomposing: bool = false,
@@ -1924,10 +1928,29 @@ pub const Lookout = struct {
             // same seam ct/host.zig's toCt converts.
             cc.tile57_compose_set_px_per_tile(c, 512);
             self.compose_result = c;
+            self.compose_withdrawn = false;
         } else {
+            self.compose_withdrawn = self.anyWithdrawn();
             std.debug.print("compose_open failed: {s}\n", .{@as([*:0]const u8, @ptrCast(&err.message))});
         }
         self.compose_done.store(true, .release);
+    }
+
+    /// Whether the producer withdrew one of the open charts. Only asked when
+    /// the compositor refused them all, as it reads the report of each chart.
+    fn anyWithdrawn(self: *Lookout) bool {
+        // An older tile57 has no such report.
+        if (!@hasDecl(cc, "tile57_chart_report")) return false;
+        for (self.charts.items) |chart| {
+            var out: ?[*]u8 = null;
+            var len: usize = 0;
+            var err: cc.tile57_error = undefined;
+            if (cc.tile57_chart_report(chart, @ptrCast(&out), &len, &err) != cc.TILE57_OK) continue;
+            const text = out orelse continue;
+            defer cc.tile57_free(text);
+            if (std.mem.indexOf(u8, text[0..len], "\"cancelled\":true") != null) return true;
+        }
+        return false;
     }
 
     // Adopt the composed set once its partition build finishes. `block` waits.
@@ -1940,6 +1963,7 @@ pub const Lookout = struct {
         }
         self.loading = false;
         self.recomposing = false;
+        self.withdrawn = self.compose_withdrawn;
         if (self.compose_result) |c| {
             // The engine lock, not the API lock. A build worker reads
             // `compose` on its own thread and holds this lock while tile57
@@ -1963,11 +1987,12 @@ pub const Lookout = struct {
             //
             // The compositor serves RAW MLT, whatever the archives underneath
             // it hold, so the source's encoding is fixed at the seam.
+            const was_file = self.ct.bound == .file;
             self.ct.bindComposed(c, .mlt) catch |e| {
                 std.debug.print("chart source: {s}\n", .{@errorName(e)});
             };
             self.refreshLibraryFacts();
-            if (replaced != null) self.style_dirty = true;
+            if (replaced != null or was_file) self.style_dirty = true;
         } else if (self.compose == null and self.charts.items.len == 1) {
             // A chart with no coverage can own no ground, so there is no
             // composition of it. The archive alone still shows it.
@@ -4696,6 +4721,96 @@ test "a frame with the phase profile on stays within 256 KB of stack" {
     try std.testing.expect(l.frame_prof.?.n > 0);
     std.debug.print("frame stack: {d} KB\n", .{used / 1024});
     try std.testing.expect(used < 256 * 1024);
+}
+
+test "a chart added to one that the compositor refuses shows, and the first alone does too" {
+    // tile57 composes no chart that says nothing about its coverage, so the
+    // renderer reads the file of that one. The composition of the next chart
+    // must take the place of the file.
+    const alloc = std.testing.allocator;
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const home = try std.fmt.allocPrint(alloc, ".zig-cache/tmp/{s}", .{tmp.sub_path});
+    defer alloc.free(home);
+    marks.test_support_dir = home;
+    defer marks.test_support_dir = null;
+    cachedir.setRoot(home);
+
+    var paths: [2][:0]u8 = undefined;
+    inline for (.{ "US5OR2XF", "US4TE3W0" }, &paths) |cell, *path| {
+        try tmp.dir.writeFile(io, .{ .sub_path = cell ++ ".000", .data = @embedFile("cell_" ++ cell) });
+        const from = try std.fmt.allocPrintSentinel(alloc, "{s}/" ++ cell ++ ".000", .{home}, 0);
+        defer alloc.free(from);
+        path.* = try std.fmt.allocPrintSentinel(alloc, "{s}/" ++ cell ++ ".pmtiles", .{home}, 0);
+        var baked: u32 = 0;
+        var err: cc.tile57_error = undefined;
+        const in = [_][*c]const u8{from.ptr};
+        const out = [_][*c]const u8{path.*.ptr};
+        try std.testing.expect(cc.tile57_bake_files(&in, &out, 1, 1, null, null, null, &baked, &err) == cc.TILE57_OK);
+        try std.testing.expectEqual(@as(u32, 1), baked);
+    }
+    defer for (paths) |p| alloc.free(p);
+    {
+        const bytes = try tmp.dir.readFileAlloc(io, "US5OR2XF.pmtiles", alloc, .unlimited);
+        defer alloc.free(bytes);
+        const at = std.mem.indexOf(u8, bytes, "\"coverage\":") orelse return error.NoCoverage;
+        @memcpy(bytes[at..][0..11], "\"coverXXX\":"[0..11]);
+        try tmp.dir.writeFile(io, .{ .sub_path = "US5OR2XF.pmtiles", .data = bytes });
+    }
+
+    const side = 128;
+    const Look = struct {
+        /// How many colors stand in a view of the chart at `path`.
+        fn colors(l: *Lookout, path: [:0]const u8, zoom: enum { whole, near }) !usize {
+            var err: cc.tile57_error = undefined;
+            var chart: ?*cc.tile57_chart = null;
+            if (cc.tile57_chart_open(path.ptr, &chart, &err) != cc.TILE57_OK) return error.NoChart;
+            var info: cc.tile57_info = undefined;
+            cc.tile57_chart_get_info(chart, &info);
+            cc.tile57_chart_close(chart);
+            const pixels = try std.testing.allocator.alloc(u8, side * side * 4);
+            defer std.testing.allocator.free(pixels);
+            l.apiLock();
+            // The limits of the zoom come with the composition.
+            l.pollCompose(true);
+            l.setView(.{ .lon = (info.west + info.east) / 2, .lat = (info.south + info.north) / 2, .zoom = switch (zoom) {
+                .whole => @log2(360.0 * side / 256.0 / (info.east - info.west)),
+                .near => @floatFromInt(info.max_zoom),
+            } });
+            l.apiUnlock();
+            var most: usize = 0;
+            for (0..400) |_| {
+                l.apiLock();
+                _ = l.frameStep();
+                const drawn = l.renderRgba(pixels) catch false;
+                l.apiUnlock();
+                sleepMs(5);
+                if (!drawn) continue;
+                var seen: std.AutoHashMapUnmanaged([4]u8, void) = .empty;
+                defer seen.deinit(std.testing.allocator);
+                var i: usize = 0;
+                while (i < pixels.len) : (i += 4) try seen.put(std.testing.allocator, pixels[i..][0..4].*, {});
+                most = @max(most, seen.count());
+            }
+            return most;
+        }
+    };
+    const l = Lookout.openCharts(std.heap.c_allocator, &.{paths[0]}, .{ .width = side, .height = side }) catch |e| switch (e) {
+        error.SurfaceFailed => return error.SkipZigTest,
+        else => return e,
+    };
+    defer l.close();
+    const alone = try Look.colors(l, paths[0], .near);
+    const empty = try Look.colors(l, paths[1], .whole);
+    l.apiLock();
+    const added = l.chartsAdd(&.{paths[1]});
+    l.apiUnlock();
+    const next = try Look.colors(l, paths[1], .whole);
+    std.debug.print("colors: the first {d}, the place of the next {d} and then {d}\n", .{ alone, empty, next });
+    try std.testing.expectEqual(@as(usize, 1), added);
+    try std.testing.expect(alone > empty);
+    try std.testing.expect(next > empty);
 }
 
 test "a thread with the plugin broker's 512 KB stack starts" {

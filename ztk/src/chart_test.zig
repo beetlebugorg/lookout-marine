@@ -309,6 +309,7 @@ const Core = struct {
     courseup: c_int = 0,
     dirty: bool = true,
     density: f32 = 1,
+    withdrawn: bool = false,
     w: u32 = 0,
     pans: u32 = 0,
     frames: u32 = 0,
@@ -362,6 +363,7 @@ const Core = struct {
         .fit_chart = fitChart,
         .scale_denominator = scale,
         .overscale = one,
+        .withdrawn = isWithdrawn,
         .atlas_cache_ready = symbolsReady,
         .s52_color = s52Color,
         .zoom_delta_for_scale = delta,
@@ -797,6 +799,9 @@ const Core = struct {
     fn symbolsReady() callconv(.c) c_int {
         return symbols;
     }
+    fn isWithdrawn(h: *c.Handle) callconv(.c) c_int {
+        return @intFromBool(of(h).withdrawn);
+    }
     fn one(_: *c.Handle) callconv(.c) f64 {
         return 1;
     }
@@ -1131,6 +1136,16 @@ test "a chart at rest draws no frame" {
     r.core.view.lon = 5;
     r.core.wake.?(r.core.user);
     try r.until("lindex [lookout::chart view] 0", "5.0");
+}
+
+test "the app hears that the producer withdrew the chart" {
+    var r: Rig = undefined;
+    try rig(&r);
+    defer r.deinit();
+    try r.until("lookout::chart withdrawn", "0");
+    r.core.withdrawn = true;
+    _ = try r.it.eval("lookout::chart northup");
+    try r.until("lookout::chart withdrawn", "1");
 }
 
 test "a place and a pin are in points, also on a screen with two pixels for each" {
