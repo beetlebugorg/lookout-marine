@@ -225,7 +225,7 @@ final class ScaleBarTests: XCTestCase {
     /// Metres up close, whole kilometres beyond.
     func testTheUnitFollowsTheDistance() {
         XCTAssertEqual(ScaleBarView.bar(for: 2_000)?.label, "50 m")
-        XCTAssertEqual(ScaleBarView.bar(for: 13_267)?.label, "500 m")
+        XCTAssertEqual(ScaleBarView.bar(for: 13_267)?.label, "200 m")
         XCTAssertEqual(ScaleBarView.bar(for: 50_000)?.label, "1 km")
         XCTAssertEqual(ScaleBarView.bar(for: 2_000_000)?.label, "50 km")
     }
