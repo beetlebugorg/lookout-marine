@@ -196,6 +196,15 @@ pub const Chart = struct {
     /// Does `f(ch, arena, args)` on the chart thread, and gives its result to
     /// `command`. The result lies in `arena`, or is static.
     pub fn ask(ch: *Chart, command: []const u8, comptime f: anytype, args: anytype) Allocator.Error!void {
+        try ch.question(command, f, args, false);
+    }
+
+    /// As `ask`, for a choice as in `keep`.
+    pub fn askAndKeep(ch: *Chart, command: []const u8, comptime f: anytype, args: anytype) Allocator.Error!void {
+        try ch.question(command, f, args, true);
+    }
+
+    fn question(ch: *Chart, command: []const u8, comptime f: anytype, args: anytype, kept: bool) Allocator.Error!void {
         const Args = @TypeOf(args);
         const S = struct {
             fn call(x: *Chart, a: Allocator, p: *const anyopaque) Failure!Data {
@@ -205,6 +214,7 @@ pub const Chart = struct {
         const j = try ch.job(args, S.call);
         errdefer ch.freeJob(j);
         j.question = try ch.answers.ask(command);
+        j.keep = kept;
         ch.push(j);
     }
 

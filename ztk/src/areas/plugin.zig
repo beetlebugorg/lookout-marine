@@ -52,7 +52,7 @@ fn config(c: Call) Result {
     } else {
         const new = try pairs(c, c.args[1]) orelse
             return c.fail("ARGS", "expected a dict of settings but got \"{s}\"", .{try c.text(1)});
-        try command.app.chart.ask(o.command, setJob, Change{ .id = id, .new = new });
+        try command.app.chart.askAndKeep(o.command, setJob, Change{ .id = id, .new = new });
     }
     return .empty;
 }
@@ -87,7 +87,7 @@ fn grant(c: Call) Result {
         return c.fail("ARGS", "expected a boolean but got \"{s}\"", .{try c.text(2)});
     const job: Grant = .{ .id = try a.dupeSentinel(u8, try c.text(0), 0), .right = try a.dupeSentinel(u8, try c.text(1), 0), .on = on };
     const o = try c.options(3, Command);
-    try command.app.chart.ask(o.command, grantJob, job);
+    try command.app.chart.askAndKeep(o.command, grantJob, job);
     return .empty;
 }
 

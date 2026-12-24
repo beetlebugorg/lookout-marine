@@ -1823,6 +1823,8 @@ test "a choice that waits when the app closes is kept, and a move of the chart i
     var r: Rig = undefined;
     r.library = .{ .root = try std.fmt.bufPrintSentinel(&root, ".zig-cache/tmp/{s}", .{tmp.sub_path}, 0), .store = @ptrCast(&sets), .settings = Core.broken };
     try r.start();
+    _ = try r.it.eval("lookout::chart open {a}");
+    try r.until("lookout::chart state", "open");
     // The chart thread is busy until the app closes, as with a large library.
     const busy = struct {
         var moved = false;
@@ -1850,6 +1852,7 @@ test "a choice that waits when the app closes is kept, and a move of the chart i
     {
         defer r.deinit();
         _ = try r.it.eval("lookout::mariner set safety-contour 7; lookout::library switch /p 0; lookout::noaa check never");
+        _ = try r.it.eval("lookout::plugin config signalk {limit 200} -command answer; lookout::plugin grant signalk ais.read off -command answer");
         try r.ch.act(busy.move, {});
     }
     try testing.expectEqual(7, r.core.stored.?.safety_contour);
@@ -1857,6 +1860,8 @@ test "a choice that waits when the app closes is kept, and a move of the chart i
     try testing.expectEqual(0, x.check);
     try testing.expectEqual(asked, x.dues);
     try testing.expect(!busy.moved);
+    try testing.expectEqual(1, r.core.configs);
+    try testing.expectEqual(100, r.core.grants);
 }
 
 test "a color of the chart, in the scheme of now and in another one" {
