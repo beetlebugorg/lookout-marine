@@ -13,6 +13,9 @@ namespace eval drawn {
     # The zoom that an eased step goes to, or "" when none runs
     variable goal ""
     variable motion "" told ""
+    # The factor that the ground has gone ahead of the signs and the texts in an
+    # eased step, or 1
+    variable ahead 1.0
     # The places that the chart keeps, NAME to {LON LAT}
     variable pinned {}
 }
@@ -40,7 +43,12 @@ proc drawn::view {path} {
     catch { $w configure -edges fast }
     region::open $w $r $scheme
     region::goto $w {*}$first
-    bind $w <Configure> {+drawn::Tell}
+    # Signs, texts, and patterns go out of sight for an eased step (`Ground`).
+    $w layer create patterns
+    $w layer create marks
+    $w layer current default
+    # The middle of the chart stays in the middle of a window of a new size.
+    bind $w <Configure> {+region::view %W; drawn::Tell}
     return $w
 }
 
@@ -78,11 +86,12 @@ proc drawn::scheme {name} {
     if {$name ni {day dusk night}} { set name night }
     if {$name eq $scheme} return
     set scheme $name
-    if {$w ne "" && [winfo exists $w]} { region::palette $w $name; Tell }
+    if {$w ne "" && [winfo exists $w]} { Rest; region::palette $w $name; Tell }
 }
 
 proc drawn::pan {dx dy} {
     variable w
+    Rest
     region::pan $w $dx $dy
     Tell
 }
@@ -104,14 +113,54 @@ proc drawn::zoom {steps {at ""} {ease 1}} {
     }
     lassign [Range] low high
     set to [expr {min(max($to, $low), $high)}]
-    if {$ease} { set goal $to; Ease $to $at [clock milliseconds] $z } else { set goal ""; To $to $at }
+    if {$ease} { set goal $to; Ease $to $at [clock milliseconds] $z } else { set goal ""; Rest; To $to $at }
 }
 proc drawn::Ease {to at start from} {
     variable motion
     variable goal
     set t [expr {min(1.0, ([clock milliseconds] - $start) / 200.0)}]
-    To [expr {$t == 1 ? $to : $from + ($to - $from) * (1 - (1 - $t) ** 3)}] $at
-    if {$t < 1} { set motion [after 8 [list drawn::Ease $to $at $start $from]] } else { set goal "" }
+    Ground [expr {$t == 1 ? $to : $from + ($to - $from) * (1 - (1 - $t) ** 3)}] $at
+    if {$t < 1} { set motion [after 8 [list drawn::Ease $to $at $start $from]] } else { set goal ""; Rest }
+}
+# One frame of an eased step: only the ground goes to the zoom TO. The signs, the
+# texts, and the patterns are out of sight until the step ends, as a move of each
+# of them in each frame costs more than the frame has.
+proc drawn::Ground {to at} {
+    variable w
+    variable ahead
+    upvar #0 ::region::s s
+    if {$ahead == 1.0} {
+        $w layer set patterns patterns
+        $w layer set signs marks
+        $w layer set names marks
+        $w layer configure patterns -visible 0
+        $w layer configure marks -visible 0
+    }
+    set f [expr {2.0 ** ($to - $s($w,zoom))}]
+    set world [expr {256.0 * 2 ** $s($w,zoom)}]
+    foreach k {x y} p $at size [list [winfo width $w] [winfo height $w]] {
+        set s($w,$k) [expr {$s($w,$k) + ($p - $size / 2.0) * (1 - 1 / $f) / $world}]
+    }
+    set s($w,zoom) $to
+    set ahead [expr {$ahead * $f}]
+    if {$ahead == 1.0} { set ahead 1.0000001 }
+    foreach key $s($w,blocks) { region::place $w $key }
+    region::view $w
+    Tell
+}
+# The signs, the texts, and the patterns come to where the ground is, and show.
+proc drawn::Rest {} {
+    variable w
+    variable ahead
+    if {$ahead == 1.0} return
+    upvar #0 ::region::s s
+    set s($w,level) [region::nearest $s($w,zooms) $s($w,zoom)]
+    drawing::zoom $w $ahead 0 0
+    set ahead 1.0
+    $w layer configure patterns -visible 1
+    $w layer configure marks -visible 1
+    region::look $w
+    Tell
 }
 # The place under AT stays there.
 proc drawn::To {to at} {
@@ -125,6 +174,7 @@ proc drawn::fling {vx vy} {
     variable motion
     variable goal ""
     after cancel $motion
+    Rest
     if {$vx == 0 && $vy == 0} return
     Glide $vx $vy [clock milliseconds] 0 0
 }
@@ -145,6 +195,7 @@ proc drawn::go {lon lat args} {
     variable motion
     variable goal ""
     after cancel $motion
+    Rest
     lassign [Middle] x y z
     lassign [Range] low high
     set to [expr {[dict exists $args -zoom] ? min(max([dict get $args -zoom], $low), $high) : $z}]

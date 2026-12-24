@@ -44,6 +44,13 @@ check "the middle is on a chart" [drawn::covered] 1
 check "the ground is shapes, not prepared pictures" [lsort -unique [lmap id [.chart find withtag ground] { .chart type $id }]] picture
 check "the scale is the one of the zoom" [expr {round([drawn::chart scale])}] 40209
 
+# A window of a new size.
+wm geometry . 600x300
+run 300
+check "the place stays in the middle of a window of a new size" [list [format %.1f [.chart canvasx 300]] [format %.1f [.chart canvasy 150]]] {0.0 0.0}
+wm geometry . 800x444
+run 300
+
 # The two buttons.
 drawn::chart zoom 1
 set least [run 600]
@@ -52,6 +59,28 @@ check "the chart is never empty during the step" [expr {$least > 0}] 1
 drawn::chart zoom 1
 run 600
 check "one more step in ends at 15" [zoom] 15.0
+run 1500
+check "after the step the signs and the texts show" [list [.chart layer cget marks -visible] [.chart layer cget patterns -visible] [expr {[llength [.chart find withtag signs]] > 100}]] {1 1 1}
+# A sign is where its place is at the new zoom: a pin at the place of a sign is on it.
+set id [lindex [.chart find withtag signs] 0]
+lassign [.chart coords $id] sx sy
+set px [expr {$sx - [.chart canvasx 0]}]
+set py [expr {$sy - [.chart canvasy 0]}]
+set place [drawn::at $px $py]
+drawn::chart zoom 0.3
+run 300
+drawn::chart zoom -0.2
+run 300
+lassign [.chart coords $id] sx sy
+lassign [drawn::Point {*}$place] qx qy
+check "a sign stays on its place over two eased steps" [expr {[near [expr {$sx - [.chart canvasx 0]}] $qx 0.01] && [near [expr {$sy - [.chart canvasy 0]}] $qy 0.01]}] 1
+drawn::chart zoom 1
+after 60
+update
+check "during a step the signs and the texts are out of sight" [.chart layer cget marks -visible] 0
+run 600
+drawn::chart zoom -1
+run 1500
 drawn::chart zoom -1
 drawn::chart zoom -1
 run 600
