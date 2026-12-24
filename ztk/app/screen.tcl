@@ -77,6 +77,8 @@ proc screen::open {} {
     ztk::class .bar add card
     # The form that the bar has now
     variable form ""
+    hud::work .bar.work
+    set ::chart::seen 0
     frame .bar.numbers
     ztk::class .bar.numbers add clear
     hud::numbers .bar.numbers
@@ -469,6 +471,10 @@ proc screen::Bar {free rest insets} {
         incr column
     }
     hud::arrange $small
+    # The large bar has round corners.
+    set in [expr {$rest ? 0 : 20}]
+    place .bar.work -x $in -y 0 -relwidth 1 -width [expr {-2 * $in}] -height 3
+    raise .bar.work
     if {$rest} { Line {*}$insets; return }
     # On a narrow window the numbers and the buttons are in equal columns.
     grid columnconfigure $n {0 1 2} -minsize [expr {$wide ? 0 : 90}] -weight [expr {!$wide}] -uniform [expr {$wide ? "" : "number"}]

@@ -22,6 +22,9 @@ namespace eval ready {
     variable late 0
     # A person switched a set or removed one, and the chart does not know yet
     variable turned 0
+    # 1 while the panel is there. It is for the first chart only. With a chart
+    # open, the thin line at the bar shows the work, and "Charts" has the count.
+    variable first 0
 }
 
 proc ready::watch {command} {
@@ -84,9 +87,18 @@ proc ready::Read {} {
     set p [Now]
     set state [dict get $p state]
     if {$state in {reading working}} {
-        if {!$busy} { set had [::lookout::library charts]; set late 0 }
+        variable first
+        if {!$busy} {
+            set had [::lookout::library charts]
+            set late 0
+            set first [expr {$had eq "" && $::chart::loose eq ""}]
+            if {!$first} { ztk::announce "Getting charts ready" }
+        }
         set busy 1
-        Show $p
+        if {$first} { Show $p } else {
+            set total [dict get $p total]
+            hud::working ready [expr {$total < 2 ? 0 : double([dict get $p done]) / $total}]
+        }
         page::refresh
         return
     }
@@ -94,6 +106,7 @@ proc ready::Read {} {
         set busy 0
         if {[dict get $p path] eq $asked} { set asked "" }
         destroy .ready
+        hud::working ready ""
         {*}$::ready::changed
         # A stop keeps the charts that are ready.
         if {$from eq "noaa"} {

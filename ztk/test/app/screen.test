@@ -255,6 +255,17 @@ test window.rest-4 {at rest the compass stays, and "Back to boat" shows when the
     lappend out [core::calls {chart follow ?}]
 } -result {1 0 1 1 {} {{chart follow 1}}}
 
+test window.building-5 {charts that get ready show their share, also while the picture is built} -body {
+    set ::hud::workwaits {20 100}
+    screen_on phone building 1
+    core::tell Chart
+    hud::working ready .25
+    wait 60
+    set out [list [winfo ismapped .bar.work.done] [expr {round(100.0 * [winfo width .bar.work.done] / [winfo width .bar.work])}]]
+    hud::working ready ""
+    lappend out [winfo ismapped .bar.work.done] $::hud::worked
+} -cleanup { set ::hud::workwaits {1000 2000} } -result {1 25 0 1}
+
 # A light on its structure, a wreck, and the water, as the core has them.
 set light {title "Fl G 4s 4.5m 4M" subtitle "Light, flashing green" chip "Fl G 4s 4.5m 4M" class LIGHTS cell US5 empty {} notes {} rows {} source {} footnote {} raw {}}
 set beacon {title "Harbor Entrance Light 5" subtitle "Beacon Lateral, green stake" chip "Beacon Lateral" class BCNLAT cell US5 empty {} notes {} rows {} source {} footnote {} raw {}}
@@ -1035,9 +1046,8 @@ test library.prepare-1 {a cell gets ready with its progress, and opens} -body {
     set out [list [core::calls {library prepare *}] [core::calls {chart open *}]]
     set ::core::progress $::work
     core::tell Library
-    lappend out [.ready.name cget -text] [.ready.now cget -text]
-    drive::click Stop
-    lappend out [core::calls {library stop}]
+    # A chart is there already, so only the line at the bar shows the work.
+    lappend out [winfo exists .ready] [dict get $::hud::busywith ready]
     dict set ::core::progress state done
     set ::core::charts {/d/a.pmtiles /d/b.pmtiles}
     core::tell Library
@@ -1051,7 +1061,7 @@ test library.prepare-1 {a cell gets ready with its progress, and opens} -body {
     set ::core::view {-76.5 38.9 12 0}
     core::tell View Chart
     lappend out [lindex [core::calls {chart open *}] end] [lindex [core::calls {chart go *}] end]
-} -cleanup { set ::chart::loose {} } -result {{{library prepare /c/US5MD1MC.000}} {{chart open /c/one.pmtiles}} charts.zip {12 of 42, about 3 minutes left} {{library stop}} 0 {chart open {/d/a.pmtiles /d/b.pmtiles}} {chart open {/c/one.pmtiles /d/a.pmtiles /d/b.pmtiles}} {chart go -76.5 38.9 -zoom 12 -rotation 0}}
+} -cleanup { set ::chart::loose {} } -result {{{library prepare /c/US5MD1MC.000}} {{chart open /c/one.pmtiles}} 0 0.2857142857142857 0 {chart open {/d/a.pmtiles /d/b.pmtiles}} {chart open {/c/one.pmtiles /d/a.pmtiles /d/b.pmtiles}} {chart go -76.5 38.9 -zoom 12 -rotation 0}}
 
 test window.open-error-1 {a file that is no chart says why} -body {
     screen_on phone progress $::work
@@ -1987,18 +1997,39 @@ test library.list-4 {the same file from two folders says which folder, and a lon
     lappend out [charts::Name /c/USA-Atlantic-CMap-Z8-16.mbtiles]
 } -result {{{NOAA, US5MD1MC.000, in Downloads} {NOAA, US5MD1MC.000, in Charts}} {{NOAA, US5MD1MC.000, in new} {NOAA, US5MD1MC.000, in old} {NOAA, US4MD1MC.000}} {{NOAA, US5MD1MC.000, in /} {NOAA, US5MD1MC.000, in ENC}} USA-Atlantic-…16.mbtiles}
 
-test window.building-3 {a chart that builds for a moment says nothing, and a longer one does} -body {
-    screen_on phone building 1
-    core::tell Chart
-    set out [winfo exists .note]
-    after 500 {set ::later 1}; vwait ::later
-    lappend out [drive::sees "Building chart…"]
-    core::tell Chart
-    lappend out [drive::sees "Building chart…"]
-    set ::core::building 0
-    core::tell Chart
-    lappend out [winfo exists .note]
-} -result {0 1 1 0}
+# How often the line at the bar showed and went, in SCRIPT
+proc blinks {script} {
+    set ::turns {}
+    trace add execution hud::Work leave {lappend ::turns $::hud::worked ;#}
+    try { uplevel 1 $script } finally { trace remove execution hud::Work leave {lappend ::turns $::hud::worked ;#} }
+    return $::turns
+}
+test window.building-3 {a chart that builds for a moment shows nothing, a longer one a line, and no message comes} -body {
+    screen_on phone
+    set ::hud::workwaits {100 200}
+    set places { list [box .bar] [box .scale] [box .compass] }
+    set was [eval $places]
+    set out [blinks { foreach on {1 0 1 0 1 0} { set ::core::building $on; core::tell Chart; wait 40 }; wait 300 }]
+    lappend out [blinks { foreach on {1 1 0 1 1 0 1 1 0} { set ::core::building $on; core::tell Chart; wait 80 }; wait 300 }]
+    lappend out [winfo exists .note] [expr {[eval $places] eq $was}]
+} -cleanup { set ::hud::workwaits {1000 2000} } -result {{1 0} 0 1}
+test window.building-4 {the line shows and goes one time while 50 charts are made ready, and no panel comes} -body {
+    screen_on phone sets {{id a name Bay kind folder path /d/Bay on 1 read 1 charts 1 bytes 1 pictures 0 waiting 0 failed 0}} charts {/a.pmtiles}
+    set ::hud::workwaits {15 200}
+    set panel 0
+    set turns [blinks {
+        for {set n 0} {$n < 50} {incr n} {
+            foreach {state ms} {working 20 done 5} {
+                set ::core::progress [list state $state path /d/$n.zip done [expr {$n % 5}] total 5 chart {} reason {}]
+                core::tell Library
+                wait $ms
+                if {[winfo exists .ready]} { incr panel }
+            }
+        }
+        wait 400
+    }]
+    list $turns $panel
+} -cleanup { set ::hud::workwaits {1000 2000} } -result {{1 0} 0}
 
 test window.loader-1 {the start says each step, and the symbols only when they are made} -body {
     set set {{id a name Bay kind folder path /d/Bay on 1 read 0 charts 1 bytes 1 pictures 0 waiting 0 failed 0}}
