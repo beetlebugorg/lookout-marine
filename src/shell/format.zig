@@ -117,28 +117,23 @@ pub fn zoomDeltaForScale(current: f64, wanted: f64) f64 {
 /// A position the mariner typed.
 pub const Position = struct { lat: f64, lon: f64 };
 
-/// Tolerant lat/lon parser: decimal pairs ("38.98, -76.48") and degrees with
-/// hemispheres ("38°58.8'N 076°29.0'W", "38 58 30 N, 76 29 W").
+/// Reads a latitude and a longitude: a decimal pair ("38.98, -76.48"), or
+/// degrees with hemispheres ("38°58.8'N 076°29.0'W", "38-58.5N 76-29W",
+/// "N38 58 30, W76 29"). The letters may be words, and either half may lead.
+///
+/// It reads the whole text or none of it. A part that it skipped would make a
+/// place out of the rest, and a wrong place is worse than no answer.
 pub fn parsePosition(raw: []const u8) ?Position {
-    const s = std.mem.trim(u8, raw, &std.ascii.whitespace);
-    if (s.len == 0) return null;
-    for (s) |c| {
-        switch (std.ascii.toUpper(c)) {
-            'N', 'S', 'E', 'W' => return parseHemispheres(s),
-            else => {},
-        }
-    }
-    return parseDecimalPair(s);
-}
-
-/// Latitude first, comma- or space-separated, and in range.
-fn parseDecimalPair(s: []const u8) ?Position {
-    var fields = std.mem.tokenizeAny(u8, s, ", ");
-    const first = fields.next() orelse return null;
-    const second = fields.next() orelse return null;
-    const lat = std.fmt.parseFloat(f64, first) catch return null;
-    const lon = std.fmt.parseFloat(f64, second) catch return null;
-    return inRange(lat, lon);
+    var i: usize = 0;
+    const first = parseHalf(raw, &i) orelse return null;
+    if (i < raw.len and std.mem.findScalar(u8, ",;/", raw[i]) != null) i += 1;
+    const second = parseHalf(raw, &i) orelse return null;
+    if (i != raw.len) return null;
+    // Latitude first in a pair with no letters
+    if (first.axis == .none and second.axis == .none) return inRange(first.value, second.value);
+    if (first.axis == .lat and second.axis == .lon) return inRange(first.value, second.value);
+    if (first.axis == .lon and second.axis == .lat) return inRange(second.value, first.value);
+    return null;
 }
 
 /// A parsed pair as a position, or null when it is not one.
@@ -150,7 +145,8 @@ fn parseDecimalPair(s: []const u8) ?Position {
 /// It is wrapped rather than refused.
 fn inRange(lat: f64, lon: f64) ?Position {
     if (!(lat >= -90 and lat <= 90)) return null;
-    if (!std.math.isFinite(lon)) return null;
+    // Past one full turn it is a slip of the finger.
+    if (!(@abs(lon) <= 360)) return null;
     return .{ .lat = lat, .lon = wrapLon(lon) };
 }
 
@@ -162,68 +158,78 @@ fn wrapLon(lon: f64) f64 {
     return if (shifted <= 0) shifted + 180 else shifted - 180;
 }
 
-// The marks that end each part of a hemisphere position. Whitespace also ends
-// a part, so "38 58 30 N" parses.
-const degree_marks = [_][]const u8{"°"};
-const minute_marks = [_][]const u8{ "'", "′" };
-const second_marks = [_][]const u8{ "\"", "″" };
+const Half = struct { value: f64, axis: enum { none, lat, lon } };
 
-/// Every "deg [min [sec]] hemisphere" in the text. Either half may lead, since
-/// a mariner writes what is in front of them, and both halves must be there.
-fn parseHemispheres(s: []const u8) ?Position {
-    var lat: ?f64 = null;
-    var lon: ?f64 = null;
-    var i: usize = 0;
-    while (i < s.len) {
-        const m = matchPart(s, i) orelse {
+/// The marks after the degrees, the minutes and the seconds
+const part_marks = [3][]const []const u8{ &.{ "°", "º" }, &.{ "'", "′", "’" }, &.{ "\"", "″", "”" } };
+
+/// "deg [min [sec]]" with a hemisphere before or after it, or one signed number.
+/// `at` ends past the spaces behind it.
+fn parseHalf(s: []const u8, at: *usize) ?Half {
+    var i = skipSpace(s, at.*);
+    var letter = hemisphere(s, &i);
+    const leads = letter != 0;
+    const negative = skipAny(s, &i, &.{ "-", "\u{2212}" });
+    const signed = negative or skipAny(s, &i, &.{"+"});
+
+    var value: f64 = 0;
+    var parts: usize = 0;
+    for (part_marks, [_]f64{ 1, 60, 3600 }) |marks, unit| {
+        const n = number(s, i) orelse break;
+        if (parts > 0 and n.value >= 60) return null;
+        value += n.value / unit;
+        parts += 1;
+        const fraction = std.mem.findScalar(u8, s[i..n.end], '.') != null;
+        i = skipSpace(s, n.end);
+        if (skipAny(s, &i, marks)) {
+            i = skipSpace(s, i);
+        } else if (!fraction and i + 1 < s.len and i == n.end and s[i] == '-' and std.ascii.isDigit(s[i + 1])) {
+            // "38-58.5N" is a common way to write it.
             i += 1;
-            continue;
-        };
-        var value = m.deg + m.min / 60 + m.sec / 3600;
-        if (m.hemi == 'S' or m.hemi == 'W') value = -value;
-        if (m.hemi == 'N' or m.hemi == 'S') lat = value else lon = value;
-        i = m.end;
+        }
+        // Only the last part has a fraction.
+        if (fraction) break;
     }
-    const la = lat orelse return null;
-    const lo = lon orelse return null;
-    return inRange(la, lo);
+    if (!leads) letter = hemisphere(s, &i);
+    at.* = i;
+    if (parts == 0) return null;
+    if (letter == 0) {
+        // "38 58" with no letter is a half or a pair.
+        if (parts > 1) return null;
+        return .{ .value = if (negative) -value else value, .axis = .none };
+    }
+    if (signed) return null;
+    return .{
+        .value = if (letter == 's' or letter == 'w') -value else value,
+        .axis = if (letter == 'n' or letter == 's') .lat else .lon,
+    };
 }
 
-const Part = struct { deg: f64, min: f64, sec: f64, hemi: u8, end: usize };
-
-/// One part, anchored at `start`. The minutes and the seconds are each optional
-/// and each are tried present before absent, so "1 2 3 4 N" reads 3 and 4.
-fn matchPart(s: []const u8, start: usize) ?Part {
-    const deg = number(s, start) orelse return null;
-    var deg_ends: [2]usize = undefined;
-    for (separators(s, deg.end, &degree_marks, &deg_ends)) |after_deg| {
-        var min_opts: [3]OptionalPart = undefined;
-        for (optionalPart(s, after_deg, &minute_marks, &min_opts)) |min| {
-            var sec_opts: [3]OptionalPart = undefined;
-            for (optionalPart(s, min.end, &second_marks, &sec_opts)) |sec| {
-                if (sec.end >= s.len) continue;
-                const hemi = std.ascii.toUpper(s[sec.end]);
-                switch (hemi) {
-                    'N', 'S', 'E', 'W' => return .{
-                        .deg = deg.value,
-                        .min = min.value,
-                        .sec = sec.value,
-                        .hemi = hemi,
-                        .end = sec.end + 1,
-                    },
-                    else => {},
-                }
-            }
-        }
+/// The first letter of a hemisphere, alone or as a word, or 0.
+fn hemisphere(s: []const u8, at: *usize) u8 {
+    var end = at.*;
+    while (end < s.len and std.ascii.isAlphabetic(s[end])) end += 1;
+    const word = s[at.*..end];
+    for ([_][]const u8{ "north", "south", "east", "west" }) |name| {
+        if (!std.ascii.eqlIgnoreCase(word, name) and !std.ascii.eqlIgnoreCase(word, name[0..1])) continue;
+        at.* = skipSpace(s, end);
+        return name[0];
     }
-    return null;
+    return 0;
+}
+
+fn skipAny(s: []const u8, at: *usize, marks: []const []const u8) bool {
+    for (marks) |mark| {
+        if (!std.mem.startsWith(u8, s[at.*..], mark)) continue;
+        at.* += mark.len;
+        return true;
+    }
+    return false;
 }
 
 const Number = struct { value: f64, end: usize };
 
-/// Digits, with an optional fractional part. Longest wins. A shorter match
-/// leaves a digit or a dot at the separator position, and neither is a
-/// separator mark, whitespace or a hemisphere letter.
+/// Digits, with an optional fractional part
 fn number(s: []const u8, start: usize) ?Number {
     var i = start;
     while (i < s.len and std.ascii.isDigit(s[i])) i += 1;
@@ -236,44 +242,6 @@ fn number(s: []const u8, start: usize) ?Number {
     return .{ .value = value, .end = i };
 }
 
-/// The end positions a separator may have. A separator is a run of whitespace
-/// with at most one of `marks` inside it. Longest first, so "38° 58" ends past
-/// the space and "38 58" ends on the 5.
-fn separators(s: []const u8, i: usize, marks: []const []const u8, out: *[2]usize) []const usize {
-    const j = skipSpace(s, i);
-    var n: usize = 0;
-    for (marks) |mark| {
-        if (std.mem.startsWith(u8, s[j..], mark)) {
-            out[n] = skipSpace(s, j + mark.len);
-            n += 1;
-            break;
-        }
-    }
-    if (j > i) {
-        out[n] = j;
-        n += 1;
-    }
-    return out[0..n];
-}
-
-const OptionalPart = struct { value: f64, end: usize };
-
-/// A number and its separator, present then absent. When absent the value is 0
-/// and the position does not advance.
-fn optionalPart(s: []const u8, i: usize, marks: []const []const u8, out: *[3]OptionalPart) []const OptionalPart {
-    var n: usize = 0;
-    if (number(s, i)) |num| {
-        var ends: [2]usize = undefined;
-        for (separators(s, num.end, marks, &ends)) |end| {
-            out[n] = .{ .value = num.value, .end = end };
-            n += 1;
-        }
-    }
-    out[n] = .{ .value = 0, .end = i };
-    n += 1;
-    return out[0..n];
-}
-
 fn skipSpace(s: []const u8, i: usize) usize {
     var j = i;
     while (j < s.len and std.ascii.isWhitespace(s[j])) j += 1;
@@ -284,13 +252,22 @@ fn skipSpace(s: []const u8, i: usize) usize {
 /// "1:2.5M".
 pub fn parseScale(raw: []const u8) ?f64 {
     var s = std.mem.trim(u8, raw, " \t");
-    // In "1:25k", the text before the colon is the 1.
-    if (std.mem.lastIndexOfScalar(u8, s, ':')) |colon| s = s[colon + 1 ..];
+    if (std.mem.findScalar(u8, s, ':')) |colon| {
+        if (!std.mem.eql(u8, std.mem.trim(u8, s[0..colon], " \t"), "1")) return null;
+        s = std.mem.trim(u8, s[colon + 1 ..], " \t");
+    }
 
     var lowered: [64]u8 = undefined;
     var n: usize = 0;
-    for (s) |c| {
-        if (c == ',' or std.ascii.isWhitespace(c)) continue;
+    for (s, 0..) |c, i| {
+        if (c == ',' or std.ascii.isWhitespace(c)) {
+            // Three digits follow, so "1,25k" and "1 25000" are no scale.
+            const rest = s[i + 1 ..];
+            var digits: usize = 0;
+            while (digits < rest.len and std.ascii.isDigit(rest[digits])) digits += 1;
+            if (digits != 3 and !(c != ',' and digits == 0)) return null;
+            continue;
+        }
         if (n == lowered.len) return null;
         lowered[n] = std.ascii.toLower(c);
         n += 1;
@@ -661,6 +638,45 @@ test "what is not a position" {
     try t.expect(parsePosition("Annapolis") == null);
 }
 
+test "each usual way to write a position" {
+    const lat = 38 + 58.5 / 60.0;
+    const lon = -(76 + 27.0 / 60.0);
+    for ([_][]const u8{
+        "38 58.5 N 76 27 W",  "38 58.5N76 27W",           "38-58.5N 76-27W",
+        "38-58.5 N, 76-27 W", "N38 58.5, W76 27",         "N 38 58.5 W 76 27",
+        "38.975N 76.45W",     "38 58 30 n / 76 27 w",
+        "38º58.5’N 76º27’W",
+        "38°58'30\"N 76°27'W",
+        "+38.975 -76.45",     "38.975,\u{2212}76.45",
+        "38.975° -76.45°",
+        "38.975-76.45",       "38 58.5 north 76 27 west",
+    }) |raw| {
+        errdefer std.debug.print("{s}\n", .{raw});
+        try expectPosition(raw, lat, lon);
+    }
+}
+
+test "a position that is not clear is no position" {
+    for ([_][]const u8{
+        // With no letters, minutes and the other half look the same.
+        "38 58.3 76 27.7",       "38 58.3, -76 27.7",        "38 58",
+        // A comma in place of the dot
+        "38,58.3 N 76,27.7 W",   "38 58,3 N 76 27,7 W",      "38,9717 -76,4617",
+        // A sign and a letter
+        "-38 58.3 N 76 27.7 W",  "38.97, 76.46 W",
+        // No such minutes, and no such longitude
+                  "38 75 N 76 27.7 W",
+        "38 58 60 N 76 27 W",    "38 58.3 N 476 27.7 W",
+        // More than a position
+            "38.97, -76.46 abc",
+        "38 58.3 N 76 27.7 W 5", "38 58.3 S 76 27.7 W 10 N", "38:58.3 N 76:27.7 W",
+        "38.5 58.3 N 76 27.7 W", "38 58.3 N 76 27 .7 W",     "38 N 39 N",
+    }) |raw| {
+        errdefer std.debug.print("{s}\n", .{raw});
+        try t.expect(parsePosition(raw) == null);
+    }
+}
+
 test "a plain scale" {
     try t.expectEqual(@as(?f64, 25_000), parseScale("25000"));
 }
@@ -693,6 +709,10 @@ test "the scale sanity range" {
 }
 
 test "what is not a scale" {
+    for ([_][]const u8{ "1,25k", "1 25000", "1:25,00", "25.000", "2:25000", "1:1:500" }) |raw| {
+        errdefer std.debug.print("{s}\n", .{raw});
+        try t.expect(parseScale(raw) == null);
+    }
     try t.expect(parseScale("") == null);
     try t.expect(parseScale("harbour") == null);
     try t.expect(parseScale("1:") == null);
