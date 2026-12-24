@@ -4,7 +4,13 @@
 <dict>
 	<!-- The plugins connect to the server of the boat, and iOS asks the person first. -->
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Lookout Marine gets the position, the speed, and the depth from the Signal K server or the NMEA gateway of your boat.</string>
+	<string>Lookout Marine gets the position, the speed, and the depth from the Signal K server or the NMEA gateway of your boat, and looks for them on its network.</string>
+	<!-- The same list as in src/nearby.zig. -->
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_signalk-ws._tcp</string>
+		<string>_nmea-0183._tcp</string>
+	</array>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
 </dict>

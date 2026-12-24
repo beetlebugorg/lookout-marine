@@ -197,6 +197,7 @@ proc plugin::Items {p s} {
         set on [expr {![dict exists $item $switch] || [dict get $item $switch]}]
         page::on [Called $item] [State $p $item $on] $on [list plugin::Switch $id $key [dict get $item id]] $edit
     }
+    nearby::Rows $id $s
     if {$value eq ""} {
         foreach {owner list text item} $first {
             if {$owner eq $id && $list eq $key} { page::buttons [list [list $text [list plugin::Save $id $key "" $item]]] }
