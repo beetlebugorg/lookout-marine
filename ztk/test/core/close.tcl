@@ -24,7 +24,10 @@ proc right {} {
         if {[dict get $p id] eq $::ship} { foreach r [dict get $p rights] { if {[dict get $r id] eq "overlay.draw"} { return [dict get $r on] } } }
     }
 }
+# A build with -Dplugins=false has none, so there is nothing to change or to look at.
+set none [expr {[ask lookout::plugin list] eq ""}]
 if {$start eq "last"} {
+    if {$none} { puts "SKIP the plugin: this build has none"; exit 0 }
     set right [right]
     set line [dict get [ask lookout::plugin config $ship] vector_min]
     ask lookout::plugin grant $ship overlay.draw 1
@@ -35,6 +38,7 @@ if {$start eq "last"} {
 set now [list [lookout::mariner get safety-contour] [lookout::mariner get safety-depth]]
 if {$now ne "7.0 8.0"} { puts "FAIL the next start has $now"; exit 1 }
 puts "ok the next start has the safety depth"
+if {$none} { exit 0 }
 #: test plugin.grants-2 {A right that a person takes away from a plugin just before the app closes is gone at the next start}
 ask lookout::plugin grant $ship overlay.draw 1
 if {[right] ne "1"} { puts "FAIL the plugin has no right at first"; exit 1 }
