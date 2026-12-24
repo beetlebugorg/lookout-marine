@@ -23,7 +23,7 @@ namespace eval table {
     # The words of a sailor for the short ones of a plugin: the button that
     # sorts, and the text with the value
     variable words {
-        Vessel {Name "%s"} Range {Distance "%s away"} Bearing {Bearing "at %s"} SOG {Speed "%s"}
+        Ship {Name "%s"} Vessel {Name "%s"} Range {Distance "%s away"} Bearing {Bearing "at %s"} SOG {Speed "%s"}
         CPA {Passes "passes at %s"} TCPA {Time "in %s"}
     }
 }
@@ -36,9 +36,9 @@ proc table::Find {plugin key} {
     variable all
     foreach t $all { if {$plugin in [list "" [dict get $t plugin]] && $key in [list "" [dict get $t key]]} { return $t } }
 }
-# The core says "AIS Targets", and a person sees vessels.
-proc table::Name {t} { expr {[dict get $t title] eq "AIS Targets" ? "Vessels around you" : [dict get $t title]} }
-proc table::Title {plugin key} { set t [Find $plugin $key]; expr {$t eq "" ? "Vessels around you" : [Name $t]} }
+# The core says "AIS Targets", and a person sees ships.
+proc table::Name {t} { expr {[dict get $t title] eq "AIS Targets" ? "Ships around you" : [dict get $t title]} }
+proc table::Title {plugin key} { set t [Find $plugin $key]; expr {$t eq "" ? "Ships around you" : [Name $t]} }
 
 # ---- What the core says
 
@@ -110,12 +110,12 @@ proc table::Page {plugin key} {
     if {$next eq ""} { set next [after idle table::Ask] }
     set t [Find $plugin $key]
     if {$t eq "" || !$known} {
-        if {$known} { page::say "Nothing here can show vessels. Is the plugin \"AIS targets\" on?" }
+        if {$known} { page::say "Nothing here can show ships. Is the plugin \"Ships (AIS)\" on?" }
         return
     }
     set columns [dict get $t columns]
     if {$rows eq ""} {
-        page::say "Nothing to show yet. The vessels come from the AIS of your boat, see \"Boat data\"."
+        page::say "Nothing to show yet. The ships come from the AIS of your boat, see \"Boat data\"."
         page::to "Boat data" "" [plugin::Linked] {page::go "Boat data"}
         return
     }

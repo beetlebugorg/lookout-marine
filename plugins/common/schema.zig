@@ -494,7 +494,7 @@ const Alarm = struct {
 
     cpa_limit: Num = .{
         .label = "Closest approach (CPA)",
-        .desc = "Alarm when a vessel will pass closer than this.",
+        .desc = "Alarm when a ship will pass closer than this.",
         .unit = "m",
         .min = 93,
         .max = 9260,
@@ -502,7 +502,7 @@ const Alarm = struct {
     },
     cpa_alarm: Flag = .{
         .label = "Collision alarm",
-        .desc = "Sound the alarm and color the vessel red. Off silences both.",
+        .desc = "Sound the alarm and color the ship red. Off silences both.",
         .default = true,
     },
 };
@@ -551,8 +551,8 @@ test "the generated schema is the manifest the ais plugin ships" {
     // The ais plugin's first group, written out by hand in its manifest.
     const want =
         \\{"groups":[{"label":"Collision alarm","tab":"alarms","fields":[
-        \\{"key":"cpa_limit","label":"Closest approach (CPA)","desc":"Alarm when a vessel will pass closer than this.","kind":"number","unit":"m","min":93,"max":9260,"default":926},
-        \\{"key":"cpa_alarm","label":"Collision alarm","desc":"Sound the alarm and color the vessel red. Off silences both.","kind":"toggle","default":true}]}]}
+        \\{"key":"cpa_limit","label":"Closest approach (CPA)","desc":"Alarm when a ship will pass closer than this.","kind":"number","unit":"m","min":93,"max":9260,"default":926},
+        \\{"key":"cpa_alarm","label":"Collision alarm","desc":"Sound the alarm and color the ship red. Off silences both.","kind":"toggle","default":true}]}]}
     ;
     var arena = std.heap.ArenaAllocator.init(t.allocator);
     defer arena.deinit();

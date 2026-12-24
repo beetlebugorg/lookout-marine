@@ -1752,12 +1752,22 @@ test boat.discovery-5 {a system with no search shows the page as before, and an 
     page::open "Boat data"
     update
     lan::says browse _nmea-0183._tcp {error {the Avahi daemon is not running}}
-    lappend out [drive::sees "The app cannot search the network here: the Avahi daemon is not running."] [drive::sees "Add connection"]
-} -result {1 1 1}
+    lappend out [drive::sees "This computer finds no instruments by itself. Add each one with its address."] [drive::sees "Add connection"]
+    lan::says browse _signalk-ws._tcp {error {the Avahi daemon is not running}}
+    page::refresh
+    set times 0
+    set all .page
+    while {$all ne ""} {
+        set all [lassign $all w]
+        if {[winfo class $w] in {Label Message} && [string match "This computer finds no*" [$w cget -text]]} { incr times }
+        lappend all {*}[winfo children $w]
+    }
+    lappend out $times
+} -result {1 1 1 1}
 
 test settings.plugin-rows-1 {the pages show what each plugin has for them, with no plugin by name} -body {
     set out {}
-    foreach {page name} {Vessels "Course vector" Alarms "Collision alarm" Display "Upwind angle"} {
+    foreach {page name} {Ships "Course vector" Alarms "Collision alarm" Display "Upwind angle"} {
         screen_on computer
         page::open Settings
         drive::click $page
@@ -1783,7 +1793,7 @@ test plugin.list-1 {a plugin that stopped says why} -body {
     screen_on computer plugins [list {*}$stopped {id org.example.tides name Tides version 2.1 origin installed live 1 state running detail {} items {} rights {} settings {}}]
     page::open Plugins
     set word {name { dict get [ztk::accessible [drive::find $name -role button]] -description }}
-    list [apply $word "AIS targets"] [apply $word Laylines] [drive::sees "Part of the app. It used too much time."] [drive::sees "Version 2.1. You installed it."]
+    list [apply $word "Ships (AIS)"] [apply $word Laylines] [drive::sees "Part of the app. It used too much time."] [drive::sees "Version 2.1. You installed it."]
 } -result {On Stopped 1 1}
 
 test boat.connections-6 {the state of a connection is in the words of a sailor} -body {
@@ -1797,7 +1807,7 @@ set ::tides {id org.example.tides name "Tides" version 1.0 rights {"Draw on the 
 test plugin.grants-1 {a right goes off, and the page says so} -body {
     screen_on phone
     page::open Plugins
-    drive::click "AIS targets" -role button
+    drive::click "Ships (AIS)" -role button
     drive::click "Read AIS traffic." -role "check box"
     set out [list [core::calls {plugin grant *}]]
     update
