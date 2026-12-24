@@ -285,8 +285,8 @@ The text has the patent grant of Google too.
 The toolkit of the app: its windows, its controls, and its input.
 
 - License: BSD 2-Clause
-- Version: 1.0.0-beta.28
-- Commit: `7e514e9478c5f939eb37e4ffec39bb6f43605f40`
+- Version: 1.0.0-beta.29
+- Commit: `910987a21b16229f5197c4645396e7e3a5ed2673`
 - Copyright: © 2026 Jeremy Collins
 - Pinned in: `ztk/build.zig.zon`
 - Upstream: <https://github.com/beetlebugorg/ztk>
@@ -297,8 +297,8 @@ The toolkit of the app: its windows, its controls, and its input.
 The language of the screens.
 
 - License: BSD 2-Clause
-- Version: 1.0.0-beta.28
-- Commit: `cbc5c0a548abe405bd6a27c576730cd9452babb5`
+- Version: 1.0.0-beta.29
+- Commit: `754d77044696fb10e352595dd2c37c0317b42a4f`
 - Copyright: © 2026 Jeremy Collins
 - Pinned in: `ztk's build.zig.zon`
 - Upstream: <https://github.com/beetlebugorg/ztcl>
@@ -309,7 +309,7 @@ The language of the screens.
 The tables of the text encodings in ztcl.
 
 - License: Tcl/Tk License
-- Version: as in ztcl 1.0.0-beta.28
+- Version: as in ztcl 1.0.0-beta.29
 - Copyright: © Regents of the University of California, Sun Microsystems, Inc., Scriptics Corporation, ActiveState Corporation and others
 - Pinned in: `ztcl's src/encdata.zig`
 - Upstream: <https://www.tcl-lang.org>
@@ -331,7 +331,7 @@ The base of ztk, ztcl, tile57, and the app.
 The math functions of ztcl and of the Zig standard library.
 
 - License: MIT
-- Version: as in ztcl 1.0.0-beta.28
+- Version: as in ztcl 1.0.0-beta.29
 - Copyright: © 2005-2020 Rich Felker and others
 - Pinned in: `ztcl's src/libm/NOTICE`
 - Upstream: <https://musl.libc.org>
@@ -388,7 +388,7 @@ The Unicode tables of libghostty-vt.
 The case, the classes, and the forms of letters, and the pinyin of the keyboard of ztk.
 
 - License: Unicode License V3
-- Version: as in ztcl 1.0.0-beta.28
+- Version: as in ztcl 1.0.0-beta.29
 - Copyright: © 1991-2026 Unicode, Inc.
 - Pinned in: `ztcl's src/ucd_case.zig`
 - Upstream: <https://www.unicode.org>
@@ -399,7 +399,7 @@ The case, the classes, and the forms of letters, and the pinyin of the keyboard 
 The widths of the standard fonts of a PDF.
 
 - License: Adobe terms, and BSD 3-Clause
-- Version: as in ztcl 1.0.0-beta.28
+- Version: as in ztcl 1.0.0-beta.29
 - Copyright: © 1985-1997, 2002-2019 Adobe
 - Pinned in: `ztcl's src/pdf/fontdata.zig`
 - Upstream: <https://github.com/adobe-type-tools/agl-aglfn>
@@ -410,7 +410,7 @@ The widths of the standard fonts of a PDF.
 The interface to a web view, which the app does not show. The framework itself is not in the app.
 
 - License: BSD 3-Clause
-- Version: as in ztk 1.0.0-beta.28
+- Version: as in ztk 1.0.0-beta.29
 - Copyright: © 2008-2020 Marshall A. Greenblatt, 2006-2009 Google Inc.
 - Pinned in: `ztk's src/webview/`
 - Upstream: <https://github.com/chromiumembedded/cef>
@@ -535,7 +535,7 @@ The fonts of the older themes of ztk.
 The font of the theme Pixel of ztk.
 
 - License: SIL Open Font License 1.1
-- Version: as in ztk 1.0.0-beta.28
+- Version: as in ztk 1.0.0-beta.29
 - Copyright: © 2012 The Press Start 2P Project Authors
 - Pinned in: `ztk's assets/fonts/`
 - Upstream: <https://github.com/google/fonts/tree/main/ofl/pressstart2p>

@@ -1,6 +1,6 @@
 # The tests of the interface
 
-A test starts the window of the app with no screen and uses it as a person does. It needs only the program `ztk` (1.0.0-beta.28 or newer): no GPU, no chart, and no display.
+A test starts the window of the app with no screen and uses it as a person does. It needs only the program `ztk` (1.0.0-beta.29 or newer): no GPU, no chart, and no display.
 
 ```sh
 cd ztk && ztk test                                           # the screens of the app
