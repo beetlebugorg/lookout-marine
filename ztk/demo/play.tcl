@@ -26,6 +26,8 @@ namespace eval demo {
     variable line 0
     # 1 while an event comes from the demo
     variable own 0
+    # 1 while no finger is under way, so the screen can come to rest
+    variable still 0
     # The fingers on the glass: ID to {X Y}
     variable down {}
     variable next ""
@@ -495,7 +497,18 @@ proc demo::do-try {name} {
     if {$w ne ""} { Press {*}[Middle $w] }
 }
 
-proc demo::do-wait {seconds} { Wait [expr {$seconds * 1000}] }
+proc demo::do-wait {seconds} {
+    variable still 1
+    Wait [expr {$seconds * 1000}]
+    set still 0
+}
+
+# While the screen is at rest (app/rest.tcl) only the boat sails. 1 when it was.
+proc demo::Rested {} {
+    if {[info commands ::rest::state] eq "" || [rest::state] ne "rest"} { return 0 }
+    while {[rest::state] eq "rest"} { do-wait .5 }
+    return 1
+}
 
 # ---- The boat, as NMEA 0183 on this device, where the app looks by itself
 
@@ -686,7 +699,10 @@ proc demo::play {} {
     variable mine [::lookout::mariner get]
     while 1 {
         set fault ""
+        set rested 0
         foreach step $steps {
+            # What was open before the rest is closed, so it begins again.
+            if {[set rested [Rested]]} break
             variable line
             set args [lassign $step line only word]
             if {$only ne "" && ![Is $only]} continue
@@ -702,7 +718,7 @@ proc demo::play {} {
             Cover 1 [expr {$again ? "The demo stopped, and begins again" : "The demo stopped"}]
             Wait 4000
         }
-        if {!$again} break
+        if {!$again && !$rested} break
         Back
         if {$fault ne ""} { Cover 0 }
         incr round

@@ -14,6 +14,9 @@
 # all that it must: the boat is on it, no alarm waits, and no work is under way. An
 # alarm, a lost position, and a lost source of boat data bring all back at once.
 #
+# A demo (demo/play.tcl) comes to rest by the clock alone: nobody sails there. The
+# chart then follows its boat, and the demo keeps its finger still.
+#
 # The touch that ends the rest is no tap. For a second after an alarm no touch does
 # anything: the finger was on its way before the alarm came.
 
@@ -58,6 +61,9 @@ proc rest::watch {ms} {
     app::on .chart <<LookoutBoat>> rest::Boat
     set timer [after $every rest::Step]
 }
+
+# "" with no demo, else 1 while its finger is still
+proc rest::Demo {} { if {[info exists ::demo::playing] && $::demo::playing} { return $::demo::still } }
 
 proc rest::Touch {} {
     # The finger of the demo (demo/play.tcl) is no person.
@@ -119,6 +125,7 @@ proc rest::Quiet {} {
     variable pages
     variable last
     set quiet [expr {[Now] - $last}]
+    if {[Demo] ne ""} { return [expr {$quiet >= $after && [Demo]}] }
     expr {$quiet >= $after && ($quiet >= $pages || !([page::shown] || [pick::shown] || [winfo exists .goto]))}
 }
 
@@ -126,7 +133,7 @@ proc rest::Quiet {} {
 # the boat is on it.
 proc rest::Whole {} {
     if {$::hud::busywith ne "" || [lindex [::lookout::chart state] 0] ne "open"} { return 0 }
-    if {[dict get [::lookout::boat position] state] ne "live"} { return 1 }
+    if {[dict get [::lookout::boat position] state] ne "live" || [Demo] ne ""} { return 1 }
     expr {[Pin] ne ""}
 }
 
@@ -169,6 +176,7 @@ proc rest::Rest {} {
     # It lies on the card and has the first touch there.
     frame .rest
     ztk::class .rest add clear
+    if {[Demo] ne ""} { ::lookout::chart follow 1 }
     ztk::accessible .rest -name "Show the buttons" -role button
     ::lookout::plugin list -command rest::Sources
     screen::layout
@@ -259,7 +267,7 @@ proc rest::Place {} {
     if {[dict get [::lookout::boat position] state] eq "live"} {
         variable where
         set boat $where
-        if {$boat eq ""} { after idle rest::Off; return }
+        if {$boat eq "" && [Demo] eq ""} { after idle rest::Off; return }
     }
     set way [Clear $steps $boat $wide $high $x0 $y0 $x1 $y1]
     if {$way eq ""} { after idle rest::Off; return }
