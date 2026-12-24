@@ -82,7 +82,8 @@ proc hud::Numbers {} {
             }
             if {$state eq "live" || $seconds < $gone} {
                 set n [expr {[dict get $v value] * $factor}]
-                set text [expr {$format eq "course" ? "[format %03d [expr {round($n) % 360}]]°" : [format $format $n]}]
+                # From 100 up a decimal says nothing, and takes the room of the unit.
+                set text [expr {$format eq "course" ? "[format %03d [expr {round($n) % 360}]]°" : [format [expr {$n >= 99.95 ? "%.0f" : $format}] $n]}]
             }
         }
         Number $numbers.$id $name $text $unit $age

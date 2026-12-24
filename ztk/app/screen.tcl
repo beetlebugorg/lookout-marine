@@ -554,7 +554,7 @@ proc screen::Bar {free width} {
     set beside [expr {!$compact && $free >= 1060}]
     set small [expr {$compact ? [hud::small] : ""}]
     # A drag of the chart with an open report lays out the screen at each step.
-    set is [list $compact $tight $beside $more $small [expr {"slim" in [ztk::class .]}] [expr {$compact ? $width : ""}]]
+    set is [list $compact $tight $beside $more $small [expr {"slim" in [ztk::class .]}] [expr {$compact ? $width : ""}] [expr {[winfo height .] < 480}]]
     if {$is eq $form} return
     set form $is
     set n .bar.numbers
@@ -609,24 +609,34 @@ proc screen::Bar {free width} {
 proc screen::Line {width} {
     set n .bar.numbers
     set link [expr {[hud::small] eq "link"}]
-    set one [expr {$width >= 620}]
+    set h [winfo height .]
+    # One line for the position, the three numbers, and the button. A phone on its
+    # side has no height for two, so there the distance is below the position.
+    set stack [expr {$width < 695}]
+    set one [expr {$width >= ($h < 480 ? 620 : 695)}]
+    set first [expr {$stack ? 281 : 356}]
+    hud::fixform [expr {$one && $stack ? "stack" : "line"}]
     # The position has the full width above the numbers. It has its place there and
     # no cell, so a longer one moves no number.
     grid rowconfigure $n 0 -minsize 0
-    if {$link || $one} { grid $n.fix -row 0 -column 0 -columnspan [expr {$one ? 1 : 4}] -padx 0 -pady 8 } else {
+    if {$link || $one} { grid $n.fix -row 0 -column 0 -columnspan [expr {$one ? 1 : 4}] -padx 0 -pady [expr {$one && $stack ? 2 : 8}] } else {
         grid forget $n.fix
         place $n.fix -x 0 -y 3
         grid rowconfigure $n 0 -minsize [expr {[winfo reqheight $n.fix] + 3}]
     }
     if {!$link} {
         set column $one
-        foreach x {speed course depth} { grid $n.$x -row [expr {$one ? 0 : 1}] -column $column; incr column }
+        foreach x {speed course depth} { grid $n.$x -row [expr {$one ? 0 : 1}] -column $column -padx [list 9 [expr {$width < 340 ? 0 : 2}]]; incr column }
     }
-    # A number with its age can have more than its third. Each other one has room
-    # in it, so no number moves another one.
-    grid columnconfigure $n {0 1 2 3} -weight 1 -uniform "" -minsize [expr {max(60, min(100, ($width - 54 - ($one ? 356 : 0)) / 3))}]
+    # Three equal columns, so no number moves another one. Where a third is too
+    # little for a speed with its unit, the course gives some of its own: it has none.
+    set room [expr {$width - 56 - ($one ? $first : 0)}]
+    set parts [expr {$room >= 297 ? {1 1 1} : {99 85 99}}]
+    grid columnconfigure $n {0 1 2 3} -weight 1 -uniform "" -minsize 0
+    set column $one
+    foreach part $parts { grid columnconfigure $n $column -minsize [expr {$room * $part / [tcl::mathop::+ {*}$parts]}]; incr column }
     # The widest text of the position, so the numbers beside it stay.
-    if {$one} { grid columnconfigure $n 0 -weight 0 -minsize 356 }
+    if {$one} { grid columnconfigure $n 0 -weight 0 -minsize $first }
     # The room of the button
     grid columnconfigure $n [expr {3 + $one}] -weight 0 -minsize 54
     pack $n -side bottom -fill x
