@@ -30,7 +30,7 @@ def ais(lat, lon, sog, cog):
         nonlocal bits
         bits += format(v & ((1 << n) - 1), f"0{n}b")
 
-    for v, n in [(1, 6), (0, 2), (367000001, 30), (0, 4), (128, 8), (int(sog * 10), 10), (1, 1),
+    for v, n in [(1, 6), (0, 2), (899000001, 30), (0, 4), (128, 8), (int(sog * 10), 10), (1, 1),
                  (round(lon * 600000), 28), (round(lat * 600000), 27), (int(cog * 10), 12), (int(cog), 9),
                  (time.gmtime().tm_sec, 6), (0, 2), (0, 3), (0, 1), (0, 19)]:
         put(v, n)
@@ -91,5 +91,5 @@ if not env["ZTK_HEADLESS"]:
 # settings of the person who runs this.
 with tempfile.TemporaryDirectory() as home:
     env.update(HOME=home, XDG_CONFIG_HOME=home + "/config", XDG_DATA_HOME=home + "/data", APPDATA=home)
-    code = subprocess.run(sys.argv[1:], env=env, timeout=60).returncode
+    code = subprocess.run(sys.argv[1:], env=env, timeout=60 + QUIET).returncode
 sys.exit(code)
