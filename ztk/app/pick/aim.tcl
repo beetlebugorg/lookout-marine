@@ -269,6 +269,8 @@ proc aim::Choose {list} {
             set mark [lindex [list {*}$named {*}$other] 0]
             if {$mark ne ""} { set about "[expr {$about eq "" ? "" : "$about, "}]and [dict get [lindex $list $mark] title]" }
         } elseif {$light ni [list "" $title]} { set about $light }
+        # "Q W 1s 3m" alone says nothing to a person who does not know the short form.
+        if {[dict getdef $thing class ""] eq "LIGHTS"} { set title "Light, $title"; regsub {^Light, } $about "" about }
         lappend all [dict create kind thing key [list [dict getdef $thing class ""] $title] name $title about $about symbol "" things [linsert [lreplace $list $n $n] 0 $thing] danger [expr {$n in $danger}]]
     }
     set water [Water $list]
