@@ -160,7 +160,14 @@ cd LookoutChart-0.0.1-raspberry-pi
 sh bench.sh
 ```
 
-`bench.sh` runs the shared texture, the copy, and the canvas at two sizes and writes `report.txt`. **No Pi has run it.** On 2026-12-23 the program drew the chart in an emulator of ARM (qemu 8.2) with Mesa 25.2: 5 frames of the copy in a window on X11, and the canvas with no display. The emulator says nothing about the speed. With Mesa 24.0 it crashed inside a shader that the software driver of Mesa had compiled. `check` did not finish, because the emulator is slower than its limit of 20 s.
+`sh start.sh` starts the chart. On Wayland it sets `ZTK_RENDERER=cpu` for the graphics chip of the Pi (driver v3d), because ztk loses the picture of the chart there when it draws the window with the chip. X11 needs no setting.
+
+`bench.sh` runs the shared texture, the copy, and the canvas at three sizes and writes `report.txt`. The first run on a real Pi was on 2026-12-23: a Raspberry Pi 5 with 4 GB, Debian 13, Mesa 26.2.8, and its touch screen of 720x1280. The median of one frame while the chart moves, with a picture of the screen for each row:
+
+| Window | 720x700 | 720x1280 |
+|---|---|---|
+| Wayland (Weston 14), `start.sh` | 14.4 ms | 22.4 ms |
+| X11 (Xorg 21.1, Openbox) | 15.9 ms | not measured |
 
 macOS needs no other library: the core has libpng and libwebp in it. `US5MD1MC.000` is in the repository tile57-testsuite, and in `bindings/go/testdata` of tile57. The bench needs a display: the headless backend draws no window.
 
