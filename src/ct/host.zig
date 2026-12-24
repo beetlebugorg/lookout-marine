@@ -306,6 +306,7 @@ pub const Host = struct {
         var built = cstyle.build(inputs) catch return Error.StyleFailed;
         errdefer built.deinit();
         self.m.setStyleJson(built.json) catch return Error.StyleFailed;
+        self.dropProvidedSources();
         self.style.deinit();
         self.style = built;
         self.reportDiagnostics();
@@ -330,6 +331,7 @@ pub const Host = struct {
         self.m.setStyleJson(json) catch return Error.StyleFailed;
         self.style.deinit();
         self.reportDiagnostics();
+        self.dropProvidedSources();
         try self.bindProvidedSources();
         self.uploaded = .{};
     }
@@ -347,7 +349,22 @@ pub const Host = struct {
         for (st.sources.keys()) |name| {
             if (!hostServes(name)) continue;
             const s = self.provided.source(name) catch return Error.OutOfMemory;
+            // A source of the engine's own style can have this name too.
+            self.m.unbindSource(name);
+            s.bound = true;
             _ = self.m.bindProvider(name, &s.provider) catch return Error.SourceFailed;
+        }
+    }
+
+    /// Take the sources of the last alt style away, with their tiles. The map
+    /// keeps tiles by the name of the source, and publishers use the same few
+    /// names, so the tiles of one chart would show in the next one.
+    fn dropProvidedSources(self: *Host) void {
+        for (self.provided.sources.items) |s| {
+            if (!s.bound) continue;
+            s.bound = false;
+            self.m.unbindSource(s.name);
+            s.provider.reset();
         }
     }
 
