@@ -87,6 +87,7 @@ fn addJob(x: *Chart, p: [:0]const u8) void {
     x.library.add(p);
 }
 fn removeJob(x: *Chart, p: [:0]const u8) void {
+    x.pictures.forget(x, p);
     x.library.remove(p);
 }
 fn stopJob(x: *Chart, _: void) void {

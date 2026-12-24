@@ -25,6 +25,7 @@ const answer = @import("answer.zig");
 const mariner = @import("areas/mariner.zig");
 const state = @import("state.zig");
 const Library = @import("library.zig").Library;
+const Pictures = @import("pictures.zig").Pictures;
 const Allocator = std.mem.Allocator;
 const State = state.State;
 
@@ -119,6 +120,9 @@ pub const Chart = struct {
     /// The reason of `error.Fail`.
     message: []const u8 = "",
 
+    /// The pictures of charts that the chart `h` has
+    pictures: Pictures = .{},
+
     /// The place of a pin on the earth.
     pub const Place = struct { id: u32, lon: f64, lat: f64 };
     /// A path of `boat value`, with a 0 at its end.
@@ -145,6 +149,7 @@ pub const Chart = struct {
         ch.dropJobs(ch.take(.none).jobs);
         ch.alerts.deinit();
         ch.library.deinit();
+        ch.pictures.deinit(ch.gpa);
     }
 
     // ---- For the main thread ------------------------------------------------
@@ -269,6 +274,8 @@ pub const Chart = struct {
         if (ch.plugins) |dir| _ = ch.api.plugins_load(new, dir.ptr);
         ch.restorePlugins(new);
         ch.resize(ch.size);
+        // Before the view: with no other chart, the pictures say where to look.
+        ch.pictures.start(ch, new);
         var v: c.View = .{};
         ch.api.default_view(new, &v);
         ch.api.set_view(new, &v);
@@ -403,6 +410,8 @@ pub const Chart = struct {
                 ch.do(j);
             }
             const look: Until = if (ch.library.step()) |ms| .{ .at = ch.clock() + ms } else .never;
+            if (ch.library.moved) if (ch.h) |h| ch.pictures.sync(ch, h) catch {};
+            ch.library.moved = false;
             if (t.jobs != null or t.woken) if (ch.h) |h| ch.api.frame_kick(h);
             if (ch.h != null and ch.clock() < free_at) {
                 until = .{ .at = free_at };
@@ -476,6 +485,7 @@ pub const Chart = struct {
                 1 => .lost,
                 else => .none,
             };
+            ch.pictures.read(ch, h, &s.pictures);
             const time = ch.clock();
             for (&ch.paths, &s.values) |*p, *out| {
                 if (p[0] == 0) continue;

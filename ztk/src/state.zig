@@ -10,6 +10,7 @@ const ztcl = @import("ztcl");
 const c = @import("c.zig");
 const Event = @import("answer.zig").Event;
 const Data = @import("answer.zig").Data;
+const Pictures = @import("pictures.zig").State;
 
 /// `follow` and `courseup`: off, on, or on and waiting for a position.
 pub const Mode = enum { off, on, waiting };
@@ -54,6 +55,7 @@ pub const State = struct {
     /// Codes of three letters, with a 0 at the end
     languages: [max_languages][4]u8 = @splat(@splat(0)),
     language_count: u8 = 0,
+    pictures: Pictures = .{},
 
     /// The events for the parts that are different in `b`.
     pub fn changes(a: *const State, b: *const State) Event.Set {
@@ -64,6 +66,7 @@ pub const State = struct {
         s.LookoutChart = a.status != b.status or a.opens != b.opens or a.ready != b.ready or a.building != b.building or
             a.language_count != b.language_count or !std.meta.eql(a.languages, b.languages) or
             !std.mem.eql(u8, a.reasonText(), b.reasonText());
+        s.LookoutRaster = !std.meta.eql(a.pictures, b.pictures);
         s.LookoutBoat = a.fix != b.fix or a.lon != b.lon or a.lat != b.lat;
         // A word that says the same again is no event: only its age changed.
         for (a.values, b.values) |x, y| {
