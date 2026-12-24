@@ -84,8 +84,11 @@ proc screen::open {} {
     app::on . <<LookoutView>> screen::Follow
     app::on . <<LookoutChart>> chart::State
     app::on . <<LookoutView>> chart::Behind
+    app::on . <<LookoutMariner>> screen::Scheme
+    app::on . <<LookoutMariner>> page::refresh
+    app::on . <<LookoutChart>> page::refresh
     layout
-    if {[::lookout::mariner get scheme] eq "night"} { scheme night }
+    Scheme
     chart::State
 }
 
@@ -362,12 +365,15 @@ proc screen::note {text {bad 0}} {
 
 proc screen::toggle {} { variable night; scheme [expr {$night ? "day" : "night"}] }
 
-proc screen::scheme {name} {
-    variable night [expr {$name eq "night"}]
+proc screen::scheme {name} { ::lookout::mariner set scheme $name; Scheme }
+
+# The window follows the colors of the chart, also those of the last time. At
+# dusk it is dark too: a white panel would blind a person.
+proc screen::Scheme {} {
+    variable night [expr {[::lookout::mariner get scheme] ne "day"}]
     ztk::class . [expr {$night ? "add" : "remove"}] night
     # The menus and the dialogs of the system follow.
     ztk::style scheme [expr {$night ? "dark" : "light"}]
-    ::lookout::mariner set scheme $name
     set other [expr {$night ? "day" : "night"}]
     .bar.buttons.night configure -image icon-$other -text [string totitle $other]
 }

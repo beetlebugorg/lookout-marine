@@ -27,6 +27,9 @@ pub const max_values = 32;
 /// chart thread in milliseconds, so its age grows with no new frame.
 pub const Reading = struct { fix: Fix = .none, value: ?f64 = null, at: ?i64 = null };
 
+/// The languages of the names on the charts, more than any chart has.
+pub const max_languages = 16;
+
 pub const State = struct {
     /// `opening` and `failed` tell of the last `open`. A chart that was there
     /// before it stays, so `ready` says if there is a chart at all.
@@ -48,6 +51,9 @@ pub const State = struct {
     lon: f64 = 0,
     lat: f64 = 0,
     values: [max_values]Reading = @splat(.{}),
+    /// Codes of three letters, with a 0 at the end
+    languages: [max_languages][4]u8 = @splat(@splat(0)),
+    language_count: u8 = 0,
 
     /// The events for the parts that are different in `b`.
     pub fn changes(a: *const State, b: *const State) Event.Set {
@@ -56,6 +62,7 @@ pub const State = struct {
             a.pin_count != b.pin_count or !std.meta.eql(a.pins, b.pins) or a.ready != b.ready;
         s.LookoutFollow = a.follow != b.follow or a.courseup != b.courseup;
         s.LookoutChart = a.status != b.status or a.opens != b.opens or a.ready != b.ready or a.building != b.building or
+            a.language_count != b.language_count or !std.meta.eql(a.languages, b.languages) or
             !std.mem.eql(u8, a.reasonText(), b.reasonText());
         s.LookoutBoat = a.fix != b.fix or a.lon != b.lon or a.lat != b.lat;
         // A word that says the same again is no event: only its age changed.

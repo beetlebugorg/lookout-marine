@@ -687,6 +687,144 @@ test settings.open-1 {on a computer the settings have their list beside the page
     lappend out [winfo exists .page]
 } -result {1 0 Settings 1 0 About Settings 0}
 
+# Opens a page of the settings and gives what the core has for NAME after SCRIPT.
+proc setting {name script} { uplevel 1 $script; drive::Settle; lookout::mariner get $name }
+
+test settings.scheme-1 {each scheme has its picture, and dusk makes the panels dark} -body {
+    screen_on phone
+    page::open Display
+    set out [setting scheme { drive::click Dusk }]
+    lappend out $screen::night [.bar.buttons.night cget -text] [drive::sees "Night colors"]
+    drive::click Day -in .page
+    lappend out $screen::night
+} -result {dusk 1 Day 1 0}
+
+test settings.category-1 {the amount on the chart, and Base says what is missing} -body {
+    screen_on computer
+    page::open Display
+    set out [setting category { drive::click Base }]
+    lappend out [expr {"Base is not enough to find your way. Many marks and dangers are not on it." in [text_of]}]
+    lappend out [setting category { drive::click All }]
+} -result {base 1 other}
+
+test settings.symbols-1 {the three switches of the symbols} -body {
+    screen_on computer
+    page::open Display
+    list [setting simple-symbols { drive::click "Simple symbols" -role "check box" }] [setting sectors { drive::click "Full lines of the lights" -role "check box" }] \
+        [setting boundaries { drive::click "Symbols on boundaries" -role "check box" }]
+} -result {1 1 plain}
+
+test settings.sizes-1 {the size stops at half and at twice} -body {
+    screen_on computer mariner {size 0.55}
+    page::open Display
+    set out {}
+    foreach n {1 2} { lappend out [format %.2f [setting size { drive::click "All symbols and text: less" }]] }
+    lookout::mariner set size 1.98
+    foreach n {1 2} { lappend out [format %.2f [setting size { drive::click "All symbols and text: more" }]] }
+    set out
+} -result {0.50 0.50 2.00 2.00}
+
+test settings.contours-1 {the safety line takes the other two with it, and they never move it} -body {
+    screen_on computer mariner {shallow-contour 4.0 safety-contour 5.0 deep-contour 6.0}
+    page::open Depths
+    foreach n {1 2} { drive::click "Safety line: more" }
+    set out [list [settings::get shallow-contour] [settings::get safety-contour] [settings::get deep-contour]]
+    drive::click "Deep water: less"
+    foreach n {1 2 3 4 5} { drive::click "Shallow water: more" }
+    lappend out [settings::get shallow-contour] [settings::get safety-contour] [settings::get deep-contour]
+    foreach n {1 2 3 4 5 6 7 8} { drive::click "Safety line: less" }
+    lappend out [settings::get shallow-contour] [settings::get safety-contour] [settings::get deep-contour]
+} -result {4.0 7.0 7.0 7.0 7.0 7.0 0.0 0.0 7.0}
+
+test settings.depth-unit-1 {feet change the numbers and not the meters, and plus goes to a whole foot} -body {
+    screen_on computer mariner {safety-contour 2.0 deep-contour 10.0}
+    page::open Depths
+    foreach n {1 2} { drive::click Feet; drive::click Meters }
+    drive::click Feet
+    set out [list [settings::get safety-contour] [settings::Depth 2.0] [.bar.numbers.depth.unit cget -text] [.bar.numbers.depth.value cget -text]]
+    drive::click "Safety line: more"
+    lappend out [settings::Depth [settings::get safety-contour]]
+} -result {2.0 {6.6 ft} ft 17.8 {7 ft}}
+
+test settings.shades-1 {with two colors the two lines that the chart does not use are gone} -body {
+    screen_on phone
+    page::open Depths
+    drive::click Two
+    list [settings::get shades] [expr {"Shallow water" in [text_of]}] [expr {"Deep water" in [text_of]}] [expr {"Safety line" in [text_of]}]
+} -result {2 0 0 1}
+
+test settings.depth-preview-1 {the picture has the numbers and the colors of now} -body {
+    screen_on computer mariner {shallow-contour 2.0 safety-contour 3.0 deep-contour 9.0}
+    page::open Depths
+    update
+    set c [lindex $settings::water 0]
+    proc words {c} { set out {}; foreach i [$c find all] { if {[$c type $i] eq "text"} { lappend out [$c itemcget $i -text] } }; lsort $out }
+    set out [list [words $c]]
+    drive::click "Safety line: more"
+    lappend out [words $c] [lindex [ztk::accessible $c] [expr {[lsearch [ztk::accessible $c] -name] + 1}]]
+} -result {{{2 m} {3 m} {9 m} Deep Safe Shallow} {{2 m} {4 m} {9 m} Deep Safe Shallow} {Shallow water up to 2 m, the safety line at 4 m, deep water from 9 m}}
+
+test settings.soundings-1 {the depth numbers follow the amount, or are always or never there} -body {
+    screen_on computer
+    page::open Depths
+    update
+    flex scroll .page.view 0 1000
+    list [setting soundings { drive::click Always }] [setting soundings { drive::click Never }] [setting soundings { drive::click "With All" }]
+} -result {on off category}
+
+test settings.text-1 {the three switches of the text} -body {
+    screen_on computer
+    page::open Text
+    list [setting names { drive::click "Names of places" -role "check box" }] [setting light-descriptions { drive::click Lights -role "check box" }] [setting other-text { drive::click "Other text" -role "check box" }]
+} -result {0 0 0}
+
+test settings.language-1 {no row with no language, a switch with one, and a list with more} -body {
+    screen_on phone
+    page::open Text
+    set out [llength $page::order]
+    set ::core::languages jpn
+    core::tell Chart
+    lappend out [setting language { drive::click Japanese -role "check box" }] [setting language { drive::click Japanese -role "check box" }]
+    set ::core::languages {jpn zho kor}
+    core::tell Chart
+    drive::click "Language of the names" -role button
+    lappend out [setting language { drive::click Chinese -role "check box" }] [setting language { drive::click Korean -role "check box" }] [setting language { drive::click English -role "check box" }]
+} -result {4 jpn {} zho kor {}}
+
+test settings.quality-1 {the five switches of the warnings} -body {
+    screen_on computer
+    page::open Advanced
+    lmap {text name} {
+        "Zoomed in too far" overscale "Dangers in shallow water" isolated-dangers "Quality of the survey" data-quality
+        "Signs for more information" callouts "Edges of the data" meta-bounds
+    } { setting $name { drive::click $text -role "check box" } }
+} -result {0 1 1 1 1}
+
+test settings.dates-1 {the two switches of the seasonal objects} -body {
+    screen_on computer
+    page::open Advanced
+    list [setting dates { drive::click "Seasonal objects" -role "check box" }] [setting mark-dates { drive::click "Mark seasonal objects" -role "check box" }]
+} -result {0 1}
+
+test settings.view-date-1 {another date in steps, at the end of a month too, and back to today} -body {
+    screen_on phone mariner {date 20260131}
+    page::open Advanced
+    drive::click "Date of the chart" -role button
+    set out [list [settings::Day] [setting date { drive::click "Month: more" }] [setting date { drive::click "Day: more" }] [setting date { drive::click "Year: less" }]]
+    lappend out [setting date { drive::click "Back to today" }] [settings::Day]
+} -result {{31 January 2026} 20260228 20260301 20250301 {} Today}
+
+test settings.live-1 {each page has controls with names and sizes for a finger, and an idle page writes nothing} -body {
+    set out {}
+    foreach page {Display Depths Text Advanced Date} {
+        screen_on phone languages {jpn zho}
+        page::open $page
+        update
+        lappend out [drive::unnamed] [drive::small]
+    }
+    set out
+} -result {{} {} {} {} {} {} {} {} {} {}}
+
 test settings.open-2 {a refresh keeps the rows, the focus, and the scroll} -body {
     screen_on phone sets [lmap n {1 2 3 4 5 6 7 8 9 10 11 12 13 14} { list path /d/$n name "Set $n" on 1 read 1 charts $n pictures 0 unprepared 0 refused 0 size 1000 }]
     drive::click Charts

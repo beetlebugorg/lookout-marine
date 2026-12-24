@@ -183,7 +183,9 @@ const Core = struct {
     saved: [512:0]u8 = @splat(0),
     kept: bool = false,
     flushed: u32 = 0,
-    mariner: c.Mariner = .{ .rest = @splat(7) },
+    mariner: c.Mariner = .{ .device_scale = 3, .rest = @splat(7) },
+    /// The settings in the file
+    stored: ?c.Mariner = null,
     /// The reads that nobody freed.
     open_reads: i32 = 0,
     /// The draw of a frame waits while it is set.
@@ -207,6 +209,7 @@ const Core = struct {
         .fit_chart = fitChart,
         .scale_denominator = scale,
         .overscale = one,
+        .s52_color = s52Color,
         .zoom_delta_for_scale = delta,
         .pan_logical = pan,
         .fling_start = fling,
@@ -229,6 +232,8 @@ const Core = struct {
         .parse_scale = parseScale,
         .get_mariner = getMariner,
         .set_mariner = setMariner,
+        .mariner_defaults = marinerDefaults,
+        .chart_languages = chartLanguages,
         .memory_warning = kick,
         .set_wake = setWake,
         .charts_count = count,
@@ -263,6 +268,8 @@ const Core = struct {
         .set_store = setStore,
         .store_set_text = storeSetText,
         .store_flush = storeFlush,
+        .store_read_mariner = readMariner,
+        .store_write_mariner = writeMariner,
     };
 
     // One plugin with a number, a toggle, and a list of servers.
@@ -535,6 +542,12 @@ const Core = struct {
     fn fmtScale(n: f64, out: ?[*]u8, cap: usize) callconv(.c) usize {
         return (std.fmt.bufPrint(out.?[0..cap], "1:{d}", .{n}) catch return 0).len;
     }
+    /// Only DEPDW: white by day, black in the other schemes
+    fn s52Color(token: [*:0]const u8, scheme: u32, out: *[4]f32) callconv(.c) c_int {
+        if (!std.mem.eql(u8, std.mem.span(token), "DEPDW")) return 0;
+        out.* = if (scheme == 0) .{ 1, 0.5, 1, 1 } else .{ 0, 0, 0, 1 };
+        return 1;
+    }
     /// Only "39 -76.5"
     fn parsePosition(text: [*:0]const u8, lat: *f64, lon: *f64) callconv(.c) c_int {
         if (!std.mem.eql(u8, std.mem.span(text), "39 -76.5")) return 0;
@@ -554,6 +567,47 @@ const Core = struct {
     }
     fn setMariner(h: *c.Handle, m: *const c.Mariner) callconv(.c) void {
         of(h).mariner = m.*;
+    }
+    const defaults: c.Mariner = .{
+        .shallow_contour = 2,
+        .safety_contour = 5,
+        .deep_contour = 30,
+        .safety_depth = 5,
+        .four_shade_water = true,
+        .display_base = true,
+        .display_standard = true,
+        .display_other = true,
+        .text_names = true,
+        .size_scale = 1,
+        .text_size_scale = 1,
+        .sounding_size_scale = 1,
+    };
+    /// A file that somebody changed by hand
+    const broken: c.Mariner = blk: {
+        var m = defaults;
+        m.safety_contour = 12;
+        m.scheme = 9;
+        m.deep_contour = -4;
+        m.size_scale = 1000;
+        m.date_view = "20269999".* ++ .{0};
+        break :blk m;
+    };
+    fn marinerDefaults(out: *c.Mariner) callconv(.c) void {
+        out.* = defaults;
+    }
+    fn readMariner(s: *c.Store, out: *c.Mariner) callconv(.c) void {
+        if (of(@ptrCast(s)).stored) |m| out.* = m;
+    }
+    fn writeMariner(s: *c.Store, m: *const c.Mariner) callconv(.c) void {
+        of(@ptrCast(s)).stored = m.*;
+    }
+    /// The first chart has none.
+    fn chartLanguages(h: *c.Handle, n: *usize) callconv(.c) ?[*]const c.Text {
+        const codes = struct {
+            const all = [_]c.Text{ "und", "zho" };
+        };
+        n.* = if (of(h).charts > 1) codes.all.len else 0;
+        return &codes.all;
     }
     fn ownShip(_: *c.Handle, _: ?*f64, _: ?*f64) callconv(.c) c_int {
         return 0;
@@ -586,7 +640,7 @@ const Rig = struct {
     core: Core,
     answers: answer.Answers,
     ch: chart.Chart,
-    library: struct { root: ?[:0]const u8 = null, store: ?*c.Store = null },
+    library: struct { root: ?[:0]const u8 = null, store: ?*c.Store = null, settings: ?c.Mariner = null },
 
     fn init(r: *Rig) !void {
         r.library = .{};
@@ -631,6 +685,10 @@ const Rig = struct {
         try r.it.register("lookout::format", @import("areas/format.zig").run);
         try r.it.register("lookout::parse", @import("areas/format.zig").read);
         _ = try r.it.eval("set events {}; set got {}; proc answer {args} {lappend ::got $args}");
+        if (r.library.settings) |m| {
+            r.core.stored = m;
+            r.ch.store = @ptrCast(&r.core);
+        }
         try r.ch.start();
     }
 
@@ -1123,36 +1181,110 @@ test "the state belongs to the last open, also when the thread is late" {
     try r.until("lookout::chart state", "open");
 }
 
-test "the scheme of the last time is there before a chart opens" {
+test "the core gets the settings file, so that it keeps the last place" {
     var r: Rig = undefined;
     try r.init();
     defer r.deinit();
-    const mariner = @import("areas/mariner.zig");
     r.ch.store = @ptrCast(&r.core);
-    for ([_][]const u8{ "2", "red", "7" }) |text| {
-        @memcpy(r.core.saved[0..text.len], text);
-        r.core.saved[text.len] = 0;
-        mariner.recall(&r.ch);
-        // A word that is no scheme changes nothing.
-        try r.expect("lookout::mariner get scheme", "night");
-    }
-    r.core.saved[0] = 0;
     _ = try r.it.eval("lookout::chart open {a}");
     try r.until("lookout::chart state", "open");
     try testing.expect(r.core.kept);
 }
 
-test "the scheme goes to the chart, keeps the other settings, and a new chart gets it" {
+test "a setting goes to the chart and into the file, keeps what is not of the person, and a new chart gets it" {
     var r: Rig = undefined;
     try r.init();
     defer r.deinit();
+    r.ch.store = @ptrCast(&r.core);
     // No chart is open: the choice waits for one.
-    try r.expect("lookout::mariner set scheme night; lookout::mariner get scheme", "night");
+    try r.expect("lookout::mariner set scheme night safety-contour 7.5; lookout::mariner get scheme", "night");
     _ = try r.it.eval("lookout::chart open {a}");
     try r.until("lookout::chart state", "open");
     try testing.expectEqual(2, r.core.mariner.scheme);
-    try testing.expectEqual(7, r.core.mariner.rest[1019]);
-    try r.expect("list [catch {lookout::mariner set scheme red}] $::errorCode [lookout::mariner get scheme]", "1 {LOOKOUT mariner ARGS} night");
+    try testing.expectEqual(7.5, r.core.mariner.safety_contour);
+    // The pixels of a point, and a field that this app does not know.
+    try testing.expectEqual(3, r.core.mariner.device_scale);
+    try testing.expectEqual(7, r.core.mariner.rest[511]);
+    try testing.expectEqual(2, r.core.stored.?.scheme);
+    try testing.expectEqual(1, r.core.flushed);
+    try r.until("expr {\"LookoutMariner\" in $events}", "1");
+    // The same again is no change.
+    try r.expect("lookout::mariner set scheme night", "");
+    try r.expect("lookout::mariner set names off; lookout::mariner get names", "0");
+    _ = try r.it.eval("lookout::chart open {b c}");
+    try r.until("lookout::mariner languages", "und zho");
+    try testing.expect(!r.core.mariner.text_names);
+    try testing.expectEqual(2, r.core.flushed);
+}
+
+test "each setting has a type, a value, a default, and its limits" {
+    var r: Rig = undefined;
+    try r.init();
+    defer r.deinit();
+    try r.expect("llength [lookout::mariner list]", "27");
+    try r.expect("dict keys [lookout::mariner get]", try r.it.str(try r.it.eval("lookout::mariner list")));
+    try r.expect("lookout::mariner info safety-contour", "type depth value 5.0 default 5.0 min 0.0 max 660.0 step 1.0");
+    // One foot, and the value stays exactly the same.
+    try r.expect("lookout::mariner set depth-unit feet; dict get [lookout::mariner info safety-contour] step", "0.3048");
+    try r.expect("lookout::mariner get safety-contour", "5.0");
+    try r.expect("lookout::mariner info shades", "type choice value 4 default 4 values {2 4}");
+    try r.expect("lookout::mariner info names", "type switch value 1 default 1");
+    try r.expect("lookout::mariner info language", "type choice value {} default {} values {}");
+    try r.expect("lookout::mariner info date", "type date value {} default {}");
+    // Each one takes its own value back.
+    _ = try r.it.eval("foreach {n v} [lookout::mariner get] { lookout::mariner set $n $v }");
+    // Each category has the one before in it.
+    try r.expect("lookout::mariner get category", "other");
+    _ = try r.it.eval("lookout::mariner set category standard; lookout::chart open {a}");
+    try r.until("lookout::chart state", "open");
+    try testing.expect(r.core.mariner.display_base and r.core.mariner.display_standard and !r.core.mariner.display_other);
+    // Each value of each choice, and both ends of each number
+    try r.expect(
+        \\set bad {}
+        \\foreach n [lookout::mariner list] {
+        \\    set i [lookout::mariner info $n]
+        \\    switch [dict get $i type] {
+        \\        switch { set try {0 1} }
+        \\        choice { set try [dict get $i values] }
+        \\        depth - size { set try [list [dict get $i min] [dict get $i max]] }
+        \\        date { set try {20260715 {}} }
+        \\    }
+        \\    foreach v $try { lookout::mariner set $n $v; if {[lookout::mariner get $n] ne $v} { lappend bad $n $v } }
+        \\}
+        \\set bad
+    , "");
+}
+
+test "a wrong value changes no setting, also with a right one beside it" {
+    var r: Rig = undefined;
+    try r.init();
+    defer r.deinit();
+    const wrong = [_][2][]const u8{
+        .{ "scheme red", "ARGS" },
+        .{ "speed 1", "ARGS" },
+        .{ "scheme", "ARGS" },
+        .{ "", "ARGS" },
+        .{ "safety-contour -1", "NUMBER" },
+        .{ "safety-contour 661", "NUMBER" },
+        .{ "safety-contour 10m", "NUMBER" },
+        .{ "safety-contour NaN", "NUMBER" },
+        .{ "size 0.4", "NUMBER" },
+        .{ "size 2.1", "NUMBER" },
+        .{ "names maybe", "BOOL" },
+        .{ "language english", "ARGS" },
+        .{ "language ZHO", "ARGS" },
+        .{ "date 20260229", "ARGS" },
+        .{ "date 20261301", "ARGS" },
+        .{ "date tomorrow", "ARGS" },
+    };
+    const before = try r.it.str(try r.it.eval("lookout::mariner get"));
+    for (wrong) |w| {
+        const script = try std.fmt.allocPrint(r.it.alloc(), "list [catch {{lookout::mariner set shades 2 {s}}}] $::errorCode", .{w[0]});
+        const want = try std.fmt.allocPrint(r.it.alloc(), "1 {{LOOKOUT mariner {s}}}", .{w[1]});
+        if (w[0].len > 0) try r.expect(script, want);
+        try r.expect("lookout::mariner get", before);
+    }
+    try r.expect("list [catch {lookout::mariner set}] $::errorCode", "1 {LOOKOUT mariner ARGS}");
     try r.expect("list [catch {lookout::mariner get speed}] $::errorCode", "1 {LOOKOUT mariner ARGS}");
 }
 
@@ -1165,4 +1297,27 @@ test "a text that a person typed is a place or a scale, or nothing" {
     try r.expect("lookout::parse position abc", "");
     try r.expect("lookout::parse scale 25000", "25000.0");
     try r.expect("lookout::parse scale {}", "");
+}
+
+test "the settings of the file are there at the start, and a broken one is that of the core" {
+    var r: Rig = undefined;
+    r.library = .{ .settings = Core.broken };
+    try r.start();
+    defer r.deinit();
+    try r.expect("lookout::mariner get safety-contour", "12.0");
+    try r.expect("list [lookout::mariner get scheme] [lookout::mariner get deep-contour] [lookout::mariner get size] [lookout::mariner get date]", "day 30.0 1.0 {}");
+    _ = try r.it.eval("lookout::chart open {a}");
+    try r.until("lookout::chart state", "open");
+    try testing.expectEqual(12, r.core.mariner.safety_contour);
+    try testing.expectEqual(0, r.core.mariner.scheme);
+}
+
+test "a color of the chart, in the scheme of now and in another one" {
+    var r: Rig = undefined;
+    try r.init();
+    defer r.deinit();
+    try r.expect("lookout::mariner color DEPDW", "#ff80ff");
+    try r.expect("lookout::mariner color DEPDW night", "#000000");
+    try r.expect("lookout::mariner set scheme dusk; lookout::mariner color DEPDW", "#000000");
+    try r.expect("list [catch {lookout::mariner color NONE} m] $m", "1 {no color \"NONE\" on the chart}");
 }

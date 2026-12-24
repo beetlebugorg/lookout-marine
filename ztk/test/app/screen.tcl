@@ -8,7 +8,7 @@
 set root [file dirname [file dirname [file dirname [file normalize [info script]]]]]
 source [file join $root test/drive.tcl]
 source [file join $root test/core.tcl]
-foreach file {app icons chart/gestures chart/menu chart/files chart/goto hud/cross hud/numbers hud/scale hud/buttons pick/report alarm/sound alarm/banner library/ready boat/source page library/charts about screen start} {
+foreach file {app icons chart/gestures chart/menu chart/files chart/goto hud/cross hud/numbers hud/scale hud/buttons pick/report alarm/sound alarm/banner library/ready boat/source page settings/chart library/charts settings/advanced about screen start} {
     source [file join $root app/$file.tcl]
 }
 set f [open [file join $root app/theme.css]]
@@ -32,7 +32,7 @@ proc core::screen {} {
     clear
     namespace eval ::core {
         variable state open view {-76.4767 38.9763 14 0} scale 25000.0 overscale 1.0 follow off courseup off
-        variable fix {state live lon -76.4596 lat 38.9671} pins {} at {-76.4663 38.9702} symbol {} objects {} alerts {} remembered 0 connections {org.beetlebug.signalk {} org.beetlebug.nmea0183 {}} answer reconnecting scheme day charts {} sets {} progress {state idle path {} done 0 total 0 chart {} reason {}}
+        variable fix {state live lon -76.4596 lat 38.9671} pins {} at {-76.4663 38.9702} symbol {} objects {} alerts {} remembered 0 connections {org.beetlebug.signalk {} org.beetlebug.nmea0183 {}} answer reconnecting scheme day mariner {} languages {} charts {} sets {} progress {state idle path {} done 0 total 0 chart {} reason {}}
     }
     boat {value 2.675 age 0.4 state live} {value 327.2 age 0.4 state live} {value 5.42 age 0.8 state live}
     does chart {verb args} {
@@ -52,7 +52,35 @@ proc core::screen {} {
         lmap path $args { dict get $::core::values $path }
     }
     does pick {verb args} { {*}[lindex $args end] ok [expr {$verb eq "symbol" ? $::core::symbol : $::core::objects}] }
-    does mariner {verb name args} { if {$verb eq "set"} { set ::core::scheme [lindex $args 0] }; return $::core::scheme }
+    # The settings that differ from the default are in ::core::mariner.
+    does mariner {verb args} {
+        variable mariner
+        variable scheme
+        set all [dict merge {
+            category standard simple-symbols 0 boundaries symbolized sectors 0 depth-unit meters shades 4 shallow-contour 2.0
+            safety-contour 5.0 deep-contour 10.0 safety-depth 5.0 soundings category names 1 light-descriptions 1 other-text 1 language {}
+            data-quality 0 isolated-dangers 0 callouts 0 meta-bounds 0 overscale 1 size 1.0 text-size 1.0 sounding-size 1.0
+            dates 1 mark-dates 0 date {}
+        } $mariner [list scheme $scheme]]
+        switch $verb {
+            get { return [dict get $all [lindex $args 0]] }
+            set {
+                foreach {name value} $args {
+                    if {![dict exists $all $name]} { error "unknown setting $name" }
+                    if {$name eq "scheme"} { set scheme $value } else { dict set mariner $name $value }
+                }
+                event generate . <<LookoutMariner>> -when tail
+            }
+            info {
+                set name [lindex $args 0]
+                set limits [expr {$name in {size text-size sounding-size} ? {0.5 2.0 0.05} : [list 0.0 660.0 [expr {[dict get $all depth-unit] eq "feet" ? 0.3048 : 1.0}]]}]
+                return [list type depth value [dict get $all $name] min [lindex $limits 0] max [lindex $limits 1] step [lindex $limits 2]]
+            }
+            languages { return $::core::languages }
+            color { return [dict get {LANDA #bfbe8f DEPVS #61b7ff DEPMS #82caff DEPMD #a7d9fb DEPDW #c9edff} [lindex $args 0]] }
+        }
+        return
+    }
     does alert {verb args} { if {$verb eq "list"} { return $::core::alerts } }
     does plugin {verb args} {
         if {$verb eq "config" && [llength $args] == 4} {
