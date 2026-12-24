@@ -1531,6 +1531,34 @@ test chart.fit-3 {a slow device that needs many seconds for the first view goes 
     rename ::lookout::Quick ::lookout::chart
 } -result {{-76.46 38.96 14.05}}
 
+test library.add-4 {files whose work begins and ends between two looks of the app come into view, or say why not} -setup { set ::failed $::charts::failed } -body {
+    screen_on phone remembered 1
+    set ::charts::failed {}
+    foreach f {/d/A.000 /d/text.000 /d/B.000 /d/gone.000 /d/C.000} { ready::prepare $f }
+    set ::core::progress {state working path /d/A.000 done 0 total 1 chart {} reason {}}
+    core::tell Library
+    set ::core::calls {}
+    # A and the text are done, and nobody saw it.
+    set ::core::charts {/c/A.pmtiles}
+    set ::core::sets {{path /d/A.000 name A.000 on 1 read 1 charts 1 pictures 0 unprepared 0 refused 0 noaa 0 size 5 bands {}}}
+    dict set ::core::progress path /d/B.000
+    core::tell Library Library
+    set out [list [core::calls {chart open *}] [.note.text cget -text] $::ready::asked]
+    # B fails with a look at it, and the work on C goes on.
+    dict set ::core::progress state failed
+    dict set ::core::progress reason "the chart could not be read"
+    core::tell Library
+    lappend out [.note.text cget -text] $::ready::asked
+    # A stop: the core takes none of the others.
+    set ::core::progress {state working path /d/gone.000 done 0 total 1 chart {} reason {}}
+    core::tell Library
+    ready::stop
+    lappend out [llength [core::calls {library stop}]] $::ready::asked
+    dict set ::core::progress state stopped
+    core::tell Library
+    lappend out [dict keys $::charts::failed]
+} -cleanup { set ::charts::failed $::failed; set ::ready::asked {} } -result {{{chart open /c/A.pmtiles}} {text.000 did not open: there is no chart in it.} {/d/B.000 /d/gone.000 /d/C.000} {B.000 did not open: the chart could not be read.} {/d/gone.000 /d/C.000} 1 {} {/d/text.000 /d/B.000}}
+
 test chart.fit-4 {a chart that is ready right after another one comes into view too} -body {
     screen_on phone state none view {-76 38 5 0} scale 5000000
     set list {/a.pmtiles /b.pmtiles}

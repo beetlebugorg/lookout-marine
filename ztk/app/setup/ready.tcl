@@ -49,7 +49,7 @@ proc preparing::Page {} {
         }
     }
     page::foot
-    set stop [dict getdef $p stop {::lookout::library stop}]
+    set stop [dict getdef $p stop ready::stop]
     page::buttons [list {*}[expr {$works ? [list [list Stop $stop]] : ""}] {"Show the chart" page::close main}]
 }
 

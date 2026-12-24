@@ -10,9 +10,9 @@
 
 namespace eval ready {
     variable busy 0
-    # What a person asked for last, until it is on the chart. A chart that is
-    # ready already is done at once, and nobody sees the work on it.
-    variable asked ""
+    # What a person asked for, in its order, until the core is done with it. The
+    # work on a small file can begin and end between two looks of the app.
+    variable asked {}
     variable opening 0
     # Who does the work: the chart sets, or the service of NOAA
     variable from library
@@ -31,7 +31,7 @@ namespace eval ready {
 
 proc ready::watch {} {
     variable busy 0
-    variable asked ""
+    variable asked {}
     variable opening 0
     app::on . <<LookoutLibrary>> ready::Read
     app::on . <<LookoutNoaa>> ready::Read
@@ -42,12 +42,68 @@ proc ready::watch {} {
 proc ready::order {} { variable ordered 1 }
 
 proc ready::prepare {path} {
-    variable asked $path
+    variable asked
     variable busy
+    if {$path ni $asked} { lappend asked $path }
     variable had
     order
     if {!$busy} { set had [::lookout::library charts] }
-    ::lookout::library prepare $asked
+    ::lookout::library prepare $path
+}
+
+# A person does not want PATH any more, or none of them.
+proc ready::forget {{path ""}} {
+    variable asked
+    set asked [expr {$path eq "" ? {} : [lmap a $asked { if {$a eq $path} continue; set a }]}]
+}
+
+# The core ends the work on this file, and takes none of those that wait.
+proc ready::stop {} {
+    forget
+    ::lookout::library stop
+}
+
+# The core works on PATH now, or did so last. Those that a person asked for
+# before it ended with nobody looking.
+proc ready::Passed {path} {
+    variable asked
+    variable had
+    set at [lsearch -exact $asked $path]
+    if {$at < 1} return
+    set before [lrange $asked 0 $at-1]
+    set asked [lrange $asked $at end]
+    set new {}
+    set good 0
+    foreach f $before {
+        set s [charts::Find $f]
+        if {$s ne "" && [dict get $s charts] + [dict get $s pictures]} { set good 1; lappend new {*}[Of $f]; continue }
+        Refused $f [expr {$s ne "" && [dict get $s refused] ? "the chart could not be read" : "there is no chart in it"}]
+    }
+    if {!$good} return
+    if {$new eq ""} { set new [New] }
+    if {$new eq ""} return
+    # More comes that the person asked for too.
+    variable ordered
+    set keep $ordered
+    Came $new
+    set ordered $keep
+    # A chart is there now, so the line at the top is for other things.
+    variable first
+    if {$first} { hud::status ready "" }
+    set first 0
+    set had [::lookout::library charts]
+}
+
+# The charts with the name of this file. One cell has its name.
+proc ready::Of {path} {
+    set name [file rootname [file tail $path]]
+    lmap c [::lookout::library charts] { if {![string equal -nocase [file rootname [file tail $c]] $name]} continue; set c }
+}
+
+proc ready::Refused {path reason} {
+    charts::Failed $path $reason
+    # The page says it, when a person looks at it.
+    if {[page::at] ne "Charts"} { screen::note "[file tail $path] did not open: $reason." 1 }
 }
 
 # The core reads the sets first. Until then there is only the map of the world.
@@ -95,6 +151,7 @@ proc ready::Read {} {
     variable asked
     set p [Now]
     set state [dict get $p state]
+    if {$from eq "library"} { Passed [dict get $p path] }
     if {$state in {reading working}} {
         variable first
         if {!$busy} {
@@ -113,26 +170,23 @@ proc ready::Read {} {
         page::refresh
         return
     }
-    if {$busy || ($asked ne "" && $state ne "idle" && [dict get $p path] eq $asked)} {
+    if {$busy || ($state ne "idle" && $from eq "library" && [dict get $p path] in $asked)} {
         set busy 0
         if {$ordered} { set ordered 2 }
-        if {[dict get $p path] eq $asked} { set asked "" }
+        if {$from eq "library"} { forget [dict get $p path] }
         hud::status ready ""
         hud::working ready ""
         # A stop keeps the charts that are ready.
         if {$from eq "noaa"} {
             if {$state eq "failed" && [page::at] ne "Waters"} { screen::note "The charts from NOAA did not come. [noaa::Sentence [dict get $p reason]]" 1 }
         } elseif {$state eq "failed"} {
-            charts::Failed [dict get $p path] [dict get $p reason]
-            # The page says it, when a person looks at it.
-            if {[page::at] ne "Charts"} { screen::note "[file tail [dict get $p path]] did not open: [dict get $p reason]." 1 }
+            Refused [dict get $p path] [dict get $p reason]
         }
         if {$state eq "done" || $from eq "noaa" || ($state eq "stopped" && [dict get $p done] > 0)} {
             set new {}
-            set name [file rootname [file tail [dict get $p path]]]
-            # One cell has its name. At the start the other charts can be new
-            # to the app too, and a cell that was ready before is not new.
-            if {$from ne "noaa"} { foreach c [::lookout::library charts] { if {[string equal -nocase [file rootname [file tail $c]] $name]} { lappend new $c } } }
+            # At the start the other charts can be new to the app too, and a
+            # cell that was ready before is not new.
+            if {$from ne "noaa"} { set new [Of [dict get $p path]] }
             if {$new eq ""} { set new [New] }
             if {$new eq "" && $from eq "noaa"} {
                 # The set can come to the list after the end of the work. And a
