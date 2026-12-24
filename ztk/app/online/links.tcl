@@ -47,7 +47,7 @@ proc online::Load {ok words} {
         get {
             if {[regexp -nocase {^https?://} $url]} { net::small $id $url [list ::lookout::online give $id]; return }
             set bytes ""
-            if {$file} { catch { set f [open [Path $url] rb]; set bytes [read $f] } }
+            if {$file} { catch { set f [::open [Path $url] rb]; set bytes [read $f] } }
             if {[info exists f]} { close $f }
             ::lookout::online give $id $bytes [expr {$bytes eq "" ? 0 : 200}]
         }
@@ -72,15 +72,15 @@ proc online::Changed {} {
     variable label
     set s [State]
     variable begun
+    if {$label ne ""} {
+        set credit [expr {[dict get $s active] eq "" ? "" : [dict get $s credit]}]
+        if {[$label cget -text] ne $credit} { $label configure -text $credit; screen::layout }
+    }
     if {[dict get $s busy]} { set begun 1 } elseif {$begun || [dict get $s active] eq $wanted || [dict get $s problem] ne ""} {
         set begun 0
         # A wrong link on the page to add one: the page says why, and stays.
         if {[page::at] eq "Add online" && $wanted ne "" && [dict get $s problem] eq ""} { set wanted ""; page::back; return }
         set wanted ""
-    }
-    if {$label ne ""} {
-        set credit [expr {[dict get $s active] eq "" ? "" : [dict get $s credit]}]
-        if {[$label cget -text] ne $credit} { $label configure -text $credit; screen::layout }
     }
     Again
     if {[page::at] in {Charts Shown Online "Add online" Display Depths Text}} page::refresh
@@ -250,7 +250,7 @@ proc online::Add {} {
     variable wanted
     set s [State]
     page::say "A map service gives you the link: a MapLibre style, or a TileJSON."
-    page::field Link [expr {$wanted ne "" ? "Reading it…" : "It begins with https:// and often ends with .json"}] $link {set online::link} online::Go
+    page::field Link [expr {$wanted ne "" ? "Reading it…" : "It begins with https:// and often ends with .json"}] $link {set ::online::link} online::Go
     if {$wanted eq ""} { Problem $s }
     page::buttons {{"Add it" online::Go main} {"From a file" online::File}}
     page::say "Not for navigation. Lookout shows the chart as its maker drew it."

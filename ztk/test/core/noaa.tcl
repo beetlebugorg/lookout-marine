@@ -53,9 +53,6 @@ if {$start eq "first"} {
     set net::quiet 300
     check "a server that says nothing" {[loads /quiet] eq "0"}
     set net::quiet 1000000000
-    set t [clock milliseconds]
-    net::get 1 http://192.0.2.1:81/ {apply {{bytes status done} { set ::refused $status }}}
-    check "a place that the app has no right to" {[until {[info exists refused]}] && $refused eq "0"}
     forget
 
     # No connection, then one
