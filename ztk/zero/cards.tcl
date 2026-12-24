@@ -16,7 +16,7 @@ namespace eval cards {
     variable ax 0.0 ay 0.0
     # Tiles in the canvas: X_Y to item. Pictures: SCHEME/ZOOM/X_Y to image, oldest first
     variable items {} pictures {} there {}
-    variable levels {11 15} zooms {10.7 16.5}
+    variable levels {11 17} zooms {10.7 18.3}
     variable timer "" told "" motion "" settle ""
     variable frames 0 loads 0
     # Where no chart is: the gray of S-52 for no data, NODTA, and no color of land
