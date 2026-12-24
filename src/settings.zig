@@ -29,6 +29,7 @@ const std = @import("std");
 
 const Lock = @import("lock.zig").Lock;
 const clock = @import("clock.zig");
+const atomicfile = @import("atomicfile.zig");
 
 /// The groups a shell writes. The names are the file's, so a shell that names
 /// its own group here is naming it for every shell.
@@ -412,17 +413,11 @@ pub const Store = struct {
         // leaves the mariner the settings they had rather than half of them.
         const tmp = std.fmt.allocPrintSentinel(self.gpa, "{s}.new", .{self.path}, 0) catch return;
         defer self.gpa.free(tmp);
-        writeThenRename(self.io, tmp, self.path, out.items) catch {
+        atomicfile.writeSyncRename(self.io, tmp, self.path, out.items) catch {
             if (!self.said_write_failed) self.said_write_failed = true;
             return;
         };
         self.said_write_failed = false;
-    }
-
-    fn writeThenRename(io: std.Io, tmp: [:0]const u8, path: [:0]const u8, bytes: []const u8) !void {
-        const cwd = std.Io.Dir.cwd();
-        try cwd.writeFile(io, .{ .sub_path = tmp, .data = bytes });
-        try cwd.rename(tmp, cwd, path, io);
     }
 
     // ---- the groups ------------------------------------------------------
