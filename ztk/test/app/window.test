@@ -639,6 +639,19 @@ test hud.raster-pill-7 {on a phone a long name is cut and "off" is whole, the fo
     set out
 } -result {{Esri 44 1 1} {{Annapolis Harbo…} 44 1 1} {{Annapolis H… · off} 44 1 1} {Annap… 44 1 1} {Off 44 1 1}}
 
+test raster.forget-1 {the menu forgets the sets with pictures alone, after a question} -body {
+    set set {on 1 read 1 unprepared 0 refused 0 size 10 noaa 0 bands {}}
+    screen_on computer sets [list [dict merge $set {path /p/one name one charts 0 pictures 3}] [dict merge $set {path /p/both name both charts 4 pictures 1}] [dict merge $set {path /p/enc name enc charts 2 pictures 0}]]
+    set out [list [commands::can forget]]
+    foreach answer {cancel ok} {
+        proc tk_messageBox {args} [list return $answer]
+        commands::run forget
+        lappend out [core::calls {library remove *}]
+    }
+    set ::core::sets {}
+    lappend out [commands::can forget]
+} -result {1 {} {{library remove /p/one}} 0}
+
 # The parts that are not all in the window
 proc outside {} {
     set out {}

@@ -152,6 +152,25 @@ proc charts::Remove {path} {
     page::back
 }
 
+# The sets with pictures and no charts
+proc charts::WithPictures {} {
+    lmap s [::lookout::library list] {
+        if {![dict get $s read] || ![dict get $s pictures] || [dict get $s charts]} continue
+        dict get $s path
+    }
+}
+
+# A set that also has charts stays, as the core removes only a whole one.
+proc charts::ForgetPictures {} {
+    set paths [WithPictures]
+    set n [tcl::mathop::+ {*}[lmap path $paths { dict get [Find $path] pictures }]]
+    set answer [tk_messageBox -type okcancel -default cancel -icon question -title "Forget" \
+        -message "Forget [expr {$n == 1 ? "the picture" : "all $n pictures"}]?" -detail "They leave your list of charts. Your own files stay where they are."]
+    if {$answer ne "ok"} return
+    set ::ready::turned 1
+    foreach path $paths { ::lookout::library remove $path }
+}
+
 proc charts::Again {path} { Forget $path; ready::prepare $path }
 proc charts::Forget {path} { variable failed; dict unset failed $path; page::refresh }
 proc charts::Failed {path reason} { variable failed; dict set failed $path $reason }

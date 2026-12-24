@@ -172,7 +172,7 @@ The commands of the menu that have no key: a scale to type, a folder of pictures
 | `raster.select` | Select which picture shows, go to the next one, or none. | all | Apple `Library/RasterModel.swift:189`<br>Linux `ui/window.c:481`<br>Windows `library/ui/Raster.cpp:150`<br>Android `charts/RasterController.kt:144` | `lookout_raster_select`<br>`lookout_raster_cycle` | Two pictures in one place: next, next, next goes first, second, none. A restart keeps the choice. |
 | `raster.hide-enc` | Hide the ENC, so that only the picture shows. | all | Apple `Library/RasterModel.swift:77`<br>Linux `engine/controller.c:1519`<br>Windows `engine/lk_controller.c:900`<br>Android `charts/RasterController.kt:147` | `lookout_set_chart_hidden`<br>`lookout_chart_hidden` | Hide. The core says hidden, and the label says ENC OFF. A restart keeps it. |
 | `raster.folder` | Add a folder of pictures from the menu. | Linux, Windows | Linux `ui/window.c:188`<br>Windows `library/ui/Raster.cpp:275` | `lookout_scan_raster` | A folder with 3 pictures adds 3. The other systems add the folder as a set. |
-| `raster.forget` | Forget all pictures from the menu. The files stay. | Mac, Linux, Windows | Apple `App/Commands.swift:110`<br>Linux `ui/window.c:127`<br>Windows `library/ui/Raster.cpp:315` |  | Forget and restart: no picture in the list, and the files are there. |
+| `raster.forget` ✓ | Forget all pictures from the menu. The files stay. | Mac, Linux, Windows | Apple `App/Commands.swift:110`<br>Linux `ui/window.c:127`<br>Windows `library/ui/Raster.cpp:315` |  | Forget and restart: no picture in the list, and the files are there. |
 
 ## Getting charts from NOAA
 
