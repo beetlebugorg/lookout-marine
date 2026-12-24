@@ -45,6 +45,8 @@ Label.warn { font-size: 13px; font-weight: 600; color: var(--warn); }
 Label.title { font-size: 20px; font-weight: 700; }
 Label.sub { font-size: 14px; color: var(--soft); }
 Label.sub.warn { color: var(--warn); }
+Label.credit { background: var(--card); color: var(--ink); font-size: 12px; border-radius: 8px; padding: 2px 8px; }
+Label.thumb { background: var(--line); color: var(--soft); border-radius: 10px; font-size: 14px; }
 
 Button { color: var(--ink); background: transparent; border: 1px solid transparent; border-radius: 14px; font-size: 17px; font-weight: 600; box-shadow: none; padding: 0; outline: 3px solid transparent; outline-offset: 1px; }
 Button:hover { background: var(--press); }

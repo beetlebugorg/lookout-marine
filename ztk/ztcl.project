@@ -4,6 +4,6 @@ name lookout
 version 0.1.0
 tcl 9.1
 main app/app.tcl
-files {app/theme.css app/net.tcl app/icons.tcl app/screen.tcl app/start.tcl app/chart/gestures.tcl app/chart/menu.tcl app/chart/files.tcl app/chart/goto.tcl app/hud/cross.tcl app/hud/numbers.tcl app/hud/scale.tcl app/hud/buttons.tcl app/pick/report.tcl app/alarm/sound.tcl app/alarm/banner.tcl app/library/ready.tcl app/page.tcl app/settings/chart.tcl app/library/charts.tcl app/noaa/coast.tcl app/noaa/waters.tcl app/plugins.tcl app/boat/tables.tcl app/settings/advanced.tcl app/about.tcl app/window.tcl app/commands.tcl app/menu.tcl test/drive.tcl test/core.tcl test/app/plugins.tcl test/app/screen.tcl}
+files {app/theme.css app/net.tcl app/icons.tcl app/screen.tcl app/start.tcl app/chart/gestures.tcl app/chart/menu.tcl app/chart/files.tcl app/chart/goto.tcl app/hud/cross.tcl app/hud/numbers.tcl app/hud/scale.tcl app/hud/buttons.tcl app/pick/report.tcl app/alarm/sound.tcl app/alarm/banner.tcl app/library/ready.tcl app/page.tcl app/settings/chart.tcl app/library/charts.tcl app/noaa/coast.tcl app/noaa/waters.tcl app/online/links.tcl app/plugins.tcl app/boat/tables.tcl app/settings/advanced.tcl app/about.tcl app/window.tcl app/commands.tcl app/menu.tcl test/drive.tcl test/core.tcl test/app/plugins.tcl test/app/screen.tcl}
 tests test/app
 allow {event clock}

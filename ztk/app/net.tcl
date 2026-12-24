@@ -5,9 +5,13 @@
 #                              is the one of HTTP, or 0 when no whole file came
 #   net::cancel ID             nobody needs it any more, and COMMAND gets nothing
 #
-# A search for an address and the start of a secure connection block. So each
-# file has a thread, and the window never waits. The program says which hosts a
-# script can reach (src/main.zig).
+#   net::small ID URL COMMAND  the same for many small files, such as the tiles of
+#                              a chart. COMMAND gets BYTES STATUS, one time
+#   net::drop ?ID?             nobody needs it any more. With no ID: none of them
+#
+# A search for an address and the start of a secure connection block. So a large
+# file has a thread of its own, and the small ones share a few threads that keep
+# their connections. The window never waits.
 
 namespace eval net {
     # ID to {THREAD COMMAND TIMER}
@@ -16,12 +20,29 @@ namespace eval net {
     variable quiet 30000
     # {PREFIX OTHER}: a test loads from another place
     variable instead {}
+    # The small files: ID to {URL COMMAND THREAD TIMER}, and the ones that wait
+    variable wants {}
+    variable queue {}
+    # THREAD to the ID that it loads, or to nothing
+    variable crew {}
+    variable most 6
 
-    # What the thread runs. `take` waits until the window has the piece, so a
-    # large file is never whole in the memory.
-    variable worker {
+    # What each thread runs
+    variable common {
         package require http
         http::config -useragent "LookoutMarine/1.0 (+https://beetlebug.org/)" -accept */*
+        # The address that a file moved to, or nothing. Never from https to http.
+        proc moved {url token} {
+            set to [http::metaValue $token location]
+            if {[http::ncode $token] ni {301 302 303 307 308}} return
+            regexp {^([a-z]+:)//[^/]+} $url host way
+            if {[string match //* $to]} { set to $way$to } elseif {[string match /* $to]} { set to $host$to }
+            if {[string match https://* $to] || ($way eq "http:" && [string match http://* $to])} { return $to }
+        }
+    }
+    # A thread for one large file. `take` waits until the window has the piece, so a
+    # large file is never whole in the memory.
+    variable worker {
         proc take {bytes status done} { catch { thread::send $::window [list net::Took $::id $bytes $status $done] } }
         proc load {url hops} {
             if {[catch { http::geturl $url -binary 1 -blocksize 262144 -headers {Referer https://beetlebug.org/} -handler piece -command [list loaded $url $hops] }]} { take {} 0 1 }
@@ -36,27 +57,51 @@ namespace eval net {
             upvar #0 $token state
             set status [http::ncode $token]
             set size [http::metaValue $token content-length]
-            set to [http::metaValue $token location]
+            set to [moved $url $token]
             set whole [expr {[http::status $token] eq "ok" && ($size eq "" || $size == $state(currentsize))}]
             http::cleanup $token
-            if {$status in {301 302 303 307 308}} {
-                if {[string match /* $to]} { regexp {^[a-z]+://[^/]+} $url host; set to $host$to }
-                # Never from https to http
-                if {$hops && [string match [lindex [split $url /] 0]//* $to]} { after idle [list load $to [expr {$hops - 1}]]; return }
-                set whole 0
-            }
+            if {$to ne "" && $hops} { after idle [list load $to [expr {$hops - 1}]]; return }
+            if {$status in {301 302 303 307 308}} { set whole 0 }
             if {![string is integer -strict $status] || ($status < 300 && !$whole) || !$whole && $status < 400} { set status 0 }
             take {} $status 1
         }
     }
+    # A thread for the small files, one after the other
+    variable helper {
+        proc small {id url hops keep} {
+            if {[catch { http::geturl $url -binary 1 -keepalive $keep -timeout 30000 -headers {Referer https://beetlebug.org/} -command [list have $id $url $hops $keep] }]} {
+                if {$keep} { after idle [list small $id $url $hops 0] } else { give $id {} 0 }
+            }
+        }
+        proc have {id url hops keep token} {
+            set ok [expr {[http::status $token] eq "ok"}]
+            set status [http::ncode $token]
+            set to [moved $url $token]
+            set bytes [http::data $token]
+            set late [expr {[http::status $token] eq "timeout"}]
+            http::cleanup $token
+            # The server can close a connection that waited too long.
+            if {!$ok && $keep && !$late} { after idle [list small $id $url $hops 0]; return }
+            if {$to ne "" && $hops} { after idle [list small $id $to [expr {$hops - 1}] $keep]; return }
+            if {!$ok || ![string is integer -strict $status] || $status in {301 302 303 307 308}} { set status 0 }
+            give $id [expr {$status >= 200 && $status < 300 ? $bytes : ""}] $status
+        }
+        proc give {id bytes status} { catch { thread::send -async $::window [list net::Have [thread::id] $id $bytes $status] } }
+    }
+}
+
+proc net::Place {url} {
+    variable instead
+    foreach {from to} $instead { if {[string match $from* $url]} { return $to[string range $url [string length $from] end] } }
+    return $url
 }
 
 proc net::get {id url command} {
     variable loads
+    variable common
     variable worker
-    variable instead
-    foreach {from to} $instead { if {[string match $from* $url]} { set url $to[string range $url [string length $from] end] } }
-    if {[catch { thread::create "[list set id $id]; [list set window [thread::id]]; $worker; [list after idle [list load $url 5]]; thread::wait" } thread]} {
+    set url [Place $url]
+    if {[catch { thread::create "[list set id $id]; [list set window [thread::id]]; $common; $worker; [list after idle [list load $url 5]]; thread::wait" } thread]} {
         after idle [list {*}$command {} 0 1]
         return
     }
@@ -82,4 +127,76 @@ proc net::Took {id bytes status done} {
     after cancel $timer
     if {$done} { cancel $id } else { dict set loads $id [list $thread $command [Timer $id]] }
     {*}$command $bytes $status $done
+}
+
+proc net::small {id url command} {
+    variable wants
+    variable queue
+    dict set wants $id [list [Place $url] $command "" ""]
+    lappend queue $id
+    Next
+}
+
+proc net::drop {args} {
+    variable wants
+    foreach id [expr {[llength $args] ? $args : [dict keys $wants]}] {
+        if {![dict exists $wants $id]} continue
+        after cancel [lindex [dict get $wants $id] 3]
+        # A thread that loads it goes on, and nobody takes the file.
+        dict unset wants $id
+    }
+}
+
+# Gives the files that wait to the threads that are free.
+proc net::Next {} {
+    variable wants
+    variable queue
+    variable crew
+    variable most
+    variable quiet
+    variable common
+    variable helper
+    while {$queue ne ""} {
+        set id [lindex $queue 0]
+        if {[dict exists $wants $id] && [lindex [dict get $wants $id] 2] eq ""} {
+            set thread [lindex [dict keys [dict filter $crew value ""]] 0]
+            if {$thread eq ""} {
+                if {[dict size $crew] >= $most} return
+                if {[catch { thread::create "[list set window [thread::id]]; $common; $helper; thread::wait" } thread]} { set queue [lrange $queue 1 end]; after idle [list net::Late $id]; continue }
+            }
+            lassign [dict get $wants $id] url command
+            dict set crew $thread $id
+            # A thread that blocks says nothing, so this side looks at the time too.
+            dict set wants $id [list $url $command $thread [after [expr {$quiet + 5000}] [list net::Late $id]]]
+            thread::send -async $thread [list small $id $url 5 1]
+        }
+        set queue [lrange $queue 1 end]
+    }
+}
+
+proc net::Have {thread id bytes status} {
+    variable wants
+    variable crew
+    # A thread that was given up
+    if {![dict exists $crew $thread]} return
+    dict set crew $thread ""
+    if {[dict exists $wants $id] && [lindex [dict get $wants $id] 2] eq $thread} {
+        lassign [dict get $wants $id] url command - timer
+        after cancel $timer
+        dict unset wants $id
+        {*}$command $bytes $status
+    }
+    Next
+}
+
+# No answer in time: another thread takes the place of this one.
+proc net::Late {id} {
+    variable wants
+    variable crew
+    if {![dict exists $wants $id]} return
+    lassign [dict get $wants $id] url command thread
+    dict unset wants $id
+    if {$thread ne ""} { dict unset crew $thread; catch { thread::release $thread } }
+    {*}$command {} 0
+    Next
 }

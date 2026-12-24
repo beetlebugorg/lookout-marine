@@ -19,6 +19,9 @@
 #   page::step NAME SUB TEXT COMMAND             minus and plus: -1 or 1
 #   page::pick NAME SUB {KEY TEXT ...} KEY COMMAND      one of two to four. With
 #                                                no NAME it takes the whole line
+#   page::choice NAME SUB BOOL COMMAND IMAGE ?MORE?      one of the rows that a
+#                                                person chooses from, with a
+#                                                picture. The arrow runs MORE
 #   page::field NAME SUB TEXT COMMAND ENTER ?WRONG?      a line to type in. COMMAND
 #                                                gets each new text, and ENTER runs
 #                                                at the key Return. With WRONG, SUB
@@ -383,6 +386,41 @@ proc page::on {name sub is command {more ""}} {
     $w.c configure -command [list page::Switched $w $command]
     if {$more ne ""} { $w.both.more configure -command $more }
 }
+proc page::choice {name sub is command image {more ""}} {
+    lassign [Named choice $name $sub] w new
+    if {$new} {
+        label $w.picture
+        ztk::class $w.picture add thumb
+        place $w.picture -x 20 -rely 0.5 -y -1 -width 84 -height 63 -anchor w
+        grid rowconfigure $w {0 3} -minsize 18
+        frame $w.both
+        ztk::class $w.both add clear
+        # The check says it with more than a color.
+        button $w.c -width 48 -height 48
+        ztk::class $w.c add to
+        ztk::accessible $w.c -name $name -role radio
+        pack $w.c -in $w.both -side left
+        raise $w.c
+        if {$more ne ""} {
+            button $w.both.more -image icon-next -width 40 -height 48
+            ztk::class $w.both.more add to
+            ztk::accessible $w.both.more -name "$name: more"
+            pack $w.both.more -side left
+        }
+        Control $w $w.both
+        grid configure $w.both -padx {0 8}
+        Words $w $w.c
+        bind $w.picture <ButtonRelease-1> [list page::Press $w.c %W %x %y]
+    }
+    foreach l [list $w.name $w.sub] { if {[winfo manager $l] ne ""} { grid configure $l -padx {118 8} } }
+    if {[$w.picture cget -image] ne $image} { $w.picture configure -image $image }
+    set image [expr {$is ? "icon-check" : ""}]
+    if {[$w.c cget -image] ne $image} { $w.c configure -image $image }
+    ztk::accessible $w.c -description [expr {$is ? "Chosen" : ""}]
+    $w.c configure -command $command
+    if {$more ne ""} { $w.both.more configure -command $more }
+}
+
 proc page::Switched {w command} { variable value; {*}$command $value($w) }
 
 proc page::step {name sub text command} {
@@ -564,6 +602,7 @@ proc page::Wrap {} {
     foreach w [dict values $rows] {
         set room [expr {$all - 40}]
         foreach c [list $w.both $w.c $w.word] { if {[winfo exists $w.rule] && [winfo exists $c]} { set room [expr {$all - 48 - [winfo reqwidth $c]}]; break } }
+        if {[winfo exists $w.picture]} { set room [expr {max(40, $room - 98)}] }
         foreach l [list $w.name $w.sub $w.text] {
             if {[winfo exists $l] && [$l cget -wraplength] != $room} { $l configure -wraplength $room }
         }
