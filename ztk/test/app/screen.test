@@ -52,6 +52,79 @@ test boat.numbers-3 {an old number says its age, and after two minutes it is gon
     lappend out [number depth] [winfo ismapped .bar.numbers.depth.age] [winfo ismapped .bar.numbers.depth.dash]
 } -result {5.4 {25 s} 1 {Depth 5.4 m, 25 s old} {– –} {2 min} 5.1 0 0}
 
+proc fix {} { .bar.numbers.fix.value cget -text }
+proc cut {w} { expr {[winfo width $w] < [winfo reqwidth $w] || [winfo height $w] < [winfo reqheight $w]} }
+
+test hud.position-1 {the position of the boat is in full at each size, and a press copies it} -body {
+    set out {}
+    foreach size {320x640 390x844 640x360 844x390 800x600 1059x700 1280x800} {
+        screen_on computer
+        wm geometry . $size
+        drive::Settle
+        lappend out [string map {\n " "} [fix]] [cut .bar.numbers.fix.value] [wrong]
+    }
+    .bar.numbers.fix.value invoke
+    lappend out [clipboard get] [.note.text cget -text]
+    wait 1600
+    lappend out [winfo exists .note]
+    lsort -unique $out
+} -result {{} 0 {38°58.212'N 076°27.978'W} Copied}
+
+test hud.position-2 {it is the boat, and not the middle of the chart} -body {
+    screen_on phone
+    set asked {}
+    rename ::lookout::format Format
+    proc ::lookout::format {verb args} { if {$verb eq "position"} { lappend ::asked $args }; Format $verb {*}$args }
+    set ::core::fix {state live lon -76.4 lat 38.9}
+    set ::core::view {-70 30 14 0}
+    core::tell View Boat
+    lsort -unique $asked
+} -cleanup { rename ::lookout::format ""; rename Format ::lookout::format } -result {{-76.4 38.9}}
+
+test hud.no-gps-1 {a silent source says for how long, and shows no old position} -body {
+    screen_on phone
+    set ::core::fix {state lost}
+    core::tell Boat
+    set out [list [fix] [lindex [ztk::announce] end] [drive::sees "No position of the boat"]]
+    incr ::hud::since -35
+    wait 1100
+    lappend out [fix] [wrong]
+    # The button of the boat stays, and says why the chart does not go there.
+    drive::click "The place of the boat is not known"
+    lappend out [.note.text cget -text] [core::calls {chart follow ?}]
+    drive::click "No position of the boat"
+    lappend out [page::at]
+    page::back
+    set ::core::fix {state live lon -76.4596 lat 38.9671}
+    core::tell Boat
+    lappend out [fix] [lindex [ztk::announce] end] [drive::sees "Back to boat"]
+} -result {{No position for 5 s} {No position} 1 {No position for 40 s} {} {No position for 40 s} {} {Boat data} {38°58.212'N 076°27.978'W} {The position is back} 1}
+
+test hud.no-gps-2 {with no source a button opens the page of the boat data} -body {
+    screen_on phone fix {state none}
+    set out [list [fix] [wrong]]
+    drive::click "Connect a position"
+    lappend out [page::at]
+} -result {{Connect a position} {} {Boat data}}
+
+test hud.no-gps-3 {nothing moves when the position goes or comes} -body {
+    set bad {}
+    # The first widgets of ztk do not follow the class `wide` of the window yet
+    # (ztk, fix/class-of-a-parent-restyles-children), so the first one of each
+    # size does not count.
+    foreach size {320x640 390x844 844x390 1000x700 1280x800} {
+        set seen {}
+        foreach state {{state none} {state live lon 1 lat 1} {state lost} {state none}} {
+            screen_on computer fix $state follow on
+            wm geometry . $size
+            drive::Settle
+            lappend seen [lmap w {.bar .bar.numbers.speed .bar.buttons.settings .zoom} { box $w }]
+        }
+        if {[llength [lsort -unique [lrange $seen 1 end]]] != 1} { lappend bad $size $seen }
+    }
+    set bad
+} -result {}
+
 test chart.zoom-buttons-1 {the two buttons zoom one level} -body {
     screen_on phone
     drive::click "Zoom in"
@@ -179,7 +252,7 @@ test pick.copy-1 {Copy takes all of the report} -body {
 
 test pick.place-1 {on a phone the object comes up when the sheet would cover it} -body {
     screen_on phone objects [list $::buoy]
-    tap 200 250
+    tap 200 200
     set out [llength [core::calls {chart pan *}]]
     pick::close
     tap 200 480
@@ -220,7 +293,7 @@ test pick.keys-1 {Escape closes the report} -body {
     pick::shown
 } -result 0
 
-test menu.open-1 {the right button gives the report and the position of the place} -body {
+test menu.open-3 {the right button gives the report and the position of the place} -body {
     screen_on computer objects [list $::buoy]
     chart::menu 640 300
     update
@@ -443,6 +516,10 @@ test library.prepare-1 {a cell gets ready with its progress, and opens} -body {
     lappend out [winfo exists .ready] [lindex [core::calls {chart open *}] end]
     # The new charts come into view, then all of them open there.
     core::tell Chart
+    # The first view goes closer before that.
+    set ::core::view {-76.5 38.9 11 0}
+    set ::core::scale 40000
+    core::tell View Chart
     set ::core::view {-76.5 38.9 12 0}
     core::tell View Chart
     lappend out [lindex [core::calls {chart open *}] end] [lindex [core::calls {chart go *}] end]
@@ -486,6 +563,23 @@ test chart.open-view-1 {the app starts at the last place, and a chart that a per
     }
     set out
 } -result {1 2 0 1}
+
+test chart.fit-2 {the first view of a harbor goes on to 1:20,000, one time, and a coast stays} -body {
+    set out {}
+    foreach scale {41356 71459 12000 150000} {
+        screen_on phone state none view {-76 38 5 0} scale 5000000
+        chart::open {/a.pmtiles}
+        set ::core::state open
+        core::tell Chart
+        set ::core::view {-76.46 38.96 13 0}
+        set ::core::scale $scale
+        core::tell View
+        set ::core::view {-76.40 38.90 13 0}
+        core::tell View
+        lappend out [lmap c [core::calls {chart go *}] { format "%s %s %.2f" [lindex $c 2] [lindex $c 3] [lindex $c 5] }]
+    }
+    set out
+} -result {{{-76.46 38.96 14.05}} {{-76.46 38.96 14.84}} {} {}}
 
 test chart.open-view-2 {the night of the last time is there at the start} -body {
     screen_on phone scheme night
@@ -557,7 +651,71 @@ test boat.connections-5 {an answer that comes while a person writes changes no f
     [drive::find Address -role "text field"] get
 } -result 192.168
 
-test plugin.settings-1 {the pages show what each plugin has for them, with no plugin by name} -body {
+test boat.discovery-1 {a server on the network is one press away, and then it is in the list} -body {
+    screen_on phone
+    drive::click "Boat data"
+    set out [list [drive::sees "On the network of the boat"]]
+    lan::server _signalk-ws._tcp "Signal K of Aurora" aurora.local. 3000
+    lappend out [drive::sees "On the network of the boat"] [drive::sees "aurora.local, port 3000"]
+    drive::click "Signal K of Aurora" -role button
+    lappend out [dict remove [lindex [dict get $::core::config org.beetlebug.signalk servers] 0] id]
+    lappend out [drive::sees "On the network of the boat"] [drive::sees "Signal K of Aurora"]
+} -result {0 1 1 {name {Signal K of Aurora} host aurora.local port 3000 websocket 1 enabled 1} 0 1}
+
+test boat.discovery-2 {one server on two networks is one row, and it goes when both are gone} -body {
+    screen_on phone
+    drive::click "Boat data"
+    lan::server _nmea-0183._tcp Gateway gw.local. 10110
+    set gone {lost Gateway type _nmea-0183._tcp domain local.}
+    lan::says browse _nmea-0183._tcp {found Gateway type _nmea-0183._tcp domain local.}
+    set out [list [drive::sees Gateway]]
+    lan::says browse _nmea-0183._tcp $gone
+    lappend out [drive::sees Gateway]
+    lan::says browse _nmea-0183._tcp $gone
+    lappend out [drive::sees Gateway]
+} -result {1 1 0}
+
+test boat.discovery-3 {a server that is in the list already is not offered} -body {
+    screen_on phone config {org.beetlebug.nmea0183 {connections {{id a name Mast host GW.local port 10110 enabled 1}}}}
+    drive::click "Boat data"
+    lan::server _nmea-0183._tcp Gateway gw.local. 10110
+    set out [list [drive::sees Gateway]]
+    lan::server _nmea-0183._tcp Other gw.local. 2000
+    lappend out [drive::sees Other]
+} -result {0 1}
+
+test boat.discovery-4 {the search runs only while the page is open} -body {
+    screen_on phone
+    set out [dict size $::lan::now]
+    drive::click "Boat data"
+    lappend out [dict size $::lan::now]
+    lan::says browse _nmea-0183._tcp {found Slow type _nmea-0183._tcp domain local.}
+    lappend out [dict size $::lan::now]
+    page::close
+    after 700 {set ::waited 1}
+    vwait ::waited
+    lappend out [dict size $::lan::now]
+    page::open "Boat data"
+    update
+    lappend out [dict size $::lan::now] [drive::sees Slow]
+} -result {0 2 3 0 2 0}
+
+test boat.discovery-5 {a system with no search shows the page as before, and an error has its reason} -body {
+    screen_on phone
+    set ::lan::on 0
+    page::open "Boat data"
+    update
+    set out [list [drive::sees "Add connection"]]
+    page::close
+    nearby::Stop
+    set ::lan::on 1
+    page::open "Boat data"
+    update
+    lan::says browse _nmea-0183._tcp {error {the Avahi daemon is not running}}
+    lappend out [drive::sees "The app cannot search the network here: the Avahi daemon is not running."] [drive::sees "Add connection"]
+} -result {1 1 1}
+
+test settings.plugin-rows-1 {the pages show what each plugin has for them, with no plugin by name} -body {
     set out {}
     foreach {page name} {Vessels "Course vector" Alarms "Collision alarm" Display "Upwind angle"} {
         screen_on computer
@@ -582,11 +740,11 @@ test settings.plugin-reset-1 {a step, its limits, and back to the default} -body
 
 test plugin.list-1 {a plugin that stopped says why} -body {
     set stopped [lmap p $::plugins { if {[dict get $p name] eq "Laylines"} { dict set p live 0; dict set p state disabled; dict set p detail "It used too much time." }; set p }]
-    screen_on computer plugins $stopped
+    screen_on computer plugins [list {*}$stopped {id org.example.tides name Tides version 2.1 origin installed live 1 state running detail {} items {} rights {} settings {}}]
     page::open Plugins
     set word {name { dict get [ztk::accessible [drive::find $name -role button]] -description }}
-    list [apply $word "AIS targets"] [apply $word Laylines] [drive::sees "Version 1.0. Part of the app. It used too much time."]
-} -result {On Stopped 1}
+    list [apply $word "AIS targets"] [apply $word Laylines] [drive::sees "Part of the app. It used too much time."] [drive::sees "Version 2.1. You installed it."]
+} -result {On Stopped 1 1}
 
 test boat.connections-6 {the state of a connection is in the words of a sailor} -body {
     lmap {state detail} {connected "42 msg/s" connected "0 deltas/s" connected "own ship not named" reconnecting "" unreachable ""} {
@@ -619,6 +777,18 @@ test plugin.install-1 {a file shows what it may do, and only the button installs
     lappend out [core::calls {plugin install *}] [page::at] [drive::sees Tides]
 } -result {Install 1 0 Plugins 0 {{plugin install /d/Tides.lkplug -command {plugin::Installed Tides}}} Plugins 1}
 
+test library.opened-file-1 {a plugin that another app opens asks, and a chart goes on the list} -body {
+    screen_on phone file $::tides
+    start::show
+    event generate . <<OpenFile>> -data "/d/My Tides.lkplug"
+    update
+    set out [list [page::at] [core::calls {plugin inspect *}] [winfo exists .start] [llength [core::calls {plugin install *}]] [core::calls {library prepare *}]]
+    page::close
+    event generate . <<OpenFile>> -data "/d/My Bay.zip"
+    update
+    lappend out [core::calls {library prepare *}] [page::at]
+} -result {Install {{plugin inspect {/d/My Tides.lkplug} -command {plugin::Offered {/d/My Tides.lkplug}}}} 0 0 {} {{library prepare {/d/My Bay.zip}}} Charts}
+
 test plugin.install-2 {an update says what is new, and an older version says so} -body {
     screen_on computer file [dict merge $::tides {installed {version 2.0 origin installed adds {"Raise alarms."} drops {} older 1}}]
     plugin::Offer /d/Tides.lkplug
@@ -650,7 +820,7 @@ test plugin.list-3 {a plugin that waits has a page, and says what for} -body {
     page::open Plugins
     update
     drive::click "Own ship" -role button
-    list [drive::sees Waiting] [drive::sees "Version 1.0. Part of the app. Waiting for position."]
+    list [drive::sees Waiting] [drive::sees "Part of the app. Waiting for position."]
 } -result {1 1}
 
 set ::ships {
@@ -748,7 +918,7 @@ proc covered {size insets} {
 set upright {top 59 left 0 bottom 34 right 0 keyboard 0}
 set side {top 0 left 59 bottom 21 right 59 keyboard 0}
 
-test hud.narrow-1 {no part is under the notch or the bar at the foot of a phone} -body {
+test hud.narrow-3 {no part is under the notch or the bar at the foot of a phone} -body {
     set out {}
     foreach {size insets} [list 393x852 $upright 852x393 $side] {
         foreach open {{} start::show {pick::ask 200 200} {page::open "Boat data"} {screen::note "A line"}} {
@@ -881,15 +1051,15 @@ test settings.symbols-1 {the three switches of the symbols} -body {
         [setting boundaries { drive::click "Symbols on boundaries" -role "check box" }]
 } -result {1 1 plain}
 
-test settings.sizes-1 {the size stops at half and at twice} -body {
-    screen_on computer mariner {size 0.55}
+test settings.sizes-1 {the size stops at the one of S-52 and at twice} -body {
+    screen_on computer mariner {size 1.05}
     page::open Display
     set out {}
     foreach n {1 2} { lappend out [format %.2f [setting size { drive::click "All symbols and text: less" }]] }
     lookout::mariner set size 1.98
     foreach n {1 2} { lappend out [format %.2f [setting size { drive::click "All symbols and text: more" }]] }
     set out
-} -result {0.50 0.50 2.00 2.00}
+} -result {1.00 1.00 2.00 2.00}
 
 test settings.contours-1 {the safety line takes the other two with it, and they never move it} -body {
     screen_on computer mariner {shallow-contour 4.0 safety-contour 5.0 deep-contour 6.0}
@@ -938,6 +1108,32 @@ test settings.soundings-1 {the depth numbers follow the amount, or are always or
     flex scroll .page.view 0 1000
     list [setting soundings { drive::click Always }] [setting soundings { drive::click Never }] [setting soundings { drive::click "With All" }]
 } -result {on off category}
+
+test settings.fallback-font-1 {a language that the font of the chart cannot write gets a font of the system} -setup {
+    rename ::font::Files kept
+    proc ::font::Files {folder} { expr {$folder eq "/usr/share/fonts" ? {/f/unifont.otf /f/Sans-Bold.otf /f/Sans-Regular.otf} : ""} }
+} -body {
+    screen_on computer
+    set ::font::found {}
+    set ::font::now ""
+    set out [core::calls {font use*}]
+    set ::core::languages {jpn eng}
+    event generate . <<LookoutChart>>
+    event generate . <<LookoutChart>>
+    lappend out {*}[core::calls {font use*}]
+    set ::core::languages {eng}
+    event generate . <<LookoutChart>>
+    lappend out [lindex [core::calls {font use*}] end]
+} -cleanup {
+    rename ::font::Files {}
+    rename kept ::font::Files
+    set ::font::found {}
+    set ::font::now ""
+} -result {{font use /f/Sans-Regular.otf} {font use {}}}
+
+test settings.fallback-font-2 {a plain face goes before a bold one, and a font of points goes last} -body {
+    lmap f [font::Sorted {/f/unifont.otf /f/NotoSansCJK-Bold.ttc /f/NotoSerifCJK-Light.ttc /f/NotoSansCJK-Regular.ttc}] { file tail $f }
+} -result {NotoSansCJK-Regular.ttc NotoSansCJK-Bold.ttc NotoSerifCJK-Light.ttc unifont.otf}
 
 test settings.text-1 {the three switches of the text} -body {
     screen_on computer
@@ -1035,7 +1231,7 @@ test library.list-2 {a bar shows how many charts are for each scale} -body {
     lappend out [expr {"General 2, Coastal 10, Harbor 30" in [text_of]}]
 } -match glob -result {2 1 p1 [45] p2 2[34] p4 7[01] 1}
 
-test library.ready-9 {a chart that is ready already comes into view, and not all the others} -body {
+test library.prepare-2 {a chart that is ready already comes into view, and not all the others} -body {
     screen_on phone charts {/c/A.pmtiles /c/US5MD1MC.pmtiles /c/Z.pmtiles}
     chart::open {/d/US5MD1MC.000}
     set ::core::progress {state done path /d/US5MD1MC.000 done 0 total 0 chart {} reason {}}
@@ -1043,7 +1239,7 @@ test library.ready-9 {a chart that is ready already comes into view, and not all
     core::calls {chart open *}
 } -result {{chart open /c/US5MD1MC.pmtiles}}
 
-test library.ready-10 {the charts of before that the app reads during the work are not new} -body {
+test library.prepare-3 {the charts of before that the app reads during the work are not new} -body {
     screen_on phone
     chart::open {/d/US5MD1MC.000}
     set ::core::progress {state working path /d/US5MD1MC.000 done 0 total 1 chart {} reason {}}
@@ -1053,6 +1249,23 @@ test library.ready-10 {the charts of before that the app reads during the work a
     core::tell Library
     core::calls {chart open *}
 } -result {{chart open /c/US5MD1MC.pmtiles}}
+
+test library.prepare-4 {after a download from NOAA, a file of the person shows, or says why it does not} -body {
+    screen_on phone noaa {work running}
+    core::tell Noaa
+    set ::core::charts {/n/A.pmtiles /c/US5MD1MC.pmtiles}
+    set ::core::noaa {work done}
+    core::tell Noaa
+    set ::core::calls {}
+    chart::open {/d/US5MD1MC.000}
+    set ::core::progress {state done path /d/US5MD1MC.000 done 0 total 0 chart {} reason {}}
+    core::tell Library
+    set out [list [core::calls {chart open *}]]
+    chart::open {/d/text.000}
+    set ::core::progress {state failed path /d/text.000 done 0 total 0 chart {} reason {there is no chart in it}}
+    core::tell Library
+    lappend out [.note.text cget -text]
+} -result {{{chart open /c/US5MD1MC.pmtiles}} {text.000 did not open: there is no chart in it.}}
 
 test library.drop-1 {a drop on the window goes the way of the dialog} -body {
     screen_on computer
@@ -1071,3 +1284,42 @@ test library.list-3 {two sets of one office have the name of their file too} -bo
     drive::click "NOAA, The Bay.zip: more"
     lappend out [.page.top.title cget -text]
 } -result {0 1 1 {NOAA, The Bay.zip}}
+
+test window.building-3 {a chart that builds for a moment says nothing, and a longer one does} -body {
+    screen_on phone building 1
+    core::tell Chart
+    set out [winfo exists .note]
+    after 500 {set ::later 1}; vwait ::later
+    lappend out [drive::sees "Building chart…"]
+    core::tell Chart
+    lappend out [drive::sees "Building chart…"]
+    set ::core::building 0
+    core::tell Chart
+    lappend out [winfo exists .note]
+} -result {0 1 1 0}
+
+test window.loader-1 {the start says each step, and the symbols only when they are made} -body {
+    set set {{id a name Bay kind folder path /d/Bay on 1 read 0 charts 1 bytes 1 pictures 0 waiting 0 failed 0}}
+    screen_on phone state {opening symbols} sets $set
+    ready::open
+    set out [list [.note.text cget -text]]
+    foreach state {opening open} { set ::core::state $state; core::tell Chart; lappend out [.note.text cget -text] }
+    set ::core::sets [list [dict replace [lindex $set 0] read 1]]
+    set ::core::state opening
+    core::tell Library
+    lappend out [.note.text cget -text]
+    set ::core::state open
+    core::tell Chart
+    lappend out [winfo exists .note]
+} -result {{Preparing the symbols, only at the first start…} {Finding your charts…} {Finding your charts…} {Opening the chart…} 0}
+
+test window.open-error-2 {a file that is not a chart gives a reason, and the app stays open} -body {
+    screen_on phone state none
+    chart::open {/letter.pmtiles}
+    set ::core::state {failed "It is not a chart."}
+    core::tell Chart
+    set out [drive::sees "This chart did not open. It is not a chart."]
+    drive::click "Close the message"
+    drive::click Charts
+    lappend out [page::at]
+} -result {1 Charts}

@@ -9,7 +9,7 @@ proc chart::Open {x y status at args} {
     if {$status ne "ok"} return
     set m $widget.menu
     destroy $m
-    ::menu $m -tearoff 0
+    menu::new $m
     # A press on the position copies it, so the title is not a dead line.
     set text [::lookout::format position {*}$at]
     $m add command -label "What is here?" -command [list pick::ask $x $y]
@@ -21,4 +21,9 @@ proc chart::Open {x y status at args} {
     tk_popup $m [expr {[winfo rootx $widget] + $x}] [expr {[winfo rooty $widget] + $y}]
 }
 
-proc chart::CopyText {text} { clipboard clear; clipboard append $text }
+proc chart::CopyText {text} {
+    clipboard clear
+    clipboard append $text
+    screen::note Copied
+    after 1500 { if {[winfo exists .note] && [.note.text cget -text] eq "Copied"} { screen::note "" } }
+}

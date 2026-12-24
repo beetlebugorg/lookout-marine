@@ -16,6 +16,8 @@ namespace eval chart {
     variable from {}
     variable place {}
     variable late {}
+    # The first view can go closer.
+    variable closer 0
 }
 
 proc chart::choose {} {
@@ -71,12 +73,29 @@ proc chart::Show {paths {new {}}} {
     ::lookout::chart open [expr {$all ne "" ? $new : $paths}]
 }
 
+# All of a harbor chart is often at 1:40,000, and there the chart itself hides
+# its buoys and lights. So the first view goes on to 1:20,000. A chart of a
+# coast stays as it is, as its middle would be open water.
+proc chart::Closer {} {
+    variable closer
+    variable from
+    set view [::lookout::chart view]
+    if {!$closer || $view eq $from} return
+    set closer 0
+    set scale [::lookout::chart scale]
+    if {$scale <= 20000 || $scale > 100000} return
+    set from $view
+    lassign $view lon lat zoom turn
+    ::lookout::chart go $lon $lat -zoom [expr {$zoom + log($scale / 20000.0) / log(2)}] -rotation $turn
+}
+
 # The new charts are in view, so now all charts open at the same place.
 proc chart::Behind {} {
     variable all
     variable place
     variable from
     variable late
+    Closer
     if {$all eq "" || $from eq "" || [::lookout::chart view] eq $from} return
     after cancel $late
     set place [::lookout::chart view]
@@ -91,23 +110,23 @@ proc chart::State {} {
     variable place
     lassign [::lookout::chart state] state reason
     switch $state {
-        opening { screen::note "Opening the chart…" }
+        opening Tell
         failed {
             set fitting 0
             screen::note "This chart did not open. $reason" 1
         }
         open {
-            screen::note ""
+            Tell
             # An open chart starts as an overview of the world.
             if {$fitting} {
                 set fitting 0
                 variable all
-                variable from ""
-                if {$all ne ""} {
-                    set from [::lookout::chart view]
-                    # The view can be the right one already.
-                    variable late [after 2000 { set ::chart::from none; chart::Behind }]
-                }
+                variable from [::lookout::chart view]
+                variable closer 1
+                # The view can be the right one already.
+                variable late
+                after cancel $late
+                set late [after 2000 { set ::chart::from none; chart::Behind; set ::chart::closer 0 }]
                 ::lookout::chart fit
             } elseif {$place ne ""} {
                 lassign $place lon lat zoom turn
@@ -115,6 +134,26 @@ proc chart::State {} {
                 ::lookout::chart go $lon $lat -zoom $zoom -rotation $turn
             }
         }
-        default { screen::note "" }
+        default Tell
     }
+}
+
+# What the app does now, in the line at the top. A pan builds a picture for a
+# moment, and only a longer one gets a message.
+proc chart::Tell {} {
+    after cancel chart::Built
+    set text [Step]
+    if {$text eq "" && [::lookout::chart building]} {
+        if {[winfo exists .note] && [.note.text cget -text] eq "Building chart…"} return
+        after 400 chart::Built
+    }
+    screen::note $text
+}
+proc chart::Built {} { if {[Step] eq "" && [::lookout::chart building]} { screen::note "Building chart…" } }
+
+proc chart::Step {} {
+    lassign [::lookout::chart state] state what
+    if {$state eq "opening" && $what eq "symbols"} { return "Preparing the symbols, only at the first start…" }
+    if {[ready::finding]} { return "Finding your charts…" }
+    if {$state eq "opening"} { return "Opening the chart…" }
 }

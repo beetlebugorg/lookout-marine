@@ -20,6 +20,15 @@ set place [dict get [lindex $table::rows 0] at]
 [lindex [winfo children .page.view.rows] end].c invoke
 check "a press takes the chart to it" {[lindex [lookout::chart view] 0] ne "" && abs([lindex [lookout::chart view] 0] - [lindex $place 0]) < 0.001}
 page::close
+table::open
+check "the list is back" {[string match {*367000001* Alarm} [lindex [rows] 0]]}
+lookout::chart open {}
+# The chart thread works in order, so the new plugins answer what is asked after
+# the open. The old rows go here: the plugins can be back before the next ask.
+set table::rows {}
+table::Ask
+check "a new chart: the plugins start again, and the list fills" {[string match {*367000001*} [lindex $table::rows 0]]}
+page::close
 table::Ask
 check "the page asks no more" {$table::at eq "" && $table::next eq ""}
 exit

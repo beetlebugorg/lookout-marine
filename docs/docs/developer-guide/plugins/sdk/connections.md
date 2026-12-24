@@ -3,9 +3,6 @@ id: connections
 title: Connecting to instruments
 ---
 
-import Tabs from '@theme/Tabs';
-import TabItem from '@theme/TabItem';
-
 # Connecting to instruments
 
 **Capabilities:** `net.tcp-client`, or `net.ws` with the hosts named, plus
@@ -20,9 +17,6 @@ One declaration gives the plugin the whole surface: the settings section the
 mariner fills in, a socket per connection, the reconnect clock, the failure
 count behind "unreachable", the pause switch, the per-connection status and
 the plugin's own status line.
-
-<Tabs groupId="plugin-language">
-<TabItem value="zig" label="Zig" default>
 
 ```zig
 const lk = @import("lk2");
@@ -54,97 +48,6 @@ pub fn onData(conn: *Connections.Connection, bytes: []const u8) void {
     conn.count(1);
 }
 ```
-
-</TabItem>
-<TabItem value="go" label="Go">
-
-```go
-package main
-
-import lk "github.com/beetlebugorg/lookout-marine/sdk/go/lookout"
-
-// One connection: the plugin's extra columns, and the state its parser keeps.
-type feed struct {
-	WebSocket bool `lk:"websocket" label:"WebSocket" desc:"Connect with a websocket instead of a plain TCP stream." default:"false"`
-
-	partial []byte
-}
-
-var servers = lk.Connections(lk.ConnOpts{
-	Key:         "servers",
-	Group:       "Signal K servers",
-	AddLabel:    "Add Server",
-	StatusEmpty: "no servers",
-	RateNoun:    "delta",
-	State:       func() any { return &feed{} },
-})
-
-type signalK struct{}
-
-func init() { lk.Register(&signalK{}) }
-
-func main() {}
-
-// OnData is bytes from one connection's socket.
-func (p *signalK) OnData(conn *lk.Conn, data []byte) {
-	s := conn.State.(*feed)
-	s.partial = append(s.partial, data...)
-	conn.Count(1)
-}
-```
-
-</TabItem>
-<TabItem value="rust" label="Rust">
-
-```rust
-use lookout as lk;
-
-lk::columns! {
-    pub struct SkColumns {
-        websocket: Flag {
-            label: "WebSocket",
-            desc: "Connect with a websocket instead of a plain TCP stream.",
-            default: false,
-        },
-    }
-}
-
-struct Servers;
-
-impl lk::ConnSpec for Servers {
-    type Columns = SkColumns;       // beyond the four every list carries
-    type State = Vec<u8>;           // per-connection parse state: the partial line
-    const OPTS: lk::ConnOpts = lk::ConnOpts {
-        key: "servers",
-        group: "Signal K servers",
-        add_label: "Add Server",
-        status_empty: "no servers",
-        rate_noun: "delta",
-        ..lk::ConnOpts::DEFAULT
-    };
-}
-
-#[derive(Default)]
-struct SignalK;
-
-lk::plugin!(SignalK, connections: Servers);
-
-impl lk::Plugin for SignalK {
-    // It publishes and draws nothing, so it asks for no draw timer.
-    const DRAW_RATE_MS: i64 = 0;
-}
-
-impl lk::Source<Servers> for SignalK {
-    /// Bytes from one connection's socket.
-    fn on_data(&mut self, conn: &mut lk::Connection<Servers>, bytes: &[u8]) {
-        conn.state.extend_from_slice(bytes);
-        conn.count(1);
-    }
-}
-```
-
-</TabItem>
-</Tabs>
 
 Every connection has a name, an address, a port and an on switch, and Lookout
 owns those fields. The `websocket` field above is the plugin's own, and so is
@@ -212,9 +115,6 @@ typing anything. Name the service types your list accepts, and a shell browses
 for them while the settings window is open, offering each answer above the Add
 button with the address it answered on.
 
-<Tabs groupId="plugin-language">
-<TabItem value="zig" label="Zig" default>
-
 ```zig
 pub const Connections = lk.connections(.{
     .key = "servers",
@@ -223,36 +123,6 @@ pub const Connections = lk.connections(.{
     // …
 });
 ```
-
-</TabItem>
-<TabItem value="go" label="Go">
-
-```go
-var servers = lk.Connections(lk.ConnOpts{
-	Key:      "servers",
-	Group:    "Signal K servers",
-	Discover: []lk.Discover{{Service: "_signalk-ws._tcp", Set: `{"websocket":true}`}},
-	// …
-})
-```
-
-</TabItem>
-<TabItem value="rust" label="Rust">
-
-```rust
-const OPTS: ConnOpts = ConnOpts {
-    key: "servers",
-    group: "Signal K servers",
-    discover: &[Discover {
-        service: "_signalk-ws._tcp",
-        set: r#"{"websocket":true}"#,
-    }],
-    ..ConnOpts::DEFAULT
-};
-```
-
-</TabItem>
-</Tabs>
 
 A row added from a find takes the service's name, host name and port. `set` is
 a JSON object of the other columns it takes, and it is what makes a find

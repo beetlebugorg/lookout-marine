@@ -3,6 +3,8 @@
 #   menu::open W    on Linux and Windows the button W on the chart, and on a Mac
 #                   the menu bar of the system. A phone and a tablet have none.
 #   menu::fill M    writes the menu as it is now
+#   menu::new M     an empty menu. Its rows are high after the first touch of a
+#                   finger.
 #
 # The texts, the keys, and what is off come from app/commands.tcl.
 
@@ -20,23 +22,29 @@ proc menu::open {w {system ""}} {
     $w configure -text Menu -compound top
 }
 
+proc menu::new {m} {
+    ::menu $m -tearoff 0
+    if {$::app::finger} { ztk::class $m add finger }
+    return $m
+}
+
 proc menu::Post {w} {
     destroy $w.m
-    ::menu $w.m -tearoff 0
+    new $w.m
     fill $w.m
     tk_popup $w.m [winfo rootx $w] [expr {[winfo rooty $w] + [winfo height $w] + 6}]
 }
 
 proc menu::fill {m} {
-    $m add cascade -label Chart -menu [::menu $m.chart -tearoff 0]
+    $m add cascade -label Chart -menu [new $m.chart]
     Chart $m.chart
-    Items $m {boat vessels - charts folder file - full settings - about}
+    Items $m {boat vessels - charts folder file - full settings - licenses about}
 }
 
 proc menu::Chart {m} {
     variable on
     Items $m {zoom-in zoom-out fit north - goto scale -}
-    $m add cascade -label Colors -menu [::menu $m.colors -tearoff 0]
+    $m add cascade -label Colors -menu [new $m.colors]
     set on(scheme) [::lookout::mariner get scheme]
     foreach s {day dusk night} {
         $m.colors add radiobutton -label [string totitle $s] -variable ::menu::on(scheme) -value $s -command [list screen::scheme $s]
@@ -57,8 +65,10 @@ proc menu::Items {m ids} {
     }
 }
 
+# A narrow window has no room for the keys, and a touch screen has mostly none.
 proc menu::Rest {id} {
-    list -accelerator [commands::label $id] -command [list commands::run $id] -state [expr {[commands::can $id] ? "normal" : "disabled"}]
+    set key [expr {$::app::finger && !$::screen::wide ? "" : [commands::label $id]}]
+    list -accelerator $key -command [list commands::run $id] -state [expr {[commands::can $id] ? "normal" : "disabled"}]
 }
 
 # The bar of a Mac. Its first menu has About, and the system adds the settings

@@ -10,8 +10,17 @@ proc moves {} { concat {*}[lmap v {zoom* fit northup} { core::calls "chart $v" }
 proc settings {args} { lmap n $args { ::lookout::mariner get $n } }
 
 test window.size-1 {1280 by 800 at the start, and the smallest size of each system} -body {
-    lmap system {Darwin Linux "Windows NT"} { window::size $system; update; list [wm geometry .] [wm minsize .] }
+    lmap system {aqua x11 win32} { window::size $system; update; list [wm geometry .] [wm minsize .] }
 } -match glob -cleanup { wm minsize . 1 1 } -result {{1280x800+* {720 520}} {1280x800+* {640 480}} {1280x800+* {360 480}}}
+
+test window.size-3 {on a small screen the window has all of it} -setup {
+    rename winfo Winfo
+    proc winfo {what args} { switch $what { screenwidth { return 360 } screenheight { return 640 } }; uplevel 1 [list Winfo $what {*}$args] }
+} -body {
+    window::size x11
+    update
+    list [wm minsize .] [wm attributes . -zoomed]
+} -match glob -cleanup { rename winfo {}; rename Winfo winfo; wm attributes . -zoomed 0; wm minsize . 1 1; wm geometry . 1280x800; update } -result {{320 480} 1}
 
 test window.size-2 {at the smallest size each part is in the window} -body {
     screen_on computer
@@ -164,7 +173,57 @@ Charts
 {Full screen} F11
 Settings Ctrl+,
 -
+Licenses
 {About Lookout Marine}}
+
+test window.menu-4 {after the touch of a finger the rows are high, and a narrow window shows no keys} -constraints !mac -body {
+    screen_on computer
+    set out {}
+    foreach finger {0 1} {
+        set ::app::finger $finger
+        wm geometry . 360x640
+        drive::Settle
+        menu::Post .menu
+        lappend out [ztk::class .menu.m] [.menu.m entrycget Settings -accelerator] [expr {[.menu.m yposition 1] - [.menu.m yposition 0] >= 40}]
+        destroy .menu.m
+    }
+    set out
+} -cleanup { set ::app::finger 0; destroy .menu.m } -result {{} Ctrl+, 0 finger {} 1}
+
+test chart.goto-5 {the first touch of a finger opens the keyboard of ztk for a field, and the panel stays above it} -constraints !mac -body {
+    screen_on computer
+    wm geometry . 360x640
+    set ::app::finger 0
+    goto::place
+    drive::Settle
+    set out [dict get [ztk::keyboard state] visible]
+    goto::close
+    app::Finger
+    goto::place
+    drive::Settle
+    set keys [dict get [ztk::keyboard state] height]
+    lappend out [dict get [ztk::keyboard state] visible] [expr {$keys > 100 && [winfo rooty .goto] + [winfo height .goto] <= 640 - $keys}]
+    goto::close
+    drive::Settle
+    lappend out [dict get [ztk::keyboard state] visible]
+    foreach panel {scale place} { goto::$panel; drive::Settle; lappend out [dict get [ztk::keyboard state] page]; goto::close; drive::Settle }
+    set out
+} -cleanup { set ::app::finger 0; ztk::keyboard configure -mode off; goto::close } -result {0 1 1 0 digits letters}
+
+test chart.goto-6 {a phone, a Mac, and Windows keep the keyboard of their system} -body {
+    set out {}
+    foreach os {ios android macos windows linux} {
+        set ::app::finger 0
+        ztk::keyboard configure -mode off
+        app::Finger $os
+        goto::place
+        drive::Settle
+        lappend out [dict get [ztk::keyboard state] visible]
+        goto::close
+        drive::Settle
+    }
+    set out
+} -cleanup { set ::app::finger 0; ztk::keyboard configure -mode off; goto::close } -result {0 0 0 0 1}
 
 test window.menu-2 {the menu of the chart, and what is off with no chart} -constraints !mac -body {
     screen_on computer state none
@@ -194,11 +253,11 @@ test window.menu-3 {each entry runs its command, and the marks say what is on} -
     destroy .menu.m
     drive::click Menu
     lappend out [lmap id {scheme text soundings other} { set ::menu::on($id) }]
-    foreach entry {Charts Settings "About Lookout Marine"} { .menu.m invoke $entry; drive::Settle; lappend out [.page.top.title cget -text]; page::close }
+    foreach entry {Charts Settings Licenses "About Lookout Marine"} { .menu.m invoke $entry; drive::Settle; lappend out [.page.top.title cget -text]; page::close }
     .menu.m invoke "Boat data"
     drive::Settle
     lappend out [page::at]
-} -cleanup { destroy .menu.m } -result {{{chart zoom 1}} {0 on dusk} {dusk 0 1 0} Charts Settings About {Boat data}}
+} -cleanup { destroy .menu.m } -result {{{chart zoom 1}} {0 on dusk} {dusk 0 1 0} Charts Settings Licenses About {Boat data}}
 
 test window.full-screen-2 {in full screen the menu says Leave} -constraints !mac -body {
     screen_on computer
@@ -211,7 +270,7 @@ test window.full-screen-2 {in full screen the menu says Leave} -constraints !mac
     lappend out [window::isfull]
 } -cleanup { destroy .menu.m } -result {1 0}
 
-test window.menu-4 {the button of the menu lies on nothing, in each size} -body {
+test window.menu-6 {the button of the menu lies on nothing, in each size} -body {
     set out {}
     foreach {device open} {computer 0 computer 1 phone 0 phone 1 phone-wide 1} {
         screen_on $device objects [list $::buoy] alerts {}
@@ -237,3 +296,97 @@ test window.menu-5 {a Mac has the menu bar and no button, and a phone has neithe
     menu::open .menu uikit
     lappend out [winfo exists .menu] [winfo exists .menubar]
 } -match glob -result {0 .menubar {{{About Lookout Marine}}} {Charts {{Add a folder with charts…} *O} {{Add a file…} *O} - {{Boat data}}} 0 0}
+
+test window.about-1 {About has the version of the engine, and goes to the licenses} -body {
+    screen_on phone
+    page::open About
+    drive::Settle
+    set out [list [expr {"tile57 69b3b1a" in [drive::names]}]]
+    drive::click Licenses -role button
+    lappend out [.page.top.title cget -text]
+    drive::click Back
+    lappend out [.page.top.title cget -text]
+} -result {1 Licenses About}
+
+test window.licenses-1 {the list has the parts of this build, and none of the old app} -body {
+    screen_on phone
+    page::open Licenses
+    drive::Settle
+    list [lmap n {"Lookout Marine" tile57 Inter GTK} { drive::sees $n }] [lmap s {x11 aqua win32} { llength [licenses::parts $s] }]
+} -result {{1 1 1 0} {2 1 1}}
+
+test window.licenses-2 {a search finds a part by its name or its license} -body {
+    screen_on computer
+    page::open Licenses
+    drive::Settle
+    set out {}
+    foreach word {INTER "open font" xyz ""} {
+        drive::fill "Find a part" $word
+        lappend out [lmap n {"Lookout Marine" tile57 Inter} { drive::sees $n }]
+    }
+    lappend out [focus]
+} -match glob -result {{0 0 1} {0 0 1} {0 0 0} {1 1 1} .page.view.rows.*.e}
+
+test window.licenses-3 {a part has its full text, and a button copies the address} -body {
+    screen_on phone
+    page::open Licenses
+    drive::Settle
+    drive::click tile57 -role button
+    set out [list [.page.top.title cget -text] [expr {"The terms of tile57" in [drive::names]}]]
+    drive::click "Copy the address"
+    lappend out [clipboard get] [drive::sees Copied]
+    drive::click Back
+    lappend out [drive::sees Inter]
+} -result {tile57 1 https://example.org/tile57 1 1}
+
+test window.licenses-4 {each part can be read and pressed on each device} -body {
+    lmap device {phone tablet} {
+        screen_on $device
+        page::open Licenses
+        drive::Settle
+        list [drive::small] [drive::unnamed]
+    }
+} -result {{{} {}} {{} {}}}
+
+test window.licenses-5 {the lines of a license go on, and its lists and short lines stay} -body {
+    set long "The first line of a paragraph has about seventy letters in it, as here"
+    licenses::Flow "Title\n\n$long\nand more.\n$long\n1. One\n$long\n  * two\n"
+} -result {Title
+
+The first line of a paragraph has about seventy letters in it, as here and more.
+The first line of a paragraph has about seventy letters in it, as here
+1. One
+The first line of a paragraph has about seventy letters in it, as here
+  * two}
+
+test window.licenses-6 {a long license is in pieces, and no word is lost} -body {
+    set text [string trim [string repeat "[string repeat {some words } 40]\n\n" 20]]
+    set pieces [licenses::Cut $text]
+    list [llength $pieces] [expr {[join $pieces \n\n] eq $text}]
+} -result {5 1}
+
+# The parts that are not all in the window
+proc outside {} {
+    set out {}
+    foreach w [winfo children .] {
+        if {![winfo ismapped $w] || $w in {.chart .mark .crossh .crossv}} continue
+        if {[winfo rootx $w] < 0 || [winfo rooty $w] < 0 || [winfo rootx $w] + [winfo width $w] > [winfo width .] || [winfo rooty $w] + [winfo height $w] > [winfo height .]} { lappend out $w }
+    }
+    return $out
+}
+
+test window.rotate-1 {after a turn of the device no part is off the screen, and an open one stays} -body {
+    lmap open {{} {page::open Settings} {pick::ask 100 100} goto::place} {
+        screen_on phone objects [list $::buoy]
+        eval $open
+        drive::Settle
+        set had [lmap w {.page .report .goto} { winfo exists $w }]
+        set out [list $had]
+        foreach size {844x390 390x844} {
+            wm geometry . $size
+            drive::Settle
+            lappend out {*}[outside] [expr {[lmap w {.page .report .goto} { winfo exists $w }] eq $had}] [expr {[winfo width .chart] == [winfo width .]}]
+        }
+        set out
+    }
+} -result {{{0 0 0} 1 1 1 1} {{1 0 0} 1 1 1 1} {{0 1 0} 1 1 1 1} {{0 0 1} 1 1 1 1}}

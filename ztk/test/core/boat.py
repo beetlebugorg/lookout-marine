@@ -5,11 +5,13 @@
 
 It sends position, course, speed, and depth five times a second, and one vessel
 that comes toward the boat, so the AIS plugin raises an alarm. After QUIET
-seconds it sends nothing more.
+seconds it sends nothing more. With MOVE=1 the boat really moves, 0.0002 degrees
+each time: east for 5 seconds, and then south.
 """
-import os, socket, subprocess, sys, threading, time
+import os, socket, subprocess, sys, tempfile, threading, time
 
 QUIET = float(os.environ.get("QUIET", "8"))
+MOVE = os.environ.get("MOVE")
 LAT, LON = 38.9763, -76.4767
 
 
@@ -44,12 +46,31 @@ def position(v, wide):
     return f"{int(v):0{wide}d}{v % 1 * 60:07.4f}"
 
 
-def feed(server):
-    c, _ = server.accept()
+def take(server):
+    # A new chart starts the plugins again, so they connect again.
+    while True:
+        threading.Thread(target=feed, args=(server.accept()[0],), daemon=True).start()
+
+
+# When the boat started to move. A second connection meets it on its way.
+start_of_way = time.time()
+
+
+def way():
+    """The place and the course of the boat now."""
+    if not MOVE:
+        return LAT, LON, 45.0
+    steps = (time.time() - start_of_way) / 0.2
+    east = min(steps, 25)
+    return LAT - 0.0002 * (steps - east), LON + 0.0002 * east, 90.0 if steps <= 25 else 180.0
+
+
+def feed(c):
     start = time.time()
     while time.time() - start < QUIET:
+        lat, lon, course = way()
         t = time.gmtime()
-        rmc = f"GPRMC,{time.strftime('%H%M%S', t)}.00,A,{position(LAT, 2)},N,{position(LON, 3)},W,6.0,45.0,{time.strftime('%d%m%y', t)},,,A"
+        rmc = f"GPRMC,{time.strftime('%H%M%S', t)}.00,A,{position(lat, 2)},N,{position(lon, 3)},W,6.0,{course},{time.strftime('%d%m%y', t)},,,A"
         try:
             c.sendall((line(rmc) + line("SDDBT,13.8,f,4.2,M,2.3,F") + ais(LAT + 0.01, LON + 0.0129, 8.0, 225.0)).encode())
         except OSError:
@@ -59,9 +80,14 @@ def feed(server):
 
 
 server = socket.create_server(("127.0.0.1", 0))
-threading.Thread(target=feed, args=(server,), daemon=True).start()
+threading.Thread(target=take, args=(server,), daemon=True).start()
 # ZTK_HEADLESS= shows the window.
 env = dict({"ZTK_HEADLESS": "1"}, **os.environ, LOOKOUT_NMEA=f"127.0.0.1:{server.getsockname()[1]}")
 if not env["ZTK_HEADLESS"]:
     del env["ZTK_HEADLESS"]
-sys.exit(subprocess.run(sys.argv[1:], env=env, timeout=60).returncode)
+# A home of its own: the app remembers a turned chart, and it must not change the
+# settings of the person who runs this.
+with tempfile.TemporaryDirectory() as home:
+    env.update(HOME=home, XDG_CONFIG_HOME=home + "/config", XDG_DATA_HOME=home + "/data", APPDATA=home)
+    code = subprocess.run(sys.argv[1:], env=env, timeout=60).returncode
+sys.exit(code)

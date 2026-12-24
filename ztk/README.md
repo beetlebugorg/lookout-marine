@@ -105,7 +105,7 @@ The core draws each frame out of sight, on the chart thread, and `src/surface.zi
 | `go LON LAT ?-zoom Z? ?-scale N? ?-rotation D?`, `fit` | A | `lookout_set_view` `lookout_zoom_delta_for_scale` `lookout_fit_chart` |
 | `place X Y` gives `lon lat` | Q | `lookout_screen_to_geo` |
 | `pin NAME LON LAT`, `unpin NAME`, `pins` gives `NAME {X Y} ...` | A, S | `lookout_geo_to_screen` |
-| `open PATHS`, `close`, `state` gives `none`, `opening`, `open`, or `failed` with the reason | A, S | `lookout_open_in_window` `lookout_open_charts_in_window` `lookout_charts_add` `lookout_default_view` `lookout_close` `lookout_atlas_cache_ready` |
+| `open PATHS`, `close`, `state` gives `none`, `opening`, `open`, or `failed` with the reason. `opening symbols` is the first start on a device, which makes the symbols | A, S | `lookout_open_in_window` `lookout_open_charts_in_window` `lookout_charts_add` `lookout_default_view` `lookout_close` `lookout_atlas_cache_ready` |
 | `memory low` | A | `lookout_memory_warning` |
 
 `go` and `fit` turn `follow` off, as a pan does. Otherwise the next frame takes the chart back to the boat. A `pin` has a name of 64 bytes at most, and there are 64 pins at most.
@@ -151,7 +151,7 @@ With no charts, `open {}` shows the coastline of the world. So a chart handle is
 | Text | `names`, `light-descriptions`, `other-text` | switch |
 | | `language`: `values` has the codes of the open charts. Empty is the name that the chart shows | choice |
 | Advanced | `data-quality`, `isolated-dangers`, `callouts`, `meta-bounds`, `overscale`, `dates`, `mark-dates` | switch |
-| | `size`, `text-size`, `sounding-size`: 0.5 to 2 | size |
+| | `size`, `text-size`: 1 to 2. `sounding-size`: 1 to 1.5. S-52 3.1.5 allows none below 1 | size |
 | | `date`: YYYYMMDD, or empty for today | date |
 
 - A change is on the chart and in the settings file at once. The file is that of the old app, with the same names in it.
@@ -164,7 +164,7 @@ With no charts, `open {}` shows the coastline of the world. So a chart handle is
 
 The pages are `app/settings/chart.tcl` (Display, Depths, Text) and `app/settings/advanced.tcl`. They have no row for `text-size` and `sounding-size`, because those do nothing.
 
-There are no commands that toggle. A toggle reads the value and sets the other one. So `lookout_toggle_text`, `lookout_toggle_soundings`, and `lookout_toggle_other_category` are not used. The font for other scripts is chosen inside `mariner.zig`, with `lookout_font_covers` `lookout_label_font_covers` `lookout_set_fallback_font`.
+There are no commands that toggle. A toggle reads the value and sets the other one. So `lookout_toggle_text`, `lookout_toggle_soundings`, and `lookout_toggle_other_category` are not used.
 
 **`lookout::settings`**, what the app itself keeps: `get GROUP KEY ?DEFAULT?`, `set GROUP KEY VALUE`, `remove GROUP KEY`, `keys GROUP`. It is the file `settings.json` of the old app, at the same place. A new key of the app goes in the new group `app`. Core: `lookout_store_text` `lookout_store_list` `lookout_store_keys` `lookout_store_set_text` `lookout_store_remove`.
 
@@ -179,9 +179,8 @@ There are no commands that toggle. A toggle reads the value and sets the other o
 | `list` gives the sets | S | `lookout_chart_sets_all` |
 | `add PATH`, `remove PATH`, `switch PATH BOOL` | A | `lookout_chart_sets_add` `lookout_chart_sets_remove` `lookout_chart_sets_set_on` |
 | `scan PATH` says what is there, before the app adds it | Q | `lookout_scan_read` `lookout_scan_zip_read` `lookout_scan_cells` `lookout_scan_raster` |
-| `openfile PATH` gives `chart`, `plugin`, or `unknown` | Q | `lookout_open_file` |
 
-**State:** `scan` and `openfile` do not exist yet. `remove` leaves the prepared charts on the disk.
+**State:** `scan` does not exist yet. A file that another app opens needs no command: `<<OpenFile>>` of ztk goes the way of a dropped file, and `.lkplug` is a plugin. `remove` leaves the prepared charts on the disk.
 
 - `progress` is a dict: `state`, `path`, `done`, `total`, `chart`, and `reason`. The states of the work are `idle`, `reading`, `working`, and at the end `done`, `stopped`, or `failed`. `reason` has the text for the person. `left` has the seconds that are left, when the app can say it.
 - More than one `prepare` goes in a row, and `path` says which one is at work. `stop` ends all of them. Charts that are ready stay.
@@ -271,6 +270,8 @@ lookout::plugin config org.beetlebug.signalk {
 } -command saved
 ```
 
+The search on the network has no command of its own. `app/boat/nearby.tcl` asks `ztcl::device services` for each type in `services` while the page "Boat data" is open. `src/nearby.zig` has the list of the types that the app may look for, and `NSBonjourServices` of the iPhone has the same list. A new type needs both.
+
 `org.beetlebug.nmea0183` has the list `connections` with `host` and `port` for a gateway with NMEA 0183.
 
 **`lookout::table`**, the tables of the plugins, such as the list of vessels: `list`, `open ID KEY BOOL`, `rows ID KEY`. Core: `lookout_tables_read` `lookout_tables_all` `lookout_plugin_table_open` `lookout_table_rows_read` `lookout_table_rows_all`.
@@ -287,9 +288,11 @@ lookout::plugin config org.beetlebug.signalk {
 
 **`lookout::format`** and **`lookout::parse`**, text for a person and back: `position LON LAT ?-short BOOL?`, `scale`, `depth`, `count`, `bytes`, `duration`, `band`. Core: `lookout_fmt_position` `lookout_fmt_position_compact` `lookout_fmt_scale` `lookout_fmt_depth` `lookout_fmt_count` `lookout_fmt_bytes` `lookout_fmt_duration` `lookout_band_name` `lookout_parse_position` `lookout_parse_scale`. `lookout::parse` has `position TEXT` (gives `LON LAT`) and `scale TEXT`, and gives nothing for a wrong text.
 
+**`lookout::font`**, a font of the system for names in other scripts, such as Japanese: `has LETTER ?FILE?` gives 1 when the font has the letter, and with no file it asks the font of the chart. `use FILE` is an action, and an empty name takes the font away. `app/chart/font.tcl` finds the file. Core: `lookout_label_font_covers` `lookout_font_covers` `lookout_set_fallback_font`.
+
 **`lookout::build`** gives the day and the commit of the source, such as `2026-12-23, 3e0d5ec`, or nothing when the source has no git.
 
-**`lookout::about`**: `version`, `licenses`. Core: `lookout_licenses_read` `lookout_licenses_app` `lookout_licenses_all`.
+The licenses need no command: the build puts `vendor/licenses/licenses.json` beside `main.tcl`, and `app/licenses.tcl` reads it. The page About takes the version of the chart engine from the same file.
 
 These parts have no command. The app does them inside: the network (`lookout_set_http_provider` `lookout_http_respond` `lookout_http_respond_chunk`), the size of the chart (`lookout_resize`), the frames (`lookout_frame_kick`), the surface that goes and comes back (`lookout_attach_surface` `lookout_detach_surface`), the settings file at the start (`lookout_store_open` `lookout_set_store`), the sets that the chart draws (`lookout_chart_sets_compose`), and the online charts of an old installation (`lookout_chart_links_import`).
 
@@ -406,7 +409,7 @@ The program needs Vulkan (Mesa's software driver is enough), libpng, libwebp, an
 
 `app/plugins.tcl` makes the pages "Boat data", "Vessels", and "Alarms" of what the plugins say about their settings, so it knows no plugin by name. A setting goes to the page of its `section`. `plugin::Section NAME` writes these rows, also on a page that has other rows, as "Display" does.
 
-The other tests with the real core: `test/core/noaa.sh zig-out/bin/lookout` and `test/core/online.sh zig-out/bin/lookout`, the charts from NOAA and the online charts, each with a stand-in server on this device. `ZTK_HEADLESS=1 zig-out/bin/lookout test/core/moving.tcl`, each way to move the chart. `ZTK_HEADLESS=1 zig-out/bin/lookout test/core/pick.tcl CHART`, and `test/core/boat.py zig-out/bin/lookout test/core/boat.tcl`, a simulated boat with a vessel on a collision course. `test/core/boat.py zig-out/bin/lookout test/core/vessels.screen.tcl` opens the list of the vessels with the same boat. `test/core/signalk.py zig-out/bin/lookout test/core/signalk.tcl` runs a small Signal K server, chooses it, and starts the app again to see that the choice stays. `test/core/plugins.sh zig-out/bin/lookout zig-out/bin/plugins/org.beetlebug.ownship.wasm` installs, updates, and removes a plugin. `test/core/library.sh zig-out/bin/lookout` makes charts of a cell and of a zip, and starts the app again to see that they stay.
+The other tests with the real core: `test/core/names.sh zig-out/bin/lookout`, names in Japanese. `ZTK_HEADLESS=1 zig-out/bin/lookout test/core/moving.tcl`, each way to move the chart. `ZTK_HEADLESS=1 zig-out/bin/lookout test/core/pick.tcl CHART`, and `test/core/boat.py zig-out/bin/lookout test/core/boat.tcl`, a simulated boat with a vessel on a collision course. `MOVE=1 QUIET=16 test/core/boat.py zig-out/bin/lookout test/core/follow.tcl` has a boat that moves and turns: the chart follows it. `QUIET=30 test/core/boat.py zig-out/bin/lookout test/core/symbols.tcl` looks at the pixels of own ship and of a vessel. `test/core/boat.py zig-out/bin/lookout test/core/vessels.screen.tcl` opens the list of the vessels with the same boat. `test/core/signalk.py zig-out/bin/lookout test/core/signalk.tcl` runs a small Signal K server, chooses it, and starts the app again to see that the choice stays. `NEARBY=1 test/core/signalk.py zig-out/bin/lookout test/core/nearby.screen.tcl` finds the same server on the network; it needs a running `avahi-daemon`, `avahi-publish`, and `libnss-mdns`. `test/core/plugins.sh zig-out/bin/lookout zig-out/bin/plugins/org.beetlebug.ownship.wasm` installs, updates, and removes a plugin. `test/core/library.sh zig-out/bin/lookout` makes charts of a cell and of a zip, and starts the app again to see that they stay. `test/core/noaa.sh zig-out/bin/lookout` plays the server of NOAA with three charts: a stop in the middle, a new edition, and a water that goes. `test/core/online.sh zig-out/bin/lookout` plays a map service for the online charts.
 
 `lookout ?CHART ...?` starts the app: it runs `app/main.tcl` beside the program. `lookout SCRIPT.tcl ?ARGUMENT ...?` runs another script. The build puts the folder `app` there. A script reads the other files with `source [file join [file dirname [info script]] NAME.tcl]`, and a style with `open`, `read`, and `ztk::style add`. The file commands use the real paths, as in wish.
 

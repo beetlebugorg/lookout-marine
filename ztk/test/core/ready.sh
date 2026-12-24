@@ -1,6 +1,9 @@
 #!/bin/sh
 # Runs test/core/ready.tcl two times with one new folder for the home of the
 # person: the second start must find the charts of the first.
+# It needs a screen, as the app waits 2 seconds for a new chart to be in view,
+# and with ZTK_HEADLESS=1 the clock jumps over that:
+#     xvfb-run test/core/ready.sh zig-out/bin/lookout
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 root=$here/../../..
@@ -21,5 +24,5 @@ for name in ("three.zip", "stop.zip"):
 open(f"{to}/text.000", "w").write("This is no chart.")
 P
 for step in make again; do
-  HOME=$t/home XDG_CONFIG_HOME=$t/home/config XDG_DATA_HOME=$t/home/data ZTK_HEADLESS=1 "$1" "$here/ready.tcl" "$t/in" $step "${2:-}"
+  HOME=$t/home XDG_CONFIG_HOME=$t/home/config XDG_DATA_HOME=$t/home/data "$1" "$here/ready.tcl" "$t/in" $step "${2:-}"
 done

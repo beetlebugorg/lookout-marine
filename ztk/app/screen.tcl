@@ -43,6 +43,7 @@ proc screen::open {} {
     frame .bar.numbers
     ztk::class .bar.numbers add clear
     hud::numbers .bar.numbers
+    hud::fix .bar.numbers.fix
     frame .bar.line
     ztk::class .bar.line add rule
     frame .bar.buttons
@@ -68,6 +69,8 @@ proc screen::open {} {
     bind . <<DropEnter>> {screen::note "Let go to add this to your charts."}
     bind . <<DropLeave>> {screen::note ""}
     bind . <<Drop:DND_Files>> {chart::Dropped %D}
+    # A file that another app opens in this one, such as the Finder or a mail
+    bind . <<OpenFile>> {chart::Dropped [list %d]}
     commands::keys .
     menu::open .menu
     # The item in the menu of a Mac
@@ -87,6 +90,8 @@ proc screen::open {} {
     app::on . <<LookoutMariner>> screen::Scheme
     app::on . <<LookoutMariner>> page::refresh
     app::on . <<LookoutChart>> page::refresh
+    app::on . <<LookoutChart>> font::Choose
+    app::on . <<LookoutMariner>> font::Choose
     layout
     Scheme
     chart::State
@@ -154,13 +159,16 @@ proc screen::Layout {} {
     set h [winfo height .chart]
     if {$w < 2} return
     set free [expr {$w - [dict get [insets] left] - [dict get [insets] right]}]
-    # A phone on its side has no height for a bar of two lines.
-    set wide [expr {$free >= 800 || ($h < 480 && $free >= 640)}]
+    # A phone on its side has no height for a bar of two lines. The bar in one
+    # line needs 720 points.
+    set edge 16
+    lassign [Room $w $h] x0 y0 x1 y1
+    set wide [expr {$free >= 800 || ($h < 480 && $x1 - $x0 >= 720)}]
     ztk::class . [expr {$wide ? "add" : "remove"}] wide
     set edge [expr {$wide ? 16 : 12}]
     lassign [Room $w $h] x0 y0 x1 y1
     set center [expr {($x0 + $x1) / 2}]
-    Bar [expr {$free < 900}]
+    Bar $free
     set high [winfo reqheight .bar]
     if {$wide} { place .bar -x $center -y $y1 -anchor s -width {} } else {
         place .bar -x $x0 -y $y1 -anchor sw -width [expr {$x1 - $x0}]
@@ -177,7 +185,13 @@ proc screen::Layout {} {
         place .zoom -x $x1 -y $right -anchor se
         set next [expr {$right - [winfo reqheight .zoom] - $gap}]
         switch $::hud::form {
-            on { place .follow -x $x1 -y $next -anchor se }
+            on {
+                # On a phone on its side it has no room below the compass.
+                if {$wide && $next - $::hud::size < $y0 + $::hud::size + $gap} {
+                    place .follow -x $x0 -y $left -anchor sw
+                    incr left [expr {-$::hud::size - $gap}]
+                } else { place .follow -x $x1 -y $next -anchor se }
+            }
             back { place .follow -x $x0 -y $left -anchor sw; incr left [expr {-$::hud::size - $gap}] }
             none { place forget .follow }
         }
@@ -191,7 +205,7 @@ proc screen::Layout {} {
     set top [expr {$y0 + [alarm::place $center $y0 [expr {min(620, $middle)}] [expr {$h < 700 ? 1 : 2}]]}]
     set limit $above
     Credit $x0 $x1 $left
-    if {!$wide} {
+    if {!$wide || $h < 480} {
         foreach part {.zoom .scale .follow .credit} {
             if {[winfo manager $part] eq ""} continue
             set y [expr {[dict get [place info $part] -y] - [winfo reqheight $part]}]
@@ -298,25 +312,30 @@ proc screen::Above {panel y h} {
     place $panel -y [expr {min($y, $h - $keys - $low)}]
 }
 
-# The numbers and the buttons of the bar: one line, or two.
-proc screen::Bar {tight} {
+# The numbers and the buttons of the bar: one line, or two. The position stands
+# above the other numbers, and beside them where the window has room for it.
+proc screen::Bar {free} {
     variable wide
+    set tight [expr {$free < 900}]
+    set beside [expr {$free >= 1060}]
     set n .bar.numbers
     set b .bar.buttons
-    foreach x [list $n $b .bar.line $n.speed $n.course $n.depth $b.charts $b.source $b.night $b.settings] { pack forget $x }
+    foreach x [list $n $b .bar.line $n.fix $n.speed $n.course $n.depth $b.charts $b.source $b.night $b.settings] { pack forget $x }
+    hud::fixform [expr {$beside ? "column" : "line"}]
+    if {$beside} { pack $n.fix -side left -padx {0 14} } else { pack $n.fix -side top -anchor w -padx [expr {$wide ? 0 : 2}] }
     if {$wide} {
         # A phone on its side has just enough room for one line.
         set pad [expr {$tight ? 7 : 14}]
         foreach x {speed course depth} { pack $n.$x -side left -padx $pad; $n.$x.room configure -width [expr {$tight ? 98 : 112}] }
         foreach x {charts source night settings} { pack $b.$x -side left }
-        pack $n -side left -padx {14 8} -pady 12
+        pack $n -side left -padx {14 8} -pady [expr {$beside ? 12 : {2 10}}]
         .bar.line configure -width 1 -height 1
         pack .bar.line -side left -fill y -pady 20
         pack $b -side left -padx 10
     } else {
         foreach x {speed course depth} { pack $n.$x -side left -expand 1; $n.$x.room configure -width 98 }
         foreach x {charts source night settings} { pack $b.$x -side left -expand 1 }
-        pack $n -fill x -padx 4 -pady {12 10}
+        pack $n -fill x -padx 4 -pady {2 10}
         .bar.line configure -width 1 -height 1
         pack .bar.line -fill x -padx 16
         pack $b -fill x -pady {6 8}

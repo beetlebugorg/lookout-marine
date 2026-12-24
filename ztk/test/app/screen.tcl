@@ -9,7 +9,7 @@ set root [file dirname [file dirname [file dirname [file normalize [info script]
 source [file join $root test/drive.tcl]
 source [file join $root test/core.tcl]
 source [file join $root test/app/plugins.tcl]
-foreach file {app net icons chart/gestures chart/menu chart/files chart/goto hud/cross hud/numbers hud/scale hud/buttons pick/report alarm/sound alarm/banner library/ready page settings/chart library/charts noaa/coast noaa/waters online/links plugins boat/tables settings/advanced about window commands menu screen start} {
+foreach file {app net icons chart/gestures chart/menu chart/files chart/goto chart/font hud/cross hud/numbers hud/scale hud/buttons hud/fix pick/report alarm/sound alarm/banner library/ready page settings/chart library/charts noaa/coast noaa/waters online/links plugins boat/nearby boat/tables settings/advanced licenses about window commands menu screen start} {
     source [file join $root app/$file.tcl]
 }
 set f [open [file join $root app/theme.css]]
@@ -20,6 +20,30 @@ close $f
 proc core::boat {speed course depth} {
     set ::core::values [dict create navigation.speedOverGround $speed navigation.courseOverGroundTrue $course environment.depth.belowTransducer $depth]
 }
+# The network of the boat. `lan::says TYPE ANSWER` is what the search of the system
+# gives, and ::lan::now has the searches and questions that are open.
+namespace eval net { variable now {} last 0 on 1 }
+namespace eval ::ztcl {}
+proc ::ztcl::device {verb args} {
+    if {$verb eq "cancel"} { dict unset ::lan::now [lindex $args 0]; return }
+    if {!$::lan::on} { error "DNS-SD is not available on this platform" }
+    dict set ::lan::now device[incr ::lan::last] $args
+    return device$::lan::last
+}
+namespace eval lan {}
+proc lan::says {what type answer} {
+    foreach {handle asked} $::lan::now {
+        if {[lindex $asked 0] ne $what || $type ni $asked} continue
+        if {$what eq "resolve"} { dict unset ::lan::now $handle }
+        {*}[lindex $asked end] $answer
+    }
+    update
+}
+proc lan::server {type name host port} {
+    says browse $type [dict create found $name type $type domain local.]
+    says resolve $type [dict create resolved $name host $host port $port txt {}]
+}
+
 proc core::tell {args} { foreach e $args { event generate . <<Lookout$e>> }; update }
 
 # The five plugins. ::core::set has the values that a person changed, ID to
@@ -39,17 +63,29 @@ proc core::plugins {} {
     }
 }
 
+# Three parts in the place of vendor/licenses/licenses.json, which is outside of
+# the project of these tests.
+set licenses::all [dict create app {name "Lookout Marine" summary {} license MIT copyright "© Jeremy Collins" url https://example.org/lookout text "MIT License"} components [lmap {id name group summary license shells text} {
+    tile57 tile57 "Chart and rendering" "The engine of the chart." MIT {linux ztk-linux ztk-macos ztk-ios ztk-windows} "The terms of tile57"
+    gtk GTK Platform "The old window." LGPL {linux} "The terms of GTK"
+    inter Inter Fonts "The font of the app." "SIL Open Font License 1.1" {ztk-linux ztk-ios} "The terms of Inter"
+} { dict create id $id name $name group $group summary $summary license $license license_short $license license_note {} version {} commit 69b3b1adcf61 copyright "© $name" url https://example.org/$id shells $shells text $text notice {} }]]
+
 proc core::screen {} {
     clear
+    set ::licenses::find ""
+    set ::licenses::copied ""
+    nearby::Stop
+    namespace eval ::lan { variable now {} on 1 }
     namespace eval ::core {
-        variable state open view {-76.4767 38.9763 14 0} scale 25000.0 overscale 1.0 follow off courseup off
-        variable fix {state live lon -76.4596 lat 38.9671} pins {} at {-76.4663 38.9702} symbol {} objects {} alerts {} remembered 0 plugins $::plugins table {} open 0 file {} config {} answer reconnecting scheme day mariner {} languages {} charts {} sets {} progress {state idle path {} done 0 total 0 chart {} reason {}} noaa {} here {} online {} pictures {} added {}
+        variable state open building 0 view {-76.4767 38.9763 14 0} scale 25000.0 overscale 1.0 follow off courseup off
+        variable fix {state live lon -76.4596 lat 38.9671} pins {} at {-76.4663 38.9702} symbol {} objects {} alerts {} remembered 0 plugins $::plugins table {} open 0 file {} config {} answer reconnecting scheme day mariner {} languages {} charts {} sets {} noaa {} here {} online {} pictures {} added {} progress {state idle path {} done 0 total 0 chart {} reason {}}
     }
     boat {value 2.675 age 0.4 state live} {value 327.2 age 0.4 state live} {value 5.42 age 0.8 state live}
     does chart {verb args} {
         switch $verb {
             view - scale - overscale - state - pins { return [set ::core::$verb] }
-            building { return 0 }
+            building { return $::core::building }
             remembered { return $::core::remembered }
             follow - courseup { if {$args eq ""} { return [set ::core::$verb] } }
             place { {*}[lindex $args end] ok $::core::at }
@@ -84,7 +120,7 @@ proc core::screen {} {
             }
             info {
                 set name [lindex $args 0]
-                set limits [expr {$name in {size text-size sounding-size} ? {0.5 2.0 0.05} : [list 0.0 660.0 [expr {[dict get $all depth-unit] eq "feet" ? 0.3048 : 1.0}]]}]
+                set limits [expr {$name in {size text-size sounding-size} ? [list 1.0 [expr {$name eq "sounding-size" ? 1.5 : 2.0}] 0.05] : [list 0.0 660.0 [expr {[dict get $all depth-unit] eq "feet" ? 0.3048 : 1.0}]]}]
                 return [list type depth value [dict get $all $name] min [lindex $limits 0] max [lindex $limits 1] step [lindex $limits 2]]
             }
             languages { return $::core::languages }
@@ -180,6 +216,8 @@ proc core::screen {} {
         }
         return
     }
+    # The system has one font, and the chart needs it for Japanese alone.
+    does font {verb args} { expr {$verb eq "has" && ([lindex $args 0] ne "あ" || [string match *Sans-Regular* [lindex $args 1]])} }
     does format {verb args} {
         switch $verb {
             position { return [expr {"-short" in $args ? "38°58.21'N 076°27.98'W" : "38°58.212'N 076°27.978'W"}] }

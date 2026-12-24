@@ -55,7 +55,10 @@ check "the report opens, with a ring" {[pick::shown] && [.report.title cget -tex
 check "the copy has the title" {[lindex [split [clipboard get] \n] 0] eq [.report.title cget -text]}
 .bar.buttons.night invoke
 check "night" {[lookout::mariner get scheme] eq "night" && [.bar.buttons.night cget -text] eq "Day"}
+proc fix {} { string map {\n " "} [.bar.numbers.fix.value cget -text] }
+if {$boat ne "boat"} { check "with no boat, a button connects a position" {[fix] eq "Connect a position"} }
 if {$boat eq "boat"} {
+    check "the position of the boat" {[fix] eq [lookout::format position -76.4767 38.9763]}
     check "the numbers of the boat come" {[string is double [.bar.numbers.speed.value cget -text]] && [string is double [.bar.numbers.depth.value cget -text]] && [string match *° [.bar.numbers.course.value cget -text]]}
     check "the banner of the alarm" {[winfo exists .alert] && [winfo ismapped .alert] && [string match "*passes very close" [.alert.r1.title cget -text]]}
     puts "   [.alert.r1.title cget -text] / [.alert.r1.body cget -text] / sound [siren::works]"
@@ -65,6 +68,10 @@ if {$boat eq "boat"} {
     check "the button of the boat is there" {$::hud::form eq "back" && [winfo ismapped .follow]}
     .follow invoke
     check "the chart follows the boat" {$::hud::form eq "on"}
+    # boat.py sends nothing more after QUIET seconds.
+    set quiet [expr {[info exists env(QUIET)] ? $env(QUIET) : 8}]
+    if {[wait {[string match "No position for *" [fix]]} [expr {($quiet + 12) * 1000}]]} { puts "ok      a silent source: [fix]" } else { puts "FAILED  a silent source: [fix]"; set failed 1 }
+    check "the button of the boat stays, and says so" {[winfo ismapped .follow] && [ztk::class .follow] eq "round unknown"}
     puts "speed [.bar.numbers.speed.value cget -text], course [.bar.numbers.course.value cget -text], depth [.bar.numbers.depth.value cget -text]"
 }
 if {$picture ne ""} { shoot $picture }

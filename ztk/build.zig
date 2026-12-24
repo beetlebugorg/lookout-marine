@@ -70,6 +70,9 @@ pub fn build(b: *std.Build) void {
     if (os == .ios) return iphone(b, mod, target, lib);
     // The program runs app/main.tcl beside it.
     b.installDirectory(.{ .source_dir = b.path("app"), .install_dir = .bin, .install_subdir = "app" });
+    // The page "Licenses" reads it.
+    const licenses = b.path("../vendor/licenses/licenses.json");
+    b.getInstallStep().dependOn(&b.addInstallBinFile(licenses, "app/licenses.json").step);
     // The wasm runtime, which a core with the plugin host needs.
     if (b.option(bool, "plugins", "The core has the plugin host (default: true)") orelse true) {
         mod.addObjectFile(lib.path(b, "libvmlib.a"));
@@ -95,6 +98,7 @@ fn iphone(b: *std.Build, mod: *std.Build.Module, target: std.Build.ResolvedTarge
 
     const all = b.addWriteFiles();
     _ = all.addCopyDirectory(b.path("app"), "", .{});
+    _ = all.addCopyFile(b.path("../vendor/licenses/licenses.json"), "licenses.json");
     if (b.option(bool, "plugins", "The core has the plugin host (default: true)") orelse true) {
         mod.addObjectFile(lib.path(b, "libvmlib.a"));
         _ = all.addCopyDirectory(b.path("../zig-out/plugins-bundled"), "plugins", .{});

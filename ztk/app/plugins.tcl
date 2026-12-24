@@ -197,6 +197,7 @@ proc plugin::Items {p s} {
         set on [expr {![dict exists $item $switch] || [dict get $item $switch]}]
         page::on [Called $item] [State $p $item $on] $on [list plugin::Switch $id $key [dict get $item id]] $edit
     }
+    nearby::Rows $id $s
     if {$value eq ""} {
         foreach {owner list text item} $first {
             if {$owner eq $id && $list eq $key} { page::buttons [list [list $text [list plugin::Save $id $key "" $item]]] }
@@ -342,7 +343,9 @@ proc plugin::List {} {
 }
 
 proc plugin::From {p} {
-    return "Version [dict get $p version]. [dict get {bundled "Part of the app." installed "You installed it." developer "A copy of a developer."} [dict get $p origin]]"
+    # The plugins of the app have no version of their own.
+    set version [expr {[dict get $p version] eq "" ? "" : "Version [dict get $p version]. "}]
+    return "$version[dict get {bundled "Part of the app." installed "You installed it." developer "A copy of a developer."} [dict get $p origin]]"
 }
 
 proc plugin::Look {id} { variable sure 0; page::go Plugin $id }
@@ -420,7 +423,9 @@ proc plugin::Question {path} {
     dict with offer {}
     set update [dict exists $offer installed]
     set old [expr {$update ? [dict get $offer installed] : ""}]
-    page::state $name [expr {$update ? "Version $version, in place of version [dict get $old version]." : "Version $version."}] "" none
+    # A package can have no version.
+    set text [expr {$version eq "" ? "" : $update && [dict get $old version] ne "" ? "Version $version, in place of version [dict get $old version]." : "Version $version."}]
+    page::state $name $text "" none
     if {$update && [dict get $old older]} { page::say "This version is older than the one that you have." }
     if {$update} {
         set adds [dict get $old adds]

@@ -362,6 +362,7 @@ const Core = struct {
         .fit_chart = fitChart,
         .scale_denominator = scale,
         .overscale = one,
+        .atlas_cache_ready = symbolsReady,
         .s52_color = s52Color,
         .zoom_delta_for_scale = delta,
         .pan_logical = pan,
@@ -386,6 +387,9 @@ const Core = struct {
         .get_mariner = getMariner,
         .set_mariner = setMariner,
         .mariner_defaults = marinerDefaults,
+        .set_fallback_font = setFont,
+        .font_covers = fontCovers,
+        .label_font_covers = labelCovers,
         .chart_languages = chartLanguages,
         .memory_warning = kick,
         .set_wake = setWake,
@@ -767,6 +771,11 @@ const Core = struct {
         const v = of(h).view;
         return @cos(std.math.degreesToRadians(v.lat)) * 1e8 / @exp2(v.zoom);
     }
+    /// The symbols are on the disk. A test of the first start sets it to 0.
+    var symbols: c_int = 1;
+    fn symbolsReady() callconv(.c) c_int {
+        return symbols;
+    }
     fn one(_: *c.Handle) callconv(.c) f64 {
         return 1;
     }
@@ -827,6 +836,14 @@ const Core = struct {
     fn fmtScale(n: f64, out: ?[*]u8, cap: usize) callconv(.c) usize {
         return (std.fmt.bufPrint(out.?[0..cap], "1:{d}", .{n}) catch return 0).len;
     }
+    /// test/core/names.sh tests the font with the real core.
+    fn setFont(_: *c.Handle, _: ?[*]const u8, _: usize) callconv(.c) void {}
+    fn fontCovers(_: [*]const u8, _: usize, _: u32) callconv(.c) c_int {
+        return 0;
+    }
+    fn labelCovers(letter: u32) callconv(.c) c_int {
+        return @intFromBool(letter < 0x500);
+    }
     /// Only DEPDW: white by day, black in the other schemes
     fn s52Color(token: [*:0]const u8, scheme: u32, out: *[4]f32) callconv(.c) c_int {
         if (!std.mem.eql(u8, std.mem.span(token), "DEPDW")) return 0;
@@ -874,6 +891,8 @@ const Core = struct {
         m.scheme = 9;
         m.deep_contour = -4;
         m.size_scale = 1000;
+        // The old apps could make it smaller than S-52 allows.
+        m.text_size_scale = 0.5;
         m.date_view = "20269999".* ++ .{0};
         break :blk m;
     };
@@ -972,6 +991,7 @@ const Rig = struct {
         try r.it.register("lookout::plugin", @import("areas/plugin.zig").run);
         try r.it.register("lookout::table", @import("areas/table.zig").run);
         try r.it.register("lookout::mariner", @import("areas/mariner.zig").run);
+        try r.it.register("lookout::font", @import("areas/font.zig").run);
         try r.it.register("lookout::format", @import("areas/format.zig").run);
         try r.it.register("lookout::parse", @import("areas/format.zig").read);
         _ = try r.it.eval("set events {}; set got {}; proc answer {args} {lappend ::got $args}");
@@ -1576,6 +1596,9 @@ test "the state belongs to the last open, also when the thread is late" {
     _ = try r.it.eval("lookout::chart open {a}");
     try r.until("lookout::chart state", "open");
     try r.expect("lookout::chart open {b}; lookout::chart state", "opening");
+    Core.symbols = 0;
+    defer Core.symbols = 1;
+    try r.expect("lookout::chart open {b}; lookout::chart state", "opening symbols");
     try r.until("lookout::chart state", "open");
 }
 
@@ -1629,6 +1652,11 @@ test "each setting has a type, a value, a default, and its limits" {
     try r.expect("lookout::mariner info names", "type switch value 1 default 1");
     try r.expect("lookout::mariner info language", "type choice value {} default {} values {}");
     try r.expect("lookout::mariner info date", "type date value {} default {}");
+    try r.expect("lookout::mariner info size", "type size value 1.0 default 1.0 min 1.0 max 2.0 step 0.05");
+    try r.expect("dict get [lookout::mariner info sounding-size] max", "1.5");
+    // S-52 3.1.5: nothing is smaller than in the symbol library.
+    try r.expect("list [catch {lookout::mariner set size 0.95}] $::errorCode", "1 {LOOKOUT mariner NUMBER}");
+    try r.expect("list [catch {lookout::mariner set sounding-size 1.55}] $::errorCode", "1 {LOOKOUT mariner NUMBER}");
     // Each one takes its own value back.
     _ = try r.it.eval("foreach {n v} [lookout::mariner get] { lookout::mariner set $n $v }");
     // Each category has the one before in it.
@@ -1666,8 +1694,10 @@ test "a wrong value changes no setting, also with a right one beside it" {
         .{ "safety-contour 661", "NUMBER" },
         .{ "safety-contour 10m", "NUMBER" },
         .{ "safety-contour NaN", "NUMBER" },
-        .{ "size 0.4", "NUMBER" },
+        .{ "size 0.95", "NUMBER" },
         .{ "size 2.1", "NUMBER" },
+        .{ "text-size 0.95", "NUMBER" },
+        .{ "sounding-size 1.6", "NUMBER" },
         .{ "names maybe", "BOOL" },
         .{ "language english", "ARGS" },
         .{ "language ZHO", "ARGS" },
@@ -1703,7 +1733,7 @@ test "the settings of the file are there at the start, and a broken one is that 
     try r.start();
     defer r.deinit();
     try r.expect("lookout::mariner get safety-contour", "12.0");
-    try r.expect("list [lookout::mariner get scheme] [lookout::mariner get deep-contour] [lookout::mariner get size] [lookout::mariner get date]", "day 30.0 1.0 {}");
+    try r.expect("list [lookout::mariner get scheme] [lookout::mariner get deep-contour] [lookout::mariner get size] [lookout::mariner get text-size] [lookout::mariner get date]", "day 30.0 1.0 1.0 {}");
     _ = try r.it.eval("lookout::chart open {a}");
     try r.until("lookout::chart state", "open");
     try testing.expectEqual(12, r.core.mariner.safety_contour);

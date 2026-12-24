@@ -120,6 +120,8 @@ pub const Chart = struct {
     alerts_seq: ?u64 = null,
     /// The settings that the person chose, for each chart that opens.
     mariner: c.Mariner = .{},
+    /// A font for names in other scripts. The core borrows it.
+    font: ?[]const u8 = null,
     /// The reason of `error.Fail`.
     message: []const u8 = "",
 
@@ -288,6 +290,7 @@ pub const Chart = struct {
         // it closed.
         if (ch.store) |s| ch.api.set_store(new, s);
         ch.showMariner();
+        ch.showFont();
         ch.readLanguages(new);
         ch.online.opened(ch, new);
         ch.now.status = .open;
@@ -317,6 +320,13 @@ pub const Chart = struct {
         ch.api.get_mariner(h, &m);
         mariner.copy(&m, &ch.mariner);
         ch.api.set_mariner(h, &m);
+    }
+
+    /// Gives the font to the chart that is open.
+    pub fn showFont(ch: *Chart) void {
+        const h = ch.h orelse return;
+        const b = ch.font orelse return ch.api.set_fallback_font(h, null, 0);
+        ch.api.set_fallback_font(h, b.ptr, b.len);
     }
 
     /// The languages do not change while a chart is open.

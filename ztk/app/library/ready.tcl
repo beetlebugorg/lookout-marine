@@ -5,6 +5,7 @@
 #                            has another size
 #   ready::prepare PATH      makes the chart of a cell, a zip, or a folder
 #   ready::open              opens the charts of this device
+#   ready::finding           1 until the core has read the list of them
 
 namespace eval ready {
     variable changed ""
@@ -48,6 +49,13 @@ proc ready::open {} {
     Read
 }
 
+proc ready::finding {} {
+    variable opening
+    if {!$opening} { return 0 }
+    foreach s [::lookout::library list] { if {![dict get $s read]} { return 1 } }
+    return 0
+}
+
 # The work of the sets, or else of NOAA. One of them keeps the card to its end.
 proc ready::Now {} {
     variable busy
@@ -56,6 +64,7 @@ proc ready::Now {} {
     if {$busy && $from eq "library" || [dict get $p state] in {reading working}} { set from library; return $p }
     set n [noaa::Progress]
     if {$busy || [dict get $n state] eq "working"} { set from noaa; return $n }
+    set from library
     return $p
 }
 
@@ -95,10 +104,11 @@ proc ready::Read {} {
             if {[page::at] ne "Charts"} { screen::note "[file tail [dict get $p path]] did not open: [dict get $p reason]." 1 }
         }
         if {$state eq "done" || $from eq "noaa" || ($state eq "stopped" && [dict get $p done] > 0)} {
+            set new {}
             set name [file rootname [file tail [dict get $p path]]]
             # One cell has its name. At the start the other charts can be new
             # to the app too, and a cell that was ready before is not new.
-            set new [expr {$from eq "noaa" ? "" : [lmap c [::lookout::library charts] { if {![string equal -nocase [file rootname [file tail $c]] $name]} continue; set c }]}]
+            if {$from ne "noaa"} { foreach c [::lookout::library charts] { if {[string equal -nocase [file rootname [file tail $c]] $name]} { lappend new $c } } }
             if {$new eq ""} { set new [New] }
             if {$new eq "" && $from eq "noaa"} {
                 # The set can come to the list after the end of the work. And a
@@ -119,8 +129,8 @@ proc ready::Read {} {
         return
     }
     if {$opening} {
-        set sets [::lookout::library list]
-        foreach s $sets { if {![dict get $s read]} return }
+        chart::Tell
+        if {[finding]} return
         if {[::lookout::library charts] ne ""} {
             All
             # The core goes to the last place by itself.
