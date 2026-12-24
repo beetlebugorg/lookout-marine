@@ -3550,11 +3550,14 @@ pub const Lookout = struct {
         self.engine_mu.lock();
         defer self.engine_mu.unlock();
         var err: cc.tile57_error = undefined;
+        // The query hides what the chart does not show at this zoom, and it
+        // counts in tiles of 256 px.
+        const zoom = cthost.fromCt(self.cam.zoom);
         if (self.compose) |c| {
-            _ = cc.tile57_compose_query(c, lon, lat, self.cam.zoom, cb, &err);
+            _ = cc.tile57_compose_query(c, lon, lat, zoom, cb, &err);
         } else {
             if (self.charts.items.len == 0) return;
-            _ = cc.tile57_chart_query(self.charts.items[0], lon, lat, self.cam.zoom, cb, &err);
+            _ = cc.tile57_chart_query(self.charts.items[0], lon, lat, zoom, cb, &err);
         }
     }
 
