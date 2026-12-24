@@ -2008,8 +2008,9 @@ test "a reader walks every row while scans land" {
     // One shell thread asks for a scan and reads until it lands.
     for (0..20) |n| {
         const dir = if (n % 2 == 0) a else b;
-        try t.expect(s.rescan(dir));
+        // Before the call: a scan can land before the call is back.
         _ = s.takeChanged();
+        try t.expect(s.rescan(dir));
         while (!s.takeChanged()) {
             for (s.all()) |r| {
                 const of = std.mem.span(r.path);
