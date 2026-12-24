@@ -4,7 +4,7 @@
 #   noaa::open        the page
 #   noaa::start       gives the core the network, one time at the start
 #   noaa::here        1 when charts from NOAA are on this device
-#   noaa::Progress    the work, for the card "Getting the chart ready"
+#   noaa::Progress    the work, for the line at the top
 
 namespace eval noaa {
     # The waters that a person chose on the page, and 1 when they did

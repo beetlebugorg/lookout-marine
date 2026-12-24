@@ -1,14 +1,14 @@
-# "Getting the chart ready": the core makes a chart of a file from a chart
-# office. The person can use the chart behind it, and can stop it.
+# The core makes a chart of a file from a chart office. The person can use the
+# chart behind it. The line at the top says how far the work on the first charts
+# is, and a press on it opens "Charts", which has "Stop". With a chart open, only
+# the thin line at the bar shows the work.
 #
-#   ready::watch COMMAND     follows the work, and runs COMMAND when the panel
-#                            has another size
+#   ready::watch             follows the work
 #   ready::prepare PATH      makes the chart of a cell, a zip, or a folder
 #   ready::open              opens the charts of this device
 #   ready::finding           1 until the core has read the list of them
 
 namespace eval ready {
-    variable changed ""
     variable busy 0
     # What a person asked for last, until it is on the chart. A chart that is
     # ready already is done at once, and nobody sees the work on it.
@@ -25,13 +25,11 @@ namespace eval ready {
     variable late 0
     # A person switched a set or removed one, and the chart does not know yet
     variable turned 0
-    # 1 while the panel is there. It is for the first chart only. With a chart
-    # open, the thin line at the bar shows the work, and "Charts" has the count.
+    # 1 while the work is for the first charts
     variable first 0
 }
 
-proc ready::watch {command} {
-    variable changed $command
+proc ready::watch {} {
     variable busy 0
     variable asked ""
     variable opening 0
@@ -101,15 +99,14 @@ proc ready::Read {} {
             if {$ordered == 2} { set ordered 0 }
             set late 0
             set first [expr {$had eq "" && $::chart::loose eq ""}]
-            if {!$first} { ztk::announce "Getting charts ready" }
+            ztk::announce "Getting charts ready"
         }
         set busy 1
         # At a start the charts that are ready do not wait for the others.
         if {[First]} { set had [::lookout::library charts] }
-        if {$first} { Show $p } else {
-            set total [dict get $p total]
-            hud::working ready [expr {$total < 2 ? 0 : double([dict get $p done]) / $total}]
-        }
+        if {$first} { hud::status ready [Words $p] {page::open Charts} }
+        set total [dict get $p total]
+        hud::working ready [expr {$total < 2 ? 0 : double([dict get $p done]) / $total}]
         page::refresh
         return
     }
@@ -117,9 +114,8 @@ proc ready::Read {} {
         set busy 0
         if {$ordered} { set ordered 2 }
         if {[dict get $p path] eq $asked} { set asked "" }
-        destroy .ready
+        hud::status ready ""
         hud::working ready ""
-        {*}$::ready::changed
         # A stop keeps the charts that are ready.
         if {$from eq "noaa"} {
             if {$state eq "failed" && [page::at] ne "Waters"} { screen::note "The charts from NOAA did not come. [noaa::Sentence [dict get $p reason]]" 1 }
@@ -213,43 +209,13 @@ proc ready::Pictures {{new 0}} {
     if {$new || ![::lookout::chart remembered]} { ::lookout::chart fit }
 }
 
-proc ready::Show {p} {
-    variable changed
-    set w .ready
-    set new [expr {![winfo exists $w]}]
-    if {$new} {
-        frame $w
-        ztk::class $w add card small
-        label $w.title -text "Getting the chart ready"
-        label $w.name -justify left
-        frame $w.bar -width 240 -height 8
-        frame $w.bar.done
-        ztk::class $w.bar.done add done
-        ztk::accessible $w.bar -role progressbar -name "Getting the chart ready"
-        label $w.now -justify left
-        button $w.stop -text Stop
-        foreach {part class} {title title name sub bar track now now stop press} { ztk::class $w.$part add $class }
-        grid $w.title -columnspan 2 -sticky w -padx 20 -pady {14 0}
-        grid $w.name -columnspan 2 -sticky w -padx 20 -pady {2 0}
-        grid $w.bar -columnspan 2 -sticky ew -padx 20 -pady {12 0}
-        grid $w.now $w.stop -sticky w -padx {20 0} -pady {8 14}
-        grid configure $w.stop -sticky e -padx {12 20}
-        grid columnconfigure $w 0 -weight 1
-        $w.stop configure -width 7
-    }
-    set done [dict get $p done]
-    set total [dict get $p total]
-    set text [Far $p]
-    set name [file tail [dict get $p path]]
-    # With one chart there is nothing to count.
-    if {$total < 2} { if {[winfo manager $w.bar] ne ""} { grid remove $w.bar; set new 1 } } else {
-        if {[winfo manager $w.bar] eq ""} { grid $w.bar; set new 1 }
-        place $w.bar.done -x 0 -y 0 -relheight 1 -relwidth [expr {double($done) / $total}]
-    }
-    if {[$w.name cget -text] ne $name} { $w.name configure -text $name; set new 1 }
-    $w.now configure -text $text
-    $w.stop configure -command [dict getdef $p stop {::lookout::library stop}]
-    if {$new} { {*}$changed }
+# The same for the line at the top
+proc ready::Words {p} {
+    if {[dict get $p state] eq "reading"} { return "Looking at the files…" }
+    if {[dict get $p total] < 2} { return "Preparing the chart…" }
+    # A download counts its bytes.
+    if {[string match Download* [dict getdef $p text ""]]} { return "Getting charts, [expr {100 * [dict get $p done] / [dict get $p total]}] %" }
+    return "Preparing charts, [dict get $p done] of [dict get $p total]"
 }
 
 # How far the work is, in words

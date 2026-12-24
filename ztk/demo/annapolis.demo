@@ -1,28 +1,45 @@
-# Sailing into Annapolis: past the entrance light, between the buoys of the channel,
-# and to a place in the anchorage. The boat sails at a true speed, and a cut says how
-# much time went by. About 40 seconds. It needs the chart US5MD1MC of NOAA.
+# One minute on board. The boat sails into Annapolis at its true speed, and a person
+# looks around on the chart: the next buoy, a light of the Naval Academy, the whole
+# harbor, and back to the boat, which has sailed on. About 70 seconds, in one take.
+# It needs the chart US5MD1MC of NOAA.
 #
 # The way goes in by the marks: Light 4 to starboard, 5 to port, 6 to starboard,
 # between 7 and 8, between 9 and the junction buoy SC, and south to the anchorage.
 way 38.9620 -76.4540  38.9676 -76.4590  38.9717 -76.4611  38.9746 -76.4638  38.9768 -76.4644  38.9780 -76.4657  38.9791 -76.4668  38.9786 -76.4692  38.9768 -76.4708  38.9752 -76.4722
-boat 850 6
-start 38.9660 -76.4570 13.6
-wait 1.5
-zoom 1.6 2.2
-wait 1
-move 38.9704 -76.4604 2
+boat 1780 5
+start 38.9762 -76.4645 16
 wait 2.5
-later 1900 5 38.9769 -76.4648 16
-wait 2
+# What comes next?
+move 38.9772 -76.4654 1.4
+wait 1
 # Annapolis Harbor Channel Buoy 8
 tap 38.97821 -76.46503
+wait 3
+tap "Close the report"
+wait 0.6
+# And there, on the shore?
+move 38.9806 -76.4722 1.8
+wait 1
+# Triton Light flashes 4 and 5 for the class of 1945
+tap 38.98185 -76.47558
 wait 3.5
 tap "Close the report"
-wait 2
-later 2650 2 38.9762 -76.4708 15.6
-speed 0 12
-wait 2
-zoom -1.2 2
+wait 0.8
+boat 1780 5
+zoom -2.2 1.8
+wait 1.2
+move 38.9715 -76.4730 1.6
+wait 1.2
+zoom 1.2 1.2
+wait 0.6
+move 38.9690 -76.4760 1.4
+wait 1.5
+# The world went on.
+back 1.5
 wait 1
-move 38.9770 -76.4712 2
+zoom 1 1
 wait 3
+tap Night
+wait 3.5
+tap Day
+wait 2.5

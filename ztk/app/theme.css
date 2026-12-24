@@ -107,9 +107,8 @@ Menu::accelerator { color: var(--soft); }
 
 Frame.crosshalo { background: var(--halo); border-radius: 3px; }
 Frame.crossline { background: var(--cross); border-radius: 1px; }
-Button.what { background: transparent; border: 0; color: var(--ink); min-height: 40px; padding: 0 44px 0 9px; border-radius: 12px; font-size: 16px; font-weight: 700; text-overflow: ellipsis; opacity: 0; transition: opacity 150ms; }
-Label.whatgo { background: transparent; padding: 0; opacity: 0; transition: opacity 150ms; }
-Button.what.shown, Label.whatgo.shown { opacity: 1; }
+Button.what { background: transparent; border: 0; color: var(--ink); min-height: 38px; padding: 0 36px 0 13px; border-radius: 12px; font-size: 16px; font-weight: 700; text-overflow: ellipsis; transition: none; }
+Label.whatgo { background: transparent; padding: 0; }
 Label.early { font-size: 17px; font-weight: 700; color: var(--warn); }
 /* The ring around the object of the report */
 Frame.mark { background: transparent; border: 2px solid var(--halo); border-radius: 28px; }
@@ -132,7 +131,6 @@ Frame.track { background: var(--line); border-radius: 4px; }
 Frame.work { background: transparent; border-radius: 2px; }
 Frame.work.on { background: var(--work); }
 Frame.done { background: var(--go); border-radius: 4px; }
-Label.now { font-size: 15px; font-weight: 600; }
 
 /* A field to type in */
 Entry.field { background: var(--card); color: var(--ink); border: 1px solid var(--soft); border-radius: 12px; font-size: 17px; min-height: 48px; padding: 0 12px; }

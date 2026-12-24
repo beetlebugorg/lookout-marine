@@ -38,7 +38,9 @@ namespace eval demo {
     variable speed {0 0 0 1}
     variable since 0
     variable depth ""
-    variable words {start 3 way {} boat 2 speed 2 later {2 5} move 3 zoom 2 tap {1 2} try 1 wait 1}
+    # 0 in the first round, and one more with each new one
+    variable round 0
+    variable words {start 3 way {} boat 2 speed 2 back 1 move 3 zoom 2 tap {1 2} try 1 wait 1}
     # finger or mouse, or "" for the one that fits the window
     variable form ""
     variable pointer {}
@@ -95,7 +97,7 @@ proc demo::Circle {id x y} {
         frame $w
         ztk::class $w add demofinger
     }
-    place $w -x [expr {round($x)}] -y [expr {round($y)}] -width 52 -height 52 -anchor center
+    place $w -x [expr {round($x)}] -y [expr {round($y)}] -width 30 -height 30 -anchor center
     raise $w
 }
 
@@ -192,6 +194,15 @@ proc demo::Hand {} {
 # ---- The steps
 
 proc demo::do-start {lat lon zoom} {
+    variable round
+    if {$round} {
+        # No jump: a hand brings the view back, when it is not there already.
+        set more [expr {$zoom - [lindex [::lookout::chart view] 2]}]
+        if {abs($more) > .15} { do-zoom $more [expr {.6 + abs($more)}] }
+        lassign [Away $lat $lon] x y
+        if {abs($x) > .4 * [winfo width .chart] || abs($y) > .3 * [winfo height .chart]} { do-move $lat $lon 1.5 }
+        return
+    }
     ::lookout::chart follow 0
     ::lookout::chart go $lon $lat -zoom $zoom -rotation 0
     set end [expr {[Now] + 5000}]
@@ -202,6 +213,8 @@ proc demo::do-start {lat lon zoom} {
     }
     Whole
     Clear
+    # The line of the lookout has the top of a small screen.
+    if {[Is finger]} { place .demomark -relx 0 -x 12 -y 72 -anchor nw }
     Cover 0
 }
 
@@ -437,6 +450,10 @@ proc demo::Seen {name} {
     set end [expr {[Now] + 4000}]
     while {[set w [Control $name]] eq ""} {
         if {[Now] > $end} { error "a person sees no \"$name\" now" }
+        # On a small screen it can be behind the button for the others, which close
+        # by themselves after a while.
+        set more [Control "Show the buttons"]
+        if {$more ne "" && ![string match "*: *" $name]} { Press {*}[Middle $more]; Wait 700; continue }
         Later 50
     }
     # A person reads it first.
@@ -492,11 +509,15 @@ proc demo::do-boat {meters knots} {
     variable server
     variable sail
     variable way
-    variable gone $meters
+    variable gone
+    if {$way eq ""} { error "the boat has no way yet" }
+    # In a new round it sails on. Near the end of its way it begins anew, and only
+    # when nobody sees it: a boat never jumps.
+    if {$server ne "" && ([lindex $way end-1] - $gone > 400 || [Seeing])} return
+    set gone $meters
     variable since [Now]
     variable speed [list $knots $knots [Now] 1]
     variable depth ""
-    if {$way eq ""} { error "the boat has no way yet" }
     after cancel $sail
     # Another program that sails a boat on this port keeps it.
     if {$server eq "" && [catch { socket -server demo::Came -myaddr 127.0.0.1 10110 } server]} {
@@ -506,27 +527,29 @@ proc demo::do-boat {meters knots} {
     if {$server ne ""} Sail
 }
 
+# 1 when the boat is on the screen
+proc demo::Seeing {} {
+    variable way
+    variable gone
+    lassign [Along $way $gone] lat lon
+    lassign [Away $lat $lon] x y
+    expr {abs($x) < .55 * [winfo width .chart] && abs($y) < .55 * [winfo height .chart]}
+}
+
+# A press on "Back to boat". A program with no plugins knows no boat, and there a
+# hand goes back.
+proc demo::do-back {seconds} {
+    variable way
+    variable gone
+    set w [Control "Back to boat"]
+    if {$w ne ""} { Press {*}[Middle $w]; Wait [expr {$seconds * 1000}]; Still; return }
+    lassign [Along $way $gone] lat lon
+    do-move $lat $lon $seconds
+}
+
 proc demo::do-speed {knots seconds} {
     variable speed
     set speed [list [Knots] $knots [Now] [expr {max(1, $seconds * 1000)}]]
-}
-
-# A cut: the boat is at METERS, and the words say how long it needed for that.
-proc demo::do-later {meters knots {lat ""} {lon ""} {zoom ""}} {
-    variable gone
-    set mean [expr {([Knots] + $knots) / 2.0 * 1852 / 3600}]
-    set n [expr {max(1, round(($meters - $gone) / $mean / 60))}]
-    Cover 1 "$n minute[expr {$n == 1 ? "" : "s"}] later"
-    do-boat $meters $knots
-    set from [Now]
-    if {$lat ne ""} {
-        ::lookout::chart follow 0
-        ::lookout::chart go $lon $lat -zoom $zoom -rotation 0
-        Wait 300
-    }
-    Whole
-    Wait [expr {max(0, 1400 - ([Now] - $from))}]
-    Cover 0
 }
 
 proc demo::Came {c host port} {
@@ -555,7 +578,9 @@ proc demo::Sail {} {
     set gone [expr {$gone + $knots * 1852 / 3600000 * ($now - $since)}]
     set since $now
     lassign [Along $way $gone] lat lon course
-    ::lookout::pick at $lon $lat -command demo::Water
+    # From far away the chart answers with a shoal beside the boat, so the depth of
+    # before stays then.
+    if {[lindex [::lookout::chart view] 2] >= 15} { ::lookout::pick at $lon $lat -command demo::Water }
     # The numbers of a real sensor are never quite still.
     set text [Sentences $lat $lon $course [expr {max(0, $knots + ($knots > .2 ? .1 * sin($now / 900.0) : 0))}] $depth]
     foreach c $clients { if {[catch { puts -nonewline $c $text }]} { Gone $c 1 } }
@@ -619,6 +644,7 @@ proc demo::play {} {
     variable steps
     variable again
     variable down
+    variable round 0
     # The first view of a chart moves for some seconds.
     set was ""
     set same 0
@@ -648,8 +674,9 @@ proc demo::play {} {
             Wait 4000
         }
         if {!$again} break
-        Cover 1
         Back
+        if {$fault ne ""} { Cover 0 }
+        incr round
     }
     after 0 demo::Stop
 }
@@ -717,7 +744,7 @@ if {$file eq ""} { puts stderr "lookout play.tcl DEMO ?-again? ?CHART ...?"; exi
 if {[catch { demo::Read $file } ::demo::steps]} { puts stderr $::demo::steps; exit 2 }
 uplevel #0 [list source $app]
 ztk::style add {
-    Frame.demofinger { background: rgba(40, 50, 60, 0.30); border: 2px solid rgba(255, 255, 255, 0.85); border-radius: 26px; }
+    Frame.demofinger { background: rgba(255, 255, 255, 0.75); border: 1px solid rgba(16, 32, 44, 0.35); border-radius: 15px; }
     Label.demopointer { background: transparent; color: #101820; padding: 0px; }
     Label.demopointer:hover { background: transparent; }
     Frame.democover.a0 { background: rgba(16, 32, 44, 0.15); }
