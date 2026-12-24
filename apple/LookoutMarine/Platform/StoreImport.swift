@@ -20,7 +20,6 @@ extension Store {
     /// Copy what UserDefaults holds into this store, once.
     func importDefaults(_ defaults: UserDefaults = .standard) {
         if bool(Self.stampGroup, Self.stampKey) == true { return }
-        set(true, Self.stampGroup, Self.stampKey)
 
         // The pose, which was one dictionary.
         if let d = defaults.dictionary(forKey: "chart.view") {
@@ -62,6 +61,13 @@ extension Store {
 
         importPluginConfigs(defaults)
         seedChartSets(defaults)
+
+        // The stamp goes down only once the copy is done, so a launch killed
+        // partway through finds no stamp and copies again, rather than find the
+        // store stamped with a mariner's settings half missing. The store can
+        // write partway through a long copy, so what holds is only this: the
+        // stamp never reaches the disk before the copy it marks.
+        set(true, Self.stampGroup, Self.stampKey)
     }
 
     /// The sets a mariner had before there was a set list.
@@ -83,13 +89,15 @@ extension Store {
             let saved = strings(group, "paths")
             let missing = legacyRasterFolders().filter { !saved.contains($0) }
             guard !missing.isEmpty, bool(group, migrated) != true else { return }
-            set(true, group, migrated)
+            // The mark goes after the list, so a stop between the two leaves no
+            // mark and the list comes again on the next launch.
             set(saved + missing, group, "paths")
+            set(true, group, migrated)
             return
         }
         let legacy = (d.stringArray(forKey: "lookout.recents") ?? []) + legacyRasterFolders()
-        set(true, group, migrated)
         if !legacy.isEmpty { set(legacy, group, "paths") }
+        set(true, group, migrated)
     }
 
     /// Raster charts added before sets existed, as the folders they live in. A

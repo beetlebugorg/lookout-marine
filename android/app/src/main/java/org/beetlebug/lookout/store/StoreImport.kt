@@ -24,7 +24,6 @@ object StoreImport {
 
     fun once(ctx: Context) {
         if (Store.flag(STAMP_GROUP, STAMP_KEY)) return
-        Store.setFlag(STAMP_GROUP, STAMP_KEY, true)
 
         view(ctx)
         mariner(ctx)
@@ -32,6 +31,13 @@ object StoreImport {
         plugins(ctx)
         chartLinks(ctx)
         seedChartSets(ctx)
+
+        // The stamp goes down only once the copy is done, so a launch killed
+        // partway through finds no stamp and copies again, rather than find the
+        // store stamped with a mariner's settings half missing. The store can
+        // write partway through a long copy, so what holds is only this: the
+        // stamp never reaches the disk before the copy it marks.
+        Store.setFlag(STAMP_GROUP, STAMP_KEY, true)
     }
 
     /** The camera pose. It was Float, because SharedPreferences has no double. */
@@ -123,15 +129,17 @@ object StoreImport {
             val saved = Store.list(group, "paths")
             val missing = folders.filter { it !in saved }
             if (missing.isEmpty() || Store.flag(group, migrated)) return
-            Store.setFlag(group, migrated, true)
+            // The mark goes after the list, so a stop between the two leaves no
+            // mark and the list comes again on the next launch.
             Store.setList(group, "paths", saved + missing)
+            Store.setFlag(group, migrated, true)
             return
         }
         val library = ctx.getSharedPreferences("charts.v1", Context.MODE_PRIVATE)
             .getString("library", null)
         val legacy = listOfNotNull(library) + folders
-        Store.setFlag(group, migrated, true)
         if (legacy.isNotEmpty()) Store.setList(group, "paths", legacy)
+        Store.setFlag(group, migrated, true)
     }
 
     /** The folders the raster charts a mariner added by hand live in. */
