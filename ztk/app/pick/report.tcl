@@ -300,8 +300,8 @@ proc pick::Column {rows} {
 # full width.
 proc pick::Beside {column value} {
     variable form
-    # The gaps at the sides and the scrollbar take 58.
-    set room [expr {($form ? 520 - 168 : $::screen::wide ? 370 : min(370, [winfo width .] - 24)) - 58 - $column}]
+    # The gaps at the sides and the scrollbar take 64.
+    set room [expr {($form ? 520 - 168 : $::screen::wide ? 370 : min(370, [winfo width .] - 24)) - 64 - $column}]
     expr {$column && [string first \n $value] < 0 && [font measure {Inter -16 bold} $value] <= $room}
 }
 

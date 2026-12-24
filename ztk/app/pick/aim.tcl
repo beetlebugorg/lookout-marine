@@ -276,11 +276,19 @@ proc aim::Choose {list} {
     set named {}
     set other {}
     set light ""
+    # The arcs of a light with sectors go far from it. At its own place its beacon
+    # or landmark is there too, and a buoy has no sectors.
+    set stands 0
+    foreach thing $list {
+        set class [dict getdef $thing class ""]
+        if {[Is $class $marks] && ![Is $class {LIGHTS TOPMAR BOY???}]} { set stands 1 }
+    }
     set n -1
     foreach thing $list {
         incr n
         set class [dict getdef $thing class ""]
         set title [dict get $thing title]
+        if {$class eq "LIGHTS" && !$stands && [string first SECTR1 [dict getdef $thing raw ""]] >= 0} continue
         if {$class eq "LIGHTS" && $light eq ""} { set light $title }
         if {$class in $dangers} { lappend danger $n } elseif {[Is $class $marks]} {
             # An object with no name has its kind as the title.
@@ -296,6 +304,12 @@ proc aim::Choose {list} {
             set mark [lindex [list {*}$named {*}$other] 0]
             if {$mark ne ""} { set about "[expr {$about eq "" ? "" : "$about, "}]and [dict get [lindex $list $mark] title]" }
         } elseif {$light ni [list "" $title]} { set about $light }
+        # A mark with no name can have a text of the chart, such as "Danger Rock".
+        set note [lindex [dict getdef $thing notes ""] 0]
+        if {$note ne "" && $n ni $danger && $n ni $named && [dict getdef $thing class ""] ne "LIGHTS" && [string length $note] <= 60} {
+            set about [dict getdef $thing chip $title]
+            set title [string trimright $note .]
+        }
         # "Q W 1s 3m" alone says nothing to a person who does not know the short form.
         if {[dict getdef $thing class ""] eq "LIGHTS"} { set title "Light, $title"; regsub {^Light(,| —) } $about "" about }
         lappend all [dict create kind thing key [list [dict getdef $thing class ""] $title] name $title about $about symbol "" things [linsert [lreplace $list $n $n] 0 $thing] danger [expr {$n in $danger}]]
