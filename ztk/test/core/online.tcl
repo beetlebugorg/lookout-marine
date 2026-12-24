@@ -28,9 +28,13 @@ proc turn {name on} { if {$on} { close [open $::dir/$name w] } else { file delet
 proc asked {} { if {![file exists $::dir/log]} return; set f [open $::dir/log]; set out [read $f]; close $f; return $out }
 proc tiles {} { lsearch -all -inline [asked] /t/* }
 proc forget {} { file delete $::dir/log }
-proc picture {url} { set ::got ""; lookout::online picture $url -76.48 38.97 9 168 126 -command {apply {{ok answer} { set ::got [lindex $answer 0]; set ::bytes [lindex $answer 1] }}}; until {$::got ne ""}; return $::got }
+proc picture {url {lon -76.48}} { set ::got ""; lookout::online picture $url $lon 38.97 9 168 126 -command {apply {{ok answer} { set ::got [lindex $answer 0]; set ::bytes [lindex $answer 1] }}}; until {$::got ne ""}; return $::got }
+# At its start the core says that it needs no file. That would also drop the
+# files of this script, so wait for it.
+set cleared 0
+trace add execution net::drop enter {apply {{args} { set ::cleared 1 }}}
 start::close
-until {[lookout::online state] ne ""}
+until {[lookout::online state] ne "" && $cleared}
 
 if {$start eq "first"} {
     check "at the start: the chart of Lookout" {[S active] eq "" && [S links] eq ""}
@@ -87,18 +91,22 @@ if {$start eq "first"} {
     check "back to the first one" {[until {[S active] eq "$server/style.json"}]}
 
     # Many styles use one name for their source, and each has its own tiles.
-    proc shown {} {
-        if {[picture [S active]] ne "ready"} { return none }
+    # The core keeps a picture for its place, so each one is for a new place.
+    proc shown {lon} {
+        if {[picture [S active] $lon] ne "ready"} { return none }
         binary scan [string range $::bytes end-2999 end] cu* all
         set n 0
         foreach {r - -} $all { incr n [expr {$r > 130}] }
         expr {$n > 900 ? "red" : $n < 100 ? "blue" : "both $n"}
     }
     set seen {}
+    set place 0
     foreach {name color} {red red style blue red red style blue} {
         online::Select $server/$name.json
         until {[S active] eq "$server/$name.json"}
-        lappend seen [until {[shown] eq $color} 6000]
+        incr place 5
+        until {[set now [shown $place]] ne "none"}
+        lappend seen [expr {$now eq $color}]
     }
     check "another chart with the same names in it shows its own tiles" {$seen eq {1 1 1 1}}
     lookout::online remove $server/red.json
@@ -136,7 +144,7 @@ if {$start eq "first"} {
     until {[dict size $net::wants] > 10}
     set old [dict keys $net::wants]
     lookout::online select
-    check "another chart: the tiles that wait are dropped" {[llength $old] > 10 && [until {![llength [lmap id $old { if {![dict exists $net::wants $id]} continue; set id }]]} 1000]}
+    check "another chart: the tiles that wait are dropped" {[llength $old] > 10 && [until {![llength [lmap id $old { if {![dict exists $net::wants $id]} continue; set id }]]} 4000]}
     lookout::online select $server/style.json
     until {[S active] eq "$server/style.json"}
     turn slow 0

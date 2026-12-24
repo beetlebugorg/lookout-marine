@@ -7,7 +7,7 @@ style with PNG tiles, /red.json another one with the same names in it, and
 /n0.json and so on have a name of their own. /spy.json is one that names files of this device.
 /satellite/tiles.json is a TileJSON, and /satellite/moved.json an address that
 moved to it. They have a folder of their own, because the core takes a style.json
-beside a TileJSON. With the file DIR/slow, a tile takes 2 seconds."""
+beside a TileJSON. With the file DIR/slow, a tile takes 5 seconds."""
 import http.server
 import json
 import os
@@ -73,7 +73,7 @@ class Service(http.server.BaseHTTPRequestHandler):
             self.answer(302, b"", Location="/satellite/tiles.json")
         elif self.path.startswith(("/t/", "/red/")):
             if os.path.exists(os.path.join(here, "slow")):
-                time.sleep(2)
+                time.sleep(5)
             kind, z, x, y = self.path[1:-4].split("/")
             self.answer(200, png(int(z), int(x), int(y), kind == "red"), "image/png")
         else:
