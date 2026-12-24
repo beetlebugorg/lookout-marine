@@ -233,7 +233,7 @@ test window.full-screen-2 {in full screen the menu says Leave} -constraints !mac
     lappend out [window::isfull]
 } -cleanup { destroy .menu.m } -result {1 0}
 
-test window.menu-4 {the button of the menu lies on nothing, in each size} -body {
+test window.menu-6 {the button of the menu lies on nothing, in each size} -body {
     set out {}
     foreach {device open} {computer 0 computer 1 phone 0 phone 1 phone-wide 1} {
         screen_on $device objects [list $::buoy] alerts {}

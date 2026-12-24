@@ -47,5 +47,6 @@ foreach cell $argv {
 }
 check "there are two charts" {[array size ::pictures] == 2}
 lassign [array names pictures] a b
+#: test settings.fallback-font-3 {names in Japanese change the picture of the chart}
 check "the names are on the chart" {$::pictures($::a) ne $::pictures($::b)}
 exit
