@@ -460,7 +460,7 @@ fn readResponse(gpa: std.mem.Allocator, stream: *Stream, url: Url, url_text: []c
         if (std.mem.eql(u8, name_owned, "content-length")) {
             content_length = std.fmt.parseInt(u64, value, 10) catch null;
         } else if (std.mem.eql(u8, name_owned, "transfer-encoding")) {
-            chunked = std.ascii.indexOfIgnoreCase(value, "chunked") != null;
+            chunked = std.ascii.findIgnoreCase(value, "chunked") != null;
         }
     }
 

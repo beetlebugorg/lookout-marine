@@ -376,7 +376,7 @@ pub fn parseManifest(alloc: std.mem.Allocator, json: []const u8) !Manifest {
     // `{"net.tcp-client":["local"]}`, or `{"net.udp":[10110]}`. The object
     // form exists because "may reach the internet" is not a permission a
     // mariner can weigh, and "may reach the boat's own network" is.
-    var caps = broker.Caps.initEmpty();
+    var caps = broker.Caps.empty;
     var http_hosts: [][]u8 = &.{};
     var ws_hosts: [][]u8 = &.{};
     var tcp_addrs: [][]u8 = &.{};

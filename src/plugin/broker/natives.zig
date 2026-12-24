@@ -878,7 +878,7 @@ fn withConnections(fx: *Fixture, id: []const u8, base: broker.SourceId) !Plugin 
         .id = id,
         .source = base,
         .source_span = 1 + 8,
-        .caps = Caps.initEmpty(),
+        .caps = Caps.empty,
     };
     for (0..p.source_span) |k| {
         try fx.vessels.registerSource(base + @as(broker.SourceId, @intCast(k)));
@@ -995,7 +995,7 @@ test "every mediated call is refused without its capability, and named in the lo
     defer fx.deinit(a);
     const b = &fx.br;
 
-    var p = Plugin{ .broker = b, .index = 0, .id = "org.beetlebug.greedy", .source = 1, .caps = Caps.initEmpty() };
+    var p = Plugin{ .broker = b, .index = 0, .id = "org.beetlebug.greedy", .source = 1, .caps = Caps.empty };
     const gated = [_]Cap{ .net_udp, .net_http, .net_ws, .storage, .files };
     for (gated, 0..) |cap, i| {
         try t.expect(!allow(&p, cap, cap.name()));
@@ -1012,14 +1012,14 @@ test "every mediated call is refused without its capability, and named in the lo
     // A capability the manifest DOES ask for, switched off by the mariner,
     // reads differently: the reader has a switch to find, not a manifest to
     // edit.
-    var asked = Caps.initEmpty();
+    var asked = Caps.empty;
     asked.insert(.alerts_raise);
     var q = Plugin{
         .broker = b,
         .index = 1,
         .id = "org.beetlebug.revoked",
         .source = 2,
-        .caps = Caps.initEmpty(),
+        .caps = Caps.empty,
         .asked = asked,
     };
     try t.expect(!allow(&q, .alerts_raise, "alert"));
@@ -1032,7 +1032,7 @@ test "a URL outside the manifest's host list is refused before a socket opens" {
     defer fx.deinit(a);
     const b = &fx.br;
 
-    var caps = Caps.initEmpty();
+    var caps = Caps.empty;
     caps.insert(.net_http);
     caps.insert(.net_ws);
     var p = Plugin{
@@ -1076,7 +1076,7 @@ test "a plugin granted local dials the boat's network and nothing beyond it" {
     defer fx.deinit(a);
     const b = &fx.br;
 
-    var caps = Caps.initEmpty();
+    var caps = Caps.empty;
     caps.insert(.net_tcp_client);
     var p = Plugin{
         .broker = b,
@@ -1135,7 +1135,7 @@ test "a udp grant binds the ports it named and no others" {
     defer fx.deinit(a);
     const b = &fx.br;
 
-    var caps = Caps.initEmpty();
+    var caps = Caps.empty;
     caps.insert(.net_udp);
     var p = Plugin{
         .broker = b,
@@ -1180,7 +1180,7 @@ test "a local grant lets a mariner's own server through and stops a public one" 
     const fx = try Fixture.init(a);
     defer fx.deinit(a);
 
-    var caps = Caps.initEmpty();
+    var caps = Caps.empty;
     caps.insert(.net_ws);
     var p = Plugin{
         .broker = &fx.br,
