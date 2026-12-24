@@ -1688,6 +1688,54 @@ test library.add-4 {files whose work begins and ends between two looks of the ap
     lappend out [dict keys $::charts::failed]
 } -cleanup { set ::charts::failed $::failed; set ::ready::asked {} } -result {{{chart open /c/A.pmtiles}} {text.000 did not open: there is no chart in it.} {/d/B.000 /d/gone.000 /d/C.000} {B.000 did not open: the chart could not be read.} {/d/gone.000 /d/C.000} 1 {} {/d/text.000 /d/B.000}}
 
+test library.add-5 {the core says why a file failed that nobody saw} -setup { set ::failed $::charts::failed } -body {
+    screen_on phone remembered 1
+    set ::charts::failed {}
+    foreach f {/d/A.000 /d/B.000} { ready::prepare $f }
+    set ::core::progress {state working path /d/B.000 done 0 total 1 chart {} reason {} failed {/d/A.000 {out of memory}}}
+    core::tell Library
+    set out [list [.note.text cget -text] $::ready::asked]
+    dict set ::core::progress state done
+    core::tell Library
+    set out
+} -cleanup { set ::charts::failed $::failed; set ::ready::asked {} } -result {{A.000 did not open: out of memory.} /d/B.000}
+
+test library.add-6 {a picture comes into view with no chart, also when another file came after it} -setup { set ::failed $::charts::failed; set ::loose $::chart::loose } -body {
+    set out {}
+    set ::chart::loose {}
+    foreach files {/d/P.kap {/d/P.kap /d/text.000}} {
+        screen_on phone state none remembered 0
+        set ::core::charts {}
+        set ::core::sets {}
+        set ::charts::failed {}
+        foreach f $files { ready::prepare $f }
+        set ::core::progress {state working path /d/P.kap done 0 total 1 chart {} reason {}}
+        core::tell Library
+        set ::core::calls {}
+        set ::core::sets {{path /d/P.kap name P.kap on 1 read 1 charts 0 pictures 1 unprepared 0 refused 0 outdated 0 noaa 0 size 5 bands {}}}
+        if {[llength $files] == 1} { dict set ::core::progress state done } else { dict set ::core::progress path /d/text.000 }
+        core::tell Library
+        lappend out [llength [core::calls {chart fit*}]]
+        set ::core::progress {state failed path /d/text.000 done 0 total 0 chart {} reason {there is no chart in it}}
+        core::tell Library
+    }
+    set out
+} -cleanup { set ::charts::failed $::failed; set ::ready::asked {}; set ::chart::loose $::loose } -result {1 1}
+
+test chart.open-10 {a later failure does not name a file of before} -setup { set ::loose $::chart::loose } -body {
+    screen_on phone
+    set ::chart::loose {}
+    chart::open {/a/half.pmtiles}
+    set ::core::state {failed {the chart did not open}}
+    core::tell Chart
+    set out [list [.note.text cget -text]]
+    set ::core::charts {/c/A.pmtiles}
+    chart::Reload
+    set ::core::state {failed {out of memory}}
+    core::tell Chart
+    lappend out [.note.text cget -text]
+} -cleanup { set ::chart::loose $::loose; set ::core::state open } -result {{half.pmtiles did not open. It is no chart, or a part of it is missing.} {This chart did not open. Out of memory.}}
+
 test chart.fit-4 {a chart that is ready right after another one comes into view too} -body {
     screen_on phone state none view {-76 38 5 0} scale 5000000
     set list {/a.pmtiles /b.pmtiles}

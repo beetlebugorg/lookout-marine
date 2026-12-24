@@ -1881,8 +1881,11 @@ test "a file with no chart leaves the list, and a stop ends the work" {
     try r.until("lookout::library progress", "state failed path /a/empty done 0 total 0 chart {} reason {there is no chart in it}");
     try r.expect("lookout::library list", "");
     _ = try r.it.eval("lookout::library prepare /a/bad.000");
-    try r.until("lookout::library progress", "state failed path /a/bad.000 done 1 total 1 chart {} reason {the chart could not be read}");
+    try r.until("lookout::library progress", "state failed path /a/bad.000 done 1 total 1 chart {} reason {the chart could not be read} failed {/a/empty {there is no chart in it}}");
     try r.expect("lookout::library list", "");
+    // A second try forgets the first one.
+    _ = try r.it.eval("lookout::library prepare /a/empty");
+    try r.until("lookout::library progress", "state failed path /a/empty done 0 total 0 chart {} reason {there is no chart in it} failed {/a/bad.000 {the chart could not be read}}");
     // The one that waits goes too.
     _ = try r.it.eval("lookout::library prepare /a/long; lookout::library prepare /a/next");
     try r.until("dict get [lookout::library progress] state", "working");

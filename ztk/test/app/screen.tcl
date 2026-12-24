@@ -76,7 +76,7 @@ set licenses::all [dict create app {name "Lookout Marine" summary {} license MIT
 proc core::plan {draft clearance unit} {
     set feet [expr {$unit eq "feet"}]
     set one [expr {$feet ? 0.3048 : 1.0}]
-    set offers [expr {$feet ? {1.0 2.0 3.0 5.0} : {0.3 0.6 1.0 1.5}}]
+    set offers [expr {$feet ? {1.0 2.0 3.0 4.0 5.0} : {0.3 0.6 1.0 1.5}}]
     if {$draft <= 0} { set draft [expr {$feet ? 5.5 * $one : 1.7}]; set clearance [expr {[lindex $offers 1] * $one}] }
     set most [expr {($feet ? 100 : 30) * $one}]
     set draft [expr {min($draft, $most)}]
