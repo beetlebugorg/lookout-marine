@@ -44,8 +44,9 @@ proc noaa::open {} {
     variable picked
     variable touched
     set s [::lookout::noaa state]
-    # The core calls a water chosen when all of its charts are here.
-    if {![Busy $s]} { set touched 0; set picked [Chosen $s] }
+    # The core calls a water chosen when all of its charts are here or on their way.
+    # A choice of this person stays while the app works on it.
+    if {!$touched || ![Busy $s]} { set touched 0; set picked [Chosen $s] }
     if {$s ne "" && ![dict get $s catalog]} { ::lookout::noaa refresh }
     if {[page::at] eq ""} { page::open Charts }
     page::go Waters

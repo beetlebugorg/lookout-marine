@@ -8,11 +8,9 @@ python3 "$here/noaa.py" "$here/../../../test/cells" "$t" &
 server=$!
 trap 'kill $server; rm -rf "$t"' EXIT
 while [ ! -f "$t/port" ]; do sleep 0.1; done
-run() {
-    HOME=$t/home XDG_CONFIG_HOME=$t/home/config XDG_DATA_HOME=$t/home/data XDG_CACHE_HOME=$t/home/cache ZTK_HEADLESS="${ZTK_HEADLESS-1}" "$@"
-}
+export HOME=$t/home XDG_CONFIG_HOME=$t/home/config XDG_DATA_HOME=$t/home/data XDG_CACHE_HOME=$t/home/cache ZTK_HEADLESS="${ZTK_HEADLESS-1}"
 app=$1
-run "$app" "$here/noaa.tcl" "$t" first
+"$app" "$here/noaa.tcl" "$t" first
 # The last look was two days ago, and the choice is $1.
 old() {
     rm -f "$t/log"
@@ -27,6 +25,25 @@ json.dump(all, open(path, "w"))' "$t/home/config/lookout-marine/settings.json" "
 }
 for choice in never daily; do
     old $choice
-    run "$app" "$here/noaa.tcl" "$t" $choice
+    "$app" "$here/noaa.tcl" "$t" $choice
 done
-run "$app" "$here/noaa.tcl" "$t" again
+"$app" "$here/noaa.tcl" "$t" again
+
+# Another device. The app asks for its end with the file `kill`, and gets no
+# warning. A test that failed before that ends by itself.
+killed() {
+    rm -f "$t/log" "$t/kill"
+    "$app" "$here/noaa.tcl" "$t" "$1" &
+    it=$!
+    while kill -0 $it 2>/dev/null && [ ! -f "$t/kill" ]; do sleep 0.1; done
+    kill -9 $it 2>/dev/null || true
+    status=0
+    wait $it 2>/dev/null || status=$?
+    [ "$status" = 137 ] || { echo "FAIL: $1 ended with $status and not by the kill"; exit 1; }
+}
+rm -rf "$t/home"
+killed cut
+rm "$t/slow"
+killed goes-on
+rm -f "$t/log"
+"$app" "$here/noaa.tcl" "$t" stays

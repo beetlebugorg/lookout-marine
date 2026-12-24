@@ -185,7 +185,7 @@ pub const Noaa = opaque {};
 /// `lookout_noaa_region`
 pub const NoaaRegion = extern struct { id: Text, name: Text, blurb: Text = null, district: c_int = 0, west: f64, south: f64, east: f64, north: f64, panel: c_int = 0 };
 /// `lookout_noaa_region_info`
-pub const NoaaHeld = extern struct { cells: u32 = 0, held: u32 = 0, bytes: u64 = 0, held_bytes: u64 = 0, all_held: u8 = 0, recorded: u8 = 0 };
+pub const NoaaHeld = extern struct { cells: u32 = 0, held: u32 = 0, bytes: u64 = 0, held_bytes: u64 = 0, all_held: u8 = 0, recorded: u8 = 0, coming: u8 = 0 };
 /// `lookout_noaa_state`
 pub const NoaaState = extern struct {
     phase: enum(u8) { idle = 0, reading = 1, ready = 2, loading = 3, _ } = .idle,
@@ -606,6 +606,7 @@ pub const NoaaApi = struct {
     gives_back: *const fn (*Noaa, [*:0]const u8, ?[*]Text, usize) callconv(.c) usize,
     outdated: *const fn (*Noaa) callconv(.c) u32,
     update: *const fn (*Noaa, [*:0]const u8) callconv(.c) void,
+    @"resume": *const fn (*Noaa, [*:0]const u8) callconv(.c) void,
     update_check: *const fn (*Noaa) callconv(.c) c_int,
     set_update_check: *const fn (*Noaa, c_int) callconv(.c) void,
     update_due: *const fn (*Noaa) callconv(.c) c_int,
@@ -626,6 +627,7 @@ pub const noaa: NoaaApi = .{
     .gives_back = lookout_noaa_gives_back,
     .outdated = lookout_noaa_outdated,
     .update = lookout_noaa_update,
+    .@"resume" = lookout_noaa_resume,
     .update_check = lookout_noaa_update_check,
     .set_update_check = lookout_noaa_set_update_check,
     .update_due = lookout_noaa_update_due,
@@ -808,6 +810,7 @@ extern fn lookout_noaa_apply(a0: *Noaa, a1: [*:0]const u8, a2: [*:0]const u8, a3
 extern fn lookout_noaa_gives_back(a0: *Noaa, a1: [*:0]const u8, a2: ?[*]Text, a3: usize) usize;
 extern fn lookout_noaa_outdated(a0: *Noaa) u32;
 extern fn lookout_noaa_update(a0: *Noaa, a1: [*:0]const u8) void;
+extern fn lookout_noaa_resume(a0: *Noaa, a1: [*:0]const u8) void;
 extern fn lookout_noaa_update_check(a0: *Noaa) c_int;
 extern fn lookout_noaa_set_update_check(a0: *Noaa, a1: c_int) void;
 extern fn lookout_noaa_update_due(a0: *Noaa) c_int;

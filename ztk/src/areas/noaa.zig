@@ -92,7 +92,8 @@ pub const Noaa = struct {
             w.* = .{ std.mem.span(id), .{ .dict = try a.dupe(Data.Field, &.{
                 .{ "charts", .{ .int = h.cells } },
                 .{ "here", .{ .int = h.held } },
-                .{ "chosen", .{ .int = h.recorded } },
+                // A water that is still on its way is chosen too.
+                .{ "chosen", .{ .int = h.recorded | h.coming } },
             }) } };
         }
         const list = try a.dupe(Data, &.{.{ .dict = try a.dupe(Data.Field, &.{
@@ -246,6 +247,8 @@ fn loaderJob(ch: *Chart, words: []const u8) void {
     const n = x.n.load(.acquire) orelse return;
     x.loader.set(ch.gpa, words) catch return;
     x.api.set_http_provider(n, Noaa.get, Noaa.cancel, Chart.wake, ch);
+    // A download that the last run of the app did not finish goes on.
+    if (x.folder) |folder| x.api.@"resume"(n, folder);
     _ = x.api.update_due(n);
     x.publish(ch);
 }
