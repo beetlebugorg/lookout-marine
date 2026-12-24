@@ -2290,6 +2290,35 @@ test setup.depths-8 {a number that is deleted slowly leaves the boat of before} 
     lappend out [::lookout::mariner boat]
 } -result {{2.5 0.6} {2.5 0.6} {2.5 0.6} {2.5 0.6} {2.5 0.6}}
 
+test setup.depths-9 {a boat and its depths are one command, so the file never has one of them alone} -body {
+    screen_on phone hull {1.8 0.6} mariner {safety-depth 3.0 shallow-contour 3.0 safety-contour 5.0 deep-contour 10.0}
+    page::open Settings
+    page::go Boat
+    drive::fill "Draft in meters" 5.5
+    set ::core::calls {}
+    event generate [depths::Field] <Return>
+    update
+    drive::Settle
+    list [llength [core::calls {mariner boat ?*}]] [core::calls {mariner set *}] [::lookout::mariner boat] [depths_of]
+} -result {1 {} {5.5 0.6} {7.00 7.00 10.00 20.00}}
+
+test setup.depths-10 {depths that are too small for the boat get deeper at a start with a word, and those of a person stay} -body {
+    set out {}
+    foreach {hull depths hand} {
+        {5.5 0.6} {safety-depth 3.0 shallow-contour 3.0 safety-contour 5.0 deep-contour 30.0} 0
+        {5.5 0.6} {safety-depth 3.0 shallow-contour 3.0 safety-contour 5.0 deep-contour 10.0} 1
+        {5.5 0.6} {safety-depth 8.0 shallow-contour 7.0 safety-contour 20.0 deep-contour 30.0} 0
+        {} {safety-depth 3.0 shallow-contour 3.0 safety-contour 5.0 deep-contour 10.0} 0
+    } {
+        screen_on phone hull $hull mariner $depths byhand $hand
+        depths::Check
+        lappend out [depths_of] [expr {[winfo exists .note] ? [.note.text cget -text] : ""}]
+        if {[winfo exists .note]} { drive::click "Close the message" }
+        drive::Settle
+    }
+    set out
+} -result {{7.00 7.00 10.00 30.00} {The depths on the chart were too small for your boat. A draft of 5.5 m has the safety line at 10 m now.} {3.00 3.00 5.00 10.00} {} {8.00 7.00 20.00 30.00} {} {3.00 3.00 5.00 10.00} {}}
+
 test setup.depths-4 {feet leave the boat as it is, and the depths are whole feet} -body {
     screen_on computer hull {1.8 0.6} mariner {safety-depth 3.0 shallow-contour 3.0 safety-contour 5.0 deep-contour 10.0}
     page::open Settings

@@ -15,7 +15,7 @@ const Call = command.Call;
 const Value = ztcl.Value;
 const Result = ztcl.Error!Value;
 
-pub const run = command.area("mariner", .{ .get = get, .set = set, .info = info, .list = list, .languages = languages, .color = color, .boat = boat, .depthplan = depthplan });
+pub const run = command.area("mariner", .{ .get = get, .set = set, .info = info, .list = list, .languages = languages, .color = color, .boat = boat, .byhand = byhand, .depthplan = depthplan });
 
 /// One foot in meters
 const foot = 0.3048;
@@ -80,6 +80,10 @@ var now: ?Mariner = null;
 /// meters. 0 when nobody said it. Only the main thread.
 var hull: [2]f64 = .{ 0, 0 };
 
+/// The person chose the depths of now, and they do not come from the boat. It
+/// is written with them. Only the main thread.
+var own: bool = false;
+
 fn current() *Mariner {
     if (now == null) now = start(command.app.chart, true);
     return &now.?;
@@ -121,6 +125,7 @@ pub fn copy(to: *Mariner, from: *const Mariner) void {
 /// that the file belongs to that thread.
 pub fn recall(ch: *Chart) void {
     now = start(ch, true);
+    own = if (ch.api.store_text(ch.store orelse return, c_api.store_depths, "by")) |t| std.mem.eql(u8, std.mem.span(t), "hand") else false;
     const saved = std.mem.span(ch.api.store_text(ch.store orelse return, c_api.store_depths, "boat") orelse return);
     var words = std.mem.tokenizeScalar(u8, saved, ' ');
     var new: [2]f64 = undefined;
@@ -135,6 +140,7 @@ pub fn recall(ch: *Chart) void {
 pub fn forget() void {
     now = null;
     hull = .{ 0, 0 };
+    own = false;
 }
 
 // ---- The verbs ---------------------------------------------------------------
@@ -160,14 +166,32 @@ fn list(c: Call) Result {
 /// All or nothing: a wrong value changes none of them.
 fn set(c: Call) Result {
     if (c.args.len == 0 or c.args.len % 2 != 0) try c.count(2, 2, "name value ?name value ...?");
-    var new = current().*;
-    var i: usize = 0;
-    while (i < c.args.len) : (i += 2) try change(c, &new, try find(c, i), i + 1);
+    const new = try changed(c, 0);
     if (std.meta.eql(new, current().*)) return .empty;
-    try command.app.chart.keep(apply, new);
+    const hand = own or !sameDepths(&new, current());
+    try command.app.chart.keep(apply, Change{ .mariner = new, .boat = .{ 0, 0 }, .hand = hand });
+    own = hand;
+    settle(new);
+    return .empty;
+}
+
+/// The settings with the changes of the words from `first`
+fn changed(c: Call, first: usize) ztcl.Error!Mariner {
+    var new = current().*;
+    var i = first;
+    while (i < c.args.len) : (i += 2) try change(c, &new, try find(c, i), i + 1);
+    return new;
+}
+
+fn sameDepths(a: *const Mariner, b: *const Mariner) bool {
+    return a.safety_depth == b.safety_depth and a.shallow_contour == b.shallow_contour and
+        a.safety_contour == b.safety_contour and a.deep_contour == b.deep_contour;
+}
+
+fn settle(new: Mariner) void {
+    if (std.meta.eql(new, current().*)) return;
     now = new;
     command.app.answers.changed(.{ .LookoutMariner = true });
-    return .empty;
 }
 
 /// `type`, `value`, `default`, and the limits that the type has.
@@ -232,19 +256,30 @@ fn color(c: Call) Result {
     return .{ .str = try std.fmt.allocPrint(c.it.alloc(), "#{x:0>2}{x:0>2}{x:0>2}", .{ rgb[0], rgb[1], rgb[2] }) };
 }
 
-/// The draft and the clearance, or nothing. With two numbers it saves them.
-/// The settings of the chart stay as they are: `depthplan` says what they need.
+/// The draft and the clearance, or nothing. With two numbers it saves them, and
+/// with settings behind them, such as the depths of `depthplan`, all of it in one
+/// write. A program that ends at any moment leaves the boat with its own depths.
 fn boat(c: Call) Result {
     if (c.args.len == 0) {
         if (hull[0] == 0) return .empty;
         return ztcl.value.newList(c.it.alloc(), &.{ .{ .double = hull[0] }, .{ .double = hull[1] } });
     }
-    try c.count(2, 2, "?draft clearance?");
+    if (c.args.len % 2 != 0) try c.count(2, 2, "?draft clearance ?name value ...??");
     const new = try pair(c);
-    if (std.meta.eql(new, hull)) return .empty;
-    try command.app.chart.keep(saveBoat, new);
+    const with = try changed(c, 2);
+    const hand = own and c.args.len == 2;
+    if (std.meta.eql(new, hull) and hand == own and std.meta.eql(with, current().*)) return .empty;
+    try command.app.chart.keep(apply, Change{ .mariner = with, .boat = new, .hand = hand });
     hull = new;
+    own = hand;
+    settle(with);
     return .empty;
+}
+
+/// 1 when the person chose the depths, and they do not come from the boat
+fn byhand(c: Call) Result {
+    try c.count(0, 0, "");
+    return .{ .int = @intFromBool(own) };
 }
 
 /// What a boat needs, in meters, and the picture of it. The core has the rules.
@@ -403,18 +438,20 @@ fn isDate(t: []const u8) bool {
 
 // ---- Jobs, on the chart thread -------------------------------------------------
 
-fn apply(x: *Chart, new: Mariner) void {
-    x.mariner = new;
+/// What goes into the file in one write. A boat of 0 stays as it is there.
+const Change = struct { mariner: Mariner, boat: [2]f64, hand: bool };
+
+fn apply(x: *Chart, new: Change) void {
+    x.mariner = new.mariner;
     x.showMariner();
     const store = x.store orelse return;
-    x.api.store_write_mariner(store, &new);
-    x.api.store_flush(store);
-}
-
-fn saveBoat(x: *Chart, new: [2]f64) void {
-    const store = x.store orelse return;
-    var text: [64]u8 = undefined;
-    const line = std.fmt.bufPrintSentinel(&text, "{d} {d}", .{ new[0], new[1] }, 0) catch return;
-    x.api.store_set_text(store, c_api.store_depths, "boat", line);
+    if (new.boat[0] != 0) {
+        var text: [64]u8 = undefined;
+        const line = std.fmt.bufPrintSentinel(&text, "{d} {d}", .{ new.boat[0], new.boat[1] }, 0) catch return;
+        x.api.store_set_text(store, c_api.store_depths, "boat", line);
+    }
+    x.api.store_set_text(store, c_api.store_depths, "by", if (new.hand) "hand" else "boat");
+    x.api.store_write_mariner(store, &new.mariner);
+    // All of it goes into the file together, or nothing.
     x.api.store_flush(store);
 }

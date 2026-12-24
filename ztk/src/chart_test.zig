@@ -358,6 +358,7 @@ const Core = struct {
     saved: [512:0]u8 = @splat(0),
     kept: bool = false,
     flushed: u32 = 0,
+    by_hand: bool = false,
     /// The text of the boat in the settings file
     boat: [64:0]u8 = @splat(0),
     mariner: c.Mariner = .{ .device_scale = 3, .rest = @splat(7) },
@@ -694,12 +695,17 @@ const Core = struct {
         n.* = if (of(@ptrCast(s)).saved[0] == 0) 0 else keys.all.len;
         return &keys.all;
     }
-    fn storeText(s: *c.Store, group: [*:0]const u8, _: [*:0]const u8) callconv(.c) c.Text {
+    fn storeText(s: *c.Store, group: [*:0]const u8, key: [*:0]const u8) callconv(.c) c.Text {
+        if (std.mem.eql(u8, std.mem.span(key), "by")) return if (of(@ptrCast(s)).by_hand) "hand" else "boat";
         if (std.mem.eql(u8, std.mem.span(group), "depths")) return if (of(@ptrCast(s)).boat[0] == 0) null else &of(@ptrCast(s)).boat;
         return &of(@ptrCast(s)).saved;
     }
-    fn storeSetText(s: *c.Store, group: [*:0]const u8, _: [*:0]const u8, text: [*:0]const u8) callconv(.c) void {
+    fn storeSetText(s: *c.Store, group: [*:0]const u8, key: [*:0]const u8, text: [*:0]const u8) callconv(.c) void {
         const t = std.mem.span(text);
+        if (std.mem.eql(u8, std.mem.span(key), "by")) {
+            of(@ptrCast(s)).by_hand = std.mem.eql(u8, t, "hand");
+            return;
+        }
         if (std.mem.eql(u8, std.mem.span(group), "depths")) @memcpy(of(@ptrCast(s)).boat[0 .. t.len + 1], t[0 .. t.len + 1]);
         if (!std.mem.eql(u8, std.mem.span(group), "plugins.v1")) return;
         @memcpy(of(@ptrCast(s)).saved[0 .. t.len + 1], t[0 .. t.len + 1]);
@@ -1953,6 +1959,24 @@ test "the boat is there at the next start, and the plan for it is the one of the
     try r.expect("lookout::mariner boat", "");
     mariner.recall(&r.ch);
     try r.expect("lookout::mariner boat", "1.8 0.6");
+    // The boat and its depths go into the file together.
+    const writes = r.core.flushed;
+    try r.expect("lookout::mariner boat 2 0.6 safety-contour 7 safety-depth 3; list [lookout::mariner boat] [lookout::mariner get safety-contour] [lookout::mariner byhand]", "{2.0 0.6} 7.0 0");
+    try r.until("llength [lookout::mariner list]; expr {[lookout::mariner get safety-depth] == 3}", "1");
+    while (r.core.flushed == writes) try r.expect("after 5; update; expr 1", "1");
+    try testing.expectEqual(writes + 1, r.core.flushed);
+    try testing.expectEqualStrings("2 0.6", std.mem.sliceTo(&r.core.boat, 0));
+    try testing.expectEqual(7, r.core.stored.?.safety_contour);
+    try testing.expect(!r.core.by_hand);
+    // A wrong name behind the boat changes nothing.
+    try r.expect("list [catch {lookout::mariner boat 3 1 nothing 4}] [lookout::mariner boat]", "1 {2.0 0.6}");
+    // A depth that a person chooses is marked, also at the next start.
+    try r.expect("lookout::mariner set names off; lookout::mariner byhand", "0");
+    try r.expect("lookout::mariner set safety-contour 4; lookout::mariner byhand", "1");
+    while (r.core.flushed == writes + 1 or !r.core.by_hand) try r.expect("after 5; update; expr 1", "1");
+    mariner.forget();
+    mariner.recall(&r.ch);
+    try r.expect("lookout::mariner byhand", "1");
     // A file that a hand broke says nothing.
     for ([_][]const u8{ "1.8", "-1 2", "a b", "nan 1", "1.8 9999" }) |bad| {
         r.core.boat = @splat(0);

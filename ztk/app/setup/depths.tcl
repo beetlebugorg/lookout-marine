@@ -161,12 +161,33 @@ proc depths::Use {} {
     set boat [Mine]
     if {$boat eq ""} return
     set half {}
-    ::lookout::mariner boat {*}$boat
+    # In one write: an app that ends between two of them would leave the depths of
+    # the boat before.
     set plan [Plan $boat]
     set new {}
     foreach name {safety-depth shallow-contour safety-contour deep-contour} { lappend new $name [dict get $plan $name] }
-    settings::Set2 {*}$new
+    ::lookout::mariner boat {*}$boat {*}$new
     page::refresh Boat
+}
+
+# At a start: the depths of the file can be too small for the boat of the file,
+# such as after an older version that wrote them one after the other. Then the
+# deeper ones count, and the screen says so. Depths that a person chose stay.
+proc depths::Check {} {
+    set boat [::lookout::mariner boat]
+    if {$boat eq "" || [::lookout::mariner byhand]} return
+    set plan [Plan $boat]
+    set less 0
+    set new {}
+    foreach name {safety-depth shallow-contour safety-contour deep-contour} {
+        set is [settings::get $name]
+        set need [dict get $plan $name]
+        if {$is < $need - 1e-6} { set less 1 }
+        lappend new $name [expr {max($is, $need)}]
+    }
+    if {!$less} return
+    ::lookout::mariner boat {*}$boat {*}$new
+    screen::note "The depths on the chart were too small for your boat. A draft of [Short] has the safety line at [settings::Depth [dict get $new safety-contour]] now." 1
 }
 
 # ---- The picture: the ground from the shore to deep water, with its depths

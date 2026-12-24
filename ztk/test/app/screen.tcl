@@ -104,7 +104,7 @@ proc core::screen {} {
     namespace eval ::lan { variable now {} on 1 }
     namespace eval ::core {
         variable state open building 0 withdrawn 0 view {-76.4767 38.9763 14 0} scale 25000.0 overscale 1.0 follow off courseup off
-        variable water [lrepeat 48 60] fix {state live lon -76.4596 lat 38.9671} pins {} at {-76.4663 38.9702} symbol {} objects {} alerts {} remembered 0 plugins $::plugins table {} open 0 file {} config {} answer reconnecting scheme day mariner {} languages {} charts {} sets {} noaa {} here {} online {} pictures {} layers {} alone 0 added {} hull {} done 0 progress {state idle path {} done 0 total 0 chart {} reason {}} marks {} on {} full 0
+        variable water [lrepeat 48 60] fix {state live lon -76.4596 lat 38.9671} pins {} at {-76.4663 38.9702} symbol {} objects {} alerts {} remembered 0 plugins $::plugins table {} open 0 file {} config {} answer reconnecting scheme day mariner {} languages {} charts {} sets {} noaa {} here {} online {} pictures {} layers {} alone 0 added {} hull {} byhand 0 done 0 progress {state idle path {} done 0 total 0 chart {} reason {}} marks {} on {} full 0
     }
     boat {value 2.675 age 0.4 state live} {value 327.2 age 0.4 state live} {value 5.42 age 0.8 state live}
     does chart {verb args} {
@@ -166,7 +166,13 @@ proc core::screen {} {
                 return [list type depth value [dict get $all $name] min [lindex $limits 0] max [lindex $limits 1] step [lindex $limits 2]]
             }
             languages { return $::core::languages }
-            boat { if {$args eq ""} { return $::core::hull }; set ::core::hull $args }
+            boat {
+                if {$args eq ""} { return $::core::hull }
+                set ::core::hull [lrange $args 0 1]
+                foreach {name value} [lrange $args 2 end] { dict set mariner $name $value }
+                if {[llength $args] > 2} { event generate . <<LookoutMariner>> -when tail }
+            }
+            byhand { return $::core::byhand }
             depthplan { return [plan {*}$args] }
             color { return [dict get {LANDA #bfbe8f DEPVS #61b7ff DEPMS #82caff DEPMD #a7d9fb DEPDW #c9edff} [lindex $args 0]] }
         }

@@ -70,7 +70,11 @@ proc person::larger {} {
     Enter
     Beat 3000
 }
-proc person::look {} { Beat 300; Depths "after the next start" }
+proc person::look {} {
+    Beat 300
+    Depths "after the next start"
+    if {[winfo exists .note]} { Say NOTE [join [split [.note.text cget -text] \n]] }
+}
 
 # 1 m under the keel, and then a change to feet
 proc person::unit {} {

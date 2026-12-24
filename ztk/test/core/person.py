@@ -3,6 +3,7 @@
     test/core/person.py zig-out/bin/lookout CELL.000 [NAME] [SEED]
 NAME is one of the checks below; without it all run. Exit 1 when one is red.
 #: test app.settings-import-1 {40 markers and each setting of 0.3.0 are there after a hard stop, and one time only}
+#: test setup.depths-11 {no hard stop and no older file leaves depths that are too small for the boat, and the app says so}
 #: test setup.flow-6 {after nonsense, back and forth, and hard stops, the boat is the one that was typed}
 """
 import json, os, random, shutil, subprocess, sys, tempfile, threading, time
@@ -15,7 +16,7 @@ TOP = tempfile.mkdtemp()
 def start(home, step, cells=CELL, seed=1, count=0, end="exit", write=0):
     """One start of the app; stops it at the word STOP, or at the WRITEth change of settings.json after WATCH."""
     os.makedirs(home, exist_ok=True)
-    env = {k: os.environ[k] for k in ("PATH", "LANG", "LD_LIBRARY_PATH", "ZTK_SCALE") if k in os.environ}
+    env = {k: os.environ[k] for k in ("PATH", "LANG", "LD_LIBRARY_PATH", "VK_ICD_FILENAMES", "ZTK_SCALE") if k in os.environ}
     env |= dict(HOME=home, XDG_CONFIG_HOME=home + "/config", XDG_DATA_HOME=home + "/data", XDG_CACHE_HOME=TOP + "/cache", ZTK_HEADLESS="1")
     p = subprocess.Popen([APP, HERE + "/person.tcl", step, cells, home, str(seed), str(count), end],
                          stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env)
@@ -130,15 +131,26 @@ def half():
 
 
 def fit():
-    """A settings file whose depths are of a smaller boat, such as one of an older version"""
-    home = TOP + "/fit"
-    shutil.copytree(ready(), home)
-    file = home + "/config/lookout-marine/settings.json"
-    data = json.load(open(file))
-    data["depths"]["boat"] = "5.5 0.6"
-    with open(file, "w") as f:
-        json.dump(data, f)
-    return start(home, "look")[0]
+    """A settings file whose depths are of a smaller boat, such as one of an older version.
+    Depths that a person chose stay, also when the boat needs more."""
+    bad = []
+    for by in None, "boat", "hand":
+        home = f"{TOP}/fit-{by}"
+        shutil.copytree(ready(), home)
+        file = home + "/config/lookout-marine/settings.json"
+        data = json.load(open(file))
+        data["depths"].pop("by", None)
+        data["depths"] |= {"boat": "5.5 0.6"} | ({"by": by} if by else {})
+        with open(file, "w") as f:
+            json.dump(data, f)
+        found, say = start(home, "look")
+        if by == "hand":
+            bad += [] if found else ["the app took away the depths that a person chose"]
+        else:
+            bad += [f"depths by {by}: {b}" for b in found]
+            if "too small for your boat" not in say.get("NOTE", ""):
+                bad.append(f"depths by {by}: the app does not say that it took deeper ones")
+    return bad
 
 
 def unit():
