@@ -25,7 +25,11 @@ namespace eval net {
     variable queue {}
     # THREAD to the ID that it loads, or to nothing
     variable crew {}
+    # Files at one time from one service, so that a dead one does not stop the
+    # others, and threads in all
     variable most 6
+    variable room 18
+    variable next ""
 
     # What each thread runs
     variable common {
@@ -139,13 +143,28 @@ proc net::small {id url command} {
 
 proc net::drop {args} {
     variable wants
+    variable next
     foreach id [expr {[llength $args] ? $args : [dict keys $wants]}] {
         if {![dict exists $wants $id]} continue
-        after cancel [lindex [dict get $wants $id] 3]
-        # A thread that loads it goes on, and nobody takes the file.
+        lassign [dict get $wants $id] - - thread timer
+        after cancel $timer
         dict unset wants $id
+        # Its service can be dead, so the next file does not wait for this thread.
+        if {$thread ne ""} { Release $thread }
     }
+    # The core drops many, one after the other. The rest starts after all of them.
+    after cancel $next
+    set next [after idle net::Next]
 }
+
+# It ends when it does not wait for the network.
+proc net::Release {thread} {
+    variable crew
+    dict unset crew $thread
+    catch { thread::release $thread }
+}
+
+proc net::Host {url} { regexp {^[a-zA-Z]+://[^/?#]*} $url host; return $host }
 
 # Gives the files that wait to the threads that are free.
 proc net::Next {} {
@@ -153,25 +172,30 @@ proc net::Next {} {
     variable queue
     variable crew
     variable most
+    variable room
     variable quiet
     variable common
     variable helper
-    while {$queue ne ""} {
-        set id [lindex $queue 0]
-        if {[dict exists $wants $id] && [lindex [dict get $wants $id] 2] eq ""} {
-            set thread [lindex [dict keys [dict filter $crew value ""]] 0]
-            if {$thread eq ""} {
-                if {[dict size $crew] >= $most} return
-                if {[catch { thread::create "[list set window [thread::id]]; $common; $helper; thread::wait" } thread]} { set queue [lrange $queue 1 end]; after idle [list net::Late $id]; continue }
-            }
-            lassign [dict get $wants $id] url command
-            dict set crew $thread $id
-            # A thread that blocks says nothing, so this side looks at the time too.
-            dict set wants $id [list $url $command $thread [after [expr {$quiet + 5000}] [list net::Late $id]]]
-            thread::send -async $thread [list small $id $url 5 1]
-        }
-        set queue [lrange $queue 1 end]
+    set busy {}
+    foreach id [dict values $crew] {
+        if {[dict exists $wants $id]} { dict incr busy [Host [lindex [dict get $wants $id] 0]] }
     }
+    set wait {}
+    foreach id $queue {
+        if {![dict exists $wants $id]} continue
+        lassign [dict get $wants $id] url command thread
+        if {$thread ne ""} continue
+        set host [Host $url]
+        set thread [lindex [dict keys [dict filter $crew value ""]] 0]
+        if {[dict exists $busy $host] && [dict get $busy $host] >= $most || $thread eq "" && [dict size $crew] >= $room} { lappend wait $id; continue }
+        if {$thread eq "" && [catch { thread::create "[list set window [thread::id]]; $common; $helper; thread::wait" } thread]} { after idle [list net::Late $id]; continue }
+        dict incr busy $host
+        dict set crew $thread $id
+        # A thread that blocks says nothing, so this side looks at the time too.
+        dict set wants $id [list $url $command $thread [after [expr {$quiet + 5000}] [list net::Late $id]]]
+        thread::send -async $thread [list small $id $url 5 1]
+    }
+    set queue $wait
 }
 
 proc net::Have {thread id bytes status} {
@@ -196,7 +220,7 @@ proc net::Late {id} {
     if {![dict exists $wants $id]} return
     lassign [dict get $wants $id] url command thread
     dict unset wants $id
-    if {$thread ne ""} { dict unset crew $thread; catch { thread::release $thread } }
+    if {$thread ne ""} { Release $thread }
     {*}$command {} 0
     Next
 }

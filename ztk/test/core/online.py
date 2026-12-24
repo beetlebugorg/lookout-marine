@@ -3,7 +3,8 @@
     online.py DIR
 
 It writes its port to DIR/port and each request to DIR/log. /style.json is a map
-style with PNG tiles, and /spy.json one that names files of this device.
+style with PNG tiles, /red.json another one with the same names in it, and
+/n0.json and so on have a name of their own. /spy.json is one that names files of this device.
 /satellite/tiles.json is a TileJSON, and /satellite/moved.json an address that
 moved to it. They have a folder of their own, because the core takes a style.json
 beside a TileJSON. With the file DIR/slow, a tile takes 2 seconds."""
@@ -19,10 +20,10 @@ here = sys.argv[1]
 CREDIT = "<a href='https://example.org'>&copy; The mappers</a>"
 
 
-def png(z, x, y):
+def png(z, x, y, red):
     """Squares of two colors, so that a person sees each tile."""
     dark = (x + y) % 2
-    line = bytes((40, 120 + 60 * dark, 200 - 80 * dark)) * 256
+    line = bytes((220 if red else 40, 120 + 60 * dark, 200 - 80 * dark)) * 256
     raw = b"".join(b"\0" + line for _ in range(256))
 
     def part(name, data):
@@ -54,6 +55,14 @@ class Service(http.server.BaseHTTPRequestHandler):
         if self.path == "/style.json":
             style = {"version": 8, "name": "Harbor map", "sources": {"a": source}, "layers": [{"id": "a", "type": "raster", "source": "a"}]}
             self.answer(200, json.dumps(style).encode())
+        elif self.path == "/red.json":
+            source["tiles"] = [base + "/red/{z}/{x}/{y}.png"]
+            style = {"version": 8, "name": "Red map", "sources": {"a": source}, "layers": [{"id": "a", "type": "raster", "source": "a"}]}
+            self.answer(200, json.dumps(style).encode())
+        elif self.path.startswith("/n"):
+            name = self.path[1:-5]
+            style = {"version": 8, "name": name, "sources": {name: source}, "layers": [{"id": "a", "type": "raster", "source": name}]}
+            self.answer(200, json.dumps(style).encode())
         elif self.path == "/spy.json":
             source["tiles"] = ["file://" + here + "/secret/{z}/{x}/{y}.png"]
             style = {"version": 8, "name": "Spy", "sources": {"a": source}, "layers": [{"id": "a", "type": "raster", "source": "a"}]}
@@ -62,11 +71,11 @@ class Service(http.server.BaseHTTPRequestHandler):
             self.answer(200, json.dumps({"tilejson": "2.2.0", "name": "Satellite", **{k: v for k, v in source.items() if k not in ("type", "tileSize")}}).encode())
         elif self.path == "/satellite/moved.json":
             self.answer(302, b"", Location="/satellite/tiles.json")
-        elif self.path.startswith("/t/"):
+        elif self.path.startswith(("/t/", "/red/")):
             if os.path.exists(os.path.join(here, "slow")):
                 time.sleep(2)
-            z, x, y = self.path[3:-4].split("/")
-            self.answer(200, png(int(z), int(x), int(y)), "image/png")
+            kind, z, x, y = self.path[1:-4].split("/")
+            self.answer(200, png(int(z), int(x), int(y), kind == "red"), "image/png")
         else:
             self.answer(404, b"")
 

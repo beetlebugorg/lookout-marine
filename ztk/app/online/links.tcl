@@ -188,7 +188,7 @@ proc online::About {url} {
     if {$wanted eq $url && $url ne ""} { return "Reading it…" }
     if {$url eq ""} { return "Drawn from your charts" }
     if {![regexp -nocase {^https?://} $url]} { return "From a file of this device" }
-    expr {[dict exists $known $url] ? "Online, needs a connection" : "Online, from [Host $url]"}
+    expr {[dict exists $known $url] ? "Online chart" : "Online, from [Host $url]"}
 }
 
 proc online::open {} {

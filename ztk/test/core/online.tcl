@@ -51,7 +51,18 @@ if {$start eq "first"} {
     for {set i 0} {$i < 60} {incr i} { net::small $i $server/t/9/$i/1.png {apply {{args} { incr ::n }}} }
     net::drop
     until 0 300
-    check "nobody needs them: no answer, and the queue is empty" {$n == 0 && $net::queue eq "" && $net::wants eq ""}
+    check "nobody needs them: no answer, and the queue is empty" {[until {$net::queue eq ""}] && $n == 0 && $net::queue eq "" && $net::wants eq ""}
+
+    # A service that does not answer
+    turn slow 1
+    for {set i 0} {$i < 30} {incr i} { net::small $i $server/t/9/$i/1.png {apply {{args} {}}} }
+    until 0 200
+    set other [string map {127.0.0.1 localhost} $server]
+    proc soon {url} { set ::end ""; net::small x $url {apply {{bytes status} { set ::end $status }}}; expr {[until {$::end ne ""} 1000] && $::end == 200} }
+    check "a dead service does not stop another one" {[soon $other/satellite/tiles.json] && [llength $net::queue] == 24}
+    net::drop
+    check "nobody needs its files: it can load others at once" {[soon $server/satellite/tiles.json]}
+    turn slow 0
 
     # A chart
     page::open Charts
@@ -74,6 +85,30 @@ if {$start eq "first"} {
     # A press on the row of the first one
     online::Select $server/style.json
     check "back to the first one" {[until {[S active] eq "$server/style.json"}]}
+
+    # Many styles use one name for their source, and each has its own tiles.
+    proc shown {} {
+        if {[picture [S active]] ne "ready"} { return none }
+        binary scan [string range $::bytes end-2999 end] cu* all
+        set n 0
+        foreach {r - -} $all { incr n [expr {$r > 130}] }
+        expr {$n > 900 ? "red" : $n < 100 ? "blue" : "both $n"}
+    }
+    set seen {}
+    foreach {name color} {red red style blue red red style blue} {
+        online::Select $server/$name.json
+        until {[S active] eq "$server/$name.json"}
+        lappend seen [until {[shown] eq $color} 6000]
+    }
+    check "another chart with the same names in it shows its own tiles" {$seen eq {1 1 1 1}}
+    lookout::online remove $server/red.json
+
+    # A map has room for 8 sources at one time.
+    set seen {}
+    for {set i 0} {$i < 12} {incr i} { online::Select $server/n$i.json; lappend seen [until {[S active] eq "$server/n$i.json"} 3000]; lookout::online remove $server/n$i.json }
+    check "12 charts, each with another name in it" {0 ni $seen}
+    online::Select $server/style.json
+    until {[S active] eq "$server/style.json"}
 
     # A chart from the network that names files of this device
     set spied {}

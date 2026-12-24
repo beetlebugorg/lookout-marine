@@ -396,7 +396,7 @@ proc page::choice {name sub is command image {more ""}} {
         frame $w.both
         ztk::class $w.both add clear
         # The check says it with more than a color.
-        button $w.c -image icon-none -width 48 -height 48
+        button $w.c -image icon-none -width 38 -height 48
         ztk::class $w.c add to
         ztk::accessible $w.c -name $name -role radio
         pack $w.c -in $w.both -side left
