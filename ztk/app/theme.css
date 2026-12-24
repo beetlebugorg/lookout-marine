@@ -29,6 +29,9 @@ Frame.card, Button.round, Frame.round {
 }
 Button.round, Frame.round { border-radius: 28px; }
 Frame.small { border-radius: 14px; }
+/* The numbers and the scale of a small window at rest */
+Frame.card.line { border-radius: 0; border-width: 0; }
+Frame.small.line { border-radius: 7px; }
 Frame.clear { background: transparent; }
 Frame.rule { background: var(--line); }
 Frame.tick { background: var(--ink); }

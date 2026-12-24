@@ -18,6 +18,11 @@ namespace eval hud {
     # 1 after a finger moved the chart
     variable hand 0
     variable shown 0
+    # The milliseconds after which a still cross goes, or 0
+    variable still 0
+    variable stop ""
+    # 1 while other parts lie on the chart, so the cross and its card do not
+    variable busy 0
     # The place under the cross as {lon lat}, or nothing before the first answer
     variable at {}
     # 1 while a question for the place is on its way, 2 when the chart moved
@@ -89,7 +94,11 @@ proc hud::Middle {} {
 
 proc hud::Hand {kind} {
     variable hand
+    variable still
+    variable stop
     set now [expr {$kind eq "touch"}]
+    after cancel $stop
+    if {$now && $still} { set stop [after $still {set ::hud::hand 0; hud::Show}] }
     if {$now == $hand} return
     set hand $now
     Show
@@ -104,7 +113,8 @@ proc hud::Show {} {
     variable hand
     variable shown
     variable at
-    set want [expr {$hand && [::lookout::chart follow] eq "off"}]
+    variable busy
+    set want [expr {$hand && [::lookout::chart follow] eq "off" && !$busy}]
     if {$want == $shown} return
     set shown $want
     # The old position must not show when the cross comes back.

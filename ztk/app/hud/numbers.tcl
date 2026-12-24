@@ -6,19 +6,18 @@
 # digits, and a line below it, so nobody takes it for a new one. After `gone`
 # seconds it is dashes. None of the signs needs a color.
 #
-#   hud::small                what a narrow window shows: "large", "numbers",
-#                             "beside", "both", or "link"
-#   hud::arrange SMALL        puts the numbers and the position in that form
+#   hud::small                what the line at the foot of a small window shows:
+#                             "numbers", "beside", "both", or "link"
+#   hud::arrange SMALL        puts the numbers and the position in that form, or
+#                             in the large one for ""
 #
-# A narrow window has small numbers and no position. A press on the numbers opens
-# the large ones with the position, and the next press closes them. A lost
-# position takes the place of the speed and the course, so nothing moves.
+# The line has no names and no position. A lost position takes the place of the
+# speed and the course, so nothing moves.
 
 namespace eval hud {
     variable gone 120
     variable numbers ""
     variable ages ""
-    variable large 0
     # The state of each number in the core, and what a narrow window shows now
     variable states {speed none course none depth none}
     variable arranged ""
@@ -93,20 +92,11 @@ proc hud::Numbers {} {
     Arranged
 }
 
-bind HudNumber <ButtonRelease-1> hud::Turn
-
-proc hud::Turn {} {
-    variable large
-    if {$::screen::wide} return
-    set large [expr {!$large}]
-    screen::layout
-}
+bind HudNumber <ButtonRelease-1> screen::turn
 
 proc hud::small {} {
-    variable large
     variable states
     variable fixed
-    if {$large} { return large }
     if {$fixed eq "live"} { return numbers }
     if {"live" in [list [dict get $states speed] [dict get $states course]]} { return both }
     if {$fixed eq "lost" || [dict get $states depth] ne "none"} { return beside }
@@ -116,7 +106,7 @@ proc hud::small {} {
 # Another form needs another height, so the screen lays out its parts again.
 proc hud::Arranged {} {
     variable arranged
-    if {$arranged ni [list "" [small]]} screen::layout
+    if {$arranged ne "" && $arranged ne [small]} screen::layout
 }
 
 proc hud::arrange {form} {
@@ -124,16 +114,22 @@ proc hud::arrange {form} {
     variable arranged $form
     set n $numbers
     set all {speed course depth}
-    set little [expr {$form ni {large ""}}]
+    set little [expr {$form ne ""}]
     foreach x $all {
         ztk::class $n.$x.value [expr {$little ? "add" : "remove"}] little
         grid configure $n.$x.unit -pady [list 0 [expr {$little ? 4 : 6}]]
+        if {$little} { grid forget $n.$x.name $n.$x.room } else {
+            grid $n.$x.name -row 0 -column 0 -columnspan 2 -sticky w
+            grid $n.$x.room -row 2 -column 0 -columnspan 3 -sticky w
+        }
     }
     switch $form {
         numbers { grid forget $n.fix }
         beside { grid forget $n.speed $n.course; grid configure $n.fix -row 1 -columnspan 2 }
         link { grid forget $n.speed $n.course $n.depth }
     }
+    # The age has another place in each form.
+    Numbers
 }
 
 proc hud::Age {seconds} {
@@ -146,7 +142,11 @@ proc hud::Age {seconds} {
 proc hud::Number {f name text unit age} {
     set known [expr {$text ne "– –"}]
     Set $f.value -text $text
-    Set $f.unit -text [expr {$known ? $unit : ""}]
+    # In the line, the age takes the place of the unit.
+    set line [expr {$::hud::arranged ne "" && $age ne ""}]
+    Set $f.unit -text [expr {$line ? $age : $known ? $unit : ""}]
+    Set $f.unit -image [expr {$line ? "icon-clock" : ""}]
+    Set $f.unit -compound [expr {$line ? "left" : "none"}]
     if {$age eq ""} {
         ztk::class $f.value remove old
         place forget $f.age
@@ -154,7 +154,7 @@ proc hud::Number {f name text unit age} {
     } else {
         Set $f.age -text $age
         ztk::class $f.value add old
-        place $f.age -in $f.name -relx 1 -x 8 -rely .5 -anchor w
+        if {$line} { place forget $f.age } else { place $f.age -in $f.name -relx 1 -x 8 -rely .5 -anchor w }
         if {$known} { place $f.dash -in $f.value -relx 0 -rely 1 -y -2 -relwidth 1 -height 2 } else { place forget $f.dash }
     }
     set say "$name [expr {$known ? "$text $unit" : {not known}}]"
