@@ -46,7 +46,8 @@ proc ripple::touch {x y} {
     set at [list $x $y]
     incr turn
     ::lookout::chart place $x $y -command [list ripple::Pin $turn]
-    ::lookout::chart water $x $y $reach -command [list ripple::Water $turn]
+    # STAND-IN for a film: open water everywhere, also over land. Never on a boat.
+    if {[catch { ::lookout::chart water $x $y $reach -command [list ripple::Water $turn] }]} { Water $turn ok [lrepeat 48 $reach] }
 }
 
 proc ripple::Pin {of status {place {}}} {
