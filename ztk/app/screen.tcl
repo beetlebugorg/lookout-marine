@@ -61,23 +61,15 @@ proc screen::open {} {
     # mouse does not. A click has the menu.
     bind .chart <<ChartTap>> {+screen::Tap %x %y %d}
     bind .chart <<ChartMenu>> {+chart::menu %x %y}
-    bind . <Escape> { pick::close; goto::close }
     screen::Scale
 
     bind . <Escape> screen::Escape
-    # The key of each system for the settings, and the item in the menu of a Mac
-    bind . <Control-comma> {page::open Settings}
-    if {[tk windowingsystem] eq "aqua"} {
-        bind . <Command-comma> {page::open Settings}
-        proc ::tk::mac::ShowPreferences {} { page::open Settings }
-    }
+    commands::keys .
+    # The item in the menu of a Mac
+    if {[tk windowingsystem] eq "aqua"} { proc ::tk::mac::ShowPreferences {} { page::open Settings } }
     alarm::watch screen::layout
     ready::watch screen::layout
     foreach {key steps} {plus 1 equal 1 KP_Add 1 minus -1 KP_Subtract -1} { bind . <Key-$key> [list screen::Key %W [list ::lookout::chart zoom $steps]] }
-    set key [expr {[tk windowingsystem] eq "aqua" ? "Command" : "Control"}]
-    bind . <$key-Key-0> { ::lookout::chart fit }
-    bind . <$key-Up> { hud::north }
-    bind . <$key-f> { goto::place }
     bind .chart <Configure> {+screen::layout}
     bind . <<Insets>> {+screen::layout}
     bind . <FocusIn> {+if {[string match .source.* %W] || [string match .goto.* %W]} screen::layout}
@@ -109,8 +101,12 @@ proc screen::Scale {} {
     ztk::accessible .scale -role button -name "Change the scale"
 }
 
+# One press closes one thing: the panel, then the report below it. A message of
+# a fault is last, because a person has to read it.
 proc screen::Escape {} {
-    if {[winfo exists .goto]} goto::close elseif {[page::at] ne ""} page::back else pick::close
+    if {[winfo exists .goto]} goto::close elseif {[page::at] ne ""} page::back elseif {[winfo exists .source]} {
+        boat::close
+    } elseif {[pick::shown]} pick::close elseif {[winfo exists .note.close] && [winfo manager .note.close] ne ""} { .note.close invoke }
 }
 
 proc screen::Tap {x y kind} {

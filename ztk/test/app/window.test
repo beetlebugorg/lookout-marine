@@ -1,0 +1,137 @@
+# The window, its keys, and Escape. The core is a stand-in.
+
+source [file join [file dirname [file normalize [info script]]] screen.tcl]
+
+# A key with Ctrl, or with Command on a Mac
+set ctrl [expr {[tk windowingsystem] eq "aqua" ? 8 : 4}]
+set shift 1
+# The moves of the chart
+proc moves {} { concat {*}[lmap v {zoom* fit northup} { core::calls "chart $v" }] }
+proc settings {args} { lmap n $args { ::lookout::mariner get $n } }
+
+test window.size-1 {1280 by 800 at the start, and the smallest size of each system} -body {
+    lmap system {Darwin Linux "Windows NT"} { window::size $system; update; list [wm geometry .] [wm minsize .] }
+} -match glob -cleanup { wm minsize . 1 1 } -result {{1280x800+* {720 520}} {1280x800+* {640 480}} {1280x800+* {360 480}}}
+
+test window.size-2 {at the smallest size each part is in the window} -body {
+    screen_on computer
+    lmap size {720x520 640x480 360x480} {
+        wm geometry . $size
+        drive::Settle
+        set out {}
+        foreach w {.bar .zoom .scale} {
+            if {![winfo ismapped $w]} continue
+            if {[winfo rootx $w] < 0 || [winfo rooty $w] < 0 || [winfo rootx $w] + [winfo width $w] > [winfo width .] || [winfo rooty $w] + [winfo height $w] > [winfo height .]} { lappend out $w }
+        }
+        set out
+    }
+} -result {{} {} {}}
+
+test window.full-screen-1 {F11 goes to full screen and back, also from a field} -constraints !mac -body {
+    screen_on computer
+    drive::key F11
+    set out [window::isfull]
+    goto::place
+    drive::Settle
+    drive::key F11
+    lappend out [window::isfull]
+} -result {1 0}
+
+test keys.commands-1 {the keys of the chart} -body {
+    screen_on computer
+    foreach key {plus equal minus 0 Up} { drive::key $key $ctrl }
+    moves
+} -result {{chart zoom 1} {chart zoom 1} {chart zoom -1} {chart fit} {chart northup}}
+
+test keys.commands-2 {L goes from day to dusk, night, and day} -body {
+    screen_on computer
+    lmap - {1 2 3} { drive::key l $ctrl; settings scheme }
+} -result {dusk night day}
+
+test keys.commands-3 {T hides all text when one kind shows, and brings all back} -body {
+    screen_on computer mariner {names 0 light-descriptions 1 other-text 0}
+    lmap - {1 2} { drive::key t $ctrl; settings names light-descriptions other-text }
+} -result {{0 0 0} {1 1 1}}
+
+test keys.commands-4 {Shift and S: the depth numbers go off when they show, else on} -body {
+    screen_on computer mariner {soundings category category standard}
+    set out {}
+    foreach - {1 2} { drive::key S [expr {$ctrl | $shift}]; lappend out [settings soundings] }
+    ::lookout::mariner set soundings category category other
+    drive::key S [expr {$ctrl | $shift}]
+    lappend out [settings soundings]
+} -result {on off off}
+
+test keys.commands-5 {D shows everything, and goes back to standard} -body {
+    screen_on computer
+    lmap - {1 2} { drive::key d $ctrl; settings category }
+} -result {other standard}
+
+test keys.commands-6 {O asks for a folder, and Shift and O for files} -setup {
+    rename chart::folder was_folder; rename chart::choose was_choose
+    proc chart::folder {} { lappend ::asked folder }
+    proc chart::choose {} { lappend ::asked file }
+} -body {
+    screen_on computer
+    set ::asked {}
+    drive::key o $ctrl
+    drive::key O [expr {$ctrl | $shift}]
+    set ::asked
+} -cleanup {
+    rename chart::folder {}; rename chart::choose {}
+    rename was_folder chart::folder; rename was_choose chart::choose
+} -result {folder file}
+
+test keys.commands-7 {a letter works with Caps Lock too} -body {
+    screen_on computer
+    drive::key D [expr {$ctrl | 2}]
+    settings category
+} -result other
+
+test keys.commands-8 {a key in a field stays in the field, and only the settings and full screen go on} -body {
+    screen_on computer
+    goto::place
+    drive::Settle
+    foreach key {t d l 0 Up o} { drive::key $key $ctrl }
+    set out [list [settings category scheme names] [core::calls {chart fit}] [winfo exists .goto]]
+    drive::key comma $ctrl
+    lappend out [winfo exists .page]
+} -result {{standard day 1} {} 1 1}
+
+test keys.commands-9 {without a chart the keys of the chart do nothing, and Go to works} -body {
+    screen_on computer state none
+    foreach key {plus 0 Up t d} { drive::key $key $ctrl }
+    set out [list [moves] [settings category names]]
+    drive::key f $ctrl
+    lappend out [winfo exists .goto]
+} -result {{} {standard 1} 1}
+
+test keys.escape-1 {one Escape closes one thing, from the top} -body {
+    screen_on computer objects [list $::buoy]
+    screen::note "This chart did not open." 1
+    pick::ask 640 300
+    drive::Settle
+    boat::open
+    drive::Settle
+    focus -force .source.host
+    set out {}
+    foreach - {1 2 3 4} {
+        lappend out [list [winfo exists .source] [pick::shown] [winfo exists .note]]
+        drive::key Escape
+    }
+    set out
+} -result {{1 1 1} {0 1 1} {0 0 1} {0 0 0}}
+
+test keys.escape-2 {in the settings Escape goes back one page, and then closes them} -body {
+    screen_on phone
+    drive::Settle
+    page::open Settings
+    drive::Settle
+    page::go Text
+    drive::Settle
+    set out [page::at]
+    drive::key Escape
+    lappend out [page::at]
+    drive::key Escape
+    lappend out [page::at]
+} -result {Text Settings {}}
