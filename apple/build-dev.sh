@@ -57,12 +57,13 @@ echo "==> repack + merge zig archives (ld64 alignment)"
 # aren't 8-byte aligned — feeding the archives to libtool directly can lose
 # symbols depending on member sizes. Extract to loose objects (zig also records
 # mode-0 member permissions, hence the chmod) and repack from those.
-rm -rf "$WORK/repack"; mkdir -p "$WORK/repack/lookout" "$WORK/repack/tile57"
+rm -rf "$WORK/repack"; mkdir -p "$WORK/repack/lookout" "$WORK/repack/tile57" "$WORK/repack/wamr"
 (cd "$WORK/repack/lookout" && ar x "$REPO/zig-out/lib/liblookout_marine.a")
 (cd "$WORK/repack/tile57"  && ar x "$REPO/zig-out/lib/libtile57.a")
-chmod 644 "$WORK"/repack/lookout/*.o "$WORK"/repack/tile57/*.o
+[ ! -f "$REPO/zig-out/lib/libvmlib.a" ] || (cd "$WORK/repack/wamr" && ar x "$REPO/zig-out/lib/libvmlib.a")
+chmod 644 "$WORK"/repack/lookout/*.o "$WORK"/repack/tile57/*.o "$WORK"/repack/wamr/*.o(N)
 xcrun libtool -static -o "$WORK/liblookoutall.a" \
-  "$WORK"/repack/lookout/*.o "$WORK"/repack/tile57/*.o 2>/dev/null
+  "$WORK"/repack/lookout/*.o "$WORK"/repack/tile57/*.o "$WORK"/repack/wamr/*.o(N) 2>/dev/null
 
 echo "==> swiftc app"
 xcrun swiftc -swift-version 5 -sdk "$SDK" -target arm64-apple-macosx26.0 \

@@ -112,7 +112,7 @@ targets:
           # Zig's outputs are deterministic, so an unchanged core hashes
           # identically — used twice below: to skip the repack, and to force
           # Xcode to relink when the core DID change.
-          CORE_HASH=$(cat "zig-out/lib/liblookout_marine.a" "zig-out/lib/libtile57.a" | /usr/bin/shasum | cut -d' ' -f1)
+          CORE_HASH=$(cat "zig-out/lib/liblookout_marine.a" "zig-out/lib/libtile57.a" "zig-out/lib/libvmlib.a" | /usr/bin/shasum | cut -d' ' -f1)
 
           # ld64 AND libtool both drop/reject zig-emitted archive members
           # ("64-bit mach-o not 8-byte aligned"), so the raw archives are never
@@ -123,13 +123,14 @@ targets:
           if [ "$(cat "$REPACK_STAMP" 2>/dev/null)" != "$CORE_HASH" ] \
              || [ ! -f "zig-out/lib/liblookoutall.a" ]; then
             REPACK="zig-out/repack"
-            rm -rf "$REPACK"; mkdir -p "$REPACK/lookout" "$REPACK/tile57"
+            rm -rf "$REPACK"; mkdir -p "$REPACK/lookout" "$REPACK/tile57" "$REPACK/wamr"
             (cd "$REPACK/lookout" && ar x ../../lib/liblookout_marine.a)
             (cd "$REPACK/tile57"  && ar x ../../lib/libtile57.a)
-            chmod 644 "$REPACK"/lookout/*.o "$REPACK"/tile57/*.o
+            (cd "$REPACK/wamr"    && ar x ../../lib/libvmlib.a)
+            chmod 644 "$REPACK"/lookout/*.o "$REPACK"/tile57/*.o "$REPACK"/wamr/*.o
             xcrun -sdk macosx libtool -static \
               -o "zig-out/lib/liblookoutall.a" \
-              "$REPACK"/lookout/*.o "$REPACK"/tile57/*.o 2>/dev/null
+              "$REPACK"/lookout/*.o "$REPACK"/tile57/*.o "$REPACK"/wamr/*.o 2>/dev/null
             echo "$CORE_HASH" > "$REPACK_STAMP"
           fi
 
@@ -272,7 +273,7 @@ targets:
           # Zig's outputs are deterministic, so an unchanged core hashes
           # identically — used twice below: to skip the repack, and to force
           # Xcode to relink when the core DID change.
-          CORE_HASH=$(cat "zig-out-$PLATFORM_NAME/lib/liblookout_marine.a" "zig-out-$PLATFORM_NAME/lib/libtile57.a" | /usr/bin/shasum | cut -d' ' -f1)
+          CORE_HASH=$(cat "zig-out-$PLATFORM_NAME/lib/liblookout_marine.a" "zig-out-$PLATFORM_NAME/lib/libtile57.a" "zig-out-$PLATFORM_NAME/lib/libvmlib.a" | /usr/bin/shasum | cut -d' ' -f1)
 
           # ld64 AND libtool both drop zig-emitted archive members ("64-bit
           # mach-o not 8-byte aligned"), so feeding the archives to libtool
@@ -284,13 +285,14 @@ targets:
           if [ "$(cat "$REPACK_STAMP" 2>/dev/null)" != "$CORE_HASH" ] \
              || [ ! -f "zig-out-$PLATFORM_NAME/lib/liblookoutall.a" ]; then
             REPACK="zig-out-$PLATFORM_NAME/repack"
-            rm -rf "$REPACK"; mkdir -p "$REPACK/lookout" "$REPACK/tile57"
+            rm -rf "$REPACK"; mkdir -p "$REPACK/lookout" "$REPACK/tile57" "$REPACK/wamr"
             (cd "$REPACK/lookout" && ar x ../../lib/liblookout_marine.a)
             (cd "$REPACK/tile57"  && ar x ../../lib/libtile57.a)
-            chmod 644 "$REPACK"/lookout/*.o "$REPACK"/tile57/*.o
+            (cd "$REPACK/wamr"    && ar x ../../lib/libvmlib.a)
+            chmod 644 "$REPACK"/lookout/*.o "$REPACK"/tile57/*.o "$REPACK"/wamr/*.o
             xcrun -sdk "$PLATFORM_NAME" libtool -static \
               -o "zig-out-$PLATFORM_NAME/lib/liblookoutall.a" \
-              "$REPACK"/lookout/*.o "$REPACK"/tile57/*.o 2>/dev/null
+              "$REPACK"/lookout/*.o "$REPACK"/tile57/*.o "$REPACK"/wamr/*.o 2>/dev/null
             echo "$CORE_HASH" > "$REPACK_STAMP"
           fi
 

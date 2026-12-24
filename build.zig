@@ -414,8 +414,8 @@ pub fn build(b: *std.Build) void {
         /// shells do the same for theirs).
         vk_loader: bool,
         /// `link_archives` adds the prebuilt archives (tile57, and WAMR when
-        /// the plugin host is on): always for an exe, but for a static lib
-        /// only where the linker copes with it (see addObjectFile below).
+        /// the plugin host is on): for an exe, and never for a static lib
+        /// (see addObjectFile below).
         fn apply(self: @This(), mod: *std.Build.Module, link_archives: bool) void {
             const bb = self.b;
             mod.addImport("build_options", self.build_opts_mod); // the plugin-host switch
@@ -461,10 +461,9 @@ pub fn build(b: *std.Build) void {
             // stdlib.h `_Nonnull`-on-array declarations error; gnu99 accepts them
             // (matches tile57's C flags). Harmless for stb elsewhere.
             mod.addCSourceFile(.{ .file = bb.path("vendor/stb/stb_image_impl.c"), .flags = &.{ "-std=gnu99", "-O2", "-fno-sanitize=undefined" } });
-            // Embedding an archive into a static lib nests it as a .a member: ld64
-            // unpacks it (one-archive convenience on Apple), but ELF/COFF linkers
-            // reject it, so off Apple the host links libtile57.a alongside (both
-            // are installed to <prefix>/lib below). Exes always link it.
+            // Zig leaves an archive out of a static lib and says nothing, so a
+            // static lib asks for none: the shell links libtile57.a and
+            // libvmlib.a from <prefix>/lib. Exes always link them.
             if (link_archives) mod.addObjectFile(self.tile57_lib);
             if (link_archives and self.vk_loader) mod.linkSystemLibrary("vulkan", .{});
             if (self.plugins) {
@@ -512,7 +511,7 @@ pub fn build(b: *std.Build) void {
     });
     lib_mod.addImport("plugins", plugins_mod);
     lib_mod.addImport("owned", owned_mod);
-    cfg.apply(lib_mod, is_apple);
+    cfg.apply(lib_mod, false);
     const lib = b.addLibrary(.{ .name = "lookout_marine", .linkage = .static, .root_module = lib_mod });
     if (android_libc) |libc| lib.setLibCFile(libc); // NDK sysroot for the C deps
 
@@ -534,10 +533,10 @@ pub fn build(b: *std.Build) void {
     const lib_step = b.step("lib", "Build the static core + headers only");
     lib_step.dependOn(&b.addInstallArtifact(lib, .{}).step);
     lib_step.dependOn(&b.addInstallLibFile(tile57_lib, "libtile57.a").step);
-    // Off Apple the static lib embeds neither archive (see addObjectFile
-    // above), so the wasm runtime rides beside libtile57.a for the shell to
-    // link. Nothing else in <prefix>/lib resolves the WAMR symbols.
-    if (plugins and !is_apple) {
+    // Zig puts no archive into a static lib, on any target, so the wasm runtime
+    // rides beside libtile57.a for the shell to link. Nothing else in
+    // <prefix>/lib resolves the WAMR symbols.
+    if (plugins) {
         const vmlib = b.path(b.fmt("{s}/lib/libvmlib.a", .{wamr_dir}));
         b.getInstallStep().dependOn(&b.addInstallLibFile(vmlib, "libvmlib.a").step);
         lib_step.dependOn(&b.addInstallLibFile(vmlib, "libvmlib.a").step);

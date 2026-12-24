@@ -25,7 +25,6 @@ echo "2 of 3: the core"
 # On the first run the build script must find all packages there.
 PATH=$(dirname "$zig"):$PATH "$zig" build --fetch=all
 PATH=$(dirname "$zig"):$PATH "$zig" build lib plugins -Doptimize=fast -Dplugins=true
-cp vendor/wamr-dist/lib/libvmlib.a zig-out/lib/
 echo "3 of 3: the app"
 cd ztk
 "$zig" build -Doptimize=fast
