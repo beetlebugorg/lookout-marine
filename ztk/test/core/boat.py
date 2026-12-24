@@ -22,7 +22,7 @@ def line(body, start="$"):
     return f"{start}{body}*{k:02X}\r\n"
 
 
-def ais(lat, lon, sog, cog, mmsi=367000001):
+def ais(lat, lon, sog, cog, mmsi=899000001):
     """A position report of a class A vessel (message 1)."""
     bits = ""
 
