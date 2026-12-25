@@ -7,6 +7,7 @@
 #   plugin::Section NAME     writes the rows for vessels, alarms, connections, ...
 #   plugin::Set ID KEY VALUE
 #   plugin::Offer PATH       shows a .lkplug file, and asks before it installs
+#   plugin::Hear             shows what a plugin says for the mariner, and goes on
 #
 # A change works at once. Only a connection has a button, because an address
 # that is half written is a wrong one.
@@ -45,6 +46,34 @@ page::section "Boat data" plugin::Linked
 page::section Ships
 page::section Alarms
 page::section Plugins
+
+# ---- What a plugin says for the mariner
+#
+# A plugin in the state `notice` has words that belong on the chart, such as
+# "No ships heard for 3 min". The line at the top shows them after the words of
+# the app, and a press opens the plugins. The core has no event for it, so the
+# app asks each 5 seconds. A plugin of somebody else can write there too: the
+# line has one row, so the words end at 60 letters.
+
+proc plugin::Hear {} {
+    after cancel plugin::Hear
+    after 5000 plugin::Hear
+    ::lookout::plugin list -command plugin::Heard
+}
+
+proc plugin::Heard {status value args} {
+    if {$status ne "ok"} return
+    hud::status notice [Notice $value] {page::open Plugins}
+}
+
+# The words of the first plugin that has some, or ""
+proc plugin::Notice {all} {
+    foreach p $all {
+        if {![dict get $p live] || [dict get $p state] ne "notice"} continue
+        set text [string trim [regsub -all {\s+} [dict get $p detail] " "]]
+        if {$text ne ""} { return [string range $text 0 59] }
+    }
+}
 
 # ---- What the core says
 
@@ -457,6 +486,7 @@ proc plugin::Works {p} {
     # A plugin that runs has numbers in its detail that change each second.
     switch $state {
         running - "" { list On good "" }
+        notice { list On good $why }
         degraded - starting { list Waiting none $why }
         disabled - stopped { list Off off $why }
         default { list [string totitle $state] none $why }

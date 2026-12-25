@@ -450,7 +450,11 @@ symbol whose **anchor** is within about 14 pt of the point the mariner touched.
 One status, kept per plugin, truncated past 768 bytes. The host logs it at info
 only when the text changes, so posting the same status at 1 Hz is free. `state`
 and `detail` are free strings; the plugins that ship with Lookout use `starting`,
-`running`, `degraded` and `stopped`, which is a convention, not a rule. The host
+`running`, `degraded`, `notice` and `stopped`, which is a convention, not a rule.
+`notice` is for words that the mariner must read now, though the plugin works:
+the app shows its `detail` in the line at the top of the chart, 60 letters at
+most, until the plugin posts another state. The AIS plugin says "No ships heard
+for 3 min" with it. The host
 writes `{"state":"disabled","detail":"<reason>"}` itself when it takes a plugin
 out of service.
 

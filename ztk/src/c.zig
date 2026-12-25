@@ -411,6 +411,7 @@ pub const Api = struct {
     alert_ack: *const fn (*Handle, u64) callconv(.c) c_int,
     plugins_load: *const fn (*Handle, [*:0]const u8) callconv(.c) c_int,
     charts_count: *const fn (*Handle) callconv(.c) u32,
+    chart_outdated: *const fn (*Handle, u32) callconv(.c) ?[*:0]const u8,
     plugins_load_installed: *const fn (*Handle) callconv(.c) c_int,
     plugin_inspect: *const fn (*Handle, [*:0]const u8, *usize) callconv(.c) ?[*]const u8,
     /// Null when it worked, else the reason.
@@ -557,6 +558,7 @@ pub const core: Api = .{
     .alert_ack = lookout_plugin_alert_ack,
     .plugins_load = lookout_plugins_load,
     .charts_count = lookout_charts_count,
+    .chart_outdated = lookout_chart_outdated,
     .plugins_load_installed = lookout_plugins_load_installed,
     .plugin_inspect = lookout_plugin_inspect,
     .plugin_install = lookout_plugin_install,
@@ -818,6 +820,7 @@ extern fn lookout_alerts_all(a: *const Alerts, out_n: *usize) List(Alert);
 extern fn lookout_plugin_alert_ack(h: *Handle, id: u64) c_int;
 // include/lookout-library.h
 extern fn lookout_charts_count(h: *Handle) u32;
+extern fn lookout_chart_outdated(h: *Handle, i: u32) ?[*:0]const u8;
 extern fn lookout_raster_add(h: *Handle, path: [*:0]const u8) c_int;
 extern fn lookout_raster_set_count(h: *Handle) u32;
 extern fn lookout_raster_set_name(h: *Handle, i: u32, out_len: *usize) ?[*]const u8;
