@@ -41,6 +41,27 @@ foreach f [lsort [glob [file join $here ../../demo/*.demo]]] {
 }
 
 check "the demo begins" [until {[winfo exists .demomark]}]
+# What the sign lies on. It has a tenth of a second to go out of the way.
+proc signed {} {
+    if {![winfo exists .demomark]} return
+    lassign [list [winfo x .demomark] [winfo y .demomark]] x y
+    lmap w [winfo children .] {
+        if {$w in {.chart .ripple .rest .splash} || [string match .demo* $w] || ![winfo ismapped $w]} continue
+        set left [expr {[winfo rootx $w] - [winfo rootx .]}]
+        set top [expr {[winfo rooty $w] - [winfo rooty .]}]
+        if {$x >= $left + [winfo width $w] || $x + [winfo width .demomark] <= $left || $y >= $top + [winfo height $w] || $y + [winfo height .demomark] <= $top} continue
+        set w
+    }
+}
+set covered {}
+set before {}
+proc watch {} {
+    set now [signed]
+    foreach w $now { if {$w in $::before && $w ni $::covered} { lappend ::covered $w } }
+    set ::before $now
+    after 200 watch
+}
+watch
 check "the boat sails" [until {$demo::server ne ""}]
 set c [socket 127.0.0.1 10110]
 fconfigure $c -blocking 0 -buffering line
@@ -57,6 +78,7 @@ lookout::mariner set soundings on safety-depth 3
 # A tap on the report is the last thing before the demo begins again.
 check "the demo opens a report" [until {[pick::shown]} 40]
 check "it closes the report" [until {![pick::shown]}]
+check "the sign of the demo covers nothing on its way" [expr {$covered eq ""}]
 set last $demo::line
 check "it begins again" [until {$demo::line < $last} 90]
 check "with the settings of the person" [expr {[lookout::mariner get] eq $mine}]
@@ -68,7 +90,9 @@ set last $demo::line
 check "only the chart, its scale, and the numbers are there" [until {![pick::shown] && [winfo ismapped .bar] && ![winfo ismapped .bar.turn]} 2]
 check "the chart follows the boat" [until {[lookout::chart follow]} 5]
 set was [lookout::boat position]
+set sign [list [winfo x .demomark] [winfo y .demomark]]
 until 0 8
+check "the sign goes along with the card" [expr {[list [winfo x .demomark] [winfo y .demomark]] ne $sign && [signed] eq ""}]
 check "the boat sails on, and no finger is on the glass" [expr {[rest::state] eq "rest" && $demo::line == $last && ![dict size $demo::down] && [lookout::boat position] ne $was}]
 rest::watch 0
 check "after the rest it begins again" [until {$demo::line < $last && [rest::state] eq "chart"} 10]
