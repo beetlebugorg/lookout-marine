@@ -2500,7 +2500,7 @@ test "the charts of NOAA: the script brings the files, and the service orders th
     {
         defer r.deinit();
         _ = try r.it.eval("lookout::noaa loader {lappend loads}");
-        try r.until("llength [lookout::noaa state]", "44");
+        try r.until("llength [lookout::noaa state]", "46");
         // The page is there first, and then the service goes on.
         for (0..400) |_| {
             if (@atomicLoad(u32, &x.resumed, .acquire) != 0) break;
