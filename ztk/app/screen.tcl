@@ -286,6 +286,8 @@ proc screen::Room {w h} {
 proc screen::Layout {} {
     variable due 0
     if {![winfo exists .chart]} return
+    # The page of a computer that cannot draw covers the window until the end.
+    if {[winfo exists .nodraw]} return
     set was [list [winfo width .chart] [winfo height .chart]]
     Place
     # The parts ask for an update to know their size, and a new size of the

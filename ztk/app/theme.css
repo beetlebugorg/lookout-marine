@@ -36,6 +36,8 @@ Frame.card, Button.round, Frame.round {
 /* The scale of a small window at rest */
 Frame.small.line { border-radius: 7px; }
 Frame.clear { background: transparent; }
+/* The page of a computer that cannot draw (app/nodraw.tcl) */
+Frame.plain { background: var(--card); }
 Frame.rule { background: var(--line); }
 Frame.tick { background: var(--ink); }
 

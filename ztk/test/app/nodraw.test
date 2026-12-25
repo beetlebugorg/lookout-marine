@@ -1,0 +1,46 @@
+# The page of a computer that cannot draw a chart. The core is a stand-in.
+
+source [file join [file dirname [file normalize [info script]]] screen.tcl]
+
+proc box {w} {
+    set x [expr {[winfo rootx $w] - [winfo rootx .]}]
+    set y [expr {[winfo rooty $w] - [winfo rooty .]}]
+    list $x $y [expr {$x + [winfo width $w]}] [expr {$y + [winfo height $w]}]
+}
+
+proc blind {form args} {
+    screen_on $form {*}$args
+    set ::core::state {failed {no graphics}}
+    core::tell Chart
+    drive::Settle
+}
+
+test nodraw.show-1 {a computer that cannot draw: the page covers the window, and each word of it is whole} -body {
+    set out {}
+    foreach {form size} {computer 1280x800 computer 800x480 phone 390x844 phone 320x568} {
+        screen_on $form
+        wm geometry . $size
+        update
+        blind $form
+        wm geometry . $size
+        update
+        lassign [box .nodraw.in] x y x1 y1
+        lappend out [expr {[winfo width .nodraw] == [winfo width .] && [winfo height .nodraw] == [winfo height .]}] \
+            [expr {$x >= 0 && $y >= 0 && $x1 <= [winfo width .] && $y1 <= [winfo height .]}] \
+            [lindex [winfo children .] end] [winfo exists .note]
+    }
+    lsort -unique $out
+} -result {.nodraw 0 1}
+
+test nodraw.words-1 {it says what is missing, and that there is no position and no alarm} -body {
+    blind computer
+    list [drive::sees "It needs a graphics driver with Vulkan. Until one is installed, the app shows no position and gives no alarm."] [.nodraw.quit cget -command]
+} -result {1 exit}
+
+test nodraw.bar-1 {nothing comes over it later} -body {
+    blind computer
+    screen::layout
+    drive::Settle
+    winfo containing [expr {[winfo rootx .] + 20}] [expr {[winfo rooty .] + 20}]
+} -result .nodraw
+
