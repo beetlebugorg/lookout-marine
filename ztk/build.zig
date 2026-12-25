@@ -170,7 +170,7 @@ fn android(b: *std.Build, dep: *std.Build.Dependency, text: std.Build.LazyPath, 
     bundle.addArgs(&.{ "bundle", "--target", triple, "--runner" });
     bundle.addArtifactArg(lib);
     // Not the id of the old app, so a phone can have both.
-    bundle.addArgs(&.{ "--id", "org.beetlebug.lookout_marine.preview", "--name", "Lookout Marine", "--allow", "file,channels,clock" });
+    bundle.addArgs(&.{ "--id", "org.beetlebug.lookout_marine.preview", "--name", "Lookout Marine", "--allow", "file,channels,clock,event,socket,audio,device" });
     bundle.addArg("--icon");
     bundle.addFileArg(b.path("../apple/LookoutMarine-iOS/Assets.xcassets/AppIcon.appiconset/icon_1024.png"));
     bundle.addArg("-o");
