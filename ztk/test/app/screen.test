@@ -2899,6 +2899,13 @@ test library.list-2 {a bar shows how many charts are for each scale} -body {
     lappend out [expr {"General 2, Coastal 10, Harbor 30" in [text_of]}]
 } -match glob -result {2 1 p1 [45] p2 2[34] p4 7[01] 1}
 
+test library.list-3 {charts of one scale have no bar, as it looks like work that goes on} -body {
+    set one [list [list path /d/Bay name "The Bay" on 1 read 1 charts 1 pictures 0 unprepared 0 refused 0 outdated 0 noaa 0 size 2400000 bands {General 0 Coastal 0 Harbor 1}]]
+    screen_on phone sets $one
+    drive::click Charts
+    lmap w [lsearch -all -inline [drive::Widgets .page] *.parts] { winfo ismapped $w }
+} -result 0
+
 test library.prepare-2 {a chart that is ready already comes into view, and not all the others} -body {
     screen_on phone charts {/c/A.pmtiles /c/US5MD1MC.pmtiles /c/Z.pmtiles}
     chart::open {/d/US5MD1MC.000}
