@@ -33,7 +33,9 @@ ship** under **Plugins** says "magnetic compass, no variation". A GPS that sends
 variation, or a compass with the variation set in it, ends that.
 
 With no compass on the boat, the hull and both lines follow the course over
-ground. You cannot see a tide in them then.
+ground. You cannot see a tide in them then. A GPS knows a course only while the boat
+moves: below one knot the hull keeps its last direction, and the heading line goes. At
+anchor the hull does not show how the boat swings.
 
 ## Reading the port and starboard laylines
 
