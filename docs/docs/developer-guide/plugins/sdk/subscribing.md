@@ -120,6 +120,10 @@ only draws is woken the same way, because a picture held up by a value that
 stopped counting is a confident drawing of a guess and has to come off the
 chart.
 
+A value that never came does not expire. When Lookout starts and the GPS is dead, no
+call to the update hook comes at all. A plugin that must notice this sets a timer in
+`onStart` with [`lk.raw.timerSet`](raw.md), and looks at its inputs when the timer rings.
+
 A plugin that declares no inputs has nothing that can expire, so it hears about
 arrivals alone. A plugin that watches its own connection for silence keeps its
 own clock.

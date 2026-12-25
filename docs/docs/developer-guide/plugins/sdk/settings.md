@@ -70,6 +70,18 @@ Declare `pub fn onSettings() void` to recompute something after a change. You
 do not need it to redraw: Lookout re-reads the values and calls your `draw`
 function again the moment the mariner changes one.
 
+## Reading a setting at the start
+
+A plugin starts with the defaults. The values that the mariner saved come a moment
+later, and `onSettings` runs then. When the mariner never changed one, no call comes.
+
+So never forget something because of a setting that `onStart` or the first `onUpdate`
+reads. An anchor watch that reads "the switch is off" at its start, and then deletes the
+anchor, loses the anchor at each start of Lookout. Act on a change in `onSettings`, and
+keep the state itself with [`lk.saved`](../recipes.md#keeping-state-between-runs).
+
+A plugin has no button. Use a switch, and act when it changes in `onSettings`.
+
 ## Checking the manifest against the struct
 
 The manifest is verified rather than generated. Put the settings in a file

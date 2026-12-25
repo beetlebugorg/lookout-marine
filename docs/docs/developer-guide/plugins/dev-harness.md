@@ -209,6 +209,24 @@ chart is open. Module load and the plugin's start go straight to stderr, so if
 your plugin never appears in any stream at all, look further up the terminal for a
 line with `not loaded`. It says why, and the run ends with `FAIL`.
 
+## Trying a restart
+
+The harness keeps the storage of your plugin between two runs, as Lookout does. So run
+it two times to see what your plugin does after a restart. The files are here:
+
+| System | Folder |
+|---|---|
+| Linux | `$XDG_DATA_HOME/lookout/plugins`, or `~/.local/share/lookout/plugins` |
+| macOS | `~/Library/Application Support/lookout/plugins` |
+| Windows | `%APPDATA%\lookout\plugins` |
+
+An installed Lookout uses the same folder. To keep the two apart, or to begin with
+nothing, give the harness a folder of its own. On Linux:
+
+```sh
+XDG_DATA_HOME=/tmp/fresh zig build try-plugin -Dplugins=true
+```
+
 ## Writing a golden test
 
 The generator is deterministic and the harness is a plain program with an exit

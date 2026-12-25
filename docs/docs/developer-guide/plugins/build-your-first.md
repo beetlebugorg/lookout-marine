@@ -27,8 +27,9 @@ The walkthrough is in Zig, the language of the plugin SDK.
   and this is what you will pin to.
 - **The plugin runtime.** Build it once, with `scripts/build-wamr.sh`. On Linux,
   name the platform: `scripts/build-wamr.sh linux-x64`. It needs CMake.
-- **A Vulkan driver, on Linux.** A computer with no graphics card can draw with
-  the one in software: `apt install mesa-vulkan-drivers`.
+- **The Vulkan library and a driver, on Linux.** On Debian and Ubuntu:
+  `sudo apt install libvulkan-dev`. A computer with no graphics card can draw with
+  the driver in software: `sudo apt install mesa-vulkan-drivers`.
 
 You need no chart. The build brings one of Annapolis.
 

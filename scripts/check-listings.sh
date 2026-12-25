@@ -48,6 +48,7 @@ infn recipes-11 'pub fn onUpdate() void' "$IN" 'var alarmed = false; var crossin
 top recipes-13 'pub fn onUpdate() void { if (!anchor.get().set) drop(.{ .lat = 1, .lon = 2 }) else weigh(); }'
 top recipes-12 "$IN"; sed -i 's/{wind}/{inputs.twd.get()}/' recipes-12.zig
 T='var sum: usize = 0; fn take(b: []const u8) void { sum += b.len; }'; top recipes-14 "$T"; top recipes-15 "$T"
+infn sdk_alerts-02 'pub fn onUpdate() void' 'var dragging = false; var was_dragging = false; var times: u32 = 0;'
 infn sdk_alerts-01 'pub fn onUpdate() void' "$IN" 'const target: lk.Target = .{ .mmsi = 1 };'
 top sdk_canvas-01 "$IN"; infn sdk_canvas-02 'pub fn draw(c: *lk.Chart) void' "$IN"; sed -i "/^\/\/ line/i $C" sdk_canvas-02.zig
 infn sdk_canvas-03 'pub fn draw(c: *lk.Chart) void' "$IN"; sed -i "/^\/\/ line/i $C const twd = inputs.twd.get(); const r0: f64 = 1; const R: f64 = 9;" sdk_canvas-03.zig
