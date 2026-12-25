@@ -284,8 +284,10 @@ pub const Store = struct {
     /// Publish one path from one source. `value_json` is the raw JSON text of
     /// the `value` field of a publish update: a number, `{"lat":..,"lon":..}`
     /// or `null`. The newest write from a source replaces that source's slot.
+    /// A number that no boat can have counts as null.
     pub fn set(self: *Store, path: []const u8, value_json: []const u8, ts_ms: i64, source_id: SourceId) !void {
-        const value = try parseValue(self.alloc, value_json);
+        const said = try parseValue(self.alloc, value_json);
+        const value: Value = if (possible(path, said)) said else .none;
         self.mu.lock();
         defer self.mu.unlock();
 
@@ -531,13 +533,14 @@ pub const Store = struct {
 
     /// Priority order with the fresh-first rule. Sources are tried in
     /// registration order; the first one holding a value inside the path's
-    /// staleness window wins. One that says "I have none" now does not hide the
-    /// value of a later one. If none is fresh, the most recent stale value is
+    /// staleness window wins. A source that has no value now, such as a GPS with
+    /// no fix, leaves the path to the next one: its null counts only when nobody
+    /// has a fresh value. If none is fresh, the most recent stale value is
     /// returned flagged stale — a mariner is told the fix is old, not left with
     /// a blank where a boat was.
     fn electLocked(self: *const Store, e: *const Entry, now_ms: i64) ?PathValue {
         var stale_best: ?Slot = null;
-        var says_none: ?PathValue = null;
+        var empty: ?PathValue = null;
         for (self.sources.items) |sid| {
             const slot = for (e.slots.items) |s| {
                 if (s.source == sid) break s;
@@ -553,12 +556,12 @@ pub const Store = struct {
                     .stale = false,
                 };
                 if (slot.value != .none) return fresh;
-                if (says_none == null) says_none = fresh;
+                if (empty == null) empty = fresh;
                 continue;
             }
             if (stale_best == null or slot.ts_ms > stale_best.?.ts_ms) stale_best = slot;
         }
-        if (says_none) |r| return r;
+        if (empty) |none| return none;
         const slot = stale_best orelse return null;
         return .{
             .value = slot.value,
@@ -621,6 +624,40 @@ pub fn parseValue(alloc: std.mem.Allocator, text: []const u8) !Value {
         } },
         else => error.UnsupportedValue,
     };
+}
+
+/// The range of a number of the boat, in the units of the store. Each limit is
+/// far outside of what a boat does, so only a broken sensor or sentence is out.
+const Range = struct { path: []const u8, from: f64, to: f64 };
+const ranges = [_]Range{
+    // Metres a second. The fastest boat ever made 142.
+    .{ .path = "navigation.speedOverGround", .from = 0, .to = 150 },
+    .{ .path = "environment.wind.speedApparent", .from = 0, .to = 250 },
+    .{ .path = "environment.wind.speedTrue", .from = 0, .to = 250 },
+    // Metres. The deepest place of the sea has 10,935.
+    .{ .path = "environment.depth.belowTransducer", .from = 0, .to = 11_000 },
+    // Degrees, with a sign or not. A little more for a full turn in radians.
+    .{ .path = "navigation.courseOverGroundTrue", .from = -360.01, .to = 360.01 },
+    .{ .path = "navigation.headingTrue", .from = -360.01, .to = 360.01 },
+    .{ .path = "environment.wind.angleApparent", .from = -360.01, .to = 360.01 },
+    .{ .path = "environment.wind.directionTrue", .from = -360.01, .to = 360.01 },
+};
+
+/// If a boat can have this. A GPS with no fix can send 0, 0 as its place, and a
+/// boat there would have a chart, ships, and alarms for the wrong water.
+fn possible(path: []const u8, value: Value) bool {
+    switch (value) {
+        .none => return true,
+        .position => |p| {
+            if (p.lat == 0 and p.lon == 0) return false;
+            return @abs(p.lat) <= 90 and @abs(p.lon) <= 180;
+        },
+        .number => |n| {
+            if (!std.math.isFinite(n)) return false;
+            for (ranges) |r| if (std.mem.eql(u8, r.path, path)) return n >= r.from and n <= r.to;
+            return true;
+        },
+    }
 }
 
 fn jsonNumber(v: std.json.Value) !f64 {
@@ -724,6 +761,64 @@ test "a reading is live, then lost with its age, and never a made-up number" {
     }
 }
 
+test "a source with no value leaves the path to the next one that has it" {
+    var s = try Store.init(t.allocator);
+    defer s.deinit();
+    const path = "navigation.position";
+    try s.registerSource(1);
+    try s.registerSource(2);
+    // The first GPS has no fix, and the second one has.
+    try s.set(path, "null", 1_000, 1);
+    try s.set(path, pos_b, 1_000, 2);
+    const got = s.readElected(path, 1_500).?;
+    try t.expectEqual(@as(SourceId, 2), got.source);
+    try t.expectApproxEqAbs(@as(f64, 39.0), got.value.position.lat, 1e-9);
+
+    // When the second one is silent, the word of the first one counts: it has none.
+    try s.set(path, "null", 60_000, 1);
+    try t.expect(s.readElected(path, 60_500).?.value == .none);
+
+    // With a fix again the first one takes the path back.
+    try s.set(path, pos_b, 61_000, 2);
+    try s.set(path, pos_a, 61_000, 1);
+    try t.expectEqual(@as(SourceId, 1), s.readElected(path, 61_500).?.source);
+}
+
+test "a number that no boat can have is no value" {
+    var s = try Store.init(t.allocator);
+    defer s.deinit();
+    try s.registerSource(1);
+    const speed = "navigation.speedOverGround";
+    const course = "navigation.courseOverGroundTrue";
+    const depth = "environment.depth.belowTransducer";
+    const Case = struct { []const u8, []const u8, bool };
+    for ([_]Case{
+        .{ speed, "0", true },          .{ speed, "26", true },
+        .{ speed, "-1", false },        .{ speed, "1000000000", false },
+        .{ course, "360", true },       .{ course, "-57.3", true },
+        .{ course, "57295779", false }, .{ depth, "0", true },
+        .{ depth, "10935", true },      .{ depth, "-3", false },
+        .{ depth, "99999", false },     .{ "environment.water.temperature", "-1", true },
+    }) |c| {
+        try s.set(c[0], c[1], 1_000, 1);
+        errdefer std.debug.print("{s} {s}\n", .{ c[0], c[1] });
+        try t.expectEqual(if (c[2]) Reading.State.live else .lost, s.reading(c[0], 1_000).state);
+    }
+    const Place = struct { []const u8, bool };
+    for ([_]Place{
+        .{ pos_a, true },
+        .{ "{\"lat\":0,\"lon\":0}", false },
+        // On the equator, and on the meridian of Greenwich
+        .{ "{\"lat\":0,\"lon\":9.5}", true },
+        .{ "{\"lat\":50.1,\"lon\":0}", true },
+        .{ "{\"lat\":200,\"lon\":9.5}", false },
+        .{ "{\"lat\":10,\"lon\":500}", false },
+    }) |c| {
+        try s.set("navigation.position", c[0], 1_000, 1);
+        try t.expectEqual(c[1], s.readElected("navigation.position", 1_000).?.value == .position);
+    }
+}
+
 test "with every source stale the most recent value reads as stale" {
     var s = try Store.init(t.allocator);
     defer s.deinit();
@@ -752,20 +847,6 @@ test "one staleness window rules every path and a family can be overridden" {
     try s.setFamilyStaleness("environment.wind.", 30_000);
     try t.expect(!s.readElected("environment.wind.directionTrue", 20_000).?.stale);
     try t.expect(s.readElected("environment.depth.belowTransducer", 20_000).?.stale);
-}
-
-test "a source that has no value now does not hide that of a later one" {
-    var s = try Store.init(t.allocator);
-    defer s.deinit();
-    try s.registerSource(1);
-    try s.registerSource(2);
-    try s.set("navigation.position", "null", 1_000, 1);
-    try t.expect(s.readElected("navigation.position", 1_000).?.value == .none);
-    try s.set("navigation.position", pos_b, 1_000, 2);
-    try t.expectEqual(@as(SourceId, 2), s.readElected("navigation.position", 1_000).?.source);
-    // An old one does not count.
-    try s.set("navigation.position", "null", 9_000, 1);
-    try t.expect(s.readElected("navigation.position", 9_000).?.value == .none);
 }
 
 test "the device stays behind a source that comes later" {
