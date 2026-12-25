@@ -860,8 +860,10 @@ const Core = struct {
 
     fn boatValue(h: *c.Handle, path: [*:0]const u8, v: ?*f64, age: ?*f64) callconv(.c) c_int {
         const nan = std.math.nan(f64);
-        const known = std.mem.eql(u8, std.mem.span(path), "speed");
-        v.?.* = if (known) of(h).speed else nan;
+        // A place is no number: the core gives its age alone.
+        const place = std.mem.eql(u8, std.mem.span(path), "place");
+        const known = place or std.mem.eql(u8, std.mem.span(path), "speed");
+        v.?.* = if (known and !place) of(h).speed else nan;
         age.?.* = if (known) 1.5 else nan;
         return if (known) of(h).fix else 0;
     }
@@ -1719,6 +1721,9 @@ test "a number of the boat comes after the first ask, and its age grows with no 
     news(&r);
     try r.until("set ::events", "LookoutBoat");
     try r.expect("dict get [lindex [lookout::boat value speed] 0] state", "lost");
+    _ = try r.it.eval("lookout::boat value place");
+    try r.until("dict get [lindex [lookout::boat value place] 0] state", "lost");
+    try r.expect("set d [lindex [lookout::boat value place] 0]; list [dict keys $d] [expr {[dict get $d age] >= 1.5}]", "{age state} 1");
     try r.expect("lookout::boat position", "state none");
     try r.expect("catch {lookout::boat value {}}; lrange $::errorCode 0 2", "LOOKOUT boat ARGS");
 }

@@ -128,7 +128,7 @@ proc core::screen {} {
     }
     does boat {verb args} {
         if {$verb eq "position"} { return $::core::fix }
-        lmap path $args { dict get $::core::values $path }
+        lmap path $args { dict getdef $::core::values $path {state none} }
     }
     does pick {verb args} { {*}[lindex $args end] ok [expr {$verb eq "symbol" ? $::core::symbol : $::core::objects}] }
     # The marks are {id ID name NAME lon LON lat LAT} in ::core::marks. A press at
