@@ -195,6 +195,7 @@ fn upsert(conn: *Connection, target: delta.TargetFields) void {
         .sog_mps = target.sog,
         .cog_deg = target.cog,
         .heading_deg = target.heading,
+        .no_sog = target.no_sog,
         .no_cog = target.no_cog,
         .no_heading = target.no_heading,
     };

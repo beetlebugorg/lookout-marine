@@ -209,7 +209,8 @@ pub const TargetFields = struct {
     sog_mps: ?f64 = null,
     cog: ?f64 = null,
     heading: ?f64 = null,
-    /// The report says that it has none: 360 for the course, 511 for the heading.
+    /// The report says that it has none: 1023 for the speed, 360 for the course, 511 for the heading.
+    no_sog: bool = false,
     no_cog: bool = false,
     no_heading: bool = false,
     /// Points into the scratch buffer `parser.decode` was given.
@@ -240,6 +241,7 @@ pub fn fromAis(msg: parser.AisMessage) ?TargetFields {
                 .sog_mps = if (p.sog_kn) |kn| kn * knot_mps else null,
                 .cog = p.cog_deg,
                 .heading = p.heading_deg,
+                .no_sog = p.sog_kn == null,
                 .no_cog = p.cog_deg == null,
                 .no_heading = p.heading_deg == null,
                 .under_test = p.under_test,
@@ -465,6 +467,7 @@ test "a position report of pure sentinels still refreshes its MMSI" {
     try testing.expect(t.sog_mps == null);
     try testing.expect(t.cog == null);
     try testing.expect(t.heading == null);
+    try testing.expect(t.no_sog and t.no_cog and t.no_heading);
 }
 
 test "a two-fragment type 5 becomes a name" {

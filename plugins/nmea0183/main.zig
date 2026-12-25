@@ -219,6 +219,7 @@ fn upsertTarget(conn: *Connection, v: parser.Vdm) void {
         .sog_mps = f.sog_mps,
         .cog_deg = f.cog,
         .heading_deg = f.heading,
+        .no_sog = f.no_sog,
         .no_cog = f.no_cog,
         .no_heading = f.no_heading,
         .aton = f.aton,

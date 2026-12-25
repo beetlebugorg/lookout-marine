@@ -159,6 +159,7 @@ pub const TargetFields = struct {
     cog: ?f64 = null,
     heading: ?f64 = null,
     /// The server sent null for it: the vessel has none now.
+    no_sog: bool = false,
     no_cog: bool = false,
     no_heading: bool = false,
     /// Points into the document text that was parsed.
@@ -174,7 +175,7 @@ pub const TargetFields = struct {
     pub fn empty(self: TargetFields) bool {
         return self.lat == null and self.lon == null and self.sog == null and
             self.cog == null and self.heading == null and self.name == null and
-            !self.no_cog and !self.no_heading;
+            !self.no_sog and !self.no_cog and !self.no_heading;
     }
 };
 
@@ -551,8 +552,9 @@ fn target(mmsi: u32, updates: []const std.json.Value, counts: *Counts) Outcome {
                     g.lon = value.position.lon;
                     g.at_ms = at_ms;
                 },
-                .sog => if (value == .number) {
-                    g.sog = value.number;
+                .sog => {
+                    g.sog = if (value == .number) value.number else null;
+                    g.no_sog = value == .none;
                 },
                 .cog_true => {
                     g.cog = if (value == .number) value.number else null;
@@ -884,12 +886,12 @@ test "an explicit null is a value the source no longer has" {
     try t.expect(v == .none);
 }
 
-test "a vessel with a course of null has none now" {
+test "a vessel with a course or a speed of null has none now" {
     var h = Harness.init();
     defer h.deinit();
-    const out = h.read("{\"context\":\"vessels.urn:mrn:imo:mmsi:899000404\",\"updates\":[{\"values\":[{\"path\":\"navigation.courseOverGroundTrue\",\"value\":null}]}]}");
+    const out = h.read("{\"context\":\"vessels.urn:mrn:imo:mmsi:899000404\",\"updates\":[{\"values\":[{\"path\":\"navigation.courseOverGroundTrue\",\"value\":null},{\"path\":\"navigation.speedOverGround\",\"value\":null}]}]}");
     try t.expect(out == .target);
-    try t.expect(out.target.no_cog and !out.target.no_heading);
+    try t.expect(out.target.no_sog and out.target.no_cog and !out.target.no_heading);
 }
 
 test "a path outside the vocabulary is ignored quietly and counted" {

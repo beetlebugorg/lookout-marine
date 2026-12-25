@@ -851,6 +851,27 @@ test "a ship that sailed away and then comes near with no course rings" {
     try waitFor(rig.log, alarmed);
 }
 
+test "a ship that stops to send its speed rings by the way it makes" {
+    var rig = try Rig.init(std.testing.allocator);
+    defer rig.deinit();
+    try rig.start();
+    // From Iris: a ship ahead goes away, faster than the boat behind it.
+    var ship: aisstore.Update = .{ .mmsi = target_mmsi, .lat = latAt(700), .lon = base_lon, .sog = 2 * closing_mps, .cog = 0, .heading = 0, .ts_ms = broker.wallMs() - 100_000 };
+    try publishOwnShip(rig.vessels, 0);
+    try rig.ais.upsert(ship, test_source);
+    try waitForColor(&rig, target_mmsi, .target);
+    // Then it sends no speed, and makes 10 m in each ten seconds.
+    ship.sog = null;
+    ship.no_sog = true;
+    for (1..11) |i| {
+        ship.lat = latAt(700 + 10 * @as(f64, @floatFromInt(i)));
+        ship.ts_ms += 10_000;
+        try rig.ais.upsert(ship, test_source);
+    }
+    try publishOwnShip(rig.vessels, 0);
+    try waitFor(rig.log, alarmed);
+}
+
 test "a ship with no course rings inside the limit, and is over when it is clear" {
     var rig = try Rig.init(std.testing.allocator);
     defer rig.deinit();

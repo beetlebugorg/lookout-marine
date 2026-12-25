@@ -79,6 +79,7 @@ pub const Target = struct {
     ts_ms: i64 = 0,
     /// It was heard after the last `evict`.
     just_came: bool = true,
+    track: Track = .{},
     /// The source that last updated it.
     source: SourceId = 0,
 
@@ -97,6 +98,33 @@ pub const Target = struct {
     }
 };
 
+/// The speed of a ship that sends none, from two of its places
+const Track = struct {
+    measures: bool = false,
+    from: ?struct { lat: f64, lon: f64, ts_ms: i64 } = null,
+
+    /// Long enough that the error of a GPS makes no speed, and short enough that a ship
+    /// that begins to move is seen.
+    const long_ms = 30_000;
+    /// AIS can send no more than 102.2 knots. Faster is a place that jumped.
+    const fastest_mps = 53.0;
+
+    /// The ship was at LAT, LON. The speed since the last place, when it is measured.
+    fn at(tr: *Track, lat: f64, lon: f64, ts_ms: i64) ?f64 {
+        const f = tr.from orelse {
+            tr.from = .{ .lat = lat, .lon = lon, .ts_ms = ts_ms };
+            return null;
+        };
+        const ms = ts_ms - f.ts_ms;
+        if (ms >= 0 and ms < long_ms) return null;
+        tr.from = .{ .lat = lat, .lon = lon, .ts_ms = ts_ms };
+        if (!tr.measures or ms < 0) return null;
+        const east = (@mod(lon - f.lon + 180, 360) - 180) * @cos(std.math.degreesToRadians(lat));
+        const mps = std.math.hypot(east, lat - f.lat) * 111_195.0 / (@as(f64, @floatFromInt(ms)) / 1000);
+        return if (mps <= fastest_mps) mps else null;
+    }
+};
+
 /// One `ais_upsert` entry. Null fields are absent, not zero: they leave the
 /// stored value alone.
 pub const Update = struct {
@@ -106,10 +134,11 @@ pub const Update = struct {
     sog: ?f64 = null,
     cog: ?f64 = null,
     heading: ?f64 = null,
-    /// The report says that the vessel sends no course or no heading now. That is
-    /// not a report that leaves it out: an old course would steer the closest approach.
-    /// The speed has no such field, on purpose: with no speed the ship would count as one
-    /// that stands, and the old speed is nearer to the truth.
+    /// The report says that the vessel sends no speed, no course, or no heading now. That
+    /// is not a report that leaves it out: an old one would steer the closest approach.
+    /// Without a speed the ship would count as one that stands, so the store measures it
+    /// from the places that the ship sends (`Track`).
+    no_sog: bool = false,
     no_cog: bool = false,
     no_heading: bool = false,
     name: ?[]const u8 = null,
@@ -191,6 +220,7 @@ pub const AisStore = struct {
             if (u.lat) |v| tgt.lat = v;
             if (u.lon) |v| tgt.lon = v;
             if (u.sog) |v| tgt.sog = v;
+            if (u.sog != null) tgt.track.measures = false else if (u.no_sog) tgt.track.measures = true;
             // Angles are canonical in [0,360) so consumers never rotate a symbol
             // by a negative or a wrapped bearing.
             if (u.cog) |v| tgt.cog = wrap360(v) else if (u.no_cog) tgt.cog = null;
@@ -198,6 +228,9 @@ pub const AisStore = struct {
             if (u.off_position) |v| tgt.off_position = v;
             if (u.under_test) |v| tgt.under_test = v;
             // A name says nothing about the place, so it makes no old place fresh.
+            if (u.lat != null and !tgt.aton) if (tgt.track.at(u.lat.?, u.lon.?, u.ts_ms)) |v| {
+                tgt.sog = v;
+            };
             if (u.lat != null or !tgt.hasPosition()) {
                 tgt.ts_ms = u.ts_ms;
                 tgt.just_came = true;
@@ -273,7 +306,10 @@ pub const AisStore = struct {
         self.mu.lock();
         defer self.mu.unlock();
         var it = self.targets.valueIterator();
-        while (it.next()) |tgt| tgt.ts_ms = setclock.moved(tgt.ts_ms, by_ms, now_ms, tgt.just_came);
+        while (it.next()) |tgt| {
+            tgt.ts_ms = setclock.moved(tgt.ts_ms, by_ms, now_ms, tgt.just_came);
+            tgt.track.from = null;
+        }
     }
 
     /// Drop every target the source owns — the target set half of "disable
@@ -422,6 +458,31 @@ test "a ship that says that it has no course loses the old one" {
     a = s.get(899000404).?;
     try t.expectEqual(30, a.cog.?);
     try t.expectEqual(270, a.heading.?);
+}
+
+test "a ship that says that it has no speed gets the one of its places" {
+    // From Iris: 10 knots in the first report, and then none, with 10 m in each 10 seconds.
+    var s = AisStore.init(t.allocator);
+    defer s.deinit();
+    var lon: f64 = 179.9999;
+    var ms: i64 = 1_000;
+    const step = 10.0 / (111_195.0 * @cos(std.math.degreesToRadians(39.0)));
+    try s.upsert(.{ .mmsi = 899000404, .lat = 39, .lon = lon, .sog = 5.144, .cog = 90, .ts_ms = ms }, 1);
+    for (0..9) |i| {
+        lon += step;
+        if (lon > 180) lon -= 360;
+        ms += 10_000;
+        try s.upsert(.{ .mmsi = 899000404, .lat = 39, .lon = lon, .no_sog = true, .cog = 90, .ts_ms = ms }, 1);
+        // The old speed is all there is until the first measure.
+        try t.expectApproxEqAbs(@as(f64, if (i < 2) 5.144 else 1.0), s.get(899000404).?.sog.?, 0.01);
+    }
+    // One place that jumps is no speed.
+    try s.upsert(.{ .mmsi = 899000404, .lat = 40, .lon = lon, .no_sog = true, .ts_ms = ms + 40_000 }, 1);
+    try t.expectApproxEqAbs(1.0, s.get(899000404).?.sog.?, 0.01);
+    // The word of the ship counts first, and a report that leaves the speed out changes nothing.
+    try s.upsert(.{ .mmsi = 899000404, .lat = 39, .lon = lon, .sog = 3, .ts_ms = ms + 80_000 }, 1);
+    try s.upsert(.{ .mmsi = 899000404, .lat = 39, .lon = lon, .ts_ms = ms + 120_000 }, 1);
+    try t.expectEqual(3, s.get(899000404).?.sog.?);
 }
 
 test "an older place does not move a ship, and a clock set back does not freeze it" {

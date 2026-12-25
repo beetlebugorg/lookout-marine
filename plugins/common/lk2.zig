@@ -512,8 +512,9 @@ pub const Target = struct {
     sog_mps: ?f64 = null,
     cog_deg: ?f64 = null,
     heading_deg: ?f64 = null,
-    /// For `Upsert`: it says that it has no course or no heading now, so the host
+    /// For `Upsert`: it says that it has no speed, course, or heading now, so the host
     /// forgets the last one. A null alone leaves the last one as it is.
+    no_sog: bool = false,
     no_cog: bool = false,
     no_heading: bool = false,
     /// True for an aid to navigation, which has its own aging and no CPA.
@@ -1594,6 +1595,7 @@ pub const Upsert = struct {
             .sog = t.sog_mps,
             .cog = t.cog_deg,
             .heading = t.heading_deg,
+            .no_sog = t.no_sog,
             .no_cog = t.no_cog,
             .no_heading = t.no_heading,
             .name = if (t.name_str.len > 0) t.name() else null,

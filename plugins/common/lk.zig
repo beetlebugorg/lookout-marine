@@ -974,8 +974,9 @@ pub const Target = struct {
     sog: ?f64 = null,
     cog: ?f64 = null,
     heading: ?f64 = null,
-    /// With `ais_upsert`: the vessel says that it has no course or no heading now. The
-    /// host then forgets the last one. Without this, a field that is null stays as it is.
+    /// With `ais_upsert`: the vessel says that it has no speed, no course, or no heading now.
+    /// The host then forgets the last one, and measures the speed from the places. Without this, a field that is null stays as it is.
+    no_sog: bool = false,
     no_cog: bool = false,
     no_heading: bool = false,
     name: ?[]const u8 = null,
@@ -1291,7 +1292,7 @@ pub const AisUpsert = struct {
         if (t.sog) |v| {
             self.b.raw(",\"sog\":");
             self.b.num(v);
-        }
+        } else if (t.no_sog) self.b.raw(",\"sog\":null");
         if (t.cog) |v| {
             self.b.raw(",\"cog\":");
             self.b.num(v);
