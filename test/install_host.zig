@@ -685,6 +685,50 @@ test "a reinstall's sheet carries the grant delta, and installing resets consent
 // the bundled set: who may claim a core id, and who wins one
 // ---------------------------------------------------------------------------
 
+// The mariner changed the plugin and not its settings, so the new copy starts
+// with the ones the old copy had.
+test "a new version starts with the settings of the one before" {
+    const alloc = std.testing.allocator;
+    var saved = host.SavedConfigs{ .alloc = alloc };
+    defer saved.deinit();
+    var tmp = std.testing.tmpDir(.{ .iterate = true });
+    defer tmp.cleanup();
+    const root = try tmpPath(alloc, &tmp, "plugins");
+    defer alloc.free(root);
+    var rig = try Rig.init(alloc, root);
+    defer rig.deinit();
+    const h = rig.h;
+    h.opts.saved = &saved;
+
+    const with = struct {
+        fn manifest(comptime version: []const u8) []const u8 {
+            return "{\"id\":\"org.example.downwind\",\"name\":\"Downwind line\",\"api\":1,\"version\":\"" ++ version ++
+                "\",\"capabilities\":[\"vessel.read\",\"overlay.draw\"],\"settings\":[" ++
+                "{\"key\":\"length\",\"label\":\"Length\",\"kind\":\"number\",\"min\":1,\"max\":9,\"default\":2}]}";
+        }
+    };
+    const v1 = try writePackage(alloc, &tmp, "v1.lkplug", &.{
+        .{ .name = "manifest.json", .data = with.manifest("1.0") },
+        .{ .name = downwind_id ++ ".wasm", .data = windline_wasm },
+    });
+    defer alloc.free(v1);
+    const v2 = try writePackage(alloc, &tmp, "v2.lkplug", &.{
+        .{ .name = "manifest.json", .data = with.manifest("2.0") },
+        .{ .name = downwind_id ++ ".wasm", .data = windline_wasm },
+    });
+    defer alloc.free(v2);
+
+    try h.installPackage(v1);
+    try h.configSet(downwind_id, "{\"length\":7}");
+    try h.installPackage(v2);
+
+    var json: std.ArrayList(u8) = .empty;
+    defer json.deinit(alloc);
+    try h.configJson(downwind_id, &json);
+    try std.testing.expectEqualStrings("{\"length\":7}", json.items);
+    try must(saved.map.count() == 0, "used one time");
+}
+
 test "a package may not claim the id of a bundled plugin" {
     const alloc = std.testing.allocator;
     var tmp = std.testing.tmpDir(.{ .iterate = true });

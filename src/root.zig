@@ -254,7 +254,7 @@ const PluginSystem = if (plugins_on) struct {
     /// by the caller until the next such call, like every other query here.
     json: std.ArrayList(u8) = .empty,
 
-    fn create(alloc: std.mem.Allocator, overlay: *ov.Store, wake: *Wake, install_root: []const u8) !*@This() {
+    fn create(alloc: std.mem.Allocator, overlay: *ov.Store, wake: *Wake, install_root: []const u8, saved: *phost.SavedConfigs) !*@This() {
         const self = try alloc.create(@This());
         errdefer alloc.destroy(self);
         self.* = .{
@@ -274,6 +274,7 @@ const PluginSystem = if (plugins_on) struct {
         var opts = optionsFromEnv();
         // Borrowed for the host's life; the Lookout's copy outlives it.
         opts.install_root = install_root;
+        opts.saved = saved;
         opts.grants_in_root = true;
         self.host = phost.Host.init(alloc, &self.br, opts);
         return self;
@@ -950,6 +951,9 @@ pub const Lookout = struct {
     /// the shell before the plugin layer comes up; null takes the platform
     /// default in plugin/host/install.zig.
     plugin_install_root: ?[]u8 = null,
+    /// The plugin settings the shell saved, until their plugins load. Here and
+    /// not in the plugin layer, because the shell gives them before there is one.
+    plugin_saved: if (plugins_on) ?phost.SavedConfigs else void = if (plugins_on) null else {},
 
     /// The retained chart overlay: what plugins post and what the core draws
     /// over the chart. The handle owns it, because the marks below go into it
@@ -1617,7 +1621,7 @@ pub const Lookout = struct {
     pub fn loadPlugins(self: *Lookout, dir: []const u8) !void {
         if (plugins_on) {
             const ps = self.plugins orelse blk: {
-                const created = try PluginSystem.create(self.alloc, &self.overlay, &self.wake, self.plugin_install_root orelse "");
+                const created = try PluginSystem.create(self.alloc, &self.overlay, &self.wake, self.plugin_install_root orelse "", self.savedConfigs());
                 self.plugins = created;
                 break :blk created;
             };
@@ -1809,6 +1813,20 @@ pub const Lookout = struct {
         if (!plugins_on) return error.PluginsUnavailable;
         const ps = self.plugins orelse return error.PluginsUnavailable;
         try ps.host.configSet(id, json);
+    }
+
+    /// The settings of one plugin from the last run. Before the plugin loads
+    /// they wait, and it starts with them. A plugin that runs already, such as
+    /// one of LOOKOUT_PLUGINS, gets them as a change.
+    pub fn setSavedPluginConfig(self: *Lookout, id: []const u8, json: []const u8) !void {
+        if (!plugins_on) return error.PluginsUnavailable;
+        if (self.plugins) |ps| if (ps.host.find(id) != null) return ps.host.configSet(id, json);
+        try self.savedConfigs().put(id, json);
+    }
+
+    fn savedConfigs(self: *Lookout) *phost.SavedConfigs {
+        if (self.plugin_saved == null) self.plugin_saved = .{ .alloc = self.alloc };
+        return &self.plugin_saved.?;
     }
 
     /// Offer a file the mariner opened to the plugins. True when one claimed
@@ -2354,6 +2372,7 @@ pub const Lookout = struct {
         }
         // AFTER the host: it borrows this slice for its life.
         if (self.plugin_install_root) |r| self.alloc.free(r);
+        if (plugins_on) if (self.plugin_saved) |*s| s.deinit();
         // Now that nothing else can post into them.
         self.overlay.deinit();
         self.markers.deinit();
