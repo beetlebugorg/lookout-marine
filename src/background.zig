@@ -6,12 +6,11 @@
 //! On Linux the low rank is not enough: on a Raspberry Pi 5 the chart under a
 //! finger lost a third to a half of its speed to four busy cores. So half of
 //! the workers wait while a hand moves the chart, and `quiet_ms` longer. A
-//! worker waits between two charts, in `giveWay`.
+//! worker waits between two charts (`Job.rest` in `src/bakejob.zig`).
 
 const std = @import("std");
 const builtin = @import("builtin");
 const clock = @import("clock.zig");
-const sleepMs = @import("lock.zig").sleepMs;
 
 const waits = builtin.os.tag == .linux;
 /// How long the workers wait after the last move.
@@ -29,13 +28,10 @@ fn rests(now: i64, last: i64, resting: u32, workers: u32) bool {
     return last != 0 and now - last < quiet_ms and resting < workers / 2;
 }
 
-/// Keeps the calling worker here while a hand moves the chart, when fewer than
-/// half of `workers` wait. `resting` counts them. A `stop` ends the wait.
-pub fn giveWay(resting: *std.atomic.Value(u32), workers: u32, stop: *const std.atomic.Value(bool)) void {
-    if (comptime !waits) return;
-    const before = resting.fetchAdd(1, .acq_rel);
-    defer _ = resting.fetchSub(1, .acq_rel);
-    while (rests(clock.ticksMs(), moved.load(.monotonic), before, workers) and !stop.load(.acquire)) sleepMs(50);
+/// True while a worker waits for a hand on the chart, when `resting` of
+/// `workers` wait already.
+pub fn wantsRest(resting: u32, workers: u32) bool {
+    return waits and rests(clock.ticksMs(), moved.load(.monotonic), resting, workers);
 }
 
 test "half of the workers wait while a hand moves the chart, and some seconds longer" {
