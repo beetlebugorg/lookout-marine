@@ -88,6 +88,21 @@ test noaa.download-1 {the page and the chart show the work, and Stop ends it} -b
     lappend out [page::at] [llength [core::calls {noaa stop}]] [core::calls {library stop}]
 } -result {1 1 {Getting charts, 42 %} {Preparing charts, 30 of 118} Charts 2 {}}
 
+test noaa.left-1 {the work says how long it takes, once the core can tell} -body {
+    waters phone
+    noaa::Pick d5 1
+    set out {}
+    foreach {left loading preparing} {-1 1 0 170 1 0 -1 0 1 45 0 1} {
+        set ::core::noaa [list work running loading $loading done 12 total 118 bytes 41000000 size 96000000 preparing $preparing prepared 30 toprepare 118 left $left]
+        core::tell Noaa
+        lappend out {*}[lsearch -all -inline -regexp [lmap x [drive::Widgets .page] {
+            if {[winfo class $x] ne "Label" || ![winfo viewable $x]} continue
+            $x cget -text
+        }] {^(Download:|Getting ready:)}]
+    }
+    join $out |
+} -result {Download: 12 of 118, 41 MB of 96 MB|Download: 12 of 118, 41 MB of 96 MB, about 3 minutes left|Getting ready: 30 of 118. The wide charts come first.|Getting ready: 30 of 118, less than a minute left. The wide charts come first.}
+
 test noaa.download-2 {the new charts open at the end} -body {
     screen_on phone charts /d/a.pmtiles noaa {work running}
     core::tell Noaa

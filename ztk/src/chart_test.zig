@@ -2603,7 +2603,7 @@ test "the charts of NOAA: the script brings the files, and the service orders th
     {
         defer r.deinit();
         _ = try r.it.eval("lookout::noaa loader {lappend loads}");
-        try r.until("llength [lookout::noaa state]", "46");
+        try r.until("llength [lookout::noaa state]", "48");
         // The page is there first, and then the service goes on.
         for (0..400) |_| {
             if (@atomicLoad(u32, &x.resumed, .acquire) != 0) break;
@@ -2641,6 +2641,25 @@ test "the charts of NOAA: the script brings the files, and the service orders th
         try r.expect("catch {lookout::noaa check weekly} m o; list $m [dict get $o -errorcode]", "{bad time \"weekly\": must be never, start, or daily} {LOOKOUT noaa ARGS}");
     }
     try testing.expectEqual(1, x.closed);
+}
+
+test "the charts of NOAA: how long the work still takes" {
+    var p: @import("areas/noaa.zig").Noaa.Pace = .{};
+    var s: c.NoaaState = .{ .phase = .loading, .bytes_done = 1000, .bytes_total = 10_000 };
+    // A download that goes on: the first 1000 bytes came in an earlier start.
+    try testing.expectEqual(-1, p.left(&s, 100_000));
+    s.bytes_done = 1500;
+    try testing.expectEqual(-1, p.left(&s, 102_000));
+    s.bytes_done = 2000;
+    try testing.expectEqual(40, p.left(&s, 105_000));
+    // The core knows it for the charts.
+    s = .{ .phase = .ready, .preparing = 1, .prepare_left_s = 12 };
+    try testing.expectEqual(12, p.left(&s, 114_000));
+    // The next download does not take the pace of the last one.
+    s = .{ .phase = .loading, .bytes_done = 0, .bytes_total = 100 };
+    try testing.expectEqual(-1, p.left(&s, 200_000));
+    s.bytes_done = 50;
+    try testing.expectEqual(4, p.left(&s, 204_000));
 }
 
 /// The charts by link of the stand-in.

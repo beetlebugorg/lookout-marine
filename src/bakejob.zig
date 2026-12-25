@@ -63,6 +63,11 @@ pub const Job = struct {
     /// Null for a shell's bake, which polls on a timer of its own.
     wake: ?WakeFn = null,
     wake_user: ?*anyopaque = null,
+    /// The bytes of source before each item, with the sum at the end. Empty
+    /// until `weighed`, and for good when there is no memory for it.
+    before: []u64 = &.{},
+    weighed: std.atomic.Value(bool) = .init(false),
+    began_ms: i64 = 0,
     /// When the count last woke the owner, in monotonic milliseconds.
     woke_ms: std.atomic.Value(i64) = .init(0),
 
@@ -139,6 +144,7 @@ pub const Job = struct {
             .running = @intFromBool(self.running.load(.acquire)),
             .chart = @splat(0),
             .why = self.why,
+            .left_s = self.left(),
         };
         const last = self.last_out.load(.acquire);
         if (last > 0 and last <= self.outs.len) {
@@ -149,12 +155,57 @@ pub const Job = struct {
         return p;
     }
 
+    /// The seconds that are left, or -1. The first items say little.
+    fn left(self: *const Job) i32 {
+        if (!self.weighed.load(.acquire) or !self.isRunning()) return -1;
+        const n = @min(self.done.load(.acquire), self.total);
+        if (n < 3) return -1;
+        const s = rules.secondsLeft(clock.ticksMs() - self.began_ms, self.before[n], self.before[self.total]) orelse return -1;
+        return @intCast(s);
+    }
+
+    /// Weigh the items for `left`. An item with no size counts for nothing.
+    fn weigh(self: *Job) void {
+        const sums = self.gpa.alloc(u64, self.ins.len + 1) catch return;
+        var arena: std.heap.ArenaAllocator = .init(self.gpa);
+        defer arena.deinit();
+        const sizes: std.StringHashMapUnmanaged(u64) = if (self.archive) zipSizes(arena.allocator(), self.source) else .empty;
+        var io_threaded: std.Io.Threaded = .init_single_threaded;
+        const io = io_threaded.io();
+        var sum: u64 = 0;
+        for (self.ins, 0..) |name, i| {
+            sums[i] = sum;
+            const size = if (self.archive)
+                sizes.get(name) orelse 0
+            else if (std.Io.Dir.cwd().statFile(io, name, .{})) |st| st.size else |_| 0;
+            // A lift copies the bytes, and makes nothing of them.
+            sum += if (i >= self.cells + self.sheets) size / 16 else size;
+        }
+        sums[self.ins.len] = sum;
+        self.before = sums;
+        self.began_ms = clock.ticksMs();
+        self.weighed.store(true, .release);
+    }
+
+    fn zipSizes(a: std.mem.Allocator, source: [:0]const u8) std.StringHashMapUnmanaged(u64) {
+        var map: std.StringHashMapUnmanaged(u64) = .empty;
+        var out: [*c]u8 = null;
+        var len: usize = 0;
+        if (cc.tile57_zip_list(source.ptr, &out, &len, null) != cc.TILE57_OK or out == null) return map;
+        defer cc.tile57_free(out);
+        const Entry = struct { name: []const u8, size: u64 };
+        const list = std.json.parseFromSliceLeaky([]Entry, a, out[0..len], .{ .ignore_unknown_fields = true, .allocate = .alloc_always }) catch return map;
+        for (list) |e| map.put(a, e.name, e.size) catch return map;
+        return map;
+    }
+
     /// Join the worker and free the job. Cancel first, or this blocks for about
     /// one chart's bake time.
     pub fn free(self: *Job) void {
         if (self.thread) |th| th.join();
         const gpa = self.gpa;
         freeAll(gpa, self.source, self.ins, self.outs);
+        if (self.before.len > 0) gpa.free(self.before);
         gpa.destroy(self);
     }
 
@@ -175,6 +226,7 @@ pub const Job = struct {
 
         // The job's end wakes the owner, after `running` clears.
         defer if (self.wake) |w| w(self.wake_user);
+        self.weigh();
         const ins_c = self.gpa.alloc([*c]const u8, self.ins.len) catch {
             self.running.store(false, .release);
             return;
@@ -296,6 +348,7 @@ fn bakePoll(p: *anyopaque) noaajob.BakeState {
         .baked = x.baked,
         .ok = x.ok != 0,
         .running = x.running != 0,
+        .left_s = x.left_s,
     };
     const why = std.mem.sliceTo(&x.why, 0);
     const n = @min(why.len, st.why.len - 1);
@@ -343,6 +396,9 @@ pub const Progress = extern struct {
     /// Why a phase stopped, as tile57 said it. Empty while `ok` is 1, and
     /// empty for a failure tile57 gave no detail for.
     why: [cc.TILE57_ERROR_MSG_MAX]u8,
+    /// About how many seconds are left, by the size of the files, or -1 when
+    /// nobody can tell: before the third chart, and once the worker stopped.
+    left_s: i32,
 };
 
 // ---- tests ---------------------------------------------------------------------

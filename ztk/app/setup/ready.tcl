@@ -29,8 +29,12 @@ proc preparing::Page {} {
         Phase "Looking at the files" [expr {$reads ? 1 : 2}] ""
         set made [list [dict get $p done] [dict get $p total]]
         set bands [dict getdef $p bands {}]
-        set text [expr {[dict exists $p left] ? [string toupper [ready::Left [dict get $p left]] 0 0] : ""}]
+        set text ""
         set at [expr {$reads ? 0 : 1 + !$works}]
+    }
+    if {[dict exists $p left]} {
+        set left [ready::Left [dict get $p left]]
+        set text [expr {$text eq "" ? [string toupper $left 0 0] : "$text, $left"}]
     }
     lassign $made done total
     Phase "Making the charts" $at [expr {$at && $total ? "$done of $total" : ""}]

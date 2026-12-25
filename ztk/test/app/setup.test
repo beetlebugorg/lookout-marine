@@ -170,6 +170,19 @@ test setup.importing-1 {the last page has the download, the charts, and the coun
     lappend out [word_of "Making the charts"] [can Stop] [drive::sees "All charts are ready."]
 } -result {{12 of 118} Waits 1 {4 of 118} {4 of 8} {0 of 110} {40 of 118} {8 of 8} {32 of 110} {118 of 118} {} 1}
 
+test setup.importing-left {the last page says how long the work takes, once the core can tell} -body {
+    begin
+    drive::click "Get free charts from NOAA"
+    setup::next
+    order work running loading 1 done 12 total 118 bytes 9800000 size 96000000 left 170
+    page::go Preparing
+    set out [drive::sees "10 MB of 96 MB, about 3 minutes left"]
+    order work running preparing 1 done 118 total 118 prepared 4 toprepare 118 left -1
+    lappend out [drive::sees "This can take some minutes."]
+    order work running preparing 1 done 118 total 118 prepared 40 toprepare 118 left 400
+    lappend out [drive::sees "About 7 minutes left"]
+} -result {1 1 1}
+
 test setup.importing-2 {"Stop" opens the chart with what is ready} -body {
     set ::chosen /c/charts.zip
     begin

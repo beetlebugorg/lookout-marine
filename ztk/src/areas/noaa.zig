@@ -49,6 +49,7 @@ pub const Noaa = struct {
     /// When the core gets the next chance to look for new editions. An app on a
     /// panel runs for weeks, and a boat finds its network again after days.
     due_at: i64 = std.math.maxInt(i64),
+    pace: Pace = .{},
     const hour = 60 * 60 * 1000;
 
     pub fn open(x: *Noaa, ch: *Chart) void {
@@ -74,6 +75,29 @@ pub const Noaa = struct {
         }
         if (changed) x.publish(ch);
     }
+
+    /// How fast this download goes. One that goes on after a start has bytes
+    /// that this run did not load.
+    pub const Pace = struct {
+        loads: bool = false,
+        began: i64 = 0,
+        from: u64 = 0,
+
+        /// The seconds that are left of the work of S at NOW, or -1 as long as
+        /// nobody can tell. The core knows it for the charts.
+        pub fn left(p: *Pace, s: *const core.NoaaState, now_ms: i64) i64 {
+            if (s.phase != .loading) {
+                p.loads = false;
+                return s.prepare_left_s;
+            }
+            if (!p.loads or s.bytes_done < p.from) p.* = .{ .loads = true, .began = now_ms, .from = s.bytes_done };
+            const own = s.bytes_done - p.from;
+            const ms = now_ms - p.began;
+            if (ms < 3000 or own == 0 or s.bytes_done >= s.bytes_total) return -1;
+            const per = @as(f64, @floatFromInt(ms)) / 1000 / @as(f64, @floatFromInt(own));
+            return @trunc(@min(per * @as(f64, @floatFromInt(s.bytes_total - s.bytes_done)), 1e9));
+        }
+    };
 
     fn publish(x: *Noaa, ch: *Chart) void {
         if (x.n.load(.acquire) == null) return;
@@ -121,6 +145,7 @@ pub const Noaa = struct {
             .{ "preparing", .{ .int = s.preparing } },
             .{ "prepared", .{ .int = s.prepared } },
             .{ "toprepare", .{ .int = s.to_prepare } },
+            .{ "left", .{ .int = x.pace.left(&s, ch.clock()) } },
             .{ "bands", try ch.library.bandData(a, &s.band_done, &s.band_total) },
             .{ "reason", .{ .text = try a.dupe(u8, std.mem.sliceTo(&s.err, 0)) } },
             .{ "run", .{ .int = s.run } },

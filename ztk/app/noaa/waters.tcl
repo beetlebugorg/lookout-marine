@@ -331,10 +331,13 @@ proc noaa::Far {s} {
     dict with s {}
     if {$loading || !$preparing} {
         if {!$size} { return [list 0 1 "Asking NOAA for the charts…"] }
-        return [list $bytes $size "Download: $done of $total, [charts::Size $bytes] of [charts::Size $size]"]
+        return [list $bytes $size "Download: $done of $total, [charts::Size $bytes] of [charts::Size $size][Left $left]"]
     }
-    list $prepared $toprepare "Getting ready: $prepared of $toprepare. The wide charts come first."
+    list $prepared $toprepare "Getting ready: $prepared of $toprepare[Left $left]. The wide charts come first."
 }
+
+# The core knows it after a few seconds.
+proc noaa::Left {seconds} { expr {$seconds < 0 ? "" : ", [ready::Left $seconds]"} }
 
 proc noaa::Progress {} {
     set s [::lookout::noaa state]
@@ -345,6 +348,8 @@ proc noaa::Progress {} {
     dict set p done $done
     dict set p total $total
     dict set p text $text
+    if {[dict get $s left] >= 0} { dict set p left [dict get $s left] }
+    return $p
 }
 
 # ---- The map: the coast in the colors of the chart, and a box for each water
