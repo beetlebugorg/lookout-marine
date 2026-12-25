@@ -52,8 +52,12 @@ const trap_timer_id: u64 = 515151;
 /// makes `lk_start` trap, so a test can turn it on while the plugin runs and
 /// watch every restart fail.
 fn fixtureManifest(comptime id: []const u8, comptime trap_at_start: []const u8) []const u8 {
+    return manifestWith(id, trap_at_start, "\"overlay.draw\",\"alerts.raise\"");
+}
+
+fn manifestWith(comptime id: []const u8, comptime trap_at_start: []const u8, comptime caps: []const u8) []const u8 {
     return "{\"id\":\"" ++ id ++ "\",\"name\":\"Trap fixture\",\"api\":1," ++
-        "\"capabilities\":[\"overlay.draw\",\"alerts.raise\"]," ++
+        "\"capabilities\":[" ++ caps ++ "]," ++
         "\"settings\":{\"groups\":[" ++
         "{\"label\":\"Fixture\",\"tab\":\"advanced\",\"fields\":[" ++
         "{\"key\":\"mark\",\"label\":\"Mark\",\"kind\":\"number\",\"min\":0,\"max\":1000,\"default\":0}," ++
@@ -578,6 +582,36 @@ test "a plugin that fails its first start has its restarts, and then raises the 
     try std.testing.expectEqual(@as(usize, 1), std.mem.count(u8, up.items, "\"severity\""));
     // The first start and three more.
     try std.testing.expectEqual(@as(usize, 4), rig.sink.count("trapping on purpose inside lk_start"));
+    rig.h.stop();
+}
+
+// The plugins for the instruments raise no alarm of their own. When one of them is
+// gone, the ships and the position go from the chart, and that must not be silent.
+test "a plugin that brings the ships has an alarm when it stops, and one that only draws has none" {
+    const alloc = std.testing.allocator;
+    var rig = try Rig.init(alloc, .{ .restart_backoff_ms = &.{ 30, 60, 90 } });
+    defer rig.deinit();
+    try rig.stage(true);
+    const Kind = struct { id: []const u8, manifest: []const u8 };
+    for ([_]Kind{
+        .{ .id = broken_id, .manifest = manifestWith(broken_id, "true", "\"vessel.publish\",\"ais.publish\"") },
+        .{ .id = trap_id, .manifest = manifestWith(trap_id, "true", "\"overlay.draw\"") },
+    }) |k| {
+        var name: [64]u8 = undefined;
+        try rig.tmp.dir.writeFile(io, .{ .sub_path = try std.fmt.bufPrint(&name, "{s}.manifest.json", .{k.id}), .data = k.manifest });
+    }
+    try rig.h.loadDir(rig.dir_path);
+    try rig.h.start();
+    try waitCount(rig.sink, "stopped after 3 failed restarts", 2);
+    var tries: usize = 0;
+    while (!rig.br.alertsUp() and tries < 200) : (tries += 1) broker.sleepMs(10);
+
+    var up: std.ArrayList(u8) = .empty;
+    defer up.deinit(alloc);
+    try rig.br.alertsJson(&up);
+    try std.testing.expectEqual(@as(usize, 1), std.mem.count(u8, up.items, "\"severity\""));
+    try std.testing.expect(std.mem.indexOf(u8, up.items, "\"plugin\":\"" ++ broken_id ++ "\",\"severity\":\"alarm\",\"title\":\"Trap fixture has stopped\"") != null);
+    try std.testing.expect(std.mem.indexOf(u8, up.items, "What it reads from your boat is missing now") != null);
     rig.h.stop();
 }
 
