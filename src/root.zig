@@ -882,6 +882,8 @@ pub const Lookout = struct {
     pick_mu: Lock = .{},
     /// The settings that the chart on the screen was made with, for a pick. A
     /// pick runs with no api_mu, so they have a lock of their own.
+    /// `viewing_groups_off` is borrowed memory, and no app sets it today. When
+    /// one does, this copy must own the list.
     drawn: ?Mariner = null,
     drawn_mu: Lock = .{},
     // viewMaxZoom cache (see there).
@@ -1016,6 +1018,8 @@ pub const Lookout = struct {
     style_lat: f64 = 0,
     /// The viewing date of the style in the renderer. See `viewingDate`.
     style_date: [9]u8 = @splat(0),
+    /// True when the style in the renderer is for a view with north up.
+    style_north_up: bool = false,
     /// The day of now on board. A test gives its own.
     today: *const fn () ?clock.Day = clock.localDay,
     /// ensureStyle's own microseconds, handed up from prepareFrame.
@@ -3460,6 +3464,8 @@ pub const Lookout = struct {
         // below, so changing it never rebuilds the style.
         m.date_view = self.viewingDate();
         self.style_date = m.date_view;
+        m.north_up = self.northUp();
+        self.style_north_up = m.north_up;
         m.device_scale = 1.0; // the camera is in LOGICAL px; density lives in the projection
         // The raster underlay's sets ride the style, and their providers are
         // re-bound after every parse (Host.raster_bindings).
@@ -3603,7 +3609,7 @@ pub const Lookout = struct {
         // panning into a coarser area lowers the per-view max and eases the zoom in.
         self.updateZoomLimits();
         self.ensureAtlases();
-        if (self.styleLatMoved()) self.style_dirty = true;
+        if (self.styleLatMoved() or self.turnChanged()) self.style_dirty = true;
         const ts = if (self.frame_prof != null) clock.ticksUs() else 0;
         self.ensureStyle();
         self.prof_style_us = if (self.frame_prof != null) clock.ticksUs() - ts else 0;
@@ -3640,6 +3646,18 @@ pub const Lookout = struct {
         const now = self.today() orelse return date;
         @memcpy(date[0..now.len], &now);
         return date;
+    }
+
+    /// The sign of an area stays upright, so in a turned view it needs more
+    /// room and shows later. The style must know which of the two it is.
+    fn northUp(self: *Lookout) bool {
+        return @abs(@sin(self.cam.rotation / 2)) < 1e-6;
+    }
+
+    /// True when the view began to turn, or has north up again. One style for
+    /// each way, and none for each step of a turn.
+    fn turnChanged(self: *Lookout) bool {
+        return self.alt_style == null and self.northUp() != self.style_north_up;
     }
 
     /// True when the style in the renderer is for another day. A publisher's
@@ -4913,6 +4931,44 @@ test "a turn to north goes to its end when a script moves the chart on the way" 
         // With follow on the boat said how the chart lies, so the turn ends.
         try t.expectApproxEqAbs(@as(f64, if (following) 40 else 0), l.view().rotation_deg, 1);
     }
+}
+
+test "the style and a pick know the settings, and when the view has turned" {
+    const t = std.testing;
+    var tmp = t.tmpDir(.{});
+    defer tmp.cleanup();
+    const home = try std.fmt.allocPrint(t.allocator, ".zig-cache/tmp/{s}", .{tmp.sub_path});
+    defer t.allocator.free(home);
+    marks.test_support_dir = home;
+    defer marks.test_support_dir = null;
+    cachedir.setRoot(home);
+    const l = Lookout.openCharts(std.heap.c_allocator, &.{}, .{ .width = 64, .height = 64 }) catch |e| switch (e) {
+        error.SurfaceFailed => return error.SkipZigTest,
+        else => return e,
+    };
+    defer l.close();
+
+    for ([_]f64{ 0, 40, 41, 360, 0 }, [_]bool{ true, false, false, true, true }) |deg, north| {
+        l.setView(.{ .lon = -76.4767, .lat = 38.9763, .zoom = 14, .rotation_deg = deg });
+        if (l.turnChanged()) l.style_dirty = true;
+        l.ensureStyle();
+        try t.expect(!l.turnChanged());
+        try t.expectEqual(north, l.getDrawn().?.north_up);
+    }
+    // A degree more in a turned view needs no new style.
+    l.setView(.{ .lon = -76.4767, .lat = 38.9763, .zoom = 14, .rotation_deg = 40 });
+    l.style_dirty = true;
+    l.ensureStyle();
+    l.setView(.{ .lon = -76.4767, .lat = 38.9763, .zoom = 14, .rotation_deg = 41 });
+    try t.expect(!l.turnChanged());
+
+    // A setting reaches the pick with the style that shows it.
+    var m = l.getMariner();
+    m.display_other = !m.display_other;
+    l.setMariner(m);
+    try t.expect(l.getDrawn().?.display_other != m.display_other);
+    l.ensureStyle();
+    try t.expectEqual(m.display_other, l.getDrawn().?.display_other);
 }
 
 test "the name of a marker shows on the chart, and is twice as wide on a sharp screen" {
