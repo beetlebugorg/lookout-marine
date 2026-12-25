@@ -18,28 +18,28 @@ source [file join [file dirname [file normalize [info script]]] ../app/main.tcl]
 # NAME {WIDTH HEIGHT FINGER {WIDGET NAME SENTENCE ...}}
 set pictures {
     wide {1100 700 0 {
-        .menu        "Menu"          "Everything that the app can do."
-        .compass     "Compass"       "Shows north. A press turns the chart back to it."
-        .zoom        "Zoom buttons"  "Closer, and farther away. Only on a large window."
-        .scale       "Scale"         "How long this bar is on the water, and the scale of the chart. A press changes it."
-        .follow      "Back to boat"  "Brings your boat back into view, and follows it."
-        .bar.numbers.fix    "Position"  "Where your boat is. Without a boat: \"Connect a position\"."
-        .bar.numbers.speed  "Speed"     "How fast the boat goes over the ground."
-        .bar.numbers.course "Course"    "Where the boat goes, from true north."
-        .bar.numbers.depth  "Depth"     "What the depth sounder of the boat measures."
-        .bar.buttons        "Buttons"   "Charts, Boat data, Night, and Settings."
+        .menu        "Menu"          "All commands, each with its key."
+        .compass     "Compass"       "The needle points north. Press it, and north is up again."
+        .zoom        "Zoom buttons"  "One step closer, or one step away. A small window has none: use two fingers."
+        .scale       "Scale"         "The bar is as long as the distance above it. Press the card to choose another scale."
+        .follow      "Back to boat"  "Shows your boat, and keeps it on the screen."
+        .bar.numbers.fix    "Position"  "Where your boat is. Press it to copy it. With no boat it says \"Connect a position\"."
+        .bar.numbers.speed  "Speed"     "Over the ground, in knots."
+        .bar.numbers.course "Course"    "Over the ground, in degrees from true north."
+        .bar.numbers.depth  "Depth"     "As your depth sounder sends it. Most send the water under the sensor, and not under the keel."
+        .bar.buttons        "Buttons"   "Your charts, your instruments, the colors for the night, and all settings."
     }}
     phone {390 720 1 {
-        .what        "Lookout line"  "Says what lies under the cross. A press opens the report."
-        .compass     "Compass"       "Shows north. A press turns the chart back to it."
-        cross        "Cross"         "Marks the middle. Move the chart until a thing is under it."
-        .scale       "Scale"         "How long this bar is on the water. A press changes it."
-        .follow      "Back to boat"  "Brings your boat back into view, and follows it."
-        .bar.numbers.fix    "Position"  "Of the cross, or of your boat. The word before it says which."
-        .bar.numbers.speed  "Speed"     "How fast the boat goes over the ground."
-        .bar.numbers.course "Course"    "Where the boat goes, from true north."
-        .bar.numbers.depth  "Depth"     "What the depth sounder of the boat measures."
-        .bar.turn    "Menu button"   "Opens Charts, Boat data, Night, Settings, and More."
+        .what        "Lookout line"  "Names what lies under the cross. Press it for the report."
+        .compass     "Compass"       "The needle points north. Press it, and north is up again."
+        cross        "Cross"         "Move the chart until a thing is under it, or tap the thing."
+        .scale       "Scale"         "The bar is as long as the distance beside it. Press the card to choose another scale."
+        .follow      "Back to boat"  "Shows your boat, and keeps it on the screen."
+        .bar.numbers.fix    "Position"  "Of the cross or of your boat. The word before it says which."
+        .bar.numbers.speed  "Speed"     "Over the ground, in knots."
+        .bar.numbers.course "Course"    "Over the ground, in degrees from true north."
+        .bar.numbers.depth  "Depth"     "As your depth sounder sends it. Most send the water under the sensor, and not under the keel."
+        .bar.turn    "Menu button"   "Brings up the other buttons: Charts, Boat data, Night, Settings, and More."
     }}
 }
 
