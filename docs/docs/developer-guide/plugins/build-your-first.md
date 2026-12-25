@@ -20,7 +20,9 @@ The walkthrough is in Zig, the language of the plugin SDK.
 
 ## Before you start
 
-- **Zig 0.17.** Lookout's build is Zig, and so is the walkthrough.
+- **Zig 0.17.0**, exactly this version, from
+  [ziglang.org/download](https://ziglang.org/download/). Lookout's build is Zig,
+  and so is the walkthrough.
 - **A checkout of Lookout.** Note the commit you are on: the ABI is unstable,
   and this is what you will pin to.
 - **The plugin runtime.** Build it once, with `scripts/build-wamr.sh`. On Linux,
@@ -47,8 +49,16 @@ zig build try-plugin -Dplugins=true -- \
     --view -76.4767,38.9763,15
 ```
 
-Open `try-plugin.png`. A dashed line goes out from the boat, to where the wind
-blows. Change `lk.nm(1)` to `lk.nm(2)` in `plugins/downwind/main.zig`, and run the
+The first build takes some minutes, most of them for the chart engine. After a
+change of the plugin it takes some seconds.
+
+Open `try-plugin.png`. An orange dashed line goes out from the boat to the
+northeast, to where the wind blows. The red and the green lines are from the
+laylines, a plugin of Lookout.
+
+![The orange dashed line of the new plugin, between the red and the green layline](../../img/detail/downwind-line.webp)
+
+Change `lk.nm(1)` to `lk.nm(2)` in `plugins/downwind/main.zig`, and run the
 second command again. The line is longer.
 
 The rest of this page explains each part.
