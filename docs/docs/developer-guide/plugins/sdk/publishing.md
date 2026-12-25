@@ -67,6 +67,6 @@ receiver off, and the targets of the other one stay.
 
 ## The limits
 
-A `Publish` batch serializes into 4096 bytes and an `Upsert` batch into
-8192. An overflow drops the whole batch and logs it. A target's name is cut
-at 32 bytes.
+A `Publish` batch has room for 4096 bytes, and an `Upsert` batch for 8192 bytes.
+An overflow drops the whole batch and logs it. A target's name is cut at 32
+bytes.
