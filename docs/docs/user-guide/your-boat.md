@@ -40,10 +40,11 @@ anchor the hull does not show how the boat swings.
 
 ## Reading the port and starboard laylines
 
-If your instruments send the true wind direction, four more dashed lines run out of
-the boat. Each is one nautical mile long, red for the port tack and green for the
-starboard tack. Two show the course close to the wind. The other two show the
-course away from it. They go as soon as the wind stops coming.
+If your instruments send the true wind direction, two more lines run out of the boat,
+one for each tack. Each is one nautical mile long, red for the port tack and green for
+the starboard tack. While the bow points to windward they show the course close to the
+wind. When the boat turns away from the wind they show the course before it. They go as
+soon as the wind stops coming.
 
 Set the angles under **Display** in the settings. They begin at 45 degrees upwind
 and 170 degrees downwind, both from the true wind.
