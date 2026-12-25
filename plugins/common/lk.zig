@@ -1327,8 +1327,9 @@ pub const Color = enum {
 
 /// The symbol shapes the core draws. `aton` is a physical aid to navigation
 /// and `aton_virtual` one that exists only as a broadcast. `target_old` and
-/// `aton_old` are for one that nobody heard for some time.
-pub const Sym = enum { ownship, target, aton, aton_virtual, target_old, aton_old };
+/// `aton_old` are for one that nobody heard for some time. `distress` is a beacon
+/// that somebody in need switched on.
+pub const Sym = enum { ownship, target, aton, aton_virtual, target_old, aton_old, distress };
 
 /// Builds `{"set":[...],"del":[...]}`.
 ///

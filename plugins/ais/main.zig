@@ -50,7 +50,9 @@
 //!
 //! WITHOUT OWN POSITION there is no relative motion to compute, which is why
 //! own ship's three values are optional inputs: the traffic is still drawn,
-//! nothing is flagged, and the status line says degraded.
+//! nothing is flagged, and the status line says degraded. The same holds while the
+//! boat moves and its course is missing, and then the chart says it. A ship that
+//! has an alarm keeps it: a value that is missing ends no danger.
 
 const std = @import("std");
 const lk = @import("lk2");
@@ -59,6 +61,7 @@ const vec = @import("vector.zig");
 const cfg = @import("config.zig");
 const aton = @import("aton.zig");
 const age = @import("age.zig");
+const distress = @import("distress.zig");
 const targets = @import("targets.zig");
 
 comptime {
@@ -123,8 +126,12 @@ pub const inputs = struct {
     });
 };
 
+fn limitsOf(t: *const lk.Target) age.Limits {
+    return if (distress.kind(t.mmsi) != null) age.of_distress else age.limits(t.aton, t.sog_mps);
+}
+
 fn turns(t: *const lk.Target) [2]i64 {
-    const l = age.limits(t.aton, t.sog_mps);
+    const l = limitsOf(t);
     return .{ l.old_ms, l.gone_ms };
 }
 
@@ -202,6 +209,7 @@ pub fn onUpdate() void {
 fn evaluate() void {
     const set = cfg.Tuned.now();
     const own = ownShip();
+    const here = inputs.boat.fresh();
 
     // The ones that left go first. In a harbor with more vessels than places, a
     // vessel that comes near takes the place of a far one in this very round.
@@ -222,16 +230,12 @@ fn evaluate() void {
         }
         if (t.aton) {
             checkAid(t, g);
-            if (Targets.isOpen()) targets.aid(t, t.at.?, own, isOld(t));
+            if (Targets.isOpen()) targets.aid(t, t.at.?, here, isOld(t));
             continue;
         }
         const at = t.at.?;
-        const sol = if (own) |o| cpa.solve(o, .{
-            .lat = at.lat,
-            .lon = at.lon,
-            .sog_mps = t.sog_mps orelse 0,
-            .cog_deg = t.cog_deg orelse t.heading_deg orelse 0,
-        }) else null;
+        const ship = cpa.State.from(at.lat, at.lon, t.sog_mps, t.cog_deg orelse t.heading_deg);
+        const sol = if (own != null and ship != null) cpa.solve(own.?, ship.?) else null;
         g.sol = sol;
 
         // With the alarm switched off there is no danger colour either: the
@@ -240,9 +244,10 @@ fn evaluate() void {
         //
         // An old ship that was in the gate stays in it until it goes. Own ship
         // moves on and the last report does not, so the numbers soon say that the
-        // danger is past, and nobody knows that.
+        // danger is past, and nobody knows that. Nor does anybody know it while a
+        // position or a course is missing.
         const near = if (sol) |s| s.dangerous(set.cpa_limit_m, set.tcpa_limit_s) else false;
-        const in_gate = set.cpa_alarm and (near or (g.in_gate and isOld(t)));
+        const in_gate = set.cpa_alarm and (near or (g.in_gate and (sol == null or isOld(t))));
         g.in_gate = in_gate;
         if (!in_gate) {
             g.alarmed = false;
@@ -257,7 +262,7 @@ fn evaluate() void {
 
         // The row carries the solution the triangle is coloured by, so the
         // table and the chart cannot disagree about which vessel is dangerous.
-        if (Targets.isOpen()) targets.vessel(t, at, own, sol, in_gate, isOld(t));
+        if (Targets.isOpen()) targets.vessel(t, at, here, sol, in_gate, isOld(t));
     }
 }
 
@@ -273,7 +278,7 @@ fn checkAid(t: *const lk.Target, g: *Gate) void {
 /// True when a target has a position and was heard recently enough. Each such
 /// ship goes through the gate, also one that the chart does not show.
 fn known(t: *const lk.Target) bool {
-    return t.at != null and t.age_ms <= age.limits(t.aton, t.sog_mps).gone_ms;
+    return t.at != null and t.age_ms <= limitsOf(t).gone_ms;
 }
 
 /// True when a target belongs on the chart and in the table. The speed limit is
@@ -294,7 +299,7 @@ fn staysShown(sol: ?cpa.Solution, set: cfg.Tuned) bool {
 
 /// True when nobody heard this target for so long that the mariner must see it.
 fn isOld(t: *const lk.Target) bool {
-    return t.age_ms > age.limits(t.aton, t.sog_mps).old_ms;
+    return t.age_ms > limitsOf(t).old_ms;
 }
 
 // ---- the scene ----------------------------------------------------------------
@@ -338,6 +343,9 @@ pub fn draw(c: *lk.Chart) void {
     const heard = inputs.traffic.heard();
     // The line counts the ships that the speed limit hides, as nobody sees on the
     // chart that something is left out.
+    // The boat moves, and nobody knows where to. A mariner who trusts the alarm must
+    // read that it cannot ring.
+    const lost = own == null and inputs.boat.fresh() != null and set.cpa_alarm;
     var buf: [32]u8 = undefined;
     const rest = if (hidden > 0) std.fmt.bufPrint(&buf, ", {d} slow hidden", .{hidden}) catch "" else "";
     if (silent) |minutes|
@@ -349,8 +357,12 @@ pub fn draw(c: *lk.Chart) void {
             kept,
             heard,
             rest,
-            if (own == null) ", no own position: no CPA" else if (!set.cpa_alarm) ", alarms off" else "",
+            if (lost) ", no own course: no collision alarm" else if (own == null) ", no own position: no CPA" else if (!set.cpa_alarm) ", alarms off" else "",
         })
+    else if (lost)
+        c.notice("No own course: no collision alarm", .{})
+    else if (own == null and inputs.boat.fresh() != null)
+        c.degraded("{d} targets, no own course: no CPA{s}", .{ drawn, rest })
     else if (own == null)
         c.degraded("{d} targets, no own position: no CPA{s}", .{ drawn, rest })
     else if (set.cpa_alarm)
@@ -398,6 +410,15 @@ fn drawVessel(
     var pick: Pick = .{};
     pick.vessel(t, sol);
     const old = isOld(t);
+    // Somebody waits there. It is always red, and it keeps its sign when it is old:
+    // the last place is where the search begins. Its words say the age.
+    if (distress.kind(t.mmsi) != null) {
+        c.symbol(objectId(&idb, t.mmsi, .symbol), .distress, at, .{
+            .color = .target_danger,
+            .pick = .{ .title = pick.title(t), .rows = pick.rows() },
+        });
+        return;
+    }
     c.symbol(objectId(&idb, t.mmsi, .symbol), if (old) .target_old else .target, at, .{
         .color = color,
         // Heading is where the hull points and course over ground is where it
@@ -444,19 +465,15 @@ fn drawAid(c: *lk.Chart, t: *const lk.Target, at: lk.Point) void {
     );
 }
 
-/// Own ship as cpa.zig wants it, or null when there is no usable fix.
+/// Own ship as cpa.zig wants it, or null when there is no usable fix, or no course
+/// while the boat moves.
 ///
 /// A missing or stale speed reads as stopped rather than disabling the CPA:
 /// the traffic's own motion is most of the closing rate, and a target bearing
 /// down on a boat whose log has failed is still worth an alarm.
 fn ownShip() ?cpa.State {
     const at = inputs.boat.fresh() orelse return null;
-    return .{
-        .lat = at.lat,
-        .lon = at.lon,
-        .sog_mps = inputs.sog.fresh() orelse 0,
-        .cog_deg = inputs.cog.fresh() orelse 0,
-    };
+    return .from(at.lat, at.lon, inputs.sog.fresh(), inputs.cog.fresh());
 }
 
 // ---- the gate table -------------------------------------------------------
@@ -563,6 +580,8 @@ const Pick = struct {
                     self.add("TCPA", "{d:.1} min", .{tc / 60.0});
                 }
             }
+        } else if (cpa.State.from(0, 0, t.sog_mps, t.cog_deg orelse t.heading_deg) == null) {
+            self.add("CPA", "unknown, as it sends no course", .{});
         }
         self.add("Age", "{d} s", .{@divTrunc(t.age_ms, 1000)});
     }
@@ -577,6 +596,7 @@ const Pick = struct {
 
     /// The name the target reports, or its MMSI.
     fn title(self: *Pick, t: *const lk.Target) []const u8 {
+        if (distress.kind(t.mmsi)) |what| return what;
         if (t.name().len > 0) return t.name();
         if (t.aton) return std.fmt.bufPrint(&self.name_buf, "AtoN {d}", .{t.mmsi}) catch "Aid to navigation";
         return std.fmt.bufPrint(&self.name_buf, "MMSI {d}", .{t.mmsi}) catch "AIS target";
@@ -589,6 +609,7 @@ const Pick = struct {
 
 /// The name to put in an alert, or the MMSI when the target has not sent one.
 fn whoIs(buf: *[max_name]u8, t: *const lk.Target) []const u8 {
+    if (distress.kind(t.mmsi)) |what| return what;
     if (t.name().len > 0) return t.name();
     return std.fmt.bufPrint(buf, "{d}", .{t.mmsi}) catch "unknown";
 }
