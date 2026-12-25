@@ -13,6 +13,9 @@
 # It rests only in a window that fills the screen, and only while the picture says
 # all that it must: the boat is on it, no alarm waits, and no work is under way. An
 # alarm, a lost position, and a lost source of boat data bring all back at once.
+# What the app says in the line at the top, such as "Old charts can miss a danger",
+# stands on the card then: a person who comes to the wheel at night must still
+# read it.
 #
 # A demo (demo/play.tcl) comes to rest by the clock alone: nobody sails there. The
 # chart then follows its boat, and the demo keeps its finger still.
@@ -87,6 +90,7 @@ proc rest::wake {{hold 0}} {
     Colors remove
     set ::screen::form ""
     foreach part {speed course depth} { grid configure .bar.numbers.$part -pady 0 }
+    destroy .bar.numbers.says
     if {$hold} { place .rest -in . -x 0 -y 0 -relwidth 1 -relheight 1; after $hold rest::Free } else { destroy .rest }
     screen::layout
 }
@@ -244,10 +248,15 @@ proc rest::Place {} {
     pack forget .bar.line .bar.buttons
     set lost [expr {$::hud::known eq "lost"}]
     lassign [screen::Room [winfo width .chart] [winfo height .chart]] x0 y0 x1 y1
+    # The words of the app, which the line at the top has in use
+    set says [lindex [hud::Status] 0]
+    if {$says ne "" && ![winfo exists $n.says]} { label $n.says; ztk::class $n.says add word }
+    if {$says eq ""} { destroy $n.says } else { $n.says configure -text $says }
     # The large numbers, or the small ones where these have no room.
     foreach form [list "" both] {
         hud::arrange $form
         if {$lost} { grid $n.fix -row 0 -column 0 -columnspan 3 -sticky w -padx 6 -pady 0 } else { grid forget $n.fix }
+        if {$says ne ""} { grid $n.says -row 2 -column 0 -columnspan 3 -sticky w -padx 14 -pady {0 5} }
         grid columnconfigure $n {0 1 2 3 4} -minsize 0 -weight 0 -uniform ""
         set column 0
         foreach part {speed course depth} left {14 8 8} right {8 8 14} {

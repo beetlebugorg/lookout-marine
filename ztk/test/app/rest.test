@@ -133,6 +133,28 @@ test rest.lost-1 {a lost position brings all back at once, and three minutes lat
     lappend out [rest::state] [expr {".bar.numbers.fix" in [there]}]
 } -cleanup done -result {chart 1 rest 1}
 
+test rest.says-1 {what the app says in the line at the top stands on the card at rest, and goes with it} -body {
+    still phone
+    hud::status old "Old charts can miss a danger" {page::open Charts}
+    drive::Settle
+    set out [list [winfo ismapped .what]]
+    later 185
+    lappend out [rest::state] [winfo ismapped .what] [.bar.numbers.says cget -text] [winfo ismapped .bar.numbers.says]
+    # The card has room for it, and it stays in the window.
+    lassign [box .bar.numbers.says] x0 y0 x1 y1
+    lassign [box .bar] bx0 by0 bx1 by1
+    lappend out [expr {$x0 >= $bx0 && $x1 <= $bx1 && $y0 >= $by0 && $y1 <= $by1 && $bx0 >= 0 && $bx1 <= [winfo width .]}]
+    # The charts are new again: the words go at the next step.
+    hud::status old ""
+    later 5
+    lappend out [rest::state] [winfo exists .bar.numbers.says]
+    hud::status old "Old charts can miss a danger"
+    later 5
+    event generate .chart <<ChartTouch>> -data touch
+    drive::Settle
+    lappend out [rest::state] [winfo exists .bar.numbers.says] [winfo ismapped .what]
+} -cleanup { hud::status old ""; done } -result {1 rest 0 {Old charts can miss a danger} 1 1 rest 0 chart 0 1}
+
 test rest.away-1 {it does not rest while the boat is not on the screen, and ends when the boat goes} -body {
     set ::boat {-40 300}
     still phone

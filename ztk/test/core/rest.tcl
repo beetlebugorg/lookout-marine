@@ -71,9 +71,13 @@ check "the card goes its way" {[llength [lsort -unique $seen]] > 10}
 check "it is never on the boat" {!$near}
 check "it rests all the time" {!$woke}
 shoot rest-2
+hud::status old "Old charts can miss a danger"
+check "what the app says stands on the card" {[wait {[winfo exists .bar.numbers.says] && [winfo ismapped .bar.numbers.says]} 3000] && [rest::state] eq "rest"}
+shoot rest-says
 screen::scheme night
 shoot night
 screen::scheme day
+hud::status old ""
 wait 0 300
 ztk::inject . touch down 1 300 200
 ztk::inject . touch up 1 300 200
