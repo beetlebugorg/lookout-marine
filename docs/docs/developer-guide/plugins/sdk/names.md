@@ -32,6 +32,7 @@ them. `lk` is `@import("lk2")`.
 | `lk.Str(n)` | a text of at most `n` bytes: `text`, `set`, `append`, `clear`, `full`, `eql` | [Connecting to instruments](connections.md#the-connection-object) |
 | `lk.say(State, fmt, args)` | the status line, from any place | [Drawing on the chart](drawing.md#posting-the-status-line) |
 | `lk.alert(Severity, title, body)`, `lk.alertKeyed(key, …)` | an alert | [Logging, clocks and alerts](alerts.md) |
+| `lk.clearAlert(key)` | the end of an alert | [Logging, clocks and alerts](alerts.md) |
 | `lk.log(Level, fmt, args)`, `lk.nowMs()`, `lk.monoMs()`, `lk.scratch()` | the log, the clocks, and memory for one call | [Logging, clocks and alerts](alerts.md) |
 | `lk.raw` | timers, storage, the network, files | [The raw calls](raw.md) |
 

@@ -320,6 +320,20 @@ const char *lookout_plugin_config_get(lookout *h, const char *id, size_t *out_le
  * the JSON is not an object. Persisting the values is the shell's job. */
 int lookout_plugin_config_set(lookout *h, const char *id, const char *json);
 
+/* Give the settings that the shell saved for one plugin, in the same form.
+ * Call it for each plugin BEFORE lookout_plugins_load and
+ * lookout_plugins_load_installed. The plugin then starts with them. With
+ * lookout_plugin_config_set after the load it starts on its defaults, and works
+ * with those until the change arrives.
+ *
+ * A plugin that runs already, as one of LOOKOUT_PLUGINS does after
+ * lookout_open, gets them as a change. For one that is not there they wait
+ * until it loads, also when it is installed later. A value that no longer fits
+ * the plugin leaves the default of that one setting.
+ *
+ * Returns 0, or -1 when a running plugin refuses them. */
+int lookout_plugin_config_saved(lookout *h, const char *id, const char *json);
+
 /* ---- plugin tables -------------------------------------------------------- */
 
 /* Every table the loaded plugins declare:

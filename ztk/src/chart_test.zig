@@ -377,6 +377,8 @@ const Core = struct {
     alert_list: [1]*const c.Alert = undefined,
     alert_count: usize = 1,
     plugins: u32 = 0,
+    /// How many plugins were there when a saved setting came.
+    saved_at: ?u32 = null,
     /// The last JSON that `config_set` got, and how often.
     config: [512:0]u8 = @splat(0),
     configs: u32 = 0,
@@ -541,6 +543,7 @@ const Core = struct {
         .item_values = itemValues,
         .config_get = configGet,
         .config_set = configSet,
+        .config_saved = configSaved,
         .store_keys = storeKeys,
         .store_text = storeText,
         .store_list = storeList,
@@ -731,6 +734,13 @@ const Core = struct {
         @memcpy(of(h).config[0..text.len], text);
         of(h).config[text.len] = 0;
         of(h).configs += 1;
+        return 0;
+    }
+    fn configSaved(h: *c.Handle, id: [*:0]const u8, json: [*:0]const u8) callconv(.c) c_int {
+        if (!std.mem.eql(u8, std.mem.span(id), "signalk")) return 0;
+        const text = std.mem.span(json);
+        @memcpy(of(h).config[0 .. text.len + 1], text[0 .. text.len + 1]);
+        of(h).saved_at = @intCast(of(h).plugins);
         return 0;
     }
     fn storeKeys(s: *c.Store, _: [*:0]const u8, n: *usize) callconv(.c) ?[*]const c.Text {
@@ -1732,6 +1742,23 @@ test "a new chart gets the plugins of the app" {
     try r.until("lookout::chart state", "open");
     // The ones of the app, and then the installed ones.
     try testing.expectEqual(11, r.core.plugins);
+}
+
+test "a plugin gets the settings of the person before it starts" {
+    var r: Rig = undefined;
+    try r.init();
+    defer r.deinit();
+    r.ch.plugins = "/p";
+    r.ch.store = @ptrCast(&r.core);
+    const settings = "{\"limit\":60}";
+    @memcpy(r.core.saved[0..settings.len], settings);
+    _ = try r.it.eval("lookout::chart open {a}");
+    try r.until("lookout::chart state", "open");
+    try testing.expectEqualStrings(settings, std.mem.span(@as([*:0]const u8, &r.core.config)));
+    try testing.expectEqual(0, r.core.saved_at);
+    try testing.expectEqual(11, r.core.plugins);
+    // It is no change: the plugin starts with them one time.
+    try testing.expectEqual(0, r.core.configs);
 }
 
 test "the plugins with their state and their settings" {

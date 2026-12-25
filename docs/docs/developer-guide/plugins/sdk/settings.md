@@ -72,8 +72,9 @@ function again the moment the mariner changes one.
 
 ## Reading a setting at the start
 
-A plugin starts with the defaults. The values that the mariner saved come a moment
-later, and `onSettings` runs then. When the mariner never changed one, no call comes.
+A plugin starts with the values that the mariner saved. An app that does not give them
+before the start gives them a moment later, and `onSettings` runs then. Until then the
+plugin has the defaults.
 
 So never forget something because of a setting that `onStart` or the first `onUpdate`
 reads. An anchor watch that reads "the switch is off" at its start, and then deletes the

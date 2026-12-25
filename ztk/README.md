@@ -255,7 +255,7 @@ There are no commands that toggle. A toggle reads the value and sets the other o
 | `config ID DICT` changes the values in `DICT`, and gives all values | Q | `lookout_plugin_config_set` `lookout_plugin_config_get` `lookout_store_set_text` |
 | `grant ID RIGHT BOOL` switches a right of the plugin on or off | Q | `lookout_plugin_grant_set` |
 | `inspect PATH` reads a `.lkplug` file and installs nothing | Q | `lookout_plugin_inspect` |
-| `install PATH` installs it and gives its id | Q | `lookout_plugin_install` |
+| `install PATH` installs it and gives its id | Q | `lookout_plugin_config_saved` `lookout_plugin_install` |
 | `uninstall ID` removes it, with all that it drew and saved | Q | `lookout_plugin_uninstall` |
 | `open PATH` gives a file to the plugin that reads its kind, and says 1, or 0 when no plugin does | Q | `lookout_open_file` |
 
