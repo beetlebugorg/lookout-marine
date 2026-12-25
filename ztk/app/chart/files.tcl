@@ -23,6 +23,8 @@ namespace eval chart {
     variable closer 0
     # The number of the last fit
     variable fits 0
+    # Those of them that an older Lookout made. They can miss a danger.
+    variable old {}
     # 1 after the first chart opened
     variable seen 0
 }
@@ -152,6 +154,8 @@ proc chart::State {} {
         open {
             variable tried {}
             Tell
+            variable loose
+            if {$loose ne ""} { ::lookout::chart outdated -command chart::Outdated }
             # An open chart starts as an overview of the world.
             if {$fitting} {
                 set fitting 0
@@ -173,6 +177,15 @@ proc chart::State {} {
         }
         default Tell
     }
+}
+
+# The open charts that an older Lookout made. The list of the library says it of
+# its own, so only the loose files count here.
+proc chart::Outdated {state paths} {
+    variable loose
+    variable old [expr {$state eq "ok" ? [lmap f $loose { if {$f ni $paths} continue; set f }] : ""}]
+    ready::Old
+    page::refresh Charts
 }
 
 # 1 when there is a chart. After an open that failed, the one of before stays.

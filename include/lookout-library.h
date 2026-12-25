@@ -39,6 +39,11 @@ int lookout_charts_add(lookout *h, const char *const *paths, size_t n);
 /* How many charts the library holds. */
 uint32_t lookout_charts_count(lookout *h);
 
+/* The path of chart `i`, below lookout_charts_count, when an older engine made
+ * it and it can miss a danger. NULL for each other chart. It still draws, so the
+ * app must say it. The text is valid until the charts change. */
+const char *lookout_chart_outdated(lookout *h, uint32_t i);
+
 /* ---- the bake --------------------------------------------------------------
  *
  * A cell as a hydrographic office publishes it is an S-57 dataset: the survey,
