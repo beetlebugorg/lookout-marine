@@ -75,6 +75,8 @@ pub const Watch = struct {
     depth_ms: i64 = 0,
     /// That depth is an old one: the sounder gives 0, or nothing.
     old: bool = false,
+    /// The alarm ended as the sounder gives nothing any more, and not as the water is deep.
+    lost: bool = false,
     /// The readings below the limit of each level, one after the other
     below: [2]Below = @splat(.{}),
     /// When the water was above the limit of the level of now, and has been since
@@ -95,6 +97,7 @@ pub const Watch = struct {
         if (depth) |d| if (self.stamp != stamp) {
             new = true;
             self.stamp = stamp;
+            self.lost = false;
             self.came_ms = mono_ms;
             // Many sounders send 0 when they lose the bottom. A boat that comes to 0 m
             // had the alarm before, and keeps it.
@@ -102,10 +105,10 @@ pub const Watch = struct {
                 self.depth = d;
                 self.depth_ms = mono_ms;
                 self.look(b, d, mono_ms);
-            }
+            } else self.above_since = null;
         };
         self.old = mono_ms - self.depth_ms >= old_ms;
-        if (self.stamp != null and mono_ms - self.came_ms >= gone_ms) self.* = .{};
+        if (self.stamp != null and mono_ms - self.came_ms >= gone_ms) self.* = .{ .depth = self.depth, .lost = was != .enough };
         if (self.level == was and (was == .enough or mono_ms - self.said_ms < @as(i64, if (new) fresh_ms else again_ms))) return false;
         self.said_ms = mono_ms;
         return true;
@@ -240,6 +243,19 @@ test "a sounder that loses the bottom raises nothing, and ends nothing at once" 
     try t.expect(r.w.old);
     r.go(1.9, 1, 1000);
     try t.expect(!r.w.old);
+    // From Iris: one deep reading, no bottom, and one deep reading are no deep water.
+    r.go(5, 1, 1000);
+    r.go(0, 15, 1000);
+    r.go(5, 1, 1000);
+    try t.expectEqual(Level.shallow, r.w.level);
+    r.go(5, 15, 1000);
+    try t.expectEqual(Level.enough, r.w.level);
+    try t.expect(!r.w.lost);
+    // Somebody pulls the plug.
+    r.go(1.9, 5, 1000);
+    r.go(null, 70, 0);
+    try t.expectEqual(Level.enough, r.w.level);
+    try t.expect(r.w.lost);
 }
 
 test "with no boat there is no alarm" {

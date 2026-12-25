@@ -1162,7 +1162,10 @@ pub const Broker = struct {
             if (!self.depth_watch.step(self.boat, reading, if (r) |v| v.ts_ms else 0, mono_ms)) return;
             const level = self.depth_watch.level;
             if (level == .enough) {
-                self.endAlertLocked(host_index, depth_key, "The water below the sounder is deep enough again.");
+                self.endAlertLocked(host_index, depth_key, if (self.depth_watch.lost)
+                    std.fmt.bufPrint(&words, "The sounder gives nothing any more. The last depth was {d:.1} {s}.", if (self.feet) .{ self.depth_watch.depth / 0.3048, "ft" } else .{ self.depth_watch.depth, "m" }) catch ""
+                else
+                    "The water below the sounder is deep enough again.");
                 break :blk null;
             }
             // It got worse, so the answer to the first alarm does not count.
@@ -3578,6 +3581,16 @@ test "shallow water below the boat raises an alarm" {
     try t.expectEqual(1, b.alerts.items.len);
     try t.expect(b.alerts.items[0].ended_ms != null);
     try t.expectEqualStrings("The water below the sounder is deep enough again.", b.alerts.items[0].body);
+
+    // Somebody pulls the plug of the sounder, and nobody knows if the water is deep.
+    try f.go("1.5", 10);
+    for (0..700) |_| {
+        f.mono += 100;
+        f.wall += 100;
+        b.watchDepth(f.mono, f.wall);
+    }
+    try t.expect(b.alerts.items[0].ended_ms != null);
+    try t.expectEqualStrings("The sounder gives nothing any more. The last depth was 1.5 m.", b.alerts.items[0].body);
 }
 
 test "the last place of the boat stays, until a person switches off what gave it" {
