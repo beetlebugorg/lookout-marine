@@ -88,22 +88,22 @@ proc build_names {dir} {
 
 # ---- one page ----
 
-# The parts of a page: {kind line text around} with the kind "text", or the
+# The parts of a page: {kind line text around} with the kind "prose", or the
 # language of a listing.
 proc parts {body} {
-    set out {}; set kind text; set at 1; set text ""; set around {}; set n 0; set indent ""
+    set out {}; set kind prose; set at 1; set text ""; set around {}; set n 0; set indent ""
     foreach line [split $body \n] {
         incr n
-        if {$kind eq "text"} {
+        if {$kind eq "prose"} {
             if {[regexp {^( *)```(\S*)} $line -> indent lang]} {
-                lappend out [list text $at $text {}]
+                lappend out [list prose $at $text {}]
                 set around [around_of $text]
                 set kind [expr {$lang eq "" ? "plain" : $lang}]; set at [expr {$n + 1}]; set text ""
                 continue
             }
         } elseif {[string trim $line] eq "```"} {
             lappend out [list $kind $at $text $around]
-            set kind text; set at [expr {$n + 1}]; set text ""
+            set kind prose; set at [expr {$n + 1}]; set text ""
             continue
         } elseif {[string first $indent $line] == 0} {
             set line [string range $line [string length $indent] end]
@@ -290,7 +290,7 @@ proc check_page {page} {
         lassign $part kind line text around
         check_names $page $line $text $allowed
         switch -- $kind {
-            text {
+            prose {
                 if {!$guide} continue
                 foreach {- place} [regexp -all -inline -indices {\*\*([^*]+)\*\*} $text] {
                     lassign $place from to
