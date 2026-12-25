@@ -47,6 +47,7 @@ display only, in the text a mariner reads.
 A plugin with [a connection list](connections.md) publishes for the connection that
 heard the value. Use `from` in place of `begin`:
 
+<!-- around: pub const Connections = lk.connections(.{ .key = "k", .group = "g", .State = struct {} }); fn speedOf(_: []const u8) ?f64 { return 1; } HERE -->
 ```zig
 pub fn onData(conn: *Connections.Connection, bytes: []const u8) void {
     const mps = speedOf(bytes) orelse return;
