@@ -1502,6 +1502,9 @@ test "a question gets its answer when no chart is open, and when the chart ends 
     try r.init();
     _ = try r.it.eval("lookout::chart place 1 1 -command answer");
     try r.until("set got", "{error {no chart is open}}");
+    // No plugin runs either, so none reads a file, and the app takes it as a chart.
+    _ = try r.it.eval("set got {}; lookout::plugin open /d/gfs.grib2 -command answer");
+    try r.until("set got", "{ok 0}");
     r.ch.stop();
     _ = try r.it.eval("set got {}; lookout::chart place 1 1 -command answer");
     r.ch.stop();

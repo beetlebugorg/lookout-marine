@@ -428,7 +428,9 @@ fn uninstallJob(x: *Chart, _: Allocator, id: [:0]const u8) chart.Failure!Data {
 /// Gives the file to the plugin that reads its kind: 1 when one took it, and 0
 /// when none does, for example for a chart.
 fn openJob(x: *Chart, _: Allocator, path: [:0]const u8) chart.Failure!Data {
-    return switch (x.api.open_file(try x.handle(), path)) {
+    // With no chart open no plugin runs, so none can read it.
+    const h = x.h orelse return flag(false);
+    return switch (x.api.open_file(h, path)) {
         0 => flag(false),
         1 => flag(true),
         else => x.fail("two plugins read this kind of file, or the file can not be read"),
