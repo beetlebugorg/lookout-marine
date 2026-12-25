@@ -16,9 +16,16 @@ const std = @import("std");
 pub const fill: u8 = 0xA5;
 
 /// The most that one frame may use. The same frame uses more on Windows: 470 KB in
-/// a run there, and nobody has looked for the reason yet. The app draws on a thread
-/// of its own with the 16 MB of `std.Thread`, so it has room. The rows of the phase
-/// profile are 512 KB, so a frame with them on its stack fails on each system.
+/// a run there, and nobody has looked for the reason yet. The app (ztk/) draws on a
+/// thread of its own with the 16 MB of `std.Thread`, so it has room.
+///
+/// The WinUI shell (windows/) has not: its thread has 1 MB, and the rename of the
+/// settings store under the frame step has a frame of 524 KB in std's Windows file
+/// calls. Before that shell ships again, 256 KB must hold here, or its thread needs
+/// more stack.
+///
+/// The rows of the phase profile are 512 KB, so a frame with them on its stack fails
+/// on each system.
 pub const limit: usize = if (@import("builtin").os.tag == .windows) 512 * 1024 else 256 * 1024;
 
 /// Fill `len` bytes of stack below the caller's frame. Returns the lowest
