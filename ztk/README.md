@@ -150,7 +150,7 @@ With no charts, `open {}` shows the coastline of the world. So a chart handle is
 | Page | Names | `type` |
 |---|---|---|
 | Display | `scheme`: day, dusk, night. `category`: base, standard, other, and each has the one before in it. `boundaries`: symbolized, plain | choice |
-| | `simple-symbols`, `sectors` | switch |
+| | `far-out`: small things show at each zoom. `simple-symbols`, `sectors` | switch |
 | Depths | `depth-unit`: meters, feet. `shades`: 2, 4. `soundings`: category, on, off | choice |
 | | `shallow-contour`, `safety-contour`, `deep-contour`, `safety-depth`: always meters, 0 to 660 | depth |
 | Text | `names`, `light-descriptions`, `other-text` | switch |

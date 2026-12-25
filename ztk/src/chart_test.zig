@@ -2414,7 +2414,7 @@ test "each setting has a type, a value, a default, and its limits" {
     var r: Rig = undefined;
     try r.init();
     defer r.deinit();
-    try r.expect("llength [lookout::mariner list]", "27");
+    try r.expect("llength [lookout::mariner list]", "28");
     try r.expect("dict keys [lookout::mariner get]", try r.it.str(try r.it.eval("lookout::mariner list")));
     try r.expect("lookout::mariner info safety-contour", "type depth value 5.0 default 5.0 min 0.0 max 660.0 step 1.0");
     // One foot, and the value stays exactly the same.

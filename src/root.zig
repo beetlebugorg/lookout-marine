@@ -3006,9 +3006,9 @@ pub const Lookout = struct {
     /// bytes: the layout is an ABI detail, and named keys survive a field
     /// being appended.
     ///
-    /// `device_scale`, `ignore_scamin`, `scamin_filter_gate` and the viewing
-    /// groups are left out. The first belongs to this device, the next two are
-    /// debug toggles, and the last is a borrowed pointer.
+    /// `device_scale`, `scamin_filter_gate` and the viewing groups are left
+    /// out. The first belongs to this device, the next one is a debug toggle,
+    /// and the last is a borrowed pointer.
     fn saveMariner(self: *Lookout) void {
         writeMariner(self.store orelse return, self.mariner);
     }
@@ -3028,6 +3028,7 @@ pub const Lookout = struct {
         store.setFlag(g, "display_base", m.display_base);
         store.setFlag(g, "display_standard", m.display_standard);
         store.setFlag(g, "display_other", m.display_other);
+        store.setFlag(g, "ignore_scamin", m.ignore_scamin);
         store.setNumber(g, "soundings", @floatFromInt(m.soundings));
         store.setFlag(g, "text_names", m.text_names);
         store.setFlag(g, "show_light_descriptions", m.show_light_descriptions);
@@ -3086,6 +3087,7 @@ pub const Lookout = struct {
         if (flag(store, "display_base")) |v| m.display_base = v;
         if (flag(store, "display_standard")) |v| m.display_standard = v;
         if (flag(store, "display_other")) |v| m.display_other = v;
+        if (flag(store, "ignore_scamin")) |v| m.ignore_scamin = v;
         if (num(store, "soundings")) |v| m.soundings = @intFromFloat(std.math.clamp(v, 0, 255));
         if (flag(store, "text_names")) |v| m.text_names = v;
         if (flag(store, "show_light_descriptions")) |v| m.show_light_descriptions = v;
@@ -5215,6 +5217,7 @@ test "the mariner settings go into the store field for field" {
     m.display_base = true;
     m.display_standard = true;
     m.display_other = true;
+    m.ignore_scamin = true;
     m.soundings = 2;
     m.text_names = false;
     m.show_light_descriptions = false;
@@ -5249,6 +5252,7 @@ test "the mariner settings go into the store field for field" {
     try t.expect(got.display_base);
     try t.expect(got.display_standard);
     try t.expect(got.display_other);
+    try t.expect(got.ignore_scamin);
     try t.expectEqual(@as(u8, 2), got.soundings);
     try t.expect(!got.text_names);
     try t.expect(!got.show_light_descriptions);
@@ -5358,14 +5362,12 @@ test "what the engine does not persist stays out of the store" {
     var m: Mariner = undefined;
     cc.tile57_mariner_defaults(&m);
     m.device_scale = 2;
-    m.ignore_scamin = true;
     m.scamin_filter_gate = true;
     Lookout.writeMariner(f.store, m);
 
-    // The device scale and the two debug toggles belong to the run.
+    // The device scale and the debug toggle belong to the run.
     const g = settings.group_mariner;
     try t.expect(!f.store.has(g, "device_scale"));
-    try t.expect(!f.store.has(g, "ignore_scamin"));
     try t.expect(!f.store.has(g, "scamin_filter_gate"));
     try t.expect(!f.store.has(g, "viewing_groups_off"));
 }

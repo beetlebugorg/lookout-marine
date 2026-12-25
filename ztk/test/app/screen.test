@@ -3054,6 +3054,13 @@ test settings.category-1 {the amount on the chart, and Base says what is missing
     lappend out [setting category { drive::click All }]
 } -result {base 1 other}
 
+test settings.far-1 {a switch shows the small things from far away too} -body {
+    screen_on computer
+    page::open Display
+    set at [list drive::click "Small things from far away" -role "check box"]
+    list [setting far-out $at] [setting far-out $at]
+} -result {1 0}
+
 test settings.symbols-1 {the three switches of the symbols} -body {
     screen_on computer
     page::open Display
