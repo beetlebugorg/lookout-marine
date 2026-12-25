@@ -749,7 +749,7 @@ are the same for every plugin, and a manifest cannot ask for more:
 |---|---|
 | Linear memory | 16 MiB (256 wasm pages). A module whose declared minimum memory is over the cap fails at load. |
 | Interpreter stack | 64 KiB |
-| One module call | 1000 ms, then the watchdog terminates the instance |
+| One module call | 5000 ms, then the watchdog terminates the instance |
 | Event queue | 1024 events per plugin; socket reads pause at 768 |
 | Module file | 8 MiB; manifest file 64 KiB |
 

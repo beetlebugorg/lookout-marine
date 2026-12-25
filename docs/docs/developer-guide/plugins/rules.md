@@ -102,7 +102,7 @@ Do your work in the handler and return. When you need to wake later, ask for
 `timer_set` and handle the `TIMER` event. There is no sleep to call, and blocking
 stops only your own plugin.
 
-## The watchdog kills a 1000 ms overrun
+## The watchdog kills a 5000 ms overrun
 
 Every dispatch thread publishes the time it entered the module. The host's 100 ms
 tick terminates any instance that has been inside longer than the budget; the
@@ -111,10 +111,10 @@ call comes back as a trap, and the plugin goes down the ordinary fault path.
 *Time isolation is what keeps a slow weather plugin from delaying a collision
 alarm.*
 
-One second is enormous for an event handler. The five plugins that ship with
-Lookout take microseconds. The kill lands between 1000 ms and 1100 ms, because
-the precision is one tick. The budget covers **one call**: a plugin that takes
-900 ms on every event is never stopped and is 900 ms late forever. The watchdog
+The budget is time on the clock, so a computer that is slow or busy uses it up
+faster. Keep each event far below it. The kill lands between 5000 ms and 5100 ms,
+because the precision is one tick. The budget covers **one call**: a plugin that
+takes 4900 ms on every event is never stopped and is 4900 ms late forever. The watchdog
 does not cover the plugin's start, which runs on the loading thread before the
 I/O thread exists.
 
