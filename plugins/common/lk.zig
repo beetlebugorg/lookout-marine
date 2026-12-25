@@ -67,6 +67,7 @@ const host = if (builtin.is_test) TestHost else struct {
     extern "lookout" fn table_declare(ptr: [*]const u8, len: u32) i32;
     extern "lookout" fn table_update(ptr: [*]const u8, len: u32) i32;
     extern "lookout" fn alert(ptr: [*]const u8, len: u32) i32;
+    extern "lookout" fn alert_clear(ptr: [*]const u8, len: u32) i32;
     extern "lookout" fn tcp_connect(host_ptr: [*]const u8, host_len: u32, port: u32) i64;
     extern "lookout" fn tcp_send(id: i64, ptr: [*]const u8, len: u32) i32;
     extern "lookout" fn tcp_close(id: i64) void;
@@ -1551,6 +1552,20 @@ pub fn raiseAlertKeyed(key: []const u8, severity: Severity, title: []const u8, b
     return alertJson(b.bytes());
 }
 
+/// Say that the condition raised under `key` is over. Needs `alerts.raise`. An
+/// answered alert goes at once, and the next raise with the key sounds. One
+/// that nobody answered stays until somebody does. A key that the host does not
+/// hold is no error; -1 means the grant is missing or the key did not fit.
+pub fn clearAlert(key: []const u8) i32 {
+    var buf: [640]u8 = undefined;
+    var b = Buf.init(&buf);
+    b.raw("{\"key\":");
+    b.str(key);
+    b.raw("}");
+    if (b.overflowed) return -1;
+    return host.alert_clear(b.bytes().ptr, @intCast(b.bytes().len));
+}
+
 // ---------------------------------------------------------------------------
 // The host imports under a test build
 // ---------------------------------------------------------------------------
@@ -1586,6 +1601,7 @@ const TestHost = struct {
         chrome_status,
         table_declare,
         table_update,
+        alert_clear,
         alert,
         tcp_connect,
         tcp_send,
@@ -1736,6 +1752,11 @@ const TestHost = struct {
 
     fn alert(ptr: [*]const u8, len: u32) i32 {
         record(.alert, .{ .payload = ptr[0..@intCast(len)] });
+        return 0;
+    }
+
+    fn alert_clear(ptr: [*]const u8, len: u32) i32 {
+        record(.alert_clear, .{ .payload = ptr[0..@intCast(len)] });
         return 0;
     }
 

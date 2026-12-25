@@ -434,6 +434,7 @@ pub const Api = struct {
     item_values: *const fn (*const Item, *usize) callconv(.c) List(ItemValue),
     config_get: *const fn (*Handle, [*:0]const u8, *usize) callconv(.c) ?[*]const u8,
     config_set: *const fn (*Handle, [*:0]const u8, [*:0]const u8) callconv(.c) c_int,
+    config_saved: *const fn (*Handle, [*:0]const u8, [*:0]const u8) callconv(.c) c_int,
     store_keys: *const fn (*Store, [*:0]const u8, *usize) callconv(.c) ?[*]const Text,
     store_text: *const fn (*Store, [*:0]const u8, [*:0]const u8) callconv(.c) Text,
     store_set_text: *const fn (*Store, [*:0]const u8, [*:0]const u8, [*:0]const u8) callconv(.c) void,
@@ -581,6 +582,7 @@ pub const core: Api = .{
     .item_values = lookout_plugin_item_values,
     .config_get = lookout_plugin_config_get,
     .config_set = lookout_plugin_config_set,
+    .config_saved = lookout_plugin_config_saved,
     .store_keys = lookout_store_keys,
     .store_text = lookout_store_text,
     .store_set_text = lookout_store_set_text,
@@ -785,6 +787,7 @@ extern fn lookout_plugin_setting_items(s: *const Setting, out_n: *usize) List(It
 extern fn lookout_plugin_item_values(i: *const Item, out_n: *usize) List(ItemValue);
 extern fn lookout_plugin_config_get(h: *Handle, id: [*:0]const u8, out_len: *usize) ?[*]const u8;
 extern fn lookout_plugin_config_set(h: *Handle, id: [*:0]const u8, json: [*:0]const u8) c_int;
+extern fn lookout_plugin_config_saved(h: *Handle, id: [*:0]const u8, json: [*:0]const u8) c_int;
 extern fn lookout_marker_add(h: *Handle, lon: f64, lat: f64) u64;
 extern fn lookout_marker_count(h: *Handle) u32;
 extern fn lookout_marker_get(h: *Handle, i: u32, out: *Marker) c_int;
