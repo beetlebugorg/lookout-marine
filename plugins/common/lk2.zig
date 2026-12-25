@@ -371,6 +371,7 @@ fn Input(comptime T: type, comptime path_: []const u8, comptime opts: InputOpts)
         pub const lk_label: []const u8 = if (opts.label.len > 0) opts.label else lastSegment(path_);
 
         var sample: Sample(T) = .{};
+        var known: ?T = null;
 
         /// The value, or null when nothing has arrived or what arrived is
         /// older than the window. Safe anywhere, at any time.
@@ -387,6 +388,12 @@ fn Input(comptime T: type, comptime path_: []const u8, comptime opts: InputOpts)
                     "library hold the draw until the value arrives.",
             );
             return sample.value;
+        }
+
+        /// The last value that came, however old. Null when none came, and when
+        /// the person switched off what gave it. Show it only as old.
+        pub fn last() ?T {
+            return known;
         }
 
         /// How old the value is, or null when there is none.
@@ -407,8 +414,12 @@ fn Input(comptime T: type, comptime path_: []const u8, comptime opts: InputOpts)
             // removal: the value is gone, not zero.
             if (r.removed()) {
                 sample.have = false;
+                if (r.gone()) known = null;
                 return;
             }
+            defer if (sample.have) {
+                known = sample.value;
+            };
             switch (comptime lk_input_kind) {
                 .position => {
                     const p = r.position() orelse return;

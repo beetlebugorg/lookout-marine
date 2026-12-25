@@ -301,6 +301,11 @@ const worker_wait_warn_ms: u32 = 1000;
 const host_index: u32 = std.math.maxInt(u32);
 const host_id = "lookout";
 
+const position_path = "navigation.position";
+
+/// A connection that a person switches off can still bring a position for this long.
+const still_sends_ms: i64 = 2_000;
+
 const lost_fix: alerts.Raised = .{
     .severity = .alarm,
     .key = "lookout:position",
@@ -470,6 +475,8 @@ pub const Broker = struct {
     /// are reused by the next load attempt) but is emptied, so a half-started
     /// plugin leaves no events and no dangling record behind.
     pub fn removePlugin(self: *Broker, p: *Plugin) void {
+        // One that broke before left the last place of the boat.
+        defer self.clearVesselSources(p.source, p.source_span, wallMs());
         self.mu.lock();
         defer self.mu.unlock();
         for (self.plugins.items, 0..) |q, i| {
@@ -767,7 +774,13 @@ pub const Broker = struct {
             self.dropAlertsLocked(index, why == .broke);
         }
         if (id.len > 0) self.overlay.remove(id);
-        self.clearVesselSources(source, span, now_ms);
+        // The last place of the boat stays through a crash too, and grows old: the
+        // chart shows it as an open hull. A person who closes the plugin takes it away.
+        for (0..span) |k| self.vessels.clearSourceBut(
+            source + @as(SourceId, @intCast(k)),
+            if (why == .broke) position_path else null,
+            now_ms,
+        );
         self.clearAisSources(source, span);
         self.tellNews();
     }
@@ -1054,7 +1067,8 @@ pub const Broker = struct {
     /// The alarm of the host for a position that was there and is lost. See
     /// `broker/fix.zig` for when that is so.
     fn watchFix(self: *Broker, mono_ms: i64, wall_ms: i64) void {
-        const r = self.vessels.readElected("navigation.position", wall_ms);
+        const r = self.vessels.readElected(position_path, wall_ms);
+        if (r) |v| self.dropSwitchedOff(v, wall_ms);
         const source: ?SourceId = if (r) |v| (if (v.stale or v.value != .position) null else v.source) else null;
         const told = blk: {
             self.mu.lock();
@@ -1066,6 +1080,24 @@ pub const Broker = struct {
         if (told == .nothing) return;
         if (told == .lost) _ = self.hold(host_index, host_id, lost_fix, true);
         self.tellNews();
+    }
+
+    /// A lost position stays in the store, and the chart shows the last place of the
+    /// boat. When a person switched off what gave it, nothing is lost, so it goes.
+    fn dropSwitchedOff(self: *Broker, at: vstore.PathValue, wall_ms: i64) void {
+        {
+            self.mu.lock();
+            defer self.mu.unlock();
+            const p = for (self.plugins.items) |p| {
+                if (at.source >= p.source and at.source - p.source < p.source_span) break p;
+            } else return;
+            const off = p.fix_off_ms orelse return;
+            // It gave a position again, so it was a change and not the end. What
+            // was still on its way at the change does not count.
+            if (at.ts_ms - off >= still_sends_ms) p.fix_off_ms = null;
+            if (!at.stale or p.fix_off_ms == null) return;
+        }
+        self.vessels.clearPath(position_path, at.source, wall_ms);
     }
 
     /// The plugin that gave the position has stopped for good, and its own alarm
@@ -1084,7 +1116,11 @@ pub const Broker = struct {
     pub fn forgetFix(self: *Broker, index: u32) void {
         self.mu.lock();
         defer self.mu.unlock();
-        for (self.plugins.items) |p| if (p.index == index) return self.forgetFixLocked(p.source, p.source_span);
+        for (self.plugins.items) |p| {
+            if (p.index != index) continue;
+            p.fix_off_ms = wallMs();
+            return self.forgetFixLocked(p.source, p.source_span);
+        }
     }
 
     fn forgetFixLocked(self: *Broker, source: SourceId, span: u32) void {
@@ -3218,6 +3254,49 @@ test "a plugin that stops for good leaves one alarm, also when the position was 
     b.alarmStopped(0, "GPS", false);
     try t.expectEqual(@as(usize, 1), b.alerts.items.len);
     try t.expectEqualStrings("GPS has stopped", b.alerts.items[0].title);
+}
+
+test "the last place of the boat stays, until a person switches off what gave it" {
+    var vessels = try vstore.Store.init(t.allocator);
+    defer vessels.deinit();
+    var ais = ais_store.AisStore.init(t.allocator);
+    defer ais.deinit();
+    var b = Broker.init(t.allocator, &vessels, &ais, .{});
+    defer b.deinit();
+    var p = Plugin{ .broker = &b, .index = 0, .id = "org.beetlebug.gps", .source = 1, .source_span = 3, .caps = Caps.empty };
+    try b.registerPlugin(&p);
+    const mono = monoMs();
+    const wall = wallMs();
+    const here = "{\"lat\":1,\"lon\":2}";
+
+    // The plugin breaks. Its speed goes at once, and the place grows old.
+    try vessels.set(position_path, here, wall, 2);
+    try vessels.set("navigation.speedOverGround", "3", wall, 2);
+    b.dropPlugin(0, wall, .broke);
+    try t.expect(vessels.readElected("navigation.speedOverGround", wall) == null);
+    b.watchFix(mono + 60_000, wall + 60_000);
+    try t.expect(vessels.readElected(position_path, wall + 60_000).?.stale);
+
+    // The person changes the plugin, and it gives a position again: a later loss
+    // is a true one.
+    b.forgetFix(0);
+    try vessels.set(position_path, here, wall + 80_000, 2);
+    b.watchFix(mono + 80_000, wall + 80_000);
+    b.watchFix(mono + 140_000, wall + 140_000);
+    try t.expect(vessels.readElected(position_path, wall + 140_000).?.stale);
+
+    // The person switches it off, at the time of this test.
+    b.forgetFix(0);
+    p.fix_off_ms = wall + 140_000;
+    b.watchFix(mono + 140_100, wall + 140_100);
+    try t.expect(vessels.readElected(position_path, wall + 140_100) == null);
+
+    // A plugin that broke, and that the person then removes.
+    try vessels.set(position_path, here, wall + 150_000, 2);
+    b.dropPlugin(0, wall + 150_000, .broke);
+    try t.expect(vessels.readElected(position_path, wall + 150_000) != null);
+    b.removePlugin(&p);
+    try t.expect(vessels.readElected(position_path, wall + 150_000) == null);
 }
 
 test "a bus frame reaches exactly the plugins whose grant lists the topic" {
