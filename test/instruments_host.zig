@@ -71,17 +71,22 @@ const Wire = struct {
     }
 
     /// One NMEA 0183 sentence, with its checksum. The time of an RMC, 120000 in the
-    /// tests, moves on: a receiver whose time stands counts as one that hangs.
+    /// tests, moves on: a receiver whose time stands counts as one that hangs. It has
+    /// thousandths, so each sentence is a new one and a test can measure a silence.
     fn nmea(self: *Wire, comptime fmt: []const u8, args: anytype) !void {
         var body: [100]u8 = undefined;
-        const b = try std.fmt.bufPrint(&body, fmt, args);
-        if (std.mem.indexOf(u8, b, "RMC,120000,")) |at| {
-            const s: u64 = @intCast(@divFloor(broker.monoMs(), 1000));
-            _ = try std.fmt.bufPrint(b[at + 4 ..][0..6], "{d:0>2}{d:0>2}{d:0>2}", .{ s / 3600 % 24, s / 60 % 60, s % 60 });
+        var timed: [104]u8 = undefined;
+        var b: []const u8 = try std.fmt.bufPrint(&body, fmt, args);
+        const old = "120000";
+        if (std.mem.indexOf(u8, b, "RMC," ++ old ++ ",")) |rmc| {
+            const at = rmc + 4;
+            const ms: u64 = @intCast(broker.monoMs());
+            const s = ms / 1000;
+            b = try std.fmt.bufPrint(&timed, "{s}{d:0>2}{d:0>2}{d:0>2}.{d:0>3}{s}", .{ b[0..at], s / 3600 % 24, s / 60 % 60, s % 60, ms % 1000, b[at + old.len ..] });
         }
         var sum: u8 = 0;
         for (b) |c| sum ^= c;
-        var line: [110]u8 = undefined;
+        var line: [114]u8 = undefined;
         try self.write(try std.fmt.bufPrint(&line, "${s}*{X:0>2}\r\n", .{ b, sum }));
     }
 
