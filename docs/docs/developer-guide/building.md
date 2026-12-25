@@ -1,0 +1,139 @@
+---
+id: building
+title: Building Lookout
+sidebar_position: 2
+---
+
+# Building Lookout
+
+You need **Zig 0.17.0** and the source. Zig gets all other parts for you, at the
+commits that the source names.
+
+```sh
+git clone https://github.com/beetlebugorg/lookout-marine
+cd lookout-marine
+```
+
+Get Zig from [ziglang.org](https://ziglang.org/download/) and put its folder on your
+`PATH`. Another version of Zig does not build this source.
+
+## Building on Linux {#linux}
+
+These steps are for Ubuntu 24.04 and for Debian 13.
+
+1. Install the libraries and the compiler for shaders:
+
+   ```sh
+   sudo apt install libvulkan-dev libpng-dev libwebp-dev glslc mesa-vulkan-drivers
+   ```
+
+2. Build the core and the plugins:
+
+   ```sh
+   zig build lib plugins -Doptimize=fast
+   ```
+
+3. Build the app:
+
+   ```sh
+   cd ztk
+   zig build -Doptimize=safe
+   ```
+
+4. Start it with a chart of Annapolis, which came with the source of tile57:
+
+   ```sh
+   zig-out/bin/lookout $(find ../zig-pkg -name US5MD1MC.000 | head -1)
+   ```
+
+Lookout makes the cell into a chart first, and then opens it. With no file it offers
+free charts from NOAA.
+
+The app uses Wayland, and X11 when there is no Wayland. It needs a Vulkan driver. The
+software driver of Mesa is enough to try it, and it is slow.
+
+## Building on a Mac {#macos}
+
+The script builds everything and starts the app with a chart of Annapolis. It gets Zig
+0.17.0 for you.
+
+```sh
+xcode-select --install
+sh scripts/try-on-a-mac.sh mac
+```
+
+Give it your own chart as the last word: a prepared chart (`.pmtiles`), a cell (`.000`),
+or a zip from NOAA.
+
+## Building for an iPhone or an iPad {#iphone}
+
+You need a Mac with Xcode and its iOS platform.
+
+```sh
+sh scripts/try-on-a-mac.sh iphone                  # in the simulator
+DEVICE="My iPhone" sh scripts/try-on-a-mac.sh iphone   # on your own device
+```
+
+For your own device, the keychain must have your Apple identity. Xcode must have a
+profile for the device. The app has a name of its own there, so it does not replace an
+older Lookout.
+
+## Building on Windows {#windows}
+
+You need Windows 10 or later on x64, and Git Bash.
+
+```sh
+sh scripts/package-windows.sh 1.0.0
+```
+
+The script writes `LookoutMarine-1.0.0-windows-x64.zip`. Unpack it and start
+`LookoutMarine.exe`.
+
+## Making a package for Linux {#package}
+
+```sh
+scripts/package-linux.sh 1.0.0
+```
+
+It writes a `.deb` and a `.tar.gz` for the kind of processor that you build on: x86-64,
+or arm64 on a Raspberry Pi. The packages run with Debian 12 and later.
+
+## Choosing how fast the build is
+
+| Option | What you get | When |
+|---|---|---|
+| `-Doptimize=debug` | A short build, a slow chart, all checks | You change the core or the commands |
+| `-Doptimize=safe` | A longer build, a fast chart, all checks | You use the app each day |
+| `-Doptimize=fast` | The longest build, the fastest chart, no checks | A release, or a measurement |
+
+The first build of the core takes several minutes. The next ones take only what you
+changed.
+
+## Running the tests {#tests}
+
+| Command | What it tests | What it needs |
+|---|---|---|
+| `zig build test` in the root | The core and the plugin host | A Vulkan driver |
+| `zig build test` in `ztk/` | The commands and the threads, with a stand-in for the core | Nothing more |
+| `ztk test` in `ztk/` | Each screen, with a stand-in for the core | The program `ztk` |
+| `ZTK_HEADLESS=1 zig-out/bin/lookout test/core/chart.tcl` in `ztk/` | The app and the real core together | The app |
+
+None of them needs a display. The program `ztk` runs the tests of the screens. Build it
+from the commit that Lookout uses:
+
+```sh
+cd ztk/zig-pkg/ztk-*/
+zig build -Doptimize=debug --prefix ~/ztk
+cd ../..
+~/ztk/bin/ztk test
+```
+
+## Solving a failed build
+
+| What you see | What to do |
+|---|---|
+| `no core in ../zig-out/lib` or a missing `liblookout_marine.a` | Build the core first: `zig build lib plugins` in the root. |
+| `glslc` is not found | Install it. On Ubuntu it is the package `glslc`. |
+| The build stops while it gets a package | Run `zig build --fetch=all` in the root and in `ztk/`, and build again. |
+| The app says that it has no Vulkan | Install `mesa-vulkan-drivers`, or the driver of your GPU. |
+| The boat data is empty, and Settings has no page for ships | The plugins are not there. Run `zig build plugins` in the root, and build the app again. |

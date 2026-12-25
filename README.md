@@ -28,7 +28,7 @@
 | Ubuntu 24.04 or later, amd64 or arm64 | `sudo apt install ./lookout-marine_0.1.0_amd64.deb` |
 | Windows 10 1809 or later, x64 | Unzip `LookoutMarine-0.1.0-windows-x64.zip`, run `LookoutMarine.exe` |
 | Android 7 or later, arm64 | Install `LookoutMarine-0.1.0-android-arm64.apk` |
-| iPhone and iPad | Build it with Xcode. Refer to [the build notes](https://beetlebugorg.github.io/lookout-marine/developer-guide/macos) |
+| iPhone and iPad | Build it with Xcode. Refer to [Building Lookout](https://beetlebugorg.github.io/lookout-marine/developer-guide/building) |
 
 Downloads are on the [latest release](https://github.com/beetlebugorg/lookout-marine/releases/latest). [Getting started](https://beetlebugorg.github.io/lookout-marine/user-guide/getting-started) has the steps for each platform.
 

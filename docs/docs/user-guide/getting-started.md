@@ -67,7 +67,7 @@ The build is arm64 only. It does not run on an x86 tablet or in an x86 emulator.
 
 ### Running Lookout on iPhone and iPad
 
-There is no App Store build and no TestFlight build yet. Build the app with Xcode and run it on your own device. The steps are in [macOS, iPadOS and iOS](../developer-guide/macos.md#building-and-running).
+There is no App Store build and no TestFlight build yet. Build the app with Xcode and run it on your own device. The steps are in [Building Lookout](../developer-guide/building.md#iphone).
 
 ### Updating to a new release
 
@@ -81,7 +81,7 @@ On the other platforms, download the new build and install it over the old one. 
 
 ### Building Lookout from source
 
-The developer guide has the build steps for each platform: [macOS, iPadOS and iOS](../developer-guide/macos.md#building-and-running), [Linux](../developer-guide/linux.md#building-and-running), [Windows](../developer-guide/windows.md#building-and-running), and [Android](../developer-guide/android.md#building-and-running).
+[Building Lookout](../developer-guide/building.md) has the steps for each platform.
 
 ## Getting your charts
 
