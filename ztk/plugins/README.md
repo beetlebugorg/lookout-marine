@@ -1,15 +1,15 @@
 # The plugins of Lookout Marine
 
-**This is a proposal. No code uses it yet.** `lookout.wit` is the interface. The plugins of today still use the old one (`docs/docs/developer-guide/plugins/wire.md`).
+**`lookout.wit` is the interface, and `wind/` is the first plugin with it.** The app has the part that a panel with instruments needs: values, their age, the look, and the bar. The rest follows with each plugin below. The plugins of today still use the old interface (`docs/docs/developer-guide/plugins/wire.md`).
 
 A plugin is one WebAssembly module and a manifest. It is a program of ztk that can also reach the boat:
 
 | Import | What it gives | Functions |
 |---|---|---|
 | `tk` | Its panel: buttons, fields, text, a canvas. It is the window API of ztk, with no change | 91 |
-| `lookout` | The boat, the ships, a layer on the chart, a number in the bar, alarms, the network, settings | 54 |
+| `lookout` | The boat, the ships, a layer on the chart, a number in the bar, alarms, the network, settings | 57 |
 
-So a program that runs in ztk today is a panel of Lookout with no change. The kits for Rust, Go, C, and JavaScript come from the same generator as those of ztk.
+So a program that runs in ztk today is a panel of Lookout with no change. The kit for Zig is here, and the ones for Rust, Go, C, and JavaScript come from the generator of ztk.
 
 ## A plugin in one picture
 
@@ -30,14 +30,19 @@ Most plugins need one of the two parts. The wind panel has no work part. AIS has
 There is one way for all of them. A function that can cause something takes a callback, and the host calls the plugin back:
 
 ```zig
-pub fn app_init() void {
-    const dial = tk.canvas(tk.root());
-    boat.watch(&.{ "environment.wind.speedTrue", "environment.wind.directionTrue" }, struct {
-        fn wind() void {
-            draw(dial, boat.value("environment.wind.speedTrue"), boat.value("environment.wind.directionTrue"));
-            boat.bar("Wind", boat.value("environment.wind.speedTrue"), .meters_per_second, boat.healthOf("environment.wind.speedTrue"));
-        }
-    }.wind);
+const kit = @import("kit");
+const speed = "environment.wind.speedTrue";
+var words: kit.tk.Widget = .none;
+var room: [32]u8 = undefined;
+
+export fn app_init() void {
+    words = kit.tk.label(kit.tk.root());
+    kit.tk.pack(words, .top, .none, false, 0, 20);
+    _ = kit.boat.watch(&.{speed}, wind);
+}
+
+fn wind() void {
+    kit.tk.setStr(words, .text, kit.boat.inWords(kit.boat.value(speed), .meters_per_second, &room));
 }
 ```
 
@@ -68,6 +73,23 @@ The manifest asks, and the person says yes to each one. A call without its right
 - `tk.call` reaches only the commands that a safe interpreter has.
 - The memory and the work of each part have a limit. A part that goes over it stops, and the app says so. An endless loop costs the plugin its place and not the app.
 - The app draws the name of the plugin above its panel. An alarm is above each plugin.
+
+## Try it
+
+You need Zig 0.17 and the program `ztk`.
+
+```sh
+ztk/plugins/build.sh out                     # out/wind.wasm, 12 KB
+cd ztk && ztk test test/app/guest.test       # what a good plugin and a bad one can do
+```
+
+| File | What it has |
+|---|---|
+| `lookout.wit` | The interface. The app reads this file at its start, so a new function is one line here and one proc in `app/guest.tcl` |
+| `kit.tcl`, `kit/` | Writes the Zig kit from the two WIT files, with their comments |
+| `wind/` | The wind panel, 110 lines |
+| `../app/guest.tcl` | The host: the frame, the rights, and each function |
+| `../test/app/guest/bad.zig` | A plugin that loops, reads with no right, and wants a file |
 
 ## Two decisions
 

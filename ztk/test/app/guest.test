@@ -1,0 +1,90 @@
+# The panels of plugins (app/guest.tcl): one that behaves, and one that does not.
+source [file join [file dirname [file normalize [info script]]] screen.tcl]
+
+proc wind {speed from {state live}} {
+    dict set ::core::values environment.wind.speedTrue [list value $speed age 0.4 state $state]
+    dict set ::core::values environment.wind.directionTrue [list value $from age 0.4 state $state]
+    core::tell Boat
+}
+# Opens the plugin NAME with these rights.
+proc plugged {device name rights} {
+    core::screen
+    set ::screen::opened 1
+    set ::screen::stay 1
+    screen::open
+    drive::device $device
+    foreach v {running watches bars stopped allowed} { set ::guest::$v {} }
+    wind 5 245
+    guest::Listen
+    guest::offer [list id org.example.$name name [string totitle $name] rights $rights panel {height 330}] [module $name]
+    foreach r $rights { guest::allow org.example.$name $r }
+    guest::open org.example.$name
+    drive::Settle
+}
+# What the labels of the open plugin say, from top to bottom
+proc says {} {
+    set p [lindex $::guest::running 1]
+    if {$p eq ""} return
+    $p eval { lmap w [winfo children .] { if {[winfo class $w] ne "Label"} continue; $w cget -text } }
+}
+# Taps the button TEXT in the panel, as a person does.
+proc tap {text} {
+    set p [lindex $::guest::running 1]
+    set at [$p eval [list apply {{text} {
+        foreach w [winfo children .] {
+            if {[winfo class $w] eq "Button" && [$w cget -text] eq $text} { return [list [expr {[winfo x $w] + 5}] [expr {[winfo y $w] + 5}]] }
+        }
+    }} $text]]
+    set f [lindex [dict values $::page::rows] 0].in
+    set x [expr {[lindex $at 0] + [winfo rootx $f] - [winfo rootx .]}]
+    set y [expr {[lindex $at 1] + [winfo rooty $f] - [winfo rooty .]}]
+    foreach what {motion press release} { ztk::inject . $what {*}[expr {$what eq "motion" ? "" : 1}] $x $y }
+    drive::Settle
+}
+
+test guest-1 {a plugin shows the wind in its panel, below its name, and gives the bar a number} -setup {
+    plugged phone wind {read-boat panel}
+} -body {
+    list [drive::sees Wind] [says] [guest::bar org.example.wind]
+} -cleanup { page::close; drive::reset } -result {1 {{9.7 kn} {from 245°}} {Wind {9.7 kn} good}}
+
+test guest-2 {it follows the wind, and an old wind looks old} -setup {
+    plugged phone wind {read-boat panel}
+} -body {
+    set all {}
+    wind 10 62; lappend all [says]
+    wind 10 62 lost; lappend all [says] [lindex [guest::bar org.example.wind] end]
+    set all
+} -cleanup { page::close; drive::reset } -result {{{19.4 kn} {from 062°}} {{19.4 kn} {An old wind}} old}
+
+test guest-3 {the plugin ends with its page} -setup { plugged phone wind {read-boat panel} } -body {
+    set p [lindex $::guest::running 1]
+    page::close
+    after 1500
+    drive::Settle
+    list $::guest::running [interp exists $p]
+} -cleanup { drive::reset } -result {{} 0}
+
+test guest-4 {a loop with no end stops the plugin, and the person can start it again} -setup {
+    plugged phone bad {read-boat panel}
+} -body {
+    set all [list [says]]
+    tap Loop
+    lappend all [drive::sees "Bad had a fault"] [drive::sees Close]
+    drive::click "Start it again"
+    drive::Settle
+    lappend all [says]
+} -cleanup { page::close; drive::reset } -result {Ready 1 1 Ready}
+
+test guest-5 {with no right it reads nothing, and it hears why} -setup { plugged phone bad {} } -body {
+    tap Speed
+    set all [says]
+    guest::allow org.example.bad read-boat
+    tap Speed
+    lappend all {*}[says]
+} -cleanup { page::close; drive::reset } -result {{it has no right to read-boat} {It has the speed}}
+
+test guest-6 {it opens no file} -setup { plugged phone bad {read-boat} } -body {
+    tap File
+    says
+} -cleanup { page::close; drive::reset } -result {{No file}}

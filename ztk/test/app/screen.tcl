@@ -9,7 +9,7 @@ set root [file dirname [file dirname [file dirname [file normalize [info script]
 source [file join $root test/drive.tcl]
 source [file join $root test/core.tcl]
 source [file join $root test/app/plugins.tcl]
-foreach file {app motion net icons chart/gestures chart/ripple chart/menu chart/files chart/goto chart/font hud/cross hud/numbers hud/scale hud/picture hud/buttons hud/fix hud/work hud/what pick/report pick/aim pick/hold pick/hover alarm/sound alarm/banner library/ready page settings/chart setup/depths setup/flow setup/ready library/charts noaa/coast noaa/waters online/links plugins boat/nearby boat/tables settings/advanced licenses about window single commands menu screen start splash glass rest} {
+foreach file {app motion net icons chart/gestures chart/ripple chart/menu chart/files chart/goto chart/font hud/cross hud/numbers hud/scale hud/picture hud/buttons hud/fix hud/work hud/what pick/report pick/aim pick/hold pick/hover alarm/sound alarm/banner library/ready page settings/chart setup/depths setup/flow setup/ready library/charts noaa/coast noaa/waters online/links plugins boat/nearby boat/tables settings/advanced guest licenses about window single commands menu screen start splash glass rest} {
     source [file join $root app/$file.tcl]
 }
 set f [open [file join $root app/theme.css]]
@@ -328,6 +328,10 @@ proc screen_on {device args} {
     screen::open
     drive::device $device
 }
+
+# The bytes of a plugin of test/app/guest
+set ::modules [file join $root test/app/guest]
+proc module {name} { set f [open [file join $::modules $name.wasm]]; fconfigure $f -translation binary; set b [read $f]; close $f; return $b }
 
 proc at_rest {} { set ::screen::stay 0; screen::turn 0; drive::Settle }
 

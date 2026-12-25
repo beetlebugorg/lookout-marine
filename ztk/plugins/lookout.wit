@@ -96,11 +96,23 @@ interface lookout {
     view: func() -> list<f64>;
     view-watch: func(c: callback) -> handle;
 
+    // ---- The look of the app. No right --------------------------------------------------
+
+    // A widget has the colors of the app already. This is for a drawing of the plugin:
+    // 0xRRGGBBAA, as `tk` takes it.
+    type rgba = u32;
+    enum shade { card, ink, soft, line, accent, warn, bad }
+    color-of: func(s: shade) -> rgba;
+    // Calls back when these colors change, as at night.
+    look-watch: func(c: callback) -> handle;
+    // A number in words, in the units of the person: "12.4 kn", "24 ft", "075°".
+    enum unit { none, meters, meters-per-second, degrees, kelvin, seconds, percent }
+    in-words: func(value: f64, u: unit) -> string;
+
     // ---- The bar at the foot. Right: panel ---------------------------------------------
 
     // One number of the plugin, which the app draws like speed and depth. A press
     // opens the panel.
-    enum unit { none, meters, meters-per-second, degrees, kelvin, seconds, percent }
     // The app greys it when it is `old`.
     bar: func(name: string, value: f64, u: unit, h: health);
 
