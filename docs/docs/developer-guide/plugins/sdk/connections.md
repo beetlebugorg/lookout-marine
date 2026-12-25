@@ -17,6 +17,8 @@ You write one declaration and one function, `onData`. Lookout does the rest: the
 list in the settings, a socket for each connection, the next try after a failure,
 the switch, and the status of each connection.
 
+<!-- not here: plugins/sounder/; plugins/sounder/main.zig; plugins/sounder/manifest.json -->
+
 ## Reading an instrument from start to end
 
 This plugin reads a depth sounder that sends the depth in meters, one number on each
@@ -133,6 +135,7 @@ sounder with the address `127.0.0.1`. The bar shows a depth of 3.4 m.
 Every connection has a name, an address, a port, and an on switch, and Lookout owns
 those fields. `Extra` adds fields of your own, such as the `websocket` below.
 
+<!-- around: pub fn onData(_: *Connections.Connection, _: []const u8) void {} HERE -->
 ```zig
 pub const Connections = lk.connections(.{
     .key = "gateways",
@@ -196,6 +199,7 @@ typing anything. Name the service types your list accepts, and a shell browses
 for them while the settings window is open, offering each answer above the Add
 button with the address it answered on.
 
+<!-- around: pub fn onData(_: *Connections.Connection, _: []const u8) void {} HERE -->
 ```zig
 pub const Connections = lk.connections(.{
     .key = "servers",
@@ -230,6 +234,7 @@ the address the service answered on.
 A boat can have two sounders, or a GPS on each of two gateways. Send each value from
 its connection, and Lookout keeps them apart:
 
+<!-- around: pub const Connections = lk.connections(.{ .key = "k", .group = "g", .State = struct {} }); pub fn onData(conn: *Connections.Connection, _: []const u8) void { HERE p.number("a.b", 1); _ = p.send(); _ = u.send(); } -->
 ```zig
 var p = lk.Publish.from(conn);
 var u = lk.Upsert.from(conn);
@@ -257,6 +262,7 @@ instruments.
 `.{ .refused = "why" }`. A refused connection stops retrying and shows that
 sentence as its status.
 
+<!-- around: pub const Connections = lk.connections(.{ .key = "k", .group = "g", .Extra = struct { websocket: lk.Flag = .{ .label = "WebSocket", .default = false } } }); pub fn onData(_: *Connections.Connection, _: []const u8) void {} fn buildUrl(_: *Connections.Connection) []const u8 { return "ws://a"; } HERE -->
 ```zig
 pub fn endpoint(conn: *Connections.Connection) lk.Endpoint {
     if (!conn.cols.websocket) return .{ .tcp = .{ .host = conn.host.text(), .port = conn.port } };

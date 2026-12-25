@@ -11,6 +11,7 @@ A plugin that reads an instrument publishes what it hears, and every plugin
 can then read it as an input. The position `nmea0183` publishes is the
 position `ownship` draws.
 
+<!-- around: pub fn onUpdate() void { const mps: f64 = 1; const lat: f64 = 1; const lon: f64 = 1; const cog: f64 = 1; const at = lk.Point{ .lat = 1, .lon = 1 }; HERE } -->
 ```zig
 var p = lk.Publish.begin();
 p.number("navigation.speedOverGround", mps);
