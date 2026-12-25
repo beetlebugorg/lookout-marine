@@ -53,6 +53,27 @@ jobs:
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: sh scripts/try-in-the-simulator.sh iPad pictures
 
+      # What the simulator saw when it refused the app: its signature, its
+      # platform, its Info.plist, and the words of SpringBoard.
+      - name: Why the app did not start
+        if: ${{ failure() && steps.build.outcome == 'success' }}
+        run: |
+          app=zig-out/iphone/LookoutMarine.app
+          ls -la "$app"
+          codesign -dvvv "$app" 2>&1 || true
+          codesign --verify --deep --strict --verbose=2 "$app" 2>&1 || true
+          exe=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Info.plist")
+          echo "CFBundleExecutable: $exe"
+          file "$app/$exe"
+          otool -l "$app/$exe" | grep -A5 -E 'LC_BUILD_VERSION|LC_VERSION_MIN' || true
+          plutil -p "$app/Info.plist"
+          for d in $(xcrun simctl list devices booted | sed -n 's/.*(\([0-9A-F-]\{36\}\)).*/\1/p'); do
+            echo "== the log of $d"
+            xcrun simctl spawn "$d" log show --last 15m --style compact \
+              --predicate 'eventMessage CONTAINS[c] "lookout-marine" OR process == "SpringBoard"' 2>&1 |
+              grep -iE 'lookout|denied|launch|sign|platform' | tail -60 || true
+          done
+
       - uses: actions/upload-artifact@v5
         if: ${{ !cancelled() }}
         with:
