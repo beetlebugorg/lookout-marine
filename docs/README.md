@@ -28,12 +28,12 @@ pdf {
     subtitle  {The guide}
     publisher beetlebug
     size      7.5x9.7
-    skip      {docs/docs/intro.md}
+    skip      {docs/docs/intro.md docs/docs/developer-guide/android.md}
     cover     docs/fm/book/cover.jpg
 }
 ```
 
-`skip` keeps the start page out of the book: it is a landing page of raw HTML, and a book cannot set it.
+`skip` keeps the start page out of the book: it is a landing page of raw HTML, and a book cannot set it. The page about Android stays on the site and out of the book, as it is about the app before the new one.
 
 `cover` is the first page of the book. Jeremy chose it: a real chart of Annapolis and the Severn River, as Lookout draws it by day, inside the ring of a compass, with the boat of the app, on a page of light paper. The chart is of NOAA and in the public domain. `fm/book/cover.svg` is the drawing with the picture of the chart inside, and `cover.jpg` is the same at 300 pixels for each inch (2250 by 2910), which the book takes. `cover-dark.svg` and `cover-dark.jpg` are the same cover with the chart at night on a dark page: to take it, name it in `cover`. After a change of a drawing, make the JPEG again in a browser that has Inter, at 750 by 970 points and three pixels for each point.
 
