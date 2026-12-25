@@ -417,9 +417,9 @@ proc motion::Rise {w new} {
         return
     }
     if {!$new || [less]} return
-    dict set cards $w [dict create place $at from 0.0 to 1.0 since [Now] seen [Now] last "" row ""]
+    dict set cards $w [dict create place $at from 0.0 to 1.0 since [Now] seen [Now] last "" row "" fresh 1]
     Freeze $w
-    Edge $w
+    Edge $w 0.0
     Next $w
 }
 
@@ -454,7 +454,14 @@ proc motion::Step {w id} {
     variable came
     if {![winfo exists $w] || [winfo id $w] ne $id || ![dict exists $cards $w]} return
     dict with cards $w {}
-    dict set cards $w since [expr {$since + [Slow $seen [expr {$to > 0 ? $rise : $shrink}]]}]
+    # The way begins with the first picture that shows the page, and not when the page
+    # was made: its rows take time, and that time was a third of the way in one picture.
+    if {[dict exists $cards $w fresh]} {
+        dict unset cards $w fresh
+        dict set cards $w since [Now]
+    } else {
+        dict set cards $w since [expr {$since + [Slow $seen [expr {$to > 0 ? $rise : $shrink}]]}]
+    }
     dict set cards $w seen [Now]
     Edge $w
     if {[Part $w] != [dict get $cards $w to]} { Next $w; return }
@@ -503,8 +510,12 @@ proc motion::Edge {w {p ""}} {
     set top [expr {[dict get $at -y] - ([dict get $at -anchor] eq "sw" ? $high : 0)}]
     set end [expr {$top + $high}]
     set first $top
-    if {[dict get $came $w] ne "lift" && [winfo manager .bar] ne ""} { set first [expr {max($top, min([winfo y .bar] + 2, $end - $small + 48))}] }
-    set last [expr {[winfo manager .bar] ne "" && $end > [winfo y .bar] + 2 ? $end : $first + $small}]
+    # The bar as it stood when the way began. It often closes in the same pictures, and
+    # a start that went down with it took the page back for a picture.
+    if {![dict exists $cards $w bar]} { dict set cards $w bar [expr {[winfo manager .bar] ne "" ? [winfo y .bar] : ""}] }
+    set bar [dict get $cards $w bar]
+    if {[dict get $came $w] ne "lift" && $bar ne ""} { set first [expr {max($top, min($bar + 2, $end - $small + 48))}] }
+    set last [expr {$bar ne "" && $end > $bar + 2 ? $end : $first + $small}]
     set y [expr {round($first + ($top - $first) * $p)}]
     set h [expr {max(1, round($last + ($end - $last) * $p) - $y)}]
     place $w -anchor nw -y $y -height $h
