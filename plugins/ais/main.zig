@@ -50,7 +50,9 @@
 //!
 //! WITHOUT OWN POSITION there is no relative motion to compute, which is why
 //! own ship's three values are optional inputs: the traffic is still drawn,
-//! nothing is flagged, and the status line says degraded.
+//! nothing is flagged, and the status line says degraded. The same holds while the
+//! boat moves and its course is missing, and then the chart says it. A ship that
+//! has an alarm keeps it: a value that is missing ends no danger.
 
 const std = @import("std");
 const lk = @import("lk2");
@@ -202,6 +204,7 @@ pub fn onUpdate() void {
 fn evaluate() void {
     const set = cfg.Tuned.now();
     const own = ownShip();
+    const here = inputs.boat.fresh();
 
     // The ones that left go first. In a harbor with more vessels than places, a
     // vessel that comes near takes the place of a far one in this very round.
@@ -222,16 +225,12 @@ fn evaluate() void {
         }
         if (t.aton) {
             checkAid(t, g);
-            if (Targets.isOpen()) targets.aid(t, t.at.?, own, isOld(t));
+            if (Targets.isOpen()) targets.aid(t, t.at.?, here, isOld(t));
             continue;
         }
         const at = t.at.?;
-        const sol = if (own) |o| cpa.solve(o, .{
-            .lat = at.lat,
-            .lon = at.lon,
-            .sog_mps = t.sog_mps orelse 0,
-            .cog_deg = t.cog_deg orelse t.heading_deg orelse 0,
-        }) else null;
+        const ship = cpa.State.from(at.lat, at.lon, t.sog_mps, t.cog_deg orelse t.heading_deg);
+        const sol = if (own != null and ship != null) cpa.solve(own.?, ship.?) else null;
         g.sol = sol;
 
         // With the alarm switched off there is no danger colour either: the
@@ -240,9 +239,10 @@ fn evaluate() void {
         //
         // An old ship that was in the gate stays in it until it goes. Own ship
         // moves on and the last report does not, so the numbers soon say that the
-        // danger is past, and nobody knows that.
+        // danger is past, and nobody knows that. Nor does anybody know it while a
+        // position or a course is missing.
         const near = if (sol) |s| s.dangerous(set.cpa_limit_m, set.tcpa_limit_s) else false;
-        const in_gate = set.cpa_alarm and (near or (g.in_gate and isOld(t)));
+        const in_gate = set.cpa_alarm and (near or (g.in_gate and (sol == null or isOld(t))));
         g.in_gate = in_gate;
         if (!in_gate) {
             g.alarmed = false;
@@ -257,7 +257,7 @@ fn evaluate() void {
 
         // The row carries the solution the triangle is coloured by, so the
         // table and the chart cannot disagree about which vessel is dangerous.
-        if (Targets.isOpen()) targets.vessel(t, at, own, sol, in_gate, isOld(t));
+        if (Targets.isOpen()) targets.vessel(t, at, here, sol, in_gate, isOld(t));
     }
 }
 
@@ -338,6 +338,9 @@ pub fn draw(c: *lk.Chart) void {
     const heard = inputs.traffic.heard();
     // The line counts the ships that the speed limit hides, as nobody sees on the
     // chart that something is left out.
+    // The boat moves, and nobody knows where to. A mariner who trusts the alarm must
+    // read that it cannot ring.
+    const lost = own == null and inputs.boat.fresh() != null and set.cpa_alarm;
     var buf: [32]u8 = undefined;
     const rest = if (hidden > 0) std.fmt.bufPrint(&buf, ", {d} slow hidden", .{hidden}) catch "" else "";
     if (silent) |minutes|
@@ -349,8 +352,12 @@ pub fn draw(c: *lk.Chart) void {
             kept,
             heard,
             rest,
-            if (own == null) ", no own position: no CPA" else if (!set.cpa_alarm) ", alarms off" else "",
+            if (lost) ", no own course: no collision alarm" else if (own == null) ", no own position: no CPA" else if (!set.cpa_alarm) ", alarms off" else "",
         })
+    else if (lost)
+        c.notice("No own course: no collision alarm", .{})
+    else if (own == null and inputs.boat.fresh() != null)
+        c.degraded("{d} targets, no own course: no CPA{s}", .{ drawn, rest })
     else if (own == null)
         c.degraded("{d} targets, no own position: no CPA{s}", .{ drawn, rest })
     else if (set.cpa_alarm)
@@ -444,19 +451,15 @@ fn drawAid(c: *lk.Chart, t: *const lk.Target, at: lk.Point) void {
     );
 }
 
-/// Own ship as cpa.zig wants it, or null when there is no usable fix.
+/// Own ship as cpa.zig wants it, or null when there is no usable fix, or no course
+/// while the boat moves.
 ///
 /// A missing or stale speed reads as stopped rather than disabling the CPA:
 /// the traffic's own motion is most of the closing rate, and a target bearing
 /// down on a boat whose log has failed is still worth an alarm.
 fn ownShip() ?cpa.State {
     const at = inputs.boat.fresh() orelse return null;
-    return .{
-        .lat = at.lat,
-        .lon = at.lon,
-        .sog_mps = inputs.sog.fresh() orelse 0,
-        .cog_deg = inputs.cog.fresh() orelse 0,
-    };
+    return .from(at.lat, at.lon, inputs.sog.fresh(), inputs.cog.fresh());
 }
 
 // ---- the gate table -------------------------------------------------------
@@ -563,6 +566,8 @@ const Pick = struct {
                     self.add("TCPA", "{d:.1} min", .{tc / 60.0});
                 }
             }
+        } else if (cpa.State.from(0, 0, t.sog_mps, t.cog_deg orelse t.heading_deg) == null) {
+            self.add("CPA", "not known: it sends no course", .{});
         }
         self.add("Age", "{d} s", .{@divTrunc(t.age_ms, 1000)});
     }

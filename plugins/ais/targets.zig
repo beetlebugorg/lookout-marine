@@ -52,7 +52,7 @@ pub const Targets = lk.table(.{
 pub fn vessel(
     t: *const lk.Target,
     at: lk.Point,
-    own: ?cpa.State,
+    own: ?lk.Point,
     sol: ?cpa.Solution,
     in_gate: bool,
     old: bool,
@@ -93,7 +93,7 @@ pub fn vessel(
 
 /// One aid to navigation. It is in the set the chart draws, so it is in the
 /// table; it is not going anywhere, so its speed and its approach are dashes.
-pub fn aid(t: *const lk.Target, at: lk.Point, own: ?cpa.State, old: bool) void {
+pub fn aid(t: *const lk.Target, at: lk.Point, own: ?lk.Point, old: bool) void {
     var id_buf: [max_mmsi_text]u8 = undefined;
     const id = std.fmt.bufPrint(&id_buf, "t{d}", .{t.mmsi}) catch return;
 
@@ -112,12 +112,10 @@ pub fn aid(t: *const lk.Target, at: lk.Point, own: ?cpa.State, old: bool) void {
     });
 }
 
-fn rangeTo(own: ?cpa.State, at: lk.Point) ?f64 {
-    const o = own orelse return null;
-    return (lk.Point{ .lat = o.lat, .lon = o.lon }).distanceTo(at);
+fn rangeTo(own: ?lk.Point, at: lk.Point) ?f64 {
+    return (own orelse return null).distanceTo(at);
 }
 
-fn bearingTo(own: ?cpa.State, at: lk.Point) ?f64 {
-    const o = own orelse return null;
-    return (lk.Point{ .lat = o.lat, .lon = o.lon }).bearingTo(at);
+fn bearingTo(own: ?lk.Point, at: lk.Point) ?f64 {
+    return (own orelse return null).bearingTo(at);
 }
