@@ -5560,17 +5560,14 @@ fn expectAddedChart(refused: bool) !void {
 
 test "the plugins of LOOKOUT_PLUGINS load with no chart open" {
     if (!plugins_on) return error.SkipZigTest;
-    const env = struct {
-        extern "c" fn setenv(name: [*:0]const u8, value: [*:0]const u8, overwrite: c_int) c_int;
-        extern "c" fn unsetenv(name: [*:0]const u8) c_int;
-    };
+    const environ = @import("environ");
     // An empty folder is enough: the plugin layer is there once it was read.
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
     var buf: [128]u8 = undefined;
     const dir = try std.fmt.bufPrintSentinel(&buf, ".zig-cache/tmp/{s}", .{tmp.sub_path[0..]}, 0);
-    _ = env.setenv("LOOKOUT_PLUGINS", dir.ptr, 1);
-    defer _ = env.unsetenv("LOOKOUT_PLUGINS");
+    environ.set("LOOKOUT_PLUGINS", dir.ptr);
+    defer environ.unset("LOOKOUT_PLUGINS");
     marks.test_support_dir = dir;
     defer marks.test_support_dir = null;
     cachedir.setRoot(dir);

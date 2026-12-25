@@ -82,8 +82,7 @@ const io = std.Io.Threaded.global_single_threaded.io();
 
 /// LOOKOUT_PLUGINS is what tells the host a flat directory is the DEVELOPER
 /// override rather than the bundled set, and the precedence test needs both.
-extern "c" fn setenv(name: [*:0]const u8, value: [*:0]const u8, overwrite: c_int) c_int;
-extern "c" fn unsetenv(name: [*:0]const u8) c_int;
+const environ = @import("environ");
 
 const LogSink = struct {
     text: std.ArrayList(u8) = .empty,
@@ -919,8 +918,8 @@ test "an id two directories offer goes to the higher origin, whatever the scan o
         try dev_tmp.dir.writeFile(io, .{ .sub_path = trap_id ++ ".manifest.json", .data = trap_manifest });
         const dev_dir = try std.fmt.allocPrintSentinel(alloc, ".zig-cache/tmp/{s}", .{dev_tmp.sub_path}, 0);
         defer alloc.free(dev_dir);
-        _ = setenv("LOOKOUT_PLUGINS", dev_dir.ptr, 1);
-        defer _ = unsetenv("LOOKOUT_PLUGINS");
+        environ.set("LOOKOUT_PLUGINS", dev_dir.ptr);
+        defer environ.unset("LOOKOUT_PLUGINS");
 
         try rig.h.loadDir(rig.dir_path);
         try rig.h.loadDir(dev_dir);
@@ -958,8 +957,8 @@ test "an id two directories offer goes to the higher origin, whatever the scan o
         try dev_tmp.dir.writeFile(io, .{ .sub_path = trap_id ++ ".manifest.json", .data = trap_manifest });
         const dev_dir = try std.fmt.allocPrintSentinel(alloc, ".zig-cache/tmp/{s}", .{dev_tmp.sub_path}, 0);
         defer alloc.free(dev_dir);
-        _ = setenv("LOOKOUT_PLUGINS", dev_dir.ptr, 1);
-        defer _ = unsetenv("LOOKOUT_PLUGINS");
+        environ.set("LOOKOUT_PLUGINS", dev_dir.ptr);
+        defer environ.unset("LOOKOUT_PLUGINS");
 
         try rig.h.loadDir(rig.dir_path);
         const before = rig.h.count();
