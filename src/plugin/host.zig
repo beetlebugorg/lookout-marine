@@ -201,16 +201,17 @@ fn sourceSpan(m: *const Manifest) u32 {
 /// How long a plugin may stay inside ONE module call before the watchdog
 /// terminates it.
 ///
-/// A second is enormous for an event handler — the prototype's four take
-/// microseconds — and small enough that a mariner watching a stuck plugin
-/// disappear never sees the chart stall. Precision is one tick of the broker's
-/// 100 ms I/O loop, so the kill lands between budget and budget + 100 ms; the
-/// number is a floor on patience, not a deadline anybody meets exactly.
+/// This is time on the clock, and not the work of the plugin. On a slow computer
+/// that has much else to do, the AIS plugin with 200 ships needs more than a
+/// second for one event. With a budget of one second it was stopped four times,
+/// and then there was no collision alarm. A plugin that hangs delays only itself,
+/// so five seconds cost little. Precision is one tick of the broker's 100 ms I/O
+/// loop, so the kill lands between budget and budget + 100 ms.
 ///
 /// One budget for every plugin. Per-plugin budgets out of the manifest, and
 /// criticality tiers that would let a chart-drawing plugin die while the
 /// autopilot's is given longer, are the obvious next thing and are not built.
-pub const default_event_budget_ms: i64 = 1000;
+pub const default_event_budget_ms: i64 = 5000;
 
 /// How long the host waits before each attempt to bring a faulted plugin back,
 /// and — by its length — how many attempts there are.

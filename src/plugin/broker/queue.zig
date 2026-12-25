@@ -59,6 +59,17 @@ pub const Queue = struct {
     pub fn depth(self: *const Queue) usize {
         return self.items.items.len - self.head;
     }
+
+    /// True while such an event waits unread. The fanout keeps a newer state
+    /// back until the old one is read. Otherwise a plugin that is slower than
+    /// its events works on older and older positions, and its alarm comes later
+    /// and later.
+    pub fn waits(self: *const Queue, kind: u32, handle: u64) bool {
+        for (self.items.items[self.head..]) |e| {
+            if (e.kind == kind and e.handle == handle) return true;
+        }
+        return false;
+    }
 };
 
 const t = std.testing;

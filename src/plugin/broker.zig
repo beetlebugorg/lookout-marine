@@ -593,6 +593,10 @@ pub const Broker = struct {
         return p.id;
     }
 
+    fn waitsLocked(self: *Broker, plugin: u32, kind: u32, handle: u64) bool {
+        return plugin < self.queues.items.len and self.queues.items[plugin].waits(kind, handle);
+    }
+
     /// The next event for one plugin, or null. The caller owns the payload and
     /// frees it with `freeEvent`.
     pub fn popFor(self: *Broker, plugin: u32) ?Event {
@@ -2708,7 +2712,8 @@ pub const Broker = struct {
                 const i = hit orelse return;
                 id = self.timers.items[i].id;
                 plugin = self.timers.items[i].plugin;
-                if (self.timers.items[i].period > 0) {
+                const repeats = self.timers.items[i].period > 0;
+                if (repeats) {
                     // Advance past now rather than by one period: a host that
                     // was blocked must not then fire a burst of catch-up ticks.
                     const p = self.timers.items[i].period;
@@ -2716,6 +2721,8 @@ pub const Broker = struct {
                     if (due <= now) due = now + p;
                     self.timers.items[i].due = due;
                 } else _ = self.timers.orderedRemove(i);
+                // One tick is enough for a plugin that has not read the last.
+                if (repeats and self.waitsLocked(plugin, Kind.timer, @bitCast(id))) continue;
                 _ = self.pushLocked(plugin, Kind.timer, @bitCast(id), "");
             }
         }
@@ -3051,6 +3058,8 @@ pub const Broker = struct {
                 if (!p.enabled) continue;
                 sub = p.sub orelse continue;
                 plugin = p.index;
+                // The store keeps the changes and gives the newest values later.
+                if (self.waitsLocked(plugin, Kind.store_changed, 0)) continue;
             }
             if (!self.vessels.hasChanges(sub)) continue;
 
@@ -3068,9 +3077,19 @@ pub const Broker = struct {
         _ = self.ais.evict(now) catch {};
         if (mono - self.last_ais_ms < ais_min_interval_ms) return;
         const seq = self.ais.seq();
-        if (seq == self.last_ais_seq) return;
+        {
+            self.mu.lock();
+            defer self.mu.unlock();
+            var ready = false;
+            for (self.plugins.items) |p| {
+                if (!p.enabled or !p.ais_sub) continue;
+                if (seq != self.last_ais_seq) p.ais_owed = true;
+                if (p.ais_owed and !self.waitsLocked(p.index, Kind.ais_changed, 0)) ready = true;
+            }
+            self.last_ais_seq = seq;
+            if (!ready) return;
+        }
         self.last_ais_ms = mono;
-        self.last_ais_seq = seq;
 
         const snap = self.ais.snapshot(self.alloc) catch return;
         defer self.alloc.free(snap);
@@ -3086,8 +3105,9 @@ pub const Broker = struct {
         self.mu.lock();
         defer self.mu.unlock();
         for (self.plugins.items) |p| {
-            if (!p.enabled or !p.ais_sub) continue;
-            _ = self.pushLocked(p.index, Kind.ais_changed, 0, json.items);
+            if (!p.enabled or !p.ais_sub or !p.ais_owed) continue;
+            if (self.waitsLocked(p.index, Kind.ais_changed, 0)) continue;
+            p.ais_owed = !self.pushLocked(p.index, Kind.ais_changed, 0, json.items);
         }
     }
 };
@@ -3555,4 +3575,47 @@ test "each handle a plugin holds is a different number" {
     const ws = b.openWs(0, try a.dupe(u8, "ws://127.0.0.1:9/x"), try a.dupe(u8, ""));
     try t.expect(conn > 0 and udp > 0 and ws > 0);
     try t.expect(conn != udp and udp != ws and conn != ws);
+}
+
+test "a slow plugin gets the newest state, and not each old one before it" {
+    const a = t.allocator;
+    const fx = try Fixture.init(a);
+    defer fx.deinit(a);
+    const b = &fx.br;
+    var p: Plugin = .{ .broker = b, .id = "org.beetlebug.ais", .source = 7, .index = 0, .caps = Caps.empty, .ais_sub = true };
+    try b.registerPlugin(&p);
+    p.sub = try fx.vessels.subscribe(7, &.{"navigation.speedOverGround"});
+    try b.timers.append(a, .{ .id = 5, .plugin = 0, .due = monoMs(), .period = 1 });
+
+    // Thirty rounds in which the plugin reads nothing.
+    var buf: [16]u8 = undefined;
+    const now = wallMs();
+    for (1..31) |i| {
+        try fx.vessels.set("navigation.speedOverGround", try std.fmt.bufPrint(&buf, "{d}", .{i}), now + @as(i64, @intCast(i)), 1);
+        try fx.ais.upsert(.{ .mmsi = 899000001, .sog = @floatFromInt(i), .lat = 38, .lon = -76, .ts_ms = now + @as(i64, @intCast(i)) }, 1);
+        b.fanoutStore(now + 100);
+        b.fanoutAis(now + 100, @intCast(i * 10_000));
+        b.fireTimers();
+        sleepMs(2);
+    }
+    try t.expectEqual(@as(usize, 3), b.queuedFor(0));
+    try t.expectEqual(@as(u64, 0), b.droppedFor(0));
+    while (b.popFor(0)) |e| b.freeEvent(e);
+
+    // Nothing new came, and the plugin still gets the last speed of both.
+    b.fanoutStore(now + 100);
+    b.fanoutAis(now + 100, 400_000);
+    const speed = b.popFor(0).?;
+    defer b.freeEvent(speed);
+    try t.expectEqual(Kind.store_changed, speed.kind);
+    try t.expect(std.mem.indexOf(u8, speed.payload, "30") != null);
+    const ships = b.popFor(0).?;
+    defer b.freeEvent(ships);
+    try t.expectEqual(Kind.ais_changed, ships.kind);
+    try t.expect(std.mem.indexOf(u8, ships.payload, "\"sog\":30") != null);
+
+    // And then nothing, as it has all.
+    b.fanoutStore(now + 100);
+    b.fanoutAis(now + 100, 500_000);
+    try t.expectEqual(@as(usize, 0), b.queuedFor(0));
 }
