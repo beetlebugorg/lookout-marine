@@ -796,6 +796,8 @@ pub const Chart = struct {
                 1 => .lost,
                 else => .none,
             };
+            var accuracy: f64 = 0;
+            s.device = if (s.fix == .live and api.device_gives(h, &accuracy) == 1) accuracy else null;
             ch.pictures.read(ch, h, &s.pictures);
             const time = ch.clock();
             for (&ch.paths, &s.values) |*p, *out| {

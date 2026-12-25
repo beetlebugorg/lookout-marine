@@ -1,6 +1,6 @@
 # The position: that of the boat, and if a person can trust it, or that of the
-# cross while it shows. The word "Boat" or "Cross" stands before it, because the
-# one must never look like the other.
+# cross while it shows. The word "Boat", "Device", or "Cross" stands before it,
+# because the one must never look like the other.
 #
 #   hud::fix W                     makes the frame W with .name, .who, .value, and
 #                                  .far, the way from the boat to the cross
@@ -102,7 +102,8 @@ proc hud::Fix {} {
             set text [::lookout::format position [dict get $now lon] [dict get $now lat]]
             set name "Position of the boat, $text"
             set do [list chart::CopyText $text]
-            set who Boat
+            # It must never look as if an instrument of the boat gave it.
+            if {[receiver::who] eq "device"} { set who Device; set name "Position of this device, $text" } else { set who Boat }
         }
         lost {
             set text [lost]

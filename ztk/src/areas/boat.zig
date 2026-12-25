@@ -1,4 +1,5 @@
-//! `lookout::boat`: the position and the numbers of own ship. All is state.
+//! `lookout::boat`: the position and the numbers of own ship. All is state, but
+//! `device`, which gives the core a position of this device.
 //!
 //! The core knows many numbers, so the chart thread reads only those that a
 //! screen asked for. The first `value` of a path starts it, and says `none`
@@ -13,7 +14,7 @@ const Call = command.Call;
 const Value = ztcl.Value;
 const Result = ztcl.Error!Value;
 
-pub const run = command.area("boat", .{ .position = position, .value = value });
+pub const run = command.area("boat", .{ .position = position, .value = value, .device = device });
 
 fn position(c: Call) Result {
     try c.count(0, 0, "");
@@ -21,7 +22,24 @@ fn position(c: Call) Result {
     const name: []const u8 = @tagName(s.fix);
     // A lost position has no numbers: an old place must not look like the boat.
     if (s.fix != .live) return c.list(.{ "state", name });
+    if (s.device) |m| return c.list(.{ "state", name, "lon", s.lon, "lat", s.lat, "accuracy", m });
     return c.list(.{ "state", name, "lon", s.lon, "lat", s.lat });
+}
+
+/// `off`, or `LON LAT ACCURACY ?-course DEGREES? ?-speed MPS? ?-age SECONDS?`
+fn device(c: Call) Result {
+    const words = "off | lon lat accuracy ?-course degrees? ?-speed mps? ?-age seconds?";
+    try c.count(1, null, words);
+    if (c.args.len == 1) {
+        if (!std.mem.eql(u8, try c.text(0), "off")) return c.fail("ARGS", "expected \"{s}\"", .{words});
+        try command.app.chart.act(offJob, {});
+        return .empty;
+    }
+    try c.count(3, null, words);
+    const at = try c.place(0);
+    const o = try c.options(3, struct { course: ?f64 = null, speed: ?f64 = null, age: f64 = 0 });
+    try command.app.chart.act(fixJob, DeviceFix{ .at = at, .accuracy = try c.number(2), .course = o.course, .speed = o.speed, .age = o.age });
+    return .empty;
 }
 
 /// The paths that the chart thread reads, in the order of `State.values`. Only
@@ -64,6 +82,18 @@ fn index(c: Call, path: []const u8) ztcl.Error!usize {
 }
 
 // ---- Jobs, on the chart thread -------------------------------------------------
+
+const DeviceFix = struct { at: [2]f64, accuracy: f64, course: ?f64, speed: ?f64, age: f64 };
+
+fn fixJob(x: *Chart, f: DeviceFix) void {
+    const h = x.h orelse return;
+    const nan = std.math.nan(f64);
+    _ = x.api.device_fix(h, f.at[0], f.at[1], f.accuracy, f.course orelse nan, f.speed orelse nan, f.age);
+}
+
+fn offJob(x: *Chart, _: void) void {
+    if (x.h) |h| x.api.device_off(h);
+}
 
 const Watch = struct { index: usize, path: Chart.Path };
 

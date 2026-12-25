@@ -35,7 +35,7 @@ namespace eval plugin {
     variable live {Settings "Boat data" Ships Alarms Plugins Plugin Display}
 }
 
-page::define "Boat data" {plugin::Section connections}
+page::define "Boat data" plugin::Boat
 page::define Ships plugin::Ships
 page::define Alarms {plugin::Section alarms}
 page::define Connection plugin::Connection plugin::Title
@@ -134,6 +134,12 @@ proc plugin::Did {status value args} {
 }
 
 # ---- The rows of a page
+
+# A phone on a boat with no instruments needs only the first switch.
+proc plugin::Boat {} {
+    receiver::Rows
+    Section connections
+}
 
 proc plugin::Ships {} {
     page::to "Ships around you" "A list, with the closest pass first" "" {page::go Table "" ""}

@@ -55,6 +55,9 @@ pub const State = struct {
     fix: Fix = .none,
     lon: f64 = 0,
     lat: f64 = 0,
+    /// How far from the truth the position can be, in meters, when it is that of this
+    /// device. Null for one of the boat.
+    device: ?f64 = null,
     values: [max_values]Reading = @splat(.{}),
     /// Codes of three letters, with a 0 at the end
     languages: [max_languages][4]u8 = @splat(@splat(0)),
@@ -72,7 +75,7 @@ pub const State = struct {
             !std.mem.eql(u8, a.reasonText(), b.reasonText());
         s.LookoutMariner = a.scheme != b.scheme;
         s.LookoutRaster = !std.meta.eql(a.pictures, b.pictures);
-        s.LookoutBoat = a.fix != b.fix or a.lon != b.lon or a.lat != b.lat;
+        s.LookoutBoat = a.fix != b.fix or a.lon != b.lon or a.lat != b.lat or a.device != b.device;
         // A word that says the same again is no event: only its age changed.
         for (a.values, b.values) |x, y| {
             if (x.fix != y.fix or x.value != y.value) s.LookoutBoat = true;

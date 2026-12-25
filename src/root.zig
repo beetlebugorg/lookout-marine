@@ -246,6 +246,7 @@ pub const NativeKind = cthost.NativeKind;
 const Lock = @import("lock.zig").Lock;
 const Wake = @import("wake.zig").Wake;
 const Reading = @import("plugin/store.zig").Reading;
+const DeviceFix = @import("plugin/broker.zig").DeviceFix;
 const RwLock = @import("lock.zig").RwLock;
 const sleepMs = @import("lock.zig").sleepMs;
 
@@ -2054,6 +2055,28 @@ pub const Lookout = struct {
         if (r.stale or r.value != .position) return .lost;
         out.* = .{ r.value.position.lon, r.value.position.lat };
         return .live;
+    }
+
+    /// How far from the truth the position can be, in meters, when it is that of the
+    /// receiver of this device. Null when an instrument of the boat gives it, and when
+    /// there is none.
+    pub fn deviceGives(self: *Lookout) ?f64 {
+        if (!plugins_on) return null;
+        const ps = self.plugins orelse return null;
+        const now = phost.broker.wallMs();
+        const r = ps.vessels.readElected("navigation.position", now) orelse return null;
+        if (r.stale or r.value != .position or r.source != phost.store.device_source) return null;
+        return ps.vessels.reading(phost.broker.accuracy_path, now).value;
+    }
+
+    /// A position of the receiver of this device, or null when the person switched it
+    /// off. False when it does not count.
+    pub fn deviceFix(self: *Lookout, fix: ?DeviceFix) bool {
+        if (!plugins_on) return false;
+        const ps = self.plugins orelse return false;
+        if (fix) |f| return ps.br.deviceFix(f, phost.broker.wallMs());
+        ps.br.deviceOff();
+        return false;
     }
 
     /// A number of the boat, such as `navigation.speedOverGround`, with its

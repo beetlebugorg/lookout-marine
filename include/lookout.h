@@ -255,6 +255,38 @@ typedef enum {
  * asked for permission (phones and tablets). */
 int lookout_own_ship(lookout *h, double *lon, double *lat);
 
+/* ---- the position of this device ------------------------------------------ */
+/*
+ * A phone or a tablet has a receiver of its own. The shell gives its positions
+ * here, and only after a person asked for it. The core treats it as one more
+ * source, always behind the instruments of the boat:
+ *
+ *   - It counts only while no instrument gives a position. Then the position,
+ *     the course, and the speed all come from the device, so never one from
+ *     each.
+ *   - An error of more than 500 m is no position on a chart.
+ *   - It gives no heading. A phone lies in any direction.
+ *
+ * When the receiver falls silent, the position is lost as any other one, and the
+ * core sounds its alarm.
+ */
+
+/* One position. `accuracy_m` is the radius in which the device believes that it is.
+ * `course` is in degrees true and `speed` in metres a second over the ground: NaN
+ * when the device does not know them, and never 0. `age_s` is how old the position
+ * is. Returns 1 when it counts, and 0 when the boat has a better one or it is not
+ * good enough. */
+int lookout_device_fix(lookout *h, double lon, double lat, double accuracy_m,
+                       double course, double speed, double age_s);
+
+/* The person switched it off. Its last position goes with no alarm. */
+void lookout_device_off(lookout *h);
+
+/* 1 when the live position of lookout_own_ship is that of this device, with its
+ * accuracy in metres. 0 for an instrument of the boat, and with no live position.
+ * A readout must say which of the two it shows. */
+int lookout_device_gives(lookout *h, double *accuracy_m);
+
 /* One number of the boat, by its Signal K path: metres, metres per second,
  * kelvin, pascals, and degrees for an angle, not radians. For example
  * navigation.speedOverGround, navigation.courseOverGroundTrue,

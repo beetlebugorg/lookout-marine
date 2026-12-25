@@ -9,7 +9,7 @@ set root [file dirname [file dirname [file dirname [file normalize [info script]
 source [file join $root test/drive.tcl]
 source [file join $root test/core.tcl]
 source [file join $root test/app/plugins.tcl]
-foreach file {app motion net icons chart/gestures chart/ripple chart/menu chart/files chart/goto chart/font hud/cross hud/numbers hud/scale hud/picture hud/buttons hud/fix hud/work hud/what pick/report pick/aim pick/hold pick/hover alarm/sound alarm/banner library/ready page settings/chart setup/depths setup/flow setup/ready library/charts noaa/coast noaa/waters online/links plugins boat/nearby boat/tables settings/advanced licenses about window single commands menu screen start splash glass rest} {
+foreach file {app motion net icons chart/gestures chart/ripple chart/menu chart/files chart/goto chart/font hud/cross hud/numbers hud/scale hud/picture hud/buttons hud/fix hud/work hud/what pick/report pick/aim pick/hold pick/hover alarm/sound alarm/banner library/ready page settings/chart setup/depths setup/flow setup/ready library/charts noaa/coast noaa/waters online/links plugins boat/nearby boat/device boat/tables settings/advanced licenses about window single commands menu screen start splash glass rest} {
     source [file join $root app/$file.tcl]
 }
 set f [open [file join $root app/theme.css]]
@@ -26,6 +26,11 @@ namespace eval net { variable now {} last 0 on 1 }
 namespace eval ::ztcl {}
 proc ::ztcl::device {verb args} {
     if {$verb eq "cancel"} { dict unset ::lan::now [lindex $args 0]; return }
+    if {$verb eq "location"} {
+        if {$args eq "available"} { return $::lan::place }
+        dict set ::lan::now place $args
+        return place
+    }
     if {!$::lan::on} { error "DNS-SD is not available on this platform" }
     dict set ::lan::now device[incr ::lan::last] $args
     return device$::lan::last
@@ -43,6 +48,9 @@ proc lan::server {type name host port} {
     says browse $type [dict create found $name type $type domain local.]
     says resolve $type [dict create resolved $name host $host port $port txt {}]
 }
+
+# What the receiver of this device says
+proc lan::place {args} { {*}[lindex [dict get $::lan::now place] end] $args; update }
 
 proc core::tell {args} { foreach e $args { event generate . <<Lookout$e>> }; update }
 
@@ -102,10 +110,11 @@ proc core::screen {} {
     set ::licenses::find ""
     set ::licenses::copied ""
     nearby::Stop
-    namespace eval ::lan { variable now {} on 1 }
+    namespace eval ::receiver { variable handle "" state "" accuracy 0 from "" }
+    namespace eval ::lan { variable now {} on 1 place 1 }
     namespace eval ::core {
         variable state open building 0 withdrawn 0 view {-76.4767 38.9763 14 0} scale 25000.0 overscale 1.0 follow off courseup off
-        variable water [lrepeat 48 60] outdated {} fix {state live lon -76.4596 lat 38.9671} pins {} pinned {640 300} at {-76.4663 38.9702} symbol {} objects {} alerts {} danger {} remembered 0 plugins $::plugins table {} open 0 file {} config {} answer reconnecting scheme day mariner {} languages {} charts {} sets {} noaa {} here {} online {} pictures {} layers {} alone 0 added {} hull {} byhand 0 setup_done 0 setup_full 0 progress {state idle path {} done 0 total 0 chart {} reason {}} marks {} on {} full 0
+        variable water [lrepeat 48 60] outdated {} fix {state live lon -76.4596 lat 38.9671} pins {} pinned {640 300} at {-76.4663 38.9702} symbol {} objects {} alerts {} danger {} remembered 0 plugins $::plugins table {} open 0 file {} config {} answer reconnecting scheme day mariner {} languages {} charts {} sets {} noaa {} here {} online {} pictures {} layers {} alone 0 added {} hull {} byhand 0 setup_done 0 setup_full 0 setup_position 0 device {} progress {state idle path {} done 0 total 0 chart {} reason {}} marks {} on {} full 0
     }
     boat {value 2.675 age 0.4 state live} {value 327.2 age 0.4 state live} {value 5.42 age 0.8 state live}
     does chart {verb args} {
@@ -127,6 +136,7 @@ proc core::screen {} {
         return
     }
     does boat {verb args} {
+        if {$verb eq "device"} { set ::core::device $args; return }
         if {$verb eq "position"} { return $::core::fix }
         lmap path $args { expr {[dict exists $::core::values $path] ? [dict get $::core::values $path] : "value {} age {} state none"} }
     }

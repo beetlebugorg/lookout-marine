@@ -303,6 +303,29 @@ pub const host_index: u32 = std.math.maxInt(u32);
 pub const host_id = "lookout";
 
 const position_path = "navigation.position";
+/// How far from the truth the position of the device can be, in meters. Signal K has no
+/// path for it.
+pub const accuracy_path = "navigation.position.accuracy";
+
+/// A position of the receiver of the device
+pub const DeviceFix = struct {
+    lon: f64,
+    lat: f64,
+    /// The radius in meters in which the device believes that it is
+    accuracy_m: f64,
+    /// Degrees and meters a second over the ground, or null when it does not know them
+    course: ?f64 = null,
+    speed: ?f64 = null,
+    age_ms: i64 = 0,
+
+    /// With a larger error it says in which town the boat is, and no more. That is no
+    /// position on a chart.
+    pub const max_accuracy_m = 500;
+
+    fn good(f: DeviceFix) bool {
+        return @abs(f.lat) <= 90 and @abs(f.lon) <= 180 and f.accuracy_m >= 0 and f.accuracy_m <= max_accuracy_m;
+    }
+};
 
 /// A connection that a person switches off can still bring a position for this long.
 const still_sends_ms: i64 = 2_000;
@@ -393,6 +416,9 @@ pub const Broker = struct {
     /// Without it a 5 ms timer set from inside an event could fire 100 ms late.
     /// A pipe on POSIX, a loopback socket pair on Windows (see net.wakePair).
     wake: [2]net.Socket = .{ net.invalid, net.invalid },
+
+    /// The device has values in `vessels`.
+    device_in: std.atomic.Value(bool) = .init(false),
 
     next_tick: i64 = 0,
     last_ais_ms: i64 = 0,
@@ -1107,6 +1133,7 @@ pub const Broker = struct {
         const r = self.vessels.readElected(position_path, wall_ms);
         if (r) |v| self.dropSwitchedOff(v, wall_ms);
         const source: ?SourceId = if (r) |v| (if (v.stale or v.value != .position) null else v.source) else null;
+        if (source) |s| if (s != vstore.device_source) self.dropDevice(wall_ms);
         const told = blk: {
             self.mu.lock();
             defer self.mu.unlock();
@@ -1123,6 +1150,46 @@ pub const Broker = struct {
         if (told == .nothing) return;
         if (told == .lost) _ = self.hold(host_index, host_id, lost_fix, true);
         self.tellNews();
+    }
+
+    /// A position of the device. It counts only while no instrument of the boat gives
+    /// one, and then all of its values go together: a position of the one with the speed
+    /// of the other is true for neither. Its heading is not here, as a phone lies in any
+    /// direction. False when it does not count.
+    pub fn deviceFix(self: *Broker, f: DeviceFix, wall_ms: i64) bool {
+        if (!f.good()) return false;
+        if (self.vessels.readElected(position_path, wall_ms)) |r| {
+            if (!r.stale and r.value == .position and r.source != vstore.device_source) {
+                self.dropDevice(wall_ms);
+                return false;
+            }
+        }
+        const at = wall_ms - @max(0, f.age_ms);
+        self.device_in.store(true, .release);
+        self.setDevice(position_path, .{ .position = .{ .lat = f.lat, .lon = f.lon } }, at);
+        self.setDevice(accuracy_path, .{ .number = f.accuracy_m }, at);
+        self.setDevice("navigation.courseOverGroundTrue", if (f.course) |x| .{ .number = x } else .none, at);
+        self.setDevice("navigation.speedOverGround", if (f.speed) |x| .{ .number = x } else .none, at);
+        return true;
+    }
+
+    fn setDevice(self: *Broker, path: []const u8, v: vstore.Value, at: i64) void {
+        var buf: [128]u8 = undefined;
+        const json = v.toJson(&buf) catch return;
+        self.vessels.set(path, json, at, vstore.device_source) catch {};
+    }
+
+    /// The person switched the position of the device off, so nothing is lost.
+    pub fn deviceOff(self: *Broker) void {
+        self.vessels.clearPath(position_path, vstore.device_source, wallMs());
+        self.dropDevice(wallMs());
+        self.mu.lock();
+        defer self.mu.unlock();
+        self.forgetFixLocked(vstore.device_source, 1);
+    }
+
+    fn dropDevice(self: *Broker, wall_ms: i64) void {
+        if (self.device_in.swap(false, .acq_rel)) self.vessels.clearSource(vstore.device_source, wall_ms);
     }
 
     /// A lost position stays in the store, and the chart shows the last place of the
@@ -3417,6 +3484,60 @@ test "a lost position is one alarm of the host, which ends when the position is 
     // The person takes the right to give a position away.
     b.withdraw(0, .vessel_publish, f.wall);
     try f.go(null, 120);
+    try t.expectEqual(@as(usize, 0), b.alerts.items.len);
+}
+
+test "the position of the device counts only while the boat gives none, and never mixes" {
+    var vessels = try vstore.Store.init(t.allocator);
+    defer vessels.deinit();
+    var ais = ais_store.AisStore.init(t.allocator);
+    defer ais.deinit();
+    var b = Broker.init(t.allocator, &vessels, &ais, .{});
+    defer b.deinit();
+    const wall = wallMs();
+    const mono = monoMs();
+    const speed = "navigation.speedOverGround";
+    const here: DeviceFix = .{ .lon = -76.46, .lat = 38.97, .accuracy_m = 12, .course = 90, .speed = 2 };
+
+    // Too far from the truth, or no place on the earth
+    var bad = here;
+    bad.accuracy_m = 501;
+    try t.expect(!b.deviceFix(bad, wall));
+    bad.accuracy_m = std.math.nan(f64);
+    try t.expect(!b.deviceFix(bad, wall));
+    bad = here;
+    bad.lat = 91;
+    try t.expect(!b.deviceFix(bad, wall));
+    try t.expect(vessels.readElected(position_path, wall) == null);
+
+    try t.expect(b.deviceFix(here, wall));
+    b.watchFix(mono, mono, wall);
+    try t.expectEqual(vstore.device_source, vessels.readElected(position_path, wall).?.source);
+    try t.expectEqual(@as(f64, 2), vessels.reading(speed, wall).value);
+    try t.expectEqual(@as(f64, 12), vessels.reading(accuracy_path, wall).value);
+    // At anchor the phone knows no course.
+    var still = here;
+    still.course = null;
+    try t.expect(b.deviceFix(still, wall));
+    try t.expectEqual(vstore.Reading.State.lost, vessels.reading("navigation.courseOverGroundTrue", wall).state);
+
+    // The boat gives a position and no speed: that of the phone goes with its position.
+    try vessels.set(position_path, "{\"lat\":1,\"lon\":2}", wall + 1000, 1);
+    b.watchFix(mono + 1000, mono + 1000, wall + 1000);
+    try t.expectEqual(vstore.Reading.State.none, vessels.reading(speed, wall + 1000).state);
+    try t.expectEqual(vstore.Reading.State.none, vessels.reading(accuracy_path, wall + 1000).state);
+    try t.expect(!b.deviceFix(here, wall + 1000));
+    try t.expectEqual(@as(SourceId, 1), vessels.readElected(position_path, wall + 1000).?.source);
+
+    // The boat falls silent, and the phone takes over with no alarm.
+    try t.expect(b.deviceFix(here, wall + 9000));
+    try t.expectEqual(vstore.device_source, vessels.readElected(position_path, wall + 9000).?.source);
+    b.watchFix(mono + 9000, mono + 9000, wall + 9000);
+    try t.expectEqual(@as(usize, 0), b.alerts.items.len);
+
+    // Switched off by the person, it is not lost. The clock of the test is ahead.
+    b.deviceOff();
+    b.watchFix(mono + 60_000, mono + 60_000, wall + 60_000);
     try t.expectEqual(@as(usize, 0), b.alerts.items.len);
 }
 

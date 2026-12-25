@@ -1,6 +1,6 @@
 //! Ownship: draws the boat.
 //!
-//! Five objects, all off `navigation.position`:
+//! Its objects, all off `navigation.position`:
 //!
 //!   ownship  the boat symbol, rotated to true heading (course over ground
 //!            when there is no heading sensor and the boat makes way)
@@ -12,6 +12,8 @@
 //!            in a tide
 //!   cog_end  a ring on the end of that vector, held at one screen size
 //!   track    where the boat has been, up to 600 kept positions
+//!   error    a circle in which the boat is, when the position is that of a phone
+//!            and more than 50 m from the truth is possible
 //!   last     an open hull at the last place, while the position is lost
 //!
 //! A fix arriving is what adds a point to the track. `draw` reads the track
@@ -43,6 +45,8 @@ pub const inputs = struct {
     pub const magnetic = lk.subscribeNumber("navigation.headingMagnetic", .{ .optional = true });
     pub const course = lk.subscribeNumber("navigation.courseOverGroundTrue", .{ .optional = true });
     pub const speed = lk.subscribeNumber("navigation.speedOverGround", .{ .optional = true });
+    /// Meters, only with a position of the device that Lookout runs on
+    pub const accuracy = lk.subscribeNumber("navigation.position.accuracy", .{ .optional = true });
 };
 
 /// Heading line length: 0.1 nm, the same as an AIS target's heading line, so
@@ -62,6 +66,11 @@ const cog_min_sog_mps: f64 = 0.05;
 const cog_ring_pt: f64 = 4.0;
 const cog_ring_width_pt: f64 = 1.5;
 
+/// From this error on, the sign of the boat alone says more than anybody knows. A
+/// harbor is not much wider.
+const error_min_m: f64 = 50;
+const error_points = 72;
+
 /// Track spacing gates. Distance is what thins the track. The time gate rejects
 /// the same fix offered twice, which is what a cycle carrying only heading,
 /// course or speed offers, and a clock that went backwards. It is half the
@@ -76,6 +85,7 @@ const track_min_m: f64 = 2.0;
 /// fixes were.
 const hdg_style = lk.Chart.Line{ .color = .ownship, .width_pt = 2.0, .anchor = .ownship };
 const cog_style = lk.Chart.Line{ .color = .ownship, .width_pt = 1.5, .anchor = .ownship };
+const error_style = lk.Chart.Line{ .color = .ownship, .width_pt = 1.5, .anchor = .ownship };
 const track_style = lk.Chart.Line{ .color = .track, .width_pt = 1.5 };
 
 var track: trk.Track = .{};
@@ -126,6 +136,7 @@ pub fn draw(c: *lk.Chart) void {
         }
     }
 
+    if (inputs.accuracy.fresh()) |m| if (m > error_min_m) drawError(c, boat, m);
     drawTrack(c);
 
     const magnetic = compass == null and inputs.magnetic.fresh() != null;
@@ -133,6 +144,13 @@ pub fn draw(c: *lk.Chart) void {
         rotationSource(compass, course, rot),
         if (magnetic) ", magnetic compass, no variation" else "",
     });
+}
+
+/// The circle has the size of the error on the water.
+fn drawError(c: *lk.Chart, boat: lk.Point, radius_m: f64) void {
+    var ring_pts: [error_points + 1]lk.Point = undefined;
+    for (&ring_pts, 0..) |*p, i| p.* = boat.destination(360.0 / @as(f64, error_points) * @as(f64, @floatFromInt(i % error_points)), radius_m);
+    c.line("error", &ring_pts, error_style);
 }
 
 fn drawTrack(c: *lk.Chart) void {

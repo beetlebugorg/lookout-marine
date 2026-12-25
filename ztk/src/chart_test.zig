@@ -378,6 +378,7 @@ const Core = struct {
     fix: c_int = 0,
     /// The state of the position: 0 none, 1 lost, 2 live
     own: c_int = 0,
+    device: ?[6]f64 = null,
     speed: f64 = 0,
     alerts_seq: u64 = 0,
     alert: c.Alert = .{ .id = 3, .plugin = "ais", .title = "CPA", .body = "ANNE: {", .severity = .alarm, .acknowledged = 0, .raised = 5999, .ended = 0 },
@@ -465,6 +466,9 @@ const Core = struct {
         .course_up_set = courseupSet,
         .course_up_active = courseupActive,
         .own_ship = ownShip,
+        .device_fix = deviceFix,
+        .device_off = deviceOff,
+        .device_gives = deviceGives,
         .fmt_position = fmtFull,
         .fmt_position_compact = fmtShort,
         .fmt_scale = fmtScale,
@@ -1221,6 +1225,18 @@ const Core = struct {
         n.* = if (of(h).charts > 1) codes.all.len else 0;
         return &codes.all;
     }
+    fn deviceFix(h: *c.Handle, lon: f64, lat: f64, accuracy: f64, course: f64, speed: f64, age: f64) callconv(.c) c_int {
+        of(h).device = .{ lon, lat, accuracy, course, speed, age };
+        return 1;
+    }
+    fn deviceOff(h: *c.Handle) callconv(.c) void {
+        of(h).device = null;
+    }
+    fn deviceGives(h: *c.Handle, accuracy: ?*f64) callconv(.c) c_int {
+        const d = of(h).device orelse return 0;
+        accuracy.?.* = d[2];
+        return 1;
+    }
     fn ownShip(h: *c.Handle, lon: ?*f64, lat: ?*f64) callconv(.c) c_int {
         if (of(h).own == 2) {
             lon.?.* = of(h).view.lon + 1;
@@ -1722,6 +1738,26 @@ test "a number of the boat comes after the first ask, and its age grows with no 
     try r.expect("dict get [lindex [lookout::boat value speed] 0] state", "lost");
     try r.expect("lookout::boat position", "state none");
     try r.expect("catch {lookout::boat value {}}; lrange $::errorCode 0 2", "LOOKOUT boat ARGS");
+}
+
+test "a position of the device goes to the core, and the state says that it is one" {
+    var r: Rig = undefined;
+    try rig(&r);
+    defer r.deinit();
+    _ = try r.it.eval("lookout::boat device -76.46 38.97 12 -speed 2.5 -age 1; lookout::alert place 3 -command {lappend ::where}");
+    try r.until("info exists ::where", "1");
+    const d = r.core.device.?;
+    try testing.expectEqual([3]f64{ -76.46, 38.97, 12 }, d[0..3].*);
+    try testing.expect(std.math.isNan(d[3]));
+    try testing.expectEqual([2]f64{ 2.5, 1 }, d[4..6].*);
+    r.core.own = 2;
+    news(&r);
+    try r.until("dict get [lookout::boat position] state", "live");
+    try r.expect("dict get [lookout::boat position] accuracy", "12.0");
+    _ = try r.it.eval("lookout::boat device off");
+    try r.until("dict exists [lookout::boat position] accuracy", "0");
+    try r.expect("catch {lookout::boat device on}; lrange $::errorCode 0 2", "LOOKOUT boat ARGS");
+    try r.expect("catch {lookout::boat device 0 91 5}", "1");
 }
 
 test "an alert shows its vessel and the boat, also when the position of the boat was lost" {

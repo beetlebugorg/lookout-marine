@@ -363,6 +363,9 @@ pub const Api = struct {
     chart_languages: *const fn (*Handle, *usize) callconv(.c) ?[*]const Text,
     memory_warning: *const fn (*Handle) callconv(.c) void,
     set_wake: *const fn (*Handle, ?WakeFn, ?*anyopaque) callconv(.c) void,
+    device_fix: *const fn (*Handle, f64, f64, f64, f64, f64, f64) callconv(.c) c_int,
+    device_off: *const fn (*Handle) callconv(.c) void,
+    device_gives: *const fn (*Handle, ?*f64) callconv(.c) c_int,
     boat_value: *const fn (*Handle, [*:0]const u8, ?*f64, ?*f64) callconv(.c) c_int,
     /// From any thread.
     picks_at_spot: *const fn (*Handle, *const Spot) callconv(.c) ?*Picks,
@@ -517,6 +520,9 @@ pub const core: Api = .{
     .chart_languages = lookout_chart_languages,
     .memory_warning = lookout_memory_warning,
     .set_wake = lookout_set_wake,
+    .device_fix = lookout_device_fix,
+    .device_off = lookout_device_off,
+    .device_gives = lookout_device_gives,
     .boat_value = lookout_boat_value,
     .picks_at_spot = lookout_picks_at_spot,
     .picks_free = lookout_picks_free,
@@ -764,6 +770,9 @@ extern fn lookout_font_covers(bytes: [*]const u8, len: usize, codepoint: u32) c_
 extern fn lookout_label_font_covers(codepoint: u32) c_int;
 extern fn lookout_chart_languages(h: *Handle, out_n: *usize) ?[*]const Text;
 extern fn lookout_memory_warning(h: *Handle) void;
+extern fn lookout_device_fix(h: *Handle, lon: f64, lat: f64, accuracy_m: f64, course: f64, speed: f64, age_s: f64) c_int;
+extern fn lookout_device_off(h: *Handle) void;
+extern fn lookout_device_gives(h: *Handle, accuracy_m: ?*f64) c_int;
 extern fn lookout_boat_value(h: *Handle, path: [*:0]const u8, value: ?*f64, age_s: ?*f64) c_int;
 extern fn lookout_picks_at_spot(h: *Handle, spot: *const Spot) ?*Picks;
 extern fn lookout_picks_free(p: *Picks) void;

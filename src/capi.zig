@@ -675,6 +675,36 @@ export fn lookout_own_ship(h: ?*lookout, lon: ?*f64, lat: ?*f64) c_int {
     return @backingInt(state);
 }
 
+/// A position of the receiver of this device. See lookout.h.
+export fn lookout_device_fix(h: ?*lookout, lon: f64, lat: f64, accuracy_m: f64, course: f64, speed: f64, age_s: f64) c_int {
+    const l = locked(h);
+    defer l.apiUnlock();
+    return @intFromBool(l.deviceFix(.{
+        .lon = lon,
+        .lat = lat,
+        .accuracy_m = accuracy_m,
+        .course = if (std.math.isFinite(course)) course else null,
+        .speed = if (std.math.isFinite(speed)) speed else null,
+        .age_ms = std.math.lossyCast(i64, age_s * 1000),
+    }));
+}
+
+/// The person switched the position of this device off. See lookout.h.
+export fn lookout_device_off(h: ?*lookout) void {
+    const l = locked(h);
+    defer l.apiUnlock();
+    _ = l.deviceFix(null);
+}
+
+/// 1 when the live position is that of this device. See lookout.h.
+export fn lookout_device_gives(h: ?*lookout, accuracy_m: ?*f64) c_int {
+    const l = locked(h);
+    defer l.apiUnlock();
+    const m = l.deviceGives() orelse return 0;
+    if (accuracy_m) |o| o.* = m;
+    return 1;
+}
+
 /// One number of the boat and how much to believe it. See lookout.h.
 export fn lookout_boat_value(h: ?*lookout, path: ?[*:0]const u8, value: ?*f64, age_s: ?*f64) c_int {
     const l = locked(h);

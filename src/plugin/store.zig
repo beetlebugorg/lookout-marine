@@ -77,6 +77,10 @@ else
 /// plugin that holds a list of them, or a host service.
 pub const SourceId = u32;
 
+/// The receiver of the phone, the tablet, or the computer that Lookout runs on. It has
+/// the last place in the order, also behind a source that comes later.
+pub const device_source: SourceId = std.math.maxInt(SourceId);
+
 /// A subscription handle. Ids are never reused, so a stale handle is inert.
 pub const SubId = u32;
 
@@ -242,7 +246,9 @@ pub const Store = struct {
 
     fn ensureSourceLocked(self: *Store, source_id: SourceId) !void {
         for (self.sources.items) |s| if (s == source_id) return;
-        try self.sources.append(self.alloc, source_id);
+        const n = self.sources.items.len;
+        const last = n > 0 and self.sources.items[n - 1] == device_source;
+        try self.sources.insert(self.alloc, if (last) n - 1 else n, source_id);
     }
 
     /// Set the staleness window for every path under `prefix`. The prefix is
@@ -525,11 +531,13 @@ pub const Store = struct {
 
     /// Priority order with the fresh-first rule. Sources are tried in
     /// registration order; the first one holding a value inside the path's
-    /// staleness window wins. If none is fresh, the most recent stale value is
+    /// staleness window wins. One that says "I have none" now does not hide the
+    /// value of a later one. If none is fresh, the most recent stale value is
     /// returned flagged stale — a mariner is told the fix is old, not left with
     /// a blank where a boat was.
     fn electLocked(self: *const Store, e: *const Entry, now_ms: i64) ?PathValue {
         var stale_best: ?Slot = null;
+        var says_none: ?PathValue = null;
         for (self.sources.items) |sid| {
             const slot = for (e.slots.items) |s| {
                 if (s.source == sid) break s;
@@ -537,16 +545,20 @@ pub const Store = struct {
             const age = now_ms - slot.ts_ms;
             // A value from the future is from before the clock was set back.
             if (!slot.old and @abs(age) <= e.staleness_ms) {
-                return .{
+                const fresh: PathValue = .{
                     .value = slot.value,
                     .ts_ms = slot.ts_ms,
                     .age_ms = age,
                     .source = slot.source,
                     .stale = false,
                 };
+                if (slot.value != .none) return fresh;
+                if (says_none == null) says_none = fresh;
+                continue;
             }
             if (stale_best == null or slot.ts_ms > stale_best.?.ts_ms) stale_best = slot;
         }
+        if (says_none) |r| return r;
         const slot = stale_best orelse return null;
         return .{
             .value = slot.value,
@@ -740,6 +752,31 @@ test "one staleness window rules every path and a family can be overridden" {
     try s.setFamilyStaleness("environment.wind.", 30_000);
     try t.expect(!s.readElected("environment.wind.directionTrue", 20_000).?.stale);
     try t.expect(s.readElected("environment.depth.belowTransducer", 20_000).?.stale);
+}
+
+test "a source that has no value now does not hide that of a later one" {
+    var s = try Store.init(t.allocator);
+    defer s.deinit();
+    try s.registerSource(1);
+    try s.registerSource(2);
+    try s.set("navigation.position", "null", 1_000, 1);
+    try t.expect(s.readElected("navigation.position", 1_000).?.value == .none);
+    try s.set("navigation.position", pos_b, 1_000, 2);
+    try t.expectEqual(@as(SourceId, 2), s.readElected("navigation.position", 1_000).?.source);
+    // An old one does not count.
+    try s.set("navigation.position", "null", 9_000, 1);
+    try t.expect(s.readElected("navigation.position", 9_000).?.value == .none);
+}
+
+test "the device stays behind a source that comes later" {
+    var s = try Store.init(t.allocator);
+    defer s.deinit();
+    try s.registerSource(device_source);
+    try s.set("navigation.position", pos_a, 1_000, device_source);
+    try s.registerSource(1);
+    try s.set("navigation.position", pos_b, 1_000, 2);
+    try t.expectEqual(@as(SourceId, 2), s.readElected("navigation.position", 1_000).?.source);
+    try t.expectEqualSlices(SourceId, &.{ 1, 2, device_source }, s.sources.items);
 }
 
 test "an unregistered source publishes at lowest priority" {
