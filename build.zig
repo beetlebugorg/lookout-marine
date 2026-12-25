@@ -234,6 +234,14 @@ pub fn build(b: *std.Build) void {
     // standardOptimizeOption, which would keep the no-flag default at Debug.)
     const optimize = b.option(std.builtin.Optimize, "optimize", "Prioritize performance, safety, or binary size") orelse .fast;
 
+    // How `zig build test` compiles the programs it runs. Debug: a test measures
+    // no speed, most of a cold run was LLVM optimising programs that run once
+    // for under a second, and debug adds the safety checks that .fast leaves
+    // out. `-Dtest-optimize=fast` runs the same tests on the optimised code.
+    // The chart engine that they link has this mode too. The renderer keeps
+    // `optimize`.
+    const test_optimize = b.option(std.builtin.Optimize, "test-optimize", "Optimize mode of the test programs (default debug)") orelse .debug;
+
     // charttable draws the chart. It owns the style, the tile sources, the
     // tessellators and the GPU; src/ct/ drives it and the host keeps only what
     // is above the renderer (the library, picks, overlays, the plugin layer).
@@ -579,6 +587,34 @@ pub fn build(b: *std.Build) void {
     b.step("bake-host", "Bake a few cells out of $LOOKOUT_BAKE_ARCHIVE").dependOn(&bake_host_run.step);
 
     // ---- unit tests ----
+    // The engine that the test programs link, in the mode of the tests.
+    const test_dep_args = .{ .target = target, .optimize = test_optimize, .@"android-ndk" = android_ndk, .@"android-api" = android_api, .sysroot = sysroot_opt };
+    const test_tile57 = (if (haveLocalDep(b, "tile57"))
+        b.lazyDependency("tile57_local", test_dep_args)
+    else
+        b.lazyDependency("tile57", test_dep_args)) orelse return;
+    var test_cfg = cfg;
+    test_cfg.tile57_lib = test_tile57.builder.named_lazy_paths.get("libtile57_a") orelse return;
+
+    // The two leaf modules again, in the mode of the tests.
+    const test_owned_mod = b.createModule(.{
+        .root_source_file = b.path("src/owned.zig"),
+        .target = target,
+        .optimize = test_optimize,
+    });
+    const test_plugins_mod = b.createModule(.{
+        .root_source_file = b.path("src/plugins.zig"),
+        .target = target,
+        .optimize = test_optimize,
+    });
+    test_plugins_mod.addImport("owned", test_owned_mod);
+
+    // This program and the one of src/plugin/host.zig below stay in `optimize`.
+    // They hold the test of stack.zig that adds 600 KB of thread-local data,
+    // which debug keeps and .fast drops. With it no thread of 512 KB starts,
+    // and the servers of the tests in broker/http.zig and broker/ws.zig are
+    // such threads. pictures.zig also tests a render in 256 KB of stack, and
+    // the frames of debug code are larger than that.
     const test_mod = b.createModule(.{
         .root_source_file = b.path("src/root.zig"),
         .target = target,
@@ -587,7 +623,7 @@ pub fn build(b: *std.Build) void {
     });
     test_mod.addImport("plugins", plugins_mod);
     test_mod.addImport("owned", owned_mod);
-    cfg.apply(test_mod, true);
+    test_cfg.apply(test_mod, true);
     for ([_][]const u8{ "US4TE3W0", "US5OR2XF" }) |cell| {
         test_mod.addAnonymousImport(b.fmt("cell_{s}", .{cell}), .{
             .root_source_file = b.path(b.fmt("test/cells/{s}.000", .{cell})),
@@ -599,8 +635,15 @@ pub fn build(b: *std.Build) void {
 
     // The day run exits nonzero when its chart is missing, before it opens
     // anything.
-    if (dev_exe) |dev| {
-        const missing = b.addRunArtifact(dev);
+    if (plugins) {
+        const dev_test_mod = b.createModule(.{
+            .root_source_file = b.path("src/plugin_dev_main.zig"),
+            .target = target,
+            .optimize = test_optimize,
+            .link_libc = true,
+        });
+        test_cfg.apply(dev_test_mod, true);
+        const missing = b.addRunArtifact(b.addExecutable(.{ .name = "lookout-plugin-dev", .root_module = dev_test_mod }));
         missing.addArgs(&.{ "--chart", "test/no-such-chart.pmtiles" });
         missing.expectStdErrEqual("lookout-plugin-dev: no chart at test/no-such-chart.pmtiles\n");
         missing.expectExitCode(2);
@@ -658,7 +701,7 @@ pub fn build(b: *std.Build) void {
         const mod = b.createModule(.{
             .root_source_file = b.path(path),
             .target = target,
-            .optimize = optimize,
+            .optimize = test_optimize,
             .link_libc = true, // the stores' and overlay's lock is os_unfair_lock
         });
         // A plugin file that declares its settings imports lk2 for the types
@@ -667,16 +710,20 @@ pub fn build(b: *std.Build) void {
         mod.addImport("lk2", b.createModule(.{
             .root_source_file = b.path("plugins/common/lk2.zig"),
             .target = target,
-            .optimize = optimize,
+            .optimize = test_optimize,
         }));
-        // overlay.zig and markers.zig do their geometry in the renderer's
-        // world space, so they take its camera. Cheap for the roots that do
-        // not: an unimported module is not analysed.
-        mod.addImport("charttable", cfg.charttable_mod);
+        // These two do their geometry in the renderer's world space, so they
+        // take its camera. The other roots must not have it: the renderer
+        // brings the C sources of its image codecs and the Vulkan loader, and
+        // those are compiled and linked even when no line imports the module.
+        // A new root that needs it fails to compile until it is named here.
+        if (std.mem.eql(u8, path, "src/overlay.zig") or std.mem.eql(u8, path, "src/waiting.zig")) {
+            mod.addImport("charttable", cfg.charttable_mod);
+            if (cfg.vk_loader) mod.linkSystemLibrary("vulkan", .{});
+        }
         // src/plugins.zig hangs its shapes off the read arena; cheap for the
         // roots that do not, because an unimported module is not analysed.
-        mod.addImport("owned", owned_mod);
-        if (cfg.vk_loader) mod.linkSystemLibrary("vulkan", .{});
+        mod.addImport("owned", test_owned_mod);
         test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = mod })).step);
     }
 
@@ -886,7 +933,7 @@ pub fn build(b: *std.Build) void {
         const wasm_mod = b.createModule(.{
             .root_source_file = b.path("src/plugin/wasm.zig"),
             .target = target,
-            .optimize = optimize,
+            .optimize = test_optimize,
             .link_libc = true,
         });
         wasm_mod.addImport("wasm_engine", wasm_engine.?);
@@ -894,7 +941,7 @@ pub fn build(b: *std.Build) void {
         const smoke_mod = b.createModule(.{
             .root_source_file = b.path("test/wasm_smoke.zig"),
             .target = target,
-            .optimize = optimize,
+            .optimize = test_optimize,
             .link_libc = true,
         });
         smoke_mod.addImport("wasm", wasm_mod);
@@ -908,16 +955,28 @@ pub fn build(b: *std.Build) void {
         // build as their own module — which is what lets the tests below use
         // them without the chart core. Rooting at host.zig picks up broker's
         // and the stores' tests too.
-        const host_mod = b.createModule(.{
+        const host_root_mod = b.createModule(.{
             .root_source_file = b.path("src/plugin/host.zig"),
             .target = target,
             .optimize = optimize,
             .link_libc = true,
         });
-        host_mod.addImport("plugins", plugins_mod);
-        host_mod.addImport("owned", owned_mod);
+        host_root_mod.addImport("plugins", plugins_mod);
+        host_root_mod.addImport("owned", owned_mod);
+        host_root_mod.addImport("wasm_engine", wasm_engine.?);
+        test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = host_root_mod })).step);
+
+        // The same module for the programs below, which import it: a module that
+        // is imported brings no tests, so those run in the program above only.
+        const host_mod = b.createModule(.{
+            .root_source_file = b.path("src/plugin/host.zig"),
+            .target = target,
+            .optimize = test_optimize,
+            .link_libc = true,
+        });
+        host_mod.addImport("plugins", test_plugins_mod);
+        host_mod.addImport("owned", test_owned_mod);
         host_mod.addImport("wasm_engine", wasm_engine.?);
-        test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = host_mod })).step);
 
         // The whole plugin layer end to end: manifests, grants, the broker's
         // natives, the event loop and the overlay store, driven by the echo
@@ -927,7 +986,7 @@ pub fn build(b: *std.Build) void {
             const ov_mod = b.createModule(.{
                 .root_source_file = b.path("src/overlay.zig"),
                 .target = target,
-                .optimize = optimize,
+                .optimize = test_optimize,
                 .link_libc = true,
             });
             // The store builds its geometry in the renderer's world space, so
@@ -939,11 +998,11 @@ pub fn build(b: *std.Build) void {
             const host_smoke_mod = b.createModule(.{
                 .root_source_file = b.path("test/host_smoke.zig"),
                 .target = target,
-                .optimize = optimize,
+                .optimize = test_optimize,
                 .link_libc = true,
             });
-            host_smoke_mod.addImport("plugins", plugins_mod);
-            host_smoke_mod.addImport("owned", owned_mod);
+            host_smoke_mod.addImport("plugins", test_plugins_mod);
+            host_smoke_mod.addImport("owned", test_owned_mod);
             host_smoke_mod.addImport("host", host_mod);
             host_smoke_mod.addImport("overlay", ov_mod);
             host_smoke_mod.addAnonymousImport("echo_plugin_wasm", .{ .root_source_file = bin });
@@ -969,11 +1028,11 @@ pub fn build(b: *std.Build) void {
                     const nmea_mod = b.createModule(.{
                         .root_source_file = b.path("test/nmea_multi.zig"),
                         .target = target,
-                        .optimize = optimize,
+                        .optimize = test_optimize,
                         .link_libc = true,
                     });
-                    nmea_mod.addImport("plugins", plugins_mod);
-                    nmea_mod.addImport("owned", owned_mod);
+                    nmea_mod.addImport("plugins", test_plugins_mod);
+                    nmea_mod.addImport("owned", test_owned_mod);
                     nmea_mod.addImport("host", host_mod);
                     nmea_mod.addAnonymousImport("nmea_plugin_wasm", .{ .root_source_file = nbin });
                     nmea_mod.addAnonymousImport("nmea_manifest", .{ .root_source_file = b.path("plugins/nmea0183/manifest.json") });
@@ -991,11 +1050,11 @@ pub fn build(b: *std.Build) void {
                     const sk_mod = b.createModule(.{
                         .root_source_file = b.path("test/signalk_host.zig"),
                         .target = target,
-                        .optimize = optimize,
+                        .optimize = test_optimize,
                         .link_libc = true,
                     });
-                    sk_mod.addImport("plugins", plugins_mod);
-                    sk_mod.addImport("owned", owned_mod);
+                    sk_mod.addImport("plugins", test_plugins_mod);
+                    sk_mod.addImport("owned", test_owned_mod);
                     sk_mod.addImport("host", host_mod);
                     sk_mod.addAnonymousImport("signalk_plugin_wasm", .{ .root_source_file = sbin });
                     sk_mod.addAnonymousImport("signalk_manifest", .{ .root_source_file = b.path("plugins/signalk/manifest.json") });
@@ -1015,11 +1074,11 @@ pub fn build(b: *std.Build) void {
                 const alarm_mod = b.createModule(.{
                     .root_source_file = b.path("test/ais_alarm.zig"),
                     .target = target,
-                    .optimize = optimize,
+                    .optimize = test_optimize,
                     .link_libc = true,
                 });
-                alarm_mod.addImport("plugins", plugins_mod);
-                alarm_mod.addImport("owned", owned_mod);
+                alarm_mod.addImport("plugins", test_plugins_mod);
+                alarm_mod.addImport("owned", test_owned_mod);
                 alarm_mod.addImport("host", host_mod);
                 alarm_mod.addImport("overlay", ov_mod);
                 alarm_mod.addAnonymousImport("ais_plugin_wasm", .{ .root_source_file = abin });
@@ -1037,11 +1096,11 @@ pub fn build(b: *std.Build) void {
                 const install_mod = b.createModule(.{
                     .root_source_file = b.path("test/install_host.zig"),
                     .target = target,
-                    .optimize = optimize,
+                    .optimize = test_optimize,
                     .link_libc = true,
                 });
-                install_mod.addImport("plugins", plugins_mod);
-                install_mod.addImport("owned", owned_mod);
+                install_mod.addImport("plugins", test_plugins_mod);
+                install_mod.addImport("owned", test_owned_mod);
                 install_mod.addImport("host", host_mod);
                 install_mod.addImport("overlay", ov_mod);
                 install_mod.addAnonymousImport("windline_plugin_wasm", .{ .root_source_file = wbin });
@@ -1066,11 +1125,11 @@ pub fn build(b: *std.Build) void {
             const isolation_mod = b.createModule(.{
                 .root_source_file = b.path("test/host_isolation.zig"),
                 .target = target,
-                .optimize = optimize,
+                .optimize = test_optimize,
                 .link_libc = true,
             });
-            isolation_mod.addImport("plugins", plugins_mod);
-            isolation_mod.addImport("owned", owned_mod);
+            isolation_mod.addImport("plugins", test_plugins_mod);
+            isolation_mod.addImport("owned", test_owned_mod);
             isolation_mod.addImport("host", host_mod);
             isolation_mod.addImport("overlay", ov_mod);
             isolation_mod.addAnonymousImport("echo_plugin_wasm", .{ .root_source_file = bin });
@@ -1097,11 +1156,11 @@ pub fn build(b: *std.Build) void {
             const restart_mod = b.createModule(.{
                 .root_source_file = b.path("test/host_restart.zig"),
                 .target = target,
-                .optimize = optimize,
+                .optimize = test_optimize,
                 .link_libc = true,
             });
-            restart_mod.addImport("plugins", plugins_mod);
-            restart_mod.addImport("owned", owned_mod);
+            restart_mod.addImport("plugins", test_plugins_mod);
+            restart_mod.addImport("owned", test_owned_mod);
             restart_mod.addImport("host", host_mod);
             restart_mod.addImport("overlay", ov_mod);
             restart_mod.addAnonymousImport("echo_plugin_wasm", .{ .root_source_file = bin });
