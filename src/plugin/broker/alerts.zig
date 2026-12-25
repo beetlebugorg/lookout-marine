@@ -99,6 +99,21 @@ pub const Alert = struct {
         if (self.key.len > 0 or r.key.len > 0) return std.mem.eql(u8, self.key, r.key);
         return std.mem.eql(u8, self.title, r.title) and std.mem.eql(u8, self.body, r.body);
     }
+
+    /// The vessel that the alert is about. A plugin keys an alert on what is in
+    /// danger, so a key that ends in ":" and an MMSI names it.
+    pub fn vessel(self: Alert) ?u32 {
+        const at = std.mem.findScalarLast(u8, self.key, ':') orelse return null;
+        return std.fmt.parseInt(u32, self.key[at + 1 ..], 10) catch null;
+    }
+
+    /// A small window has room for one alarm: first a person in distress, then the
+    /// position of the boat, as no alarm about a ship comes without it, then all
+    /// others.
+    fn rank(self: Alert) u2 {
+        if (self.vessel()) |mmsi| if (ais_store.isDistress(mmsi)) return 0;
+        return if (self.plugin == broker.host_index and std.mem.eql(u8, self.key, broker.lost_fix.key)) 1 else 2;
+    }
 };
 
 pub fn freeAlert(alloc: std.mem.Allocator, a: Alert) void {
@@ -108,9 +123,9 @@ pub fn freeAlert(alloc: std.mem.Allocator, a: Alert) void {
 }
 
 /// The order a shell reads them in: what is still unanswered first, then the
-/// loudest, then the oldest. A mariner reads down from the thing that needs
-/// doing now, and an alert already on screen does not move when another
-/// arrives beneath it.
+/// loudest, then by `Alert.rank`, then the oldest. A mariner reads down from the
+/// thing that needs doing now, and an alert already on screen does not move when
+/// another of its kind arrives beneath it.
 pub const Order = struct {
     alerts: []const Alert,
 
@@ -119,6 +134,7 @@ pub const Order = struct {
         const y = self.alerts[b];
         if (x.acknowledged != y.acknowledged) return y.acknowledged;
         if (x.severity != y.severity) return x.severity.louderThan(y.severity);
+        if (x.rank() != y.rank()) return x.rank() < y.rank();
         return x.id < y.id;
     }
 };
@@ -524,6 +540,21 @@ test "an alert says where its vessel is, and one about no vessel says nothing" {
     const at = f.broker.alertPlace(ids[0]).?;
     try t.expectEqual([2]f64{ 2, 1 }, [2]f64{ at.lon, at.lat });
     for ([_]u64{ ids[1], ids[2], 99 }) |id| try t.expect(f.broker.alertPlace(id) == null);
+}
+
+test "a person in the water comes before the lost position, and that before a ship" {
+    const f = try AlertFixture.init();
+    defer f.deinit();
+    f.raise("{\"severity\":\"alarm\",\"key\":\"cpa:899000103\",\"title\":\"ship\"}");
+    _ = f.broker.hold(broker.host_index, broker.host_id, broker.lost_fix, true);
+    f.raise("{\"severity\":\"alarm\",\"key\":\"cpa:972899001\",\"title\":\"person\"}");
+    f.raise("{\"severity\":\"warning\",\"key\":\"cpa:972899002\",\"title\":\"less loud\"}");
+    const read = try pl.Alerts.init(t.allocator);
+    defer read.free();
+    try f.broker.alertsRead(read);
+    for ([_][]const u8{ "person", broker.lost_fix.title, "ship", "less loud" }, read.rows) |title, row| {
+        try t.expectEqualStrings(title, std.mem.span(row.title));
+    }
 }
 
 test "a long key clears what the same long key raised" {

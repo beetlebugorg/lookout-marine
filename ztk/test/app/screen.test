@@ -1599,6 +1599,18 @@ test alarm.place-3 {a second alarm does not move the OK of the first one} -body 
     set out
 } -result {top 1 1 foot 1 1}
 
+test alarm.place-4 {an alarm that just came under the finger is not answered} -body {
+    screen_on phone alerts [list [danger 1 alarm]]
+    drive::Settle
+    set ::core::alerts [list [danger 2 alarm] [danger 1 alarm]]
+    core::tell Alerts
+    .alert.r1.ok invoke
+    set out [core::calls {alert ack *}]
+    wait 900
+    .alert.r1.ok invoke
+    list $out [core::calls {alert ack *}]
+} -result {{} {{alert ack 2}}}
+
 test alarm.banner-3 {the words of another plugin stay as they are} -body {
     list [alarm::Words "Anchor drags" "42 m"] [alarm::Words "AIS CPA alarm" "899000001 is closing inside your CPA limit"] [alarm::Words "" "Only this"]
 } -result {{{Anchor drags} {42 m}} {{A ship passes very close} {Ship 899000001 comes inside your safe distance.}} {{Only this} {}}}
