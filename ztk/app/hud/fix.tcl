@@ -24,6 +24,8 @@ namespace eval hud {
     variable since 0
     variable silent 5
     variable clock ""
+    # With no source of a position: the words, and what a press does
+    variable nowhere {"Connect a position" {page::open "Boat data"}}
 }
 
 proc hud::fix {w} {
@@ -104,9 +106,8 @@ proc hud::Fix {} {
             set clock [after [expr {($step - $old % $step) * 1000}] hud::Fix]
         }
         none {
-            set text "Connect a position"
+            lassign $::hud::nowhere text do
             set name $text
-            set do {page::open "Boat data"}
         }
     }
     set far ""
