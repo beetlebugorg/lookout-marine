@@ -234,7 +234,8 @@ def judge(sent, saw):
 def judge_ships(sent, heard, lists, alarms, pictures):
     """The faults of the list and of the alarms, and how many numbers were right."""
     bad, right, drawn = [], 0, 0
-    alone = [(a[0] + ALONE, b[0]) for a, b in zip(sent, sent[1:] + [(math.inf,)])]
+    # The boat has no place before the first one, as after a silent GPS.
+    alone = [(-math.inf, sent[0][0])] + [(a[0] + ALONE, b[0]) for a, b in zip(sent, sent[1:] + [(math.inf,)])]
 
     def truth(ship, t, back=LOOK):
         """What was true for a program that looked at any moment of the last BACK seconds."""
