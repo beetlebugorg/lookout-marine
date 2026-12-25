@@ -116,7 +116,7 @@ proc smooth::ways {looks} {
 }
 
 # What is not even in LOOKS: a list of {MS KIND WIDGET SIDE WORDS}, in the order of
-# the time. KIND is jump, back, or short.
+# the time. KIND is jump, back, lurch, or short.
 proc smooth::judge {looks} {
     variable small
     set found {}
@@ -134,6 +134,17 @@ proc smooth::judge {looks} {
                 if {[lindex $steps $i] * [lindex $steps $i-1] < 0} { lappend found [list [lindex $way $i 0] back $w $side "steps $words"]; break }
             }
             set sum [tcl::mathop::+ {*}$steps]
+            # A step in the middle that is far larger than its way allows: more than a
+            # third of a way of six steps or more, or four times the step before it. The eye sees
+            # a part that stands and then jumps. Iris found that no rule saw it.
+            for {set i 1} {$i < [llength $steps]} {incr i} {
+                set s [expr {abs([lindex $steps $i])}]
+                set before [expr {abs([lindex $steps $i-1])}]
+                if {$s >= 8 && (([llength $steps] >= 6 && $s * 3 > abs($sum)) || $s > 4 * max($before, 2))} {
+                    lappend found [list [lindex $way $i 0] lurch $w $side [format "%+d in one picture in the middle: %s" [lindex $steps $i] $words]]
+                    break
+                }
+            }
             set first [lindex $steps 0]
             # More than a third of the way in the first picture: the eye sees a jump and then a glide.
             if {abs($sum) >= 24 && abs($first) * 3 > abs($sum)} { lappend found [list $t short $w $side [format "%+d of %+d in the first picture: %s" $first $sum $words]] }
