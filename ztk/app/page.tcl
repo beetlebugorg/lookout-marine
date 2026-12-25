@@ -610,7 +610,8 @@ proc page::parts {counts} {
     set all 0
     set text {}
     foreach {name n} $counts { incr all $n; if {$n} { lappend text "$name $n" } }
-    if {!$all} { grid remove $w; return }
+    # One color alone would look like work that goes on.
+    if {[llength $text] < 2} { grid remove $w; return }
     grid $w
     set text [join $text ", "]
     if {[dict get [ztk::accessible $w] -name] ne $text} { ztk::accessible $w -role image -name $text }
