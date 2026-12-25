@@ -135,7 +135,7 @@ namespace eval land {
     variable root [file dirname [file dirname [file normalize [info script]]]]
     variable deep {
         build.zig build.zig.zon ztk/build.zig ztk/build.zig.zon
-        .github/workflows/** tools/land.tcl scripts/build-wamr.sh
+        .github/workflows/** tools/land.tcl
     }
     variable quietGlobs {
         **/*.md docs/** LICENSE THIRD-PARTY-NOTICES.md site.fm .gitignore .github/ISSUE_TEMPLATE/**
@@ -167,9 +167,10 @@ namespace eval land {
     # of sh in the root of the worktree, with $ZIG set. A check whose
     # needs are not on the PATH skips, and the comment names it. The memory
     # cap is 6 GB, or the number of gigabytes here.
-    # The check core is red when the tests pass and a test writes on
-    # stderr: Zig names such a test with "failed command:", and the run looks
-    # red. Other lines of zig build, such as "info: fetching", stay.
+    # The exit code of `zig build test` is the answer of core: some tests
+    # write to stderr on purpose, so a green run of main has lines with
+    # "failed command:" too. `zig build` does not build the plugins again,
+    # so core builds them first, as ci.yml does.
     # screens runs `ztk test` with the ztk program of the commit that
     # ztk/build.zig.zon names (tools/land-ztk.sh), as ci.yml does. app
     # builds the app in Debug for the start: the build in `safe`, one long
@@ -180,9 +181,9 @@ namespace eval land {
     variable checks {
         tools {{} {for t in tools/test/land-*.tcl; do tclsh "$t" || exit 1; done}}
         build {{} {"$ZIG" build --fetch=all > /dev/null && (cd ztk && "$ZIG" build --fetch=all > /dev/null) && "$ZIG" build}}
-        core  {{cmake} {"$ZIG" build --fetch=all > /dev/null && (cd ztk && "$ZIG" build --fetch=all > /dev/null) && scripts/build-wamr.sh linux-x64 > /dev/null && "$ZIG" build plugins && e=$(mktemp) && { "$ZIG" build test -Dplugins=true 2>"$e"; r=$?; cat "$e" >&2; if [ $r = 0 ] && grep -q "^failed command: " "$e"; then echo "land: the tests passed, and a test wrote on stderr"; r=1; fi; rm -f "$e"; exit $r; }} 8}
+        core  {{} {"$ZIG" build --fetch=all > /dev/null && (cd ztk && "$ZIG" build --fetch=all > /dev/null) && "$ZIG" build plugins && "$ZIG" build test} 8}
         screens {{} {z=$(sh tools/land-ztk.sh) && cd ztk && "$z" test}}
-        app   {{} {"$ZIG" build --fetch=all > /dev/null && (cd ztk && "$ZIG" build --fetch=all > /dev/null) && "$ZIG" build lib -Dplugins=true && cd ztk && "$ZIG" build -Dplugins=true} 8}
+        app   {{} {"$ZIG" build --fetch=all > /dev/null && (cd ztk && "$ZIG" build --fetch=all > /dev/null) && "$ZIG" build lib && cd ztk && "$ZIG" build} 8}
         start {{} {cd ztk && ZTK_HEADLESS=1 zig-out/bin/lookout test/core/chart.tcl}}
     }
     variable always {tools}

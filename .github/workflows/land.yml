@@ -86,12 +86,12 @@ jobs:
         with:
           version: 0.17.0
           use-cache: false
-      # As ci.yml: glslc makes the shaders of ztk, mesa-vulkan-drivers has a
-      # Vulkan driver with no GPU, and cmake builds WAMR for the plugins.
+      # As ci.yml: glslc makes the shaders of ztk, and mesa-vulkan-drivers
+      # has a Vulkan driver with no GPU.
       - name: Install tclsh and the libraries
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq tcl cmake libvulkan-dev libpng-dev libwebp-dev glslc mesa-vulkan-drivers > /dev/null
+          sudo apt-get install -y -qq tcl libvulkan-dev libpng-dev libwebp-dev glslc mesa-vulkan-drivers > /dev/null
       # The failed commits (they do not land again) and the states of main.
       # The publish job saves them.
       - name: Restore the state of the lander

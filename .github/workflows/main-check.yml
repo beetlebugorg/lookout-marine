@@ -39,9 +39,9 @@ jobs:
       matrix:
         include:
           - check: core
-            run: scripts/build-wamr.sh linux-x64 && zig build plugins && zig build test -Dplugins=true
+            run: zig build plugins && zig build test
           - check: app-safe
-            run: scripts/build-wamr.sh linux-x64 && zig build lib -Doptimize=fast -Dplugins=true && cd ztk && zig build -Doptimize=safe -Dplugins=true && ZTK_HEADLESS=1 zig-out/bin/lookout test/core/chart.tcl
+            run: zig build lib -Doptimize=fast && cd ztk && zig build -Doptimize=safe && ZTK_HEADLESS=1 zig-out/bin/lookout test/core/chart.tcl
     steps:
       - uses: actions/checkout@v7
         with:
@@ -62,7 +62,7 @@ jobs:
       - name: Install the libraries
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq cmake libvulkan-dev libpng-dev libwebp-dev glslc mesa-vulkan-drivers > /dev/null
+          sudo apt-get install -y -qq libvulkan-dev libpng-dev libwebp-dev glslc mesa-vulkan-drivers > /dev/null
       - name: ${{ matrix.check }}
         run: |
           start=$(date +%s)
