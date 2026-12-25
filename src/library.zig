@@ -770,6 +770,7 @@ pub const File = extern struct {
     /// so the chart draws an older edition until it is prepared again. Also 1
     /// when an older engine made that chart. 0 for every other file.
     stale: c_int = 0,
+    incomplete: c_int = 0,
 };
 
 /// What one folder or archive holds.

@@ -625,7 +625,7 @@ pub const Library = struct {
                     .{ "refused", .{ .int = @intCast(x.refused) } },
                     .{ "outdated", .{ .int = @intCast(x.outdated) } },
                     .{ "unknown", .{ .int = @intCast(x.unknown) } },
-                    .{ "incomplete", .{ .int = @intCast(x.incomplete) } },
+                    .{ "incomplete", try l.lacking(a, s, x) },
                     .{ "noaa", .{ .int = @intFromBool(x.managed != 0) } },
                     .{ "size", .{ .int = @intCast(x.bytes) } },
                     .{ "bands", .{ .dict = bands } },
@@ -641,6 +641,16 @@ pub const Library = struct {
         const out = try a.alloc(Data, paths.len);
         for (paths, out) |p, *o| o.* = try text(a, p);
         l.paths_list.put(&arena, out);
+    }
+
+    /// The names of the charts of a set that lack an update
+    fn lacking(l: *Library, a: Allocator, s: *c.Sets, set: *const c.Set) Allocator.Error!Data {
+        var names: std.ArrayList(Data) = .empty;
+        var n: usize = 0;
+        if (set.incomplete > 0) if (set.path) |path| for (slice(c.File, l.api.files(s, path, &n), n)) |f| {
+            if (f.incomplete != 0) try names.append(a, try text(a, f.name));
+        };
+        return .{ .list = names.items };
     }
 
     fn text(a: Allocator, t: c.Text) Allocator.Error!Data {

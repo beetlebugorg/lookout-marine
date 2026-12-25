@@ -3175,14 +3175,14 @@ test library.old-3 {new editions from NOAA that are not ready yet say nothing wh
 
 # A chart with a refused update looked like one that is up to date (S-64 2.2.4)
 test library.lacks-1 {a chart that lacks an update is named on the page, on the line at the top, and not when its set is off} -body {
-    set row {path /d/Bay name Bay on 1 read 1 charts 3 pictures 0 unprepared 0 refused 0 outdated 0 incomplete 1 noaa 0 size 2400000 bands {}}
+    set row {path /d/Bay name Bay on 1 read 1 charts 3 pictures 0 unprepared 0 refused 0 outdated 0 incomplete US3CU1EF noaa 0 size 2400000 bands {}}
     screen_on phone sets [list $row] charts /d/Bay/a.pmtiles
     ready::Read
     set out [list [lindex [hud::Status] 0] [charts::About $row]]
     drive::click Charts
     drive::click "Bay: more"
-    lappend out [expr {[string match "*1 chart lacks an update: its file is damaged or not here.*" [join [text_of]]]}]
-    foreach {key value} {incomplete 0 on 0} {
+    lappend out [expr {[string match "*US3CU1EF lacks an update. Its file is damaged or missing,*" [join [text_of]]]}]
+    foreach {key value} {incomplete {} on 0} {
         set ::core::sets [list [dict replace $row $key $value]]
         ready::Read
         lappend out [lindex [hud::Status] 0]

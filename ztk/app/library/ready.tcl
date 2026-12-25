@@ -273,7 +273,7 @@ proc ready::Old {} {
     foreach s [::lookout::library list] {
         if {![dict get $s on]} continue
         # No new edition comes by itself for a chart that lacks an update.
-        incr n [dict getdef $s incomplete 0]
+        incr n [llength [dict getdef $s incomplete ""]]
         if {!($busy && [dict get $s noaa])} { incr n [dict get $s outdated] }
     }
     hud::status old [expr {$n ? "Old charts can miss a danger" : ""}] {page::open Charts}

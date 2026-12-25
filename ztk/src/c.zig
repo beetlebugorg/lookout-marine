@@ -179,6 +179,7 @@ pub const File = extern struct {
     edition: u32 = 0,
     update: u32 = 0,
     stale: c_int = 0,
+    incomplete: c_int = 0,
 };
 /// `lookout_area`
 pub const Area = extern struct { west: f64, south: f64, east: f64, north: f64 };
