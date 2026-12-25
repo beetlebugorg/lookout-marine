@@ -28,7 +28,7 @@ namespace eval ready {
     # 1 while the work is for the first charts
     variable first 0
     # The damaged charts that were left out before this work
-    variable bad 0
+    variable bad {0 0}
     # 1 when the wide charts of this work are on the screen, before the others
     variable early 0
 }
@@ -217,8 +217,11 @@ proc ready::Read {} {
         # that one is not. The page Charts says it in the row of the set, and at
         # a start of the app only there: a person heard it when it happened.
         variable bad
-        set more [expr {[charts::Bad] - $bad}]
-        if {$more > 0 && !$opening && $state ne "failed" && [page::at] ne "Charts"} { screen::note "[charts::Damaged $more]. Get the file again." 1 }
+        lassign [lmap now [charts::Bad] before $bad { expr {$now - $before} }] damaged unknown
+        set told {}
+        if {$damaged > 0} { lappend told "[charts::Damaged $damaged]. Get the file again." }
+        if {$unknown > 0} { lappend told "[charts::Unknown $unknown]." }
+        if {$told ne "" && !$opening && $state ne "failed" && [page::at] ne "Charts"} { screen::note [join $told " "] 1 }
         set bad [charts::Bad]
         if {$state eq "done" || $from eq "noaa" || ($state eq "stopped" && [dict get $p done] > 0)} {
             set new {}

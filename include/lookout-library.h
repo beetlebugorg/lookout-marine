@@ -331,8 +331,8 @@ typedef struct {
     /* The files lookout_chart_set_to_prepare lists: `unprepared` less
      * those that a bake refused. */
     size_t to_prepare;
-    /* Files a finished bake of this set did not prepare, and files with the
-     * name of a chart that the engine does not take. They stay out of
+    /* Files a finished bake of this set did not prepare, and chart files
+     * that are cut off or empty. They stay out of
      * `to_prepare` until a new edition or update of the cell arrives. See
      * lookout_chart_sets_note_bake. */
     size_t refused;
@@ -347,6 +347,10 @@ typedef struct {
      * a new edition or an update came since. They draw. With its source here, a
      * chart is in `to_prepare` too. */
     size_t outdated;
+    /* Files with the name of a chart that the engine cannot read and that are
+     * not damaged, as far as Lookout knows: such as an encrypted chart. Not in
+     * `refused`. */
+    size_t unknown;
 } lookout_chart_set;
 
 /* Load the saved list off `store` and start the background scans.
