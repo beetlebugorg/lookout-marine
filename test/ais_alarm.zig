@@ -625,6 +625,33 @@ fn picksHave(ov: *overlay.Store, text: []const u8) bool {
     return false;
 }
 
+test "a ship with no course rings inside the limit, and is over when it is clear" {
+    var rig = try Rig.init(std.testing.allocator);
+    defer rig.deinit();
+    try rig.start();
+    const report = struct {
+        fn publish(r: *Rig, sog: f64, east_m: f64) !void {
+            try r.ais.upsert(.{ .mmsi = target_mmsi, .lat = latAt(0), .lon = lonAt(east_m), .sog = sog, .ts_ms = broker.wallMs() }, test_source);
+        }
+    }.publish;
+    // It moves 3 km off, and nobody knows where to.
+    try publishOwnShip(rig.vessels, 0);
+    try report(&rig, closing_mps, 3_000);
+    try waitForColor(&rig, target_mmsi, .target);
+    try must(!alarmed(rig.log), "no alarm far off");
+    // It is 60 m off. Its nearest point is that or less.
+    try publishOwnShip(rig.vessels, 0);
+    try report(&rig, closing_mps, 60);
+    try waitFor(rig.log, alarmed);
+    try waitForColor(&rig, target_mmsi, .target_danger);
+    try must(rig.log.has("sends no course"), "the alarm says what is known");
+    // Clear of us, it is no danger that anybody knows of.
+    try publishOwnShip(rig.vessels, 0);
+    try report(&rig, closing_mps, 3_000);
+    try waitForColor(&rig, target_mmsi, .target);
+    try std.testing.expectEqual(@as(usize, 1), rig.log.count("AIS CPA alarm"));
+}
+
 fn isOldAndRed(ov: *overlay.Store) bool {
     ov.mu.lock();
     defer ov.mu.unlock();
