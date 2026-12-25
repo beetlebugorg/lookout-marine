@@ -417,6 +417,8 @@ const Core = struct {
     open_reads: i32 = 0,
     /// An open and the draw of a frame wait while it is set.
     hold: std.atomic.Value(bool) = .init(false),
+    /// The computer has no driver for its graphics, so nothing opens.
+    blind: bool = false,
     drawing: std.atomic.Value(bool) = .init(false),
     /// The question about the water waits while it is set.
     think: std.atomic.Value(bool) = .init(false),
@@ -1231,6 +1233,7 @@ const Core = struct {
     fn open(ctx: ?*anyopaque, paths: []const [*:0]const u8, _: chart.Size) ?*c.Handle {
         const x: *Core = @ptrCast(@alignCast(ctx.?));
         while (x.hold.load(.acquire)) std.Thread.yield() catch {};
+        if (x.blind) return null;
         x.charts = 0;
         for (paths) |p| {
             const name = std.mem.span(p);
@@ -1574,6 +1577,19 @@ test "an error in the command of a question is reported, and the next answer sti
     try r.until("set got", "{ok 0.5}");
     // The other threads can send their own events at any time.
     try r.expect("lsearch -all -inline -not $events Lookout*", "failed");
+}
+
+test "a computer that cannot draw says so, and one bad file does not say it" {
+    var r: Rig = undefined;
+    try r.init();
+    defer r.deinit();
+    _ = try r.it.eval("lookout::chart open bad");
+    try r.until("lookout::chart state", "failed {the chart did not open}");
+    r.core.blind = true;
+    _ = try r.it.eval("lookout::chart open good");
+    try r.until("lookout::chart state", "failed {no graphics}");
+    _ = try r.it.eval("lookout::chart open {}");
+    try r.until("lookout::chart state", "failed {no graphics}");
 }
 
 test "events with one name that wait become one" {
