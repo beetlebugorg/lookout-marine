@@ -638,17 +638,20 @@ const ranges = [_]Range{
     .{ .path = "environment.wind.directionTrue", .from = -360.01, .to = 360.01 },
 };
 
-/// If a boat can have this. A GPS with no fix can send 0, 0 as its place, and a
-/// boat there would have a chart, ships, and alarms for the wrong water.
+/// If a boat can have this: a number where a number belongs, and a place only at
+/// a place. Else a source with nonsense wins over the next one, which has it right.
+/// A GPS with no fix can send 0, 0 as its place, and a boat there would have a
+/// chart, ships, and alarms for the wrong water.
 fn possible(path: []const u8, value: Value) bool {
     switch (value) {
         .none => return true,
         .position => |p| {
+            for (ranges) |r| if (std.mem.eql(u8, r.path, path)) return false;
             if (p.lat == 0 and p.lon == 0) return false;
             return @abs(p.lat) <= 90 and @abs(p.lon) <= 180;
         },
         .number => |n| {
-            if (!std.math.isFinite(n)) return false;
+            if (!std.math.isFinite(n) or std.mem.eql(u8, path, "navigation.position")) return false;
             for (ranges) |r| if (std.mem.eql(u8, r.path, path)) return n >= r.from and n <= r.to;
             return true;
         },
@@ -709,6 +712,26 @@ test "the first registered source wins while it is fresh" {
     try t.expect(!r.stale);
     try t.expectEqual(@as(i64, 500), r.age_ms);
     try t.expectApproxEqAbs(@as(f64, 38.9763), r.value.position.lat, 1e-9);
+}
+
+test "a place given as a speed, or a number as the place, does not hide the next source" {
+    const good = [_]struct { path: []const u8, value: []const u8, nonsense: []const u8 }{
+        .{ .path = "navigation.speedOverGround", .value = "6", .nonsense = pos_a },
+        .{ .path = "navigation.courseOverGroundTrue", .value = "90", .nonsense = pos_a },
+        .{ .path = "environment.depth.belowTransducer", .value = "4", .nonsense = pos_a },
+        .{ .path = "navigation.position", .value = pos_b, .nonsense = "6" },
+    };
+    for (good) |g| {
+        var s = try Store.init(t.allocator);
+        defer s.deinit();
+        try s.registerSource(1);
+        try s.registerSource(2);
+        try s.set(g.path, g.nonsense, 1_000, 1);
+        try s.set(g.path, g.value, 1_000, 2);
+        const r = s.readElected(g.path, 1_100).?;
+        try t.expectEqual(@as(SourceId, 2), r.source);
+        try t.expect(!r.stale and r.value != .none);
+    }
 }
 
 test "a stale elected value falls back to the next fresh source" {
