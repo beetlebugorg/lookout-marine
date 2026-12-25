@@ -79,4 +79,6 @@ the one below the keel. See [what Lookout reads](#knowing-what-lookout-reads).
 ## Seeing your own boat as a second ship
 
 An AIS transponder on board can send your own position too. Set the MMSI of your boat
-in the server, and it knows that this ship is you.
+in the server, and it knows that this ship is you. If your own boat still shows as a
+ship, [Your own AIS transponder](instrument-connections.md#your-own-ais-transponder)
+says what Lookout hides and where to write your MMSI.

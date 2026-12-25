@@ -253,6 +253,8 @@ pub const Scan = struct {
     raster: []Cell,
     /// S-57 update files. Each one bakes with its base cell.
     updates: usize,
+    /// The path of each update file.
+    update_files: []const [:0]const u8 = &.{},
     /// Files that are not charts.
     other: usize,
     /// Files that carry a chart name and that tile57 refused.
@@ -265,6 +267,8 @@ pub const Scan = struct {
     pub fn deinit(self: *Scan) void {
         for (self.cells) |c| self.alloc.free(c.path);
         for (self.raster) |c| self.alloc.free(c.path);
+        for (self.update_files) |p| self.alloc.free(p);
+        self.alloc.free(self.update_files);
         self.alloc.free(self.cells);
         self.alloc.free(self.raster);
         self.alloc.free(self.root);
@@ -286,6 +290,54 @@ pub const Scan = struct {
         return n;
     }
 };
+
+/// The same text for a base file and each update file that can belong to it, in
+/// `a`. An update lies beside its base. Some chart offices give each update a
+/// folder with its number for a name, CHART/1/0/CHART.000 and
+/// CHART/1/1/CHART.001, so the numbered folders beside one another are one place.
+/// That is the rule of tile57, which bakes the chart.
+pub fn family(a: std.mem.Allocator, path: []const u8) ![]const u8 {
+    const stem = split(path).stem;
+    const name = std.fs.path.basename(stem);
+    const folder = std.fs.path.dirname(path) orelse return stem;
+    const number = std.fs.path.basename(folder);
+    if (number.len == 0 or number.len > 3) return stem;
+    for (number) |c| if (!std.ascii.isDigit(c)) return stem;
+    return std.fmt.allocPrint(a, "{s}/#/{s}", .{ std.fs.path.dirname(folder) orelse "", name });
+}
+
+/// `family` with the edition that the file states.
+fn ofEdition(a: std.mem.Allocator, r: InventoryRow) ![]const u8 {
+    return std.fmt.allocPrint(a, "{s}#{d}", .{ try family(a, r.path), r.edition });
+}
+
+/// True when `x` is a later issue of the chart `y`: by the edition, then by the
+/// last update. Where a file states no edition, the numbers of the folders say it:
+/// CHART/2/0 is later than CHART/1/0.
+pub fn isLater(x: Cell, y: Cell) bool {
+    if (x.facts.edition != 0 and y.facts.edition != 0) {
+        if (x.facts.edition != y.facts.edition) return x.facts.edition > y.facts.edition;
+        if (x.facts.update != y.facts.update) return x.facts.update > y.facts.update;
+    }
+    const a = folderNumbers(x.path);
+    const b = folderNumbers(y.path);
+    return std.mem.eql(u8, a.over, b.over) and std.mem.order(u32, &a.numbers, &b.numbers) == .gt;
+}
+
+/// The numbers of the two folders over a file, and the folder over these. Two paths
+/// with a number in only one of the two have another `over`, or count as 0.
+fn folderNumbers(path: []const u8) struct { over: []const u8, numbers: [2]u32 } {
+    var over = std.fs.path.dirname(path) orelse "";
+    var numbers: [2]u32 = .{ 0, 0 };
+    for (0..2) |_| {
+        const name = std.fs.path.basename(over);
+        if (name.len == 0 or name.len > 3) break;
+        const n = std.fmt.parseInt(u32, name, 10) catch break;
+        numbers = .{ n, numbers[0] };
+        over = std.fs.path.dirname(over) orelse "";
+    }
+    return .{ .over = over, .numbers = numbers };
+}
 
 /// The agency every cell agrees on, or null. A set of charts from two offices
 /// has no single name, and one of the two would be a lie about the rest.
@@ -331,13 +383,16 @@ pub fn scanWith(
 ) !Scan {
     var cells: std.ArrayList(Cell) = .empty;
     var raster: std.ArrayList(Cell) = .empty;
+    var updates: std.ArrayList([:0]const u8) = .empty;
     errdefer {
         for (cells.items) |c| alloc.free(c.path);
         for (raster.items) |c| alloc.free(c.path);
+        for (updates.items) |p| alloc.free(p);
         cells.deinit(alloc);
         raster.deinit(alloc);
+        updates.deinit(alloc);
     }
-    var counts = struct { updates: usize = 0, other: usize = 0, refused: usize = 0 }{};
+    var counts = struct { other: usize = 0, refused: usize = 0 }{};
 
     if (inventory) |ask| {
         var rows = std.ArrayList(InventoryRow).empty;
@@ -355,15 +410,20 @@ pub fn scanWith(
             // it, and NOAA's catalog states the number of the last one, so a
             // cell fully up to date read as one update behind for every update
             // it had. An update file in another folder is for another copy of
-            // the cell.
-            var applied = std.StringHashMap(u32).init(alloc);
-            defer applied.deinit();
+            // the cell, except in a numbered one (`family`): there it counts
+            // when it is of the same edition.
+            var keys = std.heap.ArenaAllocator.init(alloc);
+            defer keys.deinit();
+            const ka = keys.allocator();
+            var applied = std.StringHashMap(u32).init(ka);
             for (rows.items) |r| {
                 if (r.kind != .update) continue;
                 const p = split(r.path);
                 const n = std.fmt.parseInt(u32, p.ext, 10) catch continue;
-                const seen = applied.get(p.stem) orelse 0;
-                if (n > seen) applied.put(p.stem, n) catch {};
+                for ([_][]const u8{ p.stem, try ofEdition(ka, r) }) |key| {
+                    const slot = try applied.getOrPutValue(key, 0);
+                    slot.value_ptr.* = @max(slot.value_ptr.*, n);
+                }
             }
             for (rows.items) |r| {
                 // The engine opens a picture that is ready, and it names a
@@ -374,7 +434,9 @@ pub fn scanWith(
                 const sheet = r.bytes > 0 and std.ascii.eqlIgnoreCase(split(r.path).ext, "kap");
                 if (!sheet) switch (r.kind) {
                     .update => {
-                        counts.updates += 1;
+                        const path = try alloc.dupeSentinel(u8, r.path, 0);
+                        errdefer alloc.free(path);
+                        try updates.append(alloc, path);
                         continue;
                     },
                     .other => {
@@ -419,7 +481,7 @@ pub fn scanWith(
                         .bounds = r.bounds,
                         .edition = r.edition,
                         .update = if (r.kind == .source)
-                            @max(r.update, applied.get(split(path).stem) orelse 0)
+                            @max(r.update, applied.get(split(path).stem) orelse 0, applied.get(try ofEdition(ka, r)) orelse 0)
                         else
                             r.update,
                         .outdated = r.outdated,
@@ -433,7 +495,8 @@ pub fn scanWith(
                 .root = try alloc.dupe(u8, root),
                 .cells = found,
                 .raster = try raster.toOwnedSlice(alloc),
-                .updates = counts.updates,
+                .updates = updates.items.len,
+                .update_files = try updates.toOwnedSlice(alloc),
                 .other = counts.other,
                 .refused = counts.refused,
                 .producer = agreedProducer(found),
@@ -451,14 +514,14 @@ pub fn scanWith(
             if (e.kind == .directory) continue;
             const path = try std.fs.path.joinZ(alloc, &.{ root, e.path });
             errdefer alloc.free(path);
-            try take(alloc, path, e.basename, fileSize(io, path), verify, verify_ctx, &cells, &raster, &counts);
+            try take(alloc, path, e.basename, fileSize(io, path), verify, verify_ctx, &cells, &raster, &updates, &counts);
         }
     } else |_| {
         // A single file. The open panel takes one archive as readily as a
         // folder of them.
         const path = try alloc.dupeSentinel(u8, root, 0);
         errdefer alloc.free(path);
-        try take(alloc, path, baseName(root), fileSize(io, path), verify, verify_ctx, &cells, &raster, &counts);
+        try take(alloc, path, baseName(root), fileSize(io, path), verify, verify_ctx, &cells, &raster, &updates, &counts);
     }
 
     const by_name = struct {
@@ -475,7 +538,8 @@ pub fn scanWith(
         .root = try alloc.dupe(u8, root),
         .cells = owned_cells,
         .raster = try raster.toOwnedSlice(alloc),
-        .updates = counts.updates,
+        .updates = updates.items.len,
+        .update_files = try updates.toOwnedSlice(alloc),
         .other = counts.other,
         .refused = counts.refused,
         .producer = agreedProducer(owned_cells),
@@ -502,13 +566,16 @@ pub const Entry = struct {
 pub fn scanEntries(alloc: std.mem.Allocator, root: []const u8, entries: []const Entry) !Scan {
     var cells: std.ArrayList(Cell) = .empty;
     var raster: std.ArrayList(Cell) = .empty;
+    var updates: std.ArrayList([:0]const u8) = .empty;
     errdefer {
         for (cells.items) |c| alloc.free(c.path);
         for (raster.items) |c| alloc.free(c.path);
+        for (updates.items) |p| alloc.free(p);
         cells.deinit(alloc);
         raster.deinit(alloc);
+        updates.deinit(alloc);
     }
-    var counts = struct { updates: usize = 0, other: usize = 0, refused: usize = 0 }{};
+    var counts = struct { other: usize = 0, refused: usize = 0 }{};
 
     for (entries) |e| {
         if (e.name.len == 0 or e.name[e.name.len - 1] == '/') continue;
@@ -516,7 +583,7 @@ pub fn scanEntries(alloc: std.mem.Allocator, root: []const u8, entries: []const 
         if (climbs(e.name)) continue;
         const path = try alloc.dupeSentinel(u8, e.name, 0);
         errdefer alloc.free(path);
-        try take(alloc, path, baseName(e.name), e.bytes, null, null, &cells, &raster, &counts);
+        try take(alloc, path, baseName(e.name), e.bytes, null, null, &cells, &raster, &updates, &counts);
     }
 
     const by_name = struct {
@@ -533,7 +600,8 @@ pub fn scanEntries(alloc: std.mem.Allocator, root: []const u8, entries: []const 
         .root = try alloc.dupe(u8, root),
         .cells = owned_cells,
         .raster = try raster.toOwnedSlice(alloc),
-        .updates = counts.updates,
+        .updates = updates.items.len,
+        .update_files = try updates.toOwnedSlice(alloc),
         .other = counts.other,
         .refused = counts.refused,
         .producer = agreedProducer(owned_cells),
@@ -558,6 +626,7 @@ fn take(
     verify_ctx: ?*anyopaque,
     cells: *std.ArrayList(Cell),
     raster: *std.ArrayList(Cell),
+    updates: *std.ArrayList([:0]const u8),
     counts: anytype,
 ) !void {
     const kind = classify(basename);
@@ -568,8 +637,7 @@ fn take(
             return;
         },
         .update => {
-            alloc.free(path);
-            counts.updates += 1;
+            try updates.append(alloc, path);
             return;
         },
         else => {},
@@ -1126,6 +1194,41 @@ test "an update file counts only for the cell in its own folder" {
         const want: u32 = if (std.mem.startsWith(u8, c.path, "/Charts/old/")) 3 else 0;
         try t.expectEqual(want, c.facts.update);
     }
+}
+
+test "an update in a numbered folder counts for the base of its edition" {
+    const engine = struct {
+        fn take(_: ?*anyopaque, a: std.mem.Allocator, _: []const u8, out: *std.ArrayList(InventoryRow)) bool {
+            for ([_]struct { []const u8, u32 }{
+                .{ "/c/GB5X01SW/1/0/GB5X01SW.000", 1 },
+                .{ "/c/GB5X01SW/1/1/GB5X01SW.001", 1 },
+                .{ "/c/GB5X01SW/1/2/GB5X01SW.002", 1 },
+                .{ "/c/GB5X01SW/2/0/GB5X01SW.000", 2 },
+                .{ "/c/GB5X01SW/2/1/GB5X01SW.001", 2 },
+                // A folder for each edition.
+                .{ "/c/GB5X01SE/1/GB5X01SE.000", 1 },
+                .{ "/c/GB5X01SE/1/GB5X01SE.004", 1 },
+                .{ "/c/GB5X01SE/2/GB5X01SE.000", 2 },
+            }) |row| {
+                const update = !std.mem.endsWith(u8, row[0], ".000");
+                out.append(a, .{
+                    .path = a.dupe(u8, row[0]) catch return false,
+                    .name = a.dupe(u8, stemOf(std.fs.path.basename(row[0]))) catch return false,
+                    .kind = if (update) .update else .source,
+                    .bytes = 9,
+                    .edition = row[1],
+                }) catch return false;
+            }
+            return true;
+        }
+    };
+    var s = try scanWith(t.allocator, t.io, "/c", null, null, engine.take, null);
+    defer s.deinit();
+    try t.expectEqual(@as(usize, 4), s.updates);
+    for ([_]u32{ 2, 1, 4, 0 }, s.cells) |want, c| try t.expectEqual(want, c.facts.update);
+    // The edition decides, and not the number of the update.
+    try t.expect(isLater(s.cells[1], s.cells[0]) and !isLater(s.cells[0], s.cells[1]));
+    try t.expect(isLater(s.cells[3], s.cells[2]) and !isLater(s.cells[2], s.cells[3]));
 }
 
 test "a file that states no identity reports edition 0" {
