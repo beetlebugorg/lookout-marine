@@ -15,7 +15,6 @@ set -eu
 what=${1:-}
 case $what in mac | iphone) shift ;; *) sed -n '2,6p' "$0" | cut -c3-; exit 2 ;; esac
 [ "$(uname)" = Darwin ] || { echo "This script needs a Mac." >&2; exit 1; }
-command -v cmake > /dev/null || { echo "The plugins need cmake: brew install cmake" >&2; exit 1; }
 if [ $what = iphone ]; then
   xcrun --sdk iphonesimulator --show-sdk-path > /dev/null 2>&1 || { echo "The iPhone needs Xcode with its iOS platform, and: sudo xcode-select -s /Applications/Xcode.app" >&2; exit 1; }
   if [ -n "${DEVICE:-}" ]; then
