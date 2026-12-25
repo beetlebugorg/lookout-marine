@@ -542,11 +542,12 @@ test "an alert says where its vessel is, and one about no vessel says nothing" {
     f.raise("{\"severity\":\"alarm\",\"title\":\"C\"}");
     const ids = [_]u64{ f.broker.alerts.items[0].id, f.broker.alerts.items[1].id, f.broker.alerts.items[2].id };
     // Nobody knows the vessel yet.
-    for (ids) |id| try t.expect(f.broker.alertPlace(id) == null);
+    for (ids) |id| try t.expect(f.broker.alertPlace(id, 0) == null);
     try f.ais.upsert(.{ .mmsi = 899000103, .lat = 1, .lon = 2, .ts_ms = 0 }, 1);
-    const at = f.broker.alertPlace(ids[0]).?;
+    const at = f.broker.alertPlace(ids[0], 73_000).?;
     try t.expectEqual([2]f64{ 2, 1 }, [2]f64{ at.lon, at.lat });
-    for ([_]u64{ ids[1], ids[2], 99 }) |id| try t.expect(f.broker.alertPlace(id) == null);
+    try t.expectEqual(@as(i64, 73_000), at.age_ms);
+    for ([_]u64{ ids[1], ids[2], 99 }) |id| try t.expect(f.broker.alertPlace(id, 0) == null);
 }
 
 test "a person in the water comes before the lost position, and that before a ship" {
