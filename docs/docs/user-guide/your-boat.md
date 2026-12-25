@@ -26,8 +26,16 @@ Two lines run out of it.
 In still water the two lines lie on top of each other. In a tide they do not, and
 the angle between them is your drift.
 
+A magnetic compass is enough. Lookout adds the variation that your GPS or your Signal
+K server sends, and shows the true heading. If nobody sends the variation, Lookout
+does not guess one: the boat then behaves as with no compass, and the line of **Own
+ship** under **Plugins** says "magnetic compass, no variation". A GPS that sends the
+variation, or a compass with the variation set in it, ends that.
+
 With no compass on the boat, the hull and both lines follow the course over
-ground. You cannot see a tide in them then.
+ground. You cannot see a tide in them then. A GPS knows a course only while the boat
+moves: below one knot the hull keeps its last direction, and the heading line goes. At
+anchor the hull does not show how the boat swings.
 
 ## Reading the port and starboard laylines
 

@@ -16,6 +16,10 @@
 //! mariner's list order: the top row holds a path while its values are fresh,
 //! and the one below it takes over when they go stale.
 //!
+//! INSIDE ONE SERVER `$source` IS THE SOURCE. A server without priorities sends
+//! the values of each receiver it hears. The first one holds a value until it is
+//! silent for five seconds; `lk.Hold` has the rule.
+//!
 //! A document that is not JSON, a path outside the vocabulary and a vessel
 //! with no MMSI are counted and dropped without a log line, because a real
 //! stream carries all three continuously.
@@ -28,6 +32,7 @@
 //! they are, because each reconnect would else make a dead instrument look
 //! alive. `delta.cachedAgeMs` has the rule.
 
+const std = @import("std");
 const lk = @import("lk2");
 const delta = @import("delta.zig");
 const transport = @import("transport.zig");
@@ -66,6 +71,8 @@ pub fn onOpen(conn: *Connection) void {
     // to do with this one.
     s.framer = transport.Framer.init(kind(conn), &s.doc);
     s.self_id.set("");
+    s.own_mmsi = 0;
+    s.own_echo = .{};
     s.hello_ms = null;
     s.opened_ms = lk.monoMs();
     // A websocket message is already one document, so the CR LF the TCP
@@ -89,7 +96,14 @@ pub fn onData(conn: *Connection, bytes: []const u8) void {
                 s.hello_ms = hello.at_ms;
             },
             .own => |ups| publishOwn(conn, ups),
-            .target => |target| upsert(conn, target),
+            .target => |target| {
+                // An echo of our transponder stands where our boat was. A
+                // ship with our number at another place is a real one.
+                if (target.mmsi != 0 and (target.mmsi == s.own_mmsi or target.mmsi == lk.mmsiOf(conn.cols.mmsi.text()))) {
+                    if (s.own_echo.hides(target.lat, target.lon, lk.monoMs())) continue;
+                }
+                upsert(conn, target);
+            },
             .ignored => {},
         }
     }
@@ -98,7 +112,14 @@ pub fn onData(conn: *Connection, bytes: []const u8) void {
 /// A hello may leave `self` out. Deltas then carry a concrete vessel URN that
 /// nothing can match against own ship, and only the AIS targets get through.
 pub fn connectionNote(conn: *Connection) []const u8 {
-    return if (conn.rate > 0 and conn.state.self_id.len == 0) "own ship not named" else "";
+    if (conn.rate > 0 and conn.state.self_id.len == 0) return "own ship not named";
+    return mmsiNote(conn);
+}
+
+/// A number that is not an MMSI hides nobody, and the row says so.
+fn mmsiNote(conn: *Connection) []const u8 {
+    const text = conn.cols.mmsi.text();
+    return if (std.mem.trim(u8, text, " \t").len > 0 and lk.mmsiOf(text) == null) "your MMSI is not nine digits" else "";
 }
 
 fn kind(conn: *Connection) transport.Kind {
@@ -112,15 +133,47 @@ fn ageOf(conn: *Connection, at_ms: ?i64) i64 {
 }
 
 fn publishOwn(conn: *Connection, ups: delta.Updates) void {
+    if (ups.mmsi) |mmsi| conn.state.own_mmsi = mmsi;
+    const hold = &conn.state.hold;
     var p = lk.Publish.from(conn);
     const now = p.ts;
+    const mono = lk.monoMs();
+    // The variation first: a compass can send it behind the heading in one
+    // document.
     for (ups.slice()) |u| {
-        p.ts = now - ageOf(conn, u.at_ms);
+        if (u.path != .variation or u.value != .number) continue;
+        const at = mono - ageOf(conn, u.at_ms);
+        if (hold.take(u.path, u.source, .sent, at, mono)) conn.state.variation.set(u.value.number, at);
+    }
+    for (ups.slice()) |u| {
+        if (u.path == .variation) continue;
+        const age = ageOf(conn, u.at_ms);
+        const ours = if (u.value == .none)
+            hold.drop(u.path, u.source, u.kind)
+        else
+            hold.take(u.path, u.source, u.kind, mono - age, mono);
+        if (!ours) continue;
+        p.ts = now - age;
         switch (u.value) {
-            .number => |v| p.number(u.path.text(), v),
-            .position => |g| p.position(u.path.text(), .{ .lat = g.lat, .lon = g.lon }),
+            .number => |v| {
+                p.number(u.path.text(), v);
+                // No variation, no true heading: ownship says so.
+                if (u.path != .heading_mag) continue;
+                const variation = conn.state.variation.get(mono) orelse continue;
+                if (hold.take(.heading_true, u.source, .derived, mono - age, mono))
+                    p.number(delta.Path.heading_true.text(), lk.trueHeading(v, variation));
+            },
+            .position => |g| {
+                conn.state.own_echo.here(g.lat, g.lon, mono - age);
+                p.position(u.path.text(), .{ .lat = g.lat, .lon = g.lon });
+            },
             // The server holds the path and has no value for it.
-            .none => p.clear(u.path.text()),
+            .none => {
+                p.clear(u.path.text());
+                // The true heading that came out of this one goes with it.
+                if (u.path == .heading_mag and hold.drop(.heading_true, u.source, .derived))
+                    p.clear(delta.Path.heading_true.text());
+            },
         }
     }
     _ = p.send();

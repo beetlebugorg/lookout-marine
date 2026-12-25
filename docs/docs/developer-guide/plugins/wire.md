@@ -276,6 +276,7 @@ degrees, and nothing downstream ever has to ask what unit it is holding.
 |---|---|---|
 | `navigation.position` | `{"lat":…,"lon":…}` | degrees, WGS84 |
 | `navigation.headingTrue` | number | degrees true |
+| `navigation.headingMagnetic` | number | degrees magnetic |
 | `navigation.courseOverGroundTrue` | number | degrees true |
 | `navigation.speedOverGround` | number | metres per second |
 | `environment.depth.belowTransducer` | number | metres |

@@ -380,6 +380,11 @@ pub const Hdt = struct {
     heading_true: ?f64,
 };
 
+pub const Hdm = struct {
+    /// Magnetic, with the deviation already in it.
+    heading_mag: ?f64,
+};
+
 pub const Hdg = struct {
     /// The compass heading before deviation and variation are applied.
     sensor_mag: ?f64,
@@ -533,6 +538,7 @@ pub const Sentence = union(enum) {
     gga: Gga,
     vtg: Vtg,
     hdt: Hdt,
+    hdm: Hdm,
     hdg: Hdg,
     dpt: Dpt,
     dbt: Dbt,
@@ -591,6 +597,10 @@ pub fn parse(line: []const u8) Error!Sentence {
 
     if (eq(kind, "HDT")) return .{ .hdt = .{
         .heading_true = if (eq(f.get(2), "T")) num(f.get(1)) else null,
+    } };
+
+    if (eq(kind, "HDM")) return .{ .hdm = .{
+        .heading_mag = if (eq(f.get(2), "M")) num(f.get(1)) else null,
     } };
 
     if (eq(kind, "HDG")) {
@@ -683,6 +693,13 @@ pub fn parse(line: []const u8) Error!Sentence {
     }
 
     return error.Unsupported;
+}
+
+/// The two letters that say who talks: `GP`, `GN`, `HE`, `II`. Empty for a line
+/// that `parse` does not take.
+pub fn talker(line: []const u8) []const u8 {
+    if (line.len < 6 or std.mem.indexOfScalar(u8, line[1..6], ',') != null) return "";
+    return line[1..3];
 }
 
 fn eq(a: []const u8, b: []const u8) bool {
@@ -1027,6 +1044,13 @@ pub const AisMessage = union(enum) {
     position: AisPosition,
     static: AisStatic,
     aton: AisAton,
+
+    /// The station that sent it.
+    pub fn mmsi(self: AisMessage) u32 {
+        return switch (self) {
+            inline else => |m| m.mmsi,
+        };
+    }
 };
 
 /// Decodes a reassembled payload. `text` holds the decoded strings and must
@@ -1875,4 +1899,12 @@ test "textCode is the inverse of the text alphabet" {
         try testing.expectEqual(@as(u6, @intCast(i)), textCode(ch));
     }
     try testing.expectEqual(textCode('A'), textCode('a'));
+}
+
+test "the talker is the first two letters of the address" {
+    try testing.expectEqualStrings("GP", talker(fx.rmc));
+    try testing.expectEqualStrings("HE", talker(fx.hdt));
+    try testing.expectEqualStrings("AI", talker(fx.aivdm_type1));
+    try testing.expectEqualStrings("", talker("$GP,"));
+    try testing.expectEqualStrings("", talker("$PX,1,2*00"));
 }

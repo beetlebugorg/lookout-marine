@@ -2907,6 +2907,20 @@ test library.prepare-2 {a chart that is ready already comes into view, and not a
     core::calls {chart open *}
 } -result {{chart open /c/US5MD1MC.pmtiles}}
 
+test library.old-3 {new editions from NOAA that are not ready yet say nothing while the work runs} -body {
+    set out {}
+    set row {path /n name NOAA on 1 read 1 charts 3 pictures 0 unprepared 3 refused 0 outdated 3 noaa 1 size 5 bands {}}
+    screen_on phone sets [list $row] charts /n/a.pmtiles
+    foreach {work noaa} {running 1 running 0 done 1} {
+        dict set row noaa $noaa
+        set ::core::sets [list $row]
+        set ::core::noaa [list work $work]
+        ready::Read
+        lappend out [lindex [hud::Status] 0]
+    }
+    set out
+} -result {{} {Old charts can miss a danger} {Old charts can miss a danger}}
+
 test library.old-1 {a chart of an older Lookout says so at the top and on its page, as long as it is on} -body {
     set out {}
     foreach {on unprepared} {1 1 1 0 0 0} {
