@@ -33,9 +33,13 @@ Open the `.dmg` and drag Lookout to Applications.
 
 ### Installing on Linux
 
-Unpack the archive into a folder of your own, and start the program in it. The
-app needs Vulkan, which most desktops have. On Debian and Ubuntu, take the `.deb`
-and type `sudo apt install ./` with the name of the file.
+On Debian and Ubuntu, take the `.deb` and type `sudo apt install ./` with the name of
+the file. Lookout is then in the menu of your programs.
+
+On other systems, unpack the archive into a folder of your own. It has one folder,
+`usr`. Start `usr/bin/lookout-marine` in it.
+
+The app needs Vulkan, which most desktops have.
 
 ### Installing on a Raspberry Pi
 

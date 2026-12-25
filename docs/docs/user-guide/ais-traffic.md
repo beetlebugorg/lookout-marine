@@ -115,8 +115,11 @@ it when the ship itself is closer than your limit.
 - A tone sounds at once, and again every ten seconds.
 
 Look around, and act by the rules of the road. AIS can be wrong, and small boats often have
-none. Then press **OK** to end the tone. The same ship can raise a new
-alarm when it has left the limits and comes back.
+none. Then press **OK** to end the tone.
+
+The same ship raises a new alarm when it has passed you and turns back. When it only
+leaves the limits and comes back in the first two minutes after your **OK**, it stays
+red on the chart and makes no sound. After that time, it raises a new alarm.
 
 :::warning Keep a lookout
 Do not leave the screen and expect to be called. The tone comes out of the speaker of
