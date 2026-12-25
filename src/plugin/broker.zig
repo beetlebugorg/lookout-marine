@@ -2076,10 +2076,10 @@ pub const Broker = struct {
     }
 
     fn awaitWorkers(self: *Broker) void {
-        var waited: u32 = 0;
+        const warn_at = monoMs() + worker_wait_warn_ms;
         var said = false;
-        while (self.workers.load(.acquire) > 0) : (waited += 2) {
-            if (!said and waited >= worker_wait_warn_ms) {
+        while (self.workers.load(.acquire) > 0) {
+            if (!said and monoMs() >= warn_at) {
                 said = true;
                 self.say(level_warn, "host", "waiting for {d} network worker(s) to finish", .{self.workers.load(.acquire)});
             }
@@ -3569,12 +3569,12 @@ test "withdrawing a grant takes back every source the plugin owns" {
 /// The UDP ports that are open once the I/O thread had time to close the ones
 /// that are marked. `closeUdp` and a drop only mark them.
 pub fn udpsLeft(b: *Broker) usize {
-    var waited: u32 = 0;
-    while (true) : (waited += 2) {
+    const until = monoMs() + 2_000;
+    while (true) {
         b.mu.lock();
         const n = b.udps.items.len;
         b.mu.unlock();
-        if (n == 0 or waited >= 2_000) return n;
+        if (n == 0 or monoMs() >= until) return n;
         sleepMs(2);
     }
 }
