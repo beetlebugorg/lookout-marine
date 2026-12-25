@@ -1,5 +1,5 @@
 # The page of the waters with the real core, the loader, and the server of
-# noaa.py in DIR. noaa.sh starts it once for each START: `first` and `again` are
+# serve-noaa.tcl in DIR. noaa.sh starts it once for each START: `first` and `again` are
 # two days of one device, and `cut`, `goes-on`, and `stays` are another device,
 # where the app is killed two times.
 lassign $argv dir start

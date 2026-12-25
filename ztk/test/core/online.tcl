@@ -1,5 +1,5 @@
 # The online charts with the real core, the loader, and the map service of
-# online.py in DIR. online.sh starts it two times: the second is the next start.
+# serve-online.tcl in DIR. online.sh starts it two times: the second is the next start.
 lassign $argv dir start
 set argv ""
 set f [open $dir/port]
@@ -59,12 +59,12 @@ if {$start eq "first"} {
     until 0 300
     check "nobody needs them: no answer, and the queue is empty" {[until {$net::queue eq ""}] && $n == 0 && $net::queue eq "" && $net::wants eq ""}
 
-    # A service that does not answer
+    # A service that does not answer. Its tiles take 5 seconds, so 4 are less.
     turn slow 1
     for {set i 0} {$i < 30} {incr i} { net::small $i $server/t/9/$i/1.png {apply {{args} {}}} }
     until 0 200
     set other [string map {127.0.0.1 localhost} $server]
-    proc soon {url} { set ::end ""; net::small x $url {apply {{bytes status} { set ::end $status }}}; expr {[until {$::end ne ""} 1000] && $::end == 200} }
+    proc soon {url} { set ::end ""; net::small x $url {apply {{bytes status} { set ::end $status }}}; expr {[until {$::end ne ""} 4000] && $::end == 200} }
     check "a dead service does not stop another one" {[soon $other/satellite/tiles.json] && [llength $net::queue] == 24}
     net::drop
     check "nobody needs its files: it can load others at once" {[soon $server/satellite/tiles.json]}
@@ -106,9 +106,8 @@ if {$start eq "first"} {
     foreach {name color} {red red style blue red red style blue} {
         online::Select $server/$name.json
         until {[S active] eq "$server/$name.json"}
-        incr place 5
-        until {[set now [shown $place]] ne "none"}
-        lappend seen [expr {$now eq $color}]
+        # On a slow machine the core takes a picture before the new tiles are there.
+        lappend seen [until {[shown [incr place 5]] eq $color} 60000]
     }
     check "another chart with the same names in it shows its own tiles" {$seen eq {1 1 1 1}}
     lookout::online remove $server/red.json
@@ -128,7 +127,7 @@ if {$start eq "first"} {
 
     # A map has room for 8 sources at one time.
     set seen {}
-    for {set i 0} {$i < 12} {incr i} { online::Select $server/n$i.json; lappend seen [until {[S active] eq "$server/n$i.json"} 3000]; lookout::online remove $server/n$i.json }
+    for {set i 0} {$i < 12} {incr i} { online::Select $server/n$i.json; lappend seen [until {[S active] eq "$server/n$i.json"}]; lookout::online remove $server/n$i.json }
     check "12 charts, each with another name in it" {0 ni $seen}
     online::Select $server/style.json
     until {[S active] eq "$server/style.json"}

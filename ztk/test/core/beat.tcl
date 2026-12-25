@@ -6,7 +6,7 @@ wm withdraw .
 proc beat {port script} {
     set folder [lindex $::argv 0]
     set f [open $folder/new w]
-    puts $f $port
+    puts -nonewline $f $port
     close $f
     file rename $folder/new $folder/port
     set pipe [open $folder/beat r]
