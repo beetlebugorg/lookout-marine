@@ -266,6 +266,12 @@ booleans are refused rather than coerced, and the JSON text of one value is
 capped at 512 bytes. `null` means "this source has the path and no value for it
 right now".
 
+**Leave `ts` out when the value is from now.** An instrument has a clock of its own,
+and it can be wrong. Lookout compares `ts` with the clock of the computer. A value
+that is more than its staleness window old, or that far in the future, does not
+count, and the boat has no position from you. Send `ts` only for a value that you
+know to be older: the time of the computer (`lk.nowMs()`) minus its age.
+
 **Every unit crossing this boundary is SI.** Your instrument's unit is your
 problem: convert knots to metres per second before you publish, leave degrees as
 degrees, and nothing downstream ever has to ask what unit it is holding.
