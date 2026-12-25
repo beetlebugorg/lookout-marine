@@ -32,6 +32,7 @@ pages {
     docs/docs/on-the-water/a-night-at-anchor.md  on-the-water/a-night-at-anchor/  "A night at anchor"
     group {User guide}
     docs/docs/user-guide/getting-started.md  user-guide/getting-started/  "Getting started"
+    docs/docs/user-guide/raspberry-pi.md  user-guide/raspberry-pi/  "Raspberry Pi"
     docs/docs/user-guide/chart-window.md  user-guide/chart-window/  "Chart window"
     docs/docs/user-guide/moving-the-chart.md  user-guide/moving-the-chart/  "Moving the chart"
     docs/docs/user-guide/mariner-settings.md  user-guide/mariner-settings/  "Mariner settings"
