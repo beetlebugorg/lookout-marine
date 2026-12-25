@@ -2411,7 +2411,98 @@ fn routeValues(comptime inputs: []const type, list: []const raw_lk.PathValue, sr
 /// Everything is optional. A plugin that declares only `draw` gets a timer and
 /// a scene; one that declares only `onEvent` is a raw plugin.
 pub fn plugin(comptime P: type) void {
+    checkNames(P);
     raw_lk.registerPlugin(Wiring(P));
+}
+
+/// A public name of a plugin that the library looks for. A name in this list
+/// that is not in the plugin is left out on purpose, or it is misspelled.
+const Known = struct {
+    name: []const u8,
+    /// A function, or else a type or a value.
+    function: bool,
+    /// Read only beside a connection list.
+    connections: bool = false,
+};
+
+const known_names = [_]Known{
+    .{ .name = "inputs", .function = false },
+    .{ .name = "Settings", .function = false },
+    .{ .name = "Connections", .function = false },
+    .{ .name = "draw_rate_ms", .function = false },
+    .{ .name = "draw", .function = true },
+    .{ .name = "onUpdate", .function = true },
+    .{ .name = "onSettings", .function = true },
+    .{ .name = "onStart", .function = true },
+    .{ .name = "onShutdown", .function = true },
+    .{ .name = "onEvent", .function = true },
+    .{ .name = "onView", .function = true },
+    .{ .name = "onBus", .function = true },
+    .{ .name = "onData", .function = true },
+    .{ .name = "onOpen", .function = true, .connections = true },
+    .{ .name = "onClose", .function = true, .connections = true },
+    .{ .name = "connectionNote", .function = true, .connections = true },
+    .{ .name = "endpoint", .function = true, .connections = true },
+};
+
+/// Stop the build for a public name that is nearly one the library looks for.
+/// Without this the plugin compiles, loads, and the hook never runs.
+fn checkNames(comptime P: type) void {
+    @setEvalBranchQuota(1_000_000);
+    const names = @typeInfo(P).@"struct".decl_names;
+    for (names) |name| {
+        const function = @typeInfo(@TypeOf(@field(P, name))) == .@"fn";
+        if (meant(name, function, names)) |right| @compileError(
+            "the plugin declares \"" ++ name ++ "\", and the library looks for \"" ++ right ++
+                "\". Rename it, or drop `pub` when it is a helper of your own.",
+        );
+    }
+}
+
+/// The known name that `name` misspells, or null. A plugin that has the right
+/// name too did not misspell it, so its `onSetting` beside `onSettings` is a
+/// helper.
+fn meant(name: []const u8, function: bool, all: []const []const u8) ?[]const u8 {
+    for (known_names) |k| if (std.mem.eql(u8, name, k.name)) return null;
+    for (known_names) |k| {
+        if (k.function != function) continue;
+        if (k.connections and !holds(all, "Connections")) continue;
+        if (nearly(name, k.name) and !holds(all, k.name)) return k.name;
+    }
+    return null;
+}
+
+fn holds(all: []const []const u8, name: []const u8) bool {
+    for (all) |n| if (std.mem.eql(u8, n, name)) return true;
+    return false;
+}
+
+/// Another case is always near. Letters that differ are near when they are few
+/// beside the length: none in `draw`, one in `inputs`, two in `onSettings`.
+fn nearly(a: []const u8, b: []const u8) bool {
+    if (std.ascii.eqlIgnoreCase(a, b)) return true;
+    const allowed: usize = if (b.len < 5) 0 else if (b.len < 8) 1 else 2;
+    return allowed > 0 and edits(a, b) <= allowed;
+}
+
+/// How many letters to add, drop, change, or swap with the next one.
+fn edits(a: []const u8, b: []const u8) usize {
+    const most = 32;
+    if (a.len >= most or b.len >= most) return most;
+    var rows: [3][most]usize = undefined;
+    for (0..b.len + 1) |j| rows[0][j] = j;
+    for (1..a.len + 1) |i| {
+        const row = &rows[i % 3];
+        const up = &rows[(i + 2) % 3];
+        row[0] = i;
+        for (1..b.len + 1) |j| {
+            const same = a[i - 1] == b[j - 1];
+            row[j] = @min(up[j] + 1, row[j - 1] + 1, up[j - 1] + @intFromBool(!same));
+            if (i > 1 and j > 1 and a[i - 1] == b[j - 2] and a[i - 2] == b[j - 1])
+                row[j] = @min(row[j], rows[(i + 1) % 3][j - 2] + 1);
+        }
+    }
+    return rows[a.len % 3][b.len];
 }
 
 /// What `plugin` installs: `start` and `onEvent`, wired to the declarations.
@@ -2856,6 +2947,35 @@ fn Declared(comptime P: type) type {
 const expect = std.testing;
 
 const annapolis = Point{ .lat = 38.9763, .lon = -76.4767 };
+
+test "a misspelled hook is found, and a helper is left alone" {
+    const none: []const []const u8 = &.{};
+    const wrong = [_]struct { []const u8, bool, []const u8 }{
+        .{ "onSetting", true, "onSettings" },
+        .{ "onsettings", true, "onSettings" },
+        .{ "onUpdated", true, "onUpdate" },
+        .{ "onUpadte", true, "onUpdate" },
+        .{ "onShutDown", true, "onShutdown" },
+        .{ "Draw", true, "draw" },
+        .{ "input", false, "inputs" },
+        .{ "Inputs", false, "inputs" },
+        .{ "Setting", false, "Settings" },
+        .{ "draw_rate", false, "" },
+        .{ "draw_rate_s", false, "draw_rate_ms" },
+    };
+    for (wrong) |w| try expect.expectEqualStrings(w[2], meant(w[0], w[1], none) orelse "");
+
+    // Names a plugin may well have for itself.
+    for ([_][]const u8{ "drawn", "draws", "raw", "parse", "publish", "onStop", "onTick", "reset" }) |n|
+        try expect.expect(meant(n, true, none) == null);
+    // A function is not a misspelled struct, and the right name beside it
+    // says that the near one is a helper.
+    try expect.expect(meant("input", true, none) == null);
+    try expect.expect(meant("onSetting", true, &.{ "onSetting", "onSettings" }) == null);
+    // The hooks of a connection count only beside a connection list.
+    try expect.expect(meant("endpoints", true, none) == null);
+    try expect.expectEqualStrings("endpoint", meant("endpoints", true, &.{"Connections"}).?);
+}
 
 test "an alert carries its key, and a plugin that names none sends the payload it always did" {
     raw_lk.test_hooks.reset();
