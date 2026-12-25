@@ -73,6 +73,7 @@ pub fn onOpen(conn: *Connection) void {
     s.self_id.set("");
     s.own_mmsi = 0;
     s.own_echo = .{};
+    s.fixes = .{};
     s.hello_ms = null;
     s.opened_ms = lk.monoMs();
     // A websocket message is already one document, so the CR LF the TCP
@@ -147,6 +148,8 @@ fn publishOwn(conn: *Connection, ups: delta.Updates) void {
     }
     for (ups.slice()) |u| {
         if (u.path == .variation) continue;
+        // Its place gets old in the store, so the chart says it and the alarm comes.
+        if (conn.state.fixes.repeats(u)) continue;
         const age = ageOf(conn, u.at_ms);
         const ours = if (u.value == .none)
             hold.drop(u.path, u.source, u.kind)

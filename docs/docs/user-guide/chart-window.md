@@ -47,6 +47,9 @@ After half a minute without a position, an alarm sounds: **No position**. Lookou
 cannot warn you of a ship until the position is back. Press **OK** to end the tone,
 and look at the [state of the connection](instrument-connections.md#reading-the-state-of-a-connection).
 No alarm comes when you switch the connection off, or never had one.
+A GPS that hangs, and sends the same time and place again and again, counts as silent.
+When the position comes back before you press **OK**, the alarm stays and says so:
+**The position was lost**.
 
 ## Using the buttons in the bar
 

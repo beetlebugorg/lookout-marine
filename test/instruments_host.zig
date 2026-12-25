@@ -70,10 +70,15 @@ const Wire = struct {
         }
     }
 
-    /// One NMEA 0183 sentence, with its checksum.
+    /// One NMEA 0183 sentence, with its checksum. The time of an RMC, 120000 in the
+    /// tests, moves on: a receiver whose time stands counts as one that hangs.
     fn nmea(self: *Wire, comptime fmt: []const u8, args: anytype) !void {
         var body: [100]u8 = undefined;
         const b = try std.fmt.bufPrint(&body, fmt, args);
+        if (std.mem.indexOf(u8, b, "RMC,120000,")) |at| {
+            const s: u64 = @intCast(@divFloor(broker.monoMs(), 1000));
+            _ = try std.fmt.bufPrint(b[at + 4 ..][0..6], "{d:0>2}{d:0>2}{d:0>2}", .{ s / 3600 % 24, s / 60 % 60, s % 60 });
+        }
         var sum: u8 = 0;
         for (b) |c| sum ^= c;
         var line: [110]u8 = undefined;
@@ -592,4 +597,64 @@ test "a Signal K server that mixes our transponder into the boat does not move i
         broker.sleepMs(40);
     }
     try boat.healthy();
+}
+
+test "a GPS that hangs and repeats its last sentence loses its position" {
+    var boat: Boat = undefined;
+    try boat.start(std.testing.allocator, .nmea);
+    defer boat.deinit();
+    // The time is not the 120000 that moves on.
+    const old = "GPRMC,115959,A,3830.000,N,07628.000,W,6.0,90.0,250826,,,A";
+    const from = broker.monoMs();
+    var live_ms: i64 = 0;
+    while (broker.monoMs() - from < 9_000) : (broker.sleepMs(200)) {
+        try boat.wire.nmea(old, .{});
+        const r = boat.vessels.readElected(position_path, broker.wallMs()) orelse continue;
+        if (!r.stale) live_ms = broker.monoMs() - from;
+    }
+    try must(live_ms > 1_000, "the first sentence is a position");
+    try must(live_ms < 8_000, "and the same one again is none");
+    // It works again.
+    const until = broker.monoMs() + deadline_ms;
+    while (broker.monoMs() < until) : (broker.sleepMs(100)) {
+        try boat.wire.nmea("GPRMC,120000,A,3830.000,N,07628.000,W,6.0,90.0,250826,,,A", .{});
+        const r = boat.vessels.readElected(position_path, broker.wallMs()) orelse continue;
+        if (!r.stale) return;
+    }
+    return error.TimedOut;
+}
+
+test "a GPS that hangs behind a Signal K server loses its position" {
+    var boat: Boat = undefined;
+    try boat.start(std.testing.allocator, .signalk);
+    defer boat.deinit();
+    const Gps = struct {
+        fn says(b: *Boat, time: []const u8) !void {
+            var line: [400]u8 = undefined;
+            try b.wire.write(try std.fmt.bufPrint(&line, "{{\"context\":\"vessels.self\",\"updates\":[{{\"$source\":\"gps.GP\",\"timestamp\":\"{s}\"," ++
+                "\"values\":[{{\"path\":\"navigation.position\",\"value\":{{\"latitude\":38.5,\"longitude\":-76.4667}}}}]}}]}}\r\n", .{time}));
+        }
+        fn live(b: *Boat) bool {
+            const r = b.vessels.readElected(position_path, broker.wallMs()) orelse return false;
+            return !r.stale;
+        }
+    };
+    const from = broker.monoMs();
+    var live_ms: i64 = 0;
+    while (broker.monoMs() - from < 9_000) : (broker.sleepMs(200)) {
+        try Gps.says(&boat, "2026-08-25T11:59:59.000Z");
+        if (Gps.live(&boat)) live_ms = broker.monoMs() - from;
+    }
+    try must(live_ms > 1_000, "the first fix is a position");
+    try must(live_ms < 8_000, "and the same one again is none");
+    // It works again, at the same place.
+    const until = broker.monoMs() + deadline_ms;
+    var s: u32 = 0;
+    while (broker.monoMs() < until) : (broker.sleepMs(200)) {
+        var time: [24]u8 = undefined;
+        try Gps.says(&boat, try std.fmt.bufPrint(&time, "2026-08-25T12:00:{d:0>2}.000Z", .{s % 60}));
+        s += 1;
+        if (Gps.live(&boat)) return;
+    }
+    return error.TimedOut;
 }
