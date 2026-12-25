@@ -76,6 +76,7 @@ const budgets = @import("broker/budgets.zig");
 const tables = @import("broker/tables.zig");
 const queue = @import("broker/queue.zig");
 const fix = @import("broker/fix.zig");
+const setclock = @import("setclock.zig");
 const stack = @import("stack.zig");
 const sockets = @import("broker/sockets.zig");
 const http = @import("broker/http.zig");
@@ -361,6 +362,8 @@ pub const Broker = struct {
     next_alert_id: u64 = 1,
     /// Watches the position of the boat, for the alarm of `watchFix`.
     fix_watch: fix.Watch = .{},
+    /// Sees when somebody sets the clock of the computer.
+    set_clock: setclock.SetClock = .{},
     /// Files the host granted to plugins.
     files: std.ArrayList(FileHandle) = .empty,
     /// Where the per-plugin key-value files live, or null when no writable
@@ -1079,14 +1082,14 @@ pub const Broker = struct {
 
     /// The alarm of the host for a position that was there and is lost. See
     /// `broker/fix.zig` for when that is so.
-    fn watchFix(self: *Broker, mono_ms: i64, wall_ms: i64) void {
+    fn watchFix(self: *Broker, mono_ms: i64, steady_ms: i64, wall_ms: i64) void {
         const r = self.vessels.readElected(position_path, wall_ms);
         if (r) |v| self.dropSwitchedOff(v, wall_ms);
         const source: ?SourceId = if (r) |v| (if (v.stale or v.value != .position) null else v.source) else null;
         const told = blk: {
             self.mu.lock();
             defer self.mu.unlock();
-            const w = self.fix_watch.step(source, mono_ms, wall_ms);
+            const w = self.fix_watch.step(source, mono_ms, steady_ms);
             if (w == .back) {
                 for (self.alerts.items) |*a| {
                     if (a.plugin != host_index or !std.mem.eql(u8, a.key, lost_fix.key)) continue;
@@ -2932,6 +2935,7 @@ pub const Broker = struct {
         const mono = monoMs();
         if (mono < self.next_tick) return;
         self.next_tick = mono + tick_ms;
+        const steady = steadyMs();
         const now = wallMs();
 
         // The watchdog goes first and runs with no lock held: it may terminate
@@ -2945,14 +2949,28 @@ pub const Broker = struct {
         };
         wd.tick(mono);
 
-        // FIRST: a handover that happens because a value went stale produces no
-        // write, so without this the subscriber never hears about it.
-        _ = self.vessels.refresh(now);
-
-        self.watchFix(mono, now);
+        self.ageStores(mono, steady, now);
         self.fanoutStore(now);
         self.fanoutAis(now, mono);
         self.fanoutView(mono);
+    }
+
+    /// What the time does to the position and the other values.
+    fn ageStores(self: *Broker, mono: i64, steady: i64, now: i64) void {
+        const by = self.set_clock.look(now, steady);
+        if (by != 0) {
+            self.vessels.clockSet(by, now);
+            self.ais.clockSet(by, now);
+            self.mu.lock();
+            defer self.mu.unlock();
+            for (self.plugins.items) |p| if (p.fix_off_ms) |*off| {
+                off.* += by;
+            };
+        }
+        // FIRST: a handover that happens because a value went stale produces no
+        // write, so without this the subscriber never hears about it.
+        _ = self.vessels.refresh(now);
+        self.watchFix(mono, steady, now);
     }
 
     /// Deliver one frame from `publisher` to every enabled plugin whose
@@ -3164,6 +3182,15 @@ pub fn monoMs() i64 {
     }
 }
 
+/// Monotonic milliseconds that also count the sleep of the computer. The monotonic
+/// clock of Linux stands still in it, and the one of each other system does not.
+pub fn steadyMs() i64 {
+    if (comptime builtin.os.tag != .linux) return monoMs();
+    var ts: std.c.timespec = undefined;
+    if (std.c.clock_gettime(.BOOTTIME, &ts) != 0) return monoMs();
+    return @as(i64, ts.sec) * 1000 + @divTrunc(@as(i64, ts.nsec), 1_000_000);
+}
+
 /// A kernel sleep. Zig 0.16's std.Thread.sleep wants an Io this layer does not
 /// take; the same externs the rest of the core uses (src/lock.zig).
 pub fn sleepMs(ms: u32) void {
@@ -3246,7 +3273,7 @@ test "a lost position is one alarm of the host, which ends when the position is 
                 f.mono += 100;
                 f.wall += 100;
                 if (value) |v| if (i % 10 == 0) try f.b.vessels.set("navigation.position", v, f.wall, 2);
-                f.b.watchFix(f.mono, f.wall);
+                f.b.watchFix(f.mono, f.mono, f.wall);
             }
         }
     };
@@ -3308,10 +3335,10 @@ test "a plugin that stops for good leaves one alarm, also when the position was 
     const mono = monoMs();
     const wall = wallMs();
     try vessels.set("navigation.position", "{\"lat\":1,\"lon\":2}", wall, 2);
-    b.watchFix(mono, wall);
+    b.watchFix(mono, mono, wall);
     b.dropPlugin(0, wall, .broke);
     var ms: i64 = 0;
-    while (ms <= 36_000) : (ms += 100) b.watchFix(mono + ms, wall + ms);
+    while (ms <= 36_000) : (ms += 100) b.watchFix(mono + ms, mono + ms, wall + ms);
     try t.expectEqual(@as(usize, 1), b.alerts.items.len);
     try t.expectEqualStrings("No position", b.alerts.items[0].title);
 
@@ -3338,21 +3365,21 @@ test "the last place of the boat stays, until a person switches off what gave it
     try vessels.set("navigation.speedOverGround", "3", wall, 2);
     b.dropPlugin(0, wall, .broke);
     try t.expect(vessels.readElected("navigation.speedOverGround", wall) == null);
-    b.watchFix(mono + 60_000, wall + 60_000);
+    b.watchFix(mono + 60_000, mono + 60_000, wall + 60_000);
     try t.expect(vessels.readElected(position_path, wall + 60_000).?.stale);
 
     // The person changes the plugin, and it gives a position again: a later loss
     // is a true one.
     b.forgetFix(0);
     try vessels.set(position_path, here, wall + 80_000, 2);
-    b.watchFix(mono + 80_000, wall + 80_000);
-    b.watchFix(mono + 140_000, wall + 140_000);
+    b.watchFix(mono + 80_000, mono + 80_000, wall + 80_000);
+    b.watchFix(mono + 140_000, mono + 140_000, wall + 140_000);
     try t.expect(vessels.readElected(position_path, wall + 140_000).?.stale);
 
     // The person switches it off, at the time of this test.
     b.forgetFix(0);
     p.fix_off_ms = wall + 140_000;
-    b.watchFix(mono + 140_100, wall + 140_100);
+    b.watchFix(mono + 140_100, mono + 140_100, wall + 140_100);
     try t.expect(vessels.readElected(position_path, wall + 140_100) == null);
 
     // A plugin that broke, and that the person then removes.
@@ -3383,12 +3410,12 @@ test "the place of a source that was silent before does not come back" {
         // The GPS falls silent. The other goes on for hours, until a person ends it.
         try vessels.set(position_path, "{\"lat\":1,\"lon\":2}", wall, 2);
         try vessels.set(position_path, "{\"lat\":3,\"lon\":4}", wall + hours, 5);
-        b.watchFix(mono + hours, wall + hours);
+        b.watchFix(mono + hours, mono + hours, wall + hours);
         switch (off) {
             .switched => {
                 b.forgetFix(1);
                 other.fix_off_ms = wall + hours;
-                b.watchFix(mono + hours + 60_000, wall + hours + 60_000);
+                b.watchFix(mono + hours + 60_000, mono + hours + 60_000, wall + hours + 60_000);
             },
             .closed => b.dropPlugin(1, wall + hours + 60_000, .closed),
         }
@@ -3618,4 +3645,47 @@ test "a slow plugin gets the newest state, and not each old one before it" {
     b.fanoutStore(now + 100);
     b.fanoutAis(now + 100, 500_000);
     try t.expectEqual(@as(usize, 0), b.queuedFor(0));
+}
+
+test "no clock brings a lost position back, and none puts off its alarm" {
+    const Case = struct { at_ms: i64, by_ms: i64 };
+    for ([_]Case{
+        .{ .at_ms = 0, .by_ms = 0 },
+        .{ .at_ms = 9_000, .by_ms = -15_000 },
+        // Before it was old one time
+        .{ .at_ms = 4_000, .by_ms = -8_000 },
+        .{ .at_ms = 4_000, .by_ms = -3 * 3_600_000 },
+        // A Pi with no clock of its own gets the time from the net.
+        .{ .at_ms = 20_000, .by_ms = 200 * 24 * 3_600_000 },
+        .{ .at_ms = 3_000, .by_ms = 60_000 },
+    }) |case| {
+        var vessels = try vstore.Store.init(t.allocator);
+        defer vessels.deinit();
+        var ais = ais_store.AisStore.init(t.allocator);
+        defer ais.deinit();
+        var b = Broker.init(t.allocator, &vessels, &ais, .{});
+        defer b.deinit();
+        var p = Plugin{ .broker = &b, .index = 0, .id = "org.beetlebug.gps", .source = 1, .source_span = 3, .caps = Caps.empty };
+        try b.registerPlugin(&p);
+        const mono = monoMs();
+        var wall = wallMs();
+        try vessels.set(position_path, "{\"lat\":1,\"lon\":2}", wall, 2);
+        try ais.upsert(.{ .mmsi = 899000001, .lat = 1, .lon = 2, .ts_ms = wall, .now_ms = wall }, 2);
+
+        var ms: i64 = 0;
+        while (ms <= 60_000) : (ms += 100) {
+            if (ms == case.at_ms) wall += case.by_ms;
+            b.ageStores(mono + ms, mono + ms, wall + ms);
+            _ = try ais.evict(wall + ms);
+            const r = vessels.readElected(position_path, wall + ms).?;
+            try t.expectEqual(ms > vstore.default_staleness_ms, r.stale);
+            try t.expectEqual(@as(usize, if (ms >= vstore.default_staleness_ms + fix.lost_ms) 1 else 0), b.alerts.items.len);
+        }
+        try t.expectEqual(@as(usize, 1), ais.count());
+
+        // One new report is enough.
+        try vessels.set(position_path, "{\"lat\":1,\"lon\":2}", wall + ms, 2);
+        b.ageStores(mono + ms, mono + ms, wall + ms);
+        try t.expect(!vessels.readElected(position_path, wall + ms).?.stale);
+    }
 }
