@@ -258,6 +258,7 @@ null: never heard and heard as zero are different values.
 | `aton`, `virtual_aton` | `bool` | an aid to navigation, and one that exists only as a broadcast |
 | `aton_type` | `?u8` | |
 | `off_position` | `?bool` | |
+| `under_test` | `?bool` | true for a beacon of distress that somebody only tests |
 | `age_ms` | `i64` | |
 | `name()` | `[]const u8` | cut at 32 bytes |
 

@@ -985,6 +985,9 @@ pub const Target = struct {
     /// True when the aid reports itself off its charted position; null when it
     /// has never said either way.
     off_position: ?bool = null,
+    /// True while a beacon of distress says that somebody only tests it. Null when
+    /// it has not said.
+    under_test: ?bool = null,
     ts_ms: i64 = 0,
     age_ms: i64 = 0,
 
@@ -1019,6 +1022,7 @@ pub fn targets(payload: []const u8) []const Target {
             .aton_type = atonType(o.get("aton_type")),
             .virtual_aton = jboolOpt(o.get("virtual")) orelse false,
             .off_position = jboolOpt(o.get("off_position")),
+            .under_test = jboolOpt(o.get("under_test")),
             .ts_ms = jintOpt(o.get("ts")) orelse 0,
             .age_ms = jintOpt(o.get("age_ms")) orelse 0,
         };
@@ -1302,6 +1306,7 @@ pub const AisUpsert = struct {
             if (t.virtual_aton) self.b.raw(",\"virtual\":true");
             if (t.off_position) |v| self.b.print(",\"off_position\":{s}", .{if (v) "true" else "false"});
         }
+        if (t.under_test) |v| self.b.print(",\"under_test\":{s}", .{if (v) "true" else "false"});
         self.b.print(",\"ts\":{d}}}", .{t.ts_ms});
     }
 

@@ -1698,6 +1698,11 @@ test alarm.banner-3 {the words of another plugin stay as they are} -body {
     list [alarm::Words "Anchor drags" "42 m"] [alarm::Words "AIS CPA alarm" "899000001 is closing inside your CPA limit"] [alarm::Words "" "Only this"]
 } -result {{{Anchor drags} {42 m}} {{A ship passes very close} {Ship 899000001 comes inside your safe distance.}} {{Only this} {}}}
 
+test alarm.distress-1 {a beacon of somebody in need says that it calls for help} -body {
+    join [lmap who {"Person in the water" "Rescue transmitter"} { list {*}[alarm::Words "AIS distress signal" "$who sends a distress signal"] {*}[lindex [alarm::Words "AIS distress signal" "$who sends a distress signal and no position"] 1] }] \n
+} -result {{Person in the water} {A beacon calls for help.} A beacon calls for help. Its place is not known yet.
+{Rescue transmitter} {It calls for help.} It calls for help. Its place is not known yet.}
+
 test alarm.banner-4 {a ship inside the limit that sends no course does not "pass": the alarm says what is known} -body {
     join [lmap who {"Thunder Bay" 899000001 972000001} { alarm::Words "AIS CPA alarm" "$who is inside your CPA limit and sends no course" }] \n
 } -result {{Thunder Bay is very close} {It is inside your safe distance and does not send its course.}

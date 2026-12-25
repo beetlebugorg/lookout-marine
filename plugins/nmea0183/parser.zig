@@ -987,6 +987,9 @@ pub const AisPosition = struct {
     mmsi: u32,
     /// Types 1-3 only; 15 ("undefined") reads as null.
     nav_status: ?u8,
+    /// For a beacon of somebody in need only: true with the status 15, which it
+    /// sends while somebody tests it, false with each other one. ITU-R M.1371.
+    under_test: ?bool = null,
     /// Null on the 91°/181° "not available" sentinels.
     lat: ?f64,
     lon: ?f64,
@@ -1067,6 +1070,10 @@ pub fn decode(payload: []const u8, fill: u3, text: []u8) Error!AisMessage {
                 .msg_type = msg_type,
                 .mmsi = mmsi,
                 .nav_status = if (status == 15) null else status,
+                .under_test = switch (mmsi / 1_000_000) {
+                    970, 972, 974 => status == 15,
+                    else => null,
+                },
                 .lon = coord(try b.sint(61, 28), 181.0),
                 .lat = coord(try b.sint(89, 27), 91.0),
                 .sog_kn = tenths(try b.u(50, 10), 1023),
@@ -1907,4 +1914,17 @@ test "the talker is the first two letters of the address" {
     try testing.expectEqualStrings("AI", talker(fx.aivdm_type1));
     try testing.expectEqualStrings("", talker("$GP,"));
     try testing.expectEqualStrings("", talker("$PX,1,2*00"));
+}
+
+test "a beacon of distress says whether somebody only tests it, and a ship does not" {
+    var text: [text_scratch_bytes]u8 = undefined;
+    // Both with no place: 91 and 181 degrees.
+    const call = (try decode("1>Om2fNP?w<tSF0l4Q@>4?wp0000", 0, &text)).position;
+    try testing.expectEqual(@as(?bool, false), call.under_test);
+    try testing.expectEqual(@as(?f64, null), call.lat);
+    const tried = (try decode("1>Om2fOP?w<tSF0l4Q@>4?wp0000", 0, &text)).position;
+    try testing.expectEqual(@as(?bool, true), tried.under_test);
+    try testing.expectEqual(@as(?u8, null), tried.nav_status);
+    const ship = (try decode("177KQJ5000G?tO`K>RA1wUbN0TKH", 0, &text)).position;
+    try testing.expectEqual(@as(?bool, null), ship.under_test);
 }
