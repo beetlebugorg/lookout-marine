@@ -133,6 +133,15 @@ pub const Motion = struct {
         };
     }
 
+    /// `next` after the motion `last`, which can be on. `came`: a picture of the view
+    /// where `last` goes is there, so it is the old one of `next`. Without it the old
+    /// picture stays the old one, and its map goes through both ways.
+    pub fn after(last: ?Motion, came: bool, next: Way, size: [2]f64) Motion {
+        const m = last orelse return .begin(next, .{}, size);
+        if (came) return .begin(next, m.new().map, size);
+        return .begin(.{ .map = m.way.map.then(next.map), .seconds = next.seconds }, m.old().map, size);
+    }
+
     fn seconds(m: Motion) f64 {
         return if (m.kind == .still) still_seconds else m.way.seconds;
     }
@@ -362,12 +371,17 @@ test "no new picture ends the way" {
 
 test "a second way on the way begins where the picture is" {
     const first: Way = .{ .map = .through(45, 0, .{ 250, 300 }, .{ 200, 400 }), .seconds = 0.42 };
-    var m: Motion = .begin(first, .{}, screen);
-    for (0..8) |_| m.tick(1.0 / 60.0, false);
-    const now = m.old().map;
-    const home: Way = .{ .map = first.map.then(first.map.back()), .seconds = 0.42 };
-    var second: Motion = .begin(home, now, screen);
-    try near(now, second.old().map);
-    _ = try walk(&second, 0);
-    try near(.{}, second.new().map);
+    const home: Way = .{ .map = first.map.back(), .seconds = 0.42 };
+    for ([_]bool{ false, true }) |came| {
+        var m: Motion = .after(null, false, first, screen);
+        for (0..8) |_| m.tick(1.0 / 60.0, came);
+        // The picture that a person sees, and that the next way keeps as its old one
+        const now = if (came) m.new().map else m.old().map;
+        var second: Motion = .after(m, came, home, screen);
+        try near(now, second.old().map);
+        // With no picture of the first way, home is the view of the old picture.
+        if (!came) try near(.{}, second.way.map);
+        _ = try walk(&second, 0);
+        try near(.{}, second.new().map);
+    }
 }

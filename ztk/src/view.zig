@@ -91,8 +91,9 @@ fn create(it: *ztcl.Interp, argv: []const ztcl.Value, site: ?*ztcl.interp.Cmd) z
 pub fn refresh() void {
     const w = shown orelse return;
     const d = data(w);
-    const leap = screen.takeLeap();
-    const frame = screen.take();
+    const news = screen.take();
+    const leap = news.leap;
+    const frame = news.frame;
     // A last frame of the old view can come together with the way from it.
     const late = if (frame) |f| leap != null and f.trip == d.trip else false;
     if (late) show(w, frame.?);
@@ -107,22 +108,14 @@ pub fn refresh() void {
 /// The last picture stays as the old one, and the next frame gets the other id.
 fn begin(w: *Widget, l: way.Way) void {
     const d = data(w);
-    var from: way.Map = .{};
-    var next = l;
-    if (d.motion) |m| {
-        if (d.came) from = m.new().map else {
-            // Nobody saw the place of the last way.
-            from = m.old().map;
-            next.map = m.way.map.then(l.map);
-        }
-    }
+    const next: way.Motion = .after(d.motion, d.came, l, .{ @floatFromInt(d.sent.w), @floatFromInt(d.sent.h) });
     if (d.motion == null or d.came) {
         if (d.picture.w == 0) return;
         drop(w, &d.old);
         std.mem.swap(Picture, &d.old, &d.picture);
     }
     d.came = false;
-    d.motion = .begin(next, from, .{ @floatFromInt(d.sent.w), @floatFromInt(d.sent.h) });
+    d.motion = next;
     d.drawn = ch.clock();
     if (d.beat == null) d.beat = w.app.loop.addNative(beat_us, onBeat, w) catch null;
     // With no timer nothing would end it.
@@ -144,6 +137,7 @@ fn land(w: *Widget) void {
 /// A hand has the chart now. It is at the place where the core has it.
 pub fn arrive() void {
     const w = shown orelse return;
+    screen.dropLeap();
     if (data(w).motion != null) land(w);
 }
 

@@ -81,23 +81,27 @@ pub const Screen = struct {
         s.lock.lockUncancelable(s.io);
         s.viewed = on;
         s.lock.unlock(s.io);
-        if (!on) s.discard(s.take());
+        if (!on) s.discard(s.take().frame);
     }
 
-    /// The new frame, or null. The caller owns it.
-    pub fn take(s: *Screen) ?Frame {
+    /// What came since the last call. The caller owns the frame.
+    pub const News = struct { leap: ?way.Way, frame: ?Frame };
+
+    /// Both with one lock: a frame of a new view with no word of the way to it would be
+    /// a jump.
+    pub fn take(s: *Screen) News {
         s.lock.lockUncancelable(s.io);
         defer s.lock.unlock(s.io);
         defer s.next = null;
-        return s.next;
+        defer s.leaps = null;
+        return .{ .leap = s.leaps, .frame = s.next };
     }
 
-    /// The long way that began since the last call, or null.
-    pub fn takeLeap(s: *Screen) ?way.Way {
+    /// Drops a long way that the widget has not begun.
+    pub fn dropLeap(s: *Screen) void {
         s.lock.lockUncancelable(s.io);
         defer s.lock.unlock(s.io);
-        defer s.leaps = null;
-        return s.leaps;
+        s.leaps = null;
     }
 
     /// The pixels of a frame that nothing shows any more.
