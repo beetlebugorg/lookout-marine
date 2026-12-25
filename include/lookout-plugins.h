@@ -420,6 +420,9 @@ int lookout_plugin_table_open(lookout *h, const char *id, const char *key, int o
  * stacking another, and two vessels closing stay two alarms. An alert whose
  * plugin unloads, or loses the alerts.raise grant, is withdrawn with it.
  *
+ * The host raises an alarm of its own when the position of the boat was there
+ * and is lost for 30 seconds. Its "plugin" is "lookout".
+ *
  * Borrowed until the next plugin query; NULL when no plugin layer is up. */
 const char *lookout_plugin_alerts_json(lookout *h, size_t *out_len);
 

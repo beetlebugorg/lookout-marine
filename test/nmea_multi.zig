@@ -498,6 +498,20 @@ test "two gateways carrying position do not make own ship jump between them" {
     try must(after.source != elected.?, "the masthead is a different source");
     try must(!after.stale, "the masthead's fix is live");
 
+    // The person switches both rows off. The position ends, and as they know
+    // it, the alarm for a lost position does not wait for the end of it.
+    try must(br.fix_watch.had, "the host watches the position");
+    cfg.clearRetainingCapacity();
+    try cfg.print(
+        alloc,
+        "{{\"connections\":[" ++
+            "{{\"id\":\"c-bow\",\"name\":\"Bow GPS\",\"host\":\"127.0.0.1\",\"port\":{d},\"enabled\":false}}," ++
+            "{{\"id\":\"c-mast\",\"name\":\"Masthead\",\"host\":\"127.0.0.1\",\"port\":{d},\"enabled\":false}}]}}",
+        .{ bow.port, mast.port },
+    );
+    try h.configSet(nmea_id, cfg.items);
+    try must(!br.fix_watch.had, "a source that a person switched off is no loss");
+
     try must(!log.has("trapped"), "nothing trapped");
     try must(!log.has("denied"), "no grant was refused");
 }
