@@ -32,6 +32,9 @@ pub const again_ms: i64 = 10_000;
 /// The words have the depth in them, so a new reading is said too, but not more often.
 pub const fresh_ms: i64 = 1_000;
 
+/// With no depth for this long, the words say that the depth is an old one.
+pub const old_ms: i64 = 10_000;
+
 /// The deepest draft, and the most water below the keel, that a boat can have in meters
 pub const most = 100;
 
@@ -69,6 +72,9 @@ pub const Watch = struct {
     came_ms: i64 = 0,
     /// The last depth that was no 0, for the words
     depth: f64 = 0,
+    depth_ms: i64 = 0,
+    /// That depth is an old one: the sounder gives 0, or nothing.
+    old: bool = false,
     /// The readings below the limit of each level, one after the other
     below: [2]Below = @splat(.{}),
     /// When the water was above the limit of the level of now, and has been since
@@ -94,9 +100,11 @@ pub const Watch = struct {
             // had the alarm before, and keeps it.
             if (d > 0) {
                 self.depth = d;
+                self.depth_ms = mono_ms;
                 self.look(b, d, mono_ms);
             }
         };
+        self.old = mono_ms - self.depth_ms >= old_ms;
         if (self.stamp != null and mono_ms - self.came_ms >= gone_ms) self.* = .{};
         if (self.level == was and (was == .enough or mono_ms - self.said_ms < @as(i64, if (new) fresh_ms else again_ms))) return false;
         self.said_ms = mono_ms;
@@ -223,6 +231,15 @@ test "a sounder that loses the bottom raises nothing, and ends nothing at once" 
     try t.expectEqual(Level.enough, r.w.level);
     r.go(null, 300, 0);
     try t.expectEqual(Level.enough, r.w.level);
+    // A boat that is aground can have a sounder that gives only 0. The alarm stays, and
+    // its depth is an old one.
+    r.go(1.9, 5, 1000);
+    try t.expect(!r.w.old);
+    r.go(0, 300, 1000);
+    try t.expectEqual(Level.shallow, r.w.level);
+    try t.expect(r.w.old);
+    r.go(1.9, 1, 1000);
+    try t.expect(!r.w.old);
 }
 
 test "with no boat there is no alarm" {

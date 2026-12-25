@@ -1177,7 +1177,9 @@ pub const Broker = struct {
                 .severity = .alarm,
                 .key = depth_key,
                 .title = "Shallow water",
-                .body = (if (!b.known)
+                .body = (if (self.depth_watch.old)
+                    std.fmt.bufPrint(&words, "The sounder gives no depth now. The last one was {d:.1} {s}.", .{ depth, unit })
+                else if (!b.known)
                     std.fmt.bufPrint(&words, "{d:.1} {s} below the sounder. Lookout counts with a draft of {d:.1} {s}. Set the draft of your boat in Settings.", .{ depth, unit, b.draft * in, unit })
                 else if (level == .touch)
                     std.fmt.bufPrint(&words, "{d:.1} {s} below the sounder. The draft of your boat is {d:.1} {s}.", .{ depth, unit, b.draft * in, unit })
@@ -3566,6 +3568,10 @@ test "shallow water below the boat raises an alarm" {
     b.setBoat(.{ .draft = 1.7, .clearance = 0.6, .known = false });
     try f.go("1.5", 15);
     try t.expectEqualStrings("1.5 m below the sounder. Lookout counts with a draft of 1.7 m. Set the draft of your boat in Settings.", b.alerts.items[0].body);
+
+    // The sounder loses the bottom.
+    try f.go("0", 30);
+    try t.expectEqualStrings("The sounder gives no depth now. The last one was 1.5 m.", b.alerts.items[0].body);
 
     // Nobody answered the second one, so it stays with other words.
     try f.go("8", 30);
