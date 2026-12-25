@@ -90,9 +90,11 @@ proc ready::Passed {path {why {}}} {
     }
     # More comes that the person asked for too.
     variable ordered
+    variable early
     set keep $ordered
     Came $new
     set ordered $keep
+    set early 0
     # A chart is there now, so the line at the top is for other things.
     variable first
     if {$first} { hud::status ready "" }
@@ -180,7 +182,10 @@ proc ready::Read {} {
         # come, a person sees the coast now, and the harbors come into it. A new
         # list starts the picture again, so it waits until the last one is there.
         if {!$opening && ![::lookout::chart building] && $total - [dict get $p done] > 20 && [New] ne ""} {
+            # Another file that the person asked for can come after this one.
+            set keep $ordered
             Came [New]
+            set ordered $keep
             set early 1
             set had [::lookout::library charts]
         }
