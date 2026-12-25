@@ -118,7 +118,7 @@ the precision is one tick. The budget covers **one call**: a plugin that takes
 does not cover the plugin's start, which runs on the loading thread before the
 I/O thread exists.
 
-## A plugin that traps restarts three times
+## A plugin that traps is stopped, and started again three times
 
 A trap, a watchdog kill, or the module failing to allocate memory for a payload
 takes the plugin out of service. Everything it contributed is erased: overlay
