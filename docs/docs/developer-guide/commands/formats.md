@@ -48,7 +48,7 @@ A person writes the latitude first, and the commands take the longitude first. `
 
 ## Naming the version
 
-`lookout::build` gives the day and the commit of the source, or nothing when the source has no git.
+`lookout::build` gives the day and the commit of the source, such as `Build of 2027-01-02, 3f9889b`. In a release, the version comes first: `1.0.0 (2027-01-02, 3f9889b)`. A source with no git gives only the version, or nothing.
 
 ```tcl
 % lookout::build
