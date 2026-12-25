@@ -2704,6 +2704,18 @@ test library.stop-2 {the page shows the work, and Stop ends it} -body {
     lappend out [expr {"The Bay.zip did not open" in [text_of]}] [expr {"The disk is full." in [text_of]}] [winfo exists .note]
 } -result {1 0 {{library stop}} 1 1 0}
 
+test settings.about-1 {the version and the chart engine are words alone: a ring is the sign of a thing that is off} -body {
+    screen_on computer
+    set ::start::version 1.0.0
+    drive::click Settings
+    drive::click About
+    set out {}
+    foreach w [dict values $::page::rows] {
+        if {[winfo exists $w.word] && [$w.name cget -text] in {Version {Chart engine}}} { lappend out [$w.name cget -text] [$w.word cget -image] }
+    }
+    set out
+} -result {Version {} {Chart engine} {}}
+
 test settings.open-1 {on a computer the settings have their list beside the page, on a phone one after the other} -body {
     screen_on computer
     drive::click Settings
