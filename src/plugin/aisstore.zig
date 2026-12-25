@@ -107,6 +107,9 @@ pub const Update = struct {
     virtual_aton: ?bool = null,
     off_position: ?bool = null,
     ts_ms: i64,
+    /// The caller's clock now, or null when it has none. With it, a report that
+    /// is older than the place in the store does not move the target.
+    now_ms: ?i64 = null,
 };
 
 pub const Error = error{
@@ -140,6 +143,10 @@ pub const AisStore = struct {
     /// Merge one update into the target set and stamp it with `source_id`. The age
     /// of a target is the age of its position, as a mariner steers by the place on
     /// the chart. So a report with only a name does not refresh the timestamp.
+    ///
+    /// A boat can hear a ship two times: over its own receiver, and from a server
+    /// that sends the last place it knows when Lookout connects. That place can be
+    /// an hour old. It must not take a ship from where its own receiver sees it.
     pub fn upsert(self: *AisStore, u: Update, source_id: SourceId) !void {
         if (u.mmsi == 0) return Error.InvalidMmsi;
         if ((u.lat == null) != (u.lon == null)) return Error.InvalidPosition;
@@ -161,13 +168,22 @@ pub const AisStore = struct {
         if (!gop.found_existing) gop.value_ptr.* = .{ .mmsi = u.mmsi };
         const tgt = gop.value_ptr;
 
-        if (u.lat) |v| tgt.lat = v;
-        if (u.lon) |v| tgt.lon = v;
-        if (u.sog) |v| tgt.sog = v;
-        // Angles are canonical in [0,360) so consumers never rotate a symbol by
-        // a negative or a wrapped bearing.
-        if (u.cog) |v| tgt.cog = wrap360(v);
-        if (u.heading) |v| tgt.heading = wrap360(v);
+        // A stored time in the future says that somebody set the clock back.
+        // Then each new report looks older, and the ships would stand still.
+        const old = if (u.now_ms) |now| tgt.hasPosition() and u.ts_ms < tgt.ts_ms and tgt.ts_ms <= now else false;
+        if (!old) {
+            if (u.lat) |v| tgt.lat = v;
+            if (u.lon) |v| tgt.lon = v;
+            if (u.sog) |v| tgt.sog = v;
+            // Angles are canonical in [0,360) so consumers never rotate a symbol
+            // by a negative or a wrapped bearing.
+            if (u.cog) |v| tgt.cog = wrap360(v);
+            if (u.heading) |v| tgt.heading = wrap360(v);
+            if (u.off_position) |v| tgt.off_position = v;
+            // A name says nothing about the place, so it makes no old place fresh.
+            if (u.lat != null or !tgt.hasPosition()) tgt.ts_ms = u.ts_ms;
+            tgt.source = source_id;
+        }
         if (u.name) |n| {
             const trimmed = std.mem.trim(u8, n, " ");
             const len = @min(trimmed.len, max_name);
@@ -181,10 +197,6 @@ pub const AisStore = struct {
         }
         if (u.aton_type) |v| tgt.aton_type = v;
         if (u.virtual_aton) |v| tgt.virtual_aton = v;
-        if (u.off_position) |v| tgt.off_position = v;
-        // A name says nothing about the place, so it makes no old place fresh.
-        if (u.lat != null or !tgt.hasPosition()) tgt.ts_ms = u.ts_ms;
-        tgt.source = source_id;
         self.seq_no +%= 1;
     }
 
@@ -271,6 +283,66 @@ fn byMmsi(_: void, a: Target, b: Target) bool {
     return a.mmsi < b.mmsi;
 }
 
+/// True for a beacon that somebody in distress switched on: a survival craft
+/// (970), a person in the water (972), or an EPIRB (974). ITU-R M.585.
+pub fn isDistress(mmsi: u32) bool {
+    return switch (mmsi / 1_000_000) {
+        970, 972, 974 => true,
+        else => false,
+    };
+}
+
+/// Order TARGETS by what a boat at OWN must know first: a beacon of distress,
+/// then the nearest. A target with no position comes last, and with no OWN the
+/// order of the others stays.
+///
+/// A plugin keeps a fixed number of targets, so this decides which ones it has
+/// in a busy harbor. By MMSI, the beacons and the aids to navigation were the
+/// first ones to go.
+pub fn mostImportantFirst(targets: []Target, own: ?struct { lat: f64, lon: f64 }) void {
+    const By = struct {
+        lat: f64,
+        lon: f64,
+        cos: f64,
+
+        fn rank(by: @This(), tg: Target) f64 {
+            if (isDistress(tg.mmsi)) return -1;
+            const lat = tg.lat orelse return std.math.inf(f64);
+            const lon = tg.lon orelse return std.math.inf(f64);
+            const east = (@mod(lon - by.lon + 180, 360) - 180) * by.cos;
+            const north = lat - by.lat;
+            return east * east + north * north;
+        }
+
+        fn less(by: @This(), a: Target, b: Target) bool {
+            return by.rank(a) < by.rank(b);
+        }
+
+        fn distress(_: void, a: Target, b: Target) bool {
+            return isDistress(a.mmsi) and !isDistress(b.mmsi);
+        }
+    };
+    const at = own orelse return std.mem.sort(Target, targets, {}, By.distress);
+    std.mem.sort(Target, targets, By{ .lat = at.lat, .lon = at.lon, .cos = @cos(std.math.degreesToRadians(at.lat)) }, By.less);
+}
+
+test "a beacon of distress comes first, then the nearest target" {
+    var list = [_]Target{
+        .{ .mmsi = 899000101, .lat = 10, .lon = -179.0 },
+        .{ .mmsi = 899000202 },
+        .{ .mmsi = 899000303, .lat = 10, .lon = 179.95 },
+        .{ .mmsi = 899000404, .lat = 10.2, .lon = -179.95 },
+        .{ .mmsi = 972009999, .lat = 12, .lon = -179.9 },
+    };
+    mostImportantFirst(&list, null);
+    try t.expectEqual(972009999, list[0].mmsi);
+    try t.expectEqual(899000101, list[1].mmsi);
+    // Own ship is just east of the 180th meridian, and 899000303 just west.
+    mostImportantFirst(&list, .{ .lat = 10, .lon = -179.99 });
+    for (list, [_]u32{ 972009999, 899000303, 899000404, 899000101, 899000202 }) |got, want|
+        try t.expectEqual(want, got.mmsi);
+}
+
 fn wrap360(deg: f64) f64 {
     const m = @mod(deg, 360.0);
     return if (m < 0) m + 360.0 else m;
@@ -304,6 +376,32 @@ test "an upsert merges fields and leaves the rest alone" {
     try t.expectApproxEqAbs(@as(f64, 211), b.heading.?, 1e-9);
     try t.expectApproxEqAbs(@as(f64, 210), b.cog.?, 1e-9);
     try t.expectEqual(@as(usize, 1), s.count());
+}
+
+test "an older place does not move a ship, and a clock set back does not freeze it" {
+    var s = AisStore.init(t.allocator);
+    defer s.deinit();
+
+    // The own receiver hears the ship at 3,600,000. A server sends what it last
+    // knew an hour before, with a name.
+    try s.upsert(.{ .mmsi = 899000404, .lat = 38.98, .lon = -76.47, .sog = 5.1, .cog = 210, .ts_ms = 3_600_000, .now_ms = 3_600_000 }, 1);
+    try s.upsert(.{ .mmsi = 899000404, .lat = 38.90, .lon = -76.40, .sog = 0, .cog = 10, .heading = 10, .name = "TANGERINE OTTER", .ts_ms = 5, .now_ms = 3_601_000 }, 2);
+    try s.upsert(.{ .mmsi = 899000404, .sog = 0, .ts_ms = 5, .now_ms = 3_601_000 }, 2);
+    var a = s.get(899000404).?;
+    try t.expectEqual(@as(?f64, 38.98), a.lat);
+    try t.expectEqual(@as(?f64, 5.1), a.sog);
+    try t.expectEqual(@as(?f64, 210), a.cog);
+    try t.expectEqual(@as(?f64, null), a.heading);
+    try t.expectEqual(@as(i64, 3_600_000), a.ts_ms);
+    try t.expectEqual(@as(SourceId, 1), a.source);
+    // The name is new, and it does not get old.
+    try t.expectEqualStrings("TANGERINE OTTER", a.name().?);
+
+    // Somebody sets the clock back by half an hour. The ship moves on.
+    try s.upsert(.{ .mmsi = 899000404, .lat = 38.99, .lon = -76.46, .ts_ms = 1_800_000, .now_ms = 1_800_000 }, 1);
+    a = s.get(899000404).?;
+    try t.expectEqual(@as(?f64, 38.99), a.lat);
+    try t.expectEqual(@as(i64, 1_800_000), a.ts_ms);
 }
 
 test "a name is trimmed and truncated, and angles come out canonical" {

@@ -97,6 +97,7 @@ The core draws each frame out of sight, on the chart thread, and `src/surface.zi
 | `remembered` gives 1 when the settings had a place of the chart as the app started. Each chart opens at the last place, and the app then does not call `fit` at the start | S | `lookout_set_store` `lookout_store_has` |
 | `building` gives 0 or 1 | S | `lookout_is_building` `lookout_frame_next` |
 | `withdrawn` gives 1 when the producer withdrew the chart that is open. The event is `<<LookoutChart>>` | S | `lookout_withdrawn` |
+| `outdated -command CMD` gives the paths of the open charts that an older engine made, and that can miss a danger | Q | `lookout_charts_count` `lookout_chart_outdated` |
 | `follow ?on?`, `courseup ?on?` give `off`, `on`, or `waiting` | S, A | `lookout_follow_set` `lookout_follow_active` `lookout_course_up_set` `lookout_course_up_active` |
 | `pan DX DY`, `fling VX VY` | A | `lookout_pan_logical` `lookout_fling_start` |
 | `zoom STEPS ?-at {X Y}? ?-ease BOOL?` | A | `lookout_zoom_at_logical` `lookout_zoom_about_logical` |
@@ -256,6 +257,7 @@ There are no commands that toggle. A toggle reads the value and sets the other o
 | `inspect PATH` reads a `.lkplug` file and installs nothing | Q | `lookout_plugin_inspect` |
 | `install PATH` installs it and gives its id | Q | `lookout_plugin_install` |
 | `uninstall ID` removes it, with all that it drew and saved | Q | `lookout_plugin_uninstall` |
+| `open PATH` gives a file to the plugin that reads its kind, and says 1, or 0 when no plugin does | Q | `lookout_open_file` |
 
 - A plugin is a dict: `id`, `name`, `version`, `origin`, `live`, `state`, `detail`, `items`, `rights`, and `settings`. Only one with the `origin` `installed` can be uninstalled. `items` has the state of each server or connection: `id`, `state` such as `connected` or `reconnecting`, and `detail`.
 - A right is a dict: `id` such as `net.http`, `about` with a sentence for the person, `on`, and `only` with the servers, ports, or kinds of files that it is good for. A switch works at once, and the next start has it again.
@@ -289,7 +291,7 @@ The search on the network has no command of its own. `app/boat/nearby.tcl` asks 
 - `value PATH ...` gives a list with one dict for each path: `value V age SECONDS state live`, or `state none`. A lost number keeps its old value: show it as old. The first ask of a path says `none`, and `<<LookoutBoat>>` comes when it is there. Up to 32 paths.
 - The paths of the first screen: `navigation.speedOverGround` in m/s, `navigation.courseOverGroundTrue` in degrees, `environment.depth.belowTransducer` in metres.
 
-**`lookout::setup`**, the first start: `done ?BOOL?` is state, and 1 after a person went through it one time. The next start has it again, so the app asks one time only. The flow of the core (`lookout_setup_*`) asks at each start with no chart, so the app does not use it. The steps are in `app/start.tcl` and `app/setup/`. Core: `lookout_store_flag` `lookout_store_set_flag`.
+**`lookout::setup`**, what the app remembers from start to start: `done ?BOOL?` is state, and 1 after a person went through it one time. The next start has it again, so the app asks one time only. The flow of the core (`lookout_setup_*`) asks at each start with no chart, so the app does not use it. The steps are in `app/start.tcl` and `app/setup/`. Core: `lookout_store_flag` `lookout_store_set_flag`. `full ?BOOL?` is the same for full screen, so a plotter on a boat comes back as it was.
 
 **`lookout::format`** and **`lookout::parse`**, text for a person and back: `position LON LAT ?-short BOOL?`, `scale`, `depth`, `count`, `bytes`, `duration`, `band`. Core: `lookout_fmt_position` `lookout_fmt_position_compact` `lookout_fmt_scale` `lookout_fmt_depth` `lookout_fmt_count` `lookout_fmt_bytes` `lookout_fmt_duration` `lookout_band_name` `lookout_parse_position` `lookout_parse_scale`. `lookout::parse` has `position TEXT` (gives `LON LAT`) and `scale TEXT`, and gives nothing for a wrong text.
 

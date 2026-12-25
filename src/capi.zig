@@ -192,8 +192,8 @@ export fn lookout_atlas_cache_ready() c_int {
 }
 
 /// Point the atlas cache at a host-owned writable directory, before opening.
-/// Desktop hosts can skip this (XDG_CACHE_HOME / the platform default under
-/// HOME apply); Android MUST call it, having no cache path in the environment.
+/// Desktop hosts can skip this (XDG_CACHE_HOME, LOCALAPPDATA on Windows, or the
+/// default under HOME apply); Android MUST call it, having no cache path in the environment.
 export fn lookout_set_cache_dir(path: [*:0]const u8) void {
     lk.setCacheRoot(std.mem.span(path));
 }

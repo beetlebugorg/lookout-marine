@@ -71,7 +71,7 @@ it is not available, the build gets the commit that `build.zig.zon` specifies.
 
 A shell reaches the core through `lookout.h` and nothing else. That limit is what
 keeps many shells maintainable (see
-[the experiment](https://github.com/beetlebugorg/lookout-marine#how-we-use-ai)):
+[the experiment](https://github.com/beetlebugorg/lookout-marine#readme)):
 
 - **One shell cannot depend on another shell.** There is no shared widget layer.
   A change to the GTK window cannot break SwiftUI.

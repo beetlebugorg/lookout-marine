@@ -4,7 +4,7 @@
 #   chart::choose            asks for files, and adds them to the list
 #   chart::folder            the same for a folder
 #   chart::Dropped PATHS     the same for what a person drops on the window
-#   chart::Given PATHS       charts and plugins of a start of the app
+#   chart::Given PATHS       the files of a start of the app
 #   chart::open PATHS        opens them and shows all of the chart
 
 namespace eval chart {
@@ -23,13 +23,15 @@ namespace eval chart {
     variable closer 0
     # The number of the last fit
     variable fits 0
+    # Those of them that an older Lookout made. They can miss a danger.
+    variable old {}
     # 1 after the first chart opened
     variable seen 0
 }
 
 proc chart::choose {} {
     set files [tk_getOpenFile -title "Open a chart" -multiple 1 -filetypes {{"Charts" {.000 .zip .pmtiles .kap .mbtiles}} {"All files" *}}]
-    Add $files
+    if {$files ne ""} { Dropped $files }
 }
 
 proc chart::folder {} { Add [list [tk_chooseDirectory -title "Add a folder with charts" -mustexist 1]] }
@@ -46,19 +48,42 @@ proc chart::Dropped {files} {
     if {[winfo exists .start]} { start::close }
     foreach f $files { if {[plugin::Is $f]} { plugin::Offer $f } }
     set files [lmap f $files { if {[plugin::Is $f]} continue; set f }]
-    if {$files eq ""} return
+    foreach f $files {
+        if {[IsChart $f]} continue
+        set files [lmap g $files { if {$g eq $f} continue; set g }]
+        ::lookout::plugin open $f -command [list chart::Offered $f]
+    }
+    if {$files ne ""} { List $files }
+}
+
+proc chart::List {files} {
     if {[page::at] ne "Charts"} { page::open Charts }
     Add $files
 }
 
+# 1 for a folder and for a kind of file that is a chart for sure. Each other file
+# can be one that a plugin reads, for example a forecast.
+proc chart::IsChart {path} {
+    if {[string tolower [file extension $path]] in {"" .000 .zip .pmtiles .kap .mbtiles}} { return 1 }
+    # A disk that says no is no folder.
+    try { file isdirectory $path } on error {} { return 0 }
+}
+
+# A plugin took the file, or no plugin reads this kind, and then it can only be a
+# chart.
+proc chart::Offered {path how what} {
+    if {$how ne "ok"} { screen::note "[file tail $path] did not open: $what." 1; return }
+    if {$what} { screen::note "[file tail $path] is open." } else { List [list $path] }
+}
+
 proc chart::Given {files} {
-    set plugins [lmap f $files { if {![plugin::Is $f]} continue; set f }]
-    set charts [lmap f $files { if {[plugin::Is $f]} continue; set f }]
+    set others [lmap f $files { if {[IsChart $f]} continue; set f }]
+    set charts [lmap f $files { if {![IsChart $f]} continue; set f }]
     if {$charts ne ""} {
         if {[winfo exists .start]} { start::close }
         open $charts
     }
-    if {$plugins ne ""} { Dropped $plugins }
+    if {$others ne ""} { Dropped $others }
 }
 
 proc chart::open {files} {
@@ -152,6 +177,8 @@ proc chart::State {} {
         open {
             variable tried {}
             Tell
+            variable loose
+            if {$loose ne ""} { ::lookout::chart outdated -command chart::Outdated }
             # An open chart starts as an overview of the world.
             if {$fitting} {
                 set fitting 0
@@ -173,6 +200,15 @@ proc chart::State {} {
         }
         default Tell
     }
+}
+
+# The open charts that an older Lookout made. The list of the library says it of
+# its own, so only the loose files count here.
+proc chart::Outdated {state paths} {
+    variable loose
+    variable old [expr {$state eq "ok" ? [lmap f $loose { if {$f ni $paths} continue; set f }] : ""}]
+    ready::Old
+    page::refresh Charts
 }
 
 # 1 when there is a chart. After an open that failed, the one of before stays.

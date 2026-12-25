@@ -43,6 +43,28 @@ fn manifestId(b: *std.Build, dir_name: []const u8) []const u8 {
     };
 }
 
+/// The directories of plugins/ that hold a plugin, sorted. A plugin is a
+/// directory with a main.zig, so a new one builds with no line here. `common`
+/// is the SDK and has none.
+fn pluginDirs(b: *std.Build) []const []const u8 {
+    const io = b.graph.io;
+    var names: std.ArrayList([]const u8) = .empty;
+    var dir = std.Io.Dir.cwd().openDir(io, pathFromRoot(b, "plugins"), .{ .iterate = true }) catch return &.{};
+    defer dir.close(io);
+    var it = dir.iterate();
+    while (it.next(io) catch null) |entry| {
+        if (entry.kind != .directory) continue;
+        if (!haveFile(b, b.fmt("plugins/{s}/main.zig", .{entry.name}))) continue;
+        names.append(b.allocator, b.dupe(entry.name)) catch @panic("OOM");
+    }
+    std.mem.sort([]const u8, names.items, {}, struct {
+        fn less(_: void, x: []const u8, y: []const u8) bool {
+            return std.mem.lessThan(u8, x, y);
+        }
+    }.less);
+    return names.items;
+}
+
 /// True when `text` declares a test at top level. zig fmt puts every one of
 /// them at column 0, so a line prefix finds them all. The three spellings are
 /// a named test, an anonymous one, and one named after a declaration.
@@ -53,6 +75,29 @@ fn carriesTests(text: []const u8) bool {
         if (line.len > 4 and (line[4] == ' ' or line[4] == '{' or line[4] == '"')) return true;
     }
     return false;
+}
+
+/// Each file under plugins/ that carries tests, with '/' on each platform.
+fn pluginTestFiles(b: *std.Build) []const []const u8 {
+    const io = b.graph.io;
+    var found: std.ArrayList([]const u8) = .empty;
+    var dir = std.Io.Dir.cwd().openDir(io, pathFromRoot(b, "plugins"), .{ .iterate = true }) catch return &.{};
+    defer dir.close(io);
+    var walker = dir.walk(b.allocator) catch return &.{};
+    defer walker.deinit();
+    while (walker.next(io) catch null) |entry| {
+        if (entry.kind != .file or !std.mem.endsWith(u8, entry.basename, ".zig")) continue;
+        const rel = b.fmt("plugins/{s}", .{entry.path});
+        std.mem.replaceScalar(u8, rel, '\\', '/');
+        const text = std.Io.Dir.cwd().readFileAlloc(io, pathFromRoot(b, rel), b.allocator, .limited(4 * 1024 * 1024)) catch continue;
+        if (carriesTests(text)) found.append(b.allocator, rel) catch @panic("OOM");
+    }
+    std.mem.sort([]const u8, found.items, {}, lessThan);
+    return found.items;
+}
+
+fn lessThan(_: void, a: []const u8, c: []const u8) bool {
+    return std.mem.order(u8, a, c) == .lt;
 }
 
 /// Fail the test step for any .zig under src/, plugins/, test/ or tools/ that
@@ -576,6 +621,7 @@ pub fn build(b: *std.Build) void {
         "src/shell/extent.zig",
         "src/settings.zig",
         "src/clock.zig",
+        "src/cachedir.zig",
         "src/chartsets.zig",
         "src/plugins.zig",
         "src/plugin/store.zig",
@@ -596,35 +642,6 @@ pub fn build(b: *std.Build) void {
         "src/firstrun.zig",
         "src/jni_rows.zig",
         "src/plugin_dev_replay.zig",
-        "plugins/nmea0183/parser.zig",
-        "plugins/nmea0183/paths.zig",
-        "plugins/nmea0183/config.zig",
-        // The raw-line TAG framing for the bus rides in the plugin's root,
-        // and it is pure byte math, so the file tests natively.
-        "plugins/nmea0183/main.zig",
-        "plugins/signalk/delta.zig",
-        "plugins/signalk/transport.zig",
-        "plugins/signalk/config.zig",
-        "plugins/ownship/track.zig",
-        "plugins/ownship/config.zig",
-        "plugins/ais/cpa.zig",
-        "plugins/ais/vector.zig",
-        "plugins/ais/config.zig",
-        "plugins/ais/age.zig",
-        "plugins/ais/aton.zig",
-        "plugins/laylines/geo.zig",
-        "plugins/laylines/config.zig",
-        // lk v2. The surface has no wasm builtin on any path a test reaches,
-        // so the geodesy, the settings schema and the manifest checks run
-        // natively beside everything else.
-        "plugins/common/schema.zig",
-        "plugins/common/lk2.zig",
-        // The connection library, rooted on its own: lk2.zig imports it but
-        // does not analyse it, so nothing else collects its tests. They reach
-        // the host imports, which under a test build resolve to the seam at the
-        // bottom of plugins/common/lk.zig. schema.zig rides in with it, which
-        // is why its tests appear twice in the summary.
-        "plugins/common/conn.zig",
         // The generator's round trip re-parses the log it writes and runs the
         // ais plugin's own solver over it, so the scenario the harness replays
         // is checked by the gate here rather than only by eye in the harness.
@@ -632,7 +649,11 @@ pub fn build(b: *std.Build) void {
         // is why their tests appear twice in the summary.
         "tools/nmea_gen.zig",
     };
-    for (pure_test_roots) |path| {
+    // And each file of a plugin that carries tests, so a new plugin is tested
+    // with no line here. No path that a test reaches has a wasm builtin, and the
+    // host imports resolve to the seam at the bottom of plugins/common/lk.zig.
+    const test_roots = std.mem.concat(b.allocator, []const u8, &.{ &pure_test_roots, pluginTestFiles(b) }) catch @panic("OOM");
+    for (test_roots) |path| {
         const mod = b.createModule(.{
             .root_source_file = b.path(path),
             .target = target,
@@ -676,7 +697,31 @@ pub fn build(b: *std.Build) void {
         .target = wasm_target,
         .optimize = .small,
     });
-    const plugins_step = b.step("plugins", "Build the wasm plugin modules into zig-out/plugins (and the shipped set into zig-out/plugins-bundled)");
+    const plugins_step = b.step("plugins", "Build the wasm plugins into zig-out/plugins, and a .lkplug of each that Lookout does not ship into zig-out/packages");
+    // The tool that checks a manifest and writes the package. It runs on this
+    // machine, whatever the target is. It is installed too, for a plugin that
+    // lives in a repository of its own.
+    const pack = b.addExecutable(.{ .name = "lookout-plugin-pack", .root_module = b.createModule(.{
+        .root_source_file = b.path("src/plugin_pack_main.zig"),
+        .target = b.graph.host,
+        .optimize = .debug,
+        .link_libc = true,
+    }) });
+    plugins_step.dependOn(&b.addInstallArtifact(pack, .{}).step);
+    // The first two files of a new plugin. Its module is the one of windline.
+    const new_mod = b.createModule(.{
+        .root_source_file = b.path("src/plugin_new_main.zig"),
+        .target = b.graph.host,
+        .optimize = .debug,
+        .link_libc = true,
+    });
+    new_mod.addAnonymousImport("example", .{ .root_source_file = b.path("plugins/windline/main.zig") });
+    const new_plugin = b.addRunArtifact(b.addExecutable(.{ .name = "lookout-plugin-new", .root_module = new_mod }));
+    new_plugin.has_side_effects = true;
+    new_plugin.setCwd(b.path("."));
+    new_plugin.addPassthruArgs();
+    b.step("new-plugin", "Write a new plugin: -- org.example.downwind \"Downwind line\"").dependOn(&new_plugin.step);
+    test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = new_mod })).step);
     // The shipped set: the plugins the app carries inside itself, which are
     // ours by id. Everything under org.example.* is a demo or a documentation
     // example and is never bundled.
@@ -684,8 +729,7 @@ pub fn build(b: *std.Build) void {
     // `echo` is BUILT but not installed: it is the host tests' fixture, not a
     // plugin anybody runs. Installed beside the four real ones it would be
     // loaded by the harness and draw its own symbol over own ship. The other
-    // four are PROTOTYPE.md's. A name with no main.zig yet is skipped, so a
-    // plugin agent adds one file and it builds.
+    // four are PROTOTYPE.md's.
     var echo_wasm: ?std.Build.LazyPath = null;
     // The nmea0183 module is installed like the other three AND handed to the
     // multi-connection test below.
@@ -700,9 +744,8 @@ pub fn build(b: *std.Build) void {
     // The windline module is the install test's payload: the walkthrough's
     // downwind plugin under the id its package carries.
     var windline_wasm: ?std.Build.LazyPath = null;
-    for ([_][]const u8{ "echo", "nmea0183", "signalk", "ownship", "ais", "laylines", "windline", "canvasdemo" }) |name| {
+    for (pluginDirs(b)) |name| {
         const main_rel = b.fmt("plugins/{s}/main.zig", .{name});
-        if (!haveFile(b, main_rel)) continue;
         const mod = b.createModule(.{
             .root_source_file = b.path(main_rel),
             .target = wasm_target,
@@ -759,7 +802,25 @@ pub fn build(b: *std.Build) void {
         //   zig-out/plugins-bundled holds the shipped set and nothing else, so
         //   a shell's copy step takes a whole directory and gets exactly what
         //   the product ships, whatever else is lying in the working set.
-        const dests: []const []const u8 = if (std.mem.startsWith(u8, id, shipped_prefix))
+        const shipped = std.mem.startsWith(u8, id, shipped_prefix);
+        // The package, and with it the check of the manifest: a manifest that
+        // Lookout refuses fails this build with the reason. Lookout installs no
+        // second copy of a plugin that it ships, so that one is only checked.
+        var checked: ?*std.Build.Step = null;
+        if (haveFile(b, manifest_rel)) {
+            const packed_it = b.addRunArtifact(pack);
+            packed_it.addFileArg(b.path(manifest_rel));
+            packed_it.addFileArg(wasm_exe.getEmittedBin());
+            const package = packed_it.addOutputFileArg(b.fmt("{s}.lkplug", .{id}));
+            plugins_step.dependOn(&packed_it.step);
+            checked = &packed_it.step;
+            if (!shipped) plugins_step.dependOn(&b.addInstallFileWithDir(
+                package,
+                .{ .custom = "packages" },
+                b.fmt("{s}.lkplug", .{id}),
+            ).step);
+        }
+        const dests: []const []const u8 = if (shipped)
             &.{ "plugins", "plugins-bundled" }
         else
             &.{"plugins"};
@@ -769,13 +830,41 @@ pub fn build(b: *std.Build) void {
                 .{ .custom = dest },
                 b.fmt("{s}.wasm", .{id}),
             ).step);
-            if (haveFile(b, manifest_rel)) plugins_step.dependOn(&b.addInstallFileWithDir(
-                b.path(manifest_rel),
-                .{ .custom = dest },
-                b.fmt("{s}.manifest.json", .{id}),
-            ).step);
+            // A manifest that was refused does not replace the good one.
+            if (checked) |good| {
+                const install = b.addInstallFileWithDir(b.path(manifest_rel), .{ .custom = dest }, b.fmt("{s}.manifest.json", .{id}));
+                install.step.dependOn(good);
+                plugins_step.dependOn(&install.step);
+            }
         }
     }
+
+    // ---- one command from a plugin to a picture of it ----
+    // The plugins of this build, a simulated boat with wind and traffic, and
+    // a chart of its harbor. What the caller gives comes last, so it wins.
+    const try_step = b.step("try-plugin", "Run your plugin over a chart of Annapolis, or -- --chart CHART");
+    if (dev_exe) |dev| {
+        const gen = b.addRunArtifact(b.addExecutable(.{ .name = "nmea_gen", .root_module = b.createModule(.{
+            .root_source_file = b.path("tools/nmea_gen.zig"),
+            .target = b.graph.host,
+            .optimize = .debug,
+            .link_libc = true,
+        }) }));
+        const log = gen.addOutputFileArg("annapolis.nmea");
+        const go = b.addRunArtifact(dev);
+        go.has_side_effects = true;
+        go.step.dependOn(plugins_step);
+        go.addArg("--plugins");
+        go.addDirectoryArg(.{ .relative = .{ .base = .install_prefix, .sub_path = "plugins" } });
+        go.addArg("--replay");
+        go.addFileArg(log);
+        go.addArgs(&.{ "--rate", "20", "--until", "60", "--print", "status", "--png", "try-plugin.png" });
+        // The chart of Annapolis comes with the package of tile57.
+        go.addArg("--sample");
+        go.addFileArg(tile57_dep.path("bindings/go/testdata/US5MD1MC.000"));
+        go.addPassthruArgs();
+        try_step.dependOn(&go.step);
+    } else try_step.dependOn(dev_step);
 
     // ---- wasm plugin host smoke tests ----
     // A module built for the plugin ABI is loaded by the real embedding and
@@ -1030,6 +1119,8 @@ pub fn build(b: *std.Build) void {
     // there. checkTestCoverage fails the test step for a test-bearing file on
     // neither list.
     const reached_test_files = [_][]const u8{
+        // A program of its own, with its test, beside the step new-plugin.
+        "src/plugin_new_main.zig",
         // The test module's root, and the core files it reaches. pick and the
         // renderer layer are reached only through root.zig's `test` block.
         "src/root.zig",
@@ -1083,5 +1174,5 @@ pub fn build(b: *std.Build) void {
         // without $LOOKOUT_BAKE_ARCHIVE rather than running as part of `test`.
         "test/bake_host.zig",
     };
-    checkTestCoverage(b, test_step, &pure_test_roots, &reached_test_files);
+    checkTestCoverage(b, test_step, test_roots, &reached_test_files);
 }

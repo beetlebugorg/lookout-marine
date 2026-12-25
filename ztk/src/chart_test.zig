@@ -402,10 +402,11 @@ const Core = struct {
     hidden_list: [2]c.Text = undefined,
     hidden_count: usize = 0,
     alone_saved: c_int = 0,
+    full_saved: c_int = 0,
     mark: c.Marker = .{},
     /// The reads that nobody freed.
     open_reads: i32 = 0,
-    /// The draw of a frame waits while it is set.
+    /// An open and the draw of a frame wait while it is set.
     hold: std.atomic.Value(bool) = .init(false),
     drawing: std.atomic.Value(bool) = .init(false),
     /// The question about the water waits while it is set.
@@ -473,6 +474,7 @@ const Core = struct {
         .memory_warning = kick,
         .set_wake = setWake,
         .charts_count = count,
+        .chart_outdated = isOutdated,
         .boat_value = boatValue,
         .picks_at_spot = picksAt,
         .picks_free = picksFree,
@@ -514,6 +516,7 @@ const Core = struct {
         .plugin_inspect = pluginInspect,
         .plugin_install = pluginInstall,
         .plugin_uninstall = pluginUninstall,
+        .open_file = openFile,
         .plugin_grant = pluginGrant,
         .plugin_rights = pluginRights,
         .right_allows = rightAllows,
@@ -616,6 +619,10 @@ const Core = struct {
         if (std.mem.eql(u8, std.mem.span(id), "signalk")) return -1;
         say(h, id);
         return 0;
+    }
+    fn openFile(_: *c.Handle, path: [*:0]const u8) callconv(.c) c_int {
+        const p = std.mem.span(path);
+        return if (std.mem.endsWith(u8, p, ".grib2")) 1 else if (std.mem.endsWith(u8, p, ".two")) -1 else 0;
     }
     fn pluginGrant(h: *c.Handle, id: [*:0]const u8, right: [*:0]const u8, on: c_int) callconv(.c) c_int {
         if (!std.mem.eql(u8, std.mem.span(id), "signalk")) return -1;
@@ -769,11 +776,13 @@ const Core = struct {
             @memcpy(o[0 .. text.len + 1], text[0 .. text.len + 1]);
         }
     }
-    fn storeFlag(s: *c.Store, _: [*:0]const u8, _: [*:0]const u8, _: c_int) callconv(.c) c_int {
-        return of(@ptrCast(s)).alone_saved;
+    fn storeFlag(s: *c.Store, _: [*:0]const u8, key: [*:0]const u8, _: c_int) callconv(.c) c_int {
+        const x = of(@ptrCast(s));
+        return if (std.mem.eql(u8, std.mem.span(key), "full")) x.full_saved else x.alone_saved;
     }
-    fn storeSetFlag(s: *c.Store, _: [*:0]const u8, _: [*:0]const u8, on: c_int) callconv(.c) void {
-        of(@ptrCast(s)).alone_saved = on;
+    fn storeSetFlag(s: *c.Store, _: [*:0]const u8, key: [*:0]const u8, on: c_int) callconv(.c) void {
+        const x = of(@ptrCast(s));
+        if (std.mem.eql(u8, std.mem.span(key), "full")) x.full_saved = on else x.alone_saved = on;
     }
 
     fn layerAdd(h: *c.Handle, path: [*:0]const u8) callconv(.c) c_int {
@@ -955,6 +964,10 @@ const Core = struct {
     }
     fn count(h: *c.Handle) callconv(.c) u32 {
         return of(h).charts;
+    }
+    /// The second chart is an old one.
+    fn isOutdated(_: *c.Handle, i: u32) callconv(.c) ?[*:0]const u8 {
+        return if (i == 1) "/c/b.pmtiles" else null;
     }
     fn close(h: *c.Handle) callconv(.c) void {
         of(h).closed += 1;
@@ -1178,6 +1191,7 @@ const Core = struct {
 
     fn open(ctx: ?*anyopaque, paths: []const [*:0]const u8, _: chart.Size) ?*c.Handle {
         const x: *Core = @ptrCast(@alignCast(ctx.?));
+        while (x.hold.load(.acquire)) std.Thread.yield() catch {};
         x.charts = 0;
         for (paths) |p| {
             const name = std.mem.span(p);
@@ -1428,6 +1442,15 @@ test "a place and a pin are in points, also on a screen with two pixels for each
     try testing.expectEqual(300, r.core.w);
 }
 
+test "the open charts of an older engine give their paths" {
+    var r: Rig = undefined;
+    try rig(&r);
+    defer r.deinit();
+    r.core.charts = 3;
+    _ = try r.it.eval("lookout::chart outdated -command answer");
+    try r.until("set got", "{ok /c/b.pmtiles}");
+}
+
 test "the water around a point is one length for each of 48 directions" {
     var r: Rig = undefined;
     try rig(&r);
@@ -1482,6 +1505,9 @@ test "a question gets its answer when no chart is open, and when the chart ends 
     try r.init();
     _ = try r.it.eval("lookout::chart place 1 1 -command answer");
     try r.until("set got", "{error {no chart is open}}");
+    // No plugin runs either, so none reads a file, and the app takes it as a chart.
+    _ = try r.it.eval("set got {}; lookout::plugin open /d/gfs.grib2 -command answer");
+    try r.until("set got", "{ok 0}");
     r.ch.stop();
     _ = try r.it.eval("set got {}; lookout::chart place 1 1 -command answer");
     r.ch.stop();
@@ -1767,6 +1793,9 @@ test "a plugin says what it may do before it is installed" {
         .{ "install old", "error {No room on the disk.}" },
         .{ "uninstall signalk", "error {only a plugin that a person installed can go}" },
         .{ "grant wind ais.read 1", "error {there is no plugin that asks for this right}" },
+        .{ "open /d/gfs.grib2", "ok 1" },
+        .{ "open /d/a.pdf", "ok 0" },
+        .{ "open /d/a.two", "error {two plugins read this kind of file, or the file can not be read}" },
     };
     for (steps) |s| {
         const a = r.it.alloc();
@@ -2104,10 +2133,14 @@ test "the state belongs to the last open, also when the thread is late" {
     defer r.deinit();
     _ = try r.it.eval("lookout::chart open {a}");
     try r.until("lookout::chart state", "open");
+    r.core.hold.store(true, .release);
+    // Before the end of the rig, which waits for the thread.
+    errdefer r.core.hold.store(false, .release);
     try r.expect("lookout::chart open {b}; lookout::chart state", "opening");
     Core.symbols = 0;
     defer Core.symbols = 1;
     try r.expect("lookout::chart open {b}; lookout::chart state", "opening symbols");
+    r.core.hold.store(false, .release);
     try r.until("lookout::chart state", "open");
 }
 
@@ -2225,6 +2258,22 @@ test "the first start is over for good after one time" {
     setup.recall(&r.ch);
     try r.expect("lookout::setup done", "1");
     try r.expect("lookout::setup done 0", "0");
+}
+
+test "full screen is as it was left, and no other setting moves with it" {
+    var r: Rig = undefined;
+    try r.init();
+    defer r.deinit();
+    r.ch.store = @ptrCast(&r.core);
+    const setup = @import("areas/setup.zig");
+    setup.recall(&r.ch);
+    try r.expect("lookout::setup full", "0");
+    try r.expect("lookout::setup full 1; list [lookout::setup full] [lookout::setup done]", "1 0");
+    _ = try r.it.eval("lookout::chart open {a}");
+    try r.until("lookout::chart state", "open");
+    setup.recall(&r.ch);
+    try r.expect("list [lookout::setup full] [lookout::setup done]", "1 0");
+    try r.expect("lookout::setup full 0", "0");
 }
 
 test "each setting has a type, a value, a default, and its limits" {

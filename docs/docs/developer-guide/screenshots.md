@@ -12,7 +12,7 @@ chart, the camera, the window size, and the capture method are the same. This pa
 gives that specification.
 
 Verification is the difficult part of
-[the experiment](https://github.com/beetlebugorg/lookout-marine#how-we-use-ai),
+[the experiment](https://github.com/beetlebugorg/lookout-marine#readme),
 not generation. A shell can look correct alone and still be soft, the wrong size,
 or missing its chrome. The same frame on each host makes those faults obvious.
 

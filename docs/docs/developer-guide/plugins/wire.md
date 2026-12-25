@@ -386,7 +386,7 @@ batch can delete a stale object and set a new one with the same id.
 | `id` | all | Required. Yours, inside your namespace. |
 | `kind` | all | `symbol`, `polyline` or `polygon`. Required. |
 | `color` | all | A token, never an RGB. Required. |
-| `sym` | symbol | `ownship`, `target`, `aton`, `aton_virtual`, `target_old` or `aton_old`. Required. |
+| `sym` | symbol | `ownship`, `target`, `aton`, `aton_virtual`, `target_old`, `aton_old` or `distress`. Required. |
 | `at` | symbol | `[lon, lat]`. Required. |
 | `rot_deg` | symbol | True bearing, clockwise from north. Default 0. |
 | `scale` | symbol | Default 1. Outside 0.05..20 it is reset to 1. |
@@ -450,7 +450,11 @@ symbol whose **anchor** is within about 14 pt of the point the mariner touched.
 One status, kept per plugin, truncated past 768 bytes. The host logs it at info
 only when the text changes, so posting the same status at 1 Hz is free. `state`
 and `detail` are free strings; the plugins that ship with Lookout use `starting`,
-`running`, `degraded` and `stopped`, which is a convention, not a rule. The host
+`running`, `degraded`, `notice` and `stopped`, which is a convention, not a rule.
+`notice` is for words that the mariner must read now, though the plugin works:
+the app shows its `detail` in the line at the top of the chart, 60 letters at
+most, until the plugin posts another state. The AIS plugin says "No ships heard
+for 3 min" with it. The host
 writes `{"state":"disabled","detail":"<reason>"}` itself when it takes a plugin
 out of service.
 
@@ -495,6 +499,9 @@ alert, and draw the moving figure on the chart instead.
 
 The key is cut at 64 bytes, the title at 96 and the body at 240. An alert whose
 plugin unloads, or loses `alerts.raise`, is withdrawn with it.
+
+The host holds 32 alerts of a plugin. When nobody acknowledged one of them, it refuses
+the next one with -1. Raise it again after some seconds, or nobody hears of it.
 
 ### http_fetch
 

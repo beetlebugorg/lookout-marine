@@ -5,8 +5,8 @@
 #     scripts/run-mac.sh ?CHART?
 # CHART is a .pmtiles, a .000 cell or a zip of NOAA, or nothing for Annapolis.
 #
-# It needs Zig 0.17 and cmake:
-#     brew install zig cmake
+# It needs Zig 0.17:
+#     brew install zig
 # It also needs the command line tools of Xcode. The first build takes about
 # ten minutes, and the ones after it are much faster.
 set -eu

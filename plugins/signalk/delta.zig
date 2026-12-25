@@ -11,9 +11,9 @@
 //! metres, metres per second and decimal degrees.
 //!
 //! TIMESTAMPS. A Signal K update carries the instrument's own ISO-8601 time.
-//! It is not read. The store measures staleness against the host clock, and a
-//! server replaying a log would otherwise publish values that are already
-//! stale.
+//! The store measures staleness against the host clock, so that time is never
+//! published. It has one use: a server answers a subscription with the last
+//! value of each path, however old, and `cachedAgeMs` says how old.
 //!
 //! Nothing here talks to the host, so `zig test delta.zig` runs it natively.
 //! The only import is `std`.
@@ -99,6 +99,8 @@ pub const Value = union(enum) {
 pub const Update = struct {
     path: Path,
     value: Value,
+    /// The time the server put on the value, or null when it put none.
+    at_ms: ?i64 = null,
 };
 
 /// One delta may carry every path in the vocabulary at once.
@@ -140,6 +142,10 @@ pub const TargetFields = struct {
     heading: ?f64 = null,
     /// Points into the document text that was parsed.
     name: ?[]const u8 = null,
+    /// The time the server put on the position, and on the last other value
+    /// when the delta carried no position. The store ages a target by its
+    /// position.
+    at_ms: ?i64 = null,
 
     /// True when the delta carried nothing but the MMSI. Refreshing the
     /// timestamp of a target that is still transmitting is worth an upsert;
@@ -150,12 +156,18 @@ pub const TargetFields = struct {
     }
 };
 
+pub const Hello = struct {
+    /// Which context is own ship. Empty when the hello left it out. It points
+    /// into the document text.
+    self_id: []const u8,
+    /// The server's clock when the stream opened, or null.
+    at_ms: ?i64 = null,
+};
+
 /// What one document turned out to be.
 pub const Outcome = union(enum) {
-    /// The server's first message. The payload is its `self` identity, which
-    /// says which context is own ship, and is empty when the hello left it
-    /// out. It points into the document text.
-    hello: []const u8,
+    /// The server's first message.
+    hello: Hello,
     /// Values for own ship.
     own: Updates,
     /// Values for another vessel.
@@ -234,6 +246,83 @@ pub fn signedDeg(rad: f64) f64 {
     return if (d > 180.0) d - 360.0 else d;
 }
 
+/// How long after the hello a value can come from the server's memory. The
+/// server sends all of it at once, so this is time for a slow network.
+pub const bootstrap_ms: i64 = 10_000;
+
+/// A time this much off is right. Clocks of a server and its instruments differ
+/// a little, and a value waits its turn on the wire.
+pub const clock_slack_ms: i64 = 2_000;
+
+/// How old a value is that came `since_open_ms` after the stream opened.
+///
+/// A server that answers a subscription sends the last value of each path. A
+/// sounder that died an hour ago has one, and each reconnect would make it look
+/// new. Both times here come from the server, so the host clock does not matter.
+///
+/// A GPS puts its own time on its values, and the server's clock can be minutes
+/// off. Such a value lies before the hello or in the future, and nobody can say
+/// if it is live. It counts as old, because an old place that looks new is worse
+/// than a boat that comes a few seconds late.
+///
+/// Only the start of a stream is judged. A clock that is off, or a log that a
+/// server replays, is wrong for ever, and its live values must count: they do
+/// after `bootstrap_ms`. A value with no time counts as live.
+pub fn cachedAgeMs(hello_ms: ?i64, value_ms: ?i64, since_open_ms: i64) i64 {
+    if (since_open_ms < 0 or since_open_ms > bootstrap_ms) return 0;
+    const opened = hello_ms orelse return 0;
+    const at = value_ms orelse return 0;
+    const age = opened +| since_open_ms -| at;
+    if (age >= -clock_slack_ms and age <= since_open_ms + clock_slack_ms) return 0;
+    return if (age < 0) -age else age;
+}
+
+/// Milliseconds since the epoch of `2026-08-05T12:00:00.123Z`, or null for any
+/// other shape. A time with an offset is null: nobody sends one, and a wrong
+/// guess is worse than no time.
+pub fn isoMs(s: []const u8) ?i64 {
+    if (s.len < 20 or s[s.len - 1] != 'Z') return null;
+    if (s[4] != '-' or s[7] != '-' or s[10] != 'T' or s[13] != ':' or s[16] != ':') return null;
+    const y = decimal(s[0..4]) orelse return null;
+    const mo = decimal(s[5..7]) orelse return null;
+    const d = decimal(s[8..10]) orelse return null;
+    const h = decimal(s[11..13]) orelse return null;
+    const mi = decimal(s[14..16]) orelse return null;
+    const sec = decimal(s[17..19]) orelse return null;
+    if (y < 1970 or mo < 1 or mo > 12 or d < 1 or d > 31 or h > 23 or mi > 59 or sec > 60) return null;
+    var ms: i64 = 0;
+    if (s.len > 20) {
+        if (s[19] != '.') return null;
+        const frac = s[20 .. s.len - 1];
+        if (frac.len == 0) return null;
+        for (0..3) |i| {
+            const c = if (i < frac.len) frac[i] else '0';
+            if (c < '0' or c > '9') return null;
+            ms = ms * 10 + (c - '0');
+        }
+    }
+    // Days from the civil date, with the year starting in March.
+    const yy = if (mo <= 2) y - 1 else y;
+    const doy = @divTrunc(153 * (if (mo > 2) mo - 3 else mo + 9) + 2, 5) + d - 1;
+    const days = yy * 365 + @divTrunc(yy, 4) - @divTrunc(yy, 100) + @divTrunc(yy, 400) + doy - 719468;
+    return (days * 86400 + h * 3600 + mi * 60 + sec) * 1000 + ms;
+}
+
+fn decimal(s: []const u8) ?i64 {
+    var v: i64 = 0;
+    for (s) |c| {
+        if (c < '0' or c > '9') return null;
+        v = v * 10 + (c - '0');
+    }
+    return v;
+}
+
+/// The time of one update, or null.
+fn timeOf(update: std.json.Value) ?i64 {
+    if (update != .object) return null;
+    return isoMs(jstr(update.object.get("timestamp")) orelse return null);
+}
+
 /// Read one document. `self_id` is what the last hello said own ship is, or
 /// empty before one arrived. `counts` accumulates what was thrown away.
 ///
@@ -260,7 +349,10 @@ pub fn parse(
     // without one leaves the plugin unable to tell own ship from traffic.
     const updates = o.get("updates") orelse {
         if (o.get("version") != null and o.get("roles") != null)
-            return .{ .hello = jstr(o.get("self")) orelse "" };
+            return .{ .hello = .{
+                .self_id = jstr(o.get("self")) orelse "",
+                .at_ms = timeOf(root),
+            } };
         counts.unreadable += 1;
         return .ignored;
     };
@@ -286,6 +378,7 @@ pub fn parse(
 fn own(updates: []const std.json.Value, counts: *Counts) Outcome {
     var out = Updates{};
     for (updates) |u| {
+        const at_ms = timeOf(u);
         for (valuesOf(u)) |v| {
             const item = switch (v) {
                 .object => |x| x,
@@ -298,7 +391,7 @@ fn own(updates: []const std.json.Value, counts: *Counts) Outcome {
                 continue;
             };
             const value = convert(m.conv, raw) orelse continue;
-            out.put(.{ .path = m.to, .value = value });
+            out.put(.{ .path = m.to, .value = value, .at_ms = at_ms });
         }
     }
     if (out.n == 0) return .ignored;
@@ -309,6 +402,7 @@ fn own(updates: []const std.json.Value, counts: *Counts) Outcome {
 fn target(mmsi: u32, updates: []const std.json.Value, counts: *Counts) Outcome {
     var g = TargetFields{ .mmsi = mmsi };
     for (updates) |u| {
+        const at_ms = timeOf(u);
         for (valuesOf(u)) |v| {
             const item = switch (v) {
                 .object => |x| x,
@@ -316,6 +410,7 @@ fn target(mmsi: u32, updates: []const std.json.Value, counts: *Counts) Outcome {
             };
             const sk_path = jstr(item.get("path")) orelse continue;
             const raw = item.get("value") orelse continue;
+            if (g.lat == null) g.at_ms = at_ms;
 
             // A vessel's name is not a navigation path, so it is read here and
             // not through the vocabulary. Signal K sends it either as its own
@@ -340,6 +435,7 @@ fn target(mmsi: u32, updates: []const std.json.Value, counts: *Counts) Outcome {
                 .position => if (value == .position) {
                     g.lat = value.position.lat;
                     g.lon = value.position.lon;
+                    g.at_ms = at_ms;
                 },
                 .sog => if (value == .number) {
                     g.sog = value.number;
@@ -533,7 +629,9 @@ test "the hello names own ship" {
     defer h.deinit();
     const out = h.read(fx.hello);
     try t.expect(out == .hello);
-    try t.expectEqualStrings(fx.hello_expect_self, out.hello);
+    try t.expectEqualStrings(fx.hello_expect_self, out.hello.self_id);
+    // 2018-06-21T15:09:16.704Z.
+    try t.expectEqual(@as(?i64, 1529593756704), out.hello.at_ms);
     try t.expectEqual(@as(u64, 0), h.counts.unreadable);
 }
 
@@ -542,7 +640,8 @@ test "a hello with no self is legal and leaves own ship unnamed" {
     defer h.deinit();
     const out = h.read(fx.hello_minimal);
     try t.expect(out == .hello);
-    try t.expectEqual(@as(usize, 0), out.hello.len);
+    try t.expectEqual(@as(usize, 0), out.hello.self_id.len);
+    try t.expect(out.hello.at_ms == null);
     try t.expectEqual(@as(u64, 0), h.counts.unreadable);
 }
 
@@ -688,6 +787,53 @@ test "an MMSI comes out of the context URN" {
     try t.expect(mmsiOf("vessels.urn:mrn:imo:mmsi:089900050") == null);
     // The bare-number context of the spec's legacy sample files.
     try t.expect(mmsiOf("vessels.899000505") == null);
+}
+
+test "a time is read to the millisecond, and any other shape is no time" {
+    try t.expectEqual(@as(?i64, 0), isoMs("1970-01-01T00:00:00Z"));
+    try t.expectEqual(@as(?i64, 1785888000000), isoMs("2026-08-05T00:00:00.000Z"));
+    try t.expectEqual(@as(?i64, 951782400500), isoMs("2000-02-29T00:00:00.5Z"));
+    // The reference server writes five digits for a GPS time.
+    try t.expectEqual(@as(?i64, 1408129406650), isoMs("2014-08-15T19:03:26.65000Z"));
+    for ([_][]const u8{ "", "Z", "2026-08-05", "2026-08-05T00:00:00+02:00", "2026-08-05T00:00:00.Z", "2026-13-05T00:00:00Z", "2026-08-05 00:00:00.0Z" }) |s|
+        try t.expectEqual(@as(?i64, null), isoMs(s));
+}
+
+test "a value from the server's memory has its true age, and a live one has none" {
+    const open: i64 = 1_000_000_000;
+    // The sounder died 22 s before the stream opened, and the value came at once.
+    try t.expectEqual(@as(i64, 22_050), cachedAgeMs(open, open - 22_000, 50));
+    // Live: newer than the hello, or as old as two clocks may differ.
+    try t.expectEqual(@as(i64, 0), cachedAgeMs(open, open + 300, 400));
+    try t.expectEqual(@as(i64, 0), cachedAgeMs(open, open - clock_slack_ms, 400));
+    // The server's clock is five minutes behind the GPS, or before it.
+    try t.expectEqual(@as(i64, 299_950), cachedAgeMs(open, open + 300_000, 50));
+    try t.expectEqual(@as(i64, 300_050), cachedAgeMs(open, open - 300_000, 50));
+    // A server without a clock in its hello, or a value without a time.
+    try t.expectEqual(@as(i64, 0), cachedAgeMs(null, open - 22_000, 50));
+    try t.expectEqual(@as(i64, 0), cachedAgeMs(open, null, 50));
+    // A log from 2014 is old for ever, and it counts after the first seconds.
+    try t.expect(cachedAgeMs(open, 0, bootstrap_ms) > 0);
+    try t.expectEqual(@as(i64, 0), cachedAgeMs(open, 0, bootstrap_ms + 1));
+}
+
+test "the values the reference server has kept carry the time of the instrument" {
+    var h = Harness.init();
+    defer h.deinit();
+    const hello = h.read(fx.server_hello);
+    try t.expect(hello == .hello);
+    h.self_id = hello.hello.self_id;
+
+    const depth = h.read(fx.server_cached_depth);
+    try t.expect(depth == .own);
+    try expectNumber(depth.own, .depth, 3.4, 1e-12);
+    const age = cachedAgeMs(hello.hello.at_ms, depth.own.slice()[0].at_ms, 0);
+    try t.expectEqual(fx.server_cached_age_ms, age);
+
+    // A target ages by its position, also when a younger value comes after it.
+    const ship = h.read(fx.server_cached_target);
+    try t.expect(ship == .target);
+    try t.expectEqual(fx.server_cached_age_ms, cachedAgeMs(hello.hello.at_ms, ship.target.at_ms, 0));
 }
 
 test "every fixture in the file reads without a fault" {

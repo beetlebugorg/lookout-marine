@@ -33,6 +33,8 @@ pub const Glide = struct {
     zoom0: f64 = 0,
     /// Null when the zoom stays, so that a person can zoom on the way.
     zoom1: ?f64 = null,
+    /// Only the turn is left: something else has the place and the zoom now.
+    only_turns: bool = false,
 
     /// `cam` has the new view, and `old` is the view to come from. `lead` is the
     /// place that leads, or null for the middle of the view.
@@ -100,13 +102,30 @@ pub const Glide = struct {
         if (t >= 1.0) self.on = false;
     }
 
-    /// The view stays where it is now. A hand on the chart does this.
+    /// The place and the zoom belong to something else from now on, such as a
+    /// finger that pans. The turn goes to its end, about the middle of the view:
+    /// without that, a chart that turns to north stays askew.
+    pub fn letGo(self: *Glide) void {
+        if (!self.on) return;
+        if (@abs(self.turn) < 1e-4) return self.stop();
+        self.only_turns = true;
+        self.zoom1 = null;
+    }
+
+    /// The rotation at the end of the turn, or null when nothing turns.
+    pub fn goal(self: *const Glide) ?f64 {
+        if (!self.on or @abs(self.turn) < 1e-4) return null;
+        return self.rotation0 + self.turn;
+    }
+
+    /// The view stays where it is now, the turn too.
     pub fn stop(self: *Glide) void {
         self.on = false;
     }
 
     fn put(self: *Glide, cam: *camera.Camera, e: f64) void {
         cam.rotation = self.rotation0 + self.turn * e;
+        if (self.only_turns) return;
         if (self.zoom1) |z| cam.zoom = self.zoom0 + (z - self.zoom0) * e;
         cam.placeAt(
             self.place,
@@ -186,6 +205,36 @@ test "own ship in its place stays there while the chart turns and a person zooms
     }
     try testing.expectApproxEqAbs(@as(f64, -2.0), cam.rotation, 1e-9);
     try testing.expect(cam.zoom > 14.9);
+}
+
+test "a glide that lets go of the place turns to its end about the middle" {
+    const old = testCamera(-76.5, 39.0, 12, 39);
+    var cam = old;
+    cam.rotation = 0;
+    var g: Glide = .{};
+    g.start(&cam, old, null, 0.4);
+    for (0..5) |_| g.tick(&cam, 0.016, null);
+    try testing.expect(cam.rotation > 0.1);
+    try testing.expectEqual(0, g.goal().?);
+    // A finger moves the chart on the way, and zooms it.
+    g.letGo();
+    cam.panPx(120, -40);
+    cam.zoom += 0.5;
+    const at = cam;
+    for (0..40) |_| g.tick(&cam, 0.016, null);
+    try testing.expect(!g.on);
+    try testing.expectApproxEqAbs(0, cam.rotation, 1e-12);
+    try testing.expectEqual(at.center, cam.center);
+    try testing.expectEqual(at.zoom, cam.zoom);
+    try testing.expectEqual(null, g.goal());
+
+    // With no turn, nothing is left of it.
+    cam = old;
+    cam.panPx(100, 0);
+    g.start(&cam, old, null, 0.4);
+    try testing.expect(g.on);
+    g.letGo();
+    try testing.expect(!g.on);
 }
 
 test "a glide with no time, or with no way to go, is at its end at once" {
