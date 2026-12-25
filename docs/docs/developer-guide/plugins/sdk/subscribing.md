@@ -120,6 +120,10 @@ only draws is woken the same way, because a picture held up by a value that
 stopped counting is a confident drawing of a guess and has to come off the
 chart.
 
+A value that never came does not expire. When Lookout starts and the GPS is dead, no
+call to the update hook comes at all. A plugin that must notice this sets a timer in
+`onStart` with [`lk.raw.timerSet`](raw.md), and looks at its inputs when the timer rings.
+
 A plugin that declares no inputs has nothing that can expire, so it hears about
 arrivals alone. A plugin that watches its own connection for silence keeps its
 own clock.
@@ -195,8 +199,8 @@ inputs, its table and the update hook, and no `draw` at all. Rows written
 anywhere else are dropped, because no cycle is open to hold them.
 
 Describe the whole set on each call, the way your `draw` function describes the
-whole picture. A row you do not write leaves the table. There is no delete
-call.
+whole picture. A row you do not write leaves the table. `Targets.remove(id)` takes back a
+row that the same call wrote.
 
 Building rows costs nothing while nobody is looking: ask the table whether it
 is open and return if it is not. Lookout fills the dialog the moment the
@@ -260,6 +264,11 @@ null: never heard and heard as zero are different values.
 | `off_position` | `?bool` | |
 | `age_ms` | `i64` | |
 | `name()` | `[]const u8` | cut at 32 bytes |
+
+The set holds `max` targets, 128 unless the declaration says otherwise. When Lookout hears
+more, you get the beacons of distress first (MMSI 970, 972, and 974), and then the
+targets nearest to the boat. `inputs.traffic.heard()` says how many there are, so your
+status line can say that some are left out.
 
 A target that stops being heard drops out of the set. Draw from the set each
 call and Lookout takes the symbol off the chart for you.

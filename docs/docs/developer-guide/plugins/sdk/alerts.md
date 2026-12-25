@@ -44,6 +44,32 @@ _ = lk.alertKeyed(
 
 Lookout cuts a key at 64 bytes. An empty key is no key.
 
+## Sounding again when the danger comes back
+
+A plugin cannot take an alert back. Lookout holds an answered one for two more minutes
+after the answer or the last raise, and an alert that nobody answered stays until somebody does.
+
+In those two minutes the same key makes no sound. A boat that drags its anchor, is let
+be, and drags again a minute later would drag in silence. Where the second time matters
+as much as the first, count the times in the key:
+
+```zig
+if (dragging and !was_dragging) times += 1;
+was_dragging = dragging;
+if (dragging) {
+    var key: [24]u8 = undefined;
+    _ = lk.alertKeyed(
+        std.fmt.bufPrint(&key, "drag:{d}", .{times}) catch return,
+        .alarm,
+        "The anchor drags",
+        "The boat is outside the circle",
+    );
+}
+```
+
+Decide first when the danger is over, with some room: a boat that swings on the edge of
+the circle must not alarm with each swing.
+
 ## Keeping a moving figure out of the body
 
 Without a key, Lookout can only tell your alerts apart by their title and their

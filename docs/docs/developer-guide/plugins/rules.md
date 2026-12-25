@@ -111,14 +111,14 @@ call comes back as a trap, and the plugin goes down the ordinary fault path.
 *Time isolation is what keeps a slow weather plugin from delaying a collision
 alarm.*
 
-One second is enormous for an event handler. The five plugins that ship with
+One second is enormous for an event handler. The plugins that ship with
 Lookout take microseconds. The kill lands between 1000 ms and 1100 ms, because
 the precision is one tick. The budget covers **one call**: a plugin that takes
 900 ms on every event is never stopped and is 900 ms late forever. The watchdog
 does not cover the plugin's start, which runs on the loading thread before the
 I/O thread exists.
 
-## A plugin that traps is disabled, not retried
+## A plugin that traps is stopped, and started again three times
 
 A trap, a watchdog kill, or the module failing to allocate memory for a payload
 takes the plugin out of service. Everything it contributed is erased: overlay
@@ -128,11 +128,16 @@ status line says why.
 *A chartplotter that keeps drawing the last position a crashed plugin published
 is worse than one that draws nothing.*
 
-There is no restart and no backoff. The plugin is gone until Lookout restarts.
+Then Lookout starts the plugin again: after 1 second, after 5 seconds, and after
+30 seconds. A fourth trap leaves it off until Lookout restarts. Five minutes with
+no trap give the plugin its three tries back.
 
-## Memory is capped at 16 MiB
+The new start is a new instance. It has its settings and its storage, and none of
+its globals. So keep in storage what must survive ([lk.saved](recipes.md#keeping-state-between-runs)).
 
-Linear memory is capped at 256 wasm pages at instantiation, and the interpreter
+## Memory is capped at 64 MiB
+
+Linear memory is capped at 1024 wasm pages at instantiation, and the interpreter
 stack is 64 KiB. A module whose declared **minimum** memory is over the cap fails
 at load rather than at sea.
 
@@ -193,9 +198,15 @@ Check the returns. `subscribe` coming back -1 means you will receive nothing at
 all, so the right response is to fail `start`: a plugin that starts cleanly and
 then receives nothing is harder to diagnose than one that refuses to start.
 
-[The dev harness](dev-harness.md) prints `N denied call(s)` per plugin at the end
-of every run. It should be zero. If it is not, the fix is almost always one more
-name in your manifest's `capabilities`.
+Look at the status line of your plugin first. The Zig SDK asks for a permission
+before it makes the call. So a missing capability is no denied call: the plugin
+stays quiet, and its status says, for example, "not drawing: permission to draw
+on the chart is off".
+
+[The dev harness](dev-harness.md) prints the status and `N denied call(s)` for
+each plugin at the end of every run. A number other than zero is a call that the
+SDK did not check. In both cases, the fix is almost always one more name in your
+manifest's `capabilities`.
 
 ## Reconnecting is yours
 
@@ -215,8 +226,9 @@ datagram, never two joined and never one split.
 
 ## Name every server you reach
 
-`net.http` and `net.ws` are the only capabilities that carry an argument: the
-list of hosts you may reach. A URL outside the list returns -1 before a socket
+Each capability that reaches outward carries a list. `net.http`, `net.ws` and
+`net.tcp-client` name the hosts you may reach, and `net.udp` names the ports you
+may listen on. A bare name such as `"net.http"` refuses the manifest. A URL outside the list returns -1 before a socket
 opens, and the log line names the host you asked for.
 
 *A mariner cannot judge "this plugin may reach the internet", and naming the

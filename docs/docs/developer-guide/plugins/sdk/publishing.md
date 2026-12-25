@@ -41,10 +41,29 @@ Everything crossing the boundary is SI: metres and metres per second,
 whatever the wire format reported. Bearings are degrees true. Convert for
 display only, in the text a mariner reads.
 
-Everything one plugin publishes lands in one source, whatever connection it
-came off. Two sources carrying the same path are arbitrated by the store's
-election: the chart uses one of them and falls back to the other when the
-first goes quiet for five seconds.
+## Publishing for one connection
+
+A plugin with [a connection list](connections.md) publishes for the connection that
+heard the value. Use `from` in place of `begin`:
+
+<!-- around: pub const Connections = lk.connections(.{ .key = "k", .group = "g", .State = struct {} }); fn speedOf(_: []const u8) ?f64 { return 1; } HERE -->
+
+```zig
+pub fn onData(conn: *Connections.Connection, bytes: []const u8) void {
+    const mps = speedOf(bytes) orelse return;
+    var p = lk.Publish.from(conn);
+    p.number("navigation.speedOverGround", mps);
+    _ = p.send();
+}
+```
+
+Each connection is then a source of its own. When two of them have the same value, the
+chart takes the one that stands first in the list of the person. It goes to the next one
+when the first is quiet for five seconds. With `begin`, the two would write over each
+other, and the boat would jump between two receivers.
+
+`lk.Upsert.from(conn)` does the same for AIS targets. The person can then switch one
+receiver off, and the targets of the other one stay.
 
 ## The limits
 

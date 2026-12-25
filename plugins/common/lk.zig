@@ -233,8 +233,8 @@ pub fn busPublish(topic: []const u8, data: []const u8) i32 {
 
 /// Bind a UDP port. Returns a socket id, or -1. Every datagram that arrives
 /// becomes one `.udp_data` event carrying that id; a datagram over 8192 bytes
-/// is dropped rather than split. Port 0 takes an ephemeral one, which you can
-/// send from but cannot tell anybody about.
+/// is dropped rather than split. The port must be one that the manifest names,
+/// so port 0 is refused.
 pub fn udpOpen(port: u16) i64 {
     return host.udp_open(port);
 }
