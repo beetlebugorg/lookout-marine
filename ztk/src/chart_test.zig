@@ -51,6 +51,7 @@ const Service = struct {
         .apply = apply,
         .gives_back = givesBack,
         .outdated = outdated,
+        .withdrawn = withdrawn,
         .update = update,
         .@"resume" = goOn,
         .update_check = checkOf,
@@ -130,6 +131,9 @@ const Service = struct {
     }
     fn outdated(_: *c.Noaa) callconv(.c) u32 {
         return 3;
+    }
+    fn withdrawn(_: *c.Noaa) callconv(.c) u32 {
+        return 2;
     }
     fn update(n: *c.Noaa, folder: [*:0]const u8) callconv(.c) void {
         did(n, "update {s}", .{folder});
@@ -2529,7 +2533,7 @@ test "the charts of NOAA: the script brings the files, and the service orders th
 
         x.held = true;
         _ = try r.it.eval("lookout::noaa check never; lookout::noaa update");
-        try r.until("list [dict get [lookout::noaa state] check] [dict get [lookout::noaa state] outdated] [dict get [lookout::noaa state] waters]", "never 3 {d5 {charts 118 here 118 chosen 1} d17 {charts 118 here 0 chosen 0}}");
+        try r.until("list [dict get [lookout::noaa state] check] [dict get [lookout::noaa state] outdated] [dict get [lookout::noaa state] withdrawn] [dict get [lookout::noaa state] waters]", "never 3 2 {d5 {charts 118 here 118 chosen 1} d17 {charts 118 here 0 chosen 0}}");
         try r.expect("expr {\"LookoutNoaa\" in $events}", "1");
         try r.expect("catch {lookout::noaa check weekly} m o; list $m [dict get $o -errorcode]", "{bad time \"weekly\": must be never, start, or daily} {LOOKOUT noaa ARGS}");
     }

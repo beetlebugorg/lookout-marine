@@ -165,6 +165,8 @@ pub const Catalog = struct {
     cells: []Cell = &.{},
     /// NOAA's own validity date for this snapshot, "20250903".
     date: []const u8 = "",
+    /// The file has its end. One that was cut off lists too few cells.
+    whole: bool = false,
 
     pub fn deinit(self: *Catalog) void {
         self.arena.deinit();
@@ -437,6 +439,9 @@ pub fn parse(gpa: std.mem.Allocator, xml: []const u8) !Catalog {
     }
 
     cat.cells = try cells.toOwnedSlice(a);
+    // The root element closes the file, whatever its name is.
+    const last = std.mem.trimEnd(u8, rest, " \t\r\n");
+    cat.whole = std.mem.endsWith(u8, last, "Catalog>") and std.mem.indexOf(u8, last, "<cell>") == null;
     return cat;
 }
 
@@ -548,8 +553,8 @@ pub fn isHeld(held: []const []const u8, name: []const u8) bool {
 /// ignored. It means the catalog download was bad, and acting on it re-fetches
 /// a mariner's whole library over one failed request.
 ///
-/// A cell the catalog no longer lists is current. NOAA withdraws cells, and
-/// the chart on the device is then the last edition published.
+/// A cell the catalog no longer lists has no newer edition to get. `withdrawn`
+/// finds these.
 ///
 /// The caller owns the returned slice.
 pub fn outdated(
@@ -568,9 +573,49 @@ pub fn outdated(
     return out.toOwnedSlice(alloc);
 }
 
+/// The least charts a catalog of NOAA lists. It has about 7,200. One with fewer
+/// than this is a bad answer, and says nothing about a chart that it misses.
+pub const least_listed = 3000;
+
+/// How many of `held`, sorted by name, the catalog no longer lists. NOAA replaces its old charts
+/// with new ones in a regular grid, and the old ones get no update any more.
+/// 0 when the catalog is cut off or lists fewer than `least` charts.
+pub fn withdrawn(cat: *const Catalog, held: anytype, least: usize) u32 {
+    if (!cat.whole or cat.cells.len < least) return 0;
+    const order = struct {
+        fn of(name: []const u8, h: @TypeOf(held[0])) std.math.Order {
+            return std.mem.order(u8, name, h.name);
+        }
+    }.of;
+    var listed: usize = 0;
+    for (cat.cells) |c| {
+        if (std.sort.binarySearch(@TypeOf(held[0]), held, c.name, order) != null) listed += 1;
+    }
+    return @intCast(held.len -| listed);
+}
+
 // ---- tests ----------------------------------------------------------------
 
 const testing = std.testing;
+
+test "a chart that the catalog no longer lists is withdrawn, and a bad catalog withdraws none" {
+    const held = [_]Installed{
+        .{ .name = "US5MD12M", .edition = 40, .update = 2 },
+        .{ .name = "US5MD1MC", .edition = 27, .update = 3 },
+        .{ .name = "US5MD2MC", .edition = 12, .update = 0 },
+    };
+    var cat = try parse(testing.allocator, sample);
+    defer cat.deinit();
+    try testing.expectEqual(@as(u32, 1), withdrawn(&cat, &held, 3));
+    // Nearly empty
+    try testing.expectEqual(@as(u32, 0), withdrawn(&cat, &held, 4));
+    // Cut off after a chart, and inside of one
+    for ([_][]const u8{ "<cell><name>US5MD2MC", "</cell>\n<cell><name>US5NJ1MC", "</ENC_Product" }) |at| {
+        var cut = try parse(testing.allocator, sample[0 .. std.mem.indexOf(u8, sample, at).? + 7]);
+        defer cut.deinit();
+        try testing.expectEqual(@as(u32, 0), withdrawn(&cut, &held, 1));
+    }
+}
 
 /// A catalog of three cells: two in district 5, one in district 1 that
 /// reaches down over the district line into the same water.

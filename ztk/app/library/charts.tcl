@@ -110,7 +110,11 @@ proc charts::About {s} {
     if {$unprepared} { append out ". [Count $unprepared file] not ready" }
     if {$outdated} { append out ". [Count $outdated chart] can miss a danger" }
     if {$refused} { append out ". [Count $refused file] did not open" }
-    if {$noaa && [noaa::Old]} { append out ". NOAA has [Count [noaa::Old] {new edition}]" }
+    if {$noaa} {
+        lassign [noaa::Old] new gone
+        if {$new} { append out ". NOAA has [Count $new {new edition}]" }
+        if {$gone} { append out ". NOAA has withdrawn [Count $gone chart]" }
+    }
     return $out
 }
 proc charts::Count {n what} { expr {$n == 1 ? "1 $what" : "$n ${what}s"} }

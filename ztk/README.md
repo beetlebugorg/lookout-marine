@@ -220,7 +220,7 @@ There are no commands that toggle. A toggle reads the value and sets the other o
 
 | Command | Kind | Core |
 |---|---|---|
-| `state` gives the service as a dict | S | `lookout_noaa_poll` `lookout_noaa_region_state` `lookout_noaa_outdated` `lookout_noaa_update_check` |
+| `state` gives the service as a dict | S | `lookout_noaa_poll` `lookout_noaa_region_state` `lookout_noaa_outdated` `lookout_noaa_withdrawn` `lookout_noaa_update_check` |
 | `regions` gives the waters: `id`, `name`, `box` as `{WEST SOUTH EAST NORTH}`, and the `panel` of the map | S | `lookout_noaa_regions` |
 | `refresh` reads the list of NOAA | A | `lookout_noaa_refresh` |
 | `cost IDS` gives `charts` and `size` of what is missing, `here` and `again` of what is here, and the waters that are `gone` with this choice | Q | `lookout_noaa_cost` `lookout_noaa_gives_back` |

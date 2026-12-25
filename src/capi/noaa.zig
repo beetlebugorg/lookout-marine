@@ -161,6 +161,11 @@ export fn lookout_noaa_outdated(n: ?*lookout_noaa) u32 {
     return x.outdated();
 }
 
+export fn lookout_noaa_withdrawn(n: ?*lookout_noaa) u32 {
+    const x = n orelse return 0;
+    return x.withdrawn();
+}
+
 export fn lookout_noaa_update(n: ?*lookout_noaa, dest_dir: ?[*:0]const u8) void {
     const x = n orelse return;
     const dest = dest_dir orelse return;
