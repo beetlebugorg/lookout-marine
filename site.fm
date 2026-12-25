@@ -48,6 +48,15 @@ pages {
     docs/docs/developer-guide/windows.md  developer-guide/windows/  "Windows"
     docs/docs/developer-guide/android.md  developer-guide/android/  "Android"
     docs/docs/developer-guide/screenshots.md  developer-guide/screenshots/  "Screenshot protocol"
+    group {Developer guide/Chart commands}
+    docs/docs/developer-guide/commands/index.md  developer-guide/commands/  "The chart commands"
+    docs/docs/developer-guide/commands/chart.md  developer-guide/commands/chart/  "The view of the chart"
+    docs/docs/developer-guide/commands/objects.md  developer-guide/commands/objects/  "Objects and marks"
+    docs/docs/developer-guide/commands/settings.md  developer-guide/commands/settings/  "Settings of the chart"
+    docs/docs/developer-guide/commands/library.md  developer-guide/commands/library/  "Chart files"
+    docs/docs/developer-guide/commands/boat.md  developer-guide/commands/boat/  "The boat and the ships"
+    docs/docs/developer-guide/commands/plugins.md  developer-guide/commands/plugins/  "Plugins"
+    docs/docs/developer-guide/commands/formats.md  developer-guide/commands/formats/  "Text for a person"
     group {Developer guide/Plugins}
     docs/docs/developer-guide/plugins/index.md  developer-guide/plugins/  "Plugins"
     docs/docs/developer-guide/plugins/recipes.md  developer-guide/plugins/recipes/  "Recipes"
