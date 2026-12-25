@@ -554,13 +554,14 @@ proc screen::Page {x0 y0 x1 y1 w h above under} {
         page::Place $x0 $under $width [expr {$above - $under}] 1
         foreach part {.scale .picture .follow} { if {[winfo manager $part] ne "" && [dict get [place info $part] -anchor] eq "sw"} { place forget $part } }
     } else {
-        # A part of the chart shows above it.
+        # A part of the chart shows above it. The sheet has the edges of the bar
+        # that it comes out of, so it only grows up, and not to the sides.
         set top [expr {max($under, $y0 + 40)}]
-        page::Place 0 $top $w [expr {$h - $top}] 0
+        page::Place $x0 $top [expr {$x1 - $x0}] [expr {$y1 - $top}] 0
         foreach part {.compass .zoom .scale .picture .follow} { place forget $part }
     }
     # The lowest part leaves room for the bar of a phone.
-    set low [expr {$wide ? 8 : $h - $y1}]
+    set low 8
     grid configure .page.view -pady [list 0 [expr {$::page::foot eq "" ? $low : 0}]]
     if {$::page::foot ne ""} { grid configure .page.foot -pady [list 0 $low] }
     raise .page
