@@ -507,6 +507,7 @@ test "a Signal K server feeds the chart, and the mariner can pause it" {
     const req = sk.request();
     try must(std.mem.indexOf(u8, req, "\"context\":\"*\"") != null, "the subscription asks for every context");
     try must(std.mem.indexOf(u8, req, "\"path\":\"*\"") != null, "the subscription asks for every path");
+    try must(std.mem.indexOf(u8, req, "eriod") == null, "no rate limit, which the server shares between all ships");
 
     // Radians in, degrees out. pi/2 is 90, and a plugin that forgot to
     // convert would have published 1.5707963267948966.
