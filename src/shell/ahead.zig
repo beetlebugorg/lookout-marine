@@ -111,12 +111,18 @@ pub const Watch = struct {
     /// In how many looks the nearest find was at less than half of that, and far behind it
     less: u8 = 0,
     more: u8 = 0,
+    /// Where the nearest find of the look before must be now, and for how many looks
+    /// another one is the nearest, after the boat reached the one of the sound
+    follow: f64 = 0,
+    other: u8 = 0,
 
     /// One look. True when the warning sounds: it is new, or a find is much nearer.
     pub fn look(w: *Watch, b: Boat, finds: []const Find, s: Settings) bool {
         w.state.blind = null;
         w.since +|= 1;
-        w.left = @max(0, w.left - b.speed * @as(f64, look_ms) / 1000);
+        const went = b.speed * @as(f64, look_ms) / 1000;
+        w.left = @max(0, w.left - went);
+        w.follow = @max(0, w.follow - went);
         var near: ?Find = null;
         for (finds) |f| {
             switch (f.kind) {
@@ -148,13 +154,20 @@ pub const Watch = struct {
         w.less = if (f.along < w.left / 2 and w.left - f.along > slack) w.less +| 1 else 0;
         w.more = if (f.along > w.left * 2 + slack) w.more +| 1 else 0;
         const reached = w.left < slack;
+        // The nearest find jumps away from the boat when the boat comes to it and there is
+        // one behind it, however close. A jump back is a find that one look had missed.
+        const jump = 5 + 2 * went;
+        if (reached and f.along > w.follow + jump) {
+            w.other = 1;
+        } else if (w.other > 0) w.other = if (f.along < w.follow - jump) 0 else w.other +| 1;
+        w.follow = f.along;
         if (w.more >= s.looks and !reached) {
             // The boat turned away, and the next danger is farther. It sounds when the boat
             // comes to it as to a new one.
             w.left = f.along;
             w.more = 0;
         }
-        if (w.less < s.looks and w.more < s.looks) return false;
+        if (w.less < s.looks and w.more < s.looks and w.other < s.looks) return false;
         return w.since >= s.between and w.sound(f.along);
     }
 
@@ -163,6 +176,8 @@ pub const Watch = struct {
         w.since = 0;
         w.less = 0;
         w.more = 0;
+        w.other = 0;
+        w.follow = along;
         return true;
     }
 
@@ -241,6 +256,17 @@ test "a rock that comes up in front of a shoal sounds" {
     for (0..3) |_| sounds += @intFromBool(w.look(sailing, &.{ shoal, .{ .kind = .danger, .along = 75 } }, .{}));
     try t.expectEqual(2, sounds);
     try t.expectEqual(Kind.danger, w.state.warning.?.kind);
+}
+
+test "a shoal close behind the first one sounds" {
+    // From Iris: a gap of 10 m, and one of 13 m. tile57 joins what is nearer than 5 m.
+    for ([_]f64{ 280, 283, 276 }) |from| {
+        var w: Watch = .{};
+        var out: [16]f64 = undefined;
+        const ways = sail(&w, 279, &.{ .{ .kind = .shoal, .along = 240, .until = 270 }, .{ .kind = .shoal, .along = from, .until = 350 } }, &out);
+        try t.expectEqual(2, ways.len);
+        try t.expect(ways[1] > 235 and ways[1] < 260);
+    }
 }
 
 test "the next shoal sounds while the boat is still in the first one" {
