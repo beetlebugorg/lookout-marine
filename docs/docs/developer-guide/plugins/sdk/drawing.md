@@ -124,7 +124,7 @@ scene holds `lk.max_objects` (1024) objects, and the changes of one call go into
 (48) bytes.
 
 An object that does not fit waits for the next call, and the others go on the chart. An
-object that is there already stays as it was. The status line says how many are not drawn.
+object that is there already stays as it was. The status line says how many are not up to date.
 
 ## Posting the status line
 
