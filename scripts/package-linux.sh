@@ -26,7 +26,9 @@ cd "$top"
 arch=$(uname -m)
 case $arch in
   x86_64) deb_arch=amd64 cpu=baseline ;;
-  aarch64) deb_arch=arm64 cpu=cortex_a72 ;;
+  # The chip of a Pi 4 has no instructions for AES and SHA-2. Zig counts them to
+  # the A72, and a secure connection would end the app there.
+  aarch64) deb_arch=arm64 cpu=cortex_a72-aes-sha2 ;;
   *) echo "no package for $arch" >&2; exit 1 ;;
 esac
 out=$top/zig-out/linux-package
