@@ -2022,7 +2022,7 @@ test "what a person ordered goes on after an early end" {
     // the one behind it goes on.
     var item: [160]u8 = undefined;
     for ([_][]const u8{ "3 ", "0 ", "0 " }, [_][]const u8{ "long", "away", "next" }, 0..) |begins, name, i| {
-        const x = try std.fmt.bufPrintSentinel(&item, "{s}{s}/{s}", .{ begins, full, name }, 0);
+        const x = try std.fmt.bufPrintSentinel(&item, "{s}{s}" ++ std.fs.path.sep_str ++ "{s}", .{ begins, full, name }, 0);
         @memcpy(sets.orders[i][0 .. x.len + 1], x[0 .. x.len + 1]);
     }
     sets.order_count = 3;
@@ -2032,7 +2032,7 @@ test "what a person ordered goes on after an early end" {
     try r.until("dict get [lookout::library progress] state", "done");
     try r.expect("string range [dict get [lookout::library progress] path] end-3 end", "next");
     try testing.expectEqual(1, sets.order_count);
-    try testing.expect(std.mem.endsWith(u8, std.mem.sliceTo(&sets.orders[0], 0), "/away"));
+    try testing.expect(std.mem.endsWith(u8, std.mem.sliceTo(&sets.orders[0], 0), std.fs.path.sep_str ++ "away"));
     // Until the person removes it, or stops all.
     _ = try r.it.eval(try std.fmt.bufPrint(&script, "lookout::library remove {s}/away", .{root}));
     for (0..400) |_| {
