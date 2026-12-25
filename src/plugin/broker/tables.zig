@@ -623,7 +623,7 @@ test "a plugin that goes takes its tables with it" {
     defer f.deinit();
     try f.broker.registerPlugin(&f.plugin);
     try t.expectEqual(@as(i32, 0), f.declare(test_table_decl));
-    f.broker.dropPlugin(0, 1000);
+    f.broker.dropPlugin(0, 1000, .closed);
 
     var json: std.ArrayList(u8) = .empty;
     defer json.deinit(t.allocator);
