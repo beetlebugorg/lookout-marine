@@ -2376,8 +2376,8 @@ test plugin.list-3 {a plugin that waits has a page, and says what for} -body {
 
 set ::ships {
     {id 1 at {-76.45 38.99} cells {ANNE 899000001 1703.8 45.2 4.1 92.6 250 alarm}}
-    {id 2 at {-76.50 38.95} cells {"" 367000002 3704 270 0 "" "" ""}}
-    {id 3 at {} cells {"BAY PILOT" 367000003 "" "" 10.3 1852 4500 ""}}
+    {id 2 at {-76.50 38.95} cells {"" 899000002 3704 270 0 "" "" ""}}
+    {id 3 at {} cells {"BAY PILOT" 899000003 "" "" 10.3 1852 4500 ""}}
 }
 
 test ais.target-list-1 {each vessel with what is known, and nothing for what is not} -body {
@@ -2387,8 +2387,8 @@ test ais.target-list-1 {each vessel with what is known, and nothing for what is 
     after 50 {set ::go 1}; vwait ::go
     drive::Settle
     list [drive::sees "0.92 nm away, at 045°, 8.0 kn, passes at 0.05 nm, in 4 min, MMSI 899000001"] \
-        [drive::sees "2.00 nm away, at 270°, 0.0 kn"] [drive::sees "20.0 kn, passes at 1.00 nm, in 1 h 15 min, MMSI 367000003"] \
-        [dict get [ztk::accessible [drive::find ANNE -role button]] -description] [drive::sees "Ship 367000002"] $::core::open
+        [drive::sees "2.00 nm away, at 270°, 0.0 kn"] [drive::sees "20.0 kn, passes at 1.00 nm, in 1 h 15 min, MMSI 899000003"] \
+        [dict get [ztk::accessible [drive::find ANNE -role button]] -description] [drive::sees "Ship 899000002"] $::core::open
 } -result {1 1 1 Alarm 1 1}
 
 test ais.target-list-2 {a second press on a choice turns the order, and the plugin stops when the page goes} -body {
