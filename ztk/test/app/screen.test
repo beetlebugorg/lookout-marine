@@ -2035,6 +2035,50 @@ test plugin.uninstall-1 {the second press uninstalls} -body {
     lappend out [core::calls {plugin uninstall *}] [page::at] [drive::sees Tides]
 } -result {0 {{plugin uninstall org.example.tides -command {plugin::Gone Tides}}} Plugins 0}
 
+# The AIS plugin says "No ships heard for 3 min" in the state `notice`. The app
+# knows no plugin by name: it shows what each one says in that state.
+proc says {id state detail} {
+    set ::core::plugins [lmap p $::plugins { if {[dict get $p id] eq $id} { dict set p state $state; dict set p detail $detail }; set p }]
+    plugin::Hear
+    after cancel plugin::Hear
+    update
+    lindex [hud::Status] 0
+}
+
+test plugin.notice-1 {what a plugin has for the mariner stands in the line at the top, and ends with its next state} -body {
+    screen_on phone
+    set out [list [says org.beetlebug.ais running "3 targets, 0 in CPA alarm"]]
+    lappend out [says org.beetlebug.ais notice "No ships heard for 3 min"] [.what.name cget -text]
+    lappend out [says org.beetlebug.ais degraded "3 targets, no own position: no CPA"]
+    lappend out [says org.beetlebug.ais running "3 targets, 0 in CPA alarm"]
+} -result {{} {No ships heard for 3 min} {No ships heard for 3 min} {} {}}
+
+test plugin.notice-2 {the words of the app come first, and a press on the words of a plugin opens the plugins} -body {
+    screen_on phone
+    hud::status old "Old charts can miss a danger"
+    set out [list [says org.beetlebug.ais notice "No ships heard for 4 min"]]
+    hud::status old ""
+    lappend out [lindex [hud::Status] 0]
+    {*}[lindex [hud::Status] 1]
+    update
+    lappend out [page::at]
+} -result {{Old charts can miss a danger} {No ships heard for 4 min} Plugins}
+
+test plugin.notice-3 {a plugin that is off says nothing, long words end, and the page of the plugin has them} -body {
+    screen_on phone
+    set ::plugins0 $::plugins
+    set out [list [says org.example.none notice "x"]]
+    lappend out [string length [says org.beetlebug.laylines notice "[string repeat "word " 30]"]]
+    set ::core::plugins [lmap p $::core::plugins { dict set p live 0; set p }]
+    plugin::Hear; after cancel plugin::Hear; update
+    lappend out [lindex [hud::Status] 0]
+    says org.beetlebug.ais notice "No ships heard for 3 min"
+    page::open Plugins
+    update
+    drive::click "Ships (AIS)" -role button
+    lappend out [drive::sees On] [drive::sees "Part of the app. No ships heard for 3 min."]
+} -result {{} 60 {} 1 1}
+
 test plugin.list-3 {a plugin that waits has a page, and says what for} -body {
     screen_on phone plugins [lmap p $::plugins { dict set p state starting; dict set p detail "waiting for position"; set p }]
     page::open Plugins

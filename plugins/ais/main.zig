@@ -269,6 +269,7 @@ fn isOld(t: *const lk.Target) bool {
 pub fn draw(c: *lk.Chart) void {
     const set = cfg.Tuned.now();
     const own = ownShip();
+    const silent = silence();
 
     var drawn: usize = 0;
     var danger: usize = 0;
@@ -291,12 +292,38 @@ pub fn draw(c: *lk.Chart) void {
     // Silence a mariner chose has to look different from silence that is
     // broken, so the line says "alarms off" while the switch is off. No own
     // position outranks both: there is no CPA to be silent about.
-    if (own == null)
+    //
+    // Silence that nobody chose comes before all of them: the picture is as it
+    // was minutes ago, and the count of the targets says nothing about now.
+    if (silent) |minutes|
+        c.notice("No ships heard for {d} min", .{minutes})
+    else if (own == null)
         c.degraded("{d} targets, no own position: no CPA", .{drawn})
     else if (set.cpa_alarm)
         c.status("{d} targets, {d} in CPA alarm", .{ drawn, danger })
     else
         c.status("{d} targets, alarms off", .{drawn});
+}
+
+/// When the youngest report of any target came, on the monotonic clock. Null
+/// until the first one. The host drops a target after ten minutes, so the list
+/// alone forgets that somebody was heard.
+var heard_at_ms: ?i64 = null;
+
+/// The minutes for which nobody was heard, when the chart must say so.
+///
+/// Each target counts, also one that is not drawn and an aid to navigation: a
+/// report of any of them shows that the receiver works.
+fn silence() ?i64 {
+    const now = lk.monoMs();
+    var all_old = true;
+    for (inputs.traffic.targets()) |*t| {
+        const at = now - t.age_ms;
+        if (heard_at_ms == null or at > heard_at_ms.?) heard_at_ms = at;
+        if (!isOld(t)) all_old = false;
+    }
+    const heard = heard_at_ms orelse return null;
+    return age.quiet(now - heard, all_old);
 }
 
 /// One vessel: the triangle, its heading line and its speed vector, coloured
