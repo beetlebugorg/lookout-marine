@@ -86,7 +86,7 @@ pub fn main(init: std.process.Init) !void {
         \\plugins/{0s}/main.zig        the module: a dashed line downwind from the boat
         \\
         \\Build it:             zig build plugins
-        \\See it on a chart:    zig build try-plugin -- --chart CHART.pmtiles
+        \\See it on a chart:    zig build try-plugin -Dplugins=true -- --chart CHART.pmtiles
         \\Give it to a person:  zig-out/packages/{1s}.lkplug
         \\
     , .{ dir, id });
