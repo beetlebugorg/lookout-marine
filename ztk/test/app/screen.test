@@ -1918,6 +1918,39 @@ test library.add-5 {the core says why a file failed that nobody saw} -setup { se
     set out
 } -cleanup { set ::charts::failed $::failed; set ::ready::asked {} } -result {{A.000 did not open: out of memory.} /d/B.000}
 
+test library.damaged-1 {a damaged chart that was left out is said at the end of the work, one time, and on the page of its set} -setup { set ::loose $::chart::loose } -body {
+    set ::chart::loose {}
+    set out {}
+    set row {path /d/Bay name Bay on 1 read 1 charts 1 pictures 0 unprepared 0 refused 0 outdated 0 noaa 0 size 5 bands {}}
+    screen_on phone remembered 1 charts /o/old.pmtiles library {}
+    ready::prepare /d/Bay
+    set ::core::progress {state working path /d/Bay done 1 total 2 chart {} reason {}}
+    core::tell Library
+    # One of the two charts did not pass the check of its file.
+    dict set row refused 1
+    set ::core::sets [list $row]
+    set ::core::charts {/o/old.pmtiles /b/1.pmtiles}
+    set ::core::progress {state done path /d/Bay done 2 total 2 chart {} reason {}}
+    core::tell Library
+    lappend out [expr {[winfo exists .note] ? [.note.text cget -text] : ""}]
+    drive::click "Close the message"
+    # Other work ends, and the same chart is not said again.
+    ready::prepare /d/Bay
+    set ::core::progress {state working path /d/Bay done 1 total 2 chart {} reason {}}
+    core::tell Library
+    set ::core::progress {state done path /d/Bay done 2 total 2 chart {} reason {}}
+    core::tell Library
+    lappend out [winfo exists .note]
+    lappend out [charts::About $row]
+    page::open Charts
+    page::go Set /d/Bay
+    drive::Settle
+    set told {}
+    foreach w [winfo children .page.view.rows] { if {[winfo exists $w.text]} { lappend told [$w.text cget -text] } }
+    lappend out [expr {"The other charts opened. Get the damaged file again, and add it once more." in $told}]
+    lappend out [charts::Damaged 3]
+} -cleanup { set ::chart::loose $::loose; set ::ready::asked {}; page::close } -result {{1 chart is damaged and was left out. Get the file again.} 0 {1 chart, 1 kB. 1 chart is damaged and was left out} 1 {3 charts are damaged and were left out}}
+
 test library.add-9 {the second folder that a person asked for comes into view} -setup { set ::failed $::charts::failed; set ::loose $::chart::loose } -body {
     set ::chart::loose {}
     screen_on phone remembered 1 charts /o/old.pmtiles library {}
@@ -2591,7 +2624,7 @@ test library.list-1 {the page names each set, its size, and what is wrong with i
     screen_on computer sets $two
     drive::click Charts
     set out {}
-    foreach l {Annapolis "1 chart, 2 MB" "The Bay" "42 charts, 1 picture, 96 MB. 3 files not ready. 2 files did not open"} { lappend out [expr {$l in [text_of]}] }
+    foreach l {Annapolis "1 chart, 2 MB" "The Bay" "42 charts, 1 picture, 96 MB. 3 files not ready. 2 charts are damaged and were left out"} { lappend out [expr {$l in [text_of]}] }
     set out
 } -result {1 1 1 1}
 

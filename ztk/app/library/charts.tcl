@@ -109,13 +109,23 @@ proc charts::About {s} {
     set out [join $out ", "]
     if {$unprepared} { append out ". [Count $unprepared file] not ready" }
     if {$outdated} { append out ". [Count $outdated chart] can miss a danger" }
-    if {$refused} { append out ". [Count $refused file] did not open" }
+    if {$refused} { append out ". [Damaged $refused]" }
     if {$noaa} {
         lassign [noaa::Old] new gone
         if {$new} { append out ". NOAA has [Count $new {new edition}]" }
         if {$gone} { append out ". NOAA has withdrawn [Count $gone chart]" }
     }
     return $out
+}
+# A chart that the check of its file refused is not on the screen, and a person
+# must not believe that it is. NOAA takes a withdrawn chart from its list, so
+# that one is not among these.
+proc charts::Damaged {n} { expr {$n == 1 ? "1 chart is damaged and was left out" : "$n charts are damaged and were left out"} }
+# The charts of all sets that were left out
+proc charts::Bad {} {
+    set n 0
+    foreach s [::lookout::library list] { incr n [dict getdef $s refused 0] }
+    return $n
 }
 proc charts::Count {n what} { expr {$n == 1 ? "1 $what" : "$n ${what}s"} }
 proc charts::Size {bytes} {
@@ -130,6 +140,7 @@ proc charts::One {path} {
     if {$s eq ""} { page::say "This is not on the list any more."; return }
     page::on "Show on the chart" "" [dict get $s on] [list charts::Switch $path]
     page::state "What is in it" [About $s] "" [expr {[dict get $s refused] || [dict get $s outdated] ? "bad" : "good"}]
+    if {[dict get $s refused]} { page::say "The other charts opened. Get the damaged file again, and add it once more." }
     set scales [lmap {name n} [dict get $s bands] { if {!$n} continue; set _ "$name $n" }]
     if {$scales ne ""} {
         page::state "Made for" [join $scales ", "] "" good
