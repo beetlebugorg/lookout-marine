@@ -261,12 +261,16 @@ const sleepMs = @import("lock.zig").sleepMs;
 ///
 /// Heap-allocated and built in place because the broker holds pointers to the
 /// stores beside it — moving this struct would dangle them.
+const lookahead = if (plugins_on) @import("lookahead.zig") else struct {};
+
 const PluginSystem = if (plugins_on) struct {
     alloc: std.mem.Allocator,
     vessels: phost.store.Store,
     ais: phost.aisstore.AisStore,
     br: phost.broker.Broker,
     host: phost.Host,
+    /// Set by `lookAhead`, once it has a chart to ask.
+    ahead: ?lookahead.Look = null,
     /// Scratch for the registry and config JSON the C ABI hands out. Borrowed
     /// by the caller until the next such call, like every other query here.
     json: std.ArrayList(u8) = .empty,
@@ -303,6 +307,7 @@ const PluginSystem = if (plugins_on) struct {
     /// overlay store is the handle's and outlives this.
     fn destroy(self: *@This()) void {
         const gpa = self.alloc;
+        if (self.ahead) |*a| a.stop();
         self.host.deinit();
         self.br.deinit();
         self.ais.deinit();
@@ -322,6 +327,11 @@ const PluginSystem = if (plugins_on) struct {
         opts.nmea_host = text[0..colon];
         opts.nmea_port = std.fmt.parseInt(u16, text[colon + 1 ..], 10) catch return .{};
         return opts;
+    }
+
+    fn lookAhead(self: *@This(), chart: lookahead.Chart) void {
+        self.ahead = .{ .vessels = &self.vessels, .br = &self.br, .chart = chart };
+        self.ahead.?.start();
     }
 
     fn news(ctx: ?*anyopaque) void {
@@ -973,6 +983,9 @@ pub const Lookout = struct {
     plugins: ?*PluginSystem = null,
     /// The draft of the boat and the water below the keel, in meters. See `setBoat`.
     boat: ?shallow.Boat = null,
+    /// The warning of a danger ahead. See `setAhead`.
+    ahead_on: bool = true,
+    boat_height: ?f64 = null,
     /// Where installed plugins live, on platforms whose environment names no
     /// place (Android: the files dir has no path in the environment). Set by
     /// the shell before the plugin layer comes up; null takes the platform
@@ -1652,6 +1665,7 @@ pub const Lookout = struct {
             const ps = self.plugins orelse blk: {
                 const created = try PluginSystem.create(self.alloc, &self.overlay, &self.wake, self.plugin_install_root orelse "", self.savedConfigs());
                 self.plugins = created;
+                created.lookAhead(.{ .ctx = self, .ask = askWay });
                 self.tellBoat(created);
                 break :blk created;
             };
@@ -3156,9 +3170,33 @@ pub const Lookout = struct {
         if (plugins_on) if (self.plugins) |ps| self.tellBoat(ps);
     }
 
+    /// The warning of a danger ahead: on or off, and how high the boat is over the water in
+    /// meters. With no height, or one that no boat has, a bridge is in no warning.
+    pub fn setAhead(self: *Lookout, on: bool, height: f64) void {
+        self.ahead_on = on;
+        self.boat_height = if (height > 0 and height <= shallow.most) height else null;
+        if (plugins_on) if (self.plugins) |ps| self.tellBoat(ps);
+    }
+
+    /// What lies on a way, from the thread of `lookahead`. It takes no api_mu.
+    fn askWay(ctx: *anyopaque, points: []const cc.tile57_way_point, boat: *const cc.tile57_vessel, cb: *const cc.tile57_way_cb) bool {
+        const self: *Lookout = @ptrCast(@alignCast(ctx));
+        // Shared, as for a tile: it only reads the charts.
+        self.engine_mu.lockShared();
+        defer self.engine_mu.unlockShared();
+        var err: cc.tile57_error = undefined;
+        return cc.tile57_compose_way(self.compose orelse return false, points.ptr, points.len, boat, cb, &err) == cc.TILE57_OK;
+    }
+
     fn tellBoat(self: *Lookout, ps: *PluginSystem) void {
         ps.br.setFeet(self.mariner.depth_unit == cc.TILE57_DEPTH_FEET);
         ps.br.setBoat(self.boat);
+        if (ps.ahead) |*a| a.set(.{
+            .on = self.ahead_on,
+            .contour = self.mariner.safety_contour,
+            .height = self.boat_height,
+            .feet = self.mariner.depth_unit == cc.TILE57_DEPTH_FEET,
+        });
     }
 
     fn deriveLive(self: *Lookout) void {
@@ -4632,6 +4670,7 @@ test {
     // The way to a new view, on the camera of charttable.
     _ = @import("shell/glide.zig");
     _ = @import("shell/ahead.zig");
+    if (plugins_on) _ = @import("lookahead.zig");
 }
 
 test "an S-52 colour reads the same on every call, and an unknown token reads none" {

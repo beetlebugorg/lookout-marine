@@ -988,6 +988,7 @@ pub const Broker = struct {
             if (a.plugin != index) continue;
             if (!a.restatedBy(raised)) continue;
             a.last_ms = now;
+            a.place = raised.place;
             var news = self.setAlertWordsLocked(a, raised) or a.ended_ms != null;
             a.ended_ms = null;
             if (raised.severity.louderThan(a.severity)) {
@@ -1023,6 +1024,7 @@ pub const Broker = struct {
         };
         self.alerts.append(self.alloc, .{
             .plugin = index,
+            .place = raised.place,
             .plugin_id = id,
             .id = self.next_alert_id,
             .severity = raised.severity,
@@ -1191,6 +1193,31 @@ pub const Broker = struct {
         self.tellNews();
     }
 
+    /// Raises an alarm of the host, or gives a new wording to the one with this key. With
+    /// `anew`, it is another danger than the one that somebody answered, so it sounds.
+    pub fn hostAlarm(self: *Broker, raised: alerts.Raised, anew: bool) void {
+        if (anew) {
+            self.mu.lock();
+            defer self.mu.unlock();
+            for (self.alerts.items) |*a| if (a.plugin == host_index and a.restatedBy(raised) and a.acknowledged) {
+                a.acknowledged = false;
+                self.alerts_seq += 1;
+            };
+        }
+        _ = self.hold(host_index, host_id, raised, true);
+        self.tellNews();
+    }
+
+    /// Ends an alarm of the host. One that nobody answered stays, with these words.
+    pub fn endHostAlarm(self: *Broker, key: []const u8, body: []const u8) void {
+        {
+            self.mu.lock();
+            defer self.mu.unlock();
+            self.endAlertLocked(host_index, key, body);
+        }
+        self.tellNews();
+    }
+
     /// A lost position stays in the store, and the chart shows the last place of the
     /// boat. When a person switched off what gave it, nothing is lost, so it goes.
     fn dropSwitchedOff(self: *Broker, at: vstore.PathValue, wall_ms: i64) void {
@@ -1303,6 +1330,7 @@ pub const Broker = struct {
             defer self.mu.unlock();
             for (self.alerts.items) |a| {
                 if (a.id != id) continue;
+                if (a.place) |p| return .{ .lon = p.lon, .lat = p.lat, .age_ms = 0 };
                 break :blk a.vessel() orelse return null;
             }
             return null;

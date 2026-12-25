@@ -13,7 +13,9 @@
 //! - a find must stay ahead for some looks, so a bow that turns past a pier says nothing;
 //! - one danger is one sound, and its words follow the boat. While the warning is up, it
 //!   sounds again for another danger: one that is at less than half the way of the first,
-//!   such as a rock in front of a shoal, or one that lies behind the first;
+//!   such as a rock in front of a shoal, or one that lies behind the first. Dangers that
+//!   begin within the way of three looks, some 17 m at 6 knots, are one: nobody steers
+//!   between them, and the words go on to the next one;
 //! - water that is less deep than the safety contour warns at its edge, and not inside:
 //!   one who goes in did hear it. The next such water does warn;
 //! - buoys and areas with a rule are in no warning. A beacon is a post in the ground, so
@@ -86,16 +88,19 @@ pub const Way = struct {
     points: []const Point,
     /// It goes along the route, and not along the course
     route: bool,
+    /// How far to each side the look goes, in meters
+    side: f64 = 10,
 
     /// The time before the danger in which the warning comes
     pub fn seconds(w: Way, kind: Kind, s: Settings) f64 {
         if (w.route) return s.seconds;
-        return switch (kind) {
-            .shoal, .land => s.bank_seconds,
-            else => s.course_seconds,
-        };
+        return if (isBank(kind)) s.bank_seconds else s.course_seconds;
     }
 };
+
+fn isBank(kind: Kind) bool {
+    return kind == .shoal or kind == .land;
+}
 
 /// Looks a little farther than the time of the settings, so that a find is known when its
 /// time comes.
@@ -103,6 +108,9 @@ const farther = 10;
 
 /// How far the course can be from the route, in degrees, when the boat follows it
 const turn = 30;
+
+/// How far a boat on its route can seem to be from it, in meters
+const gps_error = 5;
 
 /// The boat turns this many seconds around a point of its route
 const turning = 15;
@@ -143,16 +151,16 @@ fn between(a: [2]f64, b: [2]f64, u: f64) [2]f64 {
 /// keeps it from one look to the next, and sets it to zero for another route.
 pub fn findWay(b: Boat, route: []const Point, leg: *usize, out: []Point, s: Settings) ?Way {
     if (!(b.speed >= s.least_speed) or !std.math.isFinite(b.course) or !(@abs(b.lat) < 85)) return null;
-    if (onRoute(b, route, leg, out, s)) |points| return .{ .points = points, .route = true };
+    if (onRoute(b, route, leg, out, s)) |w| return w;
     const m = b.speed * (@max(s.course_seconds, s.bank_seconds) + farther);
     const c = std.math.degreesToRadians(b.course);
     out[0] = .{ .lon = b.lon, .lat = b.lat };
     out[1] = Plane.back(.{ .b = b }, .{ m * @sin(c), m * @cos(c) });
-    return .{ .points = out[0..2], .route = false };
+    return .{ .points = out[0..2], .route = false, .side = s.side };
 }
 
 /// The next part of the route, or null when the boat does not follow it.
-fn onRoute(b: Boat, route: []const Point, leg: *usize, out: []Point, s: Settings) ?[]const Point {
+fn onRoute(b: Boat, route: []const Point, leg: *usize, out: []Point, s: Settings) ?Way {
     if (route.len < 2) return null;
     const p: Plane = .{ .b = b };
     // At a crossing of the route with itself, the leg of the last look decides.
@@ -175,6 +183,9 @@ fn onRoute(b: Boat, route: []const Point, leg: *usize, out: []Point, s: Settings
     if (!heads(p, route, here.leg, here.u)) return null;
 
     const need = b.speed * (s.seconds + farther);
+    // A boat beside its route can go on beside it, onto a rock that the route avoids. So
+    // the look has room for both. The first meters are the error of the GPS.
+    const side = s.side + @max(0, here.off - gps_error);
     const start = between(p.at(route[here.leg]), p.at(route[here.leg + 1]), here.u);
     out[0] = .{ .lon = b.lon, .lat = b.lat };
     var n: usize = 1;
@@ -194,7 +205,7 @@ fn onRoute(b: Boat, route: []const Point, leg: *usize, out: []Point, s: Settings
         if (n == out.len) return null;
         if (l >= left) {
             out[n] = p.back(between(from, to, left / l));
-            return out[0 .. n + 1];
+            return .{ .points = out[0 .. n + 1], .route = true, .side = side };
         }
         left -= l;
         from = to;
@@ -205,7 +216,7 @@ fn onRoute(b: Boat, route: []const Point, leg: *usize, out: []Point, s: Settings
     }
     // Nobody knows where the boat goes after the end of its route.
     if (n < 2 or need - left < b.speed * s.bank_seconds) return null;
-    return out[0..n];
+    return .{ .points = out[0..n], .route = true, .side = side };
 }
 
 /// If the course of the boat is one of the route. Near to a point of the route, it can be
@@ -266,6 +277,8 @@ pub const Warning = struct {
     along: f64,
     seconds: f64,
     value: f64,
+    /// Which one of the finds of the last look it is
+    find: usize = 0,
 };
 
 pub const Watch = struct {
@@ -276,6 +289,8 @@ pub const Watch = struct {
     /// and the looks since then
     left: f64 = 0,
     since: u16 = 0,
+    /// It was about shallow water or land
+    bank: bool = false,
     /// In how many looks the nearest find was at less than half of that, and far behind it
     less: u8 = 0,
     more: u8 = 0,
@@ -292,7 +307,8 @@ pub const Watch = struct {
         w.left = @max(0, w.left - went);
         w.follow = @max(0, w.follow - went);
         var near: ?Find = null;
-        for (finds) |f| {
+        var nth: usize = 0;
+        for (finds, 0..) |f, i| {
             switch (f.kind) {
                 .no_survey, .no_chart, .coarse => if (w.state.blind == null) {
                     w.state.blind = f.along;
@@ -301,7 +317,10 @@ pub const Watch = struct {
                 else => {},
             }
             if (!counts(f, s) or f.along > b.speed * ahead.seconds(f.kind, s)) continue;
-            if (near == null or f.along < near.?.along) near = f;
+            if (near == null or f.along < near.?.along) {
+                near = f;
+                nth = i;
+            }
         }
         const f = near orelse {
             w.seen = 0;
@@ -314,8 +333,8 @@ pub const Watch = struct {
         w.seen +|= 1;
         const up = w.state.warning != null;
         if (!up and w.seen < s.looks) return false;
-        w.state.warning = .{ .kind = f.kind, .along = f.along, .seconds = f.along / b.speed, .value = f.value };
-        if (!up) return w.sound(f.along);
+        w.state.warning = .{ .kind = f.kind, .along = f.along, .seconds = f.along / b.speed, .value = f.value, .find = nth };
+        if (!up) return w.sound(f);
 
         // The way to a danger that is near changes with each error of the GPS.
         const slack = b.speed * 10;
@@ -329,23 +348,24 @@ pub const Watch = struct {
             w.other = 1;
         } else if (w.other > 0) w.other = if (f.along < w.follow - jump) 0 else w.other +| 1;
         w.follow = f.along;
-        if (w.more >= s.looks and !reached) {
-            // The boat turned away, and the next danger is farther. It sounds when the boat
-            // comes to it as to a new one.
+        if (w.more >= s.looks and !reached and w.bank and isBank(f.kind)) {
+            // The boat turned from one bank to the next, as in each bend of a channel. A
+            // rock is another danger, and it sounds.
             w.left = f.along;
             w.more = 0;
         }
         if (w.less < s.looks and w.more < s.looks and w.other < s.looks) return false;
-        return w.since >= s.between and w.sound(f.along);
+        return w.since >= s.between and w.sound(f);
     }
 
-    fn sound(w: *Watch, along: f64) bool {
-        w.left = along;
+    fn sound(w: *Watch, f: Find) bool {
+        w.left = f.along;
+        w.bank = isBank(f.kind);
         w.since = 0;
         w.less = 0;
         w.more = 0;
         w.other = 0;
-        w.follow = along;
+        w.follow = f.along;
         return true;
     }
 
@@ -420,6 +440,7 @@ test "the look follows the route around a bend, and the course when the boat lea
         const w = findWay(b, &route, &leg, &out, .{}).?;
         errdefer std.debug.print("at {d} {d} on {d}\n", .{ c.east, c.north, c.course });
         try t.expectEqual(c.route, w.route);
+        if (c.east == 100 and c.north == 3) try t.expectEqual(10, w.side);
         // The way begins at the boat and has the length of the time of the look.
         try t.expectApproxEqAbs(b.lon, w.points[0].lon, 1e-9);
         const p: Plane = .{ .b = b };
@@ -427,6 +448,16 @@ test "the look follows the route around a bend, and the course when the boat lea
         for (w.points[1..], w.points[0 .. w.points.len - 1]) |to, from| m += dist(p.at(from), p.at(to));
         try t.expectApproxEqAbs(@as(f64, if (c.route) 390 else 210), m, @as(f64, if (c.route) 25 else 1));
     }
+}
+
+test "a boat beside its route looks as far to the side as it is off" {
+    // From Tess: 15 m beside the route, and a rock lies ahead of the boat.
+    const route = [_]Point{ place(0, 0), place(1000, 0) };
+    var out: [8]Point = undefined;
+    var leg: usize = 0;
+    const w = findWay(boatAt(100, 15, 90), &route, &leg, &out, .{}).?;
+    try t.expect(w.route);
+    try t.expectApproxEqAbs(20, w.side, 0.1);
 }
 
 test "a route that crosses itself stays on its leg, and the 180th meridian is no end" {
@@ -521,6 +552,21 @@ test "the next shoal sounds while the boat is still in the first one" {
     const ways = sail(&w, 69, &.{ .{ .kind = .shoal, .along = 0, .until = 60 }, .{ .kind = .shoal, .along = 70, .until = 150 } }, &out);
     try t.expect(ways.len >= 1);
     try t.expect(ways[0] < 15);
+}
+
+test "after a turn a rock sounds, and the next bank does not" {
+    // From Iris: a shoal sounds, the boat turns for some looks, and a rock is ahead.
+    for ([_]struct { kind: Kind, n: usize }{ .{ .kind = .danger, .n = 2 }, .{ .kind = .land, .n = 1 } }) |c| {
+        for (0..5) |empty| {
+            var w: Watch = .{};
+            var sounds: usize = 0;
+            for ([_]f64{ 90, 84, 78 }) |m| sounds += @intFromBool(w.look(sailing, routed, &.{.{ .kind = .shoal, .along = m }}, .{}));
+            for (0..empty) |_| sounds += @intFromBool(w.look(sailing, routed, &.{}, .{}));
+            var m: f64 = 174;
+            while (m > 5) : (m -= 6) sounds += @intFromBool(w.look(sailing, routed, &.{.{ .kind = c.kind, .along = m }}, .{}));
+            try t.expectEqual(c.n, sounds);
+        }
+    }
 }
 
 test "a beacon sounds near to the line, and a buoy never" {

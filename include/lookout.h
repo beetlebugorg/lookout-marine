@@ -358,6 +358,13 @@ void lookout_set_mariner(lookout *h, const tile57_mariner *m);
  * draft is not from the person: the words of the alarm then ask for it. A draft of 0 or of
  * more than 100 m switches the alarm off, and it is off until the first call. */
 void lookout_set_boat(lookout *h, double draft_m, double clearance_m, int known);
+/* The warning of a danger on the chart ahead of the boat: 1 is on, and it is on until the
+ * first call. It looks along the course for the next minute, and half a minute for land and
+ * for water that is less deep than the safety contour. It needs a position, a course, a
+ * speed of more than 0.75 m/s, and the plugins. No warning does not say that the way is
+ * safe. `height_m` is the height of the boat over the water. With 0, nobody knows it, and
+ * a bridge or a cable is in no warning. */
+void lookout_set_ahead(lookout *h, int on, double height_m);
 /* The label languages the open charts state, as NUL-terminated ISO 639-2
  * codes, ascending. A shell offers the mariner these and nothing else: a
  * preferred_language outside the set draws the portrayed name. An S-57 chart

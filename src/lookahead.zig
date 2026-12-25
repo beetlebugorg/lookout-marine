@@ -1,0 +1,324 @@
+//! Looks at the chart ahead of the boat, each two seconds, and raises the alarm.
+//!
+//! `shell/ahead.zig` decides where to look and what counts. This part has the thread: it
+//! takes the boat from the store, asks tile57 what lies on its way, and gives the words
+//! to the broker. It draws nothing and waits for no picture, so a dark screen changes
+//! nothing.
+
+const std = @import("std");
+const cc = @import("c.zig").c;
+const ahead = @import("shell/ahead.zig");
+const phost = @import("plugin/host.zig");
+const lock = @import("lock.zig");
+const Broker = phost.broker.Broker;
+const Raised = phost.broker.alerts.Raised;
+
+pub const key = "lookout:ahead";
+pub const over = "It is not ahead any more.";
+
+/// What the person set
+pub const Settings = struct {
+    on: bool = true,
+    /// Water that is less deep is not safe, in meters
+    contour: f64 = 0,
+    /// How high the boat is over the water, in meters. Null while nobody said it: then a
+    /// bridge or a cable is in no warning.
+    height: ?f64 = null,
+    feet: bool = false,
+};
+
+/// The chart. `ask` gives false when it cannot say what is there.
+pub const Chart = struct {
+    ctx: *anyopaque,
+    ask: *const fn (ctx: *anyopaque, points: []const cc.tile57_way_point, boat: *const cc.tile57_vessel, cb: *const cc.tile57_way_cb) bool,
+};
+
+/// The finds of one look, the first ones of the way
+const Finds = struct {
+    const most = 256;
+    list: [most]ahead.Find = undefined,
+    of: [most]About = undefined,
+    n: usize = 0,
+    high: bool,
+
+    const About = struct { lon: f64, lat: f64, class: [8]u8 = @splat(0) };
+
+    fn add(ctx: ?*anyopaque, found: [*c]const cc.tile57_way_find) callconv(.c) void {
+        const self: *Finds = @ptrCast(@alignCast(ctx.?));
+        const f = found.*;
+        const kind: ahead.Kind = @fromBackingInt(f.kind);
+        if (self.n == most or (kind == .overhead and !self.high)) return;
+        const class: []const u8 = if (f.cls_len > 0) f.cls[0..f.cls_len] else "";
+        self.list[self.n] = .{ .kind = kind, .along = f.along_m, .until = f.until_m, .value = f.value, .near = f.near_m, .fixed = ahead.fixed(class) };
+        var about: About = .{ .lon = f.lon, .lat = f.lat };
+        const len = @min(class.len, about.class.len);
+        @memcpy(about.class[0..len], class[0..len]);
+        self.of[self.n] = about;
+        self.n += 1;
+    }
+};
+
+pub const Look = struct {
+    vessels: *phost.store.Store,
+    br: *Broker,
+    chart: Chart,
+    mu: lock.Lock = .{},
+    settings: Settings = .{},
+    watch: ahead.Watch = .{},
+    leg: usize = 0,
+    /// For how many looks the chart gave no answer
+    dumb: u8 = 0,
+    up: bool = false,
+    stopping: std.atomic.Value(bool) = .init(false),
+    thread: ?std.Thread = null,
+
+    pub fn start(self: *Look) void {
+        self.thread = std.Thread.spawn(.{}, run, .{self}) catch |e| {
+            std.debug.print("look ahead: no thread: {s}\n", .{@errorName(e)});
+            return;
+        };
+    }
+
+    pub fn stop(self: *Look) void {
+        self.stopping.store(true, .release);
+        if (self.thread) |th| th.join();
+        self.thread = null;
+    }
+
+    pub fn set(self: *Look, s: Settings) void {
+        self.mu.lock();
+        defer self.mu.unlock();
+        self.settings = s;
+    }
+
+    fn run(self: *Look) void {
+        while (true) {
+            var ms: i64 = 0;
+            while (ms < ahead.look_ms) : (ms += 100) {
+                if (self.stopping.load(.acquire)) return;
+                lock.sleepMs(100);
+            }
+            self.look(phost.broker.wallMs());
+        }
+    }
+
+    /// One look, at the time `now`.
+    pub fn look(self: *Look, now: i64) void {
+        self.mu.lock();
+        const s = self.settings;
+        self.mu.unlock();
+        const boat = self.boatNow(now) orelse return self.none();
+        if (!s.on or !(s.contour >= 0)) return self.none();
+        const rules: ahead.Settings = .{};
+        // No route yet: the look goes along the course.
+        var room: [64]ahead.Point = undefined;
+        const way = ahead.findWay(boat, &.{}, &self.leg, &room, rules) orelse return self.none();
+
+        var points: [room.len]cc.tile57_way_point = undefined;
+        for (way.points, points[0..way.points.len]) |p, *to| to.* = .{ .lon = p.lon, .lat = p.lat, .port_m = way.side, .starboard_m = way.side };
+        var finds: Finds = .{ .high = s.height != null };
+        const vessel: cc.tile57_vessel = .{ .safety_contour_m = s.contour, .height_m = s.height orelse 0 };
+        const cb: cc.tile57_way_cb = .{ .ctx = &finds, .find = Finds.add };
+        if (!self.chart.ask(self.chart.ctx, points[0..way.points.len], &vessel, &cb)) {
+            // The charts open again, or one does not read. The last answer stays for a while.
+            self.dumb +|= 1;
+            if (self.dumb >= 15) self.none();
+            return;
+        }
+        self.dumb = 0;
+        const anew = self.watch.look(boat, way, finds.list[0..finds.n], rules);
+        const w = self.watch.state.warning orelse return self.end();
+        var words: [160]u8 = undefined;
+        const at = finds.of[w.find];
+        self.up = true;
+        self.br.hostAlarm(.{
+            .severity = .alarm,
+            .key = key,
+            .title = title(w.kind, std.mem.sliceTo(&at.class, 0)),
+            .body = body(&words, w, s.feet),
+            .place = .{ .lon = at.lon, .lat = at.lat },
+        }, anew);
+    }
+
+    fn none(self: *Look) void {
+        self.watch.stop();
+        self.end();
+    }
+
+    fn end(self: *Look) void {
+        if (!self.up) return;
+        self.up = false;
+        self.br.endHostAlarm(key, over);
+    }
+
+    /// Null when the boat has no good position, course, or speed.
+    fn boatNow(self: *Look, now: i64) ?ahead.Boat {
+        const at = self.vessels.readElected("navigation.position", now) orelse return null;
+        if (at.stale or at.value != .position) return null;
+        return .{
+            .lon = at.value.position.lon,
+            .lat = at.value.position.lat,
+            .course = self.number("navigation.courseOverGroundTrue", now) orelse return null,
+            .speed = self.number("navigation.speedOverGround", now) orelse return null,
+        };
+    }
+
+    fn number(self: *Look, path: []const u8, now: i64) ?f64 {
+        const r = self.vessels.readElected(path, now) orelse return null;
+        return if (r.stale or r.value != .number) null else r.value.number;
+    }
+};
+
+fn title(kind: ahead.Kind, class: []const u8) []const u8 {
+    const names = [_]struct { []const u8, []const u8 }{
+        .{ "UWTROC", "Rock ahead" },
+        .{ "WRECKS", "Wreck ahead" },
+        .{ "OBSTRN", "Obstruction ahead" },
+        .{ "BRIDGE", "Low bridge ahead" },
+        .{ "CBLOHD", "Low cable ahead" },
+        .{ "LITVES", "Light vessel ahead" },
+    };
+    for (names) |n| if (std.mem.eql(u8, n[0], class)) return n[1];
+    return switch (kind) {
+        .shoal => "Shallow water ahead",
+        .land => "Land ahead",
+        .overhead => "Something low over the water ahead",
+        .aid => "Beacon ahead",
+        else => "Danger ahead",
+    };
+}
+
+/// Such as "About 40 seconds, 120 m. The chart has 1.2 m of water there."
+fn body(buf: []u8, w: ahead.Warning, feet: bool) []const u8 {
+    var out: std.Io.Writer = .fixed(buf);
+    write(&out, w, feet) catch {};
+    return out.buffered();
+}
+
+fn write(out: *std.Io.Writer, w: ahead.Warning, feet: bool) !void {
+    // Steps, so that the words do not change with each look.
+    if (w.seconds < 95) {
+        try out.print("About {d} seconds, ", .{@max(10, @round(w.seconds / 10) * 10)});
+    } else try out.print("About {d} minutes, ", .{@round(w.seconds / 60)});
+    const m = if (feet) w.along / 0.3048 else w.along;
+    const step: f64 = if (m < 95) 10 else 50;
+    try out.print("{d} {s}.", .{ @max(step, @round(m / step) * step), if (feet) "ft" else "m" });
+    const known = std.math.isFinite(w.value);
+    const value = if (feet) w.value / 0.3048 else w.value;
+    const unit = if (feet) "ft" else "m";
+    switch (w.kind) {
+        .danger, .shoal => if (!known) {
+            try out.writeAll(" The chart does not say how deep it is.");
+        } else if (value < 0) {
+            try out.writeAll(" It dries at low water.");
+        } else try out.print(" The chart has {d:.1} {s} of water there.", .{ value, unit }),
+        .overhead => if (known) {
+            try out.print(" It is {d:.1} {s} over the water.", .{ value, unit });
+        } else try out.writeAll(" The chart does not say how high it is."),
+        else => {},
+    }
+}
+
+// ---- tests ------------------------------------------------------------------
+
+const t = std.testing;
+
+test "the words of a danger ahead" {
+    var buf: [160]u8 = undefined;
+    try t.expectEqualStrings("About 40 seconds, 100 m. The chart has 1.2 m of water there.", body(&buf, .{ .kind = .danger, .along = 118, .seconds = 39, .value = 1.2 }, false));
+    try t.expectEqualStrings("About 2 minutes, 1200 ft. It dries at low water.", body(&buf, .{ .kind = .shoal, .along = 360, .seconds = 119, .value = -0.5 }, true));
+    try t.expectEqualStrings("About 10 seconds, 10 m.", body(&buf, .{ .kind = .land, .along = 3, .seconds = 1, .value = std.math.nan(f64) }, false));
+    try t.expectEqualStrings("Rock ahead", title(.danger, "UWTROC"));
+    try t.expectEqualStrings("Danger ahead", title(.object, "PILPNT"));
+}
+
+/// A chart with one rock, some meters to the east of 0, 0
+const Rock = struct {
+    east: f64 = 1000,
+    works: bool = true,
+    asked: usize = 0,
+    contour: f64 = 0,
+
+    fn ask(ctx: *anyopaque, points: []const cc.tile57_way_point, boat: *const cc.tile57_vessel, cb: *const cc.tile57_way_cb) bool {
+        const self: *Rock = @ptrCast(@alignCast(ctx));
+        self.asked += 1;
+        self.contour = boat.safety_contour_m;
+        if (!self.works) return false;
+        const from = points[0].lon * 111_320;
+        const to = points[points.len - 1].lon * 111_320;
+        if (self.east < @min(from, to) or self.east > @max(from, to)) return true;
+        for ([_]cc.tile57_way_find{
+            .{ .kind = 6, .along_m = 1, .until_m = 1, .cls = "BOYLAT", .cls_len = 6 },
+            .{ .kind = 5, .along_m = 2, .until_m = 2, .value = 9, .cls = "BRIDGE", .cls_len = 6 },
+            .{ .kind = 3, .along_m = @abs(self.east - from), .until_m = @abs(self.east - from), .value = 0.8, .lon = self.east / 111_320, .lat = 0, .cls = "UWTROC", .cls_len = 6 },
+        }) |f| cb.find.?(cb.ctx, &f);
+        return true;
+    }
+};
+
+test "a rock ahead raises one alarm, and a boat that turns away ends it" {
+    var vessels = try phost.store.Store.init(t.allocator);
+    defer vessels.deinit();
+    var ais = phost.aisstore.AisStore.init(t.allocator);
+    defer ais.deinit();
+    var br = Broker.init(t.allocator, &vessels, &ais, .{});
+    defer br.deinit();
+    var rock: Rock = .{};
+    var l: Look = .{ .vessels = &vessels, .br = &br, .chart = .{ .ctx = &rock, .ask = Rock.ask } };
+    l.set(.{ .contour = 2 });
+
+    const Sail = struct {
+        l: *Look,
+        now: i64 = 1_800_000_000_000,
+        east: f64 = 0,
+
+        fn go(x: *@This(), course: f64, looks: usize) !void {
+            for (0..looks) |_| {
+                x.now += ahead.look_ms;
+                x.east += if (course == 90) 10 else -10;
+                var buf: [96]u8 = undefined;
+                try x.l.vessels.set("navigation.position", try std.fmt.bufPrint(&buf, "{{\"lat\":0,\"lon\":{d}}}", .{x.east / 111_320}), x.now, 2);
+                try x.l.vessels.set("navigation.courseOverGroundTrue", if (course == 90) "90" else "270", x.now, 2);
+                try x.l.vessels.set("navigation.speedOverGround", "5", x.now, 2);
+                x.l.look(x.now);
+            }
+        }
+    };
+    var sail: Sail = .{ .l = &l };
+    // 1000 m at 5 m/s: the warning comes 60 s before, that is at 700 m.
+    try sail.go(90, 69);
+    try t.expectEqual(0, br.alerts.items.len);
+    try t.expectEqual(2, rock.contour);
+    try sail.go(90, 5);
+    try t.expectEqual(1, br.alerts.items.len);
+    const a = &br.alerts.items[0];
+    try t.expectEqualStrings("Rock ahead", a.title);
+    try t.expectEqualStrings("About 50 seconds, 250 m. The chart has 0.8 m of water there.", a.body);
+    const at = br.alertPlace(a.id, 0).?;
+    try t.expectApproxEqAbs(1000, at.lon * 111_320, 0.1);
+
+    // Answered, it stays quiet for this rock.
+    try t.expect(br.ackAlert(a.id));
+    try sail.go(90, 5);
+    try t.expect(br.alerts.items[0].acknowledged);
+    // The charts open again, and the last answer stays.
+    rock.works = false;
+    try sail.go(90, 5);
+    try t.expectEqual(1, br.alerts.items.len);
+    rock.works = true;
+    try sail.go(270, 10);
+    try t.expectEqual(0, br.alerts.items.len);
+
+    // Nobody answers the next one, so its words say that it is over.
+    try sail.go(90, 20);
+    try t.expectEqual(1, br.alerts.items.len);
+    try sail.go(270, 10);
+    try t.expectEqualStrings(over, br.alerts.items[0].body);
+
+    // A person can switch it off, and then nobody asks the chart.
+    l.set(.{ .contour = 2, .on = false });
+    const asked = rock.asked;
+    try sail.go(90, 20);
+    try t.expectEqual(asked, rock.asked);
+    try t.expect(br.alerts.items[0].ended_ms != null);
+}

@@ -339,6 +339,11 @@ export fn lookout_set_boat(h: ?*lookout, draft_m: f64, clearance_m: f64, known: 
     defer l.apiUnlock();
     l.setBoat(draft_m, clearance_m, known != 0);
 }
+export fn lookout_set_ahead(h: ?*lookout, on: c_int, height_m: f64) void {
+    const l = locked(h);
+    defer l.apiUnlock();
+    l.setAhead(on != 0, height_m);
+}
 /// True when the bundled label face can draw a codepoint. See lookout.h.
 export fn lookout_label_font_covers(codepoint: u32) c_int {
     var covers: bool = false;
