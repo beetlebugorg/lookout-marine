@@ -230,7 +230,14 @@ proc ready::Read {} {
 # Such charts draw until they are made again, and as long as one of them is on, the line at the top says so.
 proc ready::Old {} {
     set n [llength $::chart::old]
-    foreach s [::lookout::library list] { if {[dict get $s on]} { incr n [dict get $s outdated] } }
+    # New editions from NOAA are here some seconds before their charts are ready,
+    # and a person has nothing to do then.
+    set noaa [::lookout::noaa state]
+    set busy [expr {$noaa ne "" && [noaa::Busy $noaa]}]
+    foreach s [::lookout::library list] {
+        if {![dict get $s on] || ![dict get $s outdated] || ($busy && [dict get $s noaa])} continue
+        incr n [dict get $s outdated]
+    }
     hud::status old [expr {$n ? "Old charts can miss a danger" : ""}] {page::open Charts}
 }
 
