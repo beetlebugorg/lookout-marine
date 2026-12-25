@@ -27,9 +27,10 @@ The walkthrough is in Zig, the language of the plugin SDK.
   and this is what you will pin to.
 - **The plugin runtime.** Build it once, with `scripts/build-wamr.sh`. On Linux,
   name the platform: `scripts/build-wamr.sh linux-x64`. It needs CMake.
-- **A baked chart**, a `.pmtiles` file. If you do not have one,
-  [Getting your charts](../../user-guide/getting-started.md#getting-your-charts) takes
-  about ten minutes.
+- **A Vulkan driver, on Linux.** A computer with no graphics card can draw with
+  the one in software: `apt install mesa-vulkan-drivers`.
+
+You need no chart. The build brings one of Annapolis.
 
 ## Making the plugin and seeing it on a chart
 
@@ -40,13 +41,11 @@ id and a name:
 zig build new-plugin -- org.example.downwind "Downwind line"
 ```
 
-The second builds the plugin and runs it over your chart, with a simulated boat
-in the harbour of Annapolis. The boat has a position, wind, and traffic:
+The second builds the plugin and runs it over a chart, with a simulated boat in
+the harbour of Annapolis. The boat has a position, wind, and traffic:
 
 ```sh
-zig build try-plugin -Dplugins=true -- \
-    --chart ~/Charts/ENC_ROOT/US5MD1MC/US5MD1MC.pmtiles \
-    --view -76.4767,38.9763,15
+zig build try-plugin -Dplugins=true
 ```
 
 The first build takes some minutes, most of them for the chart engine. After a
@@ -237,8 +236,8 @@ zig run tools/nmea_gen.zig -- test/annapolis.nmea      # write the replay log, o
     --view -76.4767,38.9763,15 --png downwind.png --print status
 ```
 
-Point `--chart` at your own `.pmtiles` file, and `--view` at water you have a
-chart for. The plugins load in sorted filename order, the `nmea0183` plugin
+Point `--chart` at a chart of yours, an ENC `.000` file or a baked `.pmtiles`
+file, and `--view` at the water of that chart. The plugins load in sorted filename order, the `nmea0183` plugin
 dials the loopback server, and the log plays at twenty times real time.
 
 The plugin directory must hold a publishing plugin as well as yours.
@@ -273,8 +272,9 @@ Read four things there.
   and your own words appear there instead.
 - **The object inventory** near the end says what is actually on the chart,
   under the id the host gave it: `<your plugin id>/<your object id>`.
-- **`0 denied call(s)`** means your manifest asked for everything your plugin
-  used. Any other number is a capability you forgot.
+- **The status** says when a permission is missing, for example "not drawing:
+  permission to draw on the chart is off". Look there first when nothing is on
+  the chart. `denied call(s)` stays 0 then, because the SDK asks before it calls.
 
 `downwind.png` is the chart with your overlay drawn on it. Open it. It is the
 only way to find out that your line is in the wrong place, or the wrong colour,
@@ -297,8 +297,8 @@ drop the package on the chart. Lookout shows what the plugin may do, in one
 sentence for each capability, and installs it when you agree. The plugin draws at
 once, with no restart.
 
-To install a newer copy, install the new package. Lookout says which permissions
-the new copy adds and which it drops.
+To install a newer copy, install the new package. Lookout shows which permissions
+the new copy adds.
 
 ## Running the plugin from the build directory
 
