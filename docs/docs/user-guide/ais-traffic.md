@@ -103,8 +103,9 @@ the other, and not from hull to hull. A large ship is some hundred meters long.
 Both limits must be true at once. A ship that passes 50 meters away in an hour is no
 alarm yet. A ship that is past its nearest point is none either.
 
-A ship that moves and sends no course has no nearest point. Lookout sounds the alarm for
-it when the ship itself is closer than your limit.
+When a ship moves and sends no course over the ground, Lookout takes its way from its
+heading. When both are missing there is no nearest point, and Lookout sounds the alarm
+when the ship itself is closer than your limit.
 
 ## Answering a collision alarm
 
