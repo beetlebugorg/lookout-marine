@@ -27,6 +27,7 @@ const std = @import("std");
 const host = @import("host");
 
 const broker = host.broker;
+const net = host.net;
 const vstore = host.store;
 const aisstore = host.aisstore;
 
@@ -50,7 +51,7 @@ const deadline_ms: i64 = 8_000;
 /// and over, with a value that goes up every time, so a test can tell a feed
 /// that is still arriving from one that stopped.
 const Feed = struct {
-    fd: std.c.fd_t = -1,
+    fd: net.Socket = net.invalid,
     port: u16 = 0,
     /// "$SDDBT,,f,{d}.0,M,,F" and the like, formatted with the tick. Ignored
     /// when `lines` is set.
@@ -65,18 +66,7 @@ const Feed = struct {
     accepted: std.atomic.Value(u32) = .init(0),
 
     fn open(self: *Feed) !void {
-        const fd = std.c.socket(std.c.AF.INET, std.c.SOCK.STREAM, 0);
-        if (fd < 0) return error.SocketFailed;
-        errdefer _ = std.c.close(fd);
-        var yes: c_int = 1;
-        _ = std.c.setsockopt(fd, std.c.SOL.SOCKET, std.c.SO.REUSEADDR, &yes, @sizeOf(c_int));
-        var addr = std.c.sockaddr.in{ .port = 0, .addr = std.mem.nativeToBig(u32, 0x7f00_0001) };
-        if (std.c.bind(fd, @ptrCast(&addr), @sizeOf(@TypeOf(addr))) != 0) return error.BindFailed;
-        if (std.c.listen(fd, 4) != 0) return error.ListenFailed;
-        var len: std.c.socklen_t = @sizeOf(@TypeOf(addr));
-        if (std.c.getsockname(fd, @ptrCast(&addr), &len) != 0) return error.SockNameFailed;
-        self.fd = fd;
-        self.port = std.mem.bigToNative(u16, addr.port);
+        self.fd = try net.listen4(&self.port);
         self.thread = try std.Thread.spawn(.{}, run, .{self});
     }
 
@@ -84,21 +74,16 @@ const Feed = struct {
         self.stop.store(true, .release);
         if (self.thread) |th| th.join();
         self.thread = null;
-        if (self.fd >= 0) _ = std.c.close(self.fd);
-        self.fd = -1;
+        if (net.valid(self.fd)) net.close(self.fd);
+        self.fd = net.invalid;
     }
 
     fn run(self: *Feed) void {
         var tick: u32 = 0;
         while (!self.stop.load(.acquire)) {
             const peer = self.acceptOne() orelse continue;
-            defer _ = std.c.close(peer);
-            // macOS raises SIGPIPE on a write to a socket the plugin closed;
-            // the error return is enough.
-            if (@hasDecl(std.c.SO, "NOSIGPIPE")) {
-                var yes: c_int = 1;
-                _ = std.c.setsockopt(peer, std.c.SOL.SOCKET, std.c.SO.NOSIGPIPE, &yes, @sizeOf(c_int));
-            }
+            defer net.close(peer);
+            net.noSigPipe(peer);
             _ = self.accepted.fetchAdd(1, .monotonic);
             while (!self.stop.load(.acquire)) {
                 if (self.lines) |set| {
@@ -115,7 +100,7 @@ const Feed = struct {
         }
     }
 
-    fn writeLines(self: *Feed, peer: std.c.fd_t, set: []const []const u8) bool {
+    fn writeLines(self: *Feed, peer: net.Socket, set: []const []const u8) bool {
         var buf: [128]u8 = undefined;
         for (set) |line| {
             if (self.stop.load(.acquire)) return false;
@@ -125,12 +110,10 @@ const Feed = struct {
         return true;
     }
 
-    fn acceptOne(self: *Feed) ?std.c.fd_t {
-        var fds = [_]std.c.pollfd{.{ .fd = self.fd, .events = std.c.POLL.IN, .revents = 0 }};
-        const n = std.posix.poll(&fds, 50) catch return null;
-        if (n <= 0) return null;
-        const peer = std.c.accept(self.fd, null, null);
-        return if (peer < 0) null else peer;
+    fn acceptOne(self: *Feed) ?net.Socket {
+        var fds = [_]net.pollfd{.{ .fd = self.fd, .events = net.POLL.IN, .revents = 0 }};
+        if (net.poll(&fds, 50) == 0) return null;
+        return net.accept(self.fd) catch null;
     }
 };
 
@@ -154,10 +137,10 @@ fn sentence(buf: []u8, comptime_fmt: []const u8, tick: u32) ![]const u8 {
     return std.fmt.bufPrint(buf, "${s}*{X:0>2}\r\n", .{ filled[0..n], sum });
 }
 
-fn writeAll(fd: std.c.fd_t, data: []const u8) bool {
+fn writeAll(fd: net.Socket, data: []const u8) bool {
     var off: usize = 0;
     while (off < data.len) {
-        const n = std.c.write(fd, data.ptr + off, data.len - off);
+        const n = net.send(fd, data[off..]);
         if (n <= 0) return false;
         off += @intCast(n);
     }

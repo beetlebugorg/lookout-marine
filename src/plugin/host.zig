@@ -70,6 +70,8 @@ pub const wasm = @import("wasm.zig");
 pub const store = @import("store.zig");
 pub const aisstore = @import("aisstore.zig");
 pub const broker = @import("broker.zig");
+/// The sockets of both systems, for a test that plays the other end.
+pub const net = @import("net.zig");
 const stack = @import("stack.zig");
 pub const webio = @import("webio.zig");
 

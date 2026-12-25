@@ -78,6 +78,7 @@ pub const wakePair = impl.wakePair;
 pub const drainWake = impl.drainWake;
 pub const listen4 = impl.listen4;
 pub const accept = impl.accept;
+pub const noSigPipe = impl.noSigPipe;
 pub const udpBind = impl.udpBind;
 pub const udpSendTo = impl.udpSendTo;
 pub const udpRecv = impl.udpRecv;
