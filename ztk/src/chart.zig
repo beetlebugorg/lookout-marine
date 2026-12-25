@@ -152,8 +152,16 @@ pub const Chart = struct {
     /// The reason of `error.Fail`.
     message: []const u8 = "",
 
+    /// The files of the chart `h`, as they were when it opened
+    files: std.StringHashMapUnmanaged(?Stamp) = .empty,
+    /// Charts came to `h`, and the core still looks which languages they have.
+    asks_languages: bool = false,
+
     /// The pictures of charts that the chart `h` has
     pictures: Pictures = .{},
+
+    /// A file that was made again has another one.
+    const Stamp = struct { size: u64, mtime: i96 };
 
     const Asides = struct {
         thread: ?std.Thread = null,
@@ -195,6 +203,8 @@ pub const Chart = struct {
         ch.noaa.state.deinit();
         ch.online.state.deinit();
         ch.pictures.deinit(ch.gpa);
+        ch.forgetFiles();
+        ch.files.deinit(ch.gpa);
     }
 
     // ---- For the main thread ------------------------------------------------
@@ -343,13 +353,21 @@ pub const Chart = struct {
         return error.Fail;
     }
 
-    /// Opens `paths` in place of the chart that is there. When that does not
-    /// work, the old chart stays.
+    /// Opens `paths`. When only new files come to the open ones, they come to the
+    /// chart that is there: another chart starts the plugins again, and then each
+    /// ship and each alarm is gone until the ship reports once more. When a chart
+    /// does not open, the old one stays.
     pub fn open(ch: *Chart, paths: []const [:0]const u8) void {
         ch.now.status = .opening;
         ch.now.reason_len = 0;
         ch.publish();
         const a = ch.gpa;
+        if (ch.addFiles(paths) catch return ch.refuse("out of memory")) {
+            ch.asks_languages = true;
+            ch.now.status = .open;
+            ch.now.opens += 1;
+            return;
+        }
         const names = a.alloc([*:0]const u8, paths.len) catch return ch.refuse("out of memory");
         defer a.free(names);
         for (paths, names) |p, *n| n.* = p.ptr;
@@ -364,6 +382,12 @@ pub const Chart = struct {
         // never has to end and start again (lookout-marine#98).
         if (ch.h) |old| ch.shut(old);
         ch.h = new;
+        ch.forgetFiles();
+        // With no memory for the names the next chart opens as a new one.
+        for (paths) |p| ch.noteFile(p) catch {
+            ch.forgetFiles();
+            break;
+        };
         ch.alerts_seq = null;
         ch.api.set_wake(new, wake, ch);
         // Before the plugins load, so each starts with the settings of the person
@@ -394,6 +418,56 @@ pub const Chart = struct {
         ch.now.status = .open;
         ch.now.opens += 1;
         ch.now.ready = true;
+    }
+
+    /// Gives the files of `paths` that are not open yet to the open chart. False when
+    /// one of the open files must go or was made again, and when nothing is new.
+    fn addFiles(ch: *Chart, paths: []const [:0]const u8) Allocator.Error!bool {
+        const h = ch.h orelse return false;
+        const a = ch.gpa;
+        var new: std.StringArrayHashMapUnmanaged(void) = .empty;
+        defer new.deinit(a);
+        var stay: std.StringHashMapUnmanaged(void) = .empty;
+        defer stay.deinit(a);
+        for (paths) |p| {
+            const was = ch.files.get(p) orelse {
+                try new.put(a, p, {});
+                continue;
+            };
+            if (!std.meta.eql(was, ch.stamp(p))) return false;
+            try stay.put(a, p, {});
+        }
+        if (new.count() == 0 or stay.count() < ch.files.count()) return false;
+        const names = try a.alloc([*:0]const u8, new.count());
+        defer a.free(names);
+        for (new.keys(), names) |p, *n| n.* = p.ptr[0..p.len :0];
+        const before = ch.api.charts_count(h);
+        _ = ch.api.charts_add(h, names.ptr, names.len);
+        // None of them is a chart. A new chart says what is wrong.
+        if (before == 0 and ch.api.charts_count(h) == 0) return false;
+        for (new.keys()) |p| ch.noteFile(p[0..p.len :0]) catch {
+            ch.forgetFiles();
+            break;
+        };
+        return true;
+    }
+
+    fn stamp(ch: *Chart, path: []const u8) ?Stamp {
+        const st = std.Io.Dir.cwd().statFile(ch.io, path, .{}) catch return null;
+        return .{ .size = st.size, .mtime = st.mtime.nanoseconds };
+    }
+
+    fn noteFile(ch: *Chart, path: [:0]const u8) Allocator.Error!void {
+        if (ch.files.contains(path)) return;
+        const name = try ch.gpa.dupe(u8, path);
+        errdefer ch.gpa.free(name);
+        try ch.files.put(ch.gpa, name, ch.stamp(path));
+    }
+
+    fn forgetFiles(ch: *Chart) void {
+        var it = ch.files.keyIterator();
+        while (it.next()) |name| ch.gpa.free(name.*);
+        ch.files.clearRetainingCapacity();
     }
 
     /// Gives each plugin the settings that the person chose before. A plugin
@@ -427,8 +501,9 @@ pub const Chart = struct {
         ch.api.set_fallback_font(h, b.ptr, b.len);
     }
 
-    /// The languages do not change while a chart is open.
+    /// The languages change only when charts come.
     fn readLanguages(ch: *Chart, h: *c.Handle) void {
+        ch.asks_languages = false;
         ch.now.language_count = 0;
         var n: usize = 0;
         const codes = ch.api.chart_languages(h, &n) orelse return;
@@ -455,6 +530,7 @@ pub const Chart = struct {
     pub fn close(ch: *Chart) void {
         if (ch.h) |h| ch.shut(h);
         ch.h = null;
+        ch.forgetFiles();
         ch.alerts_seq = null;
         const pins = ch.now.pin_count;
         ch.now = .{ .opens = ch.now.opens, .pin_count = pins, .pins = ch.now.pins };
@@ -677,6 +753,7 @@ pub const Chart = struct {
         var f: c.Frame = undefined;
         ch.api.frame_next(h, &f);
         ch.now.building = f.building != 0;
+        if (ch.asks_languages and !ch.now.building) ch.readLanguages(h);
         const next: Until = switch (f.verdict) {
             .render => switch (ch.surface.draw(ch.surface.ctx, h, ch.size)) {
                 .drawn => .none,
