@@ -86,12 +86,14 @@ connections, and your settings stay.
 sudo apt remove lookout-marine
 ```
 
-This takes the program away and leaves what is yours. To remove that too, delete these three
+This takes the program away and leaves what is yours. First keep a copy of what you need:
+[Files and backups](files-and-backups.md) says how. To remove the rest too, delete these four
 folders in your home folder:
 
 | Folder | What is in it |
 |---|---|
 | `.local/share/lookout-marine` | Charts, markers, and plugins |
+| `.local/share/lookout` | What the plugins remember |
 | `.config/lookout-marine` | Settings |
 | `.cache/lookout` | What Lookout can make again |
 

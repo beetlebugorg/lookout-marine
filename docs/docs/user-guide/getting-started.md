@@ -18,7 +18,7 @@ Download the file for your system from the [releases](https://github.com/beetleb
 |---|---|
 | Mac | A Mac with Apple silicon |
 | Linux | A 64-bit PC with a Vulkan driver |
-| Raspberry Pi | A Raspberry Pi 4 or later, with the 64-bit Raspberry Pi OS 12 or later |
+| Raspberry Pi | A Raspberry Pi 5 with a 64-bit Raspberry Pi OS. We did not try a Raspberry Pi 4 |
 | Windows | Windows 10 or later, x64 |
 
 There is no build for phones and tablets yet.
@@ -132,3 +132,5 @@ At the next start, the chart opens where you left it.
 
 Next: [the chart window](chart-window.md), and
 [moving the chart](moving-the-chart.md).
+
+<!-- not here: Windows protected your PC; Run anyway -->

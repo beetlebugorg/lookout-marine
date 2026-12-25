@@ -141,6 +141,11 @@ Look at three more things:
 - **The shore.** Choose two marks on land that stand in one line. When they move apart
   and stay apart, your boat has moved. This works with no screen at all.
 
+When you leave the screen on in the whole window, it rests after three minutes. Buttons and
+lists go away, and the chart, the scale, and the numbers of your boat stay. A touch brings
+all back, and so does an alarm. Refer to
+[Letting the screen rest](../user-guide/chart-window.md#letting-the-screen-rest).
+
 Turning with the wind is not dragging. The arc then grows into a circle, and the marker
 stays in its middle.
 
