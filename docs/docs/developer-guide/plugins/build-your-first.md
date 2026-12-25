@@ -35,8 +35,9 @@ The walkthrough is in Zig, the language of the plugin SDK.
   [Getting your charts](../../user-guide/getting-started.md#getting-your-charts) takes
   about ten minutes.
 
-## Laying out the plugin directory
+<!-- not here: plugins/downwind/; test/annapolis.nmea -->
 
+## Laying out the plugin directory
 A plugin is a directory with two files in it.
 
 ```

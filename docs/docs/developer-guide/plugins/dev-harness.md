@@ -17,6 +17,8 @@ Nothing about the plugin layer is simulated: it uses the same broker, stores,
 overlay engine and watchdog as Lookout. What is missing is Lookout's window and a
 real boat.
 
+<!-- not here: test/annapolis.nmea -->
+
 ```sh
 zig build plugin-dev -Dplugins=true     # zig-out/bin/lookout-plugin-dev
 

@@ -55,6 +55,7 @@ the parse state each connection keeps between reads.
 
 ## The declaration
 
+<!-- around: pub fn onData(_: *Connections.Connection, _: []const u8) void {} HERE -->
 ```zig
 pub const Connections = lk.connections(.{
     .key = "gateways",
@@ -115,6 +116,7 @@ typing anything. Name the service types your list accepts, and a shell browses
 for them while the settings window is open, offering each answer above the Add
 button with the address it answered on.
 
+<!-- around: pub fn onData(_: *Connections.Connection, _: []const u8) void {} HERE -->
 ```zig
 pub const Connections = lk.connections(.{
     .key = "servers",
@@ -159,6 +161,7 @@ the address the service answered on.
 `.{ .refused = "why" }`. A refused connection stops retrying and shows that
 sentence as its status.
 
+<!-- around: pub const Connections = lk.connections(.{ .key = "k", .group = "g", .Extra = struct { websocket: lk.Flag = .{ .label = "WebSocket", .default = false } } }); pub fn onData(_: *Connections.Connection, _: []const u8) void {} fn buildUrl(_: *Connections.Connection) []const u8 { return "ws://a"; } HERE -->
 ```zig
 pub fn endpoint(conn: *Connections.Connection) lk.Endpoint {
     if (!conn.cols.websocket) return .{ .tcp = .{ .host = conn.host.text(), .port = conn.port } };

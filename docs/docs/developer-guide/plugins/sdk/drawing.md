@@ -126,6 +126,7 @@ rebuilds the scene from nothing.
 
 ## Posting the status line
 
+<!-- around: pub fn draw(c: *lk.Chart) void { const twd = inputs.twd.get(); HERE } -->
 ```zig
 c.status("TWD {d:.0} deg", .{twd});          // working, and what it is doing
 c.degraded("the chart is out of date", .{}); // short of something, and which

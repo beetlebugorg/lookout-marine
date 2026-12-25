@@ -73,6 +73,7 @@ lands, with every input already holding its new value. It is the clock for
 work that is not drawing. A plugin that only watches a condition declares the
 update hook and no `draw` at all.
 
+<!-- around: const limit: f64 = 3; var was_shallow = false; HERE -->
 ```zig
 pub fn onUpdate() void {
     const d = inputs.depth.fresh() orelse return;
@@ -157,6 +158,7 @@ and sorts by any column. Declare one and Lookout tells the host about it at
 startup, so the mariner finds it in the menu whether or not your plugin has
 anything to put in it yet.
 
+<!-- around: var mb: [16]u8 = undefined; fn mmsiText(m: u32) []const u8 { return std.fmt.bufPrint(&mb, "{d}", .{m}) catch "?"; } fn danger(t: *const lk.Target) bool { return t.mmsi > 5; } fn cpaOf(_: *const lk.Target) ?f64 { return 1; } HERE -->
 ```zig
 pub const Targets = lk.table(.{
     .key = "targets",

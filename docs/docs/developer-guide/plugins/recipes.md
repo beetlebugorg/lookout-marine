@@ -87,6 +87,7 @@ recomputed.
 
 **Keeping the manifest honest.** Put the struct in its own file and check it:
 
+<!-- around: const Settings = struct { pub const group = "Line"; pub const tab: lk.Tab = .display; on: lk.Flag = .{ .label = "On", .default = true } }; HERE -->
 ```zig
 test "the manifest ships the schema this file declares" {
     try lk.expectManifest(@embedFile("manifest.json"), .{Settings});
@@ -356,6 +357,7 @@ Declare the connection list once. Lookout owns the settings rows, one
 socket per row, the reconnect clock, the pause switch and each row's line in
 the settings window. You write the parser.
 
+<!-- around: const Fix = struct { lat: f64, lon: f64, sog_mps: f64 }; fn parse(_: []const u8) ?Fix { return .{ .lat = 1, .lon = 2, .sog_mps = 3 }; } HERE -->
 ```zig
 pub const Connections = lk.connections(.{
     .key = "gateways",
@@ -412,6 +414,7 @@ into "42 msg/s" on the row and sums it for the plugin's line.
 
 **Dialling somewhere other than the row's address.** Declare `endpoint`:
 
+<!-- around: pub const Connections = lk.connections(.{ .key = "k", .group = "g", .Extra = struct { websocket: lk.Flag = .{ .label = "WebSocket", .default = false } } }); pub fn onData(_: *Connections.Connection, _: []const u8) void {} fn buildUrl(_: *Connections.Connection) []const u8 { return "ws://a"; } HERE -->
 ```zig
 pub fn endpoint(conn: *Connections.Connection) lk.Endpoint {
     if (!conn.cols.websocket) return .{ .tcp = .{ .host = conn.host.text(), .port = conn.port } };
@@ -437,6 +440,7 @@ for you once it owns the row.
 
 **Capabilities:** `alerts.raise`.
 
+<!-- around: var alarmed = false; var crossing = true; pub fn onUpdate() void { HERE } -->
 ```zig
 if (crossing and !alarmed) {
     alarmed = true;
@@ -517,6 +521,7 @@ These are raw calls. Use
 `lk.raw.storageSize`, `lk.raw.storageGet`, `lk.raw.storagePut` and
 `lk.raw.storageDelete`, which are the shim over the two host imports.
 
+<!-- around: var sum: usize = 0; pub fn onUpdate() void { HERE sum += value.len; } -->
 ```zig
 const size = lk.raw.storageSize("last_port") orelse return;
 var buf: [64]u8 = undefined;
@@ -540,6 +545,7 @@ These are raw calls. Use
 `lk.raw.httpGet` or `lk.raw.httpFetch`, and take the answer in `onEvent`
 as `.http_response`.
 
+<!-- around: var sum: usize = 0; fn take(b: []const u8) void { sum += b.len; } HERE -->
 ```zig
 pub fn onEvent(e: lk.raw.Event) !void {
     switch (e) {
@@ -569,6 +575,7 @@ there is no call that opens a file.
 **Status: the dev harness only.** Its flag `--grant-file` hands your plugin a file.
 The Lookout app does not offer an opened file to a plugin yet.
 
+<!-- around: var sum: usize = 0; fn take(b: []const u8) void { sum += b.len; } HERE -->
 ```zig
 pub fn onEvent(e: lk.raw.Event) !void {
     switch (e) {

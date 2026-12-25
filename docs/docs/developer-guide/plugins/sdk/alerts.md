@@ -32,6 +32,7 @@ acknowledgement survives that update, so an alarm they silenced stays silent.
 Give the key the identity of the thing, not the words you are about to show.
 A vessel's MMSI is a key. The path of a depth sensor is a key.
 
+<!-- around: const target: lk.Target = .{ .mmsi = 1 }; pub fn onUpdate() void { HERE } -->
 ```zig
 var key: [24]u8 = undefined;
 _ = lk.alertKeyed(
