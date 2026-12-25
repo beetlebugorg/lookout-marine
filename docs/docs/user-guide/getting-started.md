@@ -20,7 +20,7 @@ Download the file for your system from the [releases](https://github.com/beetleb
 
 | System | What it runs on |
 |---|---|
-| Mac | A Mac with Apple silicon |
+| Mac | A Mac with Apple silicon and macOS 15 or later. We tried it on macOS 27 |
 | Linux | A 64-bit PC with a Vulkan driver |
 | Raspberry Pi | A Raspberry Pi 5 with a 64-bit Raspberry Pi OS. We did not try a Raspberry Pi 4 |
 | Windows | Windows 10 or later, x64 |
