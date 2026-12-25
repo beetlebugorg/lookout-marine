@@ -2,7 +2,7 @@
 
 **A chart app for your boat. It draws official ENC charts, and shows your boat and the traffic around you on them.**
 
-> **Not for navigation. Not an ECDIS.** Lookout is a prototype. It is not certified, not type approved, and it has never been through conformance testing. It implements as much of the IHO standards as makes sense for recreational boating.
+> **Not for navigation. Not an ECDIS.** Lookout is a prototype. It is not certified, not type approved, and it has never been through conformance testing. It follows the IHO standards in part.
 
 ![A boat off Annapolis in Lookout, by day](docs/docs/img/chart.webp)
 
@@ -14,22 +14,22 @@ Lookout runs on the Mac, on Linux, on a Raspberry Pi 5, and on Windows. The file
 
 For the waters of the United States, choose your area in the app. It gets the free charts of NOAA and prepares them.
 
-For other waters, add a folder or a `.zip` with S-57 charts. Lookout draws the most detailed chart at each place. It cannot read charts that are encrypted with S-63 yet.
+For other waters, add a folder or a `.zip` with S-57 charts. Lookout draws the best chart for the scale that you look at. It cannot read charts that are encrypted with S-63 yet.
 
-- **Pictures under the chart.** MBTiles and BSB/KAP show under the ENC, which leaves out its depth colors there. Cruisers publish MBTiles for coasts that the ENC covers poorly. Two large free collections are [The Chart Locker](https://chartlocker.brucebalan.com/) and [SV Ocelot](https://hackingfamily.com/Cruise_Info/Equipment/Chart_Downloads.htm).
+- **Pictures under the chart.** MBTiles and BSB/KAP show under the ENC, which leaves out its depth colors there. These pictures are not official charts, and Lookout cannot check them. Cruisers publish MBTiles for coasts that the ENC covers poorly. Two large free collections are [The Chart Locker](https://chartlocker.brucebalan.com/) and [SV Ocelot](https://hackingfamily.com/Cruise_Info/Equipment/Chart_Downloads.htm).
 - **Online charts.** Choose one from the list, such as Open Waters Seascape, or add the link of any MapLibre style.
 
 ## Your boat and the traffic around you
 
 Connect an NMEA 0183 gateway or a Signal K server over the network of your boat. The chart then shows your boat with its course, its track, and its laylines, and the bar shows position, speed, course, and depth.
 
-Ships with AIS show on the chart and in a list, with the closest pass first. An alarm warns of a ship that will pass close.
+Ships with AIS show on the chart and in a list, with the closest pass first. An alarm warns of a ship with AIS that will pass close. A boat that sends no AIS is not on the chart, so keep a lookout.
 
 ![A collision alarm for a ship that passes close](docs/docs/img/alarm.webp)
 
-## Every symbol comes from the IHO catalog
+## The symbols of the IHO
 
-Lookout runs the S-101 Portrayal Catalogue, the rules of the standard itself. Those rules decide every symbol, color, and label on the chart. An S-57 chart converts into the model of S-101 first.
+Lookout runs the S-101 Portrayal Catalogue. Its rules choose the symbols and colors of an ENC. A few things are our own, such as figures in feet and the marks of your boat and the ships. An S-57 chart converts into the model of S-101 first.
 
 You set the colors for day, dusk, and night, how much the chart shows, the safety line and the depth colors, and the text. Refer to [mariner settings](https://beetlebug.org/lookout-marine/user-guide/mariner-settings/).
 
@@ -39,7 +39,7 @@ Your boat, AIS, NMEA 0183, Signal K, and the laylines are plugins. You can write
 
 ```sh
 zig build new-plugin -- org.example.downwind "Downwind line"
-zig build try-plugin -Dplugins=true
+zig build try-plugin
 ```
 
 The first command writes a plugin with its manifest and a test. The second one draws a chart of Annapolis with the line of your plugin on it, and saves the picture as `try-plugin.png`.

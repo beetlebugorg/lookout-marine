@@ -134,12 +134,12 @@ slower than the speed you give. It starts at zero, which shows everything,
 moored ships included, and takes up to 5 knots.
 
 A limit of half a knot leaves out moored and anchored ships and keeps the ones
-under way. Aids to navigation are never hidden by it.
+under way. It never hides an aid to navigation, a ship that has not sent its speed, a life
+raft, a person in the water, or an emergency beacon.
 
-:::warning A hidden ship raises no alarm
-It is still there, and you can run into a ship at anchor. The list does not have it
-either. A ship that has not sent its speed is hidden too. Set the limit back to zero
-before you sail.
+:::warning A hidden ship is still there
+A hidden ship still sounds the collision alarm, and then it shows on the chart. Until then
+neither the chart nor the list has it. Set the limit back to zero before you sail.
 :::
 
 ## Recognizing a ship that has stopped reporting

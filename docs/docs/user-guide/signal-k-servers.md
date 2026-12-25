@@ -39,6 +39,8 @@ for it.
 Lookout takes the position, the heading, the course, the speed, the depth, the wind,
 and the AIS traffic. It does not read tanks, engines, or batteries.
 
+<!-- not here: The laylines -->
+
 Three of them have one form each that Lookout reads:
 
 - **The heading** is the true one, `navigation.headingTrue`. With a magnetic heading

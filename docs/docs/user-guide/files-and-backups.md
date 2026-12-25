@@ -47,6 +47,8 @@ too. Plugins that you installed yourself need a new installation.
 
 ### Finding the files on a Mac
 
+<!-- not here: Go to Folder -->
+
 Choose **Go**, then **Go to Folder** in the Finder, and type the folder.
 
 | What | Where | Keep |
