@@ -298,10 +298,16 @@ pub const Store = struct {
     /// its place in the priority order, so re-enabling a plugin restores its
     /// rank rather than demoting it to last.
     pub fn clearSource(self: *Store, source_id: SourceId, now_ms: i64) void {
+        self.clearSourceBut(source_id, null, now_ms);
+    }
+
+    /// The same, but what it wrote to the path `keep` stays and grows old.
+    pub fn clearSourceBut(self: *Store, source_id: SourceId, keep: ?[]const u8, now_ms: i64) void {
         self.mu.lock();
         defer self.mu.unlock();
 
         for (self.entries.items, 0..) |*e, i| {
+            if (keep) |k| if (std.mem.eql(u8, k, e.path)) continue;
             var removed = false;
             var k: usize = 0;
             while (k < e.slots.items.len) {
@@ -330,6 +336,25 @@ pub const Store = struct {
                 } else _ = e.subs.orderedRemove(k);
             }
         }
+    }
+
+    /// Drop what `source_id` wrote to one path, and each older value that is stale.
+    /// Without that, the next old one would stand there as the newest.
+    pub fn clearPath(self: *Store, path: []const u8, source_id: SourceId, now_ms: i64) void {
+        self.mu.lock();
+        defer self.mu.unlock();
+        const idx = self.index.get(path) orelse return;
+        const e = &self.entries.items[idx];
+        const at = for (e.slots.items) |s| {
+            if (s.source == source_id) break s.ts_ms;
+        } else return;
+        var k: usize = 0;
+        while (k < e.slots.items.len) {
+            const s = e.slots.items[k];
+            const old = s.ts_ms <= at and @abs(now_ms - s.ts_ms) > e.staleness_ms;
+            if (s.source == source_id or old) _ = e.slots.orderedRemove(k) else k += 1;
+        }
+        _ = self.reelectLocked(idx, now_ms);
     }
 
     /// Re-run every election against `now_ms` and dirty the paths whose elected

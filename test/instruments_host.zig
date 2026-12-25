@@ -199,17 +199,27 @@ const Boat = struct {
         try self.h.start();
 
         try self.wire.open();
+        try self.row(kind, mmsi, true);
+        try self.wire.accept();
+        if (kind == .signalk) try self.wire.write("{\"name\":\"made up\",\"version\":\"2.0.0\",\"roles\":[\"master\"],\"self\":\"vessels.urn:mrn:signalk:uuid:11111111-2222-4333-8444-555555555555\"}\r\n");
+    }
+
+    /// Write the one row of the connection.
+    fn row(self: *Boat, kind: Kind, mmsi: []const u8, on: bool) !void {
         var cfg: [240]u8 = undefined;
         try self.h.configSet(switch (kind) {
             .nmea => nmea_id,
             .signalk => sk_id,
         }, try std.fmt.bufPrint(
             &cfg,
-            "{{\"{s}\":[{{\"id\":\"c-boat\",\"name\":\"Boat\",\"host\":\"127.0.0.1\",\"port\":{d},\"mmsi\":\"{s}\",\"enabled\":true}}]}}",
-            .{ if (kind == .nmea) "connections" else "servers", self.wire.port, mmsi },
+            "{{\"{s}\":[{{\"id\":\"c-boat\",\"name\":\"Boat\",\"host\":\"127.0.0.1\",\"port\":{d},\"mmsi\":\"{s}\",\"enabled\":{}}}]}}",
+            .{ if (kind == .nmea) "connections" else "servers", self.wire.port, mmsi, on },
         ));
-        try self.wire.accept();
-        if (kind == .signalk) try self.wire.write("{\"name\":\"made up\",\"version\":\"2.0.0\",\"roles\":[\"master\"],\"self\":\"vessels.urn:mrn:signalk:uuid:11111111-2222-4333-8444-555555555555\"}\r\n");
+    }
+
+    /// As a person does it, with the switch of the row.
+    fn switchOff(self: *Boat, kind: Kind) !void {
+        try self.row(kind, "", false);
     }
 
     fn deinit(self: *Boat) void {
@@ -241,6 +251,34 @@ const Boat = struct {
         defer self.ov.mu.unlock();
         const o = self.ov.objs.get(own_id ++ "/ownship") orelse return null;
         return o.rot_deg;
+    }
+
+    /// Where the open hull of a lost position is, or null when there is none.
+    fn lastPlace(self: *Boat) ?[2]f64 {
+        self.ov.mu.lock();
+        defer self.ov.mu.unlock();
+        const o = self.ov.objs.get(own_id ++ "/last") orelse return null;
+        return if (o.sym == .ownship_old and !o.ship_anchor) o.at else null;
+    }
+
+    fn shows(self: *Boat, comptime object: []const u8) bool {
+        self.ov.mu.lock();
+        defer self.ov.mu.unlock();
+        return self.ov.objs.get(own_id ++ "/" ++ object) != null;
+    }
+
+    /// True when nothing of the boat is on the chart.
+    fn gone(self: *Boat) bool {
+        return !self.shows("ownship") and !self.shows("last") and !self.shows("track");
+    }
+
+    /// Wait until `is` says true, and say how long that took.
+    fn waitFor(self: *Boat, comptime is: fn (*Boat) bool) !i64 {
+        const from = broker.monoMs();
+        while (broker.monoMs() - from < deadline_ms) : (broker.sleepMs(20)) {
+            if (is(self)) return broker.monoMs() - from;
+        }
+        return error.TestUnexpectedResult;
     }
 
     /// True while the chart shows the line that says where the bow points.
@@ -336,6 +374,59 @@ test "two receivers behind one NMEA 0183 row do not make the boat jump" {
 
 test "two receivers behind one Signal K row do not make the boat jump" {
     try twoReceivers(.signalk);
+}
+
+/// The last place of the boat stays on the chart as an open hull, with no line that
+/// says where it points or goes. It goes with a new position, or with the connection
+/// that the person switches off.
+fn lostPosition(kind: Kind) !void {
+    var boat: Boat = undefined;
+    try boat.start(std.testing.allocator, kind);
+    defer boat.deinit();
+    const is = struct {
+        fn boatThere(b: *Boat) bool {
+            return b.shows("ownship") and !b.shows("last");
+        }
+        fn hollow(b: *Boat) bool {
+            return b.lastPlace() != null;
+        }
+        fn nothing(b: *Boat) bool {
+            return b.gone();
+        }
+    };
+
+    broker.sleepMs(2_500);
+    try must(boat.gone(), "with no position yet there is no boat and no last place");
+
+    try fix(&boat, kind, .first);
+    _ = try boat.waitFor(is.boatThere);
+    // Signal K can say that the receiver has no position. NMEA goes silent.
+    if (kind == .signalk) try boat.wire.delta("gps.GP", position_path, "null");
+    const took = try boat.waitFor(is.hollow);
+    if (kind == .nmea) try must(took > 3_000, "a short gap changes nothing");
+    try must(took < 7_000, "the open hull comes when the position is old");
+    try must(!boat.shows("ownship"), "and no solid boat beside it");
+    for ([_]bool{ boat.shows("hdg"), boat.shows("cog"), boat.shows("cog_end") }) |line|
+        try must(!line, "no line says where the boat points or goes");
+    try must(near(boat.lastPlace().?[1], west_lat), "it is at the last place");
+    try must(boat.says("no position"), "and the plugin says why");
+    broker.sleepMs(6_000);
+    try must(boat.lastPlace() != null, "it stays");
+
+    try fix(&boat, kind, .second);
+    _ = try boat.waitFor(is.boatThere);
+
+    try boat.switchOff(kind);
+    _ = try boat.waitFor(is.nothing);
+    try boat.healthy();
+}
+
+test "a lost NMEA 0183 position leaves an open hull at the last place" {
+    try lostPosition(.nmea);
+}
+
+test "a lost Signal K position leaves an open hull at the last place" {
+    try lostPosition(.signalk);
 }
 
 /// Send until the hull has `want`, or the time is over.
