@@ -68,8 +68,9 @@ pub const Set = extern struct {
     /// band 1. `charts` and the vector files in `unprepared`, less any cell
     /// with no band. Pictures are in no entry.
     band_count: [6]usize = @splat(0),
-    /// Of `charts`, those that an older engine made and that can miss a danger.
-    /// They draw. With its source here, a chart is in `to_prepare` too.
+    /// Of `charts`, those that can miss a danger: an older engine made them, or
+    /// a new edition or an update came since. They draw. With its source here, a
+    /// chart is in `to_prepare` too.
     outdated: usize = 0,
 };
 
@@ -1192,7 +1193,7 @@ pub const Sets = struct {
             for (p.cells) |c| {
                 if (c.kind == .source) continue;
                 charts += 1;
-                if (c.facts.outdated) outdated += 1;
+                if (c.facts.outdated or stale.contains(library.stemOf(c.name))) outdated += 1;
                 openable.append(self.gpa, self.openableOf(c, &known) catch continue) catch {};
                 if (c.band >= 1 and c.band <= 6) {
                     if (lo == 0 or c.band < lo) lo = c.band;
@@ -1788,6 +1789,7 @@ test "an update that comes beside a cell makes its chart stale, also with an old
     settle(s);
     try t.expectEqual(@as(usize, 1), s.all()[0].charts);
     try t.expectEqual(@as(usize, 1), s.all()[0].unprepared);
+    try t.expectEqual(@as(usize, 1), s.all()[0].outdated);
 
     // The chart made from it is right again, and the next update counts too.
     sleepMs(20);
@@ -1795,6 +1797,7 @@ test "an update that comes beside a cell makes its chart stale, also with an old
     try t.expect(s.rescan(src));
     settle(s);
     try t.expectEqual(@as(usize, 0), s.all()[0].unprepared);
+    try t.expectEqual(@as(usize, 0), s.all()[0].outdated);
     sleepMs(20);
     try f.tmp.dir.writeFile(f.io, .{ .sub_path = "Set A/US5MD1MC.003", .data = "x" });
     try t.expect(s.rescan(src));

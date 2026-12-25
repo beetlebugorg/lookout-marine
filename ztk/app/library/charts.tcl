@@ -140,7 +140,11 @@ proc charts::One {path} {
         page::buttons [list [list "Get [charts::Count [dict get $s unprepared] file] ready" [list ready::prepare $path] main]]
     }
     if {[dict get $s outdated]} {
-        page::say "An older Lookout made [charts::Count [dict get $s outdated] chart] of these, and it did not mark each danger. [expr {[dict get $s unprepared] ? "Get the files ready, and the marks are there." : "The files they came from are not here, so get these charts again."}]"
+        if {[dict get $s unprepared]} {
+            page::say "Newer files or a newer Lookout came after [charts::Count [dict get $s outdated] chart]. Get the files ready to see what is new."
+        } else {
+            page::say "An older Lookout made [charts::Count [dict get $s outdated] chart] of these, and it did not mark each danger. The files they came from are not here, so get these charts again."
+        }
     }
     Work
     page::buttons [list [list "Remove from the list" [list charts::Remove $path]]]
