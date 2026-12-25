@@ -195,8 +195,8 @@ inputs, its table and the update hook, and no `draw` at all. Rows written
 anywhere else are dropped, because no cycle is open to hold them.
 
 Describe the whole set on each call, the way your `draw` function describes the
-whole picture. A row you do not write leaves the table. There is no delete
-call.
+whole picture. A row you do not write leaves the table. `Targets.remove(id)` takes back a
+row that the same call wrote.
 
 Building rows costs nothing while nobody is looking: ask the table whether it
 is open and return if it is not. Lookout fills the dialog the moment the
@@ -260,6 +260,11 @@ null: never heard and heard as zero are different values.
 | `off_position` | `?bool` | |
 | `age_ms` | `i64` | |
 | `name()` | `[]const u8` | cut at 32 bytes |
+
+The set holds `max` targets, 128 unless the declaration says otherwise. When Lookout hears
+more, you get the beacons of distress first (MMSI 970, 972, and 974), and then the
+targets nearest to the boat. `inputs.traffic.heard()` says how many there are, so your
+status line can say that some are left out.
 
 A target that stops being heard drops out of the set. Draw from the set each
 call and Lookout takes the symbol off the chart for you.
