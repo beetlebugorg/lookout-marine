@@ -223,7 +223,11 @@ proc core::screen {} {
         set rows [expr {$::core::open ? $::core::table : ""}]
         {*}[lindex $args end] ok [expr {[dict get $args -down] ? [lreverse $rows] : $rows}]
     }
-    does library {verb args} { if {$verb in {list charts progress}} { return [set ::core::[dict get {list sets charts charts progress progress} $verb]] } }
+    # The core gives each key of a set, and a test only those that it is about.
+    does library {verb args} {
+        if {$verb eq "list"} { return [lmap s $::core::sets { dict merge {path /d name d on 1 read 1 charts 0 pictures 0 unprepared 0 refused 0 outdated 0 noaa 0 size 0 bands {}} $s }] }
+        if {$verb in {charts progress}} { return [set ::core::$verb] }
+    }
     # The state is the default with the changes in ::core::online. A new chart is
     # there at once, and a link with "wrong" in it has a problem. ::core::pictures
     # says for a URL what the core answers, and the default is none.

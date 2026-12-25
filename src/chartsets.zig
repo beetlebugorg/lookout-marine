@@ -56,9 +56,10 @@ pub const Set = extern struct {
     /// edition or is in the managed set. They stay installed. 0 for a set
     /// switched off.
     held_back: usize = 0,
-    /// The files `Sets.toPrepare` lists: `unprepared` less `refused`.
+    /// The files `Sets.toPrepare` lists: `unprepared` less those that a bake refused.
     to_prepare: usize = 0,
-    /// Files a finished bake of this set did not prepare. They stay out of
+    /// Files a finished bake of this set did not prepare, and files with the
+    /// name of a chart that the engine does not take. They stay out of
     /// `to_prepare` until a new edition or update of the cell arrives.
     refused: usize = 0,
     /// `to_prepare` by usage band: `band_todo[0]` is band 1. A file with no
@@ -116,6 +117,8 @@ const Row = struct {
     band_hi: u8 = 0,
     band_count: [6]usize = @splat(0),
     outdated: usize = 0,
+    /// Files of the last scan with the name of a chart that the engine does not take
+    unread: usize = 0,
     /// Every chart in this set that can be handed to the engine now, sorted.
     openable: []Openable = &.{},
     /// Every file the scan found, as the scan found it. A shell bakes from
@@ -560,7 +563,7 @@ pub const Sets = struct {
                 .band_hi = r.band_hi,
                 .held_back = held,
                 .to_prepare = todo.to_prepare,
-                .refused = todo.refused,
+                .refused = todo.refused + r.unread,
                 .band_todo = todo.bands,
                 .band_count = r.band_count,
                 .outdated = r.outdated,
@@ -1249,6 +1252,7 @@ pub const Sets = struct {
             r.band_hi = hi;
             r.band_count = bands;
             r.outdated = outdated;
+            r.unread = scan.refused;
             r.scanned = true;
             r.last_scan = number;
             // The agency when the charts agree on one, else the folder name.
@@ -2686,6 +2690,40 @@ fn oneBakedEntry(
         .bytes = 900,
     }) catch return false;
     return true;
+}
+
+/// An inventory of a good chart, one that was cut off, and a text.
+fn oneCutOff(
+    _: ?*anyopaque,
+    alloc: std.mem.Allocator,
+    path: []const u8,
+    out: *std.ArrayList(library.InventoryRow),
+) bool {
+    const Entry = struct { []const u8, library.InventoryKind };
+    for ([_]Entry{ .{ "US5MD1MC.pmtiles", .baked }, .{ "US5MD2MC.000", .other }, .{ "CATALOG.031", .other }, .{ "US5MD1MC.TXT", .other } }) |r| {
+        out.append(alloc, .{
+            .path = std.fmt.allocPrint(alloc, "{s}/{s}", .{ path, r[0] }) catch return false,
+            .name = alloc.dupe(u8, "") catch return false,
+            .kind = r[1],
+            .bytes = 900,
+        }) catch return false;
+    }
+    return true;
+}
+
+test "a chart that was cut off is counted" {
+    var f = try Fixture.init();
+    defer f.deinit();
+    const dir = try f.folder("Set");
+    defer t.allocator.free(dir);
+    const s = try Sets.open(t.allocator, f.io, f.store, "", oneCutOff);
+    defer s.close();
+    try t.expect(s.add(dir));
+    settle(s);
+    const row = s.all()[0];
+    try t.expectEqual(@as(usize, 1), row.charts);
+    try t.expectEqual(@as(usize, 1), row.refused);
+    try t.expectEqual(@as(usize, 0), row.to_prepare);
 }
 
 test "a zip's baked chart is listed to prepare until it is lifted" {

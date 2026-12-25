@@ -43,7 +43,12 @@ proc ready::watch {} {
 }
 
 # A person orders charts now.
-proc ready::order {} { variable ordered 1 }
+proc ready::order {} {
+    variable ordered 1
+    variable busy
+    # The core counts a file that is cut off before the work begins.
+    if {!$busy} { variable bad [charts::Bad] }
+}
 
 proc ready::prepare {path} {
     variable asked
@@ -172,7 +177,7 @@ proc ready::Read {} {
             set late 0
             set early 0
             set first [expr {$had eq "" && $::chart::loose eq ""}]
-            variable bad [charts::Bad]
+            if {!$ordered} { variable bad [charts::Bad] }
             ztk::announce "Getting charts ready"
         }
         set busy 1
