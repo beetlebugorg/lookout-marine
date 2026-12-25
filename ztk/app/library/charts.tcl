@@ -109,7 +109,7 @@ proc charts::About {s} {
     set out [join $out ", "]
     if {$unprepared} { append out ". [Count $unprepared file] not ready" }
     if {$outdated} { append out ". [Count $outdated chart] can miss a danger" }
-    if {[set n [dict getdef $s incomplete 0]]} { append out ". [Lacks $n]" }
+    if {[set n [llength [dict getdef $s incomplete ""]]]} { append out ". [Lacks $n]" }
     if {$refused} { append out ". [Damaged $refused]" }
     if {[set n [dict getdef $s unknown 0]]} { append out ". [Unknown $n]" }
     if {$noaa} {
@@ -143,7 +143,7 @@ proc charts::One {path} {
     set s [Find $path]
     if {$s eq ""} { page::say "This is not on the list any more."; return }
     page::on "Show on the chart" "" [dict get $s on] [list charts::Switch $path]
-    page::state "What is in it" [About $s] "" [expr {[dict get $s refused] || [dict getdef $s unknown 0] || [dict getdef $s incomplete 0] || [dict get $s outdated] ? "bad" : "good"}]
+    page::state "What is in it" [About $s] "" [expr {[dict get $s refused] || [dict getdef $s unknown 0] || [dict getdef $s incomplete ""] ne "" || [dict get $s outdated] ? "bad" : "good"}]
     if {[dict get $s refused]} { page::say "The other charts opened. Get the damaged file again, and add it once more." }
     set scales [lmap {name n} [dict get $s bands] { if {!$n} continue; set _ "$name $n" }]
     if {$scales ne ""} {
@@ -161,8 +161,14 @@ proc charts::One {path} {
             page::say "An older Lookout made [charts::Count [dict get $s outdated] chart] of these, and it did not mark each danger. The files they came from are not here, so get these charts again."
         }
     }
-    if {[set n [dict getdef $s incomplete 0]]} {
-        page::say "[Lacks $n]: its file is damaged or not here. So a new danger can be missing on the chart. Get the files again, and add them once more."
+    if {[set names [dict getdef $s incomplete ""]] ne ""} {
+        # A person must know which files to get, but a list of hundreds is no help.
+        set named [join [lrange $names 0 9] ", "][expr {[llength $names] > 10 ? ", and [expr {[llength $names] - 10}] more" : ""}]
+        if {[llength $names] == 1} {
+            page::say "$named lacks an update. Its file is damaged or missing, so a new danger may not be on the chart. Get the files again and add them."
+        } else {
+            page::say "[Lacks [llength $names]]. Their files are damaged or missing, so new dangers may not be on the charts. Get the files again and add them: $named."
+        }
     }
     Work
     page::buttons [list [list "Remove from the list" [list charts::Remove $path]]]

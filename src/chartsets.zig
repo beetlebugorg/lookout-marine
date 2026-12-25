@@ -1052,6 +1052,12 @@ pub const Sets = struct {
         return @max(st.mtime.nanoseconds, st.ctime.nanoseconds);
     }
 
+    /// True for a prepared chart without one of its updates. An old one gets a new
+    /// chart, so nobody has to look for its files.
+    fn lacks(c: library.Cell, stale: *const std.StringHashMap(void)) bool {
+        return c.facts.incomplete and !c.facts.outdated and !stale.contains(library.stemOf(c.name));
+    }
+
     /// Where the shell would have put what it prepared from `path`, or null
     /// when it prepares nowhere. The caller frees it.
     fn preparedPath(self: *Sets, path: []const u8) ?[]u8 {
@@ -1210,6 +1216,7 @@ pub const Sets = struct {
                     const id = known.of(c);
                     f.edition = id.edition;
                     f.update = id.update;
+                    f.incomplete = @intFromBool(lacks(c, &stale));
                     fill(library.File, found.addOne(fa) catch continue, f);
                 }
             }
@@ -1226,6 +1233,7 @@ pub const Sets = struct {
                 // A shell prepares this cell again, and the list holds the
                 // chart made from it as well.
                 f.stale = @intFromBool(stale.contains(stem));
+                f.incomplete = @intFromBool(lacks(c, &stale));
                 const at: u32 = @intCast(found.items.len);
                 fill(library.File, found.addOne(fa) catch continue, f);
                 if (c.kind == .source or c.kind == .raster_source or archive) todo.append(fa, at) catch {};
@@ -1248,7 +1256,8 @@ pub const Sets = struct {
                 if (c.kind == .source) continue;
                 charts += 1;
                 const stem = library.stemOf(c.name);
-                if (c.facts.outdated or stale.contains(stem)) outdated += 1 else if (c.facts.incomplete) incomplete += 1;
+                if (c.facts.outdated or stale.contains(stem)) outdated += 1;
+                if (lacks(c, &stale)) incomplete += 1;
                 openable.append(self.gpa, self.openableOf(c, &known, newer.contains(stem)) catch continue) catch {};
                 if (c.band >= 1 and c.band <= 6) {
                     if (lo == 0 or c.band < lo) lo = c.band;
@@ -1267,7 +1276,8 @@ pub const Sets = struct {
                 unprepared += 1;
             } else {
                 charts += 1;
-                if (c.facts.outdated) outdated += 1 else if (c.facts.incomplete) incomplete += 1;
+                if (c.facts.outdated) outdated += 1;
+                if (lacks(c, &stale)) incomplete += 1;
                 openable.append(self.gpa, self.openableOf(c, &known, false) catch continue) catch {};
             }
             if (c.band >= 1 and c.band <= 6) {
@@ -2585,6 +2595,7 @@ test "a chart that lacks an update is counted, and one with a newer file is only
     settle(s);
     try t.expectEqual(@as(usize, 1), s.all()[0].charts);
     try t.expectEqual(@as(usize, 1), s.all()[0].incomplete);
+    for (s.files(src)) |file| try t.expectEqual(@as(c_int, @intFromBool(file.kind == .baked)), file.incomplete);
     try t.expectEqual(@as(usize, 0), s.all()[0].outdated);
     // To make it again from the same files gives the same chart.
     try t.expectEqual(@as(usize, 0), s.all()[0].to_prepare);
