@@ -261,8 +261,8 @@ There are no commands that toggle. A toggle reads the value and sets the other o
 
 - A plugin is a dict: `id`, `name`, `version`, `origin`, `live`, `state`, `detail`, `items`, `rights`, and `settings`. Only one with the `origin` `installed` can be uninstalled. `items` has the state of each server or connection: `id`, `state` such as `connected` or `reconnecting`, and `detail`.
 - A right is a dict: `id` such as `net.http`, `about` with a sentence for the person, `on`, and `only` with the servers, ports, or kinds of files that it is good for. A switch works at once, and the next start has it again.
-- `inspect` gives `id`, `name`, `version`, and the sentences as `rights`. When the plugin is there already, `installed` has its `version`, its `origin`, what the new one `adds` and `drops`, and `older`, which is 1 when the file has an older version. A file that the core refuses is an error with a sentence for the person.
-- **Show `inspect` to the person and ask before `install`.** `install` asks nobody. An update keeps the settings, and all rights of the new version are on.
+- `inspect` gives `id`, `name`, `version`, and the sentences as `rights`. When the plugin is there already, `installed` has its `version`, its `origin`, what the new one `adds` and `drops`, what the person switched `off` and stays off, and `older`, which is 1 when the file has an older version. A file that the core refuses is an error with a sentence for the person.
+- **Show `inspect` to the person and ask before `install`.** `install` asks nobody. An update keeps the settings. A right that the person switched off stays off, and a new one is on.
 - A setting is a dict: `key`, `label`, `about`, `kind` (`number`, `toggle`, `text`, or `list`), `section`, `group`, and `value`. A number also has `unit`, `min`, `max`, and `default`. A `list` has its items as `value`, the shape of one item as `fields`, and `max`, `add`, `empty`, `footer`, `switch`, and `services`: what to look for on the network of the boat, each with a `type` such as `_signalk-ws._tcp` and the `values` of an item that comes from there.
 - The app gives each item its `id`, for example `local`, and keeps it. A change of a list sends all items: one that is missing is deleted.
 - A wrong key or value is an error, and then nothing changes.
@@ -403,6 +403,8 @@ ZTK_HEADLESS=1 zig-out/bin/lookout test/core/chart.tcl    # the commands with th
 The program needs Vulkan (Mesa's software driver is enough), libpng, libwebp, and `glslc`. The builds for Linux on x86-64 and for Windows on x64 were tried. `build.zig` has the libraries of macOS from `chart/build.zig`, and nobody has run them for this program.
 
 **For Windows,** in Git Bash with Zig 0.17: `sh scripts/package-windows.sh VERSION` makes `LookoutMarine-VERSION-windows-x64.zip`, the Windows zip of a release, and the job windows of `release.yml` runs it. It builds the core for windows-gnu, then `zig build package -Dtarget=x86_64-windows-gnu` here writes `zig-out/package/LookoutMarine/`: `LookoutMarine.exe`, with `app/` and `plugins/` beside it. `ztk bundle --runner` gives the program its icon, its name, its version, and no console window, so `main.zig` asks `ztk.appbin.own` on Windows for the app slot that the bundle needs. The app stays in `app/`.
+
+**For Linux,** `scripts/package-linux.sh VERSION` makes a deb and a tar.gz of the app for the kind of the machine, on Ubuntu 24.04. They run with glibc 2.36 and later, on Wayland and X11, and need nothing of GTK.
 
 **For an iPhone or iPad,** on a Mac with Xcode: `sh scripts/package-iphone.sh CHART.pmtiles` makes `zig-out/iphone/LookoutMarine.app` for the simulator, with that chart in it. The script says how to make it for a device. `main.zig` has a second start there, because UIKit calls the program. The `std.Io` of iOS opens and reads files, and each other function of it fails: use `disk.zig` for the rest.
 

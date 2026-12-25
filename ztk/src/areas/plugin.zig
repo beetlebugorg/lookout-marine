@@ -368,6 +368,7 @@ const Package = struct {
         version: []const u8 = "",
         origin: []const u8 = "",
         adds: []const []const u8 = &.{},
+        off: []const []const u8 = &.{},
         drops: []const []const u8 = &.{},
         downgrade: bool = false,
     } = null,
@@ -402,6 +403,7 @@ fn inspectJob(x: *Chart, a: Allocator, path: [:0]const u8) chart.Failure!Data {
         .{ "version", .{ .text = old.version } },
         .{ "origin", .{ .text = old.origin } },
         .{ "adds", try texts(a, old.adds) },
+        .{ "off", try texts(a, old.off) },
         .{ "drops", try texts(a, old.drops) },
         .{ "older", flag(old.downgrade) },
     }) } });

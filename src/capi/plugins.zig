@@ -113,8 +113,8 @@ export fn lookout_plugins_install_root(h: ?*lookout, path: [*:0]const u8) c_int 
 
 /// Read a .lkplug without installing it: everything the consent sheet shows,
 /// as JSON. `{"id":..,"name":..,"version":..,"sentences":[..]}`, plus
-/// `"installed":{"version":..,"origin":..,"adds":[..],"drops":[..],
-/// "downgrade":bool}` when the id is already loaded, so the sheet calls out
+/// `"installed":{"version":..,"origin":..,"adds":[..],"off":[..],
+/// "drops":[..],"downgrade":bool}` when the id is already loaded, so the sheet calls out
 /// the grant delta. A refused package answers `{"error":"<sentence>"}`.
 /// Borrowed until the next plugin query; NULL only when no layer can come up.
 export fn lookout_plugin_inspect(h: ?*lookout, path: [*:0]const u8, out_len: ?*usize) ?[*]const u8 {
