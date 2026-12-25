@@ -1044,6 +1044,13 @@ pub const AisMessage = union(enum) {
     position: AisPosition,
     static: AisStatic,
     aton: AisAton,
+
+    /// The station that sent it.
+    pub fn mmsi(self: AisMessage) u32 {
+        return switch (self) {
+            inline else => |m| m.mmsi,
+        };
+    }
 };
 
 /// Decodes a reassembled payload. `text` holds the decoded strings and must

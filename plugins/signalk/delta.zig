@@ -114,6 +114,7 @@ pub const Update = struct {
     value: Value,
     /// The instrument, from `$source`.
     source: lk.SourceId = 0,
+    kind: lk.SourceKind = .sent,
     /// The time the server put on the value, or null when it put none.
     at_ms: ?i64 = null,
 };
@@ -125,6 +126,8 @@ pub const max_updates = vocabulary.len * 4;
 pub const Updates = struct {
     buf: [max_updates]Update = undefined,
     n: usize = 0,
+    /// The MMSI of the boat, when the server said it.
+    mmsi: ?u32 = null,
 
     pub fn slice(self: *const Updates) []const Update {
         return self.buf[0..self.n];
@@ -226,7 +229,10 @@ fn bare(context: []const u8) []const u8 {
 pub fn mmsiOf(context: []const u8) ?u32 {
     const id = bare(context);
     if (!std.mem.startsWith(u8, id, mmsi_prefix)) return null;
-    const digits = id[mmsi_prefix.len..];
+    return mmsiDigits(id[mmsi_prefix.len..]);
+}
+
+fn mmsiDigits(digits: []const u8) ?u32 {
     if (digits.len != 9 or digits[0] == '0') return null;
     for (digits) |c| {
         if (c < '0' or c > '9') return null;
@@ -405,11 +411,21 @@ fn sourceOf(update: std.json.Value) lk.SourceId {
     return lk.sourceId(name);
 }
 
+/// Our own transponder, heard on the radio, comes back as the own ship when the
+/// server knows the MMSI of the boat. It has the position of a GPS, some seconds
+/// late, so it waits behind each instrument. `AI` is the talker of AIS.
+fn kindOf(update: std.json.Value) lk.SourceKind {
+    if (update != .object) return .sent;
+    const name = jstr(update.object.get("$source")) orelse return .sent;
+    return if (std.mem.endsWith(u8, name, ".AI")) .derived else .sent;
+}
+
 fn own(updates: []const std.json.Value, counts: *Counts) Outcome {
     var out = Updates{};
     for (updates) |u| {
         const at_ms = timeOf(u);
         const source = sourceOf(u);
+        const kind = kindOf(u);
         for (valuesOf(u)) |v| {
             const item = switch (v) {
                 .object => |x| x,
@@ -417,15 +433,22 @@ fn own(updates: []const std.json.Value, counts: *Counts) Outcome {
             };
             const sk_path = jstr(item.get("path")) orelse continue;
             const raw = item.get("value") orelse continue;
+            // What the vessel is, and not what it measures.
+            if (sk_path.len == 0) {
+                if (raw == .object) {
+                    if (jstr(raw.object.get("mmsi"))) |digits| out.mmsi = mmsiDigits(digits) orelse out.mmsi;
+                }
+                continue;
+            }
             const m = lookup(sk_path) orelse {
                 counts.unmapped += 1;
                 continue;
             };
             const value = convert(m.conv, raw) orelse continue;
-            out.put(.{ .path = m.to, .value = value, .source = source, .at_ms = at_ms });
+            out.put(.{ .path = m.to, .value = value, .source = source, .kind = kind, .at_ms = at_ms });
         }
     }
-    if (out.n == 0) return .ignored;
+    if (out.n == 0 and out.mmsi == null) return .ignored;
     counts.used += 1;
     return .{ .own = out };
 }
@@ -721,6 +744,17 @@ test "a magnetic heading and a variation arrive as themselves, west negative" {
     try t.expectEqual(@as(usize, 2), out.own.slice().len);
     try expectNumber(out.own, .heading_mag, 90.0, 1e-9);
     try expectNumber(out.own, .variation, -10.0, 1e-9);
+}
+
+test "the server says the MMSI of the boat under the empty path" {
+    var h = Harness.init();
+    defer h.deinit();
+    const out = h.read("{\"updates\":[{\"values\":[{\"path\":\"\",\"value\":{\"mmsi\":\"899000808\"}}]}]}");
+    try t.expect(out == .own);
+    try t.expectEqual(@as(?u32, 899000808), out.own.mmsi);
+    // A name alone is no value of ours, and half a number is no MMSI.
+    try t.expect(h.read("{\"updates\":[{\"values\":[{\"path\":\"\",\"value\":{\"name\":\"COPPER KETTLE\"}}]}]}") == .ignored);
+    try t.expect(h.read("{\"updates\":[{\"values\":[{\"path\":\"\",\"value\":{\"mmsi\":\"8990\"}}]}]}") == .ignored);
 }
 
 test "a compass direction wraps into 0..360 and never reads negative" {

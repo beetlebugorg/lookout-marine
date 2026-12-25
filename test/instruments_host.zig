@@ -8,7 +8,8 @@
 //!   - a compass that knows only magnetic north turns the bow, with the
 //!     variation that the GPS or the server gives;
 //!   - with no variation there is no heading, and the plugin says why;
-//!   - at anchor the bow does not turn with the noise of the GPS.
+//!   - at anchor the bow does not turn with the noise of the GPS;
+//!   - our own transponder, heard by a second receiver, is not a ship.
 //!
 //! Each value goes the whole way: bytes on a socket, the store, and the hull in
 //! the overlay. The boat and its numbers are invented.
@@ -89,6 +90,16 @@ const Wire = struct {
         for (b) |c| sum ^= c;
         var line: [110]u8 = undefined;
         try self.write(try std.fmt.bufPrint(&line, "${s}*{X:0>2}\r\n", .{ b, sum }));
+    }
+
+    /// One AIS message in one sentence. VDO is our own transponder.
+    fn ais(self: *Wire, kind: []const u8, payload: []const u8) !void {
+        var body: [100]u8 = undefined;
+        const b = try std.fmt.bufPrint(&body, "AI{s},1,1,,A,{s},0", .{ kind, payload });
+        var sum: u8 = 0;
+        for (b) |c| sum ^= c;
+        var line: [110]u8 = undefined;
+        try self.write(try std.fmt.bufPrint(&line, "!{s}*{X:0>2}\r\n", .{ b, sum }));
     }
 
     /// One Signal K value of the own ship.
@@ -431,5 +442,68 @@ test "at anchor the bow does not turn with the noise of the GPS" {
         if (broker.monoMs() > settle) try must(!boat.bowLine(), "no line claims to be the bow");
     }
     try must(boat.says("no heading"), "the plugin says that it has no heading");
+    try boat.healthy();
+}
+
+/// Two invented vessels on MID 899, which belongs to no country.
+const our_mmsi: u32 = 899000808;
+const our_report = "1=IFar000lJQtlpFCD83IRht0000";
+const ship_mmsi: u32 = 899000303;
+const ship_report = "B=IFWsh0?6`O6V5TjPmDI3P4h000";
+
+fn shipArrives(boat: *Boat) !void {
+    const until = broker.monoMs() + deadline_ms;
+    while (boat.ais.get(ship_mmsi) == null and broker.monoMs() < until) broker.sleepMs(10);
+    try must(boat.ais.get(ship_mmsi) != null, "another ship is a target");
+    try must(boat.ais.get(our_mmsi) == null, "our own transponder is not");
+    try boat.healthy();
+}
+
+test "our own transponder does not come back as a ship from a second receiver" {
+    var boat: Boat = undefined;
+    try boat.start(std.testing.allocator, .nmea);
+    defer boat.deinit();
+    try boat.wire.ais("VDO", our_report);
+    try boat.wire.ais("VDM", our_report);
+    try boat.wire.ais("VDM", ship_report);
+    try shipArrives(&boat);
+}
+
+test "our own transponder does not come back as a ship from a Signal K server" {
+    var boat: Boat = undefined;
+    try boat.start(std.testing.allocator, .signalk);
+    defer boat.deinit();
+    try boat.wire.delta("defaults", "", "{\"mmsi\":\"899000808\"}");
+    inline for (.{ our_mmsi, ship_mmsi }) |mmsi| {
+        try boat.wire.write(std.fmt.comptimePrint("{{\"context\":\"vessels.urn:mrn:imo:mmsi:{d}\"," ++
+            "\"updates\":[{{\"$source\":\"dev.AI\",\"values\":[{{\"path\":\"navigation.position\"," ++
+            "\"value\":{{\"longitude\":-76.45,\"latitude\":38.97}}}}]}}]}}\r\n", .{mmsi}));
+    }
+    try shipArrives(&boat);
+}
+
+test "a Signal K server that mixes our transponder into the boat does not move it" {
+    var boat: Boat = undefined;
+    try boat.start(std.testing.allocator, .signalk);
+    defer boat.deinit();
+    const late = "{\"latitude\":38.6,\"longitude\":-76.4667}";
+
+    // The transponder talks first. It is better than no position.
+    try boat.wire.delta("radio.AI", position_path, late);
+    const until = broker.monoMs() + deadline_ms;
+    while (boat.lat() == null and broker.monoMs() < until) broker.sleepMs(10);
+    try must(near(boat.lat(), 38.6), "the transponder places the boat while nobody else does");
+
+    // The GPS does not wait for it, and keeps the boat.
+    try fix(&boat, .signalk, .first);
+    broker.sleepMs(100);
+    try must(near(boat.lat(), west_lat), "the GPS takes the boat at once");
+    for (0..20) |_| {
+        try boat.wire.delta("radio.AI", position_path, late);
+        broker.sleepMs(40);
+        try must(near(boat.lat(), west_lat), "the transponder does not take it back");
+        try fix(&boat, .signalk, .first);
+        broker.sleepMs(40);
+    }
     try boat.healthy();
 }

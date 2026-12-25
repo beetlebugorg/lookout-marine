@@ -70,6 +70,7 @@ pub fn onOpen(conn: *Connection) void {
     // to do with this one.
     s.framer = transport.Framer.init(kind(conn), &s.doc);
     s.self_id.set("");
+    s.own_mmsi = 0;
     s.hello_ms = null;
     s.opened_ms = lk.monoMs();
     // A websocket message is already one document, so the CR LF the TCP
@@ -93,7 +94,7 @@ pub fn onData(conn: *Connection, bytes: []const u8) void {
                 s.hello_ms = hello.at_ms;
             },
             .own => |ups| publishOwn(conn, ups),
-            .target => |target| upsert(conn, target),
+            .target => |target| if (target.mmsi != s.own_mmsi) upsert(conn, target),
             .ignored => {},
         }
     }
@@ -116,6 +117,7 @@ fn ageOf(conn: *Connection, at_ms: ?i64) i64 {
 }
 
 fn publishOwn(conn: *Connection, ups: delta.Updates) void {
+    if (ups.mmsi) |mmsi| conn.state.own_mmsi = mmsi;
     const hold = &conn.state.hold;
     var p = lk.Publish.from(conn);
     const now = p.ts;
@@ -131,9 +133,9 @@ fn publishOwn(conn: *Connection, ups: delta.Updates) void {
         if (u.path == .variation) continue;
         const age = ageOf(conn, u.at_ms);
         const ours = if (u.value == .none)
-            hold.drop(u.path, u.source, .sent)
+            hold.drop(u.path, u.source, u.kind)
         else
-            hold.take(u.path, u.source, .sent, mono - age, mono);
+            hold.take(u.path, u.source, u.kind, mono - age, mono);
         if (!ours) continue;
         p.ts = now - age;
         switch (u.value) {

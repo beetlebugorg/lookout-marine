@@ -57,6 +57,11 @@ var bus_buf: [16 * 1024]u8 = undefined;
 /// reset it.
 var bus_denied = false;
 
+/// The MMSI of the boat's own transponder, from its AIVDO, or 0 before one came.
+/// One number for all rows, because another receiver on the boat hears the
+/// same transponder.
+var own_mmsi: u32 = 0;
+
 /// A partial sentence and a half-assembled AIS message from the last connection
 /// have nothing to do with this one, so the stream starts over here.
 pub fn onOpen(conn: *Connection) void {
@@ -160,12 +165,17 @@ fn publish(conn: *Connection, talker: []const u8, sentence: parser.Sentence) voi
 /// answers only when the last fragment lands.
 fn upsertTarget(conn: *Connection, v: parser.Vdm) void {
     const msg = conn.state.assembler.push(v) orelse return;
-    // AIVDO is this receiver's own transmission. Own ship comes from the
-    // position sentences; upserting it as an AIS target would draw the boat
-    // twice.
-    if (msg.own) return;
     var text: [parser.text_scratch_bytes]u8 = undefined;
     const decoded = parser.decode(msg.payload, msg.fill, &text) catch return;
+    // AIVDO is this receiver's own transmission. Own ship comes from the
+    // position sentences; upserting it as an AIS target would draw the boat
+    // twice. A second receiver sends the same boat as AIVDM, and a ship that is
+    // on top of us rings the collision alarm, so its number is kept.
+    if (msg.own) {
+        if (decoded.mmsi() != 0) own_mmsi = decoded.mmsi();
+        return;
+    }
+    if (own_mmsi != 0 and decoded.mmsi() == own_mmsi) return;
     const f = paths.fromAis(decoded) orelse return;
 
     var u = lk.Upsert.from(conn);

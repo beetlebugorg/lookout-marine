@@ -31,6 +31,9 @@ pub const Stream = struct {
     /// From the server's hello. Deltas under this context are own ship and not
     /// an AIS target.
     self_id: lk.Str(max_identity) = .{},
+    /// The MMSI of the boat, or 0 when the server has not said it. A server that
+    /// names the boat by a UUID sends its own transponder back as a ship.
+    own_mmsi: u32 = 0,
     /// The server's clock in its hello, and ours when the stream opened. The two
     /// say how old a value from the server's memory is.
     hello_ms: ?i64 = null,

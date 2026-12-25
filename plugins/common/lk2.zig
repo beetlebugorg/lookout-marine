@@ -1689,6 +1689,7 @@ pub const ConnOpts = conn.Opts;
 pub const Hold = hold.Hold;
 pub const sourceId = hold.idOf;
 pub const SourceId = hold.Id;
+pub const SourceKind = hold.Kind;
 
 /// A true heading out of a magnetic one. See compass.zig.
 pub const Variation = compass.Variation;

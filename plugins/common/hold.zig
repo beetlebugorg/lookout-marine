@@ -30,7 +30,8 @@ pub fn idOf(name: []const u8) Id {
 
 /// Where a value comes from. The order is the rank.
 pub const Kind = enum {
-    /// Made here from other values.
+    /// Made here from other values, or told by our own transponder, which has it
+    /// from a GPS and says it late.
     derived,
     /// Sent by the instrument.
     sent,
