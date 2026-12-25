@@ -37,6 +37,8 @@ pub const Stream = struct {
     /// It outlives a reconnect, so a gateway that drops for a second does not
     /// hand the boat to the other receiver.
     hold: lk.Hold(paths.Path) = .{},
+    /// What a magnetic heading of this stream needs to become a true one.
+    variation: lk.Variation = .{},
 };
 
 pub const Connections = lk.connections(.{

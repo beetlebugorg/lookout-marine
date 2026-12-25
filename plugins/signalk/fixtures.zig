@@ -131,6 +131,15 @@ pub const heading_delta =
 ;
 
 // ---------------------------------------------------------------------------
+// BUILT: a compass that knows only magnetic north. The heading is a quarter
+// turn and the variation is ten degrees west.
+// ---------------------------------------------------------------------------
+
+pub const magnetic_delta =
+    \\{"updates":[{"$source":"n2k.35","values":[{"path":"navigation.headingMagnetic","value":1.5707963267948966},{"path":"navigation.magneticVariation","value":-0.17453292519943295}]}]}
+;
+
+// ---------------------------------------------------------------------------
 // BUILT — the four wind paths in one delta. The specification's schema calls
 // `angleApparent` "negative to port", which is the host's own convention read
 // from the other side.
@@ -201,11 +210,11 @@ pub const out_of_range_position_delta =
 // ---------------------------------------------------------------------------
 
 pub const only_unmapped_delta =
-    \\{"context":"vessels.self","updates":[{"values":[{"path":"navigation.headingMagnetic","value":1.2},{"path":"electrical.batteries.house.voltage","value":12.9}]}]}
+    \\{"context":"vessels.self","updates":[{"values":[{"path":"navigation.rateOfTurn","value":0.01},{"path":"electrical.batteries.house.voltage","value":12.9}]}]}
 ;
 
 pub const mixed_delta =
-    \\{"context":"vessels.self","updates":[{"values":[{"path":"navigation.headingMagnetic","value":1.2},{"path":"navigation.speedThroughWater","value":2.4},{"path":"environment.depth.belowKeel","value":1.8},{"path":"navigation.speedOverGround","value":2.6}]}]}
+    \\{"context":"vessels.self","updates":[{"values":[{"path":"navigation.rateOfTurn","value":0.01},{"path":"navigation.speedThroughWater","value":2.4},{"path":"environment.depth.belowKeel","value":1.8},{"path":"navigation.speedOverGround","value":2.6}]}]}
 ;
 pub const mixed_expect_sog_mps = 2.6;
 pub const mixed_expect_unmapped = 3;
@@ -239,6 +248,7 @@ pub const all = [_][]const u8{
     spec_notifications,
     position_delta,
     heading_delta,
+    magnetic_delta,
     wind_delta,
     no_context_delta,
     null_delta,

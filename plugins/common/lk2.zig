@@ -113,6 +113,7 @@ const raw_lk = @import("lk.zig");
 const schema = @import("schema.zig");
 const conn = @import("conn.zig");
 const hold = @import("hold.zig");
+const compass = @import("compass.zig");
 
 /// The raw host-call shim: the imports, the event union, the JSON builders.
 /// `onEvent` uses it directly; the declared surface never needs it.
@@ -1688,6 +1689,10 @@ pub const ConnOpts = conn.Opts;
 pub const Hold = hold.Hold;
 pub const sourceId = hold.idOf;
 pub const SourceId = hold.Id;
+
+/// A true heading out of a magnetic one. See compass.zig.
+pub const Variation = compass.Variation;
+pub const trueHeading = compass.trueHeading;
 pub const Endpoint = conn.Endpoint;
 
 /// A list of connections the mariner keeps, owned by the library: the settings

@@ -39,6 +39,8 @@ pub const Stream = struct {
     /// server then sends the last value of each source again, in no order, and
     /// the boat stays where it was.
     hold: lk.Hold(delta.Path) = .{},
+    /// What a magnetic heading of this server needs to become a true one.
+    variation: lk.Variation = .{},
 };
 
 pub const Connections = lk.connections(.{

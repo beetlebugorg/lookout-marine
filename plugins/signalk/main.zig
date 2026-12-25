@@ -120,7 +120,15 @@ fn publishOwn(conn: *Connection, ups: delta.Updates) void {
     var p = lk.Publish.from(conn);
     const now = p.ts;
     const mono = lk.monoMs();
+    // The variation first: a compass can send it behind the heading in one
+    // document.
     for (ups.slice()) |u| {
+        if (u.path != .variation or u.value != .number) continue;
+        const at = mono - ageOf(conn, u.at_ms);
+        if (hold.take(u.path, u.source, .sent, at, mono)) conn.state.variation.set(u.value.number, at);
+    }
+    for (ups.slice()) |u| {
+        if (u.path == .variation) continue;
         const age = ageOf(conn, u.at_ms);
         const ours = if (u.value == .none)
             hold.drop(u.path, u.source, .sent)
@@ -129,10 +137,22 @@ fn publishOwn(conn: *Connection, ups: delta.Updates) void {
         if (!ours) continue;
         p.ts = now - age;
         switch (u.value) {
-            .number => |v| p.number(u.path.text(), v),
+            .number => |v| {
+                p.number(u.path.text(), v);
+                // No variation, no true heading: ownship says so.
+                if (u.path != .heading_mag) continue;
+                const variation = conn.state.variation.get(mono) orelse continue;
+                if (hold.take(.heading_true, u.source, .derived, mono - age, mono))
+                    p.number(delta.Path.heading_true.text(), lk.trueHeading(v, variation));
+            },
             .position => |g| p.position(u.path.text(), .{ .lat = g.lat, .lon = g.lon }),
             // The server holds the path and has no value for it.
-            .none => p.clear(u.path.text()),
+            .none => {
+                p.clear(u.path.text());
+                // The true heading that came out of this one goes with it.
+                if (u.path == .heading_mag and hold.drop(.heading_true, u.source, .derived))
+                    p.clear(delta.Path.heading_true.text());
+            },
         }
     }
     _ = p.send();

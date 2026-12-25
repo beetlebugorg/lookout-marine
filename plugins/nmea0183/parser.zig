@@ -380,6 +380,11 @@ pub const Hdt = struct {
     heading_true: ?f64,
 };
 
+pub const Hdm = struct {
+    /// Magnetic, with the deviation already in it.
+    heading_mag: ?f64,
+};
+
 pub const Hdg = struct {
     /// The compass heading before deviation and variation are applied.
     sensor_mag: ?f64,
@@ -533,6 +538,7 @@ pub const Sentence = union(enum) {
     gga: Gga,
     vtg: Vtg,
     hdt: Hdt,
+    hdm: Hdm,
     hdg: Hdg,
     dpt: Dpt,
     dbt: Dbt,
@@ -591,6 +597,10 @@ pub fn parse(line: []const u8) Error!Sentence {
 
     if (eq(kind, "HDT")) return .{ .hdt = .{
         .heading_true = if (eq(f.get(2), "T")) num(f.get(1)) else null,
+    } };
+
+    if (eq(kind, "HDM")) return .{ .hdm = .{
+        .heading_mag = if (eq(f.get(2), "M")) num(f.get(1)) else null,
     } };
 
     if (eq(kind, "HDG")) {

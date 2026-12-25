@@ -28,6 +28,8 @@ const lk = @import("lk2");
 pub const Path = enum {
     position,
     heading_true,
+    heading_mag,
+    variation,
     cog_true,
     sog,
     depth,
@@ -40,6 +42,8 @@ pub const Path = enum {
         return switch (self) {
             .position => "navigation.position",
             .heading_true => "navigation.headingTrue",
+            .heading_mag => "navigation.headingMagnetic",
+            .variation => "navigation.magneticVariation",
             .cog_true => "navigation.courseOverGroundTrue",
             .sog => "navigation.speedOverGround",
             .depth => "environment.depth.belowTransducer",
@@ -58,7 +62,7 @@ const Conv = enum {
     /// Radians to degrees, wrapped into 0..360. A compass direction.
     compass,
     /// Radians to degrees, wrapped into -180..180. An angle off the bow,
-    /// positive to starboard.
+    /// positive to starboard, or a variation, positive to the east.
     signed,
     /// `{"longitude":..,"latitude":..}` to `{"lat":..,"lon":..}`.
     position,
@@ -77,6 +81,8 @@ const Mapping = struct {
 pub const vocabulary = [_]Mapping{
     .{ .sk = "navigation.position", .to = .position, .conv = .position },
     .{ .sk = "navigation.headingTrue", .to = .heading_true, .conv = .compass },
+    .{ .sk = "navigation.headingMagnetic", .to = .heading_mag, .conv = .compass },
+    .{ .sk = "navigation.magneticVariation", .to = .variation, .conv = .signed },
     .{ .sk = "navigation.courseOverGroundTrue", .to = .cog_true, .conv = .compass },
     .{ .sk = "navigation.speedOverGround", .to = .sog, .conv = .same },
     .{ .sk = "environment.depth.belowTransducer", .to = .depth, .conv = .same },
@@ -471,8 +477,9 @@ fn target(mmsi: u32, updates: []const std.json.Value, counts: *Counts) Outcome {
                 .heading_true => if (value == .number) {
                     g.heading = value.number;
                 },
-                // Depth and wind belong to the boat carrying the instrument.
-                // Another vessel's are not this chart's business.
+                // Depth, wind and the magnetic compass belong to the boat
+                // carrying the instrument. Another vessel's are not this
+                // chart's business.
                 else => counts.unmapped += 1,
             }
         }
@@ -573,6 +580,8 @@ fn expectNumber(u: Updates, path: Path, expected: f64, eps: f64) !void {
 test "path text matches the host's vocabulary" {
     try t.expectEqualStrings("navigation.position", Path.position.text());
     try t.expectEqualStrings("navigation.headingTrue", Path.heading_true.text());
+    try t.expectEqualStrings("navigation.headingMagnetic", Path.heading_mag.text());
+    try t.expectEqualStrings("navigation.magneticVariation", Path.variation.text());
     try t.expectEqualStrings("navigation.courseOverGroundTrue", Path.cog_true.text());
     try t.expectEqualStrings("navigation.speedOverGround", Path.sog.text());
     try t.expectEqualStrings("environment.depth.belowTransducer", Path.depth.text());
@@ -702,6 +711,16 @@ test "an angle arrives in radians and publishes in degrees" {
     // A plugin that passed the number through would put the boat on a
     // heading of 1.57 degrees.
     try expectNumber(out.own, .heading_true, 90.0, 1e-12);
+}
+
+test "a magnetic heading and a variation arrive as themselves, west negative" {
+    var h = Harness.init();
+    defer h.deinit();
+    const out = h.read(fx.magnetic_delta);
+    try t.expect(out == .own);
+    try t.expectEqual(@as(usize, 2), out.own.slice().len);
+    try expectNumber(out.own, .heading_mag, 90.0, 1e-9);
+    try expectNumber(out.own, .variation, -10.0, 1e-9);
 }
 
 test "a compass direction wraps into 0..360 and never reads negative" {

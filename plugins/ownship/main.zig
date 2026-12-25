@@ -31,6 +31,9 @@ pub const Settings = cfg.groups;
 pub const inputs = struct {
     pub const fix = lk.subscribePosition("navigation.position", .{});
     pub const heading = lk.subscribeNumber("navigation.headingTrue", .{ .optional = true });
+    /// Only for the words: a magnetic compass with no variation is no heading,
+    /// and the mariner has to know why.
+    pub const magnetic = lk.subscribeNumber("navigation.headingMagnetic", .{ .optional = true });
     pub const course = lk.subscribeNumber("navigation.courseOverGroundTrue", .{ .optional = true });
     pub const speed = lk.subscribeNumber("navigation.speedOverGround", .{ .optional = true });
 };
@@ -113,7 +116,11 @@ pub fn draw(c: *lk.Chart) void {
     const n = track.copy(&pts);
     if (n >= 2) c.line("track", pts[0..n], track_style);
 
-    c.status("tracking, {s}", .{rotationSource(compass, course)});
+    const magnetic = compass == null and inputs.magnetic.fresh() != null;
+    c.status("tracking, {s}{s}", .{
+        rotationSource(compass, course),
+        if (magnetic) ", magnetic compass, no variation" else "",
+    });
 }
 
 /// The open ring on the end of the course vector. A canvas in point space

@@ -139,7 +139,17 @@ fn publish(conn: *Connection, talker: []const u8, sentence: parser.Sentence) voi
     for (ups.slice()) |u| {
         if (!hold.take(u.path, who, .sent, now, now)) continue;
         switch (u.value) {
-            .number => |v| p.number(u.path.text(), v),
+            .number => |v| switch (u.path) {
+                .variation => conn.state.variation.set(v, now),
+                .heading_mag => {
+                    p.number(u.path.text(), v);
+                    // No variation, no true heading: ownship says so.
+                    const variation = u.variation orelse conn.state.variation.get(now) orelse continue;
+                    if (hold.take(.heading_true, who, .derived, now, now))
+                        p.number(paths.Path.heading_true.text(), lk.trueHeading(v, variation));
+                },
+                else => p.number(u.path.text(), v),
+            },
             .position => |g| p.position(u.path.text(), .{ .lat = g.lat, .lon = g.lon }),
         }
     }

@@ -48,7 +48,8 @@ pub const all = [_][]const u8{
     aivdm_type24b,        aivdm_sentinels,     aivdm_type21_a, aivdm_type21_b,
     aivdm_type21_virtual, aivdm_type21_offpos, xdr,            xdr_reordered,
     xdr_wrong_unit,       mtw,                 vlw,            zeus_type5_a,
-    zeus_type5_b,         vtg_nofix,           vtg_stopped,
+    zeus_type5_b,         vtg_nofix,           vtg_stopped,    hdm,
+    vhw_mag,
 };
 
 // --- talker sentences ------------------------------------------------------
@@ -92,6 +93,9 @@ pub const hdg = "$HCHDG,101.1,,,7.1,W*3C";
 /// The same compass with no variation available: true heading is unknown.
 pub const hdg_novar = "$HCHDG,101.1,,,,*43";
 
+/// The older sentence of the same compass. It has no place for a variation.
+pub const hdm = "$HCHDM,101.1,M*28";
+
 pub const dpt = "$SDDPT,4.1,0.5,100.0*54";
 pub const dbt = "$SDDBT,17.5,f,5.3,M,2.9,F*38";
 
@@ -99,6 +103,8 @@ pub const dbt = "$SDDBT,17.5,f,5.3,M,2.9,F*38";
 pub const mwv_apparent = "$WIMWV,214.8,R,0.1,K,A*28";
 pub const mwv_true = "$WIMWV,045.0,T,10.5,N,A*10";
 
+/// A log with a magnetic compass: the true field is empty.
+pub const vhw_mag = "$VWVHW,,T,262.0,M,5.5,N,10.2,K*4F";
 pub const mwd = "$WIMWD,220.0,T,209.0,M,12.0,N,6.2,M*66";
 pub const vhw = "$VWVHW,274.0,T,262.0,M,5.5,N,10.2,K*60";
 
