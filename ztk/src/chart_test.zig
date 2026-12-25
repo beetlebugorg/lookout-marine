@@ -402,6 +402,7 @@ const Core = struct {
     hidden_list: [2]c.Text = undefined,
     hidden_count: usize = 0,
     alone_saved: c_int = 0,
+    full_saved: c_int = 0,
     mark: c.Marker = .{},
     /// The reads that nobody freed.
     open_reads: i32 = 0,
@@ -770,11 +771,13 @@ const Core = struct {
             @memcpy(o[0 .. text.len + 1], text[0 .. text.len + 1]);
         }
     }
-    fn storeFlag(s: *c.Store, _: [*:0]const u8, _: [*:0]const u8, _: c_int) callconv(.c) c_int {
-        return of(@ptrCast(s)).alone_saved;
+    fn storeFlag(s: *c.Store, _: [*:0]const u8, key: [*:0]const u8, _: c_int) callconv(.c) c_int {
+        const x = of(@ptrCast(s));
+        return if (std.mem.eql(u8, std.mem.span(key), "full")) x.full_saved else x.alone_saved;
     }
-    fn storeSetFlag(s: *c.Store, _: [*:0]const u8, _: [*:0]const u8, on: c_int) callconv(.c) void {
-        of(@ptrCast(s)).alone_saved = on;
+    fn storeSetFlag(s: *c.Store, _: [*:0]const u8, key: [*:0]const u8, on: c_int) callconv(.c) void {
+        const x = of(@ptrCast(s));
+        if (std.mem.eql(u8, std.mem.span(key), "full")) x.full_saved = on else x.alone_saved = on;
     }
 
     fn layerAdd(h: *c.Handle, path: [*:0]const u8) callconv(.c) c_int {
@@ -2244,6 +2247,22 @@ test "the first start is over for good after one time" {
     setup.recall(&r.ch);
     try r.expect("lookout::setup done", "1");
     try r.expect("lookout::setup done 0", "0");
+}
+
+test "full screen is as it was left, and no other setting moves with it" {
+    var r: Rig = undefined;
+    try r.init();
+    defer r.deinit();
+    r.ch.store = @ptrCast(&r.core);
+    const setup = @import("areas/setup.zig");
+    setup.recall(&r.ch);
+    try r.expect("lookout::setup full", "0");
+    try r.expect("lookout::setup full 1; list [lookout::setup full] [lookout::setup done]", "1 0");
+    _ = try r.it.eval("lookout::chart open {a}");
+    try r.until("lookout::chart state", "open");
+    setup.recall(&r.ch);
+    try r.expect("list [lookout::setup full] [lookout::setup done]", "1 0");
+    try r.expect("lookout::setup full 0", "0");
 }
 
 test "each setting has a type, a value, a default, and its limits" {
