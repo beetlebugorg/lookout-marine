@@ -18,6 +18,10 @@ cd "$(dirname "$0")/.."
 app=$PWD/zig-out/iphone/LookoutMarine.app
 [ -d "$app" ] || { echo "There is no $app: sh scripts/package-iphone.sh" >&2; exit 1; }
 mkdir -p "$out"
+# The files of --stdout and --stderr need a full path: with a relative
+# one, the launch failed with EROFS (a read-only file system), and
+# SpringBoard said that it denied the request.
+out=$(cd "$out" && pwd)
 
 # The last device of the kind in the list of Xcode is the one of the newest
 # runtime.
