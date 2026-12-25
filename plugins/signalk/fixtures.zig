@@ -131,15 +131,16 @@ pub const heading_delta =
 ;
 
 // ---------------------------------------------------------------------------
-// BUILT — the three wind paths in one delta. The specification's schema calls
+// BUILT — the four wind paths in one delta. The specification's schema calls
 // `angleApparent` "negative to port", which is the host's own convention read
 // from the other side.
 // ---------------------------------------------------------------------------
 
 pub const wind_delta =
-    \\{"context":"vessels.self","updates":[{"timestamp":"2026-08-07T12:00:01.000Z","values":[{"path":"environment.wind.speedApparent","value":5.66},{"path":"environment.wind.angleApparent","value":-0.4},{"path":"environment.wind.directionTrue","value":3.5}]}]}
+    \\{"context":"vessels.self","updates":[{"timestamp":"2026-08-07T12:00:01.000Z","values":[{"path":"environment.wind.speedApparent","value":5.66},{"path":"environment.wind.angleApparent","value":-0.4},{"path":"environment.wind.directionTrue","value":3.5},{"path":"environment.wind.speedTrue","value":5.1}]}]}
 ;
 pub const wind_expect_speed_mps = 5.66;
+pub const wind_expect_true_speed_mps = 5.1;
 pub const wind_expect_angle_deg = -22.918311805232918;
 pub const wind_expect_direction_deg = 200.53522829578813;
 
