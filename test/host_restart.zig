@@ -52,12 +52,19 @@ const trap_timer_id: u64 = 515151;
 /// makes `lk_start` trap, so a test can turn it on while the plugin runs and
 /// watch every restart fail.
 fn fixtureManifest(comptime id: []const u8, comptime trap_at_start: []const u8) []const u8 {
+    return manifestWith(id, trap_at_start, "\"overlay.draw\",\"alerts.raise\"");
+}
+
+fn manifestWith(comptime id: []const u8, comptime trap_at_start: []const u8, comptime caps: []const u8) []const u8 {
     return "{\"id\":\"" ++ id ++ "\",\"name\":\"Trap fixture\",\"api\":1," ++
-        "\"capabilities\":[\"overlay.draw\",\"alerts.raise\"]," ++
+        "\"capabilities\":[" ++ caps ++ "]," ++
         "\"settings\":{\"groups\":[" ++
         "{\"label\":\"Fixture\",\"tab\":\"advanced\",\"fields\":[" ++
         "{\"key\":\"mark\",\"label\":\"Mark\",\"kind\":\"number\",\"min\":0,\"max\":1000,\"default\":0}," ++
         "{\"key\":\"trap_at_start\",\"label\":\"Trap at start\",\"kind\":\"toggle\",\"default\":" ++ trap_at_start ++ "}," ++
+        "{\"key\":\"raises\",\"label\":\"Raises an alarm\",\"kind\":\"toggle\",\"default\":false}," ++
+        "{\"key\":\"brings_position\",\"label\":\"Brings the position\",\"kind\":\"toggle\",\"default\":false}," ++
+        "{\"key\":\"brings_ships\",\"label\":\"Brings the ships\",\"kind\":\"toggle\",\"default\":false}," ++
         "{\"key\":\"trap_at_shutdown\",\"label\":\"Trap at shutdown\",\"kind\":\"toggle\",\"default\":false}]}," ++
         "{\"label\":\"Connections\",\"tab\":\"connections\",\"list\":{\"key\":\"connections\"," ++
         "\"add_label\":\"Add Gateway\"," ++
@@ -578,6 +585,111 @@ test "a plugin that fails its first start has its restarts, and then raises the 
     try std.testing.expectEqual(@as(usize, 1), std.mem.count(u8, up.items, "\"severity\""));
     // The first start and three more.
     try std.testing.expectEqual(@as(usize, 4), rig.sink.count("trapping on purpose inside lk_start"));
+    rig.h.stop();
+}
+
+// The plugins for the instruments raise no alarm of their own. When one of them is
+// gone, the ships and the position go from the chart, and that must not be silent.
+// A boat with no instruments hears nothing of a plugin that never had a word to say.
+test "a plugin that brought the position or the ships has an alarm when it stops for good" {
+    const alloc = std.testing.allocator;
+    const Case = struct { settings: []const u8, body: ?[]const u8 };
+    for ([_]Case{
+        .{ .settings = "\"brings_position\":true,\"brings_ships\":true", .body = "The position and the ships from it are missing now. Start Lookout again." },
+        .{ .settings = "\"brings_ships\":true", .body = "\"The ships from it are missing now. Start Lookout again." },
+        .{ .settings = "\"brings_position\":true", .body = "\"The position from it is missing now. Start Lookout again." },
+        .{ .settings = "\"mark\":1", .body = null },
+    }) |c| {
+        var rig = try Rig.init(alloc, .{ .restart_backoff_ms = &.{ 30, 60, 90 } });
+        defer rig.deinit();
+        try rig.stage(false);
+        try rig.tmp.dir.writeFile(io, .{ .sub_path = trap_id ++ ".manifest.json", .data = manifestWith(trap_id, "false", "\"overlay.draw\",\"vessel.publish\",\"ais.publish\"") });
+        try rig.h.loadDir(rig.dir_path);
+        const trap = rig.h.find(trap_id) orelse return error.TrapNotLoaded;
+        var buf: [128]u8 = undefined;
+        try rig.h.configSet(trap_id, try std.fmt.bufPrint(&buf, "{{{s}}}", .{c.settings}));
+        try rig.h.start();
+
+        // It breaks once and comes back, and that makes no sound.
+        rig.br.push(trap.index, broker.Kind.timer, trap_timer_id, "");
+        try waitCount(rig.sink, "restarted (attempt 1 of 3)", 1);
+        try std.testing.expect(!rig.br.alertsUp());
+
+        try rig.h.configSet(trap_id, "{\"trap_at_start\":true}");
+        try waitCount(rig.sink, "events, new settings", 1);
+        rig.br.push(trap.index, broker.Kind.timer, trap_timer_id, "");
+        try waitCount(rig.sink, "stopped after 3 failed restarts", 1);
+        var tries: usize = 0;
+        while (!rig.br.alertsUp() and tries < 40) : (tries += 1) broker.sleepMs(10);
+
+        var up: std.ArrayList(u8) = .empty;
+        defer up.deinit(alloc);
+        try rig.br.alertsJson(&up);
+        try std.testing.expectEqual(@as(usize, if (c.body == null) 0 else 1), std.mem.count(u8, up.items, "\"severity\""));
+        if (c.body) |body| {
+            try std.testing.expect(std.mem.indexOf(u8, up.items, "\"severity\":\"alarm\",\"title\":\"Trap fixture has stopped\"") != null);
+            try std.testing.expect(std.mem.indexOf(u8, up.items, body) != null);
+        }
+        rig.h.stop();
+    }
+}
+
+// The skipper is below when the anchor drags, and the plugin breaks before they
+// answer. The alarm must still sound: a crash says nothing about the anchor.
+test "a crash keeps an alarm that nobody answered" {
+    const alloc = std.testing.allocator;
+    var rig = try Rig.init(alloc, .{ .restart_backoff_ms = &.{ 30, 60, 90 } });
+    defer rig.deinit();
+    try rig.stage(false);
+    try rig.h.loadDir(rig.dir_path);
+    const trap = rig.h.find(trap_id) orelse return error.TrapNotLoaded;
+    try rig.h.start();
+    var up: std.ArrayList(u8) = .empty;
+    defer up.deinit(alloc);
+
+    try rig.h.configSet(trap_id, "{\"raises\":true}");
+    try waitCount(rig.sink, "events, new settings", 1);
+    try rig.br.alertsJson(&up);
+    try std.testing.expectEqual(@as(usize, 2), std.mem.count(u8, up.items, "\"severity\""));
+
+    rig.br.push(trap.index, broker.Kind.timer, trap_timer_id, "");
+    try waitCount(rig.sink, "restarted (attempt 1 of 3)", 1);
+    up.clearRetainingCapacity();
+    try rig.br.alertsJson(&up);
+    // The warning goes quiet, as it makes no sound and nobody stands behind it.
+    try std.testing.expectEqual(@as(usize, 1), std.mem.count(u8, up.items, "\"severity\""));
+    try std.testing.expect(std.mem.indexOf(u8, up.items, "\"severity\":\"alarm\",\"title\":\"Anchor dragged\",\"body\":\"30 m out\"") != null);
+    try std.testing.expect(std.mem.indexOf(u8, up.items, "\"acknowledged\":false") != null);
+    const id = std.mem.indexOf(u8, up.items, "\"id\":").?;
+    const kept = try alloc.dupe(u8, up.items[id..][0..8]);
+    defer alloc.free(kept);
+
+    // The new instance raises it again: the same alarm, and not a second one.
+    try rig.h.configSet(trap_id, "{\"mark\":2}");
+    try waitCount(rig.sink, "events, new settings", 2);
+    up.clearRetainingCapacity();
+    try rig.br.alertsJson(&up);
+    try std.testing.expectEqual(@as(usize, 1), std.mem.count(u8, up.items, "Anchor dragged"));
+    try std.testing.expect(std.mem.indexOf(u8, up.items, kept) != null);
+
+    // It breaks for good. Both alarms are there, the anchor and the plugin.
+    try rig.h.configSet(trap_id, "{\"raises\":false,\"trap_at_start\":true}");
+    try waitCount(rig.sink, "events, new settings", 3);
+    rig.br.push(trap.index, broker.Kind.timer, trap_timer_id, "");
+    try waitCount(rig.sink, "stopped after 3 failed restarts", 1);
+    var tries: usize = 0;
+    while (tries < 200) : (tries += 1) {
+        up.clearRetainingCapacity();
+        try rig.br.alertsJson(&up);
+        if (std.mem.indexOf(u8, up.items, "Trap fixture has stopped") != null) break;
+        broker.sleepMs(10);
+    }
+    try std.testing.expect(std.mem.indexOf(u8, up.items, "Trap fixture has stopped") != null);
+    try std.testing.expect(std.mem.indexOf(u8, up.items, "Anchor dragged") != null);
+
+    // A person takes the right away, and with it all that it raised.
+    try rig.h.grantSet(trap_id, "alerts.raise", false);
+    try std.testing.expect(!rig.br.alertsUp());
     rig.h.stop();
 }
 

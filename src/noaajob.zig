@@ -2683,11 +2683,17 @@ pub const Handle = struct {
         for (self.prep.bands[0..view.prepared]) |band| {
             if (band >= 1 and band <= 6) view.band_done[band - 1] += 1;
         }
+        // A scale that is whole goes onto the chart while the next one is made,
+        // so a person sees the coast long before the last harbor is ready.
+        const more = scalesDone(view) > scalesDone(self.svc.prep) and view.prepared < view.to_prepare;
         if (!std.meta.eql(view, self.svc.prep)) {
             self.svc.prep = view;
             self.svc.changed = true;
         }
-        if (st.running) return;
+        if (st.running) {
+            if (more and !self.prep.stopped) _ = sets.rescan(self.prep.path);
+            return;
+        }
 
         sets.noteBake(self.prep.path, b.ins(job), st.ok and !self.prep.stopped);
         self.prep.baked = st.baked;
@@ -2699,6 +2705,12 @@ pub const Handle = struct {
         self.prep.stage = .scan_out;
         _ = sets.rescan(self.prep.path);
         self.awaitScanOut();
+    }
+
+    fn scalesDone(view: PrepView) usize {
+        var n: usize = 0;
+        for (view.band_done, view.band_total) |done, total| n += @intFromBool(total > 0 and done == total);
+        return n;
     }
 
     fn awaitScanOut(self: *Handle) void {
@@ -4388,6 +4400,37 @@ test "a prepare counts by band while it runs" {
     f.h.adopt();
     try testing.expectEqual(@as(u32, 2), f.h.poll().prepared);
     try testing.expectEqual(@as(u32, 2), f.h.poll().band_done[4]);
+    f.h.cancel();
+    _ = adoptUntil(&f, runEnded);
+}
+
+test "a scale that is whole goes onto the list while the next one is made" {
+    var f: ApplyFixture = undefined;
+    try prepareFixture(&f);
+    defer f.deinit();
+    fake_hold = true;
+    defer fake_hold = false;
+
+    f.h.download(&.{5}, f.dest, false);
+    try respondCells(&f, 0);
+    _ = adoptUntil(&f, baking);
+    // One of the three cells is a wide one, so there are two scales.
+    f.h.prep.bands[0] = 1;
+    f.h.svc.prep.band_total = .{ 1, 0, 0, 0, 2, 0 };
+    f.settle();
+    try testing.expectEqual(@as(usize, 0), onlySet(&f).charts);
+
+    const job = fakeJob(f.h.prep.job.?);
+    const io = std.Io.Threaded.global_single_threaded.io();
+    for ([_]usize{ 1, 1 }, 0..) |charts, i| {
+        try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = job.outs[i], .data = "chart" });
+        job.done += 1;
+        f.h.adopt();
+        f.settle();
+        // The first cell is a whole scale. The second one is half of the next.
+        try testing.expectEqual(charts, onlySet(&f).charts);
+    }
+    try testing.expectEqual(@as(u8, 1), f.h.poll().preparing);
     f.h.cancel();
     _ = adoptUntil(&f, runEnded);
 }

@@ -144,6 +144,7 @@ fn applyPublish(p: *Plugin, json: []const u8) i32 {
             p.broker.say(level_warn, p.id, "publish {s}: {s}", .{ path, @errorName(e) });
             continue;
         };
+        if (std.mem.eql(u8, path, "navigation.position") and !std.mem.eql(u8, text.items, "null")) p.brought.position = true;
         applied += 1;
     }
     return applied;
@@ -206,6 +207,7 @@ fn applyAisUpsert(p: *Plugin, json: []const u8) i32 {
             p.broker.say(level_warn, p.id, "ais_upsert {d}: {s}", .{ mmsi, @errorName(e) });
             continue;
         };
+        p.brought.ships = true;
         applied += 1;
     }
     return applied;
