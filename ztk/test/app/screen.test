@@ -2035,11 +2035,11 @@ test library.opened-file-2 {a file that a plugin reads goes to it, and another o
 } -result {{{plugin open /d/GFS.grib2 -command {chart::Offered /d/GFS.grib2}} {plugin open /d/a.031 -command {chart::Offered /d/a.031}}} {{library prepare /d/a.031}} Charts 1 {} 1}
 
 test plugin.install-2 {an update says what is new, and an older version says so} -body {
-    screen_on computer file [dict merge $::tides {installed {version 2.0 origin installed adds {"Raise alarms."} drops {} older 1}}]
+    screen_on computer file [dict merge $::tides {installed {version 2.0 origin installed adds {"Raise alarms."} off {"Draw on the chart."} drops {} older 1}}]
     plugin::Offer /d/Tides.lkplug
     update
-    list [drive::sees "Version 1.0, in place of version 2.0."] [drive::sees "This version is older than the one that you have."] [drive::sees "Raise alarms."] [llength [drive::Name [drive::find Update -role button]]]
-} -result {1 1 1 1}
+    list [drive::sees "Version 1.0, in place of version 2.0."] [drive::sees "This version is older than the one that you have."] [drive::sees "Raise alarms."] [drive::sees "You switched off, and it stays off"] [drive::sees "It has already"] [llength [drive::Name [drive::find Update -role button]]]
+} -result {1 1 1 1 1 1}
 
 test plugin.install-3 {a damaged file says why, and opens nothing} -body {
     screen_on phone

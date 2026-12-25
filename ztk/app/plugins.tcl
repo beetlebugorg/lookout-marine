@@ -461,7 +461,10 @@ proc plugin::Question {path} {
         set adds [dict get $old adds]
         if {$adds ne ""} { page::head "New: it wants to" } else { page::say "It asks for nothing new." }
         foreach line $adds { page::state [Line $line] "" "" none }
-        set rights [lmap line $rights { if {$line in $adds} continue; set line }]
+        set off [dict get $old off]
+        if {$off ne ""} { page::head "You switched off, and it stays off" }
+        foreach line $off { page::state [Line $line] "" Off off }
+        set rights [lmap line $rights { if {$line in $adds || $line in $off} continue; set line }]
         if {$rights ne ""} { page::head "It has already" }
     } else { page::head "It wants to" }
     if {$rights eq "" && !$update} { page::say "It asks for nothing." }
