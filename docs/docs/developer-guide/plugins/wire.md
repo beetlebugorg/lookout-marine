@@ -25,7 +25,7 @@ the SDK, `src/plugin/broker.zig`
 implements every import, and `src/plugin/host.zig` parses every manifest. `src/plugin/wasm.zig` bounds WASI.
 
 The wire protocol version is **1**, and it is unstable:
-[what that means for you](index.md#the-abi-is-version-0-and-unstable). The last
+[what that means for you](index.md#the-wire-protocol-is-version-1-and-unstable). The last
 section is the raw module contract, for writing a library in another language.
 
 ## Event kinds

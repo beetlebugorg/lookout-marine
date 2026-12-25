@@ -55,7 +55,7 @@ another program on the core: `src/main.zig` is one, and it has no window.
 A screen is text, not a compiled program. You change a file in `ztk/app/`, start the
 app again, and see it, with no build. Refer to [Changing the app](changing-the-app.md).
 
-## How a drag reaches the chart {#threads}
+## How a drag reaches the chart
 
 The app has two threads that matter here.
 

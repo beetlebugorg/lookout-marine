@@ -132,7 +132,7 @@ Built and usable today:
 - `lookout-plugin-dev`, a harness that runs your plugin against a recorded log
   and renders the result to a PNG.
 
-## The wire protocol is version 1 and unstable {#the-abi-is-version-0-and-unstable}
+## The wire protocol is version 1 and unstable
 
 Your module reports the protocol version it speaks. It is 1, and Lookout refuses
 any module that reports another number. The number confirms that the module and

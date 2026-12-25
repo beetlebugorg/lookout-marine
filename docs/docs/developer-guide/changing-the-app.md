@@ -106,7 +106,7 @@ Do this when a screen needs something that no command gives.
    export in `src/capi/`.
 2. Add it to `ztk/src/c.zig`: the declaration, and the field in `Api` and in `core`.
 3. Add a verb to the file of its area in `ztk/src/areas/`. An action or a question is a
-   job for the chart thread. Refer to [the threads](architecture.md#threads).
+   job for the chart thread. Refer to [the threads](architecture.md#how-a-drag-reaches-the-chart).
 4. Test the verb in `ztk/src/chart_test.zig` with a stand-in, and in `ztk/test/core/`
    with the real core.
 
