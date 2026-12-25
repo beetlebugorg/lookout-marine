@@ -44,11 +44,10 @@ pages {
     docs/docs/user-guide/files-and-backups.md  user-guide/files-and-backups/  "Files and backups"
     group {Developer guide}
     docs/docs/developer-guide/architecture.md  developer-guide/architecture/  "Architecture"
-    docs/docs/developer-guide/macos.md  developer-guide/macos/  "macOS, iPadOS and iOS"
-    docs/docs/developer-guide/linux.md  developer-guide/linux/  "Linux"
-    docs/docs/developer-guide/windows.md  developer-guide/windows/  "Windows"
+    docs/docs/developer-guide/building.md  developer-guide/building/  "Building Lookout"
+    docs/docs/developer-guide/changing-the-app.md  developer-guide/changing-the-app/  "Changing the app"
     docs/docs/developer-guide/android.md  developer-guide/android/  "Android"
-    docs/docs/developer-guide/screenshots.md  developer-guide/screenshots/  "Screenshot protocol"
+    docs/docs/developer-guide/screenshots.md  developer-guide/screenshots/  "Pictures of the app"
     group {Developer guide/Plugins}
     docs/docs/developer-guide/plugins/index.md  developer-guide/plugins/  "Plugins"
     docs/docs/developer-guide/plugins/recipes.md  developer-guide/plugins/recipes/  "Recipes"
