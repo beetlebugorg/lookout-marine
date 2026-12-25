@@ -96,10 +96,10 @@ Lookout has four messages about a chart that you must not trust.
 
 | Lookout says | What it means | What to do |
 |---|---|---|
-| **NOAA has new editions** | NOAA changed the chart after you got it. A new wreck or a moved buoy can be missing | Press the line, and then **Get new editions** |
+| **NOAA has new editions** | NOAA changed the chart after you got it. A new wreck or a moved buoy can be missing | Press the line, and then the blue button, such as **Get 3 new editions** |
 | **NOAA has withdrawn charts** | NOAA does not list the chart any more. It gets no updates | Choose the water again to get the charts that replace it |
-| **Old charts can miss a danger** | A newer file is in your folder, or an older Lookout made the chart | Press the line, press the name of the folder, and then **Get files ready** |
-| **2 files not ready**, on the page **Charts** | Lookout made no chart from these files yet | Press the name of the folder, and then **Get files ready** |
+| **Old charts can miss a danger** | A newer file is in your folder, or an older Lookout made the chart | Press the line, press the name of the folder, and then the blue button, such as **Get 2 files ready**. With no such button, the source files are gone: get these charts again |
+| **2 files not ready**, on the page **Charts** | Lookout made no chart from these files yet | Press the name of the folder, and then **Get 2 files ready** |
 
 A chart that is old still draws. An old chart with a warning is better than an empty
 sea, but it is not a chart to steer by.
@@ -127,3 +127,5 @@ For a folder of your own, press its name on the page **Charts**, and then **Remo
 the list**. Lookout deletes the charts that it made. Your own files stay.
 
 Next: [reading a harbor at each scale](chart-window.md).
+
+<!-- not here: The app looked today at 08:14 -->

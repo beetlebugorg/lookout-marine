@@ -80,3 +80,5 @@ the one below the keel. See [what Lookout reads](#knowing-what-lookout-reads).
 
 An AIS transponder on board can send your own position too. Set the MMSI of your boat
 in the server, and it knows that this ship is you.
+
+<!-- not here: Allow Readonly Access -->
