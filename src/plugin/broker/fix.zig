@@ -72,10 +72,10 @@ pub const Watch = struct {
         self.mono_ms = mono_ms;
         self.wall_ms = wall_ms;
         if (slept) {
-            // The instruments get the full time again to come back.
+            // The instruments get the full time again to come back. An alarm that
+            // is up stays, so it still ends when they do.
             self.seen_ms = mono_ms;
             self.back_since = null;
-            self.up = false;
         }
 
         if (source) |s| {
@@ -222,6 +222,18 @@ test "a change of another plugin does not stop the watch" {
     try t.expect(!r.w.forget(1, 6, r.now));
     r.go(null, 31);
     try t.expectEqual(@as(usize, 1), r.lost);
+}
+
+test "an alarm that is up in a sleep ends when the position is back" {
+    var r: Run = .{};
+    r.go(7, 60);
+    r.go(null, 40);
+    r.wall += 8 * 3_600_000;
+    r.go(null, 5);
+    try t.expect(r.w.up);
+    r.go(7, 31);
+    try t.expectEqual(@as(usize, 1), r.lost);
+    try t.expectEqual(@as(usize, 1), r.back);
 }
 
 test "a computer that slept gives the instruments 30 seconds" {

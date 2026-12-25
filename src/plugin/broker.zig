@@ -1045,8 +1045,7 @@ pub const Broker = struct {
         defer json.deinit(self.alloc);
         self.writeStopped(&json, name, missing, alarms) catch return;
         _ = self.raise(p, json.items, true);
-        // It says that the position is missing, so no second alarm says it.
-        self.forgetFix(index);
+        self.replaceLostFix(p);
         self.tellNews();
     }
 
@@ -1067,6 +1066,18 @@ pub const Broker = struct {
         if (told == .nothing) return;
         if (told == .lost) _ = self.hold(host_index, host_id, lost_fix, true);
         self.tellNews();
+    }
+
+    /// The plugin that gave the position has stopped for good, and its own alarm
+    /// says that the position is missing. "No position" came some seconds before,
+    /// during the tries to start it again, so it goes, answered or not.
+    fn replaceLostFix(self: *Broker, p: *const Plugin) void {
+        self.mu.lock();
+        defer self.mu.unlock();
+        if (!self.fix_watch.forget(p.source, p.source_span, monoMs())) return;
+        for (self.alerts.items, 0..) |a, i| {
+            if (a.plugin == host_index and std.mem.eql(u8, a.key, lost_fix.key)) return self.removeAlertLocked(i);
+        }
     }
 
     /// The person changed this plugin, so its position can end with no alarm.
@@ -3178,6 +3189,35 @@ test "a lost position is one alarm of the host, which ends when the position is 
     b.withdraw(0, .vessel_publish, f.wall);
     try f.go(null, 120);
     try t.expectEqual(@as(usize, 0), b.alerts.items.len);
+}
+
+test "a plugin that stops for good leaves one alarm, also when the position was lost before" {
+    var vessels = try vstore.Store.init(t.allocator);
+    defer vessels.deinit();
+    var ais = ais_store.AisStore.init(t.allocator);
+    defer ais.deinit();
+    var b = Broker.init(t.allocator, &vessels, &ais, .{});
+    defer b.deinit();
+    var gives = Caps.empty;
+    gives.insert(.vessel_publish);
+    var p = Plugin{ .broker = &b, .index = 0, .id = "org.beetlebug.gps", .source = 1, .source_span = 3, .caps = gives };
+    p.brought.position = true;
+    try b.registerPlugin(&p);
+
+    // The tries to start it again need 36 s, so "No position" comes first.
+    const mono = monoMs();
+    const wall = wallMs();
+    try vessels.set("navigation.position", "{\"lat\":1,\"lon\":2}", wall, 2);
+    b.watchFix(mono, wall);
+    b.dropPlugin(0, wall, .broke);
+    var ms: i64 = 0;
+    while (ms <= 36_000) : (ms += 100) b.watchFix(mono + ms, wall + ms);
+    try t.expectEqual(@as(usize, 1), b.alerts.items.len);
+    try t.expectEqualStrings("No position", b.alerts.items[0].title);
+
+    b.alarmStopped(0, "GPS", false);
+    try t.expectEqual(@as(usize, 1), b.alerts.items.len);
+    try t.expectEqualStrings("GPS has stopped", b.alerts.items[0].title);
 }
 
 test "a bus frame reaches exactly the plugins whose grant lists the topic" {
