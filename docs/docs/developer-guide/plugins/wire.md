@@ -68,6 +68,12 @@ only refuse: a grant that has gone means the calls it covered will answer -1, an
 whatever earlier calls produced has already been taken back. It is not the
 permission. Every call is still checked on its own, whether or not you read this.
 
+A network grant that goes ends what is open under it. Your plugin gets
+`TCP_CLOSED` or `WS_CLOSED` for each connection, and the one `HTTP_RESPONSE` of
+each request, with status 0. A UDP socket closes with no event of its own. A dial
+answers -1 until the grant comes back. The connection lists of the SDK dial again
+then.
+
 Losing `overlay.draw` is the case worth writing for. Cancel the timer that
 drives your scene, forget the diff you were keeping, because the host has
 already removed what it described, and post one status line saying why the

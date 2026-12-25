@@ -2460,6 +2460,9 @@ fn Wiring(comptime P: type) type {
                     if (comptime D.has_ais) {
                         if (raw_lk.granted(payload, "ais.read")) _ = raw_lk.aisSubscribe();
                     }
+                    if (comptime D.has_connections) {
+                        P.Connections.lkGranted(P, raw_lk.granted(payload, "net.tcp-client"), raw_lk.granted(payload, "net.ws"));
+                    }
                     if (comptime @hasDecl(P, "onView")) {
                         if (raw_lk.granted(payload, "view.read")) _ = raw_lk.viewSubscribe();
                     }

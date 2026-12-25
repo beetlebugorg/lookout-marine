@@ -320,6 +320,10 @@ pub fn Connections(comptime opts: Opts) type {
 
         var conns: [schema.max_rows]Connection = @splat(.{});
         var status_timer: i64 = -1;
+        /// The two permissions, TCP and then WebSocket, as Lookout last said
+        /// them, and whether one that was on is off now.
+        var may: [2]bool = @splat(true);
+        var off: [2]bool = @splat(false);
         var last_status: schema.Str(768) = .{};
         /// Rows in the mariner's list that this plugin could not take, because
         /// the list is full. A silent drop is a row in the settings window that
@@ -382,6 +386,23 @@ pub fn Connections(comptime opts: Opts) type {
 
         pub fn lkConfig(comptime P: type, config: std.json.Value) void {
             reconcile(P, config);
+            postStatus(P);
+        }
+
+        /// What the mariner allows now. Lookout ends each open connection of a
+        /// permission that is switched off, and refuses the dial after it, so
+        /// a refused row is dialled again when the permission comes back.
+        pub fn lkGranted(comptime P: type, tcp: bool, ws: bool) void {
+            const now = [2]bool{ tcp, ws };
+            const back = [2]bool{ tcp and !may[0], ws and !may[1] };
+            for (now, &may, &off) |n, *m, *o| {
+                o.* = !n and (o.* or m.*);
+                m.* = n;
+            }
+            if (!back[0] and !back[1]) return;
+            for (&conns) |*r| {
+                if (r.used and r.conn == .refused and back[@intFromBool(r.ws)]) open(P, r);
+            }
             postStatus(P);
         }
 
@@ -500,7 +521,7 @@ pub fn Connections(comptime opts: Opts) type {
                 // ever, so the connection stops and says what is wrong. Both
                 // transports, because both grants carry their reach.
                 r.conn = .refused;
-                r.detail.set(if (r.ws) opts.refused_detail else opts.refused_detail_tcp);
+                r.detail.set(if (off[@intFromBool(r.ws)]) "permission to connect is off" else if (r.ws) opts.refused_detail else opts.refused_detail_tcp);
                 return;
             }
         }
@@ -1243,4 +1264,39 @@ test "pausing a connection during the silence does not dial it again" {
     try t.expectEqual(@as(i64, -1), r.retry_timer);
     try t.expectEqual(@as(usize, 0), hooks.countSince(from, .tcp_connect));
     try t.expectEqual(@as(usize, 0), hooks.countSince(from, .timer_set));
+}
+
+test "a permission that comes back dials again, and one that is off says so" {
+    const F = Fixture("permission", 30_000);
+    hooks.reset();
+    F.reset();
+    const cfg = try parseConfig(
+        \\{"permission":[{"id":"a","host":"10.0.0.9","port":10110,"enabled":true}]}
+    );
+    defer cfg.deinit();
+    defer F.List.lkShutdown();
+
+    const sock = F.connect(cfg.value);
+    const r = F.row("a");
+    // What Lookout says once after the start dials nothing.
+    var from = hooks.mark();
+    F.List.lkGranted(F, true, false);
+    try t.expectEqual(@as(usize, 0), hooks.countSince(from, .tcp_connect));
+
+    // Off: Lookout ends the connection, and refuses the next dial.
+    _ = F.List.lkEvent(F, .{ .tcp_closed = sock });
+    F.List.lkGranted(F, false, false);
+    hooks.forceTcpConnect(-1, 1);
+    _ = F.List.lkTimer(F, r.retry_timer);
+    try t.expectEqual(RowState.refused, r.conn);
+    try t.expectEqualStrings("permission to connect is off", r.detail.text());
+
+    // A change of another permission dials nothing, and this one does.
+    from = hooks.mark();
+    F.List.lkGranted(F, false, true);
+    try t.expectEqual(@as(usize, 0), hooks.countSince(from, .tcp_connect));
+    F.List.lkGranted(F, true, true);
+    try t.expectEqual(@as(usize, 1), hooks.countSince(from, .tcp_connect));
+    _ = F.List.lkEvent(F, .{ .tcp_connected = r.sock });
+    try t.expectEqual(RowState.connected, r.conn);
 }
