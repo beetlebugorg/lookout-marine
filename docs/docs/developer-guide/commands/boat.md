@@ -40,16 +40,21 @@ state live lon -76.4767 lat 38.9763
 |---|---|---|
 | `list` | State | A dict for each alert, the most urgent one first |
 | `ack ID` | Action | Confirms the alert |
+| `place ID -command CMD` | Question | Where the ship of the alert and the boat are on the screen |
 
 ```tcl
 % lookout::alert list
 {id 1 severity alarm title {AIS CPA alarm} body {899000001 is closing inside your CPA limit} plugin org.beetlebug.ais raised ... acknowledged 0}
+% lookout::alert place 1 -command answer
+ok {vessel {... ...} ...}
 % lookout::alert ack 1
 % lookout::alert list
 {id 1 ... acknowledged 1}
 ```
 
 `severity` is `notice`, `warning`, or `alarm`. `raised` is in seconds since 1970. An alert stays in the list after `ack` and goes when the danger is over.
+
+`place` gives a dict with `vessel` and `boat`, each with x and y in points of the widget. One that nobody knows is not in the dict. A place can be outside of the widget. Use the places to keep your message away from the danger that it is about.
 
 Your script must show an alarm and sound it. The commands do neither.
 
