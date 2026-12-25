@@ -103,8 +103,13 @@ pub fn onData(conn: *Connections.Connection, bytes: []const u8) void {
 - **`drop` gives the value back** when its source says that it has none. It answers true
   when this source was the holder, with the same kind as in `take`. Send `clear` then.
 
+Two receivers with the same name are one source for `lk.Hold`, and the boat still jumps.
+Two GPS receivers can both say `GP`. When the stream has something better to tell them
+apart, use that for the name.
+
 The fourth argument of `take` is the time at which the value was measured. Give the time
-of now when the instrument does not say it.
+of now when the instrument does not say it. Leave out a sentence that comes again with
+its old time and its old place: that receiver hangs, and would hold the value for ever.
 
 ## Making a true heading from a magnetic one
 
