@@ -71,6 +71,7 @@ pub const store = @import("store.zig");
 pub const aisstore = @import("aisstore.zig");
 pub const broker = @import("broker.zig");
 /// The sockets of both systems, for a test that plays the other end.
+pub const guest = @import("guest.zig");
 pub const net = @import("net.zig");
 const stack = @import("stack.zig");
 pub const webio = @import("webio.zig");
@@ -821,6 +822,8 @@ pub const Host = struct {
             break :blk saved.intersectWith(manifest.caps);
         };
 
+        // The numbers after these are for the plugins that the app runs.
+        if (self.entries.items.len >= guest.first_index) return error.TooManyPlugins;
         self.ensureRuntime();
 
         var err: wasm.ErrBuf = .{};

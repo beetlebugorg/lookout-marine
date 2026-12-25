@@ -34,6 +34,7 @@ const c = @import("c.zig");
 const answer = @import("answer.zig");
 const mariner = @import("areas/mariner.zig");
 const state = @import("state.zig");
+const Guests = @import("guests.zig").Guests;
 const Library = @import("library.zig").Library;
 const Noaa = @import("areas/noaa.zig").Noaa;
 const Online = @import("areas/online.zig").Online;
@@ -103,6 +104,8 @@ pub const Chart = struct {
     answers: *answer.Answers,
     shared: state.Shared,
     alerts: state.List,
+    /// The plugins that this app runs
+    guests: Guests,
     library: Library,
     noaa: Noaa,
     online: Online,
@@ -199,6 +202,7 @@ pub const Chart = struct {
         // A job that came after the end, or before a start.
         ch.dropJobs(ch.take(.none).jobs);
         ch.alerts.deinit();
+        ch.guests.deinit();
         ch.library.deinit();
         ch.noaa.state.deinit();
         ch.online.state.deinit();
@@ -389,6 +393,7 @@ pub const Chart = struct {
             break;
         };
         ch.alerts_seq = null;
+        ch.guests.forget();
         ch.api.set_wake(new, wake, ch);
         // Before the plugins load, so each starts with the settings of the person
         // and not with its defaults.
@@ -532,6 +537,7 @@ pub const Chart = struct {
         ch.h = null;
         ch.forgetFiles();
         ch.alerts_seq = null;
+        ch.guests.forget();
         const pins = ch.now.pin_count;
         ch.now = .{ .opens = ch.now.opens, .pin_count = pins, .pins = ch.now.pins };
     }
@@ -823,6 +829,10 @@ pub const Chart = struct {
         const old = ch.shared.get();
         var set = old.changes(s);
         set.LookoutAlerts = ch.readAlerts() catch false;
+        if (ch.h) |h| {
+            set.LookoutGuests = ch.guests.read(ch.api, h);
+            set.LookoutShips = ch.guests.readShips(ch.api, h);
+        }
         // Also with no event: the times of the numbers.
         if (!std.meta.eql(old, s.*)) ch.shared.put(s);
         if (@as(u32, @bitCast(set)) != 0) ch.answers.changed(set);

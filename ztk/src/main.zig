@@ -152,6 +152,7 @@ fn start(init: std.process.Init) !void {
         .answers = &answers,
         .shared = .{ .io = init.io },
         .alerts = .{ .gpa = gpa, .io = init.io },
+        .guests = .{ .gpa = gpa, .io = init.io },
         .plugins = try beside(init.io, a, if (ios) "app/plugins" else "plugins"),
         .store = store,
         .library = .{
@@ -180,6 +181,7 @@ fn start(init: std.process.Init) !void {
     try ui.app.it.register("lookout::marker", @import("areas/marker.zig").run);
     try ui.app.it.register("lookout::boat", @import("areas/boat.zig").run);
     try ui.app.it.register("lookout::alert", @import("areas/alert.zig").run);
+    try ui.app.it.register("lookout::guest", @import("areas/guest.zig").run);
     try ui.app.it.register("lookout::library", @import("areas/library.zig").run);
     try ui.app.it.register("lookout::noaa", @import("areas/noaa.zig").run);
     try ui.app.it.register("lookout::online", @import("areas/online.zig").run);

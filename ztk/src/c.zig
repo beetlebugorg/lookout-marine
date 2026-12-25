@@ -310,6 +310,40 @@ pub const Links = opaque {};
 pub const Link = extern struct { url: Text, name: Text };
 pub const LinkState = extern struct { active: Text, attribution: Text, err: Text, busy: c_int, missing: c_int = 0 };
 
+/// `LOOKOUT_GUEST_*`
+pub const GuestCall = enum(c_int) { publish, ships, alarm, @"alarm-over", tcp, udp, @"web-socket", http, send, end, load, save };
+
+/// `lookout_guest_event`
+pub const GuestEvent = extern struct {
+    pub const Kind = enum(c_int) { opened, data, closed, _ };
+    id: [*]const u8,
+    id_len: usize,
+    handle: i64,
+    kind: Kind,
+    status: c_int,
+    data: [*]const u8,
+    len: usize,
+};
+
+/// `lookout_ship`
+pub const Ship = extern struct {
+    mmsi: u32,
+    kind: c_int,
+    aid: u8,
+    virtual_aid: u8,
+    off_place: u8,
+    distress: u8,
+    @"test": u8,
+    name_len: u8,
+    name: [34]u8,
+    lat: f64,
+    lon: f64,
+    speed: f64,
+    course: f64,
+    heading: f64,
+    age: f64,
+};
+
 pub const Api = struct {
     close: *const fn (*Handle) callconv(.c) void,
     resize: *const fn (*Handle, u32, u32) callconv(.c) c_int,
@@ -383,6 +417,13 @@ pub const Api = struct {
     set_waiting: *const fn (*Handle, [*]const Area, usize) callconv(.c) void,
     overlay_hit: *const fn (*Handle, f32, f32, *Overlay) callconv(.c) c_int,
     overlay_info: *const fn (*Handle, [*:0]const u8, *Overlay) callconv(.c) c_int,
+    overlay_draw: *const fn (*Handle, [*:0]const u8, [*]const u8, usize) callconv(.c) c_int,
+    overlay_clear: *const fn (*Handle, [*:0]const u8) callconv(.c) void,
+    guest_open: *const fn (*Handle, [*:0]const u8, [*]const u8, usize) callconv(.c) c_int,
+    guest_close: *const fn (*Handle, [*:0]const u8, c_int) callconv(.c) void,
+    guest_call: *const fn (*Handle, [*:0]const u8, GuestCall, i64, [*]const u8, usize, [*]const u8, usize, ?[*]u8, usize) callconv(.c) i64,
+    guest_next: *const fn (*Handle, *GuestEvent) callconv(.c) c_int,
+    ships: *const fn (*Handle, ?[*]Ship, usize, ?*u64) callconv(.c) usize,
     tables_read: *const fn (*Handle) callconv(.c) ?*Tables,
     tables_free: *const fn (*Tables) callconv(.c) void,
     tables_all: *const fn (*const Tables, *usize) callconv(.c) List(Table),
@@ -535,6 +576,13 @@ pub const core: Api = .{
     .set_waiting = lookout_set_waiting,
     .overlay_hit = lookout_overlay_hit,
     .overlay_info = lookout_overlay_info,
+    .overlay_draw = lookout_overlay_draw,
+    .overlay_clear = lookout_overlay_clear,
+    .guest_open = lookout_guest_open,
+    .guest_close = lookout_guest_close,
+    .guest_call = lookout_guest_call,
+    .guest_next = lookout_guest_next,
+    .ships = lookout_ships,
     .tables_read = lookout_tables_read,
     .tables_free = lookout_tables_free,
     .tables_all = lookout_tables_all,
@@ -805,6 +853,13 @@ extern fn lookout_marker_remove(h: *Handle, id: u64) c_int;
 extern fn lookout_set_waiting(h: *Handle, areas: [*]const Area, n: usize) void;
 extern fn lookout_overlay_hit(h: *Handle, x_pt: f32, y_pt: f32, out: *Overlay) c_int;
 extern fn lookout_overlay_info(h: *Handle, id: [*:0]const u8, out: *Overlay) c_int;
+extern fn lookout_overlay_draw(h: *Handle, source: [*:0]const u8, json: [*]const u8, len: usize) c_int;
+extern fn lookout_overlay_clear(h: *Handle, source: [*:0]const u8) void;
+extern fn lookout_guest_open(h: *Handle, id: [*:0]const u8, grants: [*]const u8, n: usize) c_int;
+extern fn lookout_guest_close(h: *Handle, id: [*:0]const u8, fault: c_int) void;
+extern fn lookout_guest_call(h: *Handle, id: [*:0]const u8, what: GuestCall, handle: i64, text: [*]const u8, text_len: usize, more: [*]const u8, more_len: usize, out: ?[*]u8, cap: usize) i64;
+extern fn lookout_guest_next(h: *Handle, out: *GuestEvent) c_int;
+extern fn lookout_ships(h: *Handle, out: ?[*]Ship, cap: usize, seq: ?*u64) usize;
 extern fn lookout_tables_read(h: *Handle) ?*Tables;
 extern fn lookout_tables_free(t: *Tables) void;
 extern fn lookout_tables_all(t: *const Tables, out_n: *usize) List(Table);

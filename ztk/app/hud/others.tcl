@@ -3,12 +3,13 @@
 #   hud::other ID NAME WORDS HEALTH   the number of a plugin: WORDS as "12.4 kn", or ""
 #                                     with nothing known, and HEALTH as good, old, or none
 #   hud::other ID                     it has none any more
+#   hud::given                        {ID {NAME WORDS HEALTH} ...}, for a page with all
 #   hud::others FREE                  the frames for a window with FREE points
 #
 # They look like the numbers of the boat. A press opens the panel of the plugin.
 
 namespace eval hud {
-    # ID -> {NAME WORDS HEALTH}, in the order in which they came
+    # ID -> {NAME WORDS HEALTH}
     variable all_others {}
     # ID -> its frame
     variable places {}
@@ -26,13 +27,21 @@ proc hud::other {id args} {
     Other $id
 }
 
+# All of them, in the order in which the person allowed the plugins
+proc hud::given {} {
+    variable all_others
+    set all [dict filter $::guest::allowed script {id rights} { dict exists $all_others $id }]
+    dict for {id rights} $all { dict set all $id [dict get $all_others $id] }
+    return [dict merge $all $all_others]
+}
+
 proc hud::others {free} {
     variable all_others
     variable places
     variable places_next
     variable numbers
     set room [expr {$free >= 1060 ? min(3, int($free - 1040) / 160) : 0}]
-    set show [lrange [dict keys $all_others] 0 [expr {$room - 1}]]
+    set show [lrange [dict keys [given]] 0 [expr {$room - 1}]]
     dict for {id f} $places { if {$id ni $show} { dict unset places $id; destroy $f } }
     foreach id $show {
         if {[dict exists $places $id]} continue

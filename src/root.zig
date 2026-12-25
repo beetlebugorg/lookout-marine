@@ -265,6 +265,7 @@ const PluginSystem = if (plugins_on) struct {
     ais: phost.aisstore.AisStore,
     br: phost.broker.Broker,
     host: phost.Host,
+    guests: phost.guest.Guests,
     /// Scratch for the registry and config JSON the C ABI hands out. Borrowed
     /// by the caller until the next such call, like every other query here.
     json: std.ArrayList(u8) = .empty,
@@ -278,6 +279,7 @@ const PluginSystem = if (plugins_on) struct {
             .ais = phost.aisstore.AisStore.init(alloc),
             .br = undefined,
             .host = undefined,
+            .guests = undefined,
         };
         self.br = phost.broker.Broker.init(alloc, &self.vessels, &self.ais, .{
             .ctx = overlay,
@@ -292,6 +294,7 @@ const PluginSystem = if (plugins_on) struct {
         opts.saved = saved;
         opts.grants_in_root = true;
         self.host = phost.Host.init(alloc, &self.br, opts);
+        self.guests = .{ .br = &self.br, .next_source = &self.host.next_source };
         return self;
     }
 
@@ -301,6 +304,7 @@ const PluginSystem = if (plugins_on) struct {
     /// overlay store is the handle's and outlives this.
     fn destroy(self: *@This()) void {
         const gpa = self.alloc;
+        self.guests.deinit();
         self.host.deinit();
         self.br.deinit();
         self.ais.deinit();
@@ -1645,15 +1649,26 @@ pub const Lookout = struct {
     /// installs. The plugin layer is created on the first call.
     pub fn loadPlugins(self: *Lookout, dir: []const u8) !void {
         if (plugins_on) {
-            const ps = self.plugins orelse blk: {
-                const created = try PluginSystem.create(self.alloc, &self.overlay, &self.wake, self.plugin_install_root orelse "", self.savedConfigs());
-                self.plugins = created;
-                break :blk created;
-            };
+            const ps = try self.pluginLayer();
             try ps.host.loadDir(dir);
             try ps.host.start();
             self.markDirty();
         } else return error.PluginsUnavailable;
+    }
+
+    fn pluginLayer(self: *Lookout) !*PluginSystem {
+        if (self.plugins) |ps| return ps;
+        const ps = try PluginSystem.create(self.alloc, &self.overlay, &self.wake, self.plugin_install_root orelse "", self.savedConfigs());
+        self.plugins = ps;
+        return ps;
+    }
+
+    /// A place in the core for a plugin that the shell runs. See `plugin/guest.zig`.
+    pub fn guestOpen(self: *Lookout, id: []const u8, grants: []const u8) !void {
+        if (!plugins_on) return error.PluginsUnavailable;
+        const ps = try self.pluginLayer();
+        try ps.guests.open(id, grants);
+        try ps.host.start();
     }
 
     /// Name the per-user plugin directory. Only before the plugin layer is up:
@@ -1796,6 +1811,19 @@ pub const Lookout = struct {
     /// What that object says now, or null once it is gone.
     pub fn overlayInfo(self: *Lookout, id: []const u8) ?ov.Store.Hit {
         return self.overlay.infoFor(id, self.ship_at);
+    }
+
+    /// One batch of drawings of the shell under the name `source`: the text that a
+    /// plugin sends (`overlay.zig`, applyBatch). False when it is not one, or when
+    /// there is no room for more.
+    pub fn overlayDraw(self: *Lookout, source: []const u8, json: []const u8) bool {
+        self.overlay.applyBatch(source, json) catch return false;
+        return true;
+    }
+
+    /// All drawings of `source` go.
+    pub fn overlayClear(self: *Lookout, source: []const u8) void {
+        self.overlay.removeSource(source);
     }
 
     /// Every loaded plugin with its settings schema and current values, as

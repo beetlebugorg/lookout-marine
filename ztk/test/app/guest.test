@@ -5,6 +5,7 @@ source [file join [file dirname [file normalize [info script]]] screen.tcl]
 proc wind {speed from {state live}} {
     dict set ::core::values environment.wind.speedTrue [list value $speed age 0.4 state $state]
     dict set ::core::values environment.wind.directionTrue [list value $from age 0.4 state $state]
+    if {![dict exists $::core::values navigation.headingTrue]} { dict set ::core::values navigation.headingTrue {state none} }
     core::tell Boat
 }
 # Opens the plugin NAME with these rights.
@@ -15,10 +16,13 @@ proc plugged {device name rights} {
     screen::open
     drive::device $device
     foreach id [dict keys $::guest::works] { guest::Rest $id }
-    foreach v {running watches bars stopped allowed statuses read} { set ::guest::$v {} }
+    foreach v {running watches bars stopped allowed chosen statuses read items sends} { set ::guest::$v {} }
     wind 5 245
     guest::Listen
-    guest::offer [list id org.example.$name name [string totitle $name] rights $rights panel {height 330} work true] [module $name]
+    # The wind and the bad one have a panel.
+    set plugin [dict create id org.example.$name name [string totitle $name] rights $rights work true]
+    if {$name eq "laylines"} { dict set plugin settings {{key upwind_deg label "Upwind angle" kind number unit deg min 25 max 60 default 45}} } else { dict set plugin panel {height 330} }
+    guest::offer $plugin [module $name]
     foreach r $rights { guest::allow org.example.$name $r }
     guest::Work org.example.$name
     guest::open org.example.$name
@@ -36,6 +40,8 @@ proc soon {want script} {
     }
     return $got
 }
+# The last batch that a plugin drew, or "" with none
+proc drawn {} { lindex [lindex [core::calls {chart draw *}] end] 3 }
 # What the labels of the open plugin say, from top to bottom
 proc says {} {
     set p [lindex $::guest::running 1]
@@ -115,7 +121,7 @@ test guest-7 {the plugins page asks for its rights one time, and then it opens} 
     drive::click Wind -role button
     set asked [drive::sees "Read your instruments: position, heading, depth, wind"]
     drive::click Allow
-    set all [list $asked [page::at] [says] [dict get $::core::setup_guests org.beetlebug.wind]]
+    set all [list $asked [page::at] [says] [dict get $::core::setup_guests rights org.beetlebug.wind]]
     drive::click Back
     drive::click Wind -role button
     lappend all [page::at]
@@ -124,9 +130,9 @@ test guest-7 {the plugins page asks for its rights one time, and then it opens} 
 test guest-8 {a switch takes a right away, and the next start knows it} -setup {
     plugged tablet wind {read-boat panel}
 } -body {
-    drive::click "What it may do" -role button
+    drive::click "Settings, and what it may do" -role button
     drive::click "Read your instruments: position, heading, depth, wind" -role "check box"
-    set all [list [dict get $::core::setup_guests org.example.wind read-boat]]
+    set all [list [dict get $::core::setup_guests rights org.example.wind read-boat]]
     drive::click Back
     drive::Settle
     lappend all [soon {{– –} {No wind yet}} says] [soon {Wind {} none} { guest::bar org.example.wind }]
@@ -213,3 +219,61 @@ test guest-13 {a wide bar shows the number of a plugin like the others, and a pr
     drive::Settle
     lappend all [others]
 } -cleanup { page::close; drive::reset } -result {{{Wind 9.7 kn 0}} 1 1 1 {{Wind 19.4 kn 1}} {Wind 19.4 kn, old} {{Wind {– –} {} 0}} Panel {}}
+
+test guest-14 {the laylines come and go with the wind, and a setting moves them} -setup {
+    plugged tablet laylines {read-boat draw}
+} -body {
+    # The wind from 245, and 45 on each side of it
+    set all [list [soon "Upwind: 290° and 200°" { guest::Says org.example.laylines }]]
+    soon 1 { string match *layline_stbd* [drawn] }
+    set json [ztcl::json parse [drawn]]
+    lappend all [lmap o [dict get $json set] { list [dict get $o kind] [dict get $o color] [llength [dict get $o pts]] }]
+    # One mile to 290 is 0.34 miles to the north.
+    lassign [dict get [lindex [dict get $json set] 0] pts] a b
+    lappend all [format %.2f [expr {([lindex $b 1] - [lindex $a 1]) * 60}]]
+    lappend all [drive::sees "Upwind: 290° and 200°."] [drive::sees 45°]
+    guest::Step org.example.laylines upwind_deg -1
+    lappend all [soon "Upwind: 289° and 201°" { guest::Says org.example.laylines }] [drive::sees 44°]
+    wind 5 245 lost
+    lappend all [soon "It waits for the wind" { guest::Says org.example.laylines }]
+    lappend all [soon {{"set":[],"del":["1","2"]}} drawn]
+} -cleanup { page::close; drive::reset } -result {{Upwind: 290° and 200°} {{polyline layline_port 2} {polyline layline_stbd 2}} 0.34 1 1 {Upwind: 289° and 201°} 1 {It waits for the wind} {{"set":[],"del":["1","2"]}}}
+
+# 1 when a label or a button of the open page has this text
+proc shows {text {w .page}} {
+    if {[winfo class $w] in {Label Button} && [$w cget -text] eq $text} { return 1 }
+    foreach c [winfo children $w] { if {[shows $text $c]} { return 1 } }
+    return 0
+}
+
+test guest-15 {the page Boat data has each number, in the order in which they were allowed} -setup {
+    core::screen
+    set ::screen::opened 1
+    screen::open
+    drive::device phone
+    foreach v {bars allowed} { set ::guest::$v {} }
+    foreach id [dict keys [hud::given]] { hud::other $id }
+    guest::allow a panel
+    guest::allow b panel
+} -body {
+    hud::other b Depth "4.1 m" old
+    hud::other a Wind "12.4 kn" good
+    set all [list [dict keys [hud::given]]]
+    page::open "Boat data"
+    drive::Settle
+    lappend all [shows "4.1 m, old"] [shows "12.4 kn"]
+    guest::do::bar a Wind 9 none none
+    lappend all [soon 1 { shows "– –" }]
+} -cleanup { foreach id {a b} { hud::other $id }; page::close; drive::reset } -result {{a b} 1 1 1}
+
+test guest-16 {each function has its right in the table, and nothing else runs} -body {
+    set all [lsort [lmap p [info procs ::guest::do::*] { namespace tail $p }]]
+    list [expr {$all eq [lsort [dict keys $::guest::rights]]}] [catch { guest::Call a work Item } why] $why
+} -result {1 1 {this version of the app has no Item}}
+
+test guest-17 {a plugin does not call its number Speed} -setup {
+    core::screen
+    guest::allow c panel
+} -body {
+    list [catch { guest::Call c work bar " speed" 3 none good } why] $why [guest::bar c]
+} -result {1 { speed is a number of the boat} {}}

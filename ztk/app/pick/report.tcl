@@ -88,7 +88,11 @@ proc pick::object {id {x ""} {y ""}} {
 proc pick::Symbol {mine x y only status value args} {
     variable turn
     if {$mine != $turn} return
-    if {$status eq "ok" && $value ne ""} { Live $value; return }
+    if {$status eq "ok" && $value ne ""} {
+        Live $value
+        guest::Tapped [dict get $value id]
+        return
+    }
     # A plugin can have other names for its symbols than for its rows.
     if {$only eq "object" && $x ne ""} {
         variable line

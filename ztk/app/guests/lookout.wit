@@ -86,9 +86,10 @@ interface lookout {
     item-coords-set: func(i: item, points: list<f64>);
     // Something that is too old to act on: the app draws an outline and no fill.
     item-old: func(i: item, on: bool);
-    // The item moves with the boat between two positions.
+    // A sign or a text moves with the boat between two positions.
     item-follow: func(i: item, on: bool);
-    // A tap. With a title, the app shows its own card with these lines too.
+    // A tap on a sign or a text. The app shows its card too: the title, or the name of
+    // the plugin, and the lines. "Speed: 5 kn" is a line with a name.
     item-bind: func(i: item, c: callback);
     item-card: func(i: item, title: string, lines: list<string>);
     item-delete: func(i: item);

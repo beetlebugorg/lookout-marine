@@ -10,5 +10,5 @@ build() {
 }
 app=${1:-$here/../app/guests}
 mkdir -p "$app"
-build "$app" wind "$here/wind/main.zig"
+for name in laylines wind; do build "$app" $name "$here/$name/main.zig"; done
 [ $# -gt 0 ] || build "$here/../test/app/guest" bad "$here/../test/app/guest/bad.zig"

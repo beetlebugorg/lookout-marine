@@ -33,6 +33,8 @@ pub const Event = enum {
     LookoutNoaa,
     LookoutPlugins,
     LookoutTable,
+    LookoutGuests,
+    LookoutShips,
 
     pub const Set = packed struct(u32) {
         LookoutView: bool = false,
@@ -47,7 +49,9 @@ pub const Event = enum {
         LookoutNoaa: bool = false,
         LookoutPlugins: bool = false,
         LookoutTable: bool = false,
-        unused: u20 = 0,
+        LookoutGuests: bool = false,
+        LookoutShips: bool = false,
+        unused: u18 = 0,
     };
 };
 
@@ -71,7 +75,7 @@ pub const Data = union(enum) {
             .int => |i| .{ .int = i },
             .number => |x| .{ .double = x },
             .text => |t| .{ .str = try a.dupe(u8, t) },
-            .bytes => |b| try ztcl.value.newBytes(a, b),
+            .bytes => |b| try ztcl.value.newBytes(a, try a.dupe(u8, b)),
             .list => |items| blk: {
                 const out = try a.alloc(Value, items.len);
                 @memset(out, .empty);

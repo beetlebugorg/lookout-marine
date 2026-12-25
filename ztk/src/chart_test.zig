@@ -380,6 +380,11 @@ const Core = struct {
     own: c_int = 0,
     speed: f64 = 0,
     alerts_seq: u64 = 0,
+    /// The events that a connection of a plugin still has
+    guest_events: usize = 0,
+    ship_seq: u64 = 1,
+    drawn_buf: [80]u8 = undefined,
+    drawn: usize = 0,
     alert: c.Alert = .{ .id = 3, .plugin = "ais", .title = "CPA", .body = "ANNE: {", .severity = .alarm, .acknowledged = 0, .raised = 5999 },
     alert_list: [1]*const c.Alert = undefined,
     alert_count: usize = 1,
@@ -503,6 +508,13 @@ const Core = struct {
         .set_waiting = setWaiting,
         .overlay_hit = overlayHit,
         .overlay_info = overlayInfo,
+        .overlay_draw = overlayDraw,
+        .guest_open = guestOpen,
+        .guest_close = guestClose,
+        .guest_call = guestCall,
+        .guest_next = guestNext,
+        .ships = ships,
+        .overlay_clear = overlayClear,
         .alerts_read = alertsRead,
         .alerts_free = alertsFree,
         .alerts_seq = alertsSeq,
@@ -948,6 +960,62 @@ const Core = struct {
         o.info_len = 5;
         return 1;
     }
+    /// The text of the last batch, with the plugin that sent it
+    fn overlayDraw(h: *c.Handle, source: [*:0]const u8, json: [*]const u8, n: usize) callconv(.c) c_int {
+        const s = of(h);
+        s.drawn = if (std.fmt.bufPrint(&s.drawn_buf, "{s} {s}", .{ source, json[0..n] })) |x| x.len else |_| 0;
+        return 1;
+    }
+    /// Each call to a guest writes its words where the test reads them.
+    fn guestOpen(h: *c.Handle, id: [*:0]const u8, grants: [*]const u8, n: usize) callconv(.c) c_int {
+        return overlayDraw(h, id, grants, n);
+    }
+    fn guestClose(h: *c.Handle, id: [*:0]const u8, fault: c_int) callconv(.c) void {
+        _ = overlayDraw(h, id, if (fault != 0) "fault" else "close", 5);
+    }
+    fn guestCall(h: *c.Handle, id: [*:0]const u8, what: c.GuestCall, handle: i64, given: [*]const u8, n: usize, more: [*]const u8, m: usize, out: ?[*]u8, cap: usize) callconv(.c) i64 {
+        const s = of(h);
+        if (what == .load) {
+            if (!std.mem.eql(u8, given[0..n], "k")) return -1;
+            const value = "\x00\xff\x01";
+            if (cap >= value.len) @memcpy(out.?[0..value.len], value);
+            return value.len;
+        }
+        s.drawn = if (std.fmt.bufPrint(&s.drawn_buf, "{s} {s} {d} {s} {s}", .{ id, @tagName(what), handle, given[0..n], more[0..m] })) |x| x.len else |_| 0;
+        return if (what == .udp) -1 else 7;
+    }
+    fn guestNext(h: *c.Handle, out: *c.GuestEvent) callconv(.c) c_int {
+        const s = of(h);
+        if (s.guest_events == 0) return 0;
+        s.guest_events -= 1;
+        out.* = .{ .id = "org.a", .id_len = 5, .handle = 7, .kind = .data, .status = 0, .data = "\xffA", .len = 2 };
+        return 1;
+    }
+    fn ships(h: *c.Handle, out: ?[*]c.Ship, cap: usize, seq: ?*u64) callconv(.c) usize {
+        if (seq) |x| x.* = of(h).ship_seq;
+        const nan = std.math.nan(f64);
+        if (cap > 0) out.?[0] = .{
+            .mmsi = 5,
+            .kind = -1,
+            .aid = 0,
+            .virtual_aid = 0,
+            .off_place = 0,
+            .distress = 1,
+            .@"test" = 0,
+            .name_len = 4,
+            .name = "ANNE".* ++ @as([30]u8, @splat(0)),
+            .lat = 1,
+            .lon = 2,
+            .speed = nan,
+            .course = 90,
+            .heading = nan,
+            .age = 3,
+        };
+        return 1;
+    }
+    fn overlayClear(h: *c.Handle, source: [*:0]const u8) callconv(.c) void {
+        _ = overlayDraw(h, source, "none", 4);
+    }
 
     fn alertsRead(h: *c.Handle) callconv(.c) ?*c.Alerts {
         if (of(h).alerts_seq == 0) return null;
@@ -1276,6 +1344,7 @@ const Rig = struct {
             .answers = &r.answers,
             .shared = .{ .io = testing.io },
             .alerts = .{ .gpa = gpa, .io = testing.io },
+            .guests = .{ .gpa = gpa, .io = testing.io },
             .library = .{
                 .gpa = gpa,
                 .io = testing.io,
@@ -1298,6 +1367,7 @@ const Rig = struct {
         try r.it.register("lookout::pick", @import("areas/pick.zig").run);
         try r.it.register("lookout::marker", @import("areas/marker.zig").run);
         try r.it.register("lookout::alert", @import("areas/alert.zig").run);
+        try r.it.register("lookout::guest", @import("areas/guest.zig").run);
         try r.it.register("lookout::library", @import("areas/library.zig").run);
         try r.it.register("lookout::noaa", @import("areas/noaa.zig").run);
         try r.it.register("lookout::online", @import("areas/online.zig").run);
@@ -1793,6 +1863,56 @@ test "a mark is dropped, found, renamed, and removed" {
     try r.expect("dict get [lindex $got 6 1 0] name", "Anchor {");
     try r.expect("lrange $got 7 end", "{ok {}} {error {there is no such marker}} {ok {}} {error {there is no such marker}}");
     try r.expect("catch {lookout::marker add 1 95 -command answer}; set ::errorCode", "LOOKOUT marker PLACE");
+}
+
+test "a batch of drawings goes to the core with its plugin, and with no batch all of them go" {
+    var r: Rig = undefined;
+    try rig(&r);
+    defer r.deinit();
+    for ([_][2][]const u8{
+        .{ "{\"del\":[\"1\"]}", "org.a {\"del\":[\"1\"]}" },
+        .{ "", "org.a none" },
+    }) |w| {
+        const words = [_]ztcl.Value{ .{ .str = "lookout::chart" }, .{ .str = "draw" }, .{ .str = "org.a" }, .{ .str = w[0] } };
+        _ = try r.it.callWords(words[0..if (w[0].len > 0) 4 else 3]);
+        // The chart thread does one job after the other.
+        _ = try r.it.eval("set got {}; lookout::chart place 1 1 -command answer");
+        try r.until("llength $got", "1");
+        try testing.expectEqualStrings(w[1], r.core.drawn_buf[0..r.core.drawn]);
+    }
+    try r.expect("catch {lookout::chart draw} m; set m", "wrong # args: should be \"lookout::chart draw source ?batch?\"");
+}
+
+test "the core has a place for a plugin of the app, and what it asks and hears passes through" {
+    var r: Rig = undefined;
+    try rig(&r);
+    defer r.deinit();
+    for ([_][2][]const u8{
+        .{ "open org.a {{}}", "org.a {}" },
+        .{ "call org.a publish 0 {{x}} {}", "org.a publish 0 {x} " },
+        .{ "call org.a send 7 [binary format H* 41ff42] {}", "org.a send 7 A\xffB " },
+        .{ "close org.a 0", "org.a close" },
+        .{ "close org.a 1", "org.a fault" },
+    }) |w| {
+        _ = try r.it.eval(try std.fmt.allocPrint(r.it.alloc(), "lookout::guest {s}; set got {{}}; lookout::chart place 1 1 -command answer", .{w[0]}));
+        try r.until("llength $got", "1");
+        try testing.expectEqualStrings(w[1], r.core.drawn_buf[0..r.core.drawn]);
+    }
+    _ = try r.it.eval("set got {}; foreach call {{tcp 0 local 10110} {udp 0 99 {}} {load 0 k {}} {load 0 other {}}} { lookout::guest call org.a {*}$call -command answer }");
+    try r.until("llength $got", "4");
+    try r.expect("lmap a $got { lassign $a state value; list $state [expr {$state eq {ok} ? [binary encode hex $value] : $value}] }", "{ok 37} {error {it was refused}} {ok 00ff01} {ok {}}");
+    // More events than there is room for come after the first ones.
+    _ = try r.it.eval("set ::events {}; set ::all 0; proc more {} { set l [lookout::guest take]; incr ::all [llength $l]; if {$l ne {}} { set ::one [lindex $l 0] }; set ::all }");
+    r.core.guest_events = 300;
+    news(&r);
+    try r.until("set ::events", "LookoutGuests");
+    try r.until("more", "300");
+    try r.expect("lassign $::one id handle kind status data; list $id $handle $kind $status [binary encode hex $data]", "org.a 7 data 0 ff41");
+    // Nobody read the ships before.
+    try r.expect("lookout::guest ships", "{} {}");
+    try r.until("llength [lindex [lookout::guest ships] 0]", "13");
+    try r.expect("lassign [lookout::guest ships] all names; list [lrange $all 0 5] [expr {[lindex $all 6] >= 3}] [lrange $all 7 end] $names", "{5 1.0 2.0 NaN 90.0 NaN} 1 {-1 0 0 0 1 0} {5 ANNE}");
+    try r.expect("catch {lookout::guest call org.a fly 0 {} {}}; set ::errorCode", "LOOKOUT guest ARGS");
 }
 
 test "a symbol of a plugin is found at a point and by its id" {

@@ -27,7 +27,7 @@ namespace eval guest {
     variable running {}
     variable works {}
     # ID -> HANDLE -> what calls the plugin back: `part` and `callback`, and
-    #   kind   boat, look, told, or timer      paths  the values of the boat
+    #   kind   boat, look, view, settings, told, timer, once      paths  the values of the boat
     #   seen   these values at the last call   at     the time of the last call
     #   due    the `after` of the next call    busy   1 while the thread has one
     #   again  1 when something changed meanwhile
@@ -45,17 +45,29 @@ namespace eval guest {
     # ID -> SOURCE -> {STATE TEXT}
     variable statuses {}
     variable next 0
+    # The next look at the page "Boat data"
+    variable later ""
     # What each plugin gave the bar, and why one stopped
     variable bars {}
     variable stopped {}
     # The same with the value in the unit of the boat: another unit makes other words
     variable given {}
-    # A function that is not here needs no right.
-    variable rights {
-        value read-boat age read-boat health-of read-boat watch read-boat position read-boat
-        reading read-boat
-        bar panel
-    }
+    # Each function, with the right that it needs, or `none`. One that is not here does
+    # not run, so nobody can add a function and forget its right.
+    variable rights
+    foreach {right names} {
+        read-boat {value age health-of watch position reading}
+        draw {
+            layer-line layer-area layer-sign layer-text item-coords-set item-old item-follow item-bind item-card
+            item-delete view view-watch
+        }
+        panel bar
+        none {
+            color-of look-watch in-words setting settings-watch tell told event-data timer end now clock status log
+        }
+    } { foreach name $names { dict set rights $name $right } }
+    # The numbers of the boat itself: a plugin cannot give one of its own such a name.
+    variable reserved {boat position speed course heading depth}
     # ID -> the values that it reads, as the keys of a dict
     variable read {}
     # What the person reads for each right
@@ -90,7 +102,8 @@ page::define Rights guest::Rights guest::Name
 proc guest::offer {plugin module} {
     variable all
     set id [dict get $plugin id]
-    dict set all $id [dict merge {panel {height 300} rights {}} $plugin [list module $module]]
+    if {![regexp {^[A-Za-z0-9._-]{1,100}$} $id]} { return -code error "an ID has only letters, digits, and . - _" }
+    dict set all $id [dict merge {rights {} settings {}} $plugin [list module $module]]
 }
 proc guest::open {id} { page::open [Where $id] $id }
 proc guest::allow {id right {on 1}} { variable allowed; dict set allowed $id $right $on }
@@ -102,9 +115,7 @@ proc guest::Name {id} { variable all; dict get $all $id name }
 proc guest::Rows {} {
     variable all
     if {$all eq ""} return
-    page::head "With a panel"
     dict for {id plugin} $all { page::to [dict get $plugin name] [Says $id] "" [list guest::Go $id] }
-    page::head "On the chart, and with the instruments"
 }
 # What the plugin says about itself: first of a source that does not run.
 proc guest::Says {id} {
@@ -124,7 +135,8 @@ proc guest::Where {id} {
     variable all
     variable allowed
     foreach right [dict get $all $id rights] { if {![dict exists $allowed $id $right]} { return Allow } }
-    return Panel
+    # A plugin with no panel has only the page of its switches and settings.
+    return [expr {[dict exists $all $id panel] ? "Panel" : "Rights"}]
 }
 
 proc guest::Words {right} {
@@ -153,6 +165,11 @@ proc guest::Answer {id} {
 proc guest::Rights {id} {
     variable all
     variable allowed
+    if {![dict exists $all $id panel]} {
+        Stopped $id
+        if {[Says $id] ne "" && ![dict exists $::guest::stopped $id]} { page::say "[Says $id]." }
+    }
+    Settings $id
     page::head "What it may do"
     foreach right [dict get $all $id rights] { page::on [Words $right] "" [dict get $allowed $id $right] [list guest::Switch $id $right] }
 }
@@ -165,20 +182,16 @@ proc guest::Switch {id right on} {
     page::refresh
 }
 
-proc guest::Keep {} { variable allowed; ::lookout::setup guests $allowed }
+proc guest::Keep {} { variable allowed; variable chosen; ::lookout::setup guests [dict create rights $allowed settings $chosen] }
 
 # ---- The page
 
 proc guest::Page {id} {
     variable all
     variable stopped
-    if {[dict exists $stopped $id]} {
-        page::state "[Name $id] had a fault" "It stopped, and the rest of the app goes on." Off bad
-        page::buttons [list [list "Start it again" [list guest::Again $id] main]]
-        return
-    }
+    if {[Stopped $id]} return
     lassign [page::own [list panel $id]] w new
-    if {[dict get $all $id rights] ne ""} { page::to "What it may do" "" "" [list page::go Rights $id] }
+    if {[dict get $all $id rights] ne "" || [dict get $all $id settings] ne ""} { page::to "Settings, and what it may do" "" "" [list page::go Rights $id] }
     if {!$new} return
     frame $w.in -container 1 -height [dict get $all $id panel height]
     grid $w.in -sticky ew -padx 12
@@ -188,7 +201,15 @@ proc guest::Page {id} {
     after idle [list guest::Start $id $w.in]
 }
 
-proc guest::Again {id} { variable stopped; dict unset stopped $id; Work $id; page::refresh Panel }
+# Says so when the plugin had a fault, and gives 1.
+proc guest::Stopped {id} {
+    variable stopped
+    if {![dict exists $stopped $id]} { return 0 }
+    page::state "[Name $id] had a fault" "It stopped, and the rest of the app goes on." Off bad
+    page::buttons [list [list "Start it again" [list guest::Again $id] main]]
+    return 1
+}
+proc guest::Again {id} { variable stopped; dict unset stopped $id; Work $id; page::refresh [page::at] }
 
 # ---- The plugin
 
@@ -227,6 +248,7 @@ proc guest::Stop {id} {
 
 # Ends all that calls this part of a plugin back.
 proc guest::Forget {id part} {
+    Erase $id $part
     variable watches
     variable owed
     unset -nocomplain owed($id,$part)
@@ -241,8 +263,11 @@ proc guest::Fault {id why {options ""}} {
     puts stderr "plugin $id: $why"
     dict set stopped $id $why
     Rest $id
-    after idle page::refresh Panel
+    after idle [list guest::Refresh $id]
 }
+
+# The page of this plugin, if it is open, and the list
+proc guest::Refresh {id} { if {[page::at] in {Panel Rights Plugins}} { page::refresh [page::at] } }
 
 # ---- The part that works with no panel
 
@@ -256,7 +281,7 @@ proc guest::Work {id} {
     variable near
     variable compute
     set plugin [dict get $all $id]
-    if {![dict exists $plugin work] || ![dict get $plugin work] || [dict exists $works $id] || [dict exists $stopped $id] || [Where $id] ne "Panel"} return
+    if {![dict exists $plugin work] || ![dict get $plugin work] || [dict exists $works $id] || [dict exists $stopped $id] || [Where $id] eq "Allow"} return
     set script "[ztk::wasm::worker]\n[list set id $id]\n[list set window [thread::id]]\n$worker"
     foreach name $near { append script [list proc guest::do::$name [info args do::$name] [info body do::$name]] \n }
     if {[catch { thread::create -memory 64000000 "$script\nthread::wait" } thread]} { Fault $id $thread; return }
@@ -300,7 +325,7 @@ proc guest::Begun {id} {
     foreach m $messages { do::tell $id $m }
 }
 
-set guest::near {value age health-of event-data now clock}
+set guest::near {value age health-of position event-data now clock}
 
 # Ends it. A thread in a loop stops at its next step.
 proc guest::Rest {id} {
@@ -343,11 +368,11 @@ proc guest::Read {path} { set f [::open $path]; fconfigure $f -encoding utf-8; s
 proc guest::Call {id part name args} {
     variable rights
     variable allowed
-    if {[dict exists $rights $name]} {
-        set right [dict get $rights $name]
+    if {![dict exists $rights $name]} { return -code error "this version of the app has no $name" }
+    set right [dict get $rights $name]
+    if {$right ne "none"} {
         if {![dict exists $allowed $id $right] || ![dict get $allowed $id $right]} { return -code error "it has no right to $right" }
     }
-    if {[info procs ::guest::do::$name] eq ""} { return -code error "this version of the app has no $name" }
     set ::guest::part $part
     return [do::$name $id {*}$args]
 }
@@ -377,6 +402,8 @@ proc guest::do::reading {id path} { guest::Reading $id $path }
 # So one plugin gets 32 of them.
 proc guest::Reading {id path} {
     variable read
+    # It has two numbers of one source, and the app knows it always.
+    if {$path eq "navigation.position"} { return [::lookout::boat position] }
     if {![dict exists $read $id $path]} {
         if {[dict exists $read $id] && [dict size [dict get $read $id]] >= 32} { return -code error "a plugin reads 32 values at most" }
         dict set read $id $path 1
@@ -385,7 +412,7 @@ proc guest::Reading {id path} {
 }
 
 proc guest::do::position {id} {
-    set p [::lookout::boat position]
+    set p [guest::Value $id navigation.position]
     if {[dict get $p state] ne "live"} { return -code error "the boat has no position" }
     return [list [dict get $p lat] [dict get $p lon]]
 }
@@ -459,6 +486,15 @@ proc guest::Rings {id handle ms again} {
     if {!$again && [dict exists $watches $id $handle] && ![dict get $watches $id $handle busy]} { do::end $id $handle }
 }
 
+# Calls this part one time.
+proc guest::Once {id to callback} {
+    variable watches
+    variable part $to
+    set handle [Watch $id once $callback]
+    Deliver $id $handle
+    if {$to eq "panel" && [dict exists $watches $id $handle]} { do::end $id $handle }
+}
+
 proc guest::Deliver {id handle {bytes ""}} {
     variable watches
     variable running
@@ -493,6 +529,7 @@ proc guest::Done {id handle} {
     dict set watches $id $handle busy 0
     switch [dict get $w kind] {
         told { incr owed($id,work) -1 }
+        once { do::end $id $handle }
         timer { if {[dict get $w due] ni [after info]} { do::end $id $handle } }
         default { if {[dict get $w again]} { dict set watches $id $handle again 0; Changed $id $handle } }
     }
@@ -528,19 +565,39 @@ proc guest::do::clock {id} { expr {[::clock clicks -microseconds] / 1e6} }
 
 proc guest::do::status {id source state text} {
     dict set ::guest::statuses $id $source [list $state [string range $text 0 200]]
-    if {[page::at] eq "Plugins"} { after cancel page::refresh Plugins; after idle page::refresh Plugins }
+    after cancel [list guest::Refresh $id]
+    after idle [list guest::Refresh $id]
 }
 proc guest::do::log {id text} { puts stderr "plugin $id: [string range $text 0 1000]" }
 
 proc guest::do::bar {id name value unit health} {
     variable ::guest::bars
     variable ::guest::given
+    if {[string tolower [string trim $name]] in $::guest::reserved} { return -code error "$name is a number of the boat" }
     dict set given $id [list $name $value $unit $health]
     set new [list $name [expr {$health eq "none" ? "" : [in-words $id $value $unit]}] $health]
     # Most calls bring the same words again.
     if {[dict exists $bars $id] && [dict get $bars $id] eq $new} return
     dict set bars $id $new
     hud::other $id {*}$new
+    # The page with all numbers follows two times each second.
+    variable ::guest::later
+    if {[page::at] eq "Boat data" && $later eq ""} {
+        set later [after 500 { set guest::later ""; if {[page::at] eq "Boat data"} { page::refresh "Boat data" } }]
+    }
+}
+# The numbers of the plugins, for the page "Boat data". The bar of a phone has none, and
+# that of a wide window not all.
+proc guest::Numbers {} {
+    set all [hud::given]
+    if {$all eq ""} return
+    page::head "From the plugins"
+    dict for {id number} $all {
+        lassign $number name words health
+        if {$words eq ""} { set words "– –" } elseif {$health eq "old"} { append words ", old" }
+        page::to $name "" $words [list guest::open $id]
+    }
+    page::head Connections
 }
 
 proc guest::do::in-words {id value unit} {
@@ -584,9 +641,12 @@ proc guest::Looks {} { variable running; foreach id [dict keys $running] { Look 
 proc guest::Begin {} {
     variable home
     variable allowed
-    # A text that is no dict is one of a later version: the person answers again.
+    variable chosen
+    # A text of another version: the person answers again.
     set text [::lookout::setup guests]
-    set allowed [expr {[string is dict $text] ? $text : ""}]
+    if {![string is dict $text]} { set text "" }
+    set allowed [dict getdef $text rights ""]
+    set chosen [dict getdef $text settings ""]
     foreach file [lsort [glob -nocomplain -directory [file join $home guests] *.json]] {
         if {[catch {
             set plugin [ztcl::json parse [Read $file]]
@@ -602,6 +662,8 @@ proc guest::Begin {} {
 
 proc guest::Listen {} {
     app::on . <<LookoutBoat>> {guest::Tell boat}
-    app::on . <<LookoutMariner>> { guest::Looks; guest::Bars }
+    app::on . <<LookoutMariner>> { guest::Looks; guest::Bars; guest::Redraw }
+    app::on . <<LookoutView>> {guest::Tell view}
+    app::on . <<LookoutChart>> guest::Charts
 }
 proc guest::Bars {} { variable given; dict for {id all} $given { do::bar $id {*}$all } }

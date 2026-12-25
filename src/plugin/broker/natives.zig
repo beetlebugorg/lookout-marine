@@ -271,9 +271,12 @@ fn alertLevel(json: []const u8) u32 {
 /// alert that the host refused, as too many wait for an acknowledgement.
 fn hostAlert(env: Caller, ptr: [*c]const u8, len: u32) i32 {
     const p = caller(env) orelse return -1;
+    return alert(p, bytes(ptr, len));
+}
+
+fn alert(p: *Plugin, text: []const u8) i32 {
     defer p.broker.tellNews();
     if (!allow(p, .alerts_raise, "alert")) return -1;
-    const text = bytes(ptr, len);
     if (std.mem.trim(u8, text, " \t\r\n").len == 0) return -1;
     if (!p.broker.raiseAlert(p, text)) return -1;
     p.broker.say(alertLevel(text), p.id, "ALERT {s}", .{text});
@@ -292,10 +295,12 @@ fn hostAlertClear(env: Caller, ptr: [*c]const u8, len: u32) i32 {
 }
 
 fn hostTcpConnect(env: Caller, host_ptr: [*c]const u8, host_len: u32, port: u32) i64 {
-    const p = caller(env) orelse return -1;
+    return tcpConnect(caller(env) orelse return -1, bytes(host_ptr, host_len), port);
+}
+
+fn tcpConnect(p: *Plugin, addr: []const u8, port: u32) i64 {
     if (!allow(p, .net_tcp_client, "tcp_connect")) return -1;
     if (port == 0 or port > 65535) return -1;
-    const addr = bytes(host_ptr, host_len);
     if (!allowAddress(p, "tcp_connect", addr)) return -1;
     return p.broker.openConn(p.index, addr, @intCast(port));
 }
@@ -439,7 +444,10 @@ fn hostViewSubscribe(env: Caller) i32 {
 // -- UDP ----------------------------------------------------------------------
 
 fn hostUdpOpen(env: Caller, port: u32) i64 {
-    const p = caller(env) orelse return -1;
+    return udpOpen(caller(env) orelse return -1, port);
+}
+
+fn udpOpen(p: *Plugin, port: u32) i64 {
     if (!allow(p, .net_udp, "udp_open")) return -1;
     if (port > 65535) return -1;
     if (!allowPort(p, "udp_open", @intCast(port))) return -1;
@@ -591,7 +599,10 @@ fn allowUrl(p: *Plugin, cap: Cap, call: []const u8, url_text: []const u8) bool {
 /// Only `url` is required.
 fn hostHttpFetch(env: Caller, ptr: [*c]const u8, len: u32) i64 {
     const p = caller(env) orelse return -1;
-    const text = bytes(ptr, len);
+    return httpFetch(p, bytes(ptr, len));
+}
+
+fn httpFetch(p: *Plugin, text: []const u8) i64 {
     if (text.len == 0 or text.len > request_json_max) return -1;
     const alloc = p.broker.alloc;
 
@@ -681,7 +692,10 @@ fn safeHeader(text: []const u8) bool {
 /// `{"url":"wss://…","protocols":["v1.signalk"]}`. Only `url` is required.
 fn hostWsConnect(env: Caller, ptr: [*c]const u8, len: u32) i64 {
     const p = caller(env) orelse return -1;
-    const text = bytes(ptr, len);
+    return wsConnect(p, bytes(ptr, len));
+}
+
+fn wsConnect(p: *Plugin, text: []const u8) i64 {
     if (text.len == 0 or text.len > request_json_max) return -1;
     const alloc = p.broker.alloc;
 
@@ -790,6 +804,81 @@ fn hostFileClose(env: Caller, handle: i64) void {
     const p = caller(env) orelse return;
     if (!allow(p, .files, "file_close")) return;
     p.broker.fileClose(p.index, handle);
+}
+
+// -- a plugin that the app runs ---------------------------------------------------
+
+/// What a guest (`../guest.zig`) can ask for. The words beside each one are its `text`
+/// and its `more`, and `handle` is the connection.
+pub const Serve = enum(c_int) {
+    /// A batch as in `publish`
+    publish,
+    /// A batch as in `ais_upsert`
+    ships,
+    /// An alert as in `alert`
+    alarm,
+    /// `{"key":...}`
+    alarm_over,
+    /// The host, and the port as text. The result is the connection.
+    tcp,
+    /// The port as text
+    udp,
+    /// `{"url":...,"protocols":[...]}`
+    web_socket,
+    /// `{"url":...}`
+    http,
+    /// The bytes. 1 when they went out or wait to go.
+    send,
+    /// The connection ends.
+    end,
+    /// The key. The result is the size of the value, and `out` has it when it fits.
+    load,
+    /// The key and the value
+    save,
+};
+
+/// One call of a guest, with the same checks and limits as for a plugin with a module.
+/// -1 when it is refused.
+pub fn serve(p: *Plugin, what: Serve, handle: i64, text: []const u8, more: []const u8, out: []u8) i64 {
+    const b = p.broker;
+    switch (what) {
+        .publish, .ships => {
+            defer b.tellNews();
+            if (what == .publish) return if (allow(p, .vessel_publish, "publish")) applyPublish(p, text) else -1;
+            return if (allow(p, .ais_publish, "ships")) applyAisUpsert(p, text) else -1;
+        },
+        .alarm => return alert(p, text),
+        .alarm_over => {
+            defer b.tellNews();
+            if (!allow(p, .alerts_raise, "alarm-over")) return -1;
+            b.clearAlert(p, text);
+            return 0;
+        },
+        .tcp => return tcpConnect(p, text, std.fmt.parseInt(u16, more, 10) catch return -1),
+        .udp => return udpOpen(p, std.fmt.parseInt(u16, text, 10) catch return -1),
+        .web_socket => return wsConnect(p, text),
+        .http => return httpFetch(p, text),
+        .send => {
+            // The kind of the connection says which right it needs.
+            const cap = b.kindOf(p.index, handle) orelse return -1;
+            if (!allow(p, cap, "send") or !p.chargeWire("send", text.len)) return -1;
+            const sent = switch (cap) {
+                .net_tcp_client => b.sendConn(p.index, handle, text),
+                .net_ws => b.sendWs(p.index, handle, text),
+                else => -1,
+            };
+            return if (sent < 0) -1 else 1;
+        },
+        // Each of these looks for its own kind of connection only.
+        .end => {
+            b.requestClose(p.index, handle);
+            b.closeUdp(p.index, handle);
+            b.closeWs(p.index, handle);
+            return 0;
+        },
+        .load => return if (allow(p, .storage, "store-get")) b.storageGet(p.index, text, out) else -1,
+        .save => return if (allow(p, .storage, "store-set")) b.storagePut(p.index, text, more) else -1,
+    }
 }
 
 /// The symbol table, exactly PROTOTYPE.md's frozen import list.

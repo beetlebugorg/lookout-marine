@@ -644,6 +644,83 @@ int lookout_overlay_hit(lookout *h, float x_pt, float y_pt, lookout_overlay_obj 
  * values, and closes itself when this returns 0. */
 int lookout_overlay_info(lookout *h, const char *id, lookout_overlay_obj *out);
 
+/* Plugins that the shell runs itself, such as one with a panel in its window. The
+ * core gives each of them a place, with the rights that the person allowed, and the
+ * same checks and limits as a plugin that the core runs.
+ *
+ * `grants` is JSON: {"name":"NMEA 0183","caps":["net.tcp-client","vessel.publish"],
+ * "tcp":["local"],"udp":[10110],"http":["example.com"],"ws":["local"]}.
+ * lookout_guest_open() starts one again when it is open. 1, or 0 when the grants are
+ * not good or there is no room. */
+int lookout_guest_open(lookout *h, const char *id, const char *grants, size_t len);
+
+/* It ended: its connections, values, and alarms go. After a fault (1), an alarm that
+ * nobody answered stays, and one more says that the plugin has stopped. */
+void lookout_guest_close(lookout *h, const char *id, int fault);
+
+/* What it asks for. `handle` is the connection of SEND and END. */
+enum {
+    LOOKOUT_GUEST_PUBLISH = 0,    /* {"source":1,"updates":[{"path":..,"value":..,"ts":..}]} */
+    LOOKOUT_GUEST_SHIPS = 1,      /* {"source":1,"targets":[{"mmsi":..,"lat":..}]} */
+    LOOKOUT_GUEST_ALARM = 2,      /* {"key":..,"severity":"alarm","title":..,"body":..} */
+    LOOKOUT_GUEST_ALARM_OVER = 3, /* {"key":..} */
+    LOOKOUT_GUEST_TCP = 4,        /* the host, and in `more` the port. Gives the connection */
+    LOOKOUT_GUEST_UDP = 5,        /* the port. Gives the connection */
+    LOOKOUT_GUEST_WEB_SOCKET = 6, /* {"url":..,"protocols":[..]}. Gives the connection */
+    LOOKOUT_GUEST_HTTP = 7,       /* {"url":..}. Gives the connection */
+    LOOKOUT_GUEST_SEND = 8,       /* the bytes */
+    LOOKOUT_GUEST_END = 9,
+    LOOKOUT_GUEST_LOAD = 10,      /* the key. Gives the size, and `out` has the value if it fits */
+    LOOKOUT_GUEST_SAVE = 11       /* the key, and in `more` the value */
+};
+
+/* One call of it. -1 when it is refused. */
+int64_t lookout_guest_call(lookout *h, const char *id, int what, int64_t handle,
+                           const uint8_t *text, size_t text_len,
+                           const uint8_t *more, size_t more_len,
+                           uint8_t *out, size_t out_cap);
+
+/* What happened to a connection: 0 it opened, 1 data, 2 it closed. An answer of HTTP
+ * is one event, `closed` with its body. `status` is that of HTTP, or the code that a
+ * WebSocket closed with. */
+typedef struct {
+    const char *id;
+    size_t id_len;
+    int64_t handle;
+    int kind;
+    int status;
+    const uint8_t *data;
+    size_t len;
+} lookout_guest_event;
+
+/* The next event of any of them. 1, or 0 when there is no more. Borrowed until the
+ * next call. The function of lookout_set_wake() is called when one comes. */
+int lookout_guest_next(lookout *h, lookout_guest_event *out);
+
+/* A ship or a mark that AIS brought. SI units, degrees, and seconds. NaN for a value
+ * that nobody sent, and -1 for no kind. */
+typedef struct {
+    uint32_t mmsi;
+    int kind;
+    uint8_t aid, virtual_aid, off_place, distress, test;
+    uint8_t name_len;
+    char name[34];
+    double lat, lon, speed, course, heading, age;
+} lookout_ship;
+
+/* All of them, `cap` at most. Gives how many there are. `seq` moves with each change. */
+size_t lookout_ships(lookout *h, lookout_ship *out, size_t cap, uint64_t *seq);
+
+/* Drawings of the shell on the chart, under a name of their own. `json` is one
+ * batch: {"set":[OBJECT,...],"del":["id",...]}. A second object with the same id
+ * takes the place of the first. The chart moves them in the same frame, and
+ * lookout_overlay_hit() finds one as "SOURCE/id". 1, or 0 when the text is not a
+ * batch or there is no room for more objects. */
+int lookout_overlay_draw(lookout *h, const char *source, const char *json, size_t len);
+
+/* All drawings of that name go. */
+void lookout_overlay_clear(lookout *h, const char *source);
+
 #ifdef __cplusplus
 }
 #endif

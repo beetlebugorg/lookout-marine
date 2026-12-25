@@ -356,6 +356,141 @@ export fn lookout_overlay_info(h: ?*lookout, id: [*:0]const u8, out: *lookout_ov
     return 1;
 }
 
+// ---- plugins that the shell runs --------------------------------------------------
+
+/// A place for a plugin that the shell runs, with the rights that the person gave. 1,
+/// or 0 when `grants` is not good or there is no room.
+export fn lookout_guest_open(h: ?*lookout, id: [*:0]const u8, grants: [*]const u8, len: usize) c_int {
+    const l = locked(h);
+    defer l.apiUnlock();
+    l.guestOpen(std.mem.span(id), grants[0..len]) catch |e| {
+        std.log.warn("plugin {s}: {s}", .{ id, @errorName(e) });
+        return 0;
+    };
+    return 1;
+}
+
+/// The plugin ended, or had a `fault`.
+export fn lookout_guest_close(h: ?*lookout, id: [*:0]const u8, fault: c_int) void {
+    if (comptime !plugins_enabled) return;
+    const l = locked(h);
+    defer l.apiUnlock();
+    if (l.plugins) |ps| ps.guests.close(std.mem.span(id), fault != 0);
+}
+
+/// One call of it. `what` is a LOOKOUT_GUEST_*. -1 when it is refused.
+export fn lookout_guest_call(
+    h: ?*lookout,
+    id: [*:0]const u8,
+    what: c_int,
+    handle: i64,
+    text: [*]const u8,
+    text_len: usize,
+    more: [*]const u8,
+    more_len: usize,
+    out: ?[*]u8,
+    out_cap: usize,
+) i64 {
+    if (comptime !plugins_enabled) return -1;
+    const l = locked(h);
+    defer l.apiUnlock();
+    const ps = l.plugins orelse return -1;
+    const verb = std.enums.fromInt(phost.guest.Serve, what) orelse return -1;
+    return ps.guests.call(std.mem.span(id), verb, handle, text[0..text_len], more[0..more_len], if (out) |o| o[0..out_cap] else &.{});
+}
+
+const lookout_guest_event = extern struct {
+    id: [*]const u8,
+    id_len: usize,
+    handle: i64,
+    kind: c_int,
+    status: c_int,
+    data: [*]const u8,
+    len: usize,
+};
+
+/// The next thing that happened to a connection. 1, or 0 when there is no more.
+/// Borrowed until the next call.
+export fn lookout_guest_next(h: ?*lookout, out: *lookout_guest_event) c_int {
+    if (comptime !plugins_enabled) return 0;
+    const l = locked(h);
+    defer l.apiUnlock();
+    const ps = l.plugins orelse return 0;
+    const n = ps.guests.next() orelse return 0;
+    out.* = .{ .id = n.id.ptr, .id_len = n.id.len, .handle = n.handle, .kind = @backingInt(n.kind), .status = n.status, .data = n.data.ptr, .len = n.data.len };
+    return 1;
+}
+
+const lookout_ship = extern struct {
+    mmsi: u32,
+    /// -1 for no kind
+    kind: c_int,
+    aid: u8,
+    virtual: u8,
+    off_place: u8,
+    distress: u8,
+    @"test": u8,
+    name_len: u8,
+    name: [phost.aisstore.max_name]u8,
+    /// NaN for a value that is not known
+    lat: f64,
+    lon: f64,
+    speed: f64,
+    course: f64,
+    heading: f64,
+    age: f64,
+};
+
+/// The ships and marks that AIS brought, `cap` at most. The result is how many there
+/// are. `seq` moves with each change.
+export fn lookout_ships(h: ?*lookout, out: ?[*]lookout_ship, cap: usize, seq: ?*u64) usize {
+    if (comptime !plugins_enabled) return 0;
+    const l = locked(h);
+    defer l.apiUnlock();
+    const ps = l.plugins orelse return 0;
+    if (seq) |s| s.* = ps.ais.seq();
+    const to = (out orelse return ps.ais.count())[0..cap];
+    const all = ps.ais.snapshot(gpa) catch return 0;
+    defer gpa.free(all);
+    const now = phost.broker.wallMs();
+    const nan = std.math.nan(f64);
+    for (all[0..@min(all.len, cap)], to[0..@min(all.len, cap)]) |t, *o| {
+        o.* = .{
+            .mmsi = t.mmsi,
+            .kind = if (t.aton_type) |k| k else -1,
+            .aid = @intFromBool(t.aton),
+            .virtual = @intFromBool(t.virtual_aton),
+            .off_place = @intFromBool(t.off_position orelse false),
+            .distress = @intFromBool(phost.aisstore.isDistress(t.mmsi)),
+            .@"test" = @intFromBool(t.under_test orelse false),
+            .name_len = t.name_len,
+            .name = t.name_buf,
+            .lat = t.lat orelse nan,
+            .lon = t.lon orelse nan,
+            .speed = t.sog orelse nan,
+            .course = t.cog orelse nan,
+            .heading = t.heading orelse nan,
+            .age = @as(f64, @floatFromInt(t.ageMs(now))) / 1000,
+        };
+    }
+    return all.len;
+}
+
+/// Drawings of the shell on the chart, under the name `source`. 1, or 0 when the text
+/// is not a batch or there is no room for more.
+export fn lookout_overlay_draw(h: ?*lookout, source: [*:0]const u8, json: [*]const u8, len: usize) c_int {
+    const l = locked(h);
+    defer l.apiUnlock();
+    return @intFromBool(l.overlayDraw(std.mem.span(source), json[0..len]));
+}
+
+/// All drawings of `source` go.
+export fn lookout_overlay_clear(h: ?*lookout, source: [*:0]const u8) void {
+    const l = locked(h);
+    defer l.apiUnlock();
+    l.overlayClear(std.mem.span(source));
+}
+
 // ---- reading the plugins ------------------------------------------------------
 // The shapes are src/plugins.zig's; see include/lookout-plugins.h for what a
 // shell reads out of them. Every collection is one call that returns a borrowed

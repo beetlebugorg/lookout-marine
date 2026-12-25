@@ -70,6 +70,7 @@ const ais_store = @import("aisstore.zig");
 const net = @import("net.zig");
 const webio = @import("webio.zig");
 
+const guest = @import("guest.zig");
 const caps = @import("broker/caps.zig");
 const alerts = @import("broker/alerts.zig");
 const budgets = @import("broker/budgets.zig");
@@ -105,6 +106,7 @@ comptime {
     _ = storage;
     _ = registry_json;
     _ = natives;
+    _ = guest;
 }
 
 const win = net.win;
@@ -506,6 +508,24 @@ pub const Broker = struct {
         self.forgetFixLocked(p.source, p.source_span);
     }
 
+    /// The first number from `from` on that no plugin has.
+    pub fn freeIndex(self: *Broker, from: u32) ?u32 {
+        self.mu.lock();
+        defer self.mu.unlock();
+        for (from..max_plugins) |i| if (self.pluginAtLocked(@intCast(i)) == null) return @intCast(i);
+        return null;
+    }
+
+    /// The right that a connection of this plugin belongs to, or null when it has none
+    /// with this handle.
+    pub fn kindOf(self: *Broker, plugin: u32, id: i64) ?Cap {
+        self.mu.lock();
+        defer self.mu.unlock();
+        for (self.conns.items) |c| if (c.id == id and c.plugin == plugin) return .net_tcp_client;
+        for (self.udps.items) |u| if (u.id == id and u.plugin == plugin) return .net_udp;
+        return if (self.wsForLocked(plugin, id) != null) .net_ws else null;
+    }
+
     // -- the queues ----------------------------------------------------------
 
     /// This plugin's queue, created on first use, with the wake pair its
@@ -528,9 +548,13 @@ pub const Broker = struct {
     /// close its sockets and stop drawing, and dropping it because the plugin
     /// was already in trouble is exactly backwards.
     pub fn push(self: *Broker, plugin: u32, kind: u32, handle: u64, payload: []const u8) void {
-        self.mu.lock();
-        defer self.mu.unlock();
-        _ = self.pushLocked(plugin, kind, handle, payload);
+        {
+            self.mu.lock();
+            defer self.mu.unlock();
+            _ = self.pushLocked(plugin, kind, handle, payload);
+        }
+        // Nobody waits at the queue of a guest: the loop of the app reads it.
+        if (plugin >= guest.first_index) self.tellNews();
     }
 
     /// False when the event was dropped rather than queued. Most callers have

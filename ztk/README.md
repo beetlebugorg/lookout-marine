@@ -108,6 +108,7 @@ The core draws each frame out of sight, on the chart thread, and `src/surface.zi
 | `water X Y DISTANCE` gives 48 lengths: how far the charted water goes from a point, in points, at most `DISTANCE`, which is at most 64. The first is straight up on the screen, and the others follow clockwise. On land, and with no chart, each is 0. The ripple of a touch takes it to stay on the water | Q | `lookout_spot_at_logical` `lookout_water_at_spot` |
 | `pin NAME LON LAT`, `unpin NAME`, `pins` gives `NAME {X Y} ...` | A, S | `lookout_geo_to_screen` |
 | `open PATHS`, `close`, `state` gives `none`, `opening`, `open`, or `failed` with the reason. `opening symbols` is the first start on a device, which makes the symbols | A, S | `lookout_open_in_window` `lookout_open_charts_in_window` `lookout_charts_add` `lookout_default_view` `lookout_close` `lookout_atlas_cache_ready` |
+| `draw SOURCE ?BATCH?` draws on the chart under a name, with a batch as in `lookout_overlay_draw`. With no batch all drawings of the name go. A chart that opens has none of them, so a program looks if `opens`, the count of the charts that opened, is another one | A, S | `lookout_overlay_draw` `lookout_overlay_clear` |
 | `memory low` | A | `lookout_memory_warning` |
 
 `go` and `fit` turn `follow` off, as a pan does. Otherwise the next frame takes the chart back to the boat. A `pin` has a name of 64 bytes at most, and there are 64 pins at most.
@@ -299,6 +300,8 @@ The search on the network has no command of its own. `app/boat/nearby.tcl` asks 
 
 The licenses need no command: the build puts `vendor/licenses/licenses.json` beside `main.tcl`, and `app/licenses.tcl` reads it. The page About takes the version of the chart engine from the same file.
 
+**`lookout::guest`**: a place in the core for each plugin that the app runs (`app/guest.tcl`). `open ID GRANTS` and `close ID FAULT` are actions. `call ID WHAT HANDLE TEXT MORE ?-command CMD?` is an action, and with `-command` a question: `publish`, `ships`, `alarm`, `alarm-over`, `tcp`, `udp`, `web-socket`, `http`, `send`, `end`, `load`, or `save`. `take` gives the events of the connections, a list of `{ID HANDLE KIND STATUS BYTES}`. `ships` gives `{FIELDS NAMES}`: 13 numbers for each ship, in the order of `ship-field` in `app/guests/lookout.wit`, and a dict from MMSI to name. Core: `lookout_guest_open` `lookout_guest_close` `lookout_guest_call` `lookout_guest_next` `lookout_ships`.
+
 These parts have no command. The app does them inside: the network (`lookout_set_http_provider` `lookout_http_respond` `lookout_http_respond_chunk`), the size of the chart (`lookout_resize`), the frames (`lookout_frame_kick`), the surface that goes and comes back (`lookout_attach_surface` `lookout_detach_surface`), the settings file at the start (`lookout_store_open` `lookout_set_store`), the sets that the chart draws (`lookout_chart_sets_compose`), and the online charts of an old installation (`lookout_chart_links_import`).
 
 ## Events
@@ -319,6 +322,8 @@ An event says "this changed, read it again". It has no data. Events of the same 
 | `<<LookoutNoaa>>` | `noaa state` |
 | `<<LookoutPlugins>>` | `plugin config`, `table list` |
 | `<<LookoutTable>>` | `table rows` of the tables that are open |
+| `<<LookoutGuests>>` | `guest take`: a connection of a plugin that the app runs has something new |
+| `<<LookoutShips>>` | `guest ships` |
 
 - `<<LookoutView>>` comes at most one time for each frame. A readout sets its text only when the text is a new one, so that a still number draws nothing.
 - `<<LookoutBoat>>` also comes when a value gets old, one time. An old value must look old.

@@ -1,6 +1,6 @@
 # The plugins of Lookout Marine
 
-**[`lookout.wit`](../app/guests/lookout.wit) is the interface, and `wind/` is the first plugin with it.** The app has the part that a panel with instruments needs: values, their age, the look, and the bar. The rest follows with each plugin below. The plugins of today still use the old interface (`docs/docs/developer-guide/plugins/wire.md`).
+**[`lookout.wit`](../app/guests/lookout.wit) is the interface, and `wind/` and `laylines/` are the first two plugins with it.** The app has values and their age, the look, the bar, the layer on the chart, and settings. The rest follows with each plugin below. The plugins of today still use the old interface (`docs/docs/developer-guide/plugins/wire.md`).
 
 A plugin is one WebAssembly module and a manifest. It is a program of ztk that can also reach the boat:
 
@@ -23,7 +23,7 @@ So a program that runs in ztk today is a panel of Lookout with no change. The ki
                  └─ number in the bar   └─ number in the bar
 ```
 
-The wind plugin has both parts: `app_init` draws the panel, and `work_init` gives the bar its number. The manifest says `"work": true` for a module with `work_init`. AIS has no panel. A heavy plugin keeps its work off the thread of the screen, so it cannot hold up a finger.
+The wind plugin has both parts: `app_init` draws the panel, and `work_init` gives the bar its number. The manifest says `"work": true` for a module with `work_init`. `laylines` has no panel: its manifest has no `panel`, and its page in the app shows its settings. A heavy plugin keeps its work off the thread of the screen, so it cannot hold up a finger.
 
 ## Events
 
@@ -53,6 +53,34 @@ fn wind() void {
 - A callback that ends in a loop is stopped. The plugin stops with it, and its page says so.
 - A watch also calls back when a value gets old or goes away, so a plugin never shows an old boat as a live one.
 
+## A layer on the chart
+
+An item is a line, an area, a sign, or a text at places of the earth. The app draws it and moves it with the chart, so a plugin does nothing while a finger moves the chart. This is a line that comes, moves, and goes:
+
+```zig
+var line: kit.boat.Item = .none;
+line = kit.boat.layerLine(&.{ 38.97, -76.46, 38.99, -76.45 }, .port, 1.5, false);
+kit.boat.itemCoordsSet(line, &.{ 38.97, -76.46, 38.99, -76.44 });
+kit.boat.itemDelete(line);
+```
+
+- What one event draws shows in one frame.
+- A color is a name such as `.port`, so it is right by night too.
+- A plugin has at most 2,000 items, and all of them go when it stops or loses its right.
+
+## Settings
+
+The manifest names them, and the app draws them on the page of the plugin. The plugin reads one with `kit.boat.setting`, and `kit.boat.settingsWatch` calls it back when the person changes one.
+
+```json
+"settings": [
+  {"key": "upwind_deg", "label": "Upwind angle", "help": "Half the angle you tack through.",
+   "kind": "number", "unit": "deg", "min": 25, "max": 60, "default": 45}
+]
+```
+
+The kinds are `number`, `switch`, and `text`.
+
 ## There is no bus
 
 Plugins talk through the values of the boat. A plugin publishes a path with its own ID, such as `org.example.polar.target`, and another one watches it. The person sees who writes what, and the age and the source come with it. The bus of version 1 had one writer, `nmea0183`, and no reader in this repository.
@@ -81,7 +109,7 @@ The manifest asks, and the person says yes to each one. A call without its right
 You need Zig 0.17 and the program `ztk`.
 
 ```sh
-ztk/plugins/build.sh out                     # out/wind.wasm, 12 KB
+ztk/plugins/build.sh out                     # out/wind.wasm, 13 KB, and out/laylines.wasm, 45 KB
 cd ztk && ztk test test/app/guest.test       # what a good plugin and a bad one can do
 ```
 
@@ -90,6 +118,7 @@ cd ztk && ztk test test/app/guest.test       # what a good plugin and a bad one 
 | `../app/guests/lookout.wit` | The interface. The app reads this file at its start, so a new function is one line here and one proc in `app/guest.tcl` |
 | `kit.tcl`, `kit/` | Writes the Zig kit from the two WIT files, with their comments |
 | `wind/` | The wind panel, 110 lines. `../app/guests` has its module and its manifest |
+| `laylines/` | The laylines, 102 lines. Version 1 needs 281 |
 | `../app/guest.tcl` | The host: the frame, the rights, and each function |
 | `../test/app/guest/bad.zig` | A plugin that loops, reads with no right, and wants a file |
 
