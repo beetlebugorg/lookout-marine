@@ -101,7 +101,7 @@ pub fn onData(conn: *Connections.Connection, bytes: []const u8) void {
   others, such as a true heading from a magnetic one. A compass that knows true north
   then takes the value at once, and yours waits.
 - **`drop` gives the value back** when its source says that it has none. It answers true
-  when this source was the holder. Send `clear` then.
+  when this source was the holder, with the same kind as in `take`. Send `clear` then.
 
 The fourth argument of `take` is the time at which the value was measured. Give the time
 of now when the instrument does not say it.
@@ -141,6 +141,9 @@ if (ship.mmsi == own_mmsi and echo.hides(lat, lon, lk.monoMs())) return;
 
 `hides` is true when the ship is within 50 m of a place where your boat was in the last
 minute. Each other ship stays, also one with your number.
+
+Call `hides` only for a ship with your number, as above. For a message with no place,
+such as the name of the ship, it gives its last answer again.
 
 `lk.mmsiOf(text)` reads the MMSI that a person typed in a setting. It takes nine digits,
 with or without spaces, and answers null for anything else.
