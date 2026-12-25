@@ -4900,7 +4900,9 @@ test "the name of a marker shows on the chart, and is twice as wide on a sharp s
         l.setView(.{ .lon = -76.4767, .lat = 38.9763, .zoom = 15 });
         const px = try t.allocator.alloc(u8, 300 * 100 * 4 * density * density);
         defer t.allocator.free(px);
-        try l.snapshotNow(px);
+        // This one waits for the first scene: the sheet of letters goes to the
+        // GPU together with it, and a worker builds it.
+        try l.snapshotRgba(px);
         try t.expectEqual(@as(usize, 0), letterColumns(px, 300 * density));
         const id = l.markerAdd(-76.4767, 38.9763);
         defer _ = l.markerRemove(id); // the next handle reads the same store
