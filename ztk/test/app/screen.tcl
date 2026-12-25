@@ -250,7 +250,7 @@ proc core::screen {} {
             state {
                 set waters {}
                 foreach id {d1 d5 d7 d8 d9 d11 d13 d14 d17} { dict set waters $id [expr {$id in $::core::here ? {charts 118 here 118 chosen 1} : {charts 118 here 0 chosen 0}}] }
-                return [dict merge [list catalog 1 reading 0 problem {} work none loading 0 done 0 total 0 failed 0 bytes 0 size 0 preparing 0 prepared 0 toprepare 0 bands {} reason {} run 0 removing 0 check daily checking 0 checked 0 outdated 0 waters $waters] $::core::noaa]
+                return [dict merge [list catalog 1 reading 0 problem {} work none loading 0 done 0 total 0 failed 0 bytes 0 size 0 preparing 0 prepared 0 toprepare 0 bands {} reason {} run 0 removing 0 check daily checking 0 checked 0 outdated 0 withdrawn 0 waters $waters] $::core::noaa]
             }
             regions {
                 return {
@@ -310,6 +310,7 @@ proc screen_on {device args} {
     foreach {name value} {all {} rows {} known 0 at {} next ""} { set ::table::$name $value }
     foreach {name value} {all {} known 0 next ""} { set ::plugin::$name $value }
     set ::noaa::aim ""
+    set ::noaa::seen {0 0}
     proc ::screen::insets {} { tk insets . }
     # The most tests are about the controls, so they show and stay. `at_rest`
     # gives the window that a person sees.

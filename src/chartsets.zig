@@ -68,8 +68,9 @@ pub const Set = extern struct {
     /// band 1. `charts` and the vector files in `unprepared`, less any cell
     /// with no band. Pictures are in no entry.
     band_count: [6]usize = @splat(0),
-    /// Of `charts`, those that an older engine made and that can miss a danger.
-    /// They draw. With its source here, a chart is in `to_prepare` too.
+    /// Of `charts`, those that can miss a danger: an older engine made them, or
+    /// a new edition or an update came since. They draw. With its source here, a
+    /// chart is in `to_prepare` too.
     outdated: usize = 0,
 };
 
@@ -988,6 +989,32 @@ pub const Sets = struct {
         return st.mtime.nanoseconds;
     }
 
+    /// When the last of a source chart's files came to its place, or null when
+    /// there is no base file to read: the base and each update beside it. A copy
+    /// and an unpacked archive keep the old time of a file, so the time of its
+    /// last change of any kind counts too.
+    fn arrivedAt(self: *Sets, c: *const library.Cell) ?i128 {
+        const base = self.arrivalOf(c.path) orelse return null;
+        if (c.kind != .source) return base;
+        const stem = c.path[0 .. c.path.len - std.fs.path.extension(c.path).len];
+        var last = base;
+        var buf: [std.fs.max_path_bytes]u8 = undefined;
+        var n: u32 = 1;
+        while (n <= 999) : (n += 1) {
+            const path = std.fmt.bufPrint(&buf, "{s}.{d:0>3}", .{ stem, n }) catch break;
+            // A new edition can start above 1, so a gap ends the search only
+            // after the last update that the scan found.
+            const at = self.arrivalOf(path) orelse if (n < c.facts.update) continue else break;
+            last = @max(last, at);
+        }
+        return last;
+    }
+
+    fn arrivalOf(self: *Sets, path: []const u8) ?i128 {
+        const st = std.Io.Dir.cwd().statFile(self.io, path, .{}) catch return null;
+        return @max(st.mtime.nanoseconds, st.ctime.nanoseconds);
+    }
+
     /// Where the shell would have put what it prepared from `path`, or null
     /// when it prepares nowhere. The caller frees it.
     fn preparedPath(self: *Sets, path: []const u8) ?[]u8 {
@@ -1079,10 +1106,10 @@ pub const Sets = struct {
             if (!gop.found_existing) gop.value_ptr.* = o;
         }
 
-        // The stems whose prepared chart is older than the cell it was made
-        // from. An update writes a new base cell beside the chart prepared
-        // from the edition before it, and that chart goes on drawing the old
-        // edition until it is prepared again. A chart of an older engine is
+        // The stems whose prepared chart is older than the files it was made
+        // from. A new edition writes the base cell again, and an update comes
+        // as a file beside it. The chart goes on drawing the state before it
+        // until it is prepared again. A chart of an older engine is
         // stale too, because it can miss a danger.
         var stale = std.StringHashMap(void).init(self.gpa);
         defer stale.deinit();
@@ -1098,7 +1125,7 @@ pub const Sets = struct {
                         continue;
                     }
                     const at = self.modifiedAt(c.path) orelse continue;
-                    const src = self.modifiedAt(o.path) orelse continue;
+                    const src = self.arrivedAt(o) orelse continue;
                     if (src > at) stale.put(stem, {}) catch {};
                 }
             }
@@ -1166,7 +1193,7 @@ pub const Sets = struct {
             for (p.cells) |c| {
                 if (c.kind == .source) continue;
                 charts += 1;
-                if (c.facts.outdated) outdated += 1;
+                if (c.facts.outdated or stale.contains(library.stemOf(c.name))) outdated += 1;
                 openable.append(self.gpa, self.openableOf(c, &known) catch continue) catch {};
                 if (c.band >= 1 and c.band <= 6) {
                     if (lo == 0 or c.band < lo) lo = c.band;
@@ -1729,6 +1756,53 @@ test "a cell written after its prepared chart is prepared again" {
     }
     try t.expectEqual(@as(usize, 1), stale_cells);
     try t.expectEqual(@as(usize, 1), baked);
+}
+
+test "an update that comes beside a cell makes its chart stale, also with an old time" {
+    var f = try Fixture.init();
+    defer f.deinit();
+    const src = try f.folderNamed("Set A", &.{ "US5MD1MC.000", "US5MD1MC.001" });
+    defer t.allocator.free(src);
+    const root = try f.folderNamed("Prepared", &.{});
+    defer t.allocator.free(root);
+    try prepare(&f, "Set A", "US5MD1MC");
+
+    const s = try Sets.open(t.allocator, f.io, f.store, root, null);
+    defer s.close();
+    try t.expect(s.add(src));
+    settle(s);
+    try t.expectEqual(@as(usize, 0), s.all()[0].unprepared);
+
+    // A new time of the folder prepares nothing.
+    sleepMs(20);
+    try f.tmp.dir.writeFile(f.io, .{ .sub_path = "Set A/notes.txt", .data = "x" });
+    try t.expect(s.rescan(src));
+    settle(s);
+    try t.expectEqual(@as(usize, 0), s.all()[0].unprepared);
+
+    // A copy keeps the time of the file, which is before the chart was made.
+    try f.tmp.dir.writeFile(f.io, .{ .sub_path = "Set A/US5MD1MC.002", .data = "a new wreck" });
+    const file = try f.tmp.dir.openFile(f.io, "Set A/US5MD1MC.002", .{ .mode = .read_write });
+    try file.setTimestamps(f.io, .{ .modify_timestamp = .{ .new = .{ .nanoseconds = 0 } } });
+    file.close(f.io);
+    try t.expect(s.rescan(src));
+    settle(s);
+    try t.expectEqual(@as(usize, 1), s.all()[0].charts);
+    try t.expectEqual(@as(usize, 1), s.all()[0].unprepared);
+    try t.expectEqual(@as(usize, 1), s.all()[0].outdated);
+
+    // The chart made from it is right again, and the next update counts too.
+    sleepMs(20);
+    try prepare(&f, "Set A", "US5MD1MC");
+    try t.expect(s.rescan(src));
+    settle(s);
+    try t.expectEqual(@as(usize, 0), s.all()[0].unprepared);
+    try t.expectEqual(@as(usize, 0), s.all()[0].outdated);
+    sleepMs(20);
+    try f.tmp.dir.writeFile(f.io, .{ .sub_path = "Set A/US5MD1MC.003", .data = "x" });
+    try t.expect(s.rescan(src));
+    settle(s);
+    try t.expectEqual(@as(usize, 1), s.all()[0].unprepared);
 }
 
 test "a set with nothing prepared still reports what it holds" {

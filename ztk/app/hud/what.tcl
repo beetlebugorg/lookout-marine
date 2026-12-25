@@ -10,7 +10,8 @@
 #                                what the app does before the first chart is there,
 #                                such as "Finding your charts…". A press runs
 #                                COMMAND. "" ends the words of WHO. The first of
-#                                "ready", "chart", and "old" has the line
+#                                "ready", "chart", "old", "editions", and "notice"
+#                                has the line
 #   hud::says                    1 while the line has words
 #   hud::called                  the name of the thing under the cross as the line
 #                                writes it, or "" with none. The words of the app
@@ -95,7 +96,7 @@ proc hud::called {} {
 # The words of the app now, as {TEXT COMMAND}
 proc hud::Status {} {
     variable statuses
-    foreach who {ready chart old notice} { if {[dict exists $statuses $who]} { return [dict get $statuses $who] } }
+    foreach who {ready chart old editions notice} { if {[dict exists $statuses $who]} { return [dict get $statuses $who] } }
 }
 
 proc hud::Press {} {

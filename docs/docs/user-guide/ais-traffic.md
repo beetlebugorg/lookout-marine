@@ -124,7 +124,8 @@ your device, and can be too quiet to hear. If the device has no sound, the banne
 **This computer makes no sound.** Lookout must run, and needs your position and AIS.
 :::
 
-Without a position of your own, no alarm can come. The ships still show.
+Without a position of your own, no collision alarm can come. The ships still show. When
+the position stops for half a minute, an alarm says so.
 
 ## Setting how far the course vectors reach
 

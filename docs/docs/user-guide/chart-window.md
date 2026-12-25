@@ -43,6 +43,11 @@ With no boat data, the bar shows **Connect a position**. Press it to
 When the position stops, the bar says so, such as **No position for 40 s**. It
 never shows an old position.
 
+After half a minute without a position, an alarm sounds: **No position**. Lookout
+cannot warn you of a ship until the position is back. Press **OK** to end the tone,
+and look at the [state of the connection](instrument-connections.md#reading-the-state-of-a-connection).
+No alarm comes when you switch the connection off, or never had one.
+
 ## Using the buttons in the bar
 
 - **Charts.** Your charts, the charts of NOAA, and online charts.

@@ -1669,6 +1669,10 @@ pub const Handle = struct {
     /// The last check and the cadence, for a handle with no store.
     last_check: i64 = 0,
     cadence_mem: Cadence = .daily,
+    /// The least charts of a catalog that can say a chart is withdrawn.
+    least_listed: usize = noaa.least_listed,
+    /// The cached catalog was read for `outdated`, one time.
+    cache_read: bool = false,
 
     /// The regions the mariner asked for, a bit per entry of noaa.regions.
     /// Null before any is recorded. Read from the store on first use.
@@ -2170,13 +2174,44 @@ pub const Handle = struct {
         return moved;
     }
 
-    /// How many of the managed sets' cells the catalog has reissued. 0 until
-    /// a catalog has been read from the network: the cached one can predate a
-    /// reissue, and the cells it names may be the ones installed from it.
+    /// How many of the managed sets' cells the catalog has reissued. After a
+    /// restart it is the count of the cached catalog, when the last check found
+    /// one: that catalog can miss a newer reissue, and never names one too many.
     pub fn outdated(self: *Handle) u32 {
         self.mu.lock();
         defer self.mu.unlock();
-        if (self.svc.fresh_reads == 0) return 0;
+        return if (self.checkedCatalog()) self.reissued() else 0;
+    }
+
+    /// How many of the managed sets' cells NOAA has withdrawn, on the terms of
+    /// `outdated`.
+    pub fn withdrawn(self: *Handle) u32 {
+        self.mu.lock();
+        defer self.mu.unlock();
+        return if (self.checkedCatalog()) self.unlisted() else 0;
+    }
+
+    /// True when a check found something in the catalog that is here, now or
+    /// in the process before. Called with `mu` held.
+    fn checkedCatalog(self: *Handle) bool {
+        if (self.svc.fresh_reads != 0) return true;
+        const st = self.store orelse return false;
+        if (st.number(settings.group_chartsets, found_key, 0) == 0) return false;
+        if (!self.cache_read) self.svc.loadCachedCatalog();
+        self.cache_read = true;
+        return true;
+    }
+
+    /// `withdrawn` with `mu` held and the catalog there.
+    fn unlisted(self: *Handle) u32 {
+        const cat = &(self.svc.cat orelse return 0);
+        const held = self.managedEditions() catch return 0;
+        defer chartsets.Sets.freeHeld(self.svc.alloc, held);
+        return noaa.withdrawn(cat, held, self.least_listed);
+    }
+
+    /// `outdated` with `mu` held and the catalog there.
+    fn reissued(self: *Handle) u32 {
         const cat = &(self.svc.cat orelse return 0);
         const alloc = self.svc.alloc;
         const held = self.managedEditions() catch return 0;
@@ -2217,6 +2252,9 @@ pub const Handle = struct {
 
     pub const cadence_key = "noaa-update-check";
     pub const checked_key = "noaa-update-checked";
+    /// How many charts the last check found, new and withdrawn. The next process counts again only
+    /// when it is not 0, as the count reads the whole cached catalog.
+    pub const found_key = "noaa-update-found";
     const day_s: i64 = 24 * 60 * 60;
 
     /// How often the update check runs: the store's "noaa-update-check",
@@ -2304,7 +2342,9 @@ pub const Handle = struct {
     fn recordCheck(self: *Handle, at: i64) void {
         self.checked_run = true;
         self.last_check = at;
-        if (self.store) |st| st.setNumber(settings.group_chartsets, checked_key, @floatFromInt(at));
+        const st = self.store orelse return;
+        st.setNumber(settings.group_chartsets, checked_key, @floatFromInt(at));
+        st.setNumber(settings.group_chartsets, found_key, @floatFromInt(self.reissued() + self.unlisted()));
     }
 
     /// Stop the download and the prepare. What arrived before a stop in the
@@ -3745,6 +3785,18 @@ test "the update count reads a catalog from the network, and the cached one coun
     h.respondChunk(rec.ids.items[0], xml, 200, true);
     try testing.expect(h.changed());
     try testing.expectEqual(@as(u32, 1), h.outdated());
+    try testing.expectEqual(@as(u32, 0), h.withdrawn());
+
+    // The next catalog lists another chart in its place, and few charts at all.
+    const next = try std.mem.replaceOwned(u8, alloc, xml, "US5", "US6");
+    defer alloc.free(next);
+    h.refresh();
+    h.respondChunk(rec.ids.items[1], next, 200, true);
+    try testing.expect(h.changed());
+    try testing.expectEqual(@as(u32, 0), h.outdated());
+    try testing.expectEqual(@as(u32, 0), h.withdrawn());
+    h.least_listed = 1;
+    try testing.expectEqual(@as(u32, 1), h.withdrawn());
 }
 
 test "with no managed cell the update check sends no request" {
@@ -3856,6 +3908,9 @@ test "the update check follows the cadence and records a read that succeeded" {
     next.sets = f.sets;
     next.store = f.store;
     next.setProvider(Recorder.get, null, null, &rec);
+    // The next process says what the last check found, with no read.
+    try testing.expectEqual(@as(u32, 1), next.outdated());
+    try testing.expectEqual(@as(usize, 3), rec.ids.items.len);
     try testing.expect(next.updateDue(now));
     try testing.expectEqual(@as(usize, 4), rec.ids.items.len);
 }
@@ -4545,7 +4600,7 @@ fn endInTheMiddle(f: *ApplyFixture, first: bool) !void {
 }
 
 fn askedAgain(st: State) bool {
-    return st.phase == @intFromEnum(Phase.downloading);
+    return st.phase == @backingInt(Phase.downloading);
 }
 
 test "a download that a process left goes on with the charts that are not there" {
@@ -4568,7 +4623,7 @@ test "a download that a process left goes on with the charts that are not there"
         for (f.rec.urls.items) |u| try testing.expect(std.mem.indexOf(u8, u, "US500001") == null);
         try respondCells(&f, 0);
         const st = adoptUntil(&f, runEnded);
-        try testing.expectEqual(@as(u8, @intFromEnum(Outcome.finished)), st.outcome);
+        try testing.expectEqual(@as(u8, @backingInt(Outcome.finished)), st.outcome);
         // The one that came before is prepared with the other two.
         f.settle();
         try testing.expectEqual(@as(usize, 3), onlySet(&f).charts);
