@@ -1,0 +1,3 @@
+# Tips of branches land/* that never land (tools/land.tcl, the workflow
+# Land): the first word of a line is the full hash. A new tip of the
+# branch lands as usual.
