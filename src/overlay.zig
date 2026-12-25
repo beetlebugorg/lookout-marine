@@ -78,7 +78,8 @@ pub const Kind = enum(u8) { symbol, polyline, polygon, canvas };
 /// The symbol shapes the prototype draws. Expanded to vector geometry here —
 /// no sprite atlas, so the overlay pass carries no texture.
 /// `target_old` and `aton_old` are for one that nobody heard for some time.
-pub const Sym = enum(u8) { ownship, target, aton, aton_virtual, target_old, aton_old };
+/// `distress` is a beacon that somebody in need switched on.
+pub const Sym = enum(u8) { ownship, target, aton, aton_virtual, target_old, aton_old, distress };
 
 /// Straight-alpha RGBA, 0..1 (what the shader wants).
 pub const Rgba = [4]f32;
@@ -368,6 +369,13 @@ const OLD_CROSS = 14.0;
 /// Its outline is thinner than the cross, so the two stay apart where they meet.
 const OLD_SIDE_HALF = 0.7;
 
+/// The sign of a beacon of distress: a circle with a cross in it, as IMO
+/// SN.1/Circ.243/Rev.2 has it for an AIS search and rescue transmitter. It is larger
+/// than a target, 22 pt across, and it does not turn.
+const DISTRESS_R = 11.0;
+const DISTRESS_HALF = 1.4;
+const DISTRESS_SIDES = 32;
+
 const DASH_ON = 7.0;
 const DASH_OFF = 5.0;
 /// Above this many dash cycles a segment draws solid — see emitPolyline.
@@ -387,6 +395,8 @@ pub const ATON_VIRTUAL_VERTS = 8 * 6;
 pub const TARGET_OLD_VERTS = 5 * 6;
 /// Vertices one `aton_old` symbol expands to: four sides and the cross.
 pub const ATON_OLD_VERTS = 6 * 6;
+/// Vertices one `distress` symbol expands to: the circle and the cross.
+pub const DISTRESS_VERTS = (DISTRESS_SIDES + 2) * 6;
 
 /// How near a logical point must be to a symbol's anchor for `pickAt` to
 /// report it.
@@ -1193,6 +1203,20 @@ pub const Store = struct {
                 };
                 if (o.sym == .target) return self.tri(l, tip, r, c);
                 try self.openWithCross(&.{ l, tip, r }, at, s, c);
+            },
+            .distress => {
+                const r = DISTRESS_R * s;
+                const hw = DISTRESS_HALF * s;
+                var a = camera.Vec2{ .x = at.x + r, .y = at.y };
+                for (1..DISTRESS_SIDES + 1) |i| {
+                    const turn = @as(f64, @floatFromInt(i % DISTRESS_SIDES)) * std.math.tau / DISTRESS_SIDES;
+                    const b = camera.Vec2{ .x = at.x + r * @cos(turn), .y = at.y + r * @sin(turn) };
+                    try self.stroke(a, b, hw, c);
+                    a = b;
+                }
+                const e = r * std.math.sqrt1_2;
+                try self.stroke(.{ .x = at.x - e, .y = at.y - e }, .{ .x = at.x + e, .y = at.y + e }, hw, c);
+                try self.stroke(.{ .x = at.x - e, .y = at.y + e }, .{ .x = at.x + e, .y = at.y - e }, hw, c);
             },
             // An aid to navigation is a diamond: filled when there is
             // something in the water, and drawn as a broken outline when a
@@ -2578,6 +2602,25 @@ test "an old target is an open symbol with a cross that does not turn" {
     );
     const fr = try s.buildIfNeeded(zoom, 0, .day, null);
     try t.expectEqual(@as(usize, ATON_OLD_VERTS), fr.verts.len);
+}
+
+test "a beacon of distress is a circle with a cross, larger than a target" {
+    var s = Store.init(t.allocator);
+    defer s.deinit();
+    const zoom = 8.0;
+    const at = geo(.{ -76.4767, 38.9763 });
+    const wpp = worldPerPt(zoom);
+    try s.applyBatch("p",
+        \\{"set":[{"id":"d","kind":"symbol","sym":"distress","at":[-76.4767,38.9763],"rot_deg":40,"color":"target_danger"}]}
+    );
+    const fr = try s.buildIfNeeded(zoom, 0, .day, null);
+    try t.expectEqual(@as(usize, DISTRESS_VERTS), fr.verts.len);
+    for (0..fr.verts.len) |i| {
+        try t.expect(dist(absAt(fr, i), at) < (DISTRESS_R + 2 * DISTRESS_HALF) * wpp);
+        // The circle itself is on the ring. The last two strokes are the cross.
+        if (i < DISTRESS_SIDES * 6) try t.expect(dist(absAt(fr, i), at) > (DISTRESS_R - 2 * DISTRESS_HALF) * wpp);
+    }
+    try t.expect(DISTRESS_R > TARGET_HALF);
 }
 
 fn inTriangle(p: camera.Vec2, a: camera.Vec2, b: camera.Vec2, c: camera.Vec2) bool {
