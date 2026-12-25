@@ -27,6 +27,8 @@ namespace eval ready {
     variable turned 0
     # 1 while the work is for the first charts
     variable first 0
+    # The damaged charts that were left out before this work
+    variable bad 0
     # 1 when the wide charts of this work are on the screen, before the others
     variable early 0
 }
@@ -170,6 +172,7 @@ proc ready::Read {} {
             set late 0
             set early 0
             set first [expr {$had eq "" && $::chart::loose eq ""}]
+            variable bad [charts::Bad]
             ztk::announce "Getting charts ready"
         }
         set busy 1
@@ -204,6 +207,14 @@ proc ready::Read {} {
         } elseif {$state eq "failed"} {
             Refused [dict get $p path] [dict get $p reason]
         }
+        # The work ends well, and a chart of it was damaged: its file did not
+        # pass the check. The others are on the screen, so a person must hear
+        # that one is not. The page Charts says it in the row of the set, and at
+        # a start of the app only there: a person heard it when it happened.
+        variable bad
+        set more [expr {[charts::Bad] - $bad}]
+        if {$more > 0 && !$opening && $state ne "failed" && [page::at] ne "Charts"} { screen::note "[charts::Damaged $more]. Get the file again." 1 }
+        set bad [charts::Bad]
         if {$state eq "done" || $from eq "noaa" || ($state eq "stopped" && [dict get $p done] > 0)} {
             set new {}
             # At the start the other charts can be new to the app too, and a
