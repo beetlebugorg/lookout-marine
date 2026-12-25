@@ -6,7 +6,7 @@ title: The boat and the ships
 
 `lookout::boat` has the numbers of the boat, `lookout::alert` has the alarms, and `lookout::table` has the lists of the plugins, such as the ships around you.
 
-The examples show a boat that is simulated, and a ship that comes toward it.
+The examples show a boat that is simulated, and a ship that comes toward it. To get the numbers of your own boat, connect the instruments in the app, or give the address of a Signal K server to its [plugin](plugins.md#changing-the-settings-of-a-plugin). Your script has the same settings as the app.
 
 ## Reading the numbers of the boat
 
