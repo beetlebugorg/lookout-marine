@@ -82,6 +82,20 @@ A window below 800 points in width, or 600 in height, is almost all chart.
 Press the chart, and the other buttons go away again. **More** has the commands that have
 no button of their own.
 
+## Letting the screen rest
+
+On a screen that is always on, press F11 for the whole screen. After three minutes with no
+touch, only the chart, its scale, and the numbers of your boat stay.
+
+![The screen at rest, with the boat and its numbers](../img/rest.webp)
+
+The card with the numbers moves slowly to and fro. So no picture burns into the screen.
+
+Touch the screen, and all buttons come back. An alarm or a lost position brings them back at
+once. An open page or report waits ten minutes.
+
+The screen does not rest while your boat is outside of the picture.
+
 ## Asking what is on the chart
 
 With a mouse, press the right button and choose **What is here?**
