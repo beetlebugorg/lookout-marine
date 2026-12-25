@@ -445,30 +445,28 @@ pub const Host = struct {
     }
 
     /// Bind a chart SET: the tiles come from tile57's compositor, through the
-    /// host-provider door. It takes the place of a file that is bound. That
-    /// archive stays open until deinit, as a build can still read it.
+    /// host-provider door. Call it again for each new composition, such as one
+    /// with one more chart. Each tile is asked for again, also one that no chart
+    /// had, and the picture stays until the new tiles are here.
+    ///
+    /// It takes the place of a file that is bound. That archive stays open until
+    /// deinit, as a build can still read it.
     pub fn bindComposed(self: *Host, compose: *cc.tile57_compose, encoding: ct.cache.Encoding) Error!void {
         self.tiles.setCompose(compose);
-        if (self.bound != .compositor) {
-            var meta: cc.tile57_compose_meta = std.mem.zeroes(cc.tile57_compose_meta);
-            cc.tile57_compose_get_meta(compose, &meta);
-            self.tiles.provider.encoding = encoding;
-            self.tiles.provider.minzoom = meta.min_zoom;
-            // The source has to declare where its data stops, or the map asks
-            // for tiles that can only ever be answered "no tile there".
-            self.tiles.provider.maxzoom = meta.max_zoom;
-            // Not bindProvider: it takes the format of the tiles from the style
-            // of now, and the style of a file names another one.
-            _ = self.m.bindSource(cstyle.source_name, self.tiles.provider.source()) catch
-                return Error.SourceFailed;
-            if (self.bound == .file) {
-                // The tiles of the file go, and with them each "no tile here":
-                // the next chart can have a tile there.
-                self.m.waitForBuild();
-                self.m.cache.clear();
-            }
-            self.bound = .compositor;
-        }
+        // No answer of the composition before may pass for one of this.
+        self.tiles.forget();
+        var meta: cc.tile57_compose_meta = std.mem.zeroes(cc.tile57_compose_meta);
+        cc.tile57_compose_get_meta(compose, &meta);
+        self.tiles.provider.encoding = encoding;
+        self.tiles.provider.minzoom = meta.min_zoom;
+        // The source has to declare where its data stops, or the map asks
+        // for tiles that can only ever be answered "no tile there".
+        self.tiles.provider.maxzoom = meta.max_zoom;
+        // Not bindProvider: it takes the format of the tiles from the style
+        // of now, and the style of a file names another one.
+        _ = self.m.refreshSource(cstyle.source_name, self.tiles.provider.source()) catch
+            return Error.SourceFailed;
+        self.bound = .compositor;
         self.tiles.start();
     }
 

@@ -2166,6 +2166,7 @@ pub const Lookout = struct {
             self.compose = c;
             const replaced = self.compose_prev;
             self.compose_prev = null;
+            self.ct.tiles.setCompose(c); // before the close: a worker reads it
             if (replaced) |old| cc.tile57_compose_close(old);
             self.engine_mu.unlock();
 
@@ -5284,6 +5285,14 @@ test "a chart added to one that the compositor refuses shows, and the first alon
     // tile57 composes no chart that says nothing about its coverage, so the
     // renderer reads the file of that one. The composition of the next chart
     // must take the place of the file.
+    try expectAddedChart(true);
+}
+
+test "a chart added to a good one shows where a person looked before, and the first does not blink" {
+    try expectAddedChart(false);
+}
+
+fn expectAddedChart(refused: bool) !void {
     const alloc = std.testing.allocator;
     const io = std.testing.io;
     var tmp = std.testing.tmpDir(.{});
@@ -5308,7 +5317,7 @@ test "a chart added to one that the compositor refuses shows, and the first alon
         try std.testing.expectEqual(@as(u32, 1), baked);
     }
     defer for (paths) |p| alloc.free(p);
-    {
+    if (refused) {
         const bytes = try tmp.dir.readFileAlloc(io, "US5OR2XF.pmtiles", alloc, .unlimited);
         defer alloc.free(bytes);
         const at = std.mem.indexOf(u8, bytes, "\"coverage\":") orelse return error.NoCoverage;
@@ -5317,41 +5326,42 @@ test "a chart added to one that the compositor refuses shows, and the first alon
     }
 
     const side = 128;
+    const Shot = [side * side * 4]u8;
+    // The middle of each chart. The bounds of an archive are those of its tiles.
+    const places = [2][2]f64{ .{ -123.8625, 45.6375 }, .{ 161.0212, 9.8235 } };
+    // The zooms at which these charts fill a good part of a view.
+    const from = 11;
     const Look = struct {
-        /// How many colors stand in a view of the chart at `path`.
-        fn colors(l: *Lookout, path: [:0]const u8, zoom: enum { whole, each }) !usize {
-            var err: cc.tile57_error = undefined;
-            var chart: ?*cc.tile57_chart = null;
-            if (cc.tile57_chart_open(path.ptr, &chart, &err) != cc.TILE57_OK) return error.NoChart;
-            var info: cc.tile57_info = undefined;
-            cc.tile57_chart_get_info(chart, &info);
-            cc.tile57_chart_close(chart);
-            const pixels = try std.testing.allocator.alloc(u8, side * side * 4);
-            defer std.testing.allocator.free(pixels);
+        /// The view at a place, when no tile and no build is left to wait for.
+        fn still(l: *Lookout, at: [2]f64, z: usize, out: *Shot) !void {
             l.apiLock();
-            // The limits of the zoom come with the composition.
             l.pollCompose(true);
+            l.setView(.{ .lon = at[0], .lat = at[1], .zoom = @floatFromInt(from + z) });
             l.apiUnlock();
-            const levels: usize = if (zoom == .each) info.max_zoom - info.min_zoom + 1 else 1;
-            var most: usize = 0;
-            for (0..levels * 200) |n| {
+            var idle: usize = 0;
+            for (0..4000) |_| {
                 l.apiLock();
-                if (n % 200 == 0) l.setView(.{ .lon = (info.west + info.east) / 2, .lat = (info.south + info.north) / 2, .zoom = switch (zoom) {
-                    .whole => @log2(360.0 * side / 256.0 / (info.east - info.west)),
-                    .each => @floatFromInt(info.min_zoom + n / 200),
-                } });
                 _ = l.frameStep();
-                const drawn = l.renderRgba(pixels) catch false;
+                const drawn = l.renderRgba(out) catch false;
+                idle = if (drawn and l.ct.idle()) idle + 1 else 0;
                 l.apiUnlock();
-                sleepMs(5);
-                if (!drawn) continue;
-                var seen: std.AutoHashMapUnmanaged([4]u8, void) = .empty;
-                defer seen.deinit(std.testing.allocator);
-                var i: usize = 0;
-                while (i < pixels.len) : (i += 4) try seen.put(std.testing.allocator, pixels[i..][0..4].*, {});
-                most = @max(most, seen.count());
+                if (idle == 5) return;
+                sleepMs(2);
             }
-            return most;
+            return error.NeverStill;
+        }
+
+        /// How many pixels are clearly another color.
+        fn unlike(a: *const Shot, b: *const Shot) usize {
+            var n: usize = 0;
+            var i: usize = 0;
+            while (i < a.len) : (i += 4) {
+                for (a[i..][0..3], b[i..][0..3]) |x, y| if (@max(x, y) - @min(x, y) > 32) {
+                    n += 1;
+                    break;
+                };
+            }
+            return n;
         }
     };
     const l = Lookout.openCharts(std.heap.c_allocator, &.{paths[0]}, .{ .width = side, .height = side }) catch |e| switch (e) {
@@ -5359,16 +5369,49 @@ test "a chart added to one that the compositor refuses shows, and the first alon
         else => return e,
     };
     defer l.close();
-    const alone = try Look.colors(l, paths[0], .each);
-    const empty = try Look.colors(l, paths[1], .whole);
+    const empty = try alloc.create([5]Shot);
+    defer alloc.destroy(empty);
+    const first = try alloc.create(Shot);
+    defer alloc.destroy(first);
+    const now = try alloc.create(Shot);
+    defer alloc.destroy(now);
+
+    // A person looks at the place of the next chart, and then at the first one.
+    for (empty, 0..) |*shot, z| {
+        try Look.still(l, places[1], z, shot);
+        try Look.still(l, places[0], z, first);
+        const drawn = Look.unlike(shot, first);
+        if (drawn < side * side / 2) {
+            std.debug.print("the first chart at zoom {d}: only {d} pixels\n", .{ from + z, drawn });
+            return error.FirstChartDoesNotShow;
+        }
+    }
     l.apiLock();
     const added = l.chartsAdd(&.{paths[1]});
     l.apiUnlock();
-    const next = try Look.colors(l, paths[1], .whole);
-    std.debug.print("colors: the first {d}, the place of the next {d} and then {d}\n", .{ alone, empty, next });
     try std.testing.expectEqual(@as(usize, 1), added);
-    try std.testing.expect(alone > empty);
-    try std.testing.expect(next > empty);
+
+    // The compositor leaves a refused chart out, so that one goes now.
+    if (!refused) {
+        var worst: usize = 0;
+        for (0..200) |_| {
+            l.apiLock();
+            _ = l.frameStep();
+            const drawn = l.renderRgba(now) catch false;
+            l.apiUnlock();
+            sleepMs(5);
+            if (drawn) worst = @max(worst, Look.unlike(first, now));
+        }
+        try std.testing.expect(worst < side * side / 50);
+    }
+    for (empty, 0..) |*shot, z| {
+        try Look.still(l, places[1], z, now);
+        const drawn = Look.unlike(shot, now);
+        if (drawn < side * side / 4) {
+            std.debug.print("the next chart at zoom {d}: only {d} pixels\n", .{ from + z, drawn });
+            return error.NextChartDoesNotShow;
+        }
+    }
 }
 
 test "a thread with the plugin broker's 512 KB stack starts" {
