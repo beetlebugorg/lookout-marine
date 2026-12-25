@@ -50,24 +50,24 @@ socket, no file, no thread and no frame. You ask the host, Lookout's plugin
 runtime. If your manifest asked for the permission, the host does it.
 
 ```
-        the boat's network              the mariner's settings
-                │                                │
-                ▼                                ▼
-   ┌───────────────────────────────────────────────────────┐
-   │  your plugin:  <id>.wasm  +  <id>.manifest.json       │
-   │  Zig · single-threaded                                │
-   └──────────────┬────────────────────────────────────────┘
-                  │  the calls into Lookout, each one checked
-                  │  against your manifest
-                  ▼
-   ┌───────────────────────────────────────────────────────┐
-   │  the host   sockets, timers, events, one thread for   │
-   │             your plugin and nobody else's             │
-   │             the vessel store · the AIS store          │
-   │             the overlay                               │
-   └──────────────┬────────────────────────────────────────┘
-                  ▼
-          the core renders the frame
+   the boat's network    the mariner's settings
+           │                       │
+           ▼                       ▼
+ ┌─────────────────────────────────────────────┐
+ │ your plugin: <id>.wasm + <id>.manifest.json │
+ │ Zig, single-threaded                        │
+ └──────────────────────┬──────────────────────┘
+                        │ each call into Lookout,
+                        │ checked against
+                        ▼ your manifest
+ ┌─────────────────────────────────────────────┐
+ │ the host: sockets, timers, events, one      │
+ │ thread for your plugin and nobody else's,   │
+ │ the vessel store, the AIS store, the        │
+ │ overlay                                     │
+ └──────────────────────┬──────────────────────┘
+                        ▼
+            the core renders the frame
 ```
 
 ## Where your plugin shows up
@@ -93,8 +93,8 @@ Plugins run in Lookout on macOS, Linux, Windows, Android and iOS. The same
 `.wasm` file runs on all of them, so you compile your plugin once.
 
 Your module is interpreted on every platform, by the WebAssembly engine of
-[ztcl]. There is no JIT: iOS refuses a process that asks the operating system for
-executable pages at run time. Interpreted code runs well short of native speed, so
+[ztcl](https://github.com/beetlebugorg/ztcl). There is no JIT: iOS refuses a process
+that asks the operating system for executable pages at run time. Interpreted code runs well short of native speed, so
 keep event handlers small.
 
 Lookout's own plugins run the same way. A package you install carries
@@ -189,5 +189,3 @@ when it cannot tell which vessel a value belongs to.
 
 Read `src/plugin/` when this documentation and Lookout disagree. The code is the
 authority.
-
-[ztcl]: https://github.com/beetlebugorg/ztcl

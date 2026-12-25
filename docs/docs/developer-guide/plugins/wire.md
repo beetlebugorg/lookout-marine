@@ -719,8 +719,10 @@ only to a plugin that opens many files over a long run.
 Name the extensions you read, and the mariner's Open command routes those files
 to you:
 
-    "capabilities": ["files"],
-    "file_types": [".grib2", ".grb"]
+```json
+"capabilities": ["files"],
+"file_types": [".grib2", ".grb"]
+```
 
 The mariner opens a weather file the way they open a chart. They are not shown a
 list of plugins and never learn one was involved; you never learn there was a
