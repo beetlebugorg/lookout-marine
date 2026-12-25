@@ -204,7 +204,7 @@ pub const Chart = struct {
         ch.online.state.deinit();
         ch.pictures.deinit(ch.gpa);
         ch.forgetFiles();
-        ch.files.deinit(ch.gpa);
+        ch.files.clearAndFree(ch.gpa);
     }
 
     // ---- For the main thread ------------------------------------------------
@@ -425,13 +425,13 @@ pub const Chart = struct {
     fn addFiles(ch: *Chart, paths: []const [:0]const u8) Allocator.Error!bool {
         const h = ch.h orelse return false;
         const a = ch.gpa;
-        var new: std.StringArrayHashMapUnmanaged(void) = .empty;
+        var new: std.StringArrayHashMapUnmanaged([:0]const u8) = .empty;
         defer new.deinit(a);
         var stay: std.StringHashMapUnmanaged(void) = .empty;
         defer stay.deinit(a);
         for (paths) |p| {
             const was = ch.files.get(p) orelse {
-                try new.put(a, p, {});
+                try new.put(a, p, p);
                 continue;
             };
             if (!std.meta.eql(was, ch.stamp(p))) return false;
@@ -440,12 +440,12 @@ pub const Chart = struct {
         if (new.count() == 0 or stay.count() < ch.files.count()) return false;
         const names = try a.alloc([*:0]const u8, new.count());
         defer a.free(names);
-        for (new.keys(), names) |p, *n| n.* = p.ptr[0..p.len :0];
+        for (new.values(), names) |p, *n| n.* = p.ptr;
         const before = ch.api.charts_count(h);
         _ = ch.api.charts_add(h, names.ptr, names.len);
         // None of them is a chart. A new chart says what is wrong.
         if (before == 0 and ch.api.charts_count(h) == 0) return false;
-        for (new.keys()) |p| ch.noteFile(p[0..p.len :0]) catch {
+        for (new.values()) |p| ch.noteFile(p) catch {
             ch.forgetFiles();
             break;
         };

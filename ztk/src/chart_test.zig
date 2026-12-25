@@ -2196,8 +2196,10 @@ test "the chart says where one of the library is not ready" {
     _ = try r.it.eval("lookout::library switch /a/US5.000 1");
     try r.waits(1);
     // A new chart knows it from its start.
-    r.core.waits = 0;
     _ = try r.it.eval("lookout::chart open /b.pmtiles");
+    try r.until("lookout::chart state", "open");
+    r.core.waits = 0;
+    _ = try r.it.eval("lookout::chart open /c.pmtiles");
     try r.waits(1);
     _ = try r.it.eval("lookout::library prepare /a/US5.000");
     try r.waits(0);
