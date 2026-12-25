@@ -20,7 +20,7 @@ proc line {body {start $}} {
 proc ais {lat lon sog cog} {
     set bits ""
     set second [scan [clock format [clock seconds] -format %S -gmt 1] %d]
-    foreach {v n} [list 1 6 0 2 367000001 30 0 4 128 8 [expr {int($sog * 10)}] 10 1 1 \
+    foreach {v n} [list 1 6 0 2 899000001 30 0 4 128 8 [expr {int($sog * 10)}] 10 1 1 \
             [expr {round($lon * 600000)}] 28 [expr {round($lat * 600000)}] 27 [expr {int($cog * 10)}] 12 [expr {int($cog)}] 9 \
             $second 6 0 2 0 3 0 1 0 19] {
         append bits [format %0${n}b [expr {$v & ((1 << $n) - 1)}]]

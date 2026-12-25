@@ -1,6 +1,6 @@
 # The screen with a number at each part, made by the real app:
 #
-#     MOVE=1 QUIET=100 test/core/boat.py zig-out/bin/lookout design/parts.tcl CHART.pmtiles FOLDER
+#     MOVE=1 QUIET=100 test/core/boat.sh zig-out/bin/lookout design/parts.tcl CHART.pmtiles FOLDER
 #
 # It writes parts-NAME.svg, which has the picture in it, and parts-NAME.tsv with the
 # number, the name, and the sentence of each part, for the list below the picture.

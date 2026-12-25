@@ -1,0 +1,269 @@
+# The screen at rest: only the chart, its scale, and the numbers. The core is a
+# stand-in, and the clock goes when a test says so.
+
+source [file join [file dirname [file normalize [info script]]] screen.tcl]
+
+set now 1000000
+proc rest::Now {} { return $::now }
+proc rest::Full {} { return $::full }
+# A window that fills the screen, on a chart with the boat at BOAT
+proc still {device args} {
+    rest::watch 0
+    set ::full 1
+    screen_on $device {*}$args
+    dict set ::core::pins rest $::boat
+    core::does chart {verb args} {
+        switch $verb { pin - unpin { return } pins { return $::core::pins } place { {*}[lindex $args end] ok $::core::at } building { return 0 } state - view - scale - overscale - follow { return [set ::core::$verb] } default { return off } }
+    }
+    set ::hud::busywith {}
+    rest::watch 180000
+    after cancel $::rest::timer
+    drive::Settle
+}
+proc box {w} { list [winfo rootx $w] [winfo rooty $w] [expr {[winfo rootx $w] + [winfo width $w]}] [expr {[winfo rooty $w] + [winfo height $w]}] }
+proc later {seconds} { incr ::now [expr {$seconds * 1000}]; rest::Step; after cancel $::rest::timer; drive::Settle }
+proc there {} { lmap w {.menu .zoom .compass .follow .scale .bar .bar.buttons .bar.numbers.fix .note .alert} { if {![winfo exists $w] || ![winfo ismapped $w]} continue; set w } }
+proc done {} { rest::watch 0; after cancel $::rest::timer; destroy .rest; unset -nocomplain ::demo::own ::demo::playing ::demo::still; drive::device phone }
+set boat {200 300}
+set objects {{title "Fl G 4s" subtitle Light rows {} notes {} empty "" footnote ""}}
+
+test rest.numbers-1 {after three minutes only the chart, the scale, and the numbers stay, and a touch brings all back} -body {
+    still phone
+    set all [there]
+    later 170
+    set out [list [rest::state] [expr {[there] eq $all}]]
+    later 15
+    lappend out [rest::state] [there] [expr {"calm" in [ztk::class .]}]
+    event generate .chart <<ChartTouch>> -data touch
+    drive::Settle
+    lappend out [rest::state] [expr {[there] eq $all}] [expr {"calm" in [ztk::class .]}]
+} -cleanup done -result {chart 1 rest {.scale .bar} 1 chart 1 0}
+
+test rest.numbers-2 {the bar is as it was after the rest, on each window} -body {
+    set out {}
+    foreach device {phone phone-wide tablet computer} {
+        foreach stay {1 0} {
+            still $device
+            if {!$stay} at_rest
+            set was [lmap w [there] { list $w {*}[box $w] }]
+            later 185
+            lappend out [rest::state]
+            rest::Touch
+            drive::Settle
+            if {[lmap w [there] { list $w {*}[box $w] }] ne $was} { lappend out "$device $stay moved" }
+        }
+    }
+    lsort -unique $out
+} -cleanup done -result rest
+
+test rest.colors-1 {the card has the color of the water at rest, and its own again after a touch} -body {
+    # The color of the card at its upper edge, on black
+    proc inside {} {
+        update
+        set p [image create photo -data [ztk::snapshot .]]
+        set at [$p get [expr {[winfo rootx .bar] + [winfo width .bar] / 2}] [expr {[winfo rooty .bar] + 6}]]
+        image delete $p
+        return $at
+    }
+    still phone
+    set was [inside]
+    later 185
+    set calm [inside]
+    rest::Touch
+    drive::Settle
+    list [expr {[tcl::mathfunc::min {*}$was] > 240}] [expr {[lindex $calm 0] < 200 && [lindex $calm 2] > 220}] [expr {[inside] eq $was}]
+} -cleanup done -result {1 1 1}
+
+test rest.full-1 {it never rests in a window beside others} -body {
+    still computer
+    set ::full 0
+    later 1000
+    rest::state
+} -cleanup done -result chart
+
+test rest.drift-1 {the card is never still, stays in the window, and never comes near the boat} -body {
+    set bad {}
+    foreach {device place} {phone {200 300} phone {180 700} tablet {500 650} phone-wide {400 250} computer {640 600}} {
+        set ::boat $place
+        still $device
+        later 185
+        if {[rest::state] ne "rest"} { lappend bad "$device does not rest"; continue }
+        lassign $place bx by
+        set was {}
+        for {set i 0} {$i < 300} {incr i} {
+            incr ::rest::steps
+            rest::Place
+            update
+            lassign [box .bar] x y r b
+            set top [winfo rooty .scale]
+            if {$x < 0 || $r > [winfo width .] || $b > [winfo height .]} { lappend bad "$device $i outside" }
+            if {$bx > $x - 80 && $bx < $r + 80 && $by > $top - 80 && $by < $b + 80} { lappend bad "$device $i at the boat" }
+            # At a turn it can be at one place for two steps.
+            lappend was [list $x $y]
+            if {$i > 2 && [lindex $was end] eq [lindex $was end-1] && [lindex $was end] eq [lindex $was end-2]} { lappend bad "$device $i still" }
+        }
+    }
+    set ::boat {200 300}
+    lrange $bad 0 5
+} -cleanup done -result {}
+
+test rest.alarm-1 {an alarm brings all back at once, for a second no touch does anything, and nothing rests while it waits} -body {
+    still tablet
+    later 185
+    set out [rest::state]
+    set ::core::alerts {{id 1 plugin org.beetlebug.ais severity alarm title "899000001 passes at 0.1 NM" body "" acknowledged 0 raised 0}}
+    event generate . <<LookoutAlerts>>
+    drive::Settle
+    lappend out [rest::state] [expr {".alert" in [there]}] [winfo width .rest]
+    after 1100 { set ::over 1 }
+    vwait ::over
+    lappend out [winfo exists .rest]
+    later 1000
+    lappend out [rest::state]
+} -cleanup done -result {rest chart 1 1024 0 chart}
+
+test rest.lost-1 {a lost position brings all back at once, and three minutes later it stands on the card} -body {
+    still phone
+    later 185
+    set ::core::fix {state lost lon -76.4596 lat 38.9671}
+    event generate . <<LookoutBoat>>
+    drive::Settle
+    set out [list [rest::state] [expr {".zoom" in [there]}]]
+    later 185
+    lappend out [rest::state] [expr {".bar.numbers.fix" in [there]}]
+} -cleanup done -result {chart 1 rest 1}
+
+test rest.says-1 {what the app says in the line at the top stands on the card at rest, and goes with it} -body {
+    still phone
+    hud::status old "Old charts can miss a danger" {page::open Charts}
+    drive::Settle
+    set out [list [winfo ismapped .what]]
+    later 185
+    lappend out [rest::state] [winfo ismapped .what] [.bar.numbers.says cget -text] [winfo ismapped .bar.numbers.says]
+    # The card has room for it, and it stays in the window.
+    lassign [box .bar.numbers.says] x0 y0 x1 y1
+    lassign [box .bar] bx0 by0 bx1 by1
+    lappend out [expr {$x0 >= $bx0 && $x1 <= $bx1 && $y0 >= $by0 && $y1 <= $by1 && $bx0 >= 0 && $bx1 <= [winfo width .]}]
+    # The charts are new again: the words go at the next step.
+    hud::status old ""
+    later 5
+    lappend out [rest::state] [winfo exists .bar.numbers.says]
+    hud::status old "Old charts can miss a danger"
+    later 5
+    event generate .chart <<ChartTouch>> -data touch
+    drive::Settle
+    lappend out [rest::state] [winfo exists .bar.numbers.says] [winfo ismapped .what]
+} -cleanup { hud::status old ""; done } -result {1 rest 0 {Old charts can miss a danger} 1 1 rest 0 chart 0 1}
+
+test rest.away-1 {it does not rest while the boat is not on the screen, and ends when the boat goes} -body {
+    set ::boat {-40 300}
+    still phone
+    later 185
+    set out [rest::state]
+    dict set ::core::pins rest {200 300}
+    later 5
+    lappend out [rest::state]
+    dict set ::core::pins rest {200 -10}
+    later 5
+    lappend out [rest::state]
+    set ::boat {200 300}
+    set out
+} -cleanup done -result {chart rest chart}
+
+test rest.source-1 {a source of boat data that is lost brings all back, and says so} -body {
+    still phone answer connected config {org.beetlebug.signalk {servers {{id a host 10.0.0.1 port 3000 on 1}}}}
+    later 185
+    set out [rest::state]
+    later 5
+    lappend out [rest::state]
+    set ::core::answer reconnecting
+    later 5
+    drive::Settle
+    lappend out [rest::state] [string match "*Ships near you can be missing*" [.note.text cget -text]]
+    set out
+} -cleanup done -result {rest rest chart 1}
+
+test rest.page-1 {an open page waits ten minutes, and a number that is not whole is not saved} -body {
+    still phone hull {5.5 0.6}
+    page::open Settings
+    page::go Boat
+    drive::Settle
+    drive::fill "Draft in meters" 1
+    rest::Touch
+    later 500
+    set out [list [rest::state] [page::shown]]
+    later 120
+    lappend out [rest::state] [page::shown] [::lookout::mariner boat]
+    drive::Settle
+    lappend out [::lookout::mariner boat]
+} -cleanup done -result {chart 1 rest 0 {5.5 0.6} {5.5 0.6}}
+
+test rest.touch-1 {the tap that ends the rest opens nothing and closes nothing, and the next one works} -body {
+    still phone objects $objects
+    set ::taps {}
+    set out {}
+    bind .chart <<ChartTap>> { lappend ::taps %x }
+    set ::chart::double 40
+    later 185
+    foreach n {1 2} {
+        ztk::inject . touch down 1 100 200
+        ztk::inject . touch up 1 100 200
+        after 120 { set ::over 1 }
+        vwait ::over
+        drive::Settle
+        lappend out [rest::state] [llength $::taps]
+    }
+    set out
+} -cleanup { set ::chart::double 300; bind .chart <<ChartTap>> {}; done } -result {chart 0 chart 1}
+
+test rest.touch-2 {the finger of the demo is no person} -body {
+    still phone
+    later 185
+    namespace eval ::demo { variable own 1 }
+    event generate .chart <<ChartTouch>> -data touch
+    set out [rest::state]
+    set ::demo::own 0
+    event generate .chart <<ChartTouch>> -data touch
+    lappend out [rest::state]
+} -cleanup done -result {rest chart}
+
+test rest.demo-1 {a demo comes to rest by the clock alone, while its finger is still, and with its boat off the screen} -body {
+    still phone follow off
+    dict set ::core::pins rest {-900 300}
+    namespace eval ::demo { variable playing 1 own 1 still 0 }
+    pick::ask 100 200
+    drive::Settle
+    later 185
+    set out [rest::state]
+    set ::demo::still 1
+    later 5
+    lappend out [rest::state] [pick::shown] [there]
+    later 5
+    lappend out [rest::state]
+    set ::demo::own 0
+    set ::demo::playing 0
+    event generate .chart <<ChartTouch>> -data touch
+    lappend out [rest::state]
+} -cleanup done -result {chart rest 0 {.scale .bar} rest chart}
+
+test rest.demo-2 {an alarm wakes a demo too} -body {
+    still phone
+    namespace eval ::demo { variable playing 1 own 0 still 1 }
+    later 185
+    set out [rest::state]
+    set ::core::alerts {{id 1 plugin org.beetlebug.ais severity alarm title "899000001 passes at 0.1 NM" body "" acknowledged 0 raised 0}}
+    event generate . <<LookoutAlerts>>
+    drive::Settle
+    lappend out [rest::state]
+} -cleanup done -result {rest chart}
+
+test rest.work-1 {it waits for the charts that are being made} -body {
+    still phone
+    hud::working ready 0.4
+    later 185
+    set out [rest::state]
+    hud::working ready ""
+    later 5
+    lappend out [rest::state]
+} -cleanup done -result {chart rest}
+
