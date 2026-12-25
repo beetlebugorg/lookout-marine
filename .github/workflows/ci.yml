@@ -57,11 +57,12 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libvulkan-dev libpng-dev libwebp-dev glslc mesa-vulkan-drivers
 
-      # `zig build` does not build the plugins again; `plugins` does.
+      # `zig build` does not build the plugins again; `plugins` does. The tests run
+      # on optimized code here, as it ships. At home they run in debug, which is faster.
       - name: Test the core
         run: |
           zig build plugins
-          zig build test
+          zig build test -Dtest-optimize=fast
 
       # The program `ztk`, which runs the tests of the screens, from the commit
       # that ztk/build.zig.zon names. So the tests and the app have one ztk.
