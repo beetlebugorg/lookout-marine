@@ -980,11 +980,11 @@ pub const Broker = struct {
         self.alerts_seq += 1;
     }
 
-    /// The alarm of the host itself, for a plugin that can raise alarms and does
-    /// not run any more. Its own alerts are gone with it, and a mariner who
+    /// The alarm of the host itself, for a plugin that does not run any more and
+    /// that brought the position or the ships, or could raise alarms. A mariner who
     /// hears nothing believes that nothing is near. It goes like each alert:
     /// after an acknowledgement, or when the plugin is there again.
-    pub fn alarmStopped(self: *Broker, index: u32, name: []const u8) void {
+    pub fn alarmStopped(self: *Broker, index: u32, name: []const u8, brings: bool, alarms: bool) void {
         const p = blk: {
             self.mu.lock();
             defer self.mu.unlock();
@@ -993,17 +993,20 @@ pub const Broker = struct {
         };
         var json: std.ArrayList(u8) = .empty;
         defer json.deinit(self.alloc);
-        self.writeStopped(&json, name) catch return;
+        self.writeStopped(&json, name, brings, alarms) catch return;
         _ = self.raiseAlert(p, json.items);
         self.tellNews();
     }
 
-    fn writeStopped(self: *Broker, json: *std.ArrayList(u8), name: []const u8) !void {
+    fn writeStopped(self: *Broker, json: *std.ArrayList(u8), name: []const u8, brings: bool, alarms: bool) !void {
         const title = try std.fmt.allocPrint(self.alloc, "{s} has stopped", .{name});
         defer self.alloc.free(title);
         try json.appendSlice(self.alloc, "{\"severity\":\"alarm\",\"key\":\"lookout:stopped\",\"title\":");
         try writeJsonString(json, self.alloc, title);
-        try json.appendSlice(self.alloc, ",\"body\":\"Its alarms do not work now. Start Lookout again.\"}");
+        try json.appendSlice(self.alloc, ",\"body\":\"");
+        if (brings) try json.appendSlice(self.alloc, "What it reads from your boat is missing now, such as the position or the ships. ");
+        if (alarms) try json.appendSlice(self.alloc, "Its alarms do not work now. ");
+        try json.appendSlice(self.alloc, "Start Lookout again.\"}");
     }
 
     /// Put the restated words on an alert already up. True when they are not
