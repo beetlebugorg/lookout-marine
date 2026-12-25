@@ -1,47 +1,39 @@
 name: Main check
 
-# The long checks of main after each land, side by side. The lander
-# (tools/land.tcl) lands a branch after its short checks, so these
-# checks run on main: the whole test of the core with the plugins, and
-# the app in `safe` with its start on the real core. ci.yml runs on each
-# push to main by itself, with the screens and its job for Linux; it is
-# not called here: its concurrency group cancels one of the two
-# runs. This workflow is the one that freezes the lander.
+# The freeze of the lander, and the build in `safe` once a night.
 #
-# When a check fails, the job verdict makes the branch land-freeze at the
-# commit, and comments on each issue of the lands of the push (or on the
-# commit when they name none). While land-freeze is there, the lander
-# lands only a branch land/fix-*: the repair. When main passes again at a
-# later commit, verdict deletes land-freeze. A first freeze stays: a
-# second red commit does not move it.
+# CI (ci.yml) checks main after each land: the core with the plugins, the
+# screens, and Linux. The workflow Land starts it after its push, since a
+# push of the token of a job starts no workflow. When CI on main ends,
+# the job verdict here reads its result: a failure makes the branch
+# land-freeze at the commit, and comments on each issue of the lands since
+# the last finished run of CI on main (or on the commit when they name
+# none). While land-freeze is there, the lander lands only a branch
+# land/fix-*: the repair. When CI passes on main at a later commit,
+# verdict deletes land-freeze. A first freeze stays: a second red commit
+# does not move it. A run of CI that a newer one cancelled gives no
+# verdict; the newer one checks both lands.
+#
+# The app in `safe` (13 minutes) runs once a night and by hand. A red one
+# comments on the commit and freezes nothing.
 on:
-  push:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
     branches: [main]
-  # The workflow Land starts it after its push: a push of the token of a
-  # job starts no workflow.
+  schedule:
+    - cron: "17 6 * * *"
   workflow_dispatch:
 
 permissions:
   contents: read
 
-# Each push is checked: a newer push does not cancel an older run, so
-# each failure names its own commit.
-concurrency:
-  group: lookout-main-check-${{ github.sha }}
-
 jobs:
-  check:
-    name: ${{ matrix.check }}
+  app-safe:
+    name: app-safe
+    if: github.event_name != 'workflow_run'
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - check: core
-            run: zig build plugins && zig build test
-          - check: app-safe
-            run: zig build lib -Doptimize=fast && cd ztk && zig build -Doptimize=safe && ZTK_HEADLESS=1 zig-out/bin/lookout test/core/chart.tcl
     steps:
       - uses: actions/checkout@v7
         with:
@@ -63,16 +55,38 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq libvulkan-dev libpng-dev libwebp-dev glslc mesa-vulkan-drivers > /dev/null
-      - name: ${{ matrix.check }}
+      - name: app-safe
         run: |
           start=$(date +%s)
-          ${{ matrix.run }}
-          echo "${{ matrix.check }}: $(( $(date +%s) - start )) s" >> "$GITHUB_STEP_SUMMARY"
+          zig build lib -Doptimize=fast && cd ztk && zig build -Doptimize=safe && ZTK_HEADLESS=1 zig-out/bin/lookout test/core/chart.tcl
+          echo "app-safe: $(( $(date +%s) - start )) s" >> "$GITHUB_STEP_SUMMARY"
+
+  tell:
+    name: Say that the build in safe fails
+    needs: [app-safe]
+    if: failure() && github.event_name != 'workflow_run'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.sha }}
+          REPO: ${{ github.repository }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          gh api "repos/$REPO/commits/$SHA/comments" -f body="The app in \`safe\` fails at ${SHA:0:10}. The lander is not frozen for it. Log: $RUN" > /dev/null
 
   verdict:
     name: Freeze or thaw the lander
-    needs: [check]
-    if: always() && github.ref == 'refs/heads/main'
+    # Only a run of CI on main of this repository, for a push or a run by
+    # hand: the branch filter alone also admits a branch main of a fork.
+    if: >-
+      github.event_name == 'workflow_run' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'workflow_dispatch')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -86,14 +100,19 @@ jobs:
       - name: Freeze or thaw
         env:
           GH_TOKEN: ${{ github.token }}
-          RESULT: ${{ needs.check.result == 'success' && 'success' || needs.check.result == 'failure' && 'failure' || 'other' }}
-          SHA: ${{ github.sha }}
-          BEFORE: ${{ github.event.before }}
+          CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+          CI_RUN: ${{ github.event.workflow_run.id }}
           REPO: ${{ github.repository }}
-          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          RUN: ${{ github.event.workflow_run.html_url }}
         run: |
           try3() { for i in 1 2 3; do "$@" && return 0; sleep $((i * i)); done; return 1; }
+          case "$CONCLUSION" in success|failure) RESULT=$CONCLUSION ;; *) RESULT=other ;; esac
           short=${SHA:0:10}
+          # The commit of the last finished run of CI on main before this
+          # one: the lands since then came with this run.
+          BEFORE=$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?branch=main&per_page=30" \
+            --jq "[.workflow_runs[] | select(.id != $CI_RUN and .head_sha != \"$SHA\" and (.conclusion == \"success\" or .conclusion == \"failure\"))][0].head_sha // \"\"") || BEFORE=""
           # Read whether a freeze is up. Three tries, because an open lander
           # that nobody hears is the worst outcome of this step.
           freeze=""
@@ -115,7 +134,7 @@ jobs:
             # Main passes: a freeze at this commit or before it ends.
             if [ -n "$freeze" ] && git merge-base --is-ancestor "$freeze" "$SHA"; then
               if try3 git push -q --force-with-lease=refs/heads/land-freeze:"$freeze" origin :refs/heads/land-freeze; then
-                gh api "repos/$REPO/commits/$freeze/comments" -f body="Main check passes at $short: the freeze of the lander at ${freeze:0:10} ends. Log: $RUN" > /dev/null || true
+                gh api "repos/$REPO/commits/$freeze/comments" -f body="CI passes at $short: the freeze of the lander at ${freeze:0:10} ends. Log: $RUN" > /dev/null || true
                 echo "main passes at $short: the freeze ends" >> "$GITHUB_STEP_SUMMARY"
               else
                 echo "main passes at $short, but land-freeze at ${freeze:0:10} could not be removed after three tries: the lander stays frozen until a later passing run clears it or someone removes land-freeze by hand. Log: $RUN" >> "$GITHUB_STEP_SUMMARY"
@@ -124,11 +143,11 @@ jobs:
             exit 0
           fi
           [ "$RESULT" = failure ] || { echo "the checks ended as $RESULT: no verdict"; exit 0; }
-          bad=$(gh api "repos/$REPO/actions/runs/${{ github.run_id }}/jobs" --jq '[.jobs[] | select(.conclusion == "failure") | .name] | join(", ")') || bad=""
+          bad=$(gh api "repos/$REPO/actions/runs/$CI_RUN/jobs" --jq '[.jobs[] | select(.conclusion == "failure") | .name] | join(", ")') || bad=""
           [ -n "$bad" ] || bad="a check"
           # The commits of the push: the lands that came with it.
           range="$SHA^..$SHA"
-          if [ -n "$BEFORE" ] && git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then range="$BEFORE..$SHA"; fi
+          if [ -n "$BEFORE" ] && git cat-file -e "$BEFORE^{commit}" 2>/dev/null && git merge-base --is-ancestor "$BEFORE" "$SHA"; then range="$BEFORE..$SHA"; fi
           # Who has it: the agent of each commit of the push (its line
           # Agent:), else its author.
           who=$(for c in $(git log --format=%H "$range"); do
@@ -138,14 +157,14 @@ jobs:
           lands=$(git log --format=%h "$range" | head -20 | paste -sd' ' -)
           if [ -z "$freeze" ]; then
             if ! try3 git push -q origin "$SHA:refs/heads/land-freeze"; then
-              echo "Main check fails at $short and the lander could not be frozen after three tries: land-freeze is not pushed, so nothing stops a land. Freeze it by hand with: git push origin $SHA:refs/heads/land-freeze. Log: $RUN" | tee -a "$GITHUB_STEP_SUMMARY"
+              echo "CI fails at $short and the lander could not be frozen after three tries: land-freeze is not pushed, so nothing stops a land. Freeze it by hand with: git push origin $SHA:refs/heads/land-freeze. Log: $RUN" | tee -a "$GITHUB_STEP_SUMMARY"
               exit 1
             fi
             text="**The lander is frozen: $bad red since the land of $lands, and $who has it.**
 
-          Main check fails at $short. Only a branch land/fix-* lands until main check passes; then the freeze ends by itself. Log: $RUN"
+          CI fails at $short. Only a branch land/fix-* lands until main check passes; then the freeze ends by itself. Log: $RUN"
           else
-            text="Main check fails at $short too ($bad), after the land of $lands ($who). The lander is frozen since ${freeze:0:10}. Log: $RUN"
+            text="CI fails at $short too ($bad), after the land of $lands ($who). The lander is frozen since ${freeze:0:10}. Log: $RUN"
           fi
           echo "$text" >> "$GITHUB_STEP_SUMMARY"
           nums=$(git log --format=%B "$range" | grep -ioE '(close[sd]?|fix(e[sd])?|resolve[sd]?|refs?|part of) +#[0-9]+' | grep -oE '[0-9]+$' | sort -un || true)

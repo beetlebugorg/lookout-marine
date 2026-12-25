@@ -107,9 +107,10 @@
 # behind the newest main does not land, and its author brings the commits
 # onto main.
 #
-# The workflow Main check runs the long checks on main after each land,
-# side by side. A red one makes the branch land-freeze at that commit,
+# CI (ci.yml) checks main after each land, and the workflow Main check
+# reads its result. A red one makes the branch land-freeze at that commit,
 # and while it is there only a branch land/fix-* lands (land::frozen).
+# The app in `safe` builds once a night in Main check.
 #
 # The workflow Land runs one pass at a time in a single concurrency
 # group: a check job runs the checks of the next branch, and a publish
@@ -174,7 +175,7 @@ namespace eval land {
     # screens runs `ztk test` with the ztk program of the commit that
     # ztk/build.zig.zon names (tools/land-ztk.sh), as ci.yml does. app
     # builds the app in Debug for the start: the build in `safe`, one long
-    # step of the compiler, runs in the workflow Main check after the land.
+    # step of the compiler, runs in the workflow Main check once a night.
     # Zig 0.17.0 can stop with a fault when it fetches a package in the
     # middle of a build (ci.yml), so each check that compiles fetches the
     # packages of both trees first.
@@ -265,7 +266,7 @@ proc land::checksOf {path files all} {
     if {$path ne "fast"} {return [plan $files $all]}
     # The fast path also runs the quick test steps of the areas the branch
     # changes, so a change that compiles but breaks a test does not land
-    # unseen. The build in `safe` waits for Main check.
+    # unseen. The build in `safe` waits for the night.
     set want [concat $always build]
     foreach n [plan $files 0] {if {$n in {core screens app start tools}} {lappend want $n}}
     lmap n [dict keys $checks] {if {$n ni $want} continue; set n}
@@ -1043,8 +1044,8 @@ proc land::held {} {
 
 # The freeze of main: the commit of the branch land-freeze of origin,
 # else "". The workflow Main check (.github/workflows/main-check.yml)
-# makes the branch at the first commit of main where a check of main
-# fails, and deletes it when main passes again. In a freeze only a branch
+# makes the branch at the first commit of main where CI fails, and
+# deletes it when CI passes on main again. In a freeze only a branch
 # land/fix-* lands: the repair.
 proc land::frozen {} {
     if {[catch {git ls-remote origin refs/heads/land-freeze} line]} {return ""}
