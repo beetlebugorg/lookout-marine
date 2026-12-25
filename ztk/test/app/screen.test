@@ -1523,6 +1523,36 @@ test alarm.banner-1 {an alarm says what comes, and OK answers it} -body {
     lappend out [winfo exists .alert]
 } -result {0 {Thunder Bay passes very close} {Thunder Bay passes very close. It comes inside your safe distance.} {{alert ack 7}} 0}
 
+# Jeremy saw the words "Old charts can miss a danger" go down with each alarm
+# (2026-12-25). They stand in the middle of the row of the buttons, and an alarm
+# comes below that row in each window.
+test alarm.banner-place {the words of the app stand in the middle of the top row, and no alarm moves them} -body {
+    set out {}
+    foreach size {1280x800 390x844} {
+        screen_on computer
+        wm geometry . $size
+        hud::status old "Old charts can miss a danger"
+        drive::Settle
+        lassign [box .what] x y x1 y1
+        set was [box .what]
+        lappend out [expr {abs(($x + $x1) / 2.0 - [winfo width .] / 2.0) <= 1}]
+        set seen {}
+        foreach alerts [list [list [danger 1 alarm]] [list [danger 1 alarm] [danger 2 alarm]] [list [danger 1 alarm] [danger 2 alarm] [danger 3 warning]]] {
+            set ::core::alerts $alerts
+            core::tell Alerts
+            drive::Settle
+            lassign [box .alert] ax ay ax1 ay1
+            lappend seen [expr {[box .what] eq $was}] [expr {$ay >= $y1}] [expr {abs(($ax + $ax1) / 2.0 - [winfo width .] / 2.0) <= 1}]
+        }
+        lappend out [lsort -unique $seen]
+        set ::core::alerts {}
+        core::tell Alerts
+        hud::status old ""
+        drive::Settle
+    }
+    set out
+} -result {1 1 1 1}
+
 test alarm.banner-2 {at most two, the first one the most urgent, and a count of the others} -body {
     screen_on computer alerts [list [danger 1 alarm] [danger 2 warning] [danger 3 warning] [danger 4 warning]]
     drive::Settle
@@ -3095,7 +3125,7 @@ test window.loader-2 {the line at the top says the work on the first charts, a p
     event generate .chart <<ChartMoved>> -data touch
     drive::Settle
     walk 300
-    lappend out [.what.name cget -text] [expr {[box .what] eq $was}]
+    lappend out [.what.name cget -text] [expr {[lindex [box .what] 1] == [lindex $was 1]}]
     event generate .chart <<ChartHover>> -data mouse
     drive::Settle
     lappend out [.what.name cget -text]
