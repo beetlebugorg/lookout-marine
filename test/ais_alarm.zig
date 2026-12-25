@@ -565,6 +565,66 @@ test "a ship in the danger gate stays red when it falls silent" {
     try std.testing.expectEqual(@as(usize, 1), rig.log.count("AIS CPA alarm"));
 }
 
+test "with no own course no distance is made up, and an alarm that rings stays" {
+    var rig = try Rig.init(std.testing.allocator);
+    defer rig.deinit();
+    try rig.start();
+    const p = rig.h.find(ais_id) orelse return error.PluginNotLoaded;
+    const Own = struct {
+        /// Own ship at the base with 5 m/s, and no course.
+        fn publish(v: *vstore.Store) !void {
+            const now = broker.wallMs();
+            var buf: [96]u8 = undefined;
+            try v.set("navigation.position", try std.fmt.bufPrint(&buf, "{{\"lat\":{d:.7},\"lon\":{d:.7}}}", .{ latAt(0), base_lon }), now, test_source);
+            try v.set("navigation.speedOverGround", "5", now, test_source);
+        }
+        fn says(s: *broker.Plugin) bool {
+            return std.mem.indexOf(u8, s.status(), "No own course: no collision alarm") != null;
+        }
+    };
+
+    // A ship lies 1000 m north of a boat that moves. Counted with a course of north
+    // it rings, and nobody knows whether the boat goes there.
+    try Own.publish(rig.vessels);
+    try rig.ais.upsert(.{ .mmsi = other_mmsi, .lat = latAt(1_000), .lon = lonAt(0), .sog = 0, .cog = 0, .ts_ms = broker.wallMs() }, test_source);
+    try waitForColor(&rig, other_mmsi, .target);
+    try waitFor(p, Own.says);
+    try must(!alarmed(rig.log), "no alarm from a course that nobody sent");
+
+    // The course comes, and it is north. A ship 1000 m north of us moves too and
+    // sends no course: no alarm for it, and its words say why.
+    try rig.ais.upsert(.{ .mmsi = target_mmsi, .lat = latAt(1_000), .lon = lonAt(50), .sog = closing_mps, .ts_ms = broker.wallMs() }, test_source);
+    try publishOwnShip(rig.vessels, 0);
+    try waitFor(rig.log, alarmed);
+    try waitForColor(&rig, other_mmsi, .target_danger);
+    try waitForColor(&rig, target_mmsi, .target);
+    try must(picksHave(rig.ov, "it sends no course"), "the ship says why it has no distance");
+
+    // The compass of the receiver fails for longer than its window of 10 s. The ship
+    // stays red, and it rings no second time when the course is back.
+    var i: usize = 0;
+    while (i < 12) : (i += 1) {
+        try Own.publish(rig.vessels);
+        broker.sleepMs(1_000);
+    }
+    try waitFor(p, Own.says);
+    try waitForColor(&rig, other_mmsi, .target_danger);
+    try publishOwnShip(rig.vessels, 0);
+    broker.sleepMs(1_500);
+    try waitForColor(&rig, other_mmsi, .target_danger);
+    try std.testing.expectEqual(@as(usize, 1), rig.log.count("AIS CPA alarm"));
+}
+
+/// True when a word of any object that a person can tap has TEXT.
+fn picksHave(ov: *overlay.Store, text: []const u8) bool {
+    ov.mu.lock();
+    defer ov.mu.unlock();
+    for (ov.objs.values()) |o| {
+        if (std.mem.indexOf(u8, o.pick, text) != null) return true;
+    }
+    return false;
+}
+
 fn isOldAndRed(ov: *overlay.Store) bool {
     ov.mu.lock();
     defer ov.mu.unlock();
