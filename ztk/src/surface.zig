@@ -61,7 +61,11 @@ pub const Screen = struct {
     /// After the chart thread and the widget.
     pub fn deinit(s: *Screen) void {
         s.discard(s.next);
-        for (s.spare) |p| s.gpa.free(p);
+        s.next = null;
+        for (&s.spare) |*p| {
+            s.gpa.free(p.*);
+            p.* = &.{};
+        }
     }
 
     // ---- For the main thread ------------------------------------------------
