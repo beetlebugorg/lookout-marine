@@ -417,6 +417,8 @@ pub const Api = struct {
     /// Null when it worked, else the reason.
     plugin_install: *const fn (*Handle, [*:0]const u8) callconv(.c) Text,
     plugin_uninstall: *const fn (*Handle, [*:0]const u8) callconv(.c) c_int,
+    /// 1 when a plugin took the file, 0 when none reads this kind, -1 when it failed.
+    open_file: *const fn (*Handle, [*:0]const u8) callconv(.c) c_int,
     plugin_grant: *const fn (*Handle, [*:0]const u8, [*:0]const u8, c_int) callconv(.c) c_int,
     plugin_rights: *const fn (*const Plugin, *usize) callconv(.c) List(Right),
     right_allows: *const fn (*const Right, *usize) callconv(.c) ?[*]const Text,
@@ -563,6 +565,7 @@ pub const core: Api = .{
     .plugin_inspect = lookout_plugin_inspect,
     .plugin_install = lookout_plugin_install,
     .plugin_uninstall = lookout_plugin_uninstall,
+    .open_file = lookout_open_file,
     .plugin_grant = lookout_plugin_grant_set,
     .plugin_rights = lookout_plugin_capabilities,
     .right_allows = lookout_plugin_capability_allows,
@@ -766,6 +769,7 @@ extern fn lookout_plugins_load_installed(h: *Handle) c_int;
 extern fn lookout_plugin_inspect(h: *Handle, path: [*:0]const u8, out_len: *usize) ?[*]const u8;
 extern fn lookout_plugin_install(h: *Handle, path: [*:0]const u8) Text;
 extern fn lookout_plugin_uninstall(h: *Handle, id: [*:0]const u8) c_int;
+extern fn lookout_open_file(h: *Handle, path: [*:0]const u8) c_int;
 extern fn lookout_plugin_grant_set(h: *Handle, id: [*:0]const u8, cap: [*:0]const u8, on: c_int) c_int;
 extern fn lookout_plugin_capabilities(p: *const Plugin, out_n: *usize) List(Right);
 extern fn lookout_plugin_capability_allows(r: *const Right, out_n: *usize) ?[*]const Text;

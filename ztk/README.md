@@ -257,6 +257,7 @@ There are no commands that toggle. A toggle reads the value and sets the other o
 | `inspect PATH` reads a `.lkplug` file and installs nothing | Q | `lookout_plugin_inspect` |
 | `install PATH` installs it and gives its id | Q | `lookout_plugin_install` |
 | `uninstall ID` removes it, with all that it drew and saved | Q | `lookout_plugin_uninstall` |
+| `open PATH` gives a file to the plugin that reads its kind, and says 1, or 0 when no plugin does | Q | `lookout_open_file` |
 
 - A plugin is a dict: `id`, `name`, `version`, `origin`, `live`, `state`, `detail`, `items`, `rights`, and `settings`. Only one with the `origin` `installed` can be uninstalled. `items` has the state of each server or connection: `id`, `state` such as `connected` or `reconnecting`, and `detail`.
 - A right is a dict: `id` such as `net.http`, `about` with a sentence for the person, `on`, and `only` with the servers, ports, or kinds of files that it is good for. A switch works at once, and the next start has it again.

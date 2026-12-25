@@ -193,6 +193,7 @@ proc core::screen {} {
         }
         set id [lindex $args 0]
         switch $verb {
+            open { {*}[lindex $args end] {*}[switch [file extension $id] .grib2 { list ok 1 } .two { list error "two plugins read it" } default { list ok 0 }]; return }
             inspect { if {$::core::file eq ""} { {*}[lindex $args end] error "a.lkplug is not a plugin package this host can read."; return } }
             install { lappend ::core::plugins [dict create id [dict get $::core::file id] name [dict get $::core::file name] version [dict get $::core::file version] origin installed live 1 state running detail "" items {} rights {} settings {}] }
             uninstall { set ::core::plugins [lmap p $::core::plugins { if {[dict get $p id] eq $id} continue; set p }] }

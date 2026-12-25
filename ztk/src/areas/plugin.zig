@@ -31,6 +31,7 @@ pub const run = command.area("plugin", .{
     .install = install,
     .uninstall = uninstall,
     .grant = grant,
+    .open = open,
 });
 
 const Command = struct { command: []const u8 = "" };
@@ -76,6 +77,10 @@ fn install(c: Call) Result {
 
 fn uninstall(c: Call) Result {
     return one(c, "id", uninstallJob);
+}
+
+fn open(c: Call) Result {
+    return one(c, "path", openJob);
 }
 
 const Grant = struct { id: [:0]const u8, right: [:0]const u8, on: bool };
@@ -418,6 +423,16 @@ fn uninstallJob(x: *Chart, _: Allocator, id: [:0]const u8) chart.Failure!Data {
     if (x.api.plugin_uninstall(h, id) != 0) return x.fail("only a plugin that a person installed can go");
     x.answers.changed(.{ .LookoutPlugins = true });
     return .none;
+}
+
+/// Gives the file to the plugin that reads its kind: 1 when one took it, and 0
+/// when none does, for example for a chart.
+fn openJob(x: *Chart, _: Allocator, path: [:0]const u8) chart.Failure!Data {
+    return switch (x.api.open_file(try x.handle(), path)) {
+        0 => flag(false),
+        1 => flag(true),
+        else => x.fail("two plugins read this kind of file, or the file can not be read"),
+    };
 }
 
 fn grantJob(x: *Chart, _: Allocator, g: Grant) chart.Failure!Data {

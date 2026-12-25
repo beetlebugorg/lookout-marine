@@ -2009,6 +2009,20 @@ test library.opened-file-1 {a plugin that another app opens asks, and a chart go
     lappend out [core::calls {library prepare *}] [page::at]
 } -result {Install {{plugin inspect {/d/My Tides.lkplug} -command {plugin::Offered {/d/My Tides.lkplug}}}} 0 0 {} {{library prepare {/d/My Bay.zip}}} Charts}
 
+test library.opened-file-2 {a file that a plugin reads goes to it, and another one is a chart} -body {
+    screen_on phone
+    chart::Dropped {/d/GFS.grib2 /d/a.031}
+    update
+    set out [list [core::calls {plugin open *}] [core::calls {library prepare *}] [page::at]]
+    page::close
+    chart::Dropped {/d/GFS.grib2}
+    update
+    lappend out [drive::sees "GFS.grib2 is open."] [page::at]
+    chart::Dropped {/d/a.two}
+    update
+    lappend out [drive::sees "a.two did not open: two plugins read it."]
+} -result {{{plugin open /d/GFS.grib2 -command {chart::Offered /d/GFS.grib2}} {plugin open /d/a.031 -command {chart::Offered /d/a.031}}} {{library prepare /d/a.031}} Charts 1 {} 1}
+
 test plugin.install-2 {an update says what is new, and an older version says so} -body {
     screen_on computer file [dict merge $::tides {installed {version 2.0 origin installed adds {"Raise alarms."} drops {} older 1}}]
     plugin::Offer /d/Tides.lkplug
