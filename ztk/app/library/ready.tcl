@@ -27,6 +27,8 @@ namespace eval ready {
     variable turned 0
     # 1 while the work is for the first charts
     variable first 0
+    # 1 when the wide charts of this work are on the screen, before the others
+    variable early 0
 }
 
 proc ready::watch {} {
@@ -146,6 +148,7 @@ proc ready::New {} {
 }
 
 proc ready::Read {} {
+    variable early
     variable ordered
     variable late
     variable from
@@ -163,6 +166,7 @@ proc ready::Read {} {
             set had [::lookout::library charts]
             if {$ordered == 2} { set ordered 0 }
             set late 0
+            set early 0
             set first [expr {$had eq "" && $::chart::loose eq ""}]
             ztk::announce "Getting charts ready"
         }
@@ -172,6 +176,14 @@ proc ready::Read {} {
         if {$first} { hud::status ready [Words $p] {page::open Charts} }
         set total [dict get $p total]
         hud::working ready [expr {$total < 2 ? 0 : double([dict get $p done]) / $total}]
+        # The core reads the list again when a scale is whole. With much more to
+        # come, a person sees the coast now, and the harbors come into it. A new
+        # list starts the picture again, so it waits until the last one is there.
+        if {!$opening && ![::lookout::chart building] && $total - [dict get $p done] > 20 && [New] ne ""} {
+            Came [New]
+            set early 1
+            set had [::lookout::library charts]
+        }
         page::refresh
         return
     }
@@ -249,9 +261,19 @@ proc ready::First {} {
 proc ready::Came {new} {
     variable ordered
     variable had
-    set see [expr {$ordered || $had eq "" || ![::lookout::chart remembered]}]
+    variable early
+    variable from
+    variable opening
+    set see [expr {!$early && ($ordered || $had eq "" || ![::lookout::chart remembered])}]
+    # A person who chose a water sees all of it.
+    set at [expr {$ordered && $from eq "noaa" ? [noaa::Whole] : ""}]
     set ordered 0
-    if {$see} { All $new } else { chart::Reload }
+    set ::noaa::aim ""
+    if {!$see} { chart::Reload; return }
+    if {$at eq ""} { All $new; return }
+    set opening 0
+    start::charts
+    chart::Reload $at
 }
 
 # Opens the charts of this device, with NEW in view.

@@ -381,6 +381,8 @@ pub const Library = struct {
                 }
                 if (l.last.running != 0) {
                     if (before.done != l.last.done or before.total != l.last.total or !std.mem.eql(u8, &before.chart, &l.last.chart)) l.show(.working, "");
+                    // A scale that is whole goes onto the chart while the next one is made.
+                    if (!l.stopped and l.last.done < l.last.total and l.scalesDone(l.last.done) > l.scalesDone(before.done)) _ = l.api.rescan(s, path);
                     return;
                 }
                 _ = l.api.note_bake(s, path, b);
@@ -401,6 +403,17 @@ pub const Library = struct {
                 l.finish(s, .done, "");
             },
         }
+    }
+
+    /// How many scales are whole when `done` files are. The wide ones come first.
+    fn scalesDone(l: *const Library, done: u32) usize {
+        var n: usize = 0;
+        var sum: u32 = 0;
+        for (l.bands) |b| {
+            sum += b;
+            if (b > 0 and done >= sum) n += 1;
+        }
+        return n;
     }
 
     fn finish(l: *Library, s: *c.Sets, end: State, why: []const u8) void {
