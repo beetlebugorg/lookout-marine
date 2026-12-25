@@ -88,7 +88,9 @@ proc draw {name wide high parts} {
         set b [box $part]
         if {$b eq ""} { stop "the picture \"$name\" has no \"$title\" ($part) any more" }
         lassign $b x0 y0 x1 y1
-        set near [lindex [lsort -real -index 0 [list [list $x0 left] [list [expr {$wide - $x1}] right] [list [expr {$high - $y1 + ($part in {.scale .follow .zoom .compass .menu .what} ? 9999 : 0)}] foot]]] 0 1]
+        # A part in the middle, as the cross, goes to the right: the left half of a
+        # chart with the land on its left has more names for a line to cross.
+        set near [lindex [lsort -real -index 0 [list [list [expr {$wide - $x1}] right] [list $x0 left] [list [expr {$high - $y1 + ($part in {.scale .follow .zoom .compass .menu .what} ? 9999 : 0)}] foot]]] 0 1]
         # The line of a part in the bar goes down, and must not cross another part.
         if {[string match .bar* $part]} {
             set near foot
