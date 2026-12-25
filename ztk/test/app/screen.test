@@ -2057,6 +2057,32 @@ test alarm.sound-4 {the sound asks for the volume of alarms before it opens the 
     set ::siren::notes {}
 } -result {{{alarm default play} 1} {{default play} 1}}
 
+test alarm.sound-5 {a sound that fails later, or comes back, changes the words of the banner, but not under a finger} -setup {
+    namespace eval ::ztcl {}
+    set ::siren::notes {}
+    set ::siren::every {alarm 100 over 30000}
+    set ::dead 0
+    proc ::ztcl::audio {verb args} { if {$verb eq "play" && $::dead} { error "no loudspeaker" }; return none }
+} -body {
+    screen_on phone alerts [list [danger 1 alarm]]
+    set out [winfo exists .alert.mute]
+    set ::alarm::finger 1
+    set ::dead 1
+    wait 250
+    lappend out [siren::works] [winfo exists .alert.mute]
+    set ::alarm::finger 0
+    wait 300
+    lappend out [winfo exists .alert.mute]
+    set ::dead 0
+    wait 250
+    lappend out [siren::works] [winfo exists .alert.mute]
+} -cleanup {
+    siren::sound ""
+    rename ::ztcl::audio {}
+    set ::siren::notes {}
+    set ::siren::every {alarm 10000 over 30000}
+} -result {0 0 0 1 1 0}
+
 test alarm.sound-2 {with no sound the banner says so} -body {
     set ::siren::notes {}
     screen_on phone alerts [list [danger 1 alarm]]

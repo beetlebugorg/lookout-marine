@@ -63,6 +63,7 @@ proc alarm::watch {command} {
     variable said {}
     variable shown ""
     app::on . <<LookoutAlerts>> alarm::Read
+    set ::siren::changed alarm::Heard
     bind all <<TouchBegan>> {+set ::alarm::finger 1}
     bind all <<TouchEnded>> {+set ::alarm::finger 0}
     Read
@@ -96,6 +97,13 @@ proc alarm::Read {} {
         ztk::announce "$title. $body" -politeness assertive
     }
     {*}$changed
+}
+
+# The sound came or went. The banner is made anew for that, so not under a finger.
+proc alarm::Heard {} {
+    variable finger
+    variable changed
+    if {$finger} { after 200 alarm::Heard } else { {*}$changed }
 }
 
 # The words of a plugin say "AIS CPA alarm" and "AtoN off position". These say
