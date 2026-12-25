@@ -26,10 +26,10 @@ const surface = @import("surface.zig");
 const view = @import("view.zig");
 
 fn now(_: ?*anyopaque) i64 {
-    return std.Io.Clock.awake.now(ui.app.io.?).toMicroseconds();
+    return std.Io.Clock.awake.now(the.app.io.?).toMicroseconds();
 }
 fn sleep(_: ?*anyopaque, micros: i64) void {
-    ui.app.io.?.sleep(.fromMicroseconds(micros), .awake) catch {};
+    the.app.io.?.sleep(.fromMicroseconds(micros), .awake) catch {};
 }
 
 /// Where the scripts can connect to. An online chart can be on any server, also
@@ -37,6 +37,9 @@ fn sleep(_: ?*anyopaque, micros: i64) void {
 const net = "any";
 
 var ui: ztk.Ui = undefined;
+/// The app and the interp of ztk: those of `ui` in the program, and those of the
+/// runtime of ztk in an Android app (`startAndroid`).
+var the: struct { app: *ztk.App, it: *ztcl.Interp } = undefined;
 var answers: answer.Answers = undefined;
 var ch: chart.Chart = undefined;
 var screen: surface.Screen = undefined;
@@ -101,102 +104,167 @@ fn start(init: std.process.Init) !void {
         .platform = if (ios) (try ztk.uikit.UIKit.init(gpa)).platform() else null,
     });
     defer ui.deinit();
+    the = .{ .app = ui.app, .it = &ui.it };
     // A test with no display on a screen with more than one pixel for a point,
     // as each phone and most new computers have.
     if (init.environ_map.get("ZTK_HEADLESS") != null) if (init.environ_map.get("ZTK_SCALE")) |v| {
-        if (ui.app.window) |w| w.scale = try std.fmt.parseFloat(f32, v);
+        if (the.app.window) |w| w.scale = try std.fmt.parseFloat(f32, v);
     };
-    ui.it.output = .{ .ctx = null, .write = write, .err = write };
-    ui.app.on_exit = exit;
+    the.app.on_exit = exit;
     // ztk starts a Zig program with no motion, for the pictures of a test. This is
     // an app: without this line no transition and no animation of it runs.
-    ui.app.animations = init.environ_map.get("ZTK_NO_ANIMATION") == null;
-    ui.it.hosts.event = .{ .now = now, .sleep = sleep };
-    // The scripts are a part of the app. Text from a chart, a plugin, or the
-    // network never runs as one.
-    const Can = ztcl.interp.Capability;
-    try ui.it.allow(@backingInt(Can.file) | @backingInt(Can.channels) | @backingInt(Can.package) | @backingInt(Can.socket) | @backingInt(Can.event) | @backingInt(Can.thread) | @backingInt(Can.launch) | sound.capability | nearby.capability);
-    // For the thread of a download (app/net.tcl), which has the event loop of
-    // ztcl. The window keeps the one of ztk.
-    try ztk.loop.register(ui.app);
-    ui.it.hosts.net = (try ztcl.sock.parsePolicy(a, net)).?;
-    sound.open(&ui.it, gpa);
-    nearby.open(&ui.it);
-    try ztcl.fsroot.setHost(&ui.it);
-    ui.it.script_name = path;
-    answers = .{ .gpa = gpa, .io = init.io, .wake = wake, .send = send, .run = run };
+    the.app.animations = init.environ_map.get("ZTK_NO_ANIMATION") == null;
+    try prepare(gpa, init.io);
     defer answers.deinit();
-    next_drain = ui.app.inbox_drain;
-    ui.app.inbox_drain = drain;
-    // The chart thread can send at any time, so a wait never ends as one
-    // that no event can end.
-    ui.app.inbox_sources += 1;
+    try ztcl.fsroot.setHost(the.it);
+    the.it.script_name = path;
 
     // The snapshot of ztk draws with the CPU and has a hole for a texture, and
     // a test with no display takes pictures with it.
     if (init.environ_map.get("LOOKOUT_COPY") != null or init.environ_map.get("ZTK_HEADLESS") != null) screen.share = false;
-    const words = try ui.it.alloc().alloc(ztcl.Value, rest.len);
+    const words = try the.it.alloc().alloc(ztcl.Value, rest.len);
     for (rest, words) |t, *w| w.* = .{ .str = t };
-    try ui.it.setVar("argv", try ztcl.value.newList(ui.it.alloc(), words));
+    try the.it.setVar("argv", try ztcl.value.newList(the.it.alloc(), words));
     const dir = try settings(init.environ_map, a);
     if (!own and !ios and init.environ_map.get("LOOKOUT_MULTI") == null) if (dir) |d| if (try given(init.io, a, d)) return;
-    const store: ?*c.Store = if (dir) |d| c.lookout_store_open(d) else null;
+    try open(gpa, init.io, .{
+        .settings = dir,
+        .charts = try charts(init.environ_map, a),
+        .downloads = try downloads(init.environ_map, a),
+        .plugins = try beside(init.io, a, if (ios) "app/plugins" else "plugins"),
+    });
+    defer end();
+
+    the.app.runScript(script) catch {
+        std.debug.print("{s}\n", .{ui.lastError()});
+        exit(1);
+    };
+    try ui.run();
+}
+
+/// What each start needs before the chart: the output, the capabilities, the
+/// network, the sound, and the way from the chart thread to the main thread.
+fn prepare(gpa: std.mem.Allocator, io: std.Io) !void {
+    the.it.output = .{ .ctx = null, .write = write, .err = write };
+    the.it.hosts.event = .{ .now = now, .sleep = sleep };
+    // The scripts are a part of the app. Text from a chart, a plugin, or the
+    // network never runs as one.
+    const Can = ztcl.interp.Capability;
+    try the.it.allow(@backingInt(Can.file) | @backingInt(Can.channels) | @backingInt(Can.package) | @backingInt(Can.socket) | @backingInt(Can.event) | @backingInt(Can.thread) | @backingInt(Can.launch) | sound.capability | nearby.capability);
+    // For the thread of a download (app/net.tcl), which has the event loop of
+    // ztcl. The window keeps the one of ztk.
+    try ztk.loop.register(the.app);
+    the.it.hosts.net = (try ztcl.sock.parsePolicy(the.it.alloc(), net)).?;
+    sound.open(the.it, gpa);
+    nearby.open(the.it);
+    answers = .{ .gpa = gpa, .io = io, .wake = wake, .send = send, .run = run };
+    next_drain = the.app.inbox_drain;
+    the.app.inbox_drain = drain;
+    // The chart thread can send at any time, so a wait never ends as one
+    // that no event can end.
+    the.app.inbox_sources += 1;
+}
+
+/// The folders of the chart. Null where the system names none.
+const Folders = struct {
+    settings: ?[:0]const u8,
+    charts: ?[:0]const u8,
+    downloads: ?[:0]const u8,
+    plugins: ?[:0]const u8,
+};
+
+/// Opens the chart with its store and starts its thread, and gives the scripts
+/// the commands of the app.
+fn open(gpa: std.mem.Allocator, io: std.Io, f: Folders) !void {
+    const store: ?*c.Store = if (f.settings) |d| c.lookout_store_open(d) else null;
     ch = .{
         .gpa = gpa,
-        .io = init.io,
+        .io = io,
         .api = &c.core,
         .surface = screen.surface(),
         .answers = &answers,
-        .shared = .{ .io = init.io },
-        .alerts = .{ .gpa = gpa, .io = init.io },
-        .plugins = try beside(init.io, a, if (ios) "app/plugins" else "plugins"),
+        .shared = .{ .io = io },
+        .alerts = .{ .gpa = gpa, .io = io },
+        .plugins = f.plugins,
         .store = store,
         .library = .{
             .gpa = gpa,
-            .io = init.io,
+            .io = io,
             .answers = &answers,
             .api = &c.library,
-            .root = try charts(init.environ_map, a),
+            .root = f.charts,
             .store = store,
-            .sets_list = .{ .gpa = gpa, .io = init.io },
-            .paths_list = .{ .gpa = gpa, .io = init.io },
-            .progress = .{ .gpa = gpa, .io = init.io },
+            .sets_list = .{ .gpa = gpa, .io = io },
+            .paths_list = .{ .gpa = gpa, .io = io },
+            .progress = .{ .gpa = gpa, .io = io },
         },
-        .noaa = .{ .api = &c.noaa, .folder = try downloads(init.environ_map, a), .state = .{ .gpa = gpa, .io = init.io } },
-        .online = .{ .state = .{ .gpa = gpa, .io = init.io } },
+        .noaa = .{ .api = &c.noaa, .folder = f.downloads, .state = .{ .gpa = gpa, .io = io } },
+        .online = .{ .state = .{ .gpa = gpa, .io = io } },
     };
     if (store) |s| ch.remembers = c.lookout_store_has(s, c.store_view, "zoom") != 0;
     @import("areas/mariner.zig").recall(&ch);
     @import("areas/setup.zig").recall(&ch);
     view.ch = &ch;
     view.screen = &screen;
-    try view.register(ui.app);
+    try view.register(the.app);
     command.app = .{ .chart = &ch, .answers = &answers };
-    try ui.app.it.register("lookout::chart", @import("areas/chart.zig").run);
-    try ui.app.it.register("lookout::pick", @import("areas/pick.zig").run);
-    try ui.app.it.register("lookout::marker", @import("areas/marker.zig").run);
-    try ui.app.it.register("lookout::boat", @import("areas/boat.zig").run);
-    try ui.app.it.register("lookout::alert", @import("areas/alert.zig").run);
-    try ui.app.it.register("lookout::library", @import("areas/library.zig").run);
-    try ui.app.it.register("lookout::noaa", @import("areas/noaa.zig").run);
-    try ui.app.it.register("lookout::online", @import("areas/online.zig").run);
-    try ui.app.it.register("lookout::raster", @import("areas/raster.zig").run);
-    try ui.app.it.register("lookout::plugin", @import("areas/plugin.zig").run);
-    try ui.app.it.register("lookout::table", @import("areas/table.zig").run);
-    try ui.app.it.register("lookout::mariner", @import("areas/mariner.zig").run);
-    try ui.app.it.register("lookout::setup", @import("areas/setup.zig").run);
-    try ui.app.it.register("lookout::build", build);
-    try ui.app.it.register("lookout::font", @import("areas/font.zig").run);
-    try ui.app.it.register("lookout::format", @import("areas/format.zig").run);
-    try ui.app.it.register("lookout::parse", @import("areas/format.zig").read);
+    try the.it.register("lookout::chart", @import("areas/chart.zig").run);
+    try the.it.register("lookout::pick", @import("areas/pick.zig").run);
+    try the.it.register("lookout::marker", @import("areas/marker.zig").run);
+    try the.it.register("lookout::boat", @import("areas/boat.zig").run);
+    try the.it.register("lookout::alert", @import("areas/alert.zig").run);
+    try the.it.register("lookout::library", @import("areas/library.zig").run);
+    try the.it.register("lookout::noaa", @import("areas/noaa.zig").run);
+    try the.it.register("lookout::online", @import("areas/online.zig").run);
+    try the.it.register("lookout::raster", @import("areas/raster.zig").run);
+    try the.it.register("lookout::plugin", @import("areas/plugin.zig").run);
+    try the.it.register("lookout::table", @import("areas/table.zig").run);
+    try the.it.register("lookout::mariner", @import("areas/mariner.zig").run);
+    try the.it.register("lookout::setup", @import("areas/setup.zig").run);
+    try the.it.register("lookout::build", build);
+    try the.it.register("lookout::font", @import("areas/font.zig").run);
+    try the.it.register("lookout::format", @import("areas/format.zig").run);
+    try the.it.register("lookout::parse", @import("areas/format.zig").read);
     try ch.start();
-    defer end();
+}
 
-    ui.app.runScript(script) catch {
-        std.debug.print("{s}\n", .{ui.lastError()});
-        exit(1);
-    };
-    try ui.run();
+/// The start in an Android app, from `register` of android.zig. The runtime of
+/// ztk made the window and the interp, copied the files of the app to its
+/// folder, and runs `main.tcl` after this. The scripts get the paths of the
+/// device, as on a computer: the chart and the plugins name files by them.
+pub fn startAndroid(it: *ztcl.Interp) !void {
+    const gpa = std.heap.c_allocator;
+    the = .{ .app = ztk.App.of(it), .it = it };
+    const io = the.app.io.?;
+    // The folder of the files of the app: the root folder of the runtime.
+    const root = try gpa.dupe(u8, it.fs.path);
+    const base = std.fs.path.dirname(root) orelse root;
+    screen = .{ .gpa = gpa, .io = io, .wake = wake };
+    // The runtime writes `puts` and the errors of the scripts to the log of
+    // the system, where `adb logcat -s ztk` shows them.
+    const output = it.output;
+    try prepare(gpa, io);
+    it.output = output;
+    try ztcl.fsroot.setHost(it);
+    it.script_name = try std.fs.path.join(gpa, &.{ root, "main.tcl" });
+    // A phone has no command line. The app opens the cells of `cells/` of its
+    // files, when it has that folder (`-Dcells` of build.zig).
+    var files: std.ArrayList(ztcl.Value) = .empty;
+    const cells = try std.fs.path.join(gpa, &.{ root, "cells" });
+    if (std.Io.Dir.cwd().openDir(io, cells, .{ .iterate = true })) |dir| {
+        defer dir.close(io);
+        var iter = dir.iterate();
+        while (try iter.next(io)) |e| if (e.kind == .file) {
+            try files.append(gpa, .{ .str = try std.fs.path.join(gpa, &.{ cells, e.name }) });
+        };
+    } else |_| {}
+    try it.setVar("argv", try ztcl.value.newList(it.alloc(), files.items));
+    try open(gpa, io, .{
+        .settings = try std.fs.path.joinZ(gpa, &.{ base, "settings" }),
+        .charts = try std.fs.path.joinZ(gpa, &.{ base, "charts" }),
+        .downloads = try std.fs.path.joinZ(gpa, &.{ base, "downloads" }),
+        .plugins = try std.fs.path.joinZ(gpa, &.{ root, "plugins" }),
+    });
 }
 
 /// Whether an app that is open took the files of this start, see single.tcl.
@@ -205,15 +273,15 @@ fn given(io: std.Io, a: std.mem.Allocator, dir: [:0]const u8) !bool {
     const path = try beside(io, a, "app/single.tcl") orelse return false;
     var secret: [16]u8 = undefined;
     io.randomSecure(&secret) catch return false;
-    try ui.it.setVar("folder", .{ .str = dir });
+    try the.it.setVar("folder", .{ .str = dir });
     const word = try a.dupe(u8, &std.fmt.bytesToHex(secret, .lower));
-    try ui.it.setVar("word", .{ .str = word });
-    try ui.it.setVar("single", .{ .str = path });
-    const first = ui.it.eval("source $single; single::first $folder $word $argv") catch |e| {
+    try the.it.setVar("word", .{ .str = word });
+    try the.it.setVar("single", .{ .str = path });
+    const first = the.it.eval("source $single; single::first $folder $word $argv") catch |e| {
         std.debug.print("lookout: no search for an open window: {s}\n", .{@errorName(e)});
         return false;
     };
-    if (std.mem.eql(u8, try ui.it.str(first), "0")) return true;
+    if (std.mem.eql(u8, try the.it.str(first), "0")) return true;
     door = .{ .path = try std.fs.path.joinZ(a, &.{ dir, "window" }), .word = word };
     return false;
 }
@@ -225,7 +293,7 @@ var door: ?struct { path: [:0]const u8, word: []const u8 } = null;
 fn close() void {
     const d = door orelse return;
     var buf: [256]u8 = undefined;
-    const io = ui.app.io.?;
+    const io = the.app.io.?;
     const text = std.Io.Dir.cwd().readFile(io, d.path, &buf) catch return;
     if (std.mem.indexOf(u8, text, d.word) != null) std.Io.Dir.cwd().deleteFile(io, d.path) catch {};
 }
@@ -298,7 +366,7 @@ fn end() void {
 }
 
 fn wake(_: ?*anyopaque) void {
-    ui.app.post();
+    the.app.post();
 }
 
 fn drain(app: *ztk.App) bool {
@@ -308,11 +376,11 @@ fn drain(app: *ztk.App) bool {
 }
 
 fn send(_: ?*anyopaque, name: [:0]const u8) void {
-    if (ui.app.root) |w| ui.app.virtualEvent(w, name);
+    if (the.app.root) |w| the.app.virtualEvent(w, name);
 }
 
 fn run(_: ?*anyopaque, script: []const u8) void {
-    ui.app.callback(script);
+    the.app.callback(script);
 }
 
 // Zig 0.16's std.json in the core calls roundq, which the compiler_rt of
