@@ -11,8 +11,8 @@
         // dependency is fetched automatically, so a fresh clone of this repo
         // alone builds. Bump the commit + hash here to move the pin.
         .tile57 = .{
-            .url = "git+https://github.com/beetlebugorg/tile57#69bf2e449fca071200b44c874267defd456abe04",
-            .hash = "tile57-0.0.0-dev-SAveCE4IewFUboqU9AIlJ28-0_Og5ZLD6XOuyvsuUR8g",
+            .url = "git+https://github.com/beetlebugorg/tile57#596ddec5ac165b96da6ecb947a77656571b6c114",
+            .hash = "tile57-0.0.0-dev-SAveCBwpgAFOyGe-rNRPKKnsJ3FD_DP5X84lqNJo32yj",
             .lazy = true,
         },
         .tile57_local = .{ .path = "../tile57", .lazy = true },
