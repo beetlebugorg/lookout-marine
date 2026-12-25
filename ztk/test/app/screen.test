@@ -3071,6 +3071,10 @@ test settings.symbols-1 {the three switches of the symbols} -body {
 test settings.sizes-1 {the size stops at the one of S-52 and at twice} -body {
     screen_on computer mariner {size 1.05}
     page::open Display
+    # The row of the size can be under the edge of the page.
+    drive::Settle
+    flex scroll .page.view 0 200
+    drive::Settle
     set out {}
     foreach n {1 2} { lappend out [format %.2f [setting size { drive::click "All symbols and text: less" }]] }
     lookout::mariner set size 1.98
