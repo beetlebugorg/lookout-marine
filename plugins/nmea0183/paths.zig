@@ -183,7 +183,8 @@ pub fn fromSentence(s: parser.Sentence) Updates {
             out.number(.attitude_pitch, x.degrees(xdr_trim));
             out.number(.rudder_angle, x.degrees(xdr_rudder));
         },
-        .vdm => {},
+        // The datum moves no value: main.zig warns of it.
+        .dtm, .vdm => {},
     }
     return out;
 }
