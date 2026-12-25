@@ -408,8 +408,7 @@ test "a package that is not exactly manifest.json and <id>.wasm is refused by na
         // code. The AOT format has no field recording whether its bounds
         // checks were compiled in, so no inspection of the file establishes
         // that it is safe to run: running it puts a plugin outside the
-        // sandbox. The runtime is built with WAMR_BUILD_AOT=0 and cannot load
-        // one. This gate runs earlier and matches on the member name. An .aot
+        // sandbox. The engine can not load one. This gate runs earlier and matches on the member name. An .aot
         // is not manifest.json and does not end in .wasm, so the member is
         // refused whether it arrives beside a module or instead of one.
         .{ .name = "aot-beside.lkplug", .says = downwind_id ++ ".aot", .members = &.{

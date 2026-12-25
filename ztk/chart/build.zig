@@ -24,19 +24,12 @@ pub fn build(b: *std.Build) void {
         },
     });
     const lib = b.option(std.Build.LazyPath, "core", "The folder of liblookout_marine.a and libtile57.a") orelse b.path("../../zig-out/lib");
-    // The wasm plugin host, with a core of `zig build lib -Dplugins=true`.
-    const plugins = b.option(bool, "plugins", "Link libvmlib.a of the core folder") orelse false;
-    if (plugins) mod.addObjectFile(lib.path(b, "libvmlib.a"));
     if (windows) {
         // The core of windows-gnu: ztk builds for no other ABI. Its
         // libtile57.a must have no compiler_rt.obj: that of Zig 0.16 has the
         // same symbols as the one of Zig 0.17 here.
         mod.addObjectFile(lib.path(b, "lookout_marine.lib"));
         mod.addObjectFile(lib.path(b, "libtile57.a"));
-        if (plugins) {
-            // PathCchCombine of WAMR: mingw has it in this API set, and no pathcch.
-            mod.linkSystemLibrary("api-ms-win-core-path-l1-1-0", .{});
-        }
         for ([_][]const u8{ "ntdll", "gdi32", "shell32", "user32", "winmm", "dnsapi", "d3d12", "dxgi", "dxguid", "winhttp" }) |name| mod.linkSystemLibrary(name, .{});
     } else {
         mod.addObjectFile(lib.path(b, "liblookout_marine.a"));

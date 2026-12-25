@@ -27,8 +27,7 @@ zig build plugin-dev            # zig-out/bin/lookout-plugin-dev
     --view -76.4767,38.9763,15 --png out.png
 ```
 
-It needs the plugin host, so it builds only where the host does: macOS and iOS
-today, and `-Dplugins=true` with a WAMR archive elsewhere.
+It needs the plugin host, which each build has unless you give `-Dplugins=false`.
 
 ## Flags
 

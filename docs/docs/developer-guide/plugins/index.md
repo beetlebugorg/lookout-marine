@@ -97,28 +97,17 @@ Where you can run a plugin:
 | Linux | Compiles and links, not yet run | Vulkan, run offscreen through MoltenVK, not yet on a Linux driver |
 | Windows | Compiles and links, not yet run | Direct3D 12, compiles, not yet rendered |
 
-Your module is interpreted on every platform, by [WAMR]'s fast interpreter,
-built by `scripts/build-wamr.sh`. There is no JIT: iOS refuses a process that
+Your module is interpreted on every platform, by the WebAssembly
+engine of [ztcl]. There is no JIT: iOS refuses a process that
 asks the operating system for executable pages at run time. Interpreted code
 runs well short of native speed, so keep event handlers small.
 
-That is true of your plugin whatever else changes. Lookout's own five plugins
-are additionally compiled ahead of time at build time, into a `.aot` beside the
-`.wasm`, and the host loads that one where it exists; a package you install
-carries `manifest.json` and one `.wasm` and nothing else, and a package holding
-anything more — an `.aot` included — is refused by name.
+Lookout's own plugins run the same way. A package you install carries
+`manifest.json` and one `.wasm` and nothing else. A package holding anything more
+is refused by name, native code above all: nothing could check that it stays
+inside its own memory.
 
-This is not a tier you can buy into, and it is not about trust in you. A `.aot`
-is native machine code. Lookout ships the ones it compiled itself, from modules
-built in the same tree, with compiler flags chosen to match the runtime — most
-of all the software bounds check that keeps a plugin inside its own memory,
-which the format does not record and the loader cannot verify. A `.aot` that
-arrived from anywhere else could not be checked for that, so there would be
-nothing between it and the rest of the process. Lookout compiles it, or Lookout
-interprets it.
-
-On macOS, iOS and Android the host turns on whenever the WAMR archive is
-present; on Linux and Windows it needs `-Dplugins=true`.
+The host is in each build of Lookout. `-Dplugins=false` leaves it out.
 
 Built and usable today:
 
@@ -203,4 +192,4 @@ when it cannot tell which vessel a value belongs to.
 Read `src/plugin/` when this documentation and Lookout disagree. The code is the
 authority.
 
-[WAMR]: https://github.com/bytecodealliance/wasm-micro-runtime
+[ztcl]: https://github.com/beetlebugorg/ztcl

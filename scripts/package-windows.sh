@@ -16,14 +16,13 @@ zig=${ZIG:-zig}
 top=$(cd "$(dirname "$0")/.." && pwd)
 cd "$top"
 
-bash scripts/build-wamr.sh windows-x64-gnu
-"$zig" build lib -Dtarget=x86_64-windows-gnu -Doptimize=fast -Dplugins=true
+"$zig" build lib -Dtarget=x86_64-windows-gnu -Doptimize=fast
 "$zig" build plugins -Doptimize=fast
 "$zig" ar d zig-out/lib/libtile57.a compiler_rt.obj
 
 cd ztk
 rm -rf zig-out/package
-"$zig" build package -Dtarget=x86_64-windows-gnu -Doptimize=fast -Dplugins=true "-Dversion=$version"
+"$zig" build package -Dtarget=x86_64-windows-gnu -Doptimize=fast "-Dversion=$version"
 
 zip=$top/LookoutMarine-$version-windows-x64.zip
 rm -f "$zip"

@@ -19,11 +19,11 @@ extern "C" {
  *   {"app":{"name":"Lookout Marine","summary":"...","license":"MIT",
  *           "copyright":"...","url":"...","text":"<the full MIT text>"},
  *    "components":[
- *      {"id":"wamr","name":"WebAssembly Micro Runtime","group":"Plugins",
- *       "summary":"...","license":"Apache 2.0 with the LLVM exception",
- *       "license_short":"Apache-2.0",
- *       "license_note":"...","version":"WAMR-2.4.5","commit":"25bd7eb...",
- *       "pinned_in":"scripts/build-wamr.sh","copyright":"...","url":"...",
+ *      {"id":"ztcl","name":"ztcl","group":"Plugins",
+ *       "summary":"...","license":"BSD 2-Clause",
+ *       "license_short":"BSD-2-Clause",
+ *       "license_note":"...","version":"1.0.0","commit":"25bd7eb...",
+ *       "pinned_in":"build.zig.zon","copyright":"...","url":"...",
  *       "shells":["macos","ios","android","linux","windows"],
  *       "text":"<the full license text>","notice":""}]}
  *
