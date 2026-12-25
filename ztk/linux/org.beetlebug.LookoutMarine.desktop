@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=Lookout Marine
+GenericName=Chart Plotter
+Comment=Nautical charts, own ship, and the ships around you
+# The name of the icon, which the package puts into the theme hicolor.
+Icon=org.beetlebug.LookoutMarine
+Exec=lookout-marine
+Terminal=false
+Categories=Education;Science;Geoscience;
+Keywords=chart;nautical;marine;navigation;S-57;ENC;AIS;
+# The program gives the name of this file to Wayland as its app id, and to X11
+# as its class. So the task bar finds the icon.
+StartupWMClass=org.beetlebug.LookoutMarine

@@ -403,6 +403,8 @@ With a core that has no plugin host, give `-Dplugins=false` to the build of the 
 
 The program needs Vulkan (Mesa's software driver is enough), libpng, libwebp, and `glslc`. Only the build for Linux on x86-64 was tried. `build.zig` has the libraries of macOS and Windows from `chart/build.zig`, and nobody has run them for this program.
 
+**For Linux,** `scripts/package-linux.sh VERSION` makes a deb and a tar.gz of the app for the kind of the machine, on Ubuntu 24.04. They run with glibc 2.36 and later, on Wayland and X11, and need nothing of GTK.
+
 **For an iPhone or iPad,** on a Mac with Xcode: `sh scripts/package-iphone.sh CHART.pmtiles` makes `zig-out/iphone/LookoutMarine.app` for the simulator, with that chart in it. The script says how to make it for a device. `main.zig` has a second start there, because UIKit calls the program. The `std.Io` of iOS opens and reads files, and each other function of it fails: use `disk.zig` for the rest.
 
 1. Add the functions of the core to `c.zig`: the declaration, the field of `Api`, and the field of `core`.

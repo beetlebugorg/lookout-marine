@@ -92,67 +92,29 @@ jobs:
   linux:
     name: Linux ${{ matrix.arch }}
     runs-on: ${{ matrix.runner }}
+    # The app of ztk/ (scripts/package-linux.sh), on a runner of its own kind.
     strategy:
       matrix:
-        # aarch64 builds natively on the arm runner image; a GTK app wants the
-        # platform's own dev packages, not a cross sysroot.
         include:
-          - { arch: x86_64, deb_arch: amd64, runner: ubuntu-24.04, wamr: linux-x64 }
-          - { arch: aarch64, deb_arch: arm64, runner: ubuntu-24.04-arm, wamr: linux-arm64 }
+          - { arch: x86_64, runner: ubuntu-24.04 }
+          - { arch: aarch64, runner: ubuntu-24.04-arm }
     steps:
       - uses: actions/checkout@v7
       - uses: mlugg/setup-zig@v2
         with:
           version: ${{ env.ZIG_VERSION }}
 
-      - name: Install dependencies
+      # The script takes the libraries itself. glslc makes the shaders of ztk.
+      - name: Install the tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y libgtk-4-dev libvulkan-dev libx11-dev \
-                                  libwayland-dev libsoup-3.0-dev \
-                                  libjson-glib-dev libpng-dev libwebp-dev \
-                                  meson ninja-build
+          sudo apt-get install -y glslc dpkg-dev
 
-      # The plugin host links the WAMR archive for this architecture.
-      - name: Build WAMR
-        run: scripts/build-wamr.sh ${{ matrix.wamr }}
-
-      - name: Build
-        working-directory: linux
+      - name: Build and package
         run: |
-          meson setup build --buildtype=release --prefix=/usr
-          ninja -C build
-          DESTDIR="$PWD/dist" meson install -C build
-
-      # Two packages from one install tree: a tarball (tar keeps the
-      # executable bit) and a deb, its Depends read off the binary by
-      # dpkg-shlibdeps.
-      - name: Package
-        env:
-          ARCH: ${{ matrix.arch }}
-          DEB_ARCH: ${{ matrix.deb_arch }}
-        run: |
-          VERSION="${GITHUB_REF_NAME#v}"
-          [ "$GITHUB_REF_TYPE" = tag ] || VERSION="0.0.0"
-          tar -czf "LookoutMarine-$VERSION-linux-$ARCH.tar.gz" -C linux/dist usr
-          STAGE=deb-stage
-          mkdir -p "$STAGE/DEBIAN"
-          cp -a linux/dist/usr "$STAGE/usr"
-          mkdir -p debian && : > debian/control
-          DEPS="$(dpkg-shlibdeps -O "$STAGE/usr/bin/lookout-marine" | sed 's/^shlibs:Depends=//')"
-          cat > "$STAGE/DEBIAN/control" <<EOF
-          Package: lookout-marine
-          Version: $VERSION
-          Architecture: $DEB_ARCH
-          Maintainer: Jeremy Collins <jeremy.collins@beetlebug.org>
-          Section: misc
-          Priority: optional
-          Depends: $DEPS
-          Description: S-57/S-101 chartplotter
-           A native GTK4 chartplotter: the Lookout Marine chart core with wasm
-           plugins for own ship, AIS, NMEA 0183, Signal K and laylines.
-          EOF
-          dpkg-deb --build --root-owner-group "$STAGE" "lookout-marine_${VERSION}_${DEB_ARCH}.deb"
+          version=${GITHUB_REF_NAME#v}
+          [ "$GITHUB_REF_TYPE" = tag ] || version=0.0.0
+          scripts/package-linux.sh "$version"
 
       - uses: actions/upload-artifact@v5
         with:
