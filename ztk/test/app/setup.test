@@ -103,7 +103,7 @@ test setup.flow-3 {with no file the button to go on is off, and an online chart 
     drive::click Back
     drive::click "Choose an online chart"
     lappend out [can "Go on"]
-    drive::click "Open Waters Seamap" -role radio
+    drive::click "Open Waters Seamap" -role button
     lappend out [can "Go on"]
     drive::click "Go on"
     lappend out [here] [online::shown] [::lookout::setup done]
