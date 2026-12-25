@@ -67,6 +67,9 @@ pub const Job = struct {
     /// until `weighed`, and for good when there is no memory for it.
     before: []u64 = &.{},
     weighed: std.atomic.Value(bool) = .init(false),
+    /// The bytes of source of the items that are done. The count of the done
+    /// ones cannot say it: a small chart that began later is done first.
+    made: std.atomic.Value(u64) = .init(0),
     began_ms: i64 = 0,
     /// When the count last woke the owner, in monotonic milliseconds.
     woke_ms: std.atomic.Value(i64) = .init(0),
@@ -158,10 +161,14 @@ pub const Job = struct {
     /// The seconds that are left, or -1. The first items say little.
     fn left(self: *const Job) i32 {
         if (!self.weighed.load(.acquire) or !self.isRunning()) return -1;
-        const n = @min(self.done.load(.acquire), self.total);
-        if (n < 3) return -1;
-        const s = rules.secondsLeft(clock.ticksMs() - self.began_ms, self.before[n], self.before[self.total]) orelse return -1;
+        if (self.done.load(.acquire) < 3) return -1;
+        const s = rules.secondsLeft(clock.ticksMs() - self.began_ms, self.made.load(.acquire), self.before[self.total]) orelse return -1;
         return @intCast(s);
+    }
+
+    /// All items before `n` are done, also one that failed and has no label.
+    fn madeTo(self: *Job, n: usize) void {
+        if (self.weighed.load(.acquire)) self.made.store(self.before[@min(n, self.before.len - 1)], .release);
     }
 
     /// Weigh the items for `left`. An item with no size counts for nothing.
@@ -258,6 +265,7 @@ pub const Job = struct {
         }
         if (st == cc.TILE57_OK and self.sheets > 0 and !self.cancelled.load(.acquire)) {
             self.phase_offset = @intCast(self.cells);
+            self.madeTo(self.phase_offset);
             const off = self.cells;
             var n: u32 = 0;
             st = if (self.archive)
@@ -270,6 +278,7 @@ pub const Job = struct {
         // the engine can read them.
         if (st == cc.TILE57_OK and self.archive and self.lifts > 0 and !self.cancelled.load(.acquire)) {
             self.phase_offset = @intCast(self.cells + self.sheets);
+            self.madeTo(self.phase_offset);
             const off = self.cells + self.sheets;
             var n: u32 = 0;
             st = cc.tile57_zip_extract(self.source.ptr, ins_c.ptr + off, outs_c.ptr + off, self.lifts, progress, self, &n, &err);
@@ -297,6 +306,8 @@ pub const Job = struct {
         _ = total;
         const self: *Job = @ptrCast(@alignCast(ctx orelse return false));
         _ = self.done.fetchMax(self.phase_offset + done, .release);
+        // A lift has no label, and one thread does them in their order.
+        if (self.phase_offset >= self.cells + self.sheets) self.madeTo(self.phase_offset + done);
         self.wakeOwner();
         return !self.cancelled.load(.acquire);
     }
@@ -316,7 +327,9 @@ pub const Job = struct {
     /// written. Also on a worker thread.
     fn label(ctx: ?*anyopaque, index: u32) callconv(.c) void {
         const self: *Job = @ptrCast(@alignCast(ctx orelse return));
-        self.last_out.store(self.phase_offset + index + 1, .release);
+        const i = self.phase_offset + index;
+        self.last_out.store(i + 1, .release);
+        if (self.weighed.load(.acquire) and i < self.total) _ = self.made.fetchAdd(self.before[i + 1] - self.before[i], .acq_rel);
     }
 };
 
@@ -542,4 +555,28 @@ test "a progress report that lands late does not walk the bar backwards" {
     // A later chart still moves it.
     _ = Job.progress(job, 6, 8);
     try t.expectEqual(@as(u32, 6), job.poll().done);
+}
+
+test "the time left counts the charts that are done, and not the first ones" {
+    const job = try emptyJob(5);
+    defer job.free();
+    settle(job);
+
+    // One large chart begins first, and the four small ones are done before it.
+    const sums = [_]u64{ 0, 1_000_000, 1_010_000, 1_020_000, 1_030_000, 1_040_000 };
+    t.allocator.free(job.before);
+    job.before = try t.allocator.dupe(u64, &sums);
+    job.cells = 5;
+    job.began_ms = clock.ticksMs() - 12_000;
+    job.running.store(true, .release);
+    defer job.running.store(false, .release);
+    for ([_]u32{ 1, 2, 3 }, 1..) |i, n| {
+        Job.label(job, i);
+        _ = Job.progress(job, @intCast(n), 5);
+    }
+    // 30 kB took 12 s, and 1010 kB are left.
+    try t.expect(job.poll().left_s >= 404 and job.poll().left_s <= 410);
+    // One chart failed and has no label. The next phase counts it as done.
+    job.madeTo(5);
+    try t.expectEqual(@as(i32, 0), job.poll().left_s);
 }
