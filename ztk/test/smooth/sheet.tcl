@@ -1,10 +1,16 @@
-# Writes FOLDER/sheet.html from FOLDER/found.tsv and the pictures of walk.tcl: one
-# row for each interaction, with six pictures of it, what is not even, and the way of
-# each part that moves, as a line over the time.
+# Writes the report of the motions from FOLDER/found.tsv and the pictures of
+# walk.tcl: FOLDER/index.html with one line for each interaction, and a page for
+# each one with its pictures, a graph of each part that moves, and what is not even.
 #
-#     lookout test/smooth/sheet.tcl FOLDER
-lassign $argv out
+#     lookout test/smooth/sheet.tcl FOLDER ?GOLDEN? ?write?
+#
+# GOLDEN is the file of what each motion should be: the parts that move, how far,
+# how long, and the form of the way. The report names each difference, and the
+# program ends with 1 when there is one. With `write` it writes GOLDEN anew from
+# this run: do that only after a person looked at each page.
+lassign $argv out golden write
 proc h {text} { string map {& &amp; < &lt; > &gt; \" &quot;} $text }
+
 set acts {}
 set f [open [file join $out found.tsv]]
 while {[gets $f line] >= 0} {
@@ -19,70 +25,187 @@ while {[gets $f line] >= 0} {
 }
 close $f
 
-# The ways of one interaction as lines: the time goes to the right, and each line is
-# the place or the size of one part, from its first value to its last one.
-proc graph {ways found} {
-    if {![llength $ways]} { return "" }
-    set bad {}
-    foreach x $found { dict set bad [list [lindex $x 2] [lindex $x 3]] 1 }
-    set end 1
-    foreach way $ways { set end [expr {max($end, [lindex [split [lindex $way end end] ,] 0])}] }
-    set svg "<svg viewBox=\"0 0 600 120\" role=\"img\" aria-label=\"The way of each part over [expr {$end}] ms\">"
-    append svg "<line x1=\"0\" y1=\"110\" x2=\"600\" y2=\"110\" class=\"axis\"/>"
+# A way in numbers: how far, how long, and which part of it is done after 20, 40,
+# 60, and 80 of 100 parts of its time. STEPS is a list of "MS,STEP,VALUE".
+proc measure {steps} {
+    set points [lmap s $steps { split $s , }]
+    set from [expr {[lindex $points 0 2] - [lindex $points 0 1]}]
+    set far [expr {[lindex $points end 2] - $from}]
+    set t0 [lindex $points 0 0]
+    set long [expr {[lindex $points end 0] - $t0}]
+    set form {}
+    foreach part {.2 .4 .6 .8} {
+        set done 0.0
+        foreach p $points { if {$long && ([lindex $p 0] - $t0) / double($long) <= $part} { set done [expr {$far ? ([lindex $p 2] - $from) / double($far) : 1.0}] } }
+        lappend form [format %.2f $done]
+    }
+    list $far $long $form [lindex $points end 2]
+}
+# The ways of an interaction that count: 3 points or more. A dict from "PART SIDE"
+# to the list of its ways, each as `measure` gives it.
+proc counted {ways} {
+    set all {}
     foreach way $ways {
         lassign $way w side steps
-        set points [lmap s $steps { split $s , }]
-        set from [expr {[lindex $points 0 2] - [lindex $points 0 1]}]
-        set to [lindex $points end 2]
-        if {abs($to - $from) < 3} continue
-        set path "M [format %.1f [expr {[lindex $points 0 0] * 600.0 / $end - 2}]] 104"
-        foreach p $points {
-            lassign $p t step value
-            append path " L [format %.1f [expr {$t * 600.0 / $end}]] [format %.1f [expr {104 - 96.0 * ($value - $from) / ($to - $from)}]]"
-        }
-        append svg "<path d=\"$path\" class=\"[expr {[dict exists $bad [list $w $side]] ? {bad} : {good}}]\"><title>[h "$w $side"]</title></path>"
+        set m [measure $steps]
+        if {abs([lindex $m 0]) < 3} continue
+        dict lappend all [list $w $side] $m
     }
-    append svg "<text x=\"0\" y=\"119\">0</text><text x=\"600\" y=\"119\" text-anchor=\"end\">$end ms</text></svg>"
+    return $all
+}
+
+# The golden: lines "NAME way PART SIDE FAR MS F20 F40 F60 F80 END" and "NAME known KIND PART SIDE",
+# and "NAME none" for an interaction that this size does not have.
+set gold {}
+set known {}
+set absent {}
+if {$golden ne "" && $write eq "" && [file exists $golden]} {
+    set f [open $golden]
+    while {[gets $f line] >= 0} {
+        if {$line eq "" || [string index $line 0] eq "#"} continue
+        set rest [lassign [split $line \t] name kind]
+        if {$kind eq "none"} { dict set absent $name 1 } elseif {$kind eq "way"} { lassign $rest w side far ms a b c d end; dict lappend gold $name [list $w $side $far $ms [list $a $b $c $d] $end] } else { dict lappend known $name $rest }
+    }
+    close $f
+}
+
+# What is other than in the golden, as lines for a person
+proc differs {name ways found} {
+    global gold known golden
+    if {$golden eq "" || ![dict size $gold]} { return {} }
+    set out {}
+    set want {}
+    foreach g [dict getdef $gold $name {}] { lassign $g w side far ms form end; dict lappend want [list $w $side] [list $far $ms $form $end] }
+    set got [counted $ways]
+    dict for {key all} $want {
+        if {![dict exists $got $key]} { lappend out "[join $key { }] moved in the golden and does not move now"; continue }
+        foreach a $all b [dict get $got $key] {
+            if {$a eq "" || $b eq ""} { lappend out "[join $key { }] has [llength [dict get $got $key]] ways, and the golden has [llength $all]"; break }
+            lassign $a far ms form end
+            lassign $b far2 ms2 form2 end2
+            # The end of a way is the same in each run. Its first step is sometimes over before
+            # the first look, so the length may be a quarter off.
+            if {abs($end - $end2) > 2} { lappend out "[join $key { }] ends at $end2, and the golden says $end" }
+            if {abs($far - $far2) > max(4, abs($far) / 4)} { lappend out "[join $key { }] goes [format %+d $far2], and the golden says [format %+d $far]" }
+            # The time of a way is other on each machine: half and double are a fault.
+            if {$ms > 40 && ($ms2 > $ms * 2 || $ms2 * 2 < $ms)} { lappend out "[join $key { }] takes $ms2 ms, and the golden says $ms ms" }
+            # A short way has few steps, and its form is other in each run.
+            if {$ms >= 150} { foreach x $form y $form2 at {20 40 60 80} { if {abs($x - $y) > 0.3} { lappend out "[join $key { }] has done [expr {round($y * 100)}] of 100 at $at of its time, and the golden says [expr {round($x * 100)}]"; break } } }
+        }
+    }
+    dict for {key all} $got { if {![dict exists $want $key]} { lappend out "[join $key { }] moves [format %+d [lindex $all 0 0]], and in the golden it does not move" } }
+    set old [dict getdef $known $name {}]
+    # "Too much at once" hangs on the time of one picture, which is other in each run:
+    # the page of the interaction names it, and the golden does not count it.
+    foreach x $found { lassign $x t kind w side; if {$kind ne "short" && [list $kind $w $side] ni $old} { lappend out "new and not even: [dict get $::KINDS $kind], $w $side" } }
+    foreach x $old { lassign $x kind w side; if {$kind ne "short" && ![llength [lsearch -all -inline -index 1 [lsearch -all -inline -index 2 $found $w] $kind]]} { lappend out "not seen in this run, and in the golden as a fault: [dict get $::KINDS $kind], $w $side" } }
+    return $out
+}
+set KINDS {jump {Jump} back {Step back} short {Too much at once}}
+
+# One part on its way: the time goes to the right, and the line goes from the start
+# of the way at the bottom to its end at the top. The gray line is the golden.
+proc graph {w side steps bad form} {
+    set points [lmap s $steps { split $s , }]
+    set from [expr {[lindex $points 0 2] - [lindex $points 0 1]}]
+    set far [expr {[lindex $points end 2] - $from}]
+    set t0 [lindex $points 0 0]
+    set long [expr {max(1, [lindex $points end 0] - $t0)}]
+    set svg "<figure class=\"way\"><svg viewBox=\"0 0 320 150\" role=\"img\" aria-label=\"[h "$w $side"] over $long ms\">"
+    append svg "<rect x=\"30\" y=\"10\" width=\"280\" height=\"110\" class=\"box\"/>"
+    if {[llength $form]} {
+        set g "M 30 120"
+        foreach x {.2 .4 .6 .8} y $form { append g " L [format %.1f [expr {30 + 280 * $x}]] [format %.1f [expr {120 - 110 * $y}]]" }
+        append svg "<path d=\"$g L 310 10\" class=\"gold\"/>"
+    }
+    set path "M 30 120"
+    foreach p $points { lassign $p t step value; append path " L [format %.1f [expr {30 + 280.0 * ($t - $t0) / $long}]] [format %.1f [expr {120 - 110.0 * ($value - $from) / $far}]]" }
+    append svg "<path d=\"$path\" class=\"[expr {$bad ? {bad} : {good}}]\"/>"
+    foreach p $points { lassign $p t step value; append svg "<circle cx=\"[format %.1f [expr {30 + 280.0 * ($t - $t0) / $long}]]\" cy=\"[format %.1f [expr {120 - 110.0 * ($value - $from) / $far}]]\" r=\"1.6\"/>" }
+    append svg "<text x=\"30\" y=\"134\">0</text><text x=\"310\" y=\"134\" text-anchor=\"end\">$long ms</text><text x=\"26\" y=\"123\" text-anchor=\"end\">$from</text><text x=\"26\" y=\"14\" text-anchor=\"end\">[expr {$from + $far}]</text></svg>"
+    append svg "<figcaption><code>[h $w]</code> $side, [format %+d $far] points in [llength $points] steps</figcaption></figure>"
+}
+
+set style {
+body { margin: 0 auto; max-width: 1100px; padding: 24px 16px 80px; font: 16px/1.5 system-ui, sans-serif; color: #1c1b18; background: #fff; }
+h1 { font-size: 28px; margin: 0 0 4px; } h2 { font-size: 19px; margin: 28px 0 8px; } a { color: inherit; }
+.verdict { display: inline-block; margin: 0 8px 12px 0; padding: 2px 10px; border: 2px solid #1c1b18; font-weight: 700; } .verdict.bad { background: #1c1b18; color: #fff; }
+.strip { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; } figure { margin: 0; } img { display: block; width: 100%; border: 1px solid #777; } figcaption, .small { font-size: 13px; color: #555; }
+.ways { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; } svg { display: block; width: 100%; font-size: 10px; } .box { fill: none; stroke: #bbb; } path { fill: none; } .gold { stroke: #aaa; stroke-width: 6; stroke-linecap: round; } .good { stroke: #1c1b18; stroke-width: 1.5; } .bad { stroke: #000; stroke-width: 2.5; stroke-dasharray: 6 3; }
+table { border-collapse: collapse; width: 100%; font-size: 14px; } th, td { text-align: left; padding: 5px 12px 5px 0; border-bottom: 1px solid #ccc; vertical-align: top; } code { font-size: 13px; } li { margin: 2px 0; }
+@media (max-width: 700px) { .strip { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+}
+proc page {file title body} {
+    set f [open $file w]
+    puts $f "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>[h $title]</title><style>$::style</style>$body</html>"
+    close $f
 }
 
 set even 0
-set body ""
+set other 0
+set rows ""
+set lines {}
 dict for {name a} $acts {
     dict with a {}
-    append body "<section id=\"[h $name]\"><h2>[h $words]</h2>"
-    if {$not ne ""} { append body "<p class=\"verdict bad\">Not tried: [h $not]</p></section>"; continue }
+    if {$not ne ""} {
+        append rows "<tr><td>[h $words]</td><td><span class=\"verdict bad\">Not tried</span></td><td>[h $not]</td></tr>"
+        # A size has not each control: the golden says which interaction it does not have.
+        if {![dict exists $absent $name]} { incr other }
+        lappend lines "$name\tnone"
+        continue
+    }
     # A child that jumps with its parent is one fault for the eye: the parent says it.
     set tops [lmap x $found { if {[lsearch -exact -index 2 $found [join [lrange [split [lindex $x 2] .] 0 end-1] .]] >= 0} continue; set x }]
-    if {[llength $found]} { append body "<p class=\"verdict bad\">Not even: [llength $tops] parts</p>" } else { incr even; append body "<p class=\"verdict\">Even</p>" }
-    append body "<div class=\"strip\">"
+    set diff [differs $name $ways $found]
+    # A fault of the golden that this run does not have is good news, and no failure:
+    # some faults come only in some runs.
+    if {[llength [lsearch -all -inline -not $diff "not seen in this run*"]]} { incr other }
+    if {![llength $found]} { incr even }
+    set bad {}
+    foreach x $found { dict set bad [list [lindex $x 2] [lindex $x 3]] 1 }
+    set want {}
+    foreach g [dict getdef $gold $name {}] { lassign $g w side far ms form end; if {![dict exists $want [list $w $side]]} { dict set want [list $w $side] $form } }
+
+    set body "<p><a href=\"index.html\">All interactions</a></p><h1>[h $words]</h1><p>"
+    append body [expr {[llength $found] ? "<span class=\"verdict bad\">Not even: [llength $tops] parts</span>" : "<span class=\"verdict\">Even</span>"}]
+    if {$golden ne "" && [dict size $gold]} { append body [expr {[llength $diff] ? "<span class=\"verdict bad\">Other than the golden: [llength $diff]</span>" : "<span class=\"verdict\">As the golden</span>"}] }
+    append body "</p><div class=\"strip\">"
     foreach n {0 1 2 3 4 5} at {before {30 ms} {80 ms} {160 ms} {300 ms} {800 ms}} {
-        if {[file exists [file join $out $name-$n.png]]} { append body "<figure><img src=\"$name-$n.png\" alt=\"[h $words], $at\" loading=\"lazy\"><figcaption>$at</figcaption></figure>" }
+        if {[file exists [file join $out $name-$n.png]]} { append body "<figure><img src=\"$name-$n.png\" alt=\"[h $words], $at\"><figcaption>$at</figcaption></figure>" }
     }
-    append body "</div>[graph $ways $found]"
+    append body "</div>"
+    if {[llength $diff]} { append body "<h2>Other than the golden</h2><ul>[join [lmap d $diff { string cat <li> [h $d] </li> }] {}]</ul>" }
     if {[llength $tops]} {
-        append body "<table><tr><th>ms</th><th>What</th><th>Part</th><th>Side</th><th>Numbers</th></tr>"
-        foreach x $tops { lassign $x t kind w side text; append body "<tr><td>$t</td><td>[dict get {jump {Jump} back {Step back} short {Too much at once}} $kind]</td><td><code>[h $w]</code></td><td>$side</td><td>[h $text]</td></tr>" }
+        append body "<h2>Not even</h2><table><tr><th>ms</th><th>What</th><th>Part</th><th>Side</th><th>Numbers</th></tr>"
+        foreach x $tops { lassign $x t kind w side text; append body "<tr><td>$t</td><td>[dict get $KINDS $kind]</td><td><code>[h $w]</code></td><td>$side</td><td>[h $text]</td></tr>" }
         append body "</table>"
     }
+    set graphs ""
+    set n 0
+    foreach way $ways {
+        lassign $way w side steps
+        if {abs([lindex [measure $steps] 0]) < 3 || [llength [split $steps]] < 2} continue
+        append graphs [graph $w $side $steps [dict exists $bad [list $w $side]] [dict getdef $want [list $w $side] {}]]
+        incr n
+    }
+    if {$n} { append body "<h2>Each part on its way</h2><p class=\"small\">The time goes to the right. The thin line with the dots is this run, one dot for each step. The broad gray line is the golden. A broken line is a part that is not even.</p><div class=\"ways\">$graphs</div>" }
     if {$pictures ne ""} { append body "<p class=\"small\">[lindex $pictures 0] pictures drawn, the longest took [format %.1f [lindex $pictures 1]] ms.</p>" }
-    append body "</section>"
+    page [file join $out $name.html] $words $body
+
+    append rows "<tr><td><a href=\"$name.html\">[h $words]</a></td><td>[expr {[llength $found] ? "<span class=\"verdict bad\">Not even: [llength $tops]</span>" : "<span class=\"verdict\">Even</span>"}]</td><td>[expr {[llength $diff] ? "[llength $diff] other than the golden" : ""}]</td></tr>"
+    dict for {key all} [counted $ways] { foreach m $all { lassign $m far ms form end; lappend lines "$name\tway\t[join $key \t]\t$far\t$ms\t[join $form \t]\t$end" } }
+    foreach x $found { lassign $x t kind w side; if {$kind ne "short"} { lappend lines "$name\tknown\t$kind\t$w\t$side" } }
 }
-set f [open [file join $out sheet.html] w]
-puts $f "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>Every motion of Lookout Marine</title>
-<style>
-body { margin: 0 auto; max-width: 1100px; padding: 24px 16px 80px; font: 16px/1.5 system-ui, sans-serif; color: #1c1b18; background: #fff; }
-h1 { font-size: 28px; margin: 0 0 4px; } h2 { font-size: 19px; margin: 0 0 6px; }
-section { padding: 22px 0; border-top: 2px solid #1c1b18; }
-.verdict { display: inline-block; margin: 0 0 12px; padding: 2px 10px; border: 2px solid #1c1b18; font-weight: 700; }
-.verdict.bad { background: #1c1b18; color: #fff; }
-.strip { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; } figure { margin: 0; } img { display: block; width: 100%; border: 1px solid #777; } figcaption, .small { font-size: 13px; color: #555; }
-svg { display: block; width: 100%; max-width: 600px; margin: 12px 0; font-size: 10px; } .axis { stroke: #999; } path { fill: none; stroke-width: 1.5; } .good { stroke: #777; } .bad { stroke: #000; stroke-width: 2.5; stroke-dasharray: 6 3; }
-table { border-collapse: collapse; width: 100%; font-size: 14px; } th, td { text-align: left; padding: 4px 10px 4px 0; border-bottom: 1px solid #ccc; vertical-align: top; } code { font-size: 13px; }
-@media (max-width: 700px) { .strip { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-</style>
-<h1>Every motion of Lookout Marine</h1>
-<p>[dict size $acts] interactions, $even of them even. A thick broken line is a part that jumps, steps back, or does too much in its first picture. The recorder sees the boxes of the widgets: not the chart, and not what the style sheet fades or moves.</p>
-$body</html>"
-close $f
-puts "[dict size $acts] interactions, $even even"
-exit 0
+set intro "[dict size $acts] interactions, $even of them even."
+if {$golden ne "" && [dict size $gold]} { append intro " $other are other than the golden." }
+page [file join $out index.html] "Every motion of Lookout Marine" "<h1>Every motion of Lookout Marine</h1><p>$intro Each line leads to the page of one interaction, with its pictures and a graph of each part that moves. The recorder sees the boxes of the widgets: not the chart, and not what the style sheet fades or moves.</p><table><tr><th>Interaction</th><th>Result</th><th>Golden</th></tr>$rows</table>"
+puts $intro
+if {$write eq "write"} {
+    set f [open $golden w]
+    puts $f "# What each motion should be. test/smooth/sheet.tcl wrote it, and a person looked at\n# each page first. A line `known` is a fault that waits for its repair."
+    puts $f [join $lines \n]
+    close $f
+    puts "wrote $golden"
+    exit 0
+}
+exit [expr {$other > 0}]

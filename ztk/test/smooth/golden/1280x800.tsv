@@ -1,0 +1,18 @@
+# What each motion should be. test/smooth/sheet.tcl wrote it, and a person looked at
+# each page first. A line `known` is a fault that waits for its repair.
+settings-open	way	.page	y	-303	270	0.47	0.76	0.91	0.98	195
+settings-open	way	.page	h	273	270	0.47	0.75	0.91	0.98	485
+settings-open	way	.page.view	h	-212	0	0.00	0.00	0.00	0.00	413
+settings-open	known	jump	.page.view	h
+charts-open	way	.page	y	-287	284	0.53	0.81	0.93	0.98	195
+charts-open	way	.page	h	254	284	0.53	0.81	0.93	0.98	414
+more-open	none
+page-to-page	way	.page	h	-71	264	3.04	2.00	1.38	1.10	414
+page-to-page	way	.page.top.title	w	-16	0	0.00	0.00	0.00	0.00	66
+page-to-page	way	.page.view	h	-71	0	0.00	0.00	0.00	0.00	342
+page-to-page	way	.page.view.rows	h	-285	0	0.00	0.00	0.00	0.00	340
+page-to-page	known	jump	.page.top.title	w
+page-to-page	known	jump	.page.view	h
+page-to-page	known	jump	.page.view.rows	h
+page-to-page	known	back	.page	y
+page-to-page	known	back	.page	h

@@ -46,16 +46,16 @@ Three checks are for each screen: `drive::small` gives the controls that are too
 - The input, the menus, and the dialogs of each system.
 - The speed.
 
-## Every motion, on one sheet
+## Every motion, recorded
 
-No part of the app changes its place or its size without a motion. `smooth/walk.sh` goes through each interaction of `smooth/list.tcl` in the true app, with a boat that a server makes up, and writes one sheet:
+No part of the app changes its place or its size without a motion. `smooth/walk.sh` goes through each interaction of `smooth/list.tcl` in the true app, with a boat that a server makes up, and writes a report:
 
 ```sh
-ztk/test/smooth/walk.sh zig-out/bin/lookout 390x844 /tmp/sheet     # a phone, with no window
-ZTK_HEADLESS= ztk/test/smooth/walk.sh zig-out/bin/lookout 1280x800 /tmp/sheet   # in a window, at the rate of the display
+ztk/test/smooth/walk.sh zig-out/bin/lookout 390x844 /tmp/motions     # a phone, with no window
+ZTK_HEADLESS= ztk/test/smooth/walk.sh zig-out/bin/lookout 1280x800 /tmp/motions   # in a window, at the rate of the display
 ```
 
-`/tmp/sheet/sheet.html` has a row for each interaction: six pictures of it, the way of each part that moves as a line over the time, and each part that is not even:
+`/tmp/motions/index.html` has a line for each interaction. Each line leads to the page of that interaction: six pictures of it, a graph of each part that moves, and each part that is not even:
 
 | Word | What it is |
 |---|---|
@@ -63,7 +63,20 @@ ZTK_HEADLESS= ztk/test/smooth/walk.sh zig-out/bin/lookout 1280x800 /tmp/sheet   
 | Step back | A part goes one way and then the other in the same motion. |
 | Too much at once | The first picture is more than a third of the way. |
 
+### The golden
+
+`smooth/golden/SIZE.tsv` says what each motion should be at that size: the parts that move, how far, where they end, how long, and the form of the way. The broad gray line of each graph is the golden. `walk.sh` ends with 1 when a run is other than its golden: a part moves that did not, a part ends in another place, a way takes double the time, or a new part jumps.
+
+A line `known` in a golden is a fault of today that waits for its repair. After a repair, or after a motion changed by design, look at each page of the report and then write the golden anew:
+
+```sh
+GOLDEN=write ztk/test/smooth/walk.sh zig-out/bin/lookout 390x844 /tmp/motions
+```
+
+The workflow `Motions` runs the three sizes each night and keeps the report as the artifact `motions`.
+
+### What it does not see
+
 The recorder looks at the box of each widget each 4 ms (`smooth/smooth.tcl`). It does not see the chart, and not a fade or a move that the style sheet makes. With no window the rate of the pictures means nothing: for lost pictures, run it in a window on the device.
 
 A new interaction is one line of `smooth/list.tcl`: its name, its words, what brings the app to its start, and what a person does.
-

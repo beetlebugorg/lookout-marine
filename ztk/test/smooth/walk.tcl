@@ -48,7 +48,7 @@ proc picture {file} {
 }
 
 set acts {}
-proc act {name words before do {ms 900}} { lappend ::acts [list $name $words $before $do $ms] }
+proc act {name words before do {ms 900} {chart ""}} { lappend ::acts [list $name $words $before $do $ms $chart] }
 source [file join $here list.tcl]
 
 splash::done
@@ -57,7 +57,7 @@ if {[winfo exists .start]} { .start.look invoke; wait 800 }
 
 set report [open [file join $out found.tsv] w]
 foreach a $acts {
-    lassign $a name words before do ms
+    lassign $a name words before do ms chart
     if {[llength $only] && $name ni $only} continue
     # First the numbers, with nothing else that takes time.
     if {[catch { uplevel #0 $before; wait 300 } why]} { puts $report "$name\t$words\tnot tried\t$why"; puts "$name: not tried: $why"; continue }
@@ -66,11 +66,13 @@ foreach a $acts {
     if {[catch { uplevel #0 $do } why]} { smooth::stop; puts $report "$name\t$words\tnot tried\t$why"; puts "$name: not tried: $why"; continue }
     wait $ms
     set got [smooth::stop]
-    set found [smooth::judge [dict get $got looks]]
+    # A part that shows a number of the chart changes with the chart, and the chart has
+    # its own time.
+    set found [lmap f [smooth::judge [dict get $got looks]] { if {$chart ne "" && [string match $chart [lindex $f 2]]} continue; set f }]
     lassign [smooth::pictures [dict get $got frames]] count longest
     puts $report "$name\t$words\tpictures\t$count\t$longest"
     foreach f $found { puts $report "$name\t$words\t[join $f \t]" }
-    dict for {key all} [smooth::ways [dict get $got looks]] { foreach way $all { puts $report "$name\t$words\tway\t[join $key \t]\t[join [lmap s $way { join $s , }] { }]" } }
+    dict for {key all} [smooth::ways [dict get $got looks]] { if {$chart ne "" && [string match $chart [lindex $key 0]]} continue; foreach way $all { puts $report "$name\t$words\tway\t[join $key \t]\t[join [lmap s $way { join $s , }] { }]" } }
     puts "$name: [llength $found] not even, $count pictures, the longest [format %.1f $longest] ms"
     # Then the same again for the eye: a picture takes long, so this run has no numbers.
     catch { uplevel #0 $before; wait 300 }
