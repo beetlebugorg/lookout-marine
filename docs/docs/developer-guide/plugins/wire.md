@@ -271,6 +271,7 @@ degrees, and nothing downstream ever has to ask what unit it is holding.
 | `environment.wind.speedApparent` | number | metres per second |
 | `environment.wind.angleApparent` | number | degrees, positive to starboard |
 | `environment.wind.directionTrue` | number | degrees true, the direction the wind blows **from** |
+| `environment.wind.speedTrue` | number | metres per second |
 | `steering.rudderAngle` | number | degrees, positive to starboard |
 | `navigation.attitude.roll` | number | degrees, positive with the mast to starboard |
 | `navigation.attitude.pitch` | number | degrees, positive bow up |
