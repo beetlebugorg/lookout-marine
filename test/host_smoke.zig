@@ -610,7 +610,7 @@ test "two plugins claiming one file type both lose it, and the log names them" {
     try std.testing.expectEqual(@as(usize, 3), h.count()); // echo + the two granted
     try deliverGrants(&h, 3);
     try std.testing.expect(h.find("org.beetlebug.ungranted") == null);
-    try std.testing.expect(sink.has("org.beetlebug.ungranted not loaded: BadManifest"));
+    try std.testing.expect(sink.has("org.beetlebug.ungranted not loaded: the manifest is refused: \"file_types\" needs the capability \"files\""));
 
     const grib_path = try std.fmt.allocPrint(alloc, "{s}/gfs.grib2", .{dir_path});
     defer alloc.free(grib_path);

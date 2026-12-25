@@ -389,7 +389,7 @@ test "a package that is not exactly manifest.json and <id>.wasm is refused by na
             .{ .name = "manifest.json", .data = manifest_v1 },
             .{ .name = "org.example.other.wasm", .data = "fake" },
         } },
-        .{ .name = "badmanifest.lkplug", .says = "The manifest is not one this host can read.", .members = &.{
+        .{ .name = "badmanifest.lkplug", .says = "The manifest is refused: it is not JSON at line 1, column ", .members = &.{
             .{ .name = "manifest.json", .data = "not json at all" },
             .{ .name = downwind_id ++ ".wasm", .data = "fake" },
         } },
