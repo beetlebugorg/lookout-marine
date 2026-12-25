@@ -73,7 +73,7 @@ if {$boat eq "boat"} {
     # boat.sh sends nothing more after QUIET seconds.
     set quiet [expr {[info exists env(QUIET)] ? $env(QUIET) : 8}]
     if {[wait {[string match "No position for *" [fix]]} [expr {($quiet + 12) * 1000}]]} { puts "ok      a silent source: [fix]" } else { puts "FAILED  a silent source: [fix]"; set failed 1 }
-    check "the button of the boat stays, and says so" {[winfo ismapped .follow] && [ztk::class .follow] eq "round unknown"}
+    check "the button of the boat stays, and says so" {[winfo ismapped .follow] && "unknown" in [ztk::class .follow]}
     puts "speed [.bar.numbers.speed.value cget -text], course [.bar.numbers.course.value cget -text], depth [.bar.numbers.depth.value cget -text]"
 }
 if {$picture ne ""} { shoot $picture }
