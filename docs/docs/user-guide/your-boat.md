@@ -18,7 +18,8 @@ than about 9 mm on the screen.
 Two lines run out of it.
 
 - **The heading line** is short and always has the same length. It shows where the
-  bow points, from the compass.
+  bow points, from the compass. At anchor it goes, so that it does not read as a way
+  that the boat makes. It comes back at one knot.
 - **The course line** is longer and has a small circle on its end. It shows your
   way over the ground, from the GPS. It reaches as far as you travel in six
   minutes. You can change that time under **Ships** in the settings.
@@ -39,10 +40,11 @@ anchor the hull does not show how the boat swings.
 
 ## Reading the port and starboard laylines
 
-If your instruments send the true wind direction, four more dashed lines run out of
-the boat. Each is one nautical mile long, red for the port tack and green for the
-starboard tack. Two show the course close to the wind. The other two show the
-course away from it. They go as soon as the wind stops coming.
+If your instruments send the true wind direction, two more lines run out of the boat,
+one for each tack. Each is one nautical mile long, red for the port tack and green for
+the starboard tack. While the bow points to windward they show the course close to the
+wind. When the boat turns away from the wind they show the course before it. They go as
+soon as the wind stops coming.
 
 Set the angles under **Display** in the settings. They begin at 45 degrees upwind
 and 170 degrees downwind, both from the true wind.

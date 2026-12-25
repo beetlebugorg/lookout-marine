@@ -5,7 +5,8 @@
 //!   ownship  the boat symbol, rotated to true heading (course over ground
 //!            when there is no heading sensor and the boat makes way)
 //!   hdg      a short line along that same direction, where the bow points.
-//!            It goes when nothing says where that is
+//!            It goes when nothing says where that is, and when the boat
+//!            makes no way
 //!   cog      a solid vector as long as the boat travels in the set time:
 //!            where the boat will actually be, which is a different question
 //!            in a tide
@@ -113,7 +114,7 @@ pub fn draw(c: *lk.Chart) void {
     const speed = inputs.speed.fresh() orelse 0;
 
     c.symbol("ownship", .ownship, boat, .{ .color = .ownship, .rot_deg = heading.hull_deg, .anchor = .ownship });
-    if (rot) |r| c.line("hdg", &.{ boat, boat.destination(r, heading_line_m) }, hdg_style);
+    if (heading.under_way) if (rot) |r| c.line("hdg", &.{ boat, boat.destination(r, heading_line_m) }, hdg_style);
     // The vector is as long as the boat travels in the set time, so it grows
     // and shrinks with the speed and says how far ahead the mariner is looking.
     if (course) |crs| {
