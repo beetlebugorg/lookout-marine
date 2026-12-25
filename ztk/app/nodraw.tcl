@@ -16,7 +16,7 @@ proc nodraw::show {} {
     label $w.why -text "It needs a graphics driver with Vulkan. Until one is installed, the app shows no position and gives no alarm."
     ztk::class $w.title add title
     set parts [list $w.title $w.why]
-    if {$::tcl_platform(os) eq "Linux"} {
+    if {[tk windowingsystem] ni {aqua uikit win32 android}} {
         label $w.how -text "On Debian and Ubuntu:\nsudo apt install mesa-vulkan-drivers"
         ztk::class $w.how add sub
         lappend parts $w.how
