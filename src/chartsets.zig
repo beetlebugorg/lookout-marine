@@ -2498,6 +2498,8 @@ test "a chart that lacks an update is counted, and one with a newer file is only
     defer t.allocator.free(root);
     sleepMs(20);
     try prepare(&f, "Set A", "US5MD1MC");
+    // The place that `olderEngine` names
+    try f.tmp.dir.writeFile(f.io, .{ .sub_path = "Prepared/Set A/US5MD1MC.pmtiles", .data = "x" });
 
     const s = try Sets.open(t.allocator, f.io, f.store, root, gapEngine);
     defer s.close();
