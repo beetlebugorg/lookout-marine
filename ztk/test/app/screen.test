@@ -1651,11 +1651,11 @@ test alarm.place-5 {the banner leaves the danger of each alarm that it shows fre
 } -result {top foot}
 
 # The ship of alarm 1 is METERS from the boat, DEGREES from north
-proc ship_at {meters degrees} {
+proc ship_at {meters degrees {age 1}} {
     set r [expr {acos(-1) / 180}]
     set lat [expr {38.9671 + $meters * cos($degrees * $r) / 111195}]
     set lon [expr {-76.4596 + $meters * sin($degrees * $r) / (111195 * cos(38.9671 * $r))}]
-    set ::core::danger [list 1 [list at [list $lon $lat]]]
+    set ::core::danger [list 1 [list at [list $lon $lat] age $age]]
 }
 
 test alarm.where-1 {an alarm says how far the ship is and on which side of the bow, and OK does not move} -body {
@@ -1675,6 +1675,10 @@ test alarm.where-1 {an alarm says how far the ship is and on which side of the b
             if {[box .alert.r1.ok] ne $ok} { lappend out "OK moved" }
             lappend out {*}[wrong]
         }
+        ship_at 40 225 645
+        wait 1100
+        if {[box .alert.r1.ok] ne $ok} { lappend out "OK moved for an old report" }
+        lappend out {*}[wrong]
     }
     join $out \n
 } -result {Ship 899000001: 0.3 nm, ahead.
@@ -1720,7 +1724,43 @@ test alarm.where-3 {a screen reader hears one time where the ship is, and a ship
     lappend out [lindex [ztk::announce] end]
     join $out \n
 } -result {Ship 899000001: 0.3 nm, to starboard. It does not send its course.
-0.3 nm, to starboard}
+Ship 899000001: 0.3 nm, to starboard. It does not send its course.}
+
+test alarm.where-5 {an old report says its age, and a ship at the same place is on no side} -body {
+    screen_on computer fix {state live lon -76.4596 lat 38.9671}
+    dict set ::core::values navigation.headingTrue {value 90 age 0.4 state live}
+    set ::core::alerts [list [danger 1 alarm]]
+    core::tell Alerts
+    join [lmap {meters degrees age} {1482 90 59 1482 90 73 1482 90 200 0 0 1 20 180 130} {
+        ship_at $meters $degrees $age
+        wait 1100
+        .alert.r1.body cget -text
+    }] \n
+} -result {0.8 nm, ahead.
+0.8 nm, ahead, 1 min ago.
+0.8 nm, ahead, 3 min ago.
+Under 0.1 nm.
+Under 0.1 nm, 2 min ago.}
+
+proc hear {call op} { if {[string match "*nm*" [lindex $call 1]]} { lappend ::heard [lindex $call 1] } }
+
+test alarm.where-6 {with two alarms a screen reader hears which ship is where, and not again when the position comes back} -body {
+    screen_on computer fix {state live lon -76.4596 lat 38.9671}
+    dict set ::core::values navigation.headingTrue {value 0 age 0.4 state live}
+    set ::heard {}
+    trace add execution ztk::announce enter ::hear
+    set ::core::alerts [list [danger 1 alarm] [dict merge [danger 2 alarm] {body "899000001 is closing inside your CPA limit"}]]
+    ship_at 741 90
+    dict set ::core::danger 2 {at {-76.4691 38.9671} age 1}
+    core::tell Alerts
+    foreach fix {{state live lon -76.4596 lat 38.9671} {state lost} {state live lon -76.4596 lat 38.9671}} {
+        set ::core::fix $fix
+        wait 1300
+    }
+    trace remove execution ztk::announce enter ::hear
+    join $::heard \n
+} -result {Thunder Bay passes very close. 0.4 nm, to starboard.
+Ship 899000001: 0.4 nm, to port.}
 
 test alarm.where-4 {a person in the water does not "pass", also when the plugin says the words} -body {
     join [lmap {who does} {"Person in the water" "is closing inside your CPA limit" "Emergency beacon" "is inside your CPA limit and sends no course" ANNE "is closing inside your CPA limit"} {

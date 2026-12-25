@@ -39,7 +39,8 @@ fn ackJob(x: *Chart, id: i64) void {
 }
 
 /// Where the vessel of an alert and the boat stand in the chart widget, in points, and
-/// the place of the vessel on the earth as `at`.
+/// the place of the vessel on the earth as `at`, with the `age` of that report in
+/// seconds.
 /// One that nobody knows is not in the answer. A boat with a lost position is at its
 /// last place: the core writes a place for a live one only.
 fn placeJob(x: *Chart, a: std.mem.Allocator, id: i64) chart.Failure!chart.Data {
@@ -47,8 +48,10 @@ fn placeJob(x: *Chart, a: std.mem.Allocator, id: i64) chart.Failure!chart.Data {
     var out: std.ArrayList(chart.Data.Field) = .empty;
     var lon: f64 = 0;
     var lat: f64 = 0;
-    if (x.api.alert_place(h, @bitCast(id), &lon, &lat) == 1) {
+    var age: f64 = 0;
+    if (x.api.alert_place(h, @bitCast(id), &lon, &lat, &age) == 1) {
         try out.append(a, .{ "vessel", try point(x, a, h, lon, lat) });
+        try out.append(a, .{ "age", .{ .number = age } });
         try out.append(a, .{ "at", .{ .list = try a.dupe(chart.Data, &.{ .{ .number = lon }, .{ .number = lat } }) } });
     }
     const now = &x.now;

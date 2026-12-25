@@ -42,6 +42,8 @@ namespace eval alarm {
     variable moved ""
     # The words for the place of the vessel of each alert, by the id of the alert
     variable wheres {}
+    # The alerts whose place a screen reader has said
+    variable said {}
     # The room around the vessel and the boat that stays free, in points
     variable free 28
 }
@@ -50,6 +52,7 @@ proc alarm::watch {command} {
     variable changed $command
     variable open {}
     variable told {}
+    variable said {}
     variable shown ""
     app::on . <<LookoutAlerts>> alarm::Read
     bind all <<TouchBegan>> {+set ::alarm::finger 1}
@@ -106,20 +109,24 @@ proc alarm::Words {title body} {
 }
 
 # "0.3 nm, ahead to port", or "" when nobody knows. With no direction of the bow it
-# says "0.3 nm to the northwest".
-proc alarm::Where {lon lat} {
+# says "0.3 nm to the northwest". A report of AGE seconds that is a minute old or more
+# says so: "0.3 nm, ahead, 2 min ago".
+proc alarm::Where {lon lat {age 0}} {
     set boat [::lookout::boat position]
     if {[dict get $boat state] ne "live"} { return "" }
     lassign [hud::Range [dict get $boat lon] [dict get $boat lat] $lon $lat] meters degrees
     set miles [expr {$meters / 1852.0}]
     set far [expr {$miles < 0.1 ? "Under 0.1 nm" : "[format %.1f $miles] nm"}]
+    set old [expr {$age < 60 ? "" : ", [expr {int($age / 60)}] min ago"}]
+    # So near, the errors of both places are larger than the way between them.
+    if {$meters < 30} { return $far$old }
     set bow [Bow]
     if {$bow eq ""} {
         set names {north northeast east southeast south southwest west northwest}
-        return "$far to the [lindex $names [expr {round($degrees / 45) % 8}]]"
+        return "$far to the [lindex $names [expr {round($degrees / 45) % 8}]]$old"
     }
     set sides {ahead "ahead to starboard" "to starboard" "astern to starboard" astern "astern to port" "to port" "ahead to port"}
-    return "$far, [lindex $sides [expr {round(($degrees - $bow) / 45) % 8}]]"
+    return "$far, [lindex $sides [expr {round(($degrees - $bow) / 45) % 8}]]$old"
 }
 
 # The direction of the bow, or "". The course over the ground says it from one knot on,
@@ -209,11 +216,12 @@ proc alarm::Put {side x y width foot} {
 
 # The second sentence stands in the line of the first one when there is room. On a
 # phone it goes below OK too, so the banner is less high. The room is that of its
-# longest words, so OK stays in its place when the vessel goes around the boat.
+# longest words, by their letters, so OK stays in its place when the vessel goes around
+# the boat.
 proc alarm::Row {row room body} {
     if {[winfo exists $row.body]} {
         set now [$row.body cget -text]
-        set long [Placed $body "Under 0.1 nm, astern to starboard"]
+        set long [Placed $body "Under 0.1 nm, astern to starboard, 10 min ago"]
         $row.body configure -text [expr {[string length $long] > [string length $body] ? $long : $body}]
         Fit $row $room
         grid rowconfigure $row 1 -minsize [expr {[dict get [grid info $row.body] -row] == 1 ? [winfo reqheight $row.body] : 0}]
@@ -284,8 +292,8 @@ proc alarm::Stands {mine id result data} {
 proc alarm::Say {id data} {
     variable open
     variable wheres
-    set where [expr {[dict exists $data at] ? [Where {*}[dict get $data at]] : ""}]
-    set first [expr {$where ne "" && ![dict exists $wheres $id]}]
+    variable said
+    set where [expr {[dict exists $data at] ? [Where {*}[dict get $data at] [expr {[dict exists $data age] ? [dict get $data age] : 0}]] : ""}]
     if {$where eq ""} { dict unset wheres $id } else { dict set wheres $id $where }
     set n [lsearch -exact -index 0 $open $id]
     set label .alert.r[expr {$n + 1}].body
@@ -293,7 +301,10 @@ proc alarm::Say {id data} {
     set body [lindex $open $n 3]
     set text [Placed $body $where]
     if {[$label cget -text] ne $text} { $label configure -text $text }
-    if {$first && $text ne $body} { ztk::announce $where -politeness assertive }
+    if {$text eq $body || $id in $said} return
+    lappend said $id
+    # With two alarms the ear needs the name too. It is in one of the two sentences.
+    ztk::announce [expr {[string match "It *" $body] ? "[lindex $open $n 2]. $text" : $text}] -politeness assertive
 }
 
 # What a banner at this place would hide: 4 for each vessel and 1 for the boat, which
@@ -323,7 +334,9 @@ proc alarm::Held {} {
 proc alarm::Make {rows} {
     variable open
     variable wheres
+    variable said
     foreach id [dict keys $wheres] { if {[lsearch -exact -index 0 $open $id] < 0} { dict unset wheres $id } }
+    set said [lmap id $said { if {[lsearch -exact -index 0 $open $id] < 0} continue; set id }]
     destroy .alert
     frame .alert -pady 4
     ztk::class .alert add alert

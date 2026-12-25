@@ -1201,9 +1201,9 @@ pub const Broker = struct {
         return false;
     }
 
-    /// Where the vessel is that an alert is about, or null when it is about none
-    /// or nobody knows.
-    pub fn alertPlace(self: *Broker, id: u64) ?struct { lon: f64, lat: f64 } {
+    /// Where the vessel is that an alert is about and how old that report is, or null
+    /// when it is about none or nobody knows.
+    pub fn alertPlace(self: *Broker, id: u64, now_ms: i64) ?struct { lon: f64, lat: f64, age_ms: i64 } {
         const mmsi = blk: {
             self.mu.lock();
             defer self.mu.unlock();
@@ -1214,7 +1214,7 @@ pub const Broker = struct {
             return null;
         };
         const v = self.ais.get(mmsi) orelse return null;
-        return .{ .lon = v.lon orelse return null, .lat = v.lat orelse return null };
+        return .{ .lon = v.lon orelse return null, .lat = v.lat orelse return null, .age_ms = @max(0, v.ageMs(now_ms)) };
     }
 
     /// Every live alert, most urgent first, in the order of `alerts.Order`.
