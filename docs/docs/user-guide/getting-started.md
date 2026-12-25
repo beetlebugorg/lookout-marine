@@ -27,10 +27,16 @@ There is no build for phones and tablets yet.
 
 Open the `.dmg` and drag Lookout to Applications.
 
-### Installing on Linux and a Raspberry Pi
+### Installing on Linux
 
 Unpack the archive into a folder of your own, and start the program in it. The
-app needs Vulkan, which most desktops have.
+app needs Vulkan, which most desktops have. On Debian and Ubuntu, take the `.deb`
+and type `sudo apt install ./` with the name of the file.
+
+### Installing on a Raspberry Pi
+
+[Raspberry Pi](raspberry-pi.md) has each step, from the empty card to a screen that
+is always on.
 
 ### Installing on Windows
 
