@@ -70,7 +70,7 @@ test motion.grow-1 {a page grows out of the bar: only its top edge moves, and no
         [expr {[lindex [edges .page] 0] < [lindex $tops end]}] [expr {[parts .page] eq $sizes}] $::motion::cards [grid rowconfigure .page 1 -weight]
 } -cleanup { rest; proc motion::Next {w} { after 12 [list motion::Step $w [winfo id $w]] } } -result {1 1 836 1 1 {} 1}
 
-test motion.grow-3 {a sheet has the edges of the bar that it comes out of, so it grows only up} -setup { moving phone; set ::motion::way grow } -body {
+test motion.grow-4 {a sheet has the edges of the bar that it comes out of, so it grows only up} -setup { moving phone; set ::motion::way grow } -body {
     page::open Settings
     drive::Settle
     list [expr {[winfo x .page] == [winfo x .bar]}] [expr {[winfo width .page] == [winfo width .bar]}] \
