@@ -921,33 +921,42 @@ pub const Broker = struct {
         self.alerts_seq += 1;
     }
 
-    /// The alarm of the host itself, for a plugin that does not run any more and
-    /// that brought the position or the ships, or could raise alarms. A mariner who
-    /// hears nothing believes that nothing is near. It goes like each alert:
-    /// after an acknowledgement, or when the plugin is there again.
-    pub fn alarmStopped(self: *Broker, index: u32, name: []const u8, brings: bool, alarms: bool) void {
+    /// The alarm of the host itself, for a plugin that does not run any more. It
+    /// sounds when the plugin could raise alarms, or brought the position or a
+    /// ship: a mariner who hears nothing believes that nothing is near. One that
+    /// only draws, or never had anything to say, makes no sound. The alarm goes
+    /// like each alert: after an acknowledgement, or when the plugin is there again.
+    pub fn alarmStopped(self: *Broker, index: u32, name: []const u8, alarms: bool) void {
         const p = blk: {
             self.mu.lock();
             defer self.mu.unlock();
             for (self.plugins.items) |p| if (p.index == index) break :blk p;
             return;
         };
+        if (!alarms and !p.brought.position and !p.brought.ships) return;
         var json: std.ArrayList(u8) = .empty;
         defer json.deinit(self.alloc);
-        self.writeStopped(&json, name, brings, alarms) catch return;
+        self.writeStopped(&json, name, p.brought, alarms) catch return;
         _ = self.raiseAlert(p, json.items);
         self.tellNews();
     }
 
-    fn writeStopped(self: *Broker, json: *std.ArrayList(u8), name: []const u8, brings: bool, alarms: bool) !void {
+    fn writeStopped(self: *Broker, json: *std.ArrayList(u8), name: []const u8, brought: budgets.Brought, alarms: bool) !void {
         const title = try std.fmt.allocPrint(self.alloc, "{s} has stopped", .{name});
         defer self.alloc.free(title);
+        const missing = if (brought.position and brought.ships)
+            "The position and the ships from it are missing now. "
+        else if (brought.position)
+            "The position from it is missing now. "
+        else if (brought.ships)
+            "The ships from it are missing now. "
+        else
+            "";
         try json.appendSlice(self.alloc, "{\"severity\":\"alarm\",\"key\":\"lookout:stopped\",\"title\":");
         try writeJsonString(json, self.alloc, title);
-        try json.appendSlice(self.alloc, ",\"body\":\"");
-        if (brings) try json.appendSlice(self.alloc, "What it reads from your boat is missing now, such as the position or the ships. ");
-        if (alarms) try json.appendSlice(self.alloc, "Its alarms do not work now. ");
-        try json.appendSlice(self.alloc, "Start Lookout again.\"}");
+        try json.print(self.alloc, ",\"body\":\"{s}{s}Start Lookout again.\"}}", .{
+            missing, if (alarms) "Its alarms do not work now. " else "",
+        });
     }
 
     /// Put the restated words on an alert already up. True when they are not
