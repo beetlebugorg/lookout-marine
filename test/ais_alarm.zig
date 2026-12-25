@@ -598,7 +598,7 @@ test "with no own course no distance is made up, and an alarm that rings stays" 
     try waitFor(rig.log, alarmed);
     try waitForColor(&rig, other_mmsi, .target_danger);
     try waitForColor(&rig, target_mmsi, .target);
-    try must(picksHave(rig.ov, "it sends no course"), "the ship says why it has no distance");
+    try must(picksHave(rig.ov, "unknown, as it sends no course"), "the ship says why it has no distance");
 
     // The compass of the receiver fails for longer than its window of 10 s. The ship
     // stays red, and it rings no second time when the course is back.
@@ -672,7 +672,8 @@ test "a ship at anchor that the speed limit hides rings and shows until it is we
     try still(&rig, unknown_mmsi, null, 0, 5_000);
     try still(&rig, raft_mmsi, 0, 0, 5_000);
     try waitForColor(&rig, unknown_mmsi, .target);
-    try waitForColor(&rig, raft_mmsi, .target);
+    try waitForColor(&rig, raft_mmsi, .target_danger);
+    try must(picksHave(rig.ov, "Rescue transmitter"), "the beacon says what it is");
     try std.testing.expectEqual(null, colorOf(rig.ov, target_mmsi));
     try std.testing.expectEqual(null, colorOf(rig.ov, other_mmsi));
     try must(!alarmed(rig.log), "no alarm at 2000 s");
