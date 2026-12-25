@@ -45,10 +45,23 @@ The states are those of
 [a gateway](instrument-connections.md#reading-the-state-of-a-connection).
 
 **No answer.** The address is wrong, the server is not running, or the port and the
-switch do not belong together.
+switch do not belong together. On port 8375 there is one more cause: the security of
+the server is on. The next state says what to do.
+
+**Connected, and nothing comes.** There are two causes. Open the web page of the
+server on port 3000, and look at its data browser.
+
+- **It lists no values.** The server has no instruments.
+- **It lists values.** The security of the server is on, and it sends nothing to a
+  guest. In its security settings, switch on **Allow Readonly Access**. Without it,
+  port 8375 gives no answer, and port 3000 answers and sends nothing. With it, each
+  device in the network of the boat can read the data without a password, the
+  position of the boat too.
 
 **Connected, with the words "own ship not named".** The server does not say which
-boat is yours. Set the identity of your boat in the server.
+boat is yours. Set the name or the MMSI of your boat in the server.
 
-**Connected, and no data at all.** The server has no instruments. Its web page on
-port 3000 lists what it receives.
+## Seeing your own boat as a second ship
+
+An AIS transponder on board can send your own position too. Set the MMSI of your boat
+in the server, and it knows that this ship is you.
