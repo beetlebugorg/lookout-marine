@@ -605,7 +605,7 @@ const Core = struct {
         const json = if (std.mem.eql(u8, p, "bad")) "{\"error\":\"The file has no manifest.\"}" else if (std.mem.eql(u8, p, "new"))
             "{\"id\":\"wind\",\"name\":\"Wind [exit]\",\"version\":\"1.0\",\"sentences\":[\"Draw on the chart.\"]}"
         else
-            "{\"id\":\"signalk\",\"name\":\"Signal K\",\"version\":\"0.9\",\"sentences\":[],\"installed\":{\"version\":\"1.0\",\"origin\":\"installed\",\"adds\":[\"Read AIS traffic.\"],\"drops\":[],\"downgrade\":true}}";
+            "{\"id\":\"signalk\",\"name\":\"Signal K\",\"version\":\"0.9\",\"sentences\":[],\"installed\":{\"version\":\"1.0\",\"origin\":\"installed\",\"adds\":[\"Read AIS traffic.\"],\"off\":[\"Draw on the chart.\"],\"drops\":[],\"downgrade\":true}}";
         n.* = json.len;
         return json.ptr;
     }
@@ -1814,7 +1814,7 @@ test "a plugin says what it may do before it is installed" {
     r.ch.store = @ptrCast(&r.core);
     const steps = [_][2][]const u8{
         .{ "inspect new", "ok {id wind name {Wind [exit]} version 1.0 rights {{Draw on the chart.}}}" },
-        .{ "inspect again", "ok {id signalk name {Signal K} version 0.9 rights {} installed {version 1.0 origin installed adds {{Read AIS traffic.}} drops {} older 1}}" },
+        .{ "inspect again", "ok {id signalk name {Signal K} version 0.9 rights {} installed {version 1.0 origin installed adds {{Read AIS traffic.}} off {{Draw on the chart.}} drops {} older 1}}" },
         .{ "inspect bad", "error {The file has no manifest.}" },
         .{ "install bad", "error {The file has no manifest.}" },
         .{ "install old", "error {No room on the disk.}" },

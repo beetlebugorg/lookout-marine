@@ -71,7 +71,7 @@ instruments are connected.
 | `navigation.headingTrue` | HDT, HDG, VHW |
 | `environment.depth.belowTransducer` | DPT, DBT |
 | `environment.wind.speedApparent`, `environment.wind.angleApparent` | MWV (apparent) |
-| `environment.wind.directionTrue` | MWD |
+| `environment.wind.directionTrue`, `environment.wind.speedTrue` | MWD |
 | `navigation.attitude.roll`, `navigation.attitude.pitch` | XDR, the `HEEL` and `TRIM` transducers |
 | `steering.rudderAngle` | XDR, the `RUDDER` transducer |
 | `environment.water.temperature` | MTW |

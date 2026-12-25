@@ -269,8 +269,9 @@ int lookout_plugins_load_installed(lookout *h);
  *
  * When the id is already loaded, an "installed" object rides beside it so the
  * sheet can call out the delta: {"version":..,"origin":..,"adds":[..],
- * "drops":[..],"downgrade":true|false} — adds/drops are consent sentences the
- * new package gains/loses against the running copy. A refused package answers
+ * "off":[..],"drops":[..],"downgrade":true|false} — adds/drops are consent
+ * sentences the new package gains/loses against the running copy, and off is
+ * what the mariner switched off, which stays off. A refused package answers
  * {"error":"<one sentence, ready to show>"}. Borrowed until the next plugin
  * query; NULL only when no plugin layer can come up. */
 const char *lookout_plugin_inspect(lookout *h, const char *path, size_t *out_len);
@@ -279,7 +280,7 @@ const char *lookout_plugin_inspect(lookout *h, const char *path, size_t *out_len
  * exactly manifest.json and the manifest's <id>.wasm; anything else refuses
  * by name), place under the per-user plugin directory, and load hot — the
  * plugin draws without a restart. Reinstalling an id replaces the running
- * copy and resets its grants to the consented set; while LOOKOUT_PLUGINS
+ * copy, and a grant the mariner switched off stays off; while LOOKOUT_PLUGINS
  * carries the same id, the files land but the developer copy keeps running. A
  * package claiming the id of a BUNDLED plugin is refused outright, because
  * those ids belong to the application, and the sentence names the plugin it
