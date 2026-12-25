@@ -345,9 +345,10 @@ pub fn draw(c: *lk.Chart) void {
     else if (heard > kept)
         // On the chart, and not only in the settings: a ship that the mariner
         // sees from the boat and not here is the same silence.
-        c.notice("Only {d} of {d} ships shown{s}", .{
+        c.notice("Only {d} of {d} ships shown{s}{s}", .{
             kept,
             heard,
+            rest,
             if (own == null) ", no own position: no CPA" else if (!set.cpa_alarm) ", alarms off" else "",
         })
     else if (own == null)
