@@ -200,6 +200,7 @@ fn applyAisUpsert(p: *Plugin, json: []const u8) i32 {
             .virtual_aton = jsonBool(o.get("virtual")),
             .off_position = jsonBool(o.get("off_position")),
             .ts_ms = @min(jsonInt(o.get("ts")) orelse now, now),
+            .now_ms = now,
         };
         p.broker.ais.upsert(upd, source) catch |e| {
             p.broker.say(level_warn, p.id, "ais_upsert {d}: {s}", .{ mmsi, @errorName(e) });
