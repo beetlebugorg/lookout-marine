@@ -178,6 +178,7 @@ void lookout_water_logical(lookout *h, float x_pt, float y_pt, float most, float
 typedef struct {
     double lon, lat, zoom, up_deg;
     int feet, hidden;
+    tile57_mariner mariner;
 } lookout_spot;
 void lookout_spot_at(lookout *h, double lon, double lat, lookout_spot *out);
 void lookout_spot_at_logical(lookout *h, float x_pt, float y_pt, lookout_spot *out);

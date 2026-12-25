@@ -3923,10 +3923,16 @@ pub const Lookout = struct {
         feet: c_int = 0,
         /// The ENC is not on the screen, so nothing is here.
         hidden: c_int = 0,
+        /// The settings of the chart on the screen, with the day of now when
+        /// the mariner chose none. A question hides what they hide.
+        mariner: cc.tile57_mariner = std.mem.zeroes(cc.tile57_mariner),
     };
 
     pub fn spotAt(self: *Lookout, lon: f64, lat: f64) Spot {
+        var m = self.mariner;
+        m.date_view = self.viewingDate();
         return .{
+            .mariner = m,
             .lon = lon,
             .lat = lat,
             .zoom = cthost.fromCt(self.cam.zoom),
@@ -3954,13 +3960,13 @@ pub const Lookout = struct {
         self.engine_mu.lockShared();
         defer self.engine_mu.unlockShared();
         var err: cc.tile57_error = undefined;
-        // The query hides what the chart does not show at this zoom, and it
-        // counts in tiles of 256 px.
+        // The query hides what the chart does not show at this zoom and with
+        // these settings. It counts in tiles of 256 px.
         if (self.compose) |c| {
-            _ = cc.tile57_compose_query(c, spot.lon, spot.lat, spot.zoom, cb, &err);
+            _ = cc.tile57_compose_query(c, spot.lon, spot.lat, spot.zoom, &spot.mariner, cb, &err);
         } else {
             if (self.charts.items.len == 0) return;
-            _ = cc.tile57_chart_query(self.charts.items[0], spot.lon, spot.lat, spot.zoom, cb, &err);
+            _ = cc.tile57_chart_query(self.charts.items[0], spot.lon, spot.lat, spot.zoom, &spot.mariner, cb, &err);
         }
     }
 
@@ -5378,6 +5384,74 @@ test "a chart added to one that the compositor refuses shows, and the first alon
     try std.testing.expectEqual(@as(usize, 1), added);
     try std.testing.expect(alone > empty);
     try std.testing.expect(next > empty);
+}
+
+test "a tap names what the settings show, and nothing that they hide" {
+    const alloc = std.testing.allocator;
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const home = try std.fmt.allocPrint(alloc, ".zig-cache/tmp/{s}", .{tmp.sub_path});
+    defer alloc.free(home);
+    marks.test_support_dir = home;
+    defer marks.test_support_dir = null;
+    cachedir.setRoot(home);
+
+    try tmp.dir.writeFile(io, .{ .sub_path = "chart.000", .data = @embedFile("cell_US5OR2XF") });
+    const from = try std.fmt.allocPrintSentinel(alloc, "{s}/chart.000", .{home}, 0);
+    defer alloc.free(from);
+    const path = try std.fmt.allocPrintSentinel(alloc, "{s}/chart.pmtiles", .{home}, 0);
+    defer alloc.free(path);
+    var err: cc.tile57_error = undefined;
+    const in = [_][*c]const u8{from.ptr};
+    const out = [_][*c]const u8{path.ptr};
+    try std.testing.expect(cc.tile57_bake_files(&in, &out, 1, 1, null, null, null, null, &err) == cc.TILE57_OK);
+    var chart: ?*cc.tile57_chart = null;
+    try std.testing.expect(cc.tile57_chart_open(path.ptr, &chart, &err) == cc.TILE57_OK);
+    var info: cc.tile57_info = undefined;
+    cc.tile57_chart_get_info(chart, &info);
+    cc.tile57_chart_close(chart);
+
+    const l = Lookout.openCharts(std.heap.c_allocator, &.{path}, .{ .width = 64, .height = 64 }) catch |e| switch (e) {
+        error.SurfaceFailed => return error.SkipZigTest,
+        else => return e,
+    };
+    defer l.close();
+    const Tap = struct {
+        fn feature(ctx: ?*anyopaque, _: [*c]const u8, _: usize, _: [*c]const u8, _: usize, _: [*c]const u8, _: usize) callconv(.c) void {
+            const n: *usize = @ptrCast(@alignCast(ctx.?));
+            n.* += 1;
+        }
+        /// How many objects the taps of a grid over the whole chart name.
+        fn all(k: *Lookout, box: cc.tile57_info) usize {
+            var n: usize = 0;
+            const cb = cc.tile57_query_cb{ .ctx = &n, .feature = feature };
+            k.apiLock();
+            k.pollCompose(true);
+            k.setView(.{ .lon = box.west, .lat = box.south, .zoom = @floatFromInt(box.max_zoom) });
+            k.apiUnlock();
+            for (0..24) |i| for (0..24) |j| {
+                const x = (@as(f64, @floatFromInt(i)) + 0.5) / 24;
+                const y = (@as(f64, @floatFromInt(j)) + 0.5) / 24;
+                k.pick(k.spotAt(box.west + x * (box.east - box.west), box.south + y * (box.north - box.south)), &cb);
+            };
+            return n;
+        }
+    };
+    var m = l.mariner;
+    m.display_base = true;
+    m.display_standard = true;
+    m.display_other = true;
+    l.setMariner(m);
+    const every = Tap.all(l, info);
+    m.display_other = false;
+    l.setMariner(m);
+    const fewer = Tap.all(l, info);
+    std.debug.print("taps: {d} objects, and {d} when \"Other\" is off\n", .{ every, fewer });
+    try std.testing.expect(fewer > 0);
+    try std.testing.expect(every > fewer);
+    // A tap asks for the day of now, as the chart does.
+    if (l.today() != null) try std.testing.expect(l.spotAt(0, 0).mariner.date_view[0] != 0);
 }
 
 test "a thread with the plugin broker's 512 KB stack starts" {

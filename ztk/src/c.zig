@@ -32,6 +32,7 @@ pub const Spot = extern struct {
     up_deg: f64 = 0,
     feet: c_int = 0,
     hidden: c_int = 0,
+    mariner: Mariner = .{},
 };
 
 /// `lookout_picks`
