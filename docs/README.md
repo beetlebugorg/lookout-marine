@@ -21,10 +21,13 @@ pdf {
     publisher beetlebug
     size      7.5x9.7
     skip      {docs/docs/intro.md}
+    cover     docs/fm/book/cover.png
 }
 ```
 
 `skip` keeps the start page out of the book: it is a landing page of raw HTML, and a book cannot set it.
+
+`cover` is the first page of the book. Jeremy chose it: a lighthouse whose beam holds the title, and a boat that comes in. `fm/book/cover.svg` is the drawing, and `cover.png` is the same at 300 pixels for each inch (2250 by 2910), which the book takes. After a change of the drawing, make the PNG again in a browser that has Inter and IBM Plex Serif, at 750 by 970 points and three pixels for each point.
 
 The key is not in `site.fm` yet. The book cannot read WebP, and each picture of these pages is a WebP, so the book would have no pictures and `-strict` would fail. A Flight Manual that takes `NAME.jpg` beside `NAME.webp` for the book, and that knows `skip`, is on its way. Then each picture gets a JPEG beside it, and the key goes in.
 

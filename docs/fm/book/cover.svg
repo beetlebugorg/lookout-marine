@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="540" height="698.4" viewBox="0 0 540 698.4">
+<rect x="0" y="0" width="540" height="698.4" fill="#14294f"/>
+<path d="M432 470L380 -10L-10 -10L-10 322Z" fill="#f6e7bd"/>
+<rect x="0" y="588" width="540" height="110.4" fill="#0b1830"/>
+<path d="M318 592C334 584 346 582 356 574C368 565 384 566 396 561C420 556 452 556 470 562C486 565 494 574 508 578C524 582 534 588 552 590L552 612L318 612C306 606 304 598 318 592Z" fill="#0b1830"/>
+<path d="M417 488L447 488L449.8 512L414.2 512Z" fill="#f1eee6"/>
+<path d="M411.2 538L452.8 538L456 566L408 566Z" fill="#f1eee6"/>
+<path d="M414.2 512L449.8 512L452.8 538L411.2 538Z" fill="#070f1f"/>
+<rect x="410" y="484" width="44" height="5" fill="#070f1f"/>
+<rect x="420" y="458" width="24" height="26" fill="#f5a623"/>
+<path d="M416 458L432 443L448 458Z" fill="#070f1f"/>
+<rect x="420" y="458" width="2.4" height="26" fill="#070f1f"/>
+<rect x="441.6" y="458" width="2.4" height="26" fill="#070f1f"/>
+<text x="41" y="118" font-family="Inter" font-weight="700" font-size="82" fill="#1f3a6e">Lookout</text>
+<text x="41" y="194" font-family="Inter" font-weight="700" font-size="82" fill="#1f3a6e">Marine</text>
+<text x="44" y="240" font-family="IBM Plex Serif" font-weight="400" font-size="29" fill="#1d1b17">The guide</text>
+<text x="44" y="664" font-family="Inter" font-weight="400" font-size="13" fill="#b9c6da">beetlebug</text>
+<path d="M96 584L136 584L130 594L102 594Z" fill="#f1eee6"/>
+<path d="M116 580L116 536L136 580Z" fill="#f1eee6"/>
+<path d="M112 580L112 546L99 580Z" fill="#f1eee6"/>
+</svg>
+
