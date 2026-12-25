@@ -4,5 +4,6 @@
   "version": "1.0.0",
   "api": "1.0.0",
   "rights": ["read-boat", "panel"],
-  "panel": {"height": 330}
+  "panel": {"height": 330},
+  "work": true
 }

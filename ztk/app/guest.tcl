@@ -8,25 +8,52 @@
 #   guest::bar ID                  what the plugin gave the bar: {NAME WORDS HEALTH}
 #
 # The app writes the name of the plugin at the top of the page, and the plugin has only
-# the frame below. It runs in an interpreter of its own, while its page is open. The
-# sandbox of ztk leaves it the widgets and the functions of `guests/lookout.wit`. Each of
-# these is a proc guest::do::NAME here, and `rights` says which right it needs.
+# the frame below. A plugin has two parts, of one module, and each has a memory of its own:
+#
+#   panel    runs in an interpreter of its own, while its page is open. The sandbox of ztk
+#            leaves it the widgets and the functions of `guests/lookout.wit`
+#   work     runs in a thread of its own, from the yes of the person on. It has no widget,
+#            and it cannot hold up the window
+#
+# Each function is a proc guest::do::NAME here, and `rights` says which right it needs.
+# The procs in `near` run in the thread too, so a value costs the window nothing.
 
 namespace eval guest {
     variable home [file dirname [file normalize [info script]]]
     # ID -> {name wit ...}: the plugins, and what the person allows each one
     variable all {}
     variable allowed {}
-    # The open ones: ID -> its interpreter, and ID -> {HANDLE {KIND CALLBACK PATHS} ...}
+    # ID -> the interpreter of its panel, and ID -> the thread of its work
     variable running {}
+    variable works {}
+    # ID -> HANDLE -> what calls the plugin back: `part` and `callback`, and
+    #   kind   boat, look, told, or timer      paths  the values of the boat
+    #   seen   these values at the last call   at     the time of the last call
+    #   due    the `after` of the next call    busy   1 while the thread has one
+    #   again  1 when something changed meanwhile
     variable watches {}
+    # The part that calls a function now, and for the event of the panel: the values that
+    # stay the same in it, and its bytes
+    variable part panel
+    variable held {}
+    variable data {}
+    # ID,PART -> the messages of `tell` that this part has not read yet
+    variable owed
+    array set owed {}
+    # ID -> the messages of the panel to a thread that still starts
+    variable early {}
+    # ID -> SOURCE -> {STATE TEXT}
+    variable statuses {}
     variable next 0
     # What each plugin gave the bar, and why one stopped
     variable bars {}
     variable stopped {}
+    # The same with the value in the unit of the boat: another unit makes other words
+    variable given {}
     # A function that is not here needs no right.
     variable rights {
         value read-boat age read-boat health-of read-boat watch read-boat position read-boat
+        reading read-boat
         bar panel
     }
     # ID -> the values that it reads, as the keys of a dict
@@ -76,8 +103,18 @@ proc guest::Rows {} {
     variable all
     if {$all eq ""} return
     page::head "With a panel"
-    dict for {id plugin} $all { page::to [dict get $plugin name] "" "" [list guest::Go $id] }
+    dict for {id plugin} $all { page::to [dict get $plugin name] [Says $id] "" [list guest::Go $id] }
     page::head "On the chart, and with the instruments"
+}
+# What the plugin says about itself: first of a source that does not run.
+proc guest::Says {id} {
+    variable statuses
+    variable stopped
+    if {[dict exists $stopped $id]} { return "It had a fault" }
+    if {![dict exists $statuses $id]} return
+    set all [dict values [dict get $statuses $id]]
+    foreach s $all { if {[lindex $s 0] ne "running"} { return [lindex $s 1] } }
+    return [lindex $all 0 1]
 }
 proc guest::Go {id} { page::go [Where $id] $id }
 
@@ -108,6 +145,7 @@ proc guest::Answer {id} {
     variable all
     foreach right [dict get $all $id rights] { allow $id $right }
     Keep
+    Work $id
     page::back
     Go $id
 }
@@ -118,7 +156,14 @@ proc guest::Rights {id} {
     page::head "What it may do"
     foreach right [dict get $all $id rights] { page::on [Words $right] "" [dict get $allowed $id $right] [list guest::Switch $id $right] }
 }
-proc guest::Switch {id right on} { allow $id $right $on; Keep; page::refresh }
+proc guest::Switch {id right on} {
+    allow $id $right $on
+    Keep
+    # The part in the thread starts again, so it holds nothing that it may not have.
+    Rest $id
+    Work $id
+    page::refresh
+}
 
 proc guest::Keep {} { variable allowed; ::lookout::setup guests $allowed }
 
@@ -143,7 +188,7 @@ proc guest::Page {id} {
     after idle [list guest::Start $id $w.in]
 }
 
-proc guest::Again {id} { variable stopped; dict unset stopped $id; page::refresh Panel }
+proc guest::Again {id} { variable stopped; dict unset stopped $id; Work $id; page::refresh Panel }
 
 # ---- The plugin
 
@@ -157,7 +202,6 @@ proc guest::Start {id w} {
     set p guest[incr next]
     interp create $p
     dict set running $id $p
-    dict set watches $id {}
     if {[catch {
         interp bgerror $p [list guest::Fault $id]
         interp alias $p guest::Fault {} guest::Fault
@@ -166,30 +210,122 @@ proc guest::Start {id w} {
         # The page goes on under the plugin.
         $p eval [list ztk::style add "$::guest::theme\n:root, :root.night { background: var(--card); }"]
         Look $id
-        interp alias $p lookout {} guest::Call $id
+        interp alias $p lookout {} guest::Call $id panel
         $p eval [list ztk::wasm::run -sandbox 1 -compute $compute -interface [list [Wit] lookout] -data [dict get $all $id module]]
     } why]} { Fault $id $why {} }
 }
 
 proc guest::Stop {id} {
     variable running
-    variable watches
     if {![dict exists $running $id]} return
     set p [dict get $running $id]
     dict unset running $id
-    dict unset watches $id
+    Forget $id panel
     # The plugin can be in the middle of a call when its page goes.
     after idle [list interp delete $p]
 }
 
+# Ends all that calls this part of a plugin back.
+proc guest::Forget {id part} {
+    variable watches
+    variable owed
+    unset -nocomplain owed($id,$part)
+    if {![dict exists $watches $id]} return
+    dict for {handle w} [dict get $watches $id] { if {[dict get $w part] eq $part} { do::end $id $handle } }
+}
+
 # An error that the plugin did not catch, such as an endless loop. The app goes on.
-proc guest::Fault {id why options} {
-    variable running
+proc guest::Fault {id why {options ""}} {
     variable stopped
-    if {![dict exists $running $id]} return
+    if {[dict exists $stopped $id]} return
     puts stderr "plugin $id: $why"
     dict set stopped $id $why
+    Rest $id
     after idle page::refresh Panel
+}
+
+# ---- The part that works with no panel
+
+# Starts it, when the plugin has one and the person answered.
+proc guest::Work {id} {
+    variable early
+    variable all
+    variable works
+    variable stopped
+    variable worker
+    variable near
+    variable compute
+    set plugin [dict get $all $id]
+    if {![dict exists $plugin work] || ![dict get $plugin work] || [dict exists $works $id] || [dict exists $stopped $id] || [Where $id] ne "Panel"} return
+    set script "[ztk::wasm::worker]\n[list set id $id]\n[list set window [thread::id]]\n$worker"
+    foreach name $near { append script [list proc guest::do::$name [info args do::$name] [info body do::$name]] \n }
+    if {[catch { thread::create -memory 64000000 "$script\nthread::wait" } thread]} { Fault $id $thread; return }
+    dict set works $id $thread
+    dict set early $id {}
+    thread::errorproc guest::Broke
+    thread::send -async $thread [list Begin [list -start work_init -compute $compute -interface [list [Wit] lookout] -data [dict get $plugin module]]]
+}
+
+# What the thread runs beside the host of ztk. A value of the boat that came with the
+# event is here already. Each other function goes to the window.
+set guest::worker {
+    namespace eval guest { variable held {}; variable data {}; namespace eval do {} }
+    proc Window {what args} { thread::send $::window [list guest::Call $::id work $what {*}$args] }
+    proc lookout {what args} {
+        if {[info procs ::guest::do::$what] ne ""} { return [guest::do::$what $::id {*}$args] }
+        return [Window $what {*}$args]
+    }
+    proc guest::Value {id path} {
+        variable held
+        if {![dict exists $held $path]} { dict set held $path [::Window reading $path] }
+        return [dict get $held $path]
+    }
+    proc Tell {args} { thread::send -async $::window $args }
+    proc Begin {options} { if {[catch { ztk::wasm::run {*}$options } why]} { Tell guest::Fault $::id $why; return }; Tell guest::Begun $::id }
+    proc Event {handle callback held data} {
+        set ::guest::held $held
+        set ::guest::data $data
+        if {[catch { ztk::wasm::event $callback } why]} { Tell guest::Fault $::id $why; return }
+        set ::guest::held {}
+        Tell guest::Done $::id $handle
+    }
+}
+# The thread is ready, so it gets what the panel said before that.
+proc guest::Begun {id} {
+    variable early
+    variable part panel
+    if {![dict exists $early $id]} return
+    set messages [dict get $early $id]
+    dict unset early $id
+    foreach m $messages { do::tell $id $m }
+}
+
+set guest::near {value age health-of event-data now clock}
+
+# Ends it. A thread in a loop stops at its next step.
+proc guest::Rest {id} {
+    variable works
+    variable statuses
+    variable bars
+    if {![dict exists $works $id]} return
+    set thread [dict get $works $id]
+    dict unset works $id
+    dict unset ::guest::early $id
+    dict unset statuses $id
+    dict unset bars $id
+    dict unset ::guest::given $id
+    hud::other $id
+    Forget $id work
+    catch { thread::cancel -unwind $thread }
+    catch { thread::release $thread }
+}
+
+# A thread that ended with an error, such as no more memory.
+proc guest::Broke {thread why} {
+    variable works
+    dict for {id t} $works { if {$t eq $thread} { Fault $id [lindex [split $why \n] 0]; return } }
+    # What Rest ended says so.
+    if {$why ne "eval unwound"} { puts stderr "a thread: $why" }
 }
 
 # The text of the interface. It is one file, for this app and for who writes a plugin.
@@ -204,7 +340,7 @@ proc guest::Read {path} { set f [::open $path]; fconfigure $f -encoding utf-8; s
 
 # One call of a function of lookout.wit. An error goes back to the plugin, which gets it
 # from `last-error`.
-proc guest::Call {id name args} {
+proc guest::Call {id part name args} {
     variable rights
     variable allowed
     if {[dict exists $rights $name]} {
@@ -212,6 +348,7 @@ proc guest::Call {id name args} {
         if {![dict exists $allowed $id $right] || ![dict get $allowed $id $right]} { return -code error "it has no right to $right" }
     }
     if {[info procs ::guest::do::$name] eq ""} { return -code error "this version of the app has no $name" }
+    set ::guest::part $part
     return [do::$name $id {*}$args]
 }
 
@@ -228,9 +365,17 @@ proc guest::do::age {id path} {
     return NaN
 }
 proc guest::do::health-of {id path} { dict get {live good lost old none none} [dict get [guest::Value $id $path] state] }
+# One reading of the boat. In an event of the panel the value stays the same.
+proc guest::Value {id path} {
+    variable held
+    if {[dict exists $held $path]} { return [dict get $held $path] }
+    return [Reading $id $path]
+}
+proc guest::do::reading {id path} { guest::Reading $id $path }
+
 # The app has 128 places for the values that somebody reads, and it gives none back.
 # So one plugin gets 32 of them.
-proc guest::Value {id path} {
+proc guest::Reading {id path} {
     variable read
     if {![dict exists $read $id $path]} {
         if {[dict exists $read $id] && [dict size [dict get $read $id]] >= 32} { return -code error "a plugin reads 32 values at most" }
@@ -245,33 +390,157 @@ proc guest::do::position {id} {
     return [list [dict get $p lat] [dict get $p lon]]
 }
 
+# ---- What calls a plugin back
+
 proc guest::do::watch {id paths callback} { guest::Watch $id boat $callback $paths }
 proc guest::do::look-watch {id callback} { guest::Watch $id look $callback }
-proc guest::do::end {id handle} { variable ::guest::watches; dict unset watches $id $handle }
+proc guest::do::told {id callback} { guest::Watch $id told $callback }
+proc guest::do::timer {id seconds again callback} {
+    if {!($seconds >= .02 && $seconds < 1e6)} { return -code error "a timer waits 0.02 seconds or more" }
+    set handle [guest::Watch $id timer $callback]
+    guest::Wait $id $handle [expr {round($seconds * 1000)}] $again
+    return $handle
+}
+proc guest::do::end {id handle} {
+    variable ::guest::watches
+    if {![dict exists $watches $id $handle]} return
+    after cancel [dict get $watches $id $handle due]
+    dict unset watches $id $handle
+}
 
 proc guest::Watch {id kind callback {paths ""}} {
     variable watches
     variable next
-    dict set watches $id [incr next] [list $kind $callback $paths]
+    variable part
+    if {[dict exists $watches $id] && [dict size [dict get $watches $id]] >= 200} { return -code error "a plugin has 200 watches and timers at most" }
     # The first question for a path starts it in the core.
-    foreach path $paths { Value $id $path }
+    set readings [Readings $id $paths]
+    dict set watches $id [incr next] [dict create part $part kind $kind callback $callback paths $paths seen [Seen $readings] at 0 due "" busy 0 again 0]
     return $next
 }
 
-# Tells each open plugin of a thing that happened.
+proc guest::Readings {id paths} {
+    set all {}
+    foreach path $paths { dict set all $path [Reading $id $path] }
+    return $all
+}
+# Without the age, which grows with nothing new.
+proc guest::Seen {readings} { lmap r [dict values $readings] { dict remove $r age } }
+
+# Something of this kind happened.
 proc guest::Tell {kind} {
-    variable running
     variable watches
-    dict for {id p} $running {
-        dict for {handle watch} [dict get $watches $id] {
-            if {[lindex $watch 0] eq $kind} { $p eval [list ztk::wasm::event [lindex $watch 1]] }
-        }
+    dict for {id all} $watches { dict for {handle w} $all { if {[dict get $w kind] eq $kind} { Changed $id $handle } } }
+}
+
+# Calls back 10 times each second at most, always with the newest values, and never while
+# the thread still works on the last call.
+proc guest::Changed {id handle} {
+    variable watches
+    # A callback before this one can have ended it.
+    if {![dict exists $watches $id $handle]} return
+    set w [dict get $watches $id $handle]
+    if {[dict get $w busy]} { dict set watches $id $handle again 1; return }
+    if {[dict get $w due] ne ""} return
+    if {[dict get $w kind] eq "boat" && [Seen [Readings $id [dict get $w paths]]] eq [dict get $w seen]} return
+    set wait [expr {[dict get $w at] + 100 - [clock milliseconds]}]
+    if {$wait > 0} { dict set watches $id $handle due [after $wait [list guest::Deliver $id $handle]] } else { Deliver $id $handle }
+}
+
+proc guest::Wait {id handle ms again} {
+    variable watches
+    dict set watches $id $handle due [after $ms [list guest::Rings $id $handle $ms $again]]
+}
+proc guest::Rings {id handle ms again} {
+    variable watches
+    if {$again} { Wait $id $handle $ms 1 }
+    # A thread that did not finish the last one misses this one.
+    if {![dict get $watches $id $handle busy]} { Deliver $id $handle }
+    if {!$again && [dict exists $watches $id $handle] && ![dict get $watches $id $handle busy]} { do::end $id $handle }
+}
+
+proc guest::Deliver {id handle {bytes ""}} {
+    variable watches
+    variable running
+    variable works
+    variable held
+    variable data
+    set w [dict get $watches $id $handle]
+    # A last call of a thread that ended came after its end.
+    if {[dict get $w part] eq "work" && ![dict exists $works $id]} { do::end $id $handle; return }
+    set readings [Readings $id [dict get $w paths]]
+    dict set watches $id $handle seen [Seen $readings]
+    dict set watches $id $handle at [clock milliseconds]
+    if {[dict get $w kind] ne "timer"} { dict set watches $id $handle due "" }
+    if {[dict get $w part] eq "work"} {
+        dict set watches $id $handle busy 1
+        thread::send -async [dict get $works $id] [list Event $handle [dict get $w callback] $readings $bytes]
+        return
+    }
+    set held $readings
+    set data $bytes
+    set bad [catch { [dict get $running $id] eval [list ztk::wasm::event [dict get $w callback]] } why]
+    set held {}
+    if {$bad} { Fault $id $why }
+}
+
+# The thread did one event.
+proc guest::Done {id handle} {
+    variable watches
+    variable owed
+    if {![dict exists $watches $id $handle]} return
+    set w [dict get $watches $id $handle]
+    dict set watches $id $handle busy 0
+    switch [dict get $w kind] {
+        told { incr owed($id,work) -1 }
+        timer { if {[dict get $w due] ni [after info]} { do::end $id $handle } }
+        default { if {[dict get $w again]} { dict set watches $id $handle again 0; Changed $id $handle } }
     }
 }
 
+# From one part of a plugin to the other. With no panel open, nobody hears it.
+proc guest::do::tell {id bytes} {
+    set to [expr {$::guest::part eq "work" ? "panel" : "work"}]
+    if {$to eq "work" && [dict exists $::guest::early $id]} {
+        if {[llength [dict get $::guest::early $id]] >= 100} { return -code error "the other part does not keep up" }
+        dict lappend ::guest::early $id $bytes
+        return
+    }
+    if {![dict exists $::guest::watches $id]} return
+    dict for {handle w} [dict get $::guest::watches $id] {
+        if {[dict get $w kind] ne "told" || [dict get $w part] ne $to} continue
+        if {[incr ::guest::owed($id,$to)] > 100} { incr ::guest::owed($id,$to) -1; return -code error "the other part does not keep up" }
+        # Never inside of the call that this one is a part of
+        if {$to eq "work"} { guest::Deliver $id $handle $bytes } else { after 0 [list guest::Hears $id $handle $bytes] }
+    }
+}
+proc guest::Hears {id handle bytes} {
+    variable watches
+    variable owed
+    if {![dict exists $watches $id $handle]} return
+    incr owed($id,panel) -1
+    Deliver $id $handle $bytes
+}
+proc guest::do::event-data {id} { return $::guest::data }
+
+proc guest::do::now {id} { expr {[::clock microseconds] / 1e6} }
+proc guest::do::clock {id} { expr {[::clock clicks -microseconds] / 1e6} }
+
+proc guest::do::status {id source state text} {
+    dict set ::guest::statuses $id $source [list $state [string range $text 0 200]]
+    if {[page::at] eq "Plugins"} { after cancel page::refresh Plugins; after idle page::refresh Plugins }
+}
+proc guest::do::log {id text} { puts stderr "plugin $id: [string range $text 0 1000]" }
+
 proc guest::do::bar {id name value unit health} {
     variable ::guest::bars
-    dict set bars $id [list $name [expr {$health eq "none" ? "" : [in-words $id $value $unit]}] $health]
+    variable ::guest::given
+    dict set given $id [list $name $value $unit $health]
+    set new [list $name [expr {$health eq "none" ? "" : [in-words $id $value $unit]}] $health]
+    # Most calls bring the same words again.
+    if {[dict exists $bars $id] && [dict get $bars $id] eq $new} return
+    dict set bars $id $new
+    hud::other $id {*}$new
 }
 
 proc guest::do::in-words {id value unit} {
@@ -325,6 +594,7 @@ proc guest::Begin {} {
             set module [read $f]
             close $f
             offer $plugin $module
+            Work [dict get $plugin id]
         } why]} { puts stderr "plugin [file tail $file]: $why" }
     }
     Listen
@@ -332,5 +602,6 @@ proc guest::Begin {} {
 
 proc guest::Listen {} {
     app::on . <<LookoutBoat>> {guest::Tell boat}
-    app::on . <<LookoutMariner>> guest::Looks
+    app::on . <<LookoutMariner>> { guest::Looks; guest::Bars }
 }
+proc guest::Bars {} { variable given; dict for {id all} $given { do::bar $id {*}$all } }

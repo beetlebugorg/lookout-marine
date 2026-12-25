@@ -668,8 +668,9 @@ proc screen::Bar {free width} {
     set tight [expr {$free < 900}]
     set beside [expr {!$compact && $free >= 1060}]
     set small [expr {$compact ? [hud::small] : ""}]
+    set others [hud::others [expr {$beside ? $free : 0}]]
     # A drag of the chart with an open report lays out the screen at each step.
-    set is [list $compact $tight $beside $more $small [expr {"slim" in [ztk::class .]}] [expr {$compact ? $width : ""}] [expr {[winfo height .] < 480}]]
+    set is [list $compact $tight $beside $more $small [expr {"slim" in [ztk::class .]}] [expr {$compact ? $width : ""}] [expr {[winfo height .] < 480}] $others]
     if {$is eq $form} return
     set form $is
     set n .bar.numbers
@@ -680,7 +681,7 @@ proc screen::Bar {free width} {
     foreach w [list $b .bar.line .bar.turn] { place forget $w }
     place forget $n.fix
     grid rowconfigure $n 0 -minsize 0
-    grid columnconfigure $n {0 1 2 3 4} -weight 0 -uniform "" -minsize 0
+    grid columnconfigure $n {0 1 2 3 4 5 6} -weight 0 -uniform "" -minsize 0
     grid configure $n.fix -pady 0
     ztk::class .bar [expr {$compact ? "add" : "remove"}] small
     # Five buttons in one narrow line
@@ -700,6 +701,11 @@ proc screen::Bar {free width} {
         grid $n.$x -row [expr {$beside ? 0 : 1}] -column $column -sticky w -padx [list [expr {$beside ? 0 : 9}] $gap]
         incr column
     }
+    foreach f $others {
+        foreach size {wide slim} { ztk::class $f.value [expr {$size in [ztk::class .] ? "add" : "remove"}] $size }
+        grid $f -row 0 -column $column -sticky w -padx [list 0 $gap]
+        incr column
+    }
     hud::arrange $small
     # The bar has round corners.
     set in [expr {$compact ? 14 : 20}]
@@ -715,7 +721,7 @@ proc screen::Bar {free width} {
     }
     .bar.line configure -width 1 -height 1
     # The room of a wide window goes to each number and to each button.
-    foreach x {speed course depth} { grid columnconfigure $n [dict get [grid info $n.$x] -column] -weight 1 -uniform number }
+    foreach f [list $n.speed $n.course $n.depth {*}$others] { grid columnconfigure $n [dict get [grid info $f] -column] -weight 1 -uniform number }
     if {$beside} { grid columnconfigure $n 0 -weight 1 }
     grid columnconfigure $b [lsearch -all $all *] -weight 1 -uniform button
     pack $n -side left -fill x -expand 1 -padx {7 0} -pady [expr {$beside ? 12 : {2 10}}]

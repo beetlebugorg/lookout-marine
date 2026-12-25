@@ -35,28 +35,33 @@ proc hud::numbers {w} {
     variable paths
     foreach {id name path factor format unit} $paths {
         set f $w.$id
-        frame $f
-        label $f.name -text $name
-        label $f.age -image icon-clock -compound left
-        label $f.value -text "– –"
-        label $f.unit
-        frame $f.dash -height 2
-        foreach {part class} {name name age age value big unit unit dash dash} { ztk::class $f.$part add $class }
-        ztk::class $f add clear
-        grid $f.name -row 0 -column 0 -columnspan 2 -sticky w
-        grid $f.value $f.unit -row 1 -sticky sw
-        grid configure $f.unit -padx {3 0} -pady {0 6}
-        grid columnconfigure $f 2 -weight 1
-        # The room of the widest number, so the next one stays in its place.
-        frame $f.room -height 1
-        ztk::class $f.room add clear
-        grid $f.room -row 2 -column 0 -columnspan 3 -sticky w
-        ztk::accessible $f.value -name $name
+        Frame $f $name
         foreach p [list $f {*}[winfo children $f]] { bindtags $p [linsert [bindtags $p] 1 HudNumber] }
     }
     app::on $w <<LookoutBoat>> hud::Numbers
     app::on $w <<LookoutMariner>> hud::Numbers
     Numbers
+}
+
+# One number: its name and its age, the value and its unit, and the line of an old one
+proc hud::Frame {f name} {
+    frame $f
+    label $f.name -text $name
+    label $f.age -image icon-clock -compound left
+    label $f.value -text "– –"
+    label $f.unit
+    frame $f.dash -height 2
+    foreach {part class} {name name age age value big unit unit dash dash} { ztk::class $f.$part add $class }
+    ztk::class $f add clear
+    grid $f.name -row 0 -column 0 -columnspan 2 -sticky w
+    grid $f.value $f.unit -row 1 -sticky sw
+    grid configure $f.unit -padx {3 0} -pady {0 6}
+    grid columnconfigure $f 2 -weight 1
+    # The room of the widest number, so the next one stays in its place.
+    frame $f.room -height 1
+    ztk::class $f.room add clear
+    grid $f.room -row 2 -column 0 -columnspan 3 -sticky w
+    ztk::accessible $f.value -name $name
 }
 
 proc hud::Numbers {} {

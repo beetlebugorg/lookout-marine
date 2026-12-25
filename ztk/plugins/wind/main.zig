@@ -1,5 +1,5 @@
-//! Wind: a plugin with a panel of its own. It shows where the wind comes from, and
-//! how strong it is, and it gives the app one number for the bar.
+//! Wind: a plugin with a panel of its own. The panel shows where the wind comes from,
+//! and how strong it is. The part that always runs gives the app one number for the bar.
 //!
 //! Copyright (c) 2026 Jeremy Collins
 
@@ -24,6 +24,19 @@ var strong: tk.Widget = .none;
 var from: tk.Widget = .none;
 var ticks: [12]tk.Item = @splat(.none);
 var names: [4]tk.Item = @splat(.none);
+
+// ---- The part that always runs
+
+export fn work_init() void {
+    number();
+    _ = boat.watch(&.{speed_path}, number);
+}
+
+fn number() void {
+    boat.bar("Wind", boat.value(speed_path), .meters_per_second, boat.healthOf(speed_path));
+}
+
+// ---- The panel, while it is open
 
 export fn app_init() void {
     dial = tk.canvas(tk.root());
@@ -79,7 +92,6 @@ var line: [80]u8 = undefined;
 fn wind() void {
     const speed = boat.value(speed_path);
     const health = boat.healthOf(speed_path);
-    boat.bar("Wind", speed, .meters_per_second, health);
 
     // An old wind has no hand and no color: nobody may sail by it.
     const live = health == .good and boat.healthOf(from_path) == .good;

@@ -1,3 +1,4 @@
+#: allow thread
 # The panels of plugins (app/guest.tcl): one that behaves, and one that does not.
 source [file join [file dirname [file normalize [info script]]] screen.tcl]
 
@@ -13,13 +14,27 @@ proc plugged {device name rights} {
     set ::screen::stay 1
     screen::open
     drive::device $device
-    foreach v {running watches bars stopped allowed} { set ::guest::$v {} }
+    foreach id [dict keys $::guest::works] { guest::Rest $id }
+    foreach v {running watches bars stopped allowed statuses read} { set ::guest::$v {} }
     wind 5 245
     guest::Listen
-    guest::offer [list id org.example.$name name [string totitle $name] rights $rights panel {height 330}] [module $name]
+    guest::offer [list id org.example.$name name [string totitle $name] rights $rights panel {height 330} work true] [module $name]
     foreach r $rights { guest::allow org.example.$name $r }
+    guest::Work org.example.$name
     guest::open org.example.$name
     drive::Settle
+}
+# Waits until SCRIPT gives WANT, 10 seconds at most, and gives what it gave last. The part
+# of a plugin in the thread needs real time, and an `after` of the headless backend takes
+# none.
+proc soon {want script} {
+    set until [expr {[clock milliseconds] + 10000}]
+    while {[clock milliseconds] < $until} {
+        if {[set got [uplevel 1 $script]] eq $want} break
+        after 10
+        update
+    }
+    return $got
 }
 # What the labels of the open plugin say, from top to bottom
 proc says {} {
@@ -45,15 +60,15 @@ proc tap {text} {
 test guest-1 {a plugin shows the wind in its panel, below its name, and gives the bar a number} -setup {
     plugged phone wind {read-boat panel}
 } -body {
-    list [drive::sees Wind] [says] [guest::bar org.example.wind]
+    list [drive::sees Wind] [says] [soon {Wind {9.7 kn} good} { guest::bar org.example.wind }]
 } -cleanup { page::close; drive::reset } -result {1 {{9.7 kn} {from 245°}} {Wind {9.7 kn} good}}
 
 test guest-2 {it follows the wind, and an old wind looks old} -setup {
     plugged phone wind {read-boat panel}
 } -body {
     set all {}
-    wind 10 62; lappend all [says]
-    wind 10 62 lost; lappend all [says] [lindex [guest::bar org.example.wind] end]
+    wind 10 62; lappend all [soon {{19.4 kn} {from 062°}} says]
+    wind 10 62 lost; lappend all [soon {{19.4 kn} {An old wind}} says] [soon old { lindex [guest::bar org.example.wind] end }]
     set all
 } -cleanup { page::close; drive::reset } -result {{{19.4 kn} {from 062°}} {{19.4 kn} {An old wind}} old}
 
@@ -114,7 +129,7 @@ test guest-8 {a switch takes a right away, and the next start knows it} -setup {
     set all [list [dict get $::core::setup_guests org.example.wind read-boat]]
     drive::click Back
     drive::Settle
-    lappend all [says] [guest::bar org.example.wind]
+    lappend all [soon {{– –} {No wind yet}} says] [soon {Wind {} none} { guest::bar org.example.wind }]
     set ::guest::allowed {}
     guest::Begin
     lappend all [dict get $::guest::allowed org.example.wind read-boat]
@@ -130,3 +145,71 @@ test guest-9 {a plugin reads 32 values, and not the places of the others} -setup
     for {set i 0} {$i < 32} {incr i} { guest::Value greedy a.$i }
     list [catch {guest::Value greedy a.32} why] $why [dict get [guest::Value greedy a.3] state] [dict get [guest::Value other b] state]
 } -cleanup { set ::guest::read {}; set ::core::values $was; page::close; drive::reset } -result {1 {a plugin reads 32 values at most} none none}
+
+test guest-10 {the part in the thread works with no panel, and it calls the bar 10 times each second at most} -setup {
+    plugged phone wind {read-boat panel}
+    page::close
+} -body {
+    set all [list [soon {Wind {9.7 kn} good} { guest::bar org.example.wind }]]
+    rename guest::do::bar guest::do::bar0
+    proc guest::do::bar args { incr ::bars; guest::do::bar0 {*}$args }
+    set ::bars 0
+    set end [expr {[clock milliseconds] + 500}]
+    for {set i 0} {[clock milliseconds] < $end} {incr i} { wind [expr {5 + $i % 7}] 245; after 5; update }
+    wind 3 245
+    lappend all [soon {Wind {5.8 kn} good} { guest::bar org.example.wind }] [expr {$::bars >= 3 && $::bars <= 8}]
+} -cleanup {
+    rename guest::do::bar ""
+    rename guest::do::bar0 guest::do::bar
+    drive::reset
+} -result {{Wind {9.7 kn} good} {Wind {5.8 kn} good} 1}
+
+test guest-11 {the two parts talk, and the page of the plugins says what the plugin waits for} -setup {
+    plugged tablet bad {read-boat panel}
+} -body {
+    tap Talk
+    set all [list [soon {{I heard you, and I have no window}} says]]
+    tap Time
+    lappend all [soon Three says] [guest::Says org.example.bad]
+} -cleanup { page::close; drive::reset } -result {{{I heard you, and I have no window}} Three {It looks for the masthead}}
+
+test guest-12 {a loop in the thread stops the plugin, and the window never waits} -setup {
+    plugged tablet bad {read-boat panel}
+} -body {
+    tap Stick
+    set worst 0
+    set last [clock milliseconds]
+    soon 1 {
+        set now [clock milliseconds]
+        set worst [expr {max($worst, $now - $last)}]
+        set last $now
+        dict exists $::guest::stopped org.example.bad
+    }
+    list [dict get $::guest::stopped org.example.bad] $::guest::works [expr {$worst < 100}]
+} -cleanup { page::close; drive::reset } -result {{wasm trap: compute limit reached} {} 1}
+
+# The words of the numbers of the plugins in the bar, and the edges of the last one
+proc others {} { lmap f [dict values $::hud::places] { list [$f.name cget -text] [$f.value cget -text] [$f.unit cget -text] [winfo ismapped $f.dash] } }
+
+test guest-13 {a wide bar shows the number of a plugin like the others, and a press opens the panel} -setup {
+    plugged computer wind {read-boat panel}
+    page::close
+    wm geometry . 1280x800
+    drive::Settle
+} -body {
+    set all [list [soon {{Wind 9.7 kn 0}} others]]
+    set f [lindex [dict values $::hud::places] 0]
+    lappend all [expr {[winfo rooty $f.value] == [winfo rooty .bar.numbers.depth.value]}] \
+        [expr {[winfo rootx $f] >= [winfo rootx .bar.numbers.depth] + [winfo reqwidth .bar.numbers.depth]}] \
+        [expr {[winfo rootx $f.unit] + [winfo reqwidth $f.unit] <= [winfo rootx .bar.line]}]
+    wind 10 62 lost
+    lappend all [soon {{Wind 19.4 kn 1}} others] [dict get [ztk::accessible $f.value] -name]
+    wind 0 0 none
+    lappend all [soon {{Wind {– –} {} 0}} others]
+    event generate $f.value <ButtonRelease-1> -x 3 -y 3
+    drive::Settle
+    lappend all [page::at]
+    wm geometry . 1100x800
+    drive::Settle
+    lappend all [others]
+} -cleanup { page::close; drive::reset } -result {{{Wind 9.7 kn 0}} 1 1 1 {{Wind 19.4 kn 1}} {Wind 19.4 kn, old} {{Wind {– –} {} 0}} Panel {}}

@@ -10,7 +10,45 @@ const boat = kit.boat;
 var words: tk.Widget = .none;
 var room: [256]u8 = undefined;
 
+/// The part in the thread: it tells the panel what it hears, and loops when it hears "loop".
+export fn work_init() void {
+    boat.status("main", .waiting, "It looks for the masthead");
+    _ = boat.told(hear);
+}
+
+fn hear() void {
+    const text = boat.eventData(&room);
+    if (text.len == 4) loop();
+    // A widget is of no use here: the answer is 0, and nothing else happens.
+    const none = tk.label(tk.root());
+    boat.tell(if (none == .none) "I heard you, and I have no window" else "a window");
+}
+
+fn answer() void {
+    tk.setStr(words, .text, boat.eventData(&room));
+}
+
+fn talk() void {
+    boat.tell("Hello");
+}
+
+fn stick() void {
+    boat.tell("loop");
+}
+
+/// 20 times each second, and it shows how often it came.
+fn tick() void {
+    count += 1;
+    if (count == 3) tk.setStr(words, .text, "Three");
+}
+var count: u32 = 0;
+
+fn time() void {
+    _ = boat.timer(0.05, true, tick);
+}
+
 export fn app_init() void {
+    _ = boat.told(answer);
     words = tk.label(tk.root());
     tk.setStr(words, .text, "Ready");
     tk.pack(words, .top, .none, false, 0, 0);
@@ -18,6 +56,9 @@ export fn app_init() void {
     press("Speed", speed);
     press("File", file);
     press("Ships", ships);
+    press("Talk", talk);
+    press("Stick", stick);
+    press("Time", time);
 }
 
 fn press(name: []const u8, f: boat.Callback) void {

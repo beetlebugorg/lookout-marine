@@ -23,7 +23,7 @@ So a program that runs in ztk today is a panel of Lookout with no change. The ki
                  └─ number in the bar   └─ number in the bar
 ```
 
-Most plugins need one of the two parts. The wind panel has no work part. AIS has no panel. A heavy plugin keeps its work off the thread of the screen, so it cannot hold up a finger.
+The wind plugin has both parts: `app_init` draws the panel, and `work_init` gives the bar its number. The manifest says `"work": true` for a module with `work_init`. AIS has no panel. A heavy plugin keeps its work off the thread of the screen, so it cannot hold up a finger.
 
 ## Events
 
@@ -48,8 +48,10 @@ fn wind() void {
 
 - One callback runs at a time, and the values stay the same until it returns.
 - An event that comes in this time waits.
+- What the panel tells the work part while its thread starts also waits.
 - A watch calls back at most 10 times each second, with the newest values.
-- It also calls back when a value gets old or goes away, so a plugin never shows an old boat as a live one.
+- A callback that ends in a loop is stopped. The plugin stops with it, and its page says so.
+- A watch also calls back when a value gets old or goes away, so a plugin never shows an old boat as a live one.
 
 ## There is no bus
 
