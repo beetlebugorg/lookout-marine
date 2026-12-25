@@ -82,7 +82,7 @@ const Server = struct {
     /// Clients that sent a subscription.
     subscribed: std.atomic.Value(u32) = .init(0),
     /// The first line a client wrote, for the test to read back.
-    first_request: [256]u8 = undefined,
+    first_request: [2048]u8 = undefined,
     first_request_len: std.atomic.Value(u32) = .init(0),
 
     fn open(self: *Server) !void {
@@ -182,7 +182,7 @@ const Server = struct {
     /// gets no deltas and this test times out.
     fn awaitSubscribe(self: *Server, peer: std.c.fd_t) bool {
         const until = broker.monoMs() + deadline_ms;
-        var buf: [512]u8 = undefined;
+        var buf: [2048]u8 = undefined;
         var len: usize = 0;
         while (!self.stop.load(.acquire) and broker.monoMs() < until) {
             var fds = [_]std.c.pollfd{.{ .fd = peer, .events = std.c.POLL.IN, .revents = 0 }};
@@ -191,7 +191,7 @@ const Server = struct {
             const got = std.c.read(peer, buf[len..].ptr, buf.len - len);
             if (got <= 0) return false;
             len += @intCast(got);
-            var frame: [512]u8 = undefined;
+            var frame: [2048]u8 = undefined;
             const asked = if (self.ws)
                 (readWsText(buf[0..len], &frame) orelse continue)
             else blk: {
@@ -506,7 +506,9 @@ test "a Signal K server feeds the chart, and the mariner can pause it" {
     // The subscription is the one the spec's schema describes.
     const req = sk.request();
     try must(std.mem.indexOf(u8, req, "\"context\":\"*\"") != null, "the subscription asks for every context");
-    try must(std.mem.indexOf(u8, req, "\"path\":\"*\"") != null, "the subscription asks for every path");
+    try must(std.mem.indexOf(u8, req, "\"path\":\"*\"") == null, "the subscription does not ask for every path");
+    try must(std.mem.indexOf(u8, req, "\"path\":\"\"") != null, "the subscription asks for the names of the ships");
+    try must(std.mem.indexOf(u8, req, "\"path\":\"navigation.position\"") != null, "the subscription asks for the position");
     try must(std.mem.indexOf(u8, req, "eriod") == null, "no rate limit, which the server shares between all ships");
 
     // Radians in, degrees out. pi/2 is 90, and a plugin that forgot to
