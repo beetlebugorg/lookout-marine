@@ -513,19 +513,38 @@ Reference: [chrome_status](wire.md#chrome_status),
 
 **Capabilities:** `storage`.
 
-These are raw calls. Use
-`lk.raw.storageSize`, `lk.raw.storageGet`, `lk.raw.storagePut` and
-`lk.raw.storageDelete`, which are the shim over the two host imports.
+Declare the value with its type, its key, and its default:
 
 ```zig
-const size = lk.raw.storageSize("last_port") orelse return;
-var buf: [64]u8 = undefined;
-if (size > buf.len) return;
-const value = lk.raw.storageGet("last_port", buf[0..size]) orelse return;
+const Anchor = struct { set: bool = false, lat: f64 = 0, lon: f64 = 0 };
+
+pub const anchor = lk.saved(Anchor, "anchor", .{});
+
+fn drop(at: lk.Point) void {
+    anchor.set(.{ .set = true, .lat = at.lat, .lon = at.lon });
+}
+
+fn weigh() void {
+    anchor.forget();
+}
 ```
 
+`anchor.get()` gives the value, also after a restart. The first call reads it.
+Before the first `set`, and after `forget`, it is the default.
+
+**The type can grow.** Give a new field a default, and a value of the version
+before still reads. A value that does not read as the type is the default again.
+
+**Set it when something ended.** `set` writes a file before it returns. A
+distance that grows with every fix belongs in a global, and in the saved value
+once a minute. A `set` with the same value writes nothing.
+
+The type is a number, a `bool`, an enum, an optional, an array, or a struct of
+these. For text and for bytes, use the raw calls: `lk.raw.storageSize`,
+`lk.raw.storageGet`, `lk.raw.storagePut`, and `lk.raw.storageDelete`.
+
 A key is at most 128 bytes, a value 64 KiB, and a plugin's whole store 1 MiB
-over 256 keys. Writing an empty value deletes the key. Storage is data and not
+over 256 keys. Storage is data and not
 cache: it lives where the operating system will not delete it.
 
 Reference: [storage_get and storage_put](wire.md#storage_get-and-storage_put)

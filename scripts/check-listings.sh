@@ -42,7 +42,7 @@ CN='pub const Connections = lk.connections(.{ .key = "k", .group = "g", .Extra =
 top recipes-10 "$CN"; top sdk_connections-04 "$CN"
 OD='pub fn onData(_: *Connections.Connection, _: []const u8) void {}'; top sdk_connections-02 "$OD"; top sdk_connections-03 "$OD"
 infn recipes-11 'pub fn onUpdate() void' "$IN" 'var alarmed = false; var crossing = true;'
-infn recipes-13 'pub fn onUpdate() void' "$IN" 'var sum: usize = 0;'; sed -i 's/^}$/sum += value.len; }/' recipes-13.zig
+top recipes-13 'pub fn onUpdate() void { if (!anchor.get().set) drop(.{ .lat = 1, .lon = 2 }) else weigh(); }'
 top recipes-12 "$IN"; sed -i 's/{wind}/{inputs.twd.get()}/' recipes-12.zig
 T='var sum: usize = 0; fn take(b: []const u8) void { sum += b.len; }'; top recipes-14 "$T"; top recipes-15 "$T"
 infn sdk_alerts-01 'pub fn onUpdate() void' "$IN" 'const target: lk.Target = .{ .mmsi = 1 };'

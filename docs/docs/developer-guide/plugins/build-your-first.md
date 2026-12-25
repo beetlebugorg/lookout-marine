@@ -16,12 +16,6 @@ everything else: the subscription, the staleness window, the redraw timer, the
 difference between this picture and the last one, and the status line Lookout
 shows.
 
-`plugins/windline/` is this plugin, already in the tree. `zig build plugins`
-compiles it and does not install it: it is the worked example the recipes are
-checked against, and installed beside the shipped plugins it would draw a second
-line off own ship. You are going to write your own copy under your own id, so
-that yours is installed and you can change it without touching the reference.
-
 The walkthrough is in Zig, the language of the plugin SDK.
 
 ## Before you start
@@ -34,6 +28,30 @@ The walkthrough is in Zig, the language of the plugin SDK.
 - **A baked chart**, a `.pmtiles` file. If you do not have one,
   [Getting your charts](../../user-guide/getting-started.md#getting-your-charts) takes
   about ten minutes.
+
+## Making the plugin and seeing it on a chart
+
+Two commands make a plugin and draw it. The first writes the files. Give it an
+id and a name:
+
+```sh
+zig build new-plugin -- org.example.downwind "Downwind line"
+```
+
+The second builds the plugin and runs it over your chart, with a simulated boat
+in the harbour of Annapolis. The boat has a position, wind, and traffic:
+
+```sh
+zig build try-plugin -Dplugins=true -- \
+    --chart ~/Charts/ENC_ROOT/US5MD1MC/US5MD1MC.pmtiles \
+    --view -76.4767,38.9763,15
+```
+
+Open `try-plugin.png`. A dashed line goes out from the boat, to where the wind
+blows. Change `lk.nm(1)` to `lk.nm(2)` in `plugins/downwind/main.zig`, and run the
+second command again. The line is longer.
+
+The rest of this page explains each part.
 
 ## Laying out the plugin directory
 
@@ -56,13 +74,15 @@ directory, is what the host loads.
 {
   "id": "org.example.downwind",
   "name": "Downwind line",
+  "version": "0.1.0",
   "api": 1,
   "capabilities": ["vessel.read", "overlay.draw"]
 }
 ```
 
-Use your own domain in the id. Only `name` is optional. `api` must be 1; the
-host refuses anything else. Leave `capabilities` out and your plugin is granted
+Use your own domain in the id. `name` and `version` are optional. Lookout shows
+both when a person installs your plugin. `api` must be 1; the host refuses
+anything else. Leave `capabilities` out and your plugin is granted
 nothing, which for this one means it cannot draw.
 
 A **capability** is a permission. Most of what your module can ask the host to do
@@ -86,7 +106,7 @@ manifest in a test. See
 `plugins/common/lk2.zig` is the plugin SDK. You import it as `lk2`.
 
 ```zig
-//! Downwind line: one dashed line 1 nm downwind from own ship.
+//! Downwind line: one dashed line downwind from own ship.
 //!
 //! The whole plugin. The library subscribes, ages both values against the
 //! 5 s window, runs `draw` once a second, and takes the line off the chart and
@@ -193,6 +213,9 @@ plugin host inside it, plus a loopback TCP server that plays a recorded NMEA log
 to whichever plugin dials it. It is the fastest way to see your plugin work, and
 it needs no app and no boat.
 
+`zig build try-plugin` runs it with the log and the plugins of this build. To
+give it a log of your own, or other plugins, build it and call it yourself:
+
 ```sh
 zig build plugin-dev -Dplugins=true
 zig run tools/nmea_gen.zig -- test/annapolis.nmea      # write the replay log, once
@@ -247,7 +270,8 @@ Read four things there.
 only way to find out that your line is in the wrong place, or the wrong colour,
 or a thousand miles away because you swapped a lat and a lon.
 
-The exit code is 0 only if a frame rendered and no plugin trapped.
+The exit code is 0 only if a frame rendered, each plugin loaded, and none
+trapped.
 
 [The dev harness](dev-harness.md) has every flag, the delta streams, and how to
 turn a run like this into a regression test.

@@ -31,7 +31,7 @@ plugin's status. The dev harness prints that count at the end of every run.
 | `net.ws` | websocket connections. Named hosts only |
 | `net.http` | `lk.raw.httpGet` and `httpFetch`. Named hosts only |
 | `net.udp` | `lk.raw.udpOpen`, `udpSend`, `udpClose`. Named ports only |
-| `storage` | `lk.raw.storageGet` and `storagePut`: the plugin's own JSON |
+| `storage` | `lk.saved`, and `lk.raw.storageGet` and `storagePut`: values that are there again at the next start |
 | `files` | files the mariner hands over, and the manifest's `file_types` |
 
 The capabilities of the network and the bus never appear as bare names. Each
