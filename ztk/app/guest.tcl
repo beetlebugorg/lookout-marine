@@ -324,8 +324,23 @@ set guest::worker {
         return [dict get $held $path]
     }
     proc Tell {args} { thread::send -async $::window $args }
-    proc Begin {options} { if {[catch { ztk::wasm::run {*}$options } why]} { Tell guest::Fault $::id $why; return }; Tell guest::Begun $::id }
-    proc Event {handle callback held data event} {
+    # A thread that waits for the window also takes its next messages, so an event can come
+    # in the middle of another one. It waits here: a plugin does one thing at a time.
+    set line {}
+    set busy 1
+    proc Begin {options} {
+        if {[catch { ztk::wasm::run {*}$options } why]} { Tell guest::Fault $::id $why; return }
+        Tell guest::Begun $::id
+        Go
+    }
+    proc Event {args} { lappend ::line $args; if {!$::busy} Go }
+    proc Go {} {
+        variable ::line
+        set ::busy 1
+        while {$line ne ""} { set line [lassign $line event]; Do {*}$event }
+        set ::busy 0
+    }
+    proc Do {handle callback held data event} {
         set ::guest::held $held
         set ::guest::event $event
         set ::guest::data $data
@@ -678,6 +693,7 @@ proc guest::Begin {} {
             set module [read $f]
             close $f
             offer $plugin $module
+            Inherit [dict get $plugin id]
             Work [dict get $plugin id]
         } why]} { puts stderr "plugin [file tail $file]: $why" }
     }

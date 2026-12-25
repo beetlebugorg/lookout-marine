@@ -361,10 +361,10 @@ test guest-23 {an alarm names its ship by its key, and it ends with the same one
     guest::Place p list
 } -body {
     guest::Call p work alarm close alarm "Ship close" "ANNE, 0.2 nm" 123456789
-    guest::Call p work alarm-over close
-    guest::Call p work alarm-over close
+    guest::Call p work alarm-over close "It passed at 0.4 nm"
+    guest::Call p work alarm-over close ""
     list [lmap c [asked alarm] { lindex $c 1 }] [lmap c [asked alarm-over] { lindex $c 1 }] [catch { guest::Call p work alarm "" alarm x y 0 } why] $why
-} -cleanup unbare -result {{{{"key":"close:123456789","severity":"alarm","title":"Ship close","body":"ANNE, 0.2 nm"}}} {{{"key":"close:123456789"}}} 1 {an alarm has a key and a title}}
+} -cleanup unbare -result {{{{"key":"close:123456789","severity":"alarm","title":"Ship close","body":"ANNE, 0.2 nm"}}} {{{"key":"close:123456789","body":"It passed at 0.4 nm"}}} 1 {an alarm has a key and a title}}
 
 test guest-24 {a plugin starts when its own data are here, and it keeps what it writes} -setup {
     bare {rights store}
@@ -407,3 +407,83 @@ test guest-26 {the settings of a list are the rows of the page Boat data, and th
     guest::do::status p $item running "42 msg/s"
     lappend all [soon 1 { shows Connected }] [catch { guest::Call p work setting gates/none/host }]
 } -cleanup { page::close; drive::reset; unbare } -result {1 10.0.0.5 10110 1 1 1}
+
+test guest-27 {a plugin that moved to this interface has its settings of before} -setup {
+    bare {rights {} settings {{key far kind number default 1} {key near kind number default 2} {key gates kind list fields {
+        {key name kind text} {key host kind text} {key port kind number default 10110} {key enabled kind switch default 1}}}}}
+    set ::core::old {{"gates":[{"id":"a","host":"10.0.0.5","port":2000,"enabled":true},{"id":"b","host":"gps","enabled":false}],"far":3,"gone":1}}
+} -body {
+    guest::Inherit p
+    set all [list [guest::Call p work setting far] [guest::Call p work setting near]]
+    foreach field {gates/a/port gates/a/enabled gates/a/name gates/b/port gates/b/enabled} { lappend all [guest::Call p work setting $field] }
+    # What the person chose in the new version stays.
+    dict set ::guest::chosen p far 9
+    guest::Inherit p
+    lappend all [guest::Call p work setting far]
+} -cleanup { set ::core::old {}; unbare } -result {3 2 2000 1 {} 10110 0 9}
+
+# ---- NMEA 0183
+
+# The app with the true plugin and one gateway: the handle of its connection is `$link`.
+proc gateway {{fields {}}} {
+    core::screen
+    foreach id [dict keys $::guest::works] { guest::Rest $id }
+    foreach v {watches stopped statuses places stores chosen allowed sources} { set ::guest::$v {} }
+    set f [open [file join $::root app/guests/nmea0183.json]]; fconfigure $f -encoding utf-8
+    set plugin [ztcl::json parse [read $f]]; close $f
+    dict set ::guest::chosen org.beetlebug.nmea0183 connections [list [dict merge {id a name "" host 10.0.0.5 port 10110 mmsi "" enabled 1} $fields]]
+    guest::offer $plugin [module nmea0183]
+    set ::core::calls {}
+    guest::Work org.beetlebug.nmea0183
+    set ::link [dialed 1]
+}
+# The handle of the connection after the plugin dialed COUNT times
+proc dialed {count} {
+    soon $count { llength [asked tcp] }
+    soon 1 { expr {[link] ne ""} }
+    return [link]
+}
+proc link {} {
+    dict for {h w} [dict getdef $::guest::watches org.beetlebug.nmea0183 {}] { if {[dict get $w kind] eq "net"} { return $h } }
+}
+proc hears {kind {bytes ""}} { guest::Hear org.beetlebug.nmea0183 $::link $kind 0 $bytes; update }
+proc nmea {args} {
+    return [join [lmap s $args {
+        set sum 0
+        foreach c [split [string range $s 1 end] ""] { set sum [expr {$sum ^ [scan $c %c]}] }
+        format "%s*%02X\r\n" $s $sum
+    }] ""]
+}
+proc stated {source} { dict getdef $::guest::statuses org.beetlebug.nmea0183 $source "" }
+proc unplug {} { guest::Rest org.beetlebug.nmea0183; dict unset ::guest::all org.beetlebug.nmea0183; foreach v {statuses chosen watches places sources} { set ::guest::$v {} } }
+
+test guest-28 {a gateway of NMEA 0183: the plugin dials it, and gives its values and ships to the boat} -setup { gateway } -body {
+    set all [list [lrange [lindex [asked tcp] 0] 1 2]]
+    hears opened
+    # The first sentence comes in two pieces.
+    set text [nmea {$GPRMC,120000.00,A,3858.578,N,07628.602,W,4.9,57.0,251226,,,A} {$SDDPT,4.2,0.0}]
+    hears data [string range $text 0 20]
+    hears data [string range $text 21 end]
+    soon 2 { llength [asked publish] }
+    lappend all [regsub -all {"ts":\d+} [lmap c [asked publish] { lindex $c 1 }] T]
+    hears data "!AIVDM,1,1,,B,177KQJ5000G?tO`K>RA1wUbN0TKH,0*5C\r\n"
+    soon 1 { llength [asked ships] }
+    lappend all [regsub {"ts":\d+} [lindex [asked ships] 0 1] T]
+} -cleanup unplug -result {{10.0.0.5 10110} {{{"source":1,"updates":[{"path":"navigation.position","value":{"lat":38.9763,"lon":-76.4767},T}]}} {{"source":1,"updates":[{"path":"navigation.speedOverGround","value":2.520777777777778,T},{"path":"navigation.courseOverGroundTrue","value":57.0,T},{"path":"environment.depth.belowTransducer","value":4.2,T}]}}} {{"source":1,"targets":[{"mmsi":477553000,T,"lat":47.58283333333333,"lon":-122.34583333333333,"sog":0.0,"cog":51.0,"heading":181.0}]}}}
+
+test guest-29 {it dials again after the end, and a new name leaves the connection alone} -setup { gateway } -body {
+    hears opened
+    set all [list [soon running { lindex [stated a] 0 }]]
+    guest::Choose org.beetlebug.nmea0183 connections {{id a name Mast host 10.0.0.5 port 10110 mmsi 12 enabled 1}}
+    lappend all [soon {running {0 msg/s, your MMSI is not nine digits}} { stated a }] [llength [asked tcp]]
+    hears closed
+    lappend all [soon waiting { lindex [stated a] 0 }]
+    set ::link [dialed 2]
+    guest::Choose org.beetlebug.nmea0183 connections {{id a name Mast host 10.0.0.6 port 10110 mmsi "" enabled 1}}
+    dialed 3
+    lappend all [lindex [asked tcp] end 1]
+    guest::Choose org.beetlebug.nmea0183 connections {{id a name Mast host 10.0.0.6 port 10110 mmsi "" enabled 0}}
+    lappend all [soon {waiting {It is off}} { stated a }]
+    guest::Choose org.beetlebug.nmea0183 connections {}
+    lappend all [soon {waiting {It has no connection yet}} { stated main }] [stated a] [llength [asked tcp]]
+} -cleanup unplug -result {running {running {0 msg/s, your MMSI is not nine digits}} 1 waiting 10.0.0.6 {waiting {It is off}} {waiting {It has no connection yet}} {} 3}

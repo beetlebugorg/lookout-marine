@@ -214,9 +214,9 @@ proc guest::do::alarm {id key level title text mmsi} {
     ::lookout::guest call $id alarm 0 "{\"key\":[guest::Quote $full],\"severity\":\"$level\",\"title\":[guest::Quote $title],\"body\":[guest::Quote $text]}" ""
     return 1
 }
-proc guest::do::alarm-over {id key} {
+proc guest::do::alarm-over {id key text} {
     if {![dict exists $::guest::alarms $id $key]} return
-    ::lookout::guest call $id alarm-over 0 "{\"key\":[guest::Quote [dict get $::guest::alarms $id $key]]}" ""
+    ::lookout::guest call $id alarm-over 0 "{\"key\":[guest::Quote [dict get $::guest::alarms $id $key]],\"body\":[guest::Quote $text]}" ""
     dict unset ::guest::alarms $id $key
 }
 
@@ -263,8 +263,10 @@ proc guest::Hear {id handle kind status bytes} {
     variable most_news
     set w [dict get $watches $id $handle]
     set news [dict get $w news]
-    # Pieces of one stream become one, so a slow plugin catches up.
-    if {$kind eq "data" && [dict get $w how] eq "tcp" && [lindex $news end 0] eq "data"} {
+    # Pieces of one stream become one, so a slow plugin catches up. `guests/lookout.wit`
+    # says how long a piece is at most.
+    if {$kind eq "data" && [dict get $w how] eq "tcp" && [lindex $news end 0] eq "data"
+        && [string length [lindex $news end 2]] + [string length $bytes] <= 65536} {
         lset news end 2 [lindex $news end 2]$bytes
     } else { lappend news [list $kind $status $bytes] }
     dict set watches $id $handle news $news

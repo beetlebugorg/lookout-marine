@@ -124,13 +124,14 @@ interface lookout {
     // an alarm it goes away when nobody repeats it for 2 minutes.
     enum level { alarm, warning, notice }
     alarm: func(key: string, l: level, title: string, text: string, mmsi: f64) -> bool;
-    // Its reason is over. Only the person puts away an alarm that sounded.
-    alarm-over: func(key: string);
+    // Its reason is over. Only the person puts away an alarm that sounded, and `text`, if
+    // there is one, says what happened: "The ship passed at 0.4 nm".
+    alarm-over: func(key: string, text: string);
 
     // ---- The network. Rights: tcp, udp, http, web-socket, each with its hosts ----------
 
     // Each one calls back when it opens, with each piece of data, and at its end. The
-    // app does not try again by itself. A host is a name or an address, and the
+    // app does not try again by itself. A piece of TCP has 65,536 bytes at most. A host is a name or an address, and the
     // manifest names each one: "local" is all of the network of the boat.
     enum net-event { opened, data, closed }
     tcp: func(host: string, port: s32, c: callback) -> handle;

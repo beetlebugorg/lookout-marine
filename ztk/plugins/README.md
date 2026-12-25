@@ -1,13 +1,13 @@
 # The plugins of Lookout Marine
 
-**[`lookout.wit`](../app/guests/lookout.wit) is the interface, and `wind/` and `laylines/` are the first two plugins with it.** The app has values and their age, the look, the bar, the layer on the chart, and settings. The rest follows with each plugin below. The plugins of today still use the old interface (`docs/docs/developer-guide/plugins/wire.md`).
+**[`lookout.wit`](../app/guests/lookout.wit) is the interface. `wind`, `laylines`, and `nmea0183` use it.** The app has each function of it. The other plugins still use the old interface (`docs/docs/developer-guide/plugins/wire.md`).
 
 A plugin is one WebAssembly module and a manifest. It is a program of ztk that can also reach the boat:
 
 | Import | What it gives | Functions |
 |---|---|---|
 | `tk` | Its panel: buttons, fields, text, a canvas. It is the window API of ztk, with no change | 91 |
-| `lookout` | The boat, the ships, a layer on the chart, a number in the bar, alarms, the network, settings | 57 |
+| `lookout` | The boat, the ships, a layer on the chart, a number in the bar, alarms, the network, settings | 51 |
 
 So a program that runs in ztk today is a panel of Lookout with no change. The kit for Zig is here, and the ones for Rust, Go, C, and JavaScript come from the generator of ztk.
 
@@ -79,7 +79,27 @@ The manifest names them, and the app draws them on the page of the plugin. The p
 ]
 ```
 
-The kinds are `number`, `switch`, and `text`.
+The kinds are `number`, `switch`, `text`, and `list`. A list has items with fields of their own, such as the gateways of a boat, and the app draws the page of each item. `../app/guests/nmea0183.json` has one.
+
+## A source of data
+
+A plugin that reads instruments gives the values to the boat with `publish`, and the ships with `ship-publish`. The kit keeps the connections of the person: it dials each one, tries again after 2 seconds, drops one that is silent for 30, and writes its state on the page. The plugin reads the bytes:
+
+```zig
+const Links = kit.Links(struct {
+    pub const list = "connections";                 // the key of the list in the manifest
+    pub const State = struct { line: Line = .{} };  // what each connection keeps
+    pub fn data(link: *Links.Link, bytes: []const u8) void {
+        link.count(1);
+        _ = kit.boat.publish(link.id(), &.{"environment.depth.belowTransducer"}, &.{4.2}, 0);
+    }
+});
+export fn work_init() void { Links.start(); }
+```
+
+- Each connection is a source. The app takes the first one with a good value, in the order of the person.
+- NaN takes a value back. A value that nobody repeats gets old by itself.
+- A plugin that does not keep up gets the pieces of a stream together. At 4 MB it stops, and its page says why.
 
 ## There is no bus
 
@@ -97,7 +117,7 @@ The manifest asks, and the person says yes to each one. A call without its right
 | `panel` | Show a panel and a number in the bar |
 | `alarm` | Raise alarms |
 | `tcp`, `udp`, `http`, `web-socket` | Connect to: and the names of the hosts |
-| `store`, `files` | Keep its own data. Read a file that you open for it |
+| `store` | Keep its own data |
 
 - No plugin can open a window, read the disk, or start a program. The host has no function for it.
 - `tk.call` reaches only the commands that a safe interpreter has.
@@ -109,7 +129,7 @@ The manifest asks, and the person says yes to each one. A call without its right
 You need Zig 0.17 and the program `ztk`.
 
 ```sh
-ztk/plugins/build.sh out                     # out/wind.wasm, 13 KB, and out/laylines.wasm, 45 KB
+ztk/plugins/build.sh out                     # out/wind.wasm, 13 KB, and the others
 cd ztk && ztk test test/app/guest.test       # what a good plugin and a bad one can do
 ```
 
@@ -119,6 +139,7 @@ cd ztk && ztk test test/app/guest.test       # what a good plugin and a bad one 
 | `kit.tcl`, `kit/` | Writes the Zig kit from the two WIT files, with their comments |
 | `wind/` | The wind panel, 110 lines. `../app/guests` has its module and its manifest |
 | `laylines/` | The laylines, 102 lines. Version 1 needs 281 |
+| `../../plugins/nmea0183/work.zig` | NMEA 0183 in 230 lines. It shares its parser with version 1 until that one goes |
 | `../app/guest.tcl` | The host: the frame, the rights, and each function |
 | `../test/app/guest/bad.zig` | A plugin that loops, reads with no right, and wants a file |
 
@@ -139,10 +160,12 @@ cd ztk && ztk test test/app/guest.test       # what a good plugin and a bad one 
 | 5 | `signalk` | WebSocket, and lists of servers | 1,901 |
 | 6 | `ais` | The collision alarm. It goes last | 1,764 |
 
-Each one runs beside the old one on the same recording first. It takes over when both give the same. For `signalk` and `nmea0183`, that includes the 57 cases that Cole ran on 25 December. After the sixth one the old interface goes away, with its kit of 6,248 lines.
+Each one runs beside the old one on the same recording first. It takes over when both give the same. For `signalk` and `nmea0183`, that includes the odd cases of `test/core/odd.sh`. After the sixth one the old interface goes away, with its kit of 6,248 lines.
+
+The settings that a person made for version 1 come along, so nobody types an address again (`guest::Inherit`).
 
 ## What goes away
 
 - The bus, the frames of a plugin canvas, the 18 kinds of events, and all JSON between the app and a plugin.
-- The tables. A plugin that wants one builds it in its panel. The list of the ships is a part of the app, and AIS gives it the closest pass as fields of the ship.
+- The tables. A plugin that wants one builds it in its panel. The list of the ships is a part of the app, and AIS works out the closest pass for its alarms.
 - The Zig kit of today. The new one comes from the generator, as for each other language.

@@ -28,9 +28,40 @@ proc guest::Chosen {id key} {
 
 proc guest::Choose {id key value} {
     variable chosen
+    variable statuses
+    set before [lmap source [dict keys [dict getdef $statuses $id {}]] { if {![Entry $id $source]} continue; set source }]
     dict set chosen $id $key $value
+    # An item that went away has nothing to say any more.
+    foreach source $before { if {![Entry $id $source]} { dict unset statuses $id $source } }
     Keep
     Tell settings
+}
+
+# The settings that the plugin had with version 1 of the interface. The person has nothing
+# to do again after a new version of the app.
+proc guest::Inherit {id} {
+    variable all
+    variable chosen
+    if {[dict exists $chosen $id]} return
+    set old [::lookout::setup old $id]
+    if {$old eq "" || [catch { ztcl::json parse $old } old] || ![string is dict $old]} return
+    foreach s [dict get $all $id settings] {
+        set key [dict get $s key]
+        if {![dict exists $old $key]} continue
+        set value [dict get $old $key]
+        if {[dict get $s kind] eq "switch"} { set value [string is true -strict $value] }
+        if {[dict get $s kind] eq "list"} {
+            set value [lmap item $value {
+                foreach f [dict get $s fields] {
+                    set name [dict get $f key]
+                    if {![dict exists $item $name]} { dict set item $name [dict getdef $f default ""] }
+                    if {[dict get $f kind] eq "switch"} { dict set item $name [string is true -strict [dict get $item $name]] }
+                }
+                set item
+            }]
+        }
+        dict set chosen $id $key $value
+    }
 }
 
 proc guest::Listed {} {

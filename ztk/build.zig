@@ -78,7 +78,7 @@ pub fn build(b: *std.Build) void {
     const licenses = b.path("../vendor/licenses/licenses.json");
     b.getInstallStep().dependOn(&b.addInstallBinFile(licenses, "app/licenses.json").step);
     // The app loads the plugins beside the program.
-    b.installDirectory(.{ .source_dir = b.path("../zig-out/plugins"), .install_dir = .bin, .install_subdir = "plugins" });
+    b.installDirectory(.{ .source_dir = b.path("../zig-out/plugins"), .install_dir = .bin, .install_subdir = "plugins", .exclude_extensions = &moved });
     // The own backend of Zig makes the debug build in a minute, LLVM in ten. It
     // has no threads on ARM and no inline assembly of ztcl for Windows.
     const llvm: ?bool = if (optimize == .debug and os == .linux and target.result.cpu.arch == .x86_64) false else null;
@@ -89,6 +89,13 @@ pub fn build(b: *std.Build) void {
     b.installArtifact(exe);
     if (os == .windows) windows(b, exe, version);
 }
+
+/// The plugins that this app runs itself (app/guests). The apps of before still load the
+/// first version of each one, so the core still builds it.
+const moved = [_][]const u8{
+    "org.beetlebug.laylines.wasm", "org.beetlebug.laylines.manifest.json",
+    "org.beetlebug.nmea0183.wasm", "org.beetlebug.nmea0183.manifest.json",
+};
 
 /// `zig build package -Dtarget=x86_64-windows-gnu`: the folder
 /// zig-out/package/LookoutMarine of a Windows release, which
@@ -112,7 +119,7 @@ fn windows(b: *std.Build, exe: *std.Build.Step.Compile, version: ?[]const u8) vo
     step.dependOn(&b.addInstallFileWithDir(program, dir, "LookoutMarine.exe").step);
     step.dependOn(&b.addInstallDirectory(.{ .source_dir = b.path("app"), .install_dir = dir, .install_subdir = "app" }).step);
     step.dependOn(&b.addInstallFileWithDir(b.path("../vendor/licenses/licenses.json"), dir, "app/licenses.json").step);
-    step.dependOn(&b.addInstallDirectory(.{ .source_dir = b.path("../zig-out/plugins-bundled"), .install_dir = dir, .install_subdir = "plugins" }).step);
+    step.dependOn(&b.addInstallDirectory(.{ .source_dir = b.path("../zig-out/plugins-bundled"), .install_dir = dir, .install_subdir = "plugins", .exclude_extensions = &moved }).step);
 }
 
 /// `zig build package -Dtarget=aarch64-ios-simulator`: the app of an iPhone and an
@@ -128,7 +135,7 @@ fn iphone(b: *std.Build, mod: *std.Build.Module, target: std.Build.ResolvedTarge
     const all = b.addWriteFiles();
     _ = all.addCopyDirectory(b.path("app"), "", .{});
     _ = all.addCopyFile(b.path("../vendor/licenses/licenses.json"), "licenses.json");
-    _ = all.addCopyDirectory(b.path("../zig-out/plugins-bundled"), "plugins", .{});
+    _ = all.addCopyDirectory(b.path("../zig-out/plugins-bundled"), "plugins", .{ .exclude_extensions = &moved });
     if (b.option(std.Build.LazyPath, "first", "A chart (.pmtiles) that the app has in it and opens at each start")) |chart| _ = all.addCopyFile(chart, "first.pmtiles");
 
     const host = b.dependency("ztk", .{ .target = b.graph.host, .optimize = .ReleaseFast });

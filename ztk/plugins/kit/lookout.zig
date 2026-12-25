@@ -45,7 +45,7 @@ const imp = struct {
     extern "lookout" fn in_words(value_in: f64, u: i32, out_ptr: [*]u8, out_cap: usize) i32;
     extern "lookout" fn bar(name_ptr: [*]const u8, name_len: usize, value_in: f64, u: i32, h: i32) void;
     extern "lookout" fn alarm(key_ptr: [*]const u8, key_len: usize, l: i32, title_ptr: [*]const u8, title_len: usize, text_ptr: [*]const u8, text_len: usize, mmsi: f64) i32;
-    extern "lookout" fn alarm_over(key_ptr: [*]const u8, key_len: usize) void;
+    extern "lookout" fn alarm_over(key_ptr: [*]const u8, key_len: usize, text_ptr: [*]const u8, text_len: usize) void;
     extern "lookout" fn tcp(host_ptr: [*]const u8, host_len: usize, port: i32, c: i32) i32;
     extern "lookout" fn udp(port: i32, c: i32) i32;
     extern "lookout" fn web_socket(url_ptr: [*]const u8, url_len: usize, c: i32) i32;
@@ -214,9 +214,10 @@ pub fn alarm(key: []const u8, l: Level, title: []const u8, text: []const u8, mms
     return imp.alarm(key.ptr, key.len, @backingInt(l), title.ptr, title.len, text.ptr, text.len, mmsi) != 0;
 }
 
-/// Its reason is over. Only the person puts away an alarm that sounded.
-pub fn alarmOver(key: []const u8) void {
-    imp.alarm_over(key.ptr, key.len);
+/// Its reason is over. Only the person puts away an alarm that sounded, and `text`, if
+/// there is one, says what happened: "The ship passed at 0.4 nm".
+pub fn alarmOver(key: []const u8, text: []const u8) void {
+    imp.alarm_over(key.ptr, key.len, text.ptr, text.len);
 }
 
 pub fn tcp(host: []const u8, port: i32, c: Callback) Handle {

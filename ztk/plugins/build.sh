@@ -6,9 +6,11 @@ set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 build() {
     zig build-exe -target wasm32-freestanding -fno-entry -rdynamic -O ReleaseSmall "-femit-bin=$1/$2.wasm" \
-        --dep kit "-Mroot=$3" "-Mkit=$here/kit/kit.zig"
+        --dep kit --dep lk2=nav "-Mroot=$3" "-Mkit=$here/kit/kit.zig" "-Mnav=$here/../../plugins/common/nav.zig"
 }
 app=${1:-$here/../app/guests}
 mkdir -p "$app"
 for name in laylines wind; do build "$app" $name "$here/$name/main.zig"; done
+# These read the wire with the files of version 1, which stay where they are until it goes.
+for name in nmea0183; do build "$app" $name "$here/../../plugins/$name/work.zig"; done
 [ $# -gt 0 ] || build "$here/../test/app/guest" bad "$here/../test/app/guest/bad.zig"

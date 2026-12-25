@@ -2517,6 +2517,18 @@ test "the first start is over for good after one time" {
     try r.expect("lookout::setup guests {a {panel 1}}; lookout::setup guests", "a {panel 1}");
 }
 
+test "a plugin that moved finds the settings that it had with version 1" {
+    var r: Rig = undefined;
+    try r.init();
+    defer r.deinit();
+    r.ch.store = @ptrCast(&r.core);
+    const setup = @import("areas/setup.zig");
+    defer setup.forget(&r.ch);
+    @memcpy(r.core.saved[0..9], "{\"far\":3}");
+    setup.recall(&r.ch);
+    try r.expect("list [lookout::setup old signalk] [lookout::setup old org.example.other]", "{{\"far\":3}} {}");
+}
+
 test "full screen is as it was left, and no other setting moves with it" {
     var r: Rig = undefined;
     try r.init();
