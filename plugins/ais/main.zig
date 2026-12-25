@@ -61,6 +61,7 @@ const vec = @import("vector.zig");
 const cfg = @import("config.zig");
 const aton = @import("aton.zig");
 const age = @import("age.zig");
+const distress = @import("distress.zig");
 const targets = @import("targets.zig");
 
 comptime {
@@ -125,8 +126,12 @@ pub const inputs = struct {
     });
 };
 
+fn limitsOf(t: *const lk.Target) age.Limits {
+    return if (distress.kind(t.mmsi) != null) age.of_distress else age.limits(t.aton, t.sog_mps);
+}
+
 fn turns(t: *const lk.Target) [2]i64 {
-    const l = age.limits(t.aton, t.sog_mps);
+    const l = limitsOf(t);
     return .{ l.old_ms, l.gone_ms };
 }
 
@@ -273,7 +278,7 @@ fn checkAid(t: *const lk.Target, g: *Gate) void {
 /// True when a target has a position and was heard recently enough. Each such
 /// ship goes through the gate, also one that the chart does not show.
 fn known(t: *const lk.Target) bool {
-    return t.at != null and t.age_ms <= age.limits(t.aton, t.sog_mps).gone_ms;
+    return t.at != null and t.age_ms <= limitsOf(t).gone_ms;
 }
 
 /// True when a target belongs on the chart and in the table. The speed limit is
@@ -294,7 +299,7 @@ fn staysShown(sol: ?cpa.Solution, set: cfg.Tuned) bool {
 
 /// True when nobody heard this target for so long that the mariner must see it.
 fn isOld(t: *const lk.Target) bool {
-    return t.age_ms > age.limits(t.aton, t.sog_mps).old_ms;
+    return t.age_ms > limitsOf(t).old_ms;
 }
 
 // ---- the scene ----------------------------------------------------------------
@@ -405,6 +410,15 @@ fn drawVessel(
     var pick: Pick = .{};
     pick.vessel(t, sol);
     const old = isOld(t);
+    // Somebody waits there. It is always red, and it keeps its sign when it is old:
+    // the last place is where the search begins. Its words say the age.
+    if (distress.kind(t.mmsi) != null) {
+        c.symbol(objectId(&idb, t.mmsi, .symbol), .distress, at, .{
+            .color = .target_danger,
+            .pick = .{ .title = pick.title(t), .rows = pick.rows() },
+        });
+        return;
+    }
     c.symbol(objectId(&idb, t.mmsi, .symbol), if (old) .target_old else .target, at, .{
         .color = color,
         // Heading is where the hull points and course over ground is where it
@@ -582,6 +596,7 @@ const Pick = struct {
 
     /// The name the target reports, or its MMSI.
     fn title(self: *Pick, t: *const lk.Target) []const u8 {
+        if (distress.kind(t.mmsi)) |what| return what;
         if (t.name().len > 0) return t.name();
         if (t.aton) return std.fmt.bufPrint(&self.name_buf, "AtoN {d}", .{t.mmsi}) catch "Aid to navigation";
         return std.fmt.bufPrint(&self.name_buf, "MMSI {d}", .{t.mmsi}) catch "AIS target";
@@ -594,6 +609,7 @@ const Pick = struct {
 
 /// The name to put in an alert, or the MMSI when the target has not sent one.
 fn whoIs(buf: *[max_name]u8, t: *const lk.Target) []const u8 {
+    if (distress.kind(t.mmsi)) |what| return what;
     if (t.name().len > 0) return t.name();
     return std.fmt.bufPrint(buf, "{d}", .{t.mmsi}) catch "unknown";
 }

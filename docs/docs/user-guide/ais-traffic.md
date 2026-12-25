@@ -25,6 +25,11 @@ Two lines run out of the triangle, the same pair
   in the time you set. A vessel under about 0.4 knots flies no vector, so a
   ship at anchor is a bare triangle.
 
+**A red circle with a cross in it is somebody in need:** a person in the water, a life
+raft, or an emergency beacon. It is larger than a vessel, it stands at the top of the
+list, and no setting hides it. When the beacon falls silent, its last place stays on the
+chart for ten minutes. A beacon that somebody only tests looks the same.
+
 ## Reading a target's details
 
 Rest the pointer on a target and a card appears beside it. Click, or tap on a
@@ -47,8 +52,9 @@ and then:
 | Age | How long since it last sent its position. |
 
 CPA and TCPA are worked out from your position and course against the target's,
-so they appear only when your own boat has a fix, and only while the target is
-still closing. A vessel already past its nearest point shows neither.
+so they appear only when your own boat has a fix and a course, and only while the
+target is still closing. When your boat moves and its course is missing, the chart says
+"No own course: no collision alarm". A vessel already past its nearest point shows neither.
 
 ## Reading the aids to navigation
 

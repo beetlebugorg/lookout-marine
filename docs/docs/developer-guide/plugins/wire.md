@@ -388,7 +388,7 @@ batch can delete a stale object and set a new one with the same id.
 | `id` | all | Required. Yours, inside your namespace. |
 | `kind` | all | `symbol`, `polyline` or `polygon`. Required. |
 | `color` | all | A token, never an RGB. Required. |
-| `sym` | symbol | `ownship`, `target`, `aton`, `aton_virtual`, `target_old` or `aton_old`. Required. |
+| `sym` | symbol | `ownship`, `target`, `aton`, `aton_virtual`, `target_old`, `aton_old` or `distress`. Required. |
 | `at` | symbol | `[lon, lat]`. Required. |
 | `rot_deg` | symbol | True bearing, clockwise from north. Default 0. |
 | `scale` | symbol | Default 1. Outside 0.05..20 it is reset to 1. |

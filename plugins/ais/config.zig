@@ -16,6 +16,7 @@
 //!   zig test --dep lk2 -Mroot=plugins/ais/config.zig -Mlk2=plugins/common/lk2.zig
 
 const std = @import("std");
+const distress = @import("distress.zig");
 const lk = @import("lk2");
 
 const knot_mps: f64 = 1852.0 / 3600.0;
@@ -104,17 +105,8 @@ pub const Tuned = struct {
     /// that has not sent its speed is not a slow one. A signal of distress drifts,
     /// and somebody waits there.
     pub fn hidden(self: Tuned, mmsi: u32, sog_mps: ?f64, aton: bool) bool {
-        if (aton or distress(mmsi)) return false;
+        if (aton or distress.kind(mmsi) != null) return false;
         return (sog_mps orelse return false) < self.min_sog_mps;
-    }
-
-    /// True for the numbers of a radar transponder of a life raft (970), a person in
-    /// the water (972), and an emergency beacon (974), ITU-R M.585.
-    fn distress(mmsi: u32) bool {
-        return switch (mmsi / 1_000_000) {
-            970, 972, 974 => true,
-            else => false,
-        };
     }
 };
 

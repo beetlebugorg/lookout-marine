@@ -672,7 +672,8 @@ test "a ship at anchor that the speed limit hides rings and shows until it is we
     try still(&rig, unknown_mmsi, null, 0, 5_000);
     try still(&rig, raft_mmsi, 0, 0, 5_000);
     try waitForColor(&rig, unknown_mmsi, .target);
-    try waitForColor(&rig, raft_mmsi, .target);
+    try waitForColor(&rig, raft_mmsi, .target_danger);
+    try must(picksHave(rig.ov, "Search and rescue beacon"), "the beacon says what it is");
     try std.testing.expectEqual(null, colorOf(rig.ov, target_mmsi));
     try std.testing.expectEqual(null, colorOf(rig.ov, other_mmsi));
     try must(!alarmed(rig.log), "no alarm at 2000 s");

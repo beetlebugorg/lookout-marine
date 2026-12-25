@@ -20,6 +20,7 @@ const std = @import("std");
 const lk = @import("lk2");
 const cpa = @import("cpa.zig");
 const aton = @import("aton.zig");
+const distress = @import("distress.zig");
 
 /// The MMSI, as text: it is an identifier, not a quantity, and nobody wants it
 /// with a thousands separator or sorted as a number. A row has the id of the
@@ -77,15 +78,16 @@ pub fn vessel(
         .id = id,
         // The one ruling the shell may not overturn: an alarmed target holds
         // the top of the table whatever column the mariner sorted by.
-        .band = @as(i32, if (in_gate) 0 else 1),
-        .name = if (t.name().len > 0) t.name() else null,
+        // So does somebody in need.
+        .band = @as(i32, if (in_gate or distress.kind(t.mmsi) != null) 0 else 1),
+        .name = if (distress.kind(t.mmsi)) |what| what else if (t.name().len > 0) t.name() else null,
         .mmsi = id[1..],
         .range = rangeTo(own, at),
         .brg = bearingTo(own, at),
         .sog = t.sog_mps,
         .cpa = cpa_m,
         .tcpa = tcpa_s,
-        .state = @as(?[]const u8, if (in_gate) "alarm" else if (old) "old" else null),
+        .state = @as(?[]const u8, if (in_gate or distress.kind(t.mmsi) != null) "alarm" else if (old) "old" else null),
         .lat = at.lat,
         .lon = at.lon,
     });

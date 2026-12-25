@@ -720,6 +720,7 @@ pub fn build(b: *std.Build) void {
         "plugins/ais/vector.zig",
         "plugins/ais/config.zig",
         "plugins/ais/age.zig",
+        "plugins/ais/distress.zig",
         "plugins/ais/aton.zig",
         "plugins/laylines/geo.zig",
         "plugins/laylines/config.zig",
