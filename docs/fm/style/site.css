@@ -50,6 +50,9 @@
   --mono: "IBM Plex Mono", ui-monospace, "SF Mono", "Cascadia Code", "DejaVu Sans Mono", Menlo, Consolas, monospace;
   /* The sizes of the beetlebug sites, as in the site kit (kit/bb.css). */
   --wrap: 1180px;
+  /* The search field is a little narrower than in the kit: "Lookout Marine"
+     is a long name, and beside a field of 440 pixels the bar cut it. */
+  --bb-search-w: clamp(120px, 100vw - 820px, 380px);
   --gutter: clamp(16px, 4vw, 24px);
   --measure: 41rem;
   --fs-body: 16px;
