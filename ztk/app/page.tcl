@@ -58,6 +58,10 @@ namespace eval page {
     variable next 0
     # The first row of the foot, in `order`, or nothing
     variable foot ""
+    # The steps of the first start, while the page is one of them (app/setup/flow.tcl):
+    # `back` runs for Back on the first page, `left` when the panel goes, `foot PAGE`
+    # adds rows, and `close PAGE` gives the word in the place of the cross
+    variable guide {}
     # The value of each switch, by its path
     variable value
     array set value {}
@@ -79,6 +83,7 @@ proc page::open {name args} {
     screen::rest
     # A second press on the button of the bar closes it.
     if {[shown] && [lindex $trail 0] eq [list $name {*}$args]} { close; return }
+    if {[shown]} Leave
     set trail [list [list $name {*}$args]]
     Make
     screen::layout
@@ -92,7 +97,14 @@ proc page::go {name args} {
 
 proc page::back {} {
     variable trail
-    if {[llength $trail] < 2} { close; return }
+    variable guide
+    if {[llength $trail] < 2} {
+        set back [dict getdef $guide back ""]
+        if {$back ne ""} { set guide {} }
+        close
+        {*}$back
+        return
+    }
     set trail [lrange $trail 0 end-1]
     Turn
 }
@@ -103,6 +115,14 @@ proc page::close {} {
     variable trail {}
     variable rows {}
     screen::layout
+    Leave
+}
+
+proc page::Leave {} {
+    variable guide
+    set left [dict getdef $guide left ""]
+    set guide {}
+    {*}$left
 }
 
 proc page::refresh {{name ""}} {
@@ -189,6 +209,8 @@ proc page::Fill {} {
     set order {}
     lassign [dict get $pages $name] body title
     {*}$body {*}$args
+    variable guide
+    if {$guide ne ""} { {*}[dict get $guide foot] $name }
     foreach key $old {
         if {$key in $order} continue
         set w [dict get $rows $key]
@@ -215,6 +237,16 @@ proc page::Fill {} {
     set deep [expr {[llength $trail] > ([Beside] ? 2 : 1)}]
     if {$title ne ""} { set name [{*}$title {*}$args] }
     if {[Beside] && !$deep} { set name Settings }
+    # The first page of the setup has a page before it too.
+    if {$guide ne ""} { set deep 1 }
+    set word [expr {$guide eq "" ? "" : [{*}[dict get $guide close] [lindex $trail end 0]]}]
+    if {[.page.top.close cget -text] ne $word} {
+        # With a text, the two sizes are characters and lines, and the class has them.
+        set size [expr {$word eq "" ? 44 : 0}]
+        .page.top.close configure -text $word -image [expr {$size ? "icon-close" : ""}] -width $size -height $size
+        ztk::class .page.top.close [expr {$word eq "" ? "remove" : "add"}] word
+        ztk::accessible .page.top.close -name [expr {$word eq "" ? "Close" : $word}]
+    }
     if {[.page.top.title cget -text] ne $name} { .page.top.title configure -text $name }
     # The sign of the button begins where the words of the rows begin.
     if {$deep} { pack .page.top.back -side left -before .page.top.title } else { pack forget .page.top.back }
@@ -429,7 +461,7 @@ proc page::choice {name sub is command image {more ""}} {
         # The check says it with more than a color.
         button $w.c -image icon-none -width 38 -height 48
         ztk::class $w.c add to
-        ztk::accessible $w.c -name $name -role radio
+        ztk::accessible $w.c -name $name
         pack $w.c -in $w.both -side left
         raise $w.c
         if {$more ne ""} {
@@ -536,11 +568,12 @@ proc page::to {name sub text command {bad 0} {icon icon-next}} {
         # The arrow of a row with no value stands below those of the others.
         button $w.c -compound right -anchor e
         ztk::class $w.c add to
-        ztk::accessible $w.c -name $name
         Control $w $w.c
         Words $w $w.c
     }
     Set $w.c $text
+    # A row with no arrow has the work of its press in its name.
+    ztk::accessible $w.c -name [expr {$icon eq "" ? "$name: [string tolower $text 0 0]" : $name}]
     $w.c configure -image $icon
     ztk::class $w.c [expr {$icon eq "" ? "add" : "remove"}] do
     # An arrow has free room of its own at its right.
@@ -620,7 +653,7 @@ proc page::buttons {list} {
             grid $w.b$n -row 0 -column $n -sticky ew -padx [list [expr {$n ? 6 : 20}] [expr {$n == [llength $list] - 1 ? 20 : 6}]] -pady 8
             grid columnconfigure $w $n -weight 1 -uniform one
         }
-        $w.b$n configure -command $command
+        $w.b$n configure -command $command -state [expr {$command eq "" ? "disabled" : "normal"}]
         incr n
     }
 }

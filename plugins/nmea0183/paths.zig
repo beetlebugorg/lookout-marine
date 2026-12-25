@@ -3,8 +3,7 @@
 //! one `ais_upsert` target.
 //!
 //! Nothing here talks to the host, so `zig test paths.zig` runs it natively
-//! against the same fixtures the parser is tested with. The only imports are
-//! `std` and the sibling parser.
+//! against the same fixtures the parser is tested with.
 //!
 //! Units are SI on both sides but not in between: the parser already returns
 //! sentence speeds in m/s, while an AIS position report carries speed over
@@ -12,6 +11,7 @@
 //! metres per second like everything else crossing the API.
 
 const std = @import("std");
+const lk = @import("lk2");
 const parser = @import("parser.zig");
 
 const knot_mps = 1852.0 / 3600.0;
@@ -25,12 +25,15 @@ const knot_mps = 1852.0 / 3600.0;
 pub const Path = enum {
     position,
     heading_true,
+    heading_mag,
+    variation,
     cog_true,
     sog,
     depth,
     wind_speed_apparent,
     wind_angle_apparent,
     wind_direction_true,
+    wind_speed_true,
     rudder_angle,
     attitude_roll,
     attitude_pitch,
@@ -42,12 +45,15 @@ pub const Path = enum {
         return switch (self) {
             .position => "navigation.position",
             .heading_true => "navigation.headingTrue",
+            .heading_mag => "navigation.headingMagnetic",
+            .variation => "navigation.magneticVariation",
             .cog_true => "navigation.courseOverGroundTrue",
             .sog => "navigation.speedOverGround",
             .depth => "environment.depth.belowTransducer",
             .wind_speed_apparent => "environment.wind.speedApparent",
             .wind_angle_apparent => "environment.wind.angleApparent",
             .wind_direction_true => "environment.wind.directionTrue",
+            .wind_speed_true => "environment.wind.speedTrue",
             .rudder_angle => "steering.rudderAngle",
             .attitude_roll => "navigation.attitude.roll",
             .attitude_pitch => "navigation.attitude.pitch",
@@ -66,11 +72,14 @@ pub const Value = union(enum) {
 pub const Update = struct {
     path: Path,
     value: Value,
+    /// Only with `.heading_mag`: the variation that the compass itself sent, in
+    /// degrees with east positive. It goes before the one of a GPS.
+    variation: ?f64 = null,
 };
 
-/// The most any one sentence yields: RMC gives position, speed and course, and
-/// an XDR gives heel, trim and rudder angle.
-pub const max_updates = 3;
+/// The most any one sentence yields: RMC gives position, speed, course and
+/// variation.
+pub const max_updates = 4;
 
 pub const Updates = struct {
     buf: [max_updates]Update = undefined,
@@ -80,6 +89,13 @@ pub const Updates = struct {
         const x = v orelse return;
         if (!std.math.isFinite(x)) return;
         self.push(.{ .path = path, .value = .{ .number = x } });
+    }
+
+    fn magnetic(self: *Updates, heading: ?f64, variation: ?f64) void {
+        const x = heading orelse return;
+        if (!std.math.isFinite(x)) return;
+        const own = if (variation) |v| (if (std.math.isFinite(v)) v else null) else null;
+        self.push(.{ .path = .heading_mag, .value = .{ .number = lk.normalizeDeg(x) }, .variation = own });
     }
 
     fn position(self: *Updates, lat: ?f64, lon: ?f64) void {
@@ -106,13 +122,15 @@ pub const Updates = struct {
 /// guess.
 ///
 /// Judgement calls, all one line to change:
+///   * a magnetic heading (`HDM`, `HDG`, and `VHW` with no true one) is never
+///     given out as a true one here. The caller adds the variation, because the
+///     compass seldom sends it and the GPS does.
 ///   * a `VHW` true heading publishes as `navigation.headingTrue` — the same
 ///     quantity `HDT` carries. Speed through the water has no frozen path and
 ///     is dropped.
 ///   * `MWV` with the true reference is dropped: its angle is relative to the
-///     bow, and the only frozen true-wind path is a compass direction.
-///   * `MWD` wind speed is dropped for the same reason — the frozen speed path
-///     is the apparent one.
+///     bow, and the path of the true wind is a compass direction. `MWD` has
+///     that direction and the speed that belongs to it.
 ///   * an AIVDM sentence yields nothing here; it goes through the assembler
 ///     and `fromAis`.
 ///   * `XDR` is a list of transducers a boat's own instruments name. The three
@@ -122,21 +140,24 @@ pub fn fromSentence(s: parser.Sentence) Updates {
     var out = Updates{};
     switch (s) {
         .rmc => |r| {
-            if (!r.valid) return out;
+            if (!r.valid or r.mode == no_fix) return out;
             out.position(r.lat, r.lon);
             out.number(.sog, r.sog_mps);
             out.number(.cog_true, r.cog_true);
+            out.number(.variation, r.variation);
         },
         .gga => |g| {
             if (g.quality == 0) return out;
             out.position(g.lat, g.lon);
         },
         .vtg => |v| {
+            if (v.mode == no_fix) return out;
             out.number(.sog, v.sog_mps);
             out.number(.cog_true, v.cog_true);
         },
         .hdt => |h| out.number(.heading_true, h.heading_true),
-        .hdg => |h| out.number(.heading_true, h.heading_true),
+        .hdm => |h| out.magnetic(h.heading_mag, null),
+        .hdg => |h| out.magnetic(h.heading_mag, h.variation),
         .dpt => |d| out.number(.depth, d.depth_m),
         .dbt => |d| out.number(.depth, d.depth_m),
         .mwv => |w| {
@@ -144,8 +165,14 @@ pub fn fromSentence(s: parser.Sentence) Updates {
             out.number(.wind_speed_apparent, w.speed_mps);
             out.number(.wind_angle_apparent, w.angle_deg);
         },
-        .mwd => |w| out.number(.wind_direction_true, w.direction_true),
-        .vhw => |v| out.number(.heading_true, v.heading_true),
+        .mwd => |w| {
+            out.number(.wind_direction_true, w.direction_true);
+            out.number(.wind_speed_true, w.speed_mps);
+        },
+        .vhw => |v| if (v.heading_true != null)
+            out.number(.heading_true, v.heading_true)
+        else
+            out.magnetic(v.heading_mag, null),
         .mtw => |m| out.number(.water_temperature, m.temp_k),
         .vlw => |v| {
             out.number(.log_total, v.total_m);
@@ -160,6 +187,9 @@ pub fn fromSentence(s: parser.Sentence) Updates {
     }
     return out;
 }
+
+/// The mode letter of an RMC or a VTG from a receiver that has no fix.
+const no_fix = 'N';
 
 /// The XDR transducer names read here. The standard fixes the type and unit
 /// letters and leaves the name to the device, so these are the spellings the
@@ -193,8 +223,8 @@ pub const TargetFields = struct {
 /// dimensions, or a message from MMSI 0.
 ///
 /// A position report with every field on its "not available" sentinel still
-/// returns a target: the MMSI was heard, and refreshing its timestamp is what
-/// keeps a station that is transmitting from ageing out of the store.
+/// returns a target: the MMSI was heard. A target that has a position keeps the
+/// age of that position, so it turns old on the chart while it has no new one.
 pub fn fromAis(msg: parser.AisMessage) ?TargetFields {
     switch (msg) {
         .position => |p| {
@@ -255,12 +285,15 @@ fn expectNumber(u: Updates, path: Path, expected: f64, eps: f64) !void {
 test "path text matches the frozen names" {
     try testing.expectEqualStrings("navigation.position", Path.position.text());
     try testing.expectEqualStrings("navigation.headingTrue", Path.heading_true.text());
+    try testing.expectEqualStrings("navigation.headingMagnetic", Path.heading_mag.text());
+    try testing.expectEqualStrings("navigation.magneticVariation", Path.variation.text());
     try testing.expectEqualStrings("navigation.courseOverGroundTrue", Path.cog_true.text());
     try testing.expectEqualStrings("navigation.speedOverGround", Path.sog.text());
     try testing.expectEqualStrings("environment.depth.belowTransducer", Path.depth.text());
     try testing.expectEqualStrings("environment.wind.speedApparent", Path.wind_speed_apparent.text());
     try testing.expectEqualStrings("environment.wind.angleApparent", Path.wind_angle_apparent.text());
     try testing.expectEqualStrings("environment.wind.directionTrue", Path.wind_direction_true.text());
+    try testing.expectEqualStrings("environment.wind.speedTrue", Path.wind_speed_true.text());
     try testing.expectEqualStrings("steering.rudderAngle", Path.rudder_angle.text());
     try testing.expectEqualStrings("navigation.attitude.roll", Path.attitude_roll.text());
     try testing.expectEqualStrings("navigation.attitude.pitch", Path.attitude_pitch.text());
@@ -269,9 +302,10 @@ test "path text matches the frozen names" {
     try testing.expectEqualStrings("navigation.trip.log", Path.log_trip.text());
 }
 
-test "RMC yields position, speed over ground and course" {
+test "RMC yields position, speed over ground, course and variation" {
     const u = only(try parser.parse(fx.rmc));
-    try testing.expectEqual(@as(usize, 3), u.slice().len);
+    try testing.expectEqual(@as(usize, 4), u.slice().len);
+    try expectNumber(u, .variation, fx.rmc_expect.variation, 1e-9);
     const p = find(u, .position) orelse return error.PathMissing;
     try testing.expect(p == .position);
     try testing.expectApproxEqAbs(fx.rmc_expect.lat, p.position.lat, 1e-9);
@@ -303,10 +337,30 @@ test "VTG yields speed and course, in m/s" {
     try expectNumber(u, .cog_true, 54.7, 1e-9);
 }
 
-test "HDT and HDG yield a true heading, HDG only with a variation" {
+test "a VTG with no fix does not say that the boat stands still" {
+    try testing.expectEqual(@as(usize, 0), only(try parser.parse(fx.vtg_nofix)).slice().len);
+    // The same zeroes with a fix are a boat at anchor, and they count.
+    const u = only(try parser.parse(fx.vtg_stopped));
+    try expectNumber(u, .sog, 0, 1e-12);
+    // An older device has no mode letter, and it counts as well.
+    try testing.expectEqual(@as(usize, 2), only(try parser.parse(fx.vtg)).slice().len);
+}
+
+test "HDT yields a true heading, and HDM and HDG a magnetic one" {
     try expectNumber(only(try parser.parse(fx.hdt)), .heading_true, 274.07, 1e-9);
-    try expectNumber(only(try parser.parse(fx.hdg)), .heading_true, 94.0, 1e-9);
-    try testing.expectEqual(@as(usize, 0), only(try parser.parse(fx.hdg_novar)).slice().len);
+
+    const hdg = only(try parser.parse(fx.hdg));
+    try testing.expectEqual(@as(usize, 1), hdg.slice().len);
+    try expectNumber(hdg, .heading_mag, 101.1, 1e-9);
+    try testing.expectApproxEqAbs(@as(f64, -7.1), hdg.slice()[0].variation.?, 1e-9);
+
+    const novar = only(try parser.parse(fx.hdg_novar));
+    try expectNumber(novar, .heading_mag, 101.1, 1e-9);
+    try testing.expect(novar.slice()[0].variation == null);
+
+    const hdm = only(try parser.parse(fx.hdm));
+    try testing.expectEqual(@as(usize, 1), hdm.slice().len);
+    try expectNumber(hdm, .heading_mag, 101.1, 1e-9);
 }
 
 test "DPT and DBT yield depth below the transducer" {
@@ -322,14 +376,19 @@ test "MWV yields apparent wind, signed to starboard; true reference is dropped" 
     try testing.expectEqual(@as(usize, 0), only(try parser.parse(fx.mwv_true)).slice().len);
 }
 
-test "MWD yields the true wind direction" {
+test "MWD yields the direction and the speed of the true wind" {
     const u = only(try parser.parse(fx.mwd));
-    try testing.expectEqual(@as(usize, 1), u.slice().len);
+    try testing.expectEqual(@as(usize, 2), u.slice().len);
+    try expectNumber(u, .wind_speed_true, 12.0 * 1852.0 / 3600.0, 1e-9);
     try expectNumber(u, .wind_direction_true, 220.0, 1e-9);
 }
 
-test "VHW yields a true heading" {
+test "VHW yields a true heading, or a magnetic one when it has no true one" {
     try expectNumber(only(try parser.parse(fx.vhw)), .heading_true, 274.0, 1e-9);
+    // With the true field empty, the magnetic one is what the log knows.
+    const mag = only(try parser.parse(fx.vhw_mag));
+    try testing.expectEqual(@as(usize, 1), mag.slice().len);
+    try expectNumber(mag, .heading_mag, 262.0, 1e-9);
 }
 
 test "XDR yields heel and trim as attitude, and the rudder angle, in degrees" {

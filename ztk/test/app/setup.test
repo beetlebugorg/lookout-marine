@@ -1,0 +1,182 @@
+# The steps of the first start: from the first page to a chart, and back. The core
+# is a stand-in.
+
+source [file join [file dirname [file normalize [info script]]] screen.tcl]
+
+proc tk_getOpenFile {args} { return $::chosen }
+set chosen ""
+
+# The first page, with no chart on this device
+set work {state working path /c/charts.zip done 12 total 42 chart US5MD1MC reason {} left 170}
+proc begin {args} {
+    screen_on phone {*}$args
+    set ::noaa::agreed 0
+    set ::noaa::picked {}
+    set ::noaa::touched 0
+    set ::noaa::cost {}
+    set ::preparing::from library
+    ready::watch
+    start::show
+    drive::Settle
+}
+proc here {} { expr {[winfo exists .start] ? "Start" : [page::at]} }
+# The button TEXT: 1 when a person can press it, 0 when it is off, or nothing
+proc can {text} {
+    foreach w [drive::Widgets .page] {
+        if {[winfo class $w] eq "Button" && [winfo ismapped $w] && [$w cget -text] eq $text} { return [expr {[$w cget -state] ne "disabled"}] }
+    }
+}
+# NAME of a row to the word at its right
+proc word_of {name} {
+    foreach w [dict values $::page::rows] { if {[winfo exists $w.word] && [$w.name cget -text] eq $name} { return [$w.word cget -text] } }
+}
+proc order {args} { set ::core::noaa $args; core::tell Noaa; drive::Settle }
+
+test setup.source-1 {each of the three sources leads to its page} -body {
+    set out {}
+    foreach source {"Get free charts from NOAA" "Use charts on this device" "Choose an online chart"} {
+        begin
+        drive::click $source
+        lappend out [here]
+        drive::click Back
+        lappend out [here]
+    }
+    set out
+} -result {Waters Start Charts Start Shown Start}
+
+test setup.coverage-1 {the map is a step of the setup, and with no water the button to go on is off} -body {
+    begin
+    drive::click "Get free charts from NOAA"
+    set out [list [drive::sees "Mid-Atlantic on the map"] [can "Get them"]]
+    drive::click "Mid-Atlantic on the map"
+    lappend out [can "Get them"]
+    drive::click "Mid-Atlantic on the map"
+    lappend out [can "Get them"]
+} -result {1 0 1 0}
+
+test setup.flow-1 {NOAA: the waters, the terms, the boat, and the work, and back at each step} -body {
+    begin
+    drive::click "Get free charts from NOAA"
+    drive::click "Mid-Atlantic on the map"
+    drive::click "Get them"
+    set out [here]
+    drive::click "I agree"
+    lappend out [here] [core::calls {noaa apply *}]
+    order work running loading 1 done 12 total 118 bytes 9800000 size 96000000
+    drive::fill "Draft in meters" 1.8
+    drive::click "Go on"
+    lappend out [here] [settings::get safety-contour] [::lookout::mariner boat]
+    foreach n {1 2 3} { drive::click Back; lappend out [here] }
+    # A person who comes back finds the choice again, and the work goes on.
+    drive::click "Get free charts from NOAA"
+    lappend out $::noaa::picked [::lookout::setup done]
+    foreach n {1 2} { drive::click "Go on"; lappend out [here] }
+    drive::click "Show the chart"
+    lappend out [here] [::lookout::setup done]
+} -result {Terms Boat {{noaa apply d5}} Preparing 5.0 {1.8 0.6} Boat Waters Start d5 0 Boat Preparing {} 1}
+
+test setup.flow-2 {files of this device: the list, the boat, and the work} -body {
+    set ::chosen /c/US5MD1MC.000
+    begin
+    drive::click "Use charts on this device"
+    set out [list [here] [core::calls {library prepare *}]]
+    set ::core::progress {state working path /c/US5MD1MC.000 done 1 total 4 chart {} reason {}}
+    core::tell Library
+    drive::click "Go on"
+    lappend out [here]
+    drive::fill "Draft in meters" 1.8
+    drive::click "Go on"
+    lappend out [here]
+    set ::core::progress {state done path /c/US5MD1MC.000 done 4 total 4 chart {} reason {}}
+    set ::core::charts /d/US5MD1MC.pmtiles
+    core::tell Library
+    drive::Settle
+    lappend out [here] [word_of "Making the charts"] [core::calls {chart open *}]
+    drive::click "Show the chart"
+    lappend out [here] [::lookout::setup done]
+} -cleanup { set ::chosen "" } -result {Charts {{library prepare /c/US5MD1MC.000}} Boat Preparing Preparing {4 of 4} {{chart open /d/US5MD1MC.pmtiles}} {} 1}
+
+test setup.flow-3 {with no file the button to go on is off, and an online chart ends the setup} -body {
+    begin
+    drive::click "Use charts on this device"
+    set out [list [here] [can "Go on"]]
+    drive::click Back
+    drive::click "Choose an online chart"
+    lappend out [can "Go on"]
+    drive::click "Open Waters Seamap" -role button
+    lappend out [can "Go on"]
+    drive::click "Go on"
+    lappend out [here] [online::shown] [::lookout::setup done]
+} -result {Charts 0 0 1 {} 1 1}
+
+test setup.flow-4 {"Later" is at each step, and the app does not ask again} -body {
+    set out {}
+    foreach step {0 1 2 3} {
+        begin
+        if {$step == 0} { drive::click "Set up later" } else {
+            drive::click "Get free charts from NOAA"
+            drive::click "Mid-Atlantic on the map"
+            if {$step > 1} { drive::click "Get them" }
+            if {$step > 2} { drive::click "I agree" }
+            drive::click Later
+        }
+        lappend out [here] [::lookout::setup done]
+    }
+    # The pages outside of the setup have no word and no step.
+    page::open Charts
+    lappend out [drive::sees Close] [drive::sees Later] [drive::sees Back] [can "Go on"]
+} -result {{} 1 {} 1 {} 1 {} 1 1 0 0 {}}
+
+test setup.flow-5 {"Go on" waits for the draft, and "Later" keeps the depths of the core also with a number in the field} -body {
+    begin
+    drive::click "Get free charts from NOAA"
+    setup::next
+    page::go Boat
+    drive::Settle
+    set out [list [here] [can "Go on"]]
+    setup::next
+    lappend out [here] [::lookout::mariner boat]
+    drive::fill "Draft in meters" 1.
+    lappend out [can "Go on"]
+    drive::fill "Draft in meters" 31
+    lappend out [can "Go on"]
+    drive::fill "Draft in meters" 1
+    drive::click Later
+    drive::Settle
+    lappend out [here] [::lookout::mariner boat] [settings::get safety-contour] [::lookout::setup done]
+} -result {Boat 0 Boat {} 1 0 {} {} 5.0 1}
+
+test setup.importing-1 {the last page has the download, the charts, and the count of each scale} -body {
+    begin
+    drive::click "Get free charts from NOAA"
+    setup::next
+    order work running loading 1 done 12 total 118 bytes 9800000 size 96000000
+    page::go Preparing
+    set out [list [word_of Download] [word_of "Making the charts"] [drive::sees "10 MB of 96 MB"]]
+    foreach n {4 40} {
+        order work running preparing 1 done 118 total 118 prepared $n toprepare 118 \
+            bands [list General [list done [expr {min($n, 8)}] total 8] Harbor [list done [expr {$n - min($n, 8)}] total 110]]
+        lappend out [word_of "Making the charts"] [word_of General] [word_of Harbor]
+    }
+    order work done done 118 total 118 prepared 118 toprepare 118 bands {General {done 8 total 8} Harbor {done 110 total 110}}
+    lappend out [word_of "Making the charts"] [can Stop] [drive::sees "All charts are ready."]
+} -result {{12 of 118} Waits 1 {4 of 118} {4 of 8} {0 of 110} {40 of 118} {8 of 8} {32 of 110} {118 of 118} {} 1}
+
+test setup.importing-2 {"Stop" opens the chart with what is ready} -body {
+    set ::chosen /c/charts.zip
+    begin
+    drive::click "Use charts on this device"
+    set ::core::progress [dict merge $::work {done 12 total 42 bands {General {done 8 total 8} Harbor {done 4 total 34}}}]
+    core::tell Library
+    drive::click "Go on"
+    drive::fill "Draft in meters" 1.8
+    drive::click "Go on"
+    set out [list [word_of General] [word_of Harbor] [drive::sees "About 3 minutes left"]]
+    drive::click Stop
+    lappend out [core::calls {library stop}]
+    dict set ::core::progress state stopped
+    set ::core::charts {/d/US2.pmtiles /d/US5.pmtiles}
+    core::tell Library
+    drive::Settle
+    lappend out [core::calls {chart open *}] [can Stop] [can "Show the chart"]
+} -cleanup { set ::chosen "" } -result {{8 of 8} {4 of 34} 1 {{library stop}} {{chart open {/d/US2.pmtiles /d/US5.pmtiles}}} {} 1}

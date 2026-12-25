@@ -9,11 +9,19 @@
 #   hud::status WHO TEXT ?COMMAND?
 #                                what the app does before the first chart is there,
 #                                such as "Finding your charts…". A press runs
-#                                COMMAND. "" ends the words of WHO
+#                                COMMAND. "" ends the words of WHO. The first of
+#                                "ready", "chart", "old", "editions", and "notice"
+#                                has the line
 #   hud::says                    1 while the line has words
+#   hud::called                  the name of the thing under the cross as the line
+#                                writes it, or "" with none. The words of the app
+#                                are not in it
 #
 #   hud::whatsize ROOM           {WIDTH HEIGHT} of the line now, with ROOM points
 #                                for its width
+#
+# The arrow points down: the report opens there, out of this line, and the line is
+# the first line of it (pick/report.tcl).
 #
 # The words of the cross go before those of the app. It stands at the top, where
 # the hand that moves the chart does not cover it. An alarm and a fault have
@@ -58,7 +66,7 @@ proc hud::what {w command changed} {
     ztk::class $w.name add what
     place $w.name -x 0 -y 0 -width 120 -height 40
     # The arrow has its own place, so no long name goes under it.
-    label $w.go -image icon-next
+    label $w.go -image icon-arrow0
     ztk::class $w.go add whatgo
     bind $w.go <ButtonRelease-1> hud::Press
 }
@@ -77,10 +85,18 @@ proc hud::status {who text {command ""}} {
 
 proc hud::says {} { variable talks; return $talks }
 
+proc hud::called {} {
+    variable name
+    variable lineroom
+    lassign $name title about
+    if {$title eq ""} { return "" }
+    Fitted [expr {$lineroom - 62}] $title $about
+}
+
 # The words of the app now, as {TEXT COMMAND}
 proc hud::Status {} {
     variable statuses
-    foreach who {ready chart} { if {[dict exists $statuses $who]} { return [dict get $statuses $who] } }
+    foreach who {ready chart old editions notice} { if {[dict exists $statuses $who]} { return [dict get $statuses $who] } }
 }
 
 proc hud::Press {} {
@@ -106,13 +122,14 @@ proc hud::Say {} {
         lassign $name title about
         # The line comes with its first words.
         if {$title eq ""} return
-        set text [Fitted [expr {$lineroom - 58}] $title $about]
+        set text [called]
         set says [expr {$title eq "" ? "What is here" : "Open the report: $title"}]
         set arrow 1
     } elseif {$status ne ""} {
         lassign $status text command
         set says $text
-        set arrow [expr {$command ne ""}]
+        # A page opens from the foot, so no arrow points down to it.
+        set arrow 0
     } else {
         if {$talks} { after $pause hud::Quiet }
         return
@@ -123,7 +140,7 @@ proc hud::Say {} {
     if {$arrow} { place $what.go -relx 1 -y 20 -x -10 -anchor e } else { place forget $what.go }
     set lines [split $text \n]
     set wide [tcl::mathfunc::max {*}[lmap line $lines { font measure {Inter -16 bold} $line }]]
-    set lineneed [list [expr {min($lineroom, max(120, $wide + ($arrow ? 58 : 28)))}] [expr {[llength $lines] > 1 ? 56 : 40}]]
+    set lineneed [list [expr {min($lineroom, max(120, $wide + ($arrow ? 62 : 28)))}] [expr {[llength $lines] > 1 ? 56 : 40}]]
     if {!$talks} {
         motion::size $what {*}$lineneed
         set linegoal $lineneed

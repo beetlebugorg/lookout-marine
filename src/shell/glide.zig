@@ -11,11 +11,13 @@ const std = @import("std");
 const camera = @import("charttable").camera;
 
 pub const Glide = struct {
-    /// A new view that is farther away starts this near, in lengths of the
-    /// screen and in zoom levels. The way between holds charts that nobody
-    /// asked for, and loading them makes the last part late.
+    /// A new view that is farther away than this, in lengths of the screen and
+    /// in zoom levels, has a way with charts that nobody asked for, and loading
+    /// them makes the last part late. It starts `near` its end, with the zoom
+    /// and the turn of the end: one picture has all of that way.
     const far = 0.75;
     const levels = 2.0;
+    const near = 0.1;
     /// A late frame moves the view by two frames at most, as the camera does.
     const longest_step = 0.033;
 
@@ -31,6 +33,8 @@ pub const Glide = struct {
     zoom0: f64 = 0,
     /// Null when the zoom stays, so that a person can zoom on the way.
     zoom1: ?f64 = null,
+    /// Only the turn is left: something else has the place and the zoom now.
+    only_turns: bool = false,
 
     /// `cam` has the new view, and `old` is the view to come from. `lead` is the
     /// place that leads, or null for the middle of the view.
@@ -44,28 +48,34 @@ pub const Glide = struct {
         const centre1 = cam.center;
 
         const whole = 2.0 * std.math.pi;
-        const turn = rotation1 - old.rotation;
+        var turn = rotation1 - old.rotation;
         cam.rotation = old.rotation;
-        cam.zoom = zoom1 - std.math.clamp(zoom1 - old.zoom, -levels, levels);
+        cam.zoom = old.zoom;
         cam.center = old.center;
         var begin = cam.worldToScreen(place);
         const dx = begin.x - end.x;
         const dy = begin.y - end.y;
-        const long = std.math.hypot(dx, dy);
-        const most = far * @as(f64, @max(cam.vw, cam.vh));
-        if (long > most) begin = .{ .x = end.x + dx * most / long, .y = end.y + dy * most / long };
+        var long = std.math.hypot(dx, dy);
+        if (long > far * @as(f64, @max(cam.vw, cam.vh)) or @abs(zoom1 - old.zoom) > levels) {
+            const most = @min(long, near * @as(f64, @min(cam.vw, cam.vh)));
+            if (long > 0) begin = .{ .x = end.x + dx * most / long, .y = end.y + dy * most / long };
+            long = most;
+            turn = 0;
+            cam.rotation = rotation1;
+            cam.zoom = zoom1;
+        }
         self.* = .{
             .seconds = seconds,
             .place = place,
             .from = .{ begin.x, begin.y },
             .to = .{ end.x, end.y },
-            .rotation0 = old.rotation,
+            .rotation0 = cam.rotation,
             .turn = turn - whole * @round(turn / whole),
             .zoom0 = cam.zoom,
             .zoom1 = if (@abs(zoom1 - cam.zoom) > 1e-9) zoom1 else null,
         };
         // Less than a pixel is no way to go.
-        if (@min(long, most) < 1 and self.zoom1 == null and @abs(self.turn) < 1e-4) {
+        if (long < 1 and self.zoom1 == null and @abs(self.turn) < 1e-4) {
             cam.rotation = rotation1;
             cam.zoom = zoom1;
             cam.center = centre1;
@@ -92,13 +102,30 @@ pub const Glide = struct {
         if (t >= 1.0) self.on = false;
     }
 
-    /// The view stays where it is now. A hand on the chart does this.
+    /// The place and the zoom belong to something else from now on, such as a
+    /// finger that pans. The turn goes to its end, about the middle of the view:
+    /// without that, a chart that turns to north stays askew.
+    pub fn letGo(self: *Glide) void {
+        if (!self.on) return;
+        if (@abs(self.turn) < 1e-4) return self.stop();
+        self.only_turns = true;
+        self.zoom1 = null;
+    }
+
+    /// The rotation at the end of the turn, or null when nothing turns.
+    pub fn goal(self: *const Glide) ?f64 {
+        if (!self.on or @abs(self.turn) < 1e-4) return null;
+        return self.rotation0 + self.turn;
+    }
+
+    /// The view stays where it is now, the turn too.
     pub fn stop(self: *Glide) void {
         self.on = false;
     }
 
     fn put(self: *Glide, cam: *camera.Camera, e: f64) void {
         cam.rotation = self.rotation0 + self.turn * e;
+        if (self.only_turns) return;
         if (self.zoom1) |z| cam.zoom = self.zoom0 + (z - self.zoom0) * e;
         cam.placeAt(
             self.place,
@@ -146,6 +173,19 @@ test "a glide ends in the exact view, from near, from far, and with a turn" {
     }
 }
 
+test "a glide from far away comes in over the last part, with the zoom and the turn of the end" {
+    const new = testCamera(-76.4767, 38.9763, 14, 10);
+    for ([_]camera.Camera{ testCamera(-122.4, 37.8, 14, 90), testCamera(-76.4767, 38.9763, 9, 0) }) |old| {
+        var cam = new;
+        var g: Glide = .{};
+        g.start(&cam, old, null, 0.4);
+        const s = cam.worldToScreen(new.center);
+        try testing.expect(std.math.hypot(s.x - 400, s.y - 240) <= 48.01);
+        try testing.expectEqual(new.zoom, cam.zoom);
+        try testing.expectApproxEqAbs(new.rotation, cam.rotation, 1e-9);
+    }
+}
+
 test "own ship in its place stays there while the chart turns and a person zooms" {
     const ship = camera.lonLatToWorld(-76.47, 38.98);
     var old = testCamera(-76.4767, 38.9763, 14, 0);
@@ -165,6 +205,36 @@ test "own ship in its place stays there while the chart turns and a person zooms
     }
     try testing.expectApproxEqAbs(@as(f64, -2.0), cam.rotation, 1e-9);
     try testing.expect(cam.zoom > 14.9);
+}
+
+test "a glide that lets go of the place turns to its end about the middle" {
+    const old = testCamera(-76.5, 39.0, 12, 39);
+    var cam = old;
+    cam.rotation = 0;
+    var g: Glide = .{};
+    g.start(&cam, old, null, 0.4);
+    for (0..5) |_| g.tick(&cam, 0.016, null);
+    try testing.expect(cam.rotation > 0.1);
+    try testing.expectEqual(0, g.goal().?);
+    // A finger moves the chart on the way, and zooms it.
+    g.letGo();
+    cam.panPx(120, -40);
+    cam.zoom += 0.5;
+    const at = cam;
+    for (0..40) |_| g.tick(&cam, 0.016, null);
+    try testing.expect(!g.on);
+    try testing.expectApproxEqAbs(0, cam.rotation, 1e-12);
+    try testing.expectEqual(at.center, cam.center);
+    try testing.expectEqual(at.zoom, cam.zoom);
+    try testing.expectEqual(null, g.goal());
+
+    // With no turn, nothing is left of it.
+    cam = old;
+    cam.panPx(100, 0);
+    g.start(&cam, old, null, 0.4);
+    try testing.expect(g.on);
+    g.letGo();
+    try testing.expect(!g.on);
 }
 
 test "a glide with no time, or with no way to go, is at its end at once" {

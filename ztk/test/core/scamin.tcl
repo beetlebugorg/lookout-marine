@@ -68,13 +68,12 @@ proc report {} {
     return $out
 }
 
-lookout::library prepare $cell
-check "the cell is ready" {[until {[llength [lookout::library charts]] == 1}]}
-# The app shows the whole chart when one opens. A step of the test before that
-# would be undone.
+# As a person does it: the app opens the new chart and shows all of it. A step
+# of the test before that would be undone.
 set fitted 0
 trace add execution lookout::chart leave {apply {{call args} { if {[lindex $call 1] eq "fit"} { set ::fitted 1 } }}}
-lookout::chart open [lookout::library charts]
+ready::prepare $cell
+check "the cell is ready" {[until {[llength [lookout::library charts]] == 1}]}
 check "the chart opens" {[until {[lookout::chart state] eq "open" && $fitted}]}
 set limit 999999
 #: test pick.open-21 {a tap names an object at the scale where it just shows, and not one step before, at three latitudes}

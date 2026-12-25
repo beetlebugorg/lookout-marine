@@ -38,7 +38,7 @@ Use `/p:Platform=x64` on an x64 machine. The app is unpackaged and
 self-contained: the build copies the Windows App SDK runtime next to the exe.
 
 **A Debug CORE does not run.** `build-core.ps1 -Configuration Debug` passes
-`-Doptimize=Debug`, and the app then dies at startup with a stack overflow
+`-Doptimize=debug`, and the app then dies at startup with a stack overflow
 (`0xC00000FD`) — Zig's Debug frames do not fit the default 1 MB stack. The same
 shell relinked against a ReleaseFast core starts and runs normally, so it is the
 core's frames, not the shell's. To debug the SHELL, build the core Release and
@@ -54,27 +54,8 @@ never runs the binary, so it stays green.
 
 ### Plugins
 
-Own ship, AIS, NMEA 0183, Signal K and laylines are wasm plugins, and the host
-that runs them needs a WAMR archive built for this platform. Build it once:
-
-```powershell
-bash scripts/build-wamr.sh windows-arm64   # or windows-x64
-```
-
-Both targets write the **MSVC-ABI** archive with `zig cc`, into
-`vendor/wamr-dist-windows-arm64` or `-x64`. The ABI matters: the mingw archive
-the cross targets produce does not meet the shipping app, and the headers must
-be compiled with `WASM_API_EXTERN` and `WASM_RUNTIME_API_EXTERN` empty or the
-runtime declares its own API `dllimport` and the app's link ends in three
-unresolved `__imp_` symbols. On a machine without the Windows SDK,
-`bash scripts/build-wamr.sh windows-x64 --print-msvc` prints the cmake command
-to run there instead.
-
-With the archive in place `build-core.ps1` passes `-Dplugins=true` and
-normalizes `libvmlib.a` to `vmlib.lib`, which the vcxproj links after
-`lookout_marine.lib`. Without it the script builds a core with no host, warns,
-and removes any stale `vmlib.lib` — that build is a chartplotter with no own
-ship, no traffic and no instrument input.
+Own ship, AIS, NMEA 0183, Signal K and laylines are wasm plugins. The
+core runs them, with no other library.
 
 The modules travel beside the exe in `$(OutDir)plugins`, and the app loads them
 at every chart open, then the set a mariner installed under

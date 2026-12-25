@@ -120,14 +120,14 @@ The canvas does not do these things yet:
 
 ## Two things to decide or fix
 
-- The core builds with Zig 0.16 and ztk with Zig 0.17, so this folder has a build of its own and links the core as a C library. The core needs a move to 0.17.
+- This folder has a build of its own and links the core as a C library. Both need Zig 0.17, so the app can also import the core as Zig code.
 - The optimized build takes about 10 minutes on this machine. The debug build takes 42 seconds.
 
 ## Run it
 
 ```sh
-zig build lib -Doptimize=ReleaseFast     # Zig 0.16, in the root of the repository
-cd ztk/chart && zig build -Doptimize=debug   # Zig 0.17
+zig build lib -Doptimize=fast     # in the root of the repository
+cd ztk/chart && zig build -Doptimize=debug
 zig-out/bin/lookout-chart bake US5MD1MC.000 US5MD1MC.pmtiles
 LOOKOUT_VIEW=-76.4767,38.9763,14 zig-out/bin/lookout-chart US5MD1MC.pmtiles
 LOOKOUT_VIEW=-76.4767,38.9763,14 zig-out/bin/lookout-chart US5MD1MC.pmtiles check
@@ -139,8 +139,8 @@ LOOKOUT_SIZE=1920x1080 zig-out/bin/lookout-chart US5MD1MC.pmtiles bench 300 shot
 On Windows, build the core for windows-gnu, because ztk builds for no other ABI, and take the compiler_rt of Zig 0.16 out of libtile57.a, because the one of Zig 0.17 has the same symbols:
 
 ```sh
-zig build lib -Dtarget=x86_64-windows-gnu -Doptimize=ReleaseFast   # Zig 0.16
-zig ar d zig-out/lib/libtile57.a compiler_rt.obj                   # Zig 0.17
+zig build lib -Dtarget=x86_64-windows-gnu -Doptimize=fast
+zig ar d zig-out/lib/libtile57.a compiler_rt.obj
 cd ztk/chart && zig build -Dtarget=x86_64-windows-gnu
 ```
 
@@ -149,7 +149,7 @@ cd ztk/chart && zig build -Dtarget=x86_64-windows-gnu
 For a Raspberry Pi, `scripts/package-raspberry-pi.sh` builds everything on another machine and makes one file:
 
 ```sh
-ZIG16=... ZIG17=... sh scripts/package-raspberry-pi.sh 0.0.1 US5MD1MC.pmtiles
+sh scripts/package-raspberry-pi.sh 0.0.1 US5MD1MC.pmtiles
 ```
 
 On the Pi, in a terminal of its desktop:
@@ -172,14 +172,13 @@ The first run on a real Pi was on 2026-12-23: a Raspberry Pi 5 with 4 GB, Debian
 
 macOS needs no other library: the core has libpng and libwebp in it. `US5MD1MC.000` is in the repository tile57-testsuite, and in `bindings/go/testdata` of tile57. The bench needs a display: the headless backend draws no window.
 
-The folder of a Windows release, with the plugin host and the plugins:
+A folder with this test program for Windows, with the plugin host and the plugins:
 
 ```sh
-bash scripts/build-wamr.sh windows-x64-gnu
-zig build lib -Dtarget=x86_64-windows-gnu -Doptimize=ReleaseFast -Dplugins=true   # Zig 0.16
-zig build plugins -Doptimize=ReleaseFast                                         # Zig 0.16
-zig ar d zig-out/lib/libtile57.a compiler_rt.obj                                 # Zig 0.17
-cd ztk/chart && zig build package -Dtarget=x86_64-windows-gnu -Doptimize=ReleaseFast -Dplugins=true -Dversion=VERSION -Dplugin-dir=../../zig-out/plugins-bundled
+zig build lib -Dtarget=x86_64-windows-gnu -Doptimize=fast
+zig build plugins -Doptimize=fast
+zig ar d zig-out/lib/libtile57.a compiler_rt.obj
+cd ztk/chart && zig build package -Dtarget=x86_64-windows-gnu -Doptimize=fast -Dversion=VERSION -Dplugin-dir=../../zig-out/plugins-bundled
 ```
 
-`scripts/package-windows.sh VERSION` runs these steps and zips the folder as `LookoutMarine-VERSION-windows-x64.zip`, the name of the Windows zip of a release. The job windows of `release.yml` runs it. The steps write `zig-out/package/LookoutMarine/`: `LookoutMarine.exe`, made by `ztk bundle` of the pinned ztk with the icon, the name, and the version, and `plugins/`. The program asks `ztk.appbin.own` for its payload, so it has the app slot that `ztk bundle --runner` needs. macOS needs its frameworks in place of Vulkan. `US5MD1MC.000` is in the repository tile57-testsuite. The bench needs a display: the headless backend draws no window.
+The steps write `zig-out/package/LookoutMarine/`: `LookoutMarine.exe`, made by `ztk bundle` of the pinned ztk with the icon, the name, and the version, and `plugins/`. The program asks `ztk.appbin.own` for its payload, so it has the app slot that `ztk bundle --runner` needs. The Windows zip of a release holds the app of `ztk/` in place of this program: `scripts/package-windows.sh` in `../README.md`. macOS needs its frameworks in place of Vulkan. `US5MD1MC.000` is in the repository tile57-testsuite. The bench needs a display: the headless backend draws no window.

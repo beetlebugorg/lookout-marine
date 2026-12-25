@@ -1,30 +1,28 @@
 #!/bin/sh
 # Builds the Windows zip of the ztk app: LookoutMarine-VERSION-windows-x64.zip
-# in the folder of the checkout, with LookoutMarine.exe and its plugins.
+# in the folder of the checkout, with LookoutMarine.exe, its scripts in app/,
+# and its plugins.
 #
-#   ZIG16=... ZIG17=... sh scripts/package-windows.sh VERSION
+#   sh scripts/package-windows.sh VERSION
 #
-# The core builds with Zig 0.16 (ZIG16) and the ztk app with Zig 0.17
-# (ZIG17); both default to zig. It runs in Git Bash on Windows x64.
-# The steps are those of ztk/chart/README.md: the core for windows-gnu,
+# It needs Zig 0.17 (ZIG, or zig on the path) and runs in Git Bash on
+# Windows x64.
+# The steps of the core are those of ztk/chart/README.md: windows-gnu,
 # since ztk builds for no other ABI, and the compiler_rt of Zig 0.16 out
 # of libtile57.a, since the one of Zig 0.17 has the same symbols.
 set -eu
 version=${1:?usage: sh scripts/package-windows.sh VERSION}
-z16=${ZIG16:-zig}
-z17=${ZIG17:-zig}
+zig=${ZIG:-zig}
 top=$(cd "$(dirname "$0")/.." && pwd)
 cd "$top"
 
-bash scripts/build-wamr.sh windows-x64-gnu
-"$z16" build lib -Dtarget=x86_64-windows-gnu -Doptimize=ReleaseFast -Dplugins=true
-"$z16" build plugins -Doptimize=ReleaseFast
-"$z17" ar d zig-out/lib/libtile57.a compiler_rt.obj
+"$zig" build lib -Dtarget=x86_64-windows-gnu -Doptimize=fast
+"$zig" build plugins -Doptimize=fast
+"$zig" ar d zig-out/lib/libtile57.a compiler_rt.obj
 
-cd ztk/chart
+cd ztk
 rm -rf zig-out/package
-"$z17" build package -Dtarget=x86_64-windows-gnu -Doptimize=ReleaseFast -Dplugins=true \
-  "-Dversion=$version" -Dplugin-dir=../../zig-out/plugins-bundled
+"$zig" build package -Dtarget=x86_64-windows-gnu -Doptimize=fast "-Dversion=$version"
 
 zip=$top/LookoutMarine-$version-windows-x64.zip
 rm -f "$zip"

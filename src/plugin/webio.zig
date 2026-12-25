@@ -460,7 +460,7 @@ fn readResponse(gpa: std.mem.Allocator, stream: *Stream, url: Url, url_text: []c
         if (std.mem.eql(u8, name_owned, "content-length")) {
             content_length = std.fmt.parseInt(u64, value, 10) catch null;
         } else if (std.mem.eql(u8, name_owned, "transfer-encoding")) {
-            chunked = std.ascii.indexOfIgnoreCase(value, "chunked") != null;
+            chunked = std.ascii.findIgnoreCase(value, "chunked") != null;
         }
     }
 
@@ -665,7 +665,7 @@ pub fn readFrameHead(r: *std.Io.Reader) Error!FrameHead {
     // The three reserved bits mean an extension nobody negotiated.
     if ((b0 & 0x70) != 0) return Error.ProtocolError;
     const fin = (b0 & 0x80) != 0;
-    const opcode: Opcode = @enumFromInt(@as(u4, @truncate(b0)));
+    const opcode: Opcode = @fromBackingInt(@intCast(@as(u4, @truncate(b0))));
     if ((b1 & 0x80) != 0) return Error.ProtocolError;
 
     var len: u64 = b1 & 0x7f;
@@ -676,7 +676,7 @@ pub fn readFrameHead(r: *std.Io.Reader) Error!FrameHead {
         const b = r.takeArray(8) catch return Error.Closed;
         len = std.mem.readInt(u64, b, .big);
     }
-    const control = (@intFromEnum(opcode) & 0x8) != 0;
+    const control = (@backingInt(opcode) & 0x8) != 0;
     if (control and (len > max_control or !fin)) return Error.ProtocolError;
     if (len > max_message) return Error.MessageTooLarge;
     return .{ .fin = fin, .opcode = opcode, .len = len };
@@ -703,7 +703,7 @@ pub fn readPayloadInto(gpa: std.mem.Allocator, r: *std.Io.Reader, out: *std.Arra
 pub fn writeFrame(stream: *Stream, opcode: Opcode, payload: []const u8) Error!void {
     var head: [14]u8 = undefined;
     var n: usize = 0;
-    head[0] = 0x80 | @as(u8, @intFromEnum(opcode));
+    head[0] = 0x80 | @as(u8, @backingInt(opcode));
     if (payload.len < 126) {
         head[1] = 0x80 | @as(u8, @intCast(payload.len));
         n = 2;

@@ -23,11 +23,9 @@ This is step 3 of [the plan](PLAN.md). It says how the new app is built, so that
 - **Zig first, Tcl on top.** Zig has the threads, the core, and the network. Tcl has the screens. A screen never sees a pointer, a handle, or a thread.
 - **A missing piece of ztk is made in ztk,** with a test, and not here.
 
-## Building the core and the app with two versions of Zig
+## Building the core and the app
 
-The core needs Zig 0.16, and ztk needs Zig 0.17. So the app does not import the core as Zig code. It links the static library that `zig build lib` makes today, and calls only `include/`, as the old apps do.
-
-This keeps the two apart: the core can move to 0.17 on its own day. On Linux the two link into one program and run. **Open, Grace:** the same on each other system.
+The core and ztk both need Zig 0.17. The app does not import the core as Zig code yet. It links the static library that `zig build lib` makes, and calls only `include/`, as the old apps do. On Linux the two link into one program and run. **Open, Grace:** the same on each other system.
 
 ## Threads
 
@@ -99,14 +97,15 @@ The core draws each frame out of sight, on the chart thread, and `src/surface.zi
 | `remembered` gives 1 when the settings had a place of the chart as the app started. Each chart opens at the last place, and the app then does not call `fit` at the start | S | `lookout_set_store` `lookout_store_has` |
 | `building` gives 0 or 1 | S | `lookout_is_building` `lookout_frame_next` |
 | `withdrawn` gives 1 when the producer withdrew the chart that is open. The event is `<<LookoutChart>>` | S | `lookout_withdrawn` |
+| `outdated -command CMD` gives the paths of the open charts that an older engine made, and that can miss a danger | Q | `lookout_charts_count` `lookout_chart_outdated` |
 | `follow ?on?`, `courseup ?on?` give `off`, `on`, or `waiting` | S, A | `lookout_follow_set` `lookout_follow_active` `lookout_course_up_set` `lookout_course_up_active` |
 | `pan DX DY`, `fling VX VY` | A | `lookout_pan_logical` `lookout_fling_start` |
 | `zoom STEPS ?-at {X Y}? ?-ease BOOL?` | A | `lookout_zoom_at_logical` `lookout_zoom_about_logical` |
 | `rotate X0 Y0 X1 Y1`, `northup` | A | `lookout_rotate_drag_logical` `lookout_reset_rotation` |
 | `go LON LAT ?-zoom Z? ?-scale N? ?-rotation D? ?-ease BOOL?`, `fit ?-detail BOOL? ?-ease BOOL?`, which shows all open charts, or with `-detail` the one with the most detail | A | `lookout_set_view` `lookout_zoom_delta_for_scale` `lookout_fit_all` `lookout_fit_chart` |
-| `glide SECONDS`: `go`, `fit`, `northup`, and turning `follow` or `courseup` on glide to the new view in this time. With 0 nothing eases, a zoom too | A | `lookout_glide_from` |
+| `glide SECONDS`: `go`, `fit`, `northup`, and turning `follow` or `courseup` on glide to the new view in this time. With 0 nothing eases, a zoom too. A view with no picture yet comes when it is made, or after 0.5 s; the old one stays until then | A | `lookout_glide_from` |
 | `place X Y` gives `lon lat` | Q | `lookout_screen_to_geo` |
-| `water X Y DISTANCE` gives 48 lengths: how far the charted water goes from a point, in points, at most `DISTANCE`, which is at most 64. The first is straight up on the screen, and the others follow clockwise. On land, and with no chart, each is 0. The ripple of a touch takes it to stay on the water | Q | `lookout_water_logical` |
+| `water X Y DISTANCE` gives 48 lengths: how far the charted water goes from a point, in points, at most `DISTANCE`, which is at most 64. The first is straight up on the screen, and the others follow clockwise. On land, and with no chart, each is 0. The ripple of a touch takes it to stay on the water | Q | `lookout_spot_at_logical` `lookout_water_at_spot` |
 | `pin NAME LON LAT`, `unpin NAME`, `pins` gives `NAME {X Y} ...` | A, S | `lookout_geo_to_screen` |
 | `open PATHS`, `close`, `state` gives `none`, `opening`, `open`, or `failed` with the reason. `opening symbols` is the first start on a device, which makes the symbols | A, S | `lookout_open_in_window` `lookout_open_charts_in_window` `lookout_charts_add` `lookout_default_view` `lookout_close` `lookout_atlas_cache_ready` |
 | `memory low` | A | `lookout_memory_warning` |
@@ -121,7 +120,7 @@ With no charts, `open {}` shows the coastline of the world. So a chart handle is
 
 | Command | Kind | Core |
 |---|---|---|
-| `at LON LAT` gives the list of objects, best first | Q | `lookout_picks_read` `lookout_picks_all` `lookout_pick_rows` `lookout_pick_notes` `lookout_pick_source` |
+| `at LON LAT` gives the list of objects, best first | Q | `lookout_spot_at` `lookout_picks_at_spot` `lookout_picks_all` `lookout_pick_rows` `lookout_pick_notes` `lookout_pick_source` |
 | `file CELL NAME` gives `TYPE BYTES`, or an error when the chart has no such file | Q | `lookout_aux_file` |
 | `symbol X Y` gives the vessel or symbol of a plugin near a point, or nothing | Q | `lookout_overlay_hit` |
 | `symbol -id ID` gives the same for one that a card shows, or nothing when it is gone | Q | `lookout_overlay_info` |
@@ -140,10 +139,13 @@ With no charts, `open {}` shows the coastline of the world. So a chart handle is
 | `list` gives the names, in the order of the pages | S | |
 | `get ?NAME?`, all of them with no name | S | `lookout_get_mariner` `lookout_store_read_mariner` |
 | `set NAME VALUE ...`, all of them or none | A | `lookout_set_mariner` `lookout_store_write_mariner` |
+| `shown`: the colors of the picture that is up, `day`, `dusk`, or `night`. After `set scheme` it follows some frames later, and the panels follow it | S | `lookout_scheme_shown` |
 | `info NAME` gives `type`, `value`, `default`, and `values` or `min max step` | S | `lookout_mariner_defaults` |
 | `languages` | S | `lookout_chart_languages` |
 | `color TOKEN ?SCHEME?` as `#rrggbb`, for the scheme of now or another one | S | `lookout_s52_color` |
-| `depthplan DRAFT CLEARANCE UNIT` | S | `lookout_depth_plan` `lookout_depth_preview` |
+| `boat ?DRAFT CLEARANCE ?NAME VALUE ...??` keeps the draft and the water under the keel, in meters, and in the same write the settings behind them. Nothing when nobody said it | S | |
+| `byhand` is 1 when a person chose the depths, and 0 when they come from the boat | S | |
+| `depthplan DRAFT CLEARANCE UNIT` gives the depths for a boat in whole `meters` or `feet`, and the picture of the ground | S | `lookout_depth_plan` `lookout_depth_preview` |
 
 | Page | Names | `type` |
 |---|---|---|
@@ -163,7 +165,7 @@ With no charts, `open {}` shows the coastline of the world. So a chart handle is
 - **`text-size` and `sounding-size` do nothing on the chart yet.** The core saves them, but the style that draws the chart does not read them. It is the same in the old app.
 - `test/core/mariner.sh` proves the others with the picture of a real chart and a second start.
 
-**State:** `depthplan` does not exist yet.
+- `depthplan` is a dict. In meters: `draft`, `clearance`, `rounded`, `safety-depth`, `shallow-contour`, `safety-contour`, `deep-contour`, `clearances` with the four or five to choose from, and `max` for the draft. For the picture, in parts of its size: `lines` has the 49 heights of the shore, the safety depth, the safety line, and the deep water, and `spots` has each number as `{X Y DEPTH BOLD}`. It changes no setting. A draft of 0 gives a small boat to start with. `app/setup/depths.tcl` is the page.
 
 The pages are `app/settings/chart.tcl` (Display, Depths, Text) and `app/settings/advanced.tcl`. They have no row for `text-size` and `sounding-size`, because those do nothing.
 
@@ -185,9 +187,10 @@ There are no commands that toggle. A toggle reads the value and sets the other o
 
 **State:** `scan` does not exist yet. A file that another app opens needs no command: `<<OpenFile>>` of ztk goes the way of a dropped file, and `.lkplug` is a plugin. `remove` leaves the prepared charts on the disk.
 
-- `progress` is a dict: `state`, `path`, `done`, `total`, `chart`, and `reason`. The states of the work are `idle`, `reading`, `working`, and at the end `done`, `stopped`, or `failed`. `reason` has the text for the person. `left` has the seconds that are left, when the app can say it.
-- More than one `prepare` goes in a row, and `path` says which one is at work. `stop` ends all of them. Charts that are ready stay.
+- `progress` is a dict: `state`, `path`, `done`, `total`, `chart`, and `reason`. The states of the work are `idle`, `reading`, `working`, and at the end `done`, `stopped`, or `failed`. `reason` has the text for the person. `left` has the seconds that are left, when the app can say it. `bands` has each scale with work, as `{NAME {done N total N} ...}`: the core goes from the wide charts to the close ones, so the count fills them in that order.
+- More than one `prepare` goes in a row, and `path` says which one is at work. `stop` ends all of them. Charts that are ready stay. The settings file has the row, so when the app ends in the middle, the next start goes on by itself. What is on a stick that is not in waits for a start that finds it.
 - A set is a dict: `path`, `name`, `on`, `read`, `charts`, `pictures`, `unprepared`, `refused`, `noaa`, `size`, and `bands`. `noaa` is 1 for the set that the app loaded from NOAA. While `read` is 0, the core still reads the set, and its numbers are old or 0.
+- The chart draws an outline and "Chart not ready yet" where a file of a set that is on is not prepared. No command does this: the chart follows the library (`lookout_set_waiting`).
 - `<<LookoutLibrary>>` says that one of the three changed. The app does not open the charts by itself: at `done` the screen calls `chart open [lookout::library charts]`.
 - The list is there again at the next start. The core reads the sets again then, so `charts` is empty for a moment, and the event says when it is not.
 - The charts lie where the old app put them: `~/.local/share/lookout-marine/charts` on Linux.
@@ -217,7 +220,7 @@ There are no commands that toggle. A toggle reads the value and sets the other o
 
 | Command | Kind | Core |
 |---|---|---|
-| `state` gives the service as a dict | S | `lookout_noaa_poll` `lookout_noaa_region_state` `lookout_noaa_outdated` `lookout_noaa_update_check` |
+| `state` gives the service as a dict | S | `lookout_noaa_poll` `lookout_noaa_region_state` `lookout_noaa_outdated` `lookout_noaa_withdrawn` `lookout_noaa_update_check` |
 | `regions` gives the waters: `id`, `name`, `box` as `{WEST SOUTH EAST NORTH}`, and the `panel` of the map | S | `lookout_noaa_regions` |
 | `refresh` reads the list of NOAA | A | `lookout_noaa_refresh` |
 | `cost IDS` gives `charts` and `size` of what is missing, `here` and `again` of what is here, and the waters that are `gone` with this choice | Q | `lookout_noaa_cost` `lookout_noaa_gives_back` |
@@ -225,7 +228,7 @@ There are no commands that toggle. A toggle reads the value and sets the other o
 | `update` gets the new editions, `check never\|start\|daily` says when to look for them, `stop` ends the work | A | `lookout_noaa_update` `lookout_noaa_set_update_check` `lookout_noaa_update_due` `lookout_noaa_cancel` |
 | `loader CMD` and `give ID BYTES STATUS DONE` are the network | A | `lookout_noaa_set_http_provider` `lookout_noaa_http_respond_chunk` |
 
-- `state` has the list of NOAA in `catalog`, `reading`, and `problem`. The last order is in `work`: `none`, `running`, `done`, `empty`, `stopped`, `failed`, or `refused`, with a `reason`. While it runs, `loading`, `done`, `total`, `failed`, `bytes`, and `size` count the download, and `preparing`, `prepared`, and `toprepare` count the charts that the core makes.
+- `state` has the list of NOAA in `catalog`, `reading`, and `problem`. The last order is in `work`: `none`, `running`, `done`, `empty`, `stopped`, `failed`, or `refused`, with a `reason`. While it runs, `loading`, `done`, `total`, `failed`, `bytes`, and `size` count the download, and `preparing`, `prepared`, and `toprepare` count the charts that the core makes. `bands` has the same count for each scale, as in `library progress`.
 - `waters` in `state` has `charts`, `here`, and `chosen` for each id. A water is chosen when a person asked for it and all of its charts are here.
 - The core opens no connection. It calls the loader with `ok {get ID URL}` and `ok {cancel ID}`. `app/net.tcl` loads the file with the `http` package of ztcl, on a thread of its own, because a secure connection blocks while it starts. `src/main.zig` names the hosts that it can reach.
 - The files go into `~/.local/share/lookout-marine/downloads/NOAA` on Linux, as in the old app, so the charts that the old app loaded are there.
@@ -252,13 +255,14 @@ There are no commands that toggle. A toggle reads the value and sets the other o
 | `config ID DICT` changes the values in `DICT`, and gives all values | Q | `lookout_plugin_config_set` `lookout_plugin_config_get` `lookout_store_set_text` |
 | `grant ID RIGHT BOOL` switches a right of the plugin on or off | Q | `lookout_plugin_grant_set` |
 | `inspect PATH` reads a `.lkplug` file and installs nothing | Q | `lookout_plugin_inspect` |
-| `install PATH` installs it and gives its id | Q | `lookout_plugin_install` |
+| `install PATH` installs it and gives its id | Q | `lookout_plugin_config_saved` `lookout_plugin_install` |
 | `uninstall ID` removes it, with all that it drew and saved | Q | `lookout_plugin_uninstall` |
+| `open PATH` gives a file to the plugin that reads its kind, and says 1, or 0 when no plugin does | Q | `lookout_open_file` |
 
 - A plugin is a dict: `id`, `name`, `version`, `origin`, `live`, `state`, `detail`, `items`, `rights`, and `settings`. Only one with the `origin` `installed` can be uninstalled. `items` has the state of each server or connection: `id`, `state` such as `connected` or `reconnecting`, and `detail`.
 - A right is a dict: `id` such as `net.http`, `about` with a sentence for the person, `on`, and `only` with the servers, ports, or kinds of files that it is good for. A switch works at once, and the next start has it again.
-- `inspect` gives `id`, `name`, `version`, and the sentences as `rights`. When the plugin is there already, `installed` has its `version`, its `origin`, what the new one `adds` and `drops`, and `older`, which is 1 when the file has an older version. A file that the core refuses is an error with a sentence for the person.
-- **Show `inspect` to the person and ask before `install`.** `install` asks nobody. An update keeps the settings, and all rights of the new version are on.
+- `inspect` gives `id`, `name`, `version`, and the sentences as `rights`. When the plugin is there already, `installed` has its `version`, its `origin`, what the new one `adds` and `drops`, what the person switched `off` and stays off, and `older`, which is 1 when the file has an older version. A file that the core refuses is an error with a sentence for the person.
+- **Show `inspect` to the person and ask before `install`.** `install` asks nobody. An update keeps the settings. A right that the person switched off stays off, and a new one is on.
 - A setting is a dict: `key`, `label`, `about`, `kind` (`number`, `toggle`, `text`, or `list`), `section`, `group`, and `value`. A number also has `unit`, `min`, `max`, and `default`. A `list` has its items as `value`, the shape of one item as `fields`, and `max`, `add`, `empty`, `footer`, `switch`, and `services`: what to look for on the network of the boat, each with a `type` such as `_signalk-ws._tcp` and the `values` of an item that comes from there.
 - The app gives each item its `id`, for example `local`, and keeps it. A change of a list sends all items: one that is missing is deleted.
 - A wrong key or value is an error, and then nothing changes.
@@ -287,7 +291,7 @@ The search on the network has no command of its own. `app/boat/nearby.tcl` asks 
 - `value PATH ...` gives a list with one dict for each path: `value V age SECONDS state live`, or `state none`. A lost number keeps its old value: show it as old. The first ask of a path says `none`, and `<<LookoutBoat>>` comes when it is there. Up to 32 paths.
 - The paths of the first screen: `navigation.speedOverGround` in m/s, `navigation.courseOverGroundTrue` in degrees, `environment.depth.belowTransducer` in metres.
 
-**`lookout::setup`**, the first start: `state`, `act ACTION ?ARGUMENT?`. Core: `lookout_setup_new` `lookout_setup_note` `lookout_setup_act` `lookout_setup_read`.
+**`lookout::setup`**, what the app remembers from start to start: `done ?BOOL?` is state, and 1 after a person went through it one time. The next start has it again, so the app asks one time only. The flow of the core (`lookout_setup_*`) asks at each start with no chart, so the app does not use it. The steps are in `app/start.tcl` and `app/setup/`. Core: `lookout_store_flag` `lookout_store_set_flag`. `full ?BOOL?` is the same for full screen, so a plotter on a boat comes back as it was.
 
 **`lookout::format`** and **`lookout::parse`**, text for a person and back: `position LON LAT ?-short BOOL?`, `scale`, `depth`, `count`, `bytes`, `duration`, `band`. Core: `lookout_fmt_position` `lookout_fmt_position_compact` `lookout_fmt_scale` `lookout_fmt_depth` `lookout_fmt_count` `lookout_fmt_bytes` `lookout_fmt_duration` `lookout_band_name` `lookout_parse_position` `lookout_parse_scale`. `lookout::parse` has `position TEXT` (gives `LON LAT`) and `scale TEXT`, and gives nothing for a wrong text.
 
@@ -310,7 +314,7 @@ An event says "this changed, read it again". It has no data. Events of the same 
 | `<<LookoutChart>>` | `chart state`, `building`, `mariner languages` |
 | `<<LookoutBoat>>` | `boat position`, `boat value` |
 | `<<LookoutAlerts>>` | `alert list` |
-| `<<LookoutMariner>>` | `mariner get`, and the colors of the panels |
+| `<<LookoutMariner>>` | `mariner get`, `mariner shown`, and the colors of the panels |
 | `<<LookoutLibrary>>` | `library list`, `library progress` |
 | `<<LookoutRaster>>` | `raster list` |
 | `<<LookoutOnline>>` | `online list`, `online state`, a picture that was not ready |
@@ -388,20 +392,21 @@ I take 1. The search for servers on the network of the boat can use the DNS-SD c
 ## Build it and add an area
 
 ```sh
-scripts/build-wamr.sh linux-x64             # one time: the wasm runtime of the plugins
-zig build lib plugins -Doptimize=ReleaseFast -Dplugins=true   # Zig 0.16, in the root of the repository
+zig build lib plugins                       # in the root of the repository
 cd ztk
-zig build test                              # Zig 0.17, about 20 s, no core and no GPU
+zig build test                              # about 20 s, no core and no GPU
 zig build -Doptimize=debug                  # the program zig-out/bin/lookout
 ztk test                                    # the screens, with a stand-in for the core
 ZTK_HEADLESS=1 zig-out/bin/lookout test/core/chart.tcl    # the commands with the real core
 ```
 
-With a core that has no plugin host, give `-Dplugins=false` to the build of the app.
+The program needs Vulkan (Mesa's software driver is enough), libpng, libwebp, and `glslc`. The builds for Linux on x86-64 and for Windows on x64 were tried. `build.zig` has the libraries of macOS from `chart/build.zig`, and nobody has run them for this program.
 
-The program needs Vulkan (Mesa's software driver is enough), libpng, libwebp, and `glslc`. Only the build for Linux on x86-64 was tried. `build.zig` has the libraries of macOS and Windows from `chart/build.zig`, and nobody has run them for this program.
+**For Windows,** in Git Bash with Zig 0.17: `sh scripts/package-windows.sh VERSION` makes `LookoutMarine-VERSION-windows-x64.zip`, the Windows zip of a release, and the job windows of `release.yml` runs it. It builds the core for windows-gnu, then `zig build package -Dtarget=x86_64-windows-gnu` here writes `zig-out/package/LookoutMarine/`: `LookoutMarine.exe`, with `app/` and `plugins/` beside it. `ztk bundle --runner` gives the program its icon, its name, its version, and no console window, so `main.zig` asks `ztk.appbin.own` on Windows for the app slot that the bundle needs. The app stays in `app/`.
 
-**For an iPhone or iPad,** on a Mac with Xcode: `ZIG16=... ZIG17=... sh scripts/package-iphone.sh CHART.pmtiles` makes `zig-out/iphone/LookoutMarine.app` for the simulator, with that chart in it. The script says how to make it for a device. `main.zig` has a second start there, because UIKit calls the program. The `std.Io` of iOS opens and reads files, and each other function of it fails: use `disk.zig` for the rest.
+**For Linux,** `scripts/package-linux.sh VERSION` makes a deb and a tar.gz of the app for the kind of the machine, on Ubuntu 24.04. They run with glibc 2.36 and later, on Wayland and X11, and need nothing of GTK.
+
+**For an iPhone or iPad,** on a Mac with Xcode: `sh scripts/package-iphone.sh CHART.pmtiles` makes `zig-out/iphone/LookoutMarine.app` for the simulator, with that chart in it. The script says how to make it for a device. `main.zig` has a second start there, because UIKit calls the program. The `std.Io` of iOS opens and reads files, and each other function of it fails: use `disk.zig` for the rest.
 
 1. Add the functions of the core to `c.zig`: the declaration, the field of `Api`, and the field of `core`.
 2. Write `src/areas/AREA.zig` as `areas/chart.zig`: the verbs above, the jobs below.
@@ -410,9 +415,11 @@ The program needs Vulkan (Mesa's software driver is enough), libpng, libwebp, an
 
 `app/page.tcl` is the panel for the settings and the charts. A page is a command that writes its rows, such as `page::on` and `page::step`, and `page::section` puts it into the list of the settings. `app/library/charts.tcl` is an example. `test/core/charts.sh zig-out/bin/lookout CHART.pmtiles` uses the page of the charts with the real core. `test/core/sets.sh zig-out/bin/lookout` adds a damaged file, stops the work, and looks at what "Remove" deletes.
 
-`app/plugins.tcl` makes the pages "Boat data", "Vessels", and "Alarms" of what the plugins say about their settings, so it knows no plugin by name. A setting goes to the page of its `section`. `plugin::Section NAME` writes these rows, also on a page that has other rows, as "Display" does.
+`app/plugins.tcl` makes the pages "Boat data", "Ships", and "Alarms" of what the plugins say about their settings, so it knows no plugin by name. A setting goes to the page of its `section`. `plugin::Section NAME` writes these rows, also on a page that has other rows, as "Display" does.
 
-The other tests with the real core: `test/core/names.sh zig-out/bin/lookout`, names in Japanese. `ZTK_HEADLESS=1 zig-out/bin/lookout test/core/moving.tcl`, each way to move the chart. `ZTK_HEADLESS=1 zig-out/bin/lookout test/core/pick.tcl CHART`, and `test/core/boat.py zig-out/bin/lookout test/core/boat.tcl`, a simulated boat with a vessel on a collision course. `ZTK_HEADLESS=1 zig-out/bin/lookout test/core/alone.tcl CHART.pmtiles` looks that one chart alone has the same picture as in a set. `ZTK_HEADLESS=1 zig-out/bin/lookout test/core/nocover.tcl CHART.pmtiles` looks that a chart with no coverage shows too. `test/core/marks.sh zig-out/bin/lookout CHART.pmtiles` drops, renames, and removes markers over four starts, and compares a report with the core. `MOVE=1 QUIET=16 test/core/boat.py zig-out/bin/lookout test/core/follow.tcl` has a boat that moves and turns: the chart follows it. `QUIET=30 test/core/boat.py zig-out/bin/lookout test/core/symbols.tcl` looks at the pixels of own ship and of a vessel. `test/core/boat.py zig-out/bin/lookout test/core/vessels.screen.tcl` opens the list of the vessels with the same boat. `test/core/signalk.py zig-out/bin/lookout test/core/signalk.tcl` runs a small Signal K server, chooses it, and starts the app again to see that the choice stays. `NEARBY=1 test/core/signalk.py zig-out/bin/lookout test/core/nearby.screen.tcl` finds the same server on the network; it needs a running `avahi-daemon`, `avahi-publish`, and `libnss-mdns`. `test/core/plugins.sh zig-out/bin/lookout zig-out/bin/plugins/org.beetlebug.ownship.wasm` installs, updates, and removes a plugin. `test/core/library.sh zig-out/bin/lookout` makes charts of a cell and of a zip, and starts the app again to see that they stay. `test/core/noaa.sh zig-out/bin/lookout` plays the server of NOAA with three charts: a stop in the middle, a new edition, a water that goes, and an app that is killed in a download and after a move of the chart. `test/core/online.sh zig-out/bin/lookout` plays a map service for the online charts. `test/core/scamin.sh zig-out/bin/lookout` looks that a report names what the chart shows at a scale, and not what it hides. `test/core/close.sh zig-out/bin/lookout CHART` sets the safety depth and closes the app at once. `test/core/sharp.py zig-out/bin/lookout test/core/sharp.tcl` works out by hand where a point of the screen is, on a screen with two pixels for each point; `test/core/sharp.py` before each other command here runs that test on such a screen too. `test/sharp.sh ztk` runs the tests of the screens so.
+`app/rest.tcl` is the screen at rest, for a screen that is always on. After three minutes with no touch in a window that fills the screen, only the chart, its scale, and the numbers of the boat stay, on a card in the color of the water that moves on every five seconds and never comes near the boat. It does not rest while an alarm waits, while a chart is being made, or while the boat is not on the screen. An alarm, a lost position, and a lost source of boat data bring all back at once, and so does a touch, which does nothing else. A demo comes to rest by the clock alone, also with its boat off the screen: the chart then follows the boat, and the finger of the demo stays still until something ends the rest. `rest::state` says `chart` or `rest`, and `rest::watch 0` switches it off. `QUIET=40 MOVE=1 test/core/boat.sh zig-out/bin/lookout test/core/rest.tcl CHART` tries it with the real core.
+
+The other tests with the real core: `test/core/names.sh zig-out/bin/lookout`, names in Japanese. `ZTK_HEADLESS=1 zig-out/bin/lookout test/core/moving.tcl`, each way to move the chart. `ZTK_HEADLESS=1 zig-out/bin/lookout test/core/pick.tcl CHART`, and `test/core/boat.sh zig-out/bin/lookout test/core/boat.tcl`, a simulated boat with a vessel on a collision course. `ZTK_HEADLESS=1 zig-out/bin/lookout test/core/alone.tcl CHART.pmtiles` looks that one chart alone has the same picture as in a set. `ZTK_HEADLESS=1 zig-out/bin/lookout test/core/nocover.tcl CHART.pmtiles` looks that a chart with no coverage shows too. `test/core/marks.sh zig-out/bin/lookout CHART.pmtiles` drops, renames, and removes markers over four starts, and compares a report with the core. `MOVE=1 QUIET=16 test/core/boat.sh zig-out/bin/lookout test/core/follow.tcl` has a boat that moves and turns: the chart follows it. `QUIET=30 test/core/boat.sh zig-out/bin/lookout test/core/symbols.tcl` looks at the pixels of own ship and of a vessel. `test/core/boat.sh zig-out/bin/lookout test/core/vessels.screen.tcl` opens the list of the vessels with the same boat. `test/core/signalk.sh zig-out/bin/lookout test/core/signalk.tcl` runs a small Signal K server, chooses it, and starts the app again to see that the choice stays. `NEARBY=1 test/core/signalk.sh zig-out/bin/lookout test/core/nearby.screen.tcl` finds the same server on the network; it needs a running `avahi-daemon`, `avahi-publish`, and `libnss-mdns`. `test/core/plugins.sh zig-out/bin/lookout zig-out/bin/plugins/org.beetlebug.ownship.wasm` installs, updates, and removes a plugin. `test/core/library.sh zig-out/bin/lookout` makes charts of a cell and of a zip, and starts the app again to see that they stay. `test/core/kinds.sh zig-out/bin/lookout CHART.pmtiles` adds each kind of file, S-101 too. `test/core/broken.sh zig-out/bin/lookout CHART.pmtiles` adds files that are no charts and damaged ones: each one says so by its name, and the good chart stays. `test/core/noaa.sh zig-out/bin/lookout` plays the server of NOAA with three charts: a stop in the middle, a new edition, a water that goes, and an app that is killed in a download and after a move of the chart. `test/core/online.sh zig-out/bin/lookout` plays a map service for the online charts. `test/core/scamin.sh zig-out/bin/lookout` looks that a report names what the chart shows at a scale, and not what it hides. `test/core/close.sh zig-out/bin/lookout CHART` sets the safety depth and closes the app at once. `ZTK_HEADLESS=1 zig-out/bin/lookout test/core/night.tcl CHART.pmtiles` looks at each picture on the way to night and to day: the panels and the chart change together. `ZTK_HEADLESS=1 zig-out/bin/lookout test/core/jump.tcl US5MD1MC.pmtiles` goes to other places and looks that no picture on the way has the sign for no chart. `ZTK_HEADLESS=1 zig-out/bin/lookout test/core/waits.tcl US5MD1MC.000`, with new folders for `XDG_CONFIG_HOME` and `XDG_DATA_HOME`, looks that the chart says where one is not ready. `test/core/person.py zig-out/bin/lookout CELL.000` plays a person who types nonsense, goes back and forth, loses the app in the middle, and starts it again, and one who comes from 0.3.0 with 40 markers. The name of one check behind it, such as `half`, runs only that. `test/core/sharp.py zig-out/bin/lookout test/core/sharp.tcl` works out by hand where a point of the screen is, on a screen with two pixels for each point; `test/core/sharp.py` before each other command here runs that test on such a screen too. `test/sharp.sh ztk` runs the tests of the screens so.
 
 `lookout ?CHART ...?` starts the app: it runs `app/main.tcl` beside the program. `lookout SCRIPT.tcl ?ARGUMENT ...?` runs another script. The build puts the folder `app` there. A script reads the other files with `source [file join [file dirname [info script]] NAME.tcl]`, and a style with `open`, `read`, and `ztk::style add`. The file commands use the real paths, as in wish.
 

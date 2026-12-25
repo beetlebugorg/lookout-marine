@@ -339,6 +339,83 @@ test "udp_send reaches a port, and refuses a name it would have to resolve" {
     var big: [udp_max_datagram + 1]u8 = undefined;
     try t.expectEqual(@as(i32, -1), b.sendUdp(0, id, &big, "127.0.0.1", peer_port));
 
+    // The I/O thread closes the port, so the close has a moment to arrive.
     b.closeUdp(0, id);
     try t.expectEqual(@as(usize, 0), broker.udpsLeft(b));
+}
+
+test "a network permission that is switched off ends what is open under it" {
+    const a = t.allocator;
+    const fx = try Fixture.init(a);
+    defer fx.deinit(a);
+    const b = &fx.br;
+    try b.start();
+    var p = broker.Plugin{ .broker = b, .index = 0, .id = "org.beetlebug.online", .source = 1, .caps = caps.Caps.empty };
+    try b.registerPlugin(&p);
+    var other = broker.Plugin{ .broker = b, .index = 1, .id = "org.beetlebug.other", .source = 2, .caps = caps.Caps.empty };
+    try b.registerPlugin(&other);
+
+    // A server that takes each connection and says nothing.
+    var srv = try Listener.open();
+    defer srv.close();
+    const tcp = b.openConn(0, "127.0.0.1", srv.port);
+    const peer = try srv.accept();
+    defer net.close(peer);
+    try t.expectEqual(Kind.tcp_connected, try expectEvent(b, 2_000));
+    try t.expect(b.openConn(1, "127.0.0.1", srv.port) > 0);
+    const peer1 = try srv.accept();
+    defer net.close(peer1);
+
+    // Another permission leaves it open.
+    b.withdraw(0, .net_ws, 0);
+    _ = net.send(peer, "one");
+    try t.expectEqual(Kind.tcp_data, try expectEvent(b, 2_000));
+
+    b.withdraw(0, .net_tcp_client, 0);
+    const ended = try nextEvent(b, 0, 2_000);
+    defer b.freeEvent(ended);
+    try t.expectEqual(Kind.tcp_closed, ended.kind);
+    try t.expectEqual(@as(u64, @bitCast(tcp)), ended.handle);
+    // What the other end still sends reaches nobody, and the plugin beside it
+    // keeps its connection.
+    _ = net.send(peer, "two");
+    _ = net.send(peer1, "three");
+    while (true) {
+        const e = try nextEvent(b, 1, 2_000);
+        defer b.freeEvent(e);
+        if (e.kind == Kind.tcp_data) break;
+    }
+    try t.expect(b.popFor(0) == null);
+
+    // The handshake and the request have no answer yet, and end with one.
+    var url: [64]u8 = undefined;
+    const ws = b.openWs(0, try a.dupe(u8, try std.fmt.bufPrint(&url, "ws://127.0.0.1:{d}/s", .{srv.port})), try a.dupe(u8, ""));
+    const peer2 = try srv.accept();
+    defer net.close(peer2);
+    b.withdraw(0, .net_ws, 0);
+    const cut = try nextEvent(b, 0, 2_000);
+    defer b.freeEvent(cut);
+    try t.expectEqual(Kind.ws_closed, cut.kind);
+    try t.expectEqual(@as(u64, @bitCast(ws)), cut.handle);
+    try t.expect(std.mem.indexOf(u8, cut.payload, "switched off") != null);
+
+    const got = b.startFetch(0, .{
+        .method = try a.dupe(u8, "GET"),
+        .url = try a.dupe(u8, try std.fmt.bufPrint(&url, "http://127.0.0.1:{d}/f", .{srv.port})),
+        .range = try a.dupe(u8, ""),
+        .headers = &.{},
+    });
+    const peer3 = try srv.accept();
+    defer net.close(peer3);
+    b.withdraw(0, .net_http, 0);
+    const answer = try nextEvent(b, 0, 2_000);
+    defer b.freeEvent(answer);
+    try t.expectEqual(Kind.http_response, answer.kind);
+    try t.expectEqual(@as(u64, @bitCast(got)), answer.handle);
+    try t.expect(std.mem.indexOf(u8, answer.payload, "\"status\":0") != null);
+
+    try t.expect(b.openUdp(0, 0) > 0);
+    b.withdraw(0, .net_udp, 0);
+    try t.expectEqual(@as(usize, 0), broker.udpsLeft(b));
+    try t.expect(b.popFor(0) == null);
 }

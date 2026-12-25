@@ -4,7 +4,8 @@
 #
 #   hud::fix W                     makes the frame W with .name, .who, .value, and
 #                                  .far, the way from the boat to the cross
-#   hud::fixform "line"|"column"   one line, or two below the word
+#   hud::fixform FORM              "line", "column" (two lines below the word), or
+#                                  "stack" (a line, and .far below it)
 #   hud::lost                      "No position for 40 s", or "" when it is not lost
 #
 # With a position, a press copies it. When the source is silent, the time since
@@ -57,9 +58,9 @@ proc hud::fixform {form} {
         grid forget $fix.name $fix.room
         grid $fix.who -row 1 -column 0 -padx {9 0}
         grid $fix.value -row 1 -column 1 -sticky w
-        grid $fix.far -row 1 -column 2
+        if {$form eq "stack"} { grid $fix.far -row 2 -column 1 -sticky w -padx 6 } else { grid $fix.far -row 1 -column 2 -sticky "" -padx 0 }
     }
-    ztk::class $fix.value [expr {$form eq "column" ? "add" : "remove"}] column
+    app::class $fix.value [expr {$form eq "column" ? "add" : "remove"}] column
     Fix
 }
 
@@ -97,7 +98,10 @@ proc hud::Fix {} {
             set text [lost]
             set name "No position of the boat"
             set do {page::open "Boat data"}
-            set clock [after 1000 hud::Fix]
+            # The next look is when the age in words changes, not each second.
+            set old [expr {[clock seconds] - $since}]
+            set step [expr {$old < 60 ? 5 : $old < 3600 ? 60 : 3600}]
+            set clock [after [expr {($step - $old % $step) * 1000}] hud::Fix]
         }
         none {
             set text "Connect a position"
@@ -121,6 +125,8 @@ proc hud::Fix {} {
     if {$::hud::arranged ne "" && $state eq "live"} { set do screen::turn }
     foreach w {name who} { Set $fix.$w -text $who }
     Set $fix.far -text $far
+    # With nothing to say below it, the position is in the middle of the bar.
+    if {$shape eq "stack"} { if {$far eq ""} { grid remove $fix.far } else { grid $fix.far } }
     # Two spaces, so that nobody reads the two numbers as one.
     set text [string map [expr {$shape eq "column" ? {"N " "N\n" "S " "S\n" " for" "\nfor" " a p" " a\np"} : {"N " "N  " "S " "S  "}}] $text]
     Set $b -text $text
@@ -130,8 +136,8 @@ proc hud::Fix {} {
     variable said
     if {$said eq $state} return
     set said $state
-    ztk::class $b [expr {$state eq "lost" ? "add" : "remove"}] lost
-    ztk::class $b [expr {$state eq "none" ? "add" : "remove"}] connect
+    app::class $b [expr {$state eq "lost" ? "add" : "remove"}] lost
+    app::class $b [expr {$state eq "none" ? "add" : "remove"}] connect
     # With an image and -compound none, the text would not show.
     if {$state eq "lost"} { $b configure -image icon-clock -compound left } else { $b configure -image "" -compound none }
 }

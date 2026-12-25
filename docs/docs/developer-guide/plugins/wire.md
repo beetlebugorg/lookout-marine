@@ -68,6 +68,12 @@ only refuse: a grant that has gone means the calls it covered will answer -1, an
 whatever earlier calls produced has already been taken back. It is not the
 permission. Every call is still checked on its own, whether or not you read this.
 
+A network grant that goes ends what is open under it. Your plugin gets
+`TCP_CLOSED` or `WS_CLOSED` for each connection, and the one `HTTP_RESPONSE` of
+each request, with status 0. A UDP socket closes with no event of its own. A dial
+answers -1 until the grant comes back. The connection lists of the SDK dial again
+then.
+
 Losing `overlay.draw` is the case worth writing for. Cancel the timer that
 drives your scene, forget the diff you were keeping, because the host has
 already removed what it described, and post one status line saying why the
@@ -97,6 +103,7 @@ not trap.
 | `overlay` | `(ptr, len) -> i32` | `overlay.draw` | 0, or -1 when the batch was refused whole. |
 | `chrome_status` | `(ptr, len)` | none | Nothing. The host keeps the latest line per plugin. |
 | `alert` | `(ptr, len) -> i32` | `alerts.raise` | 0, or -1. |
+| `alert_clear` | `(ptr, len) -> i32` | `alerts.raise` | 0, also for a key that is not up, or -1. |
 | `tcp_connect` | `(host_ptr, host_len, port: u32) -> i64` | `net.tcp-client` | A connection id at once, or -1. The resolve and the connect happen on the host's I/O thread; the outcome arrives as `TCP_CONNECTED` or `TCP_CLOSED`. |
 | `tcp_send` | `(id: i64, ptr, len) -> i32` | `net.tcp-client` | Bytes queued for writing, or -1 for an unknown connection or one belonging to another plugin. |
 | `tcp_close` | `(id: i64)` | none | Nothing, and no `TCP_CLOSED`: you asked, so you know. It can only close your own connection. |
@@ -140,7 +147,7 @@ manifest claims. See **File types** below.
 | `bus.publish` | `bus_publish`: **to the topics the grant names, and no others** |
 | `bus.read` | receive `BUS_DATA` for the topics the grant names; revoking the grant stops delivery |
 | `overlay.draw` | `overlay`: retained objects on the chart |
-| `alerts.raise` | `alert` |
+| `alerts.raise` | `alert`, `alert_clear` |
 | `net.tcp-client` | `tcp_connect`, `tcp_send`, `tcp_close` |
 | `net.udp` | `udp_open`, `udp_send`, `udp_close` |
 | `net.http` | `http_fetch`: **to the hosts the grant names, and no others** |
@@ -226,20 +233,18 @@ them before debugging a call that failed.
 
 | You wrote | You get | Why |
 |---|---|---|
-| Any path at all | `ENOENT` | **Zero preopened directories.** There is no root, so no path resolves, absolute or relative, read or write. `fd_prestat_get(3)` is `EBADF`, which is how the standard library discovers there is no filesystem. |
-| A list of a folder | `ENOENT` | Same. |
-| A socket | `Unsupported` | No sockets. `sock_open` is refused before a descriptor exists. Use `tcp_connect` with the `net.tcp-client` capability. |
+| Any path at all | an error | **Zero preopened directories.** There is no root, so no path resolves, absolute or relative, read or write. `fd_prestat_get(3)` is `EBADF`, which is how the standard library discovers there is no filesystem. |
+| A list of a folder | an error | Same. |
+| A socket | `Unsupported` | No sockets. Use `tcp_connect` with the `net.tcp-client` capability. |
 | An environment variable | not present | The environment is empty on purpose: Lookout's configuration is not the plugin's. Your settings arrive when the plugin starts and in `CONFIG_CHANGED`. |
 | A thread | `ENOTSUP` | One thread, and it runs only while the host is calling your plugin. |
 | A sleep | returns at once | `poll_oneoff` never waits. A thread parked in a sleep cannot see the watchdog, so a plugin that could sleep could hold its dispatch thread for as long as it liked. Sleeping is what `timer_set` is for. |
-| `fd_read` on stdin | end of file | Backed by the null device. |
+| `fd_read` on stdin | end of file | There is no input. |
 
-Two consequences worth knowing.
+One consequence worth knowing.
 
 - **A sleep becomes a busy loop.** It spins instead of waiting, and the watchdog terminates the instance. Write a timer.
-- **A module with neither `_start` nor `_initialize` makes WAMR print `warning: a module with WASI apis should be
-  either a command or a reactor` once at load.** The warning is cosmetic; the module runs. The
-  runtime calls an `_initialize` before anything else.
+The runtime calls an `_initialize` before anything else.
 
 ## JSON payloads
 
@@ -267,12 +272,14 @@ degrees, and nothing downstream ever has to ask what unit it is holding.
 |---|---|---|
 | `navigation.position` | `{"lat":…,"lon":…}` | degrees, WGS84 |
 | `navigation.headingTrue` | number | degrees true |
+| `navigation.headingMagnetic` | number | degrees magnetic |
 | `navigation.courseOverGroundTrue` | number | degrees true |
 | `navigation.speedOverGround` | number | metres per second |
 | `environment.depth.belowTransducer` | number | metres |
 | `environment.wind.speedApparent` | number | metres per second |
 | `environment.wind.angleApparent` | number | degrees, positive to starboard |
 | `environment.wind.directionTrue` | number | degrees true, the direction the wind blows **from** |
+| `environment.wind.speedTrue` | number | metres per second |
 | `steering.rudderAngle` | number | degrees, positive to starboard |
 | `navigation.attitude.roll` | number | degrees, positive with the mast to starboard |
 | `navigation.attitude.pitch` | number | degrees, positive bow up |
@@ -360,7 +367,8 @@ The **whole** target set, at most twice a second and only when something moved.
 An unknown field is left out rather than sent as null, because "never heard" and
 "heard as zero" are different facts. Targets are evicted from the store after
 600 s, and an aid to navigation after 1800 s, because an aid transmits about
-every three minutes.
+every three minutes. `ts` and `age_ms` are those of the last position. A report
+with only a name does not make a target younger.
 
 ### overlay
 
@@ -387,7 +395,7 @@ batch can delete a stale object and set a new one with the same id.
 | `id` | all | Required. Yours, inside your namespace. |
 | `kind` | all | `symbol`, `polyline` or `polygon`. Required. |
 | `color` | all | A token, never an RGB. Required. |
-| `sym` | symbol | `ownship`, `target`, `aton` or `aton_virtual`. Required. |
+| `sym` | symbol | `ownship`, `target`, `aton`, `aton_virtual`, `target_old`, `aton_old` or `distress`. Required. |
 | `at` | symbol | `[lon, lat]`. Required. |
 | `rot_deg` | symbol | True bearing, clockwise from north. Default 0. |
 | `scale` | symbol | Default 1. Outside 0.05..20 it is reset to 1. |
@@ -451,7 +459,11 @@ symbol whose **anchor** is within about 14 pt of the point the mariner touched.
 One status, kept per plugin, truncated past 768 bytes. The host logs it at info
 only when the text changes, so posting the same status at 1 Hz is free. `state`
 and `detail` are free strings; the plugins that ship with Lookout use `starting`,
-`running`, `degraded` and `stopped`, which is a convention, not a rule. The host
+`running`, `degraded`, `notice` and `stopped`, which is a convention, not a rule.
+`notice` is for words that the mariner must read now, though the plugin works:
+the app shows its `detail` in the line at the top of the chart, 60 letters at
+most, until the plugin posts another state. The AIS plugin says "No ships heard
+for 3 min" with it. The host
 writes `{"state":"disabled","detail":"<reason>"}` itself when it takes a plugin
 out of service.
 
@@ -496,6 +508,27 @@ alert, and draw the moving figure on the chart instead.
 
 The key is cut at 64 bytes, the title at 96 and the body at 240. An alert whose
 plugin unloads, or loses `alerts.raise`, is withdrawn with it.
+
+### alert_clear
+
+```json
+{"key":"cpa:899000101"}
+```
+
+The condition under this key is over. An alert that the mariner answered goes at
+once, and the next raise with the key is a new alert that sounds. Without this
+call an answered alert is held for 120 seconds, and a raise with its key in that
+time makes no sound.
+
+An alert that nobody answered stays, and still sounds, until somebody answers
+it. A person who was below must learn that it happened. A raise in the meantime
+is the same alert again.
+
+It ends only the alert of your own plugin. An alert that was raised without a
+key cannot be cleared.
+
+The host holds 32 alerts of a plugin. When nobody acknowledged one of them, it refuses
+the next one with -1. Raise it again after some seconds, or nobody hears of it.
 
 ### http_fetch
 

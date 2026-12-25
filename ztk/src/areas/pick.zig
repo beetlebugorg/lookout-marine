@@ -19,7 +19,7 @@ fn at(c: Call) Result {
     try c.count(4, 4, "lon lat -command cmd");
     const p = try c.place(0);
     const o = try c.options(2, Command);
-    try command.app.chart.ask(o.command, atJob, p);
+    try command.app.chart.askAside(o.command, atSpot, p, atJob);
     return .empty;
 }
 
@@ -54,10 +54,18 @@ fn word(c: Call, i: usize) ztcl.Error![:0]const u8 {
 
 // ---- Jobs, on the chart thread -------------------------------------------------
 
-fn atJob(x: *Chart, a: Allocator, p: [2]f64) chart.Failure!Data {
-    const h = try x.handle();
+const Seen = struct { h: *core.Handle, spot: core.Spot };
+
+fn atSpot(x: *Chart, p: [2]f64) chart.Failure!Seen {
+    var s: Seen = .{ .h = try x.handle(), .spot = .{} };
+    x.api.spot_at(s.h, p[0], p[1], &s.spot);
+    return s;
+}
+
+/// On the thread of the questions
+fn atJob(x: *Chart, a: Allocator, s: Seen) Allocator.Error!Data {
     const api = x.api;
-    const picks = api.picks_read(h, p[0], p[1]) orelse return error.OutOfMemory;
+    const picks = api.picks_at_spot(s.h, &s.spot) orelse return error.OutOfMemory;
     defer api.picks_free(picks);
     var n: usize = 0;
     const all = slice(core.Feature, api.picks_all(picks, &n), n);

@@ -161,6 +161,11 @@ export fn lookout_noaa_outdated(n: ?*lookout_noaa) u32 {
     return x.outdated();
 }
 
+export fn lookout_noaa_withdrawn(n: ?*lookout_noaa) u32 {
+    const x = n orelse return 0;
+    return x.withdrawn();
+}
+
 export fn lookout_noaa_update(n: ?*lookout_noaa, dest_dir: ?[*:0]const u8) void {
     const x = n orelse return;
     const dest = dest_dir orelse return;
@@ -179,10 +184,10 @@ export fn lookout_noaa_update_due(n: ?*lookout_noaa) c_int {
 }
 
 export fn lookout_noaa_update_check(n: ?*lookout_noaa) c_int {
-    const x = n orelse return @intFromEnum(noaajob.Cadence.daily);
+    const x = n orelse return @backingInt(noaajob.Cadence.daily);
     x.mu.lock();
     defer x.mu.unlock();
-    return @intFromEnum(x.cadence());
+    return @backingInt(x.cadence());
 }
 
 export fn lookout_noaa_set_update_check(n: ?*lookout_noaa, cadence: c_int) void {

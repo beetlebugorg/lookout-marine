@@ -16,6 +16,12 @@
 //! mariner's list order: the top row holds own ship while its fixes are fresh,
 //! and the one below it takes over when they go stale.
 //!
+//! INSIDE ONE CONNECTION THE TALKER IS THE SOURCE. A gateway joins the whole
+//! boat into one stream, with a `GP` and a `GN` receiver in it. The first talker
+//! holds a value until it is silent for five seconds; `lk.Hold` has the rule.
+//! Two receivers with the same talker look like one, because the sentences
+//! have nothing else to tell them apart.
+//!
 //! A line that fails its checksum, a sentence type the parser does not decode
 //! and an AIS payload that will not decode are dropped without a log line,
 //! because a real stream carries all three continuously.
@@ -51,6 +57,15 @@ var bus_buf: [16 * 1024]u8 = undefined;
 /// reset it.
 var bus_denied = false;
 
+/// The MMSI of the boat's own transponder, from its AIVDO, or 0 before one came.
+/// One number for all rows, because another receiver on the boat hears the
+/// same transponder.
+var own_mmsi: u32 = 0;
+/// Where the boat was in the last minute, from the positions that a row
+/// published and that the transponder said of itself. An echo of the
+/// transponder stands at one of these places.
+var own_echo: lk.Echo = .{};
+
 /// A partial sentence and a half-assembled AIS message from the last connection
 /// have nothing to do with this one, so the stream starts over here.
 pub fn onOpen(conn: *Connection) void {
@@ -81,7 +96,7 @@ pub fn onData(conn: *Connection, bytes: []const u8) void {
         const sentence = parser.parse(line) catch continue;
         switch (sentence) {
             .vdm => |v| upsertTarget(conn, v),
-            else => publish(conn, sentence),
+            else => publish(conn, parser.talker(line), sentence),
         }
     }
     // Publish the whole read as one frame: far fewer events than per-line
@@ -123,28 +138,72 @@ fn appendRaw(len: *usize, tag: []const u8, line: []const u8) void {
     len.* += needed;
 }
 
-fn publish(conn: *Connection, sentence: parser.Sentence) void {
+fn publish(conn: *Connection, talker: []const u8, sentence: parser.Sentence) void {
     const ups = paths.fromSentence(sentence);
     if (ups.slice().len == 0) return;
+    const hold = &conn.state.hold;
+    const who = lk.sourceId(talker);
+    const now = lk.monoMs();
     var p = lk.Publish.from(conn);
-    for (ups.slice()) |u| switch (u.value) {
-        .number => |v| p.number(u.path.text(), v),
-        .position => |g| p.position(u.path.text(), .{ .lat = g.lat, .lon = g.lon }),
-    };
+    for (ups.slice()) |u| {
+        if (!hold.take(u.path, who, .sent, now, now)) continue;
+        switch (u.value) {
+            .number => |v| switch (u.path) {
+                .variation => conn.state.variation.set(v, now),
+                .heading_mag => {
+                    p.number(u.path.text(), v);
+                    // No variation, no true heading: ownship says so.
+                    const variation = u.variation orelse conn.state.variation.get(now) orelse continue;
+                    if (hold.take(.heading_true, who, .derived, now, now))
+                        p.number(paths.Path.heading_true.text(), lk.trueHeading(v, variation));
+                },
+                else => p.number(u.path.text(), v),
+            },
+            .position => |g| {
+                own_echo.here(g.lat, g.lon, now);
+                p.position(u.path.text(), .{ .lat = g.lat, .lon = g.lon });
+            },
+        }
+    }
     _ = p.send();
+}
+
+/// A number that is not an MMSI hides nobody, and the row says so.
+pub fn connectionNote(conn: *Connection) []const u8 {
+    const text = conn.cols.mmsi.text();
+    return if (std.mem.trim(u8, text, " \t").len > 0 and lk.mmsiOf(text) == null) "your MMSI is not nine digits" else "";
+}
+
+/// True for the number of our own transponder: the one that an AIVDO said, or
+/// the one that the mariner wrote on this row.
+fn ours(conn: *Connection, mmsi: u32) bool {
+    if (mmsi == 0) return false;
+    return mmsi == own_mmsi or mmsi == lk.mmsiOf(conn.cols.mmsi.text());
 }
 
 /// One AIVDM sentence, which is a fragment of an AIS message. The assembler
 /// answers only when the last fragment lands.
 fn upsertTarget(conn: *Connection, v: parser.Vdm) void {
     const msg = conn.state.assembler.push(v) orelse return;
-    // AIVDO is this receiver's own transmission. Own ship comes from the
-    // position sentences; upserting it as an AIS target would draw the boat
-    // twice.
-    if (msg.own) return;
     var text: [parser.text_scratch_bytes]u8 = undefined;
     const decoded = parser.decode(msg.payload, msg.fill, &text) catch return;
-    const f = paths.fromAis(decoded) orelse return;
+    // AIVDO is this receiver's own transmission. Own ship comes from the
+    // position sentences; upserting it as an AIS target would draw the boat
+    // twice. A second receiver sends the same boat as AIVDM, and a ship that is
+    // on top of us rings the collision alarm, so its number is kept.
+    const fields = paths.fromAis(decoded);
+    const at: ?lk.Point = if (fields) |x| (if (x.lat != null and x.lon != null) lk.Point{ .lat = x.lat.?, .lon = x.lon.? } else null) else null;
+    if (msg.own) {
+        if (decoded.mmsi() != 0) own_mmsi = decoded.mmsi();
+        if (at) |here| own_echo.here(here.lat, here.lon, lk.monoMs());
+        return;
+    }
+    // An echo stands where our boat was. A ship with our number at another
+    // place is a real one: a tender with the number of its yacht, for example.
+    if (ours(conn, decoded.mmsi())) {
+        if (own_echo.hides(if (at) |a| a.lat else null, if (at) |a| a.lon else null, lk.monoMs())) return;
+    }
+    const f = fields orelse return;
 
     var u = lk.Upsert.from(conn);
     var target = lk.Target{

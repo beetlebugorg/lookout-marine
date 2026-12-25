@@ -93,6 +93,7 @@ proc splash::show {} {
     Shape
     destroy .splash
     canvas .splash -highlightthickness 0 -borderwidth 0
+    ztk::accessible .splash -name "Lookout Marine starts"
     ztk::class .splash add splash
     ztk::style add {Canvas.splash { background: transparent; }}
     place .splash -x 0 -y 0 -relwidth 1 -relheight 1
@@ -115,11 +116,15 @@ proc splash::wait {} {
     set look [after 60 splash::wait]
 }
 
-# 1 when nothing more comes: the chart is drawn, or there is none to draw
+# 1 when nothing more comes: the chart is drawn, or there is none to draw. A folder
+# is read some moments before its charts are in the library.
 proc splash::Whole {} {
     if {[ready::finding] || [::lookout::chart building]} { return 0 }
-    if {$::chart::loose eq "" && [::lookout::library charts] eq ""} { return 1 }
-    expr {[::lookout::chart state] eq "open"}
+    if {$::chart::loose eq "" && [::lookout::library charts] eq ""} {
+        foreach s [::lookout::library list] { if {[dict get $s on] && [dict get $s charts]} { return 0 } }
+        return 1
+    }
+    expr {[lindex [::lookout::chart state] 0] in {open failed}}
 }
 
 proc splash::done {{command ""}} {

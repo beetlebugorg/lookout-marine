@@ -217,7 +217,7 @@ fn lookup(host: []const u8, port: u16, out: *[max_addrs]Addr, socktype: i32, num
     @memcpy(host_z[0..host.len], host);
     host_z[host.len] = 0;
     var port_z: [8]u8 = undefined;
-    const ps = try std.fmt.bufPrintZ(&port_z, "{d}", .{port});
+    const ps = try std.fmt.bufPrintSentinel(&port_z, "{d}", .{port}, 0);
 
     var hints: addrinfo = std.mem.zeroes(addrinfo);
     hints.family = AF_UNSPEC;

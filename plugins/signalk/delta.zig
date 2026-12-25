@@ -11,36 +11,46 @@
 //! metres, metres per second and decimal degrees.
 //!
 //! TIMESTAMPS. A Signal K update carries the instrument's own ISO-8601 time.
-//! It is not read. The store measures staleness against the host clock, and a
-//! server replaying a log would otherwise publish values that are already
-//! stale.
+//! The store measures staleness against the host clock, so that time is never
+//! published. It has one use: a server answers a subscription with the last
+//! value of each path, however old, and `cachedAgeMs` says how old.
 //!
-//! Nothing here talks to the host, so `zig test delta.zig` runs it natively.
-//! The only import is `std`.
+//! SOURCES. An update names the instrument it comes from. The name goes along as
+//! a number, because one server can carry two receivers and the plugin has to
+//! tell them apart.
+//!
+//! Nothing here talks to the host, so the tests run natively.
 
 const std = @import("std");
+const lk = @import("lk2");
 
 /// The vessel paths the host reads. Same names as the API's table.
 pub const Path = enum {
     position,
     heading_true,
+    heading_mag,
+    variation,
     cog_true,
     sog,
     depth,
     wind_speed_apparent,
     wind_angle_apparent,
     wind_direction_true,
+    wind_speed_true,
 
     pub fn text(self: Path) []const u8 {
         return switch (self) {
             .position => "navigation.position",
             .heading_true => "navigation.headingTrue",
+            .heading_mag => "navigation.headingMagnetic",
+            .variation => "navigation.magneticVariation",
             .cog_true => "navigation.courseOverGroundTrue",
             .sog => "navigation.speedOverGround",
             .depth => "environment.depth.belowTransducer",
             .wind_speed_apparent => "environment.wind.speedApparent",
             .wind_angle_apparent => "environment.wind.angleApparent",
             .wind_direction_true => "environment.wind.directionTrue",
+            .wind_speed_true => "environment.wind.speedTrue",
         };
     }
 };
@@ -52,7 +62,7 @@ const Conv = enum {
     /// Radians to degrees, wrapped into 0..360. A compass direction.
     compass,
     /// Radians to degrees, wrapped into -180..180. An angle off the bow,
-    /// positive to starboard.
+    /// positive to starboard, or a variation, positive to the east.
     signed,
     /// `{"longitude":..,"latitude":..}` to `{"lat":..,"lon":..}`.
     position,
@@ -67,16 +77,19 @@ const Mapping = struct {
 };
 
 /// Every Signal K path this plugin reads. A path outside this table is ignored
-/// and counted: a Signal K server offers hundreds, and the host holds eight.
+/// and counted: a Signal K server offers hundreds, and Lookout needs these.
 pub const vocabulary = [_]Mapping{
     .{ .sk = "navigation.position", .to = .position, .conv = .position },
     .{ .sk = "navigation.headingTrue", .to = .heading_true, .conv = .compass },
+    .{ .sk = "navigation.headingMagnetic", .to = .heading_mag, .conv = .compass },
+    .{ .sk = "navigation.magneticVariation", .to = .variation, .conv = .signed },
     .{ .sk = "navigation.courseOverGroundTrue", .to = .cog_true, .conv = .compass },
     .{ .sk = "navigation.speedOverGround", .to = .sog, .conv = .same },
     .{ .sk = "environment.depth.belowTransducer", .to = .depth, .conv = .same },
     .{ .sk = "environment.wind.speedApparent", .to = .wind_speed_apparent, .conv = .same },
     .{ .sk = "environment.wind.angleApparent", .to = .wind_angle_apparent, .conv = .signed },
     .{ .sk = "environment.wind.directionTrue", .to = .wind_direction_true, .conv = .compass },
+    .{ .sk = "environment.wind.speedTrue", .to = .wind_speed_true, .conv = .same },
 };
 
 fn lookup(sk_path: []const u8) ?Mapping {
@@ -99,25 +112,32 @@ pub const Value = union(enum) {
 pub const Update = struct {
     path: Path,
     value: Value,
+    /// The instrument, from `$source`.
+    source: lk.SourceId = 0,
+    kind: lk.SourceKind = .sent,
+    /// The time the server put on the value, or null when it put none.
+    at_ms: ?i64 = null,
 };
 
-/// One delta may carry every path in the vocabulary at once.
-pub const max_updates = vocabulary.len;
+/// One delta may carry every path in the vocabulary at once, from more than one
+/// source. What is over four sources for each path is left out.
+pub const max_updates = vocabulary.len * 4;
 
 pub const Updates = struct {
     buf: [max_updates]Update = undefined,
     n: usize = 0,
+    /// The MMSI of the boat, when the server said it.
+    mmsi: ?u32 = null,
 
     pub fn slice(self: *const Updates) []const Update {
         return self.buf[0..self.n];
     }
 
-    /// The newest value for a path replaces an earlier one in the same
-    /// document. A delta with two sources for one path is the server's
-    /// arbitration to make, not this plugin's.
+    /// The newest value of one source for a path replaces an earlier one in the
+    /// same document. Two sources stay two values, and the caller picks one.
     fn put(self: *Updates, u: Update) void {
         for (self.buf[0..self.n]) |*old| {
-            if (old.path == u.path) {
+            if (old.path == u.path and old.source == u.source) {
                 old.* = u;
                 return;
             }
@@ -140,6 +160,10 @@ pub const TargetFields = struct {
     heading: ?f64 = null,
     /// Points into the document text that was parsed.
     name: ?[]const u8 = null,
+    /// The time the server put on the position, and on the last other value
+    /// when the delta carried no position. The store ages a target by its
+    /// position.
+    at_ms: ?i64 = null,
 
     /// True when the delta carried nothing but the MMSI. Refreshing the
     /// timestamp of a target that is still transmitting is worth an upsert;
@@ -150,12 +174,18 @@ pub const TargetFields = struct {
     }
 };
 
+pub const Hello = struct {
+    /// Which context is own ship. Empty when the hello left it out. It points
+    /// into the document text.
+    self_id: []const u8,
+    /// The server's clock when the stream opened, or null.
+    at_ms: ?i64 = null,
+};
+
 /// What one document turned out to be.
 pub const Outcome = union(enum) {
-    /// The server's first message. The payload is its `self` identity, which
-    /// says which context is own ship, and is empty when the hello left it
-    /// out. It points into the document text.
-    hello: []const u8,
+    /// The server's first message.
+    hello: Hello,
     /// Values for own ship.
     own: Updates,
     /// Values for another vessel.
@@ -199,7 +229,10 @@ fn bare(context: []const u8) []const u8 {
 pub fn mmsiOf(context: []const u8) ?u32 {
     const id = bare(context);
     if (!std.mem.startsWith(u8, id, mmsi_prefix)) return null;
-    const digits = id[mmsi_prefix.len..];
+    return mmsiDigits(id[mmsi_prefix.len..]);
+}
+
+fn mmsiDigits(digits: []const u8) ?u32 {
     if (digits.len != 9 or digits[0] == '0') return null;
     for (digits) |c| {
         if (c < '0' or c > '9') return null;
@@ -234,6 +267,83 @@ pub fn signedDeg(rad: f64) f64 {
     return if (d > 180.0) d - 360.0 else d;
 }
 
+/// How long after the hello a value can come from the server's memory. The
+/// server sends all of it at once, so this is time for a slow network.
+pub const bootstrap_ms: i64 = 10_000;
+
+/// A time this much off is right. Clocks of a server and its instruments differ
+/// a little, and a value waits its turn on the wire.
+pub const clock_slack_ms: i64 = 2_000;
+
+/// How old a value is that came `since_open_ms` after the stream opened.
+///
+/// A server that answers a subscription sends the last value of each path. A
+/// sounder that died an hour ago has one, and each reconnect would make it look
+/// new. Both times here come from the server, so the host clock does not matter.
+///
+/// A GPS puts its own time on its values, and the server's clock can be minutes
+/// off. Such a value lies before the hello or in the future, and nobody can say
+/// if it is live. It counts as old, because an old place that looks new is worse
+/// than a boat that comes a few seconds late.
+///
+/// Only the start of a stream is judged. A clock that is off, or a log that a
+/// server replays, is wrong for ever, and its live values must count: they do
+/// after `bootstrap_ms`. A value with no time counts as live.
+pub fn cachedAgeMs(hello_ms: ?i64, value_ms: ?i64, since_open_ms: i64) i64 {
+    if (since_open_ms < 0 or since_open_ms > bootstrap_ms) return 0;
+    const opened = hello_ms orelse return 0;
+    const at = value_ms orelse return 0;
+    const age = opened +| since_open_ms -| at;
+    if (age >= -clock_slack_ms and age <= since_open_ms + clock_slack_ms) return 0;
+    return if (age < 0) -age else age;
+}
+
+/// Milliseconds since the epoch of `2026-08-05T12:00:00.123Z`, or null for any
+/// other shape. A time with an offset is null: nobody sends one, and a wrong
+/// guess is worse than no time.
+pub fn isoMs(s: []const u8) ?i64 {
+    if (s.len < 20 or s[s.len - 1] != 'Z') return null;
+    if (s[4] != '-' or s[7] != '-' or s[10] != 'T' or s[13] != ':' or s[16] != ':') return null;
+    const y = decimal(s[0..4]) orelse return null;
+    const mo = decimal(s[5..7]) orelse return null;
+    const d = decimal(s[8..10]) orelse return null;
+    const h = decimal(s[11..13]) orelse return null;
+    const mi = decimal(s[14..16]) orelse return null;
+    const sec = decimal(s[17..19]) orelse return null;
+    if (y < 1970 or mo < 1 or mo > 12 or d < 1 or d > 31 or h > 23 or mi > 59 or sec > 60) return null;
+    var ms: i64 = 0;
+    if (s.len > 20) {
+        if (s[19] != '.') return null;
+        const frac = s[20 .. s.len - 1];
+        if (frac.len == 0) return null;
+        for (0..3) |i| {
+            const c = if (i < frac.len) frac[i] else '0';
+            if (c < '0' or c > '9') return null;
+            ms = ms * 10 + (c - '0');
+        }
+    }
+    // Days from the civil date, with the year starting in March.
+    const yy = if (mo <= 2) y - 1 else y;
+    const doy = @divTrunc(153 * (if (mo > 2) mo - 3 else mo + 9) + 2, 5) + d - 1;
+    const days = yy * 365 + @divTrunc(yy, 4) - @divTrunc(yy, 100) + @divTrunc(yy, 400) + doy - 719468;
+    return (days * 86400 + h * 3600 + mi * 60 + sec) * 1000 + ms;
+}
+
+fn decimal(s: []const u8) ?i64 {
+    var v: i64 = 0;
+    for (s) |c| {
+        if (c < '0' or c > '9') return null;
+        v = v * 10 + (c - '0');
+    }
+    return v;
+}
+
+/// The time of one update, or null.
+fn timeOf(update: std.json.Value) ?i64 {
+    if (update != .object) return null;
+    return isoMs(jstr(update.object.get("timestamp")) orelse return null);
+}
+
 /// Read one document. `self_id` is what the last hello said own ship is, or
 /// empty before one arrived. `counts` accumulates what was thrown away.
 ///
@@ -260,7 +370,10 @@ pub fn parse(
     // without one leaves the plugin unable to tell own ship from traffic.
     const updates = o.get("updates") orelse {
         if (o.get("version") != null and o.get("roles") != null)
-            return .{ .hello = jstr(o.get("self")) orelse "" };
+            return .{ .hello = .{
+                .self_id = jstr(o.get("self")) orelse "",
+                .at_ms = timeOf(root),
+            } };
         counts.unreadable += 1;
         return .ignored;
     };
@@ -283,9 +396,36 @@ pub fn parse(
     return target(mmsi, updates.array.items, counts);
 }
 
+/// The instrument behind one update. `$source` names it. An older server sends
+/// the object `source` in its place, and `$source` is the label and the address
+/// out of that, with a dot between them.
+fn sourceOf(update: std.json.Value) lk.SourceId {
+    if (update != .object) return lk.sourceId("");
+    if (jstr(update.object.get("$source"))) |name| return lk.sourceId(name);
+    const s = update.object.get("source") orelse return lk.sourceId("");
+    if (s != .object) return lk.sourceId("");
+    const label = jstr(s.object.get("label")) orelse "";
+    const address = jstr(s.object.get("src")) orelse jstr(s.object.get("talker")) orelse "";
+    var buf: [128]u8 = undefined;
+    const name = std.fmt.bufPrint(&buf, "{s}.{s}", .{ label, address }) catch label;
+    return lk.sourceId(name);
+}
+
+/// Our own transponder, heard on the radio, comes back as the own ship when the
+/// server knows the MMSI of the boat. It has the position of a GPS, some seconds
+/// late, so it waits behind each instrument. `AI` is the talker of AIS.
+fn kindOf(update: std.json.Value) lk.SourceKind {
+    if (update != .object) return .sent;
+    const name = jstr(update.object.get("$source")) orelse return .sent;
+    return if (std.mem.endsWith(u8, name, ".AI")) .derived else .sent;
+}
+
 fn own(updates: []const std.json.Value, counts: *Counts) Outcome {
     var out = Updates{};
     for (updates) |u| {
+        const at_ms = timeOf(u);
+        const source = sourceOf(u);
+        const kind = kindOf(u);
         for (valuesOf(u)) |v| {
             const item = switch (v) {
                 .object => |x| x,
@@ -293,15 +433,22 @@ fn own(updates: []const std.json.Value, counts: *Counts) Outcome {
             };
             const sk_path = jstr(item.get("path")) orelse continue;
             const raw = item.get("value") orelse continue;
+            // What the vessel is, and not what it measures.
+            if (sk_path.len == 0) {
+                if (raw == .object) {
+                    if (jstr(raw.object.get("mmsi"))) |digits| out.mmsi = mmsiDigits(digits) orelse out.mmsi;
+                }
+                continue;
+            }
             const m = lookup(sk_path) orelse {
                 counts.unmapped += 1;
                 continue;
             };
             const value = convert(m.conv, raw) orelse continue;
-            out.put(.{ .path = m.to, .value = value });
+            out.put(.{ .path = m.to, .value = value, .source = source, .kind = kind, .at_ms = at_ms });
         }
     }
-    if (out.n == 0) return .ignored;
+    if (out.n == 0 and out.mmsi == null) return .ignored;
     counts.used += 1;
     return .{ .own = out };
 }
@@ -309,6 +456,7 @@ fn own(updates: []const std.json.Value, counts: *Counts) Outcome {
 fn target(mmsi: u32, updates: []const std.json.Value, counts: *Counts) Outcome {
     var g = TargetFields{ .mmsi = mmsi };
     for (updates) |u| {
+        const at_ms = timeOf(u);
         for (valuesOf(u)) |v| {
             const item = switch (v) {
                 .object => |x| x,
@@ -316,6 +464,7 @@ fn target(mmsi: u32, updates: []const std.json.Value, counts: *Counts) Outcome {
             };
             const sk_path = jstr(item.get("path")) orelse continue;
             const raw = item.get("value") orelse continue;
+            if (g.lat == null) g.at_ms = at_ms;
 
             // A vessel's name is not a navigation path, so it is read here and
             // not through the vocabulary. Signal K sends it either as its own
@@ -340,6 +489,7 @@ fn target(mmsi: u32, updates: []const std.json.Value, counts: *Counts) Outcome {
                 .position => if (value == .position) {
                     g.lat = value.position.lat;
                     g.lon = value.position.lon;
+                    g.at_ms = at_ms;
                 },
                 .sog => if (value == .number) {
                     g.sog = value.number;
@@ -350,8 +500,9 @@ fn target(mmsi: u32, updates: []const std.json.Value, counts: *Counts) Outcome {
                 .heading_true => if (value == .number) {
                     g.heading = value.number;
                 },
-                // Depth and wind belong to the boat carrying the instrument.
-                // Another vessel's are not this chart's business.
+                // Depth, wind and the magnetic compass belong to the boat
+                // carrying the instrument. Another vessel's are not this
+                // chart's business.
                 else => counts.unmapped += 1,
             }
         }
@@ -452,12 +603,15 @@ fn expectNumber(u: Updates, path: Path, expected: f64, eps: f64) !void {
 test "path text matches the host's vocabulary" {
     try t.expectEqualStrings("navigation.position", Path.position.text());
     try t.expectEqualStrings("navigation.headingTrue", Path.heading_true.text());
+    try t.expectEqualStrings("navigation.headingMagnetic", Path.heading_mag.text());
+    try t.expectEqualStrings("navigation.magneticVariation", Path.variation.text());
     try t.expectEqualStrings("navigation.courseOverGroundTrue", Path.cog_true.text());
     try t.expectEqualStrings("navigation.speedOverGround", Path.sog.text());
     try t.expectEqualStrings("environment.depth.belowTransducer", Path.depth.text());
     try t.expectEqualStrings("environment.wind.speedApparent", Path.wind_speed_apparent.text());
     try t.expectEqualStrings("environment.wind.angleApparent", Path.wind_angle_apparent.text());
     try t.expectEqualStrings("environment.wind.directionTrue", Path.wind_direction_true.text());
+    try t.expectEqualStrings("environment.wind.speedTrue", Path.wind_speed_true.text());
 }
 
 test "the spec's own delta becomes an AIS target, and its name comes from the empty path" {
@@ -490,14 +644,26 @@ test "the same delta is own ship once the hello has named that MMSI" {
     try expectNumber(out.own, .cog_true, fx.spec_data_model_expect.cog_deg, 1e-12);
 }
 
-test "two sources for one path in one delta: the last one is published" {
+test "two sources for one path in one delta stay two values" {
     var h = Harness.init();
     defer h.deinit();
     h.self_id = fx.spec_multiple_values_identity;
     const out = h.read(fx.spec_multiple_values);
     try t.expect(out == .own);
-    try t.expectEqual(@as(usize, 1), out.own.slice().len);
-    try expectNumber(out.own, .cog_true, fx.spec_multiple_values_expect_cog_deg, 1e-12);
+    const got = out.own.slice();
+    try t.expectEqual(@as(usize, 2), got.len);
+    try t.expect(got[0].source != got[1].source);
+    try t.expectApproxEqAbs(fx.spec_multiple_values_expect_cog_deg, got[1].value.number, 1e-12);
+}
+
+test "the object source and the name $source are the same instrument" {
+    var h = Harness.init();
+    defer h.deinit();
+    const a = h.read("{\"updates\":[{\"$source\":\"n2k.17\",\"values\":[{\"path\":\"navigation.speedOverGround\",\"value\":1}]}]}").own.slice()[0];
+    const b = h.read("{\"updates\":[{\"source\":{\"label\":\"n2k\",\"src\":\"17\"},\"values\":[{\"path\":\"navigation.speedOverGround\",\"value\":1}]}]}").own.slice()[0];
+    const c = h.read("{\"updates\":[{\"values\":[{\"path\":\"navigation.speedOverGround\",\"value\":1}]}]}").own.slice()[0];
+    try t.expectEqual(a.source, b.source);
+    try t.expect(c.source != a.source);
 }
 
 test "a vessel named by UUID has no MMSI and is counted" {
@@ -533,7 +699,9 @@ test "the hello names own ship" {
     defer h.deinit();
     const out = h.read(fx.hello);
     try t.expect(out == .hello);
-    try t.expectEqualStrings(fx.hello_expect_self, out.hello);
+    try t.expectEqualStrings(fx.hello_expect_self, out.hello.self_id);
+    // 2018-06-21T15:09:16.704Z.
+    try t.expectEqual(@as(?i64, 1529593756704), out.hello.at_ms);
     try t.expectEqual(@as(u64, 0), h.counts.unreadable);
 }
 
@@ -542,7 +710,8 @@ test "a hello with no self is legal and leaves own ship unnamed" {
     defer h.deinit();
     const out = h.read(fx.hello_minimal);
     try t.expect(out == .hello);
-    try t.expectEqual(@as(usize, 0), out.hello.len);
+    try t.expectEqual(@as(usize, 0), out.hello.self_id.len);
+    try t.expect(out.hello.at_ms == null);
     try t.expectEqual(@as(u64, 0), h.counts.unreadable);
 }
 
@@ -567,6 +736,27 @@ test "an angle arrives in radians and publishes in degrees" {
     try expectNumber(out.own, .heading_true, 90.0, 1e-12);
 }
 
+test "a magnetic heading and a variation arrive as themselves, west negative" {
+    var h = Harness.init();
+    defer h.deinit();
+    const out = h.read(fx.magnetic_delta);
+    try t.expect(out == .own);
+    try t.expectEqual(@as(usize, 2), out.own.slice().len);
+    try expectNumber(out.own, .heading_mag, 90.0, 1e-9);
+    try expectNumber(out.own, .variation, -10.0, 1e-9);
+}
+
+test "the server says the MMSI of the boat under the empty path" {
+    var h = Harness.init();
+    defer h.deinit();
+    const out = h.read("{\"updates\":[{\"values\":[{\"path\":\"\",\"value\":{\"mmsi\":\"899000808\"}}]}]}");
+    try t.expect(out == .own);
+    try t.expectEqual(@as(?u32, 899000808), out.own.mmsi);
+    // A name alone is no value of ours, and half a number is no MMSI.
+    try t.expect(h.read("{\"updates\":[{\"values\":[{\"path\":\"\",\"value\":{\"name\":\"COPPER KETTLE\"}}]}]}") == .ignored);
+    try t.expect(h.read("{\"updates\":[{\"values\":[{\"path\":\"\",\"value\":{\"mmsi\":\"8990\"}}]}]}") == .ignored);
+}
+
 test "a compass direction wraps into 0..360 and never reads negative" {
     try t.expectApproxEqAbs(@as(f64, 0.0), compassDeg(0.0), 1e-12);
     try t.expectApproxEqAbs(@as(f64, 180.0), compassDeg(std.math.pi), 1e-12);
@@ -583,12 +773,13 @@ test "an angle off the bow keeps its sign, positive to starboard" {
     try t.expectApproxEqAbs(@as(f64, -45.0), signedDeg(std.math.degreesToRadians(315.0)), 1e-9);
 }
 
-test "wind crosses as three values and two of them convert" {
+test "wind crosses as four values and two of them convert" {
     var h = Harness.init();
     defer h.deinit();
     const out = h.read(fx.wind_delta);
     try t.expect(out == .own);
-    try t.expectEqual(@as(usize, 3), out.own.slice().len);
+    try t.expectEqual(@as(usize, 4), out.own.slice().len);
+    try expectNumber(out.own, .wind_speed_true, fx.wind_expect_true_speed_mps, 1e-12);
     try expectNumber(out.own, .wind_speed_apparent, fx.wind_expect_speed_mps, 1e-12);
     try expectNumber(out.own, .wind_angle_apparent, fx.wind_expect_angle_deg, 1e-12);
     try expectNumber(out.own, .wind_direction_true, fx.wind_expect_direction_deg, 1e-12);
@@ -688,6 +879,53 @@ test "an MMSI comes out of the context URN" {
     try t.expect(mmsiOf("vessels.urn:mrn:imo:mmsi:089900050") == null);
     // The bare-number context of the spec's legacy sample files.
     try t.expect(mmsiOf("vessels.899000505") == null);
+}
+
+test "a time is read to the millisecond, and any other shape is no time" {
+    try t.expectEqual(@as(?i64, 0), isoMs("1970-01-01T00:00:00Z"));
+    try t.expectEqual(@as(?i64, 1785888000000), isoMs("2026-08-05T00:00:00.000Z"));
+    try t.expectEqual(@as(?i64, 951782400500), isoMs("2000-02-29T00:00:00.5Z"));
+    // The reference server writes five digits for a GPS time.
+    try t.expectEqual(@as(?i64, 1408129406650), isoMs("2014-08-15T19:03:26.65000Z"));
+    for ([_][]const u8{ "", "Z", "2026-08-05", "2026-08-05T00:00:00+02:00", "2026-08-05T00:00:00.Z", "2026-13-05T00:00:00Z", "2026-08-05 00:00:00.0Z" }) |s|
+        try t.expectEqual(@as(?i64, null), isoMs(s));
+}
+
+test "a value from the server's memory has its true age, and a live one has none" {
+    const open: i64 = 1_000_000_000;
+    // The sounder died 22 s before the stream opened, and the value came at once.
+    try t.expectEqual(@as(i64, 22_050), cachedAgeMs(open, open - 22_000, 50));
+    // Live: newer than the hello, or as old as two clocks may differ.
+    try t.expectEqual(@as(i64, 0), cachedAgeMs(open, open + 300, 400));
+    try t.expectEqual(@as(i64, 0), cachedAgeMs(open, open - clock_slack_ms, 400));
+    // The server's clock is five minutes behind the GPS, or before it.
+    try t.expectEqual(@as(i64, 299_950), cachedAgeMs(open, open + 300_000, 50));
+    try t.expectEqual(@as(i64, 300_050), cachedAgeMs(open, open - 300_000, 50));
+    // A server without a clock in its hello, or a value without a time.
+    try t.expectEqual(@as(i64, 0), cachedAgeMs(null, open - 22_000, 50));
+    try t.expectEqual(@as(i64, 0), cachedAgeMs(open, null, 50));
+    // A log from 2014 is old for ever, and it counts after the first seconds.
+    try t.expect(cachedAgeMs(open, 0, bootstrap_ms) > 0);
+    try t.expectEqual(@as(i64, 0), cachedAgeMs(open, 0, bootstrap_ms + 1));
+}
+
+test "the values the reference server has kept carry the time of the instrument" {
+    var h = Harness.init();
+    defer h.deinit();
+    const hello = h.read(fx.server_hello);
+    try t.expect(hello == .hello);
+    h.self_id = hello.hello.self_id;
+
+    const depth = h.read(fx.server_cached_depth);
+    try t.expect(depth == .own);
+    try expectNumber(depth.own, .depth, 3.4, 1e-12);
+    const age = cachedAgeMs(hello.hello.at_ms, depth.own.slice()[0].at_ms, 0);
+    try t.expectEqual(fx.server_cached_age_ms, age);
+
+    // A target ages by its position, also when a younger value comes after it.
+    const ship = h.read(fx.server_cached_target);
+    try t.expect(ship == .target);
+    try t.expectEqual(fx.server_cached_age_ms, cachedAgeMs(hello.hello.at_ms, ship.target.at_ms, 0));
 }
 
 test "every fixture in the file reads without a fault" {

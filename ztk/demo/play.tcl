@@ -26,6 +26,8 @@ namespace eval demo {
     variable line 0
     # 1 while an event comes from the demo
     variable own 0
+    # 1 while no finger is under way, so the screen can come to rest
+    variable still 0
     # The fingers on the glass: ID to {X Y}
     variable down {}
     variable next ""
@@ -123,10 +125,52 @@ proc demo::Wait {ms} {
     while {[set left [expr {$end - [Now]}]] > 0} { Later [expr {round(min($left, 100))}] }
 }
 
+# The sign "Demo" covers no words. It stands below the compass, or at the next of
+# its places that is free. On a screen at rest it goes to and fro with the card, as
+# a thing that stands still leaves its shadow on some panels.
+proc demo::Sign {} {
+    if {![winfo exists .demomark]} return
+    set wide [winfo reqwidth .demomark]
+    set high [winfo reqheight .demomark]
+    set all [winfo width .]
+    set taken {}
+    foreach w [winfo children .] {
+        if {$w in {.chart .ripple .rest .splash} || [string match .demo* $w] || ![winfo ismapped $w]} continue
+        set x [expr {[winfo rootx $w] - [winfo rootx .]}]
+        set y [expr {[winfo rooty $w] - [winfo rooty .]}]
+        dict set taken $w [list $x $y [expr {$x + [winfo width $w]}] [expr {$y + [winfo height $w]}]]
+    }
+    set places {}
+    set card [expr {[dict exists $taken .scale] ? ".scale" : ".bar"}]
+    if {[dict exists $taken .compass]} {
+        lassign [dict get $taken .compass] x0 y0 x1 y1
+        lappend places [list [expr {$x1 - $wide}] [expr {$y1 + 8}]]
+    } else { lappend places [list [expr {$all - $wide - 12}] 12] }
+    if {[dict exists $taken $card]} {
+        lassign [dict get $taken $card] x0 y0 x1 y1
+        # The card at rest can be at the top, and then the sign is beside its scale.
+        set above [expr {$y0 - $high - 8 < 4 ? [list [expr {$x1 + 8}] [expr {($y0 + $y1 - $high) / 2}]] : [list $x0 [expr {$y0 - $high - 8}]]}]
+        set places [expr {[info commands ::rest::state] ne "" && [::rest::state] eq "rest" ? [list $above {*}$places] : [list {*}$places $above]}]
+    }
+    lappend places [list [expr {($all - $wide) / 2}] 10] [list 12 12]
+    foreach at $places {
+        lassign $at x y
+        set free 1
+        dict for {w b} $taken {
+            lassign $b x0 y0 x1 y1
+            if {$x < $x1 && $x + $wide > $x0 && $y < $y1 && $y + $high > $y0} { set free 0; break }
+        }
+        if {$free} { place .demomark -x $x -y $y -anchor nw; return }
+    }
+    # A page over the whole window leaves no place, and there it stays.
+    if {[winfo manager .demomark] eq ""} { place .demomark -x [lindex $places 0 0] -y [lindex $places 0 1] -anchor nw }
+}
+
 proc demo::Later {ms} {
     # A message that came meanwhile goes below the cover.
     if {[winfo exists .democover]} { raise .democover; raise .demomark }
     if {[winfo exists .splash]} { raise .splash }
+    Sign
     variable next [after $ms [info coroutine]]
     yield
 }
@@ -231,8 +275,6 @@ proc demo::do-start {lat lon zoom} {
     }
     Whole
     Clear
-    # The line of the lookout has the top of a small screen.
-    if {[Is finger]} { place .demomark -relx 0 -x 12 -y 72 -anchor nw }
     Cover 0
 }
 
@@ -495,7 +537,18 @@ proc demo::do-try {name} {
     if {$w ne ""} { Press {*}[Middle $w] }
 }
 
-proc demo::do-wait {seconds} { Wait [expr {$seconds * 1000}] }
+proc demo::do-wait {seconds} {
+    variable still 1
+    Wait [expr {$seconds * 1000}]
+    set still 0
+}
+
+# While the screen is at rest (app/rest.tcl) only the boat sails. 1 when it was.
+proc demo::Rested {} {
+    if {[info commands ::rest::state] eq "" || [rest::state] ne "rest"} { return 0 }
+    while {[rest::state] eq "rest"} { do-wait .5 }
+    return 1
+}
 
 # ---- The boat, as NMEA 0183 on this device, where the app looks by itself
 
@@ -686,7 +739,10 @@ proc demo::play {} {
     variable mine [::lookout::mariner get]
     while 1 {
         set fault ""
+        set rested 0
         foreach step $steps {
+            # What was open before the rest is closed, so it begins again.
+            if {[set rested [Rested]]} break
             variable line
             set args [lassign $step line only word]
             if {$only ne "" && ![Is $only]} continue
@@ -702,7 +758,7 @@ proc demo::play {} {
             Cover 1 [expr {$again ? "The demo stopped, and begins again" : "The demo stopped"}]
             Wait 4000
         }
-        if {!$again} break
+        if {!$again && !$rested} break
         Back
         if {$fault ne ""} { Cover 0 }
         incr round
@@ -789,6 +845,6 @@ bind all <Button> {+demo::Real %b}
 demo::Cover 1
 label .demomark -text "Demo"
 ztk::class .demomark add demomark
-place .demomark -relx .5 -y 10 -anchor n
+demo::Sign
 raise [expr {[winfo exists .splash] ? ".splash" : ".demomark"}]
 after 0 { coroutine demo::Player demo::play }

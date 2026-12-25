@@ -15,7 +15,10 @@
 //!   - an acknowledgement is the mariner's and the plugin cannot take it back.
 //!     The words move under a live alarm, because a target sends its name after
 //!     its first position report, and the alert is keyed on the vessel so all
-//!     of that stays one alert.
+//!     of that stays one alert;
+//!   - a ship that nobody hears any more turns old on the chart and then goes, by
+//!     its age, whatever took its reports away;
+//!   - a ship that the speed limit hides rings and shows all the same.
 //!
 //! The plugin arrives as an anonymous import, like plugins/echo does for
 //! host_smoke: importing host.zig must never drag a plugin binary into the
@@ -437,6 +440,190 @@ test "acknowledging the alarm holds while the words move, and the next vessel st
     try must(!rig.log.has("trapped"), "nothing trapped");
 }
 
+/// Answers each alarm that is up, and gives the id of the newest.
+fn answerAll(rig: *Rig) !u64 {
+    var held = try Held.read(std.testing.allocator, rig.br);
+    defer held.deinit();
+    var newest: u64 = 0;
+    for (0..held.list().len) |i| {
+        const id: u64 = @intCast(held.at(i).get("id").?.integer);
+        newest = @max(newest, id);
+        if (held.at(i).get("acknowledged").?.bool) continue;
+        try must(rig.br.ackAlert(id), "the mariner answers it");
+    }
+    return newest;
+}
+
+/// Waits until the ship on the chart has the symbol `want`.
+fn waitForLook(rig: *Rig, mmsi: u32, comptime want: overlay.Sym) !void {
+    var name: [64]u8 = undefined;
+    const id = try std.fmt.bufPrint(&name, ais_id ++ "/t{d}", .{mmsi});
+    const until = broker.monoMs() + deadline_ms;
+    while (broker.monoMs() < until) : (broker.sleepMs(20)) {
+        rig.ov.mu.lock();
+        defer rig.ov.mu.unlock();
+        if (rig.ov.objs.get(id)) |o| if (o.sym == want) return;
+    }
+    return error.TimedOut;
+}
+
+fn waitForSafe(rig: *Rig, mmsi: u32) !void {
+    const until = broker.monoMs() + deadline_ms;
+    while (broker.monoMs() < until) : (broker.sleepMs(20)) {
+        if (colorOf(rig.ov, mmsi)) |c| if (c != .target_danger) return;
+    }
+    return error.TimedOut;
+}
+
+test "two that swing at the edge of the limit keep the alarm that was answered" {
+    const alloc = std.testing.allocator;
+    var rig = try Rig.init(alloc);
+    defer rig.deinit();
+    try rig.start();
+    try publishEncounter(rig.vessels, rig.ais, 0);
+    try waitFor(rig.log, alarmed);
+    const first = try answerAll(&rig);
+
+    // One report says that it is past, and the next one that it is not.
+    try publishTarget(rig.ais, target_mmsi, "SPECKLED KETTLE", -3_000, offset_m);
+    try waitForSafe(&rig, target_mmsi);
+    broker.sleepMs(1_500);
+    try publishEncounter(rig.vessels, rig.ais, 0);
+    try waitForColor(&rig, target_mmsi, .target_danger);
+    broker.sleepMs(500);
+
+    var held = try Held.read(alloc, rig.br);
+    defer held.deinit();
+    try must(held.list().len == 1, "one alarm is up");
+    try must(held.at(0).get("id").?.integer == first, "it is the same one");
+    try must(held.at(0).get("acknowledged").?.bool, "and its answer holds");
+}
+
+// One test for both, as each needs the 30 seconds of `cpa.over_after_ms`.
+test "two that passed end the alarm, a silent ship does not, and the next approach sounds at once" {
+    const alloc = std.testing.allocator;
+    var rig = try Rig.init(alloc);
+    defer rig.deinit();
+    try rig.start();
+
+    // The first ship alarms, goes far to the side, and falls silent.
+    try publishOwnShip(rig.vessels, 0);
+    try publishTarget(rig.ais, other_mmsi, "TANGERINE OTTER", gap_m, offset_m);
+    try waitFor(rig.log, alarmed);
+    const silent = try answerAll(&rig);
+    try publishTarget(rig.ais, other_mmsi, "TANGERINE OTTER", gap_m, 6_000);
+    try waitForSafe(&rig, other_mmsi);
+    const last = rig.ais.get(other_mmsi).?;
+    try rig.ais.upsert(.{ .mmsi = other_mmsi, .lat = last.lat, .lon = last.lon, .ts_ms = broker.wallMs() - 90_000 }, test_source);
+    try waitForLook(&rig, other_mmsi, .target_old);
+
+    // The second one alarms.
+    try publishEncounter(rig.vessels, rig.ais, 0);
+    try waitForColor(&rig, target_mmsi, .target_danger);
+    broker.sleepMs(500);
+    const first = try answerAll(&rig);
+    try must(first != silent, "it has an alarm of its own");
+
+    // Own ship passes both. Nobody knows where the silent one is.
+    const there = gap_m + 1_000;
+    const from = broker.monoMs();
+    var ended_ms: i64 = 0;
+    while (ended_ms == 0) {
+        try publishOwnShip(rig.vessels, there);
+        try publishTarget(rig.ais, target_mmsi, "SPECKLED KETTLE", there - 3_000, offset_m);
+        broker.sleepMs(1_000);
+        var held = try Held.read(alloc, rig.br);
+        defer held.deinit();
+        if (held.list().len < 2) ended_ms = broker.monoMs() - from;
+        if (broker.monoMs() - from > 45_000) return error.TimedOut;
+    }
+    try must(ended_ms > 29_000, "it waited until that was sure");
+    broker.sleepMs(3_000);
+    {
+        var held = try Held.read(alloc, rig.br);
+        defer held.deinit();
+        try must(held.list().len == 1, "one alarm is left");
+        try must(held.at(0).get("id").?.integer == silent, "it is the one of the silent ship");
+    }
+
+    // The second one comes back at once, inside the two minutes of an answer.
+    try publishOwnShip(rig.vessels, there);
+    try publishTarget(rig.ais, target_mmsi, "SPECKLED KETTLE", there + gap_m, offset_m);
+    try waitForColor(&rig, target_mmsi, .target_danger);
+    broker.sleepMs(500);
+    var held = try Held.read(alloc, rig.br);
+    defer held.deinit();
+    try must(held.list().len == 2, "there is a new alarm");
+    for (0..2) |i| {
+        const id = held.at(i).get("id").?.integer;
+        if (id == silent) continue;
+        try must(id != first, "it is a new one");
+        try must(!held.at(i).get("acknowledged").?.bool, "and nobody has answered it");
+    }
+    try must(!rig.log.has("denied"), "nothing was refused");
+}
+
+// Two ships in one test, as each needs the 30 seconds of `cpa.over_after_ms`, and a
+// third one that is held to the same time.
+test "a ship that keeps well clear for 30 seconds sounds when it turns back, and one at the edge does not" {
+    const alloc = std.testing.allocator;
+    var rig = try Rig.init(alloc);
+    defer rig.deinit();
+    try rig.start();
+    const silent_mmsi: u32 = 899000103;
+    const report = struct {
+        /// The first ship, the one at the edge, and the one with no course.
+        fn publish(r: *Rig, wide: ?f64, edge_m: f64, silent_m: f64) !void {
+            try publishOwnShip(r.vessels, 0);
+            if (wide) |east_m| try publishTarget(r.ais, target_mmsi, "SPECKLED KETTLE", gap_m, east_m);
+            try publishTarget(r.ais, other_mmsi, "TANGERINE OTTER", gap_m, edge_m);
+            try r.ais.upsert(.{ .mmsi = silent_mmsi, .lat = latAt(0), .lon = lonAt(silent_m), .sog = closing_mps, .ts_ms = broker.wallMs() }, test_source);
+        }
+    }.publish;
+    const shipOf = struct {
+        fn id(held: *const Held, name: []const u8) ?struct { i64, bool } {
+            for (0..held.list().len) |i| {
+                const a = held.at(i);
+                if (std.mem.indexOf(u8, a.get("body").?.string, name) == null) continue;
+                return .{ a.get("id").?.integer, a.get("acknowledged").?.bool };
+            }
+            return null;
+        }
+    }.id;
+
+    try report(&rig, offset_m, offset_m, 60);
+    for ([_]u32{ target_mmsi, other_mmsi, silent_mmsi }) |m| try waitForColor(&rig, m, .target_danger);
+    broker.sleepMs(500);
+    _ = try answerAll(&rig);
+    var before = try Held.read(alloc, rig.br);
+    defer before.deinit();
+    const edge = shipOf(&before, "TANGERINE OTTER") orelse return error.NoAlarm;
+    const first = shipOf(&before, "SPECKLED KETTLE") orelse return error.NoAlarm;
+
+    // All three still come nearer, or may do so. The first will pass 6 km off, the
+    // second 1,000 m, which is outside of the limit of 926 m by less than a quarter.
+    const from = broker.monoMs();
+    while (broker.monoMs() - from < 34_000) : (broker.sleepMs(1_000)) try report(&rig, 6_000, 1_000, 3_000);
+    {
+        var held = try Held.read(alloc, rig.br);
+        defer held.deinit();
+        try must(shipOf(&held, "SPECKLED KETTLE") == null, "the danger of the first is over");
+        try must(held.list().len == 1, "and so is that of the ship with no course");
+    }
+
+    // Each of them turns back, inside the two minutes of an answer.
+    try report(&rig, offset_m, offset_m, 60);
+    for ([_]u32{ target_mmsi, other_mmsi, silent_mmsi }) |m| try waitForColor(&rig, m, .target_danger);
+    broker.sleepMs(500);
+    var held = try Held.read(alloc, rig.br);
+    defer held.deinit();
+    try must(held.list().len == 3, "all three have an alarm");
+    const again = shipOf(&held, "SPECKLED KETTLE") orelse return error.NoAlarm;
+    try must(again[0] != first[0] and !again[1], "the first one sounds again");
+    const still = shipOf(&held, "TANGERINE OTTER") orelse return error.NoAlarm;
+    try must(still[0] == edge[0] and still[1], "the one at the edge keeps its answer");
+}
+
 test "one approach is one alarm, however many reports arrive" {
     const alloc = std.testing.allocator;
     var rig = try Rig.init(alloc);
@@ -469,4 +656,261 @@ test "one approach is one alarm, however many reports arrive" {
     }.ready);
     try must(!rig.log.has("trapped"), "nothing trapped");
     try must(!rig.log.has("denied"), "no grant was refused");
+}
+
+/// Reports `mmsi` once with the speed `sog`, heard `age_ms` ago, and waits until the
+/// chart has it with the symbol `want`. The two lines of a ship go with the old look.
+fn expectLook(rig: *Rig, mmsi: u32, sog: f64, age_ms: i64, comptime want: overlay.Sym) !void {
+    try rig.ais.upsert(.{
+        .mmsi = mmsi,
+        .lat = latAt(500),
+        .lon = lonAt(500),
+        .sog = sog,
+        .cog = 90,
+        .heading = 90,
+        .ts_ms = broker.wallMs() - age_ms,
+    }, test_source);
+    var name: [64]u8 = undefined;
+    const id = try std.fmt.bufPrint(&name, ais_id ++ "/t{d}", .{mmsi});
+    const until = broker.monoMs() + deadline_ms;
+    while (broker.monoMs() < until) : (broker.sleepMs(20)) {
+        rig.ov.mu.lock();
+        defer rig.ov.mu.unlock();
+        const o = rig.ov.objs.get(id) orelse continue;
+        if (o.sym != want) continue;
+        var line: [72]u8 = undefined;
+        const lines = rig.ov.objs.contains(try std.fmt.bufPrint(&line, "{s}/hdg", .{id}));
+        if (lines == (want == .target)) return;
+    }
+    std.debug.print("\n{s} never had the symbol {s}\n", .{ id, @tagName(want) });
+    return error.TestUnexpectedResult;
+}
+
+test "a ship that nobody hears looks old by its age, and then it goes" {
+    var rig = try Rig.init(std.testing.allocator);
+    defer rig.deinit();
+    try rig.start();
+
+    // One report a second before the limit, and then silence. No other report wakes
+    // the plugin, so the chart changes by the age alone.
+    try expectLook(&rig, target_mmsi, 5, 58_000, .target);
+    try waitFor(rig.ov, struct {
+        fn ready(ov: *overlay.Store) bool {
+            ov.mu.lock();
+            defer ov.mu.unlock();
+            const o = ov.objs.get(ais_id ++ "/t899000101") orelse return false;
+            return o.sym == .target_old;
+        }
+    }.ready);
+    // A new report makes it fresh again. A name alone does not.
+    try expectLook(&rig, target_mmsi, 5, 0, .target);
+    try expectLook(&rig, target_mmsi, 5, 70_000, .target_old);
+    try rig.ais.upsert(.{ .mmsi = target_mmsi, .name = "SPECKLED KETTLE", .ts_ms = broker.wallMs() }, test_source);
+    broker.sleepMs(1_500);
+    try waitFor(rig.ov, struct {
+        fn ready(ov: *overlay.Store) bool {
+            ov.mu.lock();
+            defer ov.mu.unlock();
+            return ov.objs.get(ais_id ++ "/t899000101").?.sym == .target_old;
+        }
+    }.ready);
+
+    // At anchor it reports each three minutes, so it is fresh at 200 s and old at 400 s.
+    try expectLook(&rig, other_mmsi, 0, 200_000, .target);
+    try expectLook(&rig, other_mmsi, 0, 400_000, .target_old);
+
+    // Past its last limit a ship leaves the chart, and the other one stays.
+    try rig.ais.upsert(.{ .mmsi = target_mmsi, .lat = latAt(0), .lon = lonAt(0), .sog = 5, .ts_ms = broker.wallMs() - 179_000 }, test_source);
+    try waitFor(rig.ov, struct {
+        fn ready(ov: *overlay.Store) bool {
+            ov.mu.lock();
+            defer ov.mu.unlock();
+            return !ov.objs.contains(ais_id ++ "/t899000101") and ov.objs.contains(ais_id ++ "/t899000102");
+        }
+    }.ready);
+    try must(!rig.log.has("trapped"), "nothing trapped");
+}
+
+test "a ship in the danger gate stays red when it falls silent" {
+    var rig = try Rig.init(std.testing.allocator);
+    defer rig.deinit();
+    try rig.start();
+    try publishEncounter(rig.vessels, rig.ais, 0);
+    try waitFor(rig.log, alarmed);
+
+    // Its last report becomes old, and own ship is past it. By the numbers alone the
+    // danger is past.
+    const last = rig.ais.get(target_mmsi).?;
+    try rig.ais.upsert(.{ .mmsi = target_mmsi, .lat = last.lat, .lon = last.lon, .ts_ms = broker.wallMs() - 90_000 }, test_source);
+    try waitFor(rig.ov, isOldAndRed);
+    try publishOwnShip(rig.vessels, gap_m + 1_000);
+    broker.sleepMs(2_500);
+    try waitFor(rig.ov, isOldAndRed);
+    try std.testing.expectEqual(@as(usize, 1), rig.log.count("AIS CPA alarm"));
+}
+
+test "with no own course no distance is made up, and an alarm that rings stays" {
+    var rig = try Rig.init(std.testing.allocator);
+    defer rig.deinit();
+    try rig.start();
+    const p = rig.h.find(ais_id) orelse return error.PluginNotLoaded;
+    const Own = struct {
+        /// Own ship at the base with 5 m/s, and no course.
+        fn publish(v: *vstore.Store) !void {
+            const now = broker.wallMs();
+            var buf: [96]u8 = undefined;
+            try v.set("navigation.position", try std.fmt.bufPrint(&buf, "{{\"lat\":{d:.7},\"lon\":{d:.7}}}", .{ latAt(0), base_lon }), now, test_source);
+            try v.set("navigation.speedOverGround", "5", now, test_source);
+        }
+        fn says(s: *broker.Plugin) bool {
+            return std.mem.indexOf(u8, s.status(), "No own course: no collision alarm") != null;
+        }
+    };
+
+    // A ship lies 1000 m north of a boat that moves. Counted with a course of north
+    // it rings, and nobody knows whether the boat goes there.
+    try Own.publish(rig.vessels);
+    try rig.ais.upsert(.{ .mmsi = other_mmsi, .lat = latAt(1_000), .lon = lonAt(0), .sog = 0, .cog = 0, .ts_ms = broker.wallMs() }, test_source);
+    try waitForColor(&rig, other_mmsi, .target);
+    try waitFor(p, Own.says);
+    try must(!alarmed(rig.log), "no alarm from a course that nobody sent");
+
+    // The course comes, and it is north. A ship 1000 m north of us moves too and
+    // sends no course: no alarm for it, and its words say why.
+    try rig.ais.upsert(.{ .mmsi = target_mmsi, .lat = latAt(1_000), .lon = lonAt(50), .sog = closing_mps, .ts_ms = broker.wallMs() }, test_source);
+    try publishOwnShip(rig.vessels, 0);
+    try waitFor(rig.log, alarmed);
+    try waitForColor(&rig, other_mmsi, .target_danger);
+    try waitForColor(&rig, target_mmsi, .target);
+    try must(picksHave(rig.ov, "unknown, as it sends no course"), "the ship says why it has no distance");
+
+    // The compass of the receiver fails for longer than its window of 10 s. The ship
+    // stays red, and it rings no second time when the course is back.
+    var i: usize = 0;
+    while (i < 12) : (i += 1) {
+        try Own.publish(rig.vessels);
+        broker.sleepMs(1_000);
+    }
+    try waitFor(p, Own.says);
+    try waitForColor(&rig, other_mmsi, .target_danger);
+    try publishOwnShip(rig.vessels, 0);
+    broker.sleepMs(1_500);
+    try waitForColor(&rig, other_mmsi, .target_danger);
+    try std.testing.expectEqual(@as(usize, 1), rig.log.count("AIS CPA alarm"));
+}
+
+/// True when a word of any object that a person can tap has TEXT.
+fn picksHave(ov: *overlay.Store, text: []const u8) bool {
+    ov.mu.lock();
+    defer ov.mu.unlock();
+    for (ov.objs.values()) |o| {
+        if (std.mem.indexOf(u8, o.pick, text) != null) return true;
+    }
+    return false;
+}
+
+test "a ship with no course rings inside the limit, and is over when it is clear" {
+    var rig = try Rig.init(std.testing.allocator);
+    defer rig.deinit();
+    try rig.start();
+    const report = struct {
+        fn publish(r: *Rig, sog: f64, east_m: f64) !void {
+            try r.ais.upsert(.{ .mmsi = target_mmsi, .lat = latAt(0), .lon = lonAt(east_m), .sog = sog, .ts_ms = broker.wallMs() }, test_source);
+        }
+    }.publish;
+    // It moves 3 km off, and nobody knows where to.
+    try publishOwnShip(rig.vessels, 0);
+    try report(&rig, closing_mps, 3_000);
+    try waitForColor(&rig, target_mmsi, .target);
+    try must(!alarmed(rig.log), "no alarm far off");
+    // It is 60 m off. Its nearest point is that or less.
+    try publishOwnShip(rig.vessels, 0);
+    try report(&rig, closing_mps, 60);
+    try waitFor(rig.log, alarmed);
+    try waitForColor(&rig, target_mmsi, .target_danger);
+    try must(rig.log.has("sends no course"), "the alarm says what is known");
+    // Clear of us, it is no danger that anybody knows of.
+    try publishOwnShip(rig.vessels, 0);
+    try report(&rig, closing_mps, 3_000);
+    try waitForColor(&rig, target_mmsi, .target);
+    try std.testing.expectEqual(@as(usize, 1), rig.log.count("AIS CPA alarm"));
+}
+
+fn isOldAndRed(ov: *overlay.Store) bool {
+    ov.mu.lock();
+    defer ov.mu.unlock();
+    const o = ov.objs.get(ais_id ++ "/t899000101") orelse return false;
+    return o.sym == .target_old and o.token == .target_danger;
+}
+
+/// The color of the ship on the chart, or null when the chart does not have it.
+fn colorOf(ov: *overlay.Store, mmsi: u32) ?overlay.Token {
+    var name: [64]u8 = undefined;
+    const id = std.fmt.bufPrint(&name, ais_id ++ "/t{d}", .{mmsi}) catch unreachable;
+    ov.mu.lock();
+    defer ov.mu.unlock();
+    return (ov.objs.get(id) orelse return null).token;
+}
+
+fn waitForColor(rig: *Rig, mmsi: u32, want: ?overlay.Token) !void {
+    const until = broker.monoMs() + deadline_ms;
+    while (broker.monoMs() < until) : (broker.sleepMs(20)) {
+        if (std.meta.eql(colorOf(rig.ov, mmsi), want)) return;
+    }
+    std.debug.print("\n{d}: want {any}, and the chart has {any}\n", .{ mmsi, want, colorOf(rig.ov, mmsi) });
+    return error.TimedOut;
+}
+
+test "a ship at anchor that the speed limit hides rings and shows until it is well clear" {
+    var rig = try Rig.init(std.testing.allocator);
+    defer rig.deinit();
+    try rig.start();
+    try rig.h.configSet(ais_id, "{\"min_sog\":2}");
+
+    const still = struct {
+        fn publish(r: *Rig, mmsi: u32, sog: ?f64, north_m: f64, east_m: f64) !void {
+            try r.ais.upsert(.{ .mmsi = mmsi, .lat = latAt(north_m), .lon = lonAt(east_m), .sog = sog, .ts_ms = broker.wallMs() }, test_source);
+        }
+    }.publish;
+    const unknown_mmsi: u32 = 899000103;
+    const raft_mmsi: u32 = 970899001;
+
+    // Own ship is 10 km away and makes north at 5 m/s: 2000 s to go. All four lie
+    // still, and two of them do not say so or must not be hidden.
+    try publishOwnShip(rig.vessels, -10_000);
+    try still(&rig, target_mmsi, 0, 0, offset_m);
+    try still(&rig, other_mmsi, 0, 0, 5_000);
+    try still(&rig, unknown_mmsi, null, 0, 5_000);
+    try still(&rig, raft_mmsi, 0, 0, 5_000);
+    try waitForColor(&rig, unknown_mmsi, .target);
+    try waitForColor(&rig, raft_mmsi, .target_danger);
+    try must(picksHave(rig.ov, "Rescue transmitter"), "the beacon says what it is");
+    try std.testing.expectEqual(null, colorOf(rig.ov, target_mmsi));
+    try std.testing.expectEqual(null, colorOf(rig.ov, other_mmsi));
+    try must(!alarmed(rig.log), "no alarm at 2000 s");
+    // The line of the plugin says that two are left out.
+    const p = rig.h.find(ais_id) orelse return error.PluginNotLoaded;
+    try waitFor(p, struct {
+        fn ready(s: *broker.Plugin) bool {
+            return std.mem.indexOf(u8, s.status(), "2 targets, 0 in CPA alarm, 2 slow hidden") != null;
+        }
+    }.ready);
+
+    // 200 s to go: the one ahead rings and is red. The one 5 km abeam stays hidden.
+    try publishOwnShip(rig.vessels, -1_000);
+    try waitFor(rig.log, alarmed);
+    try waitForColor(&rig, target_mmsi, .target_danger);
+    try std.testing.expectEqual(null, colorOf(rig.ov, other_mmsi));
+
+    // Past it by 200 m the alarm is over, and the ship still shows.
+    try publishOwnShip(rig.vessels, 200);
+    try waitForColor(&rig, target_mmsi, .target);
+    broker.sleepMs(1_500);
+    try waitForColor(&rig, target_mmsi, .target);
+
+    // Well clear, it is hidden again.
+    try publishOwnShip(rig.vessels, 3_000);
+    try waitForColor(&rig, target_mmsi, null);
+    try std.testing.expectEqual(@as(usize, 1), rig.log.count("AIS CPA alarm"));
+    try must(!rig.log.has("trapped"), "nothing trapped");
 }

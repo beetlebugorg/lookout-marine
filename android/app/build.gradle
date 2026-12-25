@@ -116,7 +116,7 @@ dependencies {
 def zigAbis = android.defaultConfig.externalNativeBuild.cmake.abiFilters
 ['debug', 'release'].each { bt ->
     // Both optimized: a Debug core is ~8.7x slower in compose (87s z5 scene).
-    def opt = project.hasProperty('coreOpt') ? project.coreOpt : 'ReleaseFast'
+    def opt = project.hasProperty('coreOpt') ? project.coreOpt : 'fast'
     def cap = bt.capitalize()
     def t = tasks.register("buildZigCore${cap}", Exec) {
         workingDir = file("${projectDir}/..")        // the android/ dir

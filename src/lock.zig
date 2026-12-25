@@ -65,8 +65,8 @@ else
 /// ownership partition is immutable and the archive readers guard their own
 /// lazy state), so any number of workers may compose at once; what must be
 /// excluded is the handful of operations that replace the thing being read —
-/// opening charts into the list, swapping and closing a composition, trimming
-/// the engine's caches, and a pick. Holding one exclusive lock across a compose
+/// opening charts into the list, swapping and closing a composition, and
+/// trimming the engine's caches. Holding one exclusive lock across a compose
 /// made four workers behave as one, and a view's worth of tiles arrived one
 /// after another.
 ///

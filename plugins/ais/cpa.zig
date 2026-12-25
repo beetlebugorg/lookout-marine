@@ -34,14 +34,18 @@ pub const m_per_deg_lat: f64 = 111132.0;
 /// moves 6 cm over the ten-minute alarm horizon.
 pub const min_rel_speed_mps: f64 = 1.0e-4;
 
+/// A vessel slower than this counts as stopped when its course is not known: half
+/// a knot. Many receivers send no course at rest. Faster, the course decides where
+/// it goes, and with no course nobody can say how close it passes.
+pub const still_mps: f64 = 0.5 * 1852.0 / 3600.0;
+
 /// Floor on cos(latitude) so a position at the pole cannot divide by zero.
 const min_cos_lat: f64 = 1.0e-6;
 
 const deg_to_rad: f64 = std.math.pi / 180.0;
 
-/// Where a vessel is and how it is moving. `sog_mps`/`cog_deg` default to a
-/// vessel stopped and pointing north, which is what an AIS target that has
-/// reported a position but no motion should be treated as.
+/// Where a vessel is and how it is moving. The defaults are a vessel at rest.
+/// `State.from` makes one from values that can be missing.
 pub const State = struct {
     lat: f64,
     lon: f64,
@@ -49,6 +53,18 @@ pub const State = struct {
     sog_mps: f64 = 0,
     /// Course over ground, degrees true, clockwise from north.
     cog_deg: f64 = 0,
+
+    /// A vessel at LAT, LON with the motion that it reports. With no speed it
+    /// counts as at rest, as the other vessel makes most of an approach. Null when
+    /// it moves and nobody knows where to: an answer for north would be a false one.
+    pub fn from(lat: f64, lon: f64, sog_mps: ?f64, cog_deg: ?f64) ?State {
+        const speed = sog_mps orelse 0;
+        const course = cog_deg orelse {
+            if (@abs(speed) >= still_mps) return null;
+            return .{ .lat = lat, .lon = lon };
+        };
+        return .{ .lat = lat, .lon = lon, .sog_mps = speed, .cog_deg = course };
+    }
 };
 
 pub const Solution = struct {
@@ -68,6 +84,36 @@ pub const Solution = struct {
     pub fn dangerous(self: Solution, cpa_limit_m: f64, tcpa_limit_s: f64) bool {
         const t = self.tcpa_s orelse return false;
         return self.cpa_m < cpa_limit_m and t > 0 and t < tcpa_limit_s;
+    }
+
+    /// The closest approach is behind the pair, and they are farther apart than
+    /// the limit. Both, because two on nearly the same course can open for a
+    /// moment and close again while they are still near.
+    pub fn passed(self: Solution, cpa_limit_m: f64) bool {
+        const t = self.tcpa_s orelse return false;
+        return t < 0 and self.range_m > cpa_limit_m;
+    }
+};
+
+/// How long a pair must have passed, or kept well clear, before its alarm ends.
+/// Two boats on nearly the same course swing in the waves, and their nearest point
+/// jumps from ahead to behind and back. Without this, each jump back sounds as a
+/// new alarm.
+pub const over_after_ms: i64 = 30_000;
+
+/// Since when the danger of a pair is over, with no break.
+pub const Over = struct {
+    since_ms: ?i64 = null,
+
+    /// Take the ruling of now, and say whether it has held for long enough.
+    pub fn holds(self: *Over, over: bool, now_ms: i64) bool {
+        if (!over) {
+            self.since_ms = null;
+            return false;
+        }
+        const since = self.since_ms orelse now_ms;
+        self.since_ms = since;
+        return now_ms - since >= over_after_ms;
     }
 };
 
@@ -132,6 +178,15 @@ const base_lat: f64 = 38.9763;
 const base_lon: f64 = -76.4767;
 
 const knot_mps: f64 = 1852.0 / 3600.0;
+
+test "a vessel that moves with no course has no answer, and one at rest has" {
+    const moving = 5 * knot_mps;
+    try testing.expectEqual(null, State.from(base_lat, base_lon, moving, null));
+    try testing.expectEqual(moving, State.from(base_lat, base_lon, moving, 90).?.sog_mps);
+    // At rest a receiver sends 0.3 knots and no course. That is no motion to north.
+    try testing.expectEqual(0, State.from(base_lat, base_lon, 0.3 * knot_mps, null).?.sog_mps);
+    try testing.expectEqual(0, State.from(base_lat, base_lon, null, null).?.sog_mps);
+}
 
 /// A position `east_m`/`north_m` from the base, on the same plane `solve`
 /// works in. The longitude scale uses the base latitude while `solve` uses the
@@ -278,4 +333,15 @@ test "a pair either side of the antimeridian measures the short way" {
     const s = solve(own, other);
     // 0.002° of longitude at the equator, not 359.998°.
     try testing.expectApproxEqAbs(0.002 * m_per_deg_lat, s.range_m, 1.0);
+}
+
+test "a danger is over after 30 seconds with no break" {
+    var over: Over = .{};
+    try testing.expect(!over.holds(true, 1_000));
+    try testing.expect(!over.holds(true, 30_999));
+    // One report that says otherwise starts the time again.
+    try testing.expect(!over.holds(false, 31_000));
+    try testing.expect(!over.holds(true, 32_000));
+    try testing.expect(!over.holds(true, 61_999));
+    try testing.expect(over.holds(true, 62_000));
 }

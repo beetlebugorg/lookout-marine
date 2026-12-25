@@ -13,7 +13,7 @@ core, same C ABI, same behaviour.
 ## Prerequisites
 
 - **GTK 4.14+**, **Vulkan** headers and a loader, X11 and/or Wayland client libs.
-- **Zig 0.16** on `PATH`; **meson** + **ninja**.
+- **Zig 0.17** on `PATH`; **meson** + **ninja**.
 
 ```sh
 sudo apt install libgtk-4-dev libvulkan-dev libx11-dev libwayland-dev \
@@ -36,19 +36,14 @@ ninja -C build
 
 One step: `meson` drives `build-core.sh`, which runs `zig build lib -Dbackend=vk`
 and drops `liblookout_marine.a`, `libtile57.a`, `lookout.h` and `tile57.h` into the
-build directory. The core is `ReleaseFast` in every configuration
-(`-Dcore-optimize=Debug` to develop on it) — the app chases 60 fps and a Debug core
+build directory. The core is `fast` in every configuration
+(`-Dcore-optimize=debug` to develop on it) — the app chases 60 fps and a Debug core
 visibly drops frames.
 
 ### Plugins
 
-Own ship, AIS, NMEA 0183, Signal K and laylines are wasm plugins, so the build
-turns the plugin host on by default: `build-core.sh` passes `-Dplugins=true` and
-the executable links `libvmlib.a` (the WAMR interpreter) beside the core. That
-needs the archive for this architecture, which `scripts/build-wamr.sh linux-x64`
-or `linux-arm64` builds into `vendor/`. On an architecture the script has no
-archive for, configure with `-Dplugins=false`: the chart still draws, with no
-own ship, no traffic and no instrument input.
+Own ship, AIS, NMEA 0183, Signal K and laylines are wasm plugins. The
+core runs them, with no other library.
 
 `meson install` places the shipped modules under
 `$prefix/share/lookout-marine/plugins`, and the app loads them at every chart

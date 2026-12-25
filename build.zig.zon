@@ -1,7 +1,7 @@
 .{
     .name = .lookout_marine,
     .version = "0.1.0",
-    .minimum_zig_version = "0.16.0",
+    .minimum_zig_version = "0.17.0",
     .fingerprint = 0x40d25cc1551ceccf,
     .dependencies = .{
         // The tile57 chart engine, built from source inside this build. Both
@@ -11,19 +11,24 @@
         // dependency is fetched automatically, so a fresh clone of this repo
         // alone builds. Bump the commit + hash here to move the pin.
         .tile57 = .{
-            .url = "git+https://github.com/beetlebugorg/tile57#3b8f64a8c084c7c9785d617b8fddb3cc1265bbab",
-            .hash = "tile57-0.0.0-dev-SAveCBcAIwHvompFGPOVzMeyxvkKAz2yyQEPwEGuHwE2",
+            .url = "git+https://github.com/beetlebugorg/tile57#cdeaf2c555461ef6b166622b3032cf9aa5c7ab78",
+            .hash = "tile57-0.0.0-dev-SAveCCuMgAEUC7H4-b08tuqGKO3t8KhullKmkXu5RDkC",
             .lazy = true,
         },
         .tile57_local = .{ .path = "../tile57", .lazy = true },
         // charttable draws the chart: it holds the style, the tile sources, the
         // tessellators and the GPU. Same local-or-pinned pair as tile57.
         .charttable = .{
-            .url = "git+https://github.com/beetlebugorg/charttable?ref=fix/a-source-that-goes-for-lookout#cc51b239640519fcb8100c041af5743153b34987",
-            .hash = "charttable-0.0.0-dev-3P4mHqy7GQCjcilMyE165YQUk0c0A7xivMrkro5ReADC",
+            .url = "git+https://github.com/beetlebugorg/charttable?ref=main#13cb5d591b8416309f4d43253ee41b927516d498",
+            .hash = "charttable-0.0.0-dev-3P4mHiZrMwB1diTARTuB2LBckn6cjcpARO-bp-8mnhCz",
             .lazy = true,
         },
         .charttable_local = .{ .path = "../charttable", .lazy = true },
+        // The WebAssembly engine that runs the plugins: the module `wasm`.
+        .ztcl = .{
+            .url = "git+https://github.com/beetlebugorg/ztcl#bead8ac8da7e6d847247f868f1cabd7ecfe7c3e9",
+            .hash = "ztcl-1.0.0-beta.29-WhPN_qn2jQGD7G98tnVsbnYb9P821s0u9P4VyHVQKd6s",
+        },
     },
     .paths = .{ "build.zig", "build.zig.zon", "src", "shaders", "vendor", "include" },
 }

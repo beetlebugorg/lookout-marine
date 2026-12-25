@@ -19,7 +19,7 @@ namespace eval goto {
 }
 
 proc goto::place {} {
-    Make position "Go to" Position "Close Go to"
+    Make position "Go to a place" Position "Close the place"
     grid [button .goto.go -text Go -command goto::Go] -row 3 -column 0 -columnspan 6 -sticky ew -padx 20 -pady {12 18}
     ztk::class .goto.go add main
     Show
@@ -81,7 +81,7 @@ proc goto::Make {what title field shut} {
     ztk::accessible $w.text -name $field
     # The keyboard for a finger: a scale needs the digits alone. ztk remembers
     # the kind by the name of the field, so the position says its own too.
-    ztk::keyboard field $w.text -inputtype [expr {$what eq "scale" ? "number" : "text"}]
+    ztk::keyboard field $w.text -inputtype [dict get {scale number position position name text} $what]
     label $w.sub -justify left -anchor w
     foreach {part class} {title title text field sub sub} { ztk::class $w.$part add $class }
     grid $w.title -row 0 -column 0 -columnspan 5 -sticky w -padx 20 -pady {16 10}

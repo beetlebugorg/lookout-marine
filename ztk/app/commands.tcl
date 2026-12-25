@@ -4,7 +4,8 @@
 #        KEY is such as "Shift+O". Ctrl is part of it, and on a Mac it is
 #        Command. "" is no key, and F11 has no Ctrl.
 #        With `chart` the command does nothing before a chart is open, and with
-#        `picture` nothing where no picture is. With
+#        `picture` nothing where no picture is, and with `pictures` nothing when
+#        the list of charts has none. With
 #        `field` the key also works while a person types in a field. Each other
 #        key belongs to the field then.
 #   commands::run ID
@@ -28,7 +29,8 @@ proc commands::Has {id flag} { variable all; expr {$flag in [lindex [dict get $a
 
 proc commands::can {id} {
     if {[Has $id picture] && [hud::pictures] eq ""} { return 0 }
-    expr {![Has $id chart] || [lindex [::lookout::chart state] 0] eq "open"}
+    if {[Has $id pictures] && [charts::WithPictures] eq ""} { return 0 }
+    expr {![Has $id chart] || [chart::There]}
 }
 proc commands::run {id} {
     variable all
@@ -75,9 +77,9 @@ proc commands::label {id} {
 
 commands::define zoom-in "Zoom in" Plus {::lookout::chart zoom 1} chart
 commands::define zoom-out "Zoom out" Minus {::lookout::chart zoom -1} chart
-commands::define fit "Show all of the chart" 0 {::lookout::chart fit} chart
+commands::define fit "Show all charts" 0 {::lookout::chart fit} chart
 commands::define north "North up" Up hud::north chart
-commands::define goto "Go to…" F goto::place
+commands::define goto "Go to a place…" F goto::place
 commands::define scale "Scale…" "" goto::scale chart
 commands::define scheme "Next colors" L commands::Scheme
 commands::define text "Text on the chart" T commands::Text chart
@@ -86,11 +88,12 @@ commands::define other "Everything on the chart" D commands::Other chart
 commands::define picture "Next picture under the chart" I hud::NextPicture chart
 commands::define alone "Only the picture" Shift+H hud::Alone picture
 commands::define pictures "Add a picture…" Shift+I chart::choose
+commands::define forget "Forget all pictures…" "" charts::ForgetPictures pictures
 commands::define folder "Add a folder with charts…" O chart::folder
 commands::define file "Add a file…" Shift+O chart::choose
 commands::define charts Charts "" {page::open Charts}
 commands::define boat "Boat data" "" {page::open "Boat data"}
-commands::define vessels "Vessels around you" "" table::open
+commands::define vessels "Ships around you" "" table::open
 commands::define licenses Licenses "" {page::open Licenses}
 commands::define about "About Lookout Marine" "" {page::open About}
 commands::define settings Settings Comma {page::open Settings} field

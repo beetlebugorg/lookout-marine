@@ -16,6 +16,7 @@
 //!   budgets.zig        the per-plugin record and what it may take
 //!   tables.zig         a plugin's tabular surface
 //!   queue.zig          the per-plugin event FIFO
+//!   fix.zig            when the position of the boat is lost
 //!   sockets.zig        what the I/O thread keeps per socket and timer
 //!   http.zig           an HTTP fetch in flight
 //!   ws.zig             a WebSocket in flight
@@ -52,9 +53,8 @@
 //! Two sinks sit outside that ladder. The LOG sink is a leaf: it may be called
 //! with `mu` held (an overflow drop is reported from inside the queue) and must
 //! never take a broker lock. The OVERLAY sink is called with NO broker lock
-//! held, because the overlay store is also the renderer's. WAMR's locks are
-//! taken only by wasm.zig calls, which are never made under `mu` — including
-//! the watchdog's terminate, which runs on the I/O thread holding nothing.
+//! held, because the overlay store is also the renderer's. No call into
+//! a plugin is made under `mu`; the watchdog's terminate takes no lock.
 //!
 //! THE FANOUT TICK is the reason the I/O thread exists at all. It calls
 //! `Store.refresh` FIRST: a fix ageing out of its window and handing over to
@@ -75,6 +75,7 @@ const alerts = @import("broker/alerts.zig");
 const budgets = @import("broker/budgets.zig");
 const tables = @import("broker/tables.zig");
 const queue = @import("broker/queue.zig");
+const fix = @import("broker/fix.zig");
 const stack = @import("stack.zig");
 const sockets = @import("broker/sockets.zig");
 const http = @import("broker/http.zig");
@@ -96,6 +97,7 @@ comptime {
     _ = budgets;
     _ = tables;
     _ = queue;
+    _ = fix;
     _ = sockets;
     _ = http;
     _ = ws_mod;
@@ -156,6 +158,9 @@ pub const Column = tables.Column;
 pub const Cell = tables.Cell;
 pub const Row = tables.Row;
 pub const Table = tables.Table;
+
+/// Why a plugin goes: it broke, or somebody closed it.
+pub const Gone = enum { broke, closed };
 
 pub const Event = queue.Event;
 
@@ -292,6 +297,17 @@ const worker_wait_warn_ms: u32 = 1000;
 
 // ---- the broker ------------------------------------------------------------
 
+/// Who raises an alarm that no plugin raised.
+const host_index: u32 = std.math.maxInt(u32);
+const host_id = "lookout";
+
+const lost_fix: alerts.Raised = .{
+    .severity = .alarm,
+    .key = "lookout:position",
+    .title = "No position",
+    .body = "Lookout does not know where the boat is, and cannot warn of a collision.",
+};
+
 pub const Broker = struct {
     alloc: std.mem.Allocator,
     vessels: *vstore.Store,
@@ -330,6 +346,8 @@ pub const Broker = struct {
     alerts: std.ArrayList(Alert) = .empty,
     alerts_seq: u64 = 0,
     next_alert_id: u64 = 1,
+    /// Watches the position of the boat, for the alarm of `watchFix`.
+    fix_watch: fix.Watch = .{},
     /// Files the host granted to plugins.
     files: std.ArrayList(FileHandle) = .empty,
     /// Where the per-plugin key-value files live, or null when no writable
@@ -461,6 +479,8 @@ pub const Broker = struct {
             }
         }
         self.clearQueueLocked(p.index);
+        self.dropAlertsLocked(p.index, false);
+        self.forgetFixLocked(p.source, p.source_span);
     }
 
     // -- the queues ----------------------------------------------------------
@@ -658,7 +678,7 @@ pub const Broker = struct {
     /// Everything a trapped, refused or shut-down plugin must leave behind:
     /// its queued events, its sockets, its timers, its overlay objects and its
     /// store contributions. Called by the host; safe to call twice.
-    pub fn dropPlugin(self: *Broker, index: u32, now_ms: i64) void {
+    pub fn dropPlugin(self: *Broker, index: u32, now_ms: i64, why: Gone) void {
         var id: []const u8 = "";
         var source: SourceId = 0;
         var span: u32 = 1;
@@ -739,10 +759,12 @@ pub const Broker = struct {
                 var tab = self.tables.orderedRemove(i);
                 freeTable(self.alloc, &tab);
             }
-            // Its alerts go too. Nothing is left watching the condition, so
-            // nothing can ever say it has passed, and an alarm the mariner
-            // cannot make stop by fixing the boat is a lie.
-            self.dropAlertsLocked(index);
+            // Its alerts go too: nothing is left watching the condition. But an
+            // alarm that nobody answered stays through a crash. The plugin
+            // broke, and nobody knows if the anchor holds. It goes with the
+            // answer of the mariner, and a raise after the restart is the same
+            // alarm again.
+            self.dropAlertsLocked(index, why == .broke);
         }
         if (id.len > 0) self.overlay.remove(id);
         self.clearVesselSources(source, span, now_ms);
@@ -797,12 +819,77 @@ pub const Broker = struct {
         }
         switch (cap) {
             .overlay_draw => if (id.len > 0) self.overlay.remove(id),
-            .vessel_publish => self.clearVesselSources(source, span, now_ms),
+            .vessel_publish => {
+                self.clearVesselSources(source, span, now_ms);
+                self.forgetFix(index);
+            },
             .ais_publish => self.clearAisSources(source, span),
             .alerts_raise => self.dropAlerts(index),
+            .net_tcp_client, .net_udp, .net_ws, .net_http => {
+                self.hangUp(index, cap);
+                self.forgetFix(index);
+            },
             else => {},
         }
         self.tellNews();
+    }
+
+    /// End what a plugin has open under one network capability. The check on
+    /// each call stops only what the plugin sends: without this, a connection
+    /// that is up would bring data for as long as its other end likes.
+    ///
+    /// The plugin still runs, so it hears of each end as it would of any
+    /// other: TCP_CLOSED, WS_CLOSED, or the one HTTP_RESPONSE of a request. A
+    /// UDP port has no such event, and GRANTS_CHANGED tells of it.
+    fn hangUp(self: *Broker, index: u32, cap: Cap) void {
+        const reason = "the permission is switched off";
+        while (true) {
+            var id: i64 = 0;
+            var kind: u32 = 0;
+            var buf: [768]u8 = undefined;
+            var payload: []const u8 = "";
+            {
+                self.mu.lock();
+                defer self.mu.unlock();
+                // Marked and shut down, and closed by the thread that reads
+                // it, as in `dropPlugin`.
+                switch (cap) {
+                    .net_tcp_client => for (self.conns.items) |*c| {
+                        if (c.plugin != index or c.closing) continue;
+                        c.closing = true;
+                        if (net.valid(c.fd)) net.shutdownBoth(c.fd);
+                        id = c.id;
+                        kind = Kind.tcp_closed;
+                        break;
+                    },
+                    .net_udp => for (self.udps.items) |*u| {
+                        if (u.plugin != index or u.closing) continue;
+                        u.closing = true;
+                        if (net.valid(u.fd)) net.shutdownBoth(u.fd);
+                    },
+                    .net_ws => for (self.wss.items) |w| {
+                        if (w.plugin != index or w.cancelled) continue;
+                        w.cancelLocked();
+                        id = w.id;
+                        kind = Kind.ws_closed;
+                        payload = "{\"code\":0,\"reason\":\"" ++ reason ++ "\"}";
+                        break;
+                    },
+                    .net_http => for (self.fetches.items) |f| {
+                        if (f.plugin != index or f.cancelled) continue;
+                        f.cancelLocked();
+                        id = f.id;
+                        kind = Kind.http_response;
+                        payload = http.errorPayload(&buf, f.req.url, reason);
+                        break;
+                    },
+                    else => {},
+                }
+                self.wakeIo();
+            }
+            if (id == 0) return;
+            self.push(index, kind, @bitCast(id), payload);
+        }
     }
 
     /// Drop the values every id in a plugin's block published. The whole block
@@ -834,18 +921,29 @@ pub const Broker = struct {
     /// restatement does take it back, because a warning that has become an
     /// alarm is news.
     ///
-    /// The caller has already checked the capability and logged the line.
-    pub fn raiseAlert(self: *Broker, p: *Plugin, json: []const u8) void {
-        const raised = alerts.Raised.parse(json) orelse return;
+    /// False when nothing holds the alert, so the plugin can try it again.
+    ///
+    /// The caller has already checked the capability, and logs the line.
+    pub fn raiseAlert(self: *Broker, p: *Plugin, json: []const u8) bool {
+        return self.raise(p, json, false);
+    }
+
+    fn raise(self: *Broker, p: *Plugin, json: []const u8, by_host: bool) bool {
+        const raised = alerts.Raised.parse(json) orelse return false;
+        return self.hold(p.index, p.id, raised, by_host);
+    }
+
+    fn hold(self: *Broker, index: u32, id: []const u8, raised: alerts.Raised, by_host: bool) bool {
         self.mu.lock();
         defer self.mu.unlock();
         const now = monoMs();
         self.clearAlertsLocked(now);
 
         for (self.alerts.items) |*a| {
-            if (a.plugin != p.index) continue;
+            if (a.plugin != index) continue;
             if (!a.restatedBy(raised)) continue;
             a.last_ms = now;
+            a.over = false;
             var news = self.setAlertWordsLocked(a, raised);
             if (raised.severity.louderThan(a.severity)) {
                 a.severity = raised.severity;
@@ -853,25 +951,27 @@ pub const Broker = struct {
                 news = true;
             }
             if (news) self.alerts_seq += 1;
-            return;
+            return true;
         }
-        if (!self.makeAlertRoomLocked(p.index)) {
-            self.say(level_warn, p.id, "alert refused: {d} unacknowledged alert(s) already raised", .{max_alerts_per_plugin});
-            return;
+        // The host has one alarm for each plugin, and it has room above the cap:
+        // a plugin can stop with all its alarms unanswered.
+        if (!self.makeAlertRoomLocked(index) and !by_host) {
+            self.say(level_warn, id, "alert refused: {d} unacknowledged alert(s) already raised", .{max_alerts_per_plugin});
+            return false;
         }
-        const key = self.alloc.dupe(u8, raised.key) catch return;
+        const key = self.alloc.dupe(u8, raised.key) catch return false;
         const title = self.alloc.dupe(u8, raised.title) catch {
             self.alloc.free(key);
-            return;
+            return false;
         };
         const body = self.alloc.dupe(u8, raised.body) catch {
             self.alloc.free(key);
             self.alloc.free(title);
-            return;
+            return false;
         };
         self.alerts.append(self.alloc, .{
-            .plugin = p.index,
-            .plugin_id = p.id,
+            .plugin = index,
+            .plugin_id = id,
             .id = self.next_alert_id,
             .severity = raised.severity,
             .key = key,
@@ -883,36 +983,130 @@ pub const Broker = struct {
             self.alloc.free(key);
             self.alloc.free(title);
             self.alloc.free(body);
-            return;
+            return false;
         };
         self.next_alert_id += 1;
         self.alerts_seq += 1;
+        return true;
     }
 
-    /// The alarm of the host itself, for a plugin that can raise alarms and does
-    /// not run any more. Its own alerts are gone with it, and a mariner who
-    /// hears nothing believes that nothing is near. It goes like each alert:
-    /// after an acknowledgement, or when the plugin is there again.
-    pub fn alarmStopped(self: *Broker, index: u32, name: []const u8) void {
+    /// The plugin says that the condition under a key is over.
+    ///
+    /// An alert that was answered goes at once, so the next raise with this key
+    /// is a new one and sounds, also inside `alert_clear_ms`.
+    ///
+    /// AN ALERT THAT NOBODY ANSWERED STAYS, and it still sounds. An alarm ends
+    /// when the mariner ends it: one who was below must learn that the anchor
+    /// dragged, also when the boat is back in its circle. The answer then takes
+    /// it away at once. A raise before the answer is the same alert again, so a
+    /// condition that comes and goes does not fill the list.
+    ///
+    /// A key that nothing holds is no error: the mariner's answer can be older
+    /// than the end of the condition.
+    pub fn clearAlert(self: *Broker, p: *Plugin, json: []const u8) void {
+        const key = alerts.clearedKey(json) orelse return;
+        self.mu.lock();
+        defer self.mu.unlock();
+        self.endAlertLocked(p.index, key);
+    }
+
+    fn endAlertLocked(self: *Broker, index: u32, key: []const u8) void {
+        for (self.alerts.items, 0..) |*a, i| {
+            if (a.plugin != index or !std.mem.eql(u8, a.key, key)) continue;
+            if (a.acknowledged) self.removeAlertLocked(i) else a.over = true;
+            return;
+        }
+    }
+
+    fn removeAlertLocked(self: *Broker, i: usize) void {
+        freeAlert(self.alloc, self.alerts.orderedRemove(i));
+        self.alerts_seq += 1;
+    }
+
+    /// The alarm of the host itself, for a plugin that does not run any more. It
+    /// sounds when the plugin could raise alarms, or brought the position or a
+    /// ship: a mariner who hears nothing believes that nothing is near. One that
+    /// only draws, or never had anything to say, makes no sound. The alarm goes
+    /// like each alert: after an acknowledgement, or when the plugin is there again.
+    pub fn alarmStopped(self: *Broker, index: u32, name: []const u8, alarms: bool) void {
         const p = blk: {
             self.mu.lock();
             defer self.mu.unlock();
             for (self.plugins.items) |p| if (p.index == index) break :blk p;
             return;
         };
+        // What a person switched off is not missing.
+        const missing: budgets.Brought = .{
+            .position = p.brought.position and p.caps.contains(.vessel_publish),
+            .ships = p.brought.ships and p.caps.contains(.ais_publish),
+        };
+        if (!alarms and !missing.position and !missing.ships) return;
         var json: std.ArrayList(u8) = .empty;
         defer json.deinit(self.alloc);
-        self.writeStopped(&json, name) catch return;
-        self.raiseAlert(p, json.items);
+        self.writeStopped(&json, name, missing, alarms) catch return;
+        _ = self.raise(p, json.items, true);
+        self.replaceLostFix(p);
         self.tellNews();
     }
 
-    fn writeStopped(self: *Broker, json: *std.ArrayList(u8), name: []const u8) !void {
+    // -- the position ---------------------------------------------------------
+
+    /// The alarm of the host for a position that was there and is lost. See
+    /// `broker/fix.zig` for when that is so.
+    fn watchFix(self: *Broker, mono_ms: i64, wall_ms: i64) void {
+        const r = self.vessels.readElected("navigation.position", wall_ms);
+        const source: ?SourceId = if (r) |v| (if (v.stale or v.value != .position) null else v.source) else null;
+        const told = blk: {
+            self.mu.lock();
+            defer self.mu.unlock();
+            const w = self.fix_watch.step(source, mono_ms, wall_ms);
+            if (w == .back) self.endAlertLocked(host_index, lost_fix.key);
+            break :blk w;
+        };
+        if (told == .nothing) return;
+        if (told == .lost) _ = self.hold(host_index, host_id, lost_fix, true);
+        self.tellNews();
+    }
+
+    /// The plugin that gave the position has stopped for good, and its own alarm
+    /// says that the position is missing. "No position" came some seconds before,
+    /// during the tries to start it again, so it goes, answered or not.
+    fn replaceLostFix(self: *Broker, p: *const Plugin) void {
+        self.mu.lock();
+        defer self.mu.unlock();
+        if (!self.fix_watch.forget(p.source, p.source_span, monoMs())) return;
+        for (self.alerts.items, 0..) |a, i| {
+            if (a.plugin == host_index and std.mem.eql(u8, a.key, lost_fix.key)) return self.removeAlertLocked(i);
+        }
+    }
+
+    /// The person changed this plugin, so its position can end with no alarm.
+    pub fn forgetFix(self: *Broker, index: u32) void {
+        self.mu.lock();
+        defer self.mu.unlock();
+        for (self.plugins.items) |p| if (p.index == index) return self.forgetFixLocked(p.source, p.source_span);
+    }
+
+    fn forgetFixLocked(self: *Broker, source: SourceId, span: u32) void {
+        if (self.fix_watch.forget(source, span, monoMs())) self.endAlertLocked(host_index, lost_fix.key);
+    }
+
+    fn writeStopped(self: *Broker, json: *std.ArrayList(u8), name: []const u8, brought: budgets.Brought, alarms: bool) !void {
         const title = try std.fmt.allocPrint(self.alloc, "{s} has stopped", .{name});
         defer self.alloc.free(title);
+        const missing = if (brought.position and brought.ships)
+            "The position and the ships from it are missing now. "
+        else if (brought.position)
+            "The position from it is missing now. "
+        else if (brought.ships)
+            "The ships from it are missing now. "
+        else
+            "";
         try json.appendSlice(self.alloc, "{\"severity\":\"alarm\",\"key\":\"lookout:stopped\",\"title\":");
         try writeJsonString(json, self.alloc, title);
-        try json.appendSlice(self.alloc, ",\"body\":\"Its alarms do not work now. Start Lookout again.\"}");
+        try json.print(self.alloc, ",\"body\":\"{s}{s}Start Lookout again.\"}}", .{
+            missing, if (alarms) "Its alarms do not work now. " else "",
+        });
     }
 
     /// Put the restated words on an alert already up. True when they are not
@@ -940,8 +1134,12 @@ pub const Broker = struct {
     pub fn ackAlert(self: *Broker, id: u64) bool {
         self.mu.lock();
         defer self.mu.unlock();
-        for (self.alerts.items) |*a| {
+        for (self.alerts.items, 0..) |*a, i| {
             if (a.id != id) continue;
+            if (a.over) {
+                self.removeAlertLocked(i);
+                return true;
+            }
             if (!a.acknowledged) {
                 a.acknowledged = true;
                 a.last_ms = monoMs();
@@ -1061,13 +1259,15 @@ pub const Broker = struct {
     fn dropAlerts(self: *Broker, index: u32) void {
         self.mu.lock();
         defer self.mu.unlock();
-        self.dropAlertsLocked(index);
+        self.dropAlertsLocked(index, false);
     }
 
-    fn dropAlertsLocked(self: *Broker, index: u32) void {
+    fn dropAlertsLocked(self: *Broker, index: u32, keep_unanswered: bool) void {
         var i: usize = 0;
         while (i < self.alerts.items.len) {
-            if (self.alerts.items[i].plugin != index) {
+            const a = self.alerts.items[i];
+            const kept = keep_unanswered and a.severity == .alarm and !a.acknowledged;
+            if (a.plugin != index or kept) {
                 i += 1;
                 continue;
             }
@@ -2676,6 +2876,7 @@ pub const Broker = struct {
         // write, so without this the subscriber never hears about it.
         _ = self.vessels.refresh(now);
 
+        self.watchFix(mono, now);
         self.fanoutStore(now);
         self.fanoutAis(now, mono);
         self.fanoutView(mono);
@@ -2807,6 +3008,11 @@ pub const Broker = struct {
 
         const snap = self.ais.snapshot(self.alloc) catch return;
         defer self.alloc.free(snap);
+        const own = if (self.vessels.readElected("navigation.position", now)) |v| v.value else null;
+        ais_store.mostImportantFirst(snap, if (own) |v| switch (v) {
+            .position => |at| .{ .lat = at.lat, .lon = at.lon },
+            else => null,
+        } else null);
         var json: std.ArrayList(u8) = .empty;
         defer json.deinit(self.alloc);
         writeAisChanged(&json, self.alloc, snap, now) catch return;
@@ -2906,7 +3112,7 @@ test "dropping a plugin takes its queued events and its store contributions" {
         .id = "org.beetlebug.gone",
         .source = 1,
         .source_span = 3,
-        .caps = Caps.initEmpty(),
+        .caps = Caps.empty,
     };
     try b.registerPlugin(&p);
     for ([_]SourceId{ 1, 2, 3 }) |sid| {
@@ -2918,7 +3124,7 @@ test "dropping a plugin takes its queued events and its store contributions" {
     b.push(0, Kind.timer, 1, "");
     b.push(1, Kind.timer, 2, "");
     b.push(0, Kind.timer, 3, "");
-    b.dropPlugin(1, 100);
+    b.dropPlugin(1, 100, .closed);
 
     try t.expect(!p.enabled);
     try t.expectEqual(@as(usize, 2), b.queued());
@@ -2933,6 +3139,87 @@ test "dropping a plugin takes its queued events and its store contributions" {
     try t.expectEqual(@as(usize, 0), ais.count());
 }
 
+test "a lost position is one alarm of the host, which ends when the position is back" {
+    var vessels = try vstore.Store.init(t.allocator);
+    defer vessels.deinit();
+    var ais = ais_store.AisStore.init(t.allocator);
+    defer ais.deinit();
+    var b = Broker.init(t.allocator, &vessels, &ais, .{});
+    defer b.deinit();
+    var p = Plugin{ .broker = &b, .index = 0, .id = "org.beetlebug.gps", .source = 1, .source_span = 3, .caps = Caps.empty };
+    try b.registerPlugin(&p);
+
+    const Feed = struct {
+        b: *Broker,
+        mono: i64,
+        wall: i64,
+
+        /// Seconds as the fanout runs them. A `value` comes each second.
+        fn go(f: *@This(), value: ?[]const u8, s: usize) !void {
+            for (0..s * 10) |i| {
+                f.mono += 100;
+                f.wall += 100;
+                if (value) |v| if (i % 10 == 0) try f.b.vessels.set("navigation.position", v, f.wall, 2);
+                f.b.watchFix(f.mono, f.wall);
+            }
+        }
+    };
+    var f = Feed{ .b = &b, .mono = monoMs(), .wall = wallMs() };
+    const here = "{\"lat\":1,\"lon\":2}";
+
+    try f.go(null, 60);
+    try f.go(here, 20);
+    try t.expectEqual(@as(usize, 0), b.alerts.items.len);
+
+    // The receiver still speaks, and says that it has no position.
+    try f.go("null", 120);
+    try t.expectEqual(@as(usize, 1), b.alerts.items.len);
+    try t.expectEqual(alerts.Severity.alarm, b.alerts.items[0].severity);
+    try t.expectEqualStrings("No position", b.alerts.items[0].title);
+
+    // Answered, it stays answered while the position is away, and goes when it is back.
+    try t.expect(b.ackAlert(b.alerts.items[0].id));
+    try f.go(null, 120);
+    try t.expectEqual(@as(usize, 1), b.alerts.items.len);
+    try t.expect(b.alerts.items[0].acknowledged);
+    try f.go(here, 40);
+    try t.expectEqual(@as(usize, 0), b.alerts.items.len);
+
+    // The person takes the right to give a position away.
+    b.withdraw(0, .vessel_publish, f.wall);
+    try f.go(null, 120);
+    try t.expectEqual(@as(usize, 0), b.alerts.items.len);
+}
+
+test "a plugin that stops for good leaves one alarm, also when the position was lost before" {
+    var vessels = try vstore.Store.init(t.allocator);
+    defer vessels.deinit();
+    var ais = ais_store.AisStore.init(t.allocator);
+    defer ais.deinit();
+    var b = Broker.init(t.allocator, &vessels, &ais, .{});
+    defer b.deinit();
+    var gives = Caps.empty;
+    gives.insert(.vessel_publish);
+    var p = Plugin{ .broker = &b, .index = 0, .id = "org.beetlebug.gps", .source = 1, .source_span = 3, .caps = gives };
+    p.brought.position = true;
+    try b.registerPlugin(&p);
+
+    // The tries to start it again need 36 s, so "No position" comes first.
+    const mono = monoMs();
+    const wall = wallMs();
+    try vessels.set("navigation.position", "{\"lat\":1,\"lon\":2}", wall, 2);
+    b.watchFix(mono, wall);
+    b.dropPlugin(0, wall, .broke);
+    var ms: i64 = 0;
+    while (ms <= 36_000) : (ms += 100) b.watchFix(mono + ms, wall + ms);
+    try t.expectEqual(@as(usize, 1), b.alerts.items.len);
+    try t.expectEqualStrings("No position", b.alerts.items[0].title);
+
+    b.alarmStopped(0, "GPS", false);
+    try t.expectEqual(@as(usize, 1), b.alerts.items.len);
+    try t.expectEqualStrings("GPS has stopped", b.alerts.items[0].title);
+}
+
 test "a bus frame reaches exactly the plugins whose grant lists the topic" {
     var vessels = try vstore.Store.init(t.allocator);
     defer vessels.deinit();
@@ -2941,11 +3228,11 @@ test "a bus frame reaches exactly the plugins whose grant lists the topic" {
     var b = Broker.init(t.allocator, &vessels, &ais, .{});
     defer b.deinit();
 
-    var pub_caps = Caps.initEmpty();
+    var pub_caps = Caps.empty;
     pub_caps.insert(.bus_publish);
     // The publisher also reads the topic, to prove it never hears itself.
     pub_caps.insert(.bus_read);
-    var read_caps = Caps.initEmpty();
+    var read_caps = Caps.empty;
     read_caps.insert(.bus_read);
 
     const topic_list = [_][]const u8{"nmea0183"};
@@ -2973,7 +3260,7 @@ test "a bus frame reaches exactly the plugins whose grant lists the topic" {
         .index = 2,
         .id = "org.example.revoked",
         .source = 3,
-        .caps = Caps.initEmpty(),
+        .caps = Caps.empty,
         .sub_topics = &topic_list,
     };
     // Holds bus.read for a different topic: no delivery.
@@ -3025,10 +3312,10 @@ test "withdrawing a grant takes back every source the plugin owns" {
         .id = "org.beetlebug.nmea0183",
         .source = 1,
         .source_span = 3,
-        .caps = Caps.initEmpty(),
+        .caps = Caps.empty,
     };
     try b.registerPlugin(&p);
-    var other = Plugin{ .broker = &b, .index = 1, .id = "org.beetlebug.signalk", .source = 4, .caps = Caps.initEmpty() };
+    var other = Plugin{ .broker = &b, .index = 1, .id = "org.beetlebug.signalk", .source = 4, .caps = Caps.empty };
     try b.registerPlugin(&other);
     for ([_]SourceId{ 1, 2, 3, 4 }) |sid| {
         try vessels.registerSource(sid);
@@ -3076,12 +3363,12 @@ test "dropping a plugin closes its UDP ports and its files" {
     const b = &fx.br;
     // The I/O thread closes the ports, as in the app.
     try b.start();
-    var p = Plugin{ .broker = b, .index = 0, .id = "org.beetlebug.gone", .source = 1, .caps = Caps.initEmpty() };
+    var p = Plugin{ .broker = b, .index = 0, .id = "org.beetlebug.gone", .source = 1, .caps = Caps.empty };
     try b.registerPlugin(&p);
 
     try t.expect(b.openUdp(0, 0) > 0);
     const handle = try b.grantFile(0, src, false);
-    b.dropPlugin(0, 0);
+    b.dropPlugin(0, 0, .closed);
 
     try t.expectEqual(@as(usize, 0), udpsLeft(b));
     b.mu.lock();

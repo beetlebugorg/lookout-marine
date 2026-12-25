@@ -571,7 +571,7 @@ test "the shipped AIS plugin declares the collision alarm the readouts show" {
     // The vessel controls go with the other vessel settings.
     const vectors = settingNamed(m, "vector_min") orelse return error.NoVectorMin;
     try t.expectEqual(manifest.Tab.vessels, vectors.tab);
-    try t.expectEqualStrings("AIS targets", vectors.group);
+    try t.expectEqualStrings("Other ships", vectors.group);
 }
 
 test "the shipped NMEA plugin declares the connections the mariner adds" {
@@ -590,12 +590,13 @@ test "the shipped NMEA plugin declares the connections the mariner adds" {
     try t.expectEqual(@as(usize, 1), l.discover.len);
     try t.expectEqualStrings("_nmea-0183._tcp", l.discover[0].service);
 
-    const want = [_][]const u8{ "name", "host", "port", "enabled" };
+    const want = [_][]const u8{ "name", "host", "port", "mmsi", "enabled" };
     try t.expectEqual(want.len, l.items.len);
     for (l.items, want) |f, key| try t.expectEqualStrings(key, f.key);
     try t.expect(l.items[0].optional); // the name may be left empty
     try t.expect(!l.items[1].optional); // the address may not
     try t.expectEqual(@as(f64, 10110), l.items[2].default_value);
+    try t.expect(l.items[3].optional); // the MMSI of the boat, for a receiver that hears it
 }
 
 test "the shipped plugins ask consent in the core's own words" {

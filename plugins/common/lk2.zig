@@ -112,6 +112,9 @@ const builtin = @import("builtin");
 const raw_lk = @import("lk.zig");
 const schema = @import("schema.zig");
 const conn = @import("conn.zig");
+const hold = @import("hold.zig");
+const compass = @import("compass.zig");
+const echo = @import("echo.zig");
 
 /// The raw host-call shim: the imports, the event union, the JSON builders.
 /// `onEvent` uses it directly; the declared surface never needs it.
@@ -148,16 +151,18 @@ pub const default_ais_max_age_ms: i64 = 600_000;
 pub const default_aton_max_age_ms: i64 = 1_800_000;
 
 /// Most objects one plugin's scene may hold. The host's own budget is 4096
-/// across every plugin; this is the table the diff keeps.
-pub const max_objects = 512;
+/// across every plugin; this is the table the diff keeps. The AIS plugin draws
+/// three for each of 256 vessels.
+pub const max_objects = 1024;
 
 /// Longest overlay object id the diff table keeps.
 pub const max_object_id = 48;
 
 /// The scene batch buffer, holding the objects that changed and the ids that
-/// went. A 600-point track is the largest thing any shipped plugin says, at
-/// about 45 bytes a point, so this has better than two to one in hand.
-pub const scene_bytes = 64 * 1024;
+/// went. It holds 256 vessels, each with a symbol, two lines, and what a tap on
+/// it shows, when all of them change at one time. An object that does not fit
+/// waits for the next call, and the status line says how many do.
+pub const scene_bytes = 256 * 1024;
 
 /// Metres in a nautical mile.
 pub const nm_m: f64 = 1852.0;
@@ -511,7 +516,8 @@ pub const Target = struct {
 };
 
 pub const AisOpts = struct {
-    /// Most targets kept. A snapshot longer than this is truncated and logged.
+    /// Most targets kept: the beacons of distress first, then the nearest.
+    /// `heard()` says how many there are.
     max: usize = 128,
     /// How long a vessel's report stays interesting. Past it the target can no
     /// longer change anything the plugin decides, so the library stops waking
@@ -521,6 +527,11 @@ pub const AisOpts = struct {
     /// minutes, so a vessel's window would age one out while it is still on
     /// station.
     aton_max_age_ms: i64 = default_aton_max_age_ms,
+    /// For a plugin whose limits depend on more than the kind of the target. It
+    /// gives the ages at which the plugin treats this target in another way, and
+    /// the library wakes the plugin just past each one. The two windows above
+    /// are not read then.
+    turns: ?*const fn (*const Target) [2]i64 = null,
 };
 
 /// The AIS target set, recorded and aged by the library. Declare it beside the
@@ -532,6 +543,7 @@ pub fn subscribeAis(comptime opts: AisOpts) type {
 
         var list: [opts.max]Target = @splat(.{});
         var count: usize = 0;
+        var heard_count: usize = 0;
         var at_mono_ms: i64 = 0;
 
         /// Every target in the last snapshot, aged to now.
@@ -540,6 +552,12 @@ pub fn subscribeAis(comptime opts: AisOpts) type {
             for (list[0..count]) |*t| t.age_ms += carried;
             at_mono_ms += carried;
             return list[0..count];
+        }
+
+        /// How many targets Lookout hears. More than `targets()` when there are
+        /// more than `max`: those are the beacons of distress and the nearest.
+        pub fn heard() usize {
+            return heard_count;
         }
 
         /// The target with this MMSI, or null.
@@ -553,7 +571,9 @@ pub fn subscribeAis(comptime opts: AisOpts) type {
         fn lkRecord(payload: []const u8, mono: i64) void {
             const in = raw_lk.targets(payload);
             count = @min(in.len, opts.max);
-            if (in.len > opts.max) log(.warn, "ais: {d} targets, keeping {d}", .{ in.len, opts.max });
+            // One time, and not with each snapshot: the log has a budget.
+            if (in.len > opts.max and heard_count <= opts.max) log(.warn, "ais: {d} targets, keeping the nearest {d}", .{ in.len, opts.max });
+            heard_count = in.len;
             for (in[0..count], list[0..count]) |src, *dst| {
                 dst.* = .{
                     .mmsi = src.mmsi,
@@ -575,16 +595,19 @@ pub fn subscribeAis(comptime opts: AisOpts) type {
             at_mono_ms = mono;
         }
 
-        /// When the next target in the set ages out, monotonic, or null when
-        /// none can. Each target keeps its own clock, so the set produces one
+        /// When the next target in the set crosses a limit, monotonic, or null
+        /// when none can. Each target keeps its own clock, so the set produces one
         /// appointment per target rather than one for the snapshot.
         fn lkStaleAt(mono: i64) ?i64 {
             var next: ?i64 = null;
             for (list[0..count]) |*t| {
                 const window = if (t.aton) opts.aton_max_age_ms else opts.max_age_ms;
-                const at = at_mono_ms + window - t.age_ms;
-                if (at <= mono) continue;
-                if (next == null or at < next.?) next = at;
+                const windows = if (opts.turns) |turns| turns(t) else [2]i64{ window, window };
+                for (windows) |w| {
+                    const at = at_mono_ms + w - t.age_ms;
+                    if (at <= mono) continue;
+                    if (next == null or at < next.?) next = at;
+                }
             }
             return next;
         }
@@ -609,6 +632,20 @@ pub const Anchor = enum { fixed, ownship };
 
 var scene: Scene = .{};
 
+/// The entry with this id. It looks at `next` first and then around, and leaves
+/// `next` behind the one it found.
+fn findFrom(entries: anytype, next: *usize, id: []const u8) ?*std.meta.Elem(@TypeOf(entries)) {
+    for (0..entries.len) |k| {
+        // Two objects that changed places are found at once too.
+        const step = if (k % 2 == 0) k / 2 else entries.len - (k + 1) / 2;
+        const at = (next.* + step) % entries.len;
+        if (!entries[at].id.eql(id)) continue;
+        next.* = at + 1;
+        return &entries[at];
+    }
+    return null;
+}
+
 /// The retained scene: what is on the chart, and what changed since the last
 /// call to `draw`.
 const Scene = struct {
@@ -628,15 +665,34 @@ const Scene = struct {
     buf: [scene_bytes]u8 = undefined,
     len: usize = 0,
     sets: usize = 0,
+    /// The object being written did not fit.
     overflowed: bool = false,
+    /// How much of `buf` may be filled now. While `draw` runs it leaves room
+    /// for the deletes: what is gone must leave the chart in any case. `begin`
+    /// sets it. The default is 0 so that the empty buffer takes no room in the
+    /// module.
+    end: usize = 0,
+    /// Where `find` starts. Most plugins draw the same objects in the same
+    /// order, so the next one is nearly always the one after the last.
+    next: usize = 0,
+    /// Objects of this call that are not on the chart as described, because
+    /// the batch or the table was full.
+    left: usize = 0,
+    /// True when the call before left some too, so the log says it one time.
+    was_left: bool = false,
+    /// The place in this call of the next object, and of the first one that did
+    /// not fit. The call after goes on `from` there, so that each object gets
+    /// its turn when all of them change all the time.
+    at: usize = 0,
+    stopped_at: ?usize = null,
+    from: usize = 0,
 
     const prefix = "{\"set\":[";
+    const middle = "],\"del\":[";
+    const deletes_bytes = 16 * 1024;
 
     fn find(self: *Scene, id: []const u8) ?*Entry {
-        for (self.entries[0..self.n]) |*e| {
-            if (e.id.eql(id)) return e;
-        }
-        return null;
+        return findFrom(self.entries[0..self.n], &self.next, id);
     }
 
     fn begin(self: *Scene) void {
@@ -644,11 +700,17 @@ const Scene = struct {
         self.len = 0;
         self.sets = 0;
         self.overflowed = false;
+        self.end = self.buf.len - deletes_bytes;
+        self.next = 0;
+        self.left = 0;
+        self.at = 0;
+        self.from = self.stopped_at orelse 0;
+        self.stopped_at = null;
         self.put(prefix);
     }
 
     fn put(self: *Scene, text: []const u8) void {
-        if (self.len + text.len > self.buf.len) {
+        if (self.len + text.len > self.end) {
             self.overflowed = true;
             return;
         }
@@ -659,16 +721,33 @@ const Scene = struct {
     /// Take one serialized object. `start` is where its separator began and
     /// `body` where the object itself did; an object that has not changed
     /// since the last call rewinds both, because it is already on the chart.
+    ///
+    /// One that does not fit is left out alone. When the chart has it from an
+    /// earlier call it stays there as it was, and its old hash sends it again
+    /// with a later call.
     fn take(self: *Scene, id: []const u8, start: usize, body: usize) void {
+        defer self.at += 1;
+        const known = self.find(id);
+        if (known) |e| e.seen = true;
         if (self.overflowed) {
+            self.overflowed = false;
             self.len = start;
+            self.left += 1;
+            // One that does not fit in an empty batch fits in none. To go on from
+            // there would hold back all objects before it, each time.
+            if (self.stopped_at == null and start > prefix.len) self.stopped_at = self.at;
             return;
         }
         const hash = std.hash.Fnv1a_64.hash(self.buf[body..self.len]);
-        if (self.find(id)) |e| {
-            e.seen = true;
+        if (known) |e| {
             if (e.live and e.hash == hash) {
                 self.len = start;
+                return;
+            }
+            if (self.at < self.from) {
+                // It had its turn in the call before.
+                self.len = start;
+                self.left += 1;
                 return;
             }
             e.hash = hash;
@@ -678,11 +757,12 @@ const Scene = struct {
         }
         if (self.n == max_objects) {
             self.len = start;
-            log(.warn, "overlay: more than {d} objects; \"{s}\" dropped", .{ max_objects, id });
+            self.left += 1;
             return;
         }
         const e = &self.entries[self.n];
         self.n += 1;
+        self.next = self.n;
         e.id.set(id);
         e.hash = hash;
         e.live = true;
@@ -692,36 +772,45 @@ const Scene = struct {
 
     /// Send what changed, and delete what this call did not draw.
     fn commit(self: *Scene) void {
+        if (self.left > 0 and !self.was_left) log(
+            .warn,
+            "overlay: {d} objects are not drawn, the scene is over {d} objects or {d} bytes",
+            .{ self.left, max_objects, scene_bytes },
+        );
+        self.was_left = self.left > 0;
+
         var dels: usize = 0;
         for (self.entries[0..self.n]) |*e| {
             if (e.live and !e.seen) dels += 1;
         }
-        if (self.overflowed) {
-            log(.warn, "overlay dropped: the scene did not fit in {d} bytes", .{self.buf.len});
-            self.forget();
-            return;
-        }
         if (self.sets == 0 and dels == 0) return;
 
-        self.put("],\"del\":[");
+        self.end = self.buf.len;
+        self.put(middle);
+        self.end = self.buf.len - "]}".len;
         var k: usize = 0;
         for (self.entries[0..self.n]) |*e| {
             if (!e.live or e.seen) continue;
+            const start = self.len;
             if (k > 0) self.put(",");
-            k += 1;
             var w = Writer{};
             w.str(e.id.text());
+            if (self.overflowed) {
+                // It stays in the table, and the next call deletes it.
+                self.overflowed = false;
+                self.len = start;
+                e.seen = true;
+                continue;
+            }
+            k += 1;
         }
+        self.end = self.buf.len;
         self.put("]}");
-        if (self.overflowed) {
-            log(.warn, "overlay dropped: the batch did not fit in {d} bytes", .{self.buf.len});
-            self.forget();
-            return;
-        }
         if (raw_lk.overlayJson(self.buf[0..self.len]) < 0) {
-            // The host refused the batch, so what is on the chart no longer
-            // matches the table. Forget it; the next call redraws in full.
-            self.forget();
+            // The host refused the batch, so nobody knows which of it is on the
+            // chart. The next call sends all of it again. The table keeps the
+            // ids, or an object that is gone would stay on the chart for ever.
+            for (self.entries[0..self.n]) |*e| e.hash = 0;
             return;
         }
         // An object deleted this call leaves the table.
@@ -910,6 +999,13 @@ pub const Chart = struct {
     /// the instrument, so a mariner knows which one to look at.
     pub fn degraded(self: *Chart, comptime fmt: []const u8, args: anytype) void {
         self.say(.degraded, fmt, args);
+    }
+
+    /// Say words that the mariner must read now, though the plugin works. The
+    /// chart shows them on the screen until the plugin says another state. Keep
+    /// them short and say what is so, as a plugin of somebody else stands there too.
+    pub fn notice(self: *Chart, comptime fmt: []const u8, args: anytype) void {
+        self.say(.notice, fmt, args);
     }
 
     fn say(self: *Chart, s: State, comptime fmt: []const u8, args: anytype) void {
@@ -1323,7 +1419,11 @@ const Writer = struct {
 
 /// What the chrome says about a plugin. The host logs a status text it has not
 /// seen before, so the library posts only on a change.
-pub const State = enum { starting, running, degraded, stopped };
+///
+/// `notice` is for words that the mariner must read now, though the plugin
+/// works: the chart shows its detail on the screen, and not only on the page
+/// of the plugin. It ends when the plugin says another state.
+pub const State = enum { starting, running, degraded, notice, stopped };
 
 var last_state: Str(16) = .{};
 var last_detail: Str(160) = .{};
@@ -1376,6 +1476,17 @@ pub fn alert(severity: Severity, title: []const u8, body: []const u8) i32 {
 /// time it moves when there is no key to hold it together.
 pub fn alertKeyed(key: []const u8, severity: Severity, title: []const u8, body: []const u8) i32 {
     return raw_lk.raiseAlertKeyed(key, severity, title, body);
+}
+
+/// Say that the condition you raised under `key` is over. Call it once, when
+/// the condition ends. The next raise with that key is then a new alert and
+/// sounds, however soon it comes.
+///
+/// An alert that nobody has answered stays on the screen until somebody does,
+/// because a person who was below must learn that it happened. A key that is
+/// not up is no error.
+pub fn clearAlert(key: []const u8) i32 {
+    return raw_lk.clearAlert(key);
 }
 
 // ---------------------------------------------------------------------------
@@ -1501,10 +1612,93 @@ pub const settingsJson = schema.settingsJson;
 pub const expectManifest = schema.expectManifest;
 
 // ---------------------------------------------------------------------------
+// Saved values
+// ---------------------------------------------------------------------------
+
+/// One value that is there again at the next start. Declare it beside the
+/// inputs; the capability is `storage`.
+///
+///   pub const trip = lk.saved(f64, "trip_m", 0);
+///   …
+///   trip.set(trip.get() + moved);
+///
+/// `T` is a number, a bool, an enum, an optional, an array, or a struct of
+/// these. A new version may add a field to the struct when the field has a
+/// default: the old value still reads. A value that does not read as `T` any
+/// more is `default` again.
+///
+/// The host keeps the value as JSON text and writes its file before `set`
+/// returns, so set it when something ended and not on each value of the boat.
+/// `set` with the value that is already there writes nothing.
+pub fn saved(comptime T: type, comptime key: []const u8, comptime default: T) type {
+    if (comptime holdsPointer(T)) @compileError("lk.saved(\"" ++ key ++ "\"): a saved value can not point at other memory, such as text; use lk.raw.storagePut for bytes");
+    return struct {
+        var value: T = default;
+        var read = false;
+
+        pub fn get() T {
+            if (!read) {
+                read = true;
+                value = load() orelse default;
+            }
+            return value;
+        }
+
+        pub fn set(new: T) void {
+            if (std.meta.eql(get(), new)) return;
+            value = new;
+            const text = std.json.Stringify.valueAlloc(scratch(), new, .{}) catch "";
+            if (text.len == 0 or raw_lk.storagePut(key, text) != 0)
+                log(.err, "{s} is not saved; the manifest needs the capability \"storage\"", .{key});
+        }
+
+        /// Back to the default, and off the disk.
+        pub fn forget() void {
+            value = default;
+            read = true;
+            _ = raw_lk.storageDelete(key);
+        }
+
+        fn load() ?T {
+            const size = raw_lk.storageSize(key) orelse return null;
+            const buf = scratch().alloc(u8, size) catch return null;
+            const text = raw_lk.storageGet(key, buf) orelse return null;
+            return std.json.parseFromSliceLeaky(T, scratch(), text, .{ .ignore_unknown_fields = true }) catch null;
+        }
+    };
+}
+
+fn holdsPointer(comptime T: type) bool {
+    return switch (@typeInfo(T)) {
+        .pointer => true,
+        .optional => |o| holdsPointer(o.child),
+        .array => |a| holdsPointer(a.child),
+        .@"struct" => |s| for (s.field_types) |F| {
+            if (holdsPointer(F)) break true;
+        } else false,
+        else => false,
+    };
+}
+
+// ---------------------------------------------------------------------------
 // Connections
 // ---------------------------------------------------------------------------
 
 pub const ConnOpts = conn.Opts;
+
+/// Which source behind one connection holds each value. See hold.zig.
+pub const Hold = hold.Hold;
+pub const sourceId = hold.idOf;
+pub const SourceId = hold.Id;
+pub const SourceKind = hold.Kind;
+
+/// A true heading out of a magnetic one. See compass.zig.
+pub const Variation = compass.Variation;
+pub const trueHeading = compass.trueHeading;
+/// Tells the echo of our own transponder from a real ship with our MMSI. See
+/// echo.zig.
+pub const Echo = echo.Echo;
+pub const mmsiOf = echo.mmsiOf;
 pub const Endpoint = conn.Endpoint;
 
 /// A list of connections the mariner keeps, owned by the library: the settings
@@ -1569,9 +1763,9 @@ pub const max_rows = 256;
 /// Longest row id the diff table keeps.
 pub const max_row_id = 32;
 
-/// The batch buffer: the rows that changed and the ids that went. Fifty AIS
-/// targets of eight columns come to about 6 KB.
-pub const table_bytes = 24 * 1024;
+/// The batch buffer: the rows that changed and the ids that went. A row of a
+/// vessel takes about 250 bytes, so `max_rows` of them fit.
+pub const table_bytes = 128 * 1024;
 
 /// The shortest gap between two batches, measured from the START of one cycle
 /// to the start of the next. One update per status cadence is the rule; the
@@ -1628,7 +1822,7 @@ pub fn table(comptime opts: TableOpts) type {
             var w = TableWriter.init(&t);
             w.raw("{\"id\":");
             w.str(id);
-            inline for (@typeInfo(R).@"struct".fields) |f| {
+            inline for (comptime schema.fieldsOf(R)) |f| {
                 if (comptime !std.mem.eql(u8, f.name, "id")) {
                     w.raw(",\"" ++ f.name ++ "\":");
                     if (comptime std.mem.eql(u8, f.name, "band")) {
@@ -1698,31 +1892,42 @@ const TableState = struct {
         seen: bool = false,
     };
 
-    entries: [max_rows]Entry = @splat(.{}),
+    entries: [2 * max_rows]Entry = @splat(.{}),
     n: usize = 0,
 
     buf: [table_bytes]u8 = undefined,
     len: usize = 0,
     sets: usize = 0,
+    /// The row being written did not fit.
     overflowed: bool = false,
+    /// How much of `buf` may be filled now, as in `Scene`.
+    end: usize = 0,
+    /// Where `find` starts, as in `Scene`.
+    next: usize = 0,
+    /// Rows of this cycle, and those that the dialog does not have as described.
+    /// The entries have twice the room, as a row that is gone keeps its entry
+    /// until the commit, and must not take the place of a new one.
+    rows: usize = 0,
+    left: usize = 0,
+    was_left: bool = false,
     /// True between `begin` and `commit`, and only while the dialog is open
     /// and the cadence allows another batch.
     building: bool = false,
     open: bool = false,
-    /// When the last batch that went out was BUILT, monotonic. Measuring the
-    /// cadence from the start of a cycle rather than from the send keeps the
-    /// gap the host sees a shade wider than the one measured here, so a batch
-    /// this library was willing to send is one the host is willing to take.
+    /// When the host took the last batch, monotonic. It counts from there too.
+    /// With many rows on a small machine the time to build a batch changes from
+    /// one to the next, so the start of a cycle says nothing about the gap that
+    /// the host sees.
     last_ms: i64 = 0,
-    cycle_ms: i64 = 0,
     /// The key, kept for the commit's envelope.
     key: []const u8 = "",
 
+    const middle = "],\"remove\":[";
+    /// Room for the id of each row, with its quotes and its comma.
+    const removes_bytes = max_rows * (max_row_id + 3) + middle.len + "]}".len;
+
     fn find(self: *TableState, id: []const u8) ?*Entry {
-        for (self.entries[0..self.n]) |*e| {
-            if (e.id.eql(id)) return e;
-        }
-        return null;
+        return findFrom(self.entries[0..self.n], &self.next, id);
     }
 
     fn begin(self: *TableState, key: []const u8) void {
@@ -1730,18 +1935,21 @@ const TableState = struct {
         const now = tableNow();
         self.building = self.open and (self.last_ms == 0 or now - self.last_ms >= table_min_interval_ms);
         if (!self.building) return;
-        self.cycle_ms = now;
         for (self.entries[0..self.n]) |*e| e.seen = false;
         self.len = 0;
         self.sets = 0;
         self.overflowed = false;
+        self.end = self.buf.len - removes_bytes;
+        self.next = 0;
+        self.rows = 0;
+        self.left = 0;
         self.put("{\"key\":\"");
         self.put(key);
         self.put("\",\"upsert\":[");
     }
 
     fn put(self: *TableState, text: []const u8) void {
-        if (self.len + text.len > self.buf.len) {
+        if (self.len + text.len > self.end) {
             self.overflowed = true;
             return;
         }
@@ -1750,14 +1958,20 @@ const TableState = struct {
     }
 
     /// Take one serialized row, or rewind it when the table already holds
-    /// exactly that row.
+    /// exactly that row. One that does not fit is left out alone, and goes with
+    /// a later cycle.
     fn take(self: *TableState, id: []const u8, start: usize, body: usize) void {
+        const known = self.find(id);
         if (self.overflowed) {
+            self.overflowed = false;
             self.len = start;
+            self.left += 1;
+            if (known) |e| e.seen = true;
             return;
         }
         const hash = std.hash.Fnv1a_64.hash(self.buf[body..self.len]);
-        if (self.find(id)) |e| {
+        self.rows += 1;
+        if (known) |e| {
             e.seen = true;
             if (e.live and e.hash == hash) {
                 self.len = start;
@@ -1768,13 +1982,14 @@ const TableState = struct {
             self.sets += 1;
             return;
         }
-        if (self.n == max_rows) {
+        if (self.rows > max_rows or self.n == self.entries.len) {
             self.len = start;
-            log(.warn, "table {s}: more than {d} rows; \"{s}\" dropped", .{ self.key, max_rows, id });
+            self.left += 1;
             return;
         }
         const e = &self.entries[self.n];
         self.n += 1;
+        self.next = self.n;
         e.id.set(id);
         e.hash = hash;
         e.live = true;
@@ -1792,6 +2007,12 @@ const TableState = struct {
     fn commit(self: *TableState) void {
         if (!self.building) return;
         self.building = false;
+        if (self.left > 0 and !self.was_left) log(
+            .warn,
+            "table {s}: {d} rows are not shown, over {d} rows or {d} bytes",
+            .{ self.key, self.left, max_rows, table_bytes },
+        );
+        self.was_left = self.left > 0;
 
         var dels: usize = 0;
         for (self.entries[0..self.n]) |*e| {
@@ -1799,7 +2020,8 @@ const TableState = struct {
         }
         if (self.sets == 0 and dels == 0) return;
 
-        self.put("],\"remove\":[");
+        self.end = self.buf.len;
+        self.put(middle);
         var k: usize = 0;
         for (self.entries[0..self.n]) |*e| {
             if (!e.live or e.seen) continue;
@@ -1810,20 +2032,14 @@ const TableState = struct {
             self.put("\"");
         }
         self.put("]}");
-        if (self.overflowed) {
-            // The rows that did not fit are still unsent, so the table forgets
-            // everything and describes itself again next cycle.
-            log(.warn, "table {s}: the batch did not fit in {d} bytes", .{ self.key, self.buf.len });
-            self.n = 0;
-            self.len = 0;
-            return;
-        }
         if (tableUpdate(self.buf[0..self.len]) < 0) {
-            self.n = 0;
-            self.len = 0;
+            // As in `Scene`: all of it again, and no row that is gone stays.
+            for (self.entries[0..self.n]) |*e| e.hash = 0;
             return;
         }
-        self.last_ms = self.cycle_ms;
+        // The host counts from the update before, and not from its cycle: with
+        // many rows the time between the two is long on a small machine.
+        self.last_ms = monoMs();
         // A row this cycle did not describe has left the table.
         var w: usize = 0;
         for (self.entries[0..self.n]) |e| {
@@ -1968,12 +2184,9 @@ fn isTextColumn(comptime ctype: ?ColumnType) bool {
 /// would show as a dash forever, so it is a compile error instead.
 fn checkRow(comptime opts: TableOpts, comptime R: type) void {
     comptime {
-        const info = switch (@typeInfo(R)) {
-            .@"struct" => |s| s,
-            else => @compileError("a table row is a struct literal"),
-        };
+        if (@typeInfo(R) != .@"struct") @compileError("a table row is a struct literal");
         var has_id = false;
-        for (info.fields) |f| {
+        for (schema.fieldsOf(R)) |f| {
             if (std.mem.eql(u8, f.name, "id")) {
                 has_id = true;
                 continue;
@@ -2226,7 +2439,98 @@ fn routeValues(comptime inputs: []const type, list: []const raw_lk.PathValue, sr
 /// Everything is optional. A plugin that declares only `draw` gets a timer and
 /// a scene; one that declares only `onEvent` is a raw plugin.
 pub fn plugin(comptime P: type) void {
+    checkNames(P);
     raw_lk.registerPlugin(Wiring(P));
+}
+
+/// A public name of a plugin that the library looks for. A name in this list
+/// that is not in the plugin is left out on purpose, or it is misspelled.
+const Known = struct {
+    name: []const u8,
+    /// A function, or else a type or a value.
+    function: bool,
+    /// Read only beside a connection list.
+    connections: bool = false,
+};
+
+const known_names = [_]Known{
+    .{ .name = "inputs", .function = false },
+    .{ .name = "Settings", .function = false },
+    .{ .name = "Connections", .function = false },
+    .{ .name = "draw_rate_ms", .function = false },
+    .{ .name = "draw", .function = true },
+    .{ .name = "onUpdate", .function = true },
+    .{ .name = "onSettings", .function = true },
+    .{ .name = "onStart", .function = true },
+    .{ .name = "onShutdown", .function = true },
+    .{ .name = "onEvent", .function = true },
+    .{ .name = "onView", .function = true },
+    .{ .name = "onBus", .function = true },
+    .{ .name = "onData", .function = true },
+    .{ .name = "onOpen", .function = true, .connections = true },
+    .{ .name = "onClose", .function = true, .connections = true },
+    .{ .name = "connectionNote", .function = true, .connections = true },
+    .{ .name = "endpoint", .function = true, .connections = true },
+};
+
+/// Stop the build for a public name that is nearly one the library looks for.
+/// Without this the plugin compiles, loads, and the hook never runs.
+fn checkNames(comptime P: type) void {
+    @setEvalBranchQuota(1_000_000);
+    const names = @typeInfo(P).@"struct".decl_names;
+    for (names) |name| {
+        const function = @typeInfo(@TypeOf(@field(P, name))) == .@"fn";
+        if (meant(name, function, names)) |right| @compileError(
+            "the plugin declares \"" ++ name ++ "\", and the library looks for \"" ++ right ++
+                "\". Rename it, or drop `pub` when it is a helper of your own.",
+        );
+    }
+}
+
+/// The known name that `name` misspells, or null. A plugin that has the right
+/// name too did not misspell it, so its `onSetting` beside `onSettings` is a
+/// helper.
+fn meant(name: []const u8, function: bool, all: []const []const u8) ?[]const u8 {
+    for (known_names) |k| if (std.mem.eql(u8, name, k.name)) return null;
+    for (known_names) |k| {
+        if (k.function != function) continue;
+        if (k.connections and !holds(all, "Connections")) continue;
+        if (nearly(name, k.name) and !holds(all, k.name)) return k.name;
+    }
+    return null;
+}
+
+fn holds(all: []const []const u8, name: []const u8) bool {
+    for (all) |n| if (std.mem.eql(u8, n, name)) return true;
+    return false;
+}
+
+/// Another case is always near. Letters that differ are near when they are few
+/// beside the length: none in `draw`, one in `inputs`, two in `onSettings`.
+fn nearly(a: []const u8, b: []const u8) bool {
+    if (std.ascii.eqlIgnoreCase(a, b)) return true;
+    const allowed: usize = if (b.len < 5) 0 else if (b.len < 8) 1 else 2;
+    return allowed > 0 and edits(a, b) <= allowed;
+}
+
+/// How many letters to add, drop, change, or swap with the next one.
+fn edits(a: []const u8, b: []const u8) usize {
+    const most = 32;
+    if (a.len >= most or b.len >= most) return most;
+    var rows: [3][most]usize = undefined;
+    for (0..b.len + 1) |j| rows[0][j] = j;
+    for (1..a.len + 1) |i| {
+        const row = &rows[i % 3];
+        const up = &rows[(i + 2) % 3];
+        row[0] = i;
+        for (1..b.len + 1) |j| {
+            const same = a[i - 1] == b[j - 1];
+            row[j] = @min(up[j] + 1, row[j - 1] + 1, up[j - 1] + @intFromBool(!same));
+            if (i > 1 and j > 1 and a[i - 1] == b[j - 2] and a[i - 2] == b[j - 1])
+                row[j] = @min(row[j], rows[(i + 1) % 3][j - 2] + 1);
+        }
+    }
+    return rows[a.len % 3][b.len];
 }
 
 /// What `plugin` installs: `start` and `onEvent`, wired to the declarations.
@@ -2343,6 +2647,9 @@ fn Wiring(comptime P: type) type {
                     }
                     if (comptime D.has_ais) {
                         if (raw_lk.granted(payload, "ais.read")) _ = raw_lk.aisSubscribe();
+                    }
+                    if (comptime D.has_connections) {
+                        P.Connections.lkGranted(P, raw_lk.granted(payload, "net.tcp-client"), raw_lk.granted(payload, "net.ws"));
                     }
                     if (comptime @hasDecl(P, "onView")) {
                         if (raw_lk.granted(payload, "view.read")) _ = raw_lk.viewSubscribe();
@@ -2542,7 +2849,14 @@ fn Wiring(comptime P: type) type {
             scene.begin();
             P.draw(&c);
             sendScene();
-            if (c.said) sayStatus(@tagName(c.state), c.detail.text()) else sayStatus("running", "");
+            if (scene.left > 0) {
+                // A person must not take a chart with holes for a whole one.
+                var buf: [200]u8 = undefined;
+                const said = c.detail.text();
+                sayStatus("degraded", std.fmt.bufPrint(&buf, "{s}{s}{d} not up to date", .{
+                    said, if (said.len > 0) ", " else "", scene.left,
+                }) catch said);
+            } else if (c.said) sayStatus(@tagName(c.state), c.detail.text()) else sayStatus("running", "");
         }
 
         /// The scene, when the chart will take it. Without the grant the
@@ -2611,8 +2925,8 @@ fn Declared(comptime P: type) type {
         const inputs: []const type = blk: {
             if (!@hasDecl(P, "inputs")) break :blk &.{};
             var out: []const type = &.{};
-            for (@typeInfo(P.inputs).@"struct".decls) |d| {
-                const T = @field(P.inputs, d.name);
+            for (@typeInfo(P.inputs).@"struct".decl_names) |name| {
+                const T = @field(P.inputs, name);
                 if (@TypeOf(T) != type) continue;
                 if (@hasDecl(T, "lk_path")) out = out ++ &[_]type{T};
             }
@@ -2622,8 +2936,8 @@ fn Declared(comptime P: type) type {
         /// Every table the plugin declared at its root, in declaration order.
         const tables: []const type = blk: {
             var out: []const type = &.{};
-            for (@typeInfo(P).@"struct".decls) |d| {
-                const T = @field(P, d.name);
+            for (@typeInfo(P).@"struct".decl_names) |name| {
+                const T = @field(P, name);
                 if (@TypeOf(T) != type) continue;
                 if (@hasDecl(T, "lk_table")) out = out ++ &[_]type{T};
             }
@@ -2633,8 +2947,8 @@ fn Declared(comptime P: type) type {
         const has_ais = Ais != void;
         const Ais: type = blk: {
             if (!@hasDecl(P, "inputs")) break :blk void;
-            for (@typeInfo(P.inputs).@"struct".decls) |d| {
-                const T = @field(P.inputs, d.name);
+            for (@typeInfo(P.inputs).@"struct".decl_names) |name| {
+                const T = @field(P.inputs, name);
                 if (@TypeOf(T) != type) continue;
                 if (@hasDecl(T, "lk_ais")) break :blk T;
             }
@@ -2665,6 +2979,35 @@ const expect = std.testing;
 
 const annapolis = Point{ .lat = 38.9763, .lon = -76.4767 };
 
+test "a misspelled hook is found, and a helper is left alone" {
+    const none: []const []const u8 = &.{};
+    const wrong = [_]struct { []const u8, bool, []const u8 }{
+        .{ "onSetting", true, "onSettings" },
+        .{ "onsettings", true, "onSettings" },
+        .{ "onUpdated", true, "onUpdate" },
+        .{ "onUpadte", true, "onUpdate" },
+        .{ "onShutDown", true, "onShutdown" },
+        .{ "Draw", true, "draw" },
+        .{ "input", false, "inputs" },
+        .{ "Inputs", false, "inputs" },
+        .{ "Setting", false, "Settings" },
+        .{ "draw_rate", false, "" },
+        .{ "draw_rate_s", false, "draw_rate_ms" },
+    };
+    for (wrong) |w| try expect.expectEqualStrings(w[2], meant(w[0], w[1], none) orelse "");
+
+    // Names a plugin may well have for itself.
+    for ([_][]const u8{ "drawn", "draws", "raw", "parse", "publish", "onStop", "onTick", "reset" }) |n|
+        try expect.expect(meant(n, true, none) == null);
+    // A function is not a misspelled struct, and the right name beside it
+    // says that the near one is a helper.
+    try expect.expect(meant("input", true, none) == null);
+    try expect.expect(meant("onSetting", true, &.{ "onSetting", "onSettings" }) == null);
+    // The hooks of a connection count only beside a connection list.
+    try expect.expect(meant("endpoints", true, none) == null);
+    try expect.expectEqualStrings("endpoint", meant("endpoints", true, &.{"Connections"}).?);
+}
+
 test "an alert carries its key, and a plugin that names none sends the payload it always did" {
     raw_lk.test_hooks.reset();
 
@@ -2680,6 +3023,12 @@ test "an alert carries its key, and a plugin that names none sends the payload i
             "\"title\":\"AIS CPA alarm\",\"body\":\"GALLEON is closing\"}",
         raw_lk.test_hooks.last(.alert).?.payload(),
     );
+}
+
+test "a cleared alert names its key the way the raise did" {
+    raw_lk.test_hooks.reset();
+    try expect.expectEqual(0, clearAlert("drag \"1\""));
+    try expect.expectEqualStrings("{\"key\":\"drag \\\"1\\\"\"}", raw_lk.test_hooks.last(.alert_clear).?.payload());
 }
 
 test "1 nm at 090 from Annapolis lands where the flat-earth check says" {
@@ -2739,6 +3088,30 @@ test "a bearing folds into the compass" {
     try expect.expectApproxEqAbs(@as(f64, 10), normalizeDeg(370), 1e-9);
     try expect.expectApproxEqAbs(@as(f64, 350), normalizeDeg(-10), 1e-9);
     try expect.expectEqual(@as(f64, 0), normalizeDeg(std.math.nan(f64)));
+}
+
+test "a saved value is there at the next start, and is written only when it changed" {
+    raw_lk.test_hooks.reset();
+    const Trip = struct { m: f64 = 0, legs: u32 = 0 };
+    const a = saved(Trip, "trip", .{});
+    try expect.expectEqual(Trip{}, a.get());
+    a.set(.{ .m = 1852.5, .legs = 2 });
+    a.set(.{ .m = 1852.5, .legs = 2 });
+    try expect.expectEqual(1, raw_lk.test_hooks.count(.storage_put));
+
+    // The next start, with a version that knows one more field.
+    const More = struct { m: f64 = 0, legs: u32 = 0, day: ?u16 = null, how: enum { sail, motor } = .sail };
+    const b = saved(More, "trip", .{});
+    try expect.expectEqual(More{ .m = 1852.5, .legs = 2 }, b.get());
+
+    // Another kind of value under the same key is the default.
+    const c = saved(bool, "trip", true);
+    try expect.expectEqual(true, c.get());
+
+    b.forget();
+    try expect.expectEqual(More{}, b.get());
+    const d = saved(Trip, "trip", .{ .m = 7 });
+    try expect.expectEqual(7, d.get().m);
 }
 
 test "a position off the earth is refused" {
@@ -3045,6 +3418,217 @@ const TableOnly = struct {
     }
 };
 
+/// Vessels as the AIS plugin draws them: a symbol with rows for a tap, and two
+/// lines.
+const Harbor = struct {
+    var vessels: usize = 0;
+    var first: usize = 0;
+    var pad: []const u8 = "";
+    var north: f64 = 38.9;
+
+    pub const Rows = table(.{
+        .key = "harbor",
+        .title = "Harbor",
+        .menu = "Test",
+        .columns = &.{
+            .{ .key = "name", .label = "Vessel", .type = .text },
+            .{ .key = "sog", .label = "SOG", .type = .speed },
+            .{ .key = "cpa", .label = "CPA", .type = .distance },
+            .{ .key = "tcpa", .label = "TCPA", .type = .duration },
+        },
+        .at = .{ .lat = "lat", .lon = "lon" },
+    });
+
+    fn id(buf: []u8, i: usize, part: []const u8) []const u8 {
+        return std.fmt.bufPrint(buf, "t{d}{s}", .{ 899_100_000 + first + i, part }) catch unreachable;
+    }
+
+    pub fn onUpdate() void {
+        var buf: [24]u8 = undefined;
+        for (0..vessels) |i| Rows.upsert(.{
+            .id = id(&buf, i, ""),
+            .band = @as(i32, 1),
+            .name = "TWENTY BYTES OF NAME",
+            .sog = 5.144444444444444,
+            .cpa = 1234.5678901234567,
+            .tcpa = 591.1234567890123,
+            .lat = 38.976333333333336,
+            .lon = -76.47670000000001,
+        });
+    }
+
+    pub fn draw(c: *Chart) void {
+        var buf: [24]u8 = undefined;
+        for (0..vessels) |i| {
+            const at: Point = .{ .lat = north, .lon = -76.47670000000001 };
+            c.symbol(id(&buf, i, ""), .target, at, .{ .color = .target, .rot_deg = 123.4, .pick = .{
+                .title = "TWENTY BYTES OF NAME",
+                .rows = &.{
+                    .{ "MMSI", "899000404" }, .{ "SOG", "9.9 kn" },
+                    .{ "COG", "123° T" },
+                    .{ "CPA", "149 m" },      .{ "TCPA", "591 s" },
+                    .{ "Heading", "124° T" },
+                    .{ "Age", "12 s" },       .{ "Note", pad },
+                },
+            } });
+            c.line(id(&buf, i, "/hdg"), &.{ at, at }, .{ .color = .target });
+            c.line(id(&buf, i, "/vec"), &.{ at, at }, .{ .color = .target, .dash = true });
+        }
+        c.status("{d} targets", .{vessels});
+    }
+};
+
+fn harborFrame() void {
+    var c = Chart{};
+    scene.begin();
+    Harbor.draw(&c);
+    scene.commit();
+}
+
+test "each of 256 vessels is on the chart and in the dialog" {
+    raw_lk.test_hooks.reset();
+    defer raw_lk.test_hooks.reset();
+    raw_lk.test_hooks.setClocks(1_000, 1_000);
+    scene.forget();
+    Harbor.vessels = 256;
+    Harbor.pad = "";
+    harborFrame();
+    try expect.expectEqual(0, scene.left);
+    try expect.expectEqual(3 * 256, scene.sets);
+    try expect.expectEqual(3 * 256, scene.n);
+    // The next frame finds all of them, and has nothing to say.
+    harborFrame();
+    try expect.expectEqual(0, scene.sets);
+
+    const W = Wiring(Harbor);
+    try W.onEvent(.{ .table_open = "harbor" });
+    defer _ = Harbor.Rows.lkOpen("harbor", false);
+    try expect.expectEqual(1, raw_lk.test_hooks.count(.table_update));
+    try expect.expectEqual(256, std.mem.count(u8, Harbor.Rows.lkBatch(), "\"cpa\":"));
+
+    // Thirty others take the place of the first thirty in the same update.
+    Harbor.first = 30;
+    defer Harbor.first = 0;
+    raw_lk.test_hooks.advance(1_000);
+    try W.onEvent(.{ .table_open = "harbor" });
+    const batch = Harbor.Rows.lkBatch();
+    try expect.expectEqual(30, std.mem.count(u8, batch, "\"cpa\":"));
+    const gone = batch[std.mem.lastIndexOf(u8, batch, "\"remove\":[").?..];
+    try expect.expectEqual(30, std.mem.count(u8, gone, "\"t"));
+}
+
+test "a refused batch comes again, and what is gone leaves the chart and the dialog" {
+    raw_lk.test_hooks.reset();
+    defer raw_lk.test_hooks.reset();
+    raw_lk.test_hooks.setClocks(1_000, 1_000);
+    scene.forget();
+    Harbor.pad = "";
+    Harbor.vessels = 3;
+    harborFrame();
+    const W = Wiring(Harbor);
+    try W.onEvent(.{ .table_open = "harbor" });
+    defer _ = Harbor.Rows.lkOpen("harbor", false);
+
+    // The third vessel leaves, and the host refuses both batches that say so.
+    Harbor.vessels = 2;
+    raw_lk.test_hooks.refuseBatches(2);
+    harborFrame();
+    raw_lk.test_hooks.advance(1_000);
+    try W.onEvent(.{ .table_open = "harbor" });
+    try expect.expectEqual(2, raw_lk.test_hooks.count(.table_update));
+
+    const chart = "\"del\":[\"t899100002\",\"t899100002/hdg\",\"t899100002/vec\"]}";
+    harborFrame();
+    try expect.expect(std.mem.endsWith(u8, scene.buf[0..scene.len], chart));
+    try expect.expectEqual(6, scene.sets);
+    raw_lk.test_hooks.advance(1_000);
+    try W.onEvent(.{ .table_open = "harbor" });
+    try expect.expect(std.mem.endsWith(u8, Harbor.Rows.lkBatch(), "\"remove\":[\"t899100002\"]}"));
+
+    // The host took them, so there is nothing more to say.
+    harborFrame();
+    try expect.expectEqual(0, scene.sets);
+    try expect.expectEqual(6, scene.n);
+}
+
+test "one object that fits in no batch holds back no other one" {
+    raw_lk.test_hooks.reset();
+    defer raw_lk.test_hooks.reset();
+    scene.forget();
+    defer scene.forget();
+    const huge = &@as([scene_bytes]u8, @splat('x'));
+    var sent: [2]usize = @splat(0);
+    for (0..10) |i| {
+        const at: Point = .{ .lat = 38.0 + @as(f64, @floatFromInt(i)) / 100, .lon = -76.4 };
+        var c = Chart{};
+        scene.begin();
+        c.symbol("before", .target, at, .{ .color = .target });
+        c.symbol("huge", .target, at, .{ .color = .target, .pick = .{ .title = huge } });
+        c.symbol("after", .target, at, .{ .color = .target });
+        scene.commit();
+        const batch = scene.buf[0..scene.len];
+        sent[0] += std.mem.count(u8, batch, "\"before\"");
+        sent[1] += std.mem.count(u8, batch, "\"after\"");
+    }
+    try expect.expect(sent[0] >= 5 and sent[1] >= 5);
+}
+
+test "a scene that is too large leaves out what does not fit, and says so" {
+    raw_lk.test_hooks.reset();
+    defer raw_lk.test_hooks.reset();
+    scene.forget();
+    const W = Wiring(Harbor);
+    Harbor.vessels = 200;
+    Harbor.pad = "";
+    Harbor.north = 38.9;
+    harborFrame();
+    try expect.expectEqual(600, scene.n);
+
+    // Every vessel changes at one time, with more to say than there is room for.
+    Harbor.pad = &@as([4000]u8, @splat('x'));
+    Harbor.north = 39.0;
+    harborFrame();
+    const left = scene.left;
+    try expect.expect(left > 0 and left < 600);
+    // Those that did not fit are still on the chart as they were.
+    try expect.expectEqual(600, scene.n);
+    try expect.expect(try std.json.validate(std.testing.allocator, scene.buf[0..scene.len]));
+    try expect.expect(std.mem.endsWith(u8, scene.buf[0..scene.len], "\"del\":[]}"));
+    // All of them change with each frame, and each one gets its turn.
+    var seen: [200]bool = @splat(false);
+    for (0..12) |f| {
+        Harbor.north = 39.0 + @as(f64, @floatFromInt(f + 1)) / 1000;
+        harborFrame();
+        var buf: [24]u8 = undefined;
+        for (&seen, 0..) |*v, i| {
+            const quoted = std.fmt.bufPrint(&buf, "\"t{d}\"", .{899_100_000 + i}) catch unreachable;
+            if (std.mem.indexOf(u8, scene.buf[0..scene.len], quoted) != null) v.* = true;
+        }
+    }
+    for (seen) |v| try expect.expect(v);
+    // And when they stop, the chart has all of them soon.
+    for (0..6) |_| harborFrame();
+    try expect.expectEqual(0, scene.left);
+
+    // What is gone leaves the chart, also when the rest does not fit.
+    Harbor.vessels = 150;
+    Harbor.north = 39.1;
+    harborFrame();
+    try expect.expect(scene.left > 0);
+    try expect.expectEqual(450, scene.n);
+    const batch = scene.buf[0..scene.len];
+    const deletes = batch[std.mem.lastIndexOf(u8, batch, "\"del\":[").?..];
+    try expect.expectEqual(50, std.mem.count(u8, deletes, "/vec\""));
+
+    // The status line says it.
+    Harbor.north = 39.2;
+    try W.start(.{ .api = raw_lk.api_version, .config = .null });
+    const timer = raw_lk.test_hooks.last(.timer_set).?.id;
+    try W.onEvent(.{ .timer = timer });
+    try expect.expect(std.mem.indexOf(u8, raw_lk.test_hooks.last(.chrome_status).?.payload(), "not up to date") != null);
+    Harbor.vessels = 0;
+}
+
 test "opening a dialog fills it without drawing, and a frame leaves it alone" {
     raw_lk.test_hooks.reset();
     defer raw_lk.test_hooks.reset();
@@ -3347,6 +3931,36 @@ test "a plugin with no declared input holds no appointment" {
     try expect.expectEqual(@as(usize, 1), raw_lk.test_hooks.count(.timer_set));
 }
 
+/// A plugin whose limits depend on the speed of the ship.
+const WatchTurns = struct {
+    pub const inputs = struct {
+        pub const traffic = subscribeAis(.{ .max = 2, .turns = turns });
+    };
+    fn turns(t: *const Target) [2]i64 {
+        return if ((t.sog_mps orelse 0) > 1) .{ 60_000, 180_000 } else .{ 360_000, 600_000 };
+    }
+    pub fn onUpdate() void {}
+};
+
+test "a plugin with limits of its own wakes at each one" {
+    raw_lk.test_hooks.reset();
+    defer raw_lk.test_hooks.reset();
+    const W = Wiring(WatchTurns);
+    raw_lk.test_hooks.advance(1);
+    try W.start(.{ .api = raw_lk.api_version, .config = .null });
+    try W.onEvent(.{ .ais_changed = "{\"targets\":[" ++
+        "{\"mmsi\":899000101,\"lat\":38.97,\"lon\":-76.46,\"sog\":5,\"age_ms\":0}," ++
+        "{\"mmsi\":899000102,\"lat\":38.98,\"lon\":-76.47,\"sog\":0,\"age_ms\":0}]}" });
+    var at: i64 = 0;
+    for ([_]i64{ 60_000, 180_000, 360_000, 600_000 }) |limit| {
+        const wake = raw_lk.test_hooks.last(.timer_set).?;
+        at += wake.num;
+        try expect.expectEqual(limit + 1, at);
+        raw_lk.test_hooks.advance(wake.num);
+        try W.onEvent(.{ .timer = wake.id });
+    }
+}
+
 /// A plugin watching the traffic and nothing else.
 const WatchTraffic = struct {
     pub const vessel_ms: i64 = 180_000;
@@ -3542,7 +4156,7 @@ test "a rebuild that will not fit passes the whole batch through" {
     // The fallback, which is what keeps the buffer a working set rather than a
     // correctness bound: the plugin sees everything, including values it
     // already has, rather than nothing.
-    const long = "x" ** (store_spill_bytes / 8);
+    const long = &@as([store_spill_bytes / 8]u8, @splat('x'));
     var many: [16]raw_lk.PathValue = @splat(pathValue(raw_path, .{ .string = long }, 6, 0));
     const src = "{\"values\":[]}";
     const routed = routeValues(&.{MixedSpeed}, &many, src, 400_000);

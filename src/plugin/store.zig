@@ -476,7 +476,8 @@ pub const Store = struct {
                 if (s.source == sid) break s;
             } else continue;
             const age = now_ms - slot.ts_ms;
-            if (age <= e.staleness_ms) {
+            // A value from the future is from before the clock was set back.
+            if (@abs(age) <= e.staleness_ms) {
                 return .{
                     .value = slot.value,
                     .ts_ms = slot.ts_ms,
@@ -577,7 +578,7 @@ test "a value parses as number, position or null" {
     try t.expectError(error.UnsupportedValue, parseValue(a, "\"TANGERINE OTTER\""));
     try t.expectError(error.UnsupportedValue, parseValue(a, "{\"lat\":1}"));
     try t.expectError(error.InvalidValueJson, parseValue(a, "{lat:1}"));
-    try t.expectError(error.ValueTooLarge, parseValue(a, "0" ** (max_value_json + 1)));
+    try t.expectError(error.ValueTooLarge, parseValue(a, &@as([max_value_json + 1]u8, @splat('0'))));
 }
 
 test "a value writes back the JSON the payload carries" {
@@ -830,9 +831,26 @@ test "unsubscribing stops the changes" {
 test "a path past the caps is refused; known paths keep working" {
     var s = try Store.init(t.allocator);
     defer s.deinit();
-    const long = "x" ** (max_path + 1);
+    const long = &@as([max_path + 1]u8, @splat('x'));
     try t.expectError(error.PathTooLong, s.set(long, "1", 0, 1));
     try t.expectError(error.PathTooLong, s.set("", "1", 0, 1));
     try s.set("navigation.position", pos_a, 0, 1);
     try s.set("navigation.position", pos_b, 1, 1); // an existing path is never refused
+}
+
+test "a clock that is set back does not make an old position fresh" {
+    var s = try Store.init(t.allocator);
+    defer s.deinit();
+    const h: i64 = 3_600_000;
+    // The first receiver died at 10:00, and the second one gives the position.
+    try s.set("navigation.position", "{\"lat\":1,\"lon\":1}", 10 * h, 1);
+    try s.set("navigation.position", "{\"lat\":2,\"lon\":2}", 12 * h, 2);
+    try t.expectEqual(@as(SourceId, 2), s.readElected("navigation.position", 12 * h).?.source);
+    // At 12:00 the clock goes back to 9:30. The second one goes on.
+    try s.set("navigation.position", "{\"lat\":2,\"lon\":2}", 9 * h + h / 2, 2);
+    const r = s.readElected("navigation.position", 9 * h + h / 2).?;
+    try t.expectEqual(@as(SourceId, 2), r.source);
+    try t.expect(!r.stale);
+    // It dies too. After a minute no position is fresh.
+    try t.expect(s.readElected("navigation.position", 9 * h + h / 2 + 60_000).?.stale);
 }

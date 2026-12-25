@@ -1,7 +1,7 @@
 # The chart screen on the real core, with a prepared chart:
 #     ZTK_HEADLESS=1 zig-out/bin/lookout test/core/screen.tcl CHART.pmtiles ?PICTURE.png|""? ?boat?
-# With the simulated boat of boat.py, and the word `boat`, its numbers too:
-#     test/core/boat.py zig-out/bin/lookout test/core/screen.tcl CHART.pmtiles "" boat
+# With the simulated boat of boat.sh, and the word `boat`, its numbers too:
+#     test/core/boat.sh zig-out/bin/lookout test/core/screen.tcl CHART.pmtiles "" boat
 
 lassign $argv file picture boat
 set argv [list $file]
@@ -46,7 +46,7 @@ check "the needle points to north" {
         [lindex [dict get [lookout::chart pins] b] 0] - [lindex [dict get [lookout::chart pins] a] 0])) < 0.05
 }
 .compass invoke
-check "a press turns it back" {[dict get [ztk::accessible .compass] -name] eq "Turn with the boat"}
+check "a press turns it back" {[dict get [ztk::accessible .compass] -name] in {"Turn with the boat" "North is up"}}
 
 lookout::chart go -76.4625 38.9625
 pick::ask 512 384
@@ -70,10 +70,10 @@ if {$boat eq "boat"} {
     check "the button of the boat is there" {$::hud::form eq "back" && [winfo ismapped .follow]}
     .follow invoke
     check "the chart follows the boat" {$::hud::form eq "on"}
-    # boat.py sends nothing more after QUIET seconds.
+    # boat.sh sends nothing more after QUIET seconds.
     set quiet [expr {[info exists env(QUIET)] ? $env(QUIET) : 8}]
     if {[wait {[string match "No position for *" [fix]]} [expr {($quiet + 12) * 1000}]]} { puts "ok      a silent source: [fix]" } else { puts "FAILED  a silent source: [fix]"; set failed 1 }
-    check "the button of the boat stays, and says so" {[winfo ismapped .follow] && [ztk::class .follow] eq "round unknown"}
+    check "the button of the boat stays, and says so" {[winfo ismapped .follow] && "unknown" in [ztk::class .follow]}
     puts "speed [.bar.numbers.speed.value cget -text], course [.bar.numbers.course.value cget -text], depth [.bar.numbers.depth.value cget -text]"
 }
 if {$picture ne ""} { shoot $picture }

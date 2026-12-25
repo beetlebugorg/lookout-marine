@@ -4,13 +4,15 @@
 #   chart::choose            asks for files, and adds them to the list
 #   chart::folder            the same for a folder
 #   chart::Dropped PATHS     the same for what a person drops on the window
-#   chart::Given PATHS       charts and plugins of a start of the app
+#   chart::Given PATHS       the files of a start of the app
 #   chart::open PATHS        opens them and shows all of the chart
 
 namespace eval chart {
     variable fitting 0
     # The prepared charts that a person opened as files
     variable loose {}
+    # Those of them that open just now, for the words when they do not
+    variable tried {}
     # All charts, the view before the new ones came into view, the view of
     # them, and the end of the wait for it
     variable all {}
@@ -21,13 +23,15 @@ namespace eval chart {
     variable closer 0
     # The number of the last fit
     variable fits 0
+    # Those of them that an older Lookout made. They can miss a danger.
+    variable old {}
     # 1 after the first chart opened
     variable seen 0
 }
 
 proc chart::choose {} {
     set files [tk_getOpenFile -title "Open a chart" -multiple 1 -filetypes {{"Charts" {.000 .zip .pmtiles .kap .mbtiles}} {"All files" *}}]
-    Add $files
+    if {$files ne ""} { Dropped $files }
 }
 
 proc chart::folder {} { Add [list [tk_chooseDirectory -title "Add a folder with charts" -mustexist 1]] }
@@ -44,19 +48,42 @@ proc chart::Dropped {files} {
     if {[winfo exists .start]} { start::close }
     foreach f $files { if {[plugin::Is $f]} { plugin::Offer $f } }
     set files [lmap f $files { if {[plugin::Is $f]} continue; set f }]
-    if {$files eq ""} return
+    foreach f $files {
+        if {[IsChart $f]} continue
+        set files [lmap g $files { if {$g eq $f} continue; set g }]
+        ::lookout::plugin open $f -command [list chart::Offered $f]
+    }
+    if {$files ne ""} { List $files }
+}
+
+proc chart::List {files} {
     if {[page::at] ne "Charts"} { page::open Charts }
     Add $files
 }
 
+# 1 for a folder and for a kind of file that is a chart for sure. Each other file
+# can be one that a plugin reads, for example a forecast.
+proc chart::IsChart {path} {
+    if {[string tolower [file extension $path]] in {"" .000 .zip .pmtiles .kap .mbtiles}} { return 1 }
+    # A disk that says no is no folder.
+    try { file isdirectory $path } on error {} { return 0 }
+}
+
+# A plugin took the file, or no plugin reads this kind, and then it can only be a
+# chart.
+proc chart::Offered {path how what} {
+    if {$how ne "ok"} { screen::note "[file tail $path] did not open: $what." 1; return }
+    if {$what} { screen::note "[file tail $path] is open." } else { List [list $path] }
+}
+
 proc chart::Given {files} {
-    set plugins [lmap f $files { if {![plugin::Is $f]} continue; set f }]
-    set charts [lmap f $files { if {[plugin::Is $f]} continue; set f }]
+    set others [lmap f $files { if {[IsChart $f]} continue; set f }]
+    set charts [lmap f $files { if {![IsChart $f]} continue; set f }]
     if {$charts ne ""} {
         if {[winfo exists .start]} { start::close }
         open $charts
     }
-    if {$plugins ne ""} { Dropped $plugins }
+    if {$others ne ""} { Dropped $others }
 }
 
 proc chart::open {files} {
@@ -73,12 +100,13 @@ proc chart::open {files} {
     Show [list {*}$loose {*}[::lookout::library charts]] $new
 }
 
-# The list of the charts changed, and the place stays.
-proc chart::Reload {} {
+# The list of the charts changed. The place stays, or it is {LON LAT ZOOM ROTATION}.
+proc chart::Reload {{at ""}} {
     variable loose
     variable fitting 0
+    variable tried {}
     variable all ""
-    variable place [::lookout::chart view]
+    variable place [expr {$at eq "" ? [::lookout::chart view] : $at}]
     ::lookout::chart open [list {*}$loose {*}[::lookout::library charts]]
 }
 
@@ -94,6 +122,9 @@ proc chart::Show {paths {new {}}} {
     variable fits
     incr fits
     variable fitting 1
+    # A chart from the list is no file of the person.
+    variable loose
+    variable tried [lmap f $new { if {$f ni $loose} continue; set f }]
     variable all [expr {$new ne "" && [llength $new] < [llength $paths] ? $paths : ""}]
     variable place ""
     ::lookout::chart open [expr {$all ne "" ? $new : $paths}]
@@ -140,10 +171,14 @@ proc chart::State {} {
         failed {
             set fitting 0
             hud::status chart ""
-            screen::note "This chart did not open. $reason" 1
+            screen::note [Unopened $reason] 1
+            page::refresh Charts
         }
         open {
+            variable tried {}
             Tell
+            variable loose
+            if {$loose ne ""} { ::lookout::chart outdated -command chart::Outdated }
             # An open chart starts as an overview of the world.
             if {$fitting} {
                 set fitting 0
@@ -165,6 +200,39 @@ proc chart::State {} {
         }
         default Tell
     }
+}
+
+# The open charts that an older Lookout made. The list of the library says it of
+# its own, so only the loose files count here.
+proc chart::Outdated {state paths} {
+    variable loose
+    variable old [expr {$state eq "ok" ? [lmap f $loose { if {$f ni $paths} continue; set f }] : ""}]
+    ready::Old
+    page::refresh Charts
+}
+
+# 1 when there is a chart. After an open that failed, the one of before stays.
+proc chart::There {} {
+    set state [lindex [::lookout::chart state] 0]
+    expr {$state eq "open" || $state eq "failed" && [::lookout::chart scale] > 0}
+}
+
+# Why the chart did not open, in words. A file that a person opened is not on the
+# chart then, and the chart of before stays.
+proc chart::Unopened {reason} {
+    variable tried
+    variable loose
+    variable all ""
+    set names [join [lmap f $tried { charts::Fit [file tail $f] }] " and "]
+    set many [expr {[llength $tried] > 1}]
+    set loose [lmap f $loose { if {$f in $tried} continue; set f }]
+    # The core has no reason for a file that it cannot read.
+    set none [expr {$reason in {"the chart did not open" "the charts did not open"}}]
+    if {$names eq ""} { return "This chart did not open.[expr {$none ? "" : " [string trimright [string toupper $reason 0 0] .]."}]" }
+    if {$none} {
+        return "$names did not open. [expr {$many ? "They are no charts, or a part of them is missing." : "It is no chart, or a part of it is missing."}]"
+    }
+    return "$names did not open: [string trimright $reason .]."
 }
 
 # The fit is done. The view can be the right one already, and then no event

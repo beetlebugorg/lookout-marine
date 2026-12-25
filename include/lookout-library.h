@@ -39,6 +39,11 @@ int lookout_charts_add(lookout *h, const char *const *paths, size_t n);
 /* How many charts the library holds. */
 uint32_t lookout_charts_count(lookout *h);
 
+/* The path of chart `i`, below lookout_charts_count, when an older engine made
+ * it and it can miss a danger. NULL for each other chart. It still draws, so the
+ * app must say it. The text is valid until the charts change. */
+const char *lookout_chart_outdated(lookout *h, uint32_t i);
+
 /* ---- the bake --------------------------------------------------------------
  *
  * A cell as a hydrographic office publishes it is an S-57 dataset: the survey,
@@ -226,7 +231,8 @@ typedef struct {
     /* 1 when this source cell was written after the chart prepared from it.
      * The prepared chart still draws, one edition behind, until the shell
      * prepares the cell again. A NOAA update writes such a cell beside every
-     * chart it refreshes. 0 for every other file. */
+     * chart it refreshes. Also 1 when an older engine made that chart. 0 for
+     * every other file. */
     int stale;
 } lookout_chart_file;
 
@@ -336,6 +342,10 @@ typedef struct {
      * band 1. `charts` and the vector files in `unprepared`, less any cell
      * with no band. Pictures are in no entry. */
     size_t band_count[6];
+    /* Of `charts`, those that can miss a danger: an older engine made them, or
+     * a new edition or an update came since. They draw. With its source here, a
+     * chart is in `to_prepare` too. */
+    size_t outdated;
 } lookout_chart_set;
 
 /* Load the saved list off `store` and start the background scans.
@@ -1161,13 +1171,19 @@ size_t lookout_noaa_gives_back(lookout_noaa *n, const char *picked_ids,
 
 /* How many of the managed sets' cells NOAA has reissued: the catalog lists a
  * higher edition, or the same edition with a higher update number. A cell the
- * catalog no longer lists does not count, because NOAA withdraws cells and
- * the one on the device is the last good edition of it.
+ * catalog no longer lists does not count here. See lookout_noaa_withdrawn.
  *
- * Returns 0 until a catalog has been read from the network since the handle
- * opened. The cached catalog can predate a reissue. The count follows the
- * sets, so a shell reads it again when lookout_chart_sets_changed returns 1. */
+ * Until a catalog has been read from the network since the handle opened, the
+ * count is that of the cached catalog when the last check found some, and else
+ * 0. The count follows the sets, so a shell reads it again when
+ * lookout_chart_sets_changed returns 1. */
 uint32_t lookout_noaa_outdated(lookout_noaa *n);
+
+/* How many of the managed sets' cells NOAA has withdrawn: the catalog no longer
+ * lists them, so they get no new edition and no update. On the terms of
+ * lookout_noaa_outdated. A catalog that is cut off, or that lists far fewer
+ * cells than NOAA has, withdraws none. */
+uint32_t lookout_noaa_withdrawn(lookout_noaa *n);
 
 /* Download the reissued editions of the managed sets' cells into `dest_dir`,
  * on the terms of lookout_noaa_download. Cells that are current are

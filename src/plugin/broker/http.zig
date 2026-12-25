@@ -145,15 +145,24 @@ fn deliverFetchError(f: *Fetch, reason: []const u8) void {
     f.br.say(level_warn, f.br.idOf(f.plugin), "http_fetch {s}: {s}", .{ f.req.url, reason });
     if (fetchCancelled(f)) return;
     var buf: [768]u8 = undefined;
-    var w = std.Io.Writer.fixed(buf[4..]);
-    w.writeAll("{\"status\":0,\"url\":") catch return;
-    writeJsonStringTo(&w, f.req.url);
-    w.writeAll(",\"headers\":{},\"error\":") catch return;
-    writeJsonStringTo(&w, reason);
-    w.writeAll("}") catch return;
-    const json_len = w.buffered().len;
-    std.mem.writeInt(u32, buf[0..4], @intCast(json_len), .little);
-    f.br.push(f.plugin, Kind.http_response, @bitCast(f.id), buf[0 .. 4 + json_len]);
+    f.br.push(f.plugin, Kind.http_response, @bitCast(f.id), errorPayload(&buf, f.req.url, reason));
+}
+
+/// The payload of an HTTP_RESPONSE with status 0. An address too long for the
+/// buffer is left out, so the plugin always gets its answer.
+pub fn errorPayload(buf: *[768]u8, url: []const u8, reason: []const u8) []const u8 {
+    for ([_][]const u8{ url, "" }) |shown| {
+        var w = std.Io.Writer.fixed(buf[4..]);
+        w.writeAll("{\"status\":0,\"url\":") catch continue;
+        writeJsonStringTo(&w, shown);
+        w.writeAll(",\"headers\":{},\"error\":") catch continue;
+        writeJsonStringTo(&w, reason);
+        w.writeAll("}") catch continue;
+        const json_len = w.buffered().len;
+        std.mem.writeInt(u32, buf[0..4], @intCast(json_len), .little);
+        return buf[0 .. 4 + json_len];
+    }
+    return "";
 }
 
 const t = std.testing;
@@ -254,7 +263,7 @@ const TestHttp = struct {
 
     /// `bytes=a-b` out of a request head, or null.
     fn rangeOf(text: []const u8) ?[2]usize {
-        const at = std.ascii.indexOfIgnoreCase(text, "range: bytes=") orelse return null;
+        const at = std.ascii.findIgnoreCase(text, "range: bytes=") orelse return null;
         const rest = text[at + "range: bytes=".len ..];
         const end = std.mem.indexOf(u8, rest, "\r\n") orelse return null;
         const dash = std.mem.indexOfScalar(u8, rest[0..end], '-') orelse return null;

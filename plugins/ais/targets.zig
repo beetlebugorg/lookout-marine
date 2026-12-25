@@ -20,6 +20,7 @@ const std = @import("std");
 const lk = @import("lk2");
 const cpa = @import("cpa.zig");
 const aton = @import("aton.zig");
+const distress = @import("distress.zig");
 
 /// The MMSI, as text: it is an identifier, not a quantity, and nobody wants it
 /// with a thousands separator or sorted as a number. A row has the id of the
@@ -32,7 +33,7 @@ pub const Targets = lk.table(.{
     .title = "AIS Targets",
     .menu = "Vessels",
     .columns = &.{
-        .{ .key = "name", .label = "Vessel", .type = .text },
+        .{ .key = "name", .label = "Ship", .type = .text },
         .{ .key = "mmsi", .label = "MMSI", .type = .text },
         .{ .key = "range", .label = "Range", .type = .distance },
         .{ .key = "brg", .label = "Bearing", .type = .bearing },
@@ -52,9 +53,10 @@ pub const Targets = lk.table(.{
 pub fn vessel(
     t: *const lk.Target,
     at: lk.Point,
-    own: ?cpa.State,
+    own: ?lk.Point,
     sol: ?cpa.Solution,
     in_gate: bool,
+    old: bool,
 ) void {
     var id_buf: [max_mmsi_text]u8 = undefined;
     const id = std.fmt.bufPrint(&id_buf, "t{d}", .{t.mmsi}) catch return;
@@ -76,15 +78,16 @@ pub fn vessel(
         .id = id,
         // The one ruling the shell may not overturn: an alarmed target holds
         // the top of the table whatever column the mariner sorted by.
-        .band = @as(i32, if (in_gate) 0 else 1),
-        .name = if (t.name().len > 0) t.name() else null,
+        // So does somebody in need.
+        .band = @as(i32, if (in_gate or distress.kind(t.mmsi) != null) 0 else 1),
+        .name = if (distress.kind(t.mmsi)) |what| what else if (t.name().len > 0) t.name() else null,
         .mmsi = id[1..],
         .range = rangeTo(own, at),
         .brg = bearingTo(own, at),
         .sog = t.sog_mps,
         .cpa = cpa_m,
         .tcpa = tcpa_s,
-        .state = @as(?[]const u8, if (in_gate) "alarm" else null),
+        .state = @as(?[]const u8, if (in_gate or distress.kind(t.mmsi) != null) "alarm" else if (old) "old" else null),
         .lat = at.lat,
         .lon = at.lon,
     });
@@ -92,7 +95,7 @@ pub fn vessel(
 
 /// One aid to navigation. It is in the set the chart draws, so it is in the
 /// table; it is not going anywhere, so its speed and its approach are dashes.
-pub fn aid(t: *const lk.Target, at: lk.Point, own: ?cpa.State) void {
+pub fn aid(t: *const lk.Target, at: lk.Point, own: ?lk.Point, old: bool) void {
     var id_buf: [max_mmsi_text]u8 = undefined;
     const id = std.fmt.bufPrint(&id_buf, "t{d}", .{t.mmsi}) catch return;
 
@@ -105,18 +108,16 @@ pub fn aid(t: *const lk.Target, at: lk.Point, own: ?cpa.State) void {
         .brg = bearingTo(own, at),
         // An aid that says it has drifted is worth a coloured row: it is in
         // the wrong place, and the mariner is steering by it.
-        .state = @as(?[]const u8, if (t.off_position orelse false) "warning" else null),
+        .state = @as(?[]const u8, if (t.off_position orelse false) "warning" else if (old) "old" else null),
         .lat = at.lat,
         .lon = at.lon,
     });
 }
 
-fn rangeTo(own: ?cpa.State, at: lk.Point) ?f64 {
-    const o = own orelse return null;
-    return (lk.Point{ .lat = o.lat, .lon = o.lon }).distanceTo(at);
+fn rangeTo(own: ?lk.Point, at: lk.Point) ?f64 {
+    return (own orelse return null).distanceTo(at);
 }
 
-fn bearingTo(own: ?cpa.State, at: lk.Point) ?f64 {
-    const o = own orelse return null;
-    return (lk.Point{ .lat = o.lat, .lon = o.lon }).bearingTo(at);
+fn bearingTo(own: ?lk.Point, at: lk.Point) ?f64 {
+    return (own orelse return null).bearingTo(at);
 }

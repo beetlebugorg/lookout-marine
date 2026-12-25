@@ -10,7 +10,7 @@ proc waters {device args} {
     drive::click Charts
     drive::click [expr {$::core::here eq "" ? "Charts from NOAA" : "NOAA ENC: more"}] -role button
 }
-set ::set_of_noaa {{path /n name "NOAA ENC" on 1 read 1 charts 118 pictures 0 unprepared 0 refused 0 noaa 1 size 96000000 bands {Overview 0 Harbor 118}}}
+set ::set_of_noaa {{path /n name "NOAA ENC" on 1 read 1 charts 118 pictures 0 unprepared 0 refused 0 outdated 0 noaa 1 size 96000000 bands {Overview 0 Harbor 118}}}
 proc answer_with {word} { proc tk_messageBox {args} "lappend ::asked \[dict get \$args -message\]; return $word"; set ::asked {} }
 proc on {id} { expr {$id in $::noaa::picked} }
 
@@ -114,7 +114,7 @@ test noaa.download-7 {after a restart the charts that are ready open at once, an
         screen_on phone remembered 1 noaa {work running loading 1}
         set ::ready::ordered $pressed
         ready::open
-        set ::core::sets {{path /n name NOAA on 1 read 1 noaa 1 pictures 0 charts 1}}
+        set ::core::sets {{path /n name NOAA on 1 read 1 outdated 0 noaa 1 pictures 0 charts 1}}
         set ::core::charts /n/a.pmtiles
         core::tell Library
         lappend out [core::calls {chart open *}]
@@ -141,6 +141,24 @@ test noaa.download-8 {an order that brought no new chart does not move the map a
     }
     lappend out [lindex [core::calls {chart open *}] end] $::chart::fitting
 } -result {1 1 0 {chart open {/n/a.pmtiles /n/b.pmtiles}} 0}
+
+test noaa.download-9 {the wide charts open before the harbors, in a view of the water, and the place stays from then on} -body {
+    screen_on phone noaa {work none waters {}}
+    set ::noaa::picked d5
+    noaa::Apply
+    set work {work running preparing 1 toprepare 400}
+    set out {}
+    foreach {done charts building} {3 {} 0 20 /n/a.pmtiles 0 60 {/n/a.pmtiles /n/b.pmtiles} 1 70 {/n/a.pmtiles /n/b.pmtiles} 0 390 {/n/a.pmtiles /n/b.pmtiles /n/c.pmtiles} 0} {
+        set ::core::charts $charts
+        set ::core::building $building
+        set ::core::noaa [list {*}$work prepared $done]
+        core::tell Noaa
+        lappend out [llength [lindex [core::calls {chart open *}] end 2]] [expr {$::chart::place eq [::lookout::chart view] ? "stays" : $::chart::place eq "" ? "-" : "moves"}]
+    }
+    set ::core::noaa {work done}
+    core::tell Noaa
+    lappend out [llength [lindex [core::calls {chart open *}] end 2]] $::chart::fitting
+} -result {0 - 1 moves 1 moves 2 stays 2 stays 3 0}
 
 test noaa.updates-2 {a new edition has the name of the old chart, so the chart opens again} -body {
     screen_on phone charts /n/a.pmtiles noaa {work running}
@@ -224,6 +242,52 @@ test noaa.updates-1 {the app says when it looked, and gets only the new editions
     drive::click "Each day"
     lappend out [core::calls {noaa check *}]
 } -result {1 {The app looked on 2026-03-02 at 09:41.} {{noaa update}} {} {{noaa check daily}}}
+
+test noaa.updates-3 {the line at the top and the list say that NOAA has new editions, until a person has seen them} -body {
+    screen_on computer sets $::set_of_noaa charts /n/a.pmtiles
+    set out {}
+    foreach {old do} {0 {} 3 {} 3 noaa::open 3 page::close 5 {}} {
+        set ::core::noaa [list work none outdated $old]
+        core::tell Noaa
+        {*}$do
+        update
+        lappend out [lindex [hud::Status] 0]
+    }
+    page::open Charts
+    lappend out [drive::sees "118 charts, 96 MB. NOAA has 5 new editions"]
+    set ::core::noaa {work running outdated 5}
+    core::tell Noaa
+    lappend out [lindex [hud::Status] 0]
+} -result {{} {NOAA has new editions} {} {} {NOAA has new editions} 1 {}}
+
+test noaa.updates-4 {a line that a person has seen does not come back when some work ends} -body {
+    screen_on computer sets $::set_of_noaa charts /n/a.pmtiles
+    set out {}
+    foreach {work old do} {none 3 noaa::open none 3 page::close running 3 {} none 3 {} none 0 {} none 2 {}} {
+        set ::core::noaa [list work $work outdated $old]
+        core::tell Noaa
+        {*}$do
+        update
+        lappend out [lindex [hud::Status] 0]
+    }
+    set out
+} -result {{} {} {} {} {} {NOAA has new editions}}
+
+test noaa.updates-5 {a chart that NOAA has withdrawn is said at the top, in the list, and on the page} -body {
+    screen_on computer sets $::set_of_noaa charts /n/a.pmtiles
+    set out {}
+    foreach {new gone do} {0 2 {} 1 2 {} 1 2 noaa::open 1 2 page::close 0 3 {}} {
+        set ::core::noaa [list outdated $new withdrawn $gone]
+        core::tell Noaa
+        {*}$do
+        update
+        lappend out [lindex [hud::Status] 0]
+    }
+    page::open Charts
+    lappend out [drive::sees "118 charts, 96 MB. NOAA has withdrawn 3 charts"]
+    noaa::open
+    lappend out [drive::sees "They get no updates any more."]
+} -result {{NOAA has withdrawn charts} {NOAA has new editions} {} {} {NOAA has withdrawn charts} 1 1}
 
 test noaa.pick-4 {the first screen leads there} -body {
     screen_on phone

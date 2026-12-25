@@ -32,7 +32,7 @@ proc charts::Page {} {
     set sets [::lookout::library list]
     online::Row
     page::head "Your charts"
-    foreach f [Loose] { page::to [Fit [file tail $f]] "Open now, and not on your list" "Add to the list" [list ready::prepare $f] 0 "" }
+    foreach f [Loose] { page::to [Fit [file tail $f]] "Open now, and not on your list[expr {$f in $::chart::old ? ". It can miss a danger" : ""}]" "Add to the list" [list ready::prepare $f] 0 "" }
     if {$sets eq "" && $failed eq "" && [Loose] eq ""} { page::say "There is no chart on this device yet. Add a file or a folder from a chart office, or a chart that is ready (.pmtiles)." }
     foreach s $sets {
         set path [dict get $s path]
@@ -60,7 +60,7 @@ proc charts::Work {} {
         return
     }
     page::bar [dict get $p done] [dict get $p total] "Getting ready: [Fit [file tail [dict get $p path]]], [ready::Far $p]"
-    page::buttons {{Stop {::lookout::library stop}}}
+    page::buttons {{Stop ready::stop}}
 }
 
 proc charts::Find {path} {
@@ -108,7 +108,13 @@ proc charts::About {s} {
     if {$size} { lappend out [Size $size] }
     set out [join $out ", "]
     if {$unprepared} { append out ". [Count $unprepared file] not ready" }
+    if {$outdated} { append out ". [Count $outdated chart] can miss a danger" }
     if {$refused} { append out ". [Count $refused file] did not open" }
+    if {$noaa} {
+        lassign [noaa::Old] new gone
+        if {$new} { append out ". NOAA has [Count $new {new edition}]" }
+        if {$gone} { append out ". NOAA has withdrawn [Count $gone chart]" }
+    }
     return $out
 }
 proc charts::Count {n what} { expr {$n == 1 ? "1 $what" : "$n ${what}s"} }
@@ -123,7 +129,7 @@ proc charts::One {path} {
     set s [Find $path]
     if {$s eq ""} { page::say "This is not on the list any more."; return }
     page::on "Show on the chart" "" [dict get $s on] [list charts::Switch $path]
-    page::state "What is in it" [About $s] "" [expr {[dict get $s refused] ? "bad" : "good"}]
+    page::state "What is in it" [About $s] "" [expr {[dict get $s refused] || [dict get $s outdated] ? "bad" : "good"}]
     set scales [lmap {name n} [dict get $s bands] { if {!$n} continue; set _ "$name $n" }]
     if {$scales ne ""} {
         page::state "Made for" [join $scales ", "] "" good
@@ -132,6 +138,13 @@ proc charts::One {path} {
     page::state "Where it is" $path "" off
     if {[dict get $s unprepared] && [dict get [::lookout::library progress] state] ni {reading working}} {
         page::buttons [list [list "Get [charts::Count [dict get $s unprepared] file] ready" [list ready::prepare $path] main]]
+    }
+    if {[dict get $s outdated]} {
+        if {[dict get $s unprepared]} {
+            page::say "Newer files or a newer Lookout came after [charts::Count [dict get $s outdated] chart]. Get the files ready to see what is new."
+        } else {
+            page::say "An older Lookout made [charts::Count [dict get $s outdated] chart] of these, and it did not mark each danger. The files they came from are not here, so get these charts again."
+        }
     }
     Work
     page::buttons [list [list "Remove from the list" [list charts::Remove $path]]]
@@ -148,8 +161,28 @@ proc charts::Remove {path} {
         -message "Remove \"[Name $path]\" from the list?" -detail "The charts that the app made of it are deleted. Your own files are not."]
     if {$answer ne "ok"} return
     set ::ready::turned 1
+    ready::forget $path
     ::lookout::library remove $path
     page::back
+}
+
+# The sets with pictures and no charts
+proc charts::WithPictures {} {
+    lmap s [::lookout::library list] {
+        if {![dict get $s read] || ![dict get $s pictures] || [dict get $s charts]} continue
+        dict get $s path
+    }
+}
+
+# A set that also has charts stays, as the core removes only a whole one.
+proc charts::ForgetPictures {} {
+    set paths [WithPictures]
+    set n [tcl::mathop::+ {*}[lmap path $paths { dict get [Find $path] pictures }]]
+    set answer [tk_messageBox -type okcancel -default cancel -icon question -title "Forget" \
+        -message "Forget [expr {$n == 1 ? "the picture" : "all $n pictures"}]?" -detail "They leave your list of charts. Your own files stay where they are."]
+    if {$answer ne "ok"} return
+    set ::ready::turned 1
+    foreach path $paths { ready::forget $path; ::lookout::library remove $path }
 }
 
 proc charts::Again {path} { Forget $path; ready::prepare $path }

@@ -16,6 +16,7 @@
 const std = @import("std");
 const lk = @import("lk2");
 const parser = @import("parser.zig");
+const paths = @import("paths.zig");
 
 /// The port most WiFi gateways serve NMEA 0183 on.
 pub const default_port: u16 = 10110;
@@ -25,13 +26,19 @@ pub const default_port: u16 = 10110;
 pub const max_line = 128;
 
 /// What one gateway's stream needs between events: the bytes of a sentence that
-/// arrived in pieces, and the fragments of a multi-part AIS message.
+/// arrived in pieces, the fragments of a multi-part AIS message, and which
+/// talker holds each value.
 pub const Stream = struct {
     line: [max_line]u8 = undefined,
     /// Bound to `line` when the connection opens. A slice cannot point at a
     /// field of the object being initialised, so it starts empty.
     feeder: parser.Feeder = .{ .buf = &.{} },
     assembler: parser.Assembler = .{},
+    /// It outlives a reconnect, so a gateway that drops for a second does not
+    /// hand the boat to the other receiver.
+    hold: lk.Hold(paths.Path) = .{},
+    /// What a magnetic heading of this stream needs to become a true one.
+    variation: lk.Variation = .{},
 };
 
 pub const Connections = lk.connections(.{
@@ -66,6 +73,13 @@ pub const Connections = lk.connections(.{
             .label = "On",
             .desc = "Off closes the connection and stops reconnecting.",
             .default = true,
+        },
+    },
+    .Extra = struct {
+        mmsi: lk.Text = .{
+            .label = "Your MMSI",
+            .desc = "The number of your own AIS transponder, when this source hears it as a ship. A ship with this number near your boat is then not shown.",
+            .optional = true,
         },
     },
     .State = Stream,

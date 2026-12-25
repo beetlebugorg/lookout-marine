@@ -550,7 +550,7 @@ pub const Service = struct {
 
     fn issue(self: *Service, url: []const u8, kind: Kind, job: usize) u64 {
         const get = self.get orelse return 0;
-        const z = self.alloc.dupeZ(u8, url) catch return 0;
+        const z = self.alloc.dupeSentinel(u8, url, 0) catch return 0;
         defer self.alloc.free(z);
         const id = self.next_req | id_mark;
         self.next_req += 1;
@@ -647,8 +647,7 @@ pub const Service = struct {
         defer self.alloc.free(path);
 
         const io = std.Io.Threaded.global_single_threaded.io();
-        const bytes = std.Io.Dir.cwd().readFileAlloc(io, path, self.alloc,
-                                                     .limited(noaa.max_catalog_bytes)) catch return;
+        const bytes = std.Io.Dir.cwd().readFileAlloc(io, path, self.alloc, .limited(noaa.max_catalog_bytes)) catch return;
         defer self.alloc.free(bytes);
 
         var parsed = noaa.parse(self.alloc, bytes) catch return;
@@ -1528,7 +1527,7 @@ pub const Service = struct {
         const live = self.inFlight();
         const total = self.planCells();
         var s = State{
-            .phase = @intFromEnum(self.phase),
+            .phase = @backingInt(self.phase),
             .have_catalog = if (self.cat != null) 1 else 0,
             .checked_at = self.checked_at,
             .total = total,
@@ -1536,7 +1535,7 @@ pub const Service = struct {
             .failed = self.failed,
             .bytes_total = self.bytes_total,
             .bytes_done = self.bytes_done + live.bytes,
-            .outcome = @intFromEnum(self.outcome),
+            .outcome = @backingInt(self.outcome),
             .run = self.run,
             .retry = @intFromBool(self.retry),
             .preparing = @intFromBool(self.prep.preparing),
@@ -1584,7 +1583,7 @@ pub const Box = extern struct {
 
 /// The bake a prepare runs through. src/capi/noaa.zig sets src/bakejob.zig's,
 /// and the tests here set a fake. This file cannot import bakejob, which
-/// @cImports tile57, because it is a test root of its own.
+/// takes tile57.h, because it is a test root of its own.
 pub const Baker = struct {
     /// Start a bake that owns every string from here, as bakejob.Job.start
     /// does, calling `wake` as the count moves and when it ends. Null when it
@@ -1670,6 +1669,10 @@ pub const Handle = struct {
     /// The last check and the cadence, for a handle with no store.
     last_check: i64 = 0,
     cadence_mem: Cadence = .daily,
+    /// The least charts of a catalog that can say a chart is withdrawn.
+    least_listed: usize = noaa.least_listed,
+    /// The cached catalog was read for `outdated`, one time.
+    cache_read: bool = false,
 
     /// The regions the mariner asked for, a bit per entry of noaa.regions.
     /// Null before any is recorded. Read from the store on first use.
@@ -2171,13 +2174,44 @@ pub const Handle = struct {
         return moved;
     }
 
-    /// How many of the managed sets' cells the catalog has reissued. 0 until
-    /// a catalog has been read from the network: the cached one can predate a
-    /// reissue, and the cells it names may be the ones installed from it.
+    /// How many of the managed sets' cells the catalog has reissued. After a
+    /// restart it is the count of the cached catalog, when the last check found
+    /// one: that catalog can miss a newer reissue, and never names one too many.
     pub fn outdated(self: *Handle) u32 {
         self.mu.lock();
         defer self.mu.unlock();
-        if (self.svc.fresh_reads == 0) return 0;
+        return if (self.checkedCatalog()) self.reissued() else 0;
+    }
+
+    /// How many of the managed sets' cells NOAA has withdrawn, on the terms of
+    /// `outdated`.
+    pub fn withdrawn(self: *Handle) u32 {
+        self.mu.lock();
+        defer self.mu.unlock();
+        return if (self.checkedCatalog()) self.unlisted() else 0;
+    }
+
+    /// True when a check found something in the catalog that is here, now or
+    /// in the process before. Called with `mu` held.
+    fn checkedCatalog(self: *Handle) bool {
+        if (self.svc.fresh_reads != 0) return true;
+        const st = self.store orelse return false;
+        if (st.number(settings.group_chartsets, found_key, 0) == 0) return false;
+        if (!self.cache_read) self.svc.loadCachedCatalog();
+        self.cache_read = true;
+        return true;
+    }
+
+    /// `withdrawn` with `mu` held and the catalog there.
+    fn unlisted(self: *Handle) u32 {
+        const cat = &(self.svc.cat orelse return 0);
+        const held = self.managedEditions() catch return 0;
+        defer chartsets.Sets.freeHeld(self.svc.alloc, held);
+        return noaa.withdrawn(cat, held, self.least_listed);
+    }
+
+    /// `outdated` with `mu` held and the catalog there.
+    fn reissued(self: *Handle) u32 {
         const cat = &(self.svc.cat orelse return 0);
         const alloc = self.svc.alloc;
         const held = self.managedEditions() catch return 0;
@@ -2218,6 +2252,9 @@ pub const Handle = struct {
 
     pub const cadence_key = "noaa-update-check";
     pub const checked_key = "noaa-update-checked";
+    /// How many charts the last check found, new and withdrawn. The next process counts again only
+    /// when it is not 0, as the count reads the whole cached catalog.
+    pub const found_key = "noaa-update-found";
     const day_s: i64 = 24 * 60 * 60;
 
     /// How often the update check runs: the store's "noaa-update-check",
@@ -2305,7 +2342,9 @@ pub const Handle = struct {
     fn recordCheck(self: *Handle, at: i64) void {
         self.checked_run = true;
         self.last_check = at;
-        if (self.store) |st| st.setNumber(settings.group_chartsets, checked_key, @floatFromInt(at));
+        const st = self.store orelse return;
+        st.setNumber(settings.group_chartsets, checked_key, @floatFromInt(at));
+        st.setNumber(settings.group_chartsets, found_key, @floatFromInt(self.reissued() + self.unlisted()));
     }
 
     /// Stop the download and the prepare. What arrived before a stop in the
@@ -2625,16 +2664,16 @@ pub const Handle = struct {
         for (items, 0..) |it, i| {
             const out = bake.outputPath(a, out_dir, self.prep.path, it) catch break;
             if (std.fs.path.dirname(out)) |d| encunpack.makeDir(d) catch {};
-            ins[i] = alloc.dupeZ(u8, it.path) catch break;
-            outs[i] = alloc.dupeZ(u8, out) catch {
+            ins[i] = alloc.dupeSentinel(u8, it.path, 0) catch break;
+            outs[i] = alloc.dupeSentinel(u8, out, 0) catch {
                 alloc.free(ins[i]);
                 break;
             };
             made += 1;
-            counts[@intCast(@intFromEnum(it.work))] += 1;
+            counts[@intCast(@backingInt(it.work))] += 1;
             if (bands) |x| x[i] = it.band;
         }
-        const source = alloc.dupeZ(u8, self.prep.path) catch null;
+        const source = alloc.dupeSentinel(u8, self.prep.path, 0) catch null;
         if (made != items.len or source == null or bands == null) {
             for (ins[0..made], outs[0..made]) |x, y| {
                 alloc.free(x);
@@ -2684,11 +2723,17 @@ pub const Handle = struct {
         for (self.prep.bands[0..view.prepared]) |band| {
             if (band >= 1 and band <= 6) view.band_done[band - 1] += 1;
         }
+        // A scale that is whole goes onto the chart while the next one is made,
+        // so a person sees the coast long before the last harbor is ready.
+        const more = scalesDone(view) > scalesDone(self.svc.prep) and view.prepared < view.to_prepare;
         if (!std.meta.eql(view, self.svc.prep)) {
             self.svc.prep = view;
             self.svc.changed = true;
         }
-        if (st.running) return;
+        if (st.running) {
+            if (more and !self.prep.stopped) _ = sets.rescan(self.prep.path);
+            return;
+        }
 
         sets.noteBake(self.prep.path, b.ins(job), st.ok and !self.prep.stopped);
         self.prep.baked = st.baked;
@@ -2700,6 +2745,12 @@ pub const Handle = struct {
         self.prep.stage = .scan_out;
         _ = sets.rescan(self.prep.path);
         self.awaitScanOut();
+    }
+
+    fn scalesDone(view: PrepView) usize {
+        var n: usize = 0;
+        for (view.band_done, view.band_total) |done, total| n += @intFromBool(total > 0 and done == total);
+        return n;
     }
 
     fn awaitScanOut(self: *Handle) void {
@@ -2912,7 +2963,7 @@ test "a catalog the cache does not hold leaves the service idle" {
 test "the snapshot fits a long error into its buffer" {
     var s = Service.init(testing.allocator);
     defer s.deinit();
-    const long = "x" ** 400;
+    const long = &@as([400]u8, @splat('x'));
     s.setErr(long);
     const snap = s.snapshot();
     try testing.expectEqual(@as(u8, 0), snap.err[255]);
@@ -2938,7 +2989,7 @@ test "two reads of the same state match byte for byte" {
     Handle.read(&two, &b);
     try testing.expectEqualSlices(u8, std.mem.asBytes(&a), std.mem.asBytes(&b));
     // The six bytes between date and checked_at.
-    try testing.expectEqualSlices(u8, &(.{0} ** 6), std.mem.asBytes(&a)[18..24]);
+    try testing.expectEqualSlices(u8, &@as([6]u8, @splat(0)), std.mem.asBytes(&a)[18..24]);
 }
 
 test "copyZ terminates a value that fits and one that does not" {
@@ -2963,7 +3014,8 @@ fn districtXml(alloc: std.mem.Allocator, district: u8, cells: u32, edition: u32)
     errdefer xml.deinit(alloc);
     try xml.appendSlice(alloc, "<ENC_Product_Catalog><date_valid>20250903</date_valid>");
     for (0..cells) |k| {
-        const row = try std.fmt.allocPrint(alloc,
+        const row = try std.fmt.allocPrint(
+            alloc,
             "<cell><name>US5{d:0>2}{d:0>3}</name><lname>Cell</lname>" ++
                 "<cscale>20000</cscale><edtn>{d}</edtn><updn>0</updn>" ++
                 "<zipfile_location>https://charts.noaa.gov/ENCs/US5{d:0>2}{d:0>3}.zip</zipfile_location>" ++
@@ -3061,14 +3113,14 @@ test "a bundle part way down counts the charts its bytes have brought" {
 
     // Half the bytes have landed and nothing has finished.
     const id = rec.ids.items[0];
-    const half = [_]u8{0} ** 15000;
+    const half: [15000]u8 = @splat(0);
     s.respondChunk(id, &half, 200, false);
     const mid = s.snapshot();
     try testing.expectEqual(@as(u32, 15), mid.done);
     try testing.expectEqual(@as(u64, 15000), mid.bytes_done);
 
     // It never runs past the plan.
-    const rest = [_]u8{0} ** 30000;
+    const rest: [30000]u8 = @splat(0);
     s.respondChunk(id, &rest, 200, false);
     try testing.expectEqual(@as(u32, 30), s.snapshot().done);
 
@@ -3402,7 +3454,7 @@ test "each way a download ends sets its outcome and numbers the run" {
     defer rec.deinit();
     var s = Service.init(alloc);
     defer s.deinit();
-    try testing.expectEqual(@as(u8, @intFromEnum(Outcome.none)), s.snapshot().outcome);
+    try testing.expectEqual(@as(u8, @backingInt(Outcome.none)), s.snapshot().outcome);
     try testing.expectEqual(@as(u32, 0), s.snapshot().run);
 
     // Refused: no catalog.
@@ -3457,7 +3509,7 @@ test "each way a download ends sets its outcome and numbers the run" {
 
     // The snapshot has both.
     const snap = s.snapshot();
-    try testing.expectEqual(@as(u8, @intFromEnum(Outcome.empty)), snap.outcome);
+    try testing.expectEqual(@as(u8, @backingInt(Outcome.empty)), snap.outcome);
     try testing.expectEqual(@as(u32, 6), snap.run);
 }
 
@@ -3476,7 +3528,7 @@ test "a refused order and a failed transfer each set retry by cause" {
     // No catalog: a refresh can supply one.
     s.start(&.{5}, dest, false);
     var snap = s.snapshot();
-    try testing.expectEqual(@as(u8, @intFromEnum(Outcome.refused)), snap.outcome);
+    try testing.expectEqual(@as(u8, @backingInt(Outcome.refused)), snap.outcome);
     try testing.expectEqual(@as(u8, 1), snap.retry);
 
     s.cat = try oneDistrict(alloc, 5, 2);
@@ -3485,7 +3537,7 @@ test "a refused order and a failed transfer each set retry by cause" {
     // No fetcher.
     s.start(&.{5}, dest, false);
     snap = s.snapshot();
-    try testing.expectEqual(@as(u8, @intFromEnum(Outcome.refused)), snap.outcome);
+    try testing.expectEqual(@as(u8, @backingInt(Outcome.refused)), snap.outcome);
     try testing.expectEqual(@as(u8, 0), snap.retry);
 
     // No download directory: its parent is a file.
@@ -3497,7 +3549,7 @@ test "a refused order and a failed transfer each set retry by cause" {
     s.setProvider(Recorder.get, null, null, &rec);
     s.start(&.{5}, under_file, false);
     snap = s.snapshot();
-    try testing.expectEqual(@as(u8, @intFromEnum(Outcome.refused)), snap.outcome);
+    try testing.expectEqual(@as(u8, @backingInt(Outcome.refused)), snap.outcome);
     try testing.expectEqual(@as(u8, 0), snap.retry);
     try testing.expectEqual(@as(usize, 0), rec.ids.items.len);
 
@@ -3506,7 +3558,7 @@ test "a refused order and a failed transfer each set retry by cause" {
     for (rec.ids.items) |id| s.respond(id, "", 503);
     testDrain(&s);
     snap = s.snapshot();
-    try testing.expectEqual(@as(u8, @intFromEnum(Outcome.failed)), snap.outcome);
+    try testing.expectEqual(@as(u8, @backingInt(Outcome.failed)), snap.outcome);
     try testing.expectEqual(@as(u8, 1), snap.retry);
 
     // Every transfer arrives and cannot be written.
@@ -3515,7 +3567,7 @@ test "a refused order and a failed transfer each set retry by cause" {
     for (rec.ids.items[before..]) |id| s.respond(id, "not a zip", 200);
     testDrain(&s);
     snap = s.snapshot();
-    try testing.expectEqual(@as(u8, @intFromEnum(Outcome.failed)), snap.outcome);
+    try testing.expectEqual(@as(u8, @backingInt(Outcome.failed)), snap.outcome);
     try testing.expectEqual(@as(u8, 0), snap.retry);
 }
 
@@ -3561,7 +3613,7 @@ test "changed rises once for each change and stays down while idle" {
 
     h.download(&.{5}, dest, false);
     try testing.expect(h.changed());
-    try testing.expectEqual(@as(u8, @intFromEnum(Outcome.running)), h.poll().outcome);
+    try testing.expectEqual(@as(u8, @backingInt(Outcome.running)), h.poll().outcome);
     for (0..5) |_| try testing.expect(!h.changed());
     try testing.expectEqual(@as(u32, 0), f.wakes.load(.monotonic));
 
@@ -3573,9 +3625,9 @@ test "changed rises once for each change and stays down while idle" {
     var tries: usize = 0;
     while (f.wakes.load(.monotonic) == 0 and tries < 2000) : (tries += 1) lock.sleepMs(1);
     try testing.expectEqual(@as(u32, 1), f.wakes.load(.monotonic));
-    try testing.expectEqual(@as(u8, @intFromEnum(Outcome.running)), h.poll().outcome);
+    try testing.expectEqual(@as(u8, @backingInt(Outcome.running)), h.poll().outcome);
     try testing.expect(h.changed());
-    try testing.expectEqual(@as(u8, @intFromEnum(Outcome.finished)), h.poll().outcome);
+    try testing.expectEqual(@as(u8, @backingInt(Outcome.finished)), h.poll().outcome);
     try testing.expectEqual(@as(u32, 1), h.poll().done);
 
     // Idle again. The unpack thread is joined without a change to report.
@@ -3733,6 +3785,18 @@ test "the update count reads a catalog from the network, and the cached one coun
     h.respondChunk(rec.ids.items[0], xml, 200, true);
     try testing.expect(h.changed());
     try testing.expectEqual(@as(u32, 1), h.outdated());
+    try testing.expectEqual(@as(u32, 0), h.withdrawn());
+
+    // The next catalog lists another chart in its place, and few charts at all.
+    const next = try std.mem.replaceOwned(u8, alloc, xml, "US5", "US6");
+    defer alloc.free(next);
+    h.refresh();
+    h.respondChunk(rec.ids.items[1], next, 200, true);
+    try testing.expect(h.changed());
+    try testing.expectEqual(@as(u32, 0), h.outdated());
+    try testing.expectEqual(@as(u32, 0), h.withdrawn());
+    h.least_listed = 1;
+    try testing.expectEqual(@as(u32, 1), h.withdrawn());
 }
 
 test "with no managed cell the update check sends no request" {
@@ -3844,6 +3908,9 @@ test "the update check follows the cadence and records a read that succeeded" {
     next.sets = f.sets;
     next.store = f.store;
     next.setProvider(Recorder.get, null, null, &rec);
+    // The next process says what the last check found, with no read.
+    try testing.expectEqual(@as(u32, 1), next.outdated());
+    try testing.expectEqual(@as(usize, 3), rec.ids.items.len);
     try testing.expect(next.updateDue(now));
     try testing.expectEqual(@as(usize, 4), rec.ids.items.len);
 }
@@ -3909,15 +3976,15 @@ test "a streamed transfer wakes the shell as its bytes arrive, and an idle servi
     try testing.expectEqual(@as(u32, 2), f.wakes.load(.monotonic));
     try testing.expect(h.changed());
     try testing.expectEqual(@as(u64, zip.len - 1), h.poll().bytes_done);
-    try testing.expectEqual(@as(u8, @intFromEnum(Outcome.running)), h.poll().outcome);
+    try testing.expectEqual(@as(u8, @backingInt(Outcome.running)), h.poll().outcome);
 
     h.respondChunk(id, zip[zip.len - 1 ..], 200, true);
     var tries: usize = 0;
-    while (h.poll().outcome == @intFromEnum(Outcome.running) and tries < 2000) : (tries += 1) {
+    while (h.poll().outcome == @backingInt(Outcome.running) and tries < 2000) : (tries += 1) {
         _ = h.changed();
         lock.sleepMs(1);
     }
-    try testing.expectEqual(@as(u8, @intFromEnum(Outcome.finished)), h.poll().outcome);
+    try testing.expectEqual(@as(u8, @backingInt(Outcome.finished)), h.poll().outcome);
 
     // Idle again: the wakes stop.
     tries = 0;
@@ -4064,7 +4131,7 @@ test "an apply gives one region back and fetches another" {
 
     // Cell 4 is fetched.
     var st = f.h.poll();
-    try testing.expectEqual(@intFromEnum(Phase.downloading), st.phase);
+    try testing.expectEqual(@backingInt(Phase.downloading), st.phase);
     try testing.expectEqual(@as(u32, 1), st.total);
     try testing.expectEqual(@as(usize, 1), f.rec.urls.items.len);
     try testing.expect(std.mem.endsWith(u8, f.rec.urls.items[0], "US500004.zip"));
@@ -4105,7 +4172,7 @@ test "an empty pick during a download stops it and deletes the whole download" {
     defer f.deinit();
 
     _ = f.h.apply(&.{5}, f.dest, false);
-    try testing.expectEqual(@intFromEnum(Phase.downloading), f.h.poll().phase);
+    try testing.expectEqual(@backingInt(Phase.downloading), f.h.poll().phase);
     const run = f.h.poll().run;
     // What arrived before the stop.
     try f.put("NOAA/ENC_ROOT", "US500001", "000");
@@ -4115,8 +4182,8 @@ test "an empty pick during a download stops it and deletes the whole download" {
     const moved = f.h.apply(&.{}, f.dest, false);
 
     const st = f.h.poll();
-    try testing.expectEqual(@intFromEnum(Outcome.cancelled), st.outcome);
-    try testing.expectEqual(@intFromEnum(Phase.ready), st.phase);
+    try testing.expectEqual(@backingInt(Outcome.cancelled), st.outcome);
+    try testing.expectEqual(@backingInt(Phase.ready), st.phase);
     try testing.expectEqual(run, st.run);
     try testing.expectEqual(@as(u32, 2), moved);
     try testing.expect(!f.has("NOAA"));
@@ -4315,7 +4382,7 @@ fn adoptUntil(f: *ApplyFixture, until: *const fn (State) bool) State {
 }
 
 fn runEnded(st: State) bool {
-    return st.outcome != @intFromEnum(Outcome.running);
+    return st.outcome != @backingInt(Outcome.running);
 }
 
 fn baking(st: State) bool {
@@ -4348,7 +4415,7 @@ test "a download prepares the cells it fetched into the managed set" {
     try respondCells(&f, 0);
     const st = adoptUntil(&f, runEnded);
 
-    try testing.expectEqual(@as(u8, @intFromEnum(Outcome.finished)), st.outcome);
+    try testing.expectEqual(@as(u8, @backingInt(Outcome.finished)), st.outcome);
     try testing.expectEqual(@as(u8, 0), st.preparing);
     // The counts stay at the end.
     try testing.expectEqual(@as(u32, 3), st.prepared);
@@ -4377,7 +4444,7 @@ test "a prepare counts by band while it runs" {
     try respondCells(&f, 0);
     const st = adoptUntil(&f, baking);
     try testing.expectEqual(@as(u8, 1), st.preparing);
-    try testing.expectEqual(@as(u8, @intFromEnum(Outcome.running)), st.outcome);
+    try testing.expectEqual(@as(u8, @backingInt(Outcome.running)), st.outcome);
     try testing.expectEqual(@as(u32, 3), st.to_prepare);
     try testing.expectEqual(@as(u32, 0), st.prepared);
     // Every cell here is band 5.
@@ -4388,6 +4455,37 @@ test "a prepare counts by band while it runs" {
     f.h.adopt();
     try testing.expectEqual(@as(u32, 2), f.h.poll().prepared);
     try testing.expectEqual(@as(u32, 2), f.h.poll().band_done[4]);
+    f.h.cancel();
+    _ = adoptUntil(&f, runEnded);
+}
+
+test "a scale that is whole goes onto the list while the next one is made" {
+    var f: ApplyFixture = undefined;
+    try prepareFixture(&f);
+    defer f.deinit();
+    fake_hold = true;
+    defer fake_hold = false;
+
+    f.h.download(&.{5}, f.dest, false);
+    try respondCells(&f, 0);
+    _ = adoptUntil(&f, baking);
+    // One of the three cells is a wide one, so there are two scales.
+    f.h.prep.bands[0] = 1;
+    f.h.svc.prep.band_total = .{ 1, 0, 0, 0, 2, 0 };
+    f.settle();
+    try testing.expectEqual(@as(usize, 0), onlySet(&f).charts);
+
+    const job = fakeJob(f.h.prep.job.?);
+    const io = std.Io.Threaded.global_single_threaded.io();
+    for ([_]usize{ 1, 1 }, 0..) |charts, i| {
+        try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = job.outs[i], .data = "chart" });
+        job.done += 1;
+        f.h.adopt();
+        f.settle();
+        // The first cell is a whole scale. The second one is half of the next.
+        try testing.expectEqual(charts, onlySet(&f).charts);
+    }
+    try testing.expectEqual(@as(u8, 1), f.h.poll().preparing);
     f.h.cancel();
     _ = adoptUntil(&f, runEnded);
 }
@@ -4403,7 +4501,7 @@ test "a download whose every cell is refused ends empty" {
     try respondCells(&f, 0);
     const st = adoptUntil(&f, runEnded);
 
-    try testing.expectEqual(@as(u8, @intFromEnum(Outcome.empty)), st.outcome);
+    try testing.expectEqual(@as(u8, @backingInt(Outcome.empty)), st.outcome);
     try testing.expectEqual(@as(u8, 0), st.retry);
     try testing.expect(std.mem.sliceTo(&st.err, 0).len != 0);
     // The refusals are recorded, so the set does not ask for them again.
@@ -4428,7 +4526,7 @@ test "a cancel during the prepare ends cancelled, and the set does not resume" {
 
     f.h.cancel();
     const st = adoptUntil(&f, runEnded);
-    try testing.expectEqual(@as(u8, @intFromEnum(Outcome.cancelled)), st.outcome);
+    try testing.expectEqual(@as(u8, @backingInt(Outcome.cancelled)), st.outcome);
     try testing.expectEqual(@as(u8, 0), st.preparing);
 
     f.settle();
@@ -4502,7 +4600,7 @@ fn endInTheMiddle(f: *ApplyFixture, first: bool) !void {
 }
 
 fn askedAgain(st: State) bool {
-    return st.phase == @intFromEnum(Phase.downloading);
+    return st.phase == @backingInt(Phase.downloading);
 }
 
 test "a download that a process left goes on with the charts that are not there" {
@@ -4525,7 +4623,7 @@ test "a download that a process left goes on with the charts that are not there"
         for (f.rec.urls.items) |u| try testing.expect(std.mem.indexOf(u8, u, "US500001") == null);
         try respondCells(&f, 0);
         const st = adoptUntil(&f, runEnded);
-        try testing.expectEqual(@as(u8, @intFromEnum(Outcome.finished)), st.outcome);
+        try testing.expectEqual(@as(u8, @backingInt(Outcome.finished)), st.outcome);
         // The one that came before is prepared with the other two.
         f.settle();
         try testing.expectEqual(@as(usize, 3), onlySet(&f).charts);

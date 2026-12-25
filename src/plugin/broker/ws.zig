@@ -327,7 +327,7 @@ const TestWs = struct {
             used += @intCast(n);
         }
         const text = head[0..used];
-        const at = std.ascii.indexOfIgnoreCase(text, "sec-websocket-key:") orelse return error.NoKey;
+        const at = std.ascii.findIgnoreCase(text, "sec-websocket-key:") orelse return error.NoKey;
         const rest = text[at + "sec-websocket-key:".len ..];
         const end = std.mem.indexOf(u8, rest, "\r\n") orelse return error.NoKey;
         const key = std.mem.trim(u8, rest[0..end], " \t");

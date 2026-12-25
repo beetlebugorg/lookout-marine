@@ -66,7 +66,7 @@ fn fromView(v: lk.View) lookout_view {
 
 // ---- lifecycle -------------------------------------------------------------
 export fn lookout_open(chart_path: [*:0]const u8, width: u32, height: u32, want_window: c_int, want_msaa: c_int) ?*lookout {
-    const path_z = gpa.dupeZ(u8, std.mem.span(chart_path)) catch return null;
+    const path_z = gpa.dupeSentinel(u8, std.mem.span(chart_path), 0) catch return null;
     defer gpa.free(path_z);
     const l = lk.Lookout.open(gpa, path_z, .{
         .width = width,
@@ -96,7 +96,7 @@ export fn lookout_open_charts(paths: [*]const [*:0]const u8, n: usize, width: u3
 /// app keeps its own toolkit + event loop. Then call lookout_render() each
 /// frame and feed input via lookout_pan/zoom/set_view/resize. NULL on error.
 export fn lookout_open_in_window(kind: c_int, native_handle: ?*anyopaque, chart_path: [*:0]const u8, width: u32, height: u32, want_msaa: c_int) ?*lookout {
-    const path_z = gpa.dupeZ(u8, std.mem.span(chart_path)) catch return null;
+    const path_z = gpa.dupeSentinel(u8, std.mem.span(chart_path), 0) catch return null;
     defer gpa.free(path_z);
     const l = lk.Lookout.open(gpa, path_z, .{
         .width = width,
@@ -192,8 +192,8 @@ export fn lookout_atlas_cache_ready() c_int {
 }
 
 /// Point the atlas cache at a host-owned writable directory, before opening.
-/// Desktop hosts can skip this (XDG_CACHE_HOME / the platform default under
-/// HOME apply); Android MUST call it, having no cache path in the environment.
+/// Desktop hosts can skip this (XDG_CACHE_HOME, LOCALAPPDATA on Windows, or the
+/// default under HOME apply); Android MUST call it, having no cache path in the environment.
 export fn lookout_set_cache_dir(path: [*:0]const u8) void {
     lk.setCacheRoot(std.mem.span(path));
 }
@@ -294,7 +294,23 @@ export fn lookout_screen_to_geo(h: ?*lookout, x_pt: f32, y_pt: f32, lon: *f64, l
 export fn lookout_water_logical(h: ?*lookout, x_pt: f32, y_pt: f32, most: f32, out: [*]f32, count: usize) void {
     const l = locked(h);
     defer l.apiUnlock();
-    l.waterLogical(x_pt, y_pt, most, out[0..count]);
+    l.water(l.spotAtLogical(x_pt, y_pt), most, out[0..count]);
+}
+/// A place with the view of now, for a question that holds up no frame. See
+/// lookout.h.
+export fn lookout_spot_at(h: ?*lookout, lon: f64, lat: f64, out: *lk.Lookout.Spot) void {
+    const l = locked(h);
+    defer l.apiUnlock();
+    out.* = l.spotAt(lon, lat);
+}
+export fn lookout_spot_at_logical(h: ?*lookout, x_pt: f32, y_pt: f32, out: *lk.Lookout.Spot) void {
+    const l = locked(h);
+    defer l.apiUnlock();
+    out.* = l.spotAtLogical(x_pt, y_pt);
+}
+/// Takes no API lock.
+export fn lookout_water_at_spot(h: ?*lookout, spot: *const lk.Lookout.Spot, most: f32, out: [*]f32, count: usize) void {
+    cast(h).water(spot.*, most, out[0..count]);
 }
 export fn lookout_geo_to_screen(h: ?*lookout, lon: f64, lat: f64, x_pt: *f32, y_pt: *f32) void {
     const l = locked(h);
@@ -452,7 +468,7 @@ export fn lookout_snapshot_rgba(h: ?*lookout, dst: [*]u8, dst_len: usize) c_int 
 export fn lookout_pick(h: ?*lookout, lon: f64, lat: f64, cb: *const cc.tile57_query_cb) void {
     const l = locked(h);
     defer l.apiUnlock();
-    l.pick(lon, lat, cb);
+    l.pick(l.spotAt(lon, lat), cb);
 }
 
 /// The cursor pick a shell should show: the objects worth reporting, best
@@ -462,7 +478,7 @@ export fn lookout_pick(h: ?*lookout, lon: f64, lat: f64, cb: *const cc.tile57_qu
 export fn lookout_pick_ranked(h: ?*lookout, lon: f64, lat: f64, cb: *const cc.tile57_query_cb) void {
     const l = locked(h);
     defer l.apiUnlock();
-    l.pickRanked(lon, lat, cb);
+    l.pickRanked(l.spotAt(lon, lat), cb);
 }
 
 /// A file a picked feature points at, by the cell it came from and the name it
@@ -574,6 +590,11 @@ export fn lookout_withdrawn(h: ?*lookout) c_int {
     defer l.apiUnlock();
     return @intFromBool(l.withdrawn);
 }
+export fn lookout_scheme_shown(h: ?*lookout) c_int {
+    const l = locked(h);
+    defer l.apiUnlock();
+    return @intCast(l.schemeShown());
+}
 /// Live overscale factor (>= 1): how far the view is zoomed past the deepest
 /// data at the centre. Show an overscale indication when > ~1.05 (S-52 wants
 /// overscale INDICATED, not forbidden).
@@ -605,7 +626,7 @@ export fn lookout_follow_set(h: ?*lookout, on: c_int) void {
 export fn lookout_follow_active(h: ?*lookout) c_int {
     const l = locked(h);
     defer l.apiUnlock();
-    return @intFromEnum(l.followState());
+    return @backingInt(l.followState());
 }
 
 /// Course up: turn the chart so own ship's heading points up the screen, and
@@ -625,7 +646,7 @@ export fn lookout_course_up_set(h: ?*lookout, on: c_int) void {
 export fn lookout_course_up_active(h: ?*lookout) c_int {
     const l = locked(h);
     defer l.apiUnlock();
-    return @intFromEnum(l.courseUpState());
+    return @backingInt(l.courseUpState());
 }
 
 /// The current view's 1:N scale denominator, from the authoritative camera math.
@@ -650,7 +671,7 @@ export fn lookout_own_ship(h: ?*lookout, lon: ?*f64, lat: ?*f64) c_int {
         if (lon) |o| o.* = p[0];
         if (lat) |o| o.* = p[1];
     }
-    return @intFromEnum(state);
+    return @backingInt(state);
 }
 
 /// One number of the boat and how much to believe it. See lookout.h.
@@ -747,6 +768,13 @@ export fn lookout_marker_remove(h: ?*lookout, id: u64) c_int {
     return if (l.markerRemove(id)) 0 else -1;
 }
 
+/// The charts that are known and not ready to draw. See lookout.h.
+export fn lookout_set_waiting(h: ?*lookout, areas: ?[*]const @import("waiting.zig").Area, n: usize) void {
+    const l = locked(h);
+    defer l.apiUnlock();
+    l.setWaiting(if (areas) |a| a[0..n] else &.{});
+}
+
 comptime {
     _ = lookout_open;
     // A Zig build emits a part's exports only when it analyses the file, and a
@@ -763,7 +791,7 @@ comptime {
     _ = @import("capi/setup.zig");
     // The Android Java shell's JNI natives ride in the same archive (they
     // wrap this C ABI for org.beetlebug.lookout.Lookout). Only an android
-    // target analyzes the file: it @cImports the NDK's jni.h, which only the
+    // target analyzes the file: it takes the NDK's jni.h, which only the
     // NDK sysroot holds.
     if (builtin.abi.isAndroid()) {
         _ = @import("jni_android.zig");

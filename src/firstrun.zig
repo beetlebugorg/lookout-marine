@@ -71,7 +71,7 @@ pub const Facts = extern struct {
 
 /// What the views read.
 pub const State = extern struct {
-    step: u8 = @intFromEnum(Step.welcome),
+    step: u8 = @backingInt(Step.welcome),
     showing: u8 = 0,
     /// Setup is down and has a reason to come up. The shell begins it.
     should_run: u8 = 0,
@@ -277,7 +277,7 @@ pub const Setup = struct {
 
     pub fn state(self: *const Setup) State {
         return .{
-            .step = @intFromEnum(self.step),
+            .step = @backingInt(self.step),
             .showing = @intFromBool(self.showing),
             .should_run = @intFromBool(self.shouldRun()),
             .can_go_back = @intFromBool(self.canGoBack()),
@@ -319,7 +319,7 @@ const library: Facts = .{ .has_charts = 1, .chart_open = 1 };
 fn shown(step: Step) Setup {
     var s: Setup = .{};
     s.note(empty);
-    _ = s.act(.begin, @intFromEnum(step));
+    _ = s.act(.begin, @backingInt(step));
     return s;
 }
 
@@ -345,7 +345,7 @@ test "setup is down while it shows" {
 
 test "begin opens on the step it names" {
     var s: Setup = .{};
-    _ = s.act(.begin, @intFromEnum(Step.coverage));
+    _ = s.act(.begin, @backingInt(Step.coverage));
     try testing.expectEqual(Step.coverage, s.step);
     _ = s.act(.begin, 99);
     try testing.expectEqual(Step.welcome, s.step);
@@ -364,14 +364,14 @@ test "welcome continues to the source step and offers no Back" {
 
 test "NOAA raises the terms, and only agreeing moves on" {
     var s = shown(.source);
-    try testing.expectEqual(@as(?Source, null), s.act(.advance, @intFromEnum(Source.noaa)));
+    try testing.expectEqual(@as(?Source, null), s.act(.advance, @backingInt(Source.noaa)));
     try testing.expectEqual(Step.source, s.step);
     try testing.expect(s.terms_showing);
     _ = s.act(.decline, 0);
     try testing.expect(!s.terms_showing);
     try testing.expectEqual(Step.source, s.step);
 
-    _ = s.act(.advance, @intFromEnum(Source.noaa));
+    _ = s.act(.advance, @backingInt(Source.noaa));
     _ = s.act(.agree, 0);
     try testing.expect(!s.terms_showing);
     try testing.expectEqual(Step.coverage, s.step);
@@ -387,7 +387,7 @@ test "the source step needs a source" {
 
 test "files ends setup and hands the shell its picker" {
     var s = shown(.source);
-    try testing.expectEqual(@as(?Source, .files), s.act(.advance, @intFromEnum(Source.files)));
+    try testing.expectEqual(@as(?Source, .files), s.act(.advance, @backingInt(Source.files)));
     try testing.expect(!s.showing);
     try testing.expect(s.put_away);
     try testing.expectEqual(Step.welcome, s.step);
@@ -395,7 +395,7 @@ test "files ends setup and hands the shell its picker" {
 
 test "the online step needs a picked link and continues to depths" {
     var s = shown(.source);
-    _ = s.act(.advance, @intFromEnum(Source.online));
+    _ = s.act(.advance, @backingInt(Source.online));
     try testing.expectEqual(Step.online, s.step);
     try testing.expect(!s.primaryEnabled());
     s.note(.{ .nothing_to_draw = 1, .on_link = 1 });
@@ -580,7 +580,7 @@ test "a finished run returns once its charts are removed" {
 test "the picker opens one step with no Back and ends at the import" {
     var s: Setup = .{};
     s.note(library);
-    _ = s.act(.begin_picker, @intFromEnum(Step.coverage));
+    _ = s.act(.begin_picker, @backingInt(Step.coverage));
     try testing.expect(s.showing);
     try testing.expect(s.picker_only);
     try testing.expectEqual(Step.coverage, s.step);
@@ -601,7 +601,7 @@ test "the picker opens one step with no Back and ends at the import" {
 test "the picker offers Back from an ended import" {
     var s: Setup = .{};
     s.note(library);
-    _ = s.act(.begin_picker, @intFromEnum(Step.coverage));
+    _ = s.act(.begin_picker, @backingInt(Step.coverage));
     _ = s.act(.advance, -1);
     s.note(.{ .has_charts = 1, .noaa_run = 1, .noaa_outcome = outcome_refused });
     try testing.expect(s.canGoBack());
@@ -613,7 +613,7 @@ test "the picker offers Back from an ended import" {
 test "the picker emptying a library that had charts brings setup back" {
     var s: Setup = .{};
     s.note(library);
-    _ = s.act(.begin_picker, @intFromEnum(Step.coverage));
+    _ = s.act(.begin_picker, @backingInt(Step.coverage));
     _ = s.act(.later, 0);
     s.note(empty);
     try testing.expect(s.shouldRun());
@@ -647,11 +647,11 @@ test "two reads of the same facts match byte for byte" {
     const facts: Facts = .{ .catalog_ready = 1, .picked = 1, .nothing_to_draw = 1, .pick_charts = 3, .pick_bytes = 9000 };
     var one: Setup = .{};
     one.note(facts);
-    _ = one.act(.begin, @intFromEnum(Step.coverage));
+    _ = one.act(.begin, @backingInt(Step.coverage));
     Setup.read(&one, &a);
     var two: Setup = .{};
     two.note(facts);
-    _ = two.act(.begin, @intFromEnum(Step.coverage));
+    _ = two.act(.begin, @backingInt(Step.coverage));
     Setup.read(&two, &b);
     try testing.expectEqualSlices(u8, std.mem.asBytes(&a), std.mem.asBytes(&b));
     // The two bytes between saw_work and order_charts.

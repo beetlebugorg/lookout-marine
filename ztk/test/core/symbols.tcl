@@ -1,6 +1,6 @@
 # Own ship and a vessel on the chart, as a person sees them: the test looks at the
 # pixels. It needs the real core and the real plugins:
-#     QUIET=30 test/core/boat.py zig-out/bin/lookout test/core/symbols.tcl
+#     QUIET=30 test/core/boat.sh zig-out/bin/lookout test/core/symbols.tcl
 # The boat goes 45 degrees with 6 knots. A vessel is 1,570 m before it, goes 225
 # degrees with 8 knots, and will hit it, so it is red.
 proc wait {ms} { set end [expr {[clock milliseconds] + $ms}]; while {[clock milliseconds] < $end} { set ::tick 0; after 20 {set ::tick 1}; vwait ::tick } }

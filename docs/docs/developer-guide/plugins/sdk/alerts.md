@@ -44,6 +44,23 @@ _ = lk.alertKeyed(
 
 Lookout cuts a key at 64 bytes. An empty key is no key.
 
+## Ending an alert when the danger is over
+
+```zig
+_ = lk.clearAlert("drag");
+```
+
+Call it once, when the condition ends. The next raise with that key is a new
+alert and sounds. Without the call, a mariner who answered the first alert hears
+nothing when the danger comes back within two minutes.
+
+An alert that nobody answered stays on the screen until somebody does.
+
+Clear when the danger is over, and not when a value steps over its limit and
+back. The `ais` plugin ends its alarm when the two vessels have passed each
+other. If it did so at the edge of the limit, each step over the edge would
+sound again.
+
 ## Keeping a moving figure out of the body
 
 Without a key, Lookout can only tell your alerts apart by their title and their

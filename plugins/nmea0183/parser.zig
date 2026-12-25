@@ -83,6 +83,10 @@ pub fn verify(line: []const u8) bool {
 /// anyway and could split into two plausible-looking halves. Bytes before
 /// the first `$`/`!` of a line are skipped, so a mid-sentence connect
 /// resynchronises on the next line.
+///
+/// A `$` or `!` inside a line starts a new one. The standard reserves both, so
+/// there one sentence was cut off and the next came with no terminator between
+/// them. The cut one is lost, and the whole one behind it is not.
 pub const Feeder = struct {
     buf: []u8,
     len: usize = 0,
@@ -99,6 +103,8 @@ pub const Feeder = struct {
         bad_checksum: u64 = 0,
         no_checksum: u64 = 0,
         oversize: u64 = 0,
+        /// Lines cut off by the start of the next one.
+        cut: u64 = 0,
     };
 
     pub fn init(buf: []u8) Feeder {
@@ -145,6 +151,11 @@ pub const Feeder = struct {
                     f.ready = true;
                     f.len = n;
                     return line;
+                }
+                if (c == '$' or c == '!') {
+                    if (f.len > 0) f.stats.cut += 1;
+                    f.dropping = false;
+                    f.len = 0;
                 }
                 if (f.dropping) continue;
                 // Resync: a line begins at its sentinel, never mid-field.
@@ -338,6 +349,9 @@ pub const Rmc = struct {
     cog_true: ?f64,
     /// Magnetic variation, east positive.
     variation: ?f64,
+    /// The mode letter of NMEA 0183 2.3 and later, 0 from an older device. `N`
+    /// is no fix.
+    mode: u8 = 0,
 };
 
 pub const Gga = struct {
@@ -357,10 +371,18 @@ pub const Vtg = struct {
     cog_true: ?f64,
     cog_mag: ?f64,
     sog_mps: ?f64,
+    /// The mode letter, 0 from an older device. `N` is no fix. The sentence has
+    /// no other flag, and a receiver without a fix fills in zeroes.
+    mode: u8 = 0,
 };
 
 pub const Hdt = struct {
     heading_true: ?f64,
+};
+
+pub const Hdm = struct {
+    /// Magnetic, with the deviation already in it.
+    heading_mag: ?f64,
 };
 
 pub const Hdg = struct {
@@ -516,6 +538,7 @@ pub const Sentence = union(enum) {
     gga: Gga,
     vtg: Vtg,
     hdt: Hdt,
+    hdm: Hdm,
     hdg: Hdg,
     dpt: Dpt,
     dbt: Dbt,
@@ -551,6 +574,7 @@ pub fn parse(line: []const u8) Error!Sentence {
         .sog_mps = if (num(f.get(7))) |k| k * knot_mps else null,
         .cog_true = num(f.get(8)),
         .variation = signed(f.get(10), f.get(11)),
+        .mode = letter(f.get(12)),
     } };
 
     if (eq(kind, "GGA")) return .{ .gga = .{
@@ -568,10 +592,15 @@ pub fn parse(line: []const u8) Error!Sentence {
         .cog_true = if (eq(f.get(2), "T")) num(f.get(1)) else null,
         .cog_mag = if (eq(f.get(4), "M")) num(f.get(3)) else null,
         .sog_mps = speedIn(f.get(5), f.get(6)) orelse speedIn(f.get(7), f.get(8)),
+        .mode = letter(f.get(9)),
     } };
 
     if (eq(kind, "HDT")) return .{ .hdt = .{
         .heading_true = if (eq(f.get(2), "T")) num(f.get(1)) else null,
+    } };
+
+    if (eq(kind, "HDM")) return .{ .hdm = .{
+        .heading_mag = if (eq(f.get(2), "M")) num(f.get(1)) else null,
     } };
 
     if (eq(kind, "HDG")) {
@@ -664,6 +693,13 @@ pub fn parse(line: []const u8) Error!Sentence {
     }
 
     return error.Unsupported;
+}
+
+/// The two letters that say who talks: `GP`, `GN`, `HE`, `II`. Empty for a line
+/// that `parse` does not take.
+pub fn talker(line: []const u8) []const u8 {
+    if (line.len < 6 or std.mem.indexOfScalar(u8, line[1..6], ',') != null) return "";
+    return line[1..3];
 }
 
 fn eq(a: []const u8, b: []const u8) bool {
@@ -1008,6 +1044,13 @@ pub const AisMessage = union(enum) {
     position: AisPosition,
     static: AisStatic,
     aton: AisAton,
+
+    /// The station that sent it.
+    pub fn mmsi(self: AisMessage) u32 {
+        return switch (self) {
+            inline else => |m| m.mmsi,
+        };
+    }
 };
 
 /// Decodes a reassembled payload. `text` holds the decoded strings and must
@@ -1389,6 +1432,27 @@ test "the feeder resyncs past leading junk and bare LF" {
     try testing.expectEqualStrings(fx.hdt, it2.next().?);
     try testing.expectEqualStrings(fx.mwd, it2.next().?);
     try testing.expect(it2.next() == null);
+}
+
+test "a sentence cut by the network does not take the next one with it" {
+    var line_buf: [128]u8 = undefined;
+    var f = Feeder.init(&line_buf);
+    // A gateway lost its Wi-Fi in the middle of an RMC and went on with a
+    // whole heading. A TAG block stands before the third sentence.
+    var buf: [512]u8 = undefined;
+    const bytes = try std.fmt.bufPrint(&buf, "{s}{s}\r\n{s}\\s:gw1*68\\{s}\r\n", .{
+        fx.rmc[0..30], fx.hdt, fx.gga[0..12], fx.aivdm_type1,
+    });
+    // One byte at a time is the worst that a network can do.
+    var got: usize = 0;
+    for (bytes) |*b| {
+        var it = f.feed(b[0..1]);
+        while (it.next()) |line| : (got += 1)
+            try testing.expectEqualStrings(if (got == 0) fx.hdt else fx.aivdm_type1, line);
+    }
+    try testing.expectEqual(@as(usize, 2), got);
+    try testing.expectEqual(@as(u64, 2), f.stats.cut);
+    try testing.expectEqual(@as(u64, 0), f.stats.bad_checksum);
 }
 
 test "an over-long line is dropped, and the next line still arrives" {
@@ -1835,4 +1899,12 @@ test "textCode is the inverse of the text alphabet" {
         try testing.expectEqual(@as(u6, @intCast(i)), textCode(ch));
     }
     try testing.expectEqual(textCode('A'), textCode('a'));
+}
+
+test "the talker is the first two letters of the address" {
+    try testing.expectEqualStrings("GP", talker(fx.rmc));
+    try testing.expectEqualStrings("HE", talker(fx.hdt));
+    try testing.expectEqualStrings("AI", talker(fx.aivdm_type1));
+    try testing.expectEqualStrings("", talker("$GP,"));
+    try testing.expectEqualStrings("", talker("$PX,1,2*00"));
 }

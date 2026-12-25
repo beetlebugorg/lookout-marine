@@ -5,7 +5,7 @@ proc ask {args} { unset -nocomplain ::answer; {*}$args -command done; if {![info
 
 lookout::chart open $argv
 proc settle {} {
-    while {[lookout::chart state] in {none opening} || [lookout::chart building]} { set ::tick 0; after 20 {set ::tick 1}; vwait ::tick }
+    while {[lookout::chart state] eq "none" || [string match "opening*" [lookout::chart state]] || [lookout::chart building]} { set ::tick 0; after 20 {set ::tick 1}; vwait ::tick }
 }
 settle
 if {[lookout::chart state] ne "open"} { puts "FAILED [lookout::chart state]"; exit 1 }

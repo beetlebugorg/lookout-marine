@@ -6,6 +6,7 @@
 //! - **State** reads `ch.read()`, the copy of the last frame.
 //! - **Action** gives a job to the chart thread with `ch.act`.
 //! - **Question** does the same with `ch.ask`, and the job gives a value back.
+//!   One that takes long goes with `ch.askAside`, so that no frame waits.
 //!
 //! The verbs are above, and run on the main thread. The jobs are below, and run
 //! on the chart thread. A job never uses the interpreter.
@@ -40,6 +41,7 @@ pub const run = command.area("chart", .{
     .glide = glide,
     .place = place,
     .water = water,
+    .outdated = outdated,
     .pin = pin,
     .unpin = unpin,
     .pins = pins,
@@ -222,7 +224,14 @@ fn water(c: Call) Result {
     const p: [3]f64 = .{ try c.number(0), try c.number(1), try c.number(2) };
     if (p[2] < 0 or p[2] > max_water) return c.fail("NUMBER", "expected a distance from 0 to {d} but got \"{d}\"", .{ max_water, p[2] });
     const o = try c.options(3, struct { command: []const u8 = "" });
-    try ch().ask(o.command, waterJob, p);
+    try ch().askAside(o.command, waterSpot, p, waterJob);
+    return .empty;
+}
+
+fn outdated(c: Call) Result {
+    try c.count(2, 2, "-command cmd");
+    const o = try c.options(0, struct { command: []const u8 = "" });
+    try ch().ask(o.command, outdatedJob, {});
     return .empty;
 }
 
@@ -366,7 +375,8 @@ fn goJob(x: *Chart, g: Go) void {
     api.set_view(h, &v);
     const n = g.scale orelse return;
     // The scale of a zoom depends on the latitude, so it is read at the new
-    // place.
+    // place, and with it the rotation, which can be the end of a turn.
+    api.get_view(h, &v);
     v.zoom += api.zoom_delta_for_scale(api.scale_denominator(h), n);
     api.set_view(h, &v);
 }
@@ -397,14 +407,33 @@ fn placeJob(x: *Chart, a: std.mem.Allocator, p: [2]f64) chart.Failure!chart.Data
     return .{ .list = try a.dupe(chart.Data, &.{ .{ .number = lon }, .{ .number = lat } }) };
 }
 
+/// The paths of the open charts that an older engine made
+fn outdatedJob(x: *Chart, a: std.mem.Allocator, _: void) chart.Failure!chart.Data {
+    const h = try x.handle();
+    var out: std.ArrayList(chart.Data) = .empty;
+    for (0..x.api.charts_count(h)) |i| {
+        const p = x.api.chart_outdated(h, @intCast(i)) orelse continue;
+        try out.append(a, .{ .text = try a.dupe(u8, std.mem.span(p)) });
+    }
+    return .{ .list = out.items };
+}
+
 /// The directions that `water` gives, and its largest distance in points.
 const water_ways = 48;
 const max_water = 64;
 
-fn waterJob(x: *Chart, a: std.mem.Allocator, p: [3]f64) chart.Failure!chart.Data {
-    const h = try x.handle();
+const Water = struct { h: *core.Handle, spot: core.Spot, most: f32 };
+
+fn waterSpot(x: *Chart, p: [3]f64) chart.Failure!Water {
+    var w: Water = .{ .h = try x.handle(), .spot = .{}, .most = @floatCast(p[2]) };
+    x.api.spot_at_logical(w.h, @floatCast(p[0]), @floatCast(p[1]), &w.spot);
+    return w;
+}
+
+/// On the thread of the questions
+fn waterJob(x: *Chart, a: std.mem.Allocator, w: Water) std.mem.Allocator.Error!chart.Data {
     var far: [water_ways]f32 = undefined;
-    x.api.water_logical(h, @floatCast(p[0]), @floatCast(p[1]), @floatCast(p[2]), &far, far.len);
+    x.api.water_at_spot(w.h, &w.spot, w.most, &far, far.len);
     const out = try a.alloc(chart.Data, far.len);
     for (far, out) |f, *o| o.* = .{ .number = f };
     return .{ .list = out };

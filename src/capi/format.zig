@@ -83,7 +83,7 @@ export fn lookout_fmt_bytes(bytes: u64, out: ?[*]u8, cap: usize) usize {
 /// About how long a time is. See lookout-shell.h.
 export fn lookout_fmt_duration(seconds: f64, style: c_int, out: ?[*]u8, cap: usize) usize {
     var buf: [format.duration_max]u8 = undefined;
-    const s: format.DurationStyle = if (style == @intFromEnum(format.DurationStyle.about)) .about else .left;
+    const s: format.DurationStyle = if (style == @backingInt(format.DurationStyle.about)) .about else .left;
     return copyOut(out, cap, format.fmtDuration(&buf, seconds, s));
 }
 
@@ -128,9 +128,9 @@ export fn lookout_zoom_delta_for_scale(current_denominator: f64, wanted_denomina
 
 // ---- the depth plan ----------------------------------------------------------
 
-// lookout_depth_plan in lookout-shell.h: nineteen doubles, in this order.
+// lookout_depth_plan in lookout-shell.h: twenty doubles, in this order.
 comptime {
-    std.debug.assert(@sizeOf(depth.Plan) == 19 * @sizeOf(f64));
+    std.debug.assert(@sizeOf(depth.Plan) == 20 * @sizeOf(f64));
     std.debug.assert(@offsetOf(depth.Plan, "clearances") == 12 * @sizeOf(f64));
 }
 

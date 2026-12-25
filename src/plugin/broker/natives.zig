@@ -40,10 +40,13 @@ const file_read_max = storage.file_read_max;
 /// Longest `http_fetch` or `ws_connect` request JSON accepted.
 const request_json_max = 8 * 1024;
 
+/// The instance that calls a native.
+const Caller = *wasm.Instance;
+
 /// The calling plugin, or null when the instance has no user data (which only
 /// happens if a module is driven outside the host).
-fn caller(env: wasm.c.wasm_exec_env_t) ?*Plugin {
-    const raw = wasm.callerUserData(env) orelse return null;
+fn caller(env: Caller) ?*Plugin {
+    const raw = env.user_data orelse return null;
     return @ptrCast(@alignCast(raw));
 }
 
@@ -69,23 +72,23 @@ fn allow(p: *Plugin, cap: Cap, call: []const u8) bool {
     return false;
 }
 
-fn hostLog(env: wasm.c.wasm_exec_env_t, level: u32, ptr: [*c]const u8, len: u32) callconv(.c) void {
+fn hostLog(env: Caller, level: u32, ptr: [*c]const u8, len: u32) void {
     const p = caller(env) orelse return;
     if (!p.chargeLog()) return;
     p.broker.log_fn(p.broker.log_ctx, @min(level, level_err), p.id, bytes(ptr, len));
 }
 
-fn hostNowMs(env: wasm.c.wasm_exec_env_t) callconv(.c) i64 {
+fn hostNowMs(env: Caller) i64 {
     _ = env;
     return wallMs();
 }
 
-fn hostMonoMs(env: wasm.c.wasm_exec_env_t) callconv(.c) i64 {
+fn hostMonoMs(env: Caller) i64 {
     _ = env;
     return monoMs();
 }
 
-fn hostPublish(env: wasm.c.wasm_exec_env_t, ptr: [*c]const u8, len: u32) callconv(.c) i32 {
+fn hostPublish(env: Caller, ptr: [*c]const u8, len: u32) i32 {
     const p = caller(env) orelse return -1;
     defer p.broker.tellNews();
     if (!allow(p, .vessel_publish, "publish")) return -1;
@@ -141,12 +144,13 @@ fn applyPublish(p: *Plugin, json: []const u8) i32 {
             p.broker.say(level_warn, p.id, "publish {s}: {s}", .{ path, @errorName(e) });
             continue;
         };
+        if (std.mem.eql(u8, path, "navigation.position") and !std.mem.eql(u8, text.items, "null")) p.brought.position = true;
         applied += 1;
     }
     return applied;
 }
 
-fn hostAisUpsert(env: wasm.c.wasm_exec_env_t, ptr: [*c]const u8, len: u32) callconv(.c) i32 {
+fn hostAisUpsert(env: Caller, ptr: [*c]const u8, len: u32) i32 {
     const p = caller(env) orelse return -1;
     defer p.broker.tellNews();
     if (!allow(p, .ais_publish, "ais_upsert")) return -1;
@@ -197,17 +201,19 @@ fn applyAisUpsert(p: *Plugin, json: []const u8) i32 {
             .virtual_aton = jsonBool(o.get("virtual")),
             .off_position = jsonBool(o.get("off_position")),
             .ts_ms = @min(jsonInt(o.get("ts")) orelse now, now),
+            .now_ms = now,
         };
         p.broker.ais.upsert(upd, source) catch |e| {
             p.broker.say(level_warn, p.id, "ais_upsert {d}: {s}", .{ mmsi, @errorName(e) });
             continue;
         };
+        p.brought.ships = true;
         applied += 1;
     }
     return applied;
 }
 
-fn hostOverlay(env: wasm.c.wasm_exec_env_t, ptr: [*c]const u8, len: u32) callconv(.c) i32 {
+fn hostOverlay(env: Caller, ptr: [*c]const u8, len: u32) i32 {
     const p = caller(env) orelse return -1;
     defer p.broker.tellNews();
     if (!allow(p, .overlay_draw, "overlay")) return -1;
@@ -218,7 +224,7 @@ fn hostOverlay(env: wasm.c.wasm_exec_env_t, ptr: [*c]const u8, len: u32) callcon
     return 0;
 }
 
-fn hostChromeStatus(env: wasm.c.wasm_exec_env_t, ptr: [*c]const u8, len: u32) callconv(.c) void {
+fn hostChromeStatus(env: Caller, ptr: [*c]const u8, len: u32) void {
     const p = caller(env) orelse return;
     const text = bytes(ptr, len);
     // Only transitions: a plugin posting the same status at 1 Hz would
@@ -231,13 +237,13 @@ fn hostChromeStatus(env: wasm.c.wasm_exec_env_t, ptr: [*c]const u8, len: u32) ca
 /// A table declaration, and the rows that feed it. Chrome, like
 /// `chrome_status`: no capability gates either, because a table shows the
 /// mariner what the plugin is already allowed to know.
-fn hostTableDeclare(env: wasm.c.wasm_exec_env_t, ptr: [*c]const u8, len: u32) callconv(.c) i32 {
+fn hostTableDeclare(env: Caller, ptr: [*c]const u8, len: u32) i32 {
     const p = caller(env) orelse return -1;
     defer p.broker.tellNews();
     return p.broker.declareTable(p, bytes(ptr, len));
 }
 
-fn hostTableUpdate(env: wasm.c.wasm_exec_env_t, ptr: [*c]const u8, len: u32) callconv(.c) i32 {
+fn hostTableUpdate(env: Caller, ptr: [*c]const u8, len: u32) i32 {
     const p = caller(env) orelse return -1;
     defer p.broker.tellNews();
     return p.broker.updateTable(p, bytes(ptr, len));
@@ -260,19 +266,31 @@ fn alertLevel(json: []const u8) u32 {
 
 /// Raise an alert: the host holds it for the shell to show and to sound, and
 /// says it in the log. -1 for a payload with nothing in it, matching the SDK,
-/// where -1 means the grant is missing or the payload did not fit.
-fn hostAlert(env: wasm.c.wasm_exec_env_t, ptr: [*c]const u8, len: u32) callconv(.c) i32 {
+/// where -1 means the grant is missing or the payload did not fit, and for an
+/// alert that the host refused, as too many wait for an acknowledgement.
+fn hostAlert(env: Caller, ptr: [*c]const u8, len: u32) i32 {
     const p = caller(env) orelse return -1;
     defer p.broker.tellNews();
     if (!allow(p, .alerts_raise, "alert")) return -1;
     const text = bytes(ptr, len);
     if (std.mem.trim(u8, text, " \t\r\n").len == 0) return -1;
-    p.broker.raiseAlert(p, text);
+    if (!p.broker.raiseAlert(p, text)) return -1;
     p.broker.say(alertLevel(text), p.id, "ALERT {s}", .{text});
     return 0;
 }
 
-fn hostTcpConnect(env: wasm.c.wasm_exec_env_t, host_ptr: [*c]const u8, host_len: u32, port: u32) callconv(.c) i64 {
+/// Say that the condition of an alert is over. The payload is the `key` it was
+/// raised with, in the same JSON, so the two are read by the same code. 0 also
+/// for a key that nothing holds; -1 only without the grant.
+fn hostAlertClear(env: Caller, ptr: [*c]const u8, len: u32) i32 {
+    const p = caller(env) orelse return -1;
+    defer p.broker.tellNews();
+    if (!allow(p, .alerts_raise, "alert_clear")) return -1;
+    p.broker.clearAlert(p, bytes(ptr, len));
+    return 0;
+}
+
+fn hostTcpConnect(env: Caller, host_ptr: [*c]const u8, host_len: u32, port: u32) i64 {
     const p = caller(env) orelse return -1;
     if (!allow(p, .net_tcp_client, "tcp_connect")) return -1;
     if (port == 0 or port > 65535) return -1;
@@ -281,7 +299,7 @@ fn hostTcpConnect(env: wasm.c.wasm_exec_env_t, host_ptr: [*c]const u8, host_len:
     return p.broker.openConn(p.index, addr, @intCast(port));
 }
 
-fn hostTcpSend(env: wasm.c.wasm_exec_env_t, id: i64, ptr: [*c]const u8, len: u32) callconv(.c) i32 {
+fn hostTcpSend(env: Caller, id: i64, ptr: [*c]const u8, len: u32) i32 {
     const p = caller(env) orelse return -1;
     if (!allow(p, .net_tcp_client, "tcp_send")) return -1;
     const data = bytes(ptr, len);
@@ -289,7 +307,7 @@ fn hostTcpSend(env: wasm.c.wasm_exec_env_t, id: i64, ptr: [*c]const u8, len: u32
     return p.broker.sendConn(p.index, id, data);
 }
 
-fn hostTcpClose(env: wasm.c.wasm_exec_env_t, id: i64) callconv(.c) void {
+fn hostTcpClose(env: Caller, id: i64) void {
     const p = caller(env) orelse return;
     // Closing a socket the plugin already holds is harmless, but the contract
     // says every net import is checked per call, and a contract with one
@@ -298,7 +316,7 @@ fn hostTcpClose(env: wasm.c.wasm_exec_env_t, id: i64) callconv(.c) void {
     p.broker.requestClose(p.index, id);
 }
 
-fn hostTimerSet(env: wasm.c.wasm_exec_env_t, delay_ms: i64, periodic: u32) callconv(.c) i64 {
+fn hostTimerSet(env: Caller, delay_ms: i64, periodic: u32) i64 {
     const p = caller(env) orelse return -1;
     const b = p.broker;
     // Clamped both ways: see max_timer_delay_ms.
@@ -322,7 +340,7 @@ fn hostTimerSet(env: wasm.c.wasm_exec_env_t, delay_ms: i64, periodic: u32) callc
     return id;
 }
 
-fn hostTimerCancel(env: wasm.c.wasm_exec_env_t, id: i64) callconv(.c) void {
+fn hostTimerCancel(env: Caller, id: i64) void {
     const p = caller(env) orelse return;
     const b = p.broker;
     b.mu.lock();
@@ -335,7 +353,7 @@ fn hostTimerCancel(env: wasm.c.wasm_exec_env_t, id: i64) callconv(.c) void {
     }
 }
 
-fn hostSubscribe(env: wasm.c.wasm_exec_env_t, ptr: [*c]const u8, len: u32) callconv(.c) i32 {
+fn hostSubscribe(env: Caller, ptr: [*c]const u8, len: u32) i32 {
     const p = caller(env) orelse return -1;
     if (!allow(p, .vessel_read, "subscribe")) return -1;
     const alloc = p.broker.alloc;
@@ -367,7 +385,7 @@ fn hostSubscribe(env: wasm.c.wasm_exec_env_t, ptr: [*c]const u8, len: u32) callc
     return @intCast(paths.items.len);
 }
 
-fn hostAisSubscribe(env: wasm.c.wasm_exec_env_t) callconv(.c) i32 {
+fn hostAisSubscribe(env: Caller) i32 {
     const p = caller(env) orelse return -1;
     if (!allow(p, .ais_read, "ais_subscribe")) return -1;
     const b = p.broker;
@@ -384,7 +402,7 @@ fn hostAisSubscribe(env: wasm.c.wasm_exec_env_t) callconv(.c) i32 {
 /// event. Larger data belongs in storage, announced with a small frame here.
 pub const bus_frame_max = 64 * 1024;
 
-fn hostBusPublish(env: wasm.c.wasm_exec_env_t, topic_ptr: [*c]const u8, topic_len: u32, ptr: [*c]const u8, len: u32) callconv(.c) i32 {
+fn hostBusPublish(env: Caller, topic_ptr: [*c]const u8, topic_len: u32, ptr: [*c]const u8, len: u32) i32 {
     const p = caller(env) orelse return -1;
     if (!allow(p, .bus_publish, "bus_publish")) return -1;
     const topic = bytes(topic_ptr, topic_len);
@@ -404,7 +422,7 @@ fn hostBusPublish(env: wasm.c.wasm_exec_env_t, topic_ptr: [*c]const u8, topic_le
 
 const topicListed = caps_mod.topicListed;
 
-fn hostViewSubscribe(env: wasm.c.wasm_exec_env_t) callconv(.c) i32 {
+fn hostViewSubscribe(env: Caller) i32 {
     const p = caller(env) orelse return -1;
     if (!allow(p, .view_read, "view_subscribe")) return -1;
     const b = p.broker;
@@ -419,7 +437,7 @@ fn hostViewSubscribe(env: wasm.c.wasm_exec_env_t) callconv(.c) i32 {
 
 // -- UDP ----------------------------------------------------------------------
 
-fn hostUdpOpen(env: wasm.c.wasm_exec_env_t, port: u32) callconv(.c) i64 {
+fn hostUdpOpen(env: Caller, port: u32) i64 {
     const p = caller(env) orelse return -1;
     if (!allow(p, .net_udp, "udp_open")) return -1;
     if (port > 65535) return -1;
@@ -428,14 +446,14 @@ fn hostUdpOpen(env: wasm.c.wasm_exec_env_t, port: u32) callconv(.c) i64 {
 }
 
 fn hostUdpSend(
-    env: wasm.c.wasm_exec_env_t,
+    env: Caller,
     id: i64,
     ptr: [*c]const u8,
     len: u32,
     host_ptr: [*c]const u8,
     host_len: u32,
     port: u32,
-) callconv(.c) i32 {
+) i32 {
     const p = caller(env) orelse return -1;
     if (!allow(p, .net_udp, "udp_send")) return -1;
     if (port == 0 or port > 65535) return -1;
@@ -444,7 +462,7 @@ fn hostUdpSend(
     return p.broker.sendUdp(p.index, id, data, bytes(host_ptr, host_len), @intCast(port));
 }
 
-fn hostUdpClose(env: wasm.c.wasm_exec_env_t, id: i64) callconv(.c) void {
+fn hostUdpClose(env: Caller, id: i64) void {
     const p = caller(env) orelse return;
     if (!allow(p, .net_udp, "udp_close")) return;
     p.broker.closeUdp(p.index, id);
@@ -570,7 +588,7 @@ fn allowUrl(p: *Plugin, cap: Cap, call: []const u8, url_text: []const u8) bool {
 
 /// `{"method":"GET","url":"https://…","headers":{"accept":"*/*"},"range":"bytes=0-1023"}`.
 /// Only `url` is required.
-fn hostHttpFetch(env: wasm.c.wasm_exec_env_t, ptr: [*c]const u8, len: u32) callconv(.c) i64 {
+fn hostHttpFetch(env: Caller, ptr: [*c]const u8, len: u32) i64 {
     const p = caller(env) orelse return -1;
     const text = bytes(ptr, len);
     if (text.len == 0 or text.len > request_json_max) return -1;
@@ -660,7 +678,7 @@ fn safeHeader(text: []const u8) bool {
 // -- WebSocket ------------------------------------------------------------------
 
 /// `{"url":"wss://…","protocols":["v1.signalk"]}`. Only `url` is required.
-fn hostWsConnect(env: wasm.c.wasm_exec_env_t, ptr: [*c]const u8, len: u32) callconv(.c) i64 {
+fn hostWsConnect(env: Caller, ptr: [*c]const u8, len: u32) i64 {
     const p = caller(env) orelse return -1;
     const text = bytes(ptr, len);
     if (text.len == 0 or text.len > request_json_max) return -1;
@@ -704,7 +722,7 @@ fn hostWsConnect(env: wasm.c.wasm_exec_env_t, ptr: [*c]const u8, len: u32) callc
     return p.broker.openWs(p.index, url_owned, proto_owned);
 }
 
-fn hostWsSend(env: wasm.c.wasm_exec_env_t, id: i64, ptr: [*c]const u8, len: u32) callconv(.c) i32 {
+fn hostWsSend(env: Caller, id: i64, ptr: [*c]const u8, len: u32) i32 {
     const p = caller(env) orelse return -1;
     if (!allow(p, .net_ws, "ws_send")) return -1;
     const data = bytes(ptr, len);
@@ -712,7 +730,7 @@ fn hostWsSend(env: wasm.c.wasm_exec_env_t, id: i64, ptr: [*c]const u8, len: u32)
     return p.broker.sendWs(p.index, id, data);
 }
 
-fn hostWsClose(env: wasm.c.wasm_exec_env_t, id: i64) callconv(.c) void {
+fn hostWsClose(env: Caller, id: i64) void {
     const p = caller(env) orelse return;
     if (!allow(p, .net_ws, "ws_close")) return;
     p.broker.closeWs(p.index, id);
@@ -721,12 +739,12 @@ fn hostWsClose(env: wasm.c.wasm_exec_env_t, id: i64) callconv(.c) void {
 // -- storage ---------------------------------------------------------------------
 
 fn hostStorageGet(
-    env: wasm.c.wasm_exec_env_t,
+    env: Caller,
     kptr: [*c]const u8,
     klen: u32,
     vptr: [*c]u8,
     vcap: u32,
-) callconv(.c) i32 {
+) i32 {
     const p = caller(env) orelse return -1;
     if (!allow(p, .storage, "storage_get")) return -1;
     const out: []u8 = if (vcap == 0 or vptr == null) &[_]u8{} else vptr[0..vcap];
@@ -734,12 +752,12 @@ fn hostStorageGet(
 }
 
 fn hostStoragePut(
-    env: wasm.c.wasm_exec_env_t,
+    env: Caller,
     kptr: [*c]const u8,
     klen: u32,
     vptr: [*c]const u8,
     vlen: u32,
-) callconv(.c) i32 {
+) i32 {
     const p = caller(env) orelse return -1;
     if (!allow(p, .storage, "storage_put")) return -1;
     return p.broker.storagePut(p.index, bytes(kptr, klen), bytes(vptr, vlen));
@@ -748,12 +766,12 @@ fn hostStoragePut(
 // -- files -------------------------------------------------------------------------
 
 fn hostFileRead(
-    env: wasm.c.wasm_exec_env_t,
+    env: Caller,
     handle: i64,
     offset: i64,
     ptr: [*c]u8,
     cap: u32,
-) callconv(.c) i32 {
+) i32 {
     const p = caller(env) orelse return -1;
     if (!allow(p, .files, "file_read")) return -1;
     if (cap == 0 or ptr == null) return 0;
@@ -761,94 +779,68 @@ fn hostFileRead(
     return p.broker.fileRead(p.index, handle, offset, ptr[0..want]);
 }
 
-fn hostFileWrite(env: wasm.c.wasm_exec_env_t, handle: i64, ptr: [*c]const u8, len: u32) callconv(.c) i32 {
+fn hostFileWrite(env: Caller, handle: i64, ptr: [*c]const u8, len: u32) i32 {
     const p = caller(env) orelse return -1;
     if (!allow(p, .files, "file_write")) return -1;
     return p.broker.fileWrite(p.index, handle, bytes(ptr, len));
 }
 
-fn hostFileClose(env: wasm.c.wasm_exec_env_t, handle: i64) callconv(.c) void {
+fn hostFileClose(env: Caller, handle: i64) void {
     const p = caller(env) orelse return;
     if (!allow(p, .files, "file_close")) return;
     p.broker.fileClose(p.index, handle);
 }
 
-/// The symbol table, exactly PROTOTYPE.md's frozen import list. WAMR keeps the
-/// array pointer rather than copying, so this is a container-level var.
-var natives = wasm.nativeSymbols(&.{
-    .{ .name = "log", .func = @ptrCast(&hostLog), .signature = "(i*~)" },
-    .{ .name = "now_ms", .func = @ptrCast(&hostNowMs), .signature = "()I" },
-    .{ .name = "mono_ms", .func = @ptrCast(&hostMonoMs), .signature = "()I" },
-    .{ .name = "publish", .func = @ptrCast(&hostPublish), .signature = "(*~)i" },
-    .{ .name = "ais_upsert", .func = @ptrCast(&hostAisUpsert), .signature = "(*~)i" },
-    .{ .name = "overlay", .func = @ptrCast(&hostOverlay), .signature = "(*~)i" },
-    .{ .name = "chrome_status", .func = @ptrCast(&hostChromeStatus), .signature = "(*~)" },
-    .{ .name = "table_declare", .func = @ptrCast(&hostTableDeclare), .signature = "(*~)i" },
-    .{ .name = "table_update", .func = @ptrCast(&hostTableUpdate), .signature = "(*~)i" },
-    .{ .name = "alert", .func = @ptrCast(&hostAlert), .signature = "(*~)i" },
-    .{ .name = "tcp_connect", .func = @ptrCast(&hostTcpConnect), .signature = "(*~i)I" },
-    .{ .name = "tcp_send", .func = @ptrCast(&hostTcpSend), .signature = "(I*~)i" },
-    .{ .name = "tcp_close", .func = @ptrCast(&hostTcpClose), .signature = "(I)" },
-    .{ .name = "timer_set", .func = @ptrCast(&hostTimerSet), .signature = "(Ii)I" },
-    .{ .name = "timer_cancel", .func = @ptrCast(&hostTimerCancel), .signature = "(I)" },
-    .{ .name = "subscribe", .func = @ptrCast(&hostSubscribe), .signature = "(*~)i" },
-    .{ .name = "ais_subscribe", .func = @ptrCast(&hostAisSubscribe), .signature = "()i" },
-    .{ .name = "view_subscribe", .func = @ptrCast(&hostViewSubscribe), .signature = "()i" },
-    .{ .name = "bus_publish", .func = @ptrCast(&hostBusPublish), .signature = "(*~*~)i" },
-    .{ .name = "udp_open", .func = @ptrCast(&hostUdpOpen), .signature = "(i)I" },
-    .{ .name = "udp_send", .func = @ptrCast(&hostUdpSend), .signature = "(I*~*~i)i" },
-    .{ .name = "udp_close", .func = @ptrCast(&hostUdpClose), .signature = "(I)" },
-    .{ .name = "http_fetch", .func = @ptrCast(&hostHttpFetch), .signature = "(*~)I" },
-    .{ .name = "ws_connect", .func = @ptrCast(&hostWsConnect), .signature = "(*~)I" },
-    .{ .name = "ws_send", .func = @ptrCast(&hostWsSend), .signature = "(I*~)i" },
-    .{ .name = "ws_close", .func = @ptrCast(&hostWsClose), .signature = "(I)" },
-    .{ .name = "storage_get", .func = @ptrCast(&hostStorageGet), .signature = "(*~*~)i" },
-    .{ .name = "storage_put", .func = @ptrCast(&hostStoragePut), .signature = "(*~*~)i" },
-    .{ .name = "file_read", .func = @ptrCast(&hostFileRead), .signature = "(II*~)i" },
-    .{ .name = "file_write", .func = @ptrCast(&hostFileWrite), .signature = "(I*~)i" },
-    .{ .name = "file_close", .func = @ptrCast(&hostFileClose), .signature = "(I)" },
-});
+/// The symbol table, exactly PROTOTYPE.md's frozen import list.
+const natives = [_]wasm.Native{
+    wasm.native("log", hostLog),
+    wasm.native("now_ms", hostNowMs),
+    wasm.native("mono_ms", hostMonoMs),
+    wasm.native("publish", hostPublish),
+    wasm.native("ais_upsert", hostAisUpsert),
+    wasm.native("overlay", hostOverlay),
+    wasm.native("chrome_status", hostChromeStatus),
+    wasm.native("table_declare", hostTableDeclare),
+    wasm.native("table_update", hostTableUpdate),
+    wasm.native("alert", hostAlert),
+    wasm.native("alert_clear", hostAlertClear),
+    wasm.native("tcp_connect", hostTcpConnect),
+    wasm.native("tcp_send", hostTcpSend),
+    wasm.native("tcp_close", hostTcpClose),
+    wasm.native("timer_set", hostTimerSet),
+    wasm.native("timer_cancel", hostTimerCancel),
+    wasm.native("subscribe", hostSubscribe),
+    wasm.native("ais_subscribe", hostAisSubscribe),
+    wasm.native("view_subscribe", hostViewSubscribe),
+    wasm.native("bus_publish", hostBusPublish),
+    wasm.native("udp_open", hostUdpOpen),
+    wasm.native("udp_send", hostUdpSend),
+    wasm.native("udp_close", hostUdpClose),
+    wasm.native("http_fetch", hostHttpFetch),
+    wasm.native("ws_connect", hostWsConnect),
+    wasm.native("ws_send", hostWsSend),
+    wasm.native("ws_close", hostWsClose),
+    wasm.native("storage_get", hostStorageGet),
+    wasm.native("storage_put", hostStoragePut),
+    wasm.native("file_read", hostFileRead),
+    wasm.native("file_write", hostFileWrite),
+    wasm.native("file_close", hostFileClose),
+};
 
-/// Register the import table under module name `lookout`. Process-global, like
-/// the runtime: call once after `wasm.initRuntime`, before the first
-/// instantiation. The host does this.
-pub fn registerNatives() wasm.Error!void {
-    try wasm.registerNatives("lookout", &natives);
-    wasm.c.wasm_runtime_set_enlarge_mem_error_callback(&memoryRefused, null);
+/// Give the import table to the runtime. Process-global: call once, before the
+/// first instance. A module that imports a name that is not here does not
+/// instantiate.
+pub fn registerNatives() void {
+    wasm.natives = &natives;
+    wasm.on_refused = &memoryRefused;
 }
 
-pub fn unregisterNatives() void {
-    wasm.c.wasm_runtime_set_enlarge_mem_error_callback(null, null);
-    wasm.unregisterNatives("lookout", &natives);
-}
-
-/// A `memory.grow` the runtime refused, which is the linear-memory budget
-/// biting. WAMR has already answered the module -1, so the plugin sees its own
+/// A `memory.grow` the engine refused, which is the linear-memory budget
+/// biting. The module has its -1 already, so the plugin sees its own
 /// allocation fail and decides what to do; this only makes the refusal
 /// visible, on the plugin's own dispatch thread.
-///
-/// MAX_SIZE_REACHED is the ceiling. Anything else is the host itself out of
-/// memory, which is not the plugin's budget and is not named as one.
-fn memoryRefused(
-    inc_pages: u32,
-    current_bytes: u64,
-    memory_index: u32,
-    reason: wasm.c.enlarge_memory_error_reason_t,
-    inst: wasm.c.wasm_module_inst_t,
-    env: wasm.c.wasm_exec_env_t,
-    user_data: ?*anyopaque,
-) callconv(.c) void {
-    _ = memory_index;
-    _ = user_data;
-    // The exec env is the interpreter's and is set for the whole call, but the
-    // instance carries the same pointer for the paths where it is not.
-    const raw = (if (env != null) wasm.callerUserData(env) else null) orelse
-        wasm.c.wasm_runtime_get_custom_data(inst) orelse return;
-    const p: *Plugin = @ptrCast(@alignCast(raw));
-    if (reason != @as(@TypeOf(reason), @intCast(wasm.c.MAX_SIZE_REACHED))) {
-        p.broker.say(level_err, p.id, "memory.grow of {d} page(s) failed inside the host", .{inc_pages});
-        return;
-    }
+fn memoryRefused(user_data: ?*anyopaque, inc_pages: u32, current_bytes: u64) void {
+    const p: *Plugin = @ptrCast(@alignCast(user_data orelse return));
     p.noteBudget(
         .memory,
         "throttled: memory.grow of {d} page(s) refused at the {d} MiB linear-memory budget ({d} MiB in use)",
@@ -878,7 +870,7 @@ fn withConnections(fx: *Fixture, id: []const u8, base: broker.SourceId) !Plugin 
         .id = id,
         .source = base,
         .source_span = 1 + 8,
-        .caps = Caps.initEmpty(),
+        .caps = Caps.empty,
     };
     for (0..p.source_span) |k| {
         try fx.vessels.registerSource(base + @as(broker.SourceId, @intCast(k)));
@@ -995,7 +987,7 @@ test "every mediated call is refused without its capability, and named in the lo
     defer fx.deinit(a);
     const b = &fx.br;
 
-    var p = Plugin{ .broker = b, .index = 0, .id = "org.beetlebug.greedy", .source = 1, .caps = Caps.initEmpty() };
+    var p = Plugin{ .broker = b, .index = 0, .id = "org.beetlebug.greedy", .source = 1, .caps = Caps.empty };
     const gated = [_]Cap{ .net_udp, .net_http, .net_ws, .storage, .files };
     for (gated, 0..) |cap, i| {
         try t.expect(!allow(&p, cap, cap.name()));
@@ -1012,14 +1004,14 @@ test "every mediated call is refused without its capability, and named in the lo
     // A capability the manifest DOES ask for, switched off by the mariner,
     // reads differently: the reader has a switch to find, not a manifest to
     // edit.
-    var asked = Caps.initEmpty();
+    var asked = Caps.empty;
     asked.insert(.alerts_raise);
     var q = Plugin{
         .broker = b,
         .index = 1,
         .id = "org.beetlebug.revoked",
         .source = 2,
-        .caps = Caps.initEmpty(),
+        .caps = Caps.empty,
         .asked = asked,
     };
     try t.expect(!allow(&q, .alerts_raise, "alert"));
@@ -1032,7 +1024,7 @@ test "a URL outside the manifest's host list is refused before a socket opens" {
     defer fx.deinit(a);
     const b = &fx.br;
 
-    var caps = Caps.initEmpty();
+    var caps = Caps.empty;
     caps.insert(.net_http);
     caps.insert(.net_ws);
     var p = Plugin{
@@ -1076,7 +1068,7 @@ test "a plugin granted local dials the boat's network and nothing beyond it" {
     defer fx.deinit(a);
     const b = &fx.br;
 
-    var caps = Caps.initEmpty();
+    var caps = Caps.empty;
     caps.insert(.net_tcp_client);
     var p = Plugin{
         .broker = b,
@@ -1135,7 +1127,7 @@ test "a udp grant binds the ports it named and no others" {
     defer fx.deinit(a);
     const b = &fx.br;
 
-    var caps = Caps.initEmpty();
+    var caps = Caps.empty;
     caps.insert(.net_udp);
     var p = Plugin{
         .broker = b,
@@ -1180,7 +1172,7 @@ test "a local grant lets a mariner's own server through and stops a public one" 
     const fx = try Fixture.init(a);
     defer fx.deinit(a);
 
-    var caps = Caps.initEmpty();
+    var caps = Caps.empty;
     caps.insert(.net_ws);
     var p = Plugin{
         .broker = &fx.br,

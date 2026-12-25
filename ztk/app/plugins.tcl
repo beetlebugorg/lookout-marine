@@ -2,11 +2,12 @@
 #
 # A plugin says for each of its settings which page it belongs to, how it is
 # called, and which values it can have. So these pages know no plugin by name:
-# "Boat data", "Vessels", and "Alarms" show what the plugins have for them.
+# "Boat data", "Ships", and "Alarms" show what the plugins have for them.
 #
 #   plugin::Section NAME     writes the rows for vessels, alarms, connections, ...
 #   plugin::Set ID KEY VALUE
 #   plugin::Offer PATH       shows a .lkplug file, and asks before it installs
+#   plugin::Hear             shows what a plugin says for the mariner, and goes on
 #
 # A change works at once. Only a connection has a button, because an address
 # that is half written is a wrong one.
@@ -31,20 +32,48 @@ namespace eval plugin {
         org.beetlebug.signalk servers "Signal K on this device" {name "" host localhost port 3000 websocket 1 enabled 1}
     }
     # The pages that show the state of a plugin, and ask for it while they are open
-    variable live {Settings "Boat data" Vessels Alarms Plugins Plugin Display}
+    variable live {Settings "Boat data" Ships Alarms Plugins Plugin Display}
 }
 
 page::define "Boat data" {plugin::Section connections}
-page::define Vessels plugin::Vessels
+page::define Ships plugin::Ships
 page::define Alarms {plugin::Section alarms}
 page::define Connection plugin::Connection plugin::Title
 page::define Plugins plugin::List
 page::define Plugin plugin::One plugin::Name
 page::define Install plugin::Question plugin::Asks
 page::section "Boat data" plugin::Linked
-page::section Vessels
+page::section Ships
 page::section Alarms
 page::section Plugins
+
+# ---- What a plugin says for the mariner
+#
+# A plugin in the state `notice` has words that belong on the chart, such as
+# "No ships heard for 3 min". The line at the top shows them after the words of
+# the app, and a press opens the plugins. The core has no event for it, so the
+# app asks each 5 seconds. A plugin of somebody else can write there too: the
+# line has one row, so the words end at 60 letters.
+
+proc plugin::Hear {} {
+    after cancel plugin::Hear
+    after 5000 plugin::Hear
+    ::lookout::plugin list -command plugin::Heard
+}
+
+proc plugin::Heard {status value args} {
+    if {$status ne "ok"} return
+    hud::status notice [Notice $value] {page::open Plugins}
+}
+
+# The words of the first plugin that has some, or ""
+proc plugin::Notice {all} {
+    foreach p $all {
+        if {![dict get $p live] || [dict get $p state] ne "notice"} continue
+        set text [string trim [regsub -all {\s+} [dict get $p detail] " "]]
+        if {$text ne ""} { return [string range $text 0 59] }
+    }
+}
 
 # ---- What the core says
 
@@ -106,8 +135,8 @@ proc plugin::Did {status value args} {
 
 # ---- The rows of a page
 
-proc plugin::Vessels {} {
-    page::to "Vessels around you" "A list, with the closest pass first" "" {page::go Table "" ""}
+proc plugin::Ships {} {
+    page::to "Ships around you" "A list, with the closest pass first" "" {page::go Table "" ""}
     Section vessels
 }
 
@@ -115,6 +144,7 @@ proc plugin::Section {section} {
     variable all
     variable known
     Watch
+    set ::nearby::told 0
     set any 0
     foreach p $all {
         set id [dict get $p id]
@@ -365,7 +395,7 @@ proc plugin::One {id} {
     foreach r $rights {
         page::on [Line [dict get $r about]] "" [dict get $r on] [list plugin::Grant $id [dict get $r id]]
     }
-    if {$rights ne "" && [dict get $p origin] eq "bundled"} { page::say "The app needs these for the boat, the vessels, and the alarms. Switch one off only if you know why." }
+    if {$rights ne "" && [dict get $p origin] eq "bundled"} { page::say "The app needs these for the boat, the ships, and the alarms. Switch one off only if you know why." }
     if {[dict get $p origin] eq "installed"} {
         page::buttons [list [list [expr {$sure ? "Yes, uninstall it" : "Uninstall"}] [list plugin::Uninstall $id]]]
         page::say "What it drew and its settings go too."
@@ -431,7 +461,10 @@ proc plugin::Question {path} {
         set adds [dict get $old adds]
         if {$adds ne ""} { page::head "New: it wants to" } else { page::say "It asks for nothing new." }
         foreach line $adds { page::state [Line $line] "" "" none }
-        set rights [lmap line $rights { if {$line in $adds} continue; set line }]
+        set off [dict get $old off]
+        if {$off ne ""} { page::head "You switched off, and it stays off" }
+        foreach line $off { page::state [Line $line] "" Off off }
+        set rights [lmap line $rights { if {$line in $adds || $line in $off} continue; set line }]
         if {$rights ne ""} { page::head "It has already" }
     } else { page::head "It wants to" }
     if {$rights eq "" && !$update} { page::say "It asks for nothing." }
@@ -456,6 +489,7 @@ proc plugin::Works {p} {
     # A plugin that runs has numbers in its detail that change each second.
     switch $state {
         running - "" { list On good "" }
+        notice { list On good $why }
         degraded - starting { list Waiting none $why }
         disabled - stopped { list Off off $why }
         default { list [string totitle $state] none $why }

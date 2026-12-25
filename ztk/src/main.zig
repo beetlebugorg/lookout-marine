@@ -72,6 +72,10 @@ fn start(init: std.process.Init) !void {
     const gpa = init.gpa;
     const args = try init.minimal.args.toSlice(init.arena.allocator());
     const a = init.arena.allocator();
+    // The call gives the program the app slot of ztcl, which `ztk bundle
+    // --runner` of `zig build package` needs to give the Windows program its
+    // icon, its version, and no console window. The app stays in app/.
+    if (builtin.os.tag == .windows) _ = try ztk.appbin.own(init.io, a);
     const own = args.len > 1 and std.mem.endsWith(u8, args[1], ".tcl");
     var rest = args[@min(if (own) @as(usize, 2) else 1, args.len)..];
     // A phone has no command line.
@@ -87,6 +91,10 @@ fn start(init: std.process.Init) !void {
         std.process.exit(1);
     };
 
+    screen = .{ .gpa = gpa, .io = init.io, .wake = wake };
+    // After ui.deinit: the widget of the chart gives its pixels back to the
+    // screen when it ends.
+    defer screen.deinit();
     try ui.init(gpa, .{
         .io = init.io,
         .environ_map = init.environ_map,
@@ -124,7 +132,6 @@ fn start(init: std.process.Init) !void {
     // that no event can end.
     ui.app.inbox_sources += 1;
 
-    screen = .{ .gpa = gpa, .io = init.io, .wake = wake };
     // The snapshot of ztk draws with the CPU and has a hole for a texture, and
     // a test with no display takes pictures with it.
     if (init.environ_map.get("LOOKOUT_COPY") != null or init.environ_map.get("ZTK_HEADLESS") != null) screen.share = false;
@@ -160,6 +167,7 @@ fn start(init: std.process.Init) !void {
     };
     if (store) |s| ch.remembers = c.lookout_store_has(s, c.store_view, "zoom") != 0;
     @import("areas/mariner.zig").recall(&ch);
+    @import("areas/setup.zig").recall(&ch);
     view.ch = &ch;
     view.screen = &screen;
     try view.register(ui.app);
@@ -176,6 +184,7 @@ fn start(init: std.process.Init) !void {
     try ui.app.it.register("lookout::plugin", @import("areas/plugin.zig").run);
     try ui.app.it.register("lookout::table", @import("areas/table.zig").run);
     try ui.app.it.register("lookout::mariner", @import("areas/mariner.zig").run);
+    try ui.app.it.register("lookout::setup", @import("areas/setup.zig").run);
     try ui.app.it.register("lookout::build", build);
     try ui.app.it.register("lookout::font", @import("areas/font.zig").run);
     try ui.app.it.register("lookout::format", @import("areas/format.zig").run);

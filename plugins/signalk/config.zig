@@ -16,6 +16,7 @@
 const std = @import("std");
 const lk = @import("lk2");
 const transport = @import("transport.zig");
+const delta = @import("delta.zig");
 
 /// Longest own-ship identity a hello can name. An MRN with a UUID is 65 bytes.
 /// A longer one is not kept, so own ship reads as unnamed instead of matching
@@ -30,6 +31,23 @@ pub const Stream = struct {
     /// From the server's hello. Deltas under this context are own ship and not
     /// an AIS target.
     self_id: lk.Str(max_identity) = .{},
+    /// The MMSI of the boat, or 0 when the server has not said it. A server that
+    /// names the boat by a UUID sends its own transponder back as a ship.
+    own_mmsi: u32 = 0,
+    /// Where the boat was in the last minute, from the positions of own ship.
+    /// An echo of our transponder stands at one of these places, and a real
+    /// ship with our MMSI does not.
+    own_echo: lk.Echo = .{},
+    /// The server's clock in its hello, and ours when the stream opened. The two
+    /// say how old a value from the server's memory is.
+    hello_ms: ?i64 = null,
+    opened_ms: i64 = 0,
+    /// Which source of the server holds each value. It outlives a reconnect: the
+    /// server then sends the last value of each source again, in no order, and
+    /// the boat stays where it was.
+    hold: lk.Hold(delta.Path) = .{},
+    /// What a magnetic heading of this server needs to become a true one.
+    variation: lk.Variation = .{},
 };
 
 pub const Connections = lk.connections(.{
@@ -39,9 +57,10 @@ pub const Connections = lk.connections(.{
         "Give its address, and everything switched on here feeds the same chart.",
     .empty = "No servers yet.",
     .add_label = "Add Server",
-    // A server announces its WEBSOCKET, on port 3000, and not the plain stream
-    // on 8375. A discovered row therefore arrives with the websocket switched
-    // on, or it would dial the web page.
+    // This is the WEBSOCKET of a server, on port 3000. A discovered row therefore
+    // arrives with the websocket switched on, or it would dial the web page. A
+    // server can announce its plain stream on 8375 too, as `_signalk-tcp._tcp`.
+    // It brings the same data, and one row for each server is enough.
     //
     // `_signalk-http._tcp` is the same server announced a second time, and
     // this plugin does not speak HTTP, so it is left alone.
@@ -76,6 +95,11 @@ pub const Connections = lk.connections(.{
             .desc = "Read the WebSocket stream instead of the plain one. " ++
                 "The reference server serves it on port 3000.",
             .default = false,
+        },
+        mmsi: lk.Text = .{
+            .label = "Your MMSI",
+            .desc = "The number of your own AIS transponder, when this source hears it as a ship. A ship with this number near your boat is then not shown.",
+            .optional = true,
         },
     },
     .State = Stream,

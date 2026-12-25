@@ -19,11 +19,11 @@ extern "C" {
  *   {"app":{"name":"Lookout Marine","summary":"...","license":"MIT",
  *           "copyright":"...","url":"...","text":"<the full MIT text>"},
  *    "components":[
- *      {"id":"wamr","name":"WebAssembly Micro Runtime","group":"Plugins",
- *       "summary":"...","license":"Apache 2.0 with the LLVM exception",
- *       "license_short":"Apache-2.0",
- *       "license_note":"...","version":"WAMR-2.4.5","commit":"25bd7eb...",
- *       "pinned_in":"scripts/build-wamr.sh","copyright":"...","url":"...",
+ *      {"id":"ztcl","name":"ztcl","group":"Plugins",
+ *       "summary":"...","license":"BSD 2-Clause",
+ *       "license_short":"BSD-2-Clause",
+ *       "license_note":"...","version":"1.0.0","commit":"25bd7eb...",
+ *       "pinned_in":"build.zig.zon","copyright":"...","url":"...",
  *       "shells":["macos","ios","android","linux","windows"],
  *       "text":"<the full license text>","notice":""}]}
  *
@@ -384,8 +384,8 @@ double lookout_zoom_delta_for_scale(double current_denominator,
 /* A struct tag with no typedef, because the call has the same name, the way
  * `struct stat` and stat() do. */
 struct lookout_depth_plan {
-    /* The boat the plan was made for, in metres. The clearance is snapped to
-     * the nearest one the unit offers. A draft of zero or less stands for the
+    /* The boat the plan was made for, in metres. The clearance is the next
+     * larger one that the unit offers, or the largest. A draft of zero or less stands for the
      * starting keelboat: 1.7 m with 0.6 m, or 5.5 ft with 2 ft. */
     double draft_m;
     double clearance_m;
@@ -409,7 +409,9 @@ struct lookout_depth_plan {
     double safety_depth;
     double safety_contour;
     double deep_contour;
-    double clearances[4];    /* the clearances offered, smallest first */
+    /* The clearances offered, smallest first. A unit with fewer than five has a
+     * 0 in the rest: leave those out. */
+    double clearances[5];
     double metres_per_unit;  /* 1, or LOOKOUT_METRES_PER_FOOT */
     /* One press of the draft stepper, and the deepest draft the step accepts:
      * 0.5 and 100 ft, or 0.1 and 30 m. The plan's draft is held between one

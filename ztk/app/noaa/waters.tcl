@@ -17,6 +17,10 @@ namespace eval noaa {
     variable stale 0
     variable slow 0
     variable agreed 0
+    # The counts of new editions and withdrawn charts that a person has seen on the page
+    variable seen {0 0}
+    # The water that a person ordered last, to look at when its charts are here
+    variable aim ""
     variable about {
         d1 "Maine to New Jersey" d5 "New Jersey to North Carolina" d7 "South Carolina to Florida, Puerto Rico"
         d8 "Florida to Texas, and the rivers" d9 "All five, and the St Lawrence" d11 "The whole coast"
@@ -44,6 +48,12 @@ proc noaa::Load {ok words} {
 }
 
 proc noaa::open {} {
+    Look
+    if {[page::at] eq ""} { page::open Charts }
+    page::go Waters
+}
+# The page begins with the waters that this device has.
+proc noaa::Look {} {
     variable picked
     variable touched
     set s [::lookout::noaa state]
@@ -51,8 +61,6 @@ proc noaa::open {} {
     # A choice of this person stays while the app works on it.
     if {!$touched || ![Busy $s]} { set touched 0; set picked [Chosen $s] }
     if {$s ne "" && ![dict get $s catalog]} { ::lookout::noaa refresh }
-    if {[page::at] eq ""} { page::open Charts }
-    page::go Waters
 }
 
 proc noaa::Chosen {s} {
@@ -65,6 +73,14 @@ proc noaa::here {} {
 }
 proc noaa::Busy {s} { expr {$s ne "" && [dict get $s work] eq "running"} }
 
+# 1 when there is nothing to order: the work has begun, or all is here.
+proc noaa::Ready {} {
+    variable picked
+    variable cost
+    if {[Busy [::lookout::noaa state]]} { return 1 }
+    expr {$picked ne "" && [lindex $cost 0] eq $picked && ![dict get [lindex $cost 1] charts] && [dict get [lindex $cost 1] gone] eq ""}
+}
+
 proc noaa::Changed {} {
     variable picked
     variable touched
@@ -74,6 +90,29 @@ proc noaa::Changed {} {
     if {!$touched} { set picked [Chosen [::lookout::noaa state]] }
     page::refresh Waters
     page::refresh Charts
+    Tell
+}
+
+# The charts here that NOAA has in a new edition, and those that it withdrew
+proc noaa::Old {} {
+    set s [::lookout::noaa state]
+    if {$s eq "" || [Busy $s]} { return {0 0} }
+    list [dict get $s outdated] [dict get $s withdrawn]
+}
+
+# The line at the top says it until a person has seen it on the page.
+proc noaa::Tell {} {
+    variable seen
+    lassign [Old] new gone
+    lassign $seen new_seen gone_seen
+    # While work runs, the counts are not known.
+    if {![Busy [::lookout::noaa state]]} {
+        set all [expr {[page::at] eq "Waters"}]
+        if {$all || $new < $new_seen} { set new_seen $new }
+        if {$all || $gone < $gone_seen} { set gone_seen $gone }
+        set seen [list $new_seen $gone_seen]
+    }
+    hud::status editions [expr {$new > $new_seen ? "NOAA has new editions" : $gone > $gone_seen ? "NOAA has withdrawn charts" : ""}] noaa::open
 }
 
 # ---- The page
@@ -84,9 +123,14 @@ proc noaa::Page {} {
     set s [::lookout::noaa state]
     if {$s eq ""} { page::say "This device gives the app no folder for its charts."; return }
     set old [dict get $s outdated]
+    after idle noaa::Tell
     if {$old && ![Busy $s]} {
         page::state "NOAA has new editions" "Of [charts::Count $old chart] on this device" "" none
         page::buttons [list [list "Get [charts::Count $old {new edition}]" noaa::Update main]]
+    }
+    set gone [dict get $s withdrawn]
+    if {$gone && ![Busy $s]} {
+        page::state "NOAA has withdrawn [charts::Count $gone chart]" "[expr {$gone == 1 ? "It gets" : "They get"}] no updates any more." "" bad
     }
     lassign [page::own map] w new
     if {$new} { Map $w }
@@ -151,7 +195,10 @@ proc noaa::Foot {s} {
     } elseif {$gone ne ""} {
         page::say "[Names $gone] will go from this device"
         page::buttons {{"Take away" noaa::Get main}}
-    } elseif {$picked eq ""} { page::say "Choose your waters. The charts are free." } else {
+    } elseif {$picked eq ""} {
+        page::say "Choose your waters. The charts are free."
+        page::buttons {{"Get them" "" main}}
+    } else {
         page::say "[charts::Count [dict get $c here] chart], all here"
     }
 }
@@ -221,10 +268,28 @@ proc noaa::Get {} {
 proc noaa::Apply {args} {
     variable picked
     variable touched 1
+    variable aim
+    set here [Chosen [::lookout::noaa state]]
+    set aim [lindex [lmap id $picked { if {$id in $here} continue; set id }] 0]
     ready::order
     ::lookout::noaa apply $picked {*}$args
+    if {[page::at] eq "Waters"} setup::next
 }
-proc noaa::Update {} { ready::order; ::lookout::noaa update }
+proc noaa::Update {} { variable aim ""; ready::order; ::lookout::noaa update }
+
+# {LON LAT ZOOM ROTATION} that shows all of the water that a person ordered, or nothing
+proc noaa::Whole {} {
+    variable aim
+    foreach r [::lookout::noaa regions] {
+        if {[dict get $r id] ne $aim} continue
+        lassign [dict get $r box] west south east north
+        set wide [expr {($east - $west) / 360.0}]
+        set high [expr {[Up $south] - [Up $north]}]
+        # The world is 256 points wide at zoom 0.
+        set zoom [expr {log(min([winfo width .] / $wide, [winfo height .] / $high) / 256) / log(2) - .2}]
+        return [list [expr {($west + $east) / 2.0}] [expr {($south + $north) / 2.0}] $zoom 0]
+    }
+}
 proc noaa::Again {} {
     variable picked
     set picked [Chosen [::lookout::noaa state]]

@@ -269,8 +269,9 @@ int lookout_plugins_load_installed(lookout *h);
  *
  * When the id is already loaded, an "installed" object rides beside it so the
  * sheet can call out the delta: {"version":..,"origin":..,"adds":[..],
- * "drops":[..],"downgrade":true|false} — adds/drops are consent sentences the
- * new package gains/loses against the running copy. A refused package answers
+ * "off":[..],"drops":[..],"downgrade":true|false} — adds/drops are consent
+ * sentences the new package gains/loses against the running copy, and off is
+ * what the mariner switched off, which stays off. A refused package answers
  * {"error":"<one sentence, ready to show>"}. Borrowed until the next plugin
  * query; NULL only when no plugin layer can come up. */
 const char *lookout_plugin_inspect(lookout *h, const char *path, size_t *out_len);
@@ -279,7 +280,7 @@ const char *lookout_plugin_inspect(lookout *h, const char *path, size_t *out_len
  * exactly manifest.json and the manifest's <id>.wasm; anything else refuses
  * by name), place under the per-user plugin directory, and load hot — the
  * plugin draws without a restart. Reinstalling an id replaces the running
- * copy and resets its grants to the consented set; while LOOKOUT_PLUGINS
+ * copy, and a grant the mariner switched off stays off; while LOOKOUT_PLUGINS
  * carries the same id, the files land but the developer copy keeps running. A
  * package claiming the id of a BUNDLED plugin is refused outright, because
  * those ids belong to the application, and the sentence names the plugin it
@@ -319,6 +320,20 @@ const char *lookout_plugin_config_get(lookout *h, const char *id, size_t *out_le
  * Returns 0, or -1 when the id is unknown, the plugin declares no settings, or
  * the JSON is not an object. Persisting the values is the shell's job. */
 int lookout_plugin_config_set(lookout *h, const char *id, const char *json);
+
+/* Give the settings that the shell saved for one plugin, in the same form.
+ * Call it for each plugin BEFORE lookout_plugins_load and
+ * lookout_plugins_load_installed. The plugin then starts with them. With
+ * lookout_plugin_config_set after the load it starts on its defaults, and works
+ * with those until the change arrives.
+ *
+ * A plugin that runs already, as one of LOOKOUT_PLUGINS does after
+ * lookout_open, gets them as a change. For one that is not there they wait
+ * until it loads, also when it is installed later. A value that no longer fits
+ * the plugin leaves the default of that one setting.
+ *
+ * Returns 0, or -1 when a running plugin refuses them. */
+int lookout_plugin_config_saved(lookout *h, const char *id, const char *json);
 
 /* ---- plugin tables -------------------------------------------------------- */
 
@@ -404,6 +419,9 @@ int lookout_plugin_table_open(lookout *h, const char *id, const char *key, int o
  * the body, so a plugin restating the same danger updates its alert instead of
  * stacking another, and two vessels closing stay two alarms. An alert whose
  * plugin unloads, or loses the alerts.raise grant, is withdrawn with it.
+ *
+ * The host raises an alarm of its own when the position of the boat was there
+ * and is lost for 30 seconds. Its "plugin" is "lookout".
  *
  * Borrowed until the next plugin query; NULL when no plugin layer is up. */
 const char *lookout_plugin_alerts_json(lookout *h, size_t *out_len);

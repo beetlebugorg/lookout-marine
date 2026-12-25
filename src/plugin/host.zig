@@ -31,15 +31,11 @@
 //! thread exits. The I/O thread never joins or waits on a stuck thread — if it
 //! did, one bad plugin would take the sockets and timers down with it.
 //!
-//! LIFETIMES WAMR IMPOSES. Two buffers must outlive an instance and neither is
-//! copied by the runtime: the module BYTES (loaded in place and patched) and
-//! the NativeSymbol array (broker.zig holds that one in a container-level var).
-//! Each registry entry therefore owns its byte buffer until the instance is
-//! gone. The registry itself must not move while the dispatch threads are
+//! LIFETIMES. The registry itself must not move while the dispatch threads are
 //! running — each holds a pointer into it — so loading is refused once `start`
 //! has been called.
 //!
-//! A TRAPPED PLUGIN IS TAKEN OUT OF SERVICE FIRST. WAMR's exception text is
+//! A TRAPPED PLUGIN IS TAKEN OUT OF SERVICE FIRST. The text of the trap is
 //! logged, the instance is never entered again, and everything the plugin
 //! contributed — overlay objects, vessel paths, AIS targets, sockets, timers,
 //! queued events — is dropped. A chartplotter that keeps drawing the last
@@ -147,6 +143,7 @@ pub const Tab = manifest_mod.Tab;
 pub const Field = manifest_mod.Field;
 pub const List = manifest_mod.List;
 pub const Manifest = manifest_mod.Manifest;
+pub const manifestRefusal = manifest_mod.refusal;
 pub const max_fields = manifest_mod.max_fields;
 pub const max_text_bytes = manifest_mod.max_text_bytes;
 pub const max_list_rows = manifest_mod.max_list_rows;
@@ -302,12 +299,10 @@ pub const Origin = enum {
 /// which is what lets a plugin install while the chart runs.
 pub const Entry = struct {
     manifest: Manifest,
-    /// WAMR loads the module in place and keeps referring to this buffer.
-    bytes: []align(8) u8,
     module: wasm.Module,
-    inst: wasm.Instance,
+    inst: *wasm.Instance,
     /// Heap-allocated so its address, which every native reaches through
-    /// `wasm.callerUserData`, survives the registry list growing.
+    /// `Instance.user_data`, survives the registry list growing.
     state: *broker.Plugin,
     /// The value in force for each field of `manifest.settings`, in the same
     /// order. Guarded by the host's `cfg_mu`: a shell writes these from its own
@@ -353,7 +348,7 @@ pub const Entry = struct {
     origin: Origin = .bundled,
     /// The capabilities in force: the manifest's set minus what the mariner
     /// switched off in Settings. `state.caps` is always a copy of this.
-    grants: broker.Caps = broker.Caps.initEmpty(),
+    grants: broker.Caps = broker.Caps.empty,
     /// The directory this plugin was loaded from, owned. For an installed
     /// plugin that is its own directory under the install root — the one
     /// `uninstall` deletes; for a flat set it is the shared directory, which
@@ -369,7 +364,50 @@ pub const Entry = struct {
     }
 };
 
+/// The settings that a shell kept from the last run, by plugin id. The shell
+/// gives them before the plugins load, so the config of `lk_start` is the true
+/// one and not the defaults of the manifest.
+///
+/// The caller of the host owns it. The host takes an entry out when the plugin
+/// has started with it: from there on the values in force are the plugin's.
+pub const SavedConfigs = struct {
+    alloc: std.mem.Allocator,
+    map: std.StringHashMapUnmanaged([]u8) = .empty,
+
+    pub fn deinit(self: *SavedConfigs) void {
+        var it = self.map.iterator();
+        while (it.next()) |e| {
+            self.alloc.free(e.key_ptr.*);
+            self.alloc.free(e.value_ptr.*);
+        }
+        self.map.deinit(self.alloc);
+    }
+
+    /// Keep `json` for the plugin `id`, in place of what was there.
+    pub fn put(self: *SavedConfigs, id: []const u8, json: []const u8) !void {
+        const text = try self.alloc.dupe(u8, json);
+        errdefer self.alloc.free(text);
+        if (self.map.getPtr(id)) |old| {
+            self.alloc.free(old.*);
+            old.* = text;
+            return;
+        }
+        const key = try self.alloc.dupe(u8, id);
+        errdefer self.alloc.free(key);
+        try self.map.put(self.alloc, key, text);
+    }
+
+    fn drop(self: *SavedConfigs, id: []const u8) void {
+        const e = self.map.fetchRemove(id) orelse return;
+        self.alloc.free(e.key);
+        self.alloc.free(e.value);
+    }
+};
+
 pub const Options = struct {
+    /// What the shell saved, for `lk_start`. Null starts each plugin on its
+    /// defaults.
+    saved: ?*SavedConfigs = null,
     /// `LOOKOUT_NMEA=host:port`, passed to the nmea0183 plugin's config.
     nmea_host: []const u8 = "127.0.0.1",
     nmea_port: u16 = 10110,
@@ -414,32 +452,21 @@ const max_reason: usize = broker.max_status - 40;
 /// Short: by this point the plugin has already had `shutdown_ms` to drain.
 const shutdown_grace_ms: u32 = 100;
 
-/// Native stack for a dispatch thread, one per plugin. Ample for the fast
-/// interpreter plus the JSON the natives parse, and small enough to be cheap
-/// per plugin.
-///
-/// It was once forced: with hardware bound checking on, WAMR's per-thread
-/// setup mprotects the guard page below the thread's stack, and on macOS that
-/// mprotect fails for stacks of 8 MiB and up — including Zig's 16 MiB default,
-/// which made every call from this thread trap with "thread signal env not
-/// inited". scripts/build-wamr.sh now builds with WAMR_DISABLE_HW_BOUND_CHECK,
-/// so any stack size works; this one is kept because it is a good size, not
-/// because it has to be.
+/// Native stack for a dispatch thread, one per plugin. Ample for the engine,
+/// whose own stack is on the heap, plus the JSON the natives parse, and small
+/// enough to be cheap per plugin.
 const dispatch_stack_bytes: usize = 2 * 1024 * 1024;
 
-/// WAMR keeps ONE runtime per process, and the native table is registered
-/// against it. Counted so two Lookout handles in one process (the harness
-/// opening a second chart, a test) do not tear down each other's runtime.
+/// Two Lookout handles in one process (the harness opening a second chart, a
+/// test) share the root certificates. Counted, so the last one frees them.
 var runtime_refs: usize = 0;
 var runtime_mu: store.Lock = .{};
 
-fn runtimeAcquire() !void {
+fn runtimeAcquire() void {
     runtime_mu.lock();
     defer runtime_mu.unlock();
     if (runtime_refs == 0) {
-        try wasm.initRuntime();
-        errdefer wasm.deinitRuntime();
-        try broker.registerNatives();
+        broker.registerNatives();
         wasm.stdio_sink = stdioToLog;
     }
     runtime_refs += 1;
@@ -468,11 +495,6 @@ fn runtimeRelease() void {
     if (runtime_refs == 0) return;
     runtime_refs -= 1;
     if (runtime_refs != 0) return;
-    wasm.stdio_sink = null;
-    broker.unregisterNatives();
-    wasm.deinitRuntime();
-    // Process-wide, like the runtime: the last plugin layer out gives the root
-    // certificates back.
     webio.deinitCaBundle();
 }
 
@@ -502,6 +524,11 @@ pub const Host = struct {
     root_cache: ?[]u8 = null,
     /// True between the first successful load and deinit.
     runtime_held: bool = false,
+    /// Plugins of a directory that did not load. The log has the reason of each.
+    /// The harness ends with it, so that a run without the plugin under test
+    /// does not look like a good one.
+    not_loaded: u32 = 0,
+
     /// Source ids are handed out in load order, which the vessel store reads
     /// as priority order. 1-based: 0 is the host's own reserved id. A plugin
     /// takes a consecutive block, not a single id; see `sourceSpan`.
@@ -527,9 +554,8 @@ pub const Host = struct {
             // An uninstalled entry already gave its instance, module and
             // bytes back; the rest is freed here like everyone else's.
             if (!e.removed) {
-                e.inst.deinit();
+                e.inst.destroy();
                 e.module.deinit();
-                self.alloc.free(e.bytes);
             }
             if (e.values.len > 0) self.alloc.free(e.values);
             freeRows(self.alloc, e.rows, e.rows.len);
@@ -634,17 +660,38 @@ pub const Host = struct {
         for (names.items) |n| {
             const stem = n[0 .. n.len - manifest_suffix.len];
             self.loadOne(dir, stem, n, flat_origin, dir_path, .restart) catch |e| {
-                self.br.say(broker.level_err, "host", "plugins: {s} not loaded: {s}", .{ stem, @errorName(e) });
+                self.sayNotLoaded(stem, e);
             };
         }
         for (subdirs.items) |n| {
             self.loadInstalledOne(dir_path, n, .restart) catch |e| {
-                self.br.say(broker.level_err, "host", "plugins: {s} not loaded: {s}", .{ n, @errorName(e) });
+                self.sayNotLoaded(n, e);
             };
         }
     }
 
     const manifest_suffix = ".manifest.json";
+
+    fn sayNotLoaded(self: *Host, name: []const u8, err: anyerror) void {
+        self.not_loaded += 1;
+        self.br.say(broker.level_err, "host", "plugins: {s} not loaded: {f}", .{ name, NotLoaded{ .err = err } });
+    }
+
+    /// Why one plugin of a directory did not load, in words that the person
+    /// who wrote it can act on. Any other error keeps its name, and the line
+    /// before it in the log has the text of the runtime.
+    const NotLoaded = struct {
+        err: anyerror,
+
+        pub fn format(self: NotLoaded, w: *std.Io.Writer) std.Io.Writer.Error!void {
+            switch (self.err) {
+                Error.BadManifest => try w.print("the manifest is refused: {s}", .{manifest_mod.refusal()}),
+                Error.ApiMismatch => try w.print("it speaks another plugin API; this Lookout speaks {d}", .{api_version}),
+                error.FileNotFound => try w.writeAll("its .wasm file is not beside its manifest"),
+                else => |e| try w.writeAll(@errorName(e)),
+            }
+        }
+    };
 
     /// What a plugin gets whose first `lk_start` traps or refuses. A plugin that
     /// is on this device stays in the registry and has the same restarts as one
@@ -695,17 +742,18 @@ pub const Host = struct {
                 return;
             }
             replacing = have;
+            self.keepConfig(have);
         }
 
-        // Every setting starts at its schema default. A shell that has one
-        // saved sends it with `configSet` once the plugin is up.
+        // Every setting starts at its schema default. What the shell saved goes
+        // on top further down.
         const values = try self.alloc.alloc(f64, manifest.settings.len);
         errdefer if (values.len > 0) self.alloc.free(values);
         for (manifest.settings, values) |f, *v| v.* = f.default_value;
 
         // A list starts empty. The plugin decides what no rows means — the
-        // nmea0183 plugin seeds one from LOOKOUT_NMEA — and a shell that has
-        // rows saved sends them with `configSet` once the plugin is up.
+        // nmea0183 plugin seeds one from LOOKOUT_NMEA — and the rows a shell
+        // saved replace it.
         const rows = try self.alloc.alloc([]u8, manifest.lists.len);
         var rows_built: usize = 0;
         errdefer freeRows(self.alloc, rows, rows_built);
@@ -716,8 +764,8 @@ pub const Host = struct {
         // The second and last nmea0183 line in the host, beside the host/port
         // injection in `startJson`: the address the app was started with
         // becomes connection ONE, so the settings window shows the source the
-        // mariner is already receiving instead of an empty list. A shell that
-        // has rows saved overwrites this the moment it pushes them.
+        // mariner is already receiving instead of an empty list. Rows that a
+        // shell saved replace it.
         if (std.mem.endsWith(u8, manifest.id, "nmea0183") and self.opts.nmea_host.len > 0) {
             if (manifest.list("connections")) |li| {
                 const seeded = try std.fmt.allocPrint(
@@ -729,6 +777,8 @@ pub const Host = struct {
                 rows[li] = seeded;
             }
         }
+
+        self.applySaved(&manifest, values, rows);
 
         // Flat layout names the module after the file stem; the installed
         // layout names it after the manifest's id, which is authoritative.
@@ -763,31 +813,25 @@ pub const Host = struct {
                 // A permissions file that will not parse grants NOTHING.
                 // Failing open is the one wrong answer here.
                 self.br.say(broker.level_err, manifest.id, "{s} is unreadable; granting nothing until it is rewritten", .{grants_name});
-                break :blk broker.Caps.initEmpty();
+                break :blk broker.Caps.empty;
             };
             break :blk saved.intersectWith(manifest.caps);
         };
 
-        // WAMR patches the bytecode in place and keeps pointing at it, so the
-        // module gets its own aligned, writable copy for the instance's life.
-        const bytes = try self.alloc.alignedAlloc(u8, .@"8", raw.len);
-        errdefer self.alloc.free(bytes);
-        @memcpy(bytes, raw);
-
-        try self.ensureRuntime();
+        self.ensureRuntime();
 
         var err: wasm.ErrBuf = .{};
-        var module = wasm.Module.load(bytes, &err) catch |e| {
+        var module = wasm.Module.load(raw, &err) catch |e| {
             self.br.say(broker.level_err, manifest.id, "load failed: {s}", .{err.msg()});
             return e;
         };
         errdefer module.deinit();
 
-        var inst = wasm.Instance.init(module, self.opts.limits, &err) catch |e| {
+        const inst = wasm.Instance.create(module, self.opts.limits, &err) catch |e| {
             self.br.say(broker.level_err, manifest.id, "instantiate failed: {s}", .{err.msg()});
             return e;
         };
-        errdefer inst.deinit();
+        errdefer inst.destroy();
 
         const state = try self.alloc.create(broker.Plugin);
         errdefer self.alloc.destroy(state);
@@ -829,7 +873,7 @@ pub const Host = struct {
         // leaves a pointer to freed memory behind, and the NEXT plugin loaded
         // gets its index.
         errdefer {
-            self.br.dropPlugin(state.index, broker.wallMs());
+            self.br.dropPlugin(state.index, broker.wallMs(), .closed);
             self.br.removePlugin(state);
         }
 
@@ -863,7 +907,7 @@ pub const Host = struct {
             const kept = why_buf[0..@min(text.len, why_buf.len)];
             @memcpy(kept, text[0..kept.len]);
             failed = kept;
-            self.reportTrap(&inst, manifest.id, "lk_start");
+            self.reportTrap(inst, manifest.id, "lk_start");
             if (failed_start == .refuse) return e;
         }
         // First thing behind `lk_start`: what the mariner has left on. A plugin
@@ -877,7 +921,6 @@ pub const Host = struct {
         errdefer self.alloc.destroy(entry);
         entry.* = .{
             .manifest = manifest,
-            .bytes = bytes,
             .module = module,
             .inst = inst,
             .state = state,
@@ -891,6 +934,7 @@ pub const Host = struct {
         // first fault against.
         if (failed == null) entry.clean_since_ms.store(broker.monoMs(), .release);
 
+        if (self.opts.saved) |s| s.drop(manifest.id);
         self.next_source += state.source_span;
         {
             self.reg_mu.lock();
@@ -918,9 +962,9 @@ pub const Host = struct {
         if (self.started) self.spawnDispatch(state.index);
     }
 
-    fn ensureRuntime(self: *Host) !void {
+    fn ensureRuntime(self: *Host) void {
         if (self.runtime_held) return;
-        try runtimeAcquire();
+        runtimeAcquire();
         self.runtime_held = true;
     }
 
@@ -963,6 +1007,64 @@ pub const Host = struct {
         try out.append(self.alloc, '}');
     }
 
+    /// Put one value of a settings object in its place. A key that the schema
+    /// does not declare changes nothing.
+    fn applyValue(self: *Host, m: *const Manifest, values: []f64, rows: [][]u8, key: []const u8, value: std.json.Value, over: *usize) !void {
+        // A list arrives whole: the shell sends every row it wants to
+        // keep, so a removed row is simply absent from the array.
+        if (m.list(key)) |li| {
+            const text = try normalizeRows(self.alloc, m.lists[li], value, over);
+            self.alloc.free(rows[li]);
+            rows[li] = text;
+            return;
+        }
+        const at = m.field(key) orelse return;
+        const f = m.settings[at];
+        switch (f.kind) {
+            .number => {
+                const v = jsonNumber(value) orelse return Error.BadConfig;
+                values[at] = std.math.clamp(v, f.min, f.max);
+            },
+            .toggle => values[at] = switch (value) {
+                .bool => |b| if (b) 1 else 0,
+                else => return Error.BadConfig,
+            },
+            // Only inside a row, and parseManifest refused it here.
+            .text => unreachable,
+        }
+    }
+
+    /// Put what the shell saved over the defaults, before `lk_start` reads
+    /// them. A value that no longer fits, as a new version of the plugin can
+    /// have another schema, leaves its default and takes no other one with it.
+    fn applySaved(self: *Host, m: *const Manifest, values: []f64, rows: [][]u8) void {
+        const all = self.opts.saved orelse return;
+        const json = all.map.get(m.id) orelse return;
+        const parsed = std.json.parseFromSlice(std.json.Value, self.alloc, json, .{}) catch |e|
+            return self.br.say(broker.level_warn, m.id, "the saved settings are not read: {s}", .{@errorName(e)});
+        defer parsed.deinit();
+        if (parsed.value != .object)
+            return self.br.say(broker.level_warn, m.id, "the saved settings are not an object", .{});
+        var over: usize = 0;
+        var it = parsed.value.object.iterator();
+        while (it.next()) |kv| {
+            self.applyValue(m, values, rows, kv.key_ptr.*, kv.value_ptr.*, &over) catch |e|
+                self.br.say(broker.level_warn, m.id, "the saved \"{s}\" does not fit: {s}", .{ kv.key_ptr.*, @errorName(e) });
+        }
+        if (over > 0) self.sayDropped(m.id, over);
+    }
+
+    /// Keep the settings of a copy that goes away, for the copy that takes its
+    /// place. The mariner changed the plugin and not the settings.
+    fn keepConfig(self: *Host, e: *Entry) void {
+        const all = self.opts.saved orelse return;
+        if (e.manifest.settings.len == 0 and e.manifest.lists.len == 0) return;
+        var json: std.ArrayList(u8) = .empty;
+        defer json.deinit(self.alloc);
+        self.configJson(e.manifest.id, &json) catch return;
+        all.put(e.manifest.id, json.items) catch {};
+    }
+
     /// Apply a settings object and tell the plugin. Keys the schema does not
     /// declare are ignored; a number outside its range is clamped rather than
     /// refused, because a shell that sends 10 000 m wants the largest limit
@@ -992,41 +1094,27 @@ pub const Host = struct {
 
             var it = parsed.value.object.iterator();
             while (it.next()) |kv| {
-                // A list arrives whole: the shell sends every row it wants to
-                // keep, so a removed row is simply absent from the array.
-                if (e.manifest.list(kv.key_ptr.*)) |li| {
-                    const text = try normalizeRows(self.alloc, e.manifest.lists[li], kv.value_ptr.*, &over);
-                    self.alloc.free(e.rows[li]);
-                    e.rows[li] = text;
-                    continue;
-                }
-                const at = e.manifest.field(kv.key_ptr.*) orelse continue;
-                const f = e.manifest.settings[at];
-                switch (f.kind) {
-                    .number => {
-                        const v = jsonNumber(kv.value_ptr.*) orelse return Error.BadConfig;
-                        e.values[at] = std.math.clamp(v, f.min, f.max);
-                    },
-                    .toggle => e.values[at] = switch (kv.value_ptr.*) {
-                        .bool => |b| if (b) 1 else 0,
-                        else => return Error.BadConfig,
-                    },
-                    // Only inside a row, and parseManifest refused it here.
-                    .text => unreachable,
-                }
+                try self.applyValue(&e.manifest, e.values, e.rows, kv.key_ptr.*, kv.value_ptr.*, &over);
             }
             try payload.append(self.alloc, '{');
             try writeSettings(&payload, self.alloc, &e.manifest, e.values, e.rows, true);
             try payload.append(self.alloc, '}');
         }
 
+        // A connection that the person switches off here takes its position with
+        // it, and that is no news to them.
+        self.br.forgetFix(index);
         self.br.push(index, broker.Kind.config_changed, 0, payload.items);
         self.br.say(broker.level_info, id, "config {s}", .{payload.items});
-        // The mariner added a row past what the list holds. The plugin will
-        // never see it, so the row would sit there looking like every other one
-        // and doing nothing; `max_rows` in the registry JSON is how a shell
-        // stops offering Add before this happens.
-        if (over > 0) self.br.say(
+        if (over > 0) self.sayDropped(id, over);
+    }
+
+    /// The mariner added a row past what the list holds. The plugin will never
+    /// see it, so the row would sit there looking like every other one and
+    /// doing nothing; `max_rows` in the registry JSON is how a shell stops
+    /// offering Add before this happens.
+    fn sayDropped(self: *Host, id: []const u8, over: usize) void {
+        self.br.say(
             broker.level_warn,
             id,
             "{d} row{s} past the {d} a list holds {s} dropped and will not be used",
@@ -1392,7 +1480,7 @@ pub const Host = struct {
             return self.refuse("The manifest would not read back: {s}.", .{@errorName(e)});
         defer self.alloc.free(text);
         var manifest = parseManifest(self.alloc, text) catch
-            return self.refuse("The manifest is not one this host can read.", .{});
+            return self.refuse("The manifest is refused: {s}.", .{manifest_mod.refusal()});
         errdefer manifest.deinit(self.alloc);
         if (manifest.api != api_version)
             return self.refuse("{s} speaks plugin API {d}; this host speaks {d}.", .{ manifest.id, manifest.api, api_version });
@@ -1424,8 +1512,9 @@ pub const Host = struct {
     /// What the consent sheet shows, as JSON, without installing anything:
     /// `{"id":..,"name":..,"version":..,"sentences":[..]}`. When the id is
     /// already loaded it adds `"installed":{"version":..,"origin":..,
-    /// "adds":[..],"drops":[..],"downgrade":bool}` so the sheet can call out
-    /// the delta, downgrades included. A refused package answers
+    /// "adds":[..],"off":[..],"drops":[..],"downgrade":bool}` so the sheet can call out
+    /// the delta, downgrades included. `off` is what the mariner switched off
+    /// and stays so; `adds` does not name it. A refused package answers
     /// `{"error":"…"}` with the sentence the shell shows.
     pub fn inspectPackage(self: *Host, path: []const u8, out: *std.ArrayList(u8)) error{OutOfMemory}!void {
         const alloc = self.alloc;
@@ -1453,8 +1542,16 @@ pub const Host = struct {
             try out.appendSlice(alloc, ",\"installed\":{\"version\":");
             try writeJsonString(out, alloc, have.manifest.version);
             try out.print(alloc, ",\"origin\":\"{s}\"", .{@tagName(have.origin)});
+            // What the mariner switched off is not asked for again: it stays
+            // off, and the sheet says so.
+            const off = self.switchedOff(up.manifest.id).intersectWith(up.manifest.caps);
+            var part = up.manifest;
+            part.caps = up.manifest.caps.differenceWith(off);
             try out.appendSlice(alloc, ",\"adds\":[");
-            try writeSentences(out, alloc, &up.manifest, &have.manifest);
+            try writeSentences(out, alloc, &part, &have.manifest);
+            part.caps = off;
+            try out.appendSlice(alloc, "],\"off\":[");
+            try writeSentences(out, alloc, &part, null);
             try out.appendSlice(alloc, "],\"drops\":[");
             try writeSentences(out, alloc, &have.manifest, &up.manifest);
             try out.print(alloc, "],\"downgrade\":{s}}}", .{
@@ -1485,13 +1582,25 @@ pub const Host = struct {
         defer self.alloc.free(final);
         const cwd = std.Io.Dir.cwd();
 
+        // A permission that the mariner switched off stays off, or an author
+        // could have it back for a new version number. It is written before
+        // anything is replaced, so a disk that refuses it changes nothing.
+        const off = self.switchedOff(up.manifest.id).intersectWith(up.manifest.caps);
+        if (off.count() > 0) {
+            const path_of = try std.fs.path.join(self.alloc, &.{ up.tmp_path, grants_file });
+            defer self.alloc.free(path_of);
+            self.writeGrants(path_of, up.manifest.caps.differenceWith(off)) catch |e|
+                return self.refuse("Cannot write to the plugin directory: {s}.", .{@errorName(e)});
+        }
+
         var developer_stays = false;
         if (self.entryFor(up.manifest.id)) |have| {
             if (have.origin == .developer) {
                 developer_stays = true;
             } else {
-                // Consent was re-asked with the delta on the sheet, so the
-                // old instance, its files and its grants file all go.
+                // The sheet asked for what is new, so the old instance and its
+                // files all go. The settings stay.
+                self.keepConfig(have);
                 self.unload(have);
             }
         }
@@ -1559,9 +1668,8 @@ pub const Host = struct {
             e.removed = true;
             self.reg_mu.unlock();
         }
-        e.inst.deinit();
+        e.inst.destroy();
         e.module.deinit();
-        self.alloc.free(e.bytes);
     }
 
     /// Switch one capability on or off, live. The broker checks per call, so
@@ -1643,16 +1751,45 @@ pub const Host = struct {
     fn persistGrants(self: *Host, id: []const u8, caps: broker.Caps) !void {
         const e = self.entryFor(id) orelse return Error.UnknownPlugin;
         if (e.dir.len == 0) return;
+        const final = try self.grantsPath(e.origin, e.dir, id);
+        defer self.alloc.free(final);
+        try self.writeGrants(final, caps);
+    }
+
+    fn writeGrants(self: *Host, final: []const u8, caps: broker.Caps) !void {
         var json: std.ArrayList(u8) = .empty;
         defer json.deinit(self.alloc);
         try writeGrantsJson(&json, self.alloc, caps);
-        const final = try self.grantsPath(e.origin, e.dir, id);
-        defer self.alloc.free(final);
         const tmp = try std.fmt.allocPrint(self.alloc, "{s}.tmp", .{final});
         defer self.alloc.free(tmp);
         const cwd = std.Io.Dir.cwd();
         try cwd.writeFile(io, .{ .sub_path = tmp, .data = json.items });
         try cwd.rename(tmp, cwd, final, io);
+    }
+
+    /// The permissions that the mariner switched off for the installed copy of
+    /// this id. The running copy says it, and the files say it when a
+    /// developer copy runs in its place. A file that will not read turns off
+    /// everything, as it does at a load.
+    fn switchedOff(self: *Host, id: []const u8) broker.Caps {
+        if (self.entryFor(id)) |have| {
+            if (have.origin == .installed) return have.manifest.caps.differenceWith(have.grants);
+        }
+        const root = self.installRoot() catch return .empty;
+        const dir_path = std.fs.path.join(self.alloc, &.{ root, id }) catch return .full;
+        defer self.alloc.free(dir_path);
+        var dir = std.Io.Dir.cwd().openDir(io, dir_path, .{}) catch return .empty;
+        defer dir.close(io);
+        const text = dir.readFileAlloc(io, grants_file, self.alloc, .limited(max_grants_bytes)) catch |e|
+            return if (e == error.FileNotFound) .empty else .full;
+        defer self.alloc.free(text);
+        const granted = parseGrants(self.alloc, text) orelse return .full;
+        // What the old copy never asked for was never switched off.
+        const old_text = dir.readFileAlloc(io, "manifest.json", self.alloc, .limited(max_manifest_bytes)) catch return .full;
+        defer self.alloc.free(old_text);
+        var old = parseManifest(self.alloc, old_text) catch return .full;
+        defer old.deinit(self.alloc);
+        return old.caps.differenceWith(granted);
     }
 
     /// Take the plugin's persisted storage with it. The broker keeps the file
@@ -1814,17 +1951,6 @@ pub const Host = struct {
     /// stops.
     fn dispatchMain(self: *Host, index: u32) void {
         const e = self.entryAt(index);
-        // WAMR keeps the interpreter's native stack boundary per THREAD, and
-        // the load thread got its own from initRuntime. Cheap, and the
-        // documented way to enter wasm from a thread the runtime has not seen;
-        // without the hardware bound check it is no longer the difference
-        // between running and trapping.
-        wasm.initThreadEnv() catch {
-            self.br.say(broker.level_err, e.manifest.id, "dispatch thread has no wasm runtime env; no events will be delivered", .{});
-            return;
-        };
-        defer wasm.destroyThreadEnv();
-
         while (true) {
             self.serveEvents(index);
             // A fault leaves a restart time behind; anything else — SHUTDOWN,
@@ -1890,7 +2016,7 @@ pub const Host = struct {
         e.clean_since_ms.store(0, .release);
 
         var err: wasm.ErrBuf = .{};
-        var fresh = wasm.Instance.init(e.module, self.opts.limits, &err) catch |ie| {
+        const fresh = wasm.Instance.create(e.module, self.opts.limits, &err) catch |ie| {
             self.br.say(broker.level_err, e.manifest.id, "restart {d}: instantiate failed: {s}", .{ e.restarts, err.msg() });
             self.giveUp(index, @errorName(ie));
             return false;
@@ -1902,7 +2028,7 @@ pub const Host = struct {
             // plugin is not live either side of it, so nothing is inside.
             self.reg_mu.lock();
             defer self.reg_mu.unlock();
-            e.inst.deinit();
+            e.inst.destroy();
             e.inst = fresh;
         }
 
@@ -2024,7 +2150,7 @@ pub const Host = struct {
             .{ e.restarts, plural(e.restarts), reason },
         );
         setFaultStatus(e, "stopped after {d} failed restart{s}: {s}", .{ e.restarts, plural(e.restarts), reason });
-        if (e.grants.contains(.alerts_raise)) self.br.alarmStopped(index, e.manifest.name);
+        self.br.alarmStopped(index, e.manifest.name, e.grants.contains(.alerts_raise));
     }
 
     fn deliverTo(self: *Host, index: u32, kind: u32, handle: u64, payload: []const u8) void {
@@ -2048,7 +2174,7 @@ pub const Host = struct {
                 self.disableStuck(index);
                 return;
             }
-            // An ordinary trap keeps its OWN text. WAMR's message says what the
+            // An ordinary trap keeps its OWN text. The engine's message says what the
             // module did wrong ("unreachable", "out of bounds memory access"),
             // which is the only useful thing anybody has; the error name is the
             // fallback for a failure with no exception behind it, such as
@@ -2080,8 +2206,8 @@ pub const Host = struct {
         inst.clearException();
     }
 
-    /// The disable path for a plugin the watchdog terminated. WAMR's own text
-    /// for this trap is "terminated by user", which says who did it and nothing
+    /// The disable path for a plugin the watchdog terminated. The own text
+    /// for this trap is "stopped by the host", which says who did it and nothing
     /// about why, so it is dropped in favour of the budget it blew. Every other
     /// trap keeps its original exception text.
     fn disableStuck(self: *Host, index: u32) void {
@@ -2113,7 +2239,7 @@ pub const Host = struct {
             setFaultStatus(e, "{s}", .{reason});
             self.br.say(broker.level_err, e.manifest.id, "disabled: {s}; overlays and published values cleared", .{reason});
         }
-        self.br.dropPlugin(index, broker.wallMs());
+        self.br.dropPlugin(index, broker.wallMs(), if (fault) .broke else .closed);
     }
 
     // -- the watchdog --------------------------------------------------------
@@ -2178,7 +2304,7 @@ fn allowanceWhole(restarts: usize, clean_since_ms: i64, now_ms: i64, clean_ms: i
 /// Replace a plugin's status line with one the HOST wrote, in the one case
 /// where nobody is left inside the module to say what happened.
 ///
-/// Part of the detail is text WAMR wrote, so quotes, backslashes and control
+/// Part of the detail is text the engine wrote, so quotes, backslashes and control
 /// bytes are folded to spaces rather than escaped: this is a one-line status,
 /// not a document, and it must not be able to break the shape.
 fn setFaultStatus(e: *Entry, comptime fmt: []const u8, args: anytype) void {

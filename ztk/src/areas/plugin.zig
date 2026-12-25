@@ -31,6 +31,7 @@ pub const run = command.area("plugin", .{
     .install = install,
     .uninstall = uninstall,
     .grant = grant,
+    .open = open,
 });
 
 const Command = struct { command: []const u8 = "" };
@@ -76,6 +77,10 @@ fn install(c: Call) Result {
 
 fn uninstall(c: Call) Result {
     return one(c, "id", uninstallJob);
+}
+
+fn open(c: Call) Result {
+    return one(c, "path", openJob);
 }
 
 const Grant = struct { id: [:0]const u8, right: [:0]const u8, on: bool };
@@ -363,6 +368,7 @@ const Package = struct {
         version: []const u8 = "",
         origin: []const u8 = "",
         adds: []const []const u8 = &.{},
+        off: []const []const u8 = &.{},
         drops: []const []const u8 = &.{},
         downgrade: bool = false,
     } = null,
@@ -397,6 +403,7 @@ fn inspectJob(x: *Chart, a: Allocator, path: [:0]const u8) chart.Failure!Data {
         .{ "version", .{ .text = old.version } },
         .{ "origin", .{ .text = old.origin } },
         .{ "adds", try texts(a, old.adds) },
+        .{ "off", try texts(a, old.off) },
         .{ "drops", try texts(a, old.drops) },
         .{ "older", flag(old.downgrade) },
     }) } });
@@ -406,9 +413,10 @@ fn inspectJob(x: *Chart, a: Allocator, path: [:0]const u8) chart.Failure!Data {
 fn installJob(x: *Chart, a: Allocator, path: [:0]const u8) chart.Failure!Data {
     const h = try x.handle();
     const p = try read(x, a, path);
-    if (x.api.plugin_install(h, path)) |why| return x.fail(try a.dupe(u8, std.mem.span(why)));
-    // A new version keeps the settings of the person.
+    // The settings of the person, for a plugin that was here before. It starts
+    // with them, so they go first.
     x.restorePlugin(h, try a.dupeSentinel(u8, p.id, 0));
+    if (x.api.plugin_install(h, path)) |why| return x.fail(try a.dupe(u8, std.mem.span(why)));
     x.answers.changed(.{ .LookoutPlugins = true });
     return .{ .text = p.id };
 }
@@ -418,6 +426,18 @@ fn uninstallJob(x: *Chart, _: Allocator, id: [:0]const u8) chart.Failure!Data {
     if (x.api.plugin_uninstall(h, id) != 0) return x.fail("only a plugin that a person installed can go");
     x.answers.changed(.{ .LookoutPlugins = true });
     return .none;
+}
+
+/// Gives the file to the plugin that reads its kind: 1 when one took it, and 0
+/// when none does, for example for a chart.
+fn openJob(x: *Chart, _: Allocator, path: [:0]const u8) chart.Failure!Data {
+    // With no chart open no plugin runs, so none can read it.
+    const h = x.h orelse return flag(false);
+    return switch (x.api.open_file(h, path)) {
+        0 => flag(false),
+        1 => flag(true),
+        else => x.fail("two plugins read this kind of file, or the file can not be read"),
+    };
 }
 
 fn grantJob(x: *Chart, _: Allocator, g: Grant) chart.Failure!Data {

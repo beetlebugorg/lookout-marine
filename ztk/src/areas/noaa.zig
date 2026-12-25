@@ -46,9 +46,14 @@ pub const Noaa = struct {
     loader: Loader = .{},
     /// `Library.changes` at the last look.
     seen: u32 = 0,
+    /// When the core gets the next chance to look for new editions. An app on a
+    /// panel runs for weeks, and a boat finds its network again after days.
+    due_at: i64 = std.math.maxInt(i64),
+    const hour = 60 * 60 * 1000;
 
     pub fn open(x: *Noaa, ch: *Chart) void {
         x.n.store(x.api.open(ch.store, ch.library.sets orelse return), .release);
+        x.due_at = ch.clock() + hour;
         x.publish(ch);
     }
 
@@ -61,8 +66,9 @@ pub const Noaa = struct {
     pub fn step(x: *Noaa, ch: *Chart) void {
         const n = x.n.load(.acquire) orelse return;
         var changed = x.api.changed(n) != 0;
-        if (x.seen != ch.library.changes) {
+        if (x.seen != ch.library.changes or ch.clock() >= x.due_at) {
             x.seen = ch.library.changes;
+            x.due_at = ch.clock() + hour;
             _ = x.api.update_due(n);
             changed = true;
         }
@@ -89,12 +95,17 @@ pub const Noaa = struct {
             const id = all.?[i].id.?;
             var h: core.NoaaHeld = .{};
             _ = x.api.region_state(n, id, &h);
-            w.* = .{ std.mem.span(id), .{ .dict = try a.dupe(Data.Field, &.{
-                .{ "charts", .{ .int = h.cells } },
-                .{ "here", .{ .int = h.held } },
-                // A water that is still on its way is chosen too.
-                .{ "chosen", .{ .int = h.recorded | h.coming } },
-            }) } };
+            w.* = .{
+                std.mem.span(id),
+                .{
+                    .dict = try a.dupe(Data.Field, &.{
+                        .{ "charts", .{ .int = h.cells } },
+                        .{ "here", .{ .int = h.held } },
+                        // A water that is still on its way is chosen too.
+                        .{ "chosen", .{ .int = h.recorded | h.coming } },
+                    }),
+                },
+            };
         }
         const list = try a.dupe(Data, &.{.{ .dict = try a.dupe(Data.Field, &.{
             .{ "catalog", .{ .int = s.have_catalog } },
@@ -110,6 +121,7 @@ pub const Noaa = struct {
             .{ "preparing", .{ .int = s.preparing } },
             .{ "prepared", .{ .int = s.prepared } },
             .{ "toprepare", .{ .int = s.to_prepare } },
+            .{ "bands", try ch.library.bandData(a, &s.band_done, &s.band_total) },
             .{ "reason", .{ .text = try a.dupe(u8, std.mem.sliceTo(&s.err, 0)) } },
             .{ "run", .{ .int = s.run } },
             .{ "removing", .{ .int = s.removing } },
@@ -117,6 +129,7 @@ pub const Noaa = struct {
             .{ "checking", .{ .int = s.update_checking } },
             .{ "checked", .{ .int = s.update_checked_at } },
             .{ "outdated", .{ .int = x.api.outdated(n) } },
+            .{ "withdrawn", .{ .int = x.api.withdrawn(n) } },
             .{ "waters", .{ .dict = waters } },
         }) }});
         x.state.put(&arena, list);

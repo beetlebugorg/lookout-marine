@@ -374,7 +374,7 @@ public final class Lookout implements AutoCloseable {
         return nZoomDeltaForScale(current, wanted);
     }
 
-    /** The depth settings for a boat: lookout_depth_plan's seventeen fields,
+    /** The depth settings for a boat: lookout_depth_plan's twenty numbers,
      *  in their order. DepthPlan names them. */
     public static double[] depthPlan(double draftM, double clearanceM, boolean feet) {
         return nDepthPlan(draftM, clearanceM, feet);

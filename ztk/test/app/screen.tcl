@@ -9,7 +9,7 @@ set root [file dirname [file dirname [file dirname [file normalize [info script]
 source [file join $root test/drive.tcl]
 source [file join $root test/core.tcl]
 source [file join $root test/app/plugins.tcl]
-foreach file {app motion net icons chart/gestures chart/ripple chart/menu chart/files chart/goto chart/font hud/cross hud/numbers hud/scale hud/picture hud/buttons hud/fix hud/work hud/what pick/report pick/aim pick/hold pick/hover alarm/sound alarm/banner library/ready page settings/chart library/charts noaa/coast noaa/waters online/links plugins boat/nearby boat/tables settings/advanced licenses about window single commands menu screen start splash glass} {
+foreach file {app motion net icons chart/gestures chart/ripple chart/menu chart/files chart/goto chart/font hud/cross hud/numbers hud/scale hud/picture hud/buttons hud/fix hud/work hud/what pick/report pick/aim pick/hold pick/hover alarm/sound alarm/banner library/ready page settings/chart setup/depths setup/flow setup/ready library/charts noaa/coast noaa/waters online/links plugins boat/nearby boat/tables settings/advanced licenses about window single commands menu screen start splash glass rest} {
     source [file join $root app/$file.tcl]
 }
 set f [open [file join $root app/theme.css]]
@@ -71,6 +71,32 @@ set licenses::all [dict create app {name "Lookout Marine" summary {} license MIT
     inter Inter Fonts "The font of the app." "SIL Open Font License 1.1" {ztk-linux ztk-ios} "The terms of Inter"
 } { dict create id $id name $name group $group summary $summary license $license license_short $license license_note {} version {} commit 69b3b1adcf61 copyright "© $name" url https://example.org/$id shells $shells text $text notice {} }]]
 
+# The plan of the core for a boat: its rules in short, and a picture that is only
+# four straight lines. test/core/depths.tcl has the ones of the real core.
+proc core::plan {draft clearance unit} {
+    set feet [expr {$unit eq "feet"}]
+    set one [expr {$feet ? 0.3048 : 1.0}]
+    set offers [expr {$feet ? {1.0 2.0 3.0 4.0 5.0} : {0.3 0.6 1.0 1.5}}]
+    if {$draft <= 0} { set draft [expr {$feet ? 5.5 * $one : 1.7}]; set clearance [expr {[lindex $offers 1] * $one}] }
+    set most [expr {($feet ? 100 : 30) * $one}]
+    set draft [expr {min($draft, $most)}]
+    set near [lindex [lsort -real -index 0 [lmap x $offers { list [expr {abs($x * $one - $clearance)}] $x }]] 0 1]
+    set need [expr {ceil($draft / $one + $near - 1e-9)}]
+    set steps [expr {$feet ? {6 12 18 30 60 90 120 180 240 300} : {2 5 10 20 30 50 75 100}}]
+    set rung {{depth steps} { foreach x $steps { if {$x >= $depth} { return $x } }; return $x }}
+    set safe [apply $rung $need $steps]
+    set deep [apply $rung [expr {$safe * 2}] $steps]
+    set spots {}
+    for {set n 0} {$n < 12} {incr n} {
+        set depth [expr {int(ceil(($n + 1) * $safe / 6.0))}]
+        lappend spots [list [expr {($n % 4 + .5) / 4}] [expr {.85 - $n * .07}] $depth [expr {$depth <= $need}]]
+    }
+    list draft $draft clearance [expr {$near * $one}] rounded $draft safety-depth [expr {$need * $one}] shallow-contour [expr {$need * $one}] \
+        safety-contour [expr {$safe * $one}] deep-contour [expr {$deep * $one}] clearances [lmap x $offers { expr {$x * $one} }] max $most \
+        lines [lmap y {.9 .7 .5 .2} { lrepeat 49 $y }] spots $spots
+}
+proc core::Pan {dx dy} { dict for {id at} $::core::pins { dict set ::core::pins $id [list [expr {[lindex $at 0] + $dx}] [expr {[lindex $at 1] + $dy}]] } }
+
 proc core::screen {} {
     clear
     set ::licenses::find ""
@@ -79,7 +105,7 @@ proc core::screen {} {
     namespace eval ::lan { variable now {} on 1 }
     namespace eval ::core {
         variable state open building 0 withdrawn 0 view {-76.4767 38.9763 14 0} scale 25000.0 overscale 1.0 follow off courseup off
-        variable water [lrepeat 48 60] fix {state live lon -76.4596 lat 38.9671} pins {} at {-76.4663 38.9702} symbol {} objects {} alerts {} remembered 0 plugins $::plugins table {} open 0 file {} config {} answer reconnecting scheme day mariner {} languages {} charts {} sets {} noaa {} here {} online {} pictures {} layers {} alone 0 added {} progress {state idle path {} done 0 total 0 chart {} reason {}} marks {} on {} full 0
+        variable water [lrepeat 48 60] outdated {} fix {state live lon -76.4596 lat 38.9671} pins {} pinned {640 300} at {-76.4663 38.9702} symbol {} objects {} alerts {} remembered 0 plugins $::plugins table {} open 0 file {} config {} answer reconnecting scheme day mariner {} languages {} charts {} sets {} noaa {} here {} online {} pictures {} layers {} alone 0 added {} hull {} byhand 0 setup_done 0 setup_full 0 progress {state idle path {} done 0 total 0 chart {} reason {}} marks {} on {} full 0
     }
     boat {value 2.675 age 0.4 state live} {value 327.2 age 0.4 state live} {value 5.42 age 0.8 state live}
     does chart {verb args} {
@@ -89,9 +115,14 @@ proc core::screen {} {
             remembered { return $::core::remembered }
             follow - courseup { if {$args eq ""} { return [set ::core::$verb] } }
             place { {*}[lindex $args end] ok $::core::at }
-            pin { dict set ::core::pins [lindex $args 0] [list 640 300] }
+            pin { dict set ::core::pins [lindex $args 0] $::core::pinned }
+            pan {
+                # With a "late" the chart moves with the next picture.
+                if {[info exists ::core::late]} { lappend ::core::late {*}$args; return }
+                Pan {*}$args
+            }
             unpin { dict unset ::core::pins [lindex $args 0] }
-            water { {*}[lindex $args end] ok $::core::water }
+            water - outdated { {*}[lindex $args end] ok [set ::core::$verb] }
         }
         return
     }
@@ -141,10 +172,20 @@ proc core::screen {} {
                 return [list type depth value [dict get $all $name] min [lindex $limits 0] max [lindex $limits 1] step [lindex $limits 2]]
             }
             languages { return $::core::languages }
+            shown { return $scheme }
+            boat {
+                if {$args eq ""} { return $::core::hull }
+                set ::core::hull [lrange $args 0 1]
+                foreach {name value} [lrange $args 2 end] { dict set mariner $name $value }
+                if {[llength $args] > 2} { event generate . <<LookoutMariner>> -when tail }
+            }
+            byhand { return $::core::byhand }
+            depthplan { return [plan {*}$args] }
             color { return [dict get {LANDA #bfbe8f DEPVS #61b7ff DEPMS #82caff DEPMD #a7d9fb DEPDW #c9edff} [lindex $args 0]] }
         }
         return
     }
+    does setup {verb args} { if {$args ne ""} { set ::core::setup_$verb $args }; return [set ::core::setup_$verb] }
     does alert {verb args} { if {$verb eq "list"} { return $::core::alerts } }
     does plugin {verb args} {
         if {$verb eq "config" && [llength $args] == 4} {
@@ -152,6 +193,7 @@ proc core::screen {} {
         }
         set id [lindex $args 0]
         switch $verb {
+            open { {*}[lindex $args end] {*}[switch [file extension $id] .grib2 { list ok 1 } .two { list error "two plugins read it" } default { list ok 0 }]; return }
             inspect { if {$::core::file eq ""} { {*}[lindex $args end] error "a.lkplug is not a plugin package this host can read."; return } }
             install { lappend ::core::plugins [dict create id [dict get $::core::file id] name [dict get $::core::file name] version [dict get $::core::file version] origin installed live 1 state running detail "" items {} rights {} settings {}] }
             uninstall { set ::core::plugins [lmap p $::core::plugins { if {[dict get $p id] eq $id} continue; set p }] }
@@ -169,7 +211,7 @@ proc core::screen {} {
         if {$verb eq "open"} { set ::core::open [lindex $args 2]; return }
         if {$verb eq "list"} {
             {*}[lindex $args end] ok [expr {$::core::table eq "none" ? "" : {{plugin org.beetlebug.ais key targets title "AIS Targets" menu Vessels sort cpa down 0 columns {
-                {key name label Vessel type text} {key mmsi label MMSI type text} {key range label Range type distance} {key brg label Bearing type bearing}
+                {key name label Ship type text} {key mmsi label MMSI type text} {key range label Range type distance} {key brg label Bearing type bearing}
                 {key sog label SOG type speed} {key cpa label CPA type distance} {key tcpa label TCPA type duration} {key state label {} type flag}}}}}]
             return
         }
@@ -208,7 +250,7 @@ proc core::screen {} {
             state {
                 set waters {}
                 foreach id {d1 d5 d7 d8 d9 d11 d13 d14 d17} { dict set waters $id [expr {$id in $::core::here ? {charts 118 here 118 chosen 1} : {charts 118 here 0 chosen 0}}] }
-                return [dict merge [list catalog 1 reading 0 problem {} work none loading 0 done 0 total 0 failed 0 bytes 0 size 0 preparing 0 prepared 0 toprepare 0 reason {} run 0 removing 0 check daily checking 0 checked 0 outdated 0 waters $waters] $::core::noaa]
+                return [dict merge [list catalog 1 reading 0 problem {} work none loading 0 done 0 total 0 failed 0 bytes 0 size 0 preparing 0 prepared 0 toprepare 0 bands {} reason {} run 0 removing 0 check daily checking 0 checked 0 outdated 0 withdrawn 0 waters $waters] $::core::noaa]
             }
             regions {
                 return {
@@ -261,11 +303,14 @@ proc screen_on {device args} {
     core::screen
     foreach {name value} $args { set ::core::$name $value }
     after cancel $::plugin::next
+    after cancel plugin::Hear
     after cancel $::table::next
     after cancel $::pick::next
     after cancel $::tip::next
     foreach {name value} {all {} rows {} known 0 at {} next ""} { set ::table::$name $value }
     foreach {name value} {all {} known 0 next ""} { set ::plugin::$name $value }
+    set ::noaa::aim ""
+    set ::noaa::seen {0 0}
     proc ::screen::insets {} { tk insets . }
     # The most tests are about the controls, so they show and stay. `at_rest`
     # gives the window that a person sees.

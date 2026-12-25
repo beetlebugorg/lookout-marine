@@ -58,8 +58,8 @@ import json, math, os, re, signal, socket, subprocess, sys, tempfile, threading,
 
 here = os.path.dirname(os.path.abspath(__file__))
 sys.dont_write_bytecode = True
-sys.path.insert(0, here + "/../core")
-from boat import ais, line, position
+sys.path.insert(0, here)
+from nmea import ais, line, position
 from depth import Cell
 
 # The rule of Lookout: five seconds without the instrument is a lost one

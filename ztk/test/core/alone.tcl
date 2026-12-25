@@ -9,19 +9,34 @@ lookout::view .chart
 pack .chart -fill both -expand 1
 
 proc wait {ms} { set end [expr {[clock milliseconds] + $ms}]; while {[clock milliseconds] < $end} { set ::tick 0; after 10 {set ::tick 1}; vwait ::tick } }
+proc until {condition {script {}}} {
+    set end [expr {[clock milliseconds] + 30000}]
+    while {![expr $condition]} {
+        if {[clock milliseconds] > $end} { puts "FAILED did not come: $condition"; exit 1 }
+        eval $script
+        wait 100
+    }
+}
 # The picture, after it was the same for a while, as red, green, and blue
 proc picture {paths} {
+    # From the open sea, so that the way to the chart shows
+    lookout::chart go 0 0 -ease 0
+    until {[lookout::chart view] ne "" && [lindex [lookout::chart view] 0] == 0}
     lookout::chart open $paths
-    wait 300
-    lookout::chart fit
+    until {[lookout::chart state] eq "open"}
     lookout::chart northup
+    # A first start makes its signs before it goes anywhere.
+    until {[lindex [lookout::chart view] 0] != 0} { lookout::chart fit -ease 0 }
+    wait 500
+    # The app can go to the place of its last start in between.
+    lookout::chart fit -ease 0
     wait 500
     # At the scale of the whole chart the core has no room for the signs.
     lookout::chart go {*}[lrange [lookout::chart view] 0 1] -scale 20000
     set last ""
     set same 0
     set end [expr {[clock milliseconds] + 60000}]
-    while {$same < 25} {
+    while {$same < 50} {
         if {[clock milliseconds] > $end} { puts "FAILED the chart did not get still"; exit 1 }
         wait 20
         set new [ztk::snapshot .chart]
@@ -42,6 +57,9 @@ proc different {a b} {
 set chart [lindex $argv 0]
 close [file tempfile copy .pmtiles]
 file copy -force $chart $copy
+# The edges of lines round by the place that the chart had before. So one picture
+# goes first and does not count, and the two others begin at the same place.
+picture [list $chart]
 set alone [picture [list $chart]]
 set both [picture [list $chart $copy]]
 file delete $copy

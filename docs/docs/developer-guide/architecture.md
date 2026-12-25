@@ -71,7 +71,7 @@ it is not available, the build gets the commit that `build.zig.zon` specifies.
 
 A shell reaches the core through `lookout.h` and nothing else. That limit is what
 keeps many shells maintainable (see
-[the experiment](https://github.com/beetlebugorg/lookout-marine#how-we-use-ai)):
+[the experiment](https://github.com/beetlebugorg/lookout-marine#readme)):
 
 - **One shell cannot depend on another shell.** There is no shared widget layer.
   A change to the GTK window cannot break SwiftUI.
@@ -104,7 +104,7 @@ PNG files.
 
 ## Building the core
 
-The core needs **Zig 0.16**. The tile57 engine is a Zig package dependency: the
+The core needs **Zig 0.17**. The tile57 engine is a Zig package dependency: the
 build uses a sibling `../tile57` checkout when there is one, and otherwise
 fetches the commit that `build.zig.zon` pins.
 

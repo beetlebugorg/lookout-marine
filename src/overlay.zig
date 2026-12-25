@@ -14,9 +14,9 @@
 //!   try ov.applyBatch("org.beetlebug.ais", json);   // broker thread, any time
 //!   ov.removeSource("org.beetlebug.ais");           // plugin stopped/failed
 //!   const fr = try ov.buildIfNeeded(cam.zoom, cam.rotation, .day, null); // render thread
-//!   try gpu.setOverlay(fr, u);   // re-uploads iff fr.generation moved; `u` is
-//!                                // the frame uniform with the MVP and wrap
-//!                                // rebuilt for fr.origin
+//!   try gpu.setOverlay(o, u);   // `o` has the lists of `fr`; re-uploads iff
+//!                               // fr.generation moved; `u` is the frame
+//!                               // uniform with the MVP rebuilt for fr.origin
 //!
 //! THREADING. `applyBatch` / `removeSource` run on the broker's worker: they
 //! take the mutex and touch only the object map. `buildIfNeeded` takes the same
@@ -46,6 +46,7 @@
 //! world width is 1.0 in both.
 const std = @import("std");
 const camera = @import("charttable").camera;
+const scene = @import("charttable").scene;
 const lock = @import("lock.zig");
 
 /// The canvas budget refusals' one log line (spec rule 7). Quiet under the
@@ -76,7 +77,9 @@ pub const Kind = enum(u8) { symbol, polyline, polygon, canvas };
 
 /// The symbol shapes the prototype draws. Expanded to vector geometry here —
 /// no sprite atlas, so the overlay pass carries no texture.
-pub const Sym = enum(u8) { ownship, target, aton, aton_virtual };
+/// `target_old` and `aton_old` are for one that nobody heard for some time.
+/// `distress` is a beacon that somebody in need switched on.
+pub const Sym = enum(u8) { ownship, target, aton, aton_virtual, target_old, aton_old, distress };
 
 /// Straight-alpha RGBA, 0..1 (what the shader wants).
 pub const Rgba = [4]f32;
@@ -185,26 +188,6 @@ const CanvasCmd = union(enum) {
     }
 };
 
-/// One SDF glyph-quad vertex the overlay text pass draws. Byte-identical to
-/// tile57_gpu_quad (the backend static-asserts it), so the existing SDF
-/// pipeline draws canvas text with no new shader. `x`,`y` are origin-relative
-/// world like Vertex; `ox`,`oy` stay zero (the glyph box is baked into world
-/// space at build, the same discipline as every other overlay size); `depth`
-/// is 0 so the near-plane contract of the overlay pass holds.
-pub const TextVertex = extern struct {
-    x: f32,
-    y: f32,
-    ox: f32 = 0,
-    oy: f32 = 0,
-    u: f32,
-    v: f32,
-    color: [4]u8,
-    weight: f32 = 0,
-    scamin: f32 = 0, // <= 0: never scale-gated
-    flags: u32 = 0, // disp_cat 0, no map_align, no flip
-    depth: f32 = 0,
-};
-
 /// One glyph's metrics, EM units, y down, relative to the pen on the
 /// baseline. The same numbers atlas.zig decodes from the tile57 bake.
 pub const Glyph = struct {
@@ -225,6 +208,9 @@ pub const Glyph = struct {
 pub const Font = struct {
     ctx: *const anyopaque,
     lookup: *const fn (ctx: *const anyopaque, cp: u21) ?Glyph,
+    /// Changes when the glyphs behind `ctx` change. An atlas grows in place,
+    /// and then each letter is laid out again.
+    rev: u32 = 0,
 };
 
 fn rgb(hex: u24, a: f32) Rgba {
@@ -251,7 +237,7 @@ const TOKENS: [7][3]Rgba = .{
 
 /// The RGBA a token resolves to under `scheme`.
 pub fn resolve(tok: Token, scheme: Scheme) Rgba {
-    return TOKENS[@intFromEnum(tok)][@intFromEnum(scheme)];
+    return TOKENS[@backingInt(tok)][@backingInt(scheme)];
 }
 
 /// One overlay vertex: world position + colour. 24 bytes, mirrored by
@@ -273,11 +259,11 @@ pub const Frame = struct {
     /// The world point the vertices are measured FROM. Draw them with the MVP
     /// built for it, and wrap about (camera centre - origin). See COORDINATES.
     origin: camera.Vec2,
-    /// Canvas text as SDF glyph quads (6 TextVertex each), one stream per
-    /// atlas face. Same origin and uniform as `verts`; drawn by the backend
-    /// with the glyph atlas texture after the triangle stream.
-    text: []const TextVertex = &.{},
-    text_bold: []const TextVertex = &.{},
+    /// Canvas text, six for each letter, with one paint for each. Same origin
+    /// and uniform as `verts`, and drawn above them with the glyph atlas. The
+    /// box of a letter is in world units, so its corner offsets are zero.
+    letters: []const scene.Quad = &.{},
+    letter_paint: []const scene.PaintVertex = &.{},
 };
 
 /// One retained object, as posted. Geometry is kept in GEO and expanded per
@@ -376,6 +362,20 @@ const ATON_HALF = 7.0;
 const ATON_STROKE_HALF = 1.15;
 const ATON_DASH = 0.36;
 
+/// The cross over an old target: from its middle to each end, along one axis. Its
+/// ends stand clear of the open triangle, so it reads without color. IMO
+/// SN.1/Circ.243/Rev.2 has crossed lines over the symbol of a lost target.
+const OLD_CROSS = 14.0;
+/// Its outline is thinner than the cross, so the two stay apart where they meet.
+const OLD_SIDE_HALF = 0.7;
+
+/// The sign of a beacon of distress: a circle with a cross in it, as IMO
+/// SN.1/Circ.243/Rev.2 has it for an AIS search and rescue transmitter. It is larger
+/// than a target, 22 pt across, and it does not turn.
+const DISTRESS_R = 11.0;
+const DISTRESS_HALF = 1.4;
+const DISTRESS_SIDES = 32;
+
 const DASH_ON = 7.0;
 const DASH_OFF = 5.0;
 /// Above this many dash cycles a segment draws solid — see emitPolyline.
@@ -390,6 +390,13 @@ pub const ATON_VERTS = 6;
 /// Vertices one `aton_virtual` symbol expands to: eight strokes, two triangles
 /// each.
 pub const ATON_VIRTUAL_VERTS = 8 * 6;
+
+/// Vertices one `target_old` symbol expands to: three sides and the cross.
+pub const TARGET_OLD_VERTS = 5 * 6;
+/// Vertices one `aton_old` symbol expands to: four sides and the cross.
+pub const ATON_OLD_VERTS = 6 * 6;
+/// Vertices one `distress` symbol expands to: the circle and the cross.
+pub const DISTRESS_VERTS = (DISTRESS_SIDES + 2) * 6;
 
 /// How near a logical point must be to a symbol's anchor for `pickAt` to
 /// report it.
@@ -456,10 +463,9 @@ pub const Store = struct {
     /// insertion order within a kind, which is stable frame to frame.
     objs: std.StringArrayHashMapUnmanaged(Object) = .empty,
     verts: std.ArrayList(Vertex) = .empty,
-    /// Canvas text, rebuilt with the vertices: one glyph-quad stream per
-    /// atlas face the backend can bind.
-    tverts: std.ArrayList(TextVertex) = .empty,
-    tverts_bold: std.ArrayList(TextVertex) = .empty,
+    /// Canvas text, rebuilt with the vertices.
+    letters: std.ArrayList(scene.Quad) = .empty,
+    letter_paint: std.ArrayList(scene.PaintVertex) = .empty,
     /// The glyph faces the core wired in (setFonts), or null before the atlas
     /// loads. A canvas fillText with no face is skipped and re-tessellated
     /// when the face arrives.
@@ -506,8 +512,8 @@ pub const Store = struct {
         }
         self.objs.deinit(self.alloc);
         self.verts.deinit(self.alloc);
-        self.tverts.deinit(self.alloc);
-        self.tverts_bold.deinit(self.alloc);
+        self.letters.deinit(self.alloc);
+        self.letter_paint.deinit(self.alloc);
         self.cpath.deinit(self.alloc);
         self.csubs.deinit(self.alloc);
         self.cidx.deinit(self.alloc);
@@ -986,8 +992,8 @@ pub const Store = struct {
             .verts = self.verts.items,
             .generation = self.gen,
             .origin = self.built_origin,
-            .text = self.tverts.items,
-            .text_bold = self.tverts_bold.items,
+            .letters = self.letters.items,
+            .letter_paint = self.letter_paint.items,
         };
     }
 
@@ -1005,8 +1011,8 @@ pub const Store = struct {
 
     fn buildLocked(self: *Store, zoom: f64, rot: f64, scheme: Scheme, ship: ?[2]f64) Error!void {
         self.verts.clearRetainingCapacity();
-        self.tverts.clearRetainingCapacity();
-        self.tverts_bold.clearRetainingCapacity();
+        self.letters.clearRetainingCapacity();
+        self.letter_paint.clearRetainingCapacity();
         self.built_origin = self.originLocked();
         const wpp = worldPerPt(zoom);
         // Paint order: areas, then lines, then symbols, then canvases. A track
@@ -1183,7 +1189,7 @@ pub const Store = struct {
                     try self.tri(pts[0], pts[i], pts[i + 1], c);
                 }
             },
-            .target => {
+            .target, .target_old => {
                 const px = -fy;
                 const py = fx;
                 const tip = camera.Vec2{ .x = at.x + fx * TARGET_TIP * s, .y = at.y + fy * TARGET_TIP * s };
@@ -1195,12 +1201,27 @@ pub const Store = struct {
                     .x = at.x - fx * TARGET_TAIL * s + px * TARGET_HALF * s,
                     .y = at.y - fy * TARGET_TAIL * s + py * TARGET_HALF * s,
                 };
-                try self.tri(l, tip, r, c);
+                if (o.sym == .target) return self.tri(l, tip, r, c);
+                try self.openWithCross(&.{ l, tip, r }, at, s, c);
+            },
+            .distress => {
+                const r = DISTRESS_R * s;
+                const hw = DISTRESS_HALF * s;
+                var a = camera.Vec2{ .x = at.x + r, .y = at.y };
+                for (1..DISTRESS_SIDES + 1) |i| {
+                    const turn = @as(f64, @floatFromInt(i % DISTRESS_SIDES)) * std.math.tau / DISTRESS_SIDES;
+                    const b = camera.Vec2{ .x = at.x + r * @cos(turn), .y = at.y + r * @sin(turn) };
+                    try self.stroke(a, b, hw, c);
+                    a = b;
+                }
+                const e = r * std.math.sqrt1_2;
+                try self.stroke(.{ .x = at.x - e, .y = at.y - e }, .{ .x = at.x + e, .y = at.y + e }, hw, c);
+                try self.stroke(.{ .x = at.x - e, .y = at.y + e }, .{ .x = at.x + e, .y = at.y - e }, hw, c);
             },
             // An aid to navigation is a diamond: filled when there is
             // something in the water, and drawn as a broken outline when a
             // station is broadcasting a mark that is not there.
-            .aton, .aton_virtual => {
+            .aton, .aton_virtual, .aton_old => {
                 const h = ATON_HALF * s;
                 const d = [4]camera.Vec2{
                     .{ .x = at.x, .y = at.y - h },
@@ -1213,6 +1234,7 @@ pub const Store = struct {
                     try self.tri(d[0], d[2], d[3], c);
                     return;
                 }
+                if (o.sym == .aton_old) return self.openWithCross(&d, at, s, c);
                 const hw = ATON_STROKE_HALF * s;
                 for (0..4) |i| {
                     const a = d[i];
@@ -1229,6 +1251,22 @@ pub const Store = struct {
                 }
             },
         }
+    }
+
+    /// The outline of an old target, and a cross over its middle that does not turn
+    /// with the ship.
+    fn openWithCross(self: *Store, corners: []const camera.Vec2, at: camera.Vec2, s: f64, c: Rgba) Error!void {
+        const hw = ATON_STROKE_HALF * s;
+        for (corners, 0..) |a, i| try self.stroke(a, corners[(i + 1) % corners.len], OLD_SIDE_HALF * s, c);
+        const e = OLD_CROSS * s;
+        try self.stroke(.{ .x = at.x - e, .y = at.y - e }, .{ .x = at.x + e, .y = at.y + e }, hw, c);
+        try self.stroke(.{ .x = at.x - e, .y = at.y + e }, .{ .x = at.x + e, .y = at.y - e }, hw, c);
+    }
+
+    fn stroke(self: *Store, a: camera.Vec2, b: camera.Vec2, hw: f64, c: Rgba) Error!void {
+        const len = std.math.hypot(b.x - a.x, b.y - a.y);
+        if (!(len > 0)) return;
+        try self.quad(a, b, (b.x - a.x) / len, (b.y - a.y) / len, hw, c);
     }
 
     // ---- the canvas ---------------------------------------------------------
@@ -1252,8 +1290,7 @@ pub const Store = struct {
             .view_rot = rot,
             .scheme = scheme,
             .vmark = self.verts.items.len,
-            .tmark = self.tverts.items.len,
-            .tbmark = self.tverts_bold.items.len,
+            .tmark = self.letters.items.len,
         };
         self.cpath.clearRetainingCapacity();
         self.csubs.clearRetainingCapacity();
@@ -1263,8 +1300,8 @@ pub const Store = struct {
         }
         if (vm.over) {
             self.verts.shrinkRetainingCapacity(vm.vmark);
-            self.tverts.shrinkRetainingCapacity(vm.tmark);
-            self.tverts_bold.shrinkRetainingCapacity(vm.tbmark);
+            self.letters.shrinkRetainingCapacity(vm.tmark);
+            self.letter_paint.shrinkRetainingCapacity(vm.tmark);
             if (!o.over_said) {
                 o.over_said = true;
                 sayRefused("overlay: canvas \"{s}\" refused: over the tessellation budget\n", .{key});
@@ -1272,15 +1309,25 @@ pub const Store = struct {
         }
     }
 
-    /// One glyph-quad vertex, measured from the build origin like push().
-    fn pushText(self: *Store, list: *std.ArrayList(TextVertex), w: camera.Vec2, u: f32, v: f32, c: [4]u8) Error!void {
-        try list.append(self.alloc, .{
+    /// One corner of a letter, measured from the build origin like push().
+    fn pushText(self: *Store, w: camera.Vec2, u: f32, v: f32, c: [4]u8) Error!void {
+        try self.letter_paint.ensureUnusedCapacity(self.alloc, 1);
+        try self.letters.append(self.alloc, .{
             .x = @floatCast(camera.wrapDx(w.x, self.built_origin.x)),
             .y = @floatCast(w.y - self.built_origin.y),
+            .ox = 0,
+            .oy = 0,
             .u = u,
             .v = v,
-            .color = c,
+            .weight = 0,
+            .zmin = scene.ZMIN_ALL,
+            .zmax = scene.ZMAX_ALL,
+            .flags = 0,
+            .flip = 0,
+            .tangent_q = 0,
+            .depth = 0,
         });
+        self.letter_paint.appendAssumeCapacity(.{ .color = c });
     }
 };
 
@@ -1332,7 +1379,6 @@ const CanvasVM = struct {
     /// Rewind marks for the whole-object refusal.
     vmark: usize,
     tmark: usize,
-    tbmark: usize,
     glyphs: usize = 0,
     over: bool = false,
 
@@ -1906,7 +1952,6 @@ const CanvasVM = struct {
         // face falls back to the regular one, metrics and texture together.
         const use_bold = st.fbold and vm.s.font_bold != null;
         const font = (if (use_bold) vm.s.font_bold else vm.s.font_reg) orelse return;
-        const list = if (use_bold) &vm.s.tverts_bold else &vm.s.tverts;
         // Point size -> canvas units, so geo-space text holds its screen size
         // like a stroke width does. The transform then applies to the glyph
         // boxes like it does to everything else drawn under it.
@@ -1946,12 +1991,12 @@ const CanvasVM = struct {
                 const c10 = vm.worldOf(vm.xfRaw(.{ gx + gw, gy }));
                 const c11 = vm.worldOf(vm.xfRaw(.{ gx + gw, gy + gh }));
                 const c01 = vm.worldOf(vm.xfRaw(.{ gx, gy + gh }));
-                try vm.s.pushText(list, c00, g.u0, g.v0, color);
-                try vm.s.pushText(list, c10, g.u1, g.v0, color);
-                try vm.s.pushText(list, c11, g.u1, g.v1, color);
-                try vm.s.pushText(list, c00, g.u0, g.v0, color);
-                try vm.s.pushText(list, c11, g.u1, g.v1, color);
-                try vm.s.pushText(list, c01, g.u0, g.v1, color);
+                try vm.s.pushText(c00, g.u0, g.v0, color);
+                try vm.s.pushText(c10, g.u1, g.v0, color);
+                try vm.s.pushText(c11, g.u1, g.v1, color);
+                try vm.s.pushText(c00, g.u0, g.v0, color);
+                try vm.s.pushText(c11, g.u1, g.v1, color);
+                try vm.s.pushText(c01, g.u0, g.v1, color);
             }
             px += adv;
         }
@@ -2080,7 +2125,7 @@ fn nearPt(a: [2]f64, b: [2]f64) bool {
 fn sameFont(a: ?Font, b: ?Font) bool {
     const x = a orelse return b == null;
     const y = b orelse return false;
-    return x.ctx == y.ctx and x.lookup == y.lookup;
+    return x.ctx == y.ctx and x.lookup == y.lookup and x.rev == y.rev;
 }
 
 fn finiteF32(v: ?f64) ?f32 {
@@ -2528,6 +2573,63 @@ test "an aid to navigation is a diamond, and a virtual one is broken open" {
     }
 }
 
+test "an old target is an open symbol with a cross that does not turn" {
+    var s = Store.init(t.allocator);
+    defer s.deinit();
+    const zoom = 8.0;
+    const at = geo(.{ -76.4767, 38.9763 });
+    const wpp = worldPerPt(zoom);
+
+    var cross: [2][12]camera.Vec2 = undefined;
+    for ([_][]const u8{ "0", "137" }, &cross) |heading, *ends| {
+        var buf: [256]u8 = undefined;
+        try s.applyBatch("p", try std.fmt.bufPrint(&buf,
+            \\{{"set":[{{"id":"t","kind":"symbol","sym":"target_old","at":[-76.4767,38.9763],"rot_deg":{s},"color":"target"}}]}}
+        , .{heading}));
+        const fr = try s.buildIfNeeded(zoom, 0, .day, null);
+        try t.expectEqual(@as(usize, TARGET_OLD_VERTS), fr.verts.len);
+        for (ends, TARGET_OLD_VERTS - 12..) |*e, i| e.* = absAt(fr, i);
+        // The sides leave a place beside the cross bare, where a fresh one is filled.
+        const inside = if (heading.len == 1) camera.Vec2{ .x = at.x, .y = at.y - 5 * wpp } else continue;
+        for (0..fr.verts.len / 3) |k| {
+            try t.expect(!inTriangle(inside, absAt(fr, 3 * k), absAt(fr, 3 * k + 1), absAt(fr, 3 * k + 2)));
+        }
+    }
+    for (cross[0], cross[1]) |a, b| try t.expect(dist(a, b) < 1e-7);
+
+    try s.applyBatch("p",
+        \\{"del":["t"],"set":[{"id":"a","kind":"symbol","sym":"aton_old","at":[-76.4767,38.9763],"color":"target"}]}
+    );
+    const fr = try s.buildIfNeeded(zoom, 0, .day, null);
+    try t.expectEqual(@as(usize, ATON_OLD_VERTS), fr.verts.len);
+}
+
+test "a beacon of distress is a circle with a cross, larger than a target" {
+    var s = Store.init(t.allocator);
+    defer s.deinit();
+    const zoom = 8.0;
+    const at = geo(.{ -76.4767, 38.9763 });
+    const wpp = worldPerPt(zoom);
+    try s.applyBatch("p",
+        \\{"set":[{"id":"d","kind":"symbol","sym":"distress","at":[-76.4767,38.9763],"rot_deg":40,"color":"target_danger"}]}
+    );
+    const fr = try s.buildIfNeeded(zoom, 0, .day, null);
+    try t.expectEqual(@as(usize, DISTRESS_VERTS), fr.verts.len);
+    for (0..fr.verts.len) |i| {
+        try t.expect(dist(absAt(fr, i), at) < (DISTRESS_R + 2 * DISTRESS_HALF) * wpp);
+        // The circle itself is on the ring. The last two strokes are the cross.
+        if (i < DISTRESS_SIDES * 6) try t.expect(dist(absAt(fr, i), at) > (DISTRESS_R - 2 * DISTRESS_HALF) * wpp);
+    }
+    try t.expect(DISTRESS_R > TARGET_HALF);
+}
+
+fn inTriangle(p: camera.Vec2, a: camera.Vec2, b: camera.Vec2, c: camera.Vec2) bool {
+    const d1 = (p.x - b.x) * (a.y - b.y) - (a.x - b.x) * (p.y - b.y);
+    const d2 = (p.x - c.x) * (b.y - c.y) - (b.x - c.x) * (p.y - c.y);
+    const d3 = (p.x - a.x) * (c.y - a.y) - (c.x - a.x) * (p.y - a.y);
+    return !((d1 < 0 or d2 < 0 or d3 < 0) and (d1 > 0 or d2 > 0 or d3 > 0));
+}
+
 test "symbol expansion vertex counts and orientation" {
     var s = Store.init(t.allocator);
     defer s.deinit();
@@ -2942,16 +3044,16 @@ test "a canvas records, fills, strokes and draws text" {
     try t.expectApproxEqRel(20.0 * wpp, max_x - min_x, 1e-4);
     try t.expectApproxEqAbs(at.x, (min_x + max_x) / 2, 1e-9);
 
-    // Two glyphs, six quad vertices each, in the regular stream, red.
-    try t.expectEqual(@as(usize, 12), fr.text.len);
-    try t.expectEqual(@as(usize, 0), fr.text_bold.len);
-    try t.expectEqual(@as(u8, 255), fr.text[0].color[0]);
-    try t.expectEqual(@as(u8, 0), fr.text[0].color[1]);
+    // Two glyphs, six quad vertices each with its paint, red.
+    try t.expectEqual(@as(usize, 12), fr.letters.len);
+    try t.expectEqual(@as(usize, 12), fr.letter_paint.len);
+    try t.expectEqual(@as(u8, 255), fr.letter_paint[0].color[0]);
+    try t.expectEqual(@as(u8, 0), fr.letter_paint[0].color[1]);
     // The glyph boxes sit below the anchor (y = +30 pt) and above their own
     // baseline, 12 pt tall at 0.72 em.
     var min_y: f64 = 1e9;
     var max_y: f64 = -1e9;
-    for (fr.text) |v| {
+    for (fr.letters) |v| {
         const y = @as(f64, v.y) + fr.origin.y;
         min_y = @min(min_y, y);
         max_y = @max(max_y, y);
@@ -2963,11 +3065,20 @@ test "a canvas records, fills, strokes and draws text" {
     // face back marks the store dirty so the text returns.
     s.setFonts(null, null);
     const bare = try s.buildIfNeeded(15.0, 0, .day, null);
-    try t.expectEqual(@as(usize, 0), bare.text.len);
+    try t.expectEqual(@as(usize, 0), bare.letters.len);
     try t.expectEqual(@as(usize, 12), bare.verts.len);
     s.setFonts(testFont(), null);
     try t.expect(s.needsRebuild(15.0, 0, .day, null));
-    try t.expectEqual(@as(usize, 12), (try s.buildIfNeeded(15.0, 0, .day, null)).text.len);
+    try t.expectEqual(@as(usize, 12), (try s.buildIfNeeded(15.0, 0, .day, null)).letters.len);
+
+    // The same face again changes nothing. New glyphs in it lay the text out
+    // again, as each letter can stand at another place of the atlas.
+    s.setFonts(testFont(), null);
+    try t.expect(!s.needsRebuild(15.0, 0, .day, null));
+    var grown = testFont();
+    grown.rev += 1;
+    s.setFonts(grown, null);
+    try t.expect(s.needsRebuild(15.0, 0, .day, null));
 }
 
 test "canvas budgets refuse the whole object and spare its siblings" {
@@ -3140,7 +3251,7 @@ test "a screen-aligned run keeps its screen geometry as the view turns" {
         const rot = std.math.degreesToRadians(deg);
         const fr = try s.buildIfNeeded(15.0, rot, .day, null);
         try t.expectEqual(@as(usize, 6), fr.verts.len);
-        try t.expectEqual(@as(usize, 6), fr.text.len);
+        try t.expectEqual(@as(usize, 6), fr.letters.len);
 
         // The chart-aligned corner turns with the chart: (0,-20) points at
         // true north, which the turned camera carries round to (20 sin, -20 cos).
@@ -3159,8 +3270,8 @@ test "a screen-aligned run keeps its screen geometry as the view turns" {
 
         // The text with it: the glyph box sits 30 points below the anchor and
         // its top edge is horizontal on the display, so the run reads level.
-        const g0 = S.off(rot, at, .{ .x = @as(f64, fr.text[0].x) + fr.origin.x, .y = @as(f64, fr.text[0].y) + fr.origin.y });
-        const g1 = S.off(rot, at, .{ .x = @as(f64, fr.text[1].x) + fr.origin.x, .y = @as(f64, fr.text[1].y) + fr.origin.y });
+        const g0 = S.off(rot, at, .{ .x = @as(f64, fr.letters[0].x) + fr.origin.x, .y = @as(f64, fr.letters[0].y) + fr.origin.y });
+        const g1 = S.off(rot, at, .{ .x = @as(f64, fr.letters[1].x) + fr.origin.x, .y = @as(f64, fr.letters[1].y) + fr.origin.y });
         try t.expectApproxEqAbs(g0[1], g1[1], 0.01); // level
         try t.expect(g1[0] > g0[0]); // and running left to right
         try t.expectApproxEqAbs(30.0 - 0.7 * 12.0, g0[1], 0.05); // 0.7 em above its baseline

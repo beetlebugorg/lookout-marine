@@ -112,9 +112,12 @@ pub const Budget = enum {
 /// wrote for itself.
 pub const max_budget_note = 24;
 
+/// What a plugin has brought since the app started.
+pub const Brought = struct { position: bool = false, ships: bool = false };
+
 /// What a native needs to know about its caller. The host allocates one per
 /// plugin and hands its address to `Instance.setUserData`, so every native
-/// reaches it with one `wasm.callerUserData`.
+/// reaches it with one `Instance.user_data`.
 pub const Plugin = struct {
     broker: *Broker,
     /// Index into the host's registry. Tags queued events.
@@ -134,7 +137,7 @@ pub const Plugin = struct {
     /// What the MANIFEST asked for, which `caps` is the granted subset of.
     /// Kept only so a refusal can say which of the two it is: a capability the
     /// plugin never asked for, or one the mariner switched off.
-    asked: Caps = Caps.initEmpty(),
+    asked: Caps = Caps.empty,
     /// The hostnames `http_fetch` may reach, from the manifest's `net.http`
     /// grant. Borrowed from the host's manifest, like `id`. Empty means the
     /// plugin may reach nothing, which is what an ungranted plugin has.
@@ -160,6 +163,10 @@ pub const Plugin = struct {
     /// False once the plugin has trapped or been shut down: natives from an
     /// in-flight call still work, but nothing new is delivered.
     enabled: bool = true,
+    /// What it has brought since the app started, for the words of the alarm when
+    /// it stops for good. A restart keeps this. Only the thread of the plugin
+    /// writes and reads it.
+    brought: Brought = .{},
     /// Its vessel-store subscription, once it has called `subscribe`.
     sub: ?vstore.SubId = null,
     ais_sub: bool = false,
@@ -188,7 +195,7 @@ pub const Plugin = struct {
     /// The budget this plugin last ran into, and the ones it has already been
     /// told about, so a breach that keeps happening is not said every time.
     budget: Budget = .none,
-    budgets_seen: std.EnumSet(Budget) = std.EnumSet(Budget).initEmpty(),
+    budgets_seen: std.EnumSet(Budget) = std.EnumSet(Budget).empty,
     budget_said_ms: i64 = 0,
     /// Bytes left in the wire allowance, and when it was last topped up. A
     /// zero clock means untouched, and the first charge fills the bucket.
@@ -365,7 +372,7 @@ test "the wire budget throttles at its ceiling and says so on the status line" {
     defer fx.deinit(a);
     const b = &fx.br;
 
-    var p = Plugin{ .broker = b, .index = 0, .id = "org.example.firehose", .source = 1, .caps = Caps.initEmpty() };
+    var p = Plugin{ .broker = b, .index = 0, .id = "org.example.firehose", .source = 1, .caps = Caps.empty };
     _ = p.setStatus("{\"state\":\"connected\",\"detail\":\"2 sources\"}");
     try t.expectEqualStrings("{\"state\":\"connected\",\"detail\":\"2 sources\"}", p.status());
 
@@ -412,7 +419,7 @@ test "the log budget drops lines at its ceiling, counts them and reports once a 
     defer fx.deinit(a);
     const b = &fx.br;
 
-    var p = Plugin{ .broker = b, .index = 0, .id = "org.example.chatty", .source = 1, .caps = Caps.initEmpty() };
+    var p = Plugin{ .broker = b, .index = 0, .id = "org.example.chatty", .source = 1, .caps = Caps.empty };
     const frozen = monoMs() + 60_000;
     p.log_ms = frozen;
     p.log_tokens = b.budgets.logBurst();
@@ -451,7 +458,7 @@ test "a full event queue names the events budget on the status line" {
     defer fx.deinit(a);
     const b = &fx.br;
 
-    var p = Plugin{ .broker = b, .index = 0, .id = "org.example.deaf", .source = 1, .caps = Caps.initEmpty() };
+    var p = Plugin{ .broker = b, .index = 0, .id = "org.example.deaf", .source = 1, .caps = Caps.empty };
     try b.registerPlugin(&p);
     defer b.removePlugin(&p);
     _ = p.setStatus("{\"state\":\"running\"}");
@@ -475,7 +482,7 @@ test "a budget note lands on a status line whatever shape the plugin gave it" {
     const fx = try Fixture.init(a);
     defer fx.deinit(a);
 
-    var p = Plugin{ .broker = &fx.br, .index = 0, .id = "org.example.quiet", .source = 1, .caps = Caps.initEmpty() };
+    var p = Plugin{ .broker = &fx.br, .index = 0, .id = "org.example.quiet", .source = 1, .caps = Caps.empty };
     // A plugin that has said nothing yet still reads as throttled.
     p.noteBudget(.memory, "out of memory", .{});
     try t.expectEqualStrings("{\"budget\":\"memory\"}", p.status());
@@ -485,7 +492,7 @@ test "a budget note lands on a status line whatever shape the plugin gave it" {
     _ = p.setStatus("running");
     try t.expectEqualStrings("running [budget: memory]", p.status());
     // A status longer than the buffer is truncated, not overflowed.
-    const long = "x" ** (max_status + 64);
+    const long = &@as([max_status + 64]u8, @splat('x'));
     _ = p.setStatus(long);
     try t.expect(p.status().len <= max_status + max_budget_note);
 }

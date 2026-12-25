@@ -37,6 +37,7 @@ proc hud::compass {w} {
     $w configure -text N -compound top
     app::on $w <<LookoutView>> hud::Needle
     app::on $w <<LookoutFollow>> hud::Needle
+    app::on $w <<LookoutBoat>> hud::Needle
     Needle
 }
 
@@ -74,7 +75,9 @@ proc hud::Needle {} {
         icon-north configure -data "M[lrange $points 0 1]L[lrange $points 2 end]z"
     }
     set turned [expr {[::lookout::chart courseup] ne "off" || [Turned]}]
-    set name [expr {$turned ? "Turn north up" : "Turn with the boat"}]
+    # With no live position a press does nothing, so the name has only the state.
+    set live [expr {[dict get [::lookout::boat position] state] eq "live"}]
+    set name [expr {$turned ? "Turn north up" : $live ? "Turn with the boat" : "North is up"}]
     if {[dict get [ztk::accessible $compass] -name] ne $name} { ztk::accessible $compass -name $name }
 }
 
@@ -117,7 +120,7 @@ proc hud::followform {want} {
 proc hud::Words {} {
     variable follow
     variable brief
-    ztk::class $follow [expr {$brief ? "remove" : "add"}] wide
+    app::class $follow [expr {$brief ? "remove" : "add"}] wide
     if {$brief} { $follow configure -text "" -compound none -width 46 -height 46 } else { $follow configure -text "Back to boat" -compound left -width 0 -height 0 }
 }
 
@@ -136,15 +139,15 @@ proc hud::Follow {} {
     set known $state
     set lost [expr {$state eq "lost"}]
     # The button is filled in both forms: blue says that it is about the boat.
-    ztk::class $follow [expr {$lost ? "remove" : "add"}] on
-    ztk::class $follow [expr {$lost ? "add" : "remove"}] unknown
+    app::class $follow [expr {$lost ? "remove" : "add"}] on
+    app::class $follow [expr {$lost ? "add" : "remove"}] unknown
     $follow configure -image [expr {$lost ? "icon-noboat" : "icon-boat"}]
     if {$new eq "back"} {
         Words
         $follow configure -command {::lookout::chart follow 1}
         ztk::accessible $follow -name "Back to boat"
     } else {
-        ztk::class $follow remove wide
+        app::class $follow remove wide
         $follow configure -text "" -compound none -width 46 -height 46 -command {::lookout::chart follow 0}
         ztk::accessible $follow -name "Stop following the boat"
     }

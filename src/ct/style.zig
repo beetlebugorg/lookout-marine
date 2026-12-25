@@ -407,7 +407,7 @@ pub fn collectLanguages(alloc: std.mem.Allocator, charts: []const *cc.tile57_cha
                 if (std.mem.eql(u8, have, lang)) seen = true;
             }
             if (seen) continue;
-            const owned = alloc.dupeZ(u8, lang) catch continue;
+            const owned = alloc.dupeSentinel(u8, lang, 0) catch continue;
             out.append(alloc, owned) catch alloc.free(owned);
         }
     }
