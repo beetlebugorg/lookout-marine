@@ -298,14 +298,27 @@ const worker_wait_warn_ms: u32 = 1000;
 // ---- the broker ------------------------------------------------------------
 
 /// Who raises an alarm that no plugin raised.
-const host_index: u32 = std.math.maxInt(u32);
-const host_id = "lookout";
+pub const host_index: u32 = std.math.maxInt(u32);
+pub const host_id = "lookout";
 
-const lost_fix: alerts.Raised = .{
+const position_path = "navigation.position";
+
+/// A connection that a person switches off can still bring a position for this long.
+const still_sends_ms: i64 = 2_000;
+
+pub const lost_fix: alerts.Raised = .{
     .severity = .alarm,
     .key = "lookout:position",
     .title = "No position",
     .body = "Lookout does not know where the boat is, and cannot warn of a collision.",
+};
+
+/// What the alarm says when the position is back and nobody has answered yet.
+const found_fix: alerts.Raised = .{
+    .severity = .alarm,
+    .key = lost_fix.key,
+    .title = "The position was lost",
+    .body = "It is back now. In between, Lookout could not warn of a collision.",
 };
 
 pub const Broker = struct {
@@ -470,6 +483,8 @@ pub const Broker = struct {
     /// are reused by the next load attempt) but is emptied, so a half-started
     /// plugin leaves no events and no dangling record behind.
     pub fn removePlugin(self: *Broker, p: *Plugin) void {
+        // One that broke before left the last place of the boat.
+        defer self.clearVesselSources(p.source, p.source_span, wallMs());
         self.mu.lock();
         defer self.mu.unlock();
         for (self.plugins.items, 0..) |q, i| {
@@ -576,6 +591,10 @@ pub const Broker = struct {
     fn idOfLocked(self: *Broker, plugin: u32) []const u8 {
         const p = self.pluginAtLocked(plugin) orelse return "host";
         return p.id;
+    }
+
+    fn waitsLocked(self: *Broker, plugin: u32, kind: u32, handle: u64) bool {
+        return plugin < self.queues.items.len and self.queues.items[plugin].waits(kind, handle);
     }
 
     /// The next event for one plugin, or null. The caller owns the payload and
@@ -767,7 +786,11 @@ pub const Broker = struct {
             self.dropAlertsLocked(index, why == .broke);
         }
         if (id.len > 0) self.overlay.remove(id);
-        self.clearVesselSources(source, span, now_ms);
+        // The last place of the boat stays through a crash too, and grows old: the
+        // chart shows it as an open hull. A person who closes the plugin takes it away.
+        if (why == .broke) {
+            for (0..span) |k| self.vessels.clearSourceBut(source + @as(SourceId, @intCast(k)), position_path, now_ms);
+        } else self.clearVesselSources(source, span, now_ms);
         self.clearAisSources(source, span);
         self.tellNews();
     }
@@ -896,7 +919,10 @@ pub const Broker = struct {
     /// goes, not the first id alone: a plugin holds one source per connection,
     /// so clearing only its own would leave each gateway's last value on the
     /// chart looking live.
+    ///
+    /// Its last place takes the older ones of other plugins with it: see `clearPath`.
     fn clearVesselSources(self: *Broker, base: SourceId, span: u32, now_ms: i64) void {
+        for (0..span) |k| self.vessels.clearPath(position_path, base + @as(SourceId, @intCast(k)), now_ms);
         for (0..span) |k| self.vessels.clearSource(base + @as(SourceId, @intCast(k)), now_ms);
     }
 
@@ -933,7 +959,7 @@ pub const Broker = struct {
         return self.hold(p.index, p.id, raised, by_host);
     }
 
-    fn hold(self: *Broker, index: u32, id: []const u8, raised: alerts.Raised, by_host: bool) bool {
+    pub fn hold(self: *Broker, index: u32, id: []const u8, raised: alerts.Raised, by_host: bool) bool {
         self.mu.lock();
         defer self.mu.unlock();
         const now = monoMs();
@@ -1054,18 +1080,43 @@ pub const Broker = struct {
     /// The alarm of the host for a position that was there and is lost. See
     /// `broker/fix.zig` for when that is so.
     fn watchFix(self: *Broker, mono_ms: i64, wall_ms: i64) void {
-        const r = self.vessels.readElected("navigation.position", wall_ms);
+        const r = self.vessels.readElected(position_path, wall_ms);
+        if (r) |v| self.dropSwitchedOff(v, wall_ms);
         const source: ?SourceId = if (r) |v| (if (v.stale or v.value != .position) null else v.source) else null;
         const told = blk: {
             self.mu.lock();
             defer self.mu.unlock();
             const w = self.fix_watch.step(source, mono_ms, wall_ms);
-            if (w == .back) self.endAlertLocked(host_index, lost_fix.key);
+            if (w == .back) {
+                for (self.alerts.items) |*a| {
+                    if (a.plugin != host_index or !std.mem.eql(u8, a.key, lost_fix.key)) continue;
+                    if (self.setAlertWordsLocked(a, found_fix)) self.alerts_seq += 1;
+                }
+                self.endAlertLocked(host_index, lost_fix.key);
+            }
             break :blk w;
         };
         if (told == .nothing) return;
         if (told == .lost) _ = self.hold(host_index, host_id, lost_fix, true);
         self.tellNews();
+    }
+
+    /// A lost position stays in the store, and the chart shows the last place of the
+    /// boat. When a person switched off what gave it, nothing is lost, so it goes.
+    fn dropSwitchedOff(self: *Broker, at: vstore.PathValue, wall_ms: i64) void {
+        {
+            self.mu.lock();
+            defer self.mu.unlock();
+            const p = for (self.plugins.items) |p| {
+                if (at.source >= p.source and at.source - p.source < p.source_span) break p;
+            } else return;
+            const off = p.fix_off_ms orelse return;
+            // It gave a position again, so it was a change and not the end. What
+            // was still on its way at the change does not count.
+            if (at.ts_ms - off >= still_sends_ms) p.fix_off_ms = null;
+            if (!at.stale or p.fix_off_ms == null) return;
+        }
+        self.vessels.clearPath(position_path, at.source, wall_ms);
     }
 
     /// The plugin that gave the position has stopped for good, and its own alarm
@@ -1084,7 +1135,11 @@ pub const Broker = struct {
     pub fn forgetFix(self: *Broker, index: u32) void {
         self.mu.lock();
         defer self.mu.unlock();
-        for (self.plugins.items) |p| if (p.index == index) return self.forgetFixLocked(p.source, p.source_span);
+        for (self.plugins.items) |p| {
+            if (p.index != index) continue;
+            p.fix_off_ms = wallMs();
+            return self.forgetFixLocked(p.source, p.source_span);
+        }
     }
 
     fn forgetFixLocked(self: *Broker, source: SourceId, span: u32) void {
@@ -1150,8 +1205,23 @@ pub const Broker = struct {
         return false;
     }
 
-    /// Every live alert, most urgent first: what nobody has answered, then the
-    /// loudest, then the oldest.
+    /// Where the vessel is that an alert is about, or null when it is about none
+    /// or nobody knows.
+    pub fn alertPlace(self: *Broker, id: u64) ?struct { lon: f64, lat: f64 } {
+        const mmsi = blk: {
+            self.mu.lock();
+            defer self.mu.unlock();
+            for (self.alerts.items) |a| {
+                if (a.id != id) continue;
+                break :blk a.vessel() orelse return null;
+            }
+            return null;
+        };
+        const v = self.ais.get(mmsi) orelse return null;
+        return .{ .lon = v.lon orelse return null, .lat = v.lat orelse return null };
+    }
+
+    /// Every live alert, most urgent first, in the order of `alerts.Order`.
     pub fn alertsJson(self: *Broker, out: *std.ArrayList(u8)) !void {
         self.mu.lock();
         defer self.mu.unlock();
@@ -2642,7 +2712,8 @@ pub const Broker = struct {
                 const i = hit orelse return;
                 id = self.timers.items[i].id;
                 plugin = self.timers.items[i].plugin;
-                if (self.timers.items[i].period > 0) {
+                const repeats = self.timers.items[i].period > 0;
+                if (repeats) {
                     // Advance past now rather than by one period: a host that
                     // was blocked must not then fire a burst of catch-up ticks.
                     const p = self.timers.items[i].period;
@@ -2650,6 +2721,8 @@ pub const Broker = struct {
                     if (due <= now) due = now + p;
                     self.timers.items[i].due = due;
                 } else _ = self.timers.orderedRemove(i);
+                // One tick is enough for a plugin that has not read the last.
+                if (repeats and self.waitsLocked(plugin, Kind.timer, @bitCast(id))) continue;
                 _ = self.pushLocked(plugin, Kind.timer, @bitCast(id), "");
             }
         }
@@ -2985,6 +3058,8 @@ pub const Broker = struct {
                 if (!p.enabled) continue;
                 sub = p.sub orelse continue;
                 plugin = p.index;
+                // The store keeps the changes and gives the newest values later.
+                if (self.waitsLocked(plugin, Kind.store_changed, 0)) continue;
             }
             if (!self.vessels.hasChanges(sub)) continue;
 
@@ -3002,9 +3077,19 @@ pub const Broker = struct {
         _ = self.ais.evict(now) catch {};
         if (mono - self.last_ais_ms < ais_min_interval_ms) return;
         const seq = self.ais.seq();
-        if (seq == self.last_ais_seq) return;
+        {
+            self.mu.lock();
+            defer self.mu.unlock();
+            var ready = false;
+            for (self.plugins.items) |p| {
+                if (!p.enabled or !p.ais_sub) continue;
+                if (seq != self.last_ais_seq) p.ais_owed = true;
+                if (p.ais_owed and !self.waitsLocked(p.index, Kind.ais_changed, 0)) ready = true;
+            }
+            self.last_ais_seq = seq;
+            if (!ready) return;
+        }
         self.last_ais_ms = mono;
-        self.last_ais_seq = seq;
 
         const snap = self.ais.snapshot(self.alloc) catch return;
         defer self.alloc.free(snap);
@@ -3020,8 +3105,9 @@ pub const Broker = struct {
         self.mu.lock();
         defer self.mu.unlock();
         for (self.plugins.items) |p| {
-            if (!p.enabled or !p.ais_sub) continue;
-            _ = self.pushLocked(p.index, Kind.ais_changed, 0, json.items);
+            if (!p.enabled or !p.ais_sub or !p.ais_owed) continue;
+            if (self.waitsLocked(p.index, Kind.ais_changed, 0)) continue;
+            p.ais_owed = !self.pushLocked(p.index, Kind.ais_changed, 0, json.items);
         }
     }
 };
@@ -3185,6 +3271,20 @@ test "a lost position is one alarm of the host, which ends when the position is 
     try f.go(here, 40);
     try t.expectEqual(@as(usize, 0), b.alerts.items.len);
 
+    // Nobody answers. The position is back, so the alarm stays and does not say that
+    // it is away. When it is lost again, the same alarm says that.
+    try f.go(null, 40);
+    try f.go(here, 40);
+    try t.expectEqual(@as(usize, 1), b.alerts.items.len);
+    try t.expectEqualStrings("The position was lost", b.alerts.items[0].title);
+    try t.expect(!b.alerts.items[0].acknowledged);
+    try f.go(null, 40);
+    try t.expectEqual(@as(usize, 1), b.alerts.items.len);
+    try t.expectEqualStrings("No position", b.alerts.items[0].title);
+    try f.go(here, 40);
+    try t.expect(b.ackAlert(b.alerts.items[0].id));
+    try t.expectEqual(@as(usize, 0), b.alerts.items.len);
+
     // The person takes the right to give a position away.
     b.withdraw(0, .vessel_publish, f.wall);
     try f.go(null, 120);
@@ -3218,6 +3318,88 @@ test "a plugin that stops for good leaves one alarm, also when the position was 
     b.alarmStopped(0, "GPS", false);
     try t.expectEqual(@as(usize, 1), b.alerts.items.len);
     try t.expectEqualStrings("GPS has stopped", b.alerts.items[0].title);
+}
+
+test "the last place of the boat stays, until a person switches off what gave it" {
+    var vessels = try vstore.Store.init(t.allocator);
+    defer vessels.deinit();
+    var ais = ais_store.AisStore.init(t.allocator);
+    defer ais.deinit();
+    var b = Broker.init(t.allocator, &vessels, &ais, .{});
+    defer b.deinit();
+    var p = Plugin{ .broker = &b, .index = 0, .id = "org.beetlebug.gps", .source = 1, .source_span = 3, .caps = Caps.empty };
+    try b.registerPlugin(&p);
+    const mono = monoMs();
+    const wall = wallMs();
+    const here = "{\"lat\":1,\"lon\":2}";
+
+    // The plugin breaks. Its speed goes at once, and the place grows old.
+    try vessels.set(position_path, here, wall, 2);
+    try vessels.set("navigation.speedOverGround", "3", wall, 2);
+    b.dropPlugin(0, wall, .broke);
+    try t.expect(vessels.readElected("navigation.speedOverGround", wall) == null);
+    b.watchFix(mono + 60_000, wall + 60_000);
+    try t.expect(vessels.readElected(position_path, wall + 60_000).?.stale);
+
+    // The person changes the plugin, and it gives a position again: a later loss
+    // is a true one.
+    b.forgetFix(0);
+    try vessels.set(position_path, here, wall + 80_000, 2);
+    b.watchFix(mono + 80_000, wall + 80_000);
+    b.watchFix(mono + 140_000, wall + 140_000);
+    try t.expect(vessels.readElected(position_path, wall + 140_000).?.stale);
+
+    // The person switches it off, at the time of this test.
+    b.forgetFix(0);
+    p.fix_off_ms = wall + 140_000;
+    b.watchFix(mono + 140_100, wall + 140_100);
+    try t.expect(vessels.readElected(position_path, wall + 140_100) == null);
+
+    // A plugin that broke, and that the person then removes.
+    try vessels.set(position_path, here, wall + 150_000, 2);
+    b.dropPlugin(0, wall + 150_000, .broke);
+    try t.expect(vessels.readElected(position_path, wall + 150_000) != null);
+    b.removePlugin(&p);
+    try t.expect(vessels.readElected(position_path, wall + 150_000) == null);
+}
+
+test "the place of a source that was silent before does not come back" {
+    const Off = enum { switched, closed };
+    for ([_]Off{ .switched, .closed }) |off| {
+        var vessels = try vstore.Store.init(t.allocator);
+        defer vessels.deinit();
+        var ais = ais_store.AisStore.init(t.allocator);
+        defer ais.deinit();
+        var b = Broker.init(t.allocator, &vessels, &ais, .{});
+        defer b.deinit();
+        var gps = Plugin{ .broker = &b, .index = 0, .id = "org.beetlebug.gps", .source = 1, .source_span = 3, .caps = Caps.empty };
+        var other = Plugin{ .broker = &b, .index = 1, .id = "org.beetlebug.net", .source = 4, .source_span = 3, .caps = Caps.empty };
+        try b.registerPlugin(&gps);
+        try b.registerPlugin(&other);
+        const mono = monoMs();
+        const wall = wallMs();
+        const hours = 4 * 3_600_000;
+
+        // The GPS falls silent. The other goes on for hours, until a person ends it.
+        try vessels.set(position_path, "{\"lat\":1,\"lon\":2}", wall, 2);
+        try vessels.set(position_path, "{\"lat\":3,\"lon\":4}", wall + hours, 5);
+        b.watchFix(mono + hours, wall + hours);
+        switch (off) {
+            .switched => {
+                b.forgetFix(1);
+                other.fix_off_ms = wall + hours;
+                b.watchFix(mono + hours + 60_000, wall + hours + 60_000);
+            },
+            .closed => b.dropPlugin(1, wall + hours + 60_000, .closed),
+        }
+        try t.expect(vessels.readElected(position_path, wall + hours + 60_000) == null);
+
+        // One that still gives a position stays.
+        try vessels.set(position_path, "{\"lat\":1,\"lon\":2}", wall + 2 * hours, 2);
+        try vessels.set(position_path, "{\"lat\":3,\"lon\":4}", wall + 2 * hours + 1, 5);
+        vessels.clearPath(position_path, 5, wall + 2 * hours + 1);
+        try t.expectEqual(@as(vstore.SourceId, 2), vessels.readElected(position_path, wall + 2 * hours + 1).?.source);
+    }
 }
 
 test "a bus frame reaches exactly the plugins whose grant lists the topic" {
@@ -3393,4 +3575,47 @@ test "each handle a plugin holds is a different number" {
     const ws = b.openWs(0, try a.dupe(u8, "ws://127.0.0.1:9/x"), try a.dupe(u8, ""));
     try t.expect(conn > 0 and udp > 0 and ws > 0);
     try t.expect(conn != udp and udp != ws and conn != ws);
+}
+
+test "a slow plugin gets the newest state, and not each old one before it" {
+    const a = t.allocator;
+    const fx = try Fixture.init(a);
+    defer fx.deinit(a);
+    const b = &fx.br;
+    var p: Plugin = .{ .broker = b, .id = "org.beetlebug.ais", .source = 7, .index = 0, .caps = Caps.empty, .ais_sub = true };
+    try b.registerPlugin(&p);
+    p.sub = try fx.vessels.subscribe(7, &.{"navigation.speedOverGround"});
+    try b.timers.append(a, .{ .id = 5, .plugin = 0, .due = monoMs(), .period = 1 });
+
+    // Thirty rounds in which the plugin reads nothing.
+    var buf: [16]u8 = undefined;
+    const now = wallMs();
+    for (1..31) |i| {
+        try fx.vessels.set("navigation.speedOverGround", try std.fmt.bufPrint(&buf, "{d}", .{i}), now + @as(i64, @intCast(i)), 1);
+        try fx.ais.upsert(.{ .mmsi = 899000001, .sog = @floatFromInt(i), .lat = 38, .lon = -76, .ts_ms = now + @as(i64, @intCast(i)) }, 1);
+        b.fanoutStore(now + 100);
+        b.fanoutAis(now + 100, @intCast(i * 10_000));
+        b.fireTimers();
+        sleepMs(2);
+    }
+    try t.expectEqual(@as(usize, 3), b.queuedFor(0));
+    try t.expectEqual(@as(u64, 0), b.droppedFor(0));
+    while (b.popFor(0)) |e| b.freeEvent(e);
+
+    // Nothing new came, and the plugin still gets the last speed of both.
+    b.fanoutStore(now + 100);
+    b.fanoutAis(now + 100, 400_000);
+    const speed = b.popFor(0).?;
+    defer b.freeEvent(speed);
+    try t.expectEqual(Kind.store_changed, speed.kind);
+    try t.expect(std.mem.indexOf(u8, speed.payload, "30") != null);
+    const ships = b.popFor(0).?;
+    defer b.freeEvent(ships);
+    try t.expectEqual(Kind.ais_changed, ships.kind);
+    try t.expect(std.mem.indexOf(u8, ships.payload, "\"sog\":30") != null);
+
+    // And then nothing, as it has all.
+    b.fanoutStore(now + 100);
+    b.fanoutAis(now + 100, 500_000);
+    try t.expectEqual(@as(usize, 0), b.queuedFor(0));
 }

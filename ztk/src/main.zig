@@ -230,7 +230,8 @@ fn close() void {
     if (std.mem.indexOf(u8, text, d.word) != null) std.Io.Dir.cwd().deleteFile(io, d.path) catch {};
 }
 
-/// `lookout::build`: the day and the commit of the source, or nothing.
+/// `lookout::build`: the version, and the day and the commit of the source, such as
+/// "1.0.0 (2027-01-02, 3f9889b)" or "Build of 2027-01-02, 3f9889b", or nothing.
 fn build(it: *ztcl.Interp, argv: []const ztcl.Value, _: ?*ztcl.interp.Cmd) ztcl.Error!ztcl.Value {
     if (argv.len != 1) return it.wrongArgs("lookout::build");
     return .{ .str = std.mem.trim(u8, @embedFile("build.txt"), " \r\n") };

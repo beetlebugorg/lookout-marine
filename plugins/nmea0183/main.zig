@@ -143,6 +143,8 @@ fn publish(conn: *Connection, talker: []const u8, sentence: parser.Sentence) voi
     if (ups.slice().len == 0) return;
     const hold = &conn.state.hold;
     const who = lk.sourceId(talker);
+    // Its place gets old in the store, so the chart says it and the alarm comes.
+    if (conn.state.frozen.repeats(who, sentence)) return;
     const now = lk.monoMs();
     var p = lk.Publish.from(conn);
     for (ups.slice()) |u| {

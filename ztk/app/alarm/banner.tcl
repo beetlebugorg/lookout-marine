@@ -2,10 +2,15 @@
 # answered, the most urgent first. "OK" answers one of them: the core keeps
 # its danger in the list, and the banner comes back when it gets worse.
 #
+# It never hides what it warns about. It stands at the foot while the vessel of an
+# alarm that it shows, or the boat, is under its place at the top. It moves only for
+# that, and never under a finger.
+#
 #   alarm::watch COMMAND         reads the alerts, and runs COMMAND when the
 #                                banner has another size
-#   alarm::place X Y WIDTH ROWS  shows at most ROWS of them with the middle at X,
-#                                and gives the height
+#   alarm::place X Y WIDTH ROWS FOOT  shows at most ROWS of them with the middle at
+#                                X, below Y or above FOOT, and gives the height that
+#                                it takes at the top
 #
 # An alarm sounds (alarm/sound.tcl). A warning and a notice do not.
 
@@ -15,6 +20,26 @@ namespace eval alarm {
     variable open {}
     variable told {}
     variable shown ""
+    # top or foot, and the two places as {X0 Y0 X1 Y1}
+    variable side top
+    variable places {top {} foot {}}
+    # The looks in a row with no finger and no pointer on it
+    variable quiet 0
+    # Where the pointer is, and for how many looks
+    variable rests {{} 0}
+    # True until the banner that just came has its place
+    variable fresh 1
+    # The number of the last look, the alarms with no answer yet, and the places
+    variable turn 0
+    variable waits 0
+    variable seen {}
+    # True while a finger is on the glass
+    variable finger 0
+    variable next ""
+    # The timer while OK answers nothing
+    variable moved ""
+    # The room around the vessel and the boat that stays free, in points
+    variable free 28
 }
 
 proc alarm::watch {command} {
@@ -23,6 +48,8 @@ proc alarm::watch {command} {
     variable told {}
     variable shown ""
     app::on . <<LookoutAlerts>> alarm::Read
+    bind all <<TouchBegan>> {+set ::alarm::finger 1}
+    bind all <<TouchEnded>> {+set ::alarm::finger 0}
     Read
 }
 
@@ -38,6 +65,7 @@ proc alarm::Read {} {
     set before [siren::works]
     siren::sound [expr {[lsearch -exact -index 1 $new alarm] >= 0}]
     if {$new eq $open && $before == [siren::works]} return
+    Moved $open $new
     set open $new
     # A screen reader says each one a single time.
     foreach a $open {
@@ -73,29 +101,158 @@ proc alarm::Words {title body} {
     list $title $body
 }
 
-proc alarm::OK {id} { ::lookout::alert ack $id }
+# A row can get another alarm under a finger that is on its way to OK. So for a
+# moment after that, OK answers nothing.
+proc alarm::OK {id} {
+    variable moved
+    if {$moved eq ""} { ::lookout::alert ack $id }
+}
 
-proc alarm::place {x y width rows} {
+proc alarm::Moved {before now} {
+    variable moved
+    foreach a $before b $now {
+        if {$a eq "" || $b eq "" || [lindex $a 0] eq [lindex $b 0]} continue
+        after cancel $moved
+        set moved [after 700 {set ::alarm::moved ""}]
+        return
+    }
+}
+
+proc alarm::place {x y width rows foot} {
     variable open
     variable shown
-    if {$open eq ""} { destroy .alert; set shown ""; return 0 }
+    variable side
+    variable places
+    variable fresh
+    if {$open eq ""} { destroy .alert; set shown ""; set side top; set fresh 1; return 0 }
     # A new banner only when it says something else: the finger can be on it.
     set want [list $open $rows [siren::works]]
-    if {$want ne $shown || ![winfo exists .alert]} { Make $rows; set shown $want }
-    foreach row [winfo children .alert] {
-        if {[winfo exists $row.title]} { foreach part {title body} { $row.$part configure -wraplength [expr {$width - 180}] } }
-    }
-    ::place .alert -x $x -y $y -anchor n -width $width
-    if {[winfo exists .alert.more]} { .alert.more configure -wraplength [expr {$width - 72}] }
+    set new [expr {$want ne $shown || ![winfo exists .alert]}]
+    if {$new} { Make $rows; set shown $want }
+    foreach row [winfo children .alert] { if {[winfo exists $row.title]} { Row $row [expr {$width - 184}] } }
+    foreach part {.alert.more .alert.mute} { if {[winfo exists $part]} { $part configure -wraplength [expr {$width - 72}] } }
+    Put $side $x $y $width $foot
     raise .alert
     update idletasks
-    winfo reqheight .alert
+    set high [winfo reqheight .alert]
+    set left [expr {$x - $width / 2.0}]
+    set places [list top [list $left $y [expr {$left + $width}] [expr {$y + $high}]] foot [list $left [expr {$foot - $high}] [expr {$left + $width}] $foot]]
+    # A low window has no place at the foot.
+    if {$side eq "foot" && $foot - $high < $y} { set side top; Put top $x $y $width $foot }
+    update idletasks
+    if {$new} Look
+    expr {$side eq "top" ? $high : 0}
+}
+
+# If it stands at the foot
+proc alarm::low {} {
+    variable side
+    expr {$side eq "foot" && [winfo exists .alert]}
+}
+
+# The first alarm stands at the edge that does not move, so a second one never
+# pushes its OK away from under a finger.
+proc alarm::Put {side x y width foot} {
+    set edge [expr {$side eq "top" ? "top" : "bottom"}]
+    set parts [lsearch -all -inline [winfo children .alert] .alert.r*]
+    set last [lsearch -all -inline [winfo children .alert] .alert.mute]
+    set more [lsearch -all -inline [winfo children .alert] .alert.more]
+    # That there is no sound stands below all others in both places.
+    set parts [expr {$side eq "top" ? [concat $parts $more $last] : [concat $last $parts $more]}]
+    if {[winfo manager .alert.r1] eq "" || [dict get [pack info .alert.r1] -side] ne $edge} {
+        pack forget {*}$parts
+        foreach part $parts { pack $part -fill x -side $edge -pady 4 -padx [expr {$part in {.alert.more .alert.mute} ? {53 15} : 0}] }
+    }
+    ::place .alert -x $x -y [expr {$side eq "top" ? $y : $foot}] -anchor [expr {$side eq "top" ? "n" : "s"}] -width $width
+}
+
+# The second sentence stands in the line of the first one when there is room. On a
+# phone it goes below OK too, so the banner is less high.
+proc alarm::Row {row room} {
+    if {![winfo exists $row.body]} { $row.title configure -wraplength $room; return }
+    foreach part {title body} { $row.$part configure -wraplength 0 }
+    if {[winfo reqwidth $row.title] + [winfo reqwidth $row.body] + 12 <= $room} {
+        grid $row.body -row 0 -column 2 -rowspan 1 -columnspan 1 -sticky w -padx {12 0}
+    } else {
+        set phone [expr {$room < 300}]
+        $row.title configure -wraplength $room
+        $row.body configure -wraplength [expr {$phone ? $room + 106 : $room}]
+        grid $row.body -row 1 -column 1 -columnspan [expr {$phone ? 3 : 2}] -sticky nw -padx 0
+        grid $row.ok -rowspan [expr {$phone ? 1 : 2}]
+    }
+}
+
+# ---- Its place
+
+# Asks each second where the vessel and the boat are.
+proc alarm::Look {} {
+    variable open
+    variable turn
+    variable next
+    variable waits
+    variable seen
+    after cancel $next
+    set next ""
+    if {$open eq "" || ![winfo exists .alert]} return
+    set next [after 1000 alarm::Look]
+    incr turn
+    set seen {}
+    set all [lrange $open 0 [llength [lsearch -all [winfo children .alert] .alert.r*]]-1]
+    set waits [llength $all]
+    foreach a $all { ::lookout::alert place [lindex $a 0] -command [list alarm::Stands $turn] }
+}
+
+proc alarm::Stands {mine result data} {
+    variable turn
+    variable waits
+    variable seen
+    variable side
+    variable quiet
+    variable changed
+    variable places
+    variable fresh
+    if {$mine != $turn || $result ne "ok" || ![winfo exists .alert]} return
+    lappend seen {*}$data
+    if {[incr waits -1] > 0} return
+    set data $seen
+    if {[Held]} { set quiet 0 } else { incr quiet }
+    set first $fresh
+    set fresh 0
+    set other [expr {$side eq "top" ? "foot" : "top"}]
+    if {[Hides [dict get $places $side] $data] <= [Hides [dict get $places $other] $data]} return
+    if {[lindex [dict get $places foot] 1] < [lindex [dict get $places top] 1]} return
+    if {$quiet < 2 && !$first} return
+    set side $other
+    {*}$changed
+}
+
+# What a banner at this place would hide: 4 for each vessel and 1 for the boat, which
+# each alarm names
+proc alarm::Hides {box data} {
+    variable free
+    lassign $box x0 y0 x1 y1
+    set n 0
+    foreach {key at} $data {
+        lassign $at x y
+        if {$x > $x0 - $free && $x < $x1 + $free && $y > $y0 - $free && $y < $y1 + $free} { incr n [expr {$key eq "vessel" ? 4 : 1}] }
+    }
+    return $n
+}
+
+# A mouse that lies still for five looks was left there, and holds nothing. A finger
+# holds as long as it is there.
+proc alarm::Held {} {
+    variable rests
+    variable finger
+    set at [winfo pointerxy .]
+    if {$at ne [lindex $rests 0]} { set rests [list $at 0] } else { lset rests 1 [expr {[lindex $rests 1] + 1}] }
+    expr {[string match .alert* [winfo containing {*}$at]] && ($finger || [lindex $rests 1] < 5)}
 }
 
 proc alarm::Make {rows} {
     variable open
     destroy .alert
-    frame .alert
+    frame .alert -pady 4
     ztk::class .alert add alert
     # One color for all: that of the most urgent one, which is the first.
     set bad [expr {[lindex $open 0 1] eq "alarm"}]
@@ -116,18 +273,16 @@ proc alarm::Make {rows} {
         ztk::accessible $row.ok -name "OK, $title"
         ztk::accessible $row.icon -name [string totitle $severity]
         grid $row.icon -row 0 -column 0 -rowspan 2 -padx {15 12}
-        grid $row.title -row 0 -column 1 -sticky sw
-        if {$body ne ""} { grid $row.body -row 1 -column 1 -sticky nw }
-        grid $row.ok -row 0 -column 2 -rowspan 2 -padx {8 15}
-        grid columnconfigure $row 1 -weight 1
-        pack $row -fill x -pady [expr {$n == 1 ? {12 12} : {0 12}}]
+        grid $row.title -row 0 -column 1 -sticky w
+        if {$body eq ""} { destroy $row.body }
+        grid $row.ok -row 0 -column 3 -rowspan 2 -padx {8 10}
+        grid columnconfigure $row 2 -weight 1
     }
-    set more {}
-    if {[llength $open] > $rows} { lappend more "[expr {[llength $open] - $rows}] more" }
-    if {$bad && ![siren::works]} { lappend more "This computer makes no sound." }
-    if {$more ne ""} {
-        label .alert.more -text [join $more "  ·  "] -anchor w -justify left
-        ztk::class .alert.more add alertbody {*}$ink
-        pack .alert.more -fill x -padx {53 15} -pady {0 12}
+    set words {}
+    if {[llength $open] > $rows} { lappend words more "[expr {[llength $open] - $rows}] more" }
+    if {$bad && ![siren::works]} { lappend words mute "This computer makes no sound." }
+    foreach {part text} $words {
+        label .alert.$part -text $text -anchor w -justify left
+        ztk::class .alert.$part add alertbody {*}$ink
     }
 }

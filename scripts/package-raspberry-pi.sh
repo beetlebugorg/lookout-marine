@@ -52,7 +52,7 @@ pi='-Dtarget=aarch64-linux-gnu.2.36 -Dcpu=cortex_a72-aes-sha2'
 # The app with its plugins, and the small program that measures the chart.
 for part in ztk ztk/chart; do
   cd "$top/$part"
-  "$zig" build $pi -Doptimize=fast "-Dcore=$top/zig-out/pi/lib" --search-prefix "$libs/usr" --prefix "$top/zig-out/pi"
+  "$zig" build $pi -Doptimize=fast "-Dcore=$top/zig-out/pi/lib" "-Dversion=$version" --search-prefix "$libs/usr" --prefix "$top/zig-out/pi"
 done
 
 name=LookoutChart-$version-raspberry-pi

@@ -34,14 +34,16 @@ pub fn build(b: *std.Build) void {
         .link_libcpp = target.result.os.tag != .ios,
         .imports = &.{ .{ .name = "ztk", .module = ztk }, .{ .name = "ztcl", .module = ztcl } },
     });
-    // The first screen says which build this is. Git answers in each build: Zig
-    // keeps what this file finds out. A source with no git says nothing.
+    // The first screen and the page About say which release and build this is. Git
+    // answers in each build: Zig keeps what this file finds out. A source with no
+    // git says only the version.
+    const version = b.option([]const u8, "version", "The version of a release, such as 1.0.0");
     var code: u8 = 0;
     const text = if (b.runAllowFail(&.{ "git", "log", "-1", "--format=%h" }, &code, .ignore)) |_| text: {
-        const git = b.addSystemCommand(&.{ "git", "log", "-1", "--format=%cs, %h" });
+        const git = b.addSystemCommand(&.{ "git", "log", "-1", if (version) |v| b.fmt("--format={s} (%cs, %h)", .{v}) else "--format=Build of %cs, %h" });
         git.has_side_effects = true;
         break :text git.captureStdOut(.{});
-    } else |_| b.addWriteFiles().add("build.txt", "");
+    } else |_| b.addWriteFiles().add("build.txt", version orelse "");
     mod.addAnonymousImport("build.txt", .{ .root_source_file = text });
     // How the core and ztk share a texture, with the test program that measures it.
     const shared = b.createModule(.{ .root_source_file = b.path("chart/shared.zig"), .target = target, .optimize = optimize, .link_libc = true, .imports = &.{.{ .name = "ztk", .module = ztk }} });
@@ -69,7 +71,7 @@ pub fn build(b: *std.Build) void {
         },
         else => for ([_][]const u8{ "vulkan", "png16", "webp", "z" }) |name| mod.linkSystemLibrary(name, .{}),
     }
-    if (os == .ios) return iphone(b, mod, target);
+    if (os == .ios) return iphone(b, mod, target, version);
     // The program runs app/main.tcl beside it.
     b.installDirectory(.{ .source_dir = b.path("app"), .install_dir = .bin, .install_subdir = "app" });
     // The page "Licenses" reads it.
@@ -85,7 +87,7 @@ pub fn build(b: *std.Build) void {
     // can ask for a newer libc than the target has.
     if (os == .linux and !target.query.isNative()) exe.linker_allow_shlib_undefined = true;
     b.installArtifact(exe);
-    if (os == .windows) windows(b, exe);
+    if (os == .windows) windows(b, exe, version);
 }
 
 /// `zig build package -Dtarget=x86_64-windows-gnu`: the folder
@@ -94,14 +96,14 @@ pub fn build(b: *std.Build) void {
 /// gives the program its icon, its name, its version, and the GUI subsystem.
 /// The program runs app/main.tcl beside it, and loads the plugins of
 /// zig-out/plugins-bundled of the core from plugins/.
-fn windows(b: *std.Build, exe: *std.Build.Step.Compile) void {
+fn windows(b: *std.Build, exe: *std.Build.Step.Compile, version: ?[]const u8) void {
     const host = b.dependency("ztk", .{ .target = b.graph.host, .optimize = .ReleaseFast });
     const bundle = b.addRunArtifact(host.artifact("ztk"));
     bundle.addArgs(&.{ "bundle", "--target", "x86_64-windows", "--runner" });
     bundle.addArtifactArg(exe);
     bundle.addArg("--icon");
     bundle.addFileArg(b.path("../windows/LookoutMarine.ico"));
-    bundle.addArgs(&.{ "--name", "Lookout Marine", "--version", b.option([]const u8, "version", "The version (default 0.0.0)") orelse "0.0.0", "-o" });
+    bundle.addArgs(&.{ "--name", "Lookout Marine", "--version", version orelse "0.0.0", "-o" });
     const program = bundle.addOutputFileArg("LookoutMarine.exe");
     // The app slot needs a main script. The program reads the one in app/.
     bundle.addFileArg(b.path("app/main.tcl"));
@@ -116,7 +118,7 @@ fn windows(b: *std.Build, exe: *std.Build.Step.Compile) void {
 /// `zig build package -Dtarget=aarch64-ios-simulator`: the app of an iPhone and an
 /// iPad in zig-out. `ztk bundle` writes it round the program, as it does round its
 /// own. Only a Mac with Xcode can build it.
-fn iphone(b: *std.Build, mod: *std.Build.Module, target: std.Build.ResolvedTarget) void {
+fn iphone(b: *std.Build, mod: *std.Build.Module, target: std.Build.ResolvedTarget, version: ?[]const u8) void {
     const device = target.result.abi != .simulator;
     const exe = b.addExecutable(.{ .name = "lookout", .root_module = mod });
     // The folder that ztk makes for a device: the libraries of the SDK of iOS 27
@@ -135,7 +137,7 @@ fn iphone(b: *std.Build, mod: *std.Build.Module, target: std.Build.ResolvedTarge
     bundle.addArtifactArg(exe);
     // Not the name of the old app, so a phone can have both.
     bundle.addArgs(&.{ "--id", b.option([]const u8, "id", "The bundle identifier") orelse "org.beetlebug.lookout-marine.preview", "--name", "Lookout Marine" });
-    bundle.addArgs(&.{ "--version", b.option([]const u8, "version", "The version (default 0.0.0)") orelse "0.0.0" });
+    bundle.addArgs(&.{ "--version", version orelse "0.0.0" });
     bundle.addArg("--icon");
     bundle.addFileArg(b.path("../apple/LookoutMarine-iOS/Assets.xcassets/AppIcon.appiconset/icon_1024.png"));
     bundle.addArg("--ios-plist");

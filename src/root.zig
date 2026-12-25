@@ -5382,7 +5382,7 @@ test "a NOAA download on its own handle runs through two chart handles closing" 
     try std.testing.expectEqual(@as(u32, 1), st.done);
 }
 
-test "a frame with the phase profile on stays within 256 KB of stack" {
+test "a frame with the phase profile on stays within the limit of the stack" {
     // A shell's UI thread has 1 MB on Windows. The profile's rows are 512 KB,
     // and prepareFrame and render test for a profile on every frame. The
     // thread is larger, and the probe measures how deep the frames went (see
@@ -5422,7 +5422,7 @@ test "a frame with the phase profile on stays within 256 KB of stack" {
     th.join();
     try std.testing.expect(l.frame_prof.?.n > 0);
     std.debug.print("frame stack: {d} KB\n", .{used / 1024});
-    try std.testing.expect(used < 256 * 1024);
+    try std.testing.expect(used < stackprobe.limit);
 }
 
 test "a chart added to one that the compositor refuses shows, and the first alone does too" {
@@ -5560,17 +5560,14 @@ fn expectAddedChart(refused: bool) !void {
 
 test "the plugins of LOOKOUT_PLUGINS load with no chart open" {
     if (!plugins_on) return error.SkipZigTest;
-    const env = struct {
-        extern "c" fn setenv(name: [*:0]const u8, value: [*:0]const u8, overwrite: c_int) c_int;
-        extern "c" fn unsetenv(name: [*:0]const u8) c_int;
-    };
+    const environ = @import("environ");
     // An empty folder is enough: the plugin layer is there once it was read.
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
     var buf: [128]u8 = undefined;
     const dir = try std.fmt.bufPrintSentinel(&buf, ".zig-cache/tmp/{s}", .{tmp.sub_path[0..]}, 0);
-    _ = env.setenv("LOOKOUT_PLUGINS", dir.ptr, 1);
-    defer _ = env.unsetenv("LOOKOUT_PLUGINS");
+    environ.set("LOOKOUT_PLUGINS", dir.ptr);
+    defer environ.unset("LOOKOUT_PLUGINS");
     marks.test_support_dir = dir;
     defer marks.test_support_dir = null;
     cachedir.setRoot(dir);

@@ -394,7 +394,7 @@ fn hostAisSubscribe(env: Caller) i32 {
     p.ais_sub = true;
     // Deliver the current target set on the next tick rather than waiting for
     // a target to move.
-    b.last_ais_seq = ~b.last_ais_seq;
+    p.ais_owed = true;
     return 0;
 }
 

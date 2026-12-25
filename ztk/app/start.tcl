@@ -3,7 +3,7 @@
 
 namespace eval start {
     variable version ""
-    if {[info commands ::lookout::build] ne "" && [::lookout::build] ne ""} { set version "Build of [::lookout::build]" }
+    if {[info commands ::lookout::build] ne ""} { set version [::lookout::build] }
 }
 
 # The settings have the list of the charts at once, before the core reads them. So

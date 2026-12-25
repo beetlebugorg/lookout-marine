@@ -65,8 +65,7 @@ const developer_manifest =
     \\ "capabilities":["vessel.read","overlay.draw"]}
 ;
 
-extern "c" fn setenv(name: [*:0]const u8, value: [*:0]const u8, overwrite: c_int) c_int;
-extern "c" fn unsetenv(name: [*:0]const u8) c_int;
+const environ = @import("environ");
 
 /// Both inputs the downwind plugin subscribes to, fresh, in the shape the
 /// fanout tick builds. `lat` varies so two events never carry the same fix.
@@ -749,7 +748,7 @@ test "a package may not claim the id of a bundled plugin" {
     defer alloc.free(root);
 
     // No override in force, so any flat directory is the bundled set.
-    _ = unsetenv("LOOKOUT_PLUGINS");
+    environ.unset("LOOKOUT_PLUGINS");
     const bundled_dir = try writeFlatPlugin(alloc, &tmp, "bundled", bundled_id, bundled_manifest);
     defer alloc.free(bundled_dir);
 
@@ -818,8 +817,8 @@ test "a developer copy from LOOKOUT_PLUGINS overrides the bundled plugin of the 
     // that LOOKOUT_PLUGINS names its directory.
     const dev_z = try alloc.dupeSentinel(u8, dev_dir, 0);
     defer alloc.free(dev_z);
-    _ = setenv("LOOKOUT_PLUGINS", dev_z.ptr, 1);
-    defer _ = unsetenv("LOOKOUT_PLUGINS");
+    environ.set("LOOKOUT_PLUGINS", dev_z.ptr);
+    defer environ.unset("LOOKOUT_PLUGINS");
 
     var rig = try Rig.init(alloc, root);
     defer rig.deinit();

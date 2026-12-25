@@ -69,9 +69,13 @@ up, and goes on turning with your boat. Press the compass again for north up.
 
 ## Losing the position and getting it back
 
-If no position arrives for five seconds, the boat goes from the chart, together
-with its lines and its track. The bar says how long there has been no position.
-Lookout leaves no boat at the last place, as that would be wrong.
+If no position arrives for five seconds, the boat turns into an open outline at the
+last place that it reported. Its two lines go, as nobody knows where it points or goes
+now. The bar says how long there has been no position.
+
+**The open outline is not where you are.** It is where you were. It stays until a new
+position comes, also after you press OK on the alarm. It goes when you change or switch
+off the connection that gave the position.
 
 When the position comes back, the boat shows again. The chart follows it again if
 it did so before.

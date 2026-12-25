@@ -53,7 +53,7 @@ fi
 target=(-Dtarget="$arch-linux-gnu.2.36" -Dcpu="$cpu" -Doptimize=fast --search-prefix "$libs/usr" --prefix "$out/build")
 "$zig" build plugins -Doptimize=fast
 "$zig" build lib "${target[@]}"
-(cd ztk && "$zig" build "${target[@]}" "-Dcore=$out/build/lib")
+(cd ztk && "$zig" build "${target[@]}" "-Dcore=$out/build/lib" "-Dversion=$version")
 
 # The program finds its folders beside its own file, also through a link.
 app=$tree/usr/lib/lookout-marine

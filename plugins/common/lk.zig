@@ -919,6 +919,13 @@ pub const PathValue = struct {
         return self.value == .null;
     }
 
+    /// True when no source is left that gave the path. A source that still
+    /// speaks, and says that it has no value, is `removed` and not `gone`: its
+    /// null has a time.
+    pub fn gone(self: PathValue) bool {
+        return self.removed() and self.ts_ms == 0;
+    }
+
     pub fn number(self: PathValue) ?f64 {
         return jnum(self.value);
     }
@@ -1329,8 +1336,9 @@ pub const Color = enum {
 /// The symbol shapes the core draws. `aton` is a physical aid to navigation
 /// and `aton_virtual` one that exists only as a broadcast. `target_old` and
 /// `aton_old` are for one that nobody heard for some time. `distress` is a beacon
-/// that somebody in need switched on.
-pub const Sym = enum { ownship, target, aton, aton_virtual, target_old, aton_old, distress };
+/// that somebody in need switched on. `ownship_old` is the last place of own ship,
+/// after its position was lost.
+pub const Sym = enum { ownship, target, aton, aton_virtual, target_old, aton_old, distress, ownship_old };
 
 /// Builds `{"set":[...],"del":[...]}`.
 ///

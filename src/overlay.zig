@@ -78,8 +78,9 @@ pub const Kind = enum(u8) { symbol, polyline, polygon, canvas };
 /// The symbol shapes the prototype draws. Expanded to vector geometry here —
 /// no sprite atlas, so the overlay pass carries no texture.
 /// `target_old` and `aton_old` are for one that nobody heard for some time.
+/// `ownship_old` is the last place of own ship, after its position was lost.
 /// `distress` is a beacon that somebody in need switched on.
-pub const Sym = enum(u8) { ownship, target, aton, aton_virtual, target_old, aton_old, distress };
+pub const Sym = enum(u8) { ownship, target, aton, aton_virtual, target_old, aton_old, distress, ownship_old };
 
 /// Straight-alpha RGBA, 0..1 (what the shader wants).
 pub const Rgba = [4]f32;
@@ -348,6 +349,9 @@ const HULL: [7][2]f64 = .{
     .{ 0.20, -1.00 }, // port shoulder
 };
 
+/// The outline of the hull in `ownship_old`.
+const OWNSHIP_OLD_HALF = 1.0;
+
 /// The AIS target triangle: acute isosceles, 20 pt long by 14 pt at the base.
 const TARGET_TIP = 13.0; // apex ahead of the anchor
 const TARGET_TAIL = 7.0; // base behind it
@@ -383,6 +387,8 @@ const MAX_DASHES_PER_SEG = 4096;
 
 /// Vertices one `ownship` symbol expands to: the hull, fanned.
 pub const OWNSHIP_VERTS = (HULL.len - 2) * 3;
+/// Vertices one `ownship_old` symbol expands to: a stroke for each side.
+pub const OWNSHIP_OLD_VERTS = HULL.len * 6;
 /// Vertices one `target` symbol expands to.
 pub const TARGET_VERTS = 3;
 /// Vertices one physical `aton` symbol expands to: the diamond, two triangles.
@@ -1170,7 +1176,7 @@ pub const Store = struct {
         const fx = std.math.sin(th); // unit vector along the heading
         const fy = -std.math.cos(th);
         switch (o.sym) {
-            .ownship => {
+            .ownship, .ownship_old => {
                 const len = ownshipLenWorld(at_geo[1], wpp, o.scale);
                 const half_beam = len * OWNSHIP_BEAM_RATIO * 0.5;
                 const px = -fy; // starboard unit vector
@@ -1183,6 +1189,10 @@ pub const Store = struct {
                         .x = at.x + fx * along + px * across,
                         .y = at.y + fy * along + py * across,
                     };
+                }
+                if (o.sym == .ownship_old) {
+                    for (pts, 0..) |a, k| try self.stroke(a, pts[(k + 1) % pts.len], OWNSHIP_OLD_HALF * s, c);
+                    return;
                 }
                 var i: usize = 1;
                 while (i + 1 < pts.len) : (i += 1) {
@@ -2602,6 +2612,32 @@ test "an old target is an open symbol with a cross that does not turn" {
     );
     const fr = try s.buildIfNeeded(zoom, 0, .day, null);
     try t.expectEqual(@as(usize, ATON_OLD_VERTS), fr.verts.len);
+}
+
+test "the last place of own ship is an open hull of the same size" {
+    var s = Store.init(t.allocator);
+    defer s.deinit();
+    const zoom = 8.0;
+    const at = geo(.{ -76.4767, 38.9763 });
+    const wpp = worldPerPt(zoom);
+    var far: [2]f64 = undefined;
+    for ([_][]const u8{ "ownship", "ownship_old" }, &far) |sym, *f| {
+        var buf: [256]u8 = undefined;
+        try s.applyBatch("p", try std.fmt.bufPrint(&buf,
+            \\{{"set":[{{"id":"b","kind":"symbol","sym":"{s}","at":[-76.4767,38.9763],"rot_deg":70,"color":"ownship"}}]}}
+        , .{sym}));
+        const fr = try s.buildIfNeeded(zoom, 0, .day, null);
+        f.* = 0;
+        var filled = false;
+        for (0..fr.verts.len) |i| f.* = @max(f.*, dist(absAt(fr, i), at));
+        for (0..fr.verts.len / 3) |k| {
+            if (inTriangle(.{ .x = at.x + wpp, .y = at.y + wpp }, absAt(fr, 3 * k), absAt(fr, 3 * k + 1), absAt(fr, 3 * k + 2))) filled = true;
+        }
+        const old = sym.len > "ownship".len;
+        try t.expectEqual(!old, filled);
+        if (old) try t.expectEqual(@as(usize, OWNSHIP_OLD_VERTS), fr.verts.len);
+    }
+    try t.expectApproxEqAbs(far[0], far[1], 2 * OWNSHIP_OLD_HALF * wpp);
 }
 
 test "a beacon of distress is a circle with a cross, larger than a target" {

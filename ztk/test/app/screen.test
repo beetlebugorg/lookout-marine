@@ -1523,11 +1523,162 @@ test alarm.banner-1 {an alarm says what comes, and OK answers it} -body {
     lappend out [winfo exists .alert]
 } -result {0 {Thunder Bay passes very close} {Thunder Bay passes very close. It comes inside your safe distance.} {{alert ack 7}} 0}
 
+# Jeremy saw the words "Old charts can miss a danger" go down with each alarm
+# (2026-12-25). They stand in the middle of the row of the buttons, and an alarm
+# comes below that row in each window.
+test alarm.banner-place {the words of the app stand in the middle of the top row, and no alarm moves them} -body {
+    set out {}
+    foreach size {1280x800 390x844} {
+        screen_on computer
+        wm geometry . $size
+        hud::status old "Old charts can miss a danger"
+        drive::Settle
+        lassign [box .what] x y x1 y1
+        set was [box .what]
+        # In the middle, or whole and as near to it as the compass lets them be
+        lappend out [expr {abs(($x + $x1) / 2.0 - [winfo width .] / 2.0) <= 1 || $x1 == [lindex [box .compass] 0] - 8}]
+        set seen {}
+        foreach alerts [list [list [danger 1 alarm]] [list [danger 1 alarm] [danger 2 alarm]] [list [danger 1 alarm] [danger 2 alarm] [danger 3 warning]]] {
+            set ::core::alerts $alerts
+            core::tell Alerts
+            drive::Settle
+            lassign [box .alert] ax ay ax1 ay1
+            lappend seen [expr {[box .what] eq $was}] [expr {$ay >= $y1}] [expr {abs(($ax + $ax1) / 2.0 - [winfo width .] / 2.0) <= 1}]
+        }
+        lappend out [lsort -unique $seen]
+        # The banner goes to the foot, and the words stay.
+        set ::core::danger [list vessel [list [expr {[winfo width .] / 2}] 100]]
+        wait 3300
+        lappend out $::alarm::side [expr {[box .what] eq $was}]
+        set ::core::danger {}
+        set ::core::alerts {}
+        core::tell Alerts
+        hud::status old ""
+        drive::Settle
+    }
+    set out
+} -result {1 1 foot 1 1 1 foot 1}
+
+# At 360 points the words were cut at "Old charts can miss a dang" (the walk of
+# 2026-12-25): the middle has less room at its right than at its left there.
+test alarm.banner-whole {the words of the app are whole in the smallest phone, and still in the middle where they fit} -body {
+    set out {}
+    foreach size {360x640 390x844 800x480} {
+        screen_on computer
+        wm geometry . $size
+        hud::status old "Old charts can miss a danger"
+        drive::Settle
+        lassign [box .what] x y x1 y1
+        set need [expr {[font measure {Inter -16 bold} "Old charts can miss a danger"] + 28}]
+        lappend out [expr {$x1 - $x >= $need}] [expr {$x1 <= [lindex [box .compass] 0]}] [expr {abs(($x + $x1) / 2.0 - [winfo width .] / 2.0) <= 1}] [wrong]
+        hud::status old ""
+    }
+    set out
+} -result {1 1 0 {} 1 1 0 {} 1 1 1 {}}
+
 test alarm.banner-2 {at most two, the first one the most urgent, and a count of the others} -body {
     screen_on computer alerts [list [danger 1 alarm] [danger 2 warning] [danger 3 warning] [danger 4 warning]]
     drive::Settle
     list [llength [lsearch -all [winfo children .alert] .alert.r*]] [string match {2 more*} [.alert.more cget -text]]
 } -result {2 1}
+
+# Where the banner stands: at the top or at the foot, and if it covers the danger
+proc stands {} {
+    lassign [box .alert] x y r b
+    set hides 0
+    foreach {what at} $::core::danger { lassign $at px py; if {$px > $x && $px < $r && $py > $y && $py < $b} { set hides 1 } }
+    list $::alarm::side $hides [wrong]
+}
+
+test alarm.place-1 {the banner leaves the ship free, or the boat, and stays while nothing is under it} -body {
+    set out {}
+    foreach window {computer phone} {
+        screen_on $window follow on
+        ztk::inject . motion 2 300
+        foreach key {vessel boat} {
+            set x [expr {[winfo width .] / 2}]
+            set ::core::danger [list $key [list $x 100]]
+            set ::core::alerts [list [danger 1 alarm]]
+            core::tell Alerts
+            wait 1300
+            lappend out [stands]
+            # The ship goes on. The banner stays, until the ship is under it again.
+            set ::core::danger [list $key [list $x [expr {[winfo height .] / 2}]]]
+            wait 1300
+            lappend out [stands]
+            lassign [box .alert] - y - b
+            set ::core::danger [list $key [list $x [expr {($y + $b) / 2}]]]
+            wait 1300
+            lappend out [stands]
+            set ::core::alerts {}
+            core::tell Alerts
+            drive::Settle
+        }
+    }
+    lsort -unique $out
+} -result {{foot 0 {}} {top 0 {}}}
+
+test alarm.place-2 {the banner does not go away from under a finger} -body {
+    screen_on computer follow on
+    set ::core::alerts [list [danger 1 alarm]]
+    set ::core::danger {}
+    core::tell Alerts
+    wait 1300
+    lassign [box .alert] x y
+    ztk::inject . touch down 1 [expr {$x + 20}] [expr {$y + 20}]
+    set ::core::danger [list vessel [list [expr {[winfo width .] / 2}] 100]]
+    wait 9300
+    set out [lindex [stands] 0]
+    ztk::inject . touch up 1 [expr {$x + 20}] [expr {$y + 20}]
+    wait 4300
+    lappend out [lindex [stands] 0]
+} -result {top foot}
+
+test alarm.place-3 {a second alarm does not move the OK of the first one, and "no sound" is the last line} -body {
+    set out {}
+    foreach y {600 100} {
+        screen_on computer follow on
+        ztk::inject . motion 2 300
+        set ::core::danger [list vessel [list [expr {[winfo width .] / 2}] $y]]
+        set ::core::alerts [list [danger 1 alarm]]
+        core::tell Alerts
+        wait 1300
+        set at [box .alert.r1.ok]
+        set ::core::alerts [list [danger 1 alarm] [danger 2 alarm]]
+        core::tell Alerts
+        wait 300
+        set foot [lindex [box .alert.mute] 1]
+        lappend out $::alarm::side [expr {[box .alert.r1.ok] eq $at}] [expr {$foot > [lindex [box .alert.r1] 1] && $foot > [lindex [box .alert.r2] 1]}]
+    }
+    set out
+} -result {top 1 1 foot 1 1}
+
+test alarm.place-5 {the banner leaves the danger of each alarm that it shows free} -body {
+    screen_on computer follow on
+    ztk::inject . motion 2 300
+    set x [expr {[winfo width .] / 2}]
+    set ::core::danger [list 1 [list vessel [list $x 400]] 2 [list vessel [list $x 60]]]
+    set ::core::alerts [list [danger 1 alarm]]
+    core::tell Alerts
+    wait 1300
+    set out $::alarm::side
+    set ::core::alerts [list [danger 1 alarm] [danger 2 alarm]]
+    core::tell Alerts
+    wait 3300
+    lappend out $::alarm::side
+} -result {top foot}
+
+test alarm.place-4 {an alarm that just came under the finger is not answered} -body {
+    screen_on phone alerts [list [danger 1 alarm]]
+    drive::Settle
+    set ::core::alerts [list [danger 2 alarm] [danger 1 alarm]]
+    core::tell Alerts
+    .alert.r1.ok invoke
+    set out [core::calls {alert ack *}]
+    wait 900
+    .alert.r1.ok invoke
+    list $out [core::calls {alert ack *}]
+} -result {{} {{alert ack 2}}}
 
 test alarm.banner-3 {the words of another plugin stay as they are} -body {
     list [alarm::Words "Anchor drags" "42 m"] [alarm::Words "AIS CPA alarm" "899000001 is closing inside your CPA limit"] [alarm::Words "" "Only this"]
@@ -1552,7 +1703,7 @@ test alarm.sound-1 {an alarm sounds at once and again until its answer, and a wa
     core::tell Alerts
     lappend out $::beeps
     wait 600
-    lappend out $::beeps [winfo exists .alert.more]
+    lappend out $::beeps [winfo exists .alert.mute]
     set ::core::alerts [list [danger 2 alarm 1]]
     core::tell Alerts
     wait 900
@@ -1567,7 +1718,7 @@ test alarm.sound-2 {with no sound the banner says so} -body {
     set ::siren::notes {}
     screen_on phone alerts [list [danger 1 alarm]]
     drive::Settle
-    .alert.more cget -text
+    .alert.mute cget -text
 } -cleanup { siren::sound 0 } -result {This computer makes no sound.}
 
 test library.prepare-1 {a cell gets ready with its progress, and opens} -body {
@@ -2899,6 +3050,13 @@ test library.list-2 {a bar shows how many charts are for each scale} -body {
     lappend out [expr {"General 2, Coastal 10, Harbor 30" in [text_of]}]
 } -match glob -result {2 1 p1 [45] p2 2[34] p4 7[01] 1}
 
+test library.list-3 {charts of one scale have no bar, as it looks like work that goes on} -body {
+    set one [list [list path /d/Bay name "The Bay" on 1 read 1 charts 1 pictures 0 unprepared 0 refused 0 outdated 0 noaa 0 size 2400000 bands {General 0 Coastal 0 Harbor 1}]]
+    screen_on phone sets $one
+    drive::click Charts
+    lmap w [lsearch -all -inline [drive::Widgets .page] *.parts] { winfo ismapped $w }
+} -result 0
+
 test library.prepare-2 {a chart that is ready already comes into view, and not all the others} -body {
     screen_on phone charts {/c/A.pmtiles /c/US5MD1MC.pmtiles /c/Z.pmtiles}
     chart::open {/d/US5MD1MC.000}
@@ -3095,7 +3253,7 @@ test window.loader-2 {the line at the top says the work on the first charts, a p
     event generate .chart <<ChartMoved>> -data touch
     drive::Settle
     walk 300
-    lappend out [.what.name cget -text] [expr {[box .what] eq $was}]
+    lappend out [.what.name cget -text] [expr {[lindex [box .what] 1] == [lindex $was 1]}]
     event generate .chart <<ChartHover>> -data mouse
     drive::Settle
     lappend out [.what.name cget -text]
