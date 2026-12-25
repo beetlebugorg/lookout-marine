@@ -160,6 +160,9 @@ const Slot = struct {
     source: SourceId,
     value: Value,
     ts_ms: i64,
+    /// It was old one time, so it is old until its source sends a newer one. When
+    /// somebody sets the clock back, its age alone would make it fresh again.
+    old: bool = false,
 };
 
 /// Entries are append-only for the store's lifetime: an index handed to a
@@ -282,6 +285,7 @@ pub const Store = struct {
         for (e.slots.items) |*slot| {
             if (slot.source == source_id) {
                 slot.value = value;
+                if (slot.ts_ms != ts_ms) slot.old = false;
                 slot.ts_ms = ts_ms;
                 break;
             }
@@ -365,7 +369,10 @@ pub const Store = struct {
         self.mu.lock();
         defer self.mu.unlock();
         var n: usize = 0;
-        for (0..self.entries.items.len) |i| {
+        for (self.entries.items, 0..) |*e, i| {
+            for (e.slots.items) |*slot| {
+                if (@abs(now_ms - slot.ts_ms) > e.staleness_ms) slot.old = true;
+            }
             if (self.reelectLocked(@intCast(i), now_ms)) n += 1;
         }
         return n;
@@ -502,7 +509,7 @@ pub const Store = struct {
             } else continue;
             const age = now_ms - slot.ts_ms;
             // A value from the future is from before the clock was set back.
-            if (@abs(age) <= e.staleness_ms) {
+            if (!slot.old and @abs(age) <= e.staleness_ms) {
                 return .{
                     .value = slot.value,
                     .ts_ms = slot.ts_ms,
@@ -517,7 +524,8 @@ pub const Store = struct {
         return .{
             .value = slot.value,
             .ts_ms = slot.ts_ms,
-            .age_ms = now_ms - slot.ts_ms,
+            // Not less than what made it old, also after the clock was set back
+            .age_ms = @max(now_ms - slot.ts_ms, e.staleness_ms),
             .source = slot.source,
             .stale = true,
         };
@@ -878,4 +886,26 @@ test "a clock that is set back does not make an old position fresh" {
     try t.expect(!r.stale);
     // It dies too. After a minute no position is fresh.
     try t.expect(s.readElected("navigation.position", 9 * h + h / 2 + 60_000).?.stale);
+}
+
+test "an old position stays old while a clock that was set back comes to its time again" {
+    var s = try Store.init(t.allocator);
+    defer s.deinit();
+    try s.set("navigation.position", pos_a, 100_000, 1);
+    _ = s.refresh(100_000);
+    try t.expect(!s.readElected("navigation.position", 100_000).?.stale);
+    // The last one of the GPS is nine seconds old. Then the clock goes back by fifteen.
+    _ = s.refresh(109_000);
+    for ([_]i64{ 94_000, 95_000, 100_000, 105_000, 106_000 }) |now| {
+        _ = s.refresh(now);
+        const r = s.readElected("navigation.position", now).?;
+        try t.expect(r.stale);
+        try t.expect(r.age_ms >= default_staleness_ms);
+    }
+    // A server that sends its last place again has nothing new.
+    try s.set("navigation.position", pos_a, 100_000, 1);
+    try t.expect(s.readElected("navigation.position", 100_000).?.stale);
+    // The GPS is back.
+    try s.set("navigation.position", pos_a, 106_500, 1);
+    try t.expect(!s.readElected("navigation.position", 106_500).?.stale);
 }

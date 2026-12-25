@@ -3068,7 +3068,7 @@ pub const Broker = struct {
             if (changes.items.len == 0) continue;
 
             json.clearRetainingCapacity();
-            writeStoreChanged(&json, self.alloc, changes.items, now) catch continue;
+            writeStoreChanged(&json, self.alloc, changes.items) catch continue;
             self.push(plugin, Kind.store_changed, 0, json.items);
         }
     }

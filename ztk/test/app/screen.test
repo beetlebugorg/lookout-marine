@@ -94,7 +94,7 @@ test hud.no-gps-1 {a silent source says for how long, and shows no old position}
     core::tell Boat
     set out [list [fix] [lindex [ztk::announce] end] [drive::sees "No position of the boat"]]
     # 35 seconds later, when the clock of the line comes.
-    incr ::hud::since -35
+    set ::hud::since [lmap x $::hud::since { expr {$x - 35} }]
     hud::Fix
     lappend out [fix] [wrong]
     # The button of the boat stays, and says why the chart does not go there.
@@ -198,6 +198,20 @@ test hud.small-5 {each number of the line is whole at each width, with its unit,
     list $out $lines
 } -result {{} {320 0 360 0 480 0 600 0 620 0 640 0 700 0 710 0 711 1 720 1 799 1}}
 
+test hud.no-gps-clock {the time with no position goes on when the clock of the computer is set back, or when it slept} -body {
+    screen_on phone
+    set ::core::fix {state lost}
+    core::tell Boat
+    set out {}
+    # {SET EVEN}: what the clock that a person sets shows since the loss, and the other
+    foreach {set even} {-3600 30 3600 2} {
+        set ::hud::since [list [expr {[clock seconds] - $set}] [expr {[hud::Even] - $even}]]
+        hud::Fix
+        lappend out [fix]
+    }
+    set out
+} -result {{No position for 35 s} {No position for 1 h}}
+
 test hud.small-7 {the age of an old number is whole on a phone, and "No position" says it for all} -body {
     set out {}
     set old {state lost age 95}
@@ -209,7 +223,7 @@ test hud.small-7 {the age of an old number is whole on a phone, and "No position
             foreach value {12.7 1.571 38.1} is [list $speed $course 1] { lappend numbers [dict merge [list value $value age 0.4 state live] [expr {$is ? $old : ""}]] }
             core::boat {*}$numbers
             core::tell Boat
-            set ::hud::since [expr {[clock seconds] - 95}]
+            set ::hud::since [list [expr {[clock seconds] - 90}] [expr {[hud::Even] - 90}]]
             hud::Numbers
             at_rest
             foreach x {speed course depth} {
