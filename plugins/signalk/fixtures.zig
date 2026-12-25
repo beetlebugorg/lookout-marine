@@ -209,6 +209,24 @@ pub const mixed_delta =
 pub const mixed_expect_sog_mps = 2.6;
 pub const mixed_expect_unmapped = 3;
 
+// ---------------------------------------------------------------------------
+// SERVER: written by signalk-server 2.38.2 from npm, on 127.0.0.1, fed with
+// made-up NMEA 0183. The instruments fell silent, and 22 s later a client
+// opened the stream. The server answers the subscription with what it holds.
+// The shape is the server's. The times are set to round numbers.
+// ---------------------------------------------------------------------------
+
+pub const server_hello =
+    \\{"name":"signalk-server","version":"2.38.2","self":"vessels.urn:mrn:signalk:uuid:c0d79334-4e25-4245-8892-54e8ccc8021d","roles":["master","main"],"timestamp":"2026-12-25T03:25:00.000Z","serverStartId":"00000000-0000-4000-8000-000000000000"}
+;
+pub const server_cached_depth =
+    \\{"context":"vessels.urn:mrn:signalk:uuid:c0d79334-4e25-4245-8892-54e8ccc8021d","updates":[{"source":{"sentence":"DPT","talker":"SD","type":"NMEA0183","label":"dev"},"$source":"dev.SD","timestamp":"2026-12-25T03:24:38.000Z","values":[{"path":"environment.depth.belowTransducer","value":3.4}]}]}
+;
+pub const server_cached_target =
+    \\{"context":"vessels.urn:mrn:imo:mmsi:899000101","updates":[{"$source":"dev.AI","timestamp":"2026-12-25T03:24:38.000Z","values":[{"path":"navigation.position","value":{"longitude":-76.45,"latitude":38.97}}]},{"$source":"dev.AI","timestamp":"2026-12-25T03:24:59.900Z","values":[{"path":"navigation.speedOverGround","value":5.144445747704034}]}]}
+;
+pub const server_cached_age_ms: i64 = 22_000;
+
 /// Every document in this file, so a test can prove none of them is refused
 /// for a reason nobody meant.
 pub const all = [_][]const u8{
