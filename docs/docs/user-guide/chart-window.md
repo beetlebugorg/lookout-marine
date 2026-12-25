@@ -9,15 +9,30 @@ sidebar_position: 2
 The chart fills the window. A bar at the bottom has the numbers of your boat and
 the buttons. Everything else on the chart is small and stays at the edges.
 
-![The chart window, with a boat off Annapolis](../img/chart.webp)
+## Finding the parts of the window
 
-## Reading the numbers along the bottom
+![The chart window, with a number at each part](../img/window-parts.svg)
 
-- **Boat.** The position of your boat. Press it to copy it.
-- **Speed** over ground, in knots.
-- **Course** over ground, in degrees true.
-- **Depth**, as your depth sounder sends it. Most send the water under the sensor, so
-  your keel is nearer to the ground.
+1. **Menu.** All commands, each with its key.
+2. **Scale.** The bar is as long as the distance above it. Press the card to choose
+   another scale.
+3. **Back to boat.** Shows your boat, and keeps it on the screen.
+4. **Position.** Where your boat is. Press it to copy it. With no boat it says **Connect
+   a position**.
+5. **Speed.** Over the ground, in knots.
+6. **Course.** Over the ground, in degrees from true north.
+7. **Depth.** As your depth sounder sends it. Most send the water under the sensor, and
+   not under the keel.
+8. **Buttons.** Your charts, your instruments, the colors for the night, and all
+   settings.
+9. **Compass.** The needle points north. Press it, and north is up again.
+10. **Zoom buttons.** One step closer, or one step away. A small window has none: use
+   two fingers.
+
+**Back to boat** shows only when the chart does not follow your boat. On a Mac, the menu is
+in the menu bar of the system.
+
+## Reading a number that is old
 
 A number that your boat sent some time ago shows a clock and its age. After two
 minutes it becomes a dash.
@@ -35,15 +50,6 @@ never shows an old position.
 - **Night** or **Day.** Changes the colors at once.
 - **Settings.** All [settings](mariner-settings.md).
 
-## Using the buttons on the chart
-
-- **Menu**, top left. All commands, with their keys. On a Mac, they are in the
-  menu bar of the system.
-- **Compass**, top right. The needle points north. See
-  [turning the chart](moving-the-chart.md#turning-the-chart-and-squaring-it-up).
-- **Plus and minus**, bottom right. One zoom step.
-- **Back to boat.** It shows when the chart does not follow your boat.
-
 ## Judging distance and scale
 
 The card at the bottom left has a bar with a round distance. Beside it is the
@@ -55,9 +61,25 @@ than its survey supports. What you see is larger, not more accurate.
 
 ## Using a small window or a phone
 
-A window below 800 points in width, or 600 in height, is almost all chart. The bar has
-only the numbers. Press the button with three lines, and the other buttons come
-up. Press the chart, and they go away again. **More** has the commands that have
+A window below 800 points in width, or 600 in height, is almost all chart.
+
+![The window of a phone, with a number at each part](../img/phone-parts.svg)
+
+1. **Lookout line.** Names what lies under the cross. Press it for the report.
+2. **Cross.** Move the chart until a thing is under it, or tap the thing.
+3. **Scale.** The bar is as long as the distance beside it. Press the card to choose
+   another scale.
+4. **Position.** Of the cross or of your boat. The word before it says which.
+5. **Speed.** Over the ground, in knots.
+6. **Course.** Over the ground, in degrees from true north.
+7. **Depth.** As your depth sounder sends it. Most send the water under the sensor, and
+   not under the keel.
+8. **Menu button.** Brings up the other buttons: Charts, Boat data, Night, Settings, and
+   More.
+9. **Compass.** The needle points north. Press it, and north is up again.
+10. **Back to boat.** Shows your boat, and keeps it on the screen.
+
+Press the chart, and the other buttons go away again. **More** has the commands that have
 no button of their own.
 
 ## Asking what is on the chart
