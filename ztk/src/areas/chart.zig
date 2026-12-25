@@ -375,7 +375,8 @@ fn goJob(x: *Chart, g: Go) void {
     api.set_view(h, &v);
     const n = g.scale orelse return;
     // The scale of a zoom depends on the latitude, so it is read at the new
-    // place.
+    // place, and with it the rotation, which can be the end of a turn.
+    api.get_view(h, &v);
     v.zoom += api.zoom_delta_for_scale(api.scale_denominator(h), n);
     api.set_view(h, &v);
 }
