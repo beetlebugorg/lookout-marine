@@ -23,7 +23,10 @@
 //! TIMESTAMPS. Published values are stamped with the host's wall clock, not
 //! with the ISO-8601 time a delta carries. The store measures staleness
 //! against the host clock, and a server replaying a log would otherwise
-//! publish values that are already stale.
+//! publish values that are already stale. The values a server sends from its
+//! memory when the stream opens are the exception: they are stamped as old as
+//! they are, because each reconnect would else make a dead instrument look
+//! alive. `delta.cachedAgeMs` has the rule.
 
 const lk = @import("lk2");
 const delta = @import("delta.zig");
@@ -63,6 +66,8 @@ pub fn onOpen(conn: *Connection) void {
     // to do with this one.
     s.framer = transport.Framer.init(kind(conn), &s.doc);
     s.self_id.set("");
+    s.hello_ms = null;
+    s.opened_ms = lk.monoMs();
     // A websocket message is already one document, so the CR LF the TCP
     // framing needs would be two bytes of noise inside it.
     _ = conn.send(if (conn.cols.websocket) transport.subscribe_body else transport.subscribe_all);
@@ -78,7 +83,11 @@ pub fn onData(conn: *Connection, bytes: []const u8) void {
             // A hello with no `self`, or one too long to keep, leaves the
             // identity empty. An empty identity matches no context, so own
             // ship stays unpublished and the connection's line says so.
-            .hello => |id| if (id.len > 0 and id.len <= cfg.max_identity) s.self_id.set(id),
+            .hello => |hello| {
+                const id = hello.self_id;
+                if (id.len > 0 and id.len <= cfg.max_identity) s.self_id.set(id);
+                s.hello_ms = hello.at_ms;
+            },
             .own => |ups| publishOwn(conn, ups),
             .target => |target| upsert(conn, target),
             .ignored => {},
@@ -96,19 +105,30 @@ fn kind(conn: *Connection) transport.Kind {
     return if (conn.cols.websocket) .ws else .tcp;
 }
 
+/// How old a value from this stream is.
+fn ageOf(conn: *Connection, at_ms: ?i64) i64 {
+    const s = &conn.state;
+    return delta.cachedAgeMs(s.hello_ms, at_ms, lk.monoMs() - s.opened_ms);
+}
+
 fn publishOwn(conn: *Connection, ups: delta.Updates) void {
     var p = lk.Publish.from(conn);
-    for (ups.slice()) |u| switch (u.value) {
-        .number => |v| p.number(u.path.text(), v),
-        .position => |g| p.position(u.path.text(), .{ .lat = g.lat, .lon = g.lon }),
-        // The server holds the path and has no value for it.
-        .none => p.clear(u.path.text()),
-    };
+    const now = p.ts;
+    for (ups.slice()) |u| {
+        p.ts = now - ageOf(conn, u.at_ms);
+        switch (u.value) {
+            .number => |v| p.number(u.path.text(), v),
+            .position => |g| p.position(u.path.text(), .{ .lat = g.lat, .lon = g.lon }),
+            // The server holds the path and has no value for it.
+            .none => p.clear(u.path.text()),
+        }
+    }
     _ = p.send();
 }
 
 fn upsert(conn: *Connection, target: delta.TargetFields) void {
     var u = lk.Upsert.from(conn);
+    u.ts -= ageOf(conn, target.at_ms);
     var t = lk.Target{
         .mmsi = target.mmsi,
         .at = if (target.lat != null and target.lon != null)
