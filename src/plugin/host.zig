@@ -1648,8 +1648,8 @@ pub const Host = struct {
             const until = broker.monoMs() + self.opts.shutdown_ms;
             while (e.isLive() and broker.monoMs() < until) broker.sleepMs(2);
             e.stopping.store(true, .release);
-            var grace: u32 = 0;
-            while (grace < shutdown_grace_ms and e.entered_ms.load(.acquire) != 0) : (grace += 2) broker.sleepMs(2);
+            const grace_until = broker.monoMs() + shutdown_grace_ms;
+            while (e.entered_ms.load(.acquire) != 0 and broker.monoMs() < grace_until) broker.sleepMs(2);
             if (e.entered_ms.load(.acquire) != 0) {
                 self.br.say(broker.level_warn, e.manifest.id, "still inside the module; terminating", .{});
                 e.inst.terminate();
@@ -1888,14 +1888,15 @@ pub const Host = struct {
         for (self.entries.items, 0..) |e, i| {
             if (!e.removed and e.isLive()) self.br.push(@intCast(i), broker.Kind.shutdown, 0, "");
         }
-        var waited: u32 = 0;
-        while (self.br.queued() > 0 and waited < self.opts.shutdown_ms) : (waited += 2) {
-            broker.sleepMs(2);
-        }
+        // Each wait is on the clock. A sleep of 2 ms lasts about 16 ms on
+        // Windows, so a count of the sleeps made 500 ms of draining nearly
+        // four seconds there, with a plugin in a loop.
+        const drain_until = broker.monoMs() + self.opts.shutdown_ms;
+        while (self.br.queued() > 0 and broker.monoMs() < drain_until) broker.sleepMs(2);
 
         for (self.entries.items) |e| e.stopping.store(true, .release);
-        var grace: u32 = 0;
-        while (grace < shutdown_grace_ms and self.anyInModule()) : (grace += 2) broker.sleepMs(2);
+        const grace_until = broker.monoMs() + shutdown_grace_ms;
+        while (self.anyInModule() and broker.monoMs() < grace_until) broker.sleepMs(2);
         for (self.entries.items) |e| {
             if (e.removed or e.thread == null or e.entered_ms.load(.acquire) == 0) continue;
             self.br.say(broker.level_warn, e.manifest.id, "still inside the module at shutdown; terminating", .{});
