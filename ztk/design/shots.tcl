@@ -15,13 +15,15 @@ lassign $argv chart folder
 set argv [list $chart]
 source [file join [file dirname [file normalize [info script]]] ../app/main.tcl]
 
-# NAME {WIDTH HEIGHT LON LAT}, in points, and the middle of the chart. With
+# NAME {WIDTH HEIGHT LON LAT SCALE}, in points, with the middle of the chart. With
 # ZTK_SCALE=2 a picture has twice as many pixels. Each one shows the Severn River
-# at 1:20,000, with the boat in the upper left third.
+# at 1:20,000, with the boat in the upper left third. The chart cell is 6.6 km wide,
+# and a window of more than 1240 points shows its end at this scale. A larger scale
+# brings each sounding, and the picture is full of numbers.
 set screens {
-    laptop {1280 800 -76.4680 38.9700}
-    panel  {1024 600 -76.4640 38.9720}
-    phone  {390 844 -76.4730 38.9720}
+    laptop {1240 800 -76.4613 38.9700 20000}
+    panel  {1024 600 -76.4640 38.9720 20000}
+    phone  {390 844 -76.4730 38.9720 20000}
 }
 
 proc wait {condition {ms 20000}} {
@@ -42,14 +44,14 @@ splash::done
 catch {start::over}
 set mine [::lookout::mariner get scheme]
 foreach {name size} $screens {
-    lassign $size wide high lon lat
+    lassign $size wide high lon lat scale
     wm geometry . ${wide}x$high
     update
     if {![wait {[lookout::chart state] eq "open" && ![lookout::chart building]}]} { stop "the chart did not open" }
     if {![wait {[dict get [lookout::boat position] state] eq "live"}]} { stop "the boat has no position" }
     foreach a [::lookout::alert list] { ::lookout::alert ack [dict get $a id] }
     ::lookout::chart glide 0
-    ::lookout::chart go $lon $lat -scale 20000 -rotation 0
+    ::lookout::chart go $lon $lat -scale $scale -rotation 0
     update
     foreach scheme {day night} {
         screen::scheme $scheme
