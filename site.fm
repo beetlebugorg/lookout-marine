@@ -10,7 +10,7 @@
 format  1
 title   {Lookout Marine}
 url     https://beetlebug.org/lookout-marine/
-description {Lookout Marine is a marine chart app: official ENC charts drawn with the IHO portrayal rules, straight to the GPU, on six platforms.}
+description {Lookout Marine is a marine chart app: official ENC charts, your boat, and the traffic around you, on the Mac, Linux, the Raspberry Pi, and Windows.}
 repo    https://github.com/beetlebugorg/lookout-marine
 html    keep
 style   docs/fm/style
@@ -28,6 +28,8 @@ assets {
 }
 pages {
     docs/docs/intro.md  ""  "Lookout Marine"
+    group {On the water}
+    docs/docs/on-the-water/a-night-at-anchor.md  on-the-water/a-night-at-anchor/  "A night at anchor"
     group {User guide}
     docs/docs/user-guide/getting-started.md  user-guide/getting-started/  "Getting started"
     docs/docs/user-guide/chart-window.md  user-guide/chart-window/  "Chart window"
@@ -43,7 +45,7 @@ pages {
     docs/docs/developer-guide/building.md  developer-guide/building/  "Building Lookout"
     docs/docs/developer-guide/changing-the-app.md  developer-guide/changing-the-app/  "Changing the app"
     docs/docs/developer-guide/android.md  developer-guide/android/  "Android"
-    docs/docs/developer-guide/screenshots.md  developer-guide/screenshots/  "Screenshot protocol"
+    docs/docs/developer-guide/screenshots.md  developer-guide/screenshots/  "Pictures of the app"
     group {Developer guide/Plugins}
     docs/docs/developer-guide/plugins/index.md  developer-guide/plugins/  "Plugins"
     docs/docs/developer-guide/plugins/recipes.md  developer-guide/plugins/recipes/  "Recipes"
