@@ -517,6 +517,9 @@ pub const Target = struct {
     aton_type: ?u8 = null,
     virtual_aton: bool = false,
     off_position: ?bool = null,
+    /// True while a beacon of distress says that somebody only tests it. Null when
+    /// it has not said.
+    under_test: ?bool = null,
     /// How old the report is, carried forward from delivery.
     age_ms: i64 = 0,
     name_str: Str(32) = .{},
@@ -599,6 +602,7 @@ pub fn subscribeAis(comptime opts: AisOpts) type {
                     .aton_type = src.aton_type,
                     .virtual_aton = src.virtual_aton,
                     .off_position = src.off_position,
+                    .under_test = src.under_test,
                     .age_ms = src.age_ms,
                 };
                 if (src.name) |n| dst.name_str.set(n);
@@ -1585,6 +1589,7 @@ pub const Upsert = struct {
             .aton_type = t.aton_type,
             .virtual_aton = t.virtual_aton,
             .off_position = t.off_position,
+            .under_test = t.under_test,
             .ts_ms = self.ts,
         });
     }

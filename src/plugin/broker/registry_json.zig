@@ -56,6 +56,7 @@ pub fn writeAisChanged(out: *std.ArrayList(u8), alloc: std.mem.Allocator, target
             if (tg.virtual_aton) try out.appendSlice(alloc, ",\"virtual\":true");
             if (tg.off_position) |v| try out.print(alloc, ",\"off_position\":{s}", .{if (v) "true" else "false"});
         }
+        if (tg.under_test) |v| try out.print(alloc, ",\"under_test\":{s}", .{if (v) "true" else "false"});
         try out.print(alloc, ",\"ts\":{d},\"age_ms\":{d}}}", .{ tg.ts_ms, now - tg.ts_ms });
     }
     try out.appendSlice(alloc, "]}");

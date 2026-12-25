@@ -221,6 +221,7 @@ fn upsertTarget(conn: *Connection, v: parser.Vdm) void {
         .aton_type = f.aton_type,
         .virtual_aton = f.virtual_aton,
         .off_position = f.off_position,
+        .under_test = f.under_test,
     };
     if (f.name) |n| target.name_str.set(n);
     u.target(target);
