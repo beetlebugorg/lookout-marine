@@ -2392,6 +2392,17 @@ test "a text that a person typed is a place or a scale, or nothing" {
     try r.expect("lookout::parse scale {}", "");
 }
 
+test "a font is asked for one letter, and any other text is an error" {
+    var r: Rig = undefined;
+    try r.init();
+    defer r.deinit();
+    try r.expect("list [lookout::font has A] [lookout::font has \\u65e5]", "1 0");
+    for ([_][]const u8{ "AB", "\\u65e5\\u672c", "{}" }) |text| {
+        const script = try std.fmt.allocPrint(r.it.alloc(), "list [catch {{lookout::font has {s}}}] $::errorCode", .{text});
+        try r.expect(script, "1 {LOOKOUT font ARGS}");
+    }
+}
+
 test "the settings of the file are there at the start, and a broken one is that of the core" {
     var r: Rig = undefined;
     r.library = .{ .settings = Core.broken };

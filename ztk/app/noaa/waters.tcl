@@ -17,6 +17,8 @@ namespace eval noaa {
     variable stale 0
     variable slow 0
     variable agreed 0
+    # The water that a person ordered last, to look at when its charts are here
+    variable aim ""
     variable about {
         d1 "Maine to New Jersey" d5 "New Jersey to North Carolina" d7 "South Carolina to Florida, Puerto Rico"
         d8 "Florida to Texas, and the rivers" d9 "All five, and the St Lawrence" d11 "The whole coast"
@@ -236,11 +238,28 @@ proc noaa::Get {} {
 proc noaa::Apply {args} {
     variable picked
     variable touched 1
+    variable aim
+    set here [Chosen [::lookout::noaa state]]
+    set aim [lindex [lmap id $picked { if {$id in $here} continue; set id }] 0]
     ready::order
     ::lookout::noaa apply $picked {*}$args
     if {[page::at] eq "Waters"} setup::next
 }
-proc noaa::Update {} { ready::order; ::lookout::noaa update }
+proc noaa::Update {} { variable aim ""; ready::order; ::lookout::noaa update }
+
+# {LON LAT ZOOM ROTATION} that shows all of the water that a person ordered, or nothing
+proc noaa::Whole {} {
+    variable aim
+    foreach r [::lookout::noaa regions] {
+        if {[dict get $r id] ne $aim} continue
+        lassign [dict get $r box] west south east north
+        set wide [expr {($east - $west) / 360.0}]
+        set high [expr {[Up $south] - [Up $north]}]
+        # The world is 256 points wide at zoom 0.
+        set zoom [expr {log(min([winfo width .] / $wide, [winfo height .] / $high) / 256) / log(2) - .2}]
+        return [list [expr {($west + $east) / 2.0}] [expr {($south + $north) / 2.0}] $zoom 0]
+    }
+}
 proc noaa::Again {} {
     variable picked
     set picked [Chosen [::lookout::noaa state]]

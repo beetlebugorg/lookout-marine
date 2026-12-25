@@ -100,13 +100,13 @@ proc chart::open {files} {
     Show [list {*}$loose {*}[::lookout::library charts]] $new
 }
 
-# The list of the charts changed, and the place stays.
-proc chart::Reload {} {
+# The list of the charts changed. The place stays, or it is {LON LAT ZOOM ROTATION}.
+proc chart::Reload {{at ""}} {
     variable loose
     variable fitting 0
     variable tried {}
     variable all ""
-    variable place [::lookout::chart view]
+    variable place [expr {$at eq "" ? [::lookout::chart view] : $at}]
     ::lookout::chart open [list {*}$loose {*}[::lookout::library charts]]
 }
 

@@ -245,9 +245,10 @@ pub fn build(b: *std.Build) void {
     // The wasm plugin host (src/plugin/). The WebAssembly engine of ztcl runs
     // the plugins: Zig code that interprets, so it builds for each target and
     // makes no executable pages, which iOS does not allow.
+    // `engine-only` leaves the terminal of ztcl out, a download of 40 MB.
     const plugins = b.option(bool, "plugins", "Build the wasm plugin host (default: true)") orelse true;
     const wasm_engine: ?*std.Build.Module = if (plugins)
-        b.dependency("ztcl", .{ .target = target, .optimize = optimize }).module("wasm")
+        b.dependency("ztcl", .{ .target = target, .optimize = optimize, .@"engine-only" = true }).module("wasm")
     else
         null;
 

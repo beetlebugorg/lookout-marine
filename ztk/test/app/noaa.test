@@ -142,6 +142,24 @@ test noaa.download-8 {an order that brought no new chart does not move the map a
     lappend out [lindex [core::calls {chart open *}] end] $::chart::fitting
 } -result {1 1 0 {chart open {/n/a.pmtiles /n/b.pmtiles}} 0}
 
+test noaa.download-9 {the wide charts open before the harbors, in a view of the water, and the place stays from then on} -body {
+    screen_on phone noaa {work none waters {}}
+    set ::noaa::picked d5
+    noaa::Apply
+    set work {work running preparing 1 toprepare 400}
+    set out {}
+    foreach {done charts building} {3 {} 0 20 /n/a.pmtiles 0 60 {/n/a.pmtiles /n/b.pmtiles} 1 70 {/n/a.pmtiles /n/b.pmtiles} 0 390 {/n/a.pmtiles /n/b.pmtiles /n/c.pmtiles} 0} {
+        set ::core::charts $charts
+        set ::core::building $building
+        set ::core::noaa [list {*}$work prepared $done]
+        core::tell Noaa
+        lappend out [llength [lindex [core::calls {chart open *}] end 2]] [expr {$::chart::place eq [::lookout::chart view] ? "stays" : $::chart::place eq "" ? "-" : "moves"}]
+    }
+    set ::core::noaa {work done}
+    core::tell Noaa
+    lappend out [llength [lindex [core::calls {chart open *}] end 2]] $::chart::fitting
+} -result {0 - 1 moves 1 moves 2 stays 2 stays 3 0}
+
 test noaa.updates-2 {a new edition has the name of the old chart, so the chart opens again} -body {
     screen_on phone charts /n/a.pmtiles noaa {work running}
     core::tell Noaa
