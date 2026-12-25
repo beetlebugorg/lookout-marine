@@ -837,6 +837,20 @@ fn picksHave(ov: *overlay.Store, text: []const u8) bool {
     return false;
 }
 
+test "a ship that sailed away and then comes near with no course rings" {
+    var rig = try Rig.init(std.testing.allocator);
+    defer rig.deinit();
+    try rig.start();
+    // It is 3 km off to the east and goes east.
+    try publishOwnShip(rig.vessels, 0);
+    try rig.ais.upsert(.{ .mmsi = target_mmsi, .lat = latAt(0), .lon = lonAt(3_000), .sog = closing_mps, .cog = 90, .ts_ms = broker.wallMs() }, test_source);
+    try waitForColor(&rig, target_mmsi, .target);
+    // It is 800 m off and does not say where it goes. The old course would say: away.
+    try publishOwnShip(rig.vessels, 0);
+    try rig.ais.upsert(.{ .mmsi = target_mmsi, .lat = latAt(0), .lon = lonAt(800), .sog = closing_mps, .no_cog = true, .no_heading = true, .ts_ms = broker.wallMs() }, test_source);
+    try waitFor(rig.log, alarmed);
+}
+
 test "a ship with no course rings inside the limit, and is over when it is clear" {
     var rig = try Rig.init(std.testing.allocator);
     defer rig.deinit();

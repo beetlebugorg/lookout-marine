@@ -106,6 +106,10 @@ pub const Update = struct {
     sog: ?f64 = null,
     cog: ?f64 = null,
     heading: ?f64 = null,
+    /// The report says that the vessel sends no course or no heading now. That is
+    /// not a report that leaves it out: an old course would steer the closest approach.
+    no_cog: bool = false,
+    no_heading: bool = false,
     name: ?[]const u8 = null,
     /// Set true by a type 21 report. Never set back to false: a target that
     /// has once identified as an aid to navigation stays one.
@@ -187,8 +191,8 @@ pub const AisStore = struct {
             if (u.sog) |v| tgt.sog = v;
             // Angles are canonical in [0,360) so consumers never rotate a symbol
             // by a negative or a wrapped bearing.
-            if (u.cog) |v| tgt.cog = wrap360(v);
-            if (u.heading) |v| tgt.heading = wrap360(v);
+            if (u.cog) |v| tgt.cog = wrap360(v) else if (u.no_cog) tgt.cog = null;
+            if (u.heading) |v| tgt.heading = wrap360(v) else if (u.no_heading) tgt.heading = null;
             if (u.off_position) |v| tgt.off_position = v;
             if (u.under_test) |v| tgt.under_test = v;
             // A name says nothing about the place, so it makes no old place fresh.
@@ -400,6 +404,22 @@ test "an upsert merges fields and leaves the rest alone" {
     try t.expectApproxEqAbs(@as(f64, 211), b.heading.?, 1e-9);
     try t.expectApproxEqAbs(@as(f64, 210), b.cog.?, 1e-9);
     try t.expectEqual(@as(usize, 1), s.count());
+}
+
+test "a ship that says that it has no course loses the old one" {
+    var s = AisStore.init(t.allocator);
+    defer s.deinit();
+    try s.upsert(.{ .mmsi = 899000404, .lat = 38.98, .lon = -76.47, .sog = 5.1, .cog = 90, .heading = 91, .ts_ms = 1_000 }, 1);
+    try s.upsert(.{ .mmsi = 899000404, .lat = 38.98, .lon = -76.46, .sog = 5.1, .heading = 270, .no_cog = true, .ts_ms = 2_000 }, 1);
+    var a = s.get(899000404).?;
+    try t.expectEqual(null, a.cog);
+    try t.expectEqual(270, a.heading.?);
+    // An older report does not take the course of a newer one away.
+    try s.upsert(.{ .mmsi = 899000404, .lat = 38.98, .lon = -76.45, .cog = 30, .ts_ms = 3_000, .now_ms = 4_000 }, 1);
+    try s.upsert(.{ .mmsi = 899000404, .lat = 38.98, .lon = -76.44, .no_cog = true, .no_heading = true, .ts_ms = 2_500, .now_ms = 4_000 }, 1);
+    a = s.get(899000404).?;
+    try t.expectEqual(30, a.cog.?);
+    try t.expectEqual(270, a.heading.?);
 }
 
 test "an older place does not move a ship, and a clock set back does not freeze it" {

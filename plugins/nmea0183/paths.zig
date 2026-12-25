@@ -209,6 +209,9 @@ pub const TargetFields = struct {
     sog_mps: ?f64 = null,
     cog: ?f64 = null,
     heading: ?f64 = null,
+    /// The report says that it has none: 360 for the course, 511 for the heading.
+    no_cog: bool = false,
+    no_heading: bool = false,
     /// Points into the scratch buffer `parser.decode` was given.
     name: ?[]const u8 = null,
     /// Set by a type 21 report: this station is an aid to navigation.
@@ -237,6 +240,8 @@ pub fn fromAis(msg: parser.AisMessage) ?TargetFields {
                 .sog_mps = if (p.sog_kn) |kn| kn * knot_mps else null,
                 .cog = p.cog_deg,
                 .heading = p.heading_deg,
+                .no_cog = p.cog_deg == null,
+                .no_heading = p.heading_deg == null,
                 .under_test = p.under_test,
             };
         },

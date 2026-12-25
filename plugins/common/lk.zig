@@ -974,6 +974,10 @@ pub const Target = struct {
     sog: ?f64 = null,
     cog: ?f64 = null,
     heading: ?f64 = null,
+    /// With `ais_upsert`: the vessel says that it has no course or no heading now. The
+    /// host then forgets the last one. Without this, a field that is null stays as it is.
+    no_cog: bool = false,
+    no_heading: bool = false,
     name: ?[]const u8 = null,
     /// True when this is an aid to navigation, not a vessel: no CPA, no
     /// vector, and its own aging.
@@ -1291,11 +1295,11 @@ pub const AisUpsert = struct {
         if (t.cog) |v| {
             self.b.raw(",\"cog\":");
             self.b.num(v);
-        }
+        } else if (t.no_cog) self.b.raw(",\"cog\":null");
         if (t.heading) |v| {
             self.b.raw(",\"heading\":");
             self.b.num(v);
-        }
+        } else if (t.no_heading) self.b.raw(",\"heading\":null");
         if (t.name) |n| {
             self.b.raw(",\"name\":");
             self.b.str(n);

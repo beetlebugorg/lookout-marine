@@ -192,6 +192,8 @@ fn applyAisUpsert(p: *Plugin, json: []const u8) i32 {
             .sog = jsonNum(o.get("sog")),
             .cog = jsonNum(o.get("cog")),
             .heading = jsonNum(o.get("heading")),
+            .no_cog = isNull(o.get("cog")),
+            .no_heading = isNull(o.get("heading")),
             .name = switch (o.get("name") orelse std.json.Value{ .null = {} }) {
                 .string => |s| s,
                 else => null,
@@ -212,6 +214,11 @@ fn applyAisUpsert(p: *Plugin, json: []const u8) i32 {
         applied += 1;
     }
     return applied;
+}
+
+/// A field that is there and says null, and not one that is left out
+fn isNull(v: ?std.json.Value) bool {
+    return v != null and v.? == .null;
 }
 
 fn hostOverlay(env: Caller, ptr: [*c]const u8, len: u32) i32 {
