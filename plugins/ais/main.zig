@@ -275,7 +275,8 @@ fn evaluate() void {
             g.alarmed = false;
         } else if (!g.alarmed and lk.monoMs() >= alarm_again_ms) {
             g.alarmed = alarm(t, g.beside);
-            // Lookout holds 32 alerts that nobody confirmed, and refuses more.
+            // Lookout holds an alert for each ship of `gates`. It can refuse one more
+            // when the ones that nobody answered are of ships that left.
             // This vessel has its alarm as soon as there is room again.
             if (!g.alarmed) alarm_again_ms = lk.monoMs() + 5_000;
             if (g.alarmed) g.held = true;

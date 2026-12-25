@@ -238,9 +238,16 @@ fn build(it: *ztcl.Interp, argv: []const ztcl.Value, _: ?*ztcl.interp.Cmd) ztcl.
 }
 
 /// The path of `name` in the folder of the program, or null if it is not there.
+/// The app of a Mac has its files in Contents/Resources, beside the folder of the
+/// program, because a signature wants only programs in Contents/MacOS.
 fn beside(io: std.Io, a: std.mem.Allocator, name: []const u8) !?[:0]const u8 {
-    const path = try std.fs.path.joinZ(a, &.{ try std.process.executableDirPathAlloc(io, a), name });
-    return if (disk.exists(io, path)) path else null;
+    const own = try std.process.executableDirPathAlloc(io, a);
+    const folders: []const []const u8 = if (builtin.os.tag == .macos) &.{ "", "../Resources" } else &.{""};
+    for (folders) |f| {
+        const path = try std.fs.path.joinZ(a, &.{ own, f, name });
+        if (disk.exists(io, path)) return path;
+    }
+    return null;
 }
 
 /// The folder of `settings.json`. This one and `charts` are those of the old

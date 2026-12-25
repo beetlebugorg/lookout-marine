@@ -10,8 +10,9 @@ sidebar_position: 1
 This is a prototype. Keep your official charts and your paper backup.
 :::
 
-:::note This guide is about 1.0.0
-Lookout 1.0.0 is not out yet. The releases have 0.3.0, an older app that looks different.
+:::note This guide is about 1.0.0-alpha1
+It is the first alpha of the new app. The older releases, 0.3.0 and before, are another
+app that looks different.
 :::
 
 ## Installing Lookout

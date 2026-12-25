@@ -576,8 +576,10 @@ is the same alert again.
 It ends only the alert of your own plugin. An alert that was raised without a
 key cannot be cleared.
 
-The host holds 32 alerts of a plugin. When nobody acknowledged one of them, it refuses
-the next one with -1. Raise it again after some seconds, or nobody hears of it.
+The host holds 256 alerts of a plugin. For one more, an alert gives way that somebody
+acknowledged, or whose condition is over, or that is less urgent than the new one. When
+there is none of these, the host refuses the new one with -1. Raise it again after some
+seconds, or nobody hears of it.
 
 ### http_fetch
 
