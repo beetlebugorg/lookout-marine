@@ -45,4 +45,4 @@ A way gets slower to its end. No way ends with a bounce.
 
 ## What does not keep the rules today
 
-The report in `golden/` has the list for each size. On 25 December 2026, at 390 by 844: 12 of 27 interactions keep rules 1 to 3. Rule 4 fails for each motion, as `motion.tcl` makes its steps with a timer of 12 ms.
+The report of a run has the list for each size. On 25 December 2026, at 390 by 844: 12 of 27 interactions keep rules 1 to 3. Rule 4 fails for each motion, as `motion.tcl` makes its steps with a timer of 12 ms.

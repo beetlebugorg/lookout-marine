@@ -69,7 +69,7 @@ The rules that it tests, and the times of each motion, are in [`smooth/RULES.md`
 
 `smooth/golden/SIZE.tsv` says what each motion should be at that size: the parts that move, how far, where they end, how long, and the form of the way. The broad gray line of each graph is the golden. `walk.sh` ends with 1 when a run is other than its golden: a part moves that did not, a part ends in another place, a way takes double the time, or a new part jumps.
 
-**The report of the golden is in the project:** open `smooth/golden/390x844/index.html`, `820x1180/index.html`, or `1280x800/index.html` in a browser. It has the page of each interaction as it was when the golden was written.
+**The pictures are not in the project.** Only the numbers and the rules are. The report with its pictures is in the artifact `motions` of each nightly run, and `walk.sh` writes it into the folder that you name.
 
 A line `known` in a golden is a fault of today that waits for its repair. After a repair, or after a motion changed by design, look at each page of the report and then write the golden and its report anew (this needs python3 with Pillow, for the small pictures):
 
