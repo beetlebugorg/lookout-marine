@@ -275,9 +275,13 @@ fn evaluate() void {
             if (g.alarmed) g.held = true;
         }
         g.shown = in_gate or (g.shown and set.cpa_alarm and staysShown(sol, set));
-        // The two passed each other, so this danger is over. When the vessel
-        // turns and comes again, that is a new one. An old report does not say it.
-        const past = !in_gate and !isOld(t) and if (sol) |s| s.passed(set.cpa_limit_m) else false;
+        // The two passed each other, or they keep well clear, so this danger is over.
+        // When the vessel turns and comes again, that is a new one, also when the
+        // mariner answered the last one a moment ago: an alarm is raised one time,
+        // so a raise that Lookout holds to that answer is never heard. An old report
+        // does not say that it is over, and neither does a missing position.
+        const past = !in_gate and !isOld(t) and
+            if (sol) |s| s.passed(set.cpa_limit_m) or !staysNear(s, set) else range != null;
         if (g.over.holds(g.held and past, lk.monoMs())) {
             var key: [max_key]u8 = undefined;
             _ = lk.clearAlert(alertKey(&key, "cpa", t.mmsi));
@@ -322,7 +326,12 @@ fn visible(t: *const lk.Target, g: *const Gate, set: cfg.Tuned) bool {
 /// their edge. A ship that is past its nearest point is still near for a while, so
 /// the distance counts too. With no own position nobody knows, and it stays.
 fn staysShown(sol: ?cpa.Solution, set: cfg.Tuned) bool {
-    const s = sol orelse return true;
+    return staysNear(sol orelse return true, set);
+}
+
+/// True while the ship is inside limits that are a quarter wider than those of the
+/// alarm, by its distance or by its nearest point.
+fn staysNear(s: cpa.Solution, set: cfg.Tuned) bool {
     const wide = set.cpa_limit_m * 1.25;
     return s.range_m < wide or s.dangerous(wide, set.tcpa_limit_s * 1.25);
 }

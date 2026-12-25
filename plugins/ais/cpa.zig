@@ -95,9 +95,10 @@ pub const Solution = struct {
     }
 };
 
-/// How long a pair must have passed before its alarm ends. Two boats on nearly
-/// the same course swing in the waves, and their nearest point jumps from ahead
-/// to behind and back. Without this, each jump back sounds as a new alarm.
+/// How long a pair must have passed, or kept well clear, before its alarm ends.
+/// Two boats on nearly the same course swing in the waves, and their nearest point
+/// jumps from ahead to behind and back. Without this, each jump back sounds as a
+/// new alarm.
 pub const over_after_ms: i64 = 30_000;
 
 /// Since when the danger of a pair is over, with no break.
