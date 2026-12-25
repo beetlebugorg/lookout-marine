@@ -119,6 +119,9 @@ fn start(init: std.process.Init) !void {
     // For the thread of a download (app/net.tcl), which has the event loop of
     // ztcl. The window keeps the one of ztk.
     try ztk.loop.register(ui.app);
+    // A plugin gets a window of its own with `load {} Tk`. The `load` of ztcl, which
+    // came with the capability `package`, has no Tk.
+    try ui.it.register("load", ztk.tkload.cmdLoad);
     ui.it.hosts.net = (try ztcl.sock.parsePolicy(a, net)).?;
     sound.open(&ui.it, gpa);
     nearby.open(&ui.it);

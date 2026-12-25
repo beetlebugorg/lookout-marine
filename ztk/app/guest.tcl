@@ -29,6 +29,8 @@ namespace eval guest {
         value read-boat age read-boat health-of read-boat watch read-boat position read-boat
         bar panel
     }
+    # ID -> the values that it reads, as the keys of a dict
+    variable read {}
     # What the person reads for each right
     variable words {
         read-boat "Read your instruments: position, heading, depth, wind"
@@ -216,17 +218,26 @@ proc guest::Call {id name args} {
 namespace eval guest::do {}
 
 proc guest::do::value {id path} {
-    set v [guest::Value $path]
+    set v [guest::Value $id $path]
     if {[dict exists $v value]} { return [dict get $v value] }
     return NaN
 }
 proc guest::do::age {id path} {
-    set v [guest::Value $path]
+    set v [guest::Value $id $path]
     if {[dict exists $v age]} { return [dict get $v age] }
     return NaN
 }
-proc guest::do::health-of {id path} { dict get {live good lost old none none} [dict get [guest::Value $path] state] }
-proc guest::Value {path} { lindex [::lookout::boat value $path] 0 }
+proc guest::do::health-of {id path} { dict get {live good lost old none none} [dict get [guest::Value $id $path] state] }
+# The app has 128 places for the values that somebody reads, and it gives none back.
+# So one plugin gets 32 of them.
+proc guest::Value {id path} {
+    variable read
+    if {![dict exists $read $id $path]} {
+        if {[dict exists $read $id] && [dict size [dict get $read $id]] >= 32} { return -code error "a plugin reads 32 values at most" }
+        dict set read $id $path 1
+    }
+    return [lindex [::lookout::boat value $path] 0]
+}
 
 proc guest::do::position {id} {
     set p [::lookout::boat position]
@@ -243,7 +254,7 @@ proc guest::Watch {id kind callback {paths ""}} {
     variable next
     dict set watches $id [incr next] [list $kind $callback $paths]
     # The first question for a path starts it in the core.
-    if {$paths ne ""} { ::lookout::boat value {*}$paths }
+    foreach path $paths { Value $id $path }
     return $next
 }
 

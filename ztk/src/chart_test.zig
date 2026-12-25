@@ -2362,6 +2362,9 @@ test "the first start is over for good after one time" {
     setup.recall(&r.ch);
     try r.expect("lookout::setup done", "1");
     try r.expect("lookout::setup done 0", "0");
+    // What the person allows each plugin with a panel
+    try r.expect("lookout::setup guests", "");
+    try r.expect("lookout::setup guests {a {panel 1}}; lookout::setup guests", "a {panel 1}");
 }
 
 test "full screen is as it was left, and no other setting moves with it" {

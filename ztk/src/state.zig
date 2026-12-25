@@ -23,7 +23,7 @@ pub const max_pins = 64;
 pub const Pin = struct { id: u32 = 0, x: f32 = 0, y: f32 = 0 };
 
 /// The paths of `boat value` that the chart thread reads after each frame.
-pub const max_values = 32;
+pub const max_values = 128;
 /// A number of the boat. `at` is the time of its last word, on the clock of the
 /// chart thread in milliseconds, so its age grows with no new frame.
 pub const Reading = struct { fix: Fix = .none, value: ?f64 = null, at: ?i64 = null };

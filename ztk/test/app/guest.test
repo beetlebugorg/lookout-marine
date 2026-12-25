@@ -119,3 +119,14 @@ test guest-8 {a switch takes a right away, and the next start knows it} -setup {
     guest::Begin
     lappend all [dict get $::guest::allowed org.example.wind read-boat]
 } -cleanup { page::close; drive::reset } -result {0 {{– –} {No wind yet}} {Wind {} none} 0}
+
+test guest-9 {a plugin reads 32 values, and not the places of the others} -setup {
+    screen::open
+    set was $::core::values
+    set ::guest::read {}
+    foreach p {b a.32} { dict set ::core::values $p {state none} }
+    for {set i 0} {$i < 32} {incr i} { dict set ::core::values a.$i {state none} }
+} -body {
+    for {set i 0} {$i < 32} {incr i} { guest::Value greedy a.$i }
+    list [catch {guest::Value greedy a.32} why] $why [dict get [guest::Value greedy a.3] state] [dict get [guest::Value other b] state]
+} -cleanup { set ::guest::read {}; set ::core::values $was; page::close; drive::reset } -result {1 {a plugin reads 32 values at most} none none}
