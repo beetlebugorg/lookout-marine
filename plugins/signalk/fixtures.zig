@@ -82,8 +82,8 @@ pub const spec_multiple_values =
 ;
 
 pub const spec_multiple_values_identity = "vessels.urn:mrn:signalk:uuid:c0d79334-4e25-4245-8892-54e8ccc8021d";
-/// The LAST source in the document wins, and 3.615624078431453 rad is 207.16
-/// degrees exactly. The first source's value is 207.15999999999926.
+/// The second source of the document: 3.615624078431453 rad is 207.16 degrees
+/// exactly. The first source's value is 207.15999999999926.
 pub const spec_multiple_values_expect_cog_deg = 207.16;
 
 // ---------------------------------------------------------------------------

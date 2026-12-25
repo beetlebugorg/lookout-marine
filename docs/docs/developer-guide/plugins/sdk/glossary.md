@@ -80,6 +80,10 @@ the store carries degrees).
 aids to navigation including virtual ones. Read it with `subscribeAis`, not
 a path.
 
+Behind one connection there can be several instruments for one path. Both plugins
+keep to the first one, by the talker or by `$source`, until it is silent for five
+seconds. `lk.Hold` is the table that does this, and your plugin can use it too.
+
 A sentence with an empty field publishes nothing for it, so an absent value
 ages out instead of arriving as a guess. Two plugins publishing the same path
 coexist; the store elects one source and falls back to the other when it goes

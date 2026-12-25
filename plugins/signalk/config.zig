@@ -16,6 +16,7 @@
 const std = @import("std");
 const lk = @import("lk2");
 const transport = @import("transport.zig");
+const delta = @import("delta.zig");
 
 /// Longest own-ship identity a hello can name. An MRN with a UUID is 65 bytes.
 /// A longer one is not kept, so own ship reads as unnamed instead of matching
@@ -34,6 +35,10 @@ pub const Stream = struct {
     /// say how old a value from the server's memory is.
     hello_ms: ?i64 = null,
     opened_ms: i64 = 0,
+    /// Which source of the server holds each value. It outlives a reconnect: the
+    /// server then sends the last value of each source again, in no order, and
+    /// the boat stays where it was.
+    hold: lk.Hold(delta.Path) = .{},
 };
 
 pub const Connections = lk.connections(.{

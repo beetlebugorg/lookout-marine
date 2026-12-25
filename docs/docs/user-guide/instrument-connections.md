@@ -28,6 +28,16 @@ connection**.
 Press **Connect**. For a second gateway, add another connection. All that are on feed
 the same chart.
 
+## Using two GPS receivers on one gateway
+
+A gateway can carry more than one GPS or compass. Lookout keeps to the first one that
+talks. When that one is silent for five seconds, the next one takes its place, and
+keeps it. So your boat does not jump between two receivers.
+
+NMEA 0183 names a receiver by two letters only, such as `GP` or `GN`. Two receivers
+with the same letters look like one, and the boat can still jump. Then switch one of
+them off, or stop it in the gateway.
+
 ## Adding a gateway that announces itself
 
 Some gateways tell the network that they are there. While the page is open, Lookout

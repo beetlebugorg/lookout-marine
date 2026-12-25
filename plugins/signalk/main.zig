@@ -16,6 +16,10 @@
 //! mariner's list order: the top row holds a path while its values are fresh,
 //! and the one below it takes over when they go stale.
 //!
+//! INSIDE ONE SERVER `$source` IS THE SOURCE. A server without priorities sends
+//! the values of each receiver it hears. The first one holds a value until it is
+//! silent for five seconds; `lk.Hold` has the rule.
+//!
 //! A document that is not JSON, a path outside the vocabulary and a vessel
 //! with no MMSI are counted and dropped without a log line, because a real
 //! stream carries all three continuously.
@@ -112,10 +116,18 @@ fn ageOf(conn: *Connection, at_ms: ?i64) i64 {
 }
 
 fn publishOwn(conn: *Connection, ups: delta.Updates) void {
+    const hold = &conn.state.hold;
     var p = lk.Publish.from(conn);
     const now = p.ts;
+    const mono = lk.monoMs();
     for (ups.slice()) |u| {
-        p.ts = now - ageOf(conn, u.at_ms);
+        const age = ageOf(conn, u.at_ms);
+        const ours = if (u.value == .none)
+            hold.drop(u.path, u.source, .sent)
+        else
+            hold.take(u.path, u.source, .sent, mono - age, mono);
+        if (!ours) continue;
+        p.ts = now - age;
         switch (u.value) {
             .number => |v| p.number(u.path.text(), v),
             .position => |g| p.position(u.path.text(), .{ .lat = g.lat, .lon = g.lon }),

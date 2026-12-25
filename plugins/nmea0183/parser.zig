@@ -685,6 +685,13 @@ pub fn parse(line: []const u8) Error!Sentence {
     return error.Unsupported;
 }
 
+/// The two letters that say who talks: `GP`, `GN`, `HE`, `II`. Empty for a line
+/// that `parse` does not take.
+pub fn talker(line: []const u8) []const u8 {
+    if (line.len < 6 or std.mem.indexOfScalar(u8, line[1..6], ',') != null) return "";
+    return line[1..3];
+}
+
 fn eq(a: []const u8, b: []const u8) bool {
     return std.mem.eql(u8, a, b);
 }
@@ -1875,4 +1882,12 @@ test "textCode is the inverse of the text alphabet" {
         try testing.expectEqual(@as(u6, @intCast(i)), textCode(ch));
     }
     try testing.expectEqual(textCode('A'), textCode('a'));
+}
+
+test "the talker is the first two letters of the address" {
+    try testing.expectEqualStrings("GP", talker(fx.rmc));
+    try testing.expectEqualStrings("HE", talker(fx.hdt));
+    try testing.expectEqualStrings("AI", talker(fx.aivdm_type1));
+    try testing.expectEqualStrings("", talker("$GP,"));
+    try testing.expectEqualStrings("", talker("$PX,1,2*00"));
 }

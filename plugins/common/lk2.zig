@@ -112,6 +112,7 @@ const builtin = @import("builtin");
 const raw_lk = @import("lk.zig");
 const schema = @import("schema.zig");
 const conn = @import("conn.zig");
+const hold = @import("hold.zig");
 
 /// The raw host-call shim: the imports, the event union, the JSON builders.
 /// `onEvent` uses it directly; the declared surface never needs it.
@@ -1682,6 +1683,11 @@ fn holdsPointer(comptime T: type) bool {
 // ---------------------------------------------------------------------------
 
 pub const ConnOpts = conn.Opts;
+
+/// Which source behind one connection holds each value. See hold.zig.
+pub const Hold = hold.Hold;
+pub const sourceId = hold.idOf;
+pub const SourceId = hold.Id;
 pub const Endpoint = conn.Endpoint;
 
 /// A list of connections the mariner keeps, owned by the library: the settings

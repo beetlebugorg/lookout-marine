@@ -15,10 +15,14 @@
 //! published. It has one use: a server answers a subscription with the last
 //! value of each path, however old, and `cachedAgeMs` says how old.
 //!
-//! Nothing here talks to the host, so `zig test delta.zig` runs it natively.
-//! The only import is `std`.
+//! SOURCES. An update names the instrument it comes from. The name goes along as
+//! a number, because one server can carry two receivers and the plugin has to
+//! tell them apart.
+//!
+//! Nothing here talks to the host, so the tests run natively.
 
 const std = @import("std");
+const lk = @import("lk2");
 
 /// The vessel paths the host reads. Same names as the API's table.
 pub const Path = enum {
@@ -102,12 +106,15 @@ pub const Value = union(enum) {
 pub const Update = struct {
     path: Path,
     value: Value,
+    /// The instrument, from `$source`.
+    source: lk.SourceId = 0,
     /// The time the server put on the value, or null when it put none.
     at_ms: ?i64 = null,
 };
 
-/// One delta may carry every path in the vocabulary at once.
-pub const max_updates = vocabulary.len;
+/// One delta may carry every path in the vocabulary at once, from more than one
+/// source. What is over four sources for each path is left out.
+pub const max_updates = vocabulary.len * 4;
 
 pub const Updates = struct {
     buf: [max_updates]Update = undefined,
@@ -117,12 +124,11 @@ pub const Updates = struct {
         return self.buf[0..self.n];
     }
 
-    /// The newest value for a path replaces an earlier one in the same
-    /// document. A delta with two sources for one path is the server's
-    /// arbitration to make, not this plugin's.
+    /// The newest value of one source for a path replaces an earlier one in the
+    /// same document. Two sources stay two values, and the caller picks one.
     fn put(self: *Updates, u: Update) void {
         for (self.buf[0..self.n]) |*old| {
-            if (old.path == u.path) {
+            if (old.path == u.path and old.source == u.source) {
                 old.* = u;
                 return;
             }
@@ -378,10 +384,26 @@ pub fn parse(
     return target(mmsi, updates.array.items, counts);
 }
 
+/// The instrument behind one update. `$source` names it. An older server sends
+/// the object `source` in its place, and `$source` is the label and the address
+/// out of that, with a dot between them.
+fn sourceOf(update: std.json.Value) lk.SourceId {
+    if (update != .object) return lk.sourceId("");
+    if (jstr(update.object.get("$source"))) |name| return lk.sourceId(name);
+    const s = update.object.get("source") orelse return lk.sourceId("");
+    if (s != .object) return lk.sourceId("");
+    const label = jstr(s.object.get("label")) orelse "";
+    const address = jstr(s.object.get("src")) orelse jstr(s.object.get("talker")) orelse "";
+    var buf: [128]u8 = undefined;
+    const name = std.fmt.bufPrint(&buf, "{s}.{s}", .{ label, address }) catch label;
+    return lk.sourceId(name);
+}
+
 fn own(updates: []const std.json.Value, counts: *Counts) Outcome {
     var out = Updates{};
     for (updates) |u| {
         const at_ms = timeOf(u);
+        const source = sourceOf(u);
         for (valuesOf(u)) |v| {
             const item = switch (v) {
                 .object => |x| x,
@@ -394,7 +416,7 @@ fn own(updates: []const std.json.Value, counts: *Counts) Outcome {
                 continue;
             };
             const value = convert(m.conv, raw) orelse continue;
-            out.put(.{ .path = m.to, .value = value, .at_ms = at_ms });
+            out.put(.{ .path = m.to, .value = value, .source = source, .at_ms = at_ms });
         }
     }
     if (out.n == 0) return .ignored;
@@ -590,14 +612,26 @@ test "the same delta is own ship once the hello has named that MMSI" {
     try expectNumber(out.own, .cog_true, fx.spec_data_model_expect.cog_deg, 1e-12);
 }
 
-test "two sources for one path in one delta: the last one is published" {
+test "two sources for one path in one delta stay two values" {
     var h = Harness.init();
     defer h.deinit();
     h.self_id = fx.spec_multiple_values_identity;
     const out = h.read(fx.spec_multiple_values);
     try t.expect(out == .own);
-    try t.expectEqual(@as(usize, 1), out.own.slice().len);
-    try expectNumber(out.own, .cog_true, fx.spec_multiple_values_expect_cog_deg, 1e-12);
+    const got = out.own.slice();
+    try t.expectEqual(@as(usize, 2), got.len);
+    try t.expect(got[0].source != got[1].source);
+    try t.expectApproxEqAbs(fx.spec_multiple_values_expect_cog_deg, got[1].value.number, 1e-12);
+}
+
+test "the object source and the name $source are the same instrument" {
+    var h = Harness.init();
+    defer h.deinit();
+    const a = h.read("{\"updates\":[{\"$source\":\"n2k.17\",\"values\":[{\"path\":\"navigation.speedOverGround\",\"value\":1}]}]}").own.slice()[0];
+    const b = h.read("{\"updates\":[{\"source\":{\"label\":\"n2k\",\"src\":\"17\"},\"values\":[{\"path\":\"navigation.speedOverGround\",\"value\":1}]}]}").own.slice()[0];
+    const c = h.read("{\"updates\":[{\"values\":[{\"path\":\"navigation.speedOverGround\",\"value\":1}]}]}").own.slice()[0];
+    try t.expectEqual(a.source, b.source);
+    try t.expect(c.source != a.source);
 }
 
 test "a vessel named by UUID has no MMSI and is counted" {

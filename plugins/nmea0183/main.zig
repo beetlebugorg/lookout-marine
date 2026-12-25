@@ -16,6 +16,12 @@
 //! mariner's list order: the top row holds own ship while its fixes are fresh,
 //! and the one below it takes over when they go stale.
 //!
+//! INSIDE ONE CONNECTION THE TALKER IS THE SOURCE. A gateway joins the whole
+//! boat into one stream, with a `GP` and a `GN` receiver in it. The first talker
+//! holds a value until it is silent for five seconds; `lk.Hold` has the rule.
+//! Two receivers with the same talker look like one, because the sentences
+//! have nothing else to tell them apart.
+//!
 //! A line that fails its checksum, a sentence type the parser does not decode
 //! and an AIS payload that will not decode are dropped without a log line,
 //! because a real stream carries all three continuously.
@@ -81,7 +87,7 @@ pub fn onData(conn: *Connection, bytes: []const u8) void {
         const sentence = parser.parse(line) catch continue;
         switch (sentence) {
             .vdm => |v| upsertTarget(conn, v),
-            else => publish(conn, sentence),
+            else => publish(conn, parser.talker(line), sentence),
         }
     }
     // Publish the whole read as one frame: far fewer events than per-line
@@ -123,14 +129,20 @@ fn appendRaw(len: *usize, tag: []const u8, line: []const u8) void {
     len.* += needed;
 }
 
-fn publish(conn: *Connection, sentence: parser.Sentence) void {
+fn publish(conn: *Connection, talker: []const u8, sentence: parser.Sentence) void {
     const ups = paths.fromSentence(sentence);
     if (ups.slice().len == 0) return;
+    const hold = &conn.state.hold;
+    const who = lk.sourceId(talker);
+    const now = lk.monoMs();
     var p = lk.Publish.from(conn);
-    for (ups.slice()) |u| switch (u.value) {
-        .number => |v| p.number(u.path.text(), v),
-        .position => |g| p.position(u.path.text(), .{ .lat = g.lat, .lon = g.lon }),
-    };
+    for (ups.slice()) |u| {
+        if (!hold.take(u.path, who, .sent, now, now)) continue;
+        switch (u.value) {
+            .number => |v| p.number(u.path.text(), v),
+            .position => |g| p.position(u.path.text(), .{ .lat = g.lat, .lon = g.lon }),
+        }
+    }
     _ = p.send();
 }
 
