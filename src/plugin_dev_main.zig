@@ -42,9 +42,10 @@ const lk = @import("root.zig");
 const ov = @import("overlay.zig");
 const phost = @import("plugin/host.zig");
 const broker = phost.broker;
+const net = @import("plugin/net.zig");
 const replay = @import("plugin_dev_replay.zig");
 
-extern "c" fn setenv(name: [*:0]const u8, value: [*:0]const u8, overwrite: c_int) c_int;
+const environ = @import("environ");
 
 const USAGE =
     \\lookout-plugin-dev — replay a NMEA log into the wasm plugins over a chart
@@ -89,6 +90,12 @@ const USAGE =
 
 const Print = enum { all, deltas, overlay, alert, status };
 
+const windows = @import("builtin").os.tag == .windows;
+/// Of the C library of Windows. `std.c.write` and `std.c.getpid` use a handle
+/// there, and these two use numbers.
+extern "c" fn _write(fd: c_int, buf: [*]const u8, len: c_uint) c_int;
+extern "c" fn _getpid() c_int;
+
 /// One line to stdout in one write, so lines from the dispatch thread, the
 /// I/O thread and the harness never interleave mid-line. Truncated at 2 KiB.
 fn emit(comptime fmt: []const u8, args: anytype) void {
@@ -97,7 +104,11 @@ fn emit(comptime fmt: []const u8, args: anytype) void {
     w.print(fmt, args) catch {};
     const s = w.buffered();
     if (s.len == 0) return;
-    _ = std.c.write(1, s.ptr, s.len);
+    if (windows) {
+        _ = _write(1, s.ptr, @intCast(s.len));
+    } else {
+        _ = std.c.write(1, s.ptr, s.len);
+    }
 }
 
 fn levelName(level: u32) []const u8 {
@@ -164,34 +175,9 @@ fn wants(st: *State, what: Print) bool {
 // the loopback NMEA server
 // ---------------------------------------------------------------------------
 
-const Listener = struct {
-    fd: std.c.fd_t,
-    port: u16,
-
-    /// Bind 127.0.0.1 on a port the kernel picks, so several harnesses (and
-    /// the app) can run at once.
-    fn open() !Listener {
-        const fd = std.c.socket(std.c.AF.INET, std.c.SOCK.STREAM, 0);
-        if (fd < 0) return error.SocketFailed;
-        errdefer _ = std.c.close(fd);
-        var yes: c_int = 1;
-        _ = std.c.setsockopt(fd, std.c.SOL.SOCKET, std.c.SO.REUSEADDR, &yes, @sizeOf(c_int));
-        var addr = std.c.sockaddr.in{ .port = 0, .addr = std.mem.nativeToBig(u32, 0x7f00_0001) };
-        if (std.c.bind(fd, @ptrCast(&addr), @sizeOf(@TypeOf(addr))) != 0) return error.BindFailed;
-        if (std.c.listen(fd, 4) != 0) return error.ListenFailed;
-        var len: std.c.socklen_t = @sizeOf(@TypeOf(addr));
-        if (std.c.getsockname(fd, @ptrCast(&addr), &len) != 0) return error.SockNameFailed;
-        return .{ .fd = fd, .port = std.mem.bigToNative(u16, addr.port) };
-    }
-
-    fn close(self: *Listener) void {
-        _ = std.c.close(self.fd);
-    }
-};
-
 const Feeder = struct {
     st: *State,
-    listen_fd: std.c.fd_t,
+    listen_fd: net.Socket,
     text: []const u8,
     rate: f64,
     /// Last replay second to serve, so the snapshot is taken at exactly the
@@ -201,7 +187,7 @@ const Feeder = struct {
     fn run(self: *Feeder) void {
         while (!self.st.stop.load(.acquire)) {
             const peer = self.acceptOne() orelse continue;
-            defer _ = std.c.close(peer);
+            defer net.close(peer);
             // macOS raises SIGPIPE on a write to a socket the plugin closed
             // (a reconnect, a disabled plugin); the error return is enough.
             if (@hasDecl(std.c.SO, "NOSIGPIPE")) {
@@ -215,18 +201,16 @@ const Feeder = struct {
     }
 
     /// Accept with a timeout so `stop` is noticed while nothing connects.
-    fn acceptOne(self: *Feeder) ?std.c.fd_t {
-        var fds = [_]std.c.pollfd{.{ .fd = self.listen_fd, .events = std.c.POLL.IN, .revents = 0 }};
-        const n = std.posix.poll(&fds, 100) catch return null;
-        if (n <= 0) return null;
-        const peer = std.c.accept(self.listen_fd, null, null);
-        return if (peer < 0) null else peer;
+    fn acceptOne(self: *Feeder) ?net.Socket {
+        var fds = [_]net.pollfd{.{ .fd = self.listen_fd, .events = net.POLL.IN, .revents = 0 }};
+        if (net.poll(&fds, 100) == 0) return null;
+        return net.accept(self.listen_fd) catch null;
     }
 
     /// Serve the log once, paced by its own RMC clock, then hold the socket
     /// open: an EOF would send the nmea plugin into its reconnect backoff and
     /// the harness would replay the log from the start.
-    fn serve(self: *Feeder, peer: std.c.fd_t) void {
+    fn serve(self: *Feeder, peer: net.Socket) void {
         var sp = replay.Splitter.init(self.text);
         const t0 = broker.monoMs();
         while (!self.st.stop.load(.acquire)) {
@@ -258,16 +242,15 @@ const Feeder = struct {
     }
 };
 
-fn writeAll(fd: std.c.fd_t, data: []const u8) bool {
+fn writeAll(s: net.Socket, data: []const u8) bool {
     var off: usize = 0;
     while (off < data.len) {
-        const n = std.c.write(fd, data.ptr + off, data.len - off);
+        const n = net.send(s, data[off..]);
         if (n > 0) {
             off += @intCast(n);
             continue;
         }
-        const e = std.c.errno(n);
-        if (e == .INTR or e == .AGAIN) {
+        if (n < 0 and net.retryable()) {
             broker.sleepMs(1);
             continue;
         }
@@ -673,9 +656,9 @@ fn bakeForRun(alloc: std.mem.Allocator, path: [:0]const u8, made: *std.ArrayList
         fail("cannot read the chart {s}: {s}", .{ path, std.mem.sliceTo(&err.message, 0) });
     if (bytes == null) fail("the chart {s} has nothing to draw", .{path});
     defer cc.tile57_free(bytes);
-    const tmp = if (std.c.getenv("TMPDIR")) |d| std.mem.span(d) else "/tmp";
+    const tmp = if (std.c.getenv(if (windows) "TEMP" else "TMPDIR")) |d| std.mem.span(d) else if (windows) "." else "/tmp";
     const out = try std.fmt.allocPrintSentinel(alloc, "{s}/lookout-plugin-dev-{d}-{d}-{s}.pmtiles", .{
-        tmp, std.c.getpid(), made.items.len, std.fs.path.stem(path),
+        tmp, if (windows) _getpid() else std.c.getpid(), made.items.len, std.fs.path.stem(path),
     }, 0);
     std.Io.Dir.cwd().writeFile(io, .{ .sub_path = out, .data = bytes[0..len] }) catch |e|
         fail("cannot write {s}: {s}", .{ out, @errorName(e) });
@@ -916,13 +899,15 @@ pub fn main(init: std.process.Init) !void {
 
     // The listener must exist before the core does: root.zig reads
     // LOOKOUT_NMEA while it opens the chart, and the plugin dials at once.
-    var listener = Listener.open() catch fail("cannot bind a loopback listener", .{});
-    defer listener.close();
+    // The system picks the port, so several harnesses and the app run at once.
+    var port: u16 = 0;
+    const listener = net.listen4(&port) catch fail("cannot bind a loopback listener", .{});
+    defer net.close(listener);
     var nmea_env: [64]u8 = undefined;
-    const nmea = std.fmt.bufPrintSentinel(&nmea_env, "127.0.0.1:{d}", .{listener.port}, 0) catch unreachable;
-    _ = setenv("LOOKOUT_NMEA", nmea.ptr, 1);
+    const nmea = std.fmt.bufPrintSentinel(&nmea_env, "127.0.0.1:{d}", .{port}, 0) catch unreachable;
+    environ.set("LOOKOUT_NMEA", nmea.ptr);
     if (a.plugins_dir) |dir| {
-        _ = setenv("LOOKOUT_PLUGINS", dir.ptr, 1);
+        environ.set("LOOKOUT_PLUGINS", dir.ptr);
     } else {
         emit("harness: no --plugins, running the chart alone\n", .{});
     }
@@ -976,7 +961,7 @@ pub fn main(init: std.process.Init) !void {
         frames += 1;
     } else |e| emit("harness: first frame failed: {s}\n", .{@errorName(e)});
 
-    var feeder = Feeder{ .st = &state, .listen_fd = listener.fd, .text = log_text, .rate = a.rate, .until_s = a.until_s };
+    var feeder = Feeder{ .st = &state, .listen_fd = listener, .text = log_text, .rate = a.rate, .until_s = a.until_s };
     var feeder_thread: ?std.Thread = null;
     if (log_text.len > 0) {
         feeder_thread = std.Thread.spawn(.{}, Feeder.run, .{&feeder}) catch |e|
