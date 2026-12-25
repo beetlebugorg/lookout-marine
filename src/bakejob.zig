@@ -61,6 +61,11 @@ pub const Job = struct {
     lifts: usize,
     archive: bool,
 
+    /// The workers of the job, and how many of them wait for a hand on the
+    /// chart (`background.giveWay`).
+    workers: u32 = 1,
+    resting: std.atomic.Value(u32) = .init(0),
+
     /// Null for a shell's bake, which polls on a timer of its own.
     wake: ?WakeFn = null,
     wake_user: ?*anyopaque = null,
@@ -172,6 +177,7 @@ pub const Job = struct {
         background.enter();
         const cpus: u32 = @intCast(std.Thread.getCpuCount() catch 4);
         const workers = rules.workers(cpus);
+        self.workers = workers;
 
         // The job's end wakes the owner, after `running` clears.
         defer if (self.wake) |w| w(self.wake_user);
@@ -244,6 +250,7 @@ pub const Job = struct {
         const self: *Job = @ptrCast(@alignCast(ctx orelse return false));
         _ = self.done.fetchMax(self.phase_offset + done, .release);
         self.wakeOwner();
+        background.giveWay(&self.resting, self.workers, &self.cancelled);
         return !self.cancelled.load(.acquire);
     }
 
