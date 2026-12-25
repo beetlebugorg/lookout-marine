@@ -1,0 +1,143 @@
+// What a plugin of Lookout Marine can call: the import module `lookout`.
+//
+// A plugin is one WebAssembly module. It builds its panel with the window API of
+// ztk, the module `tk` (`tk.wit`, 91 functions), and it reaches the boat with this
+// file. Both files have the same rules, so a person learns them one time:
+//
+// 1. All things that happen are a callback. A callback is a number that the
+//    plugin chooses. The host calls the export `app_event(callback)`, and the
+//    functions `event-*` say what happened. The kit of each language hides the
+//    number behind a function.
+// 2. A handle is a number that the host gives. `end` gives it back.
+// 3. A function that fails gives 0, false, NaN, or an empty text, and
+//    `last-error` says why in one sentence.
+// 4. Units: meters, meters per second, degrees true, kelvin, seconds. The app
+//    shows them in the units of the person.
+//
+// The exports of the module:
+//   memory
+//   app_event(callback: i32)
+//   work_init()   Optional. The part that always runs, on a thread of its own. It
+//                 has no `tk`, so a slow plugin never holds up the screen.
+//   app_init()    Optional. The panel. It runs while the panel is open, and has
+//                 `tk` too.
+// The two parts have a memory each. They talk with `tell`.
+
+package lookout:plugin@1.0.0;
+
+interface lookout {
+    type callback = s32;
+    type handle = s32;
+    type item = s32;
+
+    // ---- The boat. Rights: read-boat, write-boat ------------------------------
+
+    // A path has the name of Signal K, such as "environment.wind.speedTrue". A
+    // position is two paths, `navigation.position.latitude` and `.longitude`.
+    // All values stay the same until the plugin returns.
+    value: func(path: string) -> f64;
+    // The seconds since the value came. NaN with no value.
+    value-age: func(path: string) -> f64;
+    // Calls back after a change of one of these, at most 10 times each second.
+    watch: func(paths: list<string>, c: callback) -> handle;
+    // Gives values to the boat, all of them or none. This is also how a plugin
+    // talks to other plugins: a path with the ID of the plugin in front, such as
+    // "org.example.polar.target", is its own.
+    publish: func(source: string, paths: list<string>, values: list<f64>) -> bool;
+
+    // ---- Ships and marks of AIS. Rights: read-ships, write-ships ----------------
+
+    enum ship-field { lat, lon, speed, course, heading, cpa, tcpa, age, aid }
+    ships: func() -> list<f64>;
+    ship: func(mmsi: f64, f: ship-field) -> f64;
+    ship-name: func(mmsi: f64) -> string;
+    ships-watch: func(c: callback) -> handle;
+    // One number for each field in the order of `ship-field`. NaN leaves it.
+    ship-publish: func(source: string, mmsi: f64, name: string, fields: list<f64>) -> bool;
+
+    // ---- The layer on the chart. Right: draw ----------------------------------------
+
+    // One layer for each plugin, below each alarm and above the chart. The points
+    // are LAT LON LAT LON ... An item stays until the plugin deletes it, and the
+    // app moves it with the chart in the same frame. The names are those of the
+    // canvas of `tk`.
+    enum color { boat, ship, danger, track, port, starboard, warning, own }
+    enum sign { boat, ship, mark, dot }
+    layer-line: func(points: list<f64>, c: color, width: f64, dash: bool) -> item;
+    layer-area: func(points: list<f64>, c: color, opacity: f64) -> item;
+    layer-sign: func(s: sign, lat: f64, lon: f64, turn: f64, c: color) -> item;
+    layer-text: func(lat: f64, lon: f64, text: string, c: color) -> item;
+    item-coords-set: func(i: item, points: list<f64>);
+    // The item moves with the boat between two positions.
+    item-follow: func(i: item, on: bool);
+    // A tap. With a title, the app shows its own card with these lines too.
+    item-bind: func(i: item, c: callback);
+    item-card: func(i: item, title: string, lines: list<string>);
+    item-delete: func(i: item);
+    // WEST SOUTH EAST NORTH and the scale of the part of the chart that shows.
+    view: func() -> list<f64>;
+    view-watch: func(c: callback) -> handle;
+
+    // ---- The bar at the foot. Right: panel ---------------------------------------------
+
+    // One number of the plugin, which the app draws like speed and depth. A press
+    // opens the panel.
+    enum unit { none, meters, meters-per-second, degrees, kelvin, seconds, percent }
+    bar: func(name: string, value: f64, u: unit, age: f64);
+
+    // ---- Alarms. Right: alarm -------------------------------------------------------------
+
+    // One `key` is one alarm. A second call changes its words. `show` is the item
+    // on the chart that it is about, or 0.
+    enum level { alarm, warning, notice }
+    alarm: func(key: string, l: level, title: string, text: string, show: item) -> bool;
+    // Its reason is over. Only the person ends an alarm that sounded.
+    alarm-over: func(key: string);
+
+    // ---- The network. Rights: tcp, udp, http, web-socket, each with its hosts ----------
+
+    // Each one calls back when it opens, with each piece of data, and at its end.
+    enum net-event { opened, data, closed }
+    tcp: func(host: string, port: s32, c: callback) -> handle;
+    udp: func(port: s32, c: callback) -> handle;
+    web-socket: func(url: string, c: callback) -> handle;
+    http-get: func(url: string, c: callback) -> handle;
+    send: func(h: handle, data: list<u8>) -> bool;
+    event-net: func() -> net-event;
+    // The data, or why it closed. For `http-get`, all of the body with `closed`.
+    event-data: func() -> list<u8>;
+    event-status: func() -> s32;
+
+    // ---- Settings, storage, and files. Rights: store, files -----------------------------------
+
+    // The manifest names the settings, and the app shows them. An item of a list
+    // is a part of the key, such as "servers/local/host".
+    setting: func(key: string) -> string;
+    setting-items: func(key: string) -> list<string>;
+    settings-watch: func(c: callback) -> handle;
+    store-get: func(key: string) -> list<u8>;
+    store-set: func(key: string, data: list<u8>) -> bool;
+    // A file that the person opened for this plugin. Nothing else on the disk.
+    files-watch: func(c: callback) -> handle;
+    event-file: func() -> handle;
+    file-name: func(h: handle) -> string;
+    file-size: func(h: handle) -> f64;
+    file-read: func(h: handle, at: f64, bytes: s32) -> list<u8>;
+
+    // ---- For each plugin, with no right ---------------------------------------------------------
+
+    // Between the two parts of one plugin.
+    tell: func(message: list<u8>);
+    told: func(c: callback) -> handle;
+    timer: func(seconds: f64, again: bool, c: callback) -> handle;
+    // Ends a watch, a timer, a connection, or a file.
+    end: func(h: handle);
+    // Seconds since 1970, and a clock that never jumps.
+    now: func() -> f64;
+    clock: func() -> f64;
+    // One line for the person, on the page of the plugin.
+    enum state { starting, running, waiting, stopped }
+    status: func(source: string, s: state, text: string);
+    last-error: func() -> string;
+    log: func(text: string);
+}
