@@ -1327,8 +1327,9 @@ pub const Color = enum {
 
 /// The symbol shapes the core draws. `aton` is a physical aid to navigation
 /// and `aton_virtual` one that exists only as a broadcast. `target_old` and
-/// `aton_old` are for one that nobody heard for some time.
-pub const Sym = enum { ownship, target, aton, aton_virtual, target_old, aton_old };
+/// `aton_old` are for one that nobody heard for some time. `distress` is a beacon
+/// that somebody in need switched on.
+pub const Sym = enum { ownship, target, aton, aton_virtual, target_old, aton_old, distress };
 
 /// Builds `{"set":[...],"del":[...]}`.
 ///
@@ -1831,17 +1832,42 @@ const TestHost = struct {
         record(.ws_close, .{ .id = id });
     }
 
-    /// No key is ever present. A test that needs one drives the library's own
-    /// storage path instead.
+    /// A small store, empty after `reset`: 8 keys, 256 bytes a value. More than
+    /// that is refused, as the host refuses what is over its own caps.
+    const Kept = struct {
+        key: [128]u8 = undefined,
+        key_len: usize = 0,
+        value: [256]u8 = undefined,
+        len: usize = 0,
+    };
+    var kept: [8]Kept = @splat(.{});
+
+    fn keptAt(key: []const u8) ?*Kept {
+        for (&kept) |*k| {
+            if (k.len > 0 and std.mem.eql(u8, k.key[0..k.key_len], key)) return k;
+        }
+        return null;
+    }
+
     fn storage_get(kptr: [*]const u8, klen: u32, vptr: [*]u8, vcap: u32) i32 {
-        _ = vptr;
-        record(.storage_get, .{ .num = vcap, .payload = kptr[0..@intCast(klen)] });
-        return -1;
+        const key = kptr[0..@intCast(klen)];
+        record(.storage_get, .{ .num = vcap, .payload = key });
+        const k = keptAt(key) orelse return -1;
+        if (k.len <= vcap) @memcpy(vptr[0..k.len], k.value[0..k.len]);
+        return @intCast(k.len);
     }
 
     fn storage_put(kptr: [*]const u8, klen: u32, vptr: [*]const u8, vlen: u32) i32 {
-        _ = vptr;
-        record(.storage_put, .{ .num = vlen, .payload = kptr[0..@intCast(klen)] });
+        const key = kptr[0..@intCast(klen)];
+        record(.storage_put, .{ .num = vlen, .payload = key });
+        if (key.len > 128 or vlen > 256) return -1;
+        const k = keptAt(key) orelse for (&kept) |*k| {
+            if (k.len == 0) break k;
+        } else return -1;
+        @memcpy(k.key[0..key.len], key);
+        k.key_len = key.len;
+        k.len = vlen;
+        @memcpy(k.value[0..k.len], vptr[0..k.len]);
         return 0;
     }
 
@@ -1869,6 +1895,7 @@ const TestHost = struct {
         /// Forget every call, every forced result and both clocks. The record
         /// is module state and outlives one test, so every test starts here.
         pub fn reset() void {
+            kept = @splat(.{});
             record_len = 0;
             record_overflow = 0;
             mono = 0;

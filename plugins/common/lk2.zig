@@ -1598,6 +1598,75 @@ pub const settingsJson = schema.settingsJson;
 pub const expectManifest = schema.expectManifest;
 
 // ---------------------------------------------------------------------------
+// Saved values
+// ---------------------------------------------------------------------------
+
+/// One value that is there again at the next start. Declare it beside the
+/// inputs; the capability is `storage`.
+///
+///   pub const trip = lk.saved(f64, "trip_m", 0);
+///   …
+///   trip.set(trip.get() + moved);
+///
+/// `T` is a number, a bool, an enum, an optional, an array, or a struct of
+/// these. A new version may add a field to the struct when the field has a
+/// default: the old value still reads. A value that does not read as `T` any
+/// more is `default` again.
+///
+/// The host keeps the value as JSON text and writes its file before `set`
+/// returns, so set it when something ended and not on each value of the boat.
+/// `set` with the value that is already there writes nothing.
+pub fn saved(comptime T: type, comptime key: []const u8, comptime default: T) type {
+    if (comptime holdsPointer(T)) @compileError("lk.saved(\"" ++ key ++ "\"): a saved value can not point at other memory, such as text; use lk.raw.storagePut for bytes");
+    return struct {
+        var value: T = default;
+        var read = false;
+
+        pub fn get() T {
+            if (!read) {
+                read = true;
+                value = load() orelse default;
+            }
+            return value;
+        }
+
+        pub fn set(new: T) void {
+            if (std.meta.eql(get(), new)) return;
+            value = new;
+            const text = std.json.Stringify.valueAlloc(scratch(), new, .{}) catch "";
+            if (text.len == 0 or raw_lk.storagePut(key, text) != 0)
+                log(.err, "{s} is not saved; the manifest needs the capability \"storage\"", .{key});
+        }
+
+        /// Back to the default, and off the disk.
+        pub fn forget() void {
+            value = default;
+            read = true;
+            _ = raw_lk.storageDelete(key);
+        }
+
+        fn load() ?T {
+            const size = raw_lk.storageSize(key) orelse return null;
+            const buf = scratch().alloc(u8, size) catch return null;
+            const text = raw_lk.storageGet(key, buf) orelse return null;
+            return std.json.parseFromSliceLeaky(T, scratch(), text, .{ .ignore_unknown_fields = true }) catch null;
+        }
+    };
+}
+
+fn holdsPointer(comptime T: type) bool {
+    return switch (@typeInfo(T)) {
+        .pointer => true,
+        .optional => |o| holdsPointer(o.child),
+        .array => |a| holdsPointer(a.child),
+        .@"struct" => |s| for (s.field_types) |F| {
+            if (holdsPointer(F)) break true;
+        } else false,
+        else => false,
+    };
+}
+
+// ---------------------------------------------------------------------------
 // Connections
 // ---------------------------------------------------------------------------
 
@@ -2342,7 +2411,98 @@ fn routeValues(comptime inputs: []const type, list: []const raw_lk.PathValue, sr
 /// Everything is optional. A plugin that declares only `draw` gets a timer and
 /// a scene; one that declares only `onEvent` is a raw plugin.
 pub fn plugin(comptime P: type) void {
+    checkNames(P);
     raw_lk.registerPlugin(Wiring(P));
+}
+
+/// A public name of a plugin that the library looks for. A name in this list
+/// that is not in the plugin is left out on purpose, or it is misspelled.
+const Known = struct {
+    name: []const u8,
+    /// A function, or else a type or a value.
+    function: bool,
+    /// Read only beside a connection list.
+    connections: bool = false,
+};
+
+const known_names = [_]Known{
+    .{ .name = "inputs", .function = false },
+    .{ .name = "Settings", .function = false },
+    .{ .name = "Connections", .function = false },
+    .{ .name = "draw_rate_ms", .function = false },
+    .{ .name = "draw", .function = true },
+    .{ .name = "onUpdate", .function = true },
+    .{ .name = "onSettings", .function = true },
+    .{ .name = "onStart", .function = true },
+    .{ .name = "onShutdown", .function = true },
+    .{ .name = "onEvent", .function = true },
+    .{ .name = "onView", .function = true },
+    .{ .name = "onBus", .function = true },
+    .{ .name = "onData", .function = true },
+    .{ .name = "onOpen", .function = true, .connections = true },
+    .{ .name = "onClose", .function = true, .connections = true },
+    .{ .name = "connectionNote", .function = true, .connections = true },
+    .{ .name = "endpoint", .function = true, .connections = true },
+};
+
+/// Stop the build for a public name that is nearly one the library looks for.
+/// Without this the plugin compiles, loads, and the hook never runs.
+fn checkNames(comptime P: type) void {
+    @setEvalBranchQuota(1_000_000);
+    const names = @typeInfo(P).@"struct".decl_names;
+    for (names) |name| {
+        const function = @typeInfo(@TypeOf(@field(P, name))) == .@"fn";
+        if (meant(name, function, names)) |right| @compileError(
+            "the plugin declares \"" ++ name ++ "\", and the library looks for \"" ++ right ++
+                "\". Rename it, or drop `pub` when it is a helper of your own.",
+        );
+    }
+}
+
+/// The known name that `name` misspells, or null. A plugin that has the right
+/// name too did not misspell it, so its `onSetting` beside `onSettings` is a
+/// helper.
+fn meant(name: []const u8, function: bool, all: []const []const u8) ?[]const u8 {
+    for (known_names) |k| if (std.mem.eql(u8, name, k.name)) return null;
+    for (known_names) |k| {
+        if (k.function != function) continue;
+        if (k.connections and !holds(all, "Connections")) continue;
+        if (nearly(name, k.name) and !holds(all, k.name)) return k.name;
+    }
+    return null;
+}
+
+fn holds(all: []const []const u8, name: []const u8) bool {
+    for (all) |n| if (std.mem.eql(u8, n, name)) return true;
+    return false;
+}
+
+/// Another case is always near. Letters that differ are near when they are few
+/// beside the length: none in `draw`, one in `inputs`, two in `onSettings`.
+fn nearly(a: []const u8, b: []const u8) bool {
+    if (std.ascii.eqlIgnoreCase(a, b)) return true;
+    const allowed: usize = if (b.len < 5) 0 else if (b.len < 8) 1 else 2;
+    return allowed > 0 and edits(a, b) <= allowed;
+}
+
+/// How many letters to add, drop, change, or swap with the next one.
+fn edits(a: []const u8, b: []const u8) usize {
+    const most = 32;
+    if (a.len >= most or b.len >= most) return most;
+    var rows: [3][most]usize = undefined;
+    for (0..b.len + 1) |j| rows[0][j] = j;
+    for (1..a.len + 1) |i| {
+        const row = &rows[i % 3];
+        const up = &rows[(i + 2) % 3];
+        row[0] = i;
+        for (1..b.len + 1) |j| {
+            const same = a[i - 1] == b[j - 1];
+            row[j] = @min(up[j] + 1, row[j - 1] + 1, up[j - 1] + @intFromBool(!same));
+            if (i > 1 and j > 1 and a[i - 1] == b[j - 2] and a[i - 2] == b[j - 1])
+                row[j] = @min(row[j], rows[(i + 1) % 3][j - 2] + 1);
+        }
+    }
+    return rows[a.len % 3][b.len];
 }
 
 /// What `plugin` installs: `start` and `onEvent`, wired to the declarations.
@@ -2459,6 +2619,9 @@ fn Wiring(comptime P: type) type {
                     }
                     if (comptime D.has_ais) {
                         if (raw_lk.granted(payload, "ais.read")) _ = raw_lk.aisSubscribe();
+                    }
+                    if (comptime D.has_connections) {
+                        P.Connections.lkGranted(P, raw_lk.granted(payload, "net.tcp-client"), raw_lk.granted(payload, "net.ws"));
                     }
                     if (comptime @hasDecl(P, "onView")) {
                         if (raw_lk.granted(payload, "view.read")) _ = raw_lk.viewSubscribe();
@@ -2788,6 +2951,35 @@ const expect = std.testing;
 
 const annapolis = Point{ .lat = 38.9763, .lon = -76.4767 };
 
+test "a misspelled hook is found, and a helper is left alone" {
+    const none: []const []const u8 = &.{};
+    const wrong = [_]struct { []const u8, bool, []const u8 }{
+        .{ "onSetting", true, "onSettings" },
+        .{ "onsettings", true, "onSettings" },
+        .{ "onUpdated", true, "onUpdate" },
+        .{ "onUpadte", true, "onUpdate" },
+        .{ "onShutDown", true, "onShutdown" },
+        .{ "Draw", true, "draw" },
+        .{ "input", false, "inputs" },
+        .{ "Inputs", false, "inputs" },
+        .{ "Setting", false, "Settings" },
+        .{ "draw_rate", false, "" },
+        .{ "draw_rate_s", false, "draw_rate_ms" },
+    };
+    for (wrong) |w| try expect.expectEqualStrings(w[2], meant(w[0], w[1], none) orelse "");
+
+    // Names a plugin may well have for itself.
+    for ([_][]const u8{ "drawn", "draws", "raw", "parse", "publish", "onStop", "onTick", "reset" }) |n|
+        try expect.expect(meant(n, true, none) == null);
+    // A function is not a misspelled struct, and the right name beside it
+    // says that the near one is a helper.
+    try expect.expect(meant("input", true, none) == null);
+    try expect.expect(meant("onSetting", true, &.{ "onSetting", "onSettings" }) == null);
+    // The hooks of a connection count only beside a connection list.
+    try expect.expect(meant("endpoints", true, none) == null);
+    try expect.expectEqualStrings("endpoint", meant("endpoints", true, &.{"Connections"}).?);
+}
+
 test "an alert carries its key, and a plugin that names none sends the payload it always did" {
     raw_lk.test_hooks.reset();
 
@@ -2862,6 +3054,30 @@ test "a bearing folds into the compass" {
     try expect.expectApproxEqAbs(@as(f64, 10), normalizeDeg(370), 1e-9);
     try expect.expectApproxEqAbs(@as(f64, 350), normalizeDeg(-10), 1e-9);
     try expect.expectEqual(@as(f64, 0), normalizeDeg(std.math.nan(f64)));
+}
+
+test "a saved value is there at the next start, and is written only when it changed" {
+    raw_lk.test_hooks.reset();
+    const Trip = struct { m: f64 = 0, legs: u32 = 0 };
+    const a = saved(Trip, "trip", .{});
+    try expect.expectEqual(Trip{}, a.get());
+    a.set(.{ .m = 1852.5, .legs = 2 });
+    a.set(.{ .m = 1852.5, .legs = 2 });
+    try expect.expectEqual(1, raw_lk.test_hooks.count(.storage_put));
+
+    // The next start, with a version that knows one more field.
+    const More = struct { m: f64 = 0, legs: u32 = 0, day: ?u16 = null, how: enum { sail, motor } = .sail };
+    const b = saved(More, "trip", .{});
+    try expect.expectEqual(More{ .m = 1852.5, .legs = 2 }, b.get());
+
+    // Another kind of value under the same key is the default.
+    const c = saved(bool, "trip", true);
+    try expect.expectEqual(true, c.get());
+
+    b.forget();
+    try expect.expectEqual(More{}, b.get());
+    const d = saved(Trip, "trip", .{ .m = 7 });
+    try expect.expectEqual(7, d.get().m);
 }
 
 test "a position off the earth is refused" {

@@ -389,7 +389,7 @@ test "a package that is not exactly manifest.json and <id>.wasm is refused by na
             .{ .name = "manifest.json", .data = manifest_v1 },
             .{ .name = "org.example.other.wasm", .data = "fake" },
         } },
-        .{ .name = "badmanifest.lkplug", .says = "The manifest is not one this host can read.", .members = &.{
+        .{ .name = "badmanifest.lkplug", .says = "The manifest is refused: it is not JSON at line 1, column ", .members = &.{
             .{ .name = "manifest.json", .data = "not json at all" },
             .{ .name = downwind_id ++ ".wasm", .data = "fake" },
         } },
@@ -623,7 +623,7 @@ test "the downwind example installs hot, draws, loses a grant live, and uninstal
     }
 }
 
-test "a reinstall's sheet carries the grant delta, and installing resets consent" {
+test "a reinstall's sheet carries the grant delta, and what is switched off stays off" {
     const alloc = std.testing.allocator;
     var tmp = std.testing.tmpDir(.{ .iterate = true });
     defer tmp.cleanup();
@@ -659,6 +659,7 @@ test "a reinstall's sheet carries the grant delta, and installing resets consent
     try h.inspectPackage(v2, &sheet);
     try must(std.mem.indexOf(u8, sheet.items, "\"installed\":{\"version\":\"1.0\"") != null, "the sheet knows the running copy");
     try must(std.mem.indexOf(u8, sheet.items, "\"adds\":[\"Read AIS traffic.\"]") != null, "the sheet calls out the addition");
+    try must(std.mem.indexOf(u8, sheet.items, "\"off\":[\"Draw on the chart.\"]") != null, "the sheet says what stays off");
     try must(std.mem.indexOf(u8, sheet.items, "\"drops\":[]") != null, "nothing dropped");
     try must(std.mem.indexOf(u8, sheet.items, "\"downgrade\":false") != null, "an upgrade is not a downgrade");
 
@@ -666,19 +667,30 @@ test "a reinstall's sheet carries the grant delta, and installing resets consent
     try h.inspectPackage(v09, &sheet);
     try must(std.mem.indexOf(u8, sheet.items, "\"downgrade\":true") != null, "a downgrade says so");
 
-    // Install v2 over v1: one plugin, the new version, and consent reset to
-    // the sheet's full list — the revocation belonged to the old consent.
+    // Install v2 over v1: one plugin, the new version, the new grant, and the
+    // switch of the mariner as it was. An author cannot have it back for a
+    // new version number.
     try h.installPackage(v2);
     try std.testing.expectEqual(@as(usize, 1), h.count());
     const p = h.find(downwind_id) orelse return error.NotLoaded;
     try std.testing.expect(p.caps.contains(.ais_read));
-    try std.testing.expect(p.caps.contains(.overlay_draw));
+    try std.testing.expect(!p.caps.contains(.overlay_draw));
     var reg: std.ArrayList(u8) = .empty;
     defer reg.deinit(alloc);
     try h.registryJson(&reg);
     try must(std.mem.indexOf(u8, reg.items, "\"version\":\"2.0\"") != null, "the registry shows v2");
     try must(std.mem.indexOf(u8, reg.items, "\"cap\":\"ais.read\",\"sentence\":\"Read AIS traffic.\",\"granted\":true") != null, "the new grant is on");
     try must(std.mem.count(u8, reg.items, downwind_id) >= 1, "one row, not two");
+
+    // It is on the disk too, and an uninstall ends it: the next install asks
+    // for everything.
+    var again = try Rig.init(alloc, root);
+    defer again.deinit();
+    try again.h.loadDir(root);
+    try std.testing.expect(!again.h.find(downwind_id).?.caps.contains(.overlay_draw));
+    try again.h.uninstall(downwind_id);
+    try again.h.installPackage(v1);
+    try std.testing.expect(again.h.find(downwind_id).?.caps.contains(.overlay_draw));
 }
 
 // ---------------------------------------------------------------------------

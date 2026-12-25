@@ -27,6 +27,11 @@ Two lines run out of the triangle, the same pair as on
   in the time you set. A ship under about 0.4 knots flies no vector, so a
   ship at anchor is a bare triangle.
 
+**A red circle with a cross in it is somebody in need:** a person in the water, a life
+raft, or an emergency beacon. It is larger than a ship, it stands at the top of the
+list, and no setting hides it. When the beacon falls silent, its last place stays on the
+chart for ten minutes. A beacon that somebody only tests looks the same.
+
 ## Reading the data of a ship
 
 Rest the pointer on a ship, and its data shows beside it. Click it, or tap it with a
@@ -41,8 +46,9 @@ finger, and a card stays open. The card follows the ship.
 | Passes in | How long until then. |
 | Last report | How long since the ship last sent its position. |
 
-The two rows about the pass need the position of your own boat. They go when the
-ship is past its nearest point.
+The two rows about the pass need the position and the course of your own boat. When
+your boat moves and its course is missing, the chart says "No own course: no collision
+alarm". The rows go when the ship is past its nearest point.
 
 ## Reading the aids to navigation
 

@@ -799,9 +799,68 @@ pub const Broker = struct {
             .vessel_publish => self.clearVesselSources(source, span, now_ms),
             .ais_publish => self.clearAisSources(source, span),
             .alerts_raise => self.dropAlerts(index),
+            .net_tcp_client, .net_udp, .net_ws, .net_http => self.hangUp(index, cap),
             else => {},
         }
         self.tellNews();
+    }
+
+    /// End what a plugin has open under one network capability. The check on
+    /// each call stops only what the plugin sends: without this, a connection
+    /// that is up would bring data for as long as its other end likes.
+    ///
+    /// The plugin still runs, so it hears of each end as it would of any
+    /// other: TCP_CLOSED, WS_CLOSED, or the one HTTP_RESPONSE of a request. A
+    /// UDP port has no such event, and GRANTS_CHANGED tells of it.
+    fn hangUp(self: *Broker, index: u32, cap: Cap) void {
+        const reason = "the permission is switched off";
+        while (true) {
+            var id: i64 = 0;
+            var kind: u32 = 0;
+            var buf: [768]u8 = undefined;
+            var payload: []const u8 = "";
+            {
+                self.mu.lock();
+                defer self.mu.unlock();
+                // Marked and shut down, and closed by the thread that reads
+                // it, as in `dropPlugin`.
+                switch (cap) {
+                    .net_tcp_client => for (self.conns.items) |*c| {
+                        if (c.plugin != index or c.closing) continue;
+                        c.closing = true;
+                        if (net.valid(c.fd)) net.shutdownBoth(c.fd);
+                        id = c.id;
+                        kind = Kind.tcp_closed;
+                        break;
+                    },
+                    .net_udp => for (self.udps.items) |*u| {
+                        if (u.plugin != index or u.closing) continue;
+                        u.closing = true;
+                        if (net.valid(u.fd)) net.shutdownBoth(u.fd);
+                    },
+                    .net_ws => for (self.wss.items) |w| {
+                        if (w.plugin != index or w.cancelled) continue;
+                        w.cancelLocked();
+                        id = w.id;
+                        kind = Kind.ws_closed;
+                        payload = "{\"code\":0,\"reason\":\"" ++ reason ++ "\"}";
+                        break;
+                    },
+                    .net_http => for (self.fetches.items) |f| {
+                        if (f.plugin != index or f.cancelled) continue;
+                        f.cancelLocked();
+                        id = f.id;
+                        kind = Kind.http_response;
+                        payload = http.errorPayload(&buf, f.req.url, reason);
+                        break;
+                    },
+                    else => {},
+                }
+                self.wakeIo();
+            }
+            if (id == 0) return;
+            self.push(index, kind, @bitCast(id), payload);
+        }
     }
 
     /// Drop the values every id in a plugin's block published. The whole block

@@ -143,6 +143,7 @@ pub const Tab = manifest_mod.Tab;
 pub const Field = manifest_mod.Field;
 pub const List = manifest_mod.List;
 pub const Manifest = manifest_mod.Manifest;
+pub const manifestRefusal = manifest_mod.refusal;
 pub const max_fields = manifest_mod.max_fields;
 pub const max_text_bytes = manifest_mod.max_text_bytes;
 pub const max_list_rows = manifest_mod.max_list_rows;
@@ -480,6 +481,11 @@ pub const Host = struct {
     root_cache: ?[]u8 = null,
     /// True between the first successful load and deinit.
     runtime_held: bool = false,
+    /// Plugins of a directory that did not load. The log has the reason of each.
+    /// The harness ends with it, so that a run without the plugin under test
+    /// does not look like a good one.
+    not_loaded: u32 = 0,
+
     /// Source ids are handed out in load order, which the vessel store reads
     /// as priority order. 1-based: 0 is the host's own reserved id. A plugin
     /// takes a consecutive block, not a single id; see `sourceSpan`.
@@ -611,17 +617,38 @@ pub const Host = struct {
         for (names.items) |n| {
             const stem = n[0 .. n.len - manifest_suffix.len];
             self.loadOne(dir, stem, n, flat_origin, dir_path, .restart) catch |e| {
-                self.br.say(broker.level_err, "host", "plugins: {s} not loaded: {s}", .{ stem, @errorName(e) });
+                self.sayNotLoaded(stem, e);
             };
         }
         for (subdirs.items) |n| {
             self.loadInstalledOne(dir_path, n, .restart) catch |e| {
-                self.br.say(broker.level_err, "host", "plugins: {s} not loaded: {s}", .{ n, @errorName(e) });
+                self.sayNotLoaded(n, e);
             };
         }
     }
 
     const manifest_suffix = ".manifest.json";
+
+    fn sayNotLoaded(self: *Host, name: []const u8, err: anyerror) void {
+        self.not_loaded += 1;
+        self.br.say(broker.level_err, "host", "plugins: {s} not loaded: {f}", .{ name, NotLoaded{ .err = err } });
+    }
+
+    /// Why one plugin of a directory did not load, in words that the person
+    /// who wrote it can act on. Any other error keeps its name, and the line
+    /// before it in the log has the text of the runtime.
+    const NotLoaded = struct {
+        err: anyerror,
+
+        pub fn format(self: NotLoaded, w: *std.Io.Writer) std.Io.Writer.Error!void {
+            switch (self.err) {
+                Error.BadManifest => try w.print("the manifest is refused: {s}", .{manifest_mod.refusal()}),
+                Error.ApiMismatch => try w.print("it speaks another plugin API; this Lookout speaks {d}", .{api_version}),
+                error.FileNotFound => try w.writeAll("its .wasm file is not beside its manifest"),
+                else => |e| try w.writeAll(@errorName(e)),
+            }
+        }
+    };
 
     /// What a plugin gets whose first `lk_start` traps or refuses. A plugin that
     /// is on this device stays in the registry and has the same restarts as one
@@ -1362,7 +1389,7 @@ pub const Host = struct {
             return self.refuse("The manifest would not read back: {s}.", .{@errorName(e)});
         defer self.alloc.free(text);
         var manifest = parseManifest(self.alloc, text) catch
-            return self.refuse("The manifest is not one this host can read.", .{});
+            return self.refuse("The manifest is refused: {s}.", .{manifest_mod.refusal()});
         errdefer manifest.deinit(self.alloc);
         if (manifest.api != api_version)
             return self.refuse("{s} speaks plugin API {d}; this host speaks {d}.", .{ manifest.id, manifest.api, api_version });
@@ -1394,8 +1421,9 @@ pub const Host = struct {
     /// What the consent sheet shows, as JSON, without installing anything:
     /// `{"id":..,"name":..,"version":..,"sentences":[..]}`. When the id is
     /// already loaded it adds `"installed":{"version":..,"origin":..,
-    /// "adds":[..],"drops":[..],"downgrade":bool}` so the sheet can call out
-    /// the delta, downgrades included. A refused package answers
+    /// "adds":[..],"off":[..],"drops":[..],"downgrade":bool}` so the sheet can call out
+    /// the delta, downgrades included. `off` is what the mariner switched off
+    /// and stays so; `adds` does not name it. A refused package answers
     /// `{"error":"…"}` with the sentence the shell shows.
     pub fn inspectPackage(self: *Host, path: []const u8, out: *std.ArrayList(u8)) error{OutOfMemory}!void {
         const alloc = self.alloc;
@@ -1423,8 +1451,16 @@ pub const Host = struct {
             try out.appendSlice(alloc, ",\"installed\":{\"version\":");
             try writeJsonString(out, alloc, have.manifest.version);
             try out.print(alloc, ",\"origin\":\"{s}\"", .{@tagName(have.origin)});
+            // What the mariner switched off is not asked for again: it stays
+            // off, and the sheet says so.
+            const off = self.switchedOff(up.manifest.id).intersectWith(up.manifest.caps);
+            var part = up.manifest;
+            part.caps = up.manifest.caps.differenceWith(off);
             try out.appendSlice(alloc, ",\"adds\":[");
-            try writeSentences(out, alloc, &up.manifest, &have.manifest);
+            try writeSentences(out, alloc, &part, &have.manifest);
+            part.caps = off;
+            try out.appendSlice(alloc, "],\"off\":[");
+            try writeSentences(out, alloc, &part, null);
             try out.appendSlice(alloc, "],\"drops\":[");
             try writeSentences(out, alloc, &have.manifest, &up.manifest);
             try out.print(alloc, "],\"downgrade\":{s}}}", .{
@@ -1455,13 +1491,24 @@ pub const Host = struct {
         defer self.alloc.free(final);
         const cwd = std.Io.Dir.cwd();
 
+        // A permission that the mariner switched off stays off, or an author
+        // could have it back for a new version number. It is written before
+        // anything is replaced, so a disk that refuses it changes nothing.
+        const off = self.switchedOff(up.manifest.id).intersectWith(up.manifest.caps);
+        if (off.count() > 0) {
+            const path_of = try std.fs.path.join(self.alloc, &.{ up.tmp_path, grants_file });
+            defer self.alloc.free(path_of);
+            self.writeGrants(path_of, up.manifest.caps.differenceWith(off)) catch |e|
+                return self.refuse("Cannot write to the plugin directory: {s}.", .{@errorName(e)});
+        }
+
         var developer_stays = false;
         if (self.entryFor(up.manifest.id)) |have| {
             if (have.origin == .developer) {
                 developer_stays = true;
             } else {
-                // Consent was re-asked with the delta on the sheet, so the
-                // old instance, its files and its grants file all go.
+                // The sheet asked for what is new, so the old instance and its
+                // files all go.
                 self.unload(have);
             }
         }
@@ -1612,16 +1659,45 @@ pub const Host = struct {
     fn persistGrants(self: *Host, id: []const u8, caps: broker.Caps) !void {
         const e = self.entryFor(id) orelse return Error.UnknownPlugin;
         if (e.dir.len == 0) return;
+        const final = try self.grantsPath(e.origin, e.dir, id);
+        defer self.alloc.free(final);
+        try self.writeGrants(final, caps);
+    }
+
+    fn writeGrants(self: *Host, final: []const u8, caps: broker.Caps) !void {
         var json: std.ArrayList(u8) = .empty;
         defer json.deinit(self.alloc);
         try writeGrantsJson(&json, self.alloc, caps);
-        const final = try self.grantsPath(e.origin, e.dir, id);
-        defer self.alloc.free(final);
         const tmp = try std.fmt.allocPrint(self.alloc, "{s}.tmp", .{final});
         defer self.alloc.free(tmp);
         const cwd = std.Io.Dir.cwd();
         try cwd.writeFile(io, .{ .sub_path = tmp, .data = json.items });
         try cwd.rename(tmp, cwd, final, io);
+    }
+
+    /// The permissions that the mariner switched off for the installed copy of
+    /// this id. The running copy says it, and the files say it when a
+    /// developer copy runs in its place. A file that will not read turns off
+    /// everything, as it does at a load.
+    fn switchedOff(self: *Host, id: []const u8) broker.Caps {
+        if (self.entryFor(id)) |have| {
+            if (have.origin == .installed) return have.manifest.caps.differenceWith(have.grants);
+        }
+        const root = self.installRoot() catch return .empty;
+        const dir_path = std.fs.path.join(self.alloc, &.{ root, id }) catch return .full;
+        defer self.alloc.free(dir_path);
+        var dir = std.Io.Dir.cwd().openDir(io, dir_path, .{}) catch return .empty;
+        defer dir.close(io);
+        const text = dir.readFileAlloc(io, grants_file, self.alloc, .limited(max_grants_bytes)) catch |e|
+            return if (e == error.FileNotFound) .empty else .full;
+        defer self.alloc.free(text);
+        const granted = parseGrants(self.alloc, text) orelse return .full;
+        // What the old copy never asked for was never switched off.
+        const old_text = dir.readFileAlloc(io, "manifest.json", self.alloc, .limited(max_manifest_bytes)) catch return .full;
+        defer self.alloc.free(old_text);
+        var old = parseManifest(self.alloc, old_text) catch return .full;
+        defer old.deinit(self.alloc);
+        return old.caps.differenceWith(granted);
     }
 
     /// Take the plugin's persisted storage with it. The broker keeps the file
