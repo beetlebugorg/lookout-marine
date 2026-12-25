@@ -298,6 +298,60 @@ pub fn cachedAgeMs(hello_ms: ?i64, value_ms: ?i64, since_open_ms: i64) i64 {
     return if (age < 0) -age else age;
 }
 
+/// Finds a GPS that hangs and sends its last fix again and again.
+///
+/// The server puts the time of the GPS on the position, so a fix that comes again
+/// with the same time and the same place is nothing new. It is the rule of
+/// `frozen.zig` in the nmea0183 plugin. Two are kept of each GPS, because it sends
+/// its place in two sentences that can round it in two ways. A position with no
+/// time counts as new.
+pub const Fixes = struct {
+    const Fix = struct { at_ms: i64, lat: f64, lon: f64 };
+    const Gps = struct { source: lk.SourceId, newest: Fix, before: ?Fix = null };
+
+    gps: [8]?Gps = @splat(null),
+    next: usize = 0,
+
+    /// True when this position came before. Any other one is kept.
+    pub fn repeats(self: *Fixes, u: Update) bool {
+        if (u.value != .position) return false;
+        const g = u.value.position;
+        const fix: Fix = .{ .at_ms = u.at_ms orelse return false, .lat = g.lat, .lon = g.lon };
+        for (&self.gps) |*slot| {
+            const s = &(slot.* orelse continue);
+            if (s.source != u.source) continue;
+            if (std.meta.eql(s.newest, fix) or std.meta.eql(s.before, fix)) return true;
+            s.before = s.newest;
+            s.newest = fix;
+            return false;
+        }
+        self.gps[self.next] = .{ .source = u.source, .newest = fix };
+        self.next = (self.next + 1) % self.gps.len;
+        return false;
+    }
+};
+
+test "a position that comes again with its old time is nothing new" {
+    const T = std.testing;
+    var f: Fixes = .{};
+    const at = struct {
+        fn make(source: lk.SourceId, at_ms: ?i64, lat: f64) Update {
+            return .{ .path = .position, .value = .{ .position = .{ .lat = lat, .lon = -76.4 } }, .source = source, .at_ms = at_ms };
+        }
+    }.make;
+    // One GPS hangs with two sentences, and another one works beside it.
+    for (0..20) |i| {
+        try T.expectEqual(i > 0, f.repeats(at(1, 5_000, 38.5)));
+        try T.expectEqual(i > 0, f.repeats(at(1, 5_000, 38.500004)));
+        try T.expect(!f.repeats(at(2, 5_000 + @as(i64, @intCast(i)) * 1_000, 38.5)));
+    }
+    // At anchor the place stands and the time runs. A log can start again.
+    try T.expect(!f.repeats(at(1, 6_000, 38.5)));
+    try T.expect(!f.repeats(at(1, 4_000, 38.5)));
+    // No time, no rule.
+    for (0..3) |_| try T.expect(!f.repeats(at(1, null, 38.5)));
+}
+
 /// Milliseconds since the epoch of `2026-08-05T12:00:00.123Z`, or null for any
 /// other shape. A time with an offset is null: nobody sends one, and a wrong
 /// guess is worse than no time.

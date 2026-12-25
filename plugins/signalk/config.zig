@@ -38,6 +38,8 @@ pub const Stream = struct {
     /// An echo of our transponder stands at one of these places, and a real
     /// ship with our MMSI does not.
     own_echo: lk.Echo = .{},
+    /// The last fixes of each GPS, to find one that hangs.
+    fixes: delta.Fixes = .{},
     /// The server's clock in its hello, and ours when the stream opened. The two
     /// say how old a value from the server's memory is.
     hello_ms: ?i64 = null,
