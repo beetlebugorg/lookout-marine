@@ -298,10 +298,10 @@ const worker_wait_warn_ms: u32 = 1000;
 // ---- the broker ------------------------------------------------------------
 
 /// Who raises an alarm that no plugin raised.
-const host_index: u32 = std.math.maxInt(u32);
-const host_id = "lookout";
+pub const host_index: u32 = std.math.maxInt(u32);
+pub const host_id = "lookout";
 
-const lost_fix: alerts.Raised = .{
+pub const lost_fix: alerts.Raised = .{
     .severity = .alarm,
     .key = "lookout:position",
     .title = "No position",
@@ -1165,16 +1165,14 @@ pub const Broker = struct {
     }
 
     /// Where the vessel is that an alert is about, or null when it is about none
-    /// or nobody knows. A plugin keys an alert on what is in danger, so a key that
-    /// ends in ":" and the MMSI of a vessel on the chart names it.
+    /// or nobody knows.
     pub fn alertPlace(self: *Broker, id: u64) ?struct { lon: f64, lat: f64 } {
         const mmsi = blk: {
             self.mu.lock();
             defer self.mu.unlock();
             for (self.alerts.items) |a| {
                 if (a.id != id) continue;
-                const at = std.mem.findScalarLast(u8, a.key, ':') orelse return null;
-                break :blk std.fmt.parseInt(u32, a.key[at + 1 ..], 10) catch return null;
+                break :blk a.vessel() orelse return null;
             }
             return null;
         };
@@ -1182,8 +1180,7 @@ pub const Broker = struct {
         return .{ .lon = v.lon orelse return null, .lat = v.lat orelse return null };
     }
 
-    /// Every live alert, most urgent first: what nobody has answered, then the
-    /// loudest, then the oldest.
+    /// Every live alert, most urgent first, in the order of `alerts.Order`.
     pub fn alertsJson(self: *Broker, out: *std.ArrayList(u8)) !void {
         self.mu.lock();
         defer self.mu.unlock();

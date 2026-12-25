@@ -31,6 +31,8 @@ namespace eval alarm {
     variable fresh 1
     variable turn 0
     variable next ""
+    # The timer while OK answers nothing
+    variable moved ""
     # The room around the vessel and the boat that stays free, in points
     variable free 28
 }
@@ -56,6 +58,7 @@ proc alarm::Read {} {
     set before [siren::works]
     siren::sound [expr {[lsearch -exact -index 1 $new alarm] >= 0}]
     if {$new eq $open && $before == [siren::works]} return
+    Moved $open $new
     set open $new
     # A screen reader says each one a single time.
     foreach a $open {
@@ -91,7 +94,22 @@ proc alarm::Words {title body} {
     list $title $body
 }
 
-proc alarm::OK {id} { ::lookout::alert ack $id }
+# A row can get another alarm under a finger that is on its way to OK. So for a
+# moment after that, OK answers nothing.
+proc alarm::OK {id} {
+    variable moved
+    if {$moved eq ""} { ::lookout::alert ack $id }
+}
+
+proc alarm::Moved {before now} {
+    variable moved
+    foreach a $before b $now {
+        if {$a eq "" || $b eq "" || [lindex $a 0] eq [lindex $b 0]} continue
+        after cancel $moved
+        set moved [after 700 {set ::alarm::moved ""}]
+        return
+    }
+}
 
 proc alarm::place {x y width rows foot} {
     variable open
