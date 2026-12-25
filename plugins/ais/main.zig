@@ -143,6 +143,9 @@ const Gate = struct {
     /// True once the off-position warning has gone out for this aid. Cleared
     /// when it reports itself back on station.
     warned: bool = false,
+    /// True while a ship that the speed limit hides shows for its alarm. See
+    /// `staysShown`.
+    shown: bool = false,
     /// In the snapshot the last evaluation walked. Scratch for one pass.
     seen: bool = false,
     /// The approach the last evaluation solved, or null when own ship's fix
@@ -210,11 +213,11 @@ fn evaluate() void {
         g.sol = null;
 
         // Off the chart, and out of the gate: a target that has stopped
-        // reporting, slowed under the mariner's limit or lost its position may
-        // alarm again when it comes back.
-        if (!visible(t, set)) {
+        // reporting or lost its position may alarm again when it comes back.
+        if (!known(t)) {
             g.in_gate = false;
             g.alarmed = false;
+            g.shown = false;
             continue;
         }
         if (t.aton) {
@@ -249,6 +252,8 @@ fn evaluate() void {
             // This vessel has its alarm as soon as there is room again.
             if (!g.alarmed) alarm_again_ms = lk.monoMs() + 5_000;
         }
+        g.shown = in_gate or (g.shown and set.cpa_alarm and staysShown(sol, set));
+        if (!visible(t, g, set)) continue;
 
         // The row carries the solution the triangle is coloured by, so the
         // table and the chart cannot disagree about which vessel is dangerous.
@@ -265,13 +270,26 @@ fn checkAid(t: *const lk.Target, g: *Gate) void {
     } else if (aton.rearm(t.off_position)) g.warned = false;
 }
 
-/// True when a target belongs on the chart: it has a position, it has been
-/// heard from recently enough, and it is not under the speed the mariner set.
-/// Applied on both paths, so the picture and the ruling cover the same set.
-fn visible(t: *const lk.Target, set: cfg.Tuned) bool {
-    if (t.at == null) return false;
-    if (t.age_ms > age.limits(t.aton, t.sog_mps).gone_ms) return false;
-    return !set.hidden(t.sog_mps, t.aton);
+/// True when a target has a position and was heard recently enough. Each such
+/// ship goes through the gate, also one that the chart does not show.
+fn known(t: *const lk.Target) bool {
+    return t.at != null and t.age_ms <= age.limits(t.aton, t.sog_mps).gone_ms;
+}
+
+/// True when a target belongs on the chart and in the table. The speed limit is
+/// for a calm picture. It never hides a ship that has an alarm.
+fn visible(t: *const lk.Target, g: *const Gate, set: cfg.Tuned) bool {
+    return known(t) and (g.shown or !set.hidden(t.mmsi, t.sog_mps, t.aton));
+}
+
+/// True while a hidden ship that had an alarm must still show. The limits are a
+/// quarter wider than those of the alarm, so the ship does not come and go at
+/// their edge. A ship that is past its nearest point is still near for a while, so
+/// the distance counts too. With no own position nobody knows, and it stays.
+fn staysShown(sol: ?cpa.Solution, set: cfg.Tuned) bool {
+    const s = sol orelse return true;
+    const wide = set.cpa_limit_m * 1.25;
+    return s.range_m < wide or s.dangerous(wide, set.tcpa_limit_s * 1.25);
 }
 
 /// True when nobody heard this target for so long that the mariner must see it.
@@ -288,11 +306,15 @@ pub fn draw(c: *lk.Chart) void {
 
     var drawn: usize = 0;
     var danger: usize = 0;
+    var hidden: usize = 0;
     for (inputs.traffic.targets()) |*t| {
         // A target with no gate is one the table had no room for. It is not
         // drawn, exactly as it is not judged.
         const g = gateOf(t.mmsi) orelse continue;
-        if (!visible(t, set)) continue;
+        if (!visible(t, g, set)) {
+            if (known(t)) hidden += 1;
+            continue;
+        }
         const at = t.at.?;
 
         if (t.aton) {
@@ -314,22 +336,27 @@ pub fn draw(c: *lk.Chart) void {
     // gave us, and not of the drawn ones: a hidden slow ship is not missing.
     const kept = inputs.traffic.targets().len;
     const heard = inputs.traffic.heard();
+    // The line counts the ships that the speed limit hides, as nobody sees on the
+    // chart that something is left out.
+    var buf: [32]u8 = undefined;
+    const rest = if (hidden > 0) std.fmt.bufPrint(&buf, ", {d} slow hidden", .{hidden}) catch "" else "";
     if (silent) |minutes|
         c.notice("No ships heard for {d} min", .{minutes})
     else if (heard > kept)
         // On the chart, and not only in the settings: a ship that the mariner
         // sees from the boat and not here is the same silence.
-        c.notice("Only {d} of {d} ships shown{s}", .{
+        c.notice("Only {d} of {d} ships shown{s}{s}", .{
             kept,
             heard,
+            rest,
             if (own == null) ", no own position: no CPA" else if (!set.cpa_alarm) ", alarms off" else "",
         })
     else if (own == null)
-        c.degraded("{d} targets, no own position: no CPA", .{drawn})
+        c.degraded("{d} targets, no own position: no CPA{s}", .{ drawn, rest })
     else if (set.cpa_alarm)
-        c.status("{d} targets, {d} in CPA alarm", .{ drawn, danger })
+        c.status("{d} targets, {d} in CPA alarm{s}", .{ drawn, danger, rest })
     else
-        c.status("{d} targets, alarms off", .{drawn});
+        c.status("{d} targets, alarms off{s}", .{ drawn, rest });
 }
 
 /// When the youngest report of any target came, on the monotonic clock. Null

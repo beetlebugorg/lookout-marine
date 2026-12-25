@@ -6,7 +6,7 @@ set ::plugins {
         {key tcpa_limit label {Time to closest approach (TCPA)} about {Alarm only when that pass is this soon or sooner.} kind number unit min min 1 max 60 default 10 section alarms group {Collision alarm} value 10}
         {key cpa_alarm label {Collision alarm} about {Sound the alarm and color the ship red. Off silences both.} kind toggle default 1 section alarms group {Collision alarm} value 1}
         {key vector_min label {Course vectors} about {How far ahead of each ship its course line is drawn.} kind number unit min min 1 max 24 default 6 section vessels group {Other ships} value 6}
-        {key min_sog label {Hide ships slower than} about {At 0 each ship shows, also one at anchor.} kind number unit kn min 0 max 5 default 0 section vessels group {Other ships} value 0}
+        {key min_sog label {Hide ships slower than} about {At 0 each ship shows, also one at anchor. A ship with an alarm always shows.} kind number unit kn min 0 max 5 default 0 section vessels group {Other ships} value 0}
     }}
     {id org.beetlebug.laylines name Laylines version {} origin bundled live 1 state running detail {} items {} rights {{id vessel.read about {Read your instruments: position, heading, depth, wind.} on 1 only {}} {id overlay.draw about {Draw on the chart.} on 1 only {}}} settings {
         {key upwind_deg label {Upwind angle} about {How close to the true wind the boat holds on the beat. Half the angle you tack through.} kind number unit deg min 25 max 60 default 45 section display group Laylines value 45}

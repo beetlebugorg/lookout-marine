@@ -93,6 +93,7 @@ proc splash::show {} {
     Shape
     destroy .splash
     canvas .splash -highlightthickness 0 -borderwidth 0
+    ztk::accessible .splash -name "Lookout Marine starts"
     ztk::class .splash add splash
     ztk::style add {Canvas.splash { background: transparent; }}
     place .splash -x 0 -y 0 -relwidth 1 -relheight 1
