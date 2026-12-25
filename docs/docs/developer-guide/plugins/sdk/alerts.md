@@ -13,6 +13,7 @@ title: Logging, clocks and alerts
 | `lk.scratch()` | an allocator reset the moment your function returns |
 | `lk.alert(.alarm, title, body)` | raise an alert. Needs `alerts.raise` |
 | `lk.alertKeyed(key, .alarm, title, body)` | raise an alert under a key of your own |
+| `lk.clearAlert(key)` | end the alert of that key. Needs `alerts.raise` |
 
 You never request a capability to log or to read the clocks. Anything that must outlive an
 event is a global: a plugin is single-threaded by contract, and
@@ -57,9 +58,9 @@ nothing when the danger comes back within two minutes.
 An alert that nobody answered stays on the screen until somebody does.
 
 Clear when the danger is over, and not when a value steps over its limit and
-back. The `ais` plugin ends its alarm when the two vessels have passed each
-other. If it did so at the edge of the limit, each step over the edge would
-sound again.
+back. The `ais` plugin ends its alarm when the two vessels have been past each
+other for 30 seconds. Two boats that swing in the waves pass each other again
+and again, and each time would sound anew.
 
 ## Keeping a moving figure out of the body
 
