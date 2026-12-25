@@ -2479,18 +2479,18 @@ test boat.device-1 {the switch for the position of this device: what it asks, wh
     set out [list [dict exists $::lan::now place] [receiver::Words]]
     drive::click "Use its position" -role "check box"
     lappend out [dict exists $::lan::now place] $::core::setup_position [receiver::Words]
-    lan::place lat 38.97 lon -76.46 accuracy 12.4 time [clock seconds] speed 2.5
+    lan::place lat 38.97 lon -76.46 accuracy 12.4 age 1.5 speed 2.5
     lappend out $::core::device
     set ::core::fix {state live lon -76.46 lat 38.97 accuracy 12.4}
     core::tell Boat
     lappend out [receiver::Words] [$::hud::fix.who cget -text]
-    lan::place lat 38.97 lon -76.46 accuracy 3000 time [clock seconds]
+    lan::place lat 38.97 lon -76.46 accuracy 3000 age 0
     lappend out [receiver::Words]
     lan::place error denied
     lappend out [receiver::Words]
     drive::click "Use its position" -role "check box"
     lappend out [dict exists $::lan::now place] $::core::setup_position $::core::device
-} -result {0 {For a boat that gives no position} 1 1 {Looks for the position…} {-76.46 38.97 12.4 -age 0 -speed 2.5} {Gives the position now, right to about 12 m} Device {It knows its place only to about 1.62 nm. That is too far off for a chart.} {The system does not allow it. You can change that in its settings.} 0 0 off}
+} -result {0 {For a boat that gives no position} 1 1 {Looks for the position…} {-76.46 38.97 12.4 -age 1.5 -speed 2.5} {Gives the position now, right to about 12 m} Device {It knows its place only to about 1.62 nm. That is too far off for a chart.} {The system does not allow it. You can change that in its settings.} 0 0 off}
 
 test boat.device-2 {the app says when the device takes over, and when the boat is back} -body {
     screen_on phone

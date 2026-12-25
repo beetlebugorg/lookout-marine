@@ -10,8 +10,9 @@
 # The word before the position says which one it is, and the app says each change.
 #
 # `::ztcl::device location -command CMD` gives a handle, and then a dict for each
-# position: lat, lon, accuracy in meters, time in seconds since 1970, and course and
-# speed when it knows them. Or `error REASON`: `denied` when the person said no,
+# position: lat, lon, accuracy in meters, age in seconds, and course and speed
+# when it knows them. The age is by a clock that nobody sets, as that of a satellite and
+# that of a tablet can be minutes apart. Or `error REASON`: `denied` when the person said no,
 # `off` when the system has it switched off. `::ztcl::device cancel HANDLE` ends it.
 
 namespace eval receiver {
@@ -69,7 +70,7 @@ proc receiver::Got {fix} {
         set state [expr {$accuracy > 500 ? "rough" : "ok"}]
         set more {}
         foreach key {course speed} { if {[info exists $key]} { lappend more -$key [set $key] } }
-        ::lookout::boat device $lon $lat $accuracy -age [expr {max(0, [clock seconds] - $time)}] {*}$more
+        ::lookout::boat device $lon $lat $accuracy -age [expr {max(0, $age)}] {*}$more
     }
     if {$before ne [list $state $accuracy]} { page::refresh "Boat data" }
 }

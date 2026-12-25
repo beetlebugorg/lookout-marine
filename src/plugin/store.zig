@@ -145,6 +145,10 @@ pub const Change = struct {
 /// see. Per-family overrides stay possible through setFamilyStaleness.
 pub const default_staleness_ms: i64 = 5_000;
 
+/// The receiver of a phone sends nothing while it lies still, and can pause below a
+/// deck. An instrument of the boat does neither, so only the device gets this longer.
+pub const device_staleness_ms: i64 = 15_000;
+
 const default_families = [_]Family{};
 
 const Family = struct { prefix: []const u8, ms: i64 };
@@ -184,6 +188,11 @@ const Entry = struct {
     subs: std.ArrayList(SubId) = .empty,
     /// The election result at the last write or refresh, for change detection.
     last: ?PathValue = null,
+
+    /// How long a value of this source is fresh.
+    fn window(e: *const Entry, source: SourceId) i64 {
+        return if (source == device_source) @max(e.staleness_ms, device_staleness_ms) else e.staleness_ms;
+    }
 };
 
 const Subscriber = struct {
@@ -373,7 +382,7 @@ pub const Store = struct {
         var k: usize = 0;
         while (k < e.slots.items.len) {
             const s = e.slots.items[k];
-            const old = s.ts_ms <= at and @abs(now_ms - s.ts_ms) > e.staleness_ms;
+            const old = s.ts_ms <= at and @abs(now_ms - s.ts_ms) > e.window(s.source);
             if (s.source == source_id or old) _ = e.slots.orderedRemove(k) else k += 1;
         }
         _ = self.reelectLocked(idx, now_ms);
@@ -389,7 +398,7 @@ pub const Store = struct {
         var n: usize = 0;
         for (self.entries.items, 0..) |*e, i| {
             for (e.slots.items) |*slot| {
-                if (@abs(now_ms - slot.ts_ms) > e.staleness_ms) slot.old = true;
+                if (@abs(now_ms - slot.ts_ms) > e.window(slot.source)) slot.old = true;
                 slot.just_came = false;
             }
             if (self.reelectLocked(@intCast(i), now_ms)) n += 1;
@@ -547,7 +556,7 @@ pub const Store = struct {
             } else continue;
             const age = now_ms - slot.ts_ms;
             // A value from the future is from before the clock was set back.
-            if (!slot.old and @abs(age) <= e.staleness_ms) {
+            if (!slot.old and @abs(age) <= e.window(sid)) {
                 const fresh: PathValue = .{
                     .value = slot.value,
                     .ts_ms = slot.ts_ms,
@@ -567,7 +576,7 @@ pub const Store = struct {
             .value = slot.value,
             .ts_ms = slot.ts_ms,
             // Not less than what made it old
-            .age_ms = @max(now_ms - slot.ts_ms, e.staleness_ms),
+            .age_ms = @max(now_ms - slot.ts_ms, e.window(slot.source)),
             .source = slot.source,
             .stale = true,
         };
@@ -847,6 +856,19 @@ test "one staleness window rules every path and a family can be overridden" {
     try s.setFamilyStaleness("environment.wind.", 30_000);
     try t.expect(!s.readElected("environment.wind.directionTrue", 20_000).?.stale);
     try t.expect(s.readElected("environment.depth.belowTransducer", 20_000).?.stale);
+}
+
+test "a value of the device is fresh for longer than one of the boat" {
+    for ([_]SourceId{ 1, device_source }, [_]i64{ default_staleness_ms, device_staleness_ms }) |source, window| {
+        var s = try Store.init(t.allocator);
+        defer s.deinit();
+        try s.set("navigation.position", pos_a, 1_000, source);
+        _ = s.refresh(1_000 + window);
+        try t.expect(!s.readElected("navigation.position", 1_000 + window).?.stale);
+        _ = s.refresh(1_001 + window);
+        const old = s.readElected("navigation.position", 1_001 + window).?;
+        try t.expect(old.stale and old.source == source and old.age_ms > window);
+    }
 }
 
 test "the device stays behind a source that comes later" {

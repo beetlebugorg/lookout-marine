@@ -261,11 +261,14 @@ int lookout_own_ship(lookout *h, double *lon, double *lat);
  * here, and only after a person asked for it. The core treats it as one more
  * source, always behind the instruments of the boat:
  *
- *   - It counts only while no instrument gives a position. Then the position,
- *     the course, and the speed all come from the device, so never one from
- *     each.
+ *   - It counts only while no instrument gives a position. The place
+ *     is always of one source. A course or a speed that the boat sends with no
+ *     position goes before the one of the device, and both are of the same boat.
  *   - An error of more than 500 m is no position on a chart.
  *   - It gives no heading. A phone lies in any direction.
+ *
+ *   - It is old after 15 seconds, and not after 5, as a phone that lies still
+ *     sends nothing.
  *
  * When the receiver falls silent, the position is lost as any other one, and the
  * core sounds its alarm.
@@ -274,7 +277,8 @@ int lookout_own_ship(lookout *h, double *lon, double *lat);
 /* One position. `accuracy_m` is the radius in which the device believes that it is.
  * `course` is in degrees true and `speed` in metres a second over the ground: NaN
  * when the device does not know them, and never 0. `age_s` is how old the position
- * is. Returns 1 when it counts, and 0 when the boat has a better one or it is not
+ * is, by a clock that nobody sets: the time of a satellite against the clock of a
+ * tablet can be minutes off. Returns 1 when it counts, and 0 when the boat has a better one or it is not
  * good enough. */
 int lookout_device_fix(lookout *h, double lon, double lat, double accuracy_m,
                        double course, double speed, double age_s);

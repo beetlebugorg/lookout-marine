@@ -1153,8 +1153,8 @@ pub const Broker = struct {
     }
 
     /// A position of the device. It counts only while no instrument of the boat gives
-    /// one, and then all of its values go together: a position of the one with the speed
-    /// of the other is true for neither. Its heading is not here, as a phone lies in any
+    /// one, and then all of its values come and go together. A speed or a course that the
+    /// boat sends with no position goes before its own. Its heading is not here, as a phone lies in any
     /// direction. False when it does not count.
     pub fn deviceFix(self: *Broker, f: DeviceFix, wall_ms: i64) bool {
         if (!f.good()) return false;
