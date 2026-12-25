@@ -2506,12 +2506,18 @@ pub const Lookout = struct {
 
     /// Move the camera. Pan/zoom/rotate never re-tessellate; a big jump to new
     /// ground may want build() for fresh detail.
+    ///
+    /// A caller that wants another place reads the view and changes that. When
+    /// the chart turns meanwhile, it reads a rotation on the way: that one means
+    /// the end of the turn, or a chart that turns to north would stay askew.
     pub fn setView(self: *Lookout, v: View) void {
-        self.glide.stop();
         const old = self.cam.*;
+        const rotation = v.rotation_deg * std.math.pi / 180.0;
+        const goal = if (@abs(rotation - old.rotation) < 1e-9) self.glide.goal() else null;
+        self.glide.stop();
         self.cam.center = camera.lonLatToWorld(v.lon, v.lat);
         self.cam.zoom = cthost.toCt(v.zoom);
-        self.cam.rotation = v.rotation_deg * std.math.pi / 180.0;
+        self.cam.rotation = goal orelse rotation;
         // Pin the animation target to the new pose: otherwise the zoom easer
         // still aims at the PREVIOUS target and drags the view back (about a
         // stale cursor pivot) on the next frames.
@@ -2654,7 +2660,7 @@ pub const Lookout = struct {
     // Pan and zoom go through the follow controller: a pan turns follow off, a
     // zoom keeps it on and pivots on own ship.
     pub fn panPixels(self: *Lookout, dx: f32, dy: f32) void {
-        self.glide.stop();
+        self.moveByHand();
         self.follow.pan(self.cam, dx, dy);
         self.markDirty();
     }
@@ -2674,13 +2680,18 @@ pub const Lookout = struct {
     // Mouse coords from a HiDPI window arrive in logical points — which is the
     // camera's own unit now, so they pass straight through.
     pub fn panLogical(self: *Lookout, dx_pt: f32, dy_pt: f32) void {
-        self.glide.stop();
+        self.moveByHand();
         self.follow.pan(self.cam, dx_pt, dy_pt);
         self.markDirty();
     }
     /// A zoom ends a glide that zooms too. One that only moves goes on.
     fn zoomByHand(self: *Lookout) void {
-        if (self.glide.zoom1 != null or !self.follow.on) self.glide.stop();
+        if (self.glide.zoom1 != null or !self.follow.on) self.moveByHand();
+    }
+    /// A move ends the way of a glide, and its turn goes on. With follow or
+    /// course-up on, the boat says at once where the chart is and how it lies.
+    fn moveByHand(self: *Lookout) void {
+        if (self.follow.on or self.follow.course_up) self.glide.stop() else self.glide.letGo();
     }
     pub fn zoomAtLogical(self: *Lookout, dzoom: f64, x_pt: f32, y_pt: f32) void {
         self.zoomByHand();
@@ -2729,7 +2740,7 @@ pub const Lookout = struct {
 
     /// Start a fling (momentum pan) with a logical-px/sec velocity.
     pub fn flingStart(self: *Lookout, vx: f64, vy: f64) void {
-        self.glide.stop();
+        self.moveByHand();
         self.cam.flingStart(vx, vy);
     }
 
