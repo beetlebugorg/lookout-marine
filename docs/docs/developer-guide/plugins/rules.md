@@ -132,6 +132,13 @@ Then Lookout starts the plugin again: after 1 second, after 5 seconds, and after
 30 seconds. A fourth trap leaves it off until Lookout restarts. Five minutes with
 no trap give the plugin its three tries back.
 
+A plugin that stays off does not go in silence. When it can raise alarms, or when
+it brought the position or a ship, Lookout sounds an alarm of its own: "NMEA 0183
+has stopped", and what is missing now.
+
+An alarm of the plugin that nobody answered stays through all of this
+([Keeping an alarm through a crash](sdk/alerts.md#keeping-an-alarm-through-a-crash)).
+
 The new start is a new instance. It has its settings and its storage, and none of
 its globals. So keep in storage what must survive ([lk.saved](recipes.md#keeping-state-between-runs)).
 
