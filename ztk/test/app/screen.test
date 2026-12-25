@@ -1533,6 +1533,12 @@ test alarm.banner-3 {the words of another plugin stay as they are} -body {
     list [alarm::Words "Anchor drags" "42 m"] [alarm::Words "AIS CPA alarm" "899000001 is closing inside your CPA limit"] [alarm::Words "" "Only this"]
 } -result {{{Anchor drags} {42 m}} {{A ship passes very close} {Ship 899000001 comes inside your safe distance.}} {{Only this} {}}}
 
+test alarm.banner-4 {a ship inside the limit that sends no course does not "pass": the alarm says what is known} -body {
+    join [lmap who {"Thunder Bay" 899000001 972000001} { alarm::Words "AIS CPA alarm" "$who is inside your CPA limit and sends no course" }] \n
+} -result {{Thunder Bay is very close} {It is inside your safe distance and does not send its course.}
+{A ship is very close} {Ship 899000001 is inside your safe distance and does not send its course.}
+{Person in the water, very close} {Person in the water 972000001 is inside your safe distance and does not send its course.}}
+
 test alarm.sound-1 {an alarm sounds at once and again until its answer, and a warning does not} -setup {
     set ::beeps 0
     namespace eval ::ztcl {}
