@@ -215,13 +215,28 @@ test hud.small-5 {each number of the line is whole at each width, with its unit,
     list $out $lines
 } -result {{} {320 0 360 0 480 0 600 0 620 0 640 0 700 0 710 0 711 1 720 1 799 1}}
 
+test hud.no-gps-late {a window that stood still for a time counts from the last position, as the speed does} -body {
+    screen_on phone
+    set out {}
+    foreach age {55.4 6.2 0.3} {
+        set ::core::fix {state live lon -76.4 lat 38.9}
+        core::tell Boat
+        dict set ::core::values navigation.position [list age $age state lost]
+        set ::core::fix {state lost}
+        core::tell Boat
+        lappend out [fix]
+    }
+    set out
+} -result {{No position for 55 s} {No position for 5 s} {No position for 5 s}}
+
 test hud.no-gps-clock {the time with no position goes on when the clock of the computer is set back, or when it slept} -body {
     screen_on phone
     set ::core::fix {state lost}
     core::tell Boat
     set out {}
-    # {SET EVEN}: what the clock that a person sets shows since the loss, and the other
-    foreach {set even} {-3600 30 3600 2} {
+    # {SET EVEN}: what the clock that a person sets shows since the last position, and
+    # the other
+    foreach {set even} {-3600 35 3605 7} {
         set ::hud::since [list [expr {[clock seconds] - $set}] [expr {[hud::Even] - $even}]]
         hud::Fix
         lappend out [fix]
