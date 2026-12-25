@@ -2829,6 +2829,28 @@ Old charts can miss a danger
 
 3 charts, 2 MB. 2 charts can miss a danger}
 
+test library.old-2 {a file of an older Lookout that is only open, and on no list, says that it can miss a danger} -body {
+    screen_on phone
+    set out {}
+    foreach {old f} {/d/a.pmtiles /d/a.pmtiles {} /d/b.pmtiles} {
+        set ::core::outdated $old
+        chart::open [list $f]
+        core::tell Chart
+        page::open Charts
+        update
+        lappend out [lindex [hud::Status] 0] [llength $::chart::old]
+        set texts {}
+        proc under {w} { if {[winfo class $w] in {Label Message}} { lappend ::texts [$w cget -text] }; foreach c [winfo children $w] { under $c } }
+        set ::texts {}
+        under .page
+        lappend out [llength [lsearch -all $::texts "*not on your list. It can miss a danger"]]
+        set ::chart::loose {}
+        set ::chart::old {}
+        page::close
+    }
+    set out
+} -result {{Old charts can miss a danger} 1 1 {} 0 0}
+
 test library.prepare-3 {the charts of before that the app reads during the work are not new} -body {
     screen_on phone
     chart::open {/d/US5MD1MC.000}

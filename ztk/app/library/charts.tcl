@@ -32,7 +32,7 @@ proc charts::Page {} {
     set sets [::lookout::library list]
     online::Row
     page::head "Your charts"
-    foreach f [Loose] { page::to [Fit [file tail $f]] "Open now, and not on your list" "Add to the list" [list ready::prepare $f] 0 "" }
+    foreach f [Loose] { page::to [Fit [file tail $f]] "Open now, and not on your list[expr {$f in $::chart::old ? ". It can miss a danger" : ""}]" "Add to the list" [list ready::prepare $f] 0 "" }
     if {$sets eq "" && $failed eq "" && [Loose] eq ""} { page::say "There is no chart on this device yet. Add a file or a folder from a chart office, or a chart that is ready (.pmtiles)." }
     foreach s $sets {
         set path [dict get $s path]
