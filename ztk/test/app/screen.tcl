@@ -9,7 +9,7 @@ set root [file dirname [file dirname [file dirname [file normalize [info script]
 source [file join $root test/drive.tcl]
 source [file join $root test/core.tcl]
 source [file join $root test/app/plugins.tcl]
-foreach file {app motion net icons chart/gestures chart/ripple chart/menu chart/files chart/goto chart/font hud/cross hud/numbers hud/others hud/scale hud/picture hud/buttons hud/fix hud/work hud/what pick/report pick/aim pick/hold pick/hover alarm/sound alarm/banner library/ready page settings/chart setup/depths setup/flow setup/ready library/charts noaa/coast noaa/waters online/links plugins boat/nearby boat/tables settings/advanced guest guest/layer guest/settings licenses about window single commands menu screen start splash glass rest} {
+foreach file {app motion net icons chart/gestures chart/ripple chart/menu chart/files chart/goto chart/font hud/cross hud/numbers hud/others hud/scale hud/picture hud/buttons hud/fix hud/work hud/what pick/report pick/aim pick/hold pick/hover alarm/sound alarm/banner library/ready page settings/chart setup/depths setup/flow setup/ready library/charts noaa/coast noaa/waters online/links plugins boat/nearby boat/tables settings/advanced guest guest/core guest/layer guest/settings licenses about window single commands menu screen start splash glass rest} {
     source [file join $root app/$file.tcl]
 }
 set f [open [file join $root app/theme.css]]
@@ -105,7 +105,7 @@ proc core::screen {} {
     namespace eval ::lan { variable now {} on 1 }
     namespace eval ::core {
         variable state open opens 1 building 0 withdrawn 0 view {-76.4767 38.9763 14 0} scale 25000.0 overscale 1.0 follow off courseup off
-        variable water [lrepeat 48 60] outdated {} fix {state live lon -76.4596 lat 38.9671} pins {} pinned {640 300} at {-76.4663 38.9702} symbol {} objects {} alerts {} danger {} remembered 0 plugins $::plugins table {} open 0 file {} config {} answer reconnecting scheme day mariner {} languages {} charts {} sets {} noaa {} here {} online {} pictures {} layers {} alone 0 added {} hull {} byhand 0 setup_done 0 setup_full 0 setup_guests {} progress {state idle path {} done 0 total 0 chart {} reason {}} marks {} on {} full 0
+        variable water [lrepeat 48 60] outdated {} fix {state live lon -76.4596 lat 38.9671} pins {} pinned {640 300} at {-76.4663 38.9702} symbol {} objects {} alerts {} danger {} remembered 0 plugins $::plugins table {} open 0 file {} config {} answer reconnecting scheme day mariner {} languages {} charts {} sets {} noaa {} here {} online {} pictures {} layers {} alone 0 added {} hull {} byhand 0 setup_done 0 setup_full 0 setup_guests {} news {} ships {{} {}} refuses {} kept {} number 0 progress {state idle path {} done 0 total 0 chart {} reason {}} marks {} on {} full 0
     }
     boat {value 2.675 age 0.4 state live} {value 327.2 age 0.4 state live} {value 5.42 age 0.8 state live}
     does chart {verb args} {
@@ -214,6 +214,19 @@ proc core::screen {} {
         {*}[lindex $args end] ok [switch $verb list core::plugins inspect { set ::core::file } default { string cat "" }]
     }
     # ::core::table has the rows. The stand-in turns them when a page asks for it.
+    # What a plugin of the app asks the core. ::core::refuses has the calls that fail, and
+    # each connection gets the next number. ::core::news has the events of `take`.
+    does guest {verb args} {
+        switch $verb {
+            take { set all $::core::news; set ::core::news {}; return $all }
+            ships { return $::core::ships }
+            call {
+                if {[lindex $args 5] ne "-command"} return
+                set what [lindex $args 1]
+                if {$what in $::core::refuses} { {*}[lindex $args end] error "it was refused" } elseif {$what eq "load"} { {*}[lindex $args end] ok $::core::kept } else { {*}[lindex $args end] ok [incr ::core::number] }
+            }
+        }
+    }
     does table {verb args} {
         if {$verb eq "open"} { set ::core::open [lindex $args 2]; return }
         if {$verb eq "list"} {

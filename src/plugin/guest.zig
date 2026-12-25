@@ -250,6 +250,19 @@ test "an alarm of a guest stays when the guest had a fault, with one that says s
     try t.expectEqual(@as(usize, 0), r.br.alerts.items.len);
 }
 
+test "a guest gets all that it kept in one piece" {
+    var r: Rig = undefined;
+    try r.init();
+    defer r.deinit();
+    try r.guests.open("a", "{\"caps\":[\"storage\"]}");
+    try t.expectEqual(@as(i64, 0), r.call(.save, "k", "one"));
+    try t.expectEqual(@as(i64, 0), r.call(.save, "z", "\x00"));
+    var room: [64]u8 = undefined;
+    try t.expectEqual(@as(i64, 22), r.guests.call("a", .load, 0, "", "", room[0..4]));
+    try t.expectEqual(@as(i64, 22), r.guests.call("a", .load, 0, "", "", &room));
+    try t.expectEqualStrings("\x01\x00\x00\x00\x03\x00\x00\x00kone\x01\x00\x00\x00\x01\x00\x00\x00z\x00", room[0..22]);
+}
+
 test "a guest hears of its connections in three words" {
     var r: Rig = undefined;
     try r.init();

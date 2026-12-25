@@ -63,7 +63,7 @@ proc plugin::Hear {} {
 
 proc plugin::Heard {status value args} {
     if {$status ne "ok"} return
-    hud::status notice [Notice $value] {page::open Plugins}
+    hud::status notice [Notice [concat $value [guest::Listed]]] {page::open Plugins}
 }
 
 # The words of the first plugin that has some, or ""
@@ -98,6 +98,7 @@ proc plugin::Got {mine status value args} {
     if {$mine != $turn} return
     # The core is not ready yet. The next question comes in a second.
     if {$status ne "ok"} return
+    set value [concat $value [guest::Listed]]
     if {$known && $value eq $all} return
     set known 1
     set all $value
@@ -105,7 +106,10 @@ proc plugin::Got {mine status value args} {
     if {[page::at] in $::plugin::live} page::refresh
 }
 
-proc plugin::Find {id} { variable all; foreach p $all { if {[dict get $p id] eq $id} { return $p } } }
+# 1 for a plugin that the app runs itself (app/guest.tcl)
+proc plugin::Ours {id} { dict exists [Find $id] guest }
+# The app knows its own ones before the core says anything.
+proc plugin::Find {id} { variable all; foreach p [concat $all [guest::Listed]] { if {[dict get $p id] eq $id} { return $p } } }
 proc plugin::Setting {id key} {
     set p [Find $id]
     if {$p ne ""} { foreach s [dict get $p settings] { if {[dict get $s key] eq $key} { return $s } } }
@@ -125,7 +129,7 @@ proc plugin::Set {id key value} {
         }
         set p
     }]
-    ::lookout::plugin config $id [dict create $key $value] -command plugin::Did
+    if {[Ours $id]} { guest::Choose $id $key $value; Ask } else { ::lookout::plugin config $id [dict create $key $value] -command plugin::Did }
     page::refresh
 }
 proc plugin::Did {status value args} {
@@ -369,11 +373,10 @@ proc plugin::List {} {
     variable known
     Watch
     page::say "A plugin adds something to the chart, or reads the instruments of the boat."
-    guest::Rows
     if {$known && $all eq ""} { page::say "This app has no plugins." }
     foreach p $all {
         lassign [Works $p] word sign why
-        page::to [dict get $p name] [string trim "[From $p] $why"] $word [list plugin::Look [dict get $p id]]
+        page::to [dict get $p name] [string trim "[From $p] $why"] $word [list plugin::Opens [dict get $p id]]
     }
     if {$known} { page::buttons [list [list "Install a plugin…" plugin::Choose]] }
 }
@@ -384,6 +387,7 @@ proc plugin::From {p} {
     return "$version[dict get {bundled "Part of the app." installed "You installed it." developer "A copy of a developer."} [dict get $p origin]]"
 }
 
+proc plugin::Opens {id} { if {[Ours $id]} { page::go [guest::Where $id] $id } else { Look $id } }
 proc plugin::Look {id} { variable sure 0; page::go Plugin $id }
 proc plugin::Name {id args} { set p [Find $id]; expr {$p eq "" ? "Plugin" : [dict get $p name]} }
 
@@ -395,6 +399,14 @@ proc plugin::One {id} {
     if {$p eq ""} { page::say "This plugin is not there any more."; return }
     lassign [Works $p] word sign why
     page::state State [string trim "[From $p] $why"] $word $sign
+    if {[Ours $id] && ![dict get $p live]} { page::buttons [list [list "Start it again" [list guest::Again $id] main]] }
+    # Each one is on its page too, beside those of the other plugins.
+    set group ""
+    foreach s [dict get $p settings] {
+        set head [expr {[dict get $s group] eq "" ? "Settings" : [dict get $s group]}]
+        if {$head ne $group} { page::head $head; set group $head }
+        Row $p $s
+    }
     set rights [dict get $p rights]
     page::head "What it may do"
     if {$rights eq ""} { page::say "It asks for nothing." }
@@ -418,7 +430,7 @@ proc plugin::Grant {id right on} {
         }
         set p
     }]
-    ::lookout::plugin grant $id $right $on -command plugin::Did
+    if {[Ours $id]} { guest::Switch $id $right $on; Ask } else { ::lookout::plugin grant $id $right $on -command plugin::Did }
     page::refresh
 }
 
@@ -492,7 +504,8 @@ proc plugin::Works {p} {
     dict with p {}
     set why [Line $detail]
     if {!$live} { return [list Stopped bad $why] }
-    # A plugin that runs has numbers in its detail that change each second.
+    # A plugin of version 1 has numbers in its detail that change each second.
+    if {$state eq "running" && [dict exists $p guest]} { return [list On good $why] }
     switch $state {
         running - "" { list On good "" }
         notice { list On good $why }

@@ -7,14 +7,14 @@ pub const Item = enum(i32) { none = 0, _ };
 pub const Callback = *const fn () void;
 
 pub const Health = enum(i32) { none, old, good };
-pub const ShipField = enum(i32) { mmsi, lat, lon, speed, course, heading, cpa, tcpa, age, kind, aid, virtual, off_place, distress, @"test" };
+pub const ShipField = enum(i32) { mmsi, lat, lon, speed, course, heading, age, kind, aid, virtual, off_place, distress, @"test" };
 pub const Color = enum(i32) { boat, ship, danger, track, port, starboard, warning, own };
 pub const Sign = enum(i32) { boat, ship, aid, distress, mark, dot };
 pub const Shade = enum(i32) { card, ink, soft, line, accent, warn, bad };
 pub const Unit = enum(i32) { none, meters, meters_per_second, degrees, kelvin, seconds, percent };
 pub const Level = enum(i32) { alarm, warning, notice };
 pub const NetEvent = enum(i32) { opened, data, closed };
-pub const State = enum(i32) { starting, running, waiting, stopped };
+pub const State = enum(i32) { starting, running, waiting, stopped, notice };
 
 const imp = struct {
     extern "lookout" fn value(path_ptr: [*]const u8, path_len: usize) f64;
@@ -44,14 +44,13 @@ const imp = struct {
     extern "lookout" fn look_watch(c: i32) i32;
     extern "lookout" fn in_words(value_in: f64, u: i32, out_ptr: [*]u8, out_cap: usize) i32;
     extern "lookout" fn bar(name_ptr: [*]const u8, name_len: usize, value_in: f64, u: i32, h: i32) void;
-    extern "lookout" fn alarm(key_ptr: [*]const u8, key_len: usize, l: i32, title_ptr: [*]const u8, title_len: usize, text_ptr: [*]const u8, text_len: usize, show: i32) i32;
-    extern "lookout" fn alarm_over(key_ptr: [*]const u8, key_len: usize, text_ptr: [*]const u8, text_len: usize) void;
+    extern "lookout" fn alarm(key_ptr: [*]const u8, key_len: usize, l: i32, title_ptr: [*]const u8, title_len: usize, text_ptr: [*]const u8, text_len: usize, mmsi: f64) i32;
+    extern "lookout" fn alarm_over(key_ptr: [*]const u8, key_len: usize) void;
     extern "lookout" fn tcp(host_ptr: [*]const u8, host_len: usize, port: i32, c: i32) i32;
     extern "lookout" fn udp(port: i32, c: i32) i32;
     extern "lookout" fn web_socket(url_ptr: [*]const u8, url_len: usize, c: i32) i32;
     extern "lookout" fn http_get(url_ptr: [*]const u8, url_len: usize, c: i32) i32;
     extern "lookout" fn send(h: i32, data_ptr: [*]const u8, data_len: usize) i32;
-    extern "lookout" fn send_text(h: i32, text_ptr: [*]const u8, text_len: usize) i32;
     extern "lookout" fn event_net() i32;
     extern "lookout" fn event_data(out_ptr: [*]u8, out_cap: usize) i32;
     extern "lookout" fn event_status() i32;
@@ -60,11 +59,6 @@ const imp = struct {
     extern "lookout" fn settings_watch(c: i32) i32;
     extern "lookout" fn store_get(key_ptr: [*]const u8, key_len: usize, out_ptr: [*]u8, out_cap: usize) i32;
     extern "lookout" fn store_set(key_ptr: [*]const u8, key_len: usize, data_ptr: [*]const u8, data_len: usize) i32;
-    extern "lookout" fn files_watch(c: i32) i32;
-    extern "lookout" fn event_file() i32;
-    extern "lookout" fn file_name(h: i32, out_ptr: [*]u8, out_cap: usize) i32;
-    extern "lookout" fn file_size(h: i32) f64;
-    extern "lookout" fn file_read(h: i32, at: f64, bytes: i32, out_ptr: [*]u8, out_cap: usize) i32;
     extern "lookout" fn tell(message_ptr: [*]const u8, message_len: usize) void;
     extern "lookout" fn told(c: i32) i32;
     extern "lookout" fn timer(seconds: f64, again: i32, c: i32) i32;
@@ -78,7 +72,7 @@ const imp = struct {
 
 /// A path has the name of Signal K, such as "environment.wind.speedTrue". All
 /// values stay the same until the plugin returns. NaN is no value.
-///
+/// 
 /// With more than one source for a value, the app takes the first good one in
 /// the order that the person gave them, and goes to the next when it gets old.
 pub fn value(path: []const u8) f64 {
@@ -121,7 +115,7 @@ pub fn publishPosition(source: []const u8, lat: f64, lon: f64, age_in: f64) bool
     return imp.publish_position(source.ptr, source.len, lat, lon, age_in) != 0;
 }
 
-/// All ships in one list: the 15 fields of the first ship, then of the next one.
+/// All ships in one list: the 13 fields of the first ship, then of the next one.
 pub fn ships(out: []f64) []f64 {
     return out[0..@min(out.len, @as(usize, @intCast(imp.ships(out.ptr, out.len))))];
 }
@@ -130,12 +124,13 @@ pub fn shipName(mmsi: f64, out: []u8) []u8 {
     return out[0..@min(out.len, @as(usize, @intCast(imp.ship_name(mmsi, out.ptr, out.len))))];
 }
 
-/// After a change, and when a ship gets old or goes away.
+/// After a change, and when a ship goes away. A ship gets old with no event.
 pub fn shipsWatch(c: Callback) Handle {
     return @fromBackingInt(imp.ships_watch(@intCast(@intFromPtr(c))));
 }
 
-/// Gives one ship with its 15 fields. NaN leaves a field as it is.
+/// Gives one ship with its 13 fields. NaN leaves a field as it is, and so does an
+/// empty name. The core finds a beacon of distress by its MMSI.
 pub fn shipPublish(source: []const u8, name: []const u8, fields: []const f64) bool {
     return imp.ship_publish(source.ptr, source.len, name.ptr, name.len, fields.ptr, fields.len) != 0;
 }
@@ -165,12 +160,13 @@ pub fn itemOld(i: Item, on: bool) void {
     imp.item_old(@backingInt(i), @intFromBool(on));
 }
 
-/// The item moves with the boat between two positions.
+/// A sign or a text moves with the boat between two positions.
 pub fn itemFollow(i: Item, on: bool) void {
     imp.item_follow(@backingInt(i), @intFromBool(on));
 }
 
-/// A tap. With a title, the app shows its own card with these lines too.
+/// A tap on a sign or a text. The app shows its card too: the title, or the name of
+/// the plugin, and the lines. "Speed: 5 kn" is a line with a name.
 pub fn itemBind(i: Item, c: Callback) void {
     imp.item_bind(@backingInt(i), @intCast(@intFromPtr(c)));
 }
@@ -214,14 +210,13 @@ pub fn bar(name: []const u8, value_in: f64, u: Unit, h: Health) void {
     imp.bar(name.ptr, name.len, value_in, @backingInt(u), @backingInt(h));
 }
 
-pub fn alarm(key: []const u8, l: Level, title: []const u8, text: []const u8, show: Item) bool {
-    return imp.alarm(key.ptr, key.len, @backingInt(l), title.ptr, title.len, text.ptr, text.len, @backingInt(show)) != 0;
+pub fn alarm(key: []const u8, l: Level, title: []const u8, text: []const u8, mmsi: f64) bool {
+    return imp.alarm(key.ptr, key.len, @backingInt(l), title.ptr, title.len, text.ptr, text.len, mmsi) != 0;
 }
 
-/// Its reason is over, and `text` says how it ended, such as "It passed 0.3 miles
-/// away". Only the person puts away an alarm that sounded.
-pub fn alarmOver(key: []const u8, text: []const u8) void {
-    imp.alarm_over(key.ptr, key.len, text.ptr, text.len);
+/// Its reason is over. Only the person puts away an alarm that sounded.
+pub fn alarmOver(key: []const u8) void {
+    imp.alarm_over(key.ptr, key.len);
 }
 
 pub fn tcp(host: []const u8, port: i32, c: Callback) Handle {
@@ -240,13 +235,9 @@ pub fn httpGet(url: []const u8, c: Callback) Handle {
     return @fromBackingInt(imp.http_get(url.ptr, url.len, @intCast(@intFromPtr(c))));
 }
 
+/// For TCP and WebSocket. A WebSocket sends and gets text only.
 pub fn send(h: Handle, data: []const u8) bool {
     return imp.send(@backingInt(h), data.ptr, data.len) != 0;
-}
-
-/// The same as text, which a WebSocket tells apart from bytes.
-pub fn sendText(h: Handle, text: []const u8) bool {
-    return imp.send_text(@backingInt(h), text.ptr, text.len) != 0;
 }
 
 pub fn eventNet() NetEvent {
@@ -258,17 +249,20 @@ pub fn eventData(out: []u8) []u8 {
     return out[0..@min(out.len, @as(usize, @intCast(imp.event_data(out.ptr, out.len))))];
 }
 
+/// The status of HTTP, such as 200, or the code that a WebSocket closed with. 0 when
+/// no answer came.
 pub fn eventStatus() i32 {
     return imp.event_status();
 }
 
 /// The manifest names the settings, and the app shows them. It also names the
-/// services that the app looks for in the network of the boat. An item of a list
-/// is a part of the key, such as "servers/local/host".
+/// services that the app looks for in the network of the boat. A list has items, and
+/// `setting` gives a field of one: "servers/local/host". A switch gives "1" or "0".
 pub fn setting(key: []const u8, out: []u8) []u8 {
     return out[0..@min(out.len, @as(usize, @intCast(imp.setting(key.ptr, key.len, out.ptr, out.len))))];
 }
 
+/// The ID of each item, in the order of the person.
 pub fn settingItems(key: []const u8, out: []u8) []u8 {
     return out[0..@min(out.len, @as(usize, @intCast(imp.setting_items(key.ptr, key.len, out.ptr, out.len))))];
 }
@@ -277,33 +271,14 @@ pub fn settingsWatch(c: Callback) Handle {
     return @fromBackingInt(imp.settings_watch(@intCast(@intFromPtr(c))));
 }
 
+/// It stays when the app closes: 1,000,000 bytes in all, and 65,536 for one key. An
+/// empty value removes the key.
 pub fn storeGet(key: []const u8, out: []u8) []u8 {
     return out[0..@min(out.len, @as(usize, @intCast(imp.store_get(key.ptr, key.len, out.ptr, out.len))))];
 }
 
 pub fn storeSet(key: []const u8, data: []const u8) bool {
     return imp.store_set(key.ptr, key.len, data.ptr, data.len) != 0;
-}
-
-/// A file that the person opened for this plugin. Nothing else on the disk.
-pub fn filesWatch(c: Callback) Handle {
-    return @fromBackingInt(imp.files_watch(@intCast(@intFromPtr(c))));
-}
-
-pub fn eventFile() Handle {
-    return @fromBackingInt(imp.event_file());
-}
-
-pub fn fileName(h: Handle, out: []u8) []u8 {
-    return out[0..@min(out.len, @as(usize, @intCast(imp.file_name(@backingInt(h), out.ptr, out.len))))];
-}
-
-pub fn fileSize(h: Handle) f64 {
-    return imp.file_size(@backingInt(h));
-}
-
-pub fn fileRead(h: Handle, at: f64, bytes: i32, out: []u8) []u8 {
-    return out[0..@min(out.len, @as(usize, @intCast(imp.file_read(@backingInt(h), at, bytes, out.ptr, out.len))))];
 }
 
 /// Between the two parts of one plugin.
@@ -319,7 +294,7 @@ pub fn timer(seconds: f64, again: bool, c: Callback) Handle {
     return @fromBackingInt(imp.timer(seconds, @intFromBool(again), @intCast(@intFromPtr(c))));
 }
 
-/// Ends a watch, a timer, a connection, or a file.
+/// Ends a watch, a timer, or a connection.
 pub fn end(h: Handle) void {
     imp.end(@backingInt(h));
 }

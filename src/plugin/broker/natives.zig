@@ -831,7 +831,8 @@ pub const Serve = enum(c_int) {
     send,
     /// The connection ends.
     end,
-    /// The key. The result is the size of the value, and `out` has it when it fits.
+    /// The key, or "" for all of them (`Broker.storageAll`). The result is the size of
+    /// the value, and `out` has it when it fits.
     load,
     /// The key and the value
     save,
@@ -876,7 +877,10 @@ pub fn serve(p: *Plugin, what: Serve, handle: i64, text: []const u8, more: []con
             b.closeWs(p.index, handle);
             return 0;
         },
-        .load => return if (allow(p, .storage, "store-get")) b.storageGet(p.index, text, out) else -1,
+        .load => {
+            if (!allow(p, .storage, "store-get")) return -1;
+            return if (text.len == 0) b.storageAll(p.index, out) else b.storageGet(p.index, text, out);
+        },
         .save => return if (allow(p, .storage, "store-set")) b.storagePut(p.index, text, more) else -1,
     }
 }

@@ -670,7 +670,9 @@ enum {
     LOOKOUT_GUEST_HTTP = 7,       /* {"url":..}. Gives the connection */
     LOOKOUT_GUEST_SEND = 8,       /* the bytes */
     LOOKOUT_GUEST_END = 9,
-    LOOKOUT_GUEST_LOAD = 10,      /* the key. Gives the size, and `out` has the value if it fits */
+    LOOKOUT_GUEST_LOAD = 10,      /* the key. Gives the size, and `out` has the value if it fits.
+                                   * With no key, all: two uint32_t with the sizes of a
+                                   * key and its value, then both, and so on */
     LOOKOUT_GUEST_SAVE = 11       /* the key, and in `more` the value */
 };
 

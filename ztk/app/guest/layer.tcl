@@ -207,7 +207,7 @@ proc guest::Redraw {} {
 proc guest::Charts {} {
     variable opens
     set now [::lookout::chart opens]
-    if {$now ne $opens} { set opens $now; Redraw }
+    if {$now ne $opens} { set opens $now; Moved; Redraw }
 }
 
 # A part of the plugin ends, and nothing of it stays on the chart. It goes at once.

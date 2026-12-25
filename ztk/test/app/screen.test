@@ -2268,6 +2268,8 @@ test plugin.grants-1 {a right goes off, and the page says so} -body {
     screen_on phone
     page::open Plugins
     drive::click "Ships (AIS)" -role button
+    # Its settings come first.
+    .page.view yview moveto 1
     drive::click "Read AIS traffic." -role "check box"
     set out [list [core::calls {plugin grant *}]]
     update

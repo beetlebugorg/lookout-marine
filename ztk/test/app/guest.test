@@ -16,11 +16,11 @@ proc plugged {device name rights} {
     screen::open
     drive::device $device
     foreach id [dict keys $::guest::works] { guest::Rest $id }
-    foreach v {running watches bars stopped allowed chosen statuses read items sends} { set ::guest::$v {} }
+    foreach v {running watches bars stopped allowed chosen statuses read items sends places stores} { set ::guest::$v {} }
     wind 5 245
     guest::Listen
     # The wind and the bad one have a panel.
-    set plugin [dict create id org.example.$name name [string totitle $name] rights $rights work true]
+    set plugin [dict create id org.example.$name name [string totitle $name] rights $rights work true origin developer]
     if {$name eq "laylines"} { dict set plugin settings {{key upwind_deg label "Upwind angle" kind number unit deg min 25 max 60 default 45}} } else { dict set plugin panel {height 330} }
     guest::offer $plugin [module $name]
     foreach r $rights { guest::allow org.example.$name $r }
@@ -97,7 +97,7 @@ test guest-4 {a loop with no end stops the plugin, and the person can start it a
     lappend all [says]
 } -cleanup { page::close; drive::reset } -result {Ready 1 1 Ready}
 
-test guest-5 {with no right it reads nothing, and it hears why} -setup { plugged phone bad {} } -body {
+test guest-5 {with no right it reads nothing, and it hears why} -setup { plugged phone bad read-boat; guest::allow org.example.bad read-boat 0 } -body {
     tap Speed
     set all [says]
     guest::allow org.example.bad read-boat
@@ -114,7 +114,7 @@ test guest-7 {the plugins page asks for its rights one time, and then it opens} 
     plugged phone wind {}
     page::close
     foreach v {all allowed} { set ::guest::$v {} }
-    guest::Begin
+    guest::offer {id org.beetlebug.wind name Wind rights {read-boat panel} work true panel {height 330} origin installed} [module wind]
 } -body {
     page::open Plugins
     drive::Settle
@@ -131,7 +131,7 @@ test guest-8 {a switch takes a right away, and the next start knows it} -setup {
     plugged tablet wind {read-boat panel}
 } -body {
     drive::click "Settings, and what it may do" -role button
-    drive::click "Read your instruments: position, heading, depth, wind" -role "check box"
+    drive::click "Read your instruments: position, heading, depth, wind." -role "check box"
     set all [list [dict get $::core::setup_guests rights org.example.wind read-boat]]
     drive::click Back
     drive::Settle
@@ -231,13 +231,14 @@ test guest-14 {the laylines come and go with the wind, and a setting moves them}
     # One mile to 290 is 0.34 miles to the north.
     lassign [dict get [lindex [dict get $json set] 0] pts] a b
     lappend all [format %.2f [expr {([lindex $b 1] - [lindex $a 1]) * 60}]]
-    lappend all [drive::sees "Upwind: 290° and 200°."] [drive::sees 45°]
-    guest::Step org.example.laylines upwind_deg -1
+    lappend all [drive::sees "A copy of a developer. Upwind: 290° and 200°."] [drive::sees 45°]
+    plugin::Step org.example.laylines upwind_deg -1
     lappend all [soon "Upwind: 289° and 201°" { guest::Says org.example.laylines }] [drive::sees 44°]
     wind 5 245 lost
     lappend all [soon "It waits for the wind" { guest::Says org.example.laylines }]
-    lappend all [soon {{"set":[],"del":["1","2"]}} drawn]
-} -cleanup { page::close; drive::reset } -result {{Upwind: 290° and 200°} {{polyline layline_port 2} {polyline layline_stbd 2}} 0.34 1 1 {Upwind: 289° and 201°} 1 {It waits for the wind} {{"set":[],"del":["1","2"]}}}
+    # Both lines go.
+    lappend all [soon 1 { regexp {^\{"set":\[\],"del":\["\d+","\d+"\]\}$} [drawn] }]
+} -cleanup { page::close; drive::reset } -result {{Upwind: 290° and 200°} {{polyline layline_port 2} {polyline layline_stbd 2}} 0.34 1 1 {Upwind: 289° and 201°} 1 {It waits for the wind} 1}
 
 # 1 when a label or a button of the open page has this text
 proc shows {text {w .page}} {
@@ -273,7 +274,136 @@ test guest-16 {each function has its right in the table, and nothing else runs} 
 
 test guest-17 {a plugin does not call its number Speed} -setup {
     core::screen
-    guest::allow c panel
+    guest::offer {id c name C rights panel} ""
 } -body {
     list [catch { guest::Call c work bar " speed" 3 none good } why] $why [guest::bar c]
-} -result {1 { speed is a number of the boat} {}}
+} -cleanup { dict unset ::guest::all c } -result {1 { speed is a number of the boat} {}}
+
+# What a plugin asked the core with this word, without its ID
+proc asked {what} { lmap c [core::calls [list guest call * $what *]] { lrange $c 4 6 } }
+# A plugin of the manifest PLUGIN with no module, and what it calls back
+proc bare {plugin} {
+    core::screen
+    dict for {id thread} $::guest::works { guest::Rest $id }
+    foreach v {all watches allowed chosen places stores sources alarms stopped} { set ::guest::$v {} }
+    guest::offer [dict merge {id p name P origin bundled} $plugin] ""
+    guest::Listen
+    set ::heard {}
+    set ::guest::part panel
+    dict set ::guest::running p tester
+    proc ::tester {verb script} {
+        lappend ::heard [list [lindex $script end] [guest::do::event-net p] [guest::do::event-status p] [guest::do::event-data p]]
+    }
+}
+proc unbare {} { guest::Leave p 0; foreach v {all watches running} { set ::guest::$v {} } }
+
+test guest-18 {the core gives a plugin its place with the rights and the hosts of the manifest, and no more} -setup {
+    bare {rights {read-boat write-boat tcp udp} hosts {tcp local udp 10110}}
+} -body {
+    guest::allow p write-boat 0
+    list [guest::Place p list] [lindex [core::calls {guest open *}] end 3] [guest::Words tcp p] [guest::Words udp p]
+} -cleanup unbare -result {1 {{"name":"P","caps":["net.tcp-client","net.udp"],"tcp":["local"],"http":[],"ws":[],"udp":[10110]}} {Connect to instruments on the network of your boat} {Hear what comes on port 10110}}
+
+test guest-19 {a connection opens, hears, and ends, and its last words come once} -setup {
+    bare {rights tcp hosts {tcp local}}
+    guest::Place p list
+} -body {
+    set h [guest::Call p panel tcp 192.168.1.4 10110 77]
+    set all [list [lindex [asked tcp] 0]]
+    set n $::core::number
+    set ::core::news [list [list p $n opened 0 ""] [list p $n data 0 \xff\x00] [list p 999 data 0 lost] [list p $n closed 0 ""] [list p $n data 0 late]]
+    core::tell Guests
+    lappend all $::heard [catch { guest::Call p panel send $h x } why] $why
+    set h [guest::Call p panel tcp 192.168.1.4 10110 78]
+    guest::Call p panel send $h hello
+    guest::Call p panel end $h
+    lappend all [lindex [asked send] end] [lindex [asked end] end 0]
+} -cleanup unbare -result [list {0 192.168.1.4 10110} [list {77 opened 0 {}} [list 77 data 0 \xff\x00] {77 closed 0 {}}] 1 {this connection is not open} {2 hello {}} 2]
+
+test guest-20 {a connection that the core refuses closes with the reason} -setup {
+    bare {rights {tcp http} hosts {tcp local http example.com}}
+    guest::Place p list
+    set ::core::refuses http
+} -body {
+    guest::Call p panel http-get https://elsewhere.example/ 5
+    list [asked http] $::heard [dict size [dict getdef $::guest::watches p {}]]
+} -cleanup unbare -result {{{0 {{"url":"https://elsewhere.example/"}} {}}} {{5 closed 0 {it was refused}}} 0}
+
+test guest-21 {a slow thread gets the pieces of a stream in one, and one that never comes back stops} -setup {
+    bare {rights tcp hosts {tcp local}}
+    guest::Place p list
+} -body {
+    set h [guest::Call p panel tcp ship.local 10110 7]
+    dict set ::guest::watches p $h busy 1
+    foreach text {one two three} { guest::Hear p $h data 0 $text }
+    guest::Hear p $h closed 0 ""
+    set all [list [dict get $::guest::watches p $h news]]
+    guest::Hear p $h data 0 [string repeat x 4000001]
+    lappend all [dict getdef $::guest::stopped p ""]
+} -cleanup { set ::guest::stopped {}; unbare } -result {{{data 0 onetwothree} {closed 0 {}}} {it does not keep up with its connection}}
+
+test guest-22 {what a plugin gives the boat: numbers, nothing for NaN, and each connection is a source} -setup {
+    bare {rights {write-boat write-ships} settings {{key gates kind list fields {}}}}
+    guest::Place p list
+    dict set ::guest::chosen p gates {{id b host x} {id a host y}}
+    rename guest::Since guest::Since0
+    proc guest::Since {age} { return 1000 }
+} -body {
+    guest::Call p work publish a {navigation.speedOverGround environment.depth.belowKeel} {3.5 NaN} 0
+    guest::Call p work publish-position own 38.9 -76.4 0
+    guest::Call p work ship-publish b "AN\"NE" {123456789 38.9 -76.4 NaN 90 NaN 0 -1 0 0 0 NaN NaN}
+    set all [list [catch { guest::Call p work publish a {{"x} } 1 0 } why] $why [catch { guest::Call p work publish-position own 91 0 0 } why] $why]
+    list [lmap c [asked publish] { lindex $c 1 }] [lindex [asked ships] 0 1] $all
+} -cleanup { rename guest::Since ""; rename guest::Since0 guest::Since; unbare } -result {{{{"source":2,"updates":[{"path":"navigation.speedOverGround","value":3.5,"ts":1000},{"path":"environment.depth.belowKeel","value":null,"ts":1000}]}} {{"source":13,"updates":[{"path":"navigation.position","value":{"lat":38.9,"lon":-76.4},"ts":1000}]}}} {{"source":1,"targets":[{"mmsi":123456789,"ts":1000,"lat":38.9,"lon":-76.4,"cog":90,"aton":false,"virtual":false,"off_position":false,"name":"AN\"NE"}]}} {1 {"x is no path} 1 {91 is not from -90 to 90}}}
+
+test guest-23 {an alarm names its ship by its key, and it ends with the same one} -setup {
+    bare {rights alarm}
+    guest::Place p list
+} -body {
+    guest::Call p work alarm close alarm "Ship close" "ANNE, 0.2 nm" 123456789
+    guest::Call p work alarm-over close
+    guest::Call p work alarm-over close
+    list [lmap c [asked alarm] { lindex $c 1 }] [lmap c [asked alarm-over] { lindex $c 1 }] [catch { guest::Call p work alarm "" alarm x y 0 } why] $why
+} -cleanup unbare -result {{{{"key":"close:123456789","severity":"alarm","title":"Ship close","body":"ANNE, 0.2 nm"}}} {{{"key":"close:123456789"}}} 1 {an alarm has a key and a title}}
+
+test guest-24 {a plugin starts when its own data are here, and it keeps what it writes} -setup {
+    bare {rights store}
+    set ::core::kept [binary format iia1a3 1 3 k one]
+} -body {
+    set ::began {}
+    set all [list [guest::Place p {lappend ::began 1}] $::began [guest::Call p work store-get k] [guest::Call p work store-get none]]
+    guest::Call p work store-set k two
+    lappend all [guest::Call p work store-get k] [asked save]
+    guest::Call p work store-set k ""
+    lappend all [guest::Call p work store-get k] [catch { guest::Call p work store-set "a b" 1 }] [catch { guest::Call p work store-set k [string repeat x 65537] }]
+} -cleanup { set ::core::kept ""; unbare } -result {0 1 one {} two {{0 k two}} {} 1 1}
+
+test guest-25 {another chart starts the core again, and each plugin has its place there} -setup {
+    bare {rights write-boat}
+    guest::Place p list
+    set ::guest::opens 1
+} -body {
+    set ::core::calls {}
+    set ::core::opens 2
+    core::tell Chart
+    list [lmap c [core::calls {guest open *}] { lindex $c 2 }] [guest::Place p list]
+} -cleanup { set ::core::opens 1; unbare } -result {p 1}
+
+test guest-26 {the settings of a list are the rows of the page Boat data, and the plugin reads each field} -setup {
+    bare {rights tcp hosts {tcp local} settings {{key gates kind list page connections group Gates empty "No gate yet." add "Add gate" switch on fields {
+        {key name label Name kind text optional 1} {key host label Address kind text} {key port label Port kind number min 1 max 65535 default 10110} {key on label On kind switch default 1}}}}}
+    set ::screen::opened 1
+    screen::open
+    drive::device phone
+} -body {
+    plugin::Ask
+    page::open "Boat data"
+    drive::Settle
+    set all [list [drive::sees "No gate yet."]]
+    plugin::Save p gates "" {name "" host 10.0.0.5 port 10110 on 1}
+    drive::Settle
+    set item [guest::Call p work setting-items gates]
+    lappend all [guest::Call p work setting gates/$item/host] [guest::Call p work setting gates/$item/port] [shows Connecting…]
+    guest::do::status p $item running "42 msg/s"
+    lappend all [soon 1 { shows Connected }] [catch { guest::Call p work setting gates/none/host }]
+} -cleanup { page::close; drive::reset; unbare } -result {1 10.0.0.5 10110 1 1 1}

@@ -156,8 +156,8 @@ state "a license" "Copy the address" { at Settings About Licenses {License tile5
 state "a plugin" "" { at Plugins {Plugin org.beetlebug.ais} }
 state "a plugin that a person installed" Uninstall { at Plugins {Plugin org.beetlebug.ais} } plugins [lmap p $::plugins { dict replace $p origin installed }]
 state "the panel of a plugin" "" { set ::guest::stopped {}; set ::guest::allowed {}; guest::offer {id a name Wind panel {height 300}} [module wind]; guest::open a; drive::Settle }
-state "the question of a plugin with a panel" Allow { guest::offer {id b name Tides rights read-boat panel {height 300}} x; set ::guest::allowed {}; guest::open b; drive::Settle }
-state "the rights of a plugin with a panel" "" { guest::allow b read-boat; page::open Rights b; drive::Settle }
+state "the question of a plugin with a panel" Allow { guest::offer {id b name Tides rights read-boat panel {height 300} origin installed} x; set ::guest::allowed {}; guest::open b; drive::Settle }
+state "what a plugin with a panel may do" "Read your instruments: position, heading, depth, wind." { guest::allow b read-boat; page::open Plugin b; drive::Settle }
 state "the panel of a plugin with a fault" "Start it again" { guest::offer {id a name Wind panel {height 300}} x; guest::open a; drive::Settle }
 state "a plugin of a file" Install { plugin::Offer /d/Tides.lkplug; drive::Settle } file $::tides
 

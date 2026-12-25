@@ -2910,6 +2910,24 @@ pub const Broker = struct {
         return @intCast(value.len);
     }
 
+    /// All that a plugin stored: the sizes of a key and its value as two numbers of 32
+    /// bits, then both, and so on. The result is the size, and `out` has it when it fits.
+    pub fn storageAll(self: *Broker, plugin: u32, out: []u8) i64 {
+        self.mu.lock();
+        defer self.mu.unlock();
+        const store = self.kvForLocked(plugin) orelse return -1;
+        const size = store.bytes + 8 * store.entries.items.len;
+        if (size > out.len) return @intCast(size);
+        var w = std.Io.Writer.fixed(out);
+        for (store.entries.items) |e| {
+            w.writeInt(u32, @intCast(e.key.len), .little) catch unreachable;
+            w.writeInt(u32, @intCast(e.value.len), .little) catch unreachable;
+            w.writeAll(e.key) catch unreachable;
+            w.writeAll(e.value) catch unreachable;
+        }
+        return @intCast(size);
+    }
+
     /// Write `value` under `key`, or delete the key when `value` is empty.
     /// Returns 0, or -1 when a cap is in the way.
     pub fn storagePut(self: *Broker, plugin: u32, key: []const u8, value: []const u8) i32 {

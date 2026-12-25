@@ -57,18 +57,18 @@ interface lookout {
 
     // ---- Ships and marks of AIS. Rights: read-ships, write-ships ----------------
 
-    // Speed, course, and heading are those of the ship. `cpa` and `tcpa` are the
-    // closest pass and the time to it. `kind` is the number of the type of ship or
-    // aid that AIS sends. The last five are 1 or 0: an aid, an aid that exists only
-    // on the radio, an aid that left its place, a beacon of distress, and a beacon
-    // that somebody only tests.
-    enum ship-field { mmsi, lat, lon, speed, course, heading, cpa, tcpa, age, kind, aid, virtual, off-place, distress, test }
-    // All ships in one list: the 15 fields of the first ship, then of the next one.
+    // Speed, course, and heading are those of the ship. `age` is the time since its
+    // last place. `kind` is the number of the type of an aid, or -1. The last five are
+    // 1 or 0: an aid, an aid that exists only on the radio, an aid that left its place,
+    // a beacon of distress, and a beacon that somebody only tests.
+    enum ship-field { mmsi, lat, lon, speed, course, heading, age, kind, aid, virtual, off-place, distress, test }
+    // All ships in one list: the 13 fields of the first ship, then of the next one.
     ships: func() -> list<f64>;
     ship-name: func(mmsi: f64) -> string;
-    // After a change, and when a ship gets old or goes away.
+    // After a change, and when a ship goes away. A ship gets old with no event.
     ships-watch: func(c: callback) -> handle;
-    // Gives one ship with its 15 fields. NaN leaves a field as it is.
+    // Gives one ship with its 13 fields. NaN leaves a field as it is, and so does an
+    // empty name. The core finds a beacon of distress by its MMSI.
     ship-publish: func(source: string, name: string, fields: list<f64>) -> bool;
 
     // ---- The layer on the chart. Right: draw ----------------------------------------
@@ -119,46 +119,49 @@ interface lookout {
 
     // ---- Alarms. Right: alarm -------------------------------------------------------------
 
-    // One `key` is one alarm. A second call changes its words. `show` is the item
-    // on the chart that it is about, or 0.
+    // One `key` is one alarm. A second call changes its words. `mmsi` is the ship that
+    // it is about, which the app then shows on the chart, or 0. After the person answered
+    // an alarm it goes away when nobody repeats it for 2 minutes.
     enum level { alarm, warning, notice }
-    alarm: func(key: string, l: level, title: string, text: string, show: item) -> bool;
-    // Its reason is over, and `text` says how it ended, such as "It passed 0.3 miles
-    // away". Only the person puts away an alarm that sounded.
-    alarm-over: func(key: string, text: string);
+    alarm: func(key: string, l: level, title: string, text: string, mmsi: f64) -> bool;
+    // Its reason is over. Only the person puts away an alarm that sounded.
+    alarm-over: func(key: string);
 
     // ---- The network. Rights: tcp, udp, http, web-socket, each with its hosts ----------
 
-    // Each one calls back when it opens, with each piece of data, and at its end.
+    // Each one calls back when it opens, with each piece of data, and at its end. The
+    // app does not try again by itself. A host is a name or an address, and the
+    // manifest names each one: "local" is all of the network of the boat.
     enum net-event { opened, data, closed }
     tcp: func(host: string, port: s32, c: callback) -> handle;
     udp: func(port: s32, c: callback) -> handle;
     web-socket: func(url: string, c: callback) -> handle;
     http-get: func(url: string, c: callback) -> handle;
+    // For TCP and WebSocket. A WebSocket sends and gets text only.
     send: func(h: handle, data: list<u8>) -> bool;
-    // The same as text, which a WebSocket tells apart from bytes.
-    send-text: func(h: handle, text: string) -> bool;
     event-net: func() -> net-event;
     // The data, or why it closed. For `http-get`, all of the body with `closed`.
     event-data: func() -> list<u8>;
+    // The status of HTTP, such as 200, or the code that a WebSocket closed with. 0 when
+    // no answer came.
     event-status: func() -> s32;
 
-    // ---- Settings, storage, and files. Rights: store, files -----------------------------------
+    // ---- Settings. No right ----------------------------------------------------------------
 
     // The manifest names the settings, and the app shows them. It also names the
-    // services that the app looks for in the network of the boat. An item of a list
-    // is a part of the key, such as "servers/local/host".
+    // services that the app looks for in the network of the boat. A list has items, and
+    // `setting` gives a field of one: "servers/local/host". A switch gives "1" or "0".
     setting: func(key: string) -> string;
+    // The ID of each item, in the order of the person.
     setting-items: func(key: string) -> list<string>;
     settings-watch: func(c: callback) -> handle;
+
+    // ---- Its own data. Right: store ---------------------------------------------------------
+
+    // It stays when the app closes: 1,000,000 bytes in all, and 65,536 for one key. An
+    // empty value removes the key.
     store-get: func(key: string) -> list<u8>;
     store-set: func(key: string, data: list<u8>) -> bool;
-    // A file that the person opened for this plugin. Nothing else on the disk.
-    files-watch: func(c: callback) -> handle;
-    event-file: func() -> handle;
-    file-name: func(h: handle) -> string;
-    file-size: func(h: handle) -> f64;
-    file-read: func(h: handle, at: f64, bytes: s32) -> list<u8>;
 
     // ---- For each plugin, with no right ---------------------------------------------------------
 
@@ -166,13 +169,15 @@ interface lookout {
     tell: func(message: list<u8>);
     told: func(c: callback) -> handle;
     timer: func(seconds: f64, again: bool, c: callback) -> handle;
-    // Ends a watch, a timer, a connection, or a file.
+    // Ends a watch, a timer, or a connection.
     end: func(h: handle);
     // Seconds since 1970, and a clock that never jumps.
     now: func() -> f64;
     clock: func() -> f64;
-    // One line for the person, on the page of the plugin.
-    enum state { starting, running, waiting, stopped }
+    // One line for the person, on the page of the plugin. `source` is the ID of an item
+    // of a list, such as one connection, or a name of the plugin. The text of a `notice`
+    // stands on the chart too, such as "No ships heard for 3 min".
+    enum state { starting, running, waiting, stopped, notice }
     status: func(source: string, s: state, text: string);
     last-error: func() -> string;
     log: func(text: string);
