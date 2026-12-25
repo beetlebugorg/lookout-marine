@@ -67,7 +67,9 @@ ZTK_HEADLESS= ztk/test/smooth/walk.sh zig-out/bin/lookout 1280x800 /tmp/motions 
 
 `smooth/golden/SIZE.tsv` says what each motion should be at that size: the parts that move, how far, where they end, how long, and the form of the way. The broad gray line of each graph is the golden. `walk.sh` ends with 1 when a run is other than its golden: a part moves that did not, a part ends in another place, a way takes double the time, or a new part jumps.
 
-A line `known` in a golden is a fault of today that waits for its repair. After a repair, or after a motion changed by design, look at each page of the report and then write the golden anew:
+**The report of the golden is in the project:** open `smooth/golden/390x844/index.html`, `820x1180/index.html`, or `1280x800/index.html` in a browser. It has the page of each interaction as it was when the golden was written.
+
+A line `known` in a golden is a fault of today that waits for its repair. After a repair, or after a motion changed by design, look at each page of the report and then write the golden and its report anew (this needs python3 with Pillow, for the small pictures):
 
 ```sh
 GOLDEN=write ztk/test/smooth/walk.sh zig-out/bin/lookout 390x844 /tmp/motions

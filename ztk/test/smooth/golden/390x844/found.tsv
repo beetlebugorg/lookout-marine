@@ -1,0 +1,167 @@
+bar-open	The bar opens: a finger on the three lines	pictures	44	22.633
+bar-open	The bar opens: a finger on the three lines	190	jump	.follow	x	-318 in one picture
+bar-open	The bar opens: a finger on the three lines	190	jump	.follow	w	+204 in one picture
+bar-open	The bar opens: a finger on the three lines	190	short	.scale	y	-90 of -152 in the first picture: -90 -27 -10 -4 -4 -4 -3 -2 -3 -1 -2 -1 -1
+bar-open	The bar opens: a finger on the three lines	190	jump	.scale	w	+111 in one picture
+bar-open	The bar opens: a finger on the three lines	190	jump	.scale	h	+25 in one picture
+bar-open	The bar opens: a finger on the three lines	190	jump	.scale.distance	x	-63 in one picture
+bar-open	The bar opens: a finger on the three lines	190	jump	.scale.distance	y	+4 in one picture
+bar-open	The bar opens: a finger on the three lines	190	jump	.scale.bar	x	+6 in one picture
+bar-open	The bar opens: a finger on the three lines	190	jump	.scale.bar	y	+21 in one picture
+bar-open	The bar opens: a finger on the three lines	190	jump	.scale.bar	w	+63 in one picture
+bar-open	The bar opens: a finger on the three lines	190	jump	.scale.bar.line	w	+63 in one picture
+bar-open	The bar opens: a finger on the three lines	190	jump	.scale.bar.right	x	+63 in one picture
+bar-open	The bar opens: a finger on the three lines	204	short	.zoom	y	-27 of -62 in the first picture: -27 -10 -4 -4 -4 -3 -2 -3 -1 -2 -1 -1
+bar-open	The bar opens: a finger on the three lines	204	short	.bar.line	y	+27 of +62 in the first picture: +27 +10 +4 +4 +4 +3 +2 +3 +1 +2 +1 +1
+bar-open	The bar opens: a finger on the three lines	204	short	.bar.buttons	y	+27 of +62 in the first picture: +27 +10 +4 +4 +4 +3 +2 +3 +1 +2 +1 +1
+bar-open	The bar opens: a finger on the three lines	way	.follow	x	190,-318,8
+bar-open	The bar opens: a finger on the three lines	way	.follow	y	190,-1,707 204,-27,680 210,-10,670 218,-4,666 226,-4,662 233,-4,658 239,-3,655 249,-2,653 256,-3,650 264,-1,649 271,-2,647 276,-1,646 297,-1,645
+bar-open	The bar opens: a finger on the three lines	way	.follow	w	190,204,260
+bar-open	The bar opens: a finger on the three lines	way	.scale	y	190,-90,650 204,-27,623 210,-10,613 218,-4,609 226,-4,605 233,-4,601 239,-3,598 249,-2,596 256,-3,593 264,-1,592 271,-2,590 276,-1,589 297,-1,588
+bar-open	The bar opens: a finger on the three lines	way	.scale	w	190,111,260
+bar-open	The bar opens: a finger on the three lines	way	.scale	h	190,25,49
+bar-open	The bar opens: a finger on the three lines	way	.scale.distance	x	190,-63,15
+bar-open	The bar opens: a finger on the three lines	way	.scale.distance	y	190,4,7
+bar-open	The bar opens: a finger on the three lines	way	.scale.bar	x	190,6,15
+bar-open	The bar opens: a finger on the three lines	way	.scale.bar	y	190,21,28
+bar-open	The bar opens: a finger on the three lines	way	.scale.bar	w	190,63,126
+bar-open	The bar opens: a finger on the three lines	way	.scale.bar.line	w	190,63,126
+bar-open	The bar opens: a finger on the three lines	way	.scale.bar.right	x	190,63,123
+bar-open	The bar opens: a finger on the three lines	way	.bar	y	190,-1,771 204,-27,744 210,-10,734 218,-4,730 226,-4,726 233,-4,722 239,-3,719 249,-2,717 256,-3,714 264,-1,713 271,-2,711 276,-1,710 297,-1,709
+bar-open	The bar opens: a finger on the three lines	way	.bar	h	190,1,65 204,27,92 210,10,102 218,4,106 226,4,110 233,4,114 239,3,117 249,2,119 256,3,122 264,1,123 271,2,125 276,1,126 297,1,127
+bar-open	The bar opens: a finger on the three lines	way	.bar.numbers	y	190,1,2 204,27,29 210,10,39 218,4,43 226,4,47 233,4,51 239,3,54 249,2,56 256,3,59 264,1,60 271,2,62 276,1,63 297,1,64
+bar-open	The bar opens: a finger on the three lines	way	.bar.turn	y	190,1,21 204,27,48 210,10,58 218,4,62 226,4,66 233,4,70 239,3,73 249,2,75 256,3,78 264,1,79 271,2,81 276,1,82 297,1,83
+bar-open	The bar opens: a finger on the three lines	way	.zoom	y	204,-27,623 210,-10,613 218,-4,609 226,-4,605 233,-4,601 239,-3,598 249,-2,596 256,-3,593 264,-1,592 271,-2,590 276,-1,589 297,-1,588
+bar-open	The bar opens: a finger on the three lines	way	.bar.line	y	204,27,27 210,10,37 218,4,41 226,4,45 233,4,49 239,3,52 249,2,54 256,3,57 264,1,58 271,2,60 276,1,61 297,1,62
+bar-open	The bar opens: a finger on the three lines	way	.bar.buttons	y	204,27,-32 210,10,-22 218,4,-18 226,4,-14 233,4,-10 239,3,-7 249,2,-5 256,3,-2 264,1,-1 271,2,1 276,1,2 297,1,3
+bar-close	The bar closes: a finger on the cross	pictures	53	10.525
+bar-close	The bar closes: a finger on the cross	162	jump	.follow	x	+318 in one picture
+bar-close	The bar closes: a finger on the cross	162	jump	.follow	w	-204 in one picture
+bar-close	The bar closes: a finger on the cross	162	short	.scale	y	+89 of +152 in the first picture: +89 +20 +10 +5 +4 +3 +3 +3 +2 +2 +2 +1 +2 +1
+bar-close	The bar closes: a finger on the cross	162	jump	.scale	w	-111 in one picture
+bar-close	The bar closes: a finger on the cross	162	jump	.scale	h	-25 in one picture
+bar-close	The bar closes: a finger on the cross	162	jump	.scale.distance	x	+63 in one picture
+bar-close	The bar closes: a finger on the cross	162	jump	.scale.distance	y	-4 in one picture
+bar-close	The bar closes: a finger on the cross	162	jump	.scale.bar	x	-6 in one picture
+bar-close	The bar closes: a finger on the cross	162	jump	.scale.bar	y	-21 in one picture
+bar-close	The bar closes: a finger on the cross	162	jump	.scale.bar	w	-63 in one picture
+bar-close	The bar closes: a finger on the cross	162	jump	.scale.bar.line	w	-63 in one picture
+bar-close	The bar closes: a finger on the cross	162	jump	.scale.bar.right	x	-63 in one picture
+bar-close	The bar closes: a finger on the cross	way	.follow	x	162,318,326
+bar-close	The bar closes: a finger on the cross	way	.follow	w	162,-204,56
+bar-close	The bar closes: a finger on the cross	way	.scale	y	162,89,677 173,20,697 179,10,707 184,5,712 190,4,716 196,3,719 201,3,722 206,3,725 210,2,727 215,2,729 220,2,731 225,1,732 230,2,734 237,1,735 242,2,737 251,1,738 257,1,739 271,1,740
+bar-close	The bar closes: a finger on the cross	way	.scale	w	162,-111,149
+bar-close	The bar closes: a finger on the cross	way	.scale	h	162,-25,24
+bar-close	The bar closes: a finger on the cross	way	.scale.distance	x	162,63,78
+bar-close	The bar closes: a finger on the cross	way	.scale.distance	y	162,-4,3
+bar-close	The bar closes: a finger on the cross	way	.scale.bar	x	162,-6,9
+bar-close	The bar closes: a finger on the cross	way	.scale.bar	y	162,-21,7
+bar-close	The bar closes: a finger on the cross	way	.scale.bar	w	162,-63,63
+bar-close	The bar closes: a finger on the cross	way	.scale.bar.line	w	162,-63,63
+bar-close	The bar closes: a finger on the cross	way	.scale.bar.right	x	162,-63,60
+bar-close	The bar closes: a finger on the cross	way	.follow	y	173,20,665 179,10,675 184,5,680 190,4,684 196,3,687 201,3,690 206,3,693 210,2,695 215,2,697 220,2,699 225,1,700 230,2,702 237,1,703 242,2,705 251,1,706 257,1,707 271,1,708
+bar-close	The bar closes: a finger on the cross	way	.bar	y	173,20,729 179,10,739 184,5,744 190,4,748 196,3,751 201,3,754 206,3,757 210,2,759 215,2,761 220,2,763 225,1,764 230,2,766 237,1,767 242,2,769 251,1,770 257,1,771 271,1,772
+bar-close	The bar closes: a finger on the cross	way	.bar	h	173,-20,107 179,-10,97 184,-5,92 190,-4,88 196,-3,85 201,-3,82 206,-3,79 210,-2,77 215,-2,75 220,-2,73 225,-1,72 230,-2,70 237,-1,69 242,-2,67 251,-1,66 257,-1,65 271,-1,64
+bar-close	The bar closes: a finger on the cross	way	.bar.numbers	y	173,-20,44 179,-10,34 184,-5,29 190,-4,25 196,-3,22 201,-3,19 206,-3,16 210,-2,14 215,-2,12 220,-2,10 225,-1,9 230,-2,7 237,-1,6 242,-2,4 251,-1,3 257,-1,2 271,-1,1
+bar-close	The bar closes: a finger on the cross	way	.bar.line	y	173,-20,42 179,-10,32 184,-5,27 190,-4,23 196,-3,20 201,-3,17 206,-3,14 210,-2,12 215,-2,10 220,-2,8 225,-1,7 230,-2,5 237,-1,4 242,-2,2 251,-1,1 257,-1,0
+bar-close	The bar closes: a finger on the cross	way	.bar.buttons	y	173,-20,-17 179,-10,-27 184,-5,-32 190,-4,-36 196,-3,-39 201,-3,-42 206,-3,-45 210,-2,-47 215,-2,-49 220,-2,-51 225,-1,-52 230,-2,-54 237,-1,-55 242,-2,-57 251,-1,-58 257,-1,-59
+bar-close	The bar closes: a finger on the cross	way	.bar.turn	y	173,-20,63 179,-10,53 184,-5,48 190,-4,44 196,-3,41 201,-3,38 206,-3,35 210,-2,33 215,-2,31 220,-2,29 225,-1,28 230,-2,26 237,-1,25 242,-2,23 251,-1,22 257,-1,21 271,-1,20
+settings-open	The page Settings opens from the bar	pictures	91	20.889
+settings-open	The page Settings opens from the bar	315	jump	.alert	y	-64 in one picture
+settings-open	The page Settings opens from the bar	323	short	.bar	y	+27 of +63 in the first picture: +27 +7 +7 +4 +3 +3 +2 +1 +1 +2 +1 +1 +1 +1
+settings-open	The page Settings opens from the bar	323	short	.bar	h	-27 of -63 in the first picture: -27 -7 -7 -4 -3 -3 -2 -1 -1 -2 -1 -1 -1 -1
+settings-open	The page Settings opens from the bar	323	short	.bar.numbers	y	-27 of -63 in the first picture: -27 -7 -7 -4 -3 -3 -2 -1 -1 -2 -1 -1 -1 -1
+settings-open	The page Settings opens from the bar	323	short	.bar.line	y	-27 of -62 in the first picture: -27 -7 -7 -4 -3 -3 -2 -1 -1 -2 -1 -1 -1 -1
+settings-open	The page Settings opens from the bar	323	short	.bar.buttons	y	-27 of -62 in the first picture: -27 -7 -7 -4 -3 -3 -2 -1 -1 -2 -1 -1 -1 -1
+settings-open	The page Settings opens from the bar	323	short	.bar.turn	y	-27 of -63 in the first picture: -27 -7 -7 -4 -3 -3 -2 -1 -1 -2 -1 -1 -1 -1
+settings-open	The page Settings opens from the bar	650	jump	.page.view	h	-14 in one picture
+settings-open	The page Settings opens from the bar	way	.alert	y	315,-64,8
+settings-open	The page Settings opens from the bar	way	.bar	y	323,27,736 333,7,743 342,7,750 346,4,754 352,3,757 357,3,760 362,2,762 366,1,763 370,1,764 375,2,766 380,1,767 384,1,768 388,1,769 394,1,770 402,1,771 415,1,772
+settings-open	The page Settings opens from the bar	way	.bar	h	323,-27,100 333,-7,93 342,-7,86 346,-4,82 352,-3,79 357,-3,76 362,-2,74 366,-1,73 370,-1,72 375,-2,70 380,-1,69 384,-1,68 388,-1,67 394,-1,66 402,-1,65 415,-1,64
+settings-open	The page Settings opens from the bar	way	.bar.numbers	y	323,-27,37 333,-7,30 342,-7,23 346,-4,19 352,-3,16 357,-3,13 362,-2,11 366,-1,10 370,-1,9 375,-2,7 380,-1,6 384,-1,5 388,-1,4 394,-1,3 402,-1,2 415,-1,1
+settings-open	The page Settings opens from the bar	way	.bar.line	y	323,-27,35 333,-7,28 342,-7,21 346,-4,17 352,-3,14 357,-3,11 362,-2,9 366,-1,8 370,-1,7 375,-2,5 380,-1,4 384,-1,3 388,-1,2 394,-1,1 402,-1,0
+settings-open	The page Settings opens from the bar	way	.bar.buttons	y	323,-27,-24 333,-7,-31 342,-7,-38 346,-4,-42 352,-3,-45 357,-3,-48 362,-2,-50 366,-1,-51 370,-1,-52 375,-2,-54 380,-1,-55 384,-1,-56 388,-1,-57 394,-1,-58 402,-1,-59
+settings-open	The page Settings opens from the bar	way	.bar.turn	y	323,-27,56 333,-7,49 342,-7,42 346,-4,38 352,-3,35 357,-3,32 362,-2,30 366,-1,29 370,-1,28 375,-2,26 380,-1,25 384,-1,24 388,-1,23 394,-1,22 402,-1,21 415,-1,20
+settings-open	The page Settings opens from the bar	way	.page	y	323,-78,478 333,-15,463 342,-23,440 346,-25,415 352,-11,404 357,-16,388 362,-13,375 366,-10,365 370,-10,355 375,-10,345 380,-14,331 384,-11,320 388,-9,311 394,-8,303 398,-10,293 402,-10,283 406,-8,275 410,-7,268 415,-7,261 420,-8,253 424,-8,245 429,-6,239 433,-6,233 437,-6,227 442,-6,221 446,-4,217 450,-5,212 457,-8,204 461,-4,200 468,-6,194 472,-4,190 476,-3,187 480,-3,184 487,-5,179 491,-3,176 498,-4,172 502,-2,170 506,-2,168 510,-1,167 514,-2,165 518,-2,163 522,-1,162 526,-1,161 530,-1,160 536,-1,159 544,-2,157 549,-1,156 553,-1,155 561,-1,154 585,-1,153
+settings-open	The page Settings opens from the bar	way	.page	h	323,78,358 333,15,373 342,23,396 346,25,421 352,11,432 357,16,448 362,13,461 366,10,471 370,10,481 375,10,491 380,14,505 384,11,516 388,9,525 394,8,533 398,10,543 402,10,553 406,8,561 410,7,568 415,7,575 420,8,583 424,8,591 429,6,597 433,6,603 437,6,609 442,6,615 446,4,619 450,5,624 457,8,632 461,4,636 468,6,642 472,4,646 476,3,649 480,3,652 487,5,657 491,3,660 498,4,664 502,2,666 506,2,668 510,1,669 514,2,671 518,2,673 522,1,674 526,1,675 530,1,676 536,1,677 544,2,679 549,1,680 553,1,681 561,1,682 585,1,683
+settings-open	The page Settings opens from the bar	way	.page.view	h	650,-14,611
+settings-close	The page Settings closes	pictures	76	12.03
+settings-close	The page Settings closes	180	jump	.page.view	h	+14 in one picture
+settings-close	The page Settings closes	180	jump	.alert	y	+64 in one picture
+settings-close	The page Settings closes	way	.page.view	h	180,14,625
+settings-close	The page Settings closes	way	.alert	y	180,64,72
+settings-close	The page Settings closes	way	.page	y	185,35,188 190,9,197 195,10,207 199,9,216 203,10,226 208,13,239 212,11,250 216,12,262 220,16,278 225,13,291 230,14,305 234,19,324 242,32,356 249,30,386 253,19,405 257,18,423 261,20,443 265,21,464 269,20,484 273,20,504 280,32,536 284,18,554 288,17,571 294,28,599 298,16,615 302,10,625 308,24,649 312,13,662 317,12,674 323,14,688 329,13,701 336,15,716 342,14,730 348,11,741 353,10,751 361,7,758 366,7,765 378,5,770 391,4,774
+settings-close	The page Settings closes	way	.page	h	185,-35,648 190,-9,639 195,-10,629 199,-9,620 203,-10,610 208,-13,597 212,-11,586 216,-12,574 220,-16,558 225,-13,545 230,-14,531 234,-19,512 242,-32,480 249,-30,450 253,-19,431 257,-18,413 261,-20,393 265,-21,372 269,-20,352 273,-20,332 280,-32,300 284,-18,282 288,-17,265 294,-28,237 298,-16,221 302,-10,211 308,-24,187 312,-13,174 317,-12,162 323,-14,148 329,-13,135 336,-15,120 342,-14,106 348,-11,95 353,-10,85 361,-7,78 366,-7,71 378,-5,66 391,-4,62
+charts-open	The page Charts opens from the bar	pictures	83	26.655
+charts-open	The page Charts opens from the bar	260	jump	.alert	y	-64 in one picture
+charts-open	The page Charts opens from the bar	265	short	.bar	y	+27 of +63 in the first picture: +27 +3 +4 +4 +4 +3 +2 +3 +2 +2 +1 +2 +1 +1
+charts-open	The page Charts opens from the bar	265	short	.bar	h	-27 of -63 in the first picture: -27 -3 -4 -4 -4 -3 -2 -3 -2 -2 -1 -2 -1 -1
+charts-open	The page Charts opens from the bar	265	short	.bar.numbers	y	-27 of -63 in the first picture: -27 -3 -4 -4 -4 -3 -2 -3 -2 -2 -1 -2 -1 -1
+charts-open	The page Charts opens from the bar	265	short	.bar.line	y	-27 of -62 in the first picture: -27 -3 -4 -4 -4 -3 -2 -3 -2 -2 -1 -2 -1 -1
+charts-open	The page Charts opens from the bar	265	short	.bar.buttons	y	-27 of -62 in the first picture: -27 -3 -4 -4 -4 -3 -2 -3 -2 -2 -1 -2 -1 -1
+charts-open	The page Charts opens from the bar	265	short	.bar.turn	y	-27 of -63 in the first picture: -27 -3 -4 -4 -4 -3 -2 -3 -2 -2 -1 -2 -1 -1
+charts-open	The page Charts opens from the bar	270	back	.page	y	steps -25 +8 -7 -11 -10 -8 -11 -7 -8 -8 -6 -14 -5 -6
+charts-open	The page Charts opens from the bar	270	back	.page	h	steps +25 -8 +7 +11 +10 +8 +11 +7 +8 +8 +6 +14 +5 +6
+charts-open	The page Charts opens from the bar	way	.alert	y	260,-64,8
+charts-open	The page Charts opens from the bar	way	.bar	y	265,27,736 270,3,739 275,4,743 281,4,747 287,4,751 292,3,754 297,2,756 301,3,759 306,2,761 311,2,763 317,1,764 322,2,766 326,1,767 331,1,768 336,1,769 341,1,770 351,1,771 364,1,772
+charts-open	The page Charts opens from the bar	way	.bar	h	265,-27,100 270,-3,97 275,-4,93 281,-4,89 287,-4,85 292,-3,82 297,-2,80 301,-3,77 306,-2,75 311,-2,73 317,-1,72 322,-2,70 326,-1,69 331,-1,68 336,-1,67 341,-1,66 351,-1,65 364,-1,64
+charts-open	The page Charts opens from the bar	way	.bar.numbers	y	265,-27,37 270,-3,34 275,-4,30 281,-4,26 287,-4,22 292,-3,19 297,-2,17 301,-3,14 306,-2,12 311,-2,10 317,-1,9 322,-2,7 326,-1,6 331,-1,5 336,-1,4 341,-1,3 351,-1,2 364,-1,1
+charts-open	The page Charts opens from the bar	way	.bar.line	y	265,-27,35 270,-3,32 275,-4,28 281,-4,24 287,-4,20 292,-3,17 297,-2,15 301,-3,12 306,-2,10 311,-2,8 317,-1,7 322,-2,5 326,-1,4 331,-1,3 336,-1,2 341,-1,1 351,-1,0
+charts-open	The page Charts opens from the bar	way	.bar.buttons	y	265,-27,-24 270,-3,-27 275,-4,-31 281,-4,-35 287,-4,-39 292,-3,-42 297,-2,-44 301,-3,-47 306,-2,-49 311,-2,-51 317,-1,-52 322,-2,-54 326,-1,-55 331,-1,-56 336,-1,-57 341,-1,-58 351,-1,-59
+charts-open	The page Charts opens from the bar	way	.bar.turn	y	265,-27,56 270,-3,53 275,-4,49 281,-4,45 287,-4,41 292,-3,38 297,-2,36 301,-3,33 306,-2,31 311,-2,29 317,-1,28 322,-2,26 326,-1,25 331,-1,24 336,-1,23 341,-1,22 351,-1,21 364,-1,20
+charts-open	The page Charts opens from the bar	way	.page	y	265,-25,621 270,8,629 275,-7,622 281,-11,611 287,-10,601 292,-8,593 297,-11,582 301,-7,575 306,-8,567 311,-8,559 317,-6,553 322,-14,539 326,-5,534 331,-6,528 336,-8,520 341,-7,513 347,-8,505 351,-5,500 355,-7,493 360,-5,488 364,-4,484 368,-5,479 372,-4,475 376,-4,471 381,-5,466 385,-4,462 389,-5,457 421,-23,434 426,-3,431 430,-2,429 435,-2,427 439,-3,424 444,-2,422 448,-2,420 453,-2,418 457,-1,417 462,-2,415 466,-1,414 470,-1,413 474,-1,412 479,-1,411 483,-1,410 490,-1,409 498,-1,408 506,-1,407 513,-1,406 522,-1,405 536,-1,404
+charts-open	The page Charts opens from the bar	way	.page	h	265,25,215 270,-8,207 275,7,214 281,11,225 287,10,235 292,8,243 297,11,254 301,7,261 306,8,269 311,8,277 317,6,283 322,14,297 326,5,302 331,6,308 336,8,316 341,7,323 347,8,331 351,5,336 355,7,343 360,5,348 364,4,352 368,5,357 372,4,361 376,4,365 381,5,370 385,4,374 389,5,379 421,23,402 426,3,405 430,2,407 435,2,409 439,3,412 444,2,414 448,2,416 453,2,418 457,1,419 462,2,421 466,1,422 470,1,423 474,1,424 479,1,425 483,1,426 490,1,427 498,1,428 506,1,429 513,1,430 522,1,431 536,1,432
+boat-open	The page Boat data opens from the bar	pictures	89	29.398
+boat-open	The page Boat data opens from the bar	284	jump	.alert	y	-64 in one picture
+boat-open	The page Boat data opens from the bar	290	short	.bar	y	+27 of +63 in the first picture: +27 +5 +6 +7 +4 +4 +2 +2 +1 +1 +1 +1 +1 +1
+boat-open	The page Boat data opens from the bar	290	short	.bar	h	-27 of -63 in the first picture: -27 -5 -6 -7 -4 -4 -2 -2 -1 -1 -1 -1 -1 -1
+boat-open	The page Boat data opens from the bar	290	short	.bar.numbers	y	-27 of -63 in the first picture: -27 -5 -6 -7 -4 -4 -2 -2 -1 -1 -1 -1 -1 -1
+boat-open	The page Boat data opens from the bar	290	short	.bar.line	y	-27 of -62 in the first picture: -27 -5 -6 -7 -4 -4 -2 -2 -1 -1 -1 -1 -1
+boat-open	The page Boat data opens from the bar	290	short	.bar.buttons	y	-27 of -62 in the first picture: -27 -5 -6 -7 -4 -4 -2 -2 -1 -1 -1 -1 -1
+boat-open	The page Boat data opens from the bar	290	short	.bar.turn	y	-27 of -63 in the first picture: -27 -5 -6 -7 -4 -4 -2 -2 -1 -1 -1 -1 -1 -1
+boat-open	The page Boat data opens from the bar	way	.alert	y	284,-64,8
+boat-open	The page Boat data opens from the bar	way	.bar	y	290,27,736 300,5,741 311,6,747 319,7,754 329,4,758 335,4,762 340,2,764 346,2,766 351,1,767 357,1,768 362,1,769 367,1,770 372,1,771 386,1,772
+boat-open	The page Boat data opens from the bar	way	.bar	h	290,-27,100 300,-5,95 311,-6,89 319,-7,82 329,-4,78 335,-4,74 340,-2,72 346,-2,70 351,-1,69 357,-1,68 362,-1,67 367,-1,66 372,-1,65 386,-1,64
+boat-open	The page Boat data opens from the bar	way	.bar.numbers	y	290,-27,37 300,-5,32 311,-6,26 319,-7,19 329,-4,15 335,-4,11 340,-2,9 346,-2,7 351,-1,6 357,-1,5 362,-1,4 367,-1,3 372,-1,2 386,-1,1
+boat-open	The page Boat data opens from the bar	way	.bar.line	y	290,-27,35 300,-5,30 311,-6,24 319,-7,17 329,-4,13 335,-4,9 340,-2,7 346,-2,5 351,-1,4 357,-1,3 362,-1,2 367,-1,1 372,-1,0
+boat-open	The page Boat data opens from the bar	way	.bar.buttons	y	290,-27,-24 300,-5,-29 311,-6,-35 319,-7,-42 329,-4,-46 335,-4,-50 340,-2,-52 346,-2,-54 351,-1,-55 357,-1,-56 362,-1,-57 367,-1,-58 372,-1,-59
+boat-open	The page Boat data opens from the bar	way	.bar.turn	y	290,-27,56 300,-5,51 311,-6,45 319,-7,38 329,-4,34 335,-4,30 340,-2,28 346,-2,26 351,-1,25 357,-1,24 362,-1,23 367,-1,22 372,-1,21 386,-1,20
+boat-open	The page Boat data opens from the bar	way	.page	y	290,-41,562 300,-4,558 311,-35,523 319,-33,490 329,-23,467 335,-34,433 340,-16,417 346,-14,403 351,-16,387 357,-14,373 362,-15,358 367,-12,346 372,-11,335 377,-11,324 381,-11,313 386,-8,305 390,-8,297 395,-10,287 400,-7,280 405,-9,271 410,-10,261 415,-7,254 419,-6,248 425,-7,241 429,-7,234 435,-6,228 440,-6,222 444,-5,217 449,-6,211 453,-3,208 458,-4,204 463,-4,200 467,-4,196 471,-4,192 475,-2,190 479,-3,187 483,-3,184 487,-2,182 492,-2,180 496,-2,178 500,-2,176 505,-2,174 509,-1,173 515,-1,172 519,-2,170 523,-1,169 528,-1,168 533,-1,167 538,-1,166 544,-1,165 553,-1,164 566,-1,163
+boat-open	The page Boat data opens from the bar	way	.page	h	290,41,274 300,4,278 311,35,313 319,33,346 329,23,369 335,34,403 340,16,419 346,14,433 351,16,449 357,14,463 362,15,478 367,12,490 372,11,501 377,11,512 381,11,523 386,8,531 390,8,539 395,10,549 400,7,556 405,9,565 410,10,575 415,7,582 419,6,588 425,7,595 429,7,602 435,6,608 440,6,614 444,5,619 449,6,625 453,3,628 458,4,632 463,4,636 467,4,640 471,4,644 475,2,646 479,3,649 483,3,652 487,2,654 492,2,656 496,2,658 500,2,660 505,2,662 509,1,663 515,1,664 519,2,666 523,1,667 528,1,668 533,1,669 538,1,670 544,1,671 553,1,672 566,1,673
+more-open	The page More opens from the bar	pictures	94	13.415
+more-open	The page More opens from the bar	256	jump	.alert	y	-64 in one picture
+more-open	The page More opens from the bar	261	short	.bar	y	+27 of +63 in the first picture: +27 +3 +4 +3 +4 +3 +3 +2 +3 +2 +2 +1 +2 +1
+more-open	The page More opens from the bar	261	short	.bar	h	-27 of -63 in the first picture: -27 -3 -4 -3 -4 -3 -3 -2 -3 -2 -2 -1 -2 -1
+more-open	The page More opens from the bar	261	short	.bar.numbers	y	-27 of -63 in the first picture: -27 -3 -4 -3 -4 -3 -3 -2 -3 -2 -2 -1 -2 -1
+more-open	The page More opens from the bar	261	short	.bar.line	y	-27 of -62 in the first picture: -27 -3 -4 -3 -4 -3 -3 -2 -3 -2 -2 -1 -2 -1
+more-open	The page More opens from the bar	261	short	.bar.buttons	y	-27 of -62 in the first picture: -27 -3 -4 -3 -4 -3 -3 -2 -3 -2 -2 -1 -2 -1
+more-open	The page More opens from the bar	261	short	.bar.turn	y	-27 of -63 in the first picture: -27 -3 -4 -3 -4 -3 -3 -2 -3 -2 -2 -1 -2 -1
+more-open	The page More opens from the bar	266	back	.page	y	steps -14 +12 -6 -6 -6 -5 -6 -7 -6 -6 -7 -6 -7 -8
+more-open	The page More opens from the bar	266	back	.page	h	steps +14 -12 +6 +6 +6 +5 +6 +7 +6 +6 +7 +6 +7 +8
+more-open	The page More opens from the bar	way	.alert	y	256,-64,8
+more-open	The page More opens from the bar	way	.bar	y	261,27,736 266,3,739 271,4,743 276,3,746 281,4,750 287,3,753 292,3,756 297,2,758 303,3,761 308,2,763 313,2,765 319,1,766 325,2,768 333,1,769 343,1,770 348,1,771 365,1,772
+more-open	The page More opens from the bar	way	.bar	h	261,-27,100 266,-3,97 271,-4,93 276,-3,90 281,-4,86 287,-3,83 292,-3,80 297,-2,78 303,-3,75 308,-2,73 313,-2,71 319,-1,70 325,-2,68 333,-1,67 343,-1,66 348,-1,65 365,-1,64
+more-open	The page More opens from the bar	way	.bar.numbers	y	261,-27,37 266,-3,34 271,-4,30 276,-3,27 281,-4,23 287,-3,20 292,-3,17 297,-2,15 303,-3,12 308,-2,10 313,-2,8 319,-1,7 325,-2,5 333,-1,4 343,-1,3 348,-1,2 365,-1,1
+more-open	The page More opens from the bar	way	.bar.line	y	261,-27,35 266,-3,32 271,-4,28 276,-3,25 281,-4,21 287,-3,18 292,-3,15 297,-2,13 303,-3,10 308,-2,8 313,-2,6 319,-1,5 325,-2,3 333,-1,2 343,-1,1 348,-1,0
+more-open	The page More opens from the bar	way	.bar.buttons	y	261,-27,-24 266,-3,-27 271,-4,-31 276,-3,-34 281,-4,-38 287,-3,-41 292,-3,-44 297,-2,-46 303,-3,-49 308,-2,-51 313,-2,-53 319,-1,-54 325,-2,-56 333,-1,-57 343,-1,-58 348,-1,-59
+more-open	The page More opens from the bar	way	.bar.turn	y	261,-27,56 266,-3,53 271,-4,49 276,-3,46 281,-4,42 287,-3,39 292,-3,36 297,-2,34 303,-3,31 308,-2,29 313,-2,27 319,-1,26 325,-2,24 333,-1,23 343,-1,22 348,-1,21 365,-1,20
+more-open	The page More opens from the bar	way	.page	y	261,-14,659 266,12,671 271,-6,665 276,-6,659 281,-6,653 287,-5,648 292,-6,642 297,-7,635 303,-6,629 308,-6,623 313,-7,616 319,-6,610 325,-7,603 333,-8,595 343,-7,588 348,-9,579 356,-6,573 365,-7,566 375,-7,559 381,-9,550 386,-3,547 391,-4,543 395,-3,540 400,-3,537 405,-2,535 409,-3,532 414,-3,529 419,-2,527 424,-3,524 429,-2,522 433,-1,521 437,-2,519 441,-2,517 446,-1,516 450,-1,515 454,-2,513 459,-1,512 464,-1,511 468,-1,510 472,-1,509 481,-1,508 485,-1,507 493,-1,506 501,-1,505 511,-1,504 532,-1,503
+more-open	The page More opens from the bar	way	.page	h	261,14,177 266,-12,165 271,6,171 276,6,177 281,6,183 287,5,188 292,6,194 297,7,201 303,6,207 308,6,213 313,7,220 319,6,226 325,7,233 333,8,241 343,7,248 348,9,257 356,6,263 365,7,270 375,7,277 381,9,286 386,3,289 391,4,293 395,3,296 400,3,299 405,2,301 409,3,304 414,3,307 419,2,309 424,3,312 429,2,314 433,1,315 437,2,317 441,2,319 446,1,320 450,1,321 454,2,323 459,1,324 464,1,325 468,1,326 472,1,327 481,1,328 485,1,329 493,1,330 501,1,331 511,1,332 532,1,333
+page-to-page	From Settings to Charts with one page open	pictures	87	15.126
+page-to-page	From Settings to Charts with one page open	218	short	.page	y	+545 of +251 in the first picture: +545 -16 -14 -12 -13 -12 -9 -9 -9 -6 -9 -8 -6 -9
+page-to-page	From Settings to Charts with one page open	218	short	.page	h	-545 of -251 in the first picture: -545 +16 +14 +12 +13 +12 +9 +9 +9 +6 +9 +8 +6 +9
+page-to-page	From Settings to Charts with one page open	218	jump	.page.top.title	w	-16 in one picture
+page-to-page	From Settings to Charts with one page open	218	jump	.page.view	h	-251 in one picture
+page-to-page	From Settings to Charts with one page open	218	jump	.page.view.rows	h	-267 in one picture
+page-to-page	From Settings to Charts with one page open	222	back	.page	y	steps +545 -16 -14 -12 -13 -12 -9 -9 -9 -6 -9 -8 -6 -9
+page-to-page	From Settings to Charts with one page open	222	back	.page	h	steps -545 +16 +14 +12 +13 +12 +9 +9 +9 +6 +9 +8 +6 +9
+page-to-page	From Settings to Charts with one page open	way	.page	y	218,545,698 222,-16,682 228,-14,668 233,-12,656 237,-13,643 241,-12,631 245,-9,622 249,-9,613 253,-9,604 257,-6,598 261,-9,589 265,-8,581 269,-6,575 273,-9,566 278,-10,556 283,-7,549 288,-8,541 293,-8,533 298,-10,523 302,-7,516 307,-6,510 311,-7,503 315,-5,498 319,-4,494 324,-5,489 329,-7,482 334,-5,477 339,-6,471 343,-4,467 348,-5,462 352,-4,458 357,-4,454 362,-4,450 366,-4,446 370,-3,443 374,-3,440 379,-2,438 386,-4,434 391,-4,430 397,-3,427 402,-2,425 407,-3,422 413,-2,420 420,-2,418 425,-3,415 431,-1,414 436,-2,412 445,-1,411 451,-2,409 458,-1,408 467,-1,407 473,-1,406 483,-1,405 495,-1,404
+page-to-page	From Settings to Charts with one page open	way	.page	h	218,-545,138 222,16,154 228,14,168 233,12,180 237,13,193 241,12,205 245,9,214 249,9,223 253,9,232 257,6,238 261,9,247 265,8,255 269,6,261 273,9,270 278,10,280 283,7,287 288,8,295 293,8,303 298,10,313 302,7,320 307,6,326 311,7,333 315,5,338 319,4,342 324,5,347 329,7,354 334,5,359 339,6,365 343,4,369 348,5,374 352,4,378 357,4,382 362,4,386 366,4,390 370,3,393 374,3,396 379,2,398 386,4,402 391,4,406 397,3,409 402,2,411 407,3,414 413,2,416 420,2,418 425,3,421 431,1,422 436,2,424 445,1,425 451,2,427 458,1,428 467,1,429 473,1,430 483,1,431 495,1,432
+page-to-page	From Settings to Charts with one page open	way	.page.top.title	w	218,-16,66
+page-to-page	From Settings to Charts with one page open	way	.page.view	h	218,-251,360
+page-to-page	From Settings to Charts with one page open	way	.page.view.rows	h	218,-267,358
+night	Night: the colors change, and no part moves	pictures	22	24.338
+day	Day again	pictures	28	28.716
+zoom-in	Plus: the chart comes nearer, and no part moves	pictures	33	14.2
+north	A finger on the compass	pictures	67	13.041
+alarm-ok	An alarm is answered with OK	pictures	26	12.047

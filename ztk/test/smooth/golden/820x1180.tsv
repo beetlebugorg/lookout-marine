@@ -1,18 +1,18 @@
 # What each motion should be. test/smooth/sheet.tcl wrote it, and a person looked at
 # each page first. A line `known` is a fault that waits for its repair.
-settings-open	way	.page	y	-158	275	-0.87	0.08	0.72	0.96	195
-settings-open	way	.page	h	149	275	-0.87	0.07	0.72	0.96	834
+settings-open	way	.page	y	-153	266	-0.86	0.09	0.69	0.94	195
+settings-open	way	.page	h	144	266	-0.86	0.09	0.69	0.94	834
 settings-open	way	.page.line	h	-73	0	0.00	0.00	0.00	0.00	754
 settings-open	way	.page.view	h	-73	0	0.00	0.00	0.00	0.00	762
-settings-open	known	back	.page	y
-settings-open	known	back	.page	h
 settings-open	known	jump	.page.line	h
 settings-open	known	jump	.page.view	h
-charts-open	way	.page	y	-311	239	0.53	0.79	0.92	0.98	195
-charts-open	way	.page	h	275	239	0.53	0.79	0.92	0.98	414
+charts-open	way	.page	y	-308	257	0.52	0.80	0.91	0.98	195
+charts-open	way	.page	h	273	257	0.52	0.80	0.91	0.98	414
+boat-open	way	.page	y	-472	248	0.61	0.79	0.92	0.98	195
+boat-open	way	.page	h	437	248	0.61	0.79	0.92	0.98	637
 more-open	none
 page-to-page	way	.page	w	-200	0	0.00	0.00	0.00	0.00	480
-page-to-page	way	.page	h	-420	282	1.34	1.17	1.06	1.01	414
+page-to-page	way	.page	h	-420	271	1.36	1.17	1.06	1.02	414
 page-to-page	way	.page.top	w	-200	0	0.00	0.00	0.00	0.00	476
 page-to-page	way	.page.top.title	w	-16	0	0.00	0.00	0.00	0.00	66
 page-to-page	way	.page.top.close	x	-200	0	0.00	0.00	0.00	0.00	422

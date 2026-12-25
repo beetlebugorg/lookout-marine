@@ -171,7 +171,7 @@ dict for {name a} $acts {
     if {$golden ne "" && [dict size $gold]} { append body [expr {[llength $diff] ? "<span class=\"verdict bad\">Other than the golden: [llength $diff]</span>" : "<span class=\"verdict\">As the golden</span>"}] }
     append body "</p><div class=\"strip\">"
     foreach n {0 1 2 3 4 5} at {before {30 ms} {80 ms} {160 ms} {300 ms} {800 ms}} {
-        if {[file exists [file join $out $name-$n.png]]} { append body "<figure><img src=\"$name-$n.png\" alt=\"[h $words], $at\"><figcaption>$at</figcaption></figure>" }
+        foreach kind {webp png} { if {[file exists [file join $out $name-$n.$kind]]} { append body "<figure><img src=\"$name-$n.$kind\" alt=\"[h $words], $at\"><figcaption>$at</figcaption></figure>"; break } }
     }
     append body "</div>"
     if {[llength $diff]} { append body "<h2>Other than the golden</h2><ul>[join [lmap d $diff { string cat <li> [h $d] </li> }] {}]</ul>" }

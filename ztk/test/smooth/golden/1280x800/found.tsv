@@ -1,0 +1,30 @@
+bar-open	The bar opens: a finger on the three lines	pictures	14	32.87
+bar-close	The bar closes: a finger on the cross	pictures	14	26.139
+settings-open	The page Settings opens from the bar	pictures	40	32.98
+settings-open	The page Settings opens from the bar	715	jump	.page.view	h	-212 in one picture
+settings-open	The page Settings opens from the bar	way	.page	y	430,-6,480 450,-64,416 481,-40,376 495,-61,315 510,-22,293 524,-20,273 537,-17,256 551,-13,243 567,-12,231 581,-10,221 594,-8,213 606,-6,207 620,-4,203 632,-3,200 644,-2,198 654,-1,197 664,-1,196 678,-1,195
+settings-open	The page Settings opens from the bar	way	.page	h	430,5,228 450,58,286 481,36,322 495,55,377 510,20,397 524,18,415 537,15,430 551,12,442 567,11,453 581,9,462 594,7,469 606,5,474 620,4,478 632,3,481 644,1,482 654,1,483 664,1,484 678,1,485
+settings-open	The page Settings opens from the bar	way	.page.view	h	715,-212,413
+settings-close	The page Settings closes	pictures	19	37.95
+charts-open	The page Charts opens from the bar	pictures	44	33.529
+charts-open	The page Charts opens from the bar	way	.page	y	342,-32,439 352,-28,411 362,-20,391 373,-24,367 381,-21,346 390,-15,331 401,-15,316 412,-15,301 422,-16,285 433,-12,273 443,-14,259 454,-10,249 465,-9,240 474,-8,232 486,-7,225 495,-7,218 506,-5,213 517,-4,209 528,-4,205 538,-3,202 551,-2,200 570,-2,198 589,-2,196 608,-1,195
+charts-open	The page Charts opens from the bar	way	.page	h	342,28,198 352,25,223 362,17,240 373,22,262 381,18,280 390,14,294 401,13,307 412,13,320 422,14,334 433,11,345 443,12,357 454,9,366 465,8,374 474,7,381 486,6,387 495,7,394 506,4,398 517,4,402 528,3,405 538,3,408 551,2,410 570,1,411 589,2,413 608,1,414
+boat-open	The page Boat data opens from the bar	pictures	24	45.783
+more-open	The page More opens from the bar	not tried	no control with the words "More"
+page-to-page	From Settings to Charts with one page open	pictures	42	26.962
+page-to-page	From Settings to Charts with one page open	285	short	.page	h	-336 of -71 in the first picture: -336 +49 +45 +33 +20 +21 +31 +11 +10 +8 +7 +6 +5 +5
+page-to-page	From Settings to Charts with one page open	285	jump	.page.top.title	w	-16 in one picture
+page-to-page	From Settings to Charts with one page open	285	jump	.page.view	h	-71 in one picture
+page-to-page	From Settings to Charts with one page open	285	jump	.page.view.rows	h	-285 in one picture
+page-to-page	From Settings to Charts with one page open	306	back	.page	y	steps +299 -55 -51 -37 -23 -23 -35 -13 -11 -9 -8 -7 -6 -5
+page-to-page	From Settings to Charts with one page open	306	back	.page	h	steps -336 +49 +45 +33 +20 +21 +31 +11 +10 +8 +7 +6 +5 +5
+page-to-page	From Settings to Charts with one page open	way	.page	y	285,299,494 306,-55,439 324,-51,388 337,-37,351 351,-23,328 378,-23,305 389,-35,270 401,-13,257 411,-11,246 423,-9,237 433,-8,229 444,-7,222 454,-6,216 465,-5,211 476,-4,207 487,-3,204 497,-3,201 508,-2,199 518,-1,198 527,-2,196 550,-1,195
+page-to-page	From Settings to Charts with one page open	way	.page	h	285,-336,149 306,49,198 324,45,243 337,33,276 351,20,296 378,21,317 389,31,348 401,11,359 411,10,369 423,8,377 433,7,384 444,6,390 454,5,395 465,5,400 476,3,403 487,3,406 497,3,409 508,1,410 518,1,411 527,2,413 550,1,414
+page-to-page	From Settings to Charts with one page open	way	.page.top.title	w	285,-16,66
+page-to-page	From Settings to Charts with one page open	way	.page.view	h	285,-71,342
+page-to-page	From Settings to Charts with one page open	way	.page.view.rows	h	285,-285,340
+night	Night: the colors change, and no part moves	pictures	15	32.115
+day	Day again	pictures	15	39.269
+zoom-in	Plus: the chart comes nearer, and no part moves	pictures	16	26.112
+north	A finger on the compass	pictures	33	29.872
+alarm-ok	An alarm is answered with OK	pictures	19	26.289
