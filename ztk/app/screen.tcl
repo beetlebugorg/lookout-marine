@@ -342,20 +342,23 @@ proc screen::Place {} {
 
     if {$rest} { place forget .zoom } else { place .zoom -x $x1 -y $right -anchor se }
     set next [expr {$right - [winfo reqheight .zoom] - $gap}]
-    switch [expr {!$rest ? $::hud::form : $::hud::form eq "back" || $::hud::known eq "lost" ? "rest" : "none"}] {
-        rest { place .follow -x $x1 -y $right -anchor se -width {} }
+    # The button of the boat and the scale get another place and form when the bar
+    # opens: they glide there (motion::put), and follow the bar at once after that.
+    set form [expr {!$rest ? $::hud::form : $::hud::form eq "back" || $::hud::known eq "lost" ? "rest" : "none"}]
+    switch $form {
+        rest { motion::put .follow rest -x $x1 -y $right -anchor se -width {} -height {} }
         on {
             # On a phone on its side it has no room below the compass.
             if {$wide && $next - $::hud::size < $y0 + $::hud::size + $gap} {
-                place .follow -x $x0 -y $left -anchor sw -width {}
+                motion::put .follow on-left -x $x0 -y $left -anchor sw -width {} -height {}
                 incr left [expr {-$::hud::size - $gap}]
-            } else { place .follow -x $x1 -y $next -anchor se -width {} }
+            } else { motion::put .follow on -x $x1 -y $next -anchor se -width {} -height {} }
         }
-        back { place .follow -x $x0 -y $left -anchor sw -width [expr {max([winfo reqwidth .follow], [winfo reqwidth .scale])}]; incr left [expr {-$::hud::size - $gap}] }
-        none { place forget .follow }
+        back { motion::put .follow back -x $x0 -y $left -anchor sw -width [expr {max([winfo reqwidth .follow], [winfo reqwidth .scale])}] -height {}; incr left [expr {-$::hud::size - $gap}] }
+        none { motion::unput .follow }
     }
     # Before the first chart there is no scale, and no empty box for it.
-    if {[.scale.number cget -text] ne ""} { place .scale -x $x0 -y $left -anchor sw } else { place forget .scale }
+    if {[.scale.number cget -text] ne ""} { motion::put .scale $rest,$form -x $x0 -y $left -anchor sw -width {} -height {} } else { motion::unput .scale }
     Picture $x0 $x1 $left
     # From the top: the row of the menu and the compass, with the line of the
     # words between them, then the alarms, then the messages. What finds no room
@@ -522,7 +525,7 @@ proc screen::Rides {} {
     variable opened
     if {!$compact || ![winfo exists .bar]} return
     set off [expr {$riding - [lindex [motion::size .bar] 1]}]
-    foreach {w y} $rides { if {[winfo exists $w] && [winfo manager $w] ne ""} { place $w -y [expr {$y + $off}] } }
+    foreach {w y} $rides { if {[winfo exists $w] && [winfo manager $w] ne "" && ![motion::ride $w $off]} { place $w -y [expr {$y + $off}] } }
     # The buttons go when the edge has covered them.
     if {!$opened && $off == 0} { place forget .bar.buttons; place forget .bar.line }
 }

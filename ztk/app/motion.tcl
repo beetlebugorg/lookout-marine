@@ -112,6 +112,8 @@ namespace eval motion {
 }
 
 proc motion::begin {} {
+    variable puts {}
+    variable putting ""
     variable sizes {}
     variable grows {}
     variable cards {}
@@ -159,6 +161,102 @@ proc motion::begin {} {
 
 proc motion::Now {} { clock milliseconds }
 
+# A part that gets another place or size with one layout glides there, and does not
+# jump: `put W FORM ?place options?` places W as `place` does. When FORM is another
+# than at the last call, W goes from where it stands to the new place in the time of
+# `grow`. With the same FORM it follows its place at once, as a part does that moves
+# with the bar. The options name -x, -y, and -anchor, and a -width or -height of {}
+# is the size that W asks for.
+proc motion::put {w form args} {
+    variable puts
+    variable putting
+    set old [expr {[dict exists $puts $w] ? [dict get $puts $w] : ""}]
+    # A part that somebody took from the screen begins anew: it has no place to
+    # glide from, and a glide that waited for its first step would never come.
+    if {$old ne "" && [winfo manager $w] ne "place"} { set old ""; dict unset puts $w }
+    if {$old ne "" && [dict get $old form] eq $form} {
+        # The same form: it follows its place, also in the middle of a glide.
+        dict set puts $w to $args
+        if {[dict get $old from] eq ""} { Put $w }
+        return
+    }
+    dict set puts $w [dict create form $form to $args off {0 0 0 0} since 0 steps 0 from "" ride [expr {$old eq "" ? 0 : [dict get $old ride]}]]
+    if {$old eq "" || [less] || ![winfo ismapped $w]} { Put $w; return }
+    # It stays where it stands until the next step. Only then is the size that it
+    # asks for in its new form known, and the way begins with a picture of its start.
+    dict set puts $w from [list [winfo x $w] [winfo y $w] [winfo width $w] [winfo height $w]]
+    place $w -width [winfo width $w] -height [winfo height $w]
+    if {$putting eq ""} { set putting [after 12 motion::Puts] }
+}
+# The start of a glide: from where W stands to its new place
+proc motion::Start {w} {
+    variable puts
+    dict with puts $w {}
+    dict set puts $w from ""
+    lassign [Box $w [dict get $to -anchor] {*}$from] x y
+    lassign [Wants $w $to] width height
+    set off [list [expr {$x - [dict get $to -x]}] [expr {$y - [dict get $to -y] - $ride}] [expr {[lindex $from 2] - $width}] [expr {[lindex $from 3] - $height}]]
+    if {[tcl::mathfunc::max {*}[lmap o $off { expr {abs($o)} }]] >= 3} {
+        dict set puts $w off $off
+        dict set puts $w since [Now]
+    }
+}
+# The point of the anchor of a box
+proc motion::Box {w anchor x y width height} {
+    list [expr {[string match *e $anchor] ? $x + $width : $x}] [expr {[string match s* $anchor] ? $y + $height : $y}]
+}
+# The size that the options ask for
+proc motion::Wants {w options} {
+    set width [dict getdef $options -width ""]
+    set height [dict getdef $options -height ""]
+    list [expr {$width eq "" ? [winfo reqwidth $w] : $width}] [expr {$height eq "" ? [winfo reqheight $w] : $height}]
+}
+proc motion::Put {w} {
+    variable puts
+    variable grow
+    dict with puts $w {}
+    set left [expr {$since ? max(0, 1 - ([Now] - $since) / double($grow)) ** 3 : 0}]
+    # A clock that stands still must not hold a part on its way for ever.
+    if {$since} { dict set puts $w steps [expr {$steps + 1}] }
+    if {$left == 0 || [dict get $puts $w steps] > 200} {
+        dict set puts $w since 0
+        dict set puts $w steps 0
+        place $w {*}$to -y [expr {[dict get $to -y] + $ride}]
+        return 0
+    }
+    lassign $off dx dy dw dh
+    lassign [Wants $w $to] width height
+    set at [list -x [expr {round([dict get $to -x] + $dx * $left)}] -y [expr {round([dict get $to -y] + $ride + $dy * $left)}]]
+    # A side that keeps its length keeps its option, so the part can still ask for it.
+    if {abs($dw) >= 3} { lappend at -width [expr {round($width + $dw * $left)}] }
+    if {abs($dh) >= 3} { lappend at -height [expr {round($height + $dh * $left)}] }
+    place $w {*}$to {*}$at
+    return 1
+}
+proc motion::Puts {} {
+    variable puts
+    variable putting ""
+    set more 0
+    dict for {w p} $puts {
+        if {![winfo exists $w]} { dict unset puts $w; continue }
+        if {[winfo manager $w] ne "place"} { dict unset puts $w; continue }
+        if {[dict get $p from] ne ""} { Start $w; incr more [Put $w]; continue }
+        if {[dict get $p since]} { incr more [Put $w] }
+    }
+    if {$more} { set putting [after 12 motion::Puts] }
+}
+# W rides on a part that moves, such as the bar: OFF points under its place. 0 for a
+# part that `put` does not place.
+proc motion::ride {w off} {
+    variable puts
+    if {![dict exists $puts $w]} { return 0 }
+    dict set puts $w ride $off
+    if {[dict get $puts $w from] eq ""} { Put $w }
+    return 1
+}
+# W leaves the screen: its next place is a new start, with no way to it
+proc motion::unput {w} { variable puts; dict unset puts $w; place forget $w }
+
 # 1 when the system asks for no motion
 proc motion::less {} { ztk::animate reduce }
 
@@ -205,9 +303,11 @@ proc motion::grow {w width height {script ""}} {
     set now [size $w]
     if {$now eq "" || [less]} { size $w {*}$to; Sized $w $script; return }
     if {[dict exists $grows $w] ? [lindex [dict get $grows $w] 1] eq $to : $now eq $to} return
-    dict set grows $w [list $now $to [Now] $script [Now]]
+    # The way begins with its first step, and not here: the layout that asked for it
+    # takes time, and that time was a third of the way in the first picture.
+    dict set grows $w [list $now $to [Now] $script [Now] 1]
     after cancel $ticks
-    Tick
+    set ticks [after 12 motion::Tick]
 }
 
 proc motion::Sized {w script} {
@@ -222,9 +322,9 @@ proc motion::Tick {} {
     variable ticks
     foreach w [dict keys $grows] {
         if {![dict exists $grows $w]} continue
-        lassign [dict get $grows $w] from to t script seen
-        incr t [Slow $seen $grow]
-        dict set grows $w [list $from $to $t $script [Now]]
+        lassign [dict get $grows $w] from to t script seen fresh
+        if {$fresh == 1} { set t [Now] } else { incr t [Slow $seen $grow] }
+        dict set grows $w [list $from $to $t $script [Now] 0]
         set left [expr {max(0, 1 - ([Now] - $t) / double($grow)) ** 3}]
         dict set sizes $w [lmap a $from b $to { expr {round($b + ($a - $b) * $left)} }]
         if {$left == 0} { dict unset grows $w }
