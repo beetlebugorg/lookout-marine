@@ -942,6 +942,30 @@ test pick.line-1 {the report keeps the place and the words of the line, ends abo
     set out
 } -result [concat {*}[lrepeat 5 {1 1 1 1 {}}]]
 
+# With old charts the line has a word of its own when the cross is away. That word
+# is not the name of a buoy.
+test pick.line-name {a report has the name of its thing, also while the app has a word to say in the line} -body {
+    set out {}
+    foreach size {390x844 1280x800} {
+        crossover [list $light $beacon $water]
+        wm geometry . $size
+        hud::status old "Old charts can miss a danger"
+        drive::Settle
+        set line [.what.name cget -text]
+        cardpress
+        lappend out [expr {[.report.title cget -text] eq $line}] [string match "Harbor Entrance*" $line]
+        pick::close
+        drive::Settle
+        # A mouse has no cross, so the line has only the word of the app.
+        event generate .chart <<ChartMoved>> -data mouse
+        report 200 300
+        lappend out [.report.title cget -text]
+        pick::close
+        hud::status old ""
+    }
+    set out
+} -result {1 1 {Fl G 4s 4.5m 4M} 1 1 {Fl G 4s 4.5m 4M}}
+
 test pick.line-2 {a pull down brings the rest, a pull up takes it away, and one more closes the report} -body {
     set rows [lrepeat 14 {label Shape value pillar depth 0 file ""}]
     screen_on phone objects [list [dict merge $::buoy [list rows $rows]]]
