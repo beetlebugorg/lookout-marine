@@ -29,14 +29,19 @@ fi
 cd "$(dirname "$0")/.."
 top=$PWD
 work=$top/zig-out/mac
+oldest=15.0
 app=$work/LookoutMarine.app
 dmg=$top/LookoutMarine-$version-macos-arm64.dmg
 
 echo "==> build $version"
 # On the first run the build script must find all packages there.
 "$zig" build --fetch=all
-"$zig" build lib plugins -Doptimize=fast
-(cd ztk && "$zig" build -Doptimize=fast "-Dversion=$version")
+# With no target Zig builds for the macOS of this computer, and the app starts on
+# no older one. The core needs the SDK by name then, and ztk finds it alone.
+target=aarch64-macos.$oldest
+sdk=$(xcrun --sdk macosx --show-sdk-path)
+"$zig" build lib plugins -Doptimize=fast -Dtarget=$target --sysroot "$sdk" "-Dsysroot=$sdk"
+(cd ztk && "$zig" build -Doptimize=fast -Dtarget=$target "-Dversion=$version")
 
 echo "==> $app"
 rm -rf "$work"
@@ -50,8 +55,8 @@ cp -R apple/LookoutMarine/Assets.xcassets/AppIcon.appiconset "$work/AppIcon.icon
 rm "$work/AppIcon.iconset/Contents.json"
 iconutil -c icns -o "$app/Contents/Resources/AppIcon.icns" "$work/AppIcon.iconset"
 # The program itself says which macOS it needs.
-oldest=$(otool -l "$program" | awk '$1 == "minos" { print $2; exit }')
-[ -n "$oldest" ] || { echo "The program names no oldest macOS." >&2; exit 1; }
+needs=$(otool -l "$program" | awk '$1 == "minos" { print $2; exit }')
+[ "$needs" = "$oldest" ] || { echo "The program needs macOS $needs, and not $oldest." >&2; exit 1; }
 # Apple takes only numbers, so 1.0.0-alpha1 is 1.0.0 there. The page About has it all.
 sed -e "s/SHORT_VERSION/${version%%-*}/" -e "s/BUILD_NUMBER/$build/" -e "s/OLDEST_MACOS/$oldest/" ztk/mac.plist > "$app/Contents/Info.plist"
 plutil -lint "$app/Contents/Info.plist"
