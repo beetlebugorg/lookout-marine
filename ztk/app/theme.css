@@ -21,6 +21,10 @@
     --part0: #0a131c; --part1: #0d1a27; --part2: #112234; --part3: #152b43; --part4: #1a3552; --part5: #1f3f63;
     background: #000000;
 }
+/* The screen at rest (app/rest.tcl): the card is as the water, and it has no white
+   and no black. */
+:root.calm { --card: rgba(190,230,255,0.93); --ink: #22343f; --soft: #22343f; --edge: rgba(0,0,0,0); --shade: rgba(0,0,0,0); }
+:root.night.calm { --card: rgba(17,34,52,0.93); --ink: #a9a08f; --soft: #a9a08f; }
 * { layout-animation: none; width-hold: none; }
 
 /* One corner for each part that lies on the chart: 16. A part inside of such a

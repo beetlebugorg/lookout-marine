@@ -4,7 +4,9 @@
 //!     zig build           the program `lookout`
 //!     zig build test      the commands, with a stand-in for the core
 //!     zig build package   LookoutMarine.app for an iPhone or its simulator:
-//!                         scripts/package-iphone.sh runs it
+//!                         scripts/package-iphone.sh runs it. For Windows:
+//!                         the folder of the zip, which
+//!                         scripts/package-windows.sh makes
 const std = @import("std");
 
 pub fn build(b: *std.Build) void {
@@ -74,7 +76,8 @@ pub fn build(b: *std.Build) void {
     const licenses = b.path("../vendor/licenses/licenses.json");
     b.getInstallStep().dependOn(&b.addInstallBinFile(licenses, "app/licenses.json").step);
     // The wasm runtime, which a core with the plugin host needs.
-    if (b.option(bool, "plugins", "The core has the plugin host (default: true)") orelse true) {
+    const plugins = b.option(bool, "plugins", "The core has the plugin host (default: true)") orelse true;
+    if (plugins) {
         mod.addObjectFile(lib.path(b, "libvmlib.a"));
         if (os == .windows) mod.linkSystemLibrary("api-ms-win-core-path-l1-1-0", .{});
         // The app loads the plugins beside the program.
@@ -88,6 +91,32 @@ pub fn build(b: *std.Build) void {
     // can ask for a newer libc than the target has.
     if (os == .linux and !target.query.isNative()) exe.linker_allow_shlib_undefined = true;
     b.installArtifact(exe);
+    if (os == .windows) windows(b, exe, plugins);
+}
+
+/// `zig build package -Dtarget=x86_64-windows-gnu`: the folder
+/// zig-out/package/LookoutMarine of a Windows release, which
+/// scripts/package-windows.sh zips. `ztk bundle` of the ztk of build.zig.zon
+/// gives the program its icon, its name, its version, and the GUI subsystem.
+/// The program runs app/main.tcl beside it, and loads the plugins of
+/// zig-out/plugins-bundled of the core from plugins/.
+fn windows(b: *std.Build, exe: *std.Build.Step.Compile, plugins: bool) void {
+    const host = b.dependency("ztk", .{ .target = b.graph.host, .optimize = .ReleaseFast });
+    const bundle = b.addRunArtifact(host.artifact("ztk"));
+    bundle.addArgs(&.{ "bundle", "--target", "x86_64-windows", "--runner" });
+    bundle.addArtifactArg(exe);
+    bundle.addArg("--icon");
+    bundle.addFileArg(b.path("../windows/LookoutMarine.ico"));
+    bundle.addArgs(&.{ "--name", "Lookout Marine", "--version", b.option([]const u8, "version", "The version (default 0.0.0)") orelse "0.0.0", "-o" });
+    const program = bundle.addOutputFileArg("LookoutMarine.exe");
+    // The app slot needs a main script. The program reads the one in app/.
+    bundle.addFileArg(b.path("app/main.tcl"));
+    const dir: std.Build.InstallDir = .{ .custom = "package/LookoutMarine" };
+    const step = b.step("package", "The folder zig-out/package/LookoutMarine of a Windows release");
+    step.dependOn(&b.addInstallFileWithDir(program, dir, "LookoutMarine.exe").step);
+    step.dependOn(&b.addInstallDirectory(.{ .source_dir = b.path("app"), .install_dir = dir, .install_subdir = "app" }).step);
+    step.dependOn(&b.addInstallFileWithDir(b.path("../vendor/licenses/licenses.json"), dir, "app/licenses.json").step);
+    if (plugins) step.dependOn(&b.addInstallDirectory(.{ .source_dir = b.path("../zig-out/plugins-bundled"), .install_dir = dir, .install_subdir = "plugins" }).step);
 }
 
 /// `zig build package -Dtarget=aarch64-ios-simulator`: the app of an iPhone and an

@@ -60,6 +60,18 @@ check "it closes the report" [until {![pick::shown]}]
 set last $demo::line
 check "it begins again" [until {$demo::line < $last} 90]
 check "with the settings of the person" [expr {[lookout::mariner get] eq $mine}]
+# The screen comes to rest between two steps (app/rest.tcl).
+proc rest::Full {} { return 1 }
+rest::watch 2000
+check "a demo comes to rest" [until {[rest::state] eq "rest"} 40]
+set last $demo::line
+check "only the chart, its scale, and the numbers are there" [until {![pick::shown] && [winfo ismapped .bar] && ![winfo ismapped .bar.turn]} 2]
+check "the chart follows the boat" [until {[lookout::chart follow]} 5]
+set was [lookout::boat position]
+until 0 8
+check "the boat sails on, and no finger is on the glass" [expr {[rest::state] eq "rest" && $demo::line == $last && ![dict size $demo::down] && [lookout::boat position] ne $was}]
+rest::watch 0
+check "after the rest it begins again" [until {$demo::line < $last && [rest::state] eq "chart"} 10]
 lookout::mariner set soundings on
 until {[dict size $demo::down]}
 
