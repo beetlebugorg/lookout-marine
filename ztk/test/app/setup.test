@@ -146,6 +146,14 @@ test setup.flow-5 {"Go on" waits for the draft, and "Later" keeps the depths of 
     lappend out [here] [::lookout::mariner boat] [settings::get safety-contour] [::lookout::setup done]
 } -result {Boat 0 Boat {} 1 0 {} {} 5.0 1}
 
+test setup.boat-keyboard-2 {the draft is a number, and a phone gives the keys for one} -body {
+    begin
+    drive::click "Use charts on this device"
+    page::go Boat
+    drive::Settle
+    ztk::keyboard field [depths::Field]
+} -result number
+
 test setup.importing-1 {the last page has the download, the charts, and the count of each scale} -body {
     begin
     drive::click "Get free charts from NOAA"

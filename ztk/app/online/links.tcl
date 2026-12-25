@@ -285,7 +285,7 @@ proc online::Add {} {
     variable wanted
     set s [State]
     page::say "A map service gives you the link: a MapLibre style, or a TileJSON."
-    page::field Link [expr {$wanted ne "" ? "Reading it…" : "It begins with https:// and often ends with .json"}] $link {set ::online::link} online::Go
+    page::field Link [expr {$wanted ne "" ? "Reading it…" : "It begins with https:// and often ends with .json"}] $link {set ::online::link} online::Go 0 url
     if {$wanted eq ""} { Problem $s }
     page::buttons {{"Add it" online::Go main} {"From a file" online::File}}
     page::say "Not for navigation. Lookout shows the chart as its maker drew it."
