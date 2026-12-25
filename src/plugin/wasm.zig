@@ -287,21 +287,78 @@ fn sameTypes(a: []const engine.ValType, b: []const engine.ValType) bool {
 
 // ---- modules and instances ----
 
+/// An allocator that gives `left` bytes at most. The engine asks no hook while
+/// it reads a module, and a small file can ask for much.
+const Capped = struct {
+    left: usize,
+
+    fn allocator(self: *Capped) std.mem.Allocator {
+        return .{ .ptr = self, .vtable = &.{ .alloc = alloc, .resize = resize, .remap = remap, .free = free } };
+    }
+
+    /// Counts a block that goes from `old` to `new` bytes, when it may.
+    fn take(self: *Capped, old: usize, new: usize) bool {
+        if (new > old and new - old > self.left) return false;
+        self.left = self.left + old - new;
+        return true;
+    }
+
+    fn alloc(p: *anyopaque, n: usize, al: std.mem.Alignment, ra: usize) ?[*]u8 {
+        const self: *Capped = @ptrCast(@alignCast(p));
+        if (!self.take(0, n)) return null;
+        return gpa.rawAlloc(n, al, ra) orelse {
+            self.left += n;
+            return null;
+        };
+    }
+    fn resize(p: *anyopaque, m: []u8, al: std.mem.Alignment, n: usize, ra: usize) bool {
+        const self: *Capped = @ptrCast(@alignCast(p));
+        if (!self.take(m.len, n)) return false;
+        if (gpa.rawResize(m, al, n, ra)) return true;
+        self.left = self.left + n - m.len;
+        return false;
+    }
+    fn remap(p: *anyopaque, m: []u8, al: std.mem.Alignment, n: usize, ra: usize) ?[*]u8 {
+        const self: *Capped = @ptrCast(@alignCast(p));
+        if (!self.take(m.len, n)) return null;
+        return gpa.rawRemap(m, al, n, ra) orelse {
+            self.left = self.left + n - m.len;
+            return null;
+        };
+    }
+    fn free(p: *anyopaque, m: []u8, al: std.mem.Alignment, ra: usize) void {
+        const self: *Capped = @ptrCast(@alignCast(p));
+        self.left += m.len;
+        gpa.rawFree(m, al, ra);
+    }
+};
+
 pub const Module = struct {
     handle: *engine.Module,
+    /// The allocator of `handle`.
+    room: *Capped,
+
+    /// What a module may need while it is read and after.
+    pub const max_bytes = 64 << 20;
 
     /// Reads and checks a module. The bytes are copied.
     pub fn load(bytes: []const u8, err: *ErrBuf) Error!Module {
+        const room = gpa.create(Capped) catch return error.LoadFailed;
+        errdefer gpa.destroy(room);
+        room.* = .{ .left = max_bytes };
         var diag: engine.Diag = .{};
-        const handle = engine.decode(gpa, bytes, &diag) catch |e| {
-            err.set("{s} at byte {d}", .{ if (diag.msg.len > 0) diag.msg else @errorName(e), diag.offset });
+        const handle = engine.decode(room.allocator(), bytes, &diag) catch |e| {
+            if (e == error.OutOfMemory) {
+                err.set("the module needs more than {d} MB to read", .{max_bytes >> 20});
+            } else err.set("{s} at byte {d}", .{ if (diag.msg.len > 0) diag.msg else @errorName(e), diag.offset });
             return error.LoadFailed;
         };
-        return .{ .handle = handle };
+        return .{ .handle = handle, .room = room };
     }
 
     pub fn deinit(self: *Module) void {
         self.handle.deinit();
+        gpa.destroy(self.room);
     }
 };
 

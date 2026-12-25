@@ -50,3 +50,10 @@ test "the runtime loads a plugin-shaped module and runs the API exports" {
     try std.testing.expectError(error.BadAppAddr, inst.slice(0xffff_fff0, 16));
     try std.testing.expectEqual(@as(u32, 1), try inst.apiVersion());
 }
+
+test "a small file that asks for much memory is no plugin" {
+    // A section of 100,000,000 exports, and no byte of one.
+    var err: wasm.ErrBuf = .{};
+    try std.testing.expectError(error.LoadFailed, wasm.Module.load("\x00asm\x01\x00\x00\x00" ++ "\x07\x04\x80\xc2\xd7\x2f", &err));
+    try std.testing.expect(err.msg().len > 0);
+}
