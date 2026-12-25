@@ -742,6 +742,9 @@ pub fn build(b: *std.Build) void {
     // multi-connection test below, which drives an AIS name from the wire to
     // the row the targets dialog shows.
     var ais_wasm: ?std.Build.LazyPath = null;
+    // The ownship module is installed like the others AND handed to the test of
+    // the instruments below, which reads the hull that it draws.
+    var ownship_wasm: ?std.Build.LazyPath = null;
     // The windline module is the install test's payload: the walkthrough's
     // downwind plugin under the id its package carries.
     var windline_wasm: ?std.Build.LazyPath = null;
@@ -790,6 +793,7 @@ pub fn build(b: *std.Build) void {
         }
         if (std.mem.eql(u8, name, "nmea0183")) nmea_wasm = wasm_exe.getEmittedBin();
         if (std.mem.eql(u8, name, "signalk")) signalk_wasm = wasm_exe.getEmittedBin();
+        if (std.mem.eql(u8, name, "ownship")) ownship_wasm = wasm_exe.getEmittedBin();
         if (std.mem.eql(u8, name, "ais")) ais_wasm = wasm_exe.getEmittedBin();
 
         const id = manifestId(b, name);
@@ -1008,6 +1012,30 @@ pub fn build(b: *std.Build) void {
                 }
             }
 
+            // The instruments of one boat behind one row, from the bytes on a
+            // socket to the hull in the overlay store.
+            if (nmea_wasm != null and signalk_wasm != null and ownship_wasm != null) {
+                const inst_mod = b.createModule(.{
+                    .root_source_file = b.path("test/instruments_host.zig"),
+                    .target = target,
+                    .optimize = optimize,
+                    .link_libc = true,
+                });
+                inst_mod.addImport("plugins", plugins_mod);
+                inst_mod.addImport("owned", owned_mod);
+                inst_mod.addImport("host", host_mod);
+                inst_mod.addImport("overlay", ov_mod);
+                inst_mod.addAnonymousImport("nmea_plugin_wasm", .{ .root_source_file = nmea_wasm.? });
+                inst_mod.addAnonymousImport("nmea_manifest", .{ .root_source_file = b.path("plugins/nmea0183/manifest.json") });
+                inst_mod.addAnonymousImport("signalk_plugin_wasm", .{ .root_source_file = signalk_wasm.? });
+                inst_mod.addAnonymousImport("signalk_manifest", .{ .root_source_file = b.path("plugins/signalk/manifest.json") });
+                inst_mod.addAnonymousImport("ownship_plugin_wasm", .{ .root_source_file = ownship_wasm.? });
+                inst_mod.addAnonymousImport("ownship_manifest", .{ .root_source_file = b.path("plugins/ownship/manifest.json") });
+                const inst_run = b.addRunArtifact(b.addTest(.{ .root_module = inst_mod }));
+                b.step("instruments-host", "Run the test of two receivers and a magnetic compass").dependOn(&inst_run.step);
+                test_step.dependOn(&inst_run.step);
+            }
+
             // The ais module's collision alarm on the data path: the real
             // stores driven by hand, no gateway and no sockets. The overlay
             // store comes too, to prove what did and did not reach the chart.
@@ -1172,6 +1200,7 @@ pub fn build(b: *std.Build) void {
         "test/host_isolation.zig",
         "test/host_restart.zig",
         "test/ais_alarm.zig",
+        "test/instruments_host.zig",
         // Rooted by the bake-host step. It needs an exchange set, so it skips
         // without $LOOKOUT_BAKE_ARCHIVE rather than running as part of `test`.
         "test/bake_host.zig",

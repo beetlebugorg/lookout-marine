@@ -15,15 +15,21 @@
 //! published. It has one use: a server answers a subscription with the last
 //! value of each path, however old, and `cachedAgeMs` says how old.
 //!
-//! Nothing here talks to the host, so `zig test delta.zig` runs it natively.
-//! The only import is `std`.
+//! SOURCES. An update names the instrument it comes from. The name goes along as
+//! a number, because one server can carry two receivers and the plugin has to
+//! tell them apart.
+//!
+//! Nothing here talks to the host, so the tests run natively.
 
 const std = @import("std");
+const lk = @import("lk2");
 
 /// The vessel paths the host reads. Same names as the API's table.
 pub const Path = enum {
     position,
     heading_true,
+    heading_mag,
+    variation,
     cog_true,
     sog,
     depth,
@@ -36,6 +42,8 @@ pub const Path = enum {
         return switch (self) {
             .position => "navigation.position",
             .heading_true => "navigation.headingTrue",
+            .heading_mag => "navigation.headingMagnetic",
+            .variation => "navigation.magneticVariation",
             .cog_true => "navigation.courseOverGroundTrue",
             .sog => "navigation.speedOverGround",
             .depth => "environment.depth.belowTransducer",
@@ -54,7 +62,7 @@ const Conv = enum {
     /// Radians to degrees, wrapped into 0..360. A compass direction.
     compass,
     /// Radians to degrees, wrapped into -180..180. An angle off the bow,
-    /// positive to starboard.
+    /// positive to starboard, or a variation, positive to the east.
     signed,
     /// `{"longitude":..,"latitude":..}` to `{"lat":..,"lon":..}`.
     position,
@@ -73,6 +81,8 @@ const Mapping = struct {
 pub const vocabulary = [_]Mapping{
     .{ .sk = "navigation.position", .to = .position, .conv = .position },
     .{ .sk = "navigation.headingTrue", .to = .heading_true, .conv = .compass },
+    .{ .sk = "navigation.headingMagnetic", .to = .heading_mag, .conv = .compass },
+    .{ .sk = "navigation.magneticVariation", .to = .variation, .conv = .signed },
     .{ .sk = "navigation.courseOverGroundTrue", .to = .cog_true, .conv = .compass },
     .{ .sk = "navigation.speedOverGround", .to = .sog, .conv = .same },
     .{ .sk = "environment.depth.belowTransducer", .to = .depth, .conv = .same },
@@ -102,27 +112,32 @@ pub const Value = union(enum) {
 pub const Update = struct {
     path: Path,
     value: Value,
+    /// The instrument, from `$source`.
+    source: lk.SourceId = 0,
+    kind: lk.SourceKind = .sent,
     /// The time the server put on the value, or null when it put none.
     at_ms: ?i64 = null,
 };
 
-/// One delta may carry every path in the vocabulary at once.
-pub const max_updates = vocabulary.len;
+/// One delta may carry every path in the vocabulary at once, from more than one
+/// source. What is over four sources for each path is left out.
+pub const max_updates = vocabulary.len * 4;
 
 pub const Updates = struct {
     buf: [max_updates]Update = undefined,
     n: usize = 0,
+    /// The MMSI of the boat, when the server said it.
+    mmsi: ?u32 = null,
 
     pub fn slice(self: *const Updates) []const Update {
         return self.buf[0..self.n];
     }
 
-    /// The newest value for a path replaces an earlier one in the same
-    /// document. A delta with two sources for one path is the server's
-    /// arbitration to make, not this plugin's.
+    /// The newest value of one source for a path replaces an earlier one in the
+    /// same document. Two sources stay two values, and the caller picks one.
     fn put(self: *Updates, u: Update) void {
         for (self.buf[0..self.n]) |*old| {
-            if (old.path == u.path) {
+            if (old.path == u.path and old.source == u.source) {
                 old.* = u;
                 return;
             }
@@ -214,7 +229,10 @@ fn bare(context: []const u8) []const u8 {
 pub fn mmsiOf(context: []const u8) ?u32 {
     const id = bare(context);
     if (!std.mem.startsWith(u8, id, mmsi_prefix)) return null;
-    const digits = id[mmsi_prefix.len..];
+    return mmsiDigits(id[mmsi_prefix.len..]);
+}
+
+fn mmsiDigits(digits: []const u8) ?u32 {
     if (digits.len != 9 or digits[0] == '0') return null;
     for (digits) |c| {
         if (c < '0' or c > '9') return null;
@@ -378,10 +396,36 @@ pub fn parse(
     return target(mmsi, updates.array.items, counts);
 }
 
+/// The instrument behind one update. `$source` names it. An older server sends
+/// the object `source` in its place, and `$source` is the label and the address
+/// out of that, with a dot between them.
+fn sourceOf(update: std.json.Value) lk.SourceId {
+    if (update != .object) return lk.sourceId("");
+    if (jstr(update.object.get("$source"))) |name| return lk.sourceId(name);
+    const s = update.object.get("source") orelse return lk.sourceId("");
+    if (s != .object) return lk.sourceId("");
+    const label = jstr(s.object.get("label")) orelse "";
+    const address = jstr(s.object.get("src")) orelse jstr(s.object.get("talker")) orelse "";
+    var buf: [128]u8 = undefined;
+    const name = std.fmt.bufPrint(&buf, "{s}.{s}", .{ label, address }) catch label;
+    return lk.sourceId(name);
+}
+
+/// Our own transponder, heard on the radio, comes back as the own ship when the
+/// server knows the MMSI of the boat. It has the position of a GPS, some seconds
+/// late, so it waits behind each instrument. `AI` is the talker of AIS.
+fn kindOf(update: std.json.Value) lk.SourceKind {
+    if (update != .object) return .sent;
+    const name = jstr(update.object.get("$source")) orelse return .sent;
+    return if (std.mem.endsWith(u8, name, ".AI")) .derived else .sent;
+}
+
 fn own(updates: []const std.json.Value, counts: *Counts) Outcome {
     var out = Updates{};
     for (updates) |u| {
         const at_ms = timeOf(u);
+        const source = sourceOf(u);
+        const kind = kindOf(u);
         for (valuesOf(u)) |v| {
             const item = switch (v) {
                 .object => |x| x,
@@ -389,15 +433,22 @@ fn own(updates: []const std.json.Value, counts: *Counts) Outcome {
             };
             const sk_path = jstr(item.get("path")) orelse continue;
             const raw = item.get("value") orelse continue;
+            // What the vessel is, and not what it measures.
+            if (sk_path.len == 0) {
+                if (raw == .object) {
+                    if (jstr(raw.object.get("mmsi"))) |digits| out.mmsi = mmsiDigits(digits) orelse out.mmsi;
+                }
+                continue;
+            }
             const m = lookup(sk_path) orelse {
                 counts.unmapped += 1;
                 continue;
             };
             const value = convert(m.conv, raw) orelse continue;
-            out.put(.{ .path = m.to, .value = value, .at_ms = at_ms });
+            out.put(.{ .path = m.to, .value = value, .source = source, .kind = kind, .at_ms = at_ms });
         }
     }
-    if (out.n == 0) return .ignored;
+    if (out.n == 0 and out.mmsi == null) return .ignored;
     counts.used += 1;
     return .{ .own = out };
 }
@@ -449,8 +500,9 @@ fn target(mmsi: u32, updates: []const std.json.Value, counts: *Counts) Outcome {
                 .heading_true => if (value == .number) {
                     g.heading = value.number;
                 },
-                // Depth and wind belong to the boat carrying the instrument.
-                // Another vessel's are not this chart's business.
+                // Depth, wind and the magnetic compass belong to the boat
+                // carrying the instrument. Another vessel's are not this
+                // chart's business.
                 else => counts.unmapped += 1,
             }
         }
@@ -551,6 +603,8 @@ fn expectNumber(u: Updates, path: Path, expected: f64, eps: f64) !void {
 test "path text matches the host's vocabulary" {
     try t.expectEqualStrings("navigation.position", Path.position.text());
     try t.expectEqualStrings("navigation.headingTrue", Path.heading_true.text());
+    try t.expectEqualStrings("navigation.headingMagnetic", Path.heading_mag.text());
+    try t.expectEqualStrings("navigation.magneticVariation", Path.variation.text());
     try t.expectEqualStrings("navigation.courseOverGroundTrue", Path.cog_true.text());
     try t.expectEqualStrings("navigation.speedOverGround", Path.sog.text());
     try t.expectEqualStrings("environment.depth.belowTransducer", Path.depth.text());
@@ -590,14 +644,26 @@ test "the same delta is own ship once the hello has named that MMSI" {
     try expectNumber(out.own, .cog_true, fx.spec_data_model_expect.cog_deg, 1e-12);
 }
 
-test "two sources for one path in one delta: the last one is published" {
+test "two sources for one path in one delta stay two values" {
     var h = Harness.init();
     defer h.deinit();
     h.self_id = fx.spec_multiple_values_identity;
     const out = h.read(fx.spec_multiple_values);
     try t.expect(out == .own);
-    try t.expectEqual(@as(usize, 1), out.own.slice().len);
-    try expectNumber(out.own, .cog_true, fx.spec_multiple_values_expect_cog_deg, 1e-12);
+    const got = out.own.slice();
+    try t.expectEqual(@as(usize, 2), got.len);
+    try t.expect(got[0].source != got[1].source);
+    try t.expectApproxEqAbs(fx.spec_multiple_values_expect_cog_deg, got[1].value.number, 1e-12);
+}
+
+test "the object source and the name $source are the same instrument" {
+    var h = Harness.init();
+    defer h.deinit();
+    const a = h.read("{\"updates\":[{\"$source\":\"n2k.17\",\"values\":[{\"path\":\"navigation.speedOverGround\",\"value\":1}]}]}").own.slice()[0];
+    const b = h.read("{\"updates\":[{\"source\":{\"label\":\"n2k\",\"src\":\"17\"},\"values\":[{\"path\":\"navigation.speedOverGround\",\"value\":1}]}]}").own.slice()[0];
+    const c = h.read("{\"updates\":[{\"values\":[{\"path\":\"navigation.speedOverGround\",\"value\":1}]}]}").own.slice()[0];
+    try t.expectEqual(a.source, b.source);
+    try t.expect(c.source != a.source);
 }
 
 test "a vessel named by UUID has no MMSI and is counted" {
@@ -668,6 +734,27 @@ test "an angle arrives in radians and publishes in degrees" {
     // A plugin that passed the number through would put the boat on a
     // heading of 1.57 degrees.
     try expectNumber(out.own, .heading_true, 90.0, 1e-12);
+}
+
+test "a magnetic heading and a variation arrive as themselves, west negative" {
+    var h = Harness.init();
+    defer h.deinit();
+    const out = h.read(fx.magnetic_delta);
+    try t.expect(out == .own);
+    try t.expectEqual(@as(usize, 2), out.own.slice().len);
+    try expectNumber(out.own, .heading_mag, 90.0, 1e-9);
+    try expectNumber(out.own, .variation, -10.0, 1e-9);
+}
+
+test "the server says the MMSI of the boat under the empty path" {
+    var h = Harness.init();
+    defer h.deinit();
+    const out = h.read("{\"updates\":[{\"values\":[{\"path\":\"\",\"value\":{\"mmsi\":\"899000808\"}}]}]}");
+    try t.expect(out == .own);
+    try t.expectEqual(@as(?u32, 899000808), out.own.mmsi);
+    // A name alone is no value of ours, and half a number is no MMSI.
+    try t.expect(h.read("{\"updates\":[{\"values\":[{\"path\":\"\",\"value\":{\"name\":\"COPPER KETTLE\"}}]}]}") == .ignored);
+    try t.expect(h.read("{\"updates\":[{\"values\":[{\"path\":\"\",\"value\":{\"mmsi\":\"8990\"}}]}]}") == .ignored);
 }
 
 test "a compass direction wraps into 0..360 and never reads negative" {

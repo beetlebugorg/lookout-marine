@@ -58,7 +58,8 @@ instruments are connected.
 | `navigation.position` | RMC, GGA |
 | `navigation.speedOverGround` | RMC, VTG |
 | `navigation.courseOverGroundTrue` | RMC, VTG |
-| `navigation.headingTrue` | HDT, HDG, VHW |
+| `navigation.headingTrue` | HDT, VHW, or a magnetic heading plus the variation |
+| `navigation.headingMagnetic` | HDM, HDG, VHW |
 | `environment.depth.belowTransducer` | DPT, DBT |
 | `environment.wind.speedApparent`, `environment.wind.angleApparent` | MWV (apparent) |
 | `environment.wind.directionTrue`, `environment.wind.speedTrue` | MWD |
@@ -71,7 +72,7 @@ An XDR carries a list of transducers a boat's own instruments name, so a
 value is found by its name and never by its place in the list. A boat
 whose instruments call heel something else publishes nothing for it.
 
-**From `signalk`**, the first eight of those paths, read from a Signal K
+**From `signalk`**, the first nine of those paths, read from a Signal K
 server's deltas and converted to the store's units (Signal K carries radians;
 the store carries degrees).
 
@@ -79,6 +80,10 @@ the store carries degrees).
 `signalk` reads vessel contexts. Position reports, static names, and type 21
 aids to navigation including virtual ones. Read it with `subscribeAis`, not
 a path.
+
+Behind one connection there can be several instruments for one path. Both plugins
+keep to the first one, by the talker or by `$source`, until it is silent for five
+seconds. `lk.Hold` is the table that does this, and your plugin can use it too.
 
 A sentence with an empty field publishes nothing for it, so an absent value
 ages out instead of arriving as a guess. Two plugins publishing the same path

@@ -11,10 +11,11 @@
 //!     one whole document and `Framer` in `.ws` mode passes it straight
 //!     through.
 //!
-//! The only import is `std`, so `zig test transport.zig` runs natively while
-//! the same file compiles into the wasm module.
+//! Nothing here talks to the host, so the tests run natively while the same file
+//! compiles into the wasm module.
 
 const std = @import("std");
+const delta = @import("delta.zig");
 
 /// Which stream a connection uses.
 pub const Kind = enum {
@@ -56,8 +57,14 @@ pub const max_doc = 8192;
 ///
 /// A TCP stream starts with NO subscription — Signal K 1.8.2 fixes the initial
 /// policy at `none` — so a client that sends nothing receives nothing after
-/// the hello. This asks for every path of every vessel, because the plugin
-/// publishes own ship AND the AIS targets the server holds.
+/// the hello. This asks for the paths that the plugin reads, of every vessel,
+/// because it publishes own ship AND the AIS targets the server holds. A server
+/// has hundreds of paths, of engines, tanks and batteries, and each one that
+/// nobody reads costs the WiFi and the battery.
+///
+/// THE EMPTY PATH IS ONE OF THEM. The name and the MMSI of a ship come under it,
+/// and the server leaves them out when the list does not name it. `name` is for
+/// servers that send the name as a path of its own.
 ///
 /// `instant` sends each change as it happens. The default policy is `ideal`,
 /// which repeats a value that did not change; a repeat is a store write that
@@ -74,8 +81,15 @@ pub const subscribe_all =
 
 /// The same subscription with no line terminator, for a websocket: one message
 /// is already one document, so a CR LF inside it is two bytes of noise.
-pub const subscribe_body =
-    "{\"context\":\"*\",\"subscribe\":[{\"path\":\"*\",\"policy\":\"instant\"}]}";
+pub const subscribe_body = blk: {
+    var text: []const u8 = "{\"context\":\"*\",\"subscribe\":[" ++ row("") ++ "," ++ row("name");
+    for (delta.vocabulary) |m| text = text ++ "," ++ row(m.sk);
+    break :blk text ++ "]}";
+};
+
+fn row(comptime path: []const u8) []const u8 {
+    return "{\"path\":\"" ++ path ++ "\",\"policy\":\"instant\"}";
+}
 
 /// Reassembles whole JSON documents from arbitrary byte chunks.
 ///
@@ -285,10 +299,16 @@ test "the subscription is one line of the shape the spec's schema requires" {
     // The schema requires both keys.
     try t.expectEqualStrings("*", root.object.get("context").?.string);
     const items = root.object.get("subscribe").?.array.items;
-    try t.expectEqual(@as(usize, 1), items.len);
-    try t.expectEqualStrings("*", items[0].object.get("path").?.string);
-    try t.expectEqualStrings("instant", items[0].object.get("policy").?.string);
-    // One clock for a path and all vessels: a limit here loses ships.
-    try t.expect(items[0].object.get("minPeriod") == null);
-    try t.expect(items[0].object.get("period") == null);
+    try t.expectEqual(delta.vocabulary.len + 2, items.len);
+    for (items) |item| {
+        try t.expectEqualStrings("instant", item.object.get("policy").?.string);
+        // One clock for a path and all vessels: a limit here loses ships.
+        try t.expect(item.object.get("minPeriod") == null);
+        try t.expect(item.object.get("period") == null);
+    }
+    // The names of the ships, and then each path that the plugin reads.
+    try t.expectEqualStrings("", items[0].object.get("path").?.string);
+    try t.expectEqualStrings("name", items[1].object.get("path").?.string);
+    for (delta.vocabulary, items[2..]) |m, item|
+        try t.expectEqualStrings(m.sk, item.object.get("path").?.string);
 }
