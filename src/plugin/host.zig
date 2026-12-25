@@ -1421,8 +1421,9 @@ pub const Host = struct {
     /// What the consent sheet shows, as JSON, without installing anything:
     /// `{"id":..,"name":..,"version":..,"sentences":[..]}`. When the id is
     /// already loaded it adds `"installed":{"version":..,"origin":..,
-    /// "adds":[..],"drops":[..],"downgrade":bool}` so the sheet can call out
-    /// the delta, downgrades included. A refused package answers
+    /// "adds":[..],"off":[..],"drops":[..],"downgrade":bool}` so the sheet can call out
+    /// the delta, downgrades included. `off` is what the mariner switched off
+    /// and stays so; `adds` does not name it. A refused package answers
     /// `{"error":"…"}` with the sentence the shell shows.
     pub fn inspectPackage(self: *Host, path: []const u8, out: *std.ArrayList(u8)) error{OutOfMemory}!void {
         const alloc = self.alloc;
@@ -1450,8 +1451,16 @@ pub const Host = struct {
             try out.appendSlice(alloc, ",\"installed\":{\"version\":");
             try writeJsonString(out, alloc, have.manifest.version);
             try out.print(alloc, ",\"origin\":\"{s}\"", .{@tagName(have.origin)});
+            // What the mariner switched off is not asked for again: it stays
+            // off, and the sheet says so.
+            const off = self.switchedOff(up.manifest.id).intersectWith(up.manifest.caps);
+            var part = up.manifest;
+            part.caps = up.manifest.caps.differenceWith(off);
             try out.appendSlice(alloc, ",\"adds\":[");
-            try writeSentences(out, alloc, &up.manifest, &have.manifest);
+            try writeSentences(out, alloc, &part, &have.manifest);
+            part.caps = off;
+            try out.appendSlice(alloc, "],\"off\":[");
+            try writeSentences(out, alloc, &part, null);
             try out.appendSlice(alloc, "],\"drops\":[");
             try writeSentences(out, alloc, &have.manifest, &up.manifest);
             try out.print(alloc, "],\"downgrade\":{s}}}", .{
@@ -1482,13 +1491,24 @@ pub const Host = struct {
         defer self.alloc.free(final);
         const cwd = std.Io.Dir.cwd();
 
+        // A permission that the mariner switched off stays off, or an author
+        // could have it back for a new version number. It is written before
+        // anything is replaced, so a disk that refuses it changes nothing.
+        const off = self.switchedOff(up.manifest.id).intersectWith(up.manifest.caps);
+        if (off.count() > 0) {
+            const path_of = try std.fs.path.join(self.alloc, &.{ up.tmp_path, grants_file });
+            defer self.alloc.free(path_of);
+            self.writeGrants(path_of, up.manifest.caps.differenceWith(off)) catch |e|
+                return self.refuse("Cannot write to the plugin directory: {s}.", .{@errorName(e)});
+        }
+
         var developer_stays = false;
         if (self.entryFor(up.manifest.id)) |have| {
             if (have.origin == .developer) {
                 developer_stays = true;
             } else {
-                // Consent was re-asked with the delta on the sheet, so the
-                // old instance, its files and its grants file all go.
+                // The sheet asked for what is new, so the old instance and its
+                // files all go.
                 self.unload(have);
             }
         }
@@ -1639,16 +1659,45 @@ pub const Host = struct {
     fn persistGrants(self: *Host, id: []const u8, caps: broker.Caps) !void {
         const e = self.entryFor(id) orelse return Error.UnknownPlugin;
         if (e.dir.len == 0) return;
+        const final = try self.grantsPath(e.origin, e.dir, id);
+        defer self.alloc.free(final);
+        try self.writeGrants(final, caps);
+    }
+
+    fn writeGrants(self: *Host, final: []const u8, caps: broker.Caps) !void {
         var json: std.ArrayList(u8) = .empty;
         defer json.deinit(self.alloc);
         try writeGrantsJson(&json, self.alloc, caps);
-        const final = try self.grantsPath(e.origin, e.dir, id);
-        defer self.alloc.free(final);
         const tmp = try std.fmt.allocPrint(self.alloc, "{s}.tmp", .{final});
         defer self.alloc.free(tmp);
         const cwd = std.Io.Dir.cwd();
         try cwd.writeFile(io, .{ .sub_path = tmp, .data = json.items });
         try cwd.rename(tmp, cwd, final, io);
+    }
+
+    /// The permissions that the mariner switched off for the installed copy of
+    /// this id. The running copy says it, and the files say it when a
+    /// developer copy runs in its place. A file that will not read turns off
+    /// everything, as it does at a load.
+    fn switchedOff(self: *Host, id: []const u8) broker.Caps {
+        if (self.entryFor(id)) |have| {
+            if (have.origin == .installed) return have.manifest.caps.differenceWith(have.grants);
+        }
+        const root = self.installRoot() catch return .empty;
+        const dir_path = std.fs.path.join(self.alloc, &.{ root, id }) catch return .full;
+        defer self.alloc.free(dir_path);
+        var dir = std.Io.Dir.cwd().openDir(io, dir_path, .{}) catch return .empty;
+        defer dir.close(io);
+        const text = dir.readFileAlloc(io, grants_file, self.alloc, .limited(max_grants_bytes)) catch |e|
+            return if (e == error.FileNotFound) .empty else .full;
+        defer self.alloc.free(text);
+        const granted = parseGrants(self.alloc, text) orelse return .full;
+        // What the old copy never asked for was never switched off.
+        const old_text = dir.readFileAlloc(io, "manifest.json", self.alloc, .limited(max_manifest_bytes)) catch return .full;
+        defer self.alloc.free(old_text);
+        var old = parseManifest(self.alloc, old_text) catch return .full;
+        defer old.deinit(self.alloc);
+        return old.caps.differenceWith(granted);
     }
 
     /// Take the plugin's persisted storage with it. The broker keeps the file
