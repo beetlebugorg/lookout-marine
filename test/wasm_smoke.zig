@@ -57,3 +57,37 @@ test "a small file that asks for much memory is no plugin" {
     try std.testing.expectError(error.LoadFailed, wasm.Module.load("\x00asm\x01\x00\x00\x00" ++ "\x07\x04\x80\xc2\xd7\x2f", &err));
     try std.testing.expect(err.msg().len > 0);
 }
+
+// Two modules with the five exports and one more thing each, as hex.
+// The start function is an empty loop:
+const start_loop = "0061736d010000000128076000006000017f60017f017f60027f7f0060027f7f017f60047f7e7f7f017f60047f7f7f7f017f" ++
+    "0307060102030405000503010001074407066c6b5f6162690000086c6b5f616c6c6f630001076c6b5f667265650002086c6b" ++
+    "5f73746172740003086c6b5f6576656e7400040372756e0005066d656d6f727902000801050a2106040041010b0500418008" ++
+    "0b02000b040041000b040041000b070003400c000b0b";
+// `run` makes a list of arrays and keeps each one:
+const list_of_arrays = "0061736d01000000012b086000006000017f60017f017f60027f7f0060027f7f017f60047f7e7f7f017f5e78015f02630601" ++
+    "6307010307060102030405000506010180028002074407066c6b5f6162690000086c6b5f616c6c6f630001076c6b5f667265" ++
+    "650002086c6b5f73746172740003086c6b5f6576656e7400040372756e0005066d656d6f727902000a3106040041010b0500" ++
+    "4180080b02000b040041000b040041000b1701016307034041e807fb07062000fb000721000c000b0b";
+
+fn load(comptime hex: []const u8, err: *wasm.ErrBuf) !wasm.Module {
+    var bytes: [hex.len / 2]u8 = undefined;
+    return wasm.Module.load(try std.fmt.hexToBytes(&bytes, hex), err);
+}
+
+test "a start function with no end does not hold the host" {
+    var err: wasm.ErrBuf = .{};
+    var module = try load(start_loop, &err);
+    defer module.deinit();
+    try std.testing.expectError(error.InstantiateFailed, wasm.Instance.create(module, .{ .start_ms = 50 }, &err));
+}
+
+test "the objects of the garbage collector count in the memory of a plugin" {
+    var err: wasm.ErrBuf = .{};
+    var module = try load(list_of_arrays, &err);
+    defer module.deinit();
+    const inst = try wasm.Instance.create(module, .{}, &err);
+    defer inst.destroy();
+    try std.testing.expectError(error.Trap, inst.call(inst.lookup("run").?, &.{}, &.{}));
+    try std.testing.expectEqualStrings("memory limit exceeded", inst.exception().?);
+}

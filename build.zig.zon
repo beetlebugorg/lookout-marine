@@ -26,8 +26,8 @@
         .charttable_local = .{ .path = "../charttable", .lazy = true },
         // The WebAssembly engine that runs the plugins: the module `wasm`.
         .ztcl = .{
-            .url = "git+https://github.com/beetlebugorg/ztcl#ce6e9742ef402d09d270e6b00a72e93523f926b5",
-            .hash = "ztcl-1.0.0-beta.29-WhPN_nnMjAGPZQupkFyoDqk6bTtSGnPg4ZQHMgPQeh2H",
+            .url = "git+https://github.com/beetlebugorg/ztcl#dbd63ef30f58632e670a2d3703bf038761a973cd",
+            .hash = "ztcl-1.0.0-beta.29-WhPN_rT3jAEIflcatgLY6xMPjc60uT7-mQcqvwG-o4Bi",
         },
     },
     .paths = .{ "build.zig", "build.zig.zon", "src", "shaders", "vendor", "include" },
