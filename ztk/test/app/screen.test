@@ -1535,7 +1535,8 @@ test alarm.banner-place {the words of the app stand in the middle of the top row
         drive::Settle
         lassign [box .what] x y x1 y1
         set was [box .what]
-        lappend out [expr {abs(($x + $x1) / 2.0 - [winfo width .] / 2.0) <= 1}]
+        # In the middle, or whole and as near to it as the compass lets them be
+        lappend out [expr {abs(($x + $x1) / 2.0 - [winfo width .] / 2.0) <= 1 || $x1 == [lindex [box .compass] 0] - 8}]
         set seen {}
         foreach alerts [list [list [danger 1 alarm]] [list [danger 1 alarm] [danger 2 alarm]] [list [danger 1 alarm] [danger 2 alarm] [danger 3 warning]]] {
             set ::core::alerts $alerts
@@ -1557,6 +1558,23 @@ test alarm.banner-place {the words of the app stand in the middle of the top row
     }
     set out
 } -result {1 1 foot 1 1 1 foot 1}
+
+# At 360 points the words were cut at "Old charts can miss a dang" (the walk of
+# 2026-12-25): the middle has less room at its right than at its left there.
+test alarm.banner-whole {the words of the app are whole in the smallest phone, and still in the middle where they fit} -body {
+    set out {}
+    foreach size {360x640 390x844 800x480} {
+        screen_on computer
+        wm geometry . $size
+        hud::status old "Old charts can miss a danger"
+        drive::Settle
+        lassign [box .what] x y x1 y1
+        set need [expr {[font measure {Inter -16 bold} "Old charts can miss a danger"] + 28}]
+        lappend out [expr {$x1 - $x >= $need}] [expr {$x1 <= [lindex [box .compass] 0]}] [expr {abs(($x + $x1) / 2.0 - [winfo width .] / 2.0) <= 1}] [wrong]
+        hud::status old ""
+    }
+    set out
+} -result {1 1 0 {} 1 1 0 {} 1 1 1 {}}
 
 test alarm.banner-2 {at most two, the first one the most urgent, and a count of the others} -body {
     screen_on computer alerts [list [danger 1 alarm] [danger 2 warning] [danger 3 warning] [danger 4 warning]]

@@ -443,9 +443,13 @@ proc screen::Place {} {
         # What the app says stands in the middle of the row, and the name of the
         # thing under the cross at its left, where its report opens.
         if {[hud::called] eq ""} {
-            set between [expr {2 * min($center - $x, $x1 - $::hud::size - $gap - $center)}]
-            lassign [hud::whatsize [expr {min(480, max(120, $between))}]] wide_ high_
-            place .what -x [expr {$center - [hud::whatwide] / 2}] -y [lindex $line 1] -anchor nw -width $wide_ -height $high_
+            # In the middle when the words fit there, as on a panel. A small phone
+            # has less room at the right of the middle than the words need, so
+            # they go to the left as far as it takes to be whole.
+            set end [expr {$x1 - $::hud::size - $gap}]
+            lassign [hud::whatsize [expr {min(480, max(120, $end - $x))}]] wide_ high_
+            set left_ [expr {max($x, min($center - [hud::whatwide] / 2, $end - [hud::whatwide]))}]
+            place .what -x $left_ -y [lindex $line 1] -anchor nw -width $wide_ -height $high_
         } else {
             lassign [hud::whatsize $room] wide_ high_
             place .what -x $x -y [lindex $line 1] -anchor nw -width $wide_ -height $high_
