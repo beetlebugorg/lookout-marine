@@ -31,7 +31,7 @@ bad scheme "red": must be one of day, dusk, night
 LOOKOUT mariner ARGS
 ```
 
-## Names of the settings
+## Finding the name of a setting
 
 | Name | Values |
 |---|---|

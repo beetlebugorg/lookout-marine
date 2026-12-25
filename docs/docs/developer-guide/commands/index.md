@@ -6,7 +6,7 @@ title: The chart commands
 
 Lookout is a program with the chart, the plugins, and the settings in it. The window around the chart is written in Tcl. Each button of the app calls a command such as `lookout::chart zoom 1`, and your script can call the same ones.
 
-`lookout SCRIPT.tcl ?ARGUMENT ...?` starts Lookout with your script in place of the app.
+`lookout SCRIPT.tcl ?ARGUMENT ...?` starts Lookout with your script in place of the app. After a [build of the app](https://github.com/beetlebugorg/lookout-marine/blob/main/ztk/README.md) the program is `ztk/zig-out/bin/lookout`.
 
 ## Writing a chart app in a few lines
 
@@ -17,10 +17,17 @@ package require Tk
 pack [ttk::frame .bar] -fill x
 pack [ttk::button .bar.in -text "Zoom in" -command {lookout::chart zoom 1}] -side left
 pack [ttk::button .bar.out -text "Zoom out" -command {lookout::chart zoom -1}] -side left
-pack [ttk::label .bar.scale] -side right
+pack [ttk::label .bar.text] -side right
 pack [lookout::view .chart -width 800 -height 600] -fill both -expand 1
 
-lookout::chart open $argv
+set shown {}
+bind . <<LookoutLibrary>> {
+    if {[lookout::library charts] ne $shown} {
+        set shown [lookout::library charts]
+        lookout::chart open $shown
+    }
+    .bar.text configure -text [dict get [lookout::library progress] reason]
+}
 bind . <<LookoutChart>> {
     if {[lookout::chart state] eq "open"} {
         lookout::chart fit
@@ -28,21 +35,24 @@ bind . <<LookoutChart>> {
     }
 }
 bind . <<LookoutView>> {
-    .bar.scale configure -text [lookout::format scale [lookout::chart scale]]
+    .bar.text configure -text [lookout::format scale [lookout::chart scale]]
 }
+lookout::library prepare [lindex $argv 0]
 ```
 
-The event `<<LookoutChart>>` comes again for each change of the chart. So the script takes its binding away after the first `fit`; else each zoom would jump back.
-
-Start it with a chart:
+Load a chart from NOAA, for example the [harbor of Annapolis](https://charts.noaa.gov/ENCs/US5MD1MC.zip). Then start the script with it:
 
 ```sh
-lookout small.tcl US5MD1MC.pmtiles
+lookout small.tcl US5MD1MC.zip
 ```
 
 ![The small app: two buttons and the scale above the harbor of Annapolis](../../img/commands-small.webp)
 
-`lookout::view PATH ?-width N? ?-height N? ?-background COLOR?` makes the widget that shows the chart. The program has one chart at a time. Put your buttons beside it or above it, as with each other widget.
+- `lookout::view PATH ?-width N? ?-height N? ?-background COLOR?` makes the widget that shows the chart. The program has one chart at a time. Put your buttons beside it or above it, as with each other widget.
+- `lookout::library prepare` makes a chart that Lookout can draw from the file of NOAA, and puts it on the list of your charts. The next start is faster. When the file has no chart, the script writes the reason where the scale is.
+- `<<LookoutChart>>` comes again for each change of the chart. So the script takes its binding away after the first `fit`. Else each zoom would jump back.
+
+**This app shows no alarm and sounds none.** The plugins run in it, and the watch for a collision too, but nobody hears it. Read [Showing and confirming an alarm](boat.md#showing-and-confirming-an-alarm) before you take a script on the water.
 
 ## State, actions, and questions
 
@@ -62,20 +72,11 @@ The examples on these pages use this command for the answers:
 proc answer {result value} { puts [list $result $value] }
 ```
 
-`puts` writes to the error output of the program.
+There is no prompt: put a line into your script, with `puts` for its answer, such as `puts [lookout::chart scale]`. `puts` writes to the error output of the program.
 
-A line that starts with `% ` is what you write. The lines below it are the answer. `...` stands for text that the page leaves out, and long numbers are rounded. All examples show the harbor of Annapolis, chart US5MD1MC of NOAA, in a window of 800 by 600.
+In the examples, a line that starts with `% ` is what you write. The lines below it are the answer. `...` stands for text that the page leaves out, and long numbers are rounded. All examples show the harbor of Annapolis, chart US5MD1MC of NOAA, in a window of 800 by 600.
 
-| Page | Areas |
-|---|---|
-| [The view of the chart](chart.md) | `chart`, `raster`, `font` |
-| [Objects and marks](objects.md) | `pick`, `marker` |
-| [Settings of the chart](settings.md) | `mariner`, `setup` |
-| [Chart files](library.md) | `library`, `online`, `noaa` |
-| [The boat and the ships](boat.md) | `boat`, `alert`, `table` |
-| [Plugins](plugins.md) | `plugin` |
-| [Text for a person](formats.md) | `format`, `parse`, `build` |
-
+This zooms in, and asks for the place in the middle of the window:
 
 ```tcl
 % lookout::chart scale
@@ -89,7 +90,21 @@ ok {-76.47 38.97}
 
 An action does not change the state before the next picture. So a script that zooms and then reads the scale in the next line reads the old scale. Read it at the event `<<LookoutView>>`.
 
-## Units of the values
+## Finding a command
+
+Each page has the commands of one task:
+
+| Page | Areas |
+|---|---|
+| [The view of the chart](chart.md) | `chart`, `raster`, `font` |
+| [Objects and marks](objects.md) | `pick`, `marker` |
+| [Settings of the chart](settings.md) | `mariner`, `setup` |
+| [Chart files](library.md) | `library`, `online`, `noaa` |
+| [The boat and the ships](boat.md) | `boat`, `alert`, `table` |
+| [Plugins](plugins.md) | `plugin` |
+| [Text for a person](formats.md) | `format`, `parse`, `build` |
+
+## Reading the units of a value
 
 - A distance is in meters, a speed in meters per second, a direction in degrees from true north, and a time in seconds.
 - A place is always `LON LAT`, in this order.
