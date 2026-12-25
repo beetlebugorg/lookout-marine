@@ -40,6 +40,7 @@ pages {
     docs/docs/user-guide/signal-k-servers.md  user-guide/signal-k-servers/  "Signal K servers"
     docs/docs/user-guide/your-boat.md  user-guide/your-boat/  "Your boat on the chart"
     docs/docs/user-guide/ais-traffic.md  user-guide/ais-traffic/  "AIS traffic"
+    docs/docs/user-guide/files-and-backups.md  user-guide/files-and-backups/  "Files and backups"
     group {Developer guide}
     docs/docs/developer-guide/architecture.md  developer-guide/architecture/  "Architecture"
     docs/docs/developer-guide/macos.md  developer-guide/macos/  "macOS, iPadOS and iOS"
