@@ -10,8 +10,9 @@ Each recipe is one thing you might want a plugin to do, the permissions it
 needs, and a complete short example. If a recipe runs longer than a screen,
 that is a problem with the API rather than the recipe. Report it.
 
-Every listing below is the whole plugin except the manifest. There is no setup
-step, no event loop and no teardown; Lookout runs all three for every plugin.
+A listing shows the part that the recipe is about, and the lines below go above
+each one. Where a listing reads `inputs`, declare the inputs that it names. There
+is no setup step, no event loop and no teardown; Lookout runs all three for every plugin.
 The imports, the manifest and the compile command are the ones
 [Build your first plugin](build-your-first.md) walks through; a recipe drops
 into that setup unchanged.
@@ -348,7 +349,7 @@ Reference: [AIS_CHANGED](wire.md#ais_changed).
 
 ## Publishing from an instrument network
 
-**Capabilities:** `net.tcp-client` or `net.udp` or `net.ws`, plus
+**Capabilities:** `{"net.tcp-client": ["local"]}`, plus
 `vessel.publish` and `ais.publish` for what you put in the chart.
 
 Declare the connection list once. Lookout owns the settings rows, one
@@ -481,7 +482,7 @@ Reference: [alert](wire.md#alert).
 
 ```zig
 pub fn draw(c: *lk.Chart) void {
-    c.status("TWD {d:.0} deg", .{wind});
+    c.status("TWD {d:.0} deg", .{inputs.twd.get()});
     // or, when something is wrong that is not a missing input:
     c.degraded("the chart is out of date", .{});
 }
@@ -512,7 +513,7 @@ Reference: [chrome_status](wire.md#chrome_status),
 
 **Capabilities:** `storage`.
 
-**Status: raw calls only.** The v2 library has no storage helper yet. Use
+These are raw calls. Use
 `lk.raw.storageSize`, `lk.raw.storageGet`, `lk.raw.storagePut` and
 `lk.raw.storageDelete`, which are the shim over the two host imports.
 
@@ -535,7 +536,7 @@ and [storage is small, and it is yours alone](rules.md#storage-is-small-and-it-i
 **Capabilities:** `{"net.http": ["nomads.ncep.noaa.gov"]}`. Name each host, and
 never write a bare `net.http`.
 
-**Status: raw calls only.** The SDK has no fetch helper yet. Use
+These are raw calls. Use
 `lk.raw.httpGet` or `lk.raw.httpFetch`, and take the answer in `onEvent`
 as `.http_response`.
 
@@ -561,11 +562,12 @@ Reference: [http_fetch](wire.md#http_fetch),
 
 **Capabilities:** `files`.
 
-**Status: raw calls only, and nothing can grant a file yet.** There is no
-`file_open` import and there never will be, because a plugin cannot name a path.
-A handle arrives as `.file_opened` because the mariner chose that file. The
-picker that would ask is not built, so today only the harness and the in-tree
-tests produce one.
+Claim the file type in your manifest, with `"file_types": [".grib2"]`. A file that
+the mariner opens then arrives as `.file_opened`. A plugin cannot name a path, so
+there is no call that opens a file.
+
+**Status: the dev harness only.** Its flag `--grant-file` hands your plugin a file.
+The Lookout app does not offer an opened file to a plugin yet.
 
 ```zig
 pub fn onEvent(e: lk.raw.Event) !void {
@@ -588,24 +590,39 @@ Reference: [file_read and file_write](wire.md#file_read-and-file_write) and
 
 ## Building an instrument display
 
-**Status: not buildable today.**
+**Capabilities:** `overlay.draw`, plus `vessel.read` for the value it shows.
 
-There is no way to put a number on the screen from a plugin. The overlay draws
-three things: symbols, lines and areas. None of them carries text. A plugin has
-two places where words reach the mariner, and neither works as an instrument:
+A canvas is an object you draw yourself, with paths, colors and text. This one
+is a depth readout that rides below own ship.
 
-- **a pick payload**, which shows rows of text when a symbol is hovered or
-  tapped;
-- **the status line**, which today goes to the log and is not shown on screen.
+```zig
+pub const inputs = struct {
+    pub const boat = lk.subscribePosition("navigation.position", .{});
+    pub const depth = lk.subscribeNumber("environment.depth.belowTransducer", .{ .label = "depth" });
+};
 
-What is coming is chrome readout blocks: a plugin declaring a readout, and the
-app drawing it in its own idiom beside the other instruments, the way a settings
-group is drawn today. That is not built, and no part of the ABI reserves it yet.
+pub fn draw(c: *lk.Chart) void {
+    var cv = c.canvas("depth", .{ .at = inputs.boat.get(), .anchor = .ownship, .space = .points });
 
-Until then, an instrument-shaped plugin reports through
-[the status line](#showing-live-status-per-connection-when-there-are-rows) and
-draws the thing itself (the guard ring, the layline, the vector) rather than a
-number about it.
+    // Level on the screen, however the chart is turned.
+    cv.screenAligned(true);
+    cv.fillStyle(.{ .token = .ownship });
+    cv.font(16, .bold);
+    cv.textAlign(.center);
+
+    var text: [16]u8 = undefined;
+    cv.fillText(std.fmt.bufPrint(&text, "{d:.1} m", .{inputs.depth.get()}) catch return, 0, 48);
+    cv.done();
+}
+```
+
+**The space is `.points`**, so the text keeps its size at every zoom. With `.geo`
+the coordinates are metres on the water, which is right for a range ring.
+
+`plugins/canvasdemo` is the worked example: a wind dial with a turning card and a
+level readout.
+
+Reference: [Drawing with a canvas](sdk/canvas.md).
 
 ## What to read next
 

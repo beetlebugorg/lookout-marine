@@ -18,7 +18,7 @@ overlay engine and watchdog as Lookout. What is missing is Lookout's window and 
 real boat.
 
 ```sh
-zig build plugin-dev            # zig-out/bin/lookout-plugin-dev
+zig build plugin-dev -Dplugins=true     # zig-out/bin/lookout-plugin-dev
 
 ./zig-out/bin/lookout-plugin-dev \
     --chart ~/Charts/ENC_ROOT/US5MD1MC/US5MD1MC.pmtiles \
@@ -27,8 +27,8 @@ zig build plugin-dev            # zig-out/bin/lookout-plugin-dev
     --view -76.4767,38.9763,15 --png out.png
 ```
 
-It needs the plugin host, so it builds only where the host does: macOS and iOS
-today, and `-Dplugins=true` with a WAMR archive elsewhere.
+It needs the plugin runtime. Build that once with `scripts/build-wamr.sh`, or with
+`scripts/build-wamr.sh linux-x64` on Linux.
 
 ## Flags
 
@@ -44,6 +44,7 @@ today, and `-Dplugins=true` with a WAMR archive elsewhere.
 | `--width W --height H` | Render size in pixels. Default 1600x1200. |
 | `--scheme day\|dusk\|night` | The palette. Default day. Run night to see what your colour tokens actually look like. |
 | `--print WHAT` | One of `all`, `deltas`, `overlay`, `alert`, `status`. Default `all`. |
+| `--table ID:KEY[:SORT[:desc]]` | Open a table that a plugin declares for the whole run, and sort it by a column. A plugin fills a table only while it is open. |
 | `--set-config [SECONDS@]ID JSON` | Change a plugin's settings, optionally at a replay second. Repeatable, applied in order. |
 | `--grant-file [SECONDS@]ID PATH` | Hand a plugin a file, optionally at a replay second, and print the handle it was given. |
 | `-h`, `--help` | The usage text. |
@@ -195,7 +196,7 @@ The reason it did not load is up there.
 ## Writing a golden test
 
 The generator is deterministic and the harness is a plain program with an exit
-code, so a plugin can be regression-tested without a Mac app in the loop.
+code, so a plugin can be regression-tested with no app in the loop.
 
 ```sh
 zig run tools/nmea_gen.zig -- test/annapolis.nmea

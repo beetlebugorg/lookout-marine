@@ -29,8 +29,8 @@ The walkthrough is in Zig, the language of the plugin SDK.
 - **Zig 0.17.** Lookout's build is Zig, and so is the walkthrough.
 - **A checkout of Lookout.** Note the commit you are on: the ABI is unstable,
   and this is what you will pin to.
-- **macOS.** It is the only platform where the whole loop (build, harness, app)
-  has been run.
+- **The plugin runtime.** Build it once, with `scripts/build-wamr.sh`. On Linux,
+  name the platform: `scripts/build-wamr.sh linux-x64`. It needs CMake.
 - **A baked chart**, a `.pmtiles` file. If you do not have one,
   [Getting your charts](../../user-guide/getting-started.md#getting-your-charts) takes
   about ten minutes.
@@ -152,14 +152,10 @@ symbol and area calls, the settings struct, connections, and publishing.
 
 ## Compiling the plugin
 
-`zig build plugins` builds plugins **in Lookout's tree**. It walks a fixed list
-of directory names in `build.zig`, so add yours:
-
-```zig
-for ([_][]const u8{ "echo", "nmea0183", "signalk", "ownship", "ais", "laylines", "windline", "downwind" }) |name| {
-```
-
-Then:
+`zig build plugins` builds every directory of `plugins/` that has a `main.zig`,
+so yours is built with the others. It checks your manifest with the same code as
+Lookout. When the manifest is wrong, the build stops and says why, for example
+`there is no capability "overlay.drow"`.
 
 ```sh
 zig build plugins
@@ -168,9 +164,8 @@ ls zig-out/plugins/
 # org.example.downwind.wasm
 ```
 
-There is no out-of-tree plugin project yet: no template, no package format and
-no `lkplug pack`. Building outside the tree means doing the same thing by hand.
-With Zig it is one command:
+Your plugin can also live in a repository of its own. Building it there is one
+command:
 
 ```sh
 zig build-exe -target wasm32-freestanding -Osmall -fno-entry -rdynamic \
@@ -183,19 +178,23 @@ what `lk.plugin` declared. The command emits `root.wasm`. Rename it to
 `plugins/common/` into your own project works too: `lk2.zig` and the three files
 under it import only `std`.
 
-The module is about 80 KB.
+The module is about 85 KB.
 
-The module is about 110 KB.
+To make a package of it, give the manifest and the module to the pack tool:
+
+```sh
+/path/to/lookout-marine/zig-out/bin/lookout-plugin-pack manifest.json root.wasm
+```
 
 ## Running the plugin in the harness
 
 The **dev harness** is Lookout's chart core running offscreen with the real
 plugin host inside it, plus a loopback TCP server that plays a recorded NMEA log
 to whichever plugin dials it. It is the fastest way to see your plugin work, and
-the only way to see it work without building a Mac app.
+it needs no app and no boat.
 
 ```sh
-zig build plugin-dev
+zig build plugin-dev -Dplugins=true
 zig run tools/nmea_gen.zig -- test/annapolis.nmea      # write the replay log, once
 
 ./zig-out/bin/lookout-plugin-dev \
@@ -253,9 +252,24 @@ The exit code is 0 only if a frame rendered and no plugin trapped.
 [The dev harness](dev-harness.md) has every flag, the delta streams, and how to
 turn a run like this into a regression test.
 
-## Running the plugin in Lookout
+## Installing the plugin in Lookout
 
-Two environment variables are the whole install story for now.
+`zig build plugins` also writes a package, `zig-out/packages/org.example.downwind.lkplug`.
+A package is one file that holds your manifest and your module. It is what you
+give to another person.
+
+Open the settings, go to Plugins, and choose **Install a plugin**. You can also
+drop the package on the chart. Lookout shows what the plugin may do, in one
+sentence for each capability, and installs it when you agree. The plugin draws at
+once, with no restart.
+
+To install a newer copy, install the new package. Lookout says which permissions
+the new copy adds and which it drops.
+
+## Running the plugin from the build directory
+
+While you change the plugin, you can let Lookout load it from `zig-out/plugins`.
+Two environment variables do that.
 
 ```sh
 export LOOKOUT_PLUGINS=/path/to/lookout-marine/zig-out/plugins
@@ -270,7 +284,7 @@ yet.
 pairs. Plugins load while a chart opens, so open one: a fresh install with no
 chart shows no plugins until you do, and `LOOKOUT_OPEN=/path/to/chart.pmtiles`
 opens one at launch. `LOOKOUT_NMEA` is
-the one piece of configuration the host owns rather than the mariner: it reaches
+configuration that the host owns: it reaches
 the `nmea0183` plugin in its start config, and points it at your multiplexer or
 at a server replaying a log. An app that wants control of loading instead calls
 `lookout_plugins_load(h, dir)` and leaves the variable unset.
@@ -293,7 +307,7 @@ and tail the file. You will see:
 
 ```
 plugin org.example.downwind [error] load failed: ...
-plugin host [error] plugins: downwind not loaded: BadManifest
+plugin host [error] plugins: org.example.downwind not loaded: the manifest is refused: there is no capability "overlay.drow"
 ```
 
 On the iOS simulator, which reads paths on the host machine, the same directory

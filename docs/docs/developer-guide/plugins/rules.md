@@ -111,7 +111,7 @@ call comes back as a trap, and the plugin goes down the ordinary fault path.
 *Time isolation is what keeps a slow weather plugin from delaying a collision
 alarm.*
 
-One second is enormous for an event handler. The five plugins that ship with
+One second is enormous for an event handler. The plugins that ship with
 Lookout take microseconds. The kill lands between 1000 ms and 1100 ms, because
 the precision is one tick. The budget covers **one call**: a plugin that takes
 900 ms on every event is never stopped and is 900 ms late forever. The watchdog
@@ -215,8 +215,9 @@ datagram, never two joined and never one split.
 
 ## Name every server you reach
 
-`net.http` and `net.ws` are the only capabilities that carry an argument: the
-list of hosts you may reach. A URL outside the list returns -1 before a socket
+Each capability that reaches outward carries a list. `net.http`, `net.ws` and
+`net.tcp-client` name the hosts you may reach, and `net.udp` names the ports you
+may listen on. A bare name such as `"net.http"` refuses the manifest. A URL outside the list returns -1 before a socket
 opens, and the log line names the host you asked for.
 
 *A mariner cannot judge "this plugin may reach the internet", and naming the
