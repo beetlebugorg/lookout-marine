@@ -2,8 +2,9 @@
 #
 #     MOVE=1 QUIET=100 test/core/boat.sh zig-out/bin/lookout design/parts.tcl CHART.pmtiles FOLDER
 #
-# It writes parts-NAME.svg, which has the picture in it, and parts-NAME.tsv with the
-# number, the name, and the sentence of each part, for the list below the picture.
+# It writes parts-NAME.svg, which has the picture in it, parts-NAME.png, the same as
+# a plain picture for a book, and parts-NAME.tsv with the number, the name, and the
+# sentence of each part, for the list below the picture.
 # The app says itself where each part stands. A part that is gone ends the program
 # with 1 and its name, so no page has a button that is not there any more.
 #
@@ -105,6 +106,7 @@ proc draw {name wide high parts} {
     fconfigure $list -encoding utf-8
     set n 0
     set body ""
+    set marks {}
     foreach edge {left foot right} {
         set axis [expr {$edge eq "foot" ? "x" : "y"}]
         set middle [expr {$axis eq "x" ? {{p} { expr {([lindex $p 2] + [lindex $p 4]) / 2.0} }} : {{p} { expr {([lindex $p 3] + [lindex $p 5]) / 2.0} }}}]
@@ -117,12 +119,13 @@ proc draw {name wide high parts} {
             puts $list "$n\t$title\t$text"
             set m [apply $middle $p]
             switch $edge {
-                left { set line "M -14 $place L -4 $place L [expr {$x0 - 1}] $m"; set c "-28 $place"; set words "<text x=\"-50\" y=\"[expr {$place + 5}]\" text-anchor=\"end\">" }
-                right { set line "M [expr {$wide + 14}] $place L [expr {$wide + 4}] $place L [expr {$x1 + 1}] $m"; set c "[expr {$wide + 28}] $place"; set words "<text x=\"[expr {$wide + 50}]\" y=\"[expr {$place + 5}]\">" }
-                foot { set line "M $place [expr {$high + 14}] L $place [expr {$high + 4}] L $m [expr {$y1 + 1}]"; set c "$place [expr {$high + 28}]"; set words "<text x=\"$place\" y=\"[expr {$high + 62}]\" text-anchor=\"middle\">" }
+                left { set line "M -14 $place L -4 $place L [expr {$x0 - 1}] $m"; set c "-28 $place"; set words "<text x=\"-50\" y=\"[expr {$place + 5}]\" text-anchor=\"end\">"; set label [list -50 $place e] }
+                right { set line "M [expr {$wide + 14}] $place L [expr {$wide + 4}] $place L [expr {$x1 + 1}] $m"; set c "[expr {$wide + 28}] $place"; set words "<text x=\"[expr {$wide + 50}]\" y=\"[expr {$place + 5}]\">"; set label [list [expr {$wide + 50}] $place w] }
+                foot { set line "M $place [expr {$high + 14}] L $place [expr {$high + 4}] L $m [expr {$y1 + 1}]"; set c "$place [expr {$high + 28}]"; set words "<text x=\"$place\" y=\"[expr {$high + 62}]\" text-anchor=\"middle\">"; set label [list $place [expr {$high + 57}] center] }
             }
             lassign $c cx cy
             set end [lrange $line end-1 end]
+            lappend marks [list $n $title [string map {M "" L ""} $line] $cx $cy {*}$label]
             append body "<g><title>[xml "$title. $text"]</title><path class=\"under\" d=\"$line\"/><path class=\"line\" d=\"$line\"/><circle class=\"end\" cx=\"[lindex $end 0]\" cy=\"[lindex $end 1]\" r=\"3.5\"/>"
             append body "<circle class=\"spot\" cx=\"$cx\" cy=\"$cy\" r=\"14\"/><text class=\"number\" x=\"$cx\" y=\"[expr {$cy + 5}]\" text-anchor=\"middle\">$n</text>$words[xml $title]</text></g>\n"
         }
@@ -140,6 +143,44 @@ proc draw {name wide high parts} {
 $body</svg>"
     close $out
     puts "ok      parts-$name.svg, $n parts"
+    plain $name $wide $high $side $foot $marks
+}
+
+# The same picture as parts-NAME.png, drawn by ztk itself: for a book, which
+# cannot draw an SVG with a picture inside. It needs a screen with one pixel for
+# each point (no ZTK_SCALE).
+proc plain {name wide high side foot marks} {
+    set shot [image create photo -data [ztk::snapshot .]]
+    if {[image width $shot] != $wide} { image delete $shot; puts "skipped parts-$name.png: the screen has more than one pixel for a point"; return }
+    wm geometry . [expr {$wide + 2 * $side}]x[expr {$high + $foot + 12}]
+    canvas .plain -background white -highlightthickness 0 -borderwidth 0
+    place .plain -x 0 -y 0 -relwidth 1 -relheight 1
+    raise .plain
+    set dark #10212e
+    # The corner of the SVG is at -SIDE -12.
+    set at {{x y} { list [expr {$x + $::plainside}] [expr {$y + 12}] }}
+    set ::plainside $side
+    .plain create image {*}[apply $at 0 0] -image $shot -anchor nw
+    .plain create rectangle {*}[apply $at 0 0] {*}[apply $at $wide $high] -outline #10212e44
+    foreach mark $marks {
+        lassign $mark n title line cx cy lx ly anchor
+        set points [concat {*}[lmap {x y} $line { apply $at $x $y }]]
+        .plain create line {*}$points -fill white -width 4.5
+        .plain create line {*}$points -fill $dark -width 1.5
+        lassign [lrange $points end-1 end] ex ey
+        .plain create oval [expr {$ex - 3.5}] [expr {$ey - 3.5}] [expr {$ex + 3.5}] [expr {$ey + 3.5}] -fill $dark -outline white -width 1.5
+        lassign [apply $at $cx $cy] x y
+        .plain create oval [expr {$x - 14}] [expr {$y - 14}] [expr {$x + 14}] [expr {$y + 14}] -fill $dark -outline $dark
+        .plain create text $x $y -text $n -fill white -font {Inter 10 bold} -anchor center
+        .plain create text {*}[apply $at $lx $ly] -text $title -fill $dark -font {Inter 11 bold} -anchor $anchor
+    }
+    update
+    set f [open $::folder/parts-$name.png wb]
+    puts -nonewline $f [binary decode base64 [ztk::snapshot .]]
+    close $f
+    destroy .plain
+    image delete $shot
+    puts "ok      parts-$name.png"
 }
 
 wm minsize . 1 1
