@@ -85,6 +85,8 @@ pub fn native(comptime name: []const u8, comptime func: anytype) Native {
 
         fn call(ctx: ?*anyopaque, _: *engine.Store, args: []const u64, out: []u64) engine.Error!void {
             const inst: *Instance = @ptrCast(@alignCast(ctx.?));
+            // A native can work for long on one unit, so each one looks first.
+            if (inst.halted()) return error.ComputeLimit;
             var a: std.meta.ArgsTuple(@TypeOf(func)) = undefined;
             a[0] = inst;
             inline for (types[1..], 0..) |T, i| {
@@ -236,6 +238,8 @@ fn wasiFdWrite(inst: *Instance, fd: u32, iovs: u32, count: u32, nwritten: u32) u
     if (fd != 1 and fd != 2) return wasi_errno.badf;
     var written: u32 = 0;
     for (0..count) |i| {
+        // The ranges can overlap, so a small list can name much text.
+        if (inst.halted()) break;
         const v = inst.slice(iovs +% @as(u32, @truncate(i)) *% 8, 8) catch return wasi_errno.badf;
         const len = std.mem.readInt(u32, v[4..8], .little);
         const bytes = inst.slice(std.mem.readInt(u32, v[0..4], .little), len) catch return wasi_errno.badf;
@@ -249,6 +253,7 @@ fn wasiFdWrite(inst: *Instance, fd: u32, iovs: u32, count: u32, nwritten: u32) u
 fn writeStdio(inst: *Instance, stream: Stream, bytes: []const u8) void {
     var lines = std.mem.tokenizeAny(u8, bytes, "\r\n");
     while (lines.next()) |whole| {
+        if (inst.halted()) return;
         const line = whole[0..@min(whole.len, max_stdio_line)];
         if (stdio_sink) |sink| {
             sink(inst.user_data, stream, line);
@@ -289,19 +294,30 @@ fn sameTypes(a: []const engine.ValType, b: []const engine.ValType) bool {
 
 pub const Module = struct {
     handle: *engine.Module,
+    /// The allocator of `handle`.
+    room: *Room,
+
+    /// What a module may need while it is read and after.
+    pub const max_bytes = 64 << 20;
 
     /// Reads and checks a module. The bytes are copied.
     pub fn load(bytes: []const u8, err: *ErrBuf) Error!Module {
+        const room = gpa.create(Room) catch return error.LoadFailed;
+        errdefer gpa.destroy(room);
+        room.* = .{ .max = max_bytes };
         var diag: engine.Diag = .{};
-        const handle = engine.decode(gpa, bytes, &diag) catch |e| {
-            err.set("{s} at byte {d}", .{ if (diag.msg.len > 0) diag.msg else @errorName(e), diag.offset });
+        const handle = engine.decode(room.allocator(), bytes, &diag) catch |e| {
+            if (e == error.OutOfMemory) {
+                err.set("the module needs more than {d} MB to read", .{max_bytes >> 20});
+            } else err.set("{s} at byte {d}", .{ if (diag.msg.len > 0) diag.msg else @errorName(e), diag.offset });
             return error.LoadFailed;
         };
-        return .{ .handle = handle };
+        return .{ .handle = handle, .room = room };
     }
 
     pub fn deinit(self: *Module) void {
         self.handle.deinit();
+        gpa.destroy(self.room);
     }
 };
 
@@ -313,6 +329,50 @@ pub const Limits = struct {
     /// The HOST sets the real per-plugin budget from
     /// `broker.max_memory_pages`.
     max_memory_pages: u32 = 256,
+    /// The most time for the start of a module: its start function and
+    /// `_initialize`. No other thread has the instance yet, so no watchdog
+    /// can end them.
+    start_ms: u32 = 2000,
+};
+
+/// An allocator with a limit, for one module while it is read and after, and
+/// for one store. The engine takes everything that a module can make from it:
+/// memories, tables, objects of the garbage collector, exceptions, and fibers.
+const Room = struct {
+    used: usize = 0,
+    max: usize,
+
+    fn allocator(self: *Room) std.mem.Allocator {
+        return .{ .ptr = self, .vtable = &.{ .alloc = alloc, .resize = resize, .remap = remap, .free = free } };
+    }
+    fn has(self: *const Room, old: usize, new: usize) bool {
+        return new <= old or new - old <= self.max -| self.used;
+    }
+    fn alloc(p: *anyopaque, len: usize, a: std.mem.Alignment, ra: usize) ?[*]u8 {
+        const self: *Room = @ptrCast(@alignCast(p));
+        if (!self.has(0, len)) return null;
+        const out = gpa.rawAlloc(len, a, ra) orelse return null;
+        self.used += len;
+        return out;
+    }
+    fn resize(p: *anyopaque, m: []u8, a: std.mem.Alignment, len: usize, ra: usize) bool {
+        const self: *Room = @ptrCast(@alignCast(p));
+        if (!self.has(m.len, len) or !gpa.rawResize(m, a, len, ra)) return false;
+        self.used = self.used - m.len + len;
+        return true;
+    }
+    fn remap(p: *anyopaque, m: []u8, a: std.mem.Alignment, len: usize, ra: usize) ?[*]u8 {
+        const self: *Room = @ptrCast(@alignCast(p));
+        if (!self.has(m.len, len)) return null;
+        const out = gpa.rawRemap(m, a, len, ra) orelse return null;
+        self.used = self.used - m.len + len;
+        return out;
+    }
+    fn free(p: *anyopaque, m: []u8, a: std.mem.Alignment, ra: usize) void {
+        const self: *Room = @ptrCast(@alignCast(p));
+        self.used -= m.len;
+        gpa.rawFree(m, a, ra);
+    }
 };
 
 /// The deepest stack of values, in slots of 8 bytes.
@@ -332,6 +392,10 @@ pub const Buf = struct {
 /// It stays at its place in memory, as the engine points at it.
 pub const Instance = struct {
     store: engine.Store,
+    room: Room,
+    /// The end of the time for the start, in nanoseconds of the clock that
+    /// does not go back, or null after the start.
+    start_end: ?i96,
     inst: *engine.Instance,
     exports: [5]u32,
     max_bytes: u64,
@@ -354,7 +418,16 @@ pub const Instance = struct {
         };
         const self = try gpa.create(Instance);
         errdefer gpa.destroy(self);
-        self.* = .{ .store = .init(gpa), .inst = undefined, .exports = undefined, .max_bytes = max_bytes };
+        self.* = .{
+            .store = undefined,
+            // A memory that grows can be there two times for a moment.
+            .room = .{ .max = @intCast(2 * max_bytes + 4 * table_bytes) },
+            .start_end = now() + @as(i96, limits.start_ms) * std.time.ns_per_ms,
+            .inst = undefined,
+            .exports = undefined,
+            .max_bytes = max_bytes,
+        };
+        self.store = .init(self.room.allocator());
         self.store.fixUnits();
         errdefer self.store.deinit();
         // The whole stack at once, so `fits` sees memories and tables only.
@@ -394,6 +467,7 @@ pub const Instance = struct {
             err.set("_initialize: {s}", .{self.trap orelse ""});
             return error.InstantiateFailed;
         };
+        self.start_end = null;
         return self;
     }
 
@@ -404,7 +478,17 @@ pub const Instance = struct {
 
     fn giveUnits(ctx: ?*anyopaque) u64 {
         const self: *Instance = @ptrCast(@alignCast(ctx.?));
-        return if (self.stopped.load(.acquire)) 0 else units_at_a_time;
+        return if (self.halted()) 0 else units_at_a_time;
+    }
+
+    /// True when the call in flight has to end.
+    fn halted(self: *Instance) bool {
+        if (self.stopped.load(.acquire)) return true;
+        return if (self.start_end) |end| now() > end else false;
+    }
+
+    fn now() i96 {
+        return std.Io.Clock.awake.now(std.Io.Threaded.global_single_threaded.io()).nanoseconds;
     }
 
     /// The cap of the memory. The tables have a room of their own, so a module
@@ -418,7 +502,7 @@ pub const Instance = struct {
             for (x.own_tables[0..x.made_tables]) |t| tables += t.refs.items.len * 8;
         }
         const whole_pages = more % engine.page == 0;
-        if (memory + tables + more <= self.max_bytes + table_bytes and
+        if (self.room.has(0, more) and memory + tables + more <= self.max_bytes + table_bytes and
             (!whole_pages or memory + more <= self.max_bytes)) return true;
         if (on_refused) |f| f(self.user_data, @intCast(more / engine.page), memory);
         return false;
