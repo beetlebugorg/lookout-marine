@@ -1475,6 +1475,17 @@ pub fn alertKeyed(key: []const u8, severity: Severity, title: []const u8, body: 
     return raw_lk.raiseAlertKeyed(key, severity, title, body);
 }
 
+/// Say that the condition you raised under `key` is over. Call it once, when
+/// the condition ends. The next raise with that key is then a new alert and
+/// sounds, however soon it comes.
+///
+/// An alert that nobody has answered stays on the screen until somebody does,
+/// because a person who was below must learn that it happened. A key that is
+/// not up is no error.
+pub fn clearAlert(key: []const u8) i32 {
+    return raw_lk.clearAlert(key);
+}
+
 // ---------------------------------------------------------------------------
 // Publishing
 // ---------------------------------------------------------------------------
@@ -2992,6 +3003,12 @@ test "an alert carries its key, and a plugin that names none sends the payload i
             "\"title\":\"AIS CPA alarm\",\"body\":\"GALLEON is closing\"}",
         raw_lk.test_hooks.last(.alert).?.payload(),
     );
+}
+
+test "a cleared alert names its key the way the raise did" {
+    raw_lk.test_hooks.reset();
+    try expect.expectEqual(0, clearAlert("drag \"1\""));
+    try expect.expectEqualStrings("{\"key\":\"drag \\\"1\\\"\"}", raw_lk.test_hooks.last(.alert_clear).?.payload());
 }
 
 test "1 nm at 090 from Annapolis lands where the flat-earth check says" {

@@ -440,6 +440,82 @@ test "acknowledging the alarm holds while the words move, and the next vessel st
     try must(!rig.log.has("trapped"), "nothing trapped");
 }
 
+test "two that passed end the alarm, and the next approach sounds at once" {
+    const alloc = std.testing.allocator;
+    var rig = try Rig.init(alloc);
+    defer rig.deinit();
+    try rig.start();
+
+    try publishEncounter(rig.vessels, rig.ais, 0);
+    try waitFor(rig.log, alarmed);
+    var first: u64 = 0;
+    {
+        var held = try Held.read(alloc, rig.br);
+        defer held.deinit();
+        first = @intCast(held.at(0).get("id").?.integer);
+    }
+    try must(rig.br.ackAlert(first), "the mariner answers it");
+
+    // Astern now, and going away.
+    try publishOwnShip(rig.vessels, 0);
+    try publishTarget(rig.ais, target_mmsi, "SPECKLED KETTLE", -3_000, offset_m);
+    try waitFor(rig.br, struct {
+        fn ready(br: *broker.Broker) bool {
+            return !br.alertsUp();
+        }
+    }.ready);
+
+    // It comes back at once, far inside the two minutes that an answer holds.
+    try publishEncounter(rig.vessels, rig.ais, 0);
+    try waitFor(rig.br, struct {
+        fn ready(br: *broker.Broker) bool {
+            return br.alertsUp();
+        }
+    }.ready);
+    var held = try Held.read(alloc, rig.br);
+    defer held.deinit();
+    try must(held.list().len == 1, "one alarm is up");
+    try must(held.at(0).get("id").?.integer != first, "it is a new one");
+    try must(!held.at(0).get("acknowledged").?.bool, "and nobody has answered it");
+    try must(!rig.log.has("denied"), "nothing was refused");
+}
+
+test "a ship that fell silent does not end its alarm when own ship moves on" {
+    const alloc = std.testing.allocator;
+    var rig = try Rig.init(alloc);
+    defer rig.deinit();
+    try rig.start();
+    try publishEncounter(rig.vessels, rig.ais, 0);
+    try waitFor(rig.log, alarmed);
+    {
+        var held = try Held.read(alloc, rig.br);
+        defer held.deinit();
+        try must(rig.br.ackAlert(@intCast(held.at(0).get("id").?.integer)), "the mariner answers it");
+    }
+
+    // It would pass far to the side now, so it is out of the gate. Then silence.
+    try publishTarget(rig.ais, target_mmsi, "SPECKLED KETTLE", gap_m, 6_000);
+    try waitFor(rig.ov, struct {
+        fn ready(ov: *overlay.Store) bool {
+            return (colorOf(ov, target_mmsi) orelse return false) != .target_danger;
+        }
+    }.ready);
+    const last = rig.ais.get(target_mmsi).?;
+    try rig.ais.upsert(.{ .mmsi = target_mmsi, .lat = last.lat, .lon = last.lon, .ts_ms = broker.wallMs() - 90_000 }, test_source);
+    try waitFor(rig.ov, struct {
+        fn ready(ov: *overlay.Store) bool {
+            ov.mu.lock();
+            defer ov.mu.unlock();
+            return (ov.objs.get(ais_id ++ "/t899000101") orelse return false).sym == .target_old;
+        }
+    }.ready);
+
+    // Own ship is past that old place. Nobody knows where the other one is.
+    try publishOwnShip(rig.vessels, gap_m + 1_000);
+    broker.sleepMs(2_500);
+    try must(rig.br.alertsUp(), "the alarm is still held");
+}
+
 test "one approach is one alarm, however many reports arrive" {
     const alloc = std.testing.allocator;
     var rig = try Rig.init(alloc);

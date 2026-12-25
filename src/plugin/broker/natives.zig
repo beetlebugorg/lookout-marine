@@ -276,6 +276,17 @@ fn hostAlert(env: Caller, ptr: [*c]const u8, len: u32) i32 {
     return 0;
 }
 
+/// Say that the condition of an alert is over. The payload is the `key` it was
+/// raised with, in the same JSON, so the two are read by the same code. 0 also
+/// for a key that nothing holds; -1 only without the grant.
+fn hostAlertClear(env: Caller, ptr: [*c]const u8, len: u32) i32 {
+    const p = caller(env) orelse return -1;
+    defer p.broker.tellNews();
+    if (!allow(p, .alerts_raise, "alert_clear")) return -1;
+    p.broker.clearAlert(p, bytes(ptr, len));
+    return 0;
+}
+
 fn hostTcpConnect(env: Caller, host_ptr: [*c]const u8, host_len: u32, port: u32) i64 {
     const p = caller(env) orelse return -1;
     if (!allow(p, .net_tcp_client, "tcp_connect")) return -1;
@@ -789,6 +800,7 @@ const natives = [_]wasm.Native{
     wasm.native("table_declare", hostTableDeclare),
     wasm.native("table_update", hostTableUpdate),
     wasm.native("alert", hostAlert),
+    wasm.native("alert_clear", hostAlertClear),
     wasm.native("tcp_connect", hostTcpConnect),
     wasm.native("tcp_send", hostTcpSend),
     wasm.native("tcp_close", hostTcpClose),

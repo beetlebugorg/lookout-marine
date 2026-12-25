@@ -140,6 +140,10 @@ const Gate = struct {
     in_gate: bool = false,
     /// The alarm of this approach went out.
     alarmed: bool = false,
+    /// Lookout holds an alarm of this vessel. It outlives `alarmed`: a vessel at
+    /// the edge of the limit leaves the gate and comes back, and the answer of
+    /// the mariner holds for as long as that goes on.
+    held: bool = false,
     /// True once the off-position warning has gone out for this aid. Cleared
     /// when it reports itself back on station.
     warned: bool = false,
@@ -251,8 +255,16 @@ fn evaluate() void {
             // Lookout holds 32 alerts that nobody confirmed, and refuses more.
             // This vessel has its alarm as soon as there is room again.
             if (!g.alarmed) alarm_again_ms = lk.monoMs() + 5_000;
+            if (g.alarmed) g.held = true;
         }
         g.shown = in_gate or (g.shown and set.cpa_alarm and staysShown(sol, set));
+        // The two passed each other, so this danger is over. When the vessel
+        // turns and comes again, that is a new one. An old report does not say it.
+        if (g.held and !in_gate and !isOld(t)) if (sol) |s| if (s.passed(set.cpa_limit_m)) {
+            var key: [max_key]u8 = undefined;
+            _ = lk.clearAlert(alertKey(&key, "cpa", t.mmsi));
+            g.held = false;
+        };
         if (!visible(t, g, set)) continue;
 
         // The row carries the solution the triangle is coloured by, so the
@@ -267,7 +279,11 @@ fn checkAid(t: *const lk.Target, g: *Gate) void {
     if (aton.wantsWarning(t.virtual_aton, t.off_position, g.warned)) {
         g.warned = true;
         offPositionWarning(t);
-    } else if (aton.rearm(t.off_position)) g.warned = false;
+    } else if (g.warned and aton.rearm(t.off_position)) {
+        g.warned = false;
+        var key: [max_key]u8 = undefined;
+        _ = lk.clearAlert(alertKey(&key, "aton", t.mmsi));
+    }
 }
 
 /// True when a target has a position and was heard recently enough. Each such

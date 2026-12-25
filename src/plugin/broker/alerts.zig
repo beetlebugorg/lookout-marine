@@ -82,6 +82,10 @@ pub const Alert = struct {
     /// clear window above is measured on it.
     last_ms: i64,
     acknowledged: bool = false,
+    /// The plugin said that the condition is over, and nobody has answered yet.
+    /// The mariner's answer then ends the alert at once. See
+    /// `Broker.clearAlert`.
+    over: bool = false,
 
     /// True when `r` restates this alert rather than raising another one.
     ///
@@ -153,6 +157,13 @@ pub const Raised = struct {
         };
     }
 };
+
+/// The key that a clear names, cut like the key of a raise, so a long one finds
+/// the alert it raised. Null when it names none.
+pub fn clearedKey(json: []const u8) ?[]const u8 {
+    const key = clip(jsonStringField(json, "key") orelse return null, max_alert_key);
+    return if (key.len == 0) null else key;
+}
 
 /// The severity a payload carries. Anything unrecognised, including a payload
 /// with no severity at all, is an alarm: an unreadable severity is not a reason
@@ -424,6 +435,90 @@ test "an acknowledged alert clears, and the condition returning sounds again" {
     f.age();
     try f.read(&json);
     try t.expectEqual(@as(usize, 1), f.count());
+}
+
+test "a cleared alert that was answered goes, and the next raise sounds within the window" {
+    const f = try AlertFixture.init();
+    defer f.deinit();
+    f.raise(keyed_first);
+    const first = f.onlyId();
+    try t.expect(f.broker.ackAlert(first));
+
+    const seq = f.seq();
+    f.broker.clearAlert(&f.plugin, "{\"key\":\"cpa:899000101\"}");
+    try t.expectEqual(@as(usize, 0), f.count());
+    try t.expect(f.seq() != seq);
+
+    f.raise(keyed_again);
+    try t.expectEqual(@as(usize, 1), f.count());
+    try t.expect(f.onlyId() != first);
+    var json: std.ArrayList(u8) = .empty;
+    defer json.deinit(t.allocator);
+    try f.read(&json);
+    try t.expect(std.mem.indexOf(u8, json.items, "\"acknowledged\":false") != null);
+}
+
+test "a cleared alert that nobody answered stays until somebody does" {
+    const f = try AlertFixture.init();
+    defer f.deinit();
+    f.raise(keyed_first);
+    const id = f.onlyId();
+    f.broker.clearAlert(&f.plugin, "{\"key\":\"cpa:899000101\"}");
+    try t.expectEqual(@as(usize, 1), f.count());
+
+    // The condition comes back before the answer. It is the alert that still
+    // sounds, so a condition that comes and goes does not fill the list.
+    f.raise(keyed_again);
+    try t.expectEqual(@as(usize, 1), f.count());
+    try t.expectEqual(id, f.onlyId());
+
+    // Over again, and now the answer. Nothing is left to hold, and the next
+    // raise is a new alert.
+    f.broker.clearAlert(&f.plugin, "{\"key\":\"cpa:899000101\"}");
+    try t.expect(f.broker.ackAlert(id));
+    try t.expectEqual(@as(usize, 0), f.count());
+    f.raise(keyed_first);
+    try t.expect(f.onlyId() != id);
+
+    // Back before the answer, and the answer is to a danger that is there: the
+    // alert is held, as it always was.
+    f.broker.clearAlert(&f.plugin, "{\"key\":\"cpa:899000101\"}");
+    f.raise(keyed_first);
+    try t.expect(f.broker.ackAlert(f.onlyId()));
+    try t.expectEqual(@as(usize, 1), f.count());
+}
+
+test "clearing ends one key of one plugin, and an unknown key is no error" {
+    const f = try AlertFixture.init();
+    defer f.deinit();
+    var other = f.plugin;
+    other.index = f.plugin.index + 1;
+    f.raise(keyed_first);
+    f.raise(keyed_other);
+    _ = f.broker.raiseAlert(&other, keyed_first);
+    for (f.broker.alerts.items) |*a| a.acknowledged = true;
+
+    const seq = f.seq();
+    f.broker.clearAlert(&f.plugin, "{\"key\":\"cpa:1\"}");
+    f.broker.clearAlert(&f.plugin, "{}");
+    f.broker.clearAlert(&f.plugin, "");
+    try t.expectEqual(@as(usize, 3), f.count());
+    try t.expectEqual(seq, f.seq());
+
+    f.broker.clearAlert(&f.plugin, "{\"key\":\"cpa:899000101\"}");
+    try t.expectEqual(@as(usize, 2), f.count());
+    try t.expectEqualStrings("cpa:899000102", f.broker.alerts.items[0].key);
+    try t.expectEqual(other.index, f.broker.alerts.items[1].plugin);
+}
+
+test "a long key clears what the same long key raised" {
+    const f = try AlertFixture.init();
+    defer f.deinit();
+    const long: [max_alert_key + 9]u8 = comptime @splat('k');
+    f.raise("{\"severity\":\"alarm\",\"key\":\"" ++ long ++ "\",\"title\":\"A\"}");
+    try t.expect(f.broker.ackAlert(f.onlyId()));
+    f.broker.clearAlert(&f.plugin, "{\"key\":\"" ++ long ++ "\"}");
+    try t.expectEqual(@as(usize, 0), f.count());
 }
 
 test "a louder restatement takes back the acknowledgement" {

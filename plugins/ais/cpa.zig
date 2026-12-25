@@ -69,6 +69,14 @@ pub const Solution = struct {
         const t = self.tcpa_s orelse return false;
         return self.cpa_m < cpa_limit_m and t > 0 and t < tcpa_limit_s;
     }
+
+    /// The closest approach is behind the pair, and they are farther apart than
+    /// the limit. Both, because two on nearly the same course can open for a
+    /// moment and close again while they are still near.
+    pub fn passed(self: Solution, cpa_limit_m: f64) bool {
+        const t = self.tcpa_s orelse return false;
+        return t < 0 and self.range_m > cpa_limit_m;
+    }
 };
 
 /// Closest approach of `other` to `own`.
