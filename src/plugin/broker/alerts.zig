@@ -82,10 +82,10 @@ pub const Alert = struct {
     /// clear window above is measured on it.
     last_ms: i64,
     acknowledged: bool = false,
-    /// The plugin said that the condition is over, and nobody has answered yet.
-    /// The mariner's answer then ends the alert at once. See
-    /// `Broker.clearAlert`.
-    over: bool = false,
+    /// The wall clock at which the plugin said that the condition is over, while
+    /// nobody has answered yet. Null for a danger that is there. The mariner's
+    /// answer then ends the alert at once. See `Broker.clearAlert`.
+    ended_ms: ?i64 = null,
 
     /// True when `r` restates this alert rather than raising another one.
     ///
@@ -122,8 +122,8 @@ pub fn freeAlert(alloc: std.mem.Allocator, a: Alert) void {
     alloc.free(a.body);
 }
 
-/// The order a shell reads them in: what is still unanswered first, then the
-/// loudest, then by `Alert.rank`, then the oldest. A mariner reads down from the
+/// The order a shell reads them in: what is still unanswered first, then a danger
+/// that is there before one that is over, then the loudest, then by `Alert.rank`, then the oldest. A mariner reads down from the
 /// thing that needs doing now, and an alert already on screen does not move when
 /// another of its kind arrives beneath it.
 pub const Order = struct {
@@ -133,6 +133,7 @@ pub const Order = struct {
         const x = self.alerts[a];
         const y = self.alerts[b];
         if (x.acknowledged != y.acknowledged) return y.acknowledged;
+        if ((x.ended_ms == null) != (y.ended_ms == null)) return x.ended_ms == null;
         if (x.severity != y.severity) return x.severity.louderThan(y.severity);
         if (x.rank() != y.rank()) return x.rank() < y.rank();
         return x.id < y.id;
@@ -179,6 +180,12 @@ pub const Raised = struct {
 pub fn clearedKey(json: []const u8) ?[]const u8 {
     const key = clip(jsonStringField(json, "key") orelse return null, max_alert_key);
     return if (key.len == 0) null else key;
+}
+
+/// What a clear says that happened, for the one who was not there. Empty when it says
+/// nothing, and the alert then keeps its words.
+pub fn clearedBody(json: []const u8) []const u8 {
+    return clip(jsonStringField(json, "body") orelse "", max_alert_body);
 }
 
 /// The severity a payload carries. Anything unrecognised, including a payload
@@ -535,11 +542,12 @@ test "an alert says where its vessel is, and one about no vessel says nothing" {
     f.raise("{\"severity\":\"alarm\",\"title\":\"C\"}");
     const ids = [_]u64{ f.broker.alerts.items[0].id, f.broker.alerts.items[1].id, f.broker.alerts.items[2].id };
     // Nobody knows the vessel yet.
-    for (ids) |id| try t.expect(f.broker.alertPlace(id) == null);
+    for (ids) |id| try t.expect(f.broker.alertPlace(id, 0) == null);
     try f.ais.upsert(.{ .mmsi = 899000103, .lat = 1, .lon = 2, .ts_ms = 0 }, 1);
-    const at = f.broker.alertPlace(ids[0]).?;
+    const at = f.broker.alertPlace(ids[0], 73_000).?;
     try t.expectEqual([2]f64{ 2, 1 }, [2]f64{ at.lon, at.lat });
-    for ([_]u64{ ids[1], ids[2], 99 }) |id| try t.expect(f.broker.alertPlace(id) == null);
+    try t.expectEqual(@as(i64, 73_000), at.age_ms);
+    for ([_]u64{ ids[1], ids[2], 99 }) |id| try t.expect(f.broker.alertPlace(id, 0) == null);
 }
 
 test "a person in the water comes before the lost position, and that before a ship" {
@@ -706,6 +714,132 @@ test "a person in the water has an alarm, also when nobody answered all others" 
     try t.expect(!f.offer("{\"severity\":\"warning\",\"key\":\"aton:899000400\",\"title\":\"A\"}"));
 }
 
+test "a ship that gave way to a person has its alarm again when there is room" {
+    const f = try AlertFixture.init();
+    defer f.deinit();
+    var buf: [160]u8 = undefined;
+    const ship = "{{\"severity\":\"alarm\",\"key\":\"cpa:{d}\",\"title\":\"CPA\",\"body\":\"{d}\"}}";
+    for (0..max_alerts_per_plugin) |i| f.raise(try std.fmt.bufPrint(&buf, ship, .{ 899000000 + i, i }));
+    const items = &f.broker.alerts.items;
+    const last = "cpa:899000255";
+
+    // Two persons, so two ships wait. The danger of one of them ends.
+    try t.expect(f.offer("{\"severity\":\"alarm\",\"key\":\"distress:972000001\",\"title\":\"A\"}"));
+    try t.expect(f.offer("{\"severity\":\"alarm\",\"key\":\"distress:972000002\",\"title\":\"A\"}"));
+    try t.expectEqual(@as(usize, 2), f.broker.waiting.items.len);
+    f.broker.clearAlert(&f.plugin, "{\"key\":\"cpa:899000254\"}");
+    try t.expectEqual(@as(usize, 1), f.broker.waiting.items.len);
+    // Said again, it is not refused, and it is still one.
+    try t.expect(f.offer("{\"severity\":\"alarm\",\"key\":\"" ++ last ++ "\",\"title\":\"CPA\"}"));
+    try t.expectEqual(@as(usize, 1), f.broker.waiting.items.len);
+
+    // The mariner answers one, so the ship is back, and it sounds as a new alarm.
+    const newest = items.*[items.len - 1].id;
+    try t.expect(f.broker.ackAlert(items.*[0].id));
+    var json: std.ArrayList(u8) = .empty;
+    defer json.deinit(t.allocator);
+    try f.read(&json);
+    try t.expectEqual(@as(usize, 0), f.broker.waiting.items.len);
+    try t.expectEqual(@as(usize, max_alerts_per_plugin), f.count());
+    const back = items.*[items.len - 1];
+    try t.expectEqualStrings(last, back.key);
+    try t.expect(back.id > newest and !back.acknowledged and back.ended_ms == null);
+
+    // A plugin that goes takes those that wait with it.
+    try t.expect(f.offer("{\"severity\":\"alarm\",\"key\":\"distress:972000003\",\"title\":\"A\"}"));
+    try t.expectEqual(@as(usize, 1), f.broker.waiting.items.len);
+    f.broker.dropPlugin(0, 1000, .closed);
+    try t.expectEqual(@as(usize, 0), f.broker.waiting.items.len);
+}
+
+test "a beacon that fell silent gives way only to another person" {
+    const f = try AlertFixture.init();
+    defer f.deinit();
+    var buf: [160]u8 = undefined;
+    const person = "{{\"severity\":\"alarm\",\"key\":\"distress:{d}\",\"title\":\"A\"}}";
+    for (1..max_alerts_per_plugin) |i| f.raise(try std.fmt.bufPrint(&buf, person, .{972000000 + i}));
+    f.raise("{\"severity\":\"alarm\",\"key\":\"cpa:899000001\",\"title\":\"CPA\"}");
+    f.broker.clearAlert(&f.plugin, "{\"key\":\"distress:972000005\"}");
+    const items = &f.broker.alerts.items;
+
+    // No ship takes the place of the silent beacon.
+    try t.expect(!f.offer("{\"severity\":\"alarm\",\"key\":\"cpa:899000002\",\"title\":\"CPA\"}"));
+    // A person takes that of a ship first, and then that of the silent beacon.
+    for ([_]usize{ 1, 0 }, 0..) |silent, i| {
+        try t.expect(f.offer(try std.fmt.bufPrint(&buf, person, .{972000900 + i})));
+        var n: usize = 0;
+        for (items.*) |a| n += @intFromBool(std.mem.eql(u8, a.key, "distress:972000005"));
+        try t.expectEqual(silent, n);
+    }
+    // All are persons in need now.
+    try t.expect(!f.offer(try std.fmt.bufPrint(&buf, person, .{972000999})));
+}
+
+test "a clear can say what happened, and only a person who has not answered reads it" {
+    const a = t.allocator;
+    const f = try AlertFixture.init();
+    defer f.deinit();
+    for ([_][]const u8{ "cpa:1", "cpa:2" }) |key| {
+        var json: [128]u8 = undefined;
+        f.raise(try std.fmt.bufPrint(&json, "{{\"severity\":\"alarm\",\"key\":\"{s}\",\"title\":\"CPA\",\"body\":\"it comes\"}}", .{key}));
+    }
+    f.broker.clearAlert(&f.plugin, "{\"key\":\"cpa:1\",\"body\":\"it came near\"}");
+    f.broker.clearAlert(&f.plugin, "{\"key\":\"cpa:2\"}");
+    // The first clear is the one that says what happened.
+    f.broker.clearAlert(&f.plugin, "{\"key\":\"cpa:1\",\"body\":\"later words\"}");
+    const out = try pl.Alerts.init(a);
+    defer out.free();
+    try f.broker.alertsRead(out);
+    try t.expectEqual(@as(usize, 2), out.rows.len);
+    for (out.rows) |row| {
+        try t.expect(row.ended != 0);
+        try t.expectEqualStrings("CPA", std.mem.span(row.title));
+    }
+    try t.expectEqualStrings("it came near", std.mem.span(out.rows[0].body));
+    try t.expectEqualStrings("it comes", std.mem.span(out.rows[1].body));
+}
+
+test "an alarm says when its danger ended, and stands below a danger that is there" {
+    const a = t.allocator;
+    const f = try AlertFixture.init();
+    defer f.deinit();
+    f.raise(keyed_first);
+    f.raise(keyed_other);
+    const items = &f.broker.alerts.items;
+    const first = items.*[0].id;
+    const out = try pl.Alerts.init(a);
+    defer out.free();
+    try f.broker.alertsRead(out);
+    const before = out.seq;
+    try t.expectEqual(first, out.rows[0].id);
+    for (out.rows) |r| try t.expectEqual(@as(i64, 0), r.ended);
+
+    // The shell reads again, or nobody sees it. Said two times, the first time counts.
+    var clear: [96]u8 = undefined;
+    const over = try std.fmt.bufPrint(&clear, "{{\"key\":\"{s}\"}}", .{items.*[0].key});
+    f.broker.clearAlert(&f.plugin, over);
+    const ended = items.*[0].ended_ms.?;
+    items.*[0].ended_ms = ended - 5_000;
+    f.broker.clearAlert(&f.plugin, over);
+    try t.expectEqual(ended - 5_000, items.*[0].ended_ms.?);
+    const after = try pl.Alerts.init(a);
+    defer after.free();
+    try f.broker.alertsRead(after);
+    try t.expect(after.seq > before);
+    try t.expectEqual(first, after.rows[1].id);
+    try t.expectEqual(ended - 5_000, after.rows[1].ended);
+    try t.expectEqual(@as(c_int, 0), after.rows[1].acknowledged);
+
+    // The danger is back before the answer: the same alarm, and first again.
+    f.raise(keyed_first);
+    const back = try pl.Alerts.init(a);
+    defer back.free();
+    try f.broker.alertsRead(back);
+    try t.expect(back.seq > after.seq);
+    try t.expectEqual(first, back.rows[0].id);
+    try t.expectEqual(@as(i64, 0), back.rows[0].ended);
+}
+
 // AN ORPHANED ALARM IS A LIE. Whatever raised it is no longer watching the
 // condition, so it can never say the condition has passed.
 test "a plugin that goes takes its alerts with it" {
@@ -784,6 +918,7 @@ test "the typed alerts say what the JSON says" {
         try t.expectEqualStrings(o.get("severity").?.string, @tagName(got.severity));
         try t.expectEqual(o.get("acknowledged").?.bool, got.acknowledged != 0);
         try t.expectEqual(o.get("raised").?.integer, got.raised);
+        try t.expectEqual(o.get("ended").?.integer, got.ended);
     }
 }
 

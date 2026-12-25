@@ -860,3 +860,6 @@ a.path:hover .path-link { text-decoration: underline; }
   --line: #253140;
   --line-strong: #3a4858;
 }
+
+/* The name of a command in the head of a table keeps its letters. */
+.prose th code { font-variant-caps: normal; letter-spacing: 0; }

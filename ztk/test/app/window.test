@@ -226,7 +226,8 @@ test chart.goto-5 {the first touch of a finger opens the keyboard of ztk for a f
     drive::Settle
     set out [dict get [ztk::keyboard state] visible]
     goto::close
-    app::Finger
+    # Windows has a keyboard of its own, so this says which system it is.
+    app::Finger linux
     goto::place
     drive::Settle
     set keys [dict get [ztk::keyboard state] height]
@@ -509,8 +510,8 @@ test window.licenses-1 {the list has the parts of this build, and none of the ol
     screen_on phone
     page::open Licenses
     drive::Settle
-    list [lmap n {"Lookout Marine" tile57 Inter GTK} { drive::sees $n }] [lmap s {x11 aqua win32} { llength [licenses::parts $s] }]
-} -result {{1 1 1 0} {2 1 1}}
+    list [lmap n {"Lookout Marine" tile57 Inter GTK} { drive::sees $n }] [lmap s {x11 aqua win32 uikit} { llength [licenses::parts $s] }]
+} -result {{1 1 1 0} {2 2 2 1}}
 
 test window.licenses-2 {a search finds a part by its name or its license} -body {
     screen_on computer

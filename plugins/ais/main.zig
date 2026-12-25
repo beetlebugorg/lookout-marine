@@ -155,6 +155,8 @@ const Gate = struct {
     /// the edge of the limit leaves the gate and comes back, and the answer of
     /// the mariner holds for as long as that goes on.
     held: bool = false,
+    /// It was inside the limit since that alarm.
+    entered: bool = false,
     /// How long the two have been past each other.
     over: cpa.Over = .{},
     /// True once the off-position warning has gone out for this aid. Cleared
@@ -176,6 +178,9 @@ var n_gates: usize = 0;
 
 /// When a refused alarm may be tried again, on the monotonic clock.
 var alarm_again_ms: i64 = 0;
+
+/// The same for a beacon: a refused ship must not make a person wait.
+var beacon_again_ms: i64 = 0;
 
 /// Set once when the table has overflowed, so the warning is logged once
 /// rather than on every evaluation forever.
@@ -282,6 +287,9 @@ fn evaluate() void {
             if (g.alarmed) g.held = true;
         }
         g.shown = in_gate or (g.shown and set.cpa_alarm and staysShown(sol, set));
+        if (!g.held) g.entered = false else if (!isOld(t)) {
+            if (range orelse if (sol) |s| s.range_m else null) |m| g.entered = g.entered or m < set.cpa_limit_m;
+        }
         // The two passed each other, or they keep well clear, so this danger is over.
         // When the vessel turns and comes again, that is a new one, also when the
         // mariner answered the last one a moment ago: an alarm is raised one time,
@@ -291,7 +299,10 @@ fn evaluate() void {
             if (sol) |s| s.passed(set.cpa_limit_m) or !staysNear(s, set) else range != null;
         if (g.over.holds(g.held and past, lk.monoMs())) {
             var key: [max_key]u8 = undefined;
-            _ = lk.clearAlert(alertKey(&key, "cpa", t.mmsi));
+            var who: [max_name]u8 = undefined;
+            var body: [200]u8 = undefined;
+            const came = if (g.entered) std.fmt.bufPrint(&body, "{s} came inside your CPA limit", .{whoIs(&who, t)}) catch "" else "";
+            _ = lk.clearAlertSaying(alertKey(&key, "cpa", t.mmsi), came);
             g.held = false;
             g.over = .{};
         }
@@ -316,13 +327,13 @@ fn checkBeacon(t: *const lk.Target, g: *Gate) void {
     if (t.under_test orelse false) return;
     const lost = t.at == null;
     if (g.alarmed and g.lost == lost) return;
-    if (!g.alarmed and lk.monoMs() < alarm_again_ms) return;
+    if (!g.alarmed and lk.monoMs() < beacon_again_ms) return;
     // An answer to an older call of this beacon must not silence a new one. A place
     // that comes later is the same call, so only the words change.
     if (distressAlarm(t, !g.alarmed)) {
         g.alarmed = true;
         g.lost = lost;
-    } else if (!g.alarmed) alarm_again_ms = lk.monoMs() + 5_000;
+    } else if (!g.alarmed) beacon_again_ms = lk.monoMs() + 5_000;
 }
 
 /// One aid to navigation's own ruling: a warning the first time it says it has

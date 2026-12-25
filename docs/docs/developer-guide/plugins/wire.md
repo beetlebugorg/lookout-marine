@@ -523,16 +523,21 @@ call an answered alert is held for 120 seconds, and a raise with its key in that
 time makes no sound.
 
 An alert that nobody answered stays, and still sounds, until somebody answers
-it. A person who was below must learn that it happened. A raise in the meantime
-is the same alert again.
+it. A person who was below must learn that it happened. Lookout then says that the
+danger is over, and from when to when it was there. A raise in the meantime is the
+same alert again.
+
+An optional `body` says what happened, for the person who was below. It takes the
+place of the body of the alert, unless somebody has answered. It is cut at 240 bytes.
 
 It ends only the alert of your own plugin. An alert that was raised without a
 key cannot be cleared.
 
 The host holds 256 alerts of a plugin. For one more, an alert gives way that somebody
-acknowledged, or whose condition is over, or that is less urgent than the new one. When
-there is none of these, the host refuses the new one with -1. Raise it again after some
-seconds, or nobody hears of it.
+acknowledged, or whose condition is over, or that is less urgent than the new one. The
+less urgent one comes back by itself when there is room. When there is none of these,
+the host refuses the new one with -1. Raise it again after some seconds, or nobody
+hears of it.
 
 ### http_fetch
 

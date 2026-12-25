@@ -139,7 +139,8 @@ proc noaa::Page {} {
         set id [dict get $r id]
         set n [expr {[dict exists $s waters $id] ? [dict get $s waters $id here] : 0}]
         set sub [expr {[dict exists $about $id] ? [dict get $about $id] : ""}]
-        if {$n} { append sub ". [charts::Count $n chart] here" }
+        # What is here takes the place of the words: a row keeps its height.
+        if {$n} { set sub "[charts::Count $n chart] here" }
         page::on [dict get $r name] $sub [expr {$id in $picked}] [list noaa::Pick $id]
     }
     if {[here]} {

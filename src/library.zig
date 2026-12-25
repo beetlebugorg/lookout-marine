@@ -259,6 +259,9 @@ pub const Scan = struct {
     other: usize,
     /// Files that carry a chart name and that tile57 refused.
     refused: usize,
+    /// Files with the name of a chart that are none in a form the engine knows, such
+    /// as an encrypted chart. Not in `refused`.
+    unknown: usize = 0,
     /// The agency every chart here came from, when they all came from one.
     /// Null when they disagree, or when nothing here carries a dataset name:
     /// a mixed folder has no one name, and picking one of them would be wrong.
@@ -392,7 +395,7 @@ pub fn scanWith(
         raster.deinit(alloc);
         updates.deinit(alloc);
     }
-    var counts = struct { other: usize = 0, refused: usize = 0 }{};
+    var counts = struct { other: usize = 0, refused: usize = 0, unknown: usize = 0 }{};
 
     if (inventory) |ask| {
         var rows = std.ArrayList(InventoryRow).empty;
@@ -440,7 +443,8 @@ pub fn scanWith(
                         continue;
                     },
                     .other => {
-                        counts.other += 1;
+                        const named = classify(std.fs.path.basename(r.path)) == .source;
+                        (if (!named) &counts.other else if (isCutOff(io, r.path)) &counts.refused else &counts.unknown).* += 1;
                         continue;
                     },
                     else => {},
@@ -499,6 +503,7 @@ pub fn scanWith(
                 .update_files = try updates.toOwnedSlice(alloc),
                 .other = counts.other,
                 .refused = counts.refused,
+                .unknown = counts.unknown,
                 .producer = agreedProducer(found),
             };
         }
@@ -681,6 +686,18 @@ fn take(
         }
     }
     try cells.append(alloc, cell);
+}
+
+/// True for a file with the name of a chart, which the engine did not take, when it is
+/// a chart that was cut off. A chart file begins with the length of its first record,
+/// in five digits. An encrypted chart does not, and to get it again changes nothing.
+fn isCutOff(io: std.Io, path: []const u8) bool {
+    const f = std.Io.Dir.cwd().openFile(io, path, .{}) catch return true;
+    defer f.close(io);
+    var first: [5]u8 = undefined;
+    const n = f.readPositionalAll(io, &first, 0) catch return true;
+    for (first[0..n]) |c| if (!std.ascii.isDigit(c)) return false;
+    return true;
 }
 
 fn fileSize(io: std.Io, path: [:0]const u8) u64 {

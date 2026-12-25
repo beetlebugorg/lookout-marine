@@ -8,7 +8,7 @@
 #
 #   DEVICE=1 IDENTITY='Apple Development: ...' PROFILE=FILE.mobileprovision sh scripts/package-iphone.sh
 #
-# It needs Zig 0.17 (ZIG, or zig on the path). The app opens CHART at each start. Its identifier is not the
+# It needs Zig 0.17.1 (ZIG, or zig on the path): 0.17.0 cannot build for iOS. The app opens CHART at each start. Its identifier is not the
 # one of the old app, so a phone can have both.
 set -eu
 chart=${1:+$(cd "$(dirname "$1")" && pwd)/$(basename "$1")}

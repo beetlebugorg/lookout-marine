@@ -365,6 +365,7 @@ const Core = struct {
     w: u32 = 0,
     pans: u32 = 0,
     frames: u32 = 0,
+    adds: u32 = 0,
     closed: u32 = 0,
     zoom_at: [2]f32 = .{ 0, 0 },
     eased: bool = false,
@@ -379,7 +380,7 @@ const Core = struct {
     own: c_int = 0,
     speed: f64 = 0,
     alerts_seq: u64 = 0,
-    alert: c.Alert = .{ .id = 3, .plugin = "ais", .title = "CPA", .body = "ANNE: {", .severity = .alarm, .acknowledged = 0, .raised = 5999 },
+    alert: c.Alert = .{ .id = 3, .plugin = "ais", .title = "CPA", .body = "ANNE: {", .severity = .alarm, .acknowledged = 0, .raised = 5999, .ended = 0 },
     alert_list: [1]*const c.Alert = undefined,
     alert_count: usize = 1,
     plugins: u32 = 0,
@@ -482,6 +483,7 @@ const Core = struct {
         .memory_warning = kick,
         .set_wake = setWake,
         .charts_count = count,
+        .charts_add = addCharts,
         .chart_outdated = isOutdated,
         .boat_value = boatValue,
         .picks_at_spot = picksAt,
@@ -858,8 +860,10 @@ const Core = struct {
 
     fn boatValue(h: *c.Handle, path: [*:0]const u8, v: ?*f64, age: ?*f64) callconv(.c) c_int {
         const nan = std.math.nan(f64);
-        const known = std.mem.eql(u8, std.mem.span(path), "speed");
-        v.?.* = if (known) of(h).speed else nan;
+        // A place is no number: the core gives its age alone.
+        const place = std.mem.eql(u8, std.mem.span(path), "place");
+        const known = place or std.mem.eql(u8, std.mem.span(path), "speed");
+        v.?.* = if (known and !place) of(h).speed else nan;
         age.?.* = if (known) 1.5 else nan;
         return if (known) of(h).fix else 0;
     }
@@ -964,10 +968,11 @@ const Core = struct {
         n.* = x.alert_count;
         return &x.alert_list;
     }
-    fn alertPlace(h: *c.Handle, id: u64, lon: *f64, lat: *f64) callconv(.c) c_int {
+    fn alertPlace(h: *c.Handle, id: u64, lon: *f64, lat: *f64, age: *f64) callconv(.c) c_int {
         if (id != of(h).alert.id) return 0;
         lon.* = of(h).view.lon + 5;
         lat.* = of(h).view.lat - 7;
+        age.* = 2.5;
         return 1;
     }
     fn alertAck(h: *c.Handle, id: u64) callconv(.c) c_int {
@@ -1199,6 +1204,16 @@ const Core = struct {
     }
     fn writeMariner(s: *c.Store, m: *const c.Mariner) callconv(.c) void {
         of(@ptrCast(s)).stored = m.*;
+    }
+    fn addCharts(h: *c.Handle, paths: [*]const [*:0]const u8, n: usize) callconv(.c) c_int {
+        const x = of(h);
+        x.adds += 1;
+        const before = x.charts;
+        for (paths[0..n]) |p| if (!std.mem.eql(u8, std.mem.span(p), "gone")) {
+            x.charts += 1;
+        };
+        x.paths += n;
+        return @intCast(x.charts - before);
     }
     /// The first chart has none.
     fn chartLanguages(h: *c.Handle, n: *usize) callconv(.c) ?[*]const c.Text {
@@ -1596,6 +1611,41 @@ test "an open that fails says so, and the old chart stays" {
     try r.until("lookout::chart state", "open");
 }
 
+test "new charts come to the open one, and only another list starts the plugins again" {
+    var r: Rig = undefined;
+    try r.init();
+    defer r.deinit();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "x", .data = "1" });
+    const steps = [_]struct { paths: []const u8, adds: u32, closed: u32, charts: u32 }{
+        .{ .paths = "", .adds = 0, .closed = 0, .charts = 0 },
+        // Not one chart in it: nothing comes, and the old one stays.
+        .{ .paths = "gone", .adds = 1, .closed = 1, .charts = 0 },
+        .{ .paths = "a", .adds = 2, .closed = 1, .charts = 1 },
+        .{ .paths = "b a c b", .adds = 3, .closed = 1, .charts = 3 },
+        // The same ones: a person can have a reason to open them again.
+        .{ .paths = "a b c", .adds = 3, .closed = 2, .charts = 3 },
+        .{ .paths = "a c", .adds = 3, .closed = 3, .charts = 2 },
+        .{ .paths = "a c gone", .adds = 4, .closed = 3, .charts = 2 },
+        .{ .paths = "a c gone $file", .adds = 5, .closed = 3, .charts = 3 },
+        // That file was made again.
+        .{ .paths = "a c gone $file d", .adds = 5, .closed = 4, .charts = 4 },
+    };
+    _ = try r.it.eval(try std.fmt.allocPrint(r.it.alloc(), "set file .zig-cache/tmp/{s}/x", .{tmp.sub_path[0..]}));
+    for (steps, 0..) |s, i| {
+        if (i == steps.len - 1) try tmp.dir.writeFile(testing.io, .{ .sub_path = "x", .data = "two" });
+        _ = try r.it.eval(try std.fmt.allocPrint(r.it.alloc(), "lookout::chart open [list {s}]", .{s.paths}));
+        try r.until("expr {[lindex [lookout::chart state] 0] in {open failed}}", "1");
+        errdefer std.debug.print("step {d}: adds {d}, closed {d}, charts {d}\n", .{ i, r.core.adds, r.core.closed, r.core.charts });
+        try testing.expectEqual(s.adds, r.core.adds);
+        try testing.expectEqual(s.closed, r.core.closed);
+        try testing.expectEqual(s.charts, r.core.charts);
+    }
+    // The languages of the ones that came
+    try r.until("expr {[llength [lookout::mariner languages]] > 0}", "1");
+}
+
 test "a pin moves with the chart, and a new pin never shows at the place of an old one" {
     var r: Rig = undefined;
     try rig(&r);
@@ -1672,8 +1722,35 @@ test "a number of the boat comes after the first ask, and its age grows with no 
     news(&r);
     try r.until("set ::events", "LookoutBoat");
     try r.expect("dict get [lindex [lookout::boat value speed] 0] state", "lost");
+    _ = try r.it.eval("lookout::boat value place");
+    try r.until("dict get [lindex [lookout::boat value place] 0] state", "lost");
+    try r.expect("set d [lindex [lookout::boat value place] 0]; list [dict keys $d] [expr {[dict get $d age] >= 1.5}]", "{age state} 1");
     try r.expect("lookout::boat position", "state none");
     try r.expect("catch {lookout::boat value {}}; lrange $::errorCode 0 2", "LOOKOUT boat ARGS");
+}
+
+test "an alert shows its vessel and the boat, also when the position of the boat was lost" {
+    var r: Rig = undefined;
+    try rig(&r);
+    defer r.deinit();
+    r.core.own = 2;
+    // The core tells the place of the boat with a frame.
+    _ = try r.it.eval("lookout::chart go 0 0 -zoom 7; lookout::alert place 3 -command {lappend ::where}");
+    try r.until("info exists ::where", "1");
+    var went: [3]c.View = undefined;
+    // Live, lost, and never known
+    for (&went, [_]c_int{ 2, 1, 0 }) |*v, own| {
+        r.core.own = own;
+        // The boat of the stand-in goes with the view, so its last place is set here.
+        r.ch.now.lon = if (own == 0) 0 else 1;
+        r.ch.now.lat = if (own == 0) 0 else -2;
+        r.core.view = .{ .lon = 0, .lat = 0, .zoom = 7 };
+        _ = try r.it.eval("lookout::alert show 3 0 100 300 400; unset -nocomplain ::where; lookout::alert place 3 -command {lappend ::where}");
+        try r.until("info exists ::where", "1");
+        v.* = r.core.view;
+    }
+    try testing.expectEqual(went[0], went[1]);
+    try testing.expect(went[2].lon != went[0].lon);
 }
 
 test "an alert is state, and an ack of one that is over does nothing" {
@@ -1686,11 +1763,11 @@ test "an alert is state, and an ack of one that is over does nothing" {
     r.core.alerts_seq = 1;
     news(&r);
     try r.until("set ::events", "LookoutAlerts");
-    try r.expect("lookout::alert list", "{id 3 severity alarm title CPA body ANNE:\\ \\{ plugin ais raised 5 acknowledged 0}");
+    try r.expect("lookout::alert list", "{id 3 severity alarm title CPA body ANNE:\\ \\{ plugin ais raised 5 ended 0 acknowledged 0 place 1}");
     // The banner leaves the vessel of an alert free, so it asks where that is.
     _ = try r.it.eval("lookout::alert place 3 -command {lappend ::where}; lookout::alert place 99 -command {lappend ::nowhere}");
     try r.until("info exists ::nowhere", "1");
-    try r.expect("list $::where $::nowhere", "{ok {vessel {10.0 14.0}}} {ok {}}");
+    try r.expect("list $::where $::nowhere", "{ok {vessel {10.0 14.0} age 2.5 at {-71.0 32.0}}} {ok {}}");
     // The boat is where it is, and stays at its last place when the position is lost.
     for ([_]c_int{ 2, 1 }) |state| {
         r.core.own = state;
@@ -1945,7 +2022,7 @@ test "a chart is made of a file, with progress" {
     try r.expect("dict get [lookout::library progress] path", "/a/US5.000");
     try r.until("lookout::library progress", "state done path /a/US5.000 done 1 total 1 chart {} reason {}");
     try r.expect("lookout::library charts", "/p/US5.pmtiles");
-    try r.expect("lookout::library list", "{path /a/US5.000 name NOAA on 1 read 1 charts 1 pictures 0 unprepared 0 refused 0 outdated 0 noaa 0 size 0 bands {Other 0 Other 0 Other 0 Other 0 Harbor 1 Other 0}}");
+    try r.expect("lookout::library list", "{path /a/US5.000 name NOAA on 1 read 1 charts 1 pictures 0 unprepared 0 refused 0 outdated 0 unknown 0 noaa 0 size 0 bands {Other 0 Other 0 Other 0 Other 0 Harbor 1 Other 0}}");
     try r.until("expr {\"LookoutLibrary\" in $events}", "1");
     try testing.expect(std.mem.endsWith(u8, std.mem.span(@as([*:0]const u8, &sets.out)), std.fs.path.sep_str ++ "set/US5/US5.pmtiles"));
     try tmp.dir.access(testing.io, "set/US5", .{});
@@ -2149,8 +2226,10 @@ test "the chart says where one of the library is not ready" {
     _ = try r.it.eval("lookout::library switch /a/US5.000 1");
     try r.waits(1);
     // A new chart knows it from its start.
-    r.core.waits = 0;
     _ = try r.it.eval("lookout::chart open /b.pmtiles");
+    try r.until("lookout::chart state", "open");
+    r.core.waits = 0;
+    _ = try r.it.eval("lookout::chart open /c.pmtiles");
     try r.waits(1);
     _ = try r.it.eval("lookout::library prepare /a/US5.000");
     try r.waits(0);

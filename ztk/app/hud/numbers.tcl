@@ -80,7 +80,9 @@ proc hud::Numbers {} {
         set age ""
         set state [dict get $v state]
         dict set ::hud::states $id $state
-        if {$state ne "none"} {
+        # A source can have no value now, as a sounder that lost the bottom: it has
+        # no age then either.
+        if {[dict exists $v value]} {
             set seconds [expr {int([dict get $v age])}]
             if {$state eq "lost"} {
                 set age [Age $seconds]
