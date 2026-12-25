@@ -31,6 +31,8 @@ A switch on the page takes a picture from the chart and does not delete it.
 Where the picture covers the water, the ENC leaves out its colors for land and
 depth. Its lines, buoys, lights, and depth numbers stay on top.
 
+So water that is not safe has no color of its own there. Only the bold safety line shows it.
+
 Outside of the picture, and in its holes, you see the whole ENC.
 
 ## Choosing which picture shows

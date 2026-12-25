@@ -91,6 +91,9 @@ limits on the page **Alarms** decide when that is an alarm.
   at 10 minutes, and goes from 1 to 60.
 - **Collision alarm.** Off silences the tone and takes the red color away.
 
+The distance is true only while both keep their course and speed. It goes from one GPS to
+the other, and not from hull to hull. A large ship is some hundred meters long.
+
 Both limits must be true at once. A ship that passes 50 meters away in an hour is no
 alarm yet. A ship that is past its nearest point is none either.
 
@@ -102,7 +105,8 @@ alarm yet. A ship that is past its nearest point is none either.
 - A red banner names it. With more than two, the banner has a count.
 - A tone sounds at once, and again every ten seconds.
 
-Look around, and act. Then press **OK** to end the tone. The same ship can raise a new
+Look around, and act by the rules of the road. AIS can be wrong, and small boats often have
+none. Then press **OK** to end the tone. The same ship can raise a new
 alarm when it has left the limits and comes back.
 
 :::warning Keep a lookout
@@ -131,6 +135,12 @@ moored ships included, and takes up to 5 knots.
 
 A limit of half a knot leaves out moored and anchored ships and keeps the ones
 under way. Aids to navigation are never hidden by it.
+
+:::warning A hidden ship raises no alarm
+It is still there, and you can run into a ship at anchor. The list does not have it
+either. A ship that has not sent its speed is hidden too. Set the limit back to zero
+before you sail.
+:::
 
 ## Recognizing a ship that has stopped reporting
 

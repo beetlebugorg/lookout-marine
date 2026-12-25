@@ -56,8 +56,9 @@ A chart has lines only at some depths, often 2, 5, 10, 20, and 30 meters. With n
 at your number, it draws the next **deeper** one. Ask for 7 m, and you can get the line of
 10 m.
 
-**Shallow water** and **deep water.** Where the lightest and the darkest of the
-four colors begin. They do not move the safety line.
+**Shallow water** and **deep water.** Water below the first number has the color of the
+shallowest water. Water from the second number on has the color of the deep. They do not
+move the safety line.
 
 **Bold depth numbers.** Numbers up to this depth are bold. It changes only the
 numbers, and not the colors.

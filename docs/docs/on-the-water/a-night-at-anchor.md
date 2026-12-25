@@ -25,8 +25,9 @@ bottom is made of, and tonight you need that.
 
 Now look for four things:
 
-1. **Enough water.** The numbers are depths at low water. A tide or the wind can take the
-   water lower still.
+1. **Enough water.** It must be more than your draft and what you want left under the keel.
+   That is for low tide, and for the whole circle in which you swing. The numbers are
+   depths at low water. A tide or the wind can take the water lower still.
 2. **A bottom that holds.** Small words name it: `mud`, `silt`, `sand`, `gravel`. Here it is
    mostly silt. Your anchor and your pilot book decide which is good for you.
 3. **Shelter.** Which side is open to the wind of tonight? A chart shows the land, and
@@ -40,7 +41,11 @@ Both have a magenta line with small anchors. The difference is easy to miss.
 ![The channel by buoys 7 and 8. Along the right line, the anchors are crossed out](../img/anchor-lines.webp)
 
 - **A whole anchor** on the line: an anchorage area.
-- **An anchor that is crossed out:** anchoring is prohibited on one side of the line.
+- **An anchor that is crossed out:** anchoring is prohibited or restricted on one side of
+  the line. The report says which, and where.
+
+The lines have anchors only while **Symbols on boundaries** is on, on the page
+**Display**.
 
 Off Annapolis the two lie next to each other. The channel between buoys 7 and 8 is
 prohibited, and the anchorage begins right beside it. So ask the chart before you
@@ -66,9 +71,9 @@ Look for these words:
 | anchoring restricted | Only under conditions. Read them before you stay. |
 | Cable Area, Submarine Pipeline Area | An anchor can catch on what lies there. Choose another place. |
 | Obstruction, Wreck | The same is true here. |
-| discharging prohibited | Keep the holding tank closed. You may anchor. |
+| discharging prohibited | Keep the holding tank closed. It says nothing about anchoring. Look at the other cards. |
 
-The last one covers this whole harbor. It is about the tank, and not about the anchor.
+The last one covers this whole harbor.
 
 :::note The chart does not have every rule
 A harbor can have rules that no chart shows. In the United States they are in the Coast
@@ -81,8 +86,8 @@ Lookout does not work this out for you. An example for the place on this page:
 
 | | |
 |---|---|
-| Depth on the chart | 5.1 m |
-| Tide above that | 0.3 m |
+| Depth on the chart, at the deepest place in the circle | 5.1 m |
+| Highest tide of your stay, above that | 0.3 m |
 | From the water up to your bow | 1.0 m |
 | **Together** | **6.4 m** |
 | Chain, at five times that | 32 m |
@@ -119,10 +124,14 @@ the same distance from the marker.
 
 ![The anchor holds. The line is an arc around the marker](../img/anchor-swing.webp)
 
-**It drags.** The arcs move away from the marker, always to the same side. The distance
-grows.
+**It drags.** The arcs move away from the marker, always to the same side. When the
+boat is farther from the marker than your circle is wide to that side, it drags. In the
+example that is 44 meters.
 
 ![The anchor drags. The line moves away from the marker](../img/anchor-drag.webp)
+
+A position from GPS moves some meters by itself, and its antenna is not on the bow. So look
+at the way of the line, and not at each meter.
 
 Look at three more things:
 
@@ -146,7 +155,8 @@ You have a choice on the page **Alarms** in the settings:
 
 - **Leave it as it is.** You hear every ship that comes near, and your neighbors too.
 - **Make the closest approach smaller.** 0.05 nautical miles is the least, about 93 meters.
-  A neighbor inside of that still rings.
+  A neighbor inside of that still rings. The distance is from one GPS to the other, and
+  not from hull to hull.
 
 Write a note, and set it back to your old value before you sail. An alarm that you turned
 down in the evening is missing in the fog of the morning.
