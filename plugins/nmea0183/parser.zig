@@ -338,6 +338,9 @@ pub const Rmc = struct {
     cog_true: ?f64,
     /// Magnetic variation, east positive.
     variation: ?f64,
+    /// The mode letter of NMEA 0183 2.3 and later, 0 from an older device. `N`
+    /// is no fix.
+    mode: u8 = 0,
 };
 
 pub const Gga = struct {
@@ -357,6 +360,9 @@ pub const Vtg = struct {
     cog_true: ?f64,
     cog_mag: ?f64,
     sog_mps: ?f64,
+    /// The mode letter, 0 from an older device. `N` is no fix. The sentence has
+    /// no other flag, and a receiver without a fix fills in zeroes.
+    mode: u8 = 0,
 };
 
 pub const Hdt = struct {
@@ -551,6 +557,7 @@ pub fn parse(line: []const u8) Error!Sentence {
         .sog_mps = if (num(f.get(7))) |k| k * knot_mps else null,
         .cog_true = num(f.get(8)),
         .variation = signed(f.get(10), f.get(11)),
+        .mode = letter(f.get(12)),
     } };
 
     if (eq(kind, "GGA")) return .{ .gga = .{
@@ -568,6 +575,7 @@ pub fn parse(line: []const u8) Error!Sentence {
         .cog_true = if (eq(f.get(2), "T")) num(f.get(1)) else null,
         .cog_mag = if (eq(f.get(4), "M")) num(f.get(3)) else null,
         .sog_mps = speedIn(f.get(5), f.get(6)) orelse speedIn(f.get(7), f.get(8)),
+        .mode = letter(f.get(9)),
     } };
 
     if (eq(kind, "HDT")) return .{ .hdt = .{
