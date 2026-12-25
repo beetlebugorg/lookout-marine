@@ -38,6 +38,21 @@ test noaa.pick-2 {each water has its place on the map, in one of the three parts
     set wrong
 } -result {}
 
+# A coast that goes over the 180th meridian was one line over the whole map (#137).
+test noaa.coast-1 {no coast has a straight line over half of the map} -body {
+    set wrong {}
+    dict for {part map} $::noaa::coast {
+        foreach ring [dict get $map land] {
+            foreach {x0 y0} $ring {x1 y1} [list {*}[lrange $ring 2 end] {*}[lrange $ring 0 1]] {
+                # The land goes on past the map, so its side out there is straight.
+                if {$y0 < 0 && $y1 < 0 || $y0 > [dict get $map high] && $y1 > [dict get $map high]} continue
+                if {abs($x1 - $x0) > 500} { lappend wrong $part }
+            }
+        }
+    }
+    set wrong
+} -result {}
+
 # The map is a second way: the list has room for a finger.
 test noaa.pick-3 {by keys, and each control has a name and room for a finger} -body {
     waters phone
