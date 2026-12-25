@@ -61,7 +61,7 @@ The app has two threads that matter here.
 
 | Thread | What it does | What it never does |
 |---|---|---|
-| Main | The window, the widgets, the scripts, your hand | Wait for the chart, a disk, or the network |
+| Main | The window, the widgets, the scripts, your hand | Wait for the chart, a slow job on a disk, or the network |
 | Chart | Owns the chart, moves it, and draws each frame | Touch a widget or a script |
 
 A drag goes this way:
