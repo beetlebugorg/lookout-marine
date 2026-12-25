@@ -14,19 +14,15 @@
 # The program runs with glibc 2.36 and later: Debian 12 and Raspberry Pi OS 12
 # have that one. It speaks to Wayland and X11 by itself, so it needs only libc
 # and Vulkan of the system. libpng, libwebp, and zlib are in it.
-#
-# PLUGINS=false leaves the plugins out, to try the package on a machine that
-# has no WAMR.
 set -euo pipefail
 version=${1:?usage: scripts/package-linux.sh VERSION}
 zig=${ZIG:-zig}
-plugins=${PLUGINS:-true}
 top=$(cd "$(dirname "$0")/.." && pwd)
 cd "$top"
 arch=$(uname -m)
 case $arch in
-  x86_64) deb_arch=amd64 wamr=linux-x64 cpu=baseline ;;
-  aarch64) deb_arch=arm64 wamr=linux-arm64 cpu=cortex_a72 ;;
+  x86_64) deb_arch=amd64 cpu=baseline ;;
+  aarch64) deb_arch=arm64 cpu=cortex_a72 ;;
   *) echo "no package for $arch" >&2; exit 1 ;;
 esac
 out=$top/zig-out/linux-package
@@ -48,13 +44,9 @@ if [ ! -f "$libs/ready" ]; then
   touch "$libs/ready"
 fi
 
-target=(-Dtarget="$arch-linux-gnu.2.36" -Dcpu="$cpu" -Doptimize=fast -Dplugins="$plugins" --search-prefix "$libs/usr" --prefix "$out/build")
-if [ "$plugins" = true ]; then
-  [ -f "vendor/wamr-dist-$wamr/lib/libvmlib.a" ] || bash scripts/build-wamr.sh "$wamr"
-  "$zig" build plugins -Doptimize=fast
-fi
+target=(-Dtarget="$arch-linux-gnu.2.36" -Dcpu="$cpu" -Doptimize=fast --search-prefix "$libs/usr" --prefix "$out/build")
+"$zig" build plugins -Doptimize=fast
 "$zig" build lib "${target[@]}"
-[ "$plugins" = false ] || [ -f "$out/build/lib/libvmlib.a" ] || cp "vendor/wamr-dist-$wamr/lib/libvmlib.a" "$out/build/lib/"
 (cd ztk && "$zig" build "${target[@]}" "-Dcore=$out/build/lib")
 
 # The program finds its folders beside its own file, also through a link.
@@ -64,7 +56,7 @@ install -m 755 "$out/build/bin/lookout" "$app/lookout"
 # The debug data is three quarters of the program.
 strip -g "$app/lookout"
 cp -R "$out/build/bin/app" "$app/app"
-[ "$plugins" = false ] || cp -R "$out/build/bin/plugins" "$app/plugins"
+cp -R "$out/build/bin/plugins" "$app/plugins"
 ln -s ../lib/lookout-marine/lookout "$tree/usr/bin/lookout-marine"
 cp ztk/linux/org.beetlebug.LookoutMarine.desktop "$tree/usr/share/applications/"
 mkdir -p "$tree/usr/share/icons"
