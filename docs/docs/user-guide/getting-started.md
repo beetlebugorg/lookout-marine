@@ -95,8 +95,9 @@ that is, and how large the download is. NOAA has three rules for its charts. Rea
 press **I agree**, and the download starts.
 
 NOAA has new editions each week, and you are the one who must have the newest.
-**Look for new editions** can do that at each start, or each day. **Get them**
-fetches only the charts that are old.
+**Look for new editions** can do that at each start, or each day. The line at the top of
+the chart then says **NOAA has new editions**. See
+[many charts and their updates](many-charts.md).
 
 ### Getting charts of other countries
 
