@@ -39,7 +39,10 @@ C='var cv = c.canvas("x", .{ .at = inputs.boat.get(), .anchor = .ownship, .space
 top recipes-05 "$IN"; top recipes-07 "$IN"
 top recipes-09 'const Fix = struct { lat: f64, lon: f64, sog_mps: f64 }; fn parse(_: []const u8) ?Fix { return .{ .lat = 1, .lon = 2, .sog_mps = 3 }; }'
 CN='pub const Connections = lk.connections(.{ .key = "k", .group = "g", .Extra = struct { websocket: lk.Flag = .{ .label = "WebSocket", .default = false } } }); pub fn onData(_: *Connections.Connection, _: []const u8) void {} fn buildUrl(_: *Connections.Connection) []const u8 { return "ws://a"; }'
-top recipes-10 "$CN"; top sdk_connections-04 "$CN"
+top sdk_publishing-02 'pub const Connections = lk.connections(.{ .key = "k", .group = "g", .State = struct {} }); fn speedOf(_: []const u8) ?f64 { return 1; }'
+top recipes-10 "$CN"; top sdk_connections-05 "$CN"
+infn sdk_connections-04 'pub fn onOpen(conn: *Connections.Connection) void' "$CN"
+sed -i 's/^}$/_ = p.send(); _ = u.send(); }/' sdk_connections-04.zig
 OD='pub fn onData(_: *Connections.Connection, _: []const u8) void {}'; top sdk_connections-02 "$OD"; top sdk_connections-03 "$OD"
 infn recipes-11 'pub fn onUpdate() void' "$IN" 'var alarmed = false; var crossing = true;'
 top recipes-13 'pub fn onUpdate() void { if (!anchor.get().set) drop(.{ .lat = 1, .lon = 2 }) else weigh(); }'
