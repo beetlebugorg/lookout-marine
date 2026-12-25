@@ -776,11 +776,9 @@ pub const Broker = struct {
         if (id.len > 0) self.overlay.remove(id);
         // The last place of the boat stays through a crash too, and grows old: the
         // chart shows it as an open hull. A person who closes the plugin takes it away.
-        for (0..span) |k| self.vessels.clearSourceBut(
-            source + @as(SourceId, @intCast(k)),
-            if (why == .broke) position_path else null,
-            now_ms,
-        );
+        if (why == .broke) {
+            for (0..span) |k| self.vessels.clearSourceBut(source + @as(SourceId, @intCast(k)), position_path, now_ms);
+        } else self.clearVesselSources(source, span, now_ms);
         self.clearAisSources(source, span);
         self.tellNews();
     }
@@ -909,7 +907,10 @@ pub const Broker = struct {
     /// goes, not the first id alone: a plugin holds one source per connection,
     /// so clearing only its own would leave each gateway's last value on the
     /// chart looking live.
+    ///
+    /// Its last place takes the older ones of other plugins with it: see `clearPath`.
     fn clearVesselSources(self: *Broker, base: SourceId, span: u32, now_ms: i64) void {
+        for (0..span) |k| self.vessels.clearPath(position_path, base + @as(SourceId, @intCast(k)), now_ms);
         for (0..span) |k| self.vessels.clearSource(base + @as(SourceId, @intCast(k)), now_ms);
     }
 
@@ -3297,6 +3298,45 @@ test "the last place of the boat stays, until a person switches off what gave it
     try t.expect(vessels.readElected(position_path, wall + 150_000) != null);
     b.removePlugin(&p);
     try t.expect(vessels.readElected(position_path, wall + 150_000) == null);
+}
+
+test "the place of a source that was silent before does not come back" {
+    const Off = enum { switched, closed };
+    for ([_]Off{ .switched, .closed }) |off| {
+        var vessels = try vstore.Store.init(t.allocator);
+        defer vessels.deinit();
+        var ais = ais_store.AisStore.init(t.allocator);
+        defer ais.deinit();
+        var b = Broker.init(t.allocator, &vessels, &ais, .{});
+        defer b.deinit();
+        var gps = Plugin{ .broker = &b, .index = 0, .id = "org.beetlebug.gps", .source = 1, .source_span = 3, .caps = Caps.empty };
+        var other = Plugin{ .broker = &b, .index = 1, .id = "org.beetlebug.net", .source = 4, .source_span = 3, .caps = Caps.empty };
+        try b.registerPlugin(&gps);
+        try b.registerPlugin(&other);
+        const mono = monoMs();
+        const wall = wallMs();
+        const hours = 4 * 3_600_000;
+
+        // The GPS falls silent. The other goes on for hours, until a person ends it.
+        try vessels.set(position_path, "{\"lat\":1,\"lon\":2}", wall, 2);
+        try vessels.set(position_path, "{\"lat\":3,\"lon\":4}", wall + hours, 5);
+        b.watchFix(mono + hours, wall + hours);
+        switch (off) {
+            .switched => {
+                b.forgetFix(1);
+                other.fix_off_ms = wall + hours;
+                b.watchFix(mono + hours + 60_000, wall + hours + 60_000);
+            },
+            .closed => b.dropPlugin(1, wall + hours + 60_000, .closed),
+        }
+        try t.expect(vessels.readElected(position_path, wall + hours + 60_000) == null);
+
+        // One that still gives a position stays.
+        try vessels.set(position_path, "{\"lat\":1,\"lon\":2}", wall + 2 * hours, 2);
+        try vessels.set(position_path, "{\"lat\":3,\"lon\":4}", wall + 2 * hours + 1, 5);
+        vessels.clearPath(position_path, 5, wall + 2 * hours + 1);
+        try t.expectEqual(@as(vstore.SourceId, 2), vessels.readElected(position_path, wall + 2 * hours + 1).?.source);
+    }
 }
 
 test "a bus frame reaches exactly the plugins whose grant lists the topic" {

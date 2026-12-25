@@ -338,18 +338,23 @@ pub const Store = struct {
         }
     }
 
-    /// Drop what `source_id` wrote to one path.
+    /// Drop what `source_id` wrote to one path, and each older value that is stale.
+    /// Without that, the next old one would stand there as the newest.
     pub fn clearPath(self: *Store, path: []const u8, source_id: SourceId, now_ms: i64) void {
         self.mu.lock();
         defer self.mu.unlock();
         const idx = self.index.get(path) orelse return;
         const e = &self.entries.items[idx];
-        for (e.slots.items, 0..) |s, k| {
-            if (s.source != source_id) continue;
-            _ = e.slots.orderedRemove(k);
-            _ = self.reelectLocked(idx, now_ms);
-            return;
+        const at = for (e.slots.items) |s| {
+            if (s.source == source_id) break s.ts_ms;
+        } else return;
+        var k: usize = 0;
+        while (k < e.slots.items.len) {
+            const s = e.slots.items[k];
+            const old = s.ts_ms <= at and @abs(now_ms - s.ts_ms) > e.staleness_ms;
+            if (s.source == source_id or old) _ = e.slots.orderedRemove(k) else k += 1;
         }
+        _ = self.reelectLocked(idx, now_ms);
     }
 
     /// Re-run every election against `now_ms` and dirty the paths whose elected
