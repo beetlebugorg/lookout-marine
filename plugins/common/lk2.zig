@@ -1509,6 +1509,75 @@ pub const settingsJson = schema.settingsJson;
 pub const expectManifest = schema.expectManifest;
 
 // ---------------------------------------------------------------------------
+// Saved values
+// ---------------------------------------------------------------------------
+
+/// One value that is there again at the next start. Declare it beside the
+/// inputs; the capability is `storage`.
+///
+///   pub const trip = lk.saved(f64, "trip_m", 0);
+///   …
+///   trip.set(trip.get() + moved);
+///
+/// `T` is a number, a bool, an enum, an optional, an array, or a struct of
+/// these. A new version may add a field to the struct when the field has a
+/// default: the old value still reads. A value that does not read as `T` any
+/// more is `default` again.
+///
+/// The host keeps the value as JSON text and writes its file before `set`
+/// returns, so set it when something ended and not on each value of the boat.
+/// `set` with the value that is already there writes nothing.
+pub fn saved(comptime T: type, comptime key: []const u8, comptime default: T) type {
+    if (comptime holdsPointer(T)) @compileError("lk.saved(\"" ++ key ++ "\"): a saved value can not point at other memory, such as text; use lk.raw.storagePut for bytes");
+    return struct {
+        var value: T = default;
+        var read = false;
+
+        pub fn get() T {
+            if (!read) {
+                read = true;
+                value = load() orelse default;
+            }
+            return value;
+        }
+
+        pub fn set(new: T) void {
+            if (std.meta.eql(get(), new)) return;
+            value = new;
+            const text = std.json.Stringify.valueAlloc(scratch(), new, .{}) catch "";
+            if (text.len == 0 or raw_lk.storagePut(key, text) != 0)
+                log(.err, "{s} is not saved; the manifest needs the capability \"storage\"", .{key});
+        }
+
+        /// Back to the default, and off the disk.
+        pub fn forget() void {
+            value = default;
+            read = true;
+            _ = raw_lk.storageDelete(key);
+        }
+
+        fn load() ?T {
+            const size = raw_lk.storageSize(key) orelse return null;
+            const buf = scratch().alloc(u8, size) catch return null;
+            const text = raw_lk.storageGet(key, buf) orelse return null;
+            return std.json.parseFromSliceLeaky(T, scratch(), text, .{ .ignore_unknown_fields = true }) catch null;
+        }
+    };
+}
+
+fn holdsPointer(comptime T: type) bool {
+    return switch (@typeInfo(T)) {
+        .pointer => true,
+        .optional => |o| holdsPointer(o.child),
+        .array => |a| holdsPointer(a.child),
+        .@"struct" => |s| for (s.field_types) |F| {
+            if (holdsPointer(F)) break true;
+        } else false,
+        else => false,
+    };
+}
+
+// ---------------------------------------------------------------------------
 // Connections
 // ---------------------------------------------------------------------------
 
@@ -2744,6 +2813,30 @@ test "a bearing folds into the compass" {
     try expect.expectApproxEqAbs(@as(f64, 10), normalizeDeg(370), 1e-9);
     try expect.expectApproxEqAbs(@as(f64, 350), normalizeDeg(-10), 1e-9);
     try expect.expectEqual(@as(f64, 0), normalizeDeg(std.math.nan(f64)));
+}
+
+test "a saved value is there at the next start, and is written only when it changed" {
+    raw_lk.test_hooks.reset();
+    const Trip = struct { m: f64 = 0, legs: u32 = 0 };
+    const a = saved(Trip, "trip", .{});
+    try expect.expectEqual(Trip{}, a.get());
+    a.set(.{ .m = 1852.5, .legs = 2 });
+    a.set(.{ .m = 1852.5, .legs = 2 });
+    try expect.expectEqual(1, raw_lk.test_hooks.count(.storage_put));
+
+    // The next start, with a version that knows one more field.
+    const More = struct { m: f64 = 0, legs: u32 = 0, day: ?u16 = null, how: enum { sail, motor } = .sail };
+    const b = saved(More, "trip", .{});
+    try expect.expectEqual(More{ .m = 1852.5, .legs = 2 }, b.get());
+
+    // Another kind of value under the same key is the default.
+    const c = saved(bool, "trip", true);
+    try expect.expectEqual(true, c.get());
+
+    b.forget();
+    try expect.expectEqual(More{}, b.get());
+    const d = saved(Trip, "trip", .{ .m = 7 });
+    try expect.expectEqual(7, d.get().m);
 }
 
 test "a position off the earth is refused" {

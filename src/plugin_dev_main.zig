@@ -28,7 +28,8 @@
 //! load, lk_start) go to stderr through the broker's default sink; everything
 //! after that comes here, on stdout.
 //!
-//! EXIT CODE. 0 only when at least one frame rendered and no plugin trapped.
+//! EXIT CODE. 0 only when at least one frame rendered, each plugin loaded, and
+//! none trapped.
 //! 1 for a trap, no frame, or no plugin layer while LOOKOUT_PLUGINS is set. 2
 //! for a bad invocation, or a chart that is missing or will not open.
 
@@ -1055,6 +1056,11 @@ pub fn main(init: std.process.Init) !void {
     if (ps) |p| dumpAlerts(alloc, p);
     emit("harness: stopping the plugins\n", .{});
 
+    if (ps) |p| if (p.host.not_loaded > 0) {
+        emit("FAIL: {d} plugin(s) did not load; the lines with \"not loaded\" at the start say why\n", .{p.host.not_loaded});
+        l.close();
+        std.process.exit(1);
+    };
     if (trapped) {
         emit("FAIL: a plugin trapped or stopped\n", .{});
         l.close();

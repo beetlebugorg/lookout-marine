@@ -497,6 +497,11 @@ before, so a repeat at 1 Hz would be a log line a second. The SDK sends
 nothing while the text is unchanged. Say nothing at all and the plugin reads
 `running`.
 
+**Put the most important words before the first comma.** A plugin with a setting
+on the page Ships has its status in the list of the settings, beside the name of
+the page. There is room for a few words, so Lookout shows only the part before
+the first comma: `5 targets, 1 in CPA alarm` becomes `5 targets`.
+
 **You rarely need `degraded`.** A missing declared input already produces it,
 naming the instrument. Use it for what the SDK cannot see.
 
@@ -517,20 +522,39 @@ Reference: [chrome_status](wire.md#chrome_status),
 
 **Capabilities:** `storage`.
 
-These are raw calls. Use
-`lk.raw.storageSize`, `lk.raw.storageGet`, `lk.raw.storagePut` and
-`lk.raw.storageDelete`, which are the shim over the two host imports.
+Declare the value with its type, its key, and its default:
 
-<!-- around: var sum: usize = 0; pub fn onUpdate() void { HERE sum += value.len; } -->
+<!-- around: pub fn onUpdate() void { if (!anchor.get().set) drop(.{ .lat = 1, .lon = 2 }) else weigh(); } HERE -->
 ```zig
-const size = lk.raw.storageSize("last_port") orelse return;
-var buf: [64]u8 = undefined;
-if (size > buf.len) return;
-const value = lk.raw.storageGet("last_port", buf[0..size]) orelse return;
+const Anchor = struct { set: bool = false, lat: f64 = 0, lon: f64 = 0 };
+
+pub const anchor = lk.saved(Anchor, "anchor", .{});
+
+fn drop(at: lk.Point) void {
+    anchor.set(.{ .set = true, .lat = at.lat, .lon = at.lon });
+}
+
+fn weigh() void {
+    anchor.forget();
+}
 ```
 
+`anchor.get()` gives the value, also after a restart. The first call reads it.
+Before the first `set`, and after `forget`, it is the default.
+
+**The type can grow.** Give a new field a default, and a value of the version
+before still reads. A value that does not read as the type is the default again.
+
+**Set it when something ended.** `set` writes a file before it returns. A
+distance that grows with every fix belongs in a global, and in the saved value
+once a minute. A `set` with the same value writes nothing.
+
+The type is a number, a `bool`, an enum, an optional, an array, or a struct of
+these. For text and for bytes, use the raw calls: `lk.raw.storageSize`,
+`lk.raw.storageGet`, `lk.raw.storagePut`, and `lk.raw.storageDelete`.
+
 A key is at most 128 bytes, a value 64 KiB, and a plugin's whole store 1 MiB
-over 256 keys. Writing an empty value deletes the key. Storage is data and not
+over 256 keys. Storage is data and not
 cache: it lives where the operating system will not delete it.
 
 Reference: [storage_get and storage_put](wire.md#storage_get-and-storage_put)

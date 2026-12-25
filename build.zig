@@ -818,6 +818,20 @@ pub fn build(b: *std.Build) void {
         .link_libc = true,
     }) });
     plugins_step.dependOn(&b.addInstallArtifact(pack, .{}).step);
+    // The first two files of a new plugin. Its module is the one of windline.
+    const new_mod = b.createModule(.{
+        .root_source_file = b.path("src/plugin_new_main.zig"),
+        .target = b.graph.host,
+        .optimize = .debug,
+        .link_libc = true,
+    });
+    new_mod.addAnonymousImport("example", .{ .root_source_file = b.path("plugins/windline/main.zig") });
+    const new_plugin = b.addRunArtifact(b.addExecutable(.{ .name = "lookout-plugin-new", .root_module = new_mod }));
+    new_plugin.has_side_effects = true;
+    new_plugin.setCwd(b.path("."));
+    new_plugin.addPassthruArgs();
+    b.step("new-plugin", "Write a new plugin: -- org.example.downwind \"Downwind line\"").dependOn(&new_plugin.step);
+    test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = new_mod })).step);
     // The shipped set: the plugins the app carries inside itself, which are
     // ours by id. Everything under org.example.* is a demo or a documentation
     // example and is never bundled.
@@ -902,12 +916,14 @@ pub fn build(b: *std.Build) void {
         // The package, and with it the check of the manifest: a manifest that
         // Lookout refuses fails this build with the reason. Lookout installs no
         // second copy of a plugin that it ships, so that one is only checked.
+        var checked: ?*std.Build.Step = null;
         if (haveFile(b, manifest_rel)) {
             const packed_it = b.addRunArtifact(pack);
             packed_it.addFileArg(b.path(manifest_rel));
             packed_it.addFileArg(wasm_exe.getEmittedBin());
             const package = packed_it.addOutputFileArg(b.fmt("{s}.lkplug", .{id}));
             plugins_step.dependOn(&packed_it.step);
+            checked = &packed_it.step;
             if (!shipped) plugins_step.dependOn(&b.addInstallFileWithDir(
                 package,
                 .{ .custom = "packages" },
@@ -924,13 +940,38 @@ pub fn build(b: *std.Build) void {
                 .{ .custom = dest },
                 b.fmt("{s}.wasm", .{id}),
             ).step);
-            if (haveFile(b, manifest_rel)) plugins_step.dependOn(&b.addInstallFileWithDir(
-                b.path(manifest_rel),
-                .{ .custom = dest },
-                b.fmt("{s}.manifest.json", .{id}),
-            ).step);
+            // A manifest that was refused does not replace the good one.
+            if (checked) |good| {
+                const install = b.addInstallFileWithDir(b.path(manifest_rel), .{ .custom = dest }, b.fmt("{s}.manifest.json", .{id}));
+                install.step.dependOn(good);
+                plugins_step.dependOn(&install.step);
+            }
         }
     }
+
+    // ---- one command from a plugin to a picture of it ----
+    // The plugins of this build, a simulated boat with wind and traffic, and
+    // the chart of the caller. What the caller gives comes last, so it wins.
+    const try_step = b.step("try-plugin", "Run your plugin over a chart: -- --chart CHART.pmtiles");
+    if (dev_exe) |dev| {
+        const gen = b.addRunArtifact(b.addExecutable(.{ .name = "nmea_gen", .root_module = b.createModule(.{
+            .root_source_file = b.path("tools/nmea_gen.zig"),
+            .target = b.graph.host,
+            .optimize = .debug,
+            .link_libc = true,
+        }) }));
+        const log = gen.addOutputFileArg("annapolis.nmea");
+        const go = b.addRunArtifact(dev);
+        go.has_side_effects = true;
+        go.step.dependOn(plugins_step);
+        go.addArg("--plugins");
+        go.addDirectoryArg(.{ .relative = .{ .base = .install_prefix, .sub_path = "plugins" } });
+        go.addArg("--replay");
+        go.addFileArg(log);
+        go.addArgs(&.{ "--rate", "20", "--until", "60", "--print", "status", "--png", "try-plugin.png" });
+        go.addPassthruArgs();
+        try_step.dependOn(&go.step);
+    } else try_step.dependOn(dev_step);
 
     // ---- wasm plugin host smoke tests ----
     // A module built for the plugin ABI is loaded by the real embedding and

@@ -19,6 +19,16 @@ real boat.
 
 <!-- not here: test/annapolis.nmea -->
 
+For a first look, one command builds your plugins, makes a log, and runs the
+harness for 60 seconds of the log. What you write after `--` goes to the harness,
+and wins over what the command says itself:
+
+```sh
+zig build try-plugin -Dplugins=true -- --chart ~/Charts/US5MD1MC.pmtiles
+```
+
+For everything else, build the harness and call it yourself:
+
 ```sh
 zig build plugin-dev -Dplugins=true     # zig-out/bin/lookout-plugin-dev
 
@@ -53,8 +63,9 @@ It needs the plugin runtime. Build that once with `scripts/build-wamr.sh`, or wi
 
 Every filter also prints every error line, so a filter never hides a trap.
 
-Exit code 0 only when at least one frame rendered and no plugin trapped; 1 for a
-trap or no frame; 2 for a bad invocation or a chart that will not open.
+Exit code 0 only when at least one frame rendered, every plugin loaded, and none
+trapped; 1 for a trap, a plugin that did not load, or no frame; 2 for a bad
+invocation or a chart that will not open.
 
 ## How the plugins find the log
 
@@ -192,8 +203,8 @@ render shows that. Run `--scheme night` as well as day.
 
 One thing the print streams miss: everything the plugin layer says **before** the
 chart is open. Module load and the plugin's start go straight to stderr, so if
-your plugin never appears in any stream at all, look further up the terminal.
-The reason it did not load is up there.
+your plugin never appears in any stream at all, look further up the terminal for a
+line with `not loaded`. It says why, and the run ends with `FAIL`.
 
 ## Writing a golden test
 

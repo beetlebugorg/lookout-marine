@@ -503,6 +503,11 @@ pub const Host = struct {
     root_cache: ?[]u8 = null,
     /// True between the first successful load and deinit.
     runtime_held: bool = false,
+    /// Plugins of a directory that did not load. The log has the reason of each.
+    /// The harness ends with it, so that a run without the plugin under test
+    /// does not look like a good one.
+    not_loaded: u32 = 0,
+
     /// Source ids are handed out in load order, which the vessel store reads
     /// as priority order. 1-based: 0 is the host's own reserved id. A plugin
     /// takes a consecutive block, not a single id; see `sourceSpan`.
@@ -635,17 +640,22 @@ pub const Host = struct {
         for (names.items) |n| {
             const stem = n[0 .. n.len - manifest_suffix.len];
             self.loadOne(dir, stem, n, flat_origin, dir_path, .restart) catch |e| {
-                self.br.say(broker.level_err, "host", "plugins: {s} not loaded: {f}", .{ stem, NotLoaded{ .err = e } });
+                self.sayNotLoaded(stem, e);
             };
         }
         for (subdirs.items) |n| {
             self.loadInstalledOne(dir_path, n, .restart) catch |e| {
-                self.br.say(broker.level_err, "host", "plugins: {s} not loaded: {f}", .{ n, NotLoaded{ .err = e } });
+                self.sayNotLoaded(n, e);
             };
         }
     }
 
     const manifest_suffix = ".manifest.json";
+
+    fn sayNotLoaded(self: *Host, name: []const u8, err: anyerror) void {
+        self.not_loaded += 1;
+        self.br.say(broker.level_err, "host", "plugins: {s} not loaded: {f}", .{ name, NotLoaded{ .err = err } });
+    }
 
     /// Why one plugin of a directory did not load, in words that the person
     /// who wrote it can act on. Any other error keeps its name, and the line
