@@ -441,7 +441,17 @@ proc screen::Place {} {
     # that, so its words stay where they are when it becomes the report.
     lassign [Half {*}$line $room $above] room
     # A report on its way back is the line until its end.
-    if {![hud::says] || $covered || [pick::shown] || [page::shown] || ([winfo exists .report] && $::pick::top)} { place forget .what } else {
+    # A page of a wide window stands at the left, and the words of the app are in
+    # the middle of the chart beside it: charts can get ready while a person
+    # types the draft of the boat, and the count says so.
+    set beside [expr {$wide && [page::shown] && ![pick::shown] && [hud::called] eq ""}]
+    if {$beside} {
+        set from [expr {$x0 + min($x1 - $x0, [lindex $::page::trail 0 0] eq "Settings" ? 680 : 480) + $gap}]
+        if {$x1 - $::hud::size - $gap - $from < 200} { set beside 0 }
+    }
+    set start [expr {$beside ? $from : $x}]
+    set mid [expr {$beside ? ($from + $x1 - $::hud::size - $gap) / 2 : $center}]
+    if {![hud::says] || $covered || [pick::shown] || ([page::shown] && !$beside) || ([winfo exists .report] && $::pick::top)} { place forget .what } else {
         # What the app says stands in the middle of the row, and the name of the
         # thing under the cross at its left, where its report opens.
         if {[hud::called] eq ""} {
@@ -449,8 +459,8 @@ proc screen::Place {} {
             # has less room at the right of the middle than the words need, so
             # they go to the left as far as it takes to be whole.
             set end [expr {$x1 - $::hud::size - $gap}]
-            lassign [hud::whatsize [expr {min(480, max(120, $end - $x))}]] wide_ high_
-            set left_ [expr {max($x, min($center - [hud::whatwide] / 2, $end - [hud::whatwide]))}]
+            lassign [hud::whatsize [expr {min(480, max(120, $end - $start))}]] wide_ high_
+            set left_ [expr {max($start, min($mid - [hud::whatwide] / 2, $end - [hud::whatwide]))}]
             place .what -x $left_ -y [lindex $line 1] -anchor nw -width $wide_ -height $high_
         } else {
             lassign [hud::whatsize $room] wide_ high_

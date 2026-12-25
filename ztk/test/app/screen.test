@@ -3079,6 +3079,27 @@ test library.old-3 {new editions from NOAA that are not ready yet say nothing wh
     set out
 } -result {{} {Old charts can miss a danger} {Old charts can miss a danger}}
 
+test library.count-1 {beside a page of a wide window a person sees the count, and a page of a phone covers it} -body {
+    set out {}
+    foreach {form size} {computer 1280x800 computer 1024x600 phone 390x844} {
+        screen_on $form
+        wm geometry . $size
+        hud::status ready "Preparing charts, 120 of 490"
+        page::open Boat
+        drive::Settle
+        set is [winfo ismapped .what]
+        lappend out $is
+        if {$is} {
+            lassign [box .what] x y x1 y1
+            lappend out [expr {$x >= [lindex [box .page] 2] + 8 && $x1 <= [lindex [box .compass] 0] - 8}] [wrong]
+        }
+        page::close
+        hud::status ready ""
+        drive::Settle
+    }
+    set out
+} -result {1 1 {} 1 1 {} 0}
+
 test library.old-1 {a chart of an older Lookout says so at the top and on its page, as long as it is on} -body {
     set out {}
     foreach {on unprepared} {1 1 1 0 0 0} {
