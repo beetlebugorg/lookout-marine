@@ -2670,6 +2670,20 @@ test "the charts of NOAA: how long the work still takes" {
     try testing.expect(!p.waits);
     s.bytes_done = 70;
     try testing.expectEqual(6, p.left(&s, 304_000));
+    // The file breaks, and the charts come one by one. That is no silence.
+    s.bytes_done = 5;
+    try testing.expectEqual(-1, p.left(&s, 305_000));
+    s.bytes_done = 6;
+    _ = p.left(&s, 312_000);
+    try testing.expect(!p.waits);
+    s.bytes_done = 7;
+    _ = p.left(&s, 317_000);
+    try testing.expect(!p.waits);
+    // All bytes are here, and the check of the files takes long.
+    s.bytes_done = 100;
+    _ = p.left(&s, 318_000);
+    try testing.expectEqual(-1, p.left(&s, 340_000));
+    try testing.expect(!p.waits and !p.stands(349_999));
 }
 
 /// The charts by link of the stand-in.

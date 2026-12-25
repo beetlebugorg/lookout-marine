@@ -112,13 +112,16 @@ pub const Noaa = struct {
                 p.* = .{};
                 return s.prepare_left_s;
             }
-            if (!p.loads or s.bytes_done < p.from) p.* = .{ .loads = true, .began = now_ms, .from = s.bytes_done, .got = s.bytes_done, .got_at = now_ms };
+            // The count goes back when a file breaks and comes again in parts.
+            if (!p.loads or s.bytes_done < p.got) p.* = .{ .loads = true, .began = now_ms, .from = s.bytes_done, .got = s.bytes_done, .got_at = now_ms };
             if (s.bytes_done > p.got) {
                 // The time of the silence says nothing about the network of now.
                 if (p.waits) p.* = .{ .loads = true, .began = now_ms, .from = p.got };
                 p.got = s.bytes_done;
                 p.got_at = now_ms;
             }
+            // With all bytes here, the core checks the files, and nothing waits.
+            if (s.bytes_done >= s.bytes_total) p.got_at = now_ms;
             p.waits = now_ms - p.got_at >= silence;
             if (p.waits) return -1;
             const own = s.bytes_done - p.from;
