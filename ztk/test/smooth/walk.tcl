@@ -8,6 +8,11 @@ set argv ""
 set here [file dirname [file normalize [info script]]]
 source [file join $here ../../app/main.tcl]
 source [file join $here smooth.tcl]
+# On a slow computer the app leaves some motions out (motion::Measure). The report
+# judges the motions, so here they are always on: else a busy runner gives another
+# report than a free one.
+proc motion::Measure {args} {}
+set ::motion::slow 0
 wm minsize . 1 1
 wm geometry . $size
 file mkdir $out

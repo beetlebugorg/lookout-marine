@@ -38,8 +38,28 @@ proc smooth::Look {} {
     variable seen
     if {!$on} return
     set now [expr {[clock milliseconds] - $start}]
-    if {$now - $seen >= 4} { set seen $now; lappend looks [list $now [ztk::tree .]] }
+    if {$now - $seen >= 4} { set seen $now; lappend looks [list $now [Named [ztk::tree .]]] }
     after 4 smooth::Look
+}
+
+# The rows of a page have a number of their own in each run (.r217). In a look they
+# have their place among the rows of their parent (.row3), so two runs name them alike.
+proc smooth::Named {tree} {
+    set names {}
+    set counts {}
+    lmap row $tree {
+        set w [lindex $row 0]
+        set from ""
+        set to ""
+        foreach part [lrange [split $w .] 1 end] {
+            append from .$part
+            if {[regexp {^r\d+$} $part]} {
+                if {![dict exists $names $from]} { dict incr counts $to; dict set names $from row[dict get $counts $to] }
+                append to .[dict get $names $from]
+            } else { append to .$part }
+        }
+        lreplace $row 0 0 [expr {$to eq "" ? "." : $to}]
+    }
 }
 
 # The looks since `start`, and the pictures that the window drew in that time: each

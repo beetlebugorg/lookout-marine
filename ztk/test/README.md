@@ -79,6 +79,8 @@ The workflow `Motions` runs the three sizes each night and keeps the report as t
 
 ### What it does not see
 
+On a slow computer the app leaves some motions out. In the recorder they are always on, so a busy machine and a free one give the same report.
+
 The recorder looks at the box of each widget each 4 ms (`smooth/smooth.tcl`). It does not see the chart, and not a fade or a move that the style sheet makes. With no window the rate of the pictures means nothing: for lost pictures, run it in a window on the device.
 
 A new interaction is one line of `smooth/list.tcl`: its name, its words, what brings the app to its start, and what a person does.
