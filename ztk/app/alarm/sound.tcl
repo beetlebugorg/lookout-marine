@@ -4,6 +4,7 @@
 #
 #   siren::sound KIND     alarm, over, or "" to stop
 #   siren::works          0 when this computer made no sound at the last try
+#   siren::changed        a command for when that changes at a later beep
 
 namespace eval siren {
     variable every {alarm 10000 over 30000}
@@ -12,6 +13,7 @@ namespace eval siren {
     variable kind ""
     variable next ""
     variable works 1
+    variable changed ""
     variable notes {}
 }
 
@@ -34,7 +36,7 @@ proc siren::Strike {} {
     variable song
     variable works
     variable notes
-    set next [after [dict get $every $kind] siren::Strike]
+    set next [after [dict get $every $kind] siren::Again]
     set before $works
     set works [expr {![catch {
         if {[::ztcl::audio cget -device] eq "none"} {
@@ -49,4 +51,13 @@ proc siren::Strike {} {
         }
     } message]}]
     if {!$works && $before} { puts stderr "alarm: no sound: $message" }
+}
+
+# A loudspeaker can go or come while the alarm sounds, and the banner says which.
+proc siren::Again {} {
+    variable works
+    variable changed
+    set before $works
+    Strike
+    if {$works != $before} { {*}$changed }
 }
