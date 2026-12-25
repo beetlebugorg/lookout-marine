@@ -263,6 +263,14 @@ pub const Service = struct {
     user: ?*anyopaque = null,
 
     cat: ?noaa.Catalog = null,
+    /// The cells of each district's region in `cat`, by
+    /// `noaa.selectRegions`. The picker asks after every region each time
+    /// the state changes, and during a bake it changes with each chart. One
+    /// selection compares thousands of cells with each other, and a phone
+    /// spent most of a core on them while its chart waited for frames.
+    regions: [256]?[]u32 = @splat(null),
+    /// The cells of the catalog `regions` came from.
+    regions_of: ?[*]const noaa.Cell = null,
     checked_at: i64 = 0,
     /// Counts the catalog reads from the network that succeeded. 0 while the
     /// catalog in hand is the cached one, which can predate a reissue.
@@ -402,6 +410,7 @@ pub const Service = struct {
         self.reap.deinit(self.alloc);
         self.freeStr(&self.stage_dest);
         self.stage.deinit(self.alloc);
+        self.dropRegions();
         if (self.cat) |*c| c.deinit();
         self.cat = null;
         self.freeStr(&self.err);
@@ -655,6 +664,7 @@ pub const Service = struct {
             parsed.deinit();
             return;
         }
+        self.dropRegions();
         self.cat = parsed;
         self.checked_at = cachedFileSeconds(io, path);
         self.phase = .ready;
@@ -709,9 +719,33 @@ pub const Service = struct {
     /// catalog is loaded.
     pub fn costOf(self: *Service, districts: []const u8) noaa.Cost {
         const cat = &(self.cat orelse return .{});
+        if (districts.len == 1) {
+            const picked = self.regionOf(cat, districts[0]) catch return .{};
+            return noaa.cost(cat, picked, self.held.items);
+        }
         const picked = noaa.selectRegions(self.alloc, cat, districts) catch return .{};
         defer self.alloc.free(picked);
         return noaa.cost(cat, picked, self.held.items);
+    }
+
+    /// The cells of one district's region in `cat`, selected once for each
+    /// catalog. Owned by the service: valid until the catalog changes.
+    pub fn regionOf(self: *Service, cat: *const noaa.Catalog, district: u8) ![]const u32 {
+        if (self.regions_of != cat.cells.ptr) self.dropRegions();
+        if (self.regions[district]) |picked| return picked;
+        const picked = try noaa.selectRegions(self.alloc, cat, &.{district});
+        self.regions[district] = picked;
+        self.regions_of = cat.cells.ptr;
+        return picked;
+    }
+
+    /// Before the catalog changes or goes.
+    fn dropRegions(self: *Service) void {
+        for (&self.regions) |*r| if (r.*) |picked| {
+            self.alloc.free(picked);
+            r.* = null;
+        };
+        self.regions_of = null;
     }
 
     /// The dataset names of every cell covering these regions, in catalog
@@ -1298,6 +1332,7 @@ pub const Service = struct {
         }
         // A running download's plan owns copies of its names and urls, so the
         // old catalog can be freed.
+        self.dropRegions();
         if (self.cat) |*old| old.deinit();
         self.cat = parsed;
         self.checked_at = @divFloor(clock.wallMs(), 1000);
@@ -1926,8 +1961,7 @@ pub const Handle = struct {
 
     /// How much of one district's water `charts` holds.
     fn holding(self: *Handle, cat: *const noaa.Catalog, district: u8, charts: []const chartsets.Sets.Held) Holding {
-        const picked = noaa.selectRegions(self.svc.alloc, cat, &.{district}) catch return .{};
-        defer self.svc.alloc.free(picked);
+        const picked = self.svc.regionOf(cat, district) catch return .{};
         var h: Holding = .{ .cells = @intCast(picked.len) };
         for (picked) |i| {
             if (heldIndex(charts, cat.cells[i].name) == null) continue;
@@ -2909,6 +2943,26 @@ test "a service with no fetcher reports why and stays idle" {
     // Pricing a selection with no catalog returns a zero cost.
     const c = s.costOf(&.{5});
     try testing.expectEqual(@as(u32, 0), c.cells);
+}
+
+test "a region's cells are selected once for each catalog" {
+    var s = Service.init(testing.allocator);
+    defer s.deinit();
+    s.cat = try oneDistrict(testing.allocator, 5, 30);
+
+    const first = try s.regionOf(&s.cat.?, 5);
+    const again = try s.regionOf(&s.cat.?, 5);
+    try testing.expectEqual(first.ptr, again.ptr);
+    try testing.expectEqual(@as(usize, 30), first.len);
+    try testing.expectEqual(@as(u32, 30), s.costOf(&.{5}).cells);
+
+    // Another catalog selects again. The old one is freed after, so the
+    // new cells cannot reuse its memory.
+    var old = s.cat.?;
+    s.cat = try oneDistrict(testing.allocator, 5, 10);
+    old.deinit();
+    try testing.expectEqual(@as(usize, 10), (try s.regionOf(&s.cat.?, 5)).len);
+    try testing.expectEqual(@as(u32, 10), s.costOf(&.{5}).cells);
 }
 
 test "a download refuses to start before a catalog is read" {
