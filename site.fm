@@ -60,6 +60,7 @@ pages {
     docs/docs/developer-guide/plugins/sdk/raw.md  developer-guide/plugins/sdk/raw/  "The raw calls"
     docs/docs/developer-guide/plugins/sdk/alerts.md  developer-guide/plugins/sdk/alerts/  "Logging, clocks and alerts"
     docs/docs/developer-guide/plugins/sdk/glossary.md  developer-guide/plugins/sdk/glossary/  "Capabilities and store data"
+    docs/docs/developer-guide/plugins/sdk/names.md  developer-guide/plugins/sdk/names/  "Names and limits"
     docs/docs/developer-guide/plugins/wire.md  developer-guide/plugins/wire/  "The wire protocol"
     docs/docs/developer-guide/plugins/rules.md  developer-guide/plugins/rules/  "The rules"
     docs/docs/developer-guide/plugins/dev-harness.md  developer-guide/plugins/dev-harness/  "The dev harness"

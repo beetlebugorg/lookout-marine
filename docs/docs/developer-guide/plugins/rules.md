@@ -118,7 +118,7 @@ the precision is one tick. The budget covers **one call**: a plugin that takes
 does not cover the plugin's start, which runs on the loading thread before the
 I/O thread exists.
 
-## A plugin that traps is disabled, not retried
+## A plugin that traps is stopped, and started again three times
 
 A trap, a watchdog kill, or the module failing to allocate memory for a payload
 takes the plugin out of service. Everything it contributed is erased: overlay
@@ -128,11 +128,13 @@ status line says why.
 *A chartplotter that keeps drawing the last position a crashed plugin published
 is worse than one that draws nothing.*
 
-There is no restart and no backoff. The plugin is gone until Lookout restarts.
+Lookout then starts the plugin again after 1 second, after 5 seconds, and after 30
+seconds. When it fails once more, it stays off until Lookout restarts. After five minutes
+with no fault, the plugin has its three starts back.
 
-## Memory is capped at 16 MiB
+## Memory is capped at 64 MiB
 
-Linear memory is capped at 256 wasm pages at instantiation, and the interpreter
+Linear memory is capped at 1024 wasm pages at instantiation, and the interpreter
 stack is 64 KiB. A module whose declared **minimum** memory is over the cap fails
 at load rather than at sea.
 

@@ -119,10 +119,12 @@ geometry a chart plugin needs, and the SDK adds a few unit helpers beside it:
 ## The limits
 
 The limits have names, so a plugin can size its own buffers against them. A
-scene holds `lk.max_objects` (512) objects and serializes into
-`lk.scene_bytes` (64 KiB). An object id is at most `lk.max_object_id`
-(48) bytes. An overflow drops the whole batch and logs it, and the next call
-rebuilds the scene from nothing.
+scene holds `lk.max_objects` (1024) objects, and the changes of one call go into
+`lk.scene_bytes` (256 KiB). An object id is at most `lk.max_object_id`
+(48) bytes.
+
+An object that does not fit waits for the next call, and the others go on the chart. An
+object that is there already stays as it was. The status line says how many are not drawn.
 
 ## Posting the status line
 

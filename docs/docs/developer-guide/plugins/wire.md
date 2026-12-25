@@ -97,10 +97,12 @@ not trap.
 | `overlay` | `(ptr, len) -> i32` | `overlay.draw` | 0, or -1 when the batch was refused whole. |
 | `chrome_status` | `(ptr, len)` | none | Nothing. The host keeps the latest line per plugin. |
 | `alert` | `(ptr, len) -> i32` | `alerts.raise` | 0, or -1. |
+| `table_declare` | `(ptr, len) -> i32` | none | 0, or -1. The manifest must declare a table with the same key. See [table_declare and table_update](#table_declare-and-table_update). |
+| `table_update` | `(ptr, len) -> i32` | none | The number of rows that changed, or -1 when the host refused the batch. |
 | `tcp_connect` | `(host_ptr, host_len, port: u32) -> i64` | `net.tcp-client` | A connection id at once, or -1. The resolve and the connect happen on the host's I/O thread; the outcome arrives as `TCP_CONNECTED` or `TCP_CLOSED`. |
 | `tcp_send` | `(id: i64, ptr, len) -> i32` | `net.tcp-client` | Bytes queued for writing, or -1 for an unknown connection or one belonging to another plugin. |
 | `tcp_close` | `(id: i64)` | none | Nothing, and no `TCP_CLOSED`: you asked, so you know. It can only close your own connection. |
-| `timer_set` | `(delay_ms: i64, periodic: u32) -> i64` | none | A timer id, or -1. A delay under 1 ms is raised to 1 ms. A periodic timer that fires late does not then fire a burst of catch-up ticks. |
+| `timer_set` | `(delay_ms: i64, periodic: u32) -> i64` | none | A timer id, or -1 when the plugin has 64 timers already. The host sets a delay outside 1 ms to 7 days to the nearest of the two. A periodic timer that fires late does not then fire a burst of catch-up ticks. |
 | `timer_cancel` | `(id: i64)` | none | Nothing. Cancelling another plugin's timer does nothing. |
 | `subscribe` | `(ptr, len) -> i32` | `vessel.read` | The number of paths, or -1. The payload is `["navigation.position",…]`. **One subscription per plugin**: calling again replaces the list. |
 | `ais_subscribe` | `() -> i32` | `ais.read` | 0, or -1. The current target set arrives on the next fanout tick rather than when a target next moves. |
@@ -465,6 +467,43 @@ a status can also carry one line per row. See
 [status items](#status-items-one-line-per-row). There are no jobs and no
 progress. An alarm belongs in [alert](#alert), not here.
 
+### table_declare and table_update
+
+A table is a dialog that the shell builds from your declaration. The manifest carries the
+same declaration in `tables`, and the host refuses a key that is not there.
+
+```json
+{"key":"targets","title":"AIS Targets","menu":"Vessels",
+ "columns":[{"key":"name","label":"Vessel","type":"text"},
+            {"key":"cpa","label":"CPA","type":"distance"}],
+ "sort":{"key":"cpa","ascending":true},"at":{"lat":"lat","lon":"lon"}}
+```
+
+A batch changes rows by their `id`, and removals come first. `band` 0 stands above
+`band` 1 for every order of the columns.
+
+```json
+{"key":"targets",
+ "upsert":[{"id":"899000101","band":0,"name":"GALLEON","cpa":124,"lat":38.96,"lon":-76.43}],
+ "remove":["899000404"]}
+```
+
+Values are SI: `distance` in metres, `speed` in metres per second, `bearing` in degrees
+true, `duration` in seconds. A `number` has no unit, a `text` is a string, and a `flag`
+is `"alarm"`, `"warning"`, or absent.
+
+| Limit | Value |
+|---|---|
+| Tables of one plugin | 4 |
+| Columns | 1 to 16 |
+| Rows | 512. A batch that goes over is refused whole. |
+| Key of a table, a column, or a row | 48 bytes |
+| Label of a column | 64 bytes |
+| Text in a cell | 96 bytes |
+| Batches | one in 900 ms for each table. One that comes earlier is refused. |
+
+Send rows only between `TABLE_OPEN` and `TABLE_CLOSED`.
+
 ### alert
 
 ```json
@@ -718,10 +757,12 @@ are the same for every plugin, and a manifest cannot ask for more:
 
 | Limit | Value |
 |---|---|
-| Linear memory | 16 MiB (256 wasm pages). A module whose declared minimum memory is over the cap fails at load. |
+| Linear memory | 64 MiB (1024 wasm pages). A module whose declared minimum memory is over the cap fails at load. |
 | Interpreter stack | 64 KiB |
 | One module call | 1000 ms, then the watchdog terminates the instance |
 | Event queue | 1024 events per plugin; socket reads pause at 768 |
+| Sent bytes | 1 MiB each second, for `tcp_send`, `udp_send`, and `ws_send` together. Over it, the call answers -1. |
+| Log lines | 10 each second, and 20 at once. The host drops the rest and counts them. |
 | Module file | 8 MiB; manifest file 64 KiB |
 
 ### Settings schema v2

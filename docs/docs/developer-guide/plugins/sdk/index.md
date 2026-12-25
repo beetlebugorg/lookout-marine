@@ -10,7 +10,8 @@ into the store, or does both. Lookout does the rest: it delivers each
 declared input, calls your `draw` function on a timer, puts your scene on
 the chart, dials your connections, and stores your settings.
 
-These pages are the reference. [Recipes](../recipes.md) is the same surface
+These pages are the reference, and [Names and limits](names.md) lists every name on one
+page. [Recipes](../recipes.md) is the same surface
 arranged by what you are trying to do, and
 [Build your first plugin](../build-your-first.md) walks one plugin from an
 empty directory to a chart with a line on it.
@@ -118,5 +119,5 @@ This example is in the tree as `plugins/windline/`.
   is a compile error that names the two ways out.
 - **A misdeclared table cell does not compile.** A row field that names no
   column is a compile error.
-- **The limits are fixed arrays.** The scene batch is 64 KiB, an overlay id is
+- **The limits are fixed arrays.** The scene batch is 256 KiB, an overlay id is
   kept to 48 bytes, and a connection list holds 8 connections.
