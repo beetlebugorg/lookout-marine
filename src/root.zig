@@ -2041,8 +2041,12 @@ pub const Lookout = struct {
     /// Turn follow mode on or off. Turning it on moves the chart at once when
     /// a fresh fix exists; with none, follow waits armed and the camera holds.
     pub fn setFollow(self: *Lookout, on: bool) void {
+        if (!on) {
+            // A turn to north goes on when nothing followed the ship.
+            self.moveByHand();
+            return self.follow.clear();
+        }
         self.glide.stop();
-        if (!on) return self.follow.clear();
         self.follow.on = true;
         self.follow.applied = null;
         const old = self.cam.*;
@@ -4828,6 +4832,38 @@ test "a marker posts a canvas the overlay store draws" {
 
     // A name with a quote in it is escaped, not a broken batch.
     try t.expect(std.mem.indexOf(u8, json.items, "\\\"rock\\\"") != null);
+}
+
+test "a turn to north goes to its end when a script moves the chart on the way" {
+    const t = std.testing;
+    var tmp = t.tmpDir(.{});
+    defer tmp.cleanup();
+    const home = try std.fmt.allocPrint(t.allocator, ".zig-cache/tmp/{s}", .{tmp.sub_path});
+    defer t.allocator.free(home);
+    marks.test_support_dir = home;
+    defer marks.test_support_dir = null;
+    cachedir.setRoot(home);
+    const l = Lookout.openCharts(std.heap.c_allocator, &.{}, .{ .width = 64, .height = 64 }) catch |e| switch (e) {
+        error.SurfaceFailed => return error.SkipZigTest,
+        else => return e,
+    };
+    defer l.close();
+
+    for ([_]bool{ false, true }) |following| {
+        l.setView(.{ .lon = -76.4767, .lat = 38.9763, .zoom = 14, .rotation_deg = 40 });
+        const from = l.view();
+        l.follow.on = following;
+        l.resetRotation();
+        l.glideFrom(from, 60);
+        try t.expectApproxEqAbs(@as(f64, 40), l.view().rotation_deg, 1);
+        // What `chart go` does: no follow, then the view with a new place.
+        l.setFollow(false);
+        var v = l.view();
+        v.lon += 0.01;
+        l.setView(v);
+        // With follow on the boat said how the chart lies, so the turn ends.
+        try t.expectApproxEqAbs(@as(f64, if (following) 40 else 0), l.view().rotation_deg, 1);
+    }
 }
 
 test "the name of a marker shows on the chart, and is twice as wide on a sharp screen" {
