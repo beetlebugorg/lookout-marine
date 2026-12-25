@@ -13,6 +13,7 @@ title: Logging, clocks and alerts
 | `lk.scratch()` | an allocator reset the moment your function returns |
 | `lk.alert(.alarm, title, body)` | raise an alert. Needs `alerts.raise` |
 | `lk.alertKeyed(key, .alarm, title, body)` | raise an alert under a key of your own |
+| `lk.clearAlert(key)` | end the alert of that key. Needs `alerts.raise` |
 
 You never request a capability to log or to read the clocks. Anything that must outlive an
 event is a global: a plugin is single-threaded by contract, and
@@ -45,32 +46,40 @@ _ = lk.alertKeyed(
 
 Lookout cuts a key at 64 bytes. An empty key is no key.
 
-## Sounding again when the danger comes back
-
-A plugin cannot take an alert back. Lookout holds an answered one for two more minutes
-after the answer or the last raise, and an alert that nobody answered stays until somebody does.
-
-In those two minutes the same key makes no sound. A boat that drags its anchor, is let
-be, and drags again a minute later would drag in silence. Where the second time matters
-as much as the first, count the times in the key:
+## Ending an alert when the danger is over
 
 <!-- around: var dragging = false; var was_dragging = false; var times: u32 = 0; pub fn onUpdate() void { HERE } -->
 ```zig
-if (dragging and !was_dragging) times += 1;
-was_dragging = dragging;
-if (dragging) {
-    var key: [24]u8 = undefined;
-    _ = lk.alertKeyed(
-        std.fmt.bufPrint(&key, "drag:{d}", .{times}) catch return,
-        .alarm,
-        "The anchor drags",
-        "The boat is outside the circle",
-    );
-}
+_ = lk.clearAlert("drag");
 ```
 
-Decide first when the danger is over, with some room: a boat that swings on the edge of
-the circle must not alarm with each swing.
+Call it once, when the condition ends. The next raise with that key is a new
+alert and sounds. Without the call, a mariner who answered the first alert hears
+nothing when the danger comes back within two minutes.
+
+An alert that nobody answered stays on the screen until somebody does.
+
+Clear when the danger is over, and not when a value steps over its limit and
+back. The `ais` plugin ends its alarm when the two vessels have been past each
+other for 30 seconds. Two boats that swing in the waves pass each other again
+and again, and each time would sound anew.
+
+## Keeping an alarm through a crash
+
+When your plugin breaks, Lookout keeps each alarm that nobody answered, and it
+still sounds. A crash says nothing about the anchor. Warnings, and alarms that
+somebody answered, go.
+
+The new instance knows nothing of all that. Raise the alarm again if the danger is
+still there, with the same key: it is then the same alarm, and not a second one.
+
+Your plugin can only know that the danger is still there if it knows what it was
+watching. Keep that in [`lk.saved`](../recipes.md#keeping-state-between-runs): the
+place of the anchor and the radius of its circle, for example. A plugin that only
+looks at the world, such as one that watches the ships, sees the danger again by
+itself.
+
+An update of your plugin takes all its alerts away, as a person started it.
 
 ## Keeping a moving figure out of the body
 

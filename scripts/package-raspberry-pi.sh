@@ -45,7 +45,7 @@ for f in "$libs"/usr/lib/aarch64-linux-gnu/*.a "$libs"/usr/lib/aarch64-linux-gnu
   ln -sf "aarch64-linux-gnu/$(basename "$f")" "$libs/usr/lib/"
 done
 
-pi='-Dtarget=aarch64-linux-gnu.2.36 -Dcpu=cortex_a72'
+pi='-Dtarget=aarch64-linux-gnu.2.36 -Dcpu=cortex_a72-aes-sha2'
 "$zig" build lib $pi -Doptimize=fast --search-prefix "$libs/usr" --prefix "$top/zig-out/pi"
 # The plugins are wasm, so they are the same on each system.
 "$zig" build plugins -Doptimize=fast

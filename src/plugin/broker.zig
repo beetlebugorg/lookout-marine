@@ -906,6 +906,7 @@ pub const Broker = struct {
             if (a.plugin != p.index) continue;
             if (!a.restatedBy(raised)) continue;
             a.last_ms = now;
+            a.over = false;
             var news = self.setAlertWordsLocked(a, raised);
             if (raised.severity.louderThan(a.severity)) {
                 a.severity = raised.severity;
@@ -948,6 +949,35 @@ pub const Broker = struct {
         self.next_alert_id += 1;
         self.alerts_seq += 1;
         return true;
+    }
+
+    /// The plugin says that the condition under a key is over.
+    ///
+    /// An alert that was answered goes at once, so the next raise with this key
+    /// is a new one and sounds, also inside `alert_clear_ms`.
+    ///
+    /// AN ALERT THAT NOBODY ANSWERED STAYS, and it still sounds. An alarm ends
+    /// when the mariner ends it: one who was below must learn that the anchor
+    /// dragged, also when the boat is back in its circle. The answer then takes
+    /// it away at once. A raise before the answer is the same alert again, so a
+    /// condition that comes and goes does not fill the list.
+    ///
+    /// A key that nothing holds is no error: the mariner's answer can be older
+    /// than the end of the condition.
+    pub fn clearAlert(self: *Broker, p: *Plugin, json: []const u8) void {
+        const key = alerts.clearedKey(json) orelse return;
+        self.mu.lock();
+        defer self.mu.unlock();
+        for (self.alerts.items, 0..) |*a, i| {
+            if (a.plugin != p.index or !std.mem.eql(u8, a.key, key)) continue;
+            if (a.acknowledged) self.removeAlertLocked(i) else a.over = true;
+            return;
+        }
+    }
+
+    fn removeAlertLocked(self: *Broker, i: usize) void {
+        freeAlert(self.alloc, self.alerts.orderedRemove(i));
+        self.alerts_seq += 1;
     }
 
     /// The alarm of the host itself, for a plugin that can raise alarms and does
@@ -1001,8 +1031,12 @@ pub const Broker = struct {
     pub fn ackAlert(self: *Broker, id: u64) bool {
         self.mu.lock();
         defer self.mu.unlock();
-        for (self.alerts.items) |*a| {
+        for (self.alerts.items, 0..) |*a, i| {
             if (a.id != id) continue;
+            if (a.over) {
+                self.removeAlertLocked(i);
+                return true;
+            }
             if (!a.acknowledged) {
                 a.acknowledged = true;
                 a.last_ms = monoMs();

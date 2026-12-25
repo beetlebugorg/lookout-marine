@@ -366,6 +366,9 @@ pub const Chart = struct {
         ch.h = new;
         ch.alerts_seq = null;
         ch.api.set_wake(new, wake, ch);
+        // Before the plugins load, so each starts with the settings of the person
+        // and not with its defaults.
+        ch.restorePlugins(new);
         // With none the chart still works, so this is no reason to fail.
         // The ones of the app come first, so an installed one never takes the
         // place of one of them.
@@ -373,7 +376,6 @@ pub const Chart = struct {
             _ = ch.api.plugins_load(new, dir.ptr);
             _ = ch.api.plugins_load_installed(new);
         }
-        ch.restorePlugins(new);
         ch.resize(ch.size);
         // Before the view: with no other chart, the pictures say where to look.
         ch.pictures.start(ch, new);
@@ -403,10 +405,10 @@ pub const Chart = struct {
         for (ids[0..n]) |id| ch.restorePlugin(h, id orelse continue);
     }
 
-    /// Gives one plugin its settings of before.
+    /// Gives one plugin its settings of before, also when it loads only later.
     pub fn restorePlugin(ch: *Chart, h: *c.Handle, id: [*:0]const u8) void {
         const json = ch.api.store_text(ch.store orelse return, c.store_plugins, id) orelse return;
-        _ = ch.api.config_set(h, id, json);
+        _ = ch.api.config_saved(h, id, json);
     }
 
     /// Gives the settings to the chart that is open.

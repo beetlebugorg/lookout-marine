@@ -103,6 +103,7 @@ not trap.
 | `overlay` | `(ptr, len) -> i32` | `overlay.draw` | 0, or -1 when the batch was refused whole. |
 | `chrome_status` | `(ptr, len)` | none | Nothing. The host keeps the latest line per plugin. |
 | `alert` | `(ptr, len) -> i32` | `alerts.raise` | 0, or -1. |
+| `alert_clear` | `(ptr, len) -> i32` | `alerts.raise` | 0, also for a key that is not up, or -1. |
 | `table_declare` | `(ptr, len) -> i32` | none | 0, or -1. The manifest must declare a table with the same key. See [table_declare and table_update](#table_declare-and-table_update). |
 | `table_update` | `(ptr, len) -> i32` | none | The number of rows that changed, or -1 when the host refused the batch. |
 | `tcp_connect` | `(host_ptr, host_len, port: u32) -> i64` | `net.tcp-client` | A connection id at once, or -1. The resolve and the connect happen on the host's I/O thread; the outcome arrives as `TCP_CONNECTED` or `TCP_CLOSED`. |
@@ -148,7 +149,7 @@ manifest claims. See **File types** below.
 | `bus.publish` | `bus_publish`: **to the topics the grant names, and no others** |
 | `bus.read` | receive `BUS_DATA` for the topics the grant names; revoking the grant stops delivery |
 | `overlay.draw` | `overlay`: retained objects on the chart |
-| `alerts.raise` | `alert` |
+| `alerts.raise` | `alert`, `alert_clear` |
 | `net.tcp-client` | `tcp_connect`, `tcp_send`, `tcp_close` |
 | `net.udp` | `udp_open`, `udp_send`, `udp_close` |
 | `net.http` | `http_fetch`: **to the hosts the grant names, and no others** |
@@ -281,6 +282,7 @@ degrees, and nothing downstream ever has to ask what unit it is holding.
 | `environment.wind.speedApparent` | number | metres per second |
 | `environment.wind.angleApparent` | number | degrees, positive to starboard |
 | `environment.wind.directionTrue` | number | degrees true, the direction the wind blows **from** |
+| `environment.wind.speedTrue` | number | metres per second |
 | `steering.rudderAngle` | number | degrees, positive to starboard |
 | `navigation.attitude.roll` | number | degrees, positive with the mast to starboard |
 | `navigation.attitude.pitch` | number | degrees, positive bow up |
@@ -546,6 +548,24 @@ alert, and draw the moving figure on the chart instead.
 
 The key is cut at 64 bytes, the title at 96 and the body at 240. An alert whose
 plugin unloads, or loses `alerts.raise`, is withdrawn with it.
+
+### alert_clear
+
+```json
+{"key":"cpa:899000101"}
+```
+
+The condition under this key is over. An alert that the mariner answered goes at
+once, and the next raise with the key is a new alert that sounds. Without this
+call an answered alert is held for 120 seconds, and a raise with its key in that
+time makes no sound.
+
+An alert that nobody answered stays, and still sounds, until somebody answers
+it. A person who was below must learn that it happened. A raise in the meantime
+is the same alert again.
+
+It ends only the alert of your own plugin. An alert that was raised without a
+key cannot be cleared.
 
 The host holds 32 alerts of a plugin. When nobody acknowledged one of them, it refuses
 the next one with -1. Raise it again after some seconds, or nobody hears of it.
