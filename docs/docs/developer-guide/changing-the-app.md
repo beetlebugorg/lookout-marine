@@ -26,7 +26,8 @@ see it. You need the program one time: [build Lookout](building.md) first.
    commands::define fit "Show all charts" 0 {::lookout::chart fit} chart
    ```
 
-3. Change the words, save the file, and start the app again. The menu has your words.
+3. Change the words, save the file, and start the app again. Open **Menu**, then **Chart**:
+   your words are there.
 
 The app keeps its settings in your home folder. To leave them alone while you try
 things, give it an empty folder:

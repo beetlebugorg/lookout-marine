@@ -33,12 +33,16 @@ These steps are for Ubuntu 24.04 and for Debian 13.
    zig build lib plugins -Doptimize=fast
    ```
 
+   The first time takes some minutes, with nothing on the screen for most of it.
+
 3. Build the app:
 
    ```sh
    cd ztk
-   zig build -Doptimize=safe
+   zig build
    ```
+
+   This takes less than a minute.
 
 4. Start it with a chart of Annapolis, which came with the source of tile57:
 
@@ -102,12 +106,20 @@ or arm64 on a Raspberry Pi. The packages run with Debian 12 and later.
 
 | Option | What you get | When |
 |---|---|---|
-| `-Doptimize=debug` | A short build, a slow chart, all checks | You change the core or the commands |
-| `-Doptimize=safe` | A longer build, a fast chart, all checks | You use the app each day |
-| `-Doptimize=fast` | The longest build, the fastest chart, no checks | A release, or a measurement |
+| `-Doptimize=debug`, or none | A short build, slow code, all checks | You work on this part |
+| `-Doptimize=safe` | A long build, fast code, all checks | You use the app each day |
+| `-Doptimize=fast` | A long build, the fastest code, no checks | The core, a release, or a measurement |
 
-The first build of the core takes several minutes. The next ones take only what you
-changed.
+The core draws the chart, so build it with `fast` also while you work on the app. These
+times are from a computer with four cores:
+
+| Build | Time |
+|---|---|
+| The core with `fast` | 4 minutes |
+| The app with no option | 40 seconds |
+| The app with `safe` | 13 minutes, and 7 GB of memory |
+
+A build after a change does again only what the change touches.
 
 ## Running the tests {#tests}
 
@@ -127,6 +139,10 @@ zig build -Doptimize=debug --prefix ~/ztk
 cd ../..
 ~/ztk/bin/ztk test
 ```
+
+This `ztk` builds in 4 minutes. With it all screens take 9 minutes, so give it the one
+file that you work on, such as `test/app/chart.test`. For all of them, build it with
+`-Doptimize=safe`.
 
 ## Solving a failed build
 

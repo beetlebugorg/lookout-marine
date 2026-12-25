@@ -12,7 +12,7 @@ version 0.3. The new app does not run there yet. When it does, this page goes, a
 
 A **Java shell** sits around the Zig core: a plain Activity, a `SurfaceView` and
 the platform gesture detectors. The core cross-compiles to
-`aarch64-linux-android` and renders **raw Vulkan** (`src/gpu_vk.zig`) onto the
+`aarch64-linux-android` and renders **raw Vulkan** onto the
 view's `ANativeWindow`. The chrome above it is Compose.
 
 The JNI natives (`Java_org_beetlebug_lookout_Lookout_*`) live in the core
