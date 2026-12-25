@@ -34,8 +34,9 @@ test nodraw.show-1 {a computer that cannot draw: the page covers the window, and
 
 test nodraw.words-1 {it says what is missing, and that there is no position and no alarm} -body {
     blind computer
-    list [drive::sees "It needs a graphics driver with Vulkan. Until one is installed, the app shows no position and gives no alarm."] [.nodraw.quit cget -command]
-} -result {1 exit}
+    list [drive::sees "It needs a graphics driver with Vulkan. Until one is installed, the app shows no position and gives no alarm."] [.nodraw.quit cget -command] [.nodraw.how cget -text]
+} -result {1 exit {On Debian and Ubuntu:
+sudo apt install mesa-vulkan-drivers}}
 
 test nodraw.bar-1 {nothing comes over it later} -body {
     blind computer
