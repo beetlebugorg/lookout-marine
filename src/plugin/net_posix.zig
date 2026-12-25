@@ -224,6 +224,15 @@ pub fn listen4(port_out: *u16) !Socket {
     return s;
 }
 
+/// macOS raises SIGPIPE on a write to a socket that the peer closed. With this
+/// the write gives its error and no signal. Test support only.
+pub fn noSigPipe(s: Socket) void {
+    if (@hasDecl(std.c.SO, "NOSIGPIPE")) {
+        var yes: c_int = 1;
+        _ = std.c.setsockopt(s, std.c.SOL.SOCKET, std.c.SO.NOSIGPIPE, &yes, @sizeOf(c_int));
+    }
+}
+
 pub fn accept(s: Socket) !Socket {
     const peer = std.c.accept(s, null, null);
     if (!valid(peer)) return error.AcceptFailed;

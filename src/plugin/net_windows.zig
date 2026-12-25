@@ -346,6 +346,9 @@ pub fn listen4(port_out: *u16) !Socket {
     return s;
 }
 
+/// Winsock has no SIGPIPE: a send to a closed socket gives its error.
+pub fn noSigPipe(_: Socket) void {}
+
 pub fn accept(s: Socket) !Socket {
     const peer = ws.accept(s, null, null);
     if (!valid(peer)) return error.AcceptFailed;

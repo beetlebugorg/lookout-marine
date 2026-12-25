@@ -19,6 +19,7 @@ const host = @import("host");
 const overlay = @import("overlay");
 
 const broker = host.broker;
+const net = host.net;
 const vstore = host.store;
 const aisstore = host.aisstore;
 
@@ -39,44 +40,31 @@ const heading_path = "navigation.headingTrue";
 /// A server that takes one client and writes what the test hands it. It has no
 /// loop of its own, so the test decides who talks and who is silent.
 const Wire = struct {
-    fd: std.c.fd_t = -1,
-    peer: std.c.fd_t = -1,
+    fd: net.Socket = net.invalid,
+    peer: net.Socket = net.invalid,
     port: u16 = 0,
 
     fn open(self: *Wire) !void {
-        const fd = std.c.socket(std.c.AF.INET, std.c.SOCK.STREAM, 0);
-        if (fd < 0) return error.SocketFailed;
-        errdefer _ = std.c.close(fd);
-        var addr = std.c.sockaddr.in{ .port = 0, .addr = std.mem.nativeToBig(u32, 0x7f00_0001) };
-        if (std.c.bind(fd, @ptrCast(&addr), @sizeOf(@TypeOf(addr))) != 0) return error.BindFailed;
-        if (std.c.listen(fd, 4) != 0) return error.ListenFailed;
-        var len: std.c.socklen_t = @sizeOf(@TypeOf(addr));
-        if (std.c.getsockname(fd, @ptrCast(&addr), &len) != 0) return error.SockNameFailed;
-        self.fd = fd;
-        self.port = std.mem.bigToNative(u16, addr.port);
+        self.fd = try net.listen4(&self.port);
     }
 
     fn accept(self: *Wire) !void {
-        var fds = [_]std.c.pollfd{.{ .fd = self.fd, .events = std.c.POLL.IN, .revents = 0 }};
-        if (try std.posix.poll(&fds, @intCast(deadline_ms)) <= 0) return error.NobodyDialled;
-        self.peer = std.c.accept(self.fd, null, null);
-        if (self.peer < 0) return error.AcceptFailed;
-        if (@hasDecl(std.c.SO, "NOSIGPIPE")) {
-            var yes: c_int = 1;
-            _ = std.c.setsockopt(self.peer, std.c.SOL.SOCKET, std.c.SO.NOSIGPIPE, &yes, @sizeOf(c_int));
-        }
+        var fds = [_]net.pollfd{.{ .fd = self.fd, .events = net.POLL.IN, .revents = 0 }};
+        if (net.poll(&fds, @intCast(deadline_ms)) == 0) return error.NobodyDialled;
+        self.peer = try net.accept(self.fd);
+        net.noSigPipe(self.peer);
     }
 
     fn close(self: *Wire) void {
-        if (self.peer >= 0) _ = std.c.close(self.peer);
-        if (self.fd >= 0) _ = std.c.close(self.fd);
+        if (net.valid(self.peer)) net.close(self.peer);
+        if (net.valid(self.fd)) net.close(self.fd);
         self.* = .{};
     }
 
     fn write(self: *Wire, data: []const u8) !void {
         var off: usize = 0;
         while (off < data.len) {
-            const n = std.c.write(self.peer, data.ptr + off, data.len - off);
+            const n = net.send(self.peer, data[off..]);
             if (n <= 0) return error.WriteFailed;
             off += @intCast(n);
         }
