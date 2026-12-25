@@ -52,7 +52,10 @@ pub const coalesce_ms: i64 = 1000;
 /// What a value was written as. A scalar is held as the text it stands for and
 /// the kind says how it is written and read back, so a number comes back a
 /// number rather than a quoted string. A list holds its items.
-const Kind = enum { text, number, flag, list };
+///
+/// `other` is JSON that this version has no name for: a newer one wrote it. No
+/// read sees it, and it goes back into the file as it was.
+const Kind = enum { text, number, flag, list, other };
 
 const Entry = struct {
     key: [:0]u8,
@@ -82,6 +85,8 @@ pub const Store = struct {
     path: [:0]u8,
     mu: Lock = .{},
     groups: std.ArrayList(Group) = .empty,
+    /// What stands beside the groups and is none, as `other`.
+    beside: Group = .{ .name = @constCast("") },
 
     /// Everything a read hands out lives here, and it is reset by the next
     /// write. That is the borrow contract the header states.
@@ -123,6 +128,7 @@ pub const Store = struct {
         self.mu.lock();
         self.clearGroups();
         self.groups.deinit(self.gpa);
+        self.beside.entries.deinit(self.gpa);
         self.mu.unlock();
         self.reads.deinit();
         if (self.aside) |a| self.gpa.free(a);
@@ -137,6 +143,8 @@ pub const Store = struct {
             self.gpa.free(g.name);
         }
         self.groups.clearRetainingCapacity();
+        for (self.beside.entries.items) |e| e.free(self.gpa);
+        self.beside.entries.clearRetainingCapacity();
     }
 
     // ---- reading ---------------------------------------------------------
@@ -197,9 +205,9 @@ pub const Store = struct {
         defer self.mu.unlock();
         const g = self.groupLocked(group) orelse return &.{};
         const a = self.reads.allocator();
-        const out = a.alloc([*:0]const u8, g.entries.items.len) catch return &.{};
-        for (g.entries.items, out) |e, *dst| dst.* = e.key.ptr;
-        return out;
+        var out: std.ArrayList([*:0]const u8) = .empty;
+        for (g.entries.items) |e| if (e.kind != .other) out.append(a, e.key.ptr) catch return &.{};
+        return out.items;
     }
 
     /// The keys set under a group, in the order they were written. Borrowed
@@ -209,9 +217,9 @@ pub const Store = struct {
         defer self.mu.unlock();
         const g = self.groupLocked(group) orelse return &.{};
         const a = self.reads.allocator();
-        const out = a.alloc([:0]const u8, g.entries.items.len) catch return &.{};
-        for (g.entries.items, out) |e, *dst| dst.* = e.key;
-        return out;
+        var out: std.ArrayList([:0]const u8) = .empty;
+        for (g.entries.items) |e| if (e.kind != .other) out.append(a, e.key) catch return &.{};
+        return out.items;
     }
 
     // ---- writing ---------------------------------------------------------
@@ -358,7 +366,10 @@ pub const Store = struct {
             const members = switch (entry.value_ptr.*) {
                 .object => |o| o,
                 // A group that is not an object is not a group.
-                else => continue,
+                else => {
+                    try self.putOtherLocked(&self.beside, entry.key_ptr.*, entry.value_ptr.*);
+                    continue;
+                },
             };
             _ = try self.addGroupLocked(entry.key_ptr.*);
             // A later group appends to the list, which moves the one being
@@ -381,19 +392,17 @@ pub const Store = struct {
             .float => |v| try self.putLocked(g, key, try std.fmt.bufPrint(&buf, "{d}", .{v}), .number),
             .number_string => |v| try self.putLocked(g, key, v, .number),
             .array => |items| {
+                // A list is a list of strings.
+                for (items.items) |item| if (item != .string) return self.putOtherLocked(g, key, value);
                 var owned: std.ArrayList([:0]u8) = .empty;
                 errdefer {
                     for (owned.items) |o| self.gpa.free(o);
                     owned.deinit(self.gpa);
                 }
                 for (items.items) |item| {
-                    // A list is a list of strings. Anything else in one is not
-                    // an item this store ever wrote.
-                    const text_item = switch (item) {
-                        .string => |v| v,
-                        else => continue,
-                    };
-                    try owned.append(self.gpa, try self.gpa.dupeSentinel(u8, text_item, 0));
+                    const one = try self.gpa.dupeSentinel(u8, item.string, 0);
+                    errdefer self.gpa.free(one);
+                    try owned.append(self.gpa, one);
                 }
                 // An empty array is a key with no items, which is how an unset
                 // key reads anyway.
@@ -403,9 +412,17 @@ pub const Store = struct {
                 }
                 try self.putListLocked(g, key, try owned.toOwnedSlice(self.gpa));
             },
-            // A null is a key nobody set, and this store nests no objects.
-            .null, .object => {},
+            // A null is a key nobody set.
+            .null => {},
+            .object => try self.putOtherLocked(g, key, value),
         }
+    }
+
+    /// Keep a value of a newer version, as the JSON that it is.
+    fn putOtherLocked(self: *Store, g: *Group, key: []const u8, value: std.json.Value) !void {
+        const json = try std.json.Stringify.valueAlloc(self.gpa, value, .{});
+        defer self.gpa.free(json);
+        try self.putLocked(g, key, json, .other);
     }
 
     fn flushLocked(self: *Store) void {
@@ -452,7 +469,7 @@ pub const Store = struct {
     fn findLocked(self: *Store, group: []const u8, key: []const u8) ?*Entry {
         const g = self.groupLocked(group) orelse return null;
         for (g.entries.items) |*e| {
-            if (std.mem.eql(u8, e.key, key)) return e;
+            if (e.kind != .other and std.mem.eql(u8, e.key, key)) return e;
         }
         return null;
     }
@@ -519,12 +536,20 @@ pub const Store = struct {
             }
             try out.appendSlice(a, "\n  }");
         }
+        for (self.beside.entries.items) |e| {
+            try out.appendSlice(a, if (first_group) "  " else ",\n  ");
+            first_group = false;
+            try jsonString(a, out, e.key);
+            try out.appendSlice(a, ": ");
+            try out.appendSlice(a, e.value);
+        }
         try out.appendSlice(a, "\n}\n");
     }
 
     fn writeValue(self: *Store, out: *std.ArrayList(u8), e: Entry) !void {
         const a = self.gpa;
         switch (e.kind) {
+            .other => try out.appendSlice(a, e.value),
             .flag => try out.appendSlice(a, if (std.mem.eql(u8, e.value, "true")) "true" else "false"),
             .number => {
                 // A value that is not finite has no JSON number, so it goes
@@ -698,6 +723,41 @@ test "the file is JSON, a group to an object" {
         \\}
         \\
     , text);
+}
+
+test "what a newer version wrote stays in the file, and no read sees it" {
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const dir = try tmp.dir.realPathFileAlloc(std.testing.io, ".", std.testing.allocator);
+    defer std.testing.allocator.free(dir);
+    try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "settings.json", .data =
+        \\{"version": 7, "view": {"lon": 1.5, "tilt": {"deg": 30, "on": [true, null]}, "mixed": ["a", 2]},
+        \\ "history": [{"t": 1}], "later": {"only": {}}}
+    });
+    for (0..2) |i| {
+        const s = try Store.open(std.testing.allocator, std.testing.io, dir);
+        defer s.close();
+        try std.testing.expectEqual(@as(f64, 1.5 + @as(f64, @floatFromInt(i))), s.number("view", "lon", 0));
+        try std.testing.expect(!s.has("view", "tilt") and s.text("view", "tilt") == null);
+        try std.testing.expectEqual(@as(usize, 0), s.list("view", "mixed").len);
+        try std.testing.expectEqual(@as(usize, 1), s.keys("view").len);
+        try std.testing.expectEqual(@as(usize, 1), s.keyPtrs("view").len);
+        s.setNumber("view", "lon", 2.5);
+        s.flush();
+        const now = try tmp.dir.readFileAlloc(std.testing.io, "settings.json", std.testing.allocator, .unlimited);
+        defer std.testing.allocator.free(now);
+        for ([_][]const u8{ "\"version\": 7", "\"tilt\": {\"deg\":30,\"on\":[true,null]}", "\"mixed\": [\"a\",2]", "\"history\": [{\"t\":1}]", "\"only\": {}" }) |want| {
+            if (std.mem.indexOf(u8, now, want) == null) {
+                std.debug.print("no {s} in {s}\n", .{ want, now });
+                return error.Lost;
+            }
+        }
+    }
+    // A person who sets it in this version gets the value of this version.
+    const s = try Store.open(std.testing.allocator, std.testing.io, dir);
+    defer s.close();
+    s.setText("view", "tilt", "flat");
+    try std.testing.expectEqualStrings("flat", s.text("view", "tilt").?);
 }
 
 test "a value keeps the type it was written with" {

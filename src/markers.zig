@@ -49,7 +49,33 @@ pub const Marker = struct {
     name: [:0]u8,
     /// When it was dropped, Unix epoch milliseconds.
     dropped_ms: i64,
+    /// What a newer version wrote beside these, as JSON: `,"color":"red"`. It
+    /// goes back into the file as it was. Owned by the store.
+    more: []u8 = &.{},
+
+    fn free(m: Marker, alloc: std.mem.Allocator) void {
+        alloc.free(m.name);
+        alloc.free(m.more);
+    }
 };
+
+/// The members of `o` whose names are not in `mine`, as they stand in a file
+/// behind the others.
+fn others(alloc: std.mem.Allocator, o: std.json.ObjectMap, mine: []const []const u8) ![]u8 {
+    var out: std.ArrayList(u8) = .empty;
+    errdefer out.deinit(alloc);
+    var it = o.iterator();
+    next: while (it.next()) |e| {
+        for (mine) |n| if (std.mem.eql(u8, n, e.key_ptr.*)) continue :next;
+        const json = try std.json.Stringify.valueAlloc(alloc, e.value_ptr.*, .{});
+        defer alloc.free(json);
+        try out.append(alloc, ',');
+        try jsonString(alloc, &out, e.key_ptr.*);
+        try out.append(alloc, ':');
+        try out.appendSlice(alloc, json);
+    }
+    return out.toOwnedSlice(alloc);
+}
 
 pub const Store = struct {
     alloc: std.mem.Allocator,
@@ -63,6 +89,8 @@ pub const Store = struct {
     /// file that did not read untouched, so a save never writes an empty list
     /// over a mariner's marks.
     loaded: bool = false,
+    /// What a newer version wrote beside the list, as `Marker.more`
+    more: []u8 = &.{},
 
     pub fn init(alloc: std.mem.Allocator) Store {
         return .{ .alloc = alloc };
@@ -79,8 +107,9 @@ pub const Store = struct {
     }
 
     pub fn deinit(self: *Store) void {
-        for (self.list.items) |m| self.alloc.free(m.name);
+        for (self.list.items) |m| m.free(self.alloc);
         self.list.deinit(self.alloc);
+        self.alloc.free(self.more);
         if (self.path) |p| self.alloc.free(p);
         self.* = undefined;
     }
@@ -138,7 +167,7 @@ pub const Store = struct {
     pub fn remove(self: *Store, id: u64) bool {
         for (self.list.items, 0..) |m, i| {
             if (m.id != id) continue;
-            self.alloc.free(m.name);
+            m.free(self.alloc);
             _ = self.list.orderedRemove(i);
             self.save();
             return true;
@@ -210,8 +239,11 @@ pub const Store = struct {
         const arr = parsed.value.object.get("markers") orelse return .bad_shape;
         if (arr != .array) return .bad_shape;
 
-        for (self.list.items) |m| self.alloc.free(m.name);
+        for (self.list.items) |m| m.free(self.alloc);
         self.list.clearRetainingCapacity();
+        const beside = others(self.alloc, parsed.value.object, &.{"markers"}) catch return .bad_shape;
+        self.alloc.free(self.more);
+        self.more = beside;
         self.next_id = 1;
 
         var bad = false;
@@ -263,14 +295,21 @@ pub const Store = struct {
                 bad = true;
                 continue;
             };
+            const more = others(self.alloc, o, &.{ "id", "lon", "lat", "dropped_ms", "name" }) catch {
+                self.alloc.free(name);
+                bad = true;
+                continue;
+            };
             self.list.append(self.alloc, .{
                 .id = if (id > 0) id else self.next_id,
                 .lon = lon,
                 .lat = lat,
                 .name = name,
                 .dropped_ms = dropped,
+                .more = more,
             }) catch {
                 self.alloc.free(name);
+                self.alloc.free(more);
                 bad = true;
                 continue;
             };
@@ -340,9 +379,12 @@ pub const Store = struct {
                 m.id, m.lon, m.lat, m.dropped_ms,
             });
             try jsonString(self.alloc, out, m.name);
+            try out.appendSlice(self.alloc, m.more);
             try out.append(self.alloc, '}');
         }
-        try out.appendSlice(self.alloc, "]}\n");
+        try out.append(self.alloc, ']');
+        try out.appendSlice(self.alloc, self.more);
+        try out.appendSlice(self.alloc, "}\n");
     }
 };
 
@@ -593,6 +635,32 @@ test "markers survive a restart, with their names and their ids" {
         try t.expectEqual(@as(usize, 2), s.items().len);
         try t.expect(s.find(kept_id) == null);
     }
+}
+
+test "what a newer version wrote beside a mark stays with it" {
+    const io = std.Io.Threaded.global_single_threaded.io();
+    var tmp = t.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(io, .{ .sub_path = "markers.json", .data =
+        \\{"version": 3, "markers": [
+        \\ {"id": 1, "lon": -76.4, "lat": 38.9, "name": "Rock", "dropped_ms": 5, "color": "red", "notes": ["a \"b\"", {"n": 2}]},
+        \\ {"id": 2, "lon": -76.5, "lat": 38.8, "name": "Pot", "dropped_ms": 6, "color": "blue"}]}
+    });
+    const path = try tmpPath(&tmp);
+    defer t.allocator.free(path);
+    {
+        var s = Store.open(t.allocator, path, 0);
+        defer s.deinit();
+        try t.expect(s.rename(1, "Big rock"));
+        try t.expect(s.remove(2));
+        try t.expect(s.add(-76.6, 38.7, 7) != 0);
+    }
+    const now = try tmp.dir.readFileAlloc(io, "markers.json", t.allocator, .unlimited);
+    defer t.allocator.free(now);
+    try t.expectEqualStrings(
+        \\{"markers":[{"id":1,"lon":-76.4,"lat":38.9,"dropped_ms":5,"name":"Big rock","color":"red","notes":["a \"b\"",{"n":2}]},{"id":3,"lon":-76.6,"lat":38.7,"dropped_ms":7,"name":"Mark 1"}],"version":3}
+        \\
+    , now);
 }
 
 test "a damaged markers file is set aside, not written over" {
