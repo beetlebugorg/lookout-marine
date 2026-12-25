@@ -155,7 +155,9 @@ state "the boat with a draft" "Use these depths" { at Settings Depths Boat } hul
 state "a license" "Copy the address" { at Settings About Licenses {License tile57} }
 state "a plugin" "" { at Plugins {Plugin org.beetlebug.ais} }
 state "a plugin that a person installed" Uninstall { at Plugins {Plugin org.beetlebug.ais} } plugins [lmap p $::plugins { dict replace $p origin installed }]
-state "the panel of a plugin" "" { set ::guest::stopped {}; guest::offer {id a name Wind} [module wind]; guest::open a; drive::Settle }
+state "the panel of a plugin" "" { set ::guest::stopped {}; set ::guest::allowed {}; guest::offer {id a name Wind} [module wind]; guest::open a; drive::Settle }
+state "the question of a plugin with a panel" Allow { guest::offer {id b name Tides rights read-boat} x; set ::guest::allowed {}; guest::open b; drive::Settle }
+state "the rights of a plugin with a panel" "" { guest::allow b read-boat; page::open Rights b; drive::Settle }
 state "the panel of a plugin with a fault" "Start it again" { guest::offer {id a name Wind} x; guest::open a; drive::Settle }
 state "a plugin of a file" Install { plugin::Offer /d/Tides.lkplug; drive::Settle } file $::tides
 

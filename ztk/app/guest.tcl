@@ -1,14 +1,15 @@
 # The panel of a plugin: a page of the app, with the drawing of the plugin in it.
 #
-#   guest::offer PLUGIN MODULE     a plugin with a panel. PLUGIN is its plugin.json as a
+#   guest::offer PLUGIN MODULE     a plugin with a panel. PLUGIN is its NAME.json as a
 #                                  dict, and MODULE the bytes of its WebAssembly module
-#   guest::open ID                 opens its page
+#   guest::open ID                 opens its page. The first time it asks for its rights
+#   guest::Rows                    a row for each one, for the page "Plugins"
 #   guest::allow ID RIGHT ?BOOL?   what the person said about a right
 #   guest::bar ID                  what the plugin gave the bar: {NAME WORDS HEALTH}
 #
 # The app writes the name of the plugin at the top of the page, and the plugin has only
 # the frame below. It runs in an interpreter of its own, while its page is open. The
-# sandbox of ztk leaves it the widgets and the functions of `plugins/lookout.wit`. Each of
+# sandbox of ztk leaves it the widgets and the functions of `guests/lookout.wit`. Each of
 # these is a proc guest::do::NAME here, and `rights` says which right it needs.
 
 namespace eval guest {
@@ -28,6 +29,18 @@ namespace eval guest {
         value read-boat age read-boat health-of read-boat watch read-boat position read-boat
         bar panel
     }
+    # What the person reads for each right
+    variable words {
+        read-boat "Read your instruments: position, heading, depth, wind"
+        write-boat "Give values to the boat"
+        read-ships "Read the ships around you"
+        write-ships "Add ships"
+        draw "Draw on the chart"
+        panel "Show its own panel, and a number in the bar"
+        alarm "Raise alarms"
+        store "Keep its own data"
+        files "Read a file that you open for it"
+    }
     # How much one call of the module may work: about a tenth of a second.
     variable compute 50000000
     # NAME of a unit: the factor from the unit of the boat, the format, and the words
@@ -35,23 +48,77 @@ namespace eval guest {
         none {1 %.1f ""} meters {1 %.1f " m"} meters-per-second {1.9438445 %.1f " kn"}
         degrees {1 %03.0f "°"} kelvin {1 %.1f " °C"} seconds {1 %.0f " s"} percent {1 %.0f " %"}
     }
-    # The colors of plugins/lookout.wit, and those of theme.css, by day and by night
+    # The colors of guests/lookout.wit, and those of theme.css, by day and by night
     variable shades {
         card {--card} ink {--ink} soft {--soft} line {--line} accent {--go} warn {--warn} bad {--badtext}
     }
 }
 
 page::define Panel guest::Page guest::Name
+page::define Allow guest::Question guest::Name
+page::define Rights guest::Rights guest::Name
 
 proc guest::offer {plugin module} {
     variable all
     set id [dict get $plugin id]
     dict set all $id [dict merge {panel {height 300} rights {}} $plugin [list module $module]]
 }
-proc guest::open {id} { page::open Panel $id }
+proc guest::open {id} { page::open [Where $id] $id }
 proc guest::allow {id right {on 1}} { variable allowed; dict set allowed $id $right $on }
 proc guest::bar {id} { variable bars; if {[dict exists $bars $id]} { dict get $bars $id } }
 proc guest::Name {id} { variable all; dict get $all $id name }
+
+# ---- What it may do
+
+proc guest::Rows {} {
+    variable all
+    if {$all eq ""} return
+    page::head "With a panel"
+    dict for {id plugin} $all { page::to [dict get $plugin name] "" "" [list guest::Go $id] }
+    page::head "On the chart, and with the instruments"
+}
+proc guest::Go {id} { page::go [Where $id] $id }
+
+# The page of a plugin: its panel, or the question when the person did not answer for
+# each right that it wants. A new version can want one more.
+proc guest::Where {id} {
+    variable all
+    variable allowed
+    foreach right [dict get $all $id rights] { if {![dict exists $allowed $id $right]} { return Allow } }
+    return Panel
+}
+
+proc guest::Words {right} {
+    variable words
+    if {[dict exists $words $right]} { return [dict get $words $right] }
+    return "Something that this version of the app does not know: $right"
+}
+
+proc guest::Question {id} {
+    variable all
+    page::head "It wants to"
+    if {[dict get $all $id rights] eq ""} { page::say "It asks for nothing." }
+    foreach right [dict get $all $id rights] { page::state [Words $right] "" "" none }
+    page::say "It cannot read your files, and it reaches no other app. You can switch each of these off later."
+    page::buttons [list {Cancel page::back} [list Allow [list guest::Answer $id] main]]
+}
+proc guest::Answer {id} {
+    variable all
+    foreach right [dict get $all $id rights] { allow $id $right }
+    Keep
+    page::back
+    Go $id
+}
+
+proc guest::Rights {id} {
+    variable all
+    variable allowed
+    page::head "What it may do"
+    foreach right [dict get $all $id rights] { page::on [Words $right] "" [dict get $allowed $id $right] [list guest::Switch $id $right] }
+}
+proc guest::Switch {id right on} { allow $id $right $on; Keep; page::refresh }
+
+proc guest::Keep {} { variable allowed; ::lookout::setup guests $allowed }
 
 # ---- The page
 
@@ -64,6 +131,7 @@ proc guest::Page {id} {
         return
     }
     lassign [page::own [list panel $id]] w new
+    if {[dict get $all $id rights] ne ""} { page::to "What it may do" "" "" [list page::go Rights $id] }
     if {!$new} return
     frame $w.in -container 1 -height [dict get $all $id panel height]
     grid $w.in -sticky ew -padx 12
@@ -125,7 +193,7 @@ proc guest::Fault {id why options} {
 # The text of the interface. It is one file, for this app and for who writes a plugin.
 proc guest::Wit {} {
     variable wit
-    if {![info exists wit]} { set wit [Read [file join $::guest::home .. plugins lookout.wit]] }
+    if {![info exists wit]} { set wit [Read [file join $::guest::home guests lookout.wit]] }
     return $wit
 }
 proc guest::Read {path} { set f [::open $path]; fconfigure $f -encoding utf-8; set text [read $f]; close $f; return $text }
@@ -231,6 +299,25 @@ proc guest::Look {id} {
     [dict get $running $id] eval [list ztk::class . [expr {$::screen::night ? "add" : "remove"}] night]
 }
 proc guest::Looks {} { variable running; foreach id [dict keys $running] { Look $id }; Tell look }
+
+# The start: NAME.json and NAME.wasm in the folder `guests` are a plugin with a panel.
+proc guest::Begin {} {
+    variable home
+    variable allowed
+    # A text that is no dict is one of a later version: the person answers again.
+    set text [::lookout::setup guests]
+    set allowed [expr {[string is dict $text] ? $text : ""}]
+    foreach file [lsort [glob -nocomplain -directory [file join $home guests] *.json]] {
+        if {[catch {
+            set plugin [ztcl::json parse [Read $file]]
+            set f [::open [file rootname $file].wasm rb]
+            set module [read $f]
+            close $f
+            offer $plugin $module
+        } why]} { puts stderr "plugin [file tail $file]: $why" }
+    }
+    Listen
+}
 
 proc guest::Listen {} {
     app::on . <<LookoutBoat>> {guest::Tell boat}

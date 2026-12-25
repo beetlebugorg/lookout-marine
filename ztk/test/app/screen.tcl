@@ -105,7 +105,7 @@ proc core::screen {} {
     namespace eval ::lan { variable now {} on 1 }
     namespace eval ::core {
         variable state open building 0 withdrawn 0 view {-76.4767 38.9763 14 0} scale 25000.0 overscale 1.0 follow off courseup off
-        variable water [lrepeat 48 60] outdated {} fix {state live lon -76.4596 lat 38.9671} pins {} pinned {640 300} at {-76.4663 38.9702} symbol {} objects {} alerts {} danger {} remembered 0 plugins $::plugins table {} open 0 file {} config {} answer reconnecting scheme day mariner {} languages {} charts {} sets {} noaa {} here {} online {} pictures {} layers {} alone 0 added {} hull {} byhand 0 setup_done 0 setup_full 0 progress {state idle path {} done 0 total 0 chart {} reason {}} marks {} on {} full 0
+        variable water [lrepeat 48 60] outdated {} fix {state live lon -76.4596 lat 38.9671} pins {} pinned {640 300} at {-76.4663 38.9702} symbol {} objects {} alerts {} danger {} remembered 0 plugins $::plugins table {} open 0 file {} config {} answer reconnecting scheme day mariner {} languages {} charts {} sets {} noaa {} here {} online {} pictures {} layers {} alone 0 added {} hull {} byhand 0 setup_done 0 setup_full 0 setup_guests {} progress {state idle path {} done 0 total 0 chart {} reason {}} marks {} on {} full 0
     }
     boat {value 2.675 age 0.4 state live} {value 327.2 age 0.4 state live} {value 5.42 age 0.8 state live}
     does chart {verb args} {
@@ -185,7 +185,7 @@ proc core::screen {} {
         }
         return
     }
-    does setup {verb args} { if {$args ne ""} { set ::core::setup_$verb $args }; return [set ::core::setup_$verb] }
+    does setup {verb args} { if {$args ne ""} { set ::core::setup_$verb [lindex $args 0] }; return [set ::core::setup_$verb] }
     does alert {verb args} {
         switch $verb {
             list { return $::core::alerts }
@@ -330,8 +330,7 @@ proc screen_on {device args} {
 }
 
 # The bytes of a plugin of test/app/guest
-set ::modules [file join $root test/app/guest]
-proc module {name} { set f [open [file join $::modules $name.wasm]]; fconfigure $f -translation binary; set b [read $f]; close $f; return $b }
+proc module {name} { set f [open [file join $::root [expr {$name eq "bad" ? "test/app/guest" : "app/guests"}] $name.wasm]]; fconfigure $f -translation binary; set b [read $f]; close $f; return $b }
 
 proc at_rest {} { set ::screen::stay 0; screen::turn 0; drive::Settle }
 

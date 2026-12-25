@@ -88,3 +88,34 @@ test guest-6 {it opens no file} -setup { plugged phone bad {read-boat} } -body {
     tap File
     says
 } -cleanup { page::close; drive::reset } -result {{No file}}
+
+test guest-7 {the plugins page asks for its rights one time, and then it opens} -setup {
+    plugged phone wind {}
+    page::close
+    foreach v {all allowed} { set ::guest::$v {} }
+    guest::Begin
+} -body {
+    page::open Plugins
+    drive::Settle
+    drive::click Wind -role button
+    set asked [drive::sees "Read your instruments: position, heading, depth, wind"]
+    drive::click Allow
+    set all [list $asked [page::at] [says] [dict get $::core::setup_guests org.beetlebug.wind]]
+    drive::click Back
+    drive::click Wind -role button
+    lappend all [page::at]
+} -cleanup { page::close; drive::reset } -result {1 Panel {{9.7 kn} {from 245°}} {read-boat 1 panel 1} Panel}
+
+test guest-8 {a switch takes a right away, and the next start knows it} -setup {
+    plugged tablet wind {read-boat panel}
+} -body {
+    drive::click "What it may do" -role button
+    drive::click "Read your instruments: position, heading, depth, wind" -role "check box"
+    set all [list [dict get $::core::setup_guests org.example.wind read-boat]]
+    drive::click Back
+    drive::Settle
+    lappend all [says] [guest::bar org.example.wind]
+    set ::guest::allowed {}
+    guest::Begin
+    lappend all [dict get $::guest::allowed org.example.wind read-boat]
+} -cleanup { page::close; drive::reset } -result {0 {{– –} {No wind yet}} {Wind {} none} 0}

@@ -364,6 +364,7 @@ proc plugin::List {} {
     variable known
     Watch
     page::say "A plugin adds something to the chart, or reads the instruments of the boat."
+    guest::Rows
     if {$known && $all eq ""} { page::say "This app has no plugins." }
     foreach p $all {
         lassign [Works $p] word sign why

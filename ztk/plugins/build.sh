@@ -1,14 +1,14 @@
 #!/bin/sh
 # Builds the plugins with a panel, with Zig 0.17: ./build.sh OUT. OUT gets NAME.wasm.
-# With no OUT, the modules of test/app/guest, which are in the repository, so the tests
-# need only the program ztk.
+# With no OUT it writes the modules of the repository: the ones of the app in app/guests,
+# and the bad one of the tests. The app and its tests need no Zig for them then.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
-out=${1:-$here/../test/app/guest}
-mkdir -p "$out"
 build() {
-    zig build-exe -target wasm32-freestanding -fno-entry -rdynamic -O ReleaseSmall "-femit-bin=$out/$1.wasm" \
-        --dep kit "-Mroot=$2" "-Mkit=$here/kit/kit.zig"
+    zig build-exe -target wasm32-freestanding -fno-entry -rdynamic -O ReleaseSmall "-femit-bin=$1/$2.wasm" \
+        --dep kit "-Mroot=$3" "-Mkit=$here/kit/kit.zig"
 }
-build wind "$here/wind/main.zig"
-[ $# -gt 0 ] || build bad "$here/../test/app/guest/bad.zig"
+app=${1:-$here/../app/guests}
+mkdir -p "$app"
+build "$app" wind "$here/wind/main.zig"
+[ $# -gt 0 ] || build "$here/../test/app/guest" bad "$here/../test/app/guest/bad.zig"

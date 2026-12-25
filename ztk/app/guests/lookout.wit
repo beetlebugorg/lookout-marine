@@ -9,8 +9,8 @@
 //    functions `event-*` say what happened. The kit of each language hides the
 //    number behind a function.
 // 2. A handle is a number that the host gives. `end` gives it back.
-// 3. A function that fails gives 0, false, NaN, or an empty text, and
-//    `last-error` says why in one sentence.
+// 3. A function that fails gives 0, false, NaN, an empty text, or the first case of
+//    an enum, and `last-error` says why in one sentence.
 // 4. Units: meters, meters per second, degrees true, kelvin, seconds. The app
 //    shows them in the units of the person.
 //
@@ -43,7 +43,7 @@ interface lookout {
     // The seconds since the value came. "navigation.position" is the position.
     age: func(path: string) -> f64;
     // `old` is a value that is too old to act on. Draw it as old.
-    enum health { good, old, none }
+    enum health { none, old, good }
     health-of: func(path: string) -> health;
     // Calls back after a change of one of these, and when one of them gets old or
     // goes away. At most 10 times each second.

@@ -1,6 +1,6 @@
 # The plugins of Lookout Marine
 
-**`lookout.wit` is the interface, and `wind/` is the first plugin with it.** The app has the part that a panel with instruments needs: values, their age, the look, and the bar. The rest follows with each plugin below. The plugins of today still use the old interface (`docs/docs/developer-guide/plugins/wire.md`).
+**[`lookout.wit`](../app/guests/lookout.wit) is the interface, and `wind/` is the first plugin with it.** The app has the part that a panel with instruments needs: values, their age, the look, and the bar. The rest follows with each plugin below. The plugins of today still use the old interface (`docs/docs/developer-guide/plugins/wire.md`).
 
 A plugin is one WebAssembly module and a manifest. It is a program of ztk that can also reach the boat:
 
@@ -85,9 +85,9 @@ cd ztk && ztk test test/app/guest.test       # what a good plugin and a bad one 
 
 | File | What it has |
 |---|---|
-| `lookout.wit` | The interface. The app reads this file at its start, so a new function is one line here and one proc in `app/guest.tcl` |
+| `../app/guests/lookout.wit` | The interface. The app reads this file at its start, so a new function is one line here and one proc in `app/guest.tcl` |
 | `kit.tcl`, `kit/` | Writes the Zig kit from the two WIT files, with their comments |
-| `wind/` | The wind panel, 110 lines |
+| `wind/` | The wind panel, 110 lines. `../app/guests` has its module and its manifest |
 | `../app/guest.tcl` | The host: the frame, the rights, and each function |
 | `../test/app/guest/bad.zig` | A plugin that loops, reads with no right, and wants a file |
 

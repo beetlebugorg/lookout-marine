@@ -114,4 +114,4 @@ fn packWords(words: []const []const u8) []u8 {
 
 set here [file dirname [file normalize [info script]]]
 kit [lindex $argv 0] [file join $here kit tk.zig]
-kit [file join $here lookout.wit] [file join $here kit lookout.zig]
+kit [file join $here .. app guests lookout.wit] [file join $here kit lookout.zig]

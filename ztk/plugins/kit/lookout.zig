@@ -6,7 +6,7 @@ pub const Handle = enum(i32) { none = 0, _ };
 pub const Item = enum(i32) { none = 0, _ };
 pub const Callback = *const fn () void;
 
-pub const Health = enum(i32) { good, old, none };
+pub const Health = enum(i32) { none, old, good };
 pub const ShipField = enum(i32) { mmsi, lat, lon, speed, course, heading, cpa, tcpa, age, kind, aid, virtual, off_place, distress, @"test" };
 pub const Color = enum(i32) { boat, ship, danger, track, port, starboard, warning, own };
 pub const Sign = enum(i32) { boat, ship, aid, distress, mark, dot };
