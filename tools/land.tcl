@@ -170,8 +170,8 @@ namespace eval land {
     # The check core is red when the tests pass and a test writes on
     # stderr: Zig names such a test with "failed command:", and the run looks
     # red. Other lines of zig build, such as "info: fetching", stay.
-    # screens runs `ztk test` with the released ztk program that ci.yml
-    # names, ZTK_VERSION with its sum (tools/land-ztk.sh), as CI does. app
+    # screens runs `ztk test` with the ztk program of the commit that
+    # ztk/build.zig.zon names (tools/land-ztk.sh), as ci.yml does. app
     # builds the app in Debug for the start: the build in `safe`, one long
     # step of the compiler, runs in the workflow Main check after the land.
     # Zig 0.17.0 can stop with a fault when it fetches a package in the

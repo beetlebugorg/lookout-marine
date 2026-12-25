@@ -24,7 +24,8 @@ name: Land
 #   tools/land-hold.txt, and then fast-forwards main to the tip. It writes
 #   the comments, and records a failure in the file failed. A push of the
 #   token of the job starts no workflow, so it starts Docs and Main check
-#   of main (which calls CI), and one more pass when branches wait.
+#   of main, and one more pass when branches wait. CI runs on each push to
+#   main by itself.
 on:
   schedule:
     - cron: '*/5 * * * *'
@@ -113,6 +114,9 @@ jobs:
         env:
           DEV_WORKTREES: ${{ runner.temp }}/wt
           LOOKOUT_ZIG_CACHE: ${{ runner.temp }}/zig-cache
+          # The ztk program of the screens, one for each pin of ztk
+          # (tools/land-ztk.sh), in the folder of the build cache.
+          LOOKOUT_ZTK_CACHE: ${{ runner.temp }}/zig-cache/ztk-programs
           # GitHub keeps 10 GB for a repository. The lander empties its cache
           # whole above this size, so it must sit above the warm working set
           # or the cache never warms.

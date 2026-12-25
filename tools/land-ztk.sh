@@ -3,35 +3,32 @@
 # SPDX-License-Identifier: BSD-2-Clause
 #
 # Prints the path of the ztk program that runs the tests of the screens,
-# and downloads it first when the cache has none. It is the release that
-# ci.yml names with ZTK_VERSION and ZTK_SHA256, so the check screens of
-# tools/land.tcl runs `ztk test` with the same program as CI.
+# and builds it first when the cache has none. As in ci.yml, it is the
+# ztk of the commit that ztk/build.zig.zon names, so the tests and the app
+# have one ztk.
 #
 #   sh tools/land-ztk.sh
 #
-# The cache is LOOKOUT_ZTK_CACHE (default ~/.cache/lookout-ztk), one folder
-# for each version. Linux x86-64 only, as the lander runs there.
+# The cache is LOOKOUT_ZTK_CACHE (default ~/.cache/lookout-ztk), with one
+# folder for each package folder ztk/zig-pkg/ztk-*: its name has the hash,
+# so a new pin builds a new program and the old one stays. ZIG is the
+# program zig (default zig).
 set -eu
+zig=${ZIG:-zig}
 top=$(cd "$(dirname "$0")/.." && pwd)
-ci="$top/.github/workflows/ci.yml"
-version=$(sed -n 's/^ *ZTK_VERSION: "\([^"]*\)".*/\1/p' "$ci" | head -1)
-sum=$(sed -n 's/^ *ZTK_SHA256: "\([0-9a-f]\{64\}\)".*/\1/p' "$ci" | head -1)
-[ -n "$version" ] && [ -n "$sum" ] || { echo "land-ztk: ci.yml names no ZTK_VERSION and ZTK_SHA256" >&2; exit 1; }
-cache=${LOOKOUT_ZTK_CACHE:-$HOME/.cache/lookout-ztk}/$version
+(cd "$top/ztk" && "$zig" build --fetch=all > /dev/null)
+pkg=$(ls -d "$top"/ztk/zig-pkg/ztk-*/ 2> /dev/null | head -1)
+[ -n "$pkg" ] || { echo "land-ztk: ztk/zig-pkg has no folder ztk-*" >&2; exit 1; }
+cache=${LOOKOUT_ZTK_CACHE:-$HOME/.cache/lookout-ztk}/$(basename "$pkg")
 if [ ! -f "$cache/ok" ]; then
-  # A new folder first, so a stopped download leaves no half program in
-  # the cache.
+  # A new folder first, so a stopped build leaves no half program in the
+  # cache.
   rm -rf "$cache.new"
-  mkdir -p "$cache.new"
-  curl -sSfL --retry 3 -o "$cache.new/ztk.tar.gz" \
-    "https://github.com/beetlebugorg/ztk/releases/download/v$version/ztk-$version-x86_64-linux-gnu.tar.gz" >&2
-  echo "$sum  $cache.new/ztk.tar.gz" | sha256sum -c - >&2
-  (cd "$cache.new" && tar xf ztk.tar.gz)
-  rm "$cache.new/ztk.tar.gz"
+  (cd "$pkg" && { "$zig" build --fetch=all || "$zig" build --fetch=all; } > /dev/null &&
+    "$zig" build -Doptimize=debug --prefix "$cache.new") >&2
   touch "$cache.new/ok"
   rm -rf "$cache"
   mv "$cache.new" "$cache"
 fi
-z=$(find "$cache" -type f -name ztk | head -1)
-[ -n "$z" ] || { echo "land-ztk: the release $version has no program ztk" >&2; exit 1; }
-echo "$z"
+[ -x "$cache/bin/ztk" ] || { echo "land-ztk: the build of $(basename "$pkg") made no bin/ztk" >&2; exit 1; }
+echo "$cache/bin/ztk"

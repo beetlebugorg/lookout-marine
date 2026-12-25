@@ -4,7 +4,7 @@ name: Main check
 # (tools/land.tcl) lands a branch after its short checks, so these
 # checks run on main: the whole test of the core with the plugins, and
 # the app in `safe` with its start on the real core. ci.yml runs on each
-# push to main by itself, with the screens and the four systems; it is
+# push to main by itself, with the screens and its job for Linux; it is
 # not called here: its concurrency group cancels one of the two
 # runs. This workflow is the one that freezes the lander.
 #
