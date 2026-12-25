@@ -105,7 +105,8 @@ proc alarm::Make {rows} {
         label $row.body -text $body -justify left -anchor w
         button $row.ok -text OK -command [list alarm::OK $id]
         foreach {part class} {icon alerticon title alerttitle body alertbody ok ok} { ztk::class $row.$part add $class {*}$ink }
-        ztk::accessible $row.ok -name OK -description $title
+        # Two of these buttons can show, so each has the title of its alarm.
+        ztk::accessible $row.ok -name "OK, $title"
         ztk::accessible $row.icon -name [string totitle $severity]
         grid $row.icon -row 0 -column 0 -rowspan 2 -padx {15 12}
         grid $row.title -row 0 -column 1 -sticky sw

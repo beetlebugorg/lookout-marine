@@ -6,103 +6,79 @@ sidebar_position: 4
 
 # Roadmap
 
-The app draws charts. It does not yet know where the boat is. Below is the rest
-of what a chartplotter has to do, grouped into releases. The order is by
-dependency: each release needs the one above it.
+This page lists what Lookout does today and what a chartplotter still needs. Nothing
+in the later lists has a date.
 
-No release here has a date.
+## What works today
 
-## 0.1: Drawing the chart
+**The chart**
 
-Shipped. Native S-101 datasets, S-57 cells converted into the same model, the
-official S-101 Portrayal Catalogue, a composed library, mariner settings, and a
-native shell on macOS, iPadOS, iOS, Windows, Linux and Android.
+- S-57 cells and native S-101 datasets, drawn with the S-101 Portrayal Catalogue.
+- Many cells opened as one library, with the most detailed chart at each point.
+- Charts of NOAA, which the app gets for the waters that you choose.
+- Raster charts below the ENC, and online charts from a list or a link.
+- The mariner settings: colors, how much the chart shows, depths, text, and symbols.
 
-## 0.2: Reading the chart
+**The pick report**
 
-What the chart itself still owes a mariner. It comes before own ship, because
-the chart is the product.
+- Each object at the place you picked, with its attributes in words.
+- The text files and the pictures that a cell brings along.
 
-- **Full pick report.** The report lists the objects under the cursor and the
-  cell each came from. The engine already returns every S-57 attribute, so the
-  report should state them: light character, period, height and range; the
-  depths of a depth area; the category and colour of a buoy. With the object
-  names spelled out, not the six-letter acronyms.
-- **Feature and place-name search.** The search field goes to a position today.
-  Names need an index in tile57 and a query in the C ABI.
-- **The text and the pictures a cell points at.** A feature can name a text
-  file or a picture beside the cell, such as `US348MDE.TXT`, which usually
-  carries a caution or a port description. The bake does not carry those files
-  and the ABI cannot fetch them, so the report states the reference and marks
-  it. Reading them means carrying them into the archive.
-- **Outline the picked object.** The report marks the point that was picked. To
-  ring a point object where it stands, or trace the outline of a line or an
-  area, the pick has to return the geometry. `tile57_query_cb` hands over the
-  class, the attributes and the cell, so this is a change in the engine and in
-  the C ABI before it is one in a shell.
+**Your boat**
 
-## 0.3: Showing own ship
+- Position, course and heading from NMEA 0183 over TCP, or from a Signal K server.
+- Speed, course, and depth on the screen, with their age when they are old.
+- The boat on the chart, with a heading line, a course line, a track and laylines.
+- The chart locked to the boat, with north up or course up.
+- Markers that you drop on the chart and name.
 
-The boat on the chart, and the numbers that come with it.
+**Other traffic**
 
-- **Position input.** CoreLocation on Apple platforms, the Android location
-  service, and NMEA 0183 over serial, USB, TCP and UDP.
-- **NMEA 0183 parser** in the core: RMC, GGA, VTG, GLL, HDT, HDG, HDM, DBT, DPT,
-  VHW, MTW, MWV, MWD, ZDA.
-- **Own-ship symbol** with a heading line and a course-and-speed vector whose
-  length is a time you choose.
-- **Follow modes**: centre on ship, and course-up.
-- **Instruments**: SOG, COG, HDG, depth, wind and water temperature, as a split
-  view beside the chart and as a strip on a phone. Each value states when it
-  goes stale.
+- Ships with AIS and aids to navigation on the chart.
+- A list of the ships, sorted by closest approach or by another column.
+- A collision alarm with a banner and a tone.
 
-## 0.4: Watching other traffic
+**Plugins**
 
-Other vessels, and the warnings that matter.
+- Your own plugins, in a sandbox, with a permission for each thing they reach.
 
-- **AIS** from the same NMEA stream: VDM and VDO.
-- **Targets** drawn with the S-52 symbols, class A and class B, with heading,
-  course vector, and the moored and lost states.
-- **CPA and TCPA** against own ship.
-- **Target list**, sorted by range or by closest approach.
-- **Guard zone** with an alarm.
+## Reading the chart
 
-## 0.5: Planning and recording a voyage
+- **Search for a name.** **Go to a place…** finds a position. It does not find a
+  harbor or a buoy by its name yet.
+- **The outline of a picked object.** The report marks the point you picked. It
+  does not trace the line or the area that the object covers.
 
-Where you have been, and where you are going.
+## Running on phones and tablets
 
-- **Track** recording, drawing and GPX export.
+- **Phones and tablets.** The app has screens for them. There is no build to install
+  yet.
+
+## Connecting the boat
+
+- **The position of the device itself.** Lookout does not read the GPS of a phone,
+  a tablet or a computer yet.
+- **NMEA 0183 over serial, USB and UDP.** Only TCP works today.
+- **More instruments on the screen**, such as wind, heading, and water temperature.
+
+## Planning and recording a voyage
+
 - **Waypoints and routes** on the chart, with GPX import and export.
-- **Active route**: bearing and range to the next mark, and cross-track error.
-- **Alarms**: anchor watch, depth, cross-track error and arrival, in one place,
-  with a state that survives a restart.
-- **Man overboard**: one control drops a mark and starts a bearing and range to
-  it.
+- **The active route:** bearing and range to the next mark, and cross-track error.
+- **A track that is saved**, with GPX export. The track of today starts empty each
+  time the app starts.
+- **More alarms:** anchor watch, depth, cross-track error and arrival.
+- **A warning of shallow water ahead.** Lookout does not look along your course
+  for water that is too shallow.
+- **Man overboard:** one control drops a mark, and shows the way back to it.
 
-## 0.6: Working tools
+## Working on the chart
 
-- **Electronic bearing line** and **variable range marker**.
-- **Tides and currents** from the harmonic stations in the cell.
-- **Signal K** as one network source for the boat.
+- **An electronic bearing line** and **a variable range marker**.
+- **Tides and currents** from the stations in the cell.
 
 ## Not scheduled
 
 - **S-63** encrypted commercial cells.
 - **Radar overlay**, where a platform gives a usable feed.
 - **Weather (GRIB)**.
-
-## What the core needs first
-
-The chart scene is built one time and drawn with a uniform update per frame.
-That is why the app holds 60 fps, and it is also why own ship, AIS targets and
-tracks cannot live in that scene: they move every second, and a rebuild is far
-too expensive.
-
-They need a second, small draw pass above the chart scene, with a vertex buffer
-the host updates per frame. The C ABI grows a few calls: set the own-ship state,
-give it a list of targets, append to a track. The work sits in the core, so
-every shell gets it at once and each shell only decides how it looks.
-
-The NMEA parser belongs in the core for the same reason. The transports do not:
-a serial port on Linux, a Bluetooth link on iOS and a TCP socket on Android have
-nothing in common, so each shell opens its own and feeds sentences in.
