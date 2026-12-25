@@ -36,6 +36,7 @@ jobs:
         run: |
           have=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$ARTIFACT&per_page=100" \
             --jq "[.artifacts[] | select((.expired | not) and .workflow_run.head_branch == \"main\"
+              and .workflow_run.head_repository_id == .workflow_run.repository_id
               and .workflow_run.head_sha == \"$GITHUB_SHA\")] | length")
           echo "$have packages of $GITHUB_SHA"
           [ "$have" = 0 ] && build=true || build=false
