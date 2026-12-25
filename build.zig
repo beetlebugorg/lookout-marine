@@ -902,12 +902,14 @@ pub fn build(b: *std.Build) void {
         // The package, and with it the check of the manifest: a manifest that
         // Lookout refuses fails this build with the reason. Lookout installs no
         // second copy of a plugin that it ships, so that one is only checked.
+        var checked: ?*std.Build.Step = null;
         if (haveFile(b, manifest_rel)) {
             const packed_it = b.addRunArtifact(pack);
             packed_it.addFileArg(b.path(manifest_rel));
             packed_it.addFileArg(wasm_exe.getEmittedBin());
             const package = packed_it.addOutputFileArg(b.fmt("{s}.lkplug", .{id}));
             plugins_step.dependOn(&packed_it.step);
+            checked = &packed_it.step;
             if (!shipped) plugins_step.dependOn(&b.addInstallFileWithDir(
                 package,
                 .{ .custom = "packages" },
@@ -924,11 +926,12 @@ pub fn build(b: *std.Build) void {
                 .{ .custom = dest },
                 b.fmt("{s}.wasm", .{id}),
             ).step);
-            if (haveFile(b, manifest_rel)) plugins_step.dependOn(&b.addInstallFileWithDir(
-                b.path(manifest_rel),
-                .{ .custom = dest },
-                b.fmt("{s}.manifest.json", .{id}),
-            ).step);
+            // A manifest that was refused does not replace the good one.
+            if (checked) |good| {
+                const install = b.addInstallFileWithDir(b.path(manifest_rel), .{ .custom = dest }, b.fmt("{s}.manifest.json", .{id}));
+                install.step.dependOn(good);
+                plugins_step.dependOn(&install.step);
+            }
         }
     }
 
