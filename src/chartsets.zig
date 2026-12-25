@@ -2462,6 +2462,40 @@ test "a refused cell is not listed after its bake result is noted" {
     try t.expectEqual(@as(usize, 1), s.all()[0].refused);
 }
 
+test "a chart whose update was refused still counts as old" {
+    var f = try Fixture.init();
+    defer f.deinit();
+    const src = try f.folderNamed("Set A", &.{"US5MD1MC.000"});
+    defer t.allocator.free(src);
+    const root = try f.folderNamed("Prepared", &.{});
+    defer t.allocator.free(root);
+    try prepare(&f, "Set A", "US5MD1MC");
+    const cell = try std.fmt.allocPrintSentinel(t.allocator, "{s}/US5MD1MC.000", .{src}, 0);
+    defer t.allocator.free(cell);
+
+    sleepMs(20);
+    try f.tmp.dir.writeFile(f.io, .{ .sub_path = "Set A/US5MD1MC.001", .data = "a cut file" });
+    // The second pass is the next start of the app.
+    for (0..2) |i| {
+        const s = try Sets.open(t.allocator, f.io, f.store, root, null);
+        defer s.close();
+        if (i == 0) {
+            try t.expect(s.add(src));
+            settle(s);
+            try t.expectEqual(@as(usize, 1), s.toPrepare(src).len);
+            s.noteBake(src, &.{cell}, true);
+            try t.expect(s.rescan(src));
+        }
+        settle(s);
+        // The chart from before the update draws, and a person must know.
+        const row = s.all()[0];
+        try t.expectEqual(@as(usize, 1), row.charts);
+        try t.expectEqual(@as(usize, 1), row.refused);
+        try t.expectEqual(@as(usize, 0), row.to_prepare);
+        try t.expectEqual(@as(usize, 1), row.outdated);
+    }
+}
+
 test "the whole file is tried after a copy that was cut off, and so is a set that comes back" {
     var f = try Fixture.init();
     defer f.deinit();
