@@ -33,6 +33,16 @@ proc press {words} {
     ztk::inject . touch down 0 $x $y
     ztk::inject . touch up 0 $x $y
 }
+# The control number N of the open page, from its top: its rows have no fixed names
+proc inpage {n} {
+    set all {}
+    foreach row [ztk::tree .page.view] {
+        lassign $row w class - - - - mapped
+        if {$mapped && $class in {Button Checkbutton}} { lappend all $w }
+    }
+    if {$n > [llength $all]} { error "the page has [llength $all] controls, and not $n" }
+    lindex $all $n-1
+}
 proc gone {} {
     if {[winfo exists .page]} { page::close; wait 600 }
     if {$::screen::opened} { screen::turn 0; wait 600 }

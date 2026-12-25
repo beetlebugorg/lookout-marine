@@ -1,13 +1,21 @@
 # What each motion should be. test/smooth/sheet.tcl wrote it, and a person looked at
 # each page first. A line `known` is a fault that waits for its repair.
-settings-open	way	.page	y	-291	248	0.24	0.73	0.88	0.97	195
-settings-open	way	.page	h	262	248	0.24	0.73	0.88	0.97	485
+settings-open	way	.page	y	-323	245	0.37	0.75	0.91	0.97	195
+settings-open	way	.page	h	291	245	0.37	0.75	0.91	0.97	485
 settings-open	way	.page.view	h	-212	0	0.00	0.00	0.00	0.00	413
 settings-open	known	jump	.page.view	h
-charts-open	way	.page	y	-276	266	0.51	0.77	0.92	0.98	195
-charts-open	way	.page	h	244	266	0.51	0.77	0.92	0.98	414
+settings-close	way	.page.view	h	212	0	0.00	0.00	0.00	0.00	625
+settings-close	way	.page	y	489	195	0.17	0.47	0.69	0.92	684
+settings-close	way	.page	h	-441	195	0.17	0.47	0.69	0.92	44
+settings-close	known	jump	.page.view	h
+charts-open	way	.page	y	-308	258	0.52	0.74	0.91	0.98	195
+charts-open	way	.page	h	273	258	0.52	0.74	0.91	0.98	414
+boat-open	way	.page	y	-367	252	0.58	0.81	0.92	0.98	195
+boat-open	way	.page	h	331	252	0.58	0.81	0.92	0.98	485
+boat-open	way	.page.view	h	-150	0	0.00	0.00	0.00	0.00	413
+boat-open	known	jump	.page.view	h
 more-open	none
-page-to-page	way	.page	h	-71	265	2.94	1.93	1.34	1.07	414
+page-to-page	way	.page	h	-71	260	2.89	1.89	1.38	1.13	414
 page-to-page	way	.page.top.title	w	-16	0	0.00	0.00	0.00	0.00	66
 page-to-page	way	.page.view	h	-71	0	0.00	0.00	0.00	0.00	342
 page-to-page	way	.page.view.rows	h	-285	0	0.00	0.00	0.00	0.00	340
@@ -16,3 +24,58 @@ page-to-page	known	jump	.page.view	h
 page-to-page	known	jump	.page.view.rows	h
 page-to-page	known	back	.page	y
 page-to-page	known	back	.page	h
+cross-close	way	.page.line	h	243	0	0.00	0.00	0.00	0.00	827
+cross-close	way	.page.view	h	243	0	0.00	0.00	0.00	0.00	835
+cross-close	way	.page	y	668	191	0.18	0.35	0.73	0.88	684
+cross-close	way	.page	h	-620	191	0.18	0.35	0.73	0.88	44
+cross-close	known	jump	.page.line	h
+cross-close	known	jump	.page.view	h
+waters-open	way	.page	h	250	289	-0.24	0.31	0.81	0.96	664
+waters-open	way	.page.top.title	w	116	0	0.00	0.00	0.00	0.00	182
+waters-open	way	.page.view	h	489	0	0.00	0.00	0.00	0.00	831
+waters-open	way	.page.view	h	-274	0	0.00	0.00	0.00	0.00	557
+waters-open	way	.page.view.rows	h	491	0	0.00	0.00	0.00	0.00	831
+waters-open	way	.page.foot	y	-274	0	0.00	0.00	0.00	0.00	620
+waters-open	known	jump	.page.top.title	w
+waters-open	known	jump	.page.view	h
+waters-open	known	jump	.page.view.rows	h
+waters-open	known	jump	.page.view	h
+waters-open	known	jump	.page.foot	y
+ships-step	way	.page	h	64	0	0.00	0.00	0.00	0.00	587
+ships-step	way	.page.view	h	64	0	0.00	0.00	0.00	0.00	515
+ships-step	way	.page.view.rows	h	64	0	0.00	0.00	0.00	0.00	513
+ships-step	way	.page.view.rows.r217	y	64	0	0.00	0.00	0.00	0.00	357
+ships-step	way	.page.view.rows.r218	y	64	0	0.00	0.00	0.00	0.00	391
+ships-step	known	jump	.page	h
+ships-step	known	jump	.page.view	h
+ships-step	known	jump	.page.view.rows	h
+ships-step	known	jump	.page.view.rows.r217	y
+ships-step	known	jump	.page.view.rows.r218	y
+alarms-open	way	.page	y	-332	253	0.52	0.79	0.91	0.98	16
+alarms-open	way	.page	h	292	253	0.52	0.79	0.91	0.98	390
+alarms-switch	way	.page	h	64	0	0.00	0.00	0.00	0.00	454
+alarms-switch	way	.page.view	h	64	0	0.00	0.00	0.00	0.00	382
+alarms-switch	way	.page.view.rows	h	64	0	0.00	0.00	0.00	0.00	380
+alarms-switch	known	jump	.page	h
+alarms-switch	known	jump	.page.view	h
+alarms-switch	known	jump	.page.view.rows	h
+more-row	way	.page	y	337	197	0.20	0.48	0.76	0.93	353
+more-row	way	.page	h	-289	197	0.20	0.48	0.76	0.93	44
+plugins-open	way	.page	y	-413	254	0.56	0.79	0.92	0.98	16
+plugins-open	way	.page	h	375	254	0.56	0.79	0.92	0.98	515
+plugin-one	way	.page	h	-33	0	0.00	0.00	0.00	0.00	482
+plugin-one	way	.page.top.title	x	39	0	0.00	0.00	0.00	0.00	58
+plugin-one	way	.page.top.title	w	36	0	0.00	0.00	0.00	0.00	109
+plugin-one	way	.page.view	h	-33	0	0.00	0.00	0.00	0.00	410
+plugin-one	way	.page.view.rows	h	-33	0	0.00	0.00	0.00	0.00	408
+plugin-one	known	jump	.page	h
+plugin-one	known	jump	.page.top.title	x
+plugin-one	known	jump	.page.top.title	w
+plugin-one	known	jump	.page.view	h
+plugin-one	known	jump	.page.view.rows	h
+about-open	way	.page	y	-276	270	0.44	0.72	0.89	0.97	16
+about-open	way	.page	h	240	270	0.44	0.72	0.90	0.97	360
+boat-add	way	.page.top.title	x	39	0	0.00	0.00	0.00	0.00	58
+boat-add	way	.page.top.title	w	66	0	0.00	0.00	0.00	0.00	159
+boat-add	known	jump	.page.top.title	x
+boat-add	known	jump	.page.top.title	w
