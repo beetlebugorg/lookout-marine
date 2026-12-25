@@ -41,6 +41,7 @@ pub const run = command.area("chart", .{
     .glide = glide,
     .place = place,
     .water = water,
+    .outdated = outdated,
     .pin = pin,
     .unpin = unpin,
     .pins = pins,
@@ -227,6 +228,13 @@ fn water(c: Call) Result {
     return .empty;
 }
 
+fn outdated(c: Call) Result {
+    try c.count(2, 2, "-command cmd");
+    const o = try c.options(0, struct { command: []const u8 = "" });
+    try ch().ask(o.command, outdatedJob, {});
+    return .empty;
+}
+
 // ---- Pins --------------------------------------------------------------------
 
 /// The names of the pins. The chart thread knows only the ids, and each `pin`
@@ -396,6 +404,17 @@ fn placeJob(x: *Chart, a: std.mem.Allocator, p: [2]f64) chart.Failure!chart.Data
     var lat: f64 = 0;
     x.api.screen_to_geo(h, @floatCast(p[0]), @floatCast(p[1]), &lon, &lat);
     return .{ .list = try a.dupe(chart.Data, &.{ .{ .number = lon }, .{ .number = lat } }) };
+}
+
+/// The paths of the open charts that an older engine made
+fn outdatedJob(x: *Chart, a: std.mem.Allocator, _: void) chart.Failure!chart.Data {
+    const h = try x.handle();
+    var out: std.ArrayList(chart.Data) = .empty;
+    for (0..x.api.charts_count(h)) |i| {
+        const p = x.api.chart_outdated(h, @intCast(i)) orelse continue;
+        try out.append(a, .{ .text = try a.dupe(u8, std.mem.span(p)) });
+    }
+    return .{ .list = out.items };
 }
 
 /// The directions that `water` gives, and its largest distance in points.

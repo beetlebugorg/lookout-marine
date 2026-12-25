@@ -1499,6 +1499,15 @@ pub const Lookout = struct {
         return self.chart_paths.items[i];
     }
 
+    /// The archive path of the chart at `i` when an older engine made it and it
+    /// can miss a danger. Null for every other one.
+    pub fn chartOutdated(self: *Lookout, i: usize) ?[:0]const u8 {
+        if (i >= self.charts.items.len) return null;
+        var info: cc.tile57_info = undefined;
+        cc.tile57_chart_get_info(self.charts.items[i], &info);
+        return if (info.outdated) self.chartPath(i) else null;
+    }
+
     /// Record cell name -> directory for one opened archive, and keep the path
     /// itself: a single-chart open binds that archive to the renderer.
     fn noteChartDir(self: *Lookout, path: []const u8) void {

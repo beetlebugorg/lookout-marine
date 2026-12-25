@@ -473,6 +473,7 @@ const Core = struct {
         .memory_warning = kick,
         .set_wake = setWake,
         .charts_count = count,
+        .chart_outdated = isOutdated,
         .boat_value = boatValue,
         .picks_at_spot = picksAt,
         .picks_free = picksFree,
@@ -956,6 +957,10 @@ const Core = struct {
     fn count(h: *c.Handle) callconv(.c) u32 {
         return of(h).charts;
     }
+    /// The second chart is an old one.
+    fn isOutdated(_: *c.Handle, i: u32) callconv(.c) ?[*:0]const u8 {
+        return if (i == 1) "/c/b.pmtiles" else null;
+    }
     fn close(h: *c.Handle) callconv(.c) void {
         of(h).closed += 1;
         if (of(h).thinking.load(.acquire)) of(h).torn = true;
@@ -1426,6 +1431,15 @@ test "a place and a pin are in points, also on a screen with two pixels for each
     try r.until("lookout::chart pins", "here {2.0 4.0}");
     _ = try r.it.eval("lookout::chart unpin here");
     try testing.expectEqual(300, r.core.w);
+}
+
+test "the open charts of an older engine give their paths" {
+    var r: Rig = undefined;
+    try rig(&r);
+    defer r.deinit();
+    r.core.charts = 3;
+    _ = try r.it.eval("lookout::chart outdated -command answer");
+    try r.until("set got", "{ok /c/b.pmtiles}");
 }
 
 test "the water around a point is one length for each of 48 directions" {
