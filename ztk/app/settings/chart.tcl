@@ -126,6 +126,7 @@ proc settings::Depths {} {
     online::Note
     set four [expr {[get shades] == 4}]
     Water $four
+    page::to "Your boat" "The depths for its draft" [depths::Short] {page::go Boat}
     foreach {text sub name} {
         "Safety line" "Less is not safe" safety-contour
         "Shallow water" "Up to this depth" shallow-contour
@@ -163,7 +164,7 @@ proc settings::Draw {} {
     variable water
     lassign $water c four
     if {![winfo exists $c]} return
-    set say [list $four [get scheme] [Depth [get shallow-contour]] [Depth [get safety-contour]] [Depth [get deep-contour]] [winfo width $c]]
+    set say [list $four [::lookout::mariner shown] [Depth [get shallow-contour]] [Depth [get safety-contour]] [Depth [get deep-contour]] [winfo width $c]]
     variable drawn
     # A still picture draws nothing.
     if {[info exists drawn] && $drawn eq [list $c $say] && [$c find all] ne ""} return

@@ -36,6 +36,23 @@ test window.size-2 {at the smallest size each part is in the window} -body {
     }
 } -result {{} {} {}}
 
+test window.grid-9 {no page covers the numbers of the boat on a wide window} -body {
+    screen_on computer
+    set out {}
+    foreach size {1280x800 1024x600 800x480 844x390} {
+        wm geometry . $size
+        drive::Settle
+        foreach page {Settings Display Depths Boat Charts Ships {Boat data} Plugins About} {
+            page::open $page
+            drive::Settle
+            if {[page::covers]} { lappend out "$size $page" }
+            page::close
+            drive::Settle
+        }
+    }
+    set out
+} -cleanup { wm geometry . 1280x800; drive::Settle } -result {}
+
 test window.full-screen-1 {F11 goes to full screen and back, also from a field} -constraints !mac -body {
     screen_on computer
     drive::key F11
@@ -164,7 +181,7 @@ test window.menu-1 {the button opens a menu with all commands and their keys} -c
     join [entries .menu.m] \n
 } -cleanup { destroy .menu.m } -result {Chart
 {Boat data}
-{Vessels around you}
+{Ships around you}
 -
 Charts
 {Add a folder with charts…} Ctrl+O
@@ -229,16 +246,18 @@ test window.menu-2 {the menu of the chart, and what is off with no chart} -const
     join [entries .menu.m.chart] \n
 } -cleanup { destroy .menu.m } -result {{Zoom in} Ctrl++ off
 {Zoom out} Ctrl+- off
-{Show all of the chart} Ctrl+0 off
+{Show all charts} Ctrl+0 off
 {North up} Ctrl+Up off
 -
-{Go to…} Ctrl+F
+{Go to a place…} Ctrl+F
 Scale… off
 -
 Colors
 {Text on the chart} Ctrl+T off
 {Depth numbers} Ctrl+Shift+S off
-{Everything on the chart} Ctrl+D off}
+{Everything on the chart} Ctrl+D off
+-
+{Add a picture…} Ctrl+Shift+I}
 
 test window.menu-3 {each entry runs its command, and the marks say what is on} -constraints !mac -body {
     screen_on computer
@@ -330,7 +349,7 @@ test window.grid-1 {on each page, words begin at one margin, and controls end at
     foreach size {320x568 390x844 844x390 1024x768} {
         screen_on phone
         wm geometry . $size
-        foreach page {Settings More Display Depths Text Charts "Boat data" Vessels Alarms Plugins Advanced} {
+        foreach page {Settings More Display Depths Text Charts "Boat data" Ships Alarms Plugins Advanced} {
             page::open $page
             drive::Settle
             # The button has space around its sign, so it ends nearer to the edge.
@@ -356,7 +375,7 @@ test window.grid-2 {no name on a page is broken in the middle of a word, also on
     foreach size {320x568 360x640} {
         screen_on phone
         wm geometry . $size
-        foreach page {Settings More Display Depths Text Charts "Boat data" Vessels Alarms Plugins Advanced} {
+        foreach page {Settings More Display Depths Text Charts "Boat data" Ships Alarms Plugins Advanced} {
             page::open $page
             drive::Settle
             foreach w [winfo children .page.view.rows] {
@@ -391,7 +410,7 @@ test window.grid-3 {each section of the settings can be reached on a low window}
 
 test window.grid-4 {on a phone, the columns of the numbers and of the buttons are equal, and the report is as high as its rows} -body {
     screen_on phone objects [list $::buoy]
-    wm geometry . 390x844
+    wm geometry . 390x900
     drive::Settle
     set out {}
     foreach list {{speed course depth} {charts source night settings more}} parent {.bar.numbers .bar.buttons} {
@@ -435,7 +454,7 @@ test window.more-3 {More has what is nowhere else, each row is for a finger, and
     drive::Settle
     drive::click More
     lappend out {*}[lsort [rows]]
-} -result {{Full screen} {Go to a place} {Show all of the chart} {Vessels around you} 0 {Full screen} {Go to a place} {Vessels around you}}
+} -result {{Full screen} {Go to a place} {Ships around you} {Show all charts} 0 {Full screen} {Go to a place} {Ships around you}}
 
 test window.more-4 {each row does its work, and the arrow of the vessels goes back} -constraints !mac -body {
     screen_on computer
@@ -447,10 +466,10 @@ test window.more-4 {each row does its work, and the arrow of the vessels goes ba
     lappend out [winfo exists .goto] [page::at]
     goto::close
     drive::click More
-    drive::click "Show all of the chart" -role button
+    drive::click "Show all charts" -role button
     lappend out [moves] [page::at]
     drive::click More
-    drive::click "Vessels around you" -role button
+    drive::click "Ships around you" -role button
     lappend out [page::at]
     drive::click Back
     lappend out [page::at]
@@ -532,7 +551,7 @@ test window.licenses-6 {a long license is in pieces, and no word is lost} -body 
 
 proc layers {args} { lmap {name here active} $args { dict create name $name here $here shown $active active $active } }
 
-test window.picture-1 {the label names the picture that covers the view, and says when it is off or alone} -body {
+test hud.raster-pill-1 {the label names the picture that covers the view, and says when it is off or alone} -body {
     screen_on computer
     drive::Settle
     set out [list [winfo ismapped .picture] [commands::can alone]]
@@ -546,7 +565,7 @@ test window.picture-1 {the label names the picture that covers the view, and say
     set out
 } -result {0 0 1 Esri 1 {Esri · chart hidden} 1 {Bing · off} 0 {}}
 
-test window.picture-6 {the label is as high as the scale beside it, also when the warning of the scale goes} -body {
+test hud.raster-pill-6 {the label is as high as the scale beside it, also when the warning of the scale goes} -body {
     screen_on computer layers [layers Esri 1 1]
     set out {}
     foreach over {1.0 1.8 1.0} {
@@ -558,7 +577,7 @@ test window.picture-6 {the label is as high as the scale beside it, also when th
     set out
 } -result {0 1 1 1 0 1}
 
-test window.picture-2 {its menu has each picture of this view, and the next one is the one that a person chose} -constraints !mac -body {
+test hud.raster-pill-2 {its menu has each picture of this view, and the next one is the one that a person chose} -constraints !mac -body {
     screen_on computer layers [layers Far 0 1 Bing 1 0 Esri 1 1]
     core::tell Raster
     hud::PictureMenu
@@ -570,12 +589,12 @@ test window.picture-2 {its menu has each picture of this view, and the next one 
     concat $out [core::calls {raster [sn]*}] [core::calls {raster hidechart ?*}]
 } -cleanup { destroy .picture.m } -result {2 Bing Esri {No picture} {Only the picture} {Add a file…} {raster select 1} {raster select -1} {raster next} {raster hidechart 1}}
 
-test window.picture-3 {with no chart a new picture comes into view, and with one the place stays} -body {
+test hud.raster-pill-3 {with no chart a new picture comes into view, and with one the place stays} -body {
     screen_on computer
     drive::Settle
     ready::open
     set out {}
-    set set {{path /p/Bing.mbtiles name Bing on 1 read 1 charts 0 pictures 1 unprepared 0 refused 0 size 10}}
+    set set {{path /p/Bing.mbtiles name Bing on 1 read 1 charts 0 pictures 1 unprepared 0 refused 0 outdated 0 size 10}}
     foreach {remembered charts} {0 {} 1 {} 1 /a.pmtiles} {
         set ::core::calls {}
         set ::core::sets $set
@@ -596,7 +615,7 @@ test window.picture-3 {with no chart a new picture comes into view, and with one
     lappend out [core::calls {chart fit*}]
 } -result {{{chart fit}} {} {{chart fit}} {} {} {} {} {{chart open /a.pmtiles}} {}}
 
-test window.picture-4 {a long name of a picture never goes under the bar} -body {
+test hud.raster-pill-4 {a long name of a picture never goes under the bar} -body {
     screen_on computer layers [layers "Annapolis from above" 1 1]
     lmap {size alone} {1280x800 0 1280x800 1 1000x700 1 844x390 1 390x844 1} {
         wm geometry . $size
@@ -607,7 +626,7 @@ test window.picture-4 {a long name of a picture never goes under the bar} -body 
     }
 } -result {1 1 1 1 1}
 
-test window.picture-5 {the label is in the line of the scale when that is above the bar, a long one is above it, and the credit is above both} -body {
+test hud.raster-pill-5 {the label is in the line of the scale when that is above the bar, and the credit is above both} -body {
     set out {}
     foreach {size name} {390x844 Esri 390x844 "NOAA Mid Atlantic" 320x568 Esri 844x390 Esri 1280x800 Esri 1700x900 Esri} {
         screen_on computer layers [layers $name 1 1] online {active https://a.example/style.json credit "© OpenStreetMap contributors"}
@@ -620,7 +639,37 @@ test window.picture-5 {the label is in the line of the scale when that is above 
             [expr {$at(picture,x) + $at(picture,w) < $at(zoom,x) || $at(picture,y) + $at(picture,h) < $at(zoom,y)}] [winfo ismapped .credit] [expr {$at(credit,y) + $at(credit,h) < min($at(scale,y), $at(picture,y))}]]
     }
     set out
-} -result {{beside 1 1 1} {above 1 1 1} {above 1 1 1} {beside 1 1 1} {beside 1 1 1} {above 1 1 1}}
+} -result {{beside 1 1 1} {beside 1 1 1} {above 1 1 1} {beside 1 1 1} {beside 1 1 1} {above 1 1 1}}
+
+test hud.raster-pill-7 {on a phone a long name is cut and "off" is whole, the foot is that of the scale, and a finger has 44 points} -body {
+    set out {}
+    foreach {size name active} {390x844 Esri 1 390x844 Annapolis_Harbor_From_Above.mbtiles 1 390x844 Annapolis_Harbor_From_Above.mbtiles 0 320x568 Annapolis_Harbor_From_Above.mbtiles 1 320x568 Annapolis_Harbor_From_Above.mbtiles 0} {
+        screen_on phone layers [layers $name 1 $active]
+        set ::screen::stay 0
+        screen::turn 0
+        wm geometry . $size
+        core::tell Raster
+        drive::Settle
+        set right [winfo rootx .follow]
+        lappend out [list [.picture cget -text] [winfo height .picture] \
+            [expr {[winfo rooty .picture] + [winfo height .picture] == [winfo rooty .scale] + [winfo height .scale]}] \
+            [expr {[winfo rootx .picture] > [winfo rootx .scale] + [winfo width .scale] && [winfo rootx .picture] + [winfo width .picture] < $right}]]
+    }
+    set out
+} -result {{Esri 44 1 1} {{Annapolis Harbo…} 44 1 1} {{Annapolis H… · off} 44 1 1} {Annap… 44 1 1} {Off 44 1 1}}
+
+test raster.forget-1 {the menu forgets the sets with pictures alone, after a question} -body {
+    set set {on 1 read 1 unprepared 0 refused 0 outdated 0 size 10 noaa 0 bands {}}
+    screen_on computer sets [list [dict merge $set {path /p/one name one charts 0 pictures 3}] [dict merge $set {path /p/both name both charts 4 pictures 1}] [dict merge $set {path /p/enc name enc charts 2 pictures 0}]]
+    set out [list [commands::can forget]]
+    foreach answer {cancel ok} {
+        proc tk_messageBox {args} [list return $answer]
+        commands::run forget
+        lappend out [core::calls {library remove *}]
+    }
+    set ::core::sets {}
+    lappend out [commands::can forget]
+} -result {1 {} {{library remove /p/one}} 0}
 
 # The parts that are not all in the window
 proc outside {} {

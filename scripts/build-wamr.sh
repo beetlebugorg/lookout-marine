@@ -61,7 +61,7 @@ WAMR_URL="https://github.com/bytecodealliance/wasm-micro-runtime"
 # runtime that cannot instantiate a Go or Rust plugin, and it is otherwise
 # indistinguishable from a current one. Bump this string whenever wamr_flags
 # changes in a way a built archive cannot show.
-WAMR_FEATURES="interp+wasi"
+WAMR_FEATURES="interp+wasi+winsock-pairs"
 
 # Deployment minimums. 13.0 matches Zig's default macOS minimum, so ld64 raises
 # no version warning. 15.0 is the app's stated iOS floor (apple/README.md); the
@@ -425,6 +425,26 @@ fix_win_arm64_native_abi() {
     ' "$f" >"$f.lookout-tmp" && mv "$f.lookout-tmp" "$f"
 }
 
+# Windows: init_winsock calls WSAStartup only while is_winsock_inited is
+# false, and deinit_winsock calls WSACleanup and leaves the flag true. Winsock
+# counts its starts and cleanups, so the second runtime that a process starts
+# and destroys drops the count to zero, and each socket of the process fails
+# after that (WSANOTINITIALISED), those of the plugin host too. The app keeps
+# one runtime for its life; a test process starts several, and the host tests
+# failed in wakePair. Upstream main has the same code.
+#
+# The patch clears the flag after WSACleanup, so each start of the runtime
+# pairs one WSAStartup with one WSACleanup. Only the Windows platform layer
+# compiles this file. Idempotent, re-applied after every clone.
+fix_win_winsock_balance() {
+    local f="$src/core/shared/platform/windows/win_socket.c"
+    [ -f "$f" ] || return 0
+    grep -q '^        is_winsock_inited = false;' "$f" && return 0
+    echo "wamr: pairing each WSAStartup with one WSACleanup in ${f#$src/} (see fix_win_winsock_balance)"
+    awk '{ print } /^        WSACleanup\(\);$/ { print "        is_winsock_inited = false;" }' "$f" >"$f.lookout-tmp" && mv "$f.lookout-tmp" "$f"
+    grep -q '^        is_winsock_inited = false;' "$f" || { echo "build-wamr.sh: fix_win_winsock_balance found no WSACleanup line in ${f#$src/}" >&2; exit 1; }
+}
+
 ensure_src() {
     if [ ! -d "$src/.git" ]; then
         echo "wamr: cloning $WAMR_TAG into vendor/wamr"
@@ -443,6 +463,7 @@ ensure_src() {
     fix_invoke_native_type
     fix_msvc_dll_attrs
     fix_win_arm64_native_abi
+    fix_win_winsock_balance
 
     # The runtime archive is not a target WAMR ships: product-mini builds an iwasm
     # executable and links vmlib into it. This project file adds vmlib alone from

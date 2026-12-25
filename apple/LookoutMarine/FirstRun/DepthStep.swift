@@ -36,7 +36,7 @@ struct DepthStep: View {
     /// The clearances offered, in the unit on screen.
     private var clearances: [Double] {
         let c = plan.clearances
-        return [c.0, c.1, c.2, c.3]
+        return [c.0, c.1, c.2, c.3, c.4].filter { $0 > 0 }
     }
 
     private var safetyDepth: Double { plan.safety_depth }

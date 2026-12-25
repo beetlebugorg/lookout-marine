@@ -2,7 +2,7 @@
 #
 # A plugin says for each of its settings which page it belongs to, how it is
 # called, and which values it can have. So these pages know no plugin by name:
-# "Boat data", "Vessels", and "Alarms" show what the plugins have for them.
+# "Boat data", "Ships", and "Alarms" show what the plugins have for them.
 #
 #   plugin::Section NAME     writes the rows for vessels, alarms, connections, ...
 #   plugin::Set ID KEY VALUE
@@ -31,18 +31,18 @@ namespace eval plugin {
         org.beetlebug.signalk servers "Signal K on this device" {name "" host localhost port 3000 websocket 1 enabled 1}
     }
     # The pages that show the state of a plugin, and ask for it while they are open
-    variable live {Settings "Boat data" Vessels Alarms Plugins Plugin Display}
+    variable live {Settings "Boat data" Ships Alarms Plugins Plugin Display}
 }
 
 page::define "Boat data" {plugin::Section connections}
-page::define Vessels plugin::Vessels
+page::define Ships plugin::Ships
 page::define Alarms {plugin::Section alarms}
 page::define Connection plugin::Connection plugin::Title
 page::define Plugins plugin::List
 page::define Plugin plugin::One plugin::Name
 page::define Install plugin::Question plugin::Asks
 page::section "Boat data" plugin::Linked
-page::section Vessels
+page::section Ships
 page::section Alarms
 page::section Plugins
 
@@ -106,8 +106,8 @@ proc plugin::Did {status value args} {
 
 # ---- The rows of a page
 
-proc plugin::Vessels {} {
-    page::to "Vessels around you" "A list, with the closest pass first" "" {page::go Table "" ""}
+proc plugin::Ships {} {
+    page::to "Ships around you" "A list, with the closest pass first" "" {page::go Table "" ""}
     Section vessels
 }
 
@@ -115,6 +115,7 @@ proc plugin::Section {section} {
     variable all
     variable known
     Watch
+    set ::nearby::told 0
     set any 0
     foreach p $all {
         set id [dict get $p id]
@@ -365,7 +366,7 @@ proc plugin::One {id} {
     foreach r $rights {
         page::on [Line [dict get $r about]] "" [dict get $r on] [list plugin::Grant $id [dict get $r id]]
     }
-    if {$rights ne "" && [dict get $p origin] eq "bundled"} { page::say "The app needs these for the boat, the vessels, and the alarms. Switch one off only if you know why." }
+    if {$rights ne "" && [dict get $p origin] eq "bundled"} { page::say "The app needs these for the boat, the ships, and the alarms. Switch one off only if you know why." }
     if {[dict get $p origin] eq "installed"} {
         page::buttons [list [list [expr {$sure ? "Yes, uninstall it" : "Uninstall"}] [list plugin::Uninstall $id]]]
         page::say "What it drew and its settings go too."

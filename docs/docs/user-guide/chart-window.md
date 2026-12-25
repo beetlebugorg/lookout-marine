@@ -65,8 +65,11 @@ no button of their own.
 With a mouse, press the right button and choose **What is here?**
 
 With a finger, tap the place. The chart brings it under the cross in the middle,
-and a line at the top names it. Press that line to open the report. A finger that
-rests on the chart opens a small card with the same name, and moves nothing.
+and a line at the top names it. Press that line, and it grows into the report. Pull the
+report down to see the rest. Push it up to close it.
+
+A finger that rests on the chart opens a small card with the same name, and moves
+nothing.
 
 ![The report of a depth area](../img/report.webp)
 

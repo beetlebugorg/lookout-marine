@@ -226,7 +226,8 @@ typedef struct {
     /* 1 when this source cell was written after the chart prepared from it.
      * The prepared chart still draws, one edition behind, until the shell
      * prepares the cell again. A NOAA update writes such a cell beside every
-     * chart it refreshes. 0 for every other file. */
+     * chart it refreshes. Also 1 when an older engine made that chart. 0 for
+     * every other file. */
     int stale;
 } lookout_chart_file;
 
@@ -336,6 +337,9 @@ typedef struct {
      * band 1. `charts` and the vector files in `unprepared`, less any cell
      * with no band. Pictures are in no entry. */
     size_t band_count[6];
+    /* Of `charts`, those that an older engine made and that can miss a danger.
+     * They draw. With its source here, a chart is in `to_prepare` too. */
+    size_t outdated;
 } lookout_chart_set;
 
 /* Load the saved list off `store` and start the background scans.

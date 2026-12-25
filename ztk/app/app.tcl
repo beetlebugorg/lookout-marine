@@ -2,6 +2,9 @@
 #
 #   app::on WIDGET EVENT COMMAND    runs COMMAND at each EVENT of the core, such
 #                                   as <<LookoutView>>, until WIDGET is gone
+#   app::class WIDGET add|remove NAME   as `ztk::class`, but only when it changes
+#                                   something: `ztk::class` asks for a new frame
+#                                   each time
 #   $app::finger                    1 after the first touch of a finger
 
 namespace eval app {
@@ -19,6 +22,11 @@ proc app::Finger {{os ""}} {
     if {$finger} return
     set finger 1
     if {($os eq "" ? [ztk::platform os] : $os) eq "linux"} { ztk::keyboard configure -mode on }
+}
+
+proc app::class {w verb name} {
+    if {($name in [ztk::class $w]) == ($verb eq "add")} return
+    ztk::class $w $verb $name
 }
 
 proc app::on {w event command} {

@@ -20,6 +20,12 @@ foreach {name data} {
     settings "M4 7h9M17 7h3M4 17h3M11 17h9M15 5a2 2 0 1 0 0 4a2 2 0 0 0 0-4M9 15a2 2 0 1 0 0 4a2 2 0 0 0 0-4"
     list "M4 7h16M4 12h16M4 17h16"
 } { image create icon icon-$name -data $data -size 26 -stroke 2 -viewbox {0 0 24 24} }
+# The arrow of the line at the top, from down (0) to up (8). A `transform` would turn
+# it too, but with one each picture of the whole window took eight times as long.
+for {set n 0} {$n <= 8} {incr n} {
+    set y [expr {9 + 6 * $n / 8.0}]
+    image create icon icon-arrow$n -data "M5 ${y}L12 [expr {16 - $n}]L19 $y" -size 26 -stroke 2 -viewbox {0 0 24 24}
+}
 image create icon icon-clock -data "M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18M12 7v5l3.5 2" -size 14 -stroke 2.5 -viewbox {0 0 24 24}
 image create icon icon-north -data "M12 3l5 16l-5-3.5l-5 3.5z" -size 26 -stroke 2 -viewbox {0 0 24 24}
 image create icon icon-more -data "M5 12a.5.5 0 1 0 .01 0M12 12a.5.5 0 1 0 .01 0M19 12a.5.5 0 1 0 .01 0" -size 26 -stroke 3.5 -viewbox {0 0 24 24}

@@ -31,6 +31,10 @@ namespace eval hud {
     variable stop ""
     # 1 while other parts lie on the chart, so the cross does not
     variable busy 0
+    # 1 while its report is there, so the position and the words stay. The place when
+    # the cross comes back to it from there
+    variable keeps 0
+    variable back ""
     # Who says what lies under the cross
     variable names ""
     # What runs when the cross comes or goes
@@ -71,6 +75,7 @@ proc hud::Make {} {
     variable asked 0
     variable at {}
     variable where {}
+    variable back ""
     variable names
     if {$names ne ""} { {*}$names {} 0 0 }
     # Four lines with a hole in the middle, so the place itself stays free. The
@@ -146,9 +151,17 @@ proc hud::Show {} {
     set want [expr {$hand && [::lookout::chart follow] eq "off" && !$busy}]
     if {$want == $shown} return
     set shown $want
-    # The old position must not show when the cross comes back.
-    set at {}
-    if {$names ne ""} { {*}$names {} {*}[Middle] }
+    variable keeps
+    variable back
+    if {$want && [llength $back] == 2} {
+        set at $back
+        if {$names ne ""} { {*}$names $at {*}[Middle] }
+    } else {
+        # The old position must not show when the cross comes back.
+        set at {}
+        if {$names ne ""} { {*}$names [expr {!$want && $keeps ? "pause" : ""}] {*}[Middle] }
+    }
+    set back ""
     Text
     Say
     Layout
@@ -203,6 +216,9 @@ proc hud::Text {} {
     variable at
     variable shown
     variable where
+    variable keeps
+    # The report of the place under the cross does not change the words at the foot.
+    if {!$shown && $keeps} return
     set new {}
     if {$shown && $at ne ""} {
         set new [list [::lookout::format position {*}$at -short 1] ""]

@@ -11,6 +11,13 @@
 //!     try ch.act(goJob, .{ .lon = lon, .lat = lat });         an action
 //!     try ch.keep(apply, new);                                a choice to keep
 //!     try ch.ask(command, placeJob, .{ .x = x, .y = y });     a question
+//!     try ch.askAside(command, seen, .{ .x = x, .y = y }, waterJob);
+//!                                                             one that takes long
+//!
+//! **A question that takes long** has a thread of its own, so no frame waits
+//! for it. The chart thread only notes what the question needs from the view,
+//! in the order of the jobs. So its answer is the one of that moment, and it can
+//! come after the answer of a later question.
 //!
 //! The jobs run in order. Drags that wait are added up, so a slow frame never
 //! makes a queue of old moves. `copy` copies each text and each list in the
@@ -78,9 +85,13 @@ const Job = struct {
         pan: [2]f64,
         call: struct {
             args: *const anyopaque,
-            run: *const fn (ch: *Chart, a: Allocator, args: *const anyopaque) Failure!Data,
+            run: Run,
+            /// For the thread of the questions: gives the arguments of `run`.
+            see: ?*const fn (ch: *Chart, a: Allocator, args: *const anyopaque) Failure!*const anyopaque = null,
         },
     },
+
+    const Run = *const fn (ch: *Chart, a: Allocator, args: *const anyopaque) Failure!Data;
 };
 
 pub const Chart = struct {
@@ -113,6 +124,8 @@ pub const Chart = struct {
     quit: bool = false,
     /// A plugin has something new, and the core had stopped the frames.
     woken: bool = false,
+    /// The questions that take long, for their thread.
+    asides: Asides = .{},
 
     // Only the chart thread:
     /// The chart, or null. A job that needs it calls `handle`.
@@ -129,6 +142,9 @@ pub const Chart = struct {
     alerts_seq: ?u64 = null,
     /// The settings that the person chose, for each chart that opens.
     mariner: c.Mariner = .{},
+    /// The scheme that the picture must get, and since when
+    scheme: c_int = 0,
+    scheme_at: i64 = 0,
     /// A font for names in other scripts. The core borrows it.
     font: ?[]const u8 = null,
     /// The app closes: a job only writes down its choice, and starts nothing.
@@ -138,6 +154,17 @@ pub const Chart = struct {
 
     /// The pictures of charts that the chart `h` has
     pictures: Pictures = .{},
+
+    const Asides = struct {
+        thread: ?std.Thread = null,
+        due: std.Io.Condition = .init,
+        /// The last one has its answer.
+        done: std.Io.Condition = .init,
+        first: ?*Job = null,
+        last: ?*Job = null,
+        works: bool = false,
+        quit: bool = false,
+    };
 
     /// The place of a pin on the earth.
     pub const Place = struct { id: u32, lon: f64, lat: f64 };
@@ -223,6 +250,31 @@ pub const Chart = struct {
         errdefer ch.freeJob(j);
         j.question = try ch.answers.ask(command);
         j.keep = kept;
+        ch.push(j);
+    }
+
+    /// As `ask`, for a question that takes long. `see(ch, args)` runs on the
+    /// chart thread, and gives what the question needs, the handle too.
+    /// `f(ch, arena, seen)` then runs on the thread of the questions. It must not
+    /// change `ch`, and can fail only for memory. The handle stays open for it.
+    pub fn askAside(ch: *Chart, command: []const u8, comptime see: anytype, args: anytype, comptime f: anytype) Allocator.Error!void {
+        const Args = @TypeOf(args);
+        const Seen = @typeInfo(@typeInfo(@TypeOf(see)).@"fn".return_type.?).error_union.payload;
+        const S = struct {
+            fn look(x: *Chart, a: Allocator, p: *const anyopaque) Failure!*const anyopaque {
+                const seen = try a.create(Seen);
+                seen.* = try see(x, @as(*const Args, @ptrCast(@alignCast(p))).*);
+                return seen;
+            }
+            fn call(x: *Chart, a: Allocator, p: *const anyopaque) Failure!Data {
+                const data: Allocator.Error!Data = f(x, a, @as(*const Seen, @ptrCast(@alignCast(p))).*);
+                return data;
+            }
+        };
+        const j = try ch.job(args, S.call);
+        errdefer ch.freeJob(j);
+        j.work.call.see = S.look;
+        j.question = try ch.answers.ask(command);
         ch.push(j);
     }
 
@@ -325,6 +377,7 @@ pub const Chart = struct {
         ch.resize(ch.size);
         // Before the view: with no other chart, the pictures say where to look.
         ch.pictures.start(ch, new);
+        ch.showWaiting(new);
         var v: c.View = .{};
         ch.api.default_view(new, &v);
         ch.api.set_view(new, &v);
@@ -392,6 +445,7 @@ pub const Chart = struct {
     }
 
     fn shut(ch: *Chart, h: *c.Handle) void {
+        ch.restAsides();
         if (ch.surface.close) |f| f(ch.surface.ctx, h);
         ch.api.close(h);
     }
@@ -453,11 +507,91 @@ pub const Chart = struct {
         return std.Io.Clock.awake.now(ch.io).toMilliseconds();
     }
 
+    /// The thread of the questions that take long.
+    fn runAsides(ch: *Chart) void {
+        // On one core a frame would share its time with a question. On Linux the
+        // number 0 is this thread alone.
+        if (@import("builtin").os.tag == .linux) _ = setpriority(0, 0, 10);
+        const s = &ch.asides;
+        ch.lock.lockUncancelable(ch.io);
+        defer ch.lock.unlock(ch.io);
+        while (true) {
+            const j = s.first orelse {
+                s.done.signal(ch.io);
+                if (s.quit) return;
+                s.due.waitUncancelable(ch.io, &ch.lock);
+                continue;
+            };
+            s.first = j.next;
+            if (j.next == null) s.last = null;
+            s.works = true;
+            ch.lock.unlock(ch.io);
+            ch.reply(j);
+            ch.freeJob(j);
+            ch.lock.lockUncancelable(ch.io);
+            s.works = false;
+        }
+    }
+
+    extern "c" fn setpriority(which: c_int, who: c_uint, prio: c_int) c_int;
+
+    /// Gives the question to its thread. With no thread, the frame waits.
+    fn aside(ch: *Chart, j: *Job) void {
+        const s = &ch.asides;
+        if (s.thread == null) {
+            ch.reply(j);
+            return ch.freeJob(j);
+        }
+        {
+            ch.lock.lockUncancelable(ch.io);
+            defer ch.lock.unlock(ch.io);
+            j.next = null;
+            if (s.last) |l| l.next = j else s.first = j;
+            s.last = j;
+        }
+        s.due.signal(ch.io);
+    }
+
+    /// Waits until no question reads the chart.
+    fn restAsides(ch: *Chart) void {
+        const s = &ch.asides;
+        ch.lock.lockUncancelable(ch.io);
+        defer ch.lock.unlock(ch.io);
+        while (s.first != null or s.works) s.done.waitUncancelable(ch.io, &ch.lock);
+    }
+
+    /// The end of the app: a question that did not begin gets no answer from the
+    /// chart.
+    fn endAsides(ch: *Chart) void {
+        const s = &ch.asides;
+        ch.lock.lockUncancelable(ch.io);
+        const jobs = s.first;
+        s.first = null;
+        s.last = null;
+        s.quit = true;
+        ch.lock.unlock(ch.io);
+        s.due.signal(ch.io);
+        ch.dropJobs(jobs);
+        if (s.thread) |t| t.join();
+        s.thread = null;
+    }
+
+    /// The chart says where one of the library is not ready.
+    fn showWaiting(ch: *Chart, h: *c.Handle) void {
+        var arena: std.heap.ArenaAllocator = .init(ch.gpa);
+        defer arena.deinit();
+        const areas = ch.library.waiting(arena.allocator()) catch return;
+        ch.api.set_waiting(h, areas.ptr, areas.len);
+    }
+
     fn run(ch: *Chart) void {
+        ch.asides.thread = std.Thread.spawn(.{}, runAsides, .{ch}) catch null;
         var until: Until = .never;
         // The end of the least time between two frames.
         var free_at: i64 = std.math.minInt(i64);
         ch.library.open();
+        // What an earlier run did not finish goes on with no word of a screen.
+        if (ch.library.queue.items.len > 0) until = .{ .at = ch.clock() };
         defer ch.library.close();
         ch.noaa.open(ch);
         defer ch.noaa.close(ch);
@@ -478,7 +612,10 @@ pub const Chart = struct {
             const look: Until = if (ch.library.step()) |ms| .{ .at = ch.clock() + ms } else .never;
             ch.noaa.step(ch);
             ch.online.step(ch);
-            if (ch.library.moved) if (ch.h) |h| ch.pictures.sync(ch, h) catch {};
+            if (ch.library.moved) if (ch.h) |h| {
+                ch.pictures.sync(ch, h) catch {};
+                ch.showWaiting(h);
+            };
             ch.library.moved = false;
             if (t.jobs != null or t.woken) if (ch.h) |h| ch.api.frame_kick(h);
             if (ch.h != null and ch.clock() < free_at) {
@@ -491,28 +628,42 @@ pub const Chart = struct {
             if (until == .none) until = .{ .at = free_at };
             if (look == .at and (until == .never or look.at < until.at)) until = look;
         }
+        ch.endAsides();
         if (ch.h) |h| ch.shut(h);
         ch.h = null;
     }
 
     fn do(ch: *Chart, j: *Job) void {
-        defer ch.freeJob(j);
         switch (j.work) {
             .pan => |d| if (ch.h) |h| ch.api.pan_logical(h, @floatCast(d[0]), @floatCast(d[1])),
-            .call => |k| {
-                const q = j.question orelse {
-                    _ = k.run(ch, j.arena.allocator(), k.args) catch {};
-                    return;
-                };
-                if (k.run(ch, q.arena.allocator(), k.args)) |data| {
-                    ch.answers.ok(q, data);
-                } else |e| ch.answers.fail(q, switch (e) {
-                    error.Fail => ch.message,
-                    error.OutOfMemory => "out of memory",
-                });
-            },
+            .call => |*k| if (k.see) |see| {
+                if (see(ch, j.arena.allocator(), k.args)) |seen| {
+                    k.args = seen;
+                    return ch.aside(j);
+                } else |e| ch.refuseAnswer(j.question.?, e);
+            } else if (j.question == null) {
+                _ = k.run(ch, j.arena.allocator(), k.args) catch {};
+            } else ch.reply(j),
         }
+        ch.freeJob(j);
     }
+
+    /// Answers the question of a job. From the thread that did it.
+    fn reply(ch: *Chart, j: *Job) void {
+        const q = j.question.?;
+        const k = j.work.call;
+        if (k.run(ch, q.arena.allocator(), k.args)) |data| ch.answers.ok(q, data) else |e| ch.refuseAnswer(q, e);
+    }
+
+    fn refuseAnswer(ch: *Chart, q: *answer.Question, e: Failure) void {
+        ch.answers.fail(q, switch (e) {
+            error.Fail => ch.message,
+            error.OutOfMemory => "out of memory",
+        });
+    }
+
+    /// The longest time that the app waits for a chart in new colors
+    const scheme_ms = 2000;
 
     /// One step of the frame loop. `.none` asks for the next frame at once.
     fn frame(ch: *Chart) Until {
@@ -535,7 +686,13 @@ pub const Chart = struct {
             .idle, _ => .never,
         };
         ch.publish();
-        return next;
+        if (ch.now.scheme == ch.scheme) return next;
+        const end = ch.scheme_at + scheme_ms;
+        return switch (next) {
+            .none => next,
+            .never => .{ .at = end },
+            .at => |t| .{ .at = @min(t, end) },
+        };
     }
 
     /// Copies the state for the main thread, and says what changed.
@@ -547,6 +704,11 @@ pub const Chart = struct {
             s.scale = api.scale_denominator(h);
             s.overscale = api.overscale(h);
             s.withdrawn = api.withdrawn(h) != 0;
+            const want: c_int = @intCast(ch.mariner.scheme);
+            if (ch.scheme != want) ch.scheme_at = ch.clock();
+            ch.scheme = want;
+            const has = api.scheme_shown(h);
+            s.scheme = if (has != want and ch.clock() - ch.scheme_at >= scheme_ms) want else has;
             s.follow = mode(api.follow_active(h));
             s.courseup = mode(api.course_up_active(h));
             s.fix = switch (api.own_ship(h, &s.lon, &s.lat)) {

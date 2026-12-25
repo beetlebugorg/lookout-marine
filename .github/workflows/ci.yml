@@ -23,289 +23,70 @@ concurrency:
 
 env:
   ZIG_VERSION: "0.17.0"
+  # The program that runs the tests of the screens, and the sum of its file in
+  # the release. The app itself is built with the commit of ztk that
+  # ztk/build.zig.zon names: beta 29, and the texture of a program in a window,
+  # which no release of ztk has yet. Name one version in both when beta 30 has it.
+  ZTK_VERSION: "1.0.0-beta.29"
+  ZTK_SHA256: "d97615178f7756443a2b3dd87eaa01a621986787e62bd67e6bc28a08687e7f37"
 
+# One job: the core, the plugins, and the app of ztk/ on Linux. The tests with
+# real charts, and the other systems, run on our own machines.
 jobs:
-  # Which jobs have anything to do. Every shell links the core, so a change
-  # under src/, include/, build.zig*, plugins/ or scripts/ runs all of them; a
-  # change under one shell's own directory runs that shell alone. A change to
-  # this file runs everything.
-  #
-  # git rather than a paths-filter action: the diff is one command, and a
-  # workflow that decides what to build should not need a dependency to do it.
-  changes:
-    name: What changed
+  app:
+    name: The core and the app
     runs-on: ubuntu-latest
-    outputs:
-      core: ${{ steps.filter.outputs.core }}
-      linux: ${{ steps.filter.outputs.linux }}
-      apple: ${{ steps.filter.outputs.apple }}
-      windows: ${{ steps.filter.outputs.windows }}
-      android: ${{ steps.filter.outputs.android }}
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
+      - uses: mlugg/setup-zig@v2
         with:
-          fetch-depth: 0
-      - id: filter
-        shell: bash
+          version: ${{ env.ZIG_VERSION }}
+          use-cache: false
+
+      # Zig 0.17.0 stops with a fault when the global and the local cache are
+      # one folder, as setup-zig makes them, and when it fetches a package in
+      # the middle of a build (beetlebugorg/ztcl#1119). So the global cache has
+      # its own folder, and the packages come first.
+      - name: Fetch the packages
         run: |
-          set -euo pipefail
-          if [ "${{ github.event_name }}" = "pull_request" ]; then
-            base=$(git merge-base origin/${{ github.base_ref }} HEAD)
-          elif [ -n "${{ github.event.before }}" ] \
-               && git cat-file -e "${{ github.event.before }}^{commit}" 2>/dev/null; then
-            base="${{ github.event.before }}"
-          else
-            # A first push, a force push, or a manual run: build everything.
-            base=""
-          fi
-          if [ -z "$base" ]; then
-            changed="ALL"
-          else
-            changed=$(git diff --name-only "$base" HEAD)
-          fi
-          echo "changed:"; echo "$changed"
+          export ZIG_GLOBAL_CACHE_DIR="$RUNNER_TEMP/zig-global"
+          echo "ZIG_GLOBAL_CACHE_DIR=$ZIG_GLOBAL_CACHE_DIR" >> "$GITHUB_ENV"
+          zig build --fetch=all || zig build --fetch=all
+          cd ztk
+          zig build --fetch=all || zig build --fetch=all
 
-          has () { [ "$changed" = "ALL" ] || echo "$changed" | grep -qE "$1"; }
-          core='^(src/|include/|plugins/|scripts/|tools/|test/|build\.zig|vendor/|\.github/workflows/ci\.yml)'
-          for pair in "linux:^linux/" "apple:^apple/" "windows:^windows/" "android:^android/"; do
-            name=${pair%%:*}; own=${pair#*:}
-            if has "$core" || has "$own"; then echo "$name=true" >> "$GITHUB_OUTPUT"
-            else echo "$name=false" >> "$GITHUB_OUTPUT"; fi
-          done
-          if has "$core"; then echo "core=true" >> "$GITHUB_OUTPUT"
-          else echo "core=false" >> "$GITHUB_OUTPUT"; fi
-
-  test:
-    name: Tests
-    needs: changes
-    if: needs.changes.outputs.core == 'true'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: mlugg/setup-zig@v2
-        with:
-          version: ${{ env.ZIG_VERSION }}
-
-      # The demo executable links the Vulkan loader; the system codecs decode
-      # the PNG and WebP raster tiles.
-      - run: sudo apt-get update && sudo apt-get install -y libvulkan-dev libpng-dev libwebp-dev
-
-      # No -Dbackend: charttable picks the renderer off the target, Vulkan here.
-      - run: zig build
-
-      # `zig build` does not rebuild the plugin wasm; `plugins` does.
-      - run: zig build plugins
-
-      - run: zig build test
-
-  linux:
-    name: Linux app
-    needs: changes
-    if: needs.changes.outputs.linux == 'true'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: mlugg/setup-zig@v2
-        with:
-          version: ${{ env.ZIG_VERSION }}
-
-      - name: Install dependencies
+      # glslc makes the shaders of ztk. mesa-vulkan-drivers has lavapipe, a Vulkan
+      # driver that needs no GPU.
+      - name: Install the libraries
         run: |
           sudo apt-get update
-          sudo apt-get install -y libgtk-4-dev libvulkan-dev libx11-dev \
-                                  libwayland-dev libsoup-3.0-dev \
-                                  libjson-glib-dev libpng-dev libwebp-dev \
-                                  meson ninja-build
+          sudo apt-get install -y libvulkan-dev libpng-dev libwebp-dev glslc mesa-vulkan-drivers
 
-      # The plugin host links the WAMR archive for this architecture. Without
-      # it meson needs -Dplugins=false, and the app has no own ship, no traffic
-      # and no instrument input.
-      - name: Build WAMR
+      - name: Build WAMR for the plugins
         run: scripts/build-wamr.sh linux-x64
 
-      - name: Build
-        working-directory: linux
+      # `zig build` does not build the plugins again; `plugins` does.
+      - name: Test the core
         run: |
-          meson setup build --prefix=/usr -Dcore-optimize=debug
-          ninja -C build
-          DESTDIR="$PWD/dist" meson install -C build
+          zig build plugins
+          zig build test -Dplugins=true
 
-      # The widget suite needs a display; it skips itself (exit 77) where none
-      # can be opened, so the step is safe on any runner. Xvfb gives it one.
-      # The window tests open a chart, which needs a Vulkan driver, and the
-      # runner has no GPU. mesa-vulkan-drivers installs lavapipe, a software
-      # Vulkan driver.
-      - name: Test
-        working-directory: linux
+      - name: Test the screens
+        working-directory: ztk
         run: |
-          sudo apt-get install -y xvfb mesa-vulkan-drivers
-          meson test -C build --print-errorlogs
+          curl -sSfL --retry 3 -o "$RUNNER_TEMP/ztk.tar.gz" \
+            "https://github.com/beetlebugorg/ztk/releases/download/v$ZTK_VERSION/ztk-$ZTK_VERSION-x86_64-linux-gnu.tar.gz"
+          echo "$ZTK_SHA256  $RUNNER_TEMP/ztk.tar.gz" | sha256sum -c
+          mkdir "$RUNNER_TEMP/ztk"
+          tar xf "$RUNNER_TEMP/ztk.tar.gz" -C "$RUNNER_TEMP/ztk"
+          "$(find "$RUNNER_TEMP/ztk" -type f -name ztk | head -1)" test
 
-      - uses: actions/upload-artifact@v5
-        with:
-          name: lookout-marine-linux-x64
-          # The install tree only: dist also holds the core's staging prefix,
-          # which is static archives the app has already linked.
-          path: linux/dist/usr
-
-  apple:
-    name: macOS and iOS apps
-    needs: changes
-    if: needs.changes.outputs.apple == 'true'
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: mlugg/setup-zig@v2
-        with:
-          version: ${{ env.ZIG_VERSION }}
-
-      # Two invocations, not five. Each one re-runs the target's script
-      # phases, which build WAMR and the Zig cores and are marked
-      # basedOnDependencyAnalysis: false so they always run, and each one that
-      # names a simulator boots it and installs the app. `test` builds, so a
-      # separate build step pays that twice for nothing.
-      - name: Build and test macOS
+      - name: Build the app
         run: |
-          xcodebuild test -project apple/LookoutMarine.xcodeproj -scheme LookoutMarine \
-            -configuration Debug -destination 'platform=macOS' \
-            -derivedDataPath apple/build-mac \
-            CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM=
+          zig build lib -Doptimize=fast -Dplugins=true
+          cd ztk && zig build -Doptimize=safe -Dplugins=true
 
-      # The unit tests only. The XCUITests boot a simulator and drive one app
-      # launch per test class, which was 18 of this job's 25 minutes, and they
-      # cover touch delivery rather than anything a change to the core can
-      # break. Run them by hand against a change to the chrome:
-      #
-      #   xcodebuild test -project apple/LookoutMarine.xcodeproj \
-      #     -scheme LookoutMarine-iOS -configuration Debug \
-      #     -destination 'platform=iOS Simulator,name=iPhone 17' \
-      #     -derivedDataPath apple/build-mac CODE_SIGNING_ALLOWED=NO \
-      #     -only-testing:LookoutMarine-iOS-UITests
-      - name: Build and test iOS
-        run: |
-          xcodebuild test -project apple/LookoutMarine.xcodeproj -scheme LookoutMarine-iOS \
-            -configuration Debug -destination 'platform=iOS Simulator,name=iPhone 17' \
-            -derivedDataPath apple/build-mac \
-            CODE_SIGNING_ALLOWED=NO \
-            -skip-testing:LookoutMarine-iOS-UITests
-
-      # Tar first: an artifact zip drops the executable bit, which leaves an
-      # .app that will not launch.
-      - name: Package
-        run: |
-          products=apple/build-mac/Build/Products
-          tar -czf LookoutMarine-macos.tar.gz -C "$products/Debug" LookoutMarine.app
-          tar -czf LookoutMarine-iossimulator.tar.gz \
-            -C "$products/Debug-iphonesimulator" LookoutMarine.app
-
-      - uses: actions/upload-artifact@v5
-        with:
-          name: lookout-marine-macos-arm64
-          path: LookoutMarine-macos.tar.gz
-
-      - uses: actions/upload-artifact@v5
-        with:
-          name: lookout-marine-ios-simulator-arm64
-          path: LookoutMarine-iossimulator.tar.gz
-
-  windows:
-    name: Windows app
-    needs: changes
-    if: needs.changes.outputs.windows == 'true'
-
-    # x64, not ARM64: the aarch64-windows Zig 0.16.0 binary segfaults whenever
-    # it resolves the MSVC libc, which is every core and WAMR compile there.
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: mlugg/setup-zig@v2
-        with:
-          version: ${{ env.ZIG_VERSION }}
-      - uses: microsoft/setup-msbuild@v2
-
-      # Own ship, AIS, NMEA 0183, Signal K and laylines are wasm plugins, so a
-      # core without this archive is a chart with no boat and no traffic.
-      - name: Build WAMR
-        shell: bash
-        run: scripts/build-wamr.sh windows-x64
-
-      - name: Build core
-        run: pwsh windows/build-core.ps1 -Configuration Debug -Platform x64
-
-      # The shell's model layer: the parsers, the formatters, the geometry and
-      # the store. Built with zig, not MSVC, and it links neither the core nor
-      # WinRT — but it needs the core's HEADERS for the types the store and the
-      # chart paths speak in, so it runs after the core.
-      - name: Test the shell
-        run: pwsh windows/build-tests.ps1
-
-      - name: Build
-        run: |
-          msbuild windows/LookoutMarine.vcxproj -t:Restore /p:Configuration=Debug /p:Platform=x64
-          msbuild windows/LookoutMarine.vcxproj /p:Configuration=Debug /p:Platform=x64
-
-      - uses: actions/upload-artifact@v5
-        with:
-          name: lookout-marine-windows-x64
-          path: windows/x64/Debug
-
-  android:
-    name: Android app
-    needs: changes
-    if: needs.changes.outputs.android == 'true'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: mlugg/setup-zig@v2
-        with:
-          version: ${{ env.ZIG_VERSION }}
-      - uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: "17"
-      # The action installs "tools platform-tools" by default, and the SDK
-      # repository dropped "tools", so sdkmanager exits 1. The step below
-      # installs the NDK and CMake this build needs.
-      - uses: android-actions/setup-android@v3
-        with:
-          packages: platform-tools
-
-      # The versions android/app/build.gradle names. Gradle runs build-libs.sh
-      # for the core before the CMake link.
-      - name: Install NDK
-        run: sdkmanager "ndk;27.2.12479018" "cmake;3.22.1"
-
-      # Robolectric fetches its android-all runtime the first time it runs.
-      # Without this that is a download on every build.
-      - name: Cache the Robolectric runtime
-        uses: actions/cache@v4
-        with:
-          path: ~/.m2/repository/org/robolectric
-          key: robolectric-${{ runner.os }}
-
-      - name: Build
-        working-directory: android
-        run: ./gradlew assembleDebug
-
-      # The JVM half of the shell's suite: the parsers that read what the core
-      # hands over, the cross-shell formatters, the persistence stores and the
-      # pick callout geometry. It needs no device.
-      #
-      # The other half is instrumented and is not run here. It wants an
-      # emulator, and the app is built arm64-v8a only, so an x86_64 runner
-      # cannot load the core.
-      - name: Test
-        working-directory: android
-        run: ./gradlew testDebugUnitTest
-
-      - uses: actions/upload-artifact@v5
-        with:
-          name: lookout-marine-android-arm64
-          path: android/app/build/outputs/apk/debug/app-debug.apk
-
-      - name: Upload the test report
-        if: failure()
-        uses: actions/upload-artifact@v5
-        with:
-          name: android-test-report
-          path: android/app/build/reports/tests/testDebugUnitTest
+      - name: Start the app with the real core
+        working-directory: ztk
+        run: ZTK_HEADLESS=1 zig-out/bin/lookout test/core/chart.tcl

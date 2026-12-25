@@ -39,7 +39,7 @@ finger, and a card stays open. The card follows the ship.
 | Heading | Where the bow points. Missing when the ship does not send it. |
 | Passes at | How close it will pass. |
 | Passes in | How long until then. |
-| Last report | How old this data is. |
+| Last report | How long since the ship last sent its position. |
 
 The two rows about the pass need the position of your own boat. They go when the
 ship is past its nearest point.
@@ -132,11 +132,24 @@ moored ships included, and takes up to 5 knots.
 A limit of half a knot leaves out moored and anchored ships and keeps the ones
 under way. Aids to navigation are never hidden by it.
 
-## Dropping a ship that has stopped reporting
+## Recognizing a ship that has stopped reporting
 
-A ship that has not been heard for three minutes comes off the chart and out
-of the list. It comes back the moment it reports again.
+A ship that no longer sends its position first looks old. Only an outline with a cross is
+left, at the last place that it reported. Its two lines are gone. The ship can be
+somewhere else by now. Later it goes off the chart and out of the list.
 
-An aid to navigation transmits about every three minutes, so the same rule would
-take a mark off that is sitting exactly where it should be. An aid is given ten
-minutes instead.
+| What | Looks old after | Goes after |
+|---|---|---|
+| A ship faster than 2 knots | 1 minute | 3 minutes |
+| A ship at 2 knots or less | 6 minutes | 10 minutes |
+| A ship that has not sent its speed | 1 minute | 10 minutes |
+| An aid to navigation | 6 minutes | 10 minutes |
+
+A ship at anchor and an aid send only every three minutes, so they have more time.
+
+The chart cannot know why the reports stopped. The ship can be behind land, or its
+transmitter is off. Do all ships look old at the same time? Then look at your own receiver
+first.
+
+A red ship stays red while it looks old, as silence does not mean that the danger is past.
+One new position makes a ship look normal again.

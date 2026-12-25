@@ -4,8 +4,8 @@
     .fingerprint = 0x8a31098b974d01fe,
     .minimum_zig_version = "0.17.0",
     .dependencies = .{ .ztk = .{
-        .url = "git+https://github.com/beetlebugorg/ztk#7e514e9478c5f939eb37e4ffec39bb6f43605f40",
-        .hash = "ztk-1.0.0-beta.28-pPTF2OEFRwEaR4gI-JUTOW10VIiuhPv34dhaY6vSXGEP",
+        .url = "git+https://github.com/beetlebugorg/ztk#cb6c7c09c42bf8cf686dce16485b27bdf633c08c",
+        .hash = "ztk-1.0.0-beta.29-pPTF2FUmSQGcOcKzPgcacMMT1ttVPy4ZOWKLoJvMC3lf",
     } },
     .paths = .{ "build.zig", "build.zig.zon", "app.tcl", "canvas.tcl", "chart.zig", "check.zig", "core.zig", "main.zig", "shared.zig", "surface.zig" },
 }

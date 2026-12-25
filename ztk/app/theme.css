@@ -43,7 +43,7 @@ Label.big.wide { font-size: 38px; }
 Label.big.slim { font-size: 30px; }
 /* The numbers of a narrow window, before a person opens the large ones */
 Label.big.little { font-size: 28px; }
-Label.big.little.slim { font-size: 24px; }
+Label.big.little.slim, Label.big.little.aged { font-size: 24px; }
 Label.unit { font-size: 15px; font-weight: 600; color: var(--soft); }
 Label.age { font-size: 13px; font-weight: 700; }
 Label.old { font-weight: 400; color: var(--soft); }
@@ -70,6 +70,8 @@ Button.round { color: var(--ink); min-width: 56px; min-height: 56px; }
 /* The name of the picture under the chart (app/hud/picture.tcl) */
 Button.picture { min-height: 44px; font-size: 14px; border-radius: 14px; padding: 0 14px; }
 Button.off { color: var(--warn); }
+/* "Later" in the place of the cross, in the steps of the first start */
+Button.word { color: var(--go); padding: 0 10px; min-height: 44px; }
 Button.wide { min-width: 176px; }
 /* The position of the boat. The same height in each form, app/hud/fix.tcl */
 Button.fix { min-height: 44px; padding: 0 8px; border-radius: 12px; font-size: 15px; font-weight: 600; }
@@ -108,6 +110,10 @@ Frame.crosshalo { background: var(--halo); border-radius: 3px; }
 Frame.crossline { background: var(--cross); border-radius: 1px; }
 Button.what { background: transparent; border: 0; color: var(--ink); min-height: 38px; padding: 0 0 0 13px; border-radius: 12px; font-size: 16px; font-weight: 700; transition: none; }
 Label.holdname { font-size: 16px; font-weight: 700; }
+/* The report that grew out of the line has the words of the line as its first line. */
+Label.lined { font-size: 16px; font-weight: 700; }
+Button.arrow { border-radius: 12px; }
+Frame.grab { background: var(--line); border: 0; border-radius: 2px; }
 Label.whatgo { background: transparent; padding: 0; }
 Label.early { font-size: 17px; font-weight: 700; color: var(--warn); }
 /* The ring around the object of the report */

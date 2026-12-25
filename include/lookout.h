@@ -131,8 +131,10 @@ void lookout_set_view(lookout *h, const lookout_view *v);
 /* Glide from the view `from` to the one that is set now, in `seconds`. Call it
  * after lookout_set_view, lookout_follow_set, lookout_course_up_set, or
  * lookout_reset_rotation, with the view of before. A view far away starts near
- * its end. A pan, a zoom, a turn, or a fling with 0,0 ends it where it is. With
- * 0 seconds the new view stays as it is. */
+ * its end, with the zoom and the turn of the new view. The last picture stays
+ * until the renderer has one for the new place, for 0.5 s at most. A pan, a
+ * zoom, a turn, or a fling with 0,0 ends it where it is. With 0 seconds the new
+ * view stays as it is. */
 void lookout_glide_from(lookout *h, const lookout_view *from, double seconds);
 void lookout_get_view(lookout *h, lookout_view *out);
 int  lookout_resize(lookout *h, uint32_t width, uint32_t height); /* points */
@@ -167,6 +169,20 @@ void lookout_geo_to_screen(lookout *h, double lon, double lat, float *x_pt, floa
  * the screen, and the others follow clockwise around the whole circle. A
  * distance is at most `most`, and at most 64. 0 is land, or no chart. */
 void lookout_water_logical(lookout *h, float x_pt, float y_pt, float most, float *out, size_t count);
+/* A question that holds up no frame, in two steps. First make a spot: a place
+ * with what the view of now says about it. That takes the lock of a frame, for
+ * an instant. Then ask with the spot, from a thread of your own. The question
+ * takes no lock of a frame, and its answer is the one for the view of the spot,
+ * also when the chart has moved since. lookout_close must wait for the question.
+ * The fields are for the core. */
+typedef struct {
+    double lon, lat, zoom, up_deg;
+    int feet, hidden;
+} lookout_spot;
+void lookout_spot_at(lookout *h, double lon, double lat, lookout_spot *out);
+void lookout_spot_at_logical(lookout *h, float x_pt, float y_pt, lookout_spot *out);
+/* As lookout_water_logical. */
+void lookout_water_at_spot(lookout *h, const lookout_spot *spot, float most, float *out, size_t count);
 
 /* ---- follow mode -------------------------------------------------------- */
 /* Hold own ship at a fixed point on screen — the horizontal centre, three
@@ -309,6 +325,20 @@ int lookout_marker_rename(lookout *h, uint64_t id, const char *name);
 
 /* Remove one marker. Returns 0, or -1 for an unknown id. */
 int lookout_marker_remove(lookout *h, uint64_t id);
+
+/* The edges of a chart, in degrees. */
+typedef struct {
+    double west, south, east, north;
+} lookout_area;
+
+/* Say on the chart where a chart is known and not ready to draw. Each area in
+ * view gets a dashed outline, and the words "Chart not ready yet" where they
+ * have room. The list takes the place of the one before it, and it is copied.
+ * With `n` 0 it is empty. An area over the 180th meridian is left out. A new
+ * handle has no areas. The shell gives the files of
+ * lookout_chart_set_to_prepare that are `located` and not `stale`: a stale one
+ * still draws its older chart. */
+void lookout_set_waiting(lookout *h, const lookout_area *areas, size_t n);
 
 /* Free a string the API handed over. lookout and the shell need not share a
  * malloc, so bytes lookout allocates only lookout can free. */
@@ -519,6 +549,8 @@ typedef struct {
 /* The features under a point, best first, by the rules lookout_pick_ranked
  * applies. NULL only when the read cannot be allocated. */
 lookout_picks *lookout_picks_read(lookout *h, double lon, double lat);
+/* The same for a spot, with no lock of a frame. */
+lookout_picks *lookout_picks_at_spot(lookout *h, const lookout_spot *spot);
 void           lookout_picks_free(lookout_picks *p);
 const lookout_pick_feature *const *lookout_picks_all(const lookout_picks *p, size_t *out_n);
 /* What the cell wrote for a mariner to read. */
@@ -571,6 +603,10 @@ int  lookout_is_building(lookout *h);
  * navigation. A withdrawn chart in a set with others does not draw at all, and
  * then this is 0. The answer comes some moments after the open. */
 int  lookout_withdrawn(lookout *h);
+/* The colors (tile57_scheme) of the picture that is up. After a change of the
+ * scheme this follows some frames later, so change the colors of the app with
+ * it, and nothing bright stands beside a dark chart. */
+int  lookout_scheme_shown(lookout *h);
 /* The current view's 1:N scale denominator (for the HUD), from the camera math. */
 /* Live overscale factor (>=1); indicate when > ~1.05. */
 double lookout_overscale(lookout *h);

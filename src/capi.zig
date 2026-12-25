@@ -294,7 +294,23 @@ export fn lookout_screen_to_geo(h: ?*lookout, x_pt: f32, y_pt: f32, lon: *f64, l
 export fn lookout_water_logical(h: ?*lookout, x_pt: f32, y_pt: f32, most: f32, out: [*]f32, count: usize) void {
     const l = locked(h);
     defer l.apiUnlock();
-    l.waterLogical(x_pt, y_pt, most, out[0..count]);
+    l.water(l.spotAtLogical(x_pt, y_pt), most, out[0..count]);
+}
+/// A place with the view of now, for a question that holds up no frame. See
+/// lookout.h.
+export fn lookout_spot_at(h: ?*lookout, lon: f64, lat: f64, out: *lk.Lookout.Spot) void {
+    const l = locked(h);
+    defer l.apiUnlock();
+    out.* = l.spotAt(lon, lat);
+}
+export fn lookout_spot_at_logical(h: ?*lookout, x_pt: f32, y_pt: f32, out: *lk.Lookout.Spot) void {
+    const l = locked(h);
+    defer l.apiUnlock();
+    out.* = l.spotAtLogical(x_pt, y_pt);
+}
+/// Takes no API lock.
+export fn lookout_water_at_spot(h: ?*lookout, spot: *const lk.Lookout.Spot, most: f32, out: [*]f32, count: usize) void {
+    cast(h).water(spot.*, most, out[0..count]);
 }
 export fn lookout_geo_to_screen(h: ?*lookout, lon: f64, lat: f64, x_pt: *f32, y_pt: *f32) void {
     const l = locked(h);
@@ -452,7 +468,7 @@ export fn lookout_snapshot_rgba(h: ?*lookout, dst: [*]u8, dst_len: usize) c_int 
 export fn lookout_pick(h: ?*lookout, lon: f64, lat: f64, cb: *const cc.tile57_query_cb) void {
     const l = locked(h);
     defer l.apiUnlock();
-    l.pick(lon, lat, cb);
+    l.pick(l.spotAt(lon, lat), cb);
 }
 
 /// The cursor pick a shell should show: the objects worth reporting, best
@@ -462,7 +478,7 @@ export fn lookout_pick(h: ?*lookout, lon: f64, lat: f64, cb: *const cc.tile57_qu
 export fn lookout_pick_ranked(h: ?*lookout, lon: f64, lat: f64, cb: *const cc.tile57_query_cb) void {
     const l = locked(h);
     defer l.apiUnlock();
-    l.pickRanked(lon, lat, cb);
+    l.pickRanked(l.spotAt(lon, lat), cb);
 }
 
 /// A file a picked feature points at, by the cell it came from and the name it
@@ -573,6 +589,11 @@ export fn lookout_withdrawn(h: ?*lookout) c_int {
     const l = locked(h);
     defer l.apiUnlock();
     return @intFromBool(l.withdrawn);
+}
+export fn lookout_scheme_shown(h: ?*lookout) c_int {
+    const l = locked(h);
+    defer l.apiUnlock();
+    return @intCast(l.schemeShown());
 }
 /// Live overscale factor (>= 1): how far the view is zoomed past the deepest
 /// data at the centre. Show an overscale indication when > ~1.05 (S-52 wants
@@ -745,6 +766,13 @@ export fn lookout_marker_remove(h: ?*lookout, id: u64) c_int {
     const l = locked(h);
     defer l.apiUnlock();
     return if (l.markerRemove(id)) 0 else -1;
+}
+
+/// The charts that are known and not ready to draw. See lookout.h.
+export fn lookout_set_waiting(h: ?*lookout, areas: ?[*]const @import("waiting.zig").Area, n: usize) void {
+    const l = locked(h);
+    defer l.apiUnlock();
+    l.setWaiting(if (areas) |a| a[0..n] else &.{});
 }
 
 comptime {

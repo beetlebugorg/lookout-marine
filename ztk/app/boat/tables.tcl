@@ -20,10 +20,14 @@ namespace eval table {
     variable down 0
     variable turn 0
     variable next ""
+    # When the table was opened. A plugin fills it a moment later, so for this many
+    # milliseconds an empty table says nothing.
+    variable opened 0
+    variable patience 1500
     # The words of a sailor for the short ones of a plugin: the button that
     # sorts, and the text with the value
     variable words {
-        Vessel {Name "%s"} Range {Distance "%s away"} Bearing {Bearing "at %s"} SOG {Speed "%s"}
+        Ship {Name "%s"} Vessel {Name "%s"} Range {Distance "%s away"} Bearing {Bearing "at %s"} SOG {Speed "%s"}
         CPA {Passes "passes at %s"} TCPA {Time "in %s"}
     }
 }
@@ -36,9 +40,31 @@ proc table::Find {plugin key} {
     variable all
     foreach t $all { if {$plugin in [list "" [dict get $t plugin]] && $key in [list "" [dict get $t key]]} { return $t } }
 }
-# The core says "AIS Targets", and a person sees vessels.
-proc table::Name {t} { expr {[dict get $t title] eq "AIS Targets" ? "Vessels around you" : [dict get $t title]} }
-proc table::Title {plugin key} { set t [Find $plugin $key]; expr {$t eq "" ? "Vessels around you" : [Name $t]} }
+# The core says "AIS Targets", and a person sees ships.
+proc table::Name {t} { expr {[dict get $t title] eq "AIS Targets" ? "Ships around you" : [dict get $t title]} }
+
+# What sends with this number, the MMSI. Not each one is a ship: a person in the
+# water sends too. The first digits say it, by ITU-R M.585. The number of a coast
+# station begins with 00, and the core gives it as a number of seven digits.
+proc table::Kind {number} {
+    switch -glob [format %09d [scan $number %d]] {
+        970* { return "Rescue transmitter" }
+        972* { return "Person in the water" }
+        974* { return "Emergency beacon" }
+        99* { return "Buoy or beacon" }
+        111* { return "Rescue aircraft" }
+        00* { return "Coast station" }
+    }
+    return Ship
+}
+
+# One with no name has its number. The list, the report, and the alarm say it in
+# one way.
+proc table::Called {name} {
+    if {![regexp {^(?:MMSI |AtoN )?(\d{7,9})$} $name - number]} { return $name }
+    string cat [Kind $number] " " [format %09d [scan $number %d]]
+}
+proc table::Title {plugin key} { set t [Find $plugin $key]; expr {$t eq "" ? "Ships around you" : [Name $t]} }
 
 # ---- What the core says
 
@@ -74,6 +100,7 @@ proc table::Known {mine status value args} {
     set at [list [dict get $t plugin] [dict get $t key]]
     set sort [dict get $t sort]
     set down [dict get $t down]
+    variable opened [clock milliseconds]
     Ask
 }
 
@@ -83,7 +110,12 @@ proc table::Got {mine status value args} {
     variable turn
     if {$mine != $turn} return
     # The plugin can stop while its table is open.
-    if {$status ne "ok"} { Shut; set value {} }
+    if {$status ne "ok"} { Shut; set value {} } elseif {!$known && $value eq ""} {
+        variable opened
+        variable patience
+        variable next
+        if {[clock milliseconds] - $opened < $patience} { after cancel $next; set next [after 60 table::Ask]; return }
+    }
     if {$known && $value eq $rows} return
     set known 1
     set rows $value
@@ -110,12 +142,12 @@ proc table::Page {plugin key} {
     if {$next eq ""} { set next [after idle table::Ask] }
     set t [Find $plugin $key]
     if {$t eq "" || !$known} {
-        if {$known} { page::say "Nothing here can show vessels. Is the plugin \"AIS targets\" on?" }
+        if {$known} { page::say "Nothing here can show ships. Is the plugin \"Ships (AIS)\" on?" }
         return
     }
     set columns [dict get $t columns]
     if {$rows eq ""} {
-        page::say "Nothing to show yet. The vessels come from the AIS of your boat, see \"Boat data\"."
+        page::say "Nothing to show yet. The ships come from the AIS of your boat, see \"Boat data\"."
         page::to "Boat data" "" [plugin::Linked] {page::go "Boat data"}
         return
     }
@@ -164,13 +196,13 @@ proc table::Row {columns row} {
         set text [text $type $value]
         if {$key eq $sort} { set right $text }
         if {$type eq "text"} {
-            if {$name eq ""} { set name $text } else { lappend last [string trim "$label $text"] }
+            if {$name eq ""} { set name [Called $text] } else { lappend last [string trim "$label $text"] }
             continue
         }
         lappend parts [expr {[dict exists $words $label] ? [format [lindex [dict get $words $label] 1] $text] : "$label $text"}]
     }
     set line [join [concat $parts $last] ", "]
-    if {$flag eq "alarm"} { set right Alarm } elseif {$flag ne ""} { set right [string totitle $flag] } elseif {$right eq $name} { set right "" }
+    if {$flag eq "alarm"} { set right Alarm } elseif {$flag ne ""} { set right [string totitle $flag] } elseif {[Called $right] eq $name} { set right "" }
     set at [dict get $row at]
     page::to [expr {$name eq "" ? "No name" : $name}] $line $right [expr {$at eq "" ? "" : [list table::Go [dict get $row id] {*}$at]}] [expr {$flag ne ""}]
 }

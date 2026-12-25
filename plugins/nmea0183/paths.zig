@@ -193,8 +193,8 @@ pub const TargetFields = struct {
 /// dimensions, or a message from MMSI 0.
 ///
 /// A position report with every field on its "not available" sentinel still
-/// returns a target: the MMSI was heard, and refreshing its timestamp is what
-/// keeps a station that is transmitting from ageing out of the store.
+/// returns a target: the MMSI was heard. A target that has a position keeps the
+/// age of that position, so it turns old on the chart while it has no new one.
 pub fn fromAis(msg: parser.AisMessage) ?TargetFields {
     switch (msg) {
         .position => |p| {

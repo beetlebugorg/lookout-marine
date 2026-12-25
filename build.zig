@@ -13,6 +13,16 @@ fn pathFromRoot(b: *std.Build, rel: []const u8) []const u8 {
     return b.root.joinString(b.allocator, rel) catch @panic("OOM");
 }
 
+/// Links the WAMR archive of `dir` (see wamrDist) into `mod`. On Windows
+/// libvmlib.a calls BCryptGenRandom (the random of WASI), PathCchCombine
+/// (its files), and Winsock (its sockets). A shell names these itself; a
+/// test or a tool of this build has to name them here.
+fn linkWamr(b: *std.Build, mod: *std.Build.Module, dir: []const u8) void {
+    mod.addObjectFile(b.path(b.fmt("{s}/lib/libvmlib.a", .{dir})));
+    if (mod.resolved_target.?.result.os.tag == .windows)
+        for ([_][]const u8{ "bcrypt", "api-ms-win-core-path-l1-1-0", "ws2_32" }) |name| mod.linkSystemLibrary(name, .{});
+}
+
 /// True when a sibling checkout of `name` exists next to this repo.
 fn haveLocalDep(b: *std.Build, comptime name: []const u8) bool {
     const probe = pathFromRoot(b, "../" ++ name ++ "/build.zig");
@@ -475,7 +485,7 @@ pub fn build(b: *std.Build) void {
                 // target's vendor/wamr-dist* dir, which scripts/build-wamr.sh
                 // fills. The headers are the same on every target; the archive
                 // is not.
-                if (link_archives) mod.addObjectFile(bb.path(bb.fmt("{s}/lib/libvmlib.a", .{self.wamr_dir})));
+                if (link_archives) linkWamr(bb, mod, self.wamr_dir);
             }
         }
     };
@@ -682,6 +692,7 @@ pub fn build(b: *std.Build) void {
         "src/plugin/aisstore.zig",
         "src/overlay.zig",
         "src/markers.zig",
+        "src/waiting.zig",
         "src/chartlinks.zig",
         "src/noaa.zig",
         "src/wake.zig",
@@ -708,6 +719,7 @@ pub fn build(b: *std.Build) void {
         "plugins/ais/cpa.zig",
         "plugins/ais/vector.zig",
         "plugins/ais/config.zig",
+        "plugins/ais/age.zig",
         "plugins/ais/aton.zig",
         "plugins/laylines/geo.zig",
         "plugins/laylines/config.zig",
@@ -897,7 +909,7 @@ pub fn build(b: *std.Build) void {
             .link_libc = true,
         });
         wasm_mod.addImport("wamr_c", wamr_c.?);
-        wasm_mod.addObjectFile(b.path(b.fmt("{s}/lib/libvmlib.a", .{wamr_dir})));
+        linkWamr(b, wasm_mod, wamr_dir);
 
         const smoke_mod = b.createModule(.{
             .root_source_file = b.path("test/wasm_smoke.zig"),
@@ -925,7 +937,7 @@ pub fn build(b: *std.Build) void {
         host_mod.addImport("plugins", plugins_mod);
         host_mod.addImport("owned", owned_mod);
         host_mod.addImport("wamr_c", wamr_c.?);
-        host_mod.addObjectFile(b.path(b.fmt("{s}/lib/libvmlib.a", .{wamr_dir})));
+        linkWamr(b, host_mod, wamr_dir);
         test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = host_mod })).step);
 
         // The whole plugin layer end to end: manifests, grants, the broker's
