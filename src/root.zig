@@ -5585,11 +5585,14 @@ test "the plugins of LOOKOUT_PLUGINS load with no chart open" {
 test "a thread with the plugin broker's 512 KB stack starts" {
     // glibc places static TLS inside each thread's stack, and pthread_create
     // returns EINVAL when the stack cannot hold it. The broker's resolver,
-    // HTTP and WebSocket threads have 512 KB. This test binary has tile57's
-    // TLS, as the app does, and the test runner's own 256 KB signal stack.
+    // HTTP and WebSocket threads have 512 KB beside that data. This test binary
+    // has tile57's TLS, as the app does, the test runner's own 256 KB signal
+    // stack, and the 600 KB of the test in plugin/stack.zig.
     const Run = struct {
         fn run() void {}
     };
-    const th = try std.Thread.spawn(.{ .stack_size = 512 * 1024 }, Run.run, .{});
+    const bytes = 512 * 1024;
+    const size = if (plugins_on) @import("plugin/stack.zig").size(bytes) else bytes;
+    const th = try std.Thread.spawn(.{ .stack_size = size }, Run.run, .{});
     th.join();
 }

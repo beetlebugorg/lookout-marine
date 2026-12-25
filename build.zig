@@ -609,12 +609,8 @@ pub fn build(b: *std.Build) void {
     });
     test_plugins_mod.addImport("owned", test_owned_mod);
 
-    // This program and the one of src/plugin/host.zig below stay in `optimize`.
-    // They hold the test of stack.zig that adds 600 KB of thread-local data,
-    // which debug keeps and .fast drops. With it no thread of 512 KB starts,
-    // and the servers of the tests in broker/http.zig and broker/ws.zig are
-    // such threads. pictures.zig also tests a render in 256 KB of stack, and
-    // the frames of debug code are larger than that.
+    // This program stays in `optimize`: pictures.zig tests a render in 256 KB of
+    // stack, and the frames of debug code are larger than that.
     const test_mod = b.createModule(.{
         .root_source_file = b.path("src/root.zig"),
         .target = target,
@@ -955,19 +951,6 @@ pub fn build(b: *std.Build) void {
         // build as their own module — which is what lets the tests below use
         // them without the chart core. Rooting at host.zig picks up broker's
         // and the stores' tests too.
-        const host_root_mod = b.createModule(.{
-            .root_source_file = b.path("src/plugin/host.zig"),
-            .target = target,
-            .optimize = optimize,
-            .link_libc = true,
-        });
-        host_root_mod.addImport("plugins", plugins_mod);
-        host_root_mod.addImport("owned", owned_mod);
-        host_root_mod.addImport("wasm_engine", wasm_engine.?);
-        test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = host_root_mod })).step);
-
-        // The same module for the programs below, which import it: a module that
-        // is imported brings no tests, so those run in the program above only.
         const host_mod = b.createModule(.{
             .root_source_file = b.path("src/plugin/host.zig"),
             .target = target,
@@ -977,6 +960,7 @@ pub fn build(b: *std.Build) void {
         host_mod.addImport("plugins", test_plugins_mod);
         host_mod.addImport("owned", test_owned_mod);
         host_mod.addImport("wasm_engine", wasm_engine.?);
+        test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = host_mod })).step);
 
         // The whole plugin layer end to end: manifests, grants, the broker's
         // natives, the event loop and the overlay store, driven by the echo

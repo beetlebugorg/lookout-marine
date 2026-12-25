@@ -39,10 +39,14 @@ test "a thread with a small stack starts in a program with much thread-local dat
     const Big = struct {
         threadlocal var data: [600 * 1024]u8 = @splat(0);
         fn run(got: *u8) void {
+            // Without this an optimized build drops the data, and the test only
+            // covers the smaller data of the test runner.
+            std.mem.doNotOptimizeAway(&data);
             data[data.len - 1] = 7;
             got.* = data[data.len - 1];
         }
     };
+    if (builtin.os.tag == .linux) try std.testing.expect(threadLocalBytes() > 600 * 1024);
     var got: u8 = 0;
     const th = try std.Thread.spawn(.{ .stack_size = size(256 * 1024) }, Big.run, .{&got});
     th.join();

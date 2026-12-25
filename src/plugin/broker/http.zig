@@ -4,6 +4,7 @@
 //! `webio.zig` speaks HTTP; this file is the part that belongs to a plugin.
 
 const std = @import("std");
+const stack = @import("../stack.zig");
 
 const broker = @import("../broker.zig");
 const caps = @import("caps.zig");
@@ -187,7 +188,7 @@ const TestHttp = struct {
         const fd = try net.listen4(&port);
         net.setNonBlocking(fd);
         self.* = .{ .alloc = alloc, .fd = fd, .port = port };
-        self.th = try std.Thread.spawn(.{ .stack_size = 512 * 1024 }, run, .{self});
+        self.th = try std.Thread.spawn(.{ .stack_size = stack.size(512 * 1024) }, run, .{self});
         return self;
     }
 
