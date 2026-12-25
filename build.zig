@@ -1229,6 +1229,8 @@ pub fn build(b: *std.Build) void {
     // there. checkTestCoverage fails the test step for a test-bearing file on
     // neither list.
     const reached_test_files = [_][]const u8{
+        // A program of its own, with its test, beside the step new-plugin.
+        "src/plugin_new_main.zig",
         // The test module's root, and the core files it reaches. pick and the
         // renderer layer are reached only through root.zig's `test` block.
         "src/root.zig",
