@@ -30,6 +30,10 @@ pub const Stream = struct {
     /// From the server's hello. Deltas under this context are own ship and not
     /// an AIS target.
     self_id: lk.Str(max_identity) = .{},
+    /// The server's clock in its hello, and ours when the stream opened. The two
+    /// say how old a value from the server's memory is.
+    hello_ms: ?i64 = null,
+    opened_ms: i64 = 0,
 };
 
 pub const Connections = lk.connections(.{

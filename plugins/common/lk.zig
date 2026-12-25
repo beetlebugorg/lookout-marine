@@ -1657,6 +1657,14 @@ const TestHost = struct {
     var forced_tcp_connect: Forced = .{};
     var forced_ws_connect: Forced = .{};
     var forced_timer_set: Forced = .{};
+    /// How many of the next batches, of the chart or of a table, are refused.
+    var refused_batches: usize = 0;
+
+    fn batchAnswer() i32 {
+        if (refused_batches == 0) return 0;
+        refused_batches -= 1;
+        return -1;
+    }
 
     const Args = struct {
         id: i64 = 0,
@@ -1708,7 +1716,7 @@ const TestHost = struct {
 
     fn overlay(ptr: [*]const u8, len: u32) i32 {
         record(.overlay, .{ .payload = ptr[0..@intCast(len)] });
-        return 0;
+        return batchAnswer();
     }
 
     fn chrome_status(ptr: [*]const u8, len: u32) void {
@@ -1722,7 +1730,7 @@ const TestHost = struct {
 
     fn table_update(ptr: [*]const u8, len: u32) i32 {
         record(.table_update, .{ .payload = ptr[0..@intCast(len)] });
-        return 0;
+        return batchAnswer();
     }
 
     fn alert(ptr: [*]const u8, len: u32) i32 {
@@ -1871,6 +1879,7 @@ const TestHost = struct {
             forced_tcp_connect = .{};
             forced_ws_connect = .{};
             forced_timer_set = .{};
+            refused_batches = 0;
         }
 
         /// Every call the library made, oldest first.
@@ -1957,6 +1966,10 @@ const TestHost = struct {
 
         /// What the next `times` calls of `timer_set` return. -1 is the host
         /// with no timer to give.
+        pub fn refuseBatches(times: usize) void {
+            refused_batches = times;
+        }
+
         pub fn forceTimerSet(result: i64, times: usize) void {
             forced_timer_set = .{ .result = result, .left = times };
         }

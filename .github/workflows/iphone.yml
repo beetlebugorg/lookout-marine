@@ -1,0 +1,82 @@
+name: iPhone
+
+# Builds the app for the simulator of iOS and starts it on an iPhone and an
+# iPad, each two times: with no chart, and with a chart of test/cells. The
+# pictures and the logs are the artifact "iphone-simulator". A start that ends
+# by itself makes the run red. It runs only by hand (Actions, iPhone, Run
+# workflow), once for each round, and on a push to ci/iphone-simulator,
+# where the workflow is tried before it is on main.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ci/iphone-simulator]
+
+# No secret, and no token that can write.
+permissions:
+  contents: read
+
+env:
+  # 0.17.1, and not the 0.17.0 of the other workflows: the std of 0.17.0
+  # does not compile for iOS (Io.Threaded asks NullFile for an fd that its
+  # iOS form does not have), and 0.17.1 gives iOS that fd.
+  ZIG_VERSION: "0.17.1"
+
+jobs:
+  simulator:
+    name: iPhone and iPad simulator
+    runs-on: macos-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: ${{ env.ZIG_VERSION }}
+
+      - name: Xcode and its simulators
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphonesimulator --show-sdk-version
+          xcrun simctl list runtimes available
+
+      - name: Build the app for the simulator
+        id: build
+        run: sh scripts/package-iphone.sh
+
+      - name: iPhone
+        run: sh scripts/try-in-the-simulator.sh iPhone pictures
+
+      # The iPad starts also after a red iPhone, so that both show.
+      - name: iPad
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: sh scripts/try-in-the-simulator.sh iPad pictures
+
+      # What the simulator saw when it refused the app: its signature, its
+      # platform, its Info.plist, and the words of SpringBoard.
+      - name: Why the app did not start
+        if: ${{ failure() && steps.build.outcome == 'success' }}
+        run: |
+          app=zig-out/iphone/LookoutMarine.app
+          ls -la "$app"
+          codesign -dvvv "$app" 2>&1 || true
+          codesign --verify --deep --strict --verbose=2 "$app" 2>&1 || true
+          exe=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Info.plist")
+          echo "CFBundleExecutable: $exe"
+          file "$app/$exe"
+          otool -l "$app/$exe" | grep -A5 -E 'LC_BUILD_VERSION|LC_VERSION_MIN' || true
+          plutil -p "$app/Info.plist"
+          for d in $(xcrun simctl list devices booted | sed -n 's/.*(\([0-9A-F-]\{36\}\)).*/\1/p'); do
+            echo "== the log of $d"
+            xcrun simctl spawn "$d" log show --last 15m --style compact \
+              --predicate 'eventMessage CONTAINS[c] "lookout-marine" OR process == "SpringBoard"' 2>&1 |
+              grep -iE 'lookout|denied|launch|sign|platform' | tail -60 || true
+          done
+
+      - uses: actions/upload-artifact@v5
+        if: ${{ !cancelled() }}
+        with:
+          name: iphone-simulator
+          path: pictures/
+          if-no-files-found: warn

@@ -14,14 +14,14 @@ proc gallery {device args} {
 set ::harbor {online {active https://maps.example.org/style.json credit "© The mappers" links {https://maps.example.org/style.json "Harbor map"}}}
 set ::seamap https://tiles.openwaters.io/seamap/style.json
 # A copy: the text of ztk::accessible can change under the script.
-proc chosen {name} { format %s [dict get [ztk::accessible [drive::find $name -role radio]] -description] }
+proc chosen {name} { format %s [dict get [ztk::accessible [drive::find $name -role button]] -description] }
 proc word {w} { expr {[winfo viewable $w] ? [drive::Why $w] : "hidden"} }
 
 test online.gallery-1 {each chart has a row and a picture, and the one that shows has the mark} -body {
     gallery phone pictures [list $::seamap [list ready "P6 2 1 255\nabcdef"]]
     set out [lmap n {"Lookout chart" "Open Waters Seamap" "Open Waters Seascape"} { chosen $n }]
     lappend out [lmap c [core::calls {online picture *}] { lindex $c 2 }]
-    set w [winfo parent [drive::find "Open Waters Seamap" -role radio]]
+    set w [winfo parent [drive::find "Open Waters Seamap" -role button]]
     lappend out [image width [$w.picture cget -image]]
 } -result {Chosen {} {} {{} https://tiles.openwaters.io/seamap/style.json https://tiles.openwaters.io/seascape/style.json https://tiles.openwaters.io/seascape/style.json} 1}
 
@@ -40,11 +40,11 @@ test online.gallery-2 {a picture that is not ready comes later, and the work end
 
 test online.select-1 {a press shows a chart, and the other press shows the one of Lookout} -body {
     gallery phone
-    drive::click "Open Waters Seamap" -role radio
+    drive::click "Open Waters Seamap" -role button
     set out [list [chosen "Open Waters Seamap"] [chosen "Lookout chart"]]
-    drive::click "Lookout chart" -role radio
+    drive::click "Lookout chart" -role button
     lappend out [chosen "Lookout chart"]
-    drive::click "Open Waters Seamap" -role radio
+    drive::click "Open Waters Seamap" -role button
     # The core has it already, so it is not added again.
     lappend out {*}[lmap c [concat [core::calls {online add *}] [core::calls {online select*}]] { lrange $c 1 end }]
 } -result [list Chosen {} Chosen [list add $::seamap] {select} [list select $::seamap]]

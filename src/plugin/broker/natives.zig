@@ -263,14 +263,15 @@ fn alertLevel(json: []const u8) u32 {
 
 /// Raise an alert: the host holds it for the shell to show and to sound, and
 /// says it in the log. -1 for a payload with nothing in it, matching the SDK,
-/// where -1 means the grant is missing or the payload did not fit.
+/// where -1 means the grant is missing or the payload did not fit, and for an
+/// alert that the host refused, as too many wait for an acknowledgement.
 fn hostAlert(env: Caller, ptr: [*c]const u8, len: u32) i32 {
     const p = caller(env) orelse return -1;
     defer p.broker.tellNews();
     if (!allow(p, .alerts_raise, "alert")) return -1;
     const text = bytes(ptr, len);
     if (std.mem.trim(u8, text, " \t\r\n").len == 0) return -1;
-    p.broker.raiseAlert(p, text);
+    if (!p.broker.raiseAlert(p, text)) return -1;
     p.broker.say(alertLevel(text), p.id, "ALERT {s}", .{text});
     return 0;
 }

@@ -271,6 +271,66 @@ fn byMmsi(_: void, a: Target, b: Target) bool {
     return a.mmsi < b.mmsi;
 }
 
+/// True for a beacon that somebody in distress switched on: a survival craft
+/// (970), a person in the water (972), or an EPIRB (974). ITU-R M.585.
+pub fn isDistress(mmsi: u32) bool {
+    return switch (mmsi / 1_000_000) {
+        970, 972, 974 => true,
+        else => false,
+    };
+}
+
+/// Order TARGETS by what a boat at OWN must know first: a beacon of distress,
+/// then the nearest. A target with no position comes last, and with no OWN the
+/// order of the others stays.
+///
+/// A plugin keeps a fixed number of targets, so this decides which ones it has
+/// in a busy harbor. By MMSI, the beacons and the aids to navigation were the
+/// first ones to go.
+pub fn mostImportantFirst(targets: []Target, own: ?struct { lat: f64, lon: f64 }) void {
+    const By = struct {
+        lat: f64,
+        lon: f64,
+        cos: f64,
+
+        fn rank(by: @This(), tg: Target) f64 {
+            if (isDistress(tg.mmsi)) return -1;
+            const lat = tg.lat orelse return std.math.inf(f64);
+            const lon = tg.lon orelse return std.math.inf(f64);
+            const east = (@mod(lon - by.lon + 180, 360) - 180) * by.cos;
+            const north = lat - by.lat;
+            return east * east + north * north;
+        }
+
+        fn less(by: @This(), a: Target, b: Target) bool {
+            return by.rank(a) < by.rank(b);
+        }
+
+        fn distress(_: void, a: Target, b: Target) bool {
+            return isDistress(a.mmsi) and !isDistress(b.mmsi);
+        }
+    };
+    const at = own orelse return std.mem.sort(Target, targets, {}, By.distress);
+    std.mem.sort(Target, targets, By{ .lat = at.lat, .lon = at.lon, .cos = @cos(std.math.degreesToRadians(at.lat)) }, By.less);
+}
+
+test "a beacon of distress comes first, then the nearest target" {
+    var list = [_]Target{
+        .{ .mmsi = 899000101, .lat = 10, .lon = -179.0 },
+        .{ .mmsi = 899000202 },
+        .{ .mmsi = 899000303, .lat = 10, .lon = 179.95 },
+        .{ .mmsi = 899000404, .lat = 10.2, .lon = -179.95 },
+        .{ .mmsi = 972009999, .lat = 12, .lon = -179.9 },
+    };
+    mostImportantFirst(&list, null);
+    try t.expectEqual(972009999, list[0].mmsi);
+    try t.expectEqual(899000101, list[1].mmsi);
+    // Own ship is just east of the 180th meridian, and 899000303 just west.
+    mostImportantFirst(&list, .{ .lat = 10, .lon = -179.99 });
+    for (list, [_]u32{ 972009999, 899000303, 899000404, 899000101, 899000202 }) |got, want|
+        try t.expectEqual(want, got.mmsi);
+}
+
 fn wrap360(deg: f64) f64 {
     const m = @mod(deg, 360.0);
     return if (m < 0) m + 360.0 else m;

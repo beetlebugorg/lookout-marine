@@ -833,9 +833,11 @@ pub const Broker = struct {
     /// restatement does take it back, because a warning that has become an
     /// alarm is news.
     ///
-    /// The caller has already checked the capability and logged the line.
-    pub fn raiseAlert(self: *Broker, p: *Plugin, json: []const u8) void {
-        const raised = alerts.Raised.parse(json) orelse return;
+    /// False when nothing holds the alert, so the plugin can try it again.
+    ///
+    /// The caller has already checked the capability, and logs the line.
+    pub fn raiseAlert(self: *Broker, p: *Plugin, json: []const u8) bool {
+        const raised = alerts.Raised.parse(json) orelse return false;
         self.mu.lock();
         defer self.mu.unlock();
         const now = monoMs();
@@ -852,21 +854,21 @@ pub const Broker = struct {
                 news = true;
             }
             if (news) self.alerts_seq += 1;
-            return;
+            return true;
         }
         if (!self.makeAlertRoomLocked(p.index)) {
             self.say(level_warn, p.id, "alert refused: {d} unacknowledged alert(s) already raised", .{max_alerts_per_plugin});
-            return;
+            return false;
         }
-        const key = self.alloc.dupe(u8, raised.key) catch return;
+        const key = self.alloc.dupe(u8, raised.key) catch return false;
         const title = self.alloc.dupe(u8, raised.title) catch {
             self.alloc.free(key);
-            return;
+            return false;
         };
         const body = self.alloc.dupe(u8, raised.body) catch {
             self.alloc.free(key);
             self.alloc.free(title);
-            return;
+            return false;
         };
         self.alerts.append(self.alloc, .{
             .plugin = p.index,
@@ -882,10 +884,11 @@ pub const Broker = struct {
             self.alloc.free(key);
             self.alloc.free(title);
             self.alloc.free(body);
-            return;
+            return false;
         };
         self.next_alert_id += 1;
         self.alerts_seq += 1;
+        return true;
     }
 
     /// The alarm of the host itself, for a plugin that can raise alarms and does
@@ -902,7 +905,7 @@ pub const Broker = struct {
         var json: std.ArrayList(u8) = .empty;
         defer json.deinit(self.alloc);
         self.writeStopped(&json, name) catch return;
-        self.raiseAlert(p, json.items);
+        _ = self.raiseAlert(p, json.items);
         self.tellNews();
     }
 
@@ -2806,6 +2809,11 @@ pub const Broker = struct {
 
         const snap = self.ais.snapshot(self.alloc) catch return;
         defer self.alloc.free(snap);
+        const own = if (self.vessels.readElected("navigation.position", now)) |v| v.value else null;
+        ais_store.mostImportantFirst(snap, if (own) |v| switch (v) {
+            .position => |at| .{ .lat = at.lat, .lon = at.lon },
+            else => null,
+        } else null);
         var json: std.ArrayList(u8) = .empty;
         defer json.deinit(self.alloc);
         writeAisChanged(&json, self.alloc, snap, now) catch return;

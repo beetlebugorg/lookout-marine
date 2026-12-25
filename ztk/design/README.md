@@ -40,6 +40,15 @@ This is step 4 of [the plan](../PLAN.md): how the chart screen and its panels lo
 
 `./pictures.sh US5MD1MC.000 FOLDER` writes them as PNG files in about 20 seconds. `chart.tcl` is the chart screen, `panels.tcl` has the panels, and `views.tcl` has the part of the chart for each device. The pictures here are the same as WebP, made with ztk 1.0.0-beta.28 and tile57 0.4.0.
 
+## Make the pictures of the real app
+
+The pictures above are the design, drawn before the app. These two scripts take pictures of the app itself, with the made-up boat of the tests. Run them in `ztk/`:
+
+- `QUIET=100 ZTK_SCALE=2 test/core/boat.sh zig-out/bin/lookout design/shots.tcl CHART.pmtiles FOLDER` writes six pictures for the website, the README, and the guide: `lookout-laptop-day.png`, and the same for `panel` (the 7-inch screen of a Raspberry Pi) and `phone`, each by day and by night. All show the Severn River off Annapolis at 1:20,000. It takes 20 seconds.
+- `MOVE=1 QUIET=100 test/core/boat.sh zig-out/bin/lookout design/parts.tcl CHART.pmtiles FOLDER` writes the window with a number at each part: an SVG for the website, the same as a PNG for the book, and the list of the parts.
+
+`CHART.pmtiles` is the cell US5MD1MC, made by the tile57 of the pin. A chart that an older tile57 made shows the sign "Old charts can miss a danger" in each picture.
+
 ## Not checked
 
 Sunlight, wet hands, and a real device. The light descriptions and the depth numbers overlap on a phone. That is the drawing of the chart in tile57, and not this screen.

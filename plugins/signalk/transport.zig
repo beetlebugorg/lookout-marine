@@ -59,18 +59,23 @@ pub const max_doc = 8192;
 /// the hello. This asks for every path of every vessel, because the plugin
 /// publishes own ship AND the AIS targets the server holds.
 ///
-/// `instant` with a `minPeriod` sends each change as it happens and no faster
-/// than 200 ms. The default policy is `ideal`, which repeats a value that did
-/// not change; a repeat is a store write that elects the same number again,
-/// and at one server per connection it is what fills the host's event queue
-/// first.
+/// `instant` sends each change as it happens. The default policy is `ideal`,
+/// which repeats a value that did not change; a repeat is a store write that
+/// elects the same number again, and at one server per connection it is what
+/// fills the host's event queue first.
+///
+/// NO `minPeriod`. The reference server (signalk-server 2.38.2) keeps one clock
+/// for a path and not one for each vessel. With `minPeriod` 200, the position
+/// of one ship holds back the positions of all others for 200 ms. AIS receivers
+/// send many ships in one burst: with 60 ships and one burst each second, each
+/// ship stayed at the place that the server had for it when the stream opened.
 pub const subscribe_all =
     subscribe_body ++ "\r\n";
 
 /// The same subscription with no line terminator, for a websocket: one message
 /// is already one document, so a CR LF inside it is two bytes of noise.
 pub const subscribe_body =
-    "{\"context\":\"*\",\"subscribe\":[{\"path\":\"*\",\"policy\":\"instant\",\"minPeriod\":200}]}";
+    "{\"context\":\"*\",\"subscribe\":[{\"path\":\"*\",\"policy\":\"instant\"}]}";
 
 /// Reassembles whole JSON documents from arbitrary byte chunks.
 ///
@@ -283,5 +288,7 @@ test "the subscription is one line of the shape the spec's schema requires" {
     try t.expectEqual(@as(usize, 1), items.len);
     try t.expectEqualStrings("*", items[0].object.get("path").?.string);
     try t.expectEqualStrings("instant", items[0].object.get("policy").?.string);
-    try t.expectEqual(@as(i64, 200), items[0].object.get("minPeriod").?.integer);
+    // One clock for a path and all vessels: a limit here loses ships.
+    try t.expect(items[0].object.get("minPeriod") == null);
+    try t.expect(items[0].object.get("period") == null);
 }

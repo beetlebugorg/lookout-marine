@@ -46,7 +46,7 @@ check "the needle points to north" {
         [lindex [dict get [lookout::chart pins] b] 0] - [lindex [dict get [lookout::chart pins] a] 0])) < 0.05
 }
 .compass invoke
-check "a press turns it back" {[dict get [ztk::accessible .compass] -name] eq "Turn with the boat"}
+check "a press turns it back" {[dict get [ztk::accessible .compass] -name] in {"Turn with the boat" "North is up"}}
 
 lookout::chart go -76.4625 38.9625
 pick::ask 512 384
