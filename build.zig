@@ -685,6 +685,7 @@ pub fn build(b: *std.Build) void {
         "src/shell/extent.zig",
         "src/settings.zig",
         "src/clock.zig",
+        "src/cachedir.zig",
         "src/chartsets.zig",
         "src/plugins.zig",
         "src/plugin/store.zig",
