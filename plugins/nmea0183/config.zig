@@ -42,6 +42,11 @@ pub const Stream = struct {
     variation: lk.Variation = .{},
     /// It outlives a reconnect too: the receiver behind the gateway still hangs.
     frozen: Frozen = .{},
+    /// The receiver whose warning of its datum is up, the hash of its text, and the
+    /// last latitude.
+    datum_of: ?lk.SourceId = null,
+    datum_text: u64 = 0,
+    lat: ?f64 = null,
 };
 
 pub const Connections = lk.connections(.{

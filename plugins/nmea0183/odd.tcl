@@ -2,7 +2,7 @@
 # seconds. ztk/test/core/odd.sh sends each case after a good one.
 #     case NAME {SENTENCE ...} {PART TEXT ...}
 # @T is the time now and @D the day. Each sentence gets its checksum, but one that
-# begins with "!" goes as it is. PART is place, speed, course, or depth. A part with no
+# begins with "!" goes as it is. PART is place, speed, course, depth, or alarm. A part with no
 # word here stays as in the good one.
 set depth "SDDPT,4.2,0.0"
 proc rmc {{status A} {lat 3858.5780,N} {lon 07628.6020,W} {speed 4.9} {course 57.0} {time @T} {mode A}} {
@@ -42,3 +42,7 @@ case "GGA alone" [list "GPGGA,@T,$lat,$lon,1,08,1.0,0,M,,M,," $depth] {speed "4.
 case "GLL with no fix" [list "GPGLL,$lat,$lon,@T,V,N" $depth] $gone
 case "a GPS that hangs: the same place with the same time" [fix A $lat $lon 4.9 57.0 120000.00] $gone
 case "silence" {} {place none speed "4.9 old" course "057° old" depth "4.2 old"}
+# The boat stays on the chart, as nobody knows that the distance is right. The words say it.
+case "a GPS on the datum of Tokyo" [list "GPDTM,TOY,,0.19,S,0.25,E,0.0,W84" [rmc] $depth] {
+    alarm {{The GPS is not set to WGS 84. The boat is about 500 m from its true place on the chart. Set the datum of the GPS to WGS 84.}}
+}

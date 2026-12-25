@@ -39,6 +39,7 @@ const lk = @import("lk2");
 const parser = @import("parser.zig");
 const paths = @import("paths.zig");
 const cfg = @import("config.zig");
+const datum = @import("datum.zig");
 
 comptime {
     lk.plugin(@This());
@@ -96,6 +97,7 @@ pub fn onData(conn: *Connection, bytes: []const u8) void {
         const sentence = parser.parse(line) catch continue;
         switch (sentence) {
             .vdm => |v| upsertTarget(conn, v),
+            .dtm => |d| judgeDatum(conn, lk.sourceId(parser.talker(line)), d),
             else => publish(conn, parser.talker(line), sentence),
         }
     }
@@ -165,11 +167,44 @@ fn publish(conn: *Connection, talker: []const u8, sentence: parser.Sentence) voi
             },
             .position => |g| {
                 own_echo.here(g.lat, g.lon, now);
+                conn.state.lat = g.lat;
                 p.position(u.path.text(), .{ .lat = g.lat, .lon = g.lon });
             },
         }
     }
     _ = p.send();
+}
+
+/// Raises the warning while this receiver sends positions of another datum, and
+/// ends it when the same one sends good ones.
+fn judgeDatum(conn: *Connection, who: lk.SourceId, d: parser.Dtm) void {
+    var key_buf: [16]u8 = undefined;
+    const key = datumKey(&key_buf, conn);
+    var text: [160]u8 = undefined;
+    if (datum.warning(&text, d, conn.state.lat)) |body| {
+        // The sentence comes each second, and one warning is enough.
+        const hash = std.hash.Wyhash.hash(0, body);
+        if (conn.state.datum_of == who and conn.state.datum_text == hash) return;
+        if (lk.alertKeyed(key, .warning, datum.title, body) < 0) return;
+        conn.state.datum_of = who;
+        conn.state.datum_text = hash;
+    } else if (conn.state.datum_of == who) {
+        _ = lk.clearAlert(key);
+        conn.state.datum_of = null;
+    }
+}
+
+fn datumKey(buf: *[16]u8, conn: *Connection) []const u8 {
+    return std.fmt.bufPrint(buf, "datum:{d}", .{conn.place()}) catch "datum";
+}
+
+/// A source that is switched off sends no wrong place any more. One that only
+/// lost its line comes back the same, and must not sound again for that.
+pub fn onClose(conn: *Connection) void {
+    if (conn.enabled or conn.state.datum_of == null) return;
+    var buf: [16]u8 = undefined;
+    _ = lk.clearAlert(datumKey(&buf, conn));
+    conn.state.datum_of = null;
 }
 
 /// A number that is not an MMSI hides nobody, and the row says so.
