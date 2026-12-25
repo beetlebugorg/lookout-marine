@@ -435,3 +435,13 @@ test motion.put-3 {a part that is taken from the screen before the first step of
     update
     list [winfo ismapped .glider] [winfo x .glider] [winfo width .glider]
 } -cleanup { motion::unput .glider; destroy .glider; rest } -result {1 10 200}
+
+test motion.put-4 {a part with its anchor in the middle of an edge glides only down, and not from the side} -setup { moving phone; set ::motion::way grow } -body {
+    frame .glider -width 200 -height 40
+    motion::put .glider top -x 195 -y 72 -anchor n -width 200 -height {}
+    update
+    motion::put .glider low -x 195 -y 8 -anchor n -width 200 -height {}
+    set seen {}
+    for {set i 0} {$i < 12} {incr i} { wait 15; lappend seen [winfo x .glider] }
+    list [lsort -unique $seen] [winfo y .glider]
+} -cleanup { motion::unput .glider; destroy .glider; rest } -result {95 8}

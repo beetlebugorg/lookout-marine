@@ -260,6 +260,12 @@ proc alarm::place {x y width rows foot} {
     expr {$side eq "top" ? $high : 0}
 }
 
+# Where its upper edge is when it stands at the foot, also while it still glides there
+proc alarm::upper {} {
+    variable places
+    lindex [dict get $places foot] 1
+}
+
 # If it stands at the foot
 proc alarm::low {} {
     variable side
@@ -280,7 +286,10 @@ proc alarm::Put {side x y width foot} {
         foreach part $parts { pack $part -fill x -side $edge -pady 4 }
         if {[Bad]} { Paint $parts $side }
     }
-    ::place .alert -x $x -y [expr {$side eq "top" ? $y : $foot}] -anchor [expr {$side eq "top" ? "n" : "s"}] -width $width
+    # Its place changes when a page opens or closes below it, and when it goes to the
+    # other edge: it glides there. With the same edge and height it follows at once.
+    set at [expr {$side eq "top" ? $y : $foot}]
+    motion::put .alert $side,$at -x $x -y $at -anchor [expr {$side eq "top" ? "n" : "s"}] -width $width -height {}
 }
 
 # The second sentence stands in the line of the first one when there is room. On a
