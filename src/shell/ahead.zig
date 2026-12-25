@@ -6,6 +6,9 @@
 //!
 //! The hard part is to be quiet. In a harbor the shore is ahead at each bend, and one who
 //! hears an alarm each minute switches it off. So:
+//! - the look follows the route while the boat does. The bank straight ahead before a
+//!   bend is then no danger. Without a route the look goes along the course, and that one
+//!   is short, shortest of all for shallow water and land;
 //! - the warning has a time: what the boat reaches later than that is no danger yet;
 //! - a find must stay ahead for some looks, so a bow that turns past a pier says nothing;
 //! - one danger is one sound, and its words follow the boat. While the warning is up, it
@@ -52,13 +55,17 @@ pub const Boat = struct {
 };
 
 pub const Settings = struct {
-    /// How long before the danger the warning comes
+    /// How long before the danger the warning comes: along the route, and along the
+    /// course for all but the banks, and for the banks, which are shallow water and land.
+    /// Ten tracks through narrow channels and two at rocks gave these numbers.
     seconds: f64 = 120,
+    course_seconds: f64 = 60,
+    bank_seconds: f64 = 30,
     /// The least speed. A boat that lies at anchor or in a berth has a course that turns
     /// around and says nothing.
     least_speed: f64 = 0.75,
     /// The half width of the way: the beam of a yacht and the error of a GPS
-    side: f64 = 20,
+    side: f64 = 10,
     /// In how many looks a find must be ahead before it is a warning, and for how many
     /// it must be gone before the warning ends
     looks: u8 = 3,
@@ -74,15 +81,176 @@ pub const look_ms: i64 = 2_000;
 
 pub const Point = struct { lon: f64, lat: f64 };
 
-/// The end of the way that the boat goes in the time of the settings, or null when it is
-/// too slow to look ahead. It looks a little farther, so that a find is known when its
+/// The way that the boat goes. It begins at the boat.
+pub const Way = struct {
+    points: []const Point,
+    /// It goes along the route, and not along the course
+    route: bool,
+
+    /// The time before the danger in which the warning comes
+    pub fn seconds(w: Way, kind: Kind, s: Settings) f64 {
+        if (w.route) return s.seconds;
+        return switch (kind) {
+            .shoal, .land => s.bank_seconds,
+            else => s.course_seconds,
+        };
+    }
+};
+
+/// Looks a little farther than the time of the settings, so that a find is known when its
 /// time comes.
-pub fn end(b: Boat, s: Settings) ?Point {
+const farther = 10;
+
+/// How far the course can be from the route, in degrees, when the boat follows it
+const turn = 30;
+
+/// The boat turns this many seconds around a point of its route
+const turning = 15;
+
+/// Meters to the east and to the north of the boat
+const Plane = struct {
+    b: Boat,
+    const meter = 111_320.0;
+
+    fn at(p: Plane, q: Point) [2]f64 {
+        const east = @mod(q.lon - p.b.lon + 180, 360) - 180;
+        return .{ east * meter * @cos(std.math.degreesToRadians(p.b.lat)), (q.lat - p.b.lat) * meter };
+    }
+
+    fn back(p: Plane, v: [2]f64) Point {
+        return .{ .lon = p.b.lon + v[0] / meter / @cos(std.math.degreesToRadians(p.b.lat)), .lat = p.b.lat + v[1] / meter };
+    }
+};
+
+fn dist(a: [2]f64, b: [2]f64) f64 {
+    return std.math.hypot(b[0] - a[0], b[1] - a[1]);
+}
+
+/// The place on the line from `a` to `b` that is nearest to the boat, from 0 to 1
+fn nearest(a: [2]f64, b: [2]f64) f64 {
+    const d = [2]f64{ b[0] - a[0], b[1] - a[1] };
+    const l = d[0] * d[0] + d[1] * d[1];
+    return if (l == 0) 0 else std.math.clamp(-(a[0] * d[0] + a[1] * d[1]) / l, 0, 1);
+}
+
+fn between(a: [2]f64, b: [2]f64, u: f64) [2]f64 {
+    return .{ a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u };
+}
+
+/// The way of the boat, or null when it is too slow to look ahead. `out` holds its points.
+///
+/// `route` can be empty. `leg` is the leg of the route that the boat was on: the caller
+/// keeps it from one look to the next, and sets it to zero for another route.
+pub fn findWay(b: Boat, route: []const Point, leg: *usize, out: []Point, s: Settings) ?Way {
     if (!(b.speed >= s.least_speed) or !std.math.isFinite(b.course) or !(@abs(b.lat) < 85)) return null;
-    const m = b.speed * (s.seconds + 10);
+    if (onRoute(b, route, leg, out, s)) |points| return .{ .points = points, .route = true };
+    const m = b.speed * (@max(s.course_seconds, s.bank_seconds) + farther);
     const c = std.math.degreesToRadians(b.course);
-    const meter = 1.0 / 111_320.0;
-    return .{ .lat = b.lat + m * @cos(c) * meter, .lon = b.lon + m * @sin(c) * meter / @cos(std.math.degreesToRadians(b.lat)) };
+    out[0] = .{ .lon = b.lon, .lat = b.lat };
+    out[1] = Plane.back(.{ .b = b }, .{ m * @sin(c), m * @cos(c) });
+    return .{ .points = out[0..2], .route = false };
+}
+
+/// The next part of the route, or null when the boat does not follow it.
+fn onRoute(b: Boat, route: []const Point, leg: *usize, out: []Point, s: Settings) ?[]const Point {
+    if (route.len < 2) return null;
+    const p: Plane = .{ .b = b };
+    // At a crossing of the route with itself, the leg of the last look decides.
+    const off = @max(20, b.speed * 5);
+    var on: ?struct { leg: usize, u: f64, off: f64 } = null;
+    const last = route.len - 1;
+    for ([_][2]usize{ .{ @min(leg.*, last), @min(leg.* + 3, last) }, .{ 0, last } }) |part| {
+        for (part[0]..part[1]) |k| {
+            const from, const to = .{ p.at(route[k]), p.at(route[k + 1]) };
+            const u = nearest(from, to);
+            const d = dist(.{ 0, 0 }, between(from, to, u));
+            // The end of one leg is the start of the next one. The next one it is.
+            if (on == null or d < on.?.off + 0.01) on = .{ .leg = k, .u = u, .off = d };
+        }
+        if (on != null and on.?.off <= off) break;
+    }
+    const here = on.?;
+    if (!(here.off <= off)) return null;
+    leg.* = here.leg;
+    if (!heads(p, route, here.leg, here.u)) return null;
+
+    const need = b.speed * (s.seconds + farther);
+    const start = between(p.at(route[here.leg]), p.at(route[here.leg + 1]), here.u);
+    out[0] = .{ .lon = b.lon, .lat = b.lat };
+    var n: usize = 1;
+    var left = need;
+    var from = start;
+    // The boat comes back to its line at a small angle, and it cuts no corner.
+    var skip = here.off * 4;
+    for (route[here.leg + 1 ..]) |q| {
+        const to = p.at(q);
+        const l = dist(from, to);
+        if (n == 1 and skip > 1 and skip < @min(l, left)) {
+            if (n == out.len) return null;
+            out[n] = p.back(between(from, to, skip / l));
+            n += 1;
+        }
+        skip = 0;
+        if (n == out.len) return null;
+        if (l >= left) {
+            out[n] = p.back(between(from, to, left / l));
+            return out[0 .. n + 1];
+        }
+        left -= l;
+        from = to;
+        // tile57 takes no leg without a length.
+        if (l < 0.5) continue;
+        out[n] = q;
+        n += 1;
+    }
+    // Nobody knows where the boat goes after the end of its route.
+    if (n < 2 or need - left < b.speed * s.bank_seconds) return null;
+    return out[0..n];
+}
+
+/// If the course of the boat is one of the route. Near to a point of the route, it can be
+/// each one from the leg before it to the leg after it.
+fn heads(p: Plane, route: []const Point, leg: usize, u: f64) bool {
+    const course = p.b.course;
+    const now = bearing(p.at(route[leg]), p.at(route[leg + 1])) orelse course;
+    if (@abs(angle(now, course)) <= turn) return true;
+    const near = p.b.speed * turning;
+    const from, const to = .{ p.at(route[leg]), p.at(route[leg + 1]) };
+    const l = dist(from, to);
+    // Back from here, and on from here
+    var k = leg;
+    var m = l * u;
+    while (k > 0 and m < near) {
+        k -= 1;
+        const a, const b = .{ p.at(route[k]), p.at(route[k + 1]) };
+        if (bearing(a, b)) |c| if (inside(c, now, course)) return true;
+        m += dist(a, b);
+    }
+    k = leg + 1;
+    m = l * (1 - u);
+    while (k + 1 < route.len and m < near) : (k += 1) {
+        const a, const b = .{ p.at(route[k]), p.at(route[k + 1]) };
+        if (bearing(a, b)) |c| if (inside(now, c, course)) return true;
+        m += dist(a, b);
+    }
+    return false;
+}
+
+fn bearing(a: [2]f64, b: [2]f64) ?f64 {
+    if (dist(a, b) < 0.5) return null;
+    return std.math.radiansToDegrees(std.math.atan2(b[0] - a[0], b[1] - a[1]));
+}
+
+/// From one direction to another, from -180 to 180
+fn angle(a: f64, b: f64) f64 {
+    return @mod(b - a + 180, 360) - 180;
+}
+
+/// If a course lies in the turn from `a` to `b`
+fn inside(a: f64, b: f64, course: f64) bool {
+    const all = angle(a, b);
+    const part = angle(a, course);
+    return if (all >= 0) part >= -turn and part <= all + turn else part <= turn and part >= all - turn;
 }
 
 pub const State = struct {
@@ -116,8 +284,8 @@ pub const Watch = struct {
     follow: f64 = 0,
     other: u8 = 0,
 
-    /// One look. True when the warning sounds: it is new, or a find is much nearer.
-    pub fn look(w: *Watch, b: Boat, finds: []const Find, s: Settings) bool {
+    /// One look along `ahead`. True when the warning sounds: it is new, or a find is much nearer.
+    pub fn look(w: *Watch, b: Boat, ahead: Way, finds: []const Find, s: Settings) bool {
         w.state.blind = null;
         w.since +|= 1;
         const went = b.speed * @as(f64, look_ms) / 1000;
@@ -132,7 +300,7 @@ pub const Watch = struct {
                 },
                 else => {},
             }
-            if (!counts(f, s) or f.along > b.speed * s.seconds) continue;
+            if (!counts(f, s) or f.along > b.speed * ahead.seconds(f.kind, s)) continue;
             if (near == null or f.along < near.?.along) near = f;
         }
         const f = near orelse {
@@ -201,13 +369,90 @@ const t = std.testing;
 const sailing: Boat = .{ .lon = -76.45, .lat = 38.97, .course = 90, .speed = 3 };
 
 test "the way goes along the course, and a boat that lies still has none" {
-    const e = end(sailing, .{}).?;
+    var leg: usize = 0;
+    var out: [8]Point = undefined;
+    const w = findWay(sailing, &.{}, &leg, &out, .{}).?;
+    try t.expect(!w.route and w.points.len == 2);
+    const e = w.points[1];
     try t.expectApproxEqAbs(38.97, e.lat, 1e-9);
-    try t.expectApproxEqAbs(390.0, (e.lon + 76.45) * 111_320 * @cos(std.math.degreesToRadians(38.97)), 0.5);
+    try t.expectApproxEqAbs(210.0, (e.lon + 76.45) * 111_320 * @cos(std.math.degreesToRadians(38.97)), 0.5);
     for ([_]f64{ 0, 0.5, std.math.nan(f64) }) |speed| {
         var b = sailing;
         b.speed = speed;
-        try t.expectEqual(null, end(b, .{}));
+        try t.expectEqual(null, findWay(b, &.{}, &leg, &out, .{}));
+    }
+}
+
+/// Along a route, where all has the same time
+const routed: Way = .{ .points = &.{}, .route = true };
+
+/// A place in meters from the boat `sailing`
+fn place(east: f64, north: f64) Point {
+    return Plane.back(.{ .b = sailing }, .{ east, north });
+}
+
+fn boatAt(east: f64, north: f64, course: f64) Boat {
+    const q = place(east, north);
+    return .{ .lon = q.lon, .lat = q.lat, .course = course, .speed = 3 };
+}
+
+test "the look follows the route around a bend, and the course when the boat leaves it" {
+    // East for 300 m, and then north for 1000 m
+    const route = [_]Point{ place(0, 0), place(300, 0), place(300, 1000) };
+    var out: [8]Point = undefined;
+    const Case = struct { east: f64, north: f64, course: f64, route: bool };
+    for ([_]Case{
+        .{ .east = 100, .north = 3, .course = 88, .route = true },
+        .{ .east = 280, .north = 0, .course = 90, .route = true },
+        // In the turn
+        .{ .east = 295, .north = 8, .course = 45, .route = true },
+        .{ .east = 303, .north = 20, .course = 2, .route = true },
+        // It did not turn, it goes across, it goes back, and it is too far off
+        .{ .east = 330, .north = 0, .course = 90, .route = false },
+        .{ .east = 100, .north = 0, .course = 180, .route = false },
+        .{ .east = 100, .north = 0, .course = 270, .route = false },
+        .{ .east = 100, .north = 40, .course = 90, .route = false },
+        // The end of the route is near
+        .{ .east = 300, .north = 930, .course = 0, .route = false },
+    }) |c| {
+        var leg: usize = 0;
+        const b = boatAt(c.east, c.north, c.course);
+        const w = findWay(b, &route, &leg, &out, .{}).?;
+        errdefer std.debug.print("at {d} {d} on {d}\n", .{ c.east, c.north, c.course });
+        try t.expectEqual(c.route, w.route);
+        // The way begins at the boat and has the length of the time of the look.
+        try t.expectApproxEqAbs(b.lon, w.points[0].lon, 1e-9);
+        const p: Plane = .{ .b = b };
+        var m: f64 = 0;
+        for (w.points[1..], w.points[0 .. w.points.len - 1]) |to, from| m += dist(p.at(from), p.at(to));
+        try t.expectApproxEqAbs(@as(f64, if (c.route) 390 else 210), m, @as(f64, if (c.route) 25 else 1));
+    }
+}
+
+test "a route that crosses itself stays on its leg, and the 180th meridian is no end" {
+    // A loop: east along the start, around, and south over the first leg
+    const loop = [_]Point{ place(-500, 0), place(500, 0), place(500, 500), place(0, 500), place(0, -500) };
+    var out: [8]Point = undefined;
+    var leg: usize = 0;
+    var w = findWay(boatAt(0, 1, 90), &loop, &leg, &out, .{}).?;
+    try t.expect(w.route and leg == 0);
+    leg = 3;
+    w = findWay(boatAt(1, 0, 180), &loop, &leg, &out, .{}).?;
+    try t.expect(w.route and leg == 3);
+
+    const line = [_]Point{ .{ .lon = 179.99, .lat = 0 }, .{ .lon = -179.98, .lat = 0 } };
+    leg = 0;
+    w = findWay(.{ .lon = 179.999, .lat = 0, .course = 90, .speed = 3 }, &line, &leg, &out, .{}).?;
+    try t.expect(w.route);
+}
+
+test "along the course a bank warns later than a rock, and a rock later than along the route" {
+    const course: Way = .{ .points = &.{}, .route = false };
+    for ([_]struct { way: Way, kind: Kind, seconds: f64 }{ .{ .way = course, .kind = .shoal, .seconds = 30 }, .{ .way = course, .kind = .danger, .seconds = 60 }, .{ .way = routed, .kind = .shoal, .seconds = 120 } }) |c| {
+        var w: Watch = .{};
+        var left: f64 = 500;
+        while (!w.look(sailing, c.way, &.{.{ .kind = c.kind, .along = left }}, .{})) left -= 6;
+        try t.expectApproxEqAbs(c.seconds * 3, left, 20);
     }
 }
 
@@ -223,7 +468,7 @@ fn sail(w: *Watch, m: f64, finds: []const Find, out: []f64) []f64 {
             now[k].along = @max(0, f.along - way);
             k += 1;
         };
-        if (!w.look(sailing, now[0..k], .{})) continue;
+        if (!w.look(sailing, routed, now[0..k], .{})) continue;
         out[n] = way;
         n += 1;
     }
@@ -251,9 +496,9 @@ test "a rock that comes up in front of a shoal sounds" {
     var w: Watch = .{};
     const shoal = Find{ .kind = .shoal, .along = 330 };
     var sounds: usize = 0;
-    for (0..9) |_| sounds += @intFromBool(w.look(sailing, &.{shoal}, .{}));
+    for (0..9) |_| sounds += @intFromBool(w.look(sailing, routed, &.{shoal}, .{}));
     try t.expectEqual(1, sounds);
-    for (0..3) |_| sounds += @intFromBool(w.look(sailing, &.{ shoal, .{ .kind = .danger, .along = 75 } }, .{}));
+    for (0..3) |_| sounds += @intFromBool(w.look(sailing, routed, &.{ shoal, .{ .kind = .danger, .along = 75 } }, .{}));
     try t.expectEqual(2, sounds);
     try t.expectEqual(Kind.danger, w.state.warning.?.kind);
 }
@@ -282,7 +527,7 @@ test "a beacon sounds near to the line, and a buoy never" {
     for ([_]struct { near: f64, class: []const u8, n: usize }{ .{ .near = 2, .class = "BCNLAT", .n = 1 }, .{ .near = 9, .class = "BCNLAT", .n = 0 }, .{ .near = 0, .class = "BOYLAT", .n = 0 } }) |c| {
         var w: Watch = .{};
         var sounds: usize = 0;
-        for (0..9) |_| sounds += @intFromBool(w.look(sailing, &.{.{ .kind = .aid, .along = 100, .near = c.near, .fixed = fixed(c.class) }}, .{}));
+        for (0..9) |_| sounds += @intFromBool(w.look(sailing, routed, &.{.{ .kind = .aid, .along = 100, .near = c.near, .fixed = fixed(c.class) }}, .{}));
         try t.expectEqual(c.n, sounds);
     }
 }
@@ -290,34 +535,34 @@ test "a beacon sounds near to the line, and a buoy never" {
 test "a bow that turns past a pier says nothing" {
     var w: Watch = .{};
     const pier = [_]Find{.{ .kind = .land, .along = 60 }};
-    for (0..2) |_| try t.expect(!w.look(sailing, &pier, .{}));
-    try t.expect(!w.look(sailing, &.{}, .{}));
-    for (0..2) |_| try t.expect(!w.look(sailing, &pier, .{}));
+    for (0..2) |_| try t.expect(!w.look(sailing, routed, &pier, .{}));
+    try t.expect(!w.look(sailing, routed, &.{}, .{}));
+    for (0..2) |_| try t.expect(!w.look(sailing, routed, &pier, .{}));
     try t.expectEqual(null, w.state.warning);
 }
 
 test "a warning stays when one look misses it, and a danger that is a little nearer makes no sound" {
     var w: Watch = .{};
-    for (0..3) |_| _ = w.look(sailing, &.{.{ .kind = .land, .along = 200 }}, .{});
-    for (0..4) |_| try t.expect(!w.look(sailing, &.{}, .{}));
-    try t.expect(!w.look(sailing, &.{ .{ .kind = .shoal, .along = 120 }, .{ .kind = .land, .along = 190 } }, .{}));
+    for (0..3) |_| _ = w.look(sailing, routed, &.{.{ .kind = .land, .along = 200 }}, .{});
+    for (0..4) |_| try t.expect(!w.look(sailing, routed, &.{}, .{}));
+    try t.expect(!w.look(sailing, routed, &.{ .{ .kind = .shoal, .along = 120 }, .{ .kind = .land, .along = 190 } }, .{}));
     try t.expectEqual(Kind.shoal, w.state.warning.?.kind);
-    for (0..5) |_| _ = w.look(sailing, &.{}, .{});
+    for (0..5) |_| _ = w.look(sailing, routed, &.{}, .{});
     try t.expectEqual(null, w.state.warning);
 }
 
 test "in shallow water the shallow water is no news, but a rock is" {
     var w: Watch = .{};
     const here = Find{ .kind = .shoal, .along = 0 };
-    for (0..9) |_| try t.expect(!w.look(sailing, &.{here}, .{}));
+    for (0..9) |_| try t.expect(!w.look(sailing, routed, &.{here}, .{}));
     var sounds: usize = 0;
-    for (0..9) |_| sounds += @intFromBool(w.look(sailing, &.{ here, .{ .kind = .danger, .along = 100 } }, .{}));
+    for (0..9) |_| sounds += @intFromBool(w.look(sailing, routed, &.{ here, .{ .kind = .danger, .along = 100 } }, .{}));
     try t.expectEqual(1, sounds);
 }
 
 test "buoys and areas with a rule are no warning, and a way with no chart says so" {
     var w: Watch = .{};
-    for (0..9) |_| try t.expect(!w.look(sailing, &.{ .{ .kind = .aid, .along = 20 }, .{ .kind = .area, .along = 30 }, .{ .kind = .no_chart, .along = 250 } }, .{}));
+    for (0..9) |_| try t.expect(!w.look(sailing, routed, &.{ .{ .kind = .aid, .along = 20 }, .{ .kind = .area, .along = 30 }, .{ .kind = .no_chart, .along = 250 } }, .{}));
     try t.expectEqual(250, w.state.blind.?);
     try t.expectEqual(null, w.state.warning);
 }
