@@ -32,28 +32,44 @@ interface lookout {
 
     // ---- The boat. Rights: read-boat, write-boat ------------------------------
 
-    // A path has the name of Signal K, such as "environment.wind.speedTrue". A
-    // position is two paths, `navigation.position.latitude` and `.longitude`.
-    // All values stay the same until the plugin returns.
+    // A path has the name of Signal K, such as "environment.wind.speedTrue". All
+    // values stay the same until the plugin returns. NaN is no value.
+    //
+    // With more than one source for a value, the app takes the first good one in
+    // the order that the person gave them, and goes to the next when it gets old.
     value: func(path: string) -> f64;
-    // The seconds since the value came. NaN with no value.
-    value-age: func(path: string) -> f64;
-    // Calls back after a change of one of these, at most 10 times each second.
+    // LAT LON of one source, never a mix of two.
+    position: func() -> list<f64>;
+    // The seconds since the value came. "navigation.position" is the position.
+    age: func(path: string) -> f64;
+    // `old` is a value that is too old to act on. Draw it as old.
+    enum health { good, old, none }
+    health-of: func(path: string) -> health;
+    // Calls back after a change of one of these, and when one of them gets old or
+    // goes away. At most 10 times each second.
     watch: func(paths: list<string>, c: callback) -> handle;
-    // Gives values to the boat, all of them or none. This is also how a plugin
-    // talks to other plugins: a path with the ID of the plugin in front, such as
-    // "org.example.polar.target", is its own.
-    publish: func(source: string, paths: list<string>, values: list<f64>) -> bool;
+    // Gives values to the boat, all of them or none. `age` is how old they are, in
+    // seconds. NaN says that the source has no value any more. This is also how a
+    // plugin talks to other plugins: a path with the ID of the plugin in front, such
+    // as "org.example.polar.target", is its own.
+    publish: func(source: string, paths: list<string>, values: list<f64>, age: f64) -> bool;
+    publish-position: func(source: string, lat: f64, lon: f64, age: f64) -> bool;
 
     // ---- Ships and marks of AIS. Rights: read-ships, write-ships ----------------
 
-    enum ship-field { lat, lon, speed, course, heading, cpa, tcpa, age, aid }
+    // Speed, course, and heading are those of the ship. `cpa` and `tcpa` are the
+    // closest pass and the time to it. `kind` is the number of the type of ship or
+    // aid that AIS sends. The last five are 1 or 0: an aid, an aid that exists only
+    // on the radio, an aid that left its place, a beacon of distress, and a beacon
+    // that somebody only tests.
+    enum ship-field { mmsi, lat, lon, speed, course, heading, cpa, tcpa, age, kind, aid, virtual, off-place, distress, test }
+    // All ships in one list: the 15 fields of the first ship, then of the next one.
     ships: func() -> list<f64>;
-    ship: func(mmsi: f64, f: ship-field) -> f64;
     ship-name: func(mmsi: f64) -> string;
+    // After a change, and when a ship gets old or goes away.
     ships-watch: func(c: callback) -> handle;
-    // One number for each field in the order of `ship-field`. NaN leaves it.
-    ship-publish: func(source: string, mmsi: f64, name: string, fields: list<f64>) -> bool;
+    // Gives one ship with its 15 fields. NaN leaves a field as it is.
+    ship-publish: func(source: string, name: string, fields: list<f64>) -> bool;
 
     // ---- The layer on the chart. Right: draw ----------------------------------------
 
@@ -62,12 +78,14 @@ interface lookout {
     // app moves it with the chart in the same frame. The names are those of the
     // canvas of `tk`.
     enum color { boat, ship, danger, track, port, starboard, warning, own }
-    enum sign { boat, ship, mark, dot }
+    enum sign { boat, ship, aid, distress, mark, dot }
     layer-line: func(points: list<f64>, c: color, width: f64, dash: bool) -> item;
     layer-area: func(points: list<f64>, c: color, opacity: f64) -> item;
     layer-sign: func(s: sign, lat: f64, lon: f64, turn: f64, c: color) -> item;
     layer-text: func(lat: f64, lon: f64, text: string, c: color) -> item;
     item-coords-set: func(i: item, points: list<f64>);
+    // Something that is too old to act on: the app draws an outline and no fill.
+    item-old: func(i: item, on: bool);
     // The item moves with the boat between two positions.
     item-follow: func(i: item, on: bool);
     // A tap. With a title, the app shows its own card with these lines too.
@@ -83,7 +101,8 @@ interface lookout {
     // One number of the plugin, which the app draws like speed and depth. A press
     // opens the panel.
     enum unit { none, meters, meters-per-second, degrees, kelvin, seconds, percent }
-    bar: func(name: string, value: f64, u: unit, age: f64);
+    // The app greys it when it is `old`.
+    bar: func(name: string, value: f64, u: unit, h: health);
 
     // ---- Alarms. Right: alarm -------------------------------------------------------------
 
@@ -91,8 +110,9 @@ interface lookout {
     // on the chart that it is about, or 0.
     enum level { alarm, warning, notice }
     alarm: func(key: string, l: level, title: string, text: string, show: item) -> bool;
-    // Its reason is over. Only the person ends an alarm that sounded.
-    alarm-over: func(key: string);
+    // Its reason is over, and `text` says how it ended, such as "It passed 0.3 miles
+    // away". Only the person puts away an alarm that sounded.
+    alarm-over: func(key: string, text: string);
 
     // ---- The network. Rights: tcp, udp, http, web-socket, each with its hosts ----------
 
@@ -103,6 +123,8 @@ interface lookout {
     web-socket: func(url: string, c: callback) -> handle;
     http-get: func(url: string, c: callback) -> handle;
     send: func(h: handle, data: list<u8>) -> bool;
+    // The same as text, which a WebSocket tells apart from bytes.
+    send-text: func(h: handle, text: string) -> bool;
     event-net: func() -> net-event;
     // The data, or why it closed. For `http-get`, all of the body with `closed`.
     event-data: func() -> list<u8>;
@@ -110,7 +132,8 @@ interface lookout {
 
     // ---- Settings, storage, and files. Rights: store, files -----------------------------------
 
-    // The manifest names the settings, and the app shows them. An item of a list
+    // The manifest names the settings, and the app shows them. It also names the
+    // services that the app looks for in the network of the boat. An item of a list
     // is a part of the key, such as "servers/local/host".
     setting: func(key: string) -> string;
     setting-items: func(key: string) -> list<string>;

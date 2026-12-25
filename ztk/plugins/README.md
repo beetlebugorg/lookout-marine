@@ -7,7 +7,7 @@ A plugin is one WebAssembly module and a manifest. It is a program of ztk that c
 | Import | What it gives | Functions |
 |---|---|---|
 | `tk` | Its panel: buttons, fields, text, a canvas. It is the window API of ztk, with no change | 91 |
-| `lookout` | The boat, the ships, a layer on the chart, a number in the bar, alarms, the network, settings | 50 |
+| `lookout` | The boat, the ships, a layer on the chart, a number in the bar, alarms, the network, settings | 54 |
 
 So a program that runs in ztk today is a panel of Lookout with no change. The kits for Rust, Go, C, and JavaScript come from the same generator as those of ztk.
 
@@ -35,7 +35,7 @@ pub fn app_init() void {
     boat.watch(&.{ "environment.wind.speedTrue", "environment.wind.directionTrue" }, struct {
         fn wind() void {
             draw(dial, boat.value("environment.wind.speedTrue"), boat.value("environment.wind.directionTrue"));
-            boat.bar("Wind", boat.value("environment.wind.speedTrue"), .meters_per_second, boat.age("environment.wind.speedTrue"));
+            boat.bar("Wind", boat.value("environment.wind.speedTrue"), .meters_per_second, boat.healthOf("environment.wind.speedTrue"));
         }
     }.wind);
 }
@@ -44,6 +44,7 @@ pub fn app_init() void {
 - One callback runs at a time, and the values stay the same until it returns.
 - An event that comes in this time waits.
 - A watch calls back at most 10 times each second, with the newest values.
+- It also calls back when a value gets old or goes away, so a plugin never shows an old boat as a live one.
 
 ## There is no bus
 
@@ -85,7 +86,7 @@ The manifest asks, and the person says yes to each one. A call without its right
 | 5 | `signalk` | WebSocket, and lists of servers | 1,901 |
 | 6 | `ais` | The collision alarm. It goes last | 1,764 |
 
-Each one runs beside the old one on the same recording first. It takes over when both give the same. After the sixth one the old interface goes away, with its kit of 6,248 lines.
+Each one runs beside the old one on the same recording first. It takes over when both give the same. For `signalk` and `nmea0183`, that includes the 57 cases that Cole ran on 25 December. After the sixth one the old interface goes away, with its kit of 6,248 lines.
 
 ## What goes away
 
