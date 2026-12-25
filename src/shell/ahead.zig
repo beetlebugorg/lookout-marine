@@ -115,18 +115,42 @@ const gps_error = 5;
 /// The boat turns this many seconds around a point of its route
 const turning = 15;
 
-/// Meters to the east and to the north of the boat
+/// Meters to the east and to the north of the boat, on the plane of Mercator: a leg of a
+/// route has one course, so it is a straight line there, also when it is long.
 const Plane = struct {
     b: Boat,
-    const meter = 111_320.0;
+    const degree = 111_320.0;
 
     fn at(p: Plane, q: Point) [2]f64 {
-        const east = @mod(q.lon - p.b.lon + 180, 360) - 180;
-        return .{ east * meter * @cos(std.math.degreesToRadians(p.b.lat)), (q.lat - p.b.lat) * meter };
+        return p.from(.{ .lon = p.b.lon, .lat = p.b.lat }, q);
+    }
+
+    /// The way from one place to another, the shorter one around the world
+    fn from(p: Plane, a: Point, q: Point) [2]f64 {
+        const m = p.meters();
+        return .{ (@mod(q.lon - a.lon + 180, 360) - 180) * m, (north(q.lat) - north(a.lat)) * m };
+    }
+
+    /// The two ends of a leg
+    fn leg(p: Plane, route: []const Point, k: usize) [2][2]f64 {
+        const a = p.at(route[k]);
+        const d = p.from(route[k], route[k + 1]);
+        return .{ a, .{ a[0] + d[0], a[1] + d[1] } };
     }
 
     fn back(p: Plane, v: [2]f64) Point {
-        return .{ .lon = p.b.lon + v[0] / meter / @cos(std.math.degreesToRadians(p.b.lat)), .lat = p.b.lat + v[1] / meter };
+        const m = p.meters();
+        const y = std.math.degreesToRadians(north(p.b.lat) + v[1] / m);
+        return .{ .lon = p.b.lon + v[0] / m, .lat = std.math.radiansToDegrees(std.math.atan(std.math.sinh(y))) };
+    }
+
+    /// The meters of one degree of longitude, where the boat is
+    fn meters(p: Plane) f64 {
+        return degree * @cos(std.math.degreesToRadians(p.b.lat));
+    }
+
+    fn north(lat: f64) f64 {
+        return std.math.radiansToDegrees(std.math.asinh(@tan(std.math.degreesToRadians(std.math.clamp(lat, -85, 85)))));
     }
 };
 
@@ -163,30 +187,31 @@ pub fn findWay(b: Boat, route: []const Point, leg: *usize, out: []Point, s: Sett
 fn onRoute(b: Boat, route: []const Point, leg: *usize, out: []Point, s: Settings) ?Way {
     if (route.len < 2) return null;
     const p: Plane = .{ .b = b };
-    // At a crossing of the route with itself, the leg of the last look decides.
+    // Only a leg with the course of the boat counts. At a crossing of the route with
+    // itself, the legs after the one of the last look come first.
     const off = @max(20, b.speed * 5);
     var on: ?struct { leg: usize, u: f64, off: f64 } = null;
     const last = route.len - 1;
     for ([_][2]usize{ .{ @min(leg.*, last), @min(leg.* + 3, last) }, .{ 0, last } }) |part| {
         for (part[0]..part[1]) |k| {
-            const from, const to = .{ p.at(route[k]), p.at(route[k + 1]) };
+            const from, const to = p.leg(route, k);
             const u = nearest(from, to);
             const d = dist(.{ 0, 0 }, between(from, to, u));
+            if (!(d <= off) or !heads(p, route, k, u)) continue;
             // The end of one leg is the start of the next one. The next one it is.
             if (on == null or d < on.?.off + 0.01) on = .{ .leg = k, .u = u, .off = d };
         }
-        if (on != null and on.?.off <= off) break;
+        if (on != null) break;
     }
-    const here = on.?;
-    if (!(here.off <= off)) return null;
+    const here = on orelse return null;
     leg.* = here.leg;
-    if (!heads(p, route, here.leg, here.u)) return null;
 
     const need = b.speed * (s.seconds + farther);
     // A boat beside its route can go on beside it, onto a rock that the route avoids. So
     // the look has room for both. The first meters are the error of the GPS.
     const side = s.side + @max(0, here.off - gps_error);
-    const start = between(p.at(route[here.leg]), p.at(route[here.leg + 1]), here.u);
+    const first = p.leg(route, here.leg);
+    const start = between(first[0], first[1], here.u);
     out[0] = .{ .lon = b.lon, .lat = b.lat };
     var n: usize = 1;
     var left = need;
@@ -223,24 +248,24 @@ fn onRoute(b: Boat, route: []const Point, leg: *usize, out: []Point, s: Settings
 /// each one from the leg before it to the leg after it.
 fn heads(p: Plane, route: []const Point, leg: usize, u: f64) bool {
     const course = p.b.course;
-    const now = bearing(p.at(route[leg]), p.at(route[leg + 1])) orelse course;
+    const from, const to = p.leg(route, leg);
+    const now = bearing(from, to) orelse course;
     if (@abs(angle(now, course)) <= turn) return true;
     const near = p.b.speed * turning;
-    const from, const to = .{ p.at(route[leg]), p.at(route[leg + 1]) };
     const l = dist(from, to);
     // Back from here, and on from here
     var k = leg;
     var m = l * u;
     while (k > 0 and m < near) {
         k -= 1;
-        const a, const b = .{ p.at(route[k]), p.at(route[k + 1]) };
+        const a, const b = p.leg(route, k);
         if (bearing(a, b)) |c| if (inside(c, now, course)) return true;
         m += dist(a, b);
     }
     k = leg + 1;
     m = l * (1 - u);
     while (k + 1 < route.len and m < near) : (k += 1) {
-        const a, const b = .{ p.at(route[k]), p.at(route[k + 1]) };
+        const a, const b = p.leg(route, k);
         if (bearing(a, b)) |c| if (inside(now, c, course)) return true;
         m += dist(a, b);
     }
@@ -473,6 +498,8 @@ test "a route that crosses itself stays on its leg, and the 180th meridian is no
 
     const line = [_]Point{ .{ .lon = 179.99, .lat = 0 }, .{ .lon = -179.98, .lat = 0 } };
     leg = 0;
+    // From Iris: this leg does not go around the world, past a boat at the longitude 0.
+    try t.expect(!findWay(.{ .lon = 0, .lat = 0, .course = 270, .speed = 3 }, &line, &leg, &out, .{}).?.route);
     w = findWay(.{ .lon = 179.999, .lat = 0, .course = 90, .speed = 3 }, &line, &leg, &out, .{}).?;
     try t.expect(w.route);
 }
@@ -485,6 +512,23 @@ test "along the course a bank warns later than a rock, and a rock later than alo
         while (!w.look(sailing, c.way, &.{.{ .kind = c.kind, .along = left }}, .{})) left -= 6;
         try t.expectApproxEqAbs(c.seconds * 3, left, 20);
     }
+}
+
+test "a boat keeps to its route over a crossing, and on a leg of 60 miles" {
+    // From Iris: the leg that comes back is nearer than the one of the boat for some looks.
+    const loop = [_]Point{ place(-500, 0), place(500, 0), place(0, 500), place(0, -500) };
+    var out: [8]Point = undefined;
+    var leg: usize = 0;
+    var x: f64 = -60;
+    while (x <= 60) : (x += 6) {
+        try t.expect(findWay(boatAt(x, 8, 90), &loop, &leg, &out, .{}).?.route);
+        try t.expectEqual(0, leg);
+    }
+    // One course goes over the middle of the Mercator map, and not of the degrees.
+    const long = [_]Point{ .{ .lon = -76, .lat = 38 }, .{ .lon = -75, .lat = 39 } };
+    leg = 0;
+    const w = findWay(.{ .lon = -75.5, .lat = 38.50175, .course = 38, .speed = 3 }, &long, &leg, &out, .{}).?;
+    try t.expect(w.route and w.side == 10);
 }
 
 /// Sails to finds that lie still, for `m` meters, and gives the way at each sound.
