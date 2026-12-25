@@ -43,8 +43,8 @@ page::define Plugins plugin::List
 page::define Plugin plugin::One plugin::Name
 page::define Install plugin::Question plugin::Asks
 page::section "Boat data" plugin::Linked
-page::section Ships
-page::section Alarms
+page::section Ships {plugin::Says vessels}
+page::section Alarms {plugin::Limit alarms}
 page::section Plugins
 
 # ---- What a plugin says for the mariner
@@ -274,6 +274,40 @@ proc plugin::Linked {} {
     if {!$known} return
     foreach p $all { foreach i [dict get $p items] { if {[dict get $i state] eq "connected"} { return Connected } } }
     return "Not connected"
+}
+
+# What the first plugin with settings for SECTION says of its work, for example
+# "5 targets". Its status can have more after a comma, and there is no room for it.
+proc plugin::Says {section} {
+    foreach {p -} [For $section] {
+        set text [string trim [lindex [split [dict get $p detail] ,] 0]]
+        if {$text ne ""} { return [string toupper $text 0 0] }
+    }
+}
+
+# "Off" when a switch of the section is off, else its first number
+proc plugin::Limit {section} {
+    set number ""
+    foreach {p all} [For $section] {
+        foreach s $all {
+            dict with s {}
+            if {$kind eq "toggle" && !$value} { return Off }
+            if {$kind eq "number" && $number eq ""} { set number [Text $s $value] }
+        }
+    }
+    return $number
+}
+
+# Each plugin that runs and has settings for SECTION, with these settings
+proc plugin::For {section} {
+    variable all
+    Watch
+    set out {}
+    foreach p $all {
+        set mine [lmap s [dict get $p settings] { if {[dict get $s section] ne $section} continue; set s }]
+        if {$mine ne "" && [dict get $p live]} { lappend out $p $mine }
+    }
+    return $out
 }
 
 proc plugin::Switch {id key item on} {

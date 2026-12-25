@@ -1974,6 +1974,21 @@ test boat.connections-6 {the state of a connection is in the words of a sailor} 
 
 set ::tides {id org.example.tides name "Tides" version 1.0 rights {"Draw on the chart." "Fetch data from: tides.example.org."}}
 
+test settings.says-1 {the rows of ships and alarms say what is so now} -body {
+    screen_on phone
+    proc row {name} { [drive::find $name -role button] cget -text }
+    proc now {} { plugin::Ask; update; list [plugin::Says vessels] [plugin::Limit alarms] }
+    page::open Settings
+    set out [list [now]]
+    set ::core::plugins [lmap p $::core::plugins { if {[dict get $p id] eq "org.beetlebug.ais"} { dict set p detail "5 targets, 1 in CPA alarm" }; set p }]
+    lappend out [now] [row Ships] [row Alarms]
+    plugin::Set org.beetlebug.ais cpa_alarm 0
+    update
+    lappend out [row Alarms]
+    set ::core::plugins {}
+    lappend out [now]
+} -result {{{} {0.5 nm}} {{5 targets} {0.5 nm}} {5 targets} {0.5 nm} Off {{} {}}}
+
 test plugin.grants-1 {a right goes off, and the page says so} -body {
     screen_on phone
     page::open Plugins
