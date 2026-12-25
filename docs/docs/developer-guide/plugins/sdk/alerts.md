@@ -62,6 +62,23 @@ back. The `ais` plugin ends its alarm when the two vessels have been past each
 other for 30 seconds. Two boats that swing in the waves pass each other again
 and again, and each time would sound anew.
 
+## Keeping an alarm through a crash
+
+When your plugin breaks, Lookout keeps each alarm that nobody answered, and it
+still sounds. A crash says nothing about the anchor. Warnings, and alarms that
+somebody answered, go.
+
+The new instance knows nothing of all that. Raise the alarm again if the danger is
+still there, with the same key: it is then the same alarm, and not a second one.
+
+Your plugin can only know that the danger is still there if it knows what it was
+watching. Keep that in [`lk.saved`](../recipes.md#keeping-state-between-runs): the
+place of the anchor and the radius of its circle, for example. A plugin that only
+looks at the world, such as one that watches the ships, sees the danger again by
+itself.
+
+An update of your plugin takes all its alerts away, as a person started it.
+
 ## Keeping a moving figure out of the body
 
 Without a key, Lookout can only tell your alerts apart by their title and their
