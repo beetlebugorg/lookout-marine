@@ -83,6 +83,10 @@ pub fn verify(line: []const u8) bool {
 /// anyway and could split into two plausible-looking halves. Bytes before
 /// the first `$`/`!` of a line are skipped, so a mid-sentence connect
 /// resynchronises on the next line.
+///
+/// A `$` or `!` inside a line starts a new one. The standard reserves both, so
+/// there one sentence was cut off and the next came with no terminator between
+/// them. The cut one is lost, and the whole one behind it is not.
 pub const Feeder = struct {
     buf: []u8,
     len: usize = 0,
@@ -99,6 +103,8 @@ pub const Feeder = struct {
         bad_checksum: u64 = 0,
         no_checksum: u64 = 0,
         oversize: u64 = 0,
+        /// Lines cut off by the start of the next one.
+        cut: u64 = 0,
     };
 
     pub fn init(buf: []u8) Feeder {
@@ -145,6 +151,11 @@ pub const Feeder = struct {
                     f.ready = true;
                     f.len = n;
                     return line;
+                }
+                if (c == '$' or c == '!') {
+                    if (f.len > 0) f.stats.cut += 1;
+                    f.dropping = false;
+                    f.len = 0;
                 }
                 if (f.dropping) continue;
                 // Resync: a line begins at its sentinel, never mid-field.
@@ -1389,6 +1400,27 @@ test "the feeder resyncs past leading junk and bare LF" {
     try testing.expectEqualStrings(fx.hdt, it2.next().?);
     try testing.expectEqualStrings(fx.mwd, it2.next().?);
     try testing.expect(it2.next() == null);
+}
+
+test "a sentence cut by the network does not take the next one with it" {
+    var line_buf: [128]u8 = undefined;
+    var f = Feeder.init(&line_buf);
+    // A gateway lost its Wi-Fi in the middle of an RMC and went on with a
+    // whole heading. A TAG block stands before the third sentence.
+    var buf: [512]u8 = undefined;
+    const bytes = try std.fmt.bufPrint(&buf, "{s}{s}\r\n{s}\\s:gw1*68\\{s}\r\n", .{
+        fx.rmc[0..30], fx.hdt, fx.gga[0..12], fx.aivdm_type1,
+    });
+    // One byte at a time is the worst that a network can do.
+    var got: usize = 0;
+    for (bytes) |*b| {
+        var it = f.feed(b[0..1]);
+        while (it.next()) |line| : (got += 1)
+            try testing.expectEqualStrings(if (got == 0) fx.hdt else fx.aivdm_type1, line);
+    }
+    try testing.expectEqual(@as(usize, 2), got);
+    try testing.expectEqual(@as(u64, 2), f.stats.cut);
+    try testing.expectEqual(@as(u64, 0), f.stats.bad_checksum);
 }
 
 test "an over-long line is dropped, and the next line still arrives" {
