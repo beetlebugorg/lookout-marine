@@ -302,6 +302,7 @@ proc screen_on {device args} {
     core::screen
     foreach {name value} $args { set ::core::$name $value }
     after cancel $::plugin::next
+    after cancel plugin::Hear
     after cancel $::table::next
     after cancel $::pick::next
     after cancel $::tip::next
