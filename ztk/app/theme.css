@@ -147,6 +147,9 @@ Frame.done { background: var(--go); border-radius: 4px; }
 
 /* A field to type in */
 Entry.field { background: var(--card); color: var(--ink); border: 1px solid var(--soft); border-radius: 12px; font-size: 17px; min-height: 48px; padding: 0 12px; }
+Entry.command { background: transparent; color: var(--ink); border: 1px solid var(--line); border-radius: 12px; font-size: 14px; min-height: 40px; padding: 0 12px; }
+Entry.command.small { font-size: 12px; padding: 0 8px; }
+Entry.command:focus { border-color: var(--go); outline: none; }
 Entry.field:focus { border: 2px solid var(--go); outline: none; }
 
 /* The panel with pages (app/page.tcl) */
