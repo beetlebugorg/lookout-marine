@@ -268,7 +268,10 @@ proc ready::Old {} {
 # of its own, and in the one from NOAA such a file is a chart that NOAA cancelled.
 proc ready::LeftOut {} {
     variable left
+    variable asked
     set old $left
+    # The work on a small folder can end before the app sees it for the first time.
+    foreach path $asked { if {![dict exists $old $path]} { dict set old $path 0 } }
     set left {}
     foreach s [::lookout::library list] {
         set path [dict get $s path]
@@ -277,8 +280,9 @@ proc ready::LeftOut {} {
         dict set left $path $n
         if {![dict exists $old $path] || [dict get $s noaa] || ![dict get $s charts]} continue
         set new [expr {$n - [dict get $old $path]}]
-        if {$new <= 0} continue
-        screen::note "[charts::Count $new chart] of [charts::Name $path] [expr {$new == 1 ? "is damaged and was" : "are damaged and were"}] left out. Get [expr {$new == 1 ? "it" : "them"}] again." 1
+        # With the page "Charts" open, the row of the set shows it.
+        if {$new <= 0 || [page::at] eq "Charts"} continue
+        screen::note "[charts::LeftOut $new [charts::Name $path]]. [expr {$new == 1 ? "It can be damaged, so get it again" : "They can be damaged, so get them again"}]." 1
     }
 }
 
