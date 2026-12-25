@@ -23,12 +23,6 @@ concurrency:
 
 env:
   ZIG_VERSION: "0.17.0"
-  # The program that runs the tests of the screens, and the sum of its file in
-  # the release. The app itself is built with the commit of ztk that
-  # ztk/build.zig.zon names: beta 29, and the texture of a program in a window,
-  # which no release of ztk has yet. Name one version in both when beta 30 has it.
-  ZTK_VERSION: "1.0.0-beta.29"
-  ZTK_SHA256: "d97615178f7756443a2b3dd87eaa01a621986787e62bd67e6bc28a08687e7f37"
 
 # One job: the core, the plugins, and the app of ztk/ on Linux. The tests with
 # real charts, and the other systems, run on our own machines.
@@ -69,15 +63,21 @@ jobs:
           zig build plugins
           zig build test
 
+      # The program `ztk`, which runs the tests of the screens, from the commit
+      # that ztk/build.zig.zon names. So the tests and the app have one ztk.
+      - name: Build ztk
+        run: |
+          cd ztk/zig-pkg/ztk-*/
+          zig build --fetch=all || zig build --fetch=all
+          zig build -Doptimize=debug --prefix "$RUNNER_TEMP/ztk"
+
       - name: Test the screens
         working-directory: ztk
         run: |
-          curl -sSfL --retry 3 -o "$RUNNER_TEMP/ztk.tar.gz" \
-            "https://github.com/beetlebugorg/ztk/releases/download/v$ZTK_VERSION/ztk-$ZTK_VERSION-x86_64-linux-gnu.tar.gz"
-          echo "$ZTK_SHA256  $RUNNER_TEMP/ztk.tar.gz" | sha256sum -c
-          mkdir "$RUNNER_TEMP/ztk"
-          tar xf "$RUNNER_TEMP/ztk.tar.gz" -C "$RUNNER_TEMP/ztk"
-          "$(find "$RUNNER_TEMP/ztk" -type f -name ztk | head -1)" test
+          export ZTK_HEADLESS=1
+          "$RUNNER_TEMP/ztk/bin/ztk" test test/app/screen.test &
+          "$RUNNER_TEMP/ztk/bin/ztk" test $(ls test/app/*.test | grep -v screen.test) &
+          wait -n && wait -n
 
       - name: Build the app
         run: |

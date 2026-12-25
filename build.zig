@@ -1034,6 +1034,7 @@ pub fn build(b: *std.Build) void {
         // renderer layer are reached only through root.zig's `test` block.
         "src/root.zig",
         "src/licenses.zig",
+        "src/sourcelist.zig",
         "src/pick.zig",
         // Pictures of charts open a second handle, so they cannot be a root.
         "src/pictures.zig",

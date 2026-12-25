@@ -1,12 +1,13 @@
 #!/bin/sh
 # Builds the Windows zip of the ztk app: LookoutMarine-VERSION-windows-x64.zip
-# in the folder of the checkout, with LookoutMarine.exe and its plugins.
+# in the folder of the checkout, with LookoutMarine.exe, its scripts in app/,
+# and its plugins.
 #
 #   sh scripts/package-windows.sh VERSION
 #
 # It needs Zig 0.17 (ZIG, or zig on the path) and runs in Git Bash on
 # Windows x64.
-# The steps are those of ztk/chart/README.md: the core for windows-gnu,
+# The steps of the core are those of ztk/chart/README.md: windows-gnu,
 # since ztk builds for no other ABI, and the compiler_rt of Zig 0.16 out
 # of libtile57.a, since the one of Zig 0.17 has the same symbols.
 set -eu
@@ -19,10 +20,9 @@ cd "$top"
 "$zig" build plugins -Doptimize=fast
 "$zig" ar d zig-out/lib/libtile57.a compiler_rt.obj
 
-cd ztk/chart
+cd ztk
 rm -rf zig-out/package
-"$zig" build package -Dtarget=x86_64-windows-gnu -Doptimize=fast \
-  "-Dversion=$version" -Dplugin-dir=../../zig-out/plugins-bundled
+"$zig" build package -Dtarget=x86_64-windows-gnu -Doptimize=fast "-Dversion=$version"
 
 zip=$top/LookoutMarine-$version-windows-x64.zip
 rm -f "$zip"

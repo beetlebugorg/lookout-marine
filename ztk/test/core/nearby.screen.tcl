@@ -1,5 +1,5 @@
 # The search on the network with the real core and the Avahi of the system:
-#     NEARBY=1 test/core/signalk.py zig-out/bin/lookout test/core/nearby.screen.tcl
+#     NEARBY=1 test/core/signalk.sh zig-out/bin/lookout test/core/nearby.screen.tcl
 lassign $argv step number
 set argv ""
 source [file join [file dirname [file normalize [info script]]] ../../app/main.tcl]

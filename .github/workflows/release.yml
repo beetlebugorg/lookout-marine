@@ -159,7 +159,7 @@ jobs:
 
   windows:
     name: Windows zip
-    # The ztk app of ztk/chart (scripts/package-windows.sh): the core and
+    # The ztk app of ztk/ (scripts/package-windows.sh): the core and
     # the app for windows-gnu, as ztk needs.
     # x64, not ARM64: the aarch64-windows Zig 0.16.0 binary segfaults whenever
     # it resolves the MSVC libc.

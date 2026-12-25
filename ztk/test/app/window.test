@@ -221,9 +221,9 @@ test chart.goto-5 {the first touch of a finger opens the keyboard of ztk for a f
     goto::close
     drive::Settle
     lappend out [dict get [ztk::keyboard state] visible]
-    foreach panel {scale place} { goto::$panel; drive::Settle; lappend out [dict get [ztk::keyboard state] page]; goto::close; drive::Settle }
+    foreach panel {scale place {name 1 "Mark 1"} place} { goto::[lindex $panel 0] {*}[lrange $panel 1 end]; drive::Settle; lappend out [dict get [ztk::keyboard state] page]; goto::close; drive::Settle }
     set out
-} -cleanup { set ::app::finger 0; ztk::keyboard configure -mode off; goto::close } -result {0 1 1 0 digits letters}
+} -cleanup { set ::app::finger 0; ztk::keyboard configure -mode off; goto::close } -result {0 1 1 0 digits position letters position}
 
 test chart.goto-6 {a phone, a Mac, and Windows keep the keyboard of their system} -body {
     set out {}
@@ -652,7 +652,22 @@ test hud.raster-pill-5 {the label is in the line of the scale when that is above
             [expr {$at(picture,x) + $at(picture,w) < $at(zoom,x) || $at(picture,y) + $at(picture,h) < $at(zoom,y)}] [winfo ismapped .credit] [expr {$at(credit,y) + $at(credit,h) < min($at(scale,y), $at(picture,y))}]]
     }
     set out
-} -result {{beside 1 1 1} {beside 1 1 1} {above 1 1 1} {beside 1 1 1} {beside 1 1 1} {above 1 1 1}}
+} -result {{beside 1 1 1} {beside 1 1 1} {above 1 1 1} {beside 1 1 1} {beside 1 1 1} {beside 1 1 1}}
+
+test window.bar-1 {the bar of a wide window has the whole width, the other parts stand above it, and each button has the same room} -body {
+    screen_on computer
+    lmap size {1100x700 1280x800 1700x900} {
+        wm geometry . $size
+        drive::Settle
+        set top [winfo rooty .bar]
+        set wide [lmap b {charts source night settings} { winfo width .bar.buttons.$b }]
+        list [expr {[winfo rootx .bar] == 16 && [winfo rootx .bar] + [winfo width .bar] == [winfo width .] - 16}] \
+            [lmap w {.scale .zoom} { expr {[winfo rooty $w] + [winfo height $w] < $top} }] \
+            [expr {[winfo rootx .scale] == [winfo rootx .bar] && [winfo rootx .zoom] + [winfo width .zoom] == [winfo rootx .bar] + [winfo width .bar]}] \
+            [expr {[tcl::mathfunc::max {*}$wide] - [tcl::mathfunc::min {*}$wide] <= 1 && [lindex $wide 0] > 84}] \
+            [expr {[winfo rootx .bar.buttons] + [winfo width .bar.buttons] > [winfo rootx .bar] + [winfo width .bar] - 24}]
+    }
+} -result {{1 {1 1} 1 1 1} {1 {1 1} 1 1 1} {1 {1 1} 1 1 1}}
 
 test hud.raster-pill-7 {on a phone a long name is cut and "off" is whole, the foot is that of the scale, and a finger has 44 points} -body {
     set out {}

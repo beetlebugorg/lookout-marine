@@ -9,6 +9,6 @@ here=$(cd "$(dirname "$0")" && pwd)
 t=$(mktemp -d)
 trap 'rm -rf "$t"' EXIT
 cell=$(find "$here/../../../zig-pkg" -name US5MD1MC.000 | head -1)
-python3 "$here/names.py" "$cell" "$t/NAMESA.000" アナポリス
-python3 "$here/names.py" "$cell" "$t/NAMESB.000" かきくけこ
+ZTK_HEADLESS=1 "$1" "$here/make-names.tcl" "$cell" "$t/NAMESA.000" アナポリス
+ZTK_HEADLESS=1 "$1" "$here/make-names.tcl" "$cell" "$t/NAMESB.000" かきくけこ
 HOME=$t XDG_CONFIG_HOME=$t/config XDG_DATA_HOME=$t/data APPDATA=$t ZTK_HEADLESS="${ZTK_HEADLESS-1}" "$1" "$here/names.tcl" "$t/NAMESA.000" "$t/NAMESB.000"

@@ -38,7 +38,7 @@ This is step 4 of [the plan](../PLAN.md): how the chart screen and its panels lo
 
 ## Make the pictures again
 
-`./pictures.sh US5MD1MC.000 FOLDER` writes them as PNG files in about 20 seconds. `chart.tcl` is the chart screen, `panels.tcl` has the panels, and `views.py` has the part of the chart for each device. The pictures here are the same as WebP, made with ztk 1.0.0-beta.28 and tile57 0.4.0.
+`./pictures.sh US5MD1MC.000 FOLDER` writes them as PNG files in about 20 seconds. `chart.tcl` is the chart screen, `panels.tcl` has the panels, and `views.tcl` has the part of the chart for each device. The pictures here are the same as WebP, made with ztk 1.0.0-beta.28 and tile57 0.4.0.
 
 ## Not checked
 

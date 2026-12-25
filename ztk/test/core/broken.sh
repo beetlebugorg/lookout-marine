@@ -7,7 +7,7 @@ root=$here/../../..
 t=$(mktemp -d)
 trap 'rm -rf "$t"' EXIT
 mkdir "$t/in"
-python3 "$here/broken.py" "$t/in" "$root/test/cells/US3CU1EF.000" "$2"
+ZTK_HEADLESS=1 "$1" "$here/make-broken.tcl" "$t/in" "$root/test/cells/US3CU1EF.000" "$2"
 sum() { find "$t/in" -type f | sort | xargs -d '\n' cksum; }
 before=$(sum)
 export HOME=$t/home XDG_CONFIG_HOME=$t/home/config XDG_DATA_HOME=$t/home/data ZTK_HEADLESS="${ZTK_HEADLESS-1}"

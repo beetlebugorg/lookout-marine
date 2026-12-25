@@ -45,7 +45,7 @@ proc glass::Shift {} {
     lassign [lindex $way $at] dx dy
     set new {}
     foreach w [place slaves .] {
-        if {$w in {.chart .splash}} continue
+        if {$w in {.chart .splash .rest}} continue
         array set now {-x 0 -y 0 -relwidth ""}
         array set now [place info $w]
         set x $now(-x)

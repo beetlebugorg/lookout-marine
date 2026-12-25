@@ -470,7 +470,7 @@
       "license_short": "BSD-2-Clause",
       "license_note": "",
       "version": "1.0.0-beta.29",
-      "commit": "cb6c7c09c42bf8cf686dce16485b27bdf633c08c",
+      "commit": "29a4bad8a5c782da7bb235ecbd88694e4a7feec2",
       "pinned_in": "ztk/build.zig.zon",
       "copyright": "© 2026 Jeremy Collins",
       "url": "https://github.com/beetlebugorg/ztk",

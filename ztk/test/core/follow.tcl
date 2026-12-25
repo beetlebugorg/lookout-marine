@@ -1,6 +1,6 @@
 # The chart follows a boat that moves, and turns with it, with the real core and
 # the real plugins:
-#     MOVE=1 QUIET=16 test/core/boat.py zig-out/bin/lookout test/core/follow.tcl
+#     MOVE=1 QUIET=16 test/core/boat.sh zig-out/bin/lookout test/core/follow.tcl
 proc wait {ms} { set end [expr {[clock milliseconds] + $ms}]; while {[clock milliseconds] < $end} { set ::tick 0; after 20 {set ::tick 1}; vwait ::tick } }
 proc check {what condition} {
     # Real time: with no display the clock of ztk does not run.

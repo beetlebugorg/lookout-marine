@@ -269,7 +269,7 @@ The toolkit of the app: its windows, its controls, and its input.
 
 - License: BSD 2-Clause
 - Version: 1.0.0-beta.29
-- Commit: `cb6c7c09c42bf8cf686dce16485b27bdf633c08c`
+- Commit: `29a4bad8a5c782da7bb235ecbd88694e4a7feec2`
 - Copyright: © 2026 Jeremy Collins
 - Pinned in: `ztk/build.zig.zon`
 - Upstream: <https://github.com/beetlebugorg/ztk>
