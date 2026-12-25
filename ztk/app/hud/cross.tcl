@@ -34,6 +34,8 @@ namespace eval hud {
     # 1 while its report is there, so the position and the words stay. The place when
     # the cross comes back to it from there
     variable keeps 0
+    # The last place of the cross, for the distance while a report keeps the words
+    variable kept ""
     variable back ""
     # Who says what lies under the cross
     variable names ""
@@ -211,21 +213,33 @@ proc hud::Answer {status value args} {
     if {$again} Ask
 }
 
+# How far and in which direction the place AT is from the boat, or "" when the
+# position of the boat is not live
+proc hud::Far {at} {
+    set boat [::lookout::boat position]
+    if {[dict get $boat state] ne "live"} { return "" }
+    lassign [Range [dict get $boat lon] [dict get $boat lat] {*}$at] meters degrees
+    return "[Miles $meters], [expr {round($degrees) % 360}]°"
+}
+
 proc hud::Text {} {
     variable chart
     variable at
     variable shown
     variable where
     variable keeps
-    # The report of the place under the cross does not change the words at the foot.
-    if {!$shown && $keeps} return
-    set new {}
-    if {$shown && $at ne ""} {
-        set new [list [::lookout::format position {*}$at -short 1] ""]
-        set boat [::lookout::boat position]
-        if {[dict get $boat state] eq "live"} {
-            lassign [Range [dict get $boat lon] [dict get $boat lat] {*}$at] meters degrees
-            lset new 1 "[Miles $meters], [expr {round($degrees) % 360}]°"
+    variable kept
+    # The report of the place under the cross keeps the place in the words at the
+    # foot. The distance to the boat is of now all the same: the boat moves on, and a
+    # boat with no position has no distance.
+    if {!$shown && $keeps} {
+        if {$where eq "" || $kept eq ""} return
+        set new [list [lindex $where 0] [Far $kept]]
+    } else {
+        set new {}
+        if {$shown && $at ne ""} {
+            set kept $at
+            set new [list [::lookout::format position {*}$at -short 1] [Far $at]]
         }
     }
     if {$new eq $where} return

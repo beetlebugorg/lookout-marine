@@ -994,6 +994,21 @@ proc room {} {
 }
 
 # The report of the line at the top is that line, larger.
+test pick.line-3 {with a report open, the distance from the cross to the boat is of now: none for a lost boat, and the new one when the position is back} -body {
+    crossover [list $water]
+    cardpress
+    set seen {}
+    set say { lappend seen [list [lindex $::hud::where 1] [regexp {from the boat} [dict get [ztk::accessible .bar.numbers.fix.value] -name]]] }
+    eval $say
+    set ::core::fix {state lost}
+    core::tell Boat; drive::Settle
+    eval $say
+    set ::core::fix {state live lon -76.5 lat 38.9 age 0}
+    core::tell Boat; drive::Settle
+    eval $say
+    pick::close
+    list [expr {[lindex $seen 0 0] ne ""}] [lindex $seen 0 1] [lindex $seen 1] [expr {[lindex $seen 2 0] ni [list "" [lindex $seen 0 0]]}] [lindex $seen 2 1]
+} -result {1 1 {{} 0} 1 1}
 test pick.line-1 {the report keeps the place and the words of the line, ends above the cross, and leaves the bar and the compass} -body {
     set out {}
     foreach size {320x640 390x844 800x480 1024x600 1280x800} {

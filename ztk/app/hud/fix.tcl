@@ -131,6 +131,8 @@ proc hud::Fix {} {
     set state $fixed
     if {$::hud::where ne ""} {
         lassign $::hud::where text far
+        # A boat with no position has no distance, for the eye and for a screen reader.
+        if {$fixed ne "live"} { set far "" }
         set who Cross
         set state live
         set name "Position of the cross, $text[expr {$far eq "" ? "" : ", $far from the boat"}]"
