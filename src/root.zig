@@ -1575,6 +1575,7 @@ pub const Lookout = struct {
         // adds the pictures after the open, so an empty set is not an error.
         if (self.charts.items.len == 0) {
             self.raster_only = true;
+            self.loadDeveloperPlugins();
             return;
         }
         // Set an immediate view + zoom clamps from the FIRST cell — no compositor
@@ -1596,20 +1597,22 @@ pub const Lookout = struct {
             };
             self.pollCompose(self.compose_thread == null); // apply immediately if it ran sync
         }
-        // LOOKOUT_PLUGINS is the prototype's whole install story: point it at a
-        // directory of modules and they run. A shell that wants control calls
-        // lookout_plugins_load instead and leaves the variable unset.
-        if (plugins_on) {
-            if (std.c.getenv("LOOKOUT_PLUGINS")) |dir| {
-                const path = std.mem.span(dir);
-                self.loadPlugins(path) catch |e| {
-                    std.debug.print("plugins: LOOKOUT_PLUGINS={s} not loaded: {s}\n", .{ path, @errorName(e) });
-                };
-            }
-        }
+        self.loadDeveloperPlugins();
     }
 
     // ---- plugins ------------------------------------------------------------
+
+    /// LOOKOUT_PLUGINS names a directory of modules that a developer builds, and
+    /// they run beside the ones of the shell, with or without a chart. A shell
+    /// that wants control calls lookout_plugins_load and leaves it unset.
+    fn loadDeveloperPlugins(self: *Lookout) void {
+        if (plugins_on) {
+            const path = std.mem.span(std.c.getenv("LOOKOUT_PLUGINS") orelse return);
+            self.loadPlugins(path) catch |e| {
+                std.debug.print("plugins: LOOKOUT_PLUGINS={s} not loaded: {s}\n", .{ path, @errorName(e) });
+            };
+        }
+    }
 
     /// Load and start the wasm plugins in `dir` — every `<id>.manifest.json`
     /// with an `<id>.wasm` beside it, which is what `zig build plugins`
@@ -5459,6 +5462,30 @@ fn expectAddedChart(refused: bool) !void {
             return error.NextChartDoesNotShow;
         }
     }
+}
+
+test "the plugins of LOOKOUT_PLUGINS load with no chart open" {
+    if (!plugins_on) return error.SkipZigTest;
+    const env = struct {
+        extern "c" fn setenv(name: [*:0]const u8, value: [*:0]const u8, overwrite: c_int) c_int;
+        extern "c" fn unsetenv(name: [*:0]const u8) c_int;
+    };
+    // An empty folder is enough: the plugin layer is there once it was read.
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var buf: [128]u8 = undefined;
+    const dir = try std.fmt.bufPrintSentinel(&buf, ".zig-cache/tmp/{s}", .{tmp.sub_path[0..]}, 0);
+    _ = env.setenv("LOOKOUT_PLUGINS", dir.ptr, 1);
+    defer _ = env.unsetenv("LOOKOUT_PLUGINS");
+    marks.test_support_dir = dir;
+    defer marks.test_support_dir = null;
+    cachedir.setRoot(dir);
+    const l = Lookout.openCharts(std.heap.c_allocator, &.{}, .{ .width = 64, .height = 64 }) catch |e| switch (e) {
+        error.SurfaceFailed => return error.SkipZigTest,
+        else => return e,
+    };
+    defer l.close();
+    try std.testing.expect(l.plugins != null);
 }
 
 test "a thread with the plugin broker's 512 KB stack starts" {
