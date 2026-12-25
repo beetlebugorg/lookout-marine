@@ -10,6 +10,10 @@ sidebar_position: 1
 This is a prototype. Keep your official charts and your paper backup.
 :::
 
+:::note This guide is about 1.0.0
+Lookout 1.0.0 is not out yet. The releases have 0.3.0, an older app that looks different.
+:::
+
 ## Installing Lookout
 
 Download the file for your system from the [releases](https://github.com/beetlebugorg/lookout-marine/releases).
