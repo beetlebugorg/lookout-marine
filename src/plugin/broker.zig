@@ -358,6 +358,9 @@ pub const Broker = struct {
     /// Every alert raised and not yet cleared. A shell polls `alerts_seq` and
     /// re-reads the list when it moves.
     alerts: std.ArrayList(Alert) = .empty,
+    /// The alerts that gave way to a more urgent one, and that nobody has answered.
+    /// They come back as soon as there is room. See `makeAlertRoomLocked`.
+    waiting: std.ArrayList(Alert) = .empty,
     alerts_seq: u64 = 0,
     next_alert_id: u64 = 1,
     /// Watches the position of the boat, for the alarm of `watchFix`.
@@ -447,6 +450,8 @@ pub const Broker = struct {
         self.tables.deinit(self.alloc);
         for (self.alerts.items) |a| freeAlert(self.alloc, a);
         self.alerts.deinit(self.alloc);
+        for (self.waiting.items) |a| freeAlert(self.alloc, a);
+        self.waiting.deinit(self.alloc);
         for (self.files.items) |*f| f.file.close(io);
         self.files.deinit(self.alloc);
         if (self.storage_dir) |d| self.alloc.free(d);
@@ -985,8 +990,15 @@ pub const Broker = struct {
         // The host has one alarm for each plugin, and it has room above the cap:
         // a plugin can stop with all its alarms unanswered.
         if (!self.makeAlertRoomLocked(index, raised) and !by_host) {
+            // It gave way before, and it comes back by itself.
+            for (self.waiting.items) |a| if (a.plugin == index and a.restatedBy(raised)) return true;
             self.say(level_warn, id, "alert refused: {d} unacknowledged alert(s) already raised", .{max_alerts_per_plugin});
             return false;
+        }
+        for (self.waiting.items, 0..) |a, i| {
+            if (a.plugin != index or !a.restatedBy(raised)) continue;
+            freeAlert(self.alloc, self.waiting.orderedRemove(i));
+            break;
         }
         const key = self.alloc.dupe(u8, raised.key) catch return false;
         const title = self.alloc.dupe(u8, raised.title) catch {
@@ -1043,6 +1055,11 @@ pub const Broker = struct {
         for (self.alerts.items, 0..) |*a, i| {
             if (a.plugin != index or !std.mem.eql(u8, a.key, key)) continue;
             if (a.acknowledged) self.removeAlertLocked(i) else a.over = true;
+            return;
+        }
+        for (self.waiting.items, 0..) |a, i| {
+            if (a.plugin != index or !std.mem.eql(u8, a.key, key)) continue;
+            freeAlert(self.alloc, self.waiting.orderedRemove(i));
             return;
         }
     }
@@ -1305,6 +1322,28 @@ pub const Broker = struct {
             freeAlert(self.alloc, a);
             self.alerts_seq += 1;
         }
+        self.returnAlertsLocked();
+    }
+
+    /// Bring back the alerts that gave way, the oldest first, while there is room.
+    /// Each is a new one, so it sounds again.
+    fn returnAlertsLocked(self: *Broker) void {
+        var i: usize = 0;
+        while (i < self.waiting.items.len) {
+            var a = self.waiting.items[i];
+            const as_raised = alerts.Raised{ .severity = a.severity, .key = a.key, .title = a.title, .body = a.body };
+            if (!self.makeAlertRoomLocked(a.plugin, as_raised)) {
+                i += 1;
+                continue;
+            }
+            self.alerts.ensureUnusedCapacity(self.alloc, 1) catch return;
+            _ = self.waiting.orderedRemove(i);
+            a.id = self.next_alert_id;
+            a.last_ms = monoMs();
+            self.alerts.appendAssumeCapacity(a);
+            self.next_alert_id += 1;
+            self.alerts_seq += 1;
+        }
     }
 
     /// Room for `raised`, one more of this plugin's alerts. At the cap one gives way:
@@ -1312,11 +1351,16 @@ pub const Broker = struct {
     /// then the last in the list when `raised` is more urgent than that. So a person in
     /// the water always has an alarm. False when there is none of these: the raise is
     /// refused rather than quietly dropping an alarm still sounding.
+    ///
+    /// The last in the list waits, and comes back (`returnAlertsLocked`). A beacon that
+    /// fell silent can be a person that the sea covers, so it gives way only to
+    /// another person.
     fn makeAlertRoomLocked(self: *Broker, index: u32, raised: alerts.Raised) bool {
         const all = self.alerts.items;
         var live: usize = 0;
         var answered: ?usize = null;
         var over: ?usize = null;
+        var silent: ?usize = null;
         var last: ?usize = null;
         for (all, 0..) |a, i| {
             if (a.plugin != index) continue;
@@ -1324,30 +1368,49 @@ pub const Broker = struct {
             if (a.acknowledged) {
                 if (answered == null or a.id < all[answered.?].id) answered = i;
             } else if (a.over) {
-                if (over == null or a.id < all[over.?].id) over = i;
+                const oldest = if (a.rank() == 0) &silent else &over;
+                if (oldest.* == null or a.id < all[oldest.*.?].id) oldest.* = i;
             }
             const order = AlertOrder{ .alerts = all };
             if (last == null or order.less(@intCast(last.?), @intCast(i))) last = i;
         }
         if (live < max_alerts_per_plugin) return true;
-        self.removeAlertLocked(answered orelse over orelse blk: {
-            const least = all[last.?];
-            const new = alerts.Alert{
-                .plugin = index,
-                .plugin_id = "",
-                .id = 0,
-                .severity = raised.severity,
-                .key = @constCast(raised.key),
-                .title = "",
-                .body = "",
-                .raised_ms = 0,
-                .last_ms = 0,
-            };
-            const first = if (new.severity != least.severity) new.severity.louderThan(least.severity) else new.rank() < least.rank();
-            if (!first) return false;
-            break :blk last.?;
-        });
+        if (answered orelse over) |i| {
+            self.removeAlertLocked(i);
+            return true;
+        }
+        const least = all[last.?];
+        const new = alerts.Alert{
+            .plugin = index,
+            .plugin_id = "",
+            .id = 0,
+            .severity = raised.severity,
+            .key = @constCast(raised.key),
+            .title = "",
+            .body = "",
+            .raised_ms = 0,
+            .last_ms = 0,
+        };
+        const first = if (new.severity != least.severity) new.severity.louderThan(least.severity) else new.rank() < least.rank();
+        if (first) {
+            self.waitLocked(last.?);
+            return true;
+        }
+        if (new.rank() != 0) return false;
+        self.removeAlertLocked(silent orelse return false);
         return true;
+    }
+
+    /// Take an alert out of the list, to come back when there is room. A plugin has
+    /// as many of these as it can have alerts.
+    fn waitLocked(self: *Broker, i: usize) void {
+        const index = self.alerts.items[i].plugin;
+        var n: usize = 0;
+        for (self.waiting.items) |a| n += @intFromBool(a.plugin == index);
+        if (n >= max_alerts_per_plugin) return self.removeAlertLocked(i);
+        self.waiting.ensureUnusedCapacity(self.alloc, 1) catch return self.removeAlertLocked(i);
+        self.waiting.appendAssumeCapacity(self.alerts.orderedRemove(i));
+        self.alerts_seq += 1;
     }
 
     fn dropAlerts(self: *Broker, index: u32) void {
@@ -1368,6 +1431,15 @@ pub const Broker = struct {
             const gone = self.alerts.orderedRemove(i);
             freeAlert(self.alloc, gone);
             self.alerts_seq += 1;
+        }
+        i = 0;
+        while (i < self.waiting.items.len) {
+            const a = self.waiting.items[i];
+            if (a.plugin != index or (keep_unanswered and a.severity == .alarm)) {
+                i += 1;
+                continue;
+            }
+            freeAlert(self.alloc, self.waiting.orderedRemove(i));
         }
     }
 

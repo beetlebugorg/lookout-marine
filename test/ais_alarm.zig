@@ -995,3 +995,36 @@ test "a beacon calls with no place, a test is silent, and the place comes later"
     try std.testing.expectEqual(@as(usize, 1), again.list().len);
     try must(!again.at(0).get("acknowledged").?.bool, "it sounds again");
 }
+
+test "a person has the alarm at once, also when Lookout has just refused a ship" {
+    var rig = try Rig.init(std.testing.allocator);
+    defer rig.deinit();
+    try rig.start();
+    const p = rig.h.find(ais_id) orelse return error.PluginNotLoaded;
+    for (0..256) |i| {
+        var key: [32]u8 = undefined;
+        const full = rig.br.hold(p.index, p.id, .{
+            .severity = .alarm,
+            .key = try std.fmt.bufPrint(&key, "cpa:{d}", .{899002000 + i}),
+            .title = "AIS CPA alarm",
+            .body = "A ship",
+        }, false);
+        try must(full, "there is room for each of them");
+    }
+    try publishEncounter(rig.vessels, rig.ais, 0);
+    try waitFor(rig.log, struct {
+        fn ready(log: *LogSink) bool {
+            return log.has("alert refused");
+        }
+    }.ready);
+
+    // The ship is tried again after five seconds. The person does not wait for that.
+    const from = broker.monoMs();
+    try rig.ais.upsert(.{ .mmsi = 972899001, .ts_ms = broker.wallMs() }, test_source);
+    try waitFor(rig.log, struct {
+        fn ready(log: *LogSink) bool {
+            return distressAlarms(log) == 1;
+        }
+    }.ready);
+    try must(broker.monoMs() - from < 3_000, "the person has the alarm at once");
+}

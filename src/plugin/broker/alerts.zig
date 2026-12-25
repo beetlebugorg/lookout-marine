@@ -706,6 +706,67 @@ test "a person in the water has an alarm, also when nobody answered all others" 
     try t.expect(!f.offer("{\"severity\":\"warning\",\"key\":\"aton:899000400\",\"title\":\"A\"}"));
 }
 
+test "a ship that gave way to a person has its alarm again when there is room" {
+    const f = try AlertFixture.init();
+    defer f.deinit();
+    var buf: [160]u8 = undefined;
+    const ship = "{{\"severity\":\"alarm\",\"key\":\"cpa:{d}\",\"title\":\"CPA\",\"body\":\"{d}\"}}";
+    for (0..max_alerts_per_plugin) |i| f.raise(try std.fmt.bufPrint(&buf, ship, .{ 899000000 + i, i }));
+    const items = &f.broker.alerts.items;
+    const last = "cpa:899000255";
+
+    // Two persons, so two ships wait. The danger of one of them ends.
+    try t.expect(f.offer("{\"severity\":\"alarm\",\"key\":\"distress:972000001\",\"title\":\"A\"}"));
+    try t.expect(f.offer("{\"severity\":\"alarm\",\"key\":\"distress:972000002\",\"title\":\"A\"}"));
+    try t.expectEqual(@as(usize, 2), f.broker.waiting.items.len);
+    f.broker.clearAlert(&f.plugin, "{\"key\":\"cpa:899000254\"}");
+    try t.expectEqual(@as(usize, 1), f.broker.waiting.items.len);
+    // Said again, it is not refused, and it is still one.
+    try t.expect(f.offer("{\"severity\":\"alarm\",\"key\":\"" ++ last ++ "\",\"title\":\"CPA\"}"));
+    try t.expectEqual(@as(usize, 1), f.broker.waiting.items.len);
+
+    // The mariner answers one, so the ship is back, and it sounds as a new alarm.
+    const newest = items.*[items.len - 1].id;
+    try t.expect(f.broker.ackAlert(items.*[0].id));
+    var json: std.ArrayList(u8) = .empty;
+    defer json.deinit(t.allocator);
+    try f.read(&json);
+    try t.expectEqual(@as(usize, 0), f.broker.waiting.items.len);
+    try t.expectEqual(@as(usize, max_alerts_per_plugin), f.count());
+    const back = items.*[items.len - 1];
+    try t.expectEqualStrings(last, back.key);
+    try t.expect(back.id > newest and !back.acknowledged and !back.over);
+
+    // A plugin that goes takes those that wait with it.
+    try t.expect(f.offer("{\"severity\":\"alarm\",\"key\":\"distress:972000003\",\"title\":\"A\"}"));
+    try t.expectEqual(@as(usize, 1), f.broker.waiting.items.len);
+    f.broker.dropPlugin(0, 1000, .closed);
+    try t.expectEqual(@as(usize, 0), f.broker.waiting.items.len);
+}
+
+test "a beacon that fell silent gives way only to another person" {
+    const f = try AlertFixture.init();
+    defer f.deinit();
+    var buf: [160]u8 = undefined;
+    const person = "{{\"severity\":\"alarm\",\"key\":\"distress:{d}\",\"title\":\"A\"}}";
+    for (1..max_alerts_per_plugin) |i| f.raise(try std.fmt.bufPrint(&buf, person, .{972000000 + i}));
+    f.raise("{\"severity\":\"alarm\",\"key\":\"cpa:899000001\",\"title\":\"CPA\"}");
+    f.broker.clearAlert(&f.plugin, "{\"key\":\"distress:972000005\"}");
+    const items = &f.broker.alerts.items;
+
+    // No ship takes the place of the silent beacon.
+    try t.expect(!f.offer("{\"severity\":\"alarm\",\"key\":\"cpa:899000002\",\"title\":\"CPA\"}"));
+    // A person takes that of a ship first, and then that of the silent beacon.
+    for ([_]usize{ 1, 0 }, 0..) |silent, i| {
+        try t.expect(f.offer(try std.fmt.bufPrint(&buf, person, .{972000900 + i})));
+        var n: usize = 0;
+        for (items.*) |a| n += @intFromBool(std.mem.eql(u8, a.key, "distress:972000005"));
+        try t.expectEqual(silent, n);
+    }
+    // All are persons in need now.
+    try t.expect(!f.offer(try std.fmt.bufPrint(&buf, person, .{972000999})));
+}
+
 // AN ORPHANED ALARM IS A LIE. Whatever raised it is no longer watching the
 // condition, so it can never say the condition has passed.
 test "a plugin that goes takes its alerts with it" {

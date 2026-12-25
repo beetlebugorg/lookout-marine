@@ -177,6 +177,9 @@ var n_gates: usize = 0;
 /// When a refused alarm may be tried again, on the monotonic clock.
 var alarm_again_ms: i64 = 0;
 
+/// The same for a beacon: a refused ship must not make a person wait.
+var beacon_again_ms: i64 = 0;
+
 /// Set once when the table has overflowed, so the warning is logged once
 /// rather than on every evaluation forever.
 var table_full_logged: bool = false;
@@ -316,13 +319,13 @@ fn checkBeacon(t: *const lk.Target, g: *Gate) void {
     if (t.under_test orelse false) return;
     const lost = t.at == null;
     if (g.alarmed and g.lost == lost) return;
-    if (!g.alarmed and lk.monoMs() < alarm_again_ms) return;
+    if (!g.alarmed and lk.monoMs() < beacon_again_ms) return;
     // An answer to an older call of this beacon must not silence a new one. A place
     // that comes later is the same call, so only the words change.
     if (distressAlarm(t, !g.alarmed)) {
         g.alarmed = true;
         g.lost = lost;
-    } else if (!g.alarmed) alarm_again_ms = lk.monoMs() + 5_000;
+    } else if (!g.alarmed) beacon_again_ms = lk.monoMs() + 5_000;
 }
 
 /// One aid to navigation's own ruling: a warning the first time it says it has
