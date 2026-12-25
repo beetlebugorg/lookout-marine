@@ -493,6 +493,11 @@ before, so a repeat at 1 Hz would be a log line a second. The SDK sends
 nothing while the text is unchanged. Say nothing at all and the plugin reads
 `running`.
 
+**Put the most important words before the first comma.** A plugin with a setting
+on the page Ships has its status in the list of the settings, beside the name of
+the page. There is room for a few words, so Lookout shows only the part before
+the first comma: `5 targets, 1 in CPA alarm` becomes `5 targets`.
+
 **You rarely need `degraded`.** A missing declared input already produces it,
 naming the instrument. Use it for what the SDK cannot see.
 
