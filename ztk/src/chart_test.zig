@@ -405,7 +405,7 @@ const Core = struct {
     mark: c.Marker = .{},
     /// The reads that nobody freed.
     open_reads: i32 = 0,
-    /// The draw of a frame waits while it is set.
+    /// An open and the draw of a frame wait while it is set.
     hold: std.atomic.Value(bool) = .init(false),
     drawing: std.atomic.Value(bool) = .init(false),
     /// The question about the water waits while it is set.
@@ -1178,6 +1178,7 @@ const Core = struct {
 
     fn open(ctx: ?*anyopaque, paths: []const [*:0]const u8, _: chart.Size) ?*c.Handle {
         const x: *Core = @ptrCast(@alignCast(ctx.?));
+        while (x.hold.load(.acquire)) std.Thread.yield() catch {};
         x.charts = 0;
         for (paths) |p| {
             const name = std.mem.span(p);
@@ -2104,10 +2105,14 @@ test "the state belongs to the last open, also when the thread is late" {
     defer r.deinit();
     _ = try r.it.eval("lookout::chart open {a}");
     try r.until("lookout::chart state", "open");
+    r.core.hold.store(true, .release);
+    // Before the end of the rig, which waits for the thread.
+    errdefer r.core.hold.store(false, .release);
     try r.expect("lookout::chart open {b}; lookout::chart state", "opening");
     Core.symbols = 0;
     defer Core.symbols = 1;
     try r.expect("lookout::chart open {b}; lookout::chart state", "opening symbols");
+    r.core.hold.store(false, .release);
     try r.until("lookout::chart state", "open");
 }
 
