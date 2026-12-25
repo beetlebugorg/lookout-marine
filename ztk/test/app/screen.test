@@ -2083,6 +2083,22 @@ test alarm.sound-5 {a sound that fails later, or comes back, changes the words o
     set ::siren::every {alarm 10000 over 30000}
 } -result {0 0 0 1 1 0}
 
+test alarm.told-1 {a screen reader says an alarm again when it gets worse, also after OK, and not for other words} -setup {
+    set ::heard {}
+    proc hear {command args} { lappend ::heard [lindex $command 1] }
+    trace add execution ztk::announce enter ::hear
+} -body {
+    screen_on phone alerts [list [danger 1 warning]]
+    set out [llength $::heard]
+    foreach a [list [danger 1 alarm] [dict replace [danger 1 alarm] body "1.6 m"] [danger 1 alarm 1] [danger 1 alarm 1] [danger 1 alarm]] {
+        set ::core::alerts [list $a]
+        core::tell Alerts
+        drive::Settle
+        lappend out [llength $::heard]
+    }
+    set out
+} -cleanup { trace remove execution ztk::announce enter ::hear; siren::sound "" } -result {1 2 2 2 2 3}
+
 test alarm.sound-2 {with no sound the banner says so} -body {
     set ::siren::notes {}
     screen_on phone alerts [list [danger 1 alarm]]

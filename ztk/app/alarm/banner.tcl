@@ -76,7 +76,8 @@ proc alarm::Read {} {
     variable changed
     set new {}
     foreach a [::lookout::alert list] {
-        if {[dict get $a acknowledged]} continue
+        # One that comes back after its answer got worse, so it is news again.
+        if {[dict get $a acknowledged]} { dict unset told [dict get $a id]; continue }
         set ended [dict getdef $a ended 0]
         set words [if {$ended} { Over [dict get $a title] [dict get $a body] [dict get $a raised] $ended } else { Words [dict get $a title] [dict get $a body] }]
         lappend new [list [dict get $a id] [dict get $a severity] {*}$words [expr {$ended != 0}] [dict getdef $a place 0]]
@@ -87,12 +88,16 @@ proc alarm::Read {} {
     if {$new eq $open && $before == [siren::works]} return
     Moved $open $new
     set open $new
-    # A screen reader says each one when it comes, when it is over, and when it comes
-    # back.
+    # A screen reader says each one when it comes, when it is over, when it comes back,
+    # and when it gets worse.
     foreach a $open {
         lassign $a id severity title body ended
-        if {[dict exists $told $id] && [dict get $told $id] == $ended} continue
-        dict set told $id $ended
+        set rank [lsearch -exact {notice warning alarm} $severity]
+        if {[dict exists $told $id]} {
+            lassign [dict get $told $id] before high
+            if {$before == $ended && $rank <= $high} continue
+        }
+        dict set told $id [list $ended $rank]
         set said [lsearch -all -inline -exact -not $said $id]
         ztk::announce "$title. $body" -politeness assertive
     }
