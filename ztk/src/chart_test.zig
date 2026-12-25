@@ -365,6 +365,7 @@ const Core = struct {
     w: u32 = 0,
     pans: u32 = 0,
     frames: u32 = 0,
+    adds: u32 = 0,
     closed: u32 = 0,
     zoom_at: [2]f32 = .{ 0, 0 },
     eased: bool = false,
@@ -482,6 +483,7 @@ const Core = struct {
         .memory_warning = kick,
         .set_wake = setWake,
         .charts_count = count,
+        .charts_add = addCharts,
         .chart_outdated = isOutdated,
         .boat_value = boatValue,
         .picks_at_spot = picksAt,
@@ -1200,6 +1202,16 @@ const Core = struct {
     fn writeMariner(s: *c.Store, m: *const c.Mariner) callconv(.c) void {
         of(@ptrCast(s)).stored = m.*;
     }
+    fn addCharts(h: *c.Handle, paths: [*]const [*:0]const u8, n: usize) callconv(.c) c_int {
+        const x = of(h);
+        x.adds += 1;
+        const before = x.charts;
+        for (paths[0..n]) |p| if (!std.mem.eql(u8, std.mem.span(p), "gone")) {
+            x.charts += 1;
+        };
+        x.paths += n;
+        return @intCast(x.charts - before);
+    }
     /// The first chart has none.
     fn chartLanguages(h: *c.Handle, n: *usize) callconv(.c) ?[*]const c.Text {
         const codes = struct {
@@ -1594,6 +1606,41 @@ test "an open that fails says so, and the old chart stays" {
     try testing.expectEqual(2, r.core.closed);
     _ = try r.it.eval("lookout::chart open {}");
     try r.until("lookout::chart state", "open");
+}
+
+test "new charts come to the open one, and only another list starts the plugins again" {
+    var r: Rig = undefined;
+    try r.init();
+    defer r.deinit();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "x", .data = "1" });
+    const steps = [_]struct { paths: []const u8, adds: u32, closed: u32, charts: u32 }{
+        .{ .paths = "", .adds = 0, .closed = 0, .charts = 0 },
+        // Not one chart in it: nothing comes, and the old one stays.
+        .{ .paths = "gone", .adds = 1, .closed = 1, .charts = 0 },
+        .{ .paths = "a", .adds = 2, .closed = 1, .charts = 1 },
+        .{ .paths = "b a c b", .adds = 3, .closed = 1, .charts = 3 },
+        // The same ones: a person can have a reason to open them again.
+        .{ .paths = "a b c", .adds = 3, .closed = 2, .charts = 3 },
+        .{ .paths = "a c", .adds = 3, .closed = 3, .charts = 2 },
+        .{ .paths = "a c gone", .adds = 4, .closed = 3, .charts = 2 },
+        .{ .paths = "a c gone $file", .adds = 5, .closed = 3, .charts = 3 },
+        // That file was made again.
+        .{ .paths = "a c gone $file d", .adds = 5, .closed = 4, .charts = 4 },
+    };
+    _ = try r.it.eval(try std.fmt.allocPrint(r.it.alloc(), "set file .zig-cache/tmp/{s}/x", .{tmp.sub_path[0..]}));
+    for (steps, 0..) |s, i| {
+        if (i == steps.len - 1) try tmp.dir.writeFile(testing.io, .{ .sub_path = "x", .data = "two" });
+        _ = try r.it.eval(try std.fmt.allocPrint(r.it.alloc(), "lookout::chart open [list {s}]", .{s.paths}));
+        try r.until("expr {[lindex [lookout::chart state] 0] in {open failed}}", "1");
+        errdefer std.debug.print("step {d}: adds {d}, closed {d}, charts {d}\n", .{ i, r.core.adds, r.core.closed, r.core.charts });
+        try testing.expectEqual(s.adds, r.core.adds);
+        try testing.expectEqual(s.closed, r.core.closed);
+        try testing.expectEqual(s.charts, r.core.charts);
+    }
+    // The languages of the ones that came
+    try r.until("expr {[llength [lookout::mariner languages]] > 0}", "1");
 }
 
 test "a pin moves with the chart, and a new pin never shows at the place of an old one" {
@@ -2149,8 +2196,10 @@ test "the chart says where one of the library is not ready" {
     _ = try r.it.eval("lookout::library switch /a/US5.000 1");
     try r.waits(1);
     // A new chart knows it from its start.
-    r.core.waits = 0;
     _ = try r.it.eval("lookout::chart open /b.pmtiles");
+    try r.until("lookout::chart state", "open");
+    r.core.waits = 0;
+    _ = try r.it.eval("lookout::chart open /c.pmtiles");
     try r.waits(1);
     _ = try r.it.eval("lookout::library prepare /a/US5.000");
     try r.waits(0);
