@@ -12,6 +12,8 @@
 #                                X, below Y or above FOOT, and gives the height that
 #                                it takes at the top
 #
+# It says where the vessel is, as seen from the boat: "0.3 nm, ahead to port".
+#
 # A tap on the words of an alarm shows its vessel and the boat together on the chart. It
 # does not answer the alarm. An arrow stands at each row that can do that.
 #
@@ -46,6 +48,10 @@ namespace eval alarm {
     variable next ""
     # The timer while OK answers nothing
     variable moved ""
+    # The words for the place of the vessel of each alert, by the id of the alert
+    variable wheres {}
+    # The alerts whose place a screen reader has said
+    variable said {}
     # The room around the vessel and the boat that stays free, in points
     variable free 28
 }
@@ -54,6 +60,7 @@ proc alarm::watch {command} {
     variable changed $command
     variable open {}
     variable told {}
+    variable said {}
     variable shown ""
     app::on . <<LookoutAlerts>> alarm::Read
     bind all <<TouchBegan>> {+set ::alarm::finger 1}
@@ -64,6 +71,7 @@ proc alarm::watch {command} {
 proc alarm::Read {} {
     variable open
     variable told
+    variable said
     variable changed
     set new {}
     foreach a [::lookout::alert list] {
@@ -84,6 +92,7 @@ proc alarm::Read {} {
         lassign $a id severity title body ended
         if {[dict exists $told $id] && [dict get $told $id] == $ended} continue
         dict set told $id $ended
+        set said [lsearch -all -inline -exact -not $said $id]
         ztk::announce "$title. $body" -politeness assertive
     }
     {*}$changed
@@ -97,14 +106,14 @@ proc alarm::Words {title body} {
             set kind [table::Kind $who]
             return [list [expr {$kind eq "Ship" ? "A ship passes very close" : "$kind, very close"}] "[table::Called $who] comes inside your safe distance."]
         }
-        return [list "$who passes very close" "It comes inside your safe distance."]
+        return [list [expr {[table::Distress $who] ? "$who, very close" : "$who passes very close"}] "It comes inside your safe distance."]
     }
     if {$title eq "AIS CPA alarm" && [regexp {^(.+) is inside your CPA limit and sends no course$} $body -> who]} {
         if {[string is digit $who]} {
             set kind [table::Kind $who]
             return [list [expr {$kind eq "Ship" ? "A ship is very close" : "$kind, very close"}] "[table::Called $who] is inside your safe distance and does not send its course."]
         }
-        return [list "$who is very close" "It is inside your safe distance and does not send its course."]
+        return [list [expr {[table::Distress $who] ? "$who, very close" : "$who is very close"}] "It is inside your safe distance and does not send its course."]
     }
     if {$title eq "AIS distress signal" && [regexp {^(.+) sends a distress signal( and no position)?$} $body -> who lost]} {
         return [list $who "[expr {$who eq "Person in the water" ? "A beacon" : "It"}] calls for help.[expr {$lost eq "" ? "" : " Its place is not known yet."}]"]
@@ -142,6 +151,46 @@ proc alarm::Over {title body raised ended} {
     lassign [Words $title $body] title body
     if {[string is alnum -strict [string index $body end]]} { append body . }
     list "Over: $title" [string trim "$body $when"]
+}
+
+# "0.3 nm, ahead to port", or "" when nobody knows. With no direction of the bow it
+# says "0.3 nm to the northwest". A report of AGE seconds that is a minute old or more
+# says so: "0.3 nm, ahead, 2 min ago".
+proc alarm::Where {lon lat {age 0}} {
+    set boat [::lookout::boat position]
+    if {[dict get $boat state] ne "live"} { return "" }
+    lassign [hud::Range [dict get $boat lon] [dict get $boat lat] $lon $lat] meters degrees
+    set miles [expr {$meters / 1852.0}]
+    set far [expr {$miles < 0.1 ? "Under 0.1 nm" : "[format %.1f $miles] nm"}]
+    set old [expr {$age < 60 ? "" : ", [expr {int($age / 60)}] min ago"}]
+    # So near, the errors of both places are larger than the way between them.
+    if {$meters < 30} { return $far$old }
+    set bow [Bow]
+    if {$bow eq ""} {
+        set names {north northeast east southeast south southwest west northwest}
+        return "$far to the [lindex $names [expr {round($degrees / 45) % 8}]]$old"
+    }
+    set sides {ahead "ahead to starboard" "to starboard" "astern to starboard" astern "astern to port" "to port" "ahead to port"}
+    return "$far, [lindex $sides [expr {round(($degrees - $bow) / 45) % 8}]]$old"
+}
+
+# The direction of the bow, or "". The course over the ground says it from one knot on,
+# as for the sign of the boat (plugins/ownship/bow.zig).
+proc alarm::Bow {} {
+    lassign [::lookout::boat value navigation.headingTrue navigation.courseOverGroundTrue navigation.speedOverGround] heading course speed
+    if {[dict get $heading state] eq "live"} { return [dict get $heading value] }
+    if {[dict get $course state] eq "live" && [dict get $speed state] eq "live" && [dict get $speed value] >= 0.51} { return [dict get $course value] }
+    return ""
+}
+
+# The second sentence of an alarm with the place of its vessel in it. The first one
+# says already that the vessel comes too close.
+proc alarm::Placed {body where} {
+    if {$where eq "" || ![regexp {^(It|.+ \d+) (?:comes|is) inside your safe distance( and does not send its course)?\.$} $body -> who silent]} { return $body }
+    set out "$where."
+    if {$who ne "It"} { set out "$who: [string tolower $where 0]." }
+    if {$silent ne ""} { append out " It does not send its course." }
+    return $out
 }
 
 # A row can get another alarm under a finger that is on its way to OK. So for a
@@ -192,7 +241,11 @@ proc alarm::place {x y width rows foot} {
     set want [list $open $rows [siren::works]]
     set new [expr {$want ne $shown || ![winfo exists .alert]}]
     if {$new} { Make $rows; set shown $want }
-    foreach row [winfo children .alert] { if {[winfo exists $row.title]} { Row $row [expr {$width - 184 - 24 * [winfo exists $row.show]}] [expr {$width < 484}] } }
+    set n 0
+    foreach a [lrange $open 0 $rows-1] {
+        set row .alert.r[incr n]
+        Row $row [expr {$width - 184 - 24 * [winfo exists $row.show]}] [lindex $a 3] [expr {$width < 484}]
+    }
     foreach part {.alert.more .alert.mute} { if {[winfo exists $part]} { $part configure -wraplength [expr {$width - 72}] } }
     Put $side $x $y $width $foot
     raise .alert
@@ -231,8 +284,21 @@ proc alarm::Put {side x y width foot} {
 }
 
 # The second sentence stands in the line of the first one when there is room. On a
-# phone it goes below OK too, so the banner is less high.
-proc alarm::Row {row room phone} {
+# phone it goes below OK too, so the banner is less high. The room is that of its
+# longest words, by their letters, so OK stays in its place when the vessel goes around
+# the boat.
+proc alarm::Row {row room body phone} {
+    if {[winfo exists $row.body]} {
+        set now [$row.body cget -text]
+        set long [Placed $body "Under 0.1 nm, astern to starboard, 10 min ago"]
+        $row.body configure -text [expr {[string length $long] > [string length $body] ? $long : $body}]
+        Fit $row $room $phone
+        grid rowconfigure $row 1 -minsize [expr {[dict get [grid info $row.body] -row] == 1 ? [winfo reqheight $row.body] : 0}]
+        $row.body configure -text $now
+    } else { Fit $row $room $phone }
+}
+
+proc alarm::Fit {row room phone} {
     if {![winfo exists $row.body]} { $row.title configure -wraplength $room; return }
     foreach part {title body} { $row.$part configure -wraplength 0 }
     if {[winfo reqwidth $row.title] + [winfo reqwidth $row.body] + 12 <= $room} {
@@ -279,6 +345,7 @@ proc alarm::Stands {mine id result data} {
     # The core can learn of a place later, and forget a vessel that is silent.
     set n [lsearch -exact -index 0 $open $id]
     if {$n >= 0 && [lindex $open $n 5] != [dict exists $data vessel]} { lset open $n 5 [dict exists $data vessel] }
+    Say $id $data
     lappend seen {*}$data
     if {[incr waits -1] > 0} return
     set data $seen
@@ -297,6 +364,25 @@ proc alarm::Stands {mine id result data} {
     {*}$changed
 }
 
+# Writes where the vessel of an alarm is now. A screen reader hears it one time.
+proc alarm::Say {id data} {
+    variable open
+    variable wheres
+    variable said
+    set where [expr {[dict exists $data at] ? [Where {*}[dict get $data at] [expr {[dict exists $data age] ? [dict get $data age] : 0}]] : ""}]
+    if {$where eq ""} { dict unset wheres $id } else { dict set wheres $id $where }
+    set n [lsearch -exact -index 0 $open $id]
+    set label .alert.r[expr {$n + 1}].body
+    if {$n < 0 || ![winfo exists $label]} return
+    set body [lindex $open $n 3]
+    set text [Placed $body $where]
+    if {[$label cget -text] ne $text} { $label configure -text $text }
+    if {$text eq $body || $id in $said} return
+    lappend said $id
+    # With two alarms the ear needs the name too. It is in one of the two sentences.
+    ztk::announce [expr {[string match "It *" $body] ? "[lindex $open $n 2]. $text" : $text}] -politeness assertive
+}
+
 # What a banner at this place would hide: 4 for each vessel and 1 for the boat, which
 # each alarm names
 proc alarm::Hides {box data} {
@@ -304,6 +390,7 @@ proc alarm::Hides {box data} {
     lassign $box x0 y0 x1 y1
     set n 0
     foreach {key at} $data {
+        if {$key ni {vessel boat}} continue
         lassign $at x y
         if {$x > $x0 - $free && $x < $x1 + $free && $y > $y0 - $free && $y < $y1 + $free} { incr n [expr {$key eq "vessel" ? 4 : 1}] }
     }
@@ -322,6 +409,10 @@ proc alarm::Held {} {
 
 proc alarm::Make {rows} {
     variable open
+    variable wheres
+    variable said
+    foreach id [dict keys $wheres] { if {[lsearch -exact -index 0 $open $id] < 0} { dict unset wheres $id } }
+    set said [lmap id $said { if {[lsearch -exact -index 0 $open $id] < 0} continue; set id }]
     destroy .alert
     frame .alert -pady 4
     ztk::class .alert add alert
@@ -335,7 +426,7 @@ proc alarm::Make {rows} {
         ztk::class $row add clear
         label $row.icon -image icon-[expr {$severity in {warning notice} ? $severity : "alarm"}]
         label $row.title -text $title -justify left -anchor w
-        label $row.body -text $body -justify left -anchor w
+        label $row.body -text [Placed $body [expr {[dict exists $wheres $id] ? [dict get $wheres $id] : ""}]] -justify left -anchor w
         button $row.ok -text OK -command [list alarm::OK $id]
         foreach {part class} {icon alerticon title alerttitle body alertbody ok ok} { ztk::class $row.$part add $class }
         # Two of these buttons can show, so each has the title of its alarm.

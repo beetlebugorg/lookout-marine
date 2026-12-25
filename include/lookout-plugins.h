@@ -435,9 +435,9 @@ const char *lookout_plugin_alerts_json(lookout *h, size_t *out_len);
 int lookout_plugin_alert_ack(lookout *h, uint64_t id);
 
 /* Where the vessel is that an alert is about, so a shell keeps it in sight.
- * Returns 1 and its last place, or 0 when the alert is about no vessel, or
- * nobody knows where it is. */
-int lookout_alert_place(lookout *h, uint64_t id, double *lon, double *lat);
+ * Returns 1, its last place, and the seconds since it said that, or 0 when the
+ * alert is about no vessel, or nobody knows where it is. */
+int lookout_alert_place(lookout *h, uint64_t id, double *lon, double *lat, double *age);
 
 /* ---- reading the alerts ----------------------------------------------------
  *

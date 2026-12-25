@@ -73,7 +73,7 @@ proc depths::Page {} {
     # An empty field of a new person is no mistake.
     if {!$mine && $typed eq ""} { set why ""; append sub ", such as [Such]" }
     Picture [expr {$mine ? $plan : [dict merge $plan {spots {}}]}]
-    page::field "Draft in [expr {$feet ? "feet" : "meters"}]" [expr {$why ne "" ? $why : $sub}] $typed depths::Type {depths::Done; focus .} [expr {$why ne ""}]
+    page::field "Draft in [expr {$feet ? "feet" : "meters"}]" [expr {$why ne "" ? $why : $sub}] $typed depths::Type {depths::Done; focus .} [expr {$why ne ""}] number
     bind [Field] <FocusOut> depths::Out
     # The page closes. A program that ends does not come to this, so it does not
     # save the "1" of "12".

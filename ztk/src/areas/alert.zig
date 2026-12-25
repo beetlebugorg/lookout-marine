@@ -47,7 +47,9 @@ fn ackJob(x: *Chart, id: i64) void {
     if (x.h) |h| _ = x.api.alert_ack(h, @bitCast(id));
 }
 
-/// Where the vessel of an alert and the boat stand in the chart widget, in points.
+/// Where the vessel of an alert and the boat stand in the chart widget, in points, and
+/// the place of the vessel on the earth as `at`, with the `age` of that report in
+/// seconds.
 /// One that nobody knows is not in the answer. A boat with a lost position is at its
 /// last place: the core writes a place for a live one only.
 fn placeJob(x: *Chart, a: std.mem.Allocator, id: i64) chart.Failure!chart.Data {
@@ -55,7 +57,12 @@ fn placeJob(x: *Chart, a: std.mem.Allocator, id: i64) chart.Failure!chart.Data {
     var out: std.ArrayList(chart.Data.Field) = .empty;
     var lon: f64 = 0;
     var lat: f64 = 0;
-    if (x.api.alert_place(h, @bitCast(id), &lon, &lat) == 1) try out.append(a, .{ "vessel", try point(a, spot(x, h, lon, lat)) });
+    var age: f64 = 0;
+    if (x.api.alert_place(h, @bitCast(id), &lon, &lat, &age) == 1) {
+        try out.append(a, .{ "vessel", try point(a, spot(x, h, lon, lat)) });
+        try out.append(a, .{ "age", .{ .number = age } });
+        try out.append(a, .{ "at", .{ .list = try a.dupe(chart.Data, &.{ .{ .number = lon }, .{ .number = lat } }) } });
+    }
     if (boatSpot(x, h)) |p| try out.append(a, .{ "boat", try point(a, p) });
     return .{ .dict = out.items };
 }
@@ -70,7 +77,8 @@ fn showJob(x: *Chart, s: Show) void {
     const api = x.api;
     var lon: f64 = 0;
     var lat: f64 = 0;
-    if (api.alert_place(h, @bitCast(s.id), &lon, &lat) != 1) return;
+    var age: f64 = 0;
+    if (api.alert_place(h, @bitCast(s.id), &lon, &lat, &age) != 1) return;
     const ship = spot(x, h, lon, lat);
     const boat = boatSpot(x, h) orelse ship;
 

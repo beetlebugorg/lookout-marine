@@ -410,7 +410,10 @@ proc motion::Rise {w new} {
         Thaw $w
         dict set cards $w place $at
         Freeze $w
-        Edge $w
+        # The new place, at the part of the last picture. The time goes on only in
+        # Step, which leaves a slow picture out: with the time of now here, the page
+        # was too far after many new rows, and the next picture took it back.
+        Edge $w [dict getdef [dict get $cards $w] part ""]
         return
     }
     if {!$new || [less]} return
@@ -476,19 +479,20 @@ proc motion::Part {w} {
     expr {$from + ($to - $from) * $e}
 }
 
-# Puts W at its part of the way. A card on the bar starts behind it, and one that
+# Puts W at its part of the way, or at the part P. A card on the bar starts behind it, and one that
 # covers the bar starts as the bar. A card beside its object opens from its top,
 # and one of the line at the top starts as that line.
-proc motion::Edge {w} {
+proc motion::Edge {w {p ""}} {
     variable cards
     variable came
     variable small
     variable starts
     set at [dict get $cards $w place]
+    if {$p eq ""} { set p [Part $w] }
+    dict set cards $w part $p
     if {[dict get $came $w] eq "line"} {
         # The corner at the left stays, and the other one goes.
         set first [dict getdef $starts $w {120 40}]
-        set p [Part $w]
         lassign [lmap a $first b [list [dict get $at -width] [dict get $at -height]] { expr {max(1, round($a + ($b - $a) * $p))} }] wide high
         pick::arrow $p
         screen::Carry $wide $high
@@ -501,7 +505,6 @@ proc motion::Edge {w} {
     set first $top
     if {[dict get $came $w] ne "lift" && [winfo manager .bar] ne ""} { set first [expr {max($top, min([winfo y .bar] + 2, $end - $small + 48))}] }
     set last [expr {[winfo manager .bar] ne "" && $end > [winfo y .bar] + 2 ? $end : $first + $small}]
-    set p [Part $w]
     set y [expr {round($first + ($top - $first) * $p)}]
     set h [expr {max(1, round($last + ($end - $last) * $p) - $y)}]
     place $w -anchor nw -y $y -height $h
