@@ -22,7 +22,7 @@ const place = "navigation.position";
 const slow = 1852.0 / 3600.0;
 const mile = 1852.0;
 
-var lines: [2]boat.Item = .{ .none, .none };
+var lines: [2]kit.Line = .{ .{ .color = .port }, .{ .color = .starboard } };
 var leg: Leg = .{};
 var room: [160]u8 = undefined;
 
@@ -36,10 +36,7 @@ fn draw() void {
     var p: [2]f64 = undefined;
     const known = boat.position(&p).len == 2 and boat.healthOf(place) == .good;
     if (!known or boat.healthOf(wind) != .good) {
-        for (&lines) |*l| {
-            if (l.* != .none) boat.itemDelete(l.*);
-            l.* = .none;
-        }
+        for (&lines) |*l| l.hide();
         return boat.status("main", .waiting, if (known) "It waits for the wind" else "It waits for the position");
     }
     const from = boat.value(wind);
@@ -50,10 +47,9 @@ fn draw() void {
     // The tack names the line. On port tack the wind comes over the port side, so the
     // course is clockwise of the wind, upwind and downwind.
     const to = [2]f64{ fold(from + angle), fold(from - angle) };
-    for (&lines, to, [_]boat.Color{ .port, .starboard }) |*l, bearing, color| {
+    for (&lines, to) |*l, bearing| {
         const end = destination(p, bearing, mile);
-        const points = [4]f64{ p[0], p[1], end[0], end[1] };
-        if (l.* == .none) l.* = boat.layerLine(&points, color, 1.5, false) else boat.itemCoordsSet(l.*, &points);
+        l.show(&.{ p[0], p[1], end[0], end[1] });
     }
     boat.status("main", .running, std.fmt.bufPrint(&room, "{s}: {d:0>3.0}° and {d:0>3.0}°", .{ if (beat) "Upwind" else "Downwind", @round(to[0]), @round(to[1]) }) catch "");
 }

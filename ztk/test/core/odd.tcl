@@ -53,7 +53,7 @@ proc case {name sends shows} {
 start::close
 nap 1000
 if {$kind eq "signalk"} {
-    lookout::plugin config org.beetlebug.signalk [list servers [list [list id local name Test host localhost port $port websocket 1 enabled 1]]] -command list
+    guest::Choose org.beetlebug.signalk servers [list [list id local name Test host localhost port $port websocket 1 mmsi "" enabled 1]]
 }
 set f [open [file join $here ../../../plugins $kind odd.tcl]]
 fconfigure $f -encoding utf-8

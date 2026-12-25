@@ -6,6 +6,7 @@
 //!     call ID WHAT HANDLE TEXT MORE ?-command CMD?    WHAT is one of `verbs`
 //!     take                       {ID HANDLE KIND STATUS BYTES} for each event of a
 //!                                connection, after <<LookoutGuests>>
+//!     cores                      how many times the core started. A new one knows no plugin
 //!     ships                      {FIELDS NAMES}, again after <<LookoutShips>>
 
 const std = @import("std");
@@ -18,7 +19,7 @@ const Data = chart.Data;
 const Call = command.Call;
 const Result = ztcl.Error!ztcl.Value;
 
-pub const run = command.area("guest", .{ .open = open, .close = close, .call = call, .take = take, .ships = ships });
+pub const run = command.area("guest", .{ .open = open, .close = close, .call = call, .take = take, .ships = ships, .cores = cores });
 
 const Open = struct { id: [:0]const u8, grants: []const u8 };
 
@@ -70,6 +71,11 @@ fn ships(c: Call) Result {
     const v = try g.shipsValue(c.it);
     if (first) try command.app.chart.act(nothing, {});
     return v;
+}
+
+fn cores(c: Call) Result {
+    try c.count(0, 0, "");
+    return .{ .int = command.app.chart.read().cores };
 }
 
 // ---- Jobs, on the chart thread -------------------------------------------------

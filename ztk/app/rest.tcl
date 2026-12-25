@@ -202,7 +202,7 @@ proc rest::Sources {status plugins} {
     variable sources
     if {!$on || $status ne "ok"} return
     set now {}
-    foreach p $plugins { foreach i [dict get $p items] { if {[dict get $i state] eq "connected" && [dict get $i detail] ne "no data"} { lappend now [dict get $i id] } } }
+    foreach p [concat $plugins [guest::Listed]] { foreach i [dict get $p items] { if {[dict get $i state] eq "connected" && [dict get $i detail] ne "no data"} { lappend now [dict get $i id] } } }
     foreach id $sources {
         if {$id in $now} continue
         Call

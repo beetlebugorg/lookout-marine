@@ -9,7 +9,7 @@ pub const Callback = *const fn () void;
 pub const Health = enum(i32) { none, old, good };
 pub const ShipField = enum(i32) { mmsi, lat, lon, speed, course, heading, age, kind, aid, virtual, off_place, distress, @"test" };
 pub const Color = enum(i32) { boat, ship, danger, track, port, starboard, warning, own };
-pub const Sign = enum(i32) { boat, ship, aid, distress, mark, dot };
+pub const Sign = enum(i32) { boat, ship, aid, distress, mark, dot, ring };
 pub const Shade = enum(i32) { card, ink, soft, line, accent, warn, bad };
 pub const Unit = enum(i32) { none, meters, meters_per_second, degrees, kelvin, seconds, percent };
 pub const Level = enum(i32) { alarm, warning, notice };
@@ -34,6 +34,8 @@ const imp = struct {
     extern "lookout" fn layer_text(lat: f64, lon: f64, text_ptr: [*]const u8, text_len: usize, c: i32) i32;
     extern "lookout" fn item_coords_set(i: i32, points_ptr: [*]const f64, points_count: usize) void;
     extern "lookout" fn item_old(i: i32, on: i32) void;
+    extern "lookout" fn item_turn(i: i32, turn: f64) void;
+    extern "lookout" fn item_color(i: i32, c: i32) void;
     extern "lookout" fn item_follow(i: i32, on: i32) void;
     extern "lookout" fn item_bind(i: i32, c: i32) void;
     extern "lookout" fn item_card(i: i32, title_ptr: [*]const u8, title_len: usize, lines_ptr: [*]const u8, lines_len: usize) void;
@@ -130,7 +132,8 @@ pub fn shipsWatch(c: Callback) Handle {
 }
 
 /// Gives one ship with its 13 fields. NaN leaves a field as it is, and so does an
-/// empty name. The core finds a beacon of distress by its MMSI.
+/// empty name. Infinity as the course or the heading says that the ship has none now:
+/// with an old course, an alarm of a collision can stay away. The core finds a beacon of distress by its MMSI.
 pub fn shipPublish(source: []const u8, name: []const u8, fields: []const f64) bool {
     return imp.ship_publish(source.ptr, source.len, name.ptr, name.len, fields.ptr, fields.len) != 0;
 }
@@ -160,7 +163,17 @@ pub fn itemOld(i: Item, on: bool) void {
     imp.item_old(@backingInt(i), @intFromBool(on));
 }
 
-/// A sign or a text moves with the boat between two positions.
+/// Turns a sign: degrees clockwise from north.
+pub fn itemTurn(i: Item, turn: f64) void {
+    imp.item_turn(@backingInt(i), turn);
+}
+
+pub fn itemColor(i: Item, c: Color) void {
+    imp.item_color(@backingInt(i), @backingInt(c));
+}
+
+/// The item moves with the boat between two positions of the GPS. A sign and a text stand
+/// on the boat then. A line keeps its shape, and its first point is on the boat.
 pub fn itemFollow(i: Item, on: bool) void {
     imp.item_follow(@backingInt(i), @intFromBool(on));
 }

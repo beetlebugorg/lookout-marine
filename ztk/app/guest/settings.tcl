@@ -113,13 +113,20 @@ proc guest::Shaped {id s} {
     return $new
 }
 
+proc guest::Described {id key} {
+    variable all
+    foreach s [dict get $all $id settings] { if {[dict get $s key] eq $key} { return $s } }
+}
+# A switch as the plugin reads it
+proc guest::Plain {s value} { expr {[dict get $s kind] eq "switch" ? [string is true -strict $value] : $value} }
+
 proc guest::do::setting {id key} {
-    lassign [split $key /] list item field
-    if {$field eq ""} { return [guest::Chosen $id $key] }
-    foreach i [guest::Chosen $id $list] {
-        if {[dict get $i id] ne $item} continue
-        if {[dict exists $i $field]} { return [dict get $i $field] }
-        break
+    lassign [split $key /] name item field
+    if {$field eq ""} { return [guest::Plain [guest::Described $id $name] [guest::Chosen $id $key]] }
+    foreach i [guest::Chosen $id $name] {
+        if {[dict get $i id] ne $item || ![dict exists $i $field]} continue
+        foreach f [dict get [guest::Described $id $name] fields] { if {[dict get $f key] eq $field} { return [guest::Plain $f [dict get $i $field]] } }
+        return [dict get $i $field]
     }
     return -code error "there is no $key"
 }

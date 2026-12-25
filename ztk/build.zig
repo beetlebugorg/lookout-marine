@@ -95,6 +95,8 @@ pub fn build(b: *std.Build) void {
 const moved = [_][]const u8{
     "org.beetlebug.laylines.wasm", "org.beetlebug.laylines.manifest.json",
     "org.beetlebug.nmea0183.wasm", "org.beetlebug.nmea0183.manifest.json",
+    "org.beetlebug.signalk.wasm",  "org.beetlebug.signalk.manifest.json",
+    "org.beetlebug.ownship.wasm",  "org.beetlebug.ownship.manifest.json",
 };
 
 /// `zig build package -Dtarget=x86_64-windows-gnu`: the folder

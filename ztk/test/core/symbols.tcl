@@ -3,6 +3,10 @@
 #     QUIET=30 test/core/boat.sh zig-out/bin/lookout test/core/symbols.tcl
 # The boat goes 45 degrees with 6 knots. A vessel is 1,570 m before it, goes 225
 # degrees with 8 knots, and will hit it, so it is red.
+set argv ""
+# The app has the plugins, and its first page goes away.
+source [file join [file dirname [file normalize [info script]]] ../../app/main.tcl]
+start::close
 proc wait {ms} { set end [expr {[clock milliseconds] + $ms}]; while {[clock milliseconds] < $end} { set ::tick 0; after 20 {set ::tick 1}; vwait ::tick } }
 proc check {what condition} {
     set end [expr {[clock milliseconds] + 10000}]
@@ -41,10 +45,6 @@ proc is {color lon lat} {
     return $found
 }
 
-lookout::view .chart -width 1024 -height 768
-pack .chart
-update
-lookout::chart open {}
 check "a boat" {[dict get [lookout::boat position] state] eq "live"}
 lookout::chart go -76.4767 38.9763 -scale 20000
 set boat {-76.4767 38.9763}
@@ -55,7 +55,7 @@ proc vessel {} { set v [ask lookout::pick symbol -id org.beetlebug.ais/t89900000
 check "own ship is at its place" {[is dark {*}$boat] > 15}
 check "beside it there is no ship" {[is dark {*}[ahead {*}$boat 135 6 180]] == 0}
 check "its line goes 5 minutes ahead" {[is dark {*}[ahead {*}$boat 45 6 300]] > 3}
-ask lookout::plugin config org.beetlebug.ownship {vector_min 2}
+guest::Choose org.beetlebug.ownship vector_min 2
 check "with a line of 2 minutes, the same place is empty" {[is dark {*}[ahead {*}$boat 45 6 300]] == 0}
 check "and the line is there for 1 minute" {[is dark {*}[ahead {*}$boat 45 6 60]] > 3}
 #: test ais.targets-1 {a vessel is at its place, red when it comes too near, with a line of its course}

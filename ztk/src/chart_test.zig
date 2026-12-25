@@ -1688,19 +1688,19 @@ test "new charts come to the open one, and only another list starts the plugins 
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
     try tmp.dir.writeFile(testing.io, .{ .sub_path = "x", .data = "1" });
-    const steps = [_]struct { paths: []const u8, adds: u32, closed: u32, charts: u32 }{
-        .{ .paths = "", .adds = 0, .closed = 0, .charts = 0 },
+    const steps = [_]struct { paths: []const u8, adds: u32, closed: u32, charts: u32, cores: []const u8 }{
+        .{ .paths = "", .adds = 0, .closed = 0, .charts = 0, .cores = "1" },
         // Not one chart in it: nothing comes, and the old one stays.
-        .{ .paths = "gone", .adds = 1, .closed = 1, .charts = 0 },
-        .{ .paths = "a", .adds = 2, .closed = 1, .charts = 1 },
-        .{ .paths = "b a c b", .adds = 3, .closed = 1, .charts = 3 },
+        .{ .paths = "gone", .adds = 1, .closed = 1, .charts = 0, .cores = "1" },
+        .{ .paths = "a", .adds = 2, .closed = 1, .charts = 1, .cores = "1" },
+        .{ .paths = "b a c b", .adds = 3, .closed = 1, .charts = 3, .cores = "1" },
         // The same ones: a person can have a reason to open them again.
-        .{ .paths = "a b c", .adds = 3, .closed = 2, .charts = 3 },
-        .{ .paths = "a c", .adds = 3, .closed = 3, .charts = 2 },
-        .{ .paths = "a c gone", .adds = 4, .closed = 3, .charts = 2 },
-        .{ .paths = "a c gone $file", .adds = 5, .closed = 3, .charts = 3 },
+        .{ .paths = "a b c", .adds = 3, .closed = 2, .charts = 3, .cores = "2" },
+        .{ .paths = "a c", .adds = 3, .closed = 3, .charts = 2, .cores = "3" },
+        .{ .paths = "a c gone", .adds = 4, .closed = 3, .charts = 2, .cores = "3" },
+        .{ .paths = "a c gone $file", .adds = 5, .closed = 3, .charts = 3, .cores = "3" },
         // That file was made again.
-        .{ .paths = "a c gone $file d", .adds = 5, .closed = 4, .charts = 4 },
+        .{ .paths = "a c gone $file d", .adds = 5, .closed = 4, .charts = 4, .cores = "4" },
     };
     _ = try r.it.eval(try std.fmt.allocPrint(r.it.alloc(), "set file .zig-cache/tmp/{s}/x", .{tmp.sub_path[0..]}));
     for (steps, 0..) |s, i| {
@@ -1711,6 +1711,7 @@ test "new charts come to the open one, and only another list starts the plugins 
         try testing.expectEqual(s.adds, r.core.adds);
         try testing.expectEqual(s.closed, r.core.closed);
         try testing.expectEqual(s.charts, r.core.charts);
+        try r.expect("lookout::guest cores", s.cores);
     }
     // The languages of the ones that came
     try r.until("expr {[llength [lookout::mariner languages]] > 0}", "1");

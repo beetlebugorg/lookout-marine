@@ -239,7 +239,12 @@ pub fn Links(comptime P: type) type {
                 rate += each;
                 l.counted = 0;
                 const note = if (@hasDecl(P, "note")) P.note(l) else "";
-                tell(l, .running, std.fmt.bufPrint(&text, "{d} {s}/s{s}{s}", .{ each, noun, if (note.len > 0) ", " else "", note }) catch "");
+                const more = if (note.len > 0) ", " else "";
+                // Two empty rounds are not a gap: the source stopped. The app looks for these words.
+                tell(l, .running, (if (boat.clock() - l.heard >= 2 * again_s)
+                    std.fmt.bufPrint(&text, "no data{s}{s}", .{ more, note })
+                else
+                    std.fmt.bufPrint(&text, "{d} {s}/s{s}{s}", .{ each, noun, more, note })) catch "");
             }
             if (used == 0) return boat.status("main", .waiting, if (@hasDecl(P, "none")) P.none else "It has no connection");
             boat.status("main", if (ups > 0) .running else .waiting, std.fmt.bufPrint(&text, "{d} of {d} connected, {d} {s}/s", .{ ups, used, rate, noun }) catch "");

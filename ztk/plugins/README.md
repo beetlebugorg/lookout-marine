@@ -1,6 +1,6 @@
 # The plugins of Lookout Marine
 
-**[`lookout.wit`](../app/guests/lookout.wit) is the interface. `wind`, `laylines`, and `nmea0183` use it.** The app has each function of it. The other plugins still use the old interface (`docs/docs/developer-guide/plugins/wire.md`).
+**[`lookout.wit`](../app/guests/lookout.wit) is the interface. All plugins of the app use it but `ais`.** The app has each function of it. `ais` still uses the old interface (`docs/docs/developer-guide/plugins/wire.md`).
 
 A plugin is one WebAssembly module and a manifest. It is a program of ztk that can also reach the boat:
 
@@ -138,8 +138,10 @@ cd ztk && ztk test test/app/guest.test       # what a good plugin and a bad one 
 | `../app/guests/lookout.wit` | The interface. The app reads this file at its start, so a new function is one line here and one proc in `app/guest.tcl` |
 | `kit.tcl`, `kit/` | Writes the Zig kit from the two WIT files, with their comments |
 | `wind/` | The wind panel, 110 lines. `../app/guests` has its module and its manifest |
-| `laylines/` | The laylines, 102 lines. Version 1 needs 281 |
-| `../../plugins/nmea0183/work.zig` | NMEA 0183 in 230 lines. It shares its parser with version 1 until that one goes |
+| `laylines/` | The laylines, 98 lines. Version 1 needs 281 |
+| `../../plugins/nmea0183/work.zig` | NMEA 0183 in 180 lines. It shares its parser with version 1 until that one goes |
+| `../../plugins/signalk/work.zig` | Signal K over TCP and WebSocket, 220 lines, with the same `kit.Links` for its connections |
+| `../../plugins/ownship/work.zig` | The boat, its two lines, and its track, 150 lines. `kit.Line` and `kit.Sign` show, move, and hide a drawing |
 | `../app/guest.tcl` | The host: the frame, the rights, and each function |
 | `../test/app/guest/bad.zig` | A plugin that loops, reads with no right, and wants a file |
 

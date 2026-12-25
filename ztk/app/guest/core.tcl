@@ -55,8 +55,8 @@ proc guest::Place {id then} {
         dict set places $id [list {*}[dict get $places $id] $then]
         return 0
     }
-    # With no chart there is no core yet. `Moved` runs when it is there.
-    if {[::lookout::chart opens] == 0} { dict set places $id [list $then]; return 0 }
+    # The core is not there yet. `Moved` runs when it is.
+    if {[::lookout::guest cores] == 0} { dict set places $id [list $then]; return 0 }
     set hosts [dict merge {tcp {} udp {} http {} web-socket {}} [dict getdef [dict get $all $id] hosts {}]]
     set texts {{list} { join [lmap x $list { guest::Quote $x }] , }}
     set json "{\"name\":[Quote [Name $id]],\"caps\":\[[apply $texts [lmap r $rights { dict get $grants $r }]]\]"
@@ -188,6 +188,8 @@ proc guest::do::ship-publish {id source name fields} {
     set json "\"mmsi\":[expr {int($mmsi)}],\"ts\":[guest::Since $age]"
     foreach {key value} [list lat $lat lon $lon sog $speed cog $course heading $heading] {
         if {$value == $value && $value ni {Inf -Inf}} { append json ",\"$key\":$value" }
+        # The ship has none now, which is not the same as a report that leaves it out.
+        if {$value eq "Inf" && $key in {cog heading}} { append json ",\"$key\":null" }
     }
     foreach {key value} [list aton $aid virtual $virtual off_position $off under_test $test] {
         if {$value == $value} { append json ",\"$key\":[expr {$value != 0 ? "true" : "false"}]" }

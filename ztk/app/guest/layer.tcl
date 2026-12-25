@@ -16,8 +16,8 @@ namespace eval guest {
     variable item_next 0
     # ID -> the `timer` of the next batch, and `until`, when it goes at the latest
     variable sends {}
-    # The number of charts that were opened: with another one all drawings are gone
-    variable opens ""
+    # The number of the core: another one has none of the drawings
+    variable cores ""
     # The color of an item -> the name of the core
     variable tokens {boat ownship ship target danger target_danger track track port layline_port starboard layline_stbd warning warning own track}
     # A sign -> what the core draws, and the same for an old one
@@ -83,6 +83,8 @@ proc guest::do::item-coords-set {id item points} {
     guest::Field $id $item points [guest::Points $points $least]
 }
 proc guest::do::item-old {id item on} { guest::Field $id $item old $on }
+proc guest::do::item-turn {id item turn} { guest::Field $id $item turn [guest::Within $turn -1e6 1e6] }
+proc guest::do::item-color {id item color} { guest::Field $id $item color $color }
 proc guest::do::item-follow {id item on} { guest::Field $id $item follow $on }
 proc guest::do::item-bind {id item callback} { guest::Field $id $item callback $callback }
 proc guest::do::item-card {id item title lines} {
@@ -167,6 +169,9 @@ proc guest::Json {id n item} {
             set cmds [list {["sa"]} {["font",12,"bold"]} {["ta","center"]} "\[\"fs\",$edge\]"]
             foreach {x y} {-1 3 1 3 -1 5 1 5} { lappend cmds "\[\"T\",$x,$y,$text\]" }
             lappend cmds "\[\"fs\",\"$color\"\]" "\[\"T\",0,4,$text\]"
+        } elseif {[dict get $item sign] eq "ring"} {
+            # The end of a line of the boat, in its width
+            set cmds [list "\[\"ss\",\"$color\"\]" {["lw",1.5]} {["P"]} {["A",0,0,4,0,360]} {["S"]}]
         } elseif {[dict get $item sign] eq "dot"} {
             set cmds [list "\[\"fs\",$edge\]" {["P"]} {["A",0,0,5,0,360]} {["F"]} "\[\"fs\",\"$color\"\]" {["P"]} {["A",0,0,3.5,0,360]} {["F"]}]
         } else {
@@ -205,9 +210,9 @@ proc guest::Redraw {} {
     dict for {id all} $items { foreach n [dict keys $all] { Changes $id $n } }
 }
 proc guest::Charts {} {
-    variable opens
-    set now [::lookout::chart opens]
-    if {$now ne $opens} { set opens $now; Moved; Redraw }
+    variable cores
+    set now [::lookout::guest cores]
+    if {$now ne $cores} { set cores $now; Moved; Redraw }
 }
 
 # A part of the plugin ends, and nothing of it stays on the chart. It goes at once.

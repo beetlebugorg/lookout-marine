@@ -1,5 +1,9 @@
 # The boat, its numbers, and its alarms, with the real core and the real
 # plugins. test/core/boat.sh starts it.
+set argv ""
+# The app has the plugins, and its first page goes away.
+source [file join [file dirname [file normalize [info script]]] ../../app/main.tcl]
+start::close
 set events {}
 foreach e {LookoutBoat LookoutAlerts} { bind . <<$e>> [list lappend events $e] }
 
@@ -18,7 +22,6 @@ proc check {what script} {
 set paths {navigation.speedOverGround navigation.courseOverGroundTrue environment.depth.belowTransducer}
 proc number {i key} { set d [lindex [lookout::boat value {*}$::paths] $i]; if {[dict exists $d $key]} {dict get $d $key} }
 
-lookout::chart open {}
 check "no boat yet" {expr {[lookout::boat position] eq "state none"}}
 check "a position" {expr {[dict get [lookout::boat position] state] eq "live"}}
 check "its place" {set p [lookout::boat position]; expr {abs([dict get $p lon] + 76.4767) < 0.001 && abs([dict get $p lat] - 38.9763) < 0.001}}

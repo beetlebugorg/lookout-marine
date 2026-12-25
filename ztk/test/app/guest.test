@@ -181,6 +181,7 @@ test guest-11 {the two parts talk, and the page of the plugins says what the plu
 
 test guest-12 {a loop in the thread stops the plugin, and the window never waits} -setup {
     plugged tablet bad {read-boat panel}
+    set ::guest::pauses {}
 } -body {
     tap Stick
     set worst 0
@@ -192,7 +193,7 @@ test guest-12 {a loop in the thread stops the plugin, and the window never waits
         dict exists $::guest::stopped org.example.bad
     }
     list [dict get $::guest::stopped org.example.bad] $::guest::works [expr {$worst < 100}]
-} -cleanup { page::close; drive::reset } -result {{wasm trap: compute limit reached} {} 1}
+} -cleanup { set ::guest::pauses {1000 5000 30000}; screen::note ""; page::close; drive::reset } -result {{wasm trap: compute limit reached} {} 1}
 
 # The words of the numbers of the plugins in the bar, and the edges of the last one
 proc others {} { lmap f [dict values $::hud::places] { list [$f.name cget -text] [$f.value cget -text] [$f.unit cget -text] [winfo ismapped $f.dash] } }
@@ -381,13 +382,18 @@ test guest-24 {a plugin starts when its own data are here, and it keeps what it 
 test guest-25 {another chart starts the core again, and each plugin has its place there} -setup {
     bare {rights write-boat}
     guest::Place p list
-    set ::guest::opens 1
+    set ::guest::cores 1
 } -body {
     set ::core::calls {}
-    set ::core::opens 2
+    set ::core::cores 2
     core::tell Chart
-    list [lmap c [core::calls {guest open *}] { lindex $c 2 }] [guest::Place p list]
-} -cleanup { set ::core::opens 1; unbare } -result {p 1}
+    set all [list [lmap c [core::calls {guest open *}] { lindex $c 2 }] [guest::Place p list]]
+    # More files come to the same core, and the plugin goes on.
+    set ::core::calls {}
+    incr ::core::opens
+    core::tell Chart
+    lappend all [core::calls {guest open *}]
+} -cleanup { set ::core::cores 1; set ::core::opens 1; unbare } -result {p 1 {}}
 
 test guest-26 {the settings of a list are the rows of the page Boat data, and the plugin reads each field} -setup {
     bare {rights tcp hosts {tcp local} settings {{key gates kind list page connections group Gates empty "No gate yet." add "Add gate" switch on fields {
@@ -422,31 +428,50 @@ test guest-27 {a plugin that moved to this interface has its settings of before}
     lappend all [guest::Call p work setting far]
 } -cleanup { set ::core::old {}; unbare } -result {3 2 2000 1 {} 10110 0 9}
 
+test guest-33 {a plugin with a fault starts again three times, and then the person hears of it} -setup {
+    bare {work true rights {}}
+    set ::guest::tries {}
+} -body {
+    # It has no module, so each start ends with a fault.
+    guest::Work p
+    set all [list [soon 1 { expr {[winfo exists .note.text] && [string match "P stopped*" [.note.text cget -text]]} }] [lindex [dict get $::guest::tries p] 0] [dict exists $::guest::stopped p]]
+    # The person starts it again, and it has its three times once more.
+    screen::note ""
+    guest::Again p
+    lappend all [soon 4 { lindex [dict getdef $::guest::tries p 0] 0 }]
+} -cleanup { set ::guest::tries {}; set ::guest::stopped {}; screen::note ""; unbare } -result {1 4 1 4}
+
 # ---- NMEA 0183
 
-# The app with the true plugin and one gateway: the handle of its connection is `$link`.
+# The app with the true plugin and one source: the handle of its connection is `$link`.
 proc gateway {{fields {}}} {
+    source_on nmea0183 connections [dict merge {id a name "" host 10.0.0.5 port 10110 mmsi "" enabled 1} $fields] tcp
+}
+# The same for each plugin that is a source. WAY is how it connects.
+proc source_on {name key item way} {
     core::screen
+    set ::source org.beetlebug.$name
+    set ::way $way
     foreach id [dict keys $::guest::works] { guest::Rest $id }
     foreach v {watches stopped statuses places stores chosen allowed sources} { set ::guest::$v {} }
-    set f [open [file join $::root app/guests/nmea0183.json]]; fconfigure $f -encoding utf-8
+    set f [open [file join $::root app/guests/$name.json]]; fconfigure $f -encoding utf-8
     set plugin [ztcl::json parse [read $f]]; close $f
-    dict set ::guest::chosen org.beetlebug.nmea0183 connections [list [dict merge {id a name "" host 10.0.0.5 port 10110 mmsi "" enabled 1} $fields]]
-    guest::offer $plugin [module nmea0183]
+    if {$item ne ""} { dict set ::guest::chosen $::source $key [list $item] }
+    guest::offer $plugin [module $name]
     set ::core::calls {}
-    guest::Work org.beetlebug.nmea0183
-    set ::link [dialed 1]
+    guest::Work $::source
+    if {$item ne ""} { set ::link [dialed 1] }
 }
 # The handle of the connection after the plugin dialed COUNT times
 proc dialed {count} {
-    soon $count { llength [asked tcp] }
+    soon $count { llength [asked $::way] }
     soon 1 { expr {[link] ne ""} }
     return [link]
 }
 proc link {} {
-    dict for {h w} [dict getdef $::guest::watches org.beetlebug.nmea0183 {}] { if {[dict get $w kind] eq "net"} { return $h } }
+    dict for {h w} [dict getdef $::guest::watches $::source {}] { if {[dict get $w kind] eq "net"} { return $h } }
 }
-proc hears {kind {bytes ""}} { guest::Hear org.beetlebug.nmea0183 $::link $kind 0 $bytes; update }
+proc hears {kind {bytes ""}} { guest::Hear $::source $::link $kind 0 $bytes; update }
 proc nmea {args} {
     return [join [lmap s $args {
         set sum 0
@@ -454,8 +479,8 @@ proc nmea {args} {
         format "%s*%02X\r\n" $s $sum
     }] ""]
 }
-proc stated {source} { dict getdef $::guest::statuses org.beetlebug.nmea0183 $source "" }
-proc unplug {} { guest::Rest org.beetlebug.nmea0183; dict unset ::guest::all org.beetlebug.nmea0183; foreach v {statuses chosen watches places sources} { set ::guest::$v {} } }
+proc stated {source} { dict getdef $::guest::statuses $::source $source "" }
+proc unplug {} { guest::Rest $::source; dict unset ::guest::all $::source; foreach v {statuses chosen watches places sources} { set ::guest::$v {} } }
 
 test guest-28 {a gateway of NMEA 0183: the plugin dials it, and gives its values and ships to the boat} -setup { gateway } -body {
     set all [list [lrange [lindex [asked tcp] 0] 1 2]]
@@ -487,3 +512,72 @@ test guest-29 {it dials again after the end, and a new name leaves the connectio
     guest::Choose org.beetlebug.nmea0183 connections {}
     lappend all [soon {waiting {It has no connection yet}} { stated main }] [stated a] [llength [asked tcp]]
 } -cleanup unplug -result {running {running {0 msg/s, your MMSI is not nine digits}} 1 waiting 10.0.0.6 {waiting {It is off}} {waiting {It has no connection yet}} {} 3}
+
+
+# ---- Own ship
+
+# What the app drew for the plugin: kind, color, and the points or the sign and its turn
+proc scene {} {
+    set all {}
+    foreach c [core::calls {chart draw *}] {
+        set batch [ztcl::json parse [lindex $c 3]]
+        foreach id [dict get $batch del] { dict unset all $id }
+        foreach o [dict get $batch set] { dict set all [dict get $o id] $o }
+    }
+    return [lsort [lmap o [dict values $all] {
+        set kind [dict get $o kind]
+        list $kind [dict getdef $o anchor fixed] [switch $kind {
+            polyline { list [dict get $o color] [dict get $o width_pt] [llength [dict get $o pts]] }
+            symbol { list [dict get $o sym] [dict get $o rot_deg] }
+            canvas { dict get $o at }
+        }]
+    }]]
+}
+proc boat {place args} {
+    set ::core::fix $place
+    foreach path {headingTrue headingMagnetic courseOverGroundTrue speedOverGround} { dict set ::core::values navigation.$path {state none} }
+    foreach {path value} $args { dict set ::core::values navigation.$path [list value $value age 0 state live] }
+    core::tell Boat
+}
+proc says_boat {} { guest::Says org.beetlebug.ownship }
+
+test guest-32 {own ship has its hull, two lines, and a track, and an open hull with no lines when the position is lost} -setup {
+    source_on ownship none {} tcp
+} -body {
+    boat {state live lon -76.4767 lat 38.9763} headingTrue 40 courseOverGroundTrue 90 speedOverGround 5
+    set all [list [soon "tracking, heading from the compass" says_boat]]
+    soon 4 { llength [scene] }
+    lappend all [scene]
+    # At anchor the course says nothing, and the hull stays as it was.
+    boat {state live lon -76.4767 lat 38.9763} courseOverGroundTrue 200 speedOverGround 0.02 headingMagnetic 51
+    lappend all [soon "tracking, no heading, too slow for the GPS course, magnetic compass, no variation" says_boat]
+    soon 1 { llength [scene] }
+    lappend all [scene]
+    boat {state lost}
+    lappend all [soon "no position" says_boat] [soon {{symbol fixed {ownship_old 40.0}}} scene]
+    # The person switched off what gave the position.
+    boat {state none}
+    lappend all [soon {} scene]
+} -cleanup unplug -result {{tracking, heading from the compass} {{canvas fixed {-76.45587720995985 38.97629814978119}} {polyline ownship {ownship 1.5 2}} {polyline ownship {ownship 2.0 2}} {symbol ownship {ownship 40.0}}} {tracking, no heading, too slow for the GPS course, magnetic compass, no variation} {{symbol ownship {ownship 40.0}}} {no position} {{symbol fixed {ownship_old 40.0}}} {}}
+
+# ---- Signal K
+
+test guest-30 {a Signal K server: the plugin asks for the stream, and gives its values and ships to the boat} -setup {
+    source_on signalk servers {id a name "" host 10.0.0.5 port 3000 websocket 1 mmsi "" enabled 1} web-socket
+} -body {
+    set all [list [lindex [asked web-socket] 0 1]]
+    hears opened
+    lappend all [soon 1 { llength [asked send] }]
+    hears data {{"self":"vessels.urn:mrn:imo:mmsi:899000001"}}
+    hears data {{"context":"vessels.self","updates":[{"$source":"gps","values":[{"path":"navigation.speedOverGround","value":2.5},{"path":"navigation.position","value":{"latitude":38.9763,"longitude":-76.4767}}]}]}}
+    soon 2 { llength [asked publish] }
+    hears data {{"context":"vessels.urn:mrn:imo:mmsi:899000002","updates":[{"values":[{"path":"navigation.position","value":{"latitude":38.9,"longitude":-76.4}},{"path":"navigation.speedOverGround","value":5}]}]}}
+    soon 1 { llength [asked ships] }
+    foreach what {publish ships} { lappend all [lsort [lmap c [asked $what] { regsub -all {,"ts":\d+|"source":\d+,} [lindex $c 1] "" }]] }
+    set all
+} -cleanup unplug -result {{{"url":"ws://10.0.0.5:3000/signalk/v1/stream"}} 1 {{{"updates":[{"path":"navigation.position","value":{"lat":38.9763,"lon":-76.4767}}]}} {{"updates":[{"path":"navigation.speedOverGround","value":2.5}]}}} {{{"targets":[{"mmsi":899000002,"lat":38.9,"lon":-76.4,"sog":5.0}]}}}}
+
+test guest-31 {a ship that says that it has no course is not one that says nothing about it} -setup { bare {rights {write-ships}} } -body {
+    foreach course {90 Inf NaN} { guest::Call p work ship-publish main "" [list 899000001 NaN NaN NaN $course NaN 0 -1 NaN NaN NaN NaN NaN] }
+    lmap c [asked ships] { regexp {"cog":\w+} [lindex $c 1] cog; if {![string match {*"cog"*} [lindex $c 1]]} { set cog - }; set cog }
+} -cleanup unbare -result {{"cog":90} {"cog":null} -}

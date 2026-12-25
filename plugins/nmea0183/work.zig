@@ -83,7 +83,7 @@ fn monoMs() i64 {
 }
 
 fn read(link: *Links.Link, bytes: []const u8) void {
-    var values: Values = .{ .source = link.id() };
+    var values: kit.Values = .{ .source = link.id() };
     var lines = link.state.feeder.feed(bytes);
     while (lines.next()) |line| {
         // The feeder gives whole lines with a good checksum.
@@ -97,30 +97,7 @@ fn read(link: *Links.Link, bytes: []const u8) void {
     values.send();
 }
 
-/// The values of one piece of data. They go to the boat together.
-const Values = struct {
-    source: []const u8,
-    paths: [32][]const u8 = undefined,
-    values: [32]f64 = undefined,
-    n: usize = 0,
-    place: ?nav.Point = null,
-
-    /// NaN takes the value back.
-    fn add(v: *Values, path: []const u8, value: f64) void {
-        if (v.n == v.paths.len) v.send();
-        v.paths[v.n] = path;
-        v.values[v.n] = value;
-        v.n += 1;
-    }
-    fn send(v: *Values) void {
-        if (v.place) |p| _ = boat.publishPosition(v.source, p.lat, p.lon, 0);
-        if (v.n > 0) _ = boat.publish(v.source, v.paths[0..v.n], v.values[0..v.n], 0);
-        v.place = null;
-        v.n = 0;
-    }
-};
-
-fn take(link: *Links.Link, out: *Values, talker: []const u8, sentence: parser.Sentence) void {
+fn take(link: *Links.Link, out: *kit.Values, talker: []const u8, sentence: parser.Sentence) void {
     const updates = paths.fromSentence(sentence);
     if (updates.slice().len == 0) return;
     const s = &link.state;
@@ -134,19 +111,19 @@ fn take(link: *Links.Link, out: *Values, talker: []const u8, sentence: parser.Se
             .number => |v| switch (u.path) {
                 .variation => s.variation.set(v, now),
                 .heading_mag => {
-                    out.add(u.path.text(), v);
+                    out.add(u.path.text(), v, 0);
                     // No variation, no true heading: `ownship` says so.
                     const variation = u.variation orelse s.variation.get(now) orelse continue;
                     const path = paths.Path.heading_true.text();
                     if (nav.trueHeading(v, variation)) |deg| {
-                        if (s.hold.take(.heading_true, who, .derived, now, now)) out.add(path, deg);
-                    } else if (s.hold.drop(.heading_true, who, .derived)) out.add(path, std.math.nan(f64));
+                        if (s.hold.take(.heading_true, who, .derived, now, now)) out.add(path, deg, 0);
+                    } else if (s.hold.drop(.heading_true, who, .derived)) out.add(path, std.math.nan(f64), 0);
                 },
-                else => out.add(u.path.text(), v),
+                else => out.add(u.path.text(), v, 0),
             },
             .position => |g| {
                 own_echo.here(g.lat, g.lon, now);
-                out.place = .{ .lat = g.lat, .lon = g.lon };
+                out.at(g.lat, g.lon, 0);
             },
         }
     }
@@ -178,8 +155,8 @@ fn ship(link: *Links.Link, v: parser.Vdm) void {
         f.lat orelse nan,
         f.lon orelse nan,
         f.sog_mps orelse nan,
-        f.cog orelse nan,
-        f.heading orelse nan,
+        f.cog orelse none(f, "no_cog"),
+        f.heading orelse none(f, "no_heading"),
         0,
         if (f.aton_type) |k| @floatFromInt(k) else nan,
         if (f.aton) 1 else nan,
@@ -188,6 +165,12 @@ fn ship(link: *Links.Link, v: parser.Vdm) void {
         nan,
         flag(f.under_test),
     });
+}
+
+/// A value that did not come. Infinity when the ship says that it has none now, and NaN when
+/// the report says nothing about it, so the last one stays.
+fn none(of: anytype, comptime says: []const u8) f64 {
+    return if (@hasField(@TypeOf(of), says) and @field(of, says)) std.math.inf(f64) else std.math.nan(f64);
 }
 
 fn flag(on: ?bool) f64 {

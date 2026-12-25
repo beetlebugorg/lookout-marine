@@ -38,6 +38,9 @@ pub const State = struct {
     ready: bool = false,
     /// The count of the `open` that ended, well or not.
     opens: u32 = 0,
+    /// The count of the cores that started. A new one has no plugin of the app in it, and
+    /// more files in an open chart start none.
+    cores: u32 = 0,
     reason: [160]u8 = @splat(0),
     reason_len: u8 = 0,
     building: bool = false,

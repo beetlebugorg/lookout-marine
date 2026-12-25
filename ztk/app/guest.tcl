@@ -60,7 +60,7 @@ namespace eval guest {
     foreach {right names} {
         read-boat {value age health-of watch position reading}
         draw {
-            layer-line layer-area layer-sign layer-text item-coords-set item-old item-follow item-bind item-card
+            layer-line layer-area layer-sign layer-text item-coords-set item-old item-turn item-color item-follow item-bind item-card
             item-delete view view-watch
         }
         panel bar
@@ -99,6 +99,10 @@ namespace eval guest {
     }
     # How much one call of the module may work: about a tenth of a second.
     variable compute 50000000
+    # ID -> how many times a plugin stopped with a fault, and when the last time was
+    variable tries {}
+    # How long it waits before it starts again, in milliseconds
+    variable pauses {1000 5000 30000}
     # NAME of a unit: the factor from the unit of the boat, the format, and the words
     variable units {
         none {1 %.1f ""} meters {1 %.1f " m"} meters-per-second {1.9438445 %.1f " kn"}
@@ -224,7 +228,7 @@ proc guest::Stopped {id} {
     page::buttons [list [list "Start it again" [list guest::Again $id] main]]
     return 1
 }
-proc guest::Again {id} { variable stopped; dict unset stopped $id; Work $id; page::refresh [page::at] }
+proc guest::Again {id} { variable stopped; variable tries; dict unset stopped $id; dict unset tries $id; Work $id; page::refresh [page::at] }
 
 # ---- The plugin
 
@@ -281,6 +285,31 @@ proc guest::Fault {id why {options ""}} {
     dict set stopped $id $why
     Rest $id 1
     after idle [list guest::Refresh $id]
+    Mend $id
+}
+
+# The boat needs its position and its alarms, so a plugin that works with no panel starts
+# again by itself: after 1, 5, and 30 seconds. One that then stops once more has a fault that
+# does not go away, and the person hears of it. Five good minutes count as a new start.
+proc guest::Mend {id} {
+    variable all
+    variable tries
+    variable pauses
+    if {![dict getdef [dict get $all $id] work 0]} return
+    set now [::clock milliseconds]
+    lassign [dict getdef $tries $id {0 0}] n at
+    if {$now - $at > 300000} { set n 0 }
+    dict set tries $id [list [expr {$n + 1}] $now]
+    if {$n < [llength $pauses]} { after [lindex $pauses $n] [list guest::Return $id]; return }
+    screen::note "[Name $id] stopped and does not start again. You can start it on the page \"Plugins\"." 1
+}
+proc guest::Return {id} {
+    variable all
+    variable stopped
+    if {![dict exists $all $id] || ![dict exists $stopped $id]} return
+    dict unset stopped $id
+    Work $id
+    Refresh $id
 }
 
 # The page of this plugin, if it is open, and the list
@@ -438,7 +467,7 @@ proc guest::do::reading {id path} { guest::Reading $id $path }
 proc guest::Reading {id path} {
     variable read
     # It has two numbers of one source, and the app knows it always.
-    if {$path eq "navigation.position"} { return [::lookout::boat position] }
+    if {$path eq "navigation.position"} { return [dict merge [lindex [::lookout::boat value $path] 0] [::lookout::boat position]] }
     if {![dict exists $read $id $path]} {
         if {[dict exists $read $id] && [dict size [dict get $read $id]] >= 32} { return -code error "a plugin reads 32 values at most" }
         dict set read $id $path 1

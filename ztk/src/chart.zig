@@ -386,6 +386,7 @@ pub const Chart = struct {
         // never has to end and start again (lookout-marine#98).
         if (ch.h) |old| ch.shut(old);
         ch.h = new;
+        ch.now.cores += 1;
         ch.forgetFiles();
         // With no memory for the names the next chart opens as a new one.
         for (paths) |p| ch.noteFile(p) catch {
@@ -539,7 +540,7 @@ pub const Chart = struct {
         ch.alerts_seq = null;
         ch.guests.forget();
         const pins = ch.now.pin_count;
-        ch.now = .{ .opens = ch.now.opens, .pin_count = pins, .pins = ch.now.pins };
+        ch.now = .{ .opens = ch.now.opens, .cores = ch.now.cores, .pin_count = pins, .pins = ch.now.pins };
     }
 
     pub fn resize(ch: *Chart, size: Size) void {
