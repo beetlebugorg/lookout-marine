@@ -108,6 +108,8 @@ pub const Update = struct {
     heading: ?f64 = null,
     /// The report says that the vessel sends no course or no heading now. That is
     /// not a report that leaves it out: an old course would steer the closest approach.
+    /// The speed has no such field, on purpose: with no speed the ship would count as one
+    /// that stands, and the old speed is nearer to the truth.
     no_cog: bool = false,
     no_heading: bool = false,
     name: ?[]const u8 = null,
