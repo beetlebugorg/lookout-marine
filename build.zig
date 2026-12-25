@@ -13,65 +13,11 @@ fn pathFromRoot(b: *std.Build, rel: []const u8) []const u8 {
     return b.root.joinString(b.allocator, rel) catch @panic("OOM");
 }
 
-/// Links the WAMR archive of `dir` (see wamrDist) into `mod`. On Windows
-/// libvmlib.a calls BCryptGenRandom (the random of WASI), PathCchCombine
-/// (its files), and Winsock (its sockets). A shell names these itself; a
-/// test or a tool of this build has to name them here.
-fn linkWamr(b: *std.Build, mod: *std.Build.Module, dir: []const u8) void {
-    mod.addObjectFile(b.path(b.fmt("{s}/lib/libvmlib.a", .{dir})));
-    if (mod.resolved_target.?.result.os.tag == .windows)
-        for ([_][]const u8{ "bcrypt", "api-ms-win-core-path-l1-1-0", "ws2_32" }) |name| mod.linkSystemLibrary(name, .{});
-}
-
 /// True when a sibling checkout of `name` exists next to this repo.
 fn haveLocalDep(b: *std.Build, comptime name: []const u8) bool {
     const probe = pathFromRoot(b, "../" ++ name ++ "/build.zig");
     std.Io.Dir.cwd().access(b.graph.io, probe, .{}) catch return false;
     return true;
-}
-
-/// Where scripts/build-wamr.sh puts the wasm runtime for one target, and the
-/// argument that builds it. WAMR is built by cmake, not by this build: it is a
-/// large C project with its own option matrix, and the archive is a
-/// machine-local artifact. Every platform and architecture pair needs its own
-/// archive; `mode` is the script argument that produces this one.
-const WamrDist = struct { dir: []const u8, mode: []const u8 };
-
-fn wamrDist(target: std.Build.ResolvedTarget) ?WamrDist {
-    const t = target.result;
-    const android = t.abi == .android or t.abi == .androideabi;
-    return switch (t.os.tag) {
-        .macos => .{ .dir = "vendor/wamr-dist", .mode = "macos" },
-        .ios => if (t.abi == .simulator)
-            WamrDist{ .dir = "vendor/wamr-dist-iossim", .mode = "iossim" }
-        else
-            WamrDist{ .dir = "vendor/wamr-dist-ios", .mode = "ios" },
-        // Android is os.tag .linux with an android abi, and bionic is not
-        // glibc, so it takes its own archive.
-        .linux => if (android) switch (t.cpu.arch) {
-            .aarch64 => WamrDist{ .dir = "vendor/wamr-dist-android-arm64", .mode = "android-arm64" },
-            else => null,
-        } else switch (t.cpu.arch) {
-            .x86_64 => WamrDist{ .dir = "vendor/wamr-dist-linux-x64", .mode = "linux-x64" },
-            .aarch64 => WamrDist{ .dir = "vendor/wamr-dist-linux-arm64", .mode = "linux-arm64" },
-            else => null,
-        },
-        // The x64 dist holds whichever ABI was written last (mingw cross or
-        // the --print-msvc native recipe); the arm64 one is always MSVC ABI,
-        // built on the ARM64 Windows machine itself (`bash
-        // scripts/build-wamr.sh windows-arm64` under Git Bash).
-        .windows => switch (t.cpu.arch) {
-            // The app made with ztk builds for windows-gnu, with the mingw
-            // archive of `scripts/build-wamr.sh windows-x64-gnu`.
-            .x86_64 => if (t.abi == .gnu)
-                WamrDist{ .dir = "vendor/wamr-dist-windows-x64-gnu", .mode = "windows-x64-gnu" }
-            else
-                WamrDist{ .dir = "vendor/wamr-dist-windows-x64", .mode = "windows-x64" },
-            .aarch64 => WamrDist{ .dir = "vendor/wamr-dist-windows-arm64", .mode = "windows-arm64" },
-            else => null,
-        },
-        else => null,
-    };
 }
 
 fn haveFile(b: *std.Build, rel: []const u8) bool {
@@ -232,7 +178,7 @@ fn cModule(
 
 pub fn build(b: *std.Build) void {
     // This script looks at files that zig does not know about: the sibling
-    // checkouts, the WAMR archive, the plugin manifests, and each file that
+    // checkouts, the plugin manifests, and each file that
     // carries tests. So zig must run it each time and not keep its result.
     b.graph.poisonCache();
 
@@ -251,34 +197,14 @@ pub fn build(b: *std.Build) void {
     // the shells link the loader their platform uses.
     const is_apple = target.result.os.tag == .macos or target.result.os.tag == .ios;
     const is_linux = target.result.os.tag == .linux;
-    // The wasm plugin host (src/plugin/). It builds for any target
-    // scripts/build-wamr.sh has an archive for, and it is ON BY DEFAULT ON
-    // APPLE ONLY. The Apple app links the runtime through the Xcode project
-    // already; the Linux, Windows and Android shells do not name libvmlib.a in
-    // their link lines yet, so a default there would break a build that works
-    // today. Those targets take -Dplugins=true. Asking for it without the
-    // archive is an error with the fix in it, not a silent skip.
-    // iOS works because the runtime is the fast INTERPRETER: no JIT, so no
-    // executable pages, and the hardware bound check is off, so no signal
-    // handlers of WAMR's own. The same two settings serve Android, where the
-    // JVM owns SIGSEGV.
-    const wamr = wamrDist(target);
-    const wamr_dir = if (wamr) |w| w.dir else "vendor/wamr-dist";
-    const wamr_dist = wamr != null and haveFile(b, b.fmt("{s}/lib/libvmlib.a", .{wamr_dir}));
-    const plugins_host = wamr != null;
-    const want_plugins = b.option(bool, "plugins", "Build the wasm plugin host (needs the target's scripts/build-wamr.sh archive)") orelse
-        (is_apple and wamr_dist);
-    const plugins = want_plugins and plugins_host and wamr_dist;
-    // Asked for and not possible: a build error carrying the fix, not a panic
-    // and not a silent skip that would leave the host quietly missing.
-    const plugins_refusal: ?[]const u8 = if (!want_plugins or plugins)
-        null
-    else if (wamr) |w|
-        b.fmt("-Dplugins: {s}/lib/libvmlib.a is missing. Run `scripts/build-wamr.sh {s}` to build the pinned WAMR runtime for this target, then build again.", .{ w.dir, w.mode })
+    // The wasm plugin host (src/plugin/). The WebAssembly engine of ztcl runs
+    // the plugins: Zig code that interprets, so it builds for each target and
+    // makes no executable pages, which iOS does not allow.
+    const plugins = b.option(bool, "plugins", "Build the wasm plugin host (default: true)") orelse true;
+    const wasm_engine: ?*std.Build.Module = if (plugins)
+        b.dependency("ztcl", .{ .target = target, .optimize = optimize }).module("wasm")
     else
-        "-Dplugins: scripts/build-wamr.sh builds no WAMR archive for this target. It covers macos, ios, iossim, linux-x64, linux-arm64, windows-x64 and android-arm64.";
-    const plugins_fail: ?*std.Build.Step = if (plugins_refusal) |msg| &b.addFail(msg).step else null;
-    if (plugins_fail) |fail| b.getInstallStep().dependOn(fail);
+        null;
 
     const build_opts = b.addOptions();
     build_opts.addOption(bool, "plugins", plugins);
@@ -396,10 +322,6 @@ pub fn build(b: *std.Build) void {
         \\#include "stb_image.h"
         \\
     , &.{ tile57_inc, b.path("vendor/stb") }, c_ndk, sysroot_opt);
-    const wamr_c: ?*std.Build.Module = if (plugins)
-        cModule(b, target, "wamr_c", "#include \"wasm_export.h\"\n", &.{b.path(b.fmt("{s}/include", .{wamr_dir}))}, c_ndk, sysroot_opt)
-    else
-        null;
     const jni_c: ?*std.Build.Module = if (is_android)
         cModule(b, target, "jni_c", "#include <jni.h>\n#include <android/native_window_jni.h>\n", &.{}, c_ndk, sysroot_opt)
     else
@@ -408,7 +330,7 @@ pub fn build(b: *std.Build) void {
     const Cfg = struct {
         b: *std.Build,
         engine_c: *std.Build.Module,
-        wamr_c: ?*std.Build.Module,
+        wasm_engine: ?*std.Build.Module,
         jni_c: ?*std.Build.Module,
         tile57_inc: std.Build.LazyPath,
         tile57_lib: std.Build.LazyPath,
@@ -416,22 +338,18 @@ pub fn build(b: *std.Build) void {
         android: bool,
         sysroot: ?[]const u8,
         build_opts_mod: *std.Build.Module,
-        plugins: bool,
-        /// The vendor/wamr-dist* directory for this target (see wamrDist).
-        wamr_dir: []const u8,
         /// charttable leaves the Vulkan loader to its host, so every
         /// executable on a Vulkan target links it (the meson and gradle
         /// shells do the same for theirs).
         vk_loader: bool,
-        /// `link_archives` adds the prebuilt archives (tile57, and WAMR when
-        /// the plugin host is on): for an exe, and never for a static lib
-        /// (see addObjectFile below).
+        /// `link_archives` adds the prebuilt archive of tile57: for an exe, and
+        /// never for a static lib (see addObjectFile below).
         fn apply(self: @This(), mod: *std.Build.Module, link_archives: bool) void {
             const bb = self.b;
             mod.addImport("build_options", self.build_opts_mod); // the plugin-host switch
             mod.addImport("charttable", self.charttable_mod);
             mod.addImport("engine_c", self.engine_c);
-            if (self.wamr_c) |m| mod.addImport("wamr_c", m);
+            if (self.wasm_engine) |m| mod.addImport("wasm_engine", m);
             if (self.jni_c) |m| mod.addImport("jni_c", m);
             // The world coastline src/basemap.zig embeds. An anonymous import
             // rather than a path: @embedFile cannot reach outside the module's
@@ -475,21 +393,13 @@ pub fn build(b: *std.Build) void {
             // (matches tile57's C flags). Harmless for stb elsewhere.
             mod.addCSourceFile(.{ .file = bb.path("vendor/stb/stb_image_impl.c"), .flags = &.{ "-std=gnu99", "-O2", "-fno-sanitize=undefined" } });
             // Zig leaves an archive out of a static lib and says nothing, so a
-            // static lib asks for none: the shell links libtile57.a and
-            // libvmlib.a from <prefix>/lib. Exes always link them.
+            // static lib asks for none: the shell links libtile57.a
+            // from <prefix>/lib. Exes always link them.
             if (link_archives) mod.addObjectFile(self.tile57_lib);
             if (link_archives and self.vk_loader) mod.linkSystemLibrary("vulkan", .{});
-            if (self.plugins) {
-                // WAMR: the wamr_c module above holds wasm_export.h, and
-                // libvmlib.a is the interpreter itself. Both come from this
-                // target's vendor/wamr-dist* dir, which scripts/build-wamr.sh
-                // fills. The headers are the same on every target; the archive
-                // is not.
-                if (link_archives) linkWamr(bb, mod, self.wamr_dir);
-            }
         }
     };
-    const cfg = Cfg{ .b = b, .engine_c = engine_c, .wamr_c = wamr_c, .jni_c = jni_c, .tile57_inc = tile57_inc, .tile57_lib = tile57_lib, .charttable_mod = charttable_mod, .android = is_android, .sysroot = sysroot_opt, .build_opts_mod = build_opts_mod, .plugins = plugins, .wamr_dir = wamr_dir, .vk_loader = is_android or is_linux };
+    const cfg = Cfg{ .b = b, .engine_c = engine_c, .wasm_engine = wasm_engine, .jni_c = jni_c, .tile57_inc = tile57_inc, .tile57_lib = tile57_lib, .charttable_mod = charttable_mod, .android = is_android, .sysroot = sysroot_opt, .build_opts_mod = build_opts_mod, .vk_loader = is_android or is_linux };
 
     // A read's arena and its publishing helpers. Both the plugin shapes and
     // src/pick.zig hang off it, and a file belongs to one module, so it is a
@@ -546,18 +456,6 @@ pub fn build(b: *std.Build) void {
     const lib_step = b.step("lib", "Build the static core + headers only");
     lib_step.dependOn(&b.addInstallArtifact(lib, .{}).step);
     lib_step.dependOn(&b.addInstallLibFile(tile57_lib, "libtile57.a").step);
-    // Zig puts no archive into a static lib, on any target, so the wasm runtime
-    // rides beside libtile57.a for the shell to link. Nothing else in
-    // <prefix>/lib resolves the WAMR symbols.
-    if (plugins) {
-        const vmlib = b.path(b.fmt("{s}/lib/libvmlib.a", .{wamr_dir}));
-        b.getInstallStep().dependOn(&b.addInstallLibFile(vmlib, "libvmlib.a").step);
-        lib_step.dependOn(&b.addInstallLibFile(vmlib, "libvmlib.a").step);
-    }
-    // The refusal above hangs off the install step. `lib` is its own root, so
-    // without this a -Dplugins with no archive builds a core that quietly has
-    // no plugin host.
-    if (plugins_fail) |fail| lib_step.dependOn(fail);
 
     // ---- the demo executable + tests (host platforms only: an iOS cross-build
     // `-Dtarget=aarch64-ios` produces just the static libs for the app to link) ----
@@ -599,14 +497,7 @@ pub fn build(b: *std.Build) void {
         b.installArtifact(dev);
         dev_step.dependOn(&b.addInstallArtifact(dev, .{}).step);
     } else {
-        // Asked for and not possible: say which of the three reasons it is,
-        // the way -Dplugins does above.
-        dev_step.dependOn(&b.addFail(if (!plugins_host)
-            "plugin-dev: scripts/build-wamr.sh builds no WAMR archive for this target, so neither the plugin host nor this harness can be built for it."
-        else if (!wamr_dist)
-            b.fmt("plugin-dev: the harness needs the wasm plugin host. Run `scripts/build-wamr.sh {s}`, then build again.", .{wamr.?.mode})
-        else
-            "plugin-dev: the harness drives the wasm plugin host, so it cannot be built with -Dplugins=false.").step);
+        dev_step.dependOn(&b.addFail("plugin-dev: the harness drives the wasm plugin host, so it cannot be built with -Dplugins=false.").step);
     }
 
     // ---- the bake, over a real archive ----
@@ -889,7 +780,7 @@ pub fn build(b: *std.Build) void {
     // ---- wasm plugin host smoke tests ----
     // A module built for the plugin ABI is loaded by the real embedding and
     // driven through its exports: verification-bar item 4, and the guard that
-    // keeps the WAMR wiring honest.
+    // keeps the wiring of the engine honest.
     if (plugins) {
         const smoke_plugin_mod = b.createModule(.{
             .root_source_file = b.path("test/smoke_plugin.zig"),
@@ -908,8 +799,7 @@ pub fn build(b: *std.Build) void {
             .optimize = optimize,
             .link_libc = true,
         });
-        wasm_mod.addImport("wamr_c", wamr_c.?);
-        linkWamr(b, wasm_mod, wamr_dir);
+        wasm_mod.addImport("wasm_engine", wasm_engine.?);
 
         const smoke_mod = b.createModule(.{
             .root_source_file = b.path("test/wasm_smoke.zig"),
@@ -921,7 +811,7 @@ pub fn build(b: *std.Build) void {
         smoke_mod.addAnonymousImport("smoke_plugin_wasm", .{ .root_source_file = smoke_plugin.getEmittedBin() });
 
         const smoke_run = b.addRunArtifact(b.addTest(.{ .root_module = smoke_mod }));
-        b.step("wasm-smoke", "Run the WAMR embedding smoke test").dependOn(&smoke_run.step);
+        b.step("wasm-smoke", "Run the smoke test of the plugin runtime").dependOn(&smoke_run.step);
         test_step.dependOn(&smoke_run.step);
 
         // host.zig and broker.zig import nothing above src/plugin/, so they
@@ -936,8 +826,7 @@ pub fn build(b: *std.Build) void {
         });
         host_mod.addImport("plugins", plugins_mod);
         host_mod.addImport("owned", owned_mod);
-        host_mod.addImport("wamr_c", wamr_c.?);
-        linkWamr(b, host_mod, wamr_dir);
+        host_mod.addImport("wasm_engine", wasm_engine.?);
         test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = host_mod })).step);
 
         // The whole plugin layer end to end: manifests, grants, the broker's
@@ -1134,7 +1023,6 @@ pub fn build(b: *std.Build) void {
             test_step.dependOn(&restart_run.step);
         }
     }
-    if (plugins_fail) |fail| test_step.dependOn(fail);
 
     // Every other test-bearing .zig, and the compilation that analyses it.
     // These are not roots of their own: each rides into a compilation rooted
@@ -1179,7 +1067,7 @@ pub fn build(b: *std.Build) void {
         "src/plugin/broker/storage.zig",
         "src/plugin/broker/tables.zig",
         "src/plugin/broker/ws.zig",
-        // One module each, rooted by the host test steps. They need WAMR, so
+        // One module each, rooted by the host test steps. They need the plugin host, so
         // with -Dplugins=false none of them is built and none of their tests
         // runs.
         "test/wasm_smoke.zig",

@@ -73,13 +73,8 @@ pub fn build(b: *std.Build) void {
     // The page "Licenses" reads it.
     const licenses = b.path("../vendor/licenses/licenses.json");
     b.getInstallStep().dependOn(&b.addInstallBinFile(licenses, "app/licenses.json").step);
-    // The wasm runtime, which a core with the plugin host needs.
-    if (b.option(bool, "plugins", "The core has the plugin host (default: true)") orelse true) {
-        mod.addObjectFile(lib.path(b, "libvmlib.a"));
-        if (os == .windows) mod.linkSystemLibrary("api-ms-win-core-path-l1-1-0", .{});
-        // The app loads the plugins beside the program.
-        b.installDirectory(.{ .source_dir = b.path("../zig-out/plugins"), .install_dir = .bin, .install_subdir = "plugins" });
-    }
+    // The app loads the plugins beside the program.
+    b.installDirectory(.{ .source_dir = b.path("../zig-out/plugins"), .install_dir = .bin, .install_subdir = "plugins" });
     // The own backend of Zig makes the debug build in a minute, LLVM in ten. It
     // has no threads on ARM and no inline assembly of ztcl for Windows.
     const llvm: ?bool = if (optimize == .debug and os == .linux and target.result.cpu.arch == .x86_64) false else null;
@@ -103,10 +98,7 @@ fn iphone(b: *std.Build, mod: *std.Build.Module, target: std.Build.ResolvedTarge
     const all = b.addWriteFiles();
     _ = all.addCopyDirectory(b.path("app"), "", .{});
     _ = all.addCopyFile(b.path("../vendor/licenses/licenses.json"), "licenses.json");
-    if (b.option(bool, "plugins", "The core has the plugin host (default: true)") orelse true) {
-        mod.addObjectFile(lib.path(b, "libvmlib.a"));
-        _ = all.addCopyDirectory(b.path("../zig-out/plugins-bundled"), "plugins", .{});
-    }
+    _ = all.addCopyDirectory(b.path("../zig-out/plugins-bundled"), "plugins", .{});
     if (b.option(std.Build.LazyPath, "first", "A chart (.pmtiles) that the app has in it and opens at each start")) |chart| _ = all.addCopyFile(chart, "first.pmtiles");
 
     const host = b.dependency("ztk", .{ .target = b.graph.host, .optimize = .ReleaseFast });

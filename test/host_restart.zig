@@ -1,4 +1,4 @@
-//! WHAT A TRAP COSTS, end to end: real .wasm plugins, the real WAMR embedding,
+//! WHAT A TRAP COSTS, end to end: real .wasm plugins, the real wasm engine,
 //! the real broker and the real registry, one of which breaks on cue.
 //!
 //! What is proved here, each of it a promise the core keeps whatever a plugin

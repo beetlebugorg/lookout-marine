@@ -4,12 +4,10 @@
 #
 #   apple/build.sh [mac|ios|both] [Debug|Release]
 #
-# This builds everything the app needs, from nothing: the target's WAMR runtime
-# (scripts/build-wamr.sh), the Zig cores with the wasm plugin host linked in,
+# This builds everything the app needs, from nothing: the Zig cores
 # and the shipped plugin set into Resources/Plugins. That work lives in the
 # target's script phases, in apple/project.yml, so a build from Xcode.app is
-# the same build as this one. Only zig, cmake and Xcode are needed; the first
-# run clones and builds the pinned WAMR and takes a few minutes.
+# the same build as this one. Only zig and Xcode are needed.
 #
 # Without Xcode, use build-dev.sh: swiftc and a hand-rolled bundle, macOS only.
 set -e

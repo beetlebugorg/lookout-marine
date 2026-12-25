@@ -46,16 +46,13 @@ for f in "$libs"/usr/lib/aarch64-linux-gnu/*.a "$libs"/usr/lib/aarch64-linux-gnu
 done
 
 pi='-Dtarget=aarch64-linux-gnu.2.36 -Dcpu=cortex_a72'
-# The runtime of the plugins, once. It finds zig by its name.
-[ -f vendor/wamr-dist-linux-arm64/lib/libvmlib.a ] || PATH=$(dirname "$(command -v "$zig")"):$PATH bash scripts/build-wamr.sh linux-arm64
-"$zig" build lib $pi -Doptimize=fast -Dplugins=true --search-prefix "$libs/usr" --prefix "$top/zig-out/pi"
-[ -f "$top/zig-out/pi/lib/libvmlib.a" ] || cp vendor/wamr-dist-linux-arm64/lib/libvmlib.a "$top/zig-out/pi/lib/"
+"$zig" build lib $pi -Doptimize=fast --search-prefix "$libs/usr" --prefix "$top/zig-out/pi"
 # The plugins are wasm, so they are the same on each system.
 "$zig" build plugins -Doptimize=fast
 # The app with its plugins, and the small program that measures the chart.
 for part in ztk ztk/chart; do
   cd "$top/$part"
-  "$zig" build $pi -Doptimize=fast -Dplugins=true "-Dcore=$top/zig-out/pi/lib" --search-prefix "$libs/usr" --prefix "$top/zig-out/pi"
+  "$zig" build $pi -Doptimize=fast "-Dcore=$top/zig-out/pi/lib" --search-prefix "$libs/usr" --prefix "$top/zig-out/pi"
 done
 
 name=LookoutChart-$version-raspberry-pi

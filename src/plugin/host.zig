@@ -31,15 +31,11 @@
 //! thread exits. The I/O thread never joins or waits on a stuck thread — if it
 //! did, one bad plugin would take the sockets and timers down with it.
 //!
-//! LIFETIMES WAMR IMPOSES. Two buffers must outlive an instance and neither is
-//! copied by the runtime: the module BYTES (loaded in place and patched) and
-//! the NativeSymbol array (broker.zig holds that one in a container-level var).
-//! Each registry entry therefore owns its byte buffer until the instance is
-//! gone. The registry itself must not move while the dispatch threads are
+//! LIFETIMES. The registry itself must not move while the dispatch threads are
 //! running — each holds a pointer into it — so loading is refused once `start`
 //! has been called.
 //!
-//! A TRAPPED PLUGIN IS TAKEN OUT OF SERVICE FIRST. WAMR's exception text is
+//! A TRAPPED PLUGIN IS TAKEN OUT OF SERVICE FIRST. The text of the trap is
 //! logged, the instance is never entered again, and everything the plugin
 //! contributed — overlay objects, vessel paths, AIS targets, sockets, timers,
 //! queued events — is dropped. A chartplotter that keeps drawing the last
@@ -302,12 +298,10 @@ pub const Origin = enum {
 /// which is what lets a plugin install while the chart runs.
 pub const Entry = struct {
     manifest: Manifest,
-    /// WAMR loads the module in place and keeps referring to this buffer.
-    bytes: []align(8) u8,
     module: wasm.Module,
-    inst: wasm.Instance,
+    inst: *wasm.Instance,
     /// Heap-allocated so its address, which every native reaches through
-    /// `wasm.callerUserData`, survives the registry list growing.
+    /// `Instance.user_data`, survives the registry list growing.
     state: *broker.Plugin,
     /// The value in force for each field of `manifest.settings`, in the same
     /// order. Guarded by the host's `cfg_mu`: a shell writes these from its own
@@ -414,32 +408,21 @@ const max_reason: usize = broker.max_status - 40;
 /// Short: by this point the plugin has already had `shutdown_ms` to drain.
 const shutdown_grace_ms: u32 = 100;
 
-/// Native stack for a dispatch thread, one per plugin. Ample for the fast
-/// interpreter plus the JSON the natives parse, and small enough to be cheap
-/// per plugin.
-///
-/// It was once forced: with hardware bound checking on, WAMR's per-thread
-/// setup mprotects the guard page below the thread's stack, and on macOS that
-/// mprotect fails for stacks of 8 MiB and up — including Zig's 16 MiB default,
-/// which made every call from this thread trap with "thread signal env not
-/// inited". scripts/build-wamr.sh now builds with WAMR_DISABLE_HW_BOUND_CHECK,
-/// so any stack size works; this one is kept because it is a good size, not
-/// because it has to be.
+/// Native stack for a dispatch thread, one per plugin. Ample for the engine,
+/// whose own stack is on the heap, plus the JSON the natives parse, and small
+/// enough to be cheap per plugin.
 const dispatch_stack_bytes: usize = 2 * 1024 * 1024;
 
-/// WAMR keeps ONE runtime per process, and the native table is registered
-/// against it. Counted so two Lookout handles in one process (the harness
-/// opening a second chart, a test) do not tear down each other's runtime.
+/// Two Lookout handles in one process (the harness opening a second chart, a
+/// test) share the root certificates. Counted, so the last one frees them.
 var runtime_refs: usize = 0;
 var runtime_mu: store.Lock = .{};
 
-fn runtimeAcquire() !void {
+fn runtimeAcquire() void {
     runtime_mu.lock();
     defer runtime_mu.unlock();
     if (runtime_refs == 0) {
-        try wasm.initRuntime();
-        errdefer wasm.deinitRuntime();
-        try broker.registerNatives();
+        broker.registerNatives();
         wasm.stdio_sink = stdioToLog;
     }
     runtime_refs += 1;
@@ -468,11 +451,6 @@ fn runtimeRelease() void {
     if (runtime_refs == 0) return;
     runtime_refs -= 1;
     if (runtime_refs != 0) return;
-    wasm.stdio_sink = null;
-    broker.unregisterNatives();
-    wasm.deinitRuntime();
-    // Process-wide, like the runtime: the last plugin layer out gives the root
-    // certificates back.
     webio.deinitCaBundle();
 }
 
@@ -527,9 +505,8 @@ pub const Host = struct {
             // An uninstalled entry already gave its instance, module and
             // bytes back; the rest is freed here like everyone else's.
             if (!e.removed) {
-                e.inst.deinit();
+                e.inst.destroy();
                 e.module.deinit();
-                self.alloc.free(e.bytes);
             }
             if (e.values.len > 0) self.alloc.free(e.values);
             freeRows(self.alloc, e.rows, e.rows.len);
@@ -768,26 +745,20 @@ pub const Host = struct {
             break :blk saved.intersectWith(manifest.caps);
         };
 
-        // WAMR patches the bytecode in place and keeps pointing at it, so the
-        // module gets its own aligned, writable copy for the instance's life.
-        const bytes = try self.alloc.alignedAlloc(u8, .@"8", raw.len);
-        errdefer self.alloc.free(bytes);
-        @memcpy(bytes, raw);
-
-        try self.ensureRuntime();
+        self.ensureRuntime();
 
         var err: wasm.ErrBuf = .{};
-        var module = wasm.Module.load(bytes, &err) catch |e| {
+        var module = wasm.Module.load(raw, &err) catch |e| {
             self.br.say(broker.level_err, manifest.id, "load failed: {s}", .{err.msg()});
             return e;
         };
         errdefer module.deinit();
 
-        var inst = wasm.Instance.init(module, self.opts.limits, &err) catch |e| {
+        const inst = wasm.Instance.create(module, self.opts.limits, &err) catch |e| {
             self.br.say(broker.level_err, manifest.id, "instantiate failed: {s}", .{err.msg()});
             return e;
         };
-        errdefer inst.deinit();
+        errdefer inst.destroy();
 
         const state = try self.alloc.create(broker.Plugin);
         errdefer self.alloc.destroy(state);
@@ -863,7 +834,7 @@ pub const Host = struct {
             const kept = why_buf[0..@min(text.len, why_buf.len)];
             @memcpy(kept, text[0..kept.len]);
             failed = kept;
-            self.reportTrap(&inst, manifest.id, "lk_start");
+            self.reportTrap(inst, manifest.id, "lk_start");
             if (failed_start == .refuse) return e;
         }
         // First thing behind `lk_start`: what the mariner has left on. A plugin
@@ -877,7 +848,6 @@ pub const Host = struct {
         errdefer self.alloc.destroy(entry);
         entry.* = .{
             .manifest = manifest,
-            .bytes = bytes,
             .module = module,
             .inst = inst,
             .state = state,
@@ -918,9 +888,9 @@ pub const Host = struct {
         if (self.started) self.spawnDispatch(state.index);
     }
 
-    fn ensureRuntime(self: *Host) !void {
+    fn ensureRuntime(self: *Host) void {
         if (self.runtime_held) return;
-        try runtimeAcquire();
+        runtimeAcquire();
         self.runtime_held = true;
     }
 
@@ -1559,9 +1529,8 @@ pub const Host = struct {
             e.removed = true;
             self.reg_mu.unlock();
         }
-        e.inst.deinit();
+        e.inst.destroy();
         e.module.deinit();
-        self.alloc.free(e.bytes);
     }
 
     /// Switch one capability on or off, live. The broker checks per call, so
@@ -1814,17 +1783,6 @@ pub const Host = struct {
     /// stops.
     fn dispatchMain(self: *Host, index: u32) void {
         const e = self.entryAt(index);
-        // WAMR keeps the interpreter's native stack boundary per THREAD, and
-        // the load thread got its own from initRuntime. Cheap, and the
-        // documented way to enter wasm from a thread the runtime has not seen;
-        // without the hardware bound check it is no longer the difference
-        // between running and trapping.
-        wasm.initThreadEnv() catch {
-            self.br.say(broker.level_err, e.manifest.id, "dispatch thread has no wasm runtime env; no events will be delivered", .{});
-            return;
-        };
-        defer wasm.destroyThreadEnv();
-
         while (true) {
             self.serveEvents(index);
             // A fault leaves a restart time behind; anything else — SHUTDOWN,
@@ -1890,7 +1848,7 @@ pub const Host = struct {
         e.clean_since_ms.store(0, .release);
 
         var err: wasm.ErrBuf = .{};
-        var fresh = wasm.Instance.init(e.module, self.opts.limits, &err) catch |ie| {
+        const fresh = wasm.Instance.create(e.module, self.opts.limits, &err) catch |ie| {
             self.br.say(broker.level_err, e.manifest.id, "restart {d}: instantiate failed: {s}", .{ e.restarts, err.msg() });
             self.giveUp(index, @errorName(ie));
             return false;
@@ -1902,7 +1860,7 @@ pub const Host = struct {
             // plugin is not live either side of it, so nothing is inside.
             self.reg_mu.lock();
             defer self.reg_mu.unlock();
-            e.inst.deinit();
+            e.inst.destroy();
             e.inst = fresh;
         }
 
@@ -2048,7 +2006,7 @@ pub const Host = struct {
                 self.disableStuck(index);
                 return;
             }
-            // An ordinary trap keeps its OWN text. WAMR's message says what the
+            // An ordinary trap keeps its OWN text. The engine's message says what the
             // module did wrong ("unreachable", "out of bounds memory access"),
             // which is the only useful thing anybody has; the error name is the
             // fallback for a failure with no exception behind it, such as
@@ -2080,8 +2038,8 @@ pub const Host = struct {
         inst.clearException();
     }
 
-    /// The disable path for a plugin the watchdog terminated. WAMR's own text
-    /// for this trap is "terminated by user", which says who did it and nothing
+    /// The disable path for a plugin the watchdog terminated. The own text
+    /// for this trap is "stopped by the host", which says who did it and nothing
     /// about why, so it is dropped in favour of the budget it blew. Every other
     /// trap keeps its original exception text.
     fn disableStuck(self: *Host, index: u32) void {
@@ -2178,7 +2136,7 @@ fn allowanceWhole(restarts: usize, clean_since_ms: i64, now_ms: i64, clean_ms: i
 /// Replace a plugin's status line with one the HOST wrote, in the one case
 /// where nobody is left inside the module to say what happened.
 ///
-/// Part of the detail is text WAMR wrote, so quotes, backslashes and control
+/// Part of the detail is text the engine wrote, so quotes, backslashes and control
 /// bytes are folded to spaces rather than escaped: this is a one-line status,
 /// not a document, and it must not be able to break the shape.
 fn setFaultStatus(e: *Entry, comptime fmt: []const u8, args: anytype) void {

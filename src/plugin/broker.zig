@@ -52,9 +52,8 @@
 //! Two sinks sit outside that ladder. The LOG sink is a leaf: it may be called
 //! with `mu` held (an overflow drop is reported from inside the queue) and must
 //! never take a broker lock. The OVERLAY sink is called with NO broker lock
-//! held, because the overlay store is also the renderer's. WAMR's locks are
-//! taken only by wasm.zig calls, which are never made under `mu` — including
-//! the watchdog's terminate, which runs on the I/O thread holding nothing.
+//! held, because the overlay store is also the renderer's. No call into
+//! a plugin is made under `mu`; the watchdog's terminate takes no lock.
 //!
 //! THE FANOUT TICK is the reason the I/O thread exists at all. It calls
 //! `Store.refresh` FIRST: a fix ageing out of its window and handing over to

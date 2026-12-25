@@ -390,16 +390,13 @@ I take 1. The search for servers on the network of the boat can use the DNS-SD c
 ## Build it and add an area
 
 ```sh
-scripts/build-wamr.sh linux-x64             # one time: the wasm runtime of the plugins
-zig build lib plugins -Dplugins=true        # in the root of the repository
+zig build lib plugins                       # in the root of the repository
 cd ztk
 zig build test                              # about 20 s, no core and no GPU
 zig build -Doptimize=debug                  # the program zig-out/bin/lookout
 ztk test                                    # the screens, with a stand-in for the core
 ZTK_HEADLESS=1 zig-out/bin/lookout test/core/chart.tcl    # the commands with the real core
 ```
-
-With a core that has no plugin host, give `-Dplugins=false` to the build of the app.
 
 The program needs Vulkan (Mesa's software driver is enough), libpng, libwebp, and `glslc`. Only the build for Linux on x86-64 was tried. `build.zig` has the libraries of macOS and Windows from `chart/build.zig`, and nobody has run them for this program.
 

@@ -63,14 +63,11 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libvulkan-dev libpng-dev libwebp-dev glslc mesa-vulkan-drivers
 
-      - name: Build WAMR for the plugins
-        run: scripts/build-wamr.sh linux-x64
-
       # `zig build` does not build the plugins again; `plugins` does.
       - name: Test the core
         run: |
           zig build plugins
-          zig build test -Dplugins=true
+          zig build test
 
       - name: Test the screens
         working-directory: ztk
@@ -84,8 +81,8 @@ jobs:
 
       - name: Build the app
         run: |
-          zig build lib -Doptimize=fast -Dplugins=true
-          cd ztk && zig build -Doptimize=safe -Dplugins=true
+          zig build lib -Doptimize=fast
+          cd ztk && zig build -Doptimize=safe
 
       - name: Start the app with the real core
         working-directory: ztk
