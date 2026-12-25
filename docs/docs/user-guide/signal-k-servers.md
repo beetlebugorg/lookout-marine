@@ -37,7 +37,16 @@ for it.
 ## Knowing what Lookout reads
 
 Lookout takes the position, the heading, the course, the speed, the depth, the wind,
-and the AIS traffic. It does not read tanks, engines, or batteries yet.
+and the AIS traffic. It does not read tanks, engines, or batteries.
+
+Three of them have one form each that Lookout reads:
+
+- **The heading** is the true one, `navigation.headingTrue`. With a magnetic heading
+  alone, the boat points along its course.
+- **The depth** is the one below the transducer, `environment.depth.belowTransducer`.
+- **The laylines** need `environment.wind.directionTrue`.
+
+The web page of the server lists the paths that it has.
 
 ## Working out why no boat shows
 
@@ -48,7 +57,11 @@ The states are those of
 switch do not belong together.
 
 **Connected, with the words "own ship not named".** The server does not say which
-boat is yours. Set the identity of your boat in the server.
+boat is yours, so yours is not on the chart. Set the identity of your
+boat in the server.
 
-**Connected, and no data at all.** The server has no instruments. Its web page on
+**Connected. No data.** The server has no instruments, or they are off. Its web page on
 port 3000 lists what it receives.
+
+**A boat, and a dash for the depth.** The server has a depth in another form, such as
+the one below the keel. See [what Lookout reads](#knowing-what-lookout-reads).
