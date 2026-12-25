@@ -1,0 +1,102 @@
+name: Pi nightly
+
+# Each night: a .deb of main for the Raspberry Pi, tried on a fresh Debian 13.
+# It lies as an artifact of the run for 14 days, and only when it started.
+# scripts/pi-nightly.sh installs it on a Pi. No release, no tag, no secret.
+
+on:
+  schedule:
+    - cron: "17 7 * * *" # UTC
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: pi-nightly
+  cancel-in-progress: false
+
+env:
+  ARTIFACT: lookout-pi-nightly # scripts/pi-nightly.sh has the same name
+
+jobs:
+  # An artifact of this commit says that its package passed. When it is gone
+  # after 14 days with no change, the next night builds it again.
+  changed:
+    name: Look for a package of this commit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    outputs:
+      build: ${{ steps.look.outputs.build }}
+    steps:
+      - id: look
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          have=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$ARTIFACT&per_page=100" \
+            --jq "[.artifacts[] | select((.expired | not) and .workflow_run.head_branch == \"main\"
+              and .workflow_run.head_sha == \"$GITHUB_SHA\")] | length")
+          echo "$have packages of $GITHUB_SHA"
+          [ "$have" = 0 ] && build=true || build=false
+          echo "build=$build" >> "$GITHUB_OUTPUT"
+
+  package:
+    name: Build and try the package
+    needs: changed
+    if: needs.changed.outputs.build == 'true'
+    runs-on: ubuntu-24.04-arm # free for a public repository
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    steps:
+      # All commits, as the version takes the name of the last tag.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # Zig from PyPI, by its hash. So no action of a third party runs here.
+      - name: Install the tools
+        run: |
+          echo "ziglang==0.17.1 --hash=sha256:b7c5f02fccd40f89b999ee16a1f5ddced56e6182370f8affe494bcf8a28cf07e" > "$RUNNER_TEMP/zig.txt"
+          pip download -q --no-deps --require-hashes -r "$RUNNER_TEMP/zig.txt" -d "$RUNNER_TEMP"
+          unzip -q "$RUNNER_TEMP"/ziglang-*.whl -d "$RUNNER_TEMP/zig"
+          chmod +x "$RUNNER_TEMP/zig/ziglang/zig"
+          echo "ZIG=$RUNNER_TEMP/zig/ziglang/zig" >> "$GITHUB_ENV"
+          echo "ZIG_GLOBAL_CACHE_DIR=$RUNNER_TEMP/zig-global" >> "$GITHUB_ENV"
+          sudo apt-get update
+          sudo apt-get install -y glslc dpkg-dev
+
+      # Before the build, and with a second try, as in ci.yml.
+      - name: Fetch the packages
+        run: |
+          "$ZIG" build --fetch=all || "$ZIG" build --fetch=all
+          cd ztk
+          "$ZIG" build --fetch=all || "$ZIG" build --fetch=all
+
+      # Such as 0.3.0+202612250345.66575974: after 0.3.0, before the next
+      # release, and in the order of the commits.
+      - name: Build the package
+        run: |
+          tag=$(git describe --tags --abbrev=0 --match 'v[0-9]*')
+          time=$(TZ=UTC git log -1 --format=%cd --date=format-local:%Y%m%d%H%M)
+          scripts/package-linux.sh "${tag#v}+$time.$(git log -1 --format=%h)"
+
+      - name: Try the package
+        run: scripts/try-package.sh lookout-marine_*_arm64.deb "$(git log -1 --format=%h)"
+
+      # The upload comes last: a package that does not start is not offered.
+      - name: Write the hash
+        run: |
+          mkdir offer
+          mv lookout-marine_*_arm64.deb offer/
+          cd offer
+          for deb in *.deb; do sha256sum "$deb" > "$deb.sha256"; done
+          cat *.sha256 >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        with:
+          name: ${{ env.ARTIFACT }}
+          path: offer/
+          if-no-files-found: error
+          retention-days: 14
