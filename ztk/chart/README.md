@@ -175,11 +175,10 @@ macOS needs no other library: the core has libpng and libwebp in it. `US5MD1MC.0
 A folder with this test program for Windows, with the plugin host and the plugins:
 
 ```sh
-bash scripts/build-wamr.sh windows-x64-gnu
-zig build lib -Dtarget=x86_64-windows-gnu -Doptimize=fast -Dplugins=true
+zig build lib -Dtarget=x86_64-windows-gnu -Doptimize=fast
 zig build plugins -Doptimize=fast
 zig ar d zig-out/lib/libtile57.a compiler_rt.obj
-cd ztk/chart && zig build package -Dtarget=x86_64-windows-gnu -Doptimize=fast -Dplugins=true -Dversion=VERSION -Dplugin-dir=../../zig-out/plugins-bundled
+cd ztk/chart && zig build package -Dtarget=x86_64-windows-gnu -Doptimize=fast -Dversion=VERSION -Dplugin-dir=../../zig-out/plugins-bundled
 ```
 
 The steps write `zig-out/package/LookoutMarine/`: `LookoutMarine.exe`, made by `ztk bundle` of the pinned ztk with the icon, the name, and the version, and `plugins/`. The program asks `ztk.appbin.own` for its payload, so it has the app slot that `ztk bundle --runner` needs. The Windows zip of a release holds the app of `ztk/` in place of this program: `scripts/package-windows.sh` in `../README.md`. macOS needs its frameworks in place of Vulkan. `US5MD1MC.000` is in the repository tile57-testsuite. The bench needs a display: the headless backend draws no window.

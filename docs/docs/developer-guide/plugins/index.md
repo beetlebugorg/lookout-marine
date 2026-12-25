@@ -92,14 +92,17 @@ Five plugins ship inside Lookout and are the worked examples: `nmea0183` and
 Plugins run in Lookout on macOS, Linux, Windows, Android and iOS. The same
 `.wasm` file runs on all of them, so you compile your plugin once.
 
-Your module is interpreted on every platform, by [WAMR]'s fast interpreter,
-built by `scripts/build-wamr.sh`. There is no JIT: iOS refuses a process that
-asks the operating system for executable pages at run time. Interpreted code
-runs well short of native speed, so keep event handlers small.
+Your module is interpreted on every platform, by the WebAssembly engine of
+[ztcl]. There is no JIT: iOS refuses a process that asks the operating system for
+executable pages at run time. Interpreted code runs well short of native speed, so
+keep event handlers small.
 
-When you build Lookout from source, build the runtime first with
-`scripts/build-wamr.sh`. The host is then on by default for macOS and iOS. For
-Linux, Windows and Android, pass `-Dplugins=true`.
+Lookout's own plugins run the same way. A package you install carries
+`manifest.json` and one `.wasm` and nothing else. A package holding anything more
+is refused by name, native code above all: nothing could check that it stays
+inside its own memory.
+
+The host is in each build of Lookout. `-Dplugins=false` leaves it out.
 
 Built and usable today:
 
@@ -187,4 +190,4 @@ when it cannot tell which vessel a value belongs to.
 Read `src/plugin/` when this documentation and Lookout disagree. The code is the
 authority.
 
-[WAMR]: https://github.com/bytecodealliance/wasm-micro-runtime
+[ztcl]: https://github.com/beetlebugorg/ztcl

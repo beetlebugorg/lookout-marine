@@ -25,8 +25,6 @@ The walkthrough is in Zig, the language of the plugin SDK.
   and so is the walkthrough.
 - **A checkout of Lookout.** Note the commit you are on: the ABI is unstable,
   and this is what you will pin to.
-- **The plugin runtime.** Build it once, with `scripts/build-wamr.sh`. On Linux,
-  name the platform: `scripts/build-wamr.sh linux-x64`. It needs CMake.
 - **The Vulkan library and a driver, on Linux.** On Debian and Ubuntu:
   `sudo apt install libvulkan-dev`. A computer with no graphics card can draw with
   the driver in software: `sudo apt install mesa-vulkan-drivers`.
@@ -46,7 +44,7 @@ The second builds the plugin and runs it over a chart, with a simulated boat in
 the harbour of Annapolis. The boat has a position, wind, and traffic:
 
 ```sh
-zig build try-plugin -Dplugins=true
+zig build try-plugin
 ```
 
 The first build takes some minutes, most of them for the chart engine. After a
@@ -227,7 +225,7 @@ it needs no app and no boat.
 give it a log of your own, or other plugins, build it and call it yourself:
 
 ```sh
-zig build plugin-dev -Dplugins=true
+zig build plugin-dev
 zig run tools/nmea_gen.zig -- test/annapolis.nmea      # write the replay log, once
 
 ./zig-out/bin/lookout-plugin-dev \

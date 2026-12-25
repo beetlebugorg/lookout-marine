@@ -97,6 +97,7 @@ The core draws each frame out of sight, on the chart thread, and `src/surface.zi
 | `remembered` gives 1 when the settings had a place of the chart as the app started. Each chart opens at the last place, and the app then does not call `fit` at the start | S | `lookout_set_store` `lookout_store_has` |
 | `building` gives 0 or 1 | S | `lookout_is_building` `lookout_frame_next` |
 | `withdrawn` gives 1 when the producer withdrew the chart that is open. The event is `<<LookoutChart>>` | S | `lookout_withdrawn` |
+| `outdated -command CMD` gives the paths of the open charts that an older engine made, and that can miss a danger | Q | `lookout_charts_count` `lookout_chart_outdated` |
 | `follow ?on?`, `courseup ?on?` give `off`, `on`, or `waiting` | S, A | `lookout_follow_set` `lookout_follow_active` `lookout_course_up_set` `lookout_course_up_active` |
 | `pan DX DY`, `fling VX VY` | A | `lookout_pan_logical` `lookout_fling_start` |
 | `zoom STEPS ?-at {X Y}? ?-ease BOOL?` | A | `lookout_zoom_at_logical` `lookout_zoom_about_logical` |
@@ -390,16 +391,13 @@ I take 1. The search for servers on the network of the boat can use the DNS-SD c
 ## Build it and add an area
 
 ```sh
-scripts/build-wamr.sh linux-x64             # one time: the wasm runtime of the plugins
-zig build lib plugins -Dplugins=true        # in the root of the repository
+zig build lib plugins                       # in the root of the repository
 cd ztk
 zig build test                              # about 20 s, no core and no GPU
 zig build -Doptimize=debug                  # the program zig-out/bin/lookout
 ztk test                                    # the screens, with a stand-in for the core
 ZTK_HEADLESS=1 zig-out/bin/lookout test/core/chart.tcl    # the commands with the real core
 ```
-
-With a core that has no plugin host, give `-Dplugins=false` to the build of the app.
 
 The program needs Vulkan (Mesa's software driver is enough), libpng, libwebp, and `glslc`. The builds for Linux on x86-64 and for Windows on x64 were tried. `build.zig` has the libraries of macOS from `chart/build.zig`, and nobody has run them for this program.
 

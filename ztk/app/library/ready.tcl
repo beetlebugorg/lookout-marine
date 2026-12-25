@@ -229,7 +229,7 @@ proc ready::Read {} {
 # An older Lookout did not mark each danger. Its charts draw until they are made
 # again, and as long as one of them is on, the line at the top says so.
 proc ready::Old {} {
-    set n 0
+    set n [llength $::chart::old]
     foreach s [::lookout::library list] { if {[dict get $s on]} { incr n [dict get $s outdated] } }
     hud::status old [expr {$n ? "Old charts can miss a danger" : ""}] {page::open Charts}
 }

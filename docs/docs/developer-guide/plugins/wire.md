@@ -230,20 +230,18 @@ them before debugging a call that failed.
 
 | You wrote | You get | Why |
 |---|---|---|
-| Any path at all | `ENOENT` | **Zero preopened directories.** There is no root, so no path resolves, absolute or relative, read or write. `fd_prestat_get(3)` is `EBADF`, which is how the standard library discovers there is no filesystem. |
-| A list of a folder | `ENOENT` | Same. |
-| A socket | `Unsupported` | No sockets. `sock_open` is refused before a descriptor exists. Use `tcp_connect` with the `net.tcp-client` capability. |
+| Any path at all | an error | **Zero preopened directories.** There is no root, so no path resolves, absolute or relative, read or write. `fd_prestat_get(3)` is `EBADF`, which is how the standard library discovers there is no filesystem. |
+| A list of a folder | an error | Same. |
+| A socket | `Unsupported` | No sockets. Use `tcp_connect` with the `net.tcp-client` capability. |
 | An environment variable | not present | The environment is empty on purpose: Lookout's configuration is not the plugin's. Your settings arrive when the plugin starts and in `CONFIG_CHANGED`. |
 | A thread | `ENOTSUP` | One thread, and it runs only while the host is calling your plugin. |
 | A sleep | returns at once | `poll_oneoff` never waits. A thread parked in a sleep cannot see the watchdog, so a plugin that could sleep could hold its dispatch thread for as long as it liked. Sleeping is what `timer_set` is for. |
-| `fd_read` on stdin | end of file | Backed by the null device. |
+| `fd_read` on stdin | end of file | There is no input. |
 
-Two consequences worth knowing.
+One consequence worth knowing.
 
 - **A sleep becomes a busy loop.** It spins instead of waiting, and the watchdog terminates the instance. Write a timer.
-- **A module with neither `_start` nor `_initialize` makes WAMR print `warning: a module with WASI apis should be
-  either a command or a reactor` once at load.** The warning is cosmetic; the module runs. The
-  runtime calls an `_initialize` before anything else.
+The runtime calls an `_initialize` before anything else.
 
 ## JSON payloads
 
@@ -456,7 +454,11 @@ symbol whose **anchor** is within about 14 pt of the point the mariner touched.
 One status, kept per plugin, truncated past 768 bytes. The host logs it at info
 only when the text changes, so posting the same status at 1 Hz is free. `state`
 and `detail` are free strings; the plugins that ship with Lookout use `starting`,
-`running`, `degraded` and `stopped`, which is a convention, not a rule. The host
+`running`, `degraded`, `notice` and `stopped`, which is a convention, not a rule.
+`notice` is for words that the mariner must read now, though the plugin works:
+the app shows its `detail` in the line at the top of the chart, 60 letters at
+most, until the plugin posts another state. The AIS plugin says "No ships heard
+for 3 min" with it. The host
 writes `{"state":"disabled","detail":"<reason>"}` itself when it takes a plugin
 out of service.
 
@@ -538,6 +540,9 @@ alert, and draw the moving figure on the chart instead.
 
 The key is cut at 64 bytes, the title at 96 and the body at 240. An alert whose
 plugin unloads, or loses `alerts.raise`, is withdrawn with it.
+
+The host holds 32 alerts of a plugin. When nobody acknowledged one of them, it refuses
+the next one with -1. Raise it again after some seconds, or nobody hears of it.
 
 ### http_fetch
 

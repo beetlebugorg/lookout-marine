@@ -16,13 +16,12 @@ zig=${ZIG:-zig}
 cd "$(dirname "$0")/.."
 top=$PWD
 
-if [ -n "${DEVICE:-}" ]; then sdk=iphoneos target=aarch64-ios.26.0 wamr=ios small=aarch64-ios
-else sdk=iphonesimulator target=aarch64-ios.26.0-simulator wamr=iossim small=aarch64-ios-simulator; fi
+if [ -n "${DEVICE:-}" ]; then sdk=iphoneos target=aarch64-ios.26.0 small=aarch64-ios
+else sdk=iphonesimulator target=aarch64-ios.26.0-simulator small=aarch64-ios-simulator; fi
 out=$top/zig-out/iphone
 
-scripts/build-wamr.sh $wamr
 sysroot=$(xcrun --sdk $sdk --show-sdk-path)
-"$zig" build -Doptimize=fast -Dplugins=true -Dtarget=$target --sysroot "$sysroot" "-Dsysroot=$sysroot" --prefix "$out/core"
+"$zig" build -Doptimize=fast -Dtarget=$target --sysroot "$sysroot" "-Dsysroot=$sysroot" --prefix "$out/core"
 "$zig" build plugins
 
 set -- package -Dtarget=$small -Doptimize=fast "-Dcore=$out/core/lib" --prefix "$out"

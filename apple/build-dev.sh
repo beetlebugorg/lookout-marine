@@ -3,7 +3,7 @@
 # .app bundle (Command Line Tools are enough). Repacks the Zig archives through
 # libtool (ld64 alignment). Rendering is direct Metal.
 #
-#   apple/build-dev.sh [--zig]     # --zig rebuilds WAMR + the Zig cores first
+#   apple/build-dev.sh [--zig]     # --zig rebuilds the Zig cores first
 #   -> apple/build-mac/Build/Products/Debug/LookoutMarine.app
 #
 # tile57 is a zig package dependency (sibling ../tile57 checkout if present,
@@ -31,25 +31,8 @@ mkdir -p "$OUT" "$WORK"
 cd "$REPO"
 
 if [[ "$1" == "--zig" ]]; then
-  # The wasm plugin host, before the core that embeds it. Own ship, AIS, NMEA
-  # 0183, Signal K and laylines are all plugins, so a core built without the
-  # host is a chartplotter with no own ship and no traffic. build-wamr.sh is
-  # idempotent and returns in a fraction of a second once vendor/wamr-dist is
-  # built; the first run clones and builds the pinned WAMR and takes a few
-  # minutes. -Dplugins is explicit because its default is off when the archive
-  # is absent, which builds a working app with no plugin host inside it.
-  echo "==> wasm plugin host (WAMR)"
-  scripts/build-wamr.sh macos
   echo "==> zig build cores (lookout + tile57 dependency)"
-  zig build -Doptimize=fast -Dplugins=true
-fi
-
-# Without --zig this links whatever zig-out already holds. A core built with no
-# plugin host gives an app that runs with no own ship, no traffic and no
-# laylines, and nothing about the app says so.
-if ! nm -g "$REPO/zig-out/lib/liblookout_marine.a" 2>/dev/null | grep -q wasm_runtime_init; then
-  echo "warning: zig-out holds a core with no wasm plugin host, so this app will" >&2
-  echo "         have no own ship, AIS or laylines. Re-run with --zig." >&2
+  zig build -Doptimize=fast
 fi
 
 echo "==> repack + merge zig archives (ld64 alignment)"
@@ -57,13 +40,12 @@ echo "==> repack + merge zig archives (ld64 alignment)"
 # aren't 8-byte aligned — feeding the archives to libtool directly can lose
 # symbols depending on member sizes. Extract to loose objects (zig also records
 # mode-0 member permissions, hence the chmod) and repack from those.
-rm -rf "$WORK/repack"; mkdir -p "$WORK/repack/lookout" "$WORK/repack/tile57" "$WORK/repack/wamr"
+rm -rf "$WORK/repack"; mkdir -p "$WORK/repack/lookout" "$WORK/repack/tile57"
 (cd "$WORK/repack/lookout" && ar x "$REPO/zig-out/lib/liblookout_marine.a")
 (cd "$WORK/repack/tile57"  && ar x "$REPO/zig-out/lib/libtile57.a")
-[ ! -f "$REPO/zig-out/lib/libvmlib.a" ] || (cd "$WORK/repack/wamr" && ar x "$REPO/zig-out/lib/libvmlib.a")
-chmod 644 "$WORK"/repack/lookout/*.o "$WORK"/repack/tile57/*.o "$WORK"/repack/wamr/*.o(N)
+chmod 644 "$WORK"/repack/lookout/*.o "$WORK"/repack/tile57/*.o
 xcrun libtool -static -o "$WORK/liblookoutall.a" \
-  "$WORK"/repack/lookout/*.o "$WORK"/repack/tile57/*.o "$WORK"/repack/wamr/*.o(N) 2>/dev/null
+  "$WORK"/repack/lookout/*.o "$WORK"/repack/tile57/*.o 2>/dev/null
 
 echo "==> swiftc app"
 xcrun swiftc -swift-version 5 -sdk "$SDK" -target arm64-apple-macosx26.0 \

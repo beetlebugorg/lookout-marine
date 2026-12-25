@@ -1,6 +1,6 @@
 //! The smallest module that speaks the plugin API: five exports, no imports.
-//! Built for wasm32-freestanding by `zig build` and loaded by the WAMR
-//! embedding test in src/plugin/wasm.zig, which is the only thing that runs
+//! Built for wasm32-freestanding by `zig build` and loaded by the
+//! smoke test test/wasm_smoke.zig, which is the only thing that runs
 //! it. Real plugins get the same exports from plugins/common/lk.zig.
 
 /// Bump arena for lk_alloc. A real plugin's allocator reuses memory; this one

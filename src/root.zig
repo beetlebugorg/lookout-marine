@@ -45,10 +45,7 @@ const cachedir = @import("cachedir.zig"); // where files that can be made again 
 pub const Mariner = cc.tile57_mariner;
 pub const Scheme = cc.tile57_scheme;
 
-/// The wasm plugin host. Off unless build.zig turned it on (macOS with the
-/// WAMR archive present), and the import itself is behind the flag: without
-/// `-Dplugins` there are no WAMR headers for src/plugin/wasm.zig's C module to
-/// find, so the file must not be analysed at all.
+/// The wasm plugin host. `-Dplugins=false` leaves it out.
 const plugins_on = @import("build_options").plugins;
 const plugin_read = @import("plugins");
 const phost = if (plugins_on) @import("plugin/host.zig") else struct {};
@@ -1500,6 +1497,15 @@ pub const Lookout = struct {
         return self.chart_paths.items[i];
     }
 
+    /// The archive path of the chart at `i` when an older engine made it and it
+    /// can miss a danger. Null for every other one.
+    pub fn chartOutdated(self: *Lookout, i: usize) ?[:0]const u8 {
+        if (i >= self.charts.items.len) return null;
+        var info: cc.tile57_info = undefined;
+        cc.tile57_chart_get_info(self.charts.items[i], &info);
+        return if (info.outdated) self.chartPath(i) else null;
+    }
+
     /// Record cell name -> directory for one opened archive, and keep the path
     /// itself: a single-chart open binds that archive to the renderer.
     fn noteChartDir(self: *Lookout, path: []const u8) void {
@@ -2041,8 +2047,12 @@ pub const Lookout = struct {
     /// Turn follow mode on or off. Turning it on moves the chart at once when
     /// a fresh fix exists; with none, follow waits armed and the camera holds.
     pub fn setFollow(self: *Lookout, on: bool) void {
+        if (!on) {
+            // A turn to north goes on when nothing followed the ship.
+            self.moveByHand();
+            return self.follow.clear();
+        }
         self.glide.stop();
-        if (!on) return self.follow.clear();
         self.follow.on = true;
         self.follow.applied = null;
         const old = self.cam.*;
@@ -2157,6 +2167,7 @@ pub const Lookout = struct {
             self.compose = c;
             const replaced = self.compose_prev;
             self.compose_prev = null;
+            self.ct.tiles.setCompose(c); // before the close: a worker reads it
             if (replaced) |old| cc.tile57_compose_close(old);
             self.engine_mu.unlock();
 
@@ -2506,12 +2517,18 @@ pub const Lookout = struct {
 
     /// Move the camera. Pan/zoom/rotate never re-tessellate; a big jump to new
     /// ground may want build() for fresh detail.
+    ///
+    /// A caller that wants another place reads the view and changes that. When
+    /// the chart turns meanwhile, it reads a rotation on the way: that one means
+    /// the end of the turn, or a chart that turns to north would stay askew.
     pub fn setView(self: *Lookout, v: View) void {
-        self.glide.stop();
         const old = self.cam.*;
+        const rotation = v.rotation_deg * std.math.pi / 180.0;
+        const goal = if (@abs(rotation - old.rotation) < 1e-9) self.glide.goal() else null;
+        self.glide.stop();
         self.cam.center = camera.lonLatToWorld(v.lon, v.lat);
         self.cam.zoom = cthost.toCt(v.zoom);
-        self.cam.rotation = v.rotation_deg * std.math.pi / 180.0;
+        self.cam.rotation = goal orelse rotation;
         // Pin the animation target to the new pose: otherwise the zoom easer
         // still aims at the PREVIOUS target and drags the view back (about a
         // stale cursor pivot) on the next frames.
@@ -2654,7 +2671,7 @@ pub const Lookout = struct {
     // Pan and zoom go through the follow controller: a pan turns follow off, a
     // zoom keeps it on and pivots on own ship.
     pub fn panPixels(self: *Lookout, dx: f32, dy: f32) void {
-        self.glide.stop();
+        self.moveByHand();
         self.follow.pan(self.cam, dx, dy);
         self.markDirty();
     }
@@ -2674,13 +2691,18 @@ pub const Lookout = struct {
     // Mouse coords from a HiDPI window arrive in logical points — which is the
     // camera's own unit now, so they pass straight through.
     pub fn panLogical(self: *Lookout, dx_pt: f32, dy_pt: f32) void {
-        self.glide.stop();
+        self.moveByHand();
         self.follow.pan(self.cam, dx_pt, dy_pt);
         self.markDirty();
     }
     /// A zoom ends a glide that zooms too. One that only moves goes on.
     fn zoomByHand(self: *Lookout) void {
-        if (self.glide.zoom1 != null or !self.follow.on) self.glide.stop();
+        if (self.glide.zoom1 != null or !self.follow.on) self.moveByHand();
+    }
+    /// A move ends the way of a glide, and its turn goes on. With follow or
+    /// course-up on, the boat says at once where the chart is and how it lies.
+    fn moveByHand(self: *Lookout) void {
+        if (self.follow.on or self.follow.course_up) self.glide.stop() else self.glide.letGo();
     }
     pub fn zoomAtLogical(self: *Lookout, dzoom: f64, x_pt: f32, y_pt: f32) void {
         self.zoomByHand();
@@ -2729,7 +2751,7 @@ pub const Lookout = struct {
 
     /// Start a fling (momentum pan) with a logical-px/sec velocity.
     pub fn flingStart(self: *Lookout, vx: f64, vy: f64) void {
-        self.glide.stop();
+        self.moveByHand();
         self.cam.flingStart(vx, vy);
     }
 
@@ -4819,6 +4841,38 @@ test "a marker posts a canvas the overlay store draws" {
     try t.expect(std.mem.indexOf(u8, json.items, "\\\"rock\\\"") != null);
 }
 
+test "a turn to north goes to its end when a script moves the chart on the way" {
+    const t = std.testing;
+    var tmp = t.tmpDir(.{});
+    defer tmp.cleanup();
+    const home = try std.fmt.allocPrint(t.allocator, ".zig-cache/tmp/{s}", .{tmp.sub_path});
+    defer t.allocator.free(home);
+    marks.test_support_dir = home;
+    defer marks.test_support_dir = null;
+    cachedir.setRoot(home);
+    const l = Lookout.openCharts(std.heap.c_allocator, &.{}, .{ .width = 64, .height = 64 }) catch |e| switch (e) {
+        error.SurfaceFailed => return error.SkipZigTest,
+        else => return e,
+    };
+    defer l.close();
+
+    for ([_]bool{ false, true }) |following| {
+        l.setView(.{ .lon = -76.4767, .lat = 38.9763, .zoom = 14, .rotation_deg = 40 });
+        const from = l.view();
+        l.follow.on = following;
+        l.resetRotation();
+        l.glideFrom(from, 60);
+        try t.expectApproxEqAbs(@as(f64, 40), l.view().rotation_deg, 1);
+        // What `chart go` does: no follow, then the view with a new place.
+        l.setFollow(false);
+        var v = l.view();
+        v.lon += 0.01;
+        l.setView(v);
+        // With follow on the boat said how the chart lies, so the turn ends.
+        try t.expectApproxEqAbs(@as(f64, if (following) 40 else 0), l.view().rotation_deg, 1);
+    }
+}
+
 test "the name of a marker shows on the chart, and is twice as wide on a sharp screen" {
     const t = std.testing;
     var tmp = t.tmpDir(.{});
@@ -4843,7 +4897,9 @@ test "the name of a marker shows on the chart, and is twice as wide on a sharp s
         l.setView(.{ .lon = -76.4767, .lat = 38.9763, .zoom = 15 });
         const px = try t.allocator.alloc(u8, 300 * 100 * 4 * density * density);
         defer t.allocator.free(px);
-        try l.snapshotNow(px);
+        // This one waits for the first scene: the sheet of letters goes to the
+        // GPU together with it, and a worker builds it.
+        try l.snapshotRgba(px);
         try t.expectEqual(@as(usize, 0), letterColumns(px, 300 * density));
         const id = l.markerAdd(-76.4767, 38.9763);
         defer _ = l.markerRemove(id); // the next handle reads the same store
@@ -5275,6 +5331,14 @@ test "a chart added to one that the compositor refuses shows, and the first alon
     // tile57 composes no chart that says nothing about its coverage, so the
     // renderer reads the file of that one. The composition of the next chart
     // must take the place of the file.
+    try expectAddedChart(true);
+}
+
+test "a chart added to a good one shows where a person looked before, and the first does not blink" {
+    try expectAddedChart(false);
+}
+
+fn expectAddedChart(refused: bool) !void {
     const alloc = std.testing.allocator;
     const io = std.testing.io;
     var tmp = std.testing.tmpDir(.{});
@@ -5299,7 +5363,7 @@ test "a chart added to one that the compositor refuses shows, and the first alon
         try std.testing.expectEqual(@as(u32, 1), baked);
     }
     defer for (paths) |p| alloc.free(p);
-    {
+    if (refused) {
         const bytes = try tmp.dir.readFileAlloc(io, "US5OR2XF.pmtiles", alloc, .unlimited);
         defer alloc.free(bytes);
         const at = std.mem.indexOf(u8, bytes, "\"coverage\":") orelse return error.NoCoverage;
@@ -5308,41 +5372,42 @@ test "a chart added to one that the compositor refuses shows, and the first alon
     }
 
     const side = 128;
+    const Shot = [side * side * 4]u8;
+    // The middle of each chart. The bounds of an archive are those of its tiles.
+    const places = [2][2]f64{ .{ -123.8625, 45.6375 }, .{ 161.0212, 9.8235 } };
+    // The zooms at which these charts fill a good part of a view.
+    const from = 11;
     const Look = struct {
-        /// How many colors stand in a view of the chart at `path`.
-        fn colors(l: *Lookout, path: [:0]const u8, zoom: enum { whole, each }) !usize {
-            var err: cc.tile57_error = undefined;
-            var chart: ?*cc.tile57_chart = null;
-            if (cc.tile57_chart_open(path.ptr, &chart, &err) != cc.TILE57_OK) return error.NoChart;
-            var info: cc.tile57_info = undefined;
-            cc.tile57_chart_get_info(chart, &info);
-            cc.tile57_chart_close(chart);
-            const pixels = try std.testing.allocator.alloc(u8, side * side * 4);
-            defer std.testing.allocator.free(pixels);
+        /// The view at a place, when no tile and no build is left to wait for.
+        fn still(l: *Lookout, at: [2]f64, z: usize, out: *Shot) !void {
             l.apiLock();
-            // The limits of the zoom come with the composition.
             l.pollCompose(true);
+            l.setView(.{ .lon = at[0], .lat = at[1], .zoom = @floatFromInt(from + z) });
             l.apiUnlock();
-            const levels: usize = if (zoom == .each) info.max_zoom - info.min_zoom + 1 else 1;
-            var most: usize = 0;
-            for (0..levels * 200) |n| {
+            var idle: usize = 0;
+            for (0..4000) |_| {
                 l.apiLock();
-                if (n % 200 == 0) l.setView(.{ .lon = (info.west + info.east) / 2, .lat = (info.south + info.north) / 2, .zoom = switch (zoom) {
-                    .whole => @log2(360.0 * side / 256.0 / (info.east - info.west)),
-                    .each => @floatFromInt(info.min_zoom + n / 200),
-                } });
                 _ = l.frameStep();
-                const drawn = l.renderRgba(pixels) catch false;
+                const drawn = l.renderRgba(out) catch false;
+                idle = if (drawn and l.ct.idle()) idle + 1 else 0;
                 l.apiUnlock();
-                sleepMs(5);
-                if (!drawn) continue;
-                var seen: std.AutoHashMapUnmanaged([4]u8, void) = .empty;
-                defer seen.deinit(std.testing.allocator);
-                var i: usize = 0;
-                while (i < pixels.len) : (i += 4) try seen.put(std.testing.allocator, pixels[i..][0..4].*, {});
-                most = @max(most, seen.count());
+                if (idle == 5) return;
+                sleepMs(2);
             }
-            return most;
+            return error.NeverStill;
+        }
+
+        /// How many pixels are clearly another color.
+        fn unlike(a: *const Shot, b: *const Shot) usize {
+            var n: usize = 0;
+            var i: usize = 0;
+            while (i < a.len) : (i += 4) {
+                for (a[i..][0..3], b[i..][0..3]) |x, y| if (@max(x, y) - @min(x, y) > 32) {
+                    n += 1;
+                    break;
+                };
+            }
+            return n;
         }
     };
     const l = Lookout.openCharts(std.heap.c_allocator, &.{paths[0]}, .{ .width = side, .height = side }) catch |e| switch (e) {
@@ -5350,16 +5415,49 @@ test "a chart added to one that the compositor refuses shows, and the first alon
         else => return e,
     };
     defer l.close();
-    const alone = try Look.colors(l, paths[0], .each);
-    const empty = try Look.colors(l, paths[1], .whole);
+    const empty = try alloc.create([5]Shot);
+    defer alloc.destroy(empty);
+    const first = try alloc.create(Shot);
+    defer alloc.destroy(first);
+    const now = try alloc.create(Shot);
+    defer alloc.destroy(now);
+
+    // A person looks at the place of the next chart, and then at the first one.
+    for (empty, 0..) |*shot, z| {
+        try Look.still(l, places[1], z, shot);
+        try Look.still(l, places[0], z, first);
+        const drawn = Look.unlike(shot, first);
+        if (drawn < side * side / 2) {
+            std.debug.print("the first chart at zoom {d}: only {d} pixels\n", .{ from + z, drawn });
+            return error.FirstChartDoesNotShow;
+        }
+    }
     l.apiLock();
     const added = l.chartsAdd(&.{paths[1]});
     l.apiUnlock();
-    const next = try Look.colors(l, paths[1], .whole);
-    std.debug.print("colors: the first {d}, the place of the next {d} and then {d}\n", .{ alone, empty, next });
     try std.testing.expectEqual(@as(usize, 1), added);
-    try std.testing.expect(alone > empty);
-    try std.testing.expect(next > empty);
+
+    // The compositor leaves a refused chart out, so that one goes now.
+    if (!refused) {
+        var worst: usize = 0;
+        for (0..200) |_| {
+            l.apiLock();
+            _ = l.frameStep();
+            const drawn = l.renderRgba(now) catch false;
+            l.apiUnlock();
+            sleepMs(5);
+            if (drawn) worst = @max(worst, Look.unlike(first, now));
+        }
+        try std.testing.expect(worst < side * side / 50);
+    }
+    for (empty, 0..) |*shot, z| {
+        try Look.still(l, places[1], z, now);
+        const drawn = Look.unlike(shot, now);
+        if (drawn < side * side / 4) {
+            std.debug.print("the next chart at zoom {d}: only {d} pixels\n", .{ from + z, drawn });
+            return error.NextChartDoesNotShow;
+        }
+    }
 }
 
 test "a thread with the plugin broker's 512 KB stack starts" {

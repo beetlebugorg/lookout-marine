@@ -1,4 +1,4 @@
-//! TIME ISOLATION, end to end: two real .wasm plugins, the real WAMR embedding,
+//! TIME ISOLATION, end to end: two real .wasm plugins, the real wasm engine,
 //! the real broker and the real registry, one of which stops answering.
 //!
 //! What this proves, in one run: while test/spin_plugin.zig sits in an endless
@@ -378,7 +378,7 @@ test "a plugin that allocates without bound is refused at the memory budget" {
 }
 
 // The watchdog message must not swallow the ordinary one. A plugin that traps
-// on its own — the case the host has handled since Phase 2 — has to keep WAMR's
+// on its own — the case the host has handled since Phase 2 — has to keep the engine's
 // text for what it actually did, or every fault in the field reads as "stuck".
 test "a plugin that traps on its own is disabled with its own exception text" {
     const alloc = std.testing.allocator;

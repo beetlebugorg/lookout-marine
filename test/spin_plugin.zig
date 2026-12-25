@@ -63,7 +63,7 @@ pub fn onEvent(e: lk.Event) !void {
             }
             if (id == trap_timer_id) {
                 lk.logf(.warn, "trapping on purpose from timer {d}", .{id});
-                // The wasm `unreachable` opcode. WAMR reports it by that name,
+                // The wasm `unreachable` opcode. The engine reports it by that name,
                 // which is the text the host must keep.
                 @trap();
             }

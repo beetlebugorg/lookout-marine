@@ -22,7 +22,7 @@ harness for 60 seconds of the log. What you write after `--` goes to the harness
 and wins over what the command says itself:
 
 ```sh
-zig build try-plugin -Dplugins=true
+zig build try-plugin
 ```
 
 It draws a chart of Annapolis that comes with the build. To use another one, add
@@ -31,7 +31,7 @@ It draws a chart of Annapolis that comes with the build. To use another one, add
 For everything else, build the harness and call it yourself:
 
 ```sh
-zig build plugin-dev -Dplugins=true     # zig-out/bin/lookout-plugin-dev
+zig build plugin-dev     # zig-out/bin/lookout-plugin-dev
 
 ./zig-out/bin/lookout-plugin-dev \
     --chart ~/Charts/ENC_ROOT/US5MD1MC/US5MD1MC.pmtiles \
@@ -40,8 +40,7 @@ zig build plugin-dev -Dplugins=true     # zig-out/bin/lookout-plugin-dev
     --view -76.4767,38.9763,15 --png out.png
 ```
 
-It needs the plugin runtime. Build that once with `scripts/build-wamr.sh`, or with
-`scripts/build-wamr.sh linux-x64` on Linux.
+It needs the plugin host, which each build has unless you give `-Dplugins=false`.
 
 ## Flags
 
@@ -224,7 +223,7 @@ An installed Lookout uses the same folder. To keep the two apart, or to begin wi
 nothing, give the harness a folder of its own. On Linux:
 
 ```sh
-XDG_DATA_HOME=/tmp/fresh zig build try-plugin -Dplugins=true
+XDG_DATA_HOME=/tmp/fresh zig build try-plugin
 ```
 
 ## Writing a golden test
@@ -260,10 +259,10 @@ sed -E 's/^t= *[0-9.]+s //' run.txt | grep '^overlay [+-]' | sort
 That comparison is stable across runs too.
 
 For pure logic (a parser, a CPA solver, geodesy), do not use the harness at all.
-Keep that code in a file that does not `@import("lk")` and unit-test it natively,
-the way `plugins/nmea0183/parser.zig` and `plugins/ais/cpa.zig` do. `zig build
-test` runs those directly. A native test is faster to run and you can put a
-debugger on it, which you cannot do inside the interpreter.
+Keep that code in a file of its own that makes no call into Lookout, and put its
+tests beside it, the way `plugins/nmea0183/parser.zig` and `plugins/ais/cpa.zig` do.
+`zig build test` finds the tests of each file under `plugins/`, and runs them on your
+computer. That is faster than the harness, and you can put a debugger on it.
 
 ## Running your plugin in the real app
 

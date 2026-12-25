@@ -1,4 +1,4 @@
-//! The plugin layer end to end: a real .wasm module, the real WAMR embedding,
+//! The plugin layer end to end: a real .wasm module, the real wasm engine,
 //! the real broker natives, the real registry, and the real overlay store.
 //!
 //! The subject is plugins/echo — a throwaway that subscribes to a path, sets a

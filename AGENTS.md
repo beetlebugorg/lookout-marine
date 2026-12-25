@@ -12,7 +12,7 @@ to find out where something lives.
 | Path | What it is |
 |---|---|
 | `src/` | the core: rendering, camera, raster underlay, the C API |
-| `src/plugin/` | the plugin host: WAMR, the broker, the stores, sockets |
+| `src/plugin/` | the plugin host: the wasm engine of ztcl, the broker, the stores, sockets |
 | `plugins/common/` | the plugin SDK the plugins import |
 | `plugins/<name>/` | the shipped plugins: nmea0183, signalk, ownship, ais, laylines |
 | `apple/LookoutMarine/` | the macOS and iOS shell, SwiftUI. THE REFERENCE SHELL |
@@ -20,7 +20,7 @@ to find out where something lives.
 | `include/lookout.h` | the C API every shell calls. Read this first for anything cross-shell |
 | `specs/plugins/` | design contracts, gitignored. Read the one for your feature BEFORE coding |
 | `docs/docs/` | the published site. See docs/STYLE.md, its rules are enforced |
-| `test/` | host-level tests that need WAMR |
+| `test/` | host-level tests with real plugins |
 
 ## The big files, by section
 

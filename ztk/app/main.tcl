@@ -17,6 +17,7 @@ screen::open
 depths::Check
 glass::drift
 rest::watch 180000
+plugin::Hear
 set files [expr {[info exists argv] ? [lmap f $argv { file normalize $f }] : ""}]
 if {[lsearch -not -glob [string tolower $files] *.lkplug] < 0} {
     ready::open

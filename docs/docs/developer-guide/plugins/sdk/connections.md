@@ -124,7 +124,7 @@ while True:
     time.sleep(1)
 ```
 
-Build the plugin with `zig build plugins -Dplugins=true`, and start the app with
+Build the plugin with `zig build plugins`, and start the app with
 `LOOKOUT_PLUGINS` set to the full path of `zig-out/plugins`. Open a chart: Lookout loads
 the plugins of that variable with the first one. Then press **Boat data**, and add a
 sounder with the address `127.0.0.1`. The bar shows a depth of 3.4 m.
