@@ -151,6 +151,7 @@ proc screen::open {} {
     foreach {key steps} {plus 1 equal 1 KP_Add 1 minus -1 KP_Subtract -1} { bind . <Key-$key> [list screen::Key %W [list ::lookout::chart zoom $steps]] }
     foreach {key step} {Down 1 Up -1} { bind . <Key-$key> [list screen::Key %W [list screen::Object $step]] }
     bind .chart <Configure> {+screen::layout}
+    bind .scale <Configure> {+screen::Beside %w}
     bind .chart <<ChartMoved>> {+screen::Moved}
     bind .chart <<ChartTouch>> {+ripple::touch %x %y}
     bind . <<Insets>> {+screen::layout}
@@ -503,6 +504,19 @@ proc screen::Picture {x0 x1 low above side} {
         incr low [expr {-$high - $gap}]
     }
     place .picture -x $x0 -y [expr {$side >= $need ? $low : min($low, $above)}] -anchor sw -height {}
+}
+
+# The bar of the scale is longer or shorter at each step of a zoom, and the words
+# can keep their length. The label beside it goes along, with no new layout.
+proc screen::Beside {width} {
+    variable gap
+    if {[winfo manager .picture] eq "" || [winfo manager .scale] eq ""} return
+    set left [dict get [place info .scale] -x]
+    set was [dict get [place info .picture] -x]
+    set x [expr {$left + $width + $gap}]
+    if {$was == $left || $was == $x} return
+    lassign [Room [winfo width .chart] [winfo height .chart]] - - right -
+    if {$x + [winfo width .picture] > $right - $::hud::size - $gap} layout else { place .picture -x $x }
 }
 
 # The credit of an online chart: above the scale, or above LOW with no scale.
