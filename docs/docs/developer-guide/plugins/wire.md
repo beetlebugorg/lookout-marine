@@ -327,8 +327,8 @@ the values land under your plugin.
 Only `mmsi` is required; the upsert merges each field it carries into the target
 it names. Send `"sog":null`, `"cog":null`, or `"heading":null` when the vessel says
 that it has none: the host then forgets the last one, and measures the speed from the places
-that come. With a field left out, the last one stays, and an old course or speed can hide a
-collision. `sog` is **metres per second**, not knots. The AIS wire format reports
+that come. With a field left out, the last one counts for a minute more, as an old course or
+speed can hide a collision. `sog` is **metres per second**, not knots. The AIS wire format reports
 knots, and converting is the parsing plugin's job. An aid to navigation adds
 `"aton":true` and may add `"aton_type"` (0..31), `"virtual":true` and
 `"off_position"`. A target that has once reported as an aid stays one. A beacon of

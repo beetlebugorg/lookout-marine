@@ -44,6 +44,11 @@ pub const default_evict_ms: i64 = 600_000;
 /// minutes is ten missed reports.
 pub const default_aton_evict_ms: i64 = 1_800_000;
 
+/// So long a speed, a course, or a heading counts for reports of the place that come
+/// without it. One report can lack it, and a server can send it on its own. After that
+/// it says nothing about the vessel now, and an old one can hide a collision.
+pub const motion_ms: i64 = 60_000;
+
 /// One target. The name lives inline so a snapshot is a plain copy with no
 /// pointers back into the store.
 pub const Target = struct {
@@ -77,6 +82,10 @@ pub const Target = struct {
     /// When this target was last heard to say where it is, as the caller stamped
     /// it. Until it has a position, when it was last heard at all.
     ts_ms: i64 = 0,
+    /// When the speed, the course, and the heading last came
+    sog_ms: i64 = 0,
+    cog_ms: i64 = 0,
+    heading_ms: i64 = 0,
     /// It was heard after the last `evict`.
     just_came: bool = true,
     track: Track = .{},
@@ -103,9 +112,10 @@ const Track = struct {
     measures: bool = false,
     from: ?struct { lat: f64, lon: f64, ts_ms: i64 } = null,
 
-    /// Long enough that the error of a GPS makes no speed, and short enough that a ship
-    /// that begins to move is seen.
     const long_ms = 30_000;
+    /// The error of a GPS makes no speed: a ship that came less far stands, until it is
+    /// this far away. Then its speed is the one of the whole time.
+    const far_m = 20.0;
     /// AIS can send no more than 102.2 knots. Faster is a place that jumped.
     const fastest_mps = 53.0;
 
@@ -117,10 +127,12 @@ const Track = struct {
         };
         const ms = ts_ms - f.ts_ms;
         if (ms >= 0 and ms < long_ms) return null;
+        const east = (@mod(lon - f.lon + 180, 360) - 180) * @cos(std.math.degreesToRadians(lat));
+        const m = std.math.hypot(east, lat - f.lat) * 111_195.0;
+        if (tr.measures and ms > 0 and m < far_m) return 0;
         tr.from = .{ .lat = lat, .lon = lon, .ts_ms = ts_ms };
         if (!tr.measures or ms < 0) return null;
-        const east = (@mod(lon - f.lon + 180, 360) - 180) * @cos(std.math.degreesToRadians(lat));
-        const mps = std.math.hypot(east, lat - f.lat) * 111_195.0 / (@as(f64, @floatFromInt(ms)) / 1000);
+        const mps = m / (@as(f64, @floatFromInt(ms)) / 1000);
         return if (mps <= fastest_mps) mps else null;
     }
 };
@@ -220,11 +232,21 @@ pub const AisStore = struct {
             if (u.lat) |v| tgt.lat = v;
             if (u.lon) |v| tgt.lon = v;
             if (u.sog) |v| tgt.sog = v;
-            if (u.sog != null) tgt.track.measures = false else if (u.no_sog) tgt.track.measures = true;
             // Angles are canonical in [0,360) so consumers never rotate a symbol
             // by a negative or a wrapped bearing.
             if (u.cog) |v| tgt.cog = wrap360(v) else if (u.no_cog) tgt.cog = null;
             if (u.heading) |v| tgt.heading = wrap360(v) else if (u.no_heading) tgt.heading = null;
+            inline for (.{ "sog", "cog", "heading" }) |field| {
+                const came = &@field(tgt, field ++ "_ms");
+                // A clock that somebody set back makes no old value fresh.
+                came.* = if (@field(u, field) != null) u.ts_ms else @min(came.*, u.ts_ms);
+            }
+            const place = u.lat != null;
+            if (place and u.ts_ms - tgt.cog_ms > motion_ms) tgt.cog = null;
+            if (place and u.ts_ms - tgt.heading_ms > motion_ms) tgt.heading = null;
+            if (u.sog != null) {
+                tgt.track.measures = false;
+            } else if (u.no_sog or (place and u.ts_ms - tgt.sog_ms > motion_ms)) tgt.track.measures = true;
             if (u.off_position) |v| tgt.off_position = v;
             if (u.under_test) |v| tgt.under_test = v;
             // A name says nothing about the place, so it makes no old place fresh.
@@ -307,7 +329,10 @@ pub const AisStore = struct {
         defer self.mu.unlock();
         var it = self.targets.valueIterator();
         while (it.next()) |tgt| {
-            tgt.ts_ms = setclock.moved(tgt.ts_ms, by_ms, now_ms, tgt.just_came);
+            inline for (.{ "ts_ms", "sog_ms", "cog_ms", "heading_ms" }) |field| {
+                const at = &@field(tgt, field);
+                at.* = setclock.moved(at.*, by_ms, now_ms, tgt.just_came);
+            }
             tgt.track.from = null;
         }
     }
@@ -479,10 +504,52 @@ test "a ship that says that it has no speed gets the one of its places" {
     // One place that jumps is no speed.
     try s.upsert(.{ .mmsi = 899000404, .lat = 40, .lon = lon, .no_sog = true, .ts_ms = ms + 40_000 }, 1);
     try t.expectApproxEqAbs(1.0, s.get(899000404).?.sog.?, 0.01);
-    // The word of the ship counts first, and a report that leaves the speed out changes nothing.
+    // The word of the ship counts first.
     try s.upsert(.{ .mmsi = 899000404, .lat = 39, .lon = lon, .sog = 3, .ts_ms = ms + 80_000 }, 1);
     try s.upsert(.{ .mmsi = 899000404, .lat = 39, .lon = lon, .ts_ms = ms + 120_000 }, 1);
     try t.expectEqual(3, s.get(899000404).?.sog.?);
+}
+
+test "a ship at anchor with no speed stands, whatever the error of its GPS" {
+    var s = AisStore.init(t.allocator);
+    defer s.deinit();
+    for (0..100) |i| {
+        const off: f64 = if (i % 2 == 0) 0 else 15.0 / 111_195.0;
+        try s.upsert(.{ .mmsi = 7, .lat = 39 + off, .lon = 1, .no_sog = true, .no_cog = true, .ts_ms = 10_000 * @as(i64, @intCast(i)) }, 1);
+        try t.expectEqual(0, s.get(7).?.sog orelse 0);
+    }
+}
+
+test "a fresh place does not keep an old speed, course, or heading" {
+    // From Cole: a server that leaves them out, and says nothing of it.
+    var s = AisStore.init(t.allocator);
+    defer s.deinit();
+    try s.upsert(.{ .mmsi = 7, .lat = 39, .lon = 1.011, .sog = 5.1, .cog = 90, .heading = 91, .ts_ms = 0 }, 1);
+    // Reports of the place alone keep them for a minute.
+    var at: i64 = 10_000;
+    while (at <= motion_ms) : (at += 10_000) try s.upsert(.{ .mmsi = 7, .lat = 39, .lon = 1.011, .ts_ms = at }, 1);
+    try t.expectEqual(5.1, s.get(7).?.sog.?);
+    // One that comes on its own, as from a server, counts from then.
+    try s.upsert(.{ .mmsi = 7, .cog = 95, .ts_ms = 65_000 }, 1);
+    try s.upsert(.{ .mmsi = 7, .lat = 39, .lon = 1.011, .ts_ms = 90_000 }, 1);
+    const a = s.get(7).?;
+    try t.expectEqual(0, a.sog.?);
+    try t.expectEqual(95, a.cog.?);
+    try t.expectEqual(null, a.heading);
+}
+
+test "somebody sets the clock, and a course goes at its time" {
+    for ([_]i64{ -3 * 3_600_000, 3 * 3_600_000 }) |by| {
+        var s = AisStore.init(t.allocator);
+        defer s.deinit();
+        try s.upsert(.{ .mmsi = 7, .lat = 39, .lon = 1, .cog = 5, .ts_ms = 0, .now_ms = 0 }, 1);
+        _ = try s.evict(30_000);
+        s.clockSet(by, 30_100 + by);
+        try s.upsert(.{ .mmsi = 7, .lat = 39, .lon = 1, .ts_ms = 60_000 + by }, 1);
+        try t.expect(s.get(7).?.cog != null);
+        try s.upsert(.{ .mmsi = 7, .lat = 39, .lon = 1, .ts_ms = 60_001 + by }, 1);
+        try t.expectEqual(null, s.get(7).?.cog);
+    }
 }
 
 test "an older place does not move a ship, and a clock set back does not freeze it" {
