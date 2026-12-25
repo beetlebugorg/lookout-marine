@@ -112,11 +112,12 @@ pub const Budget = enum {
 /// wrote for itself.
 pub const max_budget_note = 24;
 
+/// What a plugin has brought since the app started.
+pub const Brought = struct { position: bool = false, ships: bool = false };
+
 /// What a native needs to know about its caller. The host allocates one per
 /// plugin and hands its address to `Instance.setUserData`, so every native
 /// reaches it with one `Instance.user_data`.
-pub const Brought = struct { position: bool = false, ships: bool = false };
-
 pub const Plugin = struct {
     broker: *Broker,
     /// Index into the host's registry. Tags queued events.
