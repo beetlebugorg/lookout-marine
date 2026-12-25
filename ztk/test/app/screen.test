@@ -1947,7 +1947,7 @@ test library.damaged-1 {a damaged chart that was left out is said at the end of 
     drive::Settle
     set told {}
     foreach w [winfo children .page.view.rows] { if {[winfo exists $w.text]} { lappend told [$w.text cget -text] } }
-    lappend out [expr {"The other charts are whole. Get the damaged file again, and add it once more." in $told}]
+    lappend out [expr {"The other charts opened. Get the damaged file again, and add it once more." in $told}]
     lappend out [charts::Damaged 3]
 } -cleanup { set ::chart::loose $::loose; set ::ready::asked {}; page::close } -result {{1 chart is damaged and was left out. Get the file again.} 0 {1 chart, 1 kB. 1 chart is damaged and was left out} 1 {3 charts are damaged and were left out}}
 

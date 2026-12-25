@@ -140,7 +140,7 @@ proc charts::One {path} {
     if {$s eq ""} { page::say "This is not on the list any more."; return }
     page::on "Show on the chart" "" [dict get $s on] [list charts::Switch $path]
     page::state "What is in it" [About $s] "" [expr {[dict get $s refused] || [dict get $s outdated] ? "bad" : "good"}]
-    if {[dict get $s refused]} { page::say "The other charts are whole. Get the damaged file again, and add it once more." }
+    if {[dict get $s refused]} { page::say "The other charts opened. Get the damaged file again, and add it once more." }
     set scales [lmap {name n} [dict get $s bands] { if {!$n} continue; set _ "$name $n" }]
     if {$scales ne ""} {
         page::state "Made for" [join $scales ", "] "" good
