@@ -445,3 +445,16 @@ test motion.put-4 {a part with its anchor in the middle of an edge glides only d
     for {set i 0} {$i < 12} {incr i} { wait 15; lappend seen [winfo x .glider] }
     list [lsort -unique $seen] [winfo y .glider]
 } -cleanup { motion::unput .glider; destroy .glider; rest } -result {95 8}
+
+test motion.put-5 {a part that waits for its first step goes along with the part below it, and nothing covers it} -setup { moving phone; set ::motion::way grow } -body {
+    frame .glider -width 200 -height 40
+    motion::put .glider rest -x 10 -y 300 -anchor sw -width 200 -height 40
+    update
+    # Its new place is 100 points higher, and the part below has 40 points to grow.
+    motion::put .glider open -x 10 -y 200 -anchor sw -width 200 -height 40
+    set seen {}
+    foreach off {40 30 15} { motion::ride .glider $off; update idletasks; lappend seen [winfo y .glider] }
+    motion::ride .glider 0
+    for {set i 0} {$i < 40} {incr i} { wait 15 }
+    lappend seen [winfo y .glider]
+} -cleanup { motion::unput .glider; destroy .glider; rest } -result {260 250 235 160}
