@@ -513,7 +513,10 @@ proc screen::Ride {} {
     if {!$compact} return
     set top [expr {[dict get [place info .bar] -y] - $riding}]
     foreach w {.zoom .follow .scale .picture .credit} {
-        if {[winfo manager $w] ne "" && [dict get [place info $w] -y] <= $top} { lappend rides $w [dict get [place info $w] -y] }
+        if {[winfo manager $w] eq ""} continue
+        # A part that still waits for its way there goes with the card too.
+        set y [motion::goal $w]
+        if {$y <= $top} { lappend rides $w $y }
     }
     Rides
 }

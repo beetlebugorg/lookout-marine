@@ -180,7 +180,7 @@ proc motion::put {w form args} {
         if {[dict get $old from] eq ""} { Put $w }
         return
     }
-    dict set puts $w [dict create form $form to $args off {0 0 0 0} since 0 steps 0 from "" ride [expr {$old eq "" ? 0 : [dict get $old ride]}]]
+    dict set puts $w [dict create form $form to $args off {0 0 0 0} since 0 steps 0 from "" held "" ride [expr {$old eq "" ? 0 : [dict get $old ride]}]]
     if {$old eq "" || [less] || ![winfo ismapped $w]} { Put $w; return }
     # It stays where it stands until the next step. Only then is the size that it
     # asks for in its new form known, and the way begins with a picture of its start.
@@ -253,8 +253,24 @@ proc motion::ride {w off} {
     variable puts
     if {![dict exists $puts $w]} { return 0 }
     dict set puts $w ride $off
-    if {[dict get $puts $w from] eq ""} { Put $w }
+    lassign [dict get $puts $w from] x y width height
+    if {$x eq ""} { Put $w; return 1 }
+    # It waits for its first step. The part below it can grow in that time, so it goes
+    # along from the first call on, and nothing covers it.
+    set held [dict get $puts $w held]
+    dict set puts $w held $off
+    if {$held ne "" && $held != $off} {
+        set by [expr {$off - $held}]
+        dict set puts $w from [list $x [expr {$y + $by}] $width $height]
+        place $w -y [expr {[dict get [place info $w] -y] + $by}]
+    }
     return 1
+}
+# The -y of the place that W has, or that it is on its way to
+proc motion::goal {w} {
+    variable puts
+    if {[dict exists $puts $w]} { return [dict get $puts $w to -y] }
+    dict get [place info $w] -y
 }
 # W leaves the screen: its next place is a new start, with no way to it
 proc motion::unput {w} { variable puts; dict unset puts $w; place forget $w }
