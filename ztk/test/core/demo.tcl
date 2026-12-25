@@ -84,6 +84,9 @@ check "it begins again" [until {$demo::line < $last} 90]
 check "with the settings of the person" [expr {[lookout::mariner get] eq $mine}]
 # The screen comes to rest between two steps (app/rest.tcl).
 proc rest::Full {} { return 1 }
+# It rests only within a "wait" of the demo, and some are shorter than a second. So
+# it has to look more often than each 5 seconds, or it comes to rest by luck.
+set rest::every 300
 rest::watch 2000
 check "a demo comes to rest" [until {[rest::state] eq "rest"} 40]
 set last $demo::line
