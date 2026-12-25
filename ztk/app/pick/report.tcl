@@ -394,8 +394,10 @@ proc pick::Title {thing} {
     variable index
     variable symbol
     set text [dict get $thing title]
-    if {$top && $line && $index == 0 && $symbol eq "" && [winfo exists .what.name]} {
-        set says [.what.name cget -text]
+    if {$top && $line && $index == 0 && $symbol eq ""} {
+        # The line itself can have the words of the app again by now, such as those
+        # about old charts.
+        set says [hud::called]
         if {$says ne "" && [string first … $says] < 0} { set text $says }
     }
     $card.title configure -text $text

@@ -12,6 +12,9 @@
 #                                COMMAND. "" ends the words of WHO. The first of
 #                                "ready", "chart", and "old" has the line
 #   hud::says                    1 while the line has words
+#   hud::called                  the name of the thing under the cross as the line
+#                                writes it, or "" with none. The words of the app
+#                                are not in it
 #
 #   hud::whatsize ROOM           {WIDTH HEIGHT} of the line now, with ROOM points
 #                                for its width
@@ -81,6 +84,14 @@ proc hud::status {who text {command ""}} {
 
 proc hud::says {} { variable talks; return $talks }
 
+proc hud::called {} {
+    variable name
+    variable lineroom
+    lassign $name title about
+    if {$title eq ""} { return "" }
+    Fitted [expr {$lineroom - 62}] $title $about
+}
+
 # The words of the app now, as {TEXT COMMAND}
 proc hud::Status {} {
     variable statuses
@@ -110,7 +121,7 @@ proc hud::Say {} {
         lassign $name title about
         # The line comes with its first words.
         if {$title eq ""} return
-        set text [Fitted [expr {$lineroom - 62}] $title $about]
+        set text [called]
         set says [expr {$title eq "" ? "What is here" : "Open the report: $title"}]
         set arrow 1
     } elseif {$status ne ""} {
