@@ -209,8 +209,8 @@ fn write(out: *std.Io.Writer, w: ahead.Warning, feet: bool) !void {
     switch (w.kind) {
         .danger, .shoal => if (!known) {
             try out.writeAll(" The chart does not say how deep it is.");
-        } else if (value < 0) {
-            try out.writeAll(" It dries at low water.");
+        } else if (value <= 0) {
+            try out.writeAll(" It can be dry at low water.");
         } else try out.print(" The chart has {d:.1} {s} of water there.", .{ value, unit }),
         .overhead => if (known) {
             try out.print(" It is {d:.1} {s} over the water.", .{ value, unit });
@@ -226,7 +226,7 @@ const t = std.testing;
 test "the words of a danger ahead" {
     var buf: [160]u8 = undefined;
     try t.expectEqualStrings("About 40 seconds, 100 m. The chart has 1.2 m of water there.", body(&buf, .{ .kind = .danger, .along = 118, .seconds = 39, .value = 1.2 }, false));
-    try t.expectEqualStrings("About 2 minutes, 1200 ft. It dries at low water.", body(&buf, .{ .kind = .shoal, .along = 360, .seconds = 119, .value = -0.5 }, true));
+    try t.expectEqualStrings("About 2 minutes, 1200 ft. It can be dry at low water.", body(&buf, .{ .kind = .shoal, .along = 360, .seconds = 119, .value = -0.5 }, true));
     try t.expectEqualStrings("About 10 seconds, 10 m.", body(&buf, .{ .kind = .land, .along = 3, .seconds = 1, .value = std.math.nan(f64) }, false));
     try t.expectEqualStrings("Rock ahead", title(.danger, "UWTROC"));
     try t.expectEqualStrings("Danger ahead", title(.object, "PILPNT"));
