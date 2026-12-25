@@ -203,7 +203,9 @@ proc motion::Start {w} {
 }
 # The point of the anchor of a box
 proc motion::Box {w anchor x y width height} {
-    list [expr {[string match *e $anchor] ? $x + $width : $x}] [expr {[string match s* $anchor] ? $y + $height : $y}]
+    set across [expr {[string match *e $anchor] ? 1 : $anchor in {n s center} ? 0.5 : 0}]
+    set down [expr {[string match s* $anchor] ? 1 : $anchor in {w e center} ? 0.5 : 0}]
+    list [expr {$x + $across * $width}] [expr {$y + $down * $height}]
 }
 # The size that the options ask for
 proc motion::Wants {w options} {

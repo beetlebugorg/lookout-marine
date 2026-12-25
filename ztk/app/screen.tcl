@@ -396,7 +396,7 @@ proc screen::Place {} {
         set top [expr {$first + [alarm::place $center $first {*}$alarms]}]
     }
     # An alarm at the foot is the end of the room for all that follows.
-    if {[alarm::low]} { set above [expr {[winfo y .alert] - $gap}] }
+    if {[alarm::low]} { set above [expr {[alarm::upper] - $gap}] }
     set limit $above
     Credit $x0 $x1 $left
     if {!$wide || $h < 480} {
