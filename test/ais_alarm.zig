@@ -563,6 +563,67 @@ test "two that passed end the alarm, a silent ship does not, and the next approa
     try must(!rig.log.has("denied"), "nothing was refused");
 }
 
+// Two ships in one test, as each needs the 30 seconds of `cpa.over_after_ms`, and a
+// third one that is held to the same time.
+test "a ship that keeps well clear for 30 seconds sounds when it turns back, and one at the edge does not" {
+    const alloc = std.testing.allocator;
+    var rig = try Rig.init(alloc);
+    defer rig.deinit();
+    try rig.start();
+    const silent_mmsi: u32 = 899000103;
+    const report = struct {
+        /// The first ship, the one at the edge, and the one with no course.
+        fn publish(r: *Rig, wide: ?f64, edge_m: f64, silent_m: f64) !void {
+            try publishOwnShip(r.vessels, 0);
+            if (wide) |east_m| try publishTarget(r.ais, target_mmsi, "SPECKLED KETTLE", gap_m, east_m);
+            try publishTarget(r.ais, other_mmsi, "TANGERINE OTTER", gap_m, edge_m);
+            try r.ais.upsert(.{ .mmsi = silent_mmsi, .lat = latAt(0), .lon = lonAt(silent_m), .sog = closing_mps, .ts_ms = broker.wallMs() }, test_source);
+        }
+    }.publish;
+    const shipOf = struct {
+        fn id(held: *const Held, name: []const u8) ?struct { i64, bool } {
+            for (0..held.list().len) |i| {
+                const a = held.at(i);
+                if (std.mem.indexOf(u8, a.get("body").?.string, name) == null) continue;
+                return .{ a.get("id").?.integer, a.get("acknowledged").?.bool };
+            }
+            return null;
+        }
+    }.id;
+
+    try report(&rig, offset_m, offset_m, 60);
+    for ([_]u32{ target_mmsi, other_mmsi, silent_mmsi }) |m| try waitForColor(&rig, m, .target_danger);
+    broker.sleepMs(500);
+    _ = try answerAll(&rig);
+    var before = try Held.read(alloc, rig.br);
+    defer before.deinit();
+    const edge = shipOf(&before, "TANGERINE OTTER") orelse return error.NoAlarm;
+    const first = shipOf(&before, "SPECKLED KETTLE") orelse return error.NoAlarm;
+
+    // All three still come nearer, or may do so. The first will pass 6 km off, the
+    // second 1,000 m, which is outside of the limit of 926 m by less than a quarter.
+    const from = broker.monoMs();
+    while (broker.monoMs() - from < 34_000) : (broker.sleepMs(1_000)) try report(&rig, 6_000, 1_000, 3_000);
+    {
+        var held = try Held.read(alloc, rig.br);
+        defer held.deinit();
+        try must(shipOf(&held, "SPECKLED KETTLE") == null, "the danger of the first is over");
+        try must(held.list().len == 1, "and so is that of the ship with no course");
+    }
+
+    // Each of them turns back, inside the two minutes of an answer.
+    try report(&rig, offset_m, offset_m, 60);
+    for ([_]u32{ target_mmsi, other_mmsi, silent_mmsi }) |m| try waitForColor(&rig, m, .target_danger);
+    broker.sleepMs(500);
+    var held = try Held.read(alloc, rig.br);
+    defer held.deinit();
+    try must(held.list().len == 3, "all three have an alarm");
+    const again = shipOf(&held, "SPECKLED KETTLE") orelse return error.NoAlarm;
+    try must(again[0] != first[0] and !again[1], "the first one sounds again");
+    const still = shipOf(&held, "TANGERINE OTTER") orelse return error.NoAlarm;
+    try must(still[0] == edge[0] and still[1], "the one at the edge keeps its answer");
+}
+
 test "one approach is one alarm, however many reports arrive" {
     const alloc = std.testing.allocator;
     var rig = try Rig.init(alloc);

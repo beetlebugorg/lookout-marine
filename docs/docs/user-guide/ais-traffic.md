@@ -112,8 +112,8 @@ alarm yet. A ship that is past its nearest point is none either.
 - A tone sounds at once, and again every ten seconds.
 
 Look around, and act by the rules of the road. AIS can be wrong, and small boats often have
-none. Then press **OK** to end the tone. The same ship can raise a new
-alarm when it has left the limits and comes back.
+none. Then press **OK** to end the tone. The same ship sounds
+again when it was clear of you for half a minute and comes back.
 
 :::warning Keep a lookout
 Do not leave the screen and expect to be called. The tone comes out of the speaker of
