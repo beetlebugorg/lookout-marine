@@ -461,7 +461,7 @@ proc page::choice {name sub is command image {more ""}} {
         # The check says it with more than a color.
         button $w.c -image icon-none -width 38 -height 48
         ztk::class $w.c add to
-        ztk::accessible $w.c -name $name -role radio
+        ztk::accessible $w.c -name $name
         pack $w.c -in $w.both -side left
         raise $w.c
         if {$more ne ""} {
@@ -568,11 +568,12 @@ proc page::to {name sub text command {bad 0} {icon icon-next}} {
         # The arrow of a row with no value stands below those of the others.
         button $w.c -compound right -anchor e
         ztk::class $w.c add to
-        ztk::accessible $w.c -name $name
         Control $w $w.c
         Words $w $w.c
     }
     Set $w.c $text
+    # A row with no arrow has the work of its press in its name.
+    ztk::accessible $w.c -name [expr {$icon eq "" ? "$name: [string tolower $text 0 0]" : $name}]
     $w.c configure -image $icon
     ztk::class $w.c [expr {$icon eq "" ? "add" : "remove"}] do
     # An arrow has free room of its own at its right.

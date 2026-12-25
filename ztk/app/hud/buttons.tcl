@@ -37,6 +37,7 @@ proc hud::compass {w} {
     $w configure -text N -compound top
     app::on $w <<LookoutView>> hud::Needle
     app::on $w <<LookoutFollow>> hud::Needle
+    app::on $w <<LookoutBoat>> hud::Needle
     Needle
 }
 
@@ -74,7 +75,9 @@ proc hud::Needle {} {
         icon-north configure -data "M[lrange $points 0 1]L[lrange $points 2 end]z"
     }
     set turned [expr {[::lookout::chart courseup] ne "off" || [Turned]}]
-    set name [expr {$turned ? "Turn north up" : "Turn with the boat"}]
+    # With no live position a press does nothing, so the name has only the state.
+    set live [expr {[dict get [::lookout::boat position] state] eq "live"}]
+    set name [expr {$turned ? "Turn north up" : $live ? "Turn with the boat" : "North is up"}]
     if {[dict get [ztk::accessible $compass] -name] ne $name} { ztk::accessible $compass -name $name }
 }
 

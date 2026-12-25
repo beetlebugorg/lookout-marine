@@ -664,6 +664,17 @@ test chart.compass-1 {a turned chart goes to north, and then turns with the boat
     list {*}[core::calls {chart northup}] {*}[core::calls {chart courseup ?}]
 } -result {{chart northup} {chart northup} {chart courseup 1} {chart courseup 0}}
 
+test chart.compass-3 {with no position a press cannot turn the chart, and the name does not offer it} -body {
+    set out {}
+    screen_on phone
+    foreach fix {{state lost} {state live lon -76.4596 lat 38.9671} {state none}} {
+        set ::core::fix $fix
+        core::tell Boat
+        lappend out [drive::Name .compass]
+    }
+    set out
+} -result {{North is up} {Turn with the boat} {North is up}}
+
 test chart.compass-2 {the needle points to the north of the chart} -body {
     screen_on phone view {-76 38 14 90}
     core::tell View
@@ -1504,7 +1515,7 @@ test alarm.banner-1 {an alarm says what comes, and OK answers it} -body {
     set ::core::alerts [list [danger 7 alarm]]
     core::tell Alerts
     lappend out [.alert.r1.title cget -text] [lindex [ztk::announce] end]
-    drive::click OK
+    drive::click "OK, Thunder Bay passes very close"
     lappend out [core::calls {alert ack *}]
     set ::core::alerts [list [danger 7 alarm 1]]
     core::tell Alerts
@@ -1867,7 +1878,7 @@ test boat.discovery-1 {a server on the network is one press away, and then it is
     set out [list [drive::sees "On the network of the boat"]]
     lan::server _signalk-ws._tcp "Signal K of Aurora" aurora.local. 3000
     lappend out [drive::sees "On the network of the boat"] [drive::sees "aurora.local, port 3000"]
-    drive::click "Signal K of Aurora" -role button
+    drive::click "Signal K of Aurora: add"
     lappend out [dict remove [lindex [dict get $::core::config org.beetlebug.signalk servers] 0] id]
     lappend out [drive::sees "On the network of the boat"] [drive::sees "Signal K of Aurora"]
 } -result {0 1 1 {name {Signal K of Aurora} host aurora.local port 3000 websocket 1 enabled 1} 0 1}
