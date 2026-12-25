@@ -59,6 +59,23 @@ test boat.numbers-3 {an old number says its age, and after two minutes it is gon
     lappend out [number depth] [winfo ismapped .bar.numbers.depth.age] [winfo ismapped .bar.numbers.depth.dash]
 } -result {5.4 {25 s} 1 {Depth 5.4 m, 25 s old} {– –} {2 min} 5.1 0 0}
 
+test boat.numbers-4 {a sensor that has no value now shows none, and the other numbers go on} -body {
+    set out {}
+    foreach device {computer phone} {
+        screen_on $device
+        core::boat {value 2.5 age 0.2 state live} {value 0 age 0.2 state live} {value 4.2 age 0.2 state live}
+        core::tell Boat
+        # A Signal K source sends null: the core gives neither a value nor an age.
+        core::boat {value 6 age 0.2 state live} {value 90 age 0.2 state live} {state lost}
+        core::tell Boat
+        lappend out [number speed] [number course] [number depth]
+        core::boat {state lost} {state lost} {value 5.1 age 0.2 state live}
+        core::tell Boat
+        lappend out [number speed] [number course] [number depth]
+    }
+    set out
+} -result {11.7 090° {– –} {– –} {– –} 5.1 11.7 090° {– –} {– –} {– –} 5.1}
+
 proc fix {} { .bar.numbers.fix.value cget -text }
 proc cut {w} { expr {[winfo width $w] < [winfo reqwidth $w] || [winfo height $w] < [winfo reqheight $w]} }
 
