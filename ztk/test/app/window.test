@@ -63,6 +63,19 @@ test window.full-screen-1 {F11 goes to full screen and back, also from a field} 
     lappend out [window::isfull]
 } -result {1 0}
 
+test window.full-screen-2 {the next start has full screen as it was left} -constraints !mac -body {
+    wm attributes . -fullscreen 0
+    screen_on computer
+    drive::key F11
+    set out [list $::core::setup_full]
+    wm attributes . -fullscreen 0
+    window::again
+    lappend out [window::isfull]
+    drive::key F11
+    window::again
+    lappend out $::core::setup_full [window::isfull]
+} -result {1 1 0 0}
+
 test keys.commands-1 {the keys of the chart} -body {
     screen_on computer
     foreach key {plus equal minus 0 Up} { drive::key $key $ctrl }

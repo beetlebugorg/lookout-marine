@@ -39,6 +39,16 @@ const nmea_id = "org.beetlebug.nmea0183";
 /// replayed in a loop. The file is fixed text, so two runs see the same bytes.
 const recorded = @embedFile("signalk_deltas");
 
+/// What signalk-server 2.38.2 answers to a subscription: its last value of each
+/// path, also of a sounder and a ship that nobody heard for 22 s. The compass
+/// is alive. The hello has the server's clock.
+const kept =
+    \\{"name":"signalk-server","version":"2.38.2","self":"vessels.urn:mrn:signalk:uuid:11111111-2222-4333-8444-555555555555","roles":["master","main"],"timestamp":"2026-12-25T03:25:00.000Z"}
+    \\{"context":"vessels.urn:mrn:signalk:uuid:11111111-2222-4333-8444-555555555555","updates":[{"$source":"dev.SD","timestamp":"2026-12-25T03:24:38.000Z","values":[{"path":"environment.depth.belowTransducer","value":3.4}]}]}
+    \\{"context":"vessels.urn:mrn:imo:mmsi:899000101","updates":[{"$source":"dev.AI","timestamp":"2026-12-25T03:24:38.000Z","values":[{"path":"navigation.position","value":{"longitude":-76.45,"latitude":38.97}}]}]}
+    \\{"context":"vessels.urn:mrn:signalk:uuid:11111111-2222-4333-8444-555555555555","updates":[{"$source":"dev.HE","timestamp":"2026-12-25T03:25:00.100Z","values":[{"path":"navigation.headingTrue","value":1.5707963267948966}]}]}
+;
+
 const io = std.Io.Threaded.global_single_threaded.io();
 
 /// How long a wait-for gives up after. Generous: a loaded machine still has to
@@ -61,6 +71,8 @@ const Server = struct {
     /// plain TCP stream. The recorded deltas and the hello are the same; only
     /// the framing differs.
     ws: bool = false,
+    /// The hello and the deltas, one document in each line.
+    stream: []const u8 = recorded,
     fd: std.c.fd_t = -1,
     port: u16 = 0,
     thread: ?std.Thread = null,
@@ -104,7 +116,7 @@ const Server = struct {
             noSigPipe(peer);
             _ = self.accepted.fetchAdd(1, .monotonic);
 
-            var lines = std.mem.splitScalar(u8, std.mem.trimEnd(u8, recorded, "\n"), '\n');
+            var lines = std.mem.splitScalar(u8, std.mem.trimEnd(u8, self.stream, "\n"), '\n');
             const hello = lines.next() orelse continue;
             if (lines.rest().len == 0) continue;
             if (self.ws and !self.upgrade(peer)) continue;
@@ -495,6 +507,7 @@ test "a Signal K server feeds the chart, and the mariner can pause it" {
     const req = sk.request();
     try must(std.mem.indexOf(u8, req, "\"context\":\"*\"") != null, "the subscription asks for every context");
     try must(std.mem.indexOf(u8, req, "\"path\":\"*\"") != null, "the subscription asks for every path");
+    try must(std.mem.indexOf(u8, req, "eriod") == null, "no rate limit, which the server shares between all ships");
 
     // Radians in, degrees out. pi/2 is 90, and a plugin that forgot to
     // convert would have published 1.5707963267948966.
@@ -572,6 +585,47 @@ test "a Signal K server feeds the chart, and the mariner can pause it" {
     try must(!rig.log.has("trapped"), "nothing trapped");
     try must(!rig.log.has("denied"), "no grant was refused");
     try std.testing.expectEqual(@as(u32, 0), plugin.denied);
+}
+
+test "a value from the server's memory is as old as its instrument, not new" {
+    const alloc = std.testing.allocator;
+
+    var tmp = std.testing.tmpDir(.{ .iterate = true });
+    defer tmp.cleanup();
+    const dir_path = try plugDir(alloc, &tmp, .sk);
+    defer alloc.free(dir_path);
+
+    var sk = Server{ .stream = kept };
+    try sk.open();
+    defer sk.close();
+
+    var rig = try Rig.init(alloc, dir_path);
+    defer rig.deinit();
+    try rig.h.start();
+
+    var cfg: std.ArrayList(u8) = .empty;
+    defer cfg.deinit(alloc);
+    try serverRow(alloc, &cfg, sk.port, true);
+    try rig.h.configSet(sk_id, cfg.items);
+
+    // The heading is the last document, so the others are there when it is.
+    try waitFor("the live heading", rig.vessels, struct {
+        fn ready(v: *vstore.Store) bool {
+            return number(v, heading_path) != null;
+        }
+    }.ready);
+    try must(!pathValue(rig.vessels, heading_path).?.stale, "the live heading is fresh");
+
+    // The depth is there, and it says that it is old.
+    const depth = pathValue(rig.vessels, depth_path) orelse return error.PathMissing;
+    try std.testing.expectApproxEqAbs(@as(f64, 3.4), depth.value.number, 1e-9);
+    try must(depth.stale, "the depth of a dead sounder is stale");
+    try must(broker.wallMs() - depth.ts_ms >= 22_000, "the depth is as old as the sounder's last word");
+
+    // So is the ship. The ais plugin takes the age from here.
+    const ship = rig.ais.get(899000101) orelse return error.NoTarget;
+    try must(ship.ageMs(broker.wallMs()) >= 22_000, "the ship is as old as its last report");
+    try must(!rig.log.has("trapped"), "the plugin never trapped");
 }
 
 test "a Signal K server and a NMEA gateway contend for one path, and it fails over" {

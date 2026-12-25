@@ -91,6 +91,10 @@ fn start(init: std.process.Init) !void {
         std.process.exit(1);
     };
 
+    screen = .{ .gpa = gpa, .io = init.io, .wake = wake };
+    // After ui.deinit: the widget of the chart gives its pixels back to the
+    // screen when it ends.
+    defer screen.deinit();
     try ui.init(gpa, .{
         .io = init.io,
         .environ_map = init.environ_map,
@@ -128,7 +132,6 @@ fn start(init: std.process.Init) !void {
     // that no event can end.
     ui.app.inbox_sources += 1;
 
-    screen = .{ .gpa = gpa, .io = init.io, .wake = wake };
     // The snapshot of ztk draws with the CPU and has a hole for a texture, and
     // a test with no display takes pictures with it.
     if (init.environ_map.get("LOOKOUT_COPY") != null or init.environ_map.get("ZTK_HEADLESS") != null) screen.share = false;

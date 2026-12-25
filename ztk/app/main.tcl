@@ -12,6 +12,7 @@ ztk::style add [read $f]
 close $f
 
 window::size
+window::again
 splash::show
 screen::open
 depths::Check

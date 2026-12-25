@@ -34,14 +34,18 @@ pub const m_per_deg_lat: f64 = 111132.0;
 /// moves 6 cm over the ten-minute alarm horizon.
 pub const min_rel_speed_mps: f64 = 1.0e-4;
 
+/// A vessel slower than this counts as stopped when its course is not known: half
+/// a knot. Many receivers send no course at rest. Faster, the course decides where
+/// it goes, and with no course nobody can say how close it passes.
+pub const still_mps: f64 = 0.5 * 1852.0 / 3600.0;
+
 /// Floor on cos(latitude) so a position at the pole cannot divide by zero.
 const min_cos_lat: f64 = 1.0e-6;
 
 const deg_to_rad: f64 = std.math.pi / 180.0;
 
-/// Where a vessel is and how it is moving. `sog_mps`/`cog_deg` default to a
-/// vessel stopped and pointing north, which is what an AIS target that has
-/// reported a position but no motion should be treated as.
+/// Where a vessel is and how it is moving. The defaults are a vessel at rest.
+/// `State.from` makes one from values that can be missing.
 pub const State = struct {
     lat: f64,
     lon: f64,
@@ -49,6 +53,18 @@ pub const State = struct {
     sog_mps: f64 = 0,
     /// Course over ground, degrees true, clockwise from north.
     cog_deg: f64 = 0,
+
+    /// A vessel at LAT, LON with the motion that it reports. With no speed it
+    /// counts as at rest, as the other vessel makes most of an approach. Null when
+    /// it moves and nobody knows where to: an answer for north would be a false one.
+    pub fn from(lat: f64, lon: f64, sog_mps: ?f64, cog_deg: ?f64) ?State {
+        const speed = sog_mps orelse 0;
+        const course = cog_deg orelse {
+            if (@abs(speed) >= still_mps) return null;
+            return .{ .lat = lat, .lon = lon };
+        };
+        return .{ .lat = lat, .lon = lon, .sog_mps = speed, .cog_deg = course };
+    }
 };
 
 pub const Solution = struct {
@@ -132,6 +148,15 @@ const base_lat: f64 = 38.9763;
 const base_lon: f64 = -76.4767;
 
 const knot_mps: f64 = 1852.0 / 3600.0;
+
+test "a vessel that moves with no course has no answer, and one at rest has" {
+    const moving = 5 * knot_mps;
+    try testing.expectEqual(null, State.from(base_lat, base_lon, moving, null));
+    try testing.expectEqual(moving, State.from(base_lat, base_lon, moving, 90).?.sog_mps);
+    // At rest a receiver sends 0.3 knots and no course. That is no motion to north.
+    try testing.expectEqual(0, State.from(base_lat, base_lon, 0.3 * knot_mps, null).?.sog_mps);
+    try testing.expectEqual(0, State.from(base_lat, base_lon, null, null).?.sog_mps);
+}
 
 /// A position `east_m`/`north_m` from the base, on the same plane `solve`
 /// works in. The longitude scale uses the base latitude while `solve` uses the

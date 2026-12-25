@@ -119,8 +119,8 @@ int  lookout_attach_surface(lookout *h, lookout_native_kind kind,
 int lookout_atlas_cache_ready(void);
 
 /* Point the atlas cache at a host-owned writable directory, BEFORE opening.
- * Desktop hosts can skip this (XDG_CACHE_HOME / the platform default under HOME
- * apply); Android must call it, having no cache path in its environment. */
+ * Desktop hosts can skip this (XDG_CACHE_HOME, LOCALAPPDATA on Windows, or the
+ * platform default under HOME apply); Android must call it, having no cache path in its environment. */
 void lookout_set_cache_dir(const char *path);
 
 /* ---- view -------------------------------------------------------------- */

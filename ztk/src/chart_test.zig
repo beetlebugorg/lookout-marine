@@ -402,6 +402,7 @@ const Core = struct {
     hidden_list: [2]c.Text = undefined,
     hidden_count: usize = 0,
     alone_saved: c_int = 0,
+    full_saved: c_int = 0,
     mark: c.Marker = .{},
     /// The reads that nobody freed.
     open_reads: i32 = 0,
@@ -515,6 +516,7 @@ const Core = struct {
         .plugin_inspect = pluginInspect,
         .plugin_install = pluginInstall,
         .plugin_uninstall = pluginUninstall,
+        .open_file = openFile,
         .plugin_grant = pluginGrant,
         .plugin_rights = pluginRights,
         .right_allows = rightAllows,
@@ -617,6 +619,10 @@ const Core = struct {
         if (std.mem.eql(u8, std.mem.span(id), "signalk")) return -1;
         say(h, id);
         return 0;
+    }
+    fn openFile(_: *c.Handle, path: [*:0]const u8) callconv(.c) c_int {
+        const p = std.mem.span(path);
+        return if (std.mem.endsWith(u8, p, ".grib2")) 1 else if (std.mem.endsWith(u8, p, ".two")) -1 else 0;
     }
     fn pluginGrant(h: *c.Handle, id: [*:0]const u8, right: [*:0]const u8, on: c_int) callconv(.c) c_int {
         if (!std.mem.eql(u8, std.mem.span(id), "signalk")) return -1;
@@ -770,11 +776,13 @@ const Core = struct {
             @memcpy(o[0 .. text.len + 1], text[0 .. text.len + 1]);
         }
     }
-    fn storeFlag(s: *c.Store, _: [*:0]const u8, _: [*:0]const u8, _: c_int) callconv(.c) c_int {
-        return of(@ptrCast(s)).alone_saved;
+    fn storeFlag(s: *c.Store, _: [*:0]const u8, key: [*:0]const u8, _: c_int) callconv(.c) c_int {
+        const x = of(@ptrCast(s));
+        return if (std.mem.eql(u8, std.mem.span(key), "full")) x.full_saved else x.alone_saved;
     }
-    fn storeSetFlag(s: *c.Store, _: [*:0]const u8, _: [*:0]const u8, on: c_int) callconv(.c) void {
-        of(@ptrCast(s)).alone_saved = on;
+    fn storeSetFlag(s: *c.Store, _: [*:0]const u8, key: [*:0]const u8, on: c_int) callconv(.c) void {
+        const x = of(@ptrCast(s));
+        if (std.mem.eql(u8, std.mem.span(key), "full")) x.full_saved = on else x.alone_saved = on;
     }
 
     fn layerAdd(h: *c.Handle, path: [*:0]const u8) callconv(.c) c_int {
@@ -1497,6 +1505,9 @@ test "a question gets its answer when no chart is open, and when the chart ends 
     try r.init();
     _ = try r.it.eval("lookout::chart place 1 1 -command answer");
     try r.until("set got", "{error {no chart is open}}");
+    // No plugin runs either, so none reads a file, and the app takes it as a chart.
+    _ = try r.it.eval("set got {}; lookout::plugin open /d/gfs.grib2 -command answer");
+    try r.until("set got", "{ok 0}");
     r.ch.stop();
     _ = try r.it.eval("set got {}; lookout::chart place 1 1 -command answer");
     r.ch.stop();
@@ -1782,6 +1793,9 @@ test "a plugin says what it may do before it is installed" {
         .{ "install old", "error {No room on the disk.}" },
         .{ "uninstall signalk", "error {only a plugin that a person installed can go}" },
         .{ "grant wind ais.read 1", "error {there is no plugin that asks for this right}" },
+        .{ "open /d/gfs.grib2", "ok 1" },
+        .{ "open /d/a.pdf", "ok 0" },
+        .{ "open /d/a.two", "error {two plugins read this kind of file, or the file can not be read}" },
     };
     for (steps) |s| {
         const a = r.it.alloc();
@@ -2244,6 +2258,22 @@ test "the first start is over for good after one time" {
     setup.recall(&r.ch);
     try r.expect("lookout::setup done", "1");
     try r.expect("lookout::setup done 0", "0");
+}
+
+test "full screen is as it was left, and no other setting moves with it" {
+    var r: Rig = undefined;
+    try r.init();
+    defer r.deinit();
+    r.ch.store = @ptrCast(&r.core);
+    const setup = @import("areas/setup.zig");
+    setup.recall(&r.ch);
+    try r.expect("lookout::setup full", "0");
+    try r.expect("lookout::setup full 1; list [lookout::setup full] [lookout::setup done]", "1 0");
+    _ = try r.it.eval("lookout::chart open {a}");
+    try r.until("lookout::chart state", "open");
+    setup.recall(&r.ch);
+    try r.expect("list [lookout::setup full] [lookout::setup done]", "1 0");
+    try r.expect("lookout::setup full 0", "0");
 }
 
 test "each setting has a type, a value, a default, and its limits" {

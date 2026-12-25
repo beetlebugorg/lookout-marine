@@ -17,6 +17,9 @@ the rules below are not style preferences.
   holds the gate, the edge trigger and the per-target state, and runs from
   `onUpdate`. `draw` looks the ruling up and renders it. A drawing rate must
   never be able to make a collision alarm sluggish.
+- **A setting for the picture never turns an alarm off.** "Hide ships slower than" leaves
+  a ship out of the picture and the table. It still goes through the gate, and an alarm
+  brings it back until it is well clear. A ship at anchor is what one runs into in fog.
 - **One approach is one alarm.** The gate is edge triggered, so a target
   crossing into danger alarms once and not on every report while it stays
   there. The day run asserts exactly one alarm on MMSI 899000101; if that
