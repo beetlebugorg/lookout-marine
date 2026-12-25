@@ -16,6 +16,10 @@
 # A window below 800 points is narrow: the numbers have two lines, and a report
 # is a sheet above them. Else it is wide.
 #
+# The bar at the foot has the whole width of the window in each form, and the
+# scale and the zoom buttons stand above its two ends. On a wide window its
+# numbers and its buttons share the room.
+#
 # The chart fills the window, also behind the notch and the bars of a phone. All
 # parts above it stay clear of those.
 
@@ -151,6 +155,7 @@ proc screen::open {} {
     foreach {key steps} {plus 1 equal 1 KP_Add 1 minus -1 KP_Subtract -1} { bind . <Key-$key> [list screen::Key %W [list ::lookout::chart zoom $steps]] }
     foreach {key step} {Down 1 Up -1} { bind . <Key-$key> [list screen::Key %W [list screen::Object $step]] }
     bind .chart <Configure> {+screen::layout}
+    bind .scale <Configure> {+screen::Beside %w}
     bind .chart <<ChartMoved>> {+screen::Moved}
     bind .chart <<ChartTouch>> {+ripple::touch %x %y}
     bind . <<Insets>> {+screen::layout}
@@ -326,13 +331,12 @@ proc screen::Place {} {
         place .bar -x $x0 -y $y1 -anchor sw -width $width_ -height $high_
     } else {
         set high [winfo reqheight .bar]
-        place .bar -x $center -y $y1 -anchor s -width {} -height {}
+        place .bar -x $x0 -y $y1 -anchor sw -width [expr {$x1 - $x0}] -height {}
     }
-    # The parts beside the bar go to its foot when they have room there.
-    set side [expr {$compact ? -1 : ($x1 - $x0 - [winfo reqwidth .bar]) / 2 - $gap}]
+    # The bar has the whole width, and the other parts stand above it.
     set above [expr {$y1 - $high - $gap}]
-    set right [expr {$wide && $side >= [winfo reqwidth .zoom] ? $y1 : $above}]
-    set left [expr {$wide && $side >= [winfo reqwidth .scale] ? $y1 : $above}]
+    set right $above
+    set left $above
 
     if {$rest} { place forget .zoom } else { place .zoom -x $x1 -y $right -anchor se }
     set next [expr {$right - [winfo reqheight .zoom] - $gap}]
@@ -350,7 +354,7 @@ proc screen::Place {} {
     }
     # Before the first chart there is no scale, and no empty box for it.
     if {[.scale.number cget -text] ne ""} { place .scale -x $x0 -y $left -anchor sw } else { place forget .scale }
-    Picture $x0 $x1 $left $above $side
+    Picture $x0 $x1 $left
     # From the top: the alarms, the messages, and the line of the cross. What
     # finds no room there waits, and the alarm goes before all others. A narrow
     # window has them below the menu and the compass, so a message moves no
@@ -483,7 +487,7 @@ proc screen::Rides {} {
 # the line of the scale, at its right, and its foot is that of the scale. A narrow
 # window cuts a long name, so the label covers no more of the chart. A wide one has
 # room above the scale for it.
-proc screen::Picture {x0 x1 low above side} {
+proc screen::Picture {x0 x1 low} {
     variable gap
     variable wide
     if {[.picture cget -text] eq ""} { place forget .picture; return }
@@ -493,16 +497,29 @@ proc screen::Picture {x0 x1 low above side} {
         set high [winfo reqheight .scale]
         set x [expr {$x0 + [winfo reqwidth .scale] + $gap}]
         set room [expr {$x1 - $::hud::size - $gap - $x}]
-        if {$low <= $above && !$wide && $need > $room} {
+        if {!$wide && $need > $room} {
             hud::fitpicture $room
             set need [winfo reqwidth .picture]
             if {$need > $room} hud::fitpicture
         }
         # A finger needs more height than the small scale has.
-        if {$low <= $above && $need <= $room} { place .picture -x $x -y $low -anchor sw -height [expr {max(44, $high)}]; return }
+        if {$need <= $room} { place .picture -x $x -y $low -anchor sw -height [expr {max(44, $high)}]; return }
         incr low [expr {-$high - $gap}]
     }
-    place .picture -x $x0 -y [expr {$side >= $need ? $low : min($low, $above)}] -anchor sw -height {}
+    place .picture -x $x0 -y $low -anchor sw -height {}
+}
+
+# The bar of the scale is longer or shorter at each step of a zoom, and the words
+# can keep their length. The label beside it goes along, with no new layout.
+proc screen::Beside {width} {
+    variable gap
+    if {[winfo manager .picture] eq "" || [winfo manager .scale] eq ""} return
+    set left [dict get [place info .scale] -x]
+    set was [dict get [place info .picture] -x]
+    set x [expr {$left + $width + $gap}]
+    if {$was == $left || $was == $x} return
+    lassign [Room [winfo width .chart] [winfo height .chart]] - - right -
+    if {$x + [winfo width .picture] > $right - $::hud::size - $gap} layout else { place .picture -x $x }
 }
 
 # The credit of an online chart: above the scale, or above LOW with no scale.
@@ -511,8 +528,6 @@ proc screen::Credit {x0 x1 low} {
     variable wide
     if {[.credit cget -text] eq ""} { place forget .credit; return }
     if {[winfo manager .scale] ne ""} { incr low [expr {-[winfo reqheight .scale] - $gap}] }
-    # On a wide window the scale is beside the numbers, and this is wider.
-    if {$wide && [winfo manager .bar] ne ""} { set low [expr {min($low, [dict get [place info .bar] -y] - [winfo reqheight .bar] - $gap)}] }
     if {[winfo manager .picture] ne ""} { set low [expr {min($low, [dict get [place info .picture] -y] - [winfo reqheight .picture] - $gap)}] }
     # The buttons at the right stay free.
     .credit configure -wraplength [expr {max(120, min(360, $x1 - $x0 - $::hud::size - 2 * $gap))}]
@@ -539,13 +554,14 @@ proc screen::Page {x0 y0 x1 y1 w h above under} {
         page::Place $x0 $under $width [expr {$above - $under}] 1
         foreach part {.scale .picture .follow} { if {[winfo manager $part] ne "" && [dict get [place info $part] -anchor] eq "sw"} { place forget $part } }
     } else {
-        # A part of the chart shows above it.
+        # A part of the chart shows above it. The sheet has the edges of the bar
+        # that it comes out of, so it only grows up, and not to the sides.
         set top [expr {max($under, $y0 + 40)}]
-        page::Place 0 $top $w [expr {$h - $top}] 0
+        page::Place $x0 $top [expr {$x1 - $x0}] [expr {$y1 - $top}] 0
         foreach part {.compass .zoom .scale .picture .follow} { place forget $part }
     }
     # The lowest part leaves room for the bar of a phone.
-    set low [expr {$wide ? 8 : $h - $y1}]
+    set low 8
     grid configure .page.view -pady [list 0 [expr {$::page::foot eq "" ? $low : 0}]]
     if {$::page::foot ne ""} { grid configure .page.foot -pady [list 0 $low] }
     raise .page
@@ -622,9 +638,13 @@ proc screen::Bar {free width} {
         return
     }
     .bar.line configure -width 1 -height 1
-    pack $n -side left -padx {7 0} -pady [expr {$beside ? 12 : {2 10}}]
+    # The room of a wide window goes to each number and to each button.
+    foreach x {speed course depth} { grid columnconfigure $n [dict get [grid info $n.$x] -column] -weight 1 -uniform number }
+    if {$beside} { grid columnconfigure $n 0 -weight 1 }
+    grid columnconfigure $b [lsearch -all $all *] -weight 1 -uniform button
+    pack $n -side left -fill x -expand 1 -padx {7 0} -pady [expr {$beside ? 12 : {2 10}}]
     pack .bar.line -side left -fill y -pady 20
-    pack $b -side left -padx 10
+    pack $b -side left -fill x -expand 1 -padx 10
     update idletasks
 }
 

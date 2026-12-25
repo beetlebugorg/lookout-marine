@@ -1,5 +1,5 @@
 # The boat from a Signal K server on this device, with the real core and the
-# real plugin. test/core/signalk.py starts it.
+# real plugin. test/core/signalk.sh starts it.
 set id org.beetlebug.signalk
 lassign $argv step port
 

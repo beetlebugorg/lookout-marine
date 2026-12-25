@@ -405,7 +405,7 @@ const Core = struct {
     mark: c.Marker = .{},
     /// The reads that nobody freed.
     open_reads: i32 = 0,
-    /// The draw of a frame waits while it is set.
+    /// An open and the draw of a frame wait while it is set.
     hold: std.atomic.Value(bool) = .init(false),
     drawing: std.atomic.Value(bool) = .init(false),
     /// The question about the water waits while it is set.
@@ -473,6 +473,7 @@ const Core = struct {
         .memory_warning = kick,
         .set_wake = setWake,
         .charts_count = count,
+        .chart_outdated = isOutdated,
         .boat_value = boatValue,
         .picks_at_spot = picksAt,
         .picks_free = picksFree,
@@ -956,6 +957,10 @@ const Core = struct {
     fn count(h: *c.Handle) callconv(.c) u32 {
         return of(h).charts;
     }
+    /// The second chart is an old one.
+    fn isOutdated(_: *c.Handle, i: u32) callconv(.c) ?[*:0]const u8 {
+        return if (i == 1) "/c/b.pmtiles" else null;
+    }
     fn close(h: *c.Handle) callconv(.c) void {
         of(h).closed += 1;
         if (of(h).thinking.load(.acquire)) of(h).torn = true;
@@ -1178,6 +1183,7 @@ const Core = struct {
 
     fn open(ctx: ?*anyopaque, paths: []const [*:0]const u8, _: chart.Size) ?*c.Handle {
         const x: *Core = @ptrCast(@alignCast(ctx.?));
+        while (x.hold.load(.acquire)) std.Thread.yield() catch {};
         x.charts = 0;
         for (paths) |p| {
             const name = std.mem.span(p);
@@ -1426,6 +1432,15 @@ test "a place and a pin are in points, also on a screen with two pixels for each
     try r.until("lookout::chart pins", "here {2.0 4.0}");
     _ = try r.it.eval("lookout::chart unpin here");
     try testing.expectEqual(300, r.core.w);
+}
+
+test "the open charts of an older engine give their paths" {
+    var r: Rig = undefined;
+    try rig(&r);
+    defer r.deinit();
+    r.core.charts = 3;
+    _ = try r.it.eval("lookout::chart outdated -command answer");
+    try r.until("set got", "{ok /c/b.pmtiles}");
 }
 
 test "the water around a point is one length for each of 48 directions" {
@@ -2022,7 +2037,7 @@ test "what a person ordered goes on after an early end" {
     // the one behind it goes on.
     var item: [160]u8 = undefined;
     for ([_][]const u8{ "3 ", "0 ", "0 " }, [_][]const u8{ "long", "away", "next" }, 0..) |begins, name, i| {
-        const x = try std.fmt.bufPrintSentinel(&item, "{s}{s}/{s}", .{ begins, full, name }, 0);
+        const x = try std.fmt.bufPrintSentinel(&item, "{s}{s}" ++ std.fs.path.sep_str ++ "{s}", .{ begins, full, name }, 0);
         @memcpy(sets.orders[i][0 .. x.len + 1], x[0 .. x.len + 1]);
     }
     sets.order_count = 3;
@@ -2032,7 +2047,7 @@ test "what a person ordered goes on after an early end" {
     try r.until("dict get [lookout::library progress] state", "done");
     try r.expect("string range [dict get [lookout::library progress] path] end-3 end", "next");
     try testing.expectEqual(1, sets.order_count);
-    try testing.expect(std.mem.endsWith(u8, std.mem.sliceTo(&sets.orders[0], 0), "/away"));
+    try testing.expect(std.mem.endsWith(u8, std.mem.sliceTo(&sets.orders[0], 0), std.fs.path.sep_str ++ "away"));
     // Until the person removes it, or stops all.
     _ = try r.it.eval(try std.fmt.bufPrint(&script, "lookout::library remove {s}/away", .{root}));
     for (0..400) |_| {
@@ -2104,10 +2119,14 @@ test "the state belongs to the last open, also when the thread is late" {
     defer r.deinit();
     _ = try r.it.eval("lookout::chart open {a}");
     try r.until("lookout::chart state", "open");
+    r.core.hold.store(true, .release);
+    // Before the end of the rig, which waits for the thread.
+    errdefer r.core.hold.store(false, .release);
     try r.expect("lookout::chart open {b}; lookout::chart state", "opening");
     Core.symbols = 0;
     defer Core.symbols = 1;
     try r.expect("lookout::chart open {b}; lookout::chart state", "opening symbols");
+    r.core.hold.store(false, .release);
     try r.until("lookout::chart state", "open");
 }
 

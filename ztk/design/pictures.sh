@@ -10,7 +10,7 @@ set -eu
 here=$(cd "$(dirname "$0")" && pwd); out=$2
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/c" "$out"
-python3 "$here/views.py" > "$tmp/views"
+"${ZTK:-ztk}" --headless --allow channels "$here/views.tcl" > "$tmp/views"
 while read -r dev view size; do
   for pal in day night; do
     "${TILE57:-tile57}" png "$1" --view "$view" --size "$size" -o "$tmp/c/$dev-$pal.png" --palette $pal \

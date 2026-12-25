@@ -72,6 +72,10 @@ fn start(init: std.process.Init) !void {
     const gpa = init.gpa;
     const args = try init.minimal.args.toSlice(init.arena.allocator());
     const a = init.arena.allocator();
+    // The call gives the program the app slot of ztcl, which `ztk bundle
+    // --runner` of `zig build package` needs to give the Windows program its
+    // icon, its version, and no console window. The app stays in app/.
+    if (builtin.os.tag == .windows) _ = try ztk.appbin.own(init.io, a);
     const own = args.len > 1 and std.mem.endsWith(u8, args[1], ".tcl");
     var rest = args[@min(if (own) @as(usize, 2) else 1, args.len)..];
     // A phone has no command line.

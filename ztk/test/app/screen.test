@@ -789,10 +789,10 @@ test overlay.pin-1 {a click opens the card of a vessel, in the words of a sailor
 } -result "{Thunder Bay} {Speed\t4.0 kn\nLast report\t3 s ago} 0 {}"
 
 test overlay.pin-5 {how near a vessel comes stands first, and the number of one with no name stands there one time} -body {
-    screen_on phone symbol [vessel "MMSI 367000001" rows {{MMSI 367000001} {SOG "8.0 kn"} {CPA "12 m"} {TCPA "3.6 min"}}]
+    screen_on phone symbol [vessel "MMSI 899000001" rows {{MMSI 899000001} {SOG "8.0 kn"} {CPA "12 m"} {TCPA "3.6 min"}}]
     report 200 300
     list [.report.title cget -text] [.report.rows get 1.0 end-1c]
-} -result "{Ship 367000001} {Passes at\t0.01 nm\nPasses in\t4 min\nSpeed\t8.0 kn}"
+} -result "{Ship 899000001} {Passes at\t0.01 nm\nPasses in\t4 min\nSpeed\t8.0 kn}"
 
 test overlay.hover-1 {the pointer rests on a vessel: its data shows, and it goes with the pointer, the vessel, or a click} -body {
     screen_on computer symbol [vessel ANNE]
@@ -918,6 +918,18 @@ test pick.copy-1 {Copy takes all of the report} -body {
     list [lindex $lines 0] [lindex $lines 2] [lsearch -inline $lines Light:*] [llength $lines]
 } -result {{Lighted Buoy 5} {38°58.212'N 076°27.978'W} {Light: Green, flashes each 4 s} 9}
 
+# Beside "Next" it has room for its picture alone.
+test pick.copy-2 {a copy button with no word on it has a name, and it says when it has copied} -body {
+    crossover [list $light $beacon $water]
+    cardpress
+    set out [list [.report.copy cget -text] [drive::sees "Copy the report"]]
+    drive::click "Copy the report"
+    lappend out [drive::sees Copied] [drive::sees "Copy the report"]
+    after cancel [list pick::Copied .report.copy]
+    pick::Copied .report.copy
+    lappend out [.report.copy cget -text] [drive::sees "Copy the report"]
+} -result {{} 1 1 0 {} 1}
+
 # The way of the last glide that made room for a report
 proc room {} {
     foreach c [core::calls {chart place * *}] { if {[lindex $c end 0] eq "motion::Slid"} { set way [lrange [lindex $c end] 1 2] } }
@@ -941,6 +953,30 @@ test pick.line-1 {the report keeps the place and the words of the line, ends abo
     }
     set out
 } -result [concat {*}[lrepeat 5 {1 1 1 1 {}}]]
+
+# With old charts the line has a word of its own when the cross is away. That word
+# is not the name of a buoy.
+test pick.line-name {a report has the name of its thing, also while the app has a word to say in the line} -body {
+    set out {}
+    foreach size {390x844 1280x800} {
+        crossover [list $light $beacon $water]
+        wm geometry . $size
+        hud::status old "Old charts can miss a danger"
+        drive::Settle
+        set line [.what.name cget -text]
+        cardpress
+        lappend out [expr {[.report.title cget -text] eq $line}] [string match "Harbor Entrance*" $line]
+        pick::close
+        drive::Settle
+        # A mouse has no cross, so the line has only the word of the app.
+        event generate .chart <<ChartMoved>> -data mouse
+        report 200 300
+        lappend out [.report.title cget -text]
+        pick::close
+        hud::status old ""
+    }
+    set out
+} -result {1 1 {Fl G 4s 4.5m 4M} 1 1 {Fl G 4s 4.5m 4M}}
 
 test pick.line-2 {a pull down brings the rest, a pull up takes it away, and one more closes the report} -body {
     set rows [lrepeat 14 {label Shape value pillar depth 0 file ""}]
@@ -1483,8 +1519,8 @@ test alarm.banner-2 {at most two, the first one the most urgent, and a count of 
 } -result {2 1}
 
 test alarm.banner-3 {the words of another plugin stay as they are} -body {
-    list [alarm::Words "Anchor drags" "42 m"] [alarm::Words "AIS CPA alarm" "367000001 is closing inside your CPA limit"] [alarm::Words "" "Only this"]
-} -result {{{Anchor drags} {42 m}} {{A ship passes very close} {Ship 367000001 comes inside your safe distance.}} {{Only this} {}}}
+    list [alarm::Words "Anchor drags" "42 m"] [alarm::Words "AIS CPA alarm" "899000001 is closing inside your CPA limit"] [alarm::Words "" "Only this"]
+} -result {{{Anchor drags} {42 m}} {{A ship passes very close} {Ship 899000001 comes inside your safe distance.}} {{Only this} {}}}
 
 test alarm.sound-1 {an alarm sounds at once and again until its answer, and a warning does not} -setup {
     set ::beeps 0
@@ -1999,6 +2035,50 @@ test plugin.uninstall-1 {the second press uninstalls} -body {
     lappend out [core::calls {plugin uninstall *}] [page::at] [drive::sees Tides]
 } -result {0 {{plugin uninstall org.example.tides -command {plugin::Gone Tides}}} Plugins 0}
 
+# The AIS plugin says "No ships heard for 3 min" in the state `notice`. The app
+# knows no plugin by name: it shows what each one says in that state.
+proc says {id state detail} {
+    set ::core::plugins [lmap p $::plugins { if {[dict get $p id] eq $id} { dict set p state $state; dict set p detail $detail }; set p }]
+    plugin::Hear
+    after cancel plugin::Hear
+    update
+    lindex [hud::Status] 0
+}
+
+test plugin.notice-1 {what a plugin has for the mariner stands in the line at the top, and ends with its next state} -body {
+    screen_on phone
+    set out [list [says org.beetlebug.ais running "3 targets, 0 in CPA alarm"]]
+    lappend out [says org.beetlebug.ais notice "No ships heard for 3 min"] [.what.name cget -text]
+    lappend out [says org.beetlebug.ais degraded "3 targets, no own position: no CPA"]
+    lappend out [says org.beetlebug.ais running "3 targets, 0 in CPA alarm"]
+} -result {{} {No ships heard for 3 min} {No ships heard for 3 min} {} {}}
+
+test plugin.notice-2 {the words of the app come first, and a press on the words of a plugin opens the plugins} -body {
+    screen_on phone
+    hud::status old "Old charts can miss a danger"
+    set out [list [says org.beetlebug.ais notice "No ships heard for 4 min"]]
+    hud::status old ""
+    lappend out [lindex [hud::Status] 0]
+    {*}[lindex [hud::Status] 1]
+    update
+    lappend out [page::at]
+} -result {{Old charts can miss a danger} {No ships heard for 4 min} Plugins}
+
+test plugin.notice-3 {a plugin that is off says nothing, long words end, and the page of the plugin has them} -body {
+    screen_on phone
+    set ::plugins0 $::plugins
+    set out [list [says org.example.none notice "x"]]
+    lappend out [string length [says org.beetlebug.laylines notice "[string repeat "word " 30]"]]
+    set ::core::plugins [lmap p $::core::plugins { dict set p live 0; set p }]
+    plugin::Hear; after cancel plugin::Hear; update
+    lappend out [lindex [hud::Status] 0]
+    says org.beetlebug.ais notice "No ships heard for 3 min"
+    page::open Plugins
+    update
+    drive::click "Ships (AIS)" -role button
+    lappend out [drive::sees On] [drive::sees "Part of the app. No ships heard for 3 min."]
+} -result {{} 60 {} 1 1}
+
 test plugin.list-3 {a plugin that waits has a page, and says what for} -body {
     screen_on phone plugins [lmap p $::plugins { dict set p state starting; dict set p detail "waiting for position"; set p }]
     page::open Plugins
@@ -2008,7 +2088,7 @@ test plugin.list-3 {a plugin that waits has a page, and says what for} -body {
 } -result {1 1}
 
 set ::ships {
-    {id 1 at {-76.45 38.99} cells {ANNE 367000001 1703.8 45.2 4.1 92.6 250 alarm}}
+    {id 1 at {-76.45 38.99} cells {ANNE 899000001 1703.8 45.2 4.1 92.6 250 alarm}}
     {id 2 at {-76.50 38.95} cells {"" 367000002 3704 270 0 "" "" ""}}
     {id 3 at {} cells {"BAY PILOT" 367000003 "" "" 10.3 1852 4500 ""}}
 }
@@ -2019,7 +2099,7 @@ test ais.target-list-1 {each vessel with what is known, and nothing for what is 
     drive::Settle
     after 50 {set ::go 1}; vwait ::go
     drive::Settle
-    list [drive::sees "0.92 nm away, at 045°, 8.0 kn, passes at 0.05 nm, in 4 min, MMSI 367000001"] \
+    list [drive::sees "0.92 nm away, at 045°, 8.0 kn, passes at 0.05 nm, in 4 min, MMSI 899000001"] \
         [drive::sees "2.00 nm away, at 270°, 0.0 kn"] [drive::sees "20.0 kn, passes at 1.00 nm, in 1 h 15 min, MMSI 367000003"] \
         [dict get [ztk::accessible [drive::find ANNE -role button]] -description] [drive::sees "Ship 367000002"] $::core::open
 } -result {1 1 1 Alarm 1 1}
@@ -2792,6 +2872,28 @@ Old charts can miss a danger
 3 charts, 2 MB. 2 charts can miss a danger
 
 3 charts, 2 MB. 2 charts can miss a danger}
+
+test library.old-2 {a file of an older Lookout that is only open, and on no list, says that it can miss a danger} -body {
+    screen_on phone
+    set out {}
+    foreach {old f} {/d/a.pmtiles /d/a.pmtiles {} /d/b.pmtiles} {
+        set ::core::outdated $old
+        chart::open [list $f]
+        core::tell Chart
+        page::open Charts
+        update
+        lappend out [lindex [hud::Status] 0] [llength $::chart::old]
+        set texts {}
+        proc under {w} { if {[winfo class $w] in {Label Message}} { lappend ::texts [$w cget -text] }; foreach c [winfo children $w] { under $c } }
+        set ::texts {}
+        under .page
+        lappend out [llength [lsearch -all $::texts "*not on your list. It can miss a danger"]]
+        set ::chart::loose {}
+        set ::chart::old {}
+        page::close
+    }
+    set out
+} -result {{Old charts can miss a danger} 1 1 {} 0 0}
 
 test library.prepare-3 {the charts of before that the app reads during the work are not new} -body {
     screen_on phone

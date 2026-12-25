@@ -5,7 +5,7 @@ set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 t=$(mktemp -d)
 trap 'rm -rf "$t"' EXIT
-python3 "$here/pictures.py" "$t"
+ZTK_HEADLESS=1 "$1" "$here/make-pictures.tcl" "$t"
 before=$(cd "$t" && cksum folder/* sheet.kap)
 export HOME=$t/home XDG_CONFIG_HOME=$t/home/config XDG_DATA_HOME=$t/home/data ZTK_HEADLESS="${ZTK_HEADLESS-1}"
 for step in add again gone; do "$1" "$here/pictures.tcl" $step "$t" "$2"; done

@@ -394,8 +394,10 @@ proc pick::Title {thing} {
     variable index
     variable symbol
     set text [dict get $thing title]
-    if {$top && $line && $index == 0 && $symbol eq "" && [winfo exists .what.name]} {
-        set says [.what.name cget -text]
+    if {$top && $line && $index == 0 && $symbol eq ""} {
+        # The line itself can have the words of the app again by now, such as those
+        # about old charts.
+        set says [hud::called]
         if {$says ne "" && [string first … $says] < 0} { set text $says }
     }
     $card.title configure -text $text
@@ -494,7 +496,10 @@ proc pick::Buttons {} {
     grid forget $card.next $card.copy
     # Beside "3 more here" the narrow form has room for the picture alone.
     set short [expr {$top && [llength $things] > 1}]
-    if {[$card.copy cget -text] ne "Copied"} { $card.copy configure -text [expr {$short ? "" : "Copy"}] }
+    if {[$card.copy cget -text] ne "Copied"} {
+        $card.copy configure -text [expr {$short ? "" : "Copy"}]
+        ztk::accessible $card.copy -name [expr {$short ? "Copy the report" : ""}]
+    }
     grid columnconfigure $card.buttons 1 -weight [expr {!$short}]
     if {[llength $things] < 2} {
         grid $card.copy -in $card.buttons -row 0 -column 0 -columnspan 2 -sticky ew
@@ -565,6 +570,7 @@ proc pick::Copy {} {
     clipboard clear
     clipboard append [join $lines \n]
     $card.copy configure -text Copied
+    ztk::accessible $card.copy -name ""
     after 1500 [list pick::Copied $card.copy]
 }
 proc pick::Copied {b} { if {[winfo exists $b]} { $b configure -text Copy; Buttons } }

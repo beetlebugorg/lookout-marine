@@ -920,6 +920,13 @@ pub const Chart = struct {
         self.say(.degraded, fmt, args);
     }
 
+    /// Say words that the mariner must read now, though the plugin works. The
+    /// chart shows them on the screen until the plugin says another state. Keep
+    /// them short and say what is so, as a plugin of somebody else stands there too.
+    pub fn notice(self: *Chart, comptime fmt: []const u8, args: anytype) void {
+        self.say(.notice, fmt, args);
+    }
+
     fn say(self: *Chart, s: State, comptime fmt: []const u8, args: anytype) void {
         var buf: [160]u8 = undefined;
         var w = std.Io.Writer.fixed(&buf);
@@ -1331,7 +1338,11 @@ const Writer = struct {
 
 /// What the chrome says about a plugin. The host logs a status text it has not
 /// seen before, so the library posts only on a change.
-pub const State = enum { starting, running, degraded, stopped };
+///
+/// `notice` is for words that the mariner must read now, though the plugin
+/// works: the chart shows its detail on the screen, and not only on the page
+/// of the plugin. It ends when the plugin says another state.
+pub const State = enum { starting, running, degraded, notice, stopped };
 
 var last_state: Str(16) = .{};
 var last_detail: Str(160) = .{};
