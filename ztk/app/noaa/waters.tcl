@@ -17,8 +17,8 @@ namespace eval noaa {
     variable stale 0
     variable slow 0
     variable agreed 0
-    # The count of new editions and withdrawn charts that a person has seen on the page
-    variable seen 0
+    # The counts of new editions and withdrawn charts that a person has seen on the page
+    variable seen {0 0}
     # The water that a person ordered last, to look at when its charts are here
     variable aim ""
     variable about {
@@ -104,10 +104,15 @@ proc noaa::Old {} {
 proc noaa::Tell {} {
     variable seen
     lassign [Old] new gone
-    set old [expr {$new + $gone}]
-    # While work runs, the count is not known.
-    if {![Busy [::lookout::noaa state]] && ([page::at] eq "Waters" || $old < $seen)} { set seen $old }
-    hud::status editions [expr {$old <= $seen ? "" : $new ? "NOAA has new editions" : "NOAA has withdrawn charts"}] noaa::open
+    lassign $seen new_seen gone_seen
+    # While work runs, the counts are not known.
+    if {![Busy [::lookout::noaa state]]} {
+        set all [expr {[page::at] eq "Waters"}]
+        if {$all || $new < $new_seen} { set new_seen $new }
+        if {$all || $gone < $gone_seen} { set gone_seen $gone }
+        set seen [list $new_seen $gone_seen]
+    }
+    hud::status editions [expr {$new > $new_seen ? "NOAA has new editions" : $gone > $gone_seen ? "NOAA has withdrawn charts" : ""}] noaa::open
 }
 
 # ---- The page
