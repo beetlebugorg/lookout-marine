@@ -2591,7 +2591,7 @@ test library.list-1 {the page names each set, its size, and what is wrong with i
     screen_on computer sets $two
     drive::click Charts
     set out {}
-    foreach l {Annapolis "1 chart, 2 MB" "The Bay" "42 charts, 1 picture, 96 MB. 3 files not ready. 2 files did not open"} { lappend out [expr {$l in [text_of]}] }
+    foreach l {Annapolis "1 chart, 2 MB" "The Bay" "42 charts, 1 picture, 96 MB. 3 files not ready. 2 files did not open, and are not on the chart"} { lappend out [expr {$l in [text_of]}] }
     set out
 } -result {1 1 1 1}
 
@@ -3092,6 +3092,34 @@ test library.old-3 {new editions from NOAA that are not ready yet say nothing wh
     }
     set out
 } -result {{} {Old charts can miss a danger} {Old charts can miss a danger}}
+
+test library.left-out-1 {a damaged chart of a folder is said one time, and "Charts" says it from then on} -body {
+    set out {}
+    set row {path /d/Bay name Bay on 1 read 1 charts 0 pictures 0 unprepared 3 refused 0 outdated 0 noaa 0 size 2400000 bands {Harbor 3}}
+    screen_on phone sets [list $row] charts /c/a.pmtiles
+    # Two charts are made, the core reads the folder again, and the third did not open.
+    foreach change {{charts 2 unprepared 1} {read 0} {read 1 unprepared 0 refused 1} {} {refused 3} {refused 0} {noaa 1 refused 5}} {
+        set row [dict merge $row $change]
+        set ::core::sets [list $row]
+        core::tell Library
+        lappend out [expr {[winfo exists .note] && [winfo ismapped .note] ? [.note.text cget -text] : ""}]
+        if {[winfo exists .note]} { destroy .note }
+    }
+    # At the next start it is no news.
+    set ::core::sets [list [dict merge $row {noaa 0 refused 1}]]
+    screen_on phone sets $::core::sets
+    core::tell Library
+    lappend out [winfo exists .note] [charts::About [lindex $::core::sets 0]]
+    join $out \n
+} -result {
+
+1 chart of Bay is damaged and was left out. Get it again.
+
+2 charts of Bay are damaged and were left out. Get them again.
+
+
+0
+2 charts, 2 MB. 1 file did not open, and is not on the chart}
 
 test library.old-1 {a chart of an older Lookout says so at the top and on its page, as long as it is on} -body {
     set out {}

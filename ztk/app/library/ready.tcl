@@ -29,12 +29,15 @@ namespace eval ready {
     variable first 0
     # 1 when the wide charts of this work are on the screen, before the others
     variable early 0
+    # How many files of each set did not open: PATH to the count
+    variable left {}
 }
 
 proc ready::watch {} {
     variable busy 0
     variable asked {}
     variable opening 0
+    variable left {}
     app::on . <<LookoutLibrary>> ready::Read
     app::on . <<LookoutNoaa>> ready::Read
     Read
@@ -159,6 +162,7 @@ proc ready::Read {} {
     variable had
     variable asked
     Old
+    LeftOut
     set p [Now]
     set state [dict get $p state]
     if {$from eq "library"} { Passed [dict get $p path] [dict getdef $p failed {}] }
@@ -256,6 +260,26 @@ proc ready::Old {} {
         incr n [dict get $s outdated]
     }
     hud::status old [expr {$n ? "Old charts can miss a danger" : ""}] {page::open Charts}
+}
+
+# Some files of a set did not open, for example a damaged one, and the others are
+# on the chart. A person must know that a chart is missing. "Charts" says it from
+# then on, so the next start says nothing. A set with no chart at all has a message
+# of its own, and in the one from NOAA such a file is a chart that NOAA cancelled.
+proc ready::LeftOut {} {
+    variable left
+    set old $left
+    set left {}
+    foreach s [::lookout::library list] {
+        set path [dict get $s path]
+        if {![dict get $s read]} { if {[dict exists $old $path]} { dict set left $path [dict get $old $path] }; continue }
+        set n [dict get $s refused]
+        dict set left $path $n
+        if {![dict exists $old $path] || [dict get $s noaa] || ![dict get $s charts]} continue
+        set new [expr {$n - [dict get $old $path]}]
+        if {$new <= 0} continue
+        screen::note "[charts::Count $new chart] of [charts::Name $path] [expr {$new == 1 ? "is damaged and was" : "are damaged and were"}] left out. Get [expr {$new == 1 ? "it" : "them"}] again." 1
+    }
 }
 
 # Opens the charts of this device at a start. 0 when there are none, or when the
