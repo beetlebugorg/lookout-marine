@@ -891,6 +891,8 @@ pub const Lookout = struct {
     zl_center: camera.Vec2 = .{ .x = 0, .y = 0 },
     zl_zoom: f64 = 0,
     zl_max: f64 = 22,
+    /// The answer of `coarsestScale`, and the view that it is for.
+    coarsest: ?struct { cam: camera.Camera, scale: i32 } = null,
     /// Set by the host on an OS memory warning; served at the next safe point.
     trim_requested: bool = false,
     /// True while a host surface is attached and frames can run. False between
@@ -2201,6 +2203,7 @@ pub const Lookout = struct {
             self.engine_mu.unlock();
 
             self.zl_valid = false; // new partition — the cached per-view max is stale
+            self.coarsest = null;
             self.updateZoomLimits(); // refresh the zoom band; DON'T touch the view
             std.debug.print("composed {d} charts\n", .{self.charts.items.len});
             // The tiles on screen came from the old composition, so they hold
@@ -3952,11 +3955,44 @@ pub const Lookout = struct {
     // ---- pick (tap-to-identify) --------------------------------------------
     /// S-52 §10.8 cursor pick at a geographic point: `cb.feature` fires once per
     /// feature under it (class acronym + full S-57 attribute JSON + source cell).
-    /// Live overscale factor: 2^(zoom - deepest servable zoom at the centre),
-    /// clamped to >= 1. 1.0 = at or under the data's scale.
+    /// How much larger than its survey the chart is drawn, 1 for not at all. With
+    /// charts of more scales in view it is the number of the one that is enlarged
+    /// the most (S-52 PresLib e4.0.0 Part I 10.1.10.1): a harbor chart in the
+    /// middle says nothing about the coast chart beside it.
     pub fn overscale(self: *Lookout) f64 {
+        const scale = self.coarsestScale();
+        if (scale > 0) return @max(1.0, @as(f64, @floatFromInt(scale)) / self.scaleDenominator());
+        // A map by link, or a library with nothing here: only its zooms are known.
         const over = self.cam.zoom - self.viewMaxZoom();
         return if (over <= 0) 1.0 else std.math.exp2(over);
+    }
+
+    /// The denominator of the coarsest survey in view, or 0 when no chart says it.
+    /// Asked again only after the view has moved by 32 points or a tenth of a zoom.
+    /// On a turned chart it looks at the box around the view, so a chart that is
+    /// just outside of a corner counts too.
+    fn coarsestScale(self: *Lookout) i32 {
+        if (self.alt_style != null) return 0;
+        const cam = self.cam.*;
+        const c = self.compose orelse {
+            if (self.charts.items.len != 1) return 0;
+            var info: cc.tile57_info = undefined;
+            cc.tile57_chart_get_info(self.charts.items[0], &info);
+            return info.native_scale;
+        };
+        if (self.coarsest) |had| {
+            const near = 32.0 / (std.math.exp2(cam.zoom) * 512.0);
+            if (@abs(cam.center.x - had.cam.center.x) <= near and @abs(cam.center.y - had.cam.center.y) <= near and
+                @abs(cam.zoom - had.cam.zoom) <= 0.1 and @floor(cam.zoom) == @floor(had.cam.zoom) and
+                cam.vw == had.cam.vw and cam.vh == had.cam.vh and @abs(cam.rotation - had.cam.rotation) <= 0.1) return had.scale;
+        }
+        const box = craster.visibleBox(cam);
+        const nw = camera.worldToLonLat(.{ .x = box.x0, .y = box.y0 });
+        const se = camera.worldToLonLat(.{ .x = box.x1, .y = box.y1 });
+        const zoom: u8 = @intFromFloat(std.math.clamp(@floor(cam.zoom), 0, 24));
+        const scale = if (box.x1 - box.x0 >= 1) cc.tile57_compose_coarsest_scale(c, -180, se.y, 180, nw.y, zoom) else cc.tile57_compose_coarsest_scale(c, nw.x, se.y, se.x, nw.y, zoom);
+        self.coarsest = .{ .cam = cam, .scale = scale };
+        return scale;
     }
 
     /// A place on the chart and what the view says about it: all that a question
