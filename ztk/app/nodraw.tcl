@@ -17,9 +17,15 @@ proc nodraw::show {} {
     ztk::class $w.title add title
     set parts [list $w.title $w.why]
     if {[tk windowingsystem] ni {aqua uikit win32 android}} {
-        label $w.how -text "On Debian and Ubuntu:\nsudo apt install mesa-vulkan-drivers"
+        label $w.how -text "On Debian and Ubuntu:"
         ztk::class $w.how add sub
         lappend parts $w.how
+        # A field, so that a person can select the command and copy it.
+        entry $w.line -font TkFixedFont -width 1
+        $w.line insert 0 "sudo apt install mesa-vulkan-drivers"
+        $w.line configure -state readonly
+        ztk::accessible $w.line -name "The command for Debian and Ubuntu"
+        ztk::class $w.line add command
     }
     button $w.quit -text "Quit" -command exit
     ztk::class $w.quit add main
@@ -27,6 +33,11 @@ proc nodraw::show {} {
         $part configure -justify left -anchor w
         pack $part -in $w.in -fill x -pady {0 12}
         raise $part
+    }
+    if {[winfo exists $w.line]} {
+        pack configure $w.how -pady {0 4}
+        pack $w.line -in $w.in -fill x -pady {0 12}
+        raise $w.line
     }
     pack $w.quit -in $w.in -fill x -pady {12 0}
     raise $w.quit
@@ -39,6 +50,11 @@ proc nodraw::show {} {
 }
 
 proc nodraw::Fit {width} {
-    set room [expr {max(200, min(460, $width - 48))}]
+    # The command is whole on a small screen too, so there it is smaller.
+    set small [expr {$width < 420}]
+    set room [expr {max(200, min(520, $width - ($small ? 32 : 48)))}]
+    if {[winfo exists .nodraw.line]} {
+        ztk::class .nodraw.line [expr {$small ? "add" : "remove"}] small
+    }
     foreach part {title why how} { if {[winfo exists .nodraw.$part]} { .nodraw.$part configure -wraplength $room } }
 }

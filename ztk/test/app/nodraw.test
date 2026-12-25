@@ -17,7 +17,7 @@ proc blind {form args} {
 
 test nodraw.show-1 {a computer that cannot draw: the page covers the window, and each word of it is whole} -body {
     set out {}
-    foreach {form size} {computer 1280x800 computer 800x480 phone 390x844 phone 320x568} {
+    foreach {form size} {computer 1280x800 computer 800x480 phone 390x844 phone 360x640 phone 320x568} {
         screen_on $form
         wm geometry . $size
         update
@@ -27,16 +27,22 @@ test nodraw.show-1 {a computer that cannot draw: the page covers the window, and
         lassign [box .nodraw.in] x y x1 y1
         lappend out [expr {[winfo width .nodraw] == [winfo width .] && [winfo height .nodraw] == [winfo height .]}] \
             [expr {$x >= 0 && $y >= 0 && $x1 <= [winfo width .] && $y1 <= [winfo height .]}] \
-            [lindex [winfo children .] end] [winfo exists .note]
+            [lindex [winfo children .] end] [winfo exists .note] [expr {[.nodraw.line xview] eq "0.0 1.0"}]
     }
     lsort -unique $out
 } -result {.nodraw 0 1}
 
 test nodraw.words-1 {it says what is missing, and that there is no position and no alarm} -body {
     blind computer
-    list [drive::sees "It needs a graphics driver with Vulkan. Until one is installed, the app shows no position and gives no alarm."] [.nodraw.quit cget -command] [.nodraw.how cget -text]
-} -result {1 exit {On Debian and Ubuntu:
-sudo apt install mesa-vulkan-drivers}}
+    list [drive::sees "It needs a graphics driver with Vulkan. Until one is installed, the app shows no position and gives no alarm."] [.nodraw.quit cget -command] [.nodraw.how cget -text] [.nodraw.line get]
+} -result {1 exit {On Debian and Ubuntu:} {sudo apt install mesa-vulkan-drivers}}
+
+test nodraw.command-1 {a person can select the command, and cannot change it} -body {
+    blind computer
+    .nodraw.line insert end x
+    .nodraw.line selection range 0 end
+    list [selection get] [expr {[.nodraw.line xview] eq "0.0 1.0"}]
+} -result {{sudo apt install mesa-vulkan-drivers} 1}
 
 test nodraw.bar-1 {nothing comes over it later} -body {
     blind computer
