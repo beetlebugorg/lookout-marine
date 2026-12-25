@@ -55,16 +55,19 @@ proc counted {ways} {
 }
 
 # The golden: lines "NAME way PART SIDE FAR MS F20 F40 F60 F80 END" and "NAME known KIND PART SIDE",
-# and "NAME none" for an interaction that this size does not have.
+# "NAME none" for an interaction that this size does not have, and "NAME seen" for each other one.
 set gold {}
 set known {}
 set absent {}
+# Each interaction that the golden names
+set named {}
 if {$golden ne "" && $write eq "" && [file exists $golden]} {
     set f [open $golden]
     while {[gets $f line] >= 0} {
         if {$line eq "" || [string index $line 0] eq "#"} continue
         set rest [lassign [split $line \t] name kind]
-        if {$kind eq "none"} { dict set absent $name 1 } elseif {$kind eq "way"} { lassign $rest w side far ms a b c d end; dict lappend gold $name [list $w $side $far $ms [list $a $b $c $d] $end] } else { dict lappend known $name $rest }
+        dict set named $name 1
+        if {$kind eq "none"} { dict set absent $name 1 } elseif {$kind eq "way"} { lassign $rest w side far ms a b c d end; dict lappend gold $name [list $w $side $far $ms [list $a $b $c $d] $end] } elseif {$kind eq "known"} { dict lappend known $name $rest }
     }
     close $f
 }
@@ -193,8 +196,18 @@ dict for {name a} $acts {
     page [file join $out $name.html] $words $body
 
     append rows "<tr><td><a href=\"$name.html\">[h $words]</a></td><td>[expr {[llength $found] ? "<span class=\"verdict bad\">Not even: [llength $tops]</span>" : "<span class=\"verdict\">Even</span>"}]</td><td>[expr {[llength $diff] ? "[llength $diff] other than the golden" : ""}]</td></tr>"
+    # One line for each interaction, also for one in which nothing moves.
+    lappend lines "$name\tseen"
     dict for {key all} [counted $ways] { foreach m $all { lassign $m far ms form end; lappend lines "$name\tway\t[join $key \t]\t$far\t$ms\t[join $form \t]\t$end" } }
     foreach x $found { lassign $x t kind w side; if {$kind ne "short"} { lappend lines "$name\tknown\t$kind\t$w\t$side" } }
+}
+# An interaction of the golden that this run does not have is a failure: the walk
+# stopped early, or somebody took it out of the list.
+dict for {name -} $named {
+    if {[dict exists $acts $name]} continue
+    incr other
+    append rows "<tr><td>[h $name]</td><td><span class=\"verdict bad\">Not in this run</span></td><td>The golden has it.</td></tr>"
+    puts "$name: in the golden and not in this run"
 }
 set intro "[dict size $acts] interactions, $even of them even."
 if {$golden ne "" && [dict size $gold]} { append intro " $other are other than the golden." }
@@ -207,5 +220,11 @@ if {$write eq "write"} {
     close $f
     puts "wrote $golden"
     exit 0
+}
+# A golden that is named and says nothing is a failure too: a file that somebody
+# moved or cut off must not look like "all as it should be".
+if {$golden ne "" && ![dict size $named]} {
+    puts "the golden $golden is not there or has no line: nothing was compared"
+    exit 1
 }
 exit [expr {$other > 0}]

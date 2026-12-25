@@ -1,22 +1,27 @@
 # What each motion should be. test/smooth/sheet.tcl wrote it, and a person looked at
 # each page first. A line `known` is a fault that waits for its repair.
+settings-open	seen
 settings-open	way	.page	y	-345	271	0.16	0.66	0.85	0.96	195
 settings-open	way	.page	h	325	271	0.16	0.66	0.85	0.96	834
 settings-open	way	.page.line	h	-73	0	0.00	0.00	0.00	0.00	754
 settings-open	way	.page.view	h	-73	0	0.00	0.00	0.00	0.00	762
 settings-open	known	jump	.page.line	h
 settings-open	known	jump	.page.view	h
+settings-close	seen
 settings-close	way	.page.line	h	73	0	0.00	0.00	0.00	0.00	827
 settings-close	way	.page.view	h	73	0	0.00	0.00	0.00	0.00	835
 settings-close	way	.page	y	837	193	0.19	0.40	0.73	0.90	1032
 settings-close	way	.page	h	-789	193	0.19	0.40	0.73	0.90	45
 settings-close	known	jump	.page.line	h
 settings-close	known	jump	.page.view	h
+charts-open	seen
 charts-open	way	.page	y	-336	268	0.52	0.75	0.90	0.98	195
 charts-open	way	.page	h	297	268	0.52	0.75	0.90	0.98	414
+boat-open	seen
 boat-open	way	.page	y	-515	259	0.40	0.76	0.92	0.98	195
 boat-open	way	.page	h	476	259	0.40	0.76	0.92	0.98	637
 more-open	none
+page-to-page	seen
 page-to-page	way	.page	w	-200	0	0.00	0.00	0.00	0.00	480
 page-to-page	way	.page	h	-420	285	1.39	1.19	1.06	1.02	414
 page-to-page	way	.page.top	w	-200	0	0.00	0.00	0.00	0.00	476
@@ -72,8 +77,10 @@ page-to-page	known	jump	.page.view.rows.row6.text	w
 page-to-page	known	jump	.page.view.rows.row6.text	h
 page-to-page	known	back	.page	y
 page-to-page	known	back	.page	h
+cross-close	seen
 cross-close	way	.page	y	912	203	0.11	0.41	0.67	0.91	928
 cross-close	way	.page	h	-864	203	0.11	0.41	0.67	0.91	45
+waters-open	seen
 waters-open	way	.page	h	526	279	0.33	0.64	0.87	0.98	940
 waters-open	way	.page.top.title	w	116	0	0.00	0.00	0.00	0.00	182
 waters-open	way	.page.view	h	491	0	0.00	0.00	0.00	0.00	833
@@ -107,8 +114,10 @@ waters-open	known	jump	.page.view.rows.row4.c	w
 waters-open	known	jump	.page.view.rows.row5	y
 waters-open	known	jump	.page.view.rows.row6	y
 waters-open	known	jump	.page.view.rows.row6	h
+ships-open	seen
 ships-open	way	.page	y	-431	271	0.52	0.76	0.91	0.98	16
 ships-open	way	.page	h	392	271	0.53	0.76	0.91	0.98	523
+ships-step	seen
 ships-step	way	.page	h	64	0	0.00	0.00	0.00	0.00	587
 ships-step	way	.page.view	h	64	0	0.00	0.00	0.00	0.00	515
 ships-step	way	.page.view.rows	h	64	0	0.00	0.00	0.00	0.00	513
@@ -119,18 +128,23 @@ ships-step	known	jump	.page.view	h
 ships-step	known	jump	.page.view.rows	h
 ships-step	known	jump	.page.view.rows.row5	y
 ships-step	known	jump	.page.view.rows.row6	y
+alarms-open	seen
 alarms-open	way	.page	y	-338	261	0.57	0.78	0.92	0.98	16
 alarms-open	way	.page	h	297	261	0.58	0.78	0.92	0.98	390
+alarms-switch	seen
 alarms-switch	way	.page	h	64	0	0.00	0.00	0.00	0.00	454
 alarms-switch	way	.page.view	h	64	0	0.00	0.00	0.00	0.00	382
 alarms-switch	way	.page.view.rows	h	64	0	0.00	0.00	0.00	0.00	380
 alarms-switch	known	jump	.page	h
 alarms-switch	known	jump	.page.view	h
 alarms-switch	known	jump	.page.view.rows	h
+more-row	seen
 more-row	way	.page	y	336	197	0.20	0.43	0.76	0.93	352
 more-row	way	.page	h	-288	197	0.20	0.43	0.76	0.93	45
+plugins-open	seen
 plugins-open	way	.page	y	-421	276	0.54	0.77	0.92	0.98	16
 plugins-open	way	.page	h	382	276	0.54	0.77	0.92	0.98	515
+plugin-one	seen
 plugin-one	way	.page	h	-33	0	0.00	0.00	0.00	0.00	482
 plugin-one	way	.page.top.title	x	39	0	0.00	0.00	0.00	0.00	58
 plugin-one	way	.page.top.title	w	36	0	0.00	0.00	0.00	0.00	109
@@ -187,8 +201,10 @@ plugin-one	known	jump	.page.view.rows.row6.c	x
 plugin-one	known	jump	.page.view.rows.row6.c	w
 plugin-one	known	jump	.page.view.rows.row7	y
 plugin-one	known	jump	.page.view.rows.row7	h
+about-open	seen
 about-open	way	.page	y	-287	274	0.45	0.70	0.85	0.98	16
 about-open	way	.page	h	249	274	0.45	0.70	0.86	0.98	360
+boat-add	seen
 boat-add	way	.page.top.title	x	39	0	0.00	0.00	0.00	0.00	58
 boat-add	way	.page.top.title	w	66	0	0.00	0.00	0.00	0.00	159
 boat-add	way	.page.view.rows.row1	h	78	0	0.00	0.00	0.00	0.00	112
@@ -231,3 +247,13 @@ boat-add	known	jump	.page.view.rows.row4.text	w
 boat-add	known	jump	.page.view.rows.row4.text	h
 boat-add	known	jump	.page.view.rows.row5	y
 boat-add	known	jump	.page.view.rows.row5	h
+bar-open	seen
+bar-close	seen
+night	seen
+day	seen
+zoom-in	seen
+north	seen
+alarm-ok	seen
+zoom-out	seen
+place-format	seen
+settings-row	seen
