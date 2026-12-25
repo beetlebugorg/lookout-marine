@@ -134,6 +134,7 @@ pub fn recall(ch: *Chart) void {
         if (!(x.* > 0 and x.* <= deepest)) return;
     }
     hull = new;
+    ch.boat = new;
 }
 
 /// For a test, which starts with a new chart.
@@ -461,6 +462,7 @@ const Change = struct { mariner: Mariner, boat: [2]f64, hand: bool };
 
 fn apply(x: *Chart, new: Change) void {
     x.mariner = new.mariner;
+    if (new.boat[0] != 0) x.boat = new.boat;
     x.showMariner();
     const store = x.store orelse return;
     if (new.boat[0] != 0) {

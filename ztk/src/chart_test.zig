@@ -396,6 +396,8 @@ const Core = struct {
     saved: [512:0]u8 = @splat(0),
     kept: bool = false,
     flushed: u32 = 0,
+    /// The boat of `lookout_set_boat`
+    needs: [2]f64 = .{ 0, 0 },
     by_hand: bool = false,
     /// The text of the boat in the settings file
     boat: [64:0]u8 = @splat(0),
@@ -473,6 +475,7 @@ const Core = struct {
         .parse_scale = parseScale,
         .get_mariner = getMariner,
         .set_mariner = setMariner,
+        .set_boat = setBoat,
         .mariner_defaults = marinerDefaults,
         .depth_plan = depthPlan,
         .depth_preview = depthPreview,
@@ -1156,6 +1159,9 @@ const Core = struct {
     }
     fn getMariner(h: *c.Handle, out: *c.Mariner) callconv(.c) void {
         out.* = of(h).mariner;
+    }
+    fn setBoat(h: *c.Handle, draft: f64, clearance: f64) callconv(.c) void {
+        of(h).needs = .{ draft, clearance };
     }
     fn setMariner(h: *c.Handle, m: *const c.Mariner) callconv(.c) void {
         of(h).mariner = m.*;
@@ -2340,6 +2346,9 @@ test "the boat is there at the next start, and the plan for it is the one of the
     // The chart thread writes the file.
     _ = try r.it.eval("lookout::chart open {a}");
     try r.until("lookout::chart state", "open");
+    // The alarm of the sounder uses the same boat.
+    while (r.core.needs[0] != 1.8) testing.io.sleep(.fromMilliseconds(1), .awake) catch {};
+    try testing.expectEqual([2]f64{ 1.8, 0.6 }, r.core.needs);
     const mariner = @import("areas/mariner.zig");
     mariner.forget();
     try r.expect("lookout::mariner boat", "");

@@ -142,6 +142,9 @@ pub const Chart = struct {
     alerts_seq: ?u64 = null,
     /// The settings that the person chose, for each chart that opens.
     mariner: c.Mariner = .{},
+    /// The draft and the water below the keel in meters, or 0 while the person has
+    /// chosen none
+    boat: [2]f64 = .{ 0, 0 },
     /// The scheme that the picture must get, and since when
     scheme: c_int = 0,
     scheme_at: i64 = 0,
@@ -492,6 +495,16 @@ pub const Chart = struct {
         ch.api.get_mariner(h, &m);
         mariner.copy(&m, &ch.mariner);
         ch.api.set_mariner(h, &m);
+        ch.showBoat(h);
+    }
+
+    /// Gives the core the boat, for the alarm of the sounder. With no draft of the
+    /// person, it is the small boat that the core starts with, so that shallow water
+    /// is not quiet.
+    fn showBoat(ch: *Chart, h: *c.Handle) void {
+        var p: c.DepthPlan = .{};
+        ch.api.depth_plan(ch.boat[0], ch.boat[1], ch.mariner.depth_unit, &p);
+        ch.api.set_boat(h, p.draft_m, p.clearance_m);
     }
 
     /// Gives the font to the chart that is open.

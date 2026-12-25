@@ -30,3 +30,6 @@ case "a place of nulls" {navigation.position {{"longitude":null,"latitude":null}
 case "a GPS that hangs: the same place with the same time" {time 2026-01-01T00:00:00.000Z} {place none}
 case "a time that is none" {time never} {}
 case "silence" {-} {place none speed "4.9 old" course "057° old" depth "4.2 old"}
+# The last one, as the alarm stays until somebody answers it. The boat is the small one
+# that the app starts with.
+case "shallow water" {environment.depth.belowTransducer 1.5} {depth 1.5 alarm {{The water below the sounder is less than 1.7 m, the draft of your boat.}}}
