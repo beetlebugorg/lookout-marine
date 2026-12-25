@@ -329,9 +329,10 @@ typedef struct {
      * download". They stay installed. 0 for a set switched off. */
     size_t held_back;
     /* The files lookout_chart_set_to_prepare lists: `unprepared` less
-     * `refused`. */
+     * those that a bake refused. */
     size_t to_prepare;
-    /* Files a finished bake of this set did not prepare. They stay out of
+    /* Files a finished bake of this set did not prepare, and files with the
+     * name of a chart that the engine does not take. They stay out of
      * `to_prepare` until a new edition or update of the cell arrives. See
      * lookout_chart_sets_note_bake. */
     size_t refused;

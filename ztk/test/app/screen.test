@@ -3105,8 +3105,15 @@ test library.left-out-1 {a damaged chart of a folder is said one time, and "Char
         lappend out [expr {[winfo exists .note] && [winfo ismapped .note] ? [.note.text cget -text] : ""}]
         if {[winfo exists .note]} { destroy .note }
     }
+    # A file that the core cannot read at all is counted before the work begins.
+    foreach change {{path /d/New charts 0 unprepared 3 refused 1 noaa 0} {charts 3 unprepared 0}} {
+        set row [dict merge $row $change]
+        set ::core::sets [list $row]
+        core::tell Library
+        lappend out [expr {[winfo exists .note] && [winfo ismapped .note] ? [.note.text cget -text] : ""}]
+    }
     # At the next start it is no news.
-    set ::core::sets [list [dict merge $row {noaa 0 refused 1}]]
+    set ::core::sets [list [dict merge $row {charts 2 refused 1}]]
     screen_on phone sets $::core::sets
     core::tell Library
     lappend out [winfo exists .note] [charts::About [lindex $::core::sets 0]]
@@ -3118,6 +3125,8 @@ test library.left-out-1 {a damaged chart of a folder is said one time, and "Char
 2 charts of Bay are damaged and were left out. Get them again.
 
 
+
+1 chart of Bay is damaged and was left out. Get it again.
 0
 2 charts, 2 MB. 1 file did not open, and is not on the chart}
 

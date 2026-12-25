@@ -273,7 +273,8 @@ proc ready::LeftOut {} {
     foreach s [::lookout::library list] {
         set path [dict get $s path]
         if {![dict get $s read]} { if {[dict exists $old $path]} { dict set left $path [dict get $old $path] }; continue }
-        set n [dict get $s refused]
+        # Before the first chart of a set is ready, nobody has read the count.
+        set n [expr {[dict get $s charts] || ![dict get $s unprepared] ? [dict get $s refused] : 0}]
         dict set left $path $n
         if {![dict exists $old $path] || [dict get $s noaa] || ![dict get $s charts]} continue
         set new [expr {$n - [dict get $old $path]}]

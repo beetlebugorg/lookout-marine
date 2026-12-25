@@ -439,8 +439,10 @@ pub fn scanWith(
                         try updates.append(alloc, path);
                         continue;
                     },
+                    // A file with the name of a chart that the engine does not take
+                    // is a damaged chart, such as a copy that was cut off.
                     .other => {
-                        counts.other += 1;
+                        if (classify(std.fs.path.basename(r.path)) == .source) counts.refused += 1 else counts.other += 1;
                         continue;
                     },
                     else => {},
