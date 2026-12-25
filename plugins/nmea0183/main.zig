@@ -97,7 +97,7 @@ pub fn onData(conn: *Connection, bytes: []const u8) void {
         const sentence = parser.parse(line) catch continue;
         switch (sentence) {
             .vdm => |v| upsertTarget(conn, v),
-            .dtm => |d| judgeDatum(conn, lk.sourceId(parser.talker(line)), d),
+            .dtm => |d| conn.state.datum.note(lk.sourceId(parser.talker(line)), d),
             else => publish(conn, parser.talker(line), sentence),
         }
     }
@@ -167,7 +167,7 @@ fn publish(conn: *Connection, talker: []const u8, sentence: parser.Sentence) voi
             },
             .position => |g| {
                 own_echo.here(g.lat, g.lon, now);
-                conn.state.lat = g.lat;
+                judgeDatum(conn, who, g.lat);
                 p.position(u.path.text(), .{ .lat = g.lat, .lon = g.lon });
             },
         }
@@ -175,23 +175,27 @@ fn publish(conn: *Connection, talker: []const u8, sentence: parser.Sentence) voi
     _ = p.send();
 }
 
-/// Raises the warning while this receiver sends positions of another datum, and
-/// ends it when the same one sends good ones.
-fn judgeDatum(conn: *Connection, who: lk.SourceId, d: parser.Dtm) void {
+/// Raises the warning while the receiver that gives the boat its place is on another
+/// datum, and ends it when that one is right.
+fn judgeDatum(conn: *Connection, who: lk.SourceId, lat: f64) void {
     var key_buf: [16]u8 = undefined;
     const key = datumKey(&key_buf, conn);
     var text: [160]u8 = undefined;
-    if (datum.warning(&text, d, conn.state.lat)) |body| {
-        // Lookout drops an answered warning that nobody raises for two minutes, and
-        // the boat is still beside its place then. The answer stays.
-        const now = lk.monoMs();
-        if (conn.state.datum_of == who and now - conn.state.datum_ms < datum.again_ms) return;
-        if (lk.alertKeyed(key, .warning, datum.title, body) < 0) return;
-        conn.state.datum_of = who;
-        conn.state.datum_ms = now;
-    } else if (conn.state.datum_of == who) {
-        _ = lk.clearAlert(key);
-        conn.state.datum_of = null;
+    const w = &conn.state.datum;
+    // Lookout drops an answered warning that nobody raises for two minutes, and the
+    // boat is still beside its place then. The answer stays.
+    const now = lk.monoMs();
+    switch (w.step(&text, who, lat, now)) {
+        .nothing => {},
+        .raise => |body| {
+            if (lk.alertKeyed(key, .warning, datum.title, body) < 0) return;
+            w.up = true;
+            w.said_ms = now;
+        },
+        .clear => {
+            _ = lk.clearAlert(key);
+            w.up = false;
+        },
     }
 }
 
@@ -203,10 +207,10 @@ fn datumKey(buf: *[16]u8, conn: *Connection) []const u8 {
 /// A source that is switched off sends no wrong place any more. One that only
 /// lost its line comes back the same, and must not sound again for that.
 pub fn onClose(conn: *Connection) void {
-    if (conn.enabled or conn.state.datum_of == null) return;
+    if (conn.enabled or !conn.state.datum.up) return;
     var buf: [16]u8 = undefined;
     _ = lk.clearAlert(datumKey(&buf, conn));
-    conn.state.datum_of = null;
+    conn.state.datum.up = false;
 }
 
 /// A number that is not an MMSI hides nobody, and the row says so.
