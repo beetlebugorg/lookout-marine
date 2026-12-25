@@ -19,9 +19,10 @@ permissions:
   pages: write
   id-token: write
 
-# One deployment at a time; cancel a run that is already in progress.
+# One run for each branch at a time; a newer one cancels it. A check of a
+# branch does not cancel the deployment of main.
 concurrency:
-  group: pages
+  group: pages-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:

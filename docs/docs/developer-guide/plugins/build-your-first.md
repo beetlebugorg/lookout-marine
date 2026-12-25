@@ -263,7 +263,7 @@ export LOOKOUT_NMEA=127.0.0.1:10110
 open apple/build-mac/Build/Products/Debug/LookoutMarine.app   # or Run from Xcode
 ```
 
-[The macOS page](../macos.md) covers building that app if you do not have it
+[Building Lookout](../building.md) covers building that app if you do not have it
 yet.
 
 `LOOKOUT_PLUGINS` names a directory of `<id>.wasm` + `<id>.manifest.json`
