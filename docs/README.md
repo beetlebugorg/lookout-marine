@@ -20,9 +20,12 @@ pdf {
     subtitle  {The guide}
     publisher beetlebug
     size      7.5x9.7
+    skip      {docs/docs/intro.md}
 }
 ```
 
-The key is not in `site.fm` yet. The book cannot read WebP, and each picture of these pages is a WebP, so the book would have no pictures and `-strict` would fail. A Flight Manual that takes `NAME.jpg` beside `NAME.webp` for the book is on its way. Then each picture gets a JPEG beside it, and the key goes in.
+`skip` keeps the start page out of the book: it is a landing page of raw HTML, and a book cannot set it.
+
+The key is not in `site.fm` yet. The book cannot read WebP, and each picture of these pages is a WebP, so the book would have no pictures and `-strict` would fail. A Flight Manual that takes `NAME.jpg` beside `NAME.webp` for the book, and that knows `skip`, is on its way. Then each picture gets a JPEG beside it, and the key goes in.
 
 CI builds this site and deploys it to GitHub Pages. See `.github/workflows/docs.yml`.
