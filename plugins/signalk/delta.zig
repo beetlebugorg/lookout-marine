@@ -593,6 +593,9 @@ fn convert(conv: Conv, raw: std.json.Value) ?Value {
         .same, .compass, .signed => {
             const n = jnum(raw) orelse return null;
             if (!std.math.isFinite(n)) return null;
+            // More than one turn is a broken sensor, or degrees in the place of
+            // radians. Put onto the compass, it would read as a good course.
+            if (conv != .same and @abs(n) > 2.0 * std.math.pi + 0.001) return .none;
             return .{ .number = switch (conv) {
                 .compass => compassDeg(n),
                 .signed => signedDeg(n),
@@ -800,6 +803,16 @@ test "a magnetic heading and a variation arrive as themselves, west negative" {
     try t.expectEqual(@as(usize, 2), out.own.slice().len);
     try expectNumber(out.own, .heading_mag, 90.0, 1e-9);
     try expectNumber(out.own, .variation, -10.0, 1e-9);
+}
+
+test "an angle of more than one turn is no value" {
+    var h = Harness.init();
+    defer h.deinit();
+    // Degrees in the place of radians, or a broken sensor. A full turn is right.
+    const out = h.read("{\"updates\":[{\"values\":[{\"path\":\"navigation.headingMagnetic\",\"value\":90},{\"path\":\"navigation.courseOverGroundTrue\",\"value\":6.2832}]}]}");
+    try t.expect(out == .own);
+    try t.expect(find(out.own, .heading_mag).? == .none);
+    try expectNumber(out.own, .cog_true, 0.0, 0.01);
 }
 
 test "the server says the MMSI of the boat under the empty path" {

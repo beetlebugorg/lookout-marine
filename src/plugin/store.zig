@@ -633,6 +633,7 @@ const ranges = [_]Range{
     // Degrees, with a sign or not. A little more for a full turn in radians.
     .{ .path = "navigation.courseOverGroundTrue", .from = -360.01, .to = 360.01 },
     .{ .path = "navigation.headingTrue", .from = -360.01, .to = 360.01 },
+    .{ .path = "navigation.headingMagnetic", .from = -360.01, .to = 360.01 },
     .{ .path = "environment.wind.angleApparent", .from = -360.01, .to = 360.01 },
     .{ .path = "environment.wind.directionTrue", .from = -360.01, .to = 360.01 },
 };
