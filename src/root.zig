@@ -882,6 +882,8 @@ pub const Lookout = struct {
     pick_mu: Lock = .{},
     /// The settings that the chart on the screen was made with, for a pick. A
     /// pick runs with no api_mu, so they have a lock of their own.
+    /// `viewing_groups_off` is borrowed memory, and no app sets it today. When
+    /// one does, this copy must own the list.
     drawn: ?Mariner = null,
     drawn_mu: Lock = .{},
     // viewMaxZoom cache (see there).
