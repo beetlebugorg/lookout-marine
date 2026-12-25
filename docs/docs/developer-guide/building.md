@@ -58,16 +58,21 @@ software driver of Mesa is enough to try it, and it is slow.
 
 ## Building on a Mac {#macos}
 
-The script builds everything and starts the app with a chart of Annapolis. It gets Zig
-0.17.0 for you.
+The script builds everything and starts the app. It gets Zig 0.17.0 for you. The first
+time takes about 15 minutes.
 
 ```sh
 xcode-select --install
 sh scripts/try-on-a-mac.sh mac
 ```
 
-Give it your own chart as the last word: a prepared chart (`.pmtiles`), a cell (`.000`),
-or a zip from NOAA.
+With no chart of your own, Lookout offers free ones from NOAA. Or give the script a chart
+as its last word: a prepared one (`.pmtiles`), a cell (`.000`), or a zip from NOAA. After
+the first build, a chart of Annapolis is there too:
+
+```sh
+sh scripts/try-on-a-mac.sh mac $(find zig-pkg -name US5MD1MC.000 | head -1)
+```
 
 ## Building for an iPhone or an iPad {#iphone}
 
