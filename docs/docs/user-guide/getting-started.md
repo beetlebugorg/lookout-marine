@@ -10,6 +10,10 @@ sidebar_position: 1
 This is a prototype. Keep your official charts and your paper backup.
 :::
 
+:::note This guide is about 1.0.0
+Lookout 1.0.0 is not out yet. The releases have 0.3.0, an older app that looks different.
+:::
+
 ## Installing Lookout
 
 Download the file for your system from the [releases](https://github.com/beetlebugorg/lookout-marine/releases).
@@ -18,7 +22,7 @@ Download the file for your system from the [releases](https://github.com/beetleb
 |---|---|
 | Mac | A Mac with Apple silicon |
 | Linux | A 64-bit PC with a Vulkan driver |
-| Raspberry Pi | A Raspberry Pi 4 or later, with the 64-bit Raspberry Pi OS 12 or later |
+| Raspberry Pi | A Raspberry Pi 5 with a 64-bit Raspberry Pi OS. We did not try a Raspberry Pi 4 |
 | Windows | Windows 10 or later, x64 |
 
 There is no build for phones and tablets yet.
