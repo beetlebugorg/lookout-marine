@@ -46,9 +46,14 @@ pub const Noaa = struct {
     loader: Loader = .{},
     /// `Library.changes` at the last look.
     seen: u32 = 0,
+    /// When the core gets the next chance to look for new editions. An app on a
+    /// panel runs for weeks, and a boat finds its network again after days.
+    due_at: i64 = std.math.maxInt(i64),
+    const hour = 60 * 60 * 1000;
 
     pub fn open(x: *Noaa, ch: *Chart) void {
         x.n.store(x.api.open(ch.store, ch.library.sets orelse return), .release);
+        x.due_at = ch.clock() + hour;
         x.publish(ch);
     }
 
@@ -61,8 +66,9 @@ pub const Noaa = struct {
     pub fn step(x: *Noaa, ch: *Chart) void {
         const n = x.n.load(.acquire) orelse return;
         var changed = x.api.changed(n) != 0;
-        if (x.seen != ch.library.changes) {
+        if (x.seen != ch.library.changes or ch.clock() >= x.due_at) {
             x.seen = ch.library.changes;
+            x.due_at = ch.clock() + hour;
             _ = x.api.update_due(n);
             changed = true;
         }
