@@ -77,6 +77,12 @@ pub fn onEvent(e: lk.Event) !void {
             // back so a test can arm the shutdown trap while the plugin runs.
             if (std.json.parseFromSliceLeaky(std.json.Value, lk.scratch(), json, .{})) |root| {
                 trap_at_shutdown = flag(root, "trap_at_shutdown");
+                // Only here and not at a start, so an alert that is there after
+                // a restart is one that the host kept.
+                if (flag(root, "raises")) {
+                    _ = lk.raiseAlertKeyed("drag", .alarm, "Anchor dragged", "30 m out");
+                    _ = lk.raiseAlertKeyed("shallow", .warning, "Shallow water", "3 m");
+                }
             } else |_| {}
             lk.status("running", "{d} events, new settings", .{events});
         },

@@ -873,7 +873,7 @@ pub const Host = struct {
         // leaves a pointer to freed memory behind, and the NEXT plugin loaded
         // gets its index.
         errdefer {
-            self.br.dropPlugin(state.index, broker.wallMs());
+            self.br.dropPlugin(state.index, broker.wallMs(), .closed);
             self.br.removePlugin(state);
         }
 
@@ -2236,7 +2236,7 @@ pub const Host = struct {
             setFaultStatus(e, "{s}", .{reason});
             self.br.say(broker.level_err, e.manifest.id, "disabled: {s}; overlays and published values cleared", .{reason});
         }
-        self.br.dropPlugin(index, broker.wallMs());
+        self.br.dropPlugin(index, broker.wallMs(), if (fault) .broke else .closed);
     }
 
     // -- the watchdog --------------------------------------------------------
