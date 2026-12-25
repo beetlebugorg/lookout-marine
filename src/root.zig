@@ -2878,6 +2878,7 @@ pub const Lookout = struct {
         self.saveView(false);
         // Past midnight a chart with nothing else to draw needs a frame.
         if (self.dayChanged()) self.style_dirty = true;
+        const signs_ms = self.signsMs();
 
         var step = frame_rules.decide(.{
             .animating = self.animating(),
@@ -2889,9 +2890,20 @@ pub const Lookout = struct {
         self.ticks_since_change = step.ticks_since_change;
         step = frame_rules.withPictures(step, pictures_busy);
         step = frame_rules.withShip(step, self.shipStepMs());
+        step = frame_rules.withSigns(step, signs_ms);
         step = frame_rules.withUnsaved(step, self.unsavedMs());
         self.wake.decided(step.verdict == .idle);
         return step;
+    }
+
+    /// The signs of areas that the view lacks. An alt chart has its own.
+    fn signsMs(self: *Lookout) ?c_int {
+        if (self.alt_style != null or self.loading) return null;
+        self.tickShip();
+        var m = self.getDrawn() orelse return null;
+        // A larger sign needs more room.
+        m.size_scale = self.render_size_scale;
+        return self.ct.stepSigns(self.ship_at, m);
     }
 
     /// One picture of a chart for a shell's chart list. See pictures.zig.
@@ -3148,6 +3160,7 @@ pub const Lookout = struct {
         self.saveMariner();
         self.render_size_scale = if (self.mariner.size_scale == 0) 1.0 else @floatCast(self.mariner.size_scale);
         self.style_dirty = true;
+        self.ct.signs.again();
         self.markDirty();
     }
 
@@ -4597,6 +4610,7 @@ test {
     // builder and the composed-tile provider carry their tests.
     _ = cstyle;
     _ = @import("ct/tiles.zig");
+    _ = @import("ct/signs.zig");
     _ = ctprovided;
     _ = cthost;
     _ = craster;
