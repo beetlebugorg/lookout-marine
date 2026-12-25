@@ -1170,13 +1170,19 @@ size_t lookout_noaa_gives_back(lookout_noaa *n, const char *picked_ids,
 
 /* How many of the managed sets' cells NOAA has reissued: the catalog lists a
  * higher edition, or the same edition with a higher update number. A cell the
- * catalog no longer lists does not count, because NOAA withdraws cells and
- * the one on the device is the last good edition of it.
+ * catalog no longer lists does not count here. See lookout_noaa_withdrawn.
  *
- * Returns 0 until a catalog has been read from the network since the handle
- * opened. The cached catalog can predate a reissue. The count follows the
- * sets, so a shell reads it again when lookout_chart_sets_changed returns 1. */
+ * Until a catalog has been read from the network since the handle opened, the
+ * count is that of the cached catalog when the last check found some, and else
+ * 0. The count follows the sets, so a shell reads it again when
+ * lookout_chart_sets_changed returns 1. */
 uint32_t lookout_noaa_outdated(lookout_noaa *n);
+
+/* How many of the managed sets' cells NOAA has withdrawn: the catalog no longer
+ * lists them, so they get no new edition and no update. On the terms of
+ * lookout_noaa_outdated. A catalog that is cut off, or that lists far fewer
+ * cells than NOAA has, withdraws none. */
+uint32_t lookout_noaa_withdrawn(lookout_noaa *n);
 
 /* Download the reissued editions of the managed sets' cells into `dest_dir`,
  * on the terms of lookout_noaa_download. Cells that are current are

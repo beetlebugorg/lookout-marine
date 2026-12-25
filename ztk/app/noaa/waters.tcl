@@ -17,7 +17,7 @@ namespace eval noaa {
     variable stale 0
     variable slow 0
     variable agreed 0
-    # The count of new editions that a person has seen on the page
+    # The count of new editions and withdrawn charts that a person has seen on the page
     variable seen 0
     # The water that a person ordered last, to look at when its charts are here
     variable aim ""
@@ -93,19 +93,21 @@ proc noaa::Changed {} {
     Tell
 }
 
-# The count of the charts here that NOAA has in a new edition
+# The charts here that NOAA has in a new edition, and those that it withdrew
 proc noaa::Old {} {
     set s [::lookout::noaa state]
-    expr {$s eq "" || [Busy $s] ? 0 : [dict get $s outdated]}
+    if {$s eq "" || [Busy $s]} { return {0 0} }
+    list [dict get $s outdated] [dict get $s withdrawn]
 }
 
 # The line at the top says it until a person has seen it on the page.
 proc noaa::Tell {} {
     variable seen
-    set old [Old]
+    lassign [Old] new gone
+    set old [expr {$new + $gone}]
     # While work runs, the count is not known.
     if {![Busy [::lookout::noaa state]] && ([page::at] eq "Waters" || $old < $seen)} { set seen $old }
-    hud::status editions [expr {$old > $seen ? "NOAA has new editions" : ""}] noaa::open
+    hud::status editions [expr {$old <= $seen ? "" : $new ? "NOAA has new editions" : "NOAA has withdrawn charts"}] noaa::open
 }
 
 # ---- The page
@@ -120,6 +122,10 @@ proc noaa::Page {} {
     if {$old && ![Busy $s]} {
         page::state "NOAA has new editions" "Of [charts::Count $old chart] on this device" "" none
         page::buttons [list [list "Get [charts::Count $old {new edition}]" noaa::Update main]]
+    }
+    set gone [dict get $s withdrawn]
+    if {$gone && ![Busy $s]} {
+        page::state "NOAA has withdrawn [charts::Count $gone chart]" "[expr {$gone == 1 ? "It gets" : "They get"}] no updates any more." "" bad
     }
     lassign [page::own map] w new
     if {$new} { Map $w }

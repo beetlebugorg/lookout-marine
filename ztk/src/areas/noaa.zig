@@ -95,12 +95,17 @@ pub const Noaa = struct {
             const id = all.?[i].id.?;
             var h: core.NoaaHeld = .{};
             _ = x.api.region_state(n, id, &h);
-            w.* = .{ std.mem.span(id), .{ .dict = try a.dupe(Data.Field, &.{
-                .{ "charts", .{ .int = h.cells } },
-                .{ "here", .{ .int = h.held } },
-                // A water that is still on its way is chosen too.
-                .{ "chosen", .{ .int = h.recorded | h.coming } },
-            }) } };
+            w.* = .{
+                std.mem.span(id),
+                .{
+                    .dict = try a.dupe(Data.Field, &.{
+                        .{ "charts", .{ .int = h.cells } },
+                        .{ "here", .{ .int = h.held } },
+                        // A water that is still on its way is chosen too.
+                        .{ "chosen", .{ .int = h.recorded | h.coming } },
+                    }),
+                },
+            };
         }
         const list = try a.dupe(Data, &.{.{ .dict = try a.dupe(Data.Field, &.{
             .{ "catalog", .{ .int = s.have_catalog } },
@@ -124,6 +129,7 @@ pub const Noaa = struct {
             .{ "checking", .{ .int = s.update_checking } },
             .{ "checked", .{ .int = s.update_checked_at } },
             .{ "outdated", .{ .int = x.api.outdated(n) } },
+            .{ "withdrawn", .{ .int = x.api.withdrawn(n) } },
             .{ "waters", .{ .dict = waters } },
         }) }});
         x.state.put(&arena, list);
