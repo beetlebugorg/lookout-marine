@@ -646,16 +646,22 @@ fn possible(path: []const u8, value: Value) bool {
     switch (value) {
         .none => return true,
         .position => |p| {
-            for (ranges) |r| if (std.mem.eql(u8, r.path, path)) return false;
+            if (!placePath(path)) return false;
             if (p.lat == 0 and p.lon == 0) return false;
             return @abs(p.lat) <= 90 and @abs(p.lon) <= 180;
         },
         .number => |n| {
-            if (!std.math.isFinite(n) or std.mem.eql(u8, path, "navigation.position")) return false;
+            if (!std.math.isFinite(n) or placePath(path)) return false;
             for (ranges) |r| if (std.mem.eql(u8, r.path, path)) return n >= r.from and n <= r.to;
             return true;
         },
     }
+}
+
+/// A path has a place when its last word is "position", as in the names of Signal K.
+fn placePath(path: []const u8) bool {
+    const dot = std.mem.lastIndexOfScalar(u8, path, '.');
+    return std.mem.eql(u8, path[if (dot) |i| i + 1 else 0..], "position");
 }
 
 fn jsonNumber(v: std.json.Value) !f64 {
@@ -719,6 +725,9 @@ test "a place given as a speed, or a number as the place, does not hide the next
         .{ .path = "navigation.speedOverGround", .value = "6", .nonsense = pos_a },
         .{ .path = "navigation.courseOverGroundTrue", .value = "90", .nonsense = pos_a },
         .{ .path = "environment.depth.belowTransducer", .value = "4", .nonsense = pos_a },
+        .{ .path = "navigation.magneticVariation", .value = "-0.2", .nonsense = pos_a },
+        .{ .path = "steering.rudderAngle", .value = "0.1", .nonsense = pos_a },
+        .{ .path = "navigation.log", .value = "1000", .nonsense = pos_a },
         .{ .path = "navigation.position", .value = pos_b, .nonsense = "6" },
     };
     for (good) |g| {
