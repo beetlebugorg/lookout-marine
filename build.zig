@@ -951,8 +951,8 @@ pub fn build(b: *std.Build) void {
 
     // ---- one command from a plugin to a picture of it ----
     // The plugins of this build, a simulated boat with wind and traffic, and
-    // the chart of the caller. What the caller gives comes last, so it wins.
-    const try_step = b.step("try-plugin", "Run your plugin over a chart: -- --chart CHART.pmtiles");
+    // a chart of its harbor. What the caller gives comes last, so it wins.
+    const try_step = b.step("try-plugin", "Run your plugin over a chart of Annapolis, or -- --chart CHART");
     if (dev_exe) |dev| {
         const gen = b.addRunArtifact(b.addExecutable(.{ .name = "nmea_gen", .root_module = b.createModule(.{
             .root_source_file = b.path("tools/nmea_gen.zig"),
@@ -969,6 +969,9 @@ pub fn build(b: *std.Build) void {
         go.addArg("--replay");
         go.addFileArg(log);
         go.addArgs(&.{ "--rate", "20", "--until", "60", "--print", "status", "--png", "try-plugin.png" });
+        // The chart of Annapolis comes with the package of tile57.
+        go.addArg("--sample");
+        go.addFileArg(tile57_dep.path("bindings/go/testdata/US5MD1MC.000"));
         go.addPassthruArgs();
         try_step.dependOn(&go.step);
     } else try_step.dependOn(dev_step);

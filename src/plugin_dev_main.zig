@@ -49,10 +49,12 @@ extern "c" fn setenv(name: [*:0]const u8, value: [*:0]const u8, overwrite: c_int
 const USAGE =
     \\lookout-plugin-dev — replay a NMEA log into the wasm plugins over a chart
     \\
-    \\usage: lookout-plugin-dev --chart <pmtiles|dir> [options]
+    \\usage: lookout-plugin-dev --chart <000|pmtiles|dir> [options]
     \\
-    \\  --chart PATH      a baked .pmtiles archive, or a directory of them.
-    \\                    Repeatable; several charts compose.
+    \\  --chart PATH      a chart: an ENC .000 file, a baked .pmtiles archive, or a
+    \\                    directory of archives. Repeatable; several charts compose.
+    \\  --sample PATH     the chart to use when no --chart is given, seen over the
+    \\                    harbor of Annapolis when no --view is given either
     \\  --plugins DIR     plugin directory (<id>.wasm + <id>.manifest.json)
     \\  --replay FILE     NMEA 0183 log to serve on the loopback listener
     \\  --rate X          replay speed, x real time (default 1; 0 = as fast as
@@ -660,6 +662,28 @@ fn scanPmtiles(alloc: std.mem.Allocator, dir: []const u8, out: *std.ArrayList([:
     }
 }
 
+/// Bake one ENC file, with the updates beside it, into an archive for this run
+/// alone. The caller deletes each path of `made` once the chart is open.
+fn bakeForRun(alloc: std.mem.Allocator, path: [:0]const u8, made: *std.ArrayList([:0]const u8)) ![:0]const u8 {
+    const cc = @import("c.zig").c;
+    var bytes: [*c]u8 = null;
+    var len: usize = 0;
+    var err: cc.tile57_error = undefined;
+    if (cc.tile57_bake_chart_bytes(path.ptr, &bytes, &len, &err) != cc.TILE57_OK)
+        fail("cannot read the chart {s}: {s}", .{ path, std.mem.sliceTo(&err.message, 0) });
+    if (bytes == null) fail("the chart {s} has nothing to draw", .{path});
+    defer cc.tile57_free(bytes);
+    const tmp = if (std.c.getenv("TMPDIR")) |d| std.mem.span(d) else "/tmp";
+    const out = try std.fmt.allocPrintSentinel(alloc, "{s}/lookout-plugin-dev-{d}-{d}-{s}.pmtiles", .{
+        tmp, std.c.getpid(), made.items.len, std.fs.path.stem(path),
+    }, 0);
+    std.Io.Dir.cwd().writeFile(io, .{ .sub_path = out, .data = bytes[0..len] }) catch |e|
+        fail("cannot write {s}: {s}", .{ out, @errorName(e) });
+    try made.append(alloc, out);
+    emit("harness: baked {s}\n", .{path});
+    return out;
+}
+
 // ---------------------------------------------------------------------------
 // main
 // ---------------------------------------------------------------------------
@@ -693,6 +717,7 @@ fn parseActionTarget(flag: []const u8, text: [:0]const u8) struct { at_s: f64, i
 
 const Args = struct {
     charts: std.ArrayList([:0]const u8) = .empty,
+    sample: ?[:0]const u8 = null,
     actions: std.ArrayList(Action) = .empty,
     plugins_dir: ?[:0]const u8 = null,
     replay_path: ?[]const u8 = null,
@@ -837,6 +862,9 @@ pub fn main(init: std.process.Init) !void {
         } else if (std.mem.eql(u8, arg, "--table")) {
             a.table = parseTableWatch(next orelse fail("--table needs ID:KEY[:SORT[:desc]]", .{}));
             i += 1;
+        } else if (std.mem.eql(u8, arg, "--sample")) {
+            a.sample = next orelse fail("--sample needs a path", .{});
+            i += 1;
         } else if (std.mem.eql(u8, arg, "--print")) {
             a.print = std.meta.stringToEnum(Print, next orelse "") orelse
                 fail("--print wants all, deltas, overlay, alert or status", .{});
@@ -847,7 +875,11 @@ pub fn main(init: std.process.Init) !void {
             fail("unknown option {s}\n\n{s}", .{ arg, USAGE });
         }
     }
-    if (a.charts.items.len == 0) fail("no --chart given.\n\n{s}", .{USAGE});
+    if (a.charts.items.len == 0) {
+        const sample = a.sample orelse fail("no --chart given.\n\n{s}", .{USAGE});
+        try a.charts.append(alloc, sample);
+        if (a.view == null) a.view = .{ .lon = -76.4767, .lat = 38.9763, .zoom = 15 };
+    }
     state.print = a.print;
 
     // Expand chart directories the way the demo does: one --chart may name a
@@ -857,6 +889,8 @@ pub fn main(init: std.process.Init) !void {
         for (chart_paths.items) |p| alloc.free(p);
         chart_paths.deinit(alloc);
     }
+    var baked: std.ArrayList([:0]const u8) = .empty;
+    defer baked.deinit(alloc);
     for (a.charts.items) |p| {
         if (isDir(p)) {
             scanPmtiles(alloc, p, &chart_paths) catch fail("cannot scan {s}", .{p});
@@ -864,7 +898,10 @@ pub fn main(init: std.process.Init) !void {
             // openCharts does not fail on a missing file, and the run went on
             // with no chart under it.
             std.Io.Dir.cwd().access(io, p, .{}) catch fail("no chart at {s}", .{p});
-            try chart_paths.append(alloc, try alloc.dupeSentinel(u8, p, 0));
+            try chart_paths.append(alloc, if (std.ascii.endsWithIgnoreCase(p, ".000"))
+                try bakeForRun(alloc, p, &baked)
+            else
+                try alloc.dupeSentinel(u8, p, 0));
         }
     }
     if (chart_paths.items.len == 0) fail("no .pmtiles found in the --chart path(s)", .{});
@@ -895,8 +932,13 @@ pub fn main(init: std.process.Init) !void {
         .want_window = false,
         .width = a.width,
         .height = a.height,
-    }) catch fail("cannot open the chart(s)", .{});
+    }) catch {
+        for (baked.items) |p| std.Io.Dir.cwd().deleteFile(io, p) catch {};
+        fail("cannot open the chart(s)", .{});
+    };
     defer l.close();
+    // The open chart keeps its file, so the name can go before the run.
+    for (baked.items) |p| std.Io.Dir.cwd().deleteFile(io, p) catch {};
 
     const ps = pluginsRef(l);
     if (ps) |p| {
