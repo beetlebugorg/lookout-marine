@@ -637,12 +637,26 @@ test "a plugin that goes takes its alerts with it" {
     const f = try AlertFixture.init();
     defer f.deinit();
     f.raise(cpa_alarm);
-    f.broker.dropPlugin(0, 1000);
+    f.broker.dropPlugin(0, 1000, .closed);
 
     var json: std.ArrayList(u8) = .empty;
     defer json.deinit(t.allocator);
     try f.read(&json);
     try t.expect(std.mem.indexOf(u8, json.items, "\"alerts\":[]") != null);
+}
+
+test "a plugin that stops with every alarm unanswered still has the alarm of the host" {
+    const f = try AlertFixture.init();
+    defer f.deinit();
+    for (0..max_alerts_per_plugin) |i| {
+        var buf: [96]u8 = undefined;
+        f.raise(try std.fmt.bufPrint(&buf, "{{\"severity\":\"alarm\",\"title\":\"CPA\",\"body\":\"{d}\"}}", .{i}));
+    }
+    f.broker.dropPlugin(0, 1000, .broke);
+    try t.expectEqual(@as(usize, max_alerts_per_plugin), f.count());
+    f.broker.alarmStopped(0, "AIS", true);
+    f.broker.alarmStopped(0, "AIS", true);
+    try t.expectEqual(@as(usize, max_alerts_per_plugin + 1), f.count());
 }
 
 test "revoking alerts.raise takes back what it raised" {

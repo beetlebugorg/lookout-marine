@@ -156,6 +156,9 @@ pub const Cell = tables.Cell;
 pub const Row = tables.Row;
 pub const Table = tables.Table;
 
+/// Why a plugin goes: it broke, or somebody closed it.
+pub const Gone = enum { broke, closed };
+
 pub const Event = queue.Event;
 
 pub const tick_ms = sockets.tick_ms;
@@ -460,6 +463,7 @@ pub const Broker = struct {
             }
         }
         self.clearQueueLocked(p.index);
+        self.dropAlertsLocked(p.index, false);
     }
 
     // -- the queues ----------------------------------------------------------
@@ -657,7 +661,7 @@ pub const Broker = struct {
     /// Everything a trapped, refused or shut-down plugin must leave behind:
     /// its queued events, its sockets, its timers, its overlay objects and its
     /// store contributions. Called by the host; safe to call twice.
-    pub fn dropPlugin(self: *Broker, index: u32, now_ms: i64) void {
+    pub fn dropPlugin(self: *Broker, index: u32, now_ms: i64, why: Gone) void {
         var id: []const u8 = "";
         var source: SourceId = 0;
         var span: u32 = 1;
@@ -738,10 +742,12 @@ pub const Broker = struct {
                 var tab = self.tables.orderedRemove(i);
                 freeTable(self.alloc, &tab);
             }
-            // Its alerts go too. Nothing is left watching the condition, so
-            // nothing can ever say it has passed, and an alarm the mariner
-            // cannot make stop by fixing the boat is a lie.
-            self.dropAlertsLocked(index);
+            // Its alerts go too: nothing is left watching the condition. But an
+            // alarm that nobody answered stays through a crash. The plugin
+            // broke, and nobody knows if the anchor holds. It goes with the
+            // answer of the mariner, and a raise after the restart is the same
+            // alarm again.
+            self.dropAlertsLocked(index, why == .broke);
         }
         if (id.len > 0) self.overlay.remove(id);
         self.clearVesselSources(source, span, now_ms);
@@ -896,6 +902,10 @@ pub const Broker = struct {
     ///
     /// The caller has already checked the capability, and logs the line.
     pub fn raiseAlert(self: *Broker, p: *Plugin, json: []const u8) bool {
+        return self.raise(p, json, false);
+    }
+
+    fn raise(self: *Broker, p: *Plugin, json: []const u8, by_host: bool) bool {
         const raised = alerts.Raised.parse(json) orelse return false;
         self.mu.lock();
         defer self.mu.unlock();
@@ -916,7 +926,9 @@ pub const Broker = struct {
             if (news) self.alerts_seq += 1;
             return true;
         }
-        if (!self.makeAlertRoomLocked(p.index)) {
+        // The host has one alarm for each plugin, and it has room above the cap:
+        // a plugin can stop with all its alarms unanswered.
+        if (!self.makeAlertRoomLocked(p.index) and !by_host) {
             self.say(level_warn, p.id, "alert refused: {d} unacknowledged alert(s) already raised", .{max_alerts_per_plugin});
             return false;
         }
@@ -992,11 +1004,16 @@ pub const Broker = struct {
             for (self.plugins.items) |p| if (p.index == index) break :blk p;
             return;
         };
-        if (!alarms and !p.brought.position and !p.brought.ships) return;
+        // What a person switched off is not missing.
+        const missing: budgets.Brought = .{
+            .position = p.brought.position and p.caps.contains(.vessel_publish),
+            .ships = p.brought.ships and p.caps.contains(.ais_publish),
+        };
+        if (!alarms and !missing.position and !missing.ships) return;
         var json: std.ArrayList(u8) = .empty;
         defer json.deinit(self.alloc);
-        self.writeStopped(&json, name, p.brought, alarms) catch return;
-        _ = self.raiseAlert(p, json.items);
+        self.writeStopped(&json, name, missing, alarms) catch return;
+        _ = self.raise(p, json.items, true);
         self.tellNews();
     }
 
@@ -1168,13 +1185,15 @@ pub const Broker = struct {
     fn dropAlerts(self: *Broker, index: u32) void {
         self.mu.lock();
         defer self.mu.unlock();
-        self.dropAlertsLocked(index);
+        self.dropAlertsLocked(index, false);
     }
 
-    fn dropAlertsLocked(self: *Broker, index: u32) void {
+    fn dropAlertsLocked(self: *Broker, index: u32, keep_unanswered: bool) void {
         var i: usize = 0;
         while (i < self.alerts.items.len) {
-            if (self.alerts.items[i].plugin != index) {
+            const a = self.alerts.items[i];
+            const kept = keep_unanswered and a.severity == .alarm and !a.acknowledged;
+            if (a.plugin != index or kept) {
                 i += 1;
                 continue;
             }
@@ -3030,7 +3049,7 @@ test "dropping a plugin takes its queued events and its store contributions" {
     b.push(0, Kind.timer, 1, "");
     b.push(1, Kind.timer, 2, "");
     b.push(0, Kind.timer, 3, "");
-    b.dropPlugin(1, 100);
+    b.dropPlugin(1, 100, .closed);
 
     try t.expect(!p.enabled);
     try t.expectEqual(@as(usize, 2), b.queued());
@@ -3193,7 +3212,7 @@ test "dropping a plugin closes its UDP ports and its files" {
 
     try t.expect(b.openUdp(0, 0) > 0);
     const handle = try b.grantFile(0, src, false);
-    b.dropPlugin(0, 0);
+    b.dropPlugin(0, 0, .closed);
 
     try t.expectEqual(@as(usize, 0), udpsLeft(b));
     b.mu.lock();
