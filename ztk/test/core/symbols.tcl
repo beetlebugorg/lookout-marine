@@ -49,7 +49,7 @@ check "a boat" {[dict get [lookout::boat position] state] eq "live"}
 lookout::chart go -76.4767 38.9763 -scale 20000
 set boat {-76.4767 38.9763}
 # The vessel moves, so its place is new for each look. It began north of the boat.
-proc vessel {} { set v [ask lookout::pick symbol -id org.beetlebug.ais/t367000001]; if {$v eq ""} { return {0 0} }; list [dict get $v lon] [dict get $v lat] }
+proc vessel {} { set v [ask lookout::pick symbol -id org.beetlebug.ais/t899000001]; if {$v eq ""} { return {0 0} }; list [dict get $v lon] [dict get $v lat] }
 
 #: test boat.own-ship-1 {own ship is at its place, with a line as long as the setting says}
 check "own ship is at its place" {[is dark {*}$boat] > 15}
