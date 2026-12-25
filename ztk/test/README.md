@@ -63,6 +63,8 @@ ZTK_HEADLESS= ztk/test/smooth/walk.sh zig-out/bin/lookout 1280x800 /tmp/motions 
 | Step back | A part goes one way and then the other in the same motion. |
 | Too much at once | The first picture is more than a third of the way. |
 
+The rules that it tests, and the times of each motion, are in [`smooth/RULES.md`](smooth/RULES.md).
+
 ### The golden
 
 `smooth/golden/SIZE.tsv` says what each motion should be at that size: the parts that move, how far, where they end, how long, and the form of the way. The broad gray line of each graph is the golden. `walk.sh` ends with 1 when a run is other than its golden: a part moves that did not, a part ends in another place, a way takes double the time, or a new part jumps.
