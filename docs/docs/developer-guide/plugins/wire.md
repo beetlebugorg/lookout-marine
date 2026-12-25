@@ -592,10 +592,10 @@ your memory. Call it with a zero-length buffer to learn the size, then call it
 again with a buffer that big:
 
 ```zig
-const size = lk.storageSize("last_run") orelse return;   // no such key
+const size = lk.raw.storageSize("last_run") orelse return;   // no such key
 var buf: [64]u8 = undefined;
 if (size > buf.len) return;
-const value = lk.storageGet("last_run", buf[0..size]) orelse return;
+const value = lk.raw.storageGet("last_run", buf[0..size]) orelse return;
 ```
 
 The return is the value's size in bytes, or -1 when there is no such key. The
