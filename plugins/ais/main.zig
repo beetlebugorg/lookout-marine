@@ -155,6 +155,8 @@ const Gate = struct {
     /// the edge of the limit leaves the gate and comes back, and the answer of
     /// the mariner holds for as long as that goes on.
     held: bool = false,
+    /// It was inside the limit since that alarm.
+    entered: bool = false,
     /// How long the two have been past each other.
     over: cpa.Over = .{},
     /// True once the off-position warning has gone out for this aid. Cleared
@@ -285,6 +287,9 @@ fn evaluate() void {
             if (g.alarmed) g.held = true;
         }
         g.shown = in_gate or (g.shown and set.cpa_alarm and staysShown(sol, set));
+        if (!g.held) g.entered = false else if (!isOld(t)) {
+            if (range orelse if (sol) |s| s.range_m else null) |m| g.entered = g.entered or m < set.cpa_limit_m;
+        }
         // The two passed each other, or they keep well clear, so this danger is over.
         // When the vessel turns and comes again, that is a new one, also when the
         // mariner answered the last one a moment ago: an alarm is raised one time,
@@ -294,7 +299,10 @@ fn evaluate() void {
             if (sol) |s| s.passed(set.cpa_limit_m) or !staysNear(s, set) else range != null;
         if (g.over.holds(g.held and past, lk.monoMs())) {
             var key: [max_key]u8 = undefined;
-            _ = lk.clearAlert(alertKey(&key, "cpa", t.mmsi));
+            var who: [max_name]u8 = undefined;
+            var body: [200]u8 = undefined;
+            const came = if (g.entered) std.fmt.bufPrint(&body, "{s} came inside your CPA limit", .{whoIs(&who, t)}) catch "" else "";
+            _ = lk.clearAlertSaying(alertKey(&key, "cpa", t.mmsi), came);
             g.held = false;
             g.over = .{};
         }

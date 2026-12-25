@@ -465,6 +465,9 @@ typedef struct {
     int acknowledged;
     /* Wall clock in milliseconds since the epoch. */
     int64_t raised;
+    /* The same clock, when the danger ended and nobody has answered yet. 0 while
+     * the danger is there. The alert still waits for its answer. */
+    int64_t ended;
 } lookout_alert;
 
 /* NULL when no plugin layer is up. */
@@ -474,7 +477,8 @@ void            lookout_alerts_free(lookout_alerts *a);
  * alone when it has not. */
 uint64_t lookout_alerts_seq(const lookout_alerts *a);
 /* Every alert raised and not yet seen off. The order is fixed: what nobody has
- * answered first, then the loudest, then the oldest, so an alert on screen does
+ * answered first, then a danger that is there, then the loudest, then the oldest,
+ * so an alert on screen does
  * not jump when another arrives beneath it. */
 const lookout_alert *const *lookout_alerts_all(const lookout_alerts *a, size_t *out_n);
 

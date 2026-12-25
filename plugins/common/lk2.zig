@@ -1504,6 +1504,12 @@ pub fn clearAlert(key: []const u8) i32 {
     return raw_lk.clearAlert(key);
 }
 
+/// As `clearAlert`, and `body` says what happened. A person who has not answered
+/// yet reads it in place of the words of the raise.
+pub fn clearAlertSaying(key: []const u8, body: []const u8) i32 {
+    return raw_lk.clearAlertSaying(key, body);
+}
+
 // ---------------------------------------------------------------------------
 // Publishing
 // ---------------------------------------------------------------------------
@@ -3045,6 +3051,8 @@ test "a cleared alert names its key the way the raise did" {
     raw_lk.test_hooks.reset();
     try expect.expectEqual(0, clearAlert("drag \"1\""));
     try expect.expectEqualStrings("{\"key\":\"drag \\\"1\\\"\"}", raw_lk.test_hooks.last(.alert_clear).?.payload());
+    try expect.expectEqual(0, clearAlertSaying("drag", "It moved 42 m"));
+    try expect.expectEqualStrings("{\"key\":\"drag\",\"body\":\"It moved 42 m\"}", raw_lk.test_hooks.last(.alert_clear).?.payload());
 }
 
 test "1 nm at 090 from Annapolis lands where the flat-earth check says" {
