@@ -1698,6 +1698,53 @@ test alarm.banner-3 {the words of another plugin stay as they are} -body {
     list [alarm::Words "Anchor drags" "42 m"] [alarm::Words "AIS CPA alarm" "899000001 is closing inside your CPA limit"] [alarm::Words "" "Only this"]
 } -result {{{Anchor drags} {42 m}} {{A ship passes very close} {Ship 899000001 comes inside your safe distance.}} {{Only this} {}}}
 
+test alarm.over-1 {an alarm whose danger is over says so and since when, is not red, and still sounds} -body {
+    screen_on phone
+    set ::env(TZ) :UTC
+    set ship [danger 7 alarm]
+    set ::core::alerts [list $ship]
+    core::tell Alerts
+    set ::core::alerts [list [dict replace $ship raised 11280 ended 11520]]
+    core::tell Alerts
+    drive::Settle
+    set out [list [.alert.r1.title cget -text] [.alert.r1.body cget -text] [expr {"alarm" in [ztk::class .alert]}] [lindex [ztk::announce] end]]
+    lappend out [expr {$siren::next ne ""}]
+    drive::click "OK, Thunder Bay is clear now"
+    lappend out [core::calls {alert ack *}]
+} -result {{Thunder Bay is clear now} {It was on its way into your safe distance. From 03:08 to 03:12.} 0 {Thunder Bay is clear now. It was on its way into your safe distance. From 03:08 to 03:12.} 1 {{alert ack 7}}}
+
+test alarm.over-2 {the words of each kind of danger that is over} -body {
+    set ::env(TZ) :UTC
+    join [lmap {title body} {
+        "AIS CPA alarm" "899000001 is inside your CPA limit and sends no course"
+        "AIS CPA alarm" "Thunder Bay came inside your CPA limit"
+        "AtoN off position" "Buoy 7 reports itself off position"
+        "The position was lost" "It is back now."
+        "Anchor drags" "42 m"
+        "Low battery" ""
+    } { alarm::Over $title $body 11280 11290 }] \n
+} -result {{Ship 899000001 is clear now} {It came inside your safe distance. At 03:08.}
+{Thunder Bay is clear now} {It came inside your safe distance. At 03:08.}
+{A buoy is in its place again} {Buoy 7. At 03:08.}
+{The position was lost} {It is back now. At 03:08.}
+{Over: Anchor drags} {42 m. At 03:08.}
+{Over: Low battery} {At 03:08.}}
+
+test alarm.over-3 {below a danger that is there, one that is over is not red, at the top and at the foot} -body {
+    set over [dict replace [danger 7 alarm] raised 11280 ended 11520]
+    screen_on phone alerts [list [danger 9 alarm] $over]
+    set look { foreach w {.alert.r1 .alert.r1.ok .alert.r2 .alert.r2.ok .alert.r2.title .alert.mute} { lappend out [expr {"onbad" in [ztk::class $w] ? "red" : "over" in [ztk::class $w] || "over" in [ztk::class [winfo parent $w]] ? "card" : "?"}] } }
+    set out {}
+    eval $look
+    # At the foot the words about the sound are next to the first alarm, on its red.
+    alarm::Put foot 200 100 380 700
+    eval $look
+    # With no danger that is there, nothing is red.
+    set ::core::alerts [list $over]
+    core::tell Alerts
+    lappend out [alarm::Bad] [expr {"onbad" in [ztk::class .alert.r1.ok]}]
+} -result {red red card card card card red red card card card red 0 0}
+
 test alarm.distress-1 {a beacon of somebody in need says that it calls for help} -body {
     join [lmap who {"Person in the water" "Rescue transmitter"} { list {*}[alarm::Words "AIS distress signal" "$who sends a distress signal"] {*}[lindex [alarm::Words "AIS distress signal" "$who sends a distress signal and no position"] 1] }] \n
 } -result {{Person in the water} {A beacon calls for help.} A beacon calls for help. Its place is not known yet.
@@ -1714,7 +1761,7 @@ test alarm.sound-1 {an alarm sounds at once and again until its answer, and a wa
     namespace eval ::ztcl {}
     proc ::ztcl::audio {verb args} { if {$verb eq "play"} { incr ::beeps }; return [expr {$verb eq "cget" ? "none" : $verb}] }
     set ::siren::notes {}
-    set ::siren::every 400
+    set ::siren::every {alarm 400 over 1200}
 } -body {
     screen_on phone alerts [list [danger 1 warning]]
     set out $::beeps
@@ -1728,17 +1775,47 @@ test alarm.sound-1 {an alarm sounds at once and again until its answer, and a wa
     wait 900
     lappend out $::beeps
 } -cleanup {
-    siren::sound 0
+    siren::sound ""
     rename ::ztcl::audio {}
-    set ::siren::every 10000
+    set ::siren::every {alarm 10000 over 30000}
 } -result {0 6 12 0 12}
+
+test alarm.sound-3 {a danger that is over has two low notes with long gaps, and not the sound of an alarm} -setup {
+    set ::beeps {}
+    namespace eval ::ztcl {}
+    proc ::ztcl::audio {verb args} {
+        if {$verb eq "load"} { return note[dict get $args -freq] }
+        if {$verb eq "play"} { lappend ::beeps [lindex $args 0] }
+        return none
+    }
+    set ::siren::notes {}
+    set ::siren::every {alarm 400 over 1200}
+} -body {
+    screen_on phone alerts [list [danger 1 alarm]]
+    set out [llength $::beeps]
+    set ::beeps {}
+    set over [dict replace [danger 1 alarm] raised 11280 ended 11520]
+    set ::core::alerts [list $over]
+    core::tell Alerts
+    wait 700
+    lappend out $::beeps
+    # A new danger next to it sounds as an alarm.
+    set ::core::alerts [list [danger 2 alarm] $over]
+    core::tell Alerts
+    lappend out [llength $::beeps]
+} -cleanup {
+    siren::sound ""
+    rename ::ztcl::audio {}
+    set ::siren::notes {}
+    set ::siren::every {alarm 10000 over 30000}
+} -result {6 {note660 note440} 8}
 
 test alarm.sound-2 {with no sound the banner says so} -body {
     set ::siren::notes {}
     screen_on phone alerts [list [danger 1 alarm]]
     drive::Settle
     .alert.mute cget -text
-} -cleanup { siren::sound 0 } -result {This computer makes no sound.}
+} -cleanup { siren::sound "" } -result {This computer makes no sound.}
 
 test library.prepare-1 {a cell gets ready with its progress, and opens} -body {
     screen_on phone

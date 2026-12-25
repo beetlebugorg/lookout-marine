@@ -66,7 +66,7 @@ pub const Alerts = opaque {};
 /// `lookout_alert_severity`
 pub const Severity = enum(c_int) { notice = 0, warning = 1, alarm = 2, _ };
 /// `lookout_alert`
-pub const Alert = extern struct { id: u64, plugin: Text, title: Text, body: Text, severity: Severity, acknowledged: c_int, raised: i64 };
+pub const Alert = extern struct { id: u64, plugin: Text, title: Text, body: Text, severity: Severity, acknowledged: c_int, raised: i64, ended: i64 };
 
 /// `lookout_plugins`
 pub const Plugins = opaque {};

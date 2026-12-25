@@ -867,6 +867,7 @@ pub const Chart = struct {
                 .{ "body", try text(a, x.body) },
                 .{ "plugin", try text(a, x.plugin) },
                 .{ "raised", .{ .int = @divFloor(x.raised, 1000) } },
+                .{ "ended", .{ .int = @divFloor(x.ended, 1000) } },
                 .{ "acknowledged", .{ .int = @intFromBool(x.acknowledged != 0) } },
             }),
         };
