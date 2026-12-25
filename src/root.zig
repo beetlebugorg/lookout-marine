@@ -4610,6 +4610,7 @@ test {
     _ = pics;
     // The way to a new view, on the camera of charttable.
     _ = @import("shell/glide.zig");
+    _ = @import("shell/ahead.zig");
 }
 
 test "an S-52 colour reads the same on every call, and an unknown token reads none" {
