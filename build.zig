@@ -1151,6 +1151,7 @@ pub fn build(b: *std.Build) void {
         "src/plugin/broker/alerts.zig",
         "src/plugin/broker/budgets.zig",
         "src/plugin/broker/caps.zig",
+        "src/plugin/broker/fix.zig",
         "src/plugin/broker/http.zig",
         "src/plugin/broker/natives.zig",
         "src/plugin/broker/queue.zig",

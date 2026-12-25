@@ -1101,6 +1101,9 @@ pub const Host = struct {
             try payload.append(self.alloc, '}');
         }
 
+        // A connection that the person switches off here takes its position with
+        // it, and that is no news to them.
+        self.br.forgetFix(index);
         self.br.push(index, broker.Kind.config_changed, 0, payload.items);
         self.br.say(broker.level_info, id, "config {s}", .{payload.items});
         if (over > 0) self.sayDropped(id, over);
