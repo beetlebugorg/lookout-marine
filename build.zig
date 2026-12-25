@@ -77,6 +77,29 @@ fn carriesTests(text: []const u8) bool {
     return false;
 }
 
+/// Each file under plugins/ that carries tests, with '/' on each platform.
+fn pluginTestFiles(b: *std.Build) []const []const u8 {
+    const io = b.graph.io;
+    var found: std.ArrayList([]const u8) = .empty;
+    var dir = std.Io.Dir.cwd().openDir(io, pathFromRoot(b, "plugins"), .{ .iterate = true }) catch return &.{};
+    defer dir.close(io);
+    var walker = dir.walk(b.allocator) catch return &.{};
+    defer walker.deinit();
+    while (walker.next(io) catch null) |entry| {
+        if (entry.kind != .file or !std.mem.endsWith(u8, entry.basename, ".zig")) continue;
+        const rel = b.fmt("plugins/{s}", .{entry.path});
+        std.mem.replaceScalar(u8, rel, '\\', '/');
+        const text = std.Io.Dir.cwd().readFileAlloc(io, pathFromRoot(b, rel), b.allocator, .limited(4 * 1024 * 1024)) catch continue;
+        if (carriesTests(text)) found.append(b.allocator, rel) catch @panic("OOM");
+    }
+    std.mem.sort([]const u8, found.items, {}, lessThan);
+    return found.items;
+}
+
+fn lessThan(_: void, a: []const u8, c: []const u8) bool {
+    return std.mem.order(u8, a, c) == .lt;
+}
+
 /// Fail the test step for any .zig under src/, plugins/, test/ or tools/ that
 /// carries tests and appears on neither list.
 ///
@@ -618,35 +641,6 @@ pub fn build(b: *std.Build) void {
         "src/firstrun.zig",
         "src/jni_rows.zig",
         "src/plugin_dev_replay.zig",
-        "plugins/nmea0183/parser.zig",
-        "plugins/nmea0183/paths.zig",
-        "plugins/nmea0183/config.zig",
-        // The raw-line TAG framing for the bus rides in the plugin's root,
-        // and it is pure byte math, so the file tests natively.
-        "plugins/nmea0183/main.zig",
-        "plugins/signalk/delta.zig",
-        "plugins/signalk/transport.zig",
-        "plugins/signalk/config.zig",
-        "plugins/ownship/track.zig",
-        "plugins/ownship/config.zig",
-        "plugins/ais/cpa.zig",
-        "plugins/ais/vector.zig",
-        "plugins/ais/config.zig",
-        "plugins/ais/age.zig",
-        "plugins/ais/aton.zig",
-        "plugins/laylines/geo.zig",
-        "plugins/laylines/config.zig",
-        // lk v2. The surface has no wasm builtin on any path a test reaches,
-        // so the geodesy, the settings schema and the manifest checks run
-        // natively beside everything else.
-        "plugins/common/schema.zig",
-        "plugins/common/lk2.zig",
-        // The connection library, rooted on its own: lk2.zig imports it but
-        // does not analyse it, so nothing else collects its tests. They reach
-        // the host imports, which under a test build resolve to the seam at the
-        // bottom of plugins/common/lk.zig. schema.zig rides in with it, which
-        // is why its tests appear twice in the summary.
-        "plugins/common/conn.zig",
         // The generator's round trip re-parses the log it writes and runs the
         // ais plugin's own solver over it, so the scenario the harness replays
         // is checked by the gate here rather than only by eye in the harness.
@@ -654,7 +648,11 @@ pub fn build(b: *std.Build) void {
         // is why their tests appear twice in the summary.
         "tools/nmea_gen.zig",
     };
-    for (pure_test_roots) |path| {
+    // And each file of a plugin that carries tests, so a new plugin is tested
+    // with no line here. No path that a test reaches has a wasm builtin, and the
+    // host imports resolve to the seam at the bottom of plugins/common/lk.zig.
+    const test_roots = std.mem.concat(b.allocator, []const u8, &.{ &pure_test_roots, pluginTestFiles(b) }) catch @panic("OOM");
+    for (test_roots) |path| {
         const mod = b.createModule(.{
             .root_source_file = b.path(path),
             .target = target,
@@ -1175,5 +1173,5 @@ pub fn build(b: *std.Build) void {
         // without $LOOKOUT_BAKE_ARCHIVE rather than running as part of `test`.
         "test/bake_host.zig",
     };
-    checkTestCoverage(b, test_step, &pure_test_roots, &reached_test_files);
+    checkTestCoverage(b, test_step, test_roots, &reached_test_files);
 }
