@@ -1191,6 +1191,7 @@ pub fn build(b: *std.Build) void {
         "src/ct/host.zig",
         "src/ct/style.zig",
         "src/ct/tiles.zig",
+        "src/ct/signs.zig",
         "src/ct/provided.zig",
         "src/ct/raster.zig",
         // The host test module's root, and the plugin layer under it. The
