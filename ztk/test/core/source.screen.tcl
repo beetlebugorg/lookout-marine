@@ -1,5 +1,5 @@
 # "Boat data" with the real core, the real plugin, and a Signal K server:
-#     test/core/signalk.py zig-out/bin/lookout test/core/source.screen.tcl
+#     test/core/signalk.sh zig-out/bin/lookout test/core/source.screen.tcl
 lassign $argv step number
 set argv ""
 source [file join [file dirname [file normalize [info script]]] ../../app/main.tcl]

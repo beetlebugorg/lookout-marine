@@ -1,5 +1,5 @@
 # The list of the vessels with the real core, the real plugin, and a boat:
-#     ZTK_HEADLESS= QUIET=60 xvfb-run test/core/boat.py zig-out/bin/lookout test/core/vessels.screen.tcl ?FILE.png?
+#     ZTK_HEADLESS= QUIET=60 xvfb-run test/core/boat.sh zig-out/bin/lookout test/core/vessels.screen.tcl ?FILE.png?
 # With no screen the clock jumps, and the card asks three times before the
 # engine has one answer. FILE.png gets the window with the card.
 set picture [lindex $argv 0]

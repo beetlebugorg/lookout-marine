@@ -1,7 +1,7 @@
 # The chart screen on the real core, with a prepared chart:
 #     ZTK_HEADLESS=1 zig-out/bin/lookout test/core/screen.tcl CHART.pmtiles ?PICTURE.png|""? ?boat?
-# With the simulated boat of boat.py, and the word `boat`, its numbers too:
-#     test/core/boat.py zig-out/bin/lookout test/core/screen.tcl CHART.pmtiles "" boat
+# With the simulated boat of boat.sh, and the word `boat`, its numbers too:
+#     test/core/boat.sh zig-out/bin/lookout test/core/screen.tcl CHART.pmtiles "" boat
 
 lassign $argv file picture boat
 set argv [list $file]
@@ -70,7 +70,7 @@ if {$boat eq "boat"} {
     check "the button of the boat is there" {$::hud::form eq "back" && [winfo ismapped .follow]}
     .follow invoke
     check "the chart follows the boat" {$::hud::form eq "on"}
-    # boat.py sends nothing more after QUIET seconds.
+    # boat.sh sends nothing more after QUIET seconds.
     set quiet [expr {[info exists env(QUIET)] ? $env(QUIET) : 8}]
     if {[wait {[string match "No position for *" [fix]]} [expr {($quiet + 12) * 1000}]]} { puts "ok      a silent source: [fix]" } else { puts "FAILED  a silent source: [fix]"; set failed 1 }
     check "the button of the boat stays, and says so" {[winfo ismapped .follow] && [ztk::class .follow] eq "round unknown"}
