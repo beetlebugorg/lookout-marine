@@ -260,6 +260,19 @@ test noaa.updates-3 {the line at the top and the list say that NOAA has new edit
     lappend out [lindex [hud::Status] 0]
 } -result {{} {NOAA has new editions} {} {} {NOAA has new editions} 1 {}}
 
+test noaa.updates-4 {a line that a person has seen does not come back when some work ends} -body {
+    screen_on computer sets $::set_of_noaa charts /n/a.pmtiles
+    set out {}
+    foreach {work old do} {none 3 noaa::open none 3 page::close running 3 {} none 3 {} none 0 {} none 2 {}} {
+        set ::core::noaa [list work $work outdated $old]
+        core::tell Noaa
+        {*}$do
+        update
+        lappend out [lindex [hud::Status] 0]
+    }
+    set out
+} -result {{} {} {} {} {} {NOAA has new editions}}
+
 test noaa.pick-4 {the first screen leads there} -body {
     screen_on phone
     start::show

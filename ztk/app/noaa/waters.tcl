@@ -103,7 +103,8 @@ proc noaa::Old {} {
 proc noaa::Tell {} {
     variable seen
     set old [Old]
-    if {[page::at] eq "Waters" || $old < $seen} { set seen $old }
+    # While work runs, the count is not known.
+    if {![Busy [::lookout::noaa state]] && ([page::at] eq "Waters" || $old < $seen)} { set seen $old }
     hud::status editions [expr {$old > $seen ? "NOAA has new editions" : ""}] noaa::open
 }
 
