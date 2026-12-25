@@ -113,7 +113,7 @@ pub const Budget = enum {
 pub const max_budget_note = 24;
 
 /// What a plugin has brought since the app started.
-pub const Brought = struct { position: bool = false, ships: bool = false };
+pub const Brought = struct { position: bool = false, depth: bool = false, ships: bool = false };
 
 /// What a native needs to know about its caller. The host allocates one per
 /// plugin and hands its address to `Instance.setUserData`, so every native

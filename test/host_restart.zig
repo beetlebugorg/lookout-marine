@@ -64,6 +64,7 @@ fn manifestWith(comptime id: []const u8, comptime trap_at_start: []const u8, com
         "{\"key\":\"trap_at_start\",\"label\":\"Trap at start\",\"kind\":\"toggle\",\"default\":" ++ trap_at_start ++ "}," ++
         "{\"key\":\"raises\",\"label\":\"Raises an alarm\",\"kind\":\"toggle\",\"default\":false}," ++
         "{\"key\":\"brings_position\",\"label\":\"Brings the position\",\"kind\":\"toggle\",\"default\":false}," ++
+        "{\"key\":\"brings_depth\",\"label\":\"Brings the depth\",\"kind\":\"toggle\",\"default\":false}," ++
         "{\"key\":\"brings_ships\",\"label\":\"Brings the ships\",\"kind\":\"toggle\",\"default\":false}," ++
         "{\"key\":\"trap_at_shutdown\",\"label\":\"Trap at shutdown\",\"kind\":\"toggle\",\"default\":false}]}," ++
         "{\"label\":\"Connections\",\"tab\":\"connections\",\"list\":{\"key\":\"connections\"," ++
@@ -591,13 +592,15 @@ test "a plugin that fails its first start has its restarts, and then raises the 
 // The plugins for the instruments raise no alarm of their own. When one of them is
 // gone, the ships and the position go from the chart, and that must not be silent.
 // A boat with no instruments hears nothing of a plugin that never had a word to say.
-test "a plugin that brought the position or the ships has an alarm when it stops for good" {
+test "a plugin that brought the position, the depth, or the ships has an alarm when it stops for good" {
     const alloc = std.testing.allocator;
     const Case = struct { settings: []const u8, body: ?[]const u8 };
     for ([_]Case{
         .{ .settings = "\"brings_position\":true,\"brings_ships\":true", .body = "The position and the ships from it are missing now. Start Lookout again." },
         .{ .settings = "\"brings_ships\":true", .body = "\"The ships from it are missing now. Start Lookout again." },
         .{ .settings = "\"brings_position\":true", .body = "\"The position from it is missing now. Start Lookout again." },
+        .{ .settings = "\"brings_depth\":true", .body = "\"The depth from it is missing now. Start Lookout again." },
+        .{ .settings = "\"brings_position\":true,\"brings_depth\":true,\"brings_ships\":true", .body = "\"The position, the depth, and the ships from it are missing now. Start Lookout again." },
         .{ .settings = "\"mark\":1", .body = null },
     }) |c| {
         var rig = try Rig.init(alloc, .{ .restart_backoff_ms = &.{ 30, 60, 90 } });

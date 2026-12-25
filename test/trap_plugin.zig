@@ -113,6 +113,8 @@ fn draw() void {
 fn bring(config: std.json.Value) void {
     if (flag(config, "brings_position"))
         _ = lk.publishJson("{\"updates\":[{\"path\":\"navigation.position\",\"value\":{\"lat\":38.985,\"lon\":-76.475}}]}");
+    if (flag(config, "brings_depth"))
+        _ = lk.publishJson("{\"updates\":[{\"path\":\"environment.depth.belowTransducer\",\"value\":2.9}]}");
     if (flag(config, "brings_ships"))
         _ = lk.aisUpsertJson("{\"targets\":[{\"mmsi\":366999001,\"lat\":38.98,\"lon\":-76.47}]}");
 }

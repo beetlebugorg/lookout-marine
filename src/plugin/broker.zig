@@ -993,8 +993,8 @@ pub const Broker = struct {
     }
 
     /// The alarm of the host itself, for a plugin that does not run any more. It
-    /// sounds when the plugin could raise alarms, or brought the position or a
-    /// ship: a mariner who hears nothing believes that nothing is near. One that
+    /// sounds when the plugin could raise alarms, or brought the position, the
+    /// depth, or a ship: a mariner who hears nothing believes that all is well. One that
     /// only draws, or never had anything to say, makes no sound. The alarm goes
     /// like each alert: after an acknowledgement, or when the plugin is there again.
     pub fn alarmStopped(self: *Broker, index: u32, name: []const u8, alarms: bool) void {
@@ -1007,9 +1007,10 @@ pub const Broker = struct {
         // What a person switched off is not missing.
         const missing: budgets.Brought = .{
             .position = p.brought.position and p.caps.contains(.vessel_publish),
+            .depth = p.brought.depth and p.caps.contains(.vessel_publish),
             .ships = p.brought.ships and p.caps.contains(.ais_publish),
         };
-        if (!alarms and !missing.position and !missing.ships) return;
+        if (!alarms and !missing.position and !missing.depth and !missing.ships) return;
         var json: std.ArrayList(u8) = .empty;
         defer json.deinit(self.alloc);
         self.writeStopped(&json, name, missing, alarms) catch return;
@@ -1020,18 +1021,21 @@ pub const Broker = struct {
     fn writeStopped(self: *Broker, json: *std.ArrayList(u8), name: []const u8, brought: budgets.Brought, alarms: bool) !void {
         const title = try std.fmt.allocPrint(self.alloc, "{s} has stopped", .{name});
         defer self.alloc.free(title);
-        const missing = if (brought.position and brought.ships)
-            "The position and the ships from it are missing now. "
-        else if (brought.position)
-            "The position from it is missing now. "
-        else if (brought.ships)
-            "The ships from it are missing now. "
-        else
-            "";
+        var buf: [96]u8 = undefined;
+        var missing = std.Io.Writer.fixed(&buf);
+        const count = @as(u8, @intFromBool(brought.position)) + @intFromBool(brought.depth) + @intFromBool(brought.ships);
+        var n: u8 = 0;
+        for ([_]bool{ brought.position, brought.depth, brought.ships }, [_][]const u8{ "position", "depth", "ships" }) |is, word| {
+            if (!is) continue;
+            n += 1;
+            const before = if (n == 1) "The " else if (n < count) ", the " else if (count > 2) ", and the " else " and the ";
+            try missing.print("{s}{s}", .{ before, word });
+        }
+        if (n > 0) try missing.print(" from it {s} missing now. ", .{if (n > 1 or brought.ships) "are" else "is"});
         try json.appendSlice(self.alloc, "{\"severity\":\"alarm\",\"key\":\"lookout:stopped\",\"title\":");
         try writeJsonString(json, self.alloc, title);
         try json.print(self.alloc, ",\"body\":\"{s}{s}Start Lookout again.\"}}", .{
-            missing, if (alarms) "Its alarms do not work now. " else "",
+            missing.buffered(), if (alarms) "Its alarms do not work now. " else "",
         });
     }
 

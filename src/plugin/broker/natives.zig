@@ -144,7 +144,11 @@ fn applyPublish(p: *Plugin, json: []const u8) i32 {
             p.broker.say(level_warn, p.id, "publish {s}: {s}", .{ path, @errorName(e) });
             continue;
         };
-        if (std.mem.eql(u8, path, "navigation.position") and !std.mem.eql(u8, text.items, "null")) p.brought.position = true;
+        if (!std.mem.eql(u8, text.items, "null")) {
+            if (std.mem.eql(u8, path, "navigation.position")) p.brought.position = true;
+            // Not the place of the transducer in the hull, which is a depth too.
+            if (std.mem.startsWith(u8, path, "environment.depth.below")) p.brought.depth = true;
+        }
         applied += 1;
     }
     return applied;
