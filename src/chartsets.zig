@@ -1847,7 +1847,10 @@ test "an update or an edition with a folder of its own reaches the chart" {
         const list = s.toPrepare(src);
         // The latest edition alone: each one is prepared into the same file.
         try t.expectEqual(@as(usize, 1), list.len);
-        try t.expect(std.mem.endsWith(u8, std.mem.span(list[0].path), step[2] ++ "/US5MD1MC.000"));
+        var buf: [1024]u8 = undefined;
+        const path = try std.fmt.bufPrint(&buf, "{s}", .{std.mem.span(list[0].path)});
+        std.mem.replaceScalar(u8, path, '\\', '/');
+        try t.expect(std.mem.endsWith(u8, path, step[2] ++ "/US5MD1MC.000"));
 
         sleepMs(20);
         try prepare(&f, "Set A", "US5MD1MC");
