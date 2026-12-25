@@ -276,7 +276,7 @@ test noaa.updates-4 {a line that a person has seen does not come back when some 
 test noaa.updates-5 {a chart that NOAA has withdrawn is said at the top, in the list, and on the page} -body {
     screen_on computer sets $::set_of_noaa charts /n/a.pmtiles
     set out {}
-    foreach {new gone do} {0 2 {} 1 2 {} 1 2 noaa::open 0 2 page::close 0 3 {}} {
+    foreach {new gone do} {0 2 {} 1 2 {} 1 2 noaa::open 1 2 page::close 0 3 {}} {
         set ::core::noaa [list outdated $new withdrawn $gone]
         core::tell Noaa
         {*}$do
