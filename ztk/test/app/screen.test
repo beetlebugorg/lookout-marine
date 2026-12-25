@@ -1745,6 +1745,33 @@ test alarm.over-3 {below a danger that is there, one that is over is not red, at
     lappend out [alarm::Bad] [expr {"onbad" in [ztk::class .alert.r1.ok]}]
 } -result {red red card card card card red red card card card red 0 0}
 
+test alarm.show-1 {a tap on the words of an alarm shows the ship and the boat between the banner and the bar, and does not answer} -body {
+    set out {}
+    foreach {device size} {phone 390x844 computer 1280x800 phone 640x360} {
+        screen_on $device alerts [list [dict replace [danger 7 alarm] place 1]]
+        wm geometry . $size
+        drive::Settle
+        # The alarm of another test can have been in this row a moment ago.
+        set ::alarm::moved ""
+        foreach part {title show} {
+            set ::core::calls {}
+            lassign [box .alert.r1.$part] x y
+            tap [expr {$x + 8}] [expr {$y + 8}]
+            lassign [lindex [core::calls {alert show *}] 0] _ _ id x0 y0 x1 y1
+            lappend out $id [expr {$x0 >= 0 && $x1 <= [winfo width .] && $y1 - $y0 >= 200}] [llength [core::calls {alert ack *}]]
+        }
+    }
+    set out
+} -result {7 1 0 7 1 0 7 1 0 7 1 0 7 1 0 7 1 0}
+
+test alarm.show-2 {an alarm with no place has no arrow, and a tap does nothing} -body {
+    screen_on phone alerts [list [danger 7 alarm]]
+    drive::Settle
+    lassign [box .alert.r1.title] x y
+    tap [expr {$x + 8}] [expr {$y + 8}]
+    list [winfo exists .alert.r1.show] [core::calls {alert show *}]
+} -result {0 {}}
+
 test alarm.distress-1 {a beacon of somebody in need says that it calls for help} -body {
     join [lmap who {"Person in the water" "Rescue transmitter"} { list {*}[alarm::Words "AIS distress signal" "$who sends a distress signal"] {*}[lindex [alarm::Words "AIS distress signal" "$who sends a distress signal and no position"] 1] }] \n
 } -result {{Person in the water} {A beacon calls for help.} A beacon calls for help. Its place is not known yet.

@@ -12,6 +12,9 @@
 #                                X, below Y or above FOOT, and gives the height that
 #                                it takes at the top
 #
+# A tap on the words of an alarm shows its vessel and the boat together on the chart. It
+# does not answer the alarm. An arrow stands at each row that can do that.
+#
 # An alarm sounds (alarm/sound.tcl). A warning and a notice do not.
 #
 # An alarm whose danger is over still sounds until its answer, as a person below must
@@ -20,8 +23,8 @@
 
 namespace eval alarm {
     variable changed ""
-    # {ID SEVERITY TITLE BODY ENDED} of each alert with no answer. ENDED is 1 when its
-    # danger is over.
+    # {ID SEVERITY TITLE BODY ENDED PLACE} of each alert with no answer. ENDED is 1 when
+    # its danger is over, and PLACE when the core knows where its vessel is.
     variable open {}
     variable told {}
     variable shown ""
@@ -67,7 +70,7 @@ proc alarm::Read {} {
         if {[dict get $a acknowledged]} continue
         set ended [dict getdef $a ended 0]
         set words [if {$ended} { Over [dict get $a title] [dict get $a body] [dict get $a raised] $ended } else { Words [dict get $a title] [dict get $a body] }]
-        lappend new [list [dict get $a id] [dict get $a severity] {*}$words [expr {$ended != 0}]]
+        lappend new [list [dict get $a id] [dict get $a severity] {*}$words [expr {$ended != 0}] [dict getdef $a place 0]]
     }
     set before [siren::works]
     # The danger that is there comes first in the list.
@@ -137,6 +140,22 @@ proc alarm::OK {id} {
     if {$moved eq ""} { ::lookout::alert ack $id }
 }
 
+# The free part of the chart is between the banner and what stands at the other end.
+proc alarm::Show {id} {
+    variable moved
+    variable side
+    variable places
+    variable free
+    if {$moved ne ""} return
+    if {[page::shown] && [screen::beside] eq ""} page::close
+    lassign [dict get $places top] x0 y0 x1 y1
+    set foot [lindex [dict get $places foot] [expr {$side eq "top" ? 3 : 1}]]
+    if {$side eq "top"} { set y0 $y1 }
+    # A small phone on its side has no room beside the banner.
+    if {$foot - $y0 < 3 * $free} { set y0 0; set foot [winfo height .chart] }
+    ::lookout::alert show $id $x0 $y0 $x1 $foot
+}
+
 proc alarm::Moved {before now} {
     variable moved
     foreach a $before b $now {
@@ -158,7 +177,7 @@ proc alarm::place {x y width rows foot} {
     set want [list $open $rows [siren::works]]
     set new [expr {$want ne $shown || ![winfo exists .alert]}]
     if {$new} { Make $rows; set shown $want }
-    foreach row [winfo children .alert] { if {[winfo exists $row.title]} { Row $row [expr {$width - 184}] } }
+    foreach row [winfo children .alert] { if {[winfo exists $row.title]} { Row $row [expr {$width - 184 - 24 * [winfo exists $row.show]}] [expr {$width < 484}] } }
     foreach part {.alert.more .alert.mute} { if {[winfo exists $part]} { $part configure -wraplength [expr {$width - 72}] } }
     Put $side $x $y $width $foot
     raise .alert
@@ -198,17 +217,16 @@ proc alarm::Put {side x y width foot} {
 
 # The second sentence stands in the line of the first one when there is room. On a
 # phone it goes below OK too, so the banner is less high.
-proc alarm::Row {row room} {
+proc alarm::Row {row room phone} {
     if {![winfo exists $row.body]} { $row.title configure -wraplength $room; return }
     foreach part {title body} { $row.$part configure -wraplength 0 }
     if {[winfo reqwidth $row.title] + [winfo reqwidth $row.body] + 12 <= $room} {
         grid $row.body -row 0 -column 2 -rowspan 1 -columnspan 1 -sticky w -padx {12 0}
     } else {
-        set phone [expr {$room < 300}]
         $row.title configure -wraplength $room
-        $row.body configure -wraplength [expr {$phone ? $room + 106 : $room}]
-        grid $row.body -row 1 -column 1 -columnspan [expr {$phone ? 3 : 2}] -sticky nw -padx 0
-        grid $row.ok -rowspan [expr {$phone ? 1 : 2}]
+        $row.body configure -wraplength [expr {$phone ? $room + 106 + 24 * [winfo exists $row.show] : $room}]
+        grid $row.body -row 1 -column 1 -columnspan [expr {$phone ? 4 : 2}] -sticky nw -padx 0
+        foreach w [list $row.ok $row.show] { if {[winfo exists $w]} { grid $w -rowspan [expr {$phone ? 1 : 2}] } }
     }
 }
 
@@ -287,7 +305,7 @@ proc alarm::Make {rows} {
     if {[Bad]} { ztk::class .alert add alarm }
     set n 0
     foreach a [lrange $open 0 $rows-1] {
-        lassign $a id severity title body ended
+        lassign $a id severity title body ended place
         if {$ended} { set severity notice }
         set row .alert.r[incr n]
         frame $row
@@ -303,7 +321,14 @@ proc alarm::Make {rows} {
         grid $row.icon -row 0 -column 0 -rowspan 2 -padx {15 12}
         grid $row.title -row 0 -column 1 -sticky w
         if {$body eq ""} { destroy $row.body }
-        grid $row.ok -row 0 -column 3 -rowspan 2 -padx {8 10}
+        grid $row.ok -row 0 -column 4 -rowspan 2 -padx {8 10}
+        if {$place} {
+            button $row.show -image icon-next -width 24 -height 44 -command [list alarm::Show $id]
+            ztk::class $row.show add show
+            ztk::accessible $row.show -name "Show on the chart" -description $title
+            grid $row.show -row 0 -column 3 -rowspan 2
+            foreach w [list $row $row.icon $row.title $row.body] { if {[winfo exists $w]} { bind $w <ButtonRelease-1> [list alarm::Show $id] } }
+        }
         grid columnconfigure $row 2 -weight 1
     }
     set words {}
