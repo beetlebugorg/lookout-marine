@@ -71,8 +71,9 @@ recents live there too). On first launch the app probes `$LOOKOUT_OPEN`, then
 the last recent, then the repo's bundled test cell.
 
 Environment variables: `LOOKOUT_OPEN=<chart|dir>` opens at startup.
-`LOOKOUT_VIEW=lon,lat,zoom[,rot]` pins the opening camera. `LOOKOUT_WARP=1`
-forces the software rasterizer. `LOOKOUT_OPEN_SETTINGS=1` opens the mariner
+`LOOKOUT_VIEW=lon,lat,zoom[,rot]` pins the opening camera.
+`CHARTTABLE_D3D12_WARP=1` forces the software rasterizer.
+`LOOKOUT_OPEN_SETTINGS=1` opens the mariner
 settings at startup, and `LOOKOUT_OPEN_SETTINGS=<section>` (`connections`,
 `plugins`, …) opens them on one section (screenshots). `LOOKOUT_SHOW=pick` (or
 `pick:0.5x0.85`, a view fraction) runs a cursor pick 3 s after the chart

@@ -47,7 +47,7 @@ executable.
 |---|---|
 | `LOOKOUT_OPEN` | Open this chart or folder at start |
 | `LOOKOUT_VIEW` | `lon,lat,zoom[,rotation]` sets the opening camera |
-| `LOOKOUT_WARP` | `1` forces the software rasterizer |
+| `CHARTTABLE_D3D12_WARP` | Set to any value, it forces the software rasterizer |
 | `LOOKOUT_OPEN_SETTINGS` | `1` opens the mariner pane at start, for a screenshot |
 
 ![The mariner pane above the chart](../img/windows-settings.webp)
