@@ -75,6 +75,13 @@ pub const Connections = lk.connections(.{
             .default = true,
         },
     },
+    .Extra = struct {
+        mmsi: lk.Text = .{
+            .label = "Your MMSI",
+            .desc = "The number of your own AIS transponder, when this source hears it as a ship. A ship with this number near your boat is then not shown.",
+            .optional = true,
+        },
+    },
     .State = Stream,
     .reconnect_ms = 2_000,
     .rate_noun = "msg",

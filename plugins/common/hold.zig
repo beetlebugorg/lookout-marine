@@ -61,7 +61,7 @@ pub fn Hold(comptime Value: type) type {
                     return true;
                 }
                 const live = now_ms - h.at_ms < silence_ms;
-                const better = @intFromEnum(kind) > @intFromEnum(h.kind) and now_ms - at_ms < silence_ms;
+                const better = @backingInt(kind) > @backingInt(h.kind) and now_ms - at_ms < silence_ms;
                 if (live and !better) return false;
                 // Two old values: the younger one says more.
                 if (!live and at_ms <= h.at_ms) return false;

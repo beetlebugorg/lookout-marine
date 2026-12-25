@@ -114,6 +114,7 @@ const schema = @import("schema.zig");
 const conn = @import("conn.zig");
 const hold = @import("hold.zig");
 const compass = @import("compass.zig");
+const echo = @import("echo.zig");
 
 /// The raw host-call shim: the imports, the event union, the JSON builders.
 /// `onEvent` uses it directly; the declared surface never needs it.
@@ -1694,6 +1695,10 @@ pub const SourceKind = hold.Kind;
 /// A true heading out of a magnetic one. See compass.zig.
 pub const Variation = compass.Variation;
 pub const trueHeading = compass.trueHeading;
+/// Tells the echo of our own transponder from a real ship with our MMSI. See
+/// echo.zig.
+pub const Echo = echo.Echo;
+pub const mmsiOf = echo.mmsiOf;
 pub const Endpoint = conn.Endpoint;
 
 /// A list of connections the mariner keeps, owned by the library: the settings

@@ -61,6 +61,10 @@ var bus_denied = false;
 /// One number for all rows, because another receiver on the boat hears the
 /// same transponder.
 var own_mmsi: u32 = 0;
+/// Where the boat was in the last minute, from the positions that a row
+/// published and that the transponder said of itself. An echo of the
+/// transponder stands at one of these places.
+var own_echo: lk.Echo = .{};
 
 /// A partial sentence and a half-assembled AIS message from the last connection
 /// have nothing to do with this one, so the stream starts over here.
@@ -155,10 +159,26 @@ fn publish(conn: *Connection, talker: []const u8, sentence: parser.Sentence) voi
                 },
                 else => p.number(u.path.text(), v),
             },
-            .position => |g| p.position(u.path.text(), .{ .lat = g.lat, .lon = g.lon }),
+            .position => |g| {
+                own_echo.here(g.lat, g.lon, now);
+                p.position(u.path.text(), .{ .lat = g.lat, .lon = g.lon });
+            },
         }
     }
     _ = p.send();
+}
+
+/// A number that is not an MMSI hides nobody, and the row says so.
+pub fn connectionNote(conn: *Connection) []const u8 {
+    const text = conn.cols.mmsi.text();
+    return if (std.mem.trim(u8, text, " \t").len > 0 and lk.mmsiOf(text) == null) "your MMSI is not nine digits" else "";
+}
+
+/// True for the number of our own transponder: the one that an AIVDO said, or
+/// the one that the mariner wrote on this row.
+fn ours(conn: *Connection, mmsi: u32) bool {
+    if (mmsi == 0) return false;
+    return mmsi == own_mmsi or mmsi == lk.mmsiOf(conn.cols.mmsi.text());
 }
 
 /// One AIVDM sentence, which is a fragment of an AIS message. The assembler
@@ -171,12 +191,19 @@ fn upsertTarget(conn: *Connection, v: parser.Vdm) void {
     // position sentences; upserting it as an AIS target would draw the boat
     // twice. A second receiver sends the same boat as AIVDM, and a ship that is
     // on top of us rings the collision alarm, so its number is kept.
+    const fields = paths.fromAis(decoded);
+    const at: ?lk.Point = if (fields) |x| (if (x.lat != null and x.lon != null) lk.Point{ .lat = x.lat.?, .lon = x.lon.? } else null) else null;
     if (msg.own) {
         if (decoded.mmsi() != 0) own_mmsi = decoded.mmsi();
+        if (at) |here| own_echo.here(here.lat, here.lon, lk.monoMs());
         return;
     }
-    if (own_mmsi != 0 and decoded.mmsi() == own_mmsi) return;
-    const f = paths.fromAis(decoded) orelse return;
+    // An echo stands where our boat was. A ship with our number at another
+    // place is a real one: a tender with the number of its yacht, for example.
+    if (ours(conn, decoded.mmsi())) {
+        if (own_echo.hides(if (at) |a| a.lat else null, if (at) |a| a.lon else null, lk.monoMs())) return;
+    }
+    const f = fields orelse return;
 
     var u = lk.Upsert.from(conn);
     var target = lk.Target{

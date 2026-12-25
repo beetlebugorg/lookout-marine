@@ -38,6 +38,33 @@ NMEA 0183 names a receiver by two letters only, such as `GP` or `GN`. Two receiv
 with the same letters look like one, and the boat can still jump. Then switch one of
 them off, or stop it in the gateway.
 
+## Using a magnetic compass
+
+Lookout believes the variation that your GPS sends, and adds it to the heading of a
+magnetic compass. A GPS that sends 0.0 where the true variation is another turns the
+bow by that error, and nothing on the screen shows it. So check the variation in the
+settings of your GPS.
+
+## Your own AIS transponder
+
+A second receiver on the boat hears your own transponder and sends it as a ship.
+Lookout knows your number from the transponder itself (its `AIVDO` sentences) or from
+a Signal K server that has the MMSI of the boat. If your own boat still shows as a
+ship, write the nine digits of your MMSI into **Your MMSI** of the connection that
+hears it.
+
+Lookout hides a ship with your number only when it stands where your own boat was in
+the last minute, within 50 m. That is the echo of your own transponder. At each other
+place a ship with your number is shown and can ring the alarm: another boat can have
+the same number, for example a tender with the number of its yacht. A ship that only
+is near you and moves like you is never hidden: it can be a ship that is about to hit
+you.
+
+Lookout compares the ship with the positions of your boat that came the same way. For
+a ship from an NMEA 0183 connection, the position of your boat must come from an NMEA
+0183 connection too. For a ship from a Signal K server, it must come from the same
+server. Without such a position, Lookout hides no ship.
+
 ## Adding a gateway that announces itself
 
 Some gateways tell the network that they are there. While the page is open, Lookout

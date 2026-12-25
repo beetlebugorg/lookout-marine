@@ -163,6 +163,11 @@ const Boat = struct {
 
     /// The modules are loaded, and one row of `kind` is connected.
     fn start(self: *Boat, alloc: std.mem.Allocator, kind: Kind) !void {
+        return self.startWith(alloc, kind, "");
+    }
+
+    /// The same, with the MMSI that the mariner wrote on the row.
+    fn startWith(self: *Boat, alloc: std.mem.Allocator, kind: Kind, mmsi: []const u8) !void {
         self.alloc = alloc;
         self.wire = .{};
         self.tmp = std.testing.tmpDir(.{ .iterate = true });
@@ -196,14 +201,14 @@ const Boat = struct {
         try self.h.start();
 
         try self.wire.open();
-        var cfg: [200]u8 = undefined;
+        var cfg: [240]u8 = undefined;
         try self.h.configSet(switch (kind) {
             .nmea => nmea_id,
             .signalk => sk_id,
         }, try std.fmt.bufPrint(
             &cfg,
-            "{{\"{s}\":[{{\"id\":\"c-boat\",\"name\":\"Boat\",\"host\":\"127.0.0.1\",\"port\":{d},\"enabled\":true}}]}}",
-            .{ if (kind == .nmea) "connections" else "servers", self.wire.port },
+            "{{\"{s}\":[{{\"id\":\"c-boat\",\"name\":\"Boat\",\"host\":\"127.0.0.1\",\"port\":{d},\"mmsi\":\"{s}\",\"enabled\":true}}]}}",
+            .{ if (kind == .nmea) "connections" else "servers", self.wire.port, mmsi },
         ));
         try self.wire.accept();
         if (kind == .signalk) try self.wire.write("{\"name\":\"made up\",\"version\":\"2.0.0\",\"roles\":[\"master\"],\"self\":\"vessels.urn:mrn:signalk:uuid:11111111-2222-4333-8444-555555555555\"}\r\n");
@@ -474,6 +479,99 @@ test "our own transponder does not come back as a ship from a Signal K server" {
     try boat.start(std.testing.allocator, .signalk);
     defer boat.deinit();
     try boat.wire.delta("defaults", "", "{\"mmsi\":\"899000808\"}");
+    // An echo stands where the boat was, so the boat has a place.
+    try boat.wire.delta("gps.GP", "navigation.position", "{\"longitude\":-76.45,\"latitude\":38.97}");
+    inline for (.{ our_mmsi, ship_mmsi }) |mmsi| {
+        try boat.wire.write(std.fmt.comptimePrint("{{\"context\":\"vessels.urn:mrn:imo:mmsi:{d}\"," ++
+            "\"updates\":[{{\"$source\":\"dev.AI\",\"values\":[{{\"path\":\"navigation.position\"," ++
+            "\"value\":{{\"longitude\":-76.45,\"latitude\":38.97}}}}]}}]}}\r\n", .{mmsi}));
+    }
+    try shipArrives(&boat);
+}
+
+/// The same report 0.1 degree to the north, which is 11 km, and 100 m to the
+/// north.
+const our_report_far = "1=IFar000lJQtlpFFvP3IRht0000";
+const our_report_near = "1=IFar000lJQtlpFCF?3IRht0000";
+
+fn ourNumberStays(boat: *Boat) !void {
+    const until = broker.monoMs() + deadline_ms;
+    while (boat.ais.get(our_mmsi) == null and broker.monoMs() < until) broker.sleepMs(10);
+    try must(boat.ais.get(our_mmsi) != null, "a ship with our number that is away from us is a target");
+    try boat.healthy();
+}
+
+test "a ship with our number, 100 m from us, is a ship for a second receiver" {
+    var boat: Boat = undefined;
+    try boat.start(std.testing.allocator, .nmea);
+    defer boat.deinit();
+    try boat.wire.ais("VDO", our_report);
+    // The echo, at our place, and then another ship.
+    try boat.wire.ais("VDM", our_report);
+    try boat.wire.ais("VDM", ship_report);
+    try shipArrives(&boat);
+    // A tender with the number of its yacht, 100 m off.
+    try boat.wire.ais("VDM", our_report_near);
+    try ourNumberStays(&boat);
+}
+
+test "with no report of our own, our number is a ship" {
+    var boat: Boat = undefined;
+    try boat.startWith(std.testing.allocator, .nmea, "899000808");
+    defer boat.deinit();
+    // No AIVDO and no position: nothing says that this is an echo.
+    try boat.wire.ais("VDM", our_report);
+    try ourNumberStays(&boat);
+}
+
+test "a real ship with our number, away from us, stays on the chart of a Signal K server" {
+    var boat: Boat = undefined;
+    try boat.start(std.testing.allocator, .signalk);
+    defer boat.deinit();
+    try boat.wire.delta("defaults", "", "{\"mmsi\":\"899000808\"}");
+    try boat.wire.delta("gps.GP", "navigation.position", "{\"longitude\":-76.45,\"latitude\":38.97}");
+    const there = "{{\"context\":\"vessels.urn:mrn:imo:mmsi:{d}\"," ++
+        "\"updates\":[{{\"$source\":\"dev.AI\",\"values\":[{{\"path\":\"navigation.position\"," ++
+        "\"value\":{{\"longitude\":-76.45,\"latitude\":{s}}}}}]}}]}}\r\n";
+    // The echo at our place, and another ship.
+    try boat.wire.write(std.fmt.comptimePrint(there, .{ our_mmsi, "38.97" }));
+    try boat.wire.write(std.fmt.comptimePrint(there, .{ ship_mmsi, "38.97" }));
+    try shipArrives(&boat);
+    try boat.wire.write(std.fmt.comptimePrint(there, .{ our_mmsi, "39.07" }));
+    try ourNumberStays(&boat);
+}
+
+/// The place of `our_report`, as a GPS says it.
+const our_fix = "GPRMC,120000,A,3858.512,N,07628.170,W,5.2,87.0,250826,,,A";
+
+test "our MMSI on the row hides our transponder, with no AIVDO" {
+    var boat: Boat = undefined;
+    try boat.startWith(std.testing.allocator, .nmea, "899 000 808");
+    defer boat.deinit();
+    try boat.wire.nmea(our_fix, .{});
+    try boat.wire.ais("VDM", our_report);
+    try boat.wire.ais("VDM", ship_report);
+    try shipArrives(&boat);
+    // A real ship with our number, 11 km away, stays.
+    try boat.wire.ais("VDM", our_report_far);
+    try ourNumberStays(&boat);
+}
+
+test "another MMSI on the row hides nobody" {
+    var boat: Boat = undefined;
+    try boat.startWith(std.testing.allocator, .nmea, "899000111");
+    defer boat.deinit();
+    try boat.wire.nmea(our_fix, .{});
+    // A ship at our place with our course is a stranger, with its alarm.
+    try boat.wire.ais("VDM", our_report);
+    try ourNumberStays(&boat);
+}
+
+test "our MMSI on the row of a Signal K server hides our transponder" {
+    var boat: Boat = undefined;
+    try boat.startWith(std.testing.allocator, .signalk, "899000808");
+    defer boat.deinit();
+    try boat.wire.delta("gps.GP", "navigation.position", "{\"longitude\":-76.45,\"latitude\":38.97}");
     inline for (.{ our_mmsi, ship_mmsi }) |mmsi| {
         try boat.wire.write(std.fmt.comptimePrint("{{\"context\":\"vessels.urn:mrn:imo:mmsi:{d}\"," ++
             "\"updates\":[{{\"$source\":\"dev.AI\",\"values\":[{{\"path\":\"navigation.position\"," ++

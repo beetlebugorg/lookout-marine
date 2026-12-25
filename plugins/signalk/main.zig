@@ -32,6 +32,7 @@
 //! they are, because each reconnect would else make a dead instrument look
 //! alive. `delta.cachedAgeMs` has the rule.
 
+const std = @import("std");
 const lk = @import("lk2");
 const delta = @import("delta.zig");
 const transport = @import("transport.zig");
@@ -71,6 +72,7 @@ pub fn onOpen(conn: *Connection) void {
     s.framer = transport.Framer.init(kind(conn), &s.doc);
     s.self_id.set("");
     s.own_mmsi = 0;
+    s.own_echo = .{};
     s.hello_ms = null;
     s.opened_ms = lk.monoMs();
     // A websocket message is already one document, so the CR LF the TCP
@@ -94,7 +96,14 @@ pub fn onData(conn: *Connection, bytes: []const u8) void {
                 s.hello_ms = hello.at_ms;
             },
             .own => |ups| publishOwn(conn, ups),
-            .target => |target| if (target.mmsi != s.own_mmsi) upsert(conn, target),
+            .target => |target| {
+                // An echo of our transponder stands where our boat was. A
+                // ship with our number at another place is a real one.
+                if (target.mmsi != 0 and (target.mmsi == s.own_mmsi or target.mmsi == lk.mmsiOf(conn.cols.mmsi.text()))) {
+                    if (s.own_echo.hides(target.lat, target.lon, lk.monoMs())) continue;
+                }
+                upsert(conn, target);
+            },
             .ignored => {},
         }
     }
@@ -103,7 +112,14 @@ pub fn onData(conn: *Connection, bytes: []const u8) void {
 /// A hello may leave `self` out. Deltas then carry a concrete vessel URN that
 /// nothing can match against own ship, and only the AIS targets get through.
 pub fn connectionNote(conn: *Connection) []const u8 {
-    return if (conn.rate > 0 and conn.state.self_id.len == 0) "own ship not named" else "";
+    if (conn.rate > 0 and conn.state.self_id.len == 0) return "own ship not named";
+    return mmsiNote(conn);
+}
+
+/// A number that is not an MMSI hides nobody, and the row says so.
+fn mmsiNote(conn: *Connection) []const u8 {
+    const text = conn.cols.mmsi.text();
+    return if (std.mem.trim(u8, text, " \t").len > 0 and lk.mmsiOf(text) == null) "your MMSI is not nine digits" else "";
 }
 
 fn kind(conn: *Connection) transport.Kind {
@@ -147,7 +163,10 @@ fn publishOwn(conn: *Connection, ups: delta.Updates) void {
                 if (hold.take(.heading_true, u.source, .derived, mono - age, mono))
                     p.number(delta.Path.heading_true.text(), lk.trueHeading(v, variation));
             },
-            .position => |g| p.position(u.path.text(), .{ .lat = g.lat, .lon = g.lon }),
+            .position => |g| {
+                conn.state.own_echo.here(g.lat, g.lon, mono - age);
+                p.position(u.path.text(), .{ .lat = g.lat, .lon = g.lon });
+            },
             // The server holds the path and has no value for it.
             .none => {
                 p.clear(u.path.text());
