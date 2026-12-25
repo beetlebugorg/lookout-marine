@@ -2035,6 +2035,28 @@ test alarm.sound-3 {a danger that is over has two low notes with long gaps, and 
     set ::siren::every {alarm 10000 over 30000}
 } -result {6 {note660 note440} 8}
 
+test alarm.sound-4 {the sound asks for the volume of alarms before it opens the device, and an older ztcl that refuses it still sounds} -setup {
+    namespace eval ::ztcl {}
+    set ::siren::notes {}
+} -body {
+    lmap known {1 0} {
+        set ::heard {}
+        set ::known $known
+        proc ::ztcl::audio {verb args} {
+            if {$verb eq "cget"} { return none }
+            if {$args eq "-category alarm" && !$::known} { error "bad category" }
+            if {$verb eq "configure"} { lappend ::heard [lindex $args 1] }
+            if {$verb eq "play" && "play" ni $::heard} { lappend ::heard play }
+        }
+        siren::sound alarm
+        siren::sound ""
+        list $::heard [siren::works]
+    }
+} -cleanup {
+    rename ::ztcl::audio {}
+    set ::siren::notes {}
+} -result {{{alarm default play} 1} {{default play} 1}}
+
 test alarm.sound-2 {with no sound the banner says so} -body {
     set ::siren::notes {}
     screen_on phone alerts [list [danger 1 alarm]]
