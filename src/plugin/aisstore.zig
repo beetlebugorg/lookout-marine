@@ -71,6 +71,9 @@ pub const Target = struct {
     /// True when the aid reports itself off its charted position. Null when it
     /// has never said either way.
     off_position: ?bool = null,
+    /// True while a beacon of distress says that somebody only tests it. Null when
+    /// it has not said.
+    under_test: ?bool = null,
     /// When this target was last heard to say where it is, as the caller stamped
     /// it. Until it has a position, when it was last heard at all.
     ts_ms: i64 = 0,
@@ -110,6 +113,9 @@ pub const Update = struct {
     aton_type: ?u8 = null,
     virtual_aton: ?bool = null,
     off_position: ?bool = null,
+    /// True while a beacon of distress says that somebody only tests it. Null when
+    /// it has not said.
+    under_test: ?bool = null,
     ts_ms: i64,
     /// The caller's clock now, or null when it has none. With it, a report that
     /// is older than the place in the store does not move the target.
@@ -184,6 +190,7 @@ pub const AisStore = struct {
             if (u.cog) |v| tgt.cog = wrap360(v);
             if (u.heading) |v| tgt.heading = wrap360(v);
             if (u.off_position) |v| tgt.off_position = v;
+            if (u.under_test) |v| tgt.under_test = v;
             // A name says nothing about the place, so it makes no old place fresh.
             if (u.lat != null or !tgt.hasPosition()) {
                 tgt.ts_ms = u.ts_ms;

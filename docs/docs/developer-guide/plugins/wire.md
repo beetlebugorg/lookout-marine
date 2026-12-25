@@ -328,7 +328,9 @@ Only `mmsi` is required; the upsert merges each field it carries into the target
 it names. `sog` is **metres per second**, not knots. The AIS wire format reports
 knots, and converting is the parsing plugin's job. An aid to navigation adds
 `"aton":true` and may add `"aton_type"` (0..31), `"virtual":true` and
-`"off_position"`. A target that has once reported as an aid stays one.
+`"off_position"`. A target that has once reported as an aid stays one. A beacon of
+distress (970, 972, or 974) may add `"under_test"`: true while somebody only tests it.
+Without it, the beacon counts as a true call.
 
 `"source"` works here too, and means the same thing: the place in the mariner's
 list of the connection that heard these targets. A target belongs to whichever

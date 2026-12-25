@@ -94,6 +94,9 @@ proc alarm::Words {title body} {
         }
         return [list "$who is very close" "It is inside your safe distance and does not send its course."]
     }
+    if {$title eq "AIS distress signal" && [regexp {^(.+) sends a distress signal( and no position)?$} $body -> who lost]} {
+        return [list $who "[expr {$who eq "Person in the water" ? "A beacon" : "It"}] calls for help.[expr {$lost eq "" ? "" : " Its place is not known yet."}]"]
+    }
     if {$title eq "AtoN off position" && [regexp {^(.+) reports itself off position$} $body -> who]} {
         return [list "A buoy is not in its place" $who]
     }
