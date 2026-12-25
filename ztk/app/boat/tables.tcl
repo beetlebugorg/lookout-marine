@@ -58,6 +58,10 @@ proc table::Kind {number} {
     return Ship
 }
 
+# If the words are the kind of a distress signal, which the plugin says in place of a
+# name (plugins/ais/distress.zig)
+proc table::Distress {words} { expr {$words in [lmap n {970000000 972000000 974000000} { Kind $n }]} }
+
 # One with no name has its number. The list, the report, and the alarm say it in
 # one way.
 proc table::Called {name} {
