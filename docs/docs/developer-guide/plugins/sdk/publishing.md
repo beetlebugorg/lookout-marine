@@ -41,10 +41,11 @@ Everything crossing the boundary is SI: metres and metres per second,
 whatever the wire format reported. Bearings are degrees true. Convert for
 display only, in the text a mariner reads.
 
-Everything one plugin publishes lands in one source, whatever connection it
-came off. Two sources carrying the same path are arbitrated by the store's
-election: the chart uses one of them and falls back to the other when the
-first goes quiet for five seconds.
+`begin` sends a value as the plugin itself, one source. A plugin with a
+[list of connections](connections.md) uses `lk.Publish.from(conn)` and
+`lk.Upsert.from(conn)`, and then each connection is a source. When two sources have the
+same path, the chart uses one of them, and falls back to the other when the first is
+quiet for five seconds.
 
 ## The limits
 
