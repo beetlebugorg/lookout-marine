@@ -101,6 +101,8 @@ proc screen::open {} {
     ztk::class .bar add card
     # The form that the bar has now
     variable form ""
+    # The field that the page scrolled to, and the height for it
+    variable seen {}
     hud::work .bar.work
     set ::chart::seen 0
     frame .bar.numbers
@@ -594,13 +596,45 @@ proc screen::Page {x0 y0 x1 y1 w h above under} {
     }
     # The lowest part leaves room for the bar of a phone.
     set low 8
-    grid configure .page.view -pady [list 0 [expr {$::page::foot eq "" ? $low : 0}]]
-    if {$::page::foot ne ""} { grid configure .page.foot -pady [list 0 $low] }
+    grid configure .page.view -pady [list 0 [expr {$::page::foot eq "" || $::page::typing ? $low : 0}]]
+    if {!$keys} { set ::page::typing 0 }
+    if {$::page::foot ne "" && !$::page::typing} { grid configure .page.foot -pady [list 0 $low] }
+    Field
     raise .page
     # A page that ends above the bar grows out from behind it.
     if {[winfo manager .bar] ne "" && ![page::covers]} { raise .bar .page }
     if {[winfo exists .alert]} { raise .alert }
     if {[winfo exists .note] && [winfo manager .note] ne ""} { raise .note }
+}
+
+# With the keyboard open, a page is less high, and it scrolls to the field that a
+# person writes in, with its name. On a very low window the buttons at the foot
+# leave their room to it. Enter closes the keyboard, and they are back.
+# The page calls this at each new height.
+proc screen::Field {} {
+    variable seen
+    set f [focus]
+    if {![dict get [insets] keyboard] || ![string match .page.view.rows.* $f]} { set seen {}; return }
+    set row [winfo parent $f]
+    set high [winfo height .page.view]
+    if {$::page::foot ne "" && $high < [winfo reqheight $row]} {
+        set ::page::typing 1
+        grid remove .page.foot
+    }
+    # A person can scroll away from it.
+    if {[list $f $high] eq $seen} return
+    set seen [list $f $high]
+    # In the middle of a change of the height, the rows would not follow.
+    after cancel screen::Scroll
+    after idle screen::Scroll
+}
+proc screen::Scroll {} {
+    variable seen
+    lassign $seen f high
+    if {![winfo exists $f]} return
+    set row [winfo parent $f]
+    set y [winfo y $row]
+    flex scroll .page.view 0 [expr {max(0, min($y, $y + [winfo height $row] - $high))}]
 }
 
 # With the keyboard open, the panel with the fields goes up until the field with
