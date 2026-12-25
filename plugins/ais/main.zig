@@ -145,6 +145,8 @@ const Gate = struct {
     /// True while the target is inside the danger gate. The alarm fires on the
     /// false→true edge only.
     in_gate: bool = false,
+    /// In the gate for its distance alone, as nobody knows where it goes.
+    beside: bool = false,
     /// The alarm of this approach went out.
     alarmed: bool = false,
     /// True once the off-position warning has gone out for this aid. Cleared
@@ -246,13 +248,21 @@ fn evaluate() void {
         // moves on and the last report does not, so the numbers soon say that the
         // danger is past, and nobody knows that. Nor does anybody know it while a
         // position or a course is missing.
-        const near = if (sol) |s| s.dangerous(set.cpa_limit_m, set.tcpa_limit_s) else false;
-        const in_gate = set.cpa_alarm and (near or (g.in_gate and (sol == null or isOld(t))));
+        //
+        // A ship that moves and sends no course has no nearest point that we can
+        // solve. It is not farther than the ship is now, so inside the limit the
+        // distance is enough. It ends a quarter outside of it.
+        const range = if (own != null and ship == null) here.?.distanceTo(at) else null;
+        const beside = if (range) |m| m < set.cpa_limit_m or (g.beside and m < set.cpa_limit_m * 1.25) else false;
+        const near = beside or if (sol) |s| s.dangerous(set.cpa_limit_m, set.tcpa_limit_s) else false;
+        const kept = g.in_gate and (isOld(t) or (sol == null and !(g.beside and range != null)));
+        const in_gate = set.cpa_alarm and (near or kept);
+        g.beside = beside or (kept and g.beside);
         g.in_gate = in_gate;
         if (!in_gate) {
             g.alarmed = false;
         } else if (!g.alarmed and lk.monoMs() >= alarm_again_ms) {
-            g.alarmed = alarm(t);
+            g.alarmed = alarm(t, g.beside);
             // Lookout holds 32 alerts that nobody confirmed, and refuses more.
             // This vessel has its alarm as soon as there is room again.
             if (!g.alarmed) alarm_again_ms = lk.monoMs() + 5_000;
@@ -365,6 +375,8 @@ pub fn draw(c: *lk.Chart) void {
         c.degraded("{d} targets, no own course: no CPA{s}", .{ drawn, rest })
     else if (own == null)
         c.degraded("{d} targets, no own position: no CPA{s}", .{ drawn, rest })
+    else if (set.cpa_alarm and inputs.sog.fresh() == null)
+        c.degraded("{d} targets, {d} in CPA alarm, no own speed: we count as at rest{s}", .{ drawn, danger, rest })
     else if (set.cpa_alarm)
         c.status("{d} targets, {d} in CPA alarm{s}", .{ drawn, danger, rest })
     else
@@ -644,12 +656,13 @@ fn offPositionWarning(t: *const lk.Target) void {
 /// figure that moves belongs.
 ///
 /// False when Lookout refused it.
-fn alarm(t: *const lk.Target) bool {
+fn alarm(t: *const lk.Target, beside: bool) bool {
     var who_buf: [max_name]u8 = undefined;
     var key_buf: [max_key]u8 = undefined;
     var body: [200]u8 = undefined;
-    const text = std.fmt.bufPrint(&body, "{s} is closing inside your CPA limit", .{
+    const text = std.fmt.bufPrint(&body, "{s} {s}", .{
         whoIs(&who_buf, t),
+        if (beside) "is inside your CPA limit and sends no course" else "is closing inside your CPA limit",
     }) catch return true;
     return lk.alertKeyed(alertKey(&key_buf, "cpa", t.mmsi), .alarm, "AIS CPA alarm", text) >= 0;
 }
