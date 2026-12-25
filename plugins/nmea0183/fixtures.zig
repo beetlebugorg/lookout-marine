@@ -48,7 +48,7 @@ pub const all = [_][]const u8{
     aivdm_type24b,        aivdm_sentinels,     aivdm_type21_a, aivdm_type21_b,
     aivdm_type21_virtual, aivdm_type21_offpos, xdr,            xdr_reordered,
     xdr_wrong_unit,       mtw,                 vlw,            zeus_type5_a,
-    zeus_type5_b,
+    zeus_type5_b,         vtg_nofix,           vtg_stopped,
 };
 
 // --- talker sentences ------------------------------------------------------
@@ -78,6 +78,11 @@ pub const gga_expect = .{
 pub const gga_nofix = "$GPGGA,041215,,,,,0,00,99.99,,,,,,*4B";
 
 pub const vtg = "$GPVTG,054.7,T,034.4,M,005.5,N,010.2,K*48";
+/// A receiver with no fix. It does not leave the fields empty: it says speed
+/// zero and course zero, and only the mode letter says that nobody knows.
+pub const vtg_nofix = "$GPVTG,0.0,T,,M,0.0,N,0.0,K,N*02";
+/// The same receiver on a boat at anchor, with a fix.
+pub const vtg_stopped = "$GPVTG,0.0,T,,M,0.0,N,0.0,K,A*0D";
 pub const vtg_expect_sog_mps = 5.5 * 1852.0 / 3600.0;
 
 pub const hdt = "$HEHDT,274.07,T*19";

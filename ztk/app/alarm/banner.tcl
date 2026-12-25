@@ -59,6 +59,13 @@ proc alarm::Words {title body} {
         }
         return [list "$who passes very close" "It comes inside your safe distance."]
     }
+    if {$title eq "AIS CPA alarm" && [regexp {^(.+) is inside your CPA limit and sends no course$} $body -> who]} {
+        if {[string is digit $who]} {
+            set kind [table::Kind $who]
+            return [list [expr {$kind eq "Ship" ? "A ship is very close" : "$kind, very close"}] "[table::Called $who] is inside your safe distance and does not send its course."]
+        }
+        return [list "$who is very close" "It is inside your safe distance and does not send its course."]
+    }
     if {$title eq "AtoN off position" && [regexp {^(.+) reports itself off position$} $body -> who]} {
         return [list "A buoy is not in its place" $who]
     }
