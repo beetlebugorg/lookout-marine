@@ -36,6 +36,13 @@ export fn lookout_charts_count(h: ?*lookout) u32 {
     return @intCast(l.charts.items.len);
 }
 
+/// The path of an open chart that can miss a danger. See lookout-library.h.
+export fn lookout_chart_outdated(h: ?*lookout, i: u32) ?[*:0]const u8 {
+    const l = locked(h);
+    defer l.apiUnlock();
+    return if (l.chartOutdated(i)) |p| p.ptr else null;
+}
+
 pub const lookout_scan = lk.library.Read;
 pub const lookout_chart_file = lk.library.File;
 pub const lookout_scan_summary = lk.library.Found;

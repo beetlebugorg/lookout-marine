@@ -95,7 +95,7 @@ proc hud::called {} {
 # The words of the app now, as {TEXT COMMAND}
 proc hud::Status {} {
     variable statuses
-    foreach who {ready chart old} { if {[dict exists $statuses $who]} { return [dict get $statuses $who] } }
+    foreach who {ready chart old notice} { if {[dict exists $statuses $who]} { return [dict get $statuses $who] } }
 }
 
 proc hud::Press {} {
