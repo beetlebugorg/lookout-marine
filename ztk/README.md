@@ -404,6 +404,8 @@ The program needs Vulkan (Mesa's software driver is enough), libpng, libwebp, an
 
 **For Windows,** in Git Bash with Zig 0.17: `sh scripts/package-windows.sh VERSION` makes `LookoutMarine-VERSION-windows-x64.zip`, the Windows zip of a release, and the job windows of `release.yml` runs it. It builds the core for windows-gnu, then `zig build package -Dtarget=x86_64-windows-gnu` here writes `zig-out/package/LookoutMarine/`: `LookoutMarine.exe`, with `app/` and `plugins/` beside it. `ztk bundle --runner` gives the program its icon, its name, its version, and no console window, so `main.zig` asks `ztk.appbin.own` on Windows for the app slot that the bundle needs. The app stays in `app/`.
 
+**For Linux,** `scripts/package-linux.sh VERSION` makes a deb and a tar.gz of the app for the kind of the machine, on Ubuntu 24.04. They run with glibc 2.36 and later, on Wayland and X11, and need nothing of GTK.
+
 **For an iPhone or iPad,** on a Mac with Xcode: `sh scripts/package-iphone.sh CHART.pmtiles` makes `zig-out/iphone/LookoutMarine.app` for the simulator, with that chart in it. The script says how to make it for a device. `main.zig` has a second start there, because UIKit calls the program. The `std.Io` of iOS opens and reads files, and each other function of it fails: use `disk.zig` for the rest.
 
 1. Add the functions of the core to `c.zig`: the declaration, the field of `Api`, and the field of `core`.

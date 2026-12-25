@@ -60,3 +60,5 @@ vendor/codecs-visionossim/
 # Flight Manual: the site and the cache of the model of the search by meaning.
 _site/
 .fm-cache/
+LookoutMarine-*.tar.gz
+lookout-marine_*.deb
