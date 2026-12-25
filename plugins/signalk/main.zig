@@ -163,8 +163,9 @@ fn publishOwn(conn: *Connection, ups: delta.Updates) void {
                 // No variation, no true heading: ownship says so.
                 if (u.path != .heading_mag) continue;
                 const variation = conn.state.variation.get(mono) orelse continue;
+                const deg = lk.trueHeading(v, variation) orelse continue;
                 if (hold.take(.heading_true, u.source, .derived, mono - age, mono))
-                    p.number(delta.Path.heading_true.text(), lk.trueHeading(v, variation));
+                    p.number(delta.Path.heading_true.text(), deg);
             },
             .position => |g| {
                 conn.state.own_echo.here(g.lat, g.lon, mono - age);

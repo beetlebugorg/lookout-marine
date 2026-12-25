@@ -1570,10 +1570,20 @@ pub fn raiseAlertKeyed(key: []const u8, severity: Severity, title: []const u8, b
 /// that nobody answered stays until somebody does. A key that the host does not
 /// hold is no error; -1 means the grant is missing or the key did not fit.
 pub fn clearAlert(key: []const u8) i32 {
+    return clearAlertSaying(key, "");
+}
+
+/// As `clearAlert`, and `body` says what happened. A person who has not answered
+/// yet reads it in place of the old words. An empty one changes no word.
+pub fn clearAlertSaying(key: []const u8, body: []const u8) i32 {
     var buf: [640]u8 = undefined;
     var b = Buf.init(&buf);
     b.raw("{\"key\":");
     b.str(key);
+    if (body.len > 0) {
+        b.raw(",\"body\":");
+        b.str(body);
+    }
     b.raw("}");
     if (b.overflowed) return -1;
     return host.alert_clear(b.bytes().ptr, @intCast(b.bytes().len));

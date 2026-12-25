@@ -859,6 +859,9 @@ pub const Chart = struct {
         var n: usize = 0;
         const all: []const *const c.Alert = if (r) |x| (if (ch.api.alerts_all(x, &n)) |p| p[0..n] else &.{}) else &.{};
         const out = try a.alloc(Data, all.len);
+        var lon: f64 = 0;
+        var lat: f64 = 0;
+        var age: f64 = 0;
         for (all, out) |x, *o| o.* = .{
             .dict = try a.dupe(Data.Field, &.{
                 .{ "id", .{ .int = @bitCast(x.id) } },
@@ -877,7 +880,10 @@ pub const Chart = struct {
                 .{ "body", try text(a, x.body) },
                 .{ "plugin", try text(a, x.plugin) },
                 .{ "raised", .{ .int = @divFloor(x.raised, 1000) } },
+                .{ "ended", .{ .int = @divFloor(x.ended, 1000) } },
                 .{ "acknowledged", .{ .int = @intFromBool(x.acknowledged != 0) } },
+                // If `alert show` finds a vessel
+                .{ "place", .{ .int = ch.api.alert_place(h, x.id, &lon, &lat, &age) } },
             }),
         };
         // Only this thread writes the list, so it can read it with no lock.

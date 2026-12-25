@@ -607,7 +607,9 @@ pub fn parse(line: []const u8) Error!Sentence {
         const sensor = num(f.get(1));
         const dev = signed(f.get(2), f.get(3));
         const vari = signed(f.get(4), f.get(5));
-        const mag = if (sensor) |s| s + (dev orelse 0) else null;
+        // A sum just over north is right. More than a turn from the sensor is not,
+        // and stays as it is: the store refuses it.
+        const mag = if (sensor) |s| (if (@abs(s) <= full_turn) norm360(s + (dev orelse 0)) else s) else null;
         return .{ .hdg = .{
             .sensor_mag = sensor,
             .deviation = dev,
@@ -637,7 +639,7 @@ pub fn parse(line: []const u8) Error!Sentence {
     if (eq(kind, "MWV")) {
         const raw = num(f.get(1));
         return .{ .mwv = .{
-            .angle_deg = if (raw) |a| signedAngle(a) else null,
+            .angle_deg = if (raw) |a| (if (@abs(a) <= full_turn) signedAngle(a) else a) else null,
             .reference = if (eq(f.get(2), "T")) .true_wind else .apparent,
             .speed_mps = speedIn(f.get(3), f.get(4)),
             .valid = eq(f.get(5), "A"),
@@ -705,6 +707,10 @@ pub fn talker(line: []const u8) []const u8 {
 fn eq(a: []const u8, b: []const u8) bool {
     return std.mem.eql(u8, a, b);
 }
+
+/// The most degrees that an angle can have. Put onto the compass, 511 reads as a good
+/// 151, so look before `norm360`.
+const full_turn = 360.01;
 
 fn norm360(d: f64) f64 {
     var v = @mod(d, 360.0);
@@ -1311,6 +1317,14 @@ test "MWV signs the wind angle with starboard positive" {
     try testing.expectEqual(WindRef.true_wind, t.reference);
     try expectNear(45.0, t.angle_deg, tol);
     try expectNear(10.5 * knot_mps, t.speed_mps, 1e-9);
+}
+
+test "an angle of more than one turn is not put onto the compass" {
+    // The store refuses it. As 151 it would look like a good one.
+    try expectNear(511.0, (try parse("$HCHDG,511.0,,,7.0,W*39")).hdg.heading_mag, tol);
+    try expectNear(511.0, (try parse("$WIMWV,511.0,R,5.0,N,A*23")).mwv.angle_deg, tol);
+    // A deviation over north is right.
+    try expectNear(4.0, (try parse("$HCHDG,355.0,9.0,E,,*23")).hdg.heading_mag, tol);
 }
 
 test "MWD is the true wind direction and speed" {

@@ -255,16 +255,17 @@ export fn lookout_plugin_alert_ack(h: ?*lookout, id: u64) c_int {
     return if (ps.br.ackAlert(id)) 0 else -1;
 }
 
-/// Where the vessel is that an alert is about. 1 and its place, or 0 when the
-/// alert is about no vessel, or nobody knows where it is.
-export fn lookout_alert_place(h: ?*lookout, id: u64, lon: ?*f64, lat: ?*f64) c_int {
+/// Where the vessel is that an alert is about. 1, its place, and the seconds since it
+/// said that, or 0 when the alert is about no vessel, or nobody knows where it is.
+export fn lookout_alert_place(h: ?*lookout, id: u64, lon: ?*f64, lat: ?*f64, age: ?*f64) c_int {
     if (comptime !plugins_enabled) return 0;
     const l = locked(h);
     defer l.apiUnlock();
     const ps = l.plugins orelse return 0;
-    const at = ps.br.alertPlace(id) orelse return 0;
+    const at = ps.br.alertPlace(id, phost.broker.wallMs()) orelse return 0;
     if (lon) |p| p.* = at.lon;
     if (lat) |p| p.* = at.lat;
+    if (age) |p| p.* = @as(f64, @floatFromInt(at.age_ms)) / 1000;
     return 1;
 }
 

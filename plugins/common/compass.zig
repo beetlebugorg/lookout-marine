@@ -31,8 +31,13 @@ pub const Variation = struct {
     }
 };
 
-/// Degrees true in 0..360.
-pub fn trueHeading(magnetic_deg: f64, variation_deg: f64) f64 {
+/// Degrees that no compass goes over, with a little room for a full turn in radians.
+/// Put onto the compass, 511 reads as a good course of 151, so look before that.
+pub const full_turn_deg = 360.01;
+
+/// Degrees true in 0..360, or null when a sensor sends what no compass can.
+pub fn trueHeading(magnetic_deg: f64, variation_deg: f64) ?f64 {
+    if (!(@abs(magnetic_deg) <= full_turn_deg and @abs(variation_deg) <= 180.0)) return null;
     return @mod(magnetic_deg + variation_deg, 360.0);
 }
 
@@ -43,9 +48,15 @@ pub fn trueHeading(magnetic_deg: f64, variation_deg: f64) f64 {
 const t = std.testing;
 
 test "variation west is negative, and the sum stays on the compass" {
-    try t.expectApproxEqAbs(@as(f64, 357.7), trueHeading(10.0, -12.3), 1e-9);
-    try t.expectApproxEqAbs(@as(f64, 4.0), trueHeading(355.0, 9.0), 1e-9);
-    try t.expectApproxEqAbs(@as(f64, 94.0), trueHeading(101.1, -7.1), 1e-9);
+    try t.expectApproxEqAbs(@as(f64, 357.7), trueHeading(10.0, -12.3).?, 1e-9);
+    try t.expectApproxEqAbs(@as(f64, 4.0), trueHeading(355.0, 9.0).?, 1e-9);
+    try t.expectApproxEqAbs(@as(f64, 94.0), trueHeading(101.1, -7.1).?, 1e-9);
+}
+
+test "a compass that sends more than one turn gives no true heading" {
+    try t.expect(trueHeading(511.0, -7.0) == null);
+    try t.expect(trueHeading(101.1, 400.0) == null);
+    try t.expect(trueHeading(std.math.nan(f64), 0) == null);
 }
 
 test "a variation outlives a silent GPS, and not for ever" {

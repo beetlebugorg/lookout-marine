@@ -156,8 +156,10 @@ fn publish(conn: *Connection, talker: []const u8, sentence: parser.Sentence) voi
                     p.number(u.path.text(), v);
                     // No variation, no true heading: ownship says so.
                     const variation = u.variation orelse conn.state.variation.get(now) orelse continue;
-                    if (hold.take(.heading_true, who, .derived, now, now))
-                        p.number(paths.Path.heading_true.text(), lk.trueHeading(v, variation));
+                    const path = paths.Path.heading_true.text();
+                    if (lk.trueHeading(v, variation)) |deg| {
+                        if (hold.take(.heading_true, who, .derived, now, now)) p.number(path, deg);
+                    } else if (hold.drop(.heading_true, who, .derived)) p.clear(path);
                 },
                 else => p.number(u.path.text(), v),
             },
