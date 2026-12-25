@@ -17,6 +17,7 @@
 //!   tables.zig         a plugin's tabular surface
 //!   queue.zig          the per-plugin event FIFO
 //!   fix.zig            when the position of the boat is lost
+//!   shallow.zig        when there is too little water below the boat
 //!   sockets.zig        what the I/O thread keeps per socket and timer
 //!   http.zig           an HTTP fetch in flight
 //!   ws.zig             a WebSocket in flight
@@ -76,6 +77,7 @@ const budgets = @import("broker/budgets.zig");
 const tables = @import("broker/tables.zig");
 const queue = @import("broker/queue.zig");
 const fix = @import("broker/fix.zig");
+pub const shallow = @import("broker/shallow.zig");
 const setclock = @import("setclock.zig");
 const stack = @import("stack.zig");
 const sockets = @import("broker/sockets.zig");
@@ -307,6 +309,9 @@ const position_path = "navigation.position";
 /// A connection that a person switches off can still bring a position for this long.
 const still_sends_ms: i64 = 2_000;
 
+const depth_path = "environment.depth.belowTransducer";
+const depth_key = "lookout:depth";
+
 pub const lost_fix: alerts.Raised = .{
     .severity = .alarm,
     .key = "lookout:position",
@@ -365,6 +370,12 @@ pub const Broker = struct {
     next_alert_id: u64 = 1,
     /// Watches the position of the boat, for the alarm of `watchFix`.
     fix_watch: fix.Watch = .{},
+    /// Watches the sounder, for the alarm of `watchDepth`.
+    depth_watch: shallow.Watch = .{},
+    /// The draft of the boat, or null while no shell has said it.
+    boat: ?shallow.Boat = null,
+    /// The unit of the words
+    feet: bool = false,
     /// Sees when somebody sets the clock of the computer.
     set_clock: setclock.SetClock = .{},
     /// Files the host granted to plugins.
@@ -1122,6 +1133,61 @@ pub const Broker = struct {
         };
         if (told == .nothing) return;
         if (told == .lost) _ = self.hold(host_index, host_id, lost_fix, true);
+        self.tellNews();
+    }
+
+    /// What the boat needs below it, for the alarm of `watchDepth`. Null switches it off.
+    pub fn setBoat(self: *Broker, boat: ?shallow.Boat) void {
+        self.mu.lock();
+        defer self.mu.unlock();
+        self.boat = boat;
+    }
+
+    pub fn setFeet(self: *Broker, feet: bool) void {
+        self.mu.lock();
+        defer self.mu.unlock();
+        self.feet = feet;
+    }
+
+    /// The alarm of the host for shallow water, from the sounder. See
+    /// `broker/shallow.zig` for when that is so.
+    fn watchDepth(self: *Broker, mono_ms: i64, wall_ms: i64) void {
+        const r = self.vessels.readElected(depth_path, wall_ms);
+        const reading: ?f64 = if (r) |v| (if (v.stale or v.value != .number) null else v.value.number) else null;
+        var words: [160]u8 = undefined;
+        const raised: ?alerts.Raised = blk: {
+            self.mu.lock();
+            defer self.mu.unlock();
+            const was = self.depth_watch.level;
+            if (!self.depth_watch.step(self.boat, reading, if (r) |v| v.ts_ms else 0, mono_ms)) return;
+            const level = self.depth_watch.level;
+            if (level == .enough) {
+                self.endAlertLocked(host_index, depth_key, "The water below the sounder is deep enough again.");
+                break :blk null;
+            }
+            // It got worse, so the answer to the first alarm does not count.
+            if (was == .shallow and level == .touch) for (self.alerts.items) |*a| {
+                if (a.plugin == host_index and std.mem.eql(u8, a.key, depth_key)) a.acknowledged = false;
+            };
+            const b = self.boat.?;
+            const unit = if (self.feet) "ft" else "m";
+            const in: f64 = if (self.feet) 1.0 / 0.3048 else 1;
+            const depth = self.depth_watch.depth * in;
+            break :blk .{
+                .severity = .alarm,
+                .key = depth_key,
+                .title = "Shallow water",
+                .body = (if (self.depth_watch.old)
+                    std.fmt.bufPrint(&words, "The sounder gives no depth now. The last one was {d:.1} {s}.", .{ depth, unit })
+                else if (!b.known)
+                    std.fmt.bufPrint(&words, "{d:.1} {s} below the sounder. Lookout counts with a draft of {d:.1} {s}. Set the draft of your boat in Settings.", .{ depth, unit, b.draft * in, unit })
+                else if (level == .touch)
+                    std.fmt.bufPrint(&words, "{d:.1} {s} below the sounder. The draft of your boat is {d:.1} {s}.", .{ depth, unit, b.draft * in, unit })
+                else
+                    std.fmt.bufPrint(&words, "{d:.1} {s} below the sounder. Your boat needs {d:.1} {s}.", .{ depth, unit, (b.draft + b.clearance) * in, unit })) catch "The boat needs more water.",
+            };
+        };
+        if (raised) |a| _ = self.hold(host_index, host_id, a, true);
         self.tellNews();
     }
 
@@ -3073,6 +3139,7 @@ pub const Broker = struct {
         // write, so without this the subscriber never hears about it.
         _ = self.vessels.refresh(now);
         self.watchFix(mono, steady, now);
+        self.watchDepth(mono, now);
     }
 
     /// Deliver one frame from `publisher` to every enabled plugin whose
@@ -3447,6 +3514,70 @@ test "a plugin that stops for good leaves one alarm, also when the position was 
     b.alarmStopped(0, "GPS", false);
     try t.expectEqual(@as(usize, 1), b.alerts.items.len);
     try t.expectEqualStrings("GPS has stopped", b.alerts.items[0].title);
+}
+
+test "shallow water below the boat raises an alarm" {
+    var vessels = try vstore.Store.init(t.allocator);
+    defer vessels.deinit();
+    var ais = ais_store.AisStore.init(t.allocator);
+    defer ais.deinit();
+    var b = Broker.init(t.allocator, &vessels, &ais, .{});
+    defer b.deinit();
+
+    const Feed = struct {
+        b: *Broker,
+        mono: i64,
+        wall: i64,
+
+        fn go(f: *@This(), value: []const u8, s: usize) !void {
+            for (0..s * 10) |i| {
+                f.mono += 100;
+                f.wall += 100;
+                if (i % 10 == 0) try f.b.vessels.set(depth_path, value, f.wall, 2);
+                f.b.watchDepth(f.mono, f.wall);
+            }
+        }
+    };
+    var f = Feed{ .b = &b, .mono = monoMs(), .wall = wallMs() };
+
+    // Nobody said what the boat needs.
+    try f.go("1.5", 60);
+    try t.expectEqual(0, b.alerts.items.len);
+
+    b.setBoat(.{ .draft = 1.7, .clearance = 0.6 });
+    try f.go("4.2", 20);
+    try t.expectEqual(0, b.alerts.items.len);
+    try f.go("2.0", 10);
+    try t.expectEqual(1, b.alerts.items.len);
+    try t.expectEqual(alerts.Severity.alarm, b.alerts.items[0].severity);
+    try t.expectEqualStrings("Shallow water", b.alerts.items[0].title);
+    try t.expectEqualStrings("2.0 m below the sounder. Your boat needs 2.3 m.", b.alerts.items[0].body);
+
+    // Answered, it stays answered at the same depth, and sounds again when it gets worse.
+    try t.expect(b.ackAlert(b.alerts.items[0].id));
+    try f.go("2.0", 60);
+    try t.expect(b.alerts.items[0].acknowledged);
+    b.setFeet(true);
+    try f.go("1.5", 10);
+    try t.expectEqual(1, b.alerts.items.len);
+    try t.expect(!b.alerts.items[0].acknowledged);
+    try t.expectEqualStrings("4.9 ft below the sounder. The draft of your boat is 5.6 ft.", b.alerts.items[0].body);
+
+    // The draft is not from the person, so it is not the one of their boat.
+    b.setFeet(false);
+    b.setBoat(.{ .draft = 1.7, .clearance = 0.6, .known = false });
+    try f.go("1.5", 15);
+    try t.expectEqualStrings("1.5 m below the sounder. Lookout counts with a draft of 1.7 m. Set the draft of your boat in Settings.", b.alerts.items[0].body);
+
+    // The sounder loses the bottom.
+    try f.go("0", 30);
+    try t.expectEqualStrings("The sounder gives no depth now. The last one was 1.5 m.", b.alerts.items[0].body);
+
+    // Nobody answered the second one, so it stays with other words.
+    try f.go("8", 30);
+    try t.expectEqual(1, b.alerts.items.len);
+    try t.expect(b.alerts.items[0].ended_ms != null);
+    try t.expectEqualStrings("The water below the sounder is deep enough again.", b.alerts.items[0].body);
 }
 
 test "the last place of the boat stays, until a person switches off what gave it" {

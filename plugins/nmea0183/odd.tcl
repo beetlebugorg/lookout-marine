@@ -42,3 +42,6 @@ case "GGA alone" [list "GPGGA,@T,$lat,$lon,1,08,1.0,0,M,,M,," $depth] {speed "4.
 case "GLL with no fix" [list "GPGLL,$lat,$lon,@T,V,N" $depth] $gone
 case "a GPS that hangs: the same place with the same time" [fix A $lat $lon 4.9 57.0 120000.00] $gone
 case "silence" {} {place none speed "4.9 old" course "057° old" depth "4.2 old"}
+# The last one, as the alarm stays until somebody answers it. The boat is the small one
+# that the app starts with.
+case "shallow water" [list [rmc] "SDDPT,1.5,0.0"] {depth 1.5 alarm {{1.5 m below the sounder. Lookout counts with a draft of 1.7 m. Set the draft of your boat in Settings.}}}
