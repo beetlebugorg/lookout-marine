@@ -307,7 +307,8 @@ const Look = struct {
         try self.tmp.dir.writeFile(io, .{ .sub_path = name, .data = data });
     }
 
-    /// The rows as text, and the number of files that the engine read.
+    /// The rows as text with "/" in each path, and the number of files that the
+    /// engine read.
     fn look(self: *Look, buf: []u8) ![]const u8 {
         self.engine.read = 0;
         var rows = std.ArrayList(Row).empty;
@@ -320,6 +321,7 @@ const Look = struct {
         for (rows.items) |r| {
             try w.print("{s} {s} {t} {d} {d}.{d} {any} {}\n", .{ r.path[self.root.len + 1 ..], r.name, r.kind, r.bytes, r.edition, r.update, r.bounds, r.outdated });
         }
+        std.mem.replaceScalar(u8, w.buffered(), '\\', '/');
         return w.buffered();
     }
 
