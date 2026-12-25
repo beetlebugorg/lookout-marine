@@ -170,6 +170,7 @@ proc chart::State {} {
         opening Tell
         failed {
             set fitting 0
+            if {$reason eq "no graphics"} { hud::status chart ""; nodraw::show; return }
             hud::status chart ""
             screen::note [Unopened $reason] 1
             page::refresh Charts

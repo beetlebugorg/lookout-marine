@@ -251,6 +251,8 @@ proc screen::Layout {} {
     variable owed
     variable size
     if {![winfo exists .chart]} return
+    # The page of a computer that cannot draw covers the window until the end.
+    if {[winfo exists .nodraw]} return
     set was [list [winfo width .chart] [winfo height .chart]]
     # Nothing moves under a press on an alarm. Only a window of another size does.
     if {[alarm::pressed] && $was eq $size} { set owed 1; return }
