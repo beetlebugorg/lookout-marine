@@ -17,7 +17,10 @@ permissions:
   contents: read
 
 env:
-  ZIG_VERSION: "0.17.0"
+  # 0.17.1, and not the 0.17.0 of the other workflows: the std of 0.17.0
+  # does not compile for iOS (Io.Threaded asks NullFile for an fd that its
+  # iOS form does not have), and 0.17.1 gives iOS that fd.
+  ZIG_VERSION: "0.17.1"
 
 jobs:
   simulator:
