@@ -919,6 +919,13 @@ pub const PathValue = struct {
         return self.value == .null;
     }
 
+    /// True when no source is left that gave the path. A source that still
+    /// speaks, and says that it has no value, is `removed` and not `gone`: its
+    /// null has a time.
+    pub fn gone(self: PathValue) bool {
+        return self.removed() and self.ts_ms == 0;
+    }
+
     pub fn number(self: PathValue) ?f64 {
         return jnum(self.value);
     }
@@ -978,6 +985,9 @@ pub const Target = struct {
     /// True when the aid reports itself off its charted position; null when it
     /// has never said either way.
     off_position: ?bool = null,
+    /// True while a beacon of distress says that somebody only tests it. Null when
+    /// it has not said.
+    under_test: ?bool = null,
     ts_ms: i64 = 0,
     age_ms: i64 = 0,
 
@@ -1012,6 +1022,7 @@ pub fn targets(payload: []const u8) []const Target {
             .aton_type = atonType(o.get("aton_type")),
             .virtual_aton = jboolOpt(o.get("virtual")) orelse false,
             .off_position = jboolOpt(o.get("off_position")),
+            .under_test = jboolOpt(o.get("under_test")),
             .ts_ms = jintOpt(o.get("ts")) orelse 0,
             .age_ms = jintOpt(o.get("age_ms")) orelse 0,
         };
@@ -1295,6 +1306,7 @@ pub const AisUpsert = struct {
             if (t.virtual_aton) self.b.raw(",\"virtual\":true");
             if (t.off_position) |v| self.b.print(",\"off_position\":{s}", .{if (v) "true" else "false"});
         }
+        if (t.under_test) |v| self.b.print(",\"under_test\":{s}", .{if (v) "true" else "false"});
         self.b.print(",\"ts\":{d}}}", .{t.ts_ms});
     }
 
@@ -1329,8 +1341,9 @@ pub const Color = enum {
 /// The symbol shapes the core draws. `aton` is a physical aid to navigation
 /// and `aton_virtual` one that exists only as a broadcast. `target_old` and
 /// `aton_old` are for one that nobody heard for some time. `distress` is a beacon
-/// that somebody in need switched on.
-pub const Sym = enum { ownship, target, aton, aton_virtual, target_old, aton_old, distress };
+/// that somebody in need switched on. `ownship_old` is the last place of own ship,
+/// after its position was lost.
+pub const Sym = enum { ownship, target, aton, aton_virtual, target_old, aton_old, distress, ownship_old };
 
 /// Builds `{"set":[...],"del":[...]}`.
 ///
@@ -1557,10 +1570,20 @@ pub fn raiseAlertKeyed(key: []const u8, severity: Severity, title: []const u8, b
 /// that nobody answered stays until somebody does. A key that the host does not
 /// hold is no error; -1 means the grant is missing or the key did not fit.
 pub fn clearAlert(key: []const u8) i32 {
+    return clearAlertSaying(key, "");
+}
+
+/// As `clearAlert`, and `body` says what happened. A person who has not answered
+/// yet reads it in place of the old words. An empty one changes no word.
+pub fn clearAlertSaying(key: []const u8, body: []const u8) i32 {
     var buf: [640]u8 = undefined;
     var b = Buf.init(&buf);
     b.raw("{\"key\":");
     b.str(key);
+    if (body.len > 0) {
+        b.raw(",\"body\":");
+        b.str(body);
+    }
     b.raw("}");
     if (b.overflowed) return -1;
     return host.alert_clear(b.bytes().ptr, @intCast(b.bytes().len));

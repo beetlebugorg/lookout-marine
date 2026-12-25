@@ -338,7 +338,9 @@ Only `mmsi` is required; the upsert merges each field it carries into the target
 it names. `sog` is **metres per second**, not knots. The AIS wire format reports
 knots, and converting is the parsing plugin's job. An aid to navigation adds
 `"aton":true` and may add `"aton_type"` (0..31), `"virtual":true` and
-`"off_position"`. A target that has once reported as an aid stays one.
+`"off_position"`. A target that has once reported as an aid stays one. A beacon of
+distress (970, 972, or 974) may add `"under_test"`: true while somebody only tests it.
+Without it, the beacon counts as a true call.
 
 `"source"` works here too, and means the same thing: the place in the mariner's
 list of the connection that heard these targets. A target belongs to whichever
@@ -405,7 +407,7 @@ batch can delete a stale object and set a new one with the same id.
 | `id` | all | Required. Yours, inside your namespace. |
 | `kind` | all | `symbol`, `polyline` or `polygon`. Required. |
 | `color` | all | A token, never an RGB. Required. |
-| `sym` | symbol | `ownship`, `target`, `aton`, `aton_virtual`, `target_old`, `aton_old` or `distress`. Required. |
+| `sym` | symbol | `ownship`, `target`, `aton`, `aton_virtual`, `target_old`, `aton_old`, `ownship_old` or `distress`. Required. |
 | `at` | symbol | `[lon, lat]`. Required. |
 | `rot_deg` | symbol | True bearing, clockwise from north. Default 0. |
 | `scale` | symbol | Default 1. Outside 0.05..20 it is reset to 1. |
@@ -568,14 +570,21 @@ call an answered alert is held for 120 seconds, and a raise with its key in that
 time makes no sound.
 
 An alert that nobody answered stays, and still sounds, until somebody answers
-it. A person who was below must learn that it happened. A raise in the meantime
-is the same alert again.
+it. A person who was below must learn that it happened. Lookout then says that the
+danger is over, and from when to when it was there. A raise in the meantime is the
+same alert again.
+
+An optional `body` says what happened, for the person who was below. It takes the
+place of the body of the alert, unless somebody has answered. It is cut at 240 bytes.
 
 It ends only the alert of your own plugin. An alert that was raised without a
 key cannot be cleared.
 
-The host holds 32 alerts of a plugin. When nobody acknowledged one of them, it refuses
-the next one with -1. Raise it again after some seconds, or nobody hears of it.
+The host holds 256 alerts of a plugin. For one more, an alert gives way that somebody
+acknowledged, or whose condition is over, or that is less urgent than the new one. The
+less urgent one comes back by itself when there is room. When there is none of these,
+the host refuses the new one with -1. Raise it again after some seconds, or nobody
+hears of it.
 
 ### http_fetch
 
@@ -799,7 +808,7 @@ are the same for every plugin, and a manifest cannot ask for more:
 |---|---|
 | Linear memory | 64 MiB (1024 wasm pages). A module whose declared minimum memory is over the cap fails at load. |
 | Interpreter stack | 64 KiB |
-| One module call | 1000 ms, then the watchdog terminates the instance |
+| One module call | 5000 ms, then the watchdog terminates the instance |
 | Event queue | 1024 events per plugin; socket reads pause at 768 |
 | Sent bytes | 1 MiB each second, for `tcp_send`, `udp_send`, and `ws_send` together. Over it, the call answers -1. |
 | Log lines | 10 each second, and 20 at once. The host drops the rest and counts them. |

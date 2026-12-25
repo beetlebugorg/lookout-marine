@@ -371,6 +371,7 @@ fn Input(comptime T: type, comptime path_: []const u8, comptime opts: InputOpts)
         pub const lk_label: []const u8 = if (opts.label.len > 0) opts.label else lastSegment(path_);
 
         var sample: Sample(T) = .{};
+        var known: ?T = null;
 
         /// The value, or null when nothing has arrived or what arrived is
         /// older than the window. Safe anywhere, at any time.
@@ -387,6 +388,12 @@ fn Input(comptime T: type, comptime path_: []const u8, comptime opts: InputOpts)
                     "library hold the draw until the value arrives.",
             );
             return sample.value;
+        }
+
+        /// The last value that came, however old. Null when none came, and when
+        /// the person switched off what gave it. Show it only as old.
+        pub fn last() ?T {
+            return known;
         }
 
         /// How old the value is, or null when there is none.
@@ -407,8 +414,12 @@ fn Input(comptime T: type, comptime path_: []const u8, comptime opts: InputOpts)
             // removal: the value is gone, not zero.
             if (r.removed()) {
                 sample.have = false;
+                if (r.gone()) known = null;
                 return;
             }
+            defer if (sample.have) {
+                known = sample.value;
+            };
             switch (comptime lk_input_kind) {
                 .position => {
                     const p = r.position() orelse return;
@@ -506,6 +517,9 @@ pub const Target = struct {
     aton_type: ?u8 = null,
     virtual_aton: bool = false,
     off_position: ?bool = null,
+    /// True while a beacon of distress says that somebody only tests it. Null when
+    /// it has not said.
+    under_test: ?bool = null,
     /// How old the report is, carried forward from delivery.
     age_ms: i64 = 0,
     name_str: Str(32) = .{},
@@ -588,6 +602,7 @@ pub fn subscribeAis(comptime opts: AisOpts) type {
                     .aton_type = src.aton_type,
                     .virtual_aton = src.virtual_aton,
                     .off_position = src.off_position,
+                    .under_test = src.under_test,
                     .age_ms = src.age_ms,
                 };
                 if (src.name) |n| dst.name_str.set(n);
@@ -1489,6 +1504,12 @@ pub fn clearAlert(key: []const u8) i32 {
     return raw_lk.clearAlert(key);
 }
 
+/// As `clearAlert`, and `body` says what happened. A person who has not answered
+/// yet reads it in place of the words of the raise.
+pub fn clearAlertSaying(key: []const u8, body: []const u8) i32 {
+    return raw_lk.clearAlertSaying(key, body);
+}
+
 // ---------------------------------------------------------------------------
 // Publishing
 // ---------------------------------------------------------------------------
@@ -1574,6 +1595,7 @@ pub const Upsert = struct {
             .aton_type = t.aton_type,
             .virtual_aton = t.virtual_aton,
             .off_position = t.off_position,
+            .under_test = t.under_test,
             .ts_ms = self.ts,
         });
     }
@@ -3029,6 +3051,8 @@ test "a cleared alert names its key the way the raise did" {
     raw_lk.test_hooks.reset();
     try expect.expectEqual(0, clearAlert("drag \"1\""));
     try expect.expectEqualStrings("{\"key\":\"drag \\\"1\\\"\"}", raw_lk.test_hooks.last(.alert_clear).?.payload());
+    try expect.expectEqual(0, clearAlertSaying("drag", "It moved 42 m"));
+    try expect.expectEqualStrings("{\"key\":\"drag\",\"body\":\"It moved 42 m\"}", raw_lk.test_hooks.last(.alert_clear).?.payload());
 }
 
 test "1 nm at 090 from Annapolis lands where the flat-earth check says" {

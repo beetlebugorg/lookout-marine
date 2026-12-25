@@ -25,6 +25,8 @@
 //! run on host threads; the render thread never touches this.
 
 const std = @import("std");
+
+const setclock = @import("setclock.zig");
 const builtin = @import("builtin");
 
 /// The same kernel-blocking lock as src/lock.zig, copied rather than imported:
@@ -160,6 +162,12 @@ const Slot = struct {
     source: SourceId,
     value: Value,
     ts_ms: i64,
+    /// Its time as the source sent it. `ts_ms` moves when somebody sets the clock.
+    sent_ms: i64,
+    /// It was old one time, so it is old until its source sends a newer one.
+    old: bool = false,
+    /// It came after the last `refresh`.
+    just_came: bool = true,
 };
 
 /// Entries are append-only for the store's lifetime: an index handed to a
@@ -270,8 +278,10 @@ pub const Store = struct {
     /// Publish one path from one source. `value_json` is the raw JSON text of
     /// the `value` field of a publish update: a number, `{"lat":..,"lon":..}`
     /// or `null`. The newest write from a source replaces that source's slot.
+    /// A number that no boat can have counts as null.
     pub fn set(self: *Store, path: []const u8, value_json: []const u8, ts_ms: i64, source_id: SourceId) !void {
-        const value = try parseValue(self.alloc, value_json);
+        const said = try parseValue(self.alloc, value_json);
+        const value: Value = if (possible(path, said)) said else .none;
         self.mu.lock();
         defer self.mu.unlock();
 
@@ -282,10 +292,16 @@ pub const Store = struct {
         for (e.slots.items) |*slot| {
             if (slot.source == source_id) {
                 slot.value = value;
-                slot.ts_ms = ts_ms;
+                // One that a server sends again has nothing new.
+                if (slot.sent_ms != ts_ms) {
+                    slot.ts_ms = ts_ms;
+                    slot.sent_ms = ts_ms;
+                    slot.old = false;
+                    slot.just_came = true;
+                }
                 break;
             }
-        } else try e.slots.append(self.alloc, .{ .source = source_id, .value = value, .ts_ms = ts_ms });
+        } else try e.slots.append(self.alloc, .{ .source = source_id, .value = value, .ts_ms = ts_ms, .sent_ms = ts_ms });
 
         // Elect against the write's own timestamp: it is the freshest time the
         // store knows about.
@@ -298,10 +314,16 @@ pub const Store = struct {
     /// its place in the priority order, so re-enabling a plugin restores its
     /// rank rather than demoting it to last.
     pub fn clearSource(self: *Store, source_id: SourceId, now_ms: i64) void {
+        self.clearSourceBut(source_id, null, now_ms);
+    }
+
+    /// The same, but what it wrote to the path `keep` stays and grows old.
+    pub fn clearSourceBut(self: *Store, source_id: SourceId, keep: ?[]const u8, now_ms: i64) void {
         self.mu.lock();
         defer self.mu.unlock();
 
         for (self.entries.items, 0..) |*e, i| {
+            if (keep) |k| if (std.mem.eql(u8, k, e.path)) continue;
             var removed = false;
             var k: usize = 0;
             while (k < e.slots.items.len) {
@@ -332,6 +354,25 @@ pub const Store = struct {
         }
     }
 
+    /// Drop what `source_id` wrote to one path, and each older value that is stale.
+    /// Without that, the next old one would stand there as the newest.
+    pub fn clearPath(self: *Store, path: []const u8, source_id: SourceId, now_ms: i64) void {
+        self.mu.lock();
+        defer self.mu.unlock();
+        const idx = self.index.get(path) orelse return;
+        const e = &self.entries.items[idx];
+        const at = for (e.slots.items) |s| {
+            if (s.source == source_id) break s.ts_ms;
+        } else return;
+        var k: usize = 0;
+        while (k < e.slots.items.len) {
+            const s = e.slots.items[k];
+            const old = s.ts_ms <= at and @abs(now_ms - s.ts_ms) > e.staleness_ms;
+            if (s.source == source_id or old) _ = e.slots.orderedRemove(k) else k += 1;
+        }
+        _ = self.reelectLocked(idx, now_ms);
+    }
+
     /// Re-run every election against `now_ms` and dirty the paths whose elected
     /// value changed because time passed — a fix going stale and handing over
     /// to the next source produces no write, so the fanout tick calls this.
@@ -340,10 +381,30 @@ pub const Store = struct {
         self.mu.lock();
         defer self.mu.unlock();
         var n: usize = 0;
-        for (0..self.entries.items.len) |i| {
+        for (self.entries.items, 0..) |*e, i| {
+            for (e.slots.items) |*slot| {
+                if (@abs(now_ms - slot.ts_ms) > e.staleness_ms) slot.old = true;
+                slot.just_came = false;
+            }
             if (self.reelectLocked(@intCast(i), now_ms)) n += 1;
         }
         return n;
+    }
+
+    /// Somebody set the clock `by_ms` further, and it says `now_ms`. Each age stays.
+    pub fn clockSet(self: *Store, by_ms: i64, now_ms: i64) void {
+        self.mu.lock();
+        defer self.mu.unlock();
+        for (self.entries.items) |*e| {
+            for (e.slots.items) |*slot| {
+                const ts = setclock.moved(slot.ts_ms, by_ms, now_ms, slot.just_came);
+                // Nothing new for those who read it.
+                if (e.last) |*l| if (l.source == slot.source and l.ts_ms == slot.ts_ms) {
+                    l.ts_ms = ts;
+                };
+                slot.ts_ms = ts;
+            }
+        }
     }
 
     // -- reading -------------------------------------------------------------
@@ -466,33 +527,41 @@ pub const Store = struct {
 
     /// Priority order with the fresh-first rule. Sources are tried in
     /// registration order; the first one holding a value inside the path's
-    /// staleness window wins. If none is fresh, the most recent stale value is
+    /// staleness window wins. A source that has no value now, such as a GPS with
+    /// no fix, leaves the path to the next one: its null counts only when nobody
+    /// has a fresh value. If none is fresh, the most recent stale value is
     /// returned flagged stale — a mariner is told the fix is old, not left with
     /// a blank where a boat was.
     fn electLocked(self: *const Store, e: *const Entry, now_ms: i64) ?PathValue {
         var stale_best: ?Slot = null;
+        var empty: ?PathValue = null;
         for (self.sources.items) |sid| {
             const slot = for (e.slots.items) |s| {
                 if (s.source == sid) break s;
             } else continue;
             const age = now_ms - slot.ts_ms;
             // A value from the future is from before the clock was set back.
-            if (@abs(age) <= e.staleness_ms) {
-                return .{
+            if (!slot.old and @abs(age) <= e.staleness_ms) {
+                const fresh: PathValue = .{
                     .value = slot.value,
                     .ts_ms = slot.ts_ms,
                     .age_ms = age,
                     .source = slot.source,
                     .stale = false,
                 };
+                if (slot.value != .none) return fresh;
+                if (empty == null) empty = fresh;
+                continue;
             }
             if (stale_best == null or slot.ts_ms > stale_best.?.ts_ms) stale_best = slot;
         }
+        if (empty) |none| return none;
         const slot = stale_best orelse return null;
         return .{
             .value = slot.value,
             .ts_ms = slot.ts_ms,
-            .age_ms = now_ms - slot.ts_ms,
+            // Not less than what made it old
+            .age_ms = @max(now_ms - slot.ts_ms, e.staleness_ms),
             .source = slot.source,
             .stale = true,
         };
@@ -549,6 +618,41 @@ pub fn parseValue(alloc: std.mem.Allocator, text: []const u8) !Value {
         } },
         else => error.UnsupportedValue,
     };
+}
+
+/// The range of a number of the boat, in the units of the store. Each limit is
+/// far outside of what a boat does, so only a broken sensor or sentence is out.
+const Range = struct { path: []const u8, from: f64, to: f64 };
+const ranges = [_]Range{
+    // Metres a second. The fastest boat ever made 142.
+    .{ .path = "navigation.speedOverGround", .from = 0, .to = 150 },
+    .{ .path = "environment.wind.speedApparent", .from = 0, .to = 250 },
+    .{ .path = "environment.wind.speedTrue", .from = 0, .to = 250 },
+    // Metres. The deepest place of the sea has 10,935.
+    .{ .path = "environment.depth.belowTransducer", .from = 0, .to = 11_000 },
+    // Degrees, with a sign or not. A little more for a full turn in radians.
+    .{ .path = "navigation.courseOverGroundTrue", .from = -360.01, .to = 360.01 },
+    .{ .path = "navigation.headingTrue", .from = -360.01, .to = 360.01 },
+    .{ .path = "navigation.headingMagnetic", .from = -360.01, .to = 360.01 },
+    .{ .path = "environment.wind.angleApparent", .from = -360.01, .to = 360.01 },
+    .{ .path = "environment.wind.directionTrue", .from = -360.01, .to = 360.01 },
+};
+
+/// If a boat can have this. A GPS with no fix can send 0, 0 as its place, and a
+/// boat there would have a chart, ships, and alarms for the wrong water.
+fn possible(path: []const u8, value: Value) bool {
+    switch (value) {
+        .none => return true,
+        .position => |p| {
+            if (p.lat == 0 and p.lon == 0) return false;
+            return @abs(p.lat) <= 90 and @abs(p.lon) <= 180;
+        },
+        .number => |n| {
+            if (!std.math.isFinite(n)) return false;
+            for (ranges) |r| if (std.mem.eql(u8, r.path, path)) return n >= r.from and n <= r.to;
+            return true;
+        },
+    }
 }
 
 fn jsonNumber(v: std.json.Value) !f64 {
@@ -649,6 +753,64 @@ test "a reading is live, then lost with its age, and never a made-up number" {
         try t.expectEqual(Reading.State.lost, r.state);
         try t.expect(std.math.isNan(r.value));
         try t.expectEqual(@as(f64, 0), r.age_s);
+    }
+}
+
+test "a source with no value leaves the path to the next one that has it" {
+    var s = try Store.init(t.allocator);
+    defer s.deinit();
+    const path = "navigation.position";
+    try s.registerSource(1);
+    try s.registerSource(2);
+    // The first GPS has no fix, and the second one has.
+    try s.set(path, "null", 1_000, 1);
+    try s.set(path, pos_b, 1_000, 2);
+    const got = s.readElected(path, 1_500).?;
+    try t.expectEqual(@as(SourceId, 2), got.source);
+    try t.expectApproxEqAbs(@as(f64, 39.0), got.value.position.lat, 1e-9);
+
+    // When the second one is silent, the word of the first one counts: it has none.
+    try s.set(path, "null", 60_000, 1);
+    try t.expect(s.readElected(path, 60_500).?.value == .none);
+
+    // With a fix again the first one takes the path back.
+    try s.set(path, pos_b, 61_000, 2);
+    try s.set(path, pos_a, 61_000, 1);
+    try t.expectEqual(@as(SourceId, 1), s.readElected(path, 61_500).?.source);
+}
+
+test "a number that no boat can have is no value" {
+    var s = try Store.init(t.allocator);
+    defer s.deinit();
+    try s.registerSource(1);
+    const speed = "navigation.speedOverGround";
+    const course = "navigation.courseOverGroundTrue";
+    const depth = "environment.depth.belowTransducer";
+    const Case = struct { []const u8, []const u8, bool };
+    for ([_]Case{
+        .{ speed, "0", true },          .{ speed, "26", true },
+        .{ speed, "-1", false },        .{ speed, "1000000000", false },
+        .{ course, "360", true },       .{ course, "-57.3", true },
+        .{ course, "57295779", false }, .{ depth, "0", true },
+        .{ depth, "10935", true },      .{ depth, "-3", false },
+        .{ depth, "99999", false },     .{ "environment.water.temperature", "-1", true },
+    }) |c| {
+        try s.set(c[0], c[1], 1_000, 1);
+        errdefer std.debug.print("{s} {s}\n", .{ c[0], c[1] });
+        try t.expectEqual(if (c[2]) Reading.State.live else .lost, s.reading(c[0], 1_000).state);
+    }
+    const Place = struct { []const u8, bool };
+    for ([_]Place{
+        .{ pos_a, true },
+        .{ "{\"lat\":0,\"lon\":0}", false },
+        // On the equator, and on the meridian of Greenwich
+        .{ "{\"lat\":0,\"lon\":9.5}", true },
+        .{ "{\"lat\":50.1,\"lon\":0}", true },
+        .{ "{\"lat\":200,\"lon\":9.5}", false },
+        .{ "{\"lat\":10,\"lon\":500}", false },
+    }) |c| {
+        try s.set("navigation.position", c[0], 1_000, 1);
+        try t.expectEqual(c[1], s.readElected("navigation.position", 1_000).?.value == .position);
     }
 }
 
@@ -853,4 +1015,54 @@ test "a clock that is set back does not make an old position fresh" {
     try t.expect(!r.stale);
     // It dies too. After a minute no position is fresh.
     try t.expect(s.readElected("navigation.position", 9 * h + h / 2 + 60_000).?.stale);
+}
+
+test "an old position stays old while a clock that was set back comes to its time again" {
+    var s = try Store.init(t.allocator);
+    defer s.deinit();
+    try s.set("navigation.position", pos_a, 100_000, 1);
+    _ = s.refresh(100_000);
+    try t.expect(!s.readElected("navigation.position", 100_000).?.stale);
+    // The last one of the GPS is nine seconds old. Then the clock goes back by fifteen.
+    _ = s.refresh(109_000);
+    for ([_]i64{ 94_000, 95_000, 100_000, 105_000, 106_000 }) |now| {
+        _ = s.refresh(now);
+        const r = s.readElected("navigation.position", now).?;
+        try t.expect(r.stale);
+        try t.expect(r.age_ms >= default_staleness_ms);
+    }
+    // A server that sends its last place again has nothing new.
+    try s.set("navigation.position", pos_a, 100_000, 1);
+    try t.expect(s.readElected("navigation.position", 100_000).?.stale);
+    // The GPS is back.
+    try s.set("navigation.position", pos_a, 106_500, 1);
+    try t.expect(!s.readElected("navigation.position", 106_500).?.stale);
+}
+
+test "somebody sets the clock, and each age stays as it was" {
+    for ([_]i64{ -15_000, -4_000, 3 * 3_600_000 }) |by| {
+        var s = try Store.init(t.allocator);
+        defer s.deinit();
+        const path = "navigation.position";
+        const sub = try s.subscribe(9, &.{path});
+        try s.set(path, pos_a, 100_000, 1);
+        _ = s.refresh(104_000);
+        s.clockSet(by, 104_100 + by);
+        // It is no news, and it has just the rest of its time.
+        try t.expectEqual(@as(usize, 0), s.refresh(104_100 + by));
+        try t.expectEqual(@as(i64, 4_100), s.readElected(path, 104_100 + by).?.age_ms);
+        try t.expect(s.readElected(path, 105_100 + by).?.stale);
+        // The server sends its last place again.
+        try s.set(path, pos_a, 100_000, 1);
+        _ = s.refresh(105_100 + by);
+        try t.expect(s.readElected(path, 100_000).?.stale);
+        try t.expect(s.hasChanges(sub));
+        // A new one that came just before the clock was seen.
+        try s.set(path, pos_b, 110_000, 1);
+        s.clockSet(500_000, 610_050);
+        try t.expectEqual(@as(i64, 50), s.readElected(path, 610_050).?.age_ms);
+        try s.set(path, pos_b, 109_990, 1);
+        s.clockSet(-500_000, 110_050);
+        try t.expectEqual(@as(i64, 60), s.readElected(path, 110_050).?.age_ms);
+    }
 }

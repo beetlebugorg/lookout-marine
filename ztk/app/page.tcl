@@ -58,6 +58,8 @@ namespace eval page {
     variable next 0
     # The first row of the foot, in `order`, or nothing
     variable foot ""
+    # 1 when the rows at the foot leave their room to the field and the keyboard
+    variable typing 0
     # The steps of the first start, while the page is one of them (app/setup/flow.tcl):
     # `back` runs for Back on the first page, `left` when the panel goes, `foot PAGE`
     # adds rows, and `close PAGE` gives the word in the place of the cross
@@ -167,7 +169,7 @@ proc page::Make {} {
     grid rowconfigure .page 1 -weight 1
     pack .page.top.close -side right
     pack .page.top.title -side left -padx {19 4}
-    bind .page.view <Configure> {+page::Wrap}
+    bind .page.view <Configure> {+page::Wrap; screen::Field}
     motion::pull {.page.top .page.top.title} .page page::close
     Turn
 }
@@ -232,7 +234,8 @@ proc page::Fill {} {
             incr n
         }
     }
-    if {$foot ne ""} { grid .page.foot -row 2 -column 0 -columnspan 3 -sticky ew } else { grid remove .page.foot }
+    variable typing
+    if {$foot ne "" && !$typing} { grid .page.foot -row 2 -column 0 -columnspan 3 -sticky ew } else { grid remove .page.foot }
     Side
     set deep [expr {[llength $trail] > ([Beside] ? 2 : 1)}]
     if {$title ne ""} { set name [{*}$title {*}$args] }
@@ -314,7 +317,7 @@ proc page::Place {x y width height is} {
 proc page::Need {} {
     set rows [expr {max([winfo reqheight .page.view.rows], [Beside] ? [winfo reqheight .page.side] + 16 : 0)}]
     set pad [dict get [grid info .page.view] -pady]
-    set low [expr {$::page::foot ne "" ? [winfo reqheight .page.foot] + [lindex [dict get [grid info .page.foot] -pady] end] : 0}]
+    set low [expr {$::page::foot ne "" && !$::page::typing ? [winfo reqheight .page.foot] + [lindex [dict get [grid info .page.foot] -pady] end] : 0}]
     expr {[winfo reqheight .page.top] + 8 + $rows + $low + [lindex $pad end] + 4}
 }
 
@@ -533,7 +536,9 @@ proc page::pick {name sub choices chosen command} {
     }
 }
 
-proc page::field {name sub text command enter {wrong 0}} {
+# `kind` is what the person writes, for the keys of a keyboard on the screen:
+# text, number, email, url, or position.
+proc page::field {name sub text command enter {wrong 0} {kind text}} {
     variable value
     lassign [Row field $name] w new
     if {$new} {
@@ -542,6 +547,7 @@ proc page::field {name sub text command enter {wrong 0}} {
         entry $w.c -textvariable ::page::value($w)
         ztk::class $w.c add field
         ztk::accessible $w.c -name $name
+        ztk::keyboard field $w.c -inputtype $kind
         label $w.text -anchor w -justify left
         ztk::class $w.text add sub
         grid $w.name -sticky w -padx 20 -pady {12 4}
@@ -610,7 +616,8 @@ proc page::parts {counts} {
     set all 0
     set text {}
     foreach {name n} $counts { incr all $n; if {$n} { lappend text "$name $n" } }
-    if {!$all} { grid remove $w; return }
+    # One color alone would look like work that goes on.
+    if {[llength $text] < 2} { grid remove $w; return }
     grid $w
     set text [join $text ", "]
     if {[dict get [ztk::accessible $w] -name] ne $text} { ztk::accessible $w -role image -name $text }

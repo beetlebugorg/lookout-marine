@@ -14,7 +14,7 @@ const ais_store = @import("../aisstore.zig");
 /// owned it was disabled — is emitted as `{"path":..,"value":null}` with no
 /// timestamp. A null value IS the removal; there is no separate "del" list, and
 /// a timestamp on a value that no longer exists would be a lie.
-pub fn writeStoreChanged(out: *std.ArrayList(u8), alloc: std.mem.Allocator, changes: []const vstore.Change, now: i64) !void {
+pub fn writeStoreChanged(out: *std.ArrayList(u8), alloc: std.mem.Allocator, changes: []const vstore.Change) !void {
     try out.appendSlice(alloc, "{\"values\":[");
     var first = true;
     var vbuf: [vstore.max_value_json]u8 = undefined;
@@ -28,7 +28,7 @@ pub fn writeStoreChanged(out: *std.ArrayList(u8), alloc: std.mem.Allocator, chan
             continue;
         };
         const text = pv.value.toJson(&vbuf) catch "null";
-        try out.print(alloc, ",\"value\":{s},\"ts\":{d},\"age_ms\":{d}}}", .{ text, pv.ts_ms, now - pv.ts_ms });
+        try out.print(alloc, ",\"value\":{s},\"ts\":{d},\"age_ms\":{d}}}", .{ text, pv.ts_ms, pv.age_ms });
     }
     try out.appendSlice(alloc, "]}");
 }
@@ -56,6 +56,7 @@ pub fn writeAisChanged(out: *std.ArrayList(u8), alloc: std.mem.Allocator, target
             if (tg.virtual_aton) try out.appendSlice(alloc, ",\"virtual\":true");
             if (tg.off_position) |v| try out.print(alloc, ",\"off_position\":{s}", .{if (v) "true" else "false"});
         }
+        if (tg.under_test) |v| try out.print(alloc, ",\"under_test\":{s}", .{if (v) "true" else "false"});
         try out.print(alloc, ",\"ts\":{d},\"age_ms\":{d}}}", .{ tg.ts_ms, now - tg.ts_ms });
     }
     try out.appendSlice(alloc, "]}");
@@ -184,7 +185,7 @@ test "STORE_CHANGED carries values, and a cleared path as a bare null" {
         } },
         .{ .path = "environment.depth.belowTransducer", .value = null },
     };
-    try writeStoreChanged(&out, a, &changes, 1_120);
+    try writeStoreChanged(&out, a, &changes);
     try t.expectEqualStrings(
         "{\"values\":[" ++
             "{\"path\":\"navigation.position\",\"value\":{\"lat\":38.9763,\"lon\":-76.4767},\"ts\":1000,\"age_ms\":120}," ++

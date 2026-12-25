@@ -187,6 +187,21 @@ pub fn atlasCacheDir(alloc: std.mem.Allocator) ?[]u8 {
     return dir;
 }
 
+/// Which chart owns which ground takes the engine 4 seconds on a Pi 5 for all
+/// charts of NOAA. So its answer stays in a file of the cache for the next start.
+/// The engine checks each piece of it against the charts. A smaller library than
+/// this takes some milliseconds, and it leaves the file to the large one.
+const partition_charts = 200;
+var partition_mu: Lock = .{};
+
+/// The file of the partition, in `room`. Null: the engine works it out each time.
+fn partitionFile(room: *[std.fs.max_path_bytes]u8) ?[:0]const u8 {
+    var buf: [2 * std.fs.max_path_bytes]u8 = undefined;
+    var fixed = std.heap.FixedBufferAllocator.init(&buf);
+    const dir = atlasCacheDir(fixed.allocator()) orelse return null;
+    return std.fmt.bufPrintSentinel(room, "{s}/library.tpart", .{dir}, 0) catch null;
+}
+
 /// True when the atlas cache is already populated (the density-independent glyph
 /// atlas is present) — i.e. the next open will NOT need the one-time bake. The
 /// host queries this to show a "preparing symbols" message only on first run.
@@ -891,6 +906,8 @@ pub const Lookout = struct {
     zl_center: camera.Vec2 = .{ .x = 0, .y = 0 },
     zl_zoom: f64 = 0,
     zl_max: f64 = 22,
+    /// The answer of `coarsestScale`, and the view that it is for.
+    coarsest: ?struct { cam: camera.Camera, scale: i32 } = null,
     /// Set by the host on an OS memory warning; served at the next safe point.
     trim_requested: bool = false,
     /// True while a host surface is attached and frames can run. False between
@@ -2140,10 +2157,13 @@ pub const Lookout = struct {
     fn composeWorker(self: *Lookout) void {
         var err: cc.tile57_error = undefined;
         var c: ?*cc.tile57_compose = null;
-        // No partition path: the engine finds the sidecar its own bake wrote next
-        // to the archives, and builds one in memory if there is none. Where that
-        // file lives, and whether it is reusable, is the engine's business.
-        if (cc.tile57_compose_open(self.charts.items.ptr, self.charts.items.len, null, &c, &err) == cc.TILE57_OK and c != null) {
+        var room: [std.fs.max_path_bytes]u8 = undefined;
+        const file = if (self.charts.items.len < partition_charts) null else partitionFile(&room);
+        // One open at a time writes the file, and there can be more than one handle.
+        if (file != null) partition_mu.lock();
+        const st = cc.tile57_compose_open(self.charts.items.ptr, self.charts.items.len, if (file) |f| f.ptr else null, &c, &err);
+        if (file != null) partition_mu.unlock();
+        if (st == cc.TILE57_OK and c != null) {
             // charttable follows the style spec's 512 px world tile, while
             // S-101 lays its linestyle figures out in 256-px-per-tile space.
             // The composed tiles' linestyle rhythms are restated in ours. The
@@ -2201,6 +2221,7 @@ pub const Lookout = struct {
             self.engine_mu.unlock();
 
             self.zl_valid = false; // new partition — the cached per-view max is stale
+            self.coarsest = null;
             self.updateZoomLimits(); // refresh the zoom band; DON'T touch the view
             std.debug.print("composed {d} charts\n", .{self.charts.items.len});
             // The tiles on screen came from the old composition, so they hold
@@ -3952,11 +3973,44 @@ pub const Lookout = struct {
     // ---- pick (tap-to-identify) --------------------------------------------
     /// S-52 §10.8 cursor pick at a geographic point: `cb.feature` fires once per
     /// feature under it (class acronym + full S-57 attribute JSON + source cell).
-    /// Live overscale factor: 2^(zoom - deepest servable zoom at the centre),
-    /// clamped to >= 1. 1.0 = at or under the data's scale.
+    /// How much larger than its survey the chart is drawn, 1 for not at all. With
+    /// charts of more scales in view it is the number of the one that is enlarged
+    /// the most (S-52 PresLib e4.0.0 Part I 10.1.10.1): a harbor chart in the
+    /// middle says nothing about the coast chart beside it.
     pub fn overscale(self: *Lookout) f64 {
+        const scale = self.coarsestScale();
+        if (scale > 0) return @max(1.0, @as(f64, @floatFromInt(scale)) / self.scaleDenominator());
+        // A map by link, or a library with nothing here: only its zooms are known.
         const over = self.cam.zoom - self.viewMaxZoom();
         return if (over <= 0) 1.0 else std.math.exp2(over);
+    }
+
+    /// The denominator of the coarsest survey in view, or 0 when no chart says it.
+    /// Asked again only after the view has moved by 32 points or a tenth of a zoom.
+    /// On a turned chart it looks at the box around the view, so a chart that is
+    /// just outside of a corner counts too.
+    fn coarsestScale(self: *Lookout) i32 {
+        if (self.alt_style != null) return 0;
+        const cam = self.cam.*;
+        const c = self.compose orelse {
+            if (self.charts.items.len != 1) return 0;
+            var info: cc.tile57_info = undefined;
+            cc.tile57_chart_get_info(self.charts.items[0], &info);
+            return info.native_scale;
+        };
+        if (self.coarsest) |had| {
+            const near = 32.0 / (std.math.exp2(cam.zoom) * 512.0);
+            if (@abs(cam.center.x - had.cam.center.x) <= near and @abs(cam.center.y - had.cam.center.y) <= near and
+                @abs(cam.zoom - had.cam.zoom) <= 0.1 and @floor(cam.zoom) == @floor(had.cam.zoom) and
+                cam.vw == had.cam.vw and cam.vh == had.cam.vh and @abs(cam.rotation - had.cam.rotation) <= 0.1) return had.scale;
+        }
+        const box = craster.visibleBox(cam);
+        const nw = camera.worldToLonLat(.{ .x = box.x0, .y = box.y0 });
+        const se = camera.worldToLonLat(.{ .x = box.x1, .y = box.y1 });
+        const zoom: u8 = @intFromFloat(std.math.clamp(@floor(cam.zoom), 0, 24));
+        const scale = if (box.x1 - box.x0 >= 1) cc.tile57_compose_coarsest_scale(c, -180, se.y, 180, nw.y, zoom) else cc.tile57_compose_coarsest_scale(c, nw.x, se.y, se.x, nw.y, zoom);
+        self.coarsest = .{ .cam = cam, .scale = scale };
+        return scale;
     }
 
     /// A place on the chart and what the view says about it: all that a question
@@ -5382,7 +5436,7 @@ test "a NOAA download on its own handle runs through two chart handles closing" 
     try std.testing.expectEqual(@as(u32, 1), st.done);
 }
 
-test "a frame with the phase profile on stays within 256 KB of stack" {
+test "a frame with the phase profile on stays within the limit of the stack" {
     // A shell's UI thread has 1 MB on Windows. The profile's rows are 512 KB,
     // and prepareFrame and render test for a profile on every frame. The
     // thread is larger, and the probe measures how deep the frames went (see
@@ -5422,7 +5476,7 @@ test "a frame with the phase profile on stays within 256 KB of stack" {
     th.join();
     try std.testing.expect(l.frame_prof.?.n > 0);
     std.debug.print("frame stack: {d} KB\n", .{used / 1024});
-    try std.testing.expect(used < 256 * 1024);
+    try std.testing.expect(used < stackprobe.limit);
 }
 
 test "a chart added to one that the compositor refuses shows, and the first alone does too" {
@@ -5560,17 +5614,14 @@ fn expectAddedChart(refused: bool) !void {
 
 test "the plugins of LOOKOUT_PLUGINS load with no chart open" {
     if (!plugins_on) return error.SkipZigTest;
-    const env = struct {
-        extern "c" fn setenv(name: [*:0]const u8, value: [*:0]const u8, overwrite: c_int) c_int;
-        extern "c" fn unsetenv(name: [*:0]const u8) c_int;
-    };
+    const environ = @import("environ");
     // An empty folder is enough: the plugin layer is there once it was read.
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
     var buf: [128]u8 = undefined;
     const dir = try std.fmt.bufPrintSentinel(&buf, ".zig-cache/tmp/{s}", .{tmp.sub_path[0..]}, 0);
-    _ = env.setenv("LOOKOUT_PLUGINS", dir.ptr, 1);
-    defer _ = env.unsetenv("LOOKOUT_PLUGINS");
+    environ.set("LOOKOUT_PLUGINS", dir.ptr);
+    defer environ.unset("LOOKOUT_PLUGINS");
     marks.test_support_dir = dir;
     defer marks.test_support_dir = null;
     cachedir.setRoot(dir);

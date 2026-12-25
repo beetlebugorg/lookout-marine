@@ -143,6 +143,8 @@ fn publish(conn: *Connection, talker: []const u8, sentence: parser.Sentence) voi
     if (ups.slice().len == 0) return;
     const hold = &conn.state.hold;
     const who = lk.sourceId(talker);
+    // Its place gets old in the store, so the chart says it and the alarm comes.
+    if (conn.state.frozen.repeats(who, sentence)) return;
     const now = lk.monoMs();
     var p = lk.Publish.from(conn);
     for (ups.slice()) |u| {
@@ -154,8 +156,10 @@ fn publish(conn: *Connection, talker: []const u8, sentence: parser.Sentence) voi
                     p.number(u.path.text(), v);
                     // No variation, no true heading: ownship says so.
                     const variation = u.variation orelse conn.state.variation.get(now) orelse continue;
-                    if (hold.take(.heading_true, who, .derived, now, now))
-                        p.number(paths.Path.heading_true.text(), lk.trueHeading(v, variation));
+                    const path = paths.Path.heading_true.text();
+                    if (lk.trueHeading(v, variation)) |deg| {
+                        if (hold.take(.heading_true, who, .derived, now, now)) p.number(path, deg);
+                    } else if (hold.drop(.heading_true, who, .derived)) p.clear(path);
                 },
                 else => p.number(u.path.text(), v),
             },
@@ -219,6 +223,7 @@ fn upsertTarget(conn: *Connection, v: parser.Vdm) void {
         .aton_type = f.aton_type,
         .virtual_aton = f.virtual_aton,
         .off_position = f.off_position,
+        .under_test = f.under_test,
     };
     if (f.name) |n| target.name_str.set(n);
     u.target(target);

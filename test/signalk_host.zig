@@ -24,6 +24,7 @@ const std = @import("std");
 const host = @import("host");
 
 const broker = host.broker;
+const net = host.net;
 const vstore = host.store;
 const aisstore = host.aisstore;
 
@@ -73,7 +74,7 @@ const Server = struct {
     ws: bool = false,
     /// The hello and the deltas, one document in each line.
     stream: []const u8 = recorded,
-    fd: std.c.fd_t = -1,
+    fd: net.Socket = net.invalid,
     port: u16 = 0,
     thread: ?std.Thread = null,
     stop: std.atomic.Value(bool) = .init(false),
@@ -86,18 +87,7 @@ const Server = struct {
     first_request_len: std.atomic.Value(u32) = .init(0),
 
     fn open(self: *Server) !void {
-        const fd = std.c.socket(std.c.AF.INET, std.c.SOCK.STREAM, 0);
-        if (fd < 0) return error.SocketFailed;
-        errdefer _ = std.c.close(fd);
-        var yes: c_int = 1;
-        _ = std.c.setsockopt(fd, std.c.SOL.SOCKET, std.c.SO.REUSEADDR, &yes, @sizeOf(c_int));
-        var addr = std.c.sockaddr.in{ .port = 0, .addr = std.mem.nativeToBig(u32, 0x7f00_0001) };
-        if (std.c.bind(fd, @ptrCast(&addr), @sizeOf(@TypeOf(addr))) != 0) return error.BindFailed;
-        if (std.c.listen(fd, 4) != 0) return error.ListenFailed;
-        var len: std.c.socklen_t = @sizeOf(@TypeOf(addr));
-        if (std.c.getsockname(fd, @ptrCast(&addr), &len) != 0) return error.SockNameFailed;
-        self.fd = fd;
-        self.port = std.mem.bigToNative(u16, addr.port);
+        self.fd = try net.listen4(&self.port);
         self.thread = try std.Thread.spawn(.{}, run, .{self});
     }
 
@@ -105,15 +95,15 @@ const Server = struct {
         self.stop.store(true, .release);
         if (self.thread) |th| th.join();
         self.thread = null;
-        if (self.fd >= 0) _ = std.c.close(self.fd);
-        self.fd = -1;
+        if (net.valid(self.fd)) net.close(self.fd);
+        self.fd = net.invalid;
     }
 
     fn run(self: *Server) void {
         while (!self.stop.load(.acquire)) {
             const peer = acceptOne(self.fd) orelse continue;
-            defer _ = std.c.close(peer);
-            noSigPipe(peer);
+            defer net.close(peer);
+            net.noSigPipe(peer);
             _ = self.accepted.fetchAdd(1, .monotonic);
 
             var lines = std.mem.splitScalar(u8, std.mem.trimEnd(u8, self.stream, "\n"), '\n');
@@ -141,22 +131,22 @@ const Server = struct {
     }
 
     /// One document, framed the way this server's transport frames it.
-    fn send(self: *Server, peer: std.c.fd_t, doc: []const u8) bool {
+    fn send(self: *Server, peer: net.Socket, doc: []const u8) bool {
         return if (self.ws) writeWsText(peer, doc) else writeLine(peer, doc);
     }
 
     /// The RFC 6455 handshake, from the server's side. The accept hash is
     /// computed with the host's own `acceptFor`, which is the thing under
     /// test on the other end of the socket.
-    fn upgrade(self: *Server, peer: std.c.fd_t) bool {
+    fn upgrade(self: *Server, peer: net.Socket) bool {
         var head: [2048]u8 = undefined;
         var used: usize = 0;
         const until = broker.monoMs() + deadline_ms;
         while (std.mem.indexOf(u8, head[0..used], "\r\n\r\n") == null) {
             if (self.stop.load(.acquire) or broker.monoMs() > until or used == head.len) return false;
-            var fds = [_]std.c.pollfd{.{ .fd = peer, .events = std.c.POLL.IN, .revents = 0 }};
-            if ((std.posix.poll(&fds, 50) catch return false) <= 0) continue;
-            const n = std.c.read(peer, head[used..].ptr, head.len - used);
+            var fds = [_]net.pollfd{.{ .fd = peer, .events = net.POLL.IN, .revents = 0 }};
+            if (net.poll(&fds, 50) == 0) continue;
+            const n = net.recv(peer, head[used..]);
             if (n <= 0) return false;
             used += @intCast(n);
         }
@@ -180,15 +170,14 @@ const Server = struct {
     /// Read until the client asks for something. A Signal K stream starts with
     /// no subscription on either transport, so a plugin that never sends one
     /// gets no deltas and this test times out.
-    fn awaitSubscribe(self: *Server, peer: std.c.fd_t) bool {
+    fn awaitSubscribe(self: *Server, peer: net.Socket) bool {
         const until = broker.monoMs() + deadline_ms;
         var buf: [2048]u8 = undefined;
         var len: usize = 0;
         while (!self.stop.load(.acquire) and broker.monoMs() < until) {
-            var fds = [_]std.c.pollfd{.{ .fd = peer, .events = std.c.POLL.IN, .revents = 0 }};
-            const n = std.posix.poll(&fds, 50) catch return false;
-            if (n <= 0) continue;
-            const got = std.c.read(peer, buf[len..].ptr, buf.len - len);
+            var fds = [_]net.pollfd{.{ .fd = peer, .events = net.POLL.IN, .revents = 0 }};
+            if (net.poll(&fds, 50) == 0) continue;
+            const got = net.recv(peer, buf[len..]);
             if (got <= 0) return false;
             len += @intCast(got);
             var frame: [2048]u8 = undefined;
@@ -214,7 +203,7 @@ const Server = struct {
 
 /// One pretend NMEA gateway, so the two plugins can contend for one path.
 const NmeaFeed = struct {
-    fd: std.c.fd_t = -1,
+    fd: net.Socket = net.invalid,
     port: u16 = 0,
     /// A whole sentence with its checksum, terminated.
     line: []const u8,
@@ -223,18 +212,7 @@ const NmeaFeed = struct {
     accepted: std.atomic.Value(u32) = .init(0),
 
     fn open(self: *NmeaFeed) !void {
-        const fd = std.c.socket(std.c.AF.INET, std.c.SOCK.STREAM, 0);
-        if (fd < 0) return error.SocketFailed;
-        errdefer _ = std.c.close(fd);
-        var yes: c_int = 1;
-        _ = std.c.setsockopt(fd, std.c.SOL.SOCKET, std.c.SO.REUSEADDR, &yes, @sizeOf(c_int));
-        var addr = std.c.sockaddr.in{ .port = 0, .addr = std.mem.nativeToBig(u32, 0x7f00_0001) };
-        if (std.c.bind(fd, @ptrCast(&addr), @sizeOf(@TypeOf(addr))) != 0) return error.BindFailed;
-        if (std.c.listen(fd, 4) != 0) return error.ListenFailed;
-        var len: std.c.socklen_t = @sizeOf(@TypeOf(addr));
-        if (std.c.getsockname(fd, @ptrCast(&addr), &len) != 0) return error.SockNameFailed;
-        self.fd = fd;
-        self.port = std.mem.bigToNative(u16, addr.port);
+        self.fd = try net.listen4(&self.port);
         self.thread = try std.Thread.spawn(.{}, run, .{self});
     }
 
@@ -242,15 +220,15 @@ const NmeaFeed = struct {
         self.stop.store(true, .release);
         if (self.thread) |th| th.join();
         self.thread = null;
-        if (self.fd >= 0) _ = std.c.close(self.fd);
-        self.fd = -1;
+        if (net.valid(self.fd)) net.close(self.fd);
+        self.fd = net.invalid;
     }
 
     fn run(self: *NmeaFeed) void {
         while (!self.stop.load(.acquire)) {
             const peer = acceptOne(self.fd) orelse continue;
-            defer _ = std.c.close(peer);
-            noSigPipe(peer);
+            defer net.close(peer);
+            net.noSigPipe(peer);
             _ = self.accepted.fetchAdd(1, .monotonic);
             while (!self.stop.load(.acquire)) {
                 if (!writeAll(peer, self.line)) break;
@@ -260,27 +238,16 @@ const NmeaFeed = struct {
     }
 };
 
-fn acceptOne(fd: std.c.fd_t) ?std.c.fd_t {
-    var fds = [_]std.c.pollfd{.{ .fd = fd, .events = std.c.POLL.IN, .revents = 0 }};
-    const n = std.posix.poll(&fds, 50) catch return null;
-    if (n <= 0) return null;
-    const peer = std.c.accept(fd, null, null);
-    return if (peer < 0) null else peer;
-}
-
-/// macOS raises SIGPIPE on a write to a socket the plugin closed; the error
-/// return is enough.
-fn noSigPipe(peer: std.c.fd_t) void {
-    if (@hasDecl(std.c.SO, "NOSIGPIPE")) {
-        var yes: c_int = 1;
-        _ = std.c.setsockopt(peer, std.c.SOL.SOCKET, std.c.SO.NOSIGPIPE, &yes, @sizeOf(c_int));
-    }
+fn acceptOne(fd: net.Socket) ?net.Socket {
+    var fds = [_]net.pollfd{.{ .fd = fd, .events = net.POLL.IN, .revents = 0 }};
+    if (net.poll(&fds, 50) == 0) return null;
+    return net.accept(fd) catch null;
 }
 
 /// One unmasked server text frame. A server frame is never masked (RFC 6455
 /// section 5.1), and a client that unmasked one anyway would pass this test
 /// while failing against a real server.
-fn writeWsText(fd: std.c.fd_t, payload: []const u8) bool {
+fn writeWsText(fd: net.Socket, payload: []const u8) bool {
     var head: [4]u8 = undefined;
     var n: usize = 0;
     head[0] = 0x81;
@@ -316,15 +283,15 @@ fn readWsText(raw: []const u8, out: []u8) ?[]const u8 {
     return out[0..len];
 }
 
-fn writeLine(fd: std.c.fd_t, line: []const u8) bool {
+fn writeLine(fd: net.Socket, line: []const u8) bool {
     // CR LF, which is the terminator the Signal K TCP stream specifies.
     return writeAll(fd, line) and writeAll(fd, "\r\n");
 }
 
-fn writeAll(fd: std.c.fd_t, data: []const u8) bool {
+fn writeAll(fd: net.Socket, data: []const u8) bool {
     var off: usize = 0;
     while (off < data.len) {
-        const n = std.c.write(fd, data.ptr + off, data.len - off);
+        const n = net.send(fd, data[off..]);
         if (n <= 0) return false;
         off += @intCast(n);
     }

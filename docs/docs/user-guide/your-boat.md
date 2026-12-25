@@ -18,7 +18,9 @@ than about 9 mm on the screen.
 Two lines run out of it.
 
 - **The heading line** is short and always has the same length. It shows where the
-  bow points, from the compass.
+  bow points, from the compass. At anchor it goes, and also when
+  the boat stands still over the ground against a current, so that it does not read as a
+  way that the boat makes. It comes back at one knot.
 - **The course line** is longer and has a small circle on its end. It shows your
   way over the ground, from the GPS. It reaches as far as you travel in six
   minutes. You can change that time under **Ships** in the settings.
@@ -39,10 +41,11 @@ anchor the hull does not show how the boat swings.
 
 ## Reading the port and starboard laylines
 
-If your instruments send the true wind direction, four more dashed lines run out of
-the boat. Each is one nautical mile long, red for the port tack and green for the
-starboard tack. Two show the course close to the wind. The other two show the
-course away from it. They go as soon as the wind stops coming.
+If your instruments send the true wind direction, two more lines run out of the boat,
+one for each tack. Each is one nautical mile long, red for the port tack and green for
+the starboard tack. While the bow points to windward they show the course close to the
+wind. When the boat turns away from the wind they show the course before it. They go as
+soon as the wind stops coming.
 
 Set the angles under **Display** in the settings. They begin at 45 degrees upwind
 and 170 degrees downwind, both from the true wind.
@@ -69,9 +72,13 @@ up, and goes on turning with your boat. Press the compass again for north up.
 
 ## Losing the position and getting it back
 
-If no position arrives for five seconds, the boat goes from the chart, together
-with its lines and its track. The bar says how long there has been no position.
-Lookout leaves no boat at the last place, as that would be wrong.
+If no position arrives for five seconds, the boat turns into an open outline at the
+last place that it reported. Its two lines go, as nobody knows where it points or goes
+now. The bar says how long there has been no position.
+
+**The open outline is not where you are.** It is where you were. It stays until a new
+position comes, also after you press OK on the alarm. It goes when you change or switch
+off the connection that gave the position.
 
 When the position comes back, the boat shows again. The chart follows it again if
 it did so before.

@@ -84,8 +84,9 @@ the ring for you. Each takes a style struct:
 Lookout resolves each one for the day, dusk and night schemes.
 
 **The symbols are** `ownship`, `target`, `aton`, `aton_virtual`, `target_old`,
-`aton_old` and `distress`. The two old ones are an outline with a cross over it, for
-a target that nobody has heard for some time. `distress` is a circle with a cross in
+`aton_old`, `ownship_old` and `distress`. `target_old` and `aton_old` are an outline
+with a cross over it, for a target that nobody has heard for some time. `ownship_old`
+is the open outline of the boat, for its last place when the position is lost. `distress` is a circle with a cross in
 it, for the beacon of somebody in need. For a
 shape of your own, a dial or a ring or a rose, draw it with
 [a canvas](canvas.md).

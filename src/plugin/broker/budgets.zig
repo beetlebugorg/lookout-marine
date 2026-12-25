@@ -167,9 +167,14 @@ pub const Plugin = struct {
     /// it stops for good. A restart keeps this. Only the thread of the plugin
     /// writes and reads it.
     brought: Brought = .{},
+    /// Wall clock, when the person last changed it or took a right from it, or null
+    /// when it gave a position since. See `Broker.dropSwitchedOff`.
+    fix_off_ms: ?i64 = null,
     /// Its vessel-store subscription, once it has called `subscribe`.
     sub: ?vstore.SubId = null,
     ais_sub: bool = false,
+    /// True while this plugin has not been sent the newest targets.
+    ais_owed: bool = false,
     view_sub: bool = false,
     /// True while this plugin is owed a VIEW_CHANGED whatever the dedupe says:
     /// it just subscribed, or its last one was dropped on a full queue.

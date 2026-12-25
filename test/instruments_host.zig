@@ -19,6 +19,7 @@ const host = @import("host");
 const overlay = @import("overlay");
 
 const broker = host.broker;
+const net = host.net;
 const vstore = host.store;
 const aisstore = host.aisstore;
 
@@ -39,56 +40,53 @@ const heading_path = "navigation.headingTrue";
 /// A server that takes one client and writes what the test hands it. It has no
 /// loop of its own, so the test decides who talks and who is silent.
 const Wire = struct {
-    fd: std.c.fd_t = -1,
-    peer: std.c.fd_t = -1,
+    fd: net.Socket = net.invalid,
+    peer: net.Socket = net.invalid,
     port: u16 = 0,
 
     fn open(self: *Wire) !void {
-        const fd = std.c.socket(std.c.AF.INET, std.c.SOCK.STREAM, 0);
-        if (fd < 0) return error.SocketFailed;
-        errdefer _ = std.c.close(fd);
-        var addr = std.c.sockaddr.in{ .port = 0, .addr = std.mem.nativeToBig(u32, 0x7f00_0001) };
-        if (std.c.bind(fd, @ptrCast(&addr), @sizeOf(@TypeOf(addr))) != 0) return error.BindFailed;
-        if (std.c.listen(fd, 4) != 0) return error.ListenFailed;
-        var len: std.c.socklen_t = @sizeOf(@TypeOf(addr));
-        if (std.c.getsockname(fd, @ptrCast(&addr), &len) != 0) return error.SockNameFailed;
-        self.fd = fd;
-        self.port = std.mem.bigToNative(u16, addr.port);
+        self.fd = try net.listen4(&self.port);
     }
 
     fn accept(self: *Wire) !void {
-        var fds = [_]std.c.pollfd{.{ .fd = self.fd, .events = std.c.POLL.IN, .revents = 0 }};
-        if (try std.posix.poll(&fds, @intCast(deadline_ms)) <= 0) return error.NobodyDialled;
-        self.peer = std.c.accept(self.fd, null, null);
-        if (self.peer < 0) return error.AcceptFailed;
-        if (@hasDecl(std.c.SO, "NOSIGPIPE")) {
-            var yes: c_int = 1;
-            _ = std.c.setsockopt(self.peer, std.c.SOL.SOCKET, std.c.SO.NOSIGPIPE, &yes, @sizeOf(c_int));
-        }
+        var fds = [_]net.pollfd{.{ .fd = self.fd, .events = net.POLL.IN, .revents = 0 }};
+        if (net.poll(&fds, @intCast(deadline_ms)) == 0) return error.NobodyDialled;
+        self.peer = try net.accept(self.fd);
+        net.noSigPipe(self.peer);
     }
 
     fn close(self: *Wire) void {
-        if (self.peer >= 0) _ = std.c.close(self.peer);
-        if (self.fd >= 0) _ = std.c.close(self.fd);
+        if (net.valid(self.peer)) net.close(self.peer);
+        if (net.valid(self.fd)) net.close(self.fd);
         self.* = .{};
     }
 
     fn write(self: *Wire, data: []const u8) !void {
         var off: usize = 0;
         while (off < data.len) {
-            const n = std.c.write(self.peer, data.ptr + off, data.len - off);
+            const n = net.send(self.peer, data[off..]);
             if (n <= 0) return error.WriteFailed;
             off += @intCast(n);
         }
     }
 
-    /// One NMEA 0183 sentence, with its checksum.
+    /// One NMEA 0183 sentence, with its checksum. The time of an RMC, 120000 in the
+    /// tests, moves on: a receiver whose time stands counts as one that hangs. It has
+    /// thousandths, so each sentence is a new one and a test can measure a silence.
     fn nmea(self: *Wire, comptime fmt: []const u8, args: anytype) !void {
         var body: [100]u8 = undefined;
-        const b = try std.fmt.bufPrint(&body, fmt, args);
+        var timed: [104]u8 = undefined;
+        var b: []const u8 = try std.fmt.bufPrint(&body, fmt, args);
+        const old = "120000";
+        if (std.mem.indexOf(u8, b, "RMC," ++ old ++ ",")) |rmc| {
+            const at = rmc + 4;
+            const ms: u64 = @intCast(broker.monoMs());
+            const s = ms / 1000;
+            b = try std.fmt.bufPrint(&timed, "{s}{d:0>2}{d:0>2}{d:0>2}.{d:0>3}{s}", .{ b[0..at], s / 3600 % 24, s / 60 % 60, s % 60, ms % 1000, b[at + old.len ..] });
+        }
         var sum: u8 = 0;
         for (b) |c| sum ^= c;
-        var line: [110]u8 = undefined;
+        var line: [114]u8 = undefined;
         try self.write(try std.fmt.bufPrint(&line, "${s}*{X:0>2}\r\n", .{ b, sum }));
     }
 
@@ -201,17 +199,27 @@ const Boat = struct {
         try self.h.start();
 
         try self.wire.open();
+        try self.row(kind, mmsi, true);
+        try self.wire.accept();
+        if (kind == .signalk) try self.wire.write("{\"name\":\"made up\",\"version\":\"2.0.0\",\"roles\":[\"master\"],\"self\":\"vessels.urn:mrn:signalk:uuid:11111111-2222-4333-8444-555555555555\"}\r\n");
+    }
+
+    /// Write the one row of the connection.
+    fn row(self: *Boat, kind: Kind, mmsi: []const u8, on: bool) !void {
         var cfg: [240]u8 = undefined;
         try self.h.configSet(switch (kind) {
             .nmea => nmea_id,
             .signalk => sk_id,
         }, try std.fmt.bufPrint(
             &cfg,
-            "{{\"{s}\":[{{\"id\":\"c-boat\",\"name\":\"Boat\",\"host\":\"127.0.0.1\",\"port\":{d},\"mmsi\":\"{s}\",\"enabled\":true}}]}}",
-            .{ if (kind == .nmea) "connections" else "servers", self.wire.port, mmsi },
+            "{{\"{s}\":[{{\"id\":\"c-boat\",\"name\":\"Boat\",\"host\":\"127.0.0.1\",\"port\":{d},\"mmsi\":\"{s}\",\"enabled\":{}}}]}}",
+            .{ if (kind == .nmea) "connections" else "servers", self.wire.port, mmsi, on },
         ));
-        try self.wire.accept();
-        if (kind == .signalk) try self.wire.write("{\"name\":\"made up\",\"version\":\"2.0.0\",\"roles\":[\"master\"],\"self\":\"vessels.urn:mrn:signalk:uuid:11111111-2222-4333-8444-555555555555\"}\r\n");
+    }
+
+    /// As a person does it, with the switch of the row.
+    fn switchOff(self: *Boat, kind: Kind) !void {
+        try self.row(kind, "", false);
     }
 
     fn deinit(self: *Boat) void {
@@ -243,6 +251,34 @@ const Boat = struct {
         defer self.ov.mu.unlock();
         const o = self.ov.objs.get(own_id ++ "/ownship") orelse return null;
         return o.rot_deg;
+    }
+
+    /// Where the open hull of a lost position is, or null when there is none.
+    fn lastPlace(self: *Boat) ?[2]f64 {
+        self.ov.mu.lock();
+        defer self.ov.mu.unlock();
+        const o = self.ov.objs.get(own_id ++ "/last") orelse return null;
+        return if (o.sym == .ownship_old and !o.ship_anchor) o.at else null;
+    }
+
+    fn shows(self: *Boat, comptime object: []const u8) bool {
+        self.ov.mu.lock();
+        defer self.ov.mu.unlock();
+        return self.ov.objs.get(own_id ++ "/" ++ object) != null;
+    }
+
+    /// True when nothing of the boat is on the chart.
+    fn gone(self: *Boat) bool {
+        return !self.shows("ownship") and !self.shows("last") and !self.shows("track");
+    }
+
+    /// Wait until `is` says true, and say how long that took.
+    fn waitFor(self: *Boat, comptime is: fn (*Boat) bool) !i64 {
+        const from = broker.monoMs();
+        while (broker.monoMs() - from < deadline_ms) : (broker.sleepMs(20)) {
+            if (is(self)) return broker.monoMs() - from;
+        }
+        return error.TestUnexpectedResult;
     }
 
     /// True while the chart shows the line that says where the bow points.
@@ -338,6 +374,59 @@ test "two receivers behind one NMEA 0183 row do not make the boat jump" {
 
 test "two receivers behind one Signal K row do not make the boat jump" {
     try twoReceivers(.signalk);
+}
+
+/// The last place of the boat stays on the chart as an open hull, with no line that
+/// says where it points or goes. It goes with a new position, or with the connection
+/// that the person switches off.
+fn lostPosition(kind: Kind) !void {
+    var boat: Boat = undefined;
+    try boat.start(std.testing.allocator, kind);
+    defer boat.deinit();
+    const is = struct {
+        fn boatThere(b: *Boat) bool {
+            return b.shows("ownship") and !b.shows("last");
+        }
+        fn hollow(b: *Boat) bool {
+            return b.lastPlace() != null;
+        }
+        fn nothing(b: *Boat) bool {
+            return b.gone();
+        }
+    };
+
+    broker.sleepMs(2_500);
+    try must(boat.gone(), "with no position yet there is no boat and no last place");
+
+    try fix(&boat, kind, .first);
+    _ = try boat.waitFor(is.boatThere);
+    // Signal K can say that the receiver has no position. NMEA goes silent.
+    if (kind == .signalk) try boat.wire.delta("gps.GP", position_path, "null");
+    const took = try boat.waitFor(is.hollow);
+    if (kind == .nmea) try must(took > 3_000, "a short gap changes nothing");
+    try must(took < 7_000, "the open hull comes when the position is old");
+    try must(!boat.shows("ownship"), "and no solid boat beside it");
+    for ([_]bool{ boat.shows("hdg"), boat.shows("cog"), boat.shows("cog_end") }) |line|
+        try must(!line, "no line says where the boat points or goes");
+    try must(near(boat.lastPlace().?[1], west_lat), "it is at the last place");
+    try must(boat.says("no position"), "and the plugin says why");
+    broker.sleepMs(6_000);
+    try must(boat.lastPlace() != null, "it stays");
+
+    try fix(&boat, kind, .second);
+    _ = try boat.waitFor(is.boatThere);
+
+    try boat.switchOff(kind);
+    _ = try boat.waitFor(is.nothing);
+    try boat.healthy();
+}
+
+test "a lost NMEA 0183 position leaves an open hull at the last place" {
+    try lostPosition(.nmea);
+}
+
+test "a lost Signal K position leaves an open hull at the last place" {
+    try lostPosition(.signalk);
 }
 
 /// Send until the hull has `want`, or the time is over.
@@ -604,4 +693,64 @@ test "a Signal K server that mixes our transponder into the boat does not move i
         broker.sleepMs(40);
     }
     try boat.healthy();
+}
+
+test "a GPS that hangs and repeats its last sentence loses its position" {
+    var boat: Boat = undefined;
+    try boat.start(std.testing.allocator, .nmea);
+    defer boat.deinit();
+    // The time is not the 120000 that moves on.
+    const old = "GPRMC,115959,A,3830.000,N,07628.000,W,6.0,90.0,250826,,,A";
+    const from = broker.monoMs();
+    var live_ms: i64 = 0;
+    while (broker.monoMs() - from < 9_000) : (broker.sleepMs(200)) {
+        try boat.wire.nmea(old, .{});
+        const r = boat.vessels.readElected(position_path, broker.wallMs()) orelse continue;
+        if (!r.stale) live_ms = broker.monoMs() - from;
+    }
+    try must(live_ms > 1_000, "the first sentence is a position");
+    try must(live_ms < 8_000, "and the same one again is none");
+    // It works again.
+    const until = broker.monoMs() + deadline_ms;
+    while (broker.monoMs() < until) : (broker.sleepMs(100)) {
+        try boat.wire.nmea("GPRMC,120000,A,3830.000,N,07628.000,W,6.0,90.0,250826,,,A", .{});
+        const r = boat.vessels.readElected(position_path, broker.wallMs()) orelse continue;
+        if (!r.stale) return;
+    }
+    return error.TimedOut;
+}
+
+test "a GPS that hangs behind a Signal K server loses its position" {
+    var boat: Boat = undefined;
+    try boat.start(std.testing.allocator, .signalk);
+    defer boat.deinit();
+    const Gps = struct {
+        fn says(b: *Boat, time: []const u8) !void {
+            var line: [400]u8 = undefined;
+            try b.wire.write(try std.fmt.bufPrint(&line, "{{\"context\":\"vessels.self\",\"updates\":[{{\"$source\":\"gps.GP\",\"timestamp\":\"{s}\"," ++
+                "\"values\":[{{\"path\":\"navigation.position\",\"value\":{{\"latitude\":38.5,\"longitude\":-76.4667}}}}]}}]}}\r\n", .{time}));
+        }
+        fn live(b: *Boat) bool {
+            const r = b.vessels.readElected(position_path, broker.wallMs()) orelse return false;
+            return !r.stale;
+        }
+    };
+    const from = broker.monoMs();
+    var live_ms: i64 = 0;
+    while (broker.monoMs() - from < 9_000) : (broker.sleepMs(200)) {
+        try Gps.says(&boat, "2026-08-25T11:59:59.000Z");
+        if (Gps.live(&boat)) live_ms = broker.monoMs() - from;
+    }
+    try must(live_ms > 1_000, "the first fix is a position");
+    try must(live_ms < 8_000, "and the same one again is none");
+    // It works again, at the same place.
+    const until = broker.monoMs() + deadline_ms;
+    var s: u32 = 0;
+    while (broker.monoMs() < until) : (broker.sleepMs(200)) {
+        var time: [24]u8 = undefined;
+        try Gps.says(&boat, try std.fmt.bufPrint(&time, "2026-08-25T12:00:{d:0>2}.000Z", .{s % 60}));
+        s += 1;
+        if (Gps.live(&boat)) return;
+    }
+    return error.TimedOut;
 }

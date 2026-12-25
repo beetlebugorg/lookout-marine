@@ -30,7 +30,9 @@ Two lines run out of the triangle, the same pair as on
 **A red circle with a cross in it is somebody in need:** a person in the water, a life
 raft, or an emergency beacon. It is larger than a ship, it stands at the top of the
 list, and no setting hides it. When the beacon falls silent, its last place stays on the
-chart for ten minutes. A beacon that somebody only tests looks the same.
+chart for ten minutes. **Its first signal sounds the alarm,** near or far, and the switch of
+the collision alarm does not stop it. A beacon that somebody only tests says
+"only a test" and makes no sound.
 
 ## Reading the data of a ship
 
@@ -116,6 +118,14 @@ it when the ship itself is closer than your limit.
 
 Look around, and act by the rules of the road. AIS can be wrong, and small boats often have
 none. Then press **OK** to end the tone.
+
+To see where the ship is, touch the words of the banner. The chart then shows the ship and
+your boat together. That does not end the tone. **Back to boat** takes the chart back. A
+banner with no arrow beside **OK** has no place to show.
+
+When you do not answer and the danger ends, the banner stays, so that you learn of it
+later. It says that the ship **is clear now**, and from when to when it was close. It is
+not red, and two low notes sound every 30 seconds until you press **OK**.
 
 The same ship sounds again when it was clear of you for half a minute and comes back.
 

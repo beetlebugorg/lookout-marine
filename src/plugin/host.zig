@@ -70,6 +70,8 @@ pub const wasm = @import("wasm.zig");
 pub const store = @import("store.zig");
 pub const aisstore = @import("aisstore.zig");
 pub const broker = @import("broker.zig");
+/// The sockets of both systems, for a test that plays the other end.
+pub const net = @import("net.zig");
 const stack = @import("stack.zig");
 pub const webio = @import("webio.zig");
 
@@ -199,16 +201,17 @@ fn sourceSpan(m: *const Manifest) u32 {
 /// How long a plugin may stay inside ONE module call before the watchdog
 /// terminates it.
 ///
-/// A second is enormous for an event handler — the prototype's four take
-/// microseconds — and small enough that a mariner watching a stuck plugin
-/// disappear never sees the chart stall. Precision is one tick of the broker's
-/// 100 ms I/O loop, so the kill lands between budget and budget + 100 ms; the
-/// number is a floor on patience, not a deadline anybody meets exactly.
+/// This is time on the clock, and not the work of the plugin. On a slow computer
+/// that has much else to do, the AIS plugin with 200 ships needs more than a
+/// second for one event. With a budget of one second it was stopped four times,
+/// and then there was no collision alarm. A plugin that hangs delays only itself,
+/// so five seconds cost little. Precision is one tick of the broker's 100 ms I/O
+/// loop, so the kill lands between budget and budget + 100 ms.
 ///
 /// One budget for every plugin. Per-plugin budgets out of the manifest, and
 /// criticality tiers that would let a chart-drawing plugin die while the
 /// autopilot's is given longer, are the obvious next thing and are not built.
-pub const default_event_budget_ms: i64 = 1000;
+pub const default_event_budget_ms: i64 = 5000;
 
 /// How long the host waits before each attempt to bring a faulted plugin back,
 /// and — by its length — how many attempts there are.
@@ -1645,8 +1648,8 @@ pub const Host = struct {
             const until = broker.monoMs() + self.opts.shutdown_ms;
             while (e.isLive() and broker.monoMs() < until) broker.sleepMs(2);
             e.stopping.store(true, .release);
-            var grace: u32 = 0;
-            while (grace < shutdown_grace_ms and e.entered_ms.load(.acquire) != 0) : (grace += 2) broker.sleepMs(2);
+            const left_by = broker.monoMs() + shutdown_grace_ms;
+            while (broker.monoMs() < left_by and e.entered_ms.load(.acquire) != 0) broker.sleepMs(2);
             if (e.entered_ms.load(.acquire) != 0) {
                 self.br.say(broker.level_warn, e.manifest.id, "still inside the module; terminating", .{});
                 e.inst.terminate();
@@ -1885,14 +1888,13 @@ pub const Host = struct {
         for (self.entries.items, 0..) |e, i| {
             if (!e.removed and e.isLive()) self.br.push(@intCast(i), broker.Kind.shutdown, 0, "");
         }
-        var waited: u32 = 0;
-        while (self.br.queued() > 0 and waited < self.opts.shutdown_ms) : (waited += 2) {
-            broker.sleepMs(2);
-        }
+        // By the clock: a sleep of 2 ms lasts near 16 ms on Windows.
+        const drained_by = broker.monoMs() + self.opts.shutdown_ms;
+        while (self.br.queued() > 0 and broker.monoMs() < drained_by) broker.sleepMs(2);
 
         for (self.entries.items) |e| e.stopping.store(true, .release);
-        var grace: u32 = 0;
-        while (grace < shutdown_grace_ms and self.anyInModule()) : (grace += 2) broker.sleepMs(2);
+        const left_by = broker.monoMs() + shutdown_grace_ms;
+        while (broker.monoMs() < left_by and self.anyInModule()) broker.sleepMs(2);
         for (self.entries.items) |e| {
             if (e.removed or e.thread == null or e.entered_ms.load(.acquire) == 0) continue;
             self.br.say(broker.level_warn, e.manifest.id, "still inside the module at shutdown; terminating", .{});

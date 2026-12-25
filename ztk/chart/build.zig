@@ -23,6 +23,8 @@ pub fn build(b: *std.Build) void {
             .{ .name = "ztcl", .module = dep.module("ztk").import_table.get("ztcl").? },
         },
     });
+    // Each system takes the option, as a script gives it to all parts. Only the program of Windows has it.
+    const version = b.option([]const u8, "version", "The version of the release (default 0.0.0)") orelse "0.0.0";
     const lib = b.option(std.Build.LazyPath, "core", "The folder of liblookout_marine.a and libtile57.a") orelse b.path("../../zig-out/lib");
     if (windows) {
         // The core of windows-gnu: ztk builds for no other ABI. Its
@@ -59,7 +61,6 @@ pub fn build(b: *std.Build) void {
     // program its icon, its name, and its version, and the wasm plugins of
     // -Dplugin-dir go beside it. scripts/package-windows.sh runs it.
     if (windows) {
-        const version = b.option([]const u8, "version", "The version of the release (default 0.0.0)") orelse "0.0.0";
         const host = b.dependency("ztk", .{ .target = b.graph.host, .optimize = .ReleaseFast });
         const bundle = b.addRunArtifact(host.artifact("ztk"));
         bundle.addArgs(&.{ "bundle", "--runner" });

@@ -57,7 +57,12 @@ Call it once, when the condition ends. The next raise with that key is a new
 alert and sounds. Without the call, a mariner who answered the first alert hears
 nothing when the danger comes back within two minutes.
 
-An alert that nobody answered stays on the screen until somebody does.
+An alert that nobody answered stays on the screen until somebody does. Lookout then
+says that the danger is over. `clearAlertSaying` also says what happened:
+
+```zig
+_ = lk.clearAlertSaying("drag", "The anchor moved 42 m and holds again");
+```
 
 Clear when the danger is over, and not when a value steps over its limit and
 back. The `ais` plugin ends its alarm when the two vessels have been past each

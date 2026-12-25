@@ -187,7 +187,7 @@ Every run ends with the inventory and a line per plugin:
 overlay: 16 object(s)
   org.beetlebug.ais/t899000101: target target_danger at -76.43431,38.96612 rot 300
   org.beetlebug.ownship/ownship: ownship ownship at -76.47494,38.97655 rot 75
-  org.beetlebug.laylines/layline_port: polyline layline_port 2 pts dashed
+  org.beetlebug.laylines/layline_port: polyline layline_port 2 pts
   ...
 plugin org.beetlebug.ais: live, 0 denied call(s), status {"state":"running","detail":"5 targets, 1 in CPA alarm"}
 replay: 61 group(s), 275 line(s), 60.0 s at 20x, 1 connection(s)

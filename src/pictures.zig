@@ -914,12 +914,10 @@ test "a render fetches through the first handle's fetcher, and is kept on disk" 
     try testing.expectEqual(before, f.reqs.items.len);
 }
 
-test "a render runs to the end in the frame step within 256 KB of stack" {
+test "a render runs to the end in the frame step within the limit of the stack" {
     // A shell's UI thread has 1 MB on Windows, and the frame step runs on it.
-    // The settings store's atomic write, also under the frame step, needs
-    // about 790 KB of that in std's Windows file calls. 256 KB is what is
-    // left. The thread is larger, and the probe measures how deep the frame
-    // step went (see stackprobe.zig).
+    // The thread here is larger, and the probe measures how deep the frame step
+    // went (see stackprobe.zig).
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
     var f: TestFetch = .{};
@@ -952,7 +950,7 @@ test "a render runs to the end in the frame step within 256 KB of stack" {
     th.join();
     try testing.expectEqual(Result.ready, got);
     std.debug.print("frame step stack: {d} KB\n", .{used / 1024});
-    try testing.expect(used < 256 * 1024);
+    try testing.expect(used < stackprobe.limit);
 }
 
 /// Bytes the stack probe fills: far more than the frame step may use, and

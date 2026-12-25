@@ -274,8 +274,12 @@ proc app_text {} {
             if {[string match ztk/app/* $f] && [file extension $f] eq ".tcl"} { append ::app [read_file $f] \n }
             if {[string match plugins/* $f] && [file extension $f] in {.json .zig}} { append ::app [read_file $f] \n }
         }
+        # The app puts a count and its noun together: "Get [Count $n {new edition}]"
+        # is "Get 3 new editions" on the screen.
+        regsub -all {\[(?:charts::)?Count (?:\$\w+|\[[^]]*\]) (?:\{([^\}]*)\}|(\w+))\]} $::app {2 \1\2s} ::app
+        set ::app [string tolower $::app]
     }
-    return [set ::app [string tolower $::app]]
+    return $::app
 }
 
 proc in_app {name} {

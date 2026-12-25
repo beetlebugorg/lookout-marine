@@ -607,7 +607,9 @@ pub fn parse(line: []const u8) Error!Sentence {
         const sensor = num(f.get(1));
         const dev = signed(f.get(2), f.get(3));
         const vari = signed(f.get(4), f.get(5));
-        const mag = if (sensor) |s| s + (dev orelse 0) else null;
+        // A sum just over north is right. More than a turn from the sensor is not,
+        // and stays as it is: the store refuses it.
+        const mag = if (sensor) |s| (if (@abs(s) <= full_turn) norm360(s + (dev orelse 0)) else s) else null;
         return .{ .hdg = .{
             .sensor_mag = sensor,
             .deviation = dev,
@@ -637,7 +639,7 @@ pub fn parse(line: []const u8) Error!Sentence {
     if (eq(kind, "MWV")) {
         const raw = num(f.get(1));
         return .{ .mwv = .{
-            .angle_deg = if (raw) |a| signedAngle(a) else null,
+            .angle_deg = if (raw) |a| (if (@abs(a) <= full_turn) signedAngle(a) else a) else null,
             .reference = if (eq(f.get(2), "T")) .true_wind else .apparent,
             .speed_mps = speedIn(f.get(3), f.get(4)),
             .valid = eq(f.get(5), "A"),
@@ -705,6 +707,10 @@ pub fn talker(line: []const u8) []const u8 {
 fn eq(a: []const u8, b: []const u8) bool {
     return std.mem.eql(u8, a, b);
 }
+
+/// The most degrees that an angle can have. Put onto the compass, 511 reads as a good
+/// 151, so look before `norm360`.
+const full_turn = 360.01;
 
 fn norm360(d: f64) f64 {
     var v = @mod(d, 360.0);
@@ -987,6 +993,9 @@ pub const AisPosition = struct {
     mmsi: u32,
     /// Types 1-3 only; 15 ("undefined") reads as null.
     nav_status: ?u8,
+    /// For a beacon of somebody in need only: true with the status 15, which it
+    /// sends while somebody tests it, false with each other one. ITU-R M.1371.
+    under_test: ?bool = null,
     /// Null on the 91°/181° "not available" sentinels.
     lat: ?f64,
     lon: ?f64,
@@ -1067,6 +1076,10 @@ pub fn decode(payload: []const u8, fill: u3, text: []u8) Error!AisMessage {
                 .msg_type = msg_type,
                 .mmsi = mmsi,
                 .nav_status = if (status == 15) null else status,
+                .under_test = switch (mmsi / 1_000_000) {
+                    970, 972, 974 => status == 15,
+                    else => null,
+                },
                 .lon = coord(try b.sint(61, 28), 181.0),
                 .lat = coord(try b.sint(89, 27), 91.0),
                 .sog_kn = tenths(try b.u(50, 10), 1023),
@@ -1304,6 +1317,14 @@ test "MWV signs the wind angle with starboard positive" {
     try testing.expectEqual(WindRef.true_wind, t.reference);
     try expectNear(45.0, t.angle_deg, tol);
     try expectNear(10.5 * knot_mps, t.speed_mps, 1e-9);
+}
+
+test "an angle of more than one turn is not put onto the compass" {
+    // The store refuses it. As 151 it would look like a good one.
+    try expectNear(511.0, (try parse("$HCHDG,511.0,,,7.0,W*39")).hdg.heading_mag, tol);
+    try expectNear(511.0, (try parse("$WIMWV,511.0,R,5.0,N,A*23")).mwv.angle_deg, tol);
+    // A deviation over north is right.
+    try expectNear(4.0, (try parse("$HCHDG,355.0,9.0,E,,*23")).hdg.heading_mag, tol);
 }
 
 test "MWD is the true wind direction and speed" {
@@ -1907,4 +1928,17 @@ test "the talker is the first two letters of the address" {
     try testing.expectEqualStrings("AI", talker(fx.aivdm_type1));
     try testing.expectEqualStrings("", talker("$GP,"));
     try testing.expectEqualStrings("", talker("$PX,1,2*00"));
+}
+
+test "a beacon of distress says whether somebody only tests it, and a ship does not" {
+    var text: [text_scratch_bytes]u8 = undefined;
+    // Both with no place: 91 and 181 degrees.
+    const call = (try decode("1>Om2fNP?w<tSF0l4Q@>4?wp0000", 0, &text)).position;
+    try testing.expectEqual(@as(?bool, false), call.under_test);
+    try testing.expectEqual(@as(?f64, null), call.lat);
+    const tried = (try decode("1>Om2fOP?w<tSF0l4Q@>4?wp0000", 0, &text)).position;
+    try testing.expectEqual(@as(?bool, true), tried.under_test);
+    try testing.expectEqual(@as(?u8, null), tried.nav_status);
+    const ship = (try decode("177KQJ5000G?tO`K>RA1wUbN0TKH", 0, &text)).position;
+    try testing.expectEqual(@as(?bool, null), ship.under_test);
 }

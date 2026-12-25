@@ -524,6 +524,14 @@ pub fn build(b: *std.Build) void {
     run.addPassthruArgs();
     b.step("run", "Run the lookout demo").dependOn(&run.step);
 
+    // Tests and the harness set a variable of their own process.
+    const environ_mod = b.createModule(.{
+        .root_source_file = b.path("src/environ.zig"),
+        .target = target,
+        .optimize = optimize,
+        .link_libc = true,
+    });
+
     // ---- the plugin replay harness ----
     // lookout-plugin-dev: the core opened offscreen with the plugin host
     // inside it, fed a recorded NMEA log over loopback. Only buildable where
@@ -538,6 +546,7 @@ pub fn build(b: *std.Build) void {
             .link_libc = true,
         });
         cfg.apply(dev_mod, true);
+        dev_mod.addImport("environ", environ_mod);
         const dev = b.addExecutable(.{ .name = "lookout-plugin-dev", .root_module = dev_mod });
         dev_exe = dev;
         b.installArtifact(dev);
@@ -588,6 +597,7 @@ pub fn build(b: *std.Build) void {
     test_mod.addImport("plugins", plugins_mod);
     test_mod.addImport("owned", owned_mod);
     cfg.apply(test_mod, true);
+    test_mod.addImport("environ", environ_mod);
     for ([_][]const u8{ "US4TE3W0", "US5OR2XF" }) |cell| {
         test_mod.addAnonymousImport(b.fmt("cell_{s}", .{cell}), .{
             .root_source_file = b.path(b.fmt("test/cells/{s}.000", .{cell})),
@@ -625,6 +635,7 @@ pub fn build(b: *std.Build) void {
         "src/cachedir.zig",
         "src/chartsets.zig",
         "src/plugins.zig",
+        "src/plugin/setclock.zig",
         "src/plugin/store.zig",
         "src/plugin/stack.zig",
         "src/plugin/aisstore.zig",
@@ -643,6 +654,7 @@ pub fn build(b: *std.Build) void {
         "src/firstrun.zig",
         "src/jni_rows.zig",
         "src/plugin_dev_replay.zig",
+        "src/environ.zig",
         // The generator's round trip re-parses the log it writes and runs the
         // ais plugin's own solver over it, so the scenario the harness replays
         // is checked by the gate here rather than only by eye in the harness.
@@ -923,6 +935,18 @@ pub fn build(b: *std.Build) void {
         host_mod.addImport("wasm_engine", wasm_engine.?);
         test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = host_mod })).step);
 
+        // The plugins with no window and no chart, for many boats on one
+        // computer: ztk/test/sim. Not part of an install.
+        const deck_mod = b.createModule(.{
+            .root_source_file = b.path("test/deck.zig"),
+            .target = target,
+            .optimize = optimize,
+            .link_libc = true,
+        });
+        deck_mod.addImport("host", host_mod);
+        const deck = b.addExecutable(.{ .name = "lookout-deck", .root_module = deck_mod });
+        b.step("deck", "Build Lookout with no window, for ztk/test/sim").dependOn(&b.addInstallArtifact(deck, .{}).step);
+
         // The whole plugin layer end to end: manifests, grants, the broker's
         // natives, the event loop and the overlay store, driven by the echo
         // plugin. The overlay store rides in as its own module and is wired to
@@ -1071,6 +1095,7 @@ pub fn build(b: *std.Build) void {
                 install_mod.addImport("plugins", plugins_mod);
                 install_mod.addImport("owned", owned_mod);
                 install_mod.addImport("host", host_mod);
+                install_mod.addImport("environ", environ_mod);
                 install_mod.addImport("overlay", ov_mod);
                 install_mod.addAnonymousImport("windline_plugin_wasm", .{ .root_source_file = wbin });
                 const install_run = b.addRunArtifact(b.addTest(.{ .root_module = install_mod }));
@@ -1131,6 +1156,7 @@ pub fn build(b: *std.Build) void {
             restart_mod.addImport("plugins", plugins_mod);
             restart_mod.addImport("owned", owned_mod);
             restart_mod.addImport("host", host_mod);
+            restart_mod.addImport("environ", environ_mod);
             restart_mod.addImport("overlay", ov_mod);
             restart_mod.addAnonymousImport("echo_plugin_wasm", .{ .root_source_file = bin });
             restart_mod.addAnonymousImport("echo_manifest", .{ .root_source_file = b.path("plugins/echo/manifest.json") });

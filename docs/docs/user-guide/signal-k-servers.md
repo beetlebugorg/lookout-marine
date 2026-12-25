@@ -50,6 +50,8 @@ Three of them have one form each that Lookout reads:
 
 The web page of the server lists the paths that it has.
 
+<!-- not here: Allow Readonly Access -->
+
 ## Working out why no boat shows
 
 The states are those of

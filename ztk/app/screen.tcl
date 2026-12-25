@@ -101,6 +101,8 @@ proc screen::open {} {
     ztk::class .bar add card
     # The form that the bar has now
     variable form ""
+    # The field that the page scrolled to, and the height for it
+    variable seen {}
     hud::work .bar.work
     set ::chart::seen 0
     frame .bar.numbers
@@ -355,22 +357,43 @@ proc screen::Place {} {
     # Before the first chart there is no scale, and no empty box for it.
     if {[.scale.number cget -text] ne ""} { place .scale -x $x0 -y $left -anchor sw } else { place forget .scale }
     Picture $x0 $x1 $left
-    # From the top: the alarms, the messages, and the line of the cross. What
-    # finds no room there waits, and the alarm goes before all others. A narrow
-    # window has them below the menu and the compass, so a message moves no
-    # button from under a finger. An open page covers these two.
+    # From the top: the row of the menu and the compass, with the line of the
+    # words between them, then the alarms, then the messages. What finds no room
+    # waits, and the alarm goes before all others. So a message moves no button
+    # from under a finger, and no words from under an eye. In a narrow window an
+    # open page covers that row.
     set covered [expr {!$wide && [page::shown]}]
-    set first [expr {$wide || $covered ? $y0 : $y0 + $::hud::size + $gap}]
-    set middle [expr {$x1 - $x0 - ($wide ? 2 * ($::hud::size + $gap) : 0)}]
-    set alarms [list [expr {min(620, $middle)}] [expr {$h < 700 ? 1 : 2}]]
+    # An alarm and a message stand below the row of the buttons in each window, so
+    # the line with the words keeps its place in that row. With none of them, a page
+    # and a report have a wide window from `base` on, as before.
+    set base [expr {$wide || $covered ? $y0 : $y0 + $::hud::size + $gap}]
+    set first [expr {$covered ? $y0 : $y0 + $::hud::size + $gap}]
+    set middle [expr {$x1 - $x0}]
+    set across [expr {min(620, $middle)}]
+    # At the foot it stands above the parts that are in its way. An open page of a
+    # narrow window covers the chart, so nothing is under the place at the top.
+    set foot [expr {$covered ? 0 : $above}]
+    foreach part {.scale .follow .zoom .picture} {
+        if {[winfo manager $part] eq ""} continue
+        set at [place info $part]
+        set size [winfo reqwidth $part]
+        set from [expr {[dict get $at -anchor] eq "sw" ? [dict get $at -x] : [dict get $at -x] - $size}]
+        if {$from < $center + $across / 2 && $from + $size > $center - $across / 2} {
+            set foot [expr {min($foot, [dict get $at -y] - [winfo reqheight $part] - $gap)}]
+        }
+    }
+    set alarms [list $across [expr {$h < 700 ? 1 : 2}] $foot]
     set top [expr {$first + [alarm::place $center $first {*}$alarms]}]
     # A small phone on its side has no room for an alarm between the buttons and
     # the numbers. The alarm goes before the buttons there.
-    if {!$wide && $top > $first && $top > $above} {
+    if {!$covered && $top > $first && $top > $above} {
         set covered 1
         set first $y0
+        set base $y0
         set top [expr {$first + [alarm::place $center $first {*}$alarms]}]
     }
+    # An alarm at the foot is the end of the room for all that follows.
+    if {[alarm::low]} { set above [expr {[winfo y .alert] - $gap}] }
     set limit $above
     Credit $x0 $x1 $left
     if {!$wide || $h < 480} {
@@ -381,7 +404,7 @@ proc screen::Place {} {
         }
     }
     if {$top > $first} { incr top $gap }
-    set under $top
+    set under [expr {$top > $first ? $top : $base}]
     if {[motion::here .note]} {
         .note.text configure -wraplength [expr {max(80, min(440, $middle - 80))}]
         update idletasks
@@ -405,12 +428,11 @@ proc screen::Place {} {
         if {![winfo exists $part]} continue
         if {$covered || $y0 + $::hud::size > $limit || ($part eq ".menu" && $more)} { place forget $part } else { place $part -x $x -y $y0 -anchor $anchor }
     }
-    # The line with the words (hud/what.tcl): between the menu and the compass. An
-    # alarm or a message goes before it on a wide window, and so do a report and a
-    # page.
+    # The line with the words (hud/what.tcl): between the menu and the compass, and
+    # always in their row. A report and a page go before it.
     set x [expr {$x0 + ([winfo exists .menu] && [winfo manager .menu] ne "" ? $::hud::size + $gap : 0)}]
     set room [expr {min(480, $x1 - $::hud::size - $gap - $x)}]
-    set line [list $x [expr {$wide && $top > $first ? $top : $y0 + ($::hud::size - 40) / 2}]]
+    set line [list $x [expr {$y0 + ($::hud::size - 40) / 2}]]
     if {[page::shown] || [pick::shown]} hold::close
     hold::stand $x0 $y0 $x1 $above
     if {[page::shown]} { Page $x0 $y0 $x1 $y1 $w $h $above $under }
@@ -419,14 +441,36 @@ proc screen::Place {} {
     # that, so its words stay where they are when it becomes the report.
     lassign [Half {*}$line $room $above] room
     # A report on its way back is the line until its end.
-    if {![hud::says] || $covered || [pick::shown] || [page::shown] || ([winfo exists .report] && $::pick::top)} { place forget .what } else {
-        lassign [hud::whatsize $room] wide_ high_
-        place .what -x $x -y [lindex $line 1] -anchor nw -width $wide_ -height $high_
+    # A page of a wide window stands at the left, and the words of the app are in
+    # the middle of the chart beside it: charts can get ready while a person
+    # types the draft of the boat, and the count says so.
+    set beside [expr {$wide && [page::shown] && ![pick::shown] && [hud::called] eq ""}]
+    if {$beside} {
+        set from [expr {$x0 + min($x1 - $x0, [lindex $::page::trail 0 0] eq "Settings" ? 680 : 480) + $gap}]
+        if {$x1 - $::hud::size - $gap - $from < 200} { set beside 0 }
+    }
+    set start [expr {$beside ? $from : $x}]
+    set mid [expr {$beside ? ($from + $x1 - $::hud::size - $gap) / 2 : $center}]
+    if {![hud::says] || $covered || [pick::shown] || ([page::shown] && !$beside) || ([winfo exists .report] && $::pick::top)} { place forget .what } else {
+        # What the app says stands in the middle of the row, and the name of the
+        # thing under the cross at its left, where its report opens.
+        if {[hud::called] eq ""} {
+            # In the middle when the words fit there, as on a panel. A small phone
+            # has less room at the right of the middle than the words need, so
+            # they go to the left as far as it takes to be whole.
+            set end [expr {$x1 - $::hud::size - $gap}]
+            lassign [hud::whatsize [expr {min(480, max(120, $end - $start))}]] wide_ high_
+            set left_ [expr {max($start, min($mid - [hud::whatwide] / 2, $end - [hud::whatwide]))}]
+            place .what -x $left_ -y [lindex $line 1] -anchor nw -width $wide_ -height $high_
+        } else {
+            lassign [hud::whatsize $room] wide_ high_
+            place .what -x $x -y [lindex $line 1] -anchor nw -width $wide_ -height $high_
+        }
     }
     # A report never lies on an alarm or on a message.
     if {$top > $first} { set line [list $x $top] }
     if {[pick::shown] && (!$wide || ($::pick::line && ![page::shown]))} { Under {*}$line $room $above } else {
-        Report $x0 $x1 $above $top
+        Report $x0 $x1 $above [expr {$top > $first ? $top : $base}]
     }
     # What covers the foot of the chart does not cover the credit.
     foreach part .page {
@@ -562,13 +606,45 @@ proc screen::Page {x0 y0 x1 y1 w h above under} {
     }
     # The lowest part leaves room for the bar of a phone.
     set low 8
-    grid configure .page.view -pady [list 0 [expr {$::page::foot eq "" ? $low : 0}]]
-    if {$::page::foot ne ""} { grid configure .page.foot -pady [list 0 $low] }
+    grid configure .page.view -pady [list 0 [expr {$::page::foot eq "" || $::page::typing ? $low : 0}]]
+    if {!$keys} { set ::page::typing 0 }
+    if {$::page::foot ne "" && !$::page::typing} { grid configure .page.foot -pady [list 0 $low] }
+    Field
     raise .page
     # A page that ends above the bar grows out from behind it.
     if {[winfo manager .bar] ne "" && ![page::covers]} { raise .bar .page }
     if {[winfo exists .alert]} { raise .alert }
     if {[winfo exists .note] && [winfo manager .note] ne ""} { raise .note }
+}
+
+# With the keyboard open, a page is less high, and it scrolls to the field that a
+# person writes in, with its name. On a very low window the buttons at the foot
+# leave their room to it. Enter closes the keyboard, and they are back.
+# The page calls this at each new height.
+proc screen::Field {} {
+    variable seen
+    set f [focus]
+    if {![dict get [insets] keyboard] || ![string match .page.view.rows.* $f]} { set seen {}; return }
+    set row [winfo parent $f]
+    set high [winfo height .page.view]
+    if {$::page::foot ne "" && $high < [winfo reqheight $row]} {
+        set ::page::typing 1
+        grid remove .page.foot
+    }
+    # A person can scroll away from it.
+    if {[list $f $high] eq $seen} return
+    set seen [list $f $high]
+    # In the middle of a change of the height, the rows would not follow.
+    after cancel screen::Scroll
+    after idle screen::Scroll
+}
+proc screen::Scroll {} {
+    variable seen
+    lassign $seen f high
+    if {![winfo exists $f]} return
+    set row [winfo parent $f]
+    set y [winfo y $row]
+    flex scroll .page.view 0 [expr {max(0, min($y, $y + [winfo height $row] - $high))}]
 }
 
 # With the keyboard open, the panel with the fields goes up until the field with

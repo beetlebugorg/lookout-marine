@@ -20,8 +20,9 @@ namespace eval hud {
     variable fixed ""
     # What the button says now: live, lost, or none
     variable said ""
-    # When the position was lost. The core waits 5 seconds before it says so.
-    variable since 0
+    # When the last position came, on two clocks
+    variable since {0 0}
+    # The least age of a position that is lost: the core waits that long.
     variable silent 5
     variable clock ""
 }
@@ -64,10 +65,26 @@ proc hud::fixform {form} {
     Fix
 }
 
+# Seconds of a clock that nobody can set. It can stand still while the computer
+# sleeps, so the time with no position is what the longer of the two clocks gives.
+proc hud::Even {} { expr {[clock monotonic] / 1000000} }
+proc hud::Away {} {
+    variable since
+    lassign $since seconds even
+    expr {max([clock seconds] - $seconds, [Even] - $even)}
+}
+
+# When the last position came. The core knows its age, so this is right too when
+# the window stood still and heard of the loss late.
+proc hud::Last {age} {
+    variable silent
+    set age [expr {max($silent, int($age))}]
+    list [expr {[clock seconds] - $age}] [expr {[Even] - $age}]
+}
+
 proc hud::lost {} {
     variable fixed
-    variable since
-    expr {$fixed eq "lost" ? "No position for [Age [expr {[clock seconds] - $since}]]" : ""}
+    expr {$fixed eq "lost" ? "No position for [Age [Away]]" : ""}
 }
 
 proc hud::Fix {} {
@@ -75,16 +92,17 @@ proc hud::Fix {} {
     variable fixed
     variable shape
     variable since
-    variable silent
     variable clock
     after cancel $clock
     set now [::lookout::boat position]
+    # Each time, as the core gives a value only from the second ask on.
+    set last [lindex [::lookout::boat value navigation.position] 0]
     set before $fixed
     set fixed [dict get $now state]
     set b $fix.value
     set who ""
     if {$fixed eq "lost" && $before ne "lost"} {
-        set since [expr {[clock seconds] - $silent}]
+        set since [Last [dict getdef $last age 0]]
         ztk::announce "No position"
     } elseif {$fixed eq "live" && $before eq "lost"} { ztk::announce "The position is back" }
     switch $fixed {
@@ -99,7 +117,7 @@ proc hud::Fix {} {
             set name "No position of the boat"
             set do {page::open "Boat data"}
             # The next look is when the age in words changes, not each second.
-            set old [expr {[clock seconds] - $since}]
+            set old [Away]
             set step [expr {$old < 60 ? 5 : $old < 3600 ? 60 : 3600}]
             set clock [after [expr {($step - $old % $step) * 1000}] hud::Fix]
         }

@@ -146,6 +146,14 @@ test setup.flow-5 {"Go on" waits for the draft, and "Later" keeps the depths of 
     lappend out [here] [::lookout::mariner boat] [settings::get safety-contour] [::lookout::setup done]
 } -result {Boat 0 Boat {} 1 0 {} {} 5.0 1}
 
+test setup.boat-keyboard-2 {the draft is a number, and a phone gives the keys for one} -body {
+    begin
+    drive::click "Use charts on this device"
+    page::go Boat
+    drive::Settle
+    ztk::keyboard field [depths::Field]
+} -result number
+
 test setup.importing-1 {the last page has the download, the charts, and the count of each scale} -body {
     begin
     drive::click "Get free charts from NOAA"
@@ -180,3 +188,32 @@ test setup.importing-2 {"Stop" opens the chart with what is ready} -body {
     drive::Settle
     lappend out [core::calls {chart open *}] [can Stop] [can "Show the chart"]
 } -cleanup { set ::chosen "" } -result {{8 of 8} {4 of 34} 1 {{library stop}} {{chart open {/d/US2.pmtiles /d/US5.pmtiles}}} {} 1}
+
+test setup.boat-keyboard-1 {the draft and its name stay in sight with the keyboard, and the button to go on comes back} -body {
+    set out {}
+    foreach {size keyboard} {360x640 230 800x480 172 320x480 230} {
+        begin
+        wm geometry . $size
+        drive::click "Use charts on this device"
+        page::go Boat
+        drive::Settle
+        proc ::screen::insets {} [list return [list top 0 left 0 bottom 0 right 0 keyboard $keyboard]]
+        focus -force [depths::Field]
+        event generate . <<Insets>>
+        drive::Settle
+        set view [winfo rooty .page.view]
+        set below [expr {$view + [winfo height .page.view]}]
+        set field [depths::Field]
+        lappend out [expr {[winfo rooty [winfo parent $field].name] >= $view}] [expr {[winfo rooty $field] + [winfo height $field] <= $below}] [winfo ismapped .page.foot]
+        # A number that comes in brings no button back between.
+        $field insert end 1.8
+        drive::Settle
+        lappend out [winfo ismapped .page.foot]
+        proc ::screen::insets {} { tk insets . }
+        focus .
+        event generate . <<Insets>>
+        drive::Settle
+        lappend out [can "Go on"]
+    }
+    set out
+} -result {1 1 1 1 1 1 1 1 1 1 1 1 0 0 1}

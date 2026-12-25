@@ -173,7 +173,7 @@ pages. Read them in this order; each one adds something.
 ```
 plugins/common/lk2.zig     the plugin library: inputs, draw, settings, connections
 plugins/common/lk.zig      the raw shim under it: the externs, a scratch arena, JSON helpers
-plugins/laylines/          two close-hauled lines from the true wind, the simplest one
+plugins/laylines/          two lines from the true wind for the leg you sail
 plugins/windline/          one line downwind, and the shortest plugin there is
 plugins/ownship/           the boat: symbol, heading line, course vector, track
 plugins/nmea0183/          TCP clients, NMEA 0183 and AIVDM parsing, publishing, a settings list

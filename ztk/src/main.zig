@@ -230,16 +230,24 @@ fn close() void {
     if (std.mem.indexOf(u8, text, d.word) != null) std.Io.Dir.cwd().deleteFile(io, d.path) catch {};
 }
 
-/// `lookout::build`: the day and the commit of the source, or nothing.
+/// `lookout::build`: the version, and the day and the commit of the source, such as
+/// "1.0.0 (2027-01-02, 3f9889b)" or "Build of 2027-01-02, 3f9889b", or nothing.
 fn build(it: *ztcl.Interp, argv: []const ztcl.Value, _: ?*ztcl.interp.Cmd) ztcl.Error!ztcl.Value {
     if (argv.len != 1) return it.wrongArgs("lookout::build");
     return .{ .str = std.mem.trim(u8, @embedFile("build.txt"), " \r\n") };
 }
 
 /// The path of `name` in the folder of the program, or null if it is not there.
+/// The app of a Mac has its files in Contents/Resources, beside the folder of the
+/// program, because a signature wants only programs in Contents/MacOS.
 fn beside(io: std.Io, a: std.mem.Allocator, name: []const u8) !?[:0]const u8 {
-    const path = try std.fs.path.joinZ(a, &.{ try std.process.executableDirPathAlloc(io, a), name });
-    return if (disk.exists(io, path)) path else null;
+    const own = try std.process.executableDirPathAlloc(io, a);
+    const folders: []const []const u8 = if (builtin.os.tag == .macos) &.{ "", "../Resources" } else &.{""};
+    for (folders) |f| {
+        const path = try std.fs.path.joinZ(a, &.{ own, f, name });
+        if (disk.exists(io, path)) return path;
+    }
+    return null;
 }
 
 /// The folder of `settings.json`. This one and `charts` are those of the old

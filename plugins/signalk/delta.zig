@@ -298,6 +298,62 @@ pub fn cachedAgeMs(hello_ms: ?i64, value_ms: ?i64, since_open_ms: i64) i64 {
     return if (age < 0) -age else age;
 }
 
+/// Finds a GPS that hangs and sends its last fix again and again.
+///
+/// The server puts the time of the GPS on the position, so a fix that comes again
+/// with the same time and the same place is nothing new. It is the rule of
+/// `frozen.zig` in the nmea0183 plugin. Four are kept of each GPS: it sends its place in
+/// up to three kinds of sentence, and each can round the place and the time in its
+/// own way. A position with no time counts as new.
+pub const Fixes = struct {
+    const Fix = struct { at_ms: i64, lat: f64, lon: f64 };
+    const Gps = struct { source: lk.SourceId, forms: [4]?Fix = @splat(null), next: usize = 0 };
+
+    gps: [8]?Gps = @splat(null),
+    next: usize = 0,
+
+    /// True when this position came before. Any other one is kept.
+    pub fn repeats(self: *Fixes, u: Update) bool {
+        if (u.value != .position) return false;
+        const g = u.value.position;
+        const fix: Fix = .{ .at_ms = u.at_ms orelse return false, .lat = g.lat, .lon = g.lon };
+        for (&self.gps) |*slot| {
+            const s = &(slot.* orelse continue);
+            if (s.source != u.source) continue;
+            for (s.forms) |f| if (std.meta.eql(f, fix)) return true;
+            s.forms[s.next] = fix;
+            s.next = (s.next + 1) % s.forms.len;
+            return false;
+        }
+        self.gps[self.next] = .{ .source = u.source, .forms = .{ fix, null, null, null }, .next = 1 };
+        self.next = (self.next + 1) % self.gps.len;
+        return false;
+    }
+};
+
+test "a position that comes again with its old time is nothing new" {
+    const T = std.testing;
+    var f: Fixes = .{};
+    const at = struct {
+        fn make(source: lk.SourceId, at_ms: ?i64, lat: f64) Update {
+            return .{ .path = .position, .value = .{ .position = .{ .lat = lat, .lon = -76.4 } }, .source = source, .at_ms = at_ms };
+        }
+    }.make;
+    // One GPS hangs with RMC, GGA, and GLL. Each has other digits, and only RMC has
+    // the part of a second. Another GPS works beside it.
+    for (0..20) |i| {
+        try T.expectEqual(i > 0, f.repeats(at(1, 5_000, 38.5)));
+        try T.expectEqual(i > 0, f.repeats(at(1, 5_200, 38.500004)));
+        try T.expectEqual(i > 0, f.repeats(at(1, 5_000, 38.50001)));
+        try T.expect(!f.repeats(at(2, 5_000 + @as(i64, @intCast(i)) * 1_000, 38.5)));
+    }
+    // At anchor the place stands and the time runs. A log can start again.
+    try T.expect(!f.repeats(at(1, 6_000, 38.5)));
+    try T.expect(!f.repeats(at(1, 4_000, 38.5)));
+    // No time, no rule.
+    for (0..3) |_| try T.expect(!f.repeats(at(1, null, 38.5)));
+}
+
 /// Milliseconds since the epoch of `2026-08-05T12:00:00.123Z`, or null for any
 /// other shape. A time with an offset is null: nobody sends one, and a wrong
 /// guess is worse than no time.
@@ -537,6 +593,9 @@ fn convert(conv: Conv, raw: std.json.Value) ?Value {
         .same, .compass, .signed => {
             const n = jnum(raw) orelse return null;
             if (!std.math.isFinite(n)) return null;
+            // More than one turn is a broken sensor, or degrees in the place of
+            // radians. Put onto the compass, it would read as a good course.
+            if (conv != .same and @abs(n) > 2.0 * std.math.pi + 0.001) return .none;
             return .{ .number = switch (conv) {
                 .compass => compassDeg(n),
                 .signed => signedDeg(n),
@@ -744,6 +803,16 @@ test "a magnetic heading and a variation arrive as themselves, west negative" {
     try t.expectEqual(@as(usize, 2), out.own.slice().len);
     try expectNumber(out.own, .heading_mag, 90.0, 1e-9);
     try expectNumber(out.own, .variation, -10.0, 1e-9);
+}
+
+test "an angle of more than one turn is no value" {
+    var h = Harness.init();
+    defer h.deinit();
+    // Degrees in the place of radians, or a broken sensor. A full turn is right.
+    const out = h.read("{\"updates\":[{\"values\":[{\"path\":\"navigation.headingMagnetic\",\"value\":90},{\"path\":\"navigation.courseOverGroundTrue\",\"value\":6.2832}]}]}");
+    try t.expect(out == .own);
+    try t.expect(find(out.own, .heading_mag).? == .none);
+    try expectNumber(out.own, .cog_true, 0.0, 0.01);
 }
 
 test "the server says the MMSI of the boat under the empty path" {

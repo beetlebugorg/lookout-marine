@@ -434,6 +434,11 @@ const char *lookout_plugin_alerts_json(lookout *h, size_t *out_len);
  * holds that id. */
 int lookout_plugin_alert_ack(lookout *h, uint64_t id);
 
+/* Where the vessel is that an alert is about, so a shell keeps it in sight.
+ * Returns 1, its last place, and the seconds since it said that, or 0 when the
+ * alert is about no vessel, or nobody knows where it is. */
+int lookout_alert_place(lookout *h, uint64_t id, double *lon, double *lat, double *age);
+
 /* ---- reading the alerts ----------------------------------------------------
  *
  * The same alerts, as structs. A read is a copy, and everything it hands back
@@ -460,6 +465,9 @@ typedef struct {
     int acknowledged;
     /* Wall clock in milliseconds since the epoch. */
     int64_t raised;
+    /* The same clock, when the danger ended and nobody has answered yet. 0 while
+     * the danger is there. The alert still waits for its answer. */
+    int64_t ended;
 } lookout_alert;
 
 /* NULL when no plugin layer is up. */
@@ -469,7 +477,8 @@ void            lookout_alerts_free(lookout_alerts *a);
  * alone when it has not. */
 uint64_t lookout_alerts_seq(const lookout_alerts *a);
 /* Every alert raised and not yet seen off. The order is fixed: what nobody has
- * answered first, then the loudest, then the oldest, so an alert on screen does
+ * answered first, then a danger that is there, then the loudest, then the oldest,
+ * so an alert on screen does
  * not jump when another arrives beneath it. */
 const lookout_alert *const *lookout_alerts_all(const lookout_alerts *a, size_t *out_n);
 

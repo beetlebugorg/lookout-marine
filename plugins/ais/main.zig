@@ -149,10 +149,14 @@ const Gate = struct {
     beside: bool = false,
     /// The alarm of this approach went out.
     alarmed: bool = false,
+    /// The alarm of this beacon says that nobody knows where it is.
+    lost: bool = false,
     /// Lookout holds an alarm of this vessel. It outlives `alarmed`: a vessel at
     /// the edge of the limit leaves the gate and comes back, and the answer of
     /// the mariner holds for as long as that goes on.
     held: bool = false,
+    /// It was inside the limit since that alarm.
+    entered: bool = false,
     /// How long the two have been past each other.
     over: cpa.Over = .{},
     /// True once the off-position warning has gone out for this aid. Cleared
@@ -174,6 +178,9 @@ var n_gates: usize = 0;
 
 /// When a refused alarm may be tried again, on the monotonic clock.
 var alarm_again_ms: i64 = 0;
+
+/// The same for a beacon: a refused ship must not make a person wait.
+var beacon_again_ms: i64 = 0;
 
 /// Set once when the table has overflowed, so the warning is logged once
 /// rather than on every evaluation forever.
@@ -228,11 +235,13 @@ fn evaluate() void {
         g.seen = true;
         g.sol = null;
 
+        if (distress.kind(t.mmsi) != null) checkBeacon(t, g);
+
         // Off the chart, and out of the gate: a target that has stopped
         // reporting or lost its position may alarm again when it comes back.
         if (!known(t)) {
             g.in_gate = false;
-            g.alarmed = false;
+            if (distress.kind(t.mmsi) == null) g.alarmed = false;
             g.shown = false;
             continue;
         }
@@ -265,16 +274,22 @@ fn evaluate() void {
         const in_gate = set.cpa_alarm and (near or kept);
         g.beside = beside or (kept and g.beside);
         g.in_gate = in_gate;
-        if (!in_gate) {
+        if (distress.kind(t.mmsi) != null) {
+            // It has its alarm already. See `checkBeacon`.
+        } else if (!in_gate) {
             g.alarmed = false;
         } else if (!g.alarmed and lk.monoMs() >= alarm_again_ms) {
             g.alarmed = alarm(t, g.beside);
-            // Lookout holds 32 alerts that nobody confirmed, and refuses more.
+            // Lookout holds an alert for each ship of `gates`. It can refuse one more
+            // when the ones that nobody answered are of ships that left.
             // This vessel has its alarm as soon as there is room again.
             if (!g.alarmed) alarm_again_ms = lk.monoMs() + 5_000;
             if (g.alarmed) g.held = true;
         }
         g.shown = in_gate or (g.shown and set.cpa_alarm and staysShown(sol, set));
+        if (!g.held) g.entered = false else if (!isOld(t)) {
+            if (range orelse if (sol) |s| s.range_m else null) |m| g.entered = g.entered or m < set.cpa_limit_m;
+        }
         // The two passed each other, or they keep well clear, so this danger is over.
         // When the vessel turns and comes again, that is a new one, also when the
         // mariner answered the last one a moment ago: an alarm is raised one time,
@@ -284,7 +299,10 @@ fn evaluate() void {
             if (sol) |s| s.passed(set.cpa_limit_m) or !staysNear(s, set) else range != null;
         if (g.over.holds(g.held and past, lk.monoMs())) {
             var key: [max_key]u8 = undefined;
-            _ = lk.clearAlert(alertKey(&key, "cpa", t.mmsi));
+            var who: [max_name]u8 = undefined;
+            var body: [200]u8 = undefined;
+            const came = if (g.entered) std.fmt.bufPrint(&body, "{s} came inside your CPA limit", .{whoIs(&who, t)}) catch "" else "";
+            _ = lk.clearAlertSaying(alertKey(&key, "cpa", t.mmsi), came);
             g.held = false;
             g.over = .{};
         }
@@ -294,6 +312,28 @@ fn evaluate() void {
         // table and the chart cannot disagree about which vessel is dangerous.
         if (Targets.isOpen()) targets.vessel(t, at, here, sol, in_gate, isOld(t));
     }
+}
+
+/// A beacon of somebody in need sounds with its first signal, and not when it comes
+/// near: a person falls into the water, and the boat sails on, so the two are past
+/// their nearest point from the first second. It can call before it knows its own
+/// place, and then it sounds too. It sounds one time, until nobody hears it for so
+/// long that it goes from the chart. A beacon that somebody only tests is silent.
+fn checkBeacon(t: *const lk.Target, g: *Gate) void {
+    if (t.age_ms > limitsOf(t).gone_ms) {
+        g.alarmed = false;
+        return;
+    }
+    if (t.under_test orelse false) return;
+    const lost = t.at == null;
+    if (g.alarmed and g.lost == lost) return;
+    if (!g.alarmed and lk.monoMs() < beacon_again_ms) return;
+    // An answer to an older call of this beacon must not silence a new one. A place
+    // that comes later is the same call, so only the words change.
+    if (distressAlarm(t, !g.alarmed)) {
+        g.alarmed = true;
+        g.lost = lost;
+    } else if (!g.alarmed) beacon_again_ms = lk.monoMs() + 5_000;
 }
 
 /// One aid to navigation's own ruling: a warning the first time it says it has
@@ -637,7 +677,7 @@ const Pick = struct {
 
     /// The name the target reports, or its MMSI.
     fn title(self: *Pick, t: *const lk.Target) []const u8 {
-        if (distress.kind(t.mmsi)) |what| return what;
+        if (distress.called(t.mmsi, t.under_test)) |what| return what;
         if (t.name().len > 0) return t.name();
         if (t.aton) return std.fmt.bufPrint(&self.name_buf, "AtoN {d}", .{t.mmsi}) catch "Aid to navigation";
         return std.fmt.bufPrint(&self.name_buf, "MMSI {d}", .{t.mmsi}) catch "AIS target";
@@ -650,7 +690,7 @@ const Pick = struct {
 
 /// The name to put in an alert, or the MMSI when the target has not sent one.
 fn whoIs(buf: *[max_name]u8, t: *const lk.Target) []const u8 {
-    if (distress.kind(t.mmsi)) |what| return what;
+    if (distress.called(t.mmsi, t.under_test)) |what| return what;
     if (t.name().len > 0) return t.name();
     return std.fmt.bufPrint(buf, "{d}", .{t.mmsi}) catch "unknown";
 }
@@ -674,6 +714,24 @@ fn offPositionWarning(t: *const lk.Target) void {
         aton.navaidName(t.aton_type),
     }) catch return;
     _ = lk.alertKeyed(alertKey(&key_buf, "aton", t.mmsi), .warning, "AtoN off position", text);
+}
+
+/// The alarm of a beacon that somebody in need switched on. No setting stops it: the
+/// switch of the collision alarm is about ships. `new` is a call that Lookout has not
+/// heard yet, so the alarm of an older one goes first.
+///
+/// False when Lookout refused it.
+fn distressAlarm(t: *const lk.Target, new: bool) bool {
+    var who_buf: [max_name]u8 = undefined;
+    var key_buf: [max_key]u8 = undefined;
+    var body: [200]u8 = undefined;
+    const key = alertKey(&key_buf, "distress", t.mmsi);
+    const text = std.fmt.bufPrint(&body, "{s} sends a distress signal{s}", .{
+        whoIs(&who_buf, t),
+        if (t.at == null) " and no position" else "",
+    }) catch return true;
+    if (new) _ = lk.clearAlert(key);
+    return lk.alertKeyed(key, .alarm, "AIS distress signal", text) >= 0;
 }
 
 /// One alarm, on the edge into the gate.

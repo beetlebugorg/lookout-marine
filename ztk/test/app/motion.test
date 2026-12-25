@@ -60,6 +60,8 @@ proc parts {w} { lmap c [grid slaves $w] { list [winfo width $c] [winfo height $
 test motion.grow-1 {a page grows out of the bar: only its top edge moves, and nothing in it gets another size} -setup { moving phone; set ::motion::way grow; set ::now 0; proc motion::Next {w} {} } -body {
     page::open Settings
     lassign [edges .page] top low
+    # The first picture: the way begins with it.
+    motion::Step .page [winfo id .page]
     set sizes [parts .page]
     set all {}
     foreach ms {50 50 50 50} { incr ::now $ms; motion::Edge .page; lappend all {*}[edges .page]; if {[parts .page] ne $sizes} { lappend all size } }
@@ -155,6 +157,32 @@ test motion.card-1 {a small card fades as one, whatever form a page has} -setup 
     wait 200
     lappend out [winfo exists .part]
 } -cleanup rest -result {m-soft {m-softout m-thin} {} 0}
+
+test motion.grow-9 {a slow picture, and then more rows: the page gets a new place in the middle of its way and never goes back} -setup { moving phone; set ::motion::way grow } -body {
+    set ::tops {}
+    trace add execution motion::Edge leave {apply {{args} { lappend ::tops [dict get [place info .page] -y] }}}
+    page::open Settings
+    wait 60
+    # One picture takes 150 ms, as when many charts get ready, and the page needs 40 points more.
+    incr ::now 150
+    set at [motion::at .page]
+    place .page {*}$at -y [expr {[dict get $at -y] - 40}] -height [expr {[dict get $at -height] + 40}]
+    motion::in .page sheet
+    wait 500
+    list [expr {[llength $::tops] > 6}] [expr {$::tops eq [lsort -integer -decreasing $::tops]}] [expr {[lindex $::tops end] == [dict get $at -y] - 40}]
+} -cleanup { trace remove execution motion::Edge leave [lindex [trace info execution motion::Edge] 0 1]; rest } -result {1 1 1}
+
+test motion.grow-10 {the rows of a page take 120 ms before its first picture: the way begins with that picture, and no step is a fifth of the way} -setup { moving phone; set ::motion::way grow } -body {
+    set ::tops {}
+    trace add execution motion::Edge leave {apply {{args} { lappend ::tops [dict get [place info .page] -y] }}}
+    page::open Settings
+    update
+    incr ::now 120
+    wait 500
+    set way [expr {[lindex $::tops 0] - [lindex $::tops end]}]
+    set steps [lmap a [lrange $::tops 0 end-1] b [lrange $::tops 1 end] { expr {$a - $b} }]
+    list [expr {$way > 300}] [expr {[tcl::mathfunc::max {*}$steps] * 5 < $way}]
+} -cleanup { trace remove execution motion::Edge leave [lindex [trace info execution motion::Edge] 0 1]; rest } -result {1 1}
 
 test motion.slide-1 {the other form goes the whole way from the edge} -setup { moving phone; set ::motion::way slide } -body {
     page::open Settings

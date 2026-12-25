@@ -68,7 +68,7 @@ proc core::plugins {} {
 set licenses::all [dict create app {name "Lookout Marine" summary {} license MIT copyright "© Jeremy Collins" url https://example.org/lookout text "MIT License"} components [lmap {id name group summary license shells text} {
     tile57 tile57 "Chart and rendering" "The engine of the chart." MIT {linux ztk-linux ztk-macos ztk-ios ztk-windows} "The terms of tile57"
     gtk GTK Platform "The old window." LGPL {linux} "The terms of GTK"
-    inter Inter Fonts "The font of the app." "SIL Open Font License 1.1" {ztk-linux ztk-ios} "The terms of Inter"
+    inter Inter Fonts "The font of the app." "SIL Open Font License 1.1" {ztk-linux ztk-macos ztk-windows} "The terms of Inter"
 } { dict create id $id name $name group $group summary $summary license $license license_short $license license_note {} version {} commit 69b3b1adcf61 copyright "© $name" url https://example.org/$id shells $shells text $text notice {} }]]
 
 # The plan of the core for a boat: its rules in short, and a picture that is only
@@ -105,7 +105,7 @@ proc core::screen {} {
     namespace eval ::lan { variable now {} on 1 }
     namespace eval ::core {
         variable state open building 0 withdrawn 0 view {-76.4767 38.9763 14 0} scale 25000.0 overscale 1.0 follow off courseup off
-        variable water [lrepeat 48 60] outdated {} fix {state live lon -76.4596 lat 38.9671} pins {} pinned {640 300} at {-76.4663 38.9702} symbol {} objects {} alerts {} remembered 0 plugins $::plugins table {} open 0 file {} config {} answer reconnecting scheme day mariner {} languages {} charts {} sets {} noaa {} here {} online {} pictures {} layers {} alone 0 added {} hull {} byhand 0 setup_done 0 setup_full 0 progress {state idle path {} done 0 total 0 chart {} reason {}} marks {} on {} full 0
+        variable water [lrepeat 48 60] outdated {} fix {state live lon -76.4596 lat 38.9671} pins {} pinned {640 300} at {-76.4663 38.9702} symbol {} objects {} alerts {} danger {} remembered 0 plugins $::plugins table {} open 0 file {} config {} answer reconnecting scheme day mariner {} languages {} charts {} sets {} noaa {} here {} online {} pictures {} layers {} alone 0 added {} hull {} byhand 0 setup_done 0 setup_full 0 progress {state idle path {} done 0 total 0 chart {} reason {}} marks {} on {} full 0
     }
     boat {value 2.675 age 0.4 state live} {value 327.2 age 0.4 state live} {value 5.42 age 0.8 state live}
     does chart {verb args} {
@@ -128,7 +128,7 @@ proc core::screen {} {
     }
     does boat {verb args} {
         if {$verb eq "position"} { return $::core::fix }
-        lmap path $args { dict get $::core::values $path }
+        lmap path $args { dict getdef $::core::values $path {state none} }
     }
     does pick {verb args} { {*}[lindex $args end] ok [expr {$verb eq "symbol" ? $::core::symbol : $::core::objects}] }
     # The marks are {id ID name NAME lon LON lat LAT} in ::core::marks. A press at
@@ -186,7 +186,12 @@ proc core::screen {} {
         return
     }
     does setup {verb args} { if {$args ne ""} { set ::core::setup_$verb $args }; return [set ::core::setup_$verb] }
-    does alert {verb args} { if {$verb eq "list"} { return $::core::alerts } }
+    does alert {verb args} {
+        switch $verb {
+            list { return $::core::alerts }
+            place { {*}[lindex $args end] ok [expr {[dict exists $::core::danger [lindex $args 0]] ? [dict get $::core::danger [lindex $args 0]] : $::core::danger}] }
+        }
+    }
     does plugin {verb args} {
         if {$verb eq "config" && [llength $args] == 4} {
             foreach {key value} [lindex $args 1] { dict set ::core::config [lindex $args 0] $key $value }
@@ -218,7 +223,11 @@ proc core::screen {} {
         set rows [expr {$::core::open ? $::core::table : ""}]
         {*}[lindex $args end] ok [expr {[dict get $args -down] ? [lreverse $rows] : $rows}]
     }
-    does library {verb args} { if {$verb in {list charts progress}} { return [set ::core::[dict get {list sets charts charts progress progress} $verb]] } }
+    # The core gives each key of a set, and a test only those that it is about.
+    does library {verb args} {
+        if {$verb eq "list"} { return [lmap s $::core::sets { dict merge {path /d name d on 1 read 1 charts 0 pictures 0 unprepared 0 refused 0 outdated 0 noaa 0 size 0 bands {}} $s }] }
+        if {$verb in {charts progress}} { return [set ::core::$verb] }
+    }
     # The state is the default with the changes in ::core::online. A new chart is
     # there at once, and a link with "wrong" in it has a problem. ::core::pictures
     # says for a URL what the core answers, and the default is none.

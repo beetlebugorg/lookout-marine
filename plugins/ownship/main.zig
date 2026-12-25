@@ -5,19 +5,24 @@
 //!   ownship  the boat symbol, rotated to true heading (course over ground
 //!            when there is no heading sensor and the boat makes way)
 //!   hdg      a short line along that same direction, where the bow points.
-//!            It goes when nothing says where that is
+//!            It goes when nothing says where that is, and when the boat
+//!            makes no way
 //!   cog      a solid vector as long as the boat travels in the set time:
 //!            where the boat will actually be, which is a different question
 //!            in a tide
 //!   cog_end  a ring on the end of that vector, held at one screen size
 //!   track    where the boat has been, up to 600 kept positions
+//!   last     an open hull at the last place, while the position is lost
 //!
 //! A fix arriving is what adds a point to the track. `draw` reads the track
 //! and renders it.
 //!
-//! The library holds `draw` until the fix is fresh, so every call has a
-//! position for the symbol. Heading, course and speed are optional. A missing
-//! one takes its own object off the chart. The rest of the scene stands.
+//! Heading, course and speed are optional. A missing one takes its own object
+//! off the chart. The rest of the scene stands.
+//!
+//! With no fresh fix, `last` takes the place of the symbol, and the two vectors
+//! go: nobody knows where the boat points or goes. The open hull stays until a new
+//! position comes, or until the person switches off what gave it.
 
 const lk = @import("lk2");
 const cfg = @import("config.zig");
@@ -31,7 +36,7 @@ comptime {
 pub const Settings = cfg.groups;
 
 pub const inputs = struct {
-    pub const fix = lk.subscribePosition("navigation.position", .{});
+    pub const fix = lk.subscribePosition("navigation.position", .{ .optional = true });
     pub const heading = lk.subscribeNumber("navigation.headingTrue", .{ .optional = true });
     /// Only for the words: a magnetic compass with no variation is no heading,
     /// and the mariner has to know why.
@@ -81,9 +86,7 @@ var heading: bow.Bow = .{};
 var pts: [trk.max_points]lk.Point = undefined;
 
 pub fn onUpdate() void {
-    // The freshness gate runs before `draw`, not before this, so a position
-    // that stopped counting has to be refused here. A stale fix charted as a
-    // leg would draw a line the boat never sailed.
+    // A stale fix charted as a leg would draw a line the boat never sailed.
     const boat = inputs.fix.fresh() orelse return;
     // The time the fix was taken, not now: the gates measure fix to fix, and a
     // GPS slower than the cycle has one fix offered several times.
@@ -92,7 +95,14 @@ pub fn onUpdate() void {
 
 pub fn draw(c: *lk.Chart) void {
     const set = cfg.Tuned.now();
-    const boat = inputs.fix.get();
+    const boat = inputs.fix.fresh() orelse {
+        if (inputs.fix.last()) |at| {
+            c.symbol("last", .ownship_old, at, .{ .color = .ownship, .rot_deg = heading.hull_deg });
+            drawTrack(c);
+        }
+        c.degraded("no position", .{});
+        return;
+    };
 
     // A compass says where the bow points and a GPS course says where the boat
     // is going. Only the first is what the symbol's rotation claims to show, so
@@ -104,7 +114,7 @@ pub fn draw(c: *lk.Chart) void {
     const speed = inputs.speed.fresh() orelse 0;
 
     c.symbol("ownship", .ownship, boat, .{ .color = .ownship, .rot_deg = heading.hull_deg, .anchor = .ownship });
-    if (rot) |r| c.line("hdg", &.{ boat, boat.destination(r, heading_line_m) }, hdg_style);
+    if (heading.under_way) if (rot) |r| c.line("hdg", &.{ boat, boat.destination(r, heading_line_m) }, hdg_style);
     // The vector is as long as the boat travels in the set time, so it grows
     // and shrinks with the speed and says how far ahead the mariner is looking.
     if (course) |crs| {
@@ -116,15 +126,19 @@ pub fn draw(c: *lk.Chart) void {
         }
     }
 
-    // A line wants two points, so a track of one draws nothing.
-    const n = track.copy(&pts);
-    if (n >= 2) c.line("track", pts[0..n], track_style);
+    drawTrack(c);
 
     const magnetic = compass == null and inputs.magnetic.fresh() != null;
     c.status("tracking, {s}{s}", .{
         rotationSource(compass, course, rot),
         if (magnetic) ", magnetic compass, no variation" else "",
     });
+}
+
+fn drawTrack(c: *lk.Chart) void {
+    // A line wants two points, so a track of one draws nothing.
+    const n = track.copy(&pts);
+    if (n >= 2) c.line("track", pts[0..n], track_style);
 }
 
 /// The open ring on the end of the course vector. A canvas in point space

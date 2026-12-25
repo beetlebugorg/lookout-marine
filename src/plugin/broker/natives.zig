@@ -200,6 +200,7 @@ fn applyAisUpsert(p: *Plugin, json: []const u8) i32 {
             .aton_type = atonType(o.get("aton_type")),
             .virtual_aton = jsonBool(o.get("virtual")),
             .off_position = jsonBool(o.get("off_position")),
+            .under_test = jsonBool(o.get("under_test")),
             .ts_ms = @min(jsonInt(o.get("ts")) orelse now, now),
             .now_ms = now,
         };
@@ -394,7 +395,7 @@ fn hostAisSubscribe(env: Caller) i32 {
     p.ais_sub = true;
     // Deliver the current target set on the next tick rather than waiting for
     // a target to move.
-    b.last_ais_seq = ~b.last_ais_seq;
+    p.ais_owed = true;
     return 0;
 }
 

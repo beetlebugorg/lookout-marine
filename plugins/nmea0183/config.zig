@@ -17,6 +17,7 @@ const std = @import("std");
 const lk = @import("lk2");
 const parser = @import("parser.zig");
 const paths = @import("paths.zig");
+const Frozen = @import("frozen.zig").Frozen;
 
 /// The port most WiFi gateways serve NMEA 0183 on.
 pub const default_port: u16 = 10110;
@@ -39,6 +40,8 @@ pub const Stream = struct {
     hold: lk.Hold(paths.Path) = .{},
     /// What a magnetic heading of this stream needs to become a true one.
     variation: lk.Variation = .{},
+    /// It outlives a reconnect too: the receiver behind the gateway still hangs.
+    frozen: Frozen = .{},
 };
 
 pub const Connections = lk.connections(.{

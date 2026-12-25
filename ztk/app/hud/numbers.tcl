@@ -71,7 +71,7 @@ proc hud::Numbers {} {
     # In the line at the foot, "No position for 20 s" says the age of each number
     # that went silent with the position. The three have no room for it.
     set line [expr {$::hud::arranged ne ""}]
-    set told [expr {$line && $::hud::where eq "" && [lost] ne "" ? [clock seconds] - $::hud::since + 10 : 0}]
+    set told [expr {$line && $::hud::where eq "" && [lost] ne "" ? [Away] + 10 : 0}]
     set shown {}
     set next 0
     foreach v $values {id name path factor format unit} $paths {
@@ -80,7 +80,9 @@ proc hud::Numbers {} {
         set age ""
         set state [dict get $v state]
         dict set ::hud::states $id $state
-        if {$state ne "none"} {
+        # A source can have no value now, as a sounder that lost the bottom: it has
+        # no age then either.
+        if {[dict exists $v value]} {
             set seconds [expr {int([dict get $v age])}]
             if {$state eq "lost"} {
                 set age [Age $seconds]

@@ -130,6 +130,13 @@ Frame.alert { background: var(--card); border: 2px solid var(--warn); border-rad
 Frame.alarm { background: var(--bad); border-color: var(--bad); }
 Label.alerttitle { font-size: 18px; font-weight: 700; }
 Label.alertbody { font-size: 15px; }
+Button.show { background: transparent; border: 0; padding: 0; min-width: 24px; min-height: 44px; color: var(--ink); }
+Button.show.onbad { color: var(--badink); }
+Label.alertnote { padding: 0 15px 0 53px; }
+/* An alarm that is over, below one that is there */
+Frame.over, Label.over { background: var(--card); }
+Frame.overend, Label.overend { border-radius: 0 0 7px 7px; }
+Frame.overtop, Label.overtop { border-radius: 7px 7px 0 0; }
 Label.alerticon { color: var(--warn); }
 Label.onbad { color: var(--badink); }
 Button.ok { min-width: 88px; min-height: 52px; border: 2px solid var(--line); }
@@ -169,8 +176,8 @@ Button.chosen { color: var(--go); }
 Button.to.do { font-weight: 600; color: var(--ink); text-decoration: underline; }
 Button.section { min-height: 48px; min-width: 176px; padding: 0 14px; }
 Button.picked, Button.picked:hover { background: var(--line); }
-Checkbutton { background: transparent; min-height: 48px; padding: 0; font-size: 25px; outline: 3px solid transparent; }
-Checkbutton:focus-visible { outline-color: var(--go); border-radius: 12px; }
+Checkbutton.switch { background: transparent; min-height: 48px; padding: 0; font-size: 25px; outline: 3px solid transparent; }
+Checkbutton.switch:focus-visible { outline-color: var(--go); border-radius: 12px; }
 Checkbutton.switch::indicator { background-color: var(--soft); color: var(--card); border: 0; border-radius: 16px; }
 Checkbutton.switch:checked::indicator { background-color: var(--go); color: var(--goink); }
 

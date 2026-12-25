@@ -73,6 +73,7 @@ pub fn onOpen(conn: *Connection) void {
     s.self_id.set("");
     s.own_mmsi = 0;
     s.own_echo = .{};
+    s.fixes = .{};
     s.hello_ms = null;
     s.opened_ms = lk.monoMs();
     // A websocket message is already one document, so the CR LF the TCP
@@ -147,6 +148,8 @@ fn publishOwn(conn: *Connection, ups: delta.Updates) void {
     }
     for (ups.slice()) |u| {
         if (u.path == .variation) continue;
+        // Its place gets old in the store, so the chart says it and the alarm comes.
+        if (conn.state.fixes.repeats(u)) continue;
         const age = ageOf(conn, u.at_ms);
         const ours = if (u.value == .none)
             hold.drop(u.path, u.source, u.kind)
@@ -160,8 +163,9 @@ fn publishOwn(conn: *Connection, ups: delta.Updates) void {
                 // No variation, no true heading: ownship says so.
                 if (u.path != .heading_mag) continue;
                 const variation = conn.state.variation.get(mono) orelse continue;
+                const deg = lk.trueHeading(v, variation) orelse continue;
                 if (hold.take(.heading_true, u.source, .derived, mono - age, mono))
-                    p.number(delta.Path.heading_true.text(), lk.trueHeading(v, variation));
+                    p.number(delta.Path.heading_true.text(), deg);
             },
             .position => |g| {
                 conn.state.own_echo.here(g.lat, g.lon, mono - age);

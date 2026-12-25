@@ -26,7 +26,7 @@ pub const back_ms: i64 = 30_000;
 pub const settle_ms: i64 = 10_000;
 
 /// The fanout tick runs ten times a second. A step this long says that the
-/// computer slept, or that somebody set its clock.
+/// computer slept.
 pub const slept_ms: i64 = 5_000;
 
 /// An alarm that somebody answered goes after `alerts.alert_clear_ms` with
@@ -57,20 +57,21 @@ pub const Watch = struct {
     /// Monotonic, from when on a position counts. See `settle_ms`.
     from_ms: ?i64 = null,
     mono_ms: ?i64 = null,
-    wall_ms: i64 = 0,
+    steady_ms: i64 = 0,
 
     /// One tick. `source` is who gives the position now, or null when nobody
     /// gives one that is fresh.
     ///
-    /// Both clocks are here because no single one tells of a sleep on each
-    /// system: the monotonic clock of Linux stands still in it.
-    pub fn step(self: *Watch, source: ?SourceId, mono_ms: i64, wall_ms: i64) Say {
+    /// `steady_ms` runs on while the computer sleeps, and the monotonic clock of Linux
+    /// stands still in it. The clock of the wall is not here: a Pi with no clock of its
+    /// own sets it when the network comes, and that must not put off the alarm.
+    pub fn step(self: *Watch, source: ?SourceId, mono_ms: i64, steady_ms: i64) Say {
         const slept = if (self.mono_ms) |last|
-            mono_ms - last > slept_ms or wall_ms - self.wall_ms > slept_ms
+            mono_ms - last > slept_ms or steady_ms - self.steady_ms > slept_ms
         else
             false;
         self.mono_ms = mono_ms;
-        self.wall_ms = wall_ms;
+        self.steady_ms = steady_ms;
         if (slept) {
             // The instruments get the full time again to come back. An alarm that
             // is up stays, so it still ends when they do.
@@ -122,14 +123,14 @@ pub const Watch = struct {
 
 const t = std.testing;
 
-/// The wall clock of the tests, far from the monotonic one.
-const wall0: i64 = 1_700_000_000_000;
+/// The steady clock of the tests, far from the monotonic one.
+const steady0: i64 = 1_700_000_000_000;
 
 /// Runs a watch as the fanout does, ten times a second.
 const Run = struct {
     w: Watch = .{},
     now: i64 = 0,
-    wall: i64 = wall0,
+    steady: i64 = steady0,
     lost: usize = 0,
     back: usize = 0,
     was_up: bool = false,
@@ -139,8 +140,8 @@ const Run = struct {
         var left = s * 10;
         while (left > 0) : (left -= 1) {
             self.now += 100;
-            self.wall += 100;
-            switch (self.w.step(source, self.now, self.wall)) {
+            self.steady += 100;
+            switch (self.w.step(source, self.now, self.steady)) {
                 .nothing => {},
                 // Said again is no new alarm.
                 .lost => if (!self.was_up) {
@@ -228,7 +229,7 @@ test "an alarm that is up in a sleep ends when the position is back" {
     var r: Run = .{};
     r.go(7, 60);
     r.go(null, 40);
-    r.wall += 8 * 3_600_000;
+    r.steady += 8 * 3_600_000;
     r.go(null, 5);
     try t.expect(r.w.up);
     r.go(7, 31);
@@ -242,7 +243,7 @@ test "a computer that slept gives the instruments 30 seconds" {
         var r: Run = .{};
         r.go(7, 60);
         r.go(null, 20);
-        r.wall += 8 * 3_600_000;
+        r.steady += 8 * 3_600_000;
         if (mono_too) r.now += 8 * 3_600_000;
         r.go(null, 29);
         try t.expectEqual(@as(usize, 0), r.lost);
