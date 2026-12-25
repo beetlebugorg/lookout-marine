@@ -310,6 +310,7 @@ proc screen_on {device args} {
     foreach {name value} {all {} rows {} known 0 at {} next ""} { set ::table::$name $value }
     foreach {name value} {all {} known 0 next ""} { set ::plugin::$name $value }
     set ::noaa::aim ""
+    set ::noaa::seen 0
     proc ::screen::insets {} { tk insets . }
     # The most tests are about the controls, so they show and stay. `at_rest`
     # gives the window that a person sees.

@@ -1669,6 +1669,8 @@ pub const Handle = struct {
     /// The last check and the cadence, for a handle with no store.
     last_check: i64 = 0,
     cadence_mem: Cadence = .daily,
+    /// The cached catalog was read for `outdated`, one time.
+    cache_read: bool = false,
 
     /// The regions the mariner asked for, a bit per entry of noaa.regions.
     /// Null before any is recorded. Read from the store on first use.
@@ -2170,13 +2172,23 @@ pub const Handle = struct {
         return moved;
     }
 
-    /// How many of the managed sets' cells the catalog has reissued. 0 until
-    /// a catalog has been read from the network: the cached one can predate a
-    /// reissue, and the cells it names may be the ones installed from it.
+    /// How many of the managed sets' cells the catalog has reissued. After a
+    /// restart it is the count of the cached catalog, when the last check found
+    /// one: that catalog can miss a newer reissue, and never names one too many.
     pub fn outdated(self: *Handle) u32 {
         self.mu.lock();
         defer self.mu.unlock();
-        if (self.svc.fresh_reads == 0) return 0;
+        if (self.svc.fresh_reads == 0) {
+            const st = self.store orelse return 0;
+            if (st.number(settings.group_chartsets, found_key, 0) == 0) return 0;
+            if (!self.cache_read) self.svc.loadCachedCatalog();
+            self.cache_read = true;
+        }
+        return self.reissued();
+    }
+
+    /// `outdated` with `mu` held and the catalog there.
+    fn reissued(self: *Handle) u32 {
         const cat = &(self.svc.cat orelse return 0);
         const alloc = self.svc.alloc;
         const held = self.managedEditions() catch return 0;
@@ -2217,6 +2229,9 @@ pub const Handle = struct {
 
     pub const cadence_key = "noaa-update-check";
     pub const checked_key = "noaa-update-checked";
+    /// How many charts the last check found. The next process counts again only
+    /// when it is not 0, as the count reads the whole cached catalog.
+    pub const found_key = "noaa-update-found";
     const day_s: i64 = 24 * 60 * 60;
 
     /// How often the update check runs: the store's "noaa-update-check",
@@ -2304,7 +2319,9 @@ pub const Handle = struct {
     fn recordCheck(self: *Handle, at: i64) void {
         self.checked_run = true;
         self.last_check = at;
-        if (self.store) |st| st.setNumber(settings.group_chartsets, checked_key, @floatFromInt(at));
+        const st = self.store orelse return;
+        st.setNumber(settings.group_chartsets, checked_key, @floatFromInt(at));
+        st.setNumber(settings.group_chartsets, found_key, @floatFromInt(self.reissued()));
     }
 
     /// Stop the download and the prepare. What arrived before a stop in the
@@ -3856,6 +3873,9 @@ test "the update check follows the cadence and records a read that succeeded" {
     next.sets = f.sets;
     next.store = f.store;
     next.setProvider(Recorder.get, null, null, &rec);
+    // The next process says what the last check found, with no read.
+    try testing.expectEqual(@as(u32, 1), next.outdated());
+    try testing.expectEqual(@as(usize, 3), rec.ids.items.len);
     try testing.expect(next.updateDue(now));
     try testing.expectEqual(@as(usize, 4), rec.ids.items.len);
 }

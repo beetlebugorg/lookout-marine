@@ -17,6 +17,8 @@ namespace eval noaa {
     variable stale 0
     variable slow 0
     variable agreed 0
+    # The count of new editions that a person has seen on the page
+    variable seen 0
     # The water that a person ordered last, to look at when its charts are here
     variable aim ""
     variable about {
@@ -88,6 +90,22 @@ proc noaa::Changed {} {
     if {!$touched} { set picked [Chosen [::lookout::noaa state]] }
     page::refresh Waters
     page::refresh Charts
+    Tell
+}
+
+# The count of the charts here that NOAA has in a new edition
+proc noaa::Old {} {
+    set s [::lookout::noaa state]
+    expr {$s eq "" || [Busy $s] ? 0 : [dict get $s outdated]}
+}
+
+# The line at the top says it until a person has seen it on the page.
+proc noaa::Tell {} {
+    variable seen
+    set old [Old]
+    # While work runs, the count is not known.
+    if {![Busy [::lookout::noaa state]] && ([page::at] eq "Waters" || $old < $seen)} { set seen $old }
+    hud::status editions [expr {$old > $seen ? "NOAA has new editions" : ""}] noaa::open
 }
 
 # ---- The page
@@ -98,6 +116,7 @@ proc noaa::Page {} {
     set s [::lookout::noaa state]
     if {$s eq ""} { page::say "This device gives the app no folder for its charts."; return }
     set old [dict get $s outdated]
+    after idle noaa::Tell
     if {$old && ![Busy $s]} {
         page::state "NOAA has new editions" "Of [charts::Count $old chart] on this device" "" none
         page::buttons [list [list "Get [charts::Count $old {new edition}]" noaa::Update main]]
