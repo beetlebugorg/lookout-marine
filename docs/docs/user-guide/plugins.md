@@ -93,8 +93,11 @@ A plugin with a fault is stopped, and what it drew goes away, so that no old
 picture looks new. Lookout starts it again after 1, 5, and 30 seconds. When the
 third try fails too, it stays off until the next start of Lookout.
 
-When the plugin can raise alarms, such as the ships, an alarm tells you that it stopped.
-For each other plugin, the page **Plugins** says it.
+An alarm tells you when it matters on the water. It sounds when the plugin brought your
+position or the ships since the start, or when it can raise alarms. The alarm names what
+is missing now, such as "The position and the ships from it are missing now."
+
+A plugin that only draws, such as the laylines, stops with a line on the page **Plugins**.
 
 ## Removing a plugin
 
