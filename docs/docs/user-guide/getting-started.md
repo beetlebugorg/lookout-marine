@@ -34,7 +34,7 @@ Open the `.dmg` and drag Lookout to Applications.
 
 ### Installing on Linux
 
-On Debian and Ubuntu, take the `.deb` and type `sudo apt install ./` with the name of
+On Debian 12, Ubuntu 24.04, and later ones, take the `.deb` and type `sudo apt install ./` with the name of
 the file. Lookout is then in the menu of your programs.
 
 On other systems, unpack the archive into a folder of your own. It has one folder,
