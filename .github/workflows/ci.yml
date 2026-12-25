@@ -17,9 +17,12 @@ on:
 permissions:
   contents: read
 
+# A new push ends the run of a branch, and never the run of main: when pushes
+# come faster than a run takes, main would have no finished run. Of the runs
+# that wait, GitHub keeps the newest.
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 env:
   ZIG_VERSION: "0.17.0"
