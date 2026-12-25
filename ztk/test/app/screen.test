@@ -1668,6 +1668,86 @@ test alarm.place-5 {the banner leaves the danger of each alarm that it shows fre
     lappend out $::alarm::side
 } -result {top foot}
 
+# The ship of alarm 1 is METERS from the boat, DEGREES from north
+proc ship_at {meters degrees} {
+    set r [expr {acos(-1) / 180}]
+    set lat [expr {38.9671 + $meters * cos($degrees * $r) / 111195}]
+    set lon [expr {-76.4596 + $meters * sin($degrees * $r) / (111195 * cos(38.9671 * $r))}]
+    set ::core::danger [list 1 [list at [list $lon $lat]]]
+}
+
+test alarm.where-1 {an alarm says how far the ship is and on which side of the bow, and OK does not move} -body {
+    set out {}
+    foreach window {phone computer} {
+        screen_on $window fix {state live lon -76.4596 lat 38.9671}
+        dict set ::core::values navigation.headingTrue {value 90 age 0.4 state live}
+        set ::core::alerts [list [dict merge [danger 1 alarm] {body "899000001 is closing inside your CPA limit"}]]
+        ship_at 556 45
+        core::tell Alerts
+        wait 1300
+        set ok [box .alert.r1.ok]
+        foreach side {0 45 90 135 180 225 270 315} {
+            ship_at 556 [expr {90 + $side}]
+            wait 1100
+            if {$window eq "phone"} { lappend out [.alert.r1.body cget -text] }
+            if {[box .alert.r1.ok] ne $ok} { lappend out "OK moved" }
+            lappend out {*}[wrong]
+        }
+    }
+    join $out \n
+} -result {Ship 899000001: 0.3 nm, ahead.
+Ship 899000001: 0.3 nm, ahead to starboard.
+Ship 899000001: 0.3 nm, to starboard.
+Ship 899000001: 0.3 nm, astern to starboard.
+Ship 899000001: 0.3 nm, astern.
+Ship 899000001: 0.3 nm, astern to port.
+Ship 899000001: 0.3 nm, to port.
+Ship 899000001: 0.3 nm, ahead to port.}
+
+test alarm.where-2 {with no compass the course says where the bow is, at rest the words are those of a compass, and with no position there is no place} -body {
+    screen_on computer fix {state live lon -76.4596 lat 38.9671}
+    set ::core::alerts [list [danger 1 alarm]]
+    set out {}
+    foreach {course speed meters} {{value 90 age 0 state live} 3 100 {value 90 age 0 state live} 0.2 1000 {value 90 age 9 state lost} 3 1000} {
+        dict set ::core::values navigation.courseOverGroundTrue $course
+        dict set ::core::values navigation.speedOverGround "value $speed age 0 state live"
+        ship_at $meters 315
+        core::tell Alerts
+        wait 1100
+        lappend out [.alert.r1.body cget -text]
+    }
+    set ::core::fix {state lost}
+    wait 1100
+    lappend out [.alert.r1.body cget -text]
+    join $out \n
+} -result {Under 0.1 nm, astern to port.
+0.5 nm to the northwest.
+0.5 nm to the northwest.
+It comes inside your safe distance.}
+
+test alarm.where-3 {a screen reader hears one time where the ship is, and a ship with no course keeps its words} -body {
+    screen_on phone fix {state live lon -76.4596 lat 38.9671}
+    set ::core::alerts [list [dict merge [danger 1 alarm] {body "899000001 is inside your CPA limit and sends no course"}]]
+    dict set ::core::values navigation.headingTrue {value 0 age 0.4 state live}
+    ship_at 556 90
+    core::tell Alerts
+    wait 1300
+    set out [list [.alert.r1.body cget -text]]
+    ship_at 556 180
+    wait 2300
+    lappend out [lindex [ztk::announce] end]
+    join $out \n
+} -result {Ship 899000001: 0.3 nm, to starboard. It does not send its course.
+0.3 nm, to starboard}
+
+test alarm.where-4 {a person in the water does not "pass", also when the plugin says the words} -body {
+    join [lmap {who does} {"Person in the water" "is closing inside your CPA limit" "Emergency beacon" "is inside your CPA limit and sends no course" ANNE "is closing inside your CPA limit"} {
+        lindex [alarm::Words "AIS CPA alarm" "$who $does"] 0
+    }] \n
+} -result {Person in the water, very close
+Emergency beacon, very close
+ANNE passes very close}
+
 test alarm.place-4 {an alarm that just came under the finger is not answered} -body {
     screen_on phone alerts [list [danger 1 alarm]]
     drive::Settle
