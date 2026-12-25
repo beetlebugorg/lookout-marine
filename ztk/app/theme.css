@@ -86,7 +86,7 @@ Button.fix.lost { color: var(--warn); }
 Button.fix.column.lost { font-size: 15px; }
 Button.fix.connect { color: var(--go); text-decoration: underline; }
 Button.north { font-size: 14px; }
-Button.menu { font-size: 12px; min-width: 60px; min-height: 60px; }
+Button.menu { font-size: 12px; }
 Button.nav { min-width: 84px; min-height: 60px; font-size: 13px; border-radius: 12px; }
 Button.five { min-width: 56px; min-height: 56px; padding: 0; }
 :root.slim Button.fix { font-size: 13px; padding: 0 6px; }
