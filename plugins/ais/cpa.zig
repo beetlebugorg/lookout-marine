@@ -95,6 +95,27 @@ pub const Solution = struct {
     }
 };
 
+/// How long a pair must have passed before its alarm ends. Two boats on nearly
+/// the same course swing in the waves, and their nearest point jumps from ahead
+/// to behind and back. Without this, each jump back sounds as a new alarm.
+pub const over_after_ms: i64 = 30_000;
+
+/// Since when the danger of a pair is over, with no break.
+pub const Over = struct {
+    since_ms: ?i64 = null,
+
+    /// Take the ruling of now, and say whether it has held for long enough.
+    pub fn holds(self: *Over, over: bool, now_ms: i64) bool {
+        if (!over) {
+            self.since_ms = null;
+            return false;
+        }
+        const since = self.since_ms orelse now_ms;
+        self.since_ms = since;
+        return now_ms - since >= over_after_ms;
+    }
+};
+
 /// Closest approach of `other` to `own`.
 ///
 /// A non-finite input yields an infinite CPA and a null TCPA — no answer, and
@@ -311,4 +332,15 @@ test "a pair either side of the antimeridian measures the short way" {
     const s = solve(own, other);
     // 0.002° of longitude at the equator, not 359.998°.
     try testing.expectApproxEqAbs(0.002 * m_per_deg_lat, s.range_m, 1.0);
+}
+
+test "a danger is over after 30 seconds with no break" {
+    var over: Over = .{};
+    try testing.expect(!over.holds(true, 1_000));
+    try testing.expect(!over.holds(true, 30_999));
+    // One report that says otherwise starts the time again.
+    try testing.expect(!over.holds(false, 31_000));
+    try testing.expect(!over.holds(true, 32_000));
+    try testing.expect(!over.holds(true, 61_999));
+    try testing.expect(over.holds(true, 62_000));
 }

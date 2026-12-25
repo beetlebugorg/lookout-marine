@@ -153,6 +153,8 @@ const Gate = struct {
     /// the edge of the limit leaves the gate and comes back, and the answer of
     /// the mariner holds for as long as that goes on.
     held: bool = false,
+    /// How long the two have been past each other.
+    over: cpa.Over = .{},
     /// True once the off-position warning has gone out for this aid. Cleared
     /// when it reports itself back on station.
     warned: bool = false,
@@ -275,11 +277,13 @@ fn evaluate() void {
         g.shown = in_gate or (g.shown and set.cpa_alarm and staysShown(sol, set));
         // The two passed each other, so this danger is over. When the vessel
         // turns and comes again, that is a new one. An old report does not say it.
-        if (g.held and !in_gate and !isOld(t)) if (sol) |s| if (s.passed(set.cpa_limit_m)) {
+        const past = !in_gate and !isOld(t) and if (sol) |s| s.passed(set.cpa_limit_m) else false;
+        if (g.over.holds(g.held and past, lk.monoMs())) {
             var key: [max_key]u8 = undefined;
             _ = lk.clearAlert(alertKey(&key, "cpa", t.mmsi));
             g.held = false;
-        };
+            g.over = .{};
+        }
         if (!visible(t, g, set)) continue;
 
         // The row carries the solution the triangle is coloured by, so the
