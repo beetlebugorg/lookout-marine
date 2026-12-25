@@ -395,3 +395,15 @@ test motion.put-2 {with the same form a part follows its place at once, and with
     update idletasks
     list $same [winfo x .glider] [winfo width .glider]
 } -cleanup { motion::unput .glider; destroy .glider; rest } -result {160 10 200}
+
+test motion.put-3 {a part that is taken from the screen before the first step of its glide comes back with the next place} -setup { moving phone; set ::motion::way grow } -body {
+    frame .glider -width 40 -height 40
+    motion::put .glider small -x 300 -y 500 -anchor se -width 40 -height 40
+    update
+    motion::put .glider wide -x 10 -y 400 -anchor sw -width 200 -height 40
+    place forget .glider
+    wait 60
+    motion::put .glider wide -x 10 -y 400 -anchor sw -width 200 -height 40
+    update
+    list [winfo ismapped .glider] [winfo x .glider] [winfo width .glider]
+} -cleanup { motion::unput .glider; destroy .glider; rest } -result {1 10 200}

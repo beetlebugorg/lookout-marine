@@ -171,6 +171,9 @@ proc motion::put {w form args} {
     variable puts
     variable putting
     set old [expr {[dict exists $puts $w] ? [dict get $puts $w] : ""}]
+    # A part that somebody took from the screen begins anew: it has no place to
+    # glide from, and a glide that waited for its first step would never come.
+    if {$old ne "" && [winfo manager $w] ne "place"} { set old ""; dict unset puts $w }
     if {$old ne "" && [dict get $old form] eq $form} {
         # The same form: it follows its place, also in the middle of a glide.
         dict set puts $w to $args
@@ -236,7 +239,7 @@ proc motion::Puts {} {
     set more 0
     dict for {w p} $puts {
         if {![winfo exists $w]} { dict unset puts $w; continue }
-        if {[winfo manager $w] ne "place"} continue
+        if {[winfo manager $w] ne "place"} { dict unset puts $w; continue }
         if {[dict get $p from] ne ""} { Start $w; incr more [Put $w]; continue }
         if {[dict get $p since]} { incr more [Put $w] }
     }
