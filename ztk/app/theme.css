@@ -132,7 +132,7 @@ Label.alerttitle { font-size: 18px; font-weight: 700; }
 Label.alertbody { font-size: 15px; }
 Label.alerticon { color: var(--warn); }
 Label.onbad { color: var(--badink); }
-Button.ok { min-width: 80px; min-height: 44px; border: 2px solid var(--line); }
+Button.ok { min-width: 88px; min-height: 52px; border: 2px solid var(--line); }
 Button.onbad { color: var(--badink); border-color: var(--badink); }
 Button.onbad:hover, Button.onbad:active { background: rgba(255,255,255,0.15); }
 Button.onbad:focus-visible { outline-color: var(--badink); }

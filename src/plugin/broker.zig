@@ -941,7 +941,7 @@ pub const Broker = struct {
         return self.hold(p.index, p.id, raised, by_host);
     }
 
-    fn hold(self: *Broker, index: u32, id: []const u8, raised: alerts.Raised, by_host: bool) bool {
+    pub fn hold(self: *Broker, index: u32, id: []const u8, raised: alerts.Raised, by_host: bool) bool {
         self.mu.lock();
         defer self.mu.unlock();
         const now = monoMs();

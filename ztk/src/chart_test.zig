@@ -375,6 +375,8 @@ const Core = struct {
     wake: ?c.WakeFn = null,
     user: ?*anyopaque = null,
     fix: c_int = 0,
+    /// The state of the position: 0 none, 1 lost, 2 live
+    own: c_int = 0,
     speed: f64 = 0,
     alerts_seq: u64 = 0,
     alert: c.Alert = .{ .id = 3, .plugin = "ais", .title = "CPA", .body = "ANNE: {", .severity = .alarm, .acknowledged = 0, .raised = 5999 },
@@ -1206,8 +1208,12 @@ const Core = struct {
         n.* = if (of(h).charts > 1) codes.all.len else 0;
         return &codes.all;
     }
-    fn ownShip(_: *c.Handle, _: ?*f64, _: ?*f64) callconv(.c) c_int {
-        return 0;
+    fn ownShip(h: *c.Handle, lon: ?*f64, lat: ?*f64) callconv(.c) c_int {
+        if (of(h).own == 2) {
+            lon.?.* = of(h).view.lon + 1;
+            lat.?.* = of(h).view.lat - 2;
+        }
+        return of(h).own;
     }
 
     fn open(ctx: ?*anyopaque, paths: []const [*:0]const u8, _: chart.Size) ?*c.Handle {
@@ -1685,6 +1691,13 @@ test "an alert is state, and an ack of one that is over does nothing" {
     _ = try r.it.eval("lookout::alert place 3 -command {lappend ::where}; lookout::alert place 99 -command {lappend ::nowhere}");
     try r.until("info exists ::nowhere", "1");
     try r.expect("list $::where $::nowhere", "{ok {vessel {10.0 14.0}}} {ok {}}");
+    // The boat is where it is, and stays at its last place when the position is lost.
+    for ([_]c_int{ 2, 1 }) |state| {
+        r.core.own = state;
+        _ = try r.it.eval("unset ::nowhere; lookout::alert place 99 -command {lappend ::nowhere}");
+        try r.until("info exists ::nowhere", "1");
+        try r.expect("set ::nowhere", "ok {boat {2.0 4.0}}");
+    }
     _ = try r.it.eval("lookout::alert ack 99; lookout::alert ack 3");
     try r.until("dict get [lindex [lookout::alert list] 0] acknowledged", "1");
     r.core.alert_count = 0;

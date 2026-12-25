@@ -189,7 +189,7 @@ proc core::screen {} {
     does alert {verb args} {
         switch $verb {
             list { return $::core::alerts }
-            place { {*}[lindex $args end] ok $::core::danger }
+            place { {*}[lindex $args end] ok [expr {[dict exists $::core::danger [lindex $args 0]] ? [dict get $::core::danger [lindex $args 0]] : $::core::danger}] }
         }
     }
     does plugin {verb args} {
