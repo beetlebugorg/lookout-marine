@@ -128,9 +128,12 @@ status line says why.
 *A chartplotter that keeps drawing the last position a crashed plugin published
 is worse than one that draws nothing.*
 
-Lookout then starts the plugin again after 1 second, after 5 seconds, and after 30
-seconds. When it fails once more, it stays off until Lookout restarts. After five minutes
-with no fault, the plugin has its three starts back.
+Then Lookout starts the plugin again: after 1 second, after 5 seconds, and after
+30 seconds. A fourth trap leaves it off until Lookout restarts. Five minutes with
+no trap give the plugin its three tries back.
+
+The new start is a new instance. It has its settings and its storage, and none of
+its globals. So keep in storage what must survive ([lk.saved](recipes.md#keeping-state-between-runs)).
 
 ## Memory is capped at 64 MiB
 
@@ -195,9 +198,15 @@ Check the returns. `subscribe` coming back -1 means you will receive nothing at
 all, so the right response is to fail `start`: a plugin that starts cleanly and
 then receives nothing is harder to diagnose than one that refuses to start.
 
-[The dev harness](dev-harness.md) prints `N denied call(s)` per plugin at the end
-of every run. It should be zero. If it is not, the fix is almost always one more
-name in your manifest's `capabilities`.
+Look at the status line of your plugin first. The Zig SDK asks for a permission
+before it makes the call. So a missing capability is no denied call: the plugin
+stays quiet, and its status says, for example, "not drawing: permission to draw
+on the chart is off".
+
+[The dev harness](dev-harness.md) prints the status and `N denied call(s)` for
+each plugin at the end of every run. A number other than zero is a call that the
+SDK did not check. In both cases, the fix is almost always one more name in your
+manifest's `capabilities`.
 
 ## Reconnecting is yours
 

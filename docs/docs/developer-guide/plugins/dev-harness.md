@@ -24,8 +24,11 @@ harness for 60 seconds of the log. What you write after `--` goes to the harness
 and wins over what the command says itself:
 
 ```sh
-zig build try-plugin -Dplugins=true -- --chart ~/Charts/US5MD1MC.pmtiles
+zig build try-plugin -Dplugins=true
 ```
+
+It draws a chart of Annapolis that comes with the build. To use another one, add
+`-- --chart PATH --view LON,LAT,ZOOM`.
 
 For everything else, build the harness and call it yourself:
 
@@ -46,7 +49,8 @@ It needs the plugin runtime. Build that once with `scripts/build-wamr.sh`, or wi
 
 | Flag | Meaning |
 |---|---|
-| `--chart PATH` | A baked `.pmtiles` archive or a directory of them. Repeatable; several charts compose. A bare path with no flag is read as a chart too. |
+| `--chart PATH` | A chart: an ENC `.000` file, a baked `.pmtiles` archive, or a directory of archives. The harness bakes a `.000` file for each run. Repeatable; several charts compose. A bare path with no flag is read as a chart too. |
+| `--sample PATH` | The chart to use when no `--chart` is given. `try-plugin` gives the one of Annapolis here. |
 | `--plugins DIR` | The plugin directory: `<id>.wasm` beside `<id>.manifest.json`. Without it the chart runs alone. |
 | `--replay FILE` | A NMEA 0183 log to serve on the loopback listener. |
 | `--rate X` | Replay speed, times real time. Default 1. `0` serves as fast as the socket takes it. |
@@ -192,8 +196,9 @@ frames: 14 rendered, 1 alert(s) raised
 ```
 
 Three things to read every time. **`live`.** Anything else means the plugin
-trapped or was killed, and the status line beside it says why. **`denied
-call(s)`.** Any number but zero is a capability your manifest forgot.
+trapped or was killed. **The status.** It says why a plugin stopped, and it says
+when a permission is missing: "not drawing: permission to draw on the chart is
+off". The SDK asks before it calls, so `denied call(s)` stays 0 then.
 **`alert(s) raised`.** How many alerts came out of the whole run, which is the
 number to pin if you are testing an alarm.
 
