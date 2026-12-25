@@ -18,6 +18,7 @@ ztk --headless --allow file,channels features.tcl -each      # a word for each o
 | `app/` | The tests of the screens. `ztk/ztcl.project` names the files that they use. |
 | `core/` | Scripts for the program `lookout` with the real core. |
 | `driver/` | The tests of these files. |
+| `smooth/` | The recorder of the motions, and the sheet of every interaction. |
 
 ## A test
 
@@ -44,3 +45,25 @@ Three checks are for each screen: `drive::small` gives the controls that are too
 - The drawing of the chart, and the core itself. The stand-in gives the answers that the test wrote.
 - The input, the menus, and the dialogs of each system.
 - The speed.
+
+## Every motion, on one sheet
+
+No part of the app changes its place or its size without a motion. `smooth/walk.sh` goes through each interaction of `smooth/list.tcl` in the true app, with a boat that a server makes up, and writes one sheet:
+
+```sh
+ztk/test/smooth/walk.sh zig-out/bin/lookout 390x844 /tmp/sheet     # a phone, with no window
+ZTK_HEADLESS= ztk/test/smooth/walk.sh zig-out/bin/lookout 1280x800 /tmp/sheet   # in a window, at the rate of the display
+```
+
+`/tmp/sheet/sheet.html` has a row for each interaction: six pictures of it, the way of each part that moves as a line over the time, and each part that is not even:
+
+| Word | What it is |
+|---|---|
+| Jump | A part is 3 points or more off in one picture, with no way to it. |
+| Step back | A part goes one way and then the other in the same motion. |
+| Too much at once | The first picture is more than a third of the way. |
+
+The recorder looks at the box of each widget each 4 ms (`smooth/smooth.tcl`). It does not see the chart, and not a fade or a move that the style sheet makes. With no window the rate of the pictures means nothing: for lost pictures, run it in a window on the device.
+
+A new interaction is one line of `smooth/list.tcl`: its name, its words, what brings the app to its start, and what a person does.
+
