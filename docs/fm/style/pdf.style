@@ -25,7 +25,7 @@ style {
     size 10.4  leading 15  indent 14
     code_size 8.4  code_leading 11.5
     h1_size 30  h2_size 14  h3_size 11  head_size 7.5
-    inner 0.15  outer 0.12
+    inner 0.135  outer 0.135  recto 0
     text #1d1b17  gray #5d584e  link #1f3a6e  accent #1f3a6e
     code_bg #f1eee6  aside_bg #f1eee6  aside_bar #1d1b17  rule #1d1b17
     head_bold 1  number_inline 1
