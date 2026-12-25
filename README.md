@@ -1,68 +1,73 @@
 # Lookout Marine
 
-**A chart app for your boat. It draws official ENC charts, and shows your boat and the traffic around you on them.**
+**A chartplotter for your own computer, with the free official charts of NOAA.**
 
-> **Not for navigation. Not an ECDIS.** Lookout is a prototype. It is not certified, not type approved, and it has never been through conformance testing. It follows the IHO standards in part.
+![Pearl Harbor in Lookout on a Mac, drawn from the free charts of NOAA, with the depths for a boat with a draft of 1.8 m](assets/readme/harbor.webp)
 
-![A boat off Annapolis in Lookout, by day](docs/docs/img/chart.webp)
+> **Not for navigation.** Lookout is a prototype. Nobody has certified it. Always have official charts aboard.
 
-## Installing Lookout
+You choose your waters in the United States, and Lookout gets the charts and draws them by the rules of the IHO. You type the draft of your boat, and dark blue is where it must not go.
 
-Lookout runs on the Mac, on Linux, on a Raspberry Pi 5, and on Windows. The files are on the page of the [releases](https://github.com/beetlebugorg/lookout-marine/releases), and [Getting started](https://beetlebug.org/lookout-marine/user-guide/getting-started/) has the steps for each system. There is no build for phones and tablets yet.
+It is one app, the same on a Mac, on Linux, on a Raspberry Pi, and on Windows.
 
-## Getting charts
+<table>
+  <tr valign="top">
+    <td><img src="assets/readme/night.webp" alt="The harbor of Annapolis in the colors for the night, with the position, speed, course, and depth of the boat"><br><b>At night</b> the whole app goes dark, the bar too.</td>
+    <td><img src="assets/readme/alarm.webp" alt="Two alarms at the foot of the chart: a ship passes very close, and a person is in the water"><br><b>When a ship comes too close,</b> or a person is in the water, you see it and hear it.</td>
+  </tr>
+</table>
 
-For the waters of the United States, choose your area in the app. It gets the free charts of NOAA and prepares them.
+## What it does
 
-For other waters, add a folder or a `.zip` with S-57 charts. Lookout draws the best chart for the scale that you look at. It cannot read charts that are encrypted with S-63 yet.
+- **Charts.** NOAA charts for the waters you choose, your own S-57 cells, and native S-101 datasets. Raster charts (MBTiles, BSB/KAP) go below them, and online charts come from a link.
+- **Depths for your boat.** The colors and the safety line follow the draft that you type.
+- **Your boat.** Position, course, speed, and depth from NMEA 0183 over TCP or from a Signal K server. When the GPS falls silent, Lookout shows that the position is lost.
+- **Other ships.** AIS ships on the chart, a list with the closest one first, and an alarm for the one that passes too close.
+- **What is that?** Pick a place on the chart, and read what is there in words.
+- **Plugins.** Small WebAssembly programs in a sandbox. Each one names what it wants to reach, and gets no more.
 
-- **Pictures under the chart.** MBTiles and BSB/KAP show under the ENC, which leaves out its depth colors there. These pictures are not official charts, and Lookout cannot check them. Cruisers publish MBTiles for coasts that the ENC covers poorly. Two large free collections are [The Chart Locker](https://chartlocker.brucebalan.com/) and [SV Ocelot](https://hackingfamily.com/Cruise_Info/Equipment/Chart_Downloads.htm).
-- **Online charts.** Choose one from the list, such as Open Waters Seascape, or add the link of any MapLibre style.
+Routes, an anchor watch, tides, and builds for phones are not there yet.
 
-## Your boat and the traffic around you
+## Try it
 
-Connect an NMEA 0183 gateway or a Signal K server over the network of your boat. The chart then shows your boat with its course, its track, and its laylines, and the bar shows position, speed, course, and depth.
+**The first alpha is 1.0.0-alpha1.** The files for a Mac, Linux, a Raspberry Pi, and Windows are on the [page of the releases](https://github.com/beetlebugorg/lookout-marine/releases), and the [guide](https://beetlebugorg.github.io/lookout-marine/) has each step.
 
-Ships with AIS show on the chart and in a list, with the closest pass first. An alarm warns of a ship with AIS that will pass close. A boat that sends no AIS is not on the chart, so keep a lookout.
+You can also build it yourself.
 
-![A collision alarm for a ship that passes close](docs/docs/img/alarm.webp)
-
-## The symbols of the IHO
-
-Lookout runs the S-101 Portrayal Catalogue. Its rules choose the symbols and colors of an ENC. A few things are our own, such as figures in feet and the marks of your boat and the ships. An S-57 chart converts into the model of S-101 first.
-
-You set the colors for day, dusk, and night, how much the chart shows, the safety line and the depth colors, and the text. Refer to [mariner settings](https://beetlebug.org/lookout-marine/user-guide/mariner-settings/).
-
-## Your own line on the chart, in two commands
-
-Your boat, AIS, NMEA 0183, Signal K, and the laylines are plugins. You can write your own in Zig:
-
-```sh
-zig build new-plugin -- org.example.downwind "Downwind line"
-zig build try-plugin
-```
-
-The first command writes a plugin with its manifest and a test. The second one draws a chart of Annapolis with the line of your plugin on it, and saves the picture as `try-plugin.png`.
-
-A plugin is a WebAssembly module in a sandbox, with a manifest that states what it may reach. It can read the data of the boat, publish its own, and draw on the chart. Refer to [the plugin guide](https://beetlebug.org/lookout-marine/developer-guide/plugins/).
-
-## One app on a Zig core, written with AI
-
-The chart, the charts library, and the plugins are in a core in Zig, behind one C ABI. The screens are one app in Tcl on [ztk](https://github.com/beetlebugorg/ztk), with the same screens on each system. AI writes the code, and a person decides what it does.
-
-## For developers
+On a Mac, about 15 minutes the first time:
 
 ```sh
-zig build && zig build plugins && zig build test
+xcode-select --install
+git clone https://github.com/beetlebugorg/lookout-marine
+cd lookout-marine
+sh scripts/try-on-a-mac.sh mac
 ```
 
-The core is a static library with a C ABI ([`include/lookout.h`](include/lookout.h)), so you can put a chart in your own native app. The architecture and the plugin guide are in [the documentation](https://beetlebug.org/lookout-marine/).
+On Ubuntu 24.04 or Debian 13, with [Zig 0.17.0](https://ziglang.org/download/):
 
-Two pieces of it are projects of their own, each a Zig library behind its own C ABI. [tile57] is the chart engine: ISO 8211 and S-57 decode, the conversion to S-101, the portrayal catalog, and the tiles it bakes from a cell. [charttable] is the renderer: it renders a MapLibre style and its vector tiles on the GPU through Metal, Vulkan or Direct3D 12, which is also what puts a pasted style link on screen as the chart.
+```sh
+sudo apt install libvulkan-dev libpng-dev libwebp-dev glslc mesa-vulkan-drivers
+git clone https://github.com/beetlebugorg/lookout-marine
+cd lookout-marine
+zig build lib plugins -Doptimize=ReleaseFast
+cd ztk
+zig build -Doptimize=ReleaseFast
+zig-out/bin/lookout
+```
 
-Contributions are welcome, and so are AI tools. A clear set of requirements, or a rough prototype of what you want, is more useful than a patch.
+At the first start, press **Get free charts from NOAA**.
 
-MIT licensed. Refer to [LICENSE](LICENSE). The components the app carries, and their terms, are in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+## How it is made
 
-[tile57]: https://github.com/beetlebugorg/tile57
-[charttable]: https://github.com/beetlebugorg/charttable
+| Part | What it does |
+|---|---|
+| [tile57](https://github.com/beetlebugorg/tile57) | Reads the charts, and applies the S-101 Portrayal Catalogue of the IHO: its rules choose each symbol, color, and label |
+| [charttable](https://github.com/beetlebugorg/charttable) | Draws the chart on the graphics card, with Metal, Vulkan, or Direct3D 12 |
+| [ztk](https://github.com/beetlebugorg/ztk) | The window, the buttons, and the pages |
+| This repository | The core in Zig with its [C interface](include/lookout.h), the plugins, and the app in `ztk/` |
+
+## Help us
+
+A clear description of what you need on your boat is worth more to us than a patch. So is a report of what went wrong. [Open an issue](https://github.com/beetlebugorg/lookout-marine/issues).
+
+Lookout has the [MIT license](LICENSE). The parts of others that it carries, and their terms, are in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
