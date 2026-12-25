@@ -257,6 +257,7 @@ There are no commands that toggle. A toggle reads the value and sets the other o
 | `inspect PATH` reads a `.lkplug` file and installs nothing | Q | `lookout_plugin_inspect` |
 | `install PATH` installs it and gives its id | Q | `lookout_plugin_install` |
 | `uninstall ID` removes it, with all that it drew and saved | Q | `lookout_plugin_uninstall` |
+| `open PATH` gives a file to the plugin that reads its kind, and says 1, or 0 when no plugin does | Q | `lookout_open_file` |
 
 - A plugin is a dict: `id`, `name`, `version`, `origin`, `live`, `state`, `detail`, `items`, `rights`, and `settings`. Only one with the `origin` `installed` can be uninstalled. `items` has the state of each server or connection: `id`, `state` such as `connected` or `reconnecting`, and `detail`.
 - A right is a dict: `id` such as `net.http`, `about` with a sentence for the person, `on`, and `only` with the servers, ports, or kinds of files that it is good for. A switch works at once, and the next start has it again.
@@ -290,7 +291,7 @@ The search on the network has no command of its own. `app/boat/nearby.tcl` asks 
 - `value PATH ...` gives a list with one dict for each path: `value V age SECONDS state live`, or `state none`. A lost number keeps its old value: show it as old. The first ask of a path says `none`, and `<<LookoutBoat>>` comes when it is there. Up to 32 paths.
 - The paths of the first screen: `navigation.speedOverGround` in m/s, `navigation.courseOverGroundTrue` in degrees, `environment.depth.belowTransducer` in metres.
 
-**`lookout::setup`**, the first start: `done ?BOOL?` is state, and 1 after a person went through it one time. The next start has it again, so the app asks one time only. The flow of the core (`lookout_setup_*`) asks at each start with no chart, so the app does not use it. The steps are in `app/start.tcl` and `app/setup/`. Core: `lookout_store_flag` `lookout_store_set_flag`.
+**`lookout::setup`**, what the app remembers from start to start: `done ?BOOL?` is state, and 1 after a person went through it one time. The next start has it again, so the app asks one time only. The flow of the core (`lookout_setup_*`) asks at each start with no chart, so the app does not use it. The steps are in `app/start.tcl` and `app/setup/`. Core: `lookout_store_flag` `lookout_store_set_flag`. `full ?BOOL?` is the same for full screen, so a plotter on a boat comes back as it was.
 
 **`lookout::format`** and **`lookout::parse`**, text for a person and back: `position LON LAT ?-short BOOL?`, `scale`, `depth`, `count`, `bytes`, `duration`, `band`. Core: `lookout_fmt_position` `lookout_fmt_position_compact` `lookout_fmt_scale` `lookout_fmt_depth` `lookout_fmt_count` `lookout_fmt_bytes` `lookout_fmt_duration` `lookout_band_name` `lookout_parse_position` `lookout_parse_scale`. `lookout::parse` has `position TEXT` (gives `LON LAT`) and `scale TEXT`, and gives nothing for a wrong text.
 
@@ -391,16 +392,13 @@ I take 1. The search for servers on the network of the boat can use the DNS-SD c
 ## Build it and add an area
 
 ```sh
-scripts/build-wamr.sh linux-x64             # one time: the wasm runtime of the plugins
-zig build lib plugins -Dplugins=true        # in the root of the repository
+zig build lib plugins                       # in the root of the repository
 cd ztk
 zig build test                              # about 20 s, no core and no GPU
 zig build -Doptimize=debug                  # the program zig-out/bin/lookout
 ztk test                                    # the screens, with a stand-in for the core
 ZTK_HEADLESS=1 zig-out/bin/lookout test/core/chart.tcl    # the commands with the real core
 ```
-
-With a core that has no plugin host, give `-Dplugins=false` to the build of the app.
 
 The program needs Vulkan (Mesa's software driver is enough), libpng, libwebp, and `glslc`. The builds for Linux on x86-64 and for Windows on x64 were tried. `build.zig` has the libraries of macOS from `chart/build.zig`, and nobody has run them for this program.
 

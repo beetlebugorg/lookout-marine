@@ -24,7 +24,7 @@ proc right {} {
         if {[dict get $p id] eq $::ship} { foreach r [dict get $p rights] { if {[dict get $r id] eq "overlay.draw"} { return [dict get $r on] } } }
     }
 }
-# A build with -Dplugins=false has none, so there is nothing to change or to look at.
+# A core built with -Dplugins=false has none, so there is nothing to change or to look at.
 set none [expr {[ask lookout::plugin list] eq ""}]
 if {$start eq "last"} {
     if {$none} { puts "SKIP the plugin: this build has none"; exit 0 }

@@ -9,10 +9,7 @@
 
   <!-- x64 as well as ARM64. The README has told people to pass /p:Platform=x64
        on an x64 machine since this project was written, and without the pair
-       below msbuild refuses the switch. It is also the only Windows platform
-       the wasm plugin host can be built for: scripts/build-wamr.sh fills
-       vendor/wamr-dist-windows-x64 and has no ARM64 Windows slot at all, so an
-       ARM64 build is a chartplotter with no own ship and no AIS. -->
+       below msbuild refuses the switch. -->
   <ItemGroup Label="ProjectConfigurations">
     <ProjectConfiguration Include="Debug|ARM64">
       <Configuration>Debug</Configuration>
@@ -122,13 +119,6 @@
            (MinimalCoreWin trims the default link libraries, so the Win32 ones
            this shell uses are all named explicitly). -->
       <AdditionalDependencies>lookout_marine.lib;tile57.lib;ntdll.lib;gdi32.lib;shell32.lib;user32.lib;winmm.lib;dnsapi.lib;CoreMessaging.lib;d3d12.lib;dxgi.lib;d3dcompiler.lib;dxguid.lib;winhttp.lib;%(AdditionalDependencies)</AdditionalDependencies>
-      <!-- The WAMR interpreter, when build-core.ps1 built a core with the plugin
-           host in it. The static core does not embed the archive off Apple (a
-           COFF linker rejects an archive nested inside an archive), so the exe
-           links the pair; it is named AFTER lookout_marine.lib above, which is
-           what resolves the wasm symbols the core calls. Conditioned on the
-           file so an ARM64 build, which has no archive to link, still links. -->
-      <AdditionalDependencies Condition="Exists('$(LookoutCoreLibDir)\vmlib.lib')">vmlib.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
   </ItemDefinitionGroup>
 

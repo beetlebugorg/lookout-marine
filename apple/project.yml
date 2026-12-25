@@ -92,27 +92,15 @@ targets:
           # discovery, so hand it the sysroot like the iOS script does.
           MAC_SYSROOT="${SDKROOT:-$(xcrun --sdk macosx --show-sdk-path)}"
           cd "$SRCROOT/.."
-          # The wasm plugin host, before the core that embeds it. Own ship,
-          # AIS, NMEA 0183, Signal K and laylines are all plugins, so a core
-          # built without the host is a chartplotter with no own ship and no
-          # traffic. build-wamr.sh is idempotent: it compares the WAMR_VERSION
-          # stamp in the dist against the release, commit and feature set it
-          # would build now, and returns in a fraction of a second once they
-          # match. The first run clones and builds the pinned WAMR and takes a
-          # few minutes. -Dplugins is passed explicitly below because its
-          # default is off when the archive is absent, which builds a working
-          # app with no plugin host inside it. Explicit turns that into a build
-          # error naming this script.
-          scripts/build-wamr.sh macos
           # One build: the tile57 engine (zig package dependency) + the lookout
           # core, installing liblookout_marine.a, libtile57.a, and both headers
           # into zig-out/. fast is the build.zig default; explicit here
           # so the app build states its intent.
-          zig build -Doptimize=fast -Dplugins=true -Dtarget="$ZIG_MAC_TARGET" --sysroot "$MAC_SYSROOT" -Dsysroot="$MAC_SYSROOT"
+          zig build -Doptimize=fast -Dtarget="$ZIG_MAC_TARGET" --sysroot "$MAC_SYSROOT" -Dsysroot="$MAC_SYSROOT"
           # Zig's outputs are deterministic, so an unchanged core hashes
           # identically — used twice below: to skip the repack, and to force
           # Xcode to relink when the core DID change.
-          CORE_HASH=$(cat "zig-out/lib/liblookout_marine.a" "zig-out/lib/libtile57.a" "zig-out/lib/libvmlib.a" | /usr/bin/shasum | cut -d' ' -f1)
+          CORE_HASH=$(cat "zig-out/lib/liblookout_marine.a" "zig-out/lib/libtile57.a" | /usr/bin/shasum | cut -d' ' -f1)
 
           # ld64 AND libtool both drop/reject zig-emitted archive members
           # ("64-bit mach-o not 8-byte aligned"), so the raw archives are never
@@ -123,14 +111,13 @@ targets:
           if [ "$(cat "$REPACK_STAMP" 2>/dev/null)" != "$CORE_HASH" ] \
              || [ ! -f "zig-out/lib/liblookoutall.a" ]; then
             REPACK="zig-out/repack"
-            rm -rf "$REPACK"; mkdir -p "$REPACK/lookout" "$REPACK/tile57" "$REPACK/wamr"
+            rm -rf "$REPACK"; mkdir -p "$REPACK/lookout" "$REPACK/tile57"
             (cd "$REPACK/lookout" && ar x ../../lib/liblookout_marine.a)
             (cd "$REPACK/tile57"  && ar x ../../lib/libtile57.a)
-            (cd "$REPACK/wamr"    && ar x ../../lib/libvmlib.a)
-            chmod 644 "$REPACK"/lookout/*.o "$REPACK"/tile57/*.o "$REPACK"/wamr/*.o
+            chmod 644 "$REPACK"/lookout/*.o "$REPACK"/tile57/*.o
             xcrun -sdk macosx libtool -static \
               -o "zig-out/lib/liblookoutall.a" \
-              "$REPACK"/lookout/*.o "$REPACK"/tile57/*.o "$REPACK"/wamr/*.o 2>/dev/null
+              "$REPACK"/lookout/*.o "$REPACK"/tile57/*.o 2>/dev/null
             echo "$CORE_HASH" > "$REPACK_STAMP"
           fi
 
@@ -244,12 +231,9 @@ targets:
           echo "zig cores: lookout=$(git -C "$SRCROOT/.." rev-parse --short HEAD 2>/dev/null || echo '?') | tile57=$([ -f "$T57/build.zig" ] && git -C "$T57" rev-parse --short HEAD 2>/dev/null || echo 'fetched: build.zig.zon pin')"
           # Versioned at the deployment minimum — see the macOS target's note.
           IOS_MIN="${IPHONEOS_DEPLOYMENT_TARGET:-26.0}"
-          # build.zig picks the WAMR dist directory from the zig target:
-          # vendor/wamr-dist-iossim for the simulator, vendor/wamr-dist-ios for
-          # a device. The two selections must agree.
           case "$PLATFORM_NAME" in
-            iphonesimulator) ZIG_TARGET="aarch64-ios.${IOS_MIN}-simulator"; WAMR_TARGET=iossim ;;
-            *)               ZIG_TARGET="aarch64-ios.${IOS_MIN}";           WAMR_TARGET=ios ;;
+            iphonesimulator) ZIG_TARGET="aarch64-ios.${IOS_MIN}-simulator"; ;;
+            *)               ZIG_TARGET="aarch64-ios.${IOS_MIN}"; ;;
           esac
           # The iOS SDK sysroot. $SDKROOT is set by Xcode to the active SDK, so
           # this works in the Xcode build env even when the *shell's* xcrun/
@@ -262,18 +246,14 @@ targets:
           # zig-out-$PLATFORM_NAME/ (device and simulator keep separate
           # prefixes). Zig's cache makes unchanged rebuilds ~instant.
           cd "$SRCROOT/.."
-          # The wasm plugin host for this platform, before the core that embeds
-          # it. See the macOS target for why -Dplugins is explicit.
-          scripts/build-wamr.sh "$WAMR_TARGET"
           zig build -Doptimize=fast \
-            -Dplugins=true \
             -Dtarget="$ZIG_TARGET" \
             --sysroot "$SYSROOT" -Dsysroot="$SYSROOT" \
             -p "zig-out-$PLATFORM_NAME"
           # Zig's outputs are deterministic, so an unchanged core hashes
           # identically — used twice below: to skip the repack, and to force
           # Xcode to relink when the core DID change.
-          CORE_HASH=$(cat "zig-out-$PLATFORM_NAME/lib/liblookout_marine.a" "zig-out-$PLATFORM_NAME/lib/libtile57.a" "zig-out-$PLATFORM_NAME/lib/libvmlib.a" | /usr/bin/shasum | cut -d' ' -f1)
+          CORE_HASH=$(cat "zig-out-$PLATFORM_NAME/lib/liblookout_marine.a" "zig-out-$PLATFORM_NAME/lib/libtile57.a" | /usr/bin/shasum | cut -d' ' -f1)
 
           # ld64 AND libtool both drop zig-emitted archive members ("64-bit
           # mach-o not 8-byte aligned"), so feeding the archives to libtool
@@ -285,14 +265,13 @@ targets:
           if [ "$(cat "$REPACK_STAMP" 2>/dev/null)" != "$CORE_HASH" ] \
              || [ ! -f "zig-out-$PLATFORM_NAME/lib/liblookoutall.a" ]; then
             REPACK="zig-out-$PLATFORM_NAME/repack"
-            rm -rf "$REPACK"; mkdir -p "$REPACK/lookout" "$REPACK/tile57" "$REPACK/wamr"
+            rm -rf "$REPACK"; mkdir -p "$REPACK/lookout" "$REPACK/tile57"
             (cd "$REPACK/lookout" && ar x ../../lib/liblookout_marine.a)
             (cd "$REPACK/tile57"  && ar x ../../lib/libtile57.a)
-            (cd "$REPACK/wamr"    && ar x ../../lib/libvmlib.a)
-            chmod 644 "$REPACK"/lookout/*.o "$REPACK"/tile57/*.o "$REPACK"/wamr/*.o
+            chmod 644 "$REPACK"/lookout/*.o "$REPACK"/tile57/*.o
             xcrun -sdk "$PLATFORM_NAME" libtool -static \
               -o "zig-out-$PLATFORM_NAME/lib/liblookoutall.a" \
-              "$REPACK"/lookout/*.o "$REPACK"/tile57/*.o "$REPACK"/wamr/*.o 2>/dev/null
+              "$REPACK"/lookout/*.o "$REPACK"/tile57/*.o 2>/dev/null
             echo "$CORE_HASH" > "$REPACK_STAMP"
           fi
 

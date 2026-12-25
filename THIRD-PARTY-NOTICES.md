@@ -52,23 +52,6 @@ The portrayal rules: which symbol, which color, which text, at which scale.
 
 No license stated. IHO publications are subject to the IHO's own terms.
 
-## Plugins
-
-### WebAssembly Micro Runtime
-
-The runtime the plugins execute in.
-
-- License: Apache 2.0 with the LLVM exception
-- Version: WAMR-2.4.5
-- Commit: `25bd7eb63e828e4bd242cc9b38d260b4b31c6605`
-- Copyright: Intel Corporation and the WAMR contributors
-- Pinned in: `scripts/build-wamr.sh`
-- Upstream: <https://github.com/bytecodealliance/wasm-micro-runtime>
-- Ships on: macOS, iOS, Android, Linux, Windows
-- In the new app on: Linux, macOS, Windows, iOS
-
-Apache License 2.0 with the LLVM exception appended.
-
 ## Images and data
 
 ### stb_image

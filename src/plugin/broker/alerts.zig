@@ -234,7 +234,11 @@ const AlertFixture = struct {
     }
 
     fn raise(self: *AlertFixture, json: []const u8) void {
-        self.broker.raiseAlert(&self.plugin, json);
+        _ = self.offer(json);
+    }
+
+    fn offer(self: *AlertFixture, json: []const u8) bool {
+        return self.broker.raiseAlert(&self.plugin, json);
     }
 
     fn read(self: *AlertFixture, out: *std.ArrayList(u8)) !void {
@@ -508,8 +512,8 @@ test "a plugin cannot hold more live alerts than its budget" {
     try t.expectEqual(@as(usize, max_alerts_per_plugin), f.count());
 
     // One more, with every one of them unanswered: refused, and the alerts
-    // already up are untouched.
-    f.raise("{\"severity\":\"alarm\",\"title\":\"CPA\",\"body\":\"over\"}");
+    // already up are untouched. The plugin must know it, to try again.
+    try t.expect(!f.offer("{\"severity\":\"alarm\",\"title\":\"CPA\",\"body\":\"over\"}"));
     try t.expectEqual(@as(usize, max_alerts_per_plugin), f.count());
     var json: std.ArrayList(u8) = .empty;
     defer json.deinit(a);
@@ -525,7 +529,7 @@ test "a plugin cannot hold more live alerts than its budget" {
         f.broker.mu.unlock();
     }
     try t.expect(f.broker.ackAlert(first));
-    f.raise("{\"severity\":\"alarm\",\"title\":\"CPA\",\"body\":\"over\"}");
+    try t.expect(f.offer("{\"severity\":\"alarm\",\"title\":\"CPA\",\"body\":\"over\"}"));
     try t.expectEqual(@as(usize, max_alerts_per_plugin), f.count());
     try f.read(&json);
     try t.expect(std.mem.indexOf(u8, json.items, "\"body\":\"over\"") != null);

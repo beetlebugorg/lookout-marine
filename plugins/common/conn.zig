@@ -388,6 +388,12 @@ pub fn Connections(comptime opts: Opts) type {
         /// True when the timer was the library's.
         pub fn lkTimer(comptime P: type, id: i64) bool {
             if (id == status_timer) {
+                const now = raw.monoMs();
+                for (&conns) |*r| {
+                    if (!r.used) continue;
+                    sampleRate(r);
+                    checkIdle(P, r, now);
+                }
                 postStatus(P);
                 return true;
             }
@@ -646,13 +652,10 @@ pub fn Connections(comptime opts: Opts) type {
         fn postStatus(comptime P: type) void {
             var order_buf: [schema.max_rows]*Connection = undefined;
             const order = ordered(&order_buf);
-            const now = raw.monoMs();
 
             var live: usize = 0;
             var total: u64 = 0;
             for (order) |r| {
-                sampleRate(r);
-                checkIdle(P, r, now);
                 rearm(r);
                 if (r.connected()) {
                     live += 1;
@@ -773,6 +776,9 @@ pub fn Connections(comptime opts: Opts) type {
             r.scheduleRetry();
         }
 
+        /// The rate over the last status window. Only the status timer calls
+        /// it: another row that opens or fails posts the status too, and a
+        /// window that began a moment ago has no messages yet.
         fn sampleRate(r: *Connection) void {
             const diff = r.counted - r.last_counted;
             r.last_counted = r.counted;
@@ -1070,6 +1076,31 @@ test "the row says a connected stream is carrying nothing, before the drop" {
     try t.expect(std.mem.indexOf(u8, line, "\"connected\"") != null);
     try t.expect(std.mem.indexOf(u8, line, "\"no data\"") != null);
     try t.expectEqual(RowState.connected, F.row("a").conn);
+}
+
+test "a row that does not answer leaves the rate of the others alone" {
+    const F = Fixture("beside", 30_000);
+    hooks.reset();
+    F.reset();
+    const cfg = try parseConfig(
+        \\{"beside":[{"id":"a","host":"10.0.0.9","port":10110,"enabled":true},
+        \\{"id":"b","host":"10.0.0.8","port":10110,"enabled":true}]}
+    );
+    defer cfg.deinit();
+    defer F.List.lkShutdown();
+
+    F.start(cfg.value);
+    const good = F.row("a").sock;
+    _ = F.List.lkEvent(F, .{ .tcp_connected = good });
+    F.feed(good, "$GPGGA\r\n");
+    F.tick();
+    try t.expectEqual(@as(u64, 1), F.row("a").rate);
+
+    // The other one fails right after the window, and posts the status.
+    _ = F.List.lkEvent(F, .{ .tcp_closed = F.row("b").sock });
+    try t.expectEqual(RowState.reconnecting, F.row("b").conn);
+    try t.expectEqual(@as(u64, 1), F.row("a").rate);
+    try t.expect(std.mem.indexOf(u8, statusLine(), "\"1 msg/s\"") != null);
 }
 
 test "an idle_ms of zero switches the watchdog off" {

@@ -45,10 +45,7 @@ const cachedir = @import("cachedir.zig"); // where files that can be made again 
 pub const Mariner = cc.tile57_mariner;
 pub const Scheme = cc.tile57_scheme;
 
-/// The wasm plugin host. Off unless build.zig turned it on (macOS with the
-/// WAMR archive present), and the import itself is behind the flag: without
-/// `-Dplugins` there are no WAMR headers for src/plugin/wasm.zig's C module to
-/// find, so the file must not be analysed at all.
+/// The wasm plugin host. `-Dplugins=false` leaves it out.
 const plugins_on = @import("build_options").plugins;
 const plugin_read = @import("plugins");
 const phost = if (plugins_on) @import("plugin/host.zig") else struct {};

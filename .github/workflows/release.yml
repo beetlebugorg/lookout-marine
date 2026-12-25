@@ -97,8 +97,8 @@ jobs:
         # aarch64 builds natively on the arm runner image; a GTK app wants the
         # platform's own dev packages, not a cross sysroot.
         include:
-          - { arch: x86_64, deb_arch: amd64, runner: ubuntu-24.04, wamr: linux-x64 }
-          - { arch: aarch64, deb_arch: arm64, runner: ubuntu-24.04-arm, wamr: linux-arm64 }
+          - { arch: x86_64, deb_arch: amd64, runner: ubuntu-24.04 }
+          - { arch: aarch64, deb_arch: arm64, runner: ubuntu-24.04-arm }
     steps:
       - uses: actions/checkout@v7
       - uses: mlugg/setup-zig@v2
@@ -112,10 +112,6 @@ jobs:
                                   libwayland-dev libsoup-3.0-dev \
                                   libjson-glib-dev libpng-dev libwebp-dev \
                                   meson ninja-build
-
-      # The plugin host links the WAMR archive for this architecture.
-      - name: Build WAMR
-        run: scripts/build-wamr.sh ${{ matrix.wamr }}
 
       - name: Build
         working-directory: linux

@@ -122,7 +122,7 @@ pub fn fromSentence(s: parser.Sentence) Updates {
     var out = Updates{};
     switch (s) {
         .rmc => |r| {
-            if (!r.valid) return out;
+            if (!r.valid or r.mode == no_fix) return out;
             out.position(r.lat, r.lon);
             out.number(.sog, r.sog_mps);
             out.number(.cog_true, r.cog_true);
@@ -132,6 +132,7 @@ pub fn fromSentence(s: parser.Sentence) Updates {
             out.position(g.lat, g.lon);
         },
         .vtg => |v| {
+            if (v.mode == no_fix) return out;
             out.number(.sog, v.sog_mps);
             out.number(.cog_true, v.cog_true);
         },
@@ -160,6 +161,9 @@ pub fn fromSentence(s: parser.Sentence) Updates {
     }
     return out;
 }
+
+/// The mode letter of an RMC or a VTG from a receiver that has no fix.
+const no_fix = 'N';
 
 /// The XDR transducer names read here. The standard fixes the type and unit
 /// letters and leaves the name to the device, so these are the spellings the
@@ -301,6 +305,15 @@ test "VTG yields speed and course, in m/s" {
     try testing.expectEqual(@as(usize, 2), u.slice().len);
     try expectNumber(u, .sog, fx.vtg_expect_sog_mps, 1e-6);
     try expectNumber(u, .cog_true, 54.7, 1e-9);
+}
+
+test "a VTG with no fix does not say that the boat stands still" {
+    try testing.expectEqual(@as(usize, 0), only(try parser.parse(fx.vtg_nofix)).slice().len);
+    // The same zeroes with a fix are a boat at anchor, and they count.
+    const u = only(try parser.parse(fx.vtg_stopped));
+    try expectNumber(u, .sog, 0, 1e-12);
+    // An older device has no mode letter, and it counts as well.
+    try testing.expectEqual(@as(usize, 2), only(try parser.parse(fx.vtg)).slice().len);
 }
 
 test "HDT and HDG yield a true heading, HDG only with a variation" {
