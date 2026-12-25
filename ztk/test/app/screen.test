@@ -328,9 +328,11 @@ test window.rest-2 {a press on the numbers or on the button shows the controls, 
 # Waits until no edge moves any more
 proc grown_out {} { drive::Settle; for {set n 0} {$n < 200 && [dict size $::motion::grows]} {incr n} { wait 12 } }
 
-test window.rest-6 {the card gets higher for the buttons, the numbers stay in their place, and what lies above goes with its edge} -setup { moving phone follow off; at_rest } -body {
+test window.rest-6 {the card gets higher for the buttons, the numbers stay in their place, and the scale glides to its place above "Back to boat"} -setup { moving phone follow off; at_rest } -body {
     wait 20; grown_out
     # "Back to boat" stands between the card and the scale.
+    # The scale glides up to its place above that button: its way from the card
+    # only grows, to 72 points, and has no jump.
     set numbers { lmap w {.bar.numbers.speed.value .bar.numbers.fix.value .bar.turn} { box $w } }
     set was [eval $numbers]
     set low [winfo height .bar]
@@ -342,12 +344,12 @@ test window.rest-6 {the card gets higher for the buttons, the numbers stay in th
     proc motion::Now {} { incr ::now 5 }
     screen::turn 1
     grown_out
-    set out [list [expr {[llength $::steps] > 3}] [expr {[winfo height .bar] > $low + 50}] [lsort -unique [lmap x $::steps { lindex $x 1 }]] [expr {[lsort -unique [lmap x $::steps { lindex $x 2 }]] eq [list $was]}]]
+    set out [list [expr {[llength $::steps] > 3}] [expr {[winfo height .bar] > $low + 50}] [apply {{gaps} { expr {$gaps eq [lsort -integer $gaps] && [lindex $gaps end] == 72} }} [lmap x $::steps { lindex $x 1 }]] [expr {[lsort -unique [lmap x $::steps { lindex $x 2 }]] eq [list $was]}]]
     screen::turn 0
     lappend out [winfo ismapped .bar.buttons]
     grown_out
     lappend out [winfo ismapped .bar.buttons] [expr {[winfo height .bar] == $low}] [expr {[eval $numbers] eq $was}]
-} -cleanup { set ::less 1; trace remove execution screen::Rides leave [lindex [trace info execution screen::Rides] 0 1]; rename motion::Now {}; rename motion::Now0 motion::Now } -result {1 1 72 1 1 0 1 1}
+} -cleanup { set ::less 1; trace remove execution screen::Rides leave [lindex [trace info execution screen::Rides] 0 1]; rename motion::Now {}; rename motion::Now0 motion::Now } -result {1 1 1 1 1 0 1 1}
 
 test window.rest-3 {an open page puts the controls away, and Escape does too} -body {
     screen_on phone
