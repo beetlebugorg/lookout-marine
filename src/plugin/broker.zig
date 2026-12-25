@@ -1150,6 +1150,24 @@ pub const Broker = struct {
         return false;
     }
 
+    /// Where the vessel is that an alert is about, or null when it is about none
+    /// or nobody knows. A plugin keys an alert on what is in danger, so a key that
+    /// ends in ":" and the MMSI of a vessel on the chart names it.
+    pub fn alertPlace(self: *Broker, id: u64) ?struct { lon: f64, lat: f64 } {
+        const mmsi = blk: {
+            self.mu.lock();
+            defer self.mu.unlock();
+            for (self.alerts.items) |a| {
+                if (a.id != id) continue;
+                const at = std.mem.findScalarLast(u8, a.key, ':') orelse return null;
+                break :blk std.fmt.parseInt(u32, a.key[at + 1 ..], 10) catch return null;
+            }
+            return null;
+        };
+        const v = self.ais.get(mmsi) orelse return null;
+        return .{ .lon = v.lon orelse return null, .lat = v.lat orelse return null };
+    }
+
     /// Every live alert, most urgent first: what nobody has answered, then the
     /// loudest, then the oldest.
     pub fn alertsJson(self: *Broker, out: *std.ArrayList(u8)) !void {

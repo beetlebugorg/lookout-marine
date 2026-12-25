@@ -517,6 +517,7 @@ const Core = struct {
         .links_state = Net.state,
         .links_all = Net.all,
         .alert_ack = alertAck,
+        .alert_place = alertPlace,
         .plugins_load = pluginsLoad,
         .plugins_load_installed = pluginsInstalled,
         .plugin_inspect = pluginInspect,
@@ -960,6 +961,12 @@ const Core = struct {
         x.alert_list = .{&x.alert};
         n.* = x.alert_count;
         return &x.alert_list;
+    }
+    fn alertPlace(h: *c.Handle, id: u64, lon: *f64, lat: *f64) callconv(.c) c_int {
+        if (id != of(h).alert.id) return 0;
+        lon.* = of(h).view.lon + 5;
+        lat.* = of(h).view.lat - 7;
+        return 1;
     }
     fn alertAck(h: *c.Handle, id: u64) callconv(.c) c_int {
         if (id != of(h).alert.id) return -1;
@@ -1674,6 +1681,10 @@ test "an alert is state, and an ack of one that is over does nothing" {
     news(&r);
     try r.until("set ::events", "LookoutAlerts");
     try r.expect("lookout::alert list", "{id 3 severity alarm title CPA body ANNE:\\ \\{ plugin ais raised 5 acknowledged 0}");
+    // The banner leaves the vessel of an alert free, so it asks where that is.
+    _ = try r.it.eval("lookout::alert place 3 -command {lappend ::where}; lookout::alert place 99 -command {lappend ::nowhere}");
+    try r.until("info exists ::nowhere", "1");
+    try r.expect("list $::where $::nowhere", "{ok {vessel {10.0 14.0}}} {ok {}}");
     _ = try r.it.eval("lookout::alert ack 99; lookout::alert ack 3");
     try r.until("dict get [lindex [lookout::alert list] 0] acknowledged", "1");
     r.core.alert_count = 0;
