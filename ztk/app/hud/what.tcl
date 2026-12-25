@@ -19,6 +19,7 @@
 #
 #   hud::whatsize ROOM           {WIDTH HEIGHT} of the line now, with ROOM points
 #                                for its width
+#   hud::whatwide                the width that it goes to
 #
 # The arrow points down: the report opens there, out of this line, and the line is
 # the first line of it (pick/report.tcl).
@@ -27,8 +28,12 @@
 # the hand that moves the chart does not cover it. An alarm and a fault have
 # their own place (alarm/banner.tcl, screen::note).
 #
-# The line is as large as its words. Its left and its upper edge never move, and
-# the words stay where they are: only the right and the lower edge go. It grows
+# What the app says stands in the middle of the row of the buttons, and no alarm
+# moves it (app/screen.tcl). The name of the thing under the cross stands at the
+# left of that row, where its report opens.
+#
+# The line is as large as its words. With a name, its left and its upper edge
+# never move, and the words stay where they are: only the right and the lower edge go. It grows
 # at once, and gets smaller when the shorter words stood for a while, so it does
 # not breathe in a drag. A name that is too long has two lines.
 
@@ -181,10 +186,19 @@ proc hud::Grow {} {
 
 proc hud::Go {to} {
     variable what
-    variable linegoal $to
+    variable whats
+    variable linegoal
+    set other [expr {$linegoal ne $to}]
+    set linegoal $to
     Fill
     motion::grow $what {*}$to
+    # The words of the app stand in the middle of their row, so another width
+    # needs another place.
+    if {$other} { {*}[lindex $whats 1] }
 }
+
+# The width that the line goes to
+proc hud::whatwide {} { variable linegoal; lindex $linegoal 0 }
 
 # The words have their full width from the start, and the edge shows them.
 proc hud::Fill {} {
