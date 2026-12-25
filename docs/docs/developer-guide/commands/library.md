@@ -13,7 +13,7 @@ Lookout does not draw a `.000` file directly. It prepares the chart one time and
 | Verb of `lookout::library` | Kind | What it does |
 |---|---|---|
 | `prepare PATH` | Action | Prepares a `.000` file, a folder, or a `.zip`, and puts it on the list. More than one goes in a row |
-| `progress` | State | A dict: `state`, `path`, `done`, `total`, `chart`, and `reason` |
+| `progress` | State | A dict: `state`, `path`, `done`, `total`, `chart`, and `reason`. During the work also `bands`, with `done` and `total` for each kind of chart, such as `Harbor` |
 | `stop` | Action | Ends all of this work. The charts that are ready stay |
 
 The `state` is `idle`, `reading`, or `working`, and at the end `done`, `stopped`, or `failed`. `reason` has a sentence for the person. When Lookout ends in the middle, the next start goes on.
@@ -32,9 +32,9 @@ state failed path /nothing done 0 total 0 chart {} reason {there is no chart in 
 | `charts` | State | The paths of all charts that are on, for `lookout::chart open` |
 | `add PATH` | Action | Puts prepared charts on the list |
 | `switch PATH BOOL` | Action | Turns a set on or off |
-| `remove PATH` | Action | Takes the set off the list. The prepared charts stay on the disk |
+| `remove PATH` | Action | Takes the set off the list, and deletes the charts that Lookout prepared from it. The files of the person stay |
 
-A set has `path`, `name`, `on`, `read`, and `size`, and the counts `charts`, `pictures`, `unprepared`, `refused`, and `outdated`. While `read` is 0, Lookout still reads the set and its counts are old.
+A set has `path`, `name`, `on`, `read`, and `size`, and the counts `charts`, `pictures`, `unprepared`, `refused`, and `outdated`. `noaa` is 1 for the set that `lookout::noaa` loads, and `bands` counts the charts of each kind. While `read` is 0, Lookout still reads the set and its counts are old.
 
 The library does not open a chart. The event `<<LookoutLibrary>>` also comes for each step of the work, so open them only when the list is a new one:
 

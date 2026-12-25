@@ -1,7 +1,7 @@
 #!/bin/sh
 # The examples of the pages about the commands, in a home folder of its own, with
 # a boat (serve-boat.tcl) and a ship on its way to it:
-#     test/core/reference.sh zig-out/bin/lookout CHART.pmtiles
+#     test/core/reference.sh zig-out/bin/lookout US5MD1MC.000
 set -e
 here=$(cd "$(dirname "$0")" && pwd)
 . "$here/server.sh"
