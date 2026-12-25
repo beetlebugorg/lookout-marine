@@ -12,11 +12,15 @@ const std = @import("std");
 const parser = @import("parser.zig");
 
 /// These lie within a few meters of WGS 84, by the codes of NMEA and of the IHO.
+/// WGS 72 is up to 17 m away.
 /// The charts of NOAA are on NAD 83, which is one of them (NAR).
-const near = [_][]const u8{ "W84", "WGE", "W72", "WGC", "S85", "P90", "PGS", "NAR", "EUT" };
+const near = [_][]const u8{ "W84", "WGE", "S85", "P90", "PGS", "NAR", "EUT" };
 
 /// Closer than this no chart shows a difference.
 const least_m = 10.0;
+
+/// How often the warning is raised while the datum is wrong.
+pub const again_ms: i64 = 10_000;
 
 pub const title = "The GPS is not set to WGS 84";
 
@@ -28,7 +32,7 @@ pub fn warning(buf: []u8, d: parser.Dtm, lat: ?f64) ?[]const u8 {
     if (off < least_m) {
         if (off > 0 or d.code.len == 0) return null;
         for (near) |code| if (std.ascii.eqlIgnoreCase(code, d.code)) return null;
-        return "The boat is not at its true place on the chart. Set the datum of the GPS to WGS 84.";
+        return "The boat can be beside its true place on the chart. Set the datum of the GPS to WGS 84.";
     }
     // Two digits: the place itself is no better.
     const step: f64 = if (off < 100) 5 else 10;
@@ -65,6 +69,6 @@ test "a minute of longitude gets shorter to the north" {
 
 test "a receiver that names an old datum with no distance warns too" {
     var buf: [160]u8 = undefined;
-    try t.expect(std.mem.startsWith(u8, said(&buf, "EUR", null, null).?, "The boat is not at its true place"));
-    try t.expect(said(&buf, "999", 0, 0) != null);
+    try t.expect(std.mem.startsWith(u8, said(&buf, "EUR", null, null).?, "The boat can be beside its true place"));
+    try t.expect(said(&buf, "W72", 0, 0) != null);
 }

@@ -182,20 +182,22 @@ fn judgeDatum(conn: *Connection, who: lk.SourceId, d: parser.Dtm) void {
     const key = datumKey(&key_buf, conn);
     var text: [160]u8 = undefined;
     if (datum.warning(&text, d, conn.state.lat)) |body| {
-        // The sentence comes each second, and one warning is enough.
-        const hash = std.hash.Wyhash.hash(0, body);
-        if (conn.state.datum_of == who and conn.state.datum_text == hash) return;
+        // Lookout drops an answered warning that nobody raises for two minutes, and
+        // the boat is still beside its place then. The answer stays.
+        const now = lk.monoMs();
+        if (conn.state.datum_of == who and now - conn.state.datum_ms < datum.again_ms) return;
         if (lk.alertKeyed(key, .warning, datum.title, body) < 0) return;
         conn.state.datum_of = who;
-        conn.state.datum_text = hash;
+        conn.state.datum_ms = now;
     } else if (conn.state.datum_of == who) {
         _ = lk.clearAlert(key);
         conn.state.datum_of = null;
     }
 }
 
+/// With a ":" before the number, Lookout takes it for the MMSI of a ship.
 fn datumKey(buf: *[16]u8, conn: *Connection) []const u8 {
-    return std.fmt.bufPrint(buf, "datum:{d}", .{conn.place()}) catch "datum";
+    return std.fmt.bufPrint(buf, "datum-{d}", .{conn.place()}) catch "datum";
 }
 
 /// A source that is switched off sends no wrong place any more. One that only
