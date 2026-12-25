@@ -615,6 +615,19 @@ test hud.raster-pill-3 {with no chart a new picture comes into view, and with on
     lappend out [core::calls {chart fit*}]
 } -result {{{chart fit}} {} {{chart fit}} {} {} {} {} {{chart open /a.pmtiles}} {}}
 
+test hud.raster-pill-6 {the label keeps its distance from the scale when only the bar of the scale changes} -body {
+    screen_on computer layers [layers Bing 1 0]
+    core::tell Raster
+    set out {}
+    foreach n {25000.0 15400.0 25000.0} {
+        set ::core::scale $n
+        core::tell View
+        drive::Settle
+        lappend out [winfo width .scale.bar] [expr {[winfo rootx .picture] - [winfo rootx .scale] - [winfo width .scale]}]
+    }
+    set out
+} -result {76 12 123 12 76 12}
+
 test hud.raster-pill-4 {a long name of a picture never goes under the bar} -body {
     screen_on computer layers [layers "Annapolis from above" 1 1]
     lmap {size alone} {1280x800 0 1280x800 1 1000x700 1 844x390 1 390x844 1} {
