@@ -502,6 +502,9 @@ alert, and draw the moving figure on the chart instead.
 The key is cut at 64 bytes, the title at 96 and the body at 240. An alert whose
 plugin unloads, or loses `alerts.raise`, is withdrawn with it.
 
+The host holds 32 alerts of a plugin. When nobody acknowledged one of them, it refuses
+the next one with -1. Raise it again after some seconds, or nobody hears of it.
+
 ### http_fetch
 
 ```json
