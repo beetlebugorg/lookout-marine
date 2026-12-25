@@ -147,6 +147,7 @@ pub const Tab = manifest_mod.Tab;
 pub const Field = manifest_mod.Field;
 pub const List = manifest_mod.List;
 pub const Manifest = manifest_mod.Manifest;
+pub const manifestRefusal = manifest_mod.refusal;
 pub const max_fields = manifest_mod.max_fields;
 pub const max_text_bytes = manifest_mod.max_text_bytes;
 pub const max_list_rows = manifest_mod.max_list_rows;
@@ -634,17 +635,33 @@ pub const Host = struct {
         for (names.items) |n| {
             const stem = n[0 .. n.len - manifest_suffix.len];
             self.loadOne(dir, stem, n, flat_origin, dir_path, .restart) catch |e| {
-                self.br.say(broker.level_err, "host", "plugins: {s} not loaded: {s}", .{ stem, @errorName(e) });
+                self.br.say(broker.level_err, "host", "plugins: {s} not loaded: {f}", .{ stem, NotLoaded{ .err = e } });
             };
         }
         for (subdirs.items) |n| {
             self.loadInstalledOne(dir_path, n, .restart) catch |e| {
-                self.br.say(broker.level_err, "host", "plugins: {s} not loaded: {s}", .{ n, @errorName(e) });
+                self.br.say(broker.level_err, "host", "plugins: {s} not loaded: {f}", .{ n, NotLoaded{ .err = e } });
             };
         }
     }
 
     const manifest_suffix = ".manifest.json";
+
+    /// Why one plugin of a directory did not load, in words that the person
+    /// who wrote it can act on. Any other error keeps its name, and the line
+    /// before it in the log has the text of the runtime.
+    const NotLoaded = struct {
+        err: anyerror,
+
+        pub fn format(self: NotLoaded, w: *std.Io.Writer) std.Io.Writer.Error!void {
+            switch (self.err) {
+                Error.BadManifest => try w.print("the manifest is refused: {s}", .{manifest_mod.refusal()}),
+                Error.ApiMismatch => try w.print("it speaks another plugin API; this Lookout speaks {d}", .{api_version}),
+                error.FileNotFound => try w.writeAll("its .wasm file is not beside its manifest"),
+                else => |e| try w.writeAll(@errorName(e)),
+            }
+        }
+    };
 
     /// What a plugin gets whose first `lk_start` traps or refuses. A plugin that
     /// is on this device stays in the registry and has the same restarts as one
@@ -1392,7 +1409,7 @@ pub const Host = struct {
             return self.refuse("The manifest would not read back: {s}.", .{@errorName(e)});
         defer self.alloc.free(text);
         var manifest = parseManifest(self.alloc, text) catch
-            return self.refuse("The manifest is not one this host can read.", .{});
+            return self.refuse("The manifest is refused: {s}.", .{manifest_mod.refusal()});
         errdefer manifest.deinit(self.alloc);
         if (manifest.api != api_version)
             return self.refuse("{s} speaks plugin API {d}; this host speaks {d}.", .{ manifest.id, manifest.api, api_version });

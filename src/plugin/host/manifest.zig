@@ -6,6 +6,9 @@
 //! range that is not one, a repeated key: each returns `Error.BadManifest`. A
 //! plugin that silently loses a permission or a control at sea is worse than
 //! one that does not load.
+//!
+//! The person who wrote the manifest has to find the fault, so each refusal
+//! also leaves one sentence that names it: see `refusal`.
 
 const std = @import("std");
 
@@ -15,6 +18,54 @@ const testing = @import("testing.zig");
 
 const Error = host.Error;
 const max_version_bytes = host.max_version_bytes;
+
+/// Longest reason kept, so that it fits an install message with its beginning.
+const max_reason = 200;
+threadlocal var reason: [max_reason]u8 = undefined;
+threadlocal var reason_len: usize = 0;
+
+/// Why the last `parseManifest` of this thread refused, as the rest of a
+/// sentence that begins "The manifest is refused: ". Empty after a manifest
+/// that parsed. Valid until the next parse on this thread.
+pub fn refusal() []const u8 {
+    return reason[0..reason_len];
+}
+
+/// Keep the reason and refuse. A text of the manifest can be long, so the
+/// sentence is cut at a whole character instead of being lost.
+fn refused(comptime fmt: []const u8, args: anytype) Error {
+    var w = std.Io.Writer.fixed(&reason);
+    w.print(fmt, args) catch {};
+    reason_len = w.end;
+    if (reason_len == max_reason) {
+        while (reason_len > 0 and reason[reason_len - 1] & 0xc0 == 0x80) reason_len -= 1;
+        if (reason_len > 0 and reason[reason_len - 1] >= 0xc0) reason_len -= 1;
+    }
+    // The sentence goes to a log and to a window, and the manifest is not ours.
+    for (reason[0..reason_len]) |*c| {
+        if (c.* < 0x20 or c.* == 0x7f) c.* = '?';
+    }
+    return Error.BadManifest;
+}
+
+/// What the list of a grant names, for the reason that asks for one.
+fn carriedNoun(cap: broker.Cap) []const u8 {
+    return switch (cap.carries()) {
+        .addresses => "the hosts that it may reach",
+        .ports => "the ports that it may listen on",
+        .topics => "the topics that it may use",
+        .nothing => "nothing",
+    };
+}
+
+fn carriedExample(cap: broker.Cap) []const u8 {
+    return switch (cap.carries()) {
+        .addresses => "\"local\"",
+        .ports => "10110",
+        .topics => "\"nmea0183\"",
+        .nothing => "",
+    };
+}
 
 /// Where a settings group asks to be shown. These are TOPICS the shell owns,
 /// never plugin names: a mariner hunting the collision alarm finds it under
@@ -248,18 +299,18 @@ pub const Manifest = struct {
 /// control, and everything `configSet` needs to police one. `group` and `tab`
 /// come from the group the field was declared in.
 fn parseField(alloc: std.mem.Allocator, v: std.json.Value, group: []const u8, tab: Tab) !Field {
-    if (v != .object) return Error.BadManifest;
+    if (v != .object) return refused("a setting is not an object", .{});
     const o = v.object;
-    const key = switch (o.get("key") orelse return Error.BadManifest) {
+    const key = switch (o.get("key") orelse return refused("a setting has no \"key\"", .{})) {
         .string => |s| s,
-        else => return Error.BadManifest,
+        else => return refused("the \"key\" of a setting is not a string", .{}),
     };
-    if (key.len == 0 or key.len > 32) return Error.BadManifest;
-    const kind_text = switch (o.get("kind") orelse return Error.BadManifest) {
+    if (key.len == 0 or key.len > 32) return refused("the \"key\" of a setting has 1 to 32 bytes, and \"{s}\" has {d}", .{ key, key.len });
+    const kind_text = switch (o.get("kind") orelse return refused("the setting \"{s}\" has no \"kind\": number, toggle, or text", .{key})) {
         .string => |s| s,
-        else => return Error.BadManifest,
+        else => return refused("the \"kind\" of the setting \"{s}\" is not a string", .{key}),
     };
-    const kind = std.meta.stringToEnum(Field.Kind, kind_text) orelse return Error.BadManifest;
+    const kind = std.meta.stringToEnum(Field.Kind, kind_text) orelse return refused("the setting \"{s}\" has the kind \"{s}\", and a kind is number, toggle, or text", .{ key, kind_text });
     const label = switch (o.get("label") orelse std.json.Value{ .string = key }) {
         .string => |s| s,
         else => key,
@@ -274,12 +325,12 @@ fn parseField(alloc: std.mem.Allocator, v: std.json.Value, group: []const u8, ta
     };
 
     const default_text = switch (o.get("default") orelse std.json.Value{ .string = "" }) {
-        .string => |s| if (s.len <= max_text_bytes) s else return Error.BadManifest,
+        .string => |s| if (s.len <= max_text_bytes) s else return refused("the \"default\" of the setting \"{s}\" is longer than {d} bytes", .{ key, max_text_bytes }),
         else => "",
     };
 
     const placeholder = switch (o.get("placeholder") orelse std.json.Value{ .string = "" }) {
-        .string => |s| if (s.len <= max_text_bytes) s else return Error.BadManifest,
+        .string => |s| if (s.len <= max_text_bytes) s else return refused("the \"placeholder\" of the setting \"{s}\" is longer than {d} bytes", .{ key, max_text_bytes }),
         else => "",
     };
 
@@ -312,17 +363,17 @@ fn parseField(alloc: std.mem.Allocator, v: std.json.Value, group: []const u8, ta
 
     switch (kind) {
         .number => {
-            f.min = jsonNumber(o.get("min")) orelse return Error.BadManifest;
-            f.max = jsonNumber(o.get("max")) orelse return Error.BadManifest;
-            if (!(f.max > f.min)) return Error.BadManifest;
-            const d = jsonNumber(o.get("default")) orelse return Error.BadManifest;
+            f.min = jsonNumber(o.get("min")) orelse return refused("the number \"{s}\" has no \"min\"", .{key});
+            f.max = jsonNumber(o.get("max")) orelse return refused("the number \"{s}\" has no \"max\"", .{key});
+            if (!(f.max > f.min)) return refused("the \"max\" of \"{s}\" is not greater than its \"min\"", .{key});
+            const d = jsonNumber(o.get("default")) orelse return refused("the number \"{s}\" has no \"default\"", .{key});
             f.default_value = std.math.clamp(d, f.min, f.max);
         },
         .toggle => {
             f.max = 1;
-            f.default_value = switch (o.get("default") orelse return Error.BadManifest) {
+            f.default_value = switch (o.get("default") orelse return refused("the toggle \"{s}\" has no \"default\"", .{key})) {
                 .bool => |b| if (b) 1 else 0,
-                else => return Error.BadManifest,
+                else => return refused("the \"default\" of the toggle \"{s}\" is not true or false", .{key}),
             };
         },
         // A text field needs no range and may declare no default at all: an
@@ -344,31 +395,39 @@ pub fn jsonNumber(v: ?std.json.Value) ?f64 {
 /// Parse a manifest. Unknown capability names are refused rather than ignored:
 /// a typo in a grant is a plugin that silently loses a permission at sea.
 pub fn parseManifest(alloc: std.mem.Allocator, json: []const u8) !Manifest {
-    var parsed = std.json.parseFromSlice(std.json.Value, alloc, json, .{}) catch
-        return Error.BadManifest;
+    reason_len = 0;
+    var where = std.json.Diagnostics{};
+    var scanner = std.json.Scanner.initCompleteInput(alloc, json);
+    defer scanner.deinit();
+    scanner.enableDiagnostics(&where);
+    var parsed = std.json.parseFromTokenSource(std.json.Value, alloc, &scanner, .{}) catch |e| switch (e) {
+        error.OutOfMemory => return e,
+        error.DuplicateField => return refused("one key stands there twice near line {d}", .{where.getLine()}),
+        else => return refused("it is not JSON at line {d}, column {d}", .{ where.getLine(), where.getColumn() }),
+    };
     defer parsed.deinit();
-    if (parsed.value != .object) return Error.BadManifest;
+    if (parsed.value != .object) return refused("it is not a JSON object", .{});
     const o = parsed.value.object;
 
-    const id = switch (o.get("id") orelse return Error.BadManifest) {
+    const id = switch (o.get("id") orelse return refused("it has no \"id\"", .{})) {
         .string => |s| s,
-        else => return Error.BadManifest,
+        else => return refused("\"id\" is not a string", .{}),
     };
-    if (id.len == 0 or id.len > 128) return Error.BadManifest;
+    if (id.len == 0 or id.len > 128) return refused("\"id\" has 1 to 128 bytes, and this one has {d}", .{id.len});
     const name = switch (o.get("name") orelse std.json.Value{ .string = id }) {
         .string => |s| s,
         else => id,
     };
-    const api: u32 = switch (o.get("api") orelse return Error.BadManifest) {
-        .integer => |i| if (i >= 0 and i <= std.math.maxInt(u32)) @intCast(i) else return Error.BadManifest,
-        else => return Error.BadManifest,
+    const api: u32 = switch (o.get("api") orelse return refused("it has no \"api\"; write \"api\": {d}", .{host.api_version})) {
+        .integer => |i| if (i >= 0 and i <= std.math.maxInt(u32)) @intCast(i) else return refused("\"api\" is not a version number; write \"api\": {d}", .{host.api_version}),
+        else => return refused("\"api\" is not a whole number; write \"api\": {d}", .{host.api_version}),
     };
     // The version is a label the mariner reads, not a scheme the host enforces.
     // Anything that is not a short string refuses the manifest: a version that
     // cannot be shown is a typo, not a version.
     const version = switch (o.get("version") orelse std.json.Value{ .string = "" }) {
-        .string => |s| if (s.len <= max_version_bytes) s else return Error.BadManifest,
-        else => return Error.BadManifest,
+        .string => |s| if (s.len <= max_version_bytes) s else return refused("\"version\" is longer than {d} bytes", .{max_version_bytes}),
+        else => return refused("\"version\" is not a string", .{}),
     };
 
     // A capability is a NAME, or a one-key object whose value is the list the
@@ -394,55 +453,55 @@ pub fn parseManifest(alloc: std.mem.Allocator, json: []const u8) !Manifest {
     errdefer freeStrings(alloc, file_types);
     errdefer freeStrings(alloc, table_keys);
     if (o.get("capabilities")) |c| {
-        if (c != .array) return Error.BadManifest;
+        if (c != .array) return refused("\"capabilities\" is not a list", .{});
         for (c.array.items) |item| switch (item) {
             .string => |text| {
-                const cap = broker.Cap.fromName(text) orelse return Error.BadManifest;
+                const cap = broker.Cap.fromName(text) orelse return refused("there is no capability \"{s}\"", .{text});
                 // A grant that carries its reach may not be written bare: the
                 // bare name is "may reach anything", which no manifest asks.
-                if (cap.carries() != .nothing) return Error.BadManifest;
+                if (cap.carries() != .nothing) return refused("\"{s}\" names {s}; write {{\"{s}\": [{s}]}}", .{ text, carriedNoun(cap), text, carriedExample(cap) });
                 caps.insert(cap);
             },
             .object => |entry| {
-                if (entry.count() != 1) return Error.BadManifest;
+                if (entry.count() != 1) return refused("each object in \"capabilities\" holds one capability, and one holds {d}", .{entry.count()});
                 var it = entry.iterator();
                 const kv = it.next().?;
-                const cap = broker.Cap.fromName(kv.key_ptr.*) orelse return Error.BadManifest;
+                const cap = broker.Cap.fromName(kv.key_ptr.*) orelse return refused("there is no capability \"{s}\"", .{kv.key_ptr.*});
                 switch (cap.carries()) {
-                    .nothing => return Error.BadManifest,
+                    .nothing => return refused("\"{s}\" takes no list; write \"{s}\"", .{ kv.key_ptr.*, kv.key_ptr.* }),
                     .ports => {
-                        if (udp_ports.len > 0) return Error.BadManifest;
+                        if (udp_ports.len > 0) return refused("\"{s}\" stands there twice", .{cap.name()});
                         udp_ports = try parsePorts(alloc, kv.value_ptr.*);
                     },
                     .addresses => {
-                        const hosts = try parseHosts(alloc, kv.value_ptr.*);
+                        const hosts = try parseHosts(alloc, cap, kv.value_ptr.*);
                         errdefer freeStrings(alloc, hosts);
                         switch (cap) {
                             .net_http => {
-                                if (http_hosts.len > 0) return Error.BadManifest;
+                                if (http_hosts.len > 0) return refused("\"{s}\" stands there twice", .{cap.name()});
                                 http_hosts = hosts;
                             },
                             .net_ws => {
-                                if (ws_hosts.len > 0) return Error.BadManifest;
+                                if (ws_hosts.len > 0) return refused("\"{s}\" stands there twice", .{cap.name()});
                                 ws_hosts = hosts;
                             },
                             .net_tcp_client => {
-                                if (tcp_addrs.len > 0) return Error.BadManifest;
+                                if (tcp_addrs.len > 0) return refused("\"{s}\" stands there twice", .{cap.name()});
                                 tcp_addrs = hosts;
                             },
                             else => unreachable,
                         }
                     },
                     .topics => {
-                        const topics = try parseTopics(alloc, kv.value_ptr.*);
+                        const topics = try parseTopics(alloc, cap, kv.value_ptr.*);
                         errdefer freeStrings(alloc, topics);
                         switch (cap) {
                             .bus_publish => {
-                                if (pub_topics.len > 0) return Error.BadManifest;
+                                if (pub_topics.len > 0) return refused("\"{s}\" stands there twice", .{cap.name()});
                                 pub_topics = topics;
                             },
                             .bus_read => {
-                                if (sub_topics.len > 0) return Error.BadManifest;
+                                if (sub_topics.len > 0) return refused("\"{s}\" stands there twice", .{cap.name()});
                                 sub_topics = topics;
                             },
                             else => unreachable,
@@ -451,7 +510,7 @@ pub fn parseManifest(alloc: std.mem.Allocator, json: []const u8) !Manifest {
                 }
                 caps.insert(cap);
             },
-            else => return Error.BadManifest,
+            else => return refused("\"capabilities\" holds something that is not a name or an object", .{}),
         };
     }
 
@@ -459,7 +518,7 @@ pub fn parseManifest(alloc: std.mem.Allocator, json: []const u8) !Manifest {
     // rests on, so a manifest that claims a type without it is refused rather
     // than loaded with a claim it could never act on.
     if (o.get("file_types")) |v| {
-        if (!caps.contains(.files)) return Error.BadManifest;
+        if (!caps.contains(.files)) return refused("\"file_types\" needs the capability \"files\"", .{});
         file_types = try parseFileTypes(alloc, v);
     }
 
@@ -486,7 +545,7 @@ pub fn parseManifest(alloc: std.mem.Allocator, json: []const u8) !Manifest {
     if (o.get("settings")) |sv| switch (sv) {
         // v1: a bare array of fields, no groups, no tab.
         .array => |arr| {
-            if (arr.items.len > max_fields) return Error.BadManifest;
+            if (arr.items.len > max_fields) return refused("it declares {d} settings, and {d} is the most", .{ arr.items.len, max_fields });
             fields = try alloc.alloc(Field, arr.items.len);
             try appendFields(alloc, arr.items, "", .advanced, fields, &built);
         },
@@ -494,27 +553,27 @@ pub fn parseManifest(alloc: std.mem.Allocator, json: []const u8) !Manifest {
         // plugin's settings may span tabs. A group holds `fields`, or a `list`
         // the mariner adds rows to.
         .object => |so| {
-            const groups = switch (so.get("groups") orelse return Error.BadManifest) {
+            const groups = switch (so.get("groups") orelse return refused("\"settings\" has no \"groups\"", .{})) {
                 .array => |g| g.items,
-                else => return Error.BadManifest,
+                else => return refused("the \"groups\" of \"settings\" is not a list", .{}),
             };
             var total: usize = 0;
             var list_count: usize = 0;
             for (groups) |gv| {
                 const go = switch (gv) {
                     .object => |x| x,
-                    else => return Error.BadManifest,
+                    else => return refused("a settings group is not an object", .{}),
                 };
                 if (go.get("list")) |_| {
                     list_count += 1;
                     continue;
                 }
-                total += switch (go.get("fields") orelse return Error.BadManifest) {
+                total += switch (go.get("fields") orelse return refused("a settings group has no \"fields\" and no \"list\"", .{})) {
                     .array => |a| a.items.len,
-                    else => return Error.BadManifest,
+                    else => return refused("the \"fields\" of a settings group is not a list", .{}),
                 };
             }
-            if (total > max_fields) return Error.BadManifest;
+            if (total > max_fields) return refused("it declares {d} settings, and {d} is the most", .{ total, max_fields });
             fields = try alloc.alloc(Field, total);
             if (list_count > 0) lists = try alloc.alloc(List, list_count);
             for (groups) |gv| {
@@ -537,18 +596,18 @@ pub fn parseManifest(alloc: std.mem.Allocator, json: []const u8) !Manifest {
             // One key, one value: a list may not shadow a field or another
             // list, or a config object would have to carry both.
             for (lists[0..lists_built], 0..) |l, i| {
-                if (fieldIndex(fields[0..built], l.key) != null) return Error.BadManifest;
+                if (fieldIndex(fields[0..built], l.key) != null) return refused("\"{s}\" is the key of a setting and of a list", .{l.key});
                 for (lists[0..i]) |g| {
-                    if (std.mem.eql(u8, g.key, l.key)) return Error.BadManifest;
+                    if (std.mem.eql(u8, g.key, l.key)) return refused("two lists have the key \"{s}\"", .{l.key});
                 }
             }
         },
-        else => return Error.BadManifest,
+        else => return refused("\"settings\" is not an object", .{}),
     };
     // A text value has nowhere to live outside a row: the scalar settings cross
     // the API as numbers.
     for (fields[0..built]) |f| {
-        if (f.kind == .text) return Error.BadManifest;
+        if (f.kind == .text) return refused("the setting \"{s}\" is a text, and a text can stand only in a list", .{f.key});
     }
     return .{
         .id = id_owned,
@@ -581,9 +640,9 @@ pub fn parseManifest(alloc: std.mem.Allocator, json: []const u8) !Manifest {
 /// as not asking, written in a way that looks like asking. So does a duplicate
 /// key, which would make one of the two declarations unreachable.
 fn parseTableKeys(alloc: std.mem.Allocator, v: std.json.Value) ![][]u8 {
-    if (v != .array) return Error.BadManifest;
+    if (v != .array) return refused("\"tables\" is not a list", .{});
     const items = v.array.items;
-    if (items.len == 0 or items.len > broker.max_tables) return Error.BadManifest;
+    if (items.len == 0 or items.len > broker.max_tables) return refused("\"tables\" holds 1 to {d} tables, and this one holds {d}", .{ broker.max_tables, items.len });
     const out = try alloc.alloc([]u8, items.len);
     var built: usize = 0;
     errdefer {
@@ -591,14 +650,14 @@ fn parseTableKeys(alloc: std.mem.Allocator, v: std.json.Value) ![][]u8 {
         alloc.free(out);
     }
     for (items) |item| {
-        if (item != .object) return Error.BadManifest;
-        const key = switch (item.object.get("key") orelse return Error.BadManifest) {
+        if (item != .object) return refused("a table is not an object", .{});
+        const key = switch (item.object.get("key") orelse return refused("a table has no \"key\"", .{})) {
             .string => |s| s,
-            else => return Error.BadManifest,
+            else => return refused("the \"key\" of a table is not a string", .{}),
         };
-        if (key.len == 0 or key.len > broker.max_table_key) return Error.BadManifest;
+        if (key.len == 0 or key.len > broker.max_table_key) return refused("the \"key\" of a table has 1 to {d} bytes, and \"{s}\" has {d}", .{ broker.max_table_key, key, key.len });
         for (out[0..built]) |seen| {
-            if (std.mem.eql(u8, seen, key)) return Error.BadManifest;
+            if (std.mem.eql(u8, seen, key)) return refused("two tables have the key \"{s}\"", .{key});
         }
         out[built] = try alloc.dupe(u8, key);
         built += 1;
@@ -621,9 +680,9 @@ pub const max_file_type = 16;
 /// An empty list refuses the manifest: it is the same claim as not asking,
 /// written in a way that looks like asking.
 fn parseFileTypes(alloc: std.mem.Allocator, v: std.json.Value) ![][]u8 {
-    if (v != .array) return Error.BadManifest;
+    if (v != .array) return refused("\"file_types\" is not a list", .{});
     const items = v.array.items;
-    if (items.len == 0 or items.len > max_file_types) return Error.BadManifest;
+    if (items.len == 0 or items.len > max_file_types) return refused("\"file_types\" holds 1 to {d} types, and this one holds {d}", .{ max_file_types, items.len });
     const out = try alloc.alloc([]u8, items.len);
     var built: usize = 0;
     errdefer {
@@ -633,18 +692,18 @@ fn parseFileTypes(alloc: std.mem.Allocator, v: std.json.Value) ![][]u8 {
     for (items) |item| {
         const text = switch (item) {
             .string => |s| s,
-            else => return Error.BadManifest,
+            else => return refused("a file type is not a string", .{}),
         };
-        if (text.len < 2 or text.len > max_file_type) return Error.BadManifest;
-        if (text[0] != '.') return Error.BadManifest;
+        if (text.len < 2 or text.len > max_file_type) return refused("a file type has 2 to {d} bytes with its dot, and \"{s}\" has {d}", .{ max_file_type, text, text.len });
+        if (text[0] != '.') return refused("the file type \"{s}\" does not begin with a dot", .{text});
         // One extension, not a compound one: `.tar.gz` cannot be matched by the
         // last-dot rule the routing uses, so it is refused instead of ignored.
         for (text[1..]) |c| switch (c) {
             'a'...'z', '0'...'9' => {},
-            else => return Error.BadManifest,
+            else => return refused("the file type \"{s}\" has a character that is not a-z or 0-9 after its dot", .{text}),
         };
         for (out[0..built]) |seen| {
-            if (std.mem.eql(u8, seen, text)) return Error.BadManifest;
+            if (std.mem.eql(u8, seen, text)) return refused("the file type \"{s}\" stands there twice", .{text});
         }
         out[built] = try alloc.dupe(u8, text);
         built += 1;
@@ -683,20 +742,20 @@ pub const max_hosts = 8;
 /// each a real port: an empty list refuses the manifest exactly as an empty
 /// host list does, and so does a duplicate, which is a grant written twice.
 fn parsePorts(alloc: std.mem.Allocator, v: std.json.Value) ![]u16 {
-    if (v != .array) return Error.BadManifest;
+    if (v != .array) return refused("the grant of \"net.udp\" is not a list of ports", .{});
     const items = v.array.items;
-    if (items.len == 0 or items.len > max_hosts) return Error.BadManifest;
+    if (items.len == 0 or items.len > max_hosts) return refused("\"net.udp\" names 1 to {d} ports, and this one names {d}", .{ max_hosts, items.len });
     const out = try alloc.alloc(u16, items.len);
     errdefer alloc.free(out);
     for (items, 0..) |item, i| {
         const n = switch (item) {
             .integer => |x| x,
-            else => return Error.BadManifest,
+            else => return refused("a port of \"net.udp\" is not a whole number", .{}),
         };
-        if (n < 1 or n > 65535) return Error.BadManifest;
+        if (n < 1 or n > 65535) return refused("{d} is not a port; a port is 1 to 65535", .{n});
         out[i] = @intCast(n);
         for (out[0..i]) |seen| {
-            if (seen == out[i]) return Error.BadManifest;
+            if (seen == out[i]) return refused("the port {d} stands there twice", .{n});
         }
     }
     return out;
@@ -705,10 +764,10 @@ fn parsePorts(alloc: std.mem.Allocator, v: std.json.Value) ![]u16 {
 /// The hosts a `{"net.http":[…]}` entry names. An empty list refuses the
 /// manifest: it is the same grant as not asking, written in a way that looks
 /// like asking.
-fn parseHosts(alloc: std.mem.Allocator, v: std.json.Value) ![][]u8 {
-    if (v != .array) return Error.BadManifest;
+fn parseHosts(alloc: std.mem.Allocator, cap: broker.Cap, v: std.json.Value) ![][]u8 {
+    if (v != .array) return refused("the grant of \"{s}\" is not a list of hosts", .{cap.name()});
     const items = v.array.items;
-    if (items.len == 0 or items.len > max_hosts) return Error.BadManifest;
+    if (items.len == 0 or items.len > max_hosts) return refused("\"{s}\" names 1 to {d} hosts, and this one names {d}", .{ cap.name(), max_hosts, items.len });
     const out = try alloc.alloc([]u8, items.len);
     var built: usize = 0;
     errdefer {
@@ -718,7 +777,7 @@ fn parseHosts(alloc: std.mem.Allocator, v: std.json.Value) ![][]u8 {
     for (items) |item| {
         const text = switch (item) {
             .string => |s| s,
-            else => return Error.BadManifest,
+            else => return refused("a host of \"{s}\" is not a string", .{cap.name()}),
         };
         // `local` is the one entry that is not a hostname: it grants this
         // boat's own network, for a plugin whose server is a mariner's setting.
@@ -731,10 +790,10 @@ fn parseHosts(alloc: std.mem.Allocator, v: std.json.Value) ![][]u8 {
         // path, no port and no wildcard. The check is against what the URL's
         // host resolves to, so anything else could never match and would read
         // as a grant that does nothing.
-        if (text.len == 0 or text.len > 253) return Error.BadManifest;
+        if (text.len == 0 or text.len > 253) return refused("a host of \"{s}\" has 1 to 253 bytes, and one has {d}", .{ cap.name(), text.len });
         for (text) |c| switch (c) {
             'a'...'z', 'A'...'Z', '0'...'9', '.', '-', ':' => {},
-            else => return Error.BadManifest,
+            else => return refused("\"{s}\" is not a host name; write a name such as example.com, or local for the network of the boat", .{text}),
         };
         out[built] = try alloc.dupe(u8, text);
         built += 1;
@@ -750,10 +809,10 @@ pub const max_topics = 8;
 /// name of the right shape is accepted (lowercase letters, digits, `.`, `_`,
 /// and `-`), so a new topic needs no host change. An empty list refuses the
 /// manifest, like an empty host list.
-fn parseTopics(alloc: std.mem.Allocator, v: std.json.Value) ![][]u8 {
-    if (v != .array) return Error.BadManifest;
+fn parseTopics(alloc: std.mem.Allocator, cap: broker.Cap, v: std.json.Value) ![][]u8 {
+    if (v != .array) return refused("the grant of \"{s}\" is not a list of topics", .{cap.name()});
     const items = v.array.items;
-    if (items.len == 0 or items.len > max_topics) return Error.BadManifest;
+    if (items.len == 0 or items.len > max_topics) return refused("\"{s}\" names 1 to {d} topics, and this one names {d}", .{ cap.name(), max_topics, items.len });
     const out = try alloc.alloc([]u8, items.len);
     var built: usize = 0;
     errdefer {
@@ -763,15 +822,15 @@ fn parseTopics(alloc: std.mem.Allocator, v: std.json.Value) ![][]u8 {
     for (items) |item| {
         const text = switch (item) {
             .string => |s| s,
-            else => return Error.BadManifest,
+            else => return refused("a topic of \"{s}\" is not a string", .{cap.name()}),
         };
-        if (text.len == 0 or text.len > max_topic_len) return Error.BadManifest;
+        if (text.len == 0 or text.len > max_topic_len) return refused("a topic has 1 to {d} bytes, and \"{s}\" has {d}", .{ max_topic_len, text, text.len });
         for (text) |c| switch (c) {
             'a'...'z', '0'...'9', '.', '_', '-' => {},
-            else => return Error.BadManifest,
+            else => return refused("the topic \"{s}\" has a character that is not a-z, 0-9, dot, underscore, or hyphen", .{text}),
         };
         for (out[0..built]) |seen| {
-            if (std.mem.eql(u8, seen, text)) return Error.BadManifest;
+            if (std.mem.eql(u8, seen, text)) return refused("the topic \"{s}\" stands there twice", .{text});
         }
         out[built] = try alloc.dupe(u8, text);
         built += 1;
@@ -811,18 +870,18 @@ fn listText(o: std.json.ObjectMap, key: []const u8) []const u8 {
 /// One repeating group: the key its rows are stored under, and the fields one
 /// row holds.
 fn parseList(alloc: std.mem.Allocator, v: std.json.Value, group: []const u8, tab: Tab) !List {
-    if (v != .object) return Error.BadManifest;
+    if (v != .object) return refused("a settings list is not an object", .{});
     const o = v.object;
-    const key = switch (o.get("key") orelse return Error.BadManifest) {
+    const key = switch (o.get("key") orelse return refused("a settings list has no \"key\"", .{})) {
         .string => |s| s,
-        else => return Error.BadManifest,
+        else => return refused("the \"key\" of a settings list is not a string", .{}),
     };
-    if (key.len == 0 or key.len > 32) return Error.BadManifest;
-    const raw = switch (o.get("item_fields") orelse return Error.BadManifest) {
+    if (key.len == 0 or key.len > 32) return refused("the \"key\" of a settings list has 1 to 32 bytes, and \"{s}\" has {d}", .{ key, key.len });
+    const raw = switch (o.get("item_fields") orelse return refused("the list \"{s}\" has no \"item_fields\"", .{key})) {
         .array => |a| a.items,
-        else => return Error.BadManifest,
+        else => return refused("the \"item_fields\" of the list \"{s}\" is not a list", .{key}),
     };
-    if (raw.len == 0 or raw.len > max_fields) return Error.BadManifest;
+    if (raw.len == 0 or raw.len > max_fields) return refused("the list \"{s}\" has 1 to {d} columns, and this one has {d}", .{ key, max_fields, raw.len });
 
     var l = List{
         .key = try alloc.dupe(u8, key),
@@ -851,13 +910,13 @@ fn parseList(alloc: std.mem.Allocator, v: std.json.Value, group: []const u8, tab
     try appendFields(alloc, raw, group, tab, items, &built);
     // `id` is the host's, on every row. A column of that name would fight it.
     for (items) |f| {
-        if (std.mem.eql(u8, f.key, "id")) return Error.BadManifest;
+        if (std.mem.eql(u8, f.key, "id")) return refused("the list \"{s}\" has a column \"id\", and that name is the host's", .{key});
     }
     // A switch that names a column the list does not have, or one that is not
     // a toggle, would leave the shell drawing no switch at all.
     if (l.switch_key.len > 0) {
-        const at = fieldIndex(items, l.switch_key) orelse return Error.BadManifest;
-        if (items[at].kind != .toggle) return Error.BadManifest;
+        const at = fieldIndex(items, l.switch_key) orelse return refused("the \"switch_key\" of the list \"{s}\" names \"{s}\", and there is no such column", .{ key, l.switch_key });
+        if (items[at].kind != .toggle) return refused("the \"switch_key\" of the list \"{s}\" names \"{s}\", and that column is not a toggle", .{ key, l.switch_key });
     }
     l.items = items;
     l.discover = try parseDiscover(alloc, o.get("discover"), items);
@@ -873,21 +932,21 @@ fn parseDiscover(
 ) ![]Discover {
     const raw = switch (v orelse return &.{}) {
         .array => |a| a.items,
-        else => return Error.BadManifest,
+        else => return refused("\"discover\" is not a list", .{}),
     };
-    if (raw.len == 0 or raw.len > max_discover) return Error.BadManifest;
+    if (raw.len == 0 or raw.len > max_discover) return refused("\"discover\" holds 1 to {d} services, and this one holds {d}", .{ max_discover, raw.len });
 
     const out = try alloc.alloc(Discover, raw.len);
     var built: usize = 0;
     errdefer freeDiscover(alloc, out, built);
     for (raw) |entry| {
-        if (entry != .object) return Error.BadManifest;
+        if (entry != .object) return refused("a service of \"discover\" is not an object", .{});
         const eo = entry.object;
-        const service = switch (eo.get("service") orelse return Error.BadManifest) {
+        const service = switch (eo.get("service") orelse return refused("a service of \"discover\" has no \"service\"", .{})) {
             .string => |x| x,
-            else => return Error.BadManifest,
+            else => return refused("the \"service\" of \"discover\" is not a string", .{}),
         };
-        if (!isServiceType(service)) return Error.BadManifest;
+        if (!isServiceType(service)) return refused("\"{s}\" is not a service type such as _signalk-ws._tcp", .{service});
         var d = Discover{ .service = try alloc.dupe(u8, service) };
         errdefer alloc.free(d.service);
         d.set = try discoverSet(alloc, eo.get("set"), items);
@@ -918,16 +977,16 @@ fn discoverSet(alloc: std.mem.Allocator, v: ?std.json.Value, items: []const Fiel
     const writeJsonString = @import("settings_json.zig").writeJsonString;
     const o = switch (v orelse return &.{}) {
         .object => |x| x,
-        else => return Error.BadManifest,
+        else => return refused("the \"set\" of a discovered service is not an object", .{}),
     };
-    if (o.count() == 0) return Error.BadManifest;
+    if (o.count() == 0) return refused("the \"set\" of a discovered service is empty", .{});
 
     var out: std.ArrayList(u8) = .empty;
     errdefer out.deinit(alloc);
     try out.append(alloc, '{');
     var it = o.iterator();
     while (it.next()) |e| {
-        const at = fieldIndex(items, e.key_ptr.*) orelse return Error.BadManifest;
+        const at = fieldIndex(items, e.key_ptr.*) orelse return refused("\"set\" names \"{s}\", and the list has no such column", .{e.key_ptr.*});
         const f = items[at];
         if (out.items.len > 1) try out.append(alloc, ',');
         try writeJsonString(&out, alloc, f.key);
@@ -935,19 +994,19 @@ fn discoverSet(alloc: std.mem.Allocator, v: ?std.json.Value, items: []const Fiel
         switch (f.kind) {
             .toggle => switch (e.value_ptr.*) {
                 .bool => |b| try out.appendSlice(alloc, if (b) "true" else "false"),
-                else => return Error.BadManifest,
+                else => return refused("\"set\" gives \"{s}\" something that is not true or false", .{f.key}),
             },
             .number => {
-                const n = jsonNumber(e.value_ptr.*) orelse return Error.BadManifest;
-                if (n < f.min or n > f.max) return Error.BadManifest;
+                const n = jsonNumber(e.value_ptr.*) orelse return refused("\"set\" gives \"{s}\" something that is not a number", .{f.key});
+                if (n < f.min or n > f.max) return refused("\"set\" gives \"{s}\" a number outside its range", .{f.key});
                 try out.print(alloc, "{d}", .{n});
             },
             .text => switch (e.value_ptr.*) {
                 .string => |x| {
-                    if (x.len > max_text_bytes) return Error.BadManifest;
+                    if (x.len > max_text_bytes) return refused("\"set\" gives \"{s}\" a text longer than {d} bytes", .{ f.key, max_text_bytes });
                     try writeJsonString(&out, alloc, x);
                 },
-                else => return Error.BadManifest,
+                else => return refused("\"set\" gives \"{s}\" something that is not a text", .{f.key}),
             },
         }
     }
@@ -977,7 +1036,7 @@ fn appendFields(
         fields[built.*] = try parseField(alloc, item, group, tab);
         built.* += 1;
         for (fields[0 .. built.* - 1]) |g| {
-            if (std.mem.eql(u8, g.key, fields[built.* - 1].key)) return Error.BadManifest;
+            if (std.mem.eql(u8, g.key, fields[built.* - 1].key)) return refused("two settings have the key \"{s}\"", .{g.key});
         }
     }
 }
@@ -1022,6 +1081,48 @@ fn freeLists(alloc: std.mem.Allocator, lists: []List, built: usize) void {
 const t = std.testing;
 const ais_settings_manifest = testing.ais_settings_manifest;
 const v2_manifest = testing.v2_manifest;
+
+test "a refused manifest says what is wrong with it" {
+    const a = t.allocator;
+    const cases = [_][2][]const u8{
+        .{ "{\n  \"id\": \"x\",\n  \"api\" 1\n}", "it is not JSON at line 3, column 9" },
+        .{ "{\"id\":\"x\"}", "it has no \"api\"; write \"api\": 1" },
+        .{
+            "{\"id\":\"x\",\"api\":1,\"capabilities\":[\"vesel.read\"]}",
+            "there is no capability \"vesel.read\"",
+        },
+        .{
+            "{\"id\":\"x\",\"api\":1,\"capabilities\":[\"net.tcp-client\"]}",
+            "\"net.tcp-client\" names the hosts that it may reach; write {\"net.tcp-client\": [\"local\"]}",
+        },
+        .{
+            "{\"id\":\"x\",\"api\":1,\"settings\":{\"groups\":[{\"fields\":[{\"key\":\"reach\",\"kind\":\"number\",\"min\":5,\"max\":2,\"default\":3}]}]}}",
+            "the \"max\" of \"reach\" is not greater than its \"min\"",
+        },
+    };
+    for (cases) |c| {
+        try t.expectError(Error.BadManifest, parseManifest(a, c[0]));
+        try t.expectEqualStrings(c[1], refusal());
+    }
+    // A manifest that parses leaves no reason of an older one behind.
+    var m = try parseManifest(a, "{\"id\":\"x\",\"api\":1}");
+    m.deinit(a);
+    try t.expectEqualStrings("", refusal());
+}
+
+test "a reason is cut at a whole character, and holds no control character" {
+    const a = t.allocator;
+    var long: std.ArrayList(u8) = .empty;
+    defer long.deinit(a);
+    try long.appendSlice(a, "{\"id\":\"x\",\"api\":1,\"capabilities\":[\"");
+    for (0..200) |_| try long.appendSlice(a, "\u{e9}");
+    try long.appendSlice(a, "\"]}");
+    try t.expectError(Error.BadManifest, parseManifest(a, long.items));
+    try t.expect(refusal().len <= max_reason and refusal().len > max_reason - 4);
+    try t.expect(std.unicode.utf8ValidateSlice(refusal()));
+    try t.expectError(Error.BadManifest, parseManifest(a, "{\"id\":\"x\",\"api\":1,\"capabilities\":[\"a\\nb\"]}"));
+    try t.expectEqualStrings("there is no capability \"a?b\"", refusal());
+}
 
 test "a manifest parses id, name, api and the granted capabilities" {
     const a = t.allocator;
