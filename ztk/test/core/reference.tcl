@@ -1,8 +1,9 @@
 # Runs each example of the pages about the commands, and compares the answers:
 #
-#     test/core/reference.sh zig-out/bin/lookout CHART.pmtiles
+#     test/core/reference.sh zig-out/bin/lookout US5MD1MC.000
 #
-# CHART is US5MD1MC, the harbor of Annapolis, from NOAA. An example is a block
+# The chart is the harbor of Annapolis, from NOAA. It can be a prepared one, a
+# .pmtiles. An example is a block
 # of `tcl` with lines that start with "% ". The lines after it are the answer.
 #   ...        in an answer stands for any text
 #   3.09       is a number of the app that rounds to it
@@ -85,12 +86,30 @@ foreach v [lsort -unique $verbs] { incr count; if {$v ni $rows} { incr bad; puts
 foreach r [lsort -unique $rows] { incr count; if {$r ni $verbs} { incr bad; puts "FAIL lookout::$r is on a page and not in the program" } }
 
 until {[lookout::chart state] ne "opening"}
+# A chart of NOAA becomes a prepared one first, as when a person adds it.
+if {[file extension $chart] eq ".000"} {
+    until {![catch {lookout::library list}]}
+    lookout::library prepare $chart
+    until {[dict get [lookout::library progress] state] in {done failed stopped}} 300000
+    until {[lookout::library charts] ne ""}
+    # The pages begin with an empty library, and `remove` deletes what was prepared.
+    set made [lindex [lookout::library charts] 0]
+    # DATA/charts/SET/CHART/CHART.pmtiles, and `remove` deletes SET.
+    set copy [file join [file dirname [file dirname [file dirname [file dirname $made]]]] [file tail $made]]
+    file copy $made $copy
+    lookout::library remove $chart
+    until {[lookout::library list] eq ""}
+    set chart $copy
+}
 foreach page [lsort [glob -directory $pages *.md]] {
     set name [file tail $page]
     set text [slurp $page]
     # Each page starts with the same chart in the same place.
     lookout::chart open [list $chart]
-    until {[lookout::chart state] eq "open" && ![lookout::chart building]}
+    if {![until {[lookout::chart state] eq "open" && ![lookout::chart building]}]} {
+        puts "FAIL $name: the chart did not open: [lookout::chart state]"
+        exit 1
+    }
     lookout::chart glide 0
     lookout::chart go -76.47 38.97 -scale 25000
     wait 1500
