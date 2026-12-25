@@ -3,7 +3,9 @@
 #
 #     lookout test/smooth/walk.tcl SIZE FOLDER ?NAME ...?
 set argv [lassign $argv size out]
-set only $argv
+# The word -window says that the window is a true one (walk.sh gives it).
+set window_true [expr {"-window" in $argv}]
+set only [lsearch -all -inline -not -exact $argv -window]
 set argv ""
 set here [file dirname [file normalize [info script]]]
 source [file join $here ../../app/main.tcl]
@@ -84,6 +86,10 @@ foreach a $acts {
     # A part that shows a number of the chart changes with the chart, and the chart has
     # its own time.
     set found [lmap f [smooth::judge [dict get $got looks]] { if {$chart ne "" && [string match $chart [lindex $f 2]]} continue; set f }]
+    # The beat of the pictures has a meaning only with a true window.
+    if {$window_true} {
+        foreach f [smooth::beat [dict get $got looks] [dict get $got times]] { if {$chart ne "" && [string match $chart [lindex $f 2]]} continue; lappend found $f }
+    }
     lassign [smooth::pictures [dict get $got frames]] count longest
     puts $report "$name\t$words\tpictures\t$count\t$longest"
     foreach f $found { puts $report "$name\t$words\t[join $f \t]" }

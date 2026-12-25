@@ -38,7 +38,7 @@ proc smooth::Look {} {
     variable seen
     if {!$on} return
     set now [expr {[clock milliseconds] - $start}]
-    if {$now - $seen >= 4} { set seen $now; lappend looks [list $now [Named [ztk::tree .]]] }
+    if {$now - $seen >= 4} { set seen $now; lappend looks [list $now [Named [ztk::tree .]] [dict get [ztk::debug trace status] count]] }
     after 4 smooth::Look
 }
 
@@ -67,9 +67,12 @@ proc smooth::Named {tree} {
 proc smooth::stop {} {
     variable on 0
     variable looks
-    set frames [lmap r [ztk::debug trace records -kind frame] { lindex $r end-2 }]
+    set all [ztk::debug trace records -kind frame]
+    set frames [lmap r $all { lindex $r end-2 }]
+    # The time at which each picture began, in milliseconds.
+    set times [lmap r $all { expr {[lindex $r 9] / 1000.0} }]
     ztk::debug trace stop
-    dict create looks $looks frames $frames
+    dict create looks $looks frames $frames times $times
 }
 
 # A pause by the clock, as a person waits
@@ -134,6 +137,32 @@ proc smooth::judge {looks} {
             set first [lindex $steps 0]
             # More than a third of the way in the first picture: the eye sees a jump and then a glide.
             if {abs($sum) >= 24 && abs($first) * 3 > abs($sum)} { lappend found [list $t short $w $side [format "%+d of %+d in the first picture: %s" $first $sum $words]] }
+        }
+    }
+    lsort -integer -index 0 $found
+}
+
+# With a true window a motion has one step for each picture of the screen, so its
+# pictures come at one beat. TIMES has the begin of each picture. Gives the ways of
+# LOOKS whose pictures do not: {MS beat WIDGET SIDE WORDS}. A timer that knows
+# nothing of the screen gives 6 to 18 ms on a screen with 7 ms for a picture.
+proc smooth::beat {looks times} {
+    set found {}
+    set count {}
+    foreach look $looks { dict set count [lindex $look 0] [lindex $look 2] }
+    dict for {key all} [ways $looks] {
+        lassign $key w side
+        foreach way $all {
+            if {[llength $way] < 6} continue
+            set from [dict get $count [lindex $way 0 0]]
+            set to [dict get $count [lindex $way end 0]]
+            set at [lrange $times $from [expr {$to - 1}]]
+            if {[llength $at] < 5} continue
+            set gaps {}
+            for {set i 1} {$i < [llength $at]} {incr i} { lappend gaps [expr {[lindex $at $i] - [lindex $at $i-1]}] }
+            set low [tcl::mathfunc::min {*}$gaps]
+            set high [tcl::mathfunc::max {*}$gaps]
+            if {$high > 1.5 * $low + 1} { lappend found [list [lindex $way 0 0] beat $w $side [format "its pictures come %.0f to %.0f ms apart" $low $high]] }
         }
     }
     lsort -integer -index 0 $found

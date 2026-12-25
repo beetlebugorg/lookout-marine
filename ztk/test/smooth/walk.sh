@@ -15,7 +15,10 @@ here=$(cd "$mine/../core" && pwd)
 . "$here/server.sh"
 serve "$app" serve-boat.tcl 600 ""
 export LOOKOUT_NMEA="127.0.0.1:$port"
-"$app" "$mine/walk.tcl" "$size" "$out"
+# A script of the app sees no environment, so the recorder gets a word for a true window.
+window=
+[ -n "${ZTK_HEADLESS-1}" ] && [ "${ZTK_HEADLESS-1}" != 0 ] || window=-window
+"$app" "$mine/walk.tcl" "$size" "$out" $window
 echo "the report: $out/index.html"
 if [ "${GOLDEN-}" != write ]; then
     ZTK_HEADLESS=1 "$app" "$mine/sheet.tcl" "$out" "$mine/golden/$size.tsv"

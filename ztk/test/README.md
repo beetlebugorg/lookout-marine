@@ -77,6 +77,10 @@ GOLDEN=write ztk/test/smooth/walk.sh zig-out/bin/lookout 390x844 /tmp/motions
 
 The workflow `Motions` runs the three sizes each night and keeps the report as the artifact `motions`.
 
+### With a true window
+
+`ZTK_HEADLESS= sh test/smooth/walk.sh APP SIZE FOLDER` shows the window. Only then one more rule counts, "Not with the screen": the pictures of one motion come at one beat, so the longest time between two of them is not more than one and a half times the shortest. A motion that a timer steps fails it, and a motion with one step for each picture of the screen passes.
+
 ### What it does not see
 
 On a slow computer the app leaves some motions out. In the recorder they are always on, so a busy machine and a free one give the same report.

@@ -101,7 +101,7 @@ proc differs {name ways found} {
     foreach x $old { lassign $x kind w side; if {$kind ne "short" && ![llength [lsearch -all -inline -index 1 [lsearch -all -inline -index 2 $found $w] $kind]]} { lappend out "not seen in this run, and in the golden as a fault: [dict get $::KINDS $kind], $w $side" } }
     return $out
 }
-set KINDS {jump {Jump} back {Step back} short {Too much at once}}
+set KINDS {jump {Jump} back {Step back} short {Too much at once} beat {Not with the screen}}
 
 # One part on its way: the time goes to the right, and the line goes from the start
 # of the way at the bottom to its end at the top. The gray line is the golden.
