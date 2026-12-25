@@ -24,6 +24,9 @@ them. `lk` is `@import("lk2")`.
 | `lk.Canvas` | what `c.canvas` gives you | [Drawing with a canvas](canvas.md) |
 | `lk.table(TableOpts)` | a dialog with rows: `isOpen`, `upsert`, `remove` | [Subscribing to data](subscribing.md#filling-a-dialog) |
 | `lk.Publish`, `lk.Upsert` | batches of values, and of AIS targets | [Publishing data](publishing.md) |
+| `lk.Hold(Values)`, `lk.sourceId(name)` | keeps each value on one source: `take`, `drop` | [Publishing data](publishing.md#keeping-to-one-receiver-of-a-stream) |
+| `lk.Variation`, `lk.trueHeading(magnetic, variation)` | a true heading from a magnetic one: `set`, `get` | [Publishing data](publishing.md#making-a-true-heading-from-a-magnetic-one) |
+| `lk.Echo`, `lk.mmsiOf(text)` | knows your own transponder from a ship: `here`, `hides` | [Publishing data](publishing.md#leaving-out-your-own-transponder) |
 | `lk.busPublish(topic, bytes) i32` | sends a frame to other plugins | [Subscribing to data](subscribing.md#the-bus) |
 | `lk.ViewBox` | the chart on the screen, for `onView` | [Subscribing to data](subscribing.md#reading-the-chart-view) |
 | `lk.Num`, `lk.Flag`, `lk.Text`, `lk.Tab` | the kinds of a setting, and the tab of a group | [Adding settings](settings.md) |
@@ -45,6 +48,7 @@ them. `lk` is `@import("lk2")`.
 | `lk.Anchor` | `fixed`, `ownship` |
 | `lk.State` | `starting`, `running`, `degraded`, `stopped` |
 | `lk.Severity` | `alarm`, `warning`, `notice`, `caution` |
+| `lk.SourceKind` | `derived`, `sent` |
 | `lk.Level` | `debug`, `info`, `warn`, `err` |
 | `lk.Tab` | `display`, `depths`, `text`, `charts`, `vessels`, `alarms`, `connections`, `advanced` |
 | `lk.ColumnType` | `distance`, `speed`, `bearing`, `duration`, `number`, `text`, `flag` |
