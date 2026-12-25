@@ -36,9 +36,8 @@ pub const Item = struct {
 /// A memory bound, not a speed dial: each worker holds a whole cell's working
 /// set, so the cap is what stops a big cell set from filling memory.
 ///
-/// Every core otherwise. Holding one back does not buy a smooth window: the
-/// bake threads are not scheduled below the render loop, so a saturated machine
-/// is choppy either way, and the mariner is waiting on this and nothing else.
+/// Every core otherwise. The mariner waits for this and nothing else. On Linux
+/// the job runs with a lower priority, so the picture still gets its turn.
 pub const max_workers: u32 = 8;
 
 pub fn workers(cores: u32) u32 {

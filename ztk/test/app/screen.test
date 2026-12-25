@@ -1753,6 +1753,29 @@ test library.add-5 {the core says why a file failed that nobody saw} -setup { se
     set out
 } -cleanup { set ::charts::failed $::failed; set ::ready::asked {} } -result {{A.000 did not open: out of memory.} /d/B.000}
 
+test library.add-9 {the second folder that a person asked for comes into view} -setup { set ::failed $::charts::failed; set ::loose $::chart::loose } -body {
+    set ::chart::loose {}
+    screen_on phone remembered 1 charts /o/old.pmtiles library {}
+    set out {}
+    foreach f {/d/Big /d/Small} { ready::prepare $f }
+    set ::core::sets {{path /d/Big name Big on 1 read 1 charts 2 pictures 0 unprepared 0 refused 0 outdated 0 noaa 0 size 5 bands {}}}
+    foreach {path done total charts} {
+        /d/Big 10 400 {/o/old.pmtiles}
+        /d/Big 40 400 {/o/old.pmtiles /b/1.pmtiles}
+        /d/Big 390 400 {/o/old.pmtiles /b/1.pmtiles /b/2.pmtiles}
+        /d/Small 1 3 {/o/old.pmtiles /b/1.pmtiles /b/2.pmtiles}
+    } {
+        set ::core::charts $charts
+        set ::core::progress [list state working path $path done $done total $total chart {} reason {}]
+        core::tell Library
+        lappend out [llength [lindex [core::calls {chart open *}] end 2]]
+    }
+    set ::core::charts {/o/old.pmtiles /b/1.pmtiles /b/2.pmtiles /s/1.pmtiles}
+    set ::core::progress {state done path /d/Small done 3 total 3 chart {} reason {}}
+    core::tell Library
+    lappend out [lindex [core::calls {chart open *}] end 2] $::chart::fitting
+} -cleanup { set ::charts::failed $::failed; set ::ready::asked {}; set ::chart::loose $::loose } -result {0 1 1 3 /s/1.pmtiles 1}
+
 test library.add-6 {a picture comes into view with no chart, also when another file came after it} -setup { set ::failed $::charts::failed; set ::loose $::chart::loose } -body {
     set out {}
     set ::chart::loose {}
