@@ -181,7 +181,9 @@ test setup.importing-left {the last page says how long the work takes, once the 
     lappend out [drive::sees "This can take some minutes."]
     order work running preparing 1 done 118 total 118 prepared 40 toprepare 118 left 400
     lappend out [drive::sees "About 7 minutes left"]
-} -result {1 1 1}
+    order work running loading 1 done 12 total 118 bytes 9800000 size 96000000 waits 1
+    lappend out [drive::sees "10 MB of 96 MB, waiting for the network"]
+} -result {1 1 1 1}
 
 test setup.importing-2 {"Stop" opens the chart with what is ready} -body {
     set ::chosen /c/charts.zip

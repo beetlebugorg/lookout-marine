@@ -118,6 +118,14 @@ test noaa.left-1 {the work says how long it takes, once the core can tell} -body
     join $out |
 } -result {Download: 12 of 118, 41 MB of 96 MB|Download: 12 of 118, 41 MB of 96 MB, about 3 minutes left|Getting ready: 30 of 118. The wide charts come first.|Getting ready: 30 of 118, less than a minute left. The wide charts come first.}
 
+test noaa.waits-1 {a download with no byte says that it waits, and no time} -body {
+    waters phone
+    noaa::Pick d5 1
+    set ::core::noaa {work running loading 1 done 12 total 118 bytes 41000000 size 96000000 waits 1}
+    core::tell Noaa
+    drive::sees "Download: 12 of 118, 41 MB of 96 MB, waiting for the network"
+} -result 1
+
 test noaa.download-2 {the new charts open at the end} -body {
     screen_on phone charts /d/a.pmtiles noaa {work running}
     core::tell Noaa

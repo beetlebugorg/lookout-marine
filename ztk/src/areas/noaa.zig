@@ -73,7 +73,12 @@ pub const Noaa = struct {
             _ = x.api.update_due(n);
             changed = true;
         }
-        if (changed) x.publish(ch);
+        if (changed or x.pace.stands(ch.clock())) x.publish(ch);
+    }
+
+    /// When `step` has the next work with no call of the core.
+    pub fn wake(x: *const Noaa) i64 {
+        return @min(x.due_at, x.pace.silentAt());
     }
 
     /// How fast this download goes. One that goes on after a start has bytes
@@ -82,15 +87,40 @@ pub const Noaa = struct {
         loads: bool = false,
         began: i64 = 0,
         from: u64 = 0,
+        /// The bytes of the last look, and when the last ones came.
+        got: u64 = 0,
+        got_at: i64 = 0,
+        /// The state says that the download waits for the network.
+        waits: bool = false,
+        /// A download with no byte for this long waits for the network.
+        const silence = 10_000;
+
+        /// When the download has no byte for too long, or never.
+        fn silentAt(p: *const Pace) i64 {
+            return if (p.loads and !p.waits) p.got_at + silence else std.math.maxInt(i64);
+        }
+
+        /// True when the state has to say that nothing comes any more.
+        pub fn stands(p: *const Pace, now_ms: i64) bool {
+            return now_ms >= p.silentAt();
+        }
 
         /// The seconds that are left of the work of S at NOW, or -1 as long as
         /// nobody can tell. The core knows it for the charts.
         pub fn left(p: *Pace, s: *const core.NoaaState, now_ms: i64) i64 {
             if (s.phase != .loading) {
-                p.loads = false;
+                p.* = .{};
                 return s.prepare_left_s;
             }
-            if (!p.loads or s.bytes_done < p.from) p.* = .{ .loads = true, .began = now_ms, .from = s.bytes_done };
+            if (!p.loads or s.bytes_done < p.from) p.* = .{ .loads = true, .began = now_ms, .from = s.bytes_done, .got = s.bytes_done, .got_at = now_ms };
+            if (s.bytes_done > p.got) {
+                // The time of the silence says nothing about the network of now.
+                if (p.waits) p.* = .{ .loads = true, .began = now_ms, .from = p.got };
+                p.got = s.bytes_done;
+                p.got_at = now_ms;
+            }
+            p.waits = now_ms - p.got_at >= silence;
+            if (p.waits) return -1;
             const own = s.bytes_done - p.from;
             const ms = now_ms - p.began;
             if (ms < 3000 or own == 0 or s.bytes_done >= s.bytes_total) return -1;
@@ -146,6 +176,7 @@ pub const Noaa = struct {
             .{ "prepared", .{ .int = s.prepared } },
             .{ "toprepare", .{ .int = s.to_prepare } },
             .{ "left", .{ .int = x.pace.left(&s, ch.clock()) } },
+            .{ "waits", .{ .int = @intFromBool(x.pace.waits) } },
             .{ "bands", try ch.library.bandData(a, &s.band_done, &s.band_total) },
             .{ "reason", .{ .text = try a.dupe(u8, std.mem.sliceTo(&s.err, 0)) } },
             .{ "run", .{ .int = s.run } },

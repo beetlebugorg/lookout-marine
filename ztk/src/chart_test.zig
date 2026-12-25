@@ -2603,7 +2603,7 @@ test "the charts of NOAA: the script brings the files, and the service orders th
     {
         defer r.deinit();
         _ = try r.it.eval("lookout::noaa loader {lappend loads}");
-        try r.until("llength [lookout::noaa state]", "48");
+        try r.until("llength [lookout::noaa state]", "50");
         // The page is there first, and then the service goes on.
         for (0..400) |_| {
             if (@atomicLoad(u32, &x.resumed, .acquire) != 0) break;
@@ -2660,6 +2660,16 @@ test "the charts of NOAA: how long the work still takes" {
     try testing.expectEqual(-1, p.left(&s, 200_000));
     s.bytes_done = 50;
     try testing.expectEqual(4, p.left(&s, 204_000));
+    // Ten seconds with no byte: it waits for the network, and says no time.
+    try testing.expect(!p.stands(213_999) and p.stands(214_000));
+    try testing.expectEqual(-1, p.left(&s, 214_000));
+    try testing.expect(p.waits and !p.stands(300_000));
+    // It goes on. The silence does not count for the pace.
+    s.bytes_done = 60;
+    try testing.expectEqual(-1, p.left(&s, 300_000));
+    try testing.expect(!p.waits);
+    s.bytes_done = 70;
+    try testing.expectEqual(6, p.left(&s, 304_000));
 }
 
 /// The charts by link of the stand-in.

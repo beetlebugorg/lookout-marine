@@ -331,7 +331,7 @@ proc noaa::Far {s} {
     dict with s {}
     if {$loading || !$preparing} {
         if {!$size} { return [list 0 1 "Asking NOAA for the charts…"] }
-        return [list $bytes $size "Download: $done of $total, [charts::Size $bytes] of [charts::Size $size][Left $left]"]
+        return [list $bytes $size "Download: $done of $total, [charts::Size $bytes] of [charts::Size $size][expr {$waits ? ", waiting for the network" : [Left $left]}]"]
     }
     list $prepared $toprepare "Getting ready: $prepared of $toprepare[Left $left]. The wide charts come first."
 }
@@ -348,6 +348,7 @@ proc noaa::Progress {} {
     dict set p done $done
     dict set p total $total
     dict set p text $text
+    dict set p waits [dict get $s waits]
     if {[dict get $s left] >= 0} { dict set p left [dict get $s left] }
     return $p
 }
