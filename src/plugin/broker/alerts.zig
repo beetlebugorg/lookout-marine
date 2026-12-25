@@ -22,10 +22,10 @@ const Broker = broker.Broker;
 const Plugin = broker.Plugin;
 const Caps = caps.Caps;
 
-/// Live alerts one plugin may hold. Over the cap a raise gives way to the
-/// oldest alert the mariner has already acknowledged; when every one of them
-/// is unacknowledged the raise is refused and logged.
-pub const max_alerts_per_plugin = 32;
+/// Live alerts one plugin may hold. It is the number of ships that the plugin "ais"
+/// follows, so each of them can have its alarm at the same time. Over the cap
+/// `Broker.makeAlertRoomLocked` says which one gives way.
+pub const max_alerts_per_plugin = 256;
 
 /// Longest title and body kept. Longer is cut rather than refused, because
 /// half a sentence still names the danger and a silent alarm names nothing.
@@ -110,7 +110,7 @@ pub const Alert = struct {
     /// A small window has room for one alarm: first a person in distress, then the
     /// position of the boat, as no alarm about a ship comes without it, then all
     /// others.
-    fn rank(self: Alert) u2 {
+    pub fn rank(self: Alert) u2 {
         if (self.vessel()) |mmsi| if (ais_store.isDistress(mmsi)) return 0;
         return if (self.plugin == broker.host_index and std.mem.eql(u8, self.key, broker.lost_fix.key)) 1 else 2;
     }
@@ -675,6 +675,35 @@ test "a plugin cannot hold more live alerts than its budget" {
     try f.read(&json);
     try t.expect(std.mem.indexOf(u8, json.items, "\"body\":\"over\"") != null);
     try t.expect(std.mem.indexOf(u8, json.items, "\"body\":\"0\"") == null);
+}
+
+test "a person in the water has an alarm, also when nobody answered all others" {
+    const f = try AlertFixture.init();
+    defer f.deinit();
+    var buf: [160]u8 = undefined;
+    const ship = "{{\"severity\":\"alarm\",\"key\":\"cpa:{d}\",\"title\":\"CPA\",\"body\":\"{d}\"}}";
+    for (0..max_alerts_per_plugin) |i| f.raise(try std.fmt.bufPrint(&buf, ship, .{ 899000000 + i, i }));
+    const items = &f.broker.alerts.items;
+
+    // One more ship: the danger of number 7 is over, so that one gives way.
+    try t.expect(!f.offer("{\"severity\":\"alarm\",\"key\":\"cpa:899001000\",\"title\":\"CPA\"}"));
+    f.broker.clearAlert(&f.plugin, "{\"key\":\"cpa:899000007\"}");
+    try t.expectEqual(@as(usize, max_alerts_per_plugin), f.count());
+    try t.expect(f.offer("{\"severity\":\"alarm\",\"key\":\"cpa:899001000\",\"title\":\"CPA\"}"));
+    for (items.*) |a| try t.expect(!std.mem.eql(u8, a.key, "cpa:899000007"));
+
+    // The person comes first, and the ship at the end of the list gives way.
+    try t.expect(f.offer("{\"severity\":\"alarm\",\"key\":\"distress:972000001\",\"title\":\"CPA\"}"));
+    try t.expectEqual(@as(usize, max_alerts_per_plugin), f.count());
+    for (items.*) |a| try t.expect(!std.mem.eql(u8, a.key, "cpa:899001000"));
+    // A second person does not take the place of the first.
+    try t.expect(f.offer("{\"severity\":\"alarm\",\"key\":\"distress:972000002\",\"title\":\"CPA\"}"));
+    var people: usize = 0;
+    for (items.*) |a| people += @intFromBool(a.rank() == 0);
+    try t.expectEqual(@as(usize, 2), people);
+
+    // A warning is less than each of them.
+    try t.expect(!f.offer("{\"severity\":\"warning\",\"key\":\"aton:899000400\",\"title\":\"A\"}"));
 }
 
 // AN ORPHANED ALARM IS A LIE. Whatever raised it is no longer watching the

@@ -984,7 +984,7 @@ pub const Broker = struct {
         }
         // The host has one alarm for each plugin, and it has room above the cap:
         // a plugin can stop with all its alarms unanswered.
-        if (!self.makeAlertRoomLocked(index) and !by_host) {
+        if (!self.makeAlertRoomLocked(index, raised) and !by_host) {
             self.say(level_warn, id, "alert refused: {d} unacknowledged alert(s) already raised", .{max_alerts_per_plugin});
             return false;
         }
@@ -1307,25 +1307,46 @@ pub const Broker = struct {
         }
     }
 
-    /// Room for one more of this plugin's alerts. The oldest one the mariner
-    /// has already answered gives way first, because a danger nobody has seen
-    /// outranks a decision already made. False when every one of them is
-    /// unanswered, and the raise is refused rather than quietly dropping an
-    /// alarm still sounding.
-    fn makeAlertRoomLocked(self: *Broker, index: u32) bool {
+    /// Room for `raised`, one more of this plugin's alerts. At the cap one gives way:
+    /// the oldest that the mariner has answered, then the oldest whose danger is over,
+    /// then the last in the list when `raised` is more urgent than that. So a person in
+    /// the water always has an alarm. False when there is none of these: the raise is
+    /// refused rather than quietly dropping an alarm still sounding.
+    fn makeAlertRoomLocked(self: *Broker, index: u32, raised: alerts.Raised) bool {
+        const all = self.alerts.items;
         var live: usize = 0;
-        var oldest: ?usize = null;
-        for (self.alerts.items, 0..) |a, i| {
+        var answered: ?usize = null;
+        var over: ?usize = null;
+        var last: ?usize = null;
+        for (all, 0..) |a, i| {
             if (a.plugin != index) continue;
             live += 1;
-            if (!a.acknowledged) continue;
-            if (oldest == null or a.id < self.alerts.items[oldest.?].id) oldest = i;
+            if (a.acknowledged) {
+                if (answered == null or a.id < all[answered.?].id) answered = i;
+            } else if (a.over) {
+                if (over == null or a.id < all[over.?].id) over = i;
+            }
+            const order = AlertOrder{ .alerts = all };
+            if (last == null or order.less(@intCast(last.?), @intCast(i))) last = i;
         }
         if (live < max_alerts_per_plugin) return true;
-        const at = oldest orelse return false;
-        const gone = self.alerts.orderedRemove(at);
-        freeAlert(self.alloc, gone);
-        self.alerts_seq += 1;
+        self.removeAlertLocked(answered orelse over orelse blk: {
+            const least = all[last.?];
+            const new = alerts.Alert{
+                .plugin = index,
+                .plugin_id = "",
+                .id = 0,
+                .severity = raised.severity,
+                .key = @constCast(raised.key),
+                .title = "",
+                .body = "",
+                .raised_ms = 0,
+                .last_ms = 0,
+            };
+            const first = if (new.severity != least.severity) new.severity.louderThan(least.severity) else new.rank() < least.rank();
+            if (!first) return false;
+            break :blk last.?;
+        });
         return true;
     }
 
