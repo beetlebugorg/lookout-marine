@@ -1723,6 +1723,30 @@ test "a number of the boat comes after the first ask, and its age grows with no 
     try r.expect("catch {lookout::boat value {}}; lrange $::errorCode 0 2", "LOOKOUT boat ARGS");
 }
 
+test "an alert shows its vessel and the boat, also when the position of the boat was lost" {
+    var r: Rig = undefined;
+    try rig(&r);
+    defer r.deinit();
+    r.core.own = 2;
+    // The core tells the place of the boat with a frame.
+    _ = try r.it.eval("lookout::chart go 0 0 -zoom 7; lookout::alert place 3 -command {lappend ::where}");
+    try r.until("info exists ::where", "1");
+    var went: [3]c.View = undefined;
+    // Live, lost, and never known
+    for (&went, [_]c_int{ 2, 1, 0 }) |*v, own| {
+        r.core.own = own;
+        // The boat of the stand-in goes with the view, so its last place is set here.
+        r.ch.now.lon = if (own == 0) 0 else 1;
+        r.ch.now.lat = if (own == 0) 0 else -2;
+        r.core.view = .{ .lon = 0, .lat = 0, .zoom = 7 };
+        _ = try r.it.eval("lookout::alert show 3 0 100 300 400; unset -nocomplain ::where; lookout::alert place 3 -command {lappend ::where}");
+        try r.until("info exists ::where", "1");
+        v.* = r.core.view;
+    }
+    try testing.expectEqual(went[0], went[1]);
+    try testing.expect(went[2].lon != went[0].lon);
+}
+
 test "an alert is state, and an ack of one that is over does nothing" {
     var r: Rig = undefined;
     try rig(&r);

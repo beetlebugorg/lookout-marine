@@ -55,10 +55,8 @@ fn placeJob(x: *Chart, a: std.mem.Allocator, id: i64) chart.Failure!chart.Data {
     var out: std.ArrayList(chart.Data.Field) = .empty;
     var lon: f64 = 0;
     var lat: f64 = 0;
-    if (x.api.alert_place(h, @bitCast(id), &lon, &lat) == 1) try out.append(a, .{ "vessel", try point(x, a, h, lon, lat) });
-    const now = &x.now;
-    const known = x.api.own_ship(h, &now.lon, &now.lat) != 0 and (now.lon != 0 or now.lat != 0);
-    if (known) try out.append(a, .{ "boat", try point(x, a, h, now.lon, now.lat) });
+    if (x.api.alert_place(h, @bitCast(id), &lon, &lat) == 1) try out.append(a, .{ "vessel", try point(a, spot(x, h, lon, lat)) });
+    if (boatSpot(x, h)) |p| try out.append(a, .{ "boat", try point(a, p) });
     return .{ .dict = out.items };
 }
 
@@ -74,7 +72,7 @@ fn showJob(x: *Chart, s: Show) void {
     var lat: f64 = 0;
     if (api.alert_place(h, @bitCast(s.id), &lon, &lat) != 1) return;
     const ship = spot(x, h, lon, lat);
-    const boat = if (api.own_ship(h, &lon, &lat) != 0 and (lon != 0 or lat != 0)) spot(x, h, lon, lat) else ship;
+    const boat = boatSpot(x, h) orelse ship;
 
     var old: core.View = .{};
     api.get_view(h, &old);
@@ -131,7 +129,14 @@ fn spot(x: *Chart, h: *core.Handle, lon: f64, lat: f64) [2]f64 {
     return .{ px, py };
 }
 
-fn point(x: *Chart, a: std.mem.Allocator, h: *core.Handle, lon: f64, lat: f64) chart.Failure!chart.Data {
-    const p = spot(x, h, lon, lat);
+/// Where the boat stands, also when its position was lost: the core writes no place
+/// then, and the last one stays in `now`.
+fn boatSpot(x: *Chart, h: *core.Handle) ?[2]f64 {
+    const now = &x.now;
+    if (x.api.own_ship(h, &now.lon, &now.lat) == 0 or (now.lon == 0 and now.lat == 0)) return null;
+    return spot(x, h, now.lon, now.lat);
+}
+
+fn point(a: std.mem.Allocator, p: [2]f64) chart.Failure!chart.Data {
     return .{ .list = try a.dupe(chart.Data, &.{ .{ .number = p[0] }, .{ .number = p[1] } }) };
 }

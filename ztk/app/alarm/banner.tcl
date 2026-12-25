@@ -78,11 +78,12 @@ proc alarm::Read {} {
     if {$new eq $open && $before == [siren::works]} return
     Moved $open $new
     set open $new
-    # A screen reader says each one a single time, and once more when it is over.
+    # A screen reader says each one when it comes, when it is over, and when it comes
+    # back.
     foreach a $open {
         lassign $a id severity title body ended
-        if {"$id $ended" in $told} continue
-        lappend told "$id $ended"
+        if {[dict exists $told $id] && [dict get $told $id] == $ended} continue
+        dict set told $id $ended
         ztk::announce "$title. $body" -politeness assertive
     }
     {*}$changed
@@ -115,11 +116,21 @@ proc alarm::Words {title body} {
     list $title $body
 }
 
-# The same for a danger that is over: what it was, and from when to when.
-proc alarm::Over {title body raised ended} {
+# From when to when, with the day when it was not today: somebody can come back to the
+# boat after a week.
+proc alarm::When {raised ended {now ""}} {
+    if {$now eq ""} { set now [clock seconds] }
     set from [clock format $raised -format %H:%M]
     set to [clock format $ended -format %H:%M]
+    foreach part {raised ended now} { set day($part) [string trim [clock format [set $part] -format "%e %B"]] }
+    if {$day(raised) ne $day(ended)} { return "From $day(raised), $from, to $day(ended), $to." }
     set when [expr {$from eq $to ? "At $from." : "From $from to $to."}]
+    expr {$day(raised) eq $day(now) ? $when : "On $day(raised) [string tolower $when 0 0]"}
+}
+
+# The same for a danger that is over: what it was, and when.
+proc alarm::Over {title body raised ended} {
+    set when [When $raised $ended]
     if {$title eq "AIS CPA alarm" && [regexp {^(.+) (is closing|is inside|came inside) } $body -> who how]} {
         set name [expr {[string is digit $who] ? [table::Called $who] : $who}]
         return [list "$name is clear now" "[expr {$how eq "is closing" ? "It was on its way into your safe distance." : "It came inside your safe distance."}] $when"]
@@ -141,6 +152,10 @@ proc alarm::OK {id} {
 }
 
 # The free part of the chart is between the banner and what stands at the other end.
+proc alarm::Press {id w x y} {
+    if {$x >= 0 && $y >= 0 && $x < [winfo width $w] && $y < [winfo height $w]} { Show $id }
+}
+
 proc alarm::Show {id} {
     variable moved
     variable side
@@ -247,10 +262,11 @@ proc alarm::Look {} {
     set seen {}
     set all [lrange $open 0 [llength [lsearch -all [winfo children .alert] .alert.r*]]-1]
     set waits [llength $all]
-    foreach a $all { ::lookout::alert place [lindex $a 0] -command [list alarm::Stands $turn] }
+    foreach a $all { ::lookout::alert place [lindex $a 0] -command [list alarm::Stands $turn [lindex $a 0]] }
 }
 
-proc alarm::Stands {mine result data} {
+proc alarm::Stands {mine id result data} {
+    variable open
     variable turn
     variable waits
     variable seen
@@ -260,10 +276,17 @@ proc alarm::Stands {mine result data} {
     variable places
     variable fresh
     if {$mine != $turn || $result ne "ok" || ![winfo exists .alert]} return
+    # The core can learn of a place later, and forget a vessel that is silent.
+    set n [lsearch -exact -index 0 $open $id]
+    if {$n >= 0 && [lindex $open $n 5] != [dict exists $data vessel]} { lset open $n 5 [dict exists $data vessel] }
     lappend seen {*}$data
     if {[incr waits -1] > 0} return
     set data $seen
-    if {[Held]} { set quiet 0 } else { incr quiet }
+    variable shown
+    if {[Held]} { set quiet 0 } else {
+        incr quiet
+        if {[lindex $shown 0] ne $open} { {*}$changed }
+    }
     set first $fresh
     set fresh 0
     set other [expr {$side eq "top" ? "foot" : "top"}]
@@ -327,7 +350,7 @@ proc alarm::Make {rows} {
             ztk::class $row.show add show
             ztk::accessible $row.show -name "Show on the chart" -description $title
             grid $row.show -row 0 -column 3 -rowspan 2
-            foreach w [list $row $row.icon $row.title $row.body] { if {[winfo exists $w]} { bind $w <ButtonRelease-1> [list alarm::Show $id] } }
+            foreach w [list $row $row.icon $row.title $row.body] { if {[winfo exists $w]} { bind $w <ButtonRelease-1> [list alarm::Press $id %W %x %y] } }
         }
         grid columnconfigure $row 2 -weight 1
     }
