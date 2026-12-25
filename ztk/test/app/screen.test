@@ -1529,6 +1529,76 @@ test alarm.banner-2 {at most two, the first one the most urgent, and a count of 
     list [llength [lsearch -all [winfo children .alert] .alert.r*]] [string match {2 more*} [.alert.more cget -text]]
 } -result {2 1}
 
+# Where the banner stands: at the top or at the foot, and if it covers the danger
+proc stands {} {
+    lassign [box .alert] x y r b
+    set hides 0
+    foreach {what at} $::core::danger { lassign $at px py; if {$px > $x && $px < $r && $py > $y && $py < $b} { set hides 1 } }
+    list $::alarm::side $hides [wrong]
+}
+
+test alarm.place-1 {the banner leaves the ship free, or the boat, and stays while nothing is under it} -body {
+    set out {}
+    foreach window {computer phone} {
+        screen_on $window follow on
+        ztk::inject . motion 2 300
+        foreach key {vessel boat} {
+            set x [expr {[winfo width .] / 2}]
+            set ::core::danger [list $key [list $x 100]]
+            set ::core::alerts [list [danger 1 alarm]]
+            core::tell Alerts
+            wait 1300
+            lappend out [stands]
+            # The ship goes on. The banner stays, until the ship is under it again.
+            set ::core::danger [list $key [list $x [expr {[winfo height .] / 2}]]]
+            wait 1300
+            lappend out [stands]
+            lassign [box .alert] - y - b
+            set ::core::danger [list $key [list $x [expr {($y + $b) / 2}]]]
+            wait 1300
+            lappend out [stands]
+            set ::core::alerts {}
+            core::tell Alerts
+            drive::Settle
+        }
+    }
+    lsort -unique $out
+} -result {{foot 0 {}} {top 0 {}}}
+
+test alarm.place-2 {the banner does not go away from under a finger} -body {
+    screen_on computer follow on
+    set ::core::alerts [list [danger 1 alarm]]
+    set ::core::danger {}
+    core::tell Alerts
+    wait 1300
+    lassign [box .alert] x y
+    ztk::inject . touch down 1 [expr {$x + 20}] [expr {$y + 20}]
+    set ::core::danger [list vessel [list [expr {[winfo width .] / 2}] 100]]
+    wait 4300
+    set out [lindex [stands] 0]
+    ztk::inject . touch up 1 [expr {$x + 20}] [expr {$y + 20}]
+    wait 4300
+    lappend out [lindex [stands] 0]
+} -result {top foot}
+
+test alarm.place-3 {a second alarm does not move the OK of the first one} -body {
+    set out {}
+    foreach y {600 100} {
+        screen_on computer follow on
+        ztk::inject . motion 2 300
+        set ::core::danger [list vessel [list [expr {[winfo width .] / 2}] $y]]
+        set ::core::alerts [list [danger 1 alarm]]
+        core::tell Alerts
+        wait 1300
+        set at [box .alert.r1.ok]
+        set ::core::alerts [list [danger 1 alarm] [danger 2 alarm]]
+        core::tell Alerts
+        wait 300
+        lappend out $::alarm::side [expr {[box .alert.r1.ok] eq $at}] [winfo exists .alert.r2.ok]
+    }
+    set out
+} -result {top 1 1 foot 1 1}
+
 test alarm.banner-3 {the words of another plugin stay as they are} -body {
     list [alarm::Words "Anchor drags" "42 m"] [alarm::Words "AIS CPA alarm" "899000001 is closing inside your CPA limit"] [alarm::Words "" "Only this"]
 } -result {{{Anchor drags} {42 m}} {{A ship passes very close} {Ship 899000001 comes inside your safe distance.}} {{Only this} {}}}

@@ -362,7 +362,20 @@ proc screen::Place {} {
     set covered [expr {!$wide && [page::shown]}]
     set first [expr {$wide || $covered ? $y0 : $y0 + $::hud::size + $gap}]
     set middle [expr {$x1 - $x0 - ($wide ? 2 * ($::hud::size + $gap) : 0)}]
-    set alarms [list [expr {min(620, $middle)}] [expr {$h < 700 ? 1 : 2}]]
+    set across [expr {min(620, $middle)}]
+    # At the foot it stands above the parts that are in its way. An open page of a
+    # narrow window covers the chart, so nothing is under the place at the top.
+    set foot [expr {$covered ? 0 : $above}]
+    foreach part {.scale .follow .zoom .picture} {
+        if {[winfo manager $part] eq ""} continue
+        set at [place info $part]
+        set size [winfo reqwidth $part]
+        set from [expr {[dict get $at -anchor] eq "sw" ? [dict get $at -x] : [dict get $at -x] - $size}]
+        if {$from < $center + $across / 2 && $from + $size > $center - $across / 2} {
+            set foot [expr {min($foot, [dict get $at -y] - [winfo reqheight $part] - $gap)}]
+        }
+    }
+    set alarms [list $across [expr {$h < 700 ? 1 : 2}] $foot]
     set top [expr {$first + [alarm::place $center $first {*}$alarms]}]
     # A small phone on its side has no room for an alarm between the buttons and
     # the numbers. The alarm goes before the buttons there.
@@ -371,6 +384,8 @@ proc screen::Place {} {
         set first $y0
         set top [expr {$first + [alarm::place $center $first {*}$alarms]}]
     }
+    # An alarm at the foot is the end of the room for all that follows.
+    if {[alarm::low]} { set above [expr {[winfo y .alert] - $gap}] }
     set limit $above
     Credit $x0 $x1 $left
     if {!$wide || $h < 480} {
