@@ -966,10 +966,11 @@ const Core = struct {
         n.* = x.alert_count;
         return &x.alert_list;
     }
-    fn alertPlace(h: *c.Handle, id: u64, lon: *f64, lat: *f64) callconv(.c) c_int {
+    fn alertPlace(h: *c.Handle, id: u64, lon: *f64, lat: *f64, age: *f64) callconv(.c) c_int {
         if (id != of(h).alert.id) return 0;
         lon.* = of(h).view.lon + 5;
         lat.* = of(h).view.lat - 7;
+        age.* = 2.5;
         return 1;
     }
     fn alertAck(h: *c.Handle, id: u64) callconv(.c) c_int {
@@ -1761,7 +1762,7 @@ test "an alert is state, and an ack of one that is over does nothing" {
     // The banner leaves the vessel of an alert free, so it asks where that is.
     _ = try r.it.eval("lookout::alert place 3 -command {lappend ::where}; lookout::alert place 99 -command {lappend ::nowhere}");
     try r.until("info exists ::nowhere", "1");
-    try r.expect("list $::where $::nowhere", "{ok {vessel {10.0 14.0}}} {ok {}}");
+    try r.expect("list $::where $::nowhere", "{ok {vessel {10.0 14.0} age 2.5 at {-71.0 32.0}}} {ok {}}");
     // The boat is where it is, and stays at its last place when the position is lost.
     for ([_]c_int{ 2, 1 }) |state| {
         r.core.own = state;
