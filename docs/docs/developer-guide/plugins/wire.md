@@ -157,9 +157,11 @@ Check your spelling against the table above.
 Most capabilities are all-or-nothing. There is no subtree restriction:
 `vessel.publish` grants every path, not `navigation.*`.
 
-**`net.http` and `net.ws` are the exception: each carries a list of hosts.** You
-write the grant as an object rather than a name, and the plugin may reach the
-servers on that list and nothing else:
+**The network and the bus are the exception: each carries a list.** `net.http`,
+`net.ws` and `net.tcp-client` name hosts, `net.udp` names ports, and `bus.publish`
+and `bus.read` name topics. You
+write the grant as an object rather than a name, and the plugin may use what
+is on that list and nothing else:
 
 ```json
 "capabilities": ["storage", {"net.http": ["nomads.ncep.noaa.gov"]},
@@ -167,8 +169,8 @@ servers on that list and nothing else:
 ```
 
 The list exists so that a mariner can be told which servers a plugin reaches,
-rather than only that it reaches the internet. The bare names `"net.http"` and
-`"net.ws"` refuse the manifest, and so does an empty list.
+rather than only that it reaches the internet. A bare name such as `"net.http"`
+refuses the manifest, and so does an empty list.
 
 | Rule | Detail |
 |---|---|
@@ -707,7 +709,7 @@ Two rules decide what you do NOT get:
 | `id` | yes | 1 to 128 bytes. Your overlay namespace, your settings key, and the name Lookout knows you by. Reverse-DNS by convention. |
 | `name` | no | What Lookout would show a person. Defaults to the id. |
 | `api` | yes | Must be 1. |
-| `capabilities` | no | An array of the names above, plus `{"net.http": […]}` and `{"net.ws": […]}` for the two that carry a host list. Absent grants nothing. An unknown name refuses the manifest. |
+| `capabilities` | no | An array of the names above, plus an object such as `{"net.http": […]}` for each one that carries a list. Absent grants nothing. An unknown name refuses the manifest. |
 | `settings` | no | A v1 array of fields, or a v2 object of groups. At most 16 fields in total, and at most 16 columns in a list. |
 
 There is no `limits` block. Memory, time and queue budgets are the host's, they

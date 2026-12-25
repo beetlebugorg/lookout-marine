@@ -5,7 +5,7 @@ title: Connecting to instruments
 
 # Connecting to instruments
 
-**Capabilities:** `net.tcp-client`, or `net.ws` with the hosts named, plus
+**Capabilities:** `{"net.tcp-client": ["local"]}`, or `{"net.ws": ["local"]}`, plus
 `vessel.publish` and `ais.publish` for what you put in the stores.
 
 A connection is a TCP or WebSocket link to an instrument on the network. The

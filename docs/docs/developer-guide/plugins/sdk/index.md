@@ -58,6 +58,8 @@ typo like `Setting` is not an error, it is a plugin with no settings.
 | `onData(conn, bytes)` | bytes from one connection's socket | [Connecting to instruments](connections.md) |
 | `onOpen`, `onClose`, `connectionNote`, `endpoint` | the other connection hooks | [Connecting to instruments](connections.md) |
 | `onStart(s)` | runs once at startup | [below](#starting-and-stopping) |
+| `onView(v)` | runs when the chart on the screen moves | [Subscribing to data](subscribing.md#reading-the-chart-view) |
+| `onBus(topic, from, bytes)` | a frame that another plugin sent | [Subscribing to data](subscribing.md#the-bus) |
 | `onEvent(e)` | every event the SDK did not consume | [Handling events](events.md) |
 | `onShutdown()` | runs once at shutdown | [below](#starting-and-stopping) |
 
