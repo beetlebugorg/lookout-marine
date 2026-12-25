@@ -79,15 +79,22 @@ fn showJob(x: *Chart, s: Show) void {
     var lat: f64 = 0;
     var age: f64 = 0;
     if (api.alert_place(h, @bitCast(s.id), &lon, &lat, &age) != 1) return;
+    var old: core.View = .{};
+    api.get_view(h, &old);
+    // The core draws each point on the turn of the world that is nearest to the middle of
+    // the chart. From far away, the boat and a vessel on two sides of 180° would stand a
+    // whole world apart. So the chart looks at the vessel first. No frame comes between.
+    var there = old;
+    there.lon = lon;
+    there.lat = lat;
+    api.set_view(h, &there);
     const ship = spot(x, h, lon, lat);
     const boat = boatSpot(x, h) orelse ship;
 
-    var old: core.View = .{};
-    api.get_view(h, &old);
     const scale = scaleFor(ship, boat, s.box, api.scale_denominator(h));
     // With follow on, the next frame would take the chart back to the boat.
     api.follow_set(h, 0);
-    var v = old;
+    var v = there;
     api.screen_to_geo(h, @floatCast((ship[0] + boat[0]) / 2), @floatCast((ship[1] + boat[1]) / 2), &v.lon, &v.lat);
     api.set_view(h, &v);
     // The scale of a zoom depends on the latitude, so it is read at the new place.
