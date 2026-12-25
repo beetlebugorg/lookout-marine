@@ -25,7 +25,7 @@ page::open Charts
 chart::Add [list $dir/mixed]
 #: test library.refused-1 {a damaged file does not stop the others, and the row counts it}
 check "a damaged file does not stop the others" {[until {[now] in {done failed} && [dict exists [set_of mixed] charts]}] && [dict get [set_of mixed] charts] == 2}
-check "the row says it" {[string match "2 charts, * 1 file did not open" [charts::About [set_of mixed]]]}
+check "the row says it" {[string match "2 charts, * 1 chart is damaged and was left out" [charts::About [set_of mixed]]]}
 check "the scales are there" {[tcl::mathop::+ {*}[dict values [dict get [set_of mixed] bands]]] == 3}
 
 chart::Add [list $dir/many]

@@ -30,7 +30,9 @@ Two lines run out of the triangle, the same pair as on
 **A red circle with a cross in it is somebody in need:** a person in the water, a life
 raft, or an emergency beacon. It is larger than a ship, it stands at the top of the
 list, and no setting hides it. When the beacon falls silent, its last place stays on the
-chart for ten minutes. A beacon that somebody only tests looks the same.
+chart for ten minutes. **Its first signal sounds the alarm,** near or far, and the switch of
+the collision alarm does not stop it. A beacon that somebody only tests says
+"only a test" and makes no sound.
 
 ## Reading the data of a ship
 

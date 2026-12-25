@@ -18,6 +18,8 @@
 //! fanout threads. The render thread reads a snapshot, never the live map.
 
 const std = @import("std");
+
+const setclock = @import("setclock.zig");
 const store = @import("store.zig");
 
 pub const SourceId = store.SourceId;
@@ -69,9 +71,14 @@ pub const Target = struct {
     /// True when the aid reports itself off its charted position. Null when it
     /// has never said either way.
     off_position: ?bool = null,
+    /// True while a beacon of distress says that somebody only tests it. Null when
+    /// it has not said.
+    under_test: ?bool = null,
     /// When this target was last heard to say where it is, as the caller stamped
     /// it. Until it has a position, when it was last heard at all.
     ts_ms: i64 = 0,
+    /// It was heard after the last `evict`.
+    just_came: bool = true,
     /// The source that last updated it.
     source: SourceId = 0,
 
@@ -106,6 +113,9 @@ pub const Update = struct {
     aton_type: ?u8 = null,
     virtual_aton: ?bool = null,
     off_position: ?bool = null,
+    /// True while a beacon of distress says that somebody only tests it. Null when
+    /// it has not said.
+    under_test: ?bool = null,
     ts_ms: i64,
     /// The caller's clock now, or null when it has none. With it, a report that
     /// is older than the place in the store does not move the target.
@@ -180,8 +190,12 @@ pub const AisStore = struct {
             if (u.cog) |v| tgt.cog = wrap360(v);
             if (u.heading) |v| tgt.heading = wrap360(v);
             if (u.off_position) |v| tgt.off_position = v;
+            if (u.under_test) |v| tgt.under_test = v;
             // A name says nothing about the place, so it makes no old place fresh.
-            if (u.lat != null or !tgt.hasPosition()) tgt.ts_ms = u.ts_ms;
+            if (u.lat != null or !tgt.hasPosition()) {
+                tgt.ts_ms = u.ts_ms;
+                tgt.just_came = true;
+            }
             tgt.source = source_id;
         }
         if (u.name) |n| {
@@ -247,6 +261,15 @@ pub const AisStore = struct {
         return self.removeWhere(.{ .older_than = now_ms });
     }
 
+    /// Somebody set the clock `by_ms` further, and it says `now_ms`. Each age stays, so
+    /// no ship goes from the chart for it, and no old one stays there.
+    pub fn clockSet(self: *AisStore, by_ms: i64, now_ms: i64) void {
+        self.mu.lock();
+        defer self.mu.unlock();
+        var it = self.targets.valueIterator();
+        while (it.next()) |tgt| tgt.ts_ms = setclock.moved(tgt.ts_ms, by_ms, now_ms, tgt.just_came);
+    }
+
     /// Drop every target the source owns — the target set half of "disable
     /// clears". A target whose last update came from another source stays, so
     /// two receivers seeing the same MMSI do not blank each other out.
@@ -266,6 +289,7 @@ pub const AisStore = struct {
         defer doomed.deinit(self.alloc);
         var it = self.targets.iterator();
         while (it.next()) |e| {
+            if (pred == .older_than) e.value_ptr.just_came = false;
             const hit = switch (pred) {
                 .older_than => |now_ms| e.value_ptr.ageMs(now_ms) >
                     if (e.value_ptr.aton) self.aton_evict_after_ms else self.evict_after_ms,
@@ -559,4 +583,16 @@ test "a full target set refuses a new MMSI and keeps updating known ones" {
     // Eviction makes room again.
     try t.expectEqual(@as(usize, max_targets), try s.evict(700_000));
     try s.upsert(.{ .mmsi = max_targets + 1, .ts_ms = 700_001 }, 1);
+}
+
+test "somebody sets the clock, and a ship goes from the chart at its time" {
+    for ([_]i64{ -3 * 3_600_000, 3 * 3_600_000 }) |by| {
+        var s = AisStore.init(t.allocator);
+        defer s.deinit();
+        try s.upsert(.{ .mmsi = 1, .lat = 38.9, .lon = -76.4, .ts_ms = 0, .now_ms = 0 }, 1);
+        _ = try s.evict(300_000);
+        s.clockSet(by, 300_100 + by);
+        try t.expectEqual(@as(usize, 0), try s.evict(600_000 + by));
+        try t.expectEqual(@as(usize, 1), try s.evict(600_001 + by));
+    }
 }

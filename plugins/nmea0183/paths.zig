@@ -216,6 +216,7 @@ pub const TargetFields = struct {
     aton_type: ?u8 = null,
     virtual_aton: bool = false,
     off_position: ?bool = null,
+    under_test: ?bool = null,
 };
 
 /// The target a decoded AIS message updates, or null when it carries nothing
@@ -236,6 +237,7 @@ pub fn fromAis(msg: parser.AisMessage) ?TargetFields {
                 .sog_mps = if (p.sog_kn) |kn| kn * knot_mps else null,
                 .cog = p.cog_deg,
                 .heading = p.heading_deg,
+                .under_test = p.under_test,
             };
         },
         .static => |st| {

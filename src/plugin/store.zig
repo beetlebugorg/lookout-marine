@@ -25,6 +25,8 @@
 //! run on host threads; the render thread never touches this.
 
 const std = @import("std");
+
+const setclock = @import("setclock.zig");
 const builtin = @import("builtin");
 
 /// The same kernel-blocking lock as src/lock.zig, copied rather than imported:
@@ -160,6 +162,12 @@ const Slot = struct {
     source: SourceId,
     value: Value,
     ts_ms: i64,
+    /// Its time as the source sent it. `ts_ms` moves when somebody sets the clock.
+    sent_ms: i64,
+    /// It was old one time, so it is old until its source sends a newer one.
+    old: bool = false,
+    /// It came after the last `refresh`.
+    just_came: bool = true,
 };
 
 /// Entries are append-only for the store's lifetime: an index handed to a
@@ -282,10 +290,16 @@ pub const Store = struct {
         for (e.slots.items) |*slot| {
             if (slot.source == source_id) {
                 slot.value = value;
-                slot.ts_ms = ts_ms;
+                // One that a server sends again has nothing new.
+                if (slot.sent_ms != ts_ms) {
+                    slot.ts_ms = ts_ms;
+                    slot.sent_ms = ts_ms;
+                    slot.old = false;
+                    slot.just_came = true;
+                }
                 break;
             }
-        } else try e.slots.append(self.alloc, .{ .source = source_id, .value = value, .ts_ms = ts_ms });
+        } else try e.slots.append(self.alloc, .{ .source = source_id, .value = value, .ts_ms = ts_ms, .sent_ms = ts_ms });
 
         // Elect against the write's own timestamp: it is the freshest time the
         // store knows about.
@@ -365,10 +379,30 @@ pub const Store = struct {
         self.mu.lock();
         defer self.mu.unlock();
         var n: usize = 0;
-        for (0..self.entries.items.len) |i| {
+        for (self.entries.items, 0..) |*e, i| {
+            for (e.slots.items) |*slot| {
+                if (@abs(now_ms - slot.ts_ms) > e.staleness_ms) slot.old = true;
+                slot.just_came = false;
+            }
             if (self.reelectLocked(@intCast(i), now_ms)) n += 1;
         }
         return n;
+    }
+
+    /// Somebody set the clock `by_ms` further, and it says `now_ms`. Each age stays.
+    pub fn clockSet(self: *Store, by_ms: i64, now_ms: i64) void {
+        self.mu.lock();
+        defer self.mu.unlock();
+        for (self.entries.items) |*e| {
+            for (e.slots.items) |*slot| {
+                const ts = setclock.moved(slot.ts_ms, by_ms, now_ms, slot.just_came);
+                // Nothing new for those who read it.
+                if (e.last) |*l| if (l.source == slot.source and l.ts_ms == slot.ts_ms) {
+                    l.ts_ms = ts;
+                };
+                slot.ts_ms = ts;
+            }
+        }
     }
 
     // -- reading -------------------------------------------------------------
@@ -502,7 +536,7 @@ pub const Store = struct {
             } else continue;
             const age = now_ms - slot.ts_ms;
             // A value from the future is from before the clock was set back.
-            if (@abs(age) <= e.staleness_ms) {
+            if (!slot.old and @abs(age) <= e.staleness_ms) {
                 return .{
                     .value = slot.value,
                     .ts_ms = slot.ts_ms,
@@ -517,7 +551,8 @@ pub const Store = struct {
         return .{
             .value = slot.value,
             .ts_ms = slot.ts_ms,
-            .age_ms = now_ms - slot.ts_ms,
+            // Not less than what made it old
+            .age_ms = @max(now_ms - slot.ts_ms, e.staleness_ms),
             .source = slot.source,
             .stale = true,
         };
@@ -878,4 +913,54 @@ test "a clock that is set back does not make an old position fresh" {
     try t.expect(!r.stale);
     // It dies too. After a minute no position is fresh.
     try t.expect(s.readElected("navigation.position", 9 * h + h / 2 + 60_000).?.stale);
+}
+
+test "an old position stays old while a clock that was set back comes to its time again" {
+    var s = try Store.init(t.allocator);
+    defer s.deinit();
+    try s.set("navigation.position", pos_a, 100_000, 1);
+    _ = s.refresh(100_000);
+    try t.expect(!s.readElected("navigation.position", 100_000).?.stale);
+    // The last one of the GPS is nine seconds old. Then the clock goes back by fifteen.
+    _ = s.refresh(109_000);
+    for ([_]i64{ 94_000, 95_000, 100_000, 105_000, 106_000 }) |now| {
+        _ = s.refresh(now);
+        const r = s.readElected("navigation.position", now).?;
+        try t.expect(r.stale);
+        try t.expect(r.age_ms >= default_staleness_ms);
+    }
+    // A server that sends its last place again has nothing new.
+    try s.set("navigation.position", pos_a, 100_000, 1);
+    try t.expect(s.readElected("navigation.position", 100_000).?.stale);
+    // The GPS is back.
+    try s.set("navigation.position", pos_a, 106_500, 1);
+    try t.expect(!s.readElected("navigation.position", 106_500).?.stale);
+}
+
+test "somebody sets the clock, and each age stays as it was" {
+    for ([_]i64{ -15_000, -4_000, 3 * 3_600_000 }) |by| {
+        var s = try Store.init(t.allocator);
+        defer s.deinit();
+        const path = "navigation.position";
+        const sub = try s.subscribe(9, &.{path});
+        try s.set(path, pos_a, 100_000, 1);
+        _ = s.refresh(104_000);
+        s.clockSet(by, 104_100 + by);
+        // It is no news, and it has just the rest of its time.
+        try t.expectEqual(@as(usize, 0), s.refresh(104_100 + by));
+        try t.expectEqual(@as(i64, 4_100), s.readElected(path, 104_100 + by).?.age_ms);
+        try t.expect(s.readElected(path, 105_100 + by).?.stale);
+        // The server sends its last place again.
+        try s.set(path, pos_a, 100_000, 1);
+        _ = s.refresh(105_100 + by);
+        try t.expect(s.readElected(path, 100_000).?.stale);
+        try t.expect(s.hasChanges(sub));
+        // A new one that came just before the clock was seen.
+        try s.set(path, pos_b, 110_000, 1);
+        s.clockSet(500_000, 610_050);
+        try t.expectEqual(@as(i64, 50), s.readElected(path, 610_050).?.age_ms);
+        try s.set(path, pos_b, 109_990, 1);
+        s.clockSet(-500_000, 110_050);
+        try t.expectEqual(@as(i64, 60), s.readElected(path, 110_050).?.age_ms);
+    }
 }

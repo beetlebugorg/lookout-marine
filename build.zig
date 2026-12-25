@@ -635,6 +635,7 @@ pub fn build(b: *std.Build) void {
         "src/cachedir.zig",
         "src/chartsets.zig",
         "src/plugins.zig",
+        "src/plugin/setclock.zig",
         "src/plugin/store.zig",
         "src/plugin/stack.zig",
         "src/plugin/aisstore.zig",
