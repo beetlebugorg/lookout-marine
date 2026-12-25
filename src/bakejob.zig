@@ -61,6 +61,11 @@ pub const Job = struct {
     lifts: usize,
     archive: bool,
 
+    /// The workers of the job, and how many of them wait for a hand on the
+    /// chart (`rest`).
+    workers: u32 = 1,
+    resting: std.atomic.Value(u32) = .init(0),
+
     /// Null for a shell's bake, which polls on a timer of its own.
     wake: ?WakeFn = null,
     wake_user: ?*anyopaque = null,
@@ -172,6 +177,7 @@ pub const Job = struct {
         background.enter();
         const cpus: u32 = @intCast(std.Thread.getCpuCount() catch 4);
         const workers = rules.workers(cpus);
+        self.workers = workers;
 
         // The job's end wakes the owner, after `running` clears.
         defer if (self.wake) |w| w(self.wake_user);
@@ -240,11 +246,25 @@ pub const Job = struct {
     /// workers report at once, and two stores can land out of the order the
     /// charts finished in, which walked the progress bar backwards.
     fn progress(ctx: ?*anyopaque, done: u32, total: u32) callconv(.c) bool {
-        _ = total;
         const self: *Job = @ptrCast(@alignCast(ctx orelse return false));
         _ = self.done.fetchMax(self.phase_offset + done, .release);
         self.wakeOwner();
+        self.rest(self.phase_offset + total);
         return !self.cancelled.load(.acquire);
+    }
+
+    /// Keeps the calling worker here while a hand moves the chart, at most half
+    /// of the workers. `end` is the count at the end of the phase. With no
+    /// chart left to take nobody waits, so the job ends as soon as it can.
+    fn rest(self: *Job, end: u32) void {
+        const before = self.resting.fetchAdd(1, .acq_rel);
+        defer _ = self.resting.fetchSub(1, .acq_rel);
+        while (background.wantsRest(before, self.workers) and self.left(end) and !self.cancelled.load(.acquire)) sleepMs(50);
+    }
+
+    /// True when a chart is left that no worker has. Each worker holds one at most.
+    fn left(self: *const Job, end: u32) bool {
+        return self.done.load(.acquire) + self.workers < end;
     }
 
     /// Wake the owner for a moved count, at most every `rules.post_ms`.
@@ -457,6 +477,17 @@ test "a poll is one read, and is the same from any thread" {
     const b = job.poll();
     try t.expectEqual(a.total, b.total);
     try t.expectEqual(@as(c_int, 0), b.running);
+}
+
+test "no worker waits for a hand when each chart left is in work" {
+    const job = try emptyJob(8);
+    defer job.free();
+    settle(job);
+    job.workers = 4;
+    _ = Job.progress(job, 3, 8);
+    try t.expect(job.left(8));
+    _ = Job.progress(job, 4, 8);
+    try t.expect(!job.left(8));
 }
 
 test "a job with no paths never starts" {
