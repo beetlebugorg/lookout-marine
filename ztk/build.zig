@@ -7,12 +7,19 @@
 //!                         scripts/package-iphone.sh runs it. For Windows:
 //!                         the folder of the zip, which
 //!                         scripts/package-windows.sh makes
+//!
+//! With `-Dtarget=x86_64-linux-android` (or aarch64) and ANDROID_NDK_HOME, `zig
+//! build` makes the runtime of ztk for an Android app with the commands of
+//! Lookout: zig-out/lib/ztk/runtime/TRIPLE/libztk.so, for `ztk bundle --runner`.
+//! The core is that of `zig build lib -Dtarget=... -Dandroid-ndk=...` there.
 const std = @import("std");
+const ztk_build = @import("ztk");
 
 pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
-    const ztk = b.dependency("ztk", .{ .target = target, .optimize = optimize }).module("ztk");
+    const ztk_dep = b.dependency("ztk", .{ .target = target, .optimize = optimize });
+    const ztk = ztk_dep.module("ztk");
     // The interpreter of ztk itself: a second copy would have other types.
     const ztcl = ztk.import_table.get("ztcl").?;
 
@@ -49,6 +56,7 @@ pub fn build(b: *std.Build) void {
     const shared = b.createModule(.{ .root_source_file = b.path("chart/shared.zig"), .target = target, .optimize = optimize, .link_libc = true, .imports = &.{.{ .name = "ztk", .module = ztk }} });
     mod.addImport("shared", shared);
     const lib = b.option(std.Build.LazyPath, "core", "The folder of liblookout_marine.a and libtile57.a") orelse b.path("../zig-out/lib");
+    if (target.result.abi.isAndroid()) return android(b, ztk_dep, text, lib);
     const os = target.result.os.tag;
     // The notes on each system are in chart/build.zig, which has the same lines.
     mod.addObjectFile(lib.path(b, if (os == .windows) "lookout_marine.lib" else "liblookout_marine.a"));
@@ -113,6 +121,63 @@ fn windows(b: *std.Build, exe: *std.Build.Step.Compile, version: ?[]const u8) vo
     step.dependOn(&b.addInstallDirectory(.{ .source_dir = b.path("app"), .install_dir = dir, .install_subdir = "app" }).step);
     step.dependOn(&b.addInstallFileWithDir(b.path("../vendor/licenses/licenses.json"), dir, "app/licenses.json").step);
     step.dependOn(&b.addInstallDirectory(.{ .source_dir = b.path("../zig-out/plugins-bundled"), .install_dir = dir, .install_subdir = "plugins" }).step);
+}
+
+/// The runtime of ztk for an Android app, with the commands of Lookout from
+/// `register` of src/android.zig. The runtime makes the window, copies the files
+/// of the app, and runs `main.tcl`. Its renderer is Vulkan, as that of the core.
+fn android(b: *std.Build, dep: *std.Build.Dependency, text: std.Build.LazyPath, core: std.Build.LazyPath) void {
+    const base = ztk_build.androidBase(dep);
+    const shared = b.createModule(.{ .root_source_file = b.path("chart/shared.zig"), .target = base.target, .optimize = base.optimize, .link_libc = true, .imports = &.{.{ .name = "ztk", .module = base.ztk }} });
+    const ext = b.createModule(.{
+        .root_source_file = b.path("src/android.zig"),
+        .target = base.target,
+        .optimize = base.optimize,
+        .link_libc = true,
+        .link_libcpp = true,
+        .imports = &.{ .{ .name = "ztk", .module = base.ztk }, .{ .name = "ztcl", .module = base.ztcl }, .{ .name = "shared", .module = shared } },
+    });
+    ext.addAnonymousImport("build.txt", .{ .root_source_file = text });
+    // The core has libpng, WebP, and zlib in its archive.
+    ext.addObjectFile(core.path(b, "liblookout_marine.a"));
+    ext.addObjectFile(core.path(b, "libtile57.a"));
+    // The Vulkan of the system, as an input of the link, as ztk gives its
+    // libraries: LLD on Windows finds no `-l:` with a full path.
+    const ndk = b.graph.environ_map.get("ANDROID_NDK_HOME") orelse return b.getInstallStep().dependOn(&b.addFail("an Android build needs the NDK: set ANDROID_NDK_HOME to its folder").step);
+    const host = switch (b.graph.host.result.os.tag) {
+        .linux => "linux-x86_64",
+        .macos => "darwin-x86_64",
+        .windows => "windows-x86_64",
+        else => return b.getInstallStep().dependOn(&b.addFail("the NDK has no toolchain for this host").step),
+    };
+    const t = base.target.result;
+    const triple = b.fmt("{s}-linux-android", .{@tagName(t.cpu.arch)});
+    const api = b.fmt("{d}", .{t.os.version_range.linux.android});
+    ext.addObjectFile(.{ .cwd_relative = b.pathJoin(&.{ ndk, "toolchains", "llvm", "prebuilt", host, "sysroot", "usr", "lib", triple, api, "libvulkan.so" }) });
+    const lib = ztk_build.androidRuntime(b, base, .{ .extensions = ext });
+    b.getInstallStep().dependOn(ztk_build.installAndroid(b, base, lib));
+
+    // `zig build package`: zig-out/LookoutMarine.apk, signed with the debug key
+    // of this computer. The files of the app are in one folder, so they keep
+    // their paths: `main.tcl` at the top, `plugins/` beside it.
+    const all = b.addWriteFiles();
+    _ = all.addCopyDirectory(b.path("app"), "", .{});
+    _ = all.addCopyFile(b.path("../vendor/licenses/licenses.json"), "licenses.json");
+    _ = all.addCopyDirectory(b.path("../zig-out/plugins-bundled"), "plugins", .{});
+    if (b.option(std.Build.LazyPath, "cells", "A folder of cells (.000) that the app has in it and opens at each start")) |cells| _ = all.addCopyDirectory(cells, "cells", .{});
+    const host_dep = b.dependency("ztk", .{ .target = b.graph.host, .optimize = .ReleaseFast });
+    const bundle = b.addRunArtifact(host_dep.artifact("ztk"));
+    bundle.addArgs(&.{ "bundle", "--target", triple, "--runner" });
+    bundle.addArtifactArg(lib);
+    // Not the id of the old app, so a phone can have both.
+    bundle.addArgs(&.{ "--id", "org.beetlebug.lookout_marine.preview", "--name", "Lookout Marine", "--allow", "file,channels,clock" });
+    bundle.addArg("--icon");
+    bundle.addFileArg(b.path("../apple/LookoutMarine-iOS/Assets.xcassets/AppIcon.appiconset/icon_1024.png"));
+    bundle.addArg("-o");
+    const apk = bundle.addOutputFileArg("LookoutMarine.apk");
+    bundle.addFileArg(all.getDirectory().path(b, "main.tcl"));
+    bundle.addDirectoryArg(all.getDirectory());
+    b.step("package", "LookoutMarine.apk for Android, with the debug key of this computer").dependOn(&b.addInstallFile(apk, "LookoutMarine.apk").step);
 }
 
 /// `zig build package -Dtarget=aarch64-ios-simulator`: the app of an iPhone and an
