@@ -30,6 +30,7 @@ pub const Path = enum {
     wind_speed_apparent,
     wind_angle_apparent,
     wind_direction_true,
+    wind_speed_true,
 
     pub fn text(self: Path) []const u8 {
         return switch (self) {
@@ -41,6 +42,7 @@ pub const Path = enum {
             .wind_speed_apparent => "environment.wind.speedApparent",
             .wind_angle_apparent => "environment.wind.angleApparent",
             .wind_direction_true => "environment.wind.directionTrue",
+            .wind_speed_true => "environment.wind.speedTrue",
         };
     }
 };
@@ -67,7 +69,7 @@ const Mapping = struct {
 };
 
 /// Every Signal K path this plugin reads. A path outside this table is ignored
-/// and counted: a Signal K server offers hundreds, and the host holds eight.
+/// and counted: a Signal K server offers hundreds, and Lookout needs these.
 pub const vocabulary = [_]Mapping{
     .{ .sk = "navigation.position", .to = .position, .conv = .position },
     .{ .sk = "navigation.headingTrue", .to = .heading_true, .conv = .compass },
@@ -77,6 +79,7 @@ pub const vocabulary = [_]Mapping{
     .{ .sk = "environment.wind.speedApparent", .to = .wind_speed_apparent, .conv = .same },
     .{ .sk = "environment.wind.angleApparent", .to = .wind_angle_apparent, .conv = .signed },
     .{ .sk = "environment.wind.directionTrue", .to = .wind_direction_true, .conv = .compass },
+    .{ .sk = "environment.wind.speedTrue", .to = .wind_speed_true, .conv = .same },
 };
 
 fn lookup(sk_path: []const u8) ?Mapping {
@@ -554,6 +557,7 @@ test "path text matches the host's vocabulary" {
     try t.expectEqualStrings("environment.wind.speedApparent", Path.wind_speed_apparent.text());
     try t.expectEqualStrings("environment.wind.angleApparent", Path.wind_angle_apparent.text());
     try t.expectEqualStrings("environment.wind.directionTrue", Path.wind_direction_true.text());
+    try t.expectEqualStrings("environment.wind.speedTrue", Path.wind_speed_true.text());
 }
 
 test "the spec's own delta becomes an AIS target, and its name comes from the empty path" {
@@ -682,12 +686,13 @@ test "an angle off the bow keeps its sign, positive to starboard" {
     try t.expectApproxEqAbs(@as(f64, -45.0), signedDeg(std.math.degreesToRadians(315.0)), 1e-9);
 }
 
-test "wind crosses as three values and two of them convert" {
+test "wind crosses as four values and two of them convert" {
     var h = Harness.init();
     defer h.deinit();
     const out = h.read(fx.wind_delta);
     try t.expect(out == .own);
-    try t.expectEqual(@as(usize, 3), out.own.slice().len);
+    try t.expectEqual(@as(usize, 4), out.own.slice().len);
+    try expectNumber(out.own, .wind_speed_true, fx.wind_expect_true_speed_mps, 1e-12);
     try expectNumber(out.own, .wind_speed_apparent, fx.wind_expect_speed_mps, 1e-12);
     try expectNumber(out.own, .wind_angle_apparent, fx.wind_expect_angle_deg, 1e-12);
     try expectNumber(out.own, .wind_direction_true, fx.wind_expect_direction_deg, 1e-12);

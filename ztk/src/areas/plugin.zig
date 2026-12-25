@@ -413,9 +413,10 @@ fn inspectJob(x: *Chart, a: Allocator, path: [:0]const u8) chart.Failure!Data {
 fn installJob(x: *Chart, a: Allocator, path: [:0]const u8) chart.Failure!Data {
     const h = try x.handle();
     const p = try read(x, a, path);
-    if (x.api.plugin_install(h, path)) |why| return x.fail(try a.dupe(u8, std.mem.span(why)));
-    // A new version keeps the settings of the person.
+    // The settings of the person, for a plugin that was here before. It starts
+    // with them, so they go first.
     x.restorePlugin(h, try a.dupeSentinel(u8, p.id, 0));
+    if (x.api.plugin_install(h, path)) |why| return x.fail(try a.dupe(u8, std.mem.span(why)));
     x.answers.changed(.{ .LookoutPlugins = true });
     return .{ .text = p.id };
 }

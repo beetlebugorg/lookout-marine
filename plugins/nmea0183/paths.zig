@@ -31,6 +31,7 @@ pub const Path = enum {
     wind_speed_apparent,
     wind_angle_apparent,
     wind_direction_true,
+    wind_speed_true,
     rudder_angle,
     attitude_roll,
     attitude_pitch,
@@ -48,6 +49,7 @@ pub const Path = enum {
             .wind_speed_apparent => "environment.wind.speedApparent",
             .wind_angle_apparent => "environment.wind.angleApparent",
             .wind_direction_true => "environment.wind.directionTrue",
+            .wind_speed_true => "environment.wind.speedTrue",
             .rudder_angle => "steering.rudderAngle",
             .attitude_roll => "navigation.attitude.roll",
             .attitude_pitch => "navigation.attitude.pitch",
@@ -110,9 +112,8 @@ pub const Updates = struct {
 ///     quantity `HDT` carries. Speed through the water has no frozen path and
 ///     is dropped.
 ///   * `MWV` with the true reference is dropped: its angle is relative to the
-///     bow, and the only frozen true-wind path is a compass direction.
-///   * `MWD` wind speed is dropped for the same reason — the frozen speed path
-///     is the apparent one.
+///     bow, and the path of the true wind is a compass direction. `MWD` has
+///     that direction and the speed that belongs to it.
 ///   * an AIVDM sentence yields nothing here; it goes through the assembler
 ///     and `fromAis`.
 ///   * `XDR` is a list of transducers a boat's own instruments name. The three
@@ -145,7 +146,10 @@ pub fn fromSentence(s: parser.Sentence) Updates {
             out.number(.wind_speed_apparent, w.speed_mps);
             out.number(.wind_angle_apparent, w.angle_deg);
         },
-        .mwd => |w| out.number(.wind_direction_true, w.direction_true),
+        .mwd => |w| {
+            out.number(.wind_direction_true, w.direction_true);
+            out.number(.wind_speed_true, w.speed_mps);
+        },
         .vhw => |v| out.number(.heading_true, v.heading_true),
         .mtw => |m| out.number(.water_temperature, m.temp_k),
         .vlw => |v| {
@@ -265,6 +269,7 @@ test "path text matches the frozen names" {
     try testing.expectEqualStrings("environment.wind.speedApparent", Path.wind_speed_apparent.text());
     try testing.expectEqualStrings("environment.wind.angleApparent", Path.wind_angle_apparent.text());
     try testing.expectEqualStrings("environment.wind.directionTrue", Path.wind_direction_true.text());
+    try testing.expectEqualStrings("environment.wind.speedTrue", Path.wind_speed_true.text());
     try testing.expectEqualStrings("steering.rudderAngle", Path.rudder_angle.text());
     try testing.expectEqualStrings("navigation.attitude.roll", Path.attitude_roll.text());
     try testing.expectEqualStrings("navigation.attitude.pitch", Path.attitude_pitch.text());
@@ -335,9 +340,10 @@ test "MWV yields apparent wind, signed to starboard; true reference is dropped" 
     try testing.expectEqual(@as(usize, 0), only(try parser.parse(fx.mwv_true)).slice().len);
 }
 
-test "MWD yields the true wind direction" {
+test "MWD yields the direction and the speed of the true wind" {
     const u = only(try parser.parse(fx.mwd));
-    try testing.expectEqual(@as(usize, 1), u.slice().len);
+    try testing.expectEqual(@as(usize, 2), u.slice().len);
+    try expectNumber(u, .wind_speed_true, 12.0 * 1852.0 / 3600.0, 1e-9);
     try expectNumber(u, .wind_direction_true, 220.0, 1e-9);
 }
 

@@ -364,7 +364,50 @@ pub const Entry = struct {
     }
 };
 
+/// The settings that a shell kept from the last run, by plugin id. The shell
+/// gives them before the plugins load, so the config of `lk_start` is the true
+/// one and not the defaults of the manifest.
+///
+/// The caller of the host owns it. The host takes an entry out when the plugin
+/// has started with it: from there on the values in force are the plugin's.
+pub const SavedConfigs = struct {
+    alloc: std.mem.Allocator,
+    map: std.StringHashMapUnmanaged([]u8) = .empty,
+
+    pub fn deinit(self: *SavedConfigs) void {
+        var it = self.map.iterator();
+        while (it.next()) |e| {
+            self.alloc.free(e.key_ptr.*);
+            self.alloc.free(e.value_ptr.*);
+        }
+        self.map.deinit(self.alloc);
+    }
+
+    /// Keep `json` for the plugin `id`, in place of what was there.
+    pub fn put(self: *SavedConfigs, id: []const u8, json: []const u8) !void {
+        const text = try self.alloc.dupe(u8, json);
+        errdefer self.alloc.free(text);
+        if (self.map.getPtr(id)) |old| {
+            self.alloc.free(old.*);
+            old.* = text;
+            return;
+        }
+        const key = try self.alloc.dupe(u8, id);
+        errdefer self.alloc.free(key);
+        try self.map.put(self.alloc, key, text);
+    }
+
+    fn drop(self: *SavedConfigs, id: []const u8) void {
+        const e = self.map.fetchRemove(id) orelse return;
+        self.alloc.free(e.key);
+        self.alloc.free(e.value);
+    }
+};
+
 pub const Options = struct {
+    /// What the shell saved, for `lk_start`. Null starts each plugin on its
+    /// defaults.
+    saved: ?*SavedConfigs = null,
     /// `LOOKOUT_NMEA=host:port`, passed to the nmea0183 plugin's config.
     nmea_host: []const u8 = "127.0.0.1",
     nmea_port: u16 = 10110,
@@ -699,17 +742,18 @@ pub const Host = struct {
                 return;
             }
             replacing = have;
+            self.keepConfig(have);
         }
 
-        // Every setting starts at its schema default. A shell that has one
-        // saved sends it with `configSet` once the plugin is up.
+        // Every setting starts at its schema default. What the shell saved goes
+        // on top further down.
         const values = try self.alloc.alloc(f64, manifest.settings.len);
         errdefer if (values.len > 0) self.alloc.free(values);
         for (manifest.settings, values) |f, *v| v.* = f.default_value;
 
         // A list starts empty. The plugin decides what no rows means — the
-        // nmea0183 plugin seeds one from LOOKOUT_NMEA — and a shell that has
-        // rows saved sends them with `configSet` once the plugin is up.
+        // nmea0183 plugin seeds one from LOOKOUT_NMEA — and the rows a shell
+        // saved replace it.
         const rows = try self.alloc.alloc([]u8, manifest.lists.len);
         var rows_built: usize = 0;
         errdefer freeRows(self.alloc, rows, rows_built);
@@ -720,8 +764,8 @@ pub const Host = struct {
         // The second and last nmea0183 line in the host, beside the host/port
         // injection in `startJson`: the address the app was started with
         // becomes connection ONE, so the settings window shows the source the
-        // mariner is already receiving instead of an empty list. A shell that
-        // has rows saved overwrites this the moment it pushes them.
+        // mariner is already receiving instead of an empty list. Rows that a
+        // shell saved replace it.
         if (std.mem.endsWith(u8, manifest.id, "nmea0183") and self.opts.nmea_host.len > 0) {
             if (manifest.list("connections")) |li| {
                 const seeded = try std.fmt.allocPrint(
@@ -733,6 +777,8 @@ pub const Host = struct {
                 rows[li] = seeded;
             }
         }
+
+        self.applySaved(&manifest, values, rows);
 
         // Flat layout names the module after the file stem; the installed
         // layout names it after the manifest's id, which is authoritative.
@@ -888,6 +934,7 @@ pub const Host = struct {
         // first fault against.
         if (failed == null) entry.clean_since_ms.store(broker.monoMs(), .release);
 
+        if (self.opts.saved) |s| s.drop(manifest.id);
         self.next_source += state.source_span;
         {
             self.reg_mu.lock();
@@ -960,6 +1007,64 @@ pub const Host = struct {
         try out.append(self.alloc, '}');
     }
 
+    /// Put one value of a settings object in its place. A key that the schema
+    /// does not declare changes nothing.
+    fn applyValue(self: *Host, m: *const Manifest, values: []f64, rows: [][]u8, key: []const u8, value: std.json.Value, over: *usize) !void {
+        // A list arrives whole: the shell sends every row it wants to
+        // keep, so a removed row is simply absent from the array.
+        if (m.list(key)) |li| {
+            const text = try normalizeRows(self.alloc, m.lists[li], value, over);
+            self.alloc.free(rows[li]);
+            rows[li] = text;
+            return;
+        }
+        const at = m.field(key) orelse return;
+        const f = m.settings[at];
+        switch (f.kind) {
+            .number => {
+                const v = jsonNumber(value) orelse return Error.BadConfig;
+                values[at] = std.math.clamp(v, f.min, f.max);
+            },
+            .toggle => values[at] = switch (value) {
+                .bool => |b| if (b) 1 else 0,
+                else => return Error.BadConfig,
+            },
+            // Only inside a row, and parseManifest refused it here.
+            .text => unreachable,
+        }
+    }
+
+    /// Put what the shell saved over the defaults, before `lk_start` reads
+    /// them. A value that no longer fits, as a new version of the plugin can
+    /// have another schema, leaves its default and takes no other one with it.
+    fn applySaved(self: *Host, m: *const Manifest, values: []f64, rows: [][]u8) void {
+        const all = self.opts.saved orelse return;
+        const json = all.map.get(m.id) orelse return;
+        const parsed = std.json.parseFromSlice(std.json.Value, self.alloc, json, .{}) catch |e|
+            return self.br.say(broker.level_warn, m.id, "the saved settings are not read: {s}", .{@errorName(e)});
+        defer parsed.deinit();
+        if (parsed.value != .object)
+            return self.br.say(broker.level_warn, m.id, "the saved settings are not an object", .{});
+        var over: usize = 0;
+        var it = parsed.value.object.iterator();
+        while (it.next()) |kv| {
+            self.applyValue(m, values, rows, kv.key_ptr.*, kv.value_ptr.*, &over) catch |e|
+                self.br.say(broker.level_warn, m.id, "the saved \"{s}\" does not fit: {s}", .{ kv.key_ptr.*, @errorName(e) });
+        }
+        if (over > 0) self.sayDropped(m.id, over);
+    }
+
+    /// Keep the settings of a copy that goes away, for the copy that takes its
+    /// place. The mariner changed the plugin and not the settings.
+    fn keepConfig(self: *Host, e: *Entry) void {
+        const all = self.opts.saved orelse return;
+        if (e.manifest.settings.len == 0 and e.manifest.lists.len == 0) return;
+        var json: std.ArrayList(u8) = .empty;
+        defer json.deinit(self.alloc);
+        self.configJson(e.manifest.id, &json) catch return;
+        all.put(e.manifest.id, json.items) catch {};
+    }
+
     /// Apply a settings object and tell the plugin. Keys the schema does not
     /// declare are ignored; a number outside its range is clamped rather than
     /// refused, because a shell that sends 10 000 m wants the largest limit
@@ -989,28 +1094,7 @@ pub const Host = struct {
 
             var it = parsed.value.object.iterator();
             while (it.next()) |kv| {
-                // A list arrives whole: the shell sends every row it wants to
-                // keep, so a removed row is simply absent from the array.
-                if (e.manifest.list(kv.key_ptr.*)) |li| {
-                    const text = try normalizeRows(self.alloc, e.manifest.lists[li], kv.value_ptr.*, &over);
-                    self.alloc.free(e.rows[li]);
-                    e.rows[li] = text;
-                    continue;
-                }
-                const at = e.manifest.field(kv.key_ptr.*) orelse continue;
-                const f = e.manifest.settings[at];
-                switch (f.kind) {
-                    .number => {
-                        const v = jsonNumber(kv.value_ptr.*) orelse return Error.BadConfig;
-                        e.values[at] = std.math.clamp(v, f.min, f.max);
-                    },
-                    .toggle => e.values[at] = switch (kv.value_ptr.*) {
-                        .bool => |b| if (b) 1 else 0,
-                        else => return Error.BadConfig,
-                    },
-                    // Only inside a row, and parseManifest refused it here.
-                    .text => unreachable,
-                }
+                try self.applyValue(&e.manifest, e.values, e.rows, kv.key_ptr.*, kv.value_ptr.*, &over);
             }
             try payload.append(self.alloc, '{');
             try writeSettings(&payload, self.alloc, &e.manifest, e.values, e.rows, true);
@@ -1019,11 +1103,15 @@ pub const Host = struct {
 
         self.br.push(index, broker.Kind.config_changed, 0, payload.items);
         self.br.say(broker.level_info, id, "config {s}", .{payload.items});
-        // The mariner added a row past what the list holds. The plugin will
-        // never see it, so the row would sit there looking like every other one
-        // and doing nothing; `max_rows` in the registry JSON is how a shell
-        // stops offering Add before this happens.
-        if (over > 0) self.br.say(
+        if (over > 0) self.sayDropped(id, over);
+    }
+
+    /// The mariner added a row past what the list holds. The plugin will never
+    /// see it, so the row would sit there looking like every other one and
+    /// doing nothing; `max_rows` in the registry JSON is how a shell stops
+    /// offering Add before this happens.
+    fn sayDropped(self: *Host, id: []const u8, over: usize) void {
+        self.br.say(
             broker.level_warn,
             id,
             "{d} row{s} past the {d} a list holds {s} dropped and will not be used",
@@ -1508,7 +1596,8 @@ pub const Host = struct {
                 developer_stays = true;
             } else {
                 // The sheet asked for what is new, so the old instance and its
-                // files all go.
+                // files all go. The settings stay.
+                self.keepConfig(have);
                 self.unload(have);
             }
         }

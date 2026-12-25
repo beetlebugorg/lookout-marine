@@ -76,6 +76,17 @@ export fn lookout_plugin_config_set(h: ?*lookout, id: [*:0]const u8, json: [*:0]
     return 0;
 }
 
+/// Give the settings that the shell saved for one plugin. Call it before
+/// lookout_plugins_load, so the plugin starts with them. 0 also for a plugin
+/// that is not there: the settings then wait for it. -1 when a plugin that runs
+/// already refuses them, or this build has no plugin host.
+export fn lookout_plugin_config_saved(h: ?*lookout, id: [*:0]const u8, json: [*:0]const u8) c_int {
+    const l = locked(h);
+    defer l.apiUnlock();
+    l.setSavedPluginConfig(std.mem.span(id), std.mem.span(json)) catch return -1;
+    return 0;
+}
+
 /// Load the INSTALLED plugin set — what lookout_plugin_install put under the
 /// per-user plugin directory — creating the plugin layer if nothing has yet.
 /// Idempotent: an id already loaded is skipped, so the shell calls it once
