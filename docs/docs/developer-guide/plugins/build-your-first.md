@@ -31,6 +31,8 @@ The walkthrough is in Zig, the language of the plugin SDK.
 
 You need no chart. The build brings one of Annapolis.
 
+<!-- not here: plugins/downwind/; plugins/downwind/main.zig; test/annapolis.nmea -->
+
 ## Making the plugin and seeing it on a chart
 
 Two commands make a plugin and draw it. The first writes the files. Give it an

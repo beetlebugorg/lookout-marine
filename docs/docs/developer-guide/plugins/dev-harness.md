@@ -17,6 +17,8 @@ Nothing about the plugin layer is simulated: it uses the same broker, stores,
 overlay engine and watchdog as Lookout. What is missing is Lookout's window and a
 real boat.
 
+<!-- not here: test/annapolis.nmea -->
+
 For a first look, one command builds your plugins, makes a log, and runs the
 harness for 60 seconds of the log. What you write after `--` goes to the harness,
 and wins over what the command says itself:

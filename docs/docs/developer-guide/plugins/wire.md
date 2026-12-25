@@ -641,6 +641,7 @@ not cache, so nothing purges it when the disk runs low.
 your memory. Call it with a zero-length buffer to learn the size, then call it
 again with a buffer that big:
 
+<!-- around: var last: []const u8 = ""; pub fn onUpdate() void { HERE last = value; } -->
 ```zig
 const size = lk.raw.storageSize("last_run") orelse return;   // no such key
 var buf: [64]u8 = undefined;

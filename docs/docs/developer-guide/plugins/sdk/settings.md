@@ -87,6 +87,7 @@ A plugin has no button. Use a switch, and act when it changes in `onSettings`.
 The manifest is verified rather than generated. Put the settings in a file
 that imports only the SDK and test it:
 
+<!-- around: const Settings = struct { pub const group = "Line"; pub const tab: lk.Tab = .display; on: lk.Flag = .{ .label = "On", .default = true } }; HERE -->
 ```zig
 test "the manifest ships the schema this file declares" {
     try lk.expectManifest(@embedFile("manifest.json"), .{Settings});

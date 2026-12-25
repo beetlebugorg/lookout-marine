@@ -32,6 +32,7 @@ acknowledgement survives that update, so an alarm they silenced stays silent.
 Give the key the identity of the thing, not the words you are about to show.
 A vessel's MMSI is a key. The path of a depth sensor is a key.
 
+<!-- around: const target: lk.Target = .{ .mmsi = 1 }; pub fn onUpdate() void { HERE } -->
 ```zig
 var key: [24]u8 = undefined;
 _ = lk.alertKeyed(
@@ -53,6 +54,7 @@ In those two minutes the same key makes no sound. A boat that drags its anchor, 
 be, and drags again a minute later would drag in silence. Where the second time matters
 as much as the first, count the times in the key:
 
+<!-- around: var dragging = false; var was_dragging = false; var times: u32 = 0; pub fn onUpdate() void { HERE } -->
 ```zig
 if (dragging and !was_dragging) times += 1;
 was_dragging = dragging;
