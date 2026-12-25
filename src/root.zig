@@ -880,6 +880,10 @@ pub const Lookout = struct {
     // One pick at a time: the engine keeps the shapes of symbols in a cache
     // that a pick fills. A tile never reads it. Always taken before engine_mu.
     pick_mu: Lock = .{},
+    /// The settings that the chart on the screen was made with, for a pick. A
+    /// pick runs with no api_mu, so they have a lock of their own.
+    drawn: ?Mariner = null,
+    drawn_mu: Lock = .{},
     // viewMaxZoom cache (see there).
     zl_valid: bool = false,
     zl_center: camera.Vec2 = .{ .x = 0, .y = 0 },
@@ -2135,7 +2139,7 @@ pub const Lookout = struct {
         // No partition path: the engine finds the sidecar its own bake wrote next
         // to the archives, and builds one in memory if there is none. Where that
         // file lives, and whether it is reusable, is the engine's business.
-        if (cc.tile57_compose_open(self.charts.items.ptr, self.charts.items.len, &c, &err) == cc.TILE57_OK and c != null) {
+        if (cc.tile57_compose_open(self.charts.items.ptr, self.charts.items.len, null, &c, &err) == cc.TILE57_OK and c != null) {
             // charttable follows the style spec's 512 px world tile, while
             // S-101 lays its linestyle figures out in 256-px-per-tile space.
             // The composed tiles' linestyle rhythms are restated in ours. The
@@ -3476,6 +3480,7 @@ pub const Lookout = struct {
             self.shown_scheme = null;
             return;
         };
+        self.setDrawn(m);
         self.style_scheme = self.mariner.scheme;
         self.style_scene = self.ct.m.scene_generation;
         // The engine's own style is what the renderer holds now, so an alt
@@ -3967,6 +3972,19 @@ pub const Lookout = struct {
         return self.spotAt(at.lon, at.lat);
     }
 
+    fn setDrawn(self: *Lookout, m: Mariner) void {
+        self.drawn_mu.lock();
+        defer self.drawn_mu.unlock();
+        self.drawn = m;
+    }
+
+    /// Null before the first picture. A pick then reports each object.
+    fn getDrawn(self: *Lookout) ?Mariner {
+        self.drawn_mu.lock();
+        defer self.drawn_mu.unlock();
+        return self.drawn;
+    }
+
     /// From any thread, with or without api_mu.
     pub fn pick(self: *Lookout, spot: Spot, cb: *const cc.tile57_query_cb) void {
         // An alt chart is a WHOLE chart, not an overlay: while one is up the
@@ -3980,13 +3998,15 @@ pub const Lookout = struct {
         self.engine_mu.lockShared();
         defer self.engine_mu.unlockShared();
         var err: cc.tile57_error = undefined;
-        // The query hides what the chart does not show at this zoom, and it
-        // counts in tiles of 256 px.
+        // The query hides what the chart does not show: at this zoom, which it
+        // counts in tiles of 256 px, and with these settings (S-52 10.8).
+        const drawn = self.getDrawn();
+        const m: ?*const Mariner = if (drawn) |*d| d else null;
         if (self.compose) |c| {
-            _ = cc.tile57_compose_query(c, spot.lon, spot.lat, spot.zoom, cb, &err);
+            _ = cc.tile57_compose_query(c, spot.lon, spot.lat, spot.zoom, m, cb, &err);
         } else {
             if (self.charts.items.len == 0) return;
-            _ = cc.tile57_chart_query(self.charts.items[0], spot.lon, spot.lat, spot.zoom, cb, &err);
+            _ = cc.tile57_chart_query(self.charts.items[0], spot.lon, spot.lat, spot.zoom, m, cb, &err);
         }
     }
 
