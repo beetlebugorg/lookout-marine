@@ -239,8 +239,9 @@ proc alarm::place {x y width rows foot} {
     if {$open eq ""} { destroy .alert; set shown ""; set side top; set fresh 1; return 0 }
     # A new banner only when it says something else: the finger can be on it.
     set want [list $open $rows [siren::works]]
-    set new [expr {$want ne $shown || ![winfo exists .alert]}]
-    if {$new} { Make $rows; set shown $want }
+    set new [expr {[Bones $want] ne [Bones $shown] || ![winfo exists .alert]}]
+    if {$new} { Make $rows } elseif {$want ne $shown} Reword
+    set shown $want
     set n 0
     foreach a [lrange $open 0 $rows-1] {
         set row .alert.r[incr n]
@@ -258,6 +259,24 @@ proc alarm::place {x y width rows foot} {
     update idletasks
     if {$new} Look
     expr {$side eq "top" ? $high : 0}
+}
+
+# What a banner says, without the second sentences. The depth below the boat changes in
+# one each second, and a new banner would take OK away from under a finger.
+proc alarm::Bones {what} {
+    if {$what eq ""} { return "" }
+    lset what 0 [lmap a [lindex $what 0] { lreplace $a 3 3 [expr {[lindex $a 3] ne ""}] }]
+}
+
+proc alarm::Reword {} {
+    variable open
+    variable wheres
+    set n 0
+    foreach a $open {
+        set label .alert.r[incr n].body
+        set id [lindex $a 0]
+        if {[winfo exists $label]} { $label configure -text [Placed [lindex $a 3] [expr {[dict exists $wheres $id] ? [dict get $wheres $id] : ""}]] }
+    }
 }
 
 # If it stands at the foot

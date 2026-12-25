@@ -1569,6 +1569,20 @@ test alarm.banner-1 {an alarm says what comes, and OK answers it} -body {
     lappend out [winfo exists .alert]
 } -result {0 {Thunder Bay passes very close} {Thunder Bay passes very close. It comes inside your safe distance.} {{alert ack 7}} 0}
 
+# The depth in the words changes with each reading of the sounder.
+test alarm.banner-5 {other words come into the banner in place: OK stays, and a screen reader is quiet} -body {
+    screen_on phone
+    set out {}
+    foreach depth {1.9 1.8 1.4} {
+        set ::core::alerts [list [dict merge [danger 7 alarm] [list title "Shallow water" body "$depth m below the sounder. Your boat needs 2.3 m."]]]
+        core::tell Alerts
+        drive::Settle
+        if {$depth == 1.9} { set id [winfo id .alert.r1.ok]; set n [llength [ztk::announce]] }
+        lappend out [string range [.alert.r1.body cget -text] 0 5] [expr {[winfo id .alert.r1.ok] eq $id}] [expr {[llength [ztk::announce]] - $n}]
+    }
+    set out
+} -result {{1.9 m } 1 0 {1.8 m } 1 0 {1.4 m } 1 0}
+
 # Jeremy saw the words "Old charts can miss a danger" go down with each alarm
 # (2026-12-25). They stand in the middle of the row of the buttons, and an alarm
 # comes below that row in each window.

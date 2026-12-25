@@ -353,6 +353,11 @@ void lookout_get_mariner(lookout *h, tile57_mariner *out);
  * viewing groups, point/boundary style, overscale, extra size scales) mark a
  * rebuild, done lazily on the next render. */
 void lookout_set_mariner(lookout *h, const tile57_mariner *m);
+/* The draft of the boat and the water that must be left below the keel, in meters. The
+ * core raises an alarm when the sounder shows less than both. Pass 0 for `known` when the
+ * draft is not from the person: the words of the alarm then ask for it. A draft of 0 or of
+ * more than 100 m switches the alarm off, and it is off until the first call. */
+void lookout_set_boat(lookout *h, double draft_m, double clearance_m, int known);
 /* The label languages the open charts state, as NUL-terminated ISO 639-2
  * codes, ascending. A shell offers the mariner these and nothing else: a
  * preferred_language outside the set draws the portrayed name. An S-57 chart
