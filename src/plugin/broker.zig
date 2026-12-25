@@ -308,6 +308,14 @@ const lost_fix: alerts.Raised = .{
     .body = "Lookout does not know where the boat is, and cannot warn of a collision.",
 };
 
+/// What the alarm says when the position is back and nobody has answered yet.
+const found_fix: alerts.Raised = .{
+    .severity = .alarm,
+    .key = lost_fix.key,
+    .title = "The position was lost",
+    .body = "It is back now. In between, Lookout could not warn of a collision.",
+};
+
 pub const Broker = struct {
     alloc: std.mem.Allocator,
     vessels: *vstore.Store,
@@ -1060,7 +1068,13 @@ pub const Broker = struct {
             self.mu.lock();
             defer self.mu.unlock();
             const w = self.fix_watch.step(source, mono_ms, wall_ms);
-            if (w == .back) self.endAlertLocked(host_index, lost_fix.key);
+            if (w == .back) {
+                for (self.alerts.items) |*a| {
+                    if (a.plugin != host_index or !std.mem.eql(u8, a.key, lost_fix.key)) continue;
+                    if (self.setAlertWordsLocked(a, found_fix)) self.alerts_seq += 1;
+                }
+                self.endAlertLocked(host_index, lost_fix.key);
+            }
             break :blk w;
         };
         if (told == .nothing) return;
@@ -3183,6 +3197,20 @@ test "a lost position is one alarm of the host, which ends when the position is 
     try t.expectEqual(@as(usize, 1), b.alerts.items.len);
     try t.expect(b.alerts.items[0].acknowledged);
     try f.go(here, 40);
+    try t.expectEqual(@as(usize, 0), b.alerts.items.len);
+
+    // Nobody answers. The position is back, so the alarm stays and does not say that
+    // it is away. When it is lost again, the same alarm says that.
+    try f.go(null, 40);
+    try f.go(here, 40);
+    try t.expectEqual(@as(usize, 1), b.alerts.items.len);
+    try t.expectEqualStrings("The position was lost", b.alerts.items[0].title);
+    try t.expect(!b.alerts.items[0].acknowledged);
+    try f.go(null, 40);
+    try t.expectEqual(@as(usize, 1), b.alerts.items.len);
+    try t.expectEqualStrings("No position", b.alerts.items[0].title);
+    try f.go(here, 40);
+    try t.expect(b.ackAlert(b.alerts.items[0].id));
     try t.expectEqual(@as(usize, 0), b.alerts.items.len);
 
     // The person takes the right to give a position away.

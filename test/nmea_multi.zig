@@ -119,6 +119,16 @@ const Feed = struct {
         var buf: [128]u8 = undefined;
         for (set) |line| {
             if (self.stop.load(.acquire)) return false;
+            if (std.mem.indexOf(u8, line, "GGA,123519,") != null) {
+                // The clock of a GPS runs. One whose clock stands counts as one that hangs.
+                const s: u64 = @intCast(@divFloor(broker.monoMs(), 1000));
+                var body: [96]u8 = undefined;
+                const now = std.fmt.bufPrint(&body, "GPGGA,{d:0>2}{d:0>2}{d:0>2}{s}", .{
+                    s / 3600 % 24, s / 60 % 60, s % 60, line["$GPGGA,123519".len .. line.len - 3],
+                }) catch return false;
+                if (!writeAll(peer, sentence(&buf, now, 0) catch return false)) return false;
+                continue;
+            }
             const text = std.fmt.bufPrint(&buf, "{s}\r\n", .{line}) catch return false;
             if (!writeAll(peer, text)) return false;
         }
