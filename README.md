@@ -25,7 +25,7 @@
 | Platform | How to install |
 |---|---|
 | macOS 26 or later, Apple silicon | `brew install --cask beetlebugorg/tap/lookout-marine` |
-| Ubuntu 24.04 or later, amd64 or arm64 | `sudo apt install ./lookout-marine_0.1.0_amd64.deb` |
+| Debian 12, Ubuntu 24.04, or later, amd64 or arm64 | `sudo apt install ./lookout-marine_0.1.0_amd64.deb` |
 | Windows 10 1809 or later, x64 | Unzip `LookoutMarine-0.1.0-windows-x64.zip`, run `LookoutMarine.exe` |
 | Android 7 or later, arm64 | Install `LookoutMarine-0.1.0-android-arm64.apk` |
 | iPhone and iPad | Build it with Xcode. Refer to [the build notes](https://beetlebugorg.github.io/lookout-marine/developer-guide/macos) |
