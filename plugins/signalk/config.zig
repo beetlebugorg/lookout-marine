@@ -57,9 +57,10 @@ pub const Connections = lk.connections(.{
         "Give its address, and everything switched on here feeds the same chart.",
     .empty = "No servers yet.",
     .add_label = "Add Server",
-    // A server announces its WEBSOCKET, on port 3000, and not the plain stream
-    // on 8375. A discovered row therefore arrives with the websocket switched
-    // on, or it would dial the web page.
+    // This is the WEBSOCKET of a server, on port 3000. A discovered row therefore
+    // arrives with the websocket switched on, or it would dial the web page. A
+    // server can announce its plain stream on 8375 too, as `_signalk-tcp._tcp`.
+    // It brings the same data, and one row for each server is enough.
     //
     // `_signalk-http._tcp` is the same server announced a second time, and
     // this plugin does not speak HTTP, so it is left alone.
