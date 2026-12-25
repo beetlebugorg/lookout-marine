@@ -17,7 +17,7 @@ cd lookout-marine
 Get Zig from [ziglang.org](https://ziglang.org/download/) and put its folder on your
 `PATH`. Another version of Zig does not build this source.
 
-## Building on Linux {#linux}
+## Building on Linux
 
 These steps are for Ubuntu 24.04 and for Debian 13.
 
@@ -56,7 +56,7 @@ free charts from NOAA.
 The app uses Wayland, and X11 when there is no Wayland. It needs a Vulkan driver. The
 software driver of Mesa is enough to try it, and it is slow.
 
-## Building on a Mac {#macos}
+## Building on a Mac
 
 The script builds everything and starts the app. It gets Zig 0.17.0 for you. The first
 time takes about 15 minutes.
@@ -74,7 +74,7 @@ the first build, a chart of Annapolis is there too:
 sh scripts/try-on-a-mac.sh mac $(find zig-pkg -name US5MD1MC.000 | head -1)
 ```
 
-## Building for an iPhone or an iPad {#iphone}
+## Building for an iPhone or an iPad
 
 You need a Mac with Xcode and its iOS platform.
 
@@ -87,7 +87,7 @@ For your own device, the keychain must have your Apple identity. Xcode must have
 profile for the device. The app has a name of its own there, so it does not replace an
 older Lookout.
 
-## Building on Windows {#windows}
+## Building on Windows
 
 You need Windows 10 or later on x64, and Git Bash.
 
@@ -98,7 +98,7 @@ sh scripts/package-windows.sh 1.0.0
 The script writes `LookoutMarine-1.0.0-windows-x64.zip`. Unpack it and start
 `LookoutMarine.exe`.
 
-## Making a package for Linux {#package}
+## Making a package for Linux
 
 ```sh
 scripts/package-linux.sh 1.0.0
@@ -126,7 +126,7 @@ times are from a computer with four cores:
 
 A build after a change does again only what the change touches.
 
-## Running the tests {#tests}
+## Running the tests
 
 | Command | What it tests | What it needs |
 |---|---|---|

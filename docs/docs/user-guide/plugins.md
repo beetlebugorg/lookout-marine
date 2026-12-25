@@ -90,7 +90,8 @@ Lookout never updates a plugin by itself, and a plugin cannot update itself.
 ## When a plugin stops
 
 A plugin with a fault is stopped, and what it drew goes away, so that no old
-picture looks new. Lookout starts it again after 1, 5, and 30 seconds. When the
+picture looks new. An alarm of it that nobody has answered stays and sounds until you
+answer it. Lookout starts it again after 1, 5, and 30 seconds. When the
 third try fails too, it stays off until the next start of Lookout.
 
 An alarm tells you when it matters on the water. It sounds when the plugin brought your

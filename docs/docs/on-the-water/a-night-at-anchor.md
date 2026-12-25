@@ -84,7 +84,7 @@ Pilot. The report names the section, such as 33 CFR 110.159.
 
 Lookout does not work this out for you. An example for the place on this page:
 
-| | |
+| What you add | In the example |
 |---|---|
 | Depth on the chart, at the deepest place in the circle | 5.1 m |
 | Highest tide of your stay, above that | 0.3 m |

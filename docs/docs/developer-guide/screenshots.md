@@ -47,7 +47,7 @@ stay as they are.
 Press **Shift+Command+4**, then the space bar, and click the window. Hold **Option** while
 you click to leave out the shadow.
 
-## Examining a picture {#examining}
+## Examining a picture
 
 Look at these in this order:
 
