@@ -11,4 +11,18 @@ flight-manual build -strict _site
 
 The order of the menu is in `site.fm`. The style is in `fm/style/`: `lookout.css` has the tokens of the design and the styles of the landing, the annotated screenshots, and the tabs. The plugin `fm/docusaurus.tcl` reads the front matter, the admonitions, the explicit heading ids, and the tabs of the pages.
 
+## The guide as a book
+
+Flight Manual can also set the pages as one PDF book, and a PDF of each page. `fm/style/pdf.style` has its look: IBM Plex Serif for the text, Inter for the headings, the navy of the app on the section numbers, and a page that is good in black and white. To build the book, add this key to `site.fm`:
+
+```
+pdf {
+    subtitle  {The guide}
+    publisher beetlebug
+    size      7.5x9.7
+}
+```
+
+The key is not in `site.fm` yet. The book cannot read WebP, and each picture of these pages is a WebP, so the book would have no pictures and `-strict` would fail. A Flight Manual that takes `NAME.jpg` beside `NAME.webp` for the book is on its way. Then each picture gets a JPEG beside it, and the key goes in.
+
 CI builds this site and deploys it to GitHub Pages. See `.github/workflows/docs.yml`.

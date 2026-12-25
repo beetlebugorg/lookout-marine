@@ -1,0 +1,32 @@
+# The PDF of the docs of Lookout Marine: the guide as a book, for print
+# and for a tablet beside the chart table.
+#
+# A book letter (IBM Plex Serif, a font of Flight Manual) for the
+# sentences that one reads. Inter, the letter of the app and of the
+# website, for all that one looks up: the titles, the numbers of the
+# sections, and the heads of the pages. So a heading of the book looks
+# like the page of the website with the same name.
+#
+# The page is good in black and white. The one color, the navy of the
+# app, is on the numbers of the sections and on the links, and each of
+# them also stands by its place. A note has a gray ground and a black
+# bar at its left, and a table has black rules.
+fonts {
+    serif      fm:fonts/IBMPlexSerif-Regular.ttf
+    italic     fm:fonts/IBMPlexSerif-Italic.ttf
+    bold       fm:fonts/IBMPlexSerif-SemiBold.ttf
+    bolditalic fm:fonts/IBMPlexSerif-SemiBoldItalic.ttf
+    sans       kit/fonts/Inter-Regular.ttf
+    sansbold   kit/fonts/Inter-Bold.ttf
+    mono       fm:fonts/IBMPlexMono-Regular.ttf
+    monobold   fm:fonts/IBMPlexMono-SemiBold.ttf
+}
+style {
+    size 10.4  leading 15  indent 14
+    code_size 8.4  code_leading 11.5
+    h1_size 30  h2_size 14  h3_size 11  head_size 7.5
+    inner 0.15  outer 0.12
+    text #1d1b17  gray #5d584e  link #1f3a6e  accent #1f3a6e
+    code_bg #f1eee6  aside_bg #f1eee6  aside_bar #1d1b17  rule #1d1b17
+    head_bold 1  number_inline 1
+}
