@@ -226,8 +226,8 @@ proc ready::Read {} {
     page::refresh
 }
 
-# An older Lookout did not mark each danger. Its charts draw until they are made
-# again, and as long as one of them is on, the line at the top says so.
+# An older Lookout did not mark each danger, and a new file can have a new one.
+# Such charts draw until they are made again, and as long as one of them is on, the line at the top says so.
 proc ready::Old {} {
     set n [llength $::chart::old]
     foreach s [::lookout::library list] { if {[dict get $s on]} { incr n [dict get $s outdated] } }

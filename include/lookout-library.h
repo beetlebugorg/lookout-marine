@@ -342,8 +342,9 @@ typedef struct {
      * band 1. `charts` and the vector files in `unprepared`, less any cell
      * with no band. Pictures are in no entry. */
     size_t band_count[6];
-    /* Of `charts`, those that an older engine made and that can miss a danger.
-     * They draw. With its source here, a chart is in `to_prepare` too. */
+    /* Of `charts`, those that can miss a danger: an older engine made them, or
+     * a new edition or an update came since. They draw. With its source here, a
+     * chart is in `to_prepare` too. */
     size_t outdated;
 } lookout_chart_set;
 
