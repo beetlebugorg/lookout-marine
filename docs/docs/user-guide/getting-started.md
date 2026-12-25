@@ -96,8 +96,8 @@ settings.
 ### Getting charts from NOAA
 
 Choose your waters, such as Maine to New Jersey. The page shows how many charts
-that is, and how large the download is. NOAA has three rules for its charts. Read them and
-press **I agree**, and the download starts.
+that is, and how large the download is. Press **Get them**. NOAA has three rules for its
+charts. Read them and press **I agree**, and the download starts.
 
 NOAA has new editions each week, and you are the one who must have the newest.
 **Look for new editions** can do that at each start, or each day. The line at the top of
