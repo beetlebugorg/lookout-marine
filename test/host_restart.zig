@@ -62,6 +62,8 @@ fn manifestWith(comptime id: []const u8, comptime trap_at_start: []const u8, com
         "{\"label\":\"Fixture\",\"tab\":\"advanced\",\"fields\":[" ++
         "{\"key\":\"mark\",\"label\":\"Mark\",\"kind\":\"number\",\"min\":0,\"max\":1000,\"default\":0}," ++
         "{\"key\":\"trap_at_start\",\"label\":\"Trap at start\",\"kind\":\"toggle\",\"default\":" ++ trap_at_start ++ "}," ++
+        "{\"key\":\"brings_position\",\"label\":\"Brings the position\",\"kind\":\"toggle\",\"default\":false}," ++
+        "{\"key\":\"brings_ships\",\"label\":\"Brings the ships\",\"kind\":\"toggle\",\"default\":false}," ++
         "{\"key\":\"trap_at_shutdown\",\"label\":\"Trap at shutdown\",\"kind\":\"toggle\",\"default\":false}]}," ++
         "{\"label\":\"Connections\",\"tab\":\"connections\",\"list\":{\"key\":\"connections\"," ++
         "\"add_label\":\"Add Gateway\"," ++
@@ -587,32 +589,48 @@ test "a plugin that fails its first start has its restarts, and then raises the 
 
 // The plugins for the instruments raise no alarm of their own. When one of them is
 // gone, the ships and the position go from the chart, and that must not be silent.
-test "a plugin that brings the ships has an alarm when it stops, and one that only draws has none" {
+// A boat with no instruments hears nothing of a plugin that never had a word to say.
+test "a plugin that brought the position or the ships has an alarm when it stops for good" {
     const alloc = std.testing.allocator;
-    var rig = try Rig.init(alloc, .{ .restart_backoff_ms = &.{ 30, 60, 90 } });
-    defer rig.deinit();
-    try rig.stage(true);
-    const Kind = struct { id: []const u8, manifest: []const u8 };
-    for ([_]Kind{
-        .{ .id = broken_id, .manifest = manifestWith(broken_id, "true", "\"vessel.publish\",\"ais.publish\"") },
-        .{ .id = trap_id, .manifest = manifestWith(trap_id, "true", "\"overlay.draw\"") },
-    }) |k| {
-        var name: [64]u8 = undefined;
-        try rig.tmp.dir.writeFile(io, .{ .sub_path = try std.fmt.bufPrint(&name, "{s}.manifest.json", .{k.id}), .data = k.manifest });
-    }
-    try rig.h.loadDir(rig.dir_path);
-    try rig.h.start();
-    try waitCount(rig.sink, "stopped after 3 failed restarts", 2);
-    var tries: usize = 0;
-    while (!rig.br.alertsUp() and tries < 200) : (tries += 1) broker.sleepMs(10);
+    const Case = struct { settings: []const u8, body: ?[]const u8 };
+    for ([_]Case{
+        .{ .settings = "\"brings_position\":true,\"brings_ships\":true", .body = "The position and the ships from it are missing now. Start Lookout again." },
+        .{ .settings = "\"brings_ships\":true", .body = "\"The ships from it are missing now. Start Lookout again." },
+        .{ .settings = "\"brings_position\":true", .body = "\"The position from it is missing now. Start Lookout again." },
+        .{ .settings = "\"mark\":1", .body = null },
+    }) |c| {
+        var rig = try Rig.init(alloc, .{ .restart_backoff_ms = &.{ 30, 60, 90 } });
+        defer rig.deinit();
+        try rig.stage(false);
+        try rig.tmp.dir.writeFile(io, .{ .sub_path = trap_id ++ ".manifest.json", .data = manifestWith(trap_id, "false", "\"overlay.draw\",\"vessel.publish\",\"ais.publish\"") });
+        try rig.h.loadDir(rig.dir_path);
+        const trap = rig.h.find(trap_id) orelse return error.TrapNotLoaded;
+        var buf: [128]u8 = undefined;
+        try rig.h.configSet(trap_id, try std.fmt.bufPrint(&buf, "{{{s}}}", .{c.settings}));
+        try rig.h.start();
 
-    var up: std.ArrayList(u8) = .empty;
-    defer up.deinit(alloc);
-    try rig.br.alertsJson(&up);
-    try std.testing.expectEqual(@as(usize, 1), std.mem.count(u8, up.items, "\"severity\""));
-    try std.testing.expect(std.mem.indexOf(u8, up.items, "\"plugin\":\"" ++ broken_id ++ "\",\"severity\":\"alarm\",\"title\":\"Trap fixture has stopped\"") != null);
-    try std.testing.expect(std.mem.indexOf(u8, up.items, "What it reads from your boat is missing now") != null);
-    rig.h.stop();
+        // It breaks once and comes back, and that makes no sound.
+        rig.br.push(trap.index, broker.Kind.timer, trap_timer_id, "");
+        try waitCount(rig.sink, "restarted (attempt 1 of 3)", 1);
+        try std.testing.expect(!rig.br.alertsUp());
+
+        try rig.h.configSet(trap_id, "{\"trap_at_start\":true}");
+        try waitCount(rig.sink, "events, new settings", 1);
+        rig.br.push(trap.index, broker.Kind.timer, trap_timer_id, "");
+        try waitCount(rig.sink, "stopped after 3 failed restarts", 1);
+        var tries: usize = 0;
+        while (!rig.br.alertsUp() and tries < 40) : (tries += 1) broker.sleepMs(10);
+
+        var up: std.ArrayList(u8) = .empty;
+        defer up.deinit(alloc);
+        try rig.br.alertsJson(&up);
+        try std.testing.expectEqual(@as(usize, if (c.body == null) 0 else 1), std.mem.count(u8, up.items, "\"severity\""));
+        if (c.body) |body| {
+            try std.testing.expect(std.mem.indexOf(u8, up.items, "\"severity\":\"alarm\",\"title\":\"Trap fixture has stopped\"") != null);
+            try std.testing.expect(std.mem.indexOf(u8, up.items, body) != null);
+        }
+        rig.h.stop();
+    }
 }
 
 test "two plugins that stop have an alarm each" {

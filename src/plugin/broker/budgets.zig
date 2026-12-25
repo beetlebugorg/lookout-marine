@@ -112,6 +112,9 @@ pub const Budget = enum {
 /// wrote for itself.
 pub const max_budget_note = 24;
 
+/// What a plugin has brought since the app started.
+pub const Brought = struct { position: bool = false, ships: bool = false };
+
 /// What a native needs to know about its caller. The host allocates one per
 /// plugin and hands its address to `Instance.setUserData`, so every native
 /// reaches it with one `Instance.user_data`.
@@ -160,6 +163,10 @@ pub const Plugin = struct {
     /// False once the plugin has trapped or been shut down: natives from an
     /// in-flight call still work, but nothing new is delivered.
     enabled: bool = true,
+    /// What it has brought since the app started, for the words of the alarm when
+    /// it stops for good. A restart keeps this. Only the thread of the plugin
+    /// writes and reads it.
+    brought: Brought = .{},
     /// Its vessel-store subscription, once it has called `subscribe`.
     sub: ?vstore.SubId = null,
     ais_sub: bool = false,

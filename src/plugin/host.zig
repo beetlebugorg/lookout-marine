@@ -2147,10 +2147,7 @@ pub const Host = struct {
             .{ e.restarts, plural(e.restarts), reason },
         );
         setFaultStatus(e, "stopped after {d} failed restart{s}: {s}", .{ e.restarts, plural(e.restarts), reason });
-        // One that only draws is missed on the chart, and makes no sound.
-        const brings = e.grants.contains(.vessel_publish) or e.grants.contains(.ais_publish);
-        const alarms = e.grants.contains(.alerts_raise);
-        if (brings or alarms) self.br.alarmStopped(index, e.manifest.name, brings, alarms);
+        self.br.alarmStopped(index, e.manifest.name, e.grants.contains(.alerts_raise));
     }
 
     fn deliverTo(self: *Host, index: u32, kind: u32, handle: u64, payload: []const u8) void {

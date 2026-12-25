@@ -55,6 +55,7 @@ pub fn start(s: lk.Start) !void {
         @trap();
     }
     draw();
+    bring(s.config);
     lk.status("running", "started", .{});
 }
 
@@ -99,6 +100,15 @@ fn draw() void {
     var ov = lk.Overlay.init(&buf);
     ov.symbol("trap", .target, lon, lat, 0, .target, 1.0);
     _ = ov.send();
+}
+
+/// What a plugin for the instruments does. A setting says what it brings, and
+/// without the setting the plugin brings nothing.
+fn bring(config: std.json.Value) void {
+    if (flag(config, "brings_position"))
+        _ = lk.publishJson("{\"updates\":[{\"path\":\"navigation.position\",\"value\":{\"lat\":38.985,\"lon\":-76.475}}]}");
+    if (flag(config, "brings_ships"))
+        _ = lk.aisUpsertJson("{\"targets\":[{\"mmsi\":366999001,\"lat\":38.98,\"lon\":-76.47}]}");
 }
 
 /// A toggle arrives as a JSON bool, which is neither of the two readers the
