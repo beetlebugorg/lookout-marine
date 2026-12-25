@@ -595,8 +595,9 @@ export fn lookout_scheme_shown(h: ?*lookout) c_int {
     defer l.apiUnlock();
     return @intCast(l.schemeShown());
 }
-/// Live overscale factor (>= 1): how far the view is zoomed past the deepest
-/// data at the centre. Show an overscale indication when > ~1.05 (S-52 wants
+/// Live overscale factor (>= 1): how much larger than its survey the chart is
+/// drawn, for the chart in view that is enlarged the most. Show an overscale
+/// indication when > ~1.05 (S-52 wants
 /// overscale INDICATED, not forbidden).
 export fn lookout_overscale(h: ?*lookout) f64 {
     const l = locked(h);
