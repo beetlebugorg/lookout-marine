@@ -76,6 +76,10 @@ pub const Set = extern struct {
     /// Files with the name of a chart that the engine cannot read and that are not
     /// damaged, as far as Lookout knows: such as an encrypted chart. Not in `refused`.
     unknown: usize = 0,
+    /// Of `charts`, those that lack an update: it is damaged, or one before it is
+    /// missing, or the file of the chart was cut. They draw as the others do. With
+    /// a newer file here, a chart counts in `outdated` and not in this one.
+    incomplete: usize = 0,
 };
 
 /// One chart that can be handed to the engine, and the dataset it holds.
@@ -124,6 +128,8 @@ const Row = struct {
     unread: usize = 0,
     /// Files of the last scan with the name of a chart and in no form the engine knows
     unknown: usize = 0,
+    /// See `Set.incomplete`
+    incomplete: usize = 0,
     /// Every chart in this set that can be handed to the engine now, sorted.
     openable: []Openable = &.{},
     /// Every file the scan found, as the scan found it. A shell bakes from
@@ -573,6 +579,7 @@ pub const Sets = struct {
                 .band_count = r.band_count,
                 .outdated = r.outdated,
                 .unknown = r.unknown,
+                .incomplete = r.incomplete,
             });
             p.* = dst;
         }
@@ -1191,13 +1198,14 @@ pub const Sets = struct {
         var hi: u8 = 0;
         var bands: [6]usize = @splat(0);
         var outdated: usize = 0;
+        var incomplete: usize = 0;
         // The prepared charts first, then whatever the source folder still
         // holds that they did not replace.
         if (prepared) |p| {
             for (p.cells) |c| {
                 if (c.kind == .source) continue;
                 charts += 1;
-                if (c.facts.outdated or stale.contains(library.stemOf(c.name))) outdated += 1;
+                if (c.facts.outdated or stale.contains(library.stemOf(c.name))) outdated += 1 else if (c.facts.incomplete) incomplete += 1;
                 openable.append(self.gpa, self.openableOf(c, &known) catch continue) catch {};
                 if (c.band >= 1 and c.band <= 6) {
                     if (lo == 0 or c.band < lo) lo = c.band;
@@ -1216,7 +1224,7 @@ pub const Sets = struct {
                 unprepared += 1;
             } else {
                 charts += 1;
-                if (c.facts.outdated) outdated += 1;
+                if (c.facts.outdated) outdated += 1 else if (c.facts.incomplete) incomplete += 1;
                 openable.append(self.gpa, self.openableOf(c, &known) catch continue) catch {};
             }
             if (c.band >= 1 and c.band <= 6) {
@@ -1260,6 +1268,7 @@ pub const Sets = struct {
             r.outdated = outdated;
             r.unread = scan.refused;
             r.unknown = scan.unknown;
+            r.incomplete = incomplete;
             r.scanned = true;
             r.last_scan = number;
             // The agency when the charts agree on one, else the folder name.
@@ -2469,6 +2478,44 @@ test "a chart of an older engine draws, and is made again when its source is her
         return;
     }
     return error.NoRow;
+}
+
+/// An engine that finds each prepared chart without one of its updates.
+fn gapEngine(ctx: ?*anyopaque, alloc: std.mem.Allocator, path: []const u8, out: *std.ArrayList(library.InventoryRow)) bool {
+    if (!olderEngine(ctx, alloc, path, out)) return false;
+    const row = &out.items[out.items.len - 1];
+    row.incomplete = row.outdated;
+    row.outdated = false;
+    return true;
+}
+
+test "a chart that lacks an update is counted, and one with a newer file is only old" {
+    var f = try Fixture.init();
+    defer f.deinit();
+    const src = try f.folderNamed("Set A", &.{"US5MD1MC.000"});
+    defer t.allocator.free(src);
+    const root = try f.folderNamed("Prepared", &.{});
+    defer t.allocator.free(root);
+    sleepMs(20);
+    try prepare(&f, "Set A", "US5MD1MC");
+
+    const s = try Sets.open(t.allocator, f.io, f.store, root, gapEngine);
+    defer s.close();
+    try t.expect(s.add(src));
+    settle(s);
+    try t.expectEqual(@as(usize, 1), s.all()[0].charts);
+    try t.expectEqual(@as(usize, 1), s.all()[0].incomplete);
+    try t.expectEqual(@as(usize, 0), s.all()[0].outdated);
+    // To make it again from the same files gives the same chart.
+    try t.expectEqual(@as(usize, 0), s.all()[0].to_prepare);
+
+    // The files came again: now there is something to do.
+    sleepMs(20);
+    try f.tmp.dir.writeFile(f.io, .{ .sub_path = "Set A/US5MD1MC.000", .data = "the whole chart" });
+    try t.expect(s.rescan(src));
+    settle(s);
+    try t.expectEqual(@as(usize, 0), s.all()[0].incomplete);
+    try t.expectEqual(@as(usize, 1), s.all()[0].outdated);
 }
 
 test "a set counts its vector charts by band, prepared or not" {

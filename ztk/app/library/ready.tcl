@@ -263,7 +263,7 @@ proc ready::Read {} {
 }
 
 # An older Lookout did not mark each danger, and a new file can have a new one.
-# Such charts draw until they are made again, and as long as one of them is on, the line at the top says so.
+# So can a chart that lacks an update. Such charts draw until they are made again, and as long as one of them is on, the line at the top says so.
 proc ready::Old {} {
     set n [llength $::chart::old]
     # New editions from NOAA are here some seconds before their charts are ready,
@@ -271,8 +271,10 @@ proc ready::Old {} {
     set noaa [::lookout::noaa state]
     set busy [expr {$noaa ne "" && [noaa::Busy $noaa]}]
     foreach s [::lookout::library list] {
-        if {![dict get $s on] || ![dict get $s outdated] || ($busy && [dict get $s noaa])} continue
-        incr n [dict get $s outdated]
+        if {![dict get $s on]} continue
+        # No new edition comes by itself for a chart that lacks an update.
+        incr n [dict getdef $s incomplete 0]
+        if {!($busy && [dict get $s noaa])} { incr n [dict get $s outdated] }
     }
     hud::status old [expr {$n ? "Old charts can miss a danger" : ""}] {page::open Charts}
 }

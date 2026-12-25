@@ -158,6 +158,7 @@ pub const Set = extern struct {
     band_count: [6]usize = @splat(0),
     outdated: usize = 0,
     unknown: usize = 0,
+    incomplete: usize = 0,
 };
 /// `lookout_file_kind`
 pub const FileKind = enum(c_int) { baked = 0, source = 1, update = 2, raster = 3, raster_source = 4, other = 5, _ };

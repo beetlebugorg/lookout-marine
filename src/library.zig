@@ -176,6 +176,8 @@ pub const Facts = struct {
     update: u32 = 0,
     /// An older engine made this chart, and it can miss a danger.
     outdated: bool = false,
+    /// This prepared chart lacks an update, or its file was cut.
+    incomplete: bool = false,
 };
 
 /// What a baked archive turned out to hold.
@@ -212,6 +214,8 @@ pub const InventoryRow = struct {
     update: u32 = 0,
     /// An older engine made this chart, and it can miss a danger.
     outdated: bool = false,
+    /// This prepared chart lacks an update, or its file was cut.
+    incomplete: bool = false,
 };
 
 /// What a path holds. Appends a row per file that looks like a chart and
@@ -489,6 +493,7 @@ pub fn scanWith(
                         else
                             r.update,
                         .outdated = r.outdated,
+                        .incomplete = r.incomplete,
                     },
                 };
                 if (picture) try raster.append(alloc, cell) else try cells.append(alloc, cell);

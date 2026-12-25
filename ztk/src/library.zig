@@ -625,6 +625,7 @@ pub const Library = struct {
                     .{ "refused", .{ .int = @intCast(x.refused) } },
                     .{ "outdated", .{ .int = @intCast(x.outdated) } },
                     .{ "unknown", .{ .int = @intCast(x.unknown) } },
+                    .{ "incomplete", .{ .int = @intCast(x.incomplete) } },
                     .{ "noaa", .{ .int = @intFromBool(x.managed != 0) } },
                     .{ "size", .{ .int = @intCast(x.bytes) } },
                     .{ "bands", .{ .dict = bands } },

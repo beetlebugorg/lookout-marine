@@ -351,6 +351,10 @@ typedef struct {
      * not damaged, as far as Lookout knows: such as an encrypted chart. Not in
      * `refused`. */
     size_t unknown;
+    /* Of `charts`, those that lack an update: it is damaged, or one before it is
+     * missing, or the file of the chart was cut. They draw as the others do, so say
+     * it. With a newer file here, a chart counts in `outdated` and not in this one. */
+    size_t incomplete;
 } lookout_chart_set;
 
 /* Load the saved list off `store` and start the background scans.
