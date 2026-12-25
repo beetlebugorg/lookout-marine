@@ -302,8 +302,8 @@ pub const Warning = struct {
     along: f64,
     seconds: f64,
     value: f64,
-    /// Which one of the finds of the last look it is
-    find: usize = 0,
+    /// Which one of the finds of this look it is, or null when this look missed it
+    find: ?usize = null,
 };
 
 pub const Watch = struct {
@@ -349,7 +349,7 @@ pub const Watch = struct {
         }
         const f = near orelse {
             w.seen = 0;
-            if (w.state.warning == null) return false;
+            if (w.state.warning) |*warning| warning.find = null else return false;
             w.missed +|= 1;
             if (w.missed >= s.gone) w.state.warning = null;
             return false;

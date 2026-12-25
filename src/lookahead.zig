@@ -128,8 +128,9 @@ pub const Look = struct {
         self.dumb = 0;
         const anew = self.watch.look(boat, way, finds.list[0..finds.n], rules);
         const w = self.watch.state.warning orelse return self.end();
+        // A look that misses it for a moment changes no word and no place.
+        const at = finds.of[w.find orelse return];
         var words: [160]u8 = undefined;
-        const at = finds.of[w.find];
         self.up = true;
         self.br.hostAlarm(.{
             .severity = .alarm,
@@ -236,6 +237,8 @@ test "the words of a danger ahead" {
 const Rock = struct {
     east: f64 = 1000,
     works: bool = true,
+    /// Only two buoys, as in a look that misses the rock
+    misses: bool = false,
     asked: usize = 0,
     contour: f64 = 0,
 
@@ -246,6 +249,10 @@ const Rock = struct {
         if (!self.works) return false;
         const from = points[0].lon * 111_320;
         const to = points[points.len - 1].lon * 111_320;
+        if (self.misses) {
+            for ([_]f64{ 1, 2 }) |m| cb.find.?(cb.ctx, &.{ .kind = 6, .along_m = m, .until_m = m, .lon = 800.0 / 111_320.0, .cls = "BOYCAR", .cls_len = 6 });
+            return true;
+        }
         if (self.east < @min(from, to) or self.east > @max(from, to)) return true;
         for ([_]cc.tile57_way_find{
             .{ .kind = 6, .along_m = 1, .until_m = 1, .cls = "BOYLAT", .cls_len = 6 },
@@ -296,6 +303,15 @@ test "a rock ahead raises one alarm, and a boat that turns away ends it" {
     try t.expectEqualStrings("About 50 seconds, 250 m. The chart has 0.8 m of water there.", a.body);
     const at = br.alertPlace(a.id, 0).?;
     try t.expectApproxEqAbs(1000, at.lon * 111_320, 0.1);
+
+    // From Iris: a look that misses the rock and sees two buoys changes nothing.
+    rock.misses = true;
+    for (0..4) |_| {
+        try sail.go(90, 1);
+        try t.expectEqualStrings("Rock ahead", br.alerts.items[0].title);
+        try t.expectApproxEqAbs(1000, br.alertPlace(br.alerts.items[0].id, 0).?.lon * 111_320, 0.1);
+    }
+    rock.misses = false;
 
     // Answered, it stays quiet for this rock.
     try t.expect(br.ackAlert(a.id));
