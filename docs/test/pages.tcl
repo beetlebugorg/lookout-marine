@@ -19,7 +19,8 @@
 #   names   Each `lookout_NAME`, LOOKOUT_NAME, and `lk.NAME`, and each path of
 #           the repository, is in the source.
 #   app     Each **Name** of the user guide that a person can press or read
-#           stands in the app, in capitals or not. A number in it can be any.
+#           stands in the app, in capitals or not. A number in it can be any. A
+#           stressed sentence with its full stop is no name.
 #
 # A page can name a thing that is not there on purpose, such as the plugin that
 # a reader makes, or stress words that are no name. A comment on the page says
@@ -67,12 +68,18 @@ proc known {word} {
     if {![info exists ::known($word)]} { set ::known($word) [expr {[string first $word [source_text]] >= 0}] }
     return $::known($word)
 }
-# A folder counts by the files in it.
+# A folder counts by the files in it. The pages of the app name a file from ztk/,
+# a word in capitals such as NAME can be any, and the packages come with a build.
 proc is_path {path} {
     set path [string trimright $path /]
-    if {[dict exists $::files $path]} { return 1 }
-    foreach f [dict keys $::files] { if {[string match $path/* $f] || [string match $path $f]} { return 1 } }
-    return 0
+    if {[string match *zig-pkg/* $path/]} { return 1 }
+    regsub -all {\m[A-Z]{2,}\M} $path * like
+    foreach p [list $path ztk/$path] { if {[dict exists $::files $p]} { return 1 } }
+    foreach p [list $path $like ztk/$path] {
+        foreach f [dict keys $::files] { if {[string match $p/* $f] || [string match $p $f]} { return 1 } }
+    }
+    # A picture that the reader makes: its folder is there.
+    return [expr {$like ne $path && [string match "*\\**" [file tail $like]] && [file isdirectory [file dirname $path]]}]
 }
 
 # The steps and the options that a build.zig names, and those of Zig itself.
@@ -294,7 +301,10 @@ proc check_page {page} {
                 if {!$guide} continue
                 foreach {- place} [regexp -all -inline -indices {\*\*([^*]+)\*\*} $text] {
                     lassign $place from to
-                    regsub -all {\s+} [string trimright [string range $text $from $to] ".: \n"] " " name
+                    # "**No boat.** The gateway sends ..." begins a part, and
+                    # "**A filled diamond** is ..." tells what a picture means.
+                    if {[string index $text $to] eq "." || [regexp {^An? } [string range $text $from $to]]} continue
+                    regsub -all {\s+} [string trimright [string range $text $from $to] ": \n"] " " name
                     if {$name in $allowed || [in_app $name]} continue
                     fault $page [expr {$line + [regexp -all \n [string range $text 0 $from]]}] "the app has no words \"$name\""
                 }
