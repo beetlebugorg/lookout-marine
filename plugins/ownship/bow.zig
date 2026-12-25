@@ -29,6 +29,11 @@ const rounding_mps: f64 = 0.01 * knot_mps;
 
 pub const Bow = struct {
     following: bool = false,
+    /// The boat makes way, or nothing says its speed. The heading line needs it:
+    /// at anchor a line from the bow reads as if the boat went there. The speeds
+    /// are the ones of `follow_mps`, as the question is the same: is it more than
+    /// the noise of the GPS?
+    under_way: bool = true,
     /// The last direction that was known. The hull keeps it, because the symbol
     /// needs some angle and north would be a guess as well. The heading line is
     /// what says that the direction is live, and it goes.
@@ -37,6 +42,8 @@ pub const Bow = struct {
     /// The direction of the bow, or null when nobody knows it. A course with no
     /// speed beside it can be noise, so it does not count.
     pub fn update(self: *Bow, compass: ?f64, course: ?f64, speed_mps: ?f64) ?f64 {
+        const way = if (self.under_way) release_mps else follow_mps;
+        self.under_way = if (speed_mps) |v| v >= way - rounding_mps else true;
         const limit = if (self.following) release_mps else follow_mps;
         self.following = course != null and (speed_mps orelse 0) >= limit - rounding_mps;
         const live = compass orelse (if (self.following) course else null);
@@ -86,4 +93,20 @@ test "a course with no speed does not turn the hull" {
     var b = Bow{};
     try t.expect(b.update(null, 200, null) == null);
     try t.expect(b.update(null, null, kn(5)) == null);
+}
+
+test "a boat at anchor with a compass turns its hull and is not under way" {
+    var b = Bow{};
+    try t.expectEqual(@as(?f64, 10), b.update(10, null, kn(5)));
+    try t.expect(b.under_way);
+    try t.expectEqual(@as(?f64, 40), b.update(40, null, kn(0.3)));
+    try t.expect(!b.under_way);
+    // The current pushes the boat at its anchor, and the line does not blink.
+    _ = b.update(41, null, kn(0.8));
+    try t.expect(!b.under_way);
+    _ = b.update(42, null, kn(1.0));
+    try t.expect(b.under_way);
+    // With a compass and no speed nobody knows, and the line stays.
+    _ = b.update(42, null, null);
+    try t.expect(b.under_way);
 }

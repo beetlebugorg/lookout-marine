@@ -18,7 +18,8 @@ than about 9 mm on the screen.
 Two lines run out of it.
 
 - **The heading line** is short and always has the same length. It shows where the
-  bow points, from the compass.
+  bow points, from the compass. At anchor it goes, so that it does not read as a way
+  that the boat makes. It comes back at one knot.
 - **The course line** is longer and has a small circle on its end. It shows your
   way over the ground, from the GPS. It reaches as far as you travel in six
   minutes. You can change that time under **Ships** in the settings.
