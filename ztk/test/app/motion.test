@@ -156,6 +156,20 @@ test motion.card-1 {a small card fades as one, whatever form a page has} -setup 
     lappend out [winfo exists .part]
 } -cleanup rest -result {m-soft {m-softout m-thin} {} 0}
 
+test motion.grow-9 {a slow picture, and then more rows: the page gets a new place in the middle of its way and never goes back} -setup { moving phone; set ::motion::way grow } -body {
+    set ::tops {}
+    trace add execution motion::Edge leave {apply {{args} { lappend ::tops [dict get [place info .page] -y] }}}
+    page::open Settings
+    wait 60
+    # One picture takes 150 ms, as when many charts get ready, and the page needs 40 points more.
+    incr ::now 150
+    set at [motion::at .page]
+    place .page {*}$at -y [expr {[dict get $at -y] - 40}] -height [expr {[dict get $at -height] + 40}]
+    motion::in .page sheet
+    wait 500
+    list [expr {[llength $::tops] > 6}] [expr {$::tops eq [lsort -integer -decreasing $::tops]}] [expr {[lindex $::tops end] == [dict get $at -y] - 40}]
+} -cleanup { trace remove execution motion::Edge leave [lindex [trace info execution motion::Edge] 0 1]; rest } -result {1 1 1}
+
 test motion.slide-1 {the other form goes the whole way from the edge} -setup { moving phone; set ::motion::way slide } -body {
     page::open Settings
     update
