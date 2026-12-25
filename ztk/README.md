@@ -401,7 +401,9 @@ ZTK_HEADLESS=1 zig-out/bin/lookout test/core/chart.tcl    # the commands with th
 
 With a core that has no plugin host, give `-Dplugins=false` to the build of the app.
 
-The program needs Vulkan (Mesa's software driver is enough), libpng, libwebp, and `glslc`. Only the build for Linux on x86-64 was tried. `build.zig` has the libraries of macOS and Windows from `chart/build.zig`, and nobody has run them for this program.
+The program needs Vulkan (Mesa's software driver is enough), libpng, libwebp, and `glslc`. The builds for Linux on x86-64 and for Windows on x64 were tried. `build.zig` has the libraries of macOS from `chart/build.zig`, and nobody has run them for this program.
+
+**For Windows,** in Git Bash with Zig 0.17: `sh scripts/package-windows.sh VERSION` makes `LookoutMarine-VERSION-windows-x64.zip`, the Windows zip of a release, and the job windows of `release.yml` runs it. It builds the core for windows-gnu, then `zig build package -Dtarget=x86_64-windows-gnu` here writes `zig-out/package/LookoutMarine/`: `LookoutMarine.exe`, with `app/` and `plugins/` beside it. `ztk bundle --runner` gives the program its icon, its name, its version, and no console window, so `main.zig` asks `ztk.appbin.own` on Windows for the app slot that the bundle needs. The app stays in `app/`.
 
 **For an iPhone or iPad,** on a Mac with Xcode: `sh scripts/package-iphone.sh CHART.pmtiles` makes `zig-out/iphone/LookoutMarine.app` for the simulator, with that chart in it. The script says how to make it for a device. `main.zig` has a second start there, because UIKit calls the program. The `std.Io` of iOS opens and reads files, and each other function of it fails: use `disk.zig` for the rest.
 

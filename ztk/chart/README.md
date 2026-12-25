@@ -172,7 +172,7 @@ The first run on a real Pi was on 2026-12-23: a Raspberry Pi 5 with 4 GB, Debian
 
 macOS needs no other library: the core has libpng and libwebp in it. `US5MD1MC.000` is in the repository tile57-testsuite, and in `bindings/go/testdata` of tile57. The bench needs a display: the headless backend draws no window.
 
-The folder of a Windows release, with the plugin host and the plugins:
+A folder with this test program for Windows, with the plugin host and the plugins:
 
 ```sh
 bash scripts/build-wamr.sh windows-x64-gnu
@@ -182,4 +182,4 @@ zig ar d zig-out/lib/libtile57.a compiler_rt.obj
 cd ztk/chart && zig build package -Dtarget=x86_64-windows-gnu -Doptimize=fast -Dplugins=true -Dversion=VERSION -Dplugin-dir=../../zig-out/plugins-bundled
 ```
 
-`scripts/package-windows.sh VERSION` runs these steps and zips the folder as `LookoutMarine-VERSION-windows-x64.zip`, the name of the Windows zip of a release. The job windows of `release.yml` runs it. The steps write `zig-out/package/LookoutMarine/`: `LookoutMarine.exe`, made by `ztk bundle` of the pinned ztk with the icon, the name, and the version, and `plugins/`. The program asks `ztk.appbin.own` for its payload, so it has the app slot that `ztk bundle --runner` needs. macOS needs its frameworks in place of Vulkan. `US5MD1MC.000` is in the repository tile57-testsuite. The bench needs a display: the headless backend draws no window.
+The steps write `zig-out/package/LookoutMarine/`: `LookoutMarine.exe`, made by `ztk bundle` of the pinned ztk with the icon, the name, and the version, and `plugins/`. The program asks `ztk.appbin.own` for its payload, so it has the app slot that `ztk bundle --runner` needs. The Windows zip of a release holds the app of `ztk/` in place of this program: `scripts/package-windows.sh` in `../README.md`. macOS needs its frameworks in place of Vulkan. `US5MD1MC.000` is in the repository tile57-testsuite. The bench needs a display: the headless backend draws no window.
