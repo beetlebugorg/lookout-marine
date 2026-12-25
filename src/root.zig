@@ -5382,7 +5382,7 @@ test "a NOAA download on its own handle runs through two chart handles closing" 
     try std.testing.expectEqual(@as(u32, 1), st.done);
 }
 
-test "a frame with the phase profile on stays within 256 KB of stack" {
+test "a frame with the phase profile on stays within the limit of the stack" {
     // A shell's UI thread has 1 MB on Windows. The profile's rows are 512 KB,
     // and prepareFrame and render test for a profile on every frame. The
     // thread is larger, and the probe measures how deep the frames went (see
@@ -5422,7 +5422,7 @@ test "a frame with the phase profile on stays within 256 KB of stack" {
     th.join();
     try std.testing.expect(l.frame_prof.?.n > 0);
     std.debug.print("frame stack: {d} KB\n", .{used / 1024});
-    try std.testing.expect(used < 256 * 1024);
+    try std.testing.expect(used < stackprobe.limit);
 }
 
 test "a chart added to one that the compositor refuses shows, and the first alone does too" {
