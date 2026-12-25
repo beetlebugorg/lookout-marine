@@ -608,7 +608,8 @@ int  lookout_withdrawn(lookout *h);
  * it, and nothing bright stands beside a dark chart. */
 int  lookout_scheme_shown(lookout *h);
 /* The current view's 1:N scale denominator (for the HUD), from the camera math. */
-/* Live overscale factor (>=1); indicate when > ~1.05. */
+/* Live overscale factor (>=1), of the chart in view that is enlarged the most;
+ * indicate when > ~1.05. */
 double lookout_overscale(lookout *h);
 double lookout_scale_denominator(lookout *h);
 
