@@ -185,7 +185,7 @@ proc core::screen {} {
         }
         return
     }
-    does setup {verb args} { if {$args ne ""} { set ::core::done $args }; return $::core::done }
+    does setup {verb args} { if {$verb eq "damaged"} { return [expr {[info exists ::core::damaged] ? $::core::damaged : ""}] }; if {$args ne ""} { set ::core::done $args }; return $::core::done }
     does alert {verb args} { if {$verb eq "list"} { return $::core::alerts } }
     does plugin {verb args} {
         if {$verb eq "config" && [llength $args] == 4} {

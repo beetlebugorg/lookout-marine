@@ -21,9 +21,10 @@
 //! produce: both read the file, both write it, and the second write loses the
 //! first one's group.
 //!
-//! A FILE THAT WILL NOT PARSE is set aside as `<name>.broken` before an empty
-//! store replaces it. The next write overwrites the live file either way. The
-//! copy keeps a mariner's library recoverable.
+//! A FILE THAT WILL NOT PARSE is set aside as `<name>.broken-<ms>-<n>` before an
+//! empty store replaces it, so each damaged copy stays and a mariner's library
+//! is recoverable. `aside` names the copy for the shell to say so. When the file
+//! can not be set aside, the store never writes, and the file stays as it is.
 
 const std = @import("std");
 
@@ -92,6 +93,11 @@ pub const Store = struct {
     /// Set when a write to the file failed, so `flush` says so once rather
     /// than on every change.
     said_write_failed: bool = false,
+    /// False while a file is there that did not read and could not be moved: a
+    /// write would land on it.
+    may_write: bool = true,
+    /// The copy that `load` made of a damaged file, else null.
+    aside: ?[:0]u8 = null,
 
     /// Open the store under `dir`, reading `settings.ini` if it is there. The
     /// directory is made at the first write, so a shell that only reads leaves
@@ -119,6 +125,7 @@ pub const Store = struct {
         self.groups.deinit(self.gpa);
         self.mu.unlock();
         self.reads.deinit();
+        if (self.aside) |a| self.gpa.free(a);
         self.gpa.free(self.path);
         self.gpa.destroy(self);
     }
@@ -323,13 +330,15 @@ pub const Store = struct {
         };
     }
 
-    /// Keep a file that will not parse, under `<name>.broken`, so a mariner's
+    /// Keep a file that did not read under a name of its own, so a mariner's
     /// library and settings are recoverable after the damage.
     fn setAside(self: *Store) void {
-        const broken = std.fmt.allocPrintSentinel(self.gpa, "{s}.broken", .{self.path}, 0) catch return;
-        defer self.gpa.free(broken);
+        self.may_write = false;
+        const broken = atomicfile.asideName(self.gpa, self.path, clock.wallMs()) catch return;
         const cwd = std.Io.Dir.cwd();
-        cwd.rename(self.path, cwd, broken, self.io) catch return;
+        cwd.rename(self.path, cwd, broken, self.io) catch return self.gpa.free(broken);
+        self.aside = broken;
+        self.may_write = true;
     }
 
     /// One object of groups, each an object of keys.
@@ -402,6 +411,7 @@ pub const Store = struct {
     fn flushLocked(self: *Store) void {
         if (self.dirty_at == null) return;
         self.dirty_at = null;
+        if (!self.may_write) return;
 
         var out: std.ArrayList(u8) = .empty;
         defer out.deinit(self.gpa);
@@ -811,6 +821,49 @@ test "removing the last key of a group leaves the group out of the file" {
     , text);
 }
 
+fn expectAside(s: *Store, want: []const u8) !void {
+    const kept = try std.Io.Dir.cwd().readFileAlloc(s.io, s.aside.?, t.allocator, .limited(1 << 20));
+    defer t.allocator.free(kept);
+    try t.expectEqualStrings(want, kept);
+}
+
+test "a second damaged file does not write over the copy of the first" {
+    var f = try Fixture.init();
+    defer f.deinit();
+    try f.write(file_name, "the first\n");
+    const one = try f.open();
+    defer one.close();
+    try f.write(file_name, "the second\n");
+    const two = try f.open();
+    defer two.close();
+    try expectAside(one, "the first\n");
+    try expectAside(two, "the second\n");
+
+    // A good file has no copy.
+    try f.write(file_name, "{}");
+    const good = try f.open();
+    defer good.close();
+    try t.expectEqual(null, good.aside);
+}
+
+test "a file that can not be set aside is never written over" {
+    var f = try Fixture.init();
+    defer f.deinit();
+    try f.write(file_name, "still here\n");
+    {
+        const s = try f.open();
+        defer s.close();
+        // As if the rename had failed: the file is in its place again.
+        try f.write(file_name, "still here\n");
+        s.may_write = false;
+        s.setNumber(group_view, "zoom", 15);
+        try t.expectEqualStrings("15", s.text(group_view, "zoom").?);
+    }
+    const text = try f.read();
+    defer t.allocator.free(text);
+    try t.expectEqualStrings("still here\n", text);
+}
+
 test "a file that will not parse is set aside and the store starts empty" {
     var f = try Fixture.init();
     defer f.deinit();
@@ -820,13 +873,10 @@ test "a file that will not parse is set aside and the store starts empty" {
         const s = try f.open();
         defer s.close();
         try t.expectEqual(@as(usize, 0), s.keys(group_view).len);
+        try expectAside(s, "this is not a settings file at all\n");
         // The next write replaces the live file.
         s.setNumber(group_view, "zoom", 15);
     }
-
-    const broken = try f.tmp.dir.readFileAlloc(f.io, file_name ++ ".broken", t.allocator, .limited(1 << 20));
-    defer t.allocator.free(broken);
-    try t.expectEqualStrings("this is not a settings file at all\n", broken);
 
     const text = try f.read();
     defer t.allocator.free(text);

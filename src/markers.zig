@@ -280,14 +280,9 @@ pub const Store = struct {
         return if (bad) .some_bad else .clean;
     }
 
-    var broken_serial: std.atomic.Value(u32) = .init(0);
-
-    /// A fresh `<name>.broken-<ms>-<n>`: the time and a per-process count, so
-    /// repeated damage never writes over an earlier copy. Free it with `alloc`.
-    fn brokenName(self: *Store, now_ms: i64) ?[]u8 {
-        const path = self.path orelse return null;
-        const n = broken_serial.fetchAdd(1, .monotonic);
-        return std.fmt.allocPrint(self.alloc, "{s}.broken-{d}-{d}", .{ path, now_ms, n }) catch null;
+    /// A fresh name for a damaged copy. Free it with `alloc`.
+    fn brokenName(self: *Store, now_ms: i64) ?[:0]u8 {
+        return atomicfile.asideName(self.alloc, self.path orelse return null, now_ms) catch null;
     }
 
     /// Move a file that will not read at all to a broken name, leaving the path

@@ -22,6 +22,9 @@ proc start::show {} {
     label $w.early -text "Not for navigation"
     label $w.warning -text "Lookout is a prototype, and no certified navigation system. Always have official charts aboard." -wraplength 262 -justify center
     label $w.version -text $version
+    # With a damaged file the app is as new, and nobody should think that all is lost.
+    set kept [file tail [::lookout::setup damaged]]
+    if {$kept ne ""} { label $w.kept -text "Lookout could not read your settings, so it starts with new ones. The old file is kept: $kept" -wraplength 262 -justify center }
     set order {noaa open online look}
     foreach s [::lookout::library list] { if {[dict get $s on]} { set order {look noaa open online}; break } }
     foreach b $order { button $w.$b }
@@ -32,6 +35,7 @@ proc start::show {} {
     if {[lindex $order 0] ne "look" || ![ready::finding]} charts
     foreach {part class} {title title early early warning sub version sub} { ztk::class $w.$part add $class }
     pack $w.title $w.early -in $w.words
+    if {$kept ne ""} { ztk::class $w.kept add early; pack $w.kept -in $w.words -pady {6 0} }
     pack $w.warning -in $w.words -pady {6 0}
     if {$version ne ""} { pack $w.version -in $w.words -pady {6 0} }
     foreach b $order {
@@ -40,7 +44,7 @@ proc start::show {} {
         pack $w.$b -in $w.ways -fill x -pady [list [expr {$first ? 0 : 10}] 0]
         raise $w.$b
     }
-    foreach part {title early warning version} { raise $w.$part }
+    foreach part [concat {title early} [expr {$kept ne "" ? "kept" : ""}] {warning version}] { raise $w.$part }
     screen::layout
 }
 
@@ -50,7 +54,7 @@ proc start::Place {x0 y0 x1 y1} {
     set w .start
     set room [expr {$y1 - $y0}]
     set side [expr {$room < 430 && $x1 - $x0 >= 544}]
-    $w.warning configure -wraplength [expr {$side ? 230 : 262}]
+    foreach part {warning kept} { if {[winfo exists $w.$part]} { $w.$part configure -wraplength [expr {$side ? 230 : 262}] } }
     if {$side} {
         grid $w.words -row 0 -column 0 -padx {24 12} -pady 20
         grid $w.ways -row 0 -column 1 -padx {12 24} -pady 20 -sticky ew
