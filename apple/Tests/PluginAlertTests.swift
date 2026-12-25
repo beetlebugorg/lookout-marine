@@ -22,7 +22,7 @@ final class PluginAlertTests: XCTestCase {
                     PluginAlert(lookout_alert(id: id, plugin: p, title: t, body: b,
                                               severity: severity,
                                               acknowledged: acknowledged ? 1 : 0,
-                                              raised: raised))
+                                              raised: raised, ended: 0))
                 }
             }
         }

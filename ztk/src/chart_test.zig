@@ -380,7 +380,7 @@ const Core = struct {
     own: c_int = 0,
     speed: f64 = 0,
     alerts_seq: u64 = 0,
-    alert: c.Alert = .{ .id = 3, .plugin = "ais", .title = "CPA", .body = "ANNE: {", .severity = .alarm, .acknowledged = 0, .raised = 5999 },
+    alert: c.Alert = .{ .id = 3, .plugin = "ais", .title = "CPA", .body = "ANNE: {", .severity = .alarm, .acknowledged = 0, .raised = 5999, .ended = 0 },
     alert_list: [1]*const c.Alert = undefined,
     alert_count: usize = 1,
     plugins: u32 = 0,
@@ -1733,7 +1733,7 @@ test "an alert is state, and an ack of one that is over does nothing" {
     r.core.alerts_seq = 1;
     news(&r);
     try r.until("set ::events", "LookoutAlerts");
-    try r.expect("lookout::alert list", "{id 3 severity alarm title CPA body ANNE:\\ \\{ plugin ais raised 5 acknowledged 0}");
+    try r.expect("lookout::alert list", "{id 3 severity alarm title CPA body ANNE:\\ \\{ plugin ais raised 5 ended 0 acknowledged 0}");
     // The banner leaves the vessel of an alert free, so it asks where that is.
     _ = try r.it.eval("lookout::alert place 3 -command {lappend ::where}; lookout::alert place 99 -command {lappend ::nowhere}");
     try r.until("info exists ::nowhere", "1");

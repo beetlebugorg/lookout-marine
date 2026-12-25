@@ -13,10 +13,15 @@
 #                                it takes at the top
 #
 # An alarm sounds (alarm/sound.tcl). A warning and a notice do not.
+#
+# An alarm whose danger is over still sounds until its answer, as a person below must
+# learn of it. But it says that it is over, and since when, and it is never red: below
+# a danger that is there, it has the ground of the card. So red always means "now".
 
 namespace eval alarm {
     variable changed ""
-    # {ID SEVERITY TITLE BODY} of each alert with no answer
+    # {ID SEVERITY TITLE BODY ENDED} of each alert with no answer. ENDED is 1 when its
+    # danger is over.
     variable open {}
     variable told {}
     variable shown ""
@@ -60,18 +65,21 @@ proc alarm::Read {} {
     set new {}
     foreach a [::lookout::alert list] {
         if {[dict get $a acknowledged]} continue
-        lappend new [list [dict get $a id] [dict get $a severity] {*}[Words [dict get $a title] [dict get $a body]]]
+        set ended [dict getdef $a ended 0]
+        set words [if {$ended} { Over [dict get $a title] [dict get $a body] [dict get $a raised] $ended } else { Words [dict get $a title] [dict get $a body] }]
+        lappend new [list [dict get $a id] [dict get $a severity] {*}$words [expr {$ended != 0}]]
     }
     set before [siren::works]
-    siren::sound [expr {[lsearch -exact -index 1 $new alarm] >= 0}]
+    # The danger that is there comes first in the list.
+    siren::sound [expr {[lindex $new 0 1] ne "alarm" ? [lsearch -exact -index 1 $new alarm] >= 0 ? "over" : "" : [lindex $new 0 4] ? "over" : "alarm"}]
     if {$new eq $open && $before == [siren::works]} return
     Moved $open $new
     set open $new
-    # A screen reader says each one a single time.
+    # A screen reader says each one a single time, and once more when it is over.
     foreach a $open {
-        lassign $a id severity title body
-        if {$id in $told} continue
-        lappend told $id
+        lassign $a id severity title body ended
+        if {"$id $ended" in $told} continue
+        lappend told "$id $ended"
         ztk::announce "$title. $body" -politeness assertive
     }
     {*}$changed
@@ -102,6 +110,24 @@ proc alarm::Words {title body} {
     }
     if {$title eq "" } { return [list $body ""] }
     list $title $body
+}
+
+# The same for a danger that is over: what it was, and from when to when.
+proc alarm::Over {title body raised ended} {
+    set from [clock format $raised -format %H:%M]
+    set to [clock format $ended -format %H:%M]
+    set when [expr {$from eq $to ? "At $from." : "From $from to $to."}]
+    if {$title eq "AIS CPA alarm" && [regexp {^(.+) (is closing|is inside|came inside) } $body -> who how]} {
+        set name [expr {[string is digit $who] ? [table::Called $who] : $who}]
+        return [list "$name is clear now" "[expr {$how eq "is closing" ? "It was on its way into your safe distance." : "It came inside your safe distance."}] $when"]
+    }
+    if {$title eq "AtoN off position" && [regexp {^(.+) reports itself off position$} $body -> who]} {
+        return [list "A buoy is in its place again" "$who. $when"]
+    }
+    if {$title eq "The position was lost"} { return [list $title "$body $when"] }
+    lassign [Words $title $body] title body
+    if {[string is alnum -strict [string index $body end]]} { append body . }
+    list "Over: $title" [string trim "$body $when"]
 }
 
 # A row can get another alarm under a finger that is on its way to OK. So for a
@@ -164,7 +190,8 @@ proc alarm::Put {side x y width foot} {
     set parts [expr {$side eq "top" ? [concat $parts $more $last] : [concat $last $parts $more]}]
     if {[winfo manager .alert.r1] eq "" || [dict get [pack info .alert.r1] -side] ne $edge} {
         pack forget {*}$parts
-        foreach part $parts { pack $part -fill x -side $edge -pady 4 -padx [expr {$part in {.alert.more .alert.mute} ? {53 15} : 0}] }
+        foreach part $parts { pack $part -fill x -side $edge -pady 4 }
+        if {[Bad]} { Paint $parts $side }
     }
     ::place .alert -x $x -y [expr {$side eq "top" ? $y : $foot}] -anchor [expr {$side eq "top" ? "n" : "s"}] -width $width
 }
@@ -257,13 +284,11 @@ proc alarm::Make {rows} {
     destroy .alert
     frame .alert -pady 4
     ztk::class .alert add alert
-    # One color for all: that of the most urgent one, which is the first.
-    set bad [expr {[lindex $open 0 1] eq "alarm"}]
-    set ink [expr {$bad ? {onbad} : {}}]
-    if {$bad} { ztk::class .alert add alarm }
+    if {[Bad]} { ztk::class .alert add alarm }
     set n 0
     foreach a [lrange $open 0 $rows-1] {
-        lassign $a id severity title body
+        lassign $a id severity title body ended
+        if {$ended} { set severity notice }
         set row .alert.r[incr n]
         frame $row
         ztk::class $row add clear
@@ -271,7 +296,7 @@ proc alarm::Make {rows} {
         label $row.title -text $title -justify left -anchor w
         label $row.body -text $body -justify left -anchor w
         button $row.ok -text OK -command [list alarm::OK $id]
-        foreach {part class} {icon alerticon title alerttitle body alertbody ok ok} { ztk::class $row.$part add $class {*}$ink }
+        foreach {part class} {icon alerticon title alerttitle body alertbody ok ok} { ztk::class $row.$part add $class }
         # Two of these buttons can show, so each has the title of its alarm.
         ztk::accessible $row.ok -name "OK, $title"
         ztk::accessible $row.icon -name [string totitle $severity]
@@ -283,9 +308,36 @@ proc alarm::Make {rows} {
     }
     set words {}
     if {[llength $open] > $rows} { lappend words more "[expr {[llength $open] - $rows}] more" }
-    if {$bad && ![siren::works]} { lappend words mute "This computer makes no sound." }
+    if {[lsearch -exact -index 1 $open alarm] >= 0 && ![siren::works]} { lappend words mute "This computer makes no sound." }
     foreach {part text} $words {
         label .alert.$part -text $text -anchor w -justify left
-        ztk::class .alert.$part add alertbody {*}$ink
+        ztk::class .alert.$part add alertbody alertnote
+    }
+}
+
+# If the most urgent one, which is the first, is an alarm and its danger is there. Then
+# the banner is red.
+proc alarm::Bad {} {
+    variable open
+    expr {[lindex $open 0 1] eq "alarm" && ![lindex $open 0 4]}
+}
+
+# The colors of a red banner. PARTS go from the edge of the first alarm outward, so all
+# from the first one that is over have the ground of the card.
+proc alarm::Paint {parts side} {
+    variable open
+    set over 0
+    foreach part $parts {
+        if {[regexp {^\.alert\.r(\d+)$} $part -> n]} { set over [lindex $open $n-1 4] }
+        ztk::class $part remove overend overtop
+        foreach w [concat [list $part] [winfo children $part]] { ztk::class $w [expr {$over ? "remove" : "add"}] onbad }
+        ztk::class $part [expr {$over ? "add" : "remove"}] over
+    }
+    if {!$over} return
+    # Two grounds: the air between the parts is in them.
+    ztk::class $part add [expr {$side eq "top" ? "overend" : "overtop"}]
+    .alert configure -pady 0
+    foreach part $parts {
+        if {[winfo class $part] eq "Frame"} { pack configure $part -pady 0; $part configure -pady 7 } else { pack configure $part -pady 0 -ipady 6 }
     }
 }

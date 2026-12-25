@@ -130,6 +130,11 @@ Frame.alert { background: var(--card); border: 2px solid var(--warn); border-rad
 Frame.alarm { background: var(--bad); border-color: var(--bad); }
 Label.alerttitle { font-size: 18px; font-weight: 700; }
 Label.alertbody { font-size: 15px; }
+Label.alertnote { padding: 0 15px 0 53px; }
+/* An alarm that is over, below one that is there */
+Frame.over, Label.over { background: var(--card); }
+Frame.overend, Label.overend { border-radius: 0 0 7px 7px; }
+Frame.overtop, Label.overtop { border-radius: 7px 7px 0 0; }
 Label.alerticon { color: var(--warn); }
 Label.onbad { color: var(--badink); }
 Button.ok { min-width: 88px; min-height: 52px; border: 2px solid var(--line); }
