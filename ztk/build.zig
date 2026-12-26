@@ -116,7 +116,7 @@ fn windows(b: *std.Build, exe: *std.Build.Step.Compile, version: ?[]const u8) vo
     // The app slot needs a main script. The program reads the one in app/.
     bundle.addFileArg(b.path("app/main.tcl"));
     const dir: std.Build.InstallDir = .{ .custom = "package/LookoutMarine" };
-    const step = b.step("package", "The folder zig-out/package/LookoutMarine of a Windows release");
+    const step = package(b, "The folder zig-out/package/LookoutMarine of a Windows release") orelse return;
     step.dependOn(&b.addInstallFileWithDir(program, dir, "LookoutMarine.exe").step);
     step.dependOn(&b.addInstallDirectory(.{ .source_dir = b.path("app"), .install_dir = dir, .install_subdir = "app" }).step);
     step.dependOn(&b.addInstallFileWithDir(b.path("../vendor/licenses/licenses.json"), dir, "app/licenses.json").step);
@@ -177,7 +177,8 @@ fn android(b: *std.Build, dep: *std.Build.Dependency, text: std.Build.LazyPath, 
     const apk = bundle.addOutputFileArg("LookoutMarine.apk");
     bundle.addFileArg(all.getDirectory().path(b, "main.tcl"));
     bundle.addDirectoryArg(all.getDirectory());
-    b.step("package", "LookoutMarine.apk for Android, with the debug key of this computer").dependOn(&b.addInstallFile(apk, "LookoutMarine.apk").step);
+    const step = package(b, "LookoutMarine.apk for Android, with the debug key of this computer") orelse return;
+    step.dependOn(&b.addInstallFile(apk, "LookoutMarine.apk").step);
 }
 
 /// `zig build package -Dtarget=aarch64-ios-simulator`: the app of an iPhone and an
@@ -213,8 +214,22 @@ fn iphone(b: *std.Build, mod: *std.Build.Module, target: std.Build.ResolvedTarge
     const app = bundle.addOutputDirectoryArg("LookoutMarine.app");
     bundle.addFileArg(all.getDirectory().path(b, "main.tcl"));
     bundle.addDirectoryArg(all.getDirectory());
-    b.step("package", "LookoutMarine.app for an iPhone or its simulator").dependOn(&b.addInstallDirectory(.{ .source_dir = app, .install_dir = .prefix, .install_subdir = "LookoutMarine.app" }).step);
     b.installArtifact(exe);
+    const step = package(b, "LookoutMarine.app for an iPhone or its simulator") orelse return;
+    step.dependOn(&b.addInstallDirectory(.{ .source_dir = app, .install_dir = .prefix, .install_subdir = "LookoutMarine.app" }).step);
+}
+
+/// `zig build package`, or null when the plugins that go into it are not built. The
+/// step says then which command makes them.
+fn package(b: *std.Build, what: []const u8) ?*std.Build.Step {
+    const step = b.step("package", what);
+    std.Io.Dir.cwd().access(b.graph.io, "../zig-out/plugins-bundled", .{}) catch {
+        // Zig keeps the answer of a build file. This one must be asked again.
+        b.graph.poisonCache();
+        step.dependOn(&b.addFail("the package needs the plugins: run `zig build plugins` in the folder above first").step);
+        return null;
+    };
+    return step;
 }
 
 fn hereOf(b: *std.Build) []const u8 {
