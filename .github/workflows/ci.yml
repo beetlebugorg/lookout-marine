@@ -91,6 +91,26 @@ jobs:
         working-directory: ztk
         run: ZTK_HEADLESS=1 zig-out/bin/lookout test/core/chart.tcl
 
+      # Each interaction at three sizes: no part jumps that did not before. After a change
+      # by design, write the golden anew (ztk/test/README.md).
+      - name: Test the motions
+        working-directory: ztk
+        shell: bash
+        run: |
+          export ZTK_HEADLESS=1
+          zig-out/bin/lookout test/smooth/judge.tcl
+          all=
+          for size in 390x844 820x1180 1280x800; do
+            FIRM=1 sh test/smooth/walk.sh zig-out/bin/lookout "$size" "$RUNNER_TEMP/motions/$size" > "$RUNNER_TEMP/$size.log" 2>&1 &
+            all="$all $size:$!"
+          done
+          bad=0
+          for one in $all; do
+            wait "${one#*:}" || { bad=1; echo "::error::a motion at ${one%:*} is other than its golden"; }
+            grep -E '^(try [123],|[a-z-]+: (new and|the golden|not tried|in the golden|[.]))' "$RUNNER_TEMP/${one%:*}.log" || true
+          done
+          exit $bad
+
       # Each example of the pages about the chart commands, with a real chart and
       # a simulated boat. The chart is in the package of tile57.
       - name: Test the examples of the docs
