@@ -97,6 +97,57 @@ test guest-4 {a loop with no end stops the plugin, and the person can start it a
     lappend all [says]
 } -cleanup { page::close; drive::reset } -result {Ready 1 1 Ready}
 
+# Presses the button TEXT, also below the end of the page, and gives the longest time in
+# milliseconds that the window did nothing else, until the plugin stopped: 10 seconds at most.
+proc press {text} {
+    set p [lindex $::guest::running 1]
+    $p eval [list apply {{text} {
+        foreach w [winfo children .] { if {[winfo class $w] eq "Button" && [$w cget -text] eq $text} { after 0 [list $w invoke] } }
+    }} $text]
+    set start [clock milliseconds]
+    set last $start
+    set longest 0
+    while {[clock milliseconds] - $start < 10000 && ![dict exists $::guest::stopped org.example.bad]} {
+        after 5
+        update
+        set longest [expr {max($longest, [clock milliseconds] - $last)}]
+        set last [clock milliseconds]
+    }
+    return $longest
+}
+
+test guest-48 {a panel that works without an end holds the window for a moment only, and then it is gone} -setup { set was $::guest::saved; set ::guest::saved 1000 } -body {
+    lmap {button room} {Flood 16000000 Redraw 16000000 Often 16000000 Grow 16000000 Grow 3000000} {
+        set ::guest::room $room
+        plugged phone bad read-boat
+        # The time is not what ends this one.
+        set ::guest::saved [expr {$button eq "Grow" ? 1e9 : 1000}]
+        set ::guest::longest [expr {$button eq "Grow" ? 2000 : 250}]
+        if {$button eq "Grow"} { dict set ::guest::time org.example.bad {1e9 0 0 0} }
+        set longest [press $button]
+        drive::Settle
+        set all [list $button [expr {$longest < 1000 ? "a moment" : "$longest ms"}] [dict get $::guest::stopped org.example.bad] [drive::sees "Bad had a fault"]]
+        page::close
+        after 100
+        update
+        set ::guest::room 16000000
+        lappend all [interp children]
+        drive::reset
+        set all
+    }
+} -cleanup { set ::guest::saved $was; set ::guest::longest 250 } -result {{Flood {a moment} {it took too much time} 1 {}} {Redraw {a moment} {it took too much time} 1 {}} {Often {a moment} {it took too much time} 1 {}} {Grow {a moment} {it has more than 2000 widgets} 1 {}} {Grow {a moment} {it took too much memory} 1 {}}}
+
+test guest-49 {a panel has its time again after a rest} -setup { set was $::guest::time } -body {
+    set ::guest::time {p {1000 0 0 0}}
+    set all {}
+    foreach {now left} {5000 -400 5000 0 7000 0 90000 0} {
+        dict set ::guest::time p [list $left [expr {[clock clicks -milliseconds] - $now}] 0 0]
+        guest::Enter p {}
+        lappend all [expr {round([lindex [dict get $::guest::time p] 0] / 10.) * 10}]
+    }
+    set all
+} -cleanup { set ::guest::time $was } -result {850 1000 1000 1000}
+
 test guest-5 {with no right it reads nothing, and it hears why} -setup { plugged phone bad read-boat; guest::allow org.example.bad read-boat 0 } -body {
     tap Speed
     set all [says]

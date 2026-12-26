@@ -102,6 +102,20 @@ namespace eval guest {
     }
     # How much one call of the module may work: about a tenth of a second.
     variable compute 50000000
+    # A panel works in the thread of the window, so while it works nothing else does: no
+    # alarm and no finger. One call has 250 ms, and all calls together a quarter of the
+    # time. What a panel does not use it saves, up to one second, as its start needs more.
+    variable longest 250
+    variable saved 1000
+    variable share .25
+    # ID -> the milliseconds that its panel still has, since when, and how deep it is in calls
+    variable time {}
+    # ID -> the timer that shows its new state
+    variable shows {}
+    # The most that the panel holds, in bytes, and its most widgets: the app lays them out
+    # and draws them in time of its own.
+    variable room 16000000
+    variable parts 2000
     # ID -> how many times a plugin stopped with a fault, and when the last time was
     variable tries {}
     # How long it waits before it starts again, in milliseconds
@@ -258,8 +272,63 @@ proc guest::Start {id w} {
         $p eval [list ztk::style add "$::guest::theme\n:root, :root.night { background: var(--card); }"]
         Look $id
         interp alias $p lookout {} guest::Call $id panel
+        interp alias $p guest::Enter {} guest::Enter $id $p
+        interp alias $p guest::Left {} guest::Left $id $p
+        # Nothing runs in the panel after a limit, so its error comes from here.
+        interp limit $p memory -value $::guest::room -command [list guest::Over $id $p "memory limit exceeded"]
+        interp alias $p guest::Tick {} guest::Tick $id $p
+        # ztk counts each call of the module for a widget in this variable.
+        $p eval { namespace eval ::ztk::wasm { variable calls 0 }; trace add variable ::ztk::wasm::calls write {guest::Tick ;#} }
+        Enter $id $p $::guest::saved
         $p eval [list ztk::wasm::run -sandbox 1 -compute $compute -interface [list [Wit] lookout] -data [dict get $all $id module]]
+        Left $id $p
+        # Each event of the panel goes through this one: a tap, a key, a timer
+        $p eval { trace add execution ztk::wasm::Call enter {guest::Enter ;#}; trace add execution ztk::wasm::Call leave {guest::Left ;#} }
     } why]} { Fault $id $why {} }
+}
+
+proc guest::Over {id p why} { after idle [list guest::Ended $id $p $why] }
+proc guest::Ended {id p why} { if {[dict getdef $::guest::running $id ""] eq $p} { Fault $id $why } }
+
+# A call of a panel begins, and ends. One that goes on for too long gets an error that the
+# plugin cannot catch, and with it the panel is gone (`Fault`), so nothing counts to its end.
+# The module alone stops at its compute limit. What it asks the app for can take longer, so
+# the clock gets read at each such call (`Tick`).
+proc guest::Enter {id p {most ""}} {
+    variable time
+    variable saved
+    variable share
+    if {![dict exists $time $id]} { dict set time $id [list $saved [::clock clicks -milliseconds] 0 0] }
+    lassign [dict get $time $id] left since deep end
+    if {!$deep} {
+        set now [::clock clicks -milliseconds]
+        set left [expr {min($saved, $left + ($now - $since) * $share)}]
+        set since $now
+        set end [expr {$now + min($left, $most eq "" ? $::guest::longest : $most)}]
+    }
+    dict set time $id [list $left $since [incr deep] $end]
+    Tick $id $p
+}
+proc guest::Tick {id p args} {
+    variable time
+    if {![dict exists $time $id]} return
+    lassign [dict get $time $id] left since deep end
+    if {!$deep || [::clock clicks -milliseconds] <= $end} return
+    # It ended long ago, so nothing more runs in there.
+    interp limit $p time -seconds 1
+    Over $id $p "time limit exceeded"
+}
+proc guest::Left {id p} {
+    variable time
+    if {![dict exists $time $id]} return
+    lassign [dict get $time $id] left since deep
+    if {![incr deep -1]} {
+        if {[interp exists $p] && ![catch { $p eval {llength [info commands .?*]} } n] && $n > $::guest::parts} { Over $id $p "it has more than $::guest::parts widgets" }
+        set now [::clock clicks -milliseconds]
+        set left [expr {$left - ($now - $since)}]
+        set since $now
+    }
+    dict set time $id [list $left $since $deep 0]
 }
 
 proc guest::Stop {id} {
@@ -267,6 +336,7 @@ proc guest::Stop {id} {
     if {![dict exists $running $id]} return
     set p [dict get $running $id]
     dict unset running $id
+    dict unset ::guest::time $id
     Forget $id panel
     if {![dict exists $::guest::works $id]} { Leave $id 0 }
     # The plugin can be in the middle of a call when its page goes.
@@ -288,6 +358,8 @@ proc guest::Fault {id why {options ""}} {
     variable stopped
     # What `Rest` ended is no fault.
     if {[dict exists $stopped $id] || $why eq "eval unwound"} return
+    # ztcl puts the name of what the module did last before these.
+    foreach what {time memory} { if {[string match "*$what limit exceeded" $why]} { set why "it took too much $what" } }
     puts stderr "plugin $id: $why"
     dict set stopped $id $why
     record::sums $id
@@ -548,6 +620,7 @@ proc guest::Call {id part name args} {
         if {$right ni [dict get $all $id rights] || ![Allowed $id $right]} { Denied $id $name; return -code error "it has no right to $right" }
     }
     set ::guest::part $part
+    if {$part eq "panel" && [dict exists $::guest::running $id]} { Tick $id [dict get $::guest::running $id] }
     set result [do::$name $id {*}$args]
     if {$right ne "none"} { foreach about [About $name $args] { record::did $id did $right $about } }
     return $result
@@ -712,7 +785,10 @@ proc guest::Deliver {id handle {bytes ""} {what ""}} {
     set held $readings
     set data $bytes
     set event $what
-    set bad [catch { [dict get $running $id] eval [list ztk::wasm::event [dict get $w callback]] } why]
+    set p [dict get $running $id]
+    Enter $id $p
+    set bad [catch { $p eval [list ztk::wasm::event [dict get $w callback]] } why]
+    Left $id $p
     set held {}
     if {$bad} { Fault $id $why }
 }
@@ -764,8 +840,11 @@ proc guest::do::clock {id} { expr {[::clock clicks -microseconds] / 1e6} }
 proc guest::do::status {id source state text} {
     dict set ::guest::statuses $id $source [list $state [string range $text 0 200]]
     if {$state ne "starting"} { guest::Silent $id 0 }
-    after cancel [list guest::Refresh $id]
-    after idle [list guest::Refresh $id]
+    # Five times each second at most: a plugin that never ends to call this left the window
+    # no time for anything else.
+    variable ::guest::shows
+    if {[dict exists $shows $id]} return
+    dict set shows $id [after 200 [list apply {{id} { dict unset ::guest::shows $id; guest::Refresh $id }} $id]]
 }
 proc guest::do::log {id text} { puts stderr "plugin $id: [string range $text 0 1000]" }
 

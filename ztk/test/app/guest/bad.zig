@@ -3,6 +3,7 @@
 //!
 //! Copyright (c) 2026 Jeremy Collins
 
+const std = @import("std");
 const kit = @import("kit");
 const tk = kit.tk;
 const boat = kit.boat;
@@ -47,6 +48,30 @@ fn time() void {
     _ = boat.timer(0.05, true, tick);
 }
 
+/// Calls the app with no end. Each call costs the module almost nothing.
+fn flood() void {
+    while (true) boat.status("main", .running, "a");
+}
+fn redraw() void {
+    while (true) tk.update();
+}
+
+/// Many timers, and each one works a little.
+fn often() void {
+    for (0..100) |_| _ = boat.timer(0.02, true, work);
+}
+fn work() void {
+    for (0..4_000_000) |i| std.mem.doNotOptimizeAway(i);
+}
+
+/// 300 widgets, ten times each second
+fn grow() void {
+    _ = boat.timer(0.1, true, labels);
+}
+fn labels() void {
+    for (0..300) |_| _ = tk.label(tk.root());
+}
+
 export fn app_init() void {
     _ = boat.told(answer);
     words = tk.label(tk.root());
@@ -58,6 +83,10 @@ export fn app_init() void {
     press("Ships", ships);
     press("Talk", talk);
     press("Stick", stick);
+    press("Flood", flood);
+    press("Redraw", redraw);
+    press("Often", often);
+    press("Grow", grow);
     press("Time", time);
 }
 
