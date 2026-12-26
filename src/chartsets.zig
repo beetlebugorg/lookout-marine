@@ -190,9 +190,9 @@ pub const Sets = struct {
     /// shell reads `files` inside a loop over `all`, and a scan can land
     /// between the two reads.
     reads: std.heap.ArenaAllocator,
-    /// Bumped by every landing scan. A read made in the same generation as
-    /// the last one of its kind returns that one again, so reads between two
-    /// changes allocate once.
+    /// Bumped by every landing scan and by every call that changes the list.
+    /// A read made in the same generation as the last one of its kind returns
+    /// that one again, so reads between two changes allocate once.
     gen: u64 = 0,
     all_read: ?Kept(*const Set) = null,
     compose_read: ?Kept([*:0]const u8) = null,
@@ -355,6 +355,13 @@ pub const Sets = struct {
         return self.scans;
     }
 
+    /// True when no scan runs or waits, so the list says what is on the disk.
+    pub fn quiet(self: *Sets) bool {
+        self.mu.lock();
+        defer self.mu.unlock();
+        return !self.running and self.queue.items.len == 0;
+    }
+
     /// Whether a scan of `path` numbered above `after` has been read into its
     /// row.
     pub fn scannedSince(self: *Sets, path: []const u8, after: u64) ScanState {
@@ -374,9 +381,18 @@ pub const Sets = struct {
         self.dirty = true;
     }
 
+    /// Moves with every change to the list or to what a set holds. A caller
+    /// that keeps what it read off the sets reads again when this moved.
+    pub fn generation(self: *Sets) u64 {
+        self.mu.lock();
+        defer self.mu.unlock();
+        return self.gen;
+    }
+
     /// Free everything a read handed out, and what landing scans replaced.
     /// Called with `mu` held, by each call that changes the list.
     fn resetReads(self: *Sets) void {
+        self.gen +%= 1;
         _ = self.reads.reset(.retain_capacity);
         self.all_read = null;
         self.compose_read = null;
@@ -614,30 +630,41 @@ pub const Sets = struct {
         // The winner so far for each dataset name, as its index in `out`.
         var byName = std.StringHashMap(struct { at: usize, held: Openable, managed: bool }).init(self.gpa);
         defer byName.deinit();
+        // How many times each path is in `out`. A search of `out` for each
+        // chart compared each one with all the others, and a bake asks for
+        // the list at each chart it prepares.
+        var paths = std.StringHashMap(u32).init(self.gpa);
+        defer paths.deinit();
         for (self.rows.items, 0..) |r, i| {
             if (!r.on) continue;
             for (r.openable) |o| {
-                var seen = false;
-                for (out.items) |q| {
-                    if (std.mem.eql(u8, q.path, o.path)) seen = true;
-                }
-                if (seen) continue;
+                if ((paths.get(o.path) orelse 0) > 0) continue;
                 const w: Winner = .{ .path = o.path, .name = o.name, .row = i };
                 if (o.name.len == 0) {
                     try out.append(self.gpa, w);
+                    try countPath(&paths, w.path, 1);
                     continue;
                 }
                 if (byName.get(o.name)) |won| {
                     if (!o.beats(won.held, r.managed, won.managed)) continue;
+                    try countPath(&paths, w.path, 1);
+                    try countPath(&paths, out.items[won.at].path, -1);
                     out.items[won.at] = w;
                     try byName.put(o.name, .{ .at = won.at, .held = o, .managed = r.managed });
                     continue;
                 }
                 try byName.put(o.name, .{ .at = out.items.len, .held = o, .managed = r.managed });
                 try out.append(self.gpa, w);
+                try countPath(&paths, w.path, 1);
             }
         }
         return out.toOwnedSlice(self.gpa);
+    }
+
+    fn countPath(paths: *std.StringHashMap(u32), path: []const u8, by: i2) !void {
+        const n = try paths.getOrPut(path);
+        if (!n.found_existing) n.value_ptr.* = 0;
+        n.value_ptr.* = if (by > 0) n.value_ptr.* + 1 else n.value_ptr.* - 1;
     }
 
     /// Put a folder on the list and scan it. False when it is already there.
@@ -2110,6 +2137,27 @@ test "the managed mark is saved and read back" {
     settle(s);
     try t.expect(s.isManaged(dir));
     try t.expectEqual(@as(c_int, 1), s.all()[0].managed);
+}
+
+test "the generation moves with each change of what the sets hold" {
+    var f = try Fixture.init();
+    defer f.deinit();
+    const dir = try f.folder("NOAA");
+    defer t.allocator.free(dir);
+    const s = try f.open();
+    defer s.close();
+
+    const empty = s.generation();
+    try t.expect(s.add(dir));
+    try t.expect(s.generation() != empty);
+    settle(s);
+    const scanned = s.generation();
+    try t.expect(s.setManaged(dir, true));
+    try t.expect(s.generation() != scanned);
+    // Marking it twice changes nothing, so the generation stays.
+    const marked = s.generation();
+    try t.expect(!s.setManaged(dir, true));
+    try t.expectEqual(marked, s.generation());
 }
 
 test "a baked chart reports the edition of the cell it was made from" {

@@ -26,6 +26,10 @@ the chart at once, and Lookout keeps it. There is no button to save.
 
 Depth numbers show with each of the three, unless you change that on the page **Depths**.
 
+**Small things from far away.** The chart hides an object until you are close
+enough to use it, so that the picture stays clear. With this switch on, each one
+shows at each zoom. The chart can get very full.
+
 **Simple symbols.** Shapes that are easy to see from far away, in place of those
 of a paper chart.
 

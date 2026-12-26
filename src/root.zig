@@ -15,6 +15,7 @@
 //! the tile sources feed it, and its camera is the one camera. This file holds
 //! no scene and no GPU handle.
 const std = @import("std");
+const background = @import("background.zig");
 const stackprobe = @import("stackprobe.zig");
 const builtin = @import("builtin");
 const cc = @import("c.zig").c;
@@ -2748,11 +2749,13 @@ pub const Lookout = struct {
     }
     /// A zoom ends a glide that zooms too. One that only moves goes on.
     fn zoomByHand(self: *Lookout) void {
+        background.handMoved();
         if (self.glide.zoom1 != null or !self.follow.on) self.moveByHand();
     }
     /// A move ends the way of a glide, and its turn goes on. With follow or
     /// course-up on, the boat says at once where the chart is and how it lies.
     fn moveByHand(self: *Lookout) void {
+        background.handMoved();
         if (self.follow.on or self.follow.course_up) self.glide.stop() else self.glide.letGo();
     }
     pub fn zoomAtLogical(self: *Lookout, dzoom: f64, x_pt: f32, y_pt: f32) void {
@@ -2785,6 +2788,7 @@ pub const Lookout = struct {
         const cy = sz[1] * 0.5;
         const a0 = std.math.atan2(@as(f64, prev_y - cy), @as(f64, prev_x - cx));
         const a1 = std.math.atan2(@as(f64, cur_y - cy), @as(f64, cur_x - cx));
+        background.handMoved();
         self.glide.stop();
         self.follow.course_up = false; // the mariner turned the chart by hand
         self.cam.rotation += a1 - a0;
@@ -3006,9 +3010,9 @@ pub const Lookout = struct {
     /// bytes: the layout is an ABI detail, and named keys survive a field
     /// being appended.
     ///
-    /// `device_scale`, `ignore_scamin`, `scamin_filter_gate` and the viewing
-    /// groups are left out. The first belongs to this device, the next two are
-    /// debug toggles, and the last is a borrowed pointer.
+    /// `device_scale`, `scamin_filter_gate` and the viewing groups are left
+    /// out. The first belongs to this device, the next one is a debug toggle,
+    /// and the last is a borrowed pointer.
     fn saveMariner(self: *Lookout) void {
         writeMariner(self.store orelse return, self.mariner);
     }
@@ -3028,6 +3032,7 @@ pub const Lookout = struct {
         store.setFlag(g, "display_base", m.display_base);
         store.setFlag(g, "display_standard", m.display_standard);
         store.setFlag(g, "display_other", m.display_other);
+        store.setFlag(g, "ignore_scamin", m.ignore_scamin);
         store.setNumber(g, "soundings", @floatFromInt(m.soundings));
         store.setFlag(g, "text_names", m.text_names);
         store.setFlag(g, "show_light_descriptions", m.show_light_descriptions);
@@ -3086,6 +3091,7 @@ pub const Lookout = struct {
         if (flag(store, "display_base")) |v| m.display_base = v;
         if (flag(store, "display_standard")) |v| m.display_standard = v;
         if (flag(store, "display_other")) |v| m.display_other = v;
+        if (flag(store, "ignore_scamin")) |v| m.ignore_scamin = v;
         if (num(store, "soundings")) |v| m.soundings = @intFromFloat(std.math.clamp(v, 0, 255));
         if (flag(store, "text_names")) |v| m.text_names = v;
         if (flag(store, "show_light_descriptions")) |v| m.show_light_descriptions = v;
@@ -5215,6 +5221,7 @@ test "the mariner settings go into the store field for field" {
     m.display_base = true;
     m.display_standard = true;
     m.display_other = true;
+    m.ignore_scamin = true;
     m.soundings = 2;
     m.text_names = false;
     m.show_light_descriptions = false;
@@ -5249,6 +5256,7 @@ test "the mariner settings go into the store field for field" {
     try t.expect(got.display_base);
     try t.expect(got.display_standard);
     try t.expect(got.display_other);
+    try t.expect(got.ignore_scamin);
     try t.expectEqual(@as(u8, 2), got.soundings);
     try t.expect(!got.text_names);
     try t.expect(!got.show_light_descriptions);
@@ -5358,14 +5366,12 @@ test "what the engine does not persist stays out of the store" {
     var m: Mariner = undefined;
     cc.tile57_mariner_defaults(&m);
     m.device_scale = 2;
-    m.ignore_scamin = true;
     m.scamin_filter_gate = true;
     Lookout.writeMariner(f.store, m);
 
-    // The device scale and the two debug toggles belong to the run.
+    // The device scale and the debug toggle belong to the run.
     const g = settings.group_mariner;
     try t.expect(!f.store.has(g, "device_scale"));
-    try t.expect(!f.store.has(g, "ignore_scamin"));
     try t.expect(!f.store.has(g, "scamin_filter_gate"));
     try t.expect(!f.store.has(g, "viewing_groups_off"));
 }
@@ -5488,6 +5494,34 @@ test "a chart added to one that the compositor refuses shows, and the first alon
 
 test "a chart added to a good one shows where a person looked before, and the first does not blink" {
     try expectAddedChart(false);
+}
+
+test "the look for the charts of NOAA has the zooms at which the engine draws a chart" {
+    const alloc = std.testing.allocator;
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    // A coastal, an approach, and a harbor chart. Each one takes over at the last
+    // zoom of the one before.
+    var last: ?u8 = null;
+    inline for (.{ "US3CU1EF", "US4TE3W0", "US5OR2XF" }) |cell| {
+        try tmp.dir.writeFile(io, .{ .sub_path = cell ++ ".000", .data = @embedFile("cell_" ++ cell) });
+        const from = try std.fmt.allocPrintSentinel(alloc, ".zig-cache/tmp/{s}/" ++ cell ++ ".000", .{tmp.sub_path}, 0);
+        defer alloc.free(from);
+        var bytes: [*c]u8 = null;
+        var len: usize = 0;
+        var err: cc.tile57_error = undefined;
+        try std.testing.expect(cc.tile57_bake_chart_bytes(from.ptr, &bytes, &len, &err) == cc.TILE57_OK);
+        defer cc.tile57_free(bytes);
+        var chart: ?*cc.tile57_chart = null;
+        try std.testing.expect(cc.tile57_chart_open_bytes(bytes, len, &chart, &err) == cc.TILE57_OK);
+        defer cc.tile57_chart_close(chart);
+        var info: cc.tile57_info = undefined;
+        cc.tile57_chart_get_info(chart, &info);
+        try std.testing.expect(info.native_scale > 0);
+        if (last) |z| try std.testing.expectEqual(@as(f64, @floatFromInt(z)), noaa.shownFrom(@intCast(info.native_scale)));
+        last = info.max_zoom;
+    }
 }
 
 fn expectAddedChart(refused: bool) !void {

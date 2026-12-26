@@ -80,6 +80,41 @@ if {$start eq "cut"} {
     check "the place is the one of the kill" {[until {[lindex [lookout::chart state] 0] eq "open"}] && [until {[lmap v [lrange [lookout::chart view] 0 2] { format %.3f $v }] eq {-76.500 35.250 10.500}} 5000]}
     until 0 1000
     check "it asks for no chart again" {[lsearch -all -inline [asked] *.zip] eq ""}
+} elseif {$start eq "looks"} {
+    proc zips {} { lsort [lsearch -all -inline [asked] *.zip] }
+    until {[lindex [lookout::chart state] 0] eq "open"}
+    lookout::chart go -76.5 35.25 -zoom 12
+    until 0 1500
+    check "nothing comes by itself before a person says yes" {[asked] eq ""}
+    noaa::open
+    looks::Turn 1
+    check "the rules come first" {[page::at] eq "Terms" && ![S looks]}
+    noaa::Agree
+    check "the switch is on, and no water is chosen" {[until {[S looks]}] && [noaa::Chosen [lookout::noaa state]] eq ""}
+    page::close
+    check "the charts of the view come, are made, and are on the chart" {[until {[on_chart] eq {US3CU1EF US4TE3W0 US4TE9X9} && [S look] eq "done"} 60000]}
+    check "nothing is missing there, and each file came one time" {[S lacks] == 0 && [zips] eq {US3CU1EF.zip US4TE3W0.zip US4TE9X9.zip}}
+    until 0 2000
+    check "the place of the map stays" {[lmap v [lrange [lookout::chart view] 0 2] { format %.2f $v }] eq {-76.50 35.25 12.00}}
+
+    # Another place, with no network first
+    forget
+    turn down 1
+    lookout::chart go -123.5 45.5 -zoom 12
+    check "with no network it says so, and the charts stay" {[until {[S look] eq "network"}] && [S lacks] == 1 && [S again] > 0 && [llength [on_chart]] == 3}
+    turn down 0
+    check "it tries again by itself, and nobody touches a thing" {[until {[on_chart] eq {US3CU1EF US4TE3W0 US4TE9X9 US5OR2XF}} 60000] && [until {[S look] eq "done"}]}
+} elseif {$start eq "looked"} {
+    turn new 1
+    check "the switch is on after a start" {[until {[lindex [lookout::chart state] 0] eq "open"}] && [S looks]}
+    until 0 3000
+    check "what is here does not come again" {[lsearch -all -inline [asked] *.zip] eq ""}
+    lookout::noaa refresh
+    check "a new edition comes by itself" {[until {[lsearch -all -inline [asked] *.zip] eq "US4TE3W0.zip"}]}
+    until {[S look] eq "done"} 30000
+    lookout::noaa looks 0
+    check "the switch turns it off" {[until {![S looks] && [S look] eq "off"}]}
+    turn new 0
 } elseif {$start eq "first"} {
     # The loader
     proc loads {path} {
@@ -104,6 +139,9 @@ if {$start eq "cut"} {
     lookout::noaa refresh
     check "again: the list is there" {[until {[S catalog]}] && [S problem] eq ""}
     check "a water needs the charts that reach into it" {[dict get [choose d7] charts] == 2 && [dict get [choose d5] charts] == 3 && [dict get [choose d5 d7] charts] == 3}
+    until {[lindex [lookout::chart state] 0] eq "open"}
+    lookout::chart go -76.5 35.25 -zoom 12
+    check "with the switch off it says what the place lacks" {[until {[S lacks] == 3}] && [S look] eq "off" && ![S looks]}
     check "nothing loaded yet" {[lsearch -all -inline [asked] *.zip] eq "" && [cells] eq ""}
     noaa::Get
     check "the terms come first" {[page::at] eq "Terms" && [S work] eq "none"}

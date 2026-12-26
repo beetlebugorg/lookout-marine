@@ -38,6 +38,21 @@ test noaa.pick-2 {each water has its place on the map, in one of the three parts
     set wrong
 } -result {}
 
+# A coast that goes over the 180th meridian was one line over the whole map (#137).
+test noaa.coast-1 {no coast has a straight line over half of the map} -body {
+    set wrong {}
+    dict for {part map} $::noaa::coast {
+        foreach ring [dict get $map land] {
+            foreach {x0 y0} $ring {x1 y1} [list {*}[lrange $ring 2 end] {*}[lrange $ring 0 1]] {
+                # The land goes on past the map, so its side out there is straight.
+                if {$y0 < 0 && $y1 < 0 || $y0 > [dict get $map high] && $y1 > [dict get $map high]} continue
+                if {abs($x1 - $x0) > 500} { lappend wrong $part }
+            }
+        }
+    }
+    set wrong
+} -result {}
+
 # The map is a second way: the list has room for a finger.
 test noaa.pick-3 {by keys, and each control has a name and room for a finger} -body {
     waters phone
@@ -87,6 +102,29 @@ test noaa.download-1 {the page and the chart show the work, and Stop ends it} -b
     drive::click Stop
     lappend out [page::at] [llength [core::calls {noaa stop}]] [core::calls {library stop}]
 } -result {1 1 {Getting charts, 42 %} {Preparing charts, 30 of 118} Charts 2 {}}
+
+test noaa.left-1 {the work says how long it takes, once the core can tell} -body {
+    waters phone
+    noaa::Pick d5 1
+    set out {}
+    foreach {left loading preparing} {-1 1 0 170 1 0 -1 0 1 45 0 1} {
+        set ::core::noaa [list work running loading $loading done 12 total 118 bytes 41000000 size 96000000 preparing $preparing prepared 30 toprepare 118 left $left]
+        core::tell Noaa
+        lappend out {*}[lsearch -all -inline -regexp [lmap x [drive::Widgets .page] {
+            if {[winfo class $x] ne "Label" || ![winfo viewable $x]} continue
+            $x cget -text
+        }] {^(Download:|Getting ready:)}]
+    }
+    join $out |
+} -result {Download: 12 of 118, 41 MB of 96 MB|Download: 12 of 118, 41 MB of 96 MB, about 3 minutes left|Getting ready: 30 of 118. The wide charts come first.|Getting ready: 30 of 118, less than a minute left. The wide charts come first.}
+
+test noaa.waits-1 {a download with no byte says that it waits, and no time} -body {
+    waters phone
+    noaa::Pick d5 1
+    set ::core::noaa {work running loading 1 done 12 total 118 bytes 41000000 size 96000000 waits 1}
+    core::tell Noaa
+    drive::sees "Download: 12 of 118, 41 MB of 96 MB, waiting for the network"
+} -result 1
 
 test noaa.download-2 {the new charts open at the end} -body {
     screen_on phone charts /d/a.pmtiles noaa {work running}
@@ -178,6 +216,26 @@ test noaa.download-4 {a download that failed says why} -body {
     noaa::open
     lappend out [drive::sees "The charts did not come"] [drive::sees "No chart arrived."]
 } -result {{The charts from NOAA did not come. No chart arrived.} 1 1}
+
+test noaa.download-5 {with charts that did not come, Get them gets the rest, also on a page that opens again} -body {
+    waters phone here d7 sets $::set_of_noaa
+    drive::click "Mid-Atlantic on the map"
+    drive::click "Get them"
+    set out [list [core::calls {noaa apply *}]]
+    set ::core::noaa {work running loading 1 done 12 total 118 bytes 41000000 size 96000000}
+    core::tell Noaa
+    set ::core::noaa {work done done 118 total 118 failed 2}
+    core::tell Noaa
+    foreach again {0 1} {
+        if {$again} { drive::click Close; noaa::open; drive::Settle }
+        lappend out [drive::sees "2 charts did not come"] [drive::sees "Press Get them to get the rest."] $::noaa::picked
+        drive::click "Get them"
+        lappend out [llength [core::calls {noaa apply {d5 d7}}]]
+        set ::core::noaa {work done done 118 total 118 failed 2}
+        core::tell Noaa
+    }
+    set out
+} -cleanup { set ::noaa::cost {} } -result {{{noaa apply {d5 d7}}} 1 1 {d5 d7} 2 1 1 {d5 d7} 3}
 
 test noaa.manage-1 {what is here is selected, and to take it away asks first} -setup { answer_with cancel } -body {
     waters phone here {d5 d7} sets $::set_of_noaa
@@ -309,3 +367,156 @@ test noaa.pick-4 {the first screen leads there} -body {
     drive::click "Get free charts from NOAA"
     list [page::at] [winfo exists .start]
 } -result {Waters 0}
+
+# ---- Charts that come by themselves (#145)
+
+proc looks {args} {
+    screen_on phone {*}$args
+    set ::noaa::agreed 1
+    set ::looks::costs 0
+    set ::looks::rests {20 60}
+    set ::looks::since 0
+    noaa::open
+    drive::Settle
+}
+proc looked {} { set all [lmap c [core::calls {noaa look *}] { lindex $c 2 }]; set ::core::calls {}; return $all }
+proc network {metered} {
+    proc ::looks::Costly {} "variable costs; expr {!\$costs && $metered}"
+}
+# Until the chart rested
+proc rest {} { after 100 { set ::rested 1 }; vwait ::rested }
+set ::looks_costly [info body ::looks::Costly]
+
+test noaa.look-1 {the switch asks for the three rules one time, and is off at the start} -body {
+    looks
+    set ::noaa::agreed 0
+    set out [dict get [::lookout::noaa state] looks]
+    drive::click "Charts of the place I look at" -role {check box}
+    lappend out [page::at] [dict get [::lookout::noaa state] looks]
+    drive::click "I agree"
+    drive::Settle
+    lappend out [page::at] [dict get [::lookout::noaa state] looks] [drive::sees "Looking at what this place needs…"]
+} -result {0 Terms 0 Waters 1 1}
+
+test noaa.look-2 {one line of state, and the worst one} -body {
+    set out {}
+    foreach {state} {
+        {look getting lacks 4} {look getting lacks 1} {look getting} {look network lacks 4 again 20} {look refused again 300} {look refused again 20} {look store} {look full lacks 4}
+        {look done lacks 1} {look getting catalog 0} {look done} {look stopped lacks 2} {look done listed 1764072000}
+    } {
+        looks noaa [dict merge {looks 1} $state]
+        lappend out [looks::Words [::lookout::noaa state]]
+    }
+    join $out \n
+} -result {Getting 4 charts for this place.
+Getting 1 chart for this place.
+Getting more charts.
+Waiting for the network. The charts on this device stay.
+NOAA does not answer. The app tries again in 5 minutes.
+NOAA does not answer. The app tries again in a moment.
+The app cannot save the charts. Is there room on this device?
+This device has little room left, so no chart comes by itself. It goes on when there is more.
+NOAA does not have 1 chart of this place ready.
+Asking NOAA for the list of charts…
+All charts for this place are here.
+You stopped it. It goes on when you move the chart.
+All charts for this place are here, by the list of 25 November 2025.}
+
+test noaa.look-3 {the work that nobody ordered locks no button, and its end is no fault} -body {
+    looks noaa {looks 1 own 1 work running loading 1 done 1 total 4 bytes 5 size 10 look getting lacks 4 outdated 3}
+    drive::click Northeast -role {check box}
+    set out [list [drive::sees "118 charts, 96 MB"] [drive::sees Stop] [dict get [noaa::Progress] state] [dict get [noaa::Progress] text] [noaa::Old]]
+    dict set ::core::noaa work failed
+    lappend out [dict get [noaa::Progress] state] [drive::sees "did not come"]
+} -result {1 0 working {Getting 4 charts for this place} {0 0} stopped 0}
+
+test noaa.look-4 {the app asks when the chart rests, and no sooner} -setup { network 0 } -body {
+    looks noaa {looks 1}
+    looked
+    after cancel looks::Ask
+    set ::looks::since 0
+    foreach i {1 2 3} { looks::Moved; after 5; update }
+    set out [list [looked]]
+    after 60
+    update
+    lappend out [looked]
+    # A chart that never rests, as it follows a boat
+    looked
+    set end [expr {[clock milliseconds] + 100}]
+    while {[clock milliseconds] < $end} { looks::Moved; after 5; update }
+    lappend out [expr {[llength [looked]] in {1 2}}]
+} -cleanup { proc ::looks::Costly {} $::looks_costly } -result {{} 1 1}
+
+test noaa.look-5 {a network that costs money stops it until a person says yes} -setup { network 1 } -body {
+    looks noaa {looks 1}
+    looked
+    looks::Ask
+    looks::Ask
+    set out [list [looked] [drive::sees "Not over a network that can cost money."]]
+    drive::click "Get them now"
+    lappend out [looked] [drive::sees "Get them now"]
+} -cleanup { proc ::looks::Costly {} $::looks_costly } -result {{0 0} 1 1 0}
+
+test noaa.look-7 {old charts are only silent while the new ones truly come} -setup { network 0 } -body {
+    set out {}
+    foreach state {{look off} {look getting} {look done} {look network} {look refused} {look store} {look full} {look stopped}} {
+        looks noaa [dict merge {looks 1 outdated 3} $state]
+        lappend out [lindex [noaa::Old] 0]
+    }
+    network 1
+    looks noaa {looks 1 outdated 3 look off}
+    lappend out [lindex [noaa::Old] 0]
+} -cleanup { proc ::looks::Costly {} $::looks_costly } -result {3 0 3 3 3 3 3 3 3}
+
+test noaa.look-8 {another network asks again, also while the chart is still} -setup {
+    # The tests before have a watch of the true device.
+    catch { ::ztcl::device cancel $::looks::watch }
+    set ::looks::watch ""
+    set ::looks::network ""
+    set ::saved_device [info commands ::ztcl::device]
+    if {$::saved_device ne ""} { rename ::ztcl::device ::ztcl::device_before }
+    set ::net {connected 1 type cellular metered 1 constrained 0}
+    set ::told {}
+    namespace eval ::ztcl {}
+    proc ::ztcl::device {verb args} {
+        lappend ::told $verb
+        if {$verb eq "network"} { return $::net }
+        if {$verb eq "watch"} { set ::tells [lindex $args end]; return device7 }
+    }
+    proc net_is {type metered} {
+        set ::net [list connected 1 type $type metered $metered constrained 0]
+        {*}$::tells $::net
+        rest
+    }
+} -body {
+    looks noaa {looks 1 outdated 3 look off}
+    looked
+    looks::Ask
+    set out [list [looked] [lindex [noaa::Old] 0]]
+    # The chart does not move.
+    net_is wifi 0
+    lappend out [looked] [lindex [noaa::Old] 0]
+    dict set ::core::noaa look getting
+    core::tell Noaa
+    lappend out [lindex [noaa::Old] 0]
+    # The same state again is no news.
+    net_is wifi 0
+    lappend out [looked]
+    net_is cellular 1
+    lappend out [looked]
+    looks::Turn 0
+    rest
+    lappend out [lsearch -all -inline -not $::told network]
+} -cleanup {
+    rename ::ztcl::device {}
+    if {$::saved_device ne ""} { rename ::ztcl::device_before ::ztcl::device }
+    set ::looks::watch ""
+    set ::looks::network ""
+} -result {0 3 1 3 0 {} 0 {watch cancel}}
+
+test noaa.look-6 {with the switch off the core only says what is missing here} -setup { network 0 } -body {
+    looks
+    looked
+    looks::Ask
+    looked
+} -cleanup { proc ::looks::Costly {} $::looks_costly } -result 0

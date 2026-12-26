@@ -3,13 +3,14 @@
 #   lookout ?CHART|PLUGIN ...?
 
 set home [file dirname [file normalize [info script]]]
-foreach file {app motion net icons chart/gestures chart/ripple chart/menu chart/files chart/goto chart/font hud/cross hud/numbers hud/scale hud/picture hud/buttons hud/fix hud/work hud/what pick/report pick/aim pick/hold pick/hover alarm/sound alarm/banner library/ready page settings/chart setup/depths setup/flow setup/ready library/charts noaa/coast noaa/waters online/links plugins boat/nearby boat/tables settings/advanced licenses about window commands menu screen start splash glass rest} {
+foreach file {app letters motion net icons chart/gestures chart/ripple chart/menu chart/files chart/goto chart/font hud/cross hud/numbers hud/scale hud/picture hud/buttons hud/fix hud/work hud/what pick/report pick/aim pick/hold pick/hover alarm/sound alarm/banner library/ready page settings/chart setup/depths setup/flow setup/ready library/charts noaa/coast noaa/waters noaa/look online/links plugins boat/nearby boat/tables settings/advanced licenses about window commands menu screen start splash glass rest} {
     source [file join $home $file.tcl]
 }
 set f [open [file join $home theme.css]]
 fconfigure $f -encoding utf-8
 ztk::style add [read $f]
 close $f
+letters::look
 
 window::size
 window::again

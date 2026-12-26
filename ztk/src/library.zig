@@ -43,7 +43,6 @@ pub const Library = struct {
     /// The set was not on the list before.
     fresh: bool = false,
     stopped: bool = false,
-    began: i64 = 0,
     last: c.Progress = .{},
     /// How many files of each band the work has. It goes from the wide charts to
     /// the close ones.
@@ -368,7 +367,6 @@ pub const Library = struct {
                     error.Start => "the work did not start",
                 });
                 l.phase = .working;
-                l.began = l.clock();
                 l.show(.working, "");
             },
             .working => {
@@ -566,11 +564,7 @@ pub const Library = struct {
             .{ "chart", .{ .text = try a.dupe(u8, std.mem.sliceTo(&p.chart, 0)) } },
             .{ "reason", .{ .text = try a.dupe(u8, l.shown.reason) } },
         });
-        // The first charts say little: the large ones come first.
-        if (l.shown.state == .working and p.done >= 3 and p.total > p.done) {
-            const per = @as(f64, @floatFromInt(l.clock() - l.began)) / 1000 / @as(f64, @floatFromInt(p.done));
-            try f.append(a, .{ "left", .{ .int = @trunc(per * @as(f64, @floatFromInt(p.total - p.done))) } });
-        }
+        if (l.shown.state == .working and p.left_s >= 0) try f.append(a, .{ "left", .{ .int = p.left_s } });
         // The count goes through the bands in their order.
         var before: u32 = 0;
         var ready = l.bands;

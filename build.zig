@@ -180,11 +180,12 @@ fn androidLibcFile(b: *std.Build, ndk: []const u8, triple: []const u8, api: u32)
         \\include_dir={s}/usr/include
         \\sys_include_dir={s}/usr/include/{s}
         \\crt_dir={s}/usr/lib/{s}/{d}
+        \\cc_dir={s}/usr/lib/{s}/{d}
         \\msvc_lib_dir=
         \\kernel32_lib_dir=
-        \\gcc_dir=
+        \\darwin_sdk_dir=
         \\
-    , .{ sysroot, sysroot, triple, sysroot, triple, api });
+    , .{ sysroot, sysroot, triple, sysroot, triple, api, sysroot, triple, api });
     return b.addWriteFiles().add(b.fmt("android-libc-{s}.txt", .{triple}), content);
 }
 
@@ -216,6 +217,9 @@ fn cModule(
         tc.defineCMacro("_Nonnull", "");
         tc.defineCMacro("_Nullable", "");
         tc.defineCMacro("_Null_unspecified", "");
+        // Bionic wants the API level, which the triple of translate-c lacks:
+        // clang defines this macro from a versioned triple.
+        tc.defineCMacro("__ANDROID_MIN_SDK_VERSION__", b.fmt("{d}", .{target.result.os.version_range.linux.android}));
     }
     if (sysroot) |root| tc.addSystemIncludePath(.{ .cwd_relative = b.pathJoin(&.{ root, "usr/include" }) });
     return tc.createModule();
@@ -314,7 +318,8 @@ pub fn build(b: *std.Build) void {
         .optimize = optimize,
         .webp = use_webp,
         .libpng = use_libpng,
-        .sysroot = sysroot_opt,
+        // charttable finds the headers of the NDK through its sysroot.
+        .sysroot = if (sysroot_opt == null and is_android and android_ndk != null) ndkSysroot(b, android_ndk.?) else sysroot_opt,
     };
     const charttable_dep = (if (haveLocalDep(b, "charttable"))
         b.lazyDependency("charttable_local", charttable_args)
@@ -598,7 +603,7 @@ pub fn build(b: *std.Build) void {
     test_mod.addImport("owned", owned_mod);
     cfg.apply(test_mod, true);
     test_mod.addImport("environ", environ_mod);
-    for ([_][]const u8{ "US4TE3W0", "US5OR2XF" }) |cell| {
+    for ([_][]const u8{ "US3CU1EF", "US4TE3W0", "US5OR2XF" }) |cell| {
         test_mod.addAnonymousImport(b.fmt("cell_{s}", .{cell}), .{
             .root_source_file = b.path(b.fmt("test/cells/{s}.000", .{cell})),
         });
@@ -632,6 +637,8 @@ pub fn build(b: *std.Build) void {
         "src/shell/extent.zig",
         "src/settings.zig",
         "src/clock.zig",
+        "src/background.zig",
+        "src/diskroom.zig",
         "src/cachedir.zig",
         "src/chartsets.zig",
         "src/plugins.zig",

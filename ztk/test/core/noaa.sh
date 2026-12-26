@@ -47,3 +47,10 @@ rm "$t/slow"
 killed goes-on
 rm -f "$t/log"
 "$app" "$here/noaa.tcl" "$t" stays
+
+# Another device, where the charts come by themselves
+rm -rf "$t/home"
+rm -f "$t/log" "$t/kill"
+"$app" "$here/noaa.tcl" "$t" looks
+rm -f "$t/log"
+"$app" "$here/noaa.tcl" "$t" looked

@@ -153,7 +153,12 @@ proc ready::Now {} {
 # The charts that came since the start of the work
 proc ready::New {} {
     variable had
-    lmap c [::lookout::library charts] { if {$c in $had} continue; set c }
+    # A dict, as `in` compared each chart with each chart that was there:
+    # with thousands of them that kept a core busy at each step of a
+    # download (#146).
+    set was [dict create]
+    foreach c $had { dict set was $c {} }
+    lmap c [::lookout::library charts] { if {[dict exists $was $c]} continue; set c }
 }
 
 proc ready::Read {} {
@@ -296,6 +301,8 @@ proc ready::Came {new} {
     variable from
     variable opening
     set see [expr {!$early && ($ordered || $had eq "" || ![::lookout::chart remembered])}]
+    # Charts that come by themselves are for the place that the person looks at.
+    if {!$ordered && $from eq "noaa" && [dict get [::lookout::noaa state] own]} { set see 0 }
     # A person who chose a water sees all of it.
     set at [expr {$ordered && $from eq "noaa" ? [noaa::Whole] : ""}]
     set ordered 0

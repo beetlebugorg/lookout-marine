@@ -82,7 +82,7 @@ A Mac uses Command in place of Ctrl.
 | Action | Result |
 |---|---|
 | Drag one finger | Moves the chart. Let go while you move, and it glides to a stop. |
-| Pinch | Zooms between the fingers. |
+| Pinch | Zooms at the crosshairs, and the place under them stays. With no crosshairs it zooms between the fingers. |
 | Twist two fingers | Turns the chart. |
 | Tap | Brings that place under the cross, and names it. |
 | Tap a ship | Opens its card. |

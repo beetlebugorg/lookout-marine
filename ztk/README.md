@@ -151,7 +151,7 @@ With no charts, `open {}` shows the coastline of the world. So a chart handle is
 | Page | Names | `type` |
 |---|---|---|
 | Display | `scheme`: day, dusk, night. `category`: base, standard, other, and each has the one before in it. `boundaries`: symbolized, plain | choice |
-| | `simple-symbols`, `sectors` | switch |
+| | `far-out`: small things show at each zoom. `simple-symbols`, `sectors` | switch |
 | Depths | `depth-unit`: meters, feet. `shades`: 2, 4. `soundings`: category, on, off | choice |
 | | `shallow-contour`, `safety-contour`, `deep-contour`, `safety-depth`: always meters, 0 to 660 | depth |
 | Text | `names`, `light-descriptions`, `other-text` | switch |
@@ -227,7 +227,7 @@ There are no commands that toggle. A toggle reads the value and sets the other o
 | `update` gets the new editions, `check never\|start\|daily` says when to look for them, `stop` ends the work | A | `lookout_noaa_update` `lookout_noaa_set_update_check` `lookout_noaa_update_due` `lookout_noaa_cancel` |
 | `loader CMD` and `give ID BYTES STATUS DONE` are the network | A | `lookout_noaa_set_http_provider` `lookout_noaa_http_respond_chunk` |
 
-- `state` has the list of NOAA in `catalog`, `reading`, and `problem`. The last order is in `work`: `none`, `running`, `done`, `empty`, `stopped`, `failed`, or `refused`, with a `reason`. While it runs, `loading`, `done`, `total`, `failed`, `bytes`, and `size` count the download, and `preparing`, `prepared`, and `toprepare` count the charts that the core makes. `bands` has the same count for each scale, as in `library progress`.
+- `state` has the list of NOAA in `catalog`, `reading`, and `problem`. The last order is in `work`: `none`, `running`, `done`, `empty`, `stopped`, `failed`, or `refused`, with a `reason`. While it runs, `loading`, `done`, `total`, `failed`, `bytes`, and `size` count the download, and `preparing`, `prepared`, and `toprepare` count the charts that the core makes. `left` is about how many seconds are left, or -1 when nobody can tell, and `waits` is 1 when no byte came for ten seconds. `bands` has the same count for each scale, as in `library progress`.
 - `waters` in `state` has `charts`, `here`, and `chosen` for each id. A water is chosen when a person asked for it and all of its charts are here.
 - The core opens no connection. It calls the loader with `ok {get ID URL}` and `ok {cancel ID}`. `app/net.tcl` loads the file with the `http` package of ztcl, on a thread of its own, because a secure connection blocks while it starts. `src/main.zig` names the hosts that it can reach.
 - The files go into `~/.local/share/lookout-marine/downloads/NOAA` on Linux, as in the old app, so the charts that the old app loaded are there.

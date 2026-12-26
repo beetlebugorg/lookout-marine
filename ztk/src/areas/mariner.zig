@@ -44,6 +44,7 @@ const Row = struct { name: []const u8, field: []const u8, kind: Kind };
 const table = [_]Row{
     .{ .name = "scheme", .field = "scheme", .kind = .{ .choice = &.{ "day", "dusk", "night" } } },
     .{ .name = "category", .field = "display_base", .kind = .category },
+    .{ .name = "far-out", .field = "ignore_scamin", .kind = .on },
     .{ .name = "simple-symbols", .field = "simplified_points", .kind = .on },
     .{ .name = "boundaries", .field = "boundary_style", .kind = .{ .choice = &.{ "symbolized", "plain" } } },
     .{ .name = "sectors", .field = "show_full_sector_lines", .kind = .on },

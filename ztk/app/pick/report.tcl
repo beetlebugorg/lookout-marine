@@ -327,11 +327,11 @@ proc pick::Fill {} {
     }
     if {[dict get $known source] ne ""} { Source $t [dict get $known source] }
     $t configure -state disabled
-    $t tag configure label -font {Inter -14} -spacing1 8
-    $t tag configure value -font {Inter -16 bold}
+    $t tag configure label -font [letters 14] -spacing1 8
+    $t tag configure value -font [letters 16 bold]
     $t configure -tabs [expr {$column ? $column : ""}]
-    $t tag configure note -font {Inter -16} -spacing1 8
-    $t tag configure raw -font {Inter -14}
+    $t tag configure note -font [letters 16] -spacing1 8
+    $t tag configure raw -font [letters 14]
     # An open fold begins at the top, so a person sees its data at once.
     $t yview [expr {$fold ? "data" : "1.0"}]
     # What a press shows, so a person knows when all of them were there.
@@ -342,7 +342,7 @@ proc pick::Fill {} {
 # The place of the values, or 0 when they stand below their labels
 proc pick::Column {rows} {
     set all 0
-    foreach r $rows { set all [expr {max($all, [font measure {Inter -14} [dict get $r label]] + 14)}] }
+    foreach r $rows { set all [expr {max($all, [font measure [letters 14] [dict get $r label]] + 14)}] }
     expr {$all <= 165 ? $all : 0}
 }
 
@@ -354,7 +354,7 @@ proc pick::Beside {column value} {
     variable wide
     # The gaps at the sides and the scrollbar take 64, and 34 without its own column.
     set room [expr {($form ? 520 - 168 : $wide) - ($top ? 34 : 64) - $column}]
-    expr {$column && [string first \n $value] < 0 && [font measure {Inter -16 bold} $value] <= $room}
+    expr {$column && [string first \n $value] < 0 && [font measure [letters 16 bold] $value] <= $room}
 }
 
 # The height that all of the report needs in the width W
@@ -493,17 +493,22 @@ proc pick::Buttons {} {
     variable form
     variable things
     variable top
+    variable wide
     grid forget $card.next $card.copy
+    # A phone of 320 points has no room for the picture beside larger words.
+    $card.next configure -compound [expr {$wide < 300 && $::letters::now > 1.2 ? "none" : "left"}] -image [expr {$wide < 300 && $::letters::now > 1.2 ? "" : "icon-list"}]
     # Beside "3 more here" the narrow form has room for the picture alone.
     set short [expr {$top && [llength $things] > 1}]
-    if {[$card.copy cget -text] ne "Copied"} {
+    if {[$card.copy cget -image] eq "icon-chosen"} {
+        if {!$short} { $card.copy configure -image icon-copy -text Copied }
+    } elseif {[$card.copy cget -text] ne "Copied"} {
         $card.copy configure -text [expr {$short ? "" : "Copy"}]
         ztk::accessible $card.copy -name [expr {$short ? "Copy the report" : ""}]
     }
     grid columnconfigure $card.buttons 1 -weight [expr {!$short}]
     if {[llength $things] < 2} {
         grid $card.copy -in $card.buttons -row 0 -column 0 -columnspan 2 -sticky ew
-    } elseif {$form} {
+    } elseif {$form || (!$short && 2 * ([font measure [letters 17 bold] "Next: 9 of 99"] + 48) > $wide - 52)} {
         grid $card.next -in $card.buttons -row 0 -column 0 -columnspan 2 -sticky ew -pady {0 8}
         grid $card.copy -in $card.buttons -row 1 -column 0 -columnspan 2 -sticky ew
     } else {
@@ -527,7 +532,9 @@ proc pick::Text {thing} {
 # The last line of the text is the button of the fold, and its data below it.
 proc pick::Source {t source} {
     variable fold
-    button $t.fold -text [expr {$fold ? "Hide the data of the chart" : "Data of the chart"}] -font {Inter -16 bold} -padx 16 -command pick::Fold
+    variable form
+    variable wide
+    button $t.fold -text [expr {$fold ? "Hide the data of the chart" : "Data of the chart"}] -font [letters 16 bold] -padx 16 -wraplength [expr {max(120, ($form ? 520 - 168 : $wide) - 80)}] -command pick::Fold
     ztk::class $t.fold add press
     $t insert end \n
     $t window create end -window $t.fold -pady 10
@@ -561,6 +568,7 @@ proc pick::Copy {} {
     variable index
     variable card
     variable place
+    variable wide
     set thing [dict merge {title "" subtitle "" rows {} notes {} empty "" footnote ""} [lindex $things $index]]
     set lines [list [dict get $thing title]]
     if {[dict get $thing subtitle] ne ""} { lappend lines [dict get $thing subtitle] }
@@ -569,11 +577,14 @@ proc pick::Copy {} {
     foreach r [dict get $thing rows] { lappend lines "[dict get $r label]: [dict get $r value]" }
     clipboard clear
     clipboard append [join $lines \n]
-    $card.copy configure -text Copied
-    ztk::accessible $card.copy -name ""
+    # The picture alone gets a check, where the word has no room.
+    if {[$card.copy cget -text] eq "" && ($::letters::now > 1.03 || $wide < 300)} { $card.copy configure -image icon-chosen; ztk::accessible $card.copy -name Copied } else {
+        $card.copy configure -text Copied
+        ztk::accessible $card.copy -name ""
+    }
     after 1500 [list pick::Copied $card.copy]
 }
-proc pick::Copied {b} { if {[winfo exists $b]} { $b configure -text Copy; Buttons } }
+proc pick::Copied {b} { if {[winfo exists $b]} { $b configure -text Copy -image icon-copy; Buttons } }
 
 proc pick::close {} {
     variable card
