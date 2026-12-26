@@ -119,6 +119,7 @@ proc press {text} {
 test guest-48 {a panel that works without an end holds the window for a moment only, and then it is gone} -setup { set was $::guest::saved; set ::guest::saved 1000 } -body {
     lmap {button parts} {Flood 2000 Redraw 2000 Often 2000 Grow 2000 Grow 1000000} {
         set ::guest::parts $parts
+        set ::guest::room [expr {$parts > 2000 ? 7000000 : 16000000}]
         plugged phone bad read-boat
         # The time is not what ends this one.
         set ::guest::saved [expr {$button eq "Grow" ? 1e9 : 1000}]
@@ -131,6 +132,7 @@ test guest-48 {a panel that works without an end holds the window for a moment o
         after 100
         update
         set ::guest::parts 2000
+        set ::guest::room 16000000
         lappend all [interp children]
         drive::reset
         set all
