@@ -94,6 +94,7 @@ proc hud::Make {} {
         }
     }
     set f $chart.crossline1
+    set ::chart::keep hud::Held
     bind $chart <<ChartMoved>> {+hud::Hand %d}
     bind $chart <<ChartHover>> {+hud::Hand %d}
     bind $chart <Configure> {+hud::Resized}
@@ -108,6 +109,12 @@ proc hud::Middle {} {
     variable covered
     list [expr {[winfo width $chart] / 2}] \
         [expr {([dict get $covered -top] + [winfo height $chart] - [dict get $covered -bottom]) / 2}]
+}
+
+# The point that a pinch keeps in its place: a person looks at the cross.
+proc hud::Held {} {
+    variable shown
+    expr {$shown ? [Middle] : ""}
 }
 
 proc hud::Hand {kind} {
