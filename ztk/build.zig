@@ -223,12 +223,15 @@ fn iphone(b: *std.Build, mod: *std.Build.Module, target: std.Build.ResolvedTarge
 /// step says then which command makes them.
 fn package(b: *std.Build, what: []const u8) ?*std.Build.Step {
     const step = b.step("package", what);
-    std.Io.Dir.cwd().access(b.graph.io, "../zig-out/plugins-bundled", .{}) catch {
+    const plugins = b.root.joinString(b.allocator, "../zig-out/plugins-bundled") catch @panic("OOM");
+    std.Io.Dir.cwd().access(b.graph.io, plugins, .{}) catch {
         // Zig keeps the answer of a build file. This one must be asked again.
         b.graph.poisonCache();
         step.dependOn(&b.addFail("the package needs the plugins: run `zig build plugins` in the folder above first").step);
         return null;
     };
+    // The answer holds until something in that folder goes.
+    b.dependOnDirectoryContents(b.path("../zig-out"));
     return step;
 }
 
