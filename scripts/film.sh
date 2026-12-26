@@ -25,15 +25,25 @@ export PULSE_SERVER=unix:/nowhere PIPEWIRE_REMOTE=nowhere LOOKOUT_MULTI=1
 unset XDG_CONFIG_HOME XDG_DATA_HOME XDG_CACHE_HOME XDG_STATE_HOME 2>/dev/null || :
 cd "$here/ztk"
 if [ ! -e "$out/ready" ]; then
-  # The first start prepares the charts. PREPARE is how long it may take.
+  # The first start prepares the charts. They are ready when the app has joined
+  # them and wrote nothing more for 40 seconds. After LIMIT seconds it is a fault.
   zig-out/bin/lookout app/main.tcl "$charts" > "$out/prepare.log" 2>&1 & app=$!
-  sleep "${PREPARE:-240}"; kill $app; wait $app 2>/dev/null || :; touch "$out/ready"
+  size=-1; still=0; all=0
+  while [ $still -lt 40 ]; do
+    sleep 5; all=$((all + 5)); now=$(wc -c < "$out/prepare.log")
+    if [ "$now" = "$size" ] && grep -q '^composed' "$out/prepare.log"; then still=$((still + 5)); else still=0; fi
+    size=$now
+    [ $all -lt "${LIMIT:-1800}" ] || { echo "film.sh: the charts are not ready, see $out/prepare.log" >&2; exit 1; }
+  done
+  kill $app; wait $app 2>/dev/null || :; touch "$out/ready"
 fi
 zig-out/bin/lookout demo/play.tcl "$demo" -mouse > "$out/app.log" 2>&1 & app=$!
 ffmpeg -y -loglevel error -f x11grab -framerate 30 -video_size 1280x800 -i "$screen" -t "$seconds" \
   -c:v libx264 -preset ultrafast -crf 6 "$out/take.mkv"
 kill $app; wait $app 2>/dev/null || :
-# START and LENGTH cut the take: the demo begins when its first picture is whole.
+# START and LENGTH cut the take, in seconds. Look at take.mkv first: the film begins
+# when the chart is whole, and ends before the day comes back. On the website it is
+# START=5.5 LENGTH=35.7.
 ffmpeg -y -loglevel error -ss "${START:-0}" -t "${LENGTH:-40}" -i "$out/take.mkv" -an \
   -c:v libx264 -preset veryslow -crf 26 -pix_fmt yuv420p -movflags +faststart "$out/film.mp4"
 ffmpeg -y -loglevel error -i "$out/film.mp4" -frames:v 1 -quality 82 "$out/film.webp"
