@@ -9,7 +9,7 @@ full text of every license and is what the app's Licenses screen reads. A change
 to one belongs in the other.
 
 "Ships on" names the systems. In the list, the app in [ztk/](ztk/) has the names
-`ztk-linux`, `ztk-macos`, `ztk-windows`, and `ztk-ios`. `android` is the older app
+`ztk-linux`, `ztk-macos`, `ztk-windows`, `ztk-ios`, and `ztk-android`. `android` is the older app
 in [android/](android/).
 
 ## Chart and rendering
@@ -143,7 +143,7 @@ Decodes JPEG pictures in the windows of ztk.
 - Copyright: © The Independent JPEG Group, the libjpeg-turbo Project, and others
 - Pinned in: `ztk's build.zig.zon`
 - Upstream: <https://github.com/libjpeg-turbo/libjpeg-turbo>
-- Ships on: Linux, macOS, Windows, iOS
+- Ships on: Linux, macOS, Windows, iOS, Android
 
 ### libwebp in ztk
 
@@ -155,7 +155,7 @@ Decodes WebP pictures in the windows of ztk.
 - Copyright: © 2010 Google Inc.
 - Pinned in: `ztk's build.zig.zon`
 - Upstream: <https://github.com/webmproject/libwebp>
-- Ships on: Linux, macOS, Windows, iOS
+- Ships on: Linux, macOS, Windows, iOS, Android
 
 The text has the patent grant of Google too.
 
@@ -171,7 +171,7 @@ The toolkit of the app: its windows, its controls, and its input.
 - Copyright: © 2026 Jeremy Collins
 - Pinned in: `ztk/build.zig.zon`
 - Upstream: <https://github.com/beetlebugorg/ztk>
-- Ships on: Linux, macOS, Windows, iOS
+- Ships on: Linux, macOS, Windows, iOS, Android
 
 ### ztcl
 
@@ -183,7 +183,7 @@ The language of the screens.
 - Copyright: © 2026 Jeremy Collins
 - Pinned in: `ztk's build.zig.zon`
 - Upstream: <https://github.com/beetlebugorg/ztcl>
-- Ships on: Linux, macOS, Windows, iOS
+- Ships on: Linux, macOS, Windows, iOS, Android
 
 ### Tcl encoding tables
 
@@ -194,7 +194,7 @@ The tables of the text encodings in ztcl.
 - Copyright: © Regents of the University of California, Sun Microsystems, Inc., Scriptics Corporation, ActiveState Corporation and others
 - Pinned in: `ztcl's src/encdata.zig`
 - Upstream: <https://www.tcl-lang.org>
-- Ships on: Linux, macOS, Windows, iOS
+- Ships on: Linux, macOS, Windows, iOS, Android
 
 ### Zig standard library
 
@@ -205,7 +205,7 @@ The base of ztk, ztcl, tile57, and the app.
 - Copyright: © Zig contributors
 - Pinned in: `ztk/build.zig.zon`
 - Upstream: <https://ziglang.org>
-- Ships on: Linux, macOS, Windows, iOS
+- Ships on: Linux, macOS, Windows, iOS, Android
 
 ### musl
 
@@ -216,7 +216,7 @@ The math functions of ztcl and of the Zig standard library.
 - Copyright: © 2005-2020 Rich Felker and others
 - Pinned in: `ztcl's src/libm/NOTICE`
 - Upstream: <https://musl.libc.org>
-- Ships on: Linux, macOS, Windows, iOS
+- Ships on: Linux, macOS, Windows, iOS, Android
 
 Some files come from the fdlibm of Sun Microsystems.
 
@@ -229,7 +229,7 @@ The reading of numbers in the Zig standard library.
 - Copyright: © 2009 The Go Authors
 - Pinned in: the Zig standard library
 - Upstream: <https://go.dev>
-- Ships on: Linux, macOS, Windows, iOS
+- Ships on: Linux, macOS, Windows, iOS, Android
 
 ### Arm Optimized Routines
 
@@ -240,7 +240,7 @@ Math functions in the Zig standard library.
 - Copyright: © 1999-2022 Arm Limited
 - Pinned in: the Zig standard library
 - Upstream: <https://github.com/ARM-software/optimized-routines>
-- Ships on: Linux, macOS, Windows, iOS
+- Ships on: Linux, macOS, Windows, iOS, Android
 
 ### libghostty-vt
 
@@ -251,7 +251,7 @@ The terminal widget of ztk, which the app does not show.
 - Copyright: © 2024 Mitchell Hashimoto, Ghostty contributors
 - Pinned in: `ztcl's build.zig.zon`
 - Upstream: <https://github.com/ghostty-org/ghostty>
-- Ships on: Linux, macOS, Windows, iOS
+- Ships on: Linux, macOS, Windows, iOS, Android
 
 ### uucode
 
@@ -262,7 +262,7 @@ The Unicode tables of libghostty-vt.
 - Copyright: © 2026 Jacob Sandlund
 - Pinned in: `ghostty's build.zig.zon`
 - Upstream: <https://github.com/jacobsandlund/uucode>
-- Ships on: Linux, macOS, Windows, iOS
+- Ships on: Linux, macOS, Windows, iOS, Android
 
 ### Unicode data
 
@@ -273,7 +273,7 @@ The case, the classes, and the forms of letters, and the pinyin of the keyboard 
 - Copyright: © 1991-2026 Unicode, Inc.
 - Pinned in: `ztcl's src/ucd_case.zig`
 - Upstream: <https://www.unicode.org>
-- Ships on: Linux, macOS, Windows, iOS
+- Ships on: Linux, macOS, Windows, iOS, Android
 
 ### Adobe font metrics and glyph list
 
@@ -284,7 +284,7 @@ The widths of the standard fonts of a PDF.
 - Copyright: © 1985-1997, 2002-2019 Adobe
 - Pinned in: `ztcl's src/pdf/fontdata.zig`
 - Upstream: <https://github.com/adobe-type-tools/agl-aglfn>
-- Ships on: Linux, macOS, Windows, iOS
+- Ships on: Linux, macOS, Windows, iOS, Android
 
 ### Chromium Embedded Framework headers
 
@@ -308,7 +308,7 @@ Runs the portrayal rules of the chart.
 - Copyright: © 1994-2024 Lua.org, PUC-Rio
 - Pinned in: `tile57's vendor/lua/`
 - Upstream: <https://www.lua.org>
-- Ships on: Linux, macOS, Windows, iOS
+- Ships on: Linux, macOS, Windows, iOS, Android
 
 ### libtess2
 
@@ -319,7 +319,7 @@ Cuts the areas of the chart into triangles.
 - Copyright: © Silicon Graphics, Inc.
 - Pinned in: `tile57's vendor/libtess2/`
 - Upstream: <https://github.com/memononen/libtess2>
-- Ships on: Linux, macOS, Windows, iOS
+- Ships on: Linux, macOS, Windows, iOS, Android
 
 ### nanosvg
 
@@ -330,7 +330,7 @@ Draws the symbols of the chart.
 - Copyright: © 2013-14 Mikko Mononen
 - Pinned in: `tile57's vendor/nanosvg/`
 - Upstream: <https://github.com/memononen/nanosvg>
-- Ships on: Linux, macOS, Windows, iOS
+- Ships on: Linux, macOS, Windows, iOS, Android
 
 ### SQLite
 
@@ -341,7 +341,7 @@ Reads raster charts in MBTiles files.
 - Copyright: None: the authors gave it to the public domain
 - Pinned in: `tile57's vendor/sqlite/`
 - Upstream: <https://sqlite.org>
-- Ships on: Linux, macOS, Windows, iOS
+- Ships on: Linux, macOS, Windows, iOS, Android
 
 ### stb_image_write and stb_truetype
 
@@ -352,7 +352,7 @@ Write the pictures of the symbols, and draw the letters of the chart.
 - Copyright: © 2017 Sean Barrett
 - Pinned in: `tile57's vendor/stb/`
 - Upstream: <https://github.com/nothings/stb>
-- Ships on: Linux, macOS, Windows, iOS
+- Ships on: Linux, macOS, Windows, iOS, Android
 
 ### polylabel
 
@@ -363,7 +363,7 @@ Finds the place of a symbol in an area.
 - Copyright: © 2016 Mapbox
 - Pinned in: `tile57's src/s57/s57.zig`
 - Upstream: <https://github.com/mapbox/polylabel>
-- Ships on: Linux, macOS, Windows, iOS
+- Ships on: Linux, macOS, Windows, iOS, Android
 
 ### Noto Sans
 
@@ -374,7 +374,7 @@ The letters on the chart.
 - Copyright: © 2022 The Noto Project Authors, 2015 Google Inc.
 - Pinned in: `tile57's vendor/fonts/`
 - Upstream: <https://github.com/notofonts/latin-greek-cyrillic>
-- Ships on: Linux, macOS, Windows, iOS
+- Ships on: Linux, macOS, Windows, iOS, Android
 
 ## Fonts
 
@@ -387,7 +387,7 @@ The font of the app where the system has none.
 - Copyright: © 2016 The Inter Project Authors
 - Pinned in: `ztk's assets/fonts/`
 - Upstream: <https://github.com/rsms/inter>
-- Ships on: Linux, macOS, Windows, iOS
+- Ships on: Linux, macOS, Windows, iOS, Android
 
 ### JetBrains Mono
 
@@ -398,7 +398,7 @@ The font for text of one width.
 - Copyright: © 2020 The JetBrains Mono Project Authors
 - Pinned in: `ztk's assets/fonts/`
 - Upstream: <https://github.com/JetBrains/JetBrainsMono>
-- Ships on: Linux, macOS, Windows, iOS
+- Ships on: Linux, macOS, Windows, iOS, Android
 
 ### Liberation
 
@@ -409,7 +409,7 @@ The fonts of the older themes of ztk.
 - Copyright: © 2010 Google Corporation, 2012 Red Hat, Inc.
 - Pinned in: `ztk's assets/fonts/`
 - Upstream: <https://github.com/liberationfonts/liberation-fonts>
-- Ships on: Linux, macOS, Windows, iOS
+- Ships on: Linux, macOS, Windows, iOS, Android
 
 ### Press Start 2P
 
@@ -420,4 +420,4 @@ The font of the theme Pixel of ztk.
 - Copyright: © 2012 The Press Start 2P Project Authors
 - Pinned in: `ztk's assets/fonts/`
 - Upstream: <https://github.com/google/fonts/tree/main/ofl/pressstart2p>
-- Ships on: Linux, macOS, Windows, iOS
+- Ships on: Linux, macOS, Windows, iOS, Android

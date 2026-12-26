@@ -14,7 +14,7 @@ const owned = @import("owned");
 pub const json: []const u8 = @embedFile("licenses_json");
 
 /// The shell ids an entry's `shells` array is drawn from.
-pub const shell_ids = [_][]const u8{ "android", "ztk-linux", "ztk-macos", "ztk-windows", "ztk-ios" };
+pub const shell_ids = [_][]const u8{ "android", "ztk-linux", "ztk-macos", "ztk-windows", "ztk-ios", "ztk-android" };
 
 /// The shape a shell decodes.
 const Manifest = struct {
