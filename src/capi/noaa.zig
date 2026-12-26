@@ -123,6 +123,30 @@ export fn lookout_noaa_region_coverage(n: ?*lookout_noaa, region_id: ?[*:0]const
     return regionCoverage(x, region_id, out, cap);
 }
 
+export fn lookout_noaa_look(n: ?*lookout_noaa, seen: ?*const lookout_noaa_box, zoom: f64, dest_dir: ?[*:0]const u8) void {
+    const x = n orelse return;
+    const b = seen orelse return x.lookOff();
+    const dest = dest_dir orelse return;
+    if (!std.math.isFinite(b.west) or !std.math.isFinite(b.east) or b.south > b.north) return;
+    const width = b.east - b.west;
+    x.look(.{
+        .zoom = zoom,
+        .box = .{
+            .start = @mod(b.west + 180, 360) - 180,
+            // An east below the west is a view over the 180th meridian.
+            .width = @min(360, if (width < 0) width + 360 else width),
+            .south = b.south,
+            .north = b.north,
+            .known = true,
+        },
+    }, std.mem.span(dest));
+}
+
+export fn lookout_noaa_look_missing(n: ?*lookout_noaa, out: ?[*]noaajob.Missing, cap: usize) usize {
+    const x = n orelse return 0;
+    return x.lookMissing(if (out) |o| o[0..cap] else &.{});
+}
+
 export fn lookout_noaa_download(n: ?*lookout_noaa, region_ids: ?[*:0]const u8, dest_dir: ?[*:0]const u8, again: c_int) void {
     if (n) |x| download(x, region_ids, dest_dir, again);
 }

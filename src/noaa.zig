@@ -533,6 +533,9 @@ pub fn shownFrom(scale: u32) f64 {
     return if (scale == 0) 11 else if (scale <= 8_000) 16 else if (scale <= 32_000) 13 else if (scale <= 130_000) 11 else if (scale <= 500_000) 9 else if (scale <= 2_300_000) 7 else 0;
 }
 
+/// The answer of `wanted`. The first `seen` charts touch the view.
+pub const Wanted = struct { charts: []u32, seen: usize };
+
 /// The charts that the view needs and this device does not have, by index into
 /// `cat.cells`: each one that touches the view and that the screen can show at
 /// its zoom. The coarse ones come first, because each fills more of the empty
@@ -541,8 +544,8 @@ pub fn shownFrom(scale: u32) f64 {
 /// After them come the overview charts of all waters, so that no place is empty
 /// later. They are about 100, and small.
 ///
-/// The caller owns the returned slice.
-pub fn wanted(alloc: std.mem.Allocator, cat: *const Catalog, view: View, held: []const []const u8) ![]u32 {
+/// The caller frees `charts`.
+pub fn wanted(alloc: std.mem.Allocator, cat: *const Catalog, view: View, held: []const []const u8) !Wanted {
     const Pick = struct { i: u32, rest: bool, from: f64, away: f64 };
     var picks: std.ArrayList(Pick) = .empty;
     defer picks.deinit(alloc);
@@ -563,8 +566,12 @@ pub fn wanted(alloc: std.mem.Allocator, cat: *const Catalog, view: View, held: [
         }
     }.before);
     const out = try alloc.alloc(u32, picks.items.len);
-    for (picks.items, out) |p, *o| o.* = p.i;
-    return out;
+    var seen: usize = 0;
+    for (picks.items, out) |p, *o| {
+        o.* = p.i;
+        seen += @intFromBool(!p.rest);
+    }
+    return .{ .charts = out, .seen = seen };
 }
 
 /// What a set of selected indices costs to download.
@@ -1216,12 +1223,13 @@ fn chartAt(name: []const u8, scale: u32, west: f64, south: f64, size: f64) Cell 
     };
 }
 
-fn expectWanted(cells: []Cell, view: View, held: []const []const u8, names: []const []const u8) !void {
+fn expectWanted(cells: []Cell, view: View, held: []const []const u8, seen: usize, names: []const []const u8) !void {
     const cat: Catalog = .{ .arena = undefined, .cells = cells };
     const got = try wanted(testing.allocator, &cat, view, held);
-    defer testing.allocator.free(got);
-    try testing.expectEqual(names.len, got.len);
-    for (names, got) |n, i| try testing.expectEqualStrings(n, cells[i].name);
+    defer testing.allocator.free(got.charts);
+    try testing.expectEqual(seen, got.seen);
+    try testing.expectEqual(names.len, got.charts.len);
+    for (names, got.charts) |n, i| try testing.expectEqualStrings(n, cells[i].name);
 }
 
 test "a view needs the charts that the screen can show there, the coarse and the near ones first" {
@@ -1237,12 +1245,12 @@ test "a view needs the charts that the screen can show there, the coarse and the
         chartAt("ocean", 3_500_000, -80, 10, 40),
     };
     const box: Box = .{ .start = -76.54, .width = 0.1, .south = 38.92, .north = 39.0, .known = true };
-    try expectWanted(&cells, .{ .box = box, .zoom = 13.2 }, &.{}, &.{ "ocean", "sea", "coast", "approach", "harbor", "next harbor", "other sea" });
+    try expectWanted(&cells, .{ .box = box, .zoom = 13.2 }, &.{}, 6, &.{ "ocean", "sea", "coast", "approach", "harbor", "next harbor", "other sea" });
     // One step away the harbors are too fine for the screen.
-    try expectWanted(&cells, .{ .box = box, .zoom = 12.9 }, &.{ "ocean", "other sea", "sea" }, &.{ "coast", "approach" });
-    try expectWanted(&cells, .{ .box = box, .zoom = 16 }, &.{ "approach", "coast", "harbor", "next harbor", "ocean", "other sea", "sea" }, &.{"berth"});
+    try expectWanted(&cells, .{ .box = box, .zoom = 12.9 }, &.{ "ocean", "other sea", "sea" }, 2, &.{ "coast", "approach" });
+    try expectWanted(&cells, .{ .box = box, .zoom = 16 }, &.{ "approach", "coast", "harbor", "next harbor", "ocean", "other sea", "sea" }, 1, &.{"berth"});
     // The whole country is the overview, and never all of its charts.
-    try expectWanted(&cells, .{ .box = .{ .start = -180, .width = 360, .south = -80, .north = 80, .known = true }, .zoom = 3 }, &.{}, &.{ "ocean", "sea", "other sea" });
+    try expectWanted(&cells, .{ .box = .{ .start = -180, .width = 360, .south = -80, .north = 80, .known = true }, .zoom = 3 }, &.{}, 1, &.{ "ocean", "sea", "other sea" });
 }
 
 test "a view over the 180th meridian needs the charts of both sides" {
@@ -1252,7 +1260,7 @@ test "a view over the 180th meridian needs the charts of both sides" {
         chartAt("not near", 80_000, 0, 51, 0.4),
     };
     const view: View = .{ .box = .{ .start = 179.8, .width = 0.5, .south = 51.1, .north = 51.3, .known = true }, .zoom = 11 };
-    try expectWanted(&cells, view, &.{}, &.{ "east side", "west side" });
+    try expectWanted(&cells, view, &.{}, 2, &.{ "east side", "west side" });
 }
 
 test "a chart that NOAA cancelled is not in the list" {

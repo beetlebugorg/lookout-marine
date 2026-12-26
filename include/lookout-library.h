@@ -991,7 +991,28 @@ typedef struct {
     /* About how many seconds the prepare still takes, or -1. See `left_s` of
      * lookout_bake_progress. */
     int32_t prepare_left_s;
+    /* What the charts that come by themselves do, a LOOKOUT_NOAA_LOOK_* value.
+     * See lookout_noaa_look. */
+    uint8_t look;
+    /* The charts that the view would show better with and that do not draw
+     * yet. lookout_noaa_look_missing has their boxes. */
+    uint32_t look_missing;
+    /* The seconds until the next try after a fault, or 0. Nothing wakes the
+     * shell then: it calls lookout_noaa_changed after them. */
+    uint32_t look_wait_s;
+    /* 1 when the download numbered `run` came by itself, and no person ordered
+     * it. */
+    uint8_t look_run;
 } lookout_noaa_state;
+
+/* lookout_noaa_state.look */
+#define LOOKOUT_NOAA_LOOK_OFF     0 /* nobody asked for them */
+#define LOOKOUT_NOAA_LOOK_DONE    1 /* nothing is left to get */
+#define LOOKOUT_NOAA_LOOK_GETTING 2
+#define LOOKOUT_NOAA_LOOK_NETWORK 3 /* the network does not answer */
+/* This device could not store a chart: most often it has no room. */
+#define LOOKOUT_NOAA_LOOK_STORE   4
+#define LOOKOUT_NOAA_LOOK_REFUSED 5 /* NOAA answers, and gives nothing */
 
 /* ---- The NOAA service handle ----------------------------------------------
  *
@@ -1091,6 +1112,37 @@ int lookout_noaa_cost(lookout_noaa *n, const char *region_ids,
  * paints across Miami. These boxes are the catalog's own. */
 size_t lookout_noaa_region_coverage(lookout_noaa *n, const char *region_id,
                                     lookout_noaa_box *out, size_t cap);
+
+/* Get the charts that a view needs by themselves, into `dest_dir`, and go on
+ * until all of them are here: the charts that touch `seen` and that the screen
+ * can show at `zoom` (of lookout_view), the coarse ones first. Then come the
+ * new editions of the charts that are here, and then the overview of all
+ * waters. Call it when the chart rests. A new view takes the place of the last
+ * one, and what is on its way still comes.
+ *
+ * NULL for `seen` ends it. Without a call nothing comes by itself.
+ *
+ * It gives way: a download that a person orders goes first, and
+ * lookout_noaa_cancel stops it until the next view. After a fault it waits 30
+ * seconds, and longer after each one, up to an hour. It adds nothing to the
+ * regions that lookout_noaa_region_state reads as recorded, and deletes
+ * nothing. Give it the `dest_dir` of lookout_noaa_apply. */
+void lookout_noaa_look(lookout_noaa *n, const lookout_noaa_box *seen,
+                       double zoom, const char *dest_dir);
+
+/* A chart that the view would show better with and that does not draw yet. A
+ * box over the 180th meridian has an east above 180. */
+typedef struct {
+    lookout_noaa_box box;
+    uint32_t scale;          /* 1:N, or 0 when NOAA does not say it */
+    uint8_t coming;          /* 1 on its way, 0 when it cannot come now */
+} lookout_noaa_missing;
+
+/* The charts that the last view lacks, coarse ones first. Writes at most `cap`
+ * and returns how many there are. The place under such a box shows a coarser
+ * chart than the best one, and the shell has to say so. */
+size_t lookout_noaa_look_missing(lookout_noaa *n, lookout_noaa_missing *out,
+                                 size_t cap);
 
 /* Download the cells covering these regions into `dest_dir`, created if it is
  * not there. Each cell's exchange set is unpacked as it arrives, so `dest_dir`

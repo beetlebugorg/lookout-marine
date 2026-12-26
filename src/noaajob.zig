@@ -36,6 +36,14 @@ pub const id_mark: u64 = @as(u64, 1) << 63;
 /// mariner on a marina uplink gains little past four.
 pub const MAX_INFLIGHT = 4;
 
+/// The same for the charts that come by themselves. Nobody waits for a whole
+/// water then, and NOAA has many boats to answer.
+pub const LOOK_INFLIGHT = 2;
+
+/// The most charts of one run of these. What arrived is prepared after each run,
+/// so a person who goes on moving the chart still gets what came.
+pub const LOOK_BATCH = 12;
+
 /// A cell zip larger than this is not the file we asked for. The catalog has
 /// a limit of its own, noaa.max_catalog_bytes.
 pub const MAX_ZIP_BYTES: u64 = 64 << 20;
@@ -93,6 +101,10 @@ const Job = struct {
     /// The district a bundle covers, 0 for a single cell. A bundle NOAA has
     /// moved answers 404, and the cells it stood for are asked for instead.
     district: u8 = 0,
+    /// A new edition of a chart that is here. The old one draws until then.
+    renews: bool = false,
+    /// It is on this device, unpacked.
+    came: bool = false,
 };
 
 const Kind = enum { catalog, cell };
@@ -231,7 +243,32 @@ pub const State = extern struct {
     catalog_error: [256]u8 = @splat(0),
     /// About how many seconds the prepare still takes, or -1.
     prepare_left_s: i32 = -1,
+    /// A Looking: what the charts that come by themselves do.
+    look: u8 = 0,
+    /// The charts that the view shows better with and that do not draw yet.
+    look_missing: u32 = 0,
+    /// The seconds until the next try after a fault, or 0.
+    look_wait_s: u32 = 0,
+    /// 1 when the download numbered `run` came by itself.
+    look_run: u8 = 0,
 };
+
+/// What the charts that come by themselves do, for State.look.
+pub const Looking = enum(u8) {
+    /// Nobody asked for them.
+    off = 0,
+    /// Nothing is left to get.
+    done = 1,
+    getting = 2,
+    /// The network does not answer. `look_wait_s` says when the next try is.
+    network = 3,
+    /// This device could not store a chart: most often it has no room.
+    store = 4,
+    /// NOAA answers, and gives nothing.
+    refused = 5,
+};
+
+pub const LookView = struct { looking: Looking = .off, missing: u32 = 0, again_at: i64 = 0 };
 
 /// The update check, as the snapshot reads it. The Handle writes it under
 /// the api lock.
@@ -317,6 +354,16 @@ pub const Service = struct {
     run_districts: [noaa.regions.len]u8 = @splat(0),
     run_district_n: usize = 0,
     run_update: bool = false,
+    /// The run came by itself, for a view. It is an update too: it fetches by
+    /// cell, and no district.
+    run_look: bool = false,
+    /// Why the last chart of this run did not come.
+    fault: Looking = .off,
+    /// The charts that come by themselves, for the snapshot.
+    look: LookView = .{},
+    /// The names that NOAA says it does not have. Owned. Asking again does not
+    /// help before the next catalog.
+    absent: std.ArrayList([]const u8) = .empty,
 
     /// The threads deleting what applies took out of the library. Joined by
     /// adopt once each ends.
@@ -413,6 +460,8 @@ pub const Service = struct {
         self.dest = &.{};
         self.freePlan();
         self.plan.deinit(self.alloc);
+        self.forgetAbsent();
+        self.absent.deinit(self.alloc);
         self.reqs.deinit(self.alloc);
         for (self.inbox.items) |a| self.alloc.free(a.bytes);
         self.inbox.deinit(self.alloc);
@@ -807,6 +856,8 @@ pub const Service = struct {
         self.outcome = .running;
         self.retry = false;
         self.unreached = false;
+        self.run_look = false;
+        self.fault = .off;
         self.transfers_end = null;
         if (!self.prep.preparing) self.prep = .{};
         self.changed = true;
@@ -917,13 +968,103 @@ pub const Service = struct {
         self.pump();
     }
 
+    /// Download the charts of `picks`, by index into the catalog, for a view.
+    pub fn startLook(self: *Service, picks: []const Pick, dest: []const u8) void {
+        if (self.get == null or self.cat == null or picks.len == 0) return;
+        self.cancelAll();
+        self.beginRun();
+        self.freePlan();
+        self.run_look = true;
+        self.run_update = true;
+        self.run_district_n = 0;
+        self.next_job = 0;
+        self.done = 0;
+        self.failed = 0;
+        self.bytes_done = 0;
+        self.bytes_total = 0;
+        self.freeStr(&self.err);
+        self.planLook(picks);
+        if (!self.stageAt(dest)) {
+            self.fault = .store;
+            return;
+        }
+        // A new edition writes over the chart that is here.
+        self.startUnpacker(false);
+        self.phase = .downloading;
+        self.changed = true;
+        self.pump();
+    }
+
+    /// What a look asks for: a chart of the catalog, and whether an old edition of
+    /// it is here.
+    pub const Pick = struct { cell: u32, renews: bool = false };
+
+    /// Put `picks` in the place of what still waits. What is on its way or here
+    /// stays, and the run gets no longer than LOOK_BATCH.
+    fn planLook(self: *Service, picks: []const Pick) void {
+        const cat = &(self.cat orelse return);
+        while (self.plan.items.len > self.next_job) {
+            const j = self.plan.pop().?;
+            self.bytes_total -|= j.bytes;
+            self.alloc.free(j.name);
+            self.alloc.free(j.url);
+        }
+        pick: for (picks) |p| {
+            if (self.plan.items.len >= LOOK_BATCH) return;
+            const c = cat.cells[p.cell];
+            for (self.plan.items) |j| if (std.mem.eql(u8, j.name, c.name)) continue :pick;
+            const before = self.plan.items.len;
+            self.planAppend(c.name, c.zip_url, c.zip_bytes, 1, 0);
+            if (self.plan.items.len > before) self.plan.items[before].renews = p.renews;
+        }
+        self.changed = true;
+    }
+
+    fn isAbsent(self: *const Service, name: []const u8) bool {
+        for (self.absent.items) |n| if (std.mem.eql(u8, n, name)) return true;
+        return false;
+    }
+
+    fn forgetAbsent(self: *Service) void {
+        for (self.absent.items) |n| self.alloc.free(n);
+        self.absent.clearRetainingCapacity();
+    }
+
+    /// Why the chart of `job` did not come.
+    fn noteFault(self: *Service, job: usize, a: Answer) void {
+        // A file that is gone says nothing about the others.
+        if (!a.write_failed and (a.status == 404 or a.status == 410)) return self.noteAbsent(self.plan.items[job].name);
+        self.fault = if (a.write_failed) .store else if (a.status < 400) .network else .refused;
+    }
+
+    fn noteAbsent(self: *Service, name: []const u8) void {
+        if (!self.run_look or self.isAbsent(name)) return;
+        const own = self.alloc.dupe(u8, name) catch return;
+        self.absent.append(self.alloc, own) catch self.alloc.free(own);
+    }
+
+    /// Take the charts of a look that came and are still not here, or not in
+    /// their new edition, as ones that NOAA does not have. The look would load
+    /// them again and again.
+    fn cameInVain(self: *Service, picks: []const Pick) bool {
+        if (!self.run_look or self.outcome == .running) return false;
+        const cat = &(self.cat orelse return false);
+        const before = self.absent.items.len;
+        for (picks) |p| for (self.plan.items) |j| {
+            if (j.came and std.mem.eql(u8, j.name, cat.cells[p.cell].name)) self.noteAbsent(j.name);
+        };
+        return self.absent.items.len != before;
+    }
+
     /// Fill the transfer budget from the plan.
     fn pump(self: *Service) void {
-        while (self.inflight < MAX_INFLIGHT and self.next_job < self.plan.items.len) {
+        const most: usize = if (self.run_look) LOOK_INFLIGHT else MAX_INFLIGHT;
+        while (self.inflight < most and self.next_job < self.plan.items.len) {
             const i = self.next_job;
             self.next_job += 1;
             if (self.issue(self.plan.items[i].url, .cell, i) == 0) {
                 self.failed += self.plan.items[i].cells;
+                self.fault = .network;
                 continue;
             }
             self.inflight += 1;
@@ -1303,6 +1444,7 @@ pub const Service = struct {
         // old catalog can be freed.
         if (self.cat) |*old| old.deinit();
         self.cat = parsed;
+        self.forgetAbsent();
         self.checked_at = @divFloor(clock.wallMs(), 1000);
         self.fresh_reads +%= 1;
         self.catalogEnded();
@@ -1316,6 +1458,7 @@ pub const Service = struct {
             // Count every cell in the transfer, as `done` does, so done plus
             // failed reaches the total.
             self.failed += self.plan.items[job].cells;
+            self.noteFault(job, a);
             if (a.write_failed) self.setErr("could not write a downloaded chart") else self.retry = true;
             // A server that says the file is not there will say so again.
             // Anything else is a connection, and may be back later.
@@ -1323,6 +1466,7 @@ pub const Service = struct {
             self.changed = true;
             return;
         }
+        self.plan.items[job].came = true;
         self.done += self.plan.items[job].cells;
         self.bytes_done += a.size;
         self.changed = true;
@@ -1547,6 +1691,10 @@ pub const Service = struct {
             .band_done = self.prep.band_done,
             .band_total = self.prep.band_total,
             .prepare_left_s = if (self.prep.preparing) self.prep.left_s else -1,
+            .look = @backingInt(self.look.looking),
+            .look_missing = self.look.missing,
+            .look_wait_s = std.math.lossyCast(u32, @divFloor(@max(0, self.look.again_at - clock.ticksMs()) + 999, 1000)),
+            .look_run = @intFromBool(self.run_look),
             .update_checking = @intFromBool(self.check.checking),
             .update_checked_at = self.check.checked_at,
         };
@@ -1583,6 +1731,16 @@ pub const Box = extern struct {
     south: f64,
     east: f64,
     north: f64,
+};
+
+/// A chart that a view would show better with and that does not draw yet. It is
+/// lookout-library.h's lookout_noaa_missing. A box over the 180th meridian has
+/// an east above 180.
+pub const Missing = extern struct {
+    box: Box,
+    scale: u32,
+    /// 1 while it is on its way, 0 when it cannot come now.
+    coming: u8,
 };
 
 /// The bake a prepare runs through. src/capi/noaa.zig sets src/bakejob.zig's,
@@ -1706,6 +1864,24 @@ pub const Handle = struct {
     scans_moved: std.atomic.Value(bool) = .init(false),
     following: bool = false,
 
+    /// The view that charts come for by themselves, or null: then none do.
+    look_at: ?struct { view: noaa.View, dest: []u8 } = null,
+    /// Something changed that the view's charts depend on.
+    look_due: bool = false,
+    /// A person stopped it. The next view goes on.
+    look_stopped: bool = false,
+    /// The count of catalog reads at the last step.
+    look_catalog: u32 = 0,
+    /// The run of the last look, until its end was read.
+    look_run: ?u32 = null,
+    /// The faults in a row, and the tick before which nothing is asked.
+    look_faults: u5 = 0,
+    look_again_at: i64 = 0,
+    /// A catalog read of the look is out, with this many reads behind it.
+    look_reads: ?u32 = null,
+    /// The charts that the view lacks, for lookMissing.
+    look_lacks: std.ArrayList(Missing) = .empty,
+
     pub fn init(alloc: std.mem.Allocator) Handle {
         return .{ .svc = Service.init(alloc) };
     }
@@ -1721,6 +1897,8 @@ pub const Handle = struct {
         self.retired.deinit(self.svc.alloc);
         // The record of an unfinished download stays, for the next process.
         self.dropLeft();
+        self.dropLook();
+        self.look_lacks.deinit(self.svc.alloc);
         self.svc.deinit();
     }
 
@@ -1763,8 +1941,10 @@ pub const Handle = struct {
         self.svc.adopt();
         self.stepLeft();
         self.settleUnfinished();
+        if (self.scans_moved.load(.acquire)) self.look_due = true;
         self.stepPrepare();
         self.settleCheck();
+        self.stepLook();
         if (self.svc.changed) self.svc.publish();
     }
 
@@ -2360,6 +2540,7 @@ pub const Handle = struct {
         self.mu.lock();
         defer self.mu.unlock();
         const ended = self.svc.phase != .downloading and self.svc.transfers_end != null;
+        self.look_stopped = true;
         self.dropLeft();
         self.svc.cancelAll();
         self.noteUnfinished(null);
@@ -2377,6 +2558,209 @@ pub const Handle = struct {
             .scan_out => {},
         }
         self.svc.publish();
+    }
+
+    // ---- charts that come by themselves -----------------------------------
+
+    /// Get the charts that `view` needs into `dest`, and go on until all are
+    /// here. A new view takes the place of the last one. A download that a person
+    /// ordered goes first.
+    ///
+    /// Without a call, and after lookOff, nothing comes by itself.
+    pub fn look(self: *Handle, view: noaa.View, dest: []const u8) void {
+        self.mu.lock();
+        defer self.mu.unlock();
+        if (dest.len == 0) return;
+        const own = self.svc.alloc.dupe(u8, dest) catch return;
+        if (self.look_at) |l| self.svc.alloc.free(l.dest);
+        self.look_at = .{ .view = view, .dest = own };
+        self.look_stopped = false;
+        self.look_due = true;
+        self.stepLook();
+        self.svc.publish();
+    }
+
+    /// Get nothing by itself any more. What arrived is still prepared.
+    pub fn lookOff(self: *Handle) void {
+        self.mu.lock();
+        defer self.mu.unlock();
+        self.dropLook();
+        if (self.svc.run_look and self.svc.phase == .downloading) self.svc.cancelAll();
+        self.svc.publish();
+    }
+
+    /// The charts that the view lacks. Writes at most out.len and returns how many
+    /// there are.
+    pub fn lookMissing(self: *Handle, out: []Missing) usize {
+        self.mu.lock();
+        defer self.mu.unlock();
+        const n = @min(out.len, self.look_lacks.items.len);
+        @memcpy(out[0..n], self.look_lacks.items[0..n]);
+        return self.look_lacks.items.len;
+    }
+
+    fn dropLook(self: *Handle) void {
+        if (self.look_at) |l| self.svc.alloc.free(l.dest);
+        self.look_at = null;
+        self.look_run = null;
+        self.look_reads = null;
+        self.look_faults = 0;
+        self.look_again_at = 0;
+        self.look_lacks.clearRetainingCapacity();
+        self.svc.look = .{};
+        self.svc.changed = true;
+    }
+
+    /// Move the look on. Called with `mu` held, after everything else of adopt.
+    fn stepLook(self: *Handle) void {
+        const at = self.look_at orelse return;
+        const svc = &self.svc;
+        const now = clock.ticksMs();
+        self.readLookEnd(now);
+        if (svc.look.again_at != 0 and now >= self.look_again_at) self.look_due = true;
+        if (svc.fresh_reads != self.look_catalog) self.look_due = true;
+        self.look_catalog = svc.fresh_reads;
+        if (!self.look_due) return;
+        // With a scan out, the sets do not say yet what is here, and the look
+        // would load it again. The end of the scan comes back to this.
+        if (self.sets) |s| if (!s.quiet()) return;
+        if (svc.cat == null and !self.lookCatalog(now)) return self.noteLook(now);
+        self.look_due = false;
+
+        var picks = self.lookPicks(at.view) catch return;
+        defer svc.alloc.free(picks);
+        if (self.prep.stage == .none and svc.cameInVain(picks)) {
+            const less = self.lookPicks(at.view) catch return;
+            svc.alloc.free(picks);
+            picks = less;
+        }
+        defer self.noteLook(now);
+        if (svc.phase == .downloading) {
+            if (svc.run_look and !self.look_stopped) {
+                svc.planLook(picks);
+                svc.pump();
+            }
+            return;
+        }
+        if (picks.len == 0 or now < self.look_again_at or self.look_stopped) return;
+        // Each of these ends in an adopt, and the look goes on there.
+        if (svc.catalog_inflight or svc.transfers_end != null or self.prep.stage != .none or
+            self.left != null or self.retired.items.len != 0)
+        {
+            self.look_due = true;
+            return;
+        }
+        svc.prepares = self.canPrepare();
+        const before = svc.run;
+        svc.startLook(picks, at.dest);
+        if (svc.run != before) self.look_run = svc.run;
+        self.replacedPrepare(before);
+        self.readLookEnd(now);
+    }
+
+    /// Read a catalog for the look: the one on this device, or a new one.
+    fn lookCatalog(self: *Handle, now: i64) bool {
+        const svc = &self.svc;
+        svc.loadCachedCatalog();
+        if (svc.cat != null) return true;
+        if (svc.catalog_inflight) return false;
+        if (self.look_reads != null) {
+            self.look_reads = null;
+            self.lookFault(.network, now);
+        }
+        if (now < self.look_again_at) return false;
+        svc.refresh();
+        if (svc.catalog_inflight) self.look_reads = svc.fresh_reads else self.lookFault(.network, now);
+        return false;
+    }
+
+    /// Wait before the next try: 30 seconds, and two times as long after each
+    /// fault, up to an hour.
+    fn lookFault(self: *Handle, why: Looking, now: i64) void {
+        self.look_faults = @min(self.look_faults + 1, 8);
+        const wait: i64 = @min(@as(i64, 15_000) << self.look_faults, 60 * 60 * 1000);
+        self.look_again_at = now + wait;
+        self.svc.look.looking = why;
+        self.svc.changed = true;
+    }
+
+    /// Read how the last run of the look ended, one time.
+    fn readLookEnd(self: *Handle, now: i64) void {
+        const run = self.look_run orelse return;
+        const svc = &self.svc;
+        if (svc.run == run and svc.phase == .downloading) return;
+        self.look_run = null;
+        self.look_due = true;
+        // A person ordered another download, and it took the place of this one.
+        if (svc.run != run) return;
+        if (svc.fault != .off) return self.lookFault(svc.fault, now);
+        self.look_faults = 0;
+        self.look_again_at = 0;
+    }
+
+    /// What to get for `view`: the charts that it lacks, then new editions of
+    /// charts that are here, the ones of the view first, then the overview of the other waters. Fills
+    /// look_lacks on the way. Called with `mu` held.
+    fn lookPicks(self: *Handle, view: noaa.View) ![]Service.Pick {
+        const alloc = self.svc.alloc;
+        const svc = &self.svc;
+        const cat = &svc.cat.?;
+        self.syncHeld();
+        // A chart that came with this run is on the disk and does not draw before
+        // it is prepared.
+        var draws: std.ArrayList([]const u8) = .empty;
+        defer draws.deinit(alloc);
+        const fresh = svc.run_look and svc.outcome == .running;
+        held: for (svc.held.items) |h| {
+            if (fresh) for (svc.plan.items) |j| if (!j.renews and std.mem.eql(u8, j.name, h)) continue :held;
+            try draws.append(alloc, h);
+        }
+
+        var out: std.ArrayList(Service.Pick) = .empty;
+        errdefer out.deinit(alloc);
+        const want = try noaa.wanted(alloc, cat, view, draws.items);
+        defer alloc.free(want.charts);
+        self.look_lacks.clearRetainingCapacity();
+        for (want.charts[0..want.seen]) |i| {
+            const c = cat.cells[i];
+            const absent = svc.isAbsent(c.name);
+            try self.look_lacks.append(alloc, .{
+                .box = .{ .west = c.box.start, .south = c.box.south, .east = c.box.start + c.box.width, .north = c.box.north },
+                .scale = c.scale,
+                .coming = @intFromBool(!absent),
+            });
+            if (!absent and !noaa.isHeld(svc.held.items, c.name)) try out.append(alloc, .{ .cell = i });
+        }
+        const old = try self.managedEditions();
+        defer chartsets.Sets.freeHeld(alloc, old);
+        // A boat sails on the ones of the view.
+        const near = out.items.len;
+        for (cat.cells, 0..) |c, i| {
+            if (c.zip_url.len == 0) continue;
+            const h = old[heldIndex(old, c.name) orelse continue];
+            const newer = c.edition > h.edition or (c.edition == h.edition and c.update > h.update);
+            if (!newer or svc.isAbsent(c.name)) continue;
+            const pick: Service.Pick = .{ .cell = @intCast(i), .renews = true };
+            if (c.box.overlaps(view.box)) try out.insert(alloc, near, pick) else try out.append(alloc, pick);
+        }
+        for (want.charts[want.seen..]) |i| {
+            const name = cat.cells[i].name;
+            if (!svc.isAbsent(name) and !noaa.isHeld(svc.held.items, name)) try out.append(alloc, .{ .cell = i });
+        }
+        return out.toOwnedSlice(alloc);
+    }
+
+    /// Say in the snapshot what the look does.
+    fn noteLook(self: *Handle, now: i64) void {
+        const svc = &self.svc;
+        const waits = now < self.look_again_at;
+        const works = svc.phase == .downloading or svc.outcome == .running or svc.catalog_inflight or self.prep.stage != .none or (self.look_due and !self.look_stopped);
+        const looking: Looking = if (waits) svc.look.looking else if (works) .getting else .done;
+        for (self.look_lacks.items) |*l| l.coming &= @intFromBool(looking == .getting);
+        const new: LookView = .{ .looking = looking, .missing = @intCast(self.look_lacks.items.len), .again_at = if (waits) self.look_again_at else 0 };
+        if (std.meta.eql(new, svc.look)) return;
+        svc.look = new;
+        svc.changed = true;
     }
 
     // ---- the prepare ------------------------------------------------------
@@ -4687,4 +5071,258 @@ test "a chart the server does not have is not asked for at each start" {
     _ = adoptUntil(&f, runEnded);
     f.h.adopt();
     try testing.expectEqualStrings("(none)", unfinishedOf(&f));
+}
+
+// ---- charts that come by themselves -------------------------------------------
+
+/// A view over the water of the cells 1 to 3 of apply_xml, and one over cell 4.
+const look_south: noaa.View = .{ .zoom = 13, .box = .{ .start = -70, .width = 0.4, .south = 1.0, .north = 2.5, .known = true } };
+const look_north: noaa.View = .{ .zoom = 13, .box = .{ .start = -70, .width = 0.4, .south = 5.0, .north = 5.4, .known = true } };
+
+/// The names that the requests from `from` on ask for, with a space after each.
+fn lookAsked(f: *ApplyFixture, from: usize, buf: []u8) []const u8 {
+    var w: std.Io.Writer = .fixed(buf);
+    for (f.rec.urls.items[from..]) |u| w.print("{s} ", .{std.fs.path.stem(u)}) catch break;
+    return w.buffered();
+}
+
+/// NOAA sends the chart of request `i`, and the unpack thread stores it.
+fn lookSend(f: *ApplyFixture, i: usize) !void {
+    const name = std.fs.path.stem(f.rec.urls.items[i]);
+    var buf: [64]u8 = undefined;
+    const zip = try encunpack.testZip(testing.allocator, &.{.{ .name = try std.fmt.bufPrint(&buf, "ENC_ROOT/{0s}/{0s}.000", .{name}), .data = "cell" }});
+    defer testing.allocator.free(zip);
+    const before = f.h.svc.done;
+    f.h.respondChunk(f.rec.ids.items[i], zip, 200, true);
+    for (0..2000) |_| {
+        f.h.adopt();
+        if (f.h.svc.done != before or f.h.svc.run_look == false) return;
+        lock.sleepMs(1);
+    }
+    return error.NotStored;
+}
+
+/// The sets read the disk again, as they do after a prepare.
+fn lookScan(f: *ApplyFixture) void {
+    _ = f.sets.rescan(f.dest);
+    f.settle();
+    f.h.look_due = true;
+    f.h.adopt();
+}
+
+fn lookSays(f: *ApplyFixture) Looking {
+    return @fromBackingInt(f.h.poll().look);
+}
+
+test "a view gets the charts that it lacks, two at a time, and then no more" {
+    var f: ApplyFixture = undefined;
+    try f.init(&.{"US500002"}, &.{});
+    defer f.deinit();
+    var buf: [256]u8 = undefined;
+
+    f.h.look(look_south, f.dest);
+    try testing.expectEqualStrings("US500003 US500001 ", lookAsked(&f, 0, &buf));
+    try testing.expectEqual(Looking.getting, lookSays(&f));
+    try testing.expectEqual(2, f.h.poll().look_missing);
+    var lacks: [1]Missing = undefined;
+    try testing.expectEqual(2, f.h.lookMissing(&lacks));
+    try testing.expect(lacks[0].coming == 1 and lacks[0].scale == 20000);
+
+    try lookSend(&f, 0);
+    try lookSend(&f, 1);
+    lookScan(&f);
+    try testing.expectEqual(Looking.done, lookSays(&f));
+    try testing.expectEqual(0, f.h.poll().look_missing);
+    // The same view, and a look from far away, ask for nothing.
+    f.h.look(look_south, f.dest);
+    var far = look_north;
+    far.zoom = 8;
+    f.h.look(far, f.dest);
+    try testing.expectEqual(2, f.rec.ids.items.len);
+    // What a person chose is as it was.
+    try testing.expectEqualStrings("(none)", f.record());
+}
+
+test "a new view takes the place of what waits, and not of what is on its way" {
+    var f: ApplyFixture = undefined;
+    try f.init(&.{}, &.{});
+    defer f.deinit();
+    var buf: [256]u8 = undefined;
+
+    f.h.look(look_south, f.dest);
+    try testing.expectEqual(LOOK_INFLIGHT, f.rec.ids.items.len);
+    try testing.expectEqual(3, f.h.poll().total);
+    f.h.look(look_north, f.dest);
+    try testing.expectEqual(3, f.h.poll().total);
+    try testing.expectEqual(3000, f.h.poll().bytes_total);
+    try lookSend(&f, 0);
+    try testing.expectEqualStrings("US500004 ", lookAsked(&f, 2, &buf));
+}
+
+test "a look waits longer after each fault, and a chart that NOAA does not have is asked for one time" {
+    var f: ApplyFixture = undefined;
+    try f.init(&.{ "US500001", "US500002", "US500003" }, &.{});
+    defer f.deinit();
+
+    f.h.look(look_north, f.dest);
+    f.h.respondChunk(f.rec.ids.items[0], "", 0, true);
+    f.h.adopt();
+    try testing.expectEqual(Looking.network, lookSays(&f));
+    var lack: [1]Missing = undefined;
+    try testing.expectEqual(1, f.h.lookMissing(&lack));
+    try testing.expectEqual(0, lack[0].coming);
+    const first = f.h.poll().look_wait_s;
+    try testing.expect(first > 25 and first <= 30);
+    // Moving the chart does not ask sooner.
+    f.h.look(look_north, f.dest);
+    f.h.adopt();
+    try testing.expectEqual(1, f.rec.ids.items.len);
+    try testing.expectEqual(Looking.network, lookSays(&f));
+
+    f.h.look_again_at = clock.ticksMs();
+    f.h.adopt();
+    try testing.expectEqual(2, f.rec.ids.items.len);
+    f.h.respondChunk(f.rec.ids.items[1], "", 503, true);
+    f.h.adopt();
+    try testing.expectEqual(Looking.refused, lookSays(&f));
+    try testing.expect(f.h.poll().look_wait_s > first);
+
+    f.h.look_again_at = clock.ticksMs();
+    f.h.adopt();
+    f.h.respondChunk(f.rec.ids.items[2], "", 404, true);
+    f.h.adopt();
+    f.h.look(look_north, f.dest);
+    try testing.expectEqual(3, f.rec.ids.items.len);
+    try testing.expectEqual(Looking.done, lookSays(&f));
+    try testing.expectEqual(1, f.h.poll().look_missing);
+}
+
+test "a chart that came and is still not there is not loaded again and again" {
+    var f: ApplyFixture = undefined;
+    try f.init(&.{}, &.{});
+    defer f.deinit();
+    f.h.look(look_north, f.dest);
+    try lookSend(&f, 0);
+    try f.tmp.dir.deleteTree(ApplyFixture.io, "NOAA");
+    try f.tmp.dir.createDirPath(ApplyFixture.io, "NOAA");
+    lookScan(&f);
+    lookScan(&f);
+    try testing.expectEqual(1, f.rec.ids.items.len);
+}
+
+test "a look stops for a person, and gives way to what a person orders" {
+    var f: ApplyFixture = undefined;
+    try f.init(&.{}, &.{});
+    defer f.deinit();
+    var buf: [256]u8 = undefined;
+
+    f.h.look(look_north, f.dest);
+    f.h.cancel();
+    lookScan(&f);
+    try testing.expectEqual(1, f.rec.ids.items.len);
+    // The next view goes on.
+    f.h.look(look_north, f.dest);
+    try testing.expectEqual(2, f.rec.ids.items.len);
+
+    _ = f.h.apply(&.{5}, f.dest, false);
+    try testing.expectEqualStrings("US500001 US500002 US500003 ", lookAsked(&f, 2, &buf));
+    try testing.expectEqual(0, f.h.poll().look_run);
+    f.h.adopt();
+    try testing.expectEqual(5, f.rec.ids.items.len);
+    // Chosen waters stay chosen when the looks end.
+    f.h.lookOff();
+    try testing.expectEqual(Looking.off, lookSays(&f));
+    try testing.expectEqualStrings("d5", f.record());
+    try testing.expectEqual(5, f.h.svc.reqs.items.len + 2);
+}
+
+test "with no look nothing comes by itself" {
+    var f: ApplyFixture = undefined;
+    try f.init(&.{}, &.{});
+    defer f.deinit();
+    lookScan(&f);
+    f.h.lookOff();
+    f.h.adopt();
+    try testing.expectEqual(0, f.rec.ids.items.len);
+    try testing.expectEqual(Looking.off, lookSays(&f));
+}
+
+test "a chart of a look is missing until it is prepared, and a fault does not stop the preparing" {
+    var f: ApplyFixture = undefined;
+    try prepareFixture(&f);
+    defer f.deinit();
+    fake_hold = true;
+    defer fake_hold = false;
+
+    f.h.look(look_south, f.dest);
+    try lookSend(&f, 0);
+    // The other two do not come. What came is prepared all the same.
+    f.h.respondChunk(f.rec.ids.items[1], "", 0, true);
+    f.h.adopt();
+    try lookSend(&f, 2);
+    const st = adoptUntil(&f, baking);
+    try testing.expectEqual(2, st.to_prepare);
+    try testing.expectEqual(Looking.network, lookSays(&f));
+    try testing.expectEqual(3, st.look_missing);
+
+    // The bake goes on over a new view, which asks for nothing before its end.
+    f.h.look_again_at = clock.ticksMs();
+    f.h.look(look_north, f.dest);
+    f.h.adopt();
+    try testing.expectEqual(3, f.rec.ids.items.len);
+    try testing.expectEqual(Looking.getting, lookSays(&f));
+    f.h.look(look_south, f.dest);
+    fake_hold = false;
+    f.h.cancel();
+    _ = adoptUntil(&f, runEnded);
+    f.h.look(look_south, f.dest);
+    try testing.expectEqual(1, f.h.poll().look_missing);
+}
+
+/// An inventory reporting the cells 1 and 4 of apply_xml at edition 1.
+fn editionsOne(_: ?*anyopaque, alloc: std.mem.Allocator, path: []const u8, out: *std.ArrayList(library.InventoryRow)) bool {
+    for ([_][]const u8{ "US500001", "US500004" }) |name| {
+        out.append(alloc, .{
+            .path = std.fmt.allocPrint(alloc, "{s}/{s}.000", .{ path, name }) catch return false,
+            .name = alloc.dupe(u8, name) catch return false,
+            .kind = .source,
+            .bytes = 4096,
+            .edition = 1,
+        }) catch return false;
+    }
+    return true;
+}
+
+test "a look gets the missing charts, then the new editions of the view, and then the other ones" {
+    const alloc = testing.allocator;
+    var f = try SetsFixture.init(editionsOne);
+    defer f.deinit();
+    var rec = Recorder{ .alloc = alloc };
+    defer rec.deinit();
+    var h = Handle.init(alloc);
+    defer h.deinit();
+    h.sets = f.sets;
+    const xml = try std.mem.replaceOwned(u8, alloc, apply_xml, "<edtn>1</edtn>", "<edtn>2</edtn>");
+    defer alloc.free(xml);
+    h.svc.cat = try noaa.parse(alloc, xml);
+    h.svc.phase = .ready;
+    h.setProvider(Recorder.get, null, null, &rec);
+    const a = try f.folder("A", &.{ "US500001.000", "US500004.000" });
+    defer alloc.free(a);
+    _ = f.sets.add(a);
+    _ = f.sets.setManaged(a, true);
+    f.settle();
+
+    // Cell 2 is not here, 4 is old and in the view, 1 is old and far away.
+    var view = look_north;
+    view.box.south = 2.3;
+    h.look(view, a);
+    var names: [4][]const u8 = undefined;
+    for (h.svc.plan.items, 0..) |j, i| names[i] = j.name;
+    try testing.expectEqual(4, h.svc.plan.items.len);
+    try testing.expectEqualStrings("US500004", names[2]);
+    try testing.expectEqualStrings("US500001", names[3]);
+    try testing.expect(h.svc.plan.items[2].renews and !h.svc.plan.items[1].renews);
+    // An old edition draws, so only the two that are not here are missing.
+    try testing.expectEqual(2, h.poll().look_missing);
 }

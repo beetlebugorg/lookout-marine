@@ -233,6 +233,10 @@ pub const NoaaState = extern struct {
     update_checked_at: i64 = 0,
     catalog_error: [256]u8 = @splat(0),
     prepare_left_s: i32 = -1,
+    look: enum(u8) { off = 0, done = 1, getting = 2, network = 3, store = 4, refused = 5, _ } = .off,
+    look_missing: u32 = 0,
+    look_wait_s: u32 = 0,
+    look_run: u8 = 0,
 };
 
 /// `lookout_depth_plan`: what a boat needs from the chart, in meters. The fields
