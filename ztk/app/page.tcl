@@ -95,6 +95,7 @@ proc page::go {name args} {
     variable trail
     set trail [list {*}[Shown] [list $name {*}$args]]
     Turn
+    motion::turn .page.view.rows 1
 }
 
 proc page::back {} {
@@ -109,6 +110,7 @@ proc page::back {} {
     }
     set trail [lrange $trail 0 end-1]
     Turn
+    motion::turn .page.view.rows -1
 }
 
 proc page::close {} {
@@ -276,7 +278,7 @@ proc page::Side {} {
     }
 }
 
-proc page::Choose {name} { variable trail; set trail [list Settings [list $name]]; Turn }
+proc page::Choose {name} { variable trail; set trail [list Settings [list $name]]; Turn; motion::turn .page.view.rows 1 }
 
 # "Settings" on a narrow window: a row for each section.
 proc page::List {} {
@@ -297,20 +299,25 @@ proc page::Place {x y width height is} {
     variable need
     variable sections
     set sheet [expr {!$is}]
+    # With no height for the list beside it, the page is narrow, and keeps its right edge.
     set foot [expr {$::page::foot ne "" && [winfo manager .page.foot] ne "" ? [winfo reqheight .page.foot] : 0}]
-    if {max([dict size $sections] * 50 + 90, [dict size $sections] * 48 + [winfo reqheight .page.top] + 24 + $foot) > $height} { set is 0; if {!$sheet} { set width [expr {min($width, 480)}] } }
+    if {max([dict size $sections] * 50 + 90, [dict size $sections] * 48 + [winfo reqheight .page.top] + 24 + $foot) > $height} { set is 0; if {!$sheet && $width > 480} { incr x [expr {$width - 480}]; set width 480 } }
     if {$is != $wide} {
         set wide $is
         # The list beside the page is a page of its own on a narrow window.
         Fill
     }
     grid configure .page.view -padx 0
-    place .page -x $x -width $width
+    # A new page is measured below the window, where nobody sees it. With its place
+    # of the start, a picture could show it at the top in full before it came in (#138).
+    if {[winfo manager .page] eq ""} { place .page -x $x -y [expr {[winfo height .] + 100}] -width $width } else { place .page -x $x -width $width }
     update idletasks
     Wrap
     set need [Need]
-    # A short sheet covers the bar too, and nothing of it looks out behind.
-    set high [expr {min($height, max($sheet ? [winfo reqheight .bar] + 32 : 160, $need))}]
+    # One height for as long as it is open: the whole room at the side, and 720
+    # points at most above the bar, so that a part of the chart stays in sight. A
+    # short page has free room at its end.
+    set high [expr {$sheet ? min($height, 720) : $height}]
     place .page -y [expr {$sheet ? $y + $height - $high : $y}] -height $high
     motion::in .page [expr {$sheet ? "sheet" : "side"}]
 }

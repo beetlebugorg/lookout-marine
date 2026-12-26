@@ -36,7 +36,7 @@ test motion.page-2 {a second press in the middle opens the page again, and it st
     page::open Settings
     wait 400
     list [page::at] [winfo exists .page] [ways .page] [expr {[winfo y .page] + [winfo height .page]}] $::motion::going
-} -cleanup rest -result {Settings 1 {} 836 {}}
+} -cleanup rest -result {Settings 1 {} 701 {}}
 
 test motion.page-3 {the window turns while the page moves, and the page is in its place} -setup { moving phone } -body {
     page::open Settings
@@ -57,8 +57,10 @@ test motion.page-3 {the window turns while the page moves, and the page is in it
 proc edges {w} { update idletasks; list [winfo y $w] [expr {[winfo y $w] + [winfo height $w]}] }
 proc parts {w} { lmap c [grid slaves $w] { list [winfo width $c] [winfo height $c] } }
 
-test motion.grow-1 {a page grows out of the bar: only its top edge moves, and nothing in it gets another size} -setup { moving phone; set ::motion::way grow; set ::now 0; proc motion::Next {w} {} } -body {
-    page::open Settings
+test motion.grow-1 {a page grows out of the bar: only its top edge moves, and nothing in it gets another size} -setup { moving phone; set ::motion::way grow; set ::now 0; rename motion::Next motion::Next0; proc motion::Next {w} {} } -body {
+    # A page with fewer rows than the sheet has room for: a longer one is cut at the
+    # foot of the sheet, and the view that scrolls gets its true height at the end.
+    page::open Charts
     lassign [edges .page] top low
     # The first picture: the way begins with it.
     motion::Step .page [winfo id .page]
@@ -70,16 +72,16 @@ test motion.grow-1 {a page grows out of the bar: only its top edge moves, and no
     motion::Step .page [winfo id .page]
     list [expr {$top > [winfo y .bar] - 90}] [expr {$tops eq [lsort -integer -decreasing -unique $tops]}] [lsort -unique [concat $low [lmap {a b} $all { set b }]]] \
         [expr {[lindex [edges .page] 0] < [lindex $tops end]}] [expr {[parts .page] eq $sizes}] $::motion::cards [grid rowconfigure .page 1 -weight]
-} -cleanup { rest; proc motion::Next {w} { after 12 [list motion::Step $w [winfo id $w]] } } -result {1 1 836 1 1 {} 1}
+} -cleanup { rest; rename motion::Next {}; rename motion::Next0 motion::Next } -result {1 1 701 1 1 {} 1}
 
 test motion.grow-4 {a sheet has the edges of the bar that it comes out of, so it grows only up} -setup { moving phone; set ::motion::way grow } -body {
     page::open Settings
     drive::Settle
     list [expr {[winfo x .page] == [winfo x .bar]}] [expr {[winfo width .page] == [winfo width .bar]}] \
-        [expr {[winfo y .page] + [winfo height .page] == [winfo y .bar] + [winfo height .bar]}] [expr {[winfo x .page] > 0}]
+        [expr {[winfo y .page] + [winfo height .page] == [winfo y .bar] - 8}] [expr {[winfo x .page] > 0}]
 } -cleanup rest -result {1 1 1 1}
 
-test motion.slow-1 {a picture that takes long takes no more than a sixth of the time} -setup { moving phone; set ::motion::way grow; set ::now 0; proc motion::Next {w} {} } -body {
+test motion.slow-1 {a picture that takes long takes no more than a sixth of the time} -setup { moving phone; set ::motion::way grow; set ::now 0; rename motion::Next motion::Next0; proc motion::Next {w} {} } -body {
     page::open Settings
     update idletasks
     set parts {}
@@ -87,7 +89,7 @@ test motion.slow-1 {a picture that takes long takes no more than a sixth of the 
     lassign $parts a b c
     # A clock with no such rule has the page at its end after the second one.
     list [expr {$a < .7}] [expr {$a < $b && $b < $c && $c < 1}] [dict exists $::motion::cards .page]
-} -cleanup { rest; proc motion::Next {w} { after 12 [list motion::Step $w [winfo id $w]] } } -result {1 1 1}
+} -cleanup { rest; rename motion::Next {}; rename motion::Next0 motion::Next } -result {1 1 1}
 
 test motion.slow-2 {after a card with slow pictures the next one fades at its place, and it can be pulled, and a fast one brings the travel back} -setup { moving phone; set ::motion::way grow } -body {
     set out {}
@@ -125,7 +127,7 @@ test motion.grow-2 {it goes back the same way, and a page that opens in the midd
     page::open Settings
     wait 500
     lappend out [winfo exists .page] $::motion::cards
-} -cleanup rest -match glob -result {{* 836} {} 0.0 {} 0 {} 1 {}}
+} -cleanup rest -match glob -result {{* 701} {} 0.0 {} 0 {} 1 {}}
 
 test motion.grow-3 {the report grows, and one beside its object opens from its top edge} -setup { moving tablet objects {{title "Fl G 4s" subtitle Light rows {} notes {} empty "" footnote ""}}; set ::motion::way grow } -body {
     pick::ask 300 200
@@ -324,7 +326,8 @@ test motion.report-5 {a chart that moved since the line got its words: the repor
 
 test motion.report-6 {the chart stays when the place is beside the report or below it} -body {
     set out {}
-    foreach {size at} {768x1024 {650 300} 744x1133 {640 250} 800x480 {300 440} 390x720 {200 300}} {
+    # In an upright window the report has the whole width, so a place that stays is below it.
+    foreach {size at} {768x1024 {650 800} 744x1133 {640 900} 800x480 {300 440} 390x720 {200 300}} {
         foreach way {grow soft} {
             moving phone follow off objects [list [dict create title "Buoy 5" subtitle Light rows [lrepeat [expr {$size eq "800x480" ? 1 : 20}] {label Shape value pillar depth 0 file ""}] notes {} empty "" footnote ""]]
             set ::motion::way $way

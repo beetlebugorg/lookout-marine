@@ -79,7 +79,11 @@ Button.word { color: var(--go); padding: 0 10px; min-height: 44px; }
 Button.wide { min-width: 176px; }
 /* The position of the boat. The same height in each form, app/hud/fix.tcl */
 Button.fix { min-height: 44px; padding: 0 8px; border-radius: 12px; font-size: 15px; font-weight: 600; }
-Button.fix.little { min-height: 24px; padding: 0 6px; font-size: 14px; }
+Button.fix.little { min-height: 44px; padding: 0 6px; font-size: 14px; }
+/* The position beside the numbers of a small window, where it is no button */
+Label.fix { min-height: 24px; padding: 0 6px; border: 1px solid transparent; font-size: 14px; font-weight: 600; }
+Label.fix.lost { color: var(--warn); }
+:root.slim Label.fix { font-size: 13px; }
 Label.name.little { font-size: 13px; color: var(--ink); font-weight: 500; }
 Button.fix.column { font-size: 17px; min-height: 48px; }
 Button.fix.lost { color: var(--warn); }
