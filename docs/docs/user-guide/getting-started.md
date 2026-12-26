@@ -68,12 +68,18 @@ charts come from.
 ![The first screen of Lookout](../img/start.webp)
 
 - **Get free charts from NOAA.** For the waters of the United States.
-- **Use charts on this device.** For charts that you already have as files.
+- **Use charts on this device.** For charts that you already have as files. A window opens at
+  once, where you choose them.
 - **Choose an online chart.** A map from the internet. It needs a connection.
 - **Set up later.** Closes the screen. You find all of this again under **Charts** in the
   bar.
 
 **Go on** leads to the next step, and the arrow leads back. **Later** ends the setup.
+
+With charts from NOAA, the download starts first, when you press **I agree**. It goes on while
+you set the depths for your boat. The last page shows how far it is, and **Show the chart**
+closes it. With an online chart, the setup ends after your choice, as the depths for your boat
+do not change such a chart.
 
 ### Setting the depths for your boat
 
@@ -135,8 +141,9 @@ Your files stay where they are, and Lookout never writes to them.
 
 ## Finding your water
 
-- Press **Go to a place…** in the menu, and type a position such as `38 58.3 N 76 27.7 W`.
-  On a small screen, it is under **More**.
+- Open **Menu**, then **Chart**, and choose **Go to a place…**. On a Mac, **Chart** is in the
+  menu bar at the top of the screen. In a small window, press **More**, and then **Go to a
+  place**. Type a position such as `38 58.3 N 76 27.7 W`.
 - Or connect your instruments, and press **Back to boat**.
 
 At the next start, the chart opens where you left it.
