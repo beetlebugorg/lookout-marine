@@ -35,6 +35,10 @@ expect endjump {endjump} [kinds {{0 100} {0 108} {12 116} {24 124} {36 126} {48 
 # A part that shows at its last place before it comes in: the first value is the
 # value it ends at.
 expect pop {back pop} [kinds {{0 100} {0 120} {12 114} {24 108} {36 112} {48 116} {60 120}}]
+# It stood at 120, went away in one step, and came in: the page of #138.
+expect pop-stood {back lurch pop turn} [kinds {{0 120} {8 200} {20 180} {32 160} {44 140} {56 130} {68 120}}]
+# An even way in from 200 has no fault.
+expect in {} [kinds {{0 200} {12 180} {24 164} {36 150} {48 138} {60 128} {72 122} {84 120}}]
 # A turn that does not begin where the card is: it snaps around in one picture.
 expect turn {back turn} [kinds {{0 100} {0 120} {12 100}}]
 

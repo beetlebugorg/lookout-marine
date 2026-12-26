@@ -176,7 +176,12 @@ proc smooth::judge {looks} {
                 set endval [lindex $way end 2]
                 set away 0
                 foreach s $way { set away [expr {max($away, abs([lindex $s 2] - $endval))}] }
-                if {abs([lindex $way 0 2] - $endval) <= $small && $away >= 8} {
+                # Or it stood at its last place, went away in its first step, and
+                # then came in: that is what a person sees as a page that shows
+                # before it comes.
+                set stood [expr {[lindex $way 0 2] - [lindex $steps 0]}]
+                set left [expr {[llength $steps] >= 3 && abs($stood - $endval) <= $small && abs([lindex $steps 0]) * 3 >= $away * 2}]
+                if {($left || abs([lindex $way 0 2] - $endval) <= $small) && $away >= 8} {
                     lappend found [list $t pop $w $side [format "it is at its last place (%d) in the first picture: %s" $endval $words]]
                 }
             }
