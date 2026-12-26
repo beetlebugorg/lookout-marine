@@ -163,7 +163,9 @@ test guest-10 {the part in the thread works with no panel, and it calls the bar 
     set end [expr {[clock milliseconds] + 500}]
     for {set i 0} {[clock milliseconds] < $end} {incr i} { wind [expr {5 + $i % 7}] 245; after 5; update }
     wind 3 245
-    lappend all [soon {Wind {5.8 kn} good} { guest::bar org.example.wind }] [expr {$::bars >= 3 && $::bars <= 8}]
+    # Each `after 5` moves the clock of a headless run by 5 ms, also when it took less.
+    set most [expr {max(500, 5 * $i) / 100 + 3}]
+    lappend all [soon {Wind {5.8 kn} good} { guest::bar org.example.wind }] [expr {$::bars >= 3 && $::bars <= $most}]
 } -cleanup {
     rename guest::do::bar ""
     rename guest::do::bar0 guest::do::bar
