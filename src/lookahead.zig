@@ -15,6 +15,8 @@ const Raised = phost.broker.alerts.Raised;
 
 pub const key = "lookout:ahead";
 pub const over = "It is not ahead any more.";
+/// Nobody asked any more, so nobody knows whether the danger is ahead.
+pub const off = "This warning is off now.";
 
 /// What the person set
 pub const Settings = struct {
@@ -58,6 +60,9 @@ const Finds = struct {
     }
 };
 
+/// So many looks without a position are no gap between two reports.
+const lost_looks = 3;
+
 pub const Look = struct {
     vessels: *phost.store.Store,
     br: *Broker,
@@ -66,6 +71,11 @@ pub const Look = struct {
     settings: Settings = .{},
     watch: ahead.Watch = .{},
     leg: usize = 0,
+    course: ahead.Course = .{},
+    /// The danger of the alarm, as the last look had it
+    last: struct { title: []const u8 = "", along: f64 = 0, place: phost.broker.alerts.Place = .{ .lon = 0, .lat = 0 } } = .{},
+    /// For how many looks there was no position, no course, or no speed
+    lost: u16 = 0,
     /// For how many looks the chart gave no answer
     dumb: u8 = 0,
     up: bool = false,
@@ -107,12 +117,17 @@ pub const Look = struct {
         self.mu.lock();
         const s = self.settings;
         self.mu.unlock();
-        const boat = self.boatNow(now) orelse return self.none();
-        if (!s.on or !(s.contour >= 0)) return self.none();
+        if (!s.on or !(s.contour >= 0)) return self.none(off);
+        const boat = self.boatNow(now) orelse {
+            self.lost +|= 1;
+            if (self.lost >= lost_looks) self.unsure("No position now.", s.feet);
+            return;
+        };
+        self.lost = 0;
         const rules: ahead.Settings = .{};
         // No route yet: the look goes along the course.
         var room: [64]ahead.Point = undefined;
-        const way = ahead.findWay(boat, &.{}, &self.leg, &room, rules) orelse return self.none();
+        const way = ahead.findWay(boat, &.{}, &self.leg, &room, rules) orelse return self.none("The boat lies still now.");
 
         var points: [room.len]cc.tile57_way_point = undefined;
         for (way.points, points[0..way.points.len]) |p, *to| to.* = .{ .lon = p.lon, .lat = p.lat, .port_m = way.side, .starboard_m = way.side };
@@ -122,46 +137,57 @@ pub const Look = struct {
         if (!self.chart.ask(self.chart.ctx, points[0..way.points.len], &vessel, &cb)) {
             // The charts open again, or one does not read. The last answer stays for a while.
             self.dumb +|= 1;
-            if (self.dumb >= 15) self.none();
+            if (self.dumb >= 15) self.unsure("The chart gives no answer now.", s.feet);
             return;
         }
         self.dumb = 0;
         const anew = self.watch.look(boat, way, finds.list[0..finds.n], rules);
-        const w = self.watch.state.warning orelse return self.end();
+        const w = self.watch.state.warning orelse return self.end(over);
         // A look that misses it for a moment changes no word and no place.
         const at = finds.of[w.find orelse return];
         var words: [160]u8 = undefined;
+        self.last = .{ .title = title(w.kind, std.mem.sliceTo(&at.class, 0)), .along = w.along, .place = .{ .lon = at.lon, .lat = at.lat } };
+        self.raise(body(&words, w, s.feet), anew);
+    }
+
+    fn raise(self: *Look, words: []const u8, anew: bool) void {
         self.up = true;
-        self.br.hostAlarm(.{
-            .severity = .alarm,
-            .key = key,
-            .title = title(w.kind, std.mem.sliceTo(&at.class, 0)),
-            .body = body(&words, w, s.feet),
-            .place = .{ .lon = at.lon, .lat = at.lat },
-        }, anew);
+        self.br.hostAlarm(.{ .severity = .alarm, .key = key, .title = self.last.title, .body = words, .place = self.last.place }, anew);
     }
 
-    fn none(self: *Look) void {
+    /// Nobody knows whether the danger is still ahead. The alarm stays, and says why.
+    /// When the boat or the chart is there again, the look goes on from here.
+    fn unsure(self: *Look, why: []const u8, feet: bool) void {
+        self.course = .{};
+        if (!self.up) return self.watch.stop();
+        var words: [160]u8 = undefined;
+        var out: std.Io.Writer = .fixed(&words);
+        out.print("{s} At the last one, it was ", .{why}) catch {};
+        far(&out, self.last.along, feet) catch {};
+        out.writeAll(" ahead.") catch {};
+        self.raise(out.buffered(), false);
+    }
+
+    fn none(self: *Look, why: []const u8) void {
         self.watch.stop();
-        self.end();
+        self.course = .{};
+        self.end(why);
     }
 
-    fn end(self: *Look) void {
+    fn end(self: *Look, why: []const u8) void {
         if (!self.up) return;
         self.up = false;
-        self.br.endHostAlarm(key, over);
+        self.br.endHostAlarm(key, why);
     }
 
     /// Null when the boat has no good position, course, or speed.
     fn boatNow(self: *Look, now: i64) ?ahead.Boat {
         const at = self.vessels.readElected("navigation.position", now) orelse return null;
         if (at.stale or at.value != .position) return null;
-        return .{
-            .lon = at.value.position.lon,
-            .lat = at.value.position.lat,
-            .course = self.number("navigation.courseOverGroundTrue", now) orelse return null,
-            .speed = self.number("navigation.speedOverGround", now) orelse return null,
-        };
+        const speed = self.number("navigation.speedOverGround", now) orelse return null;
+        // A GPS sends no course for a boat that lies still.
+        const course = self.number("navigation.courseOverGroundTrue", now) orelse if (speed < (ahead.Settings{}).least_speed) 0 else return null;
+        return .{ .lon = at.value.position.lon, .lat = at.value.position.lat, .speed = speed, .course = self.course.mean(course) };
     }
 
     fn number(self: *Look, path: []const u8, now: i64) ?f64 {
@@ -201,9 +227,8 @@ fn write(out: *std.Io.Writer, w: ahead.Warning, feet: bool) !void {
     if (w.seconds < 95) {
         try out.print("About {d} seconds, ", .{@max(10, @round(w.seconds / 10) * 10)});
     } else try out.print("About {d} minutes, ", .{@round(w.seconds / 60)});
-    const m = if (feet) w.along / 0.3048 else w.along;
-    const step: f64 = if (m < 95) 10 else 50;
-    try out.print("{d} {s}.", .{ @max(step, @round(m / step) * step), if (feet) "ft" else "m" });
+    try far(out, w.along, feet);
+    try out.writeAll(".");
     const known = std.math.isFinite(w.value);
     const value = if (feet) w.value / 0.3048 else w.value;
     const unit = if (feet) "ft" else "m";
@@ -218,6 +243,13 @@ fn write(out: *std.Io.Writer, w: ahead.Warning, feet: bool) !void {
         } else try out.writeAll(" The chart does not say how high it is."),
         else => {},
     }
+}
+
+/// Such as "120 m"
+fn far(out: *std.Io.Writer, along: f64, feet: bool) !void {
+    const m = if (feet) along / 0.3048 else along;
+    const step: f64 = if (m < 95) 10 else 50;
+    try out.print("{d} {s}", .{ @max(step, @round(m / step) * step), if (feet) "ft" else "m" });
 }
 
 // ---- tests ------------------------------------------------------------------
@@ -331,7 +363,35 @@ test "a rock ahead raises one alarm, and a boat that turns away ends it" {
     try sail.go(270, 10);
     try t.expectEqualStrings(over, br.alerts.items[0].body);
 
+    // From Tess: the GPS goes silent, and then nobody knows whether the rock is ahead.
+    sail.east = 750;
+    try sail.go(90, 12);
+    try t.expectEqualStrings("Rock ahead", br.alerts.items[0].title);
+    for (0..10) |_| {
+        sail.now += ahead.look_ms;
+        l.look(sail.now);
+    }
+    try t.expect(br.alerts.items[0].ended_ms == null);
+    try t.expect(std.mem.startsWith(u8, br.alerts.items[0].body, "No position now. At the last one, it was "));
+    try sail.go(90, 2);
+    try t.expect(std.mem.startsWith(u8, br.alerts.items[0].body, "About "));
+    // The same for a chart that does not answer for long.
+    rock.works = false;
+    try sail.go(90, 16);
+    try t.expect(std.mem.startsWith(u8, br.alerts.items[0].body, "The chart gives no answer now."));
+    rock.works = true;
+    sail.east = 750;
+    try sail.go(90, 12);
+    // The boat stops, and its GPS gives no course.
+    sail.now += 10_000;
+    var still: [96]u8 = undefined;
+    try vessels.set("navigation.position", try std.fmt.bufPrint(&still, "{{\"lat\":0,\"lon\":{d}}}", .{sail.east / 111_320}), sail.now, 2);
+    try vessels.set("navigation.speedOverGround", "0.1", sail.now, 2);
+    l.look(sail.now);
+    try t.expectEqualStrings("The boat lies still now.", br.alerts.items[0].body);
+
     // A person can switch it off, and then nobody asks the chart.
+    sail.east = 500;
     l.set(.{ .contour = 2, .on = false });
     const asked = rock.asked;
     try sail.go(90, 20);

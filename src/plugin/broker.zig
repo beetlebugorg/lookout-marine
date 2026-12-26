@@ -72,7 +72,7 @@ const net = @import("net.zig");
 const webio = @import("webio.zig");
 
 const caps = @import("broker/caps.zig");
-const alerts = @import("broker/alerts.zig");
+pub const alerts = @import("broker/alerts.zig");
 const budgets = @import("broker/budgets.zig");
 const tables = @import("broker/tables.zig");
 const queue = @import("broker/queue.zig");

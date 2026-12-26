@@ -297,6 +297,32 @@ pub const State = struct {
     blind_kind: Kind = .no_chart,
 };
 
+/// The course of the last 15 seconds. The bow of a boat in waves swings, and at 18 knots
+/// a course that is 3 degrees off goes past a rock that the boat then hits.
+pub const Course = struct {
+    last: [8]f64 = undefined,
+    n: usize = 0,
+
+    /// Takes the course of this look, and gives the mean one.
+    pub fn mean(c: *Course, now: f64) f64 {
+        if (c.n == c.last.len) {
+            std.mem.copyForwards(f64, c.last[0 .. c.n - 1], c.last[1..]);
+            c.n -= 1;
+        }
+        c.last[c.n] = now;
+        c.n += 1;
+        var e: f64 = 0;
+        var n: f64 = 0;
+        for (c.last[0..c.n]) |d| {
+            e += @sin(std.math.degreesToRadians(d));
+            n += @cos(std.math.degreesToRadians(d));
+        }
+        // A boat that goes around has no mean.
+        if (std.math.hypot(e, n) < 0.5 * @as(f64, @floatFromInt(c.n))) return now;
+        return @mod(std.math.radiansToDegrees(std.math.atan2(e, n)), 360);
+    }
+};
+
 pub const Warning = struct {
     kind: Kind,
     along: f64,
@@ -611,6 +637,24 @@ test "after a turn a rock sounds, and the next bank does not" {
             try t.expectEqual(c.n, sounds);
         }
     }
+}
+
+test "the mean course is steady in waves, and goes over north" {
+    var c: Course = .{};
+    var m: f64 = 0;
+    for (0..40) |i| {
+        const swing = 6 * @sin(@as(f64, @floatFromInt(i)) * 2.1);
+        m = c.mean(@mod(359 + swing, 360));
+        const off = @mod(m - 359 + 180, 360) - 180;
+        if (i >= 8) try t.expect(@abs(off) < 1);
+    }
+    // Eight looks after a turn it is the new course.
+    for (0..8) |_| m = c.mean(90);
+    try t.expectApproxEqAbs(90, m, 0.01);
+    // A course that goes around.
+    c = .{};
+    for (0..8) |i| m = c.mean(@as(f64, @floatFromInt(i)) * 45);
+    try t.expectApproxEqAbs(315, m, 0.01);
 }
 
 test "a beacon sounds near to the line, and a buoy never" {
