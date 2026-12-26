@@ -1184,7 +1184,8 @@ test page.close-1 {a press beside an open page closes it and moves nothing, and 
     page::open More
     drive::Settle
     set out [winfo exists .page]
-    tap 200 100
+    # The chart shows above the page, and in no other place of a phone.
+    tap 200 20
     lappend out [winfo exists .page] [llength [core::calls {chart go *}]]
     tap 200 100
     lappend out [llength [core::calls {chart go *}]]
@@ -2742,7 +2743,7 @@ test ais.locate-4 {the card stands beside the list, and without room for both th
         drive::Settle
         set right [expr {[winfo rootx .report] + [winfo width .report]}]
         lappend out [winfo exists .page] [expr {$right <= $width}]
-        if {[winfo exists .page]} { lappend out [expr {[winfo rootx .report] > [winfo rootx .page] + [winfo width .page]}] }
+        if {[winfo exists .page]} { lappend out [expr {[winfo rootx .report] + [winfo width .report] < [winfo rootx .page]}] }
     }
     set out
 } -result {1 1 1 1 1 1 0 1}
@@ -3492,7 +3493,7 @@ test library.count-1 {beside a page of a wide window a person sees the count, an
         lappend out $is
         if {$is} {
             lassign [box .what] x y x1 y1
-            lappend out [expr {$x >= [lindex [box .page] 2] + 8 && $x1 <= [lindex [box .compass] 0] - 8}] [wrong]
+            lappend out [expr {$x1 <= [lindex [box .page] 0] - 8 && $x1 <= [lindex [box .compass] 0] - 8}] [wrong]
         }
         page::close
         hud::status ready ""
