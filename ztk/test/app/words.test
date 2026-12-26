@@ -1,0 +1,59 @@
+# Each word of the app is whole at each size of text that a person chooses in the
+# system. The driver has no system, so this file makes the text larger as ztk does it:
+# each font size of a style and each font of `font create` grows, and a size in a
+# -font value stays.
+
+source [file join [file dirname [file normalize [info script]]] states.tcl]
+
+set ::textscale 1.0
+set ::sheet ""
+# What ztk does with the sheets of the app
+rename ztk::style Style
+proc ztk::style {verb args} {
+    if {$verb eq "add"} { lset args 0 [regsub -all -command {(font-size: )([0-9.]+)px} [lindex $args 0] {apply {{- name size} { return "$name[expr {$size * $::textscale}]px" }}}] }
+    uplevel 1 [list Style $verb {*}$args]
+}
+proc textsize {scale} {
+    set ::textscale $scale
+    if {$::sheet ne ""} { ztk::style remove $::sheet }
+    set f [open [file join $::root app/theme.css]]
+    fconfigure $f -encoding utf-8
+    set ::sheet [ztk::style add [read $f]]
+    close $f
+    foreach name [lsearch -all -inline [font names] letters*] {
+        font configure $name -size [expr {-round([scan $name letters%d] * $scale)}]
+    }
+    letters::look
+    update
+}
+# A font that the app makes later has the size of the system too.
+rename letters Letters
+proc letters {size {weight normal}} {
+    set new [expr {"letters$size$weight" ni [font names]}]
+    set name [Letters $size $weight]
+    if {$new} { font configure $name -size [expr {-round($size * $::textscale)}] }
+    return $name
+}
+
+# The words that have less room than they need, or that leave the part around them.
+# A field scrolls, so it has no such fault.
+proc cut {} {
+    drive::Settle
+    set out {}
+    foreach w [shown] {
+        if {[winfo class $w] ni {Label Button Checkbutton} || [$w cget -text] eq ""} continue
+        set text [$w cget -text]
+        foreach side {width height} {
+            if {[winfo req$side $w] > [winfo $side $w] + 1} { lappend out "$w \"$text\" needs a $side of [winfo req$side $w] and has [winfo $side $w]" }
+        }
+        set x [winfo rootx $w]
+        for {set p [winfo parent $w]} {$p ne ""} {set p [winfo parent $p]} {
+            if {$x < [winfo rootx $p] - 1 || $x + [winfo width $w] > [winfo rootx $p] + [winfo width $p] + 1} { lappend out "$w \"$text\" goes past the side of $p"; break }
+        }
+    }
+    return $out
+}
+
+foreach {n scale} {1 1.0 2 1.15 3 1.5} {
+    test app.words-$n "each word is whole with text of $scale" -setup { textsize $scale } -body { walk $::states cut {320x568 390x844 800x480 1280x800} } -cleanup { textsize 1.0 } -result {}
+}

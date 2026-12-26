@@ -128,24 +128,25 @@ proc hud::Say {} {
         # The line comes with its first words.
         if {$title eq ""} return
         set text [called]
+        set lines [split $text \n]
         set says [expr {$title eq "" ? "What is here" : "Open the report: $title"}]
         set arrow 1
     } elseif {$status ne ""} {
         lassign $status text command
         set says $text
+        set lines [split [Fitted [expr {$lineroom - 28}] $text ""] \n]
         # A page opens from the foot, so no arrow points down to it.
         set arrow 0
     } else {
         if {$talks} { after $pause hud::Quiet }
         return
     }
-    Set $what.name -text $text
+    Set $what.name -text [join $lines \n]
     if {[dict get [ztk::accessible $what.name] -name] ne $says} { ztk::accessible $what.name -name $says }
     # The arrow stays beside the first line.
-    if {$arrow} { place $what.go -relx 1 -y 20 -x -10 -anchor e } else { place forget $what.go }
-    set lines [split $text \n]
-    set wide [tcl::mathfunc::max {*}[lmap line $lines { font measure {Inter -16 bold} $line }]]
-    set lineneed [list [expr {min($lineroom, max(120, $wide + ($arrow ? 62 : 28)))}] [expr {[llength $lines] > 1 ? 56 : 40}]]
+    if {$arrow} { place $what.go -relx 1 -y [expr {[High 1] / 2}] -x -10 -anchor e } else { place forget $what.go }
+    set wide [tcl::mathfunc::max {*}[lmap line $lines { font measure [letters 16 bold] $line }]]
+    set lineneed [list [expr {min($lineroom, max(120, $wide + ($arrow ? 62 : 28)))}] [High [llength $lines]]]
     if {!$talks} {
         motion::size $what {*}$lineneed
         set linegoal $lineneed
@@ -154,6 +155,9 @@ proc hud::Say {} {
         {*}[lindex $whats 1]
     } else Grow
 }
+
+# The height of N lines: 40 and 56, and more for larger text
+proc hud::High {n} { expr {max(24 + 16 * $n, 16 + $n * [font metrics [letters 16 bold] -linespace])} }
 
 proc hud::whatsize {space} {
     variable what
@@ -228,13 +232,13 @@ proc hud::Fitted {room name about} {
     return "[join [lrange $words 0 $n-1]]\n[Ended $room [lrange $words $n end]]"
 }
 
-proc hud::Fits {room text} { expr {[font measure {Inter -16 bold} $text] <= $room} }
+proc hud::Fits {room text} { expr {[font measure [letters 16 bold] $text] <= $room} }
 
 proc hud::Ended {room words} {
     if {[Fits $room [join $words]]} { return [join $words] }
     foreach n {1 0} {
         set end [join [lrange $words end-$n end]]
-        if {[llength $words] > $n + 1 && [font measure {Inter -16 bold} $end] < $room * .6} {
+        if {[llength $words] > $n + 1 && [font measure [letters 16 bold] $end] < $room * .6} {
             set start [lrange $words 0 end-[expr {$n + 1}]]
             while {[llength $start] > 1 && ![Fits $room "[join $start]… $end"]} { set start [lrange $start 0 end-1] }
             return "[join $start]… $end"

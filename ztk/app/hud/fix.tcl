@@ -136,8 +136,9 @@ proc hud::Fix {} {
         set name "Position of the cross, $text[expr {$far eq "" ? "" : ", $far from the boat"}]"
         set do [list chart::CopyText $text]
         if {$fixed eq "lost"} { set far "Boat unknown" }
-        # A phone of 320 points has room for the distance.
-        if {"slim" in [ztk::class .]} { set far [expr {$fixed eq "lost" ? "" : [lindex [split $far ,] 0]}] }
+        # A phone of 320 points has room for the distance, and so has any phone with
+        # larger text.
+        if {"slim" in [ztk::class .] || ($::letters::now > 1.03 && [winfo width .] < 480)} { set far [expr {$fixed eq "lost" ? "" : [lindex [split $far ,] 0]}] }
     }
     # At rest a press on the line shows the buttons.
     if {$::hud::arranged ne "" && $state eq "live"} { set do screen::turn }
