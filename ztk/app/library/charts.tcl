@@ -197,6 +197,6 @@ proc charts::ForgetPictures {} {
     foreach path $paths { ready::forget $path; ::lookout::library remove $path }
 }
 
-proc charts::Again {path} { Forget $path; ready::prepare $path }
+proc charts::Again {path} { Forget $path; ready::add $path }
 proc charts::Forget {path} { variable failed; dict unset failed $path; page::refresh }
 proc charts::Failed {path reason} { variable failed; dict set failed $path $reason }

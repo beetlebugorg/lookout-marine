@@ -5,6 +5,7 @@
 #
 #   ready::watch             follows the work
 #   ready::prepare PATH      makes the chart of a cell, a zip, or a folder
+#   ready::add PATH          the same, with the ZIP files in a folder too
 #   ready::open              opens the charts of this device
 #   ready::finding           1 until the core has read the list of them
 
@@ -14,6 +15,8 @@ namespace eval ready {
     # work on a small file can begin and end between two looks of the app.
     variable asked {}
     variable opening 0
+    # The ZIP files that came with a folder. A person did not choose each one.
+    variable inside {}
     # Who does the work: the chart sets, or the service of NOAA
     variable from library
     # The charts before the work
@@ -58,6 +61,38 @@ proc ready::prepare {path} {
     order
     if {!$busy} { set had [::lookout::library charts] }
     ::lookout::library prepare $path
+}
+
+# The core reads the charts of a folder, and not the ZIP files in it. NOAA gives
+# its charts only as ZIP files, so each of them comes before the folder.
+proc ready::add {path} {
+    variable inside
+    # A person who chooses one of them by itself hears when it has no chart.
+    set inside [lmap f $inside { if {$f eq $path} continue; set f }]
+    foreach zip [Zips $path] {
+        if {$zip ni $inside} { lappend inside $zip }
+        prepare $zip
+    }
+    prepare $path
+}
+
+# The ZIP files in the folder at PATH. A disk that cannot be read has none here,
+# and the core says why.
+proc ready::Zips {path} {
+    try {
+        if {![file isdirectory $path]} { return {} }
+        lsort [lmap f [glob -nocomplain -types f -directory $path *] { if {[string tolower [file extension $f]] ne ".zip"} continue; set f }]
+    } on error {} { return {} }
+}
+
+# 1 when a person need not hear that PATH has no chart: it is any ZIP file in a
+# folder, or a folder whose charts are all in its ZIP files.
+proc ready::Quiet {path reason} {
+    variable inside
+    if {$reason ne "there is no chart in it"} { return 0 }
+    if {$path in $inside} { return 1 }
+    foreach zip [Zips $path] { if {$zip in $inside && [charts::Find $zip] ne ""} { return 1 } }
+    return 0
 }
 
 # A person does not want PATH any more, or none of them.
@@ -116,6 +151,7 @@ proc ready::Of {path} {
 }
 
 proc ready::Refused {path reason} {
+    if {[Quiet $path $reason]} return
     charts::Failed $path $reason
     # The page says it, when a person looks at it.
     if {[page::at] ne "Charts"} { screen::note "[file tail $path] did not open: $reason." 1 }

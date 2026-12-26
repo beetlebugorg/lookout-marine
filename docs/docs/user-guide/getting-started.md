@@ -120,7 +120,8 @@ sell their charts, and most encrypt them with S-63. Lookout cannot read those ye
 
 Press **Charts** in the bar.
 
-- **Add a folder** takes a folder with many charts.
+- **Add a folder** takes a folder with many charts, or with `.zip` files as you
+  downloaded them.
 - **Add a file** takes a `.zip` as you downloaded it, one chart, or a picture of a
   chart. See [raster charts](raster-charts.md).
 
