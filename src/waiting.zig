@@ -36,17 +36,32 @@ pub const Kind = enum(u8) {
     fn better(k: Kind) bool {
         return k != .not_ready;
     }
+
+    /// Half the width of the plate: the words at 13 points, and 6 points at each side.
+    fn plateHalf(k: Kind) f64 {
+        return if (k == .coming) 75 else 70.5;
+    }
 };
 
 pub const Mark = struct { area: Area, kind: Kind = .not_ready };
 
-/// The colors of one scheme: the words, the rim round them, and the words of a better
-/// chart.
-pub const Inks = struct { ink: [4]f64, paper: [4]f64, better: [4]f64 = .{ 0, 0, 0, 1 } };
+/// The colors of one scheme: the words, the rim round them, and for a better chart the
+/// words, the plate below them, and its edge.
+pub const Inks = struct {
+    ink: [4]f64,
+    paper: [4]f64,
+    better: [4]f64 = .{ 0, 0, 0, 1 },
+    plate: [4]f64 = .{ 1, 1, 1, 1 },
+    edge: [4]f64 = .{ 0, 0, 0, 1 },
+};
 
 /// The room that the words take in points
 const words_w = 150.0;
 const words_h = 26.0;
+/// Half the height of the plate of a better chart, and the way from its end to the end
+/// of the line
+const plate_hh = 11.0;
+const plate_gap = 8.0;
 /// An outline that is smaller on the screen is only noise.
 const outline_min = 8.0;
 const outlines_max = 400;
@@ -127,13 +142,13 @@ pub fn outlines(a: std.mem.Allocator, json: *std.ArrayList(u8), marks: []const M
         const b = Box.of(x, cam) orelse continue;
         if (b.x1 - b.x0 < outline_min or b.y1 - b.y0 < outline_min or b.within(r, r, 0, 0) == null) continue;
         const better = m.kind.better();
-        try json.print(a, "{s}{{\"id\":\"{d}\",\"kind\":\"polyline\",\"color\":\"{s}\",\"width_pt\":1.5,\"dash\":{}," ++
+        try json.print(a, "{s}{{\"id\":\"{d}\",\"kind\":\"polyline\",\"color\":\"{s}\",\"width_pt\":{d},\"dash\":{}," ++
             "\"pts\":[[{d},{d}],[{d},{d}],[{d},{d}],[{d},{d}],[{d},{d}]]}}", .{
-            if (n > 0) "," else "", n,       if (better) "better_chart" else "warning",
-            !better,                x.west,  x.north,
-            x.east,                 x.north, x.east,
-            x.south,                x.west,  x.south,
-            x.west,                 x.north,
+            if (n > 0) "," else "",           n,       if (better) "better_chart" else "warning",
+            @as(f64, if (better) 2 else 1.5), !better, x.west,
+            x.north,                          x.east,  x.north,
+            x.east,                           x.south, x.west,
+            x.south,                          x.west,  x.north,
         });
         n += 1;
     }
@@ -149,36 +164,93 @@ pub fn labels(a: std.mem.Allocator, json: *std.ArrayList(u8), marks: []const Mar
     const least = @min(cam.vw, cam.vh) / 2;
     const hw = if (cam.rotation != 0) least else cam.vw / 2;
     const hh = if (cam.rotation != 0) least else cam.vh / 2;
-    var said: [words_max]camera.Vec2 = undefined;
+    var said: [words_max]Said = undefined;
     var n: usize = 0;
     for (marks) |m| {
-        const x = m.area;
         if (n == words_max) break;
-        const b = Box.of(x, cam) orelse continue;
+        const b = Box.of(m.area, cam) orelse continue;
         const v = b.within(hw, hh, words_w, words_h) orelse continue;
-        const at: camera.Vec2 = .{
-            .x = (v.x0 + v.x1) / 2,
-            // Below the upper line, or in the upper part of a view that has no such line.
-            .y = if (!m.kind.better()) (v.y0 + v.y1) / 2 else if (b.y0 >= -hh) b.y0 + words_h / 2 else v.y0 + (v.y1 - v.y0) / 5,
-        };
-        for (said[0..n]) |s| {
-            if (@abs(s.x - at.x) < words_w and @abs(s.y - at.y) < words_h) break;
-        } else {
-            const ll = camera.worldToLonLat(.{ .x = cam.center.x + at.x / px, .y = cam.center.y + at.y / px });
-            const w = m.kind.words();
-            try json.print(a, "{s}{{\"id\":\"{d}\",\"kind\":\"canvas\",\"space\":\"points\",\"at\":[{d},{d}],\"cmds\":[[\"sa\"]," ++
-                "[\"font\",{d},\"bold\"],[\"ta\",\"center\"],[\"fs\",", .{ if (n > 0) "," else "", n, ll.x, ll.y, @as(u8, if (m.kind.better()) 11 else 14) });
-            try quad(a, json, inks.paper);
-            try json.append(a, ']');
-            for ([4][2]f64{ .{ -1, 4 }, .{ 1, 4 }, .{ -1, 6 }, .{ 1, 6 } }) |o| try json.print(a, ",[\"T\",{d},{d},\"{s}\"]", .{ o[0], o[1], w });
-            try json.appendSlice(a, ",[\"fs\",");
-            try quad(a, json, if (m.kind.better()) inks.better else inks.ink);
-            try json.print(a, "],[\"T\",0,5,\"{s}\"]]}}", .{w});
-            said[n] = at;
+        var places: [3]Said = undefined;
+        for (places[0..placesOf(m, b, v, hw, hh, &places)]) |p| {
+            const taken = for (said[0..n]) |s| {
+                // One place has one line of words, also where it has room for two.
+                if (std.meta.eql(s.area, m.area) or @abs(s.mid.x - p.mid.x) < words_w and @abs(s.mid.y - p.mid.y) < words_h) break true;
+            } else false;
+            if (taken) continue;
+            const ll = camera.worldToLonLat(.{ .x = cam.center.x + p.at.x / px, .y = cam.center.y + p.at.y / px });
+            try json.print(a, "{s}{{\"id\":\"{d}\",\"kind\":\"canvas\",\"space\":\"points\",\"at\":[{d},{d}],\"cmds\":[[\"sa\"],[\"ta\",\"center\"]", .{ if (n > 0) "," else "", n, ll.x, ll.y });
+            if (m.kind.better()) {
+                // The words stand level in a turned view, and their middle stays on the line.
+                const dx = p.mid.x - p.at.x;
+                try plate(a, json, m.kind, .{ .x = dx * @cos(cam.rotation), .y = dx * @sin(cam.rotation) }, inks);
+            } else {
+                const w = m.kind.words();
+                try json.appendSlice(a, ",[\"font\",14,\"bold\"],[\"fs\",");
+                try quad(a, json, inks.paper);
+                try json.append(a, ']');
+                for ([4][2]f64{ .{ -1, 4 }, .{ 1, 4 }, .{ -1, 6 }, .{ 1, 6 } }) |o| try json.print(a, ",[\"T\",{d},{d},\"{s}\"]", .{ o[0], o[1], w });
+                try json.appendSlice(a, ",[\"fs\",");
+                try quad(a, json, inks.ink);
+                try json.print(a, "],[\"T\",0,5,\"{s}\"]", .{w});
+            }
+            try json.appendSlice(a, "]}");
+            said[n] = p;
             n += 1;
+            break;
         }
     }
     try json.appendSlice(a, "]}");
+}
+
+/// Words of one mark, in points from the middle of the view: their middle, and the point
+/// of the chart that holds them.
+const Said = struct { area: Area, at: camera.Vec2, mid: camera.Vec2 };
+
+/// The places that the words of `m` can have, the best one first. Those of a better chart
+/// stand on its upper line, at the left end or else at the right one. A view that has
+/// no end of that line has them in its upper part.
+fn placesOf(m: Mark, b: Box, v: Box, hw: f64, hh: f64, out: *[3]Said) usize {
+    const x = (v.x0 + v.x1) / 2;
+    if (!m.kind.better()) {
+        const mid: camera.Vec2 = .{ .x = x, .y = (v.y0 + v.y1) / 2 };
+        out[0] = .{ .area = m.area, .at = mid, .mid = mid };
+        return 1;
+    }
+    const half = m.kind.plateHalf();
+    var n: usize = 0;
+    if (b.y0 - plate_hh >= -hh and b.y0 + plate_hh <= hh and b.x1 - b.x0 >= 2 * (half + plate_gap)) {
+        for ([2]f64{ b.x0, b.x1 }, [2]f64{ 1, -1 }) |end, way| {
+            const mid = end + way * (half + plate_gap);
+            if (@abs(end) > hw or @abs(mid) + half > hw) continue;
+            out[n] = .{ .area = m.area, .at = .{ .x = end, .y = b.y0 }, .mid = .{ .x = mid, .y = b.y0 } };
+            n += 1;
+        }
+    }
+    if (n > 0) return n;
+    const mid: camera.Vec2 = .{ .x = x, .y = v.y0 + (v.y1 - v.y0) / 5 };
+    out[0] = .{ .area = m.area, .at = mid, .mid = mid };
+    return 1;
+}
+
+/// The words of a better chart on their plate, with the middle at `mid`.
+fn plate(a: std.mem.Allocator, json: *std.ArrayList(u8), kind: Kind, mid: camera.Vec2, inks: Inks) !void {
+    const l = mid.x - kind.plateHalf();
+    const r = mid.x + kind.plateHalf();
+    const top = mid.y - plate_hh;
+    const low = mid.y + plate_hh;
+    const c = 6.0;
+    try json.print(a, ",[\"P\"],[\"M\",{d},{d}],[\"L\",{d},{d}],[\"Q\",{d},{d},{d},{d}],[\"L\",{d},{d}],[\"Q\",{d},{d},{d},{d}]", .{
+        l + c, top, r - c, top, r, top, r, top + c, r, low - c, r, low, r - c, low,
+    });
+    try json.print(a, ",[\"L\",{d},{d}],[\"Q\",{d},{d},{d},{d}],[\"L\",{d},{d}],[\"Q\",{d},{d},{d},{d}],[\"Z\"],[\"fs\",", .{
+        l + c, low, l, low, l, low - c, l, top + c, l, top, l + c, top,
+    });
+    try quad(a, json, inks.plate);
+    try json.appendSlice(a, "],[\"F\"],[\"lw\",1.5],[\"ss\",");
+    try quad(a, json, inks.edge);
+    try json.appendSlice(a, "],[\"S\"],[\"font\",13,\"bold\"],[\"fs\",");
+    try quad(a, json, inks.better);
+    try json.print(a, "],[\"T\",{d},{d},\"{s}\"]", .{ mid.x, mid.y + 4.5, kind.words() });
 }
 
 fn quad(a: std.mem.Allocator, json: *std.ArrayList(u8), c: [4]f64) !void {
@@ -196,6 +268,11 @@ fn look(lon: f64, lat: f64, zoom: f64) camera.Camera {
 }
 const test_inks: Inks = .{ .ink = .{ 0, 0, 0, 1 }, .paper = .{ 1, 1, 1, 1 }, .better = .{ 0.5, 0.25, 0.75, 1 } };
 const annapolis: Mark = .{ .area = .{ .west = -76.6, .south = 38.9, .east = -76.4, .north = 39.0 } };
+
+/// A number of a batch, which is written with no point when it is whole
+fn number(v: std.json.Value) f64 {
+    return if (v == .integer) @floatFromInt(v.integer) else v.float;
+}
 
 /// How many outlines and how many words
 fn counts(areas: []const Mark, cam: camera.Camera) ![2]usize {
@@ -268,21 +345,49 @@ test "the words follow the view, and the outlines have room round it" {
     try t.expect(p.wordsMoved(turned) and !p.outlinesMoved(turned));
 }
 
-test "the words of a better chart stand at the outline, and in a view inside of it too" {
+test "the words of a better chart stand on its line, and in a view inside of it too" {
     const missing: Mark = .{ .area = annapolis.area, .kind = .not_here };
-    const Row = struct { zoom: f64, lat: f64, at: f64 };
-    for ([_]Row{ .{ .zoom = 11, .lat = 38.95, .at = 38.99653 }, .{ .zoom = 15, .lat = 38.95, .at = 38.95300 } }) |c| {
+    const Row = struct { zoom: f64, lon: f64, lat: f64 = 38.95, at: [2]f64 };
+    for ([_]Row{
+        .{ .zoom = 11, .lon = -76.5, .at = .{ -76.6, 39.0 } }, // the left end of the line
+        .{ .zoom = 12, .lon = -76.42, .lat = 38.98, .at = .{ -76.4, 39.0 } }, // only the right end is in view
+        .{ .zoom = 15, .lon = -76.5, .at = .{ -76.5, 38.95300 } }, // no end is
+    }) |c| {
         var json: std.ArrayList(u8) = .empty;
         defer json.deinit(t.allocator);
-        try labels(t.allocator, &json, &.{missing}, look(-76.5, c.lat, c.zoom), test_inks);
+        try labels(t.allocator, &json, &.{missing}, look(c.lon, c.lat, c.zoom), test_inks);
         const parsed = try std.json.parseFromSlice(std.json.Value, t.allocator, json.items, .{});
         defer parsed.deinit();
         const at = parsed.value.object.get("set").?.array.items[0].object.get("at").?.array.items;
-        try t.expectApproxEqAbs(c.at, at[1].float, 0.00001);
+        for (c.at, at) |want, got| try t.expectApproxEqAbs(want, number(got), 0.00001);
         try t.expect(std.mem.indexOf(u8, json.items, "Better chart not here") != null);
         try t.expect(std.mem.indexOf(u8, json.items, "not ready") == null);
         try t.expect(std.mem.indexOf(u8, json.items, "[\"fs\",[0.5,0.25,0.75,1]]") != null);
     }
+}
+
+test "in a turned view the words stand on the line, level" {
+    var cam = look(-76.5, 38.95, 11);
+    cam.rotation = std.math.pi / 2.0; // east is down on the screen
+    var json: std.ArrayList(u8) = .empty;
+    defer json.deinit(t.allocator);
+    try labels(t.allocator, &json, &.{.{ .area = annapolis.area, .kind = .not_here }}, cam, test_inks);
+    const parsed = try std.json.parseFromSlice(std.json.Value, t.allocator, json.items, .{});
+    defer parsed.deinit();
+    const cmds = parsed.value.object.get("set").?.array.items[0].object.get("cmds").?.array.items;
+    const text = cmds[cmds.len - 1].array.items;
+    try t.expectApproxEqAbs(0, number(text[1]), 0.001);
+    try t.expectApproxEqAbs(70.5 + 8 + 4.5, number(text[2]), 0.001);
+}
+
+test "two places that meet have their words at the two ends, and one place has them one time" {
+    // The second one lies in the first, with the same upper line and the same left end.
+    var inner = annapolis.area;
+    inner.south = 38.95;
+    const cam = look(-76.5, 38.95, 11);
+    const two = [_]Mark{ .{ .area = annapolis.area, .kind = .coming }, .{ .area = inner, .kind = .not_here } };
+    try t.expectEqual([2]usize{ 2, 2 }, try counts(&two, cam));
+    try t.expectEqual([2]usize{ 2, 1 }, try counts(&.{ two[0], two[0] }, cam));
 }
 
 test "the overlay draws the outline of a better chart, in each scheme" {

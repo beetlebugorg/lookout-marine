@@ -1975,7 +1975,11 @@ pub const Lookout = struct {
             .dusk => .{ .ink = .{ 0.94, 0.63, 0.25, 1 }, .paper = .{ 0, 0, 0, 0.8 } },
             .night => .{ .ink = .{ 0.49, 0.31, 0.03, 1 }, .paper = .{ 0, 0, 0, 0.8 } },
         };
-        for (ov.resolve(.better_chart, scheme), &inks.better) |c, *to| to.* = c;
+        for (ov.resolve(.better_chart, scheme), &inks.edge) |c, *to| to.* = c;
+        // The ground of the cards of the app. The color of the line is too dark for words at night.
+        const card = [4]f64{ 13.0 / 255.0, 18.0 / 255.0, 21.0 / 255.0, 1 };
+        inks.plate = if (scheme == .day) .{ 1, 1, 1, 1 } else card;
+        inks.better = if (scheme == .night) .{ 170.0 / 255.0, 183.0 / 255.0, 191.0 / 255.0, 1 } else inks.edge;
         const all = std.mem.concat(self.alloc, waiting.Mark, &.{ self.waits, self.betters }) catch return;
         defer self.alloc.free(all);
         var json = std.ArrayList(u8).empty;
