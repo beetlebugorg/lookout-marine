@@ -190,9 +190,9 @@ pub const Sets = struct {
     /// shell reads `files` inside a loop over `all`, and a scan can land
     /// between the two reads.
     reads: std.heap.ArenaAllocator,
-    /// Bumped by every landing scan. A read made in the same generation as
-    /// the last one of its kind returns that one again, so reads between two
-    /// changes allocate once.
+    /// Bumped by every landing scan and by every call that changes the list.
+    /// A read made in the same generation as the last one of its kind returns
+    /// that one again, so reads between two changes allocate once.
     gen: u64 = 0,
     all_read: ?Kept(*const Set) = null,
     compose_read: ?Kept([*:0]const u8) = null,
@@ -374,9 +374,18 @@ pub const Sets = struct {
         self.dirty = true;
     }
 
+    /// Moves with every change to the list or to what a set holds. A caller
+    /// that keeps what it read off the sets reads again when this moved.
+    pub fn generation(self: *Sets) u64 {
+        self.mu.lock();
+        defer self.mu.unlock();
+        return self.gen;
+    }
+
     /// Free everything a read handed out, and what landing scans replaced.
     /// Called with `mu` held, by each call that changes the list.
     fn resetReads(self: *Sets) void {
+        self.gen +%= 1;
         _ = self.reads.reset(.retain_capacity);
         self.all_read = null;
         self.compose_read = null;
@@ -2110,6 +2119,27 @@ test "the managed mark is saved and read back" {
     settle(s);
     try t.expect(s.isManaged(dir));
     try t.expectEqual(@as(c_int, 1), s.all()[0].managed);
+}
+
+test "the generation moves with each change of what the sets hold" {
+    var f = try Fixture.init();
+    defer f.deinit();
+    const dir = try f.folder("NOAA");
+    defer t.allocator.free(dir);
+    const s = try f.open();
+    defer s.close();
+
+    const empty = s.generation();
+    try t.expect(s.add(dir));
+    try t.expect(s.generation() != empty);
+    settle(s);
+    const scanned = s.generation();
+    try t.expect(s.setManaged(dir, true));
+    try t.expect(s.generation() != scanned);
+    // Marking it twice changes nothing, so the generation stays.
+    const marked = s.generation();
+    try t.expect(!s.setManaged(dir, true));
+    try t.expectEqual(marked, s.generation());
 }
 
 test "a baked chart reports the edition of the cell it was made from" {

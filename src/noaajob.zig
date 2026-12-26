@@ -1693,6 +1693,14 @@ pub const Handle = struct {
     /// off the sets. With none, no cell is held.
     store: ?*settings.Store = null,
     sets: ?*chartsets.Sets = null,
+    /// The generation of the sets that `svc.held` was read in. The picker
+    /// asks after every region at each change of the state, and during a
+    /// bake the state changes with each chart, far more often than the sets.
+    held_gen: ?u64 = null,
+    /// What `heldCharts` gave in the generation `charts_gen`, for
+    /// `regionState`. Owned by the handle.
+    charts: []chartsets.Sets.Held = &.{},
+    charts_gen: ?u64 = null,
 
     /// An update check is waiting on the catalog read that started with
     /// `check_reads` fresh reads behind it.
@@ -1750,6 +1758,7 @@ pub const Handle = struct {
         self.retired.deinit(self.svc.alloc);
         // The record of an unfinished download stays, for the next process.
         self.dropLeft();
+        chartsets.Sets.freeHeld(self.svc.alloc, self.charts);
         self.svc.deinit();
     }
 
@@ -1833,7 +1842,12 @@ pub const Handle = struct {
 
     /// Read the held cells off the sets. Called with `mu` held.
     fn syncHeld(self: *Handle) void {
-        const sets = self.sets orelse return self.svc.setHeld(&.{});
+        const sets = self.sets orelse {
+            self.held_gen = null;
+            return self.svc.setHeld(&.{});
+        };
+        const gen = sets.generation();
+        if (self.held_gen == gen) return;
         const alloc = self.svc.alloc;
         const cells = sets.heldCells(alloc, .names) catch return;
         defer chartsets.Sets.freeHeld(alloc, cells);
@@ -1841,6 +1855,8 @@ pub const Handle = struct {
         defer alloc.free(names);
         for (cells, names) |c, *n| n.* = c.name;
         self.svc.setHeld(names);
+        // A copy that ran out of memory reads again at the next call.
+        self.held_gen = if (self.svc.held.items.len == names.len) gen else null;
     }
 
     /// The managed sets' cells that state an edition, for the update check.
@@ -1957,6 +1973,19 @@ pub const Handle = struct {
         return sets.heldCells(self.svc.alloc, .charts);
     }
 
+    /// `heldCharts`, read again only when the sets changed. Owned by the
+    /// handle: valid until the next call.
+    fn chartsNow(self: *Handle) ![]const chartsets.Sets.Held {
+        const sets = self.sets orelse return &.{};
+        const gen = sets.generation();
+        if (self.charts_gen == gen) return self.charts;
+        const fresh = try sets.heldCells(self.svc.alloc, .charts);
+        chartsets.Sets.freeHeld(self.svc.alloc, self.charts);
+        self.charts = fresh;
+        self.charts_gen = gen;
+        return fresh;
+    }
+
     const Holding = struct { cells: u32 = 0, held: u32 = 0, held_bytes: u64 = 0 };
 
     /// How much of one district's water `charts` holds.
@@ -1994,9 +2023,7 @@ pub const Handle = struct {
         const at = regionIndex(region_id) orelse return null;
         const district = noaa.regions[at].district;
         self.syncHeld();
-        const alloc = self.svc.alloc;
-        const charts = self.heldCharts() catch return null;
-        defer chartsets.Sets.freeHeld(alloc, charts);
+        const charts = self.chartsNow() catch return null;
         const h = self.holding(cat, district, charts);
         const whole = h.cells != 0 and h.held == h.cells;
         const rec = self.readRecord();
