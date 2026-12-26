@@ -86,3 +86,5 @@ it did so before.
 A gap of a few seconds is normal in a marina or under a bridge. A gap that does not
 end is the GPS itself, or the connection. See
 [why no boat shows](instrument-connections.md#working-out-why-no-boat-shows).
+
+<!-- not here: The course line -->

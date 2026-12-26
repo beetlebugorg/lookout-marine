@@ -21,12 +21,20 @@ connection**.
 ![The page Boat data](../img/settings-boat-data.webp)
 
 - **Name.** What you call it. Without a name, the page shows the address.
-- **Address.** The name or the IP address of the gateway, such as `192.168.4.1`. Its
-  manual has it.
+- **Address.** The IP address of the gateway, such as `192.168.4.1`, or its name if
+  that ends in `.local`. The manual has it. Lookout connects to the network of the
+  boat only, and refuses an address on the internet.
 - **Port.** Most gateways use 10110.
 
-Press **Connect**. For a second gateway, add another connection. All that are on feed
-the same chart.
+Press **Connect**. The boat appears as soon as the first position arrives.
+
+## Using two gateways at the same time
+
+Add a connection for each one. All that are on feed the same chart.
+
+If two of them send the same value, such as the position, the upper one in the list
+counts. If it falls silent for five seconds, the next one takes over, and the
+boat stays on the chart.
 
 ## Using two GPS receivers on one gateway
 
@@ -76,10 +84,12 @@ use the address from the manual.
 | The line says | What it means |
 |---|---|
 | **Connected** | Data arrives. |
-| **Connected. Nothing comes yet.** | The gateway answers and sends nothing. The address is right. Look at the instruments. |
+| **Connected. Nothing comes yet.** | The gateway answers, and nothing that Lookout can read arrives. Look at the instruments, and then at the port. |
+| **Connected. No data.** | The gateway was silent for the last seconds. |
 | **Connecting…** | Lookout waits for the first answer. |
-| **Not connected. The app tries again by itself.** | The connection broke. Lookout tries again every two seconds. |
-| **No answer. Is the address right, and is it switched on?** | Three tries had no answer. |
+| **Not connected. The app tries again by itself.** | The connection broke, or the gateway sent nothing for 30 seconds. Lookout tries again every two seconds. |
+| **No answer. Is the address right, and is it switched on?** | Three tries had no answer. Lookout still tries again. |
+| **Refused. The address is outside what this plugin may dial.** | The address is not on the network of the boat. A name must end in `.local`. If yours does not, use the IP address. |
 | **Off** | You switched it off. |
 
 ## Switching a connection off, or removing it
@@ -93,17 +103,40 @@ press the row, then **Remove**, then **Yes, remove it**.
 - [Your boat](your-boat.md) on the chart, with its lines.
 - [The ships around you](ais-traffic.md), if there is an AIS receiver.
 - The [laylines](your-boat.md#reading-the-port-and-starboard-laylines), if the
-  instruments send the true wind.
+  instruments send the direction of the true wind.
+
+## Checking which sentences a gateway sends
+
+Many gateways let you choose what they pass on. For Lookout, these NMEA 0183
+sentences matter:
+
+| For | Sentence |
+|---|---|
+| The position | RMC or GGA |
+| The speed and the course over ground | RMC or VTG |
+| The heading | HDT, VHW, or HDG with a variation |
+| The depth | DPT or DBT |
+| The laylines | MWD |
+| The ships | VDM |
+
+A compass that sends its magnetic heading alone, with no variation, gives no
+heading. The boat then points along its course. A true wind that is measured from the
+bow (MWV with a T) gives no laylines.
 
 ## Working out why no boat shows
 
 **No answer.** Look at the WiFi first: is this device on the network of the boat? Then
 look at the power of the gateway, the address, and the port.
 
-**Connected, and no boat.** The gateway sends no position. Look at the GPS, and at what
-the gateway passes on.
+**Connected, and no boat.** The bar says **Connect a position**. The gateway sends no
+position. Look at the GPS, and at
+[what the gateway passes on](#checking-which-sentences-a-gateway-sends).
 
-**Ships, and no boat.** The same: AIS comes, and your own position does not.
+**Connected. Nothing comes yet.** The port can belong to something else, such as the
+web page of the gateway. It answers, but not with NMEA 0183.
+
+**Ships, and no boat.** The same: AIS comes, and your own position does not. Without
+it, Lookout cannot say how close a ship will pass, and gives no alarm for it.
 
 **A boat, and no ships.** The gateway sends no AIS. Some gateways have a port of its
 own for it.

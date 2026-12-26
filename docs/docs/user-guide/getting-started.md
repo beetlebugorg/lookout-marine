@@ -10,8 +10,9 @@ sidebar_position: 1
 This is a prototype. Keep your official charts and your paper backup.
 :::
 
-:::note This guide is about 1.0.0
-Lookout 1.0.0 is not out yet. The releases have 0.3.0, an older app that looks different.
+:::note This guide is about 1.0.0-alpha1
+It is the first alpha of the new app. The older releases, 0.3.0 and before, are another
+app that looks different.
 :::
 
 ## Installing Lookout
@@ -20,7 +21,7 @@ Download the file for your system from the [releases](https://github.com/beetleb
 
 | System | What it runs on |
 |---|---|
-| Mac | A Mac with Apple silicon |
+| Mac | A Mac with Apple silicon and macOS 15 or later. We tried it on macOS 27 |
 | Linux | A 64-bit PC with a Vulkan driver |
 | Raspberry Pi | A Raspberry Pi 5 with a 64-bit Raspberry Pi OS. We did not try a Raspberry Pi 4 |
 | Windows | Windows 10 or later, x64 |
@@ -31,10 +32,20 @@ There is no build for phones and tablets yet.
 
 Open the `.dmg` and drag Lookout to Applications.
 
-### Installing on Linux and a Raspberry Pi
+### Installing on Linux
 
-Unpack the archive into a folder of your own, and start the program in it. The
-app needs Vulkan, which most desktops have.
+On Debian 12, Ubuntu 24.04, and later ones, take the `.deb` and type `sudo apt install ./` with the name of
+the file. Lookout is then in the menu of your programs.
+
+On other systems, unpack the archive into a folder of your own. It has one folder,
+`usr`. Start `usr/bin/lookout-marine` in it.
+
+The app needs Vulkan, which most desktops have.
+
+### Installing on a Raspberry Pi
+
+[Raspberry Pi](raspberry-pi.md) has each step, from the empty card to a screen that
+is always on.
 
 ### Installing on Windows
 
@@ -85,12 +96,13 @@ settings.
 ### Getting charts from NOAA
 
 Choose your waters, such as Maine to New Jersey. The page shows how many charts
-that is, and how large the download is. NOAA has three rules for its charts. Read them and
-press **I agree**, and the download starts.
+that is, and how large the download is. Press **Get them**. NOAA has three rules for its
+charts. Read them and press **I agree**, and the download starts.
 
 NOAA has new editions each week, and you are the one who must have the newest.
-**Look for new editions** can do that at each start, or each day. **Get them**
-fetches only the charts that are old.
+**Look for new editions** can do that at each start, or each day. The line at the top of
+the chart then says **NOAA has new editions**. See
+[many charts and their updates](many-charts.md).
 
 ### Getting charts of other countries
 
@@ -130,3 +142,5 @@ At the next start, the chart opens where you left it.
 
 Next: [the chart window](chart-window.md), and
 [moving the chart](moving-the-chart.md).
+
+<!-- not here: Windows protected your PC; Run anyway -->

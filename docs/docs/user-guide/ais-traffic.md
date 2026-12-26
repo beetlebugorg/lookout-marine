@@ -105,6 +105,10 @@ the other, and not from hull to hull. A large ship is some hundred meters long.
 Both limits must be true at once. A ship that passes 50 meters away in an hour is no
 alarm yet. A ship that is past its nearest point is none either.
 
+When a ship moves and sends no course over the ground, Lookout takes its way from its
+heading. When both are missing there is no nearest point, and Lookout sounds the alarm
+when the ship itself is closer than your limit.
+
 ## Answering a collision alarm
 
 ![A collision alarm for a ship that passes close](../img/alarm.webp)
@@ -114,8 +118,9 @@ alarm yet. A ship that is past its nearest point is none either.
 - A tone sounds at once, and again every ten seconds.
 
 Look around, and act by the rules of the road. AIS can be wrong, and small boats often have
-none. Then press **OK** to end the tone. The same ship sounds
-again when it was clear of you for half a minute and comes back.
+none. Then press **OK** to end the tone.
+
+The same ship sounds again when it was clear of you for half a minute and comes back.
 
 :::warning Keep a lookout
 Do not leave the screen and expect to be called. The tone comes out of the speaker of
@@ -143,12 +148,12 @@ slower than the speed you give. It starts at zero, which shows everything,
 moored ships included, and takes up to 5 knots.
 
 A limit of half a knot leaves out moored and anchored ships and keeps the ones
-under way. Aids to navigation are never hidden by it.
+under way. It never hides an aid to navigation, a ship that has not sent its speed, a life
+raft, a person in the water, or an emergency beacon.
 
-:::warning A hidden ship raises no alarm
-It is still there, and you can run into a ship at anchor. The list does not have it
-either. A ship that has not sent its speed is hidden too. Set the limit back to zero
-before you sail.
+:::warning A hidden ship is still there
+A hidden ship still sounds the collision alarm, and then it shows on the chart. Until then
+neither the chart nor the list has it. Set the limit back to zero before you sail.
 :::
 
 ## Recognizing a ship that has stopped reporting
