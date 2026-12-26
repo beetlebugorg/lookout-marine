@@ -59,6 +59,23 @@ test boat.numbers-3 {an old number says its age, and after two minutes it is gon
     lappend out [number depth] [winfo ismapped .bar.numbers.depth.age] [winfo ismapped .bar.numbers.depth.dash]
 } -result {5.4 {25 s} 1 {Depth 5.4 m, 25 s old} {– –} {2 min} 5.1 0 0}
 
+test boat.numbers-4 {a sensor that has no value now shows none, and the other numbers go on} -body {
+    set out {}
+    foreach device {computer phone} {
+        screen_on $device
+        core::boat {value 2.5 age 0.2 state live} {value 0 age 0.2 state live} {value 4.2 age 0.2 state live}
+        core::tell Boat
+        # A Signal K source sends null: the core gives neither a value nor an age.
+        core::boat {value 6 age 0.2 state live} {value 90 age 0.2 state live} {state lost}
+        core::tell Boat
+        lappend out [number speed] [number course] [number depth]
+        core::boat {state lost} {state lost} {value 5.1 age 0.2 state live}
+        core::tell Boat
+        lappend out [number speed] [number course] [number depth]
+    }
+    set out
+} -result {11.7 090° {– –} {– –} {– –} 5.1 11.7 090° {– –} {– –} {– –} 5.1}
+
 proc fix {} { .bar.numbers.fix.value cget -text }
 proc cut {w} { expr {[winfo width $w] < [winfo reqwidth $w] || [winfo height $w] < [winfo reqheight $w]} }
 
@@ -198,13 +215,28 @@ test hud.small-5 {each number of the line is whole at each width, with its unit,
     list $out $lines
 } -result {{} {320 0 360 0 480 0 600 0 620 0 640 0 700 0 710 0 711 1 720 1 799 1}}
 
+test hud.no-gps-late {a window that stood still for a time counts from the last position, as the speed does} -body {
+    screen_on phone
+    set out {}
+    foreach age {55.4 6.2 0.3} {
+        set ::core::fix {state live lon -76.4 lat 38.9}
+        core::tell Boat
+        dict set ::core::values navigation.position [list age $age state lost]
+        set ::core::fix {state lost}
+        core::tell Boat
+        lappend out [fix]
+    }
+    set out
+} -result {{No position for 55 s} {No position for 5 s} {No position for 5 s}}
+
 test hud.no-gps-clock {the time with no position goes on when the clock of the computer is set back, or when it slept} -body {
     screen_on phone
     set ::core::fix {state lost}
     core::tell Boat
     set out {}
-    # {SET EVEN}: what the clock that a person sets shows since the loss, and the other
-    foreach {set even} {-3600 30 3600 2} {
+    # {SET EVEN}: what the clock that a person sets shows since the last position, and
+    # the other
+    foreach {set even} {-3600 35 3605 7} {
         set ::hud::since [list [expr {[clock seconds] - $set}] [expr {[hud::Even] - $even}]]
         hud::Fix
         lappend out [fix]
@@ -328,9 +360,11 @@ test window.rest-2 {a press on the numbers or on the button shows the controls, 
 # Waits until no edge moves any more
 proc grown_out {} { drive::Settle; for {set n 0} {$n < 200 && [dict size $::motion::grows]} {incr n} { wait 12 } }
 
-test window.rest-6 {the card gets higher for the buttons, the numbers stay in their place, and what lies above goes with its edge} -setup { moving phone follow off; at_rest } -body {
+test window.rest-6 {the card gets higher for the buttons, the numbers stay in their place, and the scale glides to its place above "Back to boat"} -setup { moving phone follow off; at_rest } -body {
     wait 20; grown_out
     # "Back to boat" stands between the card and the scale.
+    # The scale glides up to its place above that button: its way from the card
+    # only grows, to 72 points, and has no jump.
     set numbers { lmap w {.bar.numbers.speed.value .bar.numbers.fix.value .bar.turn} { box $w } }
     set was [eval $numbers]
     set low [winfo height .bar]
@@ -342,12 +376,12 @@ test window.rest-6 {the card gets higher for the buttons, the numbers stay in th
     proc motion::Now {} { incr ::now 5 }
     screen::turn 1
     grown_out
-    set out [list [expr {[llength $::steps] > 3}] [expr {[winfo height .bar] > $low + 50}] [lsort -unique [lmap x $::steps { lindex $x 1 }]] [expr {[lsort -unique [lmap x $::steps { lindex $x 2 }]] eq [list $was]}]]
+    set out [list [expr {[llength $::steps] > 3}] [expr {[winfo height .bar] > $low + 50}] [apply {{gaps} { expr {$gaps eq [lsort -integer $gaps] && [lindex $gaps end] == 72} }} [lmap x $::steps { lindex $x 1 }]] [expr {[lsort -unique [lmap x $::steps { lindex $x 2 }]] eq [list $was]}]]
     screen::turn 0
     lappend out [winfo ismapped .bar.buttons]
     grown_out
     lappend out [winfo ismapped .bar.buttons] [expr {[winfo height .bar] == $low}] [expr {[eval $numbers] eq $was}]
-} -cleanup { set ::less 1; trace remove execution screen::Rides leave [lindex [trace info execution screen::Rides] 0 1]; rename motion::Now {}; rename motion::Now0 motion::Now } -result {1 1 72 1 1 0 1 1}
+} -cleanup { set ::less 1; trace remove execution screen::Rides leave [lindex [trace info execution screen::Rides] 0 1]; rename motion::Now {}; rename motion::Now0 motion::Now } -result {1 1 1 1 1 0 1 1}
 
 test window.rest-3 {an open page puts the controls away, and Escape does too} -body {
     screen_on phone
@@ -1682,6 +1716,126 @@ test alarm.place-5 {the banner leaves the danger of each alarm that it shows fre
     lappend out $::alarm::side
 } -result {top foot}
 
+# The ship of alarm 1 is METERS from the boat, DEGREES from north
+proc ship_at {meters degrees {age 1}} {
+    set r [expr {acos(-1) / 180}]
+    set lat [expr {38.9671 + $meters * cos($degrees * $r) / 111195}]
+    set lon [expr {-76.4596 + $meters * sin($degrees * $r) / (111195 * cos(38.9671 * $r))}]
+    set ::core::danger [list 1 [list at [list $lon $lat] age $age]]
+}
+
+test alarm.where-1 {an alarm says how far the ship is and on which side of the bow, and OK does not move} -body {
+    set out {}
+    foreach window {phone computer} {
+        screen_on $window fix {state live lon -76.4596 lat 38.9671}
+        dict set ::core::values navigation.headingTrue {value 90 age 0.4 state live}
+        set ::core::alerts [list [dict merge [danger 1 alarm] {body "899000001 is closing inside your CPA limit"}]]
+        ship_at 556 45
+        core::tell Alerts
+        wait 1300
+        set ok [box .alert.r1.ok]
+        foreach side {0 45 90 135 180 225 270 315} {
+            ship_at 556 [expr {90 + $side}]
+            wait 1100
+            if {$window eq "phone"} { lappend out [.alert.r1.body cget -text] }
+            if {[box .alert.r1.ok] ne $ok} { lappend out "OK moved" }
+            lappend out {*}[wrong]
+        }
+        ship_at 40 225 645
+        wait 1100
+        if {[box .alert.r1.ok] ne $ok} { lappend out "OK moved for an old report" }
+        lappend out {*}[wrong]
+    }
+    join $out \n
+} -result {Ship 899000001: 0.3 nm, ahead.
+Ship 899000001: 0.3 nm, ahead to starboard.
+Ship 899000001: 0.3 nm, to starboard.
+Ship 899000001: 0.3 nm, astern to starboard.
+Ship 899000001: 0.3 nm, astern.
+Ship 899000001: 0.3 nm, astern to port.
+Ship 899000001: 0.3 nm, to port.
+Ship 899000001: 0.3 nm, ahead to port.}
+
+test alarm.where-2 {with no compass the course says where the bow is, at rest the words are those of a compass, and with no position there is no place} -body {
+    screen_on computer fix {state live lon -76.4596 lat 38.9671}
+    set ::core::alerts [list [danger 1 alarm]]
+    set out {}
+    foreach {course speed meters} {{value 90 age 0 state live} 3 100 {value 90 age 0 state live} 0.2 1000 {value 90 age 9 state lost} 3 1000} {
+        dict set ::core::values navigation.courseOverGroundTrue $course
+        dict set ::core::values navigation.speedOverGround "value $speed age 0 state live"
+        ship_at $meters 315
+        core::tell Alerts
+        wait 1100
+        lappend out [.alert.r1.body cget -text]
+    }
+    set ::core::fix {state lost}
+    wait 1100
+    lappend out [.alert.r1.body cget -text]
+    join $out \n
+} -result {Under 0.1 nm, astern to port.
+0.5 nm to the northwest.
+0.5 nm to the northwest.
+It comes inside your safe distance.}
+
+test alarm.where-3 {a screen reader hears one time where the ship is, and a ship with no course keeps its words} -body {
+    screen_on phone fix {state live lon -76.4596 lat 38.9671}
+    set ::core::alerts [list [dict merge [danger 1 alarm] {body "899000001 is inside your CPA limit and sends no course"}]]
+    dict set ::core::values navigation.headingTrue {value 0 age 0.4 state live}
+    ship_at 556 90
+    core::tell Alerts
+    wait 1300
+    set out [list [.alert.r1.body cget -text]]
+    ship_at 556 180
+    wait 2300
+    lappend out [lindex [ztk::announce] end]
+    join $out \n
+} -result {Ship 899000001: 0.3 nm, to starboard. It does not send its course.
+Ship 899000001: 0.3 nm, to starboard. It does not send its course.}
+
+test alarm.where-5 {an old report says its age, and a ship at the same place is on no side} -body {
+    screen_on computer fix {state live lon -76.4596 lat 38.9671}
+    dict set ::core::values navigation.headingTrue {value 90 age 0.4 state live}
+    set ::core::alerts [list [danger 1 alarm]]
+    core::tell Alerts
+    join [lmap {meters degrees age} {1482 90 59 1482 90 73 1482 90 200 0 0 1 20 180 130} {
+        ship_at $meters $degrees $age
+        wait 1100
+        .alert.r1.body cget -text
+    }] \n
+} -result {0.8 nm, ahead.
+0.8 nm, ahead, 1 min ago.
+0.8 nm, ahead, 3 min ago.
+Under 0.1 nm.
+Under 0.1 nm, 2 min ago.}
+
+proc hear {call op} { if {[string match "*nm*" [lindex $call 1]]} { lappend ::heard [lindex $call 1] } }
+
+test alarm.where-6 {with two alarms a screen reader hears which ship is where, and not again when the position comes back} -body {
+    screen_on computer fix {state live lon -76.4596 lat 38.9671}
+    dict set ::core::values navigation.headingTrue {value 0 age 0.4 state live}
+    set ::heard {}
+    trace add execution ztk::announce enter ::hear
+    set ::core::alerts [list [danger 1 alarm] [dict merge [danger 2 alarm] {body "899000001 is closing inside your CPA limit"}]]
+    ship_at 741 90
+    dict set ::core::danger 2 {at {-76.4691 38.9671} age 1}
+    core::tell Alerts
+    foreach fix {{state live lon -76.4596 lat 38.9671} {state lost} {state live lon -76.4596 lat 38.9671}} {
+        set ::core::fix $fix
+        wait 1300
+    }
+    trace remove execution ztk::announce enter ::hear
+    join $::heard \n
+} -result {Thunder Bay passes very close. 0.4 nm, to starboard.
+Ship 899000001: 0.4 nm, to port.}
+
+test alarm.where-4 {a person in the water does not "pass", also when the plugin says the words} -body {
+    join [lmap {who does} {"Person in the water" "is closing inside your CPA limit" "Emergency beacon" "is inside your CPA limit and sends no course" ANNE "is closing inside your CPA limit"} {
+        lindex [alarm::Words "AIS CPA alarm" "$who $does"] 0
+    }] \n
+} -result {Person in the water, very close
+Emergency beacon, very close
+ANNE passes very close}
+
 test alarm.place-4 {an alarm that just came under the finger is not answered} -body {
     screen_on phone alerts [list [danger 1 alarm]]
     drive::Settle
@@ -1697,6 +1851,126 @@ test alarm.place-4 {an alarm that just came under the finger is not answered} -b
 test alarm.banner-3 {the words of another plugin stay as they are} -body {
     list [alarm::Words "Anchor drags" "42 m"] [alarm::Words "AIS CPA alarm" "899000001 is closing inside your CPA limit"] [alarm::Words "" "Only this"]
 } -result {{{Anchor drags} {42 m}} {{A ship passes very close} {Ship 899000001 comes inside your safe distance.}} {{Only this} {}}}
+
+test alarm.over-1 {an alarm whose danger is over says so and since when, is not red, and still sounds} -body {
+    screen_on phone
+    set ::env(TZ) :UTC
+    set ship [danger 7 alarm]
+    set ::core::alerts [list $ship]
+    core::tell Alerts
+    set today [expr {[clock seconds] / 86400 * 86400}]
+    set ::core::alerts [list [dict replace $ship raised [expr {$today + 11280}] ended [expr {$today + 11520}]]]
+    core::tell Alerts
+    drive::Settle
+    set out [list [.alert.r1.title cget -text] [.alert.r1.body cget -text] [expr {"alarm" in [ztk::class .alert]}] [lindex [ztk::announce] end]]
+    lappend out [expr {$siren::next ne ""}]
+    drive::click "OK, Thunder Bay is clear now"
+    lappend out [core::calls {alert ack *}]
+} -result {{Thunder Bay is clear now} {It was on its way into your safe distance. From 03:08 to 03:12.} 0 {Thunder Bay is clear now. It was on its way into your safe distance. From 03:08 to 03:12.} 1 {{alert ack 7}}}
+
+test alarm.over-2 {the words of each kind of danger that is over} -body {
+    set ::env(TZ) :UTC
+    set today [expr {[clock seconds] / 86400 * 86400}]
+    join [lmap {title body} {
+        "AIS CPA alarm" "899000001 is inside your CPA limit and sends no course"
+        "AIS CPA alarm" "Thunder Bay came inside your CPA limit"
+        "AtoN off position" "Buoy 7 reports itself off position"
+        "The position was lost" "It is back now."
+        "Anchor drags" "42 m"
+        "Low battery" ""
+    } { alarm::Over $title $body [expr {$today + 11280}] [expr {$today + 11290}] }] \n
+} -result {{Ship 899000001 is clear now} {It came inside your safe distance. At 03:08.}
+{Thunder Bay is clear now} {It came inside your safe distance. At 03:08.}
+{A buoy is in its place again} {Buoy 7. At 03:08.}
+{The position was lost} {It is back now. At 03:08.}
+{Over: Anchor drags} {42 m. At 03:08.}
+{Over: Low battery} {At 03:08.}}
+
+test alarm.over-4 {a danger that comes back is said once more} -body {
+    set ship [danger 7 alarm]
+    screen_on phone alerts [list $ship]
+    set out {}
+    foreach alert [list [dict replace $ship raised 11280 ended 11520] $ship $ship] {
+        ztk::announce nothing
+        set ::core::alerts [list $alert]
+        core::tell Alerts
+        lappend out [lindex [ztk::announce] end]
+    }
+    lmap text $out { lrange $text 0 3 }
+} -result {{Thunder Bay is clear} {Thunder Bay passes very} nothing}
+
+test alarm.over-5 {an alarm of another day says the day} -body {
+    set ::env(TZ) :UTC
+    set day 86400
+    list [alarm::When 11280 11520 20000] [alarm::When 11280 11520 [expr {7 * $day}]] [alarm::When 11280 11290 $day] [alarm::When 11280 [expr {$day + 60}] [expr {$day + 90}]]
+} -result {{From 03:08 to 03:12.} {On 1 January from 03:08 to 03:12.} {On 1 January at 03:08.} {From 1 January, 03:08, to 2 January, 00:01.}}
+
+test alarm.over-3 {below a danger that is there, one that is over is not red, at the top and at the foot} -body {
+    set over [dict replace [danger 7 alarm] raised 11280 ended 11520]
+    screen_on phone alerts [list [danger 9 alarm] $over]
+    set look { foreach w {.alert.r1 .alert.r1.ok .alert.r2 .alert.r2.ok .alert.r2.title .alert.mute} { lappend out [expr {"onbad" in [ztk::class $w] ? "red" : "over" in [ztk::class $w] || "over" in [ztk::class [winfo parent $w]] ? "card" : "?"}] } }
+    set out {}
+    eval $look
+    # At the foot the words about the sound are next to the first alarm, on its red.
+    alarm::Put foot 200 100 380 700
+    eval $look
+    # With no danger that is there, nothing is red.
+    set ::core::alerts [list $over]
+    core::tell Alerts
+    lappend out [alarm::Bad] [expr {"onbad" in [ztk::class .alert.r1.ok]}]
+} -result {red red card card card card red red card card card red 0 0}
+
+test alarm.show-1 {a tap on the words of an alarm shows the ship and the boat between the banner and the bar, and does not answer} -body {
+    set out {}
+    foreach {device size} {phone 390x844 computer 1280x800 phone 640x360} {
+        screen_on $device alerts [list [dict replace [danger 7 alarm] place 1]] danger {vessel {200 500}}
+        wm geometry . $size
+        drive::Settle
+        # The alarm of another test can have been in this row a moment ago.
+        set ::alarm::moved ""
+        foreach part {title show} {
+            set ::core::calls {}
+            lassign [box .alert.r1.$part] x y
+            tap [expr {$x + 8}] [expr {$y + 8}]
+            lassign [lindex [core::calls {alert show *}] 0] _ _ id x0 y0 x1 y1
+            lappend out $id [expr {$x0 >= 0 && $x1 <= [winfo width .] && $y1 - $y0 >= 200}] [llength [core::calls {alert ack *}]]
+        }
+    }
+    set out
+} -result {7 1 0 7 1 0 7 1 0 7 1 0 7 1 0 7 1 0}
+
+test alarm.show-3 {the arrow comes when the core learns the place, and goes when it forgets the vessel} -body {
+    screen_on phone alerts [list [danger 7 alarm]]
+    drive::Settle
+    set out [winfo exists .alert.r1.show]
+    foreach where {{vessel {200 500}} {}} {
+        set ::core::danger $where
+        after 1200 {set ::alarm_wait 1}
+        vwait ::alarm_wait
+        lappend out [winfo exists .alert.r1.show]
+    }
+    set out
+} -result {0 1 0}
+
+test alarm.show-4 {a finger that slides off the words of an alarm changes nothing} -body {
+    screen_on phone alerts [list [dict replace [danger 7 alarm] place 1]] danger {vessel {200 500}}
+    drive::Settle
+    set out {}
+    foreach y {8 300} {
+        event generate .alert.r1.title <ButtonPress-1> -x 8 -y 8
+        event generate .alert.r1.title <ButtonRelease-1> -x 8 -y $y
+        lappend out [llength [core::calls {alert show *}]]
+    }
+    set out
+} -result {1 1}
+
+test alarm.show-2 {an alarm with no place has no arrow, and a tap does nothing} -body {
+    screen_on phone alerts [list [danger 7 alarm]]
+    drive::Settle
+    lassign [box .alert.r1.title] x y
+    tap [expr {$x + 8}] [expr {$y + 8}]
+    list [winfo exists .alert.r1.show] [core::calls {alert show *}]
+} -result {0 {}}
 
 test alarm.distress-1 {a beacon of somebody in need says that it calls for help} -body {
     join [lmap who {"Person in the water" "Rescue transmitter"} { list {*}[alarm::Words "AIS distress signal" "$who sends a distress signal"] {*}[lindex [alarm::Words "AIS distress signal" "$who sends a distress signal and no position"] 1] }] \n
@@ -1714,7 +1988,7 @@ test alarm.sound-1 {an alarm sounds at once and again until its answer, and a wa
     namespace eval ::ztcl {}
     proc ::ztcl::audio {verb args} { if {$verb eq "play"} { incr ::beeps }; return [expr {$verb eq "cget" ? "none" : $verb}] }
     set ::siren::notes {}
-    set ::siren::every 400
+    set ::siren::every {alarm 400 over 1200}
 } -body {
     screen_on phone alerts [list [danger 1 warning]]
     set out $::beeps
@@ -1728,17 +2002,69 @@ test alarm.sound-1 {an alarm sounds at once and again until its answer, and a wa
     wait 900
     lappend out $::beeps
 } -cleanup {
-    siren::sound 0
+    siren::sound ""
     rename ::ztcl::audio {}
-    set ::siren::every 10000
+    set ::siren::every {alarm 10000 over 30000}
 } -result {0 6 12 0 12}
+
+test alarm.sound-3 {a danger that is over has two low notes with long gaps, and not the sound of an alarm} -setup {
+    set ::beeps {}
+    namespace eval ::ztcl {}
+    proc ::ztcl::audio {verb args} {
+        if {$verb eq "load"} { return note[dict get $args -freq] }
+        if {$verb eq "play"} { lappend ::beeps [lindex $args 0] }
+        return none
+    }
+    set ::siren::notes {}
+    set ::siren::every {alarm 400 over 1200}
+} -body {
+    screen_on phone alerts [list [danger 1 alarm]]
+    set out [llength $::beeps]
+    set ::beeps {}
+    set over [dict replace [danger 1 alarm] raised 11280 ended 11520]
+    set ::core::alerts [list $over]
+    core::tell Alerts
+    wait 700
+    lappend out $::beeps
+    # A new danger next to it sounds as an alarm.
+    set ::core::alerts [list [danger 2 alarm] $over]
+    core::tell Alerts
+    lappend out [llength $::beeps]
+} -cleanup {
+    siren::sound ""
+    rename ::ztcl::audio {}
+    set ::siren::notes {}
+    set ::siren::every {alarm 10000 over 30000}
+} -result {6 {note660 note440} 8}
+
+test alarm.sound-4 {the sound asks for the volume of alarms before it opens the device, and an older ztcl that refuses it still sounds} -setup {
+    namespace eval ::ztcl {}
+    set ::siren::notes {}
+} -body {
+    lmap known {1 0} {
+        set ::heard {}
+        set ::known $known
+        proc ::ztcl::audio {verb args} {
+            if {$verb eq "cget"} { return none }
+            if {$args eq "-category alarm" && !$::known} { error "bad category" }
+            if {$verb eq "configure"} { lappend ::heard [lindex $args 1] }
+            if {$verb eq "play" && "play" ni $::heard} { lappend ::heard play }
+        }
+        siren::sound alarm
+        siren::sound ""
+        list $::heard [siren::works]
+    }
+} -cleanup {
+    rename ::ztcl::audio {}
+    set ::siren::notes {}
+} -result {{{alarm default play} 1} {{default play} 1}}
 
 test alarm.sound-2 {with no sound the banner says so} -body {
     set ::siren::notes {}
     screen_on phone alerts [list [danger 1 alarm]]
     drive::Settle
     .alert.mute cget -text
-} -cleanup { siren::sound 0 } -result {This computer makes no sound.}
+} -cleanup { siren::sound "" } -result {This computer makes no sound.}
 
 test library.prepare-1 {a cell gets ready with its progress, and opens} -body {
     screen_on phone
@@ -1955,6 +2281,36 @@ test library.damaged-1 {a damaged chart that was left out is said at the end of 
     lappend out [expr {"The other charts opened. Get the damaged file again, and add it once more." in $told}]
     lappend out [charts::Damaged 3]
 } -cleanup { set ::chart::loose $::loose; set ::ready::asked {}; page::close } -result {{1 chart is damaged and was left out. Get the file again.} 0 {1 chart, 1 kB. 1 chart is damaged and was left out} 1 {3 charts are damaged and were left out}}
+
+test library.damaged-2 {a file that the core cannot read is counted before the work begins} -setup { set ::loose $::chart::loose } -body {
+    set ::chart::loose {}
+    screen_on phone remembered 1 charts /o/old.pmtiles library {}
+    ready::prepare /d/Bay
+    set ::core::sets {{path /d/Bay name Bay charts 0 unprepared 1 refused 1}}
+    core::tell Library
+    set ::core::progress {state working path /d/Bay done 0 total 1 chart {} reason {}}
+    core::tell Library
+    set ::core::sets {{path /d/Bay name Bay charts 1 refused 1}}
+    set ::core::charts {/o/old.pmtiles /b/1.pmtiles}
+    set ::core::progress {state done path /d/Bay done 1 total 1 chart {} reason {}}
+    core::tell Library
+    expr {[winfo exists .note] ? [.note.text cget -text] : ""}
+} -cleanup { set ::chart::loose $::loose; set ::ready::asked {} } -result {1 chart is damaged and was left out. Get the file again.}
+
+test library.damaged-3 {an encrypted chart is not called damaged} -setup { set ::loose $::chart::loose } -body {
+    set ::chart::loose {}
+    screen_on phone remembered 1 charts /o/old.pmtiles library {}
+    ready::prepare /d/Bay
+    set ::core::sets {{path /d/Bay name Bay charts 0 unprepared 1 unknown 2}}
+    core::tell Library
+    set ::core::progress {state working path /d/Bay done 0 total 1 chart {} reason {}}
+    core::tell Library
+    set ::core::sets {{path /d/Bay name Bay charts 1 unknown 2}}
+    set ::core::charts {/o/old.pmtiles /b/1.pmtiles}
+    set ::core::progress {state done path /d/Bay done 1 total 1 chart {} reason {}}
+    core::tell Library
+    list [expr {[winfo exists .note] ? [.note.text cget -text] : ""}] [charts::About [lindex [::lookout::library list] 0]]
+} -cleanup { set ::chart::loose $::loose; set ::ready::asked {} } -result {{Lookout cannot read 2 charts, and they can be encrypted.} {1 chart. Lookout cannot read 2 charts, and they can be encrypted}}
 
 test library.add-9 {the second folder that a person asked for comes into view} -setup { set ::failed $::charts::failed; set ::loose $::chart::loose } -body {
     set ::chart::loose {}
@@ -2346,8 +2702,8 @@ test plugin.list-3 {a plugin that waits has a page, and says what for} -body {
 
 set ::ships {
     {id 1 at {-76.45 38.99} cells {ANNE 899000001 1703.8 45.2 4.1 92.6 250 alarm}}
-    {id 2 at {-76.50 38.95} cells {"" 367000002 3704 270 0 "" "" ""}}
-    {id 3 at {} cells {"BAY PILOT" 367000003 "" "" 10.3 1852 4500 ""}}
+    {id 2 at {-76.50 38.95} cells {"" 899000002 3704 270 0 "" "" ""}}
+    {id 3 at {} cells {"BAY PILOT" 899000003 "" "" 10.3 1852 4500 ""}}
 }
 
 test ais.target-list-1 {each vessel with what is known, and nothing for what is not} -body {
@@ -2357,8 +2713,8 @@ test ais.target-list-1 {each vessel with what is known, and nothing for what is 
     after 50 {set ::go 1}; vwait ::go
     drive::Settle
     list [drive::sees "0.92 nm away, at 045°, 8.0 kn, passes at 0.05 nm, in 4 min, MMSI 899000001"] \
-        [drive::sees "2.00 nm away, at 270°, 0.0 kn"] [drive::sees "20.0 kn, passes at 1.00 nm, in 1 h 15 min, MMSI 367000003"] \
-        [dict get [ztk::accessible [drive::find ANNE -role button]] -description] [drive::sees "Ship 367000002"] $::core::open
+        [drive::sees "2.00 nm away, at 270°, 0.0 kn"] [drive::sees "20.0 kn, passes at 1.00 nm, in 1 h 15 min, MMSI 899000003"] \
+        [dict get [ztk::accessible [drive::find ANNE -role button]] -description] [drive::sees "Ship 899000002"] $::core::open
 } -result {1 1 1 Alarm 1 1}
 
 test ais.target-list-2 {a second press on a choice turns the order, and the plugin stops when the page goes} -body {
@@ -2673,6 +3029,18 @@ test library.stop-2 {the page shows the work, and Stop ends it} -body {
     core::tell Library
     lappend out [expr {"The Bay.zip did not open" in [text_of]}] [expr {"The disk is full." in [text_of]}] [winfo exists .note]
 } -result {1 0 {{library stop}} 1 1 0}
+
+test settings.about-1 {the version and the chart engine are words alone: a ring is the sign of a thing that is off} -body {
+    screen_on computer
+    set ::start::version 1.0.0
+    drive::click Settings
+    drive::click About
+    set out {}
+    foreach w [dict values $::page::rows] {
+        if {[winfo exists $w.word] && [$w.name cget -text] in {Version {Chart engine}}} { lappend out [$w.name cget -text] [$w.word cget -image] }
+    }
+    set out
+} -result {Version {} {Chart engine} {}}
 
 test settings.open-1 {on a computer the settings have their list beside the page, on a phone one after the other} -body {
     screen_on computer
@@ -3130,6 +3498,27 @@ test library.old-3 {new editions from NOAA that are not ready yet say nothing wh
     }
     set out
 } -result {{} {Old charts can miss a danger} {Old charts can miss a danger}}
+
+test library.count-1 {beside a page of a wide window a person sees the count, and a page of a phone covers it} -body {
+    set out {}
+    foreach {form size} {computer 1280x800 computer 1024x600 phone 390x844} {
+        screen_on $form
+        wm geometry . $size
+        hud::status ready "Preparing charts, 120 of 490"
+        page::open Boat
+        drive::Settle
+        set is [winfo ismapped .what]
+        lappend out $is
+        if {$is} {
+            lassign [box .what] x y x1 y1
+            lappend out [expr {$x >= [lindex [box .page] 2] + 8 && $x1 <= [lindex [box .compass] 0] - 8}] [wrong]
+        }
+        page::close
+        hud::status ready ""
+        drive::Settle
+    }
+    set out
+} -result {1 1 {} 1 1 {} 0}
 
 test library.old-1 {a chart of an older Lookout says so at the top and on its page, as long as it is on} -body {
     set out {}

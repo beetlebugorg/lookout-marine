@@ -358,6 +358,9 @@ pub const Broker = struct {
     /// Every alert raised and not yet cleared. A shell polls `alerts_seq` and
     /// re-reads the list when it moves.
     alerts: std.ArrayList(Alert) = .empty,
+    /// The alerts that gave way to a more urgent one, and that nobody has answered.
+    /// They come back as soon as there is room. See `makeAlertRoomLocked`.
+    waiting: std.ArrayList(Alert) = .empty,
     alerts_seq: u64 = 0,
     next_alert_id: u64 = 1,
     /// Watches the position of the boat, for the alarm of `watchFix`.
@@ -447,6 +450,8 @@ pub const Broker = struct {
         self.tables.deinit(self.alloc);
         for (self.alerts.items) |a| freeAlert(self.alloc, a);
         self.alerts.deinit(self.alloc);
+        for (self.waiting.items) |a| freeAlert(self.alloc, a);
+        self.waiting.deinit(self.alloc);
         for (self.files.items) |*f| f.file.close(io);
         self.files.deinit(self.alloc);
         if (self.storage_dir) |d| self.alloc.free(d);
@@ -972,8 +977,8 @@ pub const Broker = struct {
             if (a.plugin != index) continue;
             if (!a.restatedBy(raised)) continue;
             a.last_ms = now;
-            a.over = false;
-            var news = self.setAlertWordsLocked(a, raised);
+            var news = self.setAlertWordsLocked(a, raised) or a.ended_ms != null;
+            a.ended_ms = null;
             if (raised.severity.louderThan(a.severity)) {
                 a.severity = raised.severity;
                 a.acknowledged = false;
@@ -985,8 +990,15 @@ pub const Broker = struct {
         // The host has one alarm for each plugin, and it has room above the cap:
         // a plugin can stop with all its alarms unanswered.
         if (!self.makeAlertRoomLocked(index, raised) and !by_host) {
+            // It gave way before, and it comes back by itself.
+            for (self.waiting.items) |a| if (a.plugin == index and a.restatedBy(raised)) return true;
             self.say(level_warn, id, "alert refused: {d} unacknowledged alert(s) already raised", .{max_alerts_per_plugin});
             return false;
+        }
+        for (self.waiting.items, 0..) |a, i| {
+            if (a.plugin != index or !a.restatedBy(raised)) continue;
+            freeAlert(self.alloc, self.waiting.orderedRemove(i));
+            break;
         }
         const key = self.alloc.dupe(u8, raised.key) catch return false;
         const title = self.alloc.dupe(u8, raised.title) catch {
@@ -1036,13 +1048,22 @@ pub const Broker = struct {
         const key = alerts.clearedKey(json) orelse return;
         self.mu.lock();
         defer self.mu.unlock();
-        self.endAlertLocked(p.index, key);
+        self.endAlertLocked(p.index, key, alerts.clearedBody(json));
     }
 
-    fn endAlertLocked(self: *Broker, index: u32, key: []const u8) void {
+    fn endAlertLocked(self: *Broker, index: u32, key: []const u8, body: []const u8) void {
         for (self.alerts.items, 0..) |*a, i| {
             if (a.plugin != index or !std.mem.eql(u8, a.key, key)) continue;
-            if (a.acknowledged) self.removeAlertLocked(i) else a.over = true;
+            if (a.acknowledged) return self.removeAlertLocked(i);
+            if (a.ended_ms != null) return;
+            if (body.len > 0) _ = self.setAlertWordsLocked(a, .{ .severity = a.severity, .key = a.key, .title = a.title, .body = body });
+            a.ended_ms = wallMs();
+            self.alerts_seq += 1;
+            return;
+        }
+        for (self.waiting.items, 0..) |a, i| {
+            if (a.plugin != index or !std.mem.eql(u8, a.key, key)) continue;
+            freeAlert(self.alloc, self.waiting.orderedRemove(i));
             return;
         }
     }
@@ -1095,7 +1116,7 @@ pub const Broker = struct {
                     if (a.plugin != host_index or !std.mem.eql(u8, a.key, lost_fix.key)) continue;
                     if (self.setAlertWordsLocked(a, found_fix)) self.alerts_seq += 1;
                 }
-                self.endAlertLocked(host_index, lost_fix.key);
+                self.endAlertLocked(host_index, lost_fix.key, "");
             }
             break :blk w;
         };
@@ -1146,7 +1167,7 @@ pub const Broker = struct {
     }
 
     fn forgetFixLocked(self: *Broker, source: SourceId, span: u32) void {
-        if (self.fix_watch.forget(source, span, monoMs())) self.endAlertLocked(host_index, lost_fix.key);
+        if (self.fix_watch.forget(source, span, monoMs())) self.endAlertLocked(host_index, lost_fix.key, "");
     }
 
     fn writeStopped(self: *Broker, json: *std.ArrayList(u8), name: []const u8, brought: budgets.Brought, alarms: bool) !void {
@@ -1194,7 +1215,7 @@ pub const Broker = struct {
         defer self.mu.unlock();
         for (self.alerts.items, 0..) |*a, i| {
             if (a.id != id) continue;
-            if (a.over) {
+            if (a.ended_ms != null) {
                 self.removeAlertLocked(i);
                 return true;
             }
@@ -1208,9 +1229,9 @@ pub const Broker = struct {
         return false;
     }
 
-    /// Where the vessel is that an alert is about, or null when it is about none
-    /// or nobody knows.
-    pub fn alertPlace(self: *Broker, id: u64) ?struct { lon: f64, lat: f64 } {
+    /// Where the vessel is that an alert is about and how old that report is, or null
+    /// when it is about none or nobody knows.
+    pub fn alertPlace(self: *Broker, id: u64, now_ms: i64) ?struct { lon: f64, lat: f64, age_ms: i64 } {
         const mmsi = blk: {
             self.mu.lock();
             defer self.mu.unlock();
@@ -1221,7 +1242,7 @@ pub const Broker = struct {
             return null;
         };
         const v = self.ais.get(mmsi) orelse return null;
-        return .{ .lon = v.lon orelse return null, .lat = v.lat orelse return null };
+        return .{ .lon = v.lon orelse return null, .lat = v.lat orelse return null, .age_ms = @max(0, v.ageMs(now_ms)) };
     }
 
     /// Every live alert, most urgent first, in the order of `alerts.Order`.
@@ -1246,8 +1267,9 @@ pub const Broker = struct {
             try writeJsonString(out, alloc, a.title);
             try out.appendSlice(alloc, ",\"body\":");
             try writeJsonString(out, alloc, a.body);
-            try out.print(alloc, ",\"raised\":{d},\"acknowledged\":{s}}}", .{
+            try out.print(alloc, ",\"raised\":{d},\"ended\":{d},\"acknowledged\":{s}}}", .{
                 a.raised_ms,
+                a.ended_ms orelse 0,
                 if (a.acknowledged) "true" else "false",
             });
         }
@@ -1282,6 +1304,7 @@ pub const Broker = struct {
                 },
                 .acknowledged = @intFromBool(src.acknowledged),
                 .raised = src.raised_ms,
+                .ended = src.ended_ms orelse 0,
             } };
         }
         out.rows = try pl.published(pl.AlertRec, "alert", a, recs);
@@ -1305,6 +1328,28 @@ pub const Broker = struct {
             freeAlert(self.alloc, a);
             self.alerts_seq += 1;
         }
+        self.returnAlertsLocked();
+    }
+
+    /// Bring back the alerts that gave way, the oldest first, while there is room.
+    /// Each is a new one, so it sounds again.
+    fn returnAlertsLocked(self: *Broker) void {
+        var i: usize = 0;
+        while (i < self.waiting.items.len) {
+            var a = self.waiting.items[i];
+            const as_raised = alerts.Raised{ .severity = a.severity, .key = a.key, .title = a.title, .body = a.body };
+            if (!self.makeAlertRoomLocked(a.plugin, as_raised)) {
+                i += 1;
+                continue;
+            }
+            self.alerts.ensureUnusedCapacity(self.alloc, 1) catch return;
+            _ = self.waiting.orderedRemove(i);
+            a.id = self.next_alert_id;
+            a.last_ms = monoMs();
+            self.alerts.appendAssumeCapacity(a);
+            self.next_alert_id += 1;
+            self.alerts_seq += 1;
+        }
     }
 
     /// Room for `raised`, one more of this plugin's alerts. At the cap one gives way:
@@ -1312,42 +1357,69 @@ pub const Broker = struct {
     /// then the last in the list when `raised` is more urgent than that. So a person in
     /// the water always has an alarm. False when there is none of these: the raise is
     /// refused rather than quietly dropping an alarm still sounding.
+    ///
+    /// The last in the list waits, and comes back (`returnAlertsLocked`). A beacon that
+    /// fell silent can be a person that the sea covers, so it gives way only to
+    /// another person.
     fn makeAlertRoomLocked(self: *Broker, index: u32, raised: alerts.Raised) bool {
         const all = self.alerts.items;
         var live: usize = 0;
         var answered: ?usize = null;
         var over: ?usize = null;
+        var silent: ?usize = null;
         var last: ?usize = null;
         for (all, 0..) |a, i| {
             if (a.plugin != index) continue;
             live += 1;
             if (a.acknowledged) {
                 if (answered == null or a.id < all[answered.?].id) answered = i;
-            } else if (a.over) {
-                if (over == null or a.id < all[over.?].id) over = i;
+            } else if (a.ended_ms != null) {
+                const oldest = if (a.rank() == 0) &silent else &over;
+                if (oldest.* == null or a.id < all[oldest.*.?].id) oldest.* = i;
+            } else {
+                const order = AlertOrder{ .alerts = all };
+                if (last == null or order.less(@intCast(last.?), @intCast(i))) last = i;
             }
-            const order = AlertOrder{ .alerts = all };
-            if (last == null or order.less(@intCast(last.?), @intCast(i))) last = i;
         }
         if (live < max_alerts_per_plugin) return true;
-        self.removeAlertLocked(answered orelse over orelse blk: {
-            const least = all[last.?];
-            const new = alerts.Alert{
-                .plugin = index,
-                .plugin_id = "",
-                .id = 0,
-                .severity = raised.severity,
-                .key = @constCast(raised.key),
-                .title = "",
-                .body = "",
-                .raised_ms = 0,
-                .last_ms = 0,
-            };
+        if (answered orelse over) |i| {
+            self.removeAlertLocked(i);
+            return true;
+        }
+        const new = alerts.Alert{
+            .plugin = index,
+            .plugin_id = "",
+            .id = 0,
+            .severity = raised.severity,
+            .key = @constCast(raised.key),
+            .title = "",
+            .body = "",
+            .raised_ms = 0,
+            .last_ms = 0,
+        };
+        if (last) |i| {
+            const least = all[i];
             const first = if (new.severity != least.severity) new.severity.louderThan(least.severity) else new.rank() < least.rank();
-            if (!first) return false;
-            break :blk last.?;
-        });
+            if (first) {
+                self.waitLocked(i);
+                return true;
+            }
+        }
+        if (new.rank() != 0) return false;
+        self.removeAlertLocked(silent orelse return false);
         return true;
+    }
+
+    /// Take an alert out of the list, to come back when there is room. A plugin has
+    /// as many of these as it can have alerts.
+    fn waitLocked(self: *Broker, i: usize) void {
+        const index = self.alerts.items[i].plugin;
+        var n: usize = 0;
+        for (self.waiting.items) |a| n += @intFromBool(a.plugin == index);
+        if (n >= max_alerts_per_plugin) return self.removeAlertLocked(i);
+        self.waiting.ensureUnusedCapacity(self.alloc, 1) catch return self.removeAlertLocked(i);
+        self.waiting.appendAssumeCapacity(self.alerts.orderedRemove(i));
+        self.alerts_seq += 1;
     }
 
     fn dropAlerts(self: *Broker, index: u32) void {
@@ -1368,6 +1440,15 @@ pub const Broker = struct {
             const gone = self.alerts.orderedRemove(i);
             freeAlert(self.alloc, gone);
             self.alerts_seq += 1;
+        }
+        i = 0;
+        while (i < self.waiting.items.len) {
+            const a = self.waiting.items[i];
+            if (a.plugin != index or (keep_unanswered and a.severity == .alarm)) {
+                i += 1;
+                continue;
+            }
+            freeAlert(self.alloc, self.waiting.orderedRemove(i));
         }
     }
 
@@ -2076,10 +2157,10 @@ pub const Broker = struct {
     }
 
     fn awaitWorkers(self: *Broker) void {
-        var waited: u32 = 0;
+        const warn_at = monoMs() + worker_wait_warn_ms;
         var said = false;
-        while (self.workers.load(.acquire) > 0) : (waited += 2) {
-            if (!said and waited >= worker_wait_warn_ms) {
+        while (self.workers.load(.acquire) > 0) {
+            if (!said and monoMs() >= warn_at) {
                 said = true;
                 self.say(level_warn, "host", "waiting for {d} network worker(s) to finish", .{self.workers.load(.acquire)});
             }
@@ -3569,12 +3650,12 @@ test "withdrawing a grant takes back every source the plugin owns" {
 /// The UDP ports that are open once the I/O thread had time to close the ones
 /// that are marked. `closeUdp` and a drop only mark them.
 pub fn udpsLeft(b: *Broker) usize {
-    var waited: u32 = 0;
-    while (true) : (waited += 2) {
+    const until = monoMs() + 2_000;
+    while (true) {
         b.mu.lock();
         const n = b.udps.items.len;
         b.mu.unlock();
-        if (n == 0 or waited >= 2_000) return n;
+        if (n == 0 or monoMs() >= until) return n;
         sleepMs(2);
     }
 }

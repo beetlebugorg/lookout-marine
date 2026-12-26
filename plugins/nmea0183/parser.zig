@@ -215,6 +215,12 @@ fn uint(comptime T: type, s: []const u8) ?T {
     return std.fmt.parseInt(T, s, 10) catch null;
 }
 
+/// Minutes of latitude in meters
+fn minutes(s: []const u8) ?f64 {
+    const n = num(s) orelse return null;
+    return if (std.math.isFinite(n)) n * 1852.0 else null;
+}
+
 /// `ddmm.mmmm` plus a hemisphere letter, in signed degrees.
 fn latlon(v: []const u8, hemi: []const u8) ?f64 {
     if (v.len == 0 or hemi.len != 1) return null;
@@ -436,6 +442,15 @@ pub const Vhw = struct {
     stw_mps: ?f64,
 };
 
+pub const Dtm = struct {
+    /// The datum of the positions: a code of three letters, or empty.
+    code: []const u8,
+    /// How far these positions are from those on WGS 84. The sentence has minutes,
+    /// and both are as meters of latitude here: `datum.zig` makes the second shorter.
+    lat_m: ?f64,
+    lon_m: ?f64,
+};
+
 pub const Mtw = struct {
     /// Water temperature in KELVIN. The sentence carries celsius.
     temp_k: ?f64,
@@ -548,6 +563,7 @@ pub const Sentence = union(enum) {
     mtw: Mtw,
     vlw: Vlw,
     xdr: Xdr,
+    dtm: Dtm,
     vdm: Vdm,
 };
 
@@ -607,7 +623,9 @@ pub fn parse(line: []const u8) Error!Sentence {
         const sensor = num(f.get(1));
         const dev = signed(f.get(2), f.get(3));
         const vari = signed(f.get(4), f.get(5));
-        const mag = if (sensor) |s| s + (dev orelse 0) else null;
+        // A sum just over north is right. More than a turn from the sensor is not,
+        // and stays as it is: the store refuses it.
+        const mag = if (sensor) |s| (if (@abs(s) <= full_turn) norm360(s + (dev orelse 0)) else s) else null;
         return .{ .hdg = .{
             .sensor_mag = sensor,
             .deviation = dev,
@@ -637,7 +655,7 @@ pub fn parse(line: []const u8) Error!Sentence {
     if (eq(kind, "MWV")) {
         const raw = num(f.get(1));
         return .{ .mwv = .{
-            .angle_deg = if (raw) |a| signedAngle(a) else null,
+            .angle_deg = if (raw) |a| (if (@abs(a) <= full_turn) signedAngle(a) else a) else null,
             .reference = if (eq(f.get(2), "T")) .true_wind else .apparent,
             .speed_mps = speedIn(f.get(3), f.get(4)),
             .valid = eq(f.get(5), "A"),
@@ -654,6 +672,12 @@ pub fn parse(line: []const u8) Error!Sentence {
         .heading_true = if (eq(f.get(2), "T")) num(f.get(1)) else null,
         .heading_mag = if (eq(f.get(4), "M")) num(f.get(3)) else null,
         .stw_mps = speedIn(f.get(5), f.get(6)) orelse speedIn(f.get(7), f.get(8)),
+    } };
+
+    if (eq(kind, "DTM")) return .{ .dtm = .{
+        .code = f.get(1),
+        .lat_m = minutes(f.get(3)),
+        .lon_m = minutes(f.get(5)),
     } };
 
     if (eq(kind, "MTW")) return .{ .mtw = .{
@@ -705,6 +729,10 @@ pub fn talker(line: []const u8) []const u8 {
 fn eq(a: []const u8, b: []const u8) bool {
     return std.mem.eql(u8, a, b);
 }
+
+/// The most degrees that an angle can have. Put onto the compass, 511 reads as a good
+/// 151, so look before `norm360`.
+const full_turn = 360.01;
 
 fn norm360(d: f64) f64 {
     var v = @mod(d, 360.0);
@@ -1313,6 +1341,14 @@ test "MWV signs the wind angle with starboard positive" {
     try expectNear(10.5 * knot_mps, t.speed_mps, 1e-9);
 }
 
+test "an angle of more than one turn is not put onto the compass" {
+    // The store refuses it. As 151 it would look like a good one.
+    try expectNear(511.0, (try parse("$HCHDG,511.0,,,7.0,W*39")).hdg.heading_mag, tol);
+    try expectNear(511.0, (try parse("$WIMWV,511.0,R,5.0,N,A*23")).mwv.angle_deg, tol);
+    // A deviation over north is right.
+    try expectNear(4.0, (try parse("$HCHDG,355.0,9.0,E,,*23")).hdg.heading_mag, tol);
+}
+
 test "MWD is the true wind direction and speed" {
     const m = (try parse(fx.mwd)).mwd;
     try expectNear(220.0, m.direction_true, tol);
@@ -1368,6 +1404,15 @@ test "an XDR list walks whole quadruples and stops at a partial one" {
     // An XDR with no list at all yields nothing and does not error.
     var empty = (try parse("$IIXDR,*62")).xdr.iterator();
     try testing.expect(empty.next() == null);
+}
+
+test "DTM names the datum of the positions and how far it is from WGS 84" {
+    const d = (try parse("$GPDTM,TOY,,0.19,S,0.2,E,0.0,W84*51")).dtm;
+    try testing.expectEqualStrings("TOY", d.code);
+    try expectNear(0.19 * 1852.0, d.lat_m, 1e-6);
+    try expectNear(0.2 * 1852.0, d.lon_m, 1e-6);
+    try testing.expectEqualStrings("W84", (try parse("$GPDTM,W84,,0.0,N,0.0,E,0.0,W84*6F")).dtm.code);
+    try testing.expect((try parse("$GPDTM,EUR,,,,,,,W84*53")).dtm.lat_m == null);
 }
 
 test "MTW is water temperature in kelvin" {

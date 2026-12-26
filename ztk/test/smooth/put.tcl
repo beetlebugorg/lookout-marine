@@ -1,10 +1,9 @@
 # A part that the layout places glides to a new place instead of jumping there in
 # one picture. motion::put is the motion for such a part; its rule is in RULES.md.
 #
-#     zig-out/bin/lookout test/smooth/smooth/put.tcl     (from ztk/)
+#     zig-out/bin/lookout test/smooth/put.tcl     (from ztk/)
 #
-# It fails without the repair: then motion::put is not there, and the part is set
-# with `place` at once, so its way has one step.
+# A part gets a new form, and with it a new place: its way there has many steps.
 set here [file dirname [file normalize [info script]]]
 source [file join $here ../../app/main.tcl]
 set ::root [file dirname [file dirname [file dirname $here]]]
@@ -23,7 +22,10 @@ proc Look {until} {
     if {[clock milliseconds] >= $until} { set ::done 1; return }
     after 6 [list Look $until]
 }
-motion::put .probe -x 20 -y 220 -anchor nw -width 30 -height 30
+# The first form is where it stands, and the second one is the new place.
+motion::put .probe high -x 20 -y 20 -anchor nw -width 30 -height 30
+update idletasks
+motion::put .probe low -x 20 -y 220 -anchor nw -width 30 -height 30
 Look [expr {[clock milliseconds] + 500}]
 vwait ::done
 

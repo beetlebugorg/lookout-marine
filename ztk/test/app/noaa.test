@@ -191,6 +191,20 @@ test noaa.manage-1 {what is here is selected, and to take it away asks first} -s
     lappend out $::asked [core::calls {noaa apply *}]
 } -cleanup { rename tk_messageBox {} } -result {{d5 d7} 1 1 {} {{Take Mid-Atlantic away?}} {{noaa apply d7}}}
 
+test noaa.rows-1 {the rows of the waters have one height, but for the line under them, also for a water whose charts are here} -body {
+    set out {}
+    foreach device {phone computer} {
+        waters $device here {d5 d7} sets $::set_of_noaa
+        set high {}
+        set names [lmap r [::lookout::noaa regions] { dict get $r name }]
+        foreach w [dict values $::page::rows] {
+            if {[winfo exists $w.name] && [$w.name cget -text] in $names} { lappend high [winfo height $w] }
+        }
+        lappend out [llength $high] [expr {[tcl::mathfunc::max {*}$high] - [tcl::mathfunc::min {*}$high]}]
+    }
+    lappend out [drive::sees "118 charts here"]
+} -result {9 1 9 1 1}
+
 test noaa.again-1 {all charts come again, after a question with the size} -setup { answer_with ok } -body {
     waters computer here d5 sets $::set_of_noaa
     noaa::Pick d7 1

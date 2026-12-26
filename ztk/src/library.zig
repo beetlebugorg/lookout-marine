@@ -359,7 +359,7 @@ pub const Library = struct {
                 if (files.len == 0) return if (set.charts + set.pictures > 0)
                     l.finish(s, .done, "")
                 else
-                    l.finish(s, .failed, if (set.refused > 0) "the chart could not be read" else "there is no chart in it");
+                    l.finish(s, .failed, if (set.refused > 0) "the chart could not be read" else if (set.unknown > 0) "Lookout cannot read it, and it can be encrypted" else "there is no chart in it");
                 l.queue.items[0].begins += 1;
                 l.save();
                 l.start(path, files) catch |e| return l.finish(s, .failed, switch (e) {
@@ -422,13 +422,16 @@ pub const Library = struct {
         if (end == .failed and l.fresh) if (l.find(s, path)) |set| if (set.charts + set.pictures == 0) {
             _ = l.api.remove(s, path);
         };
+        // The list without this one is on the disk before a person sees the end: an app
+        // that closes at once then does not do it again. `save` leaves out what stopped.
+        l.stopped = true;
+        l.save();
         l.publish();
         l.show(end, why);
         if (end == .failed) l.blame(path, why) catch {};
         l.gpa.free(l.queue.orderedRemove(0).path);
         l.phase = .idle;
         l.stopped = false;
-        l.save();
     }
 
     fn blame(l: *Library, path: [:0]const u8, why: []const u8) Allocator.Error!void {
@@ -624,6 +627,7 @@ pub const Library = struct {
                     .{ "unprepared", .{ .int = @intCast(x.to_prepare) } },
                     .{ "refused", .{ .int = @intCast(x.refused) } },
                     .{ "outdated", .{ .int = @intCast(x.outdated) } },
+                    .{ "unknown", .{ .int = @intCast(x.unknown) } },
                     .{ "noaa", .{ .int = @intFromBool(x.managed != 0) } },
                     .{ "size", .{ .int = @intCast(x.bytes) } },
                     .{ "bands", .{ .dict = bands } },

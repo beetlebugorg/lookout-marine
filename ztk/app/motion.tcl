@@ -84,9 +84,6 @@ namespace eval motion {
     variable sizes {}
     variable grows {}
     variable ticks ""
-    # W to {X Y GX GY SINCE OPTIONS} while a part that the layout places glides
-    variable puts {}
-    variable pticks ""
     # A sheet starts as low as its height, in steps
     variable step 80
     variable steps 14
@@ -115,9 +112,10 @@ namespace eval motion {
 }
 
 proc motion::begin {} {
+    variable puts {}
+    variable putting ""
     variable sizes {}
     variable grows {}
-    variable puts {}
     variable cards {}
     variable came {}
     variable starts {}
@@ -162,6 +160,120 @@ proc motion::begin {} {
 }
 
 proc motion::Now {} { clock milliseconds }
+
+# A part that gets another place or size with one layout glides there, and does not
+# jump: `put W FORM ?place options?` places W as `place` does. When FORM is another
+# than at the last call, W goes from where it stands to the new place in the time of
+# `grow`. With the same FORM it follows its place at once, as a part does that moves
+# with the bar. The options name -x, -y, and -anchor, and a -width or -height of {}
+# is the size that W asks for.
+proc motion::put {w form args} {
+    variable puts
+    variable putting
+    set old [expr {[dict exists $puts $w] ? [dict get $puts $w] : ""}]
+    # A part that somebody took from the screen begins anew: it has no place to
+    # glide from, and a glide that waited for its first step would never come.
+    if {$old ne "" && [winfo manager $w] ne "place"} { set old ""; dict unset puts $w }
+    if {$old ne "" && [dict get $old form] eq $form} {
+        # The same form: it follows its place, also in the middle of a glide.
+        dict set puts $w to $args
+        if {[dict get $old from] eq ""} { Put $w }
+        return
+    }
+    dict set puts $w [dict create form $form to $args off {0 0 0 0} since 0 steps 0 from "" held "" ride [expr {$old eq "" ? 0 : [dict get $old ride]}]]
+    if {$old eq "" || [less] || ![winfo ismapped $w]} { Put $w; return }
+    # It stays where it stands until the next step. Only then is the size that it
+    # asks for in its new form known, and the way begins with a picture of its start.
+    dict set puts $w from [list [winfo x $w] [winfo y $w] [winfo width $w] [winfo height $w]]
+    place $w -width [winfo width $w] -height [winfo height $w]
+    if {$putting eq ""} { set putting [after 12 motion::Puts] }
+}
+# The start of a glide: from where W stands to its new place
+proc motion::Start {w} {
+    variable puts
+    dict with puts $w {}
+    dict set puts $w from ""
+    lassign [Box $w [dict get $to -anchor] {*}$from] x y
+    lassign [Wants $w $to] width height
+    set off [list [expr {$x - [dict get $to -x]}] [expr {$y - [dict get $to -y] - $ride}] [expr {[lindex $from 2] - $width}] [expr {[lindex $from 3] - $height}]]
+    if {[tcl::mathfunc::max {*}[lmap o $off { expr {abs($o)} }]] >= 3} {
+        dict set puts $w off $off
+        dict set puts $w since [Now]
+    }
+}
+# The point of the anchor of a box
+proc motion::Box {w anchor x y width height} {
+    set across [expr {[string match *e $anchor] ? 1 : $anchor in {n s center} ? 0.5 : 0}]
+    set down [expr {[string match s* $anchor] ? 1 : $anchor in {w e center} ? 0.5 : 0}]
+    list [expr {$x + $across * $width}] [expr {$y + $down * $height}]
+}
+# The size that the options ask for
+proc motion::Wants {w options} {
+    set width [dict getdef $options -width ""]
+    set height [dict getdef $options -height ""]
+    list [expr {$width eq "" ? [winfo reqwidth $w] : $width}] [expr {$height eq "" ? [winfo reqheight $w] : $height}]
+}
+proc motion::Put {w} {
+    variable puts
+    variable grow
+    dict with puts $w {}
+    set left [expr {$since ? max(0, 1 - ([Now] - $since) / double($grow)) ** 3 : 0}]
+    # A clock that stands still must not hold a part on its way for ever.
+    if {$since} { dict set puts $w steps [expr {$steps + 1}] }
+    if {$left == 0 || [dict get $puts $w steps] > 200} {
+        dict set puts $w since 0
+        dict set puts $w steps 0
+        place $w {*}$to -y [expr {[dict get $to -y] + $ride}]
+        return 0
+    }
+    lassign $off dx dy dw dh
+    lassign [Wants $w $to] width height
+    set at [list -x [expr {round([dict get $to -x] + $dx * $left)}] -y [expr {round([dict get $to -y] + $ride + $dy * $left)}]]
+    # A side that keeps its length keeps its option, so the part can still ask for it.
+    if {abs($dw) >= 3} { lappend at -width [expr {round($width + $dw * $left)}] }
+    if {abs($dh) >= 3} { lappend at -height [expr {round($height + $dh * $left)}] }
+    place $w {*}$to {*}$at
+    return 1
+}
+proc motion::Puts {} {
+    variable puts
+    variable putting ""
+    set more 0
+    dict for {w p} $puts {
+        if {![winfo exists $w]} { dict unset puts $w; continue }
+        if {[winfo manager $w] ne "place"} { dict unset puts $w; continue }
+        if {[dict get $p from] ne ""} { Start $w; incr more [Put $w]; continue }
+        if {[dict get $p since]} { incr more [Put $w] }
+    }
+    if {$more} { set putting [after 12 motion::Puts] }
+}
+# W rides on a part that moves, such as the bar: OFF points under its place. 0 for a
+# part that `put` does not place.
+proc motion::ride {w off} {
+    variable puts
+    if {![dict exists $puts $w]} { return 0 }
+    dict set puts $w ride $off
+    lassign [dict get $puts $w from] x y width height
+    if {$x eq ""} { Put $w; return 1 }
+    # It waits for its first step. The part below it can grow in that time, so it goes
+    # along from the first call on, and nothing covers it.
+    set held [dict get $puts $w held]
+    dict set puts $w held $off
+    if {$held ne "" && $held != $off} {
+        set by [expr {$off - $held}]
+        dict set puts $w from [list $x [expr {$y + $by}] $width $height]
+        place $w -y [expr {[dict get [place info $w] -y] + $by}]
+    }
+    return 1
+}
+# The -y of the place that W has, or that it is on its way to
+proc motion::goal {w} {
+    variable puts
+    if {[dict exists $puts $w]} { return [dict get $puts $w to -y] }
+    dict get [place info $w] -y
+}
+# W leaves the screen: its next place is a new start, with no way to it
+proc motion::unput {w} { variable puts; dict unset puts $w; place forget $w }
 
 # 1 when the system asks for no motion
 proc motion::less {} { ztk::animate reduce }
@@ -209,9 +321,11 @@ proc motion::grow {w width height {script ""}} {
     set now [size $w]
     if {$now eq "" || [less]} { size $w {*}$to; Sized $w $script; return }
     if {[dict exists $grows $w] ? [lindex [dict get $grows $w] 1] eq $to : $now eq $to} return
-    dict set grows $w [list $now $to [Now] $script [Now]]
+    # The way begins with its first step, and not here: the layout that asked for it
+    # takes time, and that time was a third of the way in the first picture.
+    dict set grows $w [list $now $to [Now] $script [Now] 1]
     after cancel $ticks
-    Tick
+    set ticks [after 12 motion::Tick]
 }
 
 proc motion::Sized {w script} {
@@ -226,74 +340,15 @@ proc motion::Tick {} {
     variable ticks
     foreach w [dict keys $grows] {
         if {![dict exists $grows $w]} continue
-        lassign [dict get $grows $w] from to t script seen
-        incr t [Slow $seen $grow]
-        dict set grows $w [list $from $to $t $script [Now]]
+        lassign [dict get $grows $w] from to t script seen fresh
+        if {$fresh == 1} { set t [Now] } else { incr t [Slow $seen $grow] }
+        dict set grows $w [list $from $to $t $script [Now] 0]
         set left [expr {max(0, 1 - ([Now] - $t) / double($grow)) ** 3}]
         dict set sizes $w [lmap a $from b $to { expr {round($b + ($a - $b) * $left)} }]
         if {$left == 0} { dict unset grows $w }
         Sized $w $script
     }
     if {[dict size $grows]} { set ticks [after 12 motion::Tick] }
-}
-
-# A part that the layout places. Its place can be another one at each layout, and a
-# jump there is none of the motions of a card. So it glides, over SOFT, from the
-# place it has now to the one asked. The same place again does nothing, and a new
-# one in the middle of a glide is the new goal. With no motion asked, it jumps.
-proc motion::put {w args} {
-    variable puts
-    variable pticks
-    variable soft
-    if {![winfo exists $w]} return
-    set now [place info $w]
-    # A part that the layout has not placed yet comes at its place, not from the
-    # corner of the window.
-    if {![dict exists $now -x]} { dict unset puts $w; place $w {*}$args; return }
-    set goal [dict merge $now $args]
-    set x [dict getdef $goal -x [dict getdef $now -x 0]]
-    set y [dict getdef $goal -y [dict getdef $now -y 0]]
-    if {[dict exists $puts $w]} {
-        lassign [dict get $puts $w] sx sy gx gy since seen rest
-        if {$gx == $x && $gy == $y} return
-    }
-    set fx [dict getdef $now -x $x]
-    set fy [dict getdef $now -y $y]
-    if {[less] || ![winfo ismapped $w] || ($fx == $x && $fy == $y)} {
-        dict unset puts $w
-        place $w {*}$args
-        return
-    }
-    dict set puts $w [list $fx $fy $x $y [Now] [Now] $args]
-    after cancel $pticks
-    PutTick
-}
-
-proc motion::PutTick {} {
-    variable puts
-    variable pticks
-    variable soft
-    foreach w [dict keys $puts] {
-        if {![dict exists $puts $w]} continue
-        lassign [dict get $puts $w] fx fy gx gy since seen args
-        set since [expr {$since + [Slow $seen $soft]}]
-        dict set puts $w [list $fx $fy $gx $gy $since [Now] $args]
-        set t [expr {[less] ? 1.0 : min(1.0, max(0.0, ([Now] - $since) / double($soft)))}]
-        # A soft start and a soft end, as the way back of a card: a part that the
-        # layout places leaves its place and arrives without a lurch at either end.
-        set e [expr {$t < .5 ? 2 * $t * $t : 1 - 2 * (1 - $t) * (1 - $t)}]
-        set x [expr {round($fx + ($gx - $fx) * $e)}]
-        set y [expr {round($fy + ($gy - $fy) * $e)}]
-        set left [expr {1 - $e}]
-        if {![winfo exists $w] || [winfo manager $w] eq ""} { dict unset puts $w; continue }
-        if {$left == 0} {
-            dict unset puts $w
-            place $w {*}[dict merge $args [list -x $gx -y $gy]]
-        } else {
-            place $w {*}[dict merge $args [list -x $x -y $y]]
-        }
-    }
-    if {[dict size $puts]} { set pticks [after 12 motion::PutTick] }
 }
 
 # The milliseconds that do not count: what the last picture took more than a sixth
@@ -475,13 +530,16 @@ proc motion::Rise {w new} {
         Thaw $w
         dict set cards $w place $at
         Freeze $w
-        Edge $w
+        # The new place, at the part of the last picture. The time goes on only in
+        # Step, which leaves a slow picture out: with the time of now here, the page
+        # was too far after many new rows, and the next picture took it back.
+        Edge $w [dict getdef [dict get $cards $w] part ""]
         return
     }
     if {!$new || [less]} return
-    dict set cards $w [dict create place $at from 0.0 to 1.0 since [Now] seen [Now] last "" row ""]
+    dict set cards $w [dict create place $at from 0.0 to 1.0 since [Now] seen [Now] last "" row "" fresh 1]
     Freeze $w
-    Edge $w
+    Edge $w 0.0
     Next $w
 }
 
@@ -516,7 +574,14 @@ proc motion::Step {w id} {
     variable came
     if {![winfo exists $w] || [winfo id $w] ne $id || ![dict exists $cards $w]} return
     dict with cards $w {}
-    dict set cards $w since [expr {$since + [Slow $seen [expr {$to > 0 ? $rise : $shrink}]]}]
+    # The way begins with the first picture that shows the page, and not when the page
+    # was made: its rows take time, and that time was a third of the way in one picture.
+    if {[dict exists $cards $w fresh]} {
+        dict unset cards $w fresh
+        dict set cards $w since [Now]
+    } else {
+        dict set cards $w since [expr {$since + [Slow $seen [expr {$to > 0 ? $rise : $shrink}]]}]
+    }
     dict set cards $w seen [Now]
     Edge $w
     if {[Part $w] != [dict get $cards $w to]} { Next $w; return }
@@ -541,19 +606,20 @@ proc motion::Part {w} {
     expr {$from + ($to - $from) * $e}
 }
 
-# Puts W at its part of the way. A card on the bar starts behind it, and one that
+# Puts W at its part of the way, or at the part P. A card on the bar starts behind it, and one that
 # covers the bar starts as the bar. A card beside its object opens from its top,
 # and one of the line at the top starts as that line.
-proc motion::Edge {w} {
+proc motion::Edge {w {p ""}} {
     variable cards
     variable came
     variable small
     variable starts
     set at [dict get $cards $w place]
+    if {$p eq ""} { set p [Part $w] }
+    dict set cards $w part $p
     if {[dict get $came $w] eq "line"} {
         # The corner at the left stays, and the other one goes.
         set first [dict getdef $starts $w {120 40}]
-        set p [Part $w]
         lassign [lmap a $first b [list [dict get $at -width] [dict get $at -height]] { expr {max(1, round($a + ($b - $a) * $p))} }] wide high
         pick::arrow $p
         screen::Carry $wide $high
@@ -564,9 +630,12 @@ proc motion::Edge {w} {
     set top [expr {[dict get $at -y] - ([dict get $at -anchor] eq "sw" ? $high : 0)}]
     set end [expr {$top + $high}]
     set first $top
-    if {[dict get $came $w] ne "lift" && [winfo manager .bar] ne ""} { set first [expr {max($top, min([winfo y .bar] + 2, $end - $small + 48))}] }
-    set last [expr {[winfo manager .bar] ne "" && $end > [winfo y .bar] + 2 ? $end : $first + $small}]
-    set p [Part $w]
+    # The bar as it stood when the way began. It often closes in the same pictures, and
+    # a start that went down with it took the page back for a picture.
+    if {![dict exists $cards $w bar]} { dict set cards $w bar [expr {[winfo manager .bar] ne "" ? [winfo y .bar] : ""}] }
+    set bar [dict get $cards $w bar]
+    if {[dict get $came $w] ne "lift" && $bar ne ""} { set first [expr {max($top, min($bar + 2, $end - $small + 48))}] }
+    set last [expr {$bar ne "" && $end > $bar + 2 ? $end : $first + $small}]
     set y [expr {round($first + ($top - $first) * $p)}]
     set h [expr {max(1, round($last + ($end - $last) * $p) - $y)}]
     place $w -anchor nw -y $y -height $h

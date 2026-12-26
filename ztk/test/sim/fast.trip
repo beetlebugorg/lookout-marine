@@ -1,0 +1,13 @@
+# A fast boat off Annapolis, made by hand, with the columns of annapolis.trip.
+# 40 knots, a hard turn, a turn round on the spot, a dead stop, and a GPS that is
+# silent for 20 seconds at full speed. No boat turns so hard: it is the worst case
+# for a chart that follows the boat. Each turn is half a second after a report.
+  0.0 38.956000 -76.430000 330.0 40.0 0.9 1
+ 20.5 38.959288 -76.432437  60.0 40.0 0.9 1
+ 35.5 38.960677 -76.429348 240.0 40.0 0.9 1
+ 50.5 38.959288 -76.432437 240.0  0.0 0.9 1
+ 70.5 38.959288 -76.432437 150.0 40.0 0.9 1
+ 90.5 38.956080 -76.430059 150.0 40.0 0.9 0
+110.5 38.952873 -76.427682 330.0 20.0 0.9 1
+130.5 38.954476 -76.428871 330.0 20.0 0.9 1
+140.0 38.955238 -76.429436 330.0 20.0 0.9 1

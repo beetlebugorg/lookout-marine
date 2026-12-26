@@ -600,15 +600,43 @@ test "a ship that keeps well clear for 30 seconds sounds when it turns back, and
     const edge = shipOf(&before, "TANGERINE OTTER") orelse return error.NoAlarm;
     const first = shipOf(&before, "SPECKLED KETTLE") orelse return error.NoAlarm;
 
+    // A fourth one comes inside the limit, and nobody answers its alarm. A fifth one
+    // turns away before.
+    const inside_mmsi: u32 = 899000104;
+    const turns_mmsi: u32 = 899000105;
+    try publishTarget(rig.ais, inside_mmsi, "PURPLE HERON", 300, offset_m);
+    try publishTarget(rig.ais, turns_mmsi, "WOODEN SPOON", gap_m, offset_m);
+    for ([_]u32{ inside_mmsi, turns_mmsi }) |m| try waitForColor(&rig, m, .target_danger);
+    broker.sleepMs(500);
+
     // All three still come nearer, or may do so. The first will pass 6 km off, the
     // second 1,000 m, which is outside of the limit of 926 m by less than a quarter.
     const from = broker.monoMs();
-    while (broker.monoMs() - from < 34_000) : (broker.sleepMs(1_000)) try report(&rig, 6_000, 1_000, 3_000);
+    while (broker.monoMs() - from < 34_000) : (broker.sleepMs(1_000)) {
+        try report(&rig, 6_000, 1_000, 3_000);
+        try publishTarget(rig.ais, inside_mmsi, "PURPLE HERON", gap_m, 6_000);
+        try publishTarget(rig.ais, turns_mmsi, "WOODEN SPOON", gap_m, 6_000);
+    }
     {
         var held = try Held.read(alloc, rig.br);
         defer held.deinit();
         try must(shipOf(&held, "SPECKLED KETTLE") == null, "the danger of the first is over");
-        try must(held.list().len == 1, "and so is that of the ship with no course");
+        try must(held.list().len == 3, "and so is that of the ship with no course");
+        // The two that nobody answered stay, and say how near each one came.
+        var seen: usize = 0;
+        for (0..3) |i| {
+            const a = held.at(i);
+            const body = a.get("body").?.string;
+            const over = a.get("ended").?.integer != 0;
+            if (!over) continue;
+            seen += 1;
+            if (std.mem.startsWith(u8, body, "PURPLE HERON"))
+                try must(std.mem.endsWith(u8, body, "came inside your CPA limit"), "the fourth came inside")
+            else
+                try must(std.mem.endsWith(u8, body, "is closing inside your CPA limit"), "the fifth did not");
+        }
+        try must(seen == 2, "two dangers are over");
+        _ = try answerAll(&rig);
     }
 
     // Each of them turns back, inside the two minutes of an answer.
@@ -994,4 +1022,37 @@ test "a beacon calls with no place, a test is silent, and the place comes later"
     defer again.deinit();
     try std.testing.expectEqual(@as(usize, 1), again.list().len);
     try must(!again.at(0).get("acknowledged").?.bool, "it sounds again");
+}
+
+test "a person has the alarm at once, also when Lookout has just refused a ship" {
+    var rig = try Rig.init(std.testing.allocator);
+    defer rig.deinit();
+    try rig.start();
+    const p = rig.h.find(ais_id) orelse return error.PluginNotLoaded;
+    for (0..256) |i| {
+        var key: [32]u8 = undefined;
+        const full = rig.br.hold(p.index, p.id, .{
+            .severity = .alarm,
+            .key = try std.fmt.bufPrint(&key, "cpa:{d}", .{899002000 + i}),
+            .title = "AIS CPA alarm",
+            .body = "A ship",
+        }, false);
+        try must(full, "there is room for each of them");
+    }
+    try publishEncounter(rig.vessels, rig.ais, 0);
+    try waitFor(rig.log, struct {
+        fn ready(log: *LogSink) bool {
+            return log.has("alert refused");
+        }
+    }.ready);
+
+    // The ship is tried again after five seconds. The person does not wait for that.
+    const from = broker.monoMs();
+    try rig.ais.upsert(.{ .mmsi = 972899001, .ts_ms = broker.wallMs() }, test_source);
+    try waitFor(rig.log, struct {
+        fn ready(log: *LogSink) bool {
+            return distressAlarms(log) == 1;
+        }
+    }.ready);
+    try must(broker.monoMs() - from < 3_000, "the person has the alarm at once");
 }

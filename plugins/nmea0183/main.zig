@@ -39,6 +39,7 @@ const lk = @import("lk2");
 const parser = @import("parser.zig");
 const paths = @import("paths.zig");
 const cfg = @import("config.zig");
+const datum = @import("datum.zig");
 
 comptime {
     lk.plugin(@This());
@@ -96,6 +97,7 @@ pub fn onData(conn: *Connection, bytes: []const u8) void {
         const sentence = parser.parse(line) catch continue;
         switch (sentence) {
             .vdm => |v| upsertTarget(conn, v),
+            .dtm => |d| judgeDatum(conn, lk.sourceId(parser.talker(line)), d),
             else => publish(conn, parser.talker(line), sentence),
         }
     }
@@ -156,18 +158,55 @@ fn publish(conn: *Connection, talker: []const u8, sentence: parser.Sentence) voi
                     p.number(u.path.text(), v);
                     // No variation, no true heading: ownship says so.
                     const variation = u.variation orelse conn.state.variation.get(now) orelse continue;
-                    if (hold.take(.heading_true, who, .derived, now, now))
-                        p.number(paths.Path.heading_true.text(), lk.trueHeading(v, variation));
+                    const path = paths.Path.heading_true.text();
+                    if (lk.trueHeading(v, variation)) |deg| {
+                        if (hold.take(.heading_true, who, .derived, now, now)) p.number(path, deg);
+                    } else if (hold.drop(.heading_true, who, .derived)) p.clear(path);
                 },
                 else => p.number(u.path.text(), v),
             },
             .position => |g| {
                 own_echo.here(g.lat, g.lon, now);
+                conn.state.lat = g.lat;
                 p.position(u.path.text(), .{ .lat = g.lat, .lon = g.lon });
             },
         }
     }
     _ = p.send();
+}
+
+/// Raises the warning while this receiver sends positions of another datum, and
+/// ends it when the same one sends good ones.
+fn judgeDatum(conn: *Connection, who: lk.SourceId, d: parser.Dtm) void {
+    var key_buf: [16]u8 = undefined;
+    const key = datumKey(&key_buf, conn);
+    var text: [160]u8 = undefined;
+    if (datum.warning(&text, d, conn.state.lat)) |body| {
+        // Lookout drops an answered warning that nobody raises for two minutes, and
+        // the boat is still beside its place then. The answer stays.
+        const now = lk.monoMs();
+        if (conn.state.datum_of == who and now - conn.state.datum_ms < datum.again_ms) return;
+        if (lk.alertKeyed(key, .warning, datum.title, body) < 0) return;
+        conn.state.datum_of = who;
+        conn.state.datum_ms = now;
+    } else if (conn.state.datum_of == who) {
+        _ = lk.clearAlert(key);
+        conn.state.datum_of = null;
+    }
+}
+
+/// With a ":" before the number, Lookout takes it for the MMSI of a ship.
+fn datumKey(buf: *[16]u8, conn: *Connection) []const u8 {
+    return std.fmt.bufPrint(buf, "datum-{d}", .{conn.place()}) catch "datum";
+}
+
+/// A source that is switched off sends no wrong place any more. One that only
+/// lost its line comes back the same, and must not sound again for that.
+pub fn onClose(conn: *Connection) void {
+    if (conn.enabled or conn.state.datum_of == null) return;
+    var buf: [16]u8 = undefined;
+    _ = lk.clearAlert(datumKey(&buf, conn));
+    conn.state.datum_of = null;
 }
 
 /// A number that is not an MMSI hides nobody, and the row says so.

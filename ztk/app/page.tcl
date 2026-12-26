@@ -536,7 +536,9 @@ proc page::pick {name sub choices chosen command} {
     }
 }
 
-proc page::field {name sub text command enter {wrong 0}} {
+# `kind` is what the person writes, for the keys of a keyboard on the screen:
+# text, number, email, url, or position.
+proc page::field {name sub text command enter {wrong 0} {kind text}} {
     variable value
     lassign [Row field $name] w new
     if {$new} {
@@ -545,6 +547,7 @@ proc page::field {name sub text command enter {wrong 0}} {
         entry $w.c -textvariable ::page::value($w)
         ztk::class $w.c add field
         ztk::accessible $w.c -name $name
+        ztk::keyboard field $w.c -inputtype $kind
         label $w.text -anchor w -justify left
         ztk::class $w.text add sub
         grid $w.name -sticky w -padx 20 -pady {12 4}

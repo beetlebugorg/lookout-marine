@@ -60,6 +60,8 @@ proc parts {w} { lmap c [grid slaves $w] { list [winfo width $c] [winfo height $
 test motion.grow-1 {a page grows out of the bar: only its top edge moves, and nothing in it gets another size} -setup { moving phone; set ::motion::way grow; set ::now 0; proc motion::Next {w} {} } -body {
     page::open Settings
     lassign [edges .page] top low
+    # The first picture: the way begins with it.
+    motion::Step .page [winfo id .page]
     set sizes [parts .page]
     set all {}
     foreach ms {50 50 50 50} { incr ::now $ms; motion::Edge .page; lappend all {*}[edges .page]; if {[parts .page] ne $sizes} { lappend all size } }
@@ -155,6 +157,32 @@ test motion.card-1 {a small card fades as one, whatever form a page has} -setup 
     wait 200
     lappend out [winfo exists .part]
 } -cleanup rest -result {m-soft {m-softout m-thin} {} 0}
+
+test motion.grow-9 {a slow picture, and then more rows: the page gets a new place in the middle of its way and never goes back} -setup { moving phone; set ::motion::way grow } -body {
+    set ::tops {}
+    trace add execution motion::Edge leave {apply {{args} { lappend ::tops [dict get [place info .page] -y] }}}
+    page::open Settings
+    wait 60
+    # One picture takes 150 ms, as when many charts get ready, and the page needs 40 points more.
+    incr ::now 150
+    set at [motion::at .page]
+    place .page {*}$at -y [expr {[dict get $at -y] - 40}] -height [expr {[dict get $at -height] + 40}]
+    motion::in .page sheet
+    wait 500
+    list [expr {[llength $::tops] > 6}] [expr {$::tops eq [lsort -integer -decreasing $::tops]}] [expr {[lindex $::tops end] == [dict get $at -y] - 40}]
+} -cleanup { trace remove execution motion::Edge leave [lindex [trace info execution motion::Edge] 0 1]; rest } -result {1 1 1}
+
+test motion.grow-10 {the rows of a page take 120 ms before its first picture: the way begins with that picture, and no step is a fifth of the way} -setup { moving phone; set ::motion::way grow } -body {
+    set ::tops {}
+    trace add execution motion::Edge leave {apply {{args} { lappend ::tops [dict get [place info .page] -y] }}}
+    page::open Settings
+    update
+    incr ::now 120
+    wait 500
+    set way [expr {[lindex $::tops 0] - [lindex $::tops end]}]
+    set steps [lmap a [lrange $::tops 0 end-1] b [lrange $::tops 1 end] { expr {$a - $b} }]
+    list [expr {$way > 300}] [expr {[tcl::mathfunc::max {*}$steps] * 5 < $way}]
+} -cleanup { trace remove execution motion::Edge leave [lindex [trace info execution motion::Edge] 0 1]; rest } -result {1 1}
 
 test motion.slide-1 {the other form goes the whole way from the edge} -setup { moving phone; set ::motion::way slide } -body {
     page::open Settings
@@ -371,3 +399,62 @@ test motion.small-1 {the buttons fade in when they come back, but an alarm and a
     drive::Settle
     lappend out [ways .follow] [expr {[winfo exists .alert] ? [ways .alert] : "none"}]
 } -cleanup rest -result {{m-flat m-in} {} {}}
+
+test motion.put-1 {a part that gets another place and form glides there: no step is a third of the way, and it ends at its place} -setup { moving phone; set ::motion::way grow } -body {
+    frame .glider -width 40 -height 40
+    motion::put .glider small -x 300 -y 500 -anchor se -width 40 -height 40
+    update
+    motion::put .glider wide -x 10 -y 400 -anchor sw -width 200 -height 40
+    set xs {}
+    for {set i 0} {$i < 40} {incr i} { wait 12; lappend xs [winfo x .glider] }
+    set steps [lmap a [lrange $xs 0 end-1] b [lrange $xs 1 end] { expr {$a - $b} }]
+    list [lindex $xs end] [winfo width .glider] [winfo y .glider] [expr {[tcl::mathfunc::max {*}$steps] < 90}] [expr {[llength [lsort -unique $xs]] > 5}]
+} -cleanup { motion::unput .glider; destroy .glider; rest } -result {10 200 360 1 1}
+
+test motion.put-2 {with the same form a part follows its place at once, and with less motion it never glides} -setup { moving phone; set ::motion::way grow } -body {
+    frame .glider -width 40 -height 40
+    motion::put .glider small -x 300 -y 500 -anchor se -width 40 -height 40
+    update
+    motion::put .glider small -x 200 -y 500 -anchor se -width 40 -height 40
+    update idletasks
+    set same [winfo x .glider]
+    set ::less 1
+    motion::put .glider wide -x 10 -y 400 -anchor sw -width 200 -height 40
+    update idletasks
+    list $same [winfo x .glider] [winfo width .glider]
+} -cleanup { motion::unput .glider; destroy .glider; rest } -result {160 10 200}
+
+test motion.put-3 {a part that is taken from the screen before the first step of its glide comes back with the next place} -setup { moving phone; set ::motion::way grow } -body {
+    frame .glider -width 40 -height 40
+    motion::put .glider small -x 300 -y 500 -anchor se -width 40 -height 40
+    update
+    motion::put .glider wide -x 10 -y 400 -anchor sw -width 200 -height 40
+    place forget .glider
+    wait 60
+    motion::put .glider wide -x 10 -y 400 -anchor sw -width 200 -height 40
+    update
+    list [winfo ismapped .glider] [winfo x .glider] [winfo width .glider]
+} -cleanup { motion::unput .glider; destroy .glider; rest } -result {1 10 200}
+
+test motion.put-4 {a part with its anchor in the middle of an edge glides only down, and not from the side} -setup { moving phone; set ::motion::way grow } -body {
+    frame .glider -width 200 -height 40
+    motion::put .glider top -x 195 -y 72 -anchor n -width 200 -height {}
+    update
+    motion::put .glider low -x 195 -y 8 -anchor n -width 200 -height {}
+    set seen {}
+    for {set i 0} {$i < 12} {incr i} { wait 15; lappend seen [winfo x .glider] }
+    list [lsort -unique $seen] [winfo y .glider]
+} -cleanup { motion::unput .glider; destroy .glider; rest } -result {95 8}
+
+test motion.put-5 {a part that waits for its first step goes along with the part below it, and nothing covers it} -setup { moving phone; set ::motion::way grow } -body {
+    frame .glider -width 200 -height 40
+    motion::put .glider rest -x 10 -y 300 -anchor sw -width 200 -height 40
+    update
+    # Its new place is 100 points higher, and the part below has 40 points to grow.
+    motion::put .glider open -x 10 -y 200 -anchor sw -width 200 -height 40
+    set seen {}
+    foreach off {40 30 15} { motion::ride .glider $off; update idletasks; lappend seen [winfo y .glider] }
+    motion::ride .glider 0
+    for {set i 0} {$i < 40} {incr i} { wait 15 }
+    lappend seen [winfo y .glider]
+} -cleanup { motion::unput .glider; destroy .glider; rest } -result {260 250 235 160}

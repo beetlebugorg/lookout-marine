@@ -17,9 +17,12 @@ on:
 permissions:
   contents: read
 
+# A new push ends the run of a branch, and never the run of main: when pushes
+# come faster than a run takes, main would have no finished run. Of the runs
+# that wait, GitHub keeps the newest.
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 env:
   ZIG_VERSION: "0.17.0"
@@ -87,3 +90,9 @@ jobs:
       - name: Start the app with the real core
         working-directory: ztk
         run: ZTK_HEADLESS=1 zig-out/bin/lookout test/core/chart.tcl
+
+      # Each example of the pages about the chart commands, with a real chart and
+      # a simulated boat. The chart is in the package of tile57.
+      - name: Test the examples of the docs
+        working-directory: ztk
+        run: test/core/reference.sh zig-out/bin/lookout "$(find ../zig-pkg -path '*/testdata/US5MD1MC.000' | head -1)"

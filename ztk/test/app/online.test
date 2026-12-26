@@ -70,6 +70,12 @@ test online.add-1 {a link that a person types, and the key Return} -body {
     list [core::calls {online add *}] [page::at] [chosen maps.example.org]
 } -result {{{online add https://maps.example.org/tiles.json}} Shown Chosen}
 
+test online.add-keyboard-1 {the link is an address, and a phone gives the keys for one} -body {
+    gallery phone
+    drive::click "Add an online chart" -role button
+    ztk::keyboard field [drive::find Link -role "text field"]
+} -result url
+
 test online.add-2 {a wrong link says so, and the text stays for a repair} -body {
     gallery phone
     drive::click "Add an online chart" -role button
