@@ -225,6 +225,8 @@ pub const Job = struct {
         if (st == cc.TILE57_OK and self.archive and self.lifts > 0 and !self.cancelled.load(.acquire)) {
             self.phase_offset = @intCast(self.cells + self.sheets);
             const off = self.cells + self.sheets;
+            // One thread lifts them all, so there is no half that could wait.
+            self.workers = 1;
             var n: u32 = 0;
             st = cc.tile57_zip_extract(self.source.ptr, ins_c.ptr + off, outs_c.ptr + off, self.lifts, progress, self, &n, &err);
             total += n;
@@ -488,6 +490,20 @@ test "no worker waits for a hand when each chart left is in work" {
     try t.expect(job.left(8));
     _ = Job.progress(job, 4, 8);
     try t.expect(!job.left(8));
+}
+
+test "the one thread of a lift never waits for a hand" {
+    const job = try emptyJob(6);
+    defer job.free();
+    settle(job);
+    background.handMoved();
+    // `run` sets this before a lift. With more workers this thread would wait
+    // for others that are not there.
+    job.workers = 1;
+    const began = clock.ticksMs();
+    for (1..7) |i| try t.expect(Job.progress(job, @intCast(i), 6));
+    try t.expect(clock.ticksMs() - began < 1000);
+    try t.expectEqual(@as(u32, 6), job.poll().done);
 }
 
 test "a job with no paths never starts" {

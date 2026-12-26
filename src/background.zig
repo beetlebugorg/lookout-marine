@@ -13,8 +13,9 @@ const builtin = @import("builtin");
 const clock = @import("clock.zig");
 
 const waits = builtin.os.tag == .linux;
-/// How long the workers wait after the last move.
-const quiet_ms: i64 = 3000;
+/// How long the workers wait after the last move. A hand comes and goes, and a
+/// worker needs seconds to end its chart, so a short wait never comes to rest.
+const quiet_ms: i64 = 10_000;
 /// When a hand last moved the chart, in `clock.ticksMs`. 0 is never.
 var moved: std.atomic.Value(i64) = .init(0);
 
@@ -40,8 +41,8 @@ test "half of the workers wait while a hand moves the chart, and some seconds lo
     try t.expect(rests(10_000, 9_990, 0, 4));
     try t.expect(rests(10_000, 9_990, 1, 4));
     try t.expect(!rests(10_000, 9_990, 2, 4));
-    try t.expect(rests(12_900, 10_000, 0, 4));
-    try t.expect(!rests(13_000, 10_000, 0, 4));
+    try t.expect(rests(19_900, 10_000, 0, 4));
+    try t.expect(!rests(20_000, 10_000, 0, 4));
     // The one worker of a small board never waits, and one of three does.
     try t.expect(!rests(10_000, 9_990, 0, 1));
     try t.expect(rests(10_000, 9_990, 0, 3));
