@@ -174,6 +174,7 @@ pub const view_min_interval_ms: i64 = 500;
 pub const udp_max_datagram = sockets.udp_max_datagram;
 
 pub const http_max_inflight = http.http_max_inflight;
+pub const http_max_inflight_each = http.http_max_inflight_each;
 pub const http_max_body = http.http_max_body;
 
 pub const storage_max_key = storage.storage_max_key;
@@ -2645,6 +2646,13 @@ pub const Broker = struct {
 
     // -- HTTP, as the natives use it -----------------------------------------
 
+    /// True when there is room for one more fetch of this plugin. The caller holds `mu`.
+    pub fn mayFetchLocked(self: *Broker, plugin: u32) bool {
+        var own: u32 = 0;
+        for (self.fetches.items) |f| own += @intFromBool(f.plugin == plugin);
+        return own < http_max_inflight_each and self.fetching < http_max_inflight;
+    }
+
     /// Start a fetch on a thread of its own and hand back its id. Everything
     /// slow — the name lookup, the TLS handshake, the body — happens there, so
     /// neither the plugin's dispatch thread nor the I/O thread waits for a
@@ -2654,9 +2662,9 @@ pub const Broker = struct {
         f.* = .{ .br = self, .id = 0, .plugin = plugin, .req = req };
 
         self.mu.lock();
-        if (self.fetching >= http_max_inflight) {
+        if (!self.mayFetchLocked(plugin)) {
             self.mu.unlock();
-            self.say(level_warn, self.idOf(plugin), "http_fetch refused: {d} fetches already running", .{self.fetching});
+            self.say(level_warn, self.idOf(plugin), "http_fetch refused: {d} at once for one plugin, {d} for all", .{ http_max_inflight_each, http_max_inflight });
             f.req.deinit(self.alloc);
             self.alloc.destroy(f);
             return -1;
