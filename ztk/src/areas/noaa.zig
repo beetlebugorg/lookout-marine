@@ -191,6 +191,12 @@ pub const Noaa = struct {
                         .{ "here", .{ .int = h.held } },
                         // A water that is still on its way is chosen too.
                         .{ "chosen", .{ .int = h.recorded | h.coming } },
+                        .{ "newer", .{ .int = h.newer } },
+                        .{ "waiting", .{ .int = h.waiting } },
+                        .{ "older", .{ .int = h.older_engine } },
+                        .{ "ahead", .{ .int = h.ahead } },
+                        .{ "unknown", .{ .int = h.unknown } },
+                        .{ "same", .{ .int = h.same_at } },
                     }),
                 },
             };

@@ -90,6 +90,10 @@ const Openable = struct {
     /// DSID EDTN and UPDN. Both 0 for a baked archive, which states neither.
     edition: u32 = 0,
     update: u32 = 0,
+    /// The files it was made from are newer.
+    stale: bool = false,
+    /// An older engine made it.
+    outdated: bool = false,
 
     /// True when this chart should replace `other` in the composed list.
     ///
@@ -787,7 +791,16 @@ pub const Sets = struct {
     }
 
     /// One survey cell the sets hold, by dataset name.
-    pub const Held = struct { name: []u8, edition: u32, update: u32 };
+    pub const Held = struct {
+        name: []u8,
+        edition: u32,
+        update: u32,
+        /// The files of the chart are newer than what draws. Only `charts` knows this
+        /// and the next one.
+        stale: bool = false,
+        /// An older engine made what draws, and it can miss a danger.
+        outdated: bool = false,
+    };
 
     /// Which cells heldCells reads.
     pub const HeldOf = enum {
@@ -822,13 +835,13 @@ pub const Sets = struct {
             for (self.rows.items) |r| {
                 if (of != .names and !r.managed) continue;
                 if (of == .charts) {
-                    for (r.openable) |o| try putHeld(alloc, &by_name, o.name, o.edition, o.update);
+                    for (r.openable) |o| try putHeld(alloc, &by_name, o.name, .{ .name = &.{}, .edition = o.edition, .update = o.update, .stale = o.stale, .outdated = o.outdated });
                     continue;
                 }
                 for (r.files) |f| {
                     if (f.kind != .baked and f.kind != .source) continue;
                     if (of == .editions and f.edition == 0) continue;
-                    try putHeld(alloc, &by_name, library.stemOf(std.mem.span(f.name)), f.edition, f.update);
+                    try putHeld(alloc, &by_name, library.stemOf(std.mem.span(f.name)), .{ .name = &.{}, .edition = f.edition, .update = f.update });
                 }
             }
         }
@@ -844,27 +857,24 @@ pub const Sets = struct {
         return out;
     }
 
-    /// Add one cell to a heldCells map by its upper case name, keeping the
-    /// higher edition and update.
-    fn putHeld(alloc: std.mem.Allocator, by_name: *std.StringHashMapUnmanaged(Held), stem: []const u8, edition: u32, update: u32) !void {
+    /// Add the cell `new` to a heldCells map by the upper case name of `stem`. The
+    /// one of the higher edition and update stays, with all that belongs to it.
+    fn putHeld(alloc: std.mem.Allocator, by_name: *std.StringHashMapUnmanaged(Held), stem: []const u8, new: Held) !void {
         var buf: [64]u8 = undefined;
         if (stem.len == 0 or stem.len > buf.len) return;
         const upper = std.ascii.upperString(&buf, stem);
         const gop = try by_name.getOrPut(alloc, upper);
-        if (gop.found_existing) {
-            const had = gop.value_ptr;
-            if (edition > had.edition or (edition == had.edition and update > had.update)) {
-                had.edition = edition;
-                had.update = update;
-            }
-            return;
-        }
-        const name = alloc.dupe(u8, upper) catch |e| {
+        const name = if (gop.found_existing) gop.value_ptr.name else alloc.dupe(u8, upper) catch |e| {
             by_name.removeByPtr(gop.key_ptr);
             return e;
         };
+        if (gop.found_existing) {
+            const had = gop.value_ptr;
+            if (new.edition < had.edition or (new.edition == had.edition and new.update <= had.update)) return;
+        }
         gop.key_ptr.* = name;
-        gop.value_ptr.* = .{ .name = name, .edition = edition, .update = update };
+        gop.value_ptr.* = new;
+        gop.value_ptr.name = name;
     }
 
     pub fn freeHeld(alloc: std.mem.Allocator, cells: []Held) void {
@@ -1004,7 +1014,7 @@ pub const Sets = struct {
     }
 
     /// One openable chart, with the dataset identity compose deduplicates on.
-    fn openableOf(self: *Sets, c: library.Cell, source: *const Identities) !Openable {
+    fn openableOf(self: *Sets, c: library.Cell, source: *const Identities, stale: bool) !Openable {
         const id = source.of(c);
         const path = try self.gpa.dupeSentinel(u8, c.path, 0);
         errdefer self.gpa.free(path);
@@ -1013,6 +1023,8 @@ pub const Sets = struct {
             .name = try self.gpa.dupe(u8, library.stemOf(c.name)),
             .edition = id.edition,
             .update = id.update,
+            .stale = stale,
+            .outdated = c.facts.outdated,
         };
     }
 
@@ -1142,6 +1154,9 @@ pub const Sets = struct {
         // stale too, because it can miss a danger.
         var stale = std.StringHashMap(void).init(self.gpa);
         defer stale.deinit();
+        // Of these, the ones with a newer file.
+        var newer = std.StringHashMap(void).init(self.gpa);
+        defer newer.deinit();
         if (prepared) |p| {
             for ([_][]const library.Cell{ p.cells, p.raster }) |list| {
                 for (list) |c| {
@@ -1149,14 +1164,14 @@ pub const Sets = struct {
                     const o = sources.get(stem) orelse continue;
                     // A baked chart in an archive is only lifted out, so it
                     // would come out as old as before.
-                    if (c.facts.outdated and o.kind == .source) {
-                        stale.put(stem, {}) catch {};
-                        continue;
-                    }
+                    if (c.facts.outdated and o.kind == .source) stale.put(stem, {}) catch {};
                     const at = self.modifiedAt(c.path) orelse continue;
                     const base = self.arrivalOf(o.path) orelse continue;
                     const update = updated.get(library.family(keys.allocator(), o.path) catch continue) orelse base;
-                    if (@max(base, update) > at) stale.put(stem, {}) catch {};
+                    if (@max(base, update) > at) {
+                        stale.put(stem, {}) catch {};
+                        newer.put(stem, {}) catch {};
+                    }
                 }
             }
         }
@@ -1224,8 +1239,9 @@ pub const Sets = struct {
             for (p.cells) |c| {
                 if (c.kind == .source) continue;
                 charts += 1;
-                if (c.facts.outdated or stale.contains(library.stemOf(c.name))) outdated += 1;
-                openable.append(self.gpa, self.openableOf(c, &known) catch continue) catch {};
+                const stem = library.stemOf(c.name);
+                if (c.facts.outdated or stale.contains(stem)) outdated += 1;
+                openable.append(self.gpa, self.openableOf(c, &known, newer.contains(stem)) catch continue) catch {};
                 if (c.band >= 1 and c.band <= 6) {
                     if (lo == 0 or c.band < lo) lo = c.band;
                     if (c.band > hi) hi = c.band;
@@ -1244,7 +1260,7 @@ pub const Sets = struct {
             } else {
                 charts += 1;
                 if (c.facts.outdated) outdated += 1;
-                openable.append(self.gpa, self.openableOf(c, &known) catch continue) catch {};
+                openable.append(self.gpa, self.openableOf(c, &known, false) catch continue) catch {};
             }
             if (c.band >= 1 and c.band <= 6) {
                 if (lo == 0 or c.band < lo) lo = c.band;
@@ -2041,6 +2057,20 @@ test "two sets holding one cell compose it once" {
     // Both folders hold US5MD1MC.pmtiles. Composed by path alone that is two
     // charts of the same water, and the engine draws both.
     try t.expectEqual(@as(usize, 1), s.compose().len);
+}
+
+test "the newest copy of a chart decides alone if it is stale" {
+    const old: Sets.Held = .{ .name = &.{}, .edition = 27, .update = 9, .stale = true, .outdated = true };
+    const new: Sets.Held = .{ .name = &.{}, .edition = 28, .update = 0 };
+    for ([_][2]Sets.Held{ .{ old, new }, .{ new, old } }) |pair| {
+        var by_name = std.StringHashMapUnmanaged(Sets.Held).empty;
+        defer by_name.deinit(t.allocator);
+        for (pair) |h| try Sets.putHeld(t.allocator, &by_name, "us5md1mc", h);
+        const h = by_name.get("US5MD1MC").?;
+        defer t.allocator.free(h.name);
+        try t.expectEqual(@as(u32, 28), h.edition);
+        try t.expect(!h.stale and !h.outdated);
+    }
 }
 
 test "the managed set wins a cell the mariner also holds" {

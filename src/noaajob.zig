@@ -1920,6 +1920,12 @@ pub const RegionInfo = extern struct {
     all_held: u8 = 0,
     recorded: u8 = 0,
     coming: u8 = 0,
+    newer: u32 = 0,
+    waiting: u32 = 0,
+    older_engine: u32 = 0,
+    ahead: u32 = 0,
+    unknown: u32 = 0,
+    same_at: i64 = 0,
 };
 
 /// One box of a region's coverage, in degrees.
@@ -2371,16 +2377,38 @@ pub const Handle = struct {
         return fresh;
     }
 
-    const Holding = struct { cells: u32 = 0, held: u32 = 0, held_bytes: u64 = 0 };
+    const Holding = struct {
+        cells: u32 = 0,
+        held: u32 = 0,
+        held_bytes: u64 = 0,
+        /// Of `held`: NOAA has a newer one, the newer one is here and does not
+        /// draw yet, an older engine made it, it is newer than the list of NOAA, and
+        /// nobody can compare it.
+        newer: u32 = 0,
+        waiting: u32 = 0,
+        older_engine: u32 = 0,
+        ahead: u32 = 0,
+        unknown: u32 = 0,
+    };
 
     /// How much of one district's water `charts` holds.
     fn holding(self: *Handle, cat: *const noaa.Catalog, district: u8, charts: []const chartsets.Sets.Held) Holding {
         const picked = self.svc.regionOf(cat, district) catch return .{};
         var h: Holding = .{ .cells = @intCast(picked.len) };
         for (picked) |i| {
-            if (heldIndex(charts, cat.cells[i].name) == null) continue;
+            const c = cat.cells[i];
+            const have = charts[heldIndex(charts, c.name) orelse continue];
             h.held += 1;
-            h.held_bytes += cat.cells[i].zip_bytes;
+            h.held_bytes += c.zip_bytes;
+            if (have.edition == 0 or c.edition == 0) {
+                h.unknown += 1;
+            } else if (isNewer(c, have)) {
+                h.newer += 1;
+            } else if (have.stale) {
+                h.waiting += 1;
+            } else if (have.outdated) {
+                h.older_engine += 1;
+            } else if (have.edition != c.edition or have.update != c.update) h.ahead += 1;
         }
         return h;
     }
@@ -2411,6 +2439,8 @@ pub const Handle = struct {
         const charts = self.chartsNow() catch return null;
         const h = self.holding(cat, district, charts);
         const whole = h.cells != 0 and h.held == h.cells;
+        // A list that is cut off can miss a chart of this water.
+        const same = cat.whole and h.held != 0 and h.newer + h.waiting + h.older_engine + h.ahead + h.unknown == 0;
         const rec = self.readRecord();
         return .{
             .cells = h.cells,
@@ -2420,6 +2450,12 @@ pub const Handle = struct {
             .all_held = @intFromBool(whole),
             .recorded = @intFromBool(whole and (rec == null or rec.? & bit(at) != 0)),
             .coming = @intFromBool(self.unfinishedOnDisk() & bit(at) != 0),
+            .newer = h.newer,
+            .waiting = h.waiting,
+            .older_engine = h.older_engine,
+            .ahead = h.ahead,
+            .unknown = h.unknown,
+            .same_at = if (same) self.svc.checked_at else 0,
         };
     }
 
@@ -2664,8 +2700,7 @@ pub const Handle = struct {
         var n: u32 = 0;
         for (cat.cells) |c| {
             const i = heldIndex(held, c.name) orelse continue;
-            const h = held[i];
-            if (c.edition > h.edition or (c.edition == h.edition and c.update > h.update)) n += 1;
+            if (isNewer(c, held[i])) n += 1;
         }
         return n;
     }
@@ -3554,6 +3589,11 @@ fn districtsOf(mask: u64, buf: *[noaa.regions.len]u8) []const u8 {
 comptime {
     // A mask holds a bit per region.
     std.debug.assert(noaa.regions.len <= 64);
+}
+
+/// True when NOAA has a later edition or update of the chart `have`.
+fn isNewer(c: noaa.Cell, have: chartsets.Sets.Held) bool {
+    return c.edition > have.edition or (c.edition == have.edition and c.update > have.update);
 }
 
 /// The index of `name` in `have`, sorted by name, or null.
@@ -5158,6 +5198,121 @@ test "the region state counts the charts a partial download has prepared" {
     f.h.download(&.{7}, f.dest, false);
     try testing.expectEqualStrings("d7", f.record());
     try testing.expectEqual(@as(u8, 0), f.h.regionState("d5").?.recorded);
+}
+
+/// Charts of district 5 that draw. The folder "Same" has two of edition 2. Each
+/// other one adds the first, at edition 1, one of an older engine, and one with no
+/// edition. "Edition" and "Update" have one chart that the list does not know yet.
+fn drawnCharts(_: ?*anyopaque, alloc: std.mem.Allocator, path: []const u8, out: *std.ArrayList(library.InventoryRow)) bool {
+    const same = std.mem.endsWith(u8, path, "Same");
+    const rows = [_]library.InventoryRow{
+        .{ .path = "", .name = "US505000", .edition = 2 },
+        .{ .path = "", .name = "US505001", .edition = 2 },
+        .{ .path = "", .name = "US505002", .edition = 1, .update = 9 },
+        .{ .path = "", .name = "US505003", .edition = 2, .outdated = true },
+        .{ .path = "", .name = "US505004" },
+    };
+    const ahead = [_]library.InventoryRow{
+        .{ .path = "", .name = "US505000", .edition = 3 },
+        .{ .path = "", .name = "US505000", .edition = 2, .update = 1 },
+    };
+    const picked = if (std.mem.endsWith(u8, path, "Edition")) ahead[0..1] else if (std.mem.endsWith(u8, path, "Update")) ahead[1..2] else rows[0..if (same) 2 else 5];
+    for (picked) |r| {
+        var row = r;
+        row.kind = .baked;
+        row.bytes = 900;
+        row.path = std.fmt.allocPrint(alloc, "{s}/{s}.pmtiles", .{ path, r.name }) catch return false;
+        row.name = alloc.dupe(u8, r.name) catch return false;
+        out.append(alloc, row) catch return false;
+    }
+    return true;
+}
+
+test "a water is the same as NOAA only when each chart of it draws the newest edition" {
+    const alloc = testing.allocator;
+    var f = try SetsFixture.init(drawnCharts);
+    defer f.deinit();
+    var h = Handle.init(alloc);
+    defer h.deinit();
+    h.sets = f.sets;
+    h.store = f.store;
+    const xml = try districtXml(alloc, 5, 8, 2);
+    defer alloc.free(xml);
+    h.svc.cat = try noaa.parse(alloc, xml);
+    h.svc.checked_at = 1_700_000_000;
+
+    // Nothing is here, and nothing is compared.
+    try testing.expectEqual(@as(i64, 0), h.regionState("d5").?.same_at);
+
+    const mixed = try f.folder("Mixed", &.{});
+    defer alloc.free(mixed);
+    try testing.expect(f.sets.add(mixed));
+    try testing.expect(f.sets.setManaged(mixed, true));
+    f.settle();
+    const m = h.regionState("d5").?;
+    try testing.expectEqual(@as(u32, 5), m.held);
+    try testing.expectEqual(@as(u32, 1), m.newer);
+    // The one of an older engine is no new chart.
+    try testing.expectEqual(@as(u32, 0), m.waiting);
+    try testing.expectEqual(@as(u32, 1), m.older_engine);
+    try testing.expectEqual(@as(u32, 1), m.unknown);
+    try testing.expectEqual(@as(i64, 0), m.same_at);
+    try testing.expect(f.sets.remove(mixed));
+
+    // A chart that is newer than the last list of NOAA is not the one of the list,
+    // and there is nothing to load for it.
+    for ([_][]const u8{ "Edition", "Update" }) |name| {
+        const at = try f.folder(name, &.{});
+        defer alloc.free(at);
+        try testing.expect(f.sets.add(at));
+        try testing.expect(f.sets.setManaged(at, true));
+        f.settle();
+        const a = h.regionState("d5").?;
+        try testing.expectEqual(@as(u32, 1), a.held);
+        try testing.expectEqual(@as(u32, 1), a.ahead);
+        try testing.expectEqual(@as(u32, 0), a.newer + a.waiting + a.older_engine + a.unknown);
+        try testing.expectEqual(@as(i64, 0), a.same_at);
+        try testing.expect(f.sets.remove(at));
+    }
+
+    // Two of the eight charts are here, and both are the newest.
+    const same = try f.folder("Same", &.{});
+    defer alloc.free(same);
+    try testing.expect(f.sets.add(same));
+    try testing.expect(f.sets.setManaged(same, true));
+    f.settle();
+    const s = h.regionState("d5").?;
+    try testing.expectEqual(@as(u32, 2), s.held);
+    try testing.expectEqual(@as(u32, 0), s.newer + s.waiting + s.older_engine + s.ahead + s.unknown);
+    try testing.expectEqual(@as(i64, 1_700_000_000), s.same_at);
+
+    // A read that fails moves no day.
+    h.svc.setCatalogErr("no network");
+    try testing.expectEqual(@as(i64, 1_700_000_000), h.regionState("d5").?.same_at);
+
+    // The list was cut off on its way.
+    h.svc.cat.?.whole = false;
+    try testing.expectEqual(@as(i64, 0), h.regionState("d5").?.same_at);
+}
+
+test "a newer file beside a chart that still draws the old one is waiting" {
+    var f: ApplyFixture = undefined;
+    try f.init(&.{"US500001"}, &.{"US500001"});
+    defer f.deinit();
+    try testing.expectEqual(@as(u32, 0), try staleHeld(f.sets));
+    lock.sleepMs(20);
+    try f.put("NOAA/ENC_ROOT", "US500001", "000");
+    _ = f.sets.rescan(f.dest);
+    f.settle();
+    try testing.expectEqual(@as(u32, 1), try staleHeld(f.sets));
+}
+
+fn staleHeld(sets: *chartsets.Sets) !u32 {
+    const held = try sets.heldCells(testing.allocator, .charts);
+    defer chartsets.Sets.freeHeld(testing.allocator, held);
+    var n: u32 = 0;
+    for (held) |x| n += @intFromBool(x.stale);
+    return n;
 }
 
 test "a record under an old key is read into the core's key" {

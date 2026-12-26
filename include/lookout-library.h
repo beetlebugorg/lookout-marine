@@ -1211,6 +1211,23 @@ typedef struct {
      * a lost connection left its charts unfinished. A picker ticks it as
      * well, because the mariner has asked for it. */
     uint8_t coming;
+    /* Of `held`, the charts with a newer edition or update in the catalog. */
+    uint32_t newer;
+    /* Of `held`, the charts whose newest file is on the device while an older
+     * one draws. lookout_noaa_update or the next prepare ends it. */
+    uint32_t waiting;
+    /* Of the rest, the charts that an older engine made. Each has to be prepared
+     * again, as it can miss a danger. There is no new chart in it. */
+    uint32_t older_engine;
+    /* Of the rest, the charts that are newer than the catalog. Its list is older
+     * than they are, and there is nothing to load for them. */
+    uint32_t ahead;
+    /* Of `held`, the charts that state no edition, so nobody can compare them. */
+    uint32_t unknown;
+    /* Unix seconds of NOAA's last answer, when each chart in `held` draws the
+     * edition and update of that answer. 0 in every other case. A read that
+     * fails leaves it as it is. */
+    int64_t same_at;
 } lookout_noaa_region_info;
 
 /* Fill `out` for the region `region_id` ("d5"). Returns 1, or 0 with `out`
