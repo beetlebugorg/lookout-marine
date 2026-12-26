@@ -1056,3 +1056,35 @@ test "a person has the alarm at once, also when Lookout has just refused a ship"
     }.ready);
     try must(broker.monoMs() - from < 3_000, "the person has the alarm at once");
 }
+
+/// Boats at their moorings that own ship passed a moment ago, 16 in a row.
+fn publishHarbor(ais: *aisstore.AisStore, count: usize) !void {
+    for (0..count) |i| try ais.upsert(.{
+        .mmsi = 899100000 + @as(u32, @intCast(i)),
+        .lat = latAt(-25 - 12 * @as(f64, @floatFromInt(i / 16))),
+        .lon = lonAt(25 + 12 * @as(f64, @floatFromInt(i % 16))),
+        .sog = 0,
+        .cog = 0,
+        .ts_ms = broker.wallMs(),
+    }, test_source);
+}
+
+test "a ship that comes sounds behind any number of nearer ships, and shows" {
+    // The most that Lookout keeps is 4096. The ship that comes is one of them.
+    for ([_]usize{ 255, 256, 2000, 4095 }) |count| {
+        var rig = try Rig.init(std.testing.allocator);
+        defer rig.deinit();
+        try rig.start();
+
+        try publishOwnShip(rig.vessels, 0);
+        try publishHarbor(rig.ais, count);
+        try publishTarget(rig.ais, target_mmsi, "SPECKLED KETTLE", gap_m, offset_m);
+        waitFor(rig.log, alarmed) catch |e| {
+            std.debug.print("\nno alarm behind {d} ships\n", .{count});
+            return e;
+        };
+        try must(rig.log.count("AIS CPA alarm") == 1, "only the ship that comes sounds");
+        try waitForColor(&rig, target_mmsi, .target_danger);
+        try must(!rig.log.has("trapped"), "nothing trapped");
+    }
+}
