@@ -398,3 +398,71 @@ test "a rock ahead raises one alarm, and a boat that turns away ends it" {
     try t.expectEqual(asked, rock.asked);
     try t.expect(br.alerts.items[0].ended_ms != null);
 }
+
+/// A chart for a boat that sails east from 0, 0 with 5 m/s: `buoys` buoys, then a rock at
+/// 1000 m, or in its place a hole in the chart from the boat on.
+const Crowd = struct {
+    buoys: usize = 0,
+    hole: bool = false,
+
+    fn ask(ctx: *anyopaque, points: []const cc.tile57_way_point, _: *const cc.tile57_vessel, cb: *const cc.tile57_way_cb) bool {
+        const self: *Crowd = @ptrCast(@alignCast(ctx));
+        const from = points[0].lon * 111_320;
+        const to = points[points.len - 1].lon * 111_320;
+        if (self.hole) {
+            cb.find.?(cb.ctx, &.{ .kind = cc.TILE57_WAY_NO_CHART, .along_m = 0, .until_m = to - from, .value = std.math.nan(f64) });
+            return true;
+        }
+        for (0..self.buoys) |_| cb.find.?(cb.ctx, &.{ .kind = cc.TILE57_WAY_AID, .along_m = 1, .until_m = 1, .cls = "BOYLAT", .cls_len = 6 });
+        if (from <= 1000 and to >= 1000) cb.find.?(cb.ctx, &.{ .kind = cc.TILE57_WAY_DANGER, .along_m = 1000 - from, .until_m = 1000 - from, .value = 0.8, .lon = 1000.0 / 111_320.0, .cls = "UWTROC", .cls_len = 6 });
+        return true;
+    }
+
+    fn sail(self: *Crowd, vessels: *phost.store.Store, l: *Look, first: usize, looks: usize) !void {
+        l.chart = .{ .ctx = self, .ask = ask };
+        for (first..first + looks) |i| {
+            const now = 1_800_000_000_000 + @as(i64, @intCast(i)) * ahead.look_ms;
+            var buf: [96]u8 = undefined;
+            try vessels.set("navigation.position", try std.fmt.bufPrint(&buf, "{{\"lat\":0,\"lon\":{d}}}", .{@as(f64, @floatFromInt(i * 10)) / 111_320}), now, 2);
+            try vessels.set("navigation.courseOverGroundTrue", "90", now, 2);
+            try vessels.set("navigation.speedOverGround", "5", now, 2);
+            l.look(now);
+        }
+    }
+};
+
+test "a hole in the chart does not say that the rock is gone" {
+    var vessels = try phost.store.Store.init(t.allocator);
+    defer vessels.deinit();
+    var ais = phost.aisstore.AisStore.init(t.allocator);
+    defer ais.deinit();
+    var br = Broker.init(t.allocator, &vessels, &ais, .{});
+    defer br.deinit();
+    var chart: Crowd = .{};
+    var l: Look = .{ .vessels = &vessels, .br = &br, .chart = undefined };
+    l.set(.{ .contour = 2 });
+    try chart.sail(&vessels, &l, 0, 80);
+    try t.expectEqualStrings("Rock ahead", br.alerts.items[0].title);
+    try t.expect(br.alerts.items[0].ended_ms == null);
+    chart.hole = true;
+    try chart.sail(&vessels, &l, 80, 15);
+    try t.expect(br.alerts.items[0].ended_ms == null);
+    try t.expect(std.mem.indexOf(u8, br.alerts.items[0].body, over) == null);
+}
+
+test "many buoys before a rock do not hide it" {
+    for ([_]usize{ 0, 255, 256, 2000 }) |buoys| {
+        var vessels = try phost.store.Store.init(t.allocator);
+        defer vessels.deinit();
+        var ais = phost.aisstore.AisStore.init(t.allocator);
+        defer ais.deinit();
+        var br = Broker.init(t.allocator, &vessels, &ais, .{});
+        defer br.deinit();
+        var chart: Crowd = .{ .buoys = buoys };
+        var l: Look = .{ .vessels = &vessels, .br = &br, .chart = undefined };
+        l.set(.{ .contour = 2 });
+        try chart.sail(&vessels, &l, 0, 80);
+        errdefer std.debug.print("{d} buoys\n", .{buoys});
+        try t.expectEqual(1, br.alerts.items.len);
+    }
+}
