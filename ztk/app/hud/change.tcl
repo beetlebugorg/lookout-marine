@@ -1,0 +1,214 @@
+# The choice of the numbers in the bar, by drag and drop.
+#
+#   change::show         opens it: what is not in the bar stands in a tray above it
+#   change::done         ends it
+#   change::on           1 while it is open
+#
+# A drag brings a number into the bar, out of it, or to another place in it. A press
+# with no drag does it too: one in the tray goes to the end of the bar, and one in the
+# bar goes out. So a person with a key, or with a hand that shakes, can do all of it.
+# Each change is kept at once. The position is always there.
+
+namespace eval change {
+    variable open 0
+    # {ID X Y} of the press, 1 when it moves, and the place in the bar below it, or -1
+    variable held {}
+    variable moves 0
+    variable slot -1
+}
+
+proc change::on {} { variable open; expr {$open && [winfo exists .tray]} }
+
+proc change::show {} {
+    variable open 1
+    page::close
+    if {[pick::shown]} pick::close
+    goto::close
+    destroy .tray
+    frame .tray
+    ztk::class .tray add card
+    label .tray.title -justify left -anchor w -text "Drag the numbers into the bar, out of it, or to another place in it"
+    ztk::class .tray.title add word
+    frame .tray.all
+    ztk::class .tray.all add clear
+    button .tray.auto -text Automatic -command {change::Keep {}}
+    ztk::accessible .tray.auto -name "Let the app choose the numbers"
+    button .tray.done -text Done -command change::done
+    ztk::class .tray.auto add press chip
+    ztk::class .tray.done add main chip
+    foreach id $::hud::order {
+        button .tray.all.$id -text [hud::title $id] -command [list change::Add $id]
+        ztk::class .tray.all.$id add press chip
+        bindtags .tray.all.$id [linsert [bindtags .tray.all.$id] 0 ChangeDrag]
+        set f .bar.numbers.$id
+        foreach w [list $f {*}[winfo children $f]] { bindtags $w [linsert [bindtags $w] 0 ChangeDrag] }
+        ztk::accessible $f -role button -name "Take [hud::title $id] out of the bar"
+        $f configure -takefocus 1
+    }
+    grid .tray.all -row 1 -column 0 -columnspan 3 -sticky ew -padx 9 -pady {0 6}
+    grid columnconfigure .tray 0 -weight 1
+    Fill
+    set ::screen::form ""
+    screen::layout
+}
+
+proc change::done {} {
+    variable open 0
+    Drop
+    destroy .tray
+    foreach id $::hud::order {
+        set f .bar.numbers.$id
+        foreach w [list $f {*}[winfo children $f]] { bindtags $w [lsearch -all -inline -exact -not [bindtags $w] ChangeDrag] }
+        app::class $f remove loose
+        ztk::accessible $f -role "" -name ""
+        $f configure -takefocus 0
+    }
+    focus .chart
+    screen::layout
+}
+
+# What the bar shows now, and what a person made of it
+proc change::Now {} { return $::hud::cells }
+proc change::Keep {ids} { hud::chosen $ids; after idle change::Fill }
+proc change::Add {id {at end}} {
+    set ids [lsearch -all -inline -exact -not [Now] $id]
+    Keep [linsert $ids $at $id]
+}
+# One number stays: an empty bar would be the choice of the app again.
+proc change::Take {id} {
+    set ids [lsearch -all -inline -exact -not [Now] $id]
+    if {$ids ne ""} { Keep $ids }
+}
+
+proc change::Fill {} {
+    if {![on]} return
+    set width [expr {[winfo width .chart] - 12 - 18}]
+    set x 0
+    set row 0
+    set column 0
+    set lines {}
+    foreach id $::hud::order {
+        set b .tray.all.$id
+        if {$id in [Now]} { place forget $b; app::class .bar.numbers.$id add loose; continue }
+        app::class .bar.numbers.$id remove loose
+        # The short name, where large text has no room for the long one
+        $b configure -text [hud::title $id]
+        if {[winfo reqwidth $b] > $width} { $b configure -text [lindex [dict get $::hud::data $id] 0] }
+        set w [winfo reqwidth $b]
+        if {$x && $x + $w > $width} { set x 0; incr row }
+        place $b -x $x -y [expr {$row * 54 + 3}]
+        incr x [expr {$w + 8}]
+        incr column
+    }
+    if {[on]} { .tray.all configure -height [expr {$column ? ($row + 1) * 54 : 0}] -width 10 }
+    screen::layout
+}
+
+# Above the bar, from the screen
+proc change::Place {x0 x1 above} {
+    if {![on]} return
+    place .tray -x $x0 -y $above -anchor sw -width [expr {$x1 - $x0}]
+    # The words and the two buttons share a line where they have room.
+    set one [expr {$x1 - $x0 >= $::screen::single - 12}]
+    .tray.title configure -wraplength [expr {$x1 - $x0 - ($one ? 260 : 30)}]
+    grid .tray.title -row 0 -column 0 -columnspan [expr {$one ? 1 : 3}] -sticky ew -padx 13 -pady 10
+    grid .tray.auto -row [expr {$one ? 0 : 2}] -column 1 -sticky e -pady [expr {$one ? 8 : {2 10}}]
+    grid .tray.done -row [expr {$one ? 0 : 2}] -column 2 -sticky e -padx {8 9} -pady [expr {$one ? 8 : {2 10}}]
+    foreach w {.zoom .follow .scale .picture .credit} { screen::Gone $w }
+    raise .tray
+    if {[winfo exists .alert]} { raise .alert }
+}
+
+# ---- The drag
+
+proc change::Id {w} { regexp {^\.(?:tray\.all|bar\.numbers)\.([a-z]+)} $w -> id; return $id }
+
+bind ChangeDrag <ButtonPress-1> { change::Press %W %X %Y; break }
+bind ChangeDrag <B1-Motion> { change::Move %X %Y; break }
+bind ChangeDrag <ButtonRelease-1> { change::Release %W %X %Y; break }
+bind ChangeDrag <Key-space> { change::Tap %W; break }
+bind ChangeDrag <Key-Return> { change::Tap %W; break }
+
+proc change::Press {w x y} {
+    variable held [list [Id $w] $x $y]
+    variable moves 0
+    variable slot -1
+}
+
+proc change::Move {x y} {
+    variable held
+    variable moves
+    variable slot
+    if {$held eq ""} return
+    lassign $held id x0 y0
+    if {!$moves} {
+        # A finger is never quite still.
+        if {hypot($x - $x0, $y - $y0) < 8} return
+        set moves 1
+        destroy .drag .gap
+        frame .drag
+        ztk::class .drag add card
+        label .drag.name -text [hud::title $id]
+        ztk::class .drag.name add row
+        pack .drag.name -padx 16 -pady 12
+        frame .gap
+        ztk::class .gap add gap
+        if {$id in [Now]} { app::class .bar.numbers.$id add away }
+    }
+    place .drag -x [expr {$x - [winfo rootx .]}] -y [expr {$y - [winfo rooty .] - 12}] -anchor s
+    raise .drag
+    set slot [Slot $x $y]
+    if {$slot < 0} { place forget .gap; return }
+    # The line shows where the number goes.
+    set ids [Now]
+    set last [expr {$slot >= [llength $ids]}]
+    set f .bar.numbers.[lindex $ids [expr {$last ? "end" : $slot}]]
+    place .gap -x [expr {[winfo rootx $f] - [winfo rootx .] + ($last ? [winfo width $f] : -9)}] -y [expr {[winfo rooty $f] - [winfo rooty .]}] -width 4 -height [winfo height $f]
+    raise .gap
+}
+
+# The place in the bar at the point X Y of the screen, or -1 outside of it
+proc change::Slot {x y} {
+    set b .bar
+    if {$y < [winfo rooty $b] - 10 || $y > [winfo rooty $b] + [winfo height $b] + 20 || $x < [winfo rootx $b] || $x > [winfo rootx $b] + [winfo width $b]} { return -1 }
+    set n 0
+    set best 0
+    set least 1e9
+    foreach id [Now] {
+        set f .bar.numbers.$id
+        set mid [expr {[winfo rootx $f] + [winfo width $f] / 2}]
+        # The line of cells that is nearest counts first.
+        set far [expr {abs($y - [winfo rooty $f] - [winfo height $f] / 2) * 4 + abs($x - $mid)}]
+        if {$far < $least} { set least $far; set best [expr {$x > $mid ? $n + 1 : $n}] }
+        incr n
+    }
+    return $best
+}
+
+proc change::Drop {} {
+    variable held {}
+    variable moves 0
+    destroy .drag .gap
+    foreach id $::hud::order { app::class .bar.numbers.$id remove away }
+}
+
+proc change::Release {w x y} {
+    variable held
+    variable moves
+    variable slot
+    if {$held eq ""} return
+    set id [lindex $held 0]
+    set moved $moves
+    set to $slot
+    Drop
+    if {!$moved} { Tap $w; return }
+    if {$to < 0} { if {$id in [Now]} { Take $id }; return }
+    set from [lsearch -exact [Now] $id]
+    if {$from >= 0 && $from < $to} { incr to -1 }
+    if {$from != $to} { Add $id $to }
+}
+
+proc change::Tap {w} {
+    set id [Id $w]
+    if {[string match .bar.* $w]} { Take $id } else { Add $id }
+}

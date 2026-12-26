@@ -12,7 +12,7 @@ too old.
 
 ## Choosing your waters
 
-Press **Charts** in the bar, and then **Charts from NOAA**. Press your water on the
+Press the three lines in the bar, then **Charts**, and then **Charts from NOAA**. Press your water on the
 map, or its name in the list. The line at the bottom shows the number of charts and the size.
 
 | Water | Charts | Download |

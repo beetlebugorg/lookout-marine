@@ -9,7 +9,7 @@ set root [file dirname [file dirname [file dirname [file normalize [info script]
 source [file join $root test/drive.tcl]
 source [file join $root test/core.tcl]
 source [file join $root test/app/plugins.tcl]
-foreach file {app letters motion net icons chart/gestures chart/ripple chart/menu chart/files chart/goto chart/font hud/cross hud/numbers hud/scale hud/picture hud/buttons hud/fix hud/work hud/what pick/report pick/aim pick/hold pick/hover alarm/sound alarm/banner library/ready page settings/chart setup/depths setup/flow setup/ready library/charts noaa/coast noaa/waters noaa/look online/links plugins boat/nearby boat/tables settings/advanced licenses about window single commands menu screen start splash glass rest} {
+foreach file {app letters motion net icons chart/gestures chart/ripple chart/menu chart/files chart/goto chart/font hud/cross hud/numbers hud/scale hud/picture hud/buttons hud/fix qr hud/here hud/change hud/tuck hud/work hud/what pick/report pick/aim pick/hold pick/hover alarm/sound alarm/banner library/ready page settings/chart setup/depths setup/flow setup/ready library/charts noaa/coast noaa/waters noaa/look online/links plugins boat/nearby boat/tables settings/advanced licenses about window single commands menu screen start splash glass rest} {
     source [file join $root app/$file.tcl]
 }
 set f [open [file join $root app/theme.css]]
@@ -107,7 +107,7 @@ proc core::screen {} {
     namespace eval ::lan { variable now {} on 1 }
     namespace eval ::core {
         variable state open building 0 withdrawn 0 view {-76.4767 38.9763 14 0} scale 25000.0 overscale 1.0 follow off courseup off
-        variable water [lrepeat 48 60] outdated {} fix {state live lon -76.4596 lat 38.9671} pins {} pinned {640 300} at {-76.4663 38.9702} symbol {} objects {} alerts {} danger {} remembered 0 plugins $::plugins table {} open 0 file {} config {} answer reconnecting scheme day mariner {} languages {} charts {} sets {} noaa {} here {} online {} pictures {} layers {} alone 0 added {} hull {} byhand 0 setup_done 0 setup_full 0 progress {state idle path {} done 0 total 0 chart {} reason {}} marks {} on {} full 0
+        variable water [lrepeat 48 60] outdated {} fix {state live lon -76.4596 lat 38.9671} pins {} pinned {640 300} at {-76.4663 38.9702} symbol {} objects {} alerts {} danger {} remembered 0 plugins $::plugins table {} open 0 file {} config {} answer reconnecting scheme day mariner {} languages {} charts {} sets {} noaa {} here {} online {} pictures {} layers {} alone 0 added {} hull {} byhand 0 setup_done 0 setup_full 0 setup_bar {} progress {state idle path {} done 0 total 0 chart {} reason {}} marks {} on {} full 0
     }
     boat {value 2.675 age 0.4 state live} {value 327.2 age 0.4 state live} {value 5.42 age 0.8 state live}
     does chart {verb args} {
@@ -187,7 +187,7 @@ proc core::screen {} {
         }
         return
     }
-    does setup {verb args} { if {$verb eq "damaged"} { return [expr {[info exists ::core::damaged] ? $::core::damaged : ""}] }; if {$args ne ""} { set ::core::setup_$verb $args }; return [set ::core::setup_$verb] }
+    does setup {verb args} { if {$verb eq "damaged"} { return [expr {[info exists ::core::damaged] ? $::core::damaged : ""}] }; if {$args ne ""} { set ::core::setup_$verb [lindex $args 0] }; return [set ::core::setup_$verb] }
     does alert {verb args} {
         switch $verb {
             list { return $::core::alerts }
@@ -326,13 +326,11 @@ proc screen_on {device args} {
     proc ::screen::insets {} { tk insets . }
     # The most tests are about the controls, so they show and stay. `at_rest`
     # gives the window that a person sees.
-    set ::screen::opened 1
-    set ::screen::stay 1
     screen::open
     drive::device $device
 }
 
-proc at_rest {} { set ::screen::stay 0; screen::turn 0; drive::Settle }
+proc at_rest {} { drive::Settle }
 
 set ::buoy {
     title "Lighted Buoy 5" subtitle "Annapolis Harbor Channel, port side" chip "" class BOYLAT cell US5MD1MC empty ""

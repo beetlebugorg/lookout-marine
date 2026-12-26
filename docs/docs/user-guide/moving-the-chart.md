@@ -31,8 +31,7 @@ Press the scale at the bottom left.
 
 ## Going to a position
 
-Choose **Go to a place…** in the menu, or press Ctrl+F. On a small screen, it is under
-**More**. Type the latitude first:
+Choose **Go to a place…** in the menu, or press Ctrl+F. Type the latitude first:
 
 - `38 58.3 N 76 27.7 W`
 - `38.9717, -76.4617`

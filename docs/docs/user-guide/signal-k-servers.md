@@ -14,7 +14,7 @@ A boat can have a Signal K server and a
 
 ## Adding a server
 
-Press **Boat data** in the bar. The servers have their own part, **Signal K
+Press the three lines in the bar, then **Boat data**. The servers have their own part, **Signal K
 servers**.
 
 - **Signal K on this device** is for a server on the same computer. One press
