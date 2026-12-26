@@ -18,6 +18,7 @@ ztk --headless --allow file,channels features.tcl -each      # a word for each o
 | `app/` | The tests of the screens. `ztk/ztcl.project` names the files that they use. |
 | `core/` | Scripts for the program `lookout` with the real core. |
 | `driver/` | The tests of these files. |
+| `smooth/` | The recorder of the motions, and the sheet of every interaction. |
 
 ## A test
 
@@ -44,3 +45,48 @@ Three checks are for each screen: `drive::small` gives the controls that are too
 - The drawing of the chart, and the core itself. The stand-in gives the answers that the test wrote.
 - The input, the menus, and the dialogs of each system.
 - The speed.
+
+## Every motion, recorded
+
+No part of the app changes its place or its size without a motion. `smooth/walk.sh` goes through each interaction of `smooth/list.tcl` in the true app, with a boat that a server makes up, and writes a report:
+
+```sh
+ztk/test/smooth/walk.sh zig-out/bin/lookout 390x844 /tmp/motions     # a phone, with no window
+ZTK_HEADLESS= ztk/test/smooth/walk.sh zig-out/bin/lookout 1280x800 /tmp/motions   # in a window, at the rate of the display
+```
+
+`/tmp/motions/index.html` has a line for each interaction. Each line leads to the page of that interaction: six pictures of it, a graph of each part that moves, and each part that is not even:
+
+| Word | What it is |
+|---|---|
+| Jump | A part is 3 points or more off in one picture, with no way to it. |
+| Step back | A part goes one way and then the other in the same motion. |
+| Too much at once | The first picture is more than a third of the way. |
+
+The rules that it tests, and the times of each motion, are in [`smooth/RULES.md`](smooth/RULES.md).
+
+### The golden
+
+`smooth/golden/SIZE.tsv` says what each motion should be at that size: the parts that move, how far, where they end, how long, and the form of the way. The broad gray line of each graph is the golden. `walk.sh` ends with 1 when a run is other than its golden: a part moves that did not, a part ends in another place, a way takes double the time, or a new part jumps.
+
+**The pictures are not in the project.** Only the numbers and the rules are. The report with its pictures is in the artifact `motions` of each nightly run, and `walk.sh` writes it into the folder that you name.
+
+A line `known` in a golden is a fault of today that waits for its repair. After a repair, or after a motion changed by design, look at each page of the report and then write the golden and its report anew (this needs python3 with Pillow, for the small pictures):
+
+```sh
+GOLDEN=write ztk/test/smooth/walk.sh zig-out/bin/lookout 390x844 /tmp/motions
+```
+
+The workflow `Motions` runs the three sizes each night and keeps the report as the artifact `motions`.
+
+### With a true window
+
+`ZTK_HEADLESS= sh test/smooth/walk.sh APP SIZE FOLDER` shows the window. Only then one more rule counts, "Not with the screen": the pictures of one motion come at one beat, so the longest time between two of them is not more than one and a half times the shortest. A motion that a timer steps fails it, and a motion with one step for each picture of the screen passes.
+
+### What it does not see
+
+On a slow computer the app leaves some motions out. In the recorder they are always on, so a busy machine and a free one give the same report.
+
+The recorder looks at the box of each widget each 4 ms (`smooth/smooth.tcl`). It does not see the chart, and not a fade or a move that the style sheet makes. With no window the rate of the pictures means nothing: for lost pictures, run it in a window on the device.
+
+A new interaction is one line of `smooth/list.tcl`: its name, its words, what brings the app to its start, and what a person does.
