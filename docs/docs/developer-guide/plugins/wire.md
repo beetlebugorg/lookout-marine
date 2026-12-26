@@ -16,7 +16,7 @@ UTF-8, and anything structured is JSON.
 
 Your module is `wasm32-freestanding`. A `wasm32-wasip1` module of another
 language loads too. The WASI that it gets is a floor for its language runtime and
-nothing more: [the WASI floor](#the-wasi-floor) below says exactly what works and
+nothing more: [the WASI floor](#the-wasi-floor) below lists exactly what works and
 what does not.
 
 Three files in Lookout are the real contract. Where this page disagrees with
@@ -25,7 +25,7 @@ the SDK, `src/plugin/broker.zig`
 implements every import, and `src/plugin/host.zig` parses every manifest. `src/plugin/wasm.zig` bounds WASI.
 
 The wire protocol version is **1**, and it is unstable:
-[what that means for you](index.md#the-abi-is-version-0-and-unstable). The last
+[what that means for you](index.md#the-wire-protocol-is-version-1-and-unstable). The last
 section is the raw module contract, for writing a library in another language.
 
 ## Event kinds
@@ -76,7 +76,7 @@ then.
 
 Losing `overlay.draw` is the case worth writing for. Cancel the timer that
 drives your scene, forget the diff you were keeping, because the host has
-already removed what it described, and post one status line saying why the
+already removed what it described, and post one status line with the reason why the
 chart is empty. Arm the timer again and send the whole scene when the grant
 comes back. There is no capability to request for `TABLE_UPDATE`, so a dialog
 on screen keeps filling throughout. Each SDK does all of this for you.
@@ -104,19 +104,21 @@ not trap.
 | `chrome_status` | `(ptr, len)` | none | Nothing. The host keeps the latest line per plugin. |
 | `alert` | `(ptr, len) -> i32` | `alerts.raise` | 0, or -1. |
 | `alert_clear` | `(ptr, len) -> i32` | `alerts.raise` | 0, also for a key that is not up, or -1. |
+| `table_declare` | `(ptr, len) -> i32` | none | 0, or -1. The manifest must declare a table with the same key. See [table_declare and table_update](#table_declare-and-table_update). |
+| `table_update` | `(ptr, len) -> i32` | none | The number of rows that changed, or -1 when the host refused the batch. |
 | `tcp_connect` | `(host_ptr, host_len, port: u32) -> i64` | `net.tcp-client` | A connection id at once, or -1. The resolve and the connect happen on the host's I/O thread; the outcome arrives as `TCP_CONNECTED` or `TCP_CLOSED`. |
 | `tcp_send` | `(id: i64, ptr, len) -> i32` | `net.tcp-client` | Bytes queued for writing, or -1 for an unknown connection or one belonging to another plugin. |
 | `tcp_close` | `(id: i64)` | none | Nothing, and no `TCP_CLOSED`: you asked, so you know. It can only close your own connection. |
-| `timer_set` | `(delay_ms: i64, periodic: u32) -> i64` | none | A timer id, or -1. A delay under 1 ms is raised to 1 ms. A periodic timer that fires late does not then fire a burst of catch-up ticks. |
+| `timer_set` | `(delay_ms: i64, periodic: u32) -> i64` | none | A timer id, or -1 when the plugin has 64 timers already. The host sets a delay outside 1 ms to 7 days to the nearest of the two. A periodic timer that fires late does not then fire a burst of catch-up ticks. |
 | `timer_cancel` | `(id: i64)` | none | Nothing. Cancelling another plugin's timer does nothing. |
 | `subscribe` | `(ptr, len) -> i32` | `vessel.read` | The number of paths, or -1. The payload is `["navigation.position",…]`. **One subscription per plugin**: calling again replaces the list. |
 | `ais_subscribe` | `() -> i32` | `ais.read` | 0, or -1. The current target set arrives on the next fanout tick rather than when a target next moves. |
 | `view_subscribe` | `() -> i32` | `view.read` | 0, or -1. The current view arrives as `VIEW_CHANGED` on the next fanout tick rather than when the mariner next pans. |
 | `bus_publish` | `(topic_ptr, topic_len, ptr, len) -> i32` | `bus.publish` + its topic list | Number of subscribers reached (never the publisher itself), or -1. Frames over 64 KiB are refused. There is no `bus_subscribe`: a `bus.read` grant is the subscription. |
 | `udp_open` | `(port: u32) -> i64` | `net.udp` | A socket id, or -1. The host binds the port on every interface and delivers each datagram as `UDP_DATA`. The port must be one your manifest's `net.udp` grant names, so port 0 is refused: an ephemeral port is not a port the mariner consented to. |
-| `udp_send` | `(id: i64, ptr, len, host_ptr, host_len, port: u32) -> i32` | `net.udp` | Bytes sent, or -1. The address is an **IP literal** (the host resolves no name here), so `255.255.255.255` works and `gateway.local` does not. |
+| `udp_send` | `(id: i64, ptr, len, host_ptr, host_len, port: u32) -> i32` | `net.udp` | Bytes sent, or -1. The address is an **IP literal** (the host resolves no name here), so `255.255.255.255` works and `gateway.local` does not. It must be on the boat's own network: a private address, a broadcast, or a multicast group that no router passes on. |
 | `udp_close` | `(id: i64)` | `net.udp` | Nothing. It closes only your own socket. |
-| `http_fetch` | `(ptr, len) -> i64` | `net.http` + its host list | A request id at once, or -1. The host fetches on a thread of its own and delivers exactly one `HTTP_RESPONSE` carrying that id. |
+| `http_fetch` | `(ptr, len) -> i64` | `net.http` + its host list | A request id at once, or -1. The host fetches on a thread of its own and delivers exactly one `HTTP_RESPONSE` carrying that id. A plugin has two fetches at once, and all plugins together have four. |
 | `ws_connect` | `(ptr, len) -> i64` | `net.ws` + its host list | A connection id at once, or -1. The host performs the handshake and delivers `WS_OPEN`, then `WS_DATA` per message, then `WS_CLOSED`. |
 | `ws_send` | `(id: i64, ptr, len) -> i32` | `net.ws` | Bytes queued, or -1. Text messages only. The host writes the frame on the connection's own thread, so this returns at once however slow the peer is. |
 | `ws_close` | `(id: i64)` | `net.ws` | Nothing. The host sends the close frame and still delivers `WS_CLOSED`. |
@@ -164,9 +166,11 @@ Check your spelling against the table above.
 Most capabilities are all-or-nothing. There is no subtree restriction:
 `vessel.publish` grants every path, not `navigation.*`.
 
-**`net.http` and `net.ws` are the exception: each carries a list of hosts.** You
-write the grant as an object rather than a name, and the plugin may reach the
-servers on that list and nothing else:
+**The network and the bus are the exception: each carries a list.** `net.http`,
+`net.ws` and `net.tcp-client` name hosts, `net.udp` names ports, and `bus.publish`
+and `bus.read` name topics. You
+write the grant as an object rather than a name, and the plugin may use what
+is on that list and nothing else:
 
 ```json
 "capabilities": ["storage", {"net.http": ["nomads.ncep.noaa.gov"]},
@@ -174,8 +178,8 @@ servers on that list and nothing else:
 ```
 
 The list exists so that a mariner can be told which servers a plugin reaches,
-rather than only that it reaches the internet. The bare names `"net.http"` and
-`"net.ws"` refuse the manifest, and so does an empty list.
+rather than only that it reaches the internet. A bare name such as `"net.http"`
+refuses the manifest, and so does an empty list.
 
 | Rule | Detail |
 |---|---|
@@ -215,7 +219,7 @@ this section lists all of it.
 
 **WASI is a floor for language runtimes, not a capability surface.** Every
 real thing a plugin does goes through a `lookout` import and is checked against
-your manifest. The two lists below say which calls work and which do not; read
+your manifest. The two lists below show which calls work and which do not; read
 them before debugging a call that failed.
 
 **What works**
@@ -261,6 +265,12 @@ out. A `value` is a number, a `{"lat":…,"lon":…}` object, or `null`. Strings
 booleans are refused rather than coerced, and the JSON text of one value is
 capped at 512 bytes. `null` means "this source has the path and no value for it
 right now".
+
+**Leave `ts` out when the value is from now.** An instrument has a clock of its own,
+and it can be wrong. Lookout compares `ts` with the clock of the computer. A value
+that is more than its staleness window old, or that far in the future, does not
+count, and the boat has no position from you. Send `ts` only for a value that you
+know to be older: the time of the computer (`lk.nowMs()`) minus its age.
 
 **Every unit crossing this boundary is SI.** Your instrument's unit is your
 problem: convert knots to metres per second before you publish, leave degrees as
@@ -325,7 +335,10 @@ the values land under your plugin.
 ```
 
 Only `mmsi` is required; the upsert merges each field it carries into the target
-it names. `sog` is **metres per second**, not knots. The AIS wire format reports
+it names. Send `"sog":null`, `"cog":null`, or `"heading":null` when the vessel reports
+that it has none: the host then forgets the last one, and measures the speed from the places
+that come. With a field left out, the last one counts for a minute more, as an old course or
+speed can hide a collision. `sog` is **metres per second**, not knots. The AIS wire format reports
 knots, and converting is the parsing plugin's job. An aid to navigation adds
 `"aton":true` and may add `"aton_type"` (0..31), `"virtual":true` and
 `"off_position"`. A target that has once reported as an aid stays one. A beacon of
@@ -464,17 +477,54 @@ and `detail` are free strings; the plugins that ship with Lookout use `starting`
 `running`, `degraded`, `notice` and `stopped`, which is a convention, not a rule.
 `notice` is for words that the mariner must read now, though the plugin works:
 the app shows its `detail` in the line at the top of the chart, 60 letters at
-most, until the plugin posts another state. The AIS plugin says "No ships heard
+most, until the plugin posts another state. The AIS plugin shows "No ships heard
 for 3 min" with it. The host
 writes `{"state":"disabled","detail":"<reason>"}` itself when it takes a plugin
 out of service.
 
 Your status is nearly the only thing you can put in front of a person away from
-the chart itself. Use it to say what you are doing, or what you are missing. It
+the chart itself. Use it to show what you are doing, or what you are missing. It
 reaches Lookout through `lookout_plugins_json`. If your settings include a list,
 a status can also carry one line per row. See
 [status items](#status-items-one-line-per-row). There are no jobs and no
 progress. An alarm belongs in [alert](#alert), not here.
+
+### table_declare and table_update
+
+A table is a dialog that the shell builds from your declaration. The manifest carries the
+same declaration in `tables`, and the host refuses a key that is not there.
+
+```json
+{"key":"targets","title":"AIS Targets","menu":"Vessels",
+ "columns":[{"key":"name","label":"Vessel","type":"text"},
+            {"key":"cpa","label":"CPA","type":"distance"}],
+ "sort":{"key":"cpa","ascending":true},"at":{"lat":"lat","lon":"lon"}}
+```
+
+A batch changes rows by their `id`, and removals come first. `band` 0 stands above
+`band` 1 for every order of the columns.
+
+```json
+{"key":"targets",
+ "upsert":[{"id":"899000101","band":0,"name":"GALLEON","cpa":124,"lat":38.96,"lon":-76.43}],
+ "remove":["899000404"]}
+```
+
+Values are SI: `distance` in metres, `speed` in metres per second, `bearing` in degrees
+true, `duration` in seconds. A `number` has no unit, a `text` is a string, and a `flag`
+is `"alarm"`, `"warning"`, or absent.
+
+| Limit | Value |
+|---|---|
+| Tables of one plugin | 4 |
+| Columns | 1 to 16 |
+| Rows | 512. A batch that goes over is refused whole. |
+| Key of a table, a column, or a row | 48 bytes |
+| Label of a column | 64 bytes |
+| Text in a cell | 96 bytes |
+| Batches | one in 900 ms for each table. One that comes earlier is refused. |
+
+Send rows only between `TABLE_OPEN` and `TABLE_CLOSED`.
 
 ### alert
 
@@ -523,11 +573,11 @@ call an answered alert is held for 120 seconds, and a raise with its key in that
 time makes no sound.
 
 An alert that nobody answered stays, and still sounds, until somebody answers
-it. A person who was below must learn that it happened. Lookout then says that the
+it. A person who was below must learn that it happened. Lookout then shows that the
 danger is over, and from when to when it was there. A raise in the meantime is the
 same alert again.
 
-An optional `body` says what happened, for the person who was below. It takes the
+An optional `body` has what happened, for the person who was below. It takes the
 place of the body of the alert, unless somebody has answered. It is cut at 240 bytes.
 
 It ends only the alert of your own plugin. An alert that was raised without a
@@ -630,11 +680,12 @@ not cache, so nothing purges it when the disk runs low.
 your memory. Call it with a zero-length buffer to learn the size, then call it
 again with a buffer that big:
 
+<!-- around: var last: []const u8 = ""; pub fn onUpdate() void { HERE last = value; } -->
 ```zig
-const size = lk.storageSize("last_run") orelse return;   // no such key
+const size = lk.raw.storageSize("last_run") orelse return;   // no such key
 var buf: [64]u8 = undefined;
 if (size > buf.len) return;
-const value = lk.storageGet("last_run", buf[0..size]) orelse return;
+const value = lk.raw.storageGet("last_run", buf[0..size]) orelse return;
 ```
 
 The return is the value's size in bytes, or -1 when there is no such key. The
@@ -688,8 +739,10 @@ only to a plugin that opens many files over a long run.
 Name the extensions you read, and the mariner's Open command routes those files
 to you:
 
-    "capabilities": ["files"],
-    "file_types": [".grib2", ".grb"]
+```json
+"capabilities": ["files"],
+"file_types": [".grib2", ".grb"]
+```
 
 The mariner opens a weather file the way they open a chart. They are not shown a
 list of plugins and never learn one was involved; you never learn there was a
@@ -748,7 +801,7 @@ Two rules decide what you do NOT get:
 | `id` | yes | 1 to 128 bytes. Your overlay namespace, your settings key, and the name Lookout knows you by. Reverse-DNS by convention. |
 | `name` | no | What Lookout would show a person. Defaults to the id. |
 | `api` | yes | Must be 1. |
-| `capabilities` | no | An array of the names above, plus `{"net.http": […]}` and `{"net.ws": […]}` for the two that carry a host list. Absent grants nothing. An unknown name refuses the manifest. |
+| `capabilities` | no | An array of the names above, plus an object such as `{"net.http": […]}` for each one that carries a list. Absent grants nothing. An unknown name refuses the manifest. |
 | `settings` | no | A v1 array of fields, or a v2 object of groups. At most 16 fields in total, and at most 16 columns in a list. |
 
 There is no `limits` block. Memory, time and queue budgets are the host's, they
@@ -756,10 +809,12 @@ are the same for every plugin, and a manifest cannot ask for more:
 
 | Limit | Value |
 |---|---|
-| Linear memory | 16 MiB (256 wasm pages). A module whose declared minimum memory is over the cap fails at load. |
+| Linear memory | 64 MiB (1024 wasm pages). A module whose declared minimum memory is over the cap fails at load. |
 | Interpreter stack | 64 KiB |
 | One module call | 5000 ms, then the watchdog terminates the instance |
 | Event queue | 1024 events per plugin; socket reads pause at 768 |
+| Sent bytes | 1 MiB each second, for `tcp_send`, `udp_send`, and `ws_send` together. Over it, the call answers -1. |
+| Log lines | 10 each second, and 20 at once. The host drops the rest and counts them. |
 | Module file | 8 MiB; manifest file 64 KiB |
 
 ### Settings schema v2
@@ -798,7 +853,7 @@ A field:
 | `default` | number | Required. Clamped into the range rather than refused. |
 | `default` | toggle | Required, and must be a JSON boolean. A toggle whose default is a number refuses the manifest. |
 | `default` | text | Optional, a string, at most 128 bytes. Absent means empty. |
-| `optional` | text | `true` says the mariner may leave it empty. Display only: what an empty value means is yours to decide. |
+| `optional` | text | `true` means the mariner may leave it empty. Display only: what an empty value means is yours to decide. |
 
 Schema v1 (`"settings"` as a bare array of fields) still parses. Those fields
 carry no group and land on `advanced`.
@@ -837,7 +892,7 @@ every edit and delivered like any other setting.
 | `item_fields` | Required, 1 to 16 columns, the same field kinds as above. A column called `id` refuses the manifest: the id is the host's. |
 | `footer` | The sentence under the section: what these rows are, and the one thing a mariner needs to know to fill one in. |
 | `add_label` | The wording on the button that adds a row: "Add Server", not "Add". |
-| `empty` | What the section says while it holds no rows. |
+| `empty` | The text of the section while it has no rows. |
 | `switch_key` | Which toggle column is the row's own on/off switch, drawn on the row's line rather than inside it. Absent means the first toggle column. Naming a column the list does not declare, or one that is not a toggle, refuses the manifest. |
 
 The last four are optional; the three strings are at most 240 bytes each, and a

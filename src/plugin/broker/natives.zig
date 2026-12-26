@@ -19,6 +19,7 @@ const testing = @import("testing.zig");
 
 const wasm = @import("../wasm.zig");
 const webio = @import("../webio.zig");
+const net = @import("../net.zig");
 const ais_store = @import("../aisstore.zig");
 
 const Cap = caps_mod.Cap;
@@ -192,6 +193,9 @@ fn applyAisUpsert(p: *Plugin, json: []const u8) i32 {
             .sog = jsonNum(o.get("sog")),
             .cog = jsonNum(o.get("cog")),
             .heading = jsonNum(o.get("heading")),
+            .no_sog = isNull(o.get("sog")),
+            .no_cog = isNull(o.get("cog")),
+            .no_heading = isNull(o.get("heading")),
             .name = switch (o.get("name") orelse std.json.Value{ .null = {} }) {
                 .string => |s| s,
                 else => null,
@@ -212,6 +216,11 @@ fn applyAisUpsert(p: *Plugin, json: []const u8) i32 {
         applied += 1;
     }
     return applied;
+}
+
+/// A field that is there and says null, and not one that is left out
+fn isNull(v: ?std.json.Value) bool {
+    return v != null and v.? == .null;
 }
 
 fn hostOverlay(env: Caller, ptr: [*c]const u8, len: u32) i32 {
@@ -459,8 +468,10 @@ fn hostUdpSend(
     if (!allow(p, .net_udp, "udp_send")) return -1;
     if (port == 0 or port > 65535) return -1;
     const data = bytes(ptr, len);
+    const host = bytes(host_ptr, host_len);
+    if (!allowTarget(p, host)) return -1;
     if (!p.chargeWire("udp_send", data.len)) return -1;
-    return p.broker.sendUdp(p.index, id, data, bytes(host_ptr, host_len), @intCast(port));
+    return p.broker.sendUdp(p.index, id, data, host, @intCast(port));
 }
 
 fn hostUdpClose(env: Caller, id: i64) void {
@@ -481,47 +492,10 @@ fn hostUdpClose(env: Caller, id: i64) void {
 /// is a sentence a mariner can weigh, and it still refuses the internet.
 pub const local_token = "local";
 
-/// Whether a URL's host is on the boat's own network. Judged from the TEXT, not
-/// from what it resolves to: the check runs before any lookup, and a resolver
-/// answer could change between the check and the connect.
-///
-/// It covers loopback, the three RFC 1918 ranges, RFC 3927 link-local, IPv6
-/// loopback, RFC 4193 unique-local and IPv6 link-local, and the `.local` names
-/// mDNS serves. A public name is not local however it resolves.
-pub fn isLocalHost(host: []const u8) bool {
-    if (std.ascii.eqlIgnoreCase(host, "localhost")) return true;
-    if (host.len > 6 and std.ascii.endsWithIgnoreCase(host, ".local")) return true;
-    if (std.mem.eql(u8, host, "::1")) return true;
-
-    if (std.mem.indexOfScalar(u8, host, ':') != null) {
-        // An IPv6 literal. fc00::/7 is unique-local, fe80::/10 link-local.
-        var lower: [8]u8 = undefined;
-        const n = @min(host.len, lower.len);
-        _ = std.ascii.lowerString(lower[0..n], host[0..n]);
-        const head = lower[0..n];
-        if (std.mem.startsWith(u8, head, "fc") or std.mem.startsWith(u8, head, "fd")) return true;
-        if (std.mem.startsWith(u8, head, "fe8") or std.mem.startsWith(u8, head, "fe9")) return true;
-        if (std.mem.startsWith(u8, head, "fea") or std.mem.startsWith(u8, head, "feb")) return true;
-        return false;
-    }
-
-    var parts: [4]u8 = undefined;
-    var count: usize = 0;
-    var it = std.mem.splitScalar(u8, host, '.');
-    while (it.next()) |piece| {
-        if (count == parts.len) return false;
-        parts[count] = std.fmt.parseInt(u8, piece, 10) catch return false;
-        count += 1;
-    }
-    if (count != 4) return false;
-    return switch (parts[0]) {
-        10, 127 => true,
-        172 => parts[1] >= 16 and parts[1] <= 31,
-        192 => parts[1] == 168,
-        169 => parts[1] == 254,
-        else => false,
-    };
-}
+/// Whether a URL's host is on the boat's own network. Judged from the TEXT, as the
+/// check runs before any lookup. A public name is not local however it resolves, and
+/// `net.dial` then refuses an address of the boat's network for it.
+pub const isLocalHost = net.isLocalHost;
 
 /// Whether one address is covered by a grant's list. `local` matches anything
 /// on the boat's own network; everything else is an exact, case-insensitive
@@ -564,6 +538,16 @@ fn allowPort(p: *Plugin, call: []const u8, port: u16) bool {
     p.denied += 1;
     p.broker.denied += 1;
     p.broker.say(level_err, p.id, "denied {s}: port {d} is not in the manifest's net.udp port list", .{ call, port });
+    return false;
+}
+
+/// Whether a UDP message may go to this address. The `net.udp` grant names the ports
+/// of this device and no other address, so it covers the boat's own network.
+fn allowTarget(p: *Plugin, host: []const u8) bool {
+    if (net.isLocalTarget(host)) return true;
+    p.denied += 1;
+    p.broker.denied += 1;
+    p.broker.say(level_err, p.id, "denied udp_send: {s} is not on the network of the boat", .{host});
     return false;
 }
 
@@ -648,7 +632,7 @@ fn hostHttpFetch(env: Caller, ptr: [*c]const u8, len: u32) i64 {
                     .string => |s| s,
                     else => continue,
                 };
-                if (!safeHeader(kv.key_ptr.*) or !safeHeader(value)) continue;
+                if (!safeHeader(kv.key_ptr.*) or !safeHeader(value) or webio.isOwnHeader(kv.key_ptr.*)) continue;
                 const name = alloc.dupe(u8, kv.key_ptr.*) catch break;
                 const val = alloc.dupe(u8, value) catch {
                     alloc.free(name);
@@ -1148,6 +1132,11 @@ test "a udp grant binds the ports it named and no others" {
     try t.expect(!allowPort(&p, "udp_open", 0));
     try t.expectEqual(@as(u32, 2), p.denied);
     try t.expect(fx.sink.has("denied udp_open: port 10111 is not in the manifest's net.udp port list"));
+
+    // A message goes to the boat's network, and not to the internet.
+    try t.expect(allowTarget(&p, "192.168.1.255"));
+    try t.expect(!allowTarget(&p, "8.8.8.8"));
+    try t.expectEqual(@as(u32, 3), p.denied);
 }
 
 test "the local token grants this boat's network and not the internet" {
@@ -1164,6 +1153,7 @@ test "the local token grants this boat's network and not the internet" {
     for ([_][]const u8{
         "nomads.ncep.noaa.gov",    "8.8.8.8",     "172.15.0.1", "172.32.0.1",
         "192.169.1.1",             "11.0.0.1",    "local",      "notlocal",
+        "010.0.0.1",               "10.0.0.+1",   "10.0..1",    "fd::1",
         "example.local.evil.test", "2001:db8::1", "",
     }) |h| try t.expect(!isLocalHost(h));
 }

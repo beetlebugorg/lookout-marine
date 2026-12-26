@@ -115,6 +115,70 @@ proc pick::Live {value} {
 
 # The same form as an object of the chart. How near a vessel comes stands first,
 # and a line that only repeats the title goes.
+# The words of the standard are British, and the app writes American: only in a name
+# of a row and in a value of a list of the standard, never in a text that the maker
+# of the chart wrote, as the name of a place.
+namespace eval pick {
+    variable american {Colour Color colour color Discoloured Discolored discoloured discolored Harbour Harbor harbour harbor Centreline Centerline centreline centerline}
+    variable listed {{yacht harbour/marina} {yacht harbor/marina} {fishing harbour} {fishing harbor} {service harbour} {service harbor} {historical artefacts} {historical artifacts}}
+}
+
+# The year of a notice has two digits: 50 to 99 are of the last century. The charts
+# of NOAA have notices from 1971 on.
+proc pick::Year {two} { expr {$two >= "50" ? "19$two" : "20$two"} }
+
+# The source of an object as the chart has it, in words for a sailor. It has four
+# parts: country, office, kind, and name. "12/25" in a notice is issue 12 of 2025,
+# and no date. A text of another form stays as it is: a chart of another country has
+# codes of its own.
+proc pick::Origin {text} {
+    # The charts write the kind and the words with large and small letters, and with
+    # spaces and commas where they like.
+    if {![regexp -nocase {^[A-Z]{2},[A-Z0-9]{2},(graph|reprt),\s*(.+)$} $text -> kind name]} { return $text }
+    set kind [string tolower $kind]
+    if {$kind eq "graph" && [regexp -nocase {^Chart (\S+)$} $name -> number]} { return "Paper chart $number" }
+    if {$kind eq "reprt"} {
+        if {[regexp -nocase {^(\d+)(?:st|nd|rd|th)?\s*CGD,?\s*LNM\s*(\d+)/(\d\d)$} $name -> district issue year]} {
+            return "Coast Guard District $district, Local Notice to Mariners [scan $issue %d] of [Year $year]"
+        }
+        if {[regexp -nocase {^LNM\s*(\d+)/(\d\d)$} $name -> issue year]} { return "Local Notice to Mariners [scan $issue %d] of [Year $year]" }
+        if {[regexp {^USCG Light List,?\s+(.+)$} $name -> volume]} { return "Coast Guard Light List, $volume" }
+    }
+    return "[expr {$kind eq "graph" ? "Drawing" : "Report"}] $name"
+}
+
+# The line below a report: the chart, the source, its date, and the scales. A short
+# fact stays in one piece, so the line breaks at a dot and leaves no word alone.
+proc pick::Foot {text} {
+    set facts {}
+    foreach fact [split [regsub -all {\s+\u00b7\s+} $text \u0001] \u0001] {
+        set fact [Origin $fact]
+        if {[string length $fact] <= 24} { set fact [string map [list " " \u00a0] $fact] }
+        lappend facts $fact
+    }
+    join $facts "\u00a0\u00b7 "
+}
+
+# The object THING of the chart with the words that a person reads
+proc pick::Plain {thing} {
+    variable american
+    variable listed
+    if {[dict exists $thing rows]} {
+        dict set thing rows [lmap r [dict get $thing rows] {
+            if {[dict exists $r label]} { dict set r label [string map $american [dict get $r label]] }
+            if {[dict exists $r value]} {
+                set parts [lmap v [split [dict get $r value] ,] { string trim $v }]
+                set known 0
+                foreach v $parts { incr known [dict exists $listed $v] }
+                if {$known} { dict set r value [join [lmap v $parts { expr {[dict exists $listed $v] ? [dict get $listed $v] : $v} }] ", "] }
+            }
+            set r
+        }]
+    }
+    if {[dict exists $thing footnote]} { dict set thing footnote [Foot [dict get $thing footnote]] }
+    return $thing
+}
+
 proc pick::Thing {value} {
     variable words
     set first {}
@@ -214,7 +278,7 @@ proc pick::Objects {mine at status value args} {
 
 proc pick::Show {list lon lat} {
     variable card
-    variable things $list
+    variable things [lmap thing $list { Plain $thing }]
     variable index 0
     variable place [list $lon $lat]
     variable fold 0
@@ -327,11 +391,11 @@ proc pick::Fill {} {
     }
     if {[dict get $known source] ne ""} { Source $t [dict get $known source] }
     $t configure -state disabled
-    $t tag configure label -font {Inter -14} -spacing1 8
-    $t tag configure value -font {Inter -16 bold}
+    $t tag configure label -font [letters 14] -spacing1 8
+    $t tag configure value -font [letters 16 bold]
     $t configure -tabs [expr {$column ? $column : ""}]
-    $t tag configure note -font {Inter -16} -spacing1 8
-    $t tag configure raw -font {Inter -14}
+    $t tag configure note -font [letters 16] -spacing1 8
+    $t tag configure raw -font [letters 14]
     # An open fold begins at the top, so a person sees its data at once.
     $t yview [expr {$fold ? "data" : "1.0"}]
     # What a press shows, so a person knows when all of them were there.
@@ -342,7 +406,7 @@ proc pick::Fill {} {
 # The place of the values, or 0 when they stand below their labels
 proc pick::Column {rows} {
     set all 0
-    foreach r $rows { set all [expr {max($all, [font measure {Inter -14} [dict get $r label]] + 14)}] }
+    foreach r $rows { set all [expr {max($all, [font measure [letters 14] [dict get $r label]] + 14)}] }
     expr {$all <= 165 ? $all : 0}
 }
 
@@ -354,7 +418,7 @@ proc pick::Beside {column value} {
     variable wide
     # The gaps at the sides and the scrollbar take 64, and 34 without its own column.
     set room [expr {($form ? 520 - 168 : $wide) - ($top ? 34 : 64) - $column}]
-    expr {$column && [string first \n $value] < 0 && [font measure {Inter -16 bold} $value] <= $room}
+    expr {$column && [string first \n $value] < 0 && [font measure [letters 16 bold] $value] <= $room}
 }
 
 # The height that all of the report needs in the width W
@@ -493,17 +557,22 @@ proc pick::Buttons {} {
     variable form
     variable things
     variable top
+    variable wide
     grid forget $card.next $card.copy
+    # A phone of 320 points has no room for the picture beside larger words.
+    $card.next configure -compound [expr {$wide < 300 && $::letters::now > 1.2 ? "none" : "left"}] -image [expr {$wide < 300 && $::letters::now > 1.2 ? "" : "icon-list"}]
     # Beside "3 more here" the narrow form has room for the picture alone.
     set short [expr {$top && [llength $things] > 1}]
-    if {[$card.copy cget -text] ne "Copied"} {
+    if {[$card.copy cget -image] eq "icon-chosen"} {
+        if {!$short} { $card.copy configure -image icon-copy -text Copied }
+    } elseif {[$card.copy cget -text] ne "Copied"} {
         $card.copy configure -text [expr {$short ? "" : "Copy"}]
         ztk::accessible $card.copy -name [expr {$short ? "Copy the report" : ""}]
     }
     grid columnconfigure $card.buttons 1 -weight [expr {!$short}]
     if {[llength $things] < 2} {
         grid $card.copy -in $card.buttons -row 0 -column 0 -columnspan 2 -sticky ew
-    } elseif {$form} {
+    } elseif {$form || (!$short && 2 * ([font measure [letters 17 bold] "Next: 9 of 99"] + 48) > $wide - 52)} {
         grid $card.next -in $card.buttons -row 0 -column 0 -columnspan 2 -sticky ew -pady {0 8}
         grid $card.copy -in $card.buttons -row 1 -column 0 -columnspan 2 -sticky ew
     } else {
@@ -527,7 +596,9 @@ proc pick::Text {thing} {
 # The last line of the text is the button of the fold, and its data below it.
 proc pick::Source {t source} {
     variable fold
-    button $t.fold -text [expr {$fold ? "Hide the data of the chart" : "Data of the chart"}] -font {Inter -16 bold} -padx 16 -command pick::Fold
+    variable form
+    variable wide
+    button $t.fold -text [expr {$fold ? "Hide the data of the chart" : "Data of the chart"}] -font [letters 16 bold] -padx 16 -wraplength [expr {max(120, ($form ? 520 - 168 : $wide) - 80)}] -command pick::Fold
     ztk::class $t.fold add press
     $t insert end \n
     $t window create end -window $t.fold -pady 10
@@ -561,6 +632,7 @@ proc pick::Copy {} {
     variable index
     variable card
     variable place
+    variable wide
     set thing [dict merge {title "" subtitle "" rows {} notes {} empty "" footnote ""} [lindex $things $index]]
     set lines [list [dict get $thing title]]
     if {[dict get $thing subtitle] ne ""} { lappend lines [dict get $thing subtitle] }
@@ -569,11 +641,14 @@ proc pick::Copy {} {
     foreach r [dict get $thing rows] { lappend lines "[dict get $r label]: [dict get $r value]" }
     clipboard clear
     clipboard append [join $lines \n]
-    $card.copy configure -text Copied
-    ztk::accessible $card.copy -name ""
+    # The picture alone gets a check, where the word has no room.
+    if {[$card.copy cget -text] eq "" && ($::letters::now > 1.03 || $wide < 300)} { $card.copy configure -image icon-chosen; ztk::accessible $card.copy -name Copied } else {
+        $card.copy configure -text Copied
+        ztk::accessible $card.copy -name ""
+    }
     after 1500 [list pick::Copied $card.copy]
 }
-proc pick::Copied {b} { if {[winfo exists $b]} { $b configure -text Copy; Buttons } }
+proc pick::Copied {b} { if {[winfo exists $b]} { $b configure -text Copy -image icon-copy; Buttons } }
 
 proc pick::close {} {
     variable card

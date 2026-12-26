@@ -19,6 +19,7 @@ const command = @import("../command.zig");
 const state = @import("../state.zig");
 const Call = command.Call;
 const Chart = chart.Chart;
+const Before = chart.Before;
 const Value = ztcl.Value;
 const Result = ztcl.Error!Value;
 
@@ -39,6 +40,7 @@ pub const run = command.area("chart", .{
     .go = go,
     .fit = fit,
     .glide = glide,
+    .motion = motion,
     .place = place,
     .water = water,
     .outdated = outdated,
@@ -115,11 +117,17 @@ fn courseup(c: Call) Result {
     return .empty;
 }
 
+/// A hand has the chart: a long way ends at its place.
+fn arrive() void {
+    if (ch().surface.arrive) |f| f();
+}
+
 // ---- Actions -----------------------------------------------------------------
 
 fn pan(c: Call) Result {
     try c.count(2, 2, "dx dy");
     const dx = try c.number(0);
+    arrive();
     try ch().pan(dx, try c.number(1));
     return .empty;
 }
@@ -127,6 +135,7 @@ fn pan(c: Call) Result {
 fn fling(c: Call) Result {
     try c.count(2, 2, "vx vy");
     const vx = try c.number(0);
+    arrive();
     try ch().act(flingJob, [2]f64{ vx, try c.number(1) });
     return .empty;
 }
@@ -137,6 +146,7 @@ fn zoom(c: Call) Result {
     try c.count(1, null, "steps ?-at {x y}? ?-ease bool?");
     const steps = try c.number(0);
     const o = try c.options(1, struct { at: ?[2]f64 = null, ease: bool = true });
+    arrive();
     try ch().act(zoomJob, Zoom{ .steps = steps, .at = o.at, .ease = o.ease });
     return .empty;
 }
@@ -145,6 +155,7 @@ fn rotate(c: Call) Result {
     try c.count(4, 4, "x0 y0 x1 y1");
     var p: [4]f64 = undefined;
     for (&p, 0..) |*x, i| x.* = try c.number(i);
+    arrive();
     try ch().act(rotateJob, p);
     return .empty;
 }
@@ -182,6 +193,21 @@ fn glide(c: Call) Result {
     try c.count(1, 1, "seconds");
     try ch().act(glideJob, try c.number(0));
     return .empty;
+}
+
+/// The two pictures of a long way as the widget drew them last, for a test: a
+/// dict with `kind`, and with `old` and `new`, each `{scale turn x y opacity}`.
+/// Empty when the chart is at its place.
+fn motion(c: Call) Result {
+    try c.count(0, 0, "");
+    const m = (if (ch().surface.motion) |f| f() else null) orelse return .empty;
+    const o = m.old();
+    const n = m.new();
+    return c.list(.{
+        "kind", @tagName(m.kind),
+        "old",  try c.list(.{ o.map.scale, o.map.turn, o.map.x, o.map.y, o.opacity }),
+        "new",  try c.list(.{ n.map.scale, n.map.turn, n.map.x, n.map.y, n.opacity }),
+    });
 }
 
 fn open(c: Call) Result {
@@ -300,24 +326,6 @@ fn pins(c: Call) Result {
 }
 
 // ---- Jobs, on the chart thread -------------------------------------------------
-
-/// The view before a move, and the glide from there after it.
-const Before = struct {
-    x: *Chart,
-    h: *core.Handle,
-    v: core.View = .{},
-
-    fn at(x: *Chart, h: *core.Handle) Before {
-        var b: Before = .{ .x = x, .h = h };
-        x.api.get_view(h, &b.v);
-        return b;
-    }
-
-    fn glideOn(b: Before) void {
-        const seconds = b.x.glide orelse return;
-        if (seconds > 0) b.x.api.glide_from(b.h, &b.v, seconds);
-    }
-};
 
 fn glideJob(x: *Chart, seconds: f64) void {
     x.glide = seconds;

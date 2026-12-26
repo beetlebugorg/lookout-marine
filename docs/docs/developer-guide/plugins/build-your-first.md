@@ -16,24 +16,52 @@ everything else: the subscription, the staleness window, the redraw timer, the
 difference between this picture and the last one, and the status line Lookout
 shows.
 
-`plugins/windline/` is this plugin, already in the tree. `zig build plugins`
-compiles it and does not install it: it is the worked example the recipes are
-checked against, and installed beside the shipped plugins it would draw a second
-line off own ship. You are going to write your own copy under your own id, so
-that yours is installed and you can change it without touching the reference.
-
 The walkthrough is in Zig, the language of the plugin SDK.
 
 ## Before you start
 
-- **Zig 0.17.** Lookout's build is Zig, and so is the walkthrough.
+- **Zig 0.17.0**, exactly this version, from
+  [ziglang.org/download](https://ziglang.org/download/). Lookout's build is Zig,
+  and so is the walkthrough.
 - **A checkout of Lookout.** Note the commit you are on: the ABI is unstable,
   and this is what you will pin to.
-- **macOS.** It is the only platform where the whole loop (build, harness, app)
-  has been run.
-- **A baked chart**, a `.pmtiles` file. If you do not have one,
-  [Getting your charts](../../user-guide/getting-started.md#getting-your-charts) takes
-  about ten minutes.
+- **The Vulkan library and a driver, on Linux.** On Debian and Ubuntu:
+  `sudo apt install libvulkan-dev`. A computer with no graphics card can draw with
+  the driver in software: `sudo apt install mesa-vulkan-drivers`.
+
+You need no chart. The build brings one of Annapolis.
+
+<!-- not here: plugins/downwind/; plugins/downwind/main.zig; test/annapolis.nmea -->
+
+## Making the plugin and seeing it on a chart
+
+Two commands make a plugin and draw it. The first writes the files. Give it an
+id and a name:
+
+```sh
+zig build new-plugin -- org.example.downwind "Downwind line"
+```
+
+The second builds the plugin and runs it over a chart, with a simulated boat in
+the harbour of Annapolis. The boat has a position, wind, and traffic:
+
+```sh
+zig build try-plugin
+```
+
+The first build takes some minutes, most of them for the chart engine. After a
+change of the plugin it takes some seconds.
+
+Open `try-plugin.png`. An orange dashed line goes out from the boat to the
+northeast, to where the wind blows. The red and the green lines are from the
+laylines, a plugin of Lookout.
+
+![The orange dashed line of the new plugin, between the red and the green layline](../../img/detail/downwind-line.webp)
+
+Change `lk.nm(1)` to `lk.nm(2)` in `plugins/downwind/main.zig`, and run the
+second command again. The line is longer.
+
+The rest of this page explains each part.
 
 ## Laying out the plugin directory
 
@@ -56,13 +84,15 @@ directory, is what the host loads.
 {
   "id": "org.example.downwind",
   "name": "Downwind line",
+  "version": "0.1.0",
   "api": 1,
   "capabilities": ["vessel.read", "overlay.draw"]
 }
 ```
 
-Use your own domain in the id. Only `name` is optional. `api` must be 1; the
-host refuses anything else. Leave `capabilities` out and your plugin is granted
+Use your own domain in the id. `name` and `version` are optional. Lookout shows
+both when a person installs your plugin. `api` must be 1; the host refuses
+anything else. Leave `capabilities` out and your plugin is granted
 nothing, which for this one means it cannot draw.
 
 A **capability** is a permission. Most of what your module can ask the host to do
@@ -86,11 +116,11 @@ manifest in a test. See
 `plugins/common/lk2.zig` is the plugin SDK. You import it as `lk2`.
 
 ```zig
-//! Downwind line: one dashed line 1 nm downwind from own ship.
+//! Downwind line: one dashed line downwind from own ship.
 //!
 //! The whole plugin. The library subscribes, ages both values against the
 //! 5 s window, runs `draw` once a second, and takes the line off the chart and
-//! says which instrument is missing when either one goes stale.
+//! names the instrument that is missing when either one goes stale.
 
 const lk = @import("lk2");
 
@@ -152,14 +182,10 @@ symbol and area calls, the settings struct, connections, and publishing.
 
 ## Compiling the plugin
 
-`zig build plugins` builds plugins **in Lookout's tree**. It walks a fixed list
-of directory names in `build.zig`, so add yours:
-
-```zig
-for ([_][]const u8{ "echo", "nmea0183", "signalk", "ownship", "ais", "laylines", "windline", "downwind" }) |name| {
-```
-
-Then:
+`zig build plugins` builds every directory of `plugins/` that has a `main.zig`,
+so yours is built with the others. It checks your manifest with the same code as
+Lookout. When the manifest is wrong, the build stops and prints the cause, for example
+`there is no capability "overlay.drow"`.
 
 ```sh
 zig build plugins
@@ -168,9 +194,8 @@ ls zig-out/plugins/
 # org.example.downwind.wasm
 ```
 
-There is no out-of-tree plugin project yet: no template, no package format and
-no `lkplug pack`. Building outside the tree means doing the same thing by hand.
-With Zig it is one command:
+Your plugin can also live in a repository of its own. Building it there is one
+command:
 
 ```sh
 zig build-exe -target wasm32-freestanding -Osmall -fno-entry -rdynamic \
@@ -183,16 +208,23 @@ what `lk.plugin` declared. The command emits `root.wasm`. Rename it to
 `plugins/common/` into your own project works too: `lk2.zig` and the three files
 under it import only `std`.
 
-The module is about 80 KB.
+The module is about 85 KB.
 
-The module is about 110 KB.
+To make a package of it, give the manifest and the module to the pack tool:
+
+```sh
+/path/to/lookout-marine/zig-out/bin/lookout-plugin-pack manifest.json root.wasm
+```
 
 ## Running the plugin in the harness
 
 The **dev harness** is Lookout's chart core running offscreen with the real
 plugin host inside it, plus a loopback TCP server that plays a recorded NMEA log
 to whichever plugin dials it. It is the fastest way to see your plugin work, and
-the only way to see it work without building a Mac app.
+it needs no app and no boat.
+
+`zig build try-plugin` runs it with the log and the plugins of this build. To
+give it a log of your own, or other plugins, build it and call it yourself:
 
 ```sh
 zig build plugin-dev
@@ -205,8 +237,8 @@ zig run tools/nmea_gen.zig -- test/annapolis.nmea      # write the replay log, o
     --view -76.4767,38.9763,15 --png downwind.png --print status
 ```
 
-Point `--chart` at your own `.pmtiles` file, and `--view` at water you have a
-chart for. The plugins load in sorted filename order, the `nmea0183` plugin
+Point `--chart` at a chart of yours, an ENC `.000` file or a baked `.pmtiles`
+file, and `--view` at the water of that chart. The plugins load in sorted filename order, the `nmea0183` plugin
 dials the loopback server, and the log plays at twenty times real time.
 
 The plugin directory must hold a publishing plugin as well as yours.
@@ -237,25 +269,42 @@ Read four things there.
   plugin goes to `running`. The `t` stamps are replay seconds, and `--rate`
   scales the log against the real staleness clocks, so the exact second moves
   with the rate; [the dev harness](dev-harness.md) explains.
-- **The empty detail** is your `draw` saying nothing. Call `c.status(…)` in it
+- **The empty detail** means that your `draw` posts no status. Call `c.status(…)` in it
   and your own words appear there instead.
-- **The object inventory** near the end says what is actually on the chart,
+- **The object inventory** near the end lists what is actually on the chart,
   under the id the host gave it: `<your plugin id>/<your object id>`.
-- **`0 denied call(s)`** means your manifest asked for everything your plugin
-  used. Any other number is a capability you forgot.
+- **The status** shows when a permission is missing, for example "not drawing:
+  permission to draw on the chart is off". Look there first when nothing is on
+  the chart. `denied call(s)` stays 0 then, because the SDK asks before it calls.
 
 `downwind.png` is the chart with your overlay drawn on it. Open it. It is the
 only way to find out that your line is in the wrong place, or the wrong colour,
 or a thousand miles away because you swapped a lat and a lon.
 
-The exit code is 0 only if a frame rendered and no plugin trapped.
+The exit code is 0 only if a frame rendered, each plugin loaded, and none
+trapped.
 
 [The dev harness](dev-harness.md) has every flag, the delta streams, and how to
 turn a run like this into a regression test.
 
-## Running the plugin in Lookout
+## Installing the plugin in Lookout
 
-Two environment variables are the whole install story for now.
+`zig build plugins` also writes a package, `zig-out/packages/org.example.downwind.lkplug`.
+A package is one file that holds your manifest and your module. It is what you
+give to another person.
+
+Open the settings, go to Plugins, and choose **Install a plugin**. You can also
+drop the package on the chart. Lookout shows what the plugin may do, in one
+sentence for each capability, and installs it when you agree. The plugin draws at
+once, with no restart.
+
+To install a newer copy, install the new package. Lookout shows which permissions
+the new copy adds.
+
+## Running the plugin from the build directory
+
+While you change the plugin, you can let Lookout load it from `zig-out/plugins`.
+Two environment variables do that.
 
 ```sh
 export LOOKOUT_PLUGINS=/path/to/lookout-marine/zig-out/plugins
@@ -263,14 +312,14 @@ export LOOKOUT_NMEA=127.0.0.1:10110
 open apple/build-mac/Build/Products/Debug/LookoutMarine.app   # or Run from Xcode
 ```
 
-[The macOS page](../macos.md) covers building that app if you do not have it
+[Building Lookout](../building.md) covers building that app if you do not have it
 yet.
 
 `LOOKOUT_PLUGINS` names a directory of `<id>.wasm` + `<id>.manifest.json`
 pairs. Plugins load while a chart opens, so open one: a fresh install with no
 chart shows no plugins until you do, and `LOOKOUT_OPEN=/path/to/chart.pmtiles`
 opens one at launch. `LOOKOUT_NMEA` is
-the one piece of configuration the host owns rather than the mariner: it reaches
+configuration that the host owns: it reaches
 the `nmea0183` plugin in its start config, and points it at your multiplexer or
 at a server replaying a log. An app that wants control of loading instead calls
 `lookout_plugins_load(h, dir)` and leaves the variable unset.
@@ -293,7 +342,7 @@ and tail the file. You will see:
 
 ```
 plugin org.example.downwind [error] load failed: ...
-plugin host [error] plugins: downwind not loaded: BadManifest
+plugin host [error] plugins: org.example.downwind not loaded: the manifest is refused: there is no capability "overlay.drow"
 ```
 
 On the iOS simulator, which reads paths on the host machine, the same directory

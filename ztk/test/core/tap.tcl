@@ -11,7 +11,7 @@ proc ask {args} { unset -nocomplain ::answer; {*}$args -command done; if {![info
 proc settle {} {
     # The answer of a question comes after the jobs before it.
     ask lookout::chart place 0 0
-    while {[lookout::chart state] in {none opening} || [lookout::chart building]} { set ::tick 0; after 20 {set ::tick 1}; vwait ::tick }
+    while {[lindex [lookout::chart state] 0] in {none opening} || [lookout::chart building]} { set ::tick 0; after 20 {set ::tick 1}; vwait ::tick }
 }
 # A view with the scale 1:N at LON LAT. The core moves in its own time.
 proc go {lon lat n} {

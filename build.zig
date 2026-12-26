@@ -180,11 +180,12 @@ fn androidLibcFile(b: *std.Build, ndk: []const u8, triple: []const u8, api: u32)
         \\include_dir={s}/usr/include
         \\sys_include_dir={s}/usr/include/{s}
         \\crt_dir={s}/usr/lib/{s}/{d}
+        \\cc_dir={s}/usr/lib/{s}/{d}
         \\msvc_lib_dir=
         \\kernel32_lib_dir=
-        \\gcc_dir=
+        \\darwin_sdk_dir=
         \\
-    , .{ sysroot, sysroot, triple, sysroot, triple, api });
+    , .{ sysroot, sysroot, triple, sysroot, triple, api, sysroot, triple, api });
     return b.addWriteFiles().add(b.fmt("android-libc-{s}.txt", .{triple}), content);
 }
 
@@ -216,6 +217,9 @@ fn cModule(
         tc.defineCMacro("_Nonnull", "");
         tc.defineCMacro("_Nullable", "");
         tc.defineCMacro("_Null_unspecified", "");
+        // Bionic wants the API level, which the triple of translate-c lacks:
+        // clang defines this macro from a versioned triple.
+        tc.defineCMacro("__ANDROID_MIN_SDK_VERSION__", b.fmt("{d}", .{target.result.os.version_range.linux.android}));
     }
     if (sysroot) |root| tc.addSystemIncludePath(.{ .cwd_relative = b.pathJoin(&.{ root, "usr/include" }) });
     return tc.createModule();
@@ -314,7 +318,8 @@ pub fn build(b: *std.Build) void {
         .optimize = optimize,
         .webp = use_webp,
         .libpng = use_libpng,
-        .sysroot = sysroot_opt,
+        // charttable finds the headers of the NDK through its sysroot.
+        .sysroot = if (sysroot_opt == null and is_android and android_ndk != null) ndkSysroot(b, android_ndk.?) else sysroot_opt,
     };
     const charttable_dep = (if (haveLocalDep(b, "charttable"))
         b.lazyDependency("charttable_local", charttable_args)
@@ -632,6 +637,7 @@ pub fn build(b: *std.Build) void {
         "src/shell/extent.zig",
         "src/settings.zig",
         "src/clock.zig",
+        "src/background.zig",
         "src/cachedir.zig",
         "src/chartsets.zig",
         "src/plugins.zig",
@@ -1199,6 +1205,7 @@ pub fn build(b: *std.Build) void {
         // in host.zig and broker.zig.
         "src/plugin/host.zig",
         "src/plugin/broker.zig",
+        "src/plugin/net.zig",
         "src/plugin/webio.zig",
         "src/plugin/host/install.zig",
         "src/plugin/host/manifest.zig",

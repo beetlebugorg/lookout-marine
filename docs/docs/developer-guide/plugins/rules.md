@@ -57,7 +57,7 @@ Record what the event gave you, and draw from a 1 Hz timer.
 
 The host applies every delete before every set, whatever order they are in inside
 the JSON. `lk.Overlay` makes you write them that way round too: it refuses a `del`
-that comes after a `symbol` or a `polyline`, and says so in the log, so that what
+that comes after a `symbol` or a `polyline`, and writes it to the log, so that what
 you read matches what happens.
 
 *One batch that deletes a stale target and sets a fresh one with the same id must
@@ -118,21 +118,33 @@ takes 4900 ms on every event is never stopped and is 4900 ms late forever. The w
 does not cover the plugin's start, which runs on the loading thread before the
 I/O thread exists.
 
-## A plugin that traps is disabled, not retried
+## A plugin that traps is stopped, and started again three times
 
 A trap, a watchdog kill, or the module failing to allocate memory for a payload
 takes the plugin out of service. Everything it contributed is erased: overlay
 objects, published values, AIS targets, sockets, timers, queued events. The
-status line says why.
+status line shows why.
 
 *A chartplotter that keeps drawing the last position a crashed plugin published
 is worse than one that draws nothing.*
 
-There is no restart and no backoff. The plugin is gone until Lookout restarts.
+Then Lookout starts the plugin again: after 1 second, after 5 seconds, and after
+30 seconds. A fourth trap leaves it off until Lookout restarts. Five minutes with
+no trap give the plugin its three tries back.
 
-## Memory is capped at 16 MiB
+A plugin that stays off does not go in silence. When it can raise alarms, or when
+it brought the position or a ship, Lookout sounds an alarm of its own: "NMEA 0183
+has stopped", and what is missing now.
 
-Linear memory is capped at 256 wasm pages at instantiation, and the interpreter
+An alarm of the plugin that nobody answered stays through all of this
+([Keeping an alarm through a crash](sdk/alerts.md#keeping-an-alarm-through-a-crash)).
+
+The new start is a new instance. It has its settings and its storage, and none of
+its globals. So keep in storage what must survive ([lk.saved](recipes.md#keeping-state-between-runs)).
+
+## Memory is capped at 64 MiB
+
+Linear memory is capped at 1024 wasm pages at instantiation, and the interpreter
 stack is 64 KiB. A module whose declared **minimum** memory is over the cap fails
 at load rather than at sea.
 
@@ -193,9 +205,15 @@ Check the returns. `subscribe` coming back -1 means you will receive nothing at
 all, so the right response is to fail `start`: a plugin that starts cleanly and
 then receives nothing is harder to diagnose than one that refuses to start.
 
-[The dev harness](dev-harness.md) prints `N denied call(s)` per plugin at the end
-of every run. It should be zero. If it is not, the fix is almost always one more
-name in your manifest's `capabilities`.
+Look at the status line of your plugin first. The Zig SDK asks for a permission
+before it makes the call. So a missing capability is no denied call: the plugin
+stays quiet, and its status is, for example, "not drawing: permission to draw
+on the chart is off".
+
+[The dev harness](dev-harness.md) prints the status and `N denied call(s)` for
+each plugin at the end of every run. A number other than zero is a call that the
+SDK did not check. In both cases, the fix is almost always one more name in your
+manifest's `capabilities`.
 
 ## Reconnecting is yours
 
@@ -215,8 +233,9 @@ datagram, never two joined and never one split.
 
 ## Name every server you reach
 
-`net.http` and `net.ws` are the only capabilities that carry an argument: the
-list of hosts you may reach. A URL outside the list returns -1 before a socket
+Each capability that reaches outward carries a list. `net.http`, `net.ws` and
+`net.tcp-client` name the hosts you may reach, and `net.udp` names the ports you
+may listen on. A bare name such as `"net.http"` refuses the manifest. A URL outside the list returns -1 before a socket
 opens, and the log line names the host you asked for.
 
 *A mariner cannot judge "this plugin may reach the internet", and naming the
@@ -276,13 +295,13 @@ wildcards: name the exact paths.
 ## Never be silent
 
 This is what every rule above comes back to. When your plugin cannot do its job,
-say so, in the place a person will look:
+show it, in the place a person will look:
 
 - Post a `degraded` status line and name **every** missing input. "no wind" while
   the GPS is also out sends the mariner after the wrong instrument.
 - Take the drawing off the chart. Stale geometry that still looks current is the
   failure mode that puts a boat on a rock.
-- Say when a choice was made, not just when something broke. With its alarm
+- Show when a choice was made, not just when something broke. With its alarm
   switched off, the `ais` plugin posts "alarms off" rather than a count of zero,
   because a mariner has to be able to see that the silence was chosen and not
   broken.

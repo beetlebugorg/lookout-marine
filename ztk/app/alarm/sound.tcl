@@ -4,6 +4,7 @@
 #
 #   siren::sound KIND     alarm, over, or "" to stop
 #   siren::works          0 when this computer made no sound at the last try
+#   siren::changed        a command for when that changes at a later beep
 
 namespace eval siren {
     variable every {alarm 10000 over 30000}
@@ -12,6 +13,7 @@ namespace eval siren {
     variable kind ""
     variable next ""
     variable works 1
+    variable changed ""
     variable notes {}
 }
 
@@ -34,14 +36,28 @@ proc siren::Strike {} {
     variable song
     variable works
     variable notes
-    set next [after [dict get $every $kind] siren::Strike]
+    set next [after [dict get $every $kind] siren::Again]
     set before $works
     set works [expr {![catch {
-        if {[::ztcl::audio cget -device] eq "none"} { ::ztcl::audio configure -device default }
+        if {[::ztcl::audio cget -device] eq "none"} {
+            # On a phone an alarm has its own volume, and that of music can be at zero.
+            # It must be set before the device opens. An older ztcl does not have it.
+            catch { ::ztcl::audio configure -category alarm }
+            ::ztcl::audio configure -device default
+        }
         foreach {f at} [dict get $song $kind] {
             if {![dict exists $notes $f]} { dict set notes $f [::ztcl::audio load -wave square -freq $f -length 120 -attack 5 -release 5] }
             ::ztcl::audio play [dict get $notes $f] -in $at
         }
     } message]}]
     if {!$works && $before} { puts stderr "alarm: no sound: $message" }
+}
+
+# A loudspeaker can go or come while the alarm sounds, and the banner says which.
+proc siren::Again {} {
+    variable works
+    variable changed
+    set before $works
+    Strike
+    if {$works != $before} { {*}$changed }
 }

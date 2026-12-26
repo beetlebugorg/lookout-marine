@@ -215,6 +215,12 @@ fn uint(comptime T: type, s: []const u8) ?T {
     return std.fmt.parseInt(T, s, 10) catch null;
 }
 
+/// Minutes of latitude in meters
+fn minutes(s: []const u8) ?f64 {
+    const n = num(s) orelse return null;
+    return if (std.math.isFinite(n)) n * 1852.0 else null;
+}
+
 /// `ddmm.mmmm` plus a hemisphere letter, in signed degrees.
 fn latlon(v: []const u8, hemi: []const u8) ?f64 {
     if (v.len == 0 or hemi.len != 1) return null;
@@ -436,6 +442,15 @@ pub const Vhw = struct {
     stw_mps: ?f64,
 };
 
+pub const Dtm = struct {
+    /// The datum of the positions: a code of three letters, or empty.
+    code: []const u8,
+    /// How far these positions are from those on WGS 84. The sentence has minutes,
+    /// and both are as meters of latitude here: `datum.zig` makes the second shorter.
+    lat_m: ?f64,
+    lon_m: ?f64,
+};
+
 pub const Mtw = struct {
     /// Water temperature in KELVIN. The sentence carries celsius.
     temp_k: ?f64,
@@ -548,6 +563,7 @@ pub const Sentence = union(enum) {
     mtw: Mtw,
     vlw: Vlw,
     xdr: Xdr,
+    dtm: Dtm,
     vdm: Vdm,
 };
 
@@ -656,6 +672,12 @@ pub fn parse(line: []const u8) Error!Sentence {
         .heading_true = if (eq(f.get(2), "T")) num(f.get(1)) else null,
         .heading_mag = if (eq(f.get(4), "M")) num(f.get(3)) else null,
         .stw_mps = speedIn(f.get(5), f.get(6)) orelse speedIn(f.get(7), f.get(8)),
+    } };
+
+    if (eq(kind, "DTM")) return .{ .dtm = .{
+        .code = f.get(1),
+        .lat_m = minutes(f.get(3)),
+        .lon_m = minutes(f.get(5)),
     } };
 
     if (eq(kind, "MTW")) return .{ .mtw = .{
@@ -1382,6 +1404,15 @@ test "an XDR list walks whole quadruples and stops at a partial one" {
     // An XDR with no list at all yields nothing and does not error.
     var empty = (try parse("$IIXDR,*62")).xdr.iterator();
     try testing.expect(empty.next() == null);
+}
+
+test "DTM names the datum of the positions and how far it is from WGS 84" {
+    const d = (try parse("$GPDTM,TOY,,0.19,S,0.2,E,0.0,W84*51")).dtm;
+    try testing.expectEqualStrings("TOY", d.code);
+    try expectNear(0.19 * 1852.0, d.lat_m, 1e-6);
+    try expectNear(0.2 * 1852.0, d.lon_m, 1e-6);
+    try testing.expectEqualStrings("W84", (try parse("$GPDTM,W84,,0.0,N,0.0,E,0.0,W84*6F")).dtm.code);
+    try testing.expect((try parse("$GPDTM,EUR,,,,,,,W84*53")).dtm.lat_m == null);
 }
 
 test "MTW is water temperature in kelvin" {

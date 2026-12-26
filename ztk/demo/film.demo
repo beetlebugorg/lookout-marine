@@ -1,0 +1,26 @@
+# The film at the top of the website. A person sails into Annapolis with the app on
+# a computer, asks what a buoy is, looks around the harbor, comes back to the boat,
+# and puts the app in the colors of the night. About 40 seconds in one take. It
+# needs the charts of NOAA for Maryland, prepared before, and scripts/film.sh films it.
+way 38.9620 -76.4540  38.9676 -76.4590  38.9717 -76.4611  38.9746 -76.4638  38.9768 -76.4644  38.9780 -76.4657  38.9791 -76.4668  38.9786 -76.4692  38.9768 -76.4708  38.9752 -76.4722
+boat 1780 5
+start 38.9768 -76.4652 16.2
+wait 2.5
+# What is that? Annapolis Harbor Channel Buoy 8
+tap 38.97821 -76.46503
+wait 3
+tap "Close the report"
+wait 0.5
+# The whole harbor
+zoom -1.6 1.8
+wait 1
+move 38.9760 -76.4775 1.6
+wait 0.8
+wait 1
+# And where are we now?
+back 1.5
+wait 0.5
+zoom 1.4 1.5
+wait 2
+tap Night
+wait 7

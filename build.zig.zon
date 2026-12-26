@@ -11,16 +11,16 @@
         // dependency is fetched automatically, so a fresh clone of this repo
         // alone builds. Bump the commit + hash here to move the pin.
         .tile57 = .{
-            .url = "git+https://github.com/beetlebugorg/tile57#14011d2beeae34898baff08ed9e169a703891028",
-            .hash = "tile57-0.0.0-dev-SAveCNgzhQGdw7vICgrBU4V1JUTpLZnjuAzPQxwqWmHq",
+            .url = "git+https://github.com/beetlebugorg/tile57#68776af1d8b2012acc34e1bec83dd6ab2e89dd52",
+            .hash = "tile57-0.0.0-dev-SAveCG9ghQGMoiK5yIyq7YyEcwjIId3BMw-i8G9ykA1R",
             .lazy = true,
         },
         .tile57_local = .{ .path = "../tile57", .lazy = true },
         // charttable draws the chart: it holds the style, the tile sources, the
         // tessellators and the GPU. Same local-or-pinned pair as tile57.
         .charttable = .{
-            .url = "git+https://github.com/beetlebugorg/charttable?ref=main#13cb5d591b8416309f4d43253ee41b927516d498",
-            .hash = "charttable-0.0.0-dev-3P4mHiZrMwB1diTARTuB2LBckn6cjcpARO-bp-8mnhCz",
+            .url = "git+https://github.com/beetlebugorg/charttable?ref=main#c4540591f0d83e31aaabc20faf65c72f68d95069",
+            .hash = "charttable-0.0.0-dev-3P4mHtbTNAAfe6wXsMCdXI50RU4RK27pDxxY4RekPJEn",
             .lazy = true,
         },
         .charttable_local = .{ .path = "../charttable", .lazy = true },

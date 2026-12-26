@@ -837,6 +837,77 @@ fn picksHave(ov: *overlay.Store, text: []const u8) bool {
     return false;
 }
 
+test "a ship that sailed away and then comes near with no course rings" {
+    var rig = try Rig.init(std.testing.allocator);
+    defer rig.deinit();
+    try rig.start();
+    // It is 3 km off to the east and goes east.
+    try publishOwnShip(rig.vessels, 0);
+    try rig.ais.upsert(.{ .mmsi = target_mmsi, .lat = latAt(0), .lon = lonAt(3_000), .sog = closing_mps, .cog = 90, .ts_ms = broker.wallMs() }, test_source);
+    try waitForColor(&rig, target_mmsi, .target);
+    // It is 800 m off and does not say where it goes. The old course would say: away.
+    try publishOwnShip(rig.vessels, 0);
+    try rig.ais.upsert(.{ .mmsi = target_mmsi, .lat = latAt(0), .lon = lonAt(800), .sog = closing_mps, .no_cog = true, .no_heading = true, .ts_ms = broker.wallMs() }, test_source);
+    try waitFor(rig.log, alarmed);
+}
+
+test "a ship that stops to send its speed rings by the way it makes" {
+    var rig = try Rig.init(std.testing.allocator);
+    defer rig.deinit();
+    try rig.start();
+    // From Iris: a ship ahead goes away, faster than the boat behind it.
+    var ship: aisstore.Update = .{ .mmsi = target_mmsi, .lat = latAt(700), .lon = base_lon, .sog = 2 * closing_mps, .cog = 0, .heading = 0, .ts_ms = broker.wallMs() - 100_000 };
+    try publishOwnShip(rig.vessels, 0);
+    try rig.ais.upsert(ship, test_source);
+    try waitForColor(&rig, target_mmsi, .target);
+    // Then it sends no speed, and makes 10 m in each ten seconds.
+    ship.sog = null;
+    ship.no_sog = true;
+    for (1..11) |i| {
+        ship.lat = latAt(700 + 10 * @as(f64, @floatFromInt(i)));
+        ship.ts_ms += 10_000;
+        try rig.ais.upsert(ship, test_source);
+    }
+    try publishOwnShip(rig.vessels, 0);
+    try waitFor(rig.log, alarmed);
+}
+
+test "a ship with no speed and no course that stood for ten minutes and then comes rings" {
+    var rig = try Rig.init(std.testing.allocator);
+    defer rig.deinit();
+    try rig.start();
+    // From Iris. The boat lies still, and the ship 900 m from it begins to move.
+    var place: [96]u8 = undefined;
+    const at = try std.fmt.bufPrint(&place, "{{\"lat\":{d:.7},\"lon\":{d:.7}}}", .{ latAt(0), base_lon });
+    try rig.vessels.set("navigation.position", at, broker.wallMs(), test_source);
+    var ship: aisstore.Update = .{ .mmsi = target_mmsi, .lat = latAt(900), .lon = base_lon, .no_sog = true, .no_cog = true, .no_heading = true, .ts_ms = broker.wallMs() - 620_000 };
+    for (0..61) |_| {
+        try rig.ais.upsert(ship, test_source);
+        ship.ts_ms += 10_000;
+    }
+    try waitForColor(&rig, target_mmsi, .target);
+    try std.testing.expect(!alarmed(rig.log));
+    ship.lat = latAt(870);
+    try rig.ais.upsert(ship, test_source);
+    try rig.vessels.set("navigation.position", at, broker.wallMs(), test_source);
+    try waitFor(rig.log, alarmed);
+}
+
+test "a ship with no speed that comes with 0.3 m/s rings before it is there" {
+    var rig = try Rig.init(std.testing.allocator);
+    defer rig.deinit();
+    try rig.start();
+    // From Iris. The boat lies still, and the ship is 120 m from it.
+    var place: [96]u8 = undefined;
+    const at = try std.fmt.bufPrint(&place, "{{\"lat\":{d:.7},\"lon\":{d:.7}}}", .{ latAt(0), base_lon });
+    try rig.vessels.set("navigation.position", at, broker.wallMs(), test_source);
+    for (0..12) |i| {
+        const m: f64 = @floatFromInt(120 - 3 * i);
+        try rig.ais.upsert(.{ .mmsi = target_mmsi, .lat = latAt(m), .lon = base_lon, .cog = 180, .no_sog = true, .ts_ms = broker.wallMs() - 110_000 + 10_000 * @as(i64, @intCast(i)) }, test_source);
+    }
+    try waitFor(rig.log, alarmed);
+}
+
 test "a ship with no course rings inside the limit, and is over when it is clear" {
     var rig = try Rig.init(std.testing.allocator);
     defer rig.deinit();
@@ -1055,4 +1126,36 @@ test "a person has the alarm at once, also when Lookout has just refused a ship"
         }
     }.ready);
     try must(broker.monoMs() - from < 3_000, "the person has the alarm at once");
+}
+
+/// Boats at their moorings that own ship passed a moment ago, 16 in a row.
+fn publishHarbor(ais: *aisstore.AisStore, count: usize) !void {
+    for (0..count) |i| try ais.upsert(.{
+        .mmsi = 899100000 + @as(u32, @intCast(i)),
+        .lat = latAt(-25 - 12 * @as(f64, @floatFromInt(i / 16))),
+        .lon = lonAt(25 + 12 * @as(f64, @floatFromInt(i % 16))),
+        .sog = 0,
+        .cog = 0,
+        .ts_ms = broker.wallMs(),
+    }, test_source);
+}
+
+test "a ship that comes sounds behind any number of nearer ships, and shows" {
+    // The most that Lookout keeps is 4096. The ship that comes is one of them.
+    for ([_]usize{ 255, 256, 2000, 4095 }) |count| {
+        var rig = try Rig.init(std.testing.allocator);
+        defer rig.deinit();
+        try rig.start();
+
+        try publishOwnShip(rig.vessels, 0);
+        try publishHarbor(rig.ais, count);
+        try publishTarget(rig.ais, target_mmsi, "SPECKLED KETTLE", gap_m, offset_m);
+        waitFor(rig.log, alarmed) catch |e| {
+            std.debug.print("\nno alarm behind {d} ships\n", .{count});
+            return e;
+        };
+        try must(rig.log.count("AIS CPA alarm") == 1, "only the ship that comes sounds");
+        try waitForColor(&rig, target_mmsi, .target_danger);
+        try must(!rig.log.has("trapped"), "nothing trapped");
+    }
 }

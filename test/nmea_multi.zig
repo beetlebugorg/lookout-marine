@@ -713,3 +713,56 @@ test "XDR, MTW and VLW reach the store in SI" {
     try must(!log.has("trapped"), "nothing trapped");
     try must(!log.has("denied"), "no grant was refused");
 }
+
+// ---------------------------------------------------------------------------
+// a ship that has no course now
+// ---------------------------------------------------------------------------
+
+/// From Iris: a report of type 1 at 10 knots, with 360 for the course and 511 for the
+/// heading. Both stand for "not available".
+const no_course_lines = [_][]const u8{"!AIVDM,1,1,,A,11mg=5@01TP4WqPFD>@>4?v00000,0*2C"};
+const no_course_mmsi = 123456789;
+
+test "an AIS report with no course takes the old course of the ship away" {
+    const alloc = std.testing.allocator;
+
+    var tmp = std.testing.tmpDir(.{ .iterate = true });
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(io, .{ .sub_path = nmea_id ++ ".wasm", .data = nmea_wasm });
+    try tmp.dir.writeFile(io, .{ .sub_path = nmea_id ++ ".manifest.json", .data = nmea_manifest });
+    const dir_path = try std.fmt.allocPrint(alloc, ".zig-cache/tmp/{s}", .{tmp.sub_path});
+    defer alloc.free(dir_path);
+
+    var feed = Feed{ .lines = &no_course_lines };
+    try feed.open();
+    defer feed.close();
+
+    var vessels = try vstore.Store.init(alloc);
+    defer vessels.deinit();
+    var ais = aisstore.AisStore.init(alloc);
+    defer ais.deinit();
+    try ais.upsert(.{ .mmsi = no_course_mmsi, .lat = 10, .lon = 10, .sog = 5, .cog = 90, .heading = 90, .ts_ms = broker.wallMs() - 60_000 }, 90);
+    var br = broker.Broker.init(alloc, &vessels, &ais, .{});
+    defer br.deinit();
+    var log = LogSink{ .alloc = alloc };
+    defer log.text.deinit(alloc);
+    br.setLog(&log, LogSink.write);
+
+    var h = host.Host.init(alloc, &br, .{ .nmea_host = "" });
+    defer h.deinit();
+    try h.loadDir(dir_path);
+    try h.start();
+    defer h.stop();
+    var cfg: [160]u8 = undefined;
+    try h.configSet(nmea_id, try std.fmt.bufPrint(&cfg, "{{\"connections\":[{{\"id\":\"c\",\"name\":\"AIS\",\"host\":\"127.0.0.1\",\"port\":{d},\"enabled\":true}}]}}", .{feed.port}));
+
+    try waitFor(&ais, struct {
+        fn ready(s: *aisstore.AisStore) bool {
+            return s.get(no_course_mmsi).?.lat.? != 10;
+        }
+    }.ready);
+    const ship = ais.get(no_course_mmsi).?;
+    try std.testing.expectEqual(null, ship.cog);
+    try std.testing.expectEqual(null, ship.heading);
+    try std.testing.expectApproxEqAbs(5.14, ship.sog.?, 0.01);
+}

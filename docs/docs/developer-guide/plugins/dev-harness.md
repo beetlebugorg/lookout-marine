@@ -17,8 +17,23 @@ Nothing about the plugin layer is simulated: it uses the same broker, stores,
 overlay engine and watchdog as Lookout. What is missing is Lookout's window and a
 real boat.
 
+<!-- not here: test/annapolis.nmea -->
+
+For a first look, one command builds your plugins, makes a log, and runs the
+harness for 60 seconds of the log. What you write after `--` goes to the harness,
+and wins over the command itself:
+
 ```sh
-zig build plugin-dev            # zig-out/bin/lookout-plugin-dev
+zig build try-plugin
+```
+
+It draws a chart of Annapolis that comes with the build. To use another one, add
+`-- --chart PATH --view LON,LAT,ZOOM`.
+
+For everything else, build the harness and call it yourself:
+
+```sh
+zig build plugin-dev     # zig-out/bin/lookout-plugin-dev
 
 ./zig-out/bin/lookout-plugin-dev \
     --chart ~/Charts/ENC_ROOT/US5MD1MC/US5MD1MC.pmtiles \
@@ -33,7 +48,8 @@ It needs the plugin host, which each build has unless you give `-Dplugins=false`
 
 | Flag | Meaning |
 |---|---|
-| `--chart PATH` | A baked `.pmtiles` archive or a directory of them. Repeatable; several charts compose. A bare path with no flag is read as a chart too. |
+| `--chart PATH` | A chart: an ENC `.000` file, a baked `.pmtiles` archive, or a directory of archives. The harness bakes a `.000` file for each run. Repeatable; several charts compose. A bare path with no flag is read as a chart too. |
+| `--sample PATH` | The chart to use when no `--chart` is given. `try-plugin` gives the one of Annapolis here. |
 | `--plugins DIR` | The plugin directory: `<id>.wasm` beside `<id>.manifest.json`. Without it the chart runs alone. |
 | `--replay FILE` | A NMEA 0183 log to serve on the loopback listener. |
 | `--rate X` | Replay speed, times real time. Default 1. `0` serves as fast as the socket takes it. |
@@ -43,14 +59,16 @@ It needs the plugin host, which each build has unless you give `-Dplugins=false`
 | `--width W --height H` | Render size in pixels. Default 1600x1200. |
 | `--scheme day\|dusk\|night` | The palette. Default day. Run night to see what your colour tokens actually look like. |
 | `--print WHAT` | One of `all`, `deltas`, `overlay`, `alert`, `status`. Default `all`. |
+| `--table ID:KEY[:SORT[:desc]]` | Open a table that a plugin declares for the whole run, and sort it by a column. A plugin fills a table only while it is open. |
 | `--set-config [SECONDS@]ID JSON` | Change a plugin's settings, optionally at a replay second. Repeatable, applied in order. |
 | `--grant-file [SECONDS@]ID PATH` | Hand a plugin a file, optionally at a replay second, and print the handle it was given. |
 | `-h`, `--help` | The usage text. |
 
 Every filter also prints every error line, so a filter never hides a trap.
 
-Exit code 0 only when at least one frame rendered and no plugin trapped; 1 for a
-trap or no frame; 2 for a bad invocation or a chart that will not open.
+Exit code 0 only when at least one frame rendered, every plugin loaded, and none
+trapped; 1 for a trap, a plugin that did not load, or no frame; 2 for a bad
+invocation or a chart that will not open.
 
 ## How the plugins find the log
 
@@ -64,7 +82,7 @@ The log is served group by group, paced by its own timestamps at `rate` times
 real time, and the socket is then held open: an EOF would send the `nmea0183`
 plugin into its reconnect backoff and the log would replay from the start.
 
-If nothing dials the listener within five seconds the harness says so, because
+If nothing dials the listener within five seconds the harness reports it, because
 the replay clock cannot advance and the run would otherwise sit there until the
 wall-clock cap.
 
@@ -72,7 +90,7 @@ wall-clock cap.
 reconnect delays and the AIS fanout all run on real time. At `--rate 20` a
 410-second replay takes 20 real seconds, so the own-ship track holds about 20
 points instead of 410, and the collision alarm lands a couple of replay seconds
-later than the geometry says. Use `--rate 1` when the timing is what you are
+later than the geometry gives. Use `--rate 1` when the timing is what you are
 testing.
 
 ## Making the replay log
@@ -177,8 +195,9 @@ frames: 14 rendered, 1 alert(s) raised
 ```
 
 Three things to read every time. **`live`.** Anything else means the plugin
-trapped or was killed, and the status line beside it says why. **`denied
-call(s)`.** Any number but zero is a capability your manifest forgot.
+trapped or was killed. **The status.** It shows why a plugin stopped, and it shows
+when a permission is missing: "not drawing: permission to draw on the chart is
+off". The SDK asks before it calls, so `denied call(s)` stays 0 then.
 **`alert(s) raised`.** How many alerts came out of the whole run, which is the
 number to pin if you are testing an alarm.
 
@@ -186,15 +205,33 @@ The PNG is the other half. A plugin can publish and draw correctly and still put
 its line in the wrong place, or in a colour that disappears at night; only the
 render shows that. Run `--scheme night` as well as day.
 
-One thing the print streams miss: everything the plugin layer says **before** the
+One thing the print streams miss: everything the plugin layer prints **before** the
 chart is open. Module load and the plugin's start go straight to stderr, so if
-your plugin never appears in any stream at all, look further up the terminal.
-The reason it did not load is up there.
+your plugin never appears in any stream at all, look further up the terminal for a
+line with `not loaded`. It has the cause, and the run ends with `FAIL`.
+
+## Trying a restart
+
+The harness keeps the storage of your plugin between two runs, as Lookout does. So run
+it two times to see what your plugin does after a restart. The files are here:
+
+| System | Folder |
+|---|---|
+| Linux | `$XDG_DATA_HOME/lookout/plugins`, or `~/.local/share/lookout/plugins` |
+| macOS | `~/Library/Application Support/lookout/plugins` |
+| Windows | `%APPDATA%\lookout\plugins` |
+
+An installed Lookout uses the same folder. To keep the two apart, or to begin with
+nothing, give the harness a folder of its own. On Linux:
+
+```sh
+XDG_DATA_HOME=/tmp/fresh zig build try-plugin
+```
 
 ## Writing a golden test
 
 The generator is deterministic and the harness is a plain program with an exit
-code, so a plugin can be regression-tested without a Mac app in the loop.
+code, so a plugin can be regression-tested with no app in the loop.
 
 ```sh
 zig run tools/nmea_gen.zig -- test/annapolis.nmea
@@ -224,10 +261,10 @@ sed -E 's/^t= *[0-9.]+s //' run.txt | grep '^overlay [+-]' | sort
 That comparison is stable across runs too.
 
 For pure logic (a parser, a CPA solver, geodesy), do not use the harness at all.
-Keep that code in a file that does not `@import("lk")` and unit-test it natively,
-the way `plugins/nmea0183/parser.zig` and `plugins/ais/cpa.zig` do. `zig build
-test` runs those directly. A native test is faster to run and you can put a
-debugger on it, which you cannot do inside the interpreter.
+Keep that code in a file of its own that makes no call into Lookout, and put its
+tests beside it, the way `plugins/nmea0183/parser.zig` and `plugins/ais/cpa.zig` do.
+`zig build test` finds the tests of each file under `plugins/`, and runs them on your
+computer. That is faster than the harness, and you can put a debugger on it.
 
 ## Running your plugin in the real app
 

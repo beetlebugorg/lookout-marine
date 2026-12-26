@@ -28,6 +28,11 @@ namespace eval screen {
     # report tells about, see Carry
     variable clear 48
     variable touched {}
+    # The size of the window at the last places, 1 when places wait for the end of a press
+    # on an alarm, and what the alarms need at the top (Kept)
+    variable size {}
+    variable owed 0
+    variable kept {}
     variable carried 0
     # The size that the report goes to, and where the core had the ring before the
     # chart moved
@@ -285,12 +290,34 @@ proc screen::Room {w h} {
 
 proc screen::Layout {} {
     variable due 0
+    variable owed
+    variable size
     if {![winfo exists .chart]} return
     set was [list [winfo width .chart] [winfo height .chart]]
+    # Nothing moves under a press on an alarm. Only a window of another size does.
+    if {[alarm::pressed] && $was eq $size} { set owed 1; return }
+    set owed 0
+    set size $was
     Place
     # The parts ask for an update to know their size, and a new size of the
     # window can come right then, as in full screen. So the places are old.
     if {[winfo exists .chart] && [list [winfo width .chart] [winfo height .chart]] ne $was} layout
+}
+
+# The press on the alarm is over: what waited for it comes now.
+proc screen::Free {} {
+    variable owed
+    if {![winfo exists .chart]} return
+    hud::Say
+    if {$owed} layout
+}
+
+# What the alarms of now need at the top, in a window of this size: the height of the
+# highest name so far, and 1 when an alarm had to take the place of the buttons.
+proc screen::Kept {w h} {
+    variable kept
+    if {![winfo exists .alert] || [lrange $kept 0 1] ne [list $w $h]} { set kept [list $w $h 0 0] }
+    lrange $kept 2 3
 }
 
 proc screen::Place {} {
@@ -342,20 +369,23 @@ proc screen::Place {} {
 
     if {$rest} { place forget .zoom } else { place .zoom -x $x1 -y $right -anchor se }
     set next [expr {$right - [winfo reqheight .zoom] - $gap}]
-    switch [expr {!$rest ? $::hud::form : $::hud::form eq "back" || $::hud::known eq "lost" ? "rest" : "none"}] {
-        rest { place .follow -x $x1 -y $right -anchor se -width {} }
+    # The button of the boat and the scale get another place and form when the bar
+    # opens: they glide there (motion::put), and follow the bar at once after that.
+    set form [expr {!$rest ? $::hud::form : $::hud::form eq "back" || $::hud::known eq "lost" ? "rest" : "none"}]
+    switch $form {
+        rest { motion::put .follow rest -x $x1 -y $right -anchor se -width {} -height {} }
         on {
             # On a phone on its side it has no room below the compass.
             if {$wide && $next - $::hud::size < $y0 + $::hud::size + $gap} {
-                place .follow -x $x0 -y $left -anchor sw -width {}
+                motion::put .follow on-left -x $x0 -y $left -anchor sw -width {} -height {}
                 incr left [expr {-$::hud::size - $gap}]
-            } else { place .follow -x $x1 -y $next -anchor se -width {} }
+            } else { motion::put .follow on -x $x1 -y $next -anchor se -width {} -height {} }
         }
-        back { place .follow -x $x0 -y $left -anchor sw -width [expr {max([winfo reqwidth .follow], [winfo reqwidth .scale])}]; incr left [expr {-$::hud::size - $gap}] }
-        none { place forget .follow }
+        back { motion::put .follow back -x $x0 -y $left -anchor sw -width [expr {max([winfo reqwidth .follow], [winfo reqwidth .scale])}] -height {}; incr left [expr {-$::hud::size - $gap}] }
+        none { motion::unput .follow }
     }
     # Before the first chart there is no scale, and no empty box for it.
-    if {[.scale.number cget -text] ne ""} { place .scale -x $x0 -y $left -anchor sw } else { place forget .scale }
+    if {[.scale.number cget -text] ne ""} { motion::put .scale $rest,$form -x $x0 -y $left -anchor sw -width {} -height {} } else { motion::unput .scale }
     Picture $x0 $x1 $left
     # From the top: the row of the menu and the compass, with the line of the
     # words between them, then the alarms, then the messages. What finds no room
@@ -367,7 +397,11 @@ proc screen::Place {} {
     # the line with the words keeps its place in that row. With none of them, a page
     # and a report have a wide window from `base` on, as before.
     set base [expr {$wide || $covered ? $y0 : $y0 + $::hud::size + $gap}]
-    set first [expr {$covered ? $y0 : $y0 + $::hud::size + $gap}]
+    # A name of three lines is higher than the buttons, and an alarm never lies on it.
+    # It goes down for a higher name, and not up again before its answer.
+    lassign [Kept $w $h] most tight
+    set named [expr {max($most, [pick::shown] ? 0 : [hud::whathigh])}]
+    set first [expr {$covered ? $y0 : $y0 + $gap + ($named > $::hud::size ? ($::hud::size - 40) / 2 + $named : $::hud::size)}]
     set middle [expr {$x1 - $x0}]
     set across [expr {min(620, $middle)}]
     # At the foot it stands above the parts that are in its way. An open page of a
@@ -386,14 +420,17 @@ proc screen::Place {} {
     set top [expr {$first + [alarm::place $center $first {*}$alarms]}]
     # A small phone on its side has no room for an alarm between the buttons and
     # the numbers. The alarm goes before the buttons there.
-    if {!$covered && $top > $first && $top > $above} {
+    set small [expr {!$covered && $top > $first && ($tight || $top > $above)}]
+    variable kept
+    if {!$covered && [winfo exists .alert]} { set kept [list $w $h $named [expr {$tight || $small}]] }
+    if {$small} {
         set covered 1
         set first $y0
         set base $y0
         set top [expr {$first + [alarm::place $center $first {*}$alarms]}]
     }
     # An alarm at the foot is the end of the room for all that follows.
-    if {[alarm::low]} { set above [expr {[winfo y .alert] - $gap}] }
+    if {[alarm::low]} { set above [expr {[alarm::upper] - $gap}] }
     set limit $above
     Credit $x0 $x1 $left
     if {!$wide || $h < 480} {
@@ -510,7 +547,10 @@ proc screen::Ride {} {
     if {!$compact} return
     set top [expr {[dict get [place info .bar] -y] - $riding}]
     foreach w {.zoom .follow .scale .picture .credit} {
-        if {[winfo manager $w] ne "" && [dict get [place info $w] -y] <= $top} { lappend rides $w [dict get [place info $w] -y] }
+        if {[winfo manager $w] eq ""} continue
+        # A part that still waits for its way there goes with the card too.
+        set y [motion::goal $w]
+        if {$y <= $top} { lappend rides $w $y }
     }
     Rides
 }
@@ -522,7 +562,7 @@ proc screen::Rides {} {
     variable opened
     if {!$compact || ![winfo exists .bar]} return
     set off [expr {$riding - [lindex [motion::size .bar] 1]}]
-    foreach {w y} $rides { if {[winfo exists $w] && [winfo manager $w] ne ""} { place $w -y [expr {$y + $off}] } }
+    foreach {w y} $rides { if {[winfo exists $w] && [winfo manager $w] ne "" && ![motion::ride $w $off]} { place $w -y [expr {$y + $off}] } }
     # The buttons go when the edge has covered them.
     if {!$opened && $off == 0} { place forget .bar.buttons; place forget .bar.line }
 }

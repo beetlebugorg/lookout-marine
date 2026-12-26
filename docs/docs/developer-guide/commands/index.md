@@ -115,7 +115,7 @@ Only [`lookout::format`](formats.md) makes text for a person.
 
 ## Listening for a change
 
-An event says that something changed. It has no data: read the state again. Several events of one name that wait become one.
+An event means that something changed. It has no data: read the state again. Several events of one name that wait become one.
 
 | Event of `.` | Read again |
 |---|---|

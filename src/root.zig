@@ -15,6 +15,7 @@
 //! the tile sources feed it, and its camera is the one camera. This file holds
 //! no scene and no GPU handle.
 const std = @import("std");
+const background = @import("background.zig");
 const stackprobe = @import("stackprobe.zig");
 const builtin = @import("builtin");
 const cc = @import("c.zig").c;
@@ -2770,11 +2771,13 @@ pub const Lookout = struct {
     }
     /// A zoom ends a glide that zooms too. One that only moves goes on.
     fn zoomByHand(self: *Lookout) void {
+        background.handMoved();
         if (self.glide.zoom1 != null or !self.follow.on) self.moveByHand();
     }
     /// A move ends the way of a glide, and its turn goes on. With follow or
     /// course-up on, the boat says at once where the chart is and how it lies.
     fn moveByHand(self: *Lookout) void {
+        background.handMoved();
         if (self.follow.on or self.follow.course_up) self.glide.stop() else self.glide.letGo();
     }
     pub fn zoomAtLogical(self: *Lookout, dzoom: f64, x_pt: f32, y_pt: f32) void {
@@ -2807,6 +2810,7 @@ pub const Lookout = struct {
         const cy = sz[1] * 0.5;
         const a0 = std.math.atan2(@as(f64, prev_y - cy), @as(f64, prev_x - cx));
         const a1 = std.math.atan2(@as(f64, cur_y - cy), @as(f64, cur_x - cx));
+        background.handMoved();
         self.glide.stop();
         self.follow.course_up = false; // the mariner turned the chart by hand
         self.cam.rotation += a1 - a0;
@@ -3028,9 +3032,9 @@ pub const Lookout = struct {
     /// bytes: the layout is an ABI detail, and named keys survive a field
     /// being appended.
     ///
-    /// `device_scale`, `ignore_scamin`, `scamin_filter_gate` and the viewing
-    /// groups are left out. The first belongs to this device, the next two are
-    /// debug toggles, and the last is a borrowed pointer.
+    /// `device_scale`, `scamin_filter_gate` and the viewing groups are left
+    /// out. The first belongs to this device, the next one is a debug toggle,
+    /// and the last is a borrowed pointer.
     fn saveMariner(self: *Lookout) void {
         writeMariner(self.store orelse return, self.mariner);
     }
@@ -3050,6 +3054,7 @@ pub const Lookout = struct {
         store.setFlag(g, "display_base", m.display_base);
         store.setFlag(g, "display_standard", m.display_standard);
         store.setFlag(g, "display_other", m.display_other);
+        store.setFlag(g, "ignore_scamin", m.ignore_scamin);
         store.setNumber(g, "soundings", @floatFromInt(m.soundings));
         store.setFlag(g, "text_names", m.text_names);
         store.setFlag(g, "show_light_descriptions", m.show_light_descriptions);
@@ -3108,6 +3113,7 @@ pub const Lookout = struct {
         if (flag(store, "display_base")) |v| m.display_base = v;
         if (flag(store, "display_standard")) |v| m.display_standard = v;
         if (flag(store, "display_other")) |v| m.display_other = v;
+        if (flag(store, "ignore_scamin")) |v| m.ignore_scamin = v;
         if (num(store, "soundings")) |v| m.soundings = @intFromFloat(std.math.clamp(v, 0, 255));
         if (flag(store, "text_names")) |v| m.text_names = v;
         if (flag(store, "show_light_descriptions")) |v| m.show_light_descriptions = v;
@@ -3720,9 +3726,15 @@ pub const Lookout = struct {
     /// under a percent at any working latitude — far less than the gap between
     /// adjacent SCAMIN denominators — so this fires when a mariner has genuinely
     /// travelled, not while they pan around a harbor.
+    ///
+    /// With no chart open, as on the map of the world at the first start, nothing in the
+    /// style needs the latitude. A flick there goes over many degrees, and each picture
+    /// built the whole style again. A chart with no SCAMIN needs it too: the lines over a
+    /// chart that is enlarged too much begin at a scale.
     const STYLE_LAT_DRIFT = 1.0;
 
     fn styleLatMoved(self: *Lookout) bool {
+        if (self.charts.items.len == 0) return false;
         return @abs(self.scaminLat() - self.style_lat) > STYLE_LAT_DRIFT;
     }
 
@@ -5100,6 +5112,41 @@ test "the style and a pick know the settings, and when the view has turned" {
     try t.expectEqual(m.display_other, l.getDrawn().?.display_other);
 }
 
+test "a flick over the map of the world with no chart builds no style again" {
+    const t = std.testing;
+    var tmp = t.tmpDir(.{});
+    defer tmp.cleanup();
+    const home = try std.fmt.allocPrint(t.allocator, ".zig-cache/tmp/{s}", .{tmp.sub_path});
+    defer t.allocator.free(home);
+    marks.test_support_dir = home;
+    defer marks.test_support_dir = null;
+    cachedir.setRoot(home);
+    const l = Lookout.openCharts(std.heap.c_allocator, &.{}, .{ .width = 64, .height = 64 }) catch |e| switch (e) {
+        error.SurfaceFailed => return error.SkipZigTest,
+        else => return e,
+    };
+    defer l.close();
+
+    l.setView(.{ .lon = 0, .lat = 0, .zoom = 3, .rotation_deg = 0 });
+    l.ensureStyle();
+    l.setView(.{ .lon = 0, .lat = 40, .zoom = 3, .rotation_deg = 0 });
+    try t.expect(!l.styleLatMoved());
+
+    // A chart that is open needs the latitude of the view, with a SCAMIN and without
+    // one. Only the count of the charts is read here, so a stand-in is enough.
+    try l.charts.append(l.alloc, @ptrFromInt(0x1000));
+    defer l.charts.clearRetainingCapacity();
+    try t.expectEqual(@as(usize, 0), l.scamin.len);
+    try t.expect(l.styleLatMoved());
+    l.scamin = try l.alloc.dupe(i32, &.{89_999});
+    try t.expect(l.styleLatMoved());
+    l.style_dirty = true;
+    l.ensureStyle();
+    try t.expect(!l.styleLatMoved());
+    l.setView(.{ .lon = 0, .lat = 40.5, .zoom = 3, .rotation_deg = 0 });
+    try t.expect(!l.styleLatMoved());
+}
+
 test "the name of a marker shows on the chart, and is twice as wide on a sharp screen" {
     const t = std.testing;
     var tmp = t.tmpDir(.{});
@@ -5290,6 +5337,7 @@ test "the mariner settings go into the store field for field" {
     m.display_base = true;
     m.display_standard = true;
     m.display_other = true;
+    m.ignore_scamin = true;
     m.soundings = 2;
     m.text_names = false;
     m.show_light_descriptions = false;
@@ -5324,6 +5372,7 @@ test "the mariner settings go into the store field for field" {
     try t.expect(got.display_base);
     try t.expect(got.display_standard);
     try t.expect(got.display_other);
+    try t.expect(got.ignore_scamin);
     try t.expectEqual(@as(u8, 2), got.soundings);
     try t.expect(!got.text_names);
     try t.expect(!got.show_light_descriptions);
@@ -5433,14 +5482,12 @@ test "what the engine does not persist stays out of the store" {
     var m: Mariner = undefined;
     cc.tile57_mariner_defaults(&m);
     m.device_scale = 2;
-    m.ignore_scamin = true;
     m.scamin_filter_gate = true;
     Lookout.writeMariner(f.store, m);
 
-    // The device scale and the two debug toggles belong to the run.
+    // The device scale and the debug toggle belong to the run.
     const g = settings.group_mariner;
     try t.expect(!f.store.has(g, "device_scale"));
-    try t.expect(!f.store.has(g, "ignore_scamin"));
     try t.expect(!f.store.has(g, "scamin_filter_gate"));
     try t.expect(!f.store.has(g, "viewing_groups_off"));
 }

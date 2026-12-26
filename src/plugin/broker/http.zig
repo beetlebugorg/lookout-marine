@@ -26,6 +26,10 @@ const writeJsonStringTo = registry_json.writeJsonStringTo;
 /// is already doing more than one mariner asked for.
 pub const http_max_inflight: u32 = 4;
 
+/// Fetches allowed at once for one plugin, so one with a slow server leaves room
+/// for the others.
+pub const http_max_inflight_each: u32 = 2;
+
 /// Largest response body a fetch will hold. Over this the fetch fails and says
 /// so: a plugin that wants a 200 MB GRIB asks for it in ranges.
 pub const http_max_body: usize = 4 * 1024 * 1024;
@@ -431,4 +435,26 @@ test "the fetch count is capped, and a refused fetch frees what it was given" {
     b.fetching = 0;
     b.mu.unlock();
     try t.expectEqual(@as(usize, 0), listed);
+}
+
+test "one plugin leaves room for the fetches of the others" {
+    const a = t.allocator;
+    const fx = try Fixture.init(a);
+    defer fx.deinit(a);
+    const b = &fx.br;
+
+    // Two fetches that stand in the list and have no thread.
+    var running: [http_max_inflight_each]Fetch = undefined;
+    b.mu.lock();
+    for (&running) |*f| {
+        f.* = .{ .br = b, .id = 0, .plugin = 0, .req = undefined };
+        try b.fetches.append(a, f);
+    }
+    try t.expect(!b.mayFetchLocked(0));
+    try t.expect(b.mayFetchLocked(1));
+    b.fetching = http_max_inflight;
+    try t.expect(!b.mayFetchLocked(1));
+    b.fetching = 0;
+    b.fetches.clearRetainingCapacity();
+    b.mu.unlock();
 }

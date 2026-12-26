@@ -32,4 +32,4 @@ case "a time that is none" {time never} {}
 case "silence" {-} {place none speed "4.9 old" course "057° old" depth "4.2 old"}
 # The last one, as the alarm stays until somebody answers it. The boat is the small one
 # that the app starts with.
-case "shallow water" {environment.depth.belowTransducer 1.5} {depth 1.5 alarm {{1.5 m below the sounder. Lookout counts with a draft of 1.7 m. Set the draft of your boat in Settings.}}}
+case "shallow water" {environment.depth.belowTransducer 1.5} {depth 1.5 alarm {{Shallow water. 1.5 m below the sounder. Lookout counts with a draft of 1.7 m. Set the draft of your boat in Settings.}}}

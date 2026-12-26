@@ -17,8 +17,8 @@ the buttons. Everything else on the chart is small and stays at the edges.
 2. **Scale.** The bar is as long as the distance above it. Press the card to choose
    another scale.
 3. **Back to boat.** Shows your boat, and keeps it on the screen.
-4. **Position.** Where your boat is. Press it to copy it. With no boat it says **Connect
-   a position**.
+4. **Position.** Where your boat is. Press it to copy it. With no boat it shows
+   **Connect a position**.
 5. **Speed.** Over the ground, in knots.
 6. **Course.** Over the ground, in degrees from true north.
 7. **Depth.** As your depth sounder sends it. Most send the water under the sensor, and
@@ -40,16 +40,16 @@ minutes it becomes a dash.
 With no boat data, the bar shows **Connect a position**. Press it to
 [connect your instruments](instrument-connections.md).
 
-When the position stops, the bar says so, such as **No position for 40 s**. It
-never shows an old position.
+When the position stops, the bar shows for how long, such as **No position for 40 s**.
+It never shows an old position.
 
 After half a minute without a position, an alarm sounds: **No position**. Lookout
 cannot warn you of a ship until the position is back. Press **OK** to end the tone,
 and look at the [state of the connection](instrument-connections.md#reading-the-state-of-a-connection).
 No alarm comes when you switch the connection off, or never had one.
 A GPS that hangs, and sends the same time and place again and again, counts as silent.
-When the position comes back before you press **OK**, the alarm stays and says so:
-**The position was lost**.
+When the position comes back before you press **OK**, the alarm stays, with
+the words **The position was lost**.
 
 ## Using the buttons in the bar
 
@@ -77,7 +77,7 @@ A window below 800 points in width, or 600 in height, is almost all chart.
 2. **Cross.** Move the chart until a thing is under it, or tap the thing.
 3. **Scale.** The bar is as long as the distance beside it. Press the card to choose
    another scale.
-4. **Position.** Of the cross or of your boat. The word before it says which.
+4. **Position.** Of the cross or of your boat. The word before it shows which.
 5. **Speed.** Over the ground, in knots.
 6. **Course.** Over the ground, in degrees from true north.
 7. **Depth.** As your depth sounder sends it. Most send the water under the sensor, and
@@ -97,8 +97,6 @@ touch, only the chart, its scale, and the numbers of your boat stay.
 
 ![The screen at rest, with the boat and its numbers](../img/rest.webp)
 
-The card with the numbers moves slowly to and fro. So no picture burns into the screen.
-
 Touch the screen, and all buttons come back. An alarm or a lost position brings them back at
 once. An open page or report waits ten minutes.
 
@@ -117,8 +115,7 @@ nothing.
 
 ![The report of a depth area](../img/report.webp)
 
-The report says in words what the chart knows about the object, and which chart it
-comes from. **Next** goes to the other objects at this place, with a count.
+The report lists what the chart knows about the object, and which chart it comes from. **Next** goes to the other objects at this place, with a count.
 **Data of the chart** shows the values as they are in the file. **Copy** copies
 the whole report as text.
 
@@ -130,5 +127,5 @@ gets a name at once. Open the menu on the marker to rename or remove it.
 ## Waiting while the chart loads
 
 The first start prepares the symbols of the chart and takes a few seconds. Later
-starts skip that work. A line at the top says what the app does. You can move the
+starts skip that work. A line at the top shows the progress. You can move the
 chart meanwhile.

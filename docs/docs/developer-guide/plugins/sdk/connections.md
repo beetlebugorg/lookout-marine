@@ -5,7 +5,7 @@ title: Connecting to instruments
 
 # Connecting to instruments
 
-**Capabilities:** `net.tcp-client`, or `net.ws` with the hosts named, plus
+**Capabilities:** `{"net.tcp-client": ["local"]}`, or `{"net.ws": ["local"]}`, plus
 `vessel.publish` and `ais.publish` for what you put in the stores.
 
 A connection is a TCP or WebSocket link to an instrument on the network. The
@@ -13,12 +13,28 @@ mariner adds connections in the settings window and switches them on and off
 there. Lookout opens each socket, reconnects when it drops, and shows its
 status. The plugin parses what arrives.
 
-One declaration gives the plugin the whole surface: the settings section the
-mariner fills in, a socket per connection, the reconnect clock, the failure
-count behind "unreachable", the pause switch, the per-connection status and
-the plugin's own status line.
+You write one declaration and one function, `onData`. Lookout does the rest: the
+list in the settings, a socket for each connection, the next try after a failure,
+the switch, and the status of each connection.
+
+<!-- not here: plugins/sounder/; plugins/sounder/main.zig; plugins/sounder/manifest.json -->
+
+## Reading an instrument from start to end
+
+This plugin reads a depth sounder that sends the depth in meters, one number on each
+line. Make its two files first:
+
+```sh
+zig build new-plugin -- org.example.sounder "Depth sounder"
+```
+
+Replace `plugins/sounder/main.zig`:
 
 ```zig
+//! Depth sounder: reads an instrument that sends the depth in meters, one
+//! number on each line.
+
+const std = @import("std");
 const lk = @import("lk2");
 
 comptime {
@@ -26,35 +42,100 @@ comptime {
 }
 
 pub const Connections = lk.connections(.{
-    .key = "servers",
-    .group = "Signal K servers",
-    .add_label = "Add Server",
-    .status_empty = "no servers",
-    .rate_noun = "delta",
-    .Extra = struct {
-        websocket: lk.Flag = .{
-            .label = "WebSocket",
-            .desc = "Connect with a websocket instead of a plain TCP stream.",
-            .default = false,
-        },
-    },
-    // Per-connection parse state: the partial line.
-    .State = struct { partial: lk.Str(512) = .{} },
+    .key = "sounders",
+    .group = "Depth sounders",
+    .status_empty = "no sounders",
+    .rate_noun = "depth",
+    .columns = .{ .port = .{ .label = "Port", .min = 1, .max = 65535, .default = 4001 } },
+    // The network can cut a line in two, so its start waits here for the rest.
+    .State = struct { line: lk.Str(32) = .{} },
 });
 
-/// Bytes from one connection's socket.
+pub fn onOpen(conn: *Connections.Connection) void {
+    conn.state.line.clear(); // what the last stream left behind
+}
+
 pub fn onData(conn: *Connections.Connection, bytes: []const u8) void {
-    conn.state.partial.append(bytes);
-    conn.count(1);
+    for (bytes) |byte| {
+        if (byte != '\n') {
+            conn.state.line.append(&.{byte});
+            continue;
+        }
+        const text = std.mem.trim(u8, conn.state.line.text(), " \r");
+        const depth = std.fmt.parseFloat(f64, text) catch null;
+        if (depth) |meters| if (meters >= 0 and meters < 12_000) {
+            var p = lk.Publish.from(conn);
+            p.number("environment.depth.belowTransducer", meters);
+            _ = p.send();
+            conn.count(1);
+        };
+        conn.state.line.clear();
+    }
 }
 ```
 
-Every connection has a name, an address, a port and an on switch, and Lookout
-owns those fields. The `websocket` field above is the plugin's own, and so is
-the parse state each connection keeps between reads.
+And `plugins/sounder/manifest.json`. The list in it has what a person fills in:
+
+```json
+{
+  "id": "org.example.sounder",
+  "name": "Depth sounder",
+  "version": "0.1.0",
+  "api": 1,
+  "capabilities": [{"net.tcp-client": ["local"]}, "vessel.publish"],
+  "settings": {
+    "groups": [
+      {
+        "label": "Depth sounders",
+        "tab": "connections",
+        "list": {
+          "key": "sounders",
+          "switch_key": "enabled",
+          "item_fields": [
+            {"key": "name", "label": "Name", "kind": "text", "optional": true},
+            {"key": "host", "label": "Address", "kind": "text", "default": ""},
+            {"key": "port", "label": "Port", "kind": "number", "min": 1, "max": 65535, "default": 4001},
+            {"key": "enabled", "label": "On", "kind": "toggle", "default": true}
+          ]
+        }
+      }
+    ]
+  }
+}
+```
+
+Three lines of the module are easy to forget, and each one is about a wrong number on
+the chart:
+
+- **`conn.state.line`** keeps the start of a line. TCP cuts where it likes, so `3.4`
+  can arrive as `3.` and `4`.
+- **`onOpen`** throws that start away. If the stream breaks after a `7` and the next one
+  begins with `2.5`, the depth is otherwise 72.5 m.
+- **`lk.Publish.from(conn)`** gives the connection that the value came from. See
+  [Two connections with the same value](#two-connections-with-the-same-value).
+
+To try it with no instrument, let a small server send a depth each second:
+
+```python
+import socket, time
+
+server = socket.create_server(("127.0.0.1", 4001))
+stream, _ = server.accept()
+while True:
+    stream.sendall(b"3.4\r\n")
+    time.sleep(1)
+```
+
+Build the plugin with `zig build plugins`, and start the app with
+`LOOKOUT_PLUGINS` set to the full path of `zig-out/plugins`. Press **Boat data**, and add a
+sounder with the address `127.0.0.1`. The bar shows a depth of 3.4 m.
 
 ## The declaration
 
+Every connection has a name, an address, a port, and an on switch, and Lookout owns
+those fields. `Extra` adds fields of your own, such as the `websocket` below.
+
+<!-- around: pub fn onData(_: *Connections.Connection, _: []const u8) void {} HERE -->
 ```zig
 pub const Connections = lk.connections(.{
     .key = "gateways",
@@ -92,11 +173,14 @@ pub const Connections = lk.connections(.{
 | `State` | `struct {}` | per-connection state the plugin keeps: a framer, a parser, an identity |
 | `reconnect_ms` | `2_000` | delay before a dropped connection is retried |
 | `unreachable_after` | `3` | failed connects in a row before a connection reads as unreachable |
+| `idle_ms` | `30_000` | a connected stream that sends nothing for this long is closed and dialled again. `0` switches this off, for an instrument that is silent for longer |
 | `status_ms` | `2_000` | how often the status is rebuilt, and the window a rate is averaged over |
 | `rate_noun` | `"msg"` | what `conn.count` counts, for the status: `42 msg/s` |
 | `status_empty` | `"nothing configured"` | the plugin's detail when the mariner has added no connections |
-| `no_answer_detail` | `"check the address"` | what a connection says once it reads as unreachable |
-| `refused_detail` | `"the host refused this address"` | what a connection says when Lookout would not dial it |
+| `no_answer_detail` | `"check the address"` | the text of a connection that is unreachable |
+| `idle_detail` | `"no data, reconnecting"` | the text of a connection that was closed for silence |
+| `refused_detail` | `"the host refused this address"` | the text when Lookout did not open the WebSocket |
+| `refused_detail_tcp` | `"the address is outside what this plugin may dial"` | the same for TCP |
 
 The Zig SDK keeps its buffers fixed, so a connection list holds up to 8
 connections, more than a boat's instrument network needs. Each connection is
@@ -115,6 +199,7 @@ typing anything. Name the service types your list accepts, and a shell browses
 for them while the settings window is open, offering each answer above the Add
 button with the address it answered on.
 
+<!-- around: pub fn onData(_: *Connections.Connection, _: []const u8) void {} HERE -->
 ```zig
 pub const Connections = lk.connections(.{
     .key = "servers",
@@ -144,12 +229,30 @@ A find carries the host NAME on macOS, iOS, Linux and Windows. Android is the
 exception: NsdManager never exposes the SRV target, so a row added there holds
 the address the service answered on.
 
+## Two connections with the same value
+
+A boat can have two sounders, or a GPS on each of two gateways. Send each value from
+its connection, and Lookout keeps them apart:
+
+<!-- around: pub const Connections = lk.connections(.{ .key = "k", .group = "g", .State = struct {} }); pub fn onData(conn: *Connections.Connection, _: []const u8) void { HERE p.number("a.b", 1); _ = p.send(); _ = u.send(); } -->
+```zig
+var p = lk.Publish.from(conn);
+var u = lk.Upsert.from(conn);
+```
+
+The connection that is higher in the list of the mariner wins while its value is fresh.
+After five seconds with no new value, the next one takes over. With `lk.Publish.begin()`
+all connections count as one source, and the number on the chart jumps between the
+instruments.
+
+`conn.place()` is the place in that list, counted from 1.
+
 ## The hooks
 
 | Hook | When |
 |---|---|
 | `onData(conn, bytes)` | bytes from one connection's socket. Required |
-| `onOpen(conn)` | a stream came up. Send a subscription here |
+| `onOpen(conn)` | a stream came up. Clear what the last one left in `state`, and send a subscription |
 | `onClose(conn)` | a stream ended |
 | `connectionNote(conn)` | a phrase to add after the connection's rate |
 | `endpoint(conn)` | where to dial, when it is not the connection's host and port |
@@ -159,6 +262,7 @@ the address the service answered on.
 `.{ .refused = "why" }`. A refused connection stops retrying and shows that
 sentence as its status.
 
+<!-- around: pub const Connections = lk.connections(.{ .key = "k", .group = "g", .Extra = struct { websocket: lk.Flag = .{ .label = "WebSocket", .default = false } } }); pub fn onData(_: *Connections.Connection, _: []const u8) void {} fn buildUrl(_: *Connections.Connection) []const u8 { return "ws://a"; } HERE -->
 ```zig
 pub fn endpoint(conn: *Connections.Connection) lk.Endpoint {
     if (!conn.cols.websocket) return .{ .tcp = .{ .host = conn.host.text(), .port = conn.port } };
@@ -180,10 +284,10 @@ socket and the status line.
 | `port` | `u16` | |
 | `enabled` | `bool` | false means paused |
 | `cols` | the `Extra` values | `f64`, `bool` or a fixed string per field |
-| `state` | the `State` struct | the plugin's own, reset when the connection changes address |
+| `state` | the `State` struct | the plugin's own. It starts anew when the mariner changes the address or a column, or switches the connection on. After a broken stream it keeps what it had |
 
 `lk.Str(n)` is a fixed string: `.text()` reads it, `.set` and `.append`
-write it and cut at the capacity, `.clear()` empties it, and `.full()` says
+write it and cut at the capacity, `.clear()` empties it, and `.full()` tells
 whether a write was cut.
 
 | Call | What it does |
@@ -192,6 +296,7 @@ whether a write was cut.
 | `conn.connected()` | true while the stream is up |
 | `conn.send(bytes)` | write to this connection's stream |
 | `conn.count(n)` | count `n` of whatever this connection carries, for the rate |
+| `conn.place()` | the place in the list, from 1 |
 | `conn.setDetail(fmt, args)` | add a phrase to this connection's status line |
 | `Connections.all()` | every connection the mariner has, in the order the settings window shows |
 | `Connections.byId(id)` | one connection, or null |
@@ -199,7 +304,13 @@ whether a write was cut.
 Lookout posts the plugin's status line and one status item per connection:
 `connected`, `reconnecting`, `unreachable`, `paused`, `no_address` or
 `refused`. The plugin's own line counts what is up:
-`2 of 3 connected, 44 msg/s`. `conn.count` is what feeds the rate.
+`2 of 3 connected, 44 msg/s`. `conn.count` is what feeds the rate. Count a value
+only after you could read it: with a rate of 0, the app shows "Connected. Nothing comes
+yet.", and the mariner looks at the port.
+
+In the manifest, `local` means the network of the boat: the private IP addresses,
+`localhost`, and names that end in `.local`. Lookout looks at the text of the address
+and refuses each other name, also one that leads to a private address.
 
 Reference: [lists](../wire.md#lists-a-group-the-mariner-adds-rows-to) and
 [status items](../wire.md#status-items-one-line-per-row).

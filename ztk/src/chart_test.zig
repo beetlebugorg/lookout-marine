@@ -7,6 +7,7 @@ const c = @import("c.zig");
 const answer = @import("answer.zig");
 const chart = @import("chart.zig");
 const command = @import("command.zig");
+const way = @import("way.zig");
 const testing = std.testing;
 
 /// The list of sets and the work on them. A set is read at the second look,
@@ -395,6 +396,10 @@ const Core = struct {
     /// The settings file: one key.
     saved: [512:0]u8 = @splat(0),
     kept: bool = false,
+    /// The place of the vessel of the alert, when it is not beside the view
+    vessel: ?[2]f64 = null,
+    /// The place of a live boat, when it does not go with the view
+    boat_at: ?[2]f64 = null,
     flushed: u32 = 0,
     /// The boat of `lookout_set_boat`
     needs: [3]f64 = .{ 0, 0, 0 },
@@ -975,6 +980,10 @@ const Core = struct {
         if (id != of(h).alert.id) return 0;
         lon.* = of(h).view.lon + 5;
         lat.* = of(h).view.lat - 7;
+        if (of(h).vessel) |at| {
+            lon.* = at[0];
+            lat.* = at[1];
+        }
         age.* = 2.5;
         return 1;
     }
@@ -1105,7 +1114,9 @@ const Core = struct {
     }
     fn toScreen(h: *c.Handle, lon: f64, lat: f64, x: *f32, y: *f32) callconv(.c) void {
         const k = of(h);
-        x.* = @floatCast((lon - k.view.lon) * 2);
+        // On the turn of the world that is nearest to the view, as the core does it
+        const east = lon - k.view.lon;
+        x.* = @floatCast((east - 360 * @round(east / 360)) * 2);
         y.* = @floatCast((k.view.lat - lat) * 2);
     }
     fn followSet(h: *c.Handle, on: c_int) callconv(.c) void {
@@ -1234,6 +1245,10 @@ const Core = struct {
             lon.?.* = of(h).view.lon + 1;
             lat.?.* = of(h).view.lat - 2;
         }
+        if (of(h).own == 2) if (of(h).boat_at) |at| {
+            lon.?.* = at[0];
+            lat.?.* = at[1];
+        };
         return of(h).own;
     }
 
@@ -1434,6 +1449,42 @@ test "a move glides from the view of before, and with no time for it each move i
     try r.until("lookout::chart view", "5.0 5.0 4.0 0.0");
     try testing.expectEqual(1, r.core.glided.lon);
     try testing.expect(!r.core.eased);
+}
+
+test "a long way goes to the widget, with the place of the old view in the new one" {
+    var r: Rig = undefined;
+    try rig(&r);
+    defer r.deinit();
+    const Got = struct {
+        var last: ?way.Way = null;
+        fn leap(_: ?*anyopaque, w: way.Way) void {
+            last = w;
+        }
+    };
+    Got.last = null;
+    r.ch.surface.leap = Got.leap;
+    _ = try r.it.eval("lookout::chart glide 0.4; lookout::chart go 1 2 -zoom 7 -ease 0");
+    try r.until("lookout::chart view", "1.0 2.0 7.0 0.0");
+    // Two levels and a small step: a glide of the core
+    _ = try r.it.eval("lookout::chart go 2 2 -zoom 9");
+    try r.until("lookout::chart view", "2.0 2.0 9.0 0.0");
+    try testing.expectEqual(0.4, r.core.glide);
+    try testing.expectEqual(null, Got.last);
+    r.core.glide = 0;
+    _ = try r.it.eval("lookout::chart go 12 2 -zoom 12");
+    try r.until("lookout::chart view", "12.0 2.0 12.0 0.0");
+    try testing.expectEqual(0, r.core.glide);
+    const w = Got.last.?;
+    try testing.expectEqual(0.4, w.seconds);
+    try testing.expectApproxEqAbs(8, w.map.scale, 1e-9);
+    // The stand-in draws a degree with two points, from its middle.
+    const mid = w.map.of(.{ @as(f64, @floatFromInt(r.ch.size.w)) / 2, @as(f64, @floatFromInt(r.ch.size.h)) / 2 });
+    try testing.expectApproxEqAbs(-20, mid[0], 1e-6);
+    try testing.expectApproxEqAbs(0, mid[1], 1e-6);
+    // With less motion the widget still fades.
+    _ = try r.it.eval("lookout::chart glide 0; lookout::chart go 1 2 -zoom 2");
+    try r.until("lookout::chart view", "1.0 2.0 2.0 0.0");
+    try testing.expectEqual(0, Got.last.?.seconds);
 }
 
 test "a slow frame does not hold the main thread, and the moves that wait become one" {
@@ -1740,6 +1791,8 @@ test "an alert shows its vessel and the boat, also when the position of the boat
     try rig(&r);
     defer r.deinit();
     r.core.own = 2;
+    r.core.vessel = .{ 5, -7 };
+    r.core.boat_at = .{ 1, -2 };
     // The core tells the place of the boat with a frame.
     _ = try r.it.eval("lookout::chart go 0 0 -zoom 7; lookout::alert place 3 -command {lappend ::where}");
     try r.until("info exists ::where", "1");
@@ -1747,7 +1800,6 @@ test "an alert shows its vessel and the boat, also when the position of the boat
     // Live, lost, and never known
     for (&went, [_]c_int{ 2, 1, 0 }) |*v, own| {
         r.core.own = own;
-        // The boat of the stand-in goes with the view, so its last place is set here.
         r.ch.now.lon = if (own == 0) 0 else 1;
         r.ch.now.lat = if (own == 0) 0 else -2;
         r.core.view = .{ .lon = 0, .lat = 0, .zoom = 7 };
@@ -1757,6 +1809,27 @@ test "an alert shows its vessel and the boat, also when the position of the boat
     }
     try testing.expectEqual(went[0], went[1]);
     try testing.expect(went[2].lon != went[0].lon);
+}
+
+test "an alert at the date line shows the same place from each view" {
+    var r: Rig = undefined;
+    try rig(&r);
+    defer r.deinit();
+    r.core.vessel = .{ -179, 0 };
+    _ = try r.it.eval("lookout::chart go 0 0 -zoom 7; lookout::alert place 3 -command {lappend ::where}");
+    try r.until("info exists ::where", "1");
+    r.core.own = 1;
+    r.ch.now.lon = 179;
+    r.ch.now.lat = 0;
+    var went: [3]c.View = undefined;
+    for (&went, [_]f64{ 0, 178, -178 }) |*v, lon| {
+        r.core.view = .{ .lon = lon, .lat = 0, .zoom = 7 };
+        _ = try r.it.eval("lookout::alert show 3 0 100 300 400; unset -nocomplain ::where; lookout::alert place 3 -command {lappend ::where}");
+        try r.until("info exists ::where", "1");
+        v.* = r.core.view;
+    }
+    try testing.expectEqual(went[1], went[0]);
+    try testing.expectEqual(went[1], went[2]);
 }
 
 test "an alert is state, and an ack of one that is over does nothing" {
@@ -2423,7 +2496,7 @@ test "each setting has a type, a value, a default, and its limits" {
     var r: Rig = undefined;
     try r.init();
     defer r.deinit();
-    try r.expect("llength [lookout::mariner list]", "27");
+    try r.expect("llength [lookout::mariner list]", "28");
     try r.expect("dict keys [lookout::mariner get]", try r.it.str(try r.it.eval("lookout::mariner list")));
     try r.expect("lookout::mariner info safety-contour", "type depth value 5.0 default 5.0 min 0.0 max 660.0 step 1.0");
     // One foot, and the value stays exactly the same.
@@ -2612,7 +2685,7 @@ test "the charts of NOAA: the script brings the files, and the service orders th
     {
         defer r.deinit();
         _ = try r.it.eval("lookout::noaa loader {lappend loads}");
-        try r.until("llength [lookout::noaa state]", "46");
+        try r.until("llength [lookout::noaa state]", "50");
         // The page is there first, and then the service goes on.
         for (0..400) |_| {
             if (@atomicLoad(u32, &x.resumed, .acquire) != 0) break;
@@ -2650,6 +2723,49 @@ test "the charts of NOAA: the script brings the files, and the service orders th
         try r.expect("catch {lookout::noaa check weekly} m o; list $m [dict get $o -errorcode]", "{bad time \"weekly\": must be never, start, or daily} {LOOKOUT noaa ARGS}");
     }
     try testing.expectEqual(1, x.closed);
+}
+
+test "the charts of NOAA: how long the work still takes" {
+    var p: @import("areas/noaa.zig").Noaa.Pace = .{};
+    var s: c.NoaaState = .{ .phase = .loading, .bytes_done = 1000, .bytes_total = 10_000 };
+    // A download that goes on: the first 1000 bytes came in an earlier start.
+    try testing.expectEqual(-1, p.left(&s, 100_000));
+    s.bytes_done = 1500;
+    try testing.expectEqual(-1, p.left(&s, 102_000));
+    s.bytes_done = 2000;
+    try testing.expectEqual(40, p.left(&s, 105_000));
+    // The core knows it for the charts.
+    s = .{ .phase = .ready, .preparing = 1, .prepare_left_s = 12 };
+    try testing.expectEqual(12, p.left(&s, 114_000));
+    // The next download does not take the pace of the last one.
+    s = .{ .phase = .loading, .bytes_done = 0, .bytes_total = 100 };
+    try testing.expectEqual(-1, p.left(&s, 200_000));
+    s.bytes_done = 50;
+    try testing.expectEqual(4, p.left(&s, 204_000));
+    // Ten seconds with no byte: it waits for the network, and says no time.
+    try testing.expect(!p.stands(213_999) and p.stands(214_000));
+    try testing.expectEqual(-1, p.left(&s, 214_000));
+    try testing.expect(p.waits and !p.stands(300_000));
+    // It goes on. The silence does not count for the pace.
+    s.bytes_done = 60;
+    try testing.expectEqual(-1, p.left(&s, 300_000));
+    try testing.expect(!p.waits);
+    s.bytes_done = 70;
+    try testing.expectEqual(6, p.left(&s, 304_000));
+    // The file breaks, and the charts come one by one. That is no silence.
+    s.bytes_done = 5;
+    try testing.expectEqual(-1, p.left(&s, 305_000));
+    s.bytes_done = 6;
+    _ = p.left(&s, 312_000);
+    try testing.expect(!p.waits);
+    s.bytes_done = 7;
+    _ = p.left(&s, 317_000);
+    try testing.expect(!p.waits);
+    // All bytes are here, and the check of the files takes long.
+    s.bytes_done = 100;
+    _ = p.left(&s, 318_000);
+    try testing.expectEqual(-1, p.left(&s, 340_000));
+    try testing.expect(!p.waits and !p.stands(349_999));
 }
 
 /// The charts by link of the stand-in.
