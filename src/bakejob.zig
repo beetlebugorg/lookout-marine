@@ -153,7 +153,7 @@ pub const Job = struct {
             .running = @intFromBool(self.running.load(.acquire)),
             .chart = @splat(0),
             .why = self.why,
-            .left_s = self.left(),
+            .left_s = self.leftS(),
         };
         const last = self.last_out.load(.acquire);
         if (last > 0 and last <= self.outs.len) {
@@ -165,7 +165,7 @@ pub const Job = struct {
     }
 
     /// The seconds that are left, or -1. The first items say little.
-    fn left(self: *const Job) i32 {
+    fn leftS(self: *const Job) i32 {
         if (!self.weighed.load(.acquire) or !self.isRunning()) return -1;
         if (self.done.load(.acquire) < 3) return -1;
         const s = rules.secondsLeft(clock.ticksMs() - self.began_ms, self.made.load(.acquire), self.before[self.total]) orelse return -1;
@@ -177,7 +177,7 @@ pub const Job = struct {
         if (self.weighed.load(.acquire)) self.made.store(self.before[@min(n, self.before.len - 1)], .release);
     }
 
-    /// Weigh the items for `left`. An item with no size counts for nothing.
+    /// Weigh the items for `leftS`. An item with no size counts for nothing.
     fn weigh(self: *Job) void {
         const sums = self.gpa.alloc(u64, self.ins.len + 1) catch return;
         var arena: std.heap.ArenaAllocator = .init(self.gpa);
