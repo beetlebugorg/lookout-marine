@@ -26,6 +26,15 @@ assets {
     docs/static/lookout-beacon.svg    ""
     docs/static/lookout-beacon-mono.svg ""
 }
+# The guide as a book, with the look of docs/fm/style/pdf.style. docs/README.md
+# has more.
+pdf {
+    subtitle  {The guide}
+    publisher beetlebug
+    size      7.5x9.7
+    skip      {docs/docs/intro.md docs/docs/developer-guide/android.md}
+    cover     docs/fm/book/cover.jpg
+}
 pages {
     docs/docs/intro.md  ""  "Lookout Marine"
     group {On the water}

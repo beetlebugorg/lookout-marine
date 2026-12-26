@@ -21,7 +21,7 @@ The order of the menu is in `site.fm`. The style is in `fm/style/`: `lookout.css
 
 ## The guide as a book
 
-Flight Manual can also set the pages as one PDF book, and a PDF of each page. `fm/style/pdf.style` has its look: IBM Plex Serif for the text, Inter for the headings, the navy of the app on the section numbers, and a page that is good in black and white. To build the book, add this key to `site.fm`:
+Flight Manual can also set the pages as one PDF book, and a PDF of each page. `fm/style/pdf.style` has its look: IBM Plex Serif for the text, Inter for the headings, the navy of the app on the section numbers, and a page that is good in black and white. Each build of the site makes it, as `lookout-marine.pdf`. This key of `site.fm` turns it on:
 
 ```
 pdf {
@@ -37,6 +37,6 @@ pdf {
 
 `cover` is the first page of the book. Jeremy chose it: a real chart of Annapolis and the Severn River, as Lookout draws it by day, inside the ring of a compass, with the boat of the app, on a page of light paper. The chart is of NOAA and in the public domain. `fm/book/cover.svg` is the drawing with the picture of the chart inside, and `cover.jpg` is the same at 300 pixels for each inch (2250 by 2910), which the book takes. `cover-dark.svg` and `cover-dark.jpg` are the same cover with the chart at night on a dark page: to take it, name it in `cover`. After a change of a drawing, make the JPEG again in a browser that has Inter, at 750 by 970 points and three pixels for each point.
 
-The key is not in `site.fm` yet. The book cannot read WebP, and each picture of these pages is a WebP, so the book would have no pictures and `-strict` would fail. A Flight Manual that takes `NAME.jpg` beside `NAME.webp` for the book, and that knows `skip`, is on its way. Then each picture gets a JPEG beside it, and the key goes in.
+The book cannot read WebP. So each picture of a page needs a JPEG beside it with the same name, `NAME.jpg` beside `NAME.webp`, and the build fails without it.
 
 CI builds this site and deploys it to GitHub Pages. See `.github/workflows/docs.yml`.

@@ -863,3 +863,7 @@ a.path:hover .path-link { text-decoration: underline; }
 
 /* The name of a command in the head of a table keeps its letters. */
 .prose th code { font-variant-caps: normal; letter-spacing: 0; }
+/* The search field is a little narrower than in the kit: "Lookout Marine" is a
+   long name, and beside a field of 440 pixels the bar cut it. The kit comes
+   after this file, so its own value would win over a plain :root. */
+:root:root { --bb-search-w: clamp(120px, 100vw - 820px, 380px); }

@@ -21,9 +21,11 @@ Two lines run out of it.
   bow points, from the compass. At anchor it goes, and also when
   the boat stands still over the ground against a current, so that it does not read as a
   way that the boat makes. It comes back at one knot.
-- **The course line** is longer and has a small circle on its end. It shows your
-  way over the ground, from the GPS. It reaches as far as you travel in six
-  minutes. You can change that time under **Ships** in the settings.
+- **The course line** has a small circle on its end. It shows your way over the
+  ground, from the GPS. It reaches as far as you travel in six minutes: at one knot it
+  is as long as the heading line, and longer when you go faster. To change the six
+  minutes, open **Ships** in the settings, and set **Course vector** under **Own ship**.
+  **Course vectors** is for the other ships.
 
 In still water the two lines lie on top of each other. In a tide they do not, and
 the angle between them is your drift.
@@ -36,8 +38,9 @@ variation, or a compass with the variation set in it, ends that.
 
 With no compass on the boat, the hull and both lines follow the course over
 ground. You cannot see a tide in them then. A GPS knows a course only while the boat
-moves: below one knot the hull keeps its last direction, and the heading line goes. At
-anchor the hull does not show how the boat swings.
+moves. The hull starts to follow the course at one knot, and stops below about 0.7 knots.
+Then it keeps its last direction, and the heading line goes, but the course line can still
+show. At anchor the hull does not show how the boat swings.
 
 ## Reading the port and starboard laylines
 
