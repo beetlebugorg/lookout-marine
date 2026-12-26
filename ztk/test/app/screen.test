@@ -2683,7 +2683,7 @@ test plugin.notice-2 {a plugin of the app that warns comes before what always st
     lappend out [lindex [hud::Status] 0]
     hud::status old ""
     lappend out [lindex [hud::Status] 0]
-} -result {{No ships heard for 4 min} Plugins {Old charts can miss a danger} {No ships heard for 4 min}}
+} -result {{No ships heard for 4 min} Plugins {Old charts can miss a danger} {Plugin Ships (AIS): No ships heard for 4 min}}
 
 test plugin.notice-3 {a plugin that is off says nothing, long words end, and the page of the plugin has them} -body {
     screen_on phone

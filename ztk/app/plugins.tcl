@@ -54,7 +54,8 @@ page::section Plugins
 # opens the plugins. Those of the app come before "Old charts can miss a danger",
 # which stands there all the time, and those of another plugin come last. The core
 # has no event for it, so the app asks each 5 seconds. The line has one row, so
-# the words end at 60 letters.
+# the words end at 60 letters. Before the words of a plugin that does not come with the
+# app stands its name: "Plugin Tides: High water at 14:20".
 
 proc plugin::Hear {} {
     after cancel plugin::Hear
@@ -79,6 +80,7 @@ proc plugin::Notice {all} {
     foreach p $all {
         if {![dict get $p live] || [dict get $p state] ne "notice"} continue
         set text [string trim [regsub -all {\s+} [dict get $p detail] " "]]
+        if {$text ne "" && [dict get $p origin] ne "bundled"} { set text "Plugin [string range [dict get $p name] 0 23]: $text" }
         if {$text ne ""} { return [string range $text 0 59] }
     }
 }
