@@ -196,10 +196,10 @@ proc alarm::Where {lon lat {age 0}} {
     if {[dict get $boat state] ne "live"} { return "" }
     lassign [hud::Range [dict get $boat lon] [dict get $boat lat] $lon $lat] meters degrees
     set miles [expr {$meters / 1852.0}]
-    set far [expr {$miles < 0.1 ? "Under 0.1 nm" : "[format %.1f $miles] nm"}]
+    set far [expr {$miles < 0.0995 ? [hud::Miles $meters] : "[format %.1f $miles] nm"}]
     set old [expr {$age < 60 ? "" : ", [expr {int($age / 60)}] min ago"}]
     # So near, the errors of both places are larger than the way between them.
-    if {$meters < 30} { return $far$old }
+    if {$meters < 30} { return "Under 30 m$old" }
     set bow [Bow]
     if {$bow eq ""} {
         set names {north northeast east southeast south southwest west northwest}
@@ -353,7 +353,7 @@ proc alarm::Put {side x y width foot} {
 proc alarm::Row {row room body phone} {
     if {[winfo exists $row.body]} {
         set now [$row.body cget -text]
-        set long [Placed $body "Under 0.1 nm, astern to starboard, 10 min ago"]
+        set long [Placed $body "Under 30 m, astern to starboard, 10 min ago"]
         $row.body configure -text [expr {[string length $long] > [string length $body] ? $long : $body}]
         Fit $row $room $phone
         grid rowconfigure $row 1 -minsize [expr {[dict get [grid info $row.body] -row] == 1 ? [winfo reqheight $row.body] : 0}]

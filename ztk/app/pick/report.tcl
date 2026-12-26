@@ -627,18 +627,27 @@ proc pick::Next {{step 1}} {
     screen::layout
 }
 
+# All of the report: what stands on the card, and the data of the chart, also when
+# the person has not opened it.
 proc pick::Copy {} {
     variable things
     variable index
     variable card
     variable place
     variable wide
-    set thing [dict merge {title "" subtitle "" rows {} notes {} empty "" footnote ""} [lindex $things $index]]
+    set thing [dict merge {title "" subtitle "" rows {} notes {} empty "" footnote "" class "" cell "" source {}} [lindex $things $index]]
     set lines [list [dict get $thing title]]
     if {[dict get $thing subtitle] ne ""} { lappend lines [dict get $thing subtitle] }
     lappend lines [::lookout::format position {*}$place]
     foreach n [dict get $thing notes] { lappend lines $n }
     foreach r [dict get $thing rows] { lappend lines "[dict get $r label]: [dict get $r value]" }
+    if {[dict get $thing empty] ne ""} { lappend lines "The chart has no more to say about it." }
+    # A sailor who sends this on says from which chart it is.
+    if {[dict get $thing footnote] ne ""} { lappend lines [string map [list \u00a0 " "] [dict get $thing footnote]] }
+    # The words of the chart itself, for a person who reports a fault of it.
+    lappend lines "" [string trim "[dict get $thing class] [dict get $thing cell]"]
+    foreach r [dict get $thing source] { lappend lines [string trimright "[string repeat "  " [dict get $r depth]][dict get $r label]: [dict get $r value]" ": "] }
+    while {[lindex $lines end] eq ""} { set lines [lrange $lines 0 end-1] }
     clipboard clear
     clipboard append [join $lines \n]
     # The picture alone gets a check, where the word has no room.
