@@ -48,6 +48,8 @@ pub const Scheme = cc.tile57_scheme;
 
 /// The wasm plugin host. `-Dplugins=false` leaves it out.
 const plugins_on = @import("build_options").plugins;
+/// The hash of the engine in the package list, or empty for a checkout beside.
+const engine: []const u8 = @import("build_options").engine;
 const plugin_read = @import("plugins");
 const phost = if (plugins_on) @import("plugin/host.zig") else struct {};
 /// It has no part of the plugins, so a build without them has it too.
@@ -179,12 +181,28 @@ pub fn setCacheRoot(path: []const u8) void {
     cachedir.setRoot(path);
 }
 
+/// What names the engine in the cache. The version alone is the same for each
+/// commit between two releases.
+fn engineKey(hash: []const u8, version: []const u8) []const u8 {
+    return if (hash.len > 0) hash else version;
+}
+
+test "the cache has a folder for each engine, also between two releases" {
+    const version = "0.0.0-dev";
+    const old = engineKey("tile57-0.0.0-dev-AAAA", version);
+    try std.testing.expect(!std.mem.eql(u8, old, engineKey("tile57-0.0.0-dev-BBBB", version)));
+    // A checkout beside this one has no hash.
+    try std.testing.expectEqualStrings(version, engineKey("", version));
+    // The app is built with the engine of the package list, so it has a hash.
+    if (engine.len > 0) try std.testing.expect(!std.mem.eql(u8, engine, std.mem.span(cc.tile57_version())));
+}
+
 /// The app's atlas cache directory — purgeable by the OS (it's a rebuildable
 /// cache). Created here; owned by `alloc`. Null if no root can be resolved.
-/// Keyed by tile57 version so a catalogue/engine change invalidates old atlases.
+/// Keyed by the exact engine, so another engine never draws with the symbols of
+/// this one.
 pub fn atlasCacheDir(alloc: std.mem.Allocator) ?[]u8 {
-    const ver = std.mem.span(cc.tile57_version());
-    const dir = cachedir.versionedPath(alloc, ver) orelse return null;
+    const dir = cachedir.versionedPath(alloc, engineKey(engine, std.mem.span(cc.tile57_version()))) orelse return null;
     const io = std.Io.Threaded.global_single_threaded.io();
     std.Io.Dir.cwd().createDirPath(io, dir) catch {};
     return dir;
