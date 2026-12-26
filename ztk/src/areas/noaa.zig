@@ -193,6 +193,7 @@ pub const Noaa = struct {
                         .{ "chosen", .{ .int = h.recorded | h.coming } },
                         .{ "newer", .{ .int = h.newer } },
                         .{ "waiting", .{ .int = h.waiting } },
+                        .{ "older", .{ .int = h.older_engine } },
                         .{ "unknown", .{ .int = h.unknown } },
                         .{ "same", .{ .int = h.same_at } },
                     }),

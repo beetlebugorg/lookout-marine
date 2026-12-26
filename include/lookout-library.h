@@ -1216,6 +1216,9 @@ typedef struct {
     /* Of `held`, the charts whose newest file is on the device while an older
      * one draws. lookout_noaa_update or the next prepare ends it. */
     uint32_t waiting;
+    /* Of the rest, the charts that an older engine made. Each has to be prepared
+     * again, as it can miss a danger. There is no new chart in it. */
+    uint32_t older_engine;
     /* Of `held`, the charts that state no edition, so nobody can compare them. */
     uint32_t unknown;
     /* Unix seconds of NOAA's last answer, when each chart in `held` draws the
