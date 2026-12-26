@@ -38,3 +38,9 @@ act plugins-open  {The page Plugins opens with nothing open}              { gone
 act plugin-one    {A plugin opens from the list}                          { gone; page::open Plugins; wait 800 } { press [inpage 1] }
 act about-open    {The page About opens with nothing open}                { gone } { page::open About }
 act boat-add      {Add connection opens its page}                         { gone; page::open "Boat data"; wait 800 } { press {Add connection} }
+
+# The report of the place under the cross. The finger moves the chart first, so that
+# the chart lets the boat go and the cross is there. These come last, as the chart
+# stays where the finger left it.
+act report-open   {A finger on the cross opens its report}                { gone; aside } { finger {*}[hud::Middle] } 1700
+act report-close  {The report closes}                                     { gone; aside; finger {*}[hud::Middle]; wait 1700 } { pick::close } 900

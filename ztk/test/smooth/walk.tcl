@@ -18,6 +18,9 @@ source [file join $here smooth.tcl]
 # report than a free one.
 proc motion::Measure {args} {}
 set ::motion::slow 0
+# With no display `after` runs much faster than the clock, so the cross of a small
+# screen would be gone in a moment and not after its four seconds.
+proc hud::Tired {} {}
 wm minsize . 1 1
 wm geometry . $size
 file mkdir $out
@@ -61,6 +64,26 @@ proc theirs {patterns w} {
 proc gone {} {
     if {[winfo exists .page]} { page::close; wait 600 }
     if {$::screen::opened} { screen::turn 0; wait 600 }
+}
+# A short touch at a place of the window
+proc finger {x y} {
+    lassign [list [expr {round($x)}] [expr {round($y)}]] x y
+    ztk::inject . touch down 0 $x $y
+    ztk::inject . touch up 0 $x $y
+}
+# A finger on another place of the chart brings that place under the cross. An alarm
+# is answered first, as no finger reaches the chart under it, and the first touch of a
+# screen at rest only wakes it.
+proc aside {} {
+    pick::close
+    foreach try {1 2 3 4} {
+        if {![catch { press OK }]} { wait 1500 }
+        lassign [hud::Middle] x y
+        finger [expr {$x - 60}] [expr {$y + 60}]
+        wait 1200
+        if {$::hud::shown && ![winfo exists .report]} return
+    }
+    error "a finger touched the chart, and the cross is not there"
 }
 # Waits for an alarm, MS at most
 proc alarm {ms} {
