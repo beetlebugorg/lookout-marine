@@ -2451,7 +2451,7 @@ test "each setting has a type, a value, a default, and its limits" {
     var r: Rig = undefined;
     try r.init();
     defer r.deinit();
-    try r.expect("llength [lookout::mariner list]", "27");
+    try r.expect("llength [lookout::mariner list]", "28");
     try r.expect("dict keys [lookout::mariner get]", try r.it.str(try r.it.eval("lookout::mariner list")));
     try r.expect("lookout::mariner info safety-contour", "type depth value 5.0 default 5.0 min 0.0 max 660.0 step 1.0");
     // One foot, and the value stays exactly the same.
@@ -2640,7 +2640,7 @@ test "the charts of NOAA: the script brings the files, and the service orders th
     {
         defer r.deinit();
         _ = try r.it.eval("lookout::noaa loader {lappend loads}");
-        try r.until("llength [lookout::noaa state]", "46");
+        try r.until("llength [lookout::noaa state]", "50");
         // The page is there first, and then the service goes on.
         for (0..400) |_| {
             if (@atomicLoad(u32, &x.resumed, .acquire) != 0) break;
@@ -2678,6 +2678,49 @@ test "the charts of NOAA: the script brings the files, and the service orders th
         try r.expect("catch {lookout::noaa check weekly} m o; list $m [dict get $o -errorcode]", "{bad time \"weekly\": must be never, start, or daily} {LOOKOUT noaa ARGS}");
     }
     try testing.expectEqual(1, x.closed);
+}
+
+test "the charts of NOAA: how long the work still takes" {
+    var p: @import("areas/noaa.zig").Noaa.Pace = .{};
+    var s: c.NoaaState = .{ .phase = .loading, .bytes_done = 1000, .bytes_total = 10_000 };
+    // A download that goes on: the first 1000 bytes came in an earlier start.
+    try testing.expectEqual(-1, p.left(&s, 100_000));
+    s.bytes_done = 1500;
+    try testing.expectEqual(-1, p.left(&s, 102_000));
+    s.bytes_done = 2000;
+    try testing.expectEqual(40, p.left(&s, 105_000));
+    // The core knows it for the charts.
+    s = .{ .phase = .ready, .preparing = 1, .prepare_left_s = 12 };
+    try testing.expectEqual(12, p.left(&s, 114_000));
+    // The next download does not take the pace of the last one.
+    s = .{ .phase = .loading, .bytes_done = 0, .bytes_total = 100 };
+    try testing.expectEqual(-1, p.left(&s, 200_000));
+    s.bytes_done = 50;
+    try testing.expectEqual(4, p.left(&s, 204_000));
+    // Ten seconds with no byte: it waits for the network, and says no time.
+    try testing.expect(!p.stands(213_999) and p.stands(214_000));
+    try testing.expectEqual(-1, p.left(&s, 214_000));
+    try testing.expect(p.waits and !p.stands(300_000));
+    // It goes on. The silence does not count for the pace.
+    s.bytes_done = 60;
+    try testing.expectEqual(-1, p.left(&s, 300_000));
+    try testing.expect(!p.waits);
+    s.bytes_done = 70;
+    try testing.expectEqual(6, p.left(&s, 304_000));
+    // The file breaks, and the charts come one by one. That is no silence.
+    s.bytes_done = 5;
+    try testing.expectEqual(-1, p.left(&s, 305_000));
+    s.bytes_done = 6;
+    _ = p.left(&s, 312_000);
+    try testing.expect(!p.waits);
+    s.bytes_done = 7;
+    _ = p.left(&s, 317_000);
+    try testing.expect(!p.waits);
+    // All bytes are here, and the check of the files takes long.
+    s.bytes_done = 100;
+    _ = p.left(&s, 318_000);
+    try testing.expectEqual(-1, p.left(&s, 340_000));
+    try testing.expect(!p.waits and !p.stands(349_999));
 }
 
 /// The charts by link of the stand-in.

@@ -229,6 +229,8 @@ pub const State = extern struct {
     /// Why the last catalog read failed, or an empty string. `err` is the
     /// download's.
     catalog_error: [256]u8 = @splat(0),
+    /// About how many seconds the prepare still takes, or -1.
+    prepare_left_s: i32 = -1,
 };
 
 /// The update check, as the snapshot reads it. The Handle writes it under
@@ -249,6 +251,7 @@ pub const PrepView = struct {
     to_prepare: u32 = 0,
     band_done: [6]u32 = @splat(0),
     band_total: [6]u32 = @splat(0),
+    left_s: i32 = -1,
 };
 
 /// The catalog, the plan, and the transfer.
@@ -1543,6 +1546,7 @@ pub const Service = struct {
             .to_prepare = self.prep.to_prepare,
             .band_done = self.prep.band_done,
             .band_total = self.prep.band_total,
+            .prepare_left_s = if (self.prep.preparing) self.prep.left_s else -1,
             .update_checking = @intFromBool(self.check.checking),
             .update_checked_at = self.check.checked_at,
         };
@@ -1616,6 +1620,8 @@ pub const BakeState = struct {
     baked: u32 = 0,
     ok: bool = true,
     running: bool = false,
+    /// About how many seconds are left, or -1.
+    left_s: i32 = -1,
     /// Why a phase stopped, NUL-terminated.
     why: [256]u8 = @splat(0),
 };
@@ -2719,6 +2725,7 @@ pub const Handle = struct {
         // the order the files were handed over.
         var view = self.svc.prep;
         view.prepared = @min(st.done, view.to_prepare);
+        view.left_s = st.left_s;
         view.band_done = @splat(0);
         for (self.prep.bands[0..view.prepared]) |band| {
             if (band >= 1 and band <= 6) view.band_done[band - 1] += 1;

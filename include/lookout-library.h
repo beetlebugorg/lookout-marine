@@ -86,6 +86,11 @@ typedef struct {
      * for a failure the baker gave no detail for, where an import that
      * produced nothing has to say so in the shell's own words. */
     char why[256];
+    /* About how many seconds are left, or -1 when nobody can tell: before the
+     * third chart, and once the worker stopped. It goes by the size of the
+     * files and not by their count, as the wide charts come first and take
+     * the longest. */
+    int32_t left_s;
 } lookout_bake_progress;
 
 /* Start a bake on a thread of its own. NULL when it does not start. The
@@ -983,6 +988,9 @@ typedef struct {
     /* Why the last catalog read failed, or an empty string. The next read
      * clears it. `error` is the download's. */
     char catalog_error[256];
+    /* About how many seconds the prepare still takes, or -1. See `left_s` of
+     * lookout_bake_progress. */
+    int32_t prepare_left_s;
 } lookout_noaa_state;
 
 /* ---- The NOAA service handle ----------------------------------------------

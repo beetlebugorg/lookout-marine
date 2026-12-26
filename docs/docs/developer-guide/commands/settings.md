@@ -38,6 +38,7 @@ LOOKOUT mariner ARGS
 | `scheme` | `day`, `dusk`, `night` |
 | `category` | `base`, `standard`, `other`. Each one has the one before it in it |
 | `boundaries` | `symbolized`, `plain` |
+| `far-out` | 1 or 0. With 1, an object shows at each zoom, also where the chart hides it to keep the picture clear |
 | `simple-symbols`, `sectors` | 1 or 0 |
 | `depth-unit` | `meters`, `feet`. It changes the numbers on the chart, not the values here |
 | `shades` | `2` or `4` colors of the water |

@@ -192,6 +192,7 @@ pub const Progress = extern struct {
     running: c_int = 0,
     chart: [64]u8 = @splat(0),
     why: [256]u8 = @splat(0),
+    left_s: i32 = -1,
 };
 /// `lookout_prepare`
 pub const Prepare = enum(c_int) { cell = 0, sheet = 1, lift = 2 };
@@ -231,6 +232,7 @@ pub const NoaaState = extern struct {
     update_checking: u8 = 0,
     update_checked_at: i64 = 0,
     catalog_error: [256]u8 = @splat(0),
+    prepare_left_s: i32 = -1,
 };
 
 /// `lookout_depth_plan`: what a boat needs from the chart, in meters. The fields
