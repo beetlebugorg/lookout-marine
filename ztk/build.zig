@@ -230,7 +230,7 @@ fn coreFolder(b: *std.Build, os: std.Target.Os.Tag) std.Build.LazyPath {
     std.Io.Dir.cwd().access(b.graph.io, file, .{}) catch {
         b.graph.poisonCache();
         const none = b.addWriteFiles();
-        none.step.dependOn(&b.addFail("the app needs the core: run `zig build lib` for the same system in the folder above first").step);
+        none.step.dependOn(&b.addFail("the app needs the core: run `zig build lib plugins` for the same system in the folder above first").step);
         return none.getDirectory();
     };
     b.dependOnDirectoryContents(b.path("../zig-out/lib"));
