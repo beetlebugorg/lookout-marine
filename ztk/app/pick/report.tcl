@@ -661,7 +661,8 @@ proc pick::close {} {
     after cancel $next
     if {![shown]} { set homing 0; return }
     motion::out $card [expr {$top ? "pick::Gone" : ""}]
-    if {![motion::grows $card]} {
+    if {!$top || ![motion::grows $card]} {
+        # `pick::Gone` comes only at the end of a report at the top that grew.
         # Without the edges that move, the chart goes back by itself.
         if {$top} screen::Uncarry
         Unmark
