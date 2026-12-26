@@ -657,6 +657,9 @@ proc motion::Edge {w {p ""}} {
     set bar [dict get $cards $w bar]
     if {[dict get $came $w] ne "lift" && $bar ne ""} { set first [expr {max($top, min($bar + 2, $end - $small + 48))}] }
     set last [expr {$bar ne "" && $end > $bar + 2 ? $end : $first + $small}]
+    # A sheet stands on the bar: its foot keeps its place from the first picture on,
+    # and only its top edge moves.
+    if {[dict get $came $w] eq "sheet"} { set last $end; set first [expr {max($top, $end - $small)}] }
     set y [expr {round($first + ($top - $first) * $p)}]
     set h [expr {max(1, round($last + ($end - $last) * $p) - $y)}]
     place $w -anchor nw -y $y -height $h

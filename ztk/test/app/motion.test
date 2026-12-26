@@ -76,7 +76,7 @@ test motion.grow-4 {a sheet has the edges of the bar that it comes out of, so it
     page::open Settings
     drive::Settle
     list [expr {[winfo x .page] == [winfo x .bar]}] [expr {[winfo width .page] == [winfo width .bar]}] \
-        [expr {[winfo y .page] + [winfo height .page] == [winfo y .bar] + [winfo height .bar]}] [expr {[winfo x .page] > 0}]
+        [expr {[winfo y .page] + [winfo height .page] == [winfo y .bar] - 8}] [expr {[winfo x .page] > 0}]
 } -cleanup rest -result {1 1 1 1}
 
 test motion.slow-1 {a picture that takes long takes no more than a sixth of the time} -setup { moving phone; set ::motion::way grow; set ::now 0; proc motion::Next {w} {} } -body {
