@@ -48,7 +48,7 @@ pub const Scheme = cc.tile57_scheme;
 
 /// The wasm plugin host. `-Dplugins=false` leaves it out.
 const plugins_on = @import("build_options").plugins;
-/// The hash of the engine in the package list, or empty for a checkout beside.
+/// The hash of the engine in the package list, or `../tile57` for a checkout beside.
 const engine: []const u8 = @import("build_options").engine;
 const plugin_read = @import("plugins");
 const phost = if (plugins_on) @import("plugin/host.zig") else struct {};
@@ -182,19 +182,19 @@ pub fn setCacheRoot(path: []const u8) void {
 }
 
 /// What names the engine in the cache. The version alone is the same for each
-/// commit between two releases.
+/// commit between two releases. A checkout beside this one has a path and no hash,
+/// so delete the folder by hand after a change in it.
 fn engineKey(hash: []const u8, version: []const u8) []const u8 {
-    return if (hash.len > 0) hash else version;
+    return if (hash.len == 0 or hash[0] == '.') version else hash;
 }
 
 test "the cache has a folder for each engine, also between two releases" {
     const version = "0.0.0-dev";
     const old = engineKey("tile57-0.0.0-dev-AAAA", version);
     try std.testing.expect(!std.mem.eql(u8, old, engineKey("tile57-0.0.0-dev-BBBB", version)));
-    // A checkout beside this one has no hash.
-    try std.testing.expectEqualStrings(version, engineKey("", version));
+    try std.testing.expectEqualStrings(version, engineKey("../tile57", version));
     // The app is built with the engine of the package list, so it has a hash.
-    if (engine.len > 0) try std.testing.expect(!std.mem.eql(u8, engine, std.mem.span(cc.tile57_version())));
+    if (engine[0] != '.') try std.testing.expect(!std.mem.eql(u8, engine, std.mem.span(cc.tile57_version())));
 }
 
 /// The app's atlas cache directory — purgeable by the OS (it's a rebuildable
