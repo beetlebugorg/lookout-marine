@@ -46,7 +46,7 @@ After a fault, the work part starts again after 1, 5, and 30 seconds. Then Looko
 | Key | What it is |
 |---|---|
 | `id` | A name such as `org.example.tides`. It never changes |
-| `name` | What the person reads, 40 letters at most |
+| `name` | What the person reads, 40 letters at most. A name of the app or of one of its plugins is refused, such as "Lookout" or "Alarms" |
 | `version` | Three numbers. An older version than the one that is there gets a warning |
 | `api` | The version of the interface that you use, `1.0.0` |
 | `rights`, `hosts` | What it may do, and where |

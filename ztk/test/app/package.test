@@ -60,6 +60,16 @@ test package-2 {a manifest with a fault says which one} -body {
     {The manifest is wrong: a setting has a "key" with small letters.} {The manifest is wrong: the default of a is not between "min" and "max".} \
     {The manifest is wrong: the kind of the setting b is one of number, switch, text.}]
 
+test package-2.1 {a plugin cannot have a name that looks like the app, one of its parts, or a plugin that comes with it} -setup {
+    set was $::guest::all
+    guest::offer {id org.beetlebug.ownship name "Own ship" origin bundled} ""
+} -body {
+    lmap name {Lookout "L o o k o u t!" "Lookout Tides" SYSTEM Alarm. OWN-SHIP "Tides\u200b" "Tides\u3164" "\u2800" "Wind\u0430" "Tides 2" "Gezeiten für Kiel" "\u041f\u0440\u0438\u043b\u0438\u0432\u044b"} {
+        set text [why [author [list name "\"$name\""]]]
+        expr {[string match "The manifest is wrong*" $text] ? "no" : "yes"}
+    }
+} -cleanup { set ::guest::all $was } -result {no no no no no no no no no no yes yes yes}
+
 test package-3 {a plugin for a later interface says so} -body {
     list [why [author {api {"1.1.0"}}]] [why [author {api {"2.0.0"}}]]
 } -result {{It is for version 1.1.0 of the plugin interface, and this app has 1.0.0.} {It is for version 2.0.0 of the plugin interface, and this app has 1.0.0.}}
