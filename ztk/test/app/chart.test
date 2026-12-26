@@ -417,7 +417,11 @@ test hud.cross-9 {the distance and the direction} -setup crossscreen -body {
         lappend out "[hud::Miles $m] [expr {round($d) % 360}]"
     }
     set out
-} -result {{60.0 nm 0} {60.0 nm 90} {6.00 nm 180} {12.0 nm 90} {0.00 nm 0} {300 nm 274}}
+} -result {{60.0 nm 0} {60.0 nm 90} {6.00 nm 180} {12.0 nm 90} {0 m 0} {300 nm 274}}
+
+test hud.miles-1 {under a tenth of a mile a distance is in meters} -body {
+    lmap m {5 124 184 185 185.2 1852 18520} { hud::Miles $m }
+} -result {{5 m} {124 m} {184 m} {0.10 nm} {0.10 nm} {1.00 nm} {10.0 nm}}
 test hud.cross-10 {the cross of a chart that is gone takes no events} -setup crossscreen -body {
     fingermoves
     destroy .chart
