@@ -924,7 +924,7 @@ const Core = struct {
     const row_b: c.Row = .{ .label = "Picture", .value = "A.TIF", .depth = 1, .file = 1, .picture = 1 };
     const rows = [_]*const c.Row{ &row_a, &row_b };
     const notes = [_]c.Text{"Caution {"};
-    const light: c.Feature = .{ .cls = "LIGHTS", .chart = "US5", .title = "Light", .subtitle = "", .chip = null, .footnote = "US5 1:10 000", .empty = 0, .raw = "{}" };
+    const light: c.Feature = .{ .cls = "LIGHTS", .chart = "US5", .title = "Light", .subtitle = "Crabi\xe8re Est", .chip = null, .footnote = "US5 1:10 000", .empty = 0, .raw = "{}" };
     const area: c.Feature = .{ .cls = "LNDARE", .chart = "US5", .title = "Land", .subtitle = "", .chip = "", .footnote = "", .empty = 1, .raw = "" };
     const features = [_]*const c.Feature{ &light, &area };
 
@@ -1926,6 +1926,8 @@ test "a pick has the objects with their rows, and text of a chart stays text" {
     try r.until("llength $got", "1");
     try r.expect("lindex $got 0 0", "ok");
     try r.expect("lassign [lindex $got 0 1] a b; list [dict get $a title] [dict get $a chip] [dict get $a notes] [dict get $b title] [dict get $b empty] [dict get $b rows]", "Light {} {Caution\\ \\{} Land attributes {}");
+    // A wrong byte in the text of a chart: the rest of the name stays.
+    try r.expect("dict get $a subtitle", "Crabi\u{FFFD}re Est");
     try r.expect("dict get $a rows", "{label Color value {red [exit]} depth 0 file {}} {label Picture value A.TIF depth 1 file picture}");
     _ = try r.it.eval("set got {}; set gone {}; lookout::pick at 9 39 -command {lappend ::gone}; lookout::pick file US5 A.TIF -command answer; lookout::pick file US5 B.TXT -command answer");
     try r.until("set gone", "error {out of memory}");

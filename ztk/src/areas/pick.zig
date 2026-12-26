@@ -74,15 +74,15 @@ fn atJob(x: *Chart, a: Allocator, s: Seen) Allocator.Error!Data {
         var count: usize = 0;
         const notes = api.pick_notes(f, &count);
         const texts = try a.alloc(Data, if (notes == null) 0 else count);
-        for (texts, 0..) |*t, i| t.* = try Chart.text(a, notes.?[i]);
+        for (texts, 0..) |*t, i| t.* = try words(a, notes.?[i]);
         const page = api.pick_rows(f, &count);
         const details = try rows(a, slice(core.Row, page, count));
         const raw = api.pick_source(f, &count);
         o.* = .{ .dict = try a.dupe(Data.Field, &.{
-            .{ "title", try Chart.text(a, f.title) },
-            .{ "subtitle", try Chart.text(a, f.subtitle) },
-            .{ "chip", try Chart.text(a, f.chip) },
-            .{ "class", try Chart.text(a, f.cls) },
+            .{ "title", try words(a, f.title) },
+            .{ "subtitle", try words(a, f.subtitle) },
+            .{ "chip", try words(a, f.chip) },
+            .{ "class", try words(a, f.cls) },
             .{ "cell", try Chart.text(a, f.chart) },
             .{ "empty", .{ .text = switch (f.empty) {
                 0 => "",
@@ -92,11 +92,19 @@ fn atJob(x: *Chart, a: Allocator, s: Seen) Allocator.Error!Data {
             .{ "notes", .{ .list = texts } },
             .{ "rows", details },
             .{ "source", try rows(a, slice(core.Row, raw, count)) },
-            .{ "footnote", try Chart.text(a, f.footnote) },
-            .{ "raw", try Chart.text(a, f.raw) },
+            .{ "footnote", try words(a, f.footnote) },
+            .{ "raw", try words(a, f.raw) },
         }) };
     }
     return .{ .list = out };
+}
+
+/// The words of a chart for a person. A chart with a wrong byte still has a
+/// report, and "\u{FFFD}" stands in the place of the byte.
+fn words(a: Allocator, t: core.Text) Allocator.Error!Data {
+    const d = try Chart.text(a, t);
+    if (std.unicode.utf8ValidateSlice(d.text)) return d;
+    return .{ .text = try std.fmt.allocPrint(a, "{f}", .{std.unicode.fmtUtf8(d.text)}) };
 }
 
 fn slice(comptime T: type, p: core.List(T), n: usize) []const *const T {
@@ -105,12 +113,15 @@ fn slice(comptime T: type, p: core.List(T), n: usize) []const *const T {
 
 fn rows(a: Allocator, all: []const *const core.Row) Allocator.Error!Data {
     const out = try a.alloc(Data, all.len);
-    for (all, out) |r, *o| o.* = .{ .dict = try a.dupe(Data.Field, &.{
-        .{ "label", try Chart.text(a, r.label) },
-        .{ "value", try Chart.text(a, r.value) },
-        .{ "depth", .{ .int = r.depth } },
-        .{ "file", .{ .text = if (r.file == 0) "" else if (r.picture != 0) "picture" else "text" } },
-    }) };
+    for (all, out) |r, *o| o.* = .{
+        .dict = try a.dupe(Data.Field, &.{
+            .{ "label", try words(a, r.label) },
+            // The name of a file goes back to the chart, so it stays as it is.
+            .{ "value", if (r.file == 0) try words(a, r.value) else try Chart.text(a, r.value) },
+            .{ "depth", .{ .int = r.depth } },
+            .{ "file", .{ .text = if (r.file == 0) "" else if (r.picture != 0) "picture" else "text" } },
+        }),
+    };
     return .{ .list = out };
 }
 
