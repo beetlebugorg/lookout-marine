@@ -73,7 +73,7 @@ pub const Data = union(enum) {
             .int => |i| .{ .int = i },
             .number => |x| .{ .double = x },
             .text => |t| .{ .str = try a.dupe(u8, t) },
-            .bytes => |b| try ztcl.value.newBytes(a, try a.dupe(u8, b)),
+            .bytes => |b| try ztcl.value.newBytes(a, b),
             .list => |items| blk: {
                 const out = try a.alloc(Value, items.len);
                 @memset(out, .empty);
