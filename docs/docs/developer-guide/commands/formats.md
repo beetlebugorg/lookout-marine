@@ -1,8 +1,8 @@
 ---
-title: Text for a person
+title: Marine text formatters
 ---
 
-# Text for a person
+# Marine text formatters
 
 `lookout::format` makes text of a number, `lookout::parse` reads what a person typed, and `lookout::build` names the version. All of it is state, and it needs no chart.
 
