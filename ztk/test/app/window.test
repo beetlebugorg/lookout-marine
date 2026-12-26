@@ -188,36 +188,6 @@ proc entries {m} {
     return $out
 }
 
-test window.menu-1 {the button opens a menu with all commands and their keys} -constraints !mac -body {
-    screen_on computer
-    drive::click Menu
-    join [entries .menu.m] \n
-} -cleanup { destroy .menu.m } -result {Chart
-{Boat data}
-{Ships around you}
--
-Charts
-{Add a folder with charts…} Ctrl+O
-{Add a file…} Ctrl+Shift+O
--
-{Full screen} F11
-Settings Ctrl+,
--
-Licenses
-{About Lookout Marine}}
-
-test window.menu-4 {after the touch of a finger the rows are high} -constraints !mac -body {
-    screen_on computer
-    set out {}
-    foreach finger {0 1} {
-        set ::app::finger $finger
-        menu::Post .menu
-        lappend out [ztk::class .menu.m] [expr {[.menu.m yposition 1] - [.menu.m yposition 0] >= 40}]
-        destroy .menu.m
-    }
-    set out
-} -cleanup { set ::app::finger 0; destroy .menu.m } -result {{} 0 finger 1}
-
 test chart.goto-5 {the first touch of a finger opens the keyboard of ztk for a field, and the panel stays above it} -constraints !mac -body {
     screen_on computer
     wm geometry . 360x640
@@ -254,93 +224,18 @@ test chart.goto-6 {a phone, a Mac, and Windows keep the keyboard of their system
     set out
 } -cleanup { set ::app::finger 0; ztk::keyboard configure -mode off; goto::close } -result {0 0 0 0 1}
 
-test window.menu-2 {the menu of the chart, and what is off with no chart} -constraints !mac -body {
-    screen_on computer state none
-    drive::click Menu
-    join [entries .menu.m.chart] \n
-} -cleanup { destroy .menu.m } -result {{Zoom in} Ctrl++ off
-{Zoom out} Ctrl+- off
-{Show all charts} Ctrl+0 off
-{North up} Ctrl+Up off
--
-{Go to a place…} Ctrl+F
-Scale… off
--
-Colors
-{Text on the chart} Ctrl+T off
-{Depth numbers} Ctrl+Shift+S off
-{Everything on the chart} Ctrl+D off
--
-{Add a picture…} Ctrl+Shift+I}
-
-test window.menu-3 {each entry runs its command, and the marks say what is on} -constraints !mac -body {
-    screen_on computer
-    drive::click Menu
-    set m .menu.m.chart
-    foreach entry {"Zoom in" "Text on the chart" "Depth numbers"} { $m invoke $entry }
-    $m.colors invoke Dusk
-    drive::Settle
-    set out [list [moves] [settings names soundings scheme]]
-    destroy .menu.m
-    drive::click Menu
-    lappend out [lmap id {scheme text soundings other} { set ::menu::on($id) }]
-    foreach entry {Charts Settings Licenses "About Lookout Marine"} { .menu.m invoke $entry; drive::Settle; lappend out [.page.top.title cget -text]; page::close }
-    .menu.m invoke "Boat data"
-    drive::Settle
-    lappend out [page::at]
-} -cleanup { destroy .menu.m } -result {{{chart zoom 1}} {0 on dusk} {dusk 0 1 0} Charts Settings Licenses About {Boat data}}
-
 test window.full-screen-2 {in full screen the menu says Leave} -constraints !mac -body {
     screen_on computer
     drive::click Menu
-    .menu.m invoke "Full screen"
-    destroy .menu.m
+    .bar.turn.m invoke "Full screen"
+    destroy .bar.turn.m
     drive::click Menu
     set out [window::isfull]
-    .menu.m invoke "Leave full screen"
+    .bar.turn.m invoke "Leave full screen"
     lappend out [window::isfull]
-} -cleanup { destroy .menu.m } -result {1 0}
+} -cleanup { destroy .bar.turn.m } -result {1 0}
 
-test window.menu-6 {the button of the menu lies on nothing, in each size} -body {
-    set out {}
-    foreach {device open} {computer 0 computer 1 phone 0 phone 1 phone-wide 1} {
-        screen_on $device objects [list $::buoy] alerts {}
-        if {$open} { pick::ask 40 60 }
-        drive::Settle
-        if {![winfo ismapped .menu]} { lappend out hidden; continue }
-        foreach w {.bar .scale .zoom .follow .compass .report} {
-            if {![winfo exists $w] || ![winfo ismapped $w]} continue
-            if {[winfo rootx $w] < [winfo rootx .menu] + [winfo width .menu] && [winfo rootx .menu] < [winfo rootx $w] + [winfo width $w]
-                && [winfo rooty $w] < [winfo rooty .menu] + [winfo height .menu] && [winfo rooty .menu] < [winfo rooty $w] + [winfo height $w]} { lappend out "$device $open $w" }
-        }
-    }
-    set out
-} -result {hidden hidden hidden}
-
-test window.menu-5 {a Mac has the menu bar and no button, and a phone has "More"} -body {
-    screen_on computer
-    destroy .menu
-    menu::open .menu .bar.buttons.more aqua
-    set out [list [winfo exists .menu] [winfo exists .bar.buttons.more] [menu::more 1] [. cget -menu] [entries .menubar.apple] [entries .menubar.file]]
-    . configure -menu ""
-    destroy .menubar
-    menu::open .menu .bar.buttons.more uikit
-    lappend out [winfo exists .menu] [winfo exists .menubar] [menu::more 0] [menu::more 1]
-} -match glob -result {0 0 0 .menubar {{{About Lookout Marine}}} {Charts {{Add a folder with charts…} *O} {{Add a file…} *O} - {{Boat data}}} 0 0 1 1}
-
-# "More" in the bar of a narrow window, and in each window with no menu
 proc rows {} { lmap w [grid slaves .page.view.rows] { $w.name cget -text } }
-
-test window.more-1 {a narrow or a low window has More in the bar and no Menu, and a large one has Menu alone} -constraints !mac -body {
-    screen_on computer
-    set out {}
-    foreach size {1280x800 800x601 799x601 800x480 1024x600 390x844 1280x800} {
-        wm geometry . $size
-        drive::Settle
-        lappend out [winfo ismapped .menu][winfo ismapped .bar.buttons.more]
-    }
-    set out
-} -result {10 10 01 01 01 01 10}
 
 test window.full-screen-3 {a new size that comes in the middle of a layout moves the bar too} -body {
     screen_on phone
@@ -353,7 +248,7 @@ test window.full-screen-3 {a new size that comes in the middle of a layout moves
         lappend out [expr {[winfo height .chart] - [dict get [place info .bar] -y]}]
     }
     set out
-} -result {8 8 8}
+} -result {6 6 6}
 
 # How far the last sign, box, or word of W ends from the right edge of the page
 proc right {w} { expr {[winfo rootx .page] + [winfo width .page] - [winfo rootx $w] - [winfo width $w]} }
@@ -363,7 +258,7 @@ test window.grid-1 {on each page, words begin at one margin, and controls end at
     foreach size {320x568 390x844 844x390 1024x768} {
         screen_on phone
         wm geometry . $size
-        foreach page {Settings More Display Depths Text Charts "Boat data" Ships Alarms Plugins Advanced} {
+        foreach page {Settings Display Depths Text Charts "Boat data" Ships Alarms Plugins Advanced} {
             page::open $page
             drive::Settle
             # The button has space around its sign, so it ends nearer to the edge.
@@ -389,7 +284,7 @@ test window.grid-2 {no name on a page is broken in the middle of a word, also on
     foreach size {320x568 360x640} {
         screen_on phone
         wm geometry . $size
-        foreach page {Settings More Display Depths Text Charts "Boat data" Ships Alarms Plugins Advanced} {
+        foreach page {Settings Display Depths Text Charts "Boat data" Ships Alarms Plugins Advanced} {
             page::open $page
             drive::Settle
             foreach w [winfo children .page.view.rows] {
@@ -422,78 +317,17 @@ test window.grid-3 {each section of the settings can be reached on a low window}
     set out
 } -result {1 1 1 1 1}
 
-test window.grid-4 {on a phone, the columns of the numbers and of the buttons are equal, and the report is as high as its rows} -body {
+test window.grid-4 {on a phone, the columns of the numbers are equal, and the report is as high as its rows} -body {
     screen_on phone objects [list $::buoy]
-    wm geometry . 390x900
+    wm geometry . 390x1000
     drive::Settle
     set out {}
-    foreach list {{speed course depth} {charts source night settings more}} parent {.bar.numbers .bar.buttons} {
-        set x [lmap n $list { winfo rootx $parent.$n }]
-        set steps [lmap a [lrange $x 0 end-1] b [lrange $x 1 end] { expr {$b - $a} }]
-        lappend out [expr {[tcl::mathfunc::max {*}$steps] - [tcl::mathfunc::min {*}$steps] <= 1}]
-    }
+    set x [lmap id $::hud::cells { winfo rootx .bar.numbers.$id }]
+    set steps [lmap a [lrange $x 0 end-1] b [lrange $x 1 end] { expr {$b - $a} }]
+    lappend out [expr {[tcl::mathfunc::max {*}$steps] - [tcl::mathfunc::min {*}$steps] <= 1}]
     pick::ask 200 200
     drive::Settle
-    lappend out [.report.rows yview] [expr {[winfo width .zoom] == [winfo width .compass]}]
-} -result {1 1 {0.0 1.0} 1}
-
-test window.more-2 {the buttons of the bar are for a finger, and no word is cut, also with no menu} -constraints !mac -body {
-    set out {}
-    foreach menu {1 0} {
-        foreach size {320x640 360x640 390x844 432x732 720x400 852x393 800x480 1024x600 799x600 1024x768} {
-            screen_on computer
-            if {!$menu} { destroy .menu }
-            wm geometry . $size
-            drive::Settle
-            foreach b [winfo children .bar.buttons] {
-                if {![winfo ismapped $b]} continue
-                if {[winfo width $b] < [winfo reqwidth $b] || [winfo width $b] < 56 || [winfo height $b] < 56} { lappend out "$size $b" }
-            }
-            foreach w {.bar .bar.buttons} { if {[winfo rootx $w] < 0 || [winfo rootx $w] + [winfo reqwidth $w] > [winfo width .]} { lappend out "$size $w" } }
-        }
-    }
-    set out
-} -result {}
-
-test window.more-3 {More has what is nowhere else, each row is for a finger, and none is marked} -constraints !mac -body {
-    screen_on computer
-    wm geometry . 432x732
-    drive::Settle
-    drive::click More
-    set out [lsort [rows]]
-    foreach w [grid slaves .page.view.rows] { if {[winfo height $w] < 56 || [ztk::class $w.c] ne "to"} { lappend out $w } }
-    lappend out [string match .page.* [focus]]
-    screen_on computer state none
-    wm geometry . 432x732
-    drive::Settle
-    drive::click More
-    lappend out {*}[lsort [rows]]
-} -result {{Full screen} {Go to a place} {Ships around you} {Show all charts} 0 {Full screen} {Go to a place} {Ships around you}}
-
-test window.more-4 {each row does its work, and the arrow of the vessels goes back} -constraints !mac -body {
-    screen_on computer
-    wm geometry . 432x732
-    drive::Settle
-    set out {}
-    drive::click More
-    drive::click "Go to a place" -role button
-    lappend out [winfo exists .goto] [page::at]
-    goto::close
-    drive::click More
-    drive::click "Show all charts" -role button
-    lappend out [moves] [page::at]
-    drive::click More
-    drive::click "Ships around you" -role button
-    lappend out [page::at]
-    drive::click Back
-    lappend out [page::at]
-    drive::click "Full screen" -role button
-    lappend out [window::isfull] [page::at]
-    page::open More
-    drive::Settle
-    drive::click "Leave full screen" -role button
-    lappend out [window::isfull] [page::at]
-} -result {1 {} {{chart fit}} {} Table More 1 {} 0 {}}
+    lappend out [.report.rows yview]} -result {1 {0.0 1.0}}
 
 test window.about-1 {About has the version of the engine, and goes to the licenses} -body {
     screen_on phone
@@ -640,7 +474,7 @@ test hud.raster-pill-6 {the label keeps its distance from the scale when only th
         lappend out [winfo width .scale.bar] [expr {[winfo rootx .picture] - [winfo rootx .scale] - [winfo width .scale]}]
     }
     set out
-} -result {76 12 123 12 76 12}
+} -result {76 6 123 6 76 6}
 
 test hud.raster-pill-4 {a long name of a picture never goes under the bar} -body {
     screen_on computer layers [layers "Annapolis from above" 1 1]
@@ -662,24 +496,24 @@ test hud.raster-pill-5 {the label is in the line of the scale when that is above
         core::tell Online
         drive::Settle
         foreach part {scale picture credit zoom} { lassign [list [winfo rootx .$part] [winfo rooty .$part] [winfo width .$part] [winfo height .$part]] at($part,x) at($part,y) at($part,w) at($part,h) }
-        lappend out [list [expr {$at(picture,y) == $at(scale,y) && $at(picture,h) == $at(scale,h) ? "beside" : $at(picture,x) == $at(scale,x) && $at(picture,y) + $at(picture,h) < $at(scale,y) ? "above" : "?"}] \
-            [expr {$at(picture,x) + $at(picture,w) < $at(zoom,x) || $at(picture,y) + $at(picture,h) < $at(zoom,y)}] [winfo ismapped .credit] [expr {$at(credit,y) + $at(credit,h) < min($at(scale,y), $at(picture,y))}]]
+        lappend out [list [expr {$at(picture,x) > $at(scale,x) && $at(picture,y) + $at(picture,h) == $at(scale,y) + $at(scale,h) ? "beside" : $at(picture,x) == $at(scale,x) && $at(picture,y) + $at(picture,h) < $at(scale,y) ? "above" : "?"}] \
+            [expr {![winfo ismapped .zoom] || $at(picture,x) + $at(picture,w) < $at(zoom,x) || $at(picture,y) + $at(picture,h) < $at(zoom,y)}] [winfo ismapped .credit] [expr {$at(credit,y) + $at(credit,h) < min($at(scale,y), $at(picture,y))}]]
     }
     set out
-} -result {{beside 1 1 1} {beside 1 1 1} {above 1 1 1} {beside 1 1 1} {beside 1 1 1} {beside 1 1 1}}
+} -result {{beside 1 1 1} {beside 1 1 1} {beside 1 1 1} {beside 1 1 1} {beside 1 1 1} {beside 1 1 1}}
 
-test window.bar-1 {the bar of a wide window has the whole width, the other parts stand above it, and each button has the same room} -body {
+test window.bar-1 {the bar of a wide window has the whole width, the other parts stand above it, and each number has the same room} -body {
     screen_on computer
     lmap size {1100x700 1280x800 1700x900} {
         wm geometry . $size
         drive::Settle
         set top [winfo rooty .bar]
-        set wide [lmap b {charts source night settings} { winfo width .bar.buttons.$b }]
-        list [expr {[winfo rootx .bar] == 16 && [winfo rootx .bar] + [winfo width .bar] == [winfo width .] - 16}] \
+        set wide [lmap id $::hud::cells { winfo width .bar.numbers.$id }]
+        list [expr {[winfo rootx .bar] == 6 && [winfo rootx .bar] + [winfo width .bar] == [winfo width .] - 6}] \
             [lmap w {.scale .zoom} { expr {[winfo rooty $w] + [winfo height $w] < $top} }] \
             [expr {[winfo rootx .scale] == [winfo rootx .bar] && [winfo rootx .zoom] + [winfo width .zoom] == [winfo rootx .bar] + [winfo width .bar]}] \
             [expr {[tcl::mathfunc::max {*}$wide] - [tcl::mathfunc::min {*}$wide] <= 1 && [lindex $wide 0] > 84}] \
-            [expr {[winfo rootx .bar.buttons] + [winfo width .bar.buttons] > [winfo rootx .bar] + [winfo width .bar] - 24}]
+            [expr {[winfo rootx .bar.turn] + [winfo width .bar.turn] > [winfo rootx .bar] + [winfo width .bar] - 24}]
     }
 } -result {{1 {1 1} 1 1 1} {1 {1 1} 1 1 1} {1 {1 1} 1 1 1}}
 
@@ -687,8 +521,6 @@ test hud.raster-pill-7 {on a phone a long name is cut and "off" is whole, the fo
     set out {}
     foreach {size name active} {390x844 Esri 1 390x844 Annapolis_Harbor_From_Above.mbtiles 1 390x844 Annapolis_Harbor_From_Above.mbtiles 0 320x568 Annapolis_Harbor_From_Above.mbtiles 1 320x568 Annapolis_Harbor_From_Above.mbtiles 0} {
         screen_on phone layers [layers $name 1 $active]
-        set ::screen::stay 0
-        screen::turn 0
         wm geometry . $size
         core::tell Raster
         drive::Settle
@@ -698,7 +530,7 @@ test hud.raster-pill-7 {on a phone a long name is cut and "off" is whole, the fo
             [expr {[winfo rootx .picture] > [winfo rootx .scale] + [winfo width .scale] && [winfo rootx .picture] + [winfo width .picture] < $right}]]
     }
     set out
-} -result {{Esri 44 1 1} {{Annapolis Harbo…} 44 1 1} {{Annapolis H… · off} 44 1 1} {Annap… 44 1 1} {Off 44 1 1}}
+} -result {{Esri 44 1 1} {{Annapolis Harbor…} 44 1 1} {{Annapolis Ha… · off} 44 1 1} {Annapo… 44 1 1} {Off 44 1 1}}
 
 test raster.forget-1 {the menu forgets the sets with pictures alone, after a question} -body {
     set set {on 1 read 1 unprepared 0 refused 0 outdated 0 size 10 noaa 0 bands {}}
@@ -738,3 +570,60 @@ test window.rotate-1 {after a turn of the device no part is off the screen, and 
         set out
     }
 } -result {{{0 0 0} 1 1 1 1} {{1 0 0} 1 1 1 1} {{0 1 0} 1 1 1 1} {{0 0 1} 1 1 1 1}}
+
+test window.menu-2 {the menu of the chart, and what is off with no chart} -constraints !mac -body {
+    screen_on computer state none
+    drive::click Menu
+    join [entries .bar.turn.m.chart] \n
+} -cleanup { destroy .bar.turn.m } -result {{Zoom in} Ctrl++ off
+{Zoom out} Ctrl+- off
+{Show all charts} Ctrl+0 off
+{North up} Ctrl+Up off
+-
+{Go to a place…} Ctrl+F
+Scale… off
+-
+Colors
+{Text on the chart} Ctrl+T off
+{Depth numbers} Ctrl+Shift+S off
+{Everything on the chart} Ctrl+D off
+-
+{Add a picture…} Ctrl+Shift+I}
+
+test window.menu-3 {each entry runs its command, and the marks say what is on} -constraints !mac -body {
+    screen_on computer
+    drive::click Menu
+    set m .bar.turn.m.chart
+    foreach entry {"Zoom in" "Text on the chart" "Depth numbers"} { $m invoke $entry }
+    $m.colors invoke Dusk
+    drive::Settle
+    set out [list [moves] [settings names soundings scheme]]
+    destroy .bar.turn.m
+    drive::click Menu
+    lappend out [lmap id {scheme text soundings other} { set ::menu::on($id) }]
+    .bar.turn.m invoke "About Lookout Marine"
+    drive::Settle
+    lappend out [.page.top.title cget -text]
+} -cleanup { destroy .bar.turn.m } -result {{{chart zoom 1}} {0 on dusk} {dusk 0 1 0} About}
+
+test window.menu-4 {after the touch of a finger the rows are high} -constraints !mac -body {
+    screen_on computer
+    set out {}
+    foreach finger {0 1} {
+        set ::app::finger $finger
+        menu::Post .bar.turn
+        lappend out [ztk::class .bar.turn.m] [expr {[.bar.turn.m yposition 1] - [.bar.turn.m yposition 0] >= 40}]
+        destroy .bar.turn.m
+    }
+    set out
+} -cleanup { set ::app::finger 0; destroy .bar.turn.m } -result {{} 0 finger 1}
+
+test window.menu-5 {a Mac has the menu bar too, and a phone has only the button} -body {
+    screen_on computer
+    menu::open aqua
+    set out [list [. cget -menu] [entries .menubar.apple] [entries .menubar.file]]
+    . configure -menu ""
+    destroy .menubar
+    menu::open uikit
+    lappend out [winfo exists .menubar] [winfo ismapped .bar.turn]
+} -match glob -result {.menubar {{{About Lookout Marine}}} {Charts {{Add a folder with charts…} *O} {{Add a file…} *O} - {{Boat data}}} 0 1}

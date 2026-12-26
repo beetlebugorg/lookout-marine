@@ -431,6 +431,7 @@ const Core = struct {
     grants: u32 = 0,
     /// The settings file: one key.
     saved: [512:0]u8 = @splat(0),
+    bar: [200:0]u8 = @splat(0),
     kept: bool = false,
     /// The place of the vessel of the alert, when it is not beside the view
     vessel: ?[2]f64 = null,
@@ -808,12 +809,17 @@ const Core = struct {
         return &keys.all;
     }
     fn storeText(s: *c.Store, group: [*:0]const u8, key: [*:0]const u8) callconv(.c) c.Text {
+        if (std.mem.eql(u8, std.mem.span(key), "bar")) return &of(@ptrCast(s)).bar;
         if (std.mem.eql(u8, std.mem.span(key), "by")) return if (of(@ptrCast(s)).by_hand) "hand" else "boat";
         if (std.mem.eql(u8, std.mem.span(group), "depths")) return if (of(@ptrCast(s)).boat[0] == 0) null else &of(@ptrCast(s)).boat;
         return &of(@ptrCast(s)).saved;
     }
     fn storeSetText(s: *c.Store, group: [*:0]const u8, key: [*:0]const u8, text: [*:0]const u8) callconv(.c) void {
         const t = std.mem.span(text);
+        if (std.mem.eql(u8, std.mem.span(key), "bar")) {
+            @memcpy(of(@ptrCast(s)).bar[0 .. t.len + 1], t[0 .. t.len + 1]);
+            return;
+        }
         if (std.mem.eql(u8, std.mem.span(key), "by")) {
             of(@ptrCast(s)).by_hand = std.mem.eql(u8, t, "hand");
             return;
@@ -2542,6 +2548,30 @@ test "full screen is as it was left, and no other setting moves with it" {
     setup.recall(&r.ch);
     try r.expect("list [lookout::setup full] [lookout::setup done]", "1 0");
     try r.expect("lookout::setup full 0", "0");
+}
+
+test "the numbers of the bar stay as a person chose them, and an empty text gives the choice back to the app" {
+    var r: Rig = undefined;
+    try r.init();
+    defer r.deinit();
+    r.ch.store = @ptrCast(&r.core);
+    const setup = @import("areas/setup.zig");
+    setup.recall(&r.ch);
+    try r.expect("lookout::setup bar", "");
+    try r.expect("lookout::setup bar speed,depth,heading", "speed,depth,heading");
+    // It is written in the background, before the chart opens. Then the next start.
+    _ = try r.it.eval("lookout::chart open {a}");
+    try r.until("lookout::chart state", "open");
+    setup.recall(&r.ch);
+    try r.expect("lookout::setup bar", "speed,depth,heading");
+    try r.expect("lookout::setup bar {}; lookout::setup bar", "");
+    _ = try r.it.eval("lookout::chart open {b}");
+    try r.until("lookout::chart state", "open");
+    setup.recall(&r.ch);
+    try r.expect("lookout::setup bar", "");
+    // Too long: it says so, and what was there stays.
+    try r.expect("lookout::setup bar wind; catch {lookout::setup bar [string repeat a 200]}", "1");
+    try r.expect("lookout::setup bar", "wind");
 }
 
 test "each setting has a type, a value, a default, and its limits" {

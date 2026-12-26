@@ -52,10 +52,10 @@ minutes to make them ready after the download.
 
 ## Filling the screen
 
-Press the three lines in the bar, then **More**, then **Full screen**. The title of the
+Press the three lines in the bar, then **Full screen**. The title of the
 window goes away. Lookout starts in full screen from then on, also after the power was off.
 
-**More**, and then **Leave full screen**, brings the title back.
+**Leave full screen** in the same menu brings the title back.
 
 ## Leaving the screen on
 
@@ -98,6 +98,6 @@ folders in your home folder:
 | What you see | What to do |
 |---|---|
 | `Unable to locate package` | The `./` before the name is missing, or you are in another folder |
-| The title of the window is there, and the screen never rests | Go to **More**, and press **Full screen** |
+| The title of the window is there, and the screen never rests | Press the three lines in the bar, then **Full screen** |
 | "Old charts can miss a danger" in the line at the top | An older Lookout made some of your charts. Press the line, and open the set that is marked |
 | "Boat unknown" beside the cross | No position comes in. See [Instrument connections](instrument-connections.md) |

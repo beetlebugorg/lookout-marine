@@ -1,0 +1,220 @@
+# The bar at the foot: the numbers, the position, the menu, and the choice of the
+# numbers. The core is a stand-in.
+
+source [file join [file dirname [file normalize [info script]]] screen.tcl]
+
+proc live {value} { dict create value $value age 0.4 state live }
+set all [dict create navigation.speedOverGround [live 2.7] navigation.courseOverGroundTrue [live 335] navigation.headingTrue [live 331] environment.depth.belowTransducer [live 6.9] environment.wind.speedTrue [live 6.2] environment.wind.directionTrue [live 240] navigation.speedThroughWater [live 2.4] environment.water.temperature [live 294.2]]
+proc bar {size args} { screen_on computer {*}$args; set ::core::values $::all; wm geometry . $size; core::tell Boat; drive::Settle; focus .chart }
+proc box {w} { list [winfo rootx $w] [winfo rooty $w] [expr {[winfo rootx $w] + [winfo width $w]}] [expr {[winfo rooty $w] + [winfo height $w]}] }
+proc middle {w} { lassign [box $w] x y r b; list [expr {($x + $r) / 2}] [expr {($y + $b) / 2}] }
+proc drag {w x y} {
+    lassign [middle $w] a b
+    event generate $w <ButtonPress-1> -rootx $a -rooty $b
+    foreach f {0.5 1} { event generate $w <B1-Motion> -rootx [expr {int($a + ($x - $a) * $f)}] -rooty [expr {int($b + ($y - $b) * $f)}] }
+    event generate $w <ButtonRelease-1> -rootx $x -rooty $y
+    drive::Settle
+}
+proc swipe {w dy} { lassign [middle $w] x y; drag $w $x [expr {$y + $dy}] }
+proc written {} { string map {\n " " \u2007 _} [.bar.numbers.fix.text cget -text] }
+# Each part of the bar that is cut, or lies on another one
+proc crowded {} {
+    update idletasks
+    set bad {}
+    set seen {}
+    foreach w [list .bar.numbers.fix.text .bar.numbers.fix.who .bar.turn {*}[concat {*}[lmap id $::hud::cells { list .bar.numbers.$id.name .bar.numbers.$id.value .bar.numbers.$id.unit }]]] {
+        if {![winfo ismapped $w]} continue
+        lassign [box $w] x y r b
+        if {[winfo width $w] < [winfo reqwidth $w] || $r > [lindex [box .bar] 2]} { lappend bad "$w is cut" }
+        foreach {v x2 y2 r2 b2} $seen { if {$x < $r2 && $x2 < $r && $y < $b2 && $y2 < $b} { lappend bad "$w lies on $v" } }
+        lappend seen $w $x $y $r $b
+    }
+    return $bad
+}
+set sizes {320x568 360x640 390x844 599x700 600x700 640x360 667x375 844x390 800x480 820x1180 1024x768 1280x800 1920x1080}
+
+test bar.form-1 {speed, depth, and the position are there at each size, whole, on one another nowhere, and 6 points from the edges} -body {
+    set bad {}
+    foreach size $sizes {
+        bar $size
+        foreach id {speed depth} { if {$id ni $::hud::cells || ![winfo ismapped .bar.numbers.$id.value]} { lappend bad "$size no $id" } }
+        if {[written] ne "38° 58.212' N 76° 27.978' W"} { lappend bad "$size [written]" }
+        foreach x [crowded] { lappend bad "$size $x" }
+        lassign [box .bar] x - r b
+        if {[list $x $r $b] ne [list 6 [expr {[winfo width .] - 6}] [expr {[winfo height .] - 6}]]} { lappend bad "$size edge [box .bar]" }
+    }
+    join $bad \n
+} -result {}
+
+test bar.form-2 {a wide window has one line and more numbers, a narrow one has the position below three numbers} -body {
+    lmap size {390x844 1024x768 1920x1080} { bar $size; list $::hud::cells [expr {[winfo rooty .bar.numbers.fix] > [winfo rooty .bar.numbers.speed]}] }
+} -result {{{speed depth wind} 1} {{speed depth wind course heading water} 0} {{speed depth wind course heading water warmth} 0}}
+
+test bar.form-3 {a boat with no wind has its course there, and no empty places} -body {
+    bar 390x844
+    dict unset ::core::values environment.wind.speedTrue
+    dict unset ::core::values environment.wind.directionTrue
+    screen_on phone
+    core::tell Boat
+    drive::Settle
+    set ::hud::cells
+} -result {speed depth course}
+
+test bar.place-1 {the degrees, the minutes, and the letters stand below each other, with no zero before 76} -body {
+    bar 390x844
+    set f [.bar.numbers.fix.text cget -font]
+    set out [list [expr {[font measure $f "0"] == [font measure $f "\u2007"]}]]
+    foreach text {"38°58.212'N  076°27.978'W" "08°30.111'S  151°12.000'E" "38.97020, -76.46630"} { lappend out [string map {\u2007 _ \n |} [hud::Table $text]] }
+    set out
+} -result {1 {38° 58.212' N|76° 27.978' W} {__8° 30.111' S|151° 12.000' E} {38.97020, -76.46630}}
+
+test bar.place-2 {a press on the position opens it large, with a code, and Copy has the text as a chart writes it} -body {
+    bar 390x844
+    drive::click "Position of the boat, 38°58.212'N 076°27.978'W"
+    set out [list [here::shown] [.goto.at cget -text] [here::Link] [winfo exists .goto.code]]
+    drive::click Copy
+    lappend out [here::shown] [clipboard get]
+} -result {1 {38° 58.212' N
+76° 27.978' W} geo:38.967100,-76.459600 1 0 {38°58.212'N 076°27.978'W}}
+
+test bar.place-3 {the panel keeps the position that a person opened, also when the boat goes on} -body {
+    bar 1280x800
+    hud::Pressed
+    set ::core::fix {state live lon -70 lat 10}
+    core::tell Boat
+    here::Link
+} -result geo:38.967100,-76.459600
+
+test bar.place-4 {with no source a press opens the page of the boat data} -body {
+    bar 390x844 fix {state none}
+    drive::click "Connect a position"
+    page::at
+} -result {Boat data}
+
+test bar.place-5 {nothing moves when the position goes or comes} -body {
+    set bad {}
+    foreach size {320x640 390x844 844x390 1280x800} {
+        set seen {}
+        foreach fix {{state live lon -76.4596 lat 38.9671} {state lost} {state none}} { bar $size fix $fix follow on; lappend seen [lmap w {.bar .bar.numbers.depth .bar.turn .bar.numbers.fix.who} { box $w }] }
+        if {[llength [lsort -unique $seen]] != 1} { lappend bad $size {*}$seen }
+    }
+    join $bad \n
+} -result {}
+
+test bar.place-6 {the cross has its position, its word, and its color, and the way from the boat} -body {
+    bar 390x844 follow off
+    event generate .chart <<ChartMoved>> -data touch
+    drive::Settle
+    list [.bar.numbers.fix.who cget -text] [expr {"cross" in [ztk::class .bar.numbers.fix.text]}] [.bar.numbers.fix.far cget -text] [crowded]
+} -result {Cross 1 {0.36 nm, 301°} {}}
+
+test bar.tuck-1 {on a phone the position goes after a while, the numbers stay, and a swipe up, a press, or a cross brings it back} -body {
+    bar 390x844 follow off
+    set high [winfo height .bar]
+    set out {}
+    foreach back {swipe press cross focus} {
+        focus .chart
+        tuck::Now
+        drive::Settle
+        lappend out [tuck::away] [expr {[winfo height .bar] < $high / 2}] [lindex [box .bar] 3] [winfo ismapped .bar.numbers.depth.value]
+        switch $back {
+            swipe { swipe .bar.numbers.speed.value -60 }
+            press { drive::Press .bar.numbers.depth.value }
+            cross { event generate .chart <<ChartMoved>> -data touch }
+            focus { focus -force .bar.turn; event generate .bar.turn <FocusIn> }
+        }
+        drive::Settle
+        lappend out [tuck::away] [expr {[winfo height .bar] == $high}] [here::shown]
+    }
+    lsort -unique $out
+} -result {0 1 838}
+
+test bar.tuck-2 {a swipe down puts it away and opens nothing} -body {
+    bar 390x844
+    swipe .bar.numbers.fix.text 60
+    list [tuck::away] [here::shown]
+} -result {1 0}
+
+test bar.tuck-3 {it never goes while the position is lost, and never in a wide or a low window} -body {
+    set out {}
+    foreach {size fix} {390x844 {state lost} 390x844 {state none} 1280x800 {state live lon 1 lat 1} 640x360 {state live lon 1 lat 1}} { bar $size fix $fix; tuck::Now; drive::Settle; lappend out [tuck::away] }
+    bar 390x844
+    tuck::Now
+    set ::core::fix {state lost}
+    core::tell Boat
+    drive::Settle
+    lappend out [tuck::away] [winfo ismapped .bar.numbers.fix.text]
+} -result {0 0 0 0 0 1}
+
+test bar.menu-1 {the button has the four things that a person needs first, and they work} -body {
+    bar 390x844
+    menu::Post .bar.turn
+    drive::Settle
+    set m .bar.turn.m
+    set out [lmap i {0 1 2 3} { $m entrycget $i -label }]
+    destroy $m
+    foreach name {Charts "Boat data" Settings} { drive::choose Menu $name; lappend out [page::at]; page::close; drive::Settle }
+    drive::choose Menu Night
+    lappend out $screen::night
+    drive::choose Menu Day
+    lappend out $screen::night
+} -result {Charts {Boat data} Night Settings Charts {Boat data} Settings 1 0}
+
+test bar.menu-2 {the menu is in the window at each size, and above the bar but in a low window} -body {
+    set bad {}
+    foreach size {390x844 844x390 1280x800} {
+        bar $size
+        menu::Post .bar.turn
+        drive::Settle
+        lassign [box .bar.turn.m] x y r b
+        if {$b > ($size eq "844x390" ? 390 : [winfo rooty .bar]) || $y < 0 || $x < 0 || $r > [winfo width .]} { lappend bad "$size $x $y $r $b" }
+        destroy .bar.turn.m
+    }
+    join $bad \n
+} -result {}
+
+test bar.change-1 {a drag brings a number to its place in the bar, out of it, and to another place, and the choice stays} -body {
+    bar 390x844
+    drive::choose Menu "Change this bar"
+    set out [list [change::on] $::hud::cells]
+    drag .tray.all.heading {*}[middle .bar.numbers.depth.name]
+    lappend out $::hud::cells
+    drag .bar.numbers.speed {*}[middle .chart]
+    lappend out $::hud::cells
+    lassign [box .bar.numbers.depth] x y r b
+    drag .bar.numbers.heading [expr {$r - 4}] [expr {($y + $b) / 2}]
+    lappend out $::hud::cells [::lookout::setup bar]
+    drive::click Done
+    lappend out [change::on] [winfo exists .tray]
+    # The next start
+    set saved $::core::setup_bar
+    bar 390x844 setup_bar $saved
+    lappend out $::hud::cells
+} -result {1 {speed depth wind} {speed heading depth wind} {heading depth wind} {depth heading wind} depth,heading,wind 0 0 {depth heading wind}}
+
+test bar.change-2 {a press does it too, the last number stays, and Automatic gives the choice back} -body {
+    bar 390x844
+    change::show
+    drive::Settle
+    drive::click "Temperature of the water"
+    set out [list $::hud::cells]
+    foreach id {speed depth wind warmth} { drive::Press .bar.numbers.$id.name; drive::Settle }
+    lappend out $::hud::cells
+    drive::click "Let the app choose the numbers"
+    lappend out $::hud::cells [::lookout::setup bar]
+} -result {{speed depth wind warmth} warmth {speed depth wind} {}}
+
+test bar.change-3 {the tray stands above the bar in the window, each thing in it is for a finger, and a page ends it} -body {
+    set bad {}
+    foreach size {320x568 390x844 844x390 1280x800} {
+        bar $size
+        change::show
+        drive::Settle
+        lassign [box .tray] x y r b
+        if {$x < 0 || $y < 0 || $r > [winfo width .] || $b > [winfo rooty .bar]} { lappend bad "$size $x $y $r $b" }
+        lappend bad {*}[drive::small]
+        page::open Settings
+        if {[change::on]} { lappend bad "$size stays" }
+    }
+    join $bad \n
+} -result {}

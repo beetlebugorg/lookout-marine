@@ -67,7 +67,8 @@ proc theirs {patterns w} {
 proc gone {} {
     if {$::near ne "" && [file exists $::near]} { file delete $::near; wait 1500; catch { press OK }; wait 1500 }
     if {[winfo exists .page]} { page::close; wait 600 }
-    if {$::screen::opened} { screen::turn 0; wait 600 }
+    if {[here::shown]} { goto::close; wait 600 }
+    tuck::back
 }
 # A short touch at a place of the window
 proc finger {x y} {

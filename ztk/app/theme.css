@@ -6,7 +6,7 @@
     --card: #ffffff; --ink: #14212b; --soft: #52616c; --line: #d9e0e5;
     --go: #0b5cad; --goink: #ffffff; --edge: #ffffff; --shade: rgba(10,25,40,0.28);
     --press: #e6ecf1; --warn: #8a4b00; --bad: #b3131b; --badink: #ffffff;
-    --clear: rgba(255,255,255,0); --work: rgba(11,92,173,0.3); --badtext: #b3131b; --cross: #14212b; --halo: #ffffff;
+    --clear: rgba(255,255,255,0); --work: rgba(11,92,173,0.3); --badtext: #b3131b; --cross: #14212b; --halo: #ffffff; --aim: #9a3412;
     /* The scales from overview to berthing: BAND1 to BAND6 of the core */
     --part0: #e4f5ff; --part1: #c9edff; --part2: #a7d9fb; --part3: #82caff; --part4: #61b7ff; --part5: #2f8fe0;
     background: #c9edff;
@@ -17,7 +17,7 @@
     --card: #0d1215; --ink: #a9a08f; --soft: #857d70; --line: #252b2f;
     --go: #7a4a12; --goink: #e0c9a6; --edge: #333a3e; --shade: rgba(0,0,0,0.6);
     --press: #1b2226; --warn: #b98235; --bad: #7a1216; --badink: #f0c4bc;
-    --clear: rgba(13,18,21,0); --work: rgba(122,74,18,0.45); --badtext: #d8504c; --cross: #a9a08f; --halo: #05080a;
+    --clear: rgba(13,18,21,0); --work: rgba(122,74,18,0.45); --badtext: #d8504c; --cross: #a9a08f; --halo: #05080a; --aim: #c98a5a;
     --part0: #0a131c; --part1: #0d1a27; --part2: #112234; --part3: #152b43; --part4: #1a3552; --part5: #1f3f63;
     background: #000000;
 }
@@ -42,12 +42,8 @@ Frame.tick { background: var(--ink); }
 Label { background: transparent; color: var(--ink); padding: 0; font-size: 15px; }
 Label.name { font-size: 13px; font-weight: 600; color: var(--soft); }
 Label.big { font-size: 34px; font-weight: 700; }
-Label.big.wide { font-size: 38px; }
-/* A phone of 320 points */
-Label.big.slim { font-size: 30px; }
-/* The numbers of a narrow window, before a person opens the large ones */
-Label.big.little { font-size: 28px; }
-Label.big.little.slim, Label.big.little.aged { font-size: 24px; }
+/* A phone of 320 points, and a phone on its side */
+Label.big.slim, Label.big.low { font-size: 28px; }
 Label.unit { font-size: 15px; font-weight: 600; color: var(--soft); }
 Label.age { font-size: 13px; font-weight: 700; }
 Label.old { font-weight: 400; color: var(--soft); }
@@ -77,24 +73,32 @@ Button.off { color: var(--warn); }
 /* "Later" in the place of the cross, in the steps of the first start */
 Button.word { color: var(--go); padding: 0 10px; min-height: 44px; }
 Button.wide { min-width: 176px; }
-/* The position of the boat. The same height in each form, app/hud/fix.tcl */
-Button.fix { min-height: 44px; padding: 0 8px; border-radius: 6px; font-size: 15px; font-weight: 600; }
-Button.fix.little { min-height: 44px; padding: 0 6px; font-size: 14px; }
-/* The position beside the numbers of a small window, where it is no button */
-Label.fix { min-height: 24px; padding: 0 6px; border: 1px solid transparent; font-size: 14px; font-weight: 600; }
-Label.fix.lost { color: var(--warn); }
-:root.slim Label.fix { font-size: 13px; }
-Label.name.little { font-size: 13px; color: var(--ink); font-weight: 500; }
-Button.fix.column { font-size: 17px; min-height: 48px; }
-Button.fix.lost { color: var(--warn); }
-Button.fix.column.lost { font-size: 15px; }
-Button.fix.connect { color: var(--go); text-decoration: underline; }
-Button.north { font-size: 14px; }
-Button.menu { font-size: 12px; }
+/* The position in the bar: a table of two lines (app/hud/fix.tcl) */
+Frame.fix { background: transparent; border: 0; }
+Label.place { font-size: 20px; font-weight: 700; border-radius: 4px; outline: 3px solid transparent; }
+Label.place:focus-visible { outline-color: var(--go); }
+Label.place.large { font-size: 27px; }
+Label.place.large.slim { font-size: 23px; }
+Label.place.low { font-size: 17px; }
+Label.place.lost { color: var(--warn); }
+Label.place.none { color: var(--go); }
+Label.far { font-size: 13px; font-weight: 600; color: var(--soft); }
+/* The cross has a color of its own beside its word, so it is not the boat. */
+Label.place.cross, Label.name.cross, Label.far.cross { color: var(--aim); }
+Label.here { font-size: 27px; font-weight: 700; }
+Label.here.slim { font-size: 22px; }
+/* The choice of the numbers (app/hud/change.tcl) */
+Button.chip { min-height: 48px; padding: 0 14px; font-size: 15px; }
+Frame.loose { background: var(--press); border-radius: 2px; outline: 5px solid var(--press); }
+Frame.away { opacity: 0.35; }
+/* The line that says that the bar has more (app/hud/tuck.tcl) */
+Frame.grab { background: var(--soft); border-radius: 2px; opacity: 0.8; }
+Frame.gap { background: var(--go); border-radius: 2px; }
+/* A button with its word below the icon, in the card of a resting finger */
 Button.nav { min-width: 84px; min-height: 60px; font-size: 13px; border-radius: 6px; }
 Button.five { min-width: 56px; min-height: 56px; padding: 0; }
-:root.slim Button.fix { font-size: 13px; padding: 0 6px; }
 :root.slim Button.five { font-size: 12px; }
+Button.north { font-size: 14px; }
 Button.press, Button.main { min-height: 48px; }
 /* A button with two lines */
 Button.two { min-height: 58px; font-size: 15px; padding: 0; }
