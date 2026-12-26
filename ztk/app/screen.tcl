@@ -347,8 +347,8 @@ proc screen::Place {} {
     set compact [expr {!$wide || $h <= 600}]
     set rest [expr {$compact && !$opened}]
     variable more [menu::more $compact]
-    set edge [expr {$compact ? 8 : 16}]
-    set gap [expr {$compact ? 8 : 12}]
+    set edge 6
+    set gap 6
     lassign [Room $w $h] x0 y0 x1 y1
     set center [expr {($x0 + $x1) / 2}]
     hud::scaleform $rest
