@@ -1,14 +1,17 @@
 # Goes through the list of the interactions in the true app and writes, for each
 # one, what the recorder found and six pictures of it. test/smooth/walk.sh runs this.
 #
-#     lookout test/smooth/walk.tcl SIZE FOLDER ?-window? ?-numbers? ?NAME ...?
+#     lookout test/smooth/walk.tcl SIZE FOLDER ?-window? ?-numbers? ?-near=FILE? ?NAME ...?
 #
-# With -numbers it makes no pictures, which takes half the time.
+# With -numbers it makes no pictures, which takes half the time. While FILE exists, the
+# vessel of the server comes near and raises an alarm: only alarm-ok wants one. An alarm
+# that comes while a page opens makes the page lower, and each run is another one.
 set argv [lassign $argv size out]
 # The word -window says that the window is a true one (walk.sh gives it).
 set window_true [expr {"-window" in $argv}]
 set numbers [expr {"-numbers" in $argv}]
-set only [lsearch -all -inline -not -regexp $argv {^-(window|numbers)$}]
+set only [lsearch -all -inline -not -regexp $argv {^-(window|numbers|near=.*)$}]
+set near [string range [lsearch -inline $argv -near=*] 6 end]
 set argv ""
 set here [file dirname [file normalize [info script]]]
 source [file join $here ../../app/main.tcl]
@@ -62,6 +65,7 @@ proc theirs {patterns w} {
     return 0
 }
 proc gone {} {
+    if {$::near ne "" && [file exists $::near]} { file delete $::near; wait 1500; catch { press OK }; wait 1500 }
     if {[winfo exists .page]} { page::close; wait 600 }
     if {$::screen::opened} { screen::turn 0; wait 600 }
 }
@@ -85,8 +89,19 @@ proc aside {} {
     }
     error "a finger touched the chart, and the cross is not there"
 }
+# Waits until the button with the word WANT is there. A press on OTHER brings it, and the
+# word on the button changes a moment after the colors.
+proc offers {want other} {
+    foreach try {1 2 3} {
+        set end [expr {[clock milliseconds] + 5000}]
+        while {[clock milliseconds] < $end} { if {![catch { control $want }]} { wait 300; return }; wait 100; if {![catch { control $other }] && [clock milliseconds] > $end - 2000} break }
+        catch { press $other }
+    }
+    error "no button $want"
+}
 # Waits for an alarm, MS at most
 proc alarm {ms} {
+    if {$::near ne ""} { close [open $::near w] }
     set end [expr {[clock milliseconds] + $ms}]
     while {[clock milliseconds] < $end && [catch { control OK }]} { wait 100 }
 }

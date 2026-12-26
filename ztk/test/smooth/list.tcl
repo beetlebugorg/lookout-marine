@@ -18,8 +18,8 @@ act charts-open   {The page Charts opens from the bar}                    { gone
 act boat-open     {The page Boat data opens from the bar}                 { gone; press .bar.turn; wait 700 } { press {Boat data} }
 act more-open     {The page More opens from the bar}                      { gone; press .bar.turn; wait 700 } { press More }
 act page-to-page  {From Settings to Charts with one page open}            { gone; page::open Settings; wait 800 } { page::open Charts }
-act night         {Night: the colors change, and no part moves}           { gone; press .bar.turn; wait 700; catch { press Day }; wait 500 } { press Night }
-act day           {Day again}                                             { gone; press .bar.turn; wait 700; catch { press Night }; wait 500 } { press Day } 
+act night         {Night: the colors change, and no part moves}           { gone; press .bar.turn; wait 700; offers Night Day } { press Night }
+act day           {Day again}                                             { gone; press .bar.turn; wait 700; offers Day Night } { press Day }
 act zoom-in       {Plus: the chart comes nearer, and no part moves}       { gone; press .bar.turn; wait 700 } { press .zoom.in } 900 .scale*
 act north         {A finger on the compass}                               { gone } { press .compass } 900 .scale*
 act alarm-ok      {An alarm is answered with OK}                          { gone; alarm 8000 } { press OK } 900 {.scale* .follow*}

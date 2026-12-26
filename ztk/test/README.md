@@ -69,7 +69,7 @@ The rules that it tests, and the times of each motion, are in [`smooth/RULES.md`
 
 `smooth/golden/SIZE.tsv` says what each motion should be at that size: the parts that move, how far, where they end, how long, and the form of the way. The broad gray line of each graph is the golden. `walk.sh` ends with 1 when a run is other than its golden: a part moves that did not, a part ends in another place, a way takes double the time, or a new part jumps.
 
-**The pictures are not in the project.** Only the numbers and the rules are. The report with its pictures is in the artifact `motions` of each nightly run, and `walk.sh` writes it into the folder that you name.
+**The pictures are not in the project.** Only the numbers and the rules are. `walk.sh` writes the report with its pictures into the folder that you name.
 
 A line `known` in a golden is a fault of today that waits for its repair. After a repair, or after a motion changed by design, look at each page of the report and then write the golden and its report anew (this needs python3 with Pillow, for the small pictures):
 
@@ -77,15 +77,15 @@ A line `known` in a golden is a fault of today that waits for its repair. After 
 GOLDEN=write ztk/test/smooth/walk.sh zig-out/bin/lookout 390x844 /tmp/motions
 ```
 
-The golden comes from three runs. A part that moves only in some of them has a line `sometimes`, and nothing compares it.
+The golden comes from three runs. A part that moves only in some of them has a line `sometimes`, and nothing compares it. A part that moves in each run, even in one and not even in another, has a line `either`: it must move, and never the whole way in one picture.
 
-### On each push, and each night
+Each run begins with an empty home, and the vessel of the server is ten miles off but in `alarm-ok`. So two runs begin alike. When a new interaction gives many lines `sometimes`, look for what is other at its start.
+
+### On each push
 
 **Each push** runs `FIRM=1 walk.sh` at the three sizes at once, in about 80 seconds. It fails for what a person sees at once and what is the same on each machine: a part that jumps or steps back and did not, one that moves and did not, one that does not move any more, and an interaction that is gone. What is other than the golden is done twice more, and it counts only if it is other all three times. The time and the form of a way hang on the load of the machine, so they do not count there.
 
-**Each night** the workflow `Motions` compares all of it and keeps the report with its pictures as the artifact `motions`. A night can be red for the time or the form of a way alone: look at its report first.
-
-`lookout test/smooth/judge.tcl` tests the recorder itself with made-up ways.
+`lookout test/smooth/judge.tcl` tests the recorder itself with made-up ways. `test/smooth/golden.sh APP` tests the goldens: a page that opens in one picture must be red at each size.
 
 ### With a true window
 

@@ -17,7 +17,18 @@ out=$(cd "$out" && pwd)
 # server.sh finds its server beside itself, by the name `here`.
 here=$(cd "$mine/../core" && pwd)
 . "$here/server.sh"
-serve "$app" serve-boat.tcl 600 ""
+serve "$app" serve-boat.tcl 600 "" "$t/near"
+# Each run of the app begins with an empty home. Else a switch that one run turns off is
+# off in the next one, and no two runs are alike.
+runs=0
+walk() {
+    runs=$((runs + 1))
+    rm -f "$t/near"
+    export HOME="$t/home-$runs" XDG_CONFIG_HOME="$t/home-$runs/config" XDG_DATA_HOME="$t/home-$runs/data"
+    mkdir "$HOME"
+    # shellcheck disable=SC2086 # -window or nothing
+    "$app" "$mine/walk.tcl" "$size" "$1" $window "-near=$t/near" $2
+}
 export LOOKOUT_NMEA="127.0.0.1:$port"
 # A script of the app sees no environment, so the recorder gets a word for a true window.
 window=
@@ -26,8 +37,7 @@ if [ -n "${FIRM-}" ] && [ "${GOLDEN-}" != write ]; then
     rm -f "$out/firm.tsv"
     names=
     for try in 1 2 3; do
-        # shellcheck disable=SC2086 # the names of the interactions are single words
-        "$app" "$mine/walk.tcl" "$size" "$out" $window -numbers $names
+        walk "$out" "-numbers $names"
         ! ZTK_HEADLESS=1 "$app" "$mine/sheet.tcl" "$out" "$mine/golden/$size.tsv" firm || exit 0
         [ -s "$out/firm.tsv" ] || exit 1
         names=$(cut -f1 "$out/firm.tsv" | sort -u | tr '\n' ' ')
@@ -35,7 +45,7 @@ if [ -n "${FIRM-}" ] && [ "${GOLDEN-}" != write ]; then
     done
     exit 1
 fi
-"$app" "$mine/walk.tcl" "$size" "$out" $window
+walk "$out" ""
 echo "the report: $out/index.html"
 if [ "${GOLDEN-}" != write ]; then
     ZTK_HEADLESS=1 "$app" "$mine/sheet.tcl" "$out" "$mine/golden/$size.tsv"
@@ -45,6 +55,6 @@ fi
 ZTK_HEADLESS=1 "$app" "$mine/sheet.tcl" "$out" "$mine/golden/$size.tsv" write
 # Two runs more, to mark what comes only in some runs.
 for run in 2 3; do
-    "$app" "$mine/walk.tcl" "$size" "$out/run$run" $window -numbers
+    walk "$out/run$run" -numbers
     ZTK_HEADLESS=1 "$app" "$mine/sheet.tcl" "$out/run$run" "$mine/golden/$size.tsv" settle
 done

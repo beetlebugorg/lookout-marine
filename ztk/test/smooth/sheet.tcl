@@ -62,7 +62,9 @@ proc counted {ways} {
 
 # A part that moves or jumps in one run and not in another gets a line "NAME sometimes
 # PART SIDE", and nothing compares it: a number of the boat that changes at that moment,
-# or a step that a busy machine left out.
+# or a step that a busy machine left out. A part that moves in each run, even in one and
+# not even in another, gets "NAME either PART SIDE": its way is compared as each other
+# one, and only the kind of the fault is not.
 if {$write eq "settle"} {
     set f [open $golden]
     set old [split [string trimright [read $f] \n] \n]
@@ -73,35 +75,42 @@ if {$write eq "settle"} {
         switch $kind { way { dict set was $name [list $a $b] way } known { if {$a in {jump back}} { dict set was $name [list $b $c] known } } }
     }
     set some {}
+    set either {}
     dict for {name a} $acts {
         set is {}
         foreach key [dict keys [counted [dict get $a ways]]] { dict set is $key way }
         foreach x [dict get $a found] { if {[lindex $x 1] in {jump back}} { dict set is [lrange $x 2 3] known } }
         set had [dict getdef $was $name {}]
         foreach key [lsort -unique [concat [dict keys $is] [dict keys $had]]] {
-            if {[dict getdef $is $key ""] ne [dict getdef $had $key ""]} { dict set some $name $key 1 }
+            set one [dict getdef $is $key ""]
+            set two [dict getdef $had $key ""]
+            if {$one ne $two} { dict set [expr {$one eq "" || $two eq "" ? "some" : "either"}] $name $key 1 }
         }
     }
     set f [open $golden w]
     foreach line $old {
         lassign [split $line \t] name kind a b c
-        if {[dict exists $some $name [expr {$kind eq "known" ? [list $b $c] : [list $a $b]}]]} continue
+        set key [expr {$kind eq "known" ? [list $b $c] : [list $a $b]}]
+        if {[dict exists $some $name $key]} continue
+        if {[dict exists $either $name $key] && $kind in {known either}} continue
         puts $f $line
     }
     set n 0
     dict for {name keys} $some { foreach key [dict keys $keys] { puts $f "$name\tsometimes\t[join $key \t]"; incr n } }
+    dict for {name keys} $either { foreach key [dict keys $keys] { if {![dict exists $some $name $key]} { puts $f "$name\teither\t[join $key \t]" } } }
     close $f
     puts "$n parts move only in some runs"
     exit 0
 }
 
 # The golden: lines "NAME way PART SIDE FAR MS F20 F40 F60 F80 END" "NAME known KIND PART SIDE",
-# "NAME sometimes PART SIDE" (see above),
+# "NAME sometimes PART SIDE" and "NAME either PART SIDE" (see above),
 # "NAME none" for an interaction that this size does not have, and "NAME seen" for each other one.
 set gold {}
 set known {}
 set absent {}
 set sometimes {}
+set eithers {}
 # Each interaction that the golden names
 set named {}
 if {$golden ne "" && $write ne "write" && [file exists $golden]} {
@@ -110,14 +119,14 @@ if {$golden ne "" && $write ne "write" && [file exists $golden]} {
         if {$line eq "" || [string index $line 0] eq "#"} continue
         set rest [lassign [split $line \t] name kind]
         dict set named $name 1
-        if {$kind eq "none"} { dict set absent $name 1 } elseif {$kind eq "way"} { lassign $rest w side far ms a b c d end; dict lappend gold $name [list $w $side $far $ms [list $a $b $c $d] $end] } elseif {$kind eq "sometimes"} { dict set sometimes $name $rest 1 } elseif {$kind eq "known"} { dict lappend known $name $rest }
+        if {$kind eq "none"} { dict set absent $name 1 } elseif {$kind eq "way"} { lassign $rest w side far ms a b c d end; dict lappend gold $name [list $w $side $far $ms [list $a $b $c $d] $end] } elseif {$kind eq "sometimes"} { dict set sometimes $name $rest 1 } elseif {$kind eq "either"} { dict set eithers $name $rest 1 } elseif {$kind eq "known"} { dict lappend known $name $rest }
     }
     close $f
 }
 
 # What is other than in the golden, as lines for a person
 proc differs {name ways found} {
-    global gold known golden named sometimes
+    global gold known golden named sometimes eithers
     if {$golden eq "" || ![dict size $named]} { return {} }
     if {![dict exists $named $name]} { return [list "the golden does not have this interaction"] }
     set out {}
@@ -125,6 +134,13 @@ proc differs {name ways found} {
     foreach g [dict getdef $gold $name {}] { lassign $g w side far ms form end; dict lappend want [list $w $side] [list $far $ms $form $end] }
     set got [counted $ways]
     set some [dict getdef $sometimes $name {}]
+    set either [dict getdef $eithers $name {}]
+    # The whole way in one picture is a jump, for a part that is even in some runs too.
+    dict for {key -} $either {
+        foreach a [dict getdef $want $key {}] b [dict getdef $got $key {}] {
+            if {$a ne "" && $b ne "" && [lindex $a 1] > 40 && [lindex $b 1] <= 0} { lappend out "new and not even: Jump, [join $key { }]"; break }
+        }
+    }
     dict for {key all} $want {
         if {[dict exists $some $key]} continue
         if {![dict exists $got $key]} { lappend out "[join $key { }] moved in the golden and does not move now"; continue }
@@ -148,7 +164,7 @@ proc differs {name ways found} {
     # the page of the interaction names it, and the golden does not count it.
     foreach x $found {
         lassign $x t kind w side
-        if {[dict exists $some [list $w $side]]} continue
+        if {[dict exists $some [list $w $side]] || [dict exists $either [list $w $side]]} continue
         # A jump there and a glide back are one way or two, by how long one picture took.
         if {$::write eq "firm" && $kind in {jump back} && ([list jump $w $side] in $old || [list back $w $side] in $old)} continue
         if {$kind ne "short" && [list $kind $w $side] ni $old} { lappend out "new and not even: [dict get $::KINDS $kind], $w $side" }
