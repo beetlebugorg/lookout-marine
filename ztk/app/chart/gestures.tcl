@@ -69,6 +69,9 @@ namespace eval chart {
     variable first {}
     variable prev {}
     variable pad 1.0
+    # What gives the point {X Y} that a pinch keeps in its place, or nothing for
+    # the middle of the fingers. app/hud/cross.tcl sets it.
+    variable keep ""
 }
 
 proc chart::gestures {w} {
@@ -398,6 +401,7 @@ proc chart::Pinch {} {
     variable last
     variable spread
     variable drift
+    variable keep
     set shape [Shape]
     lassign $shape x y span angle
     lassign $prev x0 y0 span0 angle0
@@ -413,6 +417,11 @@ proc chart::Pinch {} {
         Moved
     }
     set prev $shape
+    # With the cross on, two fingers zoom and turn about it, and move nothing.
+    if {$keep ne "" && [set about [{*}$keep]] ne ""} {
+        lassign $about x y
+        lassign $about x0 y0
+    }
     # The place between the fingers stays there: the chart turns about the
     # middle of the widget, so a pan brings the place back. A chart that
     # follows the boat keeps the boat in its place, and a pan would end that.

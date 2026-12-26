@@ -3,7 +3,7 @@
 #
 #   ZTK_HEADLESS=1 zig-out/bin/lookout test/core/gestures.tcl
 
-foreach f {app.tcl icons.tcl chart/gestures.tcl hud/cross.tcl} { source [file join [file dirname [info script]] ../../app $f] }
+foreach f {app.tcl icons.tcl chart/gestures.tcl hud/what.tcl hud/cross.tcl} { source [file join [file dirname [info script]] ../../app $f] }
 
 set failed 0
 proc spin {} { after 5 {incr ::tick}; vwait ::tick }
@@ -61,21 +61,21 @@ stays "drag" $p 500 420
 after 200
 touch up 0 500 420
 
-set p [whereis 300 250]
+# With the crosshairs on the chart, two fingers keep the place under them.
+set p [whereis 512 284]
 set z [view 2]
 touch down 0 200 250 down 1 400 250
 foreach d {120 140 160 180 200} { touch move 0 [expr {300 - $d + 40}] 280 move 1 [expr {300 + $d + 40}] 280 }
-stays "pinch" $p 340 280
+stays "pinch" $p 512 284
 until "twice the distance is one level" {abs([view 2] - $z - 1) < 0.01}
 touch up 0 140 280 up 1 540 280
 
-set p [whereis 700 500]
 touch down 0 600 500 down 1 800 500
 for {set d 2} {$d <= 60} {incr d 2} {
     set a [expr {$d * acos(-1) / 180}]
     touch move 0 [expr {700 - 100 * cos($a)}] [expr {500 - 100 * sin($a)}] move 1 [expr {700 + 100 * cos($a)}] [expr {500 + 100 * sin($a)}]
 }
-stays "turn" $p 700 500
+stays "turn" $p 512 284
 until "turned by 60 less 18 degrees" {abs(abs(fmod([view 3] + 540, 360) - 180) - 42) < 1}
 touch up 0 650 413 up 1 750 587
 

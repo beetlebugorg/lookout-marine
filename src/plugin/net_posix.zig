@@ -105,6 +105,8 @@ pub fn shutdownBoth(s: Socket) void {
 fn lookup(host: []const u8, port: u16, out: *[max_addrs]Addr, socktype: i32, numeric: bool) !usize {
     var host_z: [256]u8 = undefined;
     if (host.len >= host_z.len) return error.HostTooLong;
+    // The system reads the name up to a zero byte, and the rules read all of it.
+    for (host) |c| if (c <= ' ' or c == 0x7f) return error.BadHost;
     @memcpy(host_z[0..host.len], host);
     host_z[host.len] = 0;
     var port_z: [8]u8 = undefined;

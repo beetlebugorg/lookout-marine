@@ -529,7 +529,7 @@ pub const Store = struct {
     /// registration order; the first one holding a value inside the path's
     /// staleness window wins. A source that has no value now, such as a GPS with
     /// no fix, leaves the path to the next one: its null counts only when nobody
-    /// has a fresh value. If none is fresh, the most recent stale value is
+    /// has a fresh value. So does the 0 of a sounder that lost the bottom. If none is fresh, the most recent stale value is
     /// returned flagged stale — a mariner is told the fix is old, not left with
     /// a blank where a boat was.
     fn electLocked(self: *const Store, e: *const Entry, now_ms: i64) ?PathValue {
@@ -549,7 +549,7 @@ pub const Store = struct {
                     .source = slot.source,
                     .stale = false,
                 };
-                if (slot.value != .none) return fresh;
+                if (slot.value != .none and !lostBottom(e.path, slot.value)) return fresh;
                 if (empty == null) empty = fresh;
                 continue;
             }
@@ -589,6 +589,11 @@ pub const Store = struct {
         return true;
     }
 };
+
+/// Many sounders send 0 when they do not find the bottom. A second one may have it.
+fn lostBottom(path: []const u8, v: Value) bool {
+    return v == .number and v.number == 0 and std.mem.startsWith(u8, path, "environment.depth.");
+}
 
 fn samePathValue(a: ?PathValue, b: ?PathValue) bool {
     if (a == null or b == null) return (a == null) == (b == null);
@@ -638,21 +643,30 @@ const ranges = [_]Range{
     .{ .path = "environment.wind.directionTrue", .from = -360.01, .to = 360.01 },
 };
 
-/// If a boat can have this. A GPS with no fix can send 0, 0 as its place, and a
-/// boat there would have a chart, ships, and alarms for the wrong water.
+/// If a boat can have this: a number where a number belongs, and a place only at
+/// a place. Else a source with nonsense wins over the next one, which has it right.
+/// A GPS with no fix can send 0, 0 as its place, and a boat there would have a
+/// chart, ships, and alarms for the wrong water.
 fn possible(path: []const u8, value: Value) bool {
     switch (value) {
         .none => return true,
         .position => |p| {
+            if (!placePath(path)) return false;
             if (p.lat == 0 and p.lon == 0) return false;
             return @abs(p.lat) <= 90 and @abs(p.lon) <= 180;
         },
         .number => |n| {
-            if (!std.math.isFinite(n)) return false;
+            if (!std.math.isFinite(n) or placePath(path)) return false;
             for (ranges) |r| if (std.mem.eql(u8, r.path, path)) return n >= r.from and n <= r.to;
             return true;
         },
     }
+}
+
+/// A path has a place when its last word is "position", as in the names of Signal K.
+fn placePath(path: []const u8) bool {
+    const dot = std.mem.lastIndexOfScalar(u8, path, '.');
+    return std.mem.eql(u8, path[if (dot) |i| i + 1 else 0..], "position");
 }
 
 fn jsonNumber(v: std.json.Value) !f64 {
@@ -709,6 +723,29 @@ test "the first registered source wins while it is fresh" {
     try t.expect(!r.stale);
     try t.expectEqual(@as(i64, 500), r.age_ms);
     try t.expectApproxEqAbs(@as(f64, 38.9763), r.value.position.lat, 1e-9);
+}
+
+test "a place given as a speed, or a number as the place, does not hide the next source" {
+    const good = [_]struct { path: []const u8, value: []const u8, nonsense: []const u8 }{
+        .{ .path = "navigation.speedOverGround", .value = "6", .nonsense = pos_a },
+        .{ .path = "navigation.courseOverGroundTrue", .value = "90", .nonsense = pos_a },
+        .{ .path = "environment.depth.belowTransducer", .value = "4", .nonsense = pos_a },
+        .{ .path = "navigation.magneticVariation", .value = "-0.2", .nonsense = pos_a },
+        .{ .path = "steering.rudderAngle", .value = "0.1", .nonsense = pos_a },
+        .{ .path = "navigation.log", .value = "1000", .nonsense = pos_a },
+        .{ .path = "navigation.position", .value = pos_b, .nonsense = "6" },
+    };
+    for (good) |g| {
+        var s = try Store.init(t.allocator);
+        defer s.deinit();
+        try s.registerSource(1);
+        try s.registerSource(2);
+        try s.set(g.path, g.nonsense, 1_000, 1);
+        try s.set(g.path, g.value, 1_000, 2);
+        const r = s.readElected(g.path, 1_100).?;
+        try t.expectEqual(@as(SourceId, 2), r.source);
+        try t.expect(!r.stale and r.value != .none);
+    }
 }
 
 test "a stale elected value falls back to the next fresh source" {
@@ -1065,4 +1102,22 @@ test "somebody sets the clock, and each age stays as it was" {
         s.clockSet(-500_000, 110_050);
         try t.expectEqual(@as(i64, 60), s.readElected(path, 110_050).?.age_ms);
     }
+}
+
+test "a sounder that lost the bottom leaves the depth to the second one" {
+    var s = try Store.init(t.allocator);
+    defer s.deinit();
+    try s.registerSource(1);
+    try s.registerSource(2);
+    const depth = "environment.depth.belowTransducer";
+    try s.set(depth, "0", 1_000, 1);
+    try t.expectEqual(0, s.readElected(depth, 1_000).?.value.number);
+    try s.set(depth, "1.5", 1_000, 2);
+    try t.expectEqual(1.5, s.readElected(depth, 1_000).?.value.number);
+    try s.set(depth, "4", 1_500, 1);
+    try t.expectEqual(4, s.readElected(depth, 1_500).?.value.number);
+    // A speed of 0 is a boat that stands.
+    try s.set("navigation.speedOverGround", "0", 1_000, 1);
+    try s.set("navigation.speedOverGround", "3", 1_000, 2);
+    try t.expectEqual(0, s.readElected("navigation.speedOverGround", 1_000).?.value.number);
 }

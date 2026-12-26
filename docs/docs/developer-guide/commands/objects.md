@@ -4,7 +4,7 @@ title: Objects and marks
 
 # Objects and marks
 
-`lookout::pick` says what is at a place. `lookout::marker` keeps the marks of the person.
+`lookout::pick` lists what is at a place. `lookout::marker` keeps the marks of the person.
 
 All verbs of this page are questions.
 

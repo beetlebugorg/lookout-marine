@@ -94,7 +94,7 @@ const kinds = [_][]const []const u8{
     &.{ "BOYLAT", "BOYCAR", "BOYSAW", "BOYISD", "BOYSPP", "BOYINB", "BCNLAT", "BCNCAR", "BCNSAW", "BCNISD", "BCNSPP", "DAYMAR", "TOPMAR" },
     &.{ "WRECKS", "OBSTRN", "UWTROC", "ROCKS", "MORFAC", "PILPNT" },
     &.{ "SOUNDG", "DEPCNT", "DEPARE", "DRGARE", "SBDARE" },
-    &.{ "ACHARE", "RESARE", "TSSLPT", "TSELNE", "FAIRWY", "NAVLNE", "RECTRC", "CBLARE", "PIPARE", "CBLSUB", "PIPSOL", "DWRTPT", "MIPARE" },
+    &.{ "ACHARE", "RESARE", "TSSLPT", "TSELNE", "FAIRWY", "NAVLNE", "RECTRC", "CBLARE", "PIPARE", "CBLSUB", "PIPSOL", "DWRTPT", "MIPARE", "CTNARE", "PRCARE", "OSPARE", "SPLARE", "DMPGRD", "UNSARE", "MARCUL" },
     &.{ "COALNE", "SLCONS", "PONTON", "HRBFAC", "BERTHS", "LNDMRK", "BUISGL" },
     &.{ "LNDARE", "BUAARE", "SEAARE", "LNDRGN", "VEGATN" },
 };
@@ -643,6 +643,19 @@ test "a payload that is not a depth survives the rewrite unchanged" {
         "{\"VALSOU\":\"unknown\"}",
         depthsInUnit(a, "{\"VALSOU\":\"unknown\"}", true),
     );
+}
+
+test "a warning about a place reads before the name of the place" {
+    const text = "{\"INFORM\":\"x\"}";
+    var found = [_]Feature{
+        .{ .cls = "SEAARE", .s57 = text, .chart = "" }, .{ .cls = "BUAARE", .s57 = text, .chart = "" },
+        .{ .cls = "CTNARE", .s57 = text, .chart = "" }, .{ .cls = "PRCARE", .s57 = text, .chart = "" },
+        .{ .cls = "DMPGRD", .s57 = text, .chart = "" }, .{ .cls = "UNSARE", .s57 = text, .chart = "" },
+        .{ .cls = "RESARE", .s57 = text, .chart = "" }, .{ .cls = "DEPARE", .s57 = text, .chart = "" },
+    };
+    order(&found);
+    for ([_][]const u8{ "DEPARE", "CTNARE", "PRCARE", "DMPGRD", "UNSARE", "RESARE", "SEAARE", "BUAARE" }, found) |want, f|
+        try std.testing.expectEqualStrings(want, f.cls);
 }
 
 test "order puts the aimed-at object first" {

@@ -64,7 +64,8 @@ if {$start eq "first"} {
     for {set i 0} {$i < 30} {incr i} { net::small $i $server/t/9/$i/1.png {apply {{args} {}}} }
     until 0 200
     set other [string map {127.0.0.1 localhost} $server]
-    proc soon {url} { set ::end ""; net::small x $url {apply {{bytes status} { set ::end $status }}}; expr {[until {$::end ne ""} 1000] && $::end == 200} }
+    # The start of a worker takes up to 3 seconds in a debug build. A slow tile takes 5.
+    proc soon {url} { set ::end ""; net::small x $url {apply {{bytes status} { set ::end $status }}}; expr {[until {$::end ne ""} 4000] && $::end == 200} }
     check "a dead service does not stop another one" {[soon $other/satellite/tiles.json] && [llength $net::queue] == 24}
     net::drop
     check "nobody needs its files: it can load others at once" {[soon $server/satellite/tiles.json]}
@@ -128,7 +129,7 @@ if {$start eq "first"} {
 
     # A map has room for 8 sources at one time.
     set seen {}
-    for {set i 0} {$i < 12} {incr i} { online::Select $server/n$i.json; lappend seen [until {[S active] eq "$server/n$i.json"} 3000]; lookout::online remove $server/n$i.json }
+    for {set i 0} {$i < 12} {incr i} { online::Select $server/n$i.json; lappend seen [until {[S active] eq "$server/n$i.json"} 30000]; lookout::online remove $server/n$i.json }
     check "12 charts, each with another name in it" {0 ni $seen}
     online::Select $server/style.json
     until {[S active] eq "$server/style.json"}

@@ -153,7 +153,12 @@ proc ready::Now {} {
 # The charts that came since the start of the work
 proc ready::New {} {
     variable had
-    lmap c [::lookout::library charts] { if {$c in $had} continue; set c }
+    # A dict, as `in` compared each chart with each chart that was there:
+    # with thousands of them that kept a core busy at each step of a
+    # download (#146).
+    set was [dict create]
+    foreach c $had { dict set was $c {} }
+    lmap c [::lookout::library charts] { if {[dict exists $was $c]} continue; set c }
 }
 
 proc ready::Read {} {

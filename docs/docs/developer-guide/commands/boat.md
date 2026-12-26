@@ -50,7 +50,7 @@ Give each value again when a new one comes. A value that nobody repeats gets old
 | `position` | State | `state live lon L lat L`, `state lost`, or `state none` |
 | `value PATH ...` | State | A dict for each path: `value`, `age` in seconds, and `state`, or only `state none` |
 
-A path is a name of Signal K. The first call with a path starts to read it and says `none`. The event `<<LookoutBoat>>` comes when the number is there. A program can read up to 32 paths.
+A path is a name of Signal K. The first call with a path starts to read it and gives `none`. The event `<<LookoutBoat>>` comes when the number is there. A program can read up to 32 paths.
 
 ```tcl
 % lookout::boat position

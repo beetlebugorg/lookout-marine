@@ -256,6 +256,7 @@ proc online::One {url} {
         ztk::class $w.picture add thumb
         ztk::accessible $w.picture -role image -name "Picture of the chart"
         place $w.picture -in $w.room -x 0 -y 0 -relwidth 1 -relheight 1
+        bind $w.room <Configure> [list apply {{l width} { $l configure -wraplength [expr {max(40, $width - 16)}] }} $w.picture %w]
         grid $w.room -sticky ew -padx 20 -pady {8 6}
         grid columnconfigure $w 0 -weight 1
     }

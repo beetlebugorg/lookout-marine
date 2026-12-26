@@ -17,9 +17,7 @@ turned chart, and north is up again. Ctrl+↑ does the same.
 Press the compass when north is up already, and the chart turns with your boat.
 See [turning the chart course up](your-boat.md#turning-the-chart-course-up).
 
-On a touch screen, the twist waits until you have turned about 18 degrees. Two
-fingers never pinch without some twist, and without this pause every zoom would
-also turn the chart.
+On a touch screen, the chart starts to turn after a twist of about 18 degrees.
 
 ## Going to a scale
 
@@ -82,7 +80,7 @@ A Mac uses Command in place of Ctrl.
 | Action | Result |
 |---|---|
 | Drag one finger | Moves the chart. Let go while you move, and it glides to a stop. |
-| Pinch | Zooms between the fingers. |
+| Pinch | Zooms at the crosshairs, and the place under them stays. With no crosshairs it zooms between the fingers. |
 | Twist two fingers | Turns the chart. |
 | Tap | Brings that place under the cross, and names it. |
 | Tap a ship | Opens its card. |

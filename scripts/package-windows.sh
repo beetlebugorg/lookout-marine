@@ -13,6 +13,10 @@
 set -eu
 version=${1:?usage: sh scripts/package-windows.sh VERSION}
 zig=${ZIG:-zig}
+case $("$zig" version) in
+  0.17.*) ;;
+  *) echo "Lookout needs Zig 0.17, and $zig is $("$zig" version). Put 0.17 first on the PATH, or name it with ZIG." >&2; exit 1 ;;
+esac
 top=$(cd "$(dirname "$0")/.." && pwd)
 cd "$top"
 

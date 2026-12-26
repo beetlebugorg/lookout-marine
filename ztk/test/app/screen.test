@@ -633,7 +633,7 @@ test pick.cross-13 {one question at a time, and at most ten in a second} -body {
     }
     list $::most [expr {$::count >= 4 && $::count <= 11}]
 } -result {1 1}
-test pick.cross-14 {a long name has two lines, and an alarm goes before the line} -body {
+test pick.cross-14 {a long name has three lines, and an alarm stands below the line} -body {
     screen_on phone objects [list $light] follow off
     wm geometry . 320x568
     at_rest
@@ -648,7 +648,7 @@ test pick.cross-14 {a long name has two lines, and an alarm goes before the line
     core::tell Alerts
     drive::Settle
     lappend out [winfo ismapped .alert] [wrong]
-} -result {1 56 {} 1 {}}
+} -result {1 76 {} 1 {}}
 
 test pick.fade-1 {a finger and a wheel on the fade scroll the report, and it goes at the end} -body {
     set rows [lmap n {1 2 3 4 5 6 7 8 9 10 11 12 13 14 15} { list label "Row $n" value "Value $n" depth 0 file "" }]
@@ -996,6 +996,21 @@ proc room {} {
 }
 
 # The report of the line at the top is that line, larger.
+test pick.line-3 {with a report open, the distance from the cross to the boat is of now: none for a lost boat, and the new one when the position is back} -body {
+    crossover [list $water]
+    cardpress
+    set seen {}
+    set say { lappend seen [list [lindex $::hud::where 1] [regexp {from the boat} [dict get [ztk::accessible .bar.numbers.fix.value] -name]]] }
+    eval $say
+    set ::core::fix {state lost}
+    core::tell Boat; drive::Settle
+    eval $say
+    set ::core::fix {state live lon -76.5 lat 38.9 age 0}
+    core::tell Boat; drive::Settle
+    eval $say
+    pick::close
+    list [expr {[lindex $seen 0 0] ne ""}] [lindex $seen 0 1] [lindex $seen 1] [expr {[lindex $seen 2 0] ni [list "" [lindex $seen 0 0]]}] [lindex $seen 2 1]
+} -result {1 1 {{} 0} 1 1}
 test pick.line-1 {the report keeps the place and the words of the line, ends above the cross, and leaves the bar and the compass} -body {
     set out {}
     foreach size {320x640 390x844 800x480 1024x600 1280x800} {
@@ -1366,6 +1381,41 @@ test marker.remove-2 {a marker that did not change says why} -body {
     .note.text cget -text
 } -cleanup { destroy .chart.menu } -result {The marker did not change: there is no such marker.}
 
+test pick.words-1 {the source of an object in words for a sailor, and a notice is an issue and no date} -body {
+    lmap text {
+        {US,US,graph,Chart 12283}
+        {US,US,reprt,5thCGD,LNM 12/25}
+        {US,US,reprt,LNM 3/24}
+        {US,US,reprt,LNM 12/98}
+        {US,US,reprt,8thCGD,LNM 36/71}
+        {US,US,graph,chart 18600}
+        {US,US,Graph,GC10682}
+        {US,US,reprt,11th CGD,LNM 44/13}
+        {US,US,reprt,13thCGD, LNM 45/07}
+        {US,US,reprt,17CGD,LNM 05/13}
+        {US,US,reprt,11thCGD,LNM28/08}
+        {US,U1,reprt,NM 20/22}
+        {US,US,reprt,USCG Light List, Vol. 2/25}
+        {US,US,reprt, USCG Light List Vol. 1/08}
+        {US,US,reprt,USCG Light List Vol. 2/25}
+        {US,US,graph,GC-10984}
+        {US,US,reprt,L-123/24}
+        {CA,CA,graph}
+        {a survey of 1998}
+    } { pick::Origin $text }
+} -result {{Paper chart 12283} {Coast Guard District 5, Local Notice to Mariners 12 of 2025} {Local Notice to Mariners 3 of 2024} {Local Notice to Mariners 12 of 1998} {Coast Guard District 8, Local Notice to Mariners 36 of 1971} {Paper chart 18600} {Drawing GC10682} {Coast Guard District 11, Local Notice to Mariners 44 of 2013} {Coast Guard District 13, Local Notice to Mariners 45 of 2007} {Coast Guard District 17, Local Notice to Mariners 5 of 2013} {Coast Guard District 11, Local Notice to Mariners 28 of 2008} {Report NM 20/22} {Coast Guard Light List, Vol. 2/25} {Coast Guard Light List, Vol. 1/08} {Coast Guard Light List, Vol. 2/25} {Drawing GC-10984} {Report L-123/24} CA,CA,graph {a survey of 1998}}
+
+test pick.words-2 {American words in the names and the lists of the standard, and a name of the chart stays} -body {
+    set thing [pick::Plain [dict create title "Harbour Point" rows [list \
+        [dict create label Colour value "red, green"] \
+        [dict create label "Category of Harbour Facility" value "yacht harbour/marina, fishing harbour"] \
+        [dict create label Name value "Old Harbour Light"] \
+        [dict create label Depth value "1,5 m"]] \
+        footnote "US5MD1MC  \u00b7  US,US,graph,Chart 12283  \u00b7  18 Mar 2025  \u00b7  1:30,000 and larger"]]
+    list [dict get $thing title] [lmap r [dict get $thing rows] { list [dict get $r label] [dict get $r value] }] \
+        [string map [list \u00a0 _ \u00b7 .] [dict get $thing footnote]]
+} -result {{Harbour Point} {{Color {red, green}} {{Category of Harbor Facility} {yacht harbor/marina, fishing harbor}} {Name {Old Harbour Light}} {Depth {1,5 m}}} {US5MD1MC_. Paper_chart_12283_. 18_Mar_2025_. 1:30,000_and_larger}}
+
 test pick.notes-1 {the notes of the chart stand before the rows, and a value with no room beside its label is below it} -body {
     screen_on phone objects [list $::buoy]
     report 200 300
@@ -1570,6 +1620,20 @@ test alarm.banner-1 {an alarm says what comes, and OK answers it} -body {
     drive::Settle
     lappend out [winfo exists .alert]
 } -result {0 {Thunder Bay passes very close} {Thunder Bay passes very close. It comes inside your safe distance.} {{alert ack 7}} 0}
+
+# The depth in the words changes with each reading of the sounder.
+test alarm.banner-5 {other words come into the banner in place: OK stays, and a screen reader is quiet} -body {
+    screen_on phone
+    set out {}
+    foreach depth {1.9 1.8 1.4} {
+        set ::core::alerts [list [dict merge [danger 7 alarm] [list title "Shallow water" body "$depth m below the sounder. Your boat needs 2.3 m."]]]
+        core::tell Alerts
+        drive::Settle
+        if {$depth == 1.9} { set id [winfo id .alert.r1.ok]; set n [llength [ztk::announce]] }
+        lappend out [string range [.alert.r1.body cget -text] 0 5] [expr {[winfo id .alert.r1.ok] eq $id}] [expr {[llength [ztk::announce]] - $n}]
+    }
+    set out
+} -result {{1.9 m } 1 0 {1.8 m } 1 0 {1.4 m } 1 0}
 
 # Jeremy saw the words "Old charts can miss a danger" go down with each alarm
 # (2026-12-25). They stand in the middle of the row of the buttons, and an alarm
@@ -2058,6 +2122,48 @@ test alarm.sound-4 {the sound asks for the volume of alarms before it opens the 
     rename ::ztcl::audio {}
     set ::siren::notes {}
 } -result {{{alarm default play} 1} {{default play} 1}}
+
+test alarm.sound-5 {a sound that fails later, or comes back, changes the words of the banner, but not under a finger} -setup {
+    namespace eval ::ztcl {}
+    set ::siren::notes {}
+    set ::siren::every {alarm 100 over 30000}
+    set ::dead 0
+    proc ::ztcl::audio {verb args} { if {$verb eq "play" && $::dead} { error "no loudspeaker" }; return none }
+} -body {
+    screen_on phone alerts [list [danger 1 alarm]]
+    set out [winfo exists .alert.mute]
+    set ::alarm::finger 1
+    set ::dead 1
+    wait 250
+    lappend out [siren::works] [winfo exists .alert.mute]
+    set ::alarm::finger 0
+    wait 300
+    lappend out [winfo exists .alert.mute]
+    set ::dead 0
+    wait 250
+    lappend out [siren::works] [winfo exists .alert.mute]
+} -cleanup {
+    siren::sound ""
+    rename ::ztcl::audio {}
+    set ::siren::notes {}
+    set ::siren::every {alarm 10000 over 30000}
+} -result {0 0 0 1 1 0}
+
+test alarm.told-1 {a screen reader says an alarm again when it gets worse, also after OK, and not for other words} -setup {
+    set ::heard {}
+    proc hear {command args} { lappend ::heard [lindex $command 1] }
+    trace add execution ztk::announce enter ::hear
+} -body {
+    screen_on phone alerts [list [danger 1 warning]]
+    set out [llength $::heard]
+    foreach a [list [danger 1 alarm] [dict replace [danger 1 alarm] body "1.6 m"] [danger 1 alarm 1] [danger 1 alarm 1] [danger 1 alarm]] {
+        set ::core::alerts [list $a]
+        core::tell Alerts
+        drive::Settle
+        lappend out [llength $::heard]
+    }
+    set out
+} -cleanup { trace remove execution ztk::announce enter ::hear; siren::sound "" } -result {1 2 2 2 2 3}
 
 test alarm.sound-2 {with no sound the banner says so} -body {
     set ::siren::notes {}
@@ -3111,6 +3217,13 @@ test settings.category-1 {the amount on the chart, and Base says what is missing
     lappend out [setting category { drive::click All }]
 } -result {base 1 other}
 
+test settings.far-1 {a switch shows the small things from far away too} -body {
+    screen_on computer
+    page::open Display
+    set at [list drive::click "Small things from far away" -role "check box"]
+    list [setting far-out $at] [setting far-out $at]
+} -result {1 0}
+
 test settings.symbols-1 {the three switches of the symbols} -body {
     screen_on computer
     page::open Display
@@ -3121,6 +3234,10 @@ test settings.symbols-1 {the three switches of the symbols} -body {
 test settings.sizes-1 {the size stops at the one of S-52 and at twice} -body {
     screen_on computer mariner {size 1.05}
     page::open Display
+    # The row of the size can be under the edge of the page.
+    drive::Settle
+    flex scroll .page.view 0 200
+    drive::Settle
     set out {}
     foreach n {1 2} { lappend out [format %.2f [setting size { drive::click "All symbols and text: less" }]] }
     lookout::mariner set size 1.98
@@ -3735,17 +3852,19 @@ test window.loader-2 {the line at the top says the work on the first charts, a p
     drive::Settle
     lappend out [page::at] [winfo ismapped .what]
 } -result {0 {Preparing charts, 120 of 939} 0 {} {Depth 1.8 to 3.6 m} 1 {Preparing charts, 120 of 939} Charts 0}
-test hud.what-1 {a long name gets a second line, and a longer one keeps its number} -body {
+test hud.what-1 {a long name gets a second and a third line, and a longer one keeps its number} -body {
     lmap {room name about} {
         400 "Eastport Harbor Entrance Light 5" "Fl G 4s"
         300 "Eastport Harbor Entrance Light 5" "Fl G 4s 4.5m 4M"
         216 "Eastport Harbor Entrance Light 5" "Fl G 4s"
         216 "Annapolis Harbor Channel Lighted Buoy 14" ""
         216 "The very long name of a light at the end of a very long pier Light 5" ""
+        216 "The very long name of a light at the end of a very long pier in the harbor of Annapolis Light 5" ""
+        216 "Dangerous submerged wreck in channel" ""
         216 Wreck ""
         170 "Harbor Entrance Light 5" ""
     } { set text [hud::Fitted $room $name $about]; list $text [expr {[tcl::mathfunc::max {*}[lmap l [split $text \n] { font measure {Inter -16 bold} $l }]] <= $room}] }
-} -result [list {{Eastport Harbor Entrance Light 5 · Fl G 4s} 1} {{Eastport Harbor Entrance Light 5} 1} "{Eastport Harbor Entrance\nLight 5} 1" "{Annapolis Harbor Channel\nLighted Buoy 14} 1" "{The very long name of a\nlight at the end of… Light 5} 1" {Wreck 1} "{Harbor Entrance\nLight 5} 1"]
+} -result [list {{Eastport Harbor Entrance Light 5 · Fl G 4s} 1} {{Eastport Harbor Entrance Light 5} 1} "{Eastport Harbor Entrance\nLight 5} 1" "{Annapolis Harbor Channel\nLighted Buoy 14} 1" "{The very long name of a\nlight at the end of a very\nlong pier Light 5} 1" "{The very long name of a\nlight at the end of a very\nlong pier in the… Light 5} 1" "{Dangerous submerged\nwreck in channel} 1" {Wreck 1} "{Harbor Entrance\nLight 5} 1"]
 
 # The width, the height, and the corner of the line, less those at the start
 proc grown {} { lmap a [box .what] b $::start { expr {$a - $b} } }

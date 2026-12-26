@@ -20,8 +20,13 @@ pub const Level = enum { alarm, warning };
 
 const knot_mps: f64 = 1852.0 / 3600.0;
 
-/// Targets kept at once. Beyond this the extras are not drawn, and the chart says so.
-pub const max_targets: usize = 256;
+/// As many as Lookout keeps (`max_targets` in src/plugin/aisstore.zig). Each one is
+/// judged: a limit here would hide a ship that comes behind boats that do not.
+pub const max_targets: usize = 4096;
+
+/// The most on the chart and in the lists. The ones with an alarm go first, and then the
+/// nearest. The chart says how many are left out.
+pub const max_shown: usize = 256;
 
 /// The buffer that names a target with no reported name: "AtoN " or "MMSI " and up to ten
 /// digits. A name that the target did report is used as it comes, 32 bytes at most.
@@ -105,6 +110,8 @@ pub fn Judge(comptime Target: type, comptime Host: type) type {
             /// True while a ship that the speed limit hides shows for its alarm. See
             /// `staysShown`.
             shown: bool = false,
+            /// It has one of the `max_shown` places.
+            placed: bool = false,
             /// In the snapshot the last evaluation walked. Scratch for one pass.
             seen: bool = false,
             /// The approach the last evaluation solved, or null when own ship's fix
@@ -113,8 +120,15 @@ pub fn Judge(comptime Target: type, comptime Host: type) type {
             sol: ?cpa.Solution = null,
         };
 
-        var gates: [max_targets]Gate = @splat(.{});
+        var gates: [max_targets]Gate = undefined;
         var n_gates: usize = 0;
+
+        /// Where the gate of an MMSI is, plus one, by a hash of the MMSI. 0 is an empty place.
+        /// With thousands of ships, a walk along `gates` for each of them takes too long.
+        var gate_at: [2 * max_targets]u16 = @splat(0);
+
+        /// The ships and aids that belong on the chart and got no place in it.
+        var left_out: usize = 0;
 
         /// When a refused alarm may be tried again, on the monotonic clock.
         var alarm_again_ms: i64 = 0;
@@ -131,13 +145,17 @@ pub fn Judge(comptime Target: type, comptime Host: type) type {
         /// This is where the alarm is raised. The gate's edge is what holds one
         /// approach to one alarm: the reports arrive faster than the chart is drawn,
         /// and a target that stays inside the gate is already accounted for.
+        ///
+        /// `all` has the nearest first when it has more than `max_shown`.
         pub fn evaluate(all: []const Target, boat: Own, set: Tuned) void {
             const own = boat.state();
             const here = boat.at;
 
-            // The ones that left go first. In a harbor with more vessels than places, a
-            // vessel that comes near takes the place of a far one in this very round.
-            for (gates[0..n_gates]) |*g| g.seen = find(all, g.mmsi);
+            // The ones that left go first, so there is a gate for each target.
+            for (gates[0..n_gates]) |*g| g.seen = false;
+            for (all) |*t| if (gateOf(t.mmsi)) |g| {
+                g.seen = true;
+            };
             prune();
             for (all) |*t| {
                 const g = gateFor(t.mmsi) orelse continue;
@@ -215,6 +233,26 @@ pub fn Judge(comptime Target: type, comptime Host: type) type {
                     g.over = .{};
                 }
             }
+            place(all, set);
+        }
+
+        /// Give the places on the chart and in the lists. One with an alarm goes before all
+        /// others.
+        fn place(all: []const Target, set: Tuned) void {
+            var free: usize = max_shown;
+            left_out = 0;
+            for ([_]bool{ true, false }) |urgent| for (all) |*t| {
+                const g = gateOf(t.mmsi) orelse continue;
+                if (urgent) g.placed = false;
+                const first = g.in_gate or g.held or g.warned or distress.kind(t.mmsi) != null;
+                if (first != urgent or !visible(t, g, set)) continue;
+                if (free == 0) {
+                    left_out += 1;
+                    continue;
+                }
+                free -= 1;
+                g.placed = true;
+            };
         }
 
         /// A beacon of somebody in need sounds with its first signal, and not when it comes
@@ -300,12 +338,12 @@ pub fn Judge(comptime Target: type, comptime Host: type) type {
             var danger: usize = 0;
             var hidden: usize = 0;
             for (all) |*t| {
-                // One with no gate had no room in the table. It is not drawn, as it is not judged.
                 const g = gateOf(t.mmsi) orelse continue;
                 if (!visible(t, g, set)) {
                     if (known(t)) hidden += 1;
                     continue;
                 }
+                if (!g.placed) continue;
                 if (!t.aton and g.in_gate) danger += 1;
                 drawn += 1;
             }
@@ -320,9 +358,10 @@ pub fn Judge(comptime Target: type, comptime Host: type) type {
             // Silence that nobody chose comes before all: the picture is as it was minutes ago.
             if (silence(all)) |minutes| return say(buf, .notice, "No ships heard for {d} min", .{minutes});
             // Ships that are left out come next: one that the mariner sees from the boat and not
-            // here is the same silence. A hidden slow ship is not missing.
-            if (heard > all.len) return say(buf, .notice, "Only {d} of {d} ships shown{s}{s}", .{
-                all.len,
+            // here is the same silence. A slow ship that the mariner hides is not one of them.
+            const kept = all.len - left_out;
+            if (heard > kept) return say(buf, .notice, "Only {d} of {d} ships shown{s}{s}", .{
+                kept,
                 heard,
                 rest,
                 if (lost) ", no own course: no collision alarm" else if (own == null) ", no own position: no CPA" else if (!set.cpa_alarm) ", alarms off" else "",
@@ -361,54 +400,33 @@ pub fn Judge(comptime Target: type, comptime Host: type) type {
 
         // ---- the gate table
 
-        /// How urgent a ship is, for a harbor with more ships than places. The lowest comes
-        /// first: a beacon of distress, a ship with an alarm, one that can get one by the
-        /// time to its nearest point, and then the others by their distance.
-        ///
-        /// The order is by danger and not by distance alone, as only a ship with a place is
-        /// judged: a hundred boats at their moorings must not push out the one that comes.
-        /// The limits are a quarter wider than those of the alarm, so a ship at their edge
-        /// does not come and go.
-        pub fn urgency(t: *const Target, boat: Own, set: Tuned) f64 {
-            if (distress.kind(t.mmsi) != null) return -3e9;
-            // Its alarm must hear how it goes on, also when nobody hears the ship now.
-            if (gateOf(t.mmsi)) |g| if (g.in_gate or g.held or g.warned) return -2e9;
-            if (!known(t)) return 2e9;
-            const here = boat.at orelse return 1e9;
-            const far = here.distanceTo(t.at.?);
-            if (t.aton) return if (t.off_position orelse false) far - 5e8 else far;
-            const own = boat.state() orelse return far;
-            const ship = cpa.State.from(t.at.?.lat, t.at.?.lon, t.sog_mps, t.cog_deg orelse t.heading_deg) orelse
-                return if (far < set.cpa_limit_m * 1.25) -1e9 else far;
-            // It counts as at rest, and nobody knows that, so its distance is enough here.
-            if (t.sog_mps == null and far < set.cpa_limit_m * 1.25) return -1e9;
-            const s = cpa.solve(own, ship);
-            return if (s.dangerous(set.cpa_limit_m * 1.25, set.tcpa_limit_s * 1.25)) s.tcpa_s.? - 1e9 else far;
-        }
-
         /// The ruling on this MMSI, or null when no evaluation has reached it. `draw`
         /// reads this and never creates: the gate table is the decision path's.
-        pub fn gateOf(mmsi: u32) ?*const Gate {
-            for (gates[0..n_gates]) |*g| {
-                if (g.mmsi == mmsi) return g;
-            }
-            return null;
+        pub fn gateOf(mmsi: u32) ?*Gate {
+            const at = gate_at[placeOf(mmsi)];
+            return if (at == 0) null else &gates[at - 1];
+        }
+
+        /// The place of this MMSI in `gate_at`, or the empty one where it goes.
+        fn placeOf(mmsi: u32) usize {
+            var i: usize = ((mmsi *% 2654435761) >> 16) % gate_at.len;
+            while (gate_at[i] != 0 and gates[gate_at[i] - 1].mmsi != mmsi) i = (i + 1) % gate_at.len;
+            return i;
         }
 
         fn gateFor(mmsi: u32) ?*Gate {
-            for (gates[0..n_gates]) |*g| {
-                if (g.mmsi == mmsi) return g;
-            }
+            if (gateOf(mmsi)) |g| return g;
             if (n_gates == max_targets) {
                 if (!table_full_logged) {
                     table_full_logged = true;
-                    Host.log("target table full, further targets are not drawn");
+                    Host.log("target table full, further targets have no alarm");
                 }
                 return null;
             }
             const g = &gates[n_gates];
             n_gates += 1;
             g.* = .{ .mmsi = mmsi };
+            gate_at[placeOf(mmsi)] = @intCast(n_gates);
             return g;
         }
 
@@ -425,6 +443,8 @@ pub fn Judge(comptime Target: type, comptime Host: type) type {
                     gates[i] = gates[n_gates];
                 }
             }
+            @memset(&gate_at, 0);
+            for (gates[0..n_gates], 1..) |g, at| gate_at[placeOf(g.mmsi)] = @intCast(at);
         }
 
         // ---- what the mariner reads
@@ -556,11 +576,6 @@ pub fn Judge(comptime Target: type, comptime Host: type) type {
                 if (beside) "is inside your CPA limit and sends no course" else "is closing inside your CPA limit",
             }) catch return true;
             return Host.alert(alertKey(&key_buf, "cpa", t.mmsi), .alarm, "AIS CPA alarm", text, t.mmsi);
-        }
-
-        fn find(all: []const Target, mmsi: u32) bool {
-            for (all) |*t| if (t.mmsi == mmsi) return true;
-            return false;
         }
     };
 }

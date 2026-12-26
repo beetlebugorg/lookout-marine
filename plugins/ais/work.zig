@@ -74,11 +74,10 @@ const judge = jdg.Judge(Target, Host);
 // No local variables: the stack of a module is small.
 const fields = @typeInfo(boat.ShipField).@"enum".field_names.len;
 /// As many as the core keeps. The antenna of a boat hears a tenth of it.
-const most_heard = 4096;
+const most_heard = jdg.max_targets;
 var raw: [most_heard * fields]f64 = undefined;
 var order: [most_heard]u16 = undefined;
-var urgent: [most_heard]f64 = undefined;
-var one: Target = undefined;
+var far: [most_heard]f64 = undefined;
 var list: [jdg.max_targets]Target = undefined;
 var count: usize = 0;
 var heard: usize = 0;
@@ -119,16 +118,17 @@ fn ships() void {
     heard = all.len / fields;
     came_ms = Host.monoMs();
     for (order[0..heard], 0..) |*o, i| o.* = @intCast(i);
-    if (heard > list.len) {
-        // Only a ship in the list is judged, so the most urgent ones come first.
+    if (heard > jdg.max_shown) {
+        // Not all of them have a place on the chart, so the nearest come first.
         const me = own();
         for (0..heard) |i| {
-            read(&one, i);
-            urgent[i] = judge.urgency(&one, me, set);
+            const lat = field(i, .lat);
+            const lon = field(i, .lon);
+            far[i] = if (me.at == null or lat == null or lon == null) std.math.inf(f64) else me.at.?.distanceTo(.{ .lat = lat.?, .lon = lon.? });
         }
-        std.sort.pdq(u16, order[0..heard], {}, first);
+        std.sort.pdq(u16, order[0..heard], {}, nearer);
     }
-    count = @min(heard, list.len);
+    count = heard;
     for (order[0..count], list[0..count]) |i, *t| read(t, i);
     rule();
 }
@@ -163,8 +163,8 @@ fn flag(i: usize, f: boat.ShipField) ?bool {
     return (field(i, f) orelse return null) != 0;
 }
 
-fn first(_: void, a: u16, b: u16) bool {
-    return if (urgent[a] == urgent[b]) a < b else urgent[a] < urgent[b];
+fn nearer(_: void, a: u16, b: u16) bool {
+    return if (far[a] == far[b]) a < b else far[a] < far[b];
 }
 
 fn own() jdg.Own {
@@ -217,8 +217,8 @@ fn rule() void {
 }
 
 fn tick() void {
-    // The boat moves on, so another ship can be more urgent now.
-    if (heard > list.len) ships() else rule();
+    // The boat moves on, so another ship can be nearer now.
+    if (heard > jdg.max_shown) ships() else rule();
     draw();
 }
 
@@ -241,9 +241,9 @@ const Drawn = struct {
         d.* = .{};
     }
 };
-var drawn: [jdg.max_targets]Drawn = @splat(.{});
+var drawn: [jdg.max_shown]Drawn = @splat(.{});
 /// Four numbers for each ship, as `ships-judge` wants them
-var found: [jdg.max_targets * 4]f64 = undefined;
+var found: [jdg.max_shown * 4]f64 = undefined;
 
 fn draw() void {
     for (&drawn) |*d| d.seen = false;
@@ -276,7 +276,7 @@ fn draw() void {
 
 fn shows(t: *const Target) ?*const judge.Gate {
     const g = judge.gateOf(t.mmsi) orelse return null;
-    return if (judge.visible(t, g, set)) g else null;
+    return if (g.placed and judge.visible(t, g, set)) g else null;
 }
 fn slot(mmsi: u32) ?*Drawn {
     for (&drawn) |*d| if (d.mmsi == mmsi) return d;

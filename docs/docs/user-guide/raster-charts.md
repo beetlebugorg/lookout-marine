@@ -37,14 +37,13 @@ Outside of the picture, and in its holes, you see the whole ENC.
 
 ## Choosing which picture shows
 
-When there is a picture for the water in view, its name shows above the bar. It says
+When there is a picture for the water in view, its name shows above the bar. It has the word
 **off** when the picture is off.
 
 Press the name for the list. It has each picture for this water, **No picture**, and
 **Only the picture**.
 
-Ctrl+I goes to the next picture, then to none. No list opens, so your eyes can stay on
-one spot while the picture under it changes.
+Ctrl+I goes to the next picture, then to none.
 
 ## Grouping pictures by their maker
 
@@ -60,3 +59,5 @@ stay as they are.
 
 Look at a jetty, and hide and show the ENC a few times. If the jetty jumps, the two
 do not agree. Trust neither of them there before you know why.
+
+<!-- not here: raster chart -->

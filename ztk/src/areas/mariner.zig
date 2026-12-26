@@ -44,6 +44,7 @@ const Row = struct { name: []const u8, field: []const u8, kind: Kind };
 const table = [_]Row{
     .{ .name = "scheme", .field = "scheme", .kind = .{ .choice = &.{ "day", "dusk", "night" } } },
     .{ .name = "category", .field = "display_base", .kind = .category },
+    .{ .name = "far-out", .field = "ignore_scamin", .kind = .on },
     .{ .name = "simple-symbols", .field = "simplified_points", .kind = .on },
     .{ .name = "boundaries", .field = "boundary_style", .kind = .{ .choice = &.{ "symbolized", "plain" } } },
     .{ .name = "sectors", .field = "show_full_sector_lines", .kind = .on },
@@ -134,6 +135,7 @@ pub fn recall(ch: *Chart) void {
         if (!(x.* > 0 and x.* <= deepest)) return;
     }
     hull = new;
+    ch.boat = new;
 }
 
 /// For a test, which starts with a new chart.
@@ -461,6 +463,7 @@ const Change = struct { mariner: Mariner, boat: [2]f64, hand: bool };
 
 fn apply(x: *Chart, new: Change) void {
     x.mariner = new.mariner;
+    if (new.boat[0] != 0) x.boat = new.boat;
     x.showMariner();
     const store = x.store orelse return;
     if (new.boat[0] != 0) {

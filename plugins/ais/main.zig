@@ -178,7 +178,7 @@ fn evaluate() void {
     if (!Targets.isOpen()) return;
     for (all) |*t| {
         const g = judge.gateOf(t.mmsi) orelse continue;
-        if (!judge.visible(t, g, set)) continue;
+        if (!g.placed) continue;
         if (t.aton) targets.aid(t, t.at.?, boat.at, judge.isOld(t)) else targets.vessel(t, t.at.?, boat.at, g.sol, g.in_gate, judge.isOld(t));
     }
 }
@@ -193,10 +193,8 @@ pub fn draw(c: *lk.Chart) void {
     const set = cfg.now();
     const all = inputs.traffic.targets();
     for (all) |*t| {
-        // A target with no gate is one the table had no room for. It is not
-        // drawn, exactly as it is not judged.
         const g = judge.gateOf(t.mmsi) orelse continue;
-        if (!judge.visible(t, g, set)) continue;
+        if (!g.placed or !judge.visible(t, g, set)) continue;
         if (t.aton) drawAid(c, t, t.at.?) else drawVessel(c, t, t.at.?, g, set);
     }
     var buf: [160]u8 = undefined;

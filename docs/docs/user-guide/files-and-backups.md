@@ -1,13 +1,12 @@
 ---
 id: files-and-backups
 title: Files and backups
-sidebar_position: 10
+sidebar_position: 11
 ---
 
 # Files and backups
 
-You need this page when you make a backup, move to a new computer, or look for a
-file. Lookout keeps all of its files in your own user account.
+Lookout keeps all of its files in your own user account.
 
 ## Backing up your settings and markers
 
@@ -20,8 +19,8 @@ Then copy two files to a safe place, such as a USB stick:
 - `markers.json` has the markers that you dropped on the chart. You have this file
   after the first marker.
 
-[Finding the files on your computer](#finding-the-files-on-your-computer) says where
-they are.
+To find them, see
+[Finding the files on your computer](#finding-the-files-on-your-computer).
 
 :::warning A backup is not a second chart
 A computer can fail at the worst time. Keep your official charts aboard, on paper or
@@ -43,9 +42,11 @@ too. Plugins that you installed yourself need a new installation.
 
 ## Finding the files on your computer
 
-**Keep** says which files belong in a backup. Lookout can make or get the others again.
+**Keep** marks the files that belong in a backup. Lookout can make or get the others again.
 
 ### Finding the files on a Mac
+
+<!-- not here: Go to Folder -->
 
 Choose **Go**, then **Go to Folder** in the Finder, and type the folder.
 

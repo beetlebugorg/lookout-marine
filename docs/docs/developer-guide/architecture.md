@@ -6,155 +6,124 @@ sidebar_position: 1
 
 # Architecture
 
-Lookout has one shared chart core and several native app shells. The core does all
-of the portable work. The core has no user interface, and it does not specify one.
-Each shell controls how the app looks and behaves on its platform. The shells and
-the core connect through one C ABI.
-
-The SwiftUI shell for Mac and iPad is the reference for behavior. It came first and
-it is the most complete. The Linux host and the Android host match its behavior in
-their own idiom.
+Lookout is one app for all systems. It has two parts. The **core** draws the chart
+and knows every rule about charts, depths, and alarms. The **app** has the window,
+the buttons, and the words.
 
 ```
-             apple/                 linux/                android/
-        SwiftUI (Mac/iPad)      GTK4 in C            Java + SurfaceView
-                │                    │                     │
-                └────────────┬───────┴─────────────────────┘
-                             ▼
-                    include/lookout.h          the full contract
-                             │
-                    ┌────────┴─────────┐
-                    │  lookout core    │       src/*.zig
-                    │  camera · scene  │
-                    │  GPU transport   │       Metal · Vulkan
-                    └────────┬─────────┘
-                             ▼
-                        tile57 engine          S-57 decode, S-101 portrayal,
-                                               tessellation, atlases, tiles
+ ztk/app/*.tcl       the screens: layout, words, gestures        Tcl
+      |   lookout::chart zoom 1        ^  <<LookoutView>>
+      v                                |
+ ztk/src/*.zig       the commands of the screens, the threads     Zig
+      |   include/lookout*.h           ^
+      v                                |
+ src/*.zig           the core: camera, library, alarms, plugins   Zig
+      |                                ^
+      v                                |
+ charttable          draws the chart with the GPU
+ tile57              reads the cells, and makes them into charts
 ```
 
-## The core, the shells and the engine
-
-**The core** is in `src/`. It opens a baked chart or a chart library, then asks
-the engine for a GPU scene. The scene contains vertices, quads, the
-paint order, and a color buffer for each scheme. The core uploads the scene one
-time.
-
-The core then renders each frame. To render one frame, the core writes one uniform
-block. The vertex shader applies the camera, the palette, the display-category
-gates, and the SCAMIN limits. Therefore the core does not tessellate the chart
-again when you pan it or when you change the scheme. Each frame is only a uniform
-update.
-
-**A shell** makes a native view. The shell gives the surface of that view to the
-core. Then the shell controls the core:
-
-```c
-lookout *lk = lookout_open_charts_in_window(kind, native, paths, n, w, h, msaa);
-lookout_set_view(lk, &view);          lookout_pan_logical(lk, dx, dy);
-lookout_set_mariner(lk, &mariner);    lookout_zoom_at_logical(lk, dz, x, y);
-lookout_render(lk);                   lookout_pick(lk, lon, lat, &cb);
-```
-
-The shell owns all of the other parts of the app. These parts include the menus,
-the HUD, the settings forms, the gestures, and the persistence. The shell writes
-them in the idiom of its platform. The core does not know that widgets exist.
-
-**The engine** is [tile57]. The engine does the largest tasks: ISO 8211 and S-57
-decode, S-101 portrayal with embedded Lua rules, tessellation, sprite and SDF
-atlases, and tile composition. The build uses the engine as a Zig package
-dependency. If a sibling `../tile57` checkout is available, the build uses it. If
-it is not available, the build gets the commit that `build.zig.zon` specifies.
-`zig build` then compiles the engine from source.
-
-## Why one ABI
-
-A shell reaches the core through `lookout.h` and nothing else. That limit is what
-keeps many shells maintainable (see
-[the experiment](https://github.com/beetlebugorg/lookout-marine#readme)):
-
-- **One shell cannot depend on another shell.** There is no shared widget layer.
-  A change to the GTK window cannot break SwiftUI.
-- **A shell can be different from the other shells.** The Linux host draws the
-  chart in a way that no other platform uses. It puts a Vulkan subsurface below a
-  transparent hole in the window. The other shells do not see this difference,
-  because the Linux host still calls `lookout_render`.
-- **Each behavior has one specification.** One core function anchors the zoom below
-  the pointer. Each shell only selects which gesture calls that function.
-
-## Choosing a GPU backend
-
-The core has one design and four GPU transports. You select the transport when
-you build the core with `-Dbackend=`.
-
-| Backend | Platforms | Surface |
+| Part | What it does | Where |
 |---|---|---|
-| `metal` | macOS, iOS/iPadOS | `CAMetalLayer` (`src/metal_shim.m`; the shim compiles the shaders at run time) |
-| `vk` | Linux, Android | Wayland surface, X11 window, or `ANativeWindow`; precompiled SPIR-V |
-| `d3d12` | Windows | A composition swapchain the host attaches to a `SwapChainPanel` (`src/d3d12_shim.c`; the shim compiles the HLSL at run time; WARP when there is no GPU driver) |
-| `sdl` | Any platform for comparison | `SDL_GPU` |
+| The screens | Each panel, button, and word that you see | `ztk/app/` |
+| The commands | Give the screens the core, with no pointer and no thread | `ztk/src/` |
+| The core | The library of charts, the mariner settings, the alarms, the plugin host | `src/` |
+| The C headers | All that the app may call in the core | `include/` |
+| The plugins | AIS, NMEA 0183, Signal K, own ship, laylines | `plugins/` |
 
-The shaders are not in this repository. The shaders read the vertex, quad, and
-uniform layouts that tile57 defines. Therefore the shaders stay with those layouts,
-and this build embeds them from the dependency.
+Lookout stands on four other projects. `build.zig.zon` and `ztk/build.zig.zon` name
+the exact commit of each one, and Zig gets them for you.
 
-A headless program does not need a window. It gets each frame with
-`lookout_snapshot_rgba`. `lookout-marine-demo` uses this function to write parity
-PNG files.
+| Project | What Lookout takes from it |
+|---|---|
+| [tile57](https://github.com/beetlebugorg/tile57) | S-57 and S-101 cells, the S-101 portrayal, the archives of prepared charts |
+| [charttable](https://github.com/beetlebugorg/charttable) | The drawing of the chart with Metal, Vulkan, or Direct3D 12 |
+| [ztk](https://github.com/beetlebugorg/ztk) | The window and the widgets, on every system |
+| [ztcl](https://github.com/beetlebugorg/ztcl) | The Tcl language, and the WebAssembly engine that runs the plugins |
 
-## Building the core
+## Why the core has no user interface
 
-The core needs **Zig 0.17**. The tile57 engine is a Zig package dependency: the
-build uses a sibling `../tile57` checkout when there is one, and otherwise
-fetches the commit that `build.zig.zon` pins.
+**The core decides, and the app shows.** A rule about safety is in the core, with a
+test, one time. A screen can not change it by mistake.
 
-```sh
-zig build                       # the host default backend -> zig-out/
-zig build lib -Dbackend=vk      # one backend only
-zig build test                  # the camera and geometry tests
-```
+The app reaches the core only through the headers in `include/`. So you can build
+another program on the core: `src/main.zig` is one, and it has no window.
 
-`zig build` installs `liblookout_marine.a`, `libtile57.a`, `lookout.h` and
-`tile57.h` into `zig-out/`. A cross build installs into `zig-out-<platform>/`.
+## Why the screens are in Tcl
 
-`lookout-marine-demo` renders without a window. It is the parity and smoke-test
-tool, not the app:
+A screen is text, not a compiled program. You change a file in `ztk/app/`, start the
+app again, and see it, with no build. Refer to [Changing the app](changing-the-app.md).
 
-```sh
-./zig-out/bin/lookout-marine-demo chart.pmtiles [--png out.png] [--lon L --lat L --zoom Z]
-```
+## How a drag reaches the chart
 
-## Where each host is documented
+The app has two threads that matter here.
 
-| Host | Toolkit | Page |
+| Thread | What it does | What it never does |
 |---|---|---|
-| macOS, iPadOS, iOS | SwiftUI | [macOS, iPadOS and iOS](macos.md), the reference for behaviour |
-| Linux | GTK4, C | [Linux](linux.md) |
-| Windows | WinUI 3, C++/WinRT | [Windows](windows.md) |
-| Android | Java and Compose | [Android](android.md) |
+| Main | The window, the widgets, the scripts, your hand | Wait for the chart, a slow job on a disk, or the network |
+| Chart | Owns the chart, moves it, and draws each frame | Touch a widget or a script |
 
-Each host captures its screenshots to one specification. You can then compare the
-hosts frame by frame. Refer to [the screenshot protocol](screenshots.md).
+A drag goes this way:
+
+1. The main thread gets the movement of your hand and runs `lookout::chart pan`.
+2. That command puts a job in a queue and returns at once.
+3. The chart thread takes the job. Movements that wait are added up into one, so a
+   slow frame never leaves a queue of old ones.
+4. The chart thread draws the frame and copies one small record: the view, the scale,
+   and the place of your boat.
+5. The main thread gets the event `<<LookoutView>>`. The screens read the record and
+   set their numbers.
+
+When nothing moves, both threads sleep. No timer runs.
+
+## How a frame gets onto the screen
+
+The core draws out of sight. Two ways lead to the window, and the app takes the first
+one that works:
+
+1. **A shared texture.** The window shows the texture of the core, with no copy. The
+   Mac, the iPhone, and Linux with Wayland have this way.
+2. **A copy of the pixels.** X11 and Windows have this way. So has a GPU that can not
+   share a texture. `LOOKOUT_COPY=1` forces it, to compare the two.
+
+## How the commands are made
+
+A command of the core for the screens is `lookout::AREA VERB`, such as
+`lookout::chart zoom 1`. There are three kinds.
+
+| Kind | What it does | Example |
+|---|---|---|
+| State | Returns at once, from the record of the last frame | `lookout::chart scale` |
+| Action | Returns at once, and the chart does it soon | `lookout::chart zoom 1` |
+| Question | Calls your `-command` one time with the answer | `lookout::chart water -command CMD` |
+
+An event has no data. It means "this changed, read it again". A screen that missed one
+event is right again after the next one.
+
+`ztk/README.md` in the repository lists each command, each event, and the function of
+the core behind it.
 
 ## Where the code lives
 
 ```
-build.zig, build.zig.zon   the build and the tile57 dependency pin
-include/lookout.h          the C ABI, the full shell-to-core contract
-src/root.zig               Lookout: the scene lifecycle and worker-thread rebuilds
-src/camera.zig             web-mercator camera math (MVP, screen<->geo, SCAMIN)
-src/gpu.zig                the backend switch
-src/gpu_vk.zig             the Vulkan transport (Linux and Android)
-src/gpu_metal.zig          the Metal transport (with src/metal_shim.{h,m})
-src/gpu_d3d12.zig          the Direct3D 12 transport (with src/d3d12_shim.{h,c})
-src/gpu_sdl.zig            the SDL_GPU transport
-src/capi.zig               the C ABI wrapper
-src/main.zig               the headless render and parity demo
-apple/                     the SwiftUI app (macOS and iOS/iPadOS), XcodeGen spec
-linux/                     the GTK4 app, meson
-android/                   the Java shell, gradle
-windows/                   the WinUI 3 app, msbuild
-vendor/stb                 stb_image (it decodes the atlas PNG files)
+include/          the C headers of the core
+src/              the core
+  root.zig          the chart handle: the views, the boat, the alarms
+  ct/               the way to charttable
+  capi/             the functions of the headers
+  plugin/           the plugin host and its permissions
+  shell/            what each screen needs: formats, depths, colors
+plugins/          the plugins that come with Lookout
+ztk/              the app
+  app/              the screens
+  src/              the commands and the threads
+  test/             the tests of the screens, and scripts for the real core
+scripts/          the packages for each system
+docs/             these pages
+android/          the app for Android, until the new app runs there
+apple/ linux/ windows/   the apps before this one
 ```
 
-[tile57]: https://github.com/beetlebugorg/tile57
+The folders `apple/`, `linux/`, and `windows/` have the apps of version 0.3 and
+older. They get no new work and will go.

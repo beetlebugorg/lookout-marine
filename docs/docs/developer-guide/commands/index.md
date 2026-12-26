@@ -100,7 +100,7 @@ Each page has the commands of one task:
 | [Objects and marks](objects.md) | `pick`, `marker` |
 | [Settings of the chart](settings.md) | `mariner`, `setup` |
 | [Chart files](library.md) | `library`, `online`, `noaa` |
-| [The boat and the ships](boat.md) | `boat`, `alert`, `table` |
+| [The boat and the ships](boat.md) | `boat`, `alert`, `guest` |
 | [Plugins](plugins.md) | `plugin` |
 | [Text for a person](formats.md) | `format`, `parse`, `build` |
 
@@ -115,7 +115,7 @@ Only [`lookout::format`](formats.md) makes text for a person.
 
 ## Listening for a change
 
-An event says that something changed. It has no data: read the state again. Several events of one name that wait become one.
+An event means that something changed. It has no data: read the state again. Several events of one name that wait become one.
 
 | Event of `.` | Read again |
 |---|---|

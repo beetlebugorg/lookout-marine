@@ -175,6 +175,7 @@ pub const Progress = extern struct {
     running: c_int = 0,
     chart: [64]u8 = @splat(0),
     why: [256]u8 = @splat(0),
+    left_s: i32 = -1,
 };
 /// `lookout_prepare`
 pub const Prepare = enum(c_int) { cell = 0, sheet = 1, lift = 2 };
@@ -214,6 +215,7 @@ pub const NoaaState = extern struct {
     update_checking: u8 = 0,
     update_checked_at: i64 = 0,
     catalog_error: [256]u8 = @splat(0),
+    prepare_left_s: i32 = -1,
 };
 
 /// `lookout_depth_plan`: what a boat needs from the chart, in meters. The fields
@@ -371,6 +373,7 @@ pub const Api = struct {
     parse_scale: *const fn ([*:0]const u8, *f64) callconv(.c) c_int,
     get_mariner: *const fn (*Handle, *Mariner) callconv(.c) void,
     set_mariner: *const fn (*Handle, *const Mariner) callconv(.c) void,
+    set_boat: *const fn (*Handle, f64, f64, c_int) callconv(.c) void,
     mariner_defaults: *const fn (*Mariner) callconv(.c) void,
     depth_plan: *const fn (f64, f64, c_int, *DepthPlan) callconv(.c) void,
     depth_preview: *const fn (*const DepthPlan, *DepthPreview) callconv(.c) void,
@@ -523,6 +526,7 @@ pub const core: Api = .{
     .parse_scale = lookout_parse_scale,
     .get_mariner = lookout_get_mariner,
     .set_mariner = lookout_set_mariner,
+    .set_boat = lookout_set_boat,
     .mariner_defaults = lookout_mariner_defaults,
     .depth_plan = lookout_depth_plan,
     .depth_preview = lookout_depth_preview,
@@ -771,6 +775,7 @@ extern fn lookout_fmt_position(lat: f64, lon: f64, out: ?[*]u8, cap: usize) usiz
 extern fn lookout_fmt_position_compact(lat: f64, lon: f64, out: ?[*]u8, cap: usize) usize;
 extern fn lookout_get_mariner(h: *Handle, out: *Mariner) void;
 extern fn lookout_set_mariner(h: *Handle, m: *const Mariner) void;
+extern fn lookout_set_boat(h: *Handle, draft_m: f64, clearance_m: f64, known: c_int) void;
 extern fn lookout_mariner_defaults(m: *Mariner) void;
 extern fn lookout_set_fallback_font(h: *Handle, bytes: ?[*]const u8, len: usize) void;
 extern fn lookout_font_covers(bytes: [*]const u8, len: usize, codepoint: u32) c_int;

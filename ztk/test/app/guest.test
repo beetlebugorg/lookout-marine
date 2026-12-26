@@ -246,7 +246,7 @@ test guest-12 {a loop in the thread stops the plugin, and the window never waits
         dict exists $::guest::stopped org.example.bad
     }
     list [dict get $::guest::stopped org.example.bad] $::guest::works [expr {$worst < 100}]
-} -cleanup { set ::guest::pauses {1000 5000 30000}; screen::note ""; page::close; drive::reset } -result {{wasm trap: compute limit reached} {} 1}
+} -cleanup { set ::guest::pauses {1000 5000 30000}; screen::note ""; page::close; drive::reset } -result {{it took too much time} {} 1}
 
 # The words of the numbers of the plugins in the bar, and the edges of the last one
 proc others {} { lmap f [dict values $::hud::places] { list [$f.name cget -text] [$f.value cget -text] [$f.unit cget -text] [winfo ismapped $f.dash] } }
@@ -285,9 +285,9 @@ test guest-14 {the laylines come and go with the wind, and a setting moves them}
     # One mile to 290 is 0.34 miles to the north.
     lassign [dict get [lindex [dict get $json set] 0] pts] a b
     lappend all [format %.2f [expr {([lindex $b 1] - [lindex $a 1]) * 60}]]
-    lappend all [drive::sees "A copy of a developer. Upwind: 290° and 200°."] [drive::sees 45°]
+    lappend all [soon 1 { drive::sees "A copy of a developer. Upwind: 290° and 200°." }] [drive::sees 45°]
     plugin::Step org.example.laylines upwind_deg -1
-    lappend all [soon "Upwind: 289° and 201°" { guest::Says org.example.laylines }] [drive::sees 44°]
+    lappend all [soon "Upwind: 289° and 201°" { guest::Says org.example.laylines }] [soon 1 { drive::sees 44° }]
     wind 5 245 lost
     lappend all [soon "It waits for the wind" { guest::Says org.example.laylines }]
     # Both lines go.
@@ -574,15 +574,16 @@ test guest-45 {a GPS on another datum warns by its connection, and only good pos
     set good {$GPDTM,W84,,0.0,N,0.0,E,0.0,W84}
     proc warned {} { lmap {key text} [dict getdef $::guest::alarms $::source {}] { set key } }
     hears opened
-    hears data [nmea {$GPRMC,120000.00,A,3858.578,N,07628.602,W,4.9,57.0,251226,,,A} $tokyo]
+    proc fix {second} { return "\$GPRMC,1200$second.00,A,3858.578,N,07628.602,W,4.9,57.0,251226,,,A" }
+    hears data [nmea $tokyo [fix 00]]
     set all [list [soon datum-a warned] [regexp {is about 500 m from its true place} [asked alarm]]]
     # The other receiver of the boat is a good one, and says nothing about this one.
-    hears data [nmea [string map {GP GN} $good]]
+    hears data [nmea [string map {GP GN} $good] [fix 01]]
     lappend all [warned]
-    hears data [nmea $good]
+    hears data [nmea $good [fix 02]]
     lappend all [soon {} warned]
     # A connection that breaks keeps the warning, and one that the person switches off does not.
-    hears data [nmea $tokyo]
+    hears data [nmea $tokyo [fix 03]]
     soon datum-a warned
     hears closed
     set ::link [dialed 2]
@@ -760,7 +761,7 @@ test guest-42 {among 256 nearer boats the one that comes is judged, and rings} -
 } -cleanup unplug -result {{Only 256 of 257 ships shown} cpa:899000001:899000001 1}
 
 test guest-46 {behind boats at their moorings that the boat passed a moment ago, the one that comes rings} -body {
-    lmap count {255 256 2000} {
+    lmap count {255 256 2000 4095} {
         source_on ais none {} alarm
         under_way
         set many {}
@@ -773,7 +774,7 @@ test guest-46 {behind boats at their moorings that the boat passed a moment ago,
         unplug
         set rung
     }
-} -result {cpa:899000001:899000001 cpa:899000001:899000001 cpa:899000001:899000001}
+} -result {cpa:899000001:899000001 cpa:899000001:899000001 cpa:899000001:899000001 cpa:899000001:899000001}
 
 test guest-47 {an alarm of a plugin that does not come with the app says who raised it, also when it is over} -body {
     lmap origin {bundled installed} {

@@ -24,7 +24,7 @@ proc start::show {} {
     label $w.version -text $version
     set order {noaa open online look}
     foreach s [::lookout::library list] { if {[dict get $s on]} { set order {look noaa open online}; break } }
-    foreach b $order { button $w.$b }
+    foreach b $order { button $w.$b -justify center }
     $w.noaa configure -text "Get free charts from NOAA" -command { setup::from noaa }
     $w.open configure -text "Use charts on this device" -command { setup::from device }
     $w.online configure -text "Choose an online chart" -command { setup::from online }
@@ -50,7 +50,7 @@ proc start::Place {x0 y0 x1 y1} {
     set w .start
     set room [expr {$y1 - $y0}]
     set side [expr {$room < 430 && $x1 - $x0 >= 544}]
-    $w.warning configure -wraplength [expr {$side ? 230 : 262}]
+    $w.warning configure -wraplength [expr {$side ? 230 : min(262, $x1 - $x0 - 52)}]
     if {$side} {
         grid $w.words -row 0 -column 0 -padx {24 12} -pady 20
         grid $w.ways -row 0 -column 1 -padx {12 24} -pady 20 -sticky ew
@@ -59,9 +59,12 @@ proc start::Place {x0 y0 x1 y1} {
         grid $w.ways -row 1 -column 0 -padx 24 -pady {18 22} -sticky ew
     }
     grid columnconfigure $w $side -weight 1
+    # Larger text needs a wider card, and on a phone two lines.
+    set most [expr {$x1 - $x0}]
+    foreach b {noaa open online look} { $w.$b configure -wraplength [expr {$side ? 0 : $most - 84}] }
     update idletasks
     set high [winfo reqheight $w]
-    place $w -x [expr {($x0 + $x1) / 2}] -y [expr {max($y0 + $high / 2, ($y0 + $y1) * .45)}] -anchor center -width [expr {$side ? min(590, $x1 - $x0) : 310}]
+    place $w -x [expr {($x0 + $x1) / 2}] -y [expr {max($y0 + $high / 2, ($y0 + $y1) * .45)}] -anchor center -width [expr {$side ? min(max(590, [winfo reqwidth $w]), $most) : min([winfo reqwidth $w] > 316 ? [winfo reqwidth $w] + 24 : 310, $most)}]
 }
 proc start::close {} { destroy .start }
 

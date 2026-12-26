@@ -186,9 +186,9 @@ void lookout_store_remove(lookout_store *s, const char *group, const char *key);
  * store does not hold leaves that field alone. The same fields cross as the
  * engine's own save, so a setting made with no chart open is there when one is.
  *
- * `device_scale`, `ignore_scamin`, `scamin_filter_gate` and the viewing groups
- * are not among them: the first is the device's, the next two are debug
- * toggles, and the last is a borrowed pointer.
+ * `device_scale`, `scamin_filter_gate` and the viewing groups are not among
+ * them: the first is the device's, the next one is a debug toggle, and the last
+ * is a borrowed pointer.
  *
  * With a chart open the ENGINE does this itself, on its own cadence. Use these
  * only where there is no handle. */
@@ -209,9 +209,9 @@ void lookout_store_write_mariner(lookout_store *s, const tile57_mariner *m);
  * the names above, so a chart opened on one shell and moved on another reopens
  * where it was left.
  *
- * `device_scale`, `ignore_scamin`, `scamin_filter_gate` and the viewing groups
- * are NOT saved: the first is the device's, the next two are debug toggles, and
- * the last is a borrowed pointer. */
+ * `device_scale`, `scamin_filter_gate` and the viewing groups are NOT saved: the
+ * first is the device's, the next one is a debug toggle, and the last is a
+ * borrowed pointer. */
 void lookout_set_store(lookout *h, lookout_store *s);
 
 /* ---- the frame loop --------------------------------------------------------

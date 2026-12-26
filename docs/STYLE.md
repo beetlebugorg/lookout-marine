@@ -65,7 +65,7 @@ Use a noun phrase in these three cases only.
 2. **One short concept introduction for each page.** Use it to say what a thing
    is, before the tasks start. Example: `The core, the shells and the engine`.
 3. **One rule for each section, on a page of rules.** Write the rule as a full
-   clause. Examples: `Memory is capped at 16 MiB`, `Colours are tokens, never
+   clause. Examples: `Memory is capped at 64 MiB`, `Colours are tokens, never
    RGB`.
 
 The noun phrase must still be clear on its own. A bare noun, such as `Files`,

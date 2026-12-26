@@ -4,7 +4,7 @@ title: The view of the chart
 
 # The view of the chart
 
-`lookout::chart` opens a chart, moves the view, and says where the view is. `lookout::raster` shows pictures of charts, and `lookout::font` gives the chart letters that its own font does not have.
+`lookout::chart` opens a chart, moves the view, and gives its place. `lookout::raster` shows pictures of charts, and `lookout::font` gives the chart letters that its own font does not have.
 
 ## Opening a chart
 
@@ -104,7 +104,7 @@ off
 
 ## Holding a widget at a place
 
-A pin has a name and a place. The chart says at each new picture where the pin is in the widget, so your label can stand there.
+A pin has a name and a place. At each new picture, the chart gives the place of the pin in the widget, so your label can stand there.
 
 | Verb of `lookout::chart` | Kind | What it does |
 |---|---|---|

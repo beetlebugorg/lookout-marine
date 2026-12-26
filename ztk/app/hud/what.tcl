@@ -20,6 +20,7 @@
 #   hud::whatsize ROOM           {WIDTH HEIGHT} of the line now, with ROOM points
 #                                for its width
 #   hud::whatwide                the width that it goes to
+#   hud::whathigh                the height that it goes to with a name, or 0
 #
 # The arrow points down: the report opens there, out of this line, and the line is
 # the first line of it (pick/report.tcl).
@@ -35,7 +36,8 @@
 # The line is as large as its words. With a name, its left and its upper edge
 # never move, and the words stay where they are: only the right and the lower edge go. It grows
 # at once, and gets smaller when the shorter words stood for a while, so it does
-# not breathe in a drag. A name that is too long has two lines.
+# not breathe in a drag. A name that is too long has two or three lines, and more with larger
+# text.
 
 namespace eval hud {
     variable what ""
@@ -120,7 +122,8 @@ proc hud::Say {} {
     variable lineroom
     variable linegoal
     variable lineneed
-    if {![winfo exists $what]} return
+    # The words wait too while somebody presses on an alarm (screen::Free).
+    if {![winfo exists $what] || [alarm::pressed]} return
     set status [Status]
     after cancel hud::Quiet
     if {$shown} {
@@ -128,24 +131,25 @@ proc hud::Say {} {
         # The line comes with its first words.
         if {$title eq ""} return
         set text [called]
+        set lines [split $text \n]
         set says [expr {$title eq "" ? "What is here" : "Open the report: $title"}]
         set arrow 1
     } elseif {$status ne ""} {
         lassign $status text command
         set says $text
+        set lines [split [Fitted [expr {$lineroom - 28}] $text ""] \n]
         # A page opens from the foot, so no arrow points down to it.
         set arrow 0
     } else {
         if {$talks} { after $pause hud::Quiet }
         return
     }
-    Set $what.name -text $text
+    Set $what.name -text [join $lines \n]
     if {[dict get [ztk::accessible $what.name] -name] ne $says} { ztk::accessible $what.name -name $says }
     # The arrow stays beside the first line.
-    if {$arrow} { place $what.go -relx 1 -y 20 -x -10 -anchor e } else { place forget $what.go }
-    set lines [split $text \n]
-    set wide [tcl::mathfunc::max {*}[lmap line $lines { font measure {Inter -16 bold} $line }]]
-    set lineneed [list [expr {min($lineroom, max(120, $wide + ($arrow ? 62 : 28)))}] [expr {[llength $lines] > 1 ? 56 : 40}]]
+    if {$arrow} { place $what.go -relx 1 -y [expr {[High 1] / 2}] -x -10 -anchor e } else { place forget $what.go }
+    set wide [tcl::mathfunc::max {*}[lmap line $lines { font measure [letters 16 bold] $line }]]
+    set lineneed [list [expr {min($lineroom, max(120, $wide + ($arrow ? 62 : 28)))}] [High [llength $lines]]]
     if {!$talks} {
         motion::size $what {*}$lineneed
         set linegoal $lineneed
@@ -154,6 +158,9 @@ proc hud::Say {} {
         {*}[lindex $whats 1]
     } else Grow
 }
+
+# The height of N lines: 40 and 56, and more for larger text
+proc hud::High {n} { expr {max(24 + 16 * $n, 16 + $n * [font metrics [letters 16 bold] -linespace])} }
 
 proc hud::whatsize {space} {
     variable what
@@ -200,6 +207,12 @@ proc hud::Go {to} {
 # The width that the line goes to
 proc hud::whatwide {} { variable linegoal; lindex $linegoal 0 }
 
+# The height that the line goes to with a name from the cross, or 0
+proc hud::whathigh {} {
+    variable linegoal
+    expr {[says] && [called] ne "" ? [lindex $linegoal 1] : 0}
+}
+
 # The words have their full width from the start, and the edge shows them.
 proc hud::Fill {} {
     variable what
@@ -215,30 +228,45 @@ proc hud::Quiet {} {
 }
 
 # NAME and ABOUT in ROOM points. ABOUT goes first. A name that is too long gets a
-# second line, and only one for two lines loses its middle, because its end is
-# the number of the light or of the buoy.
+# second and a third line, and more with larger text, so "Dangerous submerged wreck
+# in channel" keeps its wreck in the smallest window. Only one that is still too long
+# loses its middle, because its end is the number of the light or of the buoy.
 proc hud::Fitted {room name about} {
     if {$about ne "" && [Fits $room "$name · $about"]} { return "$name · $about" }
     set words [split $name]
-    if {$room < 60 || [Fits $room $name] || [llength $words] < 2} { return $name }
-    set n [llength $words]
-    while {$n > 1 && ![Fits $room [join [lrange $words 0 $n-1]]]} { incr n -1 }
-    # No number alone in the second line
-    if {$n > 2 && $n == [llength $words] - 1} { incr n -1 }
-    return "[join [lrange $words 0 $n-1]]\n[Ended $room [lrange $words $n end]]"
+    if {$room < 60 || [Fits $room $name]} { return $name }
+    set most [expr {int(ceil(2.5 * $::letters::now))}]
+    set lines {}
+    while {[llength $words] && [llength $lines] < $most - 1} {
+        set n [llength $words]
+        while {$n > 1 && ![Fits $room [join [lrange $words 0 $n-1]]]} { incr n -1 }
+        # No number alone in the last line
+        if {$n > 2 && $n == [llength $words] - 1 && [Fits $room [join [lrange $words end-1 end]]]} { incr n -1 }
+        lappend lines [Clipped $room [join [lrange $words 0 $n-1]]]
+        set words [lrange $words $n end]
+    }
+    if {[llength $words]} { lappend lines [Ended $room $words] }
+    return [join $lines \n]
 }
 
-proc hud::Fits {room text} { expr {[font measure {Inter -16 bold} $text] <= $room} }
+proc hud::Fits {room text} { expr {[font measure [letters 16 bold] $text] <= $room} }
 
 proc hud::Ended {room words} {
     if {[Fits $room [join $words]]} { return [join $words] }
     foreach n {1 0} {
         set end [join [lrange $words end-$n end]]
-        if {[llength $words] > $n + 1 && [font measure {Inter -16 bold} $end] < $room * .6} {
+        if {[llength $words] > $n + 1 && [font measure [letters 16 bold] $end] < $room * .6} {
             set start [lrange $words 0 end-[expr {$n + 1}]]
-            while {[llength $start] > 1 && ![Fits $room "[join $start]… $end"]} { set start [lrange $start 0 end-1] }
+            while {[llength $start] && ![Fits $room "[join $start]… $end"]} { set start [lrange $start 0 end-1] }
             return "[join $start]… $end"
         }
     }
-    return [join $words]
+    return [Clipped $room [join $words]]
+}
+
+# TEXT with fewer letters, when not even one word has room
+proc hud::Clipped {room text} {
+    if {[Fits $room $text]} { return $text }
+    while {[string length $text] > 1 && ![Fits $room $text…]} { set text [string range $text 0 end-1] }
+    return [string trimright $text]…
 }

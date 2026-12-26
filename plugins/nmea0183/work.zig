@@ -54,7 +54,7 @@ const Links = kit.Links(struct {
     /// It sends no wrong place any more. A connection that only broke comes back the
     /// same, and must not sound again for that.
     pub fn gone(link: *Links.Link) void {
-        if (link.state.datum_of == null) return;
+        if (!link.state.datum.up) return;
         var room: [80]u8 = undefined;
         boat.alarmOver(datumKey(&room, link), "");
     }
@@ -71,11 +71,8 @@ const Stream = struct {
     hold: nav.Hold(paths.Path) = .{},
     variation: nav.Variation = .{},
     frozen: Frozen = .{},
-    /// The receiver whose warning of its datum is up, when it was raised last, and the
-    /// last latitude
-    datum_of: ?nav.SourceId = null,
-    datum_ms: i64 = 0,
-    lat: ?f64 = null,
+    /// What each receiver said about its datum. It outlives a new connection too.
+    datum: datum.Watch = .{},
     /// The number of our own transponder, as the person wrote it, or 0
     mmsi: u32 = 0,
     no_mmsi: bool = false,
@@ -104,7 +101,7 @@ fn read(link: *Links.Link, bytes: []const u8) void {
         const sentence = parser.parse(line) catch continue;
         switch (sentence) {
             .vdm => |v| ship(link, v),
-            .dtm => |d| judgeDatum(link, nav.sourceId(parser.talker(line)), d),
+            .dtm => |d| link.state.datum.note(nav.sourceId(parser.talker(line)), d),
             else => take(link, &values, parser.talker(line), sentence),
         }
     }
@@ -137,31 +134,34 @@ fn take(link: *Links.Link, out: *kit.Values, talker: []const u8, sentence: parse
             },
             .position => |g| {
                 own_echo.here(g.lat, g.lon, now);
-                s.lat = g.lat;
+                judgeDatum(link, who, g.lat);
                 out.at(g.lat, g.lon, 0);
             },
         }
     }
 }
 
-/// Raises the warning while this receiver sends positions of another datum, and ends it when
-/// the same one sends good ones.
-fn judgeDatum(link: *Links.Link, who: nav.SourceId, d: parser.Dtm) void {
-    const s = &link.state;
+/// Raises the warning while the receiver that gives the boat its place is on another datum,
+/// and ends it when that one is right.
+fn judgeDatum(link: *Links.Link, who: nav.SourceId, lat: f64) void {
+    const w = &link.state.datum;
     var room: [80]u8 = undefined;
     const key = datumKey(&room, link);
     var text: [160]u8 = undefined;
-    if (datum.warning(&text, d, s.lat)) |body| {
-        // The app drops an answered warning that nobody raises for two minutes, and the boat
-        // is still beside its place then. The answer stays.
-        const now = monoMs();
-        if (s.datum_of == who and now - s.datum_ms < datum.again_ms) return;
-        if (!boat.alarm(key, .warning, datum.title, body, 0)) return;
-        s.datum_of = who;
-        s.datum_ms = now;
-    } else if (s.datum_of == who) {
-        boat.alarmOver(key, "");
-        s.datum_of = null;
+    // The app drops an answered warning that nobody raises for two minutes, and the boat is
+    // still beside its place then. The answer stays.
+    const now = monoMs();
+    switch (w.step(&text, who, lat, now)) {
+        .nothing => {},
+        .raise => |body| {
+            if (!boat.alarm(key, .warning, datum.title, body, 0)) return;
+            w.up = true;
+            w.said_ms = now;
+        },
+        .clear => {
+            boat.alarmOver(key, "");
+            w.up = false;
+        },
     }
 }
 

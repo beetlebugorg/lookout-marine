@@ -193,6 +193,9 @@ fn applyAisUpsert(p: *Plugin, json: []const u8) i32 {
             .sog = jsonNum(o.get("sog")),
             .cog = jsonNum(o.get("cog")),
             .heading = jsonNum(o.get("heading")),
+            .no_sog = isNull(o.get("sog")),
+            .no_cog = isNull(o.get("cog")),
+            .no_heading = isNull(o.get("heading")),
             .name = switch (o.get("name") orelse std.json.Value{ .null = {} }) {
                 .string => |s| s,
                 else => null,
@@ -213,6 +216,11 @@ fn applyAisUpsert(p: *Plugin, json: []const u8) i32 {
         applied += 1;
     }
     return applied;
+}
+
+/// A field that is there and says null, and not one that is left out
+fn isNull(v: ?std.json.Value) bool {
+    return v != null and v.? == .null;
 }
 
 fn hostOverlay(env: Caller, ptr: [*c]const u8, len: u32) i32 {
@@ -468,8 +476,10 @@ fn hostUdpSend(
     if (!allow(p, .net_udp, "udp_send")) return -1;
     if (port == 0 or port > 65535) return -1;
     const data = bytes(ptr, len);
+    const host = bytes(host_ptr, host_len);
+    if (!allowTarget(p, host)) return -1;
     if (!p.chargeWire("udp_send", data.len)) return -1;
-    return p.broker.sendUdp(p.index, id, data, bytes(host_ptr, host_len), @intCast(port));
+    return p.broker.sendUdp(p.index, id, data, host, @intCast(port));
 }
 
 fn hostUdpClose(env: Caller, id: i64) void {
@@ -536,6 +546,16 @@ fn allowPort(p: *Plugin, call: []const u8, port: u16) bool {
     p.denied += 1;
     p.broker.denied += 1;
     p.broker.say(level_err, p.id, "denied {s}: port {d} is not in the manifest's net.udp port list", .{ call, port });
+    return false;
+}
+
+/// Whether a UDP message may go to this address. The `net.udp` grant names the ports
+/// of this device and no other address, so it covers the boat's own network.
+fn allowTarget(p: *Plugin, host: []const u8) bool {
+    if (net.isLocalTarget(host)) return true;
+    p.denied += 1;
+    p.broker.denied += 1;
+    p.broker.say(level_err, p.id, "denied udp_send: {s} is not on the network of the boat", .{host});
     return false;
 }
 
@@ -1205,6 +1225,11 @@ test "a udp grant binds the ports it named and no others" {
     try t.expect(!allowPort(&p, "udp_open", 0));
     try t.expectEqual(@as(u32, 2), p.denied);
     try t.expect(fx.sink.has("denied udp_open: port 10111 is not in the manifest's net.udp port list"));
+
+    // A message goes to the boat's network, and not to the internet.
+    try t.expect(allowTarget(&p, "192.168.1.255"));
+    try t.expect(!allowTarget(&p, "8.8.8.8"));
+    try t.expectEqual(@as(u32, 3), p.denied);
 }
 
 test "the local token grants this boat's network and not the internet" {
