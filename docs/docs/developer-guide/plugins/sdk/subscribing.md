@@ -73,6 +73,7 @@ lands, with every input already holding its new value. It is the clock for
 work that is not drawing. A plugin that only watches a condition declares the
 update hook and no `draw` at all.
 
+<!-- around: const limit: f64 = 3; var was_shallow = false; HERE -->
 ```zig
 pub fn onUpdate() void {
     const d = inputs.depth.fresh() orelse return;
@@ -120,6 +121,10 @@ only draws is woken the same way, because a picture held up by a value that
 stopped counting is a confident drawing of a guess and has to come off the
 chart.
 
+A value that never came does not expire. When Lookout starts and the GPS is dead, no
+call to the update hook comes at all. A plugin that must notice this sets a timer in
+`onStart` with [`lk.raw.timerSet`](raw.md), and looks at its inputs when the timer rings.
+
 A plugin that declares no inputs has nothing that can expire, so it hears about
 arrivals alone. A plugin that watches its own connection for silence keeps its
 own clock.
@@ -157,6 +162,7 @@ and sorts by any column. Declare one and Lookout tells the host about it at
 startup, so the mariner finds it in the menu whether or not your plugin has
 anything to put in it yet.
 
+<!-- around: var mb: [16]u8 = undefined; fn mmsiText(m: u32) []const u8 { return std.fmt.bufPrint(&mb, "{d}", .{m}) catch "?"; } fn danger(t: *const lk.Target) bool { return t.mmsi > 5; } fn cpaOf(_: *const lk.Target) ?f64 { return 1; } HERE -->
 ```zig
 pub const Targets = lk.table(.{
     .key = "targets",
@@ -195,8 +201,8 @@ inputs, its table and the update hook, and no `draw` at all. Rows written
 anywhere else are dropped, because no cycle is open to hold them.
 
 Describe the whole set on each call, the way your `draw` function describes the
-whole picture. A row you do not write leaves the table. There is no delete
-call.
+whole picture. A row you do not write leaves the table. `Targets.remove(id)` takes back a
+row that the same call wrote.
 
 Building rows costs nothing while nobody is looking: ask the table whether it
 is open and return if it is not. Lookout fills the dialog the moment the
@@ -261,6 +267,11 @@ null: never heard and heard as zero are different values.
 | `under_test` | `?bool` | true for a beacon of distress that somebody only tests |
 | `age_ms` | `i64` | |
 | `name()` | `[]const u8` | cut at 32 bytes |
+
+The set holds `max` targets, 128 unless the declaration says otherwise. When Lookout hears
+more, you get the beacons of distress first (MMSI 970, 972, and 974), and then the
+targets nearest to the boat. `inputs.traffic.heard()` says how many there are, so your
+status line can say that some are left out.
 
 A target that stops being heard drops out of the set. Draw from the set each
 call and Lookout takes the symbol off the chart for you.

@@ -1,7 +1,7 @@
 ---
 id: files-and-backups
 title: Files and backups
-sidebar_position: 10
+sidebar_position: 11
 ---
 
 # Files and backups
@@ -46,6 +46,8 @@ too. Plugins that you installed yourself need a new installation.
 **Keep** says which files belong in a backup. Lookout can make or get the others again.
 
 ### Finding the files on a Mac
+
+<!-- not here: Go to Folder -->
 
 Choose **Go**, then **Go to Folder** in the Finder, and type the folder.
 

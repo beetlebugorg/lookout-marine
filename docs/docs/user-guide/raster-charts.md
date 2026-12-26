@@ -60,3 +60,5 @@ stay as they are.
 
 Look at a jetty, and hide and show the ENC a few times. If the jetty jumps, the two
 do not agree. Trust neither of them there before you know why.
+
+<!-- not here: raster chart -->

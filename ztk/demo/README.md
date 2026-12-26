@@ -18,6 +18,7 @@ A path of a chart (`.pmtiles`) at the end opens this chart too. A touch, a click
 | `anchorage.demo` | A person on board looks for a place to anchor, and the boat sails on |
 | `what-is-that.demo` | A press on two buoys and on a light, and the app says what they are |
 | `night.demo` | The harbor by day and by night |
+| `film.demo` | The film at the top of the website, on a computer. `scripts/film.sh` films it |
 | `depth.demo` | A safety line of 3 meters in place of 10, and the water that is deep enough shows. |
 
 ## A demo is a text

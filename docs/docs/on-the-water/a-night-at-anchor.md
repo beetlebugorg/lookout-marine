@@ -84,7 +84,7 @@ Pilot. The report names the section, such as 33 CFR 110.159.
 
 Lookout does not work this out for you. An example for the place on this page:
 
-| | |
+| What you add | In the example |
 |---|---|
 | Depth on the chart, at the deepest place in the circle | 5.1 m |
 | Highest tide of your stay, above that | 0.3 m |
@@ -140,6 +140,11 @@ Look at three more things:
 - **Depth.** A number that changes more than the tide does is a sign.
 - **The shore.** Choose two marks on land that stand in one line. When they move apart
   and stay apart, your boat has moved. This works with no screen at all.
+
+When you leave the screen on in the whole window, it rests after three minutes. Buttons and
+lists go away, and the chart, the scale, and the numbers of your boat stay. A touch brings
+all back, and so does an alarm. Refer to
+[Letting the screen rest](../user-guide/chart-window.md#letting-the-screen-rest).
 
 Turning with the wind is not dragging. The arc then grows into a circle, and the marker
 stays in its middle.

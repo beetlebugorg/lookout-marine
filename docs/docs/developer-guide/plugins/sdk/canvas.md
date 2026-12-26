@@ -70,6 +70,7 @@ The recorder is the canvas model you already know:
 
 A style is a token, a free color, or a gradient:
 
+<!-- around: pub fn draw(c: *lk.Chart) void { var cv = c.canvas("x", .{ .at = inputs.boat.get(), .anchor = .ownship, .space = .points }); defer cv.done(); HERE } -->
 ```zig
 cv.fillStyle(.{ .token = .ownship });                       // the palette, per scheme
 cv.fillStyle(.{ .rgba = .{ 0.97, 0.98, 1.0, 0.72 } });      // your own color
@@ -91,6 +92,7 @@ with the chart showing through the middle, ticks every 10 and 30 degrees,
 bold cardinal letters, a pointer where the true wind blows from, and a
 readout on a plate below. The pointer is the part worth copying:
 
+<!-- around: pub fn draw(c: *lk.Chart) void { var cv = c.canvas("x", .{ .at = inputs.boat.get(), .anchor = .ownship, .space = .points }); defer cv.done(); const twd = inputs.twd.get(); const r0: f64 = 1; const R: f64 = 9; HERE } -->
 ```zig
 cv.save();
 cv.rotate(twd);
@@ -118,6 +120,7 @@ and a number on its side is not a number.
 
 Wrap the part that must stay upright in `screenAligned`:
 
+<!-- around: fn plate(_: *lk.Canvas) void {} pub fn draw(c: *lk.Chart) void { var cv = c.canvas("x", .{ .at = inputs.boat.get(), .anchor = .ownship, .space = .points }); defer cv.done(); const R: f64 = 9; const label = "a"; HERE } -->
 ```zig
 cv.save();
 cv.screenAligned(true);
@@ -154,7 +157,7 @@ on the recording you already posted.
 A canvas holds 2048 commands; the SDK drops the rest with one log line. A
 text run is cut at 256 bytes, a gradient at 8 stops.
 
-The recording counts against your scene's 64 KiB like every other object. A
+The recording counts against your scene's 256 KiB like every other object. A
 canvas is not hit-testable: a pick payload needs a symbol.
 
 Text on the chart reads from about 10 pt regular or 9 pt bold at 1x. Below
