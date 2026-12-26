@@ -17,6 +17,10 @@ pub const key = "lookout:ahead";
 /// The note that nobody looks ahead. It has a key of its own, as it is no danger.
 pub const blind_key = "lookout:ahead:blind";
 pub const unread = "Lookout cannot search this chart for dangers.";
+pub const bare = "Lookout has no chart of this water that it can search.";
+pub const no_course = "The GPS gives no course.";
+pub const no_speed = "The GPS gives no speed.";
+pub const no_thread = "Lookout could not start the search.";
 pub const over = "It is not ahead any more.";
 /// Nobody asked any more, so nobody knows whether the danger is ahead.
 pub const off = "This warning is off now.";
@@ -91,7 +95,8 @@ const gap_room = 10;
 /// So many looks without a position are no gap between two reports.
 const lost_looks = 3;
 
-/// So many looks without an answer of the chart are no short wait: half a minute.
+/// So many looks without an answer of the chart, without a chart, or without a course are
+/// no short wait: half a minute.
 const dumb_looks = 15;
 
 pub const Look = struct {
@@ -109,10 +114,16 @@ pub const Look = struct {
     lost: u16 = 0,
     /// For how many looks the chart gave no answer
     dumb: u8 = 0,
-    /// For how many looks the chart failed
+    /// For how many looks the chart failed. One good look between them ends no count.
     fails: u8 = 0,
-    /// For how many looks the chart gave an answer
+    /// For how many looks no chart had the water at the boat
+    empty: u8 = 0,
+    /// For how many looks there was a position, and no course or no speed
+    halves: u8 = 0,
+    /// How many looks in a row saw the way
     good: u8 = 0,
+    /// The thread did not start, so nobody looks at all.
+    dead: bool = false,
     /// The note that nobody looks ahead is up.
     blind: bool = false,
     up: bool = false,
@@ -122,7 +133,8 @@ pub const Look = struct {
     pub fn start(self: *Look) void {
         self.thread = std.Thread.spawn(.{}, run, .{self}) catch |e| {
             std.debug.print("look ahead: no thread: {s}\n", .{@errorName(e)});
-            return;
+            self.dead = true;
+            return self.set(self.settings);
         };
     }
 
@@ -136,6 +148,7 @@ pub const Look = struct {
         self.mu.lock();
         defer self.mu.unlock();
         self.settings = s;
+        if (self.dead) if (s.on) self.note(no_thread) else self.sees(off);
     }
 
     fn run(self: *Look) void {
@@ -155,12 +168,25 @@ pub const Look = struct {
         const s = self.settings;
         self.mu.unlock();
         if (!s.on or !(s.contour >= 0)) return self.none(off);
-        const boat = self.boatNow(now) orelse {
-            self.lost +|= 1;
-            if (self.lost >= lost_looks) self.unsure("No position now.", s.feet);
-            return;
+        const boat = switch (self.boatNow(now)) {
+            .boat => |b| b,
+            // A lost position has an alarm of its own.
+            .nowhere => {
+                self.lost +|= 1;
+                if (self.lost >= lost_looks) self.unsure("No position now.", s.feet);
+                return;
+            },
+            .half => |why| {
+                self.good = 0;
+                self.lost +|= 1;
+                self.halves +|= 1;
+                if (self.lost >= lost_looks) self.unsure(why, s.feet);
+                if (self.halves >= dumb_looks) self.note(why);
+                return;
+            },
         };
         self.lost = 0;
+        self.halves = 0;
         const rules: ahead.Settings = .{};
         // No route yet: the look goes along the course.
         var room: [64]ahead.Point = undefined;
@@ -173,24 +199,33 @@ pub const Look = struct {
         const vessel: cc.tile57_vessel = .{ .safety_contour_m = s.contour, .height_m = s.height orelse 0 };
         const cb: cc.tile57_way_cb = .{ .ctx = &finds, .find = Finds.add };
         const answer = self.chart.ask(self.chart.ctx, points[0..way.points.len], &vessel, &cb);
-        self.fails = if (answer == .failed) self.fails +| 1 else 0;
+        if (answer == .failed) self.fails +|= 1;
         if (answer != .given) {
             self.good = 0;
             // The last answer stays for a while.
             self.dumb +|= 1;
             if (self.dumb >= dumb_looks) self.unsure("The chart gives no answer now.", s.feet);
-            // With no warning up, silence would look like a free way.
-            if (!self.up and (answer == .unread or self.fails >= dumb_looks)) {
-                self.blind = true;
-                self.br.hostAlarm(.{ .severity = .warning, .key = blind_key, .title = "Not looking ahead", .body = if (answer == .unread) unread else "The chart gives no answer." }, false);
-            }
+            if (answer == .unread) self.note(unread);
+            if (answer == .failed and self.fails >= dumb_looks) self.note("The chart gives no answer.");
             return;
         }
         self.dumb = 0;
-        // One good answer between bad ones does not make the note blink.
-        self.good +|= 1;
-        if (self.good >= 2) self.sees("The chart answers again.");
         const anew = self.watch.look(boat, way, finds.list[0..finds.n], if (finds.hidden) warned else null, rules);
+        // tile57 answers also where no chart is. That is no free way. Water with no survey
+        // and water of a coarse chart are common, and the chart itself shows them.
+        const none_here = self.watch.state.blind_kind == .no_chart and (self.watch.state.blind orelse gap_room) < gap_room;
+        if (none_here) {
+            self.good = 0;
+            self.empty +|= 1;
+        } else self.good +|= 1;
+        // One good look between bad ones does not make the note blink.
+        if (self.good >= 2) {
+            self.fails = 0;
+            self.empty = 0;
+            self.sees("Lookout looks ahead again.");
+        }
+        // A warning that is up speaks for itself, and it can end in this look.
+        defer if (none_here and self.empty >= dumb_looks) self.note(bare);
         const w = self.watch.state.warning orelse return self.end(over);
         var words: [160]u8 = undefined;
         if (self.watch.state.hidden) {
@@ -221,6 +256,14 @@ pub const Look = struct {
         self.raise(out.buffered(), false);
     }
 
+    /// The note that nobody looks ahead. With no warning up, silence would look like a free
+    /// way.
+    fn note(self: *Look, why: []const u8) void {
+        if (self.up) return;
+        self.blind = true;
+        self.br.hostAlarm(.{ .severity = .warning, .key = blind_key, .title = "Not looking ahead", .body = why }, false);
+    }
+
     /// Ends the note that nobody looks ahead.
     fn sees(self: *Look, why: []const u8) void {
         if (!self.blind) return;
@@ -231,6 +274,8 @@ pub const Look = struct {
     fn none(self: *Look, why: []const u8) void {
         self.sees(why);
         self.fails = 0;
+        self.empty = 0;
+        self.halves = 0;
         self.watch.stop();
         self.course = .{};
         self.end(why);
@@ -242,14 +287,16 @@ pub const Look = struct {
         self.br.endHostAlarm(key, why);
     }
 
-    /// Null when the boat has no good position, course, or speed.
-    fn boatNow(self: *Look, now: i64) ?ahead.Boat {
-        const at = self.vessels.readElected("navigation.position", now) orelse return null;
-        if (at.stale or at.value != .position) return null;
-        const speed = self.number("navigation.speedOverGround", now) orelse return null;
+    /// `half` is a position with no course or no speed: a GPS that sends only GGA.
+    const Now = union(enum) { boat: ahead.Boat, nowhere, half: []const u8 };
+
+    fn boatNow(self: *Look, now: i64) Now {
+        const at = self.vessels.readElected("navigation.position", now) orelse return .nowhere;
+        if (at.stale or at.value != .position) return .nowhere;
+        const speed = self.number("navigation.speedOverGround", now) orelse return .{ .half = no_speed };
         // A GPS sends no course for a boat that lies still.
-        const course = self.number("navigation.courseOverGroundTrue", now) orelse if (speed < (ahead.Settings{}).least_speed) 0 else return null;
-        return .{ .lon = at.value.position.lon, .lat = at.value.position.lat, .speed = speed, .course = self.course.mean(course) };
+        const course = self.number("navigation.courseOverGroundTrue", now) orelse if (speed < (ahead.Settings{}).least_speed) 0 else return .{ .half = no_course };
+        return .{ .boat = .{ .lon = at.value.position.lon, .lat = at.value.position.lat, .speed = speed, .course = self.course.mean(course) } };
     }
 
     fn number(self: *Look, path: []const u8, now: i64) ?f64 {
@@ -635,4 +682,153 @@ test "many buoys before a rock do not hide it" {
         errdefer std.debug.print("{d} buoys\n", .{buoys});
         try t.expectEqual(1, br.alerts.items.len);
     }
+}
+
+/// From Paige: a chart that gives one kind of answer, or a good one each `every` looks
+const Holes = struct {
+    kind: c_int = cc.TILE57_WAY_NO_CHART,
+    from: f64 = 0,
+    every: usize = 0,
+    asked: usize = 0,
+
+    fn ask(ctx: *anyopaque, _: []const cc.tile57_way_point, _: *const cc.tile57_vessel, cb: *const cc.tile57_way_cb) Answer {
+        const self: *Holes = @ptrCast(@alignCast(ctx));
+        self.asked += 1;
+        if (self.every > 0) return if (self.asked % self.every == 0) .given else .failed;
+        if (self.kind != 0) cb.find.?(cb.ctx, &.{ .kind = self.kind, .along_m = self.from, .until_m = 350, .value = std.math.nan(f64) });
+        return .given;
+    }
+};
+
+const Test = struct {
+    vessels: phost.store.Store,
+    ais: phost.aisstore.AisStore,
+    br: Broker,
+    holes: Holes = .{},
+    l: Look,
+    now: i64 = 1_800_000_000_000,
+
+    fn init(self: *Test) !void {
+        self.* = .{ .vessels = try .init(t.allocator), .ais = .init(t.allocator), .br = undefined, .l = undefined };
+        self.br = .init(t.allocator, &self.vessels, &self.ais, .{});
+        self.l = .{ .vessels = &self.vessels, .br = &self.br, .chart = .{ .ctx = &self.holes, .ask = Holes.ask } };
+        self.l.set(.{ .contour = 2 });
+    }
+
+    fn deinit(self: *Test) void {
+        self.br.deinit();
+        self.ais.deinit();
+        self.vessels.deinit();
+    }
+
+    fn go(self: *Test, looks: usize, course: ?[]const u8, speed: ?[]const u8) !void {
+        for (0..looks) |_| {
+            self.now += ahead.look_ms;
+            try self.vessels.set("navigation.position", "{\"lat\":0,\"lon\":0.01}", self.now, 2);
+            if (course) |c| try self.vessels.set("navigation.courseOverGroundTrue", c, self.now, 2);
+            if (speed) |v| try self.vessels.set("navigation.speedOverGround", v, self.now, 2);
+            self.l.look(self.now);
+        }
+    }
+
+    /// The words of the one note, or "" when there is none
+    fn says(self: *Test) ![]const u8 {
+        if (self.br.alerts.items.len == 0) return "";
+        try t.expectEqual(1, self.br.alerts.items.len);
+        const a = &self.br.alerts.items[0];
+        try t.expectEqualStrings("Not looking ahead", a.title);
+        try t.expectEqual(.warning, a.severity);
+        return a.body;
+    }
+};
+
+test "water that no chart has is no free way: one quiet note, until a chart has it" {
+    var x: Test = undefined;
+    try x.init();
+    defer x.deinit();
+    try x.go(14, "90", "5");
+    try t.expectEqualStrings("", try x.says());
+    try x.go(1, "90", "5");
+    try t.expectEqualStrings(bare, try x.says());
+    // Answered, it stays quiet, and one look that sees something does not end it.
+    try t.expect(x.br.ackAlert(x.br.alerts.items[0].id));
+    try x.go(40, "90", "5");
+    x.holes.kind = 0;
+    try x.go(1, "90", "5");
+    x.holes.kind = cc.TILE57_WAY_NO_CHART;
+    try x.go(20, "90", "5");
+    try t.expectEqual(1, x.br.alerts.items.len);
+    try t.expect(x.br.alerts.items[0].acknowledged);
+    x.holes.kind = 0;
+    try x.go(2, "90", "5");
+    try t.expectEqualStrings("", try x.says());
+}
+
+test "a chart that ends far ahead, water with no survey, and a coarse chart give no note" {
+    for ([_]Holes{ .{ .from = 100 }, .{ .kind = cc.TILE57_WAY_NO_SURVEY }, .{ .kind = cc.TILE57_WAY_COARSE } }) |holes| {
+        var x: Test = undefined;
+        try x.init();
+        defer x.deinit();
+        x.holes = holes;
+        try x.go(300, "90", "5");
+        try t.expectEqualStrings("", try x.says());
+    }
+}
+
+test "a chart that fails 14 times of 15 is one that fails" {
+    var x: Test = undefined;
+    try x.init();
+    defer x.deinit();
+    x.holes.every = 15;
+    try x.go(40, "90", "5");
+    try t.expectEqualStrings("The chart gives no answer.", try x.says());
+}
+
+test "a GPS with a position and no course or no speed: nobody looks ahead, and a note says so" {
+    var x: Test = undefined;
+    try x.init();
+    defer x.deinit();
+    x.holes.kind = 0;
+    try x.go(14, null, "5");
+    try t.expectEqualStrings("", try x.says());
+    try x.go(1, null, "5");
+    try t.expectEqualStrings(no_course, try x.says());
+    try t.expectEqual(0, x.holes.asked);
+    try x.go(2, "90", "5");
+    try t.expect(x.br.alerts.items[0].ended_ms != null);
+    try t.expect(x.br.ackAlert(x.br.alerts.items[0].id));
+    // The speed of the last look is old by then.
+    x.now += 60_000;
+    try x.go(15, "90", null);
+    try t.expectEqualStrings(no_speed, try x.says());
+    // A boat that lies still has no course, and that is no fault.
+    try x.go(1, null, "0.1");
+    try t.expectEqualStrings("The boat lies still now.", x.br.alerts.items[0].body);
+}
+
+test "a warning that is up says why it does not know, and no note comes beside it" {
+    var x: Test = undefined;
+    try x.init();
+    defer x.deinit();
+    x.holes.kind = 0;
+    var chart: Crowd = .{};
+    try chart.sail(&x.vessels, &x.l, 0, 80);
+    try t.expectEqualStrings("Rock ahead", x.br.alerts.items[0].title);
+    x.now += 200_000;
+    try x.go(40, null, "5");
+    try t.expectEqual(1, x.br.alerts.items.len);
+    try t.expect(std.mem.startsWith(u8, x.br.alerts.items[0].body, no_course));
+}
+
+test "a search that cannot start says so, and not when it is off" {
+    var x: Test = undefined;
+    try x.init();
+    defer x.deinit();
+    x.l.dead = true;
+    x.l.set(.{ .contour = 2, .on = false });
+    try t.expectEqualStrings("", try x.says());
+    x.l.set(.{ .contour = 2 });
+    try t.expectEqualStrings(no_thread, try x.says());
+    x.l.set(.{ .contour = 2, .on = false });
+    try t.expectEqualStrings(off, x.br.alerts.items[0].body);
 }

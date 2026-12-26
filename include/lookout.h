@@ -362,9 +362,12 @@ void lookout_set_boat(lookout *h, double draft_m, double clearance_m, int known)
  * first call. It looks along the course for the next minute, and half a minute for land and
  * for water that is less deep than the safety contour. It needs a position, a course, a
  * speed of more than 0.75 m/s, and the plugins. No warning does not say that the way is
- * safe. When the chart gives no answer for half a minute, or is a picture or a chart
- * from the network with no chart of ours under it, a warning says that nobody looks ahead. `height_m` is the height of the boat over the water. With 0, nobody knows it, and
- * a bridge or a cable is in no warning. */
+ * safe. A warning says that nobody looks ahead: at once when the chart is a picture or one
+ * from the network with no chart of ours under it, and after half a minute when the chart
+ * gives no answer, when no chart of ours has the water at the boat, or when the position
+ * comes with no course or no speed. Water with no survey and water that only a coarse chart
+ * has give no such warning. `height_m` is the height of the boat over the water. With 0,
+ * nobody knows it, and a bridge or a cable is in no warning. */
 void lookout_set_ahead(lookout *h, int on, double height_m);
 /* The label languages the open charts state, as NUL-terminated ISO 639-2
  * codes, ascending. A shell offers the mariner these and nothing else: a
