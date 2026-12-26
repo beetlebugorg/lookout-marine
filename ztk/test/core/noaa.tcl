@@ -139,6 +139,9 @@ if {$start eq "cut"} {
     lookout::noaa refresh
     check "again: the list is there" {[until {[S catalog]}] && [S problem] eq ""}
     check "a water needs the charts that reach into it" {[dict get [choose d7] charts] == 2 && [dict get [choose d5] charts] == 3 && [dict get [choose d5 d7] charts] == 3}
+    until {[lindex [lookout::chart state] 0] eq "open"}
+    lookout::chart go -76.5 35.25 -zoom 12
+    check "with the switch off it says what the place lacks" {[until {[S lacks] == 3}] && [S look] eq "off" && ![S looks]}
     check "nothing loaded yet" {[lsearch -all -inline [asked] *.zip] eq "" && [cells] eq ""}
     noaa::Get
     check "the terms come first" {[page::at] eq "Terms" && [S work] eq "none"}

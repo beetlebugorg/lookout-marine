@@ -126,7 +126,7 @@ export fn lookout_noaa_region_coverage(n: ?*lookout_noaa, region_id: ?[*:0]const
 export fn lookout_noaa_look(n: ?*lookout_noaa, seen: ?*const lookout_noaa_box, zoom: f64, dest_dir: ?[*:0]const u8) void {
     const x = n orelse return;
     const b = seen orelse return x.lookOff();
-    const dest = dest_dir orelse return;
+    const dest = dest_dir orelse "";
     if (!std.math.isFinite(b.west) or !std.math.isFinite(b.east) or b.south > b.north) return;
     const width = b.east - b.west;
     x.look(.{

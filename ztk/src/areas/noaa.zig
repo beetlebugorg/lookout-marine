@@ -386,14 +386,15 @@ fn lookJob(ch: *Chart, on: bool) void {
     const x = &ch.noaa;
     const n = x.n.load(.acquire) orelse return;
     const folder = x.folder orelse return;
-    if (!on) x.api.look(n, null, 0, folder) else if (x.api.looks(n) != 0) {
+    if (!on and ch.h == null) x.api.look(n, null, 0, folder) else if (!on or x.api.looks(n) != 0) {
         var v: core.View = .{};
         // With no chart open there is no view, and only the overview comes.
         const box: core.NoaaBox = if (ch.h) |h| box: {
             ch.api.get_view(h, &v);
             break :box seen(ch, h, v);
         } else .{ .west = 0, .south = 0, .east = 0, .north = 0 };
-        x.api.look(n, &box, if (ch.h == null) 0 else v.zoom, folder);
+        // With no folder it only says what is missing here.
+        x.api.look(n, &box, if (ch.h == null) 0 else v.zoom, if (on) folder else "");
     } else return;
     x.publish(ch);
 }

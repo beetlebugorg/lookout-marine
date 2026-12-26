@@ -2592,12 +2592,14 @@ pub const Handle = struct {
     /// here. A new view takes the place of the last one. A download that a person
     /// ordered goes first.
     ///
-    /// Without a call, and after lookOff, nothing comes by itself.
+    /// With an empty `dest` nothing comes by itself, and nothing asks the network:
+    /// lookMissing says what the view lacks, by the list that is on this device.
+    /// Without a call, and after lookOff, it says nothing.
     pub fn look(self: *Handle, view: noaa.View, dest: []const u8) void {
         self.mu.lock();
         defer self.mu.unlock();
-        if (dest.len == 0) return;
         const own = self.svc.alloc.dupe(u8, dest) catch return;
+        if (dest.len == 0) self.endLook();
         if (self.look_at) |l| self.svc.alloc.free(l.dest);
         self.look_at = .{ .view = view, .dest = own };
         self.look_stopped = false;
@@ -2610,9 +2612,13 @@ pub const Handle = struct {
     pub fn lookOff(self: *Handle) void {
         self.mu.lock();
         defer self.mu.unlock();
+        self.endLook();
+        self.svc.publish();
+    }
+
+    fn endLook(self: *Handle) void {
         self.dropLook();
         if (self.svc.run_look and self.svc.phase == .downloading) self.svc.cancelAll();
-        self.svc.publish();
     }
 
     /// The charts that the view lacks. Writes at most out.len and returns how many
@@ -2651,6 +2657,12 @@ pub const Handle = struct {
         // With a scan out, the sets do not say yet what is here, and the look
         // would load it again. The end of the scan comes back to this.
         if (self.sets) |s| if (!s.quiet()) return;
+        if (at.dest.len == 0) {
+            self.look_due = false;
+            svc.loadCachedCatalog();
+            if (svc.cat != null) svc.alloc.free(self.lookPicks(at.view) catch return);
+            return self.noteLook(now);
+        }
         if (svc.cat == null and !self.lookCatalog(now)) return self.noteLook(now);
         self.look_due = false;
         // The old list serves until a new one is here.
@@ -2807,7 +2819,8 @@ pub const Handle = struct {
         const svc = &self.svc;
         const waits = now < self.look_again_at;
         const works = svc.phase == .downloading or svc.outcome == .running or svc.catalog_inflight or self.prep.stage != .none or (self.look_due and !self.look_stopped);
-        const looking: Looking = if (waits) svc.look.looking else if (works) .getting else if (self.look_stopped) .stopped else .done;
+        const only_says = if (self.look_at) |l| l.dest.len == 0 else true;
+        const looking: Looking = if (only_says) .off else if (waits) svc.look.looking else if (works) .getting else if (self.look_stopped) .stopped else .done;
         for (self.look_lacks.items) |*l| l.coming &= @intFromBool(looking == .getting);
         const new: LookView = .{ .looking = looking, .missing = self.look_seen, .again_at = if (waits) self.look_again_at else 0 };
         if (std.meta.eql(new, svc.look)) return;
@@ -5193,6 +5206,37 @@ test "a view gets the charts that it lacks, two at a time, and then no more" {
     try testing.expectEqual(2, f.rec.ids.items.len);
     // What a person chose is as it was.
     try testing.expectEqualStrings("(none)", f.record());
+}
+
+test "a look with no folder says what the view lacks, and asks for nothing" {
+    var f: ApplyFixture = undefined;
+    try f.init(&.{"US500002"}, &.{});
+    defer f.deinit();
+
+    f.h.look(look_south, "");
+    try testing.expectEqual(0, f.rec.ids.items.len);
+    try testing.expectEqual(Looking.off, lookSays(&f));
+    try testing.expectEqual(2, f.h.poll().look_missing);
+    var lacks: [2]Missing = undefined;
+    try testing.expectEqual(2, f.h.lookMissing(&lacks));
+    try testing.expect(lacks[0].coming == 0 and lacks[1].coming == 0);
+    // The charts that were on their way stop.
+    f.h.look(look_south, f.dest);
+    try testing.expectEqual(2, f.rec.ids.items.len);
+    f.h.look(look_south, "");
+    try testing.expectEqual(2, f.rec.ids.items.len);
+    try testing.expect(f.h.poll().phase != @backingInt(Phase.downloading));
+    try testing.expectEqual(2, f.h.poll().look_missing);
+    f.h.lookOff();
+    try testing.expectEqual(0, f.h.poll().look_missing);
+}
+
+test "a look with no folder and no list reads no list from NOAA" {
+    var h = Handle.init(testing.allocator);
+    defer h.deinit();
+    h.look(look_south, "");
+    try testing.expect(!h.svc.catalog_inflight);
+    try testing.expectEqual(0, h.poll().look_missing);
 }
 
 test "a new view takes the place of what waits, and not of what is on its way" {

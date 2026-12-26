@@ -355,7 +355,6 @@ proc looks {args} {
     set ::noaa::agreed 1
     set ::looks::costs 0
     set ::looks::rests {20 60}
-    set ::looks::asks ""
     set ::looks::since 0
     noaa::open
     drive::Settle
@@ -433,11 +432,11 @@ test noaa.look-5 {a network that costs money stops it until a person says yes} -
     set out [list [looked] [drive::sees "Not over a network that can cost money."]]
     drive::click "Get them now"
     lappend out [looked] [drive::sees "Get them now"]
-} -cleanup { proc ::looks::Costly {} $::looks_costly } -result {0 1 1 0}
+} -cleanup { proc ::looks::Costly {} $::looks_costly } -result {{0 0} 1 1 0}
 
-test noaa.look-6 {with the switch off nothing asks} -setup { network 0 } -body {
+test noaa.look-6 {with the switch off the core only says what is missing here} -setup { network 0 } -body {
     looks
     looked
     looks::Ask
     looked
-} -cleanup { proc ::looks::Costly {} $::looks_costly } -result {}
+} -cleanup { proc ::looks::Costly {} $::looks_costly } -result 0

@@ -12,13 +12,10 @@ namespace eval looks {
     variable since 0
     # 1 when a person takes a network that can cost money, until the app ends
     variable costs 0
-    # What the core heard last: 1 to get charts, 0 to get none, "" at the start
-    variable asks ""
 }
 
 proc looks::start {} {
     variable since 0
-    variable asks ""
     app::on . <<LookoutView>> looks::Moved
     Moved
 }
@@ -37,14 +34,11 @@ proc looks::Moved {} {
     after [expr {max(0, min([lindex $rests 0], $since + [lindex $rests 1] - $now))}] looks::Ask
 }
 
+# With 0 the core loads nothing. It says only what this place lacks, by the list
+# on this device.
 proc looks::Ask {} {
     variable since 0
-    variable asks
-    if {![On]} return
-    set may [expr {![Costly]}]
-    if {!$may && $asks eq "0"} return
-    set asks $may
-    ::lookout::noaa look $may
+    ::lookout::noaa look [expr {[On] && ![Costly]}]
     page::refresh Waters
 }
 
@@ -58,10 +52,9 @@ proc looks::Costly {} {
 proc looks::Pay {} { variable costs 1; Ask }
 
 proc looks::Turn {on} {
-    variable asks ""
     if {$on && !$::noaa::agreed && ![noaa::here]} { noaa::agree looks::Agreed; return }
     ::lookout::noaa looks $on
-    if {$on} { Moved }
+    Moved
 }
 proc looks::Agreed {} { Turn 1 }
 

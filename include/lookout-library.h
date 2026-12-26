@@ -1123,7 +1123,11 @@ size_t lookout_noaa_region_coverage(lookout_noaa *n, const char *region_id,
  * waters. Call it when the chart rests. A new view takes the place of the last
  * one, and what is on its way still comes.
  *
- * NULL for `seen` ends it. Without a call nothing comes by itself.
+ * With NULL or an empty text for `dest_dir` nothing comes and nothing asks the
+ * network. lookout_noaa_look_missing then says what the view lacks, by the list
+ * of NOAA that is on this device, and `look` is OFF.
+ *
+ * NULL for `seen` ends both. Without a call nothing comes by itself.
  *
  * It gives way: a download that a person orders goes first, and
  * lookout_noaa_cancel stops it until the next view. After a fault it waits 30
