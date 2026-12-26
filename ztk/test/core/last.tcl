@@ -35,5 +35,11 @@ if {$step eq "first"} {
 } else {
     calm 1500
     check "a chart from a file comes into view" {![near] && [lindex [lookout::chart view] 2] > 9}
+    # A zoom deeper than the chart allows: the limit pulls it back, and the view went
+    # to the corner of the world with it (lookout#151).
+    lookout::chart go -76.47 38.975 -zoom 23 -ease 0
+    check "the limit pulls the zoom back" {[lindex [lookout::chart view] 2] < 21.5}
+    calm 1000
+    check "the place stays" {abs([lindex [lookout::chart view] 0] + 76.47) < 0.0005 && abs([lindex [lookout::chart view] 1] - 38.975) < 0.0005}
 }
 exit
