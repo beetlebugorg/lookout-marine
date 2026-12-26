@@ -274,10 +274,21 @@ proc guest::do::http-get {id url callback} { guest::Connect $id http [guest::Hos
 # The server of a URL, for the record. The rest of a URL can have a password.
 proc guest::Host {url} { return [expr {[regexp {^[a-z]+://(?:[^/@]*@)?([^/?#]+)} $url - host] ? $host : "?"}] }
 
+# The host or port of the manifest that covers WHERE, or "". The core decides. This is for
+# the record only, so a name that the plugin made up does not fill it.
+proc guest::Server {id how where} {
+    variable all
+    set host [string tolower [regsub {^\[(.*)\]$} [regsub {:\d+$} $where ""] {\1}]]
+    foreach one [dict getdef [dict getdef [dict get $all $id] hosts {}] $how {}] {
+        if {[string tolower $one] eq $host} { return $one }
+        if {$one eq "local" && [regexp {^localhost$|\.local$|^(10|127)(\.\d+){3}$|^192\.168(\.\d+){2}$|^172\.(1[6-9]|2\d|3[01])(\.\d+){2}$|^169\.254(\.\d+){2}$|^::1$|^f[cd]..:|^fe[89ab].:} $host]} { return local }
+    }
+}
 proc guest::Connect {id how where text more callback} {
-    record::did $id tried $how $where
+    set server [Server $id $how $where]
+    if {$server eq ""} { record::did $id refused $how "" } else { record::did $id tried $how $where }
     set handle [Watch $id net $callback]
-    dict set ::guest::watches $id $handle [dict merge [dict get $::guest::watches $id $handle] [list how $how where $where number "" news {} size 0]]
+    dict set ::guest::watches $id $handle [dict merge [dict get $::guest::watches $id $handle] [list how $how where $where server $server number "" news {} size 0]]
     ::lookout::guest call $id $how 0 $text $more -command [list guest::Opens $id $handle]
     return $handle
 }
@@ -310,7 +321,10 @@ proc guest::Hear {id handle kind status bytes} {
     variable watches
     variable most_news
     set w [dict get $watches $id $handle]
-    if {$kind eq "opened"} { record::did $id did [dict get $w how] [dict get $w where] }
+    if {$kind eq "opened"} {
+        record::reached $id [dict get $w how] [dict get $w server]
+        record::did $id did [dict get $w how] [dict get $w where]
+    }
     if {$kind eq "data"} { record::more $id did [dict get $w how] [dict get $w where] [string length $bytes] }
     set news [dict get $w news]
     # Pieces of one stream become one, so a slow plugin catches up. `guests/lookout.wit`

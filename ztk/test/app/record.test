@@ -46,8 +46,8 @@ test record-2 {it counts the bytes of a connection} -setup fresh -body {
     record::more a did tcp 10.0.0.4:10110 500
     record::more a did tcp 10.0.0.4:10110 24
     record::sums
-    list [told first] [told]
-} -result {{{did 10.0.0.4:10110 1 0}} {{did 10.0.0.4:10110 0 524}}}
+    told
+} -result {{did 10.0.0.4:10110 1 0} {did 10.0.0.4:10110 0 524}}
 
 proc four {} { foreach about {one two three four} { record::did a did store $about } }
 
@@ -121,14 +121,16 @@ test record-7.1 {a plugin with many names cannot push out what the person allowe
 } -body {
     record::did b did store mine
     record::did a allowed tcp ""
-    record::did a refused tcp evil.example
+    record::did a refused tcp ""
+    record::reached a http tides.example.org
+    record::reached a http tides.example.org
     for {set hour 0} {$hour < 6} {incr hour} {
-        for {set i 0} {$i < 40} {incr i} { record::did a did store "$hour-$i"; record::did a refused read-boat "$hour-$i" }
+        for {set i 0} {$i < 40} {incr i} { record::did a did store "$hour-$i"; record::did a tried http "$hour-$i.example.org" }
         record::sums
     }
-    list [lrange [told first] 0 1] [llength [told first]] [lindex [checked] 0] [file size [record::File b now]] [string match "*mine*" [guest::Read [record::File b now]]] \
+    list [told first] [lindex [checked] 0] [file size [record::File b now]] [string match "*mine*" [guest::Read [record::File b now]]] \
         [expr {[tcl::mathfunc::max {*}[lmap f [glob -directory $::record::folder/a *.jsonl] { file size $f }]] < 20000}]
-} -result {{{allowed {} 1 0} {refused evil.example 1 0}} 22 whole 477 1 1}
+} -result {{{allowed {} 1 0} {refused {} 1 0} {did tides.example.org 0 0}} whole 477 1 1}
 
 test record-8 {only the user can read the key and the record} -setup { fresh; four } -body {
     lmap f {key a/now.jsonl} { string range [file attributes [file join $::record::folder $f] -permissions] end-2 end }
@@ -153,6 +155,15 @@ test record-11 {a URL gives only its server} -body {
     lmap url {https://me:word@example.org:8080/a?token=9 ws://boat.local/x http://[::1]/ nothing} { guest::Host $url }
 } -result {example.org:8080 boat.local {[::1]} ?}
 
+test record-11.1 {a server is the one of the manifest, or it counts with no name} -setup {
+    fresh
+    set ::guest::all {a {hosts {http {tides.example.org local} tcp local udp 2000}}}
+} -body {
+    lmap {how where} {http Tides.example.org:8080 http evil.example http 192.168.1.4:80 http {[::1]:80} http {[2001:db8::1]} tcp signalk.local:10110 tcp 8.8.8.8:53 udp 2000 udp 2001 web-socket tides.example.org} {
+        guest::Server a $how $where
+    }
+} -cleanup { set ::guest::all {} } -result {tides.example.org {} local local {} local {} 2000 {} {}}
+
 test record-12 {the page has what was not allowed first, in the words of a sailor} -setup {
     fresh
     core::screen
@@ -161,13 +172,14 @@ test record-12 {the page has what was not allowed first, in the words of a sailo
     record::did org.example.a did read-boat navigation.speedOverGround
     record::did org.example.b did draw ""
     record::did org.example.a refused tcp tcp
+    record::reached org.example.a http local
     page::open Record org.example.a
     record::check org.example.a {page::refresh Record}
     set ::until [expr {[clock milliseconds] + 5000}]
     while {$::record::found eq "" && [clock milliseconds] < $::until} { after 5; update }
     drive::Settle
 } -body {
-    list [lmap text {"The record is whole" "It wanted this, and the app said no" "Connect to instruments" "Read: speed over ground" "Drew on the chart"} { says $text }]
-} -cleanup { page::close; drive::reset } -result {{1 1 1 1 0}}
+    list [lmap text {"The record is whole" "It wanted this, and the app said no" "Connect to instruments" "Read: speed over ground" "Got data from the network of your boat" "Drew on the chart"} { says $text }]
+} -cleanup { page::close; drive::reset } -result {{1 1 1 1 1 0}}
 
 file delete -force $folder

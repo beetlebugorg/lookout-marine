@@ -6,6 +6,7 @@
 #       allowed forbidden   the person switched a right
 #       did refused         it used a right, or wanted one that it does not have
 #       tried               it wants a connection. `did` comes when there is one
+#   record::reached ID RIGHT SERVER   the first time that it got to a server of its manifest
 #   record::more ID WHAT RIGHT ABOUT BYTES   and so many more bytes came
 #   record::sums ?ID?               writes how many times it did each thing until now
 #   record::Page ID                 the page "What it did"
@@ -17,7 +18,8 @@
 # another one:
 #
 #   first.jsonl   each answer of the person, and the first time of each version, of each
-#                 server, and of each thing that the app refused. It never gets old
+#                 server of the manifest, and of each function that the app refused. It
+#                 never gets old
 #   now.jsonl     all the rest. With a megabyte it gets old, and four older ones stay
 #
 # A line is one JSON object: `prev` has the SHA-256 of the line before it in its file, and
@@ -49,8 +51,8 @@ namespace eval record {
     variable today {}
     variable most 1000000
     variable old 4
-    # A plugin chooses its names. So many of them have lines of their own, in `first` and
-    # each day, and the rest counts with no name.
+    # A plugin chooses its names. So many of them have lines of their own each day, and the
+    # rest counts with no name.
     variable things 300
     # What the check of the lines found: {STATE LINES WHERE WHY}, and the lines
     variable found {}
@@ -123,9 +125,7 @@ proc record::Last {id name} {
 proc record::did {id what right about} {
     variable counts
     variable things
-    variable known
     variable today
-    variable folder
     set thing [list $what $right [string range $about 0 200]]
     if {[dict exists $counts $id $thing]} {
         lassign [dict get $counts $id $thing] times all
@@ -134,16 +134,7 @@ proc record::did {id what right about} {
     }
     set counted [expr {$what in {did refused tried}}]
     if {$what in {allowed forbidden}} { Write $id first {*}$thing 1 0; return }
-    if {$folder ne "" && ($what in {starts refused} || $right in {tcp udp http web-socket})} {
-        if {![dict exists $known $id] && [catch { Last $id first } why]} { Fails $why; return }
-        set have [dict get $known $id]
-        if {![dict exists $have $thing] && ([dict size $have] < $things || [lindex $thing 2] eq "")} {
-            Write $id first {*}$thing 1 0
-            dict set known $id $thing 1
-            if {$counted} { dict set counts $id $thing {0 0} }
-            return
-        }
-    }
+    if {$what in {starts refused} && [First $id $thing 1]} { if {$counted} { dict set counts $id $thing {0 0} }; return }
     if {!$counted} { Write $id now {*}$thing 1 0; return }
     set day [clock format [clock seconds] -format %F]
     lassign [dict getdef $today $id {}] was seen
@@ -155,6 +146,22 @@ proc record::did {id what right about} {
     Write $id now {*}$thing 1 0
     dict set counts $id $thing {0 0}
 }
+# Gives THING a line in `first`, which never gets old, and 1 when it is new there. Nothing
+# comes here with a name that the plugin made up, or it could fill the file.
+proc record::First {id thing times} {
+    variable known
+    variable folder
+    variable things
+    if {$folder eq ""} { return 0 }
+    if {![dict exists $known $id] && [catch { Last $id first } why]} { Fails $why; return 0 }
+    set have [dict get $known $id]
+    if {[dict exists $have $thing] || [dict size $have] >= $things} { return 0 }
+    Write $id first {*}$thing $times 0
+    dict set known $id $thing 1
+    return 1
+}
+# The line in `now` has the address and counts, so this one has no times.
+proc record::reached {id right server} { First $id [list did $right $server] 0 }
 proc record::more {id what right about bytes} {
     variable counts
     set thing [list $what $right [string range $about 0 200]]
@@ -322,7 +329,7 @@ proc record::Page {id} {
         foreach one [lrange $some 0 59] {
             lassign $one thing sum
             lassign $sum times bytes at
-            set sub "[expr {$bytes ? "[Size $bytes], " : ""}][Times $times time], last [When $at]"
+            set sub "[expr {$bytes ? "[Size $bytes], " : ""}][expr {$times || $bytes ? "[Times $times time], last" : "First"}] [When $at]"
             page::state [Words {*}$thing] $sub "" none
         }
         if {[llength $some] > 60} { page::say "And [expr {[llength $some] - 60}] more. The whole record is in [file nativename [file join $::record::folder $id]]." }
@@ -359,6 +366,7 @@ proc record::Words {what right about} {
         tcp "Connected to" udp "Listened on port" http "Got data from" web-socket "Got a stream from"
     } $right $right]
     if {$what eq "tried"} { return "Asked for a connection to $about" }
+    if {$about eq "local" && $right in {tcp http web-socket}} { set about "the network of your boat" }
     if {$right in {read-boat write-boat}} { set about [Path $about] }
     return [string trimright "$words $about" " :"]
 }
