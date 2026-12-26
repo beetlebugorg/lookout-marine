@@ -36,7 +36,7 @@ An alarm of your plugin starts with "Plugin", its name, and its id. So the perso
 
 | | |
 |---|---|
-| One call of your function | About a tenth of a second on a small computer |
+| One call of a function of the work part | 50,000,000 steps: a call or a turn of a loop is one |
 | One event of the panel, with all that it asks Lookout for | 250 ms |
 | All events of the panel together | A quarter of the time. A panel saves up to one second |
 | Memory of the work part | 64 MB |

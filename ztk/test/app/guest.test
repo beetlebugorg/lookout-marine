@@ -139,16 +139,27 @@ test guest-48 {a panel that works without an end holds the window for a moment o
     }
 } -cleanup { set ::guest::saved $was; set ::guest::longest 250 } -result {{Flood {a moment} {it took too much time} 1 {}} {Redraw {a moment} {it took too much time} 1 {}} {Often {a moment} {it took too much time} 1 {}} {Grow {a moment} {it has more than 2000 widgets} 1 {}} {Grow {a moment} {it took too much memory} 1 {}}}
 
+# The module calls nothing, so only the limit of time ends it.
+test guest-53 {a loop in the module of a panel ends after 250 ms, and no sooner} -setup { set was $::guest::saved; set ::guest::saved 1000 } -body {
+    plugged phone bad read-boat
+    after 1000
+    update
+    set longest [press Loop]
+    drive::Settle
+    list [expr {$longest >= 200}] [expr {$longest < 600 ? "a moment" : "$longest ms"}] [dict get $::guest::stopped org.example.bad] [drive::sees "Bad had a fault"]
+} -cleanup { set ::guest::saved $was; page::close; drive::reset } -result {1 {a moment} {it took too much time} 1}
+
 test guest-49 {a panel has its time again after a rest} -setup { set was $::guest::time } -body {
+    interp create tester
     set ::guest::time {p {1000 0 0 0}}
     set all {}
     foreach {now left} {5000 -400 5000 0 7000 0 90000 0} {
         dict set ::guest::time p [list $left [expr {[clock clicks -milliseconds] - $now}] 0 0]
-        guest::Enter p {}
+        guest::Enter p tester
         lappend all [expr {round([lindex [dict get $::guest::time p] 0] / 10.) * 10}]
     }
     set all
-} -cleanup { set ::guest::time $was } -result {850 1000 1000 1000}
+} -cleanup { interp delete tester; set ::guest::time $was } -result {850 1000 1000 1000}
 
 test guest-5 {with no right it reads nothing, and it hears why} -setup { plugged phone bad read-boat; guest::allow org.example.bad read-boat 0 } -body {
     tap Speed
@@ -350,11 +361,15 @@ proc bare {plugin} {
     set ::heard {}
     set ::guest::part panel
     dict set ::guest::running p tester
+    # An interpreter takes the limits of its calls, and its command only notes them.
+    if {![interp exists tester]} { interp create tester; rename tester Tester }
     proc ::tester {verb script} {
+        # What the app itself looks at after a call
+        if {[string match "update *" $script] || [string match "llength *" $script]} { return 0 }
         lappend ::heard [list [lindex $script end] [guest::do::event-net p] [guest::do::event-status p] [guest::do::event-data p]]
     }
 }
-proc unbare {} { guest::Leave p 0; foreach v {all watches running} { set ::guest::$v {} } }
+proc unbare {} { interp delete tester; guest::Leave p 0; foreach v {all watches running} { set ::guest::$v {} } }
 
 test guest-18 {the core gives a plugin its place with the rights and the hosts of the manifest, and no more} -setup {
     bare {rights {read-boat write-boat tcp udp} hosts {tcp local udp 10110}}

@@ -103,11 +103,10 @@ namespace eval guest {
     variable reach {
         tcp "Connect to instruments on" udp "Hear what comes on" http "Get data from" web-socket "Get a stream from"
     }
-    # How much one call of the module may work. The work part has a thread of its own, and
-    # all ships of a busy harbor need up to 5,000,000. A panel holds the window, and ours
-    # need less than 10,000.
+    # How much one call of the module may work in the work part, which has a thread of its
+    # own. All ships of a busy harbor need up to 5,000,000. A panel has a limit of time
+    # (`longest`) in place of this, as it holds the window.
     variable compute 50000000
-    variable compute_panel 2000000
     # A panel works in the thread of the window, so while it works nothing else does: no
     # alarm and no finger. One call has 250 ms, and all calls together a quarter of the
     # time. What a panel does not use it saves, up to one second, as its start needs more.
@@ -116,6 +115,8 @@ namespace eval guest {
     variable share .25
     # ID -> the milliseconds that its panel still has, since when, and how deep it is in calls
     variable time {}
+    # The interpreters of the panels that are over a limit
+    variable over {}
     # ID -> the timer that shows its new state
     variable shows {}
     # The most that the panel holds, in bytes, and its most widgets: the app lays them out
@@ -262,7 +263,6 @@ proc guest::Start {id w} {
     variable all
     variable running
     variable watches
-    variable compute_panel
     variable next
     if {![winfo exists $w] || [dict exists $running $id] || ![Place $id [list guest::Start $id $w]]} return
     set p guest[incr next]
@@ -288,7 +288,7 @@ proc guest::Start {id w} {
         $p eval { catch {ztk::wasm::run -data ""} }
         $p eval $::guest::Narrow
         Enter $id $p $::guest::saved
-        $p eval [list ztk::wasm::run -sandbox 1 -compute $compute_panel -interface [list [Wit] lookout] -data [dict get $all $id module]]
+        $p eval [list ztk::wasm::run -sandbox 1 -compute 1000000000000 -interface [list [Wit] lookout] -data [dict get $all $id module]]
         Left $id $p
         # Each event of the panel goes through this one: a tap, a key, a timer
         $p eval { trace add execution ztk::wasm::Call enter {guest::Enter ;#}; trace add execution ztk::wasm::Call leave {guest::Left ;#} }
@@ -329,13 +329,17 @@ variable guest::Narrow {
     }
 }
 
-proc guest::Over {id p why} { after idle [list guest::Ended $id $p $why] }
+# The panel is over a limit. `Left` keeps the limit then, so nothing more runs in there.
+proc guest::Over {id p why} {
+    dict set ::guest::over $p 1
+    after idle [list guest::Ended $id $p $why]
+}
 proc guest::Ended {id p why} { if {[dict getdef $::guest::running $id ""] eq $p} { Fault $id $why } }
 
 # A call of a panel begins, and ends. One that goes on for too long gets an error that the
 # plugin cannot catch, and with it the panel is gone (`Fault`), so nothing counts to its end.
-# The module alone stops at its compute limit. What it asks the app for can take longer, so
-# the clock gets read at each such call (`Tick`).
+# The interpreter of the panel stops at that time, also in the middle of the module. One
+# command of the app can go on past it, so the clock gets read at each such call (`Tick`).
 proc guest::Enter {id p {most ""}} {
     variable time
     variable saved
@@ -346,7 +350,10 @@ proc guest::Enter {id p {most ""}} {
         set now [::clock clicks -milliseconds]
         set left [expr {min($saved, $left + ($now - $since) * $share)}]
         set since $now
-        set end [expr {$now + min($left, $most eq "" ? $::guest::longest : $most)}]
+        set most [expr {round(max(0, min($left, $most eq "" ? $::guest::longest : $most)))}]
+        set end [expr {$now + $most}]
+        set at [expr {[::clock milliseconds] + $most}]
+        interp limit $p time -seconds [expr {$at / 1000}] -milliseconds [expr {$at % 1000}] -command [list guest::Over $id $p "time limit exceeded"]
     }
     dict set time $id [list $left $since [incr deep] $end]
     Tick $id $p
@@ -369,6 +376,7 @@ proc guest::Left {id p} {
         if {[interp exists $p]} { catch { $p eval {update idletasks} } }
         if {[interp exists $p] && ![catch { $p eval {llength [info commands .?*]} } n] && $n > $::guest::parts} { Over $id $p "it has more than $::guest::parts widgets" }
         set now [::clock clicks -milliseconds]
+        if {[interp exists $p] && ![dict exists $::guest::over $p]} { interp limit $p time -seconds {} }
         set left [expr {$left - ($now - $since)}]
         set since $now
     }
@@ -381,6 +389,7 @@ proc guest::Stop {id} {
     set p [dict get $running $id]
     dict unset running $id
     dict unset ::guest::time $id
+    dict unset ::guest::over $p
     Forget $id panel
     if {![dict exists $::guest::works $id]} { Leave $id 0 }
     # The plugin can be in the middle of a call when its page goes.
