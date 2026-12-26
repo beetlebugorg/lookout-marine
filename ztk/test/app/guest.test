@@ -149,6 +149,17 @@ test guest-53 {a loop in the module of a panel ends after 250 ms, and no sooner}
     list [expr {$longest >= 200}] [expr {$longest < 600 ? "a moment" : "$longest ms"}] [dict get $::guest::stopped org.example.bad] [drive::sees "Bad had a fault"]
 } -cleanup { set ::guest::saved $was; page::close; drive::reset } -result {1 {a moment} {it took too much time} 1}
 
+# A clock that goes back in the middle of a call moves the end of its time away. The count of
+# the steps ends it then.
+test guest-54 {a loop in the module of a panel ends also when its time does not come} -setup { set was [list $::guest::saved $::guest::longest] } -body {
+    lassign {1e9 1e9} ::guest::saved ::guest::longest
+    plugged phone bad read-boat
+    dict set ::guest::time org.example.bad {1e9 0 0 0}
+    set longest [press Loop]
+    drive::Settle
+    list [expr {$longest < 10000 ? "it ends" : "$longest ms"}] [dict get $::guest::stopped org.example.bad] [drive::sees "Bad had a fault"]
+} -cleanup { lassign $was ::guest::saved ::guest::longest; page::close; drive::reset } -result {{it ends} {it took too much time} 1}
+
 test guest-49 {a panel has its time again after a rest} -setup { set was $::guest::time } -body {
     interp create tester
     set ::guest::time {p {1000 0 0 0}}

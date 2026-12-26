@@ -104,9 +104,11 @@ namespace eval guest {
         tcp "Connect to instruments on" udp "Hear what comes on" http "Get data from" web-socket "Get a stream from"
     }
     # How much one call of the module may work in the work part, which has a thread of its
-    # own. All ships of a busy harbor need up to 5,000,000. A panel has a limit of time
-    # (`longest`) in place of this, as it holds the window.
+    # own. All ships of a busy harbor need up to 5,000,000. A panel holds the
+    # window, so it has a limit of time (`longest`). Its count is for a clock that goes back
+    # in the middle of a call, and is about half a second on a computer of a desk.
     variable compute 50000000
+    variable compute_panel 200000000
     # A panel works in the thread of the window, so while it works nothing else does: no
     # alarm and no finger. One call has 250 ms, and all calls together a quarter of the
     # time. What a panel does not use it saves, up to one second, as its start needs more.
@@ -263,6 +265,7 @@ proc guest::Start {id w} {
     variable all
     variable running
     variable watches
+    variable compute_panel
     variable next
     if {![winfo exists $w] || [dict exists $running $id] || ![Place $id [list guest::Start $id $w]]} return
     set p guest[incr next]
@@ -288,7 +291,7 @@ proc guest::Start {id w} {
         $p eval { catch {ztk::wasm::run -data ""} }
         $p eval $::guest::Narrow
         Enter $id $p $::guest::saved
-        $p eval [list ztk::wasm::run -sandbox 1 -compute 1000000000000 -interface [list [Wit] lookout] -data [dict get $all $id module]]
+        $p eval [list ztk::wasm::run -sandbox 1 -compute $compute_panel -interface [list [Wit] lookout] -data [dict get $all $id module]]
         Left $id $p
         # Each event of the panel goes through this one: a tap, a key, a timer
         $p eval { trace add execution ztk::wasm::Call enter {guest::Enter ;#}; trace add execution ztk::wasm::Call leave {guest::Left ;#} }
