@@ -127,15 +127,18 @@ namespace eval pick {
 # parts: country, office, kind, and name. "12/25" in a notice is issue 12 of 2025,
 # and no date. A text of another form stays as it is: a chart of another country has
 # codes of its own.
+# The year of a notice has two digits: 80 to 99 are of the last century.
+proc pick::Year {two} { expr {$two >= "80" ? "19$two" : "20$two"} }
+
 proc pick::Origin {text} {
     if {![regexp {^[A-Z]{2},[A-Z0-9]{2},(graph|reprt),(.+)$} $text -> kind name]} { return $text }
     if {$kind eq "graph" && [regexp {^Chart (\S+)$} $name -> number]} { return "Paper chart $number" }
     if {$kind eq "reprt"} {
         if {[regexp {^(\d+)(?:st|nd|rd|th)CGD,LNM (\d+)/(\d\d)$} $name -> district issue year]} {
-            return "Coast Guard District $district, Local Notice to Mariners $issue of 20$year"
+            return "Coast Guard District $district, Local Notice to Mariners $issue of [Year $year]"
         }
-        if {[regexp {^LNM (\d+)/(\d\d)$} $name -> issue year]} { return "Local Notice to Mariners $issue of 20$year" }
-        if {[regexp {^USCG Light List (.+)$} $name -> volume]} { return "Coast Guard Light List, $volume" }
+        if {[regexp {^LNM (\d+)/(\d\d)$} $name -> issue year]} { return "Local Notice to Mariners $issue of [Year $year]" }
+        if {[regexp {^\s*USCG Light List,?\s+(.+)$} $name -> volume]} { return "Coast Guard Light List, $volume" }
     }
     return "[expr {$kind eq "graph" ? "Drawing" : "Report"}] $name"
 }

@@ -1371,13 +1371,16 @@ test pick.words-1 {the source of an object in words for a sailor, and a notice i
         {US,US,graph,Chart 12283}
         {US,US,reprt,5thCGD,LNM 12/25}
         {US,US,reprt,LNM 3/24}
+        {US,US,reprt,LNM 12/98}
+        {US,US,reprt,USCG Light List, Vol. 2/25}
+        {US,US,reprt, USCG Light List Vol. 1/08}
         {US,US,reprt,USCG Light List Vol. 2/25}
         {US,US,graph,GC-10984}
         {US,US,reprt,L-123/24}
         {CA,CA,graph}
         {a survey of 1998}
     } { pick::Origin $text }
-} -result {{Paper chart 12283} {Coast Guard District 5, Local Notice to Mariners 12 of 2025} {Local Notice to Mariners 3 of 2024} {Coast Guard Light List, Vol. 2/25} {Drawing GC-10984} {Report L-123/24} CA,CA,graph {a survey of 1998}}
+} -result {{Paper chart 12283} {Coast Guard District 5, Local Notice to Mariners 12 of 2025} {Local Notice to Mariners 3 of 2024} {Local Notice to Mariners 12 of 1998} {Coast Guard Light List, Vol. 2/25} {Coast Guard Light List, Vol. 1/08} {Coast Guard Light List, Vol. 2/25} {Drawing GC-10984} {Report L-123/24} CA,CA,graph {a survey of 1998}}
 
 test pick.words-2 {American words in the names and the lists of the standard, and a name of the chart stays} -body {
     set thing [pick::Plain [dict create title "Harbour Point" rows [list \
