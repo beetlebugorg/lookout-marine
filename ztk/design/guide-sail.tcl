@@ -4,7 +4,7 @@ screen::scheme night
 take night
 screen::scheme day
 foreach {name page} {
-    settings-display Display settings-depths Depths settings-text Text settings-charts Charts settings-boat-data "Boat data"
+    settings-display Display settings-text Text settings-charts Charts settings-boat-data "Boat data"
     settings-ships Ships settings-alarms Alarms settings-advanced Advanced
 } { page $name $page }
 table::open
@@ -51,3 +51,12 @@ page::open Charts
 page::go Waters
 take new-editions
 page::close
+
+# The depths for the draft in `your-boat`, so that the two pictures agree
+page::open Boat
+depths::Type 1.8
+wait 0 500
+depths::Use
+page::close
+wait 0 500
+page settings-depths Depths
