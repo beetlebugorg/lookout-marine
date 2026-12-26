@@ -1007,12 +1007,15 @@ typedef struct {
 
 /* lookout_noaa_state.look */
 #define LOOKOUT_NOAA_LOOK_OFF     0 /* nobody asked for them */
-#define LOOKOUT_NOAA_LOOK_DONE    1 /* nothing is left to get */
+/* Nothing is left to get. With look_missing above 0, NOAA does not have those
+ * charts, so the shell must not say that all is here. */
+#define LOOKOUT_NOAA_LOOK_DONE    1
 #define LOOKOUT_NOAA_LOOK_GETTING 2
 #define LOOKOUT_NOAA_LOOK_NETWORK 3 /* the network does not answer */
 /* This device could not store a chart: most often it has no room. */
 #define LOOKOUT_NOAA_LOOK_STORE   4
 #define LOOKOUT_NOAA_LOOK_REFUSED 5 /* NOAA answers, and gives nothing */
+#define LOOKOUT_NOAA_LOOK_STOPPED 6 /* a person stopped it, until the next view */
 
 /* ---- The NOAA service handle ----------------------------------------------
  *
@@ -1126,9 +1129,16 @@ size_t lookout_noaa_region_coverage(lookout_noaa *n, const char *region_id,
  * lookout_noaa_cancel stops it until the next view. After a fault it waits 30
  * seconds, and longer after each one, up to an hour. It adds nothing to the
  * regions that lookout_noaa_region_state reads as recorded, and deletes
- * nothing. Give it the `dest_dir` of lookout_noaa_apply. */
+ * nothing. It reads a new catalog when `checked_at` is more than a day ago. Give
+ * it the `dest_dir` of lookout_noaa_apply. */
 void lookout_noaa_look(lookout_noaa *n, const lookout_noaa_box *seen,
                        double zoom, const char *dest_dir);
+
+/* 1 when a person said that the charts of a view come by themselves. It is kept
+ * in the store, and 0 as long as nobody said it. The shell calls lookout_noaa_look
+ * only then: NOAA's agreement comes first. Setting 0 also ends the look. */
+int lookout_noaa_looks(lookout_noaa *n);
+void lookout_noaa_set_looks(lookout_noaa *n, int on);
 
 /* A place that the view would show better with a chart that does not draw yet.
  * A chart with two panels has two of them. The box goes around the coverage,

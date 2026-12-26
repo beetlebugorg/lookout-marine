@@ -1,0 +1,93 @@
+# The charts from NOAA that come by themselves: the app says what the screen
+# shows, and the core gets the charts for it (`lookout::noaa look`).
+#
+#   looks::start    follows the chart
+#   looks::Switch   the switch on the page of NOAA, with one line of state
+
+namespace eval looks {
+    # The chart rests for this long before the app asks, in milliseconds. With a
+    # boat that the chart follows it never rests, so it does not wait longer than
+    # the second number.
+    variable rests {700 5000}
+    variable since 0
+    # 1 when a person takes a network that can cost money, until the app ends
+    variable costs 0
+    # What the core heard last: 1 to get charts, 0 to get none, "" at the start
+    variable asks ""
+}
+
+proc looks::start {} {
+    variable since 0
+    variable asks ""
+    app::on . <<LookoutView>> looks::Moved
+    Moved
+}
+
+proc looks::On {} {
+    set s [::lookout::noaa state]
+    expr {$s ne "" && [dict get $s looks]}
+}
+
+proc looks::Moved {} {
+    variable rests
+    variable since
+    set now [clock milliseconds]
+    if {!$since} { set since $now }
+    after cancel looks::Ask
+    after [expr {max(0, min([lindex $rests 0], $since + [lindex $rests 1] - $now))}] looks::Ask
+}
+
+proc looks::Ask {} {
+    variable since 0
+    variable asks
+    if {![On]} return
+    set may [expr {![Costly]}]
+    if {!$may && $asks eq "0"} return
+    set asks $may
+    ::lookout::noaa look $may
+    page::refresh Waters
+}
+
+# 1 when the network can cost money, or the person asked the device to save it.
+# A device that cannot say it has a network that is free.
+proc looks::Costly {} {
+    variable costs
+    if {$costs || [catch { ::ztcl::device network } n]} { return 0 }
+    expr {[dict get $n connected] && ([dict get $n metered] || [dict get $n constrained])}
+}
+proc looks::Pay {} { variable costs 1; Ask }
+
+proc looks::Turn {on} {
+    variable asks ""
+    if {$on && !$::noaa::agreed && ![noaa::here]} { noaa::agree looks::Agreed; return }
+    ::lookout::noaa looks $on
+    if {$on} { Moved }
+}
+proc looks::Agreed {} { Turn 1 }
+
+proc looks::Switch {s} {
+    page::on "Charts of the place I look at" "The app gets them by itself. Free, for the waters of the United States." [dict get $s looks] looks::Turn
+    if {![dict get $s looks]} return
+    page::say [Words $s]
+    if {[Costly]} { page::buttons {{"Get them now" looks::Pay}} }
+}
+
+# The worst one, and never two.
+proc looks::Words {s} {
+    set look [dict get $s look]
+    if {$look eq "store"} { return "The app cannot save the charts. Is there room on this device?" }
+    if {$look eq "refused"} { return "NOAA does not answer. The app tries again in [Soon [dict get $s again]]." }
+    if {$look eq "network"} { return "Waiting for the network. The charts on this device stay." }
+    if {[Costly]} { return "Not over a network that can cost money." }
+    if {$look eq "getting"} {
+        set n [dict get $s lacks]
+        return [expr {$n ? "Getting [charts::Count $n chart] for this place." : "Getting the wide charts of the other waters."}]
+    }
+    if {![dict get $s catalog]} { return "Asking NOAA for the list of charts…" }
+    if {[dict get $s lacks]} { return "NOAA does not have [charts::Count [dict get $s lacks] chart] of this place ready." }
+    set n 0
+    set size 0
+    foreach x [::lookout::library list] { if {[dict get $x noaa]} { incr n [dict get $x charts]; incr size [dict get $x size] } }
+    return "All charts for this place are here. [charts::Count $n chart] on this device, [charts::Size $size]."
+}
+proc looks::Soon {seconds} { expr {$seconds < 60 ? "a moment" : [charts::Count [expr {($seconds + 59) / 60}] minute]} }

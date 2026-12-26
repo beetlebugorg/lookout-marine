@@ -142,6 +142,17 @@ export fn lookout_noaa_look(n: ?*lookout_noaa, seen: ?*const lookout_noaa_box, z
     }, std.mem.span(dest));
 }
 
+export fn lookout_noaa_looks(n: ?*lookout_noaa) c_int {
+    const x = n orelse return 0;
+    x.mu.lock();
+    defer x.mu.unlock();
+    return @intFromBool(x.looks());
+}
+
+export fn lookout_noaa_set_looks(n: ?*lookout_noaa, on: c_int) void {
+    if (n) |x| x.setLooks(on != 0);
+}
+
 export fn lookout_noaa_look_missing(n: ?*lookout_noaa, out: ?[*]noaajob.Missing, cap: usize) usize {
     const x = n orelse return 0;
     return x.lookMissing(if (out) |o| o[0..cap] else &.{});

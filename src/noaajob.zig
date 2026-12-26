@@ -266,6 +266,8 @@ pub const Looking = enum(u8) {
     store = 4,
     /// NOAA answers, and gives nothing.
     refused = 5,
+    /// A person stopped it. The next view goes on.
+    stopped = 6,
 };
 
 pub const LookView = struct { looking: Looking = .off, missing: u32 = 0, again_at: i64 = 0 };
@@ -1870,6 +1872,8 @@ pub const Handle = struct {
     look_due: bool = false,
     /// A person stopped it. The next view goes on.
     look_stopped: bool = false,
+    /// Until then the look asks for no new list, after one that did not come.
+    look_list_at: i64 = 0,
     /// The count of catalog reads at the last step.
     look_catalog: u32 = 0,
     /// The run of the last look, until its end was read.
@@ -1881,6 +1885,7 @@ pub const Handle = struct {
     look_reads: ?u32 = null,
     /// The charts that the view lacks, for lookMissing.
     look_lacks: std.ArrayList(Missing) = .empty,
+    looks_mem: bool = false,
     /// How many charts these are. One with two panels has two boxes.
     look_seen: u32 = 0,
 
@@ -2438,6 +2443,25 @@ pub const Handle = struct {
         if (self.svc.phase == .downloading) self.noteUnfinished(0);
     }
 
+    pub const looks_key = "noaa-looks";
+
+    /// Did a person say that the charts of a view come by themselves? It is kept,
+    /// and off as long as nobody said it.
+    pub fn looks(self: *Handle) bool {
+        const st = self.store orelse return self.looks_mem;
+        return std.mem.eql(u8, st.text(settings.group_chartsets, looks_key) orelse return false, "on");
+    }
+
+    pub fn setLooks(self: *Handle, on: bool) void {
+        {
+            self.mu.lock();
+            defer self.mu.unlock();
+            self.looks_mem = on;
+            if (self.store) |st| st.setText(settings.group_chartsets, looks_key, if (on) "on" else "off");
+        }
+        if (!on) self.lookOff();
+    }
+
     pub const cadence_key = "noaa-update-check";
     pub const checked_key = "noaa-update-checked";
     /// How many charts the last check found, new and withdrawn. The next process counts again only
@@ -2629,6 +2653,12 @@ pub const Handle = struct {
         if (self.sets) |s| if (!s.quiet()) return;
         if (svc.cat == null and !self.lookCatalog(now)) return self.noteLook(now);
         self.look_due = false;
+        // The old list serves until a new one is here.
+        const wall = @divFloor(clock.wallMs(), 1000);
+        if (svc.checked_at != 0 and wall - svc.checked_at >= day_s and now >= self.look_list_at and !svc.catalog_inflight) {
+            self.look_list_at = now + 60 * 60 * 1000;
+            svc.refresh();
+        }
 
         var picks = self.lookPicks(at.view) catch return;
         defer svc.alloc.free(picks);
@@ -2741,16 +2771,28 @@ pub const Handle = struct {
         }
         const old = try self.managedEditions();
         defer chartsets.Sets.freeHeld(alloc, old);
-        // A boat sails on the ones of the view.
-        const near = out.items.len;
+        // A boat sails on the ones of the view, and most of all on the one in the
+        // middle.
+        const first = out.items.len;
+        var near = first;
         for (cat.cells, 0..) |*c, i| {
             if (c.zip_url.len == 0) continue;
             const h = old[heldIndex(old, c.name) orelse continue];
             const newer = c.edition > h.edition or (c.edition == h.edition and c.update > h.update);
             if (!newer or svc.isAbsent(c.name)) continue;
             const pick: Service.Pick = .{ .cell = @intCast(i), .renews = true };
-            if (c.touches(view.box)) try out.insert(alloc, near, pick) else try out.append(alloc, pick);
+            if (!c.touches(view.box)) {
+                try out.append(alloc, pick);
+                continue;
+            }
+            try out.insert(alloc, near, pick);
+            near += 1;
         }
+        std.mem.sort(Service.Pick, out.items[first..near], .{ cat, view }, struct {
+            fn before(x: struct { *const noaa.Catalog, noaa.View }, a: Service.Pick, b: Service.Pick) bool {
+                return x[1].away(x[0].cells[a.cell].box) < x[1].away(x[0].cells[b.cell].box);
+            }
+        }.before);
         for (want.charts[want.seen..]) |i| {
             const name = cat.cells[i].name;
             if (!svc.isAbsent(name) and !noaa.isHeld(svc.held.items, name)) try out.append(alloc, .{ .cell = i });
@@ -2763,7 +2805,7 @@ pub const Handle = struct {
         const svc = &self.svc;
         const waits = now < self.look_again_at;
         const works = svc.phase == .downloading or svc.outcome == .running or svc.catalog_inflight or self.prep.stage != .none or (self.look_due and !self.look_stopped);
-        const looking: Looking = if (waits) svc.look.looking else if (works) .getting else .done;
+        const looking: Looking = if (waits) svc.look.looking else if (works) .getting else if (self.look_stopped) .stopped else .done;
         for (self.look_lacks.items) |*l| l.coming &= @intFromBool(looking == .getting);
         const new: LookView = .{ .looking = looking, .missing = self.look_seen, .again_at = if (waits) self.look_again_at else 0 };
         if (std.meta.eql(new, svc.look)) return;
@@ -5363,4 +5405,54 @@ test "a chart with two panels is missing in each panel, and not between them" {
     try testing.expectApproxEqAbs(169.58, lacks[0].box.west, 1e-6);
     try testing.expectApproxEqAbs(169.60, lacks[0].box.east, 1e-6);
     try testing.expectApproxEqAbs(169.74, lacks[1].box.west, 1e-6);
+}
+
+test "that charts come by themselves is off, and is kept" {
+    var f = try SetsFixture.init(null);
+    defer f.deinit();
+    var h = Handle.init(testing.allocator);
+    defer h.deinit();
+    h.store = f.store;
+    try testing.expect(!h.looks());
+    h.setLooks(true);
+    var next = Handle.init(testing.allocator);
+    defer next.deinit();
+    next.store = f.store;
+    try testing.expect(next.looks());
+    next.setLooks(false);
+    try testing.expect(!h.looks());
+}
+
+test "a look that a person stopped is not done, and neither is one with a chart that NOAA does not have" {
+    var f: ApplyFixture = undefined;
+    try f.init(&.{}, &.{});
+    defer f.deinit();
+    f.h.look(look_north, f.dest);
+    f.h.cancel();
+    f.h.adopt();
+    f.h.adopt();
+    try testing.expectEqual(Looking.stopped, lookSays(&f));
+    try testing.expectEqual(1, f.h.poll().look_missing);
+    f.h.look(look_north, f.dest);
+    try testing.expectEqual(Looking.getting, lookSays(&f));
+}
+
+test "a look reads a new list when the one of this device is older than a day" {
+    var f: ApplyFixture = undefined;
+    try f.init(&.{}, &.{});
+    defer f.deinit();
+    const wall = @divFloor(clock.wallMs(), 1000);
+    f.h.svc.checked_at = wall - 60 * 60;
+    f.h.look(look_north, f.dest);
+    try testing.expectEqual(1, f.rec.ids.items.len);
+    f.h.cancel();
+    f.h.svc.checked_at = wall - 30 * 24 * 60 * 60;
+    f.h.look(look_north, f.dest);
+    try testing.expect(std.mem.endsWith(u8, f.rec.urls.items[1], ".xml"));
+    // It does not come. The old list serves, and the next look does not ask again.
+    f.h.respondChunk(f.rec.ids.items[1], "", 0, true);
+    f.h.adopt();
+    f.h.look(look_north, f.dest);
+    try testing.expectEqualStrings("US500004", std.fs.path.stem(f.rec.urls.items[2]));
+    try testing.expectEqual(3, f.rec.urls.items.len);
 }

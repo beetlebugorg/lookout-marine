@@ -548,7 +548,7 @@ pub const View = struct {
 
     /// How far the middle of the chart `b` is from the middle of the view, in
     /// halves of the view. It only puts charts in order.
-    fn away(v: View, b: Box) f64 {
+    pub fn away(v: View, b: Box) f64 {
         const x = @mod(b.start + b.width / 2 - v.box.start - v.box.width / 2 + 540, 360) - 180;
         const y = (b.south + b.north - v.box.south - v.box.north) / 2;
         return @max(@abs(x) / @max(v.box.width, 1e-9), @abs(y) / @max(v.box.north - v.box.south, 1e-9));
