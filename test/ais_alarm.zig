@@ -1106,6 +1106,26 @@ test "a ship and a person sound when Lookout has more ships than it keeps" {
     try must(broker.monoMs() - from < 5_000, "the alarm is in time");
 }
 
+test "a ship that comes in a burst with one time keeps its place" {
+    // From Iris: one more ship at rest took the place of the one that comes.
+    var rig = try Rig.init(std.testing.allocator);
+    defer rig.deinit();
+    const now = broker.wallMs();
+    for (0..4096 + 9) |i| try rig.ais.upsert(.{
+        .mmsi = if (i < 4096) 899100000 + @as(u32, @intCast(i)) else 899200000 + @as(u32, @intCast(i - 4096)),
+        .lat = latAt(if (i == 4103) gap_m else -25 - @as(f64, @floatFromInt(i / 16))),
+        .lon = lonAt(offset_m),
+        .sog = if (i == 4103) closing_mps else 0,
+        .cog = 180,
+        .name = if (i == 4103) "SPECKLED KETTLE" else null,
+        .ts_ms = now,
+    }, test_source);
+    try rig.start();
+    try publishOwnShip(rig.vessels, 0);
+    try waitFor(rig.log, alarmed);
+    try must(rig.log.has("SPECKLED KETTLE"), "the ship that comes sounds");
+}
+
 test "a ship that is heard one time sounds, and stays an alarm when it is gone" {
     var rig = try Rig.init(std.testing.allocator);
     defer rig.deinit();
