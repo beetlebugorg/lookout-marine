@@ -519,7 +519,8 @@ proc screen::Ride {} {
     if {!$compact} return
     set top [expr {[dict get [place info .bar] -y] - $riding}]
     foreach w {.zoom .follow .scale .picture .credit} {
-        if {[winfo manager $w] ne "" && [dict get [place info $w] -y] <= $top} { lappend rides $w [dict get [place info $w] -y] }
+        # A part on its way to a new place counts with that place: it rides from now on.
+        if {[winfo manager $w] ne "" && [motion::goal $w] <= $top} { lappend rides $w [dict get [place info $w] -y] }
     }
     Rides
 }

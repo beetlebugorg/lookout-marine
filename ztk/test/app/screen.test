@@ -371,9 +371,9 @@ test window.rest-6 {the card gets higher for the buttons, the numbers stay in th
     set ::steps {}
     trace add execution screen::Rides leave {apply {{args} { if {$::screen::rides eq ""} return; update idletasks; lappend ::steps [list [winfo height .bar] [expr {[lindex [box .bar] 1] - [lindex [box .scale] 3]}] [eval $::numbers]] }}}
     set ::numbers $numbers
-    rename motion::Now motion::Now0
-    set ::now 0
-    proc motion::Now {} { incr ::now 5 }
+    # With the clock of the computer, as in the app. A clock that the test made up,
+    # one that went on with each question, let the scale fall behind the bar in some
+    # runs, which the app does not do.
     screen::turn 1
     grown_out
     set out [list [expr {[llength $::steps] > 3}] [expr {[winfo height .bar] > $low + 50}] [apply {{gaps} { expr {$gaps eq [lsort -integer $gaps] && [lindex $gaps end] == 72} }} [lmap x $::steps { lindex $x 1 }]] [expr {[lsort -unique [lmap x $::steps { lindex $x 2 }]] eq [list $was]}]]
@@ -381,7 +381,7 @@ test window.rest-6 {the card gets higher for the buttons, the numbers stay in th
     lappend out [winfo ismapped .bar.buttons]
     grown_out
     lappend out [winfo ismapped .bar.buttons] [expr {[winfo height .bar] == $low}] [expr {[eval $numbers] eq $was}]
-} -cleanup { set ::less 1; trace remove execution screen::Rides leave [lindex [trace info execution screen::Rides] 0 1]; rename motion::Now {}; rename motion::Now0 motion::Now } -result {1 1 1 1 1 0 1 1}
+} -cleanup { set ::less 1; trace remove execution screen::Rides leave [lindex [trace info execution screen::Rides] 0 1]; } -result {1 1 1 1 1 0 1 1}
 
 test window.rest-3 {an open page puts the controls away, and Escape does too} -body {
     screen_on phone

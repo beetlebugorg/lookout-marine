@@ -218,6 +218,7 @@ proc motion::Start {w} {
     variable puts
     dict with puts $w {}
     dict set puts $w from ""
+    if {[dict exists $puts $w first]} { set ride [dict get $puts $w first]; dict unset puts $w first; dict unset puts $w base }
     lassign [Box $w [dict get $to -anchor] {*}$from] x y
     lassign [Wants $w $to] width height
     set off [list [expr {$x - [dict get $to -x]}] [expr {$y - [dict get $to -y] - $ride}] [expr {[lindex $from 2] - $width}] [expr {[lindex $from 3] - $height}]]
@@ -253,7 +254,7 @@ proc motion::Put {w} {
     }
     lassign $off dx dy dw dh
     lassign [Wants $w $to] width height
-    set at [list -x [expr {round([dict get $to -x] + $dx * $left)}] -y [expr {round([dict get $to -y] + $ride + $dy * $left)}]]
+    set at [list -x [expr {round([dict get $to -x] + $dx * $left)}] -y [expr {[dict get $to -y] + round($ride) + round($dy * $left)}]]
     # A side that keeps its length keeps its option, so the part can still ask for it.
     if {abs($dw) >= 3} { lappend at -width [expr {round($width + $dw * $left)}] }
     if {abs($dh) >= 3} { lappend at -height [expr {round($height + $dh * $left)}] }
@@ -274,11 +275,28 @@ proc motion::Puts {} {
 }
 # W rides on a part that moves, such as the bar: OFF points under its place. 0 for a
 # part that `put` does not place.
+# The height at which the part W stands when its way has ended, or the one of now
+# for a part that has no way.
+proc motion::goal {w} {
+    variable puts
+    if {[dict exists $puts $w]} { return [dict get $puts $w to -y] }
+    dict get [place info $w] -y
+}
+
 proc motion::ride {w off} {
     variable puts
     if {![dict exists $puts $w]} { return 0 }
     dict set puts $w ride $off
-    if {[dict get $puts $w from] eq ""} { Put $w }
+    if {[dict get $puts $w from] eq ""} { Put $w; return 1 }
+    # The part waits for the first step of its way to a new form. The edge that it
+    # rides on moves in that time, so the part goes with it, and the way counts from
+    # where it stood: else the edge runs over the part for a picture or two on a slow
+    # computer.
+    if {![dict exists $puts $w first]} {
+        dict set puts $w first $off
+        dict set puts $w base [dict get [place info $w] -y]
+    }
+    place $w -y [expr {[dict get $puts $w base] + $off - [dict get $puts $w first]}]
     return 1
 }
 # W leaves the screen: its next place is a new start, with no way to it
