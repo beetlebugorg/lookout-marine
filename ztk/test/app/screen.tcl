@@ -26,6 +26,8 @@ namespace eval net { variable now {} last 0 on 1 }
 namespace eval ::ztcl {}
 proc ::ztcl::device {verb args} {
     if {$verb eq "cancel"} { dict unset ::lan::now [lindex $args 0]; return }
+    # Only a search counts. A look at the network of the device is none.
+    if {$verb ne "services"} return
     if {!$::lan::on} { error "DNS-SD is not available on this platform" }
     dict set ::lan::now device[incr ::lan::last] $args
     return device$::lan::last

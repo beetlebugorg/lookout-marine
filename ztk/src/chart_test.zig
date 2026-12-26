@@ -22,6 +22,7 @@ const Service = struct {
     user: ?*anyopaque = null,
     order: [256]u8 = undefined,
     order_len: usize = 0,
+    order_mu: std.Io.Mutex = .init,
     body: [16]u8 = undefined,
     body_len: usize = 0,
     ends: std.atomic.Value(u32) = .init(0),
@@ -44,6 +45,7 @@ const Service = struct {
         .close = close,
         .set_http_provider = provider,
         .http_respond_chunk = respond,
+        .http_respond_mark = marked,
         .changed = changed,
         .poll = poll,
         .refresh = refresh,
@@ -123,7 +125,15 @@ const Service = struct {
     }
     fn did(n: *c.Noaa, comptime fmt: []const u8, args: anytype) void {
         const x = of(n);
+        x.order_mu.lockUncancelable(testing.io);
+        defer x.order_mu.unlock(testing.io);
         x.order_len = (std.fmt.bufPrint(&x.order, fmt, args) catch unreachable).len;
+    }
+    /// For a test that waits: the service writes the order on its own thread.
+    fn ordered(x: *@This(), want: []const u8) bool {
+        x.order_mu.lockUncancelable(testing.io);
+        defer x.order_mu.unlock(testing.io);
+        return std.mem.eql(u8, want, x.order[0..x.order_len]);
     }
     fn apply(n: *c.Noaa, ids: [*:0]const u8, folder: [*:0]const u8, again: c_int) callconv(.c) u32 {
         did(n, "apply {s} {s} {d}", .{ ids, folder, again });
@@ -158,6 +168,9 @@ const Service = struct {
     }
     fn setLooks(n: *c.Noaa, on: c_int) callconv(.c) void {
         of(n).looks = on;
+    }
+    fn marked(n: *c.Noaa, _: u64, mark: [*:0]const u8) callconv(.c) void {
+        did(n, "mark {s}", .{mark});
     }
     fn due(n: *c.Noaa) callconv(.c) c_int {
         of(n).dues += 1;
@@ -2670,7 +2683,8 @@ test "the charts of NOAA: the script brings the files, and the service orders th
         _ = try r.it.eval("lookout::noaa refresh");
         try r.until("info exists loads", "1");
         try r.expect("lassign [lindex $loads 1] what id url; list [lindex $loads 0] $what $url", "ok get https://charts.example/list.xml");
-        _ = try r.it.eval("lookout::noaa give $id \\x00\\xffa 200 0; lookout::noaa give $id b 200 1");
+        _ = try r.it.eval("lookout::noaa give $id \\x00\\xffa 200 0; lookout::noaa give $id b 200 1 6162");
+        try testing.expectEqualStrings("mark 6162", x.order[0..x.order_len]);
         try testing.expectEqualStrings("\x00\xffab", x.body[0..x.body_len]);
         try testing.expectEqual(1, x.ends.load(.acquire));
         try testing.expectEqual(200, x.status);
@@ -2688,12 +2702,24 @@ test "the charts of NOAA: the script brings the files, and the service orders th
         x.held = true;
         _ = try r.it.eval("lookout::noaa check never; lookout::noaa update");
         try r.until("list [dict get [lookout::noaa state] check] [dict get [lookout::noaa state] outdated] [dict get [lookout::noaa state] withdrawn] [dict get [lookout::noaa state] waters]", "never 3 2 {d5 {charts 118 here 118 chosen 1} d17 {charts 118 here 0 chosen 0}}");
+        // On a network that can cost money no list comes by itself.
+        const asked = x.dues;
+        _ = try r.it.eval("lookout::noaa saves 1; lookout::noaa check daily");
+        try r.until("dict get [lookout::noaa state] check", "daily");
+        try testing.expectEqual(asked, x.dues);
+        _ = try r.it.eval("lookout::noaa saves 0; lookout::noaa saves 0; lookout::noaa check never");
+        try r.until("dict get [lookout::noaa state] check", "never");
+        try testing.expectEqual(asked + 2, x.dues);
         // Nobody said yes yet, so a look asks for nothing.
         _ = try r.it.eval("lookout::noaa look 1; lookout::noaa looks 1; lookout::noaa look 1");
         try r.until("dict get [lookout::noaa state] looks", "1");
-        // With no chart open there is no view, and the overview still comes.
-        try r.until("expr 1", "1");
-        try testing.expectEqualStrings("look 0.00 0.00 0.00 0.00 at 0.0", x.order[0..x.order_len]);
+        // With no chart open there is no view, and the overview still comes. The
+        // look changes no state, so the test waits for the order itself.
+        const look = "look 0.00 0.00 0.00 0.00 at 0.0";
+        for (0..10_000) |_| {
+            if (x.ordered(look)) break;
+            testing.io.sleep(.fromMilliseconds(1), .awake) catch {};
+        } else try testing.expectEqualStrings(look, x.order[0..x.order_len]);
         try r.expect("expr {\"LookoutNoaa\" in $events}", "1");
         try r.expect("catch {lookout::noaa check weekly} m o; list $m [dict get $o -errorcode]", "{bad time \"weekly\": must be never, start, or daily} {LOOKOUT noaa ARGS}");
     }

@@ -168,7 +168,8 @@ if {$start eq "cut"} {
     check "$start: it is the choice of the file" {[S check] eq $start}
     check "$start: the charts are there" {[until {[on_chart] ne ""}]}
     if {$start eq "daily"} {
-        check "daily: it looks for new editions" {[until {[asked] eq "ENCProdCat.xml"}] && [until {[clock seconds] - [S checked] < 1000}]}
+        check "daily: it looks, and a list that did not change has no body" {[until {[asked] eq "ENCProdCat.xml unchanged"}] && [until {[clock seconds] - [S checked] < 1000}]}
+        check "the list is still there" {[S catalog] && [S problem] eq ""}
     } else {
         until 0 5000
         check "never: it asks nothing" {[asked] eq "" && [clock seconds] - [S checked] > 100000}

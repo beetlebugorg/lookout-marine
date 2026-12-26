@@ -1081,6 +1081,15 @@ void lookout_noaa_http_respond_chunk(lookout_noaa *n, uint64_t req_id,
                                      const void *bytes, size_t len,
                                      int status, int done);
 
+/* Say what the server calls the file of an answer: its ETag, in letters that a
+ * URL can have (letters, digits, and - . _ ~ %). Optional. Call it before the
+ * last piece. The next GET of the catalog then has `mark` as the fragment of
+ * its URL. A shell that sends it as If-None-Match answers with the status 304
+ * and no bytes when the catalog did not change. Safe from any thread, and does
+ * not take the lock of the handle. */
+void lookout_noaa_http_respond_mark(lookout_noaa *n, uint64_t req_id,
+                                    const char *mark);
+
 /* Adopt the responses that arrived, start the next transfers, and return 1
  * when the state lookout_noaa_poll reads has changed since the last
  * call, else 0. An idle service returns 0 on every call. Call it from the

@@ -691,6 +691,7 @@ pub const NoaaApi = struct {
     close: *const fn (*Noaa) callconv(.c) void,
     set_http_provider: *const fn (*Noaa, ?*const fn (?*anyopaque, u64, [*:0]const u8, c_int) callconv(.c) void, ?*const fn (?*anyopaque, u64) callconv(.c) void, ?*const fn (?*anyopaque) callconv(.c) void, ?*anyopaque) callconv(.c) void,
     http_respond_chunk: *const fn (*Noaa, u64, ?[*]const u8, usize, c_int, c_int) callconv(.c) void,
+    http_respond_mark: *const fn (*Noaa, u64, [*:0]const u8) callconv(.c) void,
     changed: *const fn (*Noaa) callconv(.c) c_int,
     poll: *const fn (*Noaa, *NoaaState) callconv(.c) void,
     refresh: *const fn (*Noaa) callconv(.c) void,
@@ -716,6 +717,7 @@ pub const noaa: NoaaApi = .{
     .close = lookout_noaa_close,
     .set_http_provider = lookout_noaa_set_http_provider,
     .http_respond_chunk = lookout_noaa_http_respond_chunk,
+    .http_respond_mark = lookout_noaa_http_respond_mark,
     .changed = lookout_noaa_changed,
     .poll = lookout_noaa_poll,
     .refresh = lookout_noaa_refresh,
@@ -917,6 +919,7 @@ extern fn lookout_noaa_open(a0: ?*Store, a1: ?*Sets) ?*Noaa;
 extern fn lookout_noaa_close(a0: *Noaa) void;
 extern fn lookout_noaa_set_http_provider(a0: *Noaa, a1: ?*const fn (?*anyopaque, u64, [*:0]const u8, c_int) callconv(.c) void, a2: ?*const fn (?*anyopaque, u64) callconv(.c) void, a3: ?*const fn (?*anyopaque) callconv(.c) void, a4: ?*anyopaque) void;
 extern fn lookout_noaa_http_respond_chunk(a0: *Noaa, a1: u64, a2: ?[*]const u8, a3: usize, a4: c_int, a5: c_int) void;
+extern fn lookout_noaa_http_respond_mark(a0: *Noaa, a1: u64, a2: [*:0]const u8) void;
 extern fn lookout_noaa_changed(a0: *Noaa) c_int;
 extern fn lookout_noaa_poll(a0: *Noaa, a1: *NoaaState) void;
 extern fn lookout_noaa_refresh(a0: *Noaa) void;

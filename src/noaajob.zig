@@ -327,6 +327,14 @@ pub const Service = struct {
     /// A catalog read is out. Held apart from `phase`, because a read can run
     /// beside a download and the download's end is read off the phase.
     catalog_inflight: bool = false,
+    /// What the server calls the catalog in `cat`: its `ETag`, in the letters of
+    /// the shell. The next request carries it, and a list that did not change
+    /// has no body then. Empty when nobody said it.
+    mark: Mark = .{},
+    /// The mark of the answer that is on its way, and its request. Any thread
+    /// writes it, under `inbox_mu`.
+    mark_in: Mark = .{},
+    mark_id: u64 = 0,
     /// Raised when the snapshot needs publishing.
     changed: bool = false,
 
@@ -666,8 +674,40 @@ pub const Service = struct {
 
     // ---- the catalog ------------------------------------------------------
 
+    pub const Mark = struct {
+        buf: [256]u8 = undefined,
+        len: usize = 0,
+
+        /// Only letters that a URL can have in its fragment, or nothing.
+        fn of(text: []const u8) Mark {
+            var m: Mark = .{};
+            if (text.len > m.buf.len) return m;
+            for (text) |c| if (!std.ascii.isAlphanumeric(c) and std.mem.indexOfScalar(u8, "-._~%", c) == null) return m;
+            @memcpy(m.buf[0..text.len], text);
+            m.len = text.len;
+            return m;
+        }
+
+        fn str(m: *const Mark) []const u8 {
+            return m.buf[0..m.len];
+        }
+    };
+
+    /// The mark of the answer to `req_id`, before its last piece.
+    pub fn respondMark(self: *Service, req_id: u64, text: []const u8) void {
+        self.inbox_mu.lock();
+        defer self.inbox_mu.unlock();
+        self.mark_in = .of(text);
+        self.mark_id = req_id;
+    }
+
     /// What the cached catalog is called, under cachedir.fetchedDir.
     const catalog_file = "ENCProdCat.xml";
+    /// The mark of that file, beside it. It goes before a new list is written
+    /// and comes after it, so no list has the mark of another one. It begins
+    /// with the length of its list: a list that a lost power cut short has no
+    /// mark, and comes again whole.
+    const mark_end = ".mark";
 
     /// The catalog's path in the cache, or null when no cache root resolves.
     /// Owned by `alloc`.
@@ -689,12 +729,20 @@ pub const Service = struct {
         const tmp = std.fmt.allocPrint(self.alloc, "{s}.new", .{path}) catch return;
         defer self.alloc.free(tmp);
 
+        const mark = std.fmt.allocPrint(self.alloc, "{s}" ++ mark_end, .{path}) catch return;
+        defer self.alloc.free(mark);
+
         const io = std.Io.Threaded.global_single_threaded.io();
         const cwd = std.Io.Dir.cwd();
+        cwd.deleteFile(io, mark) catch |e| if (e != error.FileNotFound) return;
         cwd.writeFile(io, .{ .sub_path = tmp, .data = bytes }) catch return;
         cwd.rename(tmp, cwd, path, io) catch {
             cwd.deleteFile(io, tmp) catch {};
+            return;
         };
+        if (self.mark.len == 0) return;
+        var buf: [280]u8 = undefined;
+        cwd.writeFile(io, .{ .sub_path = mark, .data = std.fmt.bufPrint(&buf, "{d} {s}", .{ bytes.len, self.mark.str() }) catch return }) catch {};
     }
 
     /// Load the catalog this device last read from the disk.
@@ -724,8 +772,21 @@ pub const Service = struct {
         self.dropRegions();
         self.cat = parsed;
         self.checked_at = cachedFileSeconds(io, path);
+        self.mark = self.cachedMark(io, path, bytes.len);
         self.phase = .ready;
         self.changed = true;
+    }
+
+    /// The mark of the list at `path`, which has `len` bytes. Empty when nobody
+    /// wrote one, or when it is the mark of a list of another length.
+    fn cachedMark(self: *Service, io: std.Io, path: []const u8, len: usize) Mark {
+        const file = std.fmt.allocPrint(self.alloc, "{s}" ++ mark_end, .{path}) catch return .{};
+        defer self.alloc.free(file);
+        var buf: [280]u8 = undefined;
+        const text = std.Io.Dir.cwd().readFile(io, file, &buf) catch return .{};
+        const size, const mark = std.mem.cutScalar(u8, text, ' ') orelse return .{};
+        const written = std.fmt.parseInt(usize, size, 10) catch return .{};
+        return if (written == len) .of(mark) else .{};
     }
 
     /// When a cached file was last written, in unix seconds. 0 when unknown,
@@ -755,7 +816,14 @@ pub const Service = struct {
         if (self.phase != .downloading) self.phase = .reading_catalog;
         self.catalog_inflight = true;
         self.changed = true;
-        if (self.issue(noaa.catalog_url, .catalog, 0) == 0) {
+        // A fragment stays on this side of the network, so a shell that knows
+        // nothing of it asks for the whole list.
+        var buf: [noaa.catalog_url.len + 1 + 256 + 1]u8 = undefined;
+        const url: [:0]const u8 = if (self.cat != null and self.mark.len != 0)
+            std.fmt.bufPrintSentinel(&buf, "{s}#{s}", .{ noaa.catalog_url, self.mark.str() }, 0) catch unreachable
+        else
+            noaa.catalog_url;
+        if (self.issue(url, .catalog, 0) == 0) {
             self.catalogEnded();
             self.setCatalogErr("could not start the catalog request");
         }
@@ -1479,6 +1547,18 @@ pub const Service = struct {
     }
 
     fn tookCatalog(self: *Service, a: Answer) void {
+        // The list here is the one of NOAA.
+        if (a.status == 304 and self.cat != null) {
+            self.readNow();
+            const path = self.catalogCachePath() orelse return;
+            defer self.alloc.free(path);
+            const io = std.Io.Threaded.global_single_threaded.io();
+            const f = std.Io.Dir.cwd().openFile(io, path, .{ .mode = .read_write }) catch return;
+            defer f.close(io);
+            // The date of the file says when the list was read.
+            f.setTimestamps(io, .{ .modify_timestamp = .now }) catch {};
+            return;
+        }
         if (a.status < 200 or a.status >= 300 or a.bytes.len == 0) {
             self.catalogEnded();
             self.setCatalogErr("could not read NOAA's chart catalog");
@@ -1500,11 +1580,21 @@ pub const Service = struct {
         self.dropRegions();
         if (self.cat) |*old| old.deinit();
         self.cat = parsed;
+        self.mark = mark: {
+            self.inbox_mu.lock();
+            defer self.inbox_mu.unlock();
+            break :mark if (self.mark_id == a.id) self.mark_in else .{};
+        };
+        self.readNow();
+        self.cacheCatalog(a.bytes);
+    }
+
+    /// The list in `cat` is the one of NOAA at this moment.
+    fn readNow(self: *Service) void {
         self.forgetAbsent();
         self.checked_at = @divFloor(clock.wallMs(), 1000);
         self.fresh_reads +%= 1;
         self.catalogEnded();
-        self.cacheCatalog(a.bytes);
     }
 
     fn tookCell(self: *Service, job: usize, a: Answer) void {
@@ -2012,6 +2102,10 @@ pub const Handle = struct {
         self.svc.respondChunk(req_id, bytes, status, done);
     }
 
+    pub fn respondMark(self: *Handle, req_id: u64, text: []const u8) void {
+        self.svc.respondMark(req_id, text);
+    }
+
     /// Adopt the responses that arrived and publish what changed.
     pub fn adopt(self: *Handle) void {
         self.mu.lock();
@@ -2047,7 +2141,14 @@ pub const Handle = struct {
     pub fn refresh(self: *Handle) void {
         self.mu.lock();
         defer self.mu.unlock();
+        const reads = self.svc.fresh_reads;
         self.svc.refresh();
+        // A person who asks looks for new editions too, so it counts as a look.
+        if (!self.check_pending and self.svc.catalog_inflight and self.holdsCharts()) {
+            self.check_pending = true;
+            self.check_reads = reads;
+            self.noteCheck();
+        }
         self.svc.publish();
     }
 
@@ -2605,9 +2706,7 @@ pub const Handle = struct {
         if (c == .never) return false;
         const startup = c == .startup;
 
-        const held = self.managedEditions() catch return false;
-        chartsets.Sets.freeHeld(self.svc.alloc, held);
-        if (held.len == 0) return false;
+        if (!self.holdsCharts()) return false;
 
         if (self.check_pending) return true;
         const due = if (startup) !self.checked_run else now_s - self.lastCheck() >= day_s;
@@ -2624,6 +2723,14 @@ pub const Handle = struct {
         self.svc.refresh();
         self.settleCheck();
         return true;
+    }
+
+    /// Whether this service has charts here that can have a new edition. Called
+    /// with `mu` held.
+    fn holdsCharts(self: *Handle) bool {
+        const held = self.managedEditions() catch return false;
+        defer chartsets.Sets.freeHeld(self.svc.alloc, held);
+        return held.len != 0;
     }
 
     /// Copy the check's state where the snapshot reads it. Called with `mu`
@@ -3740,6 +3847,80 @@ test "a catalog read that fails states its own error, apart from the download's"
     // The next read clears the catalog's error.
     s.refresh();
     try testing.expectEqual(@as(usize, 0), s.catalog_err.len);
+}
+
+test "a list that did not change comes one time, also after a start" {
+    const alloc = testing.allocator;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try testCacheRoot(&tmp);
+    defer alloc.free(root);
+    var rec = Recorder{ .alloc = alloc };
+    defer rec.deinit();
+    const last = struct {
+        fn url(r: *const Recorder) []const u8 {
+            return r.urls.items[r.urls.items.len - 1];
+        }
+        fn id(r: *const Recorder) u64 {
+            return r.ids.items[r.ids.items.len - 1];
+        }
+    };
+    {
+        var s = Service.init(alloc);
+        defer s.deinit();
+        s.setProvider(Recorder.get, null, null, &rec);
+        s.refresh();
+        try testing.expectEqualStrings(noaa.catalog_url, last.url(&rec));
+        // The mark of another answer is not the one of this list.
+        s.respondMark(last.id(&rec) + 1, "other");
+        s.respond(last.id(&rec), test_catalog, 200);
+        s.adopt();
+        s.refresh();
+        try testing.expectEqualStrings(noaa.catalog_url, last.url(&rec));
+        s.respondMark(last.id(&rec), "2261%22");
+        s.respond(last.id(&rec), test_catalog, 200);
+        s.adopt();
+        s.refresh();
+        try testing.expectEqualStrings(noaa.catalog_url ++ "#2261%22", last.url(&rec));
+        // It did not change: the list stays, and the look counts.
+        const reads = s.fresh_reads;
+        s.checked_at = 5;
+        s.respond(last.id(&rec), "", 304);
+        s.adopt();
+        try testing.expect(s.haveCatalog() and s.catalog_err.len == 0 and !s.catalog_inflight);
+        try testing.expect(s.checked_at > 5);
+        try testing.expectEqual(reads + 1, s.fresh_reads);
+    }
+    var s = Service.init(alloc);
+    defer s.deinit();
+    s.setProvider(Recorder.get, null, null, &rec);
+    s.refresh();
+    try testing.expectEqualStrings(noaa.catalog_url ++ "#2261%22", last.url(&rec));
+    // A list that does not read well leaves the old one with its mark.
+    s.respondMark(last.id(&rec), "bad");
+    s.respond(last.id(&rec), "no list", 200);
+    s.adopt();
+    s.refresh();
+    try testing.expectEqualStrings(noaa.catalog_url ++ "#2261%22", last.url(&rec));
+    // A server with no marks, or with one that no URL can have
+    s.respondMark(last.id(&rec), "a b");
+    s.respond(last.id(&rec), test_catalog, 200);
+    s.adopt();
+    s.refresh();
+    try testing.expectEqualStrings(noaa.catalog_url, last.url(&rec));
+    s.respondMark(last.id(&rec), "whole");
+    s.respond(last.id(&rec), test_catalog, 200);
+    s.adopt();
+    // The power went, and the list on the disk is shorter than the one that came.
+    const path = s.catalogCachePath().?;
+    defer alloc.free(path);
+    try std.Io.Dir.cwd().writeFile(testing.io, .{ .sub_path = path, .data = std.mem.trimEnd(u8, test_catalog, "\n >") });
+    var after = Service.init(alloc);
+    defer after.deinit();
+    after.setProvider(Recorder.get, null, null, &rec);
+    after.refresh();
+    try testing.expect(after.haveCatalog());
+    try testing.expectEqualStrings(noaa.catalog_url, last.url(&rec));
 }
 
 test "a catalog read during a download leaves the download running" {

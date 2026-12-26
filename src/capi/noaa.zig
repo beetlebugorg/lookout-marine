@@ -90,6 +90,12 @@ export fn lookout_noaa_http_respond_chunk(n: ?*lookout_noaa, req_id: u64, bytes:
     x.respondChunk(req_id, slice, status, done != 0);
 }
 
+/// What the server calls the file of an answer. See lookout-library.h.
+export fn lookout_noaa_http_respond_mark(n: ?*lookout_noaa, req_id: u64, mark: ?[*:0]const u8) void {
+    const x = n orelse return;
+    x.respondMark(req_id, std.mem.span(mark orelse return));
+}
+
 /// Adopt what arrived, and say whether the state changed. See
 /// lookout-library.h.
 export fn lookout_noaa_changed(n: ?*lookout_noaa) c_int {

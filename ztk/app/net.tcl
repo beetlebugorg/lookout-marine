@@ -2,7 +2,11 @@
 #
 #   net::get ID URL COMMAND    loads URL. COMMAND gets BYTES STATUS DONE, one time
 #                              for each piece. DONE is 1 with the last one. STATUS
-#                              is the one of HTTP, or 0 when no whole file came
+#                              is the one of HTTP, or 0 when no whole file came.
+#                              With the last one comes a MARK as well when the
+#                              server gave the file one (ETag). A URL with #MARK
+#                              gets the file only when it changed, and STATUS is
+#                              304 when it did not
 #   net::cancel ID             nobody needs it any more, and COMMAND gets nothing
 #
 #   net::small ID URL COMMAND  the same for many small files, such as the tiles of
@@ -49,9 +53,11 @@ namespace eval net {
     # A thread for one large file. `take` waits until the window has the piece, so a
     # large file is never whole in the memory.
     variable worker {
-        proc take {bytes status done} { catch { thread::send $::window [list net::Took $::id $bytes $status $done] } }
+        proc take {bytes status done {mark ""}} { catch { thread::send $::window [list net::Took $::id $bytes $status $done $mark] } }
         proc load {url hops} {
-            if {[catch { http::geturl $url -binary 1 -blocksize 262144 -headers {Referer https://beetlebug.org/} -handler piece -command [list loaded $url $hops] }]} { take {} 0 1 }
+            set headers {Referer https://beetlebug.org/}
+            if {$::have ne ""} { lappend headers If-None-Match [binary decode hex $::have] }
+            if {[catch { http::geturl $url -binary 1 -blocksize 262144 -headers $headers -handler piece -command [list loaded $url $hops] }]} { take {} 0 1 }
         }
         proc piece {sock token} {
             set bytes [read $sock 262144]
@@ -64,12 +70,15 @@ namespace eval net {
             set status [http::ncode $token]
             set size [http::metaValue $token content-length]
             set to [moved $url $token]
+            set mark [binary encode hex [http::metaValue $token etag]]
             set whole [expr {[http::status $token] eq "ok" && ($size eq "" || $size == $state(currentsize))}]
             http::cleanup $token
             if {$to ne "" && $hops} { after idle [list load $to [expr {$hops - 1}]]; return }
             if {$status in {301 302 303 307 308}} { set whole 0 }
+            # Its length is the one of the file that did not come.
+            if {$status == 304} { set whole [expr {$::have ne ""}] }
             if {![string is integer -strict $status] || ($status < 300 && !$whole) || !$whole && $status < 400} { set status 0 }
-            take {} $status 1
+            take {} $status 1 [expr {$status == 200 ? $mark : ""}]
         }
     }
     # A thread for the small files, one after the other
@@ -106,8 +115,8 @@ proc net::get {id url command} {
     variable loads
     variable common
     variable worker
-    set url [Place $url]
-    if {[catch { thread::create "[list set id $id]; [list set window [thread::id]]; $common; $worker; [list after idle [list load $url 5]]; thread::wait" } thread]} {
+    lassign [split [Place $url] #] url mark
+    if {[catch { thread::create "[list set id $id]; [list set have $mark]; [list set window [thread::id]]; $common; $worker; [list after idle [list load $url 5]]; thread::wait" } thread]} {
         after idle [list {*}$command {} 0 1]
         return
     }
@@ -126,13 +135,13 @@ proc net::cancel {id} {
     catch { thread::release $thread }
 }
 
-proc net::Took {id bytes status done} {
+proc net::Took {id bytes status done {mark ""}} {
     variable loads
     if {![dict exists $loads $id]} return
     lassign [dict get $loads $id] thread command timer
     after cancel $timer
     if {$done} { cancel $id } else { dict set loads $id [list $thread $command [Timer $id]] }
-    {*}$command $bytes $status $done
+    {*}$command $bytes $status $done {*}[expr {$mark eq "" ? {} : [list $mark]}]
 }
 
 proc net::small {id url command} {

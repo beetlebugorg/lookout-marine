@@ -12,14 +12,18 @@ namespace eval looks {
     variable since 0
     # 1 when a person takes a network that can cost money, until the app ends
     variable costs 0
-    # The handle of the watch of the network, and what it said last
-    variable watch ""
+    # 1 after a press on Stop, until a person switches it on again
+    variable stopped 0
+    # What the device said of the network last
     variable network ""
 }
 
 proc looks::start {} {
     variable since 0
     app::on . <<LookoutView>> looks::Moved
+    # Another network can end the wait, or begin it, while the chart is still. A
+    # device that cannot say it gives an error, and there the chart asks.
+    catch { ::ztcl::device watch network -command looks::Network }
     Moved
 }
 
@@ -45,26 +49,20 @@ proc looks::Moved {} {
 # on this device.
 proc looks::Ask {} {
     variable since 0
-    Watch
     ::lookout::noaa look [expr {[On] && ![Costly]}]
     page::refresh Waters
 }
 
-# Another network can end the wait, or begin it, while the chart is still. A
-# device that cannot say it gives an error, and there the chart asks.
-proc looks::Watch {} {
-    variable watch
-    if {[On] == ($watch ne "")} return
-    if {$watch eq ""} { catch { set watch [::ztcl::device watch network -command looks::Network] }; return }
-    catch { ::ztcl::device cancel $watch }
-    set watch ""
-}
 proc looks::Network {state} {
     variable network
     if {$state eq $network} return
     set network $state
+    Save
     Moved
 }
+
+# The list of NOAA has 10 MB, so the look for new editions waits for a free network.
+proc looks::Save {} { ::lookout::noaa saves [Costly] }
 
 # 1 when the network can cost money, or the person asked the device to save it.
 # A device that cannot say it has a network that is free.
@@ -73,20 +71,36 @@ proc looks::Costly {} {
     if {$costs || [catch { ::ztcl::device network } n] || ![string is dict $n]} { return 0 }
     expr {[dict getdef $n connected 0] && ([dict getdef $n metered 0] || [dict getdef $n constrained 0])}
 }
-proc looks::Pay {} { variable costs 1; Ask }
+proc looks::Pay {} { variable costs 1; Save; Ask }
 
 proc looks::Turn {on} {
+    variable stopped 0
     if {$on && !$::noaa::agreed && ![noaa::here]} { noaa::agree looks::Agreed; return }
     ::lookout::noaa looks $on
     Moved
 }
 proc looks::Agreed {} { Turn 1 }
 
+# Stop ends all of it. What a person stopped does not begin again by itself.
+proc looks::Stop {} {
+    variable stopped
+    ::lookout::noaa stop
+    if {![On]} return
+    Turn 0
+    set stopped 1
+    if {[page::at] ne "Waters"} { screen::note "No chart comes by itself any more. You can switch it on again in Charts from NOAA." }
+    page::refresh Waters
+}
+
 proc looks::Switch {s} {
     page::on "Charts of the place I look at" "The app gets them by itself. Free, for the waters of the United States." [dict get $s looks] looks::Turn
-    if {![dict get $s looks]} return
+    variable stopped
+    if {![dict get $s looks]} {
+        if {$stopped} { page::say "You stopped it. Switch it on here when you want it again." }
+        return
+    }
     page::say [Words $s]
-    if {[Costly]} { page::buttons {{"Get them now" looks::Pay}} }
+    if {[Costly]} { page::buttons {{"Use this network until I close Lookout" looks::Pay}} }
 }
 
 # The worst one, and never two.
@@ -102,9 +116,9 @@ proc looks::Words {s} {
         set n [dict get $s lacks]
         return [expr {$n ? "Getting [charts::Count $n chart] for this place." : "Getting more charts."}]
     }
-    if {$look eq "stopped"} { return "You stopped it. It goes on when you move the chart." }
+    if {$look eq "stopped"} { return "You stopped it." }
     if {$look eq "off"} { return "Looking at what this place needs…" }
-    if {[dict get $s lacks]} { return "NOAA does not have [charts::Count [dict get $s lacks] chart] of this place ready." }
+    if {[dict get $s lacks]} { return "[charts::Count [dict get $s lacks] chart] of this place did not come from NOAA." }
     set n 0
     set size 0
     foreach x [::lookout::library list] { if {[dict get $x noaa]} { incr n [dict get $x charts]; incr size [dict get $x size] } }

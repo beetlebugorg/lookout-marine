@@ -11,6 +11,7 @@ import os
 import sys
 import time
 import zipfile
+import zlib
 
 cells, here = sys.argv[1:]
 # The name, the district, and the box: WEST SOUTH EAST NORTH. The two of scale 4
@@ -79,7 +80,15 @@ class Server(http.server.BaseHTTPRequestHandler):
         elif is_on("down"):
             return
         elif name == "ENCProdCat.xml":
-            self.send(200, catalog())
+            # The list has a mark, and who has it gets no body.
+            body = catalog()
+            mark = f'"{zlib.crc32(body):x}:list"'
+            if self.headers.get("If-None-Match") == mark:
+                with open(os.path.join(here, "log"), "a") as f:
+                    f.write("unchanged\n")
+                self.send(304, length=len(body), ETag=mark)
+            else:
+                self.send(200, body, ETag=mark)
         elif name[:-4] in ZIPS:
             body = ZIPS[name[:-4]]
             if name == "US4TE3W0.zip" and is_on("slow"):
