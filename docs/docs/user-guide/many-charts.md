@@ -10,10 +10,62 @@ A coast has hundreds of charts, and some of them change each week. Lookout looks
 after them as one map. This page takes you from the first download to a chart that is
 too old.
 
+## Getting the charts of the place you look at
+
+With one switch, Lookout gets the charts of NOAA for the place on your screen, and new
+editions of the NOAA charts that you have. It is off until you switch it on.
+
+1. Press **Charts** in the bar, and then **Charts from NOAA**.
+2. Switch on **Charts of the place I look at**. The first time, read the three rules of
+   NOAA and press **I agree**.
+3. Move the chart to your harbor, and zoom in. When the chart rests, Lookout gets what is
+   missing there.
+4. Wait until the line under the switch says **All charts for this place are here**.
+
+Lookout gets only the charts that your screen can show at this zoom. From far away, that
+is the wide chart. The chart of the harbor comes when you zoom in. After your place, the
+wide charts of all other waters of the United States come too.
+
+:::warning A place that you did not look at has no detailed chart
+There is no network at sea. Before you leave, get the whole water, as in the next section.
+:::
+
+### Knowing what it costs on the network of a phone
+
+| What comes | Download |
+|---|---|
+| The charts of one harbor | 1 to 5 MB |
+| The wide charts of all waters, one time | 28 MB |
+| The list of all charts of NOAA, one time a day | 10.5 MB |
+
+The numbers are from the list of NOAA of 25 December 2026. For the first row, we counted
+five harbors, from Seattle to Miami, on the screen of a phone.
+
+On a mobile network, or when your device saves data, Lookout says **Not over a network that
+can cost money**, and waits. **Get them now** gets the charts over this network, for each
+place that you look at, until you close the app. The list of NOAA comes over it in any case,
+unless **Look for new editions** is on **Never**.
+
+:::warning Linux and Windows do not tell Lookout what a network costs
+Does your computer use the internet of your phone? Then switch **Charts of the place I look
+at** off, and set **Look for new editions** to **Never**.
+:::
+
+### Reading the line under the switch
+
+| Lookout says | What it means |
+|---|---|
+| **Getting 3 charts for this place** | They are on their way. Until then you see a wider chart with less detail |
+| **All charts for this place are here** | You have what NOAA has. With **by the list of** and a date, the list is older than two days, and NOAA can have newer charts |
+| **Waiting for the network** | The charts that you have still draw. Lookout tries again by itself, at the latest after an hour |
+| **NOAA does not have 2 charts of this place ready** | NOAA lists them, but they did not come. Do not steer by the wider chart there |
+| **This device has little room left** | Lookout leaves about half a gigabyte free. Make room, and it goes on |
+| **You stopped it** | It begins again when you move the chart. To end it, use the switch |
+
 ## Choosing your waters
 
-Press **Charts** in the bar, and then **Charts from NOAA**. Press your water on the
-map, or its name in the list. The line at the bottom says what the choice costs.
+Press **Charts** in the bar, and then **Charts from NOAA**. Under **Get a water before you
+leave**, press your water on the map, or its name in the list. The line at the bottom says what the choice costs.
 
 | Water | Charts | Download |
 |---|---|---|
@@ -102,6 +154,10 @@ Lookout has four messages about a chart that you must not trust.
 | **NOAA has withdrawn charts** | NOAA does not list the chart any more. It gets no updates | Press the line. When NOAA has a chart in its place, press **Get them** at the foot of the page. Leave the water switched on: a press on it switches it off |
 | **Old charts can miss a danger** | A newer file is in your folder, or an older Lookout made the chart | Press the line, press the name of the folder, and then the blue button, such as **Get 2 files ready**. With no such button, the source files are gone: get these charts again |
 | **2 files not ready**, on the page **Charts** | Lookout made no chart from these files yet | Press the name of the folder, and then **Get 2 files ready** |
+
+With **Charts of the place I look at** switched on, Lookout gets new editions by itself, and
+the first message does not come. It comes back when they cannot come, such as with no
+network or on a full disk.
 
 A chart that is old still draws. An old chart with a warning is better than an empty
 sea, but it is not a chart to steer by.
