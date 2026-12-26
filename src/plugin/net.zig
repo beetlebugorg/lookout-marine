@@ -121,6 +121,17 @@ pub fn isLocalHost(host: []const u8) bool {
     };
 }
 
+/// True when a UDP message to this literal stays on the boat: a device on its network,
+/// all of them, or a group of receivers.
+pub fn isLocalTarget(host: []const u8) bool {
+    if (isLocalHost(host)) return true;
+    if (std.mem.eql(u8, host, "255.255.255.255")) return true;
+    // Only a group that no router sends on: 224.0.0.0/24 and 239.0.0.0/8, ff01::, ff02::, ff05::
+    const start = [_][]const u8{ "224.0.0.", "239.", "ff01:", "ff02:", "ff05:" };
+    for (start) |text| if (std.ascii.startsWithIgnoreCase(host, text)) return true;
+    return false;
+}
+
 /// True when an address belongs to no server on the internet: this device, the
 /// boat's own network, the network of a provider, or a group of receivers.
 fn isInside(a: *const Addr) bool {
@@ -154,7 +165,8 @@ fn isInside6(b: [16]u8) bool {
 
 /// The addresses of `host` that a plugin may reach. The grant is for the text of a
 /// host, and the owner of a public name chooses its address. So a public name leads
-/// only to the internet, and never into the network of the boat.
+/// only to the internet, and never into the network of the boat. A device on the boat
+/// with a public IPv6 address looks like the internet here.
 fn resolveFor(host: []const u8, port: u16, out: *[max_addrs]Addr) ![]Addr {
     const n = try resolve(host, port, out);
     if (isLocalHost(host)) return out[0..n];
@@ -251,4 +263,10 @@ test "a dial goes to this device only when the text says so" {
         try t.expectError(error.PublicNameOfLocalAddress, dial(host, port));
         try t.expectError(error.PublicNameOfLocalAddress, dialBlocking(host, port, 1000));
     }
+}
+
+test "a UDP message stays on the boat" {
+    const t = std.testing;
+    for ([_][]const u8{ "127.0.0.1", "192.168.1.255", "255.255.255.255", "239.2.1.1", "224.0.0.251", "FF02::fb" }) |host| try t.expect(isLocalTarget(host));
+    for ([_][]const u8{ "8.8.8.8", "224.0.1.1", "233.1.1.1", "2001:db8::1", "ff0e::1", "0.0.0.0", "" }) |host| try t.expect(!isLocalTarget(host));
 }
