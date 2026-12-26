@@ -81,6 +81,7 @@ error {there is no catalogue yet}
 | `chosen` | 1 when the user chose this water |
 | `newer` | Of `here`, how many have a newer edition or update at NOAA |
 | `waiting` | Of `here`, how many still draw an old edition while the new file is on the device |
+| `older` | Of `here`, how many an older version of Lookout made. Lookout makes them again |
 | `unknown` | Of `here`, how many state no edition, so that nobody can compare them |
 | `same` | When NOAA answered last, in seconds, if each chart of `here` is the one of that answer. 0 in every other case |
 

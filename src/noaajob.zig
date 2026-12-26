@@ -1922,6 +1922,7 @@ pub const RegionInfo = extern struct {
     coming: u8 = 0,
     newer: u32 = 0,
     waiting: u32 = 0,
+    older_engine: u32 = 0,
     unknown: u32 = 0,
     same_at: i64 = 0,
 };
@@ -2380,9 +2381,10 @@ pub const Handle = struct {
         held: u32 = 0,
         held_bytes: u64 = 0,
         /// Of `held`: NOAA has a newer one, the newer one is here and does not
-        /// draw yet, and nobody can compare it.
+        /// draw yet, an older engine made it, and nobody can compare it.
         newer: u32 = 0,
         waiting: u32 = 0,
+        older_engine: u32 = 0,
         unknown: u32 = 0,
     };
 
@@ -2399,7 +2401,9 @@ pub const Handle = struct {
                 h.unknown += 1;
             } else if (isNewer(c, have)) {
                 h.newer += 1;
-            } else if (have.stale) h.waiting += 1;
+            } else if (have.stale) {
+                h.waiting += 1;
+            } else if (have.outdated) h.older_engine += 1;
         }
         return h;
     }
@@ -2431,7 +2435,7 @@ pub const Handle = struct {
         const h = self.holding(cat, district, charts);
         const whole = h.cells != 0 and h.held == h.cells;
         // A list that is cut off can miss a chart of this water.
-        const same = cat.whole and h.held != 0 and h.newer + h.waiting + h.unknown == 0;
+        const same = cat.whole and h.held != 0 and h.newer + h.waiting + h.older_engine + h.unknown == 0;
         const rec = self.readRecord();
         return .{
             .cells = h.cells,
@@ -2443,6 +2447,7 @@ pub const Handle = struct {
             .coming = @intFromBool(self.unfinishedOnDisk() & bit(at) != 0),
             .newer = h.newer,
             .waiting = h.waiting,
+            .older_engine = h.older_engine,
             .unknown = h.unknown,
             .same_at = if (same) self.svc.checked_at else 0,
         };
@@ -5236,7 +5241,9 @@ test "a water is the same as NOAA only when each chart of it draws the newest ed
     const m = h.regionState("d5").?;
     try testing.expectEqual(@as(u32, 5), m.held);
     try testing.expectEqual(@as(u32, 1), m.newer);
-    try testing.expectEqual(@as(u32, 1), m.waiting);
+    // The one of an older engine is no new chart.
+    try testing.expectEqual(@as(u32, 0), m.waiting);
+    try testing.expectEqual(@as(u32, 1), m.older_engine);
     try testing.expectEqual(@as(u32, 1), m.unknown);
     try testing.expectEqual(@as(i64, 0), m.same_at);
     try testing.expect(f.sets.remove(mixed));
@@ -5249,7 +5256,7 @@ test "a water is the same as NOAA only when each chart of it draws the newest ed
     f.settle();
     const s = h.regionState("d5").?;
     try testing.expectEqual(@as(u32, 2), s.held);
-    try testing.expectEqual(@as(u32, 0), s.newer + s.waiting + s.unknown);
+    try testing.expectEqual(@as(u32, 0), s.newer + s.waiting + s.older_engine + s.unknown);
     try testing.expectEqual(@as(i64, 1_700_000_000), s.same_at);
 
     // A read that fails moves no day.
