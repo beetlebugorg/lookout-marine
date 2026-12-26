@@ -47,6 +47,20 @@ pub const Cell = struct {
     band: u8 = 0,
     /// Coverage, from every vertex of every panel.
     box: Box = .{},
+    /// The box of each panel, when it has more than one. The water between two
+    /// panels has no chart.
+    panels: []const Box = &.{},
+
+    /// The boxes that have a chart in them: `box`, or one for each panel.
+    pub fn boxes(self: *const Cell) []const Box {
+        return if (self.panels.len > 0) self.panels else (&self.box)[0..1];
+    }
+
+    /// Is there a chart of this cell in `b`?
+    pub fn touches(self: *const Cell, b: Box) bool {
+        for (self.boxes()) |p| if (p.overlaps(b)) return true;
+        return false;
+    }
 };
 
 /// A cell's coverage as a longitude span and a latitude span.
@@ -375,6 +389,19 @@ fn coverage(alloc: std.mem.Allocator, block: []const u8) !Box {
     };
 }
 
+/// The box of each panel of a cell, or none for a cell with one panel.
+fn panelBoxes(alloc: std.mem.Allocator, block: []const u8) ![]const Box {
+    if (std.mem.count(u8, block, "<panel>") < 2) return &.{};
+    var out: std.ArrayList(Box) = .empty;
+    var it = std.mem.splitSequence(u8, block, "<panel>");
+    _ = it.next();
+    while (it.next()) |p| {
+        const b = try coverage(alloc, p);
+        if (b.known) try out.append(alloc, b);
+    }
+    return out.toOwnedSlice(alloc);
+}
+
 /// The narrowest longitude span containing every one of these points.
 ///
 /// Sort the points and find the widest gap between neighbors. The span is the
@@ -438,6 +465,7 @@ pub fn parse(gpa: std.mem.Allocator, xml: []const u8) !Catalog {
             .district = tagInt(block, "coast_guard_district", u8),
             .band = bandOf(name),
             .box = try coverage(a, block),
+            .panels = try panelBoxes(a, block),
         });
     }
 
@@ -549,10 +577,10 @@ pub fn wanted(alloc: std.mem.Allocator, cat: *const Catalog, view: View, held: [
     const Pick = struct { i: u32, rest: bool, from: f64, away: f64 };
     var picks: std.ArrayList(Pick) = .empty;
     defer picks.deinit(alloc);
-    for (cat.cells, 0..) |c, i| {
+    for (cat.cells, 0..) |*c, i| {
         if (!c.box.known or c.zip_url.len == 0) continue;
         const from = shownFrom(c.scale);
-        const seen = from <= view.zoom and c.box.overlaps(view.box);
+        const seen = from <= view.zoom and c.touches(view.box);
         if (!seen and from > shownFrom(2_300_000)) continue;
         if (isHeld(held, c.name)) continue;
         try picks.append(alloc, .{ .i = @intCast(i), .rest = !seen, .from = from, .away = view.away(c.box) });

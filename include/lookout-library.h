@@ -1130,16 +1130,18 @@ size_t lookout_noaa_region_coverage(lookout_noaa *n, const char *region_id,
 void lookout_noaa_look(lookout_noaa *n, const lookout_noaa_box *seen,
                        double zoom, const char *dest_dir);
 
-/* A chart that the view would show better with and that does not draw yet. A
- * box over the 180th meridian has an east above 180. */
+/* A place that the view would show better with a chart that does not draw yet.
+ * A chart with two panels has two of them. The box goes around the coverage,
+ * which can have a cut corner. A box over the 180th meridian has an east above
+ * 180. */
 typedef struct {
     lookout_noaa_box box;
     uint32_t scale;          /* 1:N, or 0 when NOAA does not say it */
     uint8_t coming;          /* 1 on its way, 0 when it cannot come now */
 } lookout_noaa_missing;
 
-/* The charts that the last view lacks, coarse ones first. Writes at most `cap`
- * and returns how many there are. The place under such a box shows a coarser
+/* The places of the charts that the last view lacks, coarse ones first. Writes
+ * at most `cap` and returns how many there are. The place under such a box shows a coarser
  * chart than the best one, and the shell has to say so. */
 size_t lookout_noaa_look_missing(lookout_noaa *n, lookout_noaa_missing *out,
                                  size_t cap);

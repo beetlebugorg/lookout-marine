@@ -1733,7 +1733,7 @@ pub const Box = extern struct {
     north: f64,
 };
 
-/// A chart that a view would show better with and that does not draw yet. It is
+/// A place that a view would show better with a chart that does not draw yet. It is
 /// lookout-library.h's lookout_noaa_missing. A box over the 180th meridian has
 /// an east above 180.
 pub const Missing = extern struct {
@@ -1881,6 +1881,8 @@ pub const Handle = struct {
     look_reads: ?u32 = null,
     /// The charts that the view lacks, for lookMissing.
     look_lacks: std.ArrayList(Missing) = .empty,
+    /// How many charts these are. One with two panels has two boxes.
+    look_seen: u32 = 0,
 
     pub fn init(alloc: std.mem.Allocator) Handle {
         return .{ .svc = Service.init(alloc) };
@@ -2607,6 +2609,7 @@ pub const Handle = struct {
         self.look_faults = 0;
         self.look_again_at = 0;
         self.look_lacks.clearRetainingCapacity();
+        self.look_seen = 0;
         self.svc.look = .{};
         self.svc.changed = true;
     }
@@ -2699,8 +2702,8 @@ pub const Handle = struct {
     }
 
     /// What to get for `view`: the charts that it lacks, then new editions of
-    /// charts that are here, the ones of the view first, then the overview of the other waters. Fills
-    /// look_lacks on the way. Called with `mu` held.
+    /// charts that are here, the ones of the view first, then the overview of the
+    /// other waters. Fills look_lacks on the way. Called with `mu` held.
     fn lookPicks(self: *Handle, view: noaa.View) ![]Service.Pick {
         const alloc = self.svc.alloc;
         const svc = &self.svc;
@@ -2721,27 +2724,32 @@ pub const Handle = struct {
         const want = try noaa.wanted(alloc, cat, view, draws.items);
         defer alloc.free(want.charts);
         self.look_lacks.clearRetainingCapacity();
+        self.look_seen = @intCast(want.seen);
         for (want.charts[0..want.seen]) |i| {
-            const c = cat.cells[i];
+            const c = &cat.cells[i];
             const absent = svc.isAbsent(c.name);
-            try self.look_lacks.append(alloc, .{
-                .box = .{ .west = c.box.start, .south = c.box.south, .east = c.box.start + c.box.width, .north = c.box.north },
-                .scale = c.scale,
-                .coming = @intFromBool(!absent),
-            });
+            for (c.boxes()) |b| {
+                if (!b.overlaps(view.box)) continue;
+                const west = @mod(b.start + 180, 360) - 180;
+                try self.look_lacks.append(alloc, .{
+                    .box = .{ .west = west, .south = b.south, .east = west + b.width, .north = b.north },
+                    .scale = c.scale,
+                    .coming = @intFromBool(!absent),
+                });
+            }
             if (!absent and !noaa.isHeld(svc.held.items, c.name)) try out.append(alloc, .{ .cell = i });
         }
         const old = try self.managedEditions();
         defer chartsets.Sets.freeHeld(alloc, old);
         // A boat sails on the ones of the view.
         const near = out.items.len;
-        for (cat.cells, 0..) |c, i| {
+        for (cat.cells, 0..) |*c, i| {
             if (c.zip_url.len == 0) continue;
             const h = old[heldIndex(old, c.name) orelse continue];
             const newer = c.edition > h.edition or (c.edition == h.edition and c.update > h.update);
             if (!newer or svc.isAbsent(c.name)) continue;
             const pick: Service.Pick = .{ .cell = @intCast(i), .renews = true };
-            if (c.box.overlaps(view.box)) try out.insert(alloc, near, pick) else try out.append(alloc, pick);
+            if (c.touches(view.box)) try out.insert(alloc, near, pick) else try out.append(alloc, pick);
         }
         for (want.charts[want.seen..]) |i| {
             const name = cat.cells[i].name;
@@ -2757,7 +2765,7 @@ pub const Handle = struct {
         const works = svc.phase == .downloading or svc.outcome == .running or svc.catalog_inflight or self.prep.stage != .none or (self.look_due and !self.look_stopped);
         const looking: Looking = if (waits) svc.look.looking else if (works) .getting else .done;
         for (self.look_lacks.items) |*l| l.coming &= @intFromBool(looking == .getting);
-        const new: LookView = .{ .looking = looking, .missing = @intCast(self.look_lacks.items.len), .again_at = if (waits) self.look_again_at else 0 };
+        const new: LookView = .{ .looking = looking, .missing = self.look_seen, .again_at = if (waits) self.look_again_at else 0 };
         if (std.meta.eql(new, svc.look)) return;
         svc.look = new;
         svc.changed = true;
@@ -5325,4 +5333,34 @@ test "a look gets the missing charts, then the new editions of the view, and the
     try testing.expect(h.svc.plan.items[2].renews and !h.svc.plan.items[1].renews);
     // An old edition draws, so only the two that are not here are missing.
     try testing.expectEqual(2, h.poll().look_missing);
+}
+
+test "a chart with two panels is missing in each panel, and not between them" {
+    var f: ApplyFixture = undefined;
+    try f.init(&.{}, &.{});
+    defer f.deinit();
+    f.h.svc.cat.?.deinit();
+    // The longitudes are as NOAA writes them west of the 180th meridian.
+    f.h.svc.cat = try noaa.parse(testing.allocator,
+        \\<EncProductCatalog><cell><name>US5TK2J2</name><cscale>20000</cscale><edtn>1</edtn><updn>0</updn>
+        \\<zipfile_location>https://x/US5TK2J2.zip</zipfile_location><zipfile_size>1000</zipfile_size>
+        \\<panel><vertex><lat>11.10</lat><long>-190.42</long></vertex><vertex><lat>11.13</lat><long>-190.40</long></vertex></panel>
+        \\<panel><vertex><lat>11.23</lat><long>-190.26</long></vertex><vertex><lat>11.25</lat><long>-190.24</long></vertex></panel>
+        \\</cell></EncProductCatalog>
+    );
+    var view: noaa.View = .{ .zoom = 15, .box = .{ .start = 169.66, .width = 0.01, .south = 11.1, .north = 11.25, .known = true } };
+    f.h.look(view, f.dest);
+    try testing.expectEqual(0, f.rec.ids.items.len);
+    try testing.expectEqual(0, f.h.poll().look_missing);
+
+    view.box.start = 169.5;
+    view.box.width = 0.3;
+    f.h.look(view, f.dest);
+    try testing.expectEqual(1, f.rec.ids.items.len);
+    try testing.expectEqual(1, f.h.poll().look_missing);
+    var lacks: [2]Missing = undefined;
+    try testing.expectEqual(2, f.h.lookMissing(&lacks));
+    try testing.expectApproxEqAbs(169.58, lacks[0].box.west, 1e-6);
+    try testing.expectApproxEqAbs(169.60, lacks[0].box.east, 1e-6);
+    try testing.expectApproxEqAbs(169.74, lacks[1].box.west, 1e-6);
 }
