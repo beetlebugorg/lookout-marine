@@ -80,7 +80,8 @@ proc tuck::back {} {
 proc tuck::Cross {} {
     variable cross
     # Only a cross that moves: one that rests on a thing lets the line go.
-    if {$::hud::where ne $cross} { set cross $::hud::where; if {$cross ne ""} back }
+    set at [lindex $::hud::where 0]
+    if {$at ne $cross} { set cross $at; if {$cross ne ""} back }
 }
 proc tuck::Boat {} {
     variable known

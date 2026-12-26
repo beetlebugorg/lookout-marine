@@ -34,6 +34,8 @@ namespace eval hud {
     }
     # Where a short name says too little: for a screen reader, and in the choice
     variable long {speed "Speed over ground" wind "True wind" apparent "Apparent wind" course "Course over ground" heading "Heading" depth "Depth" water "Speed through the water" warmth "Temperature of the water"}
+    # The name while an age stands beside it in a narrow cell
+    variable tighter {apparent App. heading Hdg water Water warmth Temp.}
     variable order {speed depth wind apparent course heading water warmth}
     # These three are there also when the boat does not send them.
     variable always {speed depth course}
@@ -112,6 +114,7 @@ proc hud::Numbers {} {
         set v [dict get $got $path]
         set text "– –"
         set age ""
+        set from ""
         set state [dict get $v state]
         dict set states $id $state
         # A source can have no value now, as a sounder that lost the bottom: it has
@@ -126,12 +129,13 @@ proc hud::Numbers {} {
             }
             if {$state eq "live" || $seconds < $gone} {
                 set text [Written $format [expr {[dict get $v value] * $factor}]]
-                if {$side ne "" && [dict exists [dict get $got $side] value]} { append unit " " [Side $id [dict get $got $side value]] }
+                # The age of the cell is that of the speed, so an old direction is not there.
+                if {$side ne "" && [dict get $got $side state] eq "live" && [dict exists [dict get $got $side] value]} { set from [Side $id [dict get $got $side value]] }
             }
         }
-        lappend all $numbers.$id [title $id] $text $unit $age
+        lappend all $numbers.$id [title $id] $text $unit $age $from
     }
-    foreach {f name text unit age} $all { Number $f $name $text $unit $age }
+    foreach {f name text unit age from} $all { Number $f $name $text $unit $age $from }
     if {$next} { set ages [after [expr {$next * 1000}] hud::Numbers] }
     # The boat sends something new, so the bar can have other numbers.
     if {[shows 9] ne $was} { set ::screen::form ""; screen::layout }
@@ -146,12 +150,12 @@ proc hud::Written {format n} {
     format [expr {$n >= 99.95 ? "%.0f" : $format}] $n
 }
 
-# Where the wind comes from: "240°", or for the apparent wind "38° P", its angle from
+# Where the wind comes from: "240°", or for the apparent wind "38° port", its angle from
 # the bow to port or starboard.
 proc hud::Side {id n} {
     if {$id ne "apparent"} { return "[format %03d [expr {round($n) % 360}]]°" }
     set n [expr {round($n) % 360}]
-    expr {$n > 180 ? "[expr {360 - $n}]° P" : "$n° S"}
+    expr {$n > 180 ? "[expr {360 - $n}]° port" : "$n° stb"}
 }
 
 proc hud::Age {seconds} {
@@ -161,10 +165,11 @@ proc hud::Age {seconds} {
 }
 
 # A still number draws nothing: each widget gets only what is new.
-proc hud::Number {f name text unit age} {
+proc hud::Number {f name text unit age from} {
+    variable words
     set known [expr {$text ne "– –"}]
     Set $f.value -text $text
-    Set $f.unit -text [expr {$known ? $unit : ""}]
+    set words($f) [expr {$known ? [list $unit [string trim "$unit $from"]] : {{} {}}}]
     if {$age eq ""} {
         app::class $f.value remove old
         place forget $f.age
@@ -175,9 +180,38 @@ proc hud::Number {f name text unit age} {
         place $f.age -in $f.name -relx 1 -x 8 -rely .5 -anchor w
         if {$known} { place $f.dash -in $f.value -relx 0 -rely 1 -y -2 -relwidth 1 -height 2 } else { place forget $f.dash }
     }
-    set words "$name [expr {$known ? [string trim "$text $unit"] : {not known}}]"
-    if {$age ne ""} { append words ", $age old" }
-    if {[dict get [ztk::accessible $f.value] -name] ne $words} { ztk::accessible $f.value -name $words }
+    Fit $f
+    set said "$name [expr {$known ? [string trim "$text [lindex $words($f) 1]"] : {not known}}]"
+    if {$age ne ""} { append said ", $age old" }
+    if {[dict get [ztk::accessible $f.value] -name] ne $said} { ztk::accessible $f.value -name $said }
+}
+
+# What has no room in its cell gets shorter, and nothing is cut: beside an age first the
+# name and then the clock, and beside a number the direction of the wind. The age
+# itself, the thin digits, and the line below them always stay.
+proc hud::Fit {f} {
+    variable words
+    variable data
+    variable tighter
+    if {![info exists words($f)]} return
+    set id [winfo name $f]
+    set name [lindex [dict get $data $id] 0]
+    lassign $words($f) unit whole
+    Set $f.name -text $name
+    Set $f.unit -text $whole
+    set room [winfo width $f]
+    # Not on the screen yet: the bar asks again when it has laid out its cells.
+    if {$room <= 1} return
+    if {[winfo reqwidth $f.value] + 3 + [winfo reqwidth $f.unit] > $room} { Set $f.unit -text $unit }
+    if {[winfo manager $f.age] eq ""} return
+    set tight { expr {[winfo reqwidth $f.name] + $gap + [winfo reqwidth $f.age] >= $room} }
+    set gap 8
+    Set $f.age -image icon-clock
+    if {[eval $tight]} { Set $f.name -text [dict getdef $tighter $id $name] }
+    if {[eval $tight]} { Set $f.age -image "" }
+    if {[eval $tight]} { set gap 4 }
+    if {[eval $tight] && $id eq "course"} { Set $f.name -text Crs }
+    if {[dict get [place info $f.age] -x] != $gap} { place configure $f.age -x $gap }
 }
 
 proc hud::Set {w option value} {

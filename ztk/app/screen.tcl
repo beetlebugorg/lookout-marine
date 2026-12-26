@@ -718,6 +718,7 @@ proc screen::Bar {width h} {
     place .bar.work -x 6 -y 0 -relwidth 1 -width -12 -height 3
     raise .bar.work
     update idletasks
+    foreach id $ids { hud::Fit $n.$id }
 }
 
 proc screen::Rule {name column row lines} {

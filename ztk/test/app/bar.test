@@ -22,11 +22,13 @@ proc crowded {} {
     update idletasks
     set bad {}
     set seen {}
-    foreach w [list .bar.numbers.fix.text .bar.numbers.fix.who .bar.turn {*}[concat {*}[lmap id $::hud::cells { list .bar.numbers.$id.name .bar.numbers.$id.value .bar.numbers.$id.unit }]]] {
+    foreach w [list .bar.numbers.fix.text .bar.numbers.fix.who .bar.turn {*}[concat {*}[lmap id $::hud::cells { list .bar.numbers.$id.name .bar.numbers.$id.value .bar.numbers.$id.unit .bar.numbers.$id.age }]]] {
         if {![winfo ismapped $w]} continue
         lassign [box $w] x y r b
         if {[winfo width $w] < [winfo reqwidth $w] || $r > [lindex [box .bar] 2]} { lappend bad "$w is cut" }
-        foreach {v x2 y2 r2 b2} $seen { if {$x < $r2 && $x2 < $r && $y < $b2 && $y2 < $b} { lappend bad "$w lies on $v" } }
+        # The box of an age is a little higher than its words.
+        set thin [expr {[string match *.age $w] ? 4 : 0}]
+        foreach {v x2 y2 r2 b2} $seen { if {$x < $r2 && $x2 < $r && $y < $b2 - $thin && $y2 < $b - $thin} { lappend bad "$w lies on $v" } }
         lappend seen $w $x $y $r $b
     }
     return $bad
@@ -145,6 +147,65 @@ test bar.tuck-3 {it never goes while the position is lost, and never in a wide o
     drive::Settle
     lappend out [tuck::away] [winfo ismapped .bar.numbers.fix.text]
 } -result {0 0 0 0 0 1}
+
+# Each number with the AGE in seconds, all eight in the bar
+proc aged {size age} {
+    bar $size setup_bar [join $::hud::order ,]
+    set ::core::values [dict map {path v} [dict merge $::all [dict create environment.wind.speedApparent [live 8]]] { dict create value [dict get $v value] age $age state lost }]
+    core::tell Boat
+    drive::Settle
+}
+test bar.old-1 {the age of each number is whole at each size, on nothing else, and the number has its thin digits} -body {
+    set bad {}
+    foreach size $sizes {
+        foreach {age says} {47 {45 s}  95 {1 min}  3560 {59 min}  86000 {23 h}} {
+            aged $size $age
+            foreach x [crowded] { lappend bad "$size $says $x" }
+            foreach id $::hud::order {
+                set f .bar.numbers.$id
+                if {[$f.age cget -text] ne $says || ![winfo ismapped $f.age] || "old" ni [ztk::class $f.value] || [$f.name cget -text] eq ""} { lappend bad "$size $id $says" }
+                foreach part {name value unit age} { if {[winfo x $f.$part] + [winfo reqwidth $f.$part] > [winfo width $f]} { lappend bad "$size $id $says: $part is out of its place, [winfo x $f.$part] + [winfo reqwidth $f.$part] in [winfo width $f]" } }
+            }
+        }
+    }
+    join $bad \n
+} -result {}
+
+test bar.old-2 {a new number has its whole name again} -body {
+    aged 390x844 3560
+    set out [.bar.numbers.water.name cget -text]
+    set ::core::values $::all
+    core::tell Boat
+    drive::Settle
+    list $out [.bar.numbers.water.name cget -text] [winfo ismapped .bar.numbers.water.age] [crowded]
+} -result {Water {Water speed} 0 {}}
+
+test bar.old-3 {an old direction of the wind is not there, beside a new speed of the wind} -body {
+    bar 1280x800 setup_bar speed,wind,apparent
+    dict set ::core::values environment.wind.speedApparent [live 8]
+    dict set ::core::values environment.wind.angleApparent [live 38]
+    core::tell Boat
+    drive::Settle
+    set out [lmap id {wind apparent} { .bar.numbers.$id.unit cget -text }]
+    foreach path {environment.wind.directionTrue environment.wind.angleApparent} { dict set ::core::values $path {value 240 age 900 state lost} }
+    core::tell Boat
+    drive::Settle
+    lappend out {*}[lmap id {wind apparent} { list [.bar.numbers.$id.unit cget -text] [dict get [ztk::accessible .bar.numbers.$id.value] -name] }]
+} -result {{kn 240°} {kn 38° stb} {kn {True wind 12 kn}} {kn {Apparent wind 16 kn}}}
+
+test bar.tuck-4 {a cross that rests lets the line go, also while the boat sails on} -body {
+    bar 390x844 follow off
+    event generate .chart <<ChartMoved>> -data touch
+    drive::Settle
+    set far [.bar.numbers.fix.far cget -text]
+    focus .chart
+    tuck::Now
+    set out [tuck::away]
+    set ::core::fix {state live lon -76.4696 lat 38.9771}
+    core::tell Boat
+    drive::Settle
+    lappend out [expr {[.bar.numbers.fix.far cget -text] ne $far}] [tuck::away]
+} -result {1 1 1}
 
 test bar.menu-1 {the button has the four things that a person needs first, and they work} -body {
     bar 390x844
