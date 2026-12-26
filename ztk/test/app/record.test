@@ -164,6 +164,24 @@ test record-11.1 {a server is the one of the manifest, or it counts with no name
     }
 } -cleanup { set ::guest::all {} } -result {tides.example.org {} local local {} local {} 2000 {} {}}
 
+test record-11.2 {a server that got a URL is in the record that never gets old, and an answer with its bytes too} -setup {
+    fresh
+    core::screen
+    set ::guest::all {a {id a name A module "" rights http hosts {http {tides.example.org slow.example.org}}}}
+    set ::guest::part panel
+    # No plugin runs that takes the answer.
+    set was [info body guest::Hands]
+    proc guest::Hands args {}
+} -body {
+    foreach {url number status bytes} {https://tides.example.org/a?b 7 200 12345 https://slow.example.org/x 8 0 ""} {
+        set handle [guest::do::http-get a $url 5]
+        guest::Opens a $handle ok $number
+        guest::Hear a $handle closed $status $bytes
+    }
+    record::sums
+    list [told first] [told]
+} -cleanup { proc guest::Hands {id handle} $was; set ::guest::all {}; set ::guest::watches {} } -result {{{tried tides.example.org 0 0} {did tides.example.org 0 0} {tried slow.example.org 0 0}} {{tried tides.example.org 1 0} {did tides.example.org 1 0} {tried slow.example.org 1 0} {did tides.example.org 0 5}}}
+
 test record-12 {the page has what was not allowed first, in the words of a sailor} -setup {
     fresh
     core::screen

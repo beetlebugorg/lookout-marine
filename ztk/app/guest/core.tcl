@@ -304,6 +304,9 @@ proc guest::Opens {id handle status value args} {
     if {$status ne "ok"} { Hear $id $handle closed 0 $value; return }
     dict set watches $id $handle number $value
     set conns($id,$value) $handle
+    # A URL carries data out, also to a server that never answers.
+    set w [dict get $watches $id $handle]
+    if {[dict get $w how] in {http web-socket}} { record::reached $id [dict get $w how] [dict get $w server] tried }
     # A port of UDP has nothing to wait for.
     if {[dict get $watches $id $handle how] eq "udp"} { Hear $id $handle opened 0 "" }
 }
@@ -321,11 +324,13 @@ proc guest::Hear {id handle kind status bytes} {
     variable watches
     variable most_news
     set w [dict get $watches $id $handle]
-    if {$kind eq "opened"} {
+    # The answer over HTTP comes in one piece, with the end.
+    set answer [expr {$kind eq "closed" && [dict get $w how] eq "http" && $status > 0}]
+    if {$kind eq "opened" || $answer} {
         record::reached $id [dict get $w how] [dict get $w server]
         record::did $id did [dict get $w how] [dict get $w where]
     }
-    if {$kind eq "data"} { record::more $id did [dict get $w how] [dict get $w where] [string length $bytes] }
+    if {$kind eq "data" || $answer} { record::more $id did [dict get $w how] [dict get $w where] [string length $bytes] }
     set news [dict get $w news]
     # Pieces of one stream become one, so a slow plugin catches up. `guests/lookout.wit`
     # says how long a piece is at most.

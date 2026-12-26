@@ -6,7 +6,8 @@
 #       allowed forbidden   the person switched a right
 #       did refused         it used a right, or wanted one that it does not have
 #       tried               it wants a connection. `did` comes when there is one
-#   record::reached ID RIGHT SERVER   the first time that it got to a server of its manifest
+#   record::reached ID RIGHT SERVER ?WHAT?   the first time that it got to a server of its
+#                                   manifest, or with `tried` that it asked it
 #   record::more ID WHAT RIGHT ABOUT BYTES   and so many more bytes came
 #   record::sums ?ID?               writes how many times it did each thing until now
 #   record::Page ID                 the page "What it did"
@@ -161,7 +162,7 @@ proc record::First {id thing times} {
     return 1
 }
 # The line in `now` has the address and counts, so this one has no times.
-proc record::reached {id right server} { First $id [list did $right $server] 0 }
+proc record::reached {id right server {what did}} { First $id [list $what $right $server] 0 }
 proc record::more {id what right about bytes} {
     variable counts
     set thing [list $what $right [string range $about 0 200]]
@@ -365,8 +366,8 @@ proc record::Words {what right about} {
         draw "Drew on the chart" panel "Showed in the bar" alarm "Alarm:" store "Kept its own data:"
         tcp "Connected to" udp "Listened on port" http "Got data from" web-socket "Got a stream from"
     } $right $right]
-    if {$what eq "tried"} { return "Asked for a connection to $about" }
     if {$about eq "local" && $right in {tcp http web-socket}} { set about "the network of your boat" }
+    if {$what eq "tried"} { return "Asked for a connection to $about" }
     if {$right in {read-boat write-boat}} { set about [Path $about] }
     return [string trimright "$words $about" " :"]
 }
