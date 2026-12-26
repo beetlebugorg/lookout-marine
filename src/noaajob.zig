@@ -168,6 +168,9 @@ const Unpacker = struct {
     skip: [][]u8 = &.{},
 };
 
+/// A transfer that ended, and what it brought.
+const Landed = struct { id: u64, size: u64 };
+
 /// One bin of removed charts and the thread deleting it.
 const Remover = struct {
     thread: std.Thread = undefined,
@@ -307,6 +310,10 @@ pub const Service = struct {
     failed: u32 = 0,
     bytes_done: u64 = 0,
     bytes_total: u64 = 0,
+    /// The furthest share of the bytes a snapshot of this run gave, as
+    /// `most_bytes` of `most_total`. See forward.
+    most_bytes: u64 = 0,
+    most_total: u64 = 0,
     dest: []u8 = &.{},
     /// The districts the download is fetching, so an apply can stop one whose
     /// water was given back. `run_update` marks an update, which fetches by
@@ -329,6 +336,9 @@ pub const Service = struct {
     stage_mu: Lock = .{},
     stage_dest: []u8 = &.{},
     stage: std.ArrayList(Stage) = .empty,
+    /// The transfers that have ended and whose answer adopt has not taken.
+    /// A bundle unpacks for seconds, and its charts count all that time.
+    landed: std.ArrayList(Landed) = .empty,
 
     /// The cells this device already holds, sorted by name, so picking water
     /// that is already downloaded fetches what is missing from it. The Handle
@@ -402,6 +412,7 @@ pub const Service = struct {
         self.reap.deinit(self.alloc);
         self.freeStr(&self.stage_dest);
         self.stage.deinit(self.alloc);
+        self.landed.deinit(self.alloc);
         if (self.cat) |*c| c.deinit();
         self.cat = null;
         self.freeStr(&self.err);
@@ -521,6 +532,7 @@ pub const Service = struct {
                 f.close(std.Io.Threaded.global_single_threaded.io());
                 taken.file = null;
             }
+            if (!taken.broken) self.landed.append(self.alloc, .{ .id = id, .size = taken.size }) catch {};
             return taken;
         }
         return null;
@@ -536,6 +548,17 @@ pub const Service = struct {
         self.stage_dest = own;
     }
 
+    /// Forget a transfer that landed, now that its answer counts.
+    fn unland(self: *Service, id: u64) void {
+        self.stage_mu.lock();
+        defer self.stage_mu.unlock();
+        for (self.landed.items, 0..) |l, i| {
+            if (l.id != id) continue;
+            _ = self.landed.swapRemove(i);
+            return;
+        }
+    }
+
     fn clearStage(self: *Service) void {
         const io = std.Io.Threaded.global_single_threaded.io();
         self.stage_mu.lock();
@@ -546,6 +569,7 @@ pub const Service = struct {
             if (st.dest.len != 0) self.alloc.free(st.dest);
         }
         self.stage.clearRetainingCapacity();
+        self.landed.clearRetainingCapacity();
     }
 
     fn issue(self: *Service, url: []const u8, kind: Kind, job: usize) u64 {
@@ -844,6 +868,8 @@ pub const Service = struct {
         self.failed = 0;
         self.bytes_done = 0;
         self.bytes_total = 0;
+        self.most_bytes = 0;
+        self.most_total = 0;
         self.freeStr(&self.err);
 
         // A district arrives as one zip where it can. NOAA serves a public
@@ -893,6 +919,8 @@ pub const Service = struct {
         self.failed = 0;
         self.bytes_done = 0;
         self.bytes_total = 0;
+        self.most_bytes = 0;
+        self.most_total = 0;
         self.freeStr(&self.err);
 
         // Cell by cell, whatever the count. A reissue is a handful of cells
@@ -1269,6 +1297,7 @@ pub const Service = struct {
                 .catalog => self.tookCatalog(a),
                 .cell => {
                     self.inflight -= 1;
+                    self.unland(a.id);
                     self.tookCell(req.job, a);
                 },
             };
@@ -1489,7 +1518,8 @@ pub const Service = struct {
         return self.pub_state;
     }
 
-    /// What the transfers in flight have brought so far.
+    /// What the transfers in flight have brought so far, and those that wait
+    /// for their unpack.
     ///
     /// Bytes are exact: they are what has been written to the part files. The
     /// chart count is the share of each transfer's bytes that has landed,
@@ -1504,15 +1534,37 @@ pub const Service = struct {
         for (self.stage.items) |st| {
             if (st.broken or st.size == 0) continue;
             bytes += st.size;
-            const job = self.jobOf(st.id) orelse continue;
-            const t = self.plan.items[job];
-            // One cell rounds to nothing, and a transfer with no stated size
-            // has no share to take.
-            if (t.cells <= 1 or t.bytes == 0) continue;
-            const got = @min(st.size, t.bytes);
-            cells += (got * t.cells) / t.bytes;
+            cells += self.cellShare(st.id, st.size);
+        }
+        for (self.landed.items) |l| {
+            bytes += l.size;
+            cells += self.cellShare(l.id, l.size);
         }
         return .{ .cells = std.math.cast(u32, cells) orelse 0, .bytes = bytes };
+    }
+
+    /// The charts that `size` bytes of a transfer stand for. One cell rounds
+    /// to nothing, and a transfer with no stated size has no share to take.
+    fn cellShare(self: *const Service, id: u64, size: u64) u64 {
+        const t = self.plan.items[self.jobOf(id) orelse return 0];
+        if (t.cells <= 1 or t.bytes == 0) return 0;
+        return (@min(size, t.bytes) * t.cells) / t.bytes;
+    }
+
+    /// The bytes to state for `now` of bytes_total, so that a bar only moves
+    /// forward. A transfer that breaks takes its bytes back, and a bundle
+    /// asked for chart by chart changes the total. The bar then waits at the
+    /// share it had until the download passes it.
+    fn forward(self: *Service, now: u64) u64 {
+        const total = self.bytes_total;
+        var give = now;
+        if (self.most_total != 0) {
+            const held = std.math.divCeil(u128, @as(u128, self.most_bytes) * total, self.most_total) catch unreachable;
+            give = @max(give, std.math.cast(u64, held) orelse give);
+        }
+        self.most_bytes = give;
+        self.most_total = total;
+        return give;
     }
 
     /// Which plan entry a request is fetching, for the counts above.
@@ -1534,7 +1586,7 @@ pub const Service = struct {
             .done = @min(self.done + live.cells, total),
             .failed = self.failed,
             .bytes_total = self.bytes_total,
-            .bytes_done = self.bytes_done + live.bytes,
+            .bytes_done = self.forward(self.bytes_done + live.bytes),
             .outcome = @backingInt(self.outcome),
             .run = self.run,
             .retry = @intFromBool(self.retry),
@@ -3126,6 +3178,100 @@ test "a bundle part way down counts the charts its bytes have brought" {
 
     s.cancelAll();
     std.Io.Dir.cwd().deleteTree(std.Io.Threaded.global_single_threaded.io(), dest) catch {};
+}
+
+/// The share of the download a bar shows, in millionths.
+fn testShare(s: State) u64 {
+    return s.bytes_done * 1_000_000 / s.bytes_total;
+}
+
+test "a bundle that landed stays counted while it is unpacked" {
+    const alloc = testing.allocator;
+    const dest = "/tmp/lookout-noaa-landed";
+    std.Io.Dir.cwd().deleteTree(std.Io.Threaded.global_single_threaded.io(), dest) catch {};
+    defer std.Io.Dir.cwd().deleteTree(std.Io.Threaded.global_single_threaded.io(), dest) catch {};
+
+    var rec = Recorder{ .alloc = alloc };
+    defer rec.deinit();
+    var s = Service.init(alloc);
+    defer s.deinit();
+    s.cat = try oneDistrict(alloc, 5, 30);
+    s.phase = .ready;
+    s.setProvider(Recorder.get, null, null, &rec);
+    s.start(&.{5}, dest, false);
+
+    // Two thirds of the stated bytes, which is the whole file. The unpack
+    // waits, so the bundle has landed and nothing of it is stored.
+    s.unpack_work.lock();
+    defer s.cancelAll();
+    defer s.unpack_work.unlock();
+    const body: [20000]u8 = @splat(0);
+    s.respondChunk(rec.ids.items[0], &body, 200, true);
+    const at = s.snapshot();
+    try testing.expectEqual(@as(u64, 20000), at.bytes_done);
+    try testing.expectEqual(@as(u32, 20), at.done);
+    // The count is the bundle's own, and no floor holds it.
+    try testing.expectEqual(@as(u64, 20000), s.inFlight().bytes);
+}
+
+test "the share of a download never falls when a bundle breaks into charts" {
+    const alloc = testing.allocator;
+    const dest = "/tmp/lookout-noaa-one-way";
+    std.Io.Dir.cwd().deleteTree(std.Io.Threaded.global_single_threaded.io(), dest) catch {};
+    defer std.Io.Dir.cwd().deleteTree(std.Io.Threaded.global_single_threaded.io(), dest) catch {};
+
+    var rec = Recorder{ .alloc = alloc };
+    defer rec.deinit();
+    var s = Service.init(alloc);
+    defer s.deinit();
+    s.cat = try oneDistrict(alloc, 5, 30);
+    s.phase = .ready;
+    s.setProvider(Recorder.get, null, null, &rec);
+    s.start(&.{5}, dest, false);
+
+    const half: [15000]u8 = @splat(0);
+    s.respondChunk(rec.ids.items[0], &half, 200, false);
+    var last = testShare(s.snapshot());
+    try testing.expectEqual(@as(u64, 500_000), last);
+
+    // The connection breaks, and each chart is asked for on its own. They
+    // come to more than the bundle said.
+    s.respondChunk(rec.ids.items[0], "", 0, true);
+    s.adopt();
+    s.bytes_total += 7000;
+    try testing.expect(testShare(s.snapshot()) >= last);
+
+    // The bar waits until the charts pass it, and goes on. Each chart comes
+    // in two pieces.
+    const filler: [1300]u8 = @splat('x');
+    const zip = try encunpack.testZip(alloc, &.{.{ .name = "ENC_ROOT/US505000/US505000.000", .data = &filler }});
+    defer alloc.free(zip);
+    var at: usize = 1;
+    var tries: usize = 0;
+    while (s.phase == .downloading and tries < 5000) : (tries += 1) {
+        while (at < rec.ids.items.len) : (at += 1) {
+            for ([_][]const u8{ zip[0..600], zip[600..] }, 0..) |piece, k| {
+                s.respondChunk(rec.ids.items[at], piece, 200, k == 1);
+                const now = testShare(s.snapshot());
+                try testing.expect(now >= last);
+                last = now;
+            }
+        }
+        s.adopt();
+        const now = testShare(s.snapshot());
+        try testing.expect(now >= last);
+        last = now;
+        lock.sleepMs(1);
+    }
+    try testing.expectEqual(Phase.ready, s.phase);
+    try testing.expectEqual(@as(u32, 30), s.snapshot().done);
+    try testing.expect(last > 900_000);
+
+    // A new download starts at nothing.
+    s.cancelAll();
+    s.start(&.{5}, dest, false);
+    try testing.expectEqual(@as(u64, 0), s.snapshot().bytes_done);
+    s.cancelAll();
 }
 
 /// Read a file a test expects to exist. Owned by `alloc`.
