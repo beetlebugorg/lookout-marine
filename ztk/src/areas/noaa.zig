@@ -34,6 +34,7 @@ pub const run = command.area("noaa", .{
     .check = check,
     .look = look,
     .looks = looks,
+    .saves = saves,
     .stop = stop,
 });
 
@@ -51,6 +52,9 @@ pub const Noaa = struct {
     /// When the core gets the next chance to look for new editions. An app on a
     /// panel runs for weeks, and a boat finds its network again after days.
     due_at: i64 = std.math.maxInt(i64),
+    /// True on a network that can cost money. The list of NOAA has 10 MB, and the
+    /// look for new editions waits then.
+    saves: bool = false,
     pace: Pace = .{},
     /// When a look tries again after a fault. The core wakes nobody for it.
     again_at: i64 = std.math.maxInt(i64),
@@ -74,7 +78,7 @@ pub const Noaa = struct {
         if (x.seen != ch.library.changes or ch.clock() >= x.due_at) {
             x.seen = ch.library.changes;
             x.due_at = ch.clock() + hour;
-            _ = x.api.update_due(n);
+            x.due(n);
             changed = true;
         }
         if (ch.clock() >= x.again_at) {
@@ -82,6 +86,11 @@ pub const Noaa = struct {
             changed = true;
         }
         if (changed or x.pace.stands(ch.clock())) x.publish(ch);
+    }
+
+    /// The look for new editions, when it is time for one.
+    fn due(x: *Noaa, n: *core.Noaa) void {
+        if (!x.saves) _ = x.api.update_due(n);
     }
 
     /// When `step` has the next work with no call of the core.
@@ -268,14 +277,17 @@ fn loader(c: Call) Result {
 }
 
 fn give(c: Call) Result {
-    try c.count(4, 4, "id bytes status done");
+    try c.count(4, 5, "id bytes status done ?mark?");
     const x = &command.app.chart.noaa;
     const id: u64 = @bitCast(try c.whole(0));
     const bytes = try ztcl.more.toBytes(c.it, try c.text(1));
     const status = std.math.cast(c_int, try c.whole(2)) orelse 0;
     const done = try c.boolean(3);
+    const mark = if (c.args.len > 4) try c.it.alloc().dupeSentinel(u8, try c.text(4), 0) else null;
     // The core copies the bytes, and takes no lock.
-    if (x.n.load(.acquire)) |n| x.api.http_respond_chunk(n, id, bytes.ptr, bytes.len, status, @intFromBool(done));
+    const n = x.n.load(.acquire) orelse return .empty;
+    if (mark) |m| x.api.http_respond_mark(n, id, m);
+    x.api.http_respond_chunk(n, id, bytes.ptr, bytes.len, status, @intFromBool(done));
     return .empty;
 }
 
@@ -320,6 +332,13 @@ fn looks(c: Call) Result {
     return .empty;
 }
 
+/// 1 on a network that can cost money: no look for new editions by itself.
+fn saves(c: Call) Result {
+    try c.count(1, 1, "bool");
+    try command.app.chart.act(savesJob, try c.boolean(0));
+    return .empty;
+}
+
 fn look(c: Call) Result {
     try c.count(1, 1, "bool");
     try command.app.chart.act(lookJob, try c.boolean(0));
@@ -352,7 +371,7 @@ fn loaderJob(ch: *Chart, words: []const u8) void {
     x.api.set_http_provider(n, Noaa.get, Noaa.cancel, Chart.wake, ch);
     // A download that the last run of the app did not finish goes on.
     if (x.folder) |folder| x.api.@"resume"(n, folder);
-    _ = x.api.update_due(n);
+    x.due(n);
     x.publish(ch);
 }
 fn refreshJob(ch: *Chart, _: void) void {
@@ -373,13 +392,20 @@ fn checkJob(ch: *Chart, cadence: c_int) void {
     const x = &ch.noaa;
     if (x.n.load(.acquire)) |n| {
         x.api.set_update_check(n, cadence);
-        if (!ch.closes) _ = x.api.update_due(n);
+        if (!ch.closes) x.due(n);
     }
     x.publish(ch);
 }
 fn looksJob(ch: *Chart, on: bool) void {
     if (ch.noaa.n.load(.acquire)) |n| ch.noaa.api.set_looks(n, @intFromBool(on));
     ch.noaa.publish(ch);
+}
+fn savesJob(ch: *Chart, on: bool) void {
+    const x = &ch.noaa;
+    if (x.saves == on) return;
+    x.saves = on;
+    if (x.n.load(.acquire)) |n| x.due(n);
+    x.publish(ch);
 }
 /// The charts of what the screen shows, or no more of them.
 fn lookJob(ch: *Chart, on: bool) void {

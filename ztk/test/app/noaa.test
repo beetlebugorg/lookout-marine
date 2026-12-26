@@ -416,10 +416,10 @@ NOAA does not answer. The app tries again in 5 minutes.
 NOAA does not answer. The app tries again in a moment.
 The app cannot save the charts. Is there room on this device?
 This device has little room left, so no chart comes by itself. It goes on when there is more.
-NOAA does not have 1 chart of this place ready.
+1 chart of this place did not come from NOAA.
 Asking NOAA for the list of charts…
 All charts for this place are here.
-You stopped it. It goes on when you move the chart.
+You stopped it.
 All charts for this place are here, by the list of 25 November 2025.}
 
 test noaa.look-3 {the work that nobody ordered locks no button, and its end is no fault} -body {
@@ -453,8 +453,8 @@ test noaa.look-5 {a network that costs money stops it until a person says yes} -
     looks::Ask
     looks::Ask
     set out [list [looked] [drive::sees "Not over a network that can cost money."]]
-    drive::click "Get them now"
-    lappend out [looked] [drive::sees "Get them now"]
+    drive::click "Use this network until I close Lookout"
+    lappend out [looked] [drive::sees "Use this network until I close Lookout"]
 } -cleanup { proc ::looks::Costly {} $::looks_costly } -result {{0 0} 1 1 0}
 
 test noaa.look-7 {old charts are only silent while the new ones truly come} -setup { network 0 } -body {
@@ -468,15 +468,36 @@ test noaa.look-7 {old charts are only silent while the new ones truly come} -set
     lappend out [lindex [noaa::Old] 0]
 } -cleanup { proc ::looks::Costly {} $::looks_costly } -result {3 0 3 3 3 3 3 3 3}
 
+test noaa.look-9 {Stop switches it off, and it stays off when the chart moves} -setup { network 0 } -body {
+    looks noaa {looks 1 look getting lacks 4 work running}
+    looks::Stop
+    set out [list [core::calls {noaa stop}] [core::calls {noaa looks*}] [drive::sees "You stopped it. Switch it on here when you want it again."]]
+    rest
+    looked
+    looks::Moved
+    rest
+    lappend out [looked]
+    looks::Turn 1
+    lappend out [drive::sees "You stopped it. Switch it on here when you want it again."] $::looks::stopped
+} -cleanup { proc ::looks::Costly {} $::looks_costly } -result {{{noaa stop}} {{noaa looks 0}} 1 0 0 0}
+
+test noaa.look-10 {the list of NOAA comes over a costly network only when a person asks} -setup { network 1 } -body {
+    looks noaa {catalog 0}
+    set out [list [core::calls {noaa refresh}] [drive::sees "This network can cost money, so the app did not ask NOAA for the list of charts."]]
+    drive::click "Get the list, 10 MB"
+    lappend out [core::calls {noaa refresh}]
+    network 0
+    looks noaa {catalog 0}
+    lappend out [core::calls {noaa refresh}] [drive::sees "Get the list, 10 MB"]
+} -cleanup { proc ::looks::Costly {} $::looks_costly } -result {{} 1 {{noaa refresh}} {{noaa refresh}} 0}
+
 test noaa.look-8 {another network asks again, also while the chart is still} -setup {
-    # The tests before have a watch of the true device.
-    catch { ::ztcl::device cancel $::looks::watch }
-    set ::looks::watch ""
     set ::looks::network ""
     set ::saved_device [info commands ::ztcl::device]
     if {$::saved_device ne ""} { rename ::ztcl::device ::ztcl::device_before }
     set ::net {connected 1 type cellular metered 1 constrained 0}
     set ::told {}
+    set ::saves {}
     namespace eval ::ztcl {}
     proc ::ztcl::device {verb args} {
         lappend ::told $verb
@@ -486,6 +507,7 @@ test noaa.look-8 {another network asks again, also while the chart is still} -se
     proc net_is {type metered} {
         set ::net [list connected 1 type $type metered $metered constrained 0]
         {*}$::tells $::net
+        lappend ::saves {*}[core::calls {noaa saves*}]
         rest
     }
 } -body {
@@ -504,15 +526,14 @@ test noaa.look-8 {another network asks again, also while the chart is still} -se
     lappend out [looked]
     net_is cellular 1
     lappend out [looked]
-    looks::Turn 0
-    rest
-    lappend out [lsearch -all -inline -not $::told network]
+    # The list of NOAA waits in the same way.
+    lappend out [lsearch -all -inline -not $::told network] $::saves
 } -cleanup {
     rename ::ztcl::device {}
     if {$::saved_device ne ""} { rename ::ztcl::device_before ::ztcl::device }
-    set ::looks::watch ""
     set ::looks::network ""
-} -result {0 3 1 3 0 {} 0 {watch cancel}}
+    looks::Save
+} -result {0 3 1 3 0 {} 0 watch {{noaa saves 0} {noaa saves 1}}}
 
 test noaa.look-6 {with the switch off the core only says what is missing here} -setup { network 0 } -body {
     looks

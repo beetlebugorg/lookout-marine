@@ -39,6 +39,8 @@ page::define Terms noaa::Terms noaa::Title
 proc noaa::Title {} { return "Charts from NOAA" }
 
 proc noaa::start {} {
+    # Before the loader, which looks for new editions at once
+    looks::Save
     ::lookout::noaa loader noaa::Load
     app::on . <<LookoutNoaa>> noaa::Changed
     app::on . <<LookoutLibrary>> noaa::Changed
@@ -71,7 +73,7 @@ proc noaa::Look {} {
         foreach id $ordered { if {$id ni $picked} { lappend picked $id; set touched 1 } }
         set picked [InOrder $picked]
     }
-    if {$s ne "" && ![dict get $s catalog]} { ::lookout::noaa refresh }
+    if {$s ne "" && ![dict get $s catalog] && ![looks::Costly]} { ::lookout::noaa refresh }
 }
 
 proc noaa::Chosen {s} {
@@ -160,8 +162,8 @@ proc noaa::Page {} {
     if {[here]} {
         page::head "Look for new editions"
         page::pick "" "" {never Never start "Each start" daily "Each day"} [dict get $s check] {::lookout::noaa check}
-        page::say [Looked $s]
-        if {![Busy $s] && [dict get $s catalog]} { page::buttons {{"Get all of them again" noaa::Again}} }
+        page::say "[Looked $s][expr {[dict get $s check] ne "never" && [looks::Costly] ? " Not over a network that can cost money." : ""}]"
+        if {![Busy $s] && [dict get $s catalog]} { page::buttons [list [list "Look now[Large]" {::lookout::noaa refresh}] {"Get all of them again" noaa::Again}] }
     }
     page::foot
     Foot $s
@@ -184,13 +186,18 @@ proc noaa::Foot {s} {
         set cost {}
         lassign [Far $s] done total text
         page::bar $done $total $text
-        page::buttons {{Stop {::lookout::noaa stop}}}
+        page::buttons {{Stop looks::Stop}}
         return
     }
     if {![dict get $s catalog]} {
+        if {![dict get $s reading] && [dict get $s problem] eq "" && [looks::Costly]} {
+            page::say "This network can cost money, so the app did not ask NOAA for the list of charts."
+            page::buttons [list [list "Get the list[Large]" {::lookout::noaa refresh} main]]
+            return
+        }
         if {[dict get $s reading] || [dict get $s problem] eq ""} { page::say "Asking NOAA for the list of charts…"; return }
         page::state "The list of charts did not come" "[Sentence [dict get $s problem]] Look at the connection to the internet." "" bad
-        page::buttons {{"Try again" {::lookout::noaa refresh} main}}
+        page::buttons [list [list "Try again[Large]" {::lookout::noaa refresh} main]]
         return
     }
     if {[dict get $s own]} {} elseif {[dict get $s work] in {failed refused}} { page::state "The charts did not come" [Sentence [dict get $s reason]] "" bad } \
@@ -217,6 +224,8 @@ proc noaa::Foot {s} {
         page::say "[charts::Count [dict get $c here] chart], all here"
     }
 }
+# How much the list of NOAA is, where that can cost money
+proc noaa::Large {} { expr {[looks::Costly] ? ", 10 MB" : ""} }
 proc noaa::Sentence {text} {
     if {$text eq ""} { return "" }
     string cat [string toupper $text 0 0] [expr {[string index $text end] in {. !} ? "" : "."}]
@@ -359,7 +368,7 @@ proc noaa::Progress {} {
     set s [::lookout::noaa state]
     if {$s eq ""} { return {state idle} }
     set p [dict create state [dict get {none idle running working done done empty done stopped stopped failed failed refused failed} [dict get $s work]] \
-        path "Charts from NOAA" reason [dict get $s reason] stop {::lookout::noaa stop}]
+        path "Charts from NOAA" reason [dict get $s reason] stop looks::Stop]
     lassign [Far $s] done total text
     if {[dict get $s own]} {
         # Nobody ordered it, so an end without charts is no news. The page says it.
