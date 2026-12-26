@@ -420,13 +420,16 @@ pub const Library = struct {
         if (end == .failed and l.fresh) if (l.find(s, path)) |set| if (set.charts + set.pictures == 0) {
             _ = l.api.remove(s, path);
         };
+        // The list without this one is on the disk before a person sees the end: an app
+        // that closes at once then does not do it again. `save` leaves out what stopped.
+        l.stopped = true;
+        l.save();
         l.publish();
         l.show(end, why);
         if (end == .failed) l.blame(path, why) catch {};
         l.gpa.free(l.queue.orderedRemove(0).path);
         l.phase = .idle;
         l.stopped = false;
-        l.save();
     }
 
     fn blame(l: *Library, path: [:0]const u8, why: []const u8) Allocator.Error!void {

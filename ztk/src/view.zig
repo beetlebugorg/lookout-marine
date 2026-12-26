@@ -9,6 +9,7 @@ const ztk = @import("ztk");
 const ztcl = @import("ztcl");
 const chart = @import("chart.zig");
 const surface = @import("surface.zig");
+const way = @import("way.zig");
 const Widget = ztk.widget.Widget;
 
 pub var ch: *chart.Chart = undefined;
@@ -17,26 +18,43 @@ pub var screen: *surface.Screen = undefined;
 /// The widget that is there, or null.
 var shown: ?*Widget = null;
 
-/// The id of the external image.
-const image_id = 1;
 /// The renderer of ztk says only after its draw that it cannot sample a
 /// texture, and a still chart has no next frame that would tell. So a timer
 /// looks after each frame, so many times.
 const looks = 100;
 const look_us = 50_000;
 
+/// A frame that shows, as the external image `id` of ztk
+const Picture = struct {
+    id: u32,
+    /// In pixels. 0 while there is none.
+    w: u32 = 0,
+    h: u32 = 0,
+    /// The frame, when it is one. ztk has the use of the texture.
+    pixels: ?[]u8 = null,
+    texture: ?*ztk.external.Texture = null,
+};
+
 const Data = struct {
     /// The size that the chart has.
     sent: chart.Size = .{ .w = 0, .h = 0 },
-    /// Of the frame that shows, in pixels.
-    w: u32 = 0,
-    h: u32 = 0,
-    /// The frame that shows, when it is one. ztk has the use of the texture.
-    pixels: ?[]u8 = null,
-    texture: ?*ztk.external.Texture = null,
+    /// The newest one, and on a long way the last one of the old view.
+    picture: Picture = .{ .id = 1 },
+    old: Picture = .{ .id = 2 },
+    /// The number of the long way of `picture`
+    trip: u32 = 0,
+    motion: ?way.Motion = null,
+    /// A picture of the new view is there.
+    came: bool = false,
+    /// When the last picture of the motion was drawn, in ms
+    drawn: i64 = 0,
+    beat: ?ztk.loop.TimerId = null,
     looks: u32 = 0,
     timer: ?ztk.loop.TimerId = null,
 };
+
+/// The motion looks after its next picture so often. The screen sets the pace.
+const beat_us = 4_000;
 
 const specs = [_]ztk.options.Spec{
     .{ .name = "-background", .db_name = "background", .db_class = "Background", .type = .color, .default = "#93aebb", .from_style = true, .style_prop = .background },
@@ -73,43 +91,122 @@ fn create(it: *ztcl.Interp, argv: []const ztcl.Value, site: ?*ztcl.interp.Cmd) z
 pub fn refresh() void {
     const w = shown orelse return;
     const d = data(w);
-    const f = screen.take() orelse return;
+    const news = screen.take();
+    const leap = news.leap;
+    const frame = news.frame;
+    // A last frame of the old view can come together with the way from it.
+    const late = if (frame) |f| leap != null and f.trip == d.trip else false;
+    if (late) show(w, frame.?);
+    if (leap) |l| begin(w, l);
+    if (frame) |f| if (!late) {
+        if (d.motion != null and f.trip != d.trip) d.came = true;
+        d.trip = f.trip;
+        show(w, f);
+    };
+}
+
+/// The last picture stays as the old one, and the next frame gets the other id.
+fn begin(w: *Widget, l: way.Way) void {
+    const d = data(w);
+    const next: way.Motion = .after(d.motion, d.came, l, .{ @floatFromInt(d.sent.w), @floatFromInt(d.sent.h) });
+    if (d.motion == null or d.came) {
+        if (d.picture.w == 0) return;
+        drop(w, &d.old);
+        std.mem.swap(Picture, &d.old, &d.picture);
+    }
+    d.came = false;
+    d.motion = next;
+    d.drawn = ch.clock();
+    if (d.beat == null) d.beat = w.app.loop.addNative(beat_us, onBeat, w) catch null;
+    // With no timer nothing would end it.
+    if (d.beat == null) land(w);
+}
+
+/// The motion is over: only the newest picture is left. With none of the new
+/// view the old one stays.
+fn land(w: *Widget) void {
+    const d = data(w);
+    d.motion = null;
+    if (d.beat) |t| _ = w.app.loop.cancel(t);
+    d.beat = null;
+    if (d.came) drop(w, &d.old) else std.mem.swap(Picture, &d.old, &d.picture);
+    d.came = false;
+    w.invalidate(.{ .style = false, .measure = false, .layout = false, .paint = true });
+}
+
+/// A hand has the chart now. It is at the place where the core has it.
+pub fn arrive() void {
+    const w = shown orelse return;
+    screen.dropLeap();
+    if (data(w).motion != null) land(w);
+}
+
+/// The long way that is on now
+pub fn motion() ?way.Motion {
+    return data(shown orelse return null).motion;
+}
+
+fn onBeat(ctx: ?*anyopaque) void {
+    const w: *Widget = @ptrCast(@alignCast(ctx.?));
+    const d = data(w);
+    d.beat = null;
+    if (d.motion == null) return;
+    const now = ch.clock();
+    d.motion.?.tick(@as(f64, @floatFromInt(now - d.drawn)) / 1000, d.came);
+    d.drawn = now;
+    if (d.motion.?.done()) return land(w);
+    w.invalidate(.{ .style = false, .measure = false, .layout = false, .paint = true });
+    d.beat = w.app.loop.addNative(beat_us, onBeat, w) catch null;
+    if (d.beat == null) land(w);
+}
+
+fn show(w: *Widget, f: surface.Frame) void {
+    const d = data(w);
+    const p = &d.picture;
     const ext = &w.app.atlas.ext;
     const gpa = w.app.gpa;
     look(d);
     switch (f.of) {
         .texture => |t| {
             defer t.release();
-            ext.show(gpa, image_id, t) catch return;
-            freePixels(d);
-            d.texture = t;
+            ext.show(gpa, p.id, t) catch return;
+            freePixels(p);
+            p.texture = t;
             d.looks = looks;
             if (d.timer == null) d.timer = w.app.loop.addNative(look_us, onTimer, w) catch null;
         },
-        .pixels => |p| {
+        .pixels => |px| {
             // `set` keeps the slice, so the old one is free only after it.
-            ext.set(gpa, image_id, f.w, f.h, p) catch return screen.giveBack(p);
-            freePixels(d);
-            d.pixels = p;
-            d.texture = null;
-            ext.mark(gpa, image_id, .{ 0, 0, f.w, f.h }) catch {};
+            ext.set(gpa, p.id, f.w, f.h, px) catch return screen.giveBack(px);
+            freePixels(p);
+            p.pixels = px;
+            p.texture = null;
+            ext.mark(gpa, p.id, .{ 0, 0, f.w, f.h }) catch {};
         },
     }
-    d.w = f.w;
-    d.h = f.h;
+    p.w = f.w;
+    p.h = f.h;
     w.invalidate(.{ .style = false, .measure = false, .layout = false, .paint = true });
 }
 
-fn freePixels(d: *Data) void {
-    if (d.pixels) |p| screen.giveBack(p);
-    d.pixels = null;
+/// Ends a picture that shows no more.
+fn drop(w: *Widget, p: *Picture) void {
+    if (p.w == 0) return;
+    w.app.atlas.ext.drop(w.app.gpa, p.id) catch {};
+    freePixels(p);
+    p.* = .{ .id = p.id };
+}
+
+fn freePixels(p: *Picture) void {
+    if (p.pixels) |x| screen.giveBack(x);
+    p.pixels = null;
 }
 
 /// Ends the textures when ztk refused the one that shows.
 fn look(d: *Data) void {
-    const t = d.texture orelse return;
+    const t = d.picture.texture orelse return;
     if (!t.refused.load(.acquire)) return;
-    d.texture = null;
+    d.picture.texture = null;
     ch.act(refuseJob, {}) catch {};
 }
 
@@ -124,7 +221,7 @@ fn onTimer(ctx: ?*anyopaque) void {
     d.timer = null;
     look(d);
     d.looks -|= 1;
-    if (d.looks > 0 and d.texture != null) d.timer = w.app.loop.addNative(look_us, onTimer, w) catch null;
+    if (d.looks > 0 and d.picture.texture != null) d.timer = w.app.loop.addNative(look_us, onTimer, w) catch null;
 }
 
 fn data(w: *const Widget) *Data {
@@ -147,6 +244,9 @@ fn teardown(w: *Widget) void {
     const d = data(w);
     if (d.timer) |t| _ = w.app.loop.cancel(t);
     d.timer = null;
+    if (d.beat) |t| _ = w.app.loop.cancel(t);
+    d.beat = null;
+    d.motion = null;
     if (shown == w) {
         shown = null;
         screen.setViewed(false);
@@ -155,8 +255,8 @@ fn teardown(w: *Widget) void {
 
 fn deinit(w: *Widget) void {
     const d = data(w);
-    w.app.atlas.ext.drop(w.app.gpa, image_id) catch {};
-    freePixels(d);
+    drop(w, &d.picture);
+    drop(w, &d.old);
     w.app.gpa.destroy(d);
     w.data = null;
 }
@@ -180,15 +280,54 @@ fn paint(w: *Widget, b: *ztk.scene.Builder) anyerror!void {
     if (!std.meta.eql(size, d.sent)) {
         try ch.act(chart.Chart.resize, size);
         d.sent = size;
+        // The two pictures have the old size.
+        if (d.motion != null) land(w);
     }
-    if (d.w == 0) return;
     // A frame of the last size keeps its own size until the next one comes.
     b.pushClip(r);
     defer b.popClip();
-    try b.external(.{
+    const m = d.motion orelse return picture(b, r, &d.picture, null, st.opacity);
+    // The one with less detail is below, and it fills the screen.
+    if (m.kind == .closer) try picture(b, r, &d.old, m.old(), st.opacity);
+    if (d.came) try picture(b, r, &d.picture, m.new(), st.opacity);
+    if (m.kind != .closer) try picture(b, r, &d.old, m.old(), st.opacity);
+}
+
+fn picture(b: *ztk.scene.Builder, r: ztk.geom.Rect, p: *const Picture, layer: ?way.Layer, opacity: f32) !void {
+    if (p.w == 0) return;
+    const box: ztk.geom.Rect = .{
         .x = r.x,
         .y = r.y,
-        .w = @intFromFloat(@round(@as(f32, @floatFromInt(d.w)) / b.scale)),
-        .h = @intFromFloat(@round(@as(f32, @floatFromInt(d.h)) / b.scale)),
-    }, image_id, d.w, d.h, st.opacity);
+        .w = @intFromFloat(@round(@as(f32, @floatFromInt(p.w)) / b.scale)),
+        .h = @intFromFloat(@round(@as(f32, @floatFromInt(p.h)) / b.scale)),
+    };
+    const l = layer orelse return b.external(box, p.id, p.w, p.h, opacity);
+    if (l.opacity <= 0) return;
+    // The map of ztk is in pixels of the window, and that of the way in points
+    // of the widget.
+    const at = b.deviceRect(box);
+    if (l.map.turn == 0) {
+        // With no turn it is a rectangle. A CPU renderer draws that many times
+        // faster than a map. The quad takes parts of a point, which `external`
+        // cannot.
+        const quads = &b.scene.quads;
+        const before = quads.items.len;
+        if (b.record) |rec| rec.broken = true;
+        try b.external(box, p.id, p.w, p.h, opacity * @as(f32, @floatCast(l.opacity)));
+        const scaled: f32 = @floatCast(l.map.scale);
+        for (quads.items[before..]) |*q| q.rect = .{
+            at[0] + @as(f32, @floatCast(l.map.x)) * b.scale,
+            at[1] + @as(f32, @floatCast(l.map.y)) * b.scale,
+            at[2] * scaled,
+            at[3] * scaled,
+        };
+        return;
+    }
+    const c: f32 = @floatCast(@cos(l.map.turn) * l.map.scale);
+    const s: f32 = @floatCast(@sin(l.map.turn) * l.map.scale);
+    const x: f32 = @floatCast(l.map.x * b.scale);
+    const y: f32 = @floatCast(l.map.y * b.scale);
+    try b.pushTransform(.{ c, s, -s, c, at[0] + x - c * at[0] + s * at[1], at[1] + y - s * at[0] - c * at[1] });
+    defer b.popTransform();
+    try b.external(box, p.id, p.w, p.h, opacity * @as(f32, @floatCast(l.opacity)));
 }

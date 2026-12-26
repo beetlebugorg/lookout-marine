@@ -7,6 +7,7 @@ const c = @import("c.zig");
 const answer = @import("answer.zig");
 const chart = @import("chart.zig");
 const command = @import("command.zig");
+const way = @import("way.zig");
 const testing = std.testing;
 
 /// The list of sets and the work on them. A set is read at the second look,
@@ -1442,6 +1443,42 @@ test "a move glides from the view of before, and with no time for it each move i
     try r.until("lookout::chart view", "5.0 5.0 4.0 0.0");
     try testing.expectEqual(1, r.core.glided.lon);
     try testing.expect(!r.core.eased);
+}
+
+test "a long way goes to the widget, with the place of the old view in the new one" {
+    var r: Rig = undefined;
+    try rig(&r);
+    defer r.deinit();
+    const Got = struct {
+        var last: ?way.Way = null;
+        fn leap(_: ?*anyopaque, w: way.Way) void {
+            last = w;
+        }
+    };
+    Got.last = null;
+    r.ch.surface.leap = Got.leap;
+    _ = try r.it.eval("lookout::chart glide 0.4; lookout::chart go 1 2 -zoom 7 -ease 0");
+    try r.until("lookout::chart view", "1.0 2.0 7.0 0.0");
+    // Two levels and a small step: a glide of the core
+    _ = try r.it.eval("lookout::chart go 2 2 -zoom 9");
+    try r.until("lookout::chart view", "2.0 2.0 9.0 0.0");
+    try testing.expectEqual(0.4, r.core.glide);
+    try testing.expectEqual(null, Got.last);
+    r.core.glide = 0;
+    _ = try r.it.eval("lookout::chart go 12 2 -zoom 12");
+    try r.until("lookout::chart view", "12.0 2.0 12.0 0.0");
+    try testing.expectEqual(0, r.core.glide);
+    const w = Got.last.?;
+    try testing.expectEqual(0.4, w.seconds);
+    try testing.expectApproxEqAbs(8, w.map.scale, 1e-9);
+    // The stand-in draws a degree with two points, from its middle.
+    const mid = w.map.of(.{ @as(f64, @floatFromInt(r.ch.size.w)) / 2, @as(f64, @floatFromInt(r.ch.size.h)) / 2 });
+    try testing.expectApproxEqAbs(-20, mid[0], 1e-6);
+    try testing.expectApproxEqAbs(0, mid[1], 1e-6);
+    // With less motion the widget still fades.
+    _ = try r.it.eval("lookout::chart glide 0; lookout::chart go 1 2 -zoom 2");
+    try r.until("lookout::chart view", "1.0 2.0 2.0 0.0");
+    try testing.expectEqual(0, Got.last.?.seconds);
 }
 
 test "a slow frame does not hold the main thread, and the moves that wait become one" {

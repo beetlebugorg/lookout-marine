@@ -15,6 +15,7 @@
 //! the tile sources feed it, and its camera is the one camera. This file holds
 //! no scene and no GPU handle.
 const std = @import("std");
+const background = @import("background.zig");
 const stackprobe = @import("stackprobe.zig");
 const builtin = @import("builtin");
 const cc = @import("c.zig").c;
@@ -2748,11 +2749,13 @@ pub const Lookout = struct {
     }
     /// A zoom ends a glide that zooms too. One that only moves goes on.
     fn zoomByHand(self: *Lookout) void {
+        background.handMoved();
         if (self.glide.zoom1 != null or !self.follow.on) self.moveByHand();
     }
     /// A move ends the way of a glide, and its turn goes on. With follow or
     /// course-up on, the boat says at once where the chart is and how it lies.
     fn moveByHand(self: *Lookout) void {
+        background.handMoved();
         if (self.follow.on or self.follow.course_up) self.glide.stop() else self.glide.letGo();
     }
     pub fn zoomAtLogical(self: *Lookout, dzoom: f64, x_pt: f32, y_pt: f32) void {
@@ -2785,6 +2788,7 @@ pub const Lookout = struct {
         const cy = sz[1] * 0.5;
         const a0 = std.math.atan2(@as(f64, prev_y - cy), @as(f64, prev_x - cx));
         const a1 = std.math.atan2(@as(f64, cur_y - cy), @as(f64, cur_x - cx));
+        background.handMoved();
         self.glide.stop();
         self.follow.course_up = false; // the mariner turned the chart by hand
         self.cam.rotation += a1 - a0;

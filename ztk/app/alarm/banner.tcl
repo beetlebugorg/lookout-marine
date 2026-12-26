@@ -6,6 +6,9 @@
 # alarm that it shows, or the boat, is under its place at the top. It moves only for
 # that, and never under a finger.
 #
+# A long name of the thing under the cross pushes it down (app/screen.tcl). It does not
+# go up again while an alarm waits for its answer, so OK stays where the eye saw it.
+#
 #   alarm::watch COMMAND         reads the alerts, and runs COMMAND when the
 #                                banner has another size
 #   alarm::place X Y WIDTH ROWS FOOT  shows at most ROWS of them with the middle at
@@ -46,6 +49,8 @@ namespace eval alarm {
     # True while a finger is on the glass
     variable finger 0
     variable next ""
+    # True while something is down on the banner
+    variable pressed 0
     # The timer while OK answers nothing
     variable moved ""
     # The words for the place of the vessel of each alert, by the id of the alert
@@ -63,10 +68,28 @@ proc alarm::watch {command} {
     variable said {}
     variable shown ""
     app::on . <<LookoutAlerts>> alarm::Read
+    set ::siren::changed alarm::Heard
     bind all <<TouchBegan>> {+set ::alarm::finger 1}
-    bind all <<TouchEnded>> {+set ::alarm::finger 0}
+    bind all <<TouchEnded>> {+set ::alarm::finger 0; alarm::Up}
+    bind all <ButtonPress-1> {+alarm::Down %W}
+    bind all <ButtonRelease-1> {+alarm::Up}
+    variable pressed 0
     Read
 }
+
+# While a finger or a mouse button is down on the banner, the screen keeps its places
+# (app/screen.tcl). So the OK that a person pressed is still there when it goes up.
+proc alarm::Down {w} {
+    variable pressed [string match .alert* $w]
+}
+proc alarm::Up {} {
+    variable pressed
+    if {!$pressed} return
+    set pressed 0
+    # The press does its work first.
+    after idle screen::Free
+}
+proc alarm::pressed {} { variable pressed; expr {$pressed && [winfo exists .alert]} }
 
 proc alarm::Read {} {
     variable open
@@ -75,7 +98,8 @@ proc alarm::Read {} {
     variable changed
     set new {}
     foreach a [::lookout::alert list] {
-        if {[dict get $a acknowledged]} continue
+        # One that comes back after its answer got worse, so it is news again.
+        if {[dict get $a acknowledged]} { dict unset told [dict get $a id]; continue }
         set ended [dict getdef $a ended 0]
         set words [if {$ended} { Over [dict get $a title] [dict get $a body] [dict get $a raised] $ended } else { Words [dict get $a title] [dict get $a body] }]
         lappend new [list [dict get $a id] [dict get $a severity] {*}$words [expr {$ended != 0}] [dict getdef $a place 0]]
@@ -86,16 +110,27 @@ proc alarm::Read {} {
     if {$new eq $open && $before == [siren::works]} return
     Moved $open $new
     set open $new
-    # A screen reader says each one when it comes, when it is over, and when it comes
-    # back.
+    # A screen reader says each one when it comes, when it is over, when it comes back,
+    # and when it gets worse.
     foreach a $open {
         lassign $a id severity title body ended
-        if {[dict exists $told $id] && [dict get $told $id] == $ended} continue
-        dict set told $id $ended
+        set rank [lsearch -exact {notice warning alarm} $severity]
+        if {[dict exists $told $id]} {
+            lassign [dict get $told $id] before high
+            if {$before == $ended && $rank <= $high} continue
+        }
+        dict set told $id [list $ended $rank]
         set said [lsearch -all -inline -exact -not $said $id]
         ztk::announce "$title. $body" -politeness assertive
     }
     {*}$changed
+}
+
+# The sound came or went. The banner is made anew for that, so not under a finger.
+proc alarm::Heard {} {
+    variable finger
+    variable changed
+    if {$finger} { after 200 alarm::Heard } else { {*}$changed }
 }
 
 # The words of a plugin say "AIS CPA alarm" and "AtoN off position". These say
@@ -260,6 +295,12 @@ proc alarm::place {x y width rows foot} {
     expr {$side eq "top" ? $high : 0}
 }
 
+# Where its upper edge is when it stands at the foot, also while it still glides there
+proc alarm::upper {} {
+    variable places
+    lindex [dict get $places foot] 1
+}
+
 # If it stands at the foot
 proc alarm::low {} {
     variable side
@@ -280,7 +321,10 @@ proc alarm::Put {side x y width foot} {
         foreach part $parts { pack $part -fill x -side $edge -pady 4 }
         if {[Bad]} { Paint $parts $side }
     }
-    ::place .alert -x $x -y [expr {$side eq "top" ? $y : $foot}] -anchor [expr {$side eq "top" ? "n" : "s"}] -width $width
+    # Its place changes when a page opens or closes below it, and when it goes to the
+    # other edge: it glides there. With the same edge and height it follows at once.
+    set at [expr {$side eq "top" ? $y : $foot}]
+    motion::put .alert $side,$at -x $x -y $at -anchor [expr {$side eq "top" ? "n" : "s"}] -width $width -height {}
 }
 
 # The second sentence stands in the line of the first one when there is room. On a

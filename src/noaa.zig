@@ -1291,11 +1291,20 @@ test "a view over the 180th meridian needs the charts of both sides" {
     try expectWanted(&cells, view, &.{}, 2, &.{ "east side", "west side" });
 }
 
-test "a chart that NOAA cancelled is not in the list" {
-    var cat = try parse(testing.allocator, "<C><cell><name>US5MD1MC</name><status>Active</status></cell><cell><name>US5MD2MC</name><status>Cancelled</status></cell></ProductCatalog>");
+test "a chart that NOAA cancelled is withdrawn, and no water loads or counts it" {
+    const at = "<status>Cancelled</status><cscale>20000</cscale><edtn>12</edtn>";
+    const text = try std.mem.replaceOwned(u8, testing.allocator, sample, "<cscale>20000</cscale><edtn>12</edtn>", at);
+    defer testing.allocator.free(text);
+    var cat = try parse(testing.allocator, text);
     defer cat.deinit();
-    try testing.expectEqual(1, cat.cells.len);
-    try testing.expect(cat.whole);
-    const held = [_]Installed{.{ .name = "US5MD2MC", .edition = 1, .update = 0 }};
+    try testing.expect(cat.whole and cat.find("US5MD2MC") == null);
+    // One chart is left. Its neighbor touched only the cancelled one.
+    const plan = try planFetches(testing.allocator, &cat, &.{5}, &.{}, false);
+    defer testing.allocator.free(plan);
+    try testing.expectEqual(1, plan.len);
+    const picked = try selectRegions(testing.allocator, &cat, &.{5});
+    defer testing.allocator.free(picked);
+    try testing.expectEqual(1, cost(&cat, picked, &.{}).cells);
+    const held = [_]Installed{.{ .name = "US5MD2MC", .edition = 12, .update = 0 }};
     try testing.expectEqual(1, withdrawn(&cat, &held, 1));
 }

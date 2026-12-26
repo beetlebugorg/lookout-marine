@@ -308,6 +308,14 @@ pub const Service = struct {
     user: ?*anyopaque = null,
 
     cat: ?noaa.Catalog = null,
+    /// The cells of each district's region in `cat`, by
+    /// `noaa.selectRegions`. The picker asks after every region each time
+    /// the state changes, and during a bake it changes with each chart. One
+    /// selection compares thousands of cells with each other, and a phone
+    /// spent most of a core on them while its chart waited for frames.
+    regions: [256]?[]u32 = @splat(null),
+    /// The cells of the catalog `regions` came from.
+    regions_of: ?[*]const noaa.Cell = null,
     checked_at: i64 = 0,
     /// Counts the catalog reads from the network that succeeded. 0 while the
     /// catalog in hand is the cached one, which can predate a reissue.
@@ -457,6 +465,7 @@ pub const Service = struct {
         self.reap.deinit(self.alloc);
         self.freeStr(&self.stage_dest);
         self.stage.deinit(self.alloc);
+        self.dropRegions();
         if (self.cat) |*c| c.deinit();
         self.cat = null;
         self.freeStr(&self.err);
@@ -712,6 +721,7 @@ pub const Service = struct {
             parsed.deinit();
             return;
         }
+        self.dropRegions();
         self.cat = parsed;
         self.checked_at = cachedFileSeconds(io, path);
         self.phase = .ready;
@@ -766,9 +776,33 @@ pub const Service = struct {
     /// catalog is loaded.
     pub fn costOf(self: *Service, districts: []const u8) noaa.Cost {
         const cat = &(self.cat orelse return .{});
+        if (districts.len == 1) {
+            const picked = self.regionOf(cat, districts[0]) catch return .{};
+            return noaa.cost(cat, picked, self.held.items);
+        }
         const picked = noaa.selectRegions(self.alloc, cat, districts) catch return .{};
         defer self.alloc.free(picked);
         return noaa.cost(cat, picked, self.held.items);
+    }
+
+    /// The cells of one district's region in `cat`, selected once for each
+    /// catalog. Owned by the service: valid until the catalog changes.
+    pub fn regionOf(self: *Service, cat: *const noaa.Catalog, district: u8) ![]const u32 {
+        if (self.regions_of != cat.cells.ptr) self.dropRegions();
+        if (self.regions[district]) |picked| return picked;
+        const picked = try noaa.selectRegions(self.alloc, cat, &.{district});
+        self.regions[district] = picked;
+        self.regions_of = cat.cells.ptr;
+        return picked;
+    }
+
+    /// Before the catalog changes or goes.
+    fn dropRegions(self: *Service) void {
+        for (&self.regions) |*r| if (r.*) |picked| {
+            self.alloc.free(picked);
+            r.* = null;
+        };
+        self.regions_of = null;
     }
 
     /// The dataset names of every cell covering these regions, in catalog
@@ -1463,6 +1497,7 @@ pub const Service = struct {
         }
         // A running download's plan owns copies of its names and urls, so the
         // old catalog can be freed.
+        self.dropRegions();
         if (self.cat) |*old| old.deinit();
         self.cat = parsed;
         self.forgetAbsent();
@@ -1843,6 +1878,19 @@ pub const Handle = struct {
     /// off the sets. With none, no cell is held.
     store: ?*settings.Store = null,
     sets: ?*chartsets.Sets = null,
+    /// The generation of the sets that `svc.held` was read in. The picker
+    /// asks after every region at each change of the state, and during a
+    /// bake the state changes with each chart, far more often than the sets.
+    held_gen: ?u64 = null,
+    /// What `heldCharts` gave in the generation `charts_gen`, for
+    /// `regionState`. Owned by the handle.
+    charts: []chartsets.Sets.Held = &.{},
+    charts_gen: ?u64 = null,
+    /// What `managedEditions` gave in the generation `editions_gen`, for
+    /// `outdated` and `withdrawn`, which the picker also asks at each
+    /// change of the state. Owned by the handle.
+    editions: []chartsets.Sets.Held = &.{},
+    editions_gen: ?u64 = null,
 
     /// An update check is waiting on the catalog read that started with
     /// `check_reads` fresh reads behind it.
@@ -1927,6 +1975,8 @@ pub const Handle = struct {
         self.dropLeft();
         self.dropLook();
         self.look_lacks.deinit(self.svc.alloc);
+        chartsets.Sets.freeHeld(self.svc.alloc, self.charts);
+        chartsets.Sets.freeHeld(self.svc.alloc, self.editions);
         self.svc.deinit();
     }
 
@@ -2012,7 +2062,12 @@ pub const Handle = struct {
 
     /// Read the held cells off the sets. Called with `mu` held.
     fn syncHeld(self: *Handle) void {
-        const sets = self.sets orelse return self.svc.setHeld(&.{});
+        const sets = self.sets orelse {
+            self.held_gen = null;
+            return self.svc.setHeld(&.{});
+        };
+        const gen = sets.generation();
+        if (self.held_gen == gen) return;
         const alloc = self.svc.alloc;
         const cells = sets.heldCells(alloc, .names) catch return;
         defer chartsets.Sets.freeHeld(alloc, cells);
@@ -2020,6 +2075,8 @@ pub const Handle = struct {
         defer alloc.free(names);
         for (cells, names) |c, *n| n.* = c.name;
         self.svc.setHeld(names);
+        // A copy that ran out of memory reads again at the next call.
+        self.held_gen = if (self.svc.held.items.len == names.len) gen else null;
     }
 
     /// The managed sets' cells that state an edition, for the update check.
@@ -2027,6 +2084,19 @@ pub const Handle = struct {
     fn managedEditions(self: *Handle) ![]chartsets.Sets.Held {
         const sets = self.sets orelse return self.svc.alloc.alloc(chartsets.Sets.Held, 0);
         return sets.heldCells(self.svc.alloc, .editions);
+    }
+
+    /// `managedEditions`, read again only when the sets changed. Owned by
+    /// the handle: valid until the next call.
+    fn editionsNow(self: *Handle) ![]const chartsets.Sets.Held {
+        const sets = self.sets orelse return &.{};
+        const gen = sets.generation();
+        if (self.editions_gen == gen) return self.editions;
+        const fresh = try sets.heldCells(self.svc.alloc, .editions);
+        chartsets.Sets.freeHeld(self.svc.alloc, self.editions);
+        self.editions = fresh;
+        self.editions_gen = gen;
+        return fresh;
     }
 
     /// The boxes of the finest coarse band a region has. Writes at most `cap`
@@ -2136,12 +2206,24 @@ pub const Handle = struct {
         return sets.heldCells(self.svc.alloc, .charts);
     }
 
+    /// `heldCharts`, read again only when the sets changed. Owned by the
+    /// handle: valid until the next call.
+    fn chartsNow(self: *Handle) ![]const chartsets.Sets.Held {
+        const sets = self.sets orelse return &.{};
+        const gen = sets.generation();
+        if (self.charts_gen == gen) return self.charts;
+        const fresh = try sets.heldCells(self.svc.alloc, .charts);
+        chartsets.Sets.freeHeld(self.svc.alloc, self.charts);
+        self.charts = fresh;
+        self.charts_gen = gen;
+        return fresh;
+    }
+
     const Holding = struct { cells: u32 = 0, held: u32 = 0, held_bytes: u64 = 0 };
 
     /// How much of one district's water `charts` holds.
     fn holding(self: *Handle, cat: *const noaa.Catalog, district: u8, charts: []const chartsets.Sets.Held) Holding {
-        const picked = noaa.selectRegions(self.svc.alloc, cat, &.{district}) catch return .{};
-        defer self.svc.alloc.free(picked);
+        const picked = self.svc.regionOf(cat, district) catch return .{};
         var h: Holding = .{ .cells = @intCast(picked.len) };
         for (picked) |i| {
             if (heldIndex(charts, cat.cells[i].name) == null) continue;
@@ -2174,9 +2256,7 @@ pub const Handle = struct {
         const at = regionIndex(region_id) orelse return null;
         const district = noaa.regions[at].district;
         self.syncHeld();
-        const alloc = self.svc.alloc;
-        const charts = self.heldCharts() catch return null;
-        defer chartsets.Sets.freeHeld(alloc, charts);
+        const charts = self.chartsNow() catch return null;
         const h = self.holding(cat, district, charts);
         const whole = h.cells != 0 and h.held == h.cells;
         const rec = self.readRecord();
@@ -2419,17 +2499,14 @@ pub const Handle = struct {
     /// `withdrawn` with `mu` held and the catalog there.
     fn unlisted(self: *Handle) u32 {
         const cat = &(self.svc.cat orelse return 0);
-        const held = self.managedEditions() catch return 0;
-        defer chartsets.Sets.freeHeld(self.svc.alloc, held);
+        const held = self.editionsNow() catch return 0;
         return noaa.withdrawn(cat, held, self.least_listed);
     }
 
     /// `outdated` with `mu` held and the catalog there.
     fn reissued(self: *Handle) u32 {
         const cat = &(self.svc.cat orelse return 0);
-        const alloc = self.svc.alloc;
-        const held = self.managedEditions() catch return 0;
-        defer chartsets.Sets.freeHeld(alloc, held);
+        const held = self.editionsNow() catch return 0;
         // Both lists are keyed by name. The catalog is walked once, and each
         // name is looked up in the sorted list the sets returned.
         var n: u32 = 0;
@@ -3389,6 +3466,26 @@ test "a service with no fetcher reports why and stays idle" {
     // Pricing a selection with no catalog returns a zero cost.
     const c = s.costOf(&.{5});
     try testing.expectEqual(@as(u32, 0), c.cells);
+}
+
+test "a region's cells are selected once for each catalog" {
+    var s = Service.init(testing.allocator);
+    defer s.deinit();
+    s.cat = try oneDistrict(testing.allocator, 5, 30);
+
+    const first = try s.regionOf(&s.cat.?, 5);
+    const again = try s.regionOf(&s.cat.?, 5);
+    try testing.expectEqual(first.ptr, again.ptr);
+    try testing.expectEqual(@as(usize, 30), first.len);
+    try testing.expectEqual(@as(u32, 30), s.costOf(&.{5}).cells);
+
+    // Another catalog selects again. The old one is freed after, so the
+    // new cells cannot reuse its memory.
+    var old = s.cat.?;
+    s.cat = try oneDistrict(testing.allocator, 5, 10);
+    old.deinit();
+    try testing.expectEqual(@as(usize, 10), (try s.regionOf(&s.cat.?, 5)).len);
+    try testing.expectEqual(@as(u32, 10), s.costOf(&.{5}).cells);
 }
 
 test "a download refuses to start before a catalog is read" {

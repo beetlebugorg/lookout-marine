@@ -360,9 +360,11 @@ test window.rest-2 {a press on the numbers or on the button shows the controls, 
 # Waits until no edge moves any more
 proc grown_out {} { drive::Settle; for {set n 0} {$n < 200 && [dict size $::motion::grows]} {incr n} { wait 12 } }
 
-test window.rest-6 {the card gets higher for the buttons, the numbers stay in their place, and what lies above goes with its edge} -setup { moving phone follow off; at_rest } -body {
+test window.rest-6 {the card gets higher for the buttons, the numbers stay in their place, and the scale glides to its place above "Back to boat"} -setup { moving phone follow off; at_rest } -body {
     wait 20; grown_out
     # "Back to boat" stands between the card and the scale.
+    # The scale glides up to its place above that button: its way from the card
+    # only grows, to 72 points, and has no jump.
     set numbers { lmap w {.bar.numbers.speed.value .bar.numbers.fix.value .bar.turn} { box $w } }
     set was [eval $numbers]
     set low [winfo height .bar]
@@ -374,12 +376,12 @@ test window.rest-6 {the card gets higher for the buttons, the numbers stay in th
     proc motion::Now {} { incr ::now 5 }
     screen::turn 1
     grown_out
-    set out [list [expr {[llength $::steps] > 3}] [expr {[winfo height .bar] > $low + 50}] [lsort -unique [lmap x $::steps { lindex $x 1 }]] [expr {[lsort -unique [lmap x $::steps { lindex $x 2 }]] eq [list $was]}]]
+    set out [list [expr {[llength $::steps] > 3}] [expr {[winfo height .bar] > $low + 50}] [apply {{gaps} { expr {$gaps eq [lsort -integer $gaps] && [lindex $gaps end] == 72} }} [lmap x $::steps { lindex $x 1 }]] [expr {[lsort -unique [lmap x $::steps { lindex $x 2 }]] eq [list $was]}]]
     screen::turn 0
     lappend out [winfo ismapped .bar.buttons]
     grown_out
     lappend out [winfo ismapped .bar.buttons] [expr {[winfo height .bar] == $low}] [expr {[eval $numbers] eq $was}]
-} -cleanup { set ::less 1; trace remove execution screen::Rides leave [lindex [trace info execution screen::Rides] 0 1]; rename motion::Now {}; rename motion::Now0 motion::Now } -result {1 1 72 1 1 0 1 1}
+} -cleanup { set ::less 1; trace remove execution screen::Rides leave [lindex [trace info execution screen::Rides] 0 1]; rename motion::Now {}; rename motion::Now0 motion::Now } -result {1 1 1 1 1 0 1 1}
 
 test window.rest-3 {an open page puts the controls away, and Escape does too} -body {
     screen_on phone
@@ -631,7 +633,7 @@ test pick.cross-13 {one question at a time, and at most ten in a second} -body {
     }
     list $::most [expr {$::count >= 4 && $::count <= 11}]
 } -result {1 1}
-test pick.cross-14 {a long name has two lines, and an alarm goes before the line} -body {
+test pick.cross-14 {a long name has three lines, and an alarm stands below the line} -body {
     screen_on phone objects [list $light] follow off
     wm geometry . 320x568
     at_rest
@@ -646,7 +648,7 @@ test pick.cross-14 {a long name has two lines, and an alarm goes before the line
     core::tell Alerts
     drive::Settle
     lappend out [winfo ismapped .alert] [wrong]
-} -result {1 56 {} 1 {}}
+} -result {1 76 {} 1 {}}
 
 test pick.fade-1 {a finger and a wheel on the fade scroll the report, and it goes at the end} -body {
     set rows [lmap n {1 2 3 4 5 6 7 8 9 10 11 12 13 14 15} { list label "Row $n" value "Value $n" depth 0 file "" }]
@@ -994,6 +996,21 @@ proc room {} {
 }
 
 # The report of the line at the top is that line, larger.
+test pick.line-3 {with a report open, the distance from the cross to the boat is of now: none for a lost boat, and the new one when the position is back} -body {
+    crossover [list $water]
+    cardpress
+    set seen {}
+    set say { lappend seen [list [lindex $::hud::where 1] [regexp {from the boat} [dict get [ztk::accessible .bar.numbers.fix.value] -name]]] }
+    eval $say
+    set ::core::fix {state lost}
+    core::tell Boat; drive::Settle
+    eval $say
+    set ::core::fix {state live lon -76.5 lat 38.9 age 0}
+    core::tell Boat; drive::Settle
+    eval $say
+    pick::close
+    list [expr {[lindex $seen 0 0] ne ""}] [lindex $seen 0 1] [lindex $seen 1] [expr {[lindex $seen 2 0] ni [list "" [lindex $seen 0 0]]}] [lindex $seen 2 1]
+} -result {1 1 {{} 0} 1 1}
 test pick.line-1 {the report keeps the place and the words of the line, ends above the cross, and leaves the bar and the compass} -body {
     set out {}
     foreach size {320x640 390x844 800x480 1024x600 1280x800} {
@@ -2034,6 +2051,70 @@ test alarm.sound-3 {a danger that is over has two low notes with long gaps, and 
     set ::siren::notes {}
     set ::siren::every {alarm 10000 over 30000}
 } -result {6 {note660 note440} 8}
+
+test alarm.sound-4 {the sound asks for the volume of alarms before it opens the device, and an older ztcl that refuses it still sounds} -setup {
+    namespace eval ::ztcl {}
+    set ::siren::notes {}
+} -body {
+    lmap known {1 0} {
+        set ::heard {}
+        set ::known $known
+        proc ::ztcl::audio {verb args} {
+            if {$verb eq "cget"} { return none }
+            if {$args eq "-category alarm" && !$::known} { error "bad category" }
+            if {$verb eq "configure"} { lappend ::heard [lindex $args 1] }
+            if {$verb eq "play" && "play" ni $::heard} { lappend ::heard play }
+        }
+        siren::sound alarm
+        siren::sound ""
+        list $::heard [siren::works]
+    }
+} -cleanup {
+    rename ::ztcl::audio {}
+    set ::siren::notes {}
+} -result {{{alarm default play} 1} {{default play} 1}}
+
+test alarm.sound-5 {a sound that fails later, or comes back, changes the words of the banner, but not under a finger} -setup {
+    namespace eval ::ztcl {}
+    set ::siren::notes {}
+    set ::siren::every {alarm 100 over 30000}
+    set ::dead 0
+    proc ::ztcl::audio {verb args} { if {$verb eq "play" && $::dead} { error "no loudspeaker" }; return none }
+} -body {
+    screen_on phone alerts [list [danger 1 alarm]]
+    set out [winfo exists .alert.mute]
+    set ::alarm::finger 1
+    set ::dead 1
+    wait 250
+    lappend out [siren::works] [winfo exists .alert.mute]
+    set ::alarm::finger 0
+    wait 300
+    lappend out [winfo exists .alert.mute]
+    set ::dead 0
+    wait 250
+    lappend out [siren::works] [winfo exists .alert.mute]
+} -cleanup {
+    siren::sound ""
+    rename ::ztcl::audio {}
+    set ::siren::notes {}
+    set ::siren::every {alarm 10000 over 30000}
+} -result {0 0 0 1 1 0}
+
+test alarm.told-1 {a screen reader says an alarm again when it gets worse, also after OK, and not for other words} -setup {
+    set ::heard {}
+    proc hear {command args} { lappend ::heard [lindex $command 1] }
+    trace add execution ztk::announce enter ::hear
+} -body {
+    screen_on phone alerts [list [danger 1 warning]]
+    set out [llength $::heard]
+    foreach a [list [danger 1 alarm] [dict replace [danger 1 alarm] body "1.6 m"] [danger 1 alarm 1] [danger 1 alarm 1] [danger 1 alarm]] {
+        set ::core::alerts [list $a]
+        core::tell Alerts
+        drive::Settle
+        lappend out [llength $::heard]
+    }
+    set out
+} -cleanup { trace remove execution ztk::announce enter ::hear; siren::sound "" } -result {1 2 2 2 2 3}
 
 test alarm.sound-2 {with no sound the banner says so} -body {
     set ::siren::notes {}
@@ -3689,17 +3770,19 @@ test window.loader-2 {the line at the top says the work on the first charts, a p
     drive::Settle
     lappend out [page::at] [winfo ismapped .what]
 } -result {0 {Preparing charts, 120 of 939} 0 {} {Depth 1.8 to 3.6 m} 1 {Preparing charts, 120 of 939} Charts 0}
-test hud.what-1 {a long name gets a second line, and a longer one keeps its number} -body {
+test hud.what-1 {a long name gets a second and a third line, and a longer one keeps its number} -body {
     lmap {room name about} {
         400 "Eastport Harbor Entrance Light 5" "Fl G 4s"
         300 "Eastport Harbor Entrance Light 5" "Fl G 4s 4.5m 4M"
         216 "Eastport Harbor Entrance Light 5" "Fl G 4s"
         216 "Annapolis Harbor Channel Lighted Buoy 14" ""
         216 "The very long name of a light at the end of a very long pier Light 5" ""
+        216 "The very long name of a light at the end of a very long pier in the harbor of Annapolis Light 5" ""
+        216 "Dangerous submerged wreck in channel" ""
         216 Wreck ""
         170 "Harbor Entrance Light 5" ""
     } { set text [hud::Fitted $room $name $about]; list $text [expr {[tcl::mathfunc::max {*}[lmap l [split $text \n] { font measure {Inter -16 bold} $l }]] <= $room}] }
-} -result [list {{Eastport Harbor Entrance Light 5 · Fl G 4s} 1} {{Eastport Harbor Entrance Light 5} 1} "{Eastport Harbor Entrance\nLight 5} 1" "{Annapolis Harbor Channel\nLighted Buoy 14} 1" "{The very long name of a\nlight at the end of… Light 5} 1" {Wreck 1} "{Harbor Entrance\nLight 5} 1"]
+} -result [list {{Eastport Harbor Entrance Light 5 · Fl G 4s} 1} {{Eastport Harbor Entrance Light 5} 1} "{Eastport Harbor Entrance\nLight 5} 1" "{Annapolis Harbor Channel\nLighted Buoy 14} 1" "{The very long name of a\nlight at the end of a very\nlong pier Light 5} 1" "{The very long name of a\nlight at the end of a very\nlong pier in the… Light 5} 1" "{Dangerous submerged\nwreck in channel} 1" {Wreck 1} "{Harbor Entrance\nLight 5} 1"]
 
 # The width, the height, and the corner of the line, less those at the start
 proc grown {} { lmap a [box .what] b $::start { expr {$a - $b} } }
