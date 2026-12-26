@@ -73,6 +73,9 @@ namespace eval motion {
     # Milliseconds: a part comes and goes softly, it slides in and out, a small
     # part fades, and the chart goes to another place
     variable soft 220
+    # A page inside of a card comes from the side: milliseconds, and how far
+    variable turn 260
+    variable far 480
     variable softout 150
     variable in 380
     variable out 240
@@ -129,6 +132,8 @@ proc motion::begin {} {
     variable softout
     variable in
     variable out
+    variable turn
+    variable far
     variable fade
     variable step
     variable steps
@@ -150,6 +155,9 @@ proc motion::begin {} {
         .m-lift { translate: 0px ${lift}px; }
         Frame.m-under.m-thin { translate: 0px -${lift}px; }
         .m-gone { opacity: 0; }
+        .m-turn { transition: translate ${turn}ms cubic-bezier(0.2, 0.7, 0.2, 1); }
+        .m-right { translate: ${far}px 0px; }
+        .m-left { translate: -${far}px 0px; }
         Frame.m-flat, Button.m-flat { box-shadow: none; }"
     for {set i 1} {$i <= $steps} {incr i} { append css "\n        .m-low$i { translate: 0px [expr {$i * $step}]px; }" }
     ztk::style add $css
@@ -278,6 +286,20 @@ proc motion::unput {w} { variable puts; dict unset puts $w; place forget $w }
 
 # 1 when the system asks for no motion
 proc motion::less {} { ztk::animate reduce }
+
+# The rows W of a card are new: they come in from the right for a page that is
+# deeper (WAY 1), and from the left for the way back (WAY -1), as on a phone.
+proc motion::turn {w way} {
+    variable turn
+    if {[less] || ![winfo exists $w]} return
+    set away [expr {$way > 0 ? "m-right" : "m-left"}]
+    ztk::class $w add $away
+    update idletasks
+    ztk::class $w add m-turn
+    ztk::class $w remove $away
+    after [expr {$turn + 60}] [list motion::Turned $w [winfo id $w]]
+}
+proc motion::Turned {w id} { if {[winfo exists $w] && [winfo id $w] eq $id} { ztk::class $w remove m-turn } }
 
 proc motion::Setting {} {
     variable still
