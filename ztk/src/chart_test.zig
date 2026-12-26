@@ -396,6 +396,10 @@ const Core = struct {
     /// The settings file: one key.
     saved: [512:0]u8 = @splat(0),
     kept: bool = false,
+    /// The place of the vessel of the alert, when it is not beside the view
+    vessel: ?[2]f64 = null,
+    /// The place of a live boat, when it does not go with the view
+    boat_at: ?[2]f64 = null,
     flushed: u32 = 0,
     by_hand: bool = false,
     /// The text of the boat in the settings file
@@ -973,6 +977,10 @@ const Core = struct {
         if (id != of(h).alert.id) return 0;
         lon.* = of(h).view.lon + 5;
         lat.* = of(h).view.lat - 7;
+        if (of(h).vessel) |at| {
+            lon.* = at[0];
+            lat.* = at[1];
+        }
         age.* = 2.5;
         return 1;
     }
@@ -1103,7 +1111,9 @@ const Core = struct {
     }
     fn toScreen(h: *c.Handle, lon: f64, lat: f64, x: *f32, y: *f32) callconv(.c) void {
         const k = of(h);
-        x.* = @floatCast((lon - k.view.lon) * 2);
+        // On the turn of the world that is nearest to the view, as the core does it
+        const east = lon - k.view.lon;
+        x.* = @floatCast((east - 360 * @round(east / 360)) * 2);
         y.* = @floatCast((k.view.lat - lat) * 2);
     }
     fn followSet(h: *c.Handle, on: c_int) callconv(.c) void {
@@ -1229,6 +1239,10 @@ const Core = struct {
             lon.?.* = of(h).view.lon + 1;
             lat.?.* = of(h).view.lat - 2;
         }
+        if (of(h).own == 2) if (of(h).boat_at) |at| {
+            lon.?.* = at[0];
+            lat.?.* = at[1];
+        };
         return of(h).own;
     }
 
@@ -1771,6 +1785,8 @@ test "an alert shows its vessel and the boat, also when the position of the boat
     try rig(&r);
     defer r.deinit();
     r.core.own = 2;
+    r.core.vessel = .{ 5, -7 };
+    r.core.boat_at = .{ 1, -2 };
     // The core tells the place of the boat with a frame.
     _ = try r.it.eval("lookout::chart go 0 0 -zoom 7; lookout::alert place 3 -command {lappend ::where}");
     try r.until("info exists ::where", "1");
@@ -1778,7 +1794,6 @@ test "an alert shows its vessel and the boat, also when the position of the boat
     // Live, lost, and never known
     for (&went, [_]c_int{ 2, 1, 0 }) |*v, own| {
         r.core.own = own;
-        // The boat of the stand-in goes with the view, so its last place is set here.
         r.ch.now.lon = if (own == 0) 0 else 1;
         r.ch.now.lat = if (own == 0) 0 else -2;
         r.core.view = .{ .lon = 0, .lat = 0, .zoom = 7 };
@@ -1788,6 +1803,27 @@ test "an alert shows its vessel and the boat, also when the position of the boat
     }
     try testing.expectEqual(went[0], went[1]);
     try testing.expect(went[2].lon != went[0].lon);
+}
+
+test "an alert at the date line shows the same place from each view" {
+    var r: Rig = undefined;
+    try rig(&r);
+    defer r.deinit();
+    r.core.vessel = .{ -179, 0 };
+    _ = try r.it.eval("lookout::chart go 0 0 -zoom 7; lookout::alert place 3 -command {lappend ::where}");
+    try r.until("info exists ::where", "1");
+    r.core.own = 1;
+    r.ch.now.lon = 179;
+    r.ch.now.lat = 0;
+    var went: [3]c.View = undefined;
+    for (&went, [_]f64{ 0, 178, -178 }) |*v, lon| {
+        r.core.view = .{ .lon = lon, .lat = 0, .zoom = 7 };
+        _ = try r.it.eval("lookout::alert show 3 0 100 300 400; unset -nocomplain ::where; lookout::alert place 3 -command {lappend ::where}");
+        try r.until("info exists ::where", "1");
+        v.* = r.core.view;
+    }
+    try testing.expectEqual(went[1], went[0]);
+    try testing.expectEqual(went[1], went[2]);
 }
 
 test "an alert is state, and an ack of one that is over does nothing" {
