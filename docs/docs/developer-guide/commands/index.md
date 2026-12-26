@@ -102,7 +102,7 @@ Each page has the commands of one task:
 | [Chart files](library.md) | `library`, `online`, `noaa` |
 | [The boat and the ships](boat.md) | `boat`, `alert`, `table` |
 | [Plugins](plugins.md) | `plugin` |
-| [Text for a person](formats.md) | `format`, `parse`, `build` |
+| [Marine text formatters](formats.md) | `format`, `parse`, `build` |
 
 ## Reading the units of a value
 
@@ -111,7 +111,7 @@ Each page has the commands of one task:
 - A point is `X Y` in points of the chart widget, from its top left corner.
 - A record is a dict, and a list of records is a list of dicts. A key with no value is not in the dict.
 
-Only [`lookout::format`](formats.md) makes text for a person.
+Only [`lookout::format`](formats.md) turns a value into text for the screen.
 
 ## Listening for a change
 
