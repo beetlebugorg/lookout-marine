@@ -14,6 +14,7 @@
 //! it decided.
 
 const std = @import("std");
+const background = @import("background.zig");
 
 const cc = @import("c.zig").c;
 const rules = @import("shell/bake.zig");
@@ -167,9 +168,8 @@ pub const Job = struct {
     }
 
     fn run(self: *Job) void {
-        // The picture of the charts that are ready goes first. On Linux the
-        // number 0 is this thread alone, and the workers it starts inherit it.
-        if (@import("builtin").os.tag == .linux) _ = setpriority(0, 0, 10);
+        // The picture of the charts that are ready goes first.
+        background.enter();
         const cpus: u32 = @intCast(std.Thread.getCpuCount() catch 4);
         const workers = rules.workers(cpus);
 
@@ -233,8 +233,6 @@ pub const Job = struct {
         self.ok.store(st == cc.TILE57_OK, .release);
         self.running.store(false, .release);
     }
-
-    extern "c" fn setpriority(which: c_int, who: c_uint, prio: c_int) c_int;
 
     /// tile57's per-chart callback, on its worker threads. False stops the run.
     ///

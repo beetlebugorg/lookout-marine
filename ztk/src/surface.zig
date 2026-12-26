@@ -19,12 +19,16 @@ const std = @import("std");
 const c = @import("c.zig");
 const chart = @import("chart.zig");
 const shared = @import("shared");
+const way = @import("way.zig");
 const Texture = @import("ztk").external.Texture;
 
 pub const Frame = struct {
     /// In pixels.
     w: u32,
     h: u32,
+    /// The number of the long way that led to the view of this frame. 0 before
+    /// the first one.
+    trip: u32 = 0,
     of: union(enum) {
         /// With one use, which the owner of the frame ends.
         texture: *Texture,
@@ -45,17 +49,20 @@ pub const Screen = struct {
     ring: ?shared.Ring = null,
     /// The size that `ring` was made for, in pixels.
     ring_size: [2]u32 = .{ 0, 0 },
+    trips: u32 = 0,
 
     lock: std.Io.Mutex = .init,
     // Under `lock`:
     next: ?Frame = null,
+    /// A long way that the widget has not begun
+    leaps: ?way.Way = null,
     /// A widget shows the frames.
     viewed: bool = false,
     /// Memory for the pixels of the next frames.
     spare: [2][]u8 = .{ &.{}, &.{} },
 
-    pub fn surface(s: *Screen) chart.Surface {
-        return .{ .ctx = s, .open = open, .draw = draw, .close = close };
+    pub fn surface(s: *Screen, arrive: *const fn () void, motion: *const fn () ?way.Motion) chart.Surface {
+        return .{ .ctx = s, .open = open, .draw = draw, .close = close, .leap = leap, .arrive = arrive, .motion = motion };
     }
 
     /// After the chart thread and the widget.
@@ -74,15 +81,27 @@ pub const Screen = struct {
         s.lock.lockUncancelable(s.io);
         s.viewed = on;
         s.lock.unlock(s.io);
-        if (!on) s.discard(s.take());
+        if (!on) s.discard(s.take().frame);
     }
 
-    /// The new frame, or null. The caller owns it.
-    pub fn take(s: *Screen) ?Frame {
+    /// What came since the last call. The caller owns the frame.
+    pub const News = struct { leap: ?way.Way, frame: ?Frame };
+
+    /// Both with one lock: a frame of a new view with no word of the way to it would be
+    /// a jump.
+    pub fn take(s: *Screen) News {
         s.lock.lockUncancelable(s.io);
         defer s.lock.unlock(s.io);
         defer s.next = null;
-        return s.next;
+        defer s.leaps = null;
+        return .{ .leap = s.leaps, .frame = s.next };
+    }
+
+    /// Drops a long way that the widget has not begun.
+    pub fn dropLeap(s: *Screen) void {
+        s.lock.lockUncancelable(s.io);
+        defer s.lock.unlock(s.io);
+        s.leaps = null;
     }
 
     /// The pixels of a frame that nothing shows any more.
@@ -153,7 +172,19 @@ pub const Screen = struct {
         return .drawn;
     }
 
-    fn put(s: *Screen, f: Frame) void {
+    fn leap(ctx: ?*anyopaque, w: way.Way) void {
+        const s: *Screen = @ptrCast(@alignCast(ctx.?));
+        s.lock.lockUncancelable(s.io);
+        // Two ways before one picture of the widget are one way.
+        s.leaps = if (s.leaps) |o| .{ .map = o.map.then(w.map), .seconds = w.seconds } else w;
+        s.trips += 1;
+        s.lock.unlock(s.io);
+        s.wake(null);
+    }
+
+    fn put(s: *Screen, frame: Frame) void {
+        var f = frame;
+        f.trip = s.trips;
         const old = blk: {
             s.lock.lockUncancelable(s.io);
             defer s.lock.unlock(s.io);

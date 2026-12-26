@@ -615,6 +615,7 @@ test "the shipped plugins ask consent in the core's own words" {
     const want = [_][]const u8{
         "Provide instrument values to the chart.",
         "Provide AIS targets to the chart.",
+        "Raise alarms.",
         "Share data with other plugins: nmea0183.",
         "Connect to instruments on: your own network.",
     };

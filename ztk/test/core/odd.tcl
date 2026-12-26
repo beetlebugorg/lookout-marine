@@ -25,6 +25,7 @@ proc bar {} {
         set f .bar.numbers.$id
         dict set out $id "[$f.value cget -text][expr {[winfo ismapped $f.age] ? " old" : ""}]"
     }
+    dict set out alarm [lmap a [::lookout::alert list] { string cat [dict get $a title] ". " [dict get $a body] }]
     return $out
 }
 proc check {name want} {
@@ -38,7 +39,7 @@ proc good {sends shows} {
     set ::shows $shows
     give $sends
     set end [expr {[clock milliseconds] + 15000}]
-    while {[bar] ne $shows && [clock milliseconds] < $end} { nap 100 }
+    while {[dict remove [bar] alarm] ne $shows && [clock milliseconds] < $end} { nap 100 }
     check "a good source" $shows
 }
 proc case {name sends shows} {
