@@ -76,8 +76,8 @@ test boat.numbers-4 {a sensor that has no value now shows none, and the other nu
     set out
 } -result {11.7 090° {– –} {– –} {– –} 5.1 11.7 090° {– –} {– –} {– –} 5.1}
 
-proc fix {} { .bar.numbers.fix.value cget -text }
-# The position that a person sees: a text at rest, else a button
+proc fix {} { [fix_seen] cget -text }
+# The position that a person sees: a text beside the numbers of a small window, else a button
 proc fix_seen {} { lmap w {.bar.numbers.fix.text .bar.numbers.fix.value} { if {![winfo ismapped $w]} continue; set w } }
 proc cut {w} { expr {[winfo width $w] < [winfo reqwidth $w] || [winfo height $w] < [winfo reqheight $w]} }
 
@@ -87,7 +87,7 @@ test hud.position-1 {the position of the boat is in full at each size, and a pre
         screen_on computer
         wm geometry . $size
         drive::Settle
-        lappend out [string map {\n " " "  " " "} [fix]] [cut .bar.numbers.fix.value] [wrong]
+        lappend out [string map {\n " " "  " " "} [fix]] [cut [fix_seen]] [wrong]
     }
     .bar.numbers.fix.value invoke
     lappend out [clipboard get] [.note.text cget -text]
@@ -119,7 +119,8 @@ test hud.no-gps-1 {a silent source says for how long, and shows no old position}
     # The button of the boat stays, and says why the chart does not go there.
     drive::click "The place of the boat is not known"
     lappend out [.note.text cget -text] [core::calls {chart follow ?}]
-    drive::click "No position of the boat"
+    # The line is a text, and the button for it is one of the buttons above it.
+    drive::click "Boat data"
     lappend out [page::at]
     page::back
     set ::core::fix {state live lon -76.4596 lat 38.9671}
@@ -129,10 +130,13 @@ test hud.no-gps-1 {a silent source says for how long, and shows no old position}
 
 test hud.no-gps-2 {with no source a button opens the page of the boat data} -body {
     screen_on phone fix {state none}
-    set out [list [fix] [wrong]]
+    core::boat {state none} {state none} {state none}
+    core::tell Boat
+    drive::Settle
+    set out [list [fix] [wrong] [drive::small]]
     drive::click "Connect a position"
     lappend out [page::at]
-} -result {{Connect a position} {} {Boat data}}
+} -result {{Connect a position} {} {} {Boat data}}
 
 test hud.no-gps-3 {nothing moves when the position goes or comes} -body {
     set bad {}
@@ -303,51 +307,33 @@ test hud.small-6 {a phone on its side has one line, with the distance below the 
     set out
 } -result {1 1 1 1 {} {} 1 1 1 1 {} {} 1 1 1 1 {} {}}
 
-# Taps at X Y, and gives what it did: "buttons" when they came, and the copied text.
-proc tapped {x y} {
-    clipboard clear
-    clipboard append none
-    set was $::screen::opened
-    tap $x $y
-    drive::Settle
-    set did [list [expr {$::screen::opened == $was ? "" : "buttons"}] [clipboard get]]
-    return $did
-}
-
-test hud.small-7 {at rest the position is a text, and a press anywhere on the bar shows the buttons} -body {
+test hud.small-7 {beside the numbers the position is a text: a press anywhere on the bar shows the buttons, a press on the line hides them, and nothing on it moves} -body {
     set out {}
     foreach size {320x640 390x844 667x375 844x390} {
-        foreach at {{fix 0.5 0.5} {fix 0.02 0.9} {speed 0.5 0.9} {bar 0.5 0.06} {bar 0.01 0.5}} {
+        foreach at {{.bar.numbers.fix 0.5 0.5} {.bar.numbers.fix 0.02 0.9} {.bar.numbers.speed 0.5 0.9} {.bar 0.5 0.06} {.bar 0.01 0.5}} {
             screen_on phone fix {state live lon -76.4596 lat 38.9671}
             wm geometry . $size
             at_rest
             lassign $at part dx dy
-            lassign [box [dict get {fix .bar.numbers.fix speed .bar.numbers.speed bar .bar} $part]] x y r b
-            lappend out [list [winfo name [fix_seen]] {*}[tapped [expr {int($x + ($r - $x) * $dx)}] [expr {int($y + ($b - $y) * $dy)}]]]
+            lassign [box $part] x y r b
+            set was [list [box [fix_seen]] [box .bar.numbers.speed.value]]
+            tap [expr {int($x + ($r - $x) * $dx)}] [expr {int($y + ($b - $y) * $dy)}]
+            set did [list [winfo class [fix_seen]] $::screen::opened [expr {[list [box [fix_seen]] [box .bar.numbers.speed.value]] eq $was}] [drive::small]]
+            lassign [box .bar.numbers.fix] x y r b
+            tap [expr {($x + $r) / 2}] [expr {($y + $b) / 2}]
+            lappend out [lappend did $::screen::opened]
         }
     }
     lsort -unique $out
-} -result {{text buttons none}}
+} -result {{Label 1 1 {} 0}}
 
-test hud.small-8 {with the buttons, a finger at each edge of the position copies it, and its words stay in their place} -body {
-    set out {}
-    foreach size {320x640 390x844 667x375 844x390} {
-        foreach part {top middle foot} {
-            screen_on phone fix {state live lon -76.4596 lat 38.9671}
-            wm geometry . $size
-            at_rest
-            set was [list [lreplace [box [fix_seen]] 1 1] [box .bar.numbers.speed.value]]
-            screen::turn 1
-            drive::Settle
-            set b [fix_seen]
-            if {[list [lreplace [box $b] 1 1] [box .bar.numbers.speed.value]] ne $was} { lappend out "$size moved" }
-            lassign [box $b] x y r foot
-            if {$foot - $y < 44} { lappend out "$size is [expr {$foot - $y}] high" }
-            lappend out [list [winfo name $b] {*}[tapped [expr {$x + 60}] [dict get [list top [expr {$y + 1}] middle [expr {($y + $foot) / 2}] foot [expr {$foot - 2}]] $part]]]
-        }
-    }
-    lsort -unique $out
-} -result [list [list value {} {38°58.212'N 076°27.978'W}]]
+test hud.small-8 {numbers and no position: the line says so, and it is no button that does nothing} -body {
+    screen_on phone fix {state none}
+    core::boat {value 2.7 age 0.4 state live} {value 45 age 0.4 state live} {value 4.2 age 0.4 state live}
+    core::tell Boat
+    drive::Settle
+    list [hud::small] [fix] [drive::sees "Connect a position"] [drive::small] [wrong]
+} -result {both {No position} 0 {} {}}
 
 test hud.small-2 {the line changes when the boat sends its first data} -body {
     screen_on phone fix {state none}
@@ -413,8 +399,7 @@ test window.rest-6 {the card gets higher for the buttons, the numbers stay in th
     # "Back to boat" stands between the card and the scale.
     # The scale glides up to its place above that button: its way from the card
     # only grows, to 72 points, and has no jump.
-    # The position is a text at rest and a higher button after it, with one foot.
-    set numbers { list [box .bar.numbers.speed.value] [lreplace [box [fix_seen]] 1 1] [box .bar.turn] }
+    set numbers { lmap w [list .bar.numbers.speed.value [fix_seen] .bar.turn] { box $w } }
     set was [eval $numbers]
     set low [winfo height .bar]
     set ::steps {}
@@ -3156,8 +3141,6 @@ test settings.open-1 {on a computer the settings have their list beside the page
     drive::click About
     lappend out [.page.top.title cget -text] [expr {"Lookout Marine" in [text_of]}]
     screen_on phone
-    # A page puts the buttons away, as in the app.
-    set ::screen::stay 0
     drive::click Settings -role button
     drive::click About -role button
     lappend out [winfo ismapped .page.side] [.page.top.title cget -text]

@@ -254,7 +254,7 @@ proc rest::Place {} {
     if {$says eq ""} { destroy $n.says } else { $n.says configure -text $says }
     # The large numbers, or the small ones where these have no room.
     foreach form [list "" both] {
-        hud::arrange $form [expr {$form ne ""}]
+        hud::arrange $form
         if {$lost} { grid $n.fix -row 0 -column 0 -columnspan 3 -sticky w -padx 6 -pady 0 } else { grid forget $n.fix }
         if {$says ne ""} { grid $n.says -row 2 -column 0 -columnspan 3 -sticky w -padx 14 -pady {0 5} }
         grid columnconfigure $n {0 1 2 3 4} -minsize 0 -weight 0 -uniform ""

@@ -8,7 +8,7 @@
 #
 #   hud::small                what the line at the foot of a small window shows:
 #                             "both", or "link" with no boat data at all
-#   hud::arrange SMALL ?REST? puts the numbers and the position in that form, or
+#   hud::arrange SMALL        puts the numbers and the position in that form, or
 #                             in the large one for ""
 #
 # It has the position above the numbers, and the numbers have no names there.
@@ -115,7 +115,7 @@ proc hud::Numbers {} {
 }
 
 bind HudNumber <ButtonRelease-1> screen::turn
-# The rest of the bar shows the buttons, and does not put them away.
+# The room between the numbers shows the buttons, and does not put them away.
 bind HudRest <ButtonRelease-1> { screen::turn 1 }
 
 proc hud::small {} {
@@ -130,7 +130,7 @@ proc hud::Arranged {} {
     if {$arranged ne "" && $arranged ne [small]} screen::layout
 }
 
-proc hud::arrange {form {rest 0}} {
+proc hud::arrange {form} {
     variable numbers
     variable arranged $form
     set n $numbers
@@ -146,9 +146,8 @@ proc hud::arrange {form {rest 0}} {
     }
     if {$form eq "link"} { grid forget $n.speed $n.course $n.depth }
     foreach part {who value text far} { app::class $n.fix.$part [expr {$little ? "add" : "remove"}] little }
-    # With no boat there is only the button that connects one.
-    app::class $n.fix.value [expr {$form eq "link" ? "add" : "remove"}] alone
-    fixrest [expr {$rest && $form ne "link"}]
+    # With no boat data at all there is only the button that connects a boat.
+    fixplain [expr {$form eq "both"}]
     Fix
     # The age has another place in each form.
     Numbers

@@ -79,15 +79,8 @@ Button.word { color: var(--go); padding: 0 10px; min-height: 44px; }
 Button.wide { min-width: 176px; }
 /* The position of the boat. The same height in each form, app/hud/fix.tcl */
 Button.fix { min-height: 44px; padding: 0 8px; border-radius: 12px; font-size: 15px; font-weight: 600; }
-Button.fix.little { min-height: 44px; padding: 20px 6px 0; font-size: 14px; }
-/* With no numbers it stands alone in the bar */
-Button.fix.little.alone { padding: 0 6px; }
-/* ztk gives equal digits to a text that has changed on the screen. The text and the
-   button take turns, so both have them from the start, or the words would jump. */
-Button.fix, Label.fix { font-variant-numeric: tabular-nums; }
-/* What stands beside the position, on its line */
-Label.beside { min-height: 24px; }
-/* The same words at rest, where they are no button (app/hud/fix.tcl) */
+Button.fix.little { min-height: 44px; padding: 0 6px; font-size: 14px; }
+/* The position beside the numbers of a small window, where it is no button */
 Label.fix { min-height: 24px; padding: 0 6px; border: 1px solid transparent; font-size: 14px; font-weight: 600; }
 Label.fix.lost { color: var(--warn); }
 :root.slim Label.fix { font-size: 13px; }
@@ -95,12 +88,12 @@ Label.name.little { font-size: 13px; color: var(--ink); font-weight: 500; }
 Button.fix.column { font-size: 17px; min-height: 48px; }
 Button.fix.lost { color: var(--warn); }
 Button.fix.column.lost { font-size: 15px; }
-Button.fix.connect, Label.fix.connect { color: var(--go); text-decoration: underline; }
+Button.fix.connect { color: var(--go); text-decoration: underline; }
 Button.north { font-size: 14px; }
 Button.menu { font-size: 12px; }
 Button.nav { min-width: 84px; min-height: 60px; font-size: 13px; border-radius: 12px; }
 Button.five { min-width: 56px; min-height: 56px; padding: 0; }
-:root.slim Button.fix { font-size: 13px; }
+:root.slim Button.fix { font-size: 13px; padding: 0 6px; }
 :root.slim Button.five { font-size: 12px; }
 Button.press, Button.main { min-height: 48px; }
 /* A button with two lines */
