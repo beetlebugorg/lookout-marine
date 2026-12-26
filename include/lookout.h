@@ -547,7 +547,8 @@ typedef struct {
 } lookout_pick_feature;
 
 /* The features under a point, best first, by the rules lookout_pick_ranked
- * applies. NULL only when the read cannot be allocated. */
+ * applies. NULL when the engine could not look or there is no memory: a shell
+ * must not show that as a place with nothing in it. */
 lookout_picks *lookout_picks_read(lookout *h, double lon, double lat);
 /* The same for a spot, with no lock of a frame. */
 lookout_picks *lookout_picks_at_spot(lookout *h, const lookout_spot *spot);

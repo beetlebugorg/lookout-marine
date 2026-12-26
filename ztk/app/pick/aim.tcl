@@ -187,8 +187,7 @@ proc aim::Vessel {value} {
 proc aim::Objects {mine status value args} {
     variable turn
     if {$mine != $turn} return
-    if {$status ne "ok"} { set value {} }
-    Answer {*}[Choose $value]
+    Answer {*}[Chosen $status $value]
 }
 
 # THINGS are the named things of the answer, the most important first. WATER is
@@ -203,6 +202,14 @@ proc aim::Answer {things water} {
     # An answer for a place that the cross left is no answer.
     if {[Clock] - $asked <= $old || [Points $where $at] <= $leave} { Judge $things $water }
     Next
+}
+
+# The same as Choose for the answer to a question. One that failed is not a place
+# with no chart.
+proc aim::Chosen {status value} {
+    if {$status eq "ok"} { return [Choose $value] }
+    set name "The chart gave no answer"
+    list {} [dict create kind water key [list water $name] name $name about "" symbol "" things {}]
 }
 
 proc aim::Judge {things water} {

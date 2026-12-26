@@ -57,7 +57,7 @@ proc hold::Symbol {mine status value args} {
 proc hold::Objects {mine status value args} {
     variable turn
     if {$mine != $turn} return
-    lassign [aim::Choose [expr {$status eq "ok" ? $value : ""}]] things water
+    lassign [aim::Chosen $status $value] things water
     Open [expr {[llength $things] ? [lindex $things 0] : $water}]
 }
 
