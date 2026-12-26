@@ -23,7 +23,7 @@ proc bar {} {
     set out [dict create place [expr {[string match "No position*" $place] ? "none" : $place}]]
     foreach id {speed course depth} {
         set f .bar.numbers.$id
-        dict set out $id "[$f.value cget -text][expr {[winfo ismapped $f.age] ? " old" : ""}]"
+        dict set out $id "[$f.value cget -text][expr {"old" in [ztk::class $f.value] ? " old" : ""}]"
     }
     dict set out alarm [lmap a [::lookout::alert list] { string cat [dict get $a title] ". " [dict get $a body] }]
     return $out

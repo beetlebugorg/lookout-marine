@@ -703,6 +703,22 @@ test guest-42 {among 256 nearer boats the one that comes is judged, and rings} -
     list [soon "Only 256 of 257 ships shown" says_ships] [lmap r [rang] { lindex $r 0 }] [expr {{899000001 3} in [found]}]
 } -cleanup unplug -result {{Only 256 of 257 ships shown} cpa:899000001:899000001 1}
 
+test guest-46 {behind boats at their moorings that the boat passed a moment ago, the one that comes rings} -body {
+    lmap count {255 256 2000} {
+        source_on ais none {} alarm
+        under_way
+        set many {}
+        for {set i 0} {$i < $count} {incr i} {
+            lappend many [list [expr {899100000 + $i}] "" [expr {39 - (25 + 12 * ($i / 16)) / 111132.}] [expr {-76 + (25 + 12 * ($i % 16)) / 86400.}] 0 0 NaN 1]
+        }
+        hear_ships {*}$many $::comes
+        soon cpa:899000001:899000001 { lmap r [rang] { lindex $r 0 } }
+        set rung [lmap r [rang] { lindex $r 0 }]
+        unplug
+        set rung
+    }
+} -result {cpa:899000001:899000001 cpa:899000001:899000001 cpa:899000001:899000001}
+
 test guest-43 {a late answer to an alarm that is over does not end the tries of the next one with the same words} -setup {
     bare {rights alarm}
     set was [info body guest::Rang]
