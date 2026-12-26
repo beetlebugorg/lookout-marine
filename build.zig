@@ -1199,6 +1199,7 @@ pub fn build(b: *std.Build) void {
         "src/plugin/host.zig",
         "src/plugin/broker.zig",
         "src/plugin/guest.zig",
+        "src/plugin/net.zig",
         "src/plugin/webio.zig",
         "src/plugin/host/install.zig",
         "src/plugin/host/manifest.zig",
