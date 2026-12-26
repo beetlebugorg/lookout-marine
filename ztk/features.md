@@ -302,11 +302,11 @@ The old apps take commands from the environment. They let you see an old screen 
 | `LOOKOUT_CLEAN` | Start with no saved plugins or settings | Linux, Windows |
 | `LOOKOUT_FRAME_PROF`, `LOOKOUT_GESTURE_BENCH` | Measure the frames | Mac, Windows |
 
-Read `App/DevHooks.swift`, `linux/src/ui/dev-hooks.c`, and `windows/src/app/ui/DevHooks.cpp` for the exact forms.
+These files are in the tag `v0.3.0`. Read `App/DevHooks.swift`, `linux/src/ui/dev-hooks.c`, and `windows/src/app/ui/DevHooks.cpp` for the exact forms.
 
 ## The old tests
 
-They say in detail what an old screen must do. Take their cases, not their code.
+They say in detail what an old screen must do. Take their cases, not their code. The Swift, C, and C++ files of this table are in the tag `v0.3.0`.
 
 | Area | Tests |
 |---|---|
