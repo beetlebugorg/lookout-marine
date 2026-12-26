@@ -16,7 +16,7 @@ UTF-8, and anything structured is JSON.
 
 Your module is `wasm32-freestanding`. A `wasm32-wasip1` module of another
 language loads too. The WASI that it gets is a floor for its language runtime and
-nothing more: [the WASI floor](#the-wasi-floor) below says exactly what works and
+nothing more: [the WASI floor](#the-wasi-floor) below lists exactly what works and
 what does not.
 
 Three files in Lookout are the real contract. Where this page disagrees with
@@ -76,7 +76,7 @@ then.
 
 Losing `overlay.draw` is the case worth writing for. Cancel the timer that
 drives your scene, forget the diff you were keeping, because the host has
-already removed what it described, and post one status line saying why the
+already removed what it described, and post one status line with the reason why the
 chart is empty. Arm the timer again and send the whole scene when the grant
 comes back. There is no capability to request for `TABLE_UPDATE`, so a dialog
 on screen keeps filling throughout. Each SDK does all of this for you.
@@ -219,7 +219,7 @@ this section lists all of it.
 
 **WASI is a floor for language runtimes, not a capability surface.** Every
 real thing a plugin does goes through a `lookout` import and is checked against
-your manifest. The two lists below say which calls work and which do not; read
+your manifest. The two lists below show which calls work and which do not; read
 them before debugging a call that failed.
 
 **What works**
@@ -335,7 +335,7 @@ the values land under your plugin.
 ```
 
 Only `mmsi` is required; the upsert merges each field it carries into the target
-it names. Send `"sog":null`, `"cog":null`, or `"heading":null` when the vessel says
+it names. Send `"sog":null`, `"cog":null`, or `"heading":null` when the vessel reports
 that it has none: the host then forgets the last one, and measures the speed from the places
 that come. With a field left out, the last one counts for a minute more, as an old course or
 speed can hide a collision. `sog` is **metres per second**, not knots. The AIS wire format reports
@@ -477,13 +477,13 @@ and `detail` are free strings; the plugins that ship with Lookout use `starting`
 `running`, `degraded`, `notice` and `stopped`, which is a convention, not a rule.
 `notice` is for words that the mariner must read now, though the plugin works:
 the app shows its `detail` in the line at the top of the chart, 60 letters at
-most, until the plugin posts another state. The AIS plugin says "No ships heard
+most, until the plugin posts another state. The AIS plugin shows "No ships heard
 for 3 min" with it. The host
 writes `{"state":"disabled","detail":"<reason>"}` itself when it takes a plugin
 out of service.
 
 Your status is nearly the only thing you can put in front of a person away from
-the chart itself. Use it to say what you are doing, or what you are missing. It
+the chart itself. Use it to show what you are doing, or what you are missing. It
 reaches Lookout through `lookout_plugins_json`. If your settings include a list,
 a status can also carry one line per row. See
 [status items](#status-items-one-line-per-row). There are no jobs and no
@@ -573,11 +573,11 @@ call an answered alert is held for 120 seconds, and a raise with its key in that
 time makes no sound.
 
 An alert that nobody answered stays, and still sounds, until somebody answers
-it. A person who was below must learn that it happened. Lookout then says that the
+it. A person who was below must learn that it happened. Lookout then shows that the
 danger is over, and from when to when it was there. A raise in the meantime is the
 same alert again.
 
-An optional `body` says what happened, for the person who was below. It takes the
+An optional `body` has what happened, for the person who was below. It takes the
 place of the body of the alert, unless somebody has answered. It is cut at 240 bytes.
 
 It ends only the alert of your own plugin. An alert that was raised without a
@@ -853,7 +853,7 @@ A field:
 | `default` | number | Required. Clamped into the range rather than refused. |
 | `default` | toggle | Required, and must be a JSON boolean. A toggle whose default is a number refuses the manifest. |
 | `default` | text | Optional, a string, at most 128 bytes. Absent means empty. |
-| `optional` | text | `true` says the mariner may leave it empty. Display only: what an empty value means is yours to decide. |
+| `optional` | text | `true` means the mariner may leave it empty. Display only: what an empty value means is yours to decide. |
 
 Schema v1 (`"settings"` as a bare array of fields) still parses. Those fields
 carry no group and land on `advanced`.
@@ -892,7 +892,7 @@ every edit and delivered like any other setting.
 | `item_fields` | Required, 1 to 16 columns, the same field kinds as above. A column called `id` refuses the manifest: the id is the host's. |
 | `footer` | The sentence under the section: what these rows are, and the one thing a mariner needs to know to fill one in. |
 | `add_label` | The wording on the button that adds a row: "Add Server", not "Add". |
-| `empty` | What the section says while it holds no rows. |
+| `empty` | The text of the section while it has no rows. |
 | `switch_key` | Which toggle column is the row's own on/off switch, drawn on the row's line rather than inside it. Absent means the first toggle column. Naming a column the list does not declare, or one that is not a toggle, refuses the manifest. |
 
 The last four are optional; the three strings are at most 240 bytes each, and a

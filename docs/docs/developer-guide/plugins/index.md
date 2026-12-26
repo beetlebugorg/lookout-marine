@@ -7,7 +7,7 @@ sidebar_position: 1
 # Plugins
 
 A plugin is a WebAssembly module and a small JSON manifest. You write the module
-and compile it to wasm. The manifest says who the plugin is and what it is
+and compile it to wasm. The manifest names the plugin and what it is
 allowed to do. Lookout loads the pair, runs the module in a sandbox, and gives it
 a fixed set of calls into Lookout.
 
@@ -75,7 +75,7 @@ runtime. If your manifest asked for the permission, the host does it.
 Your manifest can declare settings: numbers and toggles. They appear in the
 app's settings window as ordinary chart settings, filed under the topic they
 belong to: a collision-alarm limit sits under Alarms beside every other alarm.
-The app does not say which plugin added a setting.
+The app does not show which plugin added a setting.
 
 The Plugins page of the settings window lists every plugin. It shows the status
 line of your plugin and a switch for each permission. It is also where the

@@ -58,7 +58,7 @@ alert and sounds. Without the call, a mariner who answered the first alert hears
 nothing when the danger comes back within two minutes.
 
 An alert that nobody answered stays on the screen until somebody does. Lookout then
-says that the danger is over. `clearAlertSaying` also says what happened:
+means that the danger is over. `clearAlertSaying` also gives what happened:
 
 ```zig
 _ = lk.clearAlertSaying("drag", "The anchor moved 42 m and holds again");
@@ -72,7 +72,7 @@ and again, and each time would sound anew.
 ## Keeping an alarm through a crash
 
 When your plugin breaks, Lookout keeps each alarm that nobody answered, and it
-still sounds. A crash says nothing about the anchor. Warnings, and alarms that
+still sounds. A crash does not mean that the anchor holds. Warnings, and alarms that
 somebody answered, go.
 
 The new instance knows nothing of all that. Raise the alarm again if the danger is
@@ -94,4 +94,4 @@ The mariner cannot silence it: the alert they answered is not the one now
 sounding.
 
 Draw the moving figure on the chart, or put it in a table. The body should name
-the thing and say what is wrong with it.
+the thing and what is wrong with it.

@@ -1113,3 +1113,6 @@ html:root { --bb-search-w: clamp(150px, 100vw - 820px, 320px); }
   .lm-landing .lm-hero { grid-template-columns: minmax(0, 1fr); gap: 16px; padding: 16px; min-height: 0; }
   .lm-landing .lm-film { order: -1; }
 }
+
+/* A phone picture keeps the size of a phone, and does not fill the column. */
+img[src*="phone-start"] { max-width: min(280px, 100%); height: auto; border-radius: 14px; }

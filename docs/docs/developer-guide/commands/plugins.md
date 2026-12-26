@@ -16,7 +16,7 @@ All verbs of this page are questions.
 
 | Key of a plugin | What it has |
 |---|---|
-| `id`, `name`, `version` | What the plugin says of itself |
+| `id`, `name`, `version` | From the manifest of the plugin |
 | `origin` | `bundled`, or `installed` for one that a person added |
 | `live` | 1 while it runs |
 | `state`, `detail` | How it is, and a sentence |
@@ -24,7 +24,7 @@ All verbs of this page are questions.
 | `rights` | A dict for each right: `id`, `about` with a sentence for the person, `on`, and `only` with its limits |
 | `settings` | A dict for each setting |
 
-A plugin does not say when its state changes. Ask again once a second while a page shows it.
+No event comes when the state of a plugin changes. Ask again once a second while a page shows it.
 
 ```tcl
 % lookout::plugin list -command answer

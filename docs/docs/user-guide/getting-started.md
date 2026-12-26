@@ -78,8 +78,7 @@ charts come from.
 
 With charts from NOAA, the download starts first, when you press **I agree**. It goes on while
 you set the depths for your boat. The last page shows how far it is, and **Show the chart**
-closes it. With an online chart, the setup ends after your choice, as the depths for your boat
-do not change such a chart.
+closes it. With an online chart, the setup ends after your choice.
 
 ### Setting the depths for your boat
 
@@ -89,7 +88,7 @@ Type the draft of your boat, and choose how much water must be left under the ke
 
 The picture shows at once what your chart will color as danger, shallow, safe, and deep.
 
-:::warning The water can be lower than the chart says
+:::warning The water can be lower than on the chart
 The depths of a chart are for low water. A tide or the wind can take the water lower
 still. Waves take more, and a survey can be old. Leave room for that.
 :::
@@ -108,7 +107,7 @@ charts. Read them and press **I agree**, and the download starts.
 
 NOAA has new editions each week, and you are the one who must have the newest.
 **Look for new editions** can do that at each start, or each day. The line at the top of
-the chart then says **NOAA has new editions**. See
+the chart then shows **NOAA has new editions**. See
 [many charts and their updates](many-charts.md).
 
 ### Getting charts of other countries

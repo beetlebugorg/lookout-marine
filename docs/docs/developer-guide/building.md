@@ -156,5 +156,5 @@ file that you work on, such as `test/app/chart.test`. For all of them, build it 
 | `no core in ../zig-out/lib` or a missing `liblookout_marine.a` | Build the core first: `zig build lib plugins` in the root. |
 | `glslc` is not found | Install it. On Ubuntu it is the package `glslc`. |
 | The build stops while it gets a package | Run `zig build --fetch=all` in the root and in `ztk/`, and build again. |
-| The app says that it has no Vulkan | Install `mesa-vulkan-drivers`, or the driver of your GPU. |
+| The app reports that it has no Vulkan | Install `mesa-vulkan-drivers`, or the driver of your GPU. |
 | The boat data is empty, and Settings has no page for ships | The plugins are not there. Run `zig build plugins` in the root, and build the app again. |

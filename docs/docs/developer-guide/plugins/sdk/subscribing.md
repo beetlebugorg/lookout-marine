@@ -31,7 +31,7 @@ pub const inputs = struct {
 
 Every value carries its age: the time since it arrived, measured on the
 monotonic clock. A value is **fresh** while its age is under the input's
-`max_age_ms`, 5 seconds unless the declaration says otherwise. Past that it
+`max_age_ms`, 5 seconds unless the declaration sets another. Past that it
 is **stale**.
 
 `opts` is an `lk.InputOpts`:
@@ -108,7 +108,7 @@ A value carries its window, so the moment it stops counting is known when it
 lands. Lookout takes the earliest such moment across your declared inputs and
 wakes your plugin then. Read the input with `fresh()` in that call and it
 answers null. Empty the rows that depended on it, clear the condition you were
-watching, and say what is missing.
+watching, and show what is missing.
 
 Windows differ, so each input expires on its own wakeup and you can tell which
 value went. Nothing polls. Once every input has expired there is no next
@@ -219,7 +219,7 @@ units, and that is what lets it sort a column numerically.
 | `title` | the dialog's own name |
 | `menu` | the shell menu that opens it |
 | `columns` | `key`, `label` and a type: `distance`, `speed`, `bearing`, `duration`, `number`, `text` or `flag` |
-| `sort` | the column the shell sorts by until the mariner says otherwise |
+| `sort` | the column the shell sorts by until the mariner chooses another |
 | `at` | the two row keys carrying a position, which makes a row locatable |
 
 A row also carries `id`, which names it for its whole life, and `band`. The
@@ -236,7 +236,7 @@ A value goes stale when its age passes `max_age_ms`. When a required
 value goes stale, Lookout clears everything your plugin drew, skips the
 call to your `draw` function, and posts one degraded line naming every
 missing input at once: `no wind, no
-position`. Naming all of them matters: a line that says only "no wind" while
+position`. Naming all of them matters: a line with only "no wind" while
 the GPS is also out sends the mariner to the wrong instrument. The word in
 that list is the input's `label`.
 
@@ -268,10 +268,10 @@ null: never heard and heard as zero are different values.
 | `age_ms` | `i64` | |
 | `name()` | `[]const u8` | cut at 32 bytes |
 
-The set holds `max` targets, 128 unless the declaration says otherwise. When Lookout hears
+The set holds `max` targets, 128 unless the declaration sets another. When Lookout hears
 more, you get the beacons of distress first (MMSI 970, 972, and 974), and then the
-targets nearest to the boat. `inputs.traffic.heard()` says how many there are, so your
-status line can say that some are left out.
+targets nearest to the boat. `inputs.traffic.heard()` gives how many there are, so your
+status line can show that some are left out.
 
 A target that stops being heard drops out of the set. Draw from the set each
 call and Lookout takes the symbol off the chart for you.
