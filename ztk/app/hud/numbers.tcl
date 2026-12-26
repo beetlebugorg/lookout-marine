@@ -115,6 +115,8 @@ proc hud::Numbers {} {
 }
 
 bind HudNumber <ButtonRelease-1> screen::turn
+# The room between the numbers shows the buttons, and does not put them away.
+bind HudRest <ButtonRelease-1> { screen::turn 1 }
 
 proc hud::small {} {
     variable states
@@ -143,7 +145,9 @@ proc hud::arrange {form} {
         }
     }
     if {$form eq "link"} { grid forget $n.speed $n.course $n.depth }
-    foreach part {who value far} { app::class $n.fix.$part [expr {$little ? "add" : "remove"}] little }
+    foreach part {who value text far} { app::class $n.fix.$part [expr {$little ? "add" : "remove"}] little }
+    # With no boat data at all there is only the button that connects a boat.
+    fixplain [expr {$form eq "both"}]
     Fix
     # The age has another place in each form.
     Numbers
