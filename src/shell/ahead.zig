@@ -21,6 +21,10 @@
 //! - buoys and areas with a rule are in no warning. A beacon is a post in the ground, so
 //!   it is in one when it stands close to the line of the boat.
 //!
+//! - a place that the chart does not show is not a place without a danger. While such a
+//!   gap covers the danger of the warning, the warning stays until the boat has turned
+//!   from it or is past it.
+//!
 //! No warning does not say that the way is safe. `State.blind` says that the chart does
 //! not know the way.
 
@@ -97,6 +101,29 @@ pub const Way = struct {
         return if (isBank(kind)) s.bank_seconds else s.course_seconds;
     }
 };
+
+/// True when the chart says that it does not know this part of the way.
+pub fn isGap(kind: Kind) bool {
+    return kind == .no_survey or kind == .no_chart or kind == .coarse;
+}
+
+/// The meters along the way to the place `q`, or null when it is not on the way: beside
+/// it, or behind the boat. The course swings by some degrees, so a far place has more
+/// room at its side.
+pub fn alongTo(b: Boat, w: Way, q: Point) ?f64 {
+    const p: Plane = .{ .b = b };
+    const at = p.at(q);
+    var before: f64 = 0;
+    for (w.points[0 .. w.points.len - 1], 0..) |_, k| {
+        const from, const to = p.leg(w.points, k);
+        const l = dist(from, to);
+        const u = nearest(.{ from[0] - at[0], from[1] - at[1] }, .{ to[0] - at[0], to[1] - at[1] });
+        const m = before + l * u;
+        if (m > 0 and dist(at, between(from, to, u)) <= w.side + m * 0.1) return m;
+        before += l;
+    }
+    return null;
+}
 
 fn isBank(kind: Kind) bool {
     return kind == .shoal or kind == .land;
@@ -295,6 +322,8 @@ pub const State = struct {
     /// The chart does not know the way: from here, in meters. Null when it knows it.
     blind: ?f64 = null,
     blind_kind: Kind = .no_chart,
+    /// The chart does not show the place of the danger now, so the warning stays.
+    hidden: bool = false,
 };
 
 /// The course of the last 15 seconds. The bow of a boat in waves swings, and at 18 knots
@@ -351,8 +380,11 @@ pub const Watch = struct {
     other: u8 = 0,
 
     /// One look along `ahead`. True when the warning sounds: it is new, or a find is much nearer.
-    pub fn look(w: *Watch, b: Boat, ahead: Way, finds: []const Find, s: Settings) bool {
+    /// `gap` has the meters to the danger of the warning when the chart does not show its
+    /// place now, and else null.
+    pub fn look(w: *Watch, b: Boat, ahead: Way, finds: []const Find, gap: ?f64, s: Settings) bool {
         w.state.blind = null;
+        w.state.hidden = false;
         w.since +|= 1;
         const went = b.speed * @as(f64, look_ms) / 1000;
         w.left = @max(0, w.left - went);
@@ -360,12 +392,9 @@ pub const Watch = struct {
         var near: ?Find = null;
         var nth: usize = 0;
         for (finds, 0..) |f, i| {
-            switch (f.kind) {
-                .no_survey, .no_chart, .coarse => if (w.state.blind == null) {
-                    w.state.blind = f.along;
-                    w.state.blind_kind = f.kind;
-                },
-                else => {},
+            if (isGap(f.kind) and w.state.blind == null) {
+                w.state.blind = f.along;
+                w.state.blind_kind = f.kind;
             }
             if (!counts(f, s) or f.along > b.speed * ahead.seconds(f.kind, s)) continue;
             if (near == null or f.along < near.?.along) {
@@ -373,6 +402,16 @@ pub const Watch = struct {
                 nth = i;
             }
         }
+        if (gap) |m| if (w.state.warning) |*warning| if (near == null or near.?.along > m + 5 + 2 * went) {
+            // Nobody knows that it is gone. One that lies behind it does not take its place.
+            w.missed = 0;
+            w.follow = m;
+            w.state.hidden = true;
+            warning.along = m;
+            warning.seconds = m / b.speed;
+            warning.find = null;
+            return false;
+        };
         const f = near orelse {
             w.seen = 0;
             if (w.state.warning) |*warning| warning.find = null else return false;
@@ -425,7 +464,8 @@ pub const Watch = struct {
         w.* = .{};
     }
 
-    fn counts(f: Find, s: Settings) bool {
+    /// If a find can be a warning
+    pub fn counts(f: Find, s: Settings) bool {
         return switch (f.kind) {
             // What lies beside the boat in its berth, or the shallow water that it is
             // in, is no news.
@@ -535,7 +575,7 @@ test "along the course a bank warns later than a rock, and a rock later than alo
     for ([_]struct { way: Way, kind: Kind, seconds: f64 }{ .{ .way = course, .kind = .shoal, .seconds = 30 }, .{ .way = course, .kind = .danger, .seconds = 60 }, .{ .way = routed, .kind = .shoal, .seconds = 120 } }) |c| {
         var w: Watch = .{};
         var left: f64 = 500;
-        while (!w.look(sailing, c.way, &.{.{ .kind = c.kind, .along = left }}, .{})) left -= 6;
+        while (!w.look(sailing, c.way, &.{.{ .kind = c.kind, .along = left }}, null, .{})) left -= 6;
         try t.expectApproxEqAbs(c.seconds * 3, left, 20);
     }
 }
@@ -569,7 +609,7 @@ fn sail(w: *Watch, m: f64, finds: []const Find, out: []f64) []f64 {
             now[k].along = @max(0, f.along - way);
             k += 1;
         };
-        if (!w.look(sailing, routed, now[0..k], .{})) continue;
+        if (!w.look(sailing, routed, now[0..k], null, .{})) continue;
         out[n] = way;
         n += 1;
     }
@@ -597,9 +637,9 @@ test "a rock that comes up in front of a shoal sounds" {
     var w: Watch = .{};
     const shoal = Find{ .kind = .shoal, .along = 330 };
     var sounds: usize = 0;
-    for (0..9) |_| sounds += @intFromBool(w.look(sailing, routed, &.{shoal}, .{}));
+    for (0..9) |_| sounds += @intFromBool(w.look(sailing, routed, &.{shoal}, null, .{}));
     try t.expectEqual(1, sounds);
-    for (0..3) |_| sounds += @intFromBool(w.look(sailing, routed, &.{ shoal, .{ .kind = .danger, .along = 75 } }, .{}));
+    for (0..3) |_| sounds += @intFromBool(w.look(sailing, routed, &.{ shoal, .{ .kind = .danger, .along = 75 } }, null, .{}));
     try t.expectEqual(2, sounds);
     try t.expectEqual(Kind.danger, w.state.warning.?.kind);
 }
@@ -630,10 +670,10 @@ test "after a turn a rock sounds, and the next bank does not" {
         for (0..5) |empty| {
             var w: Watch = .{};
             var sounds: usize = 0;
-            for ([_]f64{ 90, 84, 78 }) |m| sounds += @intFromBool(w.look(sailing, routed, &.{.{ .kind = .shoal, .along = m }}, .{}));
-            for (0..empty) |_| sounds += @intFromBool(w.look(sailing, routed, &.{}, .{}));
+            for ([_]f64{ 90, 84, 78 }) |m| sounds += @intFromBool(w.look(sailing, routed, &.{.{ .kind = .shoal, .along = m }}, null, .{}));
+            for (0..empty) |_| sounds += @intFromBool(w.look(sailing, routed, &.{}, null, .{}));
             var m: f64 = 174;
-            while (m > 5) : (m -= 6) sounds += @intFromBool(w.look(sailing, routed, &.{.{ .kind = c.kind, .along = m }}, .{}));
+            while (m > 5) : (m -= 6) sounds += @intFromBool(w.look(sailing, routed, &.{.{ .kind = c.kind, .along = m }}, null, .{}));
             try t.expectEqual(c.n, sounds);
         }
     }
@@ -661,7 +701,7 @@ test "a beacon sounds near to the line, and a buoy never" {
     for ([_]struct { near: f64, class: []const u8, n: usize }{ .{ .near = 2, .class = "BCNLAT", .n = 1 }, .{ .near = 9, .class = "BCNLAT", .n = 0 }, .{ .near = 0, .class = "BOYLAT", .n = 0 } }) |c| {
         var w: Watch = .{};
         var sounds: usize = 0;
-        for (0..9) |_| sounds += @intFromBool(w.look(sailing, routed, &.{.{ .kind = .aid, .along = 100, .near = c.near, .fixed = fixed(c.class) }}, .{}));
+        for (0..9) |_| sounds += @intFromBool(w.look(sailing, routed, &.{.{ .kind = .aid, .along = 100, .near = c.near, .fixed = fixed(c.class) }}, null, .{}));
         try t.expectEqual(c.n, sounds);
     }
 }
@@ -669,34 +709,74 @@ test "a beacon sounds near to the line, and a buoy never" {
 test "a bow that turns past a pier says nothing" {
     var w: Watch = .{};
     const pier = [_]Find{.{ .kind = .land, .along = 60 }};
-    for (0..2) |_| try t.expect(!w.look(sailing, routed, &pier, .{}));
-    try t.expect(!w.look(sailing, routed, &.{}, .{}));
-    for (0..2) |_| try t.expect(!w.look(sailing, routed, &pier, .{}));
+    for (0..2) |_| try t.expect(!w.look(sailing, routed, &pier, null, .{}));
+    try t.expect(!w.look(sailing, routed, &.{}, null, .{}));
+    for (0..2) |_| try t.expect(!w.look(sailing, routed, &pier, null, .{}));
     try t.expectEqual(null, w.state.warning);
 }
 
 test "a warning stays when one look misses it, and a danger that is a little nearer makes no sound" {
     var w: Watch = .{};
-    for (0..3) |_| _ = w.look(sailing, routed, &.{.{ .kind = .land, .along = 200 }}, .{});
-    for (0..4) |_| try t.expect(!w.look(sailing, routed, &.{}, .{}));
-    try t.expect(!w.look(sailing, routed, &.{ .{ .kind = .shoal, .along = 120 }, .{ .kind = .land, .along = 190 } }, .{}));
+    for (0..3) |_| _ = w.look(sailing, routed, &.{.{ .kind = .land, .along = 200 }}, null, .{});
+    for (0..4) |_| try t.expect(!w.look(sailing, routed, &.{}, null, .{}));
+    try t.expect(!w.look(sailing, routed, &.{ .{ .kind = .shoal, .along = 120 }, .{ .kind = .land, .along = 190 } }, null, .{}));
     try t.expectEqual(Kind.shoal, w.state.warning.?.kind);
-    for (0..5) |_| _ = w.look(sailing, routed, &.{}, .{});
+    for (0..5) |_| _ = w.look(sailing, routed, &.{}, null, .{});
     try t.expectEqual(null, w.state.warning);
 }
 
 test "in shallow water the shallow water is no news, but a rock is" {
     var w: Watch = .{};
     const here = Find{ .kind = .shoal, .along = 0 };
-    for (0..9) |_| try t.expect(!w.look(sailing, routed, &.{here}, .{}));
+    for (0..9) |_| try t.expect(!w.look(sailing, routed, &.{here}, null, .{}));
     var sounds: usize = 0;
-    for (0..9) |_| sounds += @intFromBool(w.look(sailing, routed, &.{ here, .{ .kind = .danger, .along = 100 } }, .{}));
+    for (0..9) |_| sounds += @intFromBool(w.look(sailing, routed, &.{ here, .{ .kind = .danger, .along = 100 } }, null, .{}));
     try t.expectEqual(1, sounds);
 }
 
 test "buoys and areas with a rule are no warning, and a way with no chart says so" {
     var w: Watch = .{};
-    for (0..9) |_| try t.expect(!w.look(sailing, routed, &.{ .{ .kind = .aid, .along = 20 }, .{ .kind = .area, .along = 30 }, .{ .kind = .no_chart, .along = 250 } }, .{}));
+    for (0..9) |_| try t.expect(!w.look(sailing, routed, &.{ .{ .kind = .aid, .along = 20 }, .{ .kind = .area, .along = 30 }, .{ .kind = .no_chart, .along = 250 } }, null, .{}));
     try t.expectEqual(250, w.state.blind.?);
     try t.expectEqual(null, w.state.warning);
+}
+
+test "a danger that the chart does not show any more stays, until the boat is past it" {
+    const rock: Find = .{ .kind = .danger, .along = 100 };
+    const shoal: Find = .{ .kind = .shoal, .along = 160 };
+    var w: Watch = .{};
+    for (0..3) |_| _ = w.look(sailing, routed, &.{rock}, null, .{});
+    // The shoal behind it does not take its place, and is no news now.
+    for (0..9) |i| {
+        const m = 94 - 6 * @as(f64, @floatFromInt(i));
+        try t.expect(!w.look(sailing, routed, &.{shoal}, m, .{}));
+        try t.expect(w.state.hidden and w.state.warning.?.kind == .danger);
+        try t.expectEqual(m, w.state.warning.?.along);
+    }
+    // One in front of it does.
+    try t.expect(!w.look(sailing, routed, &.{.{ .kind = .danger, .along = 20 }}, 40, .{}));
+    try t.expect(!w.state.hidden and w.state.warning.?.along == 20);
+    // Past it, five looks with nothing end the warning.
+    for (0..5) |_| _ = w.look(sailing, routed, &.{}, null, .{});
+    try t.expectEqual(null, w.state.warning);
+}
+
+test "a place is on the way in front of the boat and near to its line" {
+    const line = [_]Point{ place(0, 0), place(300, 0), place(300, 300) };
+    const way: Way = .{ .points = &line, .route = true };
+    const Case = struct { east: f64, north: f64, along: ?f64 };
+    for ([_]Case{
+        .{ .east = 100, .north = 0, .along = 100 },
+        .{ .east = 200, .north = 25, .along = 200 },
+        .{ .east = 300, .north = 200, .along = 500 },
+        // Beside it, behind the boat, and past its end
+        .{ .east = 100, .north = 40, .along = null },
+        .{ .east = -20, .north = 0, .along = null },
+        .{ .east = 300, .north = 500, .along = null },
+    }) |c| {
+        const got = alongTo(sailing, way, place(c.east, c.north));
+        errdefer std.debug.print("{d} {d}: {any}\n", .{ c.east, c.north, got });
+        try t.expectEqual(c.along == null, got == null);
+        if (c.along) |m| try t.expectApproxEqAbs(m, got.?, 0.5);
+    }
 }

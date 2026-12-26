@@ -35,13 +35,21 @@ pub const Chart = struct {
     ask: *const fn (ctx: *anyopaque, points: []const cc.tile57_way_point, boat: *const cc.tile57_vessel, cb: *const cc.tile57_way_cb) bool,
 };
 
-/// The finds of one look, the first ones of the way
+/// The finds of one look that can be a warning, the first ones of the way. A harbor has
+/// hundreds of buoys, and they must not take the room of a rock.
 const Finds = struct {
     const most = 256;
     list: [most]ahead.Find = undefined,
     of: [most]About = undefined,
     n: usize = 0,
     high: bool,
+    rules: ahead.Settings,
+    /// The meters to the danger of the warning, while its place is on the way
+    warned: ?f64 = null,
+    /// The chart does not show that place.
+    hidden: bool = false,
+    /// The first gap is in the list.
+    gap: bool = false,
 
     const About = struct { lon: f64, lat: f64, class: [8]u8 = @splat(0) };
 
@@ -49,9 +57,18 @@ const Finds = struct {
         const self: *Finds = @ptrCast(@alignCast(ctx.?));
         const f = found.*;
         const kind: ahead.Kind = @fromBackingInt(f.kind);
-        if (self.n == most or (kind == .overhead and !self.high)) return;
         const class: []const u8 = if (f.cls_len > 0) f.cls[0..f.cls_len] else "";
-        self.list[self.n] = .{ .kind = kind, .along = f.along_m, .until = f.until_m, .value = f.value, .near = f.near_m, .fixed = ahead.fixed(class) };
+        const find: ahead.Find = .{ .kind = kind, .along = f.along_m, .until = f.until_m, .value = f.value, .near = f.near_m, .fixed = ahead.fixed(class) };
+        if (ahead.isGap(kind)) {
+            // A gap can begin at the next tile and not at the rock itself.
+            if (self.warned) |m| if (m >= f.along_m - gap_room and m <= f.until_m + gap_room) {
+                self.hidden = true;
+            };
+            if (self.gap) return;
+            self.gap = true;
+        } else if (!ahead.Watch.counts(find, self.rules) or (kind == .overhead and !self.high)) return;
+        if (self.n == most) return;
+        self.list[self.n] = find;
         var about: About = .{ .lon = f.lon, .lat = f.lat };
         const len = @min(class.len, about.class.len);
         @memcpy(about.class[0..len], class[0..len]);
@@ -59,6 +76,9 @@ const Finds = struct {
         self.n += 1;
     }
 };
+
+/// How far from the end of a gap a danger can be and still be in it, in meters
+const gap_room = 10;
 
 /// So many looks without a position are no gap between two reports.
 const lost_looks = 3;
@@ -131,7 +151,8 @@ pub const Look = struct {
 
         var points: [room.len]cc.tile57_way_point = undefined;
         for (way.points, points[0..way.points.len]) |p, *to| to.* = .{ .lon = p.lon, .lat = p.lat, .port_m = way.side, .starboard_m = way.side };
-        var finds: Finds = .{ .high = s.height != null };
+        const warned: ?f64 = if (self.up) ahead.alongTo(boat, way, .{ .lon = self.last.place.lon, .lat = self.last.place.lat }) else null;
+        var finds: Finds = .{ .high = s.height != null, .rules = rules, .warned = warned };
         const vessel: cc.tile57_vessel = .{ .safety_contour_m = s.contour, .height_m = s.height orelse 0 };
         const cb: cc.tile57_way_cb = .{ .ctx = &finds, .find = Finds.add };
         if (!self.chart.ask(self.chart.ctx, points[0..way.points.len], &vessel, &cb)) {
@@ -141,11 +162,15 @@ pub const Look = struct {
             return;
         }
         self.dumb = 0;
-        const anew = self.watch.look(boat, way, finds.list[0..finds.n], rules);
+        const anew = self.watch.look(boat, way, finds.list[0..finds.n], if (finds.hidden) warned else null, rules);
         const w = self.watch.state.warning orelse return self.end(over);
+        var words: [160]u8 = undefined;
+        if (self.watch.state.hidden) {
+            self.last.along = w.along;
+            return self.raise(unseen(&words, w, s.feet), false);
+        }
         // A look that misses it for a moment changes no word and no place.
         const at = finds.of[w.find orelse return];
-        var words: [160]u8 = undefined;
         self.last = .{ .title = title(w.kind, std.mem.sliceTo(&at.class, 0)), .along = w.along, .place = .{ .lon = at.lon, .lat = at.lat } };
         self.raise(body(&words, w, s.feet), anew);
     }
@@ -222,13 +247,25 @@ fn body(buf: []u8, w: ahead.Warning, feet: bool) []const u8 {
     return out.buffered();
 }
 
-fn write(out: *std.Io.Writer, w: ahead.Warning, feet: bool) !void {
+/// The same while the chart does not show the place of the danger
+fn unseen(buf: []u8, w: ahead.Warning, feet: bool) []const u8 {
+    var out: std.Io.Writer = .fixed(buf);
+    when(&out, w, feet) catch {};
+    out.writeAll(" The chart does not show this place now.") catch {};
+    return out.buffered();
+}
+
+fn when(out: *std.Io.Writer, w: ahead.Warning, feet: bool) !void {
     // Steps, so that the words do not change with each look.
     if (w.seconds < 95) {
         try out.print("About {d} seconds, ", .{@max(10, @round(w.seconds / 10) * 10)});
     } else try out.print("About {d} minutes, ", .{@round(w.seconds / 60)});
     try far(out, w.along, feet);
     try out.writeAll(".");
+}
+
+fn write(out: *std.Io.Writer, w: ahead.Warning, feet: bool) !void {
+    try when(out, w, feet);
     const known = std.math.isFinite(w.value);
     const value = if (feet) w.value / 0.3048 else w.value;
     const unit = if (feet) "ft" else "m";
@@ -448,6 +485,39 @@ test "a hole in the chart does not say that the rock is gone" {
     try chart.sail(&vessels, &l, 80, 15);
     try t.expect(br.alerts.items[0].ended_ms == null);
     try t.expect(std.mem.indexOf(u8, br.alerts.items[0].body, over) == null);
+}
+
+test "in a hole of the chart the warning counts down, and ends when the boat turns away or is past" {
+    for ([_]bool{ true, false }) |turns| {
+        var vessels = try phost.store.Store.init(t.allocator);
+        defer vessels.deinit();
+        var ais = phost.aisstore.AisStore.init(t.allocator);
+        defer ais.deinit();
+        var br = Broker.init(t.allocator, &vessels, &ais, .{});
+        defer br.deinit();
+        var chart: Crowd = .{};
+        var l: Look = .{ .vessels = &vessels, .br = &br, .chart = undefined };
+        l.set(.{ .contour = 2 });
+        try chart.sail(&vessels, &l, 0, 80);
+        chart.hole = true;
+        try chart.sail(&vessels, &l, 80, 11);
+        const a = &br.alerts.items[0];
+        try t.expectEqualStrings("Rock ahead", a.title);
+        try t.expectEqualStrings("About 20 seconds, 100 m. The chart does not show this place now.", a.body);
+        if (turns) {
+            // It goes back to the west, and the way there is a hole too.
+            for (0..12) |i| {
+                const now = 1_800_000_000_000 + @as(i64, @intCast(91 + i)) * ahead.look_ms;
+                var buf: [96]u8 = undefined;
+                try vessels.set("navigation.position", try std.fmt.bufPrint(&buf, "{{\"lat\":0,\"lon\":{d}}}", .{(900 - @as(f64, @floatFromInt(i * 10))) / 111_320}), now, 2);
+                try vessels.set("navigation.courseOverGroundTrue", "270", now, 2);
+                try vessels.set("navigation.speedOverGround", "5", now, 2);
+                l.look(now);
+            }
+        } else try chart.sail(&vessels, &l, 91, 16);
+        try t.expectEqualStrings(over, br.alerts.items[0].body);
+        try t.expect(br.alerts.items[0].ended_ms != null);
+    }
 }
 
 test "many buoys before a rock do not hide it" {
