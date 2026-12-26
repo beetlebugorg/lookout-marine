@@ -180,7 +180,7 @@ pub const Tiles = struct {
 
     /// Keep in mind whether the engine made this tile.
     fn made(self: *Tiles, job: Request, ok: bool) void {
-        const at: TileKey = .{ .z = job.z, .x = job.x, .y = job.y };
+        const at: TileKey = .{ .z = job.z, .x = @intCast(job.x), .y = @intCast(job.y) };
         self.mu.lock();
         defer self.mu.unlock();
         for (self.holes.items, 0..) |h, i| if (std.meta.eql(h, at)) {
