@@ -186,7 +186,7 @@ proc guest::Question {id} {
 }
 proc guest::Answer {id} {
     variable all
-    foreach right [dict get $all $id rights] { allow $id $right }
+    foreach right [dict get $all $id rights] { allow $id $right; record::did $id allowed $right "" }
     Keep
     Work $id
     page::back
@@ -195,6 +195,7 @@ proc guest::Answer {id} {
 
 proc guest::Switch {id right on} {
     allow $id $right $on
+    record::did $id [expr {$on ? "allowed" : "forbidden"}] $right ""
     Keep
     # The part in the thread starts again, so it holds nothing that it may not have.
     Rest $id
@@ -242,6 +243,7 @@ proc guest::Start {id w} {
     set p guest[incr next]
     interp create $p
     dict set running $id $p
+    record::did $id starts "" [dict get $all $id version]
     if {[catch {
         interp bgerror $p [list guest::Fault $id]
         interp alias $p guest::Fault {} guest::Fault
@@ -283,6 +285,8 @@ proc guest::Fault {id why {options ""}} {
     if {[dict exists $stopped $id] || $why eq "eval unwound"} return
     puts stderr "plugin $id: $why"
     dict set stopped $id $why
+    record::sums $id
+    record::did $id stops "" $why
     Rest $id 1
     after idle [list guest::Refresh $id]
     Mend $id
@@ -339,6 +343,7 @@ proc guest::Work {id} {
     dict set early $id {}
     thread::errorproc guest::Broke
     thread::send -async $thread [list Begin [list -start work_init -compute $compute -interface [list [Wit] lookout] -data [dict get $plugin module]]]
+    record::did $id starts "" [dict get $plugin version]
 }
 
 # A proc as a script that makes it again
@@ -377,7 +382,10 @@ set guest::worker {
     }
     proc Window {what args} { thread::send $::window [list guest::Call $::id work $what {*}$args] }
     proc lookout {what args} {
-        if {[dict exists $guest::refused $what]} { return -code error "it has no right to [dict get $guest::refused $what]" }
+        if {[dict exists $guest::refused $what]} {
+            if {![dict exists $guest::held !$what]} { dict set guest::held !$what 1; Tell guest::Denied $::id $what }
+            return -code error "it has no right to [dict get $guest::refused $what]"
+        }
         if {[info procs ::guest::do::$what] ne ""} { return [guest::do::$what $::id {*}$args] }
         return [Window $what {*}$args]
     }
@@ -514,12 +522,32 @@ proc guest::Call {id part name args} {
     if {![dict exists $rights $name]} { return -code error "this version of the app has no $name" }
     set right [dict get $rights $name]
     if {$right ne "none"} {
-        if {$right ni [dict get $all $id rights] || ![Allowed $id $right]} { return -code error "it has no right to $right" }
+        if {$right ni [dict get $all $id rights] || ![Allowed $id $right]} { Denied $id $name; return -code error "it has no right to $right" }
     }
     set ::guest::part $part
-    return [do::$name $id {*}$args]
+    set result [do::$name $id {*}$args]
+    if {$right ne "none"} { foreach about [About $name $args] { record::did $id did $right $about } }
+    return $result
 }
 
+proc guest::Denied {id name} { variable rights; record::did $id refused [dict get $rights $name] $name }
+
+# What one call is about, for the record: the name of a value and never the value. One
+# word for each line, or nothing. A connection writes its own lines (`guest::Connect`).
+proc guest::About {name arguments} {
+    switch $name {
+        value - age - health-of - reading { return [lrange $arguments 0 0] }
+        position { return navigation.position }
+        watch { return [lindex $arguments 0] }
+        publish { return [lindex $arguments 1] }
+        publish-position { return navigation.position }
+        alarm { return [list [lindex $arguments 2]] }
+        store-get - store-set { return [lrange $arguments 0 0] }
+        bar { return [lrange $arguments 0 0] }
+        tcp - udp - web-socket - http-get - alarm-over - ships-judge - view - view-watch { return {} }
+    }
+    return {{}}
+}
 namespace eval guest::do {}
 
 proc guest::do::value {id path} {

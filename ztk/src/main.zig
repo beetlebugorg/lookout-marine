@@ -112,10 +112,12 @@ fn start(init: std.process.Init) !void {
     // an app: without this line no transition and no animation of it runs.
     ui.app.animations = init.environ_map.get("ZTK_NO_ANIMATION") == null;
     ui.it.hosts.event = .{ .now = now, .sleep = sleep };
+    // For the key of the record of the plugins (app/guest/record.tcl).
+    ui.it.hosts.random = .{ .fill = entropy };
     // The scripts are a part of the app. Text from a chart, a plugin, or the
     // network never runs as one.
     const Can = ztcl.interp.Capability;
-    try ui.it.allow(@backingInt(Can.file) | @backingInt(Can.channels) | @backingInt(Can.package) | @backingInt(Can.socket) | @backingInt(Can.event) | @backingInt(Can.thread) | @backingInt(Can.launch) | sound.capability | nearby.capability);
+    try ui.it.allow(@backingInt(Can.file) | @backingInt(Can.channels) | @backingInt(Can.package) | @backingInt(Can.socket) | @backingInt(Can.event) | @backingInt(Can.thread) | @backingInt(Can.random) | @backingInt(Can.launch) | sound.capability | nearby.capability);
     // For the thread of a download (app/net.tcl), which has the event loop of
     // ztcl. The window keeps the one of ztk.
     try ztk.loop.register(ui.app);
@@ -142,6 +144,7 @@ fn start(init: std.process.Init) !void {
     for (rest, words) |t, *w| w.* = .{ .str = t };
     try ui.it.setVar("argv", try ztcl.value.newList(ui.it.alloc(), words));
     const dir = try settings(init.environ_map, a);
+    if (dir) |d| try ui.it.setVar("folder", .{ .str = d });
     if (!own and !ios and init.environ_map.get("LOOKOUT_MULTI") == null) if (dir) |d| if (try given(init.io, a, d)) return;
     const store: ?*c.Store = if (dir) |d| c.lookout_store_open(d) else null;
     ch = .{
@@ -209,7 +212,6 @@ fn given(io: std.Io, a: std.mem.Allocator, dir: [:0]const u8) !bool {
     const path = try beside(io, a, "app/single.tcl") orelse return false;
     var secret: [16]u8 = undefined;
     io.randomSecure(&secret) catch return false;
-    try ui.it.setVar("folder", .{ .str = dir });
     const word = try a.dupe(u8, &std.fmt.bytesToHex(secret, .lower));
     try ui.it.setVar("word", .{ .str = word });
     try ui.it.setVar("single", .{ .str = path });
@@ -220,6 +222,11 @@ fn given(io: std.Io, a: std.mem.Allocator, dir: [:0]const u8) !bool {
     if (std.mem.eql(u8, try ui.it.str(first), "0")) return true;
     door = .{ .path = try std.fs.path.joinZ(a, &.{ dir, "window" }), .word = word };
     return false;
+}
+
+fn entropy(_: ?*anyopaque, buf: []u8) bool {
+    ui.app.io.?.randomSecure(buf) catch return false;
+    return true;
 }
 
 /// The file with the port and the word of this app, see single.tcl.

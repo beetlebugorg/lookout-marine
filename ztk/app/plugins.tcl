@@ -414,6 +414,7 @@ proc plugin::One {id} {
         page::on [Line [dict get $r about]] "" [dict get $r on] [list plugin::Grant $id [dict get $r id]]
     }
     if {$rights ne "" && [dict get $p origin] eq "bundled"} { page::say "The app needs these for the boat, the ships, and the alarms. Switch one off only if you know why." }
+    if {[Ours $id]} { page::to "What it did" "" "" [list record::look $id] }
     if {[dict get $p origin] eq "installed"} {
         page::buttons [list [list [expr {$sure ? "Yes, uninstall it" : "Uninstall"}] [list plugin::Uninstall $id]]]
         page::say "What it drew and its settings go too."

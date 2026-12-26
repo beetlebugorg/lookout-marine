@@ -252,14 +252,18 @@ proc guest::do::ships-judge {id fields} {
 
 # ---- Connections
 
-proc guest::do::tcp {id host port callback} { guest::Connect $id tcp $host $port $callback }
-proc guest::do::udp {id port callback} { guest::Connect $id udp $port "" $callback }
-proc guest::do::web-socket {id url callback} { guest::Connect $id web-socket "{\"url\":[guest::Quote $url]}" "" $callback }
-proc guest::do::http-get {id url callback} { guest::Connect $id http "{\"url\":[guest::Quote $url]}" "" $callback }
+proc guest::do::tcp {id host port callback} { guest::Connect $id tcp $host:$port $host $port $callback }
+proc guest::do::udp {id port callback} { guest::Connect $id udp $port $port "" $callback }
+proc guest::do::web-socket {id url callback} { guest::Connect $id web-socket [guest::Host $url] "{\"url\":[guest::Quote $url]}" "" $callback }
+proc guest::do::http-get {id url callback} { guest::Connect $id http [guest::Host $url] "{\"url\":[guest::Quote $url]}" "" $callback }
 
-proc guest::Connect {id how text more callback} {
+# The server of a URL, for the record. The rest of a URL can have a password.
+proc guest::Host {url} { return [expr {[regexp {^[a-z]+://(?:[^/@]*@)?([^/?#]+)} $url - host] ? $host : "?"}] }
+
+proc guest::Connect {id how where text more callback} {
+    record::did $id tried $how $where
     set handle [Watch $id net $callback]
-    dict set ::guest::watches $id $handle [dict merge [dict get $::guest::watches $id $handle] [list how $how number "" news {} size 0]]
+    dict set ::guest::watches $id $handle [dict merge [dict get $::guest::watches $id $handle] [list how $how where $where number "" news {} size 0]]
     ::lookout::guest call $id $how 0 $text $more -command [list guest::Opens $id $handle]
     return $handle
 }
@@ -292,6 +296,8 @@ proc guest::Hear {id handle kind status bytes} {
     variable watches
     variable most_news
     set w [dict get $watches $id $handle]
+    if {$kind eq "opened"} { record::did $id did [dict get $w how] [dict get $w where] }
+    if {$kind eq "data"} { record::more $id did [dict get $w how] [dict get $w where] [string length $bytes] }
     set news [dict get $w news]
     # Pieces of one stream become one, so a slow plugin catches up. `guests/lookout.wit`
     # says how long a piece is at most.

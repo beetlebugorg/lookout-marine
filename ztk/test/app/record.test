@@ -1,0 +1,123 @@
+#: allow thread file channels
+# The record of what the plugins did (app/guest/record.tcl).
+source [file join [file dirname [file normalize [info script]]] screen.tcl]
+
+# The key of a test is always the same.
+proc record::Random {count} { string repeat k $count }
+close [file tempfile folder record]
+file delete $folder
+proc fresh {} {
+    file delete -force $::folder
+    foreach {v value} [list n 0 prev [string repeat 0 64] size 0 counts {} most 1000000 found {} lines {}] { set ::record::$v $value }
+    record::start $::folder
+}
+proc written {} { split [string trimright [guest::Read $::record::file] \n] \n }
+proc write {lines} { set f [open $::record::file w]; fconfigure $f -encoding utf-8 -translation lf; puts $f [join $lines \n]; close $f; set ::record::size [file size $::record::file] }
+# Whether a label of the open page says TEXT
+proc says {text} {
+    set all .page
+    while {$all ne ""} {
+        set all [lassign $all w]
+        if {![catch { $w cget -text } got] && $got eq $text} { return 1 }
+        lappend all {*}[winfo children $w]
+    }
+    return 0
+}
+# {STATE LINES WHERE WHY} of a check
+proc checked {} { set ::ready 0; record::check {set ::ready 1}; while {!$::ready} { vwait ::ready }; return $::record::found }
+proc told {} { lmap line [written] { set r [ztcl::json parse $line]; list [dict get $r what] [dict get $r about] [dict get $r times] [dict get $r bytes] } }
+
+test record-1 {the first time gives a line at once, and the next times one sum} -setup fresh -body {
+    foreach i {1 2 3} { record::did a did read-boat navigation.position }
+    record::did a refused tcp tcp
+    record::sums
+    record::sums
+    record::did a did read-boat navigation.position
+    list [told] [checked]
+} -result {{{did navigation.position 1 0} {refused tcp 1 0} {did navigation.position 2 0} {did navigation.position 1 0}} {whole 4 {} {}}}
+
+test record-2 {it counts the bytes of a connection} -setup fresh -body {
+    record::did a did tcp 10.0.0.4:10110
+    record::more a did tcp 10.0.0.4:10110 500
+    record::more a did tcp 10.0.0.4:10110 24
+    record::sums
+    told
+} -result {{did 10.0.0.4:10110 1 0} {did 10.0.0.4:10110 0 524}}
+
+proc four {} { foreach about {one two three four} { record::did a did store $about } }
+
+test record-3 {a line that somebody changed shows} -setup { fresh; four } -body {
+    write [lreplace [written] 1 1 [string map {two owt} [lindex [written] 1]]]
+    checked
+} -result {wrong 4 2 {its text is not the one that was signed}}
+
+test record-4 {a line that somebody took out shows} -setup { fresh; four } -body {
+    write [lreplace [written] 1 1]
+    checked
+} -result {wrong 3 2 {a line before it is gone}}
+
+test record-5 {a line with the key of somebody else shows} -setup { fresh; four } -body {
+    set mine [list $::record::seed $::record::key]
+    set ::record::seed [string repeat x 32]
+    set ::record::key [binary encode hex [ztcl::crypto pubkey ed25519 $::record::seed]]
+    record::did a did store five
+    lassign $mine ::record::seed ::record::key
+    checked
+} -result {wrong 5 5 {another device signed it}}
+
+test record-6 {the next start goes on, also after a line that the power cut} -setup { fresh; four } -body {
+    set f [open $::record::file a]
+    puts -nonewline $f "\{\"n\":5,\"at\":17"
+    close $f
+    foreach {v value} {n 0 prev x size 0 counts {}} { set ::record::$v $value }
+    record::start [file dirname $::record::file]
+    record::did a starts "" 1.0.0
+    list [checked] [lindex [told] end]
+} -result {{whole 5 {} {}} {starts 1.0.0 1 0}}
+
+test record-7 {a full file gets old, and the check goes over all of them} -setup { fresh; set ::record::most 900 } -body {
+    foreach about {one two three four five six} { record::did a did store $about }
+    list [llength [glob -directory [file dirname $::record::file] *.jsonl]] [checked]
+} -result {3 {whole 6 {} {}}}
+
+test record-8 {only the user can read the key and the record} -setup { fresh; four } -body {
+    lmap f [list plugin-record.key plugin-record.jsonl] { string range [file attributes [file join [file dirname $::record::file] $f] -permissions] end-2 end }
+} -result {600 600}
+
+test record-9 {with no room to write, the plugins go on and the page says it} -setup { fresh; core::screen; screen::open } -body {
+    set ::record::file /nowhere/at/all.jsonl
+    record::did org.example.a did draw ""
+    page::open Record org.example.a
+    drive::Settle
+    list [expr {$::record::fault ne ""}] [says "The app cannot write the record"]
+} -cleanup { page::close; drive::reset } -result {1 1}
+
+test record-10 {what a plugin writes names what it uses, and never a value or a password} -setup fresh -body {
+    lmap {name args} {
+        publish {src {navigation.position environment.depth.belowTransducer} {{1 2} 3} 0} value navigation.position store-set {key secret} bar {Wind 12 kn good}
+        alarm {k alarm Fire {in the engine} 0} layer-line {1 2 3} ships {} alarm-over {k x}
+    } { guest::About $name $args }
+} -result {{navigation.position environment.depth.belowTransducer} navigation.position key Wind Fire {{}} {{}} {}}
+
+test record-11 {a URL gives only its server} -body {
+    lmap url {https://me:word@example.org:8080/a?token=9 ws://boat.local/x http://[::1]/ nothing} { guest::Host $url }
+} -result {example.org:8080 boat.local {[::1]} ?}
+
+test record-12 {the page has what was not allowed first, in the words of a sailor} -setup {
+    fresh
+    core::screen
+    screen::open
+    foreach id [dict keys $::guest::works] { guest::Rest $id }
+    record::did org.example.a did read-boat navigation.speedOverGround
+    record::did org.example.b did draw ""
+    record::did org.example.a refused tcp tcp
+    page::open Record org.example.a
+    record::check {page::refresh Record}
+    set ::until [expr {[clock milliseconds] + 5000}]
+    while {$::record::found eq "" && [clock milliseconds] < $::until} { after 5; update }
+    drive::Settle
+} -body {
+    list [lmap text {"The record is whole" "It was not allowed" "Read: speed over ground" "Drew on the chart"} { says $text }]
+} -cleanup { page::close; drive::reset } -result {{1 1 1 0}}
+
+file delete -force $folder

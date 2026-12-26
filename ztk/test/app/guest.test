@@ -700,3 +700,15 @@ test guest-40 {a plugin with no right to raise an alarm says so on the chart} -s
     hear_ships $::comes
     list [soon "Ships cannot raise an alarm" says_ships] [lindex [dict get $::guest::statuses org.beetlebug.ais main] 0] [rang] [found]
 } -cleanup unplug -result {{Ships cannot raise an alarm} notice {} {}}
+
+test guest-41 {what a plugin did, and what it was not allowed, goes into the record} -setup {
+    set ::record::counts {}
+    plugged phone wind {read-boat panel}
+    guest::allow org.example.wind panel 0
+    guest::Rest org.example.wind
+    guest::Work org.example.wind
+} -body {
+    wind 6 200
+    list [soon 1 { dict exists $::record::counts org.example.wind {refused panel bar} }] \
+        [dict exists $::record::counts org.example.wind {did read-boat environment.wind.speedTrue}]
+} -cleanup { page::close; drive::reset } -result {1 1}

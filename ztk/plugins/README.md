@@ -124,6 +124,19 @@ The manifest asks, and the person says yes to each one. A call without its right
 - The memory and the work of each part have a limit. A part that goes over it stops, and the app says so. An endless loop costs the plugin its place and not the app.
 - The app draws the name of the plugin above its panel. An alarm is above each plugin.
 
+## The record of what a plugin did
+
+Each plugin has a page "What it did". It has each value that the plugin read or gave, each server that it reached with the number of bytes, each alarm, and each thing that it was not allowed. The names are in it, and never a value: no position, and no more of a URL than its server.
+
+| | |
+|---|---|
+| Where | `plugin-record.jsonl` in the folder of `settings.json`. A file has 1 MB at most, and four older ones stay |
+| A line | One JSON object: the plugin, the SHA-256 of its module, what it did, how many times, and how many bytes |
+| How often | The first time gives a line at once. The next times count, and one line has the sum each hour |
+| Against a change | `prev` has the SHA-256 of the line before, and `sig` the Ed25519 signature of the line. The page checks each line when it opens |
+
+A line that somebody changed, added, or took out of the middle shows on the page. Who owns the computer can still throw the whole record away, or cut its end off. A plugin has no way to the file (`app/guest/record.tcl`).
+
 ## Try it
 
 You need Zig 0.17 and the program `ztk`.

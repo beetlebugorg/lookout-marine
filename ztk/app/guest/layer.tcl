@@ -125,6 +125,7 @@ proc guest::Drawn {id thread batch news gone} {
     foreach {n callback ship} $news { dict set items $id $n [dict create part work callback $callback ship $ship] }
     foreach n $gone { dict unset items $id $n }
     ::lookout::chart draw plugin:$id $batch
+    record::did $id did draw ""
 }
 
 proc guest::Soon {id thread ms} { after $ms [list guest::Wake $id $thread] }
