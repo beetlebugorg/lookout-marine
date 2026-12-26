@@ -107,9 +107,25 @@ pub const Url = struct {
             if (c <= ' ' or c == 0x7f) return Error.BadUrl;
         }
         if (port == 0) return Error.BadUrl;
+        // The target goes into the first line of the request as it is.
+        if (!isOneWord(target)) return Error.BadUrl;
         return .{ .scheme = scheme, .host = authority, .port = port, .target = target, .tls = secure };
     }
 };
+
+/// True when the text is visible ASCII, so it ends no word and no line of a request.
+fn isOneWord(text: []const u8) bool {
+    for (text) |c| if (c <= ' ' or c >= 0x7f) return false;
+    return true;
+}
+
+/// True for a header that belongs to Lookout: it names the server that the mariner
+/// allowed, or says where the request ends.
+pub fn isOwnHeader(name: []const u8) bool {
+    for ([_][]const u8{ "host", "connection", "content-length", "transfer-encoding", "upgrade" }) |own|
+        if (std.ascii.eqlIgnoreCase(std.mem.trim(u8, name, " "), own)) return true;
+    return false;
+}
 
 /// Case-insensitive host comparison. Hostnames are ASCII here: an
 /// internationalised name reaches this already punycoded or not at all.
@@ -341,6 +357,7 @@ const max_headers = 64;
 
 /// Perform one request, following same-host redirects. BLOCKING.
 pub fn fetch(gpa: std.mem.Allocator, req: Request) Error!Response {
+    if (!isOneWord(req.range)) return Error.BadUrl;
     var current = gpa.dupe(u8, req.url) catch return Error.OutOfMemory;
     errdefer gpa.free(current);
 
@@ -384,8 +401,9 @@ pub fn fetch(gpa: std.mem.Allocator, req: Request) Error!Response {
             return Error.BadUrl;
         };
         // SAME HOST ONLY. A redirect that leaves the host would leave the
-        // manifest's allowlist with it, and the allowlist is checked once.
-        if (!sameHost(next_url.host, url.host)) {
+        // manifest's allowlist with it, and the allowlist is checked once. Nor
+        // does one go from a secure connection to an open one.
+        if (!sameHost(next_url.host, url.host) or (url.tls and !next_url.tls)) {
             gpa.free(next);
             resp.deinit();
             return Error.RedirectOffHost;
@@ -773,6 +791,16 @@ test "a URL splits into scheme, host, port and target" {
     try t.expectError(Error.BadUrl, Url.parse("example.com/x"));
     try t.expectError(Error.BadUrl, Url.parse("https://user:pass@example.com/x"));
     try t.expectError(Error.BadUrl, Url.parse("https://example.com:hello/x"));
+    for ([_][]const u8{ "/a b", "/a\r\nhost: x", "/a\x00", "?a\n", "/\xc3\xa4" }) |target| {
+        var buf: [64]u8 = undefined;
+        try t.expectError(Error.BadUrl, Url.parse(try std.fmt.bufPrint(&buf, "https://example.com{s}", .{target})));
+    }
+}
+
+test "a range and a header of a plugin add no line and name no other server" {
+    try t.expectError(Error.BadUrl, fetch(t.allocator, .{ .url = "http://127.0.0.1:1/", .range = "bytes=0-1\r\nhost: x" }));
+    try t.expect(isOwnHeader("Host") and isOwnHeader("host ") and isOwnHeader("Transfer-Encoding"));
+    try t.expect(!isOwnHeader("accept") and !isOwnHeader("x-host"));
 }
 
 test "a Location resolves against the URL it came from" {
