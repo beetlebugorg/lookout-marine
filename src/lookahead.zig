@@ -16,6 +16,7 @@ const Raised = phost.broker.alerts.Raised;
 pub const key = "lookout:ahead";
 /// The note that nobody looks ahead. It has a key of its own, as it is no danger.
 pub const blind_key = "lookout:ahead:blind";
+pub const unread = "Lookout cannot search this chart for dangers.";
 pub const over = "It is not ahead any more.";
 /// Nobody asked any more, so nobody knows whether the danger is ahead.
 pub const off = "This warning is off now.";
@@ -32,8 +33,9 @@ pub const Settings = struct {
 };
 
 /// What the chart gives for a way. `closed` is no chart at all, or one that opens now.
-/// With `failed` it cannot say what is there.
-pub const Answer = enum { given, closed, failed };
+/// With `failed` it cannot say what is there. `unread` is a chart that nobody can ask: a
+/// picture, one from the network, or one that says nothing about its coverage.
+pub const Answer = enum { given, closed, failed, unread };
 
 /// The chart
 pub const Chart = struct {
@@ -178,9 +180,9 @@ pub const Look = struct {
             self.dumb +|= 1;
             if (self.dumb >= dumb_looks) self.unsure("The chart gives no answer now.", s.feet);
             // With no warning up, silence would look like a free way.
-            if (self.fails >= dumb_looks and !self.up) {
+            if (!self.up and (answer == .unread or self.fails >= dumb_looks)) {
                 self.blind = true;
-                self.br.hostAlarm(.{ .severity = .warning, .key = blind_key, .title = "Not looking ahead", .body = "The chart gives no answer." }, false);
+                self.br.hostAlarm(.{ .severity = .warning, .key = blind_key, .title = "Not looking ahead", .body = if (answer == .unread) unread else "The chart gives no answer." }, false);
             }
             return;
         }
@@ -345,6 +347,7 @@ const Rock = struct {
     misses: bool = false,
     /// The chart is closed, and did not fail.
     closed: bool = false,
+    unread: bool = false,
     asked: usize = 0,
     contour: f64 = 0,
 
@@ -352,6 +355,7 @@ const Rock = struct {
         const self: *Rock = @ptrCast(@alignCast(ctx));
         self.asked += 1;
         self.contour = boat.safety_contour_m;
+        if (self.unread) return .unread;
         if (!self.works) return if (self.closed) .closed else .failed;
         const from = points[0].lon * 111_320;
         const to = points[points.len - 1].lon * 111_320;
@@ -524,6 +528,12 @@ test "a chart that fails is no free way: one quiet note, until it answers" {
     l.set(.{ .contour = 2, .on = false });
     try Steps.go(&l, &now, 1);
     try t.expectEqualStrings(off, br.alerts.items[0].body);
+    try t.expect(br.ackAlert(br.alerts.items[0].id));
+    // From Tess and Cole: a chart that nobody can ask is known at once.
+    l.set(.{ .contour = 2 });
+    rock.unread = true;
+    try Steps.go(&l, &now, 1);
+    try t.expectEqualStrings(unread, br.alerts.items[0].body);
 }
 
 /// A chart for a boat that sails east from 0, 0 with 5 m/s: `buoys` buoys, then a rock at
