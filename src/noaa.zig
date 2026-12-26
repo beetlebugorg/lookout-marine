@@ -422,6 +422,9 @@ pub fn parse(gpa: std.mem.Allocator, xml: []const u8) !Catalog {
 
         const name = tag(block, "name") orelse continue;
         if (name.len == 0) continue;
+        // NOAA keeps a chart that it cancelled in the list for a while. It gets
+        // no update any more, so it is as one that the list does not have.
+        if (std.mem.eql(u8, tag(block, "status") orelse "", "Cancelled")) continue;
 
         try cells.append(a, .{
             .name = try a.dupe(u8, name),
@@ -1145,4 +1148,22 @@ test "the plan never asks for a chart twice" {
     // planCovers fails the test on any cell brought by two transfers.
     const seen = try planCovers(testing.allocator, &cat, plan);
     defer testing.allocator.free(seen);
+}
+
+test "a chart that NOAA cancelled is withdrawn, and no water loads or counts it" {
+    const at = "<status>Cancelled</status><cscale>20000</cscale><edtn>12</edtn>";
+    const text = try std.mem.replaceOwned(u8, testing.allocator, sample, "<cscale>20000</cscale><edtn>12</edtn>", at);
+    defer testing.allocator.free(text);
+    var cat = try parse(testing.allocator, text);
+    defer cat.deinit();
+    try testing.expect(cat.whole and cat.find("US5MD2MC") == null);
+    // One chart is left. Its neighbor touched only the cancelled one.
+    const plan = try planFetches(testing.allocator, &cat, &.{5}, &.{}, false);
+    defer testing.allocator.free(plan);
+    try testing.expectEqual(1, plan.len);
+    const picked = try selectRegions(testing.allocator, &cat, &.{5});
+    defer testing.allocator.free(picked);
+    try testing.expectEqual(1, cost(&cat, picked, &.{}).cells);
+    const held = [_]Installed{.{ .name = "US5MD2MC", .edition = 12, .update = 0 }};
+    try testing.expectEqual(1, withdrawn(&cat, &held, 1));
 }

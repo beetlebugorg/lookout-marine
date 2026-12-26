@@ -750,7 +750,7 @@ pub const Chart = struct {
             free_at = began + ch.surface.frame_ms;
             if (until == .none) until = .{ .at = free_at };
             if (look == .at and (until == .never or look.at < until.at)) until = look;
-            if (until == .never and ch.noaa.due_at != std.math.maxInt(i64)) until = .{ .at = ch.noaa.due_at };
+            if (until == .never and ch.noaa.wake() != std.math.maxInt(i64)) until = .{ .at = ch.noaa.wake() };
         }
         ch.endAsides();
         if (ch.h) |h| ch.shut(h);

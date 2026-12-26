@@ -47,6 +47,16 @@ def thin(points, far):
     return [points[i] for i in sorted(keep)]
 
 
+def straight(ring):
+    """A ring with no jump from 180 to -180: Siberia goes on past 180."""
+    out, turn = [], 0
+    for i, (a, b) in enumerate(ring):
+        if i and abs(a - ring[i - 1][0]) > 180:
+            turn += 360 if a < ring[i - 1][0] else -360
+        out.append((a + turn, b))
+    return out
+
+
 features = json.load(gzip.open(sys.argv[1]))["features"]
 print("# The coast for the map of the waters. tools/coast.py makes this file: do not")
 print("# change it. The data is GSHHG (vendor/gshhg, LGPL).")
@@ -63,19 +73,21 @@ for name, (w, s, e, n, px) in PARTS.items():
         if level not in out:
             continue
         for p in [g["coordinates"]] if g["type"] == "Polygon" else g["coordinates"]:
-            ring = p[0]
-            xs, ys = [a[0] for a in ring], [a[1] for a in ring]
-            if max(xs) < w or min(xs) > e or max(ys) < s or min(ys) > n:
-                continue
-            if level == 2 and (max(xs) - min(xs)) * (max(ys) - min(ys)) < LAKE:
-                continue
-            q = [((a - w) / 360 * k, (y(max(-85, min(85, b))) - top) * k) for a, b in ring]
-            for axis, limit, less in ((0, -5, False), (0, 1005, True), (1, -5, False), (1, high + 5, True)):
-                q = clip(q, axis, limit, less) if q else q
-            # Half a point of the screen is not to be seen.
-            q = thin(q, 500 / px) if len(q) > 3 else []
-            if len(q) > 3 and (max(a for a, _ in q) - min(a for a, _ in q)) > 1000 / px:
-                out[level].append(" ".join(f"{round(a)} {round(b)}" for a, b in q))
+            whole = straight(p[0])
+            for turn in (-360, 0, 360):
+                ring = [(a + turn, b) for a, b in whole]
+                xs, ys = [a[0] for a in ring], [a[1] for a in ring]
+                if max(xs) < w or min(xs) > e or max(ys) < s or min(ys) > n:
+                    continue
+                if level == 2 and (max(xs) - min(xs)) * (max(ys) - min(ys)) < LAKE:
+                    continue
+                q = [((a - w) / 360 * k, (y(max(-85, min(85, b))) - top) * k) for a, b in ring]
+                for axis, limit, less in ((0, -5, False), (0, 1005, True), (1, -5, False), (1, high + 5, True)):
+                    q = clip(q, axis, limit, less) if q else q
+                # Half a point of the screen is not to be seen.
+                q = thin(q, 500 / px) if len(q) > 3 else []
+                if len(q) > 3 and (max(a for a, _ in q) - min(a for a, _ in q)) > 1000 / px:
+                    out[level].append(" ".join(f"{round(a)} {round(b)}" for a, b in q))
     print(f"dict set noaa::coast {name} {{")
     print(f"    box {{{w} {s} {e} {n}}} high {high:.1f}")
     for level, word in ((1, "land"), (2, "lake")):
