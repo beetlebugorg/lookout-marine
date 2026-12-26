@@ -113,8 +113,9 @@ To go back, close Lookout and give the file its old name.
 
 A power failure can damage a file. Lookout does not delete what it cannot read:
 
-- A damaged `settings.json` becomes `settings.json.broken`, and Lookout begins with
-  empty settings.
+- A damaged `settings.json` gets a name such as
+  `settings.json.broken-1766600000000-0`, and Lookout begins with empty settings. The
+  first page shows the name.
 - A damaged `markers.json` has a copy with a name such as
   `markers.json.broken-1766600000000-0`.
 

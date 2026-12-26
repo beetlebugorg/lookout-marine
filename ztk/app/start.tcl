@@ -24,7 +24,9 @@ proc start::show {} {
     label $w.version -text $version
     # With a damaged file the app is as new, and nobody should think that all is lost.
     set kept [file tail [::lookout::setup damaged]]
-    if {$kept ne ""} { label $w.kept -text "Lookout could not read your settings, so it starts with new ones. The old file is kept: $kept" -wraplength 262 -justify center }
+    # With its own name the file could not be moved, and the app writes nothing over it.
+    set words [expr {$kept eq "settings.json" ? "Lookout could not read your settings, and it cannot save new ones. Give this file another name, and start again: [::lookout::setup damaged]" : "Lookout could not read your settings, so it starts with new ones. The old file is kept: $kept"}]
+    if {$kept ne ""} { label $w.kept -text $words -wraplength 262 -justify center }
     set order {noaa open online look}
     foreach s [::lookout::library list] { if {[dict get $s on]} { set order {look noaa open online}; break } }
     foreach b $order { button $w.$b -justify center }

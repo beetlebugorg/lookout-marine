@@ -442,6 +442,13 @@ fn jint(comptime T: type, v: std.json.Value) ?T {
 /// because the core writes marker names into the overlay batch it posts, and
 /// one escaper for both is one behaviour to get right.
 pub fn jsonString(alloc: std.mem.Allocator, out: *std.ArrayList(u8), s: []const u8) !void {
+    // Linux allows a name of a file that is no UTF-8. One such byte makes the next
+    // start refuse the whole file, so the sign for an unknown letter stands for it.
+    if (!std.unicode.utf8ValidateSlice(s)) {
+        const text = try std.fmt.allocPrint(alloc, "{f}", .{std.unicode.fmtUtf8(s)});
+        defer alloc.free(text);
+        return jsonString(alloc, out, text);
+    }
     const hex = "0123456789abcdef";
     try out.append(alloc, '"');
     for (s) |c| switch (c) {

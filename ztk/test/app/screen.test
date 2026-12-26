@@ -2258,7 +2258,7 @@ test chart.open-view-3 {the charts of this device open at the start, when the co
 
 test start.kept-1 {a settings file that would not read is named on the first page, and nothing is said else} -cleanup { unset -nocomplain ::core::damaged } -body {
     set out {}
-    foreach path {"" /home/me/lookout/settings.json.broken-1766630000000-0} {
+    foreach path {"" /home/me/lookout/settings.json.broken-1766630000000-0 /home/me/lookout/settings.json} {
         set ::core::damaged $path
         screen_on phone sets {} charts {}
         ready::open
@@ -2266,11 +2266,11 @@ test start.kept-1 {a settings file that would not read is named on the first pag
         update
         if {![winfo exists .start.kept]} { lappend out none; continue }
         # Inside the card, also with a long name.
-        lappend out [winfo ismapped .start.kept] [string match "*settings.json.broken-1766630000000-0" [.start.kept cget -text]] \
+        lappend out [winfo ismapped .start.kept] [string match "*[file tail $path]" [.start.kept cget -text]] [string match "*cannot save*" [.start.kept cget -text]] \
             [expr {[winfo reqwidth .start.kept] <= [winfo width .start]}]
     }
     set out
-} -result {none 1 1 1}
+} -result {none 1 1 0 1 1 1 1 1}
 
 test start.charts-1 {with charts on this device, the way to them is the first and the main button, and no button moves when the core has read them} -body {
     set out {}

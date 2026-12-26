@@ -29,9 +29,11 @@ export fn lookout_store_open(dir: ?[*:0]const u8) ?*lookout_store {
     return settings.Store.open(gpa, capi_io, std.mem.span(d)) catch null;
 }
 
-/// The copy of a file that would not parse, or null. See lookout-shell.h.
+/// The copy of a file that would not parse, or that file itself when it could not
+/// be moved, or null. See lookout-shell.h.
 export fn lookout_store_aside(s: ?*const lookout_store) ?[*:0]const u8 {
     const x = s orelse return null;
+    if (!x.may_write) return x.path.ptr;
     return (x.aside orelse return null).ptr;
 }
 

@@ -31,6 +31,7 @@ const std = @import("std");
 const Lock = @import("lock.zig").Lock;
 const clock = @import("clock.zig");
 const atomicfile = @import("atomicfile.zig");
+const jsonString = @import("markers.zig").jsonString;
 
 /// The groups a shell writes. The names are the file's, so a shell that names
 /// its own group here is naming it for every shell.
@@ -384,7 +385,8 @@ pub const Store = struct {
 
     /// One JSON value as the text the accessors read, with the kind it keeps.
     fn putJsonLocked(self: *Store, g: *Group, key: []const u8, value: std.json.Value) !void {
-        var buf: [40]u8 = undefined;
+        // The longest number: the smallest one with all of its digits.
+        var buf: [400]u8 = undefined;
         switch (value) {
             .string => |v| try self.putLocked(g, key, v, .text),
             .bool => |v| try self.putLocked(g, key, if (v) "true" else "false", .flag),
@@ -537,6 +539,9 @@ pub const Store = struct {
             try out.appendSlice(a, "\n  }");
         }
         for (self.beside.entries.items) |e| {
+            // This version has a group of the same name now. A name that is in the
+            // file two times makes the next start refuse all of it.
+            if (self.groupLocked(e.key)) |g| if (g.entries.items.len > 0) continue;
             try out.appendSlice(a, if (first_group) "  " else ",\n  ");
             first_group = false;
             try jsonString(a, out, e.key);
@@ -588,30 +593,6 @@ pub const Store = struct {
         self.dirty_at = now;
     }
 };
-
-// ---- the ini's escapes ---------------------------------------------------------
-
-/// Escape into `out`. A list item also escapes the separator, so a path with a
-/// semicolon in it is one item and not two.
-/// One JSON string. A local copy, like the four other writers in this repo:
-/// this module is rooted on its own so its tests can run without the engine.
-fn jsonString(alloc: std.mem.Allocator, out: *std.ArrayList(u8), s: []const u8) !void {
-    const hex = "0123456789abcdef";
-    try out.append(alloc, '"');
-    for (s) |c| switch (c) {
-        '"' => try out.appendSlice(alloc, "\\\""),
-        '\\' => try out.appendSlice(alloc, "\\\\"),
-        '\n' => try out.appendSlice(alloc, "\\n"),
-        '\r' => try out.appendSlice(alloc, "\\r"),
-        '\t' => try out.appendSlice(alloc, "\\t"),
-        else => if (c < 0x20) {
-            try out.appendSlice(alloc, "\\u00");
-            try out.append(alloc, hex[(c >> 4) & 0xf]);
-            try out.append(alloc, hex[c & 0xf]);
-        } else try out.append(alloc, c),
-    };
-    try out.append(alloc, '"');
-}
 
 /// A slice of slices as a slice of pointers. A `[:0]const u8` is a slice of
 /// its own, so a cast would hand C an array of the wrong stride.
@@ -758,6 +739,60 @@ test "what a newer version wrote stays in the file, and no read sees it" {
     defer s.close();
     s.setText("view", "tilt", "flat");
     try std.testing.expectEqualStrings("flat", s.text("view", "tilt").?);
+}
+
+test "a name of a newer version that this one has as a group is in the file one time" {
+    inline for (.{ "{\"history\": [1], \"view\": {\"zoom\": 3}}", "{\"history\": null, \"view\": {\"zoom\": 3}}" }) |text| {
+        var f = try Fixture.init();
+        defer f.deinit();
+        try f.write(file_name, text);
+        {
+            const s = try f.open();
+            defer s.close();
+            s.setNumber("history", "n", 1);
+        }
+        const s = try f.open();
+        defer s.close();
+        try t.expectEqual(null, s.aside);
+        try t.expectEqualStrings("1", s.text("history", "n").?);
+        try t.expectEqualStrings("3", s.text("view", "zoom").?);
+    }
+}
+
+test "a number of any length does not set the file aside" {
+    var f = try Fixture.init();
+    defer f.deinit();
+    try f.write(file_name, "{\"new\": {\"a\": 1e300, \"b\": 1.2345678901234567e-25, \"c\": -5e-324, \"d\": 123456789012345678901234567890}, \"view\": {\"zoom\": 3}}");
+    {
+        const s = try f.open();
+        defer s.close();
+        try t.expectEqual(null, s.aside);
+        s.setNumber("view", "zoom", 4);
+    }
+    const s = try f.open();
+    defer s.close();
+    try t.expectEqual(@as(f64, 1e300), try std.fmt.parseFloat(f64, s.text("new", "a").?));
+    try t.expectEqual(@as(f64, 1.2345678901234567e-25), try std.fmt.parseFloat(f64, s.text("new", "b").?));
+    try t.expectEqual(@as(f64, -5e-324), try std.fmt.parseFloat(f64, s.text("new", "c").?));
+    try t.expectEqualStrings("4", s.text("view", "zoom").?);
+}
+
+test "a folder whose name is no UTF-8 loses only its own name" {
+    var f = try Fixture.init();
+    defer f.deinit();
+    {
+        const s = try f.open();
+        defer s.close();
+        s.setNumber("view", "zoom", 4);
+        s.setList("charts", "folders", &.{ "/home/k/\xfcber", "/home/k/charts" });
+    }
+    const s = try f.open();
+    defer s.close();
+    try t.expectEqual(null, s.aside);
+    try t.expectEqualStrings("4", s.text("view", "zoom").?);
+    const folders = s.list("charts", "folders");
+    try t.expectEqualStrings("/home/k/\u{fffd}ber", folders[0]);
+    try t.expectEqualStrings("/home/k/charts", folders[1]);
 }
 
 test "a value keeps the type it was written with" {

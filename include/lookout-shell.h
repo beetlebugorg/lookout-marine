@@ -145,7 +145,8 @@ const lookout_license *lookout_licenses_app(const lookout_licenses *l);
 lookout_store *lookout_store_open(const char *dir);
 /* The path of the file that this open set aside, because it would not parse.
  * NULL when nothing was wrong. A shell tells the person, as the app starts with
- * no settings then. Borrowed until the store closes. */
+ * no settings then. The path of settings.json itself means that the file could not
+ * be set aside: the store saves nothing until the person moves it. Borrowed until the store closes. */
 const char *lookout_store_aside(const lookout_store *s);
 /* Write anything waiting, then close. */
 void lookout_store_close(lookout_store *s);
