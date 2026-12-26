@@ -126,6 +126,7 @@ state "the same, after the copy" "Copy the report" { cross; pick::Copy; after ca
 # An alarm
 state "an alarm" "OK, Thunder Bay passes very close" { core::tell Alerts } alerts [list [danger 1 alarm "Thunder Bay"]]
 # A low window shows only the first one.
+state "a long alarm" "OK, The position is not right" { core::tell Alerts } alerts [list [dict merge [danger 1 alarm ""] {title "The position is not right" body "The boat is about 500 m from its true place on the chart. Set the datum of the GPS to WGS 84."}]]
 state "more alarms" "OK, Thunder Bay passes very close" { core::tell Alerts } alerts [list [danger 1 alarm "Thunder Bay"] [danger 2 warning Anne] [danger 3 notice Bob]]
 
 # The menu of a place, and the small panels
