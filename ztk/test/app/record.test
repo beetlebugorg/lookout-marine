@@ -117,7 +117,7 @@ test record-12 {the page has what was not allowed first, in the words of a sailo
     while {$::record::found eq "" && [clock milliseconds] < $::until} { after 5; update }
     drive::Settle
 } -body {
-    list [lmap text {"The record is whole" "It was not allowed" "Read: speed over ground" "Drew on the chart"} { says $text }]
-} -cleanup { page::close; drive::reset } -result {{1 1 1 0}}
+    list [lmap text {"The record is whole" "It wanted this, and the app said no" "Connect to instruments" "Read: speed over ground" "Drew on the chart"} { says $text }]
+} -cleanup { page::close; drive::reset } -result {{1 1 1 1 0}}
 
 file delete -force $folder

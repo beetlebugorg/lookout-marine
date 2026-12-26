@@ -265,12 +265,13 @@ proc record::Page {id} {
     foreach record $lines {
         if {[dict get $record plugin] ne $id} continue
         dict with record {}
+        if {$what eq "refused"} { set about "" }
         lassign [dict getdef $all [list $what $right $about] {0 0}] was size
         dict unset all [list $what $right $about]
         dict set all [list $what $right $about] [list [expr {$was + $times}] [expr {$size + $bytes}] $at]
     }
     if {$state ne "" && $all eq ""} { page::say "It did nothing yet that needs your yes." }
-    foreach {title kinds} {"It was not allowed" refused "What it did" {did tried} "Starts, stops, and your answers" {starts stops allowed forbidden}} {
+    foreach {title kinds} {"It wanted this, and the app said no" refused "What it did" {did tried} "Starts, stops, and your answers" {starts stops allowed forbidden}} {
         set some [lreverse [lmap {thing sum} $all { if {[lindex $thing 0] ni $kinds} continue; list $thing $sum }]]
         if {$some eq ""} continue
         page::head $title
@@ -295,11 +296,17 @@ proc record::Path {path} {
     if {[llength $parts] > 1 && [lindex $parts 0] in {navigation environment}} { set parts [lrange $parts 1 end] }
     return [string tolower [regsub -all {([a-z0-9])([A-Z])} [join $parts ", "] {\1 \2}]]
 }
+# What it wanted. The rights of a connection have a place in the words of the page, which
+# has no meaning here.
+proc record::Wanted {right} {
+    return [dict getdef {tcp "Connect to instruments" udp "Hear what comes on the network" http "Get data from a server" web-socket "Get a stream from a server"} $right [guest::Words $right]]
+}
 proc record::Words {what right about} {
     switch $what {
         starts { return "Started[expr {$about eq "" ? "" : ", version $about"}]" }
         stops { return [expr {$about eq "" ? "Ended" : "Stopped: $about"}] }
         allowed { return "You allowed: [string tolower [guest::Words $right] 0 0]" }
+        refused { return [Wanted $right] }
         forbidden { return "You switched off: [string tolower [guest::Words $right] 0 0]" }
     }
     set words [dict getdef {
