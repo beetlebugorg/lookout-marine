@@ -82,6 +82,12 @@ jobs:
           "$RUNNER_TEMP/ztk/bin/ztk" test $(ls test/app/*.test | grep -v screen.test) & b=$!
           wait $a && wait $b
 
+      - name: Compare the plugin interface with the last release
+        working-directory: ztk
+        run: |
+          git fetch --quiet --depth 1 origin 'refs/tags/v*:refs/tags/v*'
+          sh plugins/interface.sh
+
       - name: Build the app
         run: |
           zig build lib -Doptimize=fast

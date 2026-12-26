@@ -160,6 +160,11 @@ test guest-54 {a loop in the module of a panel ends also when its time does not 
     list [expr {$longest < 10000 ? "it ends" : "$longest ms"}] [dict get $::guest::stopped org.example.bad] [drive::sees "Bad had a fault"]
 } -cleanup { lassign $was ::guest::saved ::guest::longest; page::close; drive::reset } -result {{it ends} {it took too much time} 1}
 
+test guest-55 {a panel has the functions of the two interfaces, and no others} -setup { plugged phone bad read-boat } -body {
+    set all [[lindex $::guest::running 1] eval { ztk::wasm::Window "" }]
+    list [dict keys $all] [expr {[dict size [dict get $all tk]] > 80}] [dict get $all native]
+} -cleanup { page::close; drive::reset } -result {{tk native} 1 {}}
+
 test guest-49 {a panel has its time again after a rest} -setup { set was $::guest::time } -body {
     interp create tester
     set ::guest::time {p {1000 0 0 0}}

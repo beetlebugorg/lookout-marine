@@ -5,6 +5,7 @@ source [file join [file dirname [file normalize [info script]]] screen.tcl]
 # folder ztk.
 set here [pwd]
 source [file join $here plugins/reference.tcl]
+source [file join $here plugins/interface.tcl]
 
 set guide [file join $here ../docs/docs/developer-guide/plugins]
 # The blocks of KIND in a page
@@ -27,3 +28,34 @@ test guide-4 {the guide has each right, in the words of the app} -body {
     set text [guest::Read [file join $guide packages.md]]
     lmap {right words} $::guest::words { if {[string first "| `$right` | $words |" $text] >= 0} continue; set right }
 } -result {}
+
+# The lines of plugins/interface.txt: {VERSION LINE} ...
+set record [lmap line [split [string trim [guest::Read [file join $here plugins/interface.txt]]] \n] {
+    if {[string match #* $line]} continue
+    regexp {^(\S+) (.*)$} $line -> since what
+    list $since $what
+}]
+set known [lmap r $record { lindex $r 1 }]
+
+test guide-5 {each function and type of the two interfaces has a line in interface.txt, and nothing changed or went away} -body {
+    set now [interface::lines $here]
+    list new [lmap line $now { if {$line in $known} continue; set line }] gone [lmap line $known { if {$line in $now} continue; set line }]
+} -result {new {} gone {}}
+
+test guide-6 {the version of the interface is the one of its newest line} -body {
+    regexp {package lookout:plugin@([\d.]+);} [guest::Wit] -> wit
+    list [expr {$wit eq $::package::api}] [expr {$wit eq [lindex [lsort -command {package vcompare} [lmap r $record { lindex $r 0 }]] end]}]
+} -result {1 1}
+
+test guide-7 {the kit has the functions of the ztk that runs, with their parameters} -body {
+    interface::lines $here
+    set kit [regexp -all -inline -line {^    extern "tk" fn ([\w]+)\((.*?)\) } [guest::Read [file join $here plugins/kit/tk.zig]]]
+    set wrong {}
+    set names {}
+    foreach {all name params} $kit {
+        lappend names $name
+        set of [dict getdef $::ztk::wasm::imports $name ""]
+        if {$of eq "" || [llength [info args $of]] != [regexp -all : $params]} { lappend wrong $name }
+    }
+    list $wrong [lmap name [dict keys $::ztk::wasm::imports] { if {$name in $names} continue; set name }]
+} -result {{} {}}

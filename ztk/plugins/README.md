@@ -33,10 +33,13 @@ cd .. && ztk test test/app/guest.test test/app/guide.test
 
 ## Adding a function
 
-1. Add it to `lookout.wit`, with a comment for the reference. After the alpha a function never changes and never goes away.
+1. Add it to `lookout.wit`, with a comment for the reference. From the first release that takes plugins of strangers, a function never changes and never goes away.
 2. Add `guest::do::NAME` to a file of `../app/guest`, and its right to `rights` in `../app/guest.tcl`. A function with no right in that list does not run.
 3. Say in `guest::About` what the record has of it.
 4. Run `kit.tcl` and `reference.tcl`.
+5. Give it a line in `interface.txt`. `interface.tcl` prints all lines. After that first release a new line has a new version, which also goes into `lookout.wit` and into `api` of `../app/guest/package.tcl`.
+
+`test/app/guide.test` is red when a function changes and its line does not, also after a new pin of ztk that changes `tk.wit`. In CI, `interface.sh` compares the lines with those of the last release. No test sees a change of the meaning, such as knots in place of meters per second. That is for the reader.
 
 ## The record of what a plugin did
 
@@ -55,5 +58,5 @@ A line that somebody changed, added, or took out of the middle shows on the page
 
 **Who paints the layer?** charttable, in the frame of the chart, as today. The chart is not on the canvas of ztk: charttable draws it on its own thread. A layer that ztk paints on top can come one frame later than the chart, and then a line swims while a finger moves the chart. The plugin does not see this. It has a layer with lines, areas, signs, and texts. When the chart itself goes onto the canvas of ztk one day, no plugin changes.
 
-**One version until the end.** The version is 1.0.0. After the alpha, a function never changes and never goes away. New ones can come. So all plugins of the app moved over before the alpha, and what they need is in the interface before it is a promise.
+**One version until the end.** The version is 1.0.0. From the first release that takes plugins of strangers, a function never changes and never goes away. New ones can come. So all plugins of the app moved over before the alpha, and what they need is in the interface before it is a promise.
 

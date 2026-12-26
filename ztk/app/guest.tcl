@@ -311,6 +311,8 @@ variable guest::Narrow {
     namespace eval ::ztk::wasm {
         variable calls 0
         variable fresh 0
+        # The native screens of a phone are no part of the interface, and they are gone in here.
+        variable native_imports {}
         proc tk::call {words} { return -code error "a plugin cannot run Tcl" }
         rename tk::set_str tk::Set_str
         proc tk::set_str {w o value} {

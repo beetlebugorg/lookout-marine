@@ -55,6 +55,11 @@ A plugin reads no file, starts no program, and opens no window. It reaches the n
 
 ## The promise of version 1
 
-The interface is `lookout:plugin@1.0.0`. In version 1, no function changes and none goes away. A later 1.x can only add some.
+The interface is `lookout:plugin@1.0.0`. It can still change until the first release that takes plugins from other people. From then on, these rules hold:
+
+- **In version 1, no function changes and none goes away.** Its name, its types, and its meaning stay, with its units.
+- **A later 1.x only adds.** A plugin for 1.0.0 gets no new case of an enum, so it never meets one that it does not know.
+- **A change that breaks a plugin makes version 2.0.0.** Lookout refuses a plugin for another first number, or for a newer version than its own, before any of its code runs.
+- **To close a security hole, a function can give less or refuse in any version.** It keeps its name and its types, and the release notes say it. So check the result of each call.
 
 You write a plugin in any language that makes WebAssembly. The kit for Zig is in `ztk/plugins/kit`, and this guide uses it. For another language, read [Plugin reference](reference.md): each function is an import of the module `lookout`.
