@@ -158,6 +158,10 @@ pub const TargetFields = struct {
     sog: ?f64 = null,
     cog: ?f64 = null,
     heading: ?f64 = null,
+    /// The server sent null for it: the vessel has none now.
+    no_sog: bool = false,
+    no_cog: bool = false,
+    no_heading: bool = false,
     /// Points into the document text that was parsed.
     name: ?[]const u8 = null,
     /// The time the server put on the position, and on the last other value
@@ -170,7 +174,8 @@ pub const TargetFields = struct {
     /// a delta that named a vessel and said nothing about it is not.
     pub fn empty(self: TargetFields) bool {
         return self.lat == null and self.lon == null and self.sog == null and
-            self.cog == null and self.heading == null and self.name == null;
+            self.cog == null and self.heading == null and self.name == null and
+            !self.no_sog and !self.no_cog and !self.no_heading;
     }
 };
 
@@ -547,14 +552,17 @@ fn target(mmsi: u32, updates: []const std.json.Value, counts: *Counts) Outcome {
                     g.lon = value.position.lon;
                     g.at_ms = at_ms;
                 },
-                .sog => if (value == .number) {
-                    g.sog = value.number;
+                .sog => {
+                    g.sog = if (value == .number) value.number else null;
+                    g.no_sog = value == .none;
                 },
-                .cog_true => if (value == .number) {
-                    g.cog = value.number;
+                .cog_true => {
+                    g.cog = if (value == .number) value.number else null;
+                    g.no_cog = value == .none;
                 },
-                .heading_true => if (value == .number) {
-                    g.heading = value.number;
+                .heading_true => {
+                    g.heading = if (value == .number) value.number else null;
+                    g.no_heading = value == .none;
                 },
                 // Depth, wind and the magnetic compass belong to the boat
                 // carrying the instrument. Another vessel's are not this
@@ -876,6 +884,14 @@ test "an explicit null is a value the source no longer has" {
     try t.expect(out == .own);
     const v = find(out.own, .depth) orelse return error.PathMissing;
     try t.expect(v == .none);
+}
+
+test "a vessel with a course or a speed of null has none now" {
+    var h = Harness.init();
+    defer h.deinit();
+    const out = h.read("{\"context\":\"vessels.urn:mrn:imo:mmsi:899000404\",\"updates\":[{\"values\":[{\"path\":\"navigation.courseOverGroundTrue\",\"value\":null},{\"path\":\"navigation.speedOverGround\",\"value\":null}]}]}");
+    try t.expect(out == .target);
+    try t.expect(out.target.no_sog and out.target.no_cog and !out.target.no_heading);
 }
 
 test "a path outside the vocabulary is ignored quietly and counted" {
