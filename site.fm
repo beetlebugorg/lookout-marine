@@ -35,6 +35,12 @@ pdf {
     skip      {docs/docs/intro.md docs/docs/developer-guide/android.md}
     cover     docs/fm/book/cover.jpg
 }
+# The pages about the old apps. Their addresses lead to the page that took over.
+redirects {
+    developer-guide/linux/    docs/docs/developer-guide/building.md
+    developer-guide/macos/    docs/docs/developer-guide/building.md
+    developer-guide/windows/  docs/docs/developer-guide/building.md
+}
 pages {
     docs/docs/intro.md  ""  "Lookout Marine"
     group {On the water}
