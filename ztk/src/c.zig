@@ -206,7 +206,7 @@ pub const Noaa = opaque {};
 /// `lookout_noaa_region`
 pub const NoaaRegion = extern struct { id: Text, name: Text, blurb: Text = null, district: c_int = 0, west: f64, south: f64, east: f64, north: f64, panel: c_int = 0 };
 /// `lookout_noaa_region_info`
-pub const NoaaHeld = extern struct { cells: u32 = 0, held: u32 = 0, bytes: u64 = 0, held_bytes: u64 = 0, all_held: u8 = 0, recorded: u8 = 0, coming: u8 = 0 };
+pub const NoaaHeld = extern struct { cells: u32 = 0, held: u32 = 0, bytes: u64 = 0, held_bytes: u64 = 0, all_held: u8 = 0, recorded: u8 = 0, coming: u8 = 0, newer: u32 = 0, waiting: u32 = 0, unknown: u32 = 0, same_at: i64 = 0 };
 /// `lookout_noaa_state`
 pub const NoaaState = extern struct {
     phase: enum(u8) { idle = 0, reading = 1, ready = 2, loading = 3, _ } = .idle,

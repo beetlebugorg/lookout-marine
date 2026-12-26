@@ -122,7 +122,7 @@ const Service = struct {
     }
     fn regionState(n: *c.Noaa, region: [*:0]const u8, out: *c.NoaaHeld) callconv(.c) c_int {
         const mine = std.mem.eql(u8, std.mem.span(region), "d5") and of(n).held;
-        out.* = .{ .cells = 118, .held = if (mine) 118 else 0, .recorded = @intFromBool(mine) };
+        out.* = .{ .cells = 118, .held = if (mine) 118 else 0, .recorded = @intFromBool(mine), .newer = if (mine) 3 else 0, .same_at = if (mine) 0 else 1_700_000_000 };
         return 1;
     }
     fn did(n: *c.Noaa, comptime fmt: []const u8, args: anytype) void {
@@ -2760,7 +2760,7 @@ test "the charts of NOAA: the script brings the files, and the service orders th
 
         x.held = true;
         _ = try r.it.eval("lookout::noaa check never; lookout::noaa update");
-        try r.until("list [dict get [lookout::noaa state] check] [dict get [lookout::noaa state] outdated] [dict get [lookout::noaa state] withdrawn] [dict get [lookout::noaa state] waters]", "never 3 2 {d5 {charts 118 here 118 chosen 1} d17 {charts 118 here 0 chosen 0}}");
+        try r.until("list [dict get [lookout::noaa state] check] [dict get [lookout::noaa state] outdated] [dict get [lookout::noaa state] withdrawn] [dict get [lookout::noaa state] waters]", "never 3 2 {d5 {charts 118 here 118 chosen 1 newer 3 waiting 0 unknown 0 same 0} d17 {charts 118 here 0 chosen 0 newer 0 waiting 0 unknown 0 same 1700000000}}");
         // On a network that can cost money no list comes by itself.
         const asked = x.dues;
         _ = try r.it.eval("lookout::noaa saves 1; lookout::noaa check daily");

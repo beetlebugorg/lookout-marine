@@ -72,6 +72,20 @@ error {there is no catalogue yet}
 
 `state` has `catalog`, which is 1 when the list of NOAA is there, and `reading` and `problem` about the list. `work` is `none`, `running`, `done`, `empty`, `stopped`, `failed`, or `refused`, and `reason` has the cause. `done` and `total` count the files, `bytes` and `size` the download, and `prepared` and `toprepare` the charts that Lookout makes of them. `left` is about how many seconds are left, or -1 when nobody can tell. `waits` is 1 when the download had no byte for ten seconds.
 
+`waters` has a dict for each water:
+
+| Key | What it has |
+|---|---|
+| `charts` | How many charts NOAA has for it |
+| `here` | How many of them draw on this device |
+| `chosen` | 1 when the user chose this water |
+| `newer` | Of `here`, how many have a newer edition or update at NOAA |
+| `waiting` | Of `here`, how many still draw an old edition while the new file is on the device |
+| `unknown` | Of `here`, how many state no edition, so that nobody can compare them |
+| `same` | When NOAA answered last, in seconds, if each chart of `here` is the one of that answer. 0 in every other case |
+
+Show "Same as NOAA on 25 December" only with a `same` above 0. It stays as it is when a later question to NOAA fails.
+
 ## Showing a map from a link
 
 | Verb of `lookout::online` | Kind | What it does |

@@ -90,6 +90,8 @@ const Openable = struct {
     /// DSID EDTN and UPDN. Both 0 for a baked archive, which states neither.
     edition: u32 = 0,
     update: u32 = 0,
+    /// The files it was made from are newer, or an older engine made it.
+    stale: bool = false,
 
     /// True when this chart should replace `other` in the composed list.
     ///
@@ -787,7 +789,13 @@ pub const Sets = struct {
     }
 
     /// One survey cell the sets hold, by dataset name.
-    pub const Held = struct { name: []u8, edition: u32, update: u32 };
+    pub const Held = struct {
+        name: []u8,
+        edition: u32,
+        update: u32,
+        /// The files of the chart are newer than what draws. Only `charts` knows it.
+        stale: bool = false,
+    };
 
     /// Which cells heldCells reads.
     pub const HeldOf = enum {
@@ -822,13 +830,13 @@ pub const Sets = struct {
             for (self.rows.items) |r| {
                 if (of != .names and !r.managed) continue;
                 if (of == .charts) {
-                    for (r.openable) |o| try putHeld(alloc, &by_name, o.name, o.edition, o.update);
+                    for (r.openable) |o| try putHeld(alloc, &by_name, o.name, o.edition, o.update, o.stale);
                     continue;
                 }
                 for (r.files) |f| {
                     if (f.kind != .baked and f.kind != .source) continue;
                     if (of == .editions and f.edition == 0) continue;
-                    try putHeld(alloc, &by_name, library.stemOf(std.mem.span(f.name)), f.edition, f.update);
+                    try putHeld(alloc, &by_name, library.stemOf(std.mem.span(f.name)), f.edition, f.update, false);
                 }
             }
         }
@@ -846,7 +854,7 @@ pub const Sets = struct {
 
     /// Add one cell to a heldCells map by its upper case name, keeping the
     /// higher edition and update.
-    fn putHeld(alloc: std.mem.Allocator, by_name: *std.StringHashMapUnmanaged(Held), stem: []const u8, edition: u32, update: u32) !void {
+    fn putHeld(alloc: std.mem.Allocator, by_name: *std.StringHashMapUnmanaged(Held), stem: []const u8, edition: u32, update: u32, stale: bool) !void {
         var buf: [64]u8 = undefined;
         if (stem.len == 0 or stem.len > buf.len) return;
         const upper = std.ascii.upperString(&buf, stem);
@@ -857,6 +865,7 @@ pub const Sets = struct {
                 had.edition = edition;
                 had.update = update;
             }
+            had.stale = had.stale or stale;
             return;
         }
         const name = alloc.dupe(u8, upper) catch |e| {
@@ -864,7 +873,7 @@ pub const Sets = struct {
             return e;
         };
         gop.key_ptr.* = name;
-        gop.value_ptr.* = .{ .name = name, .edition = edition, .update = update };
+        gop.value_ptr.* = .{ .name = name, .edition = edition, .update = update, .stale = stale };
     }
 
     pub fn freeHeld(alloc: std.mem.Allocator, cells: []Held) void {
@@ -1004,7 +1013,7 @@ pub const Sets = struct {
     }
 
     /// One openable chart, with the dataset identity compose deduplicates on.
-    fn openableOf(self: *Sets, c: library.Cell, source: *const Identities) !Openable {
+    fn openableOf(self: *Sets, c: library.Cell, source: *const Identities, stale: bool) !Openable {
         const id = source.of(c);
         const path = try self.gpa.dupeSentinel(u8, c.path, 0);
         errdefer self.gpa.free(path);
@@ -1013,6 +1022,7 @@ pub const Sets = struct {
             .name = try self.gpa.dupe(u8, library.stemOf(c.name)),
             .edition = id.edition,
             .update = id.update,
+            .stale = stale,
         };
     }
 
@@ -1224,8 +1234,9 @@ pub const Sets = struct {
             for (p.cells) |c| {
                 if (c.kind == .source) continue;
                 charts += 1;
-                if (c.facts.outdated or stale.contains(library.stemOf(c.name))) outdated += 1;
-                openable.append(self.gpa, self.openableOf(c, &known) catch continue) catch {};
+                const old = c.facts.outdated or stale.contains(library.stemOf(c.name));
+                if (old) outdated += 1;
+                openable.append(self.gpa, self.openableOf(c, &known, old) catch continue) catch {};
                 if (c.band >= 1 and c.band <= 6) {
                     if (lo == 0 or c.band < lo) lo = c.band;
                     if (c.band > hi) hi = c.band;
@@ -1244,7 +1255,7 @@ pub const Sets = struct {
             } else {
                 charts += 1;
                 if (c.facts.outdated) outdated += 1;
-                openable.append(self.gpa, self.openableOf(c, &known) catch continue) catch {};
+                openable.append(self.gpa, self.openableOf(c, &known, c.facts.outdated) catch continue) catch {};
             }
             if (c.band >= 1 and c.band <= 6) {
                 if (lo == 0 or c.band < lo) lo = c.band;
