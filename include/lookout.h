@@ -340,6 +340,20 @@ typedef struct {
  * still draws its older chart. */
 void lookout_set_waiting(lookout *h, const lookout_area *areas, size_t n);
 
+/* A place that a better chart would show with more detail than the one that draws.
+ * An area over the 180th meridian has an east above 180. */
+typedef struct {
+    lookout_area area;
+    uint8_t coming; /* 1 while the better chart is on its way */
+} lookout_better;
+
+/* Say on the chart where a better one exists and does not draw. Without it a coarse
+ * chart looks like the best one. Each place gets a thin outline and the words
+ * "Better chart on its way" or "Better chart not here", in a color that no object of
+ * a chart has. The list takes the place of the one before it, and it is copied. A new
+ * handle has none. lookout_noaa_look_missing gives the places for the charts of NOAA. */
+void lookout_set_better(lookout *h, const lookout_better *places, size_t n);
+
 /* Free a string the API handed over. lookout and the shell need not share a
  * malloc, so bytes lookout allocates only lookout can free. */
 void lookout_string_free(char *s);

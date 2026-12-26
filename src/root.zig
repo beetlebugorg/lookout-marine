@@ -995,7 +995,9 @@ pub const Lookout = struct {
     /// has to re-post them; comparing here is what notices.
     markers_scheme: ov.Scheme = .day,
     /// The charts that are known and not ready. Owned.
-    waits: []waiting.Area = &.{},
+    waits: []waiting.Mark = &.{},
+    /// The places that a better chart would show with more detail.
+    betters: []waiting.Mark = &.{},
     /// The views that their words and their outlines were placed for, and the
     /// palette of the words.
     words_at: ?waiting.Pose = null,
@@ -1935,16 +1937,30 @@ pub const Lookout = struct {
     /// Say on the chart where a chart is known and not ready. Takes the place
     /// of the list before it.
     pub fn setWaiting(self: *Lookout, areas: []const waiting.Area) void {
-        if (std.mem.eql(u8, std.mem.sliceAsBytes(areas), std.mem.sliceAsBytes(self.waits))) return;
-        const own = self.alloc.dupe(waiting.Area, areas) catch return;
-        self.alloc.free(self.waits);
-        self.waits = own;
+        const places = self.alloc.alloc(waiting.Mark, areas.len) catch return;
+        for (areas, places) |x, *m| m.* = .{ .area = x };
+        self.setMarks(&self.waits, places);
+    }
+
+    /// Say on the chart where a better one would show more. Takes the place of the
+    /// list before it, and owns `places`.
+    pub fn setBetter(self: *Lookout, places: []waiting.Mark) void {
+        self.setMarks(&self.betters, places);
+    }
+
+    fn setMarks(self: *Lookout, list: *[]waiting.Mark, places: []waiting.Mark) void {
+        const same = list.len == places.len and for (list.*, places) |x, y| {
+            if (!std.meta.eql(x, y)) break false;
+        } else true;
+        if (same) return self.alloc.free(places);
+        self.alloc.free(list.*);
+        list.* = places;
         self.outlines_at = null;
         self.postWaiting();
     }
 
     fn waitsMoved(self: *Lookout) bool {
-        if (self.waits.len == 0) return false;
+        if (self.waits.len + self.betters.len == 0) return false;
         const at = self.words_at orelse return true;
         return self.waits_scheme != self.overlayScheme() or at.wordsMoved(self.cam.*);
     }
@@ -1954,18 +1970,21 @@ pub const Lookout = struct {
         const scheme = self.overlayScheme();
         self.waits_scheme = scheme;
         self.words_at = waiting.Pose.of(cam);
-        const ink: [4]f64, const paper: [4]f64 = switch (scheme) {
-            .day => .{ .{ 0.45, 0.20, 0, 1 }, .{ 1, 1, 1, 0.9 } },
-            .dusk => .{ .{ 0.94, 0.63, 0.25, 1 }, .{ 0, 0, 0, 0.8 } },
-            .night => .{ .{ 0.49, 0.31, 0.03, 1 }, .{ 0, 0, 0, 0.8 } },
+        var inks: waiting.Inks = switch (scheme) {
+            .day => .{ .ink = .{ 0.45, 0.20, 0, 1 }, .paper = .{ 1, 1, 1, 0.9 } },
+            .dusk => .{ .ink = .{ 0.94, 0.63, 0.25, 1 }, .paper = .{ 0, 0, 0, 0.8 } },
+            .night => .{ .ink = .{ 0.49, 0.31, 0.03, 1 }, .paper = .{ 0, 0, 0, 0.8 } },
         };
+        for (ov.resolve(.better_chart, scheme), &inks.better) |c, *to| to.* = c;
+        const all = std.mem.concat(self.alloc, waiting.Mark, &.{ self.waits, self.betters }) catch return;
+        defer self.alloc.free(all);
         var json = std.ArrayList(u8).empty;
         defer json.deinit(self.alloc);
-        waiting.labels(self.alloc, &json, self.waits, cam, ink, paper) catch return;
+        waiting.labels(self.alloc, &json, all, cam, inks) catch return;
         self.replaceSource(waiting_words, json.items);
         if (self.outlines_at) |at| if (!at.outlinesMoved(cam)) return;
         json.clearRetainingCapacity();
-        waiting.outlines(self.alloc, &json, self.waits, cam) catch return;
+        waiting.outlines(self.alloc, &json, all, cam) catch return;
         self.replaceSource(waiting_source, json.items);
         self.outlines_at = waiting.Pose.of(cam);
     }
@@ -2407,6 +2426,7 @@ pub const Lookout = struct {
         self.overlay.deinit();
         self.markers.deinit();
         self.alloc.free(self.waits);
+        self.alloc.free(self.betters);
         // BEFORE the links: the second handle's fetches are relayed through
         // them, and closing it cancels those.
         self.pictures.deinit(self);
