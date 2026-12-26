@@ -444,8 +444,6 @@ report-close	way	.report.copy	y	-30	81	0.30	0.67	0.67	0.83	72
 report-close	way	.compass	y	-175	296	0.31	0.73	0.89	0.98	8
 settings-open	sometimes	.page.view.rows.row5.c	w
 settings-open	sometimes	.page.view.rows.row5.c	x
-report-open	sometimes	.bar.numbers.fix	w
-report-open	sometimes	.bar.numbers.fix.far	w
 report-open	sometimes	.report.bar	h
 report-open	sometimes	.report.buttons	w
 report-open	sometimes	.report.copy	w

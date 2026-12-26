@@ -83,7 +83,7 @@ Each run begins with an empty home, and the vessel of the server is ten miles of
 
 ### On each push
 
-**Each push** runs `FIRM=1 walk.sh` at the three sizes at once, in about 80 seconds. It fails for what a person sees at once and what is the same on each machine: a part that jumps or steps back and did not, one that moves and did not, one that does not move any more, and an interaction that is gone. What is other than the golden is done twice more, and it counts only if it is other all three times. The time and the form of a way hang on the load of the machine, so they do not count there.
+**Each push** runs `FIRM=1 walk.sh` at the three sizes, one after the other, in about five minutes. At the same time they would take each other's pictures, and a motion would look like a jump. It fails for what a person sees at once and what is the same on each machine: a part that jumps or steps back and did not, one that moves and did not, one that does not move any more, and an interaction that is gone. What is other than the golden is done twice more, and it counts only if it is other all three times. The time and the form of a way hang on the load of the machine, so they do not count there.
 
 `lookout test/smooth/judge.tcl` tests the recorder itself with made-up ways. `test/smooth/golden.sh APP` tests the goldens: a page that opens in one picture must be red at each size.
 
