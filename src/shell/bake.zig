@@ -69,6 +69,16 @@ pub fn secondsLeft(ms: i64, done: u64, total: u64) ?u32 {
     return @trunc(@min(per * @as(f64, @floatFromInt(total - done)), 1e9));
 }
 
+/// What is left of `at_last` seconds, `since` milliseconds after the last item
+/// was done. It only counts down: with the time of the item in work in it, the
+/// same work had 2 minutes left, and then 8. Null when that item takes much
+/// longer than the others did, `each` milliseconds, as the number is not true
+/// any more. The next item that is done brings a new one.
+pub fn stillLeft(at_last: u32, since: i64, each: i64) ?u32 {
+    if (since > @max(10_000, 3 * each)) return null;
+    return at_last -| @as(u32, @intCast(@divFloor(@max(since, 0), 1000)));
+}
+
 /// The prefix a directory being deleted is renamed to. Removing a set renames
 /// first and deletes behind: a 7,224-chart library is 36,000 files, measured at
 /// 3.7 seconds of disk work.
@@ -349,4 +359,16 @@ test "the time left goes by the size" {
     try std.testing.expectEqual(null, secondsLeft(5000, 0, 100));
     try std.testing.expectEqual(90, secondsLeft(10_000, 10, 100));
     try std.testing.expectEqual(0, secondsLeft(10_000, 100, 100));
+}
+
+test "the time left counts down during a long item, and then goes away" {
+    // Three items of 100 took 13 s, and 900 are left.
+    const last = secondsLeft(13_000, 100, 1000).?;
+    try std.testing.expectEqual(117, last);
+    try std.testing.expectEqual(117, stillLeft(last, 0, 4333));
+    try std.testing.expectEqual(108, stillLeft(last, 9500, 4333));
+    try std.testing.expectEqual(null, stillLeft(last, 40_000, 4333));
+    // Items that take long have more time.
+    try std.testing.expectEqual(77, stillLeft(last, 40_000, 15_000));
+    try std.testing.expectEqual(0, stillLeft(2, 9000, 100));
 }
