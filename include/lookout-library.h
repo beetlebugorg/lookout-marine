@@ -1219,6 +1219,9 @@ typedef struct {
     /* Of the rest, the charts that an older engine made. Each has to be prepared
      * again, as it can miss a danger. There is no new chart in it. */
     uint32_t older_engine;
+    /* Of the rest, the charts that are newer than the catalog. Its list is older
+     * than they are, and there is nothing to load for them. */
+    uint32_t ahead;
     /* Of `held`, the charts that state no edition, so nobody can compare them. */
     uint32_t unknown;
     /* Unix seconds of NOAA's last answer, when each chart in `held` draws the

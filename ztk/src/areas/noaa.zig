@@ -194,6 +194,7 @@ pub const Noaa = struct {
                         .{ "newer", .{ .int = h.newer } },
                         .{ "waiting", .{ .int = h.waiting } },
                         .{ "older", .{ .int = h.older_engine } },
+                        .{ "ahead", .{ .int = h.ahead } },
                         .{ "unknown", .{ .int = h.unknown } },
                         .{ "same", .{ .int = h.same_at } },
                     }),
