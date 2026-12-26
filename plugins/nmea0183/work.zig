@@ -24,6 +24,7 @@ const kit = @import("kit");
 const nav = @import("lk2");
 const parser = @import("parser.zig");
 const paths = @import("paths.zig");
+const datum = @import("datum.zig");
 const Frozen = @import("frozen.zig").Frozen;
 const boat = kit.boat;
 
@@ -50,6 +51,13 @@ const Links = kit.Links(struct {
     pub fn note(link: *Links.Link) []const u8 {
         return if (link.state.no_mmsi) "your MMSI is not nine digits" else "";
     }
+    /// It sends no wrong place any more. A connection that only broke comes back the
+    /// same, and must not sound again for that.
+    pub fn gone(link: *Links.Link) void {
+        if (link.state.datum_of == null) return;
+        var room: [80]u8 = undefined;
+        boat.alarmOver(datumKey(&room, link), "");
+    }
     pub const data = read;
 });
 
@@ -58,11 +66,16 @@ const Stream = struct {
     line: [max_line]u8 = undefined,
     feeder: parser.Feeder = .{ .buf = &.{} },
     assembler: parser.Assembler = .{},
-    /// These three outlive a new connection to the same gateway: one that drops for a second
+    /// The rest outlives a new connection to the same gateway: one that drops for a second
     /// does not hand the boat to the other receiver, and a receiver that hangs still hangs.
     hold: nav.Hold(paths.Path) = .{},
     variation: nav.Variation = .{},
     frozen: Frozen = .{},
+    /// The receiver whose warning of its datum is up, when it was raised last, and the
+    /// last latitude
+    datum_of: ?nav.SourceId = null,
+    datum_ms: i64 = 0,
+    lat: ?f64 = null,
     /// The number of our own transponder, as the person wrote it, or 0
     mmsi: u32 = 0,
     no_mmsi: bool = false,
@@ -91,6 +104,7 @@ fn read(link: *Links.Link, bytes: []const u8) void {
         const sentence = parser.parse(line) catch continue;
         switch (sentence) {
             .vdm => |v| ship(link, v),
+            .dtm => |d| judgeDatum(link, nav.sourceId(parser.talker(line)), d),
             else => take(link, &values, parser.talker(line), sentence),
         }
     }
@@ -123,10 +137,37 @@ fn take(link: *Links.Link, out: *kit.Values, talker: []const u8, sentence: parse
             },
             .position => |g| {
                 own_echo.here(g.lat, g.lon, now);
+                s.lat = g.lat;
                 out.at(g.lat, g.lon, 0);
             },
         }
     }
+}
+
+/// Raises the warning while this receiver sends positions of another datum, and ends it when
+/// the same one sends good ones.
+fn judgeDatum(link: *Links.Link, who: nav.SourceId, d: parser.Dtm) void {
+    const s = &link.state;
+    var room: [80]u8 = undefined;
+    const key = datumKey(&room, link);
+    var text: [160]u8 = undefined;
+    if (datum.warning(&text, d, s.lat)) |body| {
+        // The app drops an answered warning that nobody raises for two minutes, and the boat
+        // is still beside its place then. The answer stays.
+        const now = monoMs();
+        if (s.datum_of == who and now - s.datum_ms < datum.again_ms) return;
+        if (!boat.alarm(key, .warning, datum.title, body, 0)) return;
+        s.datum_of = who;
+        s.datum_ms = now;
+    } else if (s.datum_of == who) {
+        boat.alarmOver(key, "");
+        s.datum_of = null;
+    }
+}
+
+/// With a ":" before a number, the app takes it for the MMSI of a ship.
+fn datumKey(out: []u8, link: *const Links.Link) []const u8 {
+    return std.fmt.bufPrint(out, "datum-{s}", .{link.id()}) catch "datum";
 }
 
 /// One sentence of AIS is a part of a message. The last part brings the ship.

@@ -15,6 +15,8 @@
 //!                                  change of one of them dials again. `enabled` always does.
 //!   dial(link, callback) Handle    dials in another way than with TCP to these two
 //!   opened(link), closed(link)
+//!   gone(link)                     the person switched it off, changed its address, or
+//!                                  removed it. `state` goes after this.
 //!   changed(link)                  the person changed a field, or the list began
 //!   note(link) []const u8          words after the rate
 //!   beat()                         every 2 seconds, after the state of each one
@@ -121,6 +123,7 @@ pub fn Links(comptime P: type) type {
                 l.where = where;
                 if (!same) {
                     hang(l);
+                    leave(l);
                     l.failures = 0;
                     l.state = .{};
                 }
@@ -130,9 +133,14 @@ pub fn Links(comptime P: type) type {
             }
             for (&links) |*l| if (l.used and !l.seen) {
                 hang(l);
+                leave(l);
                 l.* = .{};
             };
             summary();
+        }
+
+        fn leave(l: *Link) void {
+            if (@hasDecl(P, "gone")) P.gone(l);
         }
 
         fn find(id: []const u8) ?*Link {

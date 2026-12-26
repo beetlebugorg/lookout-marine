@@ -380,6 +380,8 @@ pub fn Judge(comptime Target: type, comptime Host: type) type {
             const own = boat.state() orelse return far;
             const ship = cpa.State.from(t.at.?.lat, t.at.?.lon, t.sog_mps, t.cog_deg orelse t.heading_deg) orelse
                 return if (far < set.cpa_limit_m * 1.25) -1e9 else far;
+            // It counts as at rest, and nobody knows that, so its distance is enough here.
+            if (t.sog_mps == null and far < set.cpa_limit_m * 1.25) return -1e9;
             const s = cpa.solve(own, ship);
             return if (s.dangerous(set.cpa_limit_m * 1.25, set.tcpa_limit_s * 1.25)) s.tcpa_s.? - 1e9 else far;
         }

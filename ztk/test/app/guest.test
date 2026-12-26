@@ -513,6 +513,28 @@ test guest-29 {it dials again after the end, and a new name leaves the connectio
     lappend all [soon {waiting {It has no connection yet}} { stated main }] [stated a] [llength [asked tcp]]
 } -cleanup unplug -result {running {running {0 msg/s, your MMSI is not nine digits}} 1 waiting 10.0.0.6 {waiting {It is off}} {waiting {It has no connection yet}} {} 3}
 
+test guest-45 {a GPS on another datum warns by its connection, and only good positions or its end put that away} -setup { gateway } -body {
+    set tokyo {$GPDTM,TOY,,0.19,S,0.25,E,0.0,W84}
+    set good {$GPDTM,W84,,0.0,N,0.0,E,0.0,W84}
+    proc warned {} { lmap {key text} [dict getdef $::guest::alarms $::source {}] { set key } }
+    hears opened
+    hears data [nmea {$GPRMC,120000.00,A,3858.578,N,07628.602,W,4.9,57.0,251226,,,A} $tokyo]
+    set all [list [soon datum-a warned] [regexp {is about 500 m from its true place} [asked alarm]]]
+    # The other receiver of the boat is a good one, and says nothing about this one.
+    hears data [nmea [string map {GP GN} $good]]
+    lappend all [warned]
+    hears data [nmea $good]
+    lappend all [soon {} warned]
+    # A connection that breaks keeps the warning, and one that the person switches off does not.
+    hears data [nmea $tokyo]
+    soon datum-a warned
+    hears closed
+    set ::link [dialed 2]
+    lappend all [warned]
+    guest::Choose org.beetlebug.nmea0183 connections {{id a name "" host 10.0.0.5 port 10110 mmsi "" enabled 0}}
+    lappend all [soon {} warned]
+} -cleanup unplug -result {datum-a 1 datum-a {} datum-a {}}
+
 
 # ---- Own ship
 

@@ -3,7 +3,7 @@
   "name": "NMEA 0183",
   "version": "2.0.0",
   "api": "1.0.0",
-  "rights": ["tcp", "write-boat", "write-ships"],
+  "rights": ["tcp", "write-boat", "write-ships", "alarm"],
   "hosts": {"tcp": ["local"]},
   "work": true,
   "settings": [
