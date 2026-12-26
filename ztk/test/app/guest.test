@@ -517,20 +517,6 @@ test guest-33 {a plugin with a fault starts again three times, and then the pers
 
 # ---- NMEA 0183
 
-# The app with the true plugin and one source: the handle of its connection is `$link`.
-proc gateway {{fields {}}} {
-    source_on nmea0183 connections [dict merge {id a name "" host 10.0.0.5 port 10110 mmsi "" enabled 1} $fields] tcp
-}
-proc hears {kind {bytes ""}} { guest::Hear $::source $::link $kind 0 $bytes; update }
-proc nmea {args} {
-    return [join [lmap s $args {
-        set sum 0
-        foreach c [split [string range $s 1 end] ""] { set sum [expr {$sum ^ [scan $c %c]}] }
-        format "%s*%02X\r\n" $s $sum
-    }] ""]
-}
-proc stated {source} { dict getdef $::guest::statuses $::source $source "" }
-
 test guest-28 {a gateway of NMEA 0183: the plugin dials it, and gives its values and ships to the boat} -setup { gateway } -body {
     set all [list [lrange [lindex [asked tcp] 0] 1 2]]
     hears opened

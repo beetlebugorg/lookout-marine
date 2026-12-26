@@ -8,8 +8,6 @@
 source [file join [file dirname [file normalize [info script]]] screen.tcl]
 source [file join [file dirname [file normalize [info script]]] plugin.tcl]
 
-# SECONDS go by on the clock of the plugin, which is in its thread.
-proc passes {seconds} { thread::send -async [dict get $::guest::works $::source] [list incr ::ahead [expr {round($seconds * 1e6)}]] }
 # Counts the news of the ships that went to the plugin, and those that it worked on.
 set went 0
 set did 0
@@ -43,10 +41,7 @@ proc starts {{draw 1}} {
     if {!$draw} { guest::Switch $::source draw 0 }
     # It begins in its thread, and its timer is the last thing that it asks for.
     soon 1 { expr {"timer" in [lmap w [dict values [dict getdef $::guest::watches $::source {}]] { dict get $w kind }]} }
-    thread::send -async [dict get $::guest::works $::source] {
-        set ahead 0
-        proc guest::do::clock {id} { expr {([::clock clicks -microseconds] + $::ahead) / 1e6} }
-    }
+    own_clock
     sails 0
 }
 # The ships whose alarms went out, in their order: the last three digits of each

@@ -1,4 +1,4 @@
-# What the tests of the plugins share (guest.test, alarm.test): a plugin of the app that runs
+# What the tests of the plugins share (guest.test, alarm.test, source.test): a plugin of the app that runs
 # in its thread, the boat and the ships that it hears of, and what it asked the core.
 
 # Waits until SCRIPT gives WANT, 10 seconds at most, and gives what it gave last. The part
@@ -99,3 +99,28 @@ proc under_way {} { boat {state live age 0 lon -76 lat 39} speedOverGround 5 cou
 
 # Comes from the north, and will hit the boat in 3 minutes
 set ::comes {899000001 ANNE 39.02 -76 5 180 180 1}
+
+# From here on, `passes SECONDS` moves the clock of the plugin, which is in its thread.
+proc own_clock {} {
+    thread::send -async [dict get $::guest::works $::source] {
+        set ahead 0
+        proc guest::do::clock {id} { expr {([::clock clicks -microseconds] + $::ahead) / 1e6} }
+    }
+}
+proc passes {seconds} { thread::send -async [dict get $::guest::works $::source] [list incr ::ahead [expr {round($seconds * 1e6)}]] }
+
+# ---- Sources
+
+# The app with the true plugin and one source: the handle of its connection is `$link`.
+proc gateway {{fields {}}} {
+    source_on nmea0183 connections [dict merge {id a name "" host 10.0.0.5 port 10110 mmsi "" enabled 1} $fields] tcp
+}
+proc hears {kind {bytes ""}} { guest::Hear $::source $::link $kind 0 $bytes; update }
+proc nmea {args} {
+    return [join [lmap s $args {
+        set sum 0
+        foreach c [split [string range $s 1 end] ""] { set sum [expr {$sum ^ [scan $c %c]}] }
+        format "%s*%02X\r\n" $s $sum
+    }] ""]
+}
+proc stated {source} { dict getdef $::guest::statuses $::source $source "" }
