@@ -1381,6 +1381,41 @@ test marker.remove-2 {a marker that did not change says why} -body {
     .note.text cget -text
 } -cleanup { destroy .chart.menu } -result {The marker did not change: there is no such marker.}
 
+test pick.words-1 {the source of an object in words for a sailor, and a notice is an issue and no date} -body {
+    lmap text {
+        {US,US,graph,Chart 12283}
+        {US,US,reprt,5thCGD,LNM 12/25}
+        {US,US,reprt,LNM 3/24}
+        {US,US,reprt,LNM 12/98}
+        {US,US,reprt,8thCGD,LNM 36/71}
+        {US,US,graph,chart 18600}
+        {US,US,Graph,GC10682}
+        {US,US,reprt,11th CGD,LNM 44/13}
+        {US,US,reprt,13thCGD, LNM 45/07}
+        {US,US,reprt,17CGD,LNM 05/13}
+        {US,US,reprt,11thCGD,LNM28/08}
+        {US,U1,reprt,NM 20/22}
+        {US,US,reprt,USCG Light List, Vol. 2/25}
+        {US,US,reprt, USCG Light List Vol. 1/08}
+        {US,US,reprt,USCG Light List Vol. 2/25}
+        {US,US,graph,GC-10984}
+        {US,US,reprt,L-123/24}
+        {CA,CA,graph}
+        {a survey of 1998}
+    } { pick::Origin $text }
+} -result {{Paper chart 12283} {Coast Guard District 5, Local Notice to Mariners 12 of 2025} {Local Notice to Mariners 3 of 2024} {Local Notice to Mariners 12 of 1998} {Coast Guard District 8, Local Notice to Mariners 36 of 1971} {Paper chart 18600} {Drawing GC10682} {Coast Guard District 11, Local Notice to Mariners 44 of 2013} {Coast Guard District 13, Local Notice to Mariners 45 of 2007} {Coast Guard District 17, Local Notice to Mariners 5 of 2013} {Coast Guard District 11, Local Notice to Mariners 28 of 2008} {Report NM 20/22} {Coast Guard Light List, Vol. 2/25} {Coast Guard Light List, Vol. 1/08} {Coast Guard Light List, Vol. 2/25} {Drawing GC-10984} {Report L-123/24} CA,CA,graph {a survey of 1998}}
+
+test pick.words-2 {American words in the names and the lists of the standard, and a name of the chart stays} -body {
+    set thing [pick::Plain [dict create title "Harbour Point" rows [list \
+        [dict create label Colour value "red, green"] \
+        [dict create label "Category of Harbour Facility" value "yacht harbour/marina, fishing harbour"] \
+        [dict create label Name value "Old Harbour Light"] \
+        [dict create label Depth value "1,5 m"]] \
+        footnote "US5MD1MC  \u00b7  US,US,graph,Chart 12283  \u00b7  18 Mar 2025  \u00b7  1:30,000 and larger"]]
+    list [dict get $thing title] [lmap r [dict get $thing rows] { list [dict get $r label] [dict get $r value] }] \
+        [string map [list \u00a0 _ \u00b7 .] [dict get $thing footnote]]
+} -result {{Harbour Point} {{Color {red, green}} {{Category of Harbor Facility} {yacht harbor/marina, fishing harbor}} {Name {Old Harbour Light}} {Depth {1,5 m}}} {US5MD1MC_. Paper_chart_12283_. 18_Mar_2025_. 1:30,000_and_larger}}
+
 test pick.notes-1 {the notes of the chart stand before the rows, and a value with no room beside its label is below it} -body {
     screen_on phone objects [list $::buoy]
     report 200 300
