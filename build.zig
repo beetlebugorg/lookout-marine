@@ -292,6 +292,9 @@ pub fn build(b: *std.Build) void {
     // instead of panicking; the runner then fetches and re-runs.
     const tile57_lib = tile57_dep.builder.named_lazy_paths.get("libtile57_a") orelse return;
     const tile57_inc = tile57_dep.path("include");
+    // Each commit of the engine has the version 0.0.0-dev. Its hash tells them
+    // apart. A checkout beside this one has none.
+    build_opts.addOption([]const u8, "engine", tile57_dep.builder.pkg_hash);
 
     // System image codecs, handed to charttable.
     //
