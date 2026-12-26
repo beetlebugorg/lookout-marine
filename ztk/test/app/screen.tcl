@@ -129,8 +129,13 @@ proc core::screen {} {
         return
     }
     does boat {verb args} {
-        if {$verb eq "position"} { return $::core::fix }
-        lmap path $args { dict getdef $::core::values $path {state none} }
+        # As the core: a lost position has no numbers.
+        if {$verb eq "position"} { return [expr {[dict get $::core::fix state] eq "live" ? $::core::fix : [list state [dict get $::core::fix state]]}] }
+        lmap path $args {
+            if {$path eq "navigation.position" && ![dict exists $::core::values $path]} {
+                dict filter $::core::fix script {k v} { expr {$k in {age state}} }
+            } else { dict getdef $::core::values $path {state none} }
+        }
     }
     does pick {verb args} { {*}[lindex $args end] ok [expr {$verb eq "symbol" ? $::core::symbol : $::core::objects}] }
     # The marks are {id ID name NAME lon LON lat LAT} in ::core::marks. A press at

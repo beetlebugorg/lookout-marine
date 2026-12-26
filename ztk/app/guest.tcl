@@ -117,6 +117,8 @@ namespace eval guest {
     variable share .25
     # ID -> the milliseconds that its panel still has, since when, and how deep it is in calls
     variable time {}
+    # The last good position of the boat: when it came, its longitude, and its latitude
+    variable place ""
     # The interpreters of the panels that are over a limit
     variable over {}
     # ID -> the timer that shows its new state
@@ -729,12 +731,29 @@ proc guest::do::reading {id path} { guest::Reading $id $path }
 proc guest::Reading {id path} {
     variable read
     # It has two numbers of one source, and the app knows it always.
-    if {$path eq "navigation.position"} { return [dict merge [lindex [::lookout::boat value $path] 0] [::lookout::boat position]] }
+    if {$path eq "navigation.position"} { return [Place_of_boat] }
     if {![dict exists $read $id $path]} {
         if {[dict exists $read $id] && [dict size [dict get $read $id]] >= 32} { return -code error "a plugin reads 32 values at most" }
         dict set read $id $path 1
     }
     return [lindex [::lookout::boat value $path] 0]
+}
+
+# `lookout::boat` gives no numbers of a lost position, so that no screen shows an old place as
+# the boat. A plugin gets the last one with its age, as it can need longer than 5 seconds.
+proc guest::Place_of_boat {} {
+    variable place
+    set p [dict merge [lindex [::lookout::boat value navigation.position] 0] [::lookout::boat position]]
+    if {![dict exists $p age]} { return $p }
+    # When this report came, so the age of one never goes with the place of another
+    set at [expr {[::clock milliseconds] - 1000 * [dict get $p age]}]
+    if {[dict exists $p lat]} {
+        set place [list $at [dict get $p lon] [dict get $p lat]]
+    } elseif {[dict get $p state] eq "lost" && $place ne "" && abs([lindex $place 0] - $at) <= 1000} {
+        dict set p lon [lindex $place 1]
+        dict set p lat [lindex $place 2]
+    }
+    return $p
 }
 
 proc guest::do::position {id} {
