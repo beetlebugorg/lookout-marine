@@ -3389,6 +3389,9 @@ test settings.dates-1 {the two switches of the seasonal objects} -body {
 test settings.view-date-1 {another date in steps, at the end of a month too, and back to today} -body {
     screen_on phone mariner {date 20260131}
     page::open Advanced
+    # The page ends above the bar, and a person scrolls to the row.
+    drive::Settle
+    ztk::inject . wheel [expr {[winfo x .page] + 100}] [expr {[winfo y .page] + 150}] -1200
     drive::click "Date of the chart" -role button
     set out [list [settings::Day] [setting date { drive::click "Month: more" }] [setting date { drive::click "Day: more" }] [setting date { drive::click "Year: less" }]]
     lappend out [setting date { drive::click "Back to today" }] [settings::Day]

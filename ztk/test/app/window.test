@@ -412,7 +412,7 @@ test window.grid-3 {each section of the settings can be reached on a low window}
         page::open Settings
         drive::Settle
         # A person scrolls to it, when it is not beside the page.
-        if {[winfo manager .page.side] eq ""} { ztk::inject . wheel 200 200 -1200; set role {-role button} } else { set role {} }
+        if {[winfo manager .page.side] eq ""} { ztk::inject . wheel [expr {[winfo x .page] + 100}] [expr {[winfo y .page] + 150}] -1200; set role {-role button} } else { set role {} }
         drive::Settle
         drive::click About {*}$role
         drive::Settle
