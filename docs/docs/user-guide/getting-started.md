@@ -11,7 +11,8 @@ This is a prototype. Keep your official charts and your paper backup.
 :::
 
 :::note This guide is about 1.0.0-alpha1
-It is the first alpha of the new app. The older releases, 0.3.0 and before, are another
+It is the first alpha of the new app, and it is not out yet. You can
+[build it from source](../developer-guide/building.md) today. The older releases, 0.3.0 and before, are another
 app that looks different.
 :::
 

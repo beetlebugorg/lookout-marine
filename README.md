@@ -30,7 +30,7 @@ Routes, an anchor watch, tides, and builds for phones are not there yet.
 
 ## Try it
 
-**The first alpha is 1.0.0-alpha1.** The files for a Mac, Linux, a Raspberry Pi, and Windows are on the [page of the releases](https://github.com/beetlebugorg/lookout-marine/releases), and the [guide](https://beetlebug.org/lookout-marine/) has each step.
+**The first alpha, 1.0.0-alpha1, is not out yet.** The files for a Mac, Linux, a Raspberry Pi, and Windows will be on the [page of the releases](https://github.com/beetlebugorg/lookout-marine/releases), and the [guide](https://beetlebug.org/lookout-marine/) has each step.
 
 You can also build it yourself.
 
