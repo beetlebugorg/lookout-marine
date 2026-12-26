@@ -263,6 +263,11 @@ test "a dial goes to this device only when the text says so" {
         try t.expectError(error.PublicNameOfLocalAddress, dial(host, port));
         try t.expectError(error.PublicNameOfLocalAddress, dialBlocking(host, port, 1000));
     }
+    // The rule and the system must read the same text.
+    try t.expectError(error.BadHost, dial("127.1\x00.local", port));
+    try t.expectError(error.BadHost, dialBlocking("127.1\x00.local", port, 1000));
+    var addrs: [max_addrs]Addr = undefined;
+    try t.expectError(error.BadHost, resolveNumeric("8.8.8.8\x00.local", port, &addrs));
 }
 
 test "a UDP message stays on the boat" {
