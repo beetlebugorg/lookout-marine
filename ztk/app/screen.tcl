@@ -370,7 +370,9 @@ proc screen::Place {} {
     # the line with the words keeps its place in that row. With none of them, a page
     # and a report have a wide window from `base` on, as before.
     set base [expr {$wide || $covered ? $y0 : $y0 + $::hud::size + $gap}]
-    set first [expr {$covered ? $y0 : $y0 + $::hud::size + $gap}]
+    # A name of three lines is higher than the buttons, and an alarm never lies on it.
+    set named [expr {[pick::shown] ? 0 : [hud::whathigh]}]
+    set first [expr {$covered ? $y0 : $y0 + $gap + ($named > $::hud::size ? ($::hud::size - 40) / 2 + $named : $::hud::size)}]
     set middle [expr {$x1 - $x0}]
     set across [expr {min(620, $middle)}]
     # At the foot it stands above the parts that are in its way. An open page of a
