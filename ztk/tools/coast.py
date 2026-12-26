@@ -27,6 +27,18 @@ def clip(points, axis, limit, keep_less):
     return out
 
 
+def unwrap(ring):
+    """The ring with no jump at the 180th meridian: a longitude can leave
+    -180 to 180, so that Siberia goes on east of 180 as one line."""
+    out, add = [], 0
+    for i, (lon, lat) in enumerate(ring):
+        if i:
+            d = lon - ring[i - 1][0]
+            add += -360 if d > 180 else 360 if d < -180 else 0
+        out.append((lon + add, lat))
+    return out
+
+
 def thin(points, far):
     """Fewer points, with none of them farther than `far` from the old line."""
     keep = {0, len(points) - 1}
@@ -63,19 +75,23 @@ for name, (w, s, e, n, px) in PARTS.items():
         if level not in out:
             continue
         for p in [g["coordinates"]] if g["type"] == "Polygon" else g["coordinates"]:
-            ring = p[0]
-            xs, ys = [a[0] for a in ring], [a[1] for a in ring]
-            if max(xs) < w or min(xs) > e or max(ys) < s or min(ys) > n:
-                continue
-            if level == 2 and (max(xs) - min(xs)) * (max(ys) - min(ys)) < LAKE:
-                continue
-            q = [((a - w) / 360 * k, (y(max(-85, min(85, b))) - top) * k) for a, b in ring]
-            for axis, limit, less in ((0, -5, False), (0, 1005, True), (1, -5, False), (1, high + 5, True)):
-                q = clip(q, axis, limit, less) if q else q
-            # Half a point of the screen is not to be seen.
-            q = thin(q, 500 / px) if len(q) > 3 else []
-            if len(q) > 3 and (max(a for a, _ in q) - min(a for a, _ in q)) > 1000 / px:
-                out[level].append(" ".join(f"{round(a)} {round(b)}" for a, b in q))
+            whole = unwrap(p[0])
+            # A ring that goes over the 180th meridian can lie in the part
+            # one turn of the globe to the west or to the east (#137).
+            for turn in (-360, 0, 360):
+                ring = [(a + turn, b) for a, b in whole]
+                xs, ys = [a[0] for a in ring], [a[1] for a in ring]
+                if max(xs) < w or min(xs) > e or max(ys) < s or min(ys) > n:
+                    continue
+                if level == 2 and (max(xs) - min(xs)) * (max(ys) - min(ys)) < LAKE:
+                    continue
+                q = [((a - w) / 360 * k, (y(max(-85, min(85, b))) - top) * k) for a, b in ring]
+                for axis, limit, less in ((0, -5, False), (0, 1005, True), (1, -5, False), (1, high + 5, True)):
+                    q = clip(q, axis, limit, less) if q else q
+                # Half a point of the screen is not to be seen.
+                q = thin(q, 500 / px) if len(q) > 3 else []
+                if len(q) > 3 and (max(a for a, _ in q) - min(a for a, _ in q)) > 1000 / px:
+                    out[level].append(" ".join(f"{round(a)} {round(b)}" for a, b in q))
     print(f"dict set noaa::coast {name} {{")
     print(f"    box {{{w} {s} {e} {n}}} high {high:.1f}")
     for level, word in ((1, "land"), (2, "lake")):

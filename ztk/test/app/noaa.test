@@ -303,6 +303,20 @@ test noaa.updates-5 {a chart that NOAA has withdrawn is said at the top, in the 
     lappend out [drive::sees "They get no updates any more."]
 } -result {{NOAA has withdrawn charts} {NOAA has new editions} {} {} {NOAA has withdrawn charts} 1 1}
 
+test noaa.coast-1 {no land and no lake of the small map of Alaska runs over its whole width (#137)} -body {
+    # Siberia goes over the 180th meridian. A ring that jumps there from
+    # one side of the map to the other draws a band of land over the sea.
+    set wide {}
+    foreach kind {land lake} {
+        foreach ring [dict get $::noaa::coast alaska $kind] {
+            set xs {}
+            foreach {x y} $ring { lappend xs $x }
+            if {[tcl::mathfunc::min {*}$xs] <= 0 && [tcl::mathfunc::max {*}$xs] >= 1000} { lappend wide $kind }
+        }
+    }
+    set wide
+} -result {}
+
 test noaa.pick-4 {the first screen leads there} -body {
     screen_on phone
     start::show
