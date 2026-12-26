@@ -50,6 +50,8 @@ pub const Scheme = cc.tile57_scheme;
 const plugins_on = @import("build_options").plugins;
 const plugin_read = @import("plugins");
 const phost = if (plugins_on) @import("plugin/host.zig") else struct {};
+/// It has no part of the plugins, so a build without them has it too.
+const shallow = @import("plugin/broker/shallow.zig");
 const clock = @import("clock.zig");
 pub const settings = @import("settings.zig");
 /// The bake, for the host test that drives it over a real archive, and the
@@ -970,6 +972,8 @@ pub const Lookout = struct {
     /// at open, or lookout_plugins_load). Null costs nothing: no threads, no
     /// stores, no runtime.
     plugins: ?*PluginSystem = null,
+    /// The draft of the boat and the water below the keel, in meters. See `setBoat`.
+    boat: ?shallow.Boat = null,
     /// Where installed plugins live, on platforms whose environment names no
     /// place (Android: the files dir has no path in the environment). Set by
     /// the shell before the plugin layer comes up; null takes the platform
@@ -1649,6 +1653,7 @@ pub const Lookout = struct {
             const ps = self.plugins orelse blk: {
                 const created = try PluginSystem.create(self.alloc, &self.overlay, &self.wake, self.plugin_install_root orelse "", self.savedConfigs());
                 self.plugins = created;
+                self.tellBoat(created);
                 break :blk created;
             };
             try ps.host.loadDir(dir);
@@ -3147,11 +3152,27 @@ pub const Lookout = struct {
         self.deriveLive();
     }
 
+    /// What the boat needs below it, in meters, for the alarm of the sounder. `known` is
+    /// false when the draft is not from the person. A draft that no boat has switches the
+    /// alarm off.
+    pub fn setBoat(self: *Lookout, draft: f64, clearance: f64, known: bool) void {
+        const most = shallow.most;
+        const ok = draft > 0 and draft <= most and clearance >= 0 and clearance <= most;
+        self.boat = if (ok) .{ .draft = draft, .clearance = clearance, .known = known } else null;
+        if (plugins_on) if (self.plugins) |ps| self.tellBoat(ps);
+    }
+
+    fn tellBoat(self: *Lookout, ps: *PluginSystem) void {
+        ps.br.setFeet(self.mariner.depth_unit == cc.TILE57_DEPTH_FEET);
+        ps.br.setBoat(self.boat);
+    }
+
     fn deriveLive(self: *Lookout) void {
         // Every path that changes the mariner state comes through here,
         // including the convenience toggles, which set the field themselves
         // rather than going back through setMariner.
         self.saveMariner();
+        if (plugins_on) if (self.plugins) |ps| self.tellBoat(ps);
         self.render_size_scale = if (self.mariner.size_scale == 0) 1.0 else @floatCast(self.mariner.size_scale);
         self.style_dirty = true;
         self.markDirty();

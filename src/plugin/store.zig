@@ -529,7 +529,7 @@ pub const Store = struct {
     /// registration order; the first one holding a value inside the path's
     /// staleness window wins. A source that has no value now, such as a GPS with
     /// no fix, leaves the path to the next one: its null counts only when nobody
-    /// has a fresh value. If none is fresh, the most recent stale value is
+    /// has a fresh value. So does the 0 of a sounder that lost the bottom. If none is fresh, the most recent stale value is
     /// returned flagged stale — a mariner is told the fix is old, not left with
     /// a blank where a boat was.
     fn electLocked(self: *const Store, e: *const Entry, now_ms: i64) ?PathValue {
@@ -549,7 +549,7 @@ pub const Store = struct {
                     .source = slot.source,
                     .stale = false,
                 };
-                if (slot.value != .none) return fresh;
+                if (slot.value != .none and !lostBottom(e.path, slot.value)) return fresh;
                 if (empty == null) empty = fresh;
                 continue;
             }
@@ -589,6 +589,11 @@ pub const Store = struct {
         return true;
     }
 };
+
+/// Many sounders send 0 when they do not find the bottom. A second one may have it.
+fn lostBottom(path: []const u8, v: Value) bool {
+    return v == .number and v.number == 0 and std.mem.startsWith(u8, path, "environment.depth.");
+}
 
 fn samePathValue(a: ?PathValue, b: ?PathValue) bool {
     if (a == null or b == null) return (a == null) == (b == null);
@@ -1097,4 +1102,22 @@ test "somebody sets the clock, and each age stays as it was" {
         s.clockSet(-500_000, 110_050);
         try t.expectEqual(@as(i64, 60), s.readElected(path, 110_050).?.age_ms);
     }
+}
+
+test "a sounder that lost the bottom leaves the depth to the second one" {
+    var s = try Store.init(t.allocator);
+    defer s.deinit();
+    try s.registerSource(1);
+    try s.registerSource(2);
+    const depth = "environment.depth.belowTransducer";
+    try s.set(depth, "0", 1_000, 1);
+    try t.expectEqual(0, s.readElected(depth, 1_000).?.value.number);
+    try s.set(depth, "1.5", 1_000, 2);
+    try t.expectEqual(1.5, s.readElected(depth, 1_000).?.value.number);
+    try s.set(depth, "4", 1_500, 1);
+    try t.expectEqual(4, s.readElected(depth, 1_500).?.value.number);
+    // A speed of 0 is a boat that stands.
+    try s.set("navigation.speedOverGround", "0", 1_000, 1);
+    try s.set("navigation.speedOverGround", "3", 1_000, 2);
+    try t.expectEqual(0, s.readElected("navigation.speedOverGround", 1_000).?.value.number);
 }

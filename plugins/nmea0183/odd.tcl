@@ -46,3 +46,6 @@ case "silence" {} {place none speed "4.9 old" course "057° old" depth "4.2 old"
 case "a GPS on the datum of Tokyo" [list "GPDTM,TOY,,0.19,S,0.25,E,0.0,W84" [rmc] $depth] {
     alarm {{The GPS is not set to WGS 84. The boat is about 500 m from its true place on the chart. Set the datum of the GPS to WGS 84.}}
 }
+# The last one, as the alarm stays until somebody answers it. The boat is the small one
+# that the app starts with.
+case "shallow water" [list [rmc] "SDDPT,1.5,0.0"] {depth 1.5 alarm {{Shallow water. 1.5 m below the sounder. Lookout counts with a draft of 1.7 m. Set the draft of your boat in Settings.}}}
