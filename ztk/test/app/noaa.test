@@ -381,7 +381,7 @@ test noaa.look-2 {one line of state, and the worst one} -body {
     set out {}
     foreach {state} {
         {look getting lacks 4} {look getting lacks 1} {look getting} {look network lacks 4 again 20} {look refused again 300} {look refused again 20} {look store}
-        {look done lacks 1} {look off catalog 0} {look done} {look stopped lacks 2} {look done listed 1764072000}
+        {look done lacks 1} {look getting catalog 0} {look done} {look stopped lacks 2} {look done listed 1764072000}
     } {
         looks noaa [dict merge {looks 1} $state]
         lappend out [looks::Words [::lookout::noaa state]]

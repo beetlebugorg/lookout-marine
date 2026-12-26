@@ -79,11 +79,11 @@ proc looks::Words {s} {
     if {$look eq "refused"} { return "NOAA does not answer. The app tries again in [Soon [dict get $s again]]." }
     if {$look eq "network"} { return "Waiting for the network. The charts on this device stay." }
     if {[Costly]} { return "Not over a network that can cost money." }
+    if {![dict get $s catalog]} { return "Asking NOAA for the list of charts…" }
     if {$look eq "getting"} {
         set n [dict get $s lacks]
         return [expr {$n ? "Getting [charts::Count $n chart] for this place." : "Getting the wide charts of the other waters."}]
     }
-    if {![dict get $s catalog]} { return "Asking NOAA for the list of charts…" }
     if {$look eq "stopped"} { return "You stopped it. It goes on when you move the chart." }
     if {$look eq "off"} { return "Looking at what this place needs…" }
     if {[dict get $s lacks]} { return "NOAA does not have [charts::Count [dict get $s lacks] chart] of this place ready." }
