@@ -2793,7 +2793,9 @@ pub const Handle = struct {
                 return x[1].away(x[0].cells[a.cell].box) < x[1].away(x[0].cells[b.cell].box);
             }
         }.before);
-        for (want.charts[want.seen..]) |i| {
+        // The charts of the world take the longest to prepare, so the view has a
+        // run of its own, and nobody waits for them.
+        if (near > 0) out.shrinkRetainingCapacity(near) else for (want.charts[want.seen..]) |i| {
             const name = cat.cells[i].name;
             if (!svc.isAbsent(name) and !noaa.isHeld(svc.held.items, name)) try out.append(alloc, .{ .cell = i });
         }
@@ -5343,7 +5345,7 @@ fn editionsOne(_: ?*anyopaque, alloc: std.mem.Allocator, path: []const u8, out: 
     return true;
 }
 
-test "a look gets the missing charts, then the new editions of the view, and then the other ones" {
+test "a look gets the missing charts, then the new editions of the view, and the other ones in a run of their own" {
     const alloc = testing.allocator;
     var f = try SetsFixture.init(editionsOne);
     defer f.deinit();
@@ -5369,12 +5371,17 @@ test "a look gets the missing charts, then the new editions of the view, and the
     h.look(view, a);
     var names: [4][]const u8 = undefined;
     for (h.svc.plan.items, 0..) |j, i| names[i] = j.name;
-    try testing.expectEqual(4, h.svc.plan.items.len);
+    try testing.expectEqual(3, h.svc.plan.items.len);
     try testing.expectEqualStrings("US500004", names[2]);
-    try testing.expectEqualStrings("US500001", names[3]);
     try testing.expect(h.svc.plan.items[2].renews and !h.svc.plan.items[1].renews);
     // An old edition draws, so only the two that are not here are missing.
     try testing.expectEqual(2, h.poll().look_missing);
+
+    // Over water with no chart there is time for the one that is far away.
+    view.box.start = 10;
+    h.look(view, a);
+    try testing.expectEqualStrings("US500001", h.svc.plan.items[2].name);
+    try testing.expectEqual(0, h.poll().look_missing);
 }
 
 test "a chart with two panels is missing in each panel, and not between them" {
