@@ -388,7 +388,7 @@ test noaa.look-2 {one line of state, and the worst one} -body {
     join $out \n
 } -result {Getting 4 charts for this place.
 Getting 1 chart for this place.
-Getting the wide charts of the other waters.
+Getting more charts.
 Waiting for the network. The charts on this device stay.
 NOAA does not answer. The app tries again in 5 minutes.
 NOAA does not answer. The app tries again in a moment.
@@ -434,6 +434,17 @@ test noaa.look-5 {a network that costs money stops it until a person says yes} -
     drive::click "Get them now"
     lappend out [looked] [drive::sees "Get them now"]
 } -cleanup { proc ::looks::Costly {} $::looks_costly } -result {{0 0} 1 1 0}
+
+test noaa.look-7 {old charts are only silent while the new ones truly come} -setup { network 0 } -body {
+    set out {}
+    foreach state {{look off} {look getting} {look done} {look network} {look refused} {look store} {look full} {look stopped}} {
+        looks noaa [dict merge {looks 1 outdated 3} $state]
+        lappend out [lindex [noaa::Old] 0]
+    }
+    network 1
+    looks noaa {looks 1 outdated 3 look off}
+    lappend out [lindex [noaa::Old] 0]
+} -cleanup { proc ::looks::Costly {} $::looks_costly } -result {0 0 3 3 3 3 3 3 3}
 
 test noaa.look-6 {with the switch off the core only says what is missing here} -setup { network 0 } -body {
     looks

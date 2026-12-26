@@ -25,6 +25,13 @@ proc looks::On {} {
     expr {$s ne "" && [dict get $s looks]}
 }
 
+# 1 while the charts truly come by themselves, so nobody has to hear of an old
+# edition. They do not over a network that costs money, on a full device, or
+# after a stop. At the start the core has not heard of the view yet.
+proc looks::Comes {s} {
+    expr {[dict get $s looks] && ([dict get $s look] eq "getting" || ([dict get $s look] eq "off" && ![Costly]))}
+}
+
 proc looks::Moved {} {
     variable rests
     variable since
@@ -76,7 +83,7 @@ proc looks::Words {s} {
     if {![dict get $s catalog]} { return "Asking NOAA for the list of charts…" }
     if {$look eq "getting"} {
         set n [dict get $s lacks]
-        return [expr {$n ? "Getting [charts::Count $n chart] for this place." : "Getting the wide charts of the other waters."}]
+        return [expr {$n ? "Getting [charts::Count $n chart] for this place." : "Getting more charts."}]
     }
     if {$look eq "stopped"} { return "You stopped it. It goes on when you move the chart." }
     if {$look eq "off"} { return "Looking at what this place needs…" }

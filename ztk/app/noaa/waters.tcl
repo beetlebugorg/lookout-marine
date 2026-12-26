@@ -100,8 +100,7 @@ proc noaa::Changed {} {
 proc noaa::Old {} {
     set s [::lookout::noaa state]
     if {$s eq "" || [Busy $s]} { return {0 0} }
-    # With the switch on, the new editions come by themselves.
-    list [expr {[dict get $s looks] ? 0 : [dict get $s outdated]}] [dict get $s withdrawn]
+    list [expr {[looks::Comes $s] ? 0 : [dict get $s outdated]}] [dict get $s withdrawn]
 }
 
 # The line at the top says it until a person has seen it on the page.
