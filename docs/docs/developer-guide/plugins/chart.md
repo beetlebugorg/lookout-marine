@@ -44,18 +44,30 @@ The plugin of the ships is in `plugins/ais/work.zig`.
 ```zig
 const kit = @import("kit");
 const boat = kit.boat;
-const depth = "environment.depth.belowTransducer";
+const battery = "electrical.batteries.house.voltage";
+var seen = false;
+var low = false;
 
 export fn work_init() void {
-    _ = boat.watch(&.{depth}, look);
+    _ = boat.watch(&.{battery}, look);
+    _ = boat.timer(60, true, look);
 }
 
 fn look() void {
-    if (boat.healthOf(depth) != .good) return;
-    if (boat.value(depth) < 3) {
-        _ = boat.alarm("shallow", .alarm, "Shallow water", "Less than 3 m under the transducer", 0);
+    if (boat.healthOf(battery) != .good) {
+        // No number is not a good number. The alarm of a low battery stays.
+        if (seen) _ = boat.alarm("silent", .warning, "No value of the battery", "The last one is old", 0);
+        return;
+    }
+    seen = true;
+    boat.alarmOver("silent", "The value is there again");
+    const volts = boat.value(battery);
+    if (volts < 12.0) low = true;
+    if (volts > 12.4) low = false;
+    if (low) {
+        _ = boat.alarm("low", .alarm, "Low battery", "The house battery fell below 12.0 V", 0);
     } else {
-        boat.alarmOver("shallow", "The water is deeper again");
+        boat.alarmOver("low", "The battery is above 12.4 V again");
     }
 }
 ```
@@ -66,4 +78,8 @@ fn look() void {
 - `.alarm` sounds. `.warning` and `.notice` are for what can wait.
 - The app calls again for an alarm that it could not take at once.
 
-An alarm that comes too often is one that nobody hears. This example has no answer for a depth that goes up and down around 3 m. A plugin for a real boat needs one, and it also needs to say when the depth is missing.
+**An alarm that comes too often is one that nobody hears.** So the example has two limits. The alarm starts below 12.0 V, and its reason is over above 12.4 V. A battery that goes up and down between the two stays one alarm.
+
+**No value must not look like "all is well".** So the example warns when the value stops.
+
+Lookout already watches the depth, the anchor, and the ships. Do not make a second alarm for one of them. With two limits, nobody knows which one to believe.
