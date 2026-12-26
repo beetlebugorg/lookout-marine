@@ -36,8 +36,8 @@ pub const Item = struct {
 /// A memory bound, not a speed dial: each worker holds a whole cell's working
 /// set, so the cap is what stops a big cell set from filling memory.
 ///
-/// Every core otherwise. The mariner waits for this and nothing else. On Linux
-/// the job runs with a lower priority, so the picture still gets its turn.
+/// Every core otherwise. The job runs behind the window (`background.zig`), so
+/// the picture still gets its turn.
 pub const max_workers: u32 = 8;
 
 pub fn workers(cores: u32) u32 {
@@ -54,6 +54,29 @@ pub const post_ms: i64 = 200;
 pub fn shouldPost(last_ms: i64, now_ms: i64, done: usize, total: usize) bool {
     if (done == total) return true;
     return now_ms - last_ms >= post_ms;
+}
+
+/// The seconds until all of the work is done, when `done` of `total` bytes of
+/// source took `ms` milliseconds. Null when nobody can tell yet.
+///
+/// By the size and not by the count: the wide charts go first, and one of them
+/// takes as long as twenty harbors. Measured with the 947 charts of the
+/// Mid-Atlantic, after ten of them: 227 s were left, the count said 718 s, and
+/// the size said 345 s.
+pub fn secondsLeft(ms: i64, done: u64, total: u64) ?u32 {
+    if (ms < 2000 or done == 0 or done > total) return null;
+    const per = @as(f64, @floatFromInt(ms)) / 1000 / @as(f64, @floatFromInt(done));
+    return @trunc(@min(per * @as(f64, @floatFromInt(total - done)), 1e9));
+}
+
+/// What is left of `at_last` seconds, `since` milliseconds after the last item
+/// was done. It only counts down: with the time of the item in work in it, the
+/// same work had 2 minutes left, and then 8. Null when that item takes much
+/// longer than the others did, `each` milliseconds, as the number is not true
+/// any more. The next item that is done brings a new one.
+pub fn stillLeft(at_last: u32, since: i64, each: i64) ?u32 {
+    if (since > @max(10_000, 3 * each)) return null;
+    return at_last -| @as(u32, @intCast(@divFloor(@max(since, 0), 1000)));
 }
 
 /// The prefix a directory being deleted is renamed to. Removing a set renames
@@ -329,4 +352,23 @@ test "a lifted chart keeps the extension its name lost" {
     const want = try wantPath(&.{ "/prepared", "ENC_ROOT/US4TE3W0", "US4TE3W0.pmtiles" });
     defer t.allocator.free(want);
     try t.expectEqualStrings(want, out);
+}
+
+test "the time left goes by the size" {
+    try std.testing.expectEqual(null, secondsLeft(1000, 10, 100));
+    try std.testing.expectEqual(null, secondsLeft(5000, 0, 100));
+    try std.testing.expectEqual(90, secondsLeft(10_000, 10, 100));
+    try std.testing.expectEqual(0, secondsLeft(10_000, 100, 100));
+}
+
+test "the time left counts down during a long item, and then goes away" {
+    // Three items of 100 took 13 s, and 900 are left.
+    const last = secondsLeft(13_000, 100, 1000).?;
+    try std.testing.expectEqual(117, last);
+    try std.testing.expectEqual(117, stillLeft(last, 0, 4333));
+    try std.testing.expectEqual(108, stillLeft(last, 9500, 4333));
+    try std.testing.expectEqual(null, stillLeft(last, 40_000, 4333));
+    // Items that take long have more time.
+    try std.testing.expectEqual(77, stillLeft(last, 40_000, 15_000));
+    try std.testing.expectEqual(0, stillLeft(2, 9000, 100));
 }

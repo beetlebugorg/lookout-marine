@@ -300,7 +300,8 @@ proc page::Place {x y width height is} {
     variable sections
     set sheet [expr {!$is}]
     # With no height for the list beside it, the page is narrow, and keeps its right edge.
-    if {[dict size $sections] * 50 + 90 > $height} { set is 0; if {!$sheet && $width > 480} { incr x [expr {$width - 480}]; set width 480 } }
+    set foot [expr {$::page::foot ne "" && [winfo manager .page.foot] ne "" ? [winfo reqheight .page.foot] : 0}]
+    if {max([dict size $sections] * 50 + 90, [dict size $sections] * 48 + [winfo reqheight .page.top] + 24 + $foot) > $height} { set is 0; if {!$sheet && $width > 480} { incr x [expr {$width - 480}]; set width 480 } }
     if {$is != $wide} {
         set wide $is
         # The list beside the page is a page of its own on a narrow window.
@@ -407,7 +408,7 @@ proc page::Form {w} {
     set below $value($w,below)
     set control [lindex [grid slaves $w -column 1] 0]
     if {[$w.sub cget -text] eq ""} {
-        grid $w.name -row 1 -column 0 -rowspan 2 -sticky w -padx {20 8}
+        grid $w.name -row 0 -column 0 -rowspan 4 -sticky w -padx {20 8}
         grid remove $w.sub
     } elseif {$below} {
         grid $w.name -row 0 -column 0 -rowspan 2 -sticky w -padx {20 8}
@@ -676,6 +677,62 @@ proc page::own {key} { Row own $key }
 
 proc page::foot {} { variable foot; variable order; set foot [llength $order] }
 
+# The choices of a row stand beside its words. With larger text they stand below
+# them, and in more than one line when one line has no room for each word.
+proc page::Choices {w all} {
+    variable value
+    set all [expr {$all - 42}]
+    set list [lsearch -all -inline [winfo children $w.c] $w.c.b*]
+    set one [tcl::mathfunc::max {*}[lmap b $list { winfo reqwidth $b }]]
+    set n [llength $list]
+    set line [expr {max(1, min($n, $all / $one))}]
+    # Four stand better as two and two, and three below each other: none is alone.
+    if {$line > 1 && $line < $n && $n % $line} { set line [expr {$n % 2 ? 1 : 2}] }
+    set named [winfo exists $w.rule]
+    set under [expr {$named && $all - 6 - $n * $one < 90}]
+    if {[dict getdef [array get value $w,form] $w,form ""] eq [list $line $under]} return
+    set value($w,form) [list $line $under]
+    set i 0
+    foreach b $list { grid $b -row [expr {$i / $line}] -column [expr {$i % $line}] -sticky nsew; incr i }
+    grid columnconfigure $w.c [lsearch -all $list *] -weight 0 -uniform ""
+    for {set i 0} {$i < $line} {incr i} { grid columnconfigure $w.c $i -weight 1 -uniform one }
+    Under $w $under
+}
+
+# The control of a row in a line of its own, below the words
+proc page::Under {w under} {
+    variable value
+    if {$under == [info exists value($w,under)]} return
+    if {$under} {
+        set value($w,under) 1
+        grid $w.c -row 3 -column 0 -columnspan 2 -rowspan 1 -sticky ew -padx 20 -pady {6 10}
+    } else {
+        unset value($w,under)
+        Control $w $w.c
+        Form $w
+    }
+}
+
+# Buttons side by side, or below each other when a word has no room.
+proc page::Buttons {w all} {
+    variable value
+    set list [lsearch -all -inline [winfo children $w] $w.b*]
+    foreach b $list { if {[$b cget -wraplength] != $all - 60} { $b configure -wraplength [expr {$all - 60}] } }
+    set n [llength $list]
+    set one [tcl::mathfunc::max {*}[lmap b $list { winfo reqwidth $b }]]
+    set line [expr {$n * ($one + 12) + 28 <= $all ? $n : 1}]
+    if {[dict getdef [array get value $w,form] $w,form $n] == $line} return
+    set value($w,form) $line
+    grid columnconfigure $w [lsearch -all $list *] -weight 0 -uniform ""
+    set i 0
+    foreach b $list {
+        set c [expr {$i % $line}]
+        grid $b -row [expr {$i / $line}] -column $c -sticky ew -padx [list [expr {$c ? 6 : 20}] [expr {$c == $line - 1 ? 20 : 6}]] -pady 8
+        grid columnconfigure $w $c -weight 1 -uniform one
+        incr i
+    }
+}
+
 # The words get the width that the control leaves. The rows are the item of a
 # view that scrolls, so nothing else limits them.
 proc page::Wrap {} {
@@ -684,15 +741,25 @@ proc page::Wrap {} {
     if {![shown] || ![winfo exists .page.view.rows]} return
     set all [winfo width .page.view]
     if {$all < 100} return
-    set room [expr {[winfo width .page] - [winfo reqwidth .page.top.close] - ([winfo manager .page.top.back] eq "" ? 25 : 59)}]
+    set room [expr {[winfo width .page] - [winfo reqwidth .page.top.close] - ([winfo manager .page.top.back] eq "" ? 25 : 66)}]
     if {[.page.top.title cget -wraplength] != $room} { .page.top.title configure -wraplength $room -justify left }
     foreach w [dict values $rows] {
+        if {[winfo exists $w.c.b0]} { Choices $w $all } elseif {[winfo exists $w.b0]} { Buttons $w $all } elseif {[winfo exists $w.c.now]} {
+            Under $w [expr {$all - 48 - [winfo reqwidth $w.c] < 75}]
+            grid columnconfigure $w.c 1 -weight 1
+        }
         set room [expr {$all - 40}]
-        foreach c [list $w.both $w.c $w.word] { if {[winfo exists $w.rule] && [winfo exists $c]} { set room [expr {$all - 48 - [winfo reqwidth $c]}]; break } }
+        foreach c [list $w.both $w.c $w.word] { if {[winfo exists $w.rule] && [winfo exists $c] && ![info exists value($w,under)]} {
+            # A long value has two lines, and leaves the name its room.
+            set most [expr {$all * 3 / 5}]
+            if {$c eq "$w.c" && [winfo class $c] eq "Button" && [$c cget -text] ne ""} { if {[$c cget -wraplength] != $most} { $c configure -wraplength $most -justify right } } else { set most $all }
+            set room [expr {max(40, $all - 48 - min([winfo reqwidth $c], $most + 40))}]
+            break
+        } }
         if {[winfo exists $w.picture]} { set room [expr {max(40, $room - 72)}] }
         set wrap [list $w.name $room $w.sub $room $w.text $room]
         if {[winfo exists $w.rule] && ![winfo exists $w.picture]} {
-            set below [expr {[winfo exists $w.parts] ? 0 : [font measure {Inter -14} [$w.sub cget -text]] > $room}]
+            set below [expr {[winfo exists $w.parts] ? 0 : [font measure [letters 14] [$w.sub cget -text]] > $room}]
             if {$below} { dict set wrap $w.sub [expr {$all - 40}] }
             if {$below != $value($w,below)} { set value($w,below) $below; Form $w }
         }

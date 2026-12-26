@@ -332,6 +332,27 @@ test hud.cross-13 {it asks again when a panel moves it} -setup crossscreen -body
     hud::cross .chart -top 126 -bottom 210
     list [expr {[llength [core::calls {chart place *}]] - $a}] [lindex [core::calls {chart place *}] end]
 } -result {1 {chart place 195 380 -command hud::Answer}}
+# The middle of the cross is 195 330 here. The fingers are far from it.
+test hud.cross-15 {a pinch zooms about the cross, and moves nothing} -setup crossscreen -body {
+    hud::Hand touch
+    touch down 0 100 200 down 1 140 200
+    foreach d {10 20 40} { touch move 0 [expr {100 - $d / 4}] [expr {200 - $d / 2}] move 1 [expr {140 + $d}] 200 }
+    list [expr {[zoomed] > 0.5}] [moves pan] [lsort -unique [lmap m [moves zoom] { lrange $m 2 3 }]]
+} -result {1 {} {{-at {195 330}}}}
+test hud.cross-16 {the first pinch brings the cross, and zooms about it too} -setup crossscreen -body {
+    touch down 0 160 200 down 1 200 200 move 1 260 200
+    list [cross] [lrange [lindex [moves zoom] 0] 2 3]
+} -result {cross {-at {195 330}}}
+test hud.cross-17 {two fingers that move together keep the place under the cross} -setup crossscreen -body {
+    hud::Hand touch
+    foreach d {0 10 20 30} { touch {*}[expr {$d ? "move" : "down"}] 0 [expr {100 + $d}] 200 {*}[expr {$d ? "move" : "down"}] 1 [expr {200 + $d}] 200 }
+    list [zoomed] [panned]
+} -result {0.00 {0 0}}
+test hud.cross-18 {with the boat in its place there is no cross, and a pinch zooms at the fingers} -setup crossscreen -body {
+    set ::follow on
+    touch down 0 160 200 down 1 200 200 move 1 260 200
+    list [cross] [lrange [lindex [moves zoom] 0] 2 3]
+} -result {{} {-at {210 200}}}
 test hud.cross-3 {it goes when the chart follows the boat} -setup crossscreen -body {
     fingermoves
     answer ok $::place

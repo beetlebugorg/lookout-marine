@@ -42,6 +42,8 @@ pub const Stream = struct {
     variation: lk.Variation = .{},
     /// It outlives a reconnect too: the receiver behind the gateway still hangs.
     frozen: Frozen = .{},
+    /// What each receiver said about its datum. It outlives a reconnect too.
+    datum: @import("datum.zig").Watch = .{},
 };
 
 pub const Connections = lk.connections(.{

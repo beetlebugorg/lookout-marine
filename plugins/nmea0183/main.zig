@@ -39,6 +39,7 @@ const lk = @import("lk2");
 const parser = @import("parser.zig");
 const paths = @import("paths.zig");
 const cfg = @import("config.zig");
+const datum = @import("datum.zig");
 
 comptime {
     lk.plugin(@This());
@@ -96,6 +97,7 @@ pub fn onData(conn: *Connection, bytes: []const u8) void {
         const sentence = parser.parse(line) catch continue;
         switch (sentence) {
             .vdm => |v| upsertTarget(conn, v),
+            .dtm => |d| conn.state.datum.note(lk.sourceId(parser.talker(line)), d),
             else => publish(conn, parser.talker(line), sentence),
         }
     }
@@ -165,11 +167,50 @@ fn publish(conn: *Connection, talker: []const u8, sentence: parser.Sentence) voi
             },
             .position => |g| {
                 own_echo.here(g.lat, g.lon, now);
+                judgeDatum(conn, who, g.lat);
                 p.position(u.path.text(), .{ .lat = g.lat, .lon = g.lon });
             },
         }
     }
     _ = p.send();
+}
+
+/// Raises the warning while the receiver that gives the boat its place is on another
+/// datum, and ends it when that one is right.
+fn judgeDatum(conn: *Connection, who: lk.SourceId, lat: f64) void {
+    var key_buf: [16]u8 = undefined;
+    const key = datumKey(&key_buf, conn);
+    var text: [160]u8 = undefined;
+    const w = &conn.state.datum;
+    // Lookout drops an answered warning that nobody raises for two minutes, and the
+    // boat is still beside its place then. The answer stays.
+    const now = lk.monoMs();
+    switch (w.step(&text, who, lat, now)) {
+        .nothing => {},
+        .raise => |body| {
+            if (lk.alertKeyed(key, .warning, datum.title, body) < 0) return;
+            w.up = true;
+            w.said_ms = now;
+        },
+        .clear => {
+            _ = lk.clearAlert(key);
+            w.up = false;
+        },
+    }
+}
+
+/// With a ":" before the number, Lookout takes it for the MMSI of a ship.
+fn datumKey(buf: *[16]u8, conn: *Connection) []const u8 {
+    return std.fmt.bufPrint(buf, "datum-{d}", .{conn.place()}) catch "datum";
+}
+
+/// A source that is switched off sends no wrong place any more. One that only
+/// lost its line comes back the same, and must not sound again for that.
+pub fn onClose(conn: *Connection) void {
+    if (conn.enabled or !conn.state.datum.up) return;
+    var buf: [16]u8 = undefined;
+    _ = lk.clearAlert(datumKey(&buf, conn));
+    conn.state.datum.up = false;
 }
 
 /// A number that is not an MMSI hides nobody, and the row says so.

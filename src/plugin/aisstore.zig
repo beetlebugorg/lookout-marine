@@ -178,6 +178,14 @@ pub const AisStore = struct {
         if (!gop.found_existing) gop.value_ptr.* = .{ .mmsi = u.mmsi };
         const tgt = gop.value_ptr;
 
+        // The test of a beacon and a real call have the same number, and each has its own
+        // place. A test takes nothing from a real call, which goes when nobody hears it
+        // for long. A real call begins anew, so it does not get the place of the test.
+        if (u.under_test) |trial| if (tgt.under_test) |was| if (trial != was) {
+            if (trial) return;
+            tgt.* = .{ .mmsi = u.mmsi };
+        };
+
         // A stored time in the future says that somebody set the clock back.
         // Then each new report looks older, and the ships would stand still.
         const old = if (u.now_ms) |now| tgt.hasPosition() and u.ts_ms < tgt.ts_ms and tgt.ts_ms <= now else false;
@@ -568,6 +576,28 @@ test "the change counter moves only when the target set does" {
     try t.expectEqual(after_upsert, s.seq());
     try t.expectEqual(@as(usize, 1), try s.evict(700_000));
     try t.expect(s.seq() != after_upsert);
+}
+
+test "a test of a beacon gives no place to a real call, and does not move one" {
+    var s = AisStore.init(t.allocator);
+    defer s.deinit();
+    const beacon = 972_899_001;
+    try s.upsert(.{ .mmsi = beacon, .lat = 39, .lon = 1, .under_test = true, .ts_ms = 0 }, 1);
+    // Somebody is in the water, and the beacon does not know its place yet.
+    try s.upsert(.{ .mmsi = beacon, .under_test = false, .ts_ms = 30_000 }, 1);
+    try t.expect(!s.get(beacon).?.hasPosition());
+    try t.expectEqual(@as(i64, 30_000), s.get(beacon).?.ts_ms);
+    // It has one now, and a test comes after it.
+    try s.upsert(.{ .mmsi = beacon, .lat = 39, .lon = 1, .under_test = false, .ts_ms = 60_000 }, 1);
+    try s.upsert(.{ .mmsi = beacon, .lat = 39, .lon = 1.01, .under_test = true, .ts_ms = 90_000 }, 1);
+    const got = s.get(beacon).?;
+    try t.expectEqual(@as(?f64, 1), got.lon);
+    try t.expectEqual(@as(?bool, false), got.under_test);
+    try t.expectEqual(@as(i64, 60_000), got.ts_ms);
+    // Nobody hears the real call any more, so a test can come again.
+    try t.expectEqual(@as(usize, 1), try s.evict(60_001 + default_evict_ms));
+    try s.upsert(.{ .mmsi = beacon, .lat = 39, .lon = 1.01, .under_test = true, .ts_ms = 700_000 }, 1);
+    try t.expectEqual(@as(?bool, true), s.get(beacon).?.under_test);
 }
 
 test "a full target set refuses a new MMSI and keeps updating known ones" {

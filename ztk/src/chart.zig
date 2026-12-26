@@ -38,6 +38,7 @@ const Library = @import("library.zig").Library;
 const Noaa = @import("areas/noaa.zig").Noaa;
 const Online = @import("areas/online.zig").Online;
 const Pictures = @import("pictures.zig").Pictures;
+const way = @import("way.zig");
 const Allocator = std.mem.Allocator;
 const State = state.State;
 
@@ -59,6 +60,13 @@ pub const Surface = struct {
     draw: *const fn (ctx: ?*anyopaque, h: *c.Handle, size: Size) Drawn,
     /// The chart `h` ends after this call.
     close: ?*const fn (ctx: ?*anyopaque, h: *c.Handle) void = null,
+    /// The next frame shows another view, far from that of the last one: how
+    /// to come there. Without it the chart jumps.
+    leap: ?*const fn (ctx: ?*anyopaque, w: way.Way) void = null,
+    /// On the main thread: ends the motion of a long way, and says what shows
+    /// of it now.
+    arrive: ?*const fn () void = null,
+    motion: ?*const fn () ?way.Motion = null,
     /// The least time between two frames. 0 for a surface whose `draw` waits
     /// for the screen.
     frame_ms: i64 = 8,
@@ -73,6 +81,43 @@ pub const Surface = struct {
         /// the one that gives the surface back.
         hidden,
     };
+};
+
+/// The view before a move, and the motion from there after it: the glide of the
+/// core on a short way, and that of the widget on a long one (`way.zig`).
+pub const Before = struct {
+    x: *Chart,
+    h: *c.Handle,
+    v: c.View = .{},
+
+    pub fn at(x: *Chart, h: *c.Handle) Before {
+        var b: Before = .{ .x = x, .h = h };
+        x.api.get_view(h, &b.v);
+        return b;
+    }
+
+    pub fn glideOn(b: Before) void {
+        const x = b.x;
+        const seconds = x.glide orelse return;
+        if (x.surface.leap) |leap| {
+            const size: [2]f64 = .{ @floatFromInt(x.size.w), @floatFromInt(x.size.h) };
+            const m = b.map(size);
+            if (way.long(m, size)) return leap(x.surface.ctx, .{ .map = m, .seconds = seconds });
+        }
+        if (seconds > 0) x.api.glide_from(b.h, &b.v, seconds);
+    }
+
+    /// Where a point of the old view lies in the one that is set now
+    fn map(b: Before, size: [2]f64) way.Map {
+        const api = b.x.api;
+        var v: c.View = .{};
+        api.get_view(b.h, &v);
+        // The middle of the old view, on the screen of the new one
+        var px: f32 = 0;
+        var py: f32 = 0;
+        api.geo_to_screen(b.h, b.v.lon, b.v.lat, &px, &py);
+        return .through(@exp2(v.zoom - b.v.zoom), std.math.degreesToRadians(v.rotation_deg - b.v.rotation_deg), .{ size[0] / 2, size[1] / 2 }, .{ px, py });
+    }
 };
 
 const Job = struct {
@@ -705,7 +750,7 @@ pub const Chart = struct {
             free_at = began + ch.surface.frame_ms;
             if (until == .none) until = .{ .at = free_at };
             if (look == .at and (until == .never or look.at < until.at)) until = look;
-            if (until == .never and ch.noaa.due_at != std.math.maxInt(i64)) until = .{ .at = ch.noaa.due_at };
+            if (until == .never and ch.noaa.wake() != std.math.maxInt(i64)) until = .{ .at = ch.noaa.wake() };
         }
         ch.endAsides();
         if (ch.h) |h| ch.shut(h);

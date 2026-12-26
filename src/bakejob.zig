@@ -14,12 +14,14 @@
 //! it decided.
 
 const std = @import("std");
+const background = @import("background.zig");
 
 const cc = @import("c.zig").c;
 const rules = @import("shell/bake.zig");
 const sleepMs = @import("lock.zig").sleepMs;
 const clock = @import("clock.zig");
 const noaajob = @import("noaajob.zig");
+const encunpack = @import("encunpack.zig");
 
 /// Called as the count moves, at most every `rules.post_ms`, and once when the
 /// job ends. From a tile57 worker or the job's own thread. It posts and
@@ -60,9 +62,24 @@ pub const Job = struct {
     lifts: usize,
     archive: bool,
 
+    /// The workers of the job, and how many of them wait for a hand on the
+    /// chart (`rest`).
+    workers: u32 = 1,
+    resting: std.atomic.Value(u32) = .init(0),
+
     /// Null for a shell's bake, which polls on a timer of its own.
     wake: ?WakeFn = null,
     wake_user: ?*anyopaque = null,
+    /// The bytes of source before each item, with the sum at the end. Empty
+    /// until `weighed`, and for good when there is no memory for it.
+    before: []u64 = &.{},
+    weighed: std.atomic.Value(bool) = .init(false),
+    /// The bytes of source of the items that are done. The count of the done
+    /// ones cannot say it: a small chart that began later is done first.
+    made: std.atomic.Value(u64) = .init(0),
+    began_ms: i64 = 0,
+    /// When the last item was done, in monotonic milliseconds.
+    moved_ms: std.atomic.Value(i64) = .init(0),
     /// When the count last woke the owner, in monotonic milliseconds.
     woke_ms: std.atomic.Value(i64) = .init(0),
 
@@ -139,6 +156,7 @@ pub const Job = struct {
             .running = @intFromBool(self.running.load(.acquire)),
             .chart = @splat(0),
             .why = self.why,
+            .left_s = self.leftS(),
         };
         const last = self.last_out.load(.acquire);
         if (last > 0 and last <= self.outs.len) {
@@ -149,12 +167,64 @@ pub const Job = struct {
         return p;
     }
 
+    /// The seconds that are left, or -1. The first items say little.
+    fn leftS(self: *const Job) i32 {
+        if (!self.weighed.load(.acquire) or !self.isRunning()) return -1;
+        const done = self.done.load(.acquire);
+        if (done < 3) return -1;
+        const moved = self.moved_ms.load(.acquire);
+        const s = rules.secondsLeft(moved - self.began_ms, self.made.load(.acquire), self.before[self.total]) orelse return -1;
+        const still = rules.stillLeft(s, clock.ticksMs() - moved, @divFloor(moved - self.began_ms, done)) orelse return -1;
+        return @intCast(still);
+    }
+
+    /// All items before `n` are done, also one that failed and has no label.
+    fn madeTo(self: *Job, n: usize) void {
+        if (self.weighed.load(.acquire)) self.made.store(self.before[@min(n, self.before.len - 1)], .release);
+    }
+
+    /// Weigh the items for `leftS`. An item with no size counts for nothing.
+    fn weigh(self: *Job) void {
+        const sums = self.gpa.alloc(u64, self.ins.len + 1) catch return;
+        var arena: std.heap.ArenaAllocator = .init(self.gpa);
+        defer arena.deinit();
+        const sizes: std.StringHashMapUnmanaged(u64) = if (self.archive) zipSizes(arena.allocator(), self.source) else .empty;
+        var io_threaded: std.Io.Threaded = .init_single_threaded;
+        const io = io_threaded.io();
+        var sum: u64 = 0;
+        for (self.ins, 0..) |name, i| {
+            sums[i] = sum;
+            const size = if (self.archive)
+                sizes.get(name) orelse 0
+            else if (std.Io.Dir.cwd().statFile(io, name, .{})) |st| st.size else |_| 0;
+            // A lift copies the bytes, and makes nothing of them.
+            sum += if (i >= self.cells + self.sheets) size / 16 else size;
+        }
+        sums[self.ins.len] = sum;
+        self.before = sums;
+        self.began_ms = clock.ticksMs();
+        self.weighed.store(true, .release);
+    }
+
+    fn zipSizes(a: std.mem.Allocator, source: [:0]const u8) std.StringHashMapUnmanaged(u64) {
+        var map: std.StringHashMapUnmanaged(u64) = .empty;
+        var out: [*c]u8 = null;
+        var len: usize = 0;
+        if (cc.tile57_zip_list(source.ptr, &out, &len, null) != cc.TILE57_OK or out == null) return map;
+        defer cc.tile57_free(out);
+        const Entry = struct { name: []const u8, size: u64 };
+        const list = std.json.parseFromSliceLeaky([]Entry, a, out[0..len], .{ .ignore_unknown_fields = true, .allocate = .alloc_always }) catch return map;
+        for (list) |e| map.put(a, e.name, e.size) catch return map;
+        return map;
+    }
+
     /// Join the worker and free the job. Cancel first, or this blocks for about
     /// one chart's bake time.
     pub fn free(self: *Job) void {
         if (self.thread) |th| th.join();
         const gpa = self.gpa;
         freeAll(gpa, self.source, self.ins, self.outs);
+        if (self.before.len > 0) gpa.free(self.before);
         gpa.destroy(self);
     }
 
@@ -167,14 +237,15 @@ pub const Job = struct {
     }
 
     fn run(self: *Job) void {
-        // The picture of the charts that are ready goes first. On Linux the
-        // number 0 is this thread alone, and the workers it starts inherit it.
-        if (@import("builtin").os.tag == .linux) _ = setpriority(0, 0, 10);
+        // The picture of the charts that are ready goes first.
+        background.enter();
         const cpus: u32 = @intCast(std.Thread.getCpuCount() catch 4);
         const workers = rules.workers(cpus);
+        self.workers = workers;
 
         // The job's end wakes the owner, after `running` clears.
         defer if (self.wake) |w| w(self.wake_user);
+        self.weigh();
         const ins_c = self.gpa.alloc([*c]const u8, self.ins.len) catch {
             self.running.store(false, .release);
             return;
@@ -206,6 +277,7 @@ pub const Job = struct {
         }
         if (st == cc.TILE57_OK and self.sheets > 0 and !self.cancelled.load(.acquire)) {
             self.phase_offset = @intCast(self.cells);
+            self.madeTo(self.phase_offset);
             const off = self.cells;
             var n: u32 = 0;
             st = if (self.archive)
@@ -218,7 +290,10 @@ pub const Job = struct {
         // the engine can read them.
         if (st == cc.TILE57_OK and self.archive and self.lifts > 0 and !self.cancelled.load(.acquire)) {
             self.phase_offset = @intCast(self.cells + self.sheets);
+            self.madeTo(self.phase_offset);
             const off = self.cells + self.sheets;
+            // One thread lifts them all, so there is no half that could wait.
+            self.workers = 1;
             var n: u32 = 0;
             st = cc.tile57_zip_extract(self.source.ptr, ins_c.ptr + off, outs_c.ptr + off, self.lifts, progress, self, &n, &err);
             total += n;
@@ -234,19 +309,33 @@ pub const Job = struct {
         self.running.store(false, .release);
     }
 
-    extern "c" fn setpriority(which: c_int, who: c_uint, prio: c_int) c_int;
-
     /// tile57's per-chart callback, on its worker threads. False stops the run.
     ///
     /// The highest count wins rather than the last one to arrive. Several
     /// workers report at once, and two stores can land out of the order the
     /// charts finished in, which walked the progress bar backwards.
     fn progress(ctx: ?*anyopaque, done: u32, total: u32) callconv(.c) bool {
-        _ = total;
         const self: *Job = @ptrCast(@alignCast(ctx orelse return false));
-        _ = self.done.fetchMax(self.phase_offset + done, .release);
+        if (self.done.fetchMax(self.phase_offset + done, .acq_rel) < self.phase_offset + done) self.moved_ms.store(clock.ticksMs(), .release);
+        // A lift has no label, and one thread does them in their order.
+        if (self.phase_offset >= self.cells + self.sheets) self.madeTo(self.phase_offset + done);
         self.wakeOwner();
+        self.rest(self.phase_offset + total);
         return !self.cancelled.load(.acquire);
+    }
+
+    /// Keeps the calling worker here while a hand moves the chart, at most half
+    /// of the workers. `end` is the count at the end of the phase. With no
+    /// chart left to take nobody waits, so the job ends as soon as it can.
+    fn rest(self: *Job, end: u32) void {
+        const before = self.resting.fetchAdd(1, .acq_rel);
+        defer _ = self.resting.fetchSub(1, .acq_rel);
+        while (background.wantsRest(before, self.workers) and self.left(end) and !self.cancelled.load(.acquire)) sleepMs(50);
+    }
+
+    /// True when a chart is left that no worker has. Each worker holds one at most.
+    fn left(self: *const Job, end: u32) bool {
+        return self.done.load(.acquire) + self.workers < end;
     }
 
     /// Wake the owner for a moved count, at most every `rules.post_ms`.
@@ -264,7 +353,9 @@ pub const Job = struct {
     /// written. Also on a worker thread.
     fn label(ctx: ?*anyopaque, index: u32) callconv(.c) void {
         const self: *Job = @ptrCast(@alignCast(ctx orelse return));
-        self.last_out.store(self.phase_offset + index + 1, .release);
+        const i = self.phase_offset + index;
+        self.last_out.store(i + 1, .release);
+        if (self.weighed.load(.acquire) and i < self.total) _ = self.made.fetchAdd(self.before[i + 1] - self.before[i], .acq_rel);
     }
 };
 
@@ -296,6 +387,7 @@ fn bakePoll(p: *anyopaque) noaajob.BakeState {
         .baked = x.baked,
         .ok = x.ok != 0,
         .running = x.running != 0,
+        .left_s = x.left_s,
     };
     const why = std.mem.sliceTo(&x.why, 0);
     const n = @min(why.len, st.why.len - 1);
@@ -343,6 +435,9 @@ pub const Progress = extern struct {
     /// Why a phase stopped, as tile57 said it. Empty while `ok` is 1, and
     /// empty for a failure tile57 gave no detail for.
     why: [cc.TILE57_ERROR_MSG_MAX]u8,
+    /// About how many seconds are left, by the size of the files, or -1 when
+    /// nobody can tell: before the third chart, and once the worker stopped.
+    left_s: i32,
 };
 
 // ---- tests ---------------------------------------------------------------------
@@ -461,6 +556,31 @@ test "a poll is one read, and is the same from any thread" {
     try t.expectEqual(@as(c_int, 0), b.running);
 }
 
+test "no worker waits for a hand when each chart left is in work" {
+    const job = try emptyJob(8);
+    defer job.free();
+    settle(job);
+    job.workers = 4;
+    _ = Job.progress(job, 3, 8);
+    try t.expect(job.left(8));
+    _ = Job.progress(job, 4, 8);
+    try t.expect(!job.left(8));
+}
+
+test "the one thread of a lift never waits for a hand" {
+    const job = try emptyJob(6);
+    defer job.free();
+    settle(job);
+    background.handMoved();
+    // `run` sets this before a lift. With more workers this thread would wait
+    // for others that are not there.
+    job.workers = 1;
+    const began = clock.ticksMs();
+    for (1..7) |i| try t.expect(Job.progress(job, @intCast(i), 6));
+    try t.expect(clock.ticksMs() - began < 1000);
+    try t.expectEqual(@as(u32, 6), job.poll().done);
+}
+
 test "a job with no paths never starts" {
     const gpa = t.allocator;
     const src = try gpa.dupeSentinel(u8, "/source", 0);
@@ -486,4 +606,70 @@ test "a progress report that lands late does not walk the bar backwards" {
     // A later chart still moves it.
     _ = Job.progress(job, 6, 8);
     try t.expectEqual(@as(u32, 6), job.poll().done);
+}
+
+test "the time left counts the charts that are done, and not the first ones" {
+    const job = try emptyJob(5);
+    defer job.free();
+    settle(job);
+
+    // One large chart begins first, and the four small ones are done before it.
+    const sums = [_]u64{ 0, 1_000_000, 1_010_000, 1_020_000, 1_030_000, 1_040_000 };
+    t.allocator.free(job.before);
+    job.before = try t.allocator.dupe(u64, &sums);
+    job.cells = 5;
+    job.began_ms = clock.ticksMs() - 12_000;
+    job.running.store(true, .release);
+    defer job.running.store(false, .release);
+    for ([_]u32{ 1, 2, 3 }, 1..) |i, n| {
+        Job.label(job, i);
+        _ = Job.progress(job, @intCast(n), 5);
+    }
+    // 30 kB took 12 s, and 1010 kB are left.
+    try t.expect(job.poll().left_s >= 404 and job.poll().left_s <= 410);
+    // The next chart takes long. The number only goes down, and then away.
+    job.moved_ms.store(job.moved_ms.load(.acquire) - 5000, .release);
+    job.began_ms -= 5000;
+    try t.expect(job.poll().left_s >= 399 and job.poll().left_s <= 405);
+    job.moved_ms.store(job.moved_ms.load(.acquire) - 35_000, .release);
+    job.began_ms -= 35_000;
+    try t.expectEqual(@as(i32, -1), job.poll().left_s);
+    _ = Job.progress(job, 4, 5);
+    // One chart failed and has no label. The next phase counts it as done.
+    job.madeTo(5);
+    try t.expectEqual(@as(i32, 0), job.poll().left_s);
+}
+
+test "a hand that never leaves the chart does not stop the files that only come out of an archive" {
+    // One thread takes them out. When it waited, no other one went on.
+    const gpa = t.allocator;
+    const n = 60;
+    var tmp = t.tmpDir(.{});
+    defer tmp.cleanup();
+    var entries: [n]encunpack.TestEntry = undefined;
+    const ins = try gpa.alloc([:0]u8, n);
+    const outs = try gpa.alloc([:0]u8, n);
+    for (ins, outs, &entries, 0..) |*i, *o, *e, k| {
+        i.* = try std.fmt.allocPrintSentinel(gpa, "c{d}.pmtiles", .{k}, 0);
+        o.* = try std.fmt.allocPrintSentinel(gpa, ".zig-cache/tmp/{s}/c{d}.pmtiles", .{ tmp.sub_path, k }, 0);
+        e.* = .{ .name = i.*, .data = "a chart" };
+    }
+    const zip = try encunpack.testZip(gpa, &entries);
+    defer gpa.free(zip);
+    try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "charts.zip", .data = zip });
+    const source = try std.fmt.allocPrintSentinel(gpa, ".zig-cache/tmp/{s}/charts.zip", .{tmp.sub_path}, 0);
+
+    background.handMoved();
+    const job = Job.start(gpa, source, ins, outs, 0, 0, n, true).?;
+    defer job.free();
+    for (0..2000) |_| {
+        if (!job.isRunning()) break;
+        background.handMoved();
+        sleepMs(1);
+    }
+    const p = job.poll();
+    try t.expectEqual(@as(c_int, 0), p.running);
+    try t.expectEqual(@as(c_int, 1), p.ok);
+    try t.expectEqual(@as(u32, n), p.done);
+    try t.expectEqual(@as(u32, n), p.baked);
 }

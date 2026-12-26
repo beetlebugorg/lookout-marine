@@ -205,7 +205,7 @@ proc motion::put {w form args} {
         if {[dict get $old from] eq ""} { Put $w }
         return
     }
-    dict set puts $w [dict create form $form to $args off {0 0 0 0} since 0 steps 0 from "" ride [expr {$old eq "" ? 0 : [dict get $old ride]}]]
+    dict set puts $w [dict create form $form to $args off {0 0 0 0} since 0 steps 0 from "" held "" ride [expr {$old eq "" ? 0 : [dict get $old ride]}]]
     if {$old eq "" || [less] || ![winfo ismapped $w]} { Put $w; return }
     # It stays where it stands until the next step. Only then is the size that it
     # asks for in its new form known, and the way begins with a picture of its start.
@@ -218,7 +218,6 @@ proc motion::Start {w} {
     variable puts
     dict with puts $w {}
     dict set puts $w from ""
-    if {[dict exists $puts $w first]} { set ride [dict get $puts $w first]; dict unset puts $w first; dict unset puts $w base }
     lassign [Box $w [dict get $to -anchor] {*}$from] x y
     lassign [Wants $w $to] width height
     set off [list [expr {$x - [dict get $to -x]}] [expr {$y - [dict get $to -y] - $ride}] [expr {[lindex $from 2] - $width}] [expr {[lindex $from 3] - $height}]]
@@ -275,29 +274,28 @@ proc motion::Puts {} {
 }
 # W rides on a part that moves, such as the bar: OFF points under its place. 0 for a
 # part that `put` does not place.
-# The height at which the part W stands when its way has ended, or the one of now
-# for a part that has no way.
-proc motion::goal {w} {
-    variable puts
-    if {[dict exists $puts $w]} { return [dict get $puts $w to -y] }
-    dict get [place info $w] -y
-}
-
 proc motion::ride {w off} {
     variable puts
     if {![dict exists $puts $w]} { return 0 }
     dict set puts $w ride $off
-    if {[dict get $puts $w from] eq ""} { Put $w; return 1 }
-    # The part waits for the first step of its way to a new form. The edge that it
-    # rides on moves in that time, so the part goes with it, and the way counts from
-    # where it stood: else the edge runs over the part for a picture or two on a slow
-    # computer.
-    if {![dict exists $puts $w first]} {
-        dict set puts $w first $off
-        dict set puts $w base [dict get [place info $w] -y]
+    lassign [dict get $puts $w from] x y width height
+    if {$x eq ""} { Put $w; return 1 }
+    # It waits for its first step. The part below it can grow in that time, so it goes
+    # along from the first call on, and nothing covers it.
+    set held [dict get $puts $w held]
+    dict set puts $w held $off
+    if {$held ne "" && $held != $off} {
+        set by [expr {$off - $held}]
+        dict set puts $w from [list $x [expr {$y + $by}] $width $height]
+        place $w -y [expr {[dict get [place info $w] -y] + $by}]
     }
-    place $w -y [expr {[dict get $puts $w base] + $off - [dict get $puts $w first]}]
     return 1
+}
+# The -y of the place that W has, or that it is on its way to
+proc motion::goal {w} {
+    variable puts
+    if {[dict exists $puts $w]} { return [dict get $puts $w to -y] }
+    dict get [place info $w] -y
 }
 # W leaves the screen: its next place is a new start, with no way to it
 proc motion::unput {w} { variable puts; dict unset puts $w; place forget $w }
