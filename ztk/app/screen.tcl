@@ -476,6 +476,8 @@ proc screen::Place {} {
     }
     # A report never lies on an alarm or on a message.
     if {$top > $first} { set line [list $x $top] }
+    # In a narrow window the report has the whole width, and the compass goes below it.
+    if {!$wide && [pick::shown]} { set room [expr {$x1 - [lindex $line 0]}] }
     if {[pick::shown] && (!$wide || ($::pick::line && ![page::shown]))} { Under {*}$line $room $above } else {
         Report $x0 $x1 $above [expr {$top > $first ? $top : $base}]
     }
@@ -917,7 +919,10 @@ proc screen::Under {x y room above} {
     # The place needs room between the report and the bar.
     if {$axis eq "y"} { incr most [expr {-2 * $clear}] }
     # As wide as the line, or 370. One that is there keeps its width.
-    if {![winfo exists .report.close] || !$::pick::top || $::pick::wide > $room} {
+    variable wide
+    if {!$wide && $axis eq "y"} {
+        # The whole width of a narrow window, so that it shows more of the object.
+    } elseif {![winfo exists .report.close] || !$::pick::top || $::pick::wide > $room} {
         set room [expr {min($room, max(370, $::pick::line ? [lindex [motion::size .what] 0] : 0))}]
     } else { set room [expr {max(min($room, 370), $::pick::wide)}] }
     pick::shape 1 $room
@@ -929,6 +934,10 @@ proc screen::Under {x y room above} {
     set high [pick::sizes [expr {min($need, max(160, min($half, $most)))}] [expr {min($need, max(160, $most))}]]
     place .report -x $x -y $y -anchor nw -width $room -height $high
     lower .report .bar
+    # The compass stands below a report that reaches it, and never beside or under it.
+    if {[winfo exists .compass] && [winfo manager .compass] eq "place" && $x + $room > [dict get [place info .compass] -x] - $::hud::size} {
+        if {$y + $high + $gap + $::hud::size > $above} { place forget .compass } else { place configure .compass -y [expr {$y + $high + $gap}] }
+    }
     set new 0
     if {$::pick::touched ne ""} {
         lassign $::pick::touched px py

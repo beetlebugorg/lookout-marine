@@ -1367,11 +1367,11 @@ test marker.remove-2 {a marker that did not change says why} -body {
     .note.text cget -text
 } -cleanup { destroy .chart.menu } -result {The marker did not change: there is no such marker.}
 
-test pick.notes-1 {the notes of the chart stand before the rows, and a value with no room beside its label is below it} -body {
+test pick.notes-1 {the notes of the chart stand before the rows, and with the whole width of a phone a value has room beside its label} -body {
     screen_on phone objects [list $::buoy]
     report 200 300
     lrange [split [.report.rows get 1.0 end-1c] \n] 0 1
-} -result [list "Replaced by a nun buoy in ice." "Light"]
+} -result [list "Replaced by a nun buoy in ice." "Light\tGreen, flashes each 4 s"]
 
 test pick.source-1 {the fold has each attribute, and it is closed at the start} -body {
     set raw {{label OBJNAM value "Buoy \[exit]" depth 0 file ""} {label RTPBCN value "" depth 0 file ""} {label SIGPER value 4 depth 1 file ""}}

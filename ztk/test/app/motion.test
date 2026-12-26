@@ -326,7 +326,8 @@ test motion.report-5 {a chart that moved since the line got its words: the repor
 
 test motion.report-6 {the chart stays when the place is beside the report or below it} -body {
     set out {}
-    foreach {size at} {768x1024 {650 300} 744x1133 {640 250} 800x480 {300 440} 390x720 {200 300}} {
+    # In an upright window the report has the whole width, so a place that stays is below it.
+    foreach {size at} {768x1024 {650 800} 744x1133 {640 900} 800x480 {300 440} 390x720 {200 300}} {
         foreach way {grow soft} {
             moving phone follow off objects [list [dict create title "Buoy 5" subtitle Light rows [lrepeat [expr {$size eq "800x480" ? 1 : 20}] {label Shape value pillar depth 0 file ""}] notes {} empty "" footnote ""]]
             set ::motion::way $way
