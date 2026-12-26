@@ -950,6 +950,18 @@ test pick.open-4 {a place with nothing says so} -body {
     drive::sees "Nothing here"
 } -result 1
 
+test pick.open-7 {a chart that gives no answer is not a place with nothing} -body {
+    screen_on phone follow off
+    core::does pick {verb args} { {*}[lindex $args end] error "no memory" }
+    at_rest
+    event generate .chart <<ChartMoved>> -data touch
+    drive::Settle
+    walk 350
+    set out [list [oncross]]
+    report 200 300
+    lappend out [.report.title cget -text] [drive::sees "Nothing here"]
+} -result {{{The chart gave no answer} 0} {The report did not open} 0}
+
 test pick.open-5 {the answer for an older tap does not come back} -body {
     screen_on phone
     core::does pick {verb args} { set ::late [lindex $args end] }

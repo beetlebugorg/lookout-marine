@@ -2899,7 +2899,8 @@ pub const Lookout = struct {
         // A resolve's answer stalls on the first one without this.
         self.links.adopt();
         const seen = craster.visibleBox(self.cam.*);
-        self.links.look(.{ .x0 = seen.x0, .y0 = seen.y0, .x1 = seen.x1, .y1 = seen.y1 }, self.cam.zoom);
+        const box: clinks.Box = .{ .x0 = seen.x0, .y0 = seen.y0, .x1 = seen.x1, .y1 = seen.y1 };
+        self.links.look(box, self.cam.zoom, self.alt_style == null and self.ct.tiles.holeIn(box, self.cam.zoom, self.engine_max_zoom));
         // After the adopt, which passes the second handle its responses.
         const pictures_busy = self.pictures.step(self);
         // The store coalesces its writes, so something has to ask it whether
@@ -4114,13 +4115,14 @@ pub const Lookout = struct {
         return self.drawn;
     }
 
-    /// From any thread, with or without api_mu.
-    pub fn pick(self: *Lookout, spot: Spot, cb: *const cc.tile57_query_cb) void {
+    /// From any thread, with or without api_mu. False when the engine could not
+    /// look: then an empty answer does not mean that nothing is there.
+    pub fn pick(self: *Lookout, spot: Spot, cb: *const cc.tile57_query_cb) bool {
         // An alt chart is a WHOLE chart, not an overlay: while one is up the
         // ENC is not what the mariner is looking at, and answering a tap
         // from it reports objects that are not on screen. No alt-chart
         // feature pick exists yet, so the honest answer is nothing.
-        if (spot.hidden != 0) return;
+        if (spot.hidden != 0) return true;
         self.pick_mu.lock();
         defer self.pick_mu.unlock();
         // Shared, as for a tile: a pick only reads the charts.
@@ -4132,11 +4134,10 @@ pub const Lookout = struct {
         const drawn = self.getDrawn();
         const m: ?*const Mariner = if (drawn) |*d| d else null;
         if (self.compose) |c| {
-            _ = cc.tile57_compose_query(c, spot.lon, spot.lat, spot.zoom, m, cb, &err);
-        } else {
-            if (self.charts.items.len == 0) return;
-            _ = cc.tile57_chart_query(self.charts.items[0], spot.lon, spot.lat, spot.zoom, m, cb, &err);
+            return cc.tile57_compose_query(c, spot.lon, spot.lat, spot.zoom, m, cb, &err) == cc.TILE57_OK;
         }
+        if (self.charts.items.len == 0) return true;
+        return cc.tile57_chart_query(self.charts.items[0], spot.lon, spot.lat, spot.zoom, m, cb, &err) == cc.TILE57_OK;
     }
 
     /// The largest distance of `water`, in logical points.
@@ -4170,7 +4171,7 @@ pub const Lookout = struct {
         var arena = std.heap.ArenaAllocator.init(self.alloc);
         defer arena.deinit();
         const a = arena.allocator();
-        const kept = self.rankedFeatures(a, spot);
+        const kept = self.rankedFeatures(a, spot) catch return;
 
         // The engine composes each feature's page. The page and the raw
         // payload travel together as {"report":...,"s57":...}: the report
@@ -4202,12 +4203,15 @@ pub const Lookout = struct {
     /// The features under a point that a pick should report, without the ones
     /// it reports twice, best first. Allocated in `a`. Both `pickRanked` and
     /// `pickRead` start here, so the two answer with the same objects in the
-    /// same order.
-    fn rankedFeatures(self: *Lookout, a: std.mem.Allocator, spot: Spot) []pick_rules.Feature {
+    /// same order. An error when the engine could not look: an answer with less
+    /// in it reads as a chart with less in it.
+    fn rankedFeatures(self: *Lookout, a: std.mem.Allocator, spot: Spot) ![]pick_rules.Feature {
         var collected = std.ArrayList(pick_rules.Feature).empty;
         const Collect = struct {
             list: *std.ArrayList(pick_rules.Feature),
             alloc: std.mem.Allocator,
+            /// An object did not fit, so the answer is not whole.
+            short: bool = false,
 
             fn feature(ctx: ?*anyopaque, cls: [*c]const u8, cls_len: usize, s57: [*c]const u8, s57_len: usize, chart: [*c]const u8, chart_len: usize) callconv(.c) void {
                 const self_: *@This() = @ptrCast(@alignCast(ctx orelse return));
@@ -4221,12 +4225,14 @@ pub const Lookout = struct {
                     .cls = dup(self_.alloc, cls, cls_len),
                     .s57 = dup(self_.alloc, s57, s57_len),
                     .chart = dup(self_.alloc, chart, chart_len),
-                }) catch {};
+                }) catch {
+                    self_.short = true;
+                };
             }
         };
         var collector = Collect{ .list = &collected, .alloc = a };
         var collect_cb = cc.tile57_query_cb{ .ctx = &collector, .feature = Collect.feature };
-        self.pick(spot, &collect_cb);
+        if (!self.pick(spot, &collect_cb) or collector.short) return error.CannotLook;
 
         // Drop what a pick should not report and what it reports twice, then
         // order what is left.
@@ -4237,7 +4243,7 @@ pub const Lookout = struct {
             for (kept.items) |k| {
                 if (pick_rules.same(k, f)) seen = true;
             }
-            if (!seen) kept.append(a, f) catch {};
+            if (!seen) try kept.append(a, f);
         }
         pick_rules.order(kept.items);
         return kept.items;
@@ -4254,7 +4260,7 @@ pub const Lookout = struct {
         var scratch = std.heap.ArenaAllocator.init(self.alloc);
         defer scratch.deinit();
         const sa = scratch.allocator();
-        const kept = self.rankedFeatures(sa, spot);
+        const kept = try self.rankedFeatures(sa, spot);
 
         const feet = spot.feet != 0;
         const recs = try a.alloc(pick_rules.ReportRec, kept.len);

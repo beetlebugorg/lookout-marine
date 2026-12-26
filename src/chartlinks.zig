@@ -79,7 +79,7 @@ pub const Box = struct { x0: f64, y0: f64, x1: f64, y1: f64 };
 
 /// The most tiles that did not come and that are kept in mind. Past it the
 /// oldest one is forgotten.
-const MAX_HOLES = 512;
+pub const MAX_HOLES = 512;
 
 /// How many tiles may be outstanding at once. Resolve fetches (style,
 /// sibling, TileJSON, sprites) are always few and have no budget, so a
@@ -140,15 +140,15 @@ const TileSource = struct {
 };
 
 /// The place of one tile. `source` is the index of its TileSource.
-const TileKey = struct {
-    source: usize,
+pub const TileKey = struct {
+    source: usize = 0,
     z: i32,
     x: i32,
     y: i32,
 
     /// Whether the tile is a part of a view: `box` is the view in fractions of
     /// the world, and `zoom` its zoom.
-    fn shows(k: TileKey, deepest: i32, box: Box, zoom: f64) bool {
+    pub fn shows(k: TileKey, deepest: i32, box: Box, zoom: f64) bool {
         const z: f64 = @floatFromInt(k.z);
         if (z > zoom + 2 or (z < zoom - 1.5 and k.z < deepest)) return false;
         const n = std.math.exp2(z);
@@ -1425,8 +1425,9 @@ pub const Links = struct {
 
     /// Tells the machine what is on the screen, once for each frame. A hole in
     /// the chart looks like open water, so the UI says while one is in view.
-    pub fn look(self: *Links, box: Box, zoom: f64) void {
-        const now = for (self.holes.items) |h| {
+    /// `own` is true for a hole in the chart of Lookout, which has no link.
+    pub fn look(self: *Links, box: Box, zoom: f64, own: bool) void {
+        const now = own or for (self.holes.items) |h| {
             if (h.source < self.sources.items.len and h.shows(self.sources.items[h.source].deepest, box, zoom)) break true;
         } else false;
         if (now == self.missing) return;
@@ -2681,27 +2682,32 @@ test "chartlinks: a tile is fetched through the same door and answered back" {
     // after another tile came.
     const all: Box = .{ .x0 = 0, .y0 = 0, .x1 = 1, .y1 = 1 };
     f.links.changed = false;
-    f.links.look(all, 4);
+    f.links.look(all, 4, false);
     try testing.expect(f.links.missing and f.links.changed);
     f.links.askTile("base", 81, 4, 7, 5);
     try f.answer("4/7/5.png", "TILE", 200);
-    f.links.look(all, 4);
+    f.links.look(all, 4, false);
     try testing.expect(f.links.missing);
     // Another place, and a zoom that draws other tiles, have no hole.
-    f.links.look(.{ .x0 = 0.5, .y0 = 0, .x1 = 1, .y1 = 1 }, 4);
+    f.links.look(.{ .x0 = 0.5, .y0 = 0, .x1 = 1, .y1 = 1 }, 4, false);
     try testing.expect(!f.links.missing);
-    f.links.look(all, 1);
+    f.links.look(all, 1, false);
     try testing.expect(!f.links.missing);
     // A view past the largest zoom of the source draws the hole larger.
-    f.links.look(all, 9);
+    f.links.look(all, 9, false);
     try testing.expect(f.links.missing);
     // A view over the edge of the world map sees it on the next copy.
-    f.links.look(.{ .x0 = 1.2, .y0 = 0.2, .x1 = 1.4, .y1 = 0.5 }, 4);
+    f.links.look(.{ .x0 = 1.2, .y0 = 0.2, .x1 = 1.4, .y1 = 0.5 }, 4, false);
     try testing.expect(f.links.missing);
     // The tile comes at the second try.
     f.links.askTile("base", 82, 4, 5, 5);
     try f.answer("4/5/5.png", "TILE", 200);
-    f.links.look(all, 4);
+    f.links.look(all, 4, false);
+    try testing.expect(!f.links.missing);
+    // A hole in the chart of Lookout counts too.
+    f.links.look(all, 4, true);
+    try testing.expect(f.links.missing);
+    f.links.look(all, 4, false);
     try testing.expect(!f.links.missing);
     f.tiles.shrinkRetainingCapacity(3);
 

@@ -473,7 +473,7 @@ export fn lookout_snapshot_rgba(h: ?*lookout, dst: [*]u8, dst_len: usize) c_int 
 export fn lookout_pick(h: ?*lookout, lon: f64, lat: f64, cb: *const cc.tile57_query_cb) void {
     const l = locked(h);
     defer l.apiUnlock();
-    l.pick(l.spotAt(lon, lat), cb);
+    _ = l.pick(l.spotAt(lon, lat), cb);
 }
 
 /// The cursor pick a shell should show: the objects worth reporting, best

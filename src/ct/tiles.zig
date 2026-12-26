@@ -31,6 +31,10 @@ const RwLock = @import("../lock.zig").RwLock;
 const sleepMs = @import("../lock.zig").sleepMs;
 
 const Request = ct.provider.Request;
+const links = @import("../chartlinks.zig");
+const Box = links.Box;
+const TileKey = links.TileKey;
+const MAX_HOLES = links.MAX_HOLES;
 const clock = @import("../clock.zig");
 
 /// $LOOKOUT_TILE_PROF=<path>: what the compose pool actually achieved.
@@ -116,6 +120,9 @@ pub const Tiles = struct {
     stopping: std.atomic.Value(bool) = std.atomic.Value(bool).init(false),
     /// Asks drained from charttable, reused so a frame allocates nothing new.
     asks: std.ArrayListUnmanaged(Request) = .empty,
+    /// Tiles that the engine could not make, for the words on the screen. Guarded
+    /// by `mu`, as the workers write it.
+    holes: std.ArrayListUnmanaged(TileKey) = .empty,
 
     pub fn init(alloc: std.mem.Allocator, engine_mu: *RwLock) Tiles {
         return .{
@@ -148,6 +155,7 @@ pub const Tiles = struct {
         while (self.alive.load(.acquire) != 0) sleepMs(1);
         self.queue.deinit(self.alloc);
         self.asks.deinit(self.alloc);
+        self.holes.deinit(self.alloc);
         self.provider.deinit();
     }
 
@@ -165,8 +173,32 @@ pub const Tiles = struct {
     pub fn forget(self: *Tiles) void {
         self.mu.lock();
         self.queue.clearRetainingCapacity();
+        self.holes.clearRetainingCapacity();
         self.mu.unlock();
         self.provider.reset();
+    }
+
+    /// Keep in mind whether the engine made this tile.
+    fn made(self: *Tiles, job: Request, ok: bool) void {
+        const at: TileKey = .{ .z = job.z, .x = @intCast(job.x), .y = @intCast(job.y) };
+        self.mu.lock();
+        defer self.mu.unlock();
+        for (self.holes.items, 0..) |h, i| if (std.meta.eql(h, at)) {
+            if (ok) _ = self.holes.swapRemove(i);
+            return;
+        };
+        if (ok) return;
+        if (self.holes.items.len >= MAX_HOLES) _ = self.holes.orderedRemove(0);
+        self.holes.append(self.alloc, at) catch {};
+    }
+
+    /// True when a tile that the engine could not make is a part of this view.
+    /// Past `deepest`, the largest zoom of the charts, the hole is drawn larger.
+    pub fn holeIn(self: *Tiles, box: Box, zoom: f64, deepest: f64) bool {
+        self.mu.lock();
+        defer self.mu.unlock();
+        for (self.holes.items) |h| if (h.shows(@intFromFloat(@floor(deepest)), box, zoom)) return true;
+        return false;
     }
 
     /// Take charttable's outstanding asks and hand them to the workers. Call
@@ -279,6 +311,7 @@ pub const Tiles = struct {
         self.engine_mu.unlockShared();
         stats.add(t1 - t0, t2 - t1);
 
+        self.made(job, st == cc.TILE57_OK);
         if (st != cc.TILE57_OK) {
             self.provider.respond(job.id, "", .failed);
             return;
@@ -357,4 +390,24 @@ test "tiles: pump moves every ask onto the queue" {
     _ = t.enqueueAsks();
     try std.testing.expectEqual(@as(usize, 3), t.queue.items.len);
     try std.testing.expect(t.busy());
+}
+
+test "tiles: a tile that the engine could not make is a hole until it comes" {
+    var engine_mu: RwLock = .{};
+    var t = Tiles.init(std.testing.allocator, &engine_mu);
+    defer t.deinit();
+    const all: Box = .{ .x0 = 0, .y0 = 0, .x1 = 1, .y1 = 1 };
+    const east: Box = .{ .x0 = 0.5, .y0 = 0, .x1 = 1, .y1 = 1 };
+    const job: Request = .{ .id = 1, .z = 4, .x = 3, .y = 5 };
+    try std.testing.expect(!t.holeIn(all, 4, 14));
+    t.made(job, false);
+    t.made(job, false);
+    try std.testing.expect(t.holeIn(all, 4, 14) and !t.holeIn(east, 4, 14));
+    try std.testing.expect(!t.holeIn(all, 7, 14) and t.holeIn(all, 7, 4));
+    t.made(job, true);
+    try std.testing.expect(!t.holeIn(all, 4, 14));
+    // Another library: its tiles are all new.
+    t.made(job, false);
+    t.forget();
+    try std.testing.expect(!t.holeIn(all, 4, 14));
 }
