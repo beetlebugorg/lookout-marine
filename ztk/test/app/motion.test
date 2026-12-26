@@ -345,6 +345,32 @@ test motion.report-6 {the chart stays when the place is beside the report or bel
     set out
 } -cleanup { rest; set ::motion::way soft } -result {0 0 0 0 0 0 1 1}
 
+test motion.report-7 {each tap opens the report with its ring, also the second one and one in the middle of the way back, in each window} -body {
+    set bad {}
+    foreach size {390x844 700x500 844x390 1024x768 1400x900} {
+        foreach way {grow soft} {
+            foreach pause {0 60 600} {
+                moving phone follow off objects [list [dict create title "Buoy 5" subtitle Light rows {{label Shape value pillar depth 0 file ""}} notes {} empty "" footnote ""]]
+                set ::motion::way $way
+                wm geometry . $size
+                drive::Settle
+                set ::core::pinned {200 200}
+                for {set n 1} {$n <= 3} {incr n} {
+                    set failed [catch { pick::ask 200 200; wait 500 } why]
+                    if {$failed || ![winfo exists .report] || ![winfo exists .mark]} { lappend bad "$size $way $pause tap $n: $why" }
+                    pick::close
+                    wait $pause
+                }
+                wait 600
+                if {[winfo exists .report] || [winfo exists .mark]} { lappend bad "$size $way $pause: something stays" }
+                destroy .mark
+                rest
+            }
+        }
+    }
+    join $bad \n
+} -cleanup { rest; set ::motion::way soft; drive::device phone } -result {}
+
 test motion.report-4 {the ring stays until the report is the line again, and the line and the numbers of the cross never change} -body {
     moving phone follow off objects [list [dict create title "Buoy 5" class BOYLAT subtitle Light rows [lrepeat 20 {label Shape value pillar depth 0 file ""}] notes {} empty "" footnote ""]]
     set ::motion::way grow
