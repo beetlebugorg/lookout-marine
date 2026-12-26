@@ -20,6 +20,7 @@ const answer = @import("answer.zig");
 const chart = @import("chart.zig");
 const command = @import("command.zig");
 const disk = @import("disk.zig");
+const driver = @import("driver.zig");
 const heap = @import("heap.zig");
 const nearby = @import("nearby.zig");
 const sound = @import("sound.zig");
@@ -71,6 +72,7 @@ fn startPhone() u8 {
 
 fn start(init: std.process.Init) !void {
     heap.giveBack();
+    driver.choose(init.io, init.environ_map);
     const gpa = init.gpa;
     const args = try init.minimal.args.toSlice(init.arena.allocator());
     const a = init.arena.allocator();
