@@ -893,6 +893,38 @@ test "a ship with no speed and no course that stood for ten minutes and then com
     try waitFor(rig.log, alarmed);
 }
 
+test "a ship that never sent more than its place rings when it comes at a boat that lies still" {
+    var rig = try Rig.init(std.testing.allocator);
+    defer rig.deinit();
+    try rig.start();
+    // From Paige, lookout-marine#150: from 2000 m to the north, straight at the boat with
+    // 6 m/s. Nobody knows its course, so it rings when it is inside the limit. Another
+    // one lies 80 m from the boat, at anchor, and must be silent.
+    var place: [96]u8 = undefined;
+    const at = try std.fmt.bufPrint(&place, "{{\"lat\":{d:.7},\"lon\":{d:.7}}}", .{ latAt(0), base_lon });
+    try rig.vessels.set("navigation.position", at, broker.wallMs(), test_source);
+    const first = broker.wallMs() - 210_000;
+    for (0..21) |i| {
+        const ms = first + 10_000 * @as(i64, @intCast(i));
+        try rig.ais.upsert(.{ .mmsi = other_mmsi, .lat = latAt(80), .lon = base_lon, .ts_ms = ms }, test_source);
+        if (i > 10) continue;
+        const m = 2_000 - 60 * @as(f64, @floatFromInt(i));
+        try rig.ais.upsert(.{ .mmsi = target_mmsi, .lat = latAt(m), .lon = base_lon, .ts_ms = ms }, test_source);
+    }
+    try waitForColor(&rig, other_mmsi, .target);
+    try waitForColor(&rig, target_mmsi, .target);
+    try must(!alarmed(rig.log), "at 1400 m, and at anchor, it is silent");
+    for (0..10) |i| {
+        const m = 1_340 - 60 * @as(f64, @floatFromInt(i));
+        try rig.ais.upsert(.{ .mmsi = target_mmsi, .lat = latAt(m), .lon = base_lon, .ts_ms = first + 110_000 + 10_000 * @as(i64, @intCast(i)) }, test_source);
+    }
+    try rig.vessels.set("navigation.position", at, broker.wallMs(), test_source);
+    try waitFor(rig.log, alarmed);
+    try waitForColor(&rig, target_mmsi, .target_danger);
+    try waitForColor(&rig, other_mmsi, .target);
+    try std.testing.expectEqual(@as(usize, 1), rig.log.count("AIS CPA alarm"));
+}
+
 test "a ship with no speed that comes with 0.3 m/s rings before it is there" {
     var rig = try Rig.init(std.testing.allocator);
     defer rig.deinit();
