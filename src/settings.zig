@@ -21,9 +21,10 @@
 //! produce: both read the file, both write it, and the second write loses the
 //! first one's group.
 //!
-//! A FILE THAT WILL NOT PARSE is set aside as `<name>.broken` before an empty
-//! store replaces it. The next write overwrites the live file either way. The
-//! copy keeps a mariner's library recoverable.
+//! A FILE THAT WILL NOT PARSE is set aside as `<name>.broken-<ms>-<n>` before an
+//! empty store replaces it, so each damaged copy stays and a mariner's library
+//! is recoverable. `aside` names the copy for the shell to say so. When the file
+//! can not be set aside, the store never writes, and the file stays as it is.
 
 const std = @import("std");
 
@@ -51,7 +52,10 @@ pub const coalesce_ms: i64 = 1000;
 /// What a value was written as. A scalar is held as the text it stands for and
 /// the kind says how it is written and read back, so a number comes back a
 /// number rather than a quoted string. A list holds its items.
-const Kind = enum { text, number, flag, list };
+///
+/// `other` is JSON that this version has no name for: a newer one wrote it. No
+/// read sees it, and it goes back into the file as it was.
+const Kind = enum { text, number, flag, list, other };
 
 const Entry = struct {
     key: [:0]u8,
@@ -81,6 +85,8 @@ pub const Store = struct {
     path: [:0]u8,
     mu: Lock = .{},
     groups: std.ArrayList(Group) = .empty,
+    /// What stands beside the groups and is none, as `other`.
+    beside: Group = .{ .name = @constCast("") },
 
     /// Everything a read hands out lives here, and it is reset by the next
     /// write. That is the borrow contract the header states.
@@ -92,6 +98,11 @@ pub const Store = struct {
     /// Set when a write to the file failed, so `flush` says so once rather
     /// than on every change.
     said_write_failed: bool = false,
+    /// False while a file is there that did not read and could not be moved: a
+    /// write would land on it.
+    may_write: bool = true,
+    /// The copy that `load` made of a damaged file, else null.
+    aside: ?[:0]u8 = null,
 
     /// Open the store under `dir`, reading `settings.ini` if it is there. The
     /// directory is made at the first write, so a shell that only reads leaves
@@ -117,8 +128,10 @@ pub const Store = struct {
         self.mu.lock();
         self.clearGroups();
         self.groups.deinit(self.gpa);
+        self.beside.entries.deinit(self.gpa);
         self.mu.unlock();
         self.reads.deinit();
+        if (self.aside) |a| self.gpa.free(a);
         self.gpa.free(self.path);
         self.gpa.destroy(self);
     }
@@ -130,6 +143,8 @@ pub const Store = struct {
             self.gpa.free(g.name);
         }
         self.groups.clearRetainingCapacity();
+        for (self.beside.entries.items) |e| e.free(self.gpa);
+        self.beside.entries.clearRetainingCapacity();
     }
 
     // ---- reading ---------------------------------------------------------
@@ -190,9 +205,9 @@ pub const Store = struct {
         defer self.mu.unlock();
         const g = self.groupLocked(group) orelse return &.{};
         const a = self.reads.allocator();
-        const out = a.alloc([*:0]const u8, g.entries.items.len) catch return &.{};
-        for (g.entries.items, out) |e, *dst| dst.* = e.key.ptr;
-        return out;
+        var out: std.ArrayList([*:0]const u8) = .empty;
+        for (g.entries.items) |e| if (e.kind != .other) out.append(a, e.key.ptr) catch return &.{};
+        return out.items;
     }
 
     /// The keys set under a group, in the order they were written. Borrowed
@@ -202,9 +217,9 @@ pub const Store = struct {
         defer self.mu.unlock();
         const g = self.groupLocked(group) orelse return &.{};
         const a = self.reads.allocator();
-        const out = a.alloc([:0]const u8, g.entries.items.len) catch return &.{};
-        for (g.entries.items, out) |e, *dst| dst.* = e.key;
-        return out;
+        var out: std.ArrayList([:0]const u8) = .empty;
+        for (g.entries.items) |e| if (e.kind != .other) out.append(a, e.key) catch return &.{};
+        return out.items;
     }
 
     // ---- writing ---------------------------------------------------------
@@ -323,13 +338,15 @@ pub const Store = struct {
         };
     }
 
-    /// Keep a file that will not parse, under `<name>.broken`, so a mariner's
+    /// Keep a file that did not read under a name of its own, so a mariner's
     /// library and settings are recoverable after the damage.
     fn setAside(self: *Store) void {
-        const broken = std.fmt.allocPrintSentinel(self.gpa, "{s}.broken", .{self.path}, 0) catch return;
-        defer self.gpa.free(broken);
+        self.may_write = false;
+        const broken = atomicfile.asideName(self.gpa, self.path, clock.wallMs()) catch return;
         const cwd = std.Io.Dir.cwd();
-        cwd.rename(self.path, cwd, broken, self.io) catch return;
+        cwd.rename(self.path, cwd, broken, self.io) catch return self.gpa.free(broken);
+        self.aside = broken;
+        self.may_write = true;
     }
 
     /// One object of groups, each an object of keys.
@@ -349,7 +366,10 @@ pub const Store = struct {
             const members = switch (entry.value_ptr.*) {
                 .object => |o| o,
                 // A group that is not an object is not a group.
-                else => continue,
+                else => {
+                    try self.putOtherLocked(&self.beside, entry.key_ptr.*, entry.value_ptr.*);
+                    continue;
+                },
             };
             _ = try self.addGroupLocked(entry.key_ptr.*);
             // A later group appends to the list, which moves the one being
@@ -372,19 +392,17 @@ pub const Store = struct {
             .float => |v| try self.putLocked(g, key, try std.fmt.bufPrint(&buf, "{d}", .{v}), .number),
             .number_string => |v| try self.putLocked(g, key, v, .number),
             .array => |items| {
+                // A list is a list of strings.
+                for (items.items) |item| if (item != .string) return self.putOtherLocked(g, key, value);
                 var owned: std.ArrayList([:0]u8) = .empty;
                 errdefer {
                     for (owned.items) |o| self.gpa.free(o);
                     owned.deinit(self.gpa);
                 }
                 for (items.items) |item| {
-                    // A list is a list of strings. Anything else in one is not
-                    // an item this store ever wrote.
-                    const text_item = switch (item) {
-                        .string => |v| v,
-                        else => continue,
-                    };
-                    try owned.append(self.gpa, try self.gpa.dupeSentinel(u8, text_item, 0));
+                    const one = try self.gpa.dupeSentinel(u8, item.string, 0);
+                    errdefer self.gpa.free(one);
+                    try owned.append(self.gpa, one);
                 }
                 // An empty array is a key with no items, which is how an unset
                 // key reads anyway.
@@ -394,14 +412,23 @@ pub const Store = struct {
                 }
                 try self.putListLocked(g, key, try owned.toOwnedSlice(self.gpa));
             },
-            // A null is a key nobody set, and this store nests no objects.
-            .null, .object => {},
+            // A null is a key nobody set.
+            .null => {},
+            .object => try self.putOtherLocked(g, key, value),
         }
+    }
+
+    /// Keep a value of a newer version, as the JSON that it is.
+    fn putOtherLocked(self: *Store, g: *Group, key: []const u8, value: std.json.Value) !void {
+        const json = try std.json.Stringify.valueAlloc(self.gpa, value, .{});
+        defer self.gpa.free(json);
+        try self.putLocked(g, key, json, .other);
     }
 
     fn flushLocked(self: *Store) void {
         if (self.dirty_at == null) return;
         self.dirty_at = null;
+        if (!self.may_write) return;
 
         var out: std.ArrayList(u8) = .empty;
         defer out.deinit(self.gpa);
@@ -442,7 +469,7 @@ pub const Store = struct {
     fn findLocked(self: *Store, group: []const u8, key: []const u8) ?*Entry {
         const g = self.groupLocked(group) orelse return null;
         for (g.entries.items) |*e| {
-            if (std.mem.eql(u8, e.key, key)) return e;
+            if (e.kind != .other and std.mem.eql(u8, e.key, key)) return e;
         }
         return null;
     }
@@ -509,12 +536,20 @@ pub const Store = struct {
             }
             try out.appendSlice(a, "\n  }");
         }
+        for (self.beside.entries.items) |e| {
+            try out.appendSlice(a, if (first_group) "  " else ",\n  ");
+            first_group = false;
+            try jsonString(a, out, e.key);
+            try out.appendSlice(a, ": ");
+            try out.appendSlice(a, e.value);
+        }
         try out.appendSlice(a, "\n}\n");
     }
 
     fn writeValue(self: *Store, out: *std.ArrayList(u8), e: Entry) !void {
         const a = self.gpa;
         switch (e.kind) {
+            .other => try out.appendSlice(a, e.value),
             .flag => try out.appendSlice(a, if (std.mem.eql(u8, e.value, "true")) "true" else "false"),
             .number => {
                 // A value that is not finite has no JSON number, so it goes
@@ -690,6 +725,41 @@ test "the file is JSON, a group to an object" {
     , text);
 }
 
+test "what a newer version wrote stays in the file, and no read sees it" {
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const dir = try tmp.dir.realPathFileAlloc(std.testing.io, ".", std.testing.allocator);
+    defer std.testing.allocator.free(dir);
+    try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "settings.json", .data =
+        \\{"version": 7, "view": {"lon": 1.5, "tilt": {"deg": 30, "on": [true, null]}, "mixed": ["a", 2]},
+        \\ "history": [{"t": 1}], "later": {"only": {}}}
+    });
+    for (0..2) |i| {
+        const s = try Store.open(std.testing.allocator, std.testing.io, dir);
+        defer s.close();
+        try std.testing.expectEqual(@as(f64, 1.5 + @as(f64, @floatFromInt(i))), s.number("view", "lon", 0));
+        try std.testing.expect(!s.has("view", "tilt") and s.text("view", "tilt") == null);
+        try std.testing.expectEqual(@as(usize, 0), s.list("view", "mixed").len);
+        try std.testing.expectEqual(@as(usize, 1), s.keys("view").len);
+        try std.testing.expectEqual(@as(usize, 1), s.keyPtrs("view").len);
+        s.setNumber("view", "lon", 2.5);
+        s.flush();
+        const now = try tmp.dir.readFileAlloc(std.testing.io, "settings.json", std.testing.allocator, .unlimited);
+        defer std.testing.allocator.free(now);
+        for ([_][]const u8{ "\"version\": 7", "\"tilt\": {\"deg\":30,\"on\":[true,null]}", "\"mixed\": [\"a\",2]", "\"history\": [{\"t\":1}]", "\"only\": {}" }) |want| {
+            if (std.mem.indexOf(u8, now, want) == null) {
+                std.debug.print("no {s} in {s}\n", .{ want, now });
+                return error.Lost;
+            }
+        }
+    }
+    // A person who sets it in this version gets the value of this version.
+    const s = try Store.open(std.testing.allocator, std.testing.io, dir);
+    defer s.close();
+    s.setText("view", "tilt", "flat");
+    try std.testing.expectEqualStrings("flat", s.text("view", "tilt").?);
+}
+
 test "a value keeps the type it was written with" {
     var f = try Fixture.init();
     defer f.deinit();
@@ -811,6 +881,49 @@ test "removing the last key of a group leaves the group out of the file" {
     , text);
 }
 
+fn expectAside(s: *Store, want: []const u8) !void {
+    const kept = try std.Io.Dir.cwd().readFileAlloc(s.io, s.aside.?, t.allocator, .limited(1 << 20));
+    defer t.allocator.free(kept);
+    try t.expectEqualStrings(want, kept);
+}
+
+test "a second damaged file does not write over the copy of the first" {
+    var f = try Fixture.init();
+    defer f.deinit();
+    try f.write(file_name, "the first\n");
+    const one = try f.open();
+    defer one.close();
+    try f.write(file_name, "the second\n");
+    const two = try f.open();
+    defer two.close();
+    try expectAside(one, "the first\n");
+    try expectAside(two, "the second\n");
+
+    // A good file has no copy.
+    try f.write(file_name, "{}");
+    const good = try f.open();
+    defer good.close();
+    try t.expectEqual(null, good.aside);
+}
+
+test "a file that can not be set aside is never written over" {
+    var f = try Fixture.init();
+    defer f.deinit();
+    try f.write(file_name, "still here\n");
+    {
+        const s = try f.open();
+        defer s.close();
+        // As if the rename had failed: the file is in its place again.
+        try f.write(file_name, "still here\n");
+        s.may_write = false;
+        s.setNumber(group_view, "zoom", 15);
+        try t.expectEqualStrings("15", s.text(group_view, "zoom").?);
+    }
+    const text = try f.read();
+    defer t.allocator.free(text);
+    try t.expectEqualStrings("still here\n", text);
+}
+
 test "a file that will not parse is set aside and the store starts empty" {
     var f = try Fixture.init();
     defer f.deinit();
@@ -820,13 +933,10 @@ test "a file that will not parse is set aside and the store starts empty" {
         const s = try f.open();
         defer s.close();
         try t.expectEqual(@as(usize, 0), s.keys(group_view).len);
+        try expectAside(s, "this is not a settings file at all\n");
         // The next write replaces the live file.
         s.setNumber(group_view, "zoom", 15);
     }
-
-    const broken = try f.tmp.dir.readFileAlloc(f.io, file_name ++ ".broken", t.allocator, .limited(1 << 20));
-    defer t.allocator.free(broken);
-    try t.expectEqualStrings("this is not a settings file at all\n", broken);
 
     const text = try f.read();
     defer t.allocator.free(text);

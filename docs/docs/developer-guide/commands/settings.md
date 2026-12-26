@@ -97,6 +97,7 @@ draft 1.8 clearance 0.6 rounded 2.0 safety-depth 3.0 shallow-contour 3.0 safety-
 |---|---|---|
 | `done ?BOOL?` | State | 1 after a person went through the setup. With a value, it keeps it for the next start |
 | `full ?BOOL?` | State | The same for a window that fills the screen |
+| `damaged` | State | The path of the copy of a settings file that would not read at this start. Empty when nothing was wrong |
 
 ```tcl
 % lookout::setup done

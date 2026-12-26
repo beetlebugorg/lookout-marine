@@ -120,8 +120,10 @@ const lookout_license *lookout_licenses_app(const lookout_licenses *l);
  *
  * ONE LOCK over the file, so two writers cannot interleave and lose a group.
  *
- * A FILE THAT WILL NOT PARSE is set aside as settings.json.broken before an
- * empty store replaces it, so a mariner's library stays recoverable.
+ * A FILE THAT WILL NOT PARSE is set aside as settings.json.broken-<ms>-<n>
+ * before an empty store replaces it, so each damaged copy stays and a mariner's
+ * library is recoverable. lookout_store_aside names it. When the file can not be
+ * set aside, the store never writes over it.
  *
  * No handle: a shell reads its store before it opens anything. */
 
@@ -141,6 +143,10 @@ const lookout_license *lookout_licenses_app(const lookout_licenses *l);
  * directory is made at the first write, so a shell that only reads leaves no
  * trace. NULL only when the store cannot be allocated. */
 lookout_store *lookout_store_open(const char *dir);
+/* The path of the file that this open set aside, because it would not parse.
+ * NULL when nothing was wrong. A shell tells the person, as the app starts with
+ * no settings then. Borrowed until the store closes. */
+const char *lookout_store_aside(const lookout_store *s);
 /* Write anything waiting, then close. */
 void lookout_store_close(lookout_store *s);
 /* Write anything waiting now, whatever the coalesce window says. */

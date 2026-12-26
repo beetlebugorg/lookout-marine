@@ -29,6 +29,12 @@ export fn lookout_store_open(dir: ?[*:0]const u8) ?*lookout_store {
     return settings.Store.open(gpa, capi_io, std.mem.span(d)) catch null;
 }
 
+/// The copy of a file that would not parse, or null. See lookout-shell.h.
+export fn lookout_store_aside(s: ?*const lookout_store) ?[*:0]const u8 {
+    const x = s orelse return null;
+    return (x.aside orelse return null).ptr;
+}
+
 /// Write anything waiting, then close.
 export fn lookout_store_close(s: ?*lookout_store) void {
     if (s) |x| x.close();

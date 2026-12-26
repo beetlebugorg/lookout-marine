@@ -23,3 +23,13 @@ pub fn writeSyncRename(io: std.Io, tmp: []const u8, path: []const u8, bytes: []c
     f.close(io);
     try cwd.rename(tmp, cwd, path, io);
 }
+
+var aside_serial: std.atomic.Value(u32) = .init(0);
+
+/// A fresh name for a damaged copy of `path`: `<path>.broken-<ms>-<n>`, the time
+/// and a count for this process, so repeated damage never writes over an
+/// earlier copy. The caller frees it.
+pub fn asideName(gpa: std.mem.Allocator, path: []const u8, now_ms: i64) ![:0]u8 {
+    const n = aside_serial.fetchAdd(1, .monotonic);
+    return std.fmt.allocPrintSentinel(gpa, "{s}.broken-{d}-{d}", .{ path, now_ms, n }, 0);
+}

@@ -439,6 +439,8 @@ const Core = struct {
     flushed: u32 = 0,
     /// The boat of `lookout_set_boat`
     needs: [3]f64 = .{ 0, 0, 0 },
+    /// The damaged settings file that the store set aside
+    aside: c.Text = null,
     by_hand: bool = false,
     /// The text of the boat in the settings file
     boat: [64:0]u8 = @splat(0),
@@ -620,6 +622,7 @@ const Core = struct {
         .set_store = setStore,
         .store_set_text = storeSetText,
         .store_flush = storeFlush,
+        .store_aside = storeAside,
         .store_read_mariner = readMariner,
         .store_write_mariner = writeMariner,
     };
@@ -824,6 +827,9 @@ const Core = struct {
     }
     fn storeFlush(s: *c.Store) callconv(.c) void {
         of(@ptrCast(s)).flushed += 1;
+    }
+    fn storeAside(s: *const c.Store) callconv(.c) c.Text {
+        return of(@ptrCast(@constCast(s))).aside;
     }
 
     fn storeList(s: *c.Store, _: [*:0]const u8, _: [*:0]const u8, n: *usize) callconv(.c) ?[*]const c.Text {
@@ -2515,6 +2521,11 @@ test "the first start is over for good after one time" {
     setup.recall(&r.ch);
     try r.expect("lookout::setup done", "1");
     try r.expect("lookout::setup done 0", "0");
+
+    try r.expect("lookout::setup damaged", "");
+    r.core.aside = "/home/me/settings.json.broken-1-0";
+    setup.recall(&r.ch);
+    try r.expect("lookout::setup damaged", "/home/me/settings.json.broken-1-0");
 }
 
 test "full screen is as it was left, and no other setting moves with it" {

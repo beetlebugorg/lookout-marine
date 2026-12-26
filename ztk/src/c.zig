@@ -453,6 +453,7 @@ pub const Api = struct {
     store_text: *const fn (*Store, [*:0]const u8, [*:0]const u8) callconv(.c) Text,
     store_set_text: *const fn (*Store, [*:0]const u8, [*:0]const u8, [*:0]const u8) callconv(.c) void,
     store_flush: *const fn (*Store) callconv(.c) void,
+    store_aside: *const fn (*const Store) callconv(.c) Text,
     set_store: *const fn (*Handle, ?*Store) callconv(.c) void,
     store_read_mariner: *const fn (*Store, *Mariner) callconv(.c) void,
     store_write_mariner: *const fn (*Store, *const Mariner) callconv(.c) void,
@@ -605,6 +606,7 @@ pub const core: Api = .{
     .store_text = lookout_store_text,
     .store_set_text = lookout_store_set_text,
     .store_flush = lookout_store_flush,
+    .store_aside = lookout_store_aside,
     .set_store = lookout_set_store,
     .store_read_mariner = lookout_store_read_mariner,
     .store_write_mariner = lookout_store_write_mariner,
@@ -910,6 +912,7 @@ extern fn lookout_store_keys(s: *Store, group: [*:0]const u8, out_n: *usize) ?[*
 extern fn lookout_store_text(s: *Store, group: [*:0]const u8, key: [*:0]const u8) Text;
 extern fn lookout_store_set_text(s: *Store, group: [*:0]const u8, key: [*:0]const u8, value: [*:0]const u8) void;
 extern fn lookout_store_flush(s: *Store) void;
+extern fn lookout_store_aside(s: *const Store) Text;
 extern fn lookout_set_store(h: *Handle, s: ?*Store) void;
 extern fn lookout_store_read_mariner(s: *Store, out: *Mariner) void;
 extern fn lookout_store_write_mariner(s: *Store, m: *const Mariner) void;

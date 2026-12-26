@@ -187,7 +187,7 @@ proc core::screen {} {
         }
         return
     }
-    does setup {verb args} { if {$args ne ""} { set ::core::setup_$verb $args }; return [set ::core::setup_$verb] }
+    does setup {verb args} { if {$verb eq "damaged"} { return [expr {[info exists ::core::damaged] ? $::core::damaged : ""}] }; if {$args ne ""} { set ::core::setup_$verb $args }; return [set ::core::setup_$verb] }
     does alert {verb args} {
         switch $verb {
             list { return $::core::alerts }

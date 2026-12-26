@@ -4,22 +4,27 @@
 //! start with no chart, and this app asks one time. `full` says whether the window
 //! fills the screen, so a plotter on a boat comes back as it was.
 
+const std = @import("std");
 const ztcl = @import("ztcl");
 const c_api = @import("../c.zig");
 const command = @import("../command.zig");
 const Chart = @import("../chart.zig").Chart;
 
-pub const run = command.area("setup", .{ .done = done, .full = full });
+pub const run = command.area("setup", .{ .done = done, .full = full, .damaged = damaged });
 
 const Flag = struct { name: [:0]const u8, on: bool = false };
 
 /// Only the main thread.
 var went_through: Flag = .{ .name = "done" };
 var fills: Flag = .{ .name = "full" };
+/// The path of a damaged settings file that the core set aside. The store has it.
+var aside: []const u8 = "";
 
 /// Reads the settings of the last time, before the chart thread starts.
 pub fn recall(ch: *Chart) void {
+    aside = "";
     const s = ch.store orelse return;
+    if (ch.api.store_aside(s)) |p| aside = std.mem.span(p);
     for ([_]*Flag{ &went_through, &fills }) |f| f.on = ch.api.store_flag(s, c_api.store_setup, f.name, 0) != 0;
 }
 
@@ -40,6 +45,12 @@ fn flag(c: command.Call, f: *Flag) ztcl.Error!ztcl.Value {
         f.on = new;
     }
     return .{ .int = @intFromBool(f.on) };
+}
+
+/// The path of the settings file that would not read at this start, else empty.
+fn damaged(c: command.Call) ztcl.Error!ztcl.Value {
+    try c.count(0, 0, "");
+    return .{ .str = aside };
 }
 
 fn save(x: *Chart, f: Flag) void {
