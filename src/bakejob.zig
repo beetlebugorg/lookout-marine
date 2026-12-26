@@ -78,6 +78,8 @@ pub const Job = struct {
     /// ones cannot say it: a small chart that began later is done first.
     made: std.atomic.Value(u64) = .init(0),
     began_ms: i64 = 0,
+    /// When the last item was done, in monotonic milliseconds.
+    moved_ms: std.atomic.Value(i64) = .init(0),
     /// When the count last woke the owner, in monotonic milliseconds.
     woke_ms: std.atomic.Value(i64) = .init(0),
 
@@ -168,9 +170,12 @@ pub const Job = struct {
     /// The seconds that are left, or -1. The first items say little.
     fn leftS(self: *const Job) i32 {
         if (!self.weighed.load(.acquire) or !self.isRunning()) return -1;
-        if (self.done.load(.acquire) < 3) return -1;
-        const s = rules.secondsLeft(clock.ticksMs() - self.began_ms, self.made.load(.acquire), self.before[self.total]) orelse return -1;
-        return @intCast(s);
+        const done = self.done.load(.acquire);
+        if (done < 3) return -1;
+        const moved = self.moved_ms.load(.acquire);
+        const s = rules.secondsLeft(moved - self.began_ms, self.made.load(.acquire), self.before[self.total]) orelse return -1;
+        const still = rules.stillLeft(s, clock.ticksMs() - moved, @divFloor(moved - self.began_ms, done)) orelse return -1;
+        return @intCast(still);
     }
 
     /// All items before `n` are done, also one that failed and has no label.
@@ -311,7 +316,7 @@ pub const Job = struct {
     /// charts finished in, which walked the progress bar backwards.
     fn progress(ctx: ?*anyopaque, done: u32, total: u32) callconv(.c) bool {
         const self: *Job = @ptrCast(@alignCast(ctx orelse return false));
-        _ = self.done.fetchMax(self.phase_offset + done, .release);
+        if (self.done.fetchMax(self.phase_offset + done, .acq_rel) < self.phase_offset + done) self.moved_ms.store(clock.ticksMs(), .release);
         // A lift has no label, and one thread does them in their order.
         if (self.phase_offset >= self.cells + self.sheets) self.madeTo(self.phase_offset + done);
         self.wakeOwner();
@@ -622,6 +627,14 @@ test "the time left counts the charts that are done, and not the first ones" {
     }
     // 30 kB took 12 s, and 1010 kB are left.
     try t.expect(job.poll().left_s >= 404 and job.poll().left_s <= 410);
+    // The next chart takes long. The number only goes down, and then away.
+    job.moved_ms.store(job.moved_ms.load(.acquire) - 5000, .release);
+    job.began_ms -= 5000;
+    try t.expect(job.poll().left_s >= 399 and job.poll().left_s <= 405);
+    job.moved_ms.store(job.moved_ms.load(.acquire) - 35_000, .release);
+    job.began_ms -= 35_000;
+    try t.expectEqual(@as(i32, -1), job.poll().left_s);
+    _ = Job.progress(job, 4, 5);
     // One chart failed and has no label. The next phase counts it as done.
     job.madeTo(5);
     try t.expectEqual(@as(i32, 0), job.poll().left_s);
