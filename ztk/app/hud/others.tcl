@@ -28,11 +28,13 @@ proc hud::other {id args} {
     Other $id
 }
 
-# The name of a number with that of its plugin, or only one of them when the two are the same.
-# Each has at most MOST letters, and a cut one ends with "…".
+# The name of a number with that of its plugin in front. Each has at most MOST letters, and a
+# cut one ends with "…". A plugin of the app with the same name for both shows it one time.
+# One of a stranger always shows both: it chooses both, so one alone could look like ours.
 proc hud::Owned {id name {most 40}} {
     set plugin [plugin::Name $id]
-    set all [expr {[string equal -nocase $plugin $name] ? [list $name] : [list $plugin $name]}]
+    set ours [expr {[dict exists $::guest::all $id] && [dict get $::guest::all $id origin] eq "bundled"}]
+    set all [expr {$ours && [string equal -nocase $plugin $name] ? [list $name] : [list $plugin $name]}]
     return [join [lmap t $all {
         if {[string length $t] > $most} { set t "[string trimright [string range $t 0 $most-2]]…" }
         set t

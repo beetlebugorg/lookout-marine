@@ -272,7 +272,7 @@ test guest-13 {a wide bar shows the number of a plugin like the others, and a pr
     wm geometry . 1100x800
     drive::Settle
     lappend all [others]
-} -cleanup { page::close; drive::reset } -result {{{Wind 9.7 kn 0}} 1 1 1 {{Wind 19.4 kn 1}} {Wind 19.4 kn, old} {{Wind {– –} {} 0}} Panel {}}
+} -cleanup { page::close; drive::reset } -result {{{{Wind: Wind} 9.7 kn 0}} 1 1 1 {{{Wind: Wind} 19.4 kn 1}} {Wind: Wind 19.4 kn, old} {{{Wind: Wind} {– –} {} 0}} Panel {}}
 
 test guest-14 {the laylines come and go with the wind, and a setting moves them} -setup {
     plugged tablet laylines {read-boat draw}
@@ -911,6 +911,8 @@ test guest-51 {each number of a plugin has the name of its plugin in front, also
     set was [info body plugin::Name]
     proc plugin::Name {id args} { dict get {a Tides b "Weather of the coast" c Wind} $id }
     foreach id {a b c} { guest::allow $id panel }
+    set all $::guest::all
+    guest::offer {id c name Wind} x
 } -body {
     hud::other a Height "2.1 m" good
     hud::other b Height "2.4 m" good
@@ -920,9 +922,16 @@ test guest-51 {each number of a plugin has the name of its plugin in front, also
     page::open "Boat data"
     drive::Settle
     lappend out [lmap name {"Tides: Height" "Weather of the coast: Height" Wind Height} { shows $name }]
+    # One that a person installed chose both names, so both show.
+    page::close
+    dict set ::guest::all c origin installed
+    hud::other c Wind "12.4 kn" good
+    drive::Settle
+    lappend out [[dict get $::hud::places c].name cget -text]
 } -cleanup {
     foreach id {a b c} { hud::other $id }
     proc plugin::Name {id args} $was
+    set ::guest::all $all
     page::close
     drive::reset
-} -result {{{Tides: Height} {Tides: Height 2.1 m} 1 1} {{Weather o…: Height} {Weather of the coast: Height 2.4 m} 1 1} {Wind {Wind 12.4 kn, old} 1 1} {1 1 1 0}}
+} -result {{{Tides: Height} {Tides: Height 2.1 m} 1 1} {{Weather o…: Height} {Weather of the coast: Height 2.4 m} 1 1} {Wind {Wind 12.4 kn, old} 1 1} {1 1 1 0} {Wind: Wind}}

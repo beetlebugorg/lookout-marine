@@ -224,6 +224,8 @@ proc add_listing {page line text around} {
     }
     set at [string first HERE $code]
     set all [string replace $code $at [expr {$at + 3}] "\n$text"]
+    # One of the interface 1.0.0 brings its imports, and `kit` starts it.
+    if {[regexp {@import\("kit"\)} $all]} { lappend ::listings [list $page $line $all]; return }
     if {[regexp {\minputs\.} $all] && ![regexp {const inputs\M} $all]} { append all $::inputs }
     # A listing with no import gets those of the page "Build your first plugin".
     if {![regexp {@import\("lk2"\)} $all]} { set all "const lk = @import(\"lk2\");\n$all" }
@@ -245,7 +247,7 @@ proc compile_listings {} {
         # Each call of the page is checked, also one that nothing calls.
         set how "zig build-exe -target wasm32-freestanding -Osmall -fno-entry -rdynamic -fno-emit-bin"
         if {[regexp -line {^test "} $text]} { set how "zig test --test-no-exec -fno-emit-bin" }
-        append script "$how --dep lk2 -Mroot='$dir/$n.zig' -Mlk2=plugins/common/lk2.zig > '$dir/$n.out' 2>&1; echo \$? > '$dir/$n.code' &\n"
+        append script "$how --dep lk2 --dep kit -Mroot='$dir/$n.zig' -Mlk2=plugins/common/lk2.zig --dep lk2=nav -Mkit=ztk/plugins/kit/kit.zig -Mnav=plugins/common/nav.zig > '$dir/$n.out' 2>&1; echo \$? > '$dir/$n.code' &\n"
         if {$n % 4 == 0} { append script "wait\n" }
     }
     append script "wait\n"
