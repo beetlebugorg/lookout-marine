@@ -90,12 +90,12 @@ ok {-76.50 38.99}
 | `follow ?BOOL?` | State, Action | With a value, the boat stays in the middle or not. With no value, it gives `off`, `on`, or `waiting` |
 | `courseup ?BOOL?` | State, Action | The same for a chart that turns with the course |
 
-`waiting` means that the chart follows as soon as the boat has a position. `pan`, `go`, and `fit` turn `follow` off.
+`waiting` means that the chart follows as soon as the boat has a position. [The boat and the ships](boat.md) says how a script gives one. `pan`, `go`, and `fit` turn `follow` off.
 
 ```tcl
 % lookout::chart follow 1
 % lookout::chart follow
-on
+waiting
 % lookout::chart go -76.47 38.97 -scale 25000
 % lookout::chart follow
 off
@@ -118,6 +118,22 @@ There are 64 pins at most, and a name has 64 bytes at most.
 % lookout::chart pins
 mooring {400.0 300.0}
 ```
+
+## Drawing on the chart
+
+| Verb of `lookout::chart` | Kind | What it does |
+|---|---|---|
+| `draw SOURCE ?BATCH?` | Action | Draws the batch under the name `SOURCE`. With no batch, all drawings of this name go away |
+
+A batch is JSON. `set` has the objects to draw or to change, and `del` the names of those that go. A point is the longitude and then the latitude. The chart moves the drawings in the same frame.
+
+```tcl
+% lookout::chart draw script {{"set":[{"id":"way","kind":"polyline","pts":[[-76.48,38.97],[-76.46,38.98]],"color":"route","width_pt":2}]}}
+% lookout::chart draw script {{"del":["way"]}}
+% lookout::chart draw script
+```
+
+A plugin draws with less work and with checked names. Read [Drawings and alarms](../plugins/chart.md).
 
 ## Showing a raster chart
 

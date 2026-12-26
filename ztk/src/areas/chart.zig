@@ -46,7 +46,6 @@ pub const run = command.area("chart", .{
     .unpin = unpin,
     .pins = pins,
     .draw = draw,
-    .opens = opens,
     .open = open,
     .close = close,
     .state = status,
@@ -299,11 +298,6 @@ fn pins(c: Call) Result {
         try out.append(a, try c.list(.{ p.x, p.y }));
     };
     return ztcl.value.newList(a, out.items);
-}
-
-fn opens(c: Call) Result {
-    try c.count(0, 0, "");
-    return .{ .int = ch().read().opens };
 }
 
 const Drawing = struct { source: [:0]const u8, json: []const u8 };

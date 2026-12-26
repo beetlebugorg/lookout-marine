@@ -4,9 +4,7 @@ title: Plugins
 
 # Plugins
 
-`lookout::plugin` lists the plugins, changes their settings, and installs new ones. To write a plugin, read [the plugin guide](../plugins/index.md).
-
-These verbs are for the plugins that the chart core runs. The app runs a plugin of [the guide](../plugins/index.md) by itself, and installs it with `package::install` (`ztk/app/guest/package.tcl`).
+`lookout::plugin` lists the old plugins, changes their settings, and installs them. **These verbs are for plugins of version 1, from before.** The chart core runs them, and Lookout itself has none any more. A plugin of [the guide](../plugins/index.md) runs in the app, and the app installs it.
 
 All verbs of this page are questions.
 
@@ -30,7 +28,7 @@ A plugin does not say when its state changes. Ask again once a second while a pa
 
 ```tcl
 % lookout::plugin list -command answer
-ok {{id org.beetlebug.ais name {Ships (AIS)} ... origin bundled live 1 ... rights {{id vessel.read about {Read your instruments: position, heading, depth, wind.} on 1 only {}} ...
+ok {}
 ```
 
 A setting has `key`, `label`, `about`, `kind`, `section`, `group`, and `value`. The kind is `number`, `toggle`, `text`, or `list`. A number also has `unit`, `min`, `max`, and `default`. A list has its items as `value`, and `fields` says what an item has.
@@ -46,19 +44,11 @@ A setting has `key`, `label`, `about`, `kind`, `section`, `group`, and `value`. 
 A change works at once, and it is there at the next start. When one value is wrong, nothing changes.
 
 ```tcl
-% lookout::plugin config org.beetlebug.ais {vector_min 12} -command answer
-ok {cpa_limit 926 tcpa_limit 10 cpa_alarm 1 vector_min 12 min_sog 0}
-% lookout::plugin config org.beetlebug.ais {vector_min 100} -command answer
-error {"vector_min" must be from 1 to 24}
+% lookout::plugin config org.example.tides {days 3} -command answer
+error {there is no such plugin}
 ```
 
-The value of a list has all items. An item that is missing is deleted. Give each new item an `id` of your own. This reads a Signal K server on the same computer:
-
-```tcl
-lookout::plugin config org.beetlebug.signalk {
-    servers {{id local name {This computer} host localhost port 3000 websocket 1 enabled 1}}
-} -command answer
-```
+The value of a list has all items. An item that is missing is deleted. Give each new item an `id` of your own.
 
 ## Installing a plugin
 
@@ -74,6 +64,6 @@ lookout::plugin config org.beetlebug.signalk {
 ```tcl
 % lookout::plugin inspect /nothing.lkplug -command answer
 error {Cannot open nothing.lkplug: FileNotFound.}
-% lookout::plugin uninstall org.beetlebug.ais -command answer
-error {only a plugin that a person installed can go}
+% lookout::plugin uninstall org.example.tides -command answer
+error ...
 ```

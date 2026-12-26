@@ -4,7 +4,7 @@ title: Settings of the chart
 
 # Settings of the chart
 
-`lookout::mariner` has the settings of the chart display: the colors, the depths, and what is shown. A change is on the chart and in the settings file at once. `lookout::setup` has two values that the app remembers.
+`lookout::mariner` has the settings of the chart display: the colors, the depths, and what is shown. A change is on the chart and in the settings file at once. `lookout::setup` has what the app remembers.
 
 ## Reading and changing a setting
 
@@ -96,6 +96,8 @@ draft 1.8 clearance 0.6 rounded 2.0 safety-depth 3.0 shallow-contour 3.0 safety-
 |---|---|---|
 | `done ?BOOL?` | State | 1 after a person went through the setup. With a value, it keeps it for the next start |
 | `full ?BOOL?` | State | The same for a window that fills the screen |
+| `guests ?TEXT?` | State | What the person allows each plugin, as the app writes it. A script leaves it alone |
+| `old ID` | State | The settings that this plugin had with version 1 of the plugin interface, as JSON, or nothing |
 
 ```tcl
 % lookout::setup done

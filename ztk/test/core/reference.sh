@@ -1,12 +1,12 @@
 #!/bin/sh
-# The examples of the pages about the commands, in a home folder of its own, with
-# a boat (serve-boat.tcl) and a ship on its way to it:
+# The examples of the pages about the commands, in a home folder of its own:
 #     test/core/reference.sh zig-out/bin/lookout US5MD1MC.000
 set -e
 here=$(cd "$(dirname "$0")" && pwd)
-. "$here/server.sh"
-serve "$1" serve-boat.tcl 600 ""
-export LOOKOUT_NMEA="127.0.0.1:$port"
+t=$(mktemp -d)
+trap 'rm -rf "$t"' EXIT
+export HOME=$t/home XDG_CONFIG_HOME=$t/home/config XDG_DATA_HOME=$t/home/data ZTK_HEADLESS="${ZTK_HEADLESS-1}"
+mkdir "$HOME"
 pages="$here/../../../docs/docs/developer-guide/commands"
 # The small app of the first page, as a person starts it: it ends when it shows the
 # harbor. A scale such as 1:14,000,000 is still the overview.
