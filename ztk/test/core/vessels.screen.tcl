@@ -5,11 +5,11 @@
 set picture [lindex $argv 0]
 set argv ""
 source [file join [file dirname [file normalize [info script]]] ../../app/main.tcl]
-proc rows {} { lmap w [winfo children .page.view.rows] { if {![winfo exists $w.sub] || [$w.sub cget -text] eq ""} continue; list [$w.name cget -text] [$w.sub cget -text] [$w.c cget -text] } }
+proc rows {} { lmap w [winfo children .page.view.rows] { if {![winfo exists $w.sub] || ![winfo exists $w.c] || [$w.sub cget -text] eq ""} continue; list [$w.name cget -text] [$w.sub cget -text] [$w.c cget -text] } }
 proc check {what condition} {
     set end [expr {[clock milliseconds] + 20000}]
     while {![uplevel #0 [list expr $condition]]} {
-        if {[clock milliseconds] > $end} { puts "FAILED $what: [page::at] $::table::all $::table::rows"; exit 1 }
+        if {[clock milliseconds] > $end} { puts "FAILED $what: [page::at] $::table::rows [guest::Says org.beetlebug.ais]"; exit 1 }
         set ::tick 0; after 5 {set ::tick 1}; vwait ::tick
     }
     puts "ok $what"
@@ -27,15 +27,18 @@ check "the start is over, and the vessel is on the chart" {[apply {{} {
     set old $::view
     after 500 {set ::tick 1}; vwait ::tick
     set ::view [lookout::chart view]
-    lookout::pick symbol -id org.beetlebug.ais/t899000001 -command drawn
+    lookout::pick symbol -id [guest::Ship 899000001] -command drawn
     expr {$old eq $::view && $::drawn}
 }}]}
+# With no chart open, the view is of the whole world, and a pixel is a mile.
+lookout::chart go -76.4767 38.9763 -scale 20000
+after 500 {set ::tick 1}; vwait ::tick
 set row [lindex $table::rows 0]
 set place [dict get $row at]
 [lindex [winfo children .page.view.rows] end].c invoke
 check "a press takes the chart to it" {[lindex [lookout::chart view] 0] ne "" && abs([lindex [lookout::chart view] 0] - [lindex $place 0]) < 0.001}
 #: test ais.locate-3 {the card of the row, from the real plugin}
-check "the card of this vessel opens, in the words of a sailor" {[pick::shown] && $pick::symbol eq "org.beetlebug.ais/[dict get $::row id]" && [string match "Passes at\t*\nPasses in\t*\nSpeed\t8.0 kn\nCourse\t*" [.report.rows get 1.0 end]]}
+check "the card of this vessel opens, in the words of a sailor" {[pick::shown] && $pick::symbol eq [guest::Ship [dict get $::row id]] && [string match "Passes at\t*\nPasses in\t*\nSpeed\t8.0 kn\nCourse\t*" [.report.rows get 1.0 end]]}
 puts "   [.report.title cget -text]: [string map {\n { }} [.report.rows get 1.0 end-1c]]"
 #: test overlay.pin-6 {the card follows the vessel of the real plugin}
 set from $pick::place
@@ -51,12 +54,9 @@ page::close
 table::open
 check "the list is back" {[string match {*899000001* Alarm} [lindex [rows] 0]]}
 lookout::chart open {}
-# The chart thread works in order, so the new plugins answer what is asked after
-# the open. The old rows go here: the plugins can be back before the next ask.
 set table::rows {}
-table::Ask
-check "a new chart: the plugins start again, and the list fills" {[string match {*899000001*} [lindex $table::rows 0]]}
+check "a new core: the plugins start again, and the list fills" {[string match {*899000001* Alarm} [lindex $table::rows 0]]}
 page::close
 table::Ask
-check "the page asks no more" {$table::at eq "" && $table::next eq ""}
+check "the page asks no more" {$table::next eq ""}
 exit

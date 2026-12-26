@@ -1,13 +1,13 @@
 # The plugins of Lookout Marine
 
-**[`lookout.wit`](../app/guests/lookout.wit) is the interface. All plugins of the app use it but `ais`.** The app has each function of it. `ais` still uses the old interface (`docs/docs/developer-guide/plugins/wire.md`).
+**[`lookout.wit`](../app/guests/lookout.wit) is the interface. All plugins of the app use it.** Only the apps from before still load version 1 of each one (`docs/docs/developer-guide/plugins/wire.md`).
 
 A plugin is one WebAssembly module and a manifest. It is a program of ztk that can also reach the boat:
 
 | Import | What it gives | Functions |
 |---|---|---|
 | `tk` | Its panel: buttons, fields, text, a canvas. It is the window API of ztk, with no change | 91 |
-| `lookout` | The boat, the ships, a layer on the chart, a number in the bar, alarms, the network, settings | 51 |
+| `lookout` | The boat, the ships, a layer on the chart, a number in the bar, alarms, the network, settings | 55 |
 
 So a program that runs in ztk today is a panel of Lookout with no change. The kit for Zig is here, and the ones for Rust, Go, C, and JavaScript come from the generator of ztk.
 
@@ -142,6 +142,7 @@ cd ztk && ztk test test/app/guest.test       # what a good plugin and a bad one 
 | `../../plugins/nmea0183/work.zig` | NMEA 0183 in 180 lines. It shares its parser with version 1 until that one goes |
 | `../../plugins/signalk/work.zig` | Signal K over TCP and WebSocket, 220 lines, with the same `kit.Links` for its connections |
 | `../../plugins/ownship/work.zig` | The boat, its two lines, and its track, 150 lines. `kit.Line` and `kit.Sign` show, move, and hide a drawing |
+| `../../plugins/ais/work.zig` | The ships on the chart and the collision alarm. The ruling is `../../plugins/ais/judge.zig`, the same file for version 1 |
 | `../app/guest.tcl` | The host: the frame, the rights, and each function |
 | `../test/app/guest/bad.zig` | A plugin that loops, reads with no right, and wants a file |
 

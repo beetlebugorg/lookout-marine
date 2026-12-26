@@ -9,10 +9,11 @@ pub const Callback = *const fn () void;
 pub const Health = enum(i32) { none, old, good };
 pub const ShipField = enum(i32) { mmsi, lat, lon, speed, course, heading, age, kind, aid, virtual, off_place, distress, @"test" };
 pub const Color = enum(i32) { boat, ship, danger, track, port, starboard, warning, own };
-pub const Sign = enum(i32) { boat, ship, aid, distress, mark, dot, ring };
+pub const Sign = enum(i32) { boat, ship, aid, virtual_aid, distress, mark, dot, ring };
 pub const Shade = enum(i32) { card, ink, soft, line, accent, warn, bad };
 pub const Unit = enum(i32) { none, meters, meters_per_second, degrees, kelvin, seconds, percent };
 pub const Level = enum(i32) { alarm, warning, notice };
+pub const ShipState = enum(i32) { fine, old, warning, danger };
 pub const NetEvent = enum(i32) { opened, data, closed };
 pub const State = enum(i32) { starting, running, waiting, stopped, notice };
 
@@ -37,6 +38,7 @@ const imp = struct {
     extern "lookout" fn item_turn(i: i32, turn: f64) void;
     extern "lookout" fn item_color(i: i32, c: i32) void;
     extern "lookout" fn item_follow(i: i32, on: i32) void;
+    extern "lookout" fn item_ship(i: i32, mmsi: f64) void;
     extern "lookout" fn item_bind(i: i32, c: i32) void;
     extern "lookout" fn item_card(i: i32, title_ptr: [*]const u8, title_len: usize, lines_ptr: [*]const u8, lines_len: usize) void;
     extern "lookout" fn item_delete(i: i32) void;
@@ -48,6 +50,7 @@ const imp = struct {
     extern "lookout" fn bar(name_ptr: [*]const u8, name_len: usize, value_in: f64, u: i32, h: i32) void;
     extern "lookout" fn alarm(key_ptr: [*]const u8, key_len: usize, l: i32, title_ptr: [*]const u8, title_len: usize, text_ptr: [*]const u8, text_len: usize, mmsi: f64) i32;
     extern "lookout" fn alarm_over(key_ptr: [*]const u8, key_len: usize, text_ptr: [*]const u8, text_len: usize) void;
+    extern "lookout" fn ships_judge(fields_ptr: [*]const f64, fields_count: usize) void;
     extern "lookout" fn tcp(host_ptr: [*]const u8, host_len: usize, port: i32, c: i32) i32;
     extern "lookout" fn udp(port: i32, c: i32) i32;
     extern "lookout" fn web_socket(url_ptr: [*]const u8, url_len: usize, c: i32) i32;
@@ -74,7 +77,7 @@ const imp = struct {
 
 /// A path has the name of Signal K, such as "environment.wind.speedTrue". All
 /// values stay the same until the plugin returns. NaN is no value.
-/// 
+///
 /// With more than one source for a value, the app takes the first good one in
 /// the order that the person gave them, and goes to the next when it gets old.
 pub fn value(path: []const u8) f64 {
@@ -132,8 +135,9 @@ pub fn shipsWatch(c: Callback) Handle {
 }
 
 /// Gives one ship with its 13 fields. NaN leaves a field as it is, and so does an
-/// empty name. Infinity as the course or the heading says that the ship has none now:
-/// with an old course, an alarm of a collision can stay away. The core finds a beacon of distress by its MMSI.
+/// empty name. Infinity as the speed, the course, or the heading says that the ship has
+/// none now: with an old one, an alarm of a collision can stay away. The core finds a
+/// beacon of distress by its MMSI.
 pub fn shipPublish(source: []const u8, name: []const u8, fields: []const f64) bool {
     return imp.ship_publish(source.ptr, source.len, name.ptr, name.len, fields.ptr, fields.len) != 0;
 }
@@ -176,6 +180,12 @@ pub fn itemColor(i: Item, c: Color) void {
 /// on the boat then. A line keeps its shape, and its first point is on the boat.
 pub fn itemFollow(i: Item, on: bool) void {
     imp.item_follow(@backingInt(i), @intFromBool(on));
+}
+
+/// The sign is this ship. Its alarm and its row on the page "Ships around you" then open
+/// its card.
+pub fn itemShip(i: Item, mmsi: f64) void {
+    imp.item_ship(@backingInt(i), mmsi);
 }
 
 /// A tap on a sign or a text. The app shows its card too: the title, or the name of
@@ -231,6 +241,10 @@ pub fn alarm(key: []const u8, l: Level, title: []const u8, text: []const u8, mms
 /// there is one, says what happened: "The ship passed at 0.4 nm".
 pub fn alarmOver(key: []const u8, text: []const u8) void {
     imp.alarm_over(key.ptr, key.len, text.ptr, text.len);
+}
+
+pub fn shipsJudge(fields: []const f64) void {
+    imp.ships_judge(fields.ptr, fields.len);
 }
 
 pub fn tcp(host: []const u8, port: i32, c: Callback) Handle {

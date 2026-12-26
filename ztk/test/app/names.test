@@ -75,10 +75,7 @@ set ::sets {
     {path "/d/The Bay.zip" name "The Bay" on 0 read 1 charts 42 pictures 1 unprepared 3 refused 2 outdated 1 noaa 0 size 96000000 bands {Coastal 10 Harbor 30}}
     {path /n name "NOAA ENC" on 1 read 1 charts 118 pictures 0 unprepared 0 refused 0 outdated 0 noaa 1 size 96000000 bands {Harbor 118}}
 }
-set ::ships {
-    {id 1 at {-76.45 38.99} cells {ANNE 367000001 1703.8 45.2 4.1 92.6 250 alarm}}
-    {id 2 at {} cells {"" 367000002 3704 270 0 "" "" ""}}
-}
+set ::ships {{899000001 ANNE -76.45 38.99 4.1 92.6 250 3} {899000002 "" NaN NaN NaN NaN NaN 0}}
 set ::map https://maps.example.org/style.json
 set ::harbor [list active $::map credit "© The mappers" links [list $::map "Harbor map"]]
 set ::tides {id org.example.tides name Tides version 1.0 rights {"Draw on the chart."}}
@@ -180,8 +177,9 @@ state "a connection" "Mast: more" { page::open "Boat data"; drive::Settle } conf
 state "a server on the network" "Gateway: add" { page::open "Boat data"; drive::Settle; lan::server _nmea-0183._tcp Gateway gw.local. 10110; drive::Settle }
 state "a new connection" Connect { page::open "Boat data"; drive::Settle; plugin::Edit org.beetlebug.nmea0183 connections ""; drive::Settle }
 state "one connection" Save { page::open "Boat data"; drive::Settle; plugin::Edit org.beetlebug.nmea0183 connections a; drive::Settle } config $::boat
-state "the ships" ANNE { page::open Table "" ""; wait 80 } table $::ships
-state "with no ships" "Boat data" { set ::table::patience 0; page::open Table "" ""; wait 80 }
+state "the ships" ANNE { sea $::ships; page::open Table; wait 80 }
+state "with no ships" "Boat data" { set ::table::patience 0; sea {}; page::open Table; wait 80 }
+state "with ships and nobody who looks for a collision" Plugins { set ::table::patience 0; sea $::ships 0; page::open Table; wait 80 }
 
 # The first start
 state "the beetle of the start" "" { splash::show; drive::Settle }

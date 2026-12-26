@@ -106,23 +106,6 @@ pub const Item = extern struct { id: Text };
 /// `lookout_plugin_value`
 pub const ItemValue = extern struct { key: Text, kind: SettingKind, number: f64, text: Text };
 
-/// `lookout_tables`
-pub const Tables = opaque {};
-/// `lookout_table_rows`
-pub const TableRows = opaque {};
-/// `lookout_column_type`
-pub const ColumnType = enum(c_int) { distance = 0, speed = 1, bearing = 2, duration = 3, number = 4, text = 5, flag = 6, _ };
-/// `lookout_table_column`
-pub const TableColumn = extern struct { key: Text, label: Text, type: ColumnType };
-/// `lookout_table`
-pub const Table = extern struct { plugin: Text, key: Text, title: Text, menu: Text, sort_key: Text, sort_ascending: c_int, at_lat: Text, at_lon: Text, open: c_int, rows: usize, seq: u64 };
-/// `lookout_table_row`
-pub const TableRow = extern struct { id: Text, band: i32, located: c_int, lon: f64 = 0, lat: f64 = 0 };
-/// `lookout_table_cell_kind`
-pub const CellKind = enum(c_int) { absent = 0, number = 1, text = 2, _ };
-/// `lookout_table_cell`
-pub const Cell = extern struct { type: ColumnType, kind: CellKind, number: f64 = 0, text: Text = null };
-
 /// `lookout_store`, the settings file
 pub const Store = opaque {};
 /// `LOOKOUT_STORE_PLUGINS`
@@ -424,15 +407,6 @@ pub const Api = struct {
     guest_call: *const fn (*Handle, [*:0]const u8, GuestCall, i64, [*]const u8, usize, [*]const u8, usize, ?[*]u8, usize) callconv(.c) i64,
     guest_next: *const fn (*Handle, *GuestEvent) callconv(.c) c_int,
     ships: *const fn (*Handle, ?[*]Ship, usize, ?*u64) callconv(.c) usize,
-    tables_read: *const fn (*Handle) callconv(.c) ?*Tables,
-    tables_free: *const fn (*Tables) callconv(.c) void,
-    tables_all: *const fn (*const Tables, *usize) callconv(.c) List(Table),
-    table_columns: *const fn (*const Table, *usize) callconv(.c) List(TableColumn),
-    table_open: *const fn (*Handle, [*:0]const u8, [*:0]const u8, c_int) callconv(.c) c_int,
-    table_rows_read: *const fn (*Handle, [*:0]const u8, [*:0]const u8, Text, c_int) callconv(.c) ?*TableRows,
-    table_rows_free: *const fn (*TableRows) callconv(.c) void,
-    table_rows_all: *const fn (*const TableRows, *usize) callconv(.c) List(TableRow),
-    table_row_cells: *const fn (*const TableRow, *usize) callconv(.c) List(Cell),
     alerts_read: *const fn (*Handle) callconv(.c) ?*Alerts,
     set_http_provider: *const fn (*Handle, ?*const fn (?*anyopaque, u64, [*:0]const u8, c_int) callconv(.c) void, ?*const fn (?*anyopaque, u64) callconv(.c) void, ?*anyopaque) callconv(.c) void,
     http_respond_chunk: *const fn (*Handle, u64, ?[*]const u8, usize, c_int, c_int) callconv(.c) void,
@@ -583,15 +557,6 @@ pub const core: Api = .{
     .guest_call = lookout_guest_call,
     .guest_next = lookout_guest_next,
     .ships = lookout_ships,
-    .tables_read = lookout_tables_read,
-    .tables_free = lookout_tables_free,
-    .tables_all = lookout_tables_all,
-    .table_columns = lookout_table_columns,
-    .table_open = lookout_plugin_table_open,
-    .table_rows_read = lookout_table_rows_read,
-    .table_rows_free = lookout_table_rows_free,
-    .table_rows_all = lookout_table_rows_all,
-    .table_row_cells = lookout_table_row_cells,
     .alerts_read = lookout_alerts_read,
     .set_http_provider = lookout_set_http_provider,
     .http_respond_chunk = lookout_http_respond_chunk,
@@ -860,15 +825,6 @@ extern fn lookout_guest_close(h: *Handle, id: [*:0]const u8, fault: c_int) void;
 extern fn lookout_guest_call(h: *Handle, id: [*:0]const u8, what: GuestCall, handle: i64, text: [*]const u8, text_len: usize, more: [*]const u8, more_len: usize, out: ?[*]u8, cap: usize) i64;
 extern fn lookout_guest_next(h: *Handle, out: *GuestEvent) c_int;
 extern fn lookout_ships(h: *Handle, out: ?[*]Ship, cap: usize, seq: ?*u64) usize;
-extern fn lookout_tables_read(h: *Handle) ?*Tables;
-extern fn lookout_tables_free(t: *Tables) void;
-extern fn lookout_tables_all(t: *const Tables, out_n: *usize) List(Table);
-extern fn lookout_table_columns(t: *const Table, out_n: *usize) List(TableColumn);
-extern fn lookout_plugin_table_open(h: *Handle, id: [*:0]const u8, key: [*:0]const u8, open: c_int) c_int;
-extern fn lookout_table_rows_read(h: *Handle, id: [*:0]const u8, key: [*:0]const u8, sort_key: Text, ascending: c_int) ?*TableRows;
-extern fn lookout_table_rows_free(r: *TableRows) void;
-extern fn lookout_table_rows_all(r: *const TableRows, out_n: *usize) List(TableRow);
-extern fn lookout_table_row_cells(row: *const TableRow, out_n: *usize) List(Cell);
 extern fn lookout_alerts_read(h: *Handle) ?*Alerts;
 extern fn lookout_set_http_provider(h: *Handle, get: ?*const fn (?*anyopaque, u64, [*:0]const u8, c_int) callconv(.c) void, cancel: ?*const fn (?*anyopaque, u64) callconv(.c) void, user: ?*anyopaque) void;
 extern fn lookout_http_respond_chunk(h: *Handle, id: u64, bytes: ?[*]const u8, len: usize, status: c_int, done: c_int) void;

@@ -49,7 +49,7 @@ check "a boat" {[dict get [lookout::boat position] state] eq "live"}
 lookout::chart go -76.4767 38.9763 -scale 20000
 set boat {-76.4767 38.9763}
 # The vessel moves, so its place is new for each look. It began north of the boat.
-proc vessel {} { set v [ask lookout::pick symbol -id org.beetlebug.ais/t899000001]; if {$v eq ""} { return {0 0} }; list [dict get $v lon] [dict get $v lat] }
+proc vessel {} { set v [ask lookout::pick symbol -id [guest::Ship 899000001]]; if {$v eq ""} { return {0 0} }; list [dict get $v lon] [dict get $v lat] }
 
 #: test boat.own-ship-1 {own ship is at its place, with a line as long as the setting says}
 check "own ship is at its place" {[is dark {*}$boat] > 15}
@@ -63,6 +63,6 @@ check "the vessel is where its reports say" {abs([lindex [vessel] 0] + 76.4638) 
 check "the vessel is at its place, in red" {[is red {*}[vessel]] > 10}
 check "beside it there is none" {[is red {*}[ahead {*}[vessel] 135 8 120]] == 0}
 check "its line goes ahead" {[is red {*}[ahead {*}[vessel] 225 8 90]] > 2}
-ask lookout::plugin config org.beetlebug.ais {tcpa_limit 1}
+plugin::Set org.beetlebug.ais tcpa_limit 1
 check "with a limit of 1 minute it is not red, as they meet in 3.6 minutes" {[is red {*}[vessel]] == 0}
 exit

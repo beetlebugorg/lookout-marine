@@ -4,7 +4,7 @@ title: The boat and the ships
 
 # The boat and the ships
 
-`lookout::boat` has the numbers of the boat, `lookout::alert` has the alarms, and `lookout::table` has the lists of the plugins, such as the ships around you.
+`lookout::boat` has the numbers of the boat, `lookout::alert` has the alarms, and `lookout::guest` has the ships around you.
 
 The examples show a boat that is simulated, and a ship that comes toward it. To get the numbers of your own boat, connect the instruments in the app, or give the address of a Signal K server to its [plugin](plugins.md#changing-the-settings-of-a-plugin). Your script has the same settings as the app.
 
@@ -60,21 +60,17 @@ Your script must show an alarm and sound it. The commands do neither.
 
 ## Listing the ships
 
-| Verb of `lookout::table` | Kind | What it does |
+| Verb of `lookout::guest` | Kind | What it does |
 |---|---|---|
-| `list -command CMD` | Question | The tables of the plugins with their columns |
-| `open PLUGIN KEY BOOL` | Action | Says that the table is on the screen, or not any more |
-| `rows PLUGIN KEY ?-sort COLUMN? ?-down BOOL? -command CMD` | Question | The rows in their order |
+| `ships` | State | The ships that the boat hears, in two parts: their numbers and their names |
 
-`PLUGIN` and `KEY` are the values `plugin` and `key` of the table in `list`. A plugin sends rows only while its table is open, so open it before you ask, and close it when the page goes.
+The first part has 13 numbers for each ship, one ship after the other: the MMSI, the latitude, the longitude, the speed, the course, the heading, the age, the number of the kind of an aid, and five that are 1 or 0. Those five say that it is an aid, a virtual aid, an aid that left its place, a beacon of distress, and a beacon that somebody only tests. The speed is in meters per second and the age in seconds. `NaN` is a value that nobody sent, and it is never 0. The second part is a dict from the MMSI to the name.
 
 ```tcl
-% lookout::table list -command answer
-ok {{plugin org.beetlebug.ais key targets title {AIS Targets} ... columns {{key name label Ship type text} {key mmsi label MMSI type text} {key range label Range type distance} ...
-% lookout::table open org.beetlebug.ais targets 1
-% lookout::table rows org.beetlebug.ais targets -sort range -command answer
-ok {{id t899000001 at {... ...} cells {{} 899000001 ... alarm}}}
-% lookout::table open org.beetlebug.ais targets 0
+% lookout::guest ships
+{899000001 38.98575 -76.46451 4.11 225.0 225.0 0.4 -1 0 0 0 0 0} {}
 ```
 
-A row is a dict: `id`, `at` with `LON LAT` or nothing, and `cells`, one for each column. A value that nobody sent is empty, and never 0. A row with an alarm stays at the top in each order.
+The first call starts the list, and it is empty. Ask again after `<<LookoutShips>>`.
+
+How near a ship comes is not in this list. The plugin `org.beetlebug.ais` finds that out.

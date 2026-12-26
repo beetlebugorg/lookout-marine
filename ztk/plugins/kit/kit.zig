@@ -58,6 +58,10 @@ pub const Line = struct {
         l.item = boat.layerLine(points, l.color, l.width, l.dash);
         if (l.follow) boat.itemFollow(l.item, true);
     }
+    pub fn paint(l: *Line, color: boat.Color) void {
+        if (l.item != .none and l.color != color) boat.itemColor(l.item, color);
+        l.color = color;
+    }
     pub fn hide(l: *Line) void {
         if (l.item != .none) boat.itemDelete(l.item);
         l.item = .none;
@@ -85,6 +89,15 @@ pub const Sign = struct {
         }
         s.at = .{ lat, lon };
         s.turn = turn;
+    }
+    pub fn paint(s: *Sign, color: boat.Color) void {
+        if (s.item != .none and s.color != color) boat.itemColor(s.item, color);
+        s.color = color;
+    }
+    /// Too old to act on: an outline and no fill
+    pub fn grow(s: *Sign, old: bool) void {
+        if (s.item != .none and s.old != old) boat.itemOld(s.item, old);
+        s.old = old;
     }
     pub fn hide(s: *Sign) void {
         if (s.item != .none) boat.itemDelete(s.item);

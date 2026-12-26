@@ -2678,39 +2678,46 @@ test plugin.list-3 {a plugin that waits has a page, and says what for} -body {
     list [drive::sees Waiting] [drive::sees "Part of the app. Waiting for position."]
 } -result {1 1}
 
+# The boat is at -76.4596 38.9671.
 set ::ships {
-    {id 1 at {-76.45 38.99} cells {ANNE 899000001 1703.8 45.2 4.1 92.6 250 alarm}}
-    {id 2 at {-76.50 38.95} cells {"" 899000002 3704 270 0 "" "" ""}}
-    {id 3 at {} cells {"BAY PILOT" 899000003 "" "" 10.3 1852 4500 ""}}
+    {899000001 ANNE -76.45 38.99 4.1 92.6 250 3}
+    {899000002 "" -76.50 38.95 0 NaN NaN 0}
+    {899000003 "BAY PILOT" NaN NaN 10.3 1852 4500 0}
 }
 
 test ais.target-list-1 {each vessel with what is known, and nothing for what is not} -body {
-    screen_on phone table $::ships
+    screen_on phone
+    sea $::ships
     table::open
     drive::Settle
     after 50 {set ::go 1}; vwait ::go
     drive::Settle
-    list [drive::sees "0.92 nm away, at 045°, 8.0 kn, passes at 0.05 nm, in 4 min, MMSI 899000001"] \
-        [drive::sees "2.00 nm away, at 270°, 0.0 kn"] [drive::sees "20.0 kn, passes at 1.00 nm, in 1 h 15 min, MMSI 899000003"] \
-        [dict get [ztk::accessible [drive::find ANNE -role button]] -description] [drive::sees "Ship 899000002"] $::core::open
-} -result {1 1 1 Alarm 1 1}
+    list [drive::sees "1.45 nm away, at 018°, 8.0 kn, passes at 0.05 nm, in 4 min, MMSI 899000001"] \
+        [drive::sees "2.15 nm away, at 241°, 0.0 kn"] [drive::sees "20.0 kn, passes at 1.00 nm, in 1 h 15 min, MMSI 899000003"] \
+        [dict get [ztk::accessible [drive::find ANNE -role button]] -description] [drive::sees "Ship 899000002"]
+} -result {1 1 1 Alarm 1}
 
-test ais.target-list-2 {a second press on a choice turns the order, and the plugin stops when the page goes} -body {
-    screen_on computer table $::ships
+test ais.target-list-2 {a second press on a choice turns the order, and one with an alarm stays first} -body {
+    screen_on computer
+    sea [linsert $::ships 0 {899000004 ZOE -76.4596 38.9672 1 5000 60 0}]
     table::open
     drive::Settle
-    set out {}
+    set out [list [names_of]]
     drive::click "Passes ↑"
-    lappend out [lrange [lindex [core::calls {table rows *}] end] 4 7]
+    lappend out [names_of]
     drive::click Distance
-    lappend out [lrange [lindex [core::calls {table rows *}] end] 4 7] [drive::sees "Distance ↑"]
+    lappend out [names_of] [drive::sees "Distance ↑"]
+    drive::click Name
+    lappend out [names_of]
     drive::click Close
     table::Ask
-    lappend out $::core::open
-} -result {{-sort cpa -down 1} {-sort range -down 0} 1 0}
+    lappend out $::table::next
+} -setup { proc names_of {} { lmap row $::table::rows { string range [dict get $row name][dict get $row id] 0 2 } } } -cleanup { rename names_of "" } \
+    -result {{ANN BAY ZOE 899} {ANN ZOE BAY 899} {ANN ZOE 899 BAY} 1 {ANN BAY ZOE 899} {}}
 
 test ais.target-list-3 {a press on a vessel shows it on the chart, and one with no place stays} -body {
-    screen_on phone table $::ships
+    screen_on phone
+    sea $::ships
     table::open
     drive::Settle
     drive::click ANNE -role button
@@ -2720,22 +2727,24 @@ test ais.target-list-3 {a press on a vessel shows it on the chart, and one with 
 test ais.locate-1 {a row goes to its own vessel and opens its card, also when two lie beside each other} -body {
     set out {}
     foreach device {phone computer} {
-        screen_on $device table $::ships
+        screen_on $device
+        sea $::ships
+        set ::guest::items {org.beetlebug.ais {7 {ship 0} 8 {ship 899000001 callback {}} 9 {ship 899000003}}}
         core::does pick {verb args} { {*}[lindex $args end] ok [expr {[lindex $args 0] eq "-id" ? [vessel "The right one"] : [vessel "The one beside it"]}] }
         table::open
         drive::Settle
-        set row [lindex $::table::rows 0]
-        table::Go [dict get $row id] -76.45 38.99
+        table::Go [dict get [lindex $::table::rows 0] id] -76.45 38.99
         drive::Settle
-        lappend out [lrange [core::calls {chart go *}] 0 0] [.report.title cget -text] [string match "-id */[dict get $row id] *" [lrange [lindex [core::calls {pick symbol *}] 0] 2 end]]
+        lappend out [lrange [core::calls {chart go *}] 0 0] [.report.title cget -text] [lindex [core::calls {pick symbol *}] 0 3]
     }
     set out
-} -result {{{chart go -76.45 38.99}} {The right one} 1 {{chart go -76.45 38.99}} {The right one} 1}
+} -cleanup { set ::guest::items {} } -result {{{chart go -76.45 38.99}} {The right one} plugin:org.beetlebug.ais/8 {{chart go -76.45 38.99}} {The right one} plugin:org.beetlebug.ais/8}
 
 test ais.locate-4 {the card stands beside the list, and without room for both the list goes} -body {
     set out {}
     foreach width {1280 1040 900} {
-        screen_on computer table $::ships symbol [vessel ANNE]
+        screen_on computer symbol [vessel ANNE]
+        sea $::ships
         wm geometry . ${width}x800; update
         table::open; drive::Settle
         drive::click ANNE -role button
@@ -2747,8 +2756,9 @@ test ais.locate-4 {the card stands beside the list, and without room for both th
     set out
 } -result {1 1 1 1 1 1 0 1}
 
-test ais.locate-2 {a plugin with other names for its symbols: the card is of the one at the place, and never of the chart} -body {
-    screen_on phone table $::ships objects [list $::buoy]
+test ais.locate-2 {a ship that no plugin draws: the card is of the sign at the place, and never of the chart} -body {
+    screen_on phone objects [list $::buoy]
+    sea $::ships
     core::does pick {verb args} { {*}[lindex $args end] ok [expr {[lindex $args 0] eq "-id" || $verb eq "at" ? "" : [vessel "At the place"]}] }
     table::open; drive::Settle
     drive::click ANNE -role button
@@ -2777,34 +2787,49 @@ BAY PILOT
 {Person in the water, very close} {Person in the water 972000001 comes inside your safe distance.}}
 
 test ais.target-list-5 {the page waits a moment for the first ships, and does not say that there are none} -body {
-    screen_on phone table {}
+    screen_on phone
+    sea {}
     table::open
     drive::Settle
     set out [llength [lsearch -all [drive::names] "Nothing to show yet.*"]]
-    set ::core::table $::ships
+    sea $::ships
     after 200 {set ::go 1}; vwait ::go
     drive::Settle
     lappend out [drive::sees ANNE]
     page::close
-    set ::core::table {}
+    table::Ask
+    sea {}
     table::open
     drive::Settle
-    after 1800 {set ::go 1}; vwait ::go
+    # The timers jump with no screen, and the clock does not.
+    set ::table::patience 0
+    after 200 {set ::go 1}; vwait ::go
     drive::Settle
     lappend out [llength [lsearch -all [drive::names] "Nothing to show yet.*"]]
-} -result {0 1 1}
+} -cleanup { set ::table::patience 1500 } -result {0 1 1}
 
-test ais.target-list-4 {with no vessel, and with no plugin, the page says so} -body {
+test ais.target-list-4 {with no plugin that looks, the page has the ships, and says that nobody looks for a collision} -body {
     set ::table::patience 0
     set out {}
-    foreach rows {{} none} text {{Nothing to show yet.*} {Nothing here can*}} {
-        screen_on phone table $rows
+    foreach watched {1 0} {
+        screen_on phone
+        sea $::ships $watched
         table::open
+        after 50 {set ::go 1}; vwait ::go
         drive::Settle
-        lappend out [llength [lsearch -all [drive::names] $text]]
+        lappend out [drive::sees ANNE] [drive::sees "Nobody looks for a collision"]
     }
     set out
-} -cleanup { set ::table::patience 1500 } -result {1 1}
+} -cleanup { set ::table::patience 1500 } -result {1 0 1 1}
+
+test ais.target-list-6 {what the plugin leaves out is not in the list, and a person in the water comes first} -body {
+    screen_on phone
+    sea $::ships
+    set ::guest::judged {a {899000001 92.6 250 3 899000003 NaN NaN 1} b {899000003 10 -5 2}}
+    lset ::core::ships 0 [concat [lindex $::core::ships 0] {972000001 NaN NaN NaN NaN NaN 5 -1 0 0 0 1 0}]
+    dict set ::guest::judged b {899000003 10 -5 2 972000001 NaN NaN 3}
+    lmap row [table::Read] { list [dict get $row name] [dict get $row cpa] [dict get $row flag] }
+} -result {{ANNE 92.6 Alarm} {{Person in the water} {} Alarm} {{BAY PILOT} {} Warning}}
 
 test plugin.list-2 {an app with no plugins says so} -body {
     screen_on phone plugins {}

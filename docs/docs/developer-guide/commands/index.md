@@ -129,8 +129,8 @@ An event says that something changed. It has no data: read the state again. Seve
 | `<<LookoutRaster>>` | `raster list` |
 | `<<LookoutOnline>>` | `online state`, and a picture that was `pending` |
 | `<<LookoutNoaa>>` | `noaa state` |
-| `<<LookoutPlugins>>` | `plugin list`, `table list` |
-| `<<LookoutTable>>` | `table rows` of each table that is open |
+| `<<LookoutPlugins>>` | `plugin list` |
+| `<<LookoutShips>>` | `guest ships` |
 
 ## Handling an error
 

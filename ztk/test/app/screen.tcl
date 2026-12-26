@@ -105,7 +105,7 @@ proc core::screen {} {
     namespace eval ::lan { variable now {} on 1 }
     namespace eval ::core {
         variable state open opens 1 cores 1 building 0 withdrawn 0 view {-76.4767 38.9763 14 0} scale 25000.0 overscale 1.0 follow off courseup off
-        variable water [lrepeat 48 60] outdated {} fix {state live lon -76.4596 lat 38.9671} pins {} pinned {640 300} at {-76.4663 38.9702} symbol {} objects {} alerts {} danger {} remembered 0 plugins $::plugins table {} open 0 file {} config {} answer reconnecting scheme day mariner {} languages {} charts {} sets {} noaa {} here {} online {} pictures {} layers {} alone 0 added {} hull {} byhand 0 setup_done 0 setup_full 0 setup_guests {} news {} ships {{} {}} refuses {} old {} kept {} number 0 progress {state idle path {} done 0 total 0 chart {} reason {}} marks {} on {} full 0
+        variable water [lrepeat 48 60] outdated {} fix {state live lon -76.4596 lat 38.9671} pins {} pinned {640 300} at {-76.4663 38.9702} symbol {} objects {} alerts {} danger {} remembered 0 plugins $::plugins file {} config {} answer reconnecting scheme day mariner {} languages {} charts {} sets {} noaa {} here {} online {} pictures {} layers {} alone 0 added {} hull {} byhand 0 setup_done 0 setup_full 0 setup_guests {} news {} ships {{} {}} refuses {} old {} kept {} number 0 progress {state idle path {} done 0 total 0 chart {} reason {}} marks {} on {} full 0
     }
     boat {value 2.675 age 0.4 state live} {value 327.2 age 0.4 state live} {value 5.42 age 0.8 state live}
     does chart {verb args} {
@@ -213,7 +213,6 @@ proc core::screen {} {
         }
         {*}[lindex $args end] ok [switch $verb list core::plugins inspect { set ::core::file } default { string cat "" }]
     }
-    # ::core::table has the rows. The stand-in turns them when a page asks for it.
     # What a plugin of the app asks the core. ::core::refuses has the calls that fail, and
     # each connection gets the next number. ::core::news has the events of `take`.
     does guest {verb args} {
@@ -227,17 +226,6 @@ proc core::screen {} {
                 if {$what in $::core::refuses} { {*}[lindex $args end] error "it was refused" } elseif {$what eq "load"} { {*}[lindex $args end] ok $::core::kept } else { {*}[lindex $args end] ok [incr ::core::number] }
             }
         }
-    }
-    does table {verb args} {
-        if {$verb eq "open"} { set ::core::open [lindex $args 2]; return }
-        if {$verb eq "list"} {
-            {*}[lindex $args end] ok [expr {$::core::table eq "none" ? "" : {{plugin org.beetlebug.ais key targets title "AIS Targets" menu Vessels sort cpa down 0 columns {
-                {key name label Ship type text} {key mmsi label MMSI type text} {key range label Range type distance} {key brg label Bearing type bearing}
-                {key sog label SOG type speed} {key cpa label CPA type distance} {key tcpa label TCPA type duration} {key state label {} type flag}}}}}]
-            return
-        }
-        set rows [expr {$::core::open ? $::core::table : ""}]
-        {*}[lindex $args end] ok [expr {[dict get $args -down] ? [lreverse $rows] : $rows}]
     }
     # The core gives each key of a set, and a test only those that it is about.
     does library {verb args} {
@@ -332,7 +320,8 @@ proc screen_on {device args} {
     after cancel $::table::next
     after cancel $::pick::next
     after cancel $::tip::next
-    foreach {name value} {all {} rows {} known 0 at {} next ""} { set ::table::$name $value }
+    foreach {name value} {rows {} watched 0 early 1 sort cpa down 0 next ""} { set ::table::$name $value }
+    set ::guest::judged {}
     foreach {name value} {all {} known 0 next ""} { set ::plugin::$name $value }
     set ::noaa::aim ""
     set ::noaa::seen {0 0}
@@ -360,3 +349,19 @@ set ::buoy {
     source {} footnote "" raw {}
 }
 set ::area { title "Depth area" subtitle "3.6 to 5.4 m" chip "" class DEPARE cell US5MD1MC empty attributes notes {} rows {} source {} footnote "" raw {} }
+
+# The ships around the boat, and what the plugin says of them: {MMSI NAME LON LAT SPEED CPA
+# TCPA STATE} for each one, with NaN for what nobody knows. With `watched` 0 no plugin looks.
+proc sea {ships {watched 1}} {
+    set fields {}
+    set names {}
+    set judged {}
+    foreach ship $ships {
+        lassign $ship mmsi name lon lat speed cpa tcpa state
+        lappend fields $mmsi $lat $lon $speed NaN NaN 1 -1 0 0 0 0 0
+        dict set names $mmsi $name
+        lappend judged $mmsi $cpa $tcpa $state
+    }
+    set ::core::ships [list $fields $names]
+    set ::guest::judged [expr {$watched ? [list org.beetlebug.ais $judged] : {}}]
+}

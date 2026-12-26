@@ -7,6 +7,10 @@
 # never lag behind it. This file keeps each item and sends what changed, 30 times each
 # second at most. The core has the names of the colors, so they change at night with no
 # word of the plugin.
+#
+# The work thread runs the procs of `drawing` itself. It keeps its items, makes their JSON,
+# and gives the window one batch for the chart (`Drawn`). So 200 ships that move hold up no
+# frame of the window.
 
 namespace eval guest {
     # ID -> N -> its fields, and ID,N -> 1 for what changed since the last batch
@@ -14,15 +18,18 @@ namespace eval guest {
     variable changed
     array set changed {}
     variable item_next 0
-    # ID -> the `timer` of the next batch, and `until`, when it goes at the latest
+    # ID -> the `after` of the next batch
     variable sends {}
+    # What the thread has of this file too
+    variable drawing {Item Within Points Field Json Pick Quote Edge}
     # The number of the core: another one has none of the drawings
     variable cores ""
     # The color of an item -> the name of the core
     variable tokens {boat ownship ship target danger target_danger track track port layline_port starboard layline_stbd warning warning own track}
     # A sign -> what the core draws, and the same for an old one
     variable signs {
-        boat {ownship ownship_old} ship {target target_old} aid {aton aton_old} distress {distress distress}
+        boat {ownship ownship_old} ship {target target_old} aid {aton aton_old}
+        virtual-aid {aton_virtual aton_old} distress {distress distress}
     }
     # What a plugin may have on the chart
     variable most_items 2000
@@ -48,7 +55,7 @@ proc guest::Item {id fields} {
     variable most_items
     if {[dict exists $items $id] && [dict size [dict get $items $id]] >= $most_items} { return -code error "a plugin has $most_items items on the chart at most" }
     variable part
-    dict set items $id [incr item_next] [dict merge {old 0 follow 0 callback "" title "" lines ""} [list part $part {*}$fields]]
+    dict set items $id [incr item_next] [dict merge {old 0 follow 0 callback "" ship 0 title "" lines ""} [list part $part {*}$fields]]
     Changes $id $item_next
     return $item_next
 }
@@ -86,6 +93,7 @@ proc guest::do::item-old {id item on} { guest::Field $id $item old $on }
 proc guest::do::item-turn {id item turn} { guest::Field $id $item turn [guest::Within $turn -1e6 1e6] }
 proc guest::do::item-color {id item color} { guest::Field $id $item color $color }
 proc guest::do::item-follow {id item on} { guest::Field $id $item follow $on }
+proc guest::do::item-ship {id item mmsi} { guest::Field $id $item ship [expr {int([guest::Within $mmsi 0 999999999])}] }
 proc guest::do::item-bind {id item callback} { guest::Field $id $item callback $callback }
 proc guest::do::item-card {id item title lines} {
     guest::Field $id $item title [string range $title 0 79] lines [lmap l [lrange $lines 0 11] { string range $l 0 119 }]
@@ -103,25 +111,32 @@ proc guest::Changes {id item} {
     variable changed
     variable sends
     set changed($id,$item) 1
-    if {![dict exists $sends $id]} { dict set sends $id [dict create until [expr {[clock milliseconds] + 200}] timer [after 33 [list guest::Send $id]]] }
+    if {![dict exists $sends $id]} { dict set sends $id [after 33 [list guest::Send $id]] }
 }
 
-# 1 while the thread starts or works on an event
-proc guest::Busy {id} {
-    variable watches
-    variable early
-    if {[dict exists $early $id]} { return 1 }
-    if {[dict exists $watches $id]} { dict for {handle w} [dict get $watches $id] { if {[dict get $w busy]} { return 1 } } }
-    return 0
+# One batch of the thread is ready for the chart. The window keeps only the names of its
+# items: NEWS has N CALLBACK SHIP for each one that is new or has another of these, and GONE
+# has each N that is not there any more.
+proc guest::Drawn {id thread batch news gone} {
+    variable works
+    variable items
+    # The last words of a thread that ended
+    if {![dict exists $works $id] || [dict get $works $id] ne $thread} return
+    foreach {n callback ship} $news { dict set items $id $n [dict create part work callback $callback ship $ship] }
+    foreach n $gone { dict unset items $id $n }
+    ::lookout::chart draw plugin:$id $batch
+}
+
+proc guest::Soon {id thread ms} { after $ms [list guest::Wake $id $thread] }
+proc guest::Wake {id thread} {
+    variable works
+    if {[dict exists $works $id] && [dict get $works $id] eq $thread} { thread::send -async $thread Later }
 }
 
 proc guest::Send {id} {
     variable items
     variable changed
     variable sends
-    # What one event draws comes in one frame, so it waits for the end of the event, but
-    # no longer than a person would see.
-    if {[Busy $id] && [clock milliseconds] < [dict get $sends $id until]} { dict set sends $id timer [after 5 [list guest::Send $id]]; return }
     dict unset sends $id
     set set {}
     set del {}
@@ -207,7 +222,9 @@ proc guest::Quote {text} {
 # All items once more: after another chart, and in the colors of another look
 proc guest::Redraw {} {
     variable items
-    dict for {id all} $items { foreach n [dict keys $all] { Changes $id $n } }
+    variable works
+    dict for {id thread} $works { thread::send -async $thread [list Redraw [Shade card]] }
+    dict for {id all} $items { dict for {n item} $all { if {[dict get $item part] eq "panel"} { Changes $id $n } } }
 }
 proc guest::Charts {} {
     variable cores
@@ -221,7 +238,7 @@ proc guest::Erase {id part} {
     variable sends
     if {![dict exists $items $id]} return
     dict for {n item} [dict get $items $id] { if {[dict get $item part] eq $part} { do::item-delete $id $n } }
-    if {[dict exists $sends $id]} { after cancel [dict get $sends $id timer]; Send $id }
+    if {[dict exists $sends $id]} { after cancel [dict get $sends $id]; Send $id }
 }
 
 # ---- A tap on an item
@@ -233,6 +250,12 @@ proc guest::Tapped {name} {
     set item [dict get $items $id $n]
     if {[dict get $item callback] eq ""} return
     Once $id [dict get $item part] [dict get $item callback]
+}
+
+# The core's name of the sign that is this ship, or "" when no plugin draws it
+proc guest::Ship {mmsi} {
+    variable items
+    dict for {id all} $items { dict for {n item} $all { if {[dict get $item ship] == $mmsi} { return plugin:$id/$n } } }
 }
 
 # ---- What the chart shows

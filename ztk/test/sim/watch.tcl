@@ -112,8 +112,7 @@ proc look {} {
     # Once a second, as the page of the vessels does. More costs a whole processor.
     if {$::ships && [clock milliseconds] - $::asked >= 1000} {
         set ::asked [clock milliseconds]
-        ::lookout::table open org.beetlebug.ais targets 1
-        ::lookout::table rows org.beetlebug.ais targets -command listed
+        listed [table::Read]
     }
     set alarms [lmap a [::lookout::alert list] { list [dict get $a body] [dict get $a acknowledged] }]
     say "alarm [clock milliseconds] [json $alarms] [json [list [words .alert]]]"
@@ -122,16 +121,15 @@ proc look {} {
 proc json {rows} {
     return "\[[join [lmap r $rows { set _ "\[[join [lmap v $r { set _ "\"[string map {\\ \\\\ \" \\\" \n " "} $v]\"" }] ,]\]" }] ,]\]"
 }
-proc listed {status rows args} {
-    if {$status ne "ok"} return
+proc listed {rows} {
     set ::listed {}
     foreach r $rows {
-        set id [lindex [dict get $r cells] 1]
+        set id [dict get $r id]
         # The course is on the card of a ship, and not in the list.
-        lookout::pick symbol -id org.beetlebug.ais/t$id -command [list carded $id]
+        lookout::pick symbol -id [guest::Ship $id] -command [list carded $id]
         if {[info exists ::courses($id)]} { lappend ::listed [list $id {*}[dict get $r at] $::courses($id)] }
     }
-    say "ships [clock milliseconds] [json [lmap r $rows { concat [dict get $r at] [lrange [dict get $r cells] 1 end] }]]"
+    say "ships [clock milliseconds] [json [lmap r $rows { concat [dict get $r at] [lmap key {id range bearing speed cpa tcpa flag} { dict get $r $key }] }]]"
 }
 proc carded {id status card args} {
     foreach row [expr {$status eq "ok" && $card ne "" ? [dict get $card rows] : ""}] {

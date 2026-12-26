@@ -145,7 +145,7 @@ proc plugin::Boat {} {
 }
 
 proc plugin::Ships {} {
-    page::to "Ships around you" "A list, with the closest pass first" "" {page::go Table "" ""}
+    page::to "Ships around you" "A list, with the closest pass first" "" {page::go Table}
     Section vessels
 }
 

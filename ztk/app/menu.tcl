@@ -34,7 +34,7 @@ proc menu::more {small} { expr {[winfo exists .bar.buttons.more] && ($small || !
 proc menu::More {} {
     page::to "Go to a place" "" "" goto::place 0 icon-none
     if {[commands::can fit]} { page::to [commands::text fit] "" "" {menu::Leave fit} 0 icon-none }
-    page::to [commands::text vessels] "" "" {page::go Table "" ""}
+    page::to [commands::text vessels] "" "" {page::go Table}
     # The window of a phone is the whole screen.
     if {[tk windowingsystem] ni {uikit android}} { page::to [Full] "" "" {menu::Leave full} 0 icon-none }
 }

@@ -154,7 +154,7 @@ fn ship(link: *Links.Link, v: parser.Vdm) void {
         @floatFromInt(f.mmsi),
         f.lat orelse nan,
         f.lon orelse nan,
-        f.sog_mps orelse nan,
+        f.sog_mps orelse none(f, "no_sog"),
         f.cog orelse none(f, "no_cog"),
         f.heading orelse none(f, "no_heading"),
         0,

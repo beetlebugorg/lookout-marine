@@ -233,18 +233,6 @@ There are no commands that toggle. A toggle reads the value and sets the other o
 - The files go into `~/.local/share/lookout-marine/downloads/NOAA` on Linux, as in the old app, so the charts that the old app loaded are there.
 - `<<LookoutNoaa>>` says that `state` changed.
 
-**`lookout::table`**, the tables of the plugins, for example the vessels
-
-| Command | Kind | Core |
-|---|---|---|
-| `list` gives each table with its columns | Q | `lookout_tables_read` `lookout_tables_all` `lookout_table_columns` |
-| `open ID KEY BOOL` says that the table is on the screen | A | `lookout_plugin_table_open` |
-| `rows ID KEY ?-sort COLUMN? ?-down BOOL?` gives the rows in their order | Q | `lookout_table_rows_read` `lookout_table_rows_all` `lookout_table_row_cells` |
-
-- A plugin sends rows only while its table is open, so close it when the page goes.
-- A row is a dict: `id`, `at` with `lon lat` or nothing, and `cells`, one for each column. A value that nobody sent is empty, and never 0. The core gives meters, meters per second, degrees, and seconds.
-- A row with an alarm stays at the top in each order. `app/boat/tables.tcl` is the page.
-
 **`lookout::plugin`**, the plugins and their settings
 
 | Command | Kind | Core |
@@ -279,8 +267,6 @@ lookout::plugin config org.beetlebug.signalk {
 The search on the network has no command of its own. `app/boat/nearby.tcl` asks `ztcl::device services` for each type in `services` while the page "Boat data" is open. `src/nearby.zig` has the list of the types that the app may look for, and `NSBonjourServices` of the iPhone has the same list. A new type needs both.
 
 `org.beetlebug.nmea0183` has the list `connections` with `host` and `port` for a gateway with NMEA 0183.
-
-**`lookout::table`**, the tables of the plugins, such as the list of vessels: `list`, `open ID KEY BOOL`, `rows ID KEY`. Core: `lookout_tables_read` `lookout_tables_all` `lookout_plugin_table_open` `lookout_table_rows_read` `lookout_table_rows_all`.
 
 **`lookout::alert`**: `list` is state, because an alarm may not wait for a question. `app/alarm/banner.tcl` shows it, and `app/alarm/sound.tcl` sounds an alarm with `ztcl::audio` (`src/sound.zig`). `ack ID` is an action. `show ID X0 Y0 X1 Y1` is one too: it moves the chart so that the vessel and the boat both lie in this box of the widget. `place ID -command CMD` is a question: the places of its `vessel` and of the `boat` in the widget, in points, and no key for one that nobody knows. An alert is a dict: `id`, `severity` (`notice`, `warning`, `alarm`), `title`, `body`, `plugin`, `raised` in seconds since 1970, `ended` when the danger is over and nobody answered yet, else 0, `acknowledged`, and `place`, 1 when the core knows where its vessel is. The order is of the core: the first one is the most urgent. An alert stays in the list after `ack`, until the danger is over. Core: `lookout_alerts_read` `lookout_alerts_all` `lookout_plugin_alert_ack`.
 
@@ -320,8 +306,7 @@ An event says "this changed, read it again". It has no data. Events of the same 
 | `<<LookoutRaster>>` | `raster list` |
 | `<<LookoutOnline>>` | `online list`, `online state`, a picture that was not ready |
 | `<<LookoutNoaa>>` | `noaa state` |
-| `<<LookoutPlugins>>` | `plugin config`, `table list` |
-| `<<LookoutTable>>` | `table rows` of the tables that are open |
+| `<<LookoutPlugins>>` | `plugin config` |
 | `<<LookoutGuests>>` | `guest take`: a connection of a plugin that the app runs has something new |
 | `<<LookoutShips>>` | `guest ships` |
 

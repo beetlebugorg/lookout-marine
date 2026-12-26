@@ -68,8 +68,9 @@ interface lookout {
     // After a change, and when a ship goes away. A ship gets old with no event.
     ships-watch: func(c: callback) -> handle;
     // Gives one ship with its 13 fields. NaN leaves a field as it is, and so does an
-    // empty name. Infinity as the course or the heading says that the ship has none now:
-    // with an old course, an alarm of a collision can stay away. The core finds a beacon of distress by its MMSI.
+    // empty name. Infinity as the speed, the course, or the heading says that the ship has
+    // none now: with an old one, an alarm of a collision can stay away. The core finds a
+    // beacon of distress by its MMSI.
     ship-publish: func(source: string, name: string, fields: list<f64>) -> bool;
 
     // ---- The layer on the chart. Right: draw ----------------------------------------
@@ -79,7 +80,7 @@ interface lookout {
     // app moves it with the chart in the same frame. The names are those of the
     // canvas of `tk`.
     enum color { boat, ship, danger, track, port, starboard, warning, own }
-    enum sign { boat, ship, aid, distress, mark, dot, ring }
+    enum sign { boat, ship, aid, virtual-aid, distress, mark, dot, ring }
     layer-line: func(points: list<f64>, c: color, width: f64, dash: bool) -> item;
     layer-area: func(points: list<f64>, c: color, opacity: f64) -> item;
     layer-sign: func(s: sign, lat: f64, lon: f64, turn: f64, c: color) -> item;
@@ -93,6 +94,9 @@ interface lookout {
     // The item moves with the boat between two positions of the GPS. A sign and a text stand
     // on the boat then. A line keeps its shape, and its first point is on the boat.
     item-follow: func(i: item, on: bool);
+    // The sign is this ship. Its alarm and its row on the page "Ships around you" then open
+    // its card.
+    item-ship: func(i: item, mmsi: f64);
     // A tap on a sign or a text. The app shows its card too: the title, or the name of
     // the plugin, and the lines. "Speed: 5 kn" is a line with a name.
     item-bind: func(i: item, c: callback);
@@ -132,6 +136,12 @@ interface lookout {
     // Its reason is over. Only the person puts away an alarm that sounded, and `text`, if
     // there is one, says what happened: "The ship passed at 0.4 nm".
     alarm-over: func(key: string, text: string);
+    // What the plugin found out about each ship, for the page "Ships around you". Each call
+    // replaces the last one. A ship has four numbers: its MMSI, how near it comes in meters,
+    // the seconds until then, and the number of its state. NaN is unknown. The page has the
+    // ships of this list, and those with `danger` stand first.
+    enum ship-state { fine, old, warning, danger }
+    ships-judge: func(fields: list<f64>);
 
     // ---- The network. Rights: tcp, udp, http, web-socket, each with its hosts ----------
 

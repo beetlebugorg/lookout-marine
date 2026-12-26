@@ -26,6 +26,10 @@ namespace eval guest {
     variable sources {}
     # ID -> KEY -> the key of the alarm in the core
     variable alarms {}
+    # ID -> KEY -> the text of an alarm that the core did not take yet
+    variable rings {}
+    # ID -> MMSI METERS SECONDS STATE for each ship, as `ships-judge` gave it
+    variable judged {}
     # {FIELDS NAMES} of the last <<LookoutShips>>
     variable ships {{} {}}
     # What may wait for a plugin that does not keep up
@@ -84,7 +88,7 @@ proc guest::Leave {id fault} {
             after 0 [list guest::Lost $id $handle]
         }
     }
-    foreach v {places stores sources alarms} { dict unset ::guest::$v $id }
+    foreach v {places stores sources alarms rings judged} { dict unset ::guest::$v $id }
 }
 
 proc guest::Lost {id handle} { if {[dict exists $::guest::watches $id $handle]} { Hear $id $handle closed 0 "it was switched off" } }
@@ -189,7 +193,7 @@ proc guest::do::ship-publish {id source name fields} {
     foreach {key value} [list lat $lat lon $lon sog $speed cog $course heading $heading] {
         if {$value == $value && $value ni {Inf -Inf}} { append json ",\"$key\":$value" }
         # The ship has none now, which is not the same as a report that leaves it out.
-        if {$value eq "Inf" && $key in {cog heading}} { append json ",\"$key\":null" }
+        if {$value eq "Inf" && $key in {sog cog heading}} { append json ",\"$key\":null" }
     }
     foreach {key value} [list aton $aid virtual $virtual off_position $off under_test $test] {
         if {$value == $value} { append json ",\"$key\":[expr {$value != 0 ? "true" : "false"}]" }
@@ -201,6 +205,7 @@ proc guest::do::ship-publish {id source name fields} {
 }
 
 proc guest::do::ships {id} { return [lindex $::guest::ships 0] }
+proc guest::do::ships-named {id} { return $::guest::ships }
 proc guest::do::ship-name {id mmsi} { return [dict getdef [lindex $::guest::ships 1] [expr {$mmsi == $mmsi ? int($mmsi) : 0}] ""] }
 proc guest::do::ships-watch {id callback} { guest::Ships; guest::Watch $id ships $callback }
 proc guest::Ships {} { variable ships [::lookout::guest ships]; Tell ships }
@@ -213,13 +218,36 @@ proc guest::do::alarm {id key level title text mmsi} {
     set full $key
     if {$mmsi >= 1 && $mmsi <= 999999999} { append full :[expr {int($mmsi)}] }
     dict set ::guest::alarms $id $key $full
-    ::lookout::guest call $id alarm 0 "{\"key\":[guest::Quote $full],\"severity\":\"$level\",\"title\":[guest::Quote $title],\"body\":[guest::Quote $text]}" ""
+    guest::Ring $id $key "{\"key\":[guest::Quote $full],\"severity\":\"$level\",\"title\":[guest::Quote $title],\"body\":[guest::Quote $text]}"
     return 1
+}
+# The core has room for so many alarms, and it can refuse one while nobody answers the ones
+# before. No alarm may get lost, so this one tries again until its reason is over.
+proc guest::Ring {id key json} {
+    dict set ::guest::rings $id $key $json
+    ::lookout::guest call $id alarm 0 $json "" -command [list guest::Rang $id $key $json]
+}
+proc guest::Rang {id key json status args} {
+    variable rings
+    if {![dict exists $rings $id $key] || [dict get $rings $id $key] ne $json} return
+    if {$status eq "ok"} { dict unset rings $id $key; return }
+    after 5000 [list guest::Rerun $id $key $json]
+}
+proc guest::Rerun {id key json} {
+    variable rings
+    if {[dict exists $rings $id $key] && [dict get $rings $id $key] eq $json} { Ring $id $key $json }
 }
 proc guest::do::alarm-over {id key text} {
     if {![dict exists $::guest::alarms $id $key]} return
     ::lookout::guest call $id alarm-over 0 "{\"key\":[guest::Quote [dict get $::guest::alarms $id $key]],\"body\":[guest::Quote $text]}" ""
     dict unset ::guest::alarms $id $key
+    dict unset ::guest::rings $id $key
+}
+
+# What a plugin found out about the ships, for the page "Ships around you"
+proc guest::do::ships-judge {id fields} {
+    if {[llength $fields] % 4} { return -code error "a ship has 4 fields here" }
+    dict set ::guest::judged $id $fields
 }
 
 # ---- Connections

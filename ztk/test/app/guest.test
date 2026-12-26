@@ -577,7 +577,126 @@ test guest-30 {a Signal K server: the plugin asks for the stream, and gives its 
     set all
 } -cleanup unplug -result {{{"url":"ws://10.0.0.5:3000/signalk/v1/stream"}} 1 {{{"updates":[{"path":"navigation.position","value":{"lat":38.9763,"lon":-76.4767}}]}} {{"updates":[{"path":"navigation.speedOverGround","value":2.5}]}}} {{{"targets":[{"mmsi":899000002,"lat":38.9,"lon":-76.4,"sog":5.0}]}}}}
 
-test guest-31 {a ship that says that it has no course is not one that says nothing about it} -setup { bare {rights {write-ships}} } -body {
-    foreach course {90 Inf NaN} { guest::Call p work ship-publish main "" [list 899000001 NaN NaN NaN $course NaN 0 -1 NaN NaN NaN NaN NaN] }
-    lmap c [asked ships] { regexp {"cog":\w+} [lindex $c 1] cog; if {![string match {*"cog"*} [lindex $c 1]]} { set cog - }; set cog }
-} -cleanup unbare -result {{"cog":90} {"cog":null} -}
+test guest-31 {a ship that says that it has no speed or course is not one that says nothing about it} -setup { bare {rights {write-ships}} } -body {
+    foreach v {90 Inf NaN} { guest::Call p work ship-publish main "" [list 899000001 NaN NaN $v $v NaN 0 -1 NaN NaN NaN NaN NaN] }
+    lmap c [asked ships] { regexp -all -inline {"(?:sog|cog)":\w+} [lindex $c 1] }
+} -cleanup unbare -result {{{"sog":90} {"cog":90}} {{"sog":null} {"cog":null}} {}}
+
+# ---- The ships and the collision alarm
+
+# The ships that the core has: {MMSI NAME LAT LON SPEED COURSE HEADING AGE ?FIELD VALUE ...?}
+proc hear_ships {args} {
+    set fields {}
+    set names {}
+    foreach ship $args {
+        set more [lassign $ship mmsi name lat lon speed course heading age]
+        set f [dict merge {kind -1 aid 0 virtual 0 off NaN distress 0 test NaN} $more]
+        lappend fields $mmsi $lat $lon $speed $course $heading $age {*}[lmap k {kind aid virtual off distress test} { dict get $f $k }]
+        dict set names $mmsi $name
+    }
+    set ::core::ships [list $fields $names]
+    core::tell Ships
+}
+proc rang {} { lmap c [asked alarm] { set a [ztcl::json parse [lindex $c 1]]; list [dict get $a key] [dict get $a severity] [dict get $a body] } }
+proc found {} { lmap {mmsi cpa tcpa state} [dict getdef $::guest::judged org.beetlebug.ais {}] { list [expr {int($mmsi)}] [expr {int($state)}] } }
+proc says_ships {} { guest::Says org.beetlebug.ais }
+# The boat goes north with 5 m/s.
+proc under_way {} { boat {state live age 0 lon -76 lat 39} speedOverGround 5 courseOverGroundTrue 0 }
+# Comes from the north, and will hit the boat in 3 minutes
+set ::comes {899000001 ANNE 39.02 -76 5 180 180 1}
+
+test guest-34 {a ship on a collision course is red and rings one time, and one that goes away does not} -setup {
+    source_on ais none {} alarm
+    under_way
+} -body {
+    hear_ships $::comes {899000002 "" 39.02 -76.01 5 0 NaN 1}
+    set all [list [soon "2 targets, 1 in CPA alarm" says_ships] [rang] [found]]
+    soon 5 { llength [scene] }
+    lappend all [lmap s [scene] { lindex $s 2 }]
+    # The same news once more is no new alarm.
+    hear_ships $::comes
+    lappend all [soon "1 targets, 1 in CPA alarm" says_ships] [llength [rang]] [soon 3 { llength [scene] }]
+    # The list and the alarm find its sign.
+    lappend all [string match plugin:org.beetlebug.ais/* [guest::Ship 899000001]] [guest::Ship 899000002]
+} -cleanup unplug -result {{2 targets, 1 in CPA alarm} {{cpa:899000001:899000001 alarm {ANNE is closing inside your CPA limit}}} {{899000001 3} {899000002 0}} {{target 1.7 2} {target_danger 1.7 2} {target_danger 1.7 2} {target 0.0} {target 180.0}} {1 targets, 1 in CPA alarm} 1 3 1 {}}
+
+test guest-35 {an old ship that was dangerous stays red with no lines, and its card has the words of the ruling} -setup {
+    source_on ais none {} alarm
+    under_way
+} -body {
+    hear_ships $::comes
+    soon 3 { llength [scene] }
+    hear_ships [lreplace $::comes 7 7 70]
+    set all [list [soon {{symbol fixed {target_old 180.0}}} scene] [found] [llength [rang]]]
+    set o [lindex [dict get [ztcl::json parse [drawn]] set] end]
+    lappend all [dict get $o color] [dict get $o pick title] [lmap row [dict get $o pick rows] { lindex $row 0 }]
+    hear_ships
+    lappend all [soon {} scene] [soon {} found]
+} -cleanup unplug -result {{{symbol fixed {target_old 180.0}}} {{899000001 3}} 1 target_danger ANNE {MMSI SOG COG HDG CPA TCPA Age} {} {}}
+
+test guest-36 {what makes the alarm silent stands on the chart: no course of the boat, no position, and the switch of the person} -setup {
+    source_on ais none {} alarm
+} -body {
+    boat {state none}
+    hear_ships $::comes
+    set all [list [soon "1 targets, no own position: no CPA" says_ships]]
+    boat {state live age 0 lon -76 lat 39} speedOverGround 5
+    lappend all [soon "No own course: no collision alarm" says_ships] [lindex [dict get $::guest::statuses org.beetlebug.ais main] 0] [rang]
+    guest::Choose org.beetlebug.ais cpa_alarm 0
+    under_way
+    lappend all [soon "1 targets, alarms off" says_ships] [rang]
+    guest::Choose org.beetlebug.ais cpa_alarm 1
+    lappend all [soon "1 targets, 1 in CPA alarm" says_ships] [llength [rang]]
+} -cleanup unplug -result {{1 targets, no own position: no CPA} {No own course: no collision alarm} notice {} {1 targets, alarms off} {} {1 targets, 1 in CPA alarm} 1}
+
+test guest-37 {a person in the water, a buoy that left its place, and one that is only on the radio} -setup {
+    source_on ais none {} alarm
+    under_way
+} -body {
+    hear_ships {972899001 "" 39.5 -76 NaN NaN NaN 5 distress 1} {993899001 "" 39.1 -76 NaN NaN NaN 5 aid 1 kind 14 off 1} {993899002 "" 39.1 -76.1 NaN NaN NaN 5 aid 1 kind 14 virtual 1}
+    set all [list [soon 3 { llength [scene] }] [lmap s [scene] { lindex $s 2 0 }] [found]]
+    lappend all [lmap r [rang] { lrange $r 0 1 }]
+} -cleanup unplug -result {3 {aton aton_virtual distress} {{972899001 3} {993899001 2} {993899002 0}} {{distress:972899001:972899001 alarm} {aton:993899001:993899001 warning}}}
+
+test guest-38 {with more ships than the chart takes, the person in need and the nearest are there, and the chart says that some are missing} -setup {
+    source_on ais none {} alarm
+    under_way
+} -body {
+    # The far ones first, so the order of the core does not help.
+    for {set i 1} {$i <= 299} {incr i} { lappend many [list [expr {899001000 - $i}] "" [expr {39 + (300 - $i) * .01}] -76 0 0 0 5] }
+    hear_ships {*}$many {972899001 "" 45 -76 NaN NaN NaN 5 distress 1}
+    set all [list [soon "Only 256 of 300 ships shown" says_ships]]
+    set there [lmap f [found] { lindex $f 0 }]
+    lappend all [llength $there] [expr {972899001 in $there}] [expr {899000701 in $there}] [expr {899000999 in $there}]
+} -cleanup unplug -result {{Only 256 of 300 ships shown} 256 1 1 0}
+
+test guest-39 {an alarm that the core has no room for tries again, and the end of its reason ends that} -setup {
+    bare {rights alarm}
+    set was [info body guest::Rang]
+    proc guest::Rang {id key json status args} [string map {5000 50} $was]
+} -body {
+    set ::core::refuses alarm
+    guest::Call p panel alarm drags alarm "The anchor drags" "" 0
+    set all [list [soon 3 { expr {min(3, [llength [asked alarm]])} }]]
+    set ::core::refuses {}
+    soon {} { set ::guest::rings }
+    lappend all [dict getdef $::guest::rings p {}]
+    set ::core::refuses alarm
+    guest::Call p panel alarm drags alarm "The anchor drags" "" 0
+    guest::Call p panel alarm-over drags ""
+    after 200 {set ::go 1}; vwait ::go
+    set n [llength [asked alarm]]
+    after 200 {set ::go 1}; vwait ::go
+    lappend all [expr {[llength [asked alarm]] - $n}]
+} -cleanup { proc guest::Rang {id key json status args} $was; set ::core::refuses {}; unbare } -result {3 {} 0}
+
+test guest-40 {a plugin with no right to raise an alarm says so on the chart} -setup {
+    source_on ais none {} alarm
+    guest::allow org.beetlebug.ais alarm 0
+    guest::Rest org.beetlebug.ais
+    guest::Work org.beetlebug.ais
+    under_way
+} -body {
+    hear_ships $::comes
+    list [soon "Ships cannot raise an alarm" says_ships] [lindex [dict get $::guest::statuses org.beetlebug.ais main] 0] [rang] [found]
+} -cleanup unplug -result {{Ships cannot raise an alarm} notice {} {}}

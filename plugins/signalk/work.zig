@@ -154,7 +154,7 @@ fn read(link: *Links.Link, bytes: []const u8) void {
                     @floatFromInt(ship.mmsi),
                     ship.lat orelse nan,
                     ship.lon orelse nan,
-                    ship.sog orelse nan,
+                    ship.sog orelse none(ship, "no_sog"),
                     ship.cog orelse none(ship, "no_cog"),
                     ship.heading orelse none(ship, "no_heading"),
                     seconds(s.age(ship.at_ms)),

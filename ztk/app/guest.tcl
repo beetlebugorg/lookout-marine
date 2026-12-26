@@ -60,14 +60,14 @@ namespace eval guest {
     foreach {right names} {
         read-boat {value age health-of watch position reading}
         draw {
-            layer-line layer-area layer-sign layer-text item-coords-set item-old item-turn item-color item-follow item-bind item-card
-            item-delete view view-watch
+            layer-line layer-area layer-sign layer-text item-coords-set item-old item-turn item-color item-follow item-ship item-bind
+            item-card item-delete view view-watch
         }
         panel bar
         write-boat {publish publish-position}
-        read-ships {ships ship-name ships-watch}
+        read-ships {ships ship-name ships-watch ships-named}
         write-ships ship-publish
-        alarm {alarm alarm-over}
+        alarm {alarm alarm-over ships-judge}
         tcp tcp
         udp udp
         web-socket web-socket
@@ -330,7 +330,10 @@ proc guest::Work {id} {
     if {![dict exists $plugin work] || ![dict get $plugin work] || [dict exists $works $id] || [dict exists $stopped $id] || [Asks $id]} return
     if {![Place $id [list guest::Work $id]]} return
     set script "[ztk::wasm::worker]\n[list set id $id]\n[list set window [thread::id]]\n$worker"
-    foreach name $near { append script [list proc guest::do::$name [info args do::$name] [info body do::$name]] \n }
+    foreach name $near { append script [Copy do::$name] }
+    foreach name $::guest::drawing { append script [Copy $name] }
+    foreach name {tokens signs most_items most_points} { append script [list set guest::$name [set ::guest::$name]] \n }
+    append script [list proc guest::Name id [list return [Name $id]]] \n [list set guest::card [Shade card]] \n [list set guest::refused [Refused $id]]
     if {[catch { thread::create -memory 64000000 "$script\nthread::wait" } thread]} { Fault $id $thread; return }
     dict set works $id $thread
     dict set early $id {}
@@ -338,12 +341,43 @@ proc guest::Work {id} {
     thread::send -async $thread [list Begin [list -start work_init -compute $compute -interface [list [Wit] lookout] -data [dict get $plugin module]]]
 }
 
+# A proc as a script that makes it again
+proc guest::Copy {name} { return "[list proc guest::$name [info args $name] [info body $name]]\n" }
+
+# FUNCTION -> the right that it lacks
+proc guest::Refused {id} {
+    variable rights
+    variable all
+    set refused {}
+    dict for {name right} $rights { if {$right ne "none" && ($right ni [dict get $all $id rights] || ![Allowed $id $right])} { dict set refused $name $right } }
+    return $refused
+}
+
 # What the thread runs beside the host of ztk. A value of the boat that came with the
 # event is here already. Each other function goes to the window.
 set guest::worker {
-    namespace eval guest { variable held {}; variable data {}; variable event {}; namespace eval do {} }
+    namespace eval guest {
+        variable held {}
+        variable data {}
+        variable event {}
+        # The names of the ships of the last `ships`
+        variable names {}
+        # Its items on the chart, and N -> 1 for what this event changed
+        variable items {}
+        variable changed
+        array set changed {}
+        # N -> {CALLBACK SHIP}, as the window has it, and when the last batch went
+        variable told {}
+        variable drew 0
+        variable waits 0
+        variable part work
+        # The panel counts from 1.
+        variable item_next 1000000000
+        namespace eval do {}
+    }
     proc Window {what args} { thread::send $::window [list guest::Call $::id work $what {*}$args] }
     proc lookout {what args} {
+        if {[dict exists $guest::refused $what]} { return -code error "it has no right to [dict get $guest::refused $what]" }
         if {[info procs ::guest::do::$what] ne ""} { return [guest::do::$what $::id {*}$args] }
         return [Window $what {*}$args]
     }
@@ -352,13 +386,54 @@ set guest::worker {
         if {![dict exists $held $path]} { dict set held $path [::Window reading $path] }
         return [dict get $held $path]
     }
+    proc guest::do::ships {id} { lassign [::Window ships-named] fields ::guest::names; return $fields }
+    proc guest::do::ship-name {id mmsi} { dict getdef $::guest::names [expr {$mmsi == $mmsi ? int($mmsi) : 0}] "" }
     proc Tell {args} { thread::send -async $::window $args }
+    proc guest::Changes {id item} { variable changed; set changed($item) 1 }
+    proc guest::Shade {shade} { variable card; return $card }
+    # Gives the window what is new on the chart (`guest::Drawn`): what one event draws comes
+    # in one frame, and 30 times each second at most.
+    proc Draw {} {
+        upvar #0 guest::changed changed guest::items items guest::told told guest::drew drew
+        if {![array size changed]} return
+        set wait [expr {$drew + 33 - [clock milliseconds]}]
+        if {$wait > 0} {
+            # The clock of the window wakes this thread, which has no `after`.
+            if {!$guest::waits} { set guest::waits 1; Tell guest::Soon $::id [thread::id] $wait }
+            return
+        }
+        set drew [clock milliseconds]
+        set set {}
+        set del {}
+        set news {}
+        set gone {}
+        foreach n [lsort -integer [array names changed]] {
+            if {![dict exists $items $::id $n]} {
+                if {[dict exists $told $n]} { dict unset told $n; lappend gone $n; lappend del "\"$n\"" }
+                continue
+            }
+            set item [dict get $items $::id $n]
+            lappend set [guest::Json $::id $n $item]
+            set names [list [dict get $item callback] [dict get $item ship]]
+            if {![dict exists $told $n] || [dict get $told $n] ne $names} { dict set told $n $names; lappend news $n {*}$names }
+        }
+        array unset changed
+        if {$set ne "" || $del ne ""} { Tell guest::Drawn $::id [thread::id] "{\"set\":\[[join $set ,]\],\"del\":\[[join $del ,]\]}" $news $gone }
+    }
+    # The end of the event draws, if there is one.
+    proc Later {} { set guest::waits 0; if {!$::busy} Draw }
+    proc Redraw {card} {
+        set guest::card $card
+        foreach n [dict keys [dict getdef $guest::items $::id {}]] { guest::Changes $::id $n }
+        Later
+    }
     # A thread that waits for the window also takes its next messages, so an event can come
     # in the middle of another one. It waits here: a plugin does one thing at a time.
     set line {}
     set busy 1
     proc Begin {options} {
         if {[catch { ztk::wasm::run {*}$options } why]} { Tell guest::Fault $::id $why; return }
+        Draw
         Tell guest::Begun $::id
         Go
     }
@@ -375,6 +450,7 @@ set guest::worker {
         set ::guest::data $data
         if {[catch { ztk::wasm::event $callback } why]} { Tell guest::Fault $::id $why; return }
         set ::guest::held {}
+        Draw
         Tell guest::Done $::id $handle
     }
 }
@@ -388,7 +464,10 @@ proc guest::Begun {id} {
     foreach m $messages { do::tell $id $m }
 }
 
-set guest::near {value age health-of position event-data event-net event-status now clock}
+set guest::near {
+    value age health-of position event-data event-net event-status now clock
+    layer-line layer-area layer-sign layer-text item-coords-set item-old item-turn item-color item-follow item-ship item-bind item-card item-delete
+}
 
 # Ends it. A thread in a loop stops at its next step.
 proc guest::Rest {id {fault 0}} {

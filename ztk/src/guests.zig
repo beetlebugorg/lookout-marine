@@ -127,10 +127,10 @@ pub const Guests = struct {
         var names: std.ArrayList(Value) = .empty;
         for (g.ships.items) |s| {
             try numbers.appendSlice(a, &.{
-                .{ .int = s.mmsi },                    .{ .double = s.lat },                .{ .double = s.lon },
-                .{ .double = s.speed },                .{ .double = s.course },             .{ .double = s.heading },
-                .{ .double = s.age + since },          .{ .int = s.kind },                  .{ .int = s.aid },
-                .{ .int = s.virtual_aid },             .{ .int = s.off_place },             .{ .int = s.distress },
+                .{ .int = s.mmsi },           .{ .double = s.lat },    .{ .double = s.lon },
+                .{ .double = s.speed },       .{ .double = s.course }, .{ .double = s.heading },
+                .{ .double = s.age + since }, .{ .int = s.kind },      .{ .int = s.aid },
+                .{ .int = s.virtual_aid },    .{ .int = s.off_place }, .{ .int = s.distress },
                 .{ .int = s.@"test" },
             });
             if (s.name_len > 0) try names.appendSlice(a, &.{ .{ .int = s.mmsi }, .{ .str = try a.dupe(u8, s.name[0..@min(s.name_len, s.name.len)]) } });
