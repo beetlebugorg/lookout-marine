@@ -145,7 +145,7 @@ fn start(init: std.process.Init) !void {
         .gpa = gpa,
         .io = init.io,
         .api = &c.core,
-        .surface = screen.surface(),
+        .surface = screen.surface(view.arrive, view.motion),
         .answers = &answers,
         .shared = .{ .io = init.io },
         .alerts = .{ .gpa = gpa, .io = init.io },

@@ -82,12 +82,11 @@ fn showJob(x: *Chart, s: Show) void {
     const ship = spot(x, h, lon, lat);
     const boat = boatSpot(x, h) orelse ship;
 
-    var old: core.View = .{};
-    api.get_view(h, &old);
+    const old = chart.Before.at(x, h);
     const scale = scaleFor(ship, boat, s.box, api.scale_denominator(h));
     // With follow on, the next frame would take the chart back to the boat.
     api.follow_set(h, 0);
-    var v = old;
+    var v = old.v;
     api.screen_to_geo(h, @floatCast((ship[0] + boat[0]) / 2), @floatCast((ship[1] + boat[1]) / 2), &v.lon, &v.lat);
     api.set_view(h, &v);
     // The scale of a zoom depends on the latitude, so it is read at the new place.
@@ -98,8 +97,7 @@ fn showJob(x: *Chart, s: Show) void {
     const high: f64 = @floatFromInt(x.size.h);
     api.screen_to_geo(h, @floatCast(w - (s.box[0] + s.box[2]) / 2), @floatCast(high - (s.box[1] + s.box[3]) / 2), &v.lon, &v.lat);
     api.set_view(h, &v);
-    const seconds = x.glide orelse return;
-    if (seconds > 0) api.glide_from(h, &old, seconds);
+    old.glideOn();
 }
 
 /// The chart goes no nearer than this by itself. One that is nearer already stays so.

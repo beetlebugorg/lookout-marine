@@ -37,7 +37,12 @@ proc siren::Strike {} {
     set next [after [dict get $every $kind] siren::Strike]
     set before $works
     set works [expr {![catch {
-        if {[::ztcl::audio cget -device] eq "none"} { ::ztcl::audio configure -device default }
+        if {[::ztcl::audio cget -device] eq "none"} {
+            # On a phone an alarm has its own volume, and that of music can be at zero.
+            # It must be set before the device opens. An older ztcl does not have it.
+            catch { ::ztcl::audio configure -category alarm }
+            ::ztcl::audio configure -device default
+        }
         foreach {f at} [dict get $song $kind] {
             if {![dict exists $notes $f]} { dict set notes $f [::ztcl::audio load -wave square -freq $f -length 120 -attack 5 -release 5] }
             ::ztcl::audio play [dict get $notes $f] -in $at
