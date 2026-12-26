@@ -107,37 +107,57 @@ pub const Target = struct {
     }
 };
 
-/// The speed of a ship that sends none, from two of its places
+/// The speed of a ship that sends none, from its places of the last minute
 const Track = struct {
     measures: bool = false,
-    from: ?struct { lat: f64, lon: f64, ts_ms: i64 } = null,
+    /// The oldest one first
+    places: [8]Place = undefined,
+    n: usize = 0,
 
-    const long_ms = 30_000;
-    /// The error of a GPS makes no speed: a ship that came less far has no new one, until
-    /// it is this far away. Then its speed is the one of the whole time.
+    const Place = struct { lat: f64, lon: f64, ts_ms: i64 };
+    const apart_ms = 8_000;
+    const short_ms = 30_000;
+    const long_ms = 60_000;
+    /// The error of a GPS makes no speed. A ship that came less far in the last minute
+    /// stands.
     const far_m = 20.0;
     /// AIS can send no more than 102.2 knots. Faster is a place that jumped.
     const fastest_mps = 53.0;
 
-    /// The ship was at LAT, LON. The speed since the last place, when it is measured, and
-    /// `before` is the one until now.
+    /// The ship was at LAT, LON. Its speed, when it is measured, and `before` is the one
+    /// until now. The nearest place in time that is far enough away counts, so that the
+    /// time in which a ship stood makes it no slower when it goes.
     fn at(tr: *Track, lat: f64, lon: f64, ts_ms: i64, before: f64) ?f64 {
-        const f = tr.from orelse {
-            tr.from = .{ .lat = lat, .lon = lon, .ts_ms = ts_ms };
+        if (tr.n > 0 and ts_ms < tr.places[tr.n - 1].ts_ms) tr.n = 0;
+        defer tr.add(.{ .lat = lat, .lon = lon, .ts_ms = ts_ms });
+        if (!tr.measures) return null;
+        var looked: f64 = 0;
+        var k = tr.n;
+        while (k > 0 and looked < long_ms / 1000) {
+            k -= 1;
+            const f = tr.places[k];
+            if (ts_ms - f.ts_ms < short_ms) continue;
+            looked = @as(f64, @floatFromInt(ts_ms - f.ts_ms)) / 1000;
+            const east = (@mod(lon - f.lon + 180, 360) - 180) * @cos(std.math.degreesToRadians(lat));
+            const m = std.math.hypot(east, lat - f.lat) * 111_195.0;
+            if (m < far_m) continue;
+            if (m / looked <= fastest_mps) return m / looked;
+            tr.n = 0;
             return null;
-        };
-        const ms = ts_ms - f.ts_ms;
-        if (ms >= 0 and ms < long_ms) return null;
-        const east = (@mod(lon - f.lon + 180, 360) - 180) * @cos(std.math.degreesToRadians(lat));
-        const m = std.math.hypot(east, lat - f.lat) * 111_195.0;
-        const seconds = @as(f64, @floatFromInt(ms)) / 1000;
-        // It was no faster than that in the time. A slow ship keeps its speed so, and one at
-        // anchor comes to rest.
-        if (tr.measures and ms > 0 and m < far_m) return @min(before, far_m / seconds);
-        tr.from = .{ .lat = lat, .lon = lon, .ts_ms = ts_ms };
-        if (!tr.measures or ms < 0) return null;
-        const mps = m / seconds;
-        return if (mps <= fastest_mps) mps else null;
+        }
+        if (looked == 0) return null;
+        // With less than a minute to look at, all we know is that it was no faster than that.
+        return if (looked < long_ms / 1000) @min(before, far_m / looked) else 0;
+    }
+
+    fn add(tr: *Track, p: Place) void {
+        if (tr.n > 0 and p.ts_ms - tr.places[tr.n - 1].ts_ms < apart_ms) return;
+        if (tr.n == tr.places.len) {
+            std.mem.copyForwards(Place, tr.places[0 .. tr.n - 1], tr.places[1..]);
+            tr.n -= 1;
+        }
+        tr.places[tr.n] = p;
+        tr.n += 1;
     }
 };
 
@@ -337,7 +357,7 @@ pub const AisStore = struct {
                 const at = &@field(tgt, field);
                 at.* = setclock.moved(at.*, by_ms, now_ms, tgt.just_came);
             }
-            tgt.track.from = null;
+            tgt.track.n = 0;
         }
     }
 
@@ -533,6 +553,32 @@ test "a slow ship with no speed keeps the one it makes" {
         const n: f64 = @floatFromInt(i);
         try s.upsert(.{ .mmsi = 7, .lat = 39 + n * 5 / 111_195.0, .lon = 1, .no_sog = true, .ts_ms = 10_000 * @as(i64, @intCast(i)) }, 1);
         if (i >= 5) try t.expectApproxEqAbs(0.5, s.get(7).?.sog.?, 0.01);
+    }
+}
+
+test "a ship with no speed that stood for ten minutes and then comes has its speed at once" {
+    // From Iris: 3 m/s after the time at rest.
+    var s = AisStore.init(t.allocator);
+    defer s.deinit();
+    var m: f64 = 0;
+    for (0..70) |i| {
+        if (i > 60) m += 30;
+        try s.upsert(.{ .mmsi = 7, .lat = 39 + m / 111_195.0, .lon = 1, .no_sog = true, .ts_ms = 10_000 * @as(i64, @intCast(i)) }, 1);
+        const sog = s.get(7).?.sog orelse 0;
+        if (i == 60) try t.expectEqual(0, sog);
+        if (i == 61) try t.expectApproxEqAbs(1, sog, 0.01);
+        if (i >= 63) try t.expectApproxEqAbs(3, sog, 0.01);
+    }
+}
+
+test "a boat that swings slowly at its anchor stands" {
+    var s = AisStore.init(t.allocator);
+    defer s.deinit();
+    for (0..400) |i| {
+        // 60 m from side to side, in twenty minutes.
+        const off = 30 * @sin(@as(f64, @floatFromInt(i)) * std.math.tau / 120.0) / 111_195.0;
+        try s.upsert(.{ .mmsi = 7, .lat = 39 + off, .lon = 1, .no_sog = true, .ts_ms = 10_000 * @as(i64, @intCast(i)) }, 1);
+        try t.expectEqual(0, s.get(7).?.sog orelse 0);
     }
 }
 

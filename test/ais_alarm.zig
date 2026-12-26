@@ -872,6 +872,27 @@ test "a ship that stops to send its speed rings by the way it makes" {
     try waitFor(rig.log, alarmed);
 }
 
+test "a ship with no speed and no course that stood for ten minutes and then comes rings" {
+    var rig = try Rig.init(std.testing.allocator);
+    defer rig.deinit();
+    try rig.start();
+    // From Iris. The boat lies still, and the ship 900 m from it begins to move.
+    var place: [96]u8 = undefined;
+    const at = try std.fmt.bufPrint(&place, "{{\"lat\":{d:.7},\"lon\":{d:.7}}}", .{ latAt(0), base_lon });
+    try rig.vessels.set("navigation.position", at, broker.wallMs(), test_source);
+    var ship: aisstore.Update = .{ .mmsi = target_mmsi, .lat = latAt(900), .lon = base_lon, .no_sog = true, .no_cog = true, .no_heading = true, .ts_ms = broker.wallMs() - 620_000 };
+    for (0..61) |_| {
+        try rig.ais.upsert(ship, test_source);
+        ship.ts_ms += 10_000;
+    }
+    try waitForColor(&rig, target_mmsi, .target);
+    try std.testing.expect(!alarmed(rig.log));
+    ship.lat = latAt(870);
+    try rig.ais.upsert(ship, test_source);
+    try rig.vessels.set("navigation.position", at, broker.wallMs(), test_source);
+    try waitFor(rig.log, alarmed);
+}
+
 test "a ship with no course rings inside the limit, and is over when it is clear" {
     var rig = try Rig.init(std.testing.allocator);
     defer rig.deinit();
