@@ -6,6 +6,9 @@
 # alarm that it shows, or the boat, is under its place at the top. It moves only for
 # that, and never under a finger.
 #
+# A long name of the thing under the cross pushes it down (app/screen.tcl). It does not
+# go up again while an alarm waits for its answer, so OK stays where the eye saw it.
+#
 #   alarm::watch COMMAND         reads the alerts, and runs COMMAND when the
 #                                banner has another size
 #   alarm::place X Y WIDTH ROWS FOOT  shows at most ROWS of them with the middle at
@@ -46,6 +49,8 @@ namespace eval alarm {
     # True while a finger is on the glass
     variable finger 0
     variable next ""
+    # True while something is down on the banner
+    variable pressed 0
     # The timer while OK answers nothing
     variable moved ""
     # The words for the place of the vessel of each alert, by the id of the alert
@@ -64,9 +69,26 @@ proc alarm::watch {command} {
     variable shown ""
     app::on . <<LookoutAlerts>> alarm::Read
     bind all <<TouchBegan>> {+set ::alarm::finger 1}
-    bind all <<TouchEnded>> {+set ::alarm::finger 0}
+    bind all <<TouchEnded>> {+set ::alarm::finger 0; alarm::Up}
+    bind all <ButtonPress-1> {+alarm::Down %W}
+    bind all <ButtonRelease-1> {+alarm::Up}
+    variable pressed 0
     Read
 }
+
+# While a finger or a mouse button is down on the banner, the screen keeps its places
+# (app/screen.tcl). So the OK that a person pressed is still there when it goes up.
+proc alarm::Down {w} {
+    variable pressed [string match .alert* $w]
+}
+proc alarm::Up {} {
+    variable pressed
+    if {!$pressed} return
+    set pressed 0
+    # The press does its work first.
+    after idle screen::Free
+}
+proc alarm::pressed {} { variable pressed; expr {$pressed && [winfo exists .alert]} }
 
 proc alarm::Read {} {
     variable open

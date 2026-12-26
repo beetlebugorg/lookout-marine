@@ -122,7 +122,8 @@ proc hud::Say {} {
     variable lineroom
     variable linegoal
     variable lineneed
-    if {![winfo exists $what]} return
+    # The words wait too while somebody presses on an alarm (screen::Free).
+    if {![winfo exists $what] || [alarm::pressed]} return
     set status [Status]
     after cancel hud::Quiet
     if {$shown} {
