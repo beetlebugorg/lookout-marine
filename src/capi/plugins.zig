@@ -371,12 +371,16 @@ export fn lookout_guest_open(h: ?*lookout, id: [*:0]const u8, grants: [*]const u
     return 1;
 }
 
-/// The plugin ended, or had a `fault`.
+/// The plugin ended (0), or it had a `fault`: it starts again by itself (1), or it does not (2).
 export fn lookout_guest_close(h: ?*lookout, id: [*:0]const u8, fault: c_int) void {
     if (comptime !plugins_enabled) return;
     const l = locked(h);
     defer l.apiUnlock();
-    if (l.plugins) |ps| ps.guests.close(std.mem.span(id), fault != 0);
+    if (l.plugins) |ps| ps.guests.close(std.mem.span(id), switch (fault) {
+        0 => null,
+        1 => .again,
+        else => .by_hand,
+    });
 }
 
 /// One call of it. `what` is a LOOKOUT_GUEST_*. -1 when it is refused.

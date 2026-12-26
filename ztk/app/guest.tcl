@@ -427,11 +427,10 @@ proc guest::Fault {id why {options ""}} {
     dict set stopped $id $why
     record::sums $id
     record::did $id stops "" $why
-    Rest $id 1
+    Rest $id [expr {[Mend $id] ? 1 : 2}]
     variable all
     if {[dict getdef [dict get $all $id] work 0] && "alarm" in [dict get $all $id rights] && [Allowed $id alarm]} { Silent $id 1 }
     after idle [list guest::Refresh $id]
-    Mend $id
 }
 
 # The line at the top of the chart says it at once, and until the plugin says that it works
@@ -451,17 +450,19 @@ proc guest::Silence {} {
 # The boat needs its position and its alarms, so a plugin that works with no panel starts
 # again by itself: after 1, 5, and 30 seconds. One that then stops once more has a fault that
 # does not go away, and the person hears of it. Five good minutes count as a new start.
+# Gives 1 when it starts again.
 proc guest::Mend {id} {
     variable all
     variable tries
     variable pauses
-    if {![dict getdef [dict get $all $id] work 0]} return
+    if {![dict getdef [dict get $all $id] work 0]} { return 0 }
     set now [::clock milliseconds]
     lassign [dict getdef $tries $id {0 0}] n at
     if {$now - $at > 300000} { set n 0 }
     dict set tries $id [list [expr {$n + 1}] $now]
-    if {$n < [llength $pauses]} { after [lindex $pauses $n] [list guest::Return $id]; return }
+    if {$n < [llength $pauses]} { after [lindex $pauses $n] [list guest::Return $id]; return 1 }
     screen::note "[Name $id] stopped and does not start again. You can start it on the page \"Plugins\"." 1
+    return 0
 }
 proc guest::Return {id} {
     variable all
@@ -636,6 +637,7 @@ set guest::near {
 }
 
 # Ends it. A thread in a loop stops at its next step.
+# FAULT is 1 when it starts again by itself, and 2 when a person must start it.
 proc guest::Rest {id {fault 0}} {
     variable works
     variable statuses

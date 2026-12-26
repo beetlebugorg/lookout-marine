@@ -3,7 +3,8 @@
 # (`src/plugin/guest.zig`), which checks each call once more.
 #
 #   guest::Place ID          gives the plugin its place, with the rights of now
-#   guest::Leave ID FAULT    it ended, or had a fault
+#   guest::Leave ID FAULT    it ended (0), or it had a fault: it starts again by itself (1),
+#                            or a person must start it (2)
 #   guest::News              the events of all connections, after <<LookoutGuests>>
 #
 # A connection is a watch of the kind `net`, so `end` ends it, and its thread gets one

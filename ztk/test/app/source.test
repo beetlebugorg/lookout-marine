@@ -274,7 +274,7 @@ test source-18 {after a fault the plugin comes back with its connections, and th
     lappend all [ships]
 } -cleanup { set guest::pauses $was; set guest::tries {}; unplug } -result {1 0 {It had a fault} {10.0.0.5 10110} 303}
 
-test source-19 {three faults in five minutes are the end, and a fault after five good minutes counts as the first} -setup {
+test source-19 {the fourth fault in five minutes is the end, and a fault after five good minutes counts as the first} -setup {
     nmea_row
     set was $guest::pauses
     set guest::pauses {50 60 70}
@@ -292,5 +292,7 @@ test source-19 {three faults in five minutes are the end, and a fault after five
     foreach n {2 3} { guest::Fault $source "wasm trap: unreachable"; soon 1 { dict exists $guest::works $source } }
     guest::Fault $source "wasm trap: unreachable"
     after 200 {set ::go 1}; vwait ::go
+    # The core has other words for the last one.
+    lappend all [lmap c [core::calls {guest close *}] { lindex $c end }]
     lappend all [dict exists $guest::works $source] [regexp {stopped and does not start again} [.note.text cget -text]]
-} -cleanup { set guest::pauses $was; set guest::tries {}; set guest::stopped {}; screen::note ""; unplug } -result {1 1 1 1 1 0 1}
+} -cleanup { set guest::pauses $was; set guest::tries {}; set guest::stopped {}; screen::note ""; unplug } -result {1 1 1 1 1 {1 1 1 1 1 1 2} 0 1}

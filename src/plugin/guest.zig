@@ -44,6 +44,8 @@ const Guest = struct {
     id: []const u8,
     grants: std.json.Parsed(Grants),
     state: broker.Plugin,
+    /// Its last end was a fault.
+    broke: bool = false,
 };
 
 pub const Guests = struct {
@@ -57,7 +59,7 @@ pub const Guests = struct {
 
     pub fn deinit(s: *Guests) void {
         if (s.last) |e| s.br.freeEvent(e);
-        while (s.all.items.len > 0) s.close(s.all.items[0].id, false);
+        while (s.all.items.len > 0) s.close(s.all.items[0].id, null);
         s.all.deinit(s.br.alloc);
     }
 
@@ -94,7 +96,12 @@ pub const Guests = struct {
             s.all.appendAssumeCapacity(g);
             break :blk g;
         };
-        s.br.dropPlugin(g.state.index, broker.wallMs(), .closed);
+        // A fault says nothing about the anchor or the last place of the boat, so both are
+        // there after the new start. A right that a person took away takes them along.
+        const keeps = g.broke and caps.supersetOf(g.state.caps);
+        s.br.dropPlugin(g.state.index, broker.wallMs(), if (keeps) .broke else .closed);
+        if (g.broke) s.br.endStopped(g.state.index);
+        g.broke = false;
         const v = parsed.value;
         s.br.mu.lock();
         defer s.br.mu.unlock();
@@ -109,12 +116,16 @@ pub const Guests = struct {
         g.state.ws_hosts = v.ws;
     }
 
-    /// Ends what it has: its connections, its values, and its alarms. After a `fault`, an
-    /// alarm that nobody answered stays, and one more says that the plugin has stopped.
-    pub fn close(s: *Guests, id: []const u8, fault: bool) void {
+    /// Ends what it has: its connections, its values, and its alarms. With `then` it had a
+    /// fault: an alarm that nobody answered stays, also when it starts again, and one more
+    /// says that the plugin has stopped.
+    pub fn close(s: *Guests, id: []const u8, then: ?broker.Stopped) void {
         const g = s.find(id) orelse return;
-        s.br.dropPlugin(g.state.index, broker.wallMs(), if (fault) .broke else .closed);
-        if (fault) return s.br.alarmStopped(g.state.index, g.grants.value.name, g.state.caps.contains(.alerts_raise));
+        s.br.dropPlugin(g.state.index, broker.wallMs(), if (then != null) .broke else .closed);
+        if (then) |what| {
+            g.broke = true;
+            return s.br.alarmStopped(g.state.index, g.grants.value.name, g.state.caps.contains(.alerts_raise), what);
+        }
         s.br.removePlugin(&g.state);
         _ = s.all.orderedRemove(std.mem.indexOfScalar(*Guest, s.all.items, g).?);
         const a = s.br.alloc;
@@ -224,7 +235,7 @@ test "a guest does what its rights allow, and nothing else" {
     try t.expectEqual(@as(i64, -1), r.guests.call("b", .publish, 0, "{}", "", &.{}));
     try t.expectError(error.UnknownRight, r.guests.open("b", "{\"caps\":[\"everything\"]}"));
     // Its values go with it.
-    r.guests.close("a", false);
+    r.guests.close("a", null);
     try t.expect(r.vessels.readElected("environment.depth.belowKeel", broker.wallMs()) == null);
     try t.expectEqual(@as(i64, -1), r.call(.publish, "{\"updates\":[]}", ""));
 }
@@ -237,16 +248,32 @@ test "an alarm of a guest stays when the guest had a fault, with one that says s
     try r.guests.open("a", rights);
     const drags = "{\"key\":\"drags\",\"severity\":\"alarm\",\"title\":\"The anchor drags\"}";
     try t.expectEqual(@as(i64, 0), r.call(.alarm, drags, ""));
-    r.guests.close("a", true);
+    r.guests.close("a", .again);
     try t.expectEqual(@as(usize, 2), r.br.alerts.items.len);
     try t.expectEqualStrings("Anchor watch has stopped", r.br.alerts.items[1].title);
     try t.expectEqual(@as(i64, -1), r.call(.alarm, drags, ""));
-    // The person starts it again, and it begins with nothing. The end of one that works
-    // takes its alarm along.
+    try t.expectEqualStrings("Its alarms do not work now. It starts again by itself.", r.br.alerts.items[1].body);
+    // It runs again. Nobody knows if the anchor holds, so that alarm is still there, and the
+    // plugin that raises it again means the same one.
     try r.guests.open("a", rights);
-    try t.expectEqual(@as(usize, 0), r.br.alerts.items.len);
+    try t.expectEqual(@as(usize, 2), r.br.alerts.items.len);
+    try t.expectEqual(null, r.br.alerts.items[0].ended_ms);
+    try t.expect(r.br.alerts.items[1].ended_ms != null);
     try t.expectEqual(@as(i64, 0), r.call(.alarm, drags, ""));
-    r.guests.close("a", false);
+    try t.expectEqual(@as(usize, 2), r.br.alerts.items.len);
+    // A person answers that it stopped. When it stops for good, they hear it once more.
+    try t.expect(r.br.ackAlert(r.br.alerts.items[1].id));
+    r.guests.close("a", .by_hand);
+    const last = r.br.alerts.items[r.br.alerts.items.len - 1];
+    try t.expectEqualStrings("Its alarms do not work now. Start it on the page Plugins.", last.body);
+    try t.expect(!last.acknowledged and last.ended_ms == null);
+    // With no right to raise an alarm it has none, and the end of one that works takes all
+    // of them along.
+    try r.guests.open("a", "{\"name\":\"Anchor watch\",\"caps\":[]}");
+    try t.expectEqual(@as(usize, 0), r.br.alerts.items.len);
+    try r.guests.open("a", rights);
+    try t.expectEqual(@as(i64, 0), r.call(.alarm, drags, ""));
+    r.guests.close("a", null);
     try t.expectEqual(@as(usize, 0), r.br.alerts.items.len);
 }
 

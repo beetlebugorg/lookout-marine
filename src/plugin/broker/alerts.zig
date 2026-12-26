@@ -863,8 +863,8 @@ test "a plugin that stops with every alarm unanswered still has the alarm of the
     }
     f.broker.dropPlugin(0, 1000, .broke);
     try t.expectEqual(@as(usize, max_alerts_per_plugin), f.count());
-    f.broker.alarmStopped(0, "AIS", true);
-    f.broker.alarmStopped(0, "AIS", true);
+    f.broker.alarmStopped(0, "AIS", true, .again);
+    f.broker.alarmStopped(0, "AIS", true, .again);
     try t.expectEqual(@as(usize, max_alerts_per_plugin + 1), f.count());
 }
 

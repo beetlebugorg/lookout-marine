@@ -658,8 +658,9 @@ int lookout_overlay_info(lookout *h, const char *id, lookout_overlay_obj *out);
  * not good or there is no room. */
 int lookout_guest_open(lookout *h, const char *id, const char *grants, size_t len);
 
-/* It ended: its connections, values, and alarms go. After a fault (1), an alarm that
- * nobody answered stays, and one more says that the plugin has stopped. */
+/* It ended: its connections, values, and alarms go. After a fault, an alarm that
+ * nobody answered stays, and one more says that the plugin has stopped. `fault` is 1 when
+ * you start it again in some seconds, and 2 when a person must do it. */
 void lookout_guest_close(lookout *h, const char *id, int fault);
 
 /* What it asks for. `handle` is the connection of SEND and END. */

@@ -167,6 +167,27 @@ pub const Table = tables.Table;
 /// Why a plugin goes: it broke, or somebody closed it.
 pub const Gone = enum { broke, closed };
 
+/// What happens after a plugin stopped with a fault.
+pub const Stopped = enum {
+    /// It starts again by itself in some seconds.
+    again,
+    /// Its tries are over, and a person can start it on the page Plugins.
+    by_hand,
+    /// The same, in an app with no such page.
+    relaunch,
+
+    fn words(s: Stopped) []const u8 {
+        return switch (s) {
+            .again => "It starts again by itself.",
+            .by_hand => "Start it on the page Plugins.",
+            .relaunch => "Start Lookout again.",
+        };
+    }
+};
+
+/// The key of the alarm that says that a plugin has stopped.
+const stopped_key = "lookout:stopped";
+
 pub const Event = queue.Event;
 
 pub const tick_ms = sockets.tick_ms;
@@ -1114,7 +1135,7 @@ pub const Broker = struct {
     /// ship: a mariner who hears nothing believes that nothing is near. One that
     /// only draws, or never had anything to say, makes no sound. The alarm goes
     /// like each alert: after an acknowledgement, or when the plugin is there again.
-    pub fn alarmStopped(self: *Broker, index: u32, name: []const u8, alarms: bool) void {
+    pub fn alarmStopped(self: *Broker, index: u32, name: []const u8, alarms: bool, then: Stopped) void {
         const p = blk: {
             self.mu.lock();
             defer self.mu.unlock();
@@ -1129,9 +1150,19 @@ pub const Broker = struct {
         if (!alarms and !missing.position and !missing.ships) return;
         var json: std.ArrayList(u8) = .empty;
         defer json.deinit(self.alloc);
-        self.writeStopped(&json, name, missing, alarms) catch return;
+        self.writeStopped(&json, name, missing, alarms, then) catch return;
         _ = self.raise(p, json.items, true);
-        self.replaceLostFix(p);
+        // One that starts again can come back with no position, and then "No position"
+        // must still come.
+        if (then != .again) self.replaceLostFix(p);
+        self.tellNews();
+    }
+
+    /// The plugin runs again. Who did not answer yet reads that it is over.
+    pub fn endStopped(self: *Broker, index: u32) void {
+        self.mu.lock();
+        self.endAlertLocked(index, stopped_key, "It runs again.");
+        self.mu.unlock();
         self.tellNews();
     }
 
@@ -1264,7 +1295,7 @@ pub const Broker = struct {
         if (self.fix_watch.forget(source, span, monoMs())) self.endAlertLocked(host_index, lost_fix.key, "");
     }
 
-    fn writeStopped(self: *Broker, json: *std.ArrayList(u8), name: []const u8, brought: budgets.Brought, alarms: bool) !void {
+    fn writeStopped(self: *Broker, json: *std.ArrayList(u8), name: []const u8, brought: budgets.Brought, alarms: bool, then: Stopped) !void {
         const title = try std.fmt.allocPrint(self.alloc, "{s} has stopped", .{name});
         defer self.alloc.free(title);
         const missing = if (brought.position and brought.ships)
@@ -1275,10 +1306,10 @@ pub const Broker = struct {
             "The ships from it are missing now. "
         else
             "";
-        try json.appendSlice(self.alloc, "{\"severity\":\"alarm\",\"key\":\"lookout:stopped\",\"title\":");
+        try json.appendSlice(self.alloc, "{\"severity\":\"alarm\",\"key\":\"" ++ stopped_key ++ "\",\"title\":");
         try writeJsonString(json, self.alloc, title);
-        try json.print(self.alloc, ",\"body\":\"{s}{s}Start Lookout again.\"}}", .{
-            missing, if (alarms) "Its alarms do not work now. " else "",
+        try json.print(self.alloc, ",\"body\":\"{s}{s}{s}\"}}", .{
+            missing, if (alarms) "Its alarms do not work now. " else "", then.words(),
         });
     }
 
@@ -3553,18 +3584,21 @@ test "a plugin that stops for good leaves one alarm, also when the position was 
     p.brought.position = true;
     try b.registerPlugin(&p);
 
-    // The tries to start it again need 36 s, so "No position" comes first.
     const mono = monoMs();
     const wall = wallMs();
     try vessels.set("navigation.position", "{\"lat\":1,\"lon\":2}", wall, 2);
     b.watchFix(mono, mono, wall);
     b.dropPlugin(0, wall, .broke);
+    // It runs again after a second, and it gives no position any more.
+    b.alarmStopped(0, "GPS", false, .again);
+    b.endStopped(0);
     var ms: i64 = 0;
     while (ms <= 36_000) : (ms += 100) b.watchFix(mono + ms, mono + ms, wall + ms);
-    try t.expectEqual(@as(usize, 1), b.alerts.items.len);
-    try t.expectEqualStrings("No position", b.alerts.items[0].title);
+    try t.expectEqual(@as(usize, 2), b.alerts.items.len);
+    try t.expectEqualStrings("It runs again.", b.alerts.items[0].body);
+    try t.expectEqualStrings("No position", b.alerts.items[1].title);
 
-    b.alarmStopped(0, "GPS", false);
+    b.alarmStopped(0, "GPS", false, .by_hand);
     try t.expectEqual(@as(usize, 1), b.alerts.items.len);
     try t.expectEqualStrings("GPS has stopped", b.alerts.items[0].title);
 }

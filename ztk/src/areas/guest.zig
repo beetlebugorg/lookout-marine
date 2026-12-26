@@ -2,7 +2,8 @@
 //! the rights of the person before, and the core checks them again.
 //!
 //!     open ID GRANTS             a place for the plugin. GRANTS is as in lookout_guest_open
-//!     close ID FAULT             it ended, or had a fault
+//!     close ID FAULT             it ended (0), or it had a fault: the app starts it again (1),
+//!                                or a person must (2)
 //!     call ID WHAT HANDLE TEXT MORE ?-command CMD?    WHAT is one of `verbs`
 //!     take                       {ID HANDLE KIND STATUS BYTES} for each event of a
 //!                                connection, after <<LookoutGuests>>
@@ -29,11 +30,11 @@ fn open(c: Call) Result {
     return .empty;
 }
 
-const Close = struct { id: [:0]const u8, fault: bool };
+const Close = struct { id: [:0]const u8, fault: c_int };
 
 fn close(c: Call) Result {
     try c.count(2, 2, "id fault");
-    try command.app.chart.act(closeJob, Close{ .id = try c.it.alloc().dupeSentinel(u8, try c.text(0), 0), .fault = try c.boolean(1) });
+    try command.app.chart.act(closeJob, Close{ .id = try c.it.alloc().dupeSentinel(u8, try c.text(0), 0), .fault = @intCast(std.math.clamp(try c.whole(1), 0, 2)) });
     return .empty;
 }
 
@@ -88,7 +89,7 @@ fn openJob(x: *Chart, o: Open) void {
 }
 
 fn closeJob(x: *Chart, o: Close) void {
-    if (x.h) |h| x.api.guest_close(h, o.id, @intFromBool(o.fault));
+    if (x.h) |h| x.api.guest_close(h, o.id, o.fault);
 }
 
 fn callJob(x: *Chart, o: One) void {
