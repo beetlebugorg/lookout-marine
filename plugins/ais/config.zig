@@ -16,7 +16,6 @@
 //!   zig test --dep lk2 -Mroot=plugins/ais/config.zig -Mlk2=plugins/common/lk2.zig
 
 const std = @import("std");
-const distress = @import("distress.zig");
 const lk = @import("lk2");
 
 const knot_mps: f64 = 1852.0 / 3600.0;
@@ -73,42 +72,22 @@ pub const Vessels = struct {
 /// Both groups, in the order the settings window shows them.
 pub const groups = .{ Alarms, Vessels };
 
-/// The settings in SI, and the one rule that reads more than one of them.
-pub const Tuned = struct {
-    /// The danger gate's closest-approach limit, metres.
-    cpa_limit_m: f64 = 926,
-    /// The danger gate's time limit, seconds.
-    tcpa_limit_s: f64 = 600,
-    /// False silences the alarm AND the danger colour.
-    cpa_alarm: bool = true,
-    /// How far ahead a target's speed vector reaches, seconds.
-    vector_seconds: f64 = 6 * 60,
-    /// Targets slower than this are not drawn at all. Zero shows everything.
-    min_sog_mps: f64 = 0,
+/// The settings in SI, and the one rule that reads more than one of them
+pub const Tuned = @import("judge.zig").Tuned;
 
-    /// What the mariner has set now. The library holds the values and clamps
-    /// each one into its declared range before it lands here.
-    pub fn now() Tuned {
-        const alarms = lk.settings(Alarms);
-        const vessels = lk.settings(Vessels);
-        return .{
-            .cpa_limit_m = alarms.cpa_limit,
-            .tcpa_limit_s = alarms.tcpa_limit * 60.0,
-            .cpa_alarm = alarms.cpa_alarm,
-            .vector_seconds = vessels.vector_min * 60.0,
-            .min_sog_mps = vessels.min_sog * knot_mps,
-        };
-    }
-
-    /// True when a vessel this slow is to be left off the chart while it has no
-    /// alarm. An aid to navigation never moves and is never hidden by this. A ship
-    /// that has not sent its speed is not a slow one. A signal of distress drifts,
-    /// and somebody waits there.
-    pub fn hidden(self: Tuned, mmsi: u32, sog_mps: ?f64, aton: bool) bool {
-        if (aton or distress.kind(mmsi) != null) return false;
-        return (sog_mps orelse return false) < self.min_sog_mps;
-    }
-};
+/// What the mariner has set now. The library holds the values and clamps
+/// each one into its declared range before it lands here.
+pub fn now() Tuned {
+    const alarms = lk.settings(Alarms);
+    const vessels = lk.settings(Vessels);
+    return .{
+        .cpa_limit_m = alarms.cpa_limit,
+        .tcpa_limit_s = alarms.tcpa_limit * 60.0,
+        .cpa_alarm = alarms.cpa_alarm,
+        .vector_seconds = vessels.vector_min * 60.0,
+        .min_sog_mps = vessels.min_sog * knot_mps,
+    };
+}
 
 // ---------------------------------------------------------------------------
 // Tests
@@ -127,7 +106,7 @@ test "the manifest ships the table targets.zig declares" {
 test "the declared defaults convert to the SI numbers the plugin works in" {
     // Nothing has read a config, so the library holds every default the groups
     // above name: ten minutes is 600 s, six minutes is 360 s.
-    const s = Tuned.now();
+    const s = now();
     try t.expectEqual(@as(f64, 926), s.cpa_limit_m);
     try t.expectEqual(@as(f64, 600), s.tcpa_limit_s);
     try t.expect(s.cpa_alarm);
