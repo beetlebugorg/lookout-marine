@@ -28,6 +28,7 @@ const settings = @import("settings.zig");
 const bake = @import("shell/bake.zig");
 const trash = @import("trash.zig");
 const encunpack = @import("encunpack.zig");
+const diskroom = @import("diskroom.zig");
 
 /// Set on every request id this service issues.
 pub const id_mark: u64 = @as(u64, 1) << 63;
@@ -268,6 +269,8 @@ pub const Looking = enum(u8) {
     refused = 5,
     /// A person stopped it. The next view goes on.
     stopped = 6,
+    /// This device has little room left, so nothing comes by itself.
+    full = 7,
 };
 
 pub const LookView = struct { looking: Looking = .off, missing: u32 = 0, again_at: i64 = 0 };
@@ -1000,6 +1003,22 @@ pub const Service = struct {
     /// What a look asks for: a chart of the catalog, and whether an old edition of
     /// it is here.
     pub const Pick = struct { cell: u32, renews: bool = false };
+
+    /// The room that must be left stays for the other apps, and for the marks and
+    /// tracks of a voyage.
+    const room_to_leave = 512 * 1024 * 1024;
+    /// A chart takes two times its ZIP when it is here and ready, and the ZIP is
+    /// there too for a moment.
+    const room_of_zip = 3;
+
+    /// The room that the next run of a look needs.
+    fn lookNeeds(self: *const Service, picks: []const Pick) u64 {
+        var bytes: u64 = 0;
+        if (self.cat) |*cat| for (picks[0..@min(picks.len, LOOK_BATCH)]) |p| {
+            bytes += cat.cells[p.cell].zip_bytes;
+        };
+        return room_to_leave + bytes * room_of_zip;
+    }
 
     /// Put `picks` in the place of what still waits. What is on its way or here
     /// stays, and the run gets no longer than LOOK_BATCH.
@@ -1886,6 +1905,8 @@ pub const Handle = struct {
     /// The charts that the view lacks, for lookMissing.
     look_lacks: std.ArrayList(Missing) = .empty,
     looks_mem: bool = false,
+    /// How much room a folder has. A test gives its own answer.
+    room: *const fn ([]const u8) ?u64 = diskroom.free,
     /// How many charts these are. One with two panels has two boxes.
     look_seen: u32 = 0,
 
@@ -2695,6 +2716,9 @@ pub const Handle = struct {
             self.look_due = true;
             return;
         }
+        // What comes by itself never takes the last room of a device. A person who
+        // orders charts decides that alone.
+        if (self.room(at.dest)) |room| if (room < svc.lookNeeds(picks)) return self.lookFault(.full, now);
         svc.prepares = self.canPrepare();
         const before = svc.run;
         svc.startLook(picks, at.dest);
@@ -5206,6 +5230,32 @@ test "a view gets the charts that it lacks, two at a time, and then no more" {
     try testing.expectEqual(2, f.rec.ids.items.len);
     // What a person chose is as it was.
     try testing.expectEqualStrings("(none)", f.record());
+}
+
+test "a look leaves the last room of the device alone, and goes on when there is more" {
+    var f: ApplyFixture = undefined;
+    try f.init(&.{"US500002"}, &.{});
+    defer f.deinit();
+    const Disk = struct {
+        var left: ?u64 = 0;
+        fn room(_: []const u8) ?u64 {
+            return left;
+        }
+    };
+    f.h.room = Disk.room;
+
+    Disk.left = f.h.svc.lookNeeds(&.{}) + 5999;
+    f.h.look(look_south, f.dest);
+    try testing.expectEqual(0, f.rec.ids.items.len);
+    try testing.expectEqual(Looking.full, lookSays(&f));
+    try testing.expectEqual(2, f.h.poll().look_missing);
+    try testing.expect(f.h.poll().look_wait_s > 0);
+    // Two charts of 1000 bytes each fit now.
+    Disk.left = Disk.left.? + 1;
+    f.h.look_again_at = 0;
+    f.h.look(look_south, f.dest);
+    try testing.expectEqual(2, f.rec.ids.items.len);
+    try testing.expectEqual(Looking.getting, lookSays(&f));
 }
 
 test "a look with no folder says what the view lacks, and asks for nothing" {

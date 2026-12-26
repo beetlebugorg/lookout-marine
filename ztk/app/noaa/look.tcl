@@ -69,6 +69,7 @@ proc looks::Switch {s} {
 proc looks::Words {s} {
     set look [dict get $s look]
     if {$look eq "store"} { return "The app cannot save the charts. Is there room on this device?" }
+    if {$look eq "full"} { return "This device has little room left, so no chart comes by itself. It goes on when there is more." }
     if {$look eq "refused"} { return "NOAA does not answer. The app tries again in [Soon [dict get $s again]]." }
     if {$look eq "network"} { return "Waiting for the network. The charts on this device stay." }
     if {[Costly]} { return "Not over a network that can cost money." }

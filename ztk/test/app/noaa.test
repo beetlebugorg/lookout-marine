@@ -379,7 +379,7 @@ test noaa.look-1 {the switch asks for the three rules one time, and is off at th
 test noaa.look-2 {one line of state, and the worst one} -body {
     set out {}
     foreach {state} {
-        {look getting lacks 4} {look getting lacks 1} {look getting} {look network lacks 4 again 20} {look refused again 300} {look refused again 20} {look store}
+        {look getting lacks 4} {look getting lacks 1} {look getting} {look network lacks 4 again 20} {look refused again 300} {look refused again 20} {look store} {look full lacks 4}
         {look done lacks 1} {look getting catalog 0} {look done} {look stopped lacks 2} {look done listed 1764072000}
     } {
         looks noaa [dict merge {looks 1} $state]
@@ -393,6 +393,7 @@ Waiting for the network. The charts on this device stay.
 NOAA does not answer. The app tries again in 5 minutes.
 NOAA does not answer. The app tries again in a moment.
 The app cannot save the charts. Is there room on this device?
+This device has little room left, so no chart comes by itself. It goes on when there is more.
 NOAA does not have 1 chart of this place ready.
 Asking NOAA for the list of charts…
 All charts for this place are here.

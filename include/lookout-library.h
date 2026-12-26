@@ -1016,6 +1016,8 @@ typedef struct {
 #define LOOKOUT_NOAA_LOOK_STORE   4
 #define LOOKOUT_NOAA_LOOK_REFUSED 5 /* NOAA answers, and gives nothing */
 #define LOOKOUT_NOAA_LOOK_STOPPED 6 /* a person stopped it, until the next view */
+/* The device has little room left. What comes by itself leaves 512 MB free. */
+#define LOOKOUT_NOAA_LOOK_FULL    7
 
 /* ---- The NOAA service handle ----------------------------------------------
  *
