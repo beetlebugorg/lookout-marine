@@ -107,19 +107,19 @@ pub const Target = struct {
     }
 };
 
-/// The speed of a ship that sends none, from its places of the last minute
+/// The speed of a ship that sends none, from its places of the last 80 seconds
 const Track = struct {
     measures: bool = false,
     /// The oldest one first
-    places: [8]Place = undefined,
+    places: [12]Place = undefined,
     n: usize = 0,
 
     const Place = struct { lat: f64, lon: f64, ts_ms: i64 };
     const apart_ms = 8_000;
     const short_ms = 30_000;
-    const long_ms = 60_000;
-    /// The error of a GPS makes no speed. A ship that came less far in the last minute
-    /// stands.
+    const long_ms = 80_000;
+    /// The error of a GPS makes no speed. A ship that came less far in 80 seconds is
+    /// slower than half a knot, and the alarm counts that as one that stands.
     const far_m = 20.0;
     /// AIS can send no more than 102.2 knots. Faster is a place that jumped.
     const fastest_mps = 53.0;
@@ -146,7 +146,7 @@ const Track = struct {
             return null;
         }
         if (looked == 0) return null;
-        // With less than a minute to look at, all we know is that it was no faster than that.
+        // With less time to look at, all we know is that it was no faster than that.
         return if (looked < long_ms / 1000) @min(before, far_m / looked) else 0;
     }
 
@@ -553,6 +553,20 @@ test "a slow ship with no speed keeps the one it makes" {
         const n: f64 = @floatFromInt(i);
         try s.upsert(.{ .mmsi = 7, .lat = 39 + n * 5 / 111_195.0, .lon = 1, .no_sog = true, .ts_ms = 10_000 * @as(i64, @intCast(i)) }, 1);
         if (i >= 5) try t.expectApproxEqAbs(0.5, s.get(7).?.sog.?, 0.01);
+    }
+}
+
+test "a ship with no speed at 0.3 m/s is not one that stands" {
+    // From Iris: 18 m in a minute.
+    for ([_]i64{ 2, 5, 10, 30, 180 }) |every| {
+        var s = AisStore.init(t.allocator);
+        defer s.deinit();
+        var at: i64 = 0;
+        while (at < 1000) : (at += every) {
+            const m = 0.3 * @as(f64, @floatFromInt(at));
+            try s.upsert(.{ .mmsi = 7, .lat = 39 - m / 111_195.0, .lon = 1, .no_sog = true, .ts_ms = at * 1000 }, 1);
+            if (at >= 90 and at >= every) try t.expectApproxEqAbs(0.3, s.get(7).?.sog.?, 0.01);
+        }
     }
 }
 

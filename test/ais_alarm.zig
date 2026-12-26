@@ -893,6 +893,21 @@ test "a ship with no speed and no course that stood for ten minutes and then com
     try waitFor(rig.log, alarmed);
 }
 
+test "a ship with no speed that comes with 0.3 m/s rings before it is there" {
+    var rig = try Rig.init(std.testing.allocator);
+    defer rig.deinit();
+    try rig.start();
+    // From Iris. The boat lies still, and the ship is 120 m from it.
+    var place: [96]u8 = undefined;
+    const at = try std.fmt.bufPrint(&place, "{{\"lat\":{d:.7},\"lon\":{d:.7}}}", .{ latAt(0), base_lon });
+    try rig.vessels.set("navigation.position", at, broker.wallMs(), test_source);
+    for (0..12) |i| {
+        const m: f64 = @floatFromInt(120 - 3 * i);
+        try rig.ais.upsert(.{ .mmsi = target_mmsi, .lat = latAt(m), .lon = base_lon, .cog = 180, .no_sog = true, .ts_ms = broker.wallMs() - 110_000 + 10_000 * @as(i64, @intCast(i)) }, test_source);
+    }
+    try waitFor(rig.log, alarmed);
+}
+
 test "a ship with no course rings inside the limit, and is over when it is clear" {
     var rig = try Rig.init(std.testing.allocator);
     defer rig.deinit();
