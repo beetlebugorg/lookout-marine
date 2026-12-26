@@ -12,6 +12,7 @@ zig-pkg/
 # from them. These are sources for the build, not build output — a clone
 # without them cannot produce an app with an icon.
 !assets/brand/*.png
+!assets/icons/**/*.png
 !apple/LookoutMarine/Assets.xcassets/**/*.png
 !apple/LookoutMarine-iOS/Assets.xcassets/**/*.png
 !linux/data/icons/**/*.png
