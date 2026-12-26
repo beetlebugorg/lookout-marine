@@ -77,6 +77,8 @@ test boat.numbers-4 {a sensor that has no value now shows none, and the other nu
 } -result {11.7 090° {– –} {– –} {– –} 5.1 11.7 090° {– –} {– –} {– –} 5.1}
 
 proc fix {} { .bar.numbers.fix.value cget -text }
+# The position that a person sees: a text at rest, else a button
+proc fix_seen {} { lmap w {.bar.numbers.fix.text .bar.numbers.fix.value} { if {![winfo ismapped $w]} continue; set w } }
 proc cut {w} { expr {[winfo width $w] < [winfo reqwidth $w] || [winfo height $w] < [winfo reqheight $w]} }
 
 test hud.position-1 {the position of the boat is in full at each size, and a press copies it} -body {
@@ -177,7 +179,7 @@ test hud.small-4 {the line at the foot says whose position it has, and a lost bo
         at_rest
         event generate .chart <<ChartMoved>> -data touch
         drive::Settle
-        lappend out [list [.bar.numbers.fix.who cget -text] [.bar.numbers.fix.value cget -text] [.bar.numbers.fix.far cget -text] [.bar.numbers.fix.far cget -image] [lmap w {who value far} { expr {[winfo width .bar.numbers.fix.$w] < [winfo reqwidth .bar.numbers.fix.$w]} }] [expr {[winfo rootx .bar.numbers.fix] + [winfo reqwidth .bar.numbers.fix] <= 350}] [winfo ismapped .what] [wrong]]
+        lappend out [list [.bar.numbers.fix.who cget -text] [.bar.numbers.fix.value cget -text] [.bar.numbers.fix.far cget -text] [.bar.numbers.fix.far cget -image] [lmap w [list .bar.numbers.fix.who [fix_seen] .bar.numbers.fix.far] { expr {[winfo width $w] < [winfo reqwidth $w]} }] [expr {[winfo rootx .bar.numbers.fix] + [winfo reqwidth .bar.numbers.fix] <= 350}] [winfo ismapped .what] [wrong]]
     }
     join $out \n
 } -result {Boat {38°58.212'N  076°27.978'W} {} {} {0 0 0} 1 0 {}
@@ -288,18 +290,64 @@ test hud.small-6 {a phone on its side has one line, with the distance below the 
         core::tell Boat
         at_rest
         set f .bar.numbers.fix
-        lappend out [expr {abs([winfo rooty $f.value] + [winfo height $f.value] / 2 - [winfo rooty .bar] - [winfo height .bar] / 2) <= 2}]
+        lappend out [expr {abs([winfo rooty [fix_seen]] + [winfo height [fix_seen]] / 2 - [winfo rooty .bar] - [winfo height .bar] / 2) <= 2}]
         event generate .chart <<ChartMoved>> -data touch
         drive::Settle
         set cut {}
-        foreach w [list $f.value $f.far .bar.numbers.speed.unit .bar.numbers.depth.unit] {
+        foreach w [list [fix_seen] $f.far .bar.numbers.speed.unit .bar.numbers.depth.unit] {
             set in [winfo parent $w]
             if {[winfo x $w] + [winfo reqwidth $w] > [winfo width $in] || [winfo y $w] + [winfo reqheight $w] > [winfo height $in]} { lappend cut $w }
         }
-        lappend out [expr {[winfo y $f.far] >= [winfo y $f.value] + 20}] [expr {[winfo x .bar.numbers.speed] >= [winfo x $f] + [winfo reqwidth $f]}] [expr {[winfo height .bar] <= 60}] $cut [wrong]
+        lappend out [expr {[winfo y $f.far] >= [winfo y [fix_seen]] + 20}] [expr {[winfo x .bar.numbers.speed] >= [winfo x $f] + [winfo reqwidth $f]}] [expr {[winfo height .bar] <= 60}] $cut [wrong]
     }
     set out
 } -result {1 1 1 1 {} {} 1 1 1 1 {} {} 1 1 1 1 {} {}}
+
+# Taps at X Y, and gives what it did: "buttons" when they came, and the copied text.
+proc tapped {x y} {
+    clipboard clear
+    clipboard append none
+    set was $::screen::opened
+    tap $x $y
+    drive::Settle
+    set did [list [expr {$::screen::opened == $was ? "" : "buttons"}] [clipboard get]]
+    return $did
+}
+
+test hud.small-7 {at rest the position is a text, and a press anywhere on the bar shows the buttons} -body {
+    set out {}
+    foreach size {320x640 390x844 667x375 844x390} {
+        foreach at {{fix 0.5 0.5} {fix 0.02 0.9} {speed 0.5 0.9} {bar 0.5 0.06} {bar 0.01 0.5}} {
+            screen_on phone fix {state live lon -76.4596 lat 38.9671}
+            wm geometry . $size
+            at_rest
+            lassign $at part dx dy
+            lassign [box [dict get {fix .bar.numbers.fix speed .bar.numbers.speed bar .bar} $part]] x y r b
+            lappend out [list [winfo name [fix_seen]] {*}[tapped [expr {int($x + ($r - $x) * $dx)}] [expr {int($y + ($b - $y) * $dy)}]]]
+        }
+    }
+    lsort -unique $out
+} -result {{text buttons none}}
+
+test hud.small-8 {with the buttons, a finger at each edge of the position copies it, and its words stay in their place} -body {
+    set out {}
+    foreach size {320x640 390x844 667x375 844x390} {
+        foreach part {top middle foot} {
+            screen_on phone fix {state live lon -76.4596 lat 38.9671}
+            wm geometry . $size
+            at_rest
+            set was [list [lreplace [box [fix_seen]] 1 1] [box .bar.numbers.speed.value]]
+            screen::turn 1
+            drive::Settle
+            set b [fix_seen]
+            if {[list [lreplace [box $b] 1 1] [box .bar.numbers.speed.value]] ne $was} { lappend out "$size moved" }
+            lassign [box $b] x y r foot
+            if {$foot - $y < 44} { lappend out "$size is [expr {$foot - $y}] high" }
+            lappend out [list [winfo name $b] {*}[tapped [expr {$x + 60}] [dict get [list top [expr {$y + 1}] middle [expr {($y + $foot) / 2}] foot [expr {$foot - 2}]] $part]]]
+        }
+    }
+    lsort -unique $out
+} -result [list [list value {} {38°58.212'N 076°27.978'W}]]
 
 test hud.small-2 {the line changes when the boat sends its first data} -body {
     screen_on phone fix {state none}
@@ -365,7 +413,8 @@ test window.rest-6 {the card gets higher for the buttons, the numbers stay in th
     # "Back to boat" stands between the card and the scale.
     # The scale glides up to its place above that button: its way from the card
     # only grows, to 72 points, and has no jump.
-    set numbers { lmap w {.bar.numbers.speed.value .bar.numbers.fix.value .bar.turn} { box $w } }
+    # The position is a text at rest and a higher button after it, with one foot.
+    set numbers { list [box .bar.numbers.speed.value] [lreplace [box [fix_seen]] 1 1] [box .bar.turn] }
     set was [eval $numbers]
     set low [winfo height .bar]
     set ::steps {}
@@ -3107,6 +3156,8 @@ test settings.open-1 {on a computer the settings have their list beside the page
     drive::click About
     lappend out [.page.top.title cget -text] [expr {"Lookout Marine" in [text_of]}]
     screen_on phone
+    # A page puts the buttons away, as in the app.
+    set ::screen::stay 0
     drive::click Settings -role button
     drive::click About -role button
     lappend out [winfo ismapped .page.side] [.page.top.title cget -text]

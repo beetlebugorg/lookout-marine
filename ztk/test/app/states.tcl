@@ -97,7 +97,7 @@ proc start {source args} { set ::noaa::agreed 0; start::show; drive::Settle; if 
 
 # The chart and the bar
 state "the chart" "Zoom in" {}
-state "the chart at rest" "Position of the boat, 38°58.212'N 076°27.978'W" at_rest
+state "the chart at rest" "Change the scale" at_rest
 state "with no boat" "North is up" {} fix {state none}
 state "with a lost boat" "The place of the boat is not known" {} fix {state lost}
 state "away from the boat" "Back to boat" {} follow off

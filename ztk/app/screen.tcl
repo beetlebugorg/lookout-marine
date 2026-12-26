@@ -112,6 +112,7 @@ proc screen::open {} {
     set ::chart::seen 0
     frame .bar.numbers
     ztk::class .bar.numbers add clear
+    foreach w {.bar .bar.numbers .bar.work .bar.work.done} { bindtags $w [linsert [bindtags $w] 1 HudRest] }
     hud::numbers .bar.numbers
     hud::fix .bar.numbers.fix
     hud::what .what aim::open screen::layout
@@ -533,8 +534,11 @@ proc screen::Card {width rest} {
     set low [winfo reqheight .bar]
     set buttons [winfo reqheight .bar.buttons]
     set high [expr {$rest ? $low : $low + $buttons + 7}]
-    place .bar.buttons -x 4 -rely 1 -y [expr {-$low - 3}] -anchor sw -relwidth 1 -width -8 -height $buttons
-    place .bar.line -x 14 -rely 1 -y [expr {1 - $low}] -anchor sw -relwidth 1 -width -28 -height 1
+    # At rest the line of the position is lower than its button. The buttons go away
+    # from the place that they had, so the lower line does not pull them down.
+    set line [expr {$low + ($rest && [winfo manager .bar.numbers.fix] eq "place" ? [winfo reqheight .bar.numbers.fix.value] - [winfo reqheight .bar.numbers.fix.text] : 0)}]
+    place .bar.buttons -x 4 -rely 1 -y [expr {-$line - 3}] -anchor sw -relwidth 1 -width -8 -height $buttons
+    place .bar.line -x 14 -rely 1 -y [expr {1 - $line}] -anchor sw -relwidth 1 -width -28 -height 1
     set now [motion::size .bar]
     # A window with another size is no growth.
     if {$now ne "" && [lindex $now 0] != $width} { motion::size .bar $width [lindex $now 1] }
@@ -724,11 +728,13 @@ proc screen::Bar {free width} {
     variable compact
     variable more
     variable form
+    variable opened
+    set rest [expr {$compact && !$opened}]
     set tight [expr {$free < 900}]
     set beside [expr {!$compact && $free >= 1060}]
     set small [expr {$compact ? [hud::small] : ""}]
     # A drag of the chart with an open report lays out the screen at each step.
-    set is [list $compact $tight $beside $more $small [expr {"slim" in [ztk::class .]}] [expr {$compact ? $width : ""}] [expr {[winfo height .] < 480}]]
+    set is [list $compact $tight $beside $more $small [expr {"slim" in [ztk::class .]}] [expr {$compact ? $width : ""}] [expr {[winfo height .] < 480}] $rest [expr {[.bar.numbers.fix.far cget -text] ne ""}]]
     if {$is eq $form} return
     set form $is
     set n .bar.numbers
@@ -741,6 +747,7 @@ proc screen::Bar {free width} {
     grid rowconfigure $n 0 -minsize 0
     grid columnconfigure $n {0 1 2 3 4} -weight 0 -uniform "" -minsize 0
     grid configure $n.fix -pady 0
+    grid anchor $n nw
     ztk::class .bar [expr {$compact ? "add" : "remove"}] small
     # Five buttons in one narrow line
     foreach x $all { ztk::class $b.$x [expr {$more ? "add" : "remove"}] five }
@@ -759,7 +766,7 @@ proc screen::Bar {free width} {
         grid $n.$x -row [expr {$beside ? 0 : 1}] -column $column -sticky w -padx [list [expr {$beside ? 0 : 9}] $gap]
         incr column
     }
-    hud::arrange $small
+    hud::arrange $small $rest
     # The bar has round corners.
     set in [expr {$compact ? 14 : 20}]
     place .bar.work -x $in -y 0 -relwidth 1 -width [expr {-2 * $in}] -height 3
@@ -769,7 +776,7 @@ proc screen::Bar {free width} {
     grid columnconfigure $b {0 1 2 3 4} -weight 0 -uniform ""
     if {$compact} {
         grid columnconfigure $b [lsearch -all $all *] -weight 1 -uniform [expr {"slim" in [ztk::class .] ? "" : "button"}]
-        Line $width
+        Line $width $rest
         return
     }
     .bar.line configure -width 1 -height 1
@@ -784,7 +791,7 @@ proc screen::Bar {free width} {
 }
 
 # The numbers of a small window, and the button for the rest
-proc screen::Line {width} {
+proc screen::Line {width rest} {
     set n .bar.numbers
     set link [expr {[hud::small] eq "link"}]
     set h [winfo height .]
@@ -797,15 +804,27 @@ proc screen::Line {width} {
     # The position has the full width above the numbers. It has its place there and
     # no cell, so a longer one moves no number.
     grid rowconfigure $n 0 -minsize 0
-    if {$link || $one} { grid $n.fix -row 0 -column 0 -columnspan [expr {$one ? 1 : 4}] -padx 0 -pady [expr {$one && $stack ? 2 : 8}] } else {
+    if {$link || $one} { grid $n.fix -row 0 -column 0 -columnspan [expr {$one ? 1 : 4}] -padx 0 -pady [expr {$link ? 0 : $one && $stack ? 2 : 8}] -sticky w } else {
         grid forget $n.fix
-        place $n.fix -x 0 -y 3
+        # From the foot, as the numbers are: the card is still low when it begins to grow.
+        place $n.fix -x 0 -rely 1 -y [expr {-[winfo reqheight $n.speed]}] -anchor sw
         grid rowconfigure $n 0 -minsize [expr {[winfo reqheight $n.fix] + 3}]
     }
     if {!$link} {
         set column $one
         foreach x {speed course depth} { grid $n.$x -row [expr {$one ? 0 : 1}] -column $column -padx [list 9 [expr {$width < 340 || $::hud::aged ? 0 : 2}]]; incr column }
     }
+    # The button of the position is higher than its text at rest. All parts of the one
+    # line keep the room below them that they have at rest, so none of them moves.
+    if {$one && !$link && !$rest} {
+        set f $n.fix
+        set pad [expr {$stack ? 2 : 8}]
+        set text [expr {[winfo reqheight $f.text] + ($stack && [winfo manager $f.far] ne "" ? [winfo reqheight $f.far] : 0)}]
+        set number [winfo reqheight $n.speed]
+        set row [expr {max($number, $text + 2 * $pad)}]
+        grid configure $f -sticky sw -pady [list 0 [expr {($row - $text + 1) / 2}]]
+        foreach x {speed course depth} { grid configure $n.$x -sticky sw -pady [list 0 [expr {($row - $number + 1) / 2}]] }
+    } elseif {!$link} { foreach x {speed course depth} { grid configure $n.$x -sticky w -pady 0 } }
     # Three equal columns, so no number moves another one. Where a third is too
     # little for a speed with its unit, the course gives some of its own: it has none.
     set room [expr {$width - 56 - ($one ? $first : 0)}]
@@ -821,6 +840,7 @@ proc screen::Line {width} {
     if {$one} { grid columnconfigure $n 0 -weight 0 -minsize $first }
     # The room of the button
     grid columnconfigure $n [expr {3 + $one}] -weight 0 -minsize 54
+    grid anchor $n sw
     pack $n -side bottom -fill x
     place .bar.turn -relx 1 -rely 1 -x -4 -y 5 -anchor se
     raise .bar.turn
