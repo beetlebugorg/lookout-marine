@@ -51,3 +51,10 @@ test nodraw.bar-1 {nothing comes over it later} -body {
     winfo containing [expr {[winfo rootx .] + 20}] [expr {[winfo rooty .] + 20}]
 } -result .nodraw
 
+test nodraw.keys-1 {the keys reach nothing below the page, and Tab stays on it} -body {
+    blind computer
+    set out {}
+    foreach id [dict keys $::commands::all] { commands::run $id; update; if {[focus] ne ".nodraw.quit"} { lappend out $id } }
+    foreach key {Tab Tab Shift-Tab Shift-Tab} { event generate [focus] <$key>; update; lappend out [focus] }
+    lappend out [lindex [winfo children .] end]
+} -result {.nodraw.line .nodraw.quit .nodraw.line .nodraw.quit .nodraw}

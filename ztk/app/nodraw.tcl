@@ -46,6 +46,14 @@ proc nodraw::show {} {
     raise $w
     bind $w <Configure> { nodraw::Fit %w }
     Fit [winfo width .]
+    # The keyboard stays on the page: all that Tab can reach below is hidden.
+    if {[winfo exists $w.line]} {
+        foreach {from to} [list $w.line $w.quit $w.quit $w.line] {
+            foreach key {<Tab> <Shift-Tab>} { bind $from $key "focus $to; break" }
+        }
+    } else {
+        foreach key {<Tab> <Shift-Tab>} { bind $w.quit $key break }
+    }
     focus $w.quit
 }
 
