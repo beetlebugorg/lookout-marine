@@ -60,6 +60,9 @@ bind . <<LookoutLibrary>> {
 | `apply IDS ?-again BOOL?` | Action | Makes the device have the charts of these waters, **and no other charts from NOAA** |
 | `update` | Action | Loads the new editions |
 | `check never`, `check start`, `check daily` | Action | When to look for new editions |
+| `looks BOOL` | Action | Keeps the choice of the user, if charts for the view load by themselves. The key `looks` of `state` has it |
+| `look BOOL` | Action | Looks at the view of now, after each move of the chart. With 1, the charts that it lacks load. With 0, nothing loads, and `lacks` still counts them |
+| `saves BOOL` | Action | 1 on a network that costs money. Lookout does not look for new editions by itself then |
 | `stop` | Action | Ends the work |
 | `loader CMD`, `give ID BYTES STATUS DONE` | Action | The network, see below |
 
@@ -71,6 +74,8 @@ error {there is no catalogue yet}
 ```
 
 `state` has `catalog`, which is 1 when the list of NOAA is there, and `reading` and `problem` about the list. `work` is `none`, `running`, `done`, `empty`, `stopped`, `failed`, or `refused`, and `reason` has the cause. `done` and `total` count the files, `bytes` and `size` the download, and `prepared` and `toprepare` the charts that Lookout makes of them. `left` is about how many seconds are left, or -1 when nobody can tell. `waits` is 1 when the download had no byte for ten seconds.
+
+`look` tells what the charts that load by themselves do: `off`, `done`, `getting`, `network` when NOAA does not answer, `store` when this device cannot keep a chart, `refused`, `stopped`, or `full`. `lacks` counts the charts that the view still needs, `again` has the seconds until the next try, and `own` is 1 when nobody ordered the work of now.
 
 `waters` has a dict for each water:
 
