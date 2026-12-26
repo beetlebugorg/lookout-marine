@@ -277,6 +277,40 @@ test "an alarm of a guest stays when the guest had a fault, with one that says s
     try t.expectEqual(@as(usize, 0), r.br.alerts.items.len);
 }
 
+test "an alarm that was answered during a fault sounds again when the danger comes back later" {
+    var r: Rig = undefined;
+    try r.init();
+    defer r.deinit();
+    const rights = "{\"name\":\"Ships\",\"caps\":[\"alerts.raise\"]}";
+    const near = "{\"key\":\"ship\",\"severity\":\"alarm\",\"title\":\"A ship is near\"}";
+    try r.guests.open("a", rights);
+    try t.expectEqual(@as(i64, 0), r.call(.alarm, near, ""));
+    const first = r.br.alerts.items[0].id;
+    // Answered while the guest is down: the new start takes it away, and the same ship sounds.
+    r.guests.close("a", .again);
+    try t.expect(r.br.ackAlert(first));
+    try r.guests.open("a", rights);
+    try t.expectEqual(@as(i64, 0), r.call(.alarm, near, ""));
+    var ship = &r.br.alerts.items[r.br.alerts.items.len - 1];
+    try t.expect(ship.id != first and !ship.acknowledged);
+    // Answered after the new start: the same ship a moment later is still answered.
+    r.guests.close("a", .again);
+    try r.guests.open("a", rights);
+    ship = for (r.br.alerts.items) |*a| {
+        if (std.mem.eql(u8, a.key, "ship")) break a;
+    } else return error.TheAlarmIsGone;
+    const second = ship.id;
+    try t.expect(r.br.ackAlert(second));
+    try t.expectEqual(@as(i64, 0), r.call(.alarm, near, ""));
+    try t.expect(ship.id == second and ship.acknowledged);
+    // After the time with no news, here with no wait, the ship is a new danger.
+    for (r.br.alerts.items) |*a| a.last_ms -= broker.alert_clear_ms + 1;
+    try t.expectEqual(@as(i64, 0), r.call(.alarm, near, ""));
+    const last = r.br.alerts.items[r.br.alerts.items.len - 1];
+    try t.expectEqualStrings("A ship is near", last.title);
+    try t.expect(last.id != second and !last.acknowledged and last.ended_ms == null);
+}
+
 test "a guest gets all that it kept in one piece" {
     var r: Rig = undefined;
     try r.init();
