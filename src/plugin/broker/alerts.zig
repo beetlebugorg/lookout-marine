@@ -86,6 +86,8 @@ pub const Alert = struct {
     /// nobody has answered yet. Null for a danger that is there. The mariner's
     /// answer then ends the alert at once. See `Broker.clearAlert`.
     ended_ms: ?i64 = null,
+    /// Where the danger is, when it is no vessel: a rock ahead
+    place: ?Place = null,
 
     /// True when `r` restates this alert rather than raising another one.
     ///
@@ -115,6 +117,9 @@ pub const Alert = struct {
         return if (self.plugin == broker.host_index and std.mem.eql(u8, self.key, broker.lost_fix.key)) 1 else 2;
     }
 };
+
+/// A place on the chart, in degrees
+pub const Place = struct { lon: f64, lat: f64 };
 
 pub fn freeAlert(alloc: std.mem.Allocator, a: Alert) void {
     alloc.free(a.key);
@@ -151,6 +156,7 @@ pub const Raised = struct {
     key: []const u8,
     title: []const u8,
     body: []const u8,
+    place: ?Place = null,
 
     /// Null for a payload with nothing in it. Anything else yields an alert: a
     /// payload with no title takes its body as one, and a payload with neither

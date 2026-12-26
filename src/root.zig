@@ -280,12 +280,16 @@ const sleepMs = @import("lock.zig").sleepMs;
 ///
 /// Heap-allocated and built in place because the broker holds pointers to the
 /// stores beside it — moving this struct would dangle them.
+const lookahead = if (plugins_on) @import("lookahead.zig") else struct {};
+
 const PluginSystem = if (plugins_on) struct {
     alloc: std.mem.Allocator,
     vessels: phost.store.Store,
     ais: phost.aisstore.AisStore,
     br: phost.broker.Broker,
     host: phost.Host,
+    /// Set by `lookAhead`, once it has a chart to ask.
+    ahead: ?lookahead.Look = null,
     /// Scratch for the registry and config JSON the C ABI hands out. Borrowed
     /// by the caller until the next such call, like every other query here.
     json: std.ArrayList(u8) = .empty,
@@ -322,6 +326,7 @@ const PluginSystem = if (plugins_on) struct {
     /// overlay store is the handle's and outlives this.
     fn destroy(self: *@This()) void {
         const gpa = self.alloc;
+        if (self.ahead) |*a| a.stop();
         self.host.deinit();
         self.br.deinit();
         self.ais.deinit();
@@ -341,6 +346,11 @@ const PluginSystem = if (plugins_on) struct {
         opts.nmea_host = text[0..colon];
         opts.nmea_port = std.fmt.parseInt(u16, text[colon + 1 ..], 10) catch return .{};
         return opts;
+    }
+
+    fn lookAhead(self: *@This(), chart: lookahead.Chart) void {
+        self.ahead = .{ .vessels = &self.vessels, .br = &self.br, .chart = chart };
+        self.ahead.?.start();
     }
 
     fn news(ctx: ?*anyopaque) void {
@@ -992,6 +1002,11 @@ pub const Lookout = struct {
     plugins: ?*PluginSystem = null,
     /// The draft of the boat and the water below the keel, in meters. See `setBoat`.
     boat: ?shallow.Boat = null,
+    /// The warning of a danger ahead. See `setAhead`.
+    ahead_on: bool = true,
+    /// See `noteUnread`. The thread of `lookahead` reads it.
+    unread: std.atomic.Value(bool) = .init(false),
+    boat_height: ?f64 = null,
     /// Where installed plugins live, on platforms whose environment names no
     /// place (Android: the files dir has no path in the environment). Set by
     /// the shell before the plugin layer comes up; null takes the platform
@@ -1673,6 +1688,7 @@ pub const Lookout = struct {
             const ps = self.plugins orelse blk: {
                 const created = try PluginSystem.create(self.alloc, &self.overlay, &self.wake, self.plugin_install_root orelse "", self.savedConfigs());
                 self.plugins = created;
+                created.lookAhead(.{ .ctx = self, .ask = askWay });
                 self.tellBoat(created);
                 break :blk created;
             };
@@ -2291,6 +2307,7 @@ pub const Lookout = struct {
                 std.debug.print("chart source: {s}\n", .{@errorName(e)});
             };
         }
+        self.noteUnread();
         // The loader animated self.g.clear to a dark pulse (see render()); now that
         // we're drawing the chart again, re-derive the live state so the clear goes
         // back to the scheme's NODATA. Without this the composed view keeps the last
@@ -3205,9 +3222,42 @@ pub const Lookout = struct {
         if (plugins_on) if (self.plugins) |ps| self.tellBoat(ps);
     }
 
+    /// The warning of a danger ahead: on or off, and how high the boat is over the water in
+    /// meters. With no height, or one that no boat has, a bridge is in no warning.
+    pub fn setAhead(self: *Lookout, on: bool, height: f64) void {
+        self.ahead_on = on;
+        self.boat_height = if (height > 0 and height <= shallow.most) height else null;
+        if (plugins_on) if (self.plugins) |ps| self.tellBoat(ps);
+    }
+
+    /// A chart can be on the screen, and nobody can look ahead in it: one that says nothing
+    /// about its coverage, a picture, or a chart from the network. This holds only with no
+    /// composition of our own charts under it. A chart that still opens is not one of them.
+    fn noteUnread(self: *Lookout) void {
+        const shows = self.charts.items.len > 0 or self.rasters.setCount() > 0 or self.alt_style != null;
+        self.unread.store(self.compose == null and !self.loading and shows, .release);
+    }
+
+    /// What lies on a way, from the thread of `lookahead`. It takes no api_mu.
+    fn askWay(ctx: *anyopaque, points: []const cc.tile57_way_point, boat: *const cc.tile57_vessel, cb: *const cc.tile57_way_cb) lookahead.Answer {
+        const self: *Lookout = @ptrCast(@alignCast(ctx));
+        // Shared, as for a tile: it only reads the charts.
+        self.engine_mu.lockShared();
+        defer self.engine_mu.unlockShared();
+        var err: cc.tile57_error = undefined;
+        const compose = self.compose orelse return if (self.unread.load(.acquire)) .unread else .closed;
+        return if (cc.tile57_compose_way(compose, points.ptr, points.len, boat, cb, &err) == cc.TILE57_OK) .given else .failed;
+    }
+
     fn tellBoat(self: *Lookout, ps: *PluginSystem) void {
         ps.br.setFeet(self.mariner.depth_unit == cc.TILE57_DEPTH_FEET);
         ps.br.setBoat(self.boat);
+        if (ps.ahead) |*a| a.set(.{
+            .on = self.ahead_on,
+            .contour = self.mariner.safety_contour,
+            .height = self.boat_height,
+            .feet = self.mariner.depth_unit == cc.TILE57_DEPTH_FEET,
+        });
     }
 
     fn deriveLive(self: *Lookout) void {
@@ -3306,6 +3356,7 @@ pub const Lookout = struct {
         self.alt_style = null;
         self.alt_applied = false;
         self.clearAltPacks();
+        defer self.noteUnread();
         if (json) |j| self.alt_style = try self.alloc.dupe(u8, j);
         self.style_dirty = true;
         self.markDirty();
@@ -4335,6 +4386,7 @@ pub const Lookout = struct {
     /// rebuilt rather than diffed.
     pub fn addRaster(self: *Lookout, path: [:0]const u8) bool {
         if (!self.rasters.add(path)) return false;
+        self.noteUnread();
         self.style_dirty = true;
         self.view_dirty = true;
         return true;
@@ -4691,6 +4743,8 @@ test {
     _ = pics;
     // The way to a new view, on the camera of charttable.
     _ = @import("shell/glide.zig");
+    _ = @import("shell/ahead.zig");
+    if (plugins_on) _ = @import("lookahead.zig");
 }
 
 test "an S-52 colour reads the same on every call, and an unknown token reads none" {
@@ -5634,6 +5688,58 @@ test "the look for the charts of NOAA has the zooms at which the engine draws a 
     }
 }
 
+fn askThere(l: *Lookout) lookahead.Answer {
+    const quiet = struct {
+        fn find(_: ?*anyopaque, _: [*c]const cc.tile57_way_find) callconv(.c) void {}
+    }.find;
+    const way = [_]cc.tile57_way_point{ .{ .lon = -123.8625, .lat = 45.6375, .port_m = 10, .starboard_m = 10 }, .{ .lon = -123.86, .lat = 45.6375, .port_m = 10, .starboard_m = 10 } };
+    return Lookout.askWay(l, &way, &.{ .safety_contour_m = 2 }, &.{ .ctx = null, .find = quiet });
+}
+
+test "a chart from the network or a picture alone has nobody who looks ahead" {
+    if (!plugins_on) return error.SkipZigTest;
+    const alloc = std.testing.allocator;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var buf: [512]u8 = undefined;
+    const home = buf[0..try tmp.dir.realPath(std.testing.io, &buf)];
+    // A sheet of one color, 64 by 64: runs of eight points.
+    const sheet = "BSB/NA=TEST SHEET,NU=1,RA=64,64,DU=254\nKNP/SC=50000,GD=WGS84,PR=MERCATOR\n" ++
+        "CED/SE=01,RE=02,ED=07/04/1999\nDTM/0,0\nIFM/4\nRGB/1,255,0,0\n" ++
+        "REF/1,0,0,41.1,-70.0\nREF/2,63,0,41.1,-69.9\nREF/3,0,63,41.0,-70.0\nREF/4,63,63,41.0,-69.9\n" ++
+        "PLY/1,41.1,-70.0\nPLY/2,41.1,-69.9\nPLY/3,41.0,-69.9\nPLY/4,41.0,-70.0\n\x1a\x00\x04";
+    var file: std.ArrayListUnmanaged(u8) = .empty;
+    defer file.deinit(alloc);
+    try file.appendSlice(alloc, sheet);
+    for (0..64) |y| try file.appendSlice(alloc, &([_]u8{@intCast(y)} ++ @as([8]u8, @splat(1 << 3 | 7)) ++ [_]u8{0}));
+    try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "sheet.kap", .data = file.items });
+    const kap = try std.fmt.allocPrintSentinel(alloc, "{s}/sheet.kap", .{home}, 0);
+    defer alloc.free(kap);
+    const picture = try std.fmt.allocPrintSentinel(alloc, "{s}/sheet.pmtiles", .{home}, 0);
+    defer alloc.free(picture);
+    var baked: u32 = 0;
+    var err: cc.tile57_error = undefined;
+    const in = [_][*c]const u8{kap.ptr};
+    const out = [_][*c]const u8{picture.ptr};
+    try std.testing.expect(cc.tile57_bake_rasters(&in, &out, 1, 1, null, null, null, &baked, &err) == cc.TILE57_OK);
+    try std.testing.expectEqual(@as(u32, 1), baked);
+
+    const l = Lookout.openCharts(std.heap.c_allocator, &.{}, .{ .width = 64, .height = 64 }) catch |e| switch (e) {
+        error.SurfaceFailed => return error.SkipZigTest,
+        else => return e,
+    };
+    defer l.close();
+    l.apiLock();
+    defer l.apiUnlock();
+    try std.testing.expectEqual(.closed, askThere(l));
+    try l.setAltStyle("{\"version\":8,\"sources\":{},\"layers\":[]}");
+    try std.testing.expectEqual(.unread, askThere(l));
+    try l.setAltStyle(null);
+    try std.testing.expectEqual(.closed, askThere(l));
+    try std.testing.expect(l.addRaster(picture));
+    try std.testing.expectEqual(.unread, askThere(l));
+}
+
 fn expectAddedChart(refused: bool) !void {
     const alloc = std.testing.allocator;
     const io = std.testing.io;
@@ -5727,6 +5833,17 @@ fn expectAddedChart(refused: bool) !void {
             std.debug.print("the first chart at zoom {d}: only {d} pixels\n", .{ from + z, drawn });
             return error.FirstChartDoesNotShow;
         }
+    }
+    // From Tess: the chart is on the screen, and nobody can look ahead in it.
+    // From Cole: a chart that is hidden under a picture is still open, so the look goes on.
+    if (plugins_on) {
+        l.apiLock();
+        l.setChartHidden(true);
+        l.apiUnlock();
+        try std.testing.expectEqual(if (refused) lookahead.Answer.unread else .given, askThere(l));
+        l.apiLock();
+        l.setChartHidden(false);
+        l.apiUnlock();
     }
     l.apiLock();
     const added = l.chartsAdd(&.{paths[1]});

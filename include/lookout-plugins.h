@@ -434,7 +434,8 @@ const char *lookout_plugin_alerts_json(lookout *h, size_t *out_len);
  * holds that id. */
 int lookout_plugin_alert_ack(lookout *h, uint64_t id);
 
-/* Where the vessel is that an alert is about, so a shell keeps it in sight.
+/* Where the vessel or the danger on the chart is that an alert is about, so a shell keeps
+ * it in sight. A danger on the chart has the age 0.
  * Returns 1, its last place, and the seconds since it said that, or 0 when the
  * alert is about no vessel, or nobody knows where it is. */
 int lookout_alert_place(lookout *h, uint64_t id, double *lon, double *lat, double *age);
