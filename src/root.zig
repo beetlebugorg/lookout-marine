@@ -3654,9 +3654,15 @@ pub const Lookout = struct {
     /// under a percent at any working latitude — far less than the gap between
     /// adjacent SCAMIN denominators — so this fires when a mariner has genuinely
     /// travelled, not while they pan around a harbor.
+    ///
+    /// With no chart open, as on the map of the world at the first start, nothing in the
+    /// style needs the latitude. A flick there goes over many degrees, and each picture
+    /// built the whole style again. A chart with no SCAMIN needs it too: the lines over a
+    /// chart that is enlarged too much begin at a scale.
     const STYLE_LAT_DRIFT = 1.0;
 
     fn styleLatMoved(self: *Lookout) bool {
+        if (self.charts.items.len == 0) return false;
         return @abs(self.scaminLat() - self.style_lat) > STYLE_LAT_DRIFT;
     }
 
@@ -5029,6 +5035,41 @@ test "the style and a pick know the settings, and when the view has turned" {
     try t.expect(l.getDrawn().?.display_other != m.display_other);
     l.ensureStyle();
     try t.expectEqual(m.display_other, l.getDrawn().?.display_other);
+}
+
+test "a flick over the map of the world with no chart builds no style again" {
+    const t = std.testing;
+    var tmp = t.tmpDir(.{});
+    defer tmp.cleanup();
+    const home = try std.fmt.allocPrint(t.allocator, ".zig-cache/tmp/{s}", .{tmp.sub_path});
+    defer t.allocator.free(home);
+    marks.test_support_dir = home;
+    defer marks.test_support_dir = null;
+    cachedir.setRoot(home);
+    const l = Lookout.openCharts(std.heap.c_allocator, &.{}, .{ .width = 64, .height = 64 }) catch |e| switch (e) {
+        error.SurfaceFailed => return error.SkipZigTest,
+        else => return e,
+    };
+    defer l.close();
+
+    l.setView(.{ .lon = 0, .lat = 0, .zoom = 3, .rotation_deg = 0 });
+    l.ensureStyle();
+    l.setView(.{ .lon = 0, .lat = 40, .zoom = 3, .rotation_deg = 0 });
+    try t.expect(!l.styleLatMoved());
+
+    // A chart that is open needs the latitude of the view, with a SCAMIN and without
+    // one. Only the count of the charts is read here, so a stand-in is enough.
+    try l.charts.append(l.alloc, @ptrFromInt(0x1000));
+    defer l.charts.clearRetainingCapacity();
+    try t.expectEqual(@as(usize, 0), l.scamin.len);
+    try t.expect(l.styleLatMoved());
+    l.scamin = try l.alloc.dupe(i32, &.{89_999});
+    try t.expect(l.styleLatMoved());
+    l.style_dirty = true;
+    l.ensureStyle();
+    try t.expect(!l.styleLatMoved());
+    l.setView(.{ .lon = 0, .lat = 40.5, .zoom = 3, .rotation_deg = 0 });
+    try t.expect(!l.styleLatMoved());
 }
 
 test "the name of a marker shows on the chart, and is twice as wide on a sharp screen" {
