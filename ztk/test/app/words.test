@@ -107,3 +107,70 @@ test app.words-5 {a line is never wider than its room, also with one long word} 
     }
     set out
 } -cleanup { textsize 1.0 } -result {}
+
+# Where OK is, and what lies at its middle
+proc ok_at {} { set w .alert.r1.ok; list [winfo rootx $w] [winfo rooty $w] }
+proc ok_middle {} { set w .alert.r1.ok; list [expr {[winfo rootx $w] + [winfo width $w] / 2}] [expr {[winfo rooty $w] + [winfo height $w] / 2}] }
+# An alarm over a chart in the smallest window, with a short name under the cross
+proc alarm_on {scale} {
+    textsize $scale
+    screen_on phone objects [list [thing "Light 1"]] follow off
+    wm geometry . 320x568
+    drive::Settle
+    event generate .chart <<ChartMoved>> -data touch
+    drive::Settle
+    wait 400
+    set ::core::alerts [list [danger 1 alarm ANNE]]
+    core::tell Alerts
+    drive::Settle
+    wait 400
+}
+proc name_comes {name} { hud::named $name "" 1; drive::Settle; wait 400 }
+
+test app.alarm-1 {nothing moves under a press on OK, and the press answers the alarm} -body {
+    set out {}
+    foreach scale {1.0 1.5 2.0} { foreach how {touch mouse} {
+        alarm_on $scale
+        set was [ok_at]
+        lassign [ok_middle] x y
+        set ::core::asked {}
+        if {$how eq "touch"} { ztk::inject . touch down 1 $x $y } else { ztk::inject . motion $x $y; ztk::inject . press 1 $x $y }
+        name_comes "Dangerous submerged wreck in channel"
+        if {[ok_at] ne $was} { lappend out "$scale $how: OK moved from $was to [ok_at]" }
+        if {$how eq "touch"} { ztk::inject . touch up 1 $x $y } else { ztk::inject . release 1 $x $y }
+        drive::Settle
+        if {[core::calls {alert ack *}] ne {{alert ack 1}}} { lappend out "$scale $how: no answer" }
+        set ::core::alerts {}
+        core::tell Alerts
+        drive::Settle
+        wait 400
+        if {[string map {\n " "} [.what.name cget -text]] ne "Dangerous submerged wreck in channel" || ![winfo ismapped .what]} { lappend out "$scale $how: the name does not come after it" }
+    } }
+    set out
+} -cleanup { textsize 1.0 } -result {}
+
+test app.alarm-2 {a long name pushes OK down one time at the most, and a short one does not bring it back} -body {
+    set out {}
+    foreach scale {1.0 1.5 2.0} {
+        alarm_on $scale
+        set start [ok_at]
+        name_comes "Dangerous submerged wreck in channel"
+        set was [ok_at]
+        foreach name {"Light 1" "Dangerous submerged wreck in channel" "Light 1"} {
+            name_comes $name
+            wait 1200
+            if {[ok_at] ne $was} { lappend out "$scale: with $name OK goes from $was to [ok_at]" }
+        }
+        # The next alarm begins where the first one did.
+        set ::core::alerts {}
+        core::tell Alerts
+        drive::Settle
+        wait 400
+        set ::core::alerts [list [danger 2 alarm ANNE]]
+        core::tell Alerts
+        drive::Settle
+        wait 400
+        if {[ok_at] ne $start} { lappend out "$scale: the next alarm has OK at [ok_at] and not at $start" }
+    }
+    set out
+} -cleanup { textsize 1.0 } -result {}

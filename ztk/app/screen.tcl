@@ -28,6 +28,11 @@ namespace eval screen {
     # report tells about, see Carry
     variable clear 48
     variable touched {}
+    # The size of the window at the last places, 1 when places wait for the end of a press
+    # on an alarm, and what the alarms need at the top (Kept)
+    variable size {}
+    variable owed 0
+    variable kept {}
     variable carried 0
     # The size that the report goes to, and where the core had the ring before the
     # chart moved
@@ -285,12 +290,34 @@ proc screen::Room {w h} {
 
 proc screen::Layout {} {
     variable due 0
+    variable owed
+    variable size
     if {![winfo exists .chart]} return
     set was [list [winfo width .chart] [winfo height .chart]]
+    # Nothing moves under a press on an alarm. Only a window of another size does.
+    if {[alarm::pressed] && $was eq $size} { set owed 1; return }
+    set owed 0
+    set size $was
     Place
     # The parts ask for an update to know their size, and a new size of the
     # window can come right then, as in full screen. So the places are old.
     if {[winfo exists .chart] && [list [winfo width .chart] [winfo height .chart]] ne $was} layout
+}
+
+# The press on the alarm is over: what waited for it comes now.
+proc screen::Free {} {
+    variable owed
+    if {![winfo exists .chart]} return
+    hud::Say
+    if {$owed} layout
+}
+
+# What the alarms of now need at the top, in a window of this size: the height of the
+# highest name so far, and 1 when an alarm had to take the place of the buttons.
+proc screen::Kept {w h} {
+    variable kept
+    if {![winfo exists .alert] || [lrange $kept 0 1] ne [list $w $h]} { set kept [list $w $h 0 0] }
+    lrange $kept 2 3
 }
 
 proc screen::Place {} {
@@ -371,7 +398,9 @@ proc screen::Place {} {
     # and a report have a wide window from `base` on, as before.
     set base [expr {$wide || $covered ? $y0 : $y0 + $::hud::size + $gap}]
     # A name of three lines is higher than the buttons, and an alarm never lies on it.
-    set named [expr {[pick::shown] ? 0 : [hud::whathigh]}]
+    # It goes down for a higher name, and not up again before its answer.
+    lassign [Kept $w $h] most tight
+    set named [expr {max($most, [pick::shown] ? 0 : [hud::whathigh])}]
     set first [expr {$covered ? $y0 : $y0 + $gap + ($named > $::hud::size ? ($::hud::size - 40) / 2 + $named : $::hud::size)}]
     set middle [expr {$x1 - $x0}]
     set across [expr {min(620, $middle)}]
@@ -391,7 +420,10 @@ proc screen::Place {} {
     set top [expr {$first + [alarm::place $center $first {*}$alarms]}]
     # A small phone on its side has no room for an alarm between the buttons and
     # the numbers. The alarm goes before the buttons there.
-    if {!$covered && $top > $first && $top > $above} {
+    set small [expr {!$covered && $top > $first && ($tight || $top > $above)}]
+    variable kept
+    if {!$covered && [winfo exists .alert]} { set kept [list $w $h $named [expr {$tight || $small}]] }
+    if {$small} {
         set covered 1
         set first $y0
         set base $y0
