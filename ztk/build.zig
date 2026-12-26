@@ -55,11 +55,11 @@ pub fn build(b: *std.Build) void {
     // How the core and ztk share a texture, with the test program that measures it.
     const shared = b.createModule(.{ .root_source_file = b.path("chart/shared.zig"), .target = target, .optimize = optimize, .link_libc = true, .imports = &.{.{ .name = "ztk", .module = ztk }} });
     mod.addImport("shared", shared);
-    const lib = b.option(std.Build.LazyPath, "core", "The folder of liblookout_marine.a and libtile57.a") orelse b.path("../zig-out/lib");
+    const lib = b.option(std.Build.LazyPath, "core", "The folder of liblookout_marine.a and libtile57.a") orelse coreFolder(b, target.result.os.tag);
     if (target.result.abi.isAndroid()) return android(b, ztk_dep, text, lib);
     const os = target.result.os.tag;
     // The notes on each system are in chart/build.zig, which has the same lines.
-    mod.addObjectFile(lib.path(b, if (os == .windows) "lookout_marine.lib" else "liblookout_marine.a"));
+    mod.addObjectFile(lib.path(b, coreName(os)));
     mod.addObjectFile(lib.path(b, "libtile57.a"));
     switch (os) {
         .windows => for ([_][]const u8{ "ntdll", "gdi32", "shell32", "user32", "winmm", "dnsapi", "d3d12", "dxgi", "dxguid", "winhttp" }) |name| mod.linkSystemLibrary(name, .{}),
@@ -217,6 +217,24 @@ fn iphone(b: *std.Build, mod: *std.Build.Module, target: std.Build.ResolvedTarge
     b.installArtifact(exe);
     const step = package(b, "LookoutMarine.app for an iPhone or its simulator") orelse return;
     step.dependOn(&b.addInstallDirectory(.{ .source_dir = app, .install_dir = .prefix, .install_subdir = "LookoutMarine.app" }).step);
+}
+
+fn coreName(os: std.Target.Os.Tag) []const u8 {
+    return if (os == .windows) "lookout_marine.lib" else "liblookout_marine.a";
+}
+
+/// The folder of the core that `zig build lib` makes above. With no core there, what
+/// links it fails with the command that makes it, and not with "file not found".
+fn coreFolder(b: *std.Build, os: std.Target.Os.Tag) std.Build.LazyPath {
+    const file = b.root.joinString(b.allocator, b.fmt("../zig-out/lib/{s}", .{coreName(os)})) catch @panic("OOM");
+    std.Io.Dir.cwd().access(b.graph.io, file, .{}) catch {
+        b.graph.poisonCache();
+        const none = b.addWriteFiles();
+        none.step.dependOn(&b.addFail("the app needs the core: run `zig build lib` for the same system in the folder above first").step);
+        return none.getDirectory();
+    };
+    b.dependOnDirectoryContents(b.path("../zig-out/lib"));
+    return b.path("../zig-out/lib");
 }
 
 /// `zig build package`, or null when the plugins that go into it are not built. The
