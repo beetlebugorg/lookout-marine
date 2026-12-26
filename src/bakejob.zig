@@ -21,6 +21,7 @@ const rules = @import("shell/bake.zig");
 const sleepMs = @import("lock.zig").sleepMs;
 const clock = @import("clock.zig");
 const noaajob = @import("noaajob.zig");
+const encunpack = @import("encunpack.zig");
 
 /// Called as the count moves, at most every `rules.post_ms`, and once when the
 /// job ends. From a tile57 worker or the job's own thread. It posts and
@@ -624,4 +625,38 @@ test "the time left counts the charts that are done, and not the first ones" {
     // One chart failed and has no label. The next phase counts it as done.
     job.madeTo(5);
     try t.expectEqual(@as(i32, 0), job.poll().left_s);
+}
+
+test "a hand that never leaves the chart does not stop the files that only come out of an archive" {
+    // One thread takes them out. When it waited, no other one went on.
+    const gpa = t.allocator;
+    const n = 60;
+    var tmp = t.tmpDir(.{});
+    defer tmp.cleanup();
+    var entries: [n]encunpack.TestEntry = undefined;
+    const ins = try gpa.alloc([:0]u8, n);
+    const outs = try gpa.alloc([:0]u8, n);
+    for (ins, outs, &entries, 0..) |*i, *o, *e, k| {
+        i.* = try std.fmt.allocPrintSentinel(gpa, "c{d}.pmtiles", .{k}, 0);
+        o.* = try std.fmt.allocPrintSentinel(gpa, ".zig-cache/tmp/{s}/c{d}.pmtiles", .{ tmp.sub_path, k }, 0);
+        e.* = .{ .name = i.*, .data = "a chart" };
+    }
+    const zip = try encunpack.testZip(gpa, &entries);
+    defer gpa.free(zip);
+    try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "charts.zip", .data = zip });
+    const source = try std.fmt.allocPrintSentinel(gpa, ".zig-cache/tmp/{s}/charts.zip", .{tmp.sub_path}, 0);
+
+    background.handMoved();
+    const job = Job.start(gpa, source, ins, outs, 0, 0, n, true).?;
+    defer job.free();
+    for (0..2000) |_| {
+        if (!job.isRunning()) break;
+        background.handMoved();
+        sleepMs(1);
+    }
+    const p = job.poll();
+    try t.expectEqual(@as(c_int, 0), p.running);
+    try t.expectEqual(@as(c_int, 1), p.ok);
+    try t.expectEqual(@as(u32, n), p.done);
+    try t.expectEqual(@as(u32, n), p.baked);
 }
