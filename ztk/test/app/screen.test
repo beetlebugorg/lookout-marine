@@ -2071,6 +2071,31 @@ test alarm.sound-1 {an alarm sounds at once and again until its answer, and a wa
     set ::siren::every {alarm 10000 over 30000}
 } -result {0 6 12 0 12}
 
+test alarm.sound-5 {an alarm is silent at once when a person says OK, also the beeps that wait} -setup {
+    set ::beeps {}
+    namespace eval ::ztcl {}
+    proc ::ztcl::audio {verb args} {
+        switch $verb {
+            play { lappend ::beeps voice[llength $::beeps]; return [lindex $::beeps end] }
+            stop { if {[llength $args] != 1} { error "wrong # args" }; lappend ::quiet {*}$args }
+        }
+        return none
+    }
+    set ::siren::notes {}
+    set ::quiet {}
+} -body {
+    screen_on phone alerts [list [danger 2 alarm]]
+    core::tell Alerts
+    set out [list $::quiet]
+    set ::core::alerts [list [danger 2 alarm 1]]
+    core::tell Alerts
+    lappend out $::quiet
+} -cleanup {
+    siren::sound ""
+    rename ::ztcl::audio {}
+    set ::siren::notes {}
+} -result {{} {voice0 voice1 voice2 voice3 voice4 voice5}}
+
 test alarm.sound-3 {a danger that is over has two low notes with long gaps, and not the sound of an alarm} -setup {
     set ::beeps {}
     namespace eval ::ztcl {}
