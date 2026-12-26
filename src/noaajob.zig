@@ -1701,6 +1701,11 @@ pub const Handle = struct {
     /// `regionState`. Owned by the handle.
     charts: []chartsets.Sets.Held = &.{},
     charts_gen: ?u64 = null,
+    /// What `managedEditions` gave in the generation `editions_gen`, for
+    /// `outdated` and `withdrawn`, which the picker also asks at each
+    /// change of the state. Owned by the handle.
+    editions: []chartsets.Sets.Held = &.{},
+    editions_gen: ?u64 = null,
 
     /// An update check is waiting on the catalog read that started with
     /// `check_reads` fresh reads behind it.
@@ -1759,6 +1764,7 @@ pub const Handle = struct {
         // The record of an unfinished download stays, for the next process.
         self.dropLeft();
         chartsets.Sets.freeHeld(self.svc.alloc, self.charts);
+        chartsets.Sets.freeHeld(self.svc.alloc, self.editions);
         self.svc.deinit();
     }
 
@@ -1864,6 +1870,19 @@ pub const Handle = struct {
     fn managedEditions(self: *Handle) ![]chartsets.Sets.Held {
         const sets = self.sets orelse return self.svc.alloc.alloc(chartsets.Sets.Held, 0);
         return sets.heldCells(self.svc.alloc, .editions);
+    }
+
+    /// `managedEditions`, read again only when the sets changed. Owned by
+    /// the handle: valid until the next call.
+    fn editionsNow(self: *Handle) ![]const chartsets.Sets.Held {
+        const sets = self.sets orelse return &.{};
+        const gen = sets.generation();
+        if (self.editions_gen == gen) return self.editions;
+        const fresh = try sets.heldCells(self.svc.alloc, .editions);
+        chartsets.Sets.freeHeld(self.svc.alloc, self.editions);
+        self.editions = fresh;
+        self.editions_gen = gen;
+        return fresh;
     }
 
     /// The boxes of the finest coarse band a region has. Writes at most `cap`
@@ -2266,17 +2285,14 @@ pub const Handle = struct {
     /// `withdrawn` with `mu` held and the catalog there.
     fn unlisted(self: *Handle) u32 {
         const cat = &(self.svc.cat orelse return 0);
-        const held = self.managedEditions() catch return 0;
-        defer chartsets.Sets.freeHeld(self.svc.alloc, held);
+        const held = self.editionsNow() catch return 0;
         return noaa.withdrawn(cat, held, self.least_listed);
     }
 
     /// `outdated` with `mu` held and the catalog there.
     fn reissued(self: *Handle) u32 {
         const cat = &(self.svc.cat orelse return 0);
-        const alloc = self.svc.alloc;
-        const held = self.managedEditions() catch return 0;
-        defer chartsets.Sets.freeHeld(alloc, held);
+        const held = self.editionsNow() catch return 0;
         // Both lists are keyed by name. The catalog is walked once, and each
         // name is looked up in the sorted list the sets returned.
         var n: u32 = 0;
