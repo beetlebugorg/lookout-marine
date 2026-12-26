@@ -163,13 +163,15 @@ proc guest::Asks {id} {
     return 0
 }
 
-proc guest::Words {right {id ""}} {
+# PLUGIN is one that the app does not have yet.
+proc guest::Words {right {id ""} {plugin ""}} {
     variable words
     variable reach
     variable all
     if {[dict exists $words $right]} { return [dict get $words $right] }
     if {[dict exists $reach $right]} {
-        set hosts [expr {$id eq "" ? "" : [dict getdef [dict get $all $id] hosts $right ""]}]
+        if {$id ne ""} { set plugin [dict get $all $id] }
+        set hosts [dict getdef $plugin hosts $right ""]
         if {$right eq "udp"} { set hosts [lmap h $hosts { string cat "port $h" }] }
         return "[dict get $reach $right] [join [lmap h $hosts { expr {$h eq "local" ? "the network of your boat" : $h} }] {, }]"
     }

@@ -179,6 +179,9 @@ proc record::Module {id} {
     return $modules($id)
 }
 
+# Another version of the plugin has another module.
+proc record::forget {id} { variable modules; unset -nocomplain modules($id) }
+
 proc record::Name {k} { variable file; expr {$k ? "[file rootname $file]-$k.jsonl" : $file} }
 proc record::Turn {} {
     variable old

@@ -1,0 +1,118 @@
+#: allow thread file channels package
+# A plugin from a file (app/guest/package.tcl).
+source [file join [file dirname [file normalize [info script]]] screen.tcl]
+
+close [file tempfile folder package]
+file delete $folder
+set wasm [apply {{} { set f [open [file join $::root app/guests/wind.wasm] rb]; set bytes [read $f]; close $f; return $bytes }}]
+set good {"id": "org.example.tides", "name": "Tides", "version": "1.0.0", "api": "1.0.0", "rights": ["read-boat"], "work": true}
+
+proc put {name bytes} { set f [open [file join $::folder $name] wb]; puts -nonewline $f $bytes; close $f }
+# Writes the folder of a plugin. MORE is added to the good manifest, or takes the place of a key in it.
+proc author {more {module ""}} {
+    file delete -force $::folder
+    file mkdir $::folder
+    set text $::good
+    foreach {key value} $more {
+        if {![regsub "\"$key\": (\"\[^\"\]*\"|\\\[\[^\\\]\]*\\\]|true)" $text [string map {& \\& \\ \\\\} "\"$key\": $value"] text]} { append text ", \"$key\": $value" }
+    }
+    put manifest.json [encoding convertto utf-8 "{$text}"]
+    put plugin.wasm [expr {$module eq "" ? $::wasm : $module}]
+    return [file join $::folder manifest.json]
+}
+proc packed {more} {
+    author $more
+    set to [file join $::folder tides.lkplug]
+    zipfs lmkzip $to [list [file join $::folder manifest.json] manifest.json [file join $::folder plugin.wasm] plugin.wasm]
+    return $to
+}
+proc clean {} {
+    core::screen
+    set ::screen::opened 1
+    set ::screen::stay 1
+    screen::open
+    foreach id [dict keys $::guest::works] { guest::Rest $id }
+    foreach v {all running watches bars stopped allowed chosen statuses read items sends places stores tries} { set ::guest::$v {} }
+    set ::package::folder [file join $::folder extensions]
+    set ::package::watched {}
+    guest::Listen
+}
+proc why {path} { catch { package::read $path } text; return $text }
+
+test package-1 {a package gives its manifest and its module} -body {
+    lassign [package::read [packed {}]] plugin module
+    list [dict get $plugin name] [dict get $plugin rights] [expr {$module eq $::wasm}] [package::Ours [file join $::folder tides.lkplug]]
+} -result {Tides read-boat 1 1}
+
+test package-2 {a manifest with a fault says which one} -body {
+    lmap more {
+        {id '"../../etc"'} {id '"org.beetlebug.ais"'} {name '""'} {name '"Two\\nlines"'} {name '"\\u202eevil"'} {version '"new"'} {rights '["root"]'}
+        {rights '["tcp"]'} {hosts '{"tcp":["a\ b"]}'} {hosts '{"files":["/"]}'} {surprise 1} {panel '{"height":99999}'} {settings '[{"key":"A"}]'}
+        {settings '[{"key":"a","label":"A","kind":"number","min":5,"max":1,"default":3}]'}
+        {settings '[{"key":"a","label":"A","kind":"list","fields":[{"key":"b","label":"B","kind":"list","fields":[1]}]}]'}
+    } { why [author [lmap word $more { string trim $word ' }]] }
+} -result [list \
+    {The manifest is wrong: the id is a name such as org.example.tides.} {The manifest is wrong: an id with org.beetlebug belongs to the app.} \
+    {The manifest is wrong: it needs "name".} {The manifest is wrong: the name is one line with 40 letters at most.} {The manifest is wrong: the name is one line with 40 letters at most.} \
+    {The manifest is wrong: "version" has three numbers, such as 1.0.0.} {The manifest is wrong: there is no right "root".} \
+    {The manifest is wrong: the right tcp needs its hosts.} {The manifest is wrong: "a b" is no host for tcp.} \
+    {The manifest is wrong: "hosts" is for tcp, udp, http, web-socket.} {The manifest is wrong: it has no key "surprise".} {The manifest is wrong: the panel needs a height from 40 to 2000.} \
+    {The manifest is wrong: a setting has a "key" with small letters.} {The manifest is wrong: the default of a is not between "min" and "max".} \
+    {The manifest is wrong: the kind of the setting b is one of number, switch, text.}]
+
+test package-3 {a plugin for a later interface says so} -body {
+    list [why [author {api {"1.1.0"}}]] [why [author {api {"2.0.0"}}]]
+} -result {{It is for version 1.1.0 of the plugin interface, and this app has 1.0.0.} {It is for version 2.0.0 of the plugin interface, and this app has 1.0.0.}}
+
+test package-4 {a file that is no plugin says so} -body {
+    set out [list [why [author {} "no module"]]]
+    put a.lkplug "no zip"
+    lappend out [why [file join $::folder a.lkplug]] [package::Ours [file join $::folder a.lkplug]]
+    file delete [file join $::folder plugin.wasm]
+    lappend out [why [file join $::folder manifest.json]]
+} -result {{Its plugin.wasm is no WebAssembly module.} {The file is damaged, or it is no plugin.} 0 {It has no plugin.wasm.}}
+
+test package-5 {nothing runs before the yes, and then it has its rights and starts with the app} -setup clean -body {
+    set path [packed {}]
+    plugin::Offer $path
+    set out [list [page::at] [dict exists $::guest::all org.example.tides]]
+    plugin::Install $path Tides
+    lappend out [guest::Allowed org.example.tides read-boat] [dict exists $::guest::works org.example.tides]
+    guest::Rest org.example.tides
+    dict unset ::guest::all org.example.tides
+    package::start $::folder
+    lappend out [dict get $::guest::all org.example.tides origin] [dict exists $::guest::works org.example.tides]
+} -cleanup { page::close; guest::Rest org.example.tides; drive::reset } -result {Install 0 1 1 installed 1}
+
+test package-6 {an update says what is new, and what the person switched off stays off} -setup clean -body {
+    package::install [packed {}]
+    guest::Switch org.example.tides read-boat 0
+    set path [packed {version {"1.1.0"} rights {["read-boat", "alarm"]}}]
+    set installed [dict get [package::offer $path] installed]
+    package::install $path
+    list [dict get $installed adds] [dict get $installed off] [dict get $installed older] \
+        [guest::Allowed org.example.tides alarm] [guest::Allowed org.example.tides read-boat]
+} -cleanup { guest::Rest org.example.tides; drive::reset } -result {{{Raise alarms}} {{Read your instruments: position, heading, depth, wind}} 0 1 0}
+
+test package-7 {a right with another host is a new one} -setup clean -body {
+    package::install [packed {rights {["http"]} hosts {{"http":["tides.example.org"]}}}]
+    dict get [package::offer [packed {rights {["http"]} hosts {{"http":["other.example.org"]}}}]] installed adds
+} -cleanup { guest::Rest org.example.tides; drive::reset } -result {{Get data from other.example.org}}
+
+test package-8 {it goes with all that it had} -setup clean -body {
+    package::install [packed {}]
+    page::open Plugins
+    plugin::Look org.example.tides
+    package::remove org.example.tides
+    list [glob -nocomplain [file join $::package::folder *]] [dict exists $::guest::all org.example.tides] [dict exists $::guest::allowed org.example.tides] [dict exists $::guest::works org.example.tides]
+} -cleanup { page::close; drive::reset } -result {{} 0 0 0}
+
+test package-9 {the folder of the author starts it again after a build, and the app keeps no copy} -setup clean -body {
+    package::install [author {}]
+    set thread [dict get $::guest::works org.example.tides]
+    file mtime [file join $::folder plugin.wasm] [expr {[clock seconds] + 10}]
+    package::Look
+    list [expr {[dict get $::guest::works org.example.tides] ne $thread}] [dict get $::guest::all org.example.tides origin] [file exists $::package::folder]
+} -cleanup { after cancel package::Look; guest::Rest org.example.tides; drive::reset } -result {1 developer 0}
+
+file delete -force $folder

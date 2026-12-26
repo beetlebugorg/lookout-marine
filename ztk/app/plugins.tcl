@@ -415,7 +415,7 @@ proc plugin::One {id} {
     }
     if {$rights ne "" && [dict get $p origin] eq "bundled"} { page::say "The app needs these for the boat, the ships, and the alarms. Switch one off only if you know why." }
     if {[Ours $id]} { page::to "What it did" "" "" [list record::look $id] }
-    if {[dict get $p origin] eq "installed"} {
+    if {[dict get $p origin] eq "installed" || ([Ours $id] && [dict get $p origin] eq "developer")} {
         page::buttons [list [list [expr {$sure ? "Yes, uninstall it" : "Uninstall"}] [list plugin::Uninstall $id]]]
         page::say "What it drew and its settings go too."
     }
@@ -440,6 +440,11 @@ proc plugin::Uninstall {id} {
     variable sure
     if {!$sure} { set sure 1; page::refresh; return }
     set sure 0
+    if {[Ours $id]} {
+        set name [Name $id]
+        if {[catch { package::remove $id } why]} { Gone $name error $why } else { Gone $name ok "" }
+        return
+    }
     ::lookout::plugin uninstall $id -command [list plugin::Gone [Name $id]]
 }
 proc plugin::Gone {name status value args} {
@@ -454,10 +459,13 @@ proc plugin::Choose {} {
     set path [tk_getOpenFile -title "Install a plugin" -filetypes {{"Plugins" .lkplug} {"All files" *}}]
     if {$path ne ""} { Offer $path }
 }
-proc plugin::Is {path} { expr {[string tolower [file extension $path]] eq ".lkplug"} }
+proc plugin::Is {path} { expr {[string tolower [file extension $path]] eq ".lkplug" || [file tail $path] eq "manifest.json"} }
 
 # Shows what is in the file. Nothing is installed before the person says so.
-proc plugin::Offer {path} { ::lookout::plugin inspect $path -command [list plugin::Offered $path] }
+proc plugin::Offer {path} {
+    if {![package::Ours $path]} { ::lookout::plugin inspect $path -command [list plugin::Offered $path]; return }
+    if {[catch { package::offer $path } value]} { Offered $path error $value } else { Offered $path ok $value }
+}
 proc plugin::Offered {path status value args} {
     variable offer
     if {$status ne "ok"} { screen::note $value 1; return }
@@ -493,7 +501,13 @@ proc plugin::Question {path} {
 }
 proc plugin::Asks {path} { variable offer; expr {[dict exists $offer installed] ? "Update" : "Install"} }
 
-proc plugin::Install {path name} { ::lookout::plugin install $path -command [list plugin::Installed $name] }
+proc plugin::Install {path name} {
+    if {[package::Ours $path]} {
+        if {[catch { package::install $path } value]} { Installed $name error $value } else { Installed $name ok $value }
+        return
+    }
+    ::lookout::plugin install $path -command [list plugin::Installed $name]
+}
 proc plugin::Installed {name status value args} {
     if {$status ne "ok"} { screen::note "$name was not installed. [Line $value]" 1; return }
     if {[page::at] eq "Install"} page::back
