@@ -449,6 +449,7 @@ pub const Chart = struct {
         // Before the view: with no other chart, the pictures say where to look.
         ch.pictures.start(ch, new);
         ch.showWaiting(new);
+        ch.noaa.mark(ch, new);
         var v: c.View = .{};
         ch.api.default_view(new, &v);
         ch.api.set_view(new, &v);

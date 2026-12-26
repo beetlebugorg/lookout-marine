@@ -190,6 +190,7 @@ There are no commands that toggle. A toggle reads the value and sets the other o
 - More than one `prepare` goes in a row, and `path` says which one is at work. `stop` ends all of them. Charts that are ready stay. The settings file has the row, so when the app ends in the middle, the next start goes on by itself. What is on a stick that is not in waits for a start that finds it.
 - A set is a dict: `path`, `name`, `on`, `read`, `charts`, `pictures`, `unprepared`, `refused`, `noaa`, `size`, and `bands`. `noaa` is 1 for the set that the app loaded from NOAA. While `read` is 0, the core still reads the set, and its numbers are old or 0.
 - The chart draws an outline and "Chart not ready yet" where a file of a set that is on is not prepared. No command does this: the chart follows the library (`lookout_set_waiting`).
+- The chart draws a thin violet outline and "Better chart on its way" or "Better chart not here" where NOAA has a more detailed chart than the one that draws. No command does this: the chart follows the look for the charts of NOAA (`lookout_set_better`).
 - `<<LookoutLibrary>>` says that one of the three changed. The app does not open the charts by itself: at `done` the screen calls `chart open [lookout::library charts]`.
 - The list is there again at the next start. The core reads the sets again then, so `charts` is empty for a moment, and the event says when it is not.
 - The charts lie where the old app put them: `~/.local/share/lookout-marine/charts` on Linux.

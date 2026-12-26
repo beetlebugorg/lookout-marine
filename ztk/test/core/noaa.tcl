@@ -37,6 +37,19 @@ proc choose {args} {
 }
 proc cells {} { lsort [lmap p [glob -nocomplain -directory $::dir/home/data/lookout-marine/downloads/NOAA -types d */US* US*] { file tail $p }] }
 proc on_chart {} { lsort [lmap c [lookout::library charts] { file rootname [file tail $c] }] }
+# How many points of the chart have the violet of the place of a better chart
+proc violet {} {
+    image create photo shot -data [ztk::snapshot .chart]
+    set n 0
+    foreach row [shot data] {
+        foreach c $row {
+            scan $c #%2x%2x%2x r g b
+            if {$b > $r + 35 && $r > $g + 20} { incr n }
+        }
+    }
+    image delete shot
+    return $n
+}
 proc tk_messageBox {args} { return ok }
 # The end with no warning, as from the system: noaa.sh kills the app when it sees
 # the file.
@@ -102,8 +115,12 @@ if {$start eq "cut"} {
     turn down 1
     lookout::chart go -123.5 45.5 -zoom 12
     check "with no network it says so, and the charts stay" {[until {[S look] eq "network"}] && [S lacks] == 1 && [S again] > 0 && [llength [on_chart]] == 3}
+    check "inside of the place of a better chart, the words are there" {[until {[violet] > 20}]}
+    lookout::chart go -124 45.5 -zoom 12
+    check "at its edge the line is there too" {[until {[violet] > 500}]}
     turn down 0
     check "it tries again by itself, and nobody touches a thing" {[until {[on_chart] eq {US3CU1EF US4TE3W0 US4TE9X9 US5OR2XF}} 60000] && [until {[S look] eq "done"}]}
+    check "the line goes when the chart is here" {[until {[violet] == 0}]}
 } elseif {$start eq "looked"} {
     turn new 1
     check "the switch is on after a start" {[until {[lindex [lookout::chart state] 0] eq "open"}] && [S looks]}

@@ -29,6 +29,7 @@ const Service = struct {
     status: c_int = 0,
     check: c_int = 2,
     looks: c_int = 0,
+    lacks: []const c.NoaaMissing = &.{},
     dues: u32 = 0,
     closed: u32 = 0,
     /// How often the loader asked for the rest of an old download.
@@ -61,6 +62,7 @@ const Service = struct {
         .update_check = checkOf,
         .set_update_check = setCheck,
         .look = lookAt,
+        .look_missing = lookMissing,
         .looks = looksOf,
         .set_looks = setLooks,
         .update_due = due,
@@ -162,6 +164,11 @@ const Service = struct {
     fn lookAt(n: *c.Noaa, box: ?*const c.NoaaBox, zoom: f64, _: [*:0]const u8) callconv(.c) void {
         const b = box orelse return did(n, "look off", .{});
         did(n, "look {d:.2} {d:.2} {d:.2} {d:.2} at {d:.1}", .{ b.west, b.south, b.east, b.north, zoom });
+    }
+    fn lookMissing(n: *c.Noaa, out: ?[*]c.NoaaMissing, cap: usize) callconv(.c) usize {
+        const k = @min(of(n).lacks.len, cap);
+        @memcpy(out.?[0..k], of(n).lacks[0..k]);
+        return of(n).lacks.len;
     }
     fn looksOf(n: *c.Noaa) callconv(.c) c_int {
         return of(n).looks;
@@ -386,6 +393,8 @@ const Core = struct {
     density: f32 = 1,
     /// What the chart says is not ready
     waits: usize = 0,
+    better: c.Better = undefined,
+    betters: usize = 0,
     wait: c.Area = undefined,
     withdrawn: bool = false,
     /// The colors of the picture, or -1 for those of the settings
@@ -529,6 +538,7 @@ const Core = struct {
         .marker_rename = markerRename,
         .marker_remove = markerRemove,
         .set_waiting = setWaiting,
+        .set_better = setBetter,
         .overlay_hit = overlayHit,
         .overlay_info = overlayInfo,
         .alerts_read = alertsRead,
@@ -959,6 +969,10 @@ const Core = struct {
     fn setWaiting(h: *c.Handle, areas: [*]const c.Area, n: usize) callconv(.c) void {
         of(h).waits = n;
         if (n > 0) of(h).wait = areas[0];
+    }
+    fn setBetter(h: *c.Handle, places: [*]const c.Better, n: usize) callconv(.c) void {
+        if (n > 0) of(h).better = places[0];
+        @atomicStore(usize, &of(h).betters, n, .release);
     }
     fn markerRemove(h: *c.Handle, id: u64) callconv(.c) c_int {
         if (id == 0 or of(h).mark.id != id) return -1;
@@ -2720,6 +2734,19 @@ test "the charts of NOAA: the script brings the files, and the service orders th
             if (x.ordered(look)) break;
             testing.io.sleep(.fromMilliseconds(1), .awake) catch {};
         } else try testing.expectEqualStrings(look, x.order[0..x.order_len]);
+        // A chart that is open says where a better one is missing, and a new one too.
+        const lack = [_]c.NoaaMissing{.{ .box = .{ .west = -76.6, .south = 38.9, .east = -76.4, .north = 39 }, .scale = 12000, .coming = 1 }};
+        x.lacks = &lack;
+        for ([_][:0]const u8{ "lookout::chart open /a.pmtiles", "lookout::noaa looks 1", "lookout::chart open /b.pmtiles" }) |script| {
+            @atomicStore(usize, &r.core.betters, 0, .release);
+            _ = try r.it.eval(script);
+            for (0..400) |_| {
+                if (@atomicLoad(usize, &r.core.betters, .acquire) == 1) break;
+                try testing.io.sleep(.fromMilliseconds(5), .awake);
+            } else return error.NoMark;
+        }
+        try testing.expectEqual(c.Better{ .area = .{ .west = -76.6, .south = 38.9, .east = -76.4, .north = 39 }, .coming = 1 }, r.core.better);
+        x.lacks = &.{};
         try r.expect("expr {\"LookoutNoaa\" in $events}", "1");
         try r.expect("catch {lookout::noaa check weekly} m o; list $m [dict get $o -errorcode]", "{bad time \"weekly\": must be never, start, or daily} {LOOKOUT noaa ARGS}");
     }

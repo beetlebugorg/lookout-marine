@@ -151,8 +151,21 @@ pub const Noaa = struct {
 
     fn publish(x: *Noaa, ch: *Chart) void {
         if (x.n.load(.acquire) == null) return;
+        if (ch.h) |h| x.mark(ch, h);
         x.copyState(ch) catch return;
         ch.answers.changed(.{ .LookoutNoaa = true });
+    }
+
+    /// The chart says where a better one exists and does not draw.
+    pub fn mark(x: *Noaa, ch: *Chart, h: *core.Handle) void {
+        const n = x.n.load(.acquire) orelse return;
+        var list: [200]core.NoaaMissing = undefined;
+        var places: [list.len]core.Better = undefined;
+        const count = @min(x.api.look_missing(n, &list, list.len), list.len);
+        for (list[0..count], places[0..count]) |l, *p| {
+            p.* = .{ .area = .{ .west = l.box.west, .south = l.box.south, .east = l.box.east, .north = l.box.north }, .coming = l.coming };
+        }
+        ch.api.set_better(h, &places, count);
     }
 
     fn copyState(x: *Noaa, ch: *Chart) Allocator.Error!void {
