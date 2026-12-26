@@ -1078,3 +1078,21 @@ body:has(.lm-landing) main.prose > :not(.lm-landing):not(.lm-tail) { display: no
 .lm-landing .lm-hero__title { margin: 0; }
 .prose .lm-landing h2 { counter-increment: none; border-bottom: 0; padding: 0; }
 .prose .lm-landing h2::before { content: none; }
+
+/* The top bar. "Lookout Marine" is longer than the names of the other
+   sites, so the search field is narrower here, and the name is never cut.
+   The kit comes after this file, so these selectors are stronger. */
+html:root { --bb-search-w: clamp(150px, 100vw - 820px, 320px); }
+.bb-top .bb-wrap { grid-template-columns: minmax(max-content, 1fr) var(--bb-search-w) minmax(0, 1fr); }
+@media (max-width: 720px) {
+  .bb-top { gap: 8px; }
+  .bb-top .bb-brand { gap: 8px; }
+}
+/* On a phone the name needs the room of "Getting started", which the page
+   has in its text and in its menu too. */
+@media (max-width: 540px) {
+  .bb-top .bb-links a.bb-keep { display: none; }
+}
+@media (max-width: 360px) {
+  .bb-top .bb-logo { font-size: 16px; }
+}
