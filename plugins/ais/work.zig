@@ -73,10 +73,12 @@ const judge = jdg.Judge(Target, Host);
 
 // No local variables: the stack of a module is small.
 const fields = @typeInfo(boat.ShipField).@"enum".field_names.len;
-/// More ships than this are not even counted. The antenna of a boat hears a tenth of it.
-const most_heard = 4000;
+/// As many as the core keeps. The antenna of a boat hears a tenth of it.
+const most_heard = 4096;
 var raw: [most_heard * fields]f64 = undefined;
 var order: [most_heard]u16 = undefined;
+var urgent: [most_heard]f64 = undefined;
+var one: Target = undefined;
 var list: [jdg.max_targets]Target = undefined;
 var count: usize = 0;
 var heard: usize = 0;
@@ -89,12 +91,25 @@ var said_state: boat.State = .starting;
 
 export fn work_init() void {
     boat.status("main", .starting, "waiting for targets");
-    tune();
+    _ = boat.shipsWatch(hear);
     ships();
-    _ = boat.shipsWatch(ships);
     _ = boat.watch(&.{ place, course, speed }, rule);
     _ = boat.settingsWatch(tune);
-    _ = boat.timer(1, true, tick);
+    _ = boat.timer(1, true, second);
+    tune();
+}
+
+/// The ships came one time, or a second went by with none. Before that, "0 targets" would
+/// say that nobody is there, and end the words of the app about a stopped alarm.
+var looked = false;
+
+fn hear() void {
+    looked = true;
+    ships();
+}
+fn second() void {
+    looked = true;
+    tick();
 }
 
 // ---- What comes in
@@ -104,8 +119,15 @@ fn ships() void {
     heard = all.len / fields;
     came_ms = Host.monoMs();
     for (order[0..heard], 0..) |*o, i| o.* = @intCast(i);
-    // More than the chart shows: the beacons of distress first, and then the nearest.
-    if (heard > list.len) std.sort.pdq(u16, order[0..heard], own().at, nearer);
+    if (heard > list.len) {
+        // Only a ship in the list is judged, so the most urgent ones come first.
+        const me = own();
+        for (0..heard) |i| {
+            read(&one, i);
+            urgent[i] = judge.urgency(&one, me, set);
+        }
+        std.sort.pdq(u16, order[0..heard], {}, first);
+    }
     count = @min(heard, list.len);
     for (order[0..count], list[0..count]) |i, *t| read(t, i);
     rule();
@@ -141,16 +163,8 @@ fn flag(i: usize, f: boat.ShipField) ?bool {
     return (field(i, f) orelse return null) != 0;
 }
 
-fn nearer(here: ?nav.Point, a: u16, b: u16) bool {
-    const x = rank(here, a);
-    const y = rank(here, b);
-    return if (x == y) a < b else x < y;
-}
-fn rank(here: ?nav.Point, i: u16) f64 {
-    if (distress.kind(@intFromFloat(field(i, .mmsi) orelse 0)) != null) return -1;
-    const lat = field(i, .lat) orelse return std.math.inf(f64);
-    const lon = field(i, .lon) orelse return std.math.inf(f64);
-    return (here orelse return 0).distanceTo(.{ .lat = lat, .lon = lon });
+fn first(_: void, a: u16, b: u16) bool {
+    return if (urgent[a] == urgent[b]) a < b else urgent[a] < urgent[b];
 }
 
 fn own() jdg.Own {
@@ -203,7 +217,8 @@ fn rule() void {
 }
 
 fn tick() void {
-    rule();
+    // The boat moves on, so another ship can be more urgent now.
+    if (heard > list.len) ships() else rule();
     draw();
 }
 
@@ -344,6 +359,7 @@ fn card(d: *Drawn, t: *const Target, g: *const judge.Gate) void {
 
 /// The line about all of them. It goes out when it is new.
 fn say() void {
+    if (!looked) return;
     const r = judge.report(&said_buf[1], list[0..count], heard, own(), set);
     var now: boat.State = switch (r.state) {
         .running => .running,

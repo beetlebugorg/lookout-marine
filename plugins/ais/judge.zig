@@ -361,6 +361,29 @@ pub fn Judge(comptime Target: type, comptime Host: type) type {
 
         // ---- the gate table
 
+        /// How urgent a ship is, for a harbor with more ships than places. The lowest comes
+        /// first: a beacon of distress, a ship with an alarm, one that can get one by the
+        /// time to its nearest point, and then the others by their distance.
+        ///
+        /// The order is by danger and not by distance alone, as only a ship with a place is
+        /// judged: a hundred boats at their moorings must not push out the one that comes.
+        /// The limits are a quarter wider than those of the alarm, so a ship at their edge
+        /// does not come and go.
+        pub fn urgency(t: *const Target, boat: Own, set: Tuned) f64 {
+            if (distress.kind(t.mmsi) != null) return -3e9;
+            // Its alarm must hear how it goes on, also when nobody hears the ship now.
+            if (gateOf(t.mmsi)) |g| if (g.in_gate or g.held or g.warned) return -2e9;
+            if (!known(t)) return 2e9;
+            const here = boat.at orelse return 1e9;
+            const far = here.distanceTo(t.at.?);
+            if (t.aton) return if (t.off_position orelse false) far - 5e8 else far;
+            const own = boat.state() orelse return far;
+            const ship = cpa.State.from(t.at.?.lat, t.at.?.lon, t.sog_mps, t.cog_deg orelse t.heading_deg) orelse
+                return if (far < set.cpa_limit_m * 1.25) -1e9 else far;
+            const s = cpa.solve(own, ship);
+            return if (s.dangerous(set.cpa_limit_m * 1.25, set.tcpa_limit_s * 1.25)) s.tcpa_s.? - 1e9 else far;
+        }
+
         /// The ruling on this MMSI, or null when no evaluation has reached it. `draw`
         /// reads this and never creates: the gate table is the decision path's.
         pub fn gateOf(mmsi: u32) ?*const Gate {

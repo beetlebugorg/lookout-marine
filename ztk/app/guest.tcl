@@ -49,6 +49,9 @@ namespace eval guest {
     variable next 0
     # The next look at the page "Boat data"
     variable later ""
+    # The plugins that raise alarms and had a fault: nobody watches for them until they
+    # work again
+    variable silent {}
     # What each plugin gave the bar, and why one stopped
     variable bars {}
     variable stopped {}
@@ -290,8 +293,24 @@ proc guest::Fault {id why {options ""}} {
     record::sums $id
     record::did $id stops "" $why
     Rest $id 1
+    variable all
+    if {[dict getdef [dict get $all $id] work 0] && "alarm" in [dict get $all $id rights] && [Allowed $id alarm]} { Silent $id 1 }
     after idle [list guest::Refresh $id]
     Mend $id
+}
+
+# The line at the top of the chart says it at once, and until the plugin says that it works
+# again. One that says nothing about itself has ten seconds.
+proc guest::Silent {id on} {
+    variable silent
+    if {$on == [dict exists $silent $id]} return
+    if {$on} { dict set silent $id 1 } else { dict unset silent $id }
+    after cancel plugin::Hear
+    after idle plugin::Hear
+}
+proc guest::Silence {} {
+    variable silent
+    foreach id [dict keys $silent] { return "[string range [Name $id] 0 29] stopped: no alarm from it now" }
 }
 
 # The boat needs its position and its alarms, so a plugin that works with no panel starts
@@ -315,8 +334,10 @@ proc guest::Return {id} {
     if {![dict exists $all $id] || ![dict exists $stopped $id]} return
     dict unset stopped $id
     Work $id
+    after 10000 [list guest::Works $id]
     Refresh $id
 }
+proc guest::Works {id} { if {![dict exists $::guest::stopped $id]} { Silent $id 0 } }
 
 # The page of this plugin, if it is open, and the list
 proc guest::Refresh {id} { if {[page::at] in {Panel Plugins Plugin "Boat data"}} { plugin::Ask; page::refresh [page::at] } }
@@ -742,6 +763,7 @@ proc guest::do::clock {id} { expr {[::clock clicks -microseconds] / 1e6} }
 
 proc guest::do::status {id source state text} {
     dict set ::guest::statuses $id $source [list $state [string range $text 0 200]]
+    if {$state ne "starting"} { guest::Silent $id 0 }
     after cancel [list guest::Refresh $id]
     after idle [list guest::Refresh $id]
 }

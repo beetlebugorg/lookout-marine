@@ -670,10 +670,69 @@ test guest-38 {with more ships than the chart takes, the person in need and the 
     lappend all [llength $there] [expr {972899001 in $there}] [expr {899000701 in $there}] [expr {899000999 in $there}]
 } -cleanup unplug -result {{Only 256 of 300 ships shown} 256 1 1 0}
 
+test guest-42 {among 256 nearer boats the one that comes is judged, and rings} -setup {
+    source_on ais none {} alarm
+    under_way
+} -body {
+    # They go north beside the boat, with its speed.
+    set many {}
+    for {set i 0} {$i < 256} {incr i} { lappend many [list [expr {899001000 + $i}] "" 39 [expr {-75.985 + $i * .00002}] 5 0 0 1] }
+    hear_ships {*}$many $::comes
+    list [soon "Only 256 of 257 ships shown" says_ships] [lmap r [rang] { lindex $r 0 }] [expr {{899000001 3} in [found]}]
+} -cleanup unplug -result {{Only 256 of 257 ships shown} cpa:899000001:899000001 1}
+
+test guest-43 {a late answer to an alarm that is over does not end the tries of the next one with the same words} -setup {
+    bare {rights alarm}
+    set was [info body guest::Rang]
+    proc guest::Rang {id key number status args} [string map {5000 50} $was]
+    rename ::lookout::guest ::lookout::guest0
+    set ::later {}
+    proc ::lookout::guest {verb args} {
+        if {$verb eq "call" && [lindex $args 1] eq "alarm"} { lappend ::later [lindex $args end]; return }
+        uplevel 1 [list ::lookout::guest0 $verb {*}$args]
+    }
+} -body {
+    guest::Call p panel alarm near alarm "A ship comes near" "" 0
+    guest::Call p panel alarm-over near ""
+    guest::Call p panel alarm near alarm "A ship comes near" "" 0
+    lassign $::later one two
+    {*}$one ok 1
+    {*}$two error "it was refused"
+    set all [soon 3 { llength $::later }]
+    {*}[lindex $::later 2] ok 2
+    lappend all [dict getdef $::guest::rings p {}]
+} -cleanup {
+    proc guest::Rang {id key number status args} $was
+    rename ::lookout::guest ""
+    rename ::lookout::guest0 ::lookout::guest
+    unbare
+} -result {3 {}}
+
+test guest-44 {the first fault of the ships stands on the chart before all other words, until they work again} -setup {
+    source_on ais none {} alarm
+    under_way
+    hud::status old "Old charts can miss a danger"
+    set ::guest::pauses {300}
+    # The timers of a test jump, and the word of the plugin itself is what counts here.
+    set was [info body guest::Works]
+    proc guest::Works {id} {}
+} -body {
+    hear_ships $::comes
+    set all [list [soon "1 targets, 1 in CPA alarm" says_ships] [lindex [hud::Status] 0]]
+    guest::Fault org.beetlebug.ais "wasm trap: unreachable"
+    update
+    lappend all [lindex [hud::Status] 0]
+    lappend all [soon "Old charts can miss a danger" { lindex [hud::Status] 0 }] [says_ships]
+    boat {state live age 0 lon -76 lat 39} speedOverGround 5
+    soon "No own course: no collision alarm" says_ships
+    plugin::Hear; update
+    lappend all [lindex [hud::Status] 0]
+} -cleanup { proc guest::Works {id} $was; set ::guest::pauses {1000 5000 30000}; hud::status old ""; hud::status silent ""; unplug } -result {{1 targets, 1 in CPA alarm} {Old charts can miss a danger} {Ships (AIS) stopped: no alarm from it now} {Old charts can miss a danger} {1 targets, 1 in CPA alarm} {No own course: no collision alarm}}
+
 test guest-39 {an alarm that the core has no room for tries again, and the end of its reason ends that} -setup {
     bare {rights alarm}
     set was [info body guest::Rang]
-    proc guest::Rang {id key json status args} [string map {5000 50} $was]
+    proc guest::Rang {id key number status args} [string map {5000 50} $was]
 } -body {
     set ::core::refuses alarm
     guest::Call p panel alarm drags alarm "The anchor drags" "" 0
@@ -688,7 +747,7 @@ test guest-39 {an alarm that the core has no room for tries again, and the end o
     set n [llength [asked alarm]]
     after 200 {set ::go 1}; vwait ::go
     lappend all [expr {[llength [asked alarm]] - $n}]
-} -cleanup { proc guest::Rang {id key json status args} $was; set ::core::refuses {}; unbare } -result {3 {} 0}
+} -cleanup { proc guest::Rang {id key number status args} $was; set ::core::refuses {}; unbare } -result {3 {} 0}
 
 test guest-40 {a plugin with no right to raise an alarm says so on the chart} -setup {
     source_on ais none {} alarm

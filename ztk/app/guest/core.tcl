@@ -26,8 +26,10 @@ namespace eval guest {
     variable sources {}
     # ID -> KEY -> the key of the alarm in the core
     variable alarms {}
-    # ID -> KEY -> the text of an alarm that the core did not take yet
+    # ID -> KEY -> {NUMBER TEXT} of an alarm that the core did not take yet, and the number
+    # of the last one
     variable rings {}
+    variable rung 0
     # ID -> MMSI METERS SECONDS STATE for each ship, as `ships-judge` gave it
     variable judged {}
     # {FIELDS NAMES} of the last <<LookoutShips>>
@@ -223,19 +225,23 @@ proc guest::do::alarm {id key level title text mmsi} {
 }
 # The core has room for so many alarms, and it can refuse one while nobody answers the ones
 # before. No alarm may get lost, so this one tries again until its reason is over.
+# Each try has a number. The words of two alarms can be the same, and a late answer to the
+# first one says nothing about the second.
 proc guest::Ring {id key json} {
-    dict set ::guest::rings $id $key $json
-    ::lookout::guest call $id alarm 0 $json "" -command [list guest::Rang $id $key $json]
+    variable rung
+    dict set ::guest::rings $id $key [list [incr rung] $json]
+    ::lookout::guest call $id alarm 0 $json "" -command [list guest::Rang $id $key $rung]
 }
-proc guest::Rang {id key json status args} {
+proc guest::Rang {id key number status args} {
     variable rings
-    if {![dict exists $rings $id $key] || [dict get $rings $id $key] ne $json} return
+    if {[lindex [dict getdef [dict getdef $rings $id {}] $key {}] 0] ne $number} return
     if {$status eq "ok"} { dict unset rings $id $key; return }
-    after 5000 [list guest::Rerun $id $key $json]
+    after 5000 [list guest::Rerun $id $key $number]
 }
-proc guest::Rerun {id key json} {
+proc guest::Rerun {id key number} {
     variable rings
-    if {[dict exists $rings $id $key] && [dict get $rings $id $key] eq $json} { Ring $id $key $json }
+    lassign [dict getdef [dict getdef $rings $id {}] $key {}] now json
+    if {$now eq $number} { Ring $id $key $json }
 }
 proc guest::do::alarm-over {id key text} {
     if {![dict exists $::guest::alarms $id $key]} return

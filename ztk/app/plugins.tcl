@@ -50,10 +50,11 @@ page::section Plugins
 # ---- What a plugin says for the mariner
 #
 # A plugin in the state `notice` has words that belong on the chart, such as
-# "No ships heard for 3 min". The line at the top shows them after the words of
-# the app, and a press opens the plugins. The core has no event for it, so the
-# app asks each 5 seconds. A plugin of somebody else can write there too: the
-# line has one row, so the words end at 60 letters.
+# "No ships heard for 3 min". The line at the top shows them, and a press
+# opens the plugins. Those of the app come before "Old charts can miss a danger",
+# which stands there all the time, and those of another plugin come last. The core
+# has no event for it, so the app asks each 5 seconds. The line has one row, so
+# the words end at 60 letters.
 
 proc plugin::Hear {} {
     after cancel plugin::Hear
@@ -63,7 +64,14 @@ proc plugin::Hear {} {
 
 proc plugin::Heard {status value args} {
     if {$status ne "ok"} return
-    hud::status notice [Notice [concat $value [guest::Listed]]] {page::open Plugins}
+    set own {}
+    set others {}
+    foreach p [concat $value [guest::Listed]] { if {[dict get $p origin] eq "bundled"} { lappend own $p } else { lappend others $p } }
+    # A mariner who trusts an alarm must read first that it cannot come. Another plugin
+    # covers no words of the app.
+    set text [guest::Silence]
+    hud::status silent [expr {$text ne "" ? $text : [Notice $own]}] {page::open Plugins}
+    hud::status notice [Notice $others] {page::open Plugins}
 }
 
 # The words of the first plugin that has some, or ""
