@@ -10,6 +10,8 @@ namespace eval noaa {
     # The waters that a person chose on the page, and 1 when they did
     variable picked {}
     variable touched 0
+    # The waters of the last order
+    variable ordered {}
     # What `picked` costs: {FOR DICT}, and the choice that the core counts now
     variable cost {}
     variable asked {}
@@ -62,6 +64,13 @@ proc noaa::Look {} {
     # The core calls a water chosen when all of its charts are here or on their way.
     # A choice of this person stays while the app works on it.
     if {!$touched || ![Busy $s]} { set touched 0; set picked [Chosen $s] }
+    # When some charts of a water did not come, it is not whole, and so not chosen.
+    # It stays on, so that `Get them` gets the rest.
+    variable ordered
+    if {$s ne "" && ![Busy $s] && ![dict get $s own] && [dict get $s failed]} {
+        foreach id $ordered { if {$id ni $picked} { lappend picked $id; set touched 1 } }
+        set picked [InOrder $picked]
+    }
     if {$s ne "" && ![dict get $s catalog]} { ::lookout::noaa refresh }
 }
 
@@ -185,7 +194,7 @@ proc noaa::Foot {s} {
         return
     }
     if {[dict get $s own]} {} elseif {[dict get $s work] in {failed refused}} { page::state "The charts did not come" [Sentence [dict get $s reason]] "" bad } \
-    elseif {[dict get $s failed]} { page::state "[charts::Count [dict get $s failed] chart] did not come" "Choose them again to get the rest." "" bad }
+    elseif {[dict get $s failed]} { page::state "[charts::Count [dict get $s failed] chart] did not come" "Press Get them to get the rest." "" bad }
     Count
     # The count of the choice before stays for a moment. Most counts are done then,
     # and the page does not jump at each press. `Get` waits for the right count.
@@ -221,13 +230,12 @@ proc noaa::Names {ids} {
 proc noaa::Pick {id on} {
     variable picked
     variable touched 1
-    # In the order of the list, so one choice has one text
-    set picked [lmap r [::lookout::noaa regions] {
-        set r [dict get $r id]
-        if {!($r eq $id ? $on : $r in $picked)} continue
-        set r
-    }]
+    set picked [InOrder [expr {$on ? [list {*}$picked $id] : [lsearch -all -inline -not -exact $picked $id]}]]
     page::refresh Waters
+}
+# The waters in the order of the list, so one choice has one text
+proc noaa::InOrder {ids} {
+    lmap r [::lookout::noaa regions] { if {[dict get $r id] ni $ids} continue; dict get $r id }
 }
 
 proc noaa::Count {} {
@@ -278,6 +286,7 @@ proc noaa::Apply {args} {
     set here [Chosen [::lookout::noaa state]]
     set aim [lindex [lmap id $picked { if {$id in $here} continue; set id }] 0]
     ready::order
+    variable ordered $picked
     ::lookout::noaa apply $picked {*}$args
     if {[page::at] eq "Waters"} setup::next
 }

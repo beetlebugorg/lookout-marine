@@ -217,6 +217,26 @@ test noaa.download-4 {a download that failed says why} -body {
     lappend out [drive::sees "The charts did not come"] [drive::sees "No chart arrived."]
 } -result {{The charts from NOAA did not come. No chart arrived.} 1 1}
 
+test noaa.download-5 {with charts that did not come, Get them gets the rest, also on a page that opens again} -body {
+    waters phone here d7 sets $::set_of_noaa
+    drive::click "Mid-Atlantic on the map"
+    drive::click "Get them"
+    set out [list [core::calls {noaa apply *}]]
+    set ::core::noaa {work running loading 1 done 12 total 118 bytes 41000000 size 96000000}
+    core::tell Noaa
+    set ::core::noaa {work done done 118 total 118 failed 2}
+    core::tell Noaa
+    foreach again {0 1} {
+        if {$again} { drive::click Close; noaa::open; drive::Settle }
+        lappend out [drive::sees "2 charts did not come"] [drive::sees "Press Get them to get the rest."] $::noaa::picked
+        drive::click "Get them"
+        lappend out [llength [core::calls {noaa apply {d5 d7}}]]
+        set ::core::noaa {work done done 118 total 118 failed 2}
+        core::tell Noaa
+    }
+    set out
+} -cleanup { set ::noaa::cost {} } -result {{{noaa apply {d5 d7}}} 1 1 {d5 d7} 2 1 1 {d5 d7} 3}
+
 test noaa.manage-1 {what is here is selected, and to take it away asks first} -setup { answer_with cancel } -body {
     waters phone here {d5 d7} sets $::set_of_noaa
     set out [list $::noaa::picked [drive::sees "236 charts, all here"]]
