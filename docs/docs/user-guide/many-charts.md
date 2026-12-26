@@ -36,15 +36,15 @@ There is no network at sea. Before you leave, get the whole water, as in the nex
 |---|---|
 | The charts of one harbor | 1 to 5 MB |
 | The wide charts of all waters, one time | 28 MB |
-| The list of all charts of NOAA, one time a day | 10.5 MB |
+| The list of all charts of NOAA, at most one time a day | 10.5 MB |
 
 The numbers are from the list of NOAA of 25 December 2026. For the first row, we counted
 five harbors, from Seattle to Miami, on the screen of a phone.
 
 On a mobile network, or when your device saves data, Lookout says **Not over a network that
-can cost money**, and waits. **Get them now** gets the charts over this network, for each
-place that you look at, until you close the app. The list of NOAA comes over it in any case,
-unless **Look for new editions** is on **Never**.
+can cost money**, and waits: no chart and no list comes by itself. **Use this network until
+I close Lookout** gets them all the same, for each place that you look at. For the list
+alone, press **Look now**. The button then says that this is 10 MB.
 
 :::warning Linux and Windows do not tell Lookout what a network costs
 Does your computer use the internet of your phone? Then switch **Charts of the place I look
@@ -58,9 +58,9 @@ at** off, and set **Look for new editions** to **Never**.
 | **Getting 3 charts for this place** | They are on their way. Until then you see a wider chart with less detail |
 | **All charts for this place are here** | You have what NOAA has. With **by the list of** and a date, the list is older than two days, and NOAA can have newer charts |
 | **Waiting for the network** | The charts that you have still draw. Lookout tries again by itself, at the latest after an hour |
-| **NOAA does not have 2 charts of this place ready** | NOAA lists them, but they did not come. Do not steer by the wider chart there |
+| **2 charts of this place did not come from NOAA** | NOAA lists them, and Lookout did not get them. Do not steer by the wider chart there |
 | **This device has little room left** | Lookout leaves about half a gigabyte free. Make room, and it goes on |
-| **You stopped it** | It begins again when you move the chart. To end it, use the switch |
+| **You stopped it** | You pressed **Stop**, and that ends each download, also this switch. Switch it on again when you want it |
 
 ## Choosing your waters
 
