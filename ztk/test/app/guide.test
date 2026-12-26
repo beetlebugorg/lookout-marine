@@ -1,0 +1,29 @@
+#: allow thread file channels package
+# The guide for who writes a plugin (docs/docs/developer-guide/plugins) says what is true.
+source [file join [file dirname [file normalize [info script]]] screen.tcl]
+# These files are no part of the app, so they come from the disk: run the tests in the
+# folder ztk.
+set here [pwd]
+source [file join $here plugins/reference.tcl]
+
+set guide [file join $here ../docs/docs/developer-guide/plugins]
+# The blocks of KIND in a page
+proc blocks {page kind} { return [lmap {all text} [regexp -all -inline "```$kind\n(.*?)```" [guest::Read [file join $::guide $page]]] { set text }] }
+
+test guide-1 {the reference is the one of the WIT file: run plugins/reference.tcl after a change} -body {
+    expr {[guest::Read [file join $guide reference.md]] eq [reference [guest::Read [file join $root app/guests/lookout.wit]]]}
+} -result 1
+
+test guide-2 {the first plugin is the one in plugins/ring} -body {
+    list [expr {[lindex [blocks build-your-first.md json] 0] eq [guest::Read [file join $here plugins/ring/manifest.json]]}] \
+        [expr {[lindex [blocks build-your-first.md zig] 0] eq [guest::Read [file join $here plugins/ring/main.zig]]}]
+} -result {1 1}
+
+test guide-3 {each manifest of the guide is right} -body {
+    lmap page {build-your-first.md data.md settings.md} { dict get [package::Check [ztcl::json parse [lindex [blocks $page json] 0]]] id }
+} -result {org.example.ring org.example.sounder org.example.anchor}
+
+test guide-4 {the guide has each right, in the words of the app} -body {
+    set text [guest::Read [file join $guide packages.md]]
+    lmap {right words} $::guest::words { if {[string first "| `$right` | $words |" $text] >= 0} continue; set right }
+} -result {}

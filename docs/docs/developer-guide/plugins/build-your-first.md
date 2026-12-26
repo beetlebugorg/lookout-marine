@@ -1,318 +1,137 @@
 ---
-id: build-your-first
 title: Build your first plugin
-sidebar_position: 3
 ---
 
 # Build your first plugin
 
-You are going to draw a dashed line on a chart: one nautical mile downwind from
-the boat, taken off the chart the moment the wind or the fix goes stale. It is
-twenty-four lines of Zig, header comment included.
+This plugin draws a ring around the boat, one mile away. The person can choose another distance, and the panel says how long the boat needs to the ring.
 
-Small as it is, it has the shape every drawing plugin has. You declare what you
-read off the boat and you describe what you want on the chart. Lookout owns
-everything else: the subscription, the staleness window, the redraw timer, the
-difference between this picture and the last one, and the status line Lookout
-shows.
-
-`plugins/windline/` is this plugin, already in the tree. `zig build plugins`
-compiles it and does not install it: it is the worked example the recipes are
-checked against, and installed beside the shipped plugins it would draw a second
-line off own ship. You are going to write your own copy under your own id, so
-that yours is installed and you can change it without touching the reference.
-
-The walkthrough is in Zig, the language of the plugin SDK.
-
-## Before you start
-
-- **Zig 0.17.** Lookout's build is Zig, and so is the walkthrough.
-- **A checkout of Lookout.** Note the commit you are on: the ABI is unstable,
-  and this is what you will pin to.
-- **macOS.** It is the only platform where the whole loop (build, harness, app)
-  has been run.
-- **A baked chart**, a `.pmtiles` file. If you do not have one,
-  [Getting your charts](../../user-guide/getting-started.md#getting-your-charts) takes
-  about ten minutes.
-
-## Laying out the plugin directory
-
-A plugin is a directory with two files in it.
-
-```
-plugins/downwind/
-  manifest.json     who it is, and what it may do
-  main.zig          the module
-```
-
-Those names are fixed by Lookout's build: `zig build plugins` reads
-`manifest.json` for the plugin's id, compiles `main.zig`, and installs the pair
-into `zig-out/plugins` as `<id>.wasm` and `<id>.manifest.json`. That pair, in one
-directory, is what the host loads.
+You need Zig 0.17, this repository, and Lookout.
 
 ## Writing the manifest
 
+Make a folder `ring`. Write this file into it as `manifest.json`:
+
 ```json
 {
-  "id": "org.example.downwind",
-  "name": "Downwind line",
-  "api": 1,
-  "capabilities": ["vessel.read", "overlay.draw"]
+  "id": "org.example.ring",
+  "name": "Ring",
+  "version": "1.0.0",
+  "api": "1.0.0",
+  "rights": ["read-boat", "draw", "panel"],
+  "work": true,
+  "panel": {"height": 120},
+  "settings": [
+    {"key": "miles", "label": "Distance", "help": "How far the ring is from the boat.",
+     "kind": "number", "unit": "nm", "min": 0.1, "max": 10, "default": 1}
+  ]
 }
 ```
 
-Use your own domain in the id. Only `name` is optional. `api` must be 1; the
-host refuses anything else. Leave `capabilities` out and your plugin is granted
-nothing, which for this one means it cannot draw.
+- `id` is yours for all time. Start it with a domain that you own.
+- `rights` is what the plugin may do. Lookout shows them to the person, and a call without its right does nothing.
+- `work` says that the module has a part that always runs.
+- `panel` says that it has a panel, and how high it is at its start.
+- `settings` is all that you need for a page with this setting.
 
-A **capability** is a permission. Most of what your module can ask the host to do
-sits behind one. Logging, the clocks and the timers do not. The host checks
-every call against this list. Here you are asking for the two you need: read boat
-data, and draw. You are not asking for `net.tcp-client` or `alerts.raise`, so if
-you called either it would be refused.
+## Writing the plugin
 
-Ask for the least you need. Refusals cost you nothing today beyond a `-1` and a
-log line, but [the rules](rules.md#a-refused-call-returns--1-and-logs) explain
-why you want to find them in the harness rather than at sea.
-
-Later you will want the settings block, which puts your own controls in the
-mariner's settings window. Declare it as a Zig struct and check it against the
-manifest in a test. See
-[adding settings](sdk/settings.md).
-[The wire protocol](wire.md#the-manifest) has every other manifest field.
-
-## Writing the module
-
-`plugins/common/lk2.zig` is the plugin SDK. You import it as `lk2`.
+Write this file into the folder as `main.zig`:
 
 ```zig
-//! Downwind line: one dashed line 1 nm downwind from own ship.
-//!
-//! The whole plugin. The library subscribes, ages both values against the
-//! 5 s window, runs `draw` once a second, and takes the line off the chart and
-//! says which instrument is missing when either one goes stale.
+//! A ring around the boat, at a distance that the person chooses.
 
-const lk = @import("lk2");
+const std = @import("std");
+const kit = @import("kit");
+const boat = kit.boat;
+const tk = kit.tk;
 
-comptime {
-    lk.plugin(@This());
+// ---- The part that always runs: the ring on the chart
+
+var ring: kit.Line = .{ .color = .boat, .dash = true };
+
+export fn work_init() void {
+    draw();
+    _ = boat.watch(&.{"navigation.position"}, draw);
+    _ = boat.settingsWatch(draw);
 }
 
-pub const inputs = struct {
-    pub const boat = lk.subscribePosition("navigation.position", .{});
-    pub const twd = lk.subscribeNumber("environment.wind.directionTrue", .{ .label = "wind" });
-};
+fn draw() void {
+    // An old position is no place for a ring.
+    const at = kit.place() orelse return ring.hide();
+    // One minute of latitude is one nautical mile.
+    const far = kit.number("miles") / 60;
+    var points: [2 * 73]f64 = undefined;
+    for (0..73) |i| {
+        const angle = std.math.degreesToRadians(@as(f64, @floatFromInt(i)) * 5);
+        const north = far * @cos(angle);
+        const east = far * @sin(angle);
+        points[2 * i] = at[0] + north;
+        points[2 * i + 1] = at[1] + east / @cos(std.math.degreesToRadians(at[0]));
+    }
+    ring.show(&points);
+}
 
-pub fn draw(c: *lk.Chart) void {
-    const from = inputs.boat.get();
-    // The wind direction is where the wind blows FROM, so downwind is the
-    // reciprocal.
-    const to = from.destination(inputs.twd.get() + 180, lk.nm(1));
-    c.line("downwind", &.{ from, to }, .{ .color = .warning, .dash = true });
+// ---- The panel, while it is open
+
+var words: tk.Widget = .none;
+
+export fn app_init() void {
+    words = tk.label(tk.root());
+    tk.pack(words, .top, .none, false, 0, 40);
+    say();
+    _ = boat.watch(&.{"navigation.speedOverGround"}, say);
+    _ = boat.settingsWatch(say);
+}
+
+fn say() void {
+    var room: [80]u8 = undefined;
+    const speed = boat.value("navigation.speedOverGround");
+    if (boat.healthOf("navigation.speedOverGround") != .good or speed < 0.1) {
+        return tk.setStr(words, .text, "The boat does not move.");
+    }
+    const minutes = kit.number("miles") * 1852 / speed / 60;
+    tk.setStr(words, .text, std.fmt.bufPrint(&room, "The ring is {d:.0} minutes away.", .{minutes}) catch return);
 }
 ```
 
-Four things in that listing are the shape of every drawing plugin you will
-write.
+- `work_init` runs one time, when the plugin starts. It draws the ring and says what it wants to hear about.
+- `boat.watch` calls `draw` when the position changes, and also when it gets old. So the ring goes away when the GPS stops.
+- `ring.show` makes the line at the first call, and moves it at each next one.
+- `app_init` runs when the person opens the panel.
 
-- **`lk.plugin(@This())` at container scope.** It registers your plugin. It
-  reads what your module declares, here `inputs` and `draw`, and wires only
-  that. A declaration you leave out costs nothing.
-- **The `inputs` block subscribes your plugin to both paths.** Lookout
-  records every value that arrives and stamps its age. Each input accepts a
-  freshness window, `max_age_ms`; neither declaration sets one here, so both
-  use the default of 5 seconds. Lookout calls your `draw` function only while
-  both values are younger than their window. When one is not, Lookout takes
-  the line off the chart and posts `no position, no wind`. The
-  `.label = "wind"` is the word in that list, in place of the path's last
-  segment.
-- **Your `draw` function draws its entire view, every call.** Lookout
-  compares it with the last one and sends the difference. An object you did
-  not draw this call is taken off the chart. There is no delete call and no
-  batch to build.
-- **Anything that outlives an event is a global.** `lk.scratch()` is reset the
-  moment your function returns. There is no heap, no free list and nothing to
-  reclaim, so a pointer you keep past the end of a call is a use-after-free
-  nothing will catch. See
-  [state lives in globals](rules.md#state-lives-in-globals).
+## Running it
 
-`draw` runs on the SDK's timer at 1 Hz, not on every value. Boat data
-arrives at up to 10 Hz, and redrawing at that rate makes the core rebuild vertex
-buffers ten times a second for a line nobody can see move. It is also the only
-way to notice that a fix went stale, because staleness is time passing rather
-than an event that arrives. Declare `pub const draw_rate_ms: i64 = 250` when you
-draw something that has to move smoothly.
+1. Build the plugin:
 
-That rate is for the picture, and nothing else should hang off it. Work that
-has to keep up with the boat goes in `pub fn onUpdate() void`, which the SDK
-calls as soon as an input has a new value.
+   ```sh
+   ztk/plugins/make.sh ring
+   ```
 
-[The plugin SDK](sdk/index.md) is the full surface: the other input kinds, the
-symbol and area calls, the settings struct, connections, and publishing.
+2. Open its manifest with Lookout:
 
-## Compiling the plugin
+   ```sh
+   lookout ring/manifest.json
+   ```
 
-`zig build plugins` builds plugins **in Lookout's tree**. It walks a fixed list
-of directory names in `build.zig`, so add yours:
+3. Press "Install".
 
-```zig
-for ([_][]const u8{ "echo", "nmea0183", "signalk", "ownship", "ais", "laylines", "windline", "downwind" }) |name| {
-```
+Lookout runs the plugin from your folder until you close the app. **Build it again, and it starts again by itself.** Lookout says so on the chart.
 
-Then:
+With no instruments at hand, the plugin has no position and the ring stays away. `ztk/test/core/boat.sh` starts Lookout with a boat that sails near Annapolis:
 
 ```sh
-zig build plugins
-ls zig-out/plugins/
-# org.example.downwind.manifest.json
-# org.example.downwind.wasm
+cd ztk
+ZTK_HEADLESS= test/core/boat.sh zig-out/bin/lookout app/main.tcl ../ring/manifest.json
 ```
 
-There is no out-of-tree plugin project yet: no template, no package format and
-no `lkplug pack`. Building outside the tree means doing the same thing by hand.
-With Zig it is one command:
+## Finding a fault
 
-```sh
-zig build-exe -target wasm32-freestanding -Osmall -fno-entry -rdynamic \
-    --dep lk2 -Mroot=main.zig -Mlk2=/path/to/lookout-marine/plugins/common/lk2.zig
-```
+- When the plugin stops with a fault, its page says why, and so does the terminal.
+- `boat.log("text")` writes a line to the terminal.
+- After a function that failed, `boat.lastError` says why in one sentence, such as "it has no right to draw".
+- The page "What it did" of the plugin shows what Lookout refused.
 
-`-fno-entry` because a plugin has no `main`, and `-rdynamic` so the linker keeps
-what `lk.plugin` declared. The command emits `root.wasm`. Rename it to
-`<id>.wasm`, put `<id>.manifest.json` beside it, and Lookout will load it. Copying
-`plugins/common/` into your own project works too: `lk2.zig` and the three files
-under it import only `std`.
+## Giving it to somebody else
 
-The module is about 80 KB.
-
-The module is about 110 KB.
-
-## Running the plugin in the harness
-
-The **dev harness** is Lookout's chart core running offscreen with the real
-plugin host inside it, plus a loopback TCP server that plays a recorded NMEA log
-to whichever plugin dials it. It is the fastest way to see your plugin work, and
-the only way to see it work without building a Mac app.
-
-```sh
-zig build plugin-dev
-zig run tools/nmea_gen.zig -- test/annapolis.nmea      # write the replay log, once
-
-./zig-out/bin/lookout-plugin-dev \
-    --chart ~/Charts/ENC_ROOT/US5MD1MC/US5MD1MC.pmtiles \
-    --plugins zig-out/plugins \
-    --replay test/annapolis.nmea --rate 20 --until 60 \
-    --view -76.4767,38.9763,15 --png downwind.png --print status
-```
-
-Point `--chart` at your own `.pmtiles` file, and `--view` at water you have a
-chart for. The plugins load in sorted filename order, the `nmea0183` plugin
-dials the loopback server, and the log plays at twenty times real time.
-
-The plugin directory must hold a publishing plugin as well as yours.
-`zig-out/plugins` already carries `nmea0183`, which is what reads the replay
-and fills the store your inputs read from. A directory holding only your
-plugin sits at `waiting for position, wind` forever, because nothing is
-publishing.
-
-Your plugin's lines in that run:
-
-```
-plugin org.example.downwind [info] status {"state":"starting","detail":"waiting for position, wind"}
-plugin org.example.downwind [info] started (Downwind line, source 22)
-t=   19.0s [info] org.example.downwind: status {"state":"running","detail":""}
-...
-overlay: 17 object(s)
-  org.example.downwind/downwind: polyline warning 2 pts dashed
-plugin org.example.downwind: live, 0 denied call(s), status {"state":"running","detail":""}
-replay: 61 group(s), 275 line(s), 60.0 s at 20x, 1 connection(s)
-frames: 14 rendered, 1 alert(s) raised
-```
-
-Read four things there.
-
-- **`waiting for position, wind`** is the SDK, before either value has
-  arrived. It names both, and it names them from the input declarations. Once
-  the fix and the wind sentence have both landed inside their windows, the
-  plugin goes to `running`. The `t` stamps are replay seconds, and `--rate`
-  scales the log against the real staleness clocks, so the exact second moves
-  with the rate; [the dev harness](dev-harness.md) explains.
-- **The empty detail** is your `draw` saying nothing. Call `c.status(…)` in it
-  and your own words appear there instead.
-- **The object inventory** near the end says what is actually on the chart,
-  under the id the host gave it: `<your plugin id>/<your object id>`.
-- **`0 denied call(s)`** means your manifest asked for everything your plugin
-  used. Any other number is a capability you forgot.
-
-`downwind.png` is the chart with your overlay drawn on it. Open it. It is the
-only way to find out that your line is in the wrong place, or the wrong colour,
-or a thousand miles away because you swapped a lat and a lon.
-
-The exit code is 0 only if a frame rendered and no plugin trapped.
-
-[The dev harness](dev-harness.md) has every flag, the delta streams, and how to
-turn a run like this into a regression test.
-
-## Running the plugin in Lookout
-
-Two environment variables are the whole install story for now.
-
-```sh
-export LOOKOUT_PLUGINS=/path/to/lookout-marine/zig-out/plugins
-export LOOKOUT_NMEA=127.0.0.1:10110
-open apple/build-mac/Build/Products/Debug/LookoutMarine.app   # or Run from Xcode
-```
-
-[The macOS page](../macos.md) covers building that app if you do not have it
-yet.
-
-`LOOKOUT_PLUGINS` names a directory of `<id>.wasm` + `<id>.manifest.json`
-pairs. Plugins load while a chart opens, so open one: a fresh install with no
-chart shows no plugins until you do, and `LOOKOUT_OPEN=/path/to/chart.pmtiles`
-opens one at launch. `LOOKOUT_NMEA` is
-the one piece of configuration the host owns rather than the mariner: it reaches
-the `nmea0183` plugin in its start config, and points it at your multiplexer or
-at a server replaying a log. An app that wants control of loading instead calls
-`lookout_plugins_load(h, dir)` and leaves the variable unset.
-
-Nothing serves that port by itself. Point it at your gateway if you have one
-on the network, or replay the test log:
-
-```sh
-# serve test/annapolis.nmea on 10110, one sentence every 100 ms
-while true; do
-  (while IFS= read -r l; do printf '%s\r\n' "$l"; sleep 0.1; done \
-    < test/annapolis.nmea) | nc -l 10110
-done
-```
-
-A plugin that fails to load is logged and skipped, so Lookout still opens.
-The reason is on stderr, and `open` detaches from your terminal: launch the
-binary inside the app bundle directly, or pass `open --stderr /tmp/lookout.log`
-and tail the file. You will see:
-
-```
-plugin org.example.downwind [error] load failed: ...
-plugin host [error] plugins: downwind not loaded: BadManifest
-```
-
-On the iOS simulator, which reads paths on the host machine, the same directory
-works through `SIMCTL_CHILD_LOOKOUT_PLUGINS`. On an iOS device there is no import
-path at all, so only plugins bundled with Lookout can run.
-
-## What to read next
-
-[Recipes](recipes.md) is a dozen more things a plugin can do, each with a
-complete short listing: a setting, a guard ring, AIS traffic, a connection list,
-an alarm, storage. [The plugin SDK](sdk/index.md) is the reference for
-everything those recipes call.
-
-The plugins that ship with Lookout are the worked examples, in rising order of
-difficulty: `laylines` draws two lines from the same two values as yours;
-`ownship` draws the boat and keeps a track between calls; `nmea0183` opens
-sockets the mariner configures, reassembles a stream and publishes; `signalk`
-does the same from a JSON protocol over two transports; `ais` adds settings, an
-alarm and pick payloads.
-
-Before you copy one, read [the rules](rules.md). Every rule there is a mistake
-that costs a mariner something at sea.
+`make.sh` also wrote `ring.lkplug`. That one file is the plugin. Another person opens it with Lookout, reads what it wants to do, and presses "Install". It then starts with each start of the app.

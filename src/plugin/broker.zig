@@ -170,7 +170,7 @@ pub const Event = queue.Event;
 pub const tick_ms = sockets.tick_ms;
 pub const ais_min_interval_ms = sockets.ais_min_interval_ms;
 
-/// VIEW_CHANGED's own cadence: wire.md promises at most 2 Hz, independent of
+/// VIEW_CHANGED's own cadence: plugins/WIRE.md promises at most 2 Hz, independent of
 /// whatever the AIS fanout is tuned to.
 pub const view_min_interval_ms: i64 = 500;
 pub const udp_max_datagram = sockets.udp_max_datagram;

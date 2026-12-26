@@ -40,6 +40,19 @@ pub const Values = struct {
     }
 };
 
+/// The place of the boat as LAT and LON, or null when it is unknown or too old to act on.
+pub fn place() ?[2]f64 {
+    if (boat.healthOf("navigation.position") != .good) return null;
+    var at: [2]f64 = undefined;
+    return if (boat.position(&at).len == 2) at else null;
+}
+
+/// A setting of the kind `number`. NaN when the manifest has no such setting.
+pub fn number(key: []const u8) f64 {
+    var room: [40]u8 = undefined;
+    return @import("std").fmt.parseFloat(f64, boat.setting(key, &room)) catch @import("std").math.nan(f64);
+}
+
 /// One line of the layer, which is there or not:
 ///
 ///   var course: kit.Line = .{ .color = .boat, .width = 1.5 };

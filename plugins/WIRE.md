@@ -1,10 +1,7 @@
----
-id: wire
-title: The wire protocol
-sidebar_position: 4
----
 
-# The wire protocol
+# The wire protocol of version 1
+
+**This is the interface from before.** The apps for iPhone, Android, and the older desktop apps still load plugins with it. To write a plugin, read [the guide](../docs/docs/developer-guide/plugins/index.md) of the new one.
 
 This is the reference: every event your module can be handed, every call it
 can make, and the format of every payload in between.
@@ -24,8 +21,7 @@ them, they are right: `plugins/common/lk.zig` is the raw plugin side under
 the SDK, `src/plugin/broker.zig`
 implements every import, and `src/plugin/host.zig` parses every manifest. `src/plugin/wasm.zig` bounds WASI.
 
-The wire protocol version is **1**, and it is unstable:
-[what that means for you](index.md#the-abi-is-version-0-and-unstable). The last
+The wire protocol version is **1**, and it was never made stable. The last
 section is the raw module contract, for writing a library in another language.
 
 ## Event kinds

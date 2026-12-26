@@ -6,6 +6,8 @@ title: Plugins
 
 `lookout::plugin` lists the plugins, changes their settings, and installs new ones. To write a plugin, read [the plugin guide](../plugins/index.md).
 
+These verbs are for the plugins that the chart core runs. The app runs a plugin of [the guide](../plugins/index.md) by itself, and installs it with `package::install` (`ztk/app/guest/package.tcl`).
+
 All verbs of this page are questions.
 
 ## Listing the plugins
