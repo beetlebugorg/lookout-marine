@@ -189,7 +189,7 @@ proc motion::unsoon {id} {
 # A part that gets another place or size with one layout glides there, and does not
 # jump: `put W FORM ?place options?` places W as `place` does. When FORM is another
 # than at the last call, W goes from where it stands to the new place in the time of
-# `grow`. With the same FORM it follows its place at once, as a part does that moves
+# `grow`, or of `rise` for a way of more than 100 points. With the same FORM it follows its place at once, as a part does that moves
 # with the bar. The options name -x, -y, and -anchor, and a -width or -height of {}
 # is the size that W asks for.
 proc motion::put {w form args} {
@@ -205,7 +205,7 @@ proc motion::put {w form args} {
         if {[dict get $old from] eq ""} { Put $w }
         return
     }
-    dict set puts $w [dict create form $form to $args off {0 0 0 0} since 0 steps 0 from "" held "" ride [expr {$old eq "" ? 0 : [dict get $old ride]}]]
+    dict set puts $w [dict create form $form to $args off {0 0 0 0} since 0 seen 0 long 0 steps 0 from "" held "" ride [expr {$old eq "" ? 0 : [dict get $old ride]}]]
     if {$old eq "" || [less] || ![winfo ismapped $w]} { Put $w; return }
     # It stays where it stands until the next step. Only then is the size that it
     # asks for in its new form known, and the way begins with a picture of its start.
@@ -222,8 +222,13 @@ proc motion::Start {w} {
     lassign [Wants $w $to] width height
     set off [list [expr {$x - [dict get $to -x]}] [expr {$y - [dict get $to -y] - $ride}] [expr {[lindex $from 2] - $width}] [expr {[lindex $from 3] - $height}]]
     if {[tcl::mathfunc::max {*}[lmap o $off { expr {abs($o)} }]] >= 3} {
+        variable grow
+        variable rise
+        # A long way takes the time of a page that opens.
+        dict set puts $w long [expr {hypot([lindex $off 0], [lindex $off 1]) > 100 ? $rise : $grow}]
         dict set puts $w off $off
         dict set puts $w since [Now]
+        dict set puts $w seen [Now]
     }
 }
 # The point of the anchor of a box
@@ -240,9 +245,14 @@ proc motion::Wants {w options} {
 }
 proc motion::Put {w} {
     variable puts
-    variable grow
     dict with puts $w {}
-    set left [expr {$since ? max(0, 1 - ([Now] - $since) / double($grow)) ** 3 : 0}]
+    if {$since} {
+        # A slow picture takes no time from the way, so it does not jump over a part of it.
+        incr since [Slow $seen $long]
+        dict set puts $w since $since
+        dict set puts $w seen [Now]
+    }
+    set left [expr {$since ? max(0, 1 - ([Now] - $since) / double($long)) ** 3 : 0}]
     # A clock that stands still must not hold a part on its way for ever.
     if {$since} { dict set puts $w steps [expr {$steps + 1}] }
     if {$left == 0 || [dict get $puts $w steps] > 200} {
