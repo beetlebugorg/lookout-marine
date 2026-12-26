@@ -110,7 +110,7 @@ fn windows(b: *std.Build, exe: *std.Build.Step.Compile, version: ?[]const u8) vo
     bundle.addArgs(&.{ "bundle", "--target", "x86_64-windows", "--runner" });
     bundle.addArtifactArg(exe);
     bundle.addArg("--icon");
-    bundle.addFileArg(b.path("../windows/LookoutMarine.ico"));
+    bundle.addFileArg(b.path("../assets/icons/LookoutMarine.ico"));
     bundle.addArgs(&.{ "--name", "Lookout Marine", "--version", version orelse "0.0.0", "-o" });
     const program = bundle.addOutputFileArg("LookoutMarine.exe");
     // The app slot needs a main script. The program reads the one in app/.
@@ -172,7 +172,7 @@ fn android(b: *std.Build, dep: *std.Build.Dependency, text: std.Build.LazyPath, 
     // Not the id of the old app, so a phone can have both.
     bundle.addArgs(&.{ "--id", "org.beetlebug.lookout_marine.preview", "--name", "Lookout Marine", "--allow", "file,channels,clock,event,socket,audio,device" });
     bundle.addArg("--icon");
-    bundle.addFileArg(b.path("../apple/LookoutMarine-iOS/Assets.xcassets/AppIcon.appiconset/icon_1024.png"));
+    bundle.addFileArg(b.path("../assets/icons/phone-1024.png"));
     bundle.addArg("-o");
     const apk = bundle.addOutputFileArg("LookoutMarine.apk");
     bundle.addFileArg(all.getDirectory().path(b, "main.tcl"));
@@ -204,7 +204,7 @@ fn iphone(b: *std.Build, mod: *std.Build.Module, target: std.Build.ResolvedTarge
     bundle.addArgs(&.{ "--id", b.option([]const u8, "id", "The bundle identifier") orelse "org.beetlebug.lookout-marine.preview", "--name", "Lookout Marine" });
     bundle.addArgs(&.{ "--version", version orelse "0.0.0" });
     bundle.addArg("--icon");
-    bundle.addFileArg(b.path("../apple/LookoutMarine-iOS/Assets.xcassets/AppIcon.appiconset/icon_1024.png"));
+    bundle.addFileArg(b.path("../assets/icons/phone-1024.png"));
     bundle.addArg("--ios-plist");
     bundle.addFileArg(b.path("iphone.plist"));
     if (b.option([]const u8, "ios-identity", "The identity that signs the app for a device")) |x| bundle.addArgs(&.{ "--ios-identity", x });

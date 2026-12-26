@@ -66,7 +66,7 @@ cp -R "$out/build/bin/plugins" "$app/plugins"
 ln -s ../lib/lookout-marine/lookout "$tree/usr/bin/lookout-marine"
 cp ztk/linux/org.beetlebug.LookoutMarine.desktop "$tree/usr/share/applications/"
 mkdir -p "$tree/usr/share/icons"
-cp -R linux/data/icons/hicolor "$tree/usr/share/icons/hicolor"
+cp -R assets/icons/hicolor "$tree/usr/share/icons/hicolor"
 { cat LICENSE; printf '\n\n'; cat THIRD-PARTY-NOTICES.md; } > "$tree/usr/share/doc/lookout-marine/copyright"
 chmod -R u=rwX,go=rX "$tree"
 

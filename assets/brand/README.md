@@ -85,8 +85,10 @@ option 2a, with the sector lights off**. The SVG's own comment records the desig
 from. The quiet mark is kept here as a master but no platform icon is built from it.
 
 This directory holds the masters and the two scripts that turn them into platform artifacts.
-Nothing per-size is kept here: every generated size lands in the platform's own directory —
-`apple/…/Assets.xcassets`, `windows/`, `linux/data/`, `android/…/res`.
+Nothing per-size is kept here. The generated sizes that the app is built with are in
+`assets/icons`: the iconset of the Mac, `phone-1024.png` for the iPhone and Android, the `.ico`
+of Windows, and the hicolor tree of Linux. The apps in `apple/`, `windows/`, `linux/`, and
+`android/` have copies of their own, and nothing else uses those.
 
 | file | what it feeds |
 | --- | --- |
@@ -124,7 +126,7 @@ one-liner above because magick writes every frame as an uncompressed DIB, which 
 frame alone ~262 KB; this one stores that frame as PNG and the rest as DIBs.
 
 ```sh
-python3 mkico.py <ladder-dir> ../../windows/LookoutMarine.ico
+python3 mkico.py <ladder-dir> ../icons/LookoutMarine.ico
 ```
 
 ### beacon-macos-1024.png is derived
