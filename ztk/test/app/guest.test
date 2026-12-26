@@ -953,17 +953,7 @@ test guest-51 {each number of a plugin has the name of its plugin in front, also
     drive::reset
 } -result {{{Tides: Height} {Tides: Height 2.1 m} 1 1} {{Weather o…: Height} {Weather of the coast: Height 2.4 m} 1 1} {Wind {Wind 12.4 kn, old} 1 1} {1 1 1 0} {Wind: Wind}}
 
-# A ztk that counts the modules of a child: a memory of 100 pages does not go into 2 MB.
-tcltest::testConstraint counted [apply {{} {
-    interp create c
-    c eval {package require ztcl::wasm}
-    interp limit c memory -value 2000000
-    set no [catch {c eval {ztcl::wasm instantiate [ztcl::wasm new [binary decode hex 0061736d010000000503010064]]}}]
-    interp delete c
-    return $no
-}}]
-
-test guest-52 {a panel gets no more memory than its room, and it hears that there is none} -constraints counted -setup { plugged phone bad read-boat } -body {
+test guest-52 {a panel gets no more memory than its room, and it hears that there is none} -setup { plugged phone bad read-boat } -body {
     # Each press of the clock takes 32 MB more. Its room is 16 MB.
     [lindex $::guest::running 1] eval {foreach w [winfo children .] { if {[winfo class $w] eq "Button" && [$w cget -text] eq "Eat"} { after 0 [list $w invoke] } }}
     list [soon 1 { [lindex $::guest::running 1] eval {expr {"It has all of it" in [lmap w [winfo children .] { if {[winfo class $w] ne "Label"} continue; $w cget -text }]}} }] \
