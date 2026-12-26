@@ -1159,3 +1159,74 @@ test "a ship that comes sounds behind any number of nearer ships, and shows" {
         try must(!rig.log.has("trapped"), "nothing trapped");
     }
 }
+
+test "a ship and a person sound when Lookout has more ships than it keeps" {
+    var rig = try Rig.init(std.testing.allocator);
+    defer rig.deinit();
+    try rig.start();
+    try publishOwnShip(rig.vessels, 0);
+    try publishHarbor(rig.ais, 5000);
+    const from = broker.monoMs();
+    try publishTarget(rig.ais, target_mmsi, "SPECKLED KETTLE", gap_m, offset_m);
+    try rig.ais.upsert(.{ .mmsi = 972899001, .ts_ms = broker.wallMs() }, test_source);
+    try waitFor(rig.log, struct {
+        fn ready(log: *LogSink) bool {
+            return alarmed(log) and distressAlarms(log) == 1;
+        }
+    }.ready);
+    try must(broker.monoMs() - from < 5_000, "the alarm is in time");
+}
+
+test "a ship that comes in a burst with one time keeps its place" {
+    // From Iris: one more ship at rest took the place of the one that comes.
+    var rig = try Rig.init(std.testing.allocator);
+    defer rig.deinit();
+    const now = broker.wallMs();
+    for (0..4096 + 9) |i| try rig.ais.upsert(.{
+        .mmsi = if (i < 4096) 899100000 + @as(u32, @intCast(i)) else 899200000 + @as(u32, @intCast(i - 4096)),
+        .lat = latAt(if (i == 4103) gap_m else -25 - @as(f64, @floatFromInt(i / 16))),
+        .lon = lonAt(offset_m),
+        .sog = if (i == 4103) closing_mps else 0,
+        .cog = 180,
+        .name = if (i == 4103) "SPECKLED KETTLE" else null,
+        .ts_ms = now,
+    }, test_source);
+    try rig.start();
+    try publishOwnShip(rig.vessels, 0);
+    try waitFor(rig.log, alarmed);
+    try must(rig.log.has("SPECKLED KETTLE"), "the ship that comes sounds");
+}
+
+test "a ship that is heard one time sounds, and stays an alarm when it is gone" {
+    var rig = try Rig.init(std.testing.allocator);
+    defer rig.deinit();
+    try rig.start();
+    try publishOwnShip(rig.vessels, 0);
+    for (0..5) |_| {
+        // Heard, and out of the store at the next moment.
+        try publishTarget(rig.ais, target_mmsi, null, gap_m, offset_m);
+        broker.sleepMs(300);
+        _ = try rig.ais.evict(broker.wallMs() + 700_000);
+        broker.sleepMs(300);
+        try publishOwnShip(rig.vessels, 0);
+    }
+    var held = try Held.read(std.testing.allocator, rig.br);
+    defer held.deinit();
+    try must(held.list().len == 1, "one ship is one alarm, and it stays");
+}
+
+test "two ships with one number sound for the one that comes" {
+    var rig = try Rig.init(std.testing.allocator);
+    defer rig.deinit();
+    try rig.start();
+    for (0..12) |i| {
+        try publishOwnShip(rig.vessels, 0);
+        // One goes away far behind, and the other one comes.
+        if (i % 2 == 0) try publishTarget(rig.ais, target_mmsi, "FAR", -30_000, 9_000) else try publishTarget(rig.ais, target_mmsi, "NEAR", gap_m, offset_m);
+        // An uneven beat, as the plugin looks at the ships each half second.
+        broker.sleepMs(330 + 70 * @as(u32, @intCast(i % 3)));
+    }
+    var held = try Held.read(std.testing.allocator, rig.br);
+    defer held.deinit();
+    try must(held.list().len == 1, "it is one alarm");
+}

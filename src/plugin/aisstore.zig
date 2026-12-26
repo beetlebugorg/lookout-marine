@@ -86,6 +86,8 @@ pub const Target = struct {
     sog_ms: i64 = 0,
     cog_ms: i64 = 0,
     heading_ms: i64 = 0,
+    /// The count of the reports when that one came, as many have the same time.
+    heard: u64 = 0,
     /// It was heard after the last `evict`.
     just_came: bool = true,
     track: Track = .{},
@@ -199,8 +201,8 @@ pub const Error = error{
     /// Half a position, an out-of-range one, or a non-finite number.
     InvalidPosition,
     InvalidNumber,
-    /// max_targets distinct MMSIs are held; a NEW one is refused until one
-    /// ages out. Known targets keep updating.
+    /// max_targets distinct MMSIs are held, and each one was heard after this new
+    /// one or is a beacon of distress. Known targets keep updating.
     TargetSetFull,
 };
 
@@ -219,6 +221,31 @@ pub const AisStore = struct {
     pub fn deinit(self: *AisStore) void {
         self.targets.deinit(self.alloc);
         self.* = undefined;
+    }
+
+    /// The target that gives its place to the new one of `u` in a full set: the one
+    /// that nobody heard for the longest time. A ship at rest sends each three minutes,
+    /// and one that moves each few seconds, so a ship that comes stays. A beacon of
+    /// distress gives its place only to another one, when there is nothing else, and the
+    /// alarm of the old one came already. Null when `u` is older than all of them.
+    fn oldestLocked(self: *AisStore, u: Update) ?u32 {
+        var oldest: ?*const Target = null;
+        var it = self.targets.valueIterator();
+        while (it.next()) |tgt| {
+            const o = oldest orelse {
+                oldest = tgt;
+                continue;
+            };
+            const a = .{ @intFromBool(isDistress(tgt.mmsi)), tgt.ts_ms, tgt.heard };
+            const b = .{ @intFromBool(isDistress(o.mmsi)), o.ts_ms, o.heard };
+            const before = inline for (a, b) |x, y| {
+                if (x != y) break x < y;
+            } else false;
+            if (before) oldest = tgt;
+        }
+        const o = oldest.?;
+        if (isDistress(u.mmsi)) return o.mmsi;
+        return if (!isDistress(o.mmsi) and u.ts_ms >= o.ts_ms) o.mmsi else null;
     }
 
     /// Merge one update into the target set and stamp it with `source_id`. The age
@@ -243,8 +270,9 @@ pub const AisStore = struct {
         self.mu.lock();
         defer self.mu.unlock();
 
-        if (self.targets.count() >= max_targets and !self.targets.contains(u.mmsi))
-            return Error.TargetSetFull;
+        if (self.targets.count() >= max_targets and !self.targets.contains(u.mmsi)) {
+            _ = self.targets.remove(self.oldestLocked(u) orelse return Error.TargetSetFull);
+        }
         const gop = try self.targets.getOrPut(self.alloc, u.mmsi);
         if (!gop.found_existing) gop.value_ptr.* = .{ .mmsi = u.mmsi };
         const tgt = gop.value_ptr;
@@ -287,6 +315,7 @@ pub const AisStore = struct {
             };
             if (u.lat != null or !tgt.hasPosition()) {
                 tgt.ts_ms = u.ts_ms;
+                tgt.heard = self.seq_no;
                 tgt.just_came = true;
             }
             tgt.source = source_id;
@@ -826,19 +855,40 @@ test "a test of a beacon gives no place to a real call, and does not move one" {
     try t.expectEqual(@as(?bool, true), s.get(beacon).?.under_test);
 }
 
-test "a full target set refuses a new MMSI and keeps updating known ones" {
+test "a full target set gives the place of the one that nobody heard for the longest time" {
     var s = AisStore.init(t.allocator);
     defer s.deinit();
-    var mmsi: u32 = 1;
-    while (mmsi <= max_targets) : (mmsi += 1) {
-        try s.upsert(.{ .mmsi = mmsi, .ts_ms = 0 }, 1);
+    const person = 972899001;
+    try s.upsert(.{ .mmsi = person, .ts_ms = 0 }, 1);
+    for (1..max_targets) |i| try s.upsert(.{ .mmsi = @intCast(i), .ts_ms = 10 + @as(i64, @intCast(i)) }, 1);
+    // A known one keeps its place, and it is not the oldest any more.
+    try s.upsert(.{ .mmsi = 1, .lat = 38.9, .lon = -76.4, .ts_ms = 9_000 }, 1);
+    // An old report from a server takes no place.
+    try t.expectError(Error.TargetSetFull, s.upsert(.{ .mmsi = 9001, .ts_ms = 5 }, 1));
+    try s.upsert(.{ .mmsi = 9002, .ts_ms = 9_001 }, 1);
+    try t.expectEqual(null, s.get(2));
+    try t.expect(s.get(1) != null and s.get(3) != null and s.get(9002) != null);
+    // A person in the water keeps the place, and one more person gets one, whatever the time.
+    try t.expect(s.get(person) != null);
+    try s.upsert(.{ .mmsi = person + 1, .ts_ms = 1 }, 1);
+    try t.expect(s.get(person) != null and s.get(person + 1) != null and s.get(3) == null);
+    try t.expectEqual(@as(usize, max_targets), s.targets.count());
+}
+
+test "of the reports with one time, the first one gives its place, and a new call of distress has one" {
+    // From Iris: a burst in one millisecond, where the order of the table decided.
+    for ([_]u32{ 899100000, 972000000 }) |first| {
+        var s = AisStore.init(t.allocator);
+        defer s.deinit();
+        for (0..max_targets + 500) |i| {
+            try s.upsert(.{ .mmsi = first + @as(u32, @intCast(i)), .ts_ms = 7 }, 1);
+            if (i >= max_targets) try t.expectEqual(null, s.get(first + @as(u32, @intCast(i - max_targets))));
+        }
+        try t.expectEqual(@as(usize, max_targets), s.targets.count());
+        // With calls of distress alone, a ship gets no place.
+        const ship = s.upsert(.{ .mmsi = 899000001, .ts_ms = 8 }, 1);
+        if (first == 972000000) try t.expectError(Error.TargetSetFull, ship) else try ship;
     }
-    try t.expectError(Error.TargetSetFull, s.upsert(.{ .mmsi = max_targets + 1, .ts_ms = 0 }, 1));
-    try s.upsert(.{ .mmsi = 1, .lat = 38.9, .lon = -76.4, .ts_ms = 5 }, 1);
-    try t.expectEqual(@as(i64, 5), s.get(1).?.ts_ms);
-    // Eviction makes room again.
-    try t.expectEqual(@as(usize, max_targets), try s.evict(700_000));
-    try s.upsert(.{ .mmsi = max_targets + 1, .ts_ms = 700_001 }, 1);
 }
 
 test "somebody sets the clock, and a ship goes from the chart at its time" {
