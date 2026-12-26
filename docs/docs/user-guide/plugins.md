@@ -11,9 +11,6 @@ reads your instruments. Five plugins come with the app: your boat, the ships, th
 laylines, and the two that read NMEA 0183 and Signal K. You can add others, which
 anybody can write.
 
-This page tells what a plugin can do on your boat, what it can never do, and how
-you decide.
-
 ## Installing a plugin
 
 1. Open the settings, press **Plugins**, and then **Install a plugin…**.
@@ -52,7 +49,7 @@ server too.
 
 ## Knowing what a plugin can never do
 
-These hold for each plugin, whatever its list says.
+These hold for each plugin.
 
 - **It cannot see your files.** It cannot name a file or a folder, and it cannot
   read the settings of the app or of another plugin.
@@ -83,14 +80,13 @@ boat, no ships, and no alarm for them.
 Install the new file in the same way. Lookout shows what is new under **New: it
 wants to**. A permission that you switched off stays off, and the page lists it under
 **You switched off, and it stays off**. When the file is older
-than the version that you have, the page says so.
+than the version that you have, the page shows a note.
 
 Lookout never updates a plugin by itself, and a plugin cannot update itself.
 
 ## When a plugin stops
 
-A plugin with a fault is stopped, and what it drew goes away, so that no old
-picture looks new. An alarm of it that nobody has answered stays and sounds until you
+A plugin with a fault is stopped, and what it drew goes away. An alarm of it that nobody has answered stays and sounds until you
 answer it. Lookout starts it again after 1, 5, and 30 seconds. When the
 third try fails too, it stays off until the next start of Lookout.
 

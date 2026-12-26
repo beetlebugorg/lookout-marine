@@ -120,7 +120,7 @@ manifest in a test. See
 //!
 //! The whole plugin. The library subscribes, ages both values against the
 //! 5 s window, runs `draw` once a second, and takes the line off the chart and
-//! says which instrument is missing when either one goes stale.
+//! names the instrument that is missing when either one goes stale.
 
 const lk = @import("lk2");
 
@@ -184,7 +184,7 @@ symbol and area calls, the settings struct, connections, and publishing.
 
 `zig build plugins` builds every directory of `plugins/` that has a `main.zig`,
 so yours is built with the others. It checks your manifest with the same code as
-Lookout. When the manifest is wrong, the build stops and says why, for example
+Lookout. When the manifest is wrong, the build stops and prints the cause, for example
 `there is no capability "overlay.drow"`.
 
 ```sh
@@ -269,11 +269,11 @@ Read four things there.
   plugin goes to `running`. The `t` stamps are replay seconds, and `--rate`
   scales the log against the real staleness clocks, so the exact second moves
   with the rate; [the dev harness](dev-harness.md) explains.
-- **The empty detail** is your `draw` saying nothing. Call `c.status(…)` in it
+- **The empty detail** means that your `draw` posts no status. Call `c.status(…)` in it
   and your own words appear there instead.
-- **The object inventory** near the end says what is actually on the chart,
+- **The object inventory** near the end lists what is actually on the chart,
   under the id the host gave it: `<your plugin id>/<your object id>`.
-- **The status** says when a permission is missing, for example "not drawing:
+- **The status** shows when a permission is missing, for example "not drawing:
   permission to draw on the chart is off". Look there first when nothing is on
   the chart. `denied call(s)` stays 0 then, because the SDK asks before it calls.
 

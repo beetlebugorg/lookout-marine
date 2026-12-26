@@ -38,7 +38,7 @@ a canvas you never seal is not posted.
 ## The two spaces
 
 Every canvas is anchored at a position (`at`, and `.anchor = .ownship` rides
-own ship's display position like any anchored object). The `space` says what
+own ship's display position like any anchored object). The `space` sets what
 your coordinates mean from there:
 
 | Space | Units | Holds its |

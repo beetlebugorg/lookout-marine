@@ -36,9 +36,6 @@ folder of the file, and type this with the name of your file:
 sudo apt install ./lookout-marine_VERSION_arm64.deb
 ```
 
-The two characters `./` say that it is a file of yours. Without them, `apt` looks for the
-name on the internet and finds nothing.
-
 The package has 14 MB and brings all five plugins. `lookout-marine` starts the app. It puts
 **Lookout Marine** into the menu of a desktop too.
 
@@ -47,7 +44,7 @@ The package has 14 MB and brings all five plugins. `lookout-marine` starts the a
 Lookout shows the map of the world and asks where your charts come from. A finger is
 enough for all of it.
 
-![The first screen of Lookout on a panel of 7 inches](../img/pi-start.webp)
+![The first screen of Lookout on a small screen](../img/phone-start.webp)
 
 Take your own waters first. **All** charts of NOAA are 7,236, and the Pi needs about 13
 minutes to make them ready after the download.
@@ -62,8 +59,7 @@ window goes away. Lookout starts in full screen from then on, also after the pow
 
 ## Leaving the screen on
 
-A bright picture that stands still for days can leave a weak shadow on some panels. So
-Lookout comes to rest after three minutes with no touch. Only the chart, its scale, and the
+Lookout comes to rest after three minutes with no touch, which protects the screen. Only the chart, its scale, and the
 numbers of the boat stay, on a card that moves a little every five seconds.
 
 It rests only when all of this is true:
@@ -87,7 +83,7 @@ sudo apt remove lookout-marine
 ```
 
 This takes the program away and leaves what is yours. First keep a copy of what you need:
-[Files and backups](files-and-backups.md) says how. To remove the rest too, delete these four
+see [Files and backups](files-and-backups.md). To remove the rest too, delete these four
 folders in your home folder:
 
 | Folder | What is in it |
@@ -103,5 +99,5 @@ folders in your home folder:
 |---|---|
 | `Unable to locate package` | The `./` before the name is missing, or you are in another folder |
 | The title of the window is there, and the screen never rests | Go to **More**, and press **Full screen** |
-| "Old charts can miss a danger" in the line at the top | An older Lookout made some of your charts. Press the line, and open the set that is marked. It says what to do |
-| The cross says "Boat unknown" | No position comes in. See [Instrument connections](instrument-connections.md) |
+| "Old charts can miss a danger" in the line at the top | An older Lookout made some of your charts. Press the line, and open the set that is marked |
+| "Boat unknown" beside the cross | No position comes in. See [Instrument connections](instrument-connections.md) |

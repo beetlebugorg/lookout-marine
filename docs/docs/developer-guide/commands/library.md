@@ -70,7 +70,7 @@ id d5 name Mid-Atlantic box {-78.5 33.8 -73.4 40.6} panel states
 error {there is no catalogue yet}
 ```
 
-`state` has `catalog`, which is 1 when the list of NOAA is there, and `reading` and `problem` about the list. `work` is `none`, `running`, `done`, `empty`, `stopped`, `failed`, or `refused`, and `reason` says why. `done` and `total` count the files, `bytes` and `size` the download, and `prepared` and `toprepare` the charts that Lookout makes of them. `left` is about how many seconds are left, or -1 when nobody can tell. `waits` is 1 when the download had no byte for ten seconds.
+`state` has `catalog`, which is 1 when the list of NOAA is there, and `reading` and `problem` about the list. `work` is `none`, `running`, `done`, `empty`, `stopped`, `failed`, or `refused`, and `reason` has the cause. `done` and `total` count the files, `bytes` and `size` the download, and `prepared` and `toprepare` the charts that Lookout makes of them. `left` is about how many seconds are left, or -1 when nobody can tell. `waits` is 1 when the download had no byte for ten seconds.
 
 ## Showing a map from a link
 
@@ -88,7 +88,7 @@ Show the `credit` on the screen beside the map. The map services ask for it.
 
 ## Giving Lookout the network
 
-The chart opens no connection by itself. A script that uses `noaa` or `online` gives it a loader, and with no loader both say so in `problem`:
+The chart opens no connection by itself. A script that uses `noaa` or `online` gives it a loader, and with no loader both report it in `problem`:
 
 ```tcl
 % lookout::online add https://example.com/map.json

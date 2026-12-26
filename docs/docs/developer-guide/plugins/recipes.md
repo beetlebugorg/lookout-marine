@@ -78,7 +78,7 @@ and 10.
 **Where it appears.** `tab` picks one of the mariner's settings tabs (display,
 depths, text, charts, vessels, alarms, connections, advanced), and `group` is
 the heading inside it. Lookout shows a collision alarm limit under Alarms like
-any other alarm setting. It does not say which plugin added it.
+any other alarm setting. It does not show which plugin added it.
 
 **Reacting to a change.** You do not have to. The SDK re-reads the values
 and calls `draw` again the moment the mariner changes one. Declare
@@ -132,7 +132,7 @@ is a compile error; `fresh()` returns a `?f64` for you to check.
 
 **What happens when a value goes stale.** The SDK takes everything this
 plugin drew off the chart and posts `degraded`, naming every missing input at
-once: `no wind, no position`. A line that says only "no wind" while the GPS is
+once: `no wind, no position`. A line with only "no wind" while the GPS is
 also out sends the mariner to the wrong instrument. The `.label` you give an
 input is the word that appears in that list.
 
@@ -494,7 +494,7 @@ pub fn draw(c: *lk.Chart) void {
 
 **The SDK posts it once.** The host logs every status text it has not seen
 before, so a repeat at 1 Hz would be a log line a second. The SDK sends
-nothing while the text is unchanged. Say nothing at all and the plugin reads
+nothing while the text is unchanged. Post no status and the plugin reads
 `running`.
 
 **Put the most important words before the first comma.** A plugin with a setting

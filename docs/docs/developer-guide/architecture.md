@@ -98,7 +98,7 @@ A command of the core for the screens is `lookout::AREA VERB`, such as
 | Action | Returns at once, and the chart does it soon | `lookout::chart zoom 1` |
 | Question | Calls your `-command` one time with the answer | `lookout::chart water -command CMD` |
 
-An event has no data. It says "this changed, read it again". A screen that missed one
+An event has no data. It means "this changed, read it again". A screen that missed one
 event is right again after the next one.
 
 `ztk/README.md` in the repository lists each command, each event, and the function of

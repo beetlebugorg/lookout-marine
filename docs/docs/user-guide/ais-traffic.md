@@ -31,7 +31,7 @@ Two lines run out of the triangle, the same pair as on
 raft, or an emergency beacon. It is larger than a ship, it stands at the top of the
 list, and no setting hides it. When the beacon falls silent, its last place stays on the
 chart for ten minutes. **Its first signal sounds the alarm,** near or far, and the switch of
-the collision alarm does not stop it. A beacon that somebody only tests says
+the collision alarm does not stop it. A beacon in a test shows
 "only a test" and makes no sound.
 
 ## Reading the data of a ship
@@ -49,7 +49,7 @@ finger, and a card stays open. The card follows the ship.
 | Last report | How long since the ship last sent its position. |
 
 The two rows about the pass need the position and the course of your own boat. When
-your boat moves and its course is missing, the chart says "No own course: no collision
+your boat moves and its course is missing, the chart shows "No own course: no collision
 alarm". The rows go when the ship is past its nearest point.
 
 ## Reading the aids to navigation
@@ -64,8 +64,7 @@ than a triangle.
   by day or by night.
 
 An aid flies no heading line and no vector, and never has a CPA. Its card gives
-the MMSI, the kind of mark, whether it is virtual, and whether it says it is on
-station.
+the MMSI, the kind of mark, whether it is virtual, and whether it is on station.
 
 An aid that reports itself **off position** is amber on the
 chart. The mark has moved off the
@@ -78,7 +77,7 @@ Choose **Ships around you** in the menu. On a small screen, it is under **More**
 
 ![The list of the ships around you](../img/ships.webp)
 
-Each row has the name, the distance, the bearing, and the speed. It also says how close the
+Each row has the name, the distance, the bearing, and the speed. It also has how close the
 ship passes and when. Press a button at the top to sort by it, and press it again to
 turn the order around. The closest pass is first at the start.
 
@@ -125,19 +124,19 @@ your boat together. That does not end the tone. **Back to boat** takes the chart
 banner with no arrow beside **OK** has no place to show.
 
 When you do not answer and the danger ends, the banner stays, so that you learn of it
-later. It says that the ship **is clear now**, and from when to when it was close. It is
+later. It shows that the ship **is clear now**, and from when to when it was close. It is
 not red, and two low notes sound every 30 seconds until you press **OK**.
 
 The same ship sounds again when it was clear of you for half a minute and comes back.
 
 :::warning Keep a lookout
 Do not leave the screen and expect to be called. The tone comes out of the speaker of
-your device, and can be too quiet to hear. If the device has no sound, the banner says
+your device, and can be too quiet to hear. If the device has no sound, the banner shows
 **This computer makes no sound.** Lookout must run, and needs your position and AIS.
 :::
 
 Without a position of your own, no collision alarm can come. The ships still show. When
-the position stops for half a minute, an alarm says so.
+the position stops for half a minute, an alarm sounds.
 
 ## Setting how far the course vectors reach
 
@@ -183,5 +182,5 @@ The chart cannot know why the reports stopped. The ship can be behind land, or i
 transmitter is off. Do all ships look old at the same time? Then look at your own receiver
 first.
 
-A red ship stays red while it looks old, as silence does not mean that the danger is past.
+A red ship stays red while it looks old.
 One new position makes a ship look normal again.

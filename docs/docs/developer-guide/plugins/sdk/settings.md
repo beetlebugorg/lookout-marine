@@ -57,7 +57,7 @@ coerced.
 The tabs are `display`, `depths`, `text`, `charts`, `vessels`, `alarms`,
 `connections` and `advanced`. A group with no `tab` lands on `advanced`.
 Lookout files your group under that tab beside its own settings and does not
-say which plugin added it.
+show which plugin added it.
 
 For more than one group, declare `pub const Settings = .{ Alarm, Display };`
 and read each with `lk.settings(Alarm)`. One plugin declares at most 16

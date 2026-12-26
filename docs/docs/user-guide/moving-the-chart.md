@@ -17,9 +17,7 @@ turned chart, and north is up again. Ctrl+↑ does the same.
 Press the compass when north is up already, and the chart turns with your boat.
 See [turning the chart course up](your-boat.md#turning-the-chart-course-up).
 
-On a touch screen, the twist waits until you have turned about 18 degrees. Two
-fingers never pinch without some twist, and without this pause every zoom would
-also turn the chart.
+On a touch screen, the chart starts to turn after a twist of about 18 degrees.
 
 ## Going to a scale
 
