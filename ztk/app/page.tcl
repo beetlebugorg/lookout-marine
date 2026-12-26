@@ -629,10 +629,13 @@ proc page::parts {counts} {
     grid $w
     set text [join $text ", "]
     if {[dict get [ztk::accessible $w] -name] ne $text} { ztk::accessible $w -role image -name $text }
+    # A few charts beside thousands still have a part that a person can see.
+    set shares [lmap {- count} $counts { expr {$count ? max(0.02, double($count) / $all) : 0.0} }]
+    set sum [tcl::mathop::+ {*}$shares]
     set n 0
     set x 0.0
-    foreach {- count} $counts {
-        set part [expr {double($count) / $all}]
+    foreach {- count} $counts share $shares {
+        set part [expr {$share / $sum}]
         if {$count} { place $w.p$n -relx $x -y 0 -relheight 1 -relwidth $part } else { place forget $w.p$n }
         set x [expr {$x + $part}]
         incr n
