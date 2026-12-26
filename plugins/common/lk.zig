@@ -1004,6 +1004,9 @@ pub const Target = struct {
 /// Parse an `.ais_changed` payload. Scratch-allocated, like `pathValues`.
 pub fn targets(payload: []const u8) []const Target {
     const a = scratch();
+    const m = Arena.mark();
+    if (fastTargets(a, payload)) |all| return all else |_| Arena.release(m);
+    // A value that is not as Lookout writes it. This way skips only that one.
     const root = std.json.parseFromSliceLeaky(std.json.Value, a, payload, .{}) catch return &.{};
     if (root != .object) return &.{};
     const arr = root.object.get("targets") orelse return &.{};
@@ -1034,6 +1037,70 @@ pub fn targets(payload: []const u8) []const Target {
         n += 1;
     }
     return out[0..n];
+}
+
+/// The names and types that Lookout writes. A big harbor has thousands of targets, and
+/// to build a map for each one took most of the time of a plugin.
+const WireTarget = struct {
+    mmsi: u32,
+    lat: ?f64 = null,
+    lon: ?f64 = null,
+    sog: ?f64 = null,
+    cog: ?f64 = null,
+    heading: ?f64 = null,
+    name: ?[]const u8 = null,
+    aton: bool = false,
+    aton_type: ?u5 = null,
+    virtual: bool = false,
+    off_position: ?bool = null,
+    under_test: ?bool = null,
+    ts: i64 = 0,
+    age_ms: i64 = 0,
+};
+
+fn fastTargets(a: std.mem.Allocator, payload: []const u8) ![]const Target {
+    const in = try std.json.parseFromSliceLeaky(struct { targets: []const WireTarget }, a, payload, .{ .ignore_unknown_fields = true });
+    const out = try a.alloc(Target, in.targets.len);
+    for (in.targets, out) |w, *o| {
+        if (w.mmsi == 0) return error.NoMmsi;
+        o.* = .{
+            .mmsi = w.mmsi,
+            .lat = w.lat,
+            .lon = w.lon,
+            .sog = w.sog,
+            .cog = w.cog,
+            .heading = w.heading,
+            .name = w.name,
+            .aton = w.aton,
+            .aton_type = if (w.aton_type) |k| k else null,
+            .virtual_aton = w.virtual,
+            .off_position = w.off_position,
+            .under_test = w.under_test,
+            .ts_ms = w.ts,
+            .age_ms = w.age_ms,
+        };
+    }
+    return out;
+}
+
+test "the list of targets keeps the others when one of them is no good" {
+    const payload =
+        \\{"targets":[{"mmsi":899000101,"lat":38,"lon":-76.5,"sog":5.1,"name":"A \"B\"","ts":1,"age_ms":20},
+        \\{"mmsi":993000001,"aton":true,"aton_type":7,"virtual":true,"off_position":false,"later":[1]}
+    ;
+    const good = targets(payload ++ "]}");
+    try std.testing.expectEqual(2, good.len);
+    try std.testing.expectEqual(38, good[0].lat.?);
+    try std.testing.expectEqualStrings("A \"B\"", good[0].name.?);
+    try std.testing.expectEqual(20, good[0].age_ms);
+    try std.testing.expectEqual(null, good[0].aton_type);
+    try std.testing.expectEqual(7, good[1].aton_type.?);
+    try std.testing.expect(good[1].virtual_aton and !good[1].off_position.?);
+    // One with no MMSI, and one with a type that does not exist.
+    const rest = targets(payload ++ ",{\"mmsi\":0},{\"mmsi\":993000002,\"aton_type\":77}]}");
+    try std.testing.expectEqual(3, rest.len);
+    try std.testing.expectEqualStrings("A \"B\"", rest[0].name.?);
+    try std.testing.expectEqual(null, rest[2].aton_type);
 }
 
 /// The chart camera's footprint, degrees WGS-84, from a `.view_changed`
