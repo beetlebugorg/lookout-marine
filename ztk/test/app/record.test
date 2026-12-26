@@ -8,11 +8,14 @@ close [file tempfile folder record]
 file delete $folder
 proc fresh {} {
     file delete -force $::folder
-    foreach {v value} [list n 0 prev [string repeat 0 64] size 0 counts {} most 1000000 found {} lines {}] { set ::record::$v $value }
+    foreach {v value} {counts {} known {} today {} most 1000000 things 300 found {} lines {}} { set ::record::$v $value }
+    array unset ::record::ends
     record::start $::folder
 }
-proc written {} { split [string trimright [guest::Read $::record::file] \n] \n }
-proc write {lines} { set f [open $::record::file w]; fconfigure $f -encoding utf-8 -translation lf; puts $f [join $lines \n]; close $f; set ::record::size [file size $::record::file] }
+proc written {{name now}} { set f [record::File a $name]; expr {[file exists $f] ? [split [string trimright [guest::Read $f] \n] \n] : ""} }
+proc write {lines {name now}} { set f [open [record::File a $name] w]; fconfigure $f -encoding utf-8 -translation lf; puts $f [join $lines \n]; close $f }
+# The app starts again
+proc again {} { array unset ::record::ends; foreach v {counts known today} { set ::record::$v {} }; record::start $::folder }
 # Whether a label of the open page says TEXT
 proc says {text} {
     set all .page
@@ -24,8 +27,8 @@ proc says {text} {
     return 0
 }
 # {STATE LINES WHERE WHY} of a check
-proc checked {} { set ::ready 0; record::check {set ::ready 1}; while {!$::ready} { vwait ::ready }; return $::record::found }
-proc told {} { lmap line [written] { set r [ztcl::json parse $line]; list [dict get $r what] [dict get $r about] [dict get $r times] [dict get $r bytes] } }
+proc checked {} { set ::ready 0; record::check a {set ::ready 1}; while {!$::ready} { vwait ::ready }; return $::record::found }
+proc told {{name now}} { lmap line [written $name] { set r [ztcl::json parse $line]; list [dict get $r what] [dict get $r about] [dict get $r times] [dict get $r bytes] } }
 
 test record-1 {the first time gives a line at once, and the next times one sum} -setup fresh -body {
     foreach i {1 2 3} { record::did a did read-boat navigation.position }
@@ -33,16 +36,18 @@ test record-1 {the first time gives a line at once, and the next times one sum} 
     record::sums
     record::sums
     record::did a did read-boat navigation.position
-    list [told] [checked]
-} -result {{{did navigation.position 1 0} {refused tcp 1 0} {did navigation.position 2 0} {did navigation.position 1 0}} {whole 4 {} {}}}
+    record::did a did read-boat navigation.position
+    record::sums
+    list [told] [told first] [checked]
+} -result {{{did navigation.position 1 0} {did navigation.position 2 0} {did navigation.position 2 0}} {{refused tcp 1 0}} {whole 4 {} {}}}
 
 test record-2 {it counts the bytes of a connection} -setup fresh -body {
     record::did a did tcp 10.0.0.4:10110
     record::more a did tcp 10.0.0.4:10110 500
     record::more a did tcp 10.0.0.4:10110 24
     record::sums
-    told
-} -result {{did 10.0.0.4:10110 1 0} {did 10.0.0.4:10110 0 524}}
+    list [told first] [told]
+} -result {{{did 10.0.0.4:10110 1 0}} {{did 10.0.0.4:10110 0 524}}}
 
 proc four {} { foreach about {one two three four} { record::did a did store $about } }
 
@@ -65,27 +70,72 @@ test record-5 {a line with the key of somebody else shows} -setup { fresh; four 
     checked
 } -result {wrong 5 5 {another device signed it}}
 
+test record-5.1 {what somebody adds behind the signature shows, and the next line is not tied to it} -setup { fresh; four } -body {
+    set last [lindex [written] end]
+    write [lreplace [written] end end "[string range $last 0 end-1],\"what\":\"did\",\"about\":\"good.example\"\}"]
+    set all [list [checked]]
+    again
+    record::did a did store five
+    lappend all [checked] [dict get [ztcl::json parse [lindex [written] end]] prev]
+} -result {{wrong 4 4 {it is no line of a record}} {wrong 5 4 {it is no line of a record}} 0000000000000000000000000000000000000000000000000000000000000000}
+
+test record-5.2 {a line from the record of another plugin or of the other file shows, and so does a start that is gone} -setup fresh -body {
+    record::did b did store one
+    file mkdir [file dirname [record::File a now]]
+    file copy [record::File b now] [record::File a now]
+    set all [list [lindex [checked] 3]]
+    four
+    file delete [record::File a now]
+    again
+    record::did a allowed store ""
+    file copy [record::File a first] [record::File a now]
+    lappend all [lindex [checked] 3]
+    file delete [record::File a now]
+    again
+    four
+    write [lrange [written] 1 end]
+    lappend all [lindex [checked] 3]
+} -result {{it belongs to another record} {it belongs to another record} {the lines before it are gone}}
+
 test record-6 {the next start goes on, also after a line that the power cut} -setup { fresh; four } -body {
-    set f [open $::record::file a]
+    set f [open [record::File a now] a]
     puts -nonewline $f "\{\"n\":5,\"at\":17"
     close $f
-    foreach {v value} {n 0 prev x size 0 counts {}} { set ::record::$v $value }
-    record::start [file dirname $::record::file]
-    record::did a starts "" 1.0.0
+    again
+    record::did a did store five
     list [checked] [lindex [told] end]
-} -result {{whole 5 {} {}} {starts 1.0.0 1 0}}
+} -result {{whole 5 {} {}} {did five 1 0}}
 
 test record-7 {a full file gets old, and the check goes over all of them} -setup { fresh; set ::record::most 900 } -body {
     foreach about {one two three four five six} { record::did a did store $about }
-    list [llength [glob -directory [file dirname $::record::file] *.jsonl]] [checked]
-} -result {3 {whole 6 {} {}}}
+    set all [list [llength [glob -directory $::record::folder/a *.jsonl]] [checked]]
+    # The oldest of five files goes, and the rest is still whole.
+    foreach about {seven eight nine ten eleven twelve} { record::did a did store $about }
+    lappend all [llength [glob -directory $::record::folder/a *.jsonl]] [lrange [checked] 0 1]
+} -result {3 {whole 6 {} {}} 5 {whole 10}}
+
+test record-7.1 {a plugin with many names cannot push out what the person allowed, what the app refused, or the lines of another plugin} -setup {
+    fresh
+    set ::record::most 3000
+    set ::record::things 20
+} -body {
+    record::did b did store mine
+    record::did a allowed tcp ""
+    record::did a refused tcp evil.example
+    for {set hour 0} {$hour < 6} {incr hour} {
+        for {set i 0} {$i < 40} {incr i} { record::did a did store "$hour-$i"; record::did a refused read-boat "$hour-$i" }
+        record::sums
+    }
+    list [lrange [told first] 0 1] [llength [told first]] [lindex [checked] 0] [file size [record::File b now]] [string match "*mine*" [guest::Read [record::File b now]]] \
+        [expr {[tcl::mathfunc::max {*}[lmap f [glob -directory $::record::folder/a *.jsonl] { file size $f }]] < 20000}]
+} -result {{{allowed {} 1 0} {refused evil.example 1 0}} 22 whole 477 1 1}
 
 test record-8 {only the user can read the key and the record} -setup { fresh; four } -body {
-    lmap f [list plugin-record.key plugin-record.jsonl] { string range [file attributes [file join [file dirname $::record::file] $f] -permissions] end-2 end }
+    lmap f {key a/now.jsonl} { string range [file attributes [file join $::record::folder $f] -permissions] end-2 end }
 } -result {600 600}
 
 test record-9 {with no room to write, the plugins go on and the page says it} -setup { fresh; core::screen; screen::open } -body {
-    set ::record::file /nowhere/at/all.jsonl
+    set ::record::folder $::record::folder/key/no
     record::did org.example.a did draw ""
     page::open Record org.example.a
     drive::Settle
@@ -112,7 +162,7 @@ test record-12 {the page has what was not allowed first, in the words of a sailo
     record::did org.example.b did draw ""
     record::did org.example.a refused tcp tcp
     page::open Record org.example.a
-    record::check {page::refresh Record}
+    record::check org.example.a {page::refresh Record}
     set ::until [expr {[clock milliseconds] + 5000}]
     while {$::record::found eq "" && [clock milliseconds] < $::until} { after 5; update }
     drive::Settle

@@ -6,7 +6,7 @@
 #                            error with one sentence for the person
 #   package::Ours PATH       1 for a file with a plugin of this interface
 #   package::offer PATH      what the page with the question shows (`plugin::Question`)
-#   package::install PATH    the person said yes
+#   package::install PATH    the person said yes. It takes only the bytes of the question
 #   package::remove ID       takes it away, with its settings and all that it kept
 #
 # A package is a zip file with the name NAME.lkplug, and two files are in it:
@@ -29,6 +29,8 @@ namespace eval package {
     # ID -> {PATH TIMES} of a plugin that runs from the folder of its author
     variable watched {}
     variable mounts 0
+    # PATH -> the hash of what the page with the question shows
+    variable offered {}
 }
 
 proc package::start {where} {
@@ -45,26 +47,32 @@ proc package::start {where} {
 
 proc package::Ours {path} {
     if {[file tail $path] eq "manifest.json"} { return 1 }
-    return [expr {![catch { Zip $path { file exists $root/plugin.wasm } } is] && $is}]
+    return [expr {![catch { Zip [Bytes $path] { file exists $root/plugin.wasm } } is] && $is}]
+}
+proc package::Bytes {path} {
+    variable most_module
+    set f [::open $path rb]
+    try { set bytes [::read $f [expr {$most_module + 1}]] } finally { close $f }
+    if {[string length $bytes] > $most_module} { return -code error "The file is larger than [expr {$most_module / 1000000}] MB." }
+    return $bytes
 }
 
-# Runs BODY with `root`, the folder with the files of the zip at PATH.
-proc package::Zip {path body} {
+# Runs BODY with `root`, the folder with the files of the zip in BYTES.
+proc package::Zip {bytes body} {
     variable mounts
-    variable most_module
-    if {[file size $path] > $most_module} { return -code error "The file is larger than [expr {$most_module / 1000000}] MB." }
-    set f [::open $path rb]
-    set bytes [::read $f]
-    close $f
     set root /lookout-package-[incr mounts]
     if {[catch { zipfs mountdata $bytes $root }]} { return -code error "The file is damaged, or it is no plugin." }
     set root [zipfs root][string trimleft $root /]
     try $body finally { zipfs unmount $root }
 }
 
-proc package::read {path} {
-    if {[file tail $path] eq "manifest.json"} { return [Files [file dirname $path]] }
-    return [Zip $path { Files $root }]
+proc package::read {path} { lrange [Load $path] 0 1 }
+# {PLUGIN MODULE HASH BYTES}: the hash of all that was read, and the bytes of a package.
+# Another program can change the file at any time, so each step uses what this one read.
+proc package::Load {path} {
+    if {[file tail $path] eq "manifest.json"} { return [list {*}[Files [file dirname $path]] ""] }
+    set bytes [Bytes $path]
+    return [list {*}[Zip $bytes { Files $root }] $bytes]
 }
 proc package::Files {folder} {
     variable most_module
@@ -79,7 +87,7 @@ proc package::Files {folder} {
     }
     if {[string range $bytes(plugin.wasm) 0 7] ne "\0asm\1\0\0\0"} { return -code error "Its plugin.wasm is no WebAssembly module." }
     if {[catch { ztcl::json parse [encoding convertfrom -profile strict utf-8 $bytes(manifest.json)] } plugin]} { return -code error "Its manifest.json is no JSON." }
-    return [list [Check $plugin] $bytes(plugin.wasm)]
+    return [list [Check $plugin] $bytes(plugin.wasm) [ztcl::crypto hash sha256 "[string length $bytes(manifest.json)] $bytes(manifest.json)$bytes(plugin.wasm)"]]
 }
 
 # ---- What a manifest may say
@@ -94,7 +102,7 @@ proc package::Line {what text most} {
 # cannot be the name of the app, of a part of it, or of a plugin that comes with it.
 proc package::Name {name} {
     Line "the name" $name 40
-    if {[regexp {[\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180e\u200c\u200d\u2800\u3164\ufe00-\ufe0f\uffa0]} $name]} { Wrong "the name has a sign that nobody can see" }
+    if {[regexp {[\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180e\u200c\u200d\u2800\u3164\ufe00-\ufe0f\uffa0\U1d400-\U1d7ff\Ue0000-\Ue0fff]} $name]} { Wrong "the name has a sign that nobody can see" }
     set bare [string tolower [regsub -all {[^[:alnum:]]} $name ""]]
     if {$bare eq ""} { Wrong "it needs \"name\"" }
     # Letters that look like Latin ones hide a name in another
@@ -127,7 +135,7 @@ proc package::Check {plugin} {
     if {![string is dict $hosts]} { Wrong "\"hosts\" is an object" }
     dict for {right list} $hosts {
         if {![dict exists $::guest::reach $right]} { Wrong "\"hosts\" is for [join [dict keys $::guest::reach] {, }]" }
-        if {![string is list $list]} { Wrong "\"hosts\" has a list for $right" }
+        if {![string is list $list] || [llength $list] > 20} { Wrong "\"hosts\" has a list for $right, with 20 at most" }
         foreach host $list { if {![regexp [expr {$right eq "udp" ? {^[1-9][0-9]{0,4}$} : {^[A-Za-z0-9.:_-]{1,253}$}}] $host]} { Wrong "\"[string range $host 0 40]\" is no host for $right" } }
     }
     foreach right $rights { if {[dict exists $::guest::reach $right] && [dict getdef $hosts $right ""] eq ""} { Wrong "the right $right needs its hosts" } }
@@ -171,20 +179,26 @@ proc package::Setting {s kinds} {
 # ---- The question, and the yes
 
 proc package::offer {path} {
-    lassign [read $path] plugin module
+    variable offered
+    lassign [Load $path] plugin - hash
+    set offered [dict create $path $hash]
     set id [dict get $plugin id]
     set about [lmap right [dict get $plugin rights] { Words $plugin $right }]
     set offer [dict create id $id name [dict get $plugin name] version [dict get $plugin version] rights $about]
     if {[dict exists $::guest::all $id]} {
         set old [dict get $::guest::all $id]
-        # A right with other hosts is a new one.
         set before [lmap right [dict get $old rights] { Words $old $right }]
         set off [lmap right [dict get $old rights] { if {[guest::Allowed $id $right] || $right ni [dict get $plugin rights]} continue; Words $plugin $right }]
         dict set offer installed [dict create version [dict get $old version] origin [dict get $old origin] \
-            adds [lmap text $about { if {$text in $before} continue; set text }] drops [lmap text $before { if {$text in $about} continue; set text }] \
+            adds [New $plugin $old] drops [lmap text $before { if {$text in $about} continue; set text }] \
             off $off older [expr {[::package vcompare [dict get $plugin version] [dict get $old version]] < 0}]]
     }
     return $offer
+}
+# What PLUGIN wants and OLD did not: a right, or one with other hosts.
+proc package::New {plugin old} {
+    set before [lmap right [dict get $old rights] { Words $old $right }]
+    lmap right [dict get $plugin rights] { set text [Words $plugin $right]; if {$text in $before} continue; set text }
 }
 proc package::Words {plugin right} { return [guest::Words $right "" $plugin] }
 
@@ -192,13 +206,17 @@ proc package::Words {plugin right} { return [guest::Words $right "" $plugin] }
 proc package::install {path} {
     variable folder
     variable watched
-    lassign [read $path] plugin module
+    variable offered
+    lassign [Load $path] plugin module hash bytes
+    if {[dict getdef $offered $path ""] ne $hash} { return -code error "The file is not the one that you looked at. Open it again." }
+    set offered {}
     set id [dict get $plugin id]
     set own [expr {[file tail $path] eq "manifest.json"}]
     if {!$own} {
         if {$folder eq ""} { return -code error "This app has no folder for plugins." }
         file mkdir $folder
-        file copy -force $path [file join $folder $id.new]
+        set f [::open [file join $folder $id.new] wb]
+        try { puts -nonewline $f $bytes } finally { close $f }
         file rename -force [file join $folder $id.new] [file join $folder $id.lkplug]
         dict unset watched $id
     }
@@ -258,7 +276,7 @@ proc package::Look {} {
         dict set watched $id [list $path $now]
         if {[catch { read $path } got]} { screen::note "[guest::Name $id]: $got" 1; continue }
         lassign $got plugin module
-        if {[dict get $plugin id] ne $id || [lsearch -not -exact [lmap r [dict get $plugin rights] { dict exists $::guest::allowed $id $r }] 1] >= 0} { plugin::Offer $path; continue }
+        if {[dict get $plugin id] ne $id || [New $plugin [dict get $::guest::all $id]] ne ""} { plugin::Offer $path; continue }
         set open [expr {[page::at] eq "Panel" && [dict exists $::guest::running $id]}]
         Run [dict replace $plugin origin developer] $module
         if {$open} { guest::open $id }

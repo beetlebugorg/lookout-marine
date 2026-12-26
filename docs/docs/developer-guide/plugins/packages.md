@@ -28,6 +28,10 @@ A plugin can do nothing until the person says yes. Then it can do what its manif
 
 The page "What it did" shows what the plugin read, gave, and drew, each server that it reached, and what Lookout refused. Each line is signed, and tied to the line before it, so a changed line shows. The names of values are in the record, and never the values.
 
+Each plugin has its own record. The answers of the person, the first time at each server, and the first time of each refused thing never get old in it.
+
+An alarm of your plugin starts with "Plugin", its name, and its id. So the person knows who raised it.
+
 ## The limits of a plugin
 
 | | |
@@ -49,7 +53,7 @@ After a fault, the work part starts again after 1, 5, and 30 seconds. Then Looko
 | `name` | What the person reads, 40 letters at most. A name of the app or of one of its plugins is refused, such as "Lookout" or "Alarms" |
 | `version` | Three numbers. An older version than the one that is there gets a warning |
 | `api` | The version of the interface that you use, `1.0.0` |
-| `rights`, `hosts` | What it may do, and where |
+| `rights`, `hosts` | What it may do, and where. 20 hosts at most for each right |
 | `work` | `true` for a module with `work_init` |
 | `panel` | `{"height": 330}` for a module with `app_init` |
 | `settings` | Read [Settings](settings.md) |

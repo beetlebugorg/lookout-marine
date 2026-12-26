@@ -220,8 +220,16 @@ proc guest::do::alarm {id key level title text mmsi} {
     set full $key
     if {$mmsi >= 1 && $mmsi <= 999999999} { append full :[expr {int($mmsi)}] }
     dict set ::guest::alarms $id $key $full
-    guest::Ring $id $key "{\"key\":[guest::Quote $full],\"severity\":\"$level\",\"title\":[guest::Quote $title],\"body\":[guest::Quote $text]}"
+    guest::Ring $id $key "{\"key\":[guest::Quote $full],\"severity\":\"$level\",\"title\":[guest::Quote $title],\"body\":[guest::Quote [guest::Signs $id $text]]}"
     return 1
+}
+# Who raises an alarm that is not of the app: a person must know whom to believe. The id
+# is there too, as a plugin chooses its own name.
+proc guest::Signs {id text} {
+    variable all
+    set p [dict get $all $id]
+    if {[dict get $p origin] eq "bundled"} { return $text }
+    return [string trimright "Plugin [dict get $p name] ($id): $text" ": "]
 }
 # The core has room for so many alarms, and it can refuse one while nobody answers the ones
 # before. No alarm may get lost, so this one tries again until its reason is over.
@@ -245,7 +253,7 @@ proc guest::Rerun {id key number} {
 }
 proc guest::do::alarm-over {id key text} {
     if {![dict exists $::guest::alarms $id $key]} return
-    ::lookout::guest call $id alarm-over 0 "{\"key\":[guest::Quote [dict get $::guest::alarms $id $key]],\"body\":[guest::Quote $text]}" ""
+    ::lookout::guest call $id alarm-over 0 "{\"key\":[guest::Quote [dict get $::guest::alarms $id $key]],\"body\":[guest::Quote [expr {$text eq "" ? "" : [guest::Signs $id $text]}]]}" ""
     dict unset ::guest::alarms $id $key
     dict unset ::guest::rings $id $key
 }

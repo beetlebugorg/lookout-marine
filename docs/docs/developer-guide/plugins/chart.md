@@ -76,6 +76,7 @@ fn look() void {
 - `alarmOver` says that the reason is gone. **Only the person puts away an alarm that sounded.**
 - Repeat an alarm while its reason is there. After the person answered it, an alarm that nobody repeats for 2 minutes goes away.
 - `.alarm` sounds. `.warning` and `.notice` are for what can wait.
+- For a plugin that does not come with the app, Lookout writes its name and id before the text.
 - The app calls again for an alarm that it could not take at once.
 
 **An alarm that comes too often is one that nobody hears.** So the example has two limits. The alarm starts below 12.0 V, and its reason is over above 12.4 V. A battery that goes up and down between the two stays one alarm.

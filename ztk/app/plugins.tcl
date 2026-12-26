@@ -490,7 +490,8 @@ proc plugin::Question {path} {
     set old [expr {$update ? [dict get $offer installed] : ""}]
     # A package can have no version.
     set text [expr {$version eq "" ? "" : $update && [dict get $old version] ne "" ? "Version $version, in place of version [dict get $old version]." : "Version $version."}]
-    page::state $name $text "" none
+    # A plugin chooses its own name, so its id stands there too.
+    page::state $name [string trim "Plugin [dict getdef $offer id ""]"][expr {$text eq "" ? "" : ". $text"}] "" none
     if {$update && [dict get $old older]} { page::say "This version is older than the one that you have." }
     if {$update} {
         set adds [dict get $old adds]

@@ -719,6 +719,20 @@ test guest-46 {behind boats at their moorings that the boat passed a moment ago,
     }
 } -result {cpa:899000001:899000001 cpa:899000001:899000001 cpa:899000001:899000001}
 
+test guest-47 {an alarm of a plugin that does not come with the app says who raised it, also when it is over} -body {
+    lmap origin {bundled installed} {
+        bare [list rights alarm origin $origin id org.example.fire name Fire]
+        set ::core::calls {}
+        guest::allow org.example.fire alarm
+        guest::Call org.example.fire work alarm k alarm Fire "In the engine" 0
+        guest::Call org.example.fire work alarm-over k "It is out"
+        guest::allow org.example.fire alarm
+        guest::Call org.example.fire work alarm k alarm Fire "In the engine" 0
+        guest::Call org.example.fire work alarm-over k ""
+        lmap c [concat [asked alarm] [asked alarm-over]] { dict get [ztcl::json parse [lindex $c 1]] body }
+    }
+} -cleanup unbare -result {{{In the engine} {In the engine} {It is out} {}} {{Plugin Fire (org.example.fire): In the engine} {Plugin Fire (org.example.fire): In the engine} {Plugin Fire (org.example.fire): It is out} {}}}
+
 test guest-43 {a late answer to an alarm that is over does not end the tries of the next one with the same words} -setup {
     bare {rights alarm}
     set was [info body guest::Rang]

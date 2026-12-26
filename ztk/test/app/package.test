@@ -37,6 +37,7 @@ proc clean {} {
     set ::package::watched {}
     guest::Listen
 }
+proc accept {path} { package::offer $path; package::install $path }
 proc why {path} { catch { package::read $path } text; return $text }
 
 test package-1 {a package gives its manifest and its module} -body {
@@ -64,11 +65,11 @@ test package-2.1 {a plugin cannot have a name that looks like the app, one of it
     set was $::guest::all
     guest::offer {id org.beetlebug.ownship name "Own ship" origin bundled} ""
 } -body {
-    lmap name {Lookout "L o o k o u t!" "Lookout Tides" SYSTEM Alarm. OWN-SHIP "Tides\u200b" "Tides\u3164" "\u2800" "Wind\u0430" "Tides 2" "Gezeiten für Kiel" "\u041f\u0440\u0438\u043b\u0438\u0432\u044b"} {
+    lmap name {Lookout "L o o k o u t!" "Lookout Tides" SYSTEM Alarm. OWN-SHIP "Tides\u200b" "Tides\u3164" "\u2800" "Wind\u0430" "Tides 2" "Gezeiten für Kiel" "\U0001d5df\U0001d5fc" "Tides\U000e0041" "\u041f\u0440\u0438\u043b\u0438\u0432\u044b"} {
         set text [why [author [list name "\"$name\""]]]
         expr {[string match "The manifest is wrong*" $text] ? "no" : "yes"}
     }
-} -cleanup { set ::guest::all $was } -result {no no no no no no no no no no yes yes yes}
+} -cleanup { set ::guest::all $was } -result {no no no no no no no no no no yes yes no no yes}
 
 test package-3 {a plugin for a later interface says so} -body {
     list [why [author {api {"1.1.0"}}]] [why [author {api {"2.0.0"}}]]
@@ -95,7 +96,7 @@ test package-5 {nothing runs before the yes, and then it has its rights and star
 } -cleanup { page::close; guest::Rest org.example.tides; drive::reset } -result {Install 0 1 1 installed 1}
 
 test package-6 {an update says what is new, and what the person switched off stays off} -setup clean -body {
-    package::install [packed {}]
+    accept [packed {}]
     guest::Switch org.example.tides read-boat 0
     set path [packed {version {"1.1.0"} rights {["read-boat", "alarm"]}}]
     set installed [dict get [package::offer $path] installed]
@@ -105,24 +106,34 @@ test package-6 {an update says what is new, and what the person switched off sta
 } -cleanup { guest::Rest org.example.tides; drive::reset } -result {{{Raise alarms}} {{Read your instruments: position, heading, depth, wind}} 0 1 0}
 
 test package-7 {a right with another host is a new one} -setup clean -body {
-    package::install [packed {rights {["http"]} hosts {{"http":["tides.example.org"]}}}]
+    accept [packed {rights {["http"]} hosts {{"http":["tides.example.org"]}}}]
     dict get [package::offer [packed {rights {["http"]} hosts {{"http":["other.example.org"]}}}]] installed adds
 } -cleanup { guest::Rest org.example.tides; drive::reset } -result {{Get data from other.example.org}}
 
 test package-8 {it goes with all that it had} -setup clean -body {
-    package::install [packed {}]
+    accept [packed {}]
     page::open Plugins
     plugin::Look org.example.tides
     package::remove org.example.tides
     list [glob -nocomplain [file join $::package::folder *]] [dict exists $::guest::all org.example.tides] [dict exists $::guest::allowed org.example.tides] [dict exists $::guest::works org.example.tides]
 } -cleanup { page::close; drive::reset } -result {{} 0 0 0}
 
+test package-8.1 {only the bytes of the question get installed, and not what stands there later} -setup clean -body {
+    set path [packed {}]
+    package::offer $path
+    packed {rights {["read-boat", "alarm"]}}
+    set all [list [catch { package::install $path } why] $why [dict exists $::guest::all org.example.tides] [dict exists $::guest::allowed org.example.tides]]
+    package::offer $path
+    lappend all [package::install $path] [catch { package::install $path }]
+} -cleanup { guest::Rest org.example.tides; drive::reset } -result {1 {The file is not the one that you looked at. Open it again.} 0 0 org.example.tides 1}
+
 test package-9 {the folder of the author starts it again after a build, and the app keeps no copy} -setup clean -body {
-    package::install [author {}]
+    accept [author {}]
     set thread [dict get $::guest::works org.example.tides]
     file mtime [file join $::folder plugin.wasm] [expr {[clock seconds] + 10}]
     package::Look
-    list [expr {[dict get $::guest::works org.example.tides] ne $thread}] [dict get $::guest::all org.example.tides origin] [file exists $::package::folder]
-} -cleanup { after cancel package::Look; guest::Rest org.example.tides; drive::reset } -result {1 developer 0}
+    list [expr {[dict get $::guest::works org.example.tides] ne $thread}] [dict get $::guest::all org.example.tides origin] [file exists $::package::folder] \
+        [llength [package::New {rights http hosts {http {a.example b.example}}} {rights http hosts {http a.example}}]]
+} -cleanup { after cancel package::Look; guest::Rest org.example.tides; drive::reset } -result {1 developer 0 1}
 
 file delete -force $folder
