@@ -2389,6 +2389,11 @@ pub const Handle = struct {
         older_engine: u32 = 0,
         ahead: u32 = 0,
         unknown: u32 = 0,
+
+        /// True when each chart that is here is the one of the list of NOAA.
+        fn same(h: Holding) bool {
+            return h.held != 0 and h.newer + h.waiting + h.older_engine + h.ahead + h.unknown == 0;
+        }
     };
 
     /// How much of one district's water `charts` holds.
@@ -2440,7 +2445,7 @@ pub const Handle = struct {
         const h = self.holding(cat, district, charts);
         const whole = h.cells != 0 and h.held == h.cells;
         // A list that is cut off can miss a chart of this water.
-        const same = cat.whole and h.held != 0 and h.newer + h.waiting + h.older_engine + h.ahead + h.unknown == 0;
+        const same = cat.whole and h.same();
         const rec = self.readRecord();
         return .{
             .cells = h.cells,
@@ -5202,7 +5207,8 @@ test "the region state counts the charts a partial download has prepared" {
 
 /// Charts of district 5 that draw. The folder "Same" has two of edition 2. Each
 /// other one adds the first, at edition 1, one of an older engine, and one with no
-/// edition. "Edition" and "Update" have one chart that the list does not know yet.
+/// edition. "Edition" and "Update" have one chart that the list does not know yet,
+/// and "Newer", "Older", and "Unknown" have one of the other reasons each.
 fn drawnCharts(_: ?*anyopaque, alloc: std.mem.Allocator, path: []const u8, out: *std.ArrayList(library.InventoryRow)) bool {
     const same = std.mem.endsWith(u8, path, "Same");
     const rows = [_]library.InventoryRow{
@@ -5216,7 +5222,17 @@ fn drawnCharts(_: ?*anyopaque, alloc: std.mem.Allocator, path: []const u8, out: 
         .{ .path = "", .name = "US505000", .edition = 3 },
         .{ .path = "", .name = "US505000", .edition = 2, .update = 1 },
     };
-    const picked = if (std.mem.endsWith(u8, path, "Edition")) ahead[0..1] else if (std.mem.endsWith(u8, path, "Update")) ahead[1..2] else rows[0..if (same) 2 else 5];
+    const alone = [_]struct { []const u8, []const library.InventoryRow }{
+        .{ "Edition", ahead[0..1] },
+        .{ "Update", ahead[1..2] },
+        .{ "Newer", rows[2..3] },
+        .{ "Older", rows[3..4] },
+        .{ "Unknown", rows[4..5] },
+    };
+    var picked: []const library.InventoryRow = rows[0..if (same) 2 else 5];
+    for (alone) |x| if (std.mem.endsWith(u8, path, x[0])) {
+        picked = x[1];
+    };
     for (picked) |r| {
         var row = r;
         row.kind = .baked;
@@ -5259,18 +5275,24 @@ test "a water is the same as NOAA only when each chart of it draws the newest ed
     try testing.expectEqual(@as(i64, 0), m.same_at);
     try testing.expect(f.sets.remove(mixed));
 
-    // A chart that is newer than the last list of NOAA is not the one of the list,
-    // and there is nothing to load for it.
-    for ([_][]const u8{ "Edition", "Update" }) |name| {
-        const at = try f.folder(name, &.{});
+    // One chart with one reason is enough. A chart that is newer than the last list
+    // of NOAA is `ahead`, and there is nothing to load for it.
+    for ([_]struct { []const u8, [4]u32 }{
+        .{ "Newer", .{ 1, 0, 0, 0 } },
+        .{ "Older", .{ 0, 1, 0, 0 } },
+        .{ "Edition", .{ 0, 0, 1, 0 } },
+        .{ "Update", .{ 0, 0, 1, 0 } },
+        .{ "Unknown", .{ 0, 0, 0, 1 } },
+    }) |case| {
+        const at = try f.folder(case[0], &.{});
         defer alloc.free(at);
         try testing.expect(f.sets.add(at));
         try testing.expect(f.sets.setManaged(at, true));
         f.settle();
         const a = h.regionState("d5").?;
         try testing.expectEqual(@as(u32, 1), a.held);
-        try testing.expectEqual(@as(u32, 1), a.ahead);
-        try testing.expectEqual(@as(u32, 0), a.newer + a.waiting + a.older_engine + a.unknown);
+        try testing.expectEqual(case[1], [4]u32{ a.newer, a.older_engine, a.ahead, a.unknown });
+        try testing.expectEqual(@as(u32, 0), a.waiting);
         try testing.expectEqual(@as(i64, 0), a.same_at);
         try testing.expect(f.sets.remove(at));
     }
@@ -5293,6 +5315,16 @@ test "a water is the same as NOAA only when each chart of it draws the newest ed
     // The list was cut off on its way.
     h.svc.cat.?.whole = false;
     try testing.expectEqual(@as(i64, 0), h.regionState("d5").?.same_at);
+}
+
+test "each reason alone keeps a water from being the same as NOAA" {
+    try testing.expect(!(Handle.Holding{}).same());
+    try testing.expect((Handle.Holding{ .held = 2 }).same());
+    inline for (.{ "newer", "waiting", "older_engine", "ahead", "unknown" }) |name| {
+        var h: Handle.Holding = .{ .held = 2 };
+        @field(h, name) = 1;
+        try testing.expect(!h.same());
+    }
 }
 
 test "a newer file beside a chart that still draws the old one is waiting" {
