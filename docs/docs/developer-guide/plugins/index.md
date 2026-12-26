@@ -13,7 +13,7 @@ a fixed set of calls into Lookout.
 
 You write one to get something off your boat and onto the chart. **You write it
 in Zig,** with the SDK `plugins/common/lk2.zig`. The target is
-`wasm32-freestanding`, and a module is 75 to 150 KB.
+`wasm32-freestanding`, and a module is 80 to 170 KB.
 
 One rule comes first: **a plugin is single-threaded, and it runs only while the
 host is calling into it.** No threads, no sleeping. Do the work in the handler and return; to wake up later,
@@ -50,24 +50,24 @@ socket, no file, no thread and no frame. You ask the host, Lookout's plugin
 runtime. If your manifest asked for the permission, the host does it.
 
 ```
-        the boat's network              the mariner's settings
-                │                                │
-                ▼                                ▼
-   ┌───────────────────────────────────────────────────────┐
-   │  your plugin:  <id>.wasm  +  <id>.manifest.json       │
-   │  Zig · single-threaded                                │
-   └──────────────┬────────────────────────────────────────┘
-                  │  twenty-seven imports in, every one of them
-                  │  checked against your manifest
-                  ▼
-   ┌───────────────────────────────────────────────────────┐
-   │  the host   sockets, timers, events, one thread for   │
-   │             your plugin and nobody else's             │
-   │             the vessel store · the AIS store          │
-   │             the overlay                               │
-   └──────────────┬────────────────────────────────────────┘
-                  ▼
-          the core renders the frame
+   the boat's network    the mariner's settings
+           │                       │
+           ▼                       ▼
+ ┌─────────────────────────────────────────────┐
+ │ your plugin: <id>.wasm + <id>.manifest.json │
+ │ Zig, single-threaded                        │
+ └──────────────────────┬──────────────────────┘
+                        │ each call into Lookout,
+                        │ checked against
+                        ▼ your manifest
+ ┌─────────────────────────────────────────────┐
+ │ the host: sockets, timers, events, one      │
+ │ thread for your plugin and nobody else's,   │
+ │ the vessel store, the AIS store, the        │
+ │ overlay                                     │
+ └──────────────────────┬──────────────────────┘
+                        ▼
+            the core renders the frame
 ```
 
 ## Where your plugin shows up
@@ -75,32 +75,27 @@ runtime. If your manifest asked for the permission, the host does it.
 Your manifest can declare settings: numbers and toggles. They appear in the
 app's settings window as ordinary chart settings, filed under the topic they
 belong to: a collision-alarm limit sits under Alarms beside every other alarm.
-No pane names your plugin, and the word "plugin" does not appear anywhere in the
-app.
+The app does not say which plugin added a setting.
+
+The Plugins page of the settings window lists every plugin. It shows the status
+line of your plugin and a switch for each permission. It is also where the
+mariner installs a plugin and removes one.
 
 Write your labels for someone at the helm setting up a boat, not for someone
 administering software.
 
 ## What runs today
 
-The plugin layer is a prototype. Five plugins ship with it and are the worked
-examples: `nmea0183` and `signalk` publish, and `ownship`, `ais` and `laylines`
-draw.
+Five plugins ship inside Lookout and are the worked examples: `nmea0183` and
+`signalk` publish, and `ownship`, `ais` and `laylines` draw.
 
-Where you can run a plugin:
+Plugins run in Lookout on macOS, Linux, Windows, Android and iOS. The same
+`.wasm` file runs on all of them, so you compile your plugin once.
 
-| Platform | Plugin host | Overlay rendering |
-|---|---|---|
-| macOS | Runs. The reference. | Metal, on screen |
-| Android | Runs on a device | Vulkan, on screen |
-| iOS, iPadOS | Runs on the simulator | Metal, on screen |
-| Linux | Compiles and links, not yet run | Vulkan, run offscreen through MoltenVK, not yet on a Linux driver |
-| Windows | Compiles and links, not yet run | Direct3D 12, compiles, not yet rendered |
-
-Your module is interpreted on every platform, by the WebAssembly
-engine of [ztcl]. There is no JIT: iOS refuses a process that
-asks the operating system for executable pages at run time. Interpreted code
-runs well short of native speed, so keep event handlers small.
+Your module is interpreted on every platform, by the WebAssembly engine of
+[ztcl](https://github.com/beetlebugorg/ztcl). There is no JIT: iOS refuses a process
+that asks the operating system for executable pages at run time. Interpreted code runs well short of native speed, so
+keep event handlers small.
 
 Lookout's own plugins run the same way. A package you install carries
 `manifest.json` and one `.wasm` and nothing else. A package holding anything more
@@ -111,14 +106,17 @@ The host is in each build of Lookout. `-Dplugins=false` leaves it out.
 
 Built and usable today:
 
-- The twenty-seven `lookout` imports and the twelve capabilities.
+- [The imports](wire.md#the-imports) and [the capabilities](wire.md#the-capabilities).
 - WASI preview1, bounded to a language floor: no filesystem, no sockets, no
   environment, no sleeping. A plugin made with the SDK does not need it.
 - The vessel store, with an election between competing sources and one 5 s
   staleness window, and the AIS store, MMSI-keyed and aged.
-- The retained overlay: symbols, polylines, polygons, colour tokens, pick
+- The retained overlay: symbols, lines, areas, canvases, colour tokens, pick
   payloads for hover and tap, and an own-ship anchor the core moves for you every
   frame.
+- Tables: a dialog that your plugin fills and the mariner sorts.
+- Packages: one `.lkplug` file that a mariner installs from the settings window.
+- The bus: named topics on which plugins send each other frames.
 - Settings: number, toggle and text fields declared in your manifest, grouped
   into Lookout's own settings tabs, applied hot without a restart.
 - Lists: a group the mariner adds rows to, delivered as a JSON array with a
@@ -134,7 +132,7 @@ Built and usable today:
 - `lookout-plugin-dev`, a harness that runs your plugin against a recorded log
   and renders the result to a PNG.
 
-## The wire protocol is version 1 and unstable {#the-abi-is-version-0-and-unstable}
+## The wire protocol is version 1 and unstable
 
 Your module reports the protocol version it speaks. It is 1, and Lookout refuses
 any module that reports another number. The number confirms that the module and
@@ -154,7 +152,7 @@ handed. What that means for you:
   protocol change shows up first.
 - Expect the plugins in `plugins/` to change with the core. They are built
   in the same tree, and the protocol changes when they need something different.
-  Nothing is holding it still for an out-of-tree plugin yet.
+  Nothing holds it still for a plugin outside this tree.
 
 ## Where to go next
 
@@ -191,5 +189,3 @@ when it cannot tell which vessel a value belongs to.
 
 Read `src/plugin/` when this documentation and Lookout disagree. The code is the
 authority.
-
-[ztcl]: https://github.com/beetlebugorg/ztcl

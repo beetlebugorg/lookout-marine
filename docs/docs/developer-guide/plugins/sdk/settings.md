@@ -70,11 +70,25 @@ Declare `pub fn onSettings() void` to recompute something after a change. You
 do not need it to redraw: Lookout re-reads the values and calls your `draw`
 function again the moment the mariner changes one.
 
+## Reading a setting at the start
+
+A plugin starts with the values that the mariner saved. An app that does not give them
+before the start gives them a moment later, and `onSettings` runs then. Until then the
+plugin has the defaults.
+
+So never forget something because of a setting that `onStart` or the first `onUpdate`
+reads. An anchor watch that reads "the switch is off" at its start, and then deletes the
+anchor, loses the anchor at each start of Lookout. Act on a change in `onSettings`, and
+keep the state itself with [`lk.saved`](../recipes.md#keeping-state-between-runs).
+
+A plugin has no button. Use a switch, and act when it changes in `onSettings`.
+
 ## Checking the manifest against the struct
 
 The manifest is verified rather than generated. Put the settings in a file
 that imports only the SDK and test it:
 
+<!-- around: const Settings = struct { pub const group = "Line"; pub const tab: lk.Tab = .display; on: lk.Flag = .{ .label = "On", .default = true } }; HERE -->
 ```zig
 test "the manifest ships the schema this file declares" {
     try lk.expectManifest(@embedFile("manifest.json"), .{Settings});

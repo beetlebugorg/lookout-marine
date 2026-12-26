@@ -26,12 +26,23 @@ assets {
     docs/static/lookout-beacon.svg    ""
     docs/static/lookout-beacon-mono.svg ""
 }
+# The guide as a book, with the look of docs/fm/style/pdf.style. docs/README.md
+# has more.
+pdf {
+    subtitle  {The guide}
+    publisher beetlebug
+    size      7.5x9.7
+    skip      {docs/docs/intro.md docs/docs/developer-guide/android.md}
+    cover     docs/fm/book/cover.jpg
+}
 pages {
     docs/docs/intro.md  ""  "Lookout Marine"
     group {On the water}
     docs/docs/on-the-water/a-night-at-anchor.md  on-the-water/a-night-at-anchor/  "A night at anchor"
     group {User guide}
     docs/docs/user-guide/getting-started.md  user-guide/getting-started/  "Getting started"
+    docs/docs/user-guide/many-charts.md  user-guide/many-charts/  "Many charts and their updates"
+    docs/docs/user-guide/raspberry-pi.md  user-guide/raspberry-pi/  "Raspberry Pi"
     docs/docs/user-guide/chart-window.md  user-guide/chart-window/  "Chart window"
     docs/docs/user-guide/moving-the-chart.md  user-guide/moving-the-chart/  "Moving the chart"
     docs/docs/user-guide/mariner-settings.md  user-guide/mariner-settings/  "Mariner settings"
@@ -40,14 +51,14 @@ pages {
     docs/docs/user-guide/signal-k-servers.md  user-guide/signal-k-servers/  "Signal K servers"
     docs/docs/user-guide/your-boat.md  user-guide/your-boat/  "Your boat on the chart"
     docs/docs/user-guide/ais-traffic.md  user-guide/ais-traffic/  "AIS traffic"
+    docs/docs/user-guide/plugins.md  user-guide/plugins/  "Plugins"
     docs/docs/user-guide/files-and-backups.md  user-guide/files-and-backups/  "Files and backups"
     group {Developer guide}
     docs/docs/developer-guide/architecture.md  developer-guide/architecture/  "Architecture"
-    docs/docs/developer-guide/macos.md  developer-guide/macos/  "macOS, iPadOS and iOS"
-    docs/docs/developer-guide/linux.md  developer-guide/linux/  "Linux"
-    docs/docs/developer-guide/windows.md  developer-guide/windows/  "Windows"
+    docs/docs/developer-guide/building.md  developer-guide/building/  "Building Lookout"
+    docs/docs/developer-guide/changing-the-app.md  developer-guide/changing-the-app/  "Changing the app"
     docs/docs/developer-guide/android.md  developer-guide/android/  "Android"
-    docs/docs/developer-guide/screenshots.md  developer-guide/screenshots/  "Screenshot protocol"
+    docs/docs/developer-guide/screenshots.md  developer-guide/screenshots/  "Pictures of the app"
     group {Developer guide/Chart commands}
     docs/docs/developer-guide/commands/index.md  developer-guide/commands/  "The chart commands"
     docs/docs/developer-guide/commands/chart.md  developer-guide/commands/chart/  "The view of the chart"
@@ -72,6 +83,7 @@ pages {
     docs/docs/developer-guide/plugins/sdk/raw.md  developer-guide/plugins/sdk/raw/  "The raw calls"
     docs/docs/developer-guide/plugins/sdk/alerts.md  developer-guide/plugins/sdk/alerts/  "Logging, clocks and alerts"
     docs/docs/developer-guide/plugins/sdk/glossary.md  developer-guide/plugins/sdk/glossary/  "Capabilities and store data"
+    docs/docs/developer-guide/plugins/sdk/names.md  developer-guide/plugins/sdk/names/  "Names and limits"
     docs/docs/developer-guide/plugins/wire.md  developer-guide/plugins/wire/  "The wire protocol"
     docs/docs/developer-guide/plugins/rules.md  developer-guide/plugins/rules/  "The rules"
     docs/docs/developer-guide/plugins/dev-harness.md  developer-guide/plugins/dev-harness/  "The dev harness"

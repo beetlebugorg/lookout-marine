@@ -1078,3 +1078,38 @@ body:has(.lm-landing) main.prose > :not(.lm-landing):not(.lm-tail) { display: no
 .lm-landing .lm-hero__title { margin: 0; }
 .prose .lm-landing h2 { counter-increment: none; border-bottom: 0; padding: 0; }
 .prose .lm-landing h2::before { content: none; }
+
+/* The top bar. "Lookout Marine" is longer than the names of the other
+   sites, so the search field is narrower here, and the name is never cut.
+   The kit comes after this file, so these selectors are stronger. */
+html:root { --bb-search-w: clamp(150px, 100vw - 820px, 320px); }
+.bb-top .bb-wrap { grid-template-columns: minmax(max-content, 1fr) var(--bb-search-w) minmax(0, 1fr); }
+@media (max-width: 720px) {
+  .bb-top { gap: 8px; }
+  .bb-top .bb-brand { gap: 8px; }
+}
+/* On a phone the name needs the room of "Getting started", which the page
+   has in its text and in its menu too. */
+@media (max-width: 540px) {
+  .bb-top .bb-links a.bb-keep { display: none; }
+}
+@media (max-width: 360px) {
+  .bb-top .bb-logo { font-size: 16px; }
+}
+
+/* The film of the app beside the words, both in the first screen. On a narrow
+   screen the film comes first. Its shape is the 1280 x 800 of the recording,
+   so nothing moves when it loads. */
+.lm-landing .lm-hero { display: grid; grid-template-columns: minmax(340px, 5fr) minmax(0, 8fr); align-items: center; gap: 32px; height: auto; min-height: 560px; padding: 32px max(var(--lm-landing-pad), calc((100% - 1320px) / 2)); }
+.lm-landing .lm-hero__panel { position: relative; left: auto; top: auto; width: auto; padding: 28px 24px 24px; }
+.lm-landing .lm-hero__sounding { display: none; }
+.lm-film { position: relative; z-index: 1; margin: 0; }
+.lm-film video { display: block; width: 100%; height: auto; aspect-ratio: 8 / 5; background: var(--chart-depdw); border: var(--hairline) solid var(--border-panel); border-radius: var(--radius-12); box-shadow: var(--shadow-panel); }
+@media (min-width: 901px) and (max-width: 1240px) {
+  .lm-landing .lm-hero { gap: 20px; }
+  .lm-landing .lm-hero__title { font-size: 36px; }
+}
+@media (max-width: 900px) {
+  .lm-landing .lm-hero { grid-template-columns: minmax(0, 1fr); gap: 16px; padding: 16px; min-height: 0; }
+  .lm-landing .lm-film { order: -1; }
+}
