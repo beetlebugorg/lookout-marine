@@ -404,6 +404,8 @@ proc guest::Fault {id why {options ""}} {
     if {[dict exists $stopped $id] || $why eq "eval unwound"} return
     # ztcl puts the name of what the module did last before these.
     foreach what {time memory} { if {[string match "*$what limit exceeded" $why]} { set why "it took too much $what" } }
+    # A module that has no room for its first pages
+    if {$why eq "not enough memory"} { set why "it took too much memory" }
     if {[string match "*compute limit reached" $why]} { set why "it took too much time" }
     puts stderr "plugin $id: $why"
     dict set stopped $id $why

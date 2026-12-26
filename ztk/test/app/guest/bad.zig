@@ -93,6 +93,7 @@ export fn app_init() void {
     press("Longer", longer);
     press("Variable", variable);
     press("Time", time);
+    press("Eat", eat);
 }
 
 fn press(name: []const u8, f: boat.Callback) void {
@@ -170,4 +171,14 @@ fn many() void {
         tk.setStr(l, .text, letters[0..2000]);
         tk.pack(l, .top, .none, false, 0, 0);
     }
+}
+
+/// All the memory that it can get, 32 MB at a time, so no single event takes long
+fn eat() void {
+    const at = @wasmMemoryGrow(0, 512);
+    if (at < 0) return tk.setStr(words, .text, "It has all of it");
+    var i = @as(usize, @intCast(at)) * 65536;
+    const end = i + (512 * 65536);
+    while (i < end) : (i += 4096) @as(*volatile u8, @ptrFromInt(i)).* = 1;
+    _ = tk.after(20, eat);
 }
