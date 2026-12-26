@@ -1,6 +1,7 @@
 #: allow thread
 # The panels of plugins (app/guest.tcl): one that behaves, and one that does not.
 source [file join [file dirname [file normalize [info script]]] screen.tcl]
+source [file join [file dirname [file normalize [info script]]] plugin.tcl]
 
 proc wind {speed from {state live}} {
     dict set ::core::values environment.wind.speedTrue [list value $speed age 0.4 state $state]
@@ -28,20 +29,6 @@ proc plugged {device name rights} {
     guest::open org.example.$name
     drive::Settle
 }
-# Waits until SCRIPT gives WANT, 10 seconds at most, and gives what it gave last. The part
-# of a plugin in the thread needs real time, and an `after` of the headless backend takes
-# none.
-proc soon {want script} {
-    set until [expr {[clock milliseconds] + 10000}]
-    while {[clock milliseconds] < $until} {
-        if {[set got [uplevel 1 $script]] eq $want} break
-        after 10
-        update
-    }
-    return $got
-}
-# The last batch that a plugin drew, or "" with none
-proc drawn {} { lindex [lindex [core::calls {chart draw *}] end] 3 }
 # What the labels of the open plugin say, from top to bottom
 proc says {} {
     set p [lindex $::guest::running 1]
@@ -365,8 +352,6 @@ test guest-17 {a plugin does not call its number Speed} -setup {
     }]
 } -cleanup { hud::other c; foreach v {all given bars} { dict unset ::guest::$v c } } -result {1 { speed is a number of the boat} {} no no no no no no no no no no yes yes yes}
 
-# What a plugin asked the core with this word, without its ID
-proc asked {what} { lmap c [core::calls [list guest call * $what *]] { lrange $c 4 6 } }
 # A plugin of the manifest PLUGIN with no module, and what it calls back
 proc bare {plugin} {
     core::screen
@@ -536,30 +521,6 @@ test guest-33 {a plugin with a fault starts again three times, and then the pers
 proc gateway {{fields {}}} {
     source_on nmea0183 connections [dict merge {id a name "" host 10.0.0.5 port 10110 mmsi "" enabled 1} $fields] tcp
 }
-# The same for each plugin that is a source. WAY is how it connects.
-proc source_on {name key item way} {
-    core::screen
-    set ::source org.beetlebug.$name
-    set ::way $way
-    foreach id [dict keys $::guest::works] { guest::Rest $id }
-    foreach v {watches stopped statuses places stores chosen allowed sources} { set ::guest::$v {} }
-    set f [open [file join $::root app/guests/$name.json]]; fconfigure $f -encoding utf-8
-    set plugin [ztcl::json parse [read $f]]; close $f
-    if {$item ne ""} { dict set ::guest::chosen $::source $key [list $item] }
-    guest::offer $plugin [module $name]
-    set ::core::calls {}
-    guest::Work $::source
-    if {$item ne ""} { set ::link [dialed 1] }
-}
-# The handle of the connection after the plugin dialed COUNT times
-proc dialed {count} {
-    soon $count { llength [asked $::way] }
-    soon 1 { expr {[link] ne ""} }
-    return [link]
-}
-proc link {} {
-    dict for {h w} [dict getdef $::guest::watches $::source {}] { if {[dict get $w kind] eq "net"} { return $h } }
-}
 proc hears {kind {bytes ""}} { guest::Hear $::source $::link $kind 0 $bytes; update }
 proc nmea {args} {
     return [join [lmap s $args {
@@ -569,7 +530,6 @@ proc nmea {args} {
     }] ""]
 }
 proc stated {source} { dict getdef $::guest::statuses $::source $source "" }
-proc unplug {} { guest::Rest $::source; dict unset ::guest::all $::source; foreach v {statuses chosen watches places sources} { set ::guest::$v {} } }
 
 test guest-28 {a gateway of NMEA 0183: the plugin dials it, and gives its values and ships to the boat} -setup { gateway } -body {
     set all [list [lrange [lindex [asked tcp] 0] 1 2]]
@@ -625,32 +585,8 @@ test guest-45 {a GPS on another datum warns by its connection, and only good pos
     lappend all [soon {} warned]
 } -cleanup unplug -result {datum-a 1 datum-a {} datum-a {}}
 
-
 # ---- Own ship
 
-# What the app drew for the plugin: kind, color, and the points or the sign and its turn
-proc scene {} {
-    set all {}
-    foreach c [core::calls {chart draw *}] {
-        set batch [ztcl::json parse [lindex $c 3]]
-        foreach id [dict get $batch del] { dict unset all $id }
-        foreach o [dict get $batch set] { dict set all [dict get $o id] $o }
-    }
-    return [lsort [lmap o [dict values $all] {
-        set kind [dict get $o kind]
-        list $kind [dict getdef $o anchor fixed] [switch $kind {
-            polyline { list [dict get $o color] [dict get $o width_pt] [llength [dict get $o pts]] }
-            symbol { list [dict get $o sym] [dict get $o rot_deg] }
-            canvas { dict get $o at }
-        }]
-    }]]
-}
-proc boat {place args} {
-    set ::core::fix $place
-    foreach path {headingTrue headingMagnetic courseOverGroundTrue speedOverGround} { dict set ::core::values navigation.$path {state none} }
-    foreach {path value} $args { dict set ::core::values navigation.$path [list value $value age 0 state live] }
-    core::tell Boat
-}
 proc says_boat {} { guest::Says org.beetlebug.ownship }
 
 test guest-32 {own ship has its hull, two lines, and a track, and an open hull with no lines when the position is lost} -setup {
@@ -695,27 +631,6 @@ test guest-31 {a ship that says that it has no speed or course is not one that s
 } -cleanup unbare -result {{{"sog":90} {"cog":90}} {{"sog":null} {"cog":null}} {}}
 
 # ---- The ships and the collision alarm
-
-# The ships that the core has: {MMSI NAME LAT LON SPEED COURSE HEADING AGE ?FIELD VALUE ...?}
-proc hear_ships {args} {
-    set fields {}
-    set names {}
-    foreach ship $args {
-        set more [lassign $ship mmsi name lat lon speed course heading age]
-        set f [dict merge {kind -1 aid 0 virtual 0 off NaN distress 0 test NaN} $more]
-        lappend fields $mmsi $lat $lon $speed $course $heading $age {*}[lmap k {kind aid virtual off distress test} { dict get $f $k }]
-        dict set names $mmsi $name
-    }
-    set ::core::ships [list $fields $names]
-    core::tell Ships
-}
-proc rang {} { lmap c [asked alarm] { set a [ztcl::json parse [lindex $c 1]]; list [dict get $a key] [dict get $a severity] [dict get $a body] } }
-proc found {} { lmap {mmsi cpa tcpa state} [dict getdef $::guest::judged org.beetlebug.ais {}] { list [expr {int($mmsi)}] [expr {int($state)}] } }
-proc says_ships {} { guest::Says org.beetlebug.ais }
-# The boat goes north with 5 m/s.
-proc under_way {} { boat {state live age 0 lon -76 lat 39} speedOverGround 5 courseOverGroundTrue 0 }
-# Comes from the north, and will hit the boat in 3 minutes
-set ::comes {899000001 ANNE 39.02 -76 5 180 180 1}
 
 test guest-34 {a ship on a collision course is red and rings one time, and one that goes away does not} -setup {
     source_on ais none {} alarm

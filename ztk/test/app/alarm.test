@@ -1,0 +1,261 @@
+#: allow thread
+# The collision alarm on its way through the app: what the core hears of the boat and of the
+# ships goes to the plugin in its thread, and its alarms go back to the core. These are the
+# cases of test/ais_alarm.zig, which has the plugin of the first interface.
+#
+# The core has the answer of a person: a second alarm with the same key is the same alarm,
+# and it stays answered. So here it counts which keys go out, and which end.
+source [file join [file dirname [file normalize [info script]]] screen.tcl]
+source [file join [file dirname [file normalize [info script]]] plugin.tcl]
+
+# SECONDS go by on the clock of the plugin, which is in its thread.
+proc passes {seconds} { thread::send -async [dict get $::guest::works $::source] [list incr ::ahead [expr {round($seconds * 1e6)}]] }
+# Counts the news of the ships that went to the plugin, and those that it worked on.
+set went 0
+set did 0
+trace add execution guest::Deliver enter {apply {{call op} {
+    lassign $call - id handle
+    if {[dict exists $::guest::watches $id $handle] && [dict get $::guest::watches $id $handle kind] eq "ships"} { incr ::went }
+}}}
+trace add execution guest::Done enter {apply {{call op} { if {[dict exists $::guest::watches {*}[lrange $call 1 2]] && [dict get $::guest::watches {*}[lrange $call 1 2] kind] eq "ships"} { set ::did $::went } }}}
+
+proc north {m} { expr {39 + $m / 111132.} }
+proc east {m} { expr {-76 + $m / (111132. * cos(39 * acos(-1) / 180))} }
+# The boat makes north with 5 m/s, M meters north of its start. With VALUES it has only these.
+proc sails {m {values {speedOverGround 5 courseOverGroundTrue 0}}} { boat [list state live age 0 lon -76 lat [north $m]] {*}$values }
+# A ship: its number from 1, its meters to the north and to the east, and what it says of itself
+proc ship {n up right args} {
+    set f [dict merge {mmsi "" name "" speed 5 course 180 heading NaN age 0} $args]
+    set mmsi [expr {[dict get $f mmsi] eq "" ? 899000100 + $n : [dict get $f mmsi]}]
+    return [list $mmsi [dict get $f name] [north $up] [east $right] {*}[dict values [dict filter $f key speed]] {*}[dict values [dict filter $f key course]] \
+        [dict get $f heading] [dict get $f age] {*}[dict remove $f mmsi name speed course heading age]]
+}
+# SECONDS go by, then the core hears these ships, and the plugin works on them.
+proc later {seconds args} {
+    passes $seconds
+    set before $::went
+    hear_ships {*}$args
+    soon 1 { expr {$::did > $before} }
+}
+proc starts {{draw 1}} {
+    source_on ais none {} alarm
+    guest::Listen
+    if {!$draw} { guest::Switch $::source draw 0 }
+    # It begins in its thread, and its timer is the last thing that it asks for.
+    soon 1 { expr {"timer" in [lmap w [dict values [dict getdef $::guest::watches $::source {}]] { dict get $w kind }]} }
+    thread::send -async [dict get $::guest::works $::source] {
+        set ahead 0
+        proc guest::do::clock {id} { expr {([::clock clicks -microseconds] + $::ahead) / 1e6} }
+    }
+    sails 0
+}
+# The ships whose alarms went out, in their order: the last three digits of each
+proc alarms {} { lmap r [rang] { string range [lindex $r 0] end-2 end } }
+# The same for the ones that ended, with the words
+proc ended {} { lmap c [asked alarm-over] { set a [ztcl::json parse [lindex $c 1]]; list [string range [dict get $a key] end-2 end] [dict get $a body] } }
+# fine, old, warning, or danger for each ship that shows
+proc states {} { lsort [lmap f [found] { list [string range [lindex $f 0] end-2 end] [lindex {fine old warning danger} [lindex $f 1]] }] }
+# A row of the card of a ship, or "" with none
+proc row {name} {
+    set all {}
+    foreach c [core::calls {chart draw *}] {
+        foreach o [dict get [ztcl::json parse [lindex $c 3]] set] {
+            if {[dict exists $o pick rows]} { foreach r [dict get $o pick rows] { if {[lindex $r 0] eq $name} { set all [lindex $r 1] } } }
+        }
+    }
+    return $all
+}
+
+test alarm-1 {the alarm rings also when the plugin may not draw} -setup { starts 0 } -body {
+    later 0 [ship 1 2000 50 name "SPECKLED KETTLE"]
+    list [soon 1 { llength [rang] }] [lindex [rang] 0 2] [scene]
+} -cleanup unplug -result {1 {SPECKLED KETTLE is closing inside your CPA limit} {}}
+
+test alarm-2 {the words move and the alarm is the same one, and the next ship has its own} -setup starts -body {
+    later 0 [ship 1 2000 50]
+    # It opens, and then it comes again and has sent its name.
+    later 1 [ship 1 40000 50]
+    set all [list [soon {{101 fine}} states]]
+    later 1 [ship 1 1000 50 name "SPECKLED KETTLE"]
+    later 1 [ship 1 1000 50 name "SPECKLED KETTLE"] [ship 2 1000 -50 name GALLEON]
+    lappend all [alarms] [lmap r [rang] { lindex $r 2 }] [ended]
+} -cleanup unplug -result {{{101 fine}} {101 101 102} {{899000101 is closing inside your CPA limit} {SPECKLED KETTLE is closing inside your CPA limit} {GALLEON is closing inside your CPA limit}} {}}
+
+test alarm-3 {two that swing at the edge of the limit keep their alarm} -setup starts -body {
+    later 0 [ship 1 2000 50]
+    # One report says that it is past, and the next one that it is not.
+    foreach {seconds up} {1 -3000 20 2000 1 -3000 29 -3000 .5 2000} { later $seconds [ship 1 $up 50] }
+    list [soon {{101 danger}} states] [lsort -unique [alarms]] [ended]
+} -cleanup unplug -result {{{101 danger}} 101 {}}
+
+test alarm-4 {two that passed end the alarm after 30 seconds, a silent ship does not, and the next approach rings} -setup starts -body {
+    # The second ship rings, goes far to the side, and falls silent.
+    later 0 [ship 2 2000 50]
+    later 1 [ship 2 2000 6000]
+    later 1 [ship 2 2000 6000 age 90] [ship 1 2000 50]
+    set all [list [soon {{101 danger} {102 old}} states]]
+    # The boat passes both. Nobody knows where the silent one is.
+    sails 3000
+    foreach {seconds age} {1 91 15 106 14 120} { later $seconds [ship 2 2000 6000 age $age] [ship 1 0 50] }
+    lappend all [ended]
+    later 2 [ship 2 2000 6000 age 122] [ship 1 0 50]
+    lappend all [ended]
+    later 3 [ship 2 2000 6000 age 125] [ship 1 0 50]
+    later 1 [ship 2 2000 6000 age 126] [ship 1 5000 50]
+    lappend all [lmap e [ended] { lindex $e 0 }] [alarms]
+} -cleanup unplug -result {{{101 danger} {102 old}} {} {{101 {}}} 101 {102 101 101}}
+
+test alarm-5 {a ship that keeps well clear for 30 seconds rings when it turns back, and one at the edge does not} -setup starts -body {
+    set close [list [ship 1 2000 50 name KETTLE] [ship 2 2000 50 name OTTER] [ship 3 0 60 course NaN]]
+    later 0 {*}$close
+    # The fourth comes inside the limit, and the fifth turns away before.
+    later 1 {*}$close [ship 4 300 50 name HERON] [ship 5 2000 50 name SPOON]
+    set all [list [lsort [alarms]]]
+    # The first will pass 6 km off. The second one 1,000 m, which is outside of 926 m by less
+    # than a quarter.
+    foreach seconds {1 10 10 10 1} {
+        later $seconds [ship 1 2000 6000 name KETTLE] [ship 2 2000 1000 name OTTER] [ship 3 0 3000 course NaN] [ship 4 2000 6000 name HERON] [ship 5 2000 6000 name SPOON]
+    }
+    lappend all [lsort [ended]]
+    later 1 {*}$close
+    lappend all [lsort [lrange [alarms] 5 end]]
+} -cleanup unplug -result {{101 102 103 104 105} {{101 {}} {103 {899000103 came inside your CPA limit}} {104 {HERON came inside your CPA limit}} {105 {}}} {101 102 103}}
+
+test alarm-6 {one approach is one alarm, however many reports come} -setup starts -body {
+    for {set i 0} {$i < 60} {incr i} {
+        sails [expr {$i * 1.5}]
+        later [expr {$i % 20 ? 0 : .3}] [ship 1 [expr {2000 - $i * 1.5}] 50]
+    }
+    list [alarms] [soon {{101 danger}} states]
+} -cleanup unplug -result {101 {{101 danger}}}
+
+test alarm-7 {a ship that nobody hears looks old by its age, and then it goes} -setup { starts; boat {state none} } -body {
+    # No other report comes, so only the time does it.
+    later 0 [ship 1 500 500 course 90 age 58]
+    set all [list [soon {{101 fine}} states]]
+    passes 3
+    lappend all [soon {{101 old}} states]
+    # At anchor it reports each three minutes, so it is fresh at 200 s and old at 400 s.
+    later 0 [ship 1 500 500 course 90 age 0] [ship 2 500 500 speed 0 age 200]
+    lappend all [soon {{101 fine} {102 fine}} states]
+    later 0 [ship 1 500 500 course 90 age 179] [ship 2 500 500 speed 0 age 400]
+    lappend all [soon {{101 old} {102 old}} states]
+    passes 6
+    lappend all [soon {{102 old}} states]
+} -cleanup unplug -result {{{101 fine}} {{101 old}} {{101 fine} {102 fine}} {{101 old} {102 old}} {{102 old}}}
+
+test alarm-8 {a ship in danger stays red when it falls silent and the boat is past its last place} -setup starts -body {
+    later 0 [ship 1 2000 50]
+    later 1 [ship 1 2000 50 age 90]
+    sails 3000
+    later 40 [ship 1 2000 50 age 130]
+    list [soon {{101 danger}} states] [alarms] [ended] [soon 1 { llength [scene] }] [lindex [scene] 0 2 0]
+} -cleanup unplug -result {{{101 danger}} 101 {} 1 target_old}
+
+test alarm-9 {with no own course no distance is made up, and an alarm that rings stays} -setup { starts; sails 0 {speedOverGround 5} } -body {
+    # Counted with a course of north, the ship ahead rings, and nobody knows whether the boat goes there.
+    later 0 [ship 2 1000 0 speed 0 course 0]
+    set all [list [soon "No own course: no collision alarm" says_ships] [alarms]]
+    # The course comes. A ship that moves and sends no course has words that say why.
+    sails 0
+    later 1 [ship 2 1000 0 speed 0 course 0] [ship 1 1000 50 course NaN]
+    lappend all [alarms] [soon {{101 fine} {102 danger}} states] [soon "unknown, as it sends no course" { row CPA }]
+    # The compass fails for longer than 10 s. The ship stays red, and it rings no second time.
+    sails 0 {speedOverGround 5}
+    foreach seconds {1 6 6} { later $seconds [ship 2 1000 0 speed 0 course 0] }
+    lappend all [soon {{102 danger}} states]
+    sails 0
+    later 1 [ship 2 1000 0 speed 0 course 0]
+    lappend all [soon {{102 danger}} states] [alarms] [ended]
+} -cleanup unplug -result {{No own course: no collision alarm} {} 102 {{101 fine} {102 danger}} {unknown, as it sends no course} {{102 danger}} {{102 danger}} 102 {}}
+
+test alarm-10 {a ship that sailed away and then comes near with no course rings} -setup starts -body {
+    later 0 [ship 1 0 3000 course 90]
+    set all [list [alarms]]
+    later 1 [ship 1 0 800 course NaN]
+    lappend all [alarms]
+} -cleanup unplug -result {{} 101}
+
+# The core measures the way of a ship that sends no speed (src/plugin/aisstore.zig, which has
+# these reports as its tests), and gives that speed here.
+test alarm-11 {a ship that sends no speed rings by the way it makes} -body {
+    lmap {up speed course boat now} {
+        700 10 0 {speedOverGround 5 courseOverGroundTrue 0} {ship 1 800 0 speed 1 course 0}
+        900 0 NaN {} {ship 1 870 0 speed 3 course NaN}
+        120 NaN 180 {} {ship 1 87 0 speed .3 course 180}
+    } {
+        starts
+        sails 0 $boat
+        later 0 [ship 1 $up 0 speed $speed course $course]
+        set before [alarms]
+        later 1 [{*}$now]
+        set after [alarms]
+        unplug
+        list $before $after
+    }
+} -result {{{} 101} {{} 101} {{} 101}}
+
+test alarm-12 {a ship with no course rings inside the limit, and is no danger when it is clear} -setup starts -body {
+    # It moves 3 km off, and nobody knows where to.
+    later 0 [ship 1 0 3000 course NaN]
+    set all [list [soon {{101 fine}} states] [alarms]]
+    later 1 [ship 1 0 60 course NaN]
+    lappend all [soon {{101 danger}} states] [lindex [rang] 0 2]
+    later 1 [ship 1 0 3000 course NaN]
+    lappend all [soon {{101 fine}} states] [alarms]
+} -cleanup unplug -result {{{101 fine}} {} {{101 danger}} {899000101 is inside your CPA limit and sends no course} {{101 fine}} 101}
+
+test alarm-13 {a ship at anchor that the speed limit hides rings and shows until it is well clear} -setup { starts; guest::Choose $source min_sog 2 } -body {
+    # 2,000 s to go. All four lie still, and two of them do not say so or must not be hidden.
+    set still [list [ship 1 0 50 speed 0 course NaN] [ship 2 0 5000 speed 0 course NaN] [ship 3 0 5000 speed NaN course NaN] [ship 0 0 5000 mmsi 970899001 speed 0 course NaN distress 1]]
+    sails -10000
+    later 0 {*}$still
+    set all [list [soon {{001 danger} {103 fine}} states] [alarms] [soon "2 targets, 0 in CPA alarm, 2 slow hidden" says_ships]]
+    # 200 s to go: the one ahead rings and is red. The one 5 km abeam stays hidden.
+    foreach {m seconds} {-1000 1 200 1 200 2 3000 1} {
+        sails $m
+        later $seconds {*}$still
+        lappend all [soon [dict get {-1000 {{001 danger} {101 danger} {103 fine}} 200 {{001 danger} {101 fine} {103 fine}} 3000 {{001 danger} {103 fine}}} $m] states]
+    }
+    lappend all [alarms]
+} -cleanup unplug -result {{{001 danger} {103 fine}} 001 {2 targets, 0 in CPA alarm, 2 slow hidden} {{001 danger} {101 danger} {103 fine}} {{001 danger} {101 fine} {103 fine}} {{001 danger} {101 fine} {103 fine}} {{001 danger} {103 fine}} {001 101}}
+
+test alarm-14 {a person in the water rings with the first signal, whatever the boat does, and one time} -setup { starts; guest::Choose $source cpa_alarm 0 } -body {
+    # The boat is 1 km past the person and sails on. Then it comes back.
+    foreach m {1000 600 300 100 0 -100} {
+        sails $m
+        later 1 [ship 0 0 50 mmsi 972899001 speed 0 course NaN distress 1]
+    }
+    list [rang] [ended]
+} -cleanup unplug -result {{{distress:972899001:972899001 alarm {Person in the water sends a distress signal}}} {}}
+
+test alarm-15 {a beacon calls with no place, a test is silent, and a new call after a long silence rings again} -setup { starts; boat {state none} } -body {
+    later 0 [ship 0 0 0 mmsi 974899001 speed NaN course NaN distress 1 test 1]
+    set all [list [soon 1 { llength [scene] }] [alarms]]
+    set call [list 972899001 "" NaN NaN NaN NaN NaN 0 distress 1]
+    later 1 $call
+    lappend all [lindex [rang] end 2]
+    # The place comes: other words, the same alarm.
+    set here [ship 0 0 0 mmsi 972899001 speed NaN course NaN distress 1]
+    later 1 $here
+    lappend all [lindex [rang] end 2] [lsort -unique [alarms]] [ended]
+    # Nobody heard it for longer than it stays on the chart.
+    later 1 [ship 0 0 0 mmsi 972899001 speed NaN course NaN distress 1 age 601]
+    later 1 $here
+    lappend all [alarms] [ended]
+} -cleanup unplug -result {1 {} {Person in the water sends a distress signal and no position} {Person in the water sends a distress signal} 001 {} {001 001 001} {{001 {}}}}
+
+test alarm-16 {a person has the alarm at once when the core has just refused a ship, and both try again} -setup {
+    starts
+    set was [info body guest::Rang]
+    proc guest::Rang {id key number status args} [string map {5000 50} $was]
+} -body {
+    set person [list 972899001 "" NaN NaN NaN NaN NaN 0 distress 1]
+    set ::core::refuses alarm
+    later 0 [ship 1 2000 50]
+    later 0 [ship 1 2000 50] $person
+    set all [list [lsort -unique [alarms]] [lsort [dict keys [dict get $::guest::rings $source]]]]
+    set ::core::calls {}
+    set ::core::refuses {}
+    lappend all [soon {} { dict getdef $::guest::rings $source {} }] [lsort [alarms]]
+} -cleanup { proc guest::Rang {id key number status args} $was; set ::core::refuses {}; unplug } -result {{001 101} {cpa:899000101 distress:972899001} {} {001 101}}
