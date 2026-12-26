@@ -390,8 +390,8 @@ pub fn build(b: *std.Build) void {
         sysroot: ?[]const u8,
         build_opts_mod: *std.Build.Module,
         /// charttable leaves the Vulkan loader to its host, so every
-        /// executable on a Vulkan target links it (the meson and gradle
-        /// shells do the same for theirs).
+        /// executable on a Vulkan target links it (the gradle
+        /// shell does the same for its own).
         vk_loader: bool,
         /// `link_archives` adds the prebuilt archive of tile57: for an exe, and
         /// never for a static lib (see addObjectFile below).
@@ -499,8 +499,7 @@ pub fn build(b: *std.Build) void {
     lib.installHeader(tile57_dep.path("include/tile57.h"), "tile57.h");
     b.installArtifact(lib);
     // The engine archive lands next to liblookout_marine.a: the app links the
-    // pair from one <prefix>/lib (after the ld64 loose-object repack — see
-    // apple/project.yml).
+    // pair from one <prefix>/lib (after the ld64 loose-object repack).
     b.getInstallStep().dependOn(&b.addInstallLibFile(tile57_lib, "libtile57.a").step);
     // Archive + headers, no demo exe: what a native shell links, and all that's
     // buildable when the target's Vulkan loader isn't on this machine.

@@ -1,8 +1,8 @@
 //! lookout demo: open a baked tile57 chart and render snapshots via Metal.
 //!   lookout <chart.pmtiles> [--png OUT] [--lon L --lat L --zoom Z]
 //! Renders day + night PNGs (night proves palette swap needs no
-//! re-tessellation) and a zoomed frame, then exits. The interactive host is
-//! the macOS app (apple/) — the demo is the headless render/parity tool.
+//! re-tessellation) and a zoomed frame, then exits. The app is in
+//! ztk/, and the demo is the headless render/parity tool.
 const std = @import("std");
 
 /// glibc places static TLS inside each thread's stack, and std's default
@@ -33,7 +33,7 @@ const USAGE =
     \\
     \\Writes lookout.png (day), lookout-night.png (palette swap, no
     \\re-tessellation) and lookout-zoom.png (MVP zoom, no re-tessellation),
-    \\then exits. The interactive host is the macOS app (apple/).
+    \\then exits. The app is in ztk/.
     \\
 ;
 

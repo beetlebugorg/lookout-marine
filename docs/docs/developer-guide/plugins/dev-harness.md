@@ -275,33 +275,15 @@ change:
 |---|---|
 | `LOOKOUT_PLUGINS=<dir>` | Load and start every `<id>.wasm` + `<id>.manifest.json` pair in the directory while the chart opens. An app that wants control of loading calls `lookout_plugins_load` instead and leaves this unset. |
 | `LOOKOUT_NMEA=host:port` | Where the `nmea0183` plugin dials. It arrives in that plugin's start config. |
-| `LOOKOUT_OPEN=<chart\|dir>` | Open a chart at startup, so you do not have to pick one by hand on every launch. |
-| `LOOKOUT_VIEW=lon,lat,zoom[,rot]` | The first camera position. |
 
-On the iOS simulator each name takes the `SIMCTL_CHILD_` prefix, as in
-`SIMCTL_CHILD_LOOKOUT_PLUGINS`, and the simulator reaches a replay server on the
-host over loopback. A python or netcat server serving the same log at a fixed
-port is enough:
+Name a chart as the last word, so that you do not have to pick one on every start.
+A server that sends the same log at a fixed port is enough for the data:
 
 ```sh
 LOOKOUT_PLUGINS=$PWD/zig-out/plugins LOOKOUT_NMEA=127.0.0.1:10110 \
-    open apple/build-mac/Build/Products/Debug/LookoutMarine.app
+    ztk/zig-out/bin/lookout /path/to/chart.pmtiles
 ```
 
-Everything the plugin layer prints goes to stderr. `open` detaches from your
-terminal, so capture it with `open --stderr /tmp/lookout.log ...` and tail the
-file, or launch the binary directly and keep it in the terminal:
-
-```bash
-apple/build-mac/Build/Products/Debug/LookoutMarine.app/Contents/MacOS/LookoutMarine
-```
-
-The Windows app is a Windows-subsystem binary with no console attached, so
-redirect stderr to a file there or you will see nothing at all.
-
-One more thing to expect from a live feed. An app that renders only when
-something changes can freeze your plugin's traffic on screen while nobody
-touches the machine: your plugin is still running, but the picture stops
-updating. The Mac app polls for redraws while any plugin is active and does not
-have this problem; the GTK and Windows apps still do. Pan the chart to force a
-frame, or test on macOS.
+[Building Lookout](../building.md) covers building the app. Everything that the
+plugins print goes to stderr, so start the app from a terminal to read it. On
+Windows, send stderr to a file.

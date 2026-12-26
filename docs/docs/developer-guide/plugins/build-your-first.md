@@ -309,7 +309,7 @@ Two environment variables do that.
 ```sh
 export LOOKOUT_PLUGINS=/path/to/lookout-marine/zig-out/plugins
 export LOOKOUT_NMEA=127.0.0.1:10110
-open apple/build-mac/Build/Products/Debug/LookoutMarine.app   # or Run from Xcode
+ztk/zig-out/bin/lookout /path/to/chart.pmtiles
 ```
 
 [Building Lookout](../building.md) covers building that app if you do not have it
@@ -317,8 +317,8 @@ yet.
 
 `LOOKOUT_PLUGINS` names a directory of `<id>.wasm` + `<id>.manifest.json`
 pairs. Plugins load while a chart opens, so open one: a fresh install with no
-chart shows no plugins until you do, and `LOOKOUT_OPEN=/path/to/chart.pmtiles`
-opens one at launch. `LOOKOUT_NMEA` is
+chart shows no plugins until you do. The last word of the command opens one at
+the start. `LOOKOUT_NMEA` is
 configuration that the host owns: it reaches
 the `nmea0183` plugin in its start config, and points it at your multiplexer or
 at a server replaying a log. An app that wants control of loading instead calls

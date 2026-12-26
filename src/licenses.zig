@@ -14,7 +14,7 @@ const owned = @import("owned");
 pub const json: []const u8 = @embedFile("licenses_json");
 
 /// The shell ids an entry's `shells` array is drawn from.
-pub const shell_ids = [_][]const u8{ "macos", "ios", "android", "linux", "windows", "ztk-linux", "ztk-macos", "ztk-windows", "ztk-ios" };
+pub const shell_ids = [_][]const u8{ "android", "ztk-linux", "ztk-macos", "ztk-windows", "ztk-ios" };
 
 /// The shape a shell decodes.
 const Manifest = struct {
@@ -303,14 +303,14 @@ test "a read says what the manifest says, field for field" {
     const a = std.testing.allocator;
     const p = try parse(a);
     defer p.deinit();
-    const r = try read(a, "macos");
+    const r = try read(a, "ztk-macos");
     defer r.free();
 
     var seen: usize = 0;
     for (p.value.components) |c| {
         var carries = false;
         for (c.shells) |s| {
-            if (std.mem.eql(u8, s, "macos")) carries = true;
+            if (std.mem.eql(u8, s, "ztk-macos")) carries = true;
         }
         if (!carries) continue;
         const e = r.rows()[seen];
@@ -337,7 +337,7 @@ test "this app's own entry rides beside the components, out of the count" {
     const a = std.testing.allocator;
     const p = try parse(a);
     defer p.deinit();
-    const r = try read(a, "macos");
+    const r = try read(a, "ztk-macos");
     defer r.free();
 
     try std.testing.expectEqualStrings(p.value.app.name, std.mem.span(r.app.name));

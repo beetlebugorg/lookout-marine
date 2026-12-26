@@ -31,8 +31,7 @@ cp              png/beacon-macos-1024.png     LookoutMarine.iconset/icon_512x512
 iconutil -c icns LookoutMarine.iconset
 ```
 
-Drop the `.icns` in `apple/LookoutMarine/Assets.xcassets/AppIcon.appiconset/` (or drag the 1024 into
-the AppIcon slot in Xcode and let it generate the rest).
+`scripts/package-mac.sh` makes the `.icns` of the app from the iconset in `assets/icons`.
 
 **iOS / iPadOS** — one 1024 square, no rounding, no alpha: `png/beacon-1024.png` into the
 AppIcon single-size slot. iOS applies the mask.
@@ -44,8 +43,7 @@ magick png/beacon-16.png png/beacon-32.png png/beacon-48.png png/beacon-64.png \
        png/beacon-128.png png/beacon-256.png LookoutMarine.ico
 ```
 
-Reference it from the WinUI 3 app manifest (`Package.appxmanifest` → `Logo`) and from the
-`ApplicationIcon` property in the .csproj.
+`ztk/build.zig` takes it from `assets/icons`.
 
 **Linux** — install the PNGs into the hicolor theme and ship the SVG as scalable:
 
@@ -54,7 +52,7 @@ Reference it from the WinUI 3 app manifest (`Package.appxmanifest` → `Logo`) a
 /usr/share/icons/hicolor/scalable/apps/org.beetlebug.LookoutMarine.svg
 ```
 
-Name the icon in the .desktop file and in `gtk_window_set_default_icon_name()`.
+Name the icon in the .desktop file.
 
 **Android** — `png/beacon-1024.png` as the foreground layer of an adaptive icon; the design is
 full-bleed, so it survives every mask. Set the background layer to `#c9edff` (DEPDW) if the
@@ -87,8 +85,8 @@ from. The quiet mark is kept here as a master but no platform icon is built from
 This directory holds the masters and the two scripts that turn them into platform artifacts.
 Nothing per-size is kept here. The generated sizes that the app is built with are in
 `assets/icons`: the iconset of the Mac, `phone-1024.png` for the iPhone and Android, the `.ico`
-of Windows, and the hicolor tree of Linux. The apps in `apple/`, `windows/`, `linux/`, and
-`android/` have copies of their own, and nothing else uses those.
+of Windows, and the hicolor tree of Linux. The older app in
+`android/` has a copy of its own.
 
 | file | what it feeds |
 | --- | --- |
