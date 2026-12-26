@@ -33,7 +33,7 @@ proc licenses::All {} {
 
 proc licenses::parts {{system ""}} {
     if {$system eq ""} { set system [tk windowingsystem] }
-    set names {aqua ztk-macos uikit ztk-ios win32 ztk-windows}
+    set names {aqua ztk-macos uikit ztk-ios win32 ztk-windows android ztk-android}
     set list [expr {[dict exists $names $system] ? [dict get $names $system] : "ztk-linux"}]
     lmap p [dict get [All] components] { if {$list ni [dict get $p shells]} continue; set p }
 }

@@ -2,7 +2,7 @@
 
 This is step 1 of [the plan](PLAN.md): each feature of the six native interfaces, the systems that have it, where the old code is, and how to test it. The new app is complete when each line works on each system in its row.
 
-The list comes from the code of the four old folders and from the user guide. The SwiftUI app in `apple/` is the reference. Where the other apps do something else, [the differences](#where-the-old-apps-differ) say so.
+The list comes from the code of the four old folders and from the user guide. The SwiftUI app in `apple/` is the reference. Main has only `android/` of the four now. The others are in Git: `git show 35d630c:apple/LookoutMarine/Chrome/Chrome.swift`. Where the other apps do something else, [the differences](#where-the-old-apps-differ) say so.
 
 ## How to read a line
 
@@ -304,11 +304,11 @@ The old apps take commands from the environment. They let you see an old screen 
 | `LOOKOUT_CLEAN` | Start with no saved plugins or settings | Linux, Windows |
 | `LOOKOUT_FRAME_PROF`, `LOOKOUT_GESTURE_BENCH` | Measure the frames | Mac, Windows |
 
-Read `App/DevHooks.swift`, `linux/src/ui/dev-hooks.c`, and `windows/src/app/ui/DevHooks.cpp` for the exact forms.
+These files are in the tag `v0.3.0`. Read `App/DevHooks.swift`, `linux/src/ui/dev-hooks.c`, and `windows/src/app/ui/DevHooks.cpp` for the exact forms.
 
 ## The old tests
 
-They say in detail what an old screen must do. Take their cases, not their code.
+They say in detail what an old screen must do. Take their cases, not their code. The Swift, C, and C++ files of this table are in the tag `v0.3.0`.
 
 | Area | Tests |
 |---|---|

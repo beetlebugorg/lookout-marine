@@ -58,7 +58,7 @@ The chart comes from the core as a copied or shared picture. The canvas takes it
 | 7. Builds and packages | One command for each system, and the checks on GitHub | Grace |
 | 8. Tests | A test drives the app with no screen, for each line of the list | Tess |
 | 9. Attacks | Lost surfaces, bad plugins, bad charts, sockets, and memory over a day | Paige |
-| 10. The old code goes | `apple/`, `linux/`, `android/`, and `windows/` are deleted | Winifred |
+| 10. The old code goes | `apple/`, `linux/`, and `windows/` are deleted. `android/` goes when the new app runs there | Winifred |
 
 Steps 1 to 4 start at once. Step 2 decides if the plan holds, so its first result comes before step 5.
 

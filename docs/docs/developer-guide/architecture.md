@@ -122,8 +122,7 @@ ztk/              the app
 scripts/          the packages for each system
 docs/             these pages
 android/          the app for Android, until the new app runs there
-apple/ linux/ windows/   the apps before this one
 ```
 
-The folders `apple/`, `linux/`, and `windows/` have the apps of version 0.3 and
-older. They get no new work and will go.
+The tag `v0.3.0` has the apps for Mac, iPhone, Linux, and Windows that came before
+this one.

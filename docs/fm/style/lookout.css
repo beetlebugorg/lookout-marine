@@ -315,9 +315,6 @@ html[data-chart-scheme="night"] {
 /* src/css/tokens/colors-chrome.css */
 /* The chrome colors follow the beetlebug site kit tokens (beetlebug.css). */
 /* Chrome palette — the app's own UI, above the chart.
-   Source of truth: windows/ui/MainWindow.xaml, mirrored in
-   apple/LookoutMarine/Chrome.swift. Light values are the XAML literals; the
-   dark twins are the Chrome.swift dyn() dark arms.
 
    The chrome is OPAQUE. It never uses a system material, because a material
    takes its colour from the chart below it and differs on every platform. */
@@ -478,8 +475,7 @@ html:not([data-theme="light"])  {
 
 
 /* src/css/tokens/space.css */
-/* Geometry, elevation and motion. Every number is a literal from
-   windows/ui/MainWindow.xaml or apple/LookoutMarine/Chrome.swift. They are not
+/* Geometry, elevation and motion. The numbers are not
    a 4/8 grid and they are not rounded here. */
 
 :root {
