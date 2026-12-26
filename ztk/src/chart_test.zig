@@ -26,6 +26,7 @@ const Service = struct {
     ends: std.atomic.Value(u32) = .init(0),
     status: c_int = 0,
     check: c_int = 2,
+    looks: c_int = 0,
     dues: u32 = 0,
     closed: u32 = 0,
     /// How often the loader asked for the rest of an old download.
@@ -56,6 +57,9 @@ const Service = struct {
         .@"resume" = goOn,
         .update_check = checkOf,
         .set_update_check = setCheck,
+        .look = lookAt,
+        .looks = looksOf,
+        .set_looks = setLooks,
         .update_due = due,
         .cancel = stop,
     };
@@ -143,6 +147,16 @@ const Service = struct {
     }
     fn setCheck(n: *c.Noaa, cadence: c_int) callconv(.c) void {
         of(n).check = cadence;
+    }
+    fn lookAt(n: *c.Noaa, box: ?*const c.NoaaBox, zoom: f64, _: [*:0]const u8) callconv(.c) void {
+        const b = box orelse return did(n, "look off", .{});
+        did(n, "look {d:.2} {d:.2} {d:.2} {d:.2} at {d:.1}", .{ b.west, b.south, b.east, b.north, zoom });
+    }
+    fn looksOf(n: *c.Noaa) callconv(.c) c_int {
+        return of(n).looks;
+    }
+    fn setLooks(n: *c.Noaa, on: c_int) callconv(.c) void {
+        of(n).looks = on;
     }
     fn due(n: *c.Noaa) callconv(.c) c_int {
         of(n).dues += 1;
@@ -2603,7 +2617,7 @@ test "the charts of NOAA: the script brings the files, and the service orders th
     {
         defer r.deinit();
         _ = try r.it.eval("lookout::noaa loader {lappend loads}");
-        try r.until("llength [lookout::noaa state]", "50");
+        try r.until("llength [lookout::noaa state]", "62");
         // The page is there first, and then the service goes on.
         for (0..400) |_| {
             if (@atomicLoad(u32, &x.resumed, .acquire) != 0) break;
@@ -2637,6 +2651,12 @@ test "the charts of NOAA: the script brings the files, and the service orders th
         x.held = true;
         _ = try r.it.eval("lookout::noaa check never; lookout::noaa update");
         try r.until("list [dict get [lookout::noaa state] check] [dict get [lookout::noaa state] outdated] [dict get [lookout::noaa state] withdrawn] [dict get [lookout::noaa state] waters]", "never 3 2 {d5 {charts 118 here 118 chosen 1} d17 {charts 118 here 0 chosen 0}}");
+        // Nobody said yes yet, so a look asks for nothing.
+        _ = try r.it.eval("lookout::noaa look 1; lookout::noaa looks 1; lookout::noaa look 1");
+        try r.until("dict get [lookout::noaa state] looks", "1");
+        // With no chart open there is no view, and the overview still comes.
+        try r.until("expr 1", "1");
+        try testing.expectEqualStrings("look 0.00 0.00 0.00 0.00 at 0.0", x.order[0..x.order_len]);
         try r.expect("expr {\"LookoutNoaa\" in $events}", "1");
         try r.expect("catch {lookout::noaa check weekly} m o; list $m [dict get $o -errorcode]", "{bad time \"weekly\": must be never, start, or daily} {LOOKOUT noaa ARGS}");
     }

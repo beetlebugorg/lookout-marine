@@ -17,6 +17,8 @@ namespace eval noaa {
     variable stale 0
     variable slow 0
     variable agreed 0
+    # What a person wanted to do, before the three rules
+    variable agrees noaa::Get
     # The counts of new editions and withdrawn charts that a person has seen on the page
     variable seen {0 0}
     # The water that a person ordered last, to look at when its charts are here
@@ -71,7 +73,8 @@ proc noaa::here {} {
     foreach s [::lookout::library list] { if {[dict get $s noaa]} { return 1 } }
     return 0
 }
-proc noaa::Busy {s} { expr {$s ne "" && [dict get $s work] eq "running"} }
+# Charts that come by themselves give way to what a person orders.
+proc noaa::Busy {s} { expr {$s ne "" && [dict get $s work] eq "running" && ![dict get $s own]} }
 
 # 1 when there is nothing to order: the work has begun, or all is here.
 proc noaa::Ready {} {
@@ -97,7 +100,8 @@ proc noaa::Changed {} {
 proc noaa::Old {} {
     set s [::lookout::noaa state]
     if {$s eq "" || [Busy $s]} { return {0 0} }
-    list [dict get $s outdated] [dict get $s withdrawn]
+    # With the switch on, the new editions come by themselves.
+    list [expr {[dict get $s looks] ? 0 : [dict get $s outdated]}] [dict get $s withdrawn]
 }
 
 # The line at the top says it until a person has seen it on the page.
@@ -122,7 +126,7 @@ proc noaa::Page {} {
     variable about
     set s [::lookout::noaa state]
     if {$s eq ""} { page::say "This device gives the app no folder for its charts."; return }
-    set old [dict get $s outdated]
+    set old [lindex [Old] 0]
     after idle noaa::Tell
     if {$old && ![Busy $s]} {
         page::state "NOAA has new editions" "Of [charts::Count $old chart] on this device" "" none
@@ -132,6 +136,8 @@ proc noaa::Page {} {
     if {$gone && ![Busy $s]} {
         page::state "NOAA has withdrawn [charts::Count $gone chart]" "[expr {$gone == 1 ? "It gets" : "They get"}] no updates any more." "" bad
     }
+    looks::Switch $s
+    page::head "Get a water before you leave"
     lassign [page::own map] w new
     if {$new} { Map $w }
     Marks $w
@@ -179,7 +185,7 @@ proc noaa::Foot {s} {
         page::buttons {{"Try again" {::lookout::noaa refresh} main}}
         return
     }
-    if {[dict get $s work] in {failed refused}} { page::state "The charts did not come" [Sentence [dict get $s reason]] "" bad } \
+    if {[dict get $s own]} {} elseif {[dict get $s work] in {failed refused}} { page::state "The charts did not come" [Sentence [dict get $s reason]] "" bad } \
     elseif {[dict get $s failed]} { page::state "[charts::Count [dict get $s failed] chart] did not come" "Choose them again to get the rest." "" bad }
     Count
     # The count of the choice before stays for a moment. Most counts are done then,
@@ -256,7 +262,7 @@ proc noaa::Get {} {
     variable cost
     variable agreed
     if {[lindex $cost 0] ne $picked} return
-    if {[dict get [lindex $cost 1] charts] && !$agreed && ![here]} { page::go Terms; return }
+    if {[dict get [lindex $cost 1] charts] && !$agreed && ![here]} { agree noaa::Get; return }
     set gone [dict get [lindex $cost 1] gone]
     if {$gone ne ""} {
         set answer [tk_messageBox -type okcancel -default cancel -icon question -title "Take away" -message "Take [Names $gone] away?" \
@@ -314,10 +320,12 @@ proc noaa::Terms {} {
     page::foot
     page::buttons {{"No, go back" page::back} {"I agree" noaa::Agree main}}
 }
+proc noaa::agree {next} { variable agrees $next; page::go Terms }
 proc noaa::Agree {} {
     variable agreed 1
+    variable agrees
     page::back
-    Get
+    $agrees
 }
 proc noaa::Read {} {
     variable agreement
@@ -345,6 +353,11 @@ proc noaa::Progress {} {
     set p [dict create state [dict get {none idle running working done done empty done stopped stopped failed failed refused failed} [dict get $s work]] \
         path "Charts from NOAA" reason [dict get $s reason] stop {::lookout::noaa stop}]
     lassign [Far $s] done total text
+    if {[dict get $s own]} {
+        # Nobody ordered it, so an end without charts is no news. The page says it.
+        if {[dict get $p state] eq "failed"} { dict set p state stopped }
+        if {[dict get $s lacks]} { set text "Getting [charts::Count [dict get $s lacks] chart] for this place" }
+    }
     dict set p done $done
     dict set p total $total
     dict set p text $text

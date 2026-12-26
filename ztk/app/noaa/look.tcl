@@ -52,8 +52,8 @@ proc looks::Ask {} {
 # A device that cannot say it has a network that is free.
 proc looks::Costly {} {
     variable costs
-    if {$costs || [catch { ::ztcl::device network } n]} { return 0 }
-    expr {[dict get $n connected] && ([dict get $n metered] || [dict get $n constrained])}
+    if {$costs || [catch { ::ztcl::device network } n] || ![string is dict $n]} { return 0 }
+    expr {[dict getdef $n connected 0] && ([dict getdef $n metered 0] || [dict getdef $n constrained 0])}
 }
 proc looks::Pay {} { variable costs 1; Ask }
 
@@ -84,10 +84,15 @@ proc looks::Words {s} {
         return [expr {$n ? "Getting [charts::Count $n chart] for this place." : "Getting the wide charts of the other waters."}]
     }
     if {![dict get $s catalog]} { return "Asking NOAA for the list of charts…" }
+    if {$look eq "stopped"} { return "You stopped it. It goes on when you move the chart." }
+    if {$look eq "off"} { return "Looking at what this place needs…" }
     if {[dict get $s lacks]} { return "NOAA does not have [charts::Count [dict get $s lacks] chart] of this place ready." }
     set n 0
     set size 0
     foreach x [::lookout::library list] { if {[dict get $x noaa]} { incr n [dict get $x charts]; incr size [dict get $x size] } }
-    return "All charts for this place are here. [charts::Count $n chart] on this device, [charts::Size $size]."
+    # At sea there is no new list, and then nobody knows what NOAA has now.
+    set at [dict get $s listed]
+    set by [expr {[clock seconds] - $at > 2 * 86400 ? ", by the list of [string trim [clock format $at -format {%e %B %Y}]]" : ""}]
+    return "All charts for this place are here$by.[expr {$n ? " [charts::Count $n chart] on this device, [charts::Size $size]." : ""}]"
 }
 proc looks::Soon {seconds} { expr {$seconds < 60 ? "a moment" : [charts::Count [expr {($seconds + 59) / 60}] minute]} }
