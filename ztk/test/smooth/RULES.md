@@ -13,6 +13,12 @@ Each part of Lookout that changes its place or its size on the screen follows th
 7. **A press never waits for a motion.** A part on its way takes a press in its last place. A second press in the middle of a way turns it around from where it is.
 8. **An alarm and a warning never fade.** An alarm, and a sign that says "do not trust this", come at once and in full. An alarm can glide to another place when a page opens below it. It is in full all the time.
 9. **Less motion is respected.** When the system asks for less motion, each part is at its end at once, with no way.
+10. **A way does not stall.** No picture in the middle of a way keeps the part in one place for 30 milliseconds or more while more of the way comes after. The report names one that does as "Hold".
+11. **A way does not end with a jump.** The last step of a way is not four times the step before it, and not 4 points or more on its own. The report names one that is as "End jump".
+12. **A part is not seen at its place before it comes.** The first picture of a way does not already hold the part at the place the way ends, when the way then goes away from there. The report names one that does as "Pop".
+13. **A turn begins where the part is.** A part that turns around while it runs fast, in one picture with 8 points or more either side of the turn, snapped around instead of turning from where it was. The report names one that does as "Turn".
+
+`rule.tcl` beside the recorder proves the rule (`smooth::judge`) on looks written by hand, one case for each fault and one that has none. Run it with `zig-out/bin/lookout test/smooth/rule.tcl`.
 
 ## The times
 

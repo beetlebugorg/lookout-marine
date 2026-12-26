@@ -410,7 +410,7 @@ proc screen::Place {} {
         update idletasks
         set high [winfo reqheight .note]
         if {$top + $high > $limit} { place forget .note } else {
-            place .note -x $center -y $top -anchor n -width [expr {$wide ? {} : $x1 - $x0}]
+            motion::put .note -x $center -y $top -anchor n -width [expr {$wide ? {} : $x1 - $x0}]
             incr top [expr {$high + $gap}]
         }
     }

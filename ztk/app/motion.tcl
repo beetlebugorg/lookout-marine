@@ -84,6 +84,9 @@ namespace eval motion {
     variable sizes {}
     variable grows {}
     variable ticks ""
+    # W to {X Y GX GY SINCE OPTIONS} while a part that the layout places glides
+    variable puts {}
+    variable pticks ""
     # A sheet starts as low as its height, in steps
     variable step 80
     variable steps 14
@@ -114,6 +117,7 @@ namespace eval motion {
 proc motion::begin {} {
     variable sizes {}
     variable grows {}
+    variable puts {}
     variable cards {}
     variable came {}
     variable starts {}
@@ -231,6 +235,65 @@ proc motion::Tick {} {
         Sized $w $script
     }
     if {[dict size $grows]} { set ticks [after 12 motion::Tick] }
+}
+
+# A part that the layout places. Its place can be another one at each layout, and a
+# jump there is none of the motions of a card. So it glides, over SOFT, from the
+# place it has now to the one asked. The same place again does nothing, and a new
+# one in the middle of a glide is the new goal. With no motion asked, it jumps.
+proc motion::put {w args} {
+    variable puts
+    variable pticks
+    variable soft
+    if {![winfo exists $w]} return
+    set now [place info $w]
+    # A part that the layout has not placed yet comes at its place, not from the
+    # corner of the window.
+    if {![dict exists $now -x]} { dict unset puts $w; place $w {*}$args; return }
+    set goal [dict merge $now $args]
+    set x [dict getdef $goal -x [dict getdef $now -x 0]]
+    set y [dict getdef $goal -y [dict getdef $now -y 0]]
+    if {[dict exists $puts $w]} {
+        lassign [dict get $puts $w] sx sy gx gy since seen rest
+        if {$gx == $x && $gy == $y} return
+    }
+    set fx [dict getdef $now -x $x]
+    set fy [dict getdef $now -y $y]
+    if {[less] || ![winfo ismapped $w] || ($fx == $x && $fy == $y)} {
+        dict unset puts $w
+        place $w {*}$args
+        return
+    }
+    dict set puts $w [list $fx $fy $x $y [Now] [Now] $args]
+    after cancel $pticks
+    PutTick
+}
+
+proc motion::PutTick {} {
+    variable puts
+    variable pticks
+    variable soft
+    foreach w [dict keys $puts] {
+        if {![dict exists $puts $w]} continue
+        lassign [dict get $puts $w] fx fy gx gy since seen args
+        set since [expr {$since + [Slow $seen $soft]}]
+        dict set puts $w [list $fx $fy $gx $gy $since [Now] $args]
+        set t [expr {[less] ? 1.0 : min(1.0, max(0.0, ([Now] - $since) / double($soft)))}]
+        # A soft start and a soft end, as the way back of a card: a part that the
+        # layout places leaves its place and arrives without a lurch at either end.
+        set e [expr {$t < .5 ? 2 * $t * $t : 1 - 2 * (1 - $t) * (1 - $t)}]
+        set x [expr {round($fx + ($gx - $fx) * $e)}]
+        set y [expr {round($fy + ($gy - $fy) * $e)}]
+        set left [expr {1 - $e}]
+        if {![winfo exists $w] || [winfo manager $w] eq ""} { dict unset puts $w; continue }
+        if {$left == 0} {
+            dict unset puts $w
+            place $w {*}[dict merge $args [list -x $gx -y $gy]]
+        } else {
+            place $w {*}[dict merge $args [list -x $x -y $y]]
+        }
+    }
+    if {[dict size $puts]} { set pticks [after 12 motion::PutTick] }
 }
 
 # The milliseconds that do not count: what the last picture took more than a sixth
@@ -359,8 +422,10 @@ proc motion::end {w} {
     variable came
     variable going
     variable cards
+    variable puts
     dict unset came $w
     dict unset cards $w
+    dict unset puts $w
     variable thrown 0
     if {![dict exists $going $w]} return
     set script [dict get $going $w]

@@ -1,7 +1,9 @@
 # The recorder of the motions. While it is on, it keeps the box of each widget of
 # the window, many times a second. `judge` reads these looks and names each part
-# whose way is not even: a jump in one picture, a step back, and a way that is over
-# in two or three pictures.
+# whose way is not even: a jump in one picture, a step back, a stall in the middle,
+# a step far larger than its neighbors, a jump at the end, a part that showed at
+# its last place before it came in, a turn that snapped around in one picture, and
+# a way that is over in two or three pictures.
 #
 # It sees the boxes of the widgets. It does not see the chart, and not a fade or a
 # move that the style sheet makes.
@@ -16,6 +18,9 @@ namespace eval smooth {
     # A part may be this far off in one picture, and no further. Jeremy, 2026-12-25:
     # "or even moving 3 pixels without an animation".
     variable small 3
+    # A way with no change for this many milliseconds, while it still has steps to
+    # come, stalled in the middle. Milliseconds.
+    variable hold 30
 }
 
 proc smooth::start {} {
@@ -116,9 +121,11 @@ proc smooth::ways {looks} {
 }
 
 # What is not even in LOOKS: a list of {MS KIND WIDGET SIDE WORDS}, in the order of
-# the time. KIND is jump, back, lurch, or short.
+# the time. KIND is jump, back, lurch, short, hold, endjump, pop, or turn. The rule
+# of each is in RULES.md; `rule.tcl` beside this file proves each one.
 proc smooth::judge {looks} {
     variable small
+    variable hold
     set found {}
     dict for {key all} [ways $looks] {
         lassign $key w side
@@ -148,6 +155,40 @@ proc smooth::judge {looks} {
             set first [lindex $steps 0]
             # More than a third of the way in the first picture: the eye sees a jump and then a glide.
             if {abs($sum) >= 24 && abs($first) * 3 > abs($sum)} { lappend found [list $t short $w $side [format "%+d of %+d in the first picture: %s" $first $sum $words]] }
+            # A picture where nothing moves in the middle: a long time between two
+            # changes while the way still has more of them after.
+            for {set i 1} {$i < [llength $way]} {incr i} {
+                set dt [expr {[lindex $way $i 0] - [lindex $way $i-1 0]}]
+                if {$dt >= $hold} { lappend found [list [lindex $way $i 0] hold $w $side [format "%d ms with no motion in the middle: %s" $dt $words]]; break }
+            }
+            # An end with a jump: the last step is far larger than the one before it.
+            set n [llength $steps]
+            if {$n >= 3} {
+                set last [lindex $steps end]
+                set before [lindex $steps end-1]
+                if {abs($last) >= 4 * max(abs($before), 2) && abs($last) >= 4} { lappend found [list [lindex $way end 0] endjump $w $side [format "%+d at the end after %+d: %s" $last $before $words]] }
+            }
+            # A part that shows at its last place before it comes in: the first
+            # recorded value is already where the way ends, and the way then went
+            # away from there by more than a hair, so it was seen at its last
+            # place before it came in.
+            if {[llength $steps] >= 2} {
+                set endval [lindex $way end 2]
+                set away 0
+                foreach s $way { set away [expr {max($away, abs([lindex $s 2] - $endval))}] }
+                if {abs([lindex $way 0 2] - $endval) <= $small && $away >= 8} {
+                    lappend found [list $t pop $w $side [format "it is at its last place (%d) in the first picture: %s" $endval $words]]
+                }
+            }
+            # A turn in the middle that does not begin where the card is: a way
+            # that turns in one picture while it runs fast, so it snapped around
+            # instead of turning from where it was.
+            for {set i 1} {$i < [llength $steps]} {incr i} {
+                if {[lindex $steps $i] * [lindex $steps $i-1] < 0} {
+                    if {abs([lindex $steps $i]) >= 8 && abs([lindex $steps $i-1]) >= 8} { lappend found [list [lindex $way $i 0] turn $w $side [format "it turns %+d after %+d: %s" [lindex $steps $i] [lindex $steps $i-1] $words]] }
+                    break
+                }
+            }
         }
     }
     lsort -integer -index 0 $found
