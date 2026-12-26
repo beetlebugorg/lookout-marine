@@ -383,6 +383,8 @@ proc looked {} { set all [lmap c [core::calls {noaa look *}] { lindex $c 2 }]; s
 proc network {metered} {
     proc ::looks::Costly {} "variable costs; expr {!\$costs && $metered}"
 }
+# Until the chart rested
+proc rest {} { after 100 { set ::rested 1 }; vwait ::rested }
 set ::looks_costly [info body ::looks::Costly]
 
 test noaa.look-1 {the switch asks for the three rules one time, and is off at the start} -body {
@@ -464,7 +466,53 @@ test noaa.look-7 {old charts are only silent while the new ones truly come} -set
     network 1
     looks noaa {looks 1 outdated 3 look off}
     lappend out [lindex [noaa::Old] 0]
-} -cleanup { proc ::looks::Costly {} $::looks_costly } -result {0 0 3 3 3 3 3 3 3}
+} -cleanup { proc ::looks::Costly {} $::looks_costly } -result {3 0 3 3 3 3 3 3 3}
+
+test noaa.look-8 {another network asks again, also while the chart is still} -setup {
+    # The tests before have a watch of the true device.
+    catch { ::ztcl::device cancel $::looks::watch }
+    set ::looks::watch ""
+    set ::looks::network ""
+    set ::saved_device [info commands ::ztcl::device]
+    if {$::saved_device ne ""} { rename ::ztcl::device ::ztcl::device_before }
+    set ::net {connected 1 type cellular metered 1 constrained 0}
+    set ::told {}
+    namespace eval ::ztcl {}
+    proc ::ztcl::device {verb args} {
+        lappend ::told $verb
+        if {$verb eq "network"} { return $::net }
+        if {$verb eq "watch"} { set ::tells [lindex $args end]; return device7 }
+    }
+    proc net_is {type metered} {
+        set ::net [list connected 1 type $type metered $metered constrained 0]
+        {*}$::tells $::net
+        rest
+    }
+} -body {
+    looks noaa {looks 1 outdated 3 look off}
+    looked
+    looks::Ask
+    set out [list [looked] [lindex [noaa::Old] 0]]
+    # The chart does not move.
+    net_is wifi 0
+    lappend out [looked] [lindex [noaa::Old] 0]
+    dict set ::core::noaa look getting
+    core::tell Noaa
+    lappend out [lindex [noaa::Old] 0]
+    # The same state again is no news.
+    net_is wifi 0
+    lappend out [looked]
+    net_is cellular 1
+    lappend out [looked]
+    looks::Turn 0
+    rest
+    lappend out [lsearch -all -inline -not $::told network]
+} -cleanup {
+    rename ::ztcl::device {}
+    if {$::saved_device ne ""} { rename ::ztcl::device_before ::ztcl::device }
+    set ::looks::watch ""
+    set ::looks::network ""
+} -result {0 3 1 3 0 {} 0 {watch cancel}}
 
 test noaa.look-6 {with the switch off the core only says what is missing here} -setup { network 0 } -body {
     looks

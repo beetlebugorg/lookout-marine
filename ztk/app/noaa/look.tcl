@@ -12,6 +12,9 @@ namespace eval looks {
     variable since 0
     # 1 when a person takes a network that can cost money, until the app ends
     variable costs 0
+    # The handle of the watch of the network, and what it said last
+    variable watch ""
+    variable network ""
 }
 
 proc looks::start {} {
@@ -26,11 +29,8 @@ proc looks::On {} {
 }
 
 # 1 while the charts truly come by themselves, so nobody has to hear of an old
-# edition. They do not over a network that costs money, on a full device, or
-# after a stop. At the start the core has not heard of the view yet.
-proc looks::Comes {s} {
-    expr {[dict get $s looks] && ([dict get $s look] eq "getting" || ([dict get $s look] eq "off" && ![Costly]))}
-}
+# edition. A look that has not begun brings nothing yet.
+proc looks::Comes {s} { expr {[dict get $s looks] && [dict get $s look] eq "getting"} }
 
 proc looks::Moved {} {
     variable rests
@@ -45,8 +45,25 @@ proc looks::Moved {} {
 # on this device.
 proc looks::Ask {} {
     variable since 0
+    Watch
     ::lookout::noaa look [expr {[On] && ![Costly]}]
     page::refresh Waters
+}
+
+# Another network can end the wait, or begin it, while the chart is still. A
+# device that cannot say it gives an error, and there the chart asks.
+proc looks::Watch {} {
+    variable watch
+    if {[On] == ($watch ne "")} return
+    if {$watch eq ""} { catch { set watch [::ztcl::device watch network -command looks::Network] }; return }
+    catch { ::ztcl::device cancel $watch }
+    set watch ""
+}
+proc looks::Network {state} {
+    variable network
+    if {$state eq $network} return
+    set network $state
+    Moved
 }
 
 # 1 when the network can cost money, or the person asked the device to save it.
