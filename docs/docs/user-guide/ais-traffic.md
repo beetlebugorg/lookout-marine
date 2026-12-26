@@ -120,6 +120,14 @@ when the ship itself is closer than your limit.
 Look around, and act by the rules of the road. AIS can be wrong, and small boats often have
 none. Then press **OK** to end the tone.
 
+To see where the ship is, touch the words of the banner. The chart then shows the ship and
+your boat together. That does not end the tone. **Back to boat** takes the chart back. A
+banner with no arrow beside **OK** has no place to show.
+
+When you do not answer and the danger ends, the banner stays, so that you learn of it
+later. It says that the ship **is clear now**, and from when to when it was close. It is
+not red, and two low notes sound every 30 seconds until you press **OK**.
+
 The same ship sounds again when it was clear of you for half a minute and comes back.
 
 :::warning Keep a lookout

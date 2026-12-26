@@ -104,6 +104,8 @@ pub fn onData(conn: *Connections.Connection, bytes: []const u8) void {
 - **`drop` gives the value back** when its source says that it has none. It answers true
   when this source was the holder, with the same kind as in `take`. Send `clear` then.
 
+`lk.sourceId` makes a number of type `lk.SourceId` from the name. Keep this one, not the name.
+
 Two receivers with the same name are one source for `lk.Hold`, and the boat still jumps.
 Two GPS receivers can both say `GP`. When the stream has something better to tell them
 apart, use that for the name.

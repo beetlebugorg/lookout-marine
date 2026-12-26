@@ -273,13 +273,13 @@ proc app_text {} {
             if {![file exists $f]} continue
             if {[string match ztk/app/* $f] && [file extension $f] eq ".tcl"} { append ::app [read_file $f] \n }
             if {[string match plugins/* $f] && [file extension $f] in {.json .zig}} { append ::app [read_file $f] \n }
-            # The words of the alarm for a lost position are in the core.
-            if {$f eq "src/plugin/broker.zig"} { append ::app [read_file $f] \n }
         }
-        # "[Count $n {new edition}]" is "3 new editions" on the screen.
-        regsub -all {\[(?:charts::)?Count (?:\$\w+|\[[^]]*\]) (?:\{([^{}]+)\}|(\w+))\]} $::app {0 \1\2s} ::app
+        # The app puts a count and its noun together: "Get [Count $n {new edition}]"
+        # is "Get 3 new editions" on the screen.
+        regsub -all {\[(?:charts::)?Count (?:\$\w+|\[[^]]*\]) (?:\{([^\}]*)\}|(\w+))\]} $::app {2 \1\2s} ::app
+        set ::app [string tolower $::app]
     }
-    return [set ::app [string tolower $::app]]
+    return $::app
 }
 
 proc in_app {name} {
