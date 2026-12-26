@@ -1372,6 +1372,14 @@ test pick.words-1 {the source of an object in words for a sailor, and a notice i
         {US,US,reprt,5thCGD,LNM 12/25}
         {US,US,reprt,LNM 3/24}
         {US,US,reprt,LNM 12/98}
+        {US,US,reprt,8thCGD,LNM 36/71}
+        {US,US,graph,chart 18600}
+        {US,US,Graph,GC10682}
+        {US,US,reprt,11th CGD,LNM 44/13}
+        {US,US,reprt,13thCGD, LNM 45/07}
+        {US,US,reprt,17CGD,LNM 05/13}
+        {US,US,reprt,11thCGD,LNM28/08}
+        {US,U1,reprt,NM 20/22}
         {US,US,reprt,USCG Light List, Vol. 2/25}
         {US,US,reprt, USCG Light List Vol. 1/08}
         {US,US,reprt,USCG Light List Vol. 2/25}
@@ -1380,7 +1388,7 @@ test pick.words-1 {the source of an object in words for a sailor, and a notice i
         {CA,CA,graph}
         {a survey of 1998}
     } { pick::Origin $text }
-} -result {{Paper chart 12283} {Coast Guard District 5, Local Notice to Mariners 12 of 2025} {Local Notice to Mariners 3 of 2024} {Local Notice to Mariners 12 of 1998} {Coast Guard Light List, Vol. 2/25} {Coast Guard Light List, Vol. 1/08} {Coast Guard Light List, Vol. 2/25} {Drawing GC-10984} {Report L-123/24} CA,CA,graph {a survey of 1998}}
+} -result {{Paper chart 12283} {Coast Guard District 5, Local Notice to Mariners 12 of 2025} {Local Notice to Mariners 3 of 2024} {Local Notice to Mariners 12 of 1998} {Coast Guard District 8, Local Notice to Mariners 36 of 1971} {Paper chart 18600} {Drawing GC10682} {Coast Guard District 11, Local Notice to Mariners 44 of 2013} {Coast Guard District 13, Local Notice to Mariners 45 of 2007} {Coast Guard District 17, Local Notice to Mariners 5 of 2013} {Coast Guard District 11, Local Notice to Mariners 28 of 2008} {Report NM 20/22} {Coast Guard Light List, Vol. 2/25} {Coast Guard Light List, Vol. 1/08} {Coast Guard Light List, Vol. 2/25} {Drawing GC-10984} {Report L-123/24} CA,CA,graph {a survey of 1998}}
 
 test pick.words-2 {American words in the names and the lists of the standard, and a name of the chart stays} -body {
     set thing [pick::Plain [dict create title "Harbour Point" rows [list \
