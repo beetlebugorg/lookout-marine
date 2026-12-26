@@ -330,8 +330,11 @@ test guest-17 {a plugin does not call its number Speed} -setup {
     core::screen
     guest::offer {id c name C rights panel} ""
 } -body {
-    list [catch { guest::Call c work bar " speed" 3 none good } why] $why [guest::bar c]
-} -cleanup { dict unset ::guest::all c } -result {1 { speed is a number of the boat} {}}
+    set out [list [catch { guest::Call c work bar " speed" 3 none good } why] $why [guest::bar c]]
+    lappend out {*}[lmap name [list Speed: "S peed" "S\u0440eed" "Speed\u200b" "\uff33\uff50\uff45\uff45\uff44" SOG "Speed 2" "Depth\u00b0" "" [string repeat a 25] "Current speed" "Gezeitenh\u00f6he" "\u041f\u0440\u0438\u043b\u0438\u0432"] {
+        expr {[catch { guest::Call c work bar $name 3 none good }] ? "no" : "yes"}
+    }]
+} -cleanup { hud::other c; foreach v {all given bars} { dict unset ::guest::$v c } } -result {1 { speed is a number of the boat} {} no no no no no no no no no no yes yes yes}
 
 # What a plugin asked the core with this word, without its ID
 proc asked {what} { lmap c [core::calls [list guest call * $what *]] { lrange $c 4 6 } }

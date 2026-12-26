@@ -77,7 +77,7 @@ const imp = struct {
 
 /// A path has the name of Signal K, such as "environment.wind.speedTrue". All
 /// values stay the same until the plugin returns. NaN is no value.
-///
+/// 
 /// With more than one source for a value, the app takes the first good one in
 /// the order that the person gave them, and goes to the next when it gets old.
 pub fn value(path: []const u8) f64 {
@@ -228,7 +228,8 @@ pub fn inWords(value_in: f64, u: Unit, out: []u8) []u8 {
 
 /// One number of the plugin, which the app draws like speed and depth. A press
 /// opens the panel.
-/// The app greys it when it is `old`.
+/// The app greys it when it is `old`. The name has 24 letters at most, and it cannot be
+/// one of a number of the boat, such as "Speed".
 pub fn bar(name: []const u8, value_in: f64, u: Unit, h: Health) void {
     imp.bar(name.ptr, name.len, value_in, @backingInt(u), @backingInt(h));
 }

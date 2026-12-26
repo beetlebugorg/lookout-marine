@@ -82,7 +82,10 @@ namespace eval guest {
         }
     } { foreach name $names { dict set rights $name $right } }
     # The numbers of the boat itself: a plugin cannot give one of its own such a name.
-    variable reserved {boat position speed course heading depth}
+    variable reserved {
+        boat position latitude longitude lat lon speed sog stw boatspeed speedoverground speedthroughwater
+        course cog courseoverground heading hdg depth depthbelowkeel alarm alarms
+    }
     # ID -> the values that it reads, as the keys of a dict
     variable read {}
     # What the person reads for each right
@@ -851,7 +854,8 @@ proc guest::do::log {id text} { puts stderr "plugin $id: [string range $text 0 1
 proc guest::do::bar {id name value unit health} {
     variable ::guest::bars
     variable ::guest::given
-    if {[string tolower [string trim $name]] in $::guest::reserved} { return -code error "$name is a number of the boat" }
+    # Most calls bring the name of the last one again.
+    if {![dict exists $given $id] || [lindex [dict get $given $id] 0] ne $name} { guest::Named $name }
     dict set given $id [list $name $value $unit $health]
     set new [list $name [expr {$health eq "none" ? "" : [in-words $id $value $unit]}] $health]
     # Most calls bring the same words again.
@@ -863,6 +867,14 @@ proc guest::do::bar {id name value unit health} {
     if {[page::at] eq "Boat data" && $later eq ""} {
         set later [after 500 { set guest::later ""; if {[page::at] eq "Boat data"} { page::refresh "Boat data" } }]
     }
+}
+# A person must not read the number of a plugin as one of the boat.
+proc guest::Named {name} {
+    variable reserved
+    if {[string trim $name] eq "" || [string length $name] > 24} { return -code error "the name of a number has 1 to 24 letters" }
+    set why [package::Hides $name]
+    if {$why ne ""} { return -code error "the name of the number $why" }
+    if {[string tolower [regsub -all {[^[:alpha:]]} $name ""]] in $reserved} { return -code error "$name is a number of the boat" }
 }
 # The numbers of the plugins, for the page "Boat data". The bar of a phone has none, and
 # that of a wide window not all.

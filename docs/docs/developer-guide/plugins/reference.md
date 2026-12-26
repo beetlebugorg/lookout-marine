@@ -180,7 +180,7 @@ A number in words, in the units of the person: "12.4 kn", "24 ft", "075°".
 bar: func(name: string, value: f64, u: unit, h: health)
 ```
 
-One number of the plugin, which the app draws like speed and depth. A press opens the panel. The app greys it when it is `old`.
+One number of the plugin, which the app draws like speed and depth. A press opens the panel. The app greys it when it is `old`. The name has 24 letters at most, and it cannot be one of a number of the boat, such as "Speed".
 
 ## Alarms
 

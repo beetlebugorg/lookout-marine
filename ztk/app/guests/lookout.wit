@@ -123,7 +123,8 @@ interface lookout {
 
     // One number of the plugin, which the app draws like speed and depth. A press
     // opens the panel.
-    // The app greys it when it is `old`.
+    // The app greys it when it is `old`. The name has 24 letters at most, and it cannot be
+    // one of a number of the boat, such as "Speed".
     bar: func(name: string, value: f64, u: unit, h: health);
 
     // ---- Alarms. Right: alarm -------------------------------------------------------------

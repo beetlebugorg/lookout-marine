@@ -98,15 +98,22 @@ proc package::Line {what text most} {
     if {[string length $text] > $most || [regexp {[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u200b\u200e\u200f\u2028-\u202e\u2060-\u206f\ufeff]} $text]} { return -code error -level 2 "The manifest is wrong: $what is one line with $most letters at most." }
 }
 
+# Why a person could read another name than the one that is there, or "". Letters that look
+# like Latin ones hide a name in another.
+proc package::Hides {name} {
+    if {[regexp {[\u0000-\u001f\u007f-\u009f\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180e\u200b-\u200f\u2028-\u202e\u2060-\u206f\u2800\u3164\ufe00-\ufe0f\ufeff\uffa0\Ue0000-\Ue0fff]} $name]} { return "has a sign that nobody can see" }
+    if {[regexp {[\u02b0-\u02ff\u1d00-\u1dbf\u2460-\u24ff\ua720-\ua7ff\uff01-\uff5e\U1d400-\U1d7ff\U1f100-\U1f1ff]} $name]} { return "has letters of a formula" }
+    if {[regexp {[a-zA-Z]} $name] && [regexp {[\u0370-\u03ff\u0400-\u052f\u13a0-\u13ff\uff00-\uffef]} $name]} { return "mixes letters of two alphabets" }
+}
+
 # The name stands above the panel, in each alarm, and on the page with the rights. So it
 # cannot be the name of the app, of a part of it, or of a plugin that comes with it.
 proc package::Name {name} {
     Line "the name" $name 40
-    if {[regexp {[\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180e\u200c\u200d\u2800\u3164\ufe00-\ufe0f\uffa0\U1d400-\U1d7ff\Ue0000-\Ue0fff]} $name]} { Wrong "the name has a sign that nobody can see" }
+    set why [Hides $name]
+    if {$why ne ""} { Wrong "the name $why" }
     set bare [string tolower [regsub -all {[^[:alnum:]]} $name ""]]
     if {$bare eq ""} { Wrong "it needs \"name\"" }
-    # Letters that look like Latin ones hide a name in another
-    if {[regexp {[a-zA-Z]} $name] && [regexp {[\u0370-\u03ff\u0400-\u052f\u13a0-\u13ff\uff00-\uffef]} $name]} { Wrong "the name mixes letters of two alphabets" }
     set ours {system settings plugins alarm alarms warning}
     dict for {id p} $::guest::all { if {[dict get $p origin] eq "bundled"} { lappend ours [string tolower [regsub -all {[^[:alnum:]]} [dict get $p name] ""]] } }
     if {[string first lookout $bare] >= 0 || $bare in $ours} { Wrong "the name \"$name\" belongs to the app" }

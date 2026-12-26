@@ -37,11 +37,17 @@ An alarm of your plugin starts with "Plugin", its name, and its id. So the perso
 | | |
 |---|---|
 | One call of your function | About a tenth of a second on a small computer |
+| One event of the panel, with all that it asks Lookout for | 250 ms |
+| All events of the panel together | A quarter of the time. A panel saves up to one second |
 | Memory of the work part | 64 MB |
+| Memory of the panel | 16 MB, and 2,000 widgets |
+| A number in the bar | Its name has 24 letters at most, and is no name of a number of the boat, such as "Speed" |
 | Items on the chart | 2,000, with 5,000 points each |
 | Watches and timers | 200, with 32 different values |
 | Its own data | 1,000,000 bytes |
 | The module | 8 MB |
+
+The panel runs in the thread of the window, so a slow panel stops all else in Lookout, also an alarm. Put long work into the work part.
 
 After a fault, the work part starts again after 1, 5, and 30 seconds. Then Lookout says that it stopped, and the person can start it again.
 

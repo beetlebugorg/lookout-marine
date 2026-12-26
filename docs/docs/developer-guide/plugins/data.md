@@ -93,4 +93,4 @@ The body comes with `closed`, and the status is 0 when no answer came. A boat is
 
 ## Saying how it goes
 
-`status` writes one line on the page of the plugin. A `.notice` also stands on the chart, such as "No ships heard for 3 min".
+`status` writes one line on the page of the plugin. A `.notice` also stands on the chart, such as "Plugin Tides: High water at 14:20". Lookout writes the name of the plugin before it.
