@@ -739,7 +739,8 @@ proc guest::Reading {id path} {
 
 proc guest::do::position {id} {
     set p [guest::Value $id navigation.position]
-    if {[dict get $p state] ne "live"} { return -code error "the boat has no position" }
+    # An old one too, as `value` gives: the plugin decides with `age` or `health-of`.
+    if {[dict get $p state] ni {live lost} || ![dict exists $p lat]} { return -code error "the boat has no position" }
     return [list [dict get $p lat] [dict get $p lon]]
 }
 

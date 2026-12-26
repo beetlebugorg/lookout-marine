@@ -747,6 +747,11 @@ test guest-36 {what makes the alarm silent stands on the chart: no course of the
     boat {state none}
     hear_ships $::comes
     set all [list [soon "1 targets, no own position: no CPA" says_ships]]
+    # A GPS that sends each 9 seconds: its place counts for 10, and no longer.
+    foreach age {8 11} {
+        boat [list state lost age $age lon -76 lat 39] speedOverGround 5 courseOverGroundTrue 90
+        lappend all [soon [expr {$age == 8 ? "1 targets, 0 in CPA alarm" : "1 targets, no own position: no CPA"}] says_ships]
+    }
     boat {state live age 0 lon -76 lat 39} speedOverGround 5
     lappend all [soon "No own course: no collision alarm" says_ships] [lindex [dict get $::guest::statuses org.beetlebug.ais main] 0] [rang]
     guest::Choose org.beetlebug.ais cpa_alarm 0
@@ -754,7 +759,7 @@ test guest-36 {what makes the alarm silent stands on the chart: no course of the
     lappend all [soon "1 targets, alarms off" says_ships] [rang]
     guest::Choose org.beetlebug.ais cpa_alarm 1
     lappend all [soon "1 targets, 1 in CPA alarm" says_ships] [llength [rang]]
-} -cleanup unplug -result {{1 targets, no own position: no CPA} {No own course: no collision alarm} notice {} {1 targets, alarms off} {} {1 targets, 1 in CPA alarm} 1}
+} -cleanup unplug -result {{1 targets, no own position: no CPA} {1 targets, 0 in CPA alarm} {1 targets, no own position: no CPA} {No own course: no collision alarm} notice {} {1 targets, alarms off} {} {1 targets, 1 in CPA alarm} 1}
 
 test guest-37 {a person in the water, a buoy that left its place, and one that is only on the radio} -setup {
     source_on ais none {} alarm

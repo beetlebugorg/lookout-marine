@@ -34,7 +34,7 @@ With more than one source for a value, the app takes the first good one in the o
 position: func() -> list<f64>
 ```
 
-LAT LON of one source, never a mix of two.
+LAT LON of one source, never a mix of two. An old one comes too, so look at `age` or `health-of` first.
 
 ```wit
 age: func(path: string) -> f64

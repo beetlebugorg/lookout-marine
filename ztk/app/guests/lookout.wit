@@ -39,6 +39,7 @@ interface lookout {
     // the order that the person gave them, and goes to the next when it gets old.
     value: func(path: string) -> f64;
     // LAT LON of one source, never a mix of two.
+    // An old one comes too, so look at `age` or `health-of` first.
     position: func() -> list<f64>;
     // The seconds since the value came. "navigation.position" is the position.
     age: func(path: string) -> f64;
