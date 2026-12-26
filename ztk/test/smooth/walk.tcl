@@ -1,11 +1,14 @@
 # Goes through the list of the interactions in the true app and writes, for each
 # one, what the recorder found and six pictures of it. test/smooth/walk.sh runs this.
 #
-#     lookout test/smooth/walk.tcl SIZE FOLDER ?NAME ...?
+#     lookout test/smooth/walk.tcl SIZE FOLDER ?-window? ?-numbers? ?NAME ...?
+#
+# With -numbers it makes no pictures, which takes half the time.
 set argv [lassign $argv size out]
 # The word -window says that the window is a true one (walk.sh gives it).
 set window_true [expr {"-window" in $argv}]
-set only [lsearch -all -inline -not -exact $argv -window]
+set numbers [expr {"-numbers" in $argv}]
+set only [lsearch -all -inline -not -regexp $argv {^-(window|numbers)$}]
 set argv ""
 set here [file dirname [file normalize [info script]]]
 source [file join $here ../../app/main.tcl]
@@ -50,6 +53,11 @@ proc inpage {n} {
     if {$n > [llength $all]} { error "the page has [llength $all] controls, and not $n" }
     lindex $all $n-1
 }
+# If the part W shows a number of the chart or the boat. PATTERNS is the last word of `act`.
+proc theirs {patterns w} {
+    foreach p $patterns { if {[string match $p $w]} { return 1 } }
+    return 0
+}
 proc gone {} {
     if {[winfo exists .page]} { page::close; wait 600 }
     if {$::screen::opened} { screen::turn 0; wait 600 }
@@ -69,7 +77,8 @@ proc act {name words before do {ms 900} {chart ""}} { lappend ::acts [list $name
 source [file join $here list.tcl]
 
 splash::done
-wait 1500
+# The numbers of the boat and the first alarm come in this time.
+wait 4000
 if {[winfo exists .start]} { .start.look invoke; wait 800 }
 
 set report [open [file join $out found.tsv] w]
@@ -85,16 +94,17 @@ foreach a $acts {
     set got [smooth::stop]
     # A part that shows a number of the chart changes with the chart, and the chart has
     # its own time.
-    set found [lmap f [smooth::judge [dict get $got looks]] { if {$chart ne "" && [string match $chart [lindex $f 2]]} continue; set f }]
+    set found [lmap f [smooth::judge [dict get $got looks]] { if {[theirs $chart [lindex $f 2]]} continue; set f }]
     # The beat of the pictures has a meaning only with a true window.
     if {$window_true} {
-        foreach f [smooth::beat [dict get $got looks] [dict get $got times]] { if {$chart ne "" && [string match $chart [lindex $f 2]]} continue; lappend found $f }
+        foreach f [smooth::beat [dict get $got looks] [dict get $got times]] { if {[theirs $chart [lindex $f 2]]} continue; lappend found $f }
     }
     lassign [smooth::pictures [dict get $got frames]] count longest
     puts $report "$name\t$words\tpictures\t$count\t$longest"
     foreach f $found { puts $report "$name\t$words\t[join $f \t]" }
-    dict for {key all} [smooth::ways [dict get $got looks]] { if {$chart ne "" && [string match $chart [lindex $key 0]]} continue; foreach way $all { puts $report "$name\t$words\tway\t[join $key \t]\t[join [lmap s $way { join $s , }] { }]" } }
+    dict for {key all} [smooth::ways [dict get $got looks]] { if {[theirs $chart [lindex $key 0]]} continue; foreach way $all { puts $report "$name\t$words\tway\t[join $key \t]\t[join [lmap s $way { join $s , }] { }]" } }
     puts "$name: [llength $found] not even, $count pictures, the longest [format %.1f $longest] ms"
+    if {$numbers} continue
     # Then the same again for the eye: a picture takes long, so this run has no numbers.
     catch { uplevel #0 $before; wait 300 }
     picture [file join $out $name-0.png]

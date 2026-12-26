@@ -2,12 +2,16 @@
 # walk.tcl: FOLDER/index.html with one line for each interaction, and a page for
 # each one with its pictures, a graph of each part that moves, and what is not even.
 #
-#     lookout test/smooth/sheet.tcl FOLDER ?GOLDEN? ?write?
+#     lookout test/smooth/sheet.tcl FOLDER ?GOLDEN? ?write|settle|firm?
 #
 # GOLDEN is the file of what each motion should be: the parts that move, how far,
 # how long, and the form of the way. The report names each difference, and the
 # program ends with 1 when there is one. With `write` it writes GOLDEN anew from
-# this run: do that only after a person looked at each page.
+# this run: do that only after a person looked at each page. `settle`
+# then marks in GOLDEN what is other in this run. With `firm` only a part
+# that moves or jumps and did not, one that does not move any more, and an interaction
+# that is not there make it end with 1. The time, the form, and the end of a way hang
+# on the machine and are other in some runs: they are in the report and no failure.
 lassign $argv out golden write
 proc h {text} { string map {& &amp; < &lt; > &gt; \" &quot;} $text }
 
@@ -41,46 +45,88 @@ proc measure {steps} {
     }
     list $far $long $form [lindex $points end 2]
 }
-# The ways of an interaction that count: 3 points or more. A dict from "PART SIDE"
+# The ways of an interaction that count: 3 points or more, and one that goes there and
+# back too. A dict from "PART SIDE"
 # to the list of its ways, each as `measure` gives it.
 proc counted {ways} {
     set all {}
     foreach way $ways {
         lassign $way w side steps
         set m [measure $steps]
-        if {abs([lindex $m 0]) < 3} continue
+        set off [lmap s $steps { lassign [split $s ,] t step value; expr {abs($value - [lindex $m 3] + [lindex $m 0])} }]
+        if {[tcl::mathfunc::max {*}$off] < 3} continue
         dict lappend all [list $w $side] $m
     }
     return $all
 }
 
-# The golden: lines "NAME way PART SIDE FAR MS F20 F40 F60 F80 END" and "NAME known KIND PART SIDE",
+# A part that moves or jumps in one run and not in another gets a line "NAME sometimes
+# PART SIDE", and nothing compares it: a number of the boat that changes at that moment,
+# or a step that a busy machine left out.
+if {$write eq "settle"} {
+    set f [open $golden]
+    set old [split [string trimright [read $f] \n] \n]
+    close $f
+    set was {}
+    foreach line $old {
+        lassign [split $line \t] name kind a b c
+        switch $kind { way { dict set was $name [list $a $b] way } known { if {$a in {jump back}} { dict set was $name [list $b $c] known } } }
+    }
+    set some {}
+    dict for {name a} $acts {
+        set is {}
+        foreach key [dict keys [counted [dict get $a ways]]] { dict set is $key way }
+        foreach x [dict get $a found] { if {[lindex $x 1] in {jump back}} { dict set is [lrange $x 2 3] known } }
+        set had [dict getdef $was $name {}]
+        foreach key [lsort -unique [concat [dict keys $is] [dict keys $had]]] {
+            if {[dict getdef $is $key ""] ne [dict getdef $had $key ""]} { dict set some $name $key 1 }
+        }
+    }
+    set f [open $golden w]
+    foreach line $old {
+        lassign [split $line \t] name kind a b c
+        if {[dict exists $some $name [expr {$kind eq "known" ? [list $b $c] : [list $a $b]}]]} continue
+        puts $f $line
+    }
+    set n 0
+    dict for {name keys} $some { foreach key [dict keys $keys] { puts $f "$name\tsometimes\t[join $key \t]"; incr n } }
+    close $f
+    puts "$n parts move only in some runs"
+    exit 0
+}
+
+# The golden: lines "NAME way PART SIDE FAR MS F20 F40 F60 F80 END" "NAME known KIND PART SIDE",
+# "NAME sometimes PART SIDE" (see above),
 # "NAME none" for an interaction that this size does not have, and "NAME seen" for each other one.
 set gold {}
 set known {}
 set absent {}
+set sometimes {}
 # Each interaction that the golden names
 set named {}
-if {$golden ne "" && $write eq "" && [file exists $golden]} {
+if {$golden ne "" && $write ne "write" && [file exists $golden]} {
     set f [open $golden]
     while {[gets $f line] >= 0} {
         if {$line eq "" || [string index $line 0] eq "#"} continue
         set rest [lassign [split $line \t] name kind]
         dict set named $name 1
-        if {$kind eq "none"} { dict set absent $name 1 } elseif {$kind eq "way"} { lassign $rest w side far ms a b c d end; dict lappend gold $name [list $w $side $far $ms [list $a $b $c $d] $end] } elseif {$kind eq "known"} { dict lappend known $name $rest }
+        if {$kind eq "none"} { dict set absent $name 1 } elseif {$kind eq "way"} { lassign $rest w side far ms a b c d end; dict lappend gold $name [list $w $side $far $ms [list $a $b $c $d] $end] } elseif {$kind eq "sometimes"} { dict set sometimes $name $rest 1 } elseif {$kind eq "known"} { dict lappend known $name $rest }
     }
     close $f
 }
 
 # What is other than in the golden, as lines for a person
 proc differs {name ways found} {
-    global gold known golden
-    if {$golden eq "" || ![dict size $gold]} { return {} }
+    global gold known golden named sometimes
+    if {$golden eq "" || ![dict size $named]} { return {} }
+    if {![dict exists $named $name]} { return [list "the golden does not have this interaction"] }
     set out {}
     set want {}
     foreach g [dict getdef $gold $name {}] { lassign $g w side far ms form end; dict lappend want [list $w $side] [list $far $ms $form $end] }
     set got [counted $ways]
+    set some [dict getdef $sometimes $name {}]
     dict for {key all} $want {
+        if {[dict exists $some $key]} continue
         if {![dict exists $got $key]} { lappend out "[join $key { }] moved in the golden and does not move now"; continue }
         foreach a $all b [dict get $got $key] {
             if {$a eq "" || $b eq ""} { lappend out "[join $key { }] has [llength [dict get $got $key]] ways, and the golden has [llength $all]"; break }
@@ -96,14 +142,23 @@ proc differs {name ways found} {
             if {$ms >= 150} { foreach x $form y $form2 at {20 40 60 80} { if {abs($x - $y) > 0.3} { lappend out "[join $key { }] has done [expr {round($y * 100)}] of 100 at $at of its time, and the golden says [expr {round($x * 100)}]"; break } } }
         }
     }
-    dict for {key all} $got { if {![dict exists $want $key]} { lappend out "[join $key { }] moves [format %+d [lindex $all 0 0]], and in the golden it does not move" } }
+    dict for {key all} $got { if {![dict exists $want $key] && ![dict exists $some $key]} { lappend out "[join $key { }] moves [format %+d [lindex $all 0 0]], and in the golden it does not move" } }
     set old [dict getdef $known $name {}]
     # "Too much at once" hangs on the time of one picture, which is other in each run:
     # the page of the interaction names it, and the golden does not count it.
-    foreach x $found { lassign $x t kind w side; if {$kind ne "short" && [list $kind $w $side] ni $old} { lappend out "new and not even: [dict get $::KINDS $kind], $w $side" } }
+    foreach x $found {
+        lassign $x t kind w side
+        if {[dict exists $some [list $w $side]]} continue
+        # A jump there and a glide back are one way or two, by how long one picture took.
+        if {$::write eq "firm" && $kind in {jump back} && ([list jump $w $side] in $old || [list back $w $side] in $old)} continue
+        if {$kind ne "short" && [list $kind $w $side] ni $old} { lappend out "new and not even: [dict get $::KINDS $kind], $w $side" }
+    }
     foreach x $old { lassign $x kind w side; if {$kind ne "short" && ![llength [lsearch -all -inline -index 1 [lsearch -all -inline -index 2 $found $w] $kind]]} { lappend out "not seen in this run, and in the golden as a fault: [dict get $::KINDS $kind], $w $side" } }
     return $out
 }
+proc Same {line} { regsub {(Jump|Step back),} [regsub -all { [+-]?\d+,} $line ,] Jump, }
+# What is the same in each run of one app, in the words of `differs`
+set FIRM {does not move now$|it does not move$|does not have this interaction$|^new and not even: (Jump|Step back),}
 set KINDS {jump {Jump} back {Step back} short {Too much at once} lurch {Jump in the middle} beat {Not with the screen}}
 
 # One part on its way: the time goes to the right, and the line goes from the start
@@ -144,6 +199,17 @@ proc page {file title body} {
     close $f
 }
 
+# What an earlier try of this test found, without its numbers. The next try has only
+# these interactions, and only what comes in each try counts.
+set again {}
+set firm [file join $out firm.tsv]
+if {$write eq "firm" && [file exists $firm]} {
+    set f [open $firm]
+    while {[gets $f line] >= 0} { dict set again {*}[lrange [split $line \t] 0 1] 1 }
+    close $f
+}
+set left {}
+
 set even 0
 set other 0
 set rows ""
@@ -153,7 +219,7 @@ dict for {name a} $acts {
     if {$not ne ""} {
         append rows "<tr><td>[h $words]</td><td><span class=\"verdict bad\">Not tried</span></td><td>[h $not]</td></tr>"
         # A size has not each control: the golden says which interaction it does not have.
-        if {![dict exists $absent $name]} { incr other }
+        if {![dict exists $absent $name]} { incr other; puts "$name: not tried: $not"; lappend left "$name\tnot tried" }
         lappend lines "$name\tnone"
         continue
     }
@@ -162,7 +228,12 @@ dict for {name a} $acts {
     set diff [differs $name $ways $found]
     # A fault of the golden that this run does not have is good news, and no failure:
     # some faults come only in some runs.
-    if {[llength [lsearch -all -inline -not $diff "not seen in this run*"]]} { incr other }
+    set bad [lsearch -all -inline -not $diff "not seen in this run*"]
+    if {$write eq "firm"} { set bad [lsearch -all -inline -regexp $bad $FIRM] }
+    if {[dict size $again]} { set bad [lmap b $bad { if {![dict exists $again $name [Same $b]]} continue; set b }] }
+    foreach b $bad { lappend left "$name\t[Same $b]" }
+    if {[llength $bad]} { incr other }
+    foreach b $bad { if {$write ne "write"} { puts "$name: $b" } }
     if {![llength $found]} { incr even }
     set bad {}
     foreach x $found { dict set bad [list [lindex $x 2] [lindex $x 3]] 1 }
@@ -171,7 +242,7 @@ dict for {name a} $acts {
 
     set body "<p><a href=\"index.html\">All interactions</a></p><h1>[h $words]</h1><p>"
     append body [expr {[llength $found] ? "<span class=\"verdict bad\">Not even: [llength $tops] parts</span>" : "<span class=\"verdict\">Even</span>"}]
-    if {$golden ne "" && [dict size $gold]} { append body [expr {[llength $diff] ? "<span class=\"verdict bad\">Other than the golden: [llength $diff]</span>" : "<span class=\"verdict\">As the golden</span>"}] }
+    if {$golden ne "" && [dict size $named]} { append body [expr {[llength $diff] ? "<span class=\"verdict bad\">Other than the golden: [llength $diff]</span>" : "<span class=\"verdict\">As the golden</span>"}] }
     append body "</p><div class=\"strip\">"
     foreach n {0 1 2 3 4 5} at {before {30 ms} {80 ms} {160 ms} {300 ms} {800 ms}} {
         foreach kind {webp png} { if {[file exists [file join $out $name-$n.$kind]]} { append body "<figure><img src=\"$name-$n.$kind\" alt=\"[h $words], $at\"><figcaption>$at</figcaption></figure>"; break } }
@@ -204,13 +275,14 @@ dict for {name a} $acts {
 # An interaction of the golden that this run does not have is a failure: the walk
 # stopped early, or somebody took it out of the list.
 dict for {name -} $named {
-    if {[dict exists $acts $name]} continue
+    if {[dict exists $acts $name] || ([dict size $again] && ![dict exists $again $name])} continue
     incr other
+    lappend left "$name\tnot in this run"
     append rows "<tr><td>[h $name]</td><td><span class=\"verdict bad\">Not in this run</span></td><td>The golden has it.</td></tr>"
     puts "$name: in the golden and not in this run"
 }
 set intro "[dict size $acts] interactions, $even of them even."
-if {$golden ne "" && [dict size $gold]} { append intro " $other are other than the golden." }
+if {$golden ne "" && [dict size $named]} { append intro " $other are other than the golden." }
 page [file join $out index.html] "Every motion of Lookout Marine" "<h1>Every motion of Lookout Marine</h1><p>$intro Each line leads to the page of one interaction, with its pictures and a graph of each part that moves. The recorder sees the boxes of the widgets: not the chart, and not what the style sheet fades or moves.</p><table><tr><th>Interaction</th><th>Result</th><th>Golden</th></tr>$rows</table>"
 puts $intro
 if {$write eq "write"} {
@@ -226,5 +298,10 @@ if {$write eq "write"} {
 if {$golden ne "" && ![dict size $named]} {
     puts "the golden $golden is not there or has no line: nothing was compared"
     exit 1
+}
+if {$write eq "firm"} {
+    set f [open $firm w]
+    foreach line [lsort -unique $left] { puts $f $line }
+    close $f
 }
 exit [expr {$other > 0}]

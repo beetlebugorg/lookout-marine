@@ -59,7 +59,7 @@ ZTK_HEADLESS= ztk/test/smooth/walk.sh zig-out/bin/lookout 1280x800 /tmp/motions 
 
 | Word | What it is |
 |---|---|
-| Jump | A part is 3 points or more off in one picture, with no way to it. |
+| Jump | A part is 3 points or more off in one picture, with no way to it. This counts too when it was out of sight for a moment. |
 | Step back | A part goes one way and then the other in the same motion. |
 | Too much at once | The first picture is more than a third of the way. |
 
@@ -77,7 +77,15 @@ A line `known` in a golden is a fault of today that waits for its repair. After 
 GOLDEN=write ztk/test/smooth/walk.sh zig-out/bin/lookout 390x844 /tmp/motions
 ```
 
-The workflow `Motions` runs the three sizes each night and keeps the report as the artifact `motions`.
+The golden comes from three runs. A part that moves only in some of them has a line `sometimes`, and nothing compares it.
+
+### On each push, and each night
+
+**Each push** runs `FIRM=1 walk.sh` at the three sizes at once, in about 80 seconds. It fails for what a person sees at once and what is the same on each machine: a part that jumps or steps back and did not, one that moves and did not, one that does not move any more, and an interaction that is gone. What is other than the golden is done twice more, and it counts only if it is other all three times. The time and the form of a way hang on the load of the machine, so they do not count there.
+
+**Each night** the workflow `Motions` compares all of it and keeps the report with its pictures as the artifact `motions`. A night can be red for the time or the form of a way alone: look at its report first.
+
+`lookout test/smooth/judge.tcl` tests the recorder itself with made-up ways.
 
 ### With a true window
 

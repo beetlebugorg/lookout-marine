@@ -88,6 +88,8 @@ proc smooth::ways {looks} {
     variable gap
     set ways {}
     set last {}
+    # The parts that are out of sight, as {MS BOX}
+    set away {}
     foreach look $looks {
         lassign $look t tree
         set at {}
@@ -98,6 +100,11 @@ proc smooth::ways {looks} {
             if {$up eq "" && $w ne "."} { set up . }
             if {$up ne "" && [dict exists $at $up]} { set x [expr {$x - [lindex [dict get $at $up] 0]}]; set y [expr {$y - [lindex [dict get $at $up] 1]}] }
             set now [list $x $y $wide $high]
+            # A part that goes out of sight for a moment and is then at another place jumps too.
+            if {$mapped && ![dict exists $last $w] && [dict exists $away $w]} {
+                lassign [dict get $away $w] since box
+                if {$t - $since <= $gap} { dict set last $w $box }
+            }
             if {$mapped && [dict exists $last $w]} {
                 foreach side {x y w h} a [dict get $last $w] b $now {
                     if {$a == $b} continue
@@ -108,7 +115,13 @@ proc smooth::ways {looks} {
                     dict set ways $key $all
                 }
             }
-            if {$mapped} { dict set last $w $now } else { dict unset last $w }
+            if {$mapped} {
+                dict set last $w $now
+                dict unset away $w
+            } elseif {[dict exists $last $w]} {
+                dict set away $w [list $t [dict get $last $w]]
+                dict unset last $w
+            }
         }
         dict for {w -} $last { if {![dict exists $at $w]} { dict unset last $w } }
     }
