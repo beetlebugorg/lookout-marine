@@ -181,6 +181,8 @@ pub const File = extern struct {
 };
 /// `lookout_area`
 pub const Area = extern struct { west: f64, south: f64, east: f64, north: f64 };
+/// `lookout_better`
+pub const Better = extern struct { area: Area, coming: u8 };
 /// `lookout_bake`
 pub const Bake = opaque {};
 /// `lookout_bake_progress`
@@ -233,6 +235,10 @@ pub const NoaaState = extern struct {
     update_checked_at: i64 = 0,
     catalog_error: [256]u8 = @splat(0),
     prepare_left_s: i32 = -1,
+    look: enum(u8) { off = 0, done = 1, getting = 2, network = 3, store = 4, refused = 5, stopped = 6, full = 7, _ } = .off,
+    look_missing: u32 = 0,
+    look_wait_s: u32 = 0,
+    look_run: u8 = 0,
 };
 
 /// `lookout_depth_plan`: what a boat needs from the chart, in meters. The fields
@@ -384,6 +390,8 @@ pub const Api = struct {
     marker_remove: *const fn (*Handle, u64) callconv(.c) c_int,
     /// The charts that are known and not ready.
     set_waiting: *const fn (*Handle, [*]const Area, usize) callconv(.c) void,
+    /// The places where a better chart exists and does not draw.
+    set_better: *const fn (*Handle, [*]const Better, usize) callconv(.c) void,
     overlay_hit: *const fn (*Handle, f32, f32, *Overlay) callconv(.c) c_int,
     overlay_info: *const fn (*Handle, [*:0]const u8, *Overlay) callconv(.c) c_int,
     tables_read: *const fn (*Handle) callconv(.c) ?*Tables,
@@ -537,6 +545,7 @@ pub const core: Api = .{
     .marker_rename = lookout_marker_rename,
     .marker_remove = lookout_marker_remove,
     .set_waiting = lookout_set_waiting,
+    .set_better = lookout_set_better,
     .overlay_hit = lookout_overlay_hit,
     .overlay_info = lookout_overlay_info,
     .tables_read = lookout_tables_read,
@@ -681,11 +690,17 @@ pub const library: LibraryApi = .{
 // include/lookout.h
 /// The charts of NOAA. Only the chart thread calls these, because the sets are
 /// its own, but `http_respond_chunk` is for any thread.
+/// `lookout_noaa_box`: degrees.
+pub const NoaaBox = extern struct { west: f64, south: f64, east: f64, north: f64 };
+/// `lookout_noaa_missing`
+pub const NoaaMissing = extern struct { box: NoaaBox, scale: u32, coming: u8 };
+
 pub const NoaaApi = struct {
     open: *const fn (?*Store, ?*Sets) callconv(.c) ?*Noaa,
     close: *const fn (*Noaa) callconv(.c) void,
     set_http_provider: *const fn (*Noaa, ?*const fn (?*anyopaque, u64, [*:0]const u8, c_int) callconv(.c) void, ?*const fn (?*anyopaque, u64) callconv(.c) void, ?*const fn (?*anyopaque) callconv(.c) void, ?*anyopaque) callconv(.c) void,
     http_respond_chunk: *const fn (*Noaa, u64, ?[*]const u8, usize, c_int, c_int) callconv(.c) void,
+    http_respond_mark: *const fn (*Noaa, u64, [*:0]const u8) callconv(.c) void,
     changed: *const fn (*Noaa) callconv(.c) c_int,
     poll: *const fn (*Noaa, *NoaaState) callconv(.c) void,
     refresh: *const fn (*Noaa) callconv(.c) void,
@@ -701,6 +716,10 @@ pub const NoaaApi = struct {
     update_check: *const fn (*Noaa) callconv(.c) c_int,
     set_update_check: *const fn (*Noaa, c_int) callconv(.c) void,
     update_due: *const fn (*Noaa) callconv(.c) c_int,
+    look: *const fn (*Noaa, ?*const NoaaBox, f64, [*:0]const u8) callconv(.c) void,
+    look_missing: *const fn (*Noaa, ?[*]NoaaMissing, usize) callconv(.c) usize,
+    looks: *const fn (*Noaa) callconv(.c) c_int,
+    set_looks: *const fn (*Noaa, c_int) callconv(.c) void,
     cancel: *const fn (*Noaa) callconv(.c) void,
 };
 pub const noaa: NoaaApi = .{
@@ -708,6 +727,7 @@ pub const noaa: NoaaApi = .{
     .close = lookout_noaa_close,
     .set_http_provider = lookout_noaa_set_http_provider,
     .http_respond_chunk = lookout_noaa_http_respond_chunk,
+    .http_respond_mark = lookout_noaa_http_respond_mark,
     .changed = lookout_noaa_changed,
     .poll = lookout_noaa_poll,
     .refresh = lookout_noaa_refresh,
@@ -723,6 +743,10 @@ pub const noaa: NoaaApi = .{
     .update_check = lookout_noaa_update_check,
     .set_update_check = lookout_noaa_set_update_check,
     .update_due = lookout_noaa_update_due,
+    .look = lookout_noaa_look,
+    .look_missing = lookout_noaa_look_missing,
+    .looks = lookout_noaa_looks,
+    .set_looks = lookout_noaa_set_looks,
     .cancel = lookout_noaa_cancel,
 };
 
@@ -808,6 +832,7 @@ extern fn lookout_marker_at(h: *Handle, x_pt: f32, y_pt: f32, out: *Marker) c_in
 extern fn lookout_marker_rename(h: *Handle, id: u64, name: [*:0]const u8) c_int;
 extern fn lookout_marker_remove(h: *Handle, id: u64) c_int;
 extern fn lookout_set_waiting(h: *Handle, areas: [*]const Area, n: usize) void;
+extern fn lookout_set_better(h: *Handle, places: [*]const Better, n: usize) void;
 extern fn lookout_overlay_hit(h: *Handle, x_pt: f32, y_pt: f32, out: *Overlay) c_int;
 extern fn lookout_overlay_info(h: *Handle, id: [*:0]const u8, out: *Overlay) c_int;
 extern fn lookout_tables_read(h: *Handle) ?*Tables;
@@ -907,6 +932,7 @@ extern fn lookout_noaa_open(a0: ?*Store, a1: ?*Sets) ?*Noaa;
 extern fn lookout_noaa_close(a0: *Noaa) void;
 extern fn lookout_noaa_set_http_provider(a0: *Noaa, a1: ?*const fn (?*anyopaque, u64, [*:0]const u8, c_int) callconv(.c) void, a2: ?*const fn (?*anyopaque, u64) callconv(.c) void, a3: ?*const fn (?*anyopaque) callconv(.c) void, a4: ?*anyopaque) void;
 extern fn lookout_noaa_http_respond_chunk(a0: *Noaa, a1: u64, a2: ?[*]const u8, a3: usize, a4: c_int, a5: c_int) void;
+extern fn lookout_noaa_http_respond_mark(a0: *Noaa, a1: u64, a2: [*:0]const u8) void;
 extern fn lookout_noaa_changed(a0: *Noaa) c_int;
 extern fn lookout_noaa_poll(a0: *Noaa, a1: *NoaaState) void;
 extern fn lookout_noaa_refresh(a0: *Noaa) void;
@@ -920,6 +946,10 @@ extern fn lookout_noaa_withdrawn(a0: *Noaa) u32;
 extern fn lookout_noaa_update(a0: *Noaa, a1: [*:0]const u8) void;
 extern fn lookout_noaa_resume(a0: *Noaa, a1: [*:0]const u8) void;
 extern fn lookout_noaa_update_check(a0: *Noaa) c_int;
+extern fn lookout_noaa_look(n: *Noaa, seen: ?*const NoaaBox, zoom: f64, dest_dir: [*:0]const u8) void;
+extern fn lookout_noaa_look_missing(n: *Noaa, out: ?[*]NoaaMissing, cap: usize) usize;
+extern fn lookout_noaa_looks(n: *Noaa) c_int;
+extern fn lookout_noaa_set_looks(n: *Noaa, on: c_int) void;
 extern fn lookout_noaa_set_update_check(a0: *Noaa, a1: c_int) void;
 extern fn lookout_noaa_update_due(a0: *Noaa) c_int;
 extern fn lookout_noaa_cancel(a0: *Noaa) void;

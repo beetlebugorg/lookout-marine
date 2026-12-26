@@ -190,6 +190,7 @@ There are no commands that toggle. A toggle reads the value and sets the other o
 - More than one `prepare` goes in a row, and `path` says which one is at work. `stop` ends all of them. Charts that are ready stay. The settings file has the row, so when the app ends in the middle, the next start goes on by itself. What is on a stick that is not in waits for a start that finds it.
 - A set is a dict: `path`, `name`, `on`, `read`, `charts`, `pictures`, `unprepared`, `refused`, `noaa`, `size`, and `bands`. `noaa` is 1 for the set that the app loaded from NOAA. While `read` is 0, the core still reads the set, and its numbers are old or 0.
 - The chart draws an outline and "Chart not ready yet" where a file of a set that is on is not prepared. No command does this: the chart follows the library (`lookout_set_waiting`).
+- The chart draws a thin violet outline and "Better chart on its way" or "Better chart not here" where NOAA has a more detailed chart than the one that draws. No command does this: the chart follows the look for the charts of NOAA (`lookout_set_better`).
 - `<<LookoutLibrary>>` says that one of the three changed. The app does not open the charts by itself: at `done` the screen calls `chart open [lookout::library charts]`.
 - The list is there again at the next start. The core reads the sets again then, so `charts` is empty for a moment, and the event says when it is not.
 - The charts lie where the old app put them: `~/.local/share/lookout-marine/charts` on Linux.
@@ -225,7 +226,8 @@ There are no commands that toggle. A toggle reads the value and sets the other o
 | `cost IDS` gives `charts` and `size` of what is missing, `here` and `again` of what is here, and the waters that are `gone` with this choice | Q | `lookout_noaa_cost` `lookout_noaa_gives_back` |
 | `apply IDS ?-again BOOL?` makes the device have the charts of these waters, and no others from NOAA | A | `lookout_noaa_apply` |
 | `update` gets the new editions, `check never\|start\|daily` says when to look for them, `stop` ends the work | A | `lookout_noaa_update` `lookout_noaa_set_update_check` `lookout_noaa_update_due` `lookout_noaa_cancel` |
-| `loader CMD` and `give ID BYTES STATUS DONE` are the network | A | `lookout_noaa_set_http_provider` `lookout_noaa_http_respond_chunk` |
+| `loader CMD` and `give ID BYTES STATUS DONE ?MARK?` are the network. MARK is what the server calls this file | A | `lookout_noaa_set_http_provider` `lookout_noaa_http_respond_chunk` `lookout_noaa_http_respond_mark` |
+| `saves BOOL` says that the network can cost money: then no look for new editions begins by itself | A | |
 
 - `state` has the list of NOAA in `catalog`, `reading`, and `problem`. The last order is in `work`: `none`, `running`, `done`, `empty`, `stopped`, `failed`, or `refused`, with a `reason`. While it runs, `loading`, `done`, `total`, `failed`, `bytes`, and `size` count the download, and `preparing`, `prepared`, and `toprepare` count the charts that the core makes. `left` is about how many seconds are left, or -1 when nobody can tell, and `waits` is 1 when no byte came for ten seconds. `bands` has the same count for each scale, as in `library progress`.
 - `waters` in `state` has `charts`, `here`, and `chosen` for each id. A water is chosen when a person asked for it and all of its charts are here.

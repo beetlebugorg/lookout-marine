@@ -22,11 +22,14 @@ const Service = struct {
     user: ?*anyopaque = null,
     order: [256]u8 = undefined,
     order_len: usize = 0,
+    order_mu: std.Io.Mutex = .init,
     body: [16]u8 = undefined,
     body_len: usize = 0,
     ends: std.atomic.Value(u32) = .init(0),
     status: c_int = 0,
     check: c_int = 2,
+    looks: c_int = 0,
+    lacks: []const c.NoaaMissing = &.{},
     dues: u32 = 0,
     closed: u32 = 0,
     /// How often the loader asked for the rest of an old download.
@@ -43,6 +46,7 @@ const Service = struct {
         .close = close,
         .set_http_provider = provider,
         .http_respond_chunk = respond,
+        .http_respond_mark = marked,
         .changed = changed,
         .poll = poll,
         .refresh = refresh,
@@ -57,6 +61,10 @@ const Service = struct {
         .@"resume" = goOn,
         .update_check = checkOf,
         .set_update_check = setCheck,
+        .look = lookAt,
+        .look_missing = lookMissing,
+        .looks = looksOf,
+        .set_looks = setLooks,
         .update_due = due,
         .cancel = stop,
     };
@@ -119,7 +127,15 @@ const Service = struct {
     }
     fn did(n: *c.Noaa, comptime fmt: []const u8, args: anytype) void {
         const x = of(n);
+        x.order_mu.lockUncancelable(testing.io);
+        defer x.order_mu.unlock(testing.io);
         x.order_len = (std.fmt.bufPrint(&x.order, fmt, args) catch unreachable).len;
+    }
+    /// For a test that waits: the service writes the order on its own thread.
+    fn ordered(x: *@This(), want: []const u8) bool {
+        x.order_mu.lockUncancelable(testing.io);
+        defer x.order_mu.unlock(testing.io);
+        return std.mem.eql(u8, want, x.order[0..x.order_len]);
     }
     fn apply(n: *c.Noaa, ids: [*:0]const u8, folder: [*:0]const u8, again: c_int) callconv(.c) u32 {
         did(n, "apply {s} {s} {d}", .{ ids, folder, again });
@@ -144,6 +160,24 @@ const Service = struct {
     }
     fn setCheck(n: *c.Noaa, cadence: c_int) callconv(.c) void {
         of(n).check = cadence;
+    }
+    fn lookAt(n: *c.Noaa, box: ?*const c.NoaaBox, zoom: f64, _: [*:0]const u8) callconv(.c) void {
+        const b = box orelse return did(n, "look off", .{});
+        did(n, "look {d:.2} {d:.2} {d:.2} {d:.2} at {d:.1}", .{ b.west, b.south, b.east, b.north, zoom });
+    }
+    fn lookMissing(n: *c.Noaa, out: ?[*]c.NoaaMissing, cap: usize) callconv(.c) usize {
+        const k = @min(of(n).lacks.len, cap);
+        @memcpy(out.?[0..k], of(n).lacks[0..k]);
+        return of(n).lacks.len;
+    }
+    fn looksOf(n: *c.Noaa) callconv(.c) c_int {
+        return of(n).looks;
+    }
+    fn setLooks(n: *c.Noaa, on: c_int) callconv(.c) void {
+        of(n).looks = on;
+    }
+    fn marked(n: *c.Noaa, _: u64, mark: [*:0]const u8) callconv(.c) void {
+        did(n, "mark {s}", .{mark});
     }
     fn due(n: *c.Noaa) callconv(.c) c_int {
         of(n).dues += 1;
@@ -359,6 +393,8 @@ const Core = struct {
     density: f32 = 1,
     /// What the chart says is not ready
     waits: usize = 0,
+    better: c.Better = undefined,
+    betters: usize = 0,
     wait: c.Area = undefined,
     withdrawn: bool = false,
     /// The colors of the picture, or -1 for those of the settings
@@ -509,6 +545,7 @@ const Core = struct {
         .marker_rename = markerRename,
         .marker_remove = markerRemove,
         .set_waiting = setWaiting,
+        .set_better = setBetter,
         .overlay_hit = overlayHit,
         .overlay_info = overlayInfo,
         .alerts_read = alertsRead,
@@ -939,6 +976,10 @@ const Core = struct {
     fn setWaiting(h: *c.Handle, areas: [*]const c.Area, n: usize) callconv(.c) void {
         of(h).waits = n;
         if (n > 0) of(h).wait = areas[0];
+    }
+    fn setBetter(h: *c.Handle, places: [*]const c.Better, n: usize) callconv(.c) void {
+        if (n > 0) of(h).better = places[0];
+        @atomicStore(usize, &of(h).betters, n, .release);
     }
     fn markerRemove(h: *c.Handle, id: u64) callconv(.c) c_int {
         if (id == 0 or of(h).mark.id != id) return -1;
@@ -2685,7 +2726,7 @@ test "the charts of NOAA: the script brings the files, and the service orders th
     {
         defer r.deinit();
         _ = try r.it.eval("lookout::noaa loader {lappend loads}");
-        try r.until("llength [lookout::noaa state]", "50");
+        try r.until("llength [lookout::noaa state]", "62");
         // The page is there first, and then the service goes on.
         for (0..400) |_| {
             if (@atomicLoad(u32, &x.resumed, .acquire) != 0) break;
@@ -2701,7 +2742,8 @@ test "the charts of NOAA: the script brings the files, and the service orders th
         _ = try r.it.eval("lookout::noaa refresh");
         try r.until("info exists loads", "1");
         try r.expect("lassign [lindex $loads 1] what id url; list [lindex $loads 0] $what $url", "ok get https://charts.example/list.xml");
-        _ = try r.it.eval("lookout::noaa give $id \\x00\\xffa 200 0; lookout::noaa give $id b 200 1");
+        _ = try r.it.eval("lookout::noaa give $id \\x00\\xffa 200 0; lookout::noaa give $id b 200 1 6162");
+        try testing.expectEqualStrings("mark 6162", x.order[0..x.order_len]);
         try testing.expectEqualStrings("\x00\xffab", x.body[0..x.body_len]);
         try testing.expectEqual(1, x.ends.load(.acquire));
         try testing.expectEqual(200, x.status);
@@ -2719,6 +2761,37 @@ test "the charts of NOAA: the script brings the files, and the service orders th
         x.held = true;
         _ = try r.it.eval("lookout::noaa check never; lookout::noaa update");
         try r.until("list [dict get [lookout::noaa state] check] [dict get [lookout::noaa state] outdated] [dict get [lookout::noaa state] withdrawn] [dict get [lookout::noaa state] waters]", "never 3 2 {d5 {charts 118 here 118 chosen 1} d17 {charts 118 here 0 chosen 0}}");
+        // On a network that can cost money no list comes by itself.
+        const asked = x.dues;
+        _ = try r.it.eval("lookout::noaa saves 1; lookout::noaa check daily");
+        try r.until("dict get [lookout::noaa state] check", "daily");
+        try testing.expectEqual(asked, x.dues);
+        _ = try r.it.eval("lookout::noaa saves 0; lookout::noaa saves 0; lookout::noaa check never");
+        try r.until("dict get [lookout::noaa state] check", "never");
+        try testing.expectEqual(asked + 2, x.dues);
+        // Nobody said yes yet, so a look asks for nothing.
+        _ = try r.it.eval("lookout::noaa look 1; lookout::noaa looks 1; lookout::noaa look 1");
+        try r.until("dict get [lookout::noaa state] looks", "1");
+        // With no chart open there is no view, and the overview still comes. The
+        // look changes no state, so the test waits for the order itself.
+        const look = "look 0.00 0.00 0.00 0.00 at 0.0";
+        for (0..10_000) |_| {
+            if (x.ordered(look)) break;
+            testing.io.sleep(.fromMilliseconds(1), .awake) catch {};
+        } else try testing.expectEqualStrings(look, x.order[0..x.order_len]);
+        // A chart that is open says where a better one is missing, and a new one too.
+        const lack = [_]c.NoaaMissing{.{ .box = .{ .west = -76.6, .south = 38.9, .east = -76.4, .north = 39 }, .scale = 12000, .coming = 1 }};
+        x.lacks = &lack;
+        for ([_][:0]const u8{ "lookout::chart open /a.pmtiles", "lookout::noaa looks 1", "lookout::chart open /b.pmtiles" }) |script| {
+            @atomicStore(usize, &r.core.betters, 0, .release);
+            _ = try r.it.eval(script);
+            for (0..400) |_| {
+                if (@atomicLoad(usize, &r.core.betters, .acquire) == 1) break;
+                try testing.io.sleep(.fromMilliseconds(5), .awake);
+            } else return error.NoMark;
+        }
+        try testing.expectEqual(c.Better{ .area = .{ .west = -76.6, .south = 38.9, .east = -76.4, .north = 39 }, .coming = 1 }, r.core.better);
+        x.lacks = &.{};
         try r.expect("expr {\"LookoutNoaa\" in $events}", "1");
         try r.expect("catch {lookout::noaa check weekly} m o; list $m [dict get $o -errorcode]", "{bad time \"weekly\": must be never, start, or daily} {LOOKOUT noaa ARGS}");
     }

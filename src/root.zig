@@ -999,7 +999,9 @@ pub const Lookout = struct {
     /// has to re-post them; comparing here is what notices.
     markers_scheme: ov.Scheme = .day,
     /// The charts that are known and not ready. Owned.
-    waits: []waiting.Area = &.{},
+    waits: []waiting.Mark = &.{},
+    /// The places that a better chart would show with more detail.
+    betters: []waiting.Mark = &.{},
     /// The views that their words and their outlines were placed for, and the
     /// palette of the words.
     words_at: ?waiting.Pose = null,
@@ -1940,16 +1942,30 @@ pub const Lookout = struct {
     /// Say on the chart where a chart is known and not ready. Takes the place
     /// of the list before it.
     pub fn setWaiting(self: *Lookout, areas: []const waiting.Area) void {
-        if (std.mem.eql(u8, std.mem.sliceAsBytes(areas), std.mem.sliceAsBytes(self.waits))) return;
-        const own = self.alloc.dupe(waiting.Area, areas) catch return;
-        self.alloc.free(self.waits);
-        self.waits = own;
+        const places = self.alloc.alloc(waiting.Mark, areas.len) catch return;
+        for (areas, places) |x, *m| m.* = .{ .area = x };
+        self.setMarks(&self.waits, places);
+    }
+
+    /// Say on the chart where a better one would show more. Takes the place of the
+    /// list before it, and owns `places`.
+    pub fn setBetter(self: *Lookout, places: []waiting.Mark) void {
+        self.setMarks(&self.betters, places);
+    }
+
+    fn setMarks(self: *Lookout, list: *[]waiting.Mark, places: []waiting.Mark) void {
+        const same = list.len == places.len and for (list.*, places) |x, y| {
+            if (!std.meta.eql(x, y)) break false;
+        } else true;
+        if (same) return self.alloc.free(places);
+        self.alloc.free(list.*);
+        list.* = places;
         self.outlines_at = null;
         self.postWaiting();
     }
 
     fn waitsMoved(self: *Lookout) bool {
-        if (self.waits.len == 0) return false;
+        if (self.waits.len + self.betters.len == 0) return false;
         const at = self.words_at orelse return true;
         return self.waits_scheme != self.overlayScheme() or at.wordsMoved(self.cam.*);
     }
@@ -1959,18 +1975,25 @@ pub const Lookout = struct {
         const scheme = self.overlayScheme();
         self.waits_scheme = scheme;
         self.words_at = waiting.Pose.of(cam);
-        const ink: [4]f64, const paper: [4]f64 = switch (scheme) {
-            .day => .{ .{ 0.45, 0.20, 0, 1 }, .{ 1, 1, 1, 0.9 } },
-            .dusk => .{ .{ 0.94, 0.63, 0.25, 1 }, .{ 0, 0, 0, 0.8 } },
-            .night => .{ .{ 0.49, 0.31, 0.03, 1 }, .{ 0, 0, 0, 0.8 } },
+        var inks: waiting.Inks = switch (scheme) {
+            .day => .{ .ink = .{ 0.45, 0.20, 0, 1 }, .paper = .{ 1, 1, 1, 0.9 } },
+            .dusk => .{ .ink = .{ 0.94, 0.63, 0.25, 1 }, .paper = .{ 0, 0, 0, 0.8 } },
+            .night => .{ .ink = .{ 0.49, 0.31, 0.03, 1 }, .paper = .{ 0, 0, 0, 0.8 } },
         };
+        for (ov.resolve(.better_chart, scheme), &inks.edge) |c, *to| to.* = c;
+        // The ground of the cards of the app. The color of the line is too dark for words at night.
+        const card = [4]f64{ 13.0 / 255.0, 18.0 / 255.0, 21.0 / 255.0, 1 };
+        inks.plate = if (scheme == .day) .{ 1, 1, 1, 1 } else card;
+        inks.better = if (scheme == .night) .{ 170.0 / 255.0, 183.0 / 255.0, 191.0 / 255.0, 1 } else inks.edge;
+        const all = std.mem.concat(self.alloc, waiting.Mark, &.{ self.waits, self.betters }) catch return;
+        defer self.alloc.free(all);
         var json = std.ArrayList(u8).empty;
         defer json.deinit(self.alloc);
-        waiting.labels(self.alloc, &json, self.waits, cam, ink, paper) catch return;
+        waiting.labels(self.alloc, &json, all, cam, inks) catch return;
         self.replaceSource(waiting_words, json.items);
         if (self.outlines_at) |at| if (!at.outlinesMoved(cam)) return;
         json.clearRetainingCapacity();
-        waiting.outlines(self.alloc, &json, self.waits, cam) catch return;
+        waiting.outlines(self.alloc, &json, all, cam) catch return;
         self.replaceSource(waiting_source, json.items);
         self.outlines_at = waiting.Pose.of(cam);
     }
@@ -2412,6 +2435,7 @@ pub const Lookout = struct {
         self.overlay.deinit();
         self.markers.deinit();
         self.alloc.free(self.waits);
+        self.alloc.free(self.betters);
         // BEFORE the links: the second handle's fetches are relayed through
         // them, and closing it cancels those.
         self.pictures.deinit(self);
@@ -5556,6 +5580,34 @@ test "a chart added to one that the compositor refuses shows, and the first alon
 
 test "a chart added to a good one shows where a person looked before, and the first does not blink" {
     try expectAddedChart(false);
+}
+
+test "the look for the charts of NOAA has the zooms at which the engine draws a chart" {
+    const alloc = std.testing.allocator;
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    // A coastal, an approach, and a harbor chart. Each one takes over at the last
+    // zoom of the one before.
+    var last: ?u8 = null;
+    inline for (.{ "US3CU1EF", "US4TE3W0", "US5OR2XF" }) |cell| {
+        try tmp.dir.writeFile(io, .{ .sub_path = cell ++ ".000", .data = @embedFile("cell_" ++ cell) });
+        const from = try std.fmt.allocPrintSentinel(alloc, ".zig-cache/tmp/{s}/" ++ cell ++ ".000", .{tmp.sub_path}, 0);
+        defer alloc.free(from);
+        var bytes: [*c]u8 = null;
+        var len: usize = 0;
+        var err: cc.tile57_error = undefined;
+        try std.testing.expect(cc.tile57_bake_chart_bytes(from.ptr, &bytes, &len, &err) == cc.TILE57_OK);
+        defer cc.tile57_free(bytes);
+        var chart: ?*cc.tile57_chart = null;
+        try std.testing.expect(cc.tile57_chart_open_bytes(bytes, len, &chart, &err) == cc.TILE57_OK);
+        defer cc.tile57_chart_close(chart);
+        var info: cc.tile57_info = undefined;
+        cc.tile57_chart_get_info(chart, &info);
+        try std.testing.expect(info.native_scale > 0);
+        if (last) |z| try std.testing.expectEqual(@as(f64, @floatFromInt(z)), noaa.shownFrom(@intCast(info.native_scale)));
+        last = info.max_zoom;
+    }
 }
 
 fn expectAddedChart(refused: bool) !void {

@@ -32,6 +32,9 @@ pub const run = command.area("noaa", .{
     .apply = apply,
     .update = update,
     .check = check,
+    .look = look,
+    .looks = looks,
+    .saves = saves,
     .stop = stop,
 });
 
@@ -49,7 +52,12 @@ pub const Noaa = struct {
     /// When the core gets the next chance to look for new editions. An app on a
     /// panel runs for weeks, and a boat finds its network again after days.
     due_at: i64 = std.math.maxInt(i64),
+    /// True on a network that can cost money. The list of NOAA has 10 MB, and the
+    /// look for new editions waits then.
+    saves: bool = false,
     pace: Pace = .{},
+    /// When a look tries again after a fault. The core wakes nobody for it.
+    again_at: i64 = std.math.maxInt(i64),
     const hour = 60 * 60 * 1000;
 
     pub fn open(x: *Noaa, ch: *Chart) void {
@@ -70,15 +78,24 @@ pub const Noaa = struct {
         if (x.seen != ch.library.changes or ch.clock() >= x.due_at) {
             x.seen = ch.library.changes;
             x.due_at = ch.clock() + hour;
-            _ = x.api.update_due(n);
+            x.due(n);
+            changed = true;
+        }
+        if (ch.clock() >= x.again_at) {
+            x.again_at = std.math.maxInt(i64);
             changed = true;
         }
         if (changed or x.pace.stands(ch.clock())) x.publish(ch);
     }
 
+    /// The look for new editions, when it is time for one.
+    fn due(x: *Noaa, n: *core.Noaa) void {
+        if (!x.saves) _ = x.api.update_due(n);
+    }
+
     /// When `step` has the next work with no call of the core.
     pub fn wake(x: *const Noaa) i64 {
-        return @min(x.due_at, x.pace.silentAt());
+        return @min(x.due_at, x.pace.silentAt(), x.again_at);
     }
 
     /// How fast this download goes. One that goes on after a start has bytes
@@ -134,8 +151,21 @@ pub const Noaa = struct {
 
     fn publish(x: *Noaa, ch: *Chart) void {
         if (x.n.load(.acquire) == null) return;
+        if (ch.h) |h| x.mark(ch, h);
         x.copyState(ch) catch return;
         ch.answers.changed(.{ .LookoutNoaa = true });
+    }
+
+    /// The chart says where a better one exists and does not draw.
+    pub fn mark(x: *Noaa, ch: *Chart, h: *core.Handle) void {
+        const n = x.n.load(.acquire) orelse return;
+        var list: [200]core.NoaaMissing = undefined;
+        var places: [list.len]core.Better = undefined;
+        const count = @min(x.api.look_missing(n, &list, list.len), list.len);
+        for (list[0..count], places[0..count]) |l, *p| {
+            p.* = .{ .area = .{ .west = l.box.west, .south = l.box.south, .east = l.box.east, .north = l.box.north }, .coming = l.coming };
+        }
+        ch.api.set_better(h, &places, count);
     }
 
     fn copyState(x: *Noaa, ch: *Chart) Allocator.Error!void {
@@ -145,6 +175,7 @@ pub const Noaa = struct {
         const a = arena.allocator();
         var s: core.NoaaState = .{};
         x.api.poll(n, &s);
+        x.again_at = if (s.look_wait_s > 0) ch.clock() + @as(i64, s.look_wait_s) * 1000 else std.math.maxInt(i64);
         var all: ?[*]const core.NoaaRegion = null;
         const count = x.api.regions(&all);
         const waters = try a.alloc(Data.Field, count);
@@ -164,33 +195,43 @@ pub const Noaa = struct {
                 },
             };
         }
-        const list = try a.dupe(Data, &.{.{ .dict = try a.dupe(Data.Field, &.{
-            .{ "catalog", .{ .int = s.have_catalog } },
-            .{ "reading", .{ .int = @intFromBool(s.phase == .reading) } },
-            .{ "problem", .{ .text = try a.dupe(u8, std.mem.sliceTo(&s.catalog_error, 0)) } },
-            .{ "work", .{ .text = @tagName(s.outcome) } },
-            .{ "loading", .{ .int = @intFromBool(s.phase == .loading) } },
-            .{ "done", .{ .int = s.done } },
-            .{ "total", .{ .int = s.total } },
-            .{ "failed", .{ .int = s.failed } },
-            .{ "bytes", .{ .int = @intCast(s.bytes_done) } },
-            .{ "size", .{ .int = @intCast(s.bytes_total) } },
-            .{ "preparing", .{ .int = s.preparing } },
-            .{ "prepared", .{ .int = s.prepared } },
-            .{ "toprepare", .{ .int = s.to_prepare } },
-            .{ "left", .{ .int = x.pace.left(&s, ch.clock()) } },
-            .{ "waits", .{ .int = @intFromBool(x.pace.waits) } },
-            .{ "bands", try ch.library.bandData(a, &s.band_done, &s.band_total) },
-            .{ "reason", .{ .text = try a.dupe(u8, std.mem.sliceTo(&s.err, 0)) } },
-            .{ "run", .{ .int = s.run } },
-            .{ "removing", .{ .int = s.removing } },
-            .{ "check", .{ .text = cadences[@intCast(std.math.clamp(x.api.update_check(n), 0, 2))] } },
-            .{ "checking", .{ .int = s.update_checking } },
-            .{ "checked", .{ .int = s.update_checked_at } },
-            .{ "outdated", .{ .int = x.api.outdated(n) } },
-            .{ "withdrawn", .{ .int = x.api.withdrawn(n) } },
-            .{ "waters", .{ .dict = waters } },
-        }) }});
+        const list = try a.dupe(Data, &.{.{
+            .dict = try a.dupe(Data.Field, &.{
+                .{ "catalog", .{ .int = s.have_catalog } },
+                .{ "reading", .{ .int = @intFromBool(s.phase == .reading) } },
+                .{ "problem", .{ .text = try a.dupe(u8, std.mem.sliceTo(&s.catalog_error, 0)) } },
+                .{ "work", .{ .text = @tagName(s.outcome) } },
+                .{ "loading", .{ .int = @intFromBool(s.phase == .loading) } },
+                .{ "done", .{ .int = s.done } },
+                .{ "total", .{ .int = s.total } },
+                .{ "failed", .{ .int = s.failed } },
+                .{ "bytes", .{ .int = @intCast(s.bytes_done) } },
+                .{ "size", .{ .int = @intCast(s.bytes_total) } },
+                .{ "preparing", .{ .int = s.preparing } },
+                .{ "prepared", .{ .int = s.prepared } },
+                .{ "toprepare", .{ .int = s.to_prepare } },
+                .{ "left", .{ .int = x.pace.left(&s, ch.clock()) } },
+                .{ "waits", .{ .int = @intFromBool(x.pace.waits) } },
+                .{ "bands", try ch.library.bandData(a, &s.band_done, &s.band_total) },
+                .{ "reason", .{ .text = try a.dupe(u8, std.mem.sliceTo(&s.err, 0)) } },
+                .{ "run", .{ .int = s.run } },
+                .{ "removing", .{ .int = s.removing } },
+                .{ "check", .{ .text = cadences[@intCast(std.math.clamp(x.api.update_check(n), 0, 2))] } },
+                .{ "checking", .{ .int = s.update_checking } },
+                .{ "checked", .{ .int = s.update_checked_at } },
+                .{ "outdated", .{ .int = x.api.outdated(n) } },
+                .{ "withdrawn", .{ .int = x.api.withdrawn(n) } },
+                .{ "looks", .{ .int = x.api.looks(n) } },
+                .{ "look", .{ .text = @tagName(s.look) } },
+                // When the list of charts came, in seconds
+                .{ "listed", .{ .int = s.checked_at } },
+                .{ "lacks", .{ .int = s.look_missing } },
+                .{ "again", .{ .int = s.look_wait_s } },
+                // The work came by itself, and nobody ordered it.
+                .{ "own", .{ .int = s.look_run } },
+                .{ "waters", .{ .dict = waters } },
+            }),
+        }});
         x.state.put(&arena, list);
     }
 
@@ -249,14 +290,17 @@ fn loader(c: Call) Result {
 }
 
 fn give(c: Call) Result {
-    try c.count(4, 4, "id bytes status done");
+    try c.count(4, 5, "id bytes status done ?mark?");
     const x = &command.app.chart.noaa;
     const id: u64 = @bitCast(try c.whole(0));
     const bytes = try ztcl.more.toBytes(c.it, try c.text(1));
     const status = std.math.cast(c_int, try c.whole(2)) orelse 0;
     const done = try c.boolean(3);
+    const mark = if (c.args.len > 4) try c.it.alloc().dupeSentinel(u8, try c.text(4), 0) else null;
     // The core copies the bytes, and takes no lock.
-    if (x.n.load(.acquire)) |n| x.api.http_respond_chunk(n, id, bytes.ptr, bytes.len, status, @intFromBool(done));
+    const n = x.n.load(.acquire) orelse return .empty;
+    if (mark) |m| x.api.http_respond_mark(n, id, m);
+    x.api.http_respond_chunk(n, id, bytes.ptr, bytes.len, status, @intFromBool(done));
     return .empty;
 }
 
@@ -295,6 +339,25 @@ fn check(c: Call) Result {
     return c.fail("ARGS", "bad time \"{s}\": must be never, start, or daily", .{word});
 }
 
+fn looks(c: Call) Result {
+    try c.count(1, 1, "bool");
+    try command.app.chart.keep(looksJob, try c.boolean(0));
+    return .empty;
+}
+
+/// 1 on a network that can cost money: no look for new editions by itself.
+fn saves(c: Call) Result {
+    try c.count(1, 1, "bool");
+    try command.app.chart.act(savesJob, try c.boolean(0));
+    return .empty;
+}
+
+fn look(c: Call) Result {
+    try c.count(1, 1, "bool");
+    try command.app.chart.act(lookJob, try c.boolean(0));
+    return .empty;
+}
+
 fn stop(c: Call) Result {
     try c.count(0, 0, "");
     try command.app.chart.act(stopJob, {});
@@ -321,7 +384,7 @@ fn loaderJob(ch: *Chart, words: []const u8) void {
     x.api.set_http_provider(n, Noaa.get, Noaa.cancel, Chart.wake, ch);
     // A download that the last run of the app did not finish goes on.
     if (x.folder) |folder| x.api.@"resume"(n, folder);
-    _ = x.api.update_due(n);
+    x.due(n);
     x.publish(ch);
 }
 fn refreshJob(ch: *Chart, _: void) void {
@@ -342,9 +405,61 @@ fn checkJob(ch: *Chart, cadence: c_int) void {
     const x = &ch.noaa;
     if (x.n.load(.acquire)) |n| {
         x.api.set_update_check(n, cadence);
-        if (!ch.closes) _ = x.api.update_due(n);
+        if (!ch.closes) x.due(n);
     }
     x.publish(ch);
+}
+fn looksJob(ch: *Chart, on: bool) void {
+    if (ch.noaa.n.load(.acquire)) |n| ch.noaa.api.set_looks(n, @intFromBool(on));
+    ch.noaa.publish(ch);
+}
+fn savesJob(ch: *Chart, on: bool) void {
+    const x = &ch.noaa;
+    if (x.saves == on) return;
+    x.saves = on;
+    if (x.n.load(.acquire)) |n| x.due(n);
+    x.publish(ch);
+}
+/// The charts of what the screen shows, or no more of them.
+fn lookJob(ch: *Chart, on: bool) void {
+    const x = &ch.noaa;
+    const n = x.n.load(.acquire) orelse return;
+    const folder = x.folder orelse return;
+    if (!on and ch.h == null) x.api.look(n, null, 0, folder) else if (!on or x.api.looks(n) != 0) {
+        var v: core.View = .{};
+        // With no chart open there is no view, and only the overview comes.
+        const box: core.NoaaBox = if (ch.h) |h| box: {
+            ch.api.get_view(h, &v);
+            break :box seen(ch, h, v);
+        } else .{ .west = 0, .south = 0, .east = 0, .north = 0 };
+        // With no folder it only says what is missing here.
+        x.api.look(n, &box, if (ch.h == null) 0 else v.zoom, if (on) folder else "");
+    } else return;
+    x.publish(ch);
+}
+
+/// The box around the four corners of the screen, which can be turned.
+fn seen(ch: *Chart, h: *core.Handle, v: core.View) core.NoaaBox {
+    const w: f32 = @floatFromInt(ch.size.w);
+    const high: f32 = @floatFromInt(ch.size.h);
+    var b: core.NoaaBox = .{ .west = v.lon, .south = v.lat, .east = v.lon, .north = v.lat };
+    for ([_][2]f32{ .{ 0, 0 }, .{ w, 0 }, .{ 0, high }, .{ w, high } }) |p| {
+        var lon: f64 = 0;
+        var lat: f64 = 0;
+        ch.api.screen_to_geo(h, p[0], p[1], &lon, &lat);
+        // From the middle, so the 180th meridian is no edge.
+        const x = v.lon + @mod(lon - v.lon + 540, 360) - 180;
+        b.west = @min(b.west, x);
+        b.east = @max(b.east, x);
+        b.south = @min(b.south, lat);
+        b.north = @max(b.north, lat);
+    }
+    // The world is 512 points wide at zoom 0. A corner far out is on its other side.
+    if (@max(w, high) > 512 * std.math.exp2(v.zoom) / 3) {
+        b.west = -180;
+        b.east = 180;
+    }
+    return b;
 }
 fn stopJob(ch: *Chart, _: void) void {
     if (ch.noaa.n.load(.acquire)) |n| ch.noaa.api.cancel(n);

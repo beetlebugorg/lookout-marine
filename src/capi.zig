@@ -781,6 +781,19 @@ export fn lookout_set_waiting(h: ?*lookout, areas: ?[*]const @import("waiting.zi
     l.setWaiting(if (areas) |a| a[0..n] else &.{});
 }
 
+/// lookout_better of lookout.h
+const Better = extern struct { area: @import("waiting.zig").Area, coming: u8 };
+
+/// The places that a better chart would show with more detail. See lookout.h.
+export fn lookout_set_better(h: ?*lookout, places: ?[*]const Better, n: usize) void {
+    const l = locked(h);
+    defer l.apiUnlock();
+    const list: []const Better = if (places) |p| p[0..n] else &.{};
+    const marks = l.alloc.alloc(@import("waiting.zig").Mark, list.len) catch return;
+    for (list, marks) |x, *m| m.* = .{ .area = x.area, .kind = if (x.coming != 0) .coming else .not_here };
+    l.setBetter(marks);
+}
+
 comptime {
     _ = lookout_open;
     // A Zig build emits a part's exports only when it analyses the file, and a

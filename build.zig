@@ -603,7 +603,7 @@ pub fn build(b: *std.Build) void {
     test_mod.addImport("owned", owned_mod);
     cfg.apply(test_mod, true);
     test_mod.addImport("environ", environ_mod);
-    for ([_][]const u8{ "US4TE3W0", "US5OR2XF" }) |cell| {
+    for ([_][]const u8{ "US3CU1EF", "US4TE3W0", "US5OR2XF" }) |cell| {
         test_mod.addAnonymousImport(b.fmt("cell_{s}", .{cell}), .{
             .root_source_file = b.path(b.fmt("test/cells/{s}.000", .{cell})),
         });
@@ -638,6 +638,7 @@ pub fn build(b: *std.Build) void {
         "src/settings.zig",
         "src/clock.zig",
         "src/background.zig",
+        "src/diskroom.zig",
         "src/cachedir.zig",
         "src/chartsets.zig",
         "src/plugins.zig",

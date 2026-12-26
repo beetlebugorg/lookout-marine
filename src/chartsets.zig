@@ -355,6 +355,13 @@ pub const Sets = struct {
         return self.scans;
     }
 
+    /// True when no scan runs or waits, so the list says what is on the disk.
+    pub fn quiet(self: *Sets) bool {
+        self.mu.lock();
+        defer self.mu.unlock();
+        return !self.running and self.queue.items.len == 0;
+    }
+
     /// Whether a scan of `path` numbered above `after` has been read into its
     /// row.
     pub fn scannedSince(self: *Sets, path: []const u8, after: u64) ScanState {

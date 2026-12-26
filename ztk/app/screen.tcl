@@ -156,6 +156,7 @@ proc screen::open {} {
     if {[tk windowingsystem] eq "aqua"} { proc ::tk::mac::ShowPreferences {} { page::open Settings } }
     alarm::watch screen::layout
     noaa::start
+    looks::start
     online::credit .credit
     online::start
     ready::watch

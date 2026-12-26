@@ -10,6 +10,8 @@ namespace eval noaa {
     # The waters that a person chose on the page, and 1 when they did
     variable picked {}
     variable touched 0
+    # The waters of the last order
+    variable ordered {}
     # What `picked` costs: {FOR DICT}, and the choice that the core counts now
     variable cost {}
     variable asked {}
@@ -17,6 +19,8 @@ namespace eval noaa {
     variable stale 0
     variable slow 0
     variable agreed 0
+    # What a person wanted to do, before the three rules
+    variable agrees noaa::Get
     # The counts of new editions and withdrawn charts that a person has seen on the page
     variable seen {0 0}
     # The water that a person ordered last, to look at when its charts are here
@@ -35,6 +39,8 @@ page::define Terms noaa::Terms noaa::Title
 proc noaa::Title {} { return "Charts from NOAA" }
 
 proc noaa::start {} {
+    # Before the loader, which looks for new editions at once
+    looks::Save
     ::lookout::noaa loader noaa::Load
     app::on . <<LookoutNoaa>> noaa::Changed
     app::on . <<LookoutLibrary>> noaa::Changed
@@ -60,7 +66,14 @@ proc noaa::Look {} {
     # The core calls a water chosen when all of its charts are here or on their way.
     # A choice of this person stays while the app works on it.
     if {!$touched || ![Busy $s]} { set touched 0; set picked [Chosen $s] }
-    if {$s ne "" && ![dict get $s catalog]} { ::lookout::noaa refresh }
+    # When some charts of a water did not come, it is not whole, and so not chosen.
+    # It stays on, so that `Get them` gets the rest.
+    variable ordered
+    if {$s ne "" && ![Busy $s] && ![dict get $s own] && [dict get $s failed]} {
+        foreach id $ordered { if {$id ni $picked} { lappend picked $id; set touched 1 } }
+        set picked [InOrder $picked]
+    }
+    if {$s ne "" && ![dict get $s catalog] && ![looks::Costly]} { ::lookout::noaa refresh }
 }
 
 proc noaa::Chosen {s} {
@@ -71,7 +84,8 @@ proc noaa::here {} {
     foreach s [::lookout::library list] { if {[dict get $s noaa]} { return 1 } }
     return 0
 }
-proc noaa::Busy {s} { expr {$s ne "" && [dict get $s work] eq "running"} }
+# Charts that come by themselves give way to what a person orders.
+proc noaa::Busy {s} { expr {$s ne "" && [dict get $s work] eq "running" && ![dict get $s own]} }
 
 # 1 when there is nothing to order: the work has begun, or all is here.
 proc noaa::Ready {} {
@@ -97,7 +111,7 @@ proc noaa::Changed {} {
 proc noaa::Old {} {
     set s [::lookout::noaa state]
     if {$s eq "" || [Busy $s]} { return {0 0} }
-    list [dict get $s outdated] [dict get $s withdrawn]
+    list [expr {[looks::Comes $s] ? 0 : [dict get $s outdated]}] [dict get $s withdrawn]
 }
 
 # The line at the top says it until a person has seen it on the page.
@@ -122,7 +136,7 @@ proc noaa::Page {} {
     variable about
     set s [::lookout::noaa state]
     if {$s eq ""} { page::say "This device gives the app no folder for its charts."; return }
-    set old [dict get $s outdated]
+    set old [lindex [Old] 0]
     after idle noaa::Tell
     if {$old && ![Busy $s]} {
         page::state "NOAA has new editions" "Of [charts::Count $old chart] on this device" "" none
@@ -132,6 +146,8 @@ proc noaa::Page {} {
     if {$gone && ![Busy $s]} {
         page::state "NOAA has withdrawn [charts::Count $gone chart]" "[expr {$gone == 1 ? "It gets" : "They get"}] no updates any more." "" bad
     }
+    looks::Switch $s
+    page::head "Get a water before you leave"
     lassign [page::own map] w new
     if {$new} { Map $w }
     Marks $w
@@ -146,8 +162,8 @@ proc noaa::Page {} {
     if {[here]} {
         page::head "Look for new editions"
         page::pick "" "" {never Never start "Each start" daily "Each day"} [dict get $s check] {::lookout::noaa check}
-        page::say [Looked $s]
-        if {![Busy $s] && [dict get $s catalog]} { page::buttons {{"Get all of them again" noaa::Again}} }
+        page::say "[Looked $s][expr {[dict get $s check] ne "never" && [looks::Costly] ? " Not over a network that can cost money." : ""}]"
+        if {![Busy $s] && [dict get $s catalog]} { page::buttons [list [list "Look now[Large]" {::lookout::noaa refresh}] {"Get all of them again" noaa::Again}] }
     }
     page::foot
     Foot $s
@@ -170,17 +186,22 @@ proc noaa::Foot {s} {
         set cost {}
         lassign [Far $s] done total text
         page::bar $done $total $text
-        page::buttons {{Stop {::lookout::noaa stop}}}
+        page::buttons {{Stop looks::Stop}}
         return
     }
     if {![dict get $s catalog]} {
+        if {![dict get $s reading] && [dict get $s problem] eq "" && [looks::Costly]} {
+            page::say "This network can cost money, so the app did not ask NOAA for the list of charts."
+            page::buttons [list [list "Get the list[Large]" {::lookout::noaa refresh} main]]
+            return
+        }
         if {[dict get $s reading] || [dict get $s problem] eq ""} { page::say "Asking NOAA for the list of charts…"; return }
         page::state "The list of charts did not come" "[Sentence [dict get $s problem]] Look at the connection to the internet." "" bad
-        page::buttons {{"Try again" {::lookout::noaa refresh} main}}
+        page::buttons [list [list "Try again[Large]" {::lookout::noaa refresh} main]]
         return
     }
-    if {[dict get $s work] in {failed refused}} { page::state "The charts did not come" [Sentence [dict get $s reason]] "" bad } \
-    elseif {[dict get $s failed]} { page::state "[charts::Count [dict get $s failed] chart] did not come" "Choose them again to get the rest." "" bad }
+    if {[dict get $s own]} {} elseif {[dict get $s work] in {failed refused}} { page::state "The charts did not come" [Sentence [dict get $s reason]] "" bad } \
+    elseif {[dict get $s failed]} { page::state "[charts::Count [dict get $s failed] chart] did not come" "Press Get them to get the rest." "" bad }
     Count
     # The count of the choice before stays for a moment. Most counts are done then,
     # and the page does not jump at each press. `Get` waits for the right count.
@@ -203,6 +224,8 @@ proc noaa::Foot {s} {
         page::say "[charts::Count [dict get $c here] chart], all here"
     }
 }
+# How much the list of NOAA is, where that can cost money
+proc noaa::Large {} { expr {[looks::Costly] ? ", 10 MB" : ""} }
 proc noaa::Sentence {text} {
     if {$text eq ""} { return "" }
     string cat [string toupper $text 0 0] [expr {[string index $text end] in {. !} ? "" : "."}]
@@ -216,13 +239,12 @@ proc noaa::Names {ids} {
 proc noaa::Pick {id on} {
     variable picked
     variable touched 1
-    # In the order of the list, so one choice has one text
-    set picked [lmap r [::lookout::noaa regions] {
-        set r [dict get $r id]
-        if {!($r eq $id ? $on : $r in $picked)} continue
-        set r
-    }]
+    set picked [InOrder [expr {$on ? [list {*}$picked $id] : [lsearch -all -inline -not -exact $picked $id]}]]
     page::refresh Waters
+}
+# The waters in the order of the list, so one choice has one text
+proc noaa::InOrder {ids} {
+    lmap r [::lookout::noaa regions] { if {[dict get $r id] ni $ids} continue; dict get $r id }
 }
 
 proc noaa::Count {} {
@@ -256,7 +278,7 @@ proc noaa::Get {} {
     variable cost
     variable agreed
     if {[lindex $cost 0] ne $picked} return
-    if {[dict get [lindex $cost 1] charts] && !$agreed && ![here]} { page::go Terms; return }
+    if {[dict get [lindex $cost 1] charts] && !$agreed && ![here]} { agree noaa::Get; return }
     set gone [dict get [lindex $cost 1] gone]
     if {$gone ne ""} {
         set answer [tk_messageBox -type okcancel -default cancel -icon question -title "Take away" -message "Take [Names $gone] away?" \
@@ -273,6 +295,7 @@ proc noaa::Apply {args} {
     set here [Chosen [::lookout::noaa state]]
     set aim [lindex [lmap id $picked { if {$id in $here} continue; set id }] 0]
     ready::order
+    variable ordered $picked
     ::lookout::noaa apply $picked {*}$args
     if {[page::at] eq "Waters"} setup::next
 }
@@ -314,10 +337,12 @@ proc noaa::Terms {} {
     page::foot
     page::buttons {{"No, go back" page::back} {"I agree" noaa::Agree main}}
 }
+proc noaa::agree {next} { variable agrees $next; page::go Terms }
 proc noaa::Agree {} {
     variable agreed 1
+    variable agrees
     page::back
-    Get
+    $agrees
 }
 proc noaa::Read {} {
     variable agreement
@@ -343,8 +368,13 @@ proc noaa::Progress {} {
     set s [::lookout::noaa state]
     if {$s eq ""} { return {state idle} }
     set p [dict create state [dict get {none idle running working done done empty done stopped stopped failed failed refused failed} [dict get $s work]] \
-        path "Charts from NOAA" reason [dict get $s reason] stop {::lookout::noaa stop}]
+        path "Charts from NOAA" reason [dict get $s reason] stop looks::Stop]
     lassign [Far $s] done total text
+    if {[dict get $s own]} {
+        # Nobody ordered it, so an end without charts is no news. The page says it.
+        if {[dict get $p state] eq "failed"} { dict set p state stopped }
+        if {[dict get $s lacks]} { set text "Getting [charts::Count [dict get $s lacks] chart] for this place" }
+    }
     dict set p done $done
     dict set p total $total
     dict set p text $text
