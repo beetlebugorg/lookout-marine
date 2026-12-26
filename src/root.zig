@@ -5492,6 +5492,34 @@ test "a chart added to a good one shows where a person looked before, and the fi
     try expectAddedChart(false);
 }
 
+test "the look for the charts of NOAA has the zooms at which the engine draws a chart" {
+    const alloc = std.testing.allocator;
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    // A coastal, an approach, and a harbor chart. Each one takes over at the last
+    // zoom of the one before.
+    var last: ?u8 = null;
+    inline for (.{ "US3CU1EF", "US4TE3W0", "US5OR2XF" }) |cell| {
+        try tmp.dir.writeFile(io, .{ .sub_path = cell ++ ".000", .data = @embedFile("cell_" ++ cell) });
+        const from = try std.fmt.allocPrintSentinel(alloc, ".zig-cache/tmp/{s}/" ++ cell ++ ".000", .{tmp.sub_path}, 0);
+        defer alloc.free(from);
+        var bytes: [*c]u8 = null;
+        var len: usize = 0;
+        var err: cc.tile57_error = undefined;
+        try std.testing.expect(cc.tile57_bake_chart_bytes(from.ptr, &bytes, &len, &err) == cc.TILE57_OK);
+        defer cc.tile57_free(bytes);
+        var chart: ?*cc.tile57_chart = null;
+        try std.testing.expect(cc.tile57_chart_open_bytes(bytes, len, &chart, &err) == cc.TILE57_OK);
+        defer cc.tile57_chart_close(chart);
+        var info: cc.tile57_info = undefined;
+        cc.tile57_chart_get_info(chart, &info);
+        try std.testing.expect(info.native_scale > 0);
+        if (last) |z| try std.testing.expectEqual(@as(f64, @floatFromInt(z)), noaa.shownFrom(@intCast(info.native_scale)));
+        last = info.max_zoom;
+    }
+}
+
 fn expectAddedChart(refused: bool) !void {
     const alloc = std.testing.allocator;
     const io = std.testing.io;
