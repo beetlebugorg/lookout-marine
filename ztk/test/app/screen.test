@@ -633,7 +633,7 @@ test pick.cross-13 {one question at a time, and at most ten in a second} -body {
     }
     list $::most [expr {$::count >= 4 && $::count <= 11}]
 } -result {1 1}
-test pick.cross-14 {a long name has two lines, and an alarm goes before the line} -body {
+test pick.cross-14 {a long name has three lines, and an alarm stands below the line} -body {
     screen_on phone objects [list $light] follow off
     wm geometry . 320x568
     at_rest
@@ -648,7 +648,7 @@ test pick.cross-14 {a long name has two lines, and an alarm goes before the line
     core::tell Alerts
     drive::Settle
     lappend out [winfo ismapped .alert] [wrong]
-} -result {1 56 {} 1 {}}
+} -result {1 76 {} 1 {}}
 
 test pick.fade-1 {a finger and a wheel on the fade scroll the report, and it goes at the end} -body {
     set rows [lmap n {1 2 3 4 5 6 7 8 9 10 11 12 13 14 15} { list label "Row $n" value "Value $n" depth 0 file "" }]
@@ -3770,17 +3770,19 @@ test window.loader-2 {the line at the top says the work on the first charts, a p
     drive::Settle
     lappend out [page::at] [winfo ismapped .what]
 } -result {0 {Preparing charts, 120 of 939} 0 {} {Depth 1.8 to 3.6 m} 1 {Preparing charts, 120 of 939} Charts 0}
-test hud.what-1 {a long name gets a second line, and a longer one keeps its number} -body {
+test hud.what-1 {a long name gets a second and a third line, and a longer one keeps its number} -body {
     lmap {room name about} {
         400 "Eastport Harbor Entrance Light 5" "Fl G 4s"
         300 "Eastport Harbor Entrance Light 5" "Fl G 4s 4.5m 4M"
         216 "Eastport Harbor Entrance Light 5" "Fl G 4s"
         216 "Annapolis Harbor Channel Lighted Buoy 14" ""
         216 "The very long name of a light at the end of a very long pier Light 5" ""
+        216 "The very long name of a light at the end of a very long pier in the harbor of Annapolis Light 5" ""
+        216 "Dangerous submerged wreck in channel" ""
         216 Wreck ""
         170 "Harbor Entrance Light 5" ""
     } { set text [hud::Fitted $room $name $about]; list $text [expr {[tcl::mathfunc::max {*}[lmap l [split $text \n] { font measure {Inter -16 bold} $l }]] <= $room}] }
-} -result [list {{Eastport Harbor Entrance Light 5 · Fl G 4s} 1} {{Eastport Harbor Entrance Light 5} 1} "{Eastport Harbor Entrance\nLight 5} 1" "{Annapolis Harbor Channel\nLighted Buoy 14} 1" "{The very long name of a\nlight at the end of… Light 5} 1" {Wreck 1} "{Harbor Entrance\nLight 5} 1"]
+} -result [list {{Eastport Harbor Entrance Light 5 · Fl G 4s} 1} {{Eastport Harbor Entrance Light 5} 1} "{Eastport Harbor Entrance\nLight 5} 1" "{Annapolis Harbor Channel\nLighted Buoy 14} 1" "{The very long name of a\nlight at the end of a very\nlong pier Light 5} 1" "{The very long name of a\nlight at the end of a very\nlong pier in the… Light 5} 1" "{Dangerous submerged\nwreck in channel} 1" {Wreck 1} "{Harbor Entrance\nLight 5} 1"]
 
 # The width, the height, and the corner of the line, less those at the start
 proc grown {} { lmap a [box .what] b $::start { expr {$a - $b} } }

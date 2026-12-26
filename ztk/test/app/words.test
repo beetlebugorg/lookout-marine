@@ -57,3 +57,53 @@ proc cut {} {
 foreach {n scale} {1 1.0 2 1.15 3 1.5} {
     test app.words-$n "each word is whole with text of $scale" -setup { textsize $scale } -body { walk $::states cut {320x568 390x844 800x480 1280x800} } -cleanup { textsize 1.0 } -result {}
 }
+
+# The line at the top has the name of a danger, and no word of it may go away. The
+# largest size here is one of those for people who see little.
+test app.words-4 {the name of a danger is whole in the smallest window, also with text of 2.0} -body {
+    set out {}
+    foreach scale {1.0 1.15 1.5 2.0} {
+        textsize $scale
+        foreach name {"Dangerous submerged wreck in channel" "Isolated danger mark, rock awash"} {
+            screen_on phone objects [list [thing $name class WRECKS]] follow off
+            wm geometry . 320x568
+            drive::Settle
+            event generate .chart <<ChartMoved>> -data touch
+            drive::Settle
+            wait 400
+            set says [string map {\n " "} [.what.name cget -text]]
+            if {[winfo reqwidth .what.name] > [winfo width .what.name] + 1} { lappend out "$scale: $name needs [winfo reqwidth .what.name] and has [winfo width .what.name]" }
+            # An alarm lies on no word of it. With no room for both, the alarm has the
+            # place alone, and the name comes back after it.
+            set ::core::alerts [list [danger 1 alarm ANNE]]
+            core::tell Alerts
+            drive::Settle
+            wait 400
+            if {![winfo ismapped .alert]} { lappend out "$scale: no alarm" }
+            if {[winfo ismapped .what]} {
+                if {[winfo rooty .alert] < [winfo rooty .what] + [winfo height .what] && [winfo rooty .what] < [winfo rooty .alert] + [winfo height .alert]} { lappend out "$scale: the alarm lies on $name" }
+            } elseif {$scale < 1.5} { lappend out "$scale: the alarm takes $name away" }
+            set ::core::alerts {}
+            core::tell Alerts
+            drive::Settle
+            wait 400
+            if {![winfo ismapped .what] || [string map {\n " "} [.what.name cget -text]] ne $says} { lappend out "$scale: $name does not come back" }
+            if {$says ne $name} { lappend out "$scale: $says" }
+        }
+        hud::status chart "Preparing charts, 12 of 42"
+        set text [hud::Fitted 240 "Preparing charts, 12 of 42" ""]
+        if {[string map {\n " "} $text] ne "Preparing charts, 12 of 42"} { lappend out "$scale: $text" }
+    }
+    set out
+} -cleanup { textsize 1.0 } -result {}
+
+test app.words-5 {a line is never wider than its room, also with one long word} -body {
+    set out {}
+    foreach scale {1.0 1.5 2.0 3.0} {
+        textsize $scale
+        foreach room {120 170 240} { foreach name {"Leuchtfeuerverwaltungsgebiet" "Dangerous Leuchtfeuerverwaltungsgebiet in the channel near Buoy 14"} {
+            foreach line [split [hud::Fitted $room $name ""] \n] { if {![hud::Fits $room $line]} { lappend out "$scale $room: $line" } }
+        } }
+    }
+    set out
+} -cleanup { textsize 1.0 } -result {}
