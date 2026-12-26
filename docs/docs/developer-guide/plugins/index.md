@@ -8,7 +8,7 @@ A plugin adds something of your own to Lookout: a panel, a line on the chart, a 
 
 ![The plugin of the guide: a ring around the boat, and its panel](../../img/plugin-ring.webp)
 
-[Build your first plugin](build-your-first.md) makes the ring of this picture in 55 lines.
+[Build your first plugin](build-your-first.md) makes the ring of this picture in 54 lines.
 
 ## What a plugin can do
 
