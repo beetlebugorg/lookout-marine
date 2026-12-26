@@ -3179,13 +3179,14 @@ pub const Lookout = struct {
     }
 
     /// What lies on a way, from the thread of `lookahead`. It takes no api_mu.
-    fn askWay(ctx: *anyopaque, points: []const cc.tile57_way_point, boat: *const cc.tile57_vessel, cb: *const cc.tile57_way_cb) bool {
+    fn askWay(ctx: *anyopaque, points: []const cc.tile57_way_point, boat: *const cc.tile57_vessel, cb: *const cc.tile57_way_cb) lookahead.Answer {
         const self: *Lookout = @ptrCast(@alignCast(ctx));
         // Shared, as for a tile: it only reads the charts.
         self.engine_mu.lockShared();
         defer self.engine_mu.unlockShared();
         var err: cc.tile57_error = undefined;
-        return cc.tile57_compose_way(self.compose orelse return false, points.ptr, points.len, boat, cb, &err) == cc.TILE57_OK;
+        const compose = self.compose orelse return .closed;
+        return if (cc.tile57_compose_way(compose, points.ptr, points.len, boat, cb, &err) == cc.TILE57_OK) .given else .failed;
     }
 
     fn tellBoat(self: *Lookout, ps: *PluginSystem) void {

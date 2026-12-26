@@ -14,6 +14,8 @@ const Broker = phost.broker.Broker;
 const Raised = phost.broker.alerts.Raised;
 
 pub const key = "lookout:ahead";
+/// The note that nobody looks ahead. It has a key of its own, as it is no danger.
+pub const blind_key = "lookout:ahead:blind";
 pub const over = "It is not ahead any more.";
 /// Nobody asked any more, so nobody knows whether the danger is ahead.
 pub const off = "This warning is off now.";
@@ -29,10 +31,14 @@ pub const Settings = struct {
     feet: bool = false,
 };
 
-/// The chart. `ask` gives false when it cannot say what is there.
+/// What the chart gives for a way. `closed` is no chart at all, or one that opens now.
+/// With `failed` it cannot say what is there.
+pub const Answer = enum { given, closed, failed };
+
+/// The chart
 pub const Chart = struct {
     ctx: *anyopaque,
-    ask: *const fn (ctx: *anyopaque, points: []const cc.tile57_way_point, boat: *const cc.tile57_vessel, cb: *const cc.tile57_way_cb) bool,
+    ask: *const fn (ctx: *anyopaque, points: []const cc.tile57_way_point, boat: *const cc.tile57_vessel, cb: *const cc.tile57_way_cb) Answer,
 };
 
 /// The finds of one look that can be a warning, the first ones of the way. A harbor has
@@ -83,6 +89,9 @@ const gap_room = 10;
 /// So many looks without a position are no gap between two reports.
 const lost_looks = 3;
 
+/// So many looks without an answer of the chart are no short wait: half a minute.
+const dumb_looks = 15;
+
 pub const Look = struct {
     vessels: *phost.store.Store,
     br: *Broker,
@@ -98,6 +107,12 @@ pub const Look = struct {
     lost: u16 = 0,
     /// For how many looks the chart gave no answer
     dumb: u8 = 0,
+    /// For how many looks the chart failed
+    fails: u8 = 0,
+    /// For how many looks the chart gave an answer
+    good: u8 = 0,
+    /// The note that nobody looks ahead is up.
+    blind: bool = false,
     up: bool = false,
     stopping: std.atomic.Value(bool) = .init(false),
     thread: ?std.Thread = null,
@@ -155,13 +170,24 @@ pub const Look = struct {
         var finds: Finds = .{ .high = s.height != null, .rules = rules, .warned = warned };
         const vessel: cc.tile57_vessel = .{ .safety_contour_m = s.contour, .height_m = s.height orelse 0 };
         const cb: cc.tile57_way_cb = .{ .ctx = &finds, .find = Finds.add };
-        if (!self.chart.ask(self.chart.ctx, points[0..way.points.len], &vessel, &cb)) {
-            // The charts open again, or one does not read. The last answer stays for a while.
+        const answer = self.chart.ask(self.chart.ctx, points[0..way.points.len], &vessel, &cb);
+        self.fails = if (answer == .failed) self.fails +| 1 else 0;
+        if (answer != .given) {
+            self.good = 0;
+            // The last answer stays for a while.
             self.dumb +|= 1;
-            if (self.dumb >= 15) self.unsure("The chart gives no answer now.", s.feet);
+            if (self.dumb >= dumb_looks) self.unsure("The chart gives no answer now.", s.feet);
+            // With no warning up, silence would look like a free way.
+            if (self.fails >= dumb_looks and !self.up) {
+                self.blind = true;
+                self.br.hostAlarm(.{ .severity = .warning, .key = blind_key, .title = "Not looking ahead", .body = "The chart gives no answer." }, false);
+            }
             return;
         }
         self.dumb = 0;
+        // One good answer between bad ones does not make the note blink.
+        self.good +|= 1;
+        if (self.good >= 2) self.sees("The chart answers again.");
         const anew = self.watch.look(boat, way, finds.list[0..finds.n], if (finds.hidden) warned else null, rules);
         const w = self.watch.state.warning orelse return self.end(over);
         var words: [160]u8 = undefined;
@@ -193,7 +219,16 @@ pub const Look = struct {
         self.raise(out.buffered(), false);
     }
 
+    /// Ends the note that nobody looks ahead.
+    fn sees(self: *Look, why: []const u8) void {
+        if (!self.blind) return;
+        self.blind = false;
+        self.br.endHostAlarm(blind_key, why);
+    }
+
     fn none(self: *Look, why: []const u8) void {
+        self.sees(why);
+        self.fails = 0;
         self.watch.stop();
         self.course = .{};
         self.end(why);
@@ -308,27 +343,29 @@ const Rock = struct {
     works: bool = true,
     /// Only two buoys, as in a look that misses the rock
     misses: bool = false,
+    /// The chart is closed, and did not fail.
+    closed: bool = false,
     asked: usize = 0,
     contour: f64 = 0,
 
-    fn ask(ctx: *anyopaque, points: []const cc.tile57_way_point, boat: *const cc.tile57_vessel, cb: *const cc.tile57_way_cb) bool {
+    fn ask(ctx: *anyopaque, points: []const cc.tile57_way_point, boat: *const cc.tile57_vessel, cb: *const cc.tile57_way_cb) Answer {
         const self: *Rock = @ptrCast(@alignCast(ctx));
         self.asked += 1;
         self.contour = boat.safety_contour_m;
-        if (!self.works) return false;
+        if (!self.works) return if (self.closed) .closed else .failed;
         const from = points[0].lon * 111_320;
         const to = points[points.len - 1].lon * 111_320;
         if (self.misses) {
             for ([_]f64{ 1, 2 }) |m| cb.find.?(cb.ctx, &.{ .kind = 6, .along_m = m, .until_m = m, .lon = 800.0 / 111_320.0, .cls = "BOYCAR", .cls_len = 6 });
-            return true;
+            return .given;
         }
-        if (self.east < @min(from, to) or self.east > @max(from, to)) return true;
+        if (self.east < @min(from, to) or self.east > @max(from, to)) return .given;
         for ([_]cc.tile57_way_find{
             .{ .kind = 6, .along_m = 1, .until_m = 1, .cls = "BOYLAT", .cls_len = 6 },
             .{ .kind = 5, .along_m = 2, .until_m = 2, .value = 9, .cls = "BRIDGE", .cls_len = 6 },
             .{ .kind = 3, .along_m = @abs(self.east - from), .until_m = @abs(self.east - from), .value = 0.8, .lon = self.east / 111_320, .lat = 0, .cls = "UWTROC", .cls_len = 6 },
         }) |f| cb.find.?(cb.ctx, &f);
-        return true;
+        return .given;
     }
 };
 
@@ -436,23 +473,76 @@ test "a rock ahead raises one alarm, and a boat that turns away ends it" {
     try t.expect(br.alerts.items[0].ended_ms != null);
 }
 
+test "a chart that fails is no free way: one quiet note, until it answers" {
+    var vessels = try phost.store.Store.init(t.allocator);
+    defer vessels.deinit();
+    var ais = phost.aisstore.AisStore.init(t.allocator);
+    defer ais.deinit();
+    var br = Broker.init(t.allocator, &vessels, &ais, .{});
+    defer br.deinit();
+    var rock: Rock = .{ .works = false, .closed = true };
+    var l: Look = .{ .vessels = &vessels, .br = &br, .chart = .{ .ctx = &rock, .ask = Rock.ask } };
+    l.set(.{ .contour = 2 });
+    const Steps = struct {
+        fn go(look: *Look, now: *i64, n: usize) !void {
+            for (0..n) |_| {
+                now.* += ahead.look_ms;
+                try look.vessels.set("navigation.position", "{\"lat\":0,\"lon\":0.01}", now.*, 2);
+                try look.vessels.set("navigation.courseOverGroundTrue", "90", now.*, 2);
+                try look.vessels.set("navigation.speedOverGround", "5", now.*, 2);
+                look.look(now.*);
+            }
+        }
+    };
+    var now: i64 = 1_800_000_000_000;
+    // With no chart open, the app has words of its own.
+    try Steps.go(&l, &now, 40);
+    try t.expectEqual(0, br.alerts.items.len);
+    // One that fails for a moment is nothing yet.
+    rock.closed = false;
+    try Steps.go(&l, &now, 14);
+    try t.expectEqual(0, br.alerts.items.len);
+    try Steps.go(&l, &now, 1);
+    try t.expectEqual(1, br.alerts.items.len);
+    try t.expectEqualStrings("Not looking ahead", br.alerts.items[0].title);
+    try t.expectEqual(.warning, br.alerts.items[0].severity);
+    // Answered, it stays quiet while the chart fails.
+    try t.expect(br.ackAlert(br.alerts.items[0].id));
+    try Steps.go(&l, &now, 40);
+    try t.expectEqual(1, br.alerts.items.len);
+    try t.expect(br.alerts.items[0].acknowledged);
+    // One good answer is not enough, so the note does not blink. After two it goes, and
+    // the next failure is a new one.
+    rock.works = true;
+    try Steps.go(&l, &now, 1);
+    try t.expectEqual(1, br.alerts.items.len);
+    try Steps.go(&l, &now, 1);
+    try t.expectEqual(0, br.alerts.items.len);
+    rock.works = false;
+    try Steps.go(&l, &now, 15);
+    try t.expect(!br.alerts.items[0].acknowledged);
+    l.set(.{ .contour = 2, .on = false });
+    try Steps.go(&l, &now, 1);
+    try t.expectEqualStrings(off, br.alerts.items[0].body);
+}
+
 /// A chart for a boat that sails east from 0, 0 with 5 m/s: `buoys` buoys, then a rock at
 /// 1000 m, or in its place a hole in the chart from the boat on.
 const Crowd = struct {
     buoys: usize = 0,
     hole: bool = false,
 
-    fn ask(ctx: *anyopaque, points: []const cc.tile57_way_point, _: *const cc.tile57_vessel, cb: *const cc.tile57_way_cb) bool {
+    fn ask(ctx: *anyopaque, points: []const cc.tile57_way_point, _: *const cc.tile57_vessel, cb: *const cc.tile57_way_cb) Answer {
         const self: *Crowd = @ptrCast(@alignCast(ctx));
         const from = points[0].lon * 111_320;
         const to = points[points.len - 1].lon * 111_320;
         if (self.hole) {
             cb.find.?(cb.ctx, &.{ .kind = cc.TILE57_WAY_NO_CHART, .along_m = 0, .until_m = to - from, .value = std.math.nan(f64) });
-            return true;
+            return .given;
         }
         for (0..self.buoys) |_| cb.find.?(cb.ctx, &.{ .kind = cc.TILE57_WAY_AID, .along_m = 1, .until_m = 1, .cls = "BOYLAT", .cls_len = 6 });
         if (from <= 1000 and to >= 1000) cb.find.?(cb.ctx, &.{ .kind = cc.TILE57_WAY_DANGER, .along_m = 1000 - from, .until_m = 1000 - from, .value = 0.8, .lon = 1000.0 / 111_320.0, .cls = "UWTROC", .cls_len = 6 });
-        return true;
+        return .given;
     }
 
     fn sail(self: *Crowd, vessels: *phost.store.Store, l: *Look, first: usize, looks: usize) !void {

@@ -362,7 +362,8 @@ void lookout_set_boat(lookout *h, double draft_m, double clearance_m, int known)
  * first call. It looks along the course for the next minute, and half a minute for land and
  * for water that is less deep than the safety contour. It needs a position, a course, a
  * speed of more than 0.75 m/s, and the plugins. No warning does not say that the way is
- * safe. `height_m` is the height of the boat over the water. With 0, nobody knows it, and
+ * safe. When the chart gives no answer for half a minute, a warning says that nobody
+ * looks ahead. `height_m` is the height of the boat over the water. With 0, nobody knows it, and
  * a bridge or a cable is in no warning. */
 void lookout_set_ahead(lookout *h, int on, double height_m);
 /* The label languages the open charts state, as NUL-terminated ISO 639-2
