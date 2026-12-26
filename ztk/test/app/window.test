@@ -557,6 +557,21 @@ The first line of a paragraph has about seventy letters in it, as here
 The first line of a paragraph has about seventy letters in it, as here
   * two}
 
+test window.licenses-7 {a part with no known license says so, and why} -body {
+    set old $licenses::all
+    set part [lindex [dict get $old components] 0]
+    foreach {key value} {id bare license {} license_short {} license_note "The authors gave no license with this file."} { dict set part $key $value }
+    dict set licenses::all components [list $part]
+    screen_on phone
+    page::open Licenses
+    set out [list [[drive::find [dict get $part name] -role button] cget -text]]
+    page::go License bare
+    update
+    lappend out [llength [lsearch -all [drive::names] "License: not stated\n*"]] [drive::sees "The authors gave no license with this file."]
+} -cleanup {
+    set licenses::all $old
+} -result {{Not stated} 1 1}
+
 test window.licenses-6 {a long license is in pieces, and no word is lost} -body {
     set text [string trim [string repeat "[string repeat {some words } 40]\n\n" 20]]
     set pieces [licenses::Cut $text]

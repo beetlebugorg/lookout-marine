@@ -283,6 +283,7 @@ The apps for reMarkable and visionOS are not in the plan. `apple/LookoutMarine-v
 |---|---|---|
 | A stand-in has no GPU | `chart.pan`, `chart.fling`, `chart.pinch-zoom` at 60 fps, `chart.idle` | The measurement of step 2 on each system |
 | Real fingers and a real panel are different from sent events. A resistive panel on Linux loses the contact, and the old code repairs it (`linux/src/ui/chart/view.c`, `lk_chart_view_touch`) | `chart.pinch-zoom`, `chart.twist`, `chart.two-finger-tap` | A person with a tablet |
+| A long run of moves and zooms needs a real GPU and some minutes. The old apps had `stress.sh` and `InteractionSoakForProfiling` | `chart.pan`, `chart.pinch-zoom` | Not there yet: a script for the real app that moves the chart for ten minutes. The frames go on, and the memory does not grow |
 | It needs the drawing of the real core | `settings.fallback-font` | The second set of tests with the real core |
 | It needs the service of the system: Bonjour, Avahi, DNS-SD, NSD | `boat.discovery` | One test on each system with a real service |
 | A person must hear it, also with a silent phone | `alarm.sound` | A person on each system |

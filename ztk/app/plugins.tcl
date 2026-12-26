@@ -260,7 +260,8 @@ proc plugin::State {p item on} {
             }
             reconnecting { return "Not connected. The app tries again by itself." }
             unreachable { return "No answer. Is the address right, and is it switched on?" }
-            default { return [string trim "[Line [dict get $i state]] [Line $detail]"] }
+            no_address { return "No address yet. Put one in, and the app connects." }
+            default { return [string trim "[Line [string map {_ { }} [dict get $i state]]] [Line $detail]"] }
         }
     }
     return "Connecting…"
