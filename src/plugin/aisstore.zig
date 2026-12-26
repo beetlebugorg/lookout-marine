@@ -128,8 +128,8 @@ pub const Error = error{
     /// Half a position, an out-of-range one, or a non-finite number.
     InvalidPosition,
     InvalidNumber,
-    /// max_targets distinct MMSIs are held; a NEW one is refused until one
-    /// ages out. Known targets keep updating.
+    /// max_targets distinct MMSIs are held, and each one was heard after this new
+    /// one. Known targets keep updating.
     TargetSetFull,
 };
 
@@ -148,6 +148,22 @@ pub const AisStore = struct {
     pub fn deinit(self: *AisStore) void {
         self.targets.deinit(self.alloc);
         self.* = undefined;
+    }
+
+    /// The target that gives its place to the new one of `u` in a full set: the one
+    /// that nobody heard for the longest time. A ship at rest sends each three minutes,
+    /// and one that moves each few seconds, so a ship that comes stays. A beacon of
+    /// distress never gives its place, and it always gets one. Null when `u` is older
+    /// than all of them.
+    fn oldestLocked(self: *AisStore, u: Update) ?u32 {
+        var oldest: ?*const Target = null;
+        var it = self.targets.valueIterator();
+        while (it.next()) |tgt| {
+            if (isDistress(tgt.mmsi)) continue;
+            if (oldest == null or tgt.ts_ms < oldest.?.ts_ms) oldest = tgt;
+        }
+        const o = oldest orelse return null;
+        return if (u.ts_ms >= o.ts_ms or isDistress(u.mmsi)) o.mmsi else null;
     }
 
     /// Merge one update into the target set and stamp it with `source_id`. The age
@@ -172,8 +188,9 @@ pub const AisStore = struct {
         self.mu.lock();
         defer self.mu.unlock();
 
-        if (self.targets.count() >= max_targets and !self.targets.contains(u.mmsi))
-            return Error.TargetSetFull;
+        if (self.targets.count() >= max_targets and !self.targets.contains(u.mmsi)) {
+            _ = self.targets.remove(self.oldestLocked(u) orelse return Error.TargetSetFull);
+        }
         const gop = try self.targets.getOrPut(self.alloc, u.mmsi);
         if (!gop.found_existing) gop.value_ptr.* = .{ .mmsi = u.mmsi };
         const tgt = gop.value_ptr;
@@ -570,19 +587,24 @@ test "the change counter moves only when the target set does" {
     try t.expect(s.seq() != after_upsert);
 }
 
-test "a full target set refuses a new MMSI and keeps updating known ones" {
+test "a full target set gives the place of the one that nobody heard for the longest time" {
     var s = AisStore.init(t.allocator);
     defer s.deinit();
-    var mmsi: u32 = 1;
-    while (mmsi <= max_targets) : (mmsi += 1) {
-        try s.upsert(.{ .mmsi = mmsi, .ts_ms = 0 }, 1);
-    }
-    try t.expectError(Error.TargetSetFull, s.upsert(.{ .mmsi = max_targets + 1, .ts_ms = 0 }, 1));
-    try s.upsert(.{ .mmsi = 1, .lat = 38.9, .lon = -76.4, .ts_ms = 5 }, 1);
-    try t.expectEqual(@as(i64, 5), s.get(1).?.ts_ms);
-    // Eviction makes room again.
-    try t.expectEqual(@as(usize, max_targets), try s.evict(700_000));
-    try s.upsert(.{ .mmsi = max_targets + 1, .ts_ms = 700_001 }, 1);
+    const person = 972899001;
+    try s.upsert(.{ .mmsi = person, .ts_ms = 0 }, 1);
+    for (1..max_targets) |i| try s.upsert(.{ .mmsi = @intCast(i), .ts_ms = 10 + @as(i64, @intCast(i)) }, 1);
+    // A known one keeps its place, and it is not the oldest any more.
+    try s.upsert(.{ .mmsi = 1, .lat = 38.9, .lon = -76.4, .ts_ms = 9_000 }, 1);
+    // An old report from a server takes no place.
+    try t.expectError(Error.TargetSetFull, s.upsert(.{ .mmsi = 9001, .ts_ms = 5 }, 1));
+    try s.upsert(.{ .mmsi = 9002, .ts_ms = 9_001 }, 1);
+    try t.expectEqual(null, s.get(2));
+    try t.expect(s.get(1) != null and s.get(3) != null and s.get(9002) != null);
+    // A person in the water keeps the place, and one more person gets one, whatever the time.
+    try t.expect(s.get(person) != null);
+    try s.upsert(.{ .mmsi = person + 1, .ts_ms = 1 }, 1);
+    try t.expect(s.get(person) != null and s.get(person + 1) != null and s.get(3) == null);
+    try t.expectEqual(@as(usize, max_targets), s.targets.count());
 }
 
 test "somebody sets the clock, and a ship goes from the chart at its time" {
