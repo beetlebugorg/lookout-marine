@@ -42,7 +42,7 @@ Both have a magenta line with small anchors. The difference is easy to miss.
 
 - **A whole anchor** on the line: an anchorage area.
 - **An anchor that is crossed out:** anchoring is prohibited or restricted on one side of
-  the line. The report says which, and where.
+  the line. The report has the details.
 
 The lines have anchors only while **Symbols on boundaries** is on, on the page
 **Display**.
@@ -56,22 +56,22 @@ decide.
 Tap the place with a finger, and press the line at the top. With a mouse, press the right
 button and choose **What is here?** The report opens.
 
-![The report in the channel says: anchoring prohibited](../img/anchor-prohibited.webp)
+![The report in the channel, with the words anchoring prohibited](../img/anchor-prohibited.webp)
 
 The first card has the depth. **Next** goes to the other things that lie there. Go
-through all of them, as the one that matters can be the last. In the channel, one card says
+through all of them, as the one that matters can be the last. In the channel, one card has
 **anchoring prohibited**.
 
 Look for these words:
 
-| The report says | What it means for tonight |
+| Words in the report | What they mean for tonight |
 |---|---|
 | Anchorage Area | A place for anchoring. Its rules are in the text below the name. |
 | anchoring prohibited | Do not anchor here. |
 | anchoring restricted | Only under conditions. Read them before you stay. |
 | Cable Area, Submarine Pipeline Area | An anchor can catch on what lies there. Choose another place. |
 | Obstruction, Wreck | The same is true here. |
-| discharging prohibited | Keep the holding tank closed. It says nothing about anchoring. Look at the other cards. |
+| discharging prohibited | Keep the holding tank closed. For anchoring, look at the other cards. |
 
 The last one covers this whole harbor.
 

@@ -59,7 +59,7 @@ The states are those of
 
 **No answer.** The address is wrong, the server is not running, or the port and the
 switch do not belong together. On port 8375 there is one more cause: the security of
-the server is on. The next state says what to do.
+the server is on. See the next state.
 
 **Connected, and nothing comes.** There are two causes. Open the web page of the
 server on port 3000, and look at its data browser.
@@ -71,7 +71,7 @@ server on port 3000, and look at its data browser.
   device in the network of the boat can read the data without a password, the
   position of the boat too.
 
-**Connected, with the words "own ship not named".** The server does not say which
+**Connected, with the words "own ship not named".** The server does not send which
 boat is yours, so yours is not on the chart. Set the name or the MMSI of your boat in
 the server.
 
@@ -82,7 +82,7 @@ the one below the keel. See [what Lookout reads](#knowing-what-lookout-reads).
 
 An AIS transponder on board can send your own position too. Set the MMSI of your boat
 in the server, and it knows that this ship is you. If your own boat still shows as a
-ship, [Your own AIS transponder](instrument-connections.md#your-own-ais-transponder)
-says what Lookout hides and where to write your MMSI.
+ship, write your MMSI into the connection. See
+[Your own AIS transponder](instrument-connections.md#your-own-ais-transponder).
 
 <!-- not here: Allow Readonly Access -->

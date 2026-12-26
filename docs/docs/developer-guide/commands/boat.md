@@ -15,7 +15,7 @@ The examples show a boat that is simulated, and a ship that comes toward it. To 
 | `position` | State | `state live lon L lat L`, `state lost`, or `state none` |
 | `value PATH ...` | State | A dict for each path: `value`, `age` in seconds, and `state`, or only `state none` |
 
-A path is a name of Signal K. The first call with a path starts to read it and says `none`. The event `<<LookoutBoat>>` comes when the number is there. A program can read up to 32 paths.
+A path is a name of Signal K. The first call with a path starts to read it and gives `none`. The event `<<LookoutBoat>>` comes when the number is there. A program can read up to 32 paths.
 
 ```tcl
 % lookout::boat position
@@ -66,7 +66,7 @@ Your script must show an alarm and sound it. The commands do neither.
 | Verb of `lookout::table` | Kind | What it does |
 |---|---|---|
 | `list -command CMD` | Question | The tables of the plugins with their columns |
-| `open PLUGIN KEY BOOL` | Action | Says that the table is on the screen, or not any more |
+| `open PLUGIN KEY BOOL` | Action | Marks the table as on the screen, or not |
 | `rows PLUGIN KEY ?-sort COLUMN? ?-down BOOL? -command CMD` | Question | The rows in their order |
 
 `PLUGIN` and `KEY` are the values `plugin` and `key` of the table in `list`. A plugin sends rows only while its table is open, so open it before you ask, and close it when the page goes.

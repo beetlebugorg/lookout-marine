@@ -63,10 +63,8 @@ hears it.
 
 Lookout hides a ship with your number only when it stands where your own boat was in
 the last minute, within 50 m. That is the echo of your own transponder. At each other
-place a ship with your number is shown and can ring the alarm: another boat can have
-the same number, for example a tender with the number of its yacht. A ship that only
-is near you and moves like you is never hidden: it can be a ship that is about to hit
-you.
+place a ship with your number is shown and can ring the alarm, as another boat can
+have the same number. A ship that only is near you and moves like you is never hidden.
 
 Lookout compares the ship with the positions of your boat that came the same way. For
 a ship from an NMEA 0183 connection, the position of your boat must come from an NMEA
@@ -81,7 +79,7 @@ use the address from the manual.
 
 ## Reading the state of a connection
 
-| The line says | What it means |
+| The line | What it means |
 |---|---|
 | **Connected** | Data arrives. |
 | **Connected. Nothing comes yet.** | The gateway answers, and nothing that Lookout can read arrives. Look at the instruments, and then at the port. |
@@ -128,7 +126,7 @@ bow (MWV with a T) gives no laylines.
 **No answer.** Look at the WiFi first: is this device on the network of the boat? Then
 look at the power of the gateway, the address, and the port.
 
-**Connected, and no boat.** The bar says **Connect a position**. The gateway sends no
+**Connected, and no boat.** The bar shows **Connect a position**. The gateway sends no
 position. Look at the GPS, and at
 [what the gateway passes on](#checking-which-sentences-a-gateway-sends).
 
@@ -136,7 +134,7 @@ position. Look at the GPS, and at
 web page of the gateway. It answers, but not with NMEA 0183.
 
 **Ships, and no boat.** The same: AIS comes, and your own position does not. Without
-it, Lookout cannot say how close a ship will pass, and gives no alarm for it.
+it, Lookout cannot work out how close a ship will pass, and gives no alarm for it.
 
 **A boat, and no ships.** The gateway sends no AIS. Some gateways have a port of its
 own for it.

@@ -74,7 +74,7 @@ pub fn onData(conn: *Connections.Connection, bytes: []const u8) void {
 }
 ```
 
-And `plugins/sounder/manifest.json`. The list in it says what a person fills in:
+And `plugins/sounder/manifest.json`. The list in it has what a person fills in:
 
 ```json
 {
@@ -111,7 +111,7 @@ the chart:
   can arrive as `3.` and `4`.
 - **`onOpen`** throws that start away. If the stream breaks after a `7` and the next one
   begins with `2.5`, the depth is otherwise 72.5 m.
-- **`lk.Publish.from(conn)`** says which connection the value came from. See
+- **`lk.Publish.from(conn)`** gives the connection that the value came from. See
   [Two connections with the same value](#two-connections-with-the-same-value).
 
 To try it with no instrument, let a small server send a depth each second:
@@ -177,9 +177,9 @@ pub const Connections = lk.connections(.{
 | `status_ms` | `2_000` | how often the status is rebuilt, and the window a rate is averaged over |
 | `rate_noun` | `"msg"` | what `conn.count` counts, for the status: `42 msg/s` |
 | `status_empty` | `"nothing configured"` | the plugin's detail when the mariner has added no connections |
-| `no_answer_detail` | `"check the address"` | what a connection says once it reads as unreachable |
-| `idle_detail` | `"no data, reconnecting"` | what a connection says when it was closed for silence |
-| `refused_detail` | `"the host refused this address"` | what a connection says when Lookout would not open its WebSocket |
+| `no_answer_detail` | `"check the address"` | the text of a connection that is unreachable |
+| `idle_detail` | `"no data, reconnecting"` | the text of a connection that was closed for silence |
+| `refused_detail` | `"the host refused this address"` | the text when Lookout did not open the WebSocket |
 | `refused_detail_tcp` | `"the address is outside what this plugin may dial"` | the same for TCP |
 
 The Zig SDK keeps its buffers fixed, so a connection list holds up to 8
@@ -287,7 +287,7 @@ socket and the status line.
 | `state` | the `State` struct | the plugin's own. It starts anew when the mariner changes the address or a column, or switches the connection on. After a broken stream it keeps what it had |
 
 `lk.Str(n)` is a fixed string: `.text()` reads it, `.set` and `.append`
-write it and cut at the capacity, `.clear()` empties it, and `.full()` says
+write it and cut at the capacity, `.clear()` empties it, and `.full()` tells
 whether a write was cut.
 
 | Call | What it does |
@@ -305,7 +305,7 @@ Lookout posts the plugin's status line and one status item per connection:
 `connected`, `reconnecting`, `unreachable`, `paused`, `no_address` or
 `refused`. The plugin's own line counts what is up:
 `2 of 3 connected, 44 msg/s`. `conn.count` is what feeds the rate. Count a value
-only after you could read it: with a rate of 0, the app says "Connected. Nothing comes
+only after you could read it: with a rate of 0, the app shows "Connected. Nothing comes
 yet.", and the mariner looks at the port.
 
 In the manifest, `local` means the network of the boat: the private IP addresses,

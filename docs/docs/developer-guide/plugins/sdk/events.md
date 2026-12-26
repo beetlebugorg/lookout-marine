@@ -23,7 +23,7 @@ claims no file types never hears `onEvent` fire.
 | `.udp_data` | `UdpData`: `sock`, `bytes` | `lk.raw.udpOpen`, for each datagram |
 | `.ws_open` | `WsOpen`: `conn`, `protocol` | `lk.raw.wsConnect` |
 | `.ws_data` | `WsData`: `conn`, `text` | the same, for each message |
-| `.ws_closed` | `WsClosed`: `conn`, `code`, `reason` | the end of it. `code` 0 means that it never opened, and `reason` says why |
+| `.ws_closed` | `WsClosed`: `conn`, `code`, `reason` | the end of it. `code` 0 means that it never opened, and `reason` has the cause |
 | `.tcp_connected` | the id, `i64` | `lk.raw.tcpConnect` |
 | `.tcp_data` | `TcpData`: `conn`, `bytes` | the same, for each read |
 | `.tcp_closed` | the id, `i64` | the other side closed it, or it never opened |
@@ -31,7 +31,7 @@ claims no file types never hears `onEvent` fire.
 | `.store_changed` | JSON, for `lk.raw.pathValues` | `lk.subscribeAlso`, with only the paths that are no input |
 | `.grants_changed` | JSON, for `lk.raw.granted` | the start, and each change of a permission |
 
-An event with an id says which call it answers. Compare the id with the one that you
+An event with an id answers one call. Compare the id with the one that you
 kept: the timers of the SDK do not arrive here, but two requests of your own do.
 
 These events exist too, and the SDK takes them when you declare what they are for:
