@@ -879,3 +879,22 @@ test guest-41 {what a plugin did, and what it was not allowed, goes into the rec
     list [soon 1 { dict exists $::record::counts org.example.wind {refused panel bar} }] \
         [dict exists $::record::counts org.example.wind {did read-boat environment.wind.speedTrue}]
 } -cleanup { page::close; drive::reset } -result {1 1}
+
+test guest-50 {a panel cannot stop the clock of the app, and no text of it holds the window} -setup { set was $::guest::saved; set ::guest::saved 1000 } -body {
+    # A command of Tcl, a variable of the app, and many labels of 2,000 letters: these end.
+    # One text of 900,000 letters is refused, so "Ready" (5) stays the longest, and one out of
+    # many short ones ends at 2,000. These two go on.
+    lmap button {Clock Variable Many Long Longer} {
+        plugged phone bad read-boat
+        set longest [press $button]
+        set all [list $button [expr {$longest < 1500 ? "a moment" : $longest}] [dict getdef $::guest::stopped org.example.bad "it goes on"]]
+        if {$button in {Long Longer}} {
+            lappend all [[lindex $::guest::running 1] eval {tcl::mathfunc::max 0 {*}[lmap w [winfo children .] { if {[winfo class $w] ne "Label"} continue; string length [$w cget -text] }] {*}[lmap v [array names ::ztk::wasm::var] { string length $::ztk::wasm::var($v) }]}]
+        }
+        page::close
+        after 100
+        update
+        drive::reset
+        set all
+    }
+} -cleanup { set ::guest::saved $was } -result {{Clock {a moment} {it took too much time}} {Variable {a moment} {it took too much time}} {Many {a moment} {it took too much time}} {Long {a moment} {it goes on} 5} {Longer {a moment} {it goes on} 2000}}

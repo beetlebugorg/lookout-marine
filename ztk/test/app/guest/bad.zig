@@ -87,6 +87,11 @@ export fn app_init() void {
     press("Redraw", redraw);
     press("Often", often);
     press("Grow", grow);
+    press("Clock", clock);
+    press("Long", long);
+    press("Many", many);
+    press("Longer", longer);
+    press("Variable", variable);
     press("Time", time);
 }
 
@@ -119,4 +124,50 @@ fn ships() void {
     var list: [16]f64 = undefined;
     _ = boat.ships(&list);
     tk.setStr(words, .text, boat.lastError(&room));
+}
+
+/// Stops the clock of the app with a command of Tcl, and then goes on without an end.
+fn clock() void {
+    _ = tk.call(&.{"guest::Left"}, &room);
+    flood();
+}
+
+var letters: [900_000]u8 = @splat('w');
+/// A long text in narrow lines takes the app minutes to lay out.
+fn long() void {
+    const l = tk.label(tk.root());
+    tk.setInt(l, .wraplength, 200);
+    tk.setStr(l, .text, &letters);
+    tk.pack(l, .top, .none, false, 0, 0);
+    const c = tk.canvas(tk.root());
+    const i = tk.canvasText(c, 10, 10, "short");
+    tk.itemSetStr(c, i, .text, &letters);
+}
+/// The same out of many short ones, through an entry and a variable
+fn longer() void {
+    const v = tk.variableNew();
+    const e = tk.entry(tk.root());
+    tk.setVar(e, .textvariable, v);
+    const l = tk.label(tk.root());
+    tk.setInt(l, .wraplength, 200);
+    tk.setVar(l, .textvariable, v);
+    tk.pack(l, .top, .none, false, 0, 0);
+    for (0..100) |_| tk.entryInsert(e, -1, letters[0..1900]);
+}
+/// The name of a variable that belongs to the app
+fn variable() void {
+    const e = tk.entry(tk.root());
+    tk.setStr(e, .textvariable, "::ztk::wasm::calls");
+    tk.entrySet(e, "x");
+    flood();
+}
+
+/// Many labels, and each one is as long as it may be, in lines of one letter
+fn many() void {
+    while (true) {
+        const l = tk.label(tk.root());
+        tk.setInt(l, .wraplength, 1);
+        tk.setStr(l, .text, letters[0..2000]);
+        tk.pack(l, .top, .none, false, 0, 0);
+    }
 }

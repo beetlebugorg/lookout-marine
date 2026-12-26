@@ -280,14 +280,50 @@ proc guest::Start {id w} {
         # Nothing runs in the panel after a limit, so its error comes from here.
         interp limit $p memory -value $::guest::room -command [list guest::Over $id $p "memory limit exceeded"]
         interp alias $p guest::Tick {} guest::Tick $id $p
-        # ztk counts each call of the module for a widget in this variable.
-        $p eval { namespace eval ::ztk::wasm { variable calls 0 }; trace add variable ::ztk::wasm::calls write {guest::Tick ;#} }
+        # ztk brings its commands with the first module, and this one is none. After it,
+        # `Narrow` takes away what a plugin must not have.
+        $p eval { catch {ztk::wasm::run -data ""} }
+        $p eval $::guest::Narrow
         Enter $id $p $::guest::saved
         $p eval [list ztk::wasm::run -sandbox 1 -compute $compute -interface [list [Wit] lookout] -data [dict get $all $id module]]
         Left $id $p
         # Each event of the panel goes through this one: a tap, a key, a timer
         $p eval { trace add execution ztk::wasm::Call enter {guest::Enter ;#}; trace add execution ztk::wasm::Call leave {guest::Left ;#} }
     } why]} { Fault $id $why {} }
+}
+
+# What is different for a plugin in the commands of ztk that a module calls:
+# - `call` runs any command of Tcl. With it a plugin could stop the clock of `Enter`.
+# - `-textvariable` as a text names any variable, also one of ztk. `set-var` is the way.
+# - A text has 2,000 bytes, and one piece of a text widget 100,000. The app lays out a
+#   text in time that is not counted, and a long one took minutes.
+# - After 10,000 bytes of texts the layout comes at once, so its time counts for the plugin.
+# ztk counts each call of the module in `calls`, so a trace there reads the clock.
+variable guest::Narrow {
+    namespace eval ::ztk::wasm {
+        variable calls 0
+        variable fresh 0
+        proc tk::call {words} { return -code error "a plugin cannot run Tcl" }
+        rename tk::set_str tk::Set_str
+        proc tk::set_str {w o value} {
+            if {$o in {-textvariable -variable}} { return -code error "$o takes a variable of the plugin: use set-var" }
+            Set_str $w $o $value
+        }
+        rename str Str
+        proc str {ptr len} {
+            variable fresh
+            set who [lindex [info level -1] 0]
+            if {[string match *wasm::glue::* $who]} {
+                set most [expr {[string match *::text_insert $who] ? 100000 : 2000}]
+                if {$len > $most} { return -code error "a text has $most bytes at most" }
+                if {[incr fresh $len] > 10000} { set fresh 0; ::update idletasks }
+            }
+            Str $ptr $len
+        }
+        proc Short {name i op} { upvar #0 ::ztk::wasm::var($i) v; if {[string length $v] > 2000} { set v [string range $v 0 1999] } }
+        trace add variable ::ztk::wasm::var write ::ztk::wasm::Short
+        trace add variable ::ztk::wasm::calls write {guest::Tick ;#}
+    }
 }
 
 proc guest::Over {id p why} { after idle [list guest::Ended $id $p $why] }
@@ -326,6 +362,8 @@ proc guest::Left {id p} {
     if {![dict exists $time $id]} return
     lassign [dict get $time $id] left since deep
     if {![incr deep -1]} {
+        # The layout of what the call drew is a part of its time.
+        if {[interp exists $p]} { catch { $p eval {update idletasks} } }
         if {[interp exists $p] && ![catch { $p eval {llength [info commands .?*]} } n] && $n > $::guest::parts} { Over $id $p "it has more than $::guest::parts widgets" }
         set now [::clock clicks -milliseconds]
         set left [expr {$left - ($now - $since)}]

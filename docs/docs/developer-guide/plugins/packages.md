@@ -41,6 +41,7 @@ An alarm of your plugin starts with "Plugin", its name, and its id. So the perso
 | All events of the panel together | A quarter of the time. A panel saves up to one second |
 | Memory of the work part | 64 MB |
 | Memory of the panel | 16 MB, and 2,000 widgets |
+| One text of the panel | 2,000 bytes. A piece for a text widget can have 100,000 |
 | A number in the bar | Its name has 24 letters at most, and is no name of a number of the boat, such as "Speed" |
 | Items on the chart | 2,000, with 5,000 points each |
 | Watches and timers | 200, with 32 different values |
@@ -48,6 +49,8 @@ An alarm of your plugin starts with "Plugin", its name, and its id. So the perso
 | The module | 8 MB |
 
 The panel runs in the thread of the window, so a slow panel stops all else in Lookout, also an alarm. Put long work into the work part.
+
+A panel uses the functions of ztk, and it runs no Tcl. So `call` of `tk.wit` always fails, and `set-var` is the only way to give a variable to a widget.
 
 After a fault, the work part starts again after 1, 5, and 30 seconds. Then Lookout says that it stopped, and the person can start it again.
 
