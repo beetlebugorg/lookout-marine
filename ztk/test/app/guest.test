@@ -898,3 +898,30 @@ test guest-50 {a panel cannot stop the clock of the app, and no text of it holds
         set all
     }
 } -cleanup { set ::guest::saved $was } -result {{Clock {a moment} {it took too much time}} {Variable {a moment} {it took too much time}} {Many {a moment} {it took too much time}} {Long {a moment} {it goes on} 5} {Longer {a moment} {it goes on} 2000}}
+
+test guest-51 {each number of a plugin has the name of its plugin in front, also two of the same name} -setup {
+    core::screen
+    set ::screen::opened 1
+    screen::open
+    drive::device computer
+    wm geometry . 1900x800
+    foreach v {bars allowed} { set ::guest::$v {} }
+    foreach id [dict keys [hud::given]] { hud::other $id }
+    set was [info body plugin::Name]
+    proc plugin::Name {id args} { dict get {a Tides b "Weather of the coast" c Wind} $id }
+    foreach id {a b c} { guest::allow $id panel }
+} -body {
+    hud::other a Height "2.1 m" good
+    hud::other b Height "2.4 m" good
+    hud::other c Wind "12.4 kn" old
+    drive::Settle
+    set out [lmap f [dict values $::hud::places] { list [$f.name cget -text] [dict get [ztk::accessible $f.value] -name] [expr {[winfo reqwidth $f.name] <= 160}] [expr {[winfo rootx $f.unit] - [winfo rootx $f.value] - [winfo reqwidth $f.value] < 6}] }]
+    page::open "Boat data"
+    drive::Settle
+    lappend out [lmap name {"Tides: Height" "Weather of the coast: Height" Wind Height} { shows $name }]
+} -cleanup {
+    foreach id {a b c} { hud::other $id }
+    proc plugin::Name {id args} $was
+    page::close
+    drive::reset
+} -result {{{Tides: Height} {Tides: Height 2.1 m} 1 1} {{Weather o…: Height} {Weather of the coast: Height 2.4 m} 1 1} {Wind {Wind 12.4 kn, old} 1 1} {1 1 1 0}}

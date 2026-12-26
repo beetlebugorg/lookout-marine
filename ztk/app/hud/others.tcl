@@ -6,7 +6,8 @@
 #   hud::given                        {ID {NAME WORDS HEALTH} ...}, for a page with all
 #   hud::others FREE                  the frames for a window with FREE points
 #
-# They look like the numbers of the boat. A press opens the panel of the plugin.
+# They look like the numbers of the boat, with the name of the plugin in front: "Tides: Height".
+# So no plugin can pass a number of its own as one of the boat. A press opens its panel.
 
 namespace eval hud {
     # ID -> {NAME WORDS HEALTH}
@@ -25,6 +26,17 @@ proc hud::other {id args} {
     # The bar has other columns when one comes or goes.
     if {[dict keys $all_others] ne $was} screen::layout
     Other $id
+}
+
+# The name of a number with that of its plugin, or only one of them when the two are the same.
+# Each has at most MOST letters, and a cut one ends with "…".
+proc hud::Owned {id name {most 40}} {
+    set plugin [plugin::Name $id]
+    set all [expr {[string equal -nocase $plugin $name] ? [list $name] : [list $plugin $name]}]
+    return [join [lmap t $all {
+        if {[string length $t] > $most} { set t "[string trimright [string range $t 0 $most-2]]…" }
+        set t
+    }] ": "]
 }
 
 # All of them, in the order in which the person allowed the plugins
@@ -46,7 +58,7 @@ proc hud::others {free} {
     foreach id $show {
         if {[dict exists $places $id]} continue
         set f $numbers.other[incr places_next]
-        Frame $f [lindex [dict get $all_others $id] 0]
+        Frame $f [Owned $id [lindex [dict get $all_others $id] 0] 10]
         foreach p [list $f {*}[winfo children $f]] { bind $p <ButtonRelease-1> [list guest::open $id] }
         dict set places $id $f
         Other $id
@@ -57,19 +69,22 @@ proc hud::others {free} {
 proc hud::Other {id} {
     variable places
     variable all_others
-    if {![dict exists $places $id]} return
+    # The frame of one that went can stand a moment longer, below an open page.
+    if {![dict exists $places $id] || ![dict exists $all_others $id]} return
     set f [dict get $places $id]
     lassign [dict get $all_others $id] name words health
-    set name [string range $name 0 11]
+    set full [Owned $id $name]
+    set name [Owned $id $name 10]
     # "12.4 kn" has its unit in small letters, and "075°" has none.
     regexp {^(\S*) ?(.*)$} $words -> text unit
     if {$text eq ""} { set text "– –" }
     Set $f.name -text $name
     Number $f $name $text [string range $unit 0 5] "" 0 0
+    ztk::accessible $f.value -name "$full [expr {$words eq "" ? "not known" : $words}]"
     if {$health eq "old" && $words ne ""} {
         # An old number is thin and has a line below it, as those of the boat.
         app::class $f.value add old
         place $f.dash -in $f.value -relx 0 -rely 1 -y -2 -relwidth 1 -height 2
-        ztk::accessible $f.value -name "$name $words, old"
+        ztk::accessible $f.value -name "$full $words, old"
     }
 }

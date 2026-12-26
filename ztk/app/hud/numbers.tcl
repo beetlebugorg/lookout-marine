@@ -53,7 +53,8 @@ proc hud::Frame {f name} {
     frame $f.dash -height 2
     foreach {part class} {name name age age value big unit unit dash dash} { ztk::class $f.$part add $class }
     ztk::class $f add clear
-    grid $f.name -row 0 -column 0 -columnspan 2 -sticky w
+    # Over all three columns, so a long name does not push the unit away.
+    grid $f.name -row 0 -column 0 -columnspan 3 -sticky w
     grid $f.value $f.unit -row 1 -sticky sw
     grid configure $f.unit -padx {3 0} -pady {0 6}
     grid columnconfigure $f 2 -weight 1

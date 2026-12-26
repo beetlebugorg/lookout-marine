@@ -923,9 +923,8 @@ proc guest::Numbers {} {
     dict for {id number} $all {
         lassign $number name words health
         if {$words eq ""} { set words "– –" } elseif {$health eq "old"} { append words ", old" }
-        page::to $name "" $words [list guest::open $id]
+        page::to [hud::Owned $id $name] "" $words [list guest::open $id]
     }
-    page::head Connections
 }
 
 proc guest::do::in-words {id value unit} {
