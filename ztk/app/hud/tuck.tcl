@@ -27,7 +27,7 @@ namespace eval tuck {
 
 proc tuck::start {} {
     variable away 0
-    foreach w [concat .bar .bar.turn [Parts .bar.numbers]] { bindtags $w [linsert [bindtags $w] 0 BarSwipe] }
+    foreach w [concat .bar .bar.turn [Parts .bar.numbers] .bar.strip .bar.strip.rule .bar.strip.strut] { bindtags $w [linsert [bindtags $w] 0 BarSwipe] }
     # A small line at the top edge says that there is more.
     frame .bar.grip
     ztk::class .bar.grip add grab
@@ -47,9 +47,12 @@ proc tuck::may {on} {
     if {!$on || $away || [Needed]} { after cancel $timer; set timer ""; return }
     if {$timer eq ""} Later
 }
-proc tuck::away {} { variable may; variable away; expr {$may && $away && ![Needed]} }
+proc tuck::away {} { variable may; variable away; expr {$may && ($away || ($::alarm::open ne "" && [tight])) && ![Needed]} }
+# 1 for the smallest phones, and with the largest text. An alarm and the tray of the
+# numbers go before the line there.
+proc tuck::tight {} { expr {[winfo height .] < 600 || [letters::huge]} }
 # Something else needs the line, or stands on it.
-proc tuck::Needed {} { expr {$::hud::fixed ne "live" || [change::on] || [here::shown] || [page::shown]} }
+proc tuck::Needed {} { expr {$::hud::fixed ne "live" || ([change::on] && ![tight]) || [here::shown] || [page::shown]} }
 
 proc tuck::Later {} {
     variable timer

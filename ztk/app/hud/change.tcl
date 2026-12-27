@@ -49,6 +49,7 @@ proc change::show {} {
     grid columnconfigure .tray 0 -weight 1
     Fill
     set ::screen::form ""
+    if {$::tuck::may && [tuck::tight]} { set ::tuck::away 1 }
     screen::layout
 }
 
@@ -64,6 +65,7 @@ proc change::done {} {
         $f configure -takefocus 0
     }
     focus .chart
+    tuck::back
     screen::layout
 }
 
@@ -114,7 +116,7 @@ proc change::Place {x0 x1 above} {
     grid .tray.title -row 0 -column 0 -columnspan [expr {$one ? 1 : 3}] -sticky ew -padx 13 -pady 10
     grid .tray.auto -row [expr {$one ? 0 : 2}] -column 1 -sticky e -pady [expr {$one ? 8 : {2 10}}]
     grid .tray.done -row [expr {$one ? 0 : 2}] -column 2 -sticky e -padx {8 9} -pady [expr {$one ? 8 : {2 10}}]
-    foreach w {.zoom .follow .scale .picture .credit} { screen::Gone $w }
+    foreach w {.picture .credit} { screen::Gone $w }
     raise .tray
     if {[winfo exists .alert]} { raise .alert }
 }

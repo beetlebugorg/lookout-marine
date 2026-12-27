@@ -28,7 +28,7 @@ test window.size-2 {at the smallest size each part is in the window} -body {
         wm geometry . $size
         drive::Settle
         set out {}
-        foreach w {.bar .zoom .scale} {
+        foreach w {.bar .scale .follow} {
             if {![winfo ismapped $w]} continue
             if {[winfo rootx $w] < 0 || [winfo rooty $w] < 0 || [winfo rootx $w] + [winfo width $w] > [winfo width .] || [winfo rooty $w] + [winfo height $w] > [winfo height .]} { lappend out $w }
         }
@@ -428,19 +428,6 @@ test hud.raster-pill-1 {the label names the picture that covers the view, and sa
     set out
 } -result {0 0 1 Esri 1 {Esri · chart hidden} 1 {Bing · off} 0 {}}
 
-test hud.raster-pill-6 {the label has the foot of the scale beside it, also when the warning of the scale goes} -body {
-    screen_on computer layers [layers Esri 1 1]
-    wm geometry . 700x800
-    set out {}
-    foreach over {1.0 1.8 1.0} {
-        set ::core::overscale $over
-        core::tell View
-        drive::Settle
-        lappend out [winfo ismapped .scale.over] [expr {[winfo rooty .picture] + [winfo height .picture] == [winfo rooty .scale] + [winfo height .scale]}]
-    }
-    set out
-} -result {0 1 1 1 0 1}
-
 test hud.raster-pill-2 {its menu has each picture of this view, and the next one is the one that a person chose} -constraints !mac -body {
     screen_on computer layers [layers Far 0 1 Bing 1 0 Esri 1 1]
     core::tell Raster
@@ -479,20 +466,6 @@ test hud.raster-pill-3 {with no chart a new picture comes into view, and with on
     lappend out [core::calls {chart fit*}]
 } -result {{{chart fit}} {} {{chart fit}} {} {} {} {} {{chart open /a.pmtiles}} {}}
 
-test hud.raster-pill-6 {the label keeps its distance from the scale when only the bar of the scale changes} -body {
-    screen_on computer layers [layers Bing 1 0]
-    wm geometry . 700x800
-    core::tell Raster
-    set out {}
-    foreach n {25000.0 15400.0 25000.0} {
-        set ::core::scale $n
-        core::tell View
-        drive::Settle
-        lappend out [winfo width .scale.bar] [expr {[winfo rootx .picture] - [winfo rootx .scale] - [winfo width .scale]}]
-    }
-    set out
-} -result {76 6 49 6 76 6}
-
 test hud.raster-pill-4 {a long name of a picture never goes under the bar} -body {
     screen_on computer layers [layers "Annapolis from above" 1 1]
     lmap {size alone} {1280x800 0 1280x800 1 1000x700 1 844x390 1 390x844 1} {
@@ -504,20 +477,18 @@ test hud.raster-pill-4 {a long name of a picture never goes under the bar} -body
     }
 } -result {1 1 1 1 1}
 
-test hud.raster-pill-5 {the label is in the line of the scale when that is above the bar, and the credit is above both} -body {
+test hud.raster-pill-5 {the label stands above the bar at its left edge, and the credit is above it} -body {
     set out {}
-    foreach {size name} {390x844 Esri 390x844 "NOAA Mid Atlantic" 320x568 Esri 700x390 Esri 780x900 Esri} {
+    foreach {size name} {390x844 Esri 390x844 "NOAA Mid Atlantic" 320x568 Esri 700x390 Esri 780x900 Esri 1280x800 Esri} {
         screen_on computer layers [layers $name 1 1] online {active https://a.example/style.json credit "© OpenStreetMap contributors"}
         wm geometry . $size
         core::tell Raster
         core::tell Online
         drive::Settle
-        foreach part {scale picture credit zoom} { lassign [list [winfo rootx .$part] [winfo rooty .$part] [winfo width .$part] [winfo height .$part]] at($part,x) at($part,y) at($part,w) at($part,h) }
-        lappend out [list [expr {$at(picture,x) > $at(scale,x) && $at(picture,y) + $at(picture,h) == $at(scale,y) + $at(scale,h) ? "beside" : $at(picture,x) == $at(scale,x) && $at(picture,y) + $at(picture,h) < $at(scale,y) ? "above" : "?"}] \
-            [expr {![winfo ismapped .zoom] || $at(picture,x) + $at(picture,w) < $at(zoom,x) || $at(picture,y) + $at(picture,h) < $at(zoom,y)}] [winfo ismapped .credit] [expr {$at(credit,y) + $at(credit,h) < min($at(scale,y), $at(picture,y))}]]
+        lappend out [expr {[winfo rootx .picture] == [winfo rootx .bar]}] [expr {[winfo rooty .picture] + [winfo height .picture] <= [winfo rooty .bar]}] [winfo ismapped .credit] [expr {[winfo rooty .credit] + [winfo height .credit] < [winfo rooty .picture]}]
     }
-    set out
-} -result {{beside 1 1 1} {beside 1 1 1} {beside 1 1 1} {beside 1 1 1} {beside 1 1 1}}
+    lsort -unique $out
+} -result 1
 
 test window.bar-1 {the bar of a wide window has the whole width and all parts but the compass, and each number has the same room} -body {
     screen_on computer
@@ -527,26 +498,23 @@ test window.bar-1 {the bar of a wide window has the whole width and all parts bu
         set top [winfo rooty .bar]
         set wide [lmap id $::hud::cells { if {$id eq "zoom"} continue; winfo width .bar.numbers.$id }]
         list [expr {[winfo rootx .bar] == 6 && [winfo rootx .bar] + [winfo width .bar] == [winfo width .] - 6}] \
-            [list [inbar .scale] [inbar .follow] [winfo ismapped .bar.numbers.zoom] [winfo ismapped .zoom]] [expr {$top + [winfo height .bar] == [winfo height .] - 6}] \
+            [list [inbar .scale] [inbar .follow] [winfo ismapped .bar.numbers.zoom]] [expr {$top + [winfo height .bar] == [winfo height .] - 6}] \
             [expr {[tcl::mathfunc::max {*}$wide] - [tcl::mathfunc::min {*}$wide] <= 1 && [lindex $wide 0] > 84}] \
             [expr {[winfo rootx .bar.turn] + [winfo width .bar.turn] > [winfo rootx .bar] + [winfo width .bar] - 24}]
     }
-} -result {{1 {1 1 1 0} 1 1 1} {1 {1 1 1 0} 1 1 1} {1 {1 1 1 0} 1 1 1}}
+} -result {{1 {1 1 1} 1 1 1} {1 {1 1 1} 1 1 1} {1 {1 1 1} 1 1 1}}
 
-test hud.raster-pill-7 {on a phone a long name is cut and "off" is whole, the foot is that of the scale, and a finger has 44 points} -body {
+test hud.raster-pill-7 {on a phone a long name is cut and "off" is whole, and a finger has 44 points} -body {
     set out {}
-    foreach {size name active} {390x844 Esri 1 390x844 Annapolis_Harbor_From_Above.mbtiles 1 390x844 Annapolis_Harbor_From_Above.mbtiles 0 320x568 Annapolis_Harbor_From_Above.mbtiles 1 320x568 Annapolis_Harbor_From_Above.mbtiles 0} {
+    foreach {size name active} {390x844 Esri 1 390x844 Annapolis_Harbor_From_Above.mbtiles 1 320x568 Annapolis_Harbor_From_Above.mbtiles 1 320x568 Annapolis_Harbor_From_Above.mbtiles 0} {
         screen_on phone layers [layers $name 1 $active]
         wm geometry . $size
         core::tell Raster
         drive::Settle
-        set right [winfo rootx .follow]
-        lappend out [list [.picture cget -text] [winfo height .picture] \
-            [expr {[winfo rooty .picture] + [winfo height .picture] == [winfo rooty .scale] + [winfo height .scale]}] \
-            [expr {[winfo rootx .picture] > [winfo rootx .scale] + [winfo width .scale] && [winfo rootx .picture] + [winfo width .picture] < $right}]]
+        lappend out [list [.picture cget -text] [winfo height .picture] [expr {[winfo rootx .picture] + [winfo width .picture] < [winfo width .] - $::hud::size}]]
     }
     set out
-} -result {{Esri 44 1 1} {{Annapolis Harbor…} 44 1 1} {{Annapolis Ha… · off} 44 1 1} {Annapo… 44 1 1} {Off 44 1 1}}
+} -result {{Esri 44 1} {{Annapolis Harbor From Abo…} 44 1} {{Annapolis Harbor From Abo…} 44 1} {{Annapolis Harbor From A… · off} 44 1}}
 
 test raster.forget-1 {the menu forgets the sets with pictures alone, after a question} -body {
     set set {on 1 read 1 unprepared 0 refused 0 outdated 0 size 10 noaa 0 bands {}}
@@ -588,6 +556,8 @@ test window.rotate-1 {after a turn of the device no part is off the screen, and 
 } -result {{{0 0 0} 1 1 1 1} {{1 0 0} 1 1 1 1} {{0 1 0} 1 1 1 1} {{0 0 1} 1 1 1 1}}
 
 test window.menu-2 {the menu of the chart, and what is off with no chart} -constraints !mac -body {
+    # A test before this one had a finger, and that has no keys.
+    set ::app::finger 0
     screen_on computer state none
     drive::click Menu
     join [entries .bar.turn.m.chart] \n

@@ -31,7 +31,7 @@ always there. Everything else on the chart is small and stays at the edges.
    and also take them out.
 
 **Back to boat** is blue when a press brings the chart back to your boat. While the chart
-follows your boat, the button is quiet. The right end of the thin line at the foot shows
+follows your boat, the button is quiet. The status line, at the foot of the bar, shows
 one thing that Lookout tells you, such as **Old charts can miss a danger**. On a Mac, the menu bar
 of the system has the commands too.
 
@@ -77,10 +77,10 @@ boat sends and what has room.
 
 ## Judging distance and scale
 
-The thin line at the foot of the bar has a small bar with a round distance. Beside it is
-the scale, such as 1:11,406, and the kind of chart, such as Harbor. In a narrow window a
-card above the bar has only the distance. Press the scale to
-[go to another one](moving-the-chart.md#going-to-a-scale).
+The status line has a small bar with a round distance. Beside it is the scale, such as
+1:11,406, and the kind of chart, such as Harbor. Press the scale to
+[go to another one](moving-the-chart.md#going-to-a-scale). In a narrow window a warning
+takes the room of the scale until it is over.
 
 **Zoomed in ×1.4 past the survey** means that the chart is shown 1.4 times larger
 than its survey supports. What you see is larger, not more accurate.
@@ -88,7 +88,7 @@ than its survey supports. What you see is larger, not more accurate.
 ## Using a small window or a phone
 
 A narrow window has the position below the numbers. After 15 seconds with no touch the
-position slides away, and the chart has its room. The numbers stay. Swipe up on the bar,
+position slides away, and the chart has its room. The numbers and the status line stay. Swipe up on the bar,
 or press it, and the position is back. Swipe down, and it goes at once. While your boat
 has no position, that stays on the screen.
 
@@ -96,8 +96,8 @@ has no position, that stays on the screen.
 
 1. **Lookout line.** Names what lies under the cross. Press it for the report.
 2. **Cross.** Move the chart until a thing is under it, or tap the thing.
-3. **Scale.** The bar is as long as the distance beside it. Press the card to choose
-   another scale.
+3. **Scale.** The bar is as long as the distance beside it. Press it to choose another
+   scale.
 4. **Numbers.** Speed, depth, and course, or the numbers that you choose.
 5. **Position.** Of the cross or of your boat. The word before it shows which.
 6. **Menu.** Charts, Boat data, Night, Settings, and more.
@@ -141,5 +141,5 @@ gets a name at once. Open the menu on the marker to rename or remove it.
 ## Waiting while the chart loads
 
 The first start prepares the symbols of the chart and takes a few seconds. Later
-starts skip that work. A line at the top shows the progress. You can move the
+starts skip that work. The status line shows the progress. You can move the
 chart meanwhile.

@@ -106,7 +106,8 @@ proc menu::Items {m ids} {
 }
 
 proc menu::Rest {id} {
-    list -accelerator [commands::label $id] -command [list commands::run $id] -state [expr {[commands::can $id] ? "normal" : "disabled"}]
+    # A finger has no keys.
+    list -accelerator [expr {$::app::finger ? "" : [commands::label $id]}] -command [list commands::run $id] -state [expr {[commands::can $id] ? "normal" : "disabled"}]
 }
 
 # The bar of a Mac. Its first menu has About, and the system adds the settings

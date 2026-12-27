@@ -45,17 +45,22 @@ Label { background: transparent; color: var(--ink); padding: 0; font-size: 15px;
 Label.name { font-size: 13px; font-weight: 600; color: var(--soft); }
 Label.big { font-size: 34px; font-weight: 700; }
 /* A phone of 320 points, and a phone on its side */
+Label.big.large { font-size: 31px; }
 Label.big.slim, Label.big.low { font-size: 28px; }
+Label.big.large.slim { font-size: 25px; }
 /* Beside the position in a wide window: as high as its two lines */
 Label.big.tall { font-size: 41px; }
 Label.big.tall.low { font-size: 33px; }
 /* The line at the foot of the bar (app/hud/strip.tcl) */
 Label.thin, Button.thin { font-size: 12px; font-weight: 500; color: var(--soft); }
-Button.thin { min-height: 31px; padding: 0 8px; border-radius: 4px; }
+Button.thin { min-height: 31px; padding: 0 8px 3px 8px; border-radius: 4px; }
 Button.thin:disabled, Button.thin:disabled:hover { background: transparent; color: var(--soft); opacity: 1; }
 Button.thin.warn, Button.thin.warn:disabled { color: var(--warn); font-weight: 700; }
 Label.unit { font-size: 15px; font-weight: 600; color: var(--soft); }
 Label.age { font-size: 13px; font-weight: 700; }
+:root.slim Frame.numbers Label.name { font-size: 12px; }
+:root.slim Frame.numbers Label.age { font-size: 11px; }
+:root.slim Frame.numbers Label.unit { font-size: 13px; }
 Label.old { font-weight: 400; color: var(--soft); }
 Frame.dash { border-width: 0; background: var(--ink); }
 Label.chip { font-size: 14px; font-weight: 600; }
@@ -84,6 +89,7 @@ Button.off { color: var(--warn); }
 Button.word { color: var(--go); padding: 0 10px; min-height: 44px; }
 /* "Back to boat" in the bar */
 Button.round.inbar { box-shadow: none; }
+:root.slim Button.round.inbar { min-width: 44px; }
 /* The position in the bar: a table of two lines (app/hud/fix.tcl) */
 Frame.fix { background: transparent; border: 0; }
 Label.place { font-size: 20px; font-weight: 700; border-radius: 4px; outline: 3px solid transparent; }
@@ -121,12 +127,13 @@ Button.on:hover, Button.main:hover { background: var(--go); }
 Button.half { min-width: 50px; min-height: 54px; border-radius: 6px; }
 /* In a cell of the bar, also on a phone of 320 points */
 Button.half.cell { min-width: 38px; min-height: 44px; padding: 0; }
+:root.slim Button.half.cell { min-width: 32px; }
 
 Frame.fade { background: linear-gradient(to bottom, var(--clear), var(--card)); }
 Text.report { background: var(--card); color: var(--ink); border: none; font-size: 16px; outline: none; }
 Menu { background: var(--card); color: var(--ink); font-size: 16px; border: 1px solid var(--edge); border-radius: 6px; box-shadow: 0 2px 10px var(--shade); }
 Menu::item, Menu::item-active { border-radius: 4px; color: var(--ink); }
-Menu.finger::item, Menu.finger::item-active { padding: 11px 14px; }
+Menu.finger::item, Menu.finger::item-active { padding: 12px 14px; }
 /* In a phone that lies on its side */
 Menu.finger.low::item, Menu.finger.low::item-active { padding: 6px 14px; }
 Menu::item-active { background-color: var(--go); color: var(--goink); }

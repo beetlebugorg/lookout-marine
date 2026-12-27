@@ -99,5 +99,5 @@ folders in your home folder:
 |---|---|
 | `Unable to locate package` | The `./` before the name is missing, or you are in another folder |
 | The title of the window is there, and the screen never rests | Press the three lines in the bar, then **Full screen** |
-| "Old charts can miss a danger" in the line at the top | An older Lookout made some of your charts. Press the line, and open the set that is marked |
+| "Old charts can miss a danger" in the status line | An older Lookout made some of your charts. Press the words, and open the set that is marked |
 | "Boat unknown" beside the cross | No position comes in. See [Instrument connections](instrument-connections.md) |

@@ -79,21 +79,6 @@ proc hud::Needle {} {
     if {[dict get [ztk::accessible $compass] -name] ne $name} { ztk::accessible $compass -name $name }
 }
 
-proc hud::zoom {w} {
-    frame $w
-    ztk::class $w add round
-    foreach {id icon name steps} {in plus "Zoom in" 1 out minus "Zoom out" -1} {
-        button $w.$id -image icon-$icon -width 36 -height 44 -command [list ::lookout::chart zoom $steps]
-        ztk::class $w.$id add half
-        ztk::accessible $w.$id -name $name
-    }
-    frame $w.line -height 1
-    ztk::class $w.line add rule
-    pack $w.in -padx 1 -pady {1 0}
-    pack $w.line -fill x -padx 12
-    pack $w.out -padx 1 -pady {0 1}
-}
-
 proc hud::zoomcell {w} {
     frame $w
     ztk::class $w add clear

@@ -218,6 +218,8 @@ proc hud::Fit {f} {
     if {[eval $tight]} { Set $f.age -image "" }
     if {[eval $tight]} { set gap 4 }
     if {[eval $tight] && $id eq "course"} { Set $f.name -text Crs }
+    # Such as "Speed 59 min" on the smallest phones
+    foreach less {2 0} { if {[eval $tight]} { set gap $less } }
     if {[dict get [place info $f.age] -x] != $gap} { place configure $f.age -x $gap }
 }
 
