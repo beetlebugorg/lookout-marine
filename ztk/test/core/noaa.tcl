@@ -89,6 +89,8 @@ if {$start eq "cut"} {
     lookout::chart go -76.25 35.5 -zoom 9.5
     until 0 500
     lookout::chart go -76.5 35.25 -zoom 10.5
+    # A slow computer draws few pictures, and then the way there takes longer.
+    check "the chart is at the place" {[until {[lmap v [lrange [lookout::chart view] 0 2] { format %.3f $v }] eq {-76.500 35.250 10.500}} 60000]}
     until 0 6000
     die
 } elseif {$start eq "stays"} {
