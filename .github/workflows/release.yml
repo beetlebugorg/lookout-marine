@@ -7,11 +7,14 @@ name: Release
 # The Mac, Linux, and Windows build their files of the app in ztk/, a GitHub
 # release publishes them, and the Homebrew tap picks up the dmg. Android has no
 # file until the app in ztk/ runs there. A tag carrying a suffix (v0.2.0-rc1)
-# publishes as a prerelease and leaves the tap alone. A workflow_dispatch run builds the
-# artifacts (versioned 0.0.0) without touching a release, for trying the
-# pipeline from a branch.
+# publishes as a prerelease and leaves the tap alone. A workflow_dispatch run
+# on main builds the artifacts (versioned 0.0.0) without touching a release,
+# for trying the pipeline.
 #
-# Secrets, all in the repository settings:
+# Secrets, all in the environment `release`, and none in the repository
+# settings. The environment admits only main and the tags v*, and waits for
+# the owner to approve each run, so a workflow of another branch gets no
+# secret. The jobs that sign or push (macos, homebrew) name it.
 #   MACOS_CERT_P12             base64 of the exported Developer ID Application .p12
 #   MACOS_CERT_PASSWORD        the passphrase on that export
 #   APPLE_TEAM_ID              the ten-character team id
@@ -31,8 +34,9 @@ on:
     tags: ["v*"]
   workflow_dispatch:
 
+# Only publish writes to the repository; it asks for that itself.
 permissions:
-  contents: write
+  contents: read
 
 env:
   ZIG_VERSION: "0.17.0"
@@ -41,6 +45,7 @@ jobs:
   macos:
     name: macOS dmg
     runs-on: macos-latest
+    environment: release
     steps:
       - uses: actions/checkout@v7
       - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
@@ -153,6 +158,8 @@ jobs:
     if: github.ref_type == 'tag'
     needs: [macos, linux, windows]
     runs-on: ubuntu-24.04
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v7
       # Not assets/: the repo has one, and the upload glob must see only the
@@ -179,6 +186,7 @@ jobs:
     needs: publish
     if: ${{ !contains(github.ref_name, '-') }}
     runs-on: ubuntu-24.04
+    environment: release
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
