@@ -175,12 +175,14 @@ proc alarm::When {raised ended {now ""}} {
 # The same for a danger that is over: what it was, and when.
 proc alarm::Over {title body raised ended} {
     set when [When $raised $ended]
+    # The line can stay for hours, so its title names the moment and not "now".
+    set at [clock format $ended -format %H:%M]
     if {$title eq "AIS CPA alarm" && [regexp {^(.+) (is closing|is inside|came inside) } $body -> who how]} {
         set name [expr {[string is digit $who] ? [table::Called $who] : $who}]
-        return [list "$name is clear now" "[expr {$how eq "is closing" ? "It was on its way into your safe distance." : "It came inside your safe distance."}] $when"]
+        return [list "$name was clear at $at" "[expr {$how eq "is closing" ? "It was on its way into your safe distance." : "It came inside your safe distance."}] $when"]
     }
     if {$title eq "AtoN off position" && [regexp {^(.+) reports itself off position$} $body -> who]} {
-        return [list "A buoy is in its place again" "$who. $when"]
+        return [list "A buoy was back in its place at $at" "$who. $when"]
     }
     if {$title eq "The position was lost"} { return [list $title "$body $when"] }
     lassign [Words $title $body] title body

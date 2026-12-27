@@ -18,16 +18,15 @@ source [file join [file dirname [file normalize [info script]]] ../app/main.tcl]
 # NAME {WIDTH HEIGHT FINGER {WIDGET NAME SENTENCE ...}}
 set pictures {
     wide {1100 700 0 {
-        .menu        "Menu"          "Everything that the app can do."
         .compass     "Compass"       "Shows north. A press turns the chart back to it."
         .zoom        "Zoom buttons"  "Closer, and farther away. Only on a large window."
         .scale       "Scale"         "How long this bar is on the water, and the scale of the chart. A press changes it."
         .follow      "Back to boat"  "Brings your boat back into view, and follows it."
-        .bar.numbers.fix    "Position"  "Where your boat is. Without a boat: \"Connect a position\"."
         .bar.numbers.speed  "Speed"     "How fast the boat goes over the ground."
-        .bar.numbers.course "Course"    "Where the boat goes, from true north."
         .bar.numbers.depth  "Depth"     "What the depth sounder of the boat measures."
-        .bar.buttons        "Buttons"   "Charts, Boat data, Night, and Settings."
+        .bar.numbers.course "Course"    "Where the boat goes, from true north."
+        .bar.numbers.fix    "Position"  "Where your boat is. Without a boat: \"Connect a position\"."
+        .bar.turn           "Menu"      "Everything that the app can do."
     }}
     phone {390 720 1 {
         .what        "Lookout line"  "Says what lies under the cross. A press opens the report."
@@ -36,10 +35,8 @@ set pictures {
         .scale       "Scale"         "How long this bar is on the water. A press changes it."
         .follow      "Back to boat"  "Brings your boat back into view, and follows it."
         .bar.numbers.fix    "Position"  "Of the cross, or of your boat. The word before it says which."
-        .bar.numbers.speed  "Speed"     "How fast the boat goes over the ground."
-        .bar.numbers.course "Course"    "Where the boat goes, from true north."
-        .bar.numbers.depth  "Depth"     "What the depth sounder of the boat measures."
-        .bar.turn    "Menu button"   "Opens Charts, Boat data, Night, Settings, and More."
+        .bar.numbers.speed  "Numbers"   "Speed, depth, and course, or the numbers that you choose."
+        .bar.turn    "Menu"          "Everything that the app can do."
     }}
 }
 

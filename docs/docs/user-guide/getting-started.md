@@ -118,7 +118,7 @@ sell their charts, and most encrypt them with S-63. Lookout cannot read those ye
 
 ## Opening your charts
 
-Press **Charts** in the bar.
+Press the three lines in the bar, then **Charts**.
 
 - **Add a folder** takes a folder with many charts, or with `.zip` files as you
   downloaded them. When one of them is damaged or not whole, Lookout names it, and the
@@ -142,9 +142,7 @@ Your files stay where they are, and Lookout never writes to them.
 
 ## Finding your water
 
-- Open **Menu**, then **Chart**, and choose **Go to a place…**. On a Mac, **Chart** is in the
-  menu bar at the top of the screen. In a small window, press **More**, and then **Go to a
-  place**. Type a position such as `38 58.3 N 76 27.7 W`.
+- Press the three lines in the bar, and choose **Go to a place…**. Type a position such as `38 58.3 N 76 27.7 W`.
 - Or connect your instruments, and press **Back to boat**.
 
 At the next start, the chart opens where you left it.

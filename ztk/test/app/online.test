@@ -7,7 +7,7 @@ source [file join [file dirname [file normalize [info script]]] screen.tcl]
 proc gallery {device args} {
     screen_on $device {*}$args
     foreach {name value} {wanted "" begun 0 link "" pictures {} place {}} { set ::online::$name $value }
-    drive::click Charts
+    drive::choose Menu Charts
     drive::click "Shown now: [expr {[dict exists $::core::online active] ? "Harbor map" : "Lookout chart"}]" -role button
 }
 # The core with one chart that a person added, and it shows

@@ -18,10 +18,8 @@ namespace eval letters {
     variable now 1.0
     variable sheet ""
     variable limited {
-        Label.big.little 28 1.4 Label.big.little.aged 24 1.4 Label.big.little.slim 24 1.15
-        {Button.fix.little, Label.fix} 14 1.25 Label.name.little 13 1.25 {:root.slim Button.fix, :root.slim Label.fix, :root.slim Label.name.little} 13 1.0
-        {:root.slim .bar.numbers Label.unit} 15 1.15
-        Button.nav 13 1.15 {Button.nav.five, :root.slim Button.five} 12 1.15
+        Label.big 34 1.25 {Label.big.slim, Label.big.low} 28 1.15 Label.place 20 1.25 Label.place.large 27 1.25
+        Label.place.large.slim 23 1.1 Label.place.low 17 1.15 {.bar.numbers Label.name, .bar.numbers Label.far} 13 1.25 {.bar.numbers Label.unit} 15 1.15
     }
 }
 

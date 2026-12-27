@@ -6,31 +6,31 @@ sidebar_position: 2
 
 # Chart window
 
-The chart fills the window. A bar at the bottom has the numbers of your boat and
-the buttons. Everything else on the chart is small and stays at the edges.
+The chart fills the window. A bar at the bottom has the numbers of your boat. It is
+always there. Everything else on the chart is small and stays at the edges.
 
 ## Finding the parts of the window
 
 ![The chart window, with a number at each part](../img/window-parts.svg)
 
-1. **Menu.** All commands, each with its key.
-2. **Scale.** The bar is as long as the distance above it. Press the card to choose
+1. **Scale.** The bar is as long as the distance above it. Press the card to choose
    another scale.
-3. **Back to boat.** Shows your boat, and keeps it on the screen.
-4. **Position.** Where your boat is. Press it to copy it. With no boat it shows
-   **Connect a position**.
-5. **Speed.** Over the ground, in knots.
-6. **Course.** Over the ground, in degrees from true north.
-7. **Depth.** As your depth sounder sends it. Most send the water under the sensor, and
+2. **Back to boat.** Shows your boat, and keeps it on the screen.
+3. **Position.** Where your boat is. Press it to copy it, to send it, or to show a code that
+   another phone reads with its camera. With no boat it shows **Connect a position**.
+4. **Speed.** Over the ground, in knots.
+5. **Depth.** As your depth sounder sends it. Most send the water under the sensor, and
    not under the keel.
-8. **Buttons.** Your charts, your instruments, the colors for the night, and all
-   settings.
-9. **Compass.** The needle points north. Press it, and north is up again.
-10. **Zoom buttons.** One step closer, or one step away. A small window has none: use
+6. **Course.** Over the ground, in degrees from true north. When your boat sends the wind,
+   the wind stands beside it.
+7. **Menu.** Your charts, your instruments, the colors for the night, all settings, and
+   the other commands.
+8. **Compass.** The needle points north. Press it, and north is up again.
+9. **Zoom buttons.** One step closer, or one step away. A narrow window has none: use
    two fingers.
 
-**Back to boat** shows only when the chart does not follow your boat. On a Mac, the menu is
-in the menu bar of the system.
+**Back to boat** shows only when the chart does not follow your boat. On a Mac, the menu bar
+of the system has the commands too.
 
 ## Reading a number that is old
 
@@ -51,12 +51,25 @@ A GPS that hangs, and sends the same time and place again and again, counts as s
 When the position comes back before you press **OK**, the alarm stays, with
 the words **The position was lost**.
 
-## Using the buttons in the bar
+## Using the menu
+
+Press the three lines at the right end of the bar.
 
 - **Charts.** Your charts, the charts of NOAA, and online charts.
 - **Boat data.** The connections to your instruments.
 - **Night** or **Day.** Changes the colors at once.
 - **Settings.** All [settings](mariner-settings.md).
+- **Change this bar.** Your choice of the numbers.
+
+## Choosing the numbers in the bar
+
+1. Press the three lines in the bar, then **Change this bar**. What is not in the bar
+   stands above it.
+2. Drag a number into the bar, out of it, or to another place in it. A press does it too.
+3. Press **Done**.
+
+Lookout remembers your choice. **Automatic** gives it back to the app: it shows what your
+boat sends and what has room.
 
 ## Judging distance and scale
 
@@ -69,7 +82,10 @@ than its survey supports. What you see is larger, not more accurate.
 
 ## Using a small window or a phone
 
-A window below 800 points in width, or 600 in height, is almost all chart.
+A narrow window has the position below the numbers. After 15 seconds with no touch the
+position slides away, and the chart has its room. The numbers stay. Swipe up on the bar,
+or press it, and the position is back. Swipe down, and it goes at once. While your boat
+has no position, that stays on the screen.
 
 ![The window of a phone, with a number at each part](../img/phone-parts.svg)
 
@@ -77,18 +93,11 @@ A window below 800 points in width, or 600 in height, is almost all chart.
 2. **Cross.** Move the chart until a thing is under it, or tap the thing.
 3. **Scale.** The bar is as long as the distance beside it. Press the card to choose
    another scale.
-4. **Position.** Of the cross or of your boat. The word before it shows which.
-5. **Speed.** Over the ground, in knots.
-6. **Course.** Over the ground, in degrees from true north.
-7. **Depth.** As your depth sounder sends it. Most send the water under the sensor, and
-   not under the keel.
-8. **Menu button.** Brings up the other buttons: Charts, Boat data, Night, Settings, and
-   More.
-9. **Compass.** The needle points north. Press it, and north is up again.
-10. **Back to boat.** Shows your boat, and keeps it on the screen.
-
-Press the chart, and the other buttons go away again. **More** has the commands that have
-no button of their own.
+4. **Numbers.** Speed, depth, and course, or the numbers that you choose.
+5. **Position.** Of the cross or of your boat. The word before it shows which.
+6. **Menu.** Charts, Boat data, Night, Settings, and more.
+7. **Compass.** The needle points north. Press it, and north is up again.
+8. **Back to boat.** Shows your boat, and keeps it on the screen.
 
 ## Letting the screen rest
 
