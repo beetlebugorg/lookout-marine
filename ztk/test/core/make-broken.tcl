@@ -27,6 +27,10 @@ foreach {name body} [list \
     folder/letter.txt "no chart" \
     bad/letters.zip [made::zip {letter.txt "no chart"}] \
     bad/half.zip [string range $whole 0 [expr {[string length $whole] / 2 - 1}]] \
+    mix/good.zip $whole \
+    mix/cut.zip [third $whole] \
+    mix/empty.zip "" \
+    mix/photos.zip [made::zip {photo.jpg "no chart"}] \
     bad/list.mbtiles [made::database {a b {}}] \
     bad/out.zip [made::zip [list ../../../US3CU1EF.000 $data]] \
 ] { made::put $to/$name $body }
