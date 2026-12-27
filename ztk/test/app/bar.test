@@ -344,3 +344,29 @@ test bar.change-3 {the tray stands above the bar in the window, each thing in it
     }
     join $bad \n
 } -result {}
+
+test bar.page-3 {beside an open page nothing is cut by the page, and nothing lies on another part} -body {
+    set bad {}
+    foreach size {600x700 667x375 820x1180 834x1194 1024x768 1280x800} {
+        foreach name {Settings Charts} {
+            bar $size
+            set ::core::view {-70 40 12 0}
+            set ::core::follow off
+            core::tell View Follow Chart
+            drive::Settle
+            page::open $name
+            drive::Settle
+            update idletasks
+            set seen {}
+            foreach w {.page .bar .scale .follow .zoom .compass .picture} {
+                if {![winfo exists $w] || ![winfo ismapped $w]} continue
+                lassign [box $w] x y r b
+                foreach {v x2 y2 r2 b2} $seen { if {$x < $r2 && $x2 < $r && $y < $b2 && $y2 < $b} { lappend bad "$size $name: $w lies on $v" } }
+                lappend seen $w $x $y $r $b
+            }
+            page::close
+        }
+    }
+    set bad
+} -result {}
+
