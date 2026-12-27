@@ -207,7 +207,9 @@ proc chart::Reach {place} {
 # 1 when the view shows water whose charts can be among those that still open
 proc chart::Waits {} {
     variable round
-    if {$round eq "" || ![::lookout::chart waiting]} { return 0 }
+    variable due
+    # The last ones do not wait any more, and the picture has them a moment later.
+    if {$round eq "" || $due eq "" && ![::lookout::chart waiting]} { return 0 }
     set view [::lookout::chart view]
     lassign $round lon lat reach
     set corner [expr {[Reach $view] / 1.5}]
@@ -432,7 +434,8 @@ proc chart::Tell {} {
 proc chart::Elsewhere {} {
     variable round
     variable soon
-    if {$round eq "" || ![::lookout::chart waiting]} return
+    variable due
+    if {$round eq "" || $due eq "" && ![::lookout::chart waiting]} return
     Tell
     if {$soon eq "" && [Waits]} { set soon [after 150 chart::Sooner] }
 }
