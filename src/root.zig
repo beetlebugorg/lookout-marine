@@ -3186,7 +3186,8 @@ pub const Lookout = struct {
         var step = frame_rules.decide(.{
             .animating = self.animating(),
             .needs_redraw = self.needsRedraw(),
-            .building = self.isBuilding(),
+            // The charts far away come to the picture in a frame, and it is whole without them.
+            .building = self.isBuilding() or self.behind.items.len > 0,
             .plugins_active = self.pluginsActive() and (self.wake.mustPoll(now) or self.alertsUp()),
             .ticks_since_change = self.ticks_since_change,
         });
@@ -4337,7 +4338,7 @@ pub const Lookout = struct {
         // with nothing saying why. Over a live link the same recompose is
         // background work nobody is waiting on, and the pill would just be
         // noise on a complete picture.
-        return self.recomposing or self.behind.items.len > 0 or !self.ct.idle();
+        return self.recomposing or !self.ct.idle();
     }
 
     /// Render offscreen and write a PNG.
@@ -6136,11 +6137,15 @@ test "charts that open behind the picture join it, and a close does not wait for
         l.pollCompose(true);
         try l.chartsBehind(&.{ names[1].ptr, "test/cells/gone.000" });
         try std.testing.expectEqual(@as(usize, 1), l.charts.items.len);
-        try std.testing.expect(l.isBuilding());
+        // The picture is whole without them, but the frames go on until they are there.
+        try std.testing.expect(!l.recomposing);
+        try std.testing.expect(l.frameStep().verdict != .idle);
         l.apiUnlock();
         for (0..4000) |_| {
             l.apiLock();
             _ = l.frameStep();
+            // A frame that is drawn does this.
+            l.pollCompose(false);
             const done = l.behind.items.len == 0 and !l.recomposing;
             l.apiUnlock();
             if (done) break;
