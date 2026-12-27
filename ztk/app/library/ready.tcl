@@ -17,6 +17,8 @@ namespace eval ready {
     variable opening 0
     # The ZIP files that came with a folder. A person did not choose each one.
     variable inside {}
+    # The last message about files that did not open, and their names
+    variable lost {{}}
     # Who does the work: the chart sets, or the service of NOAA
     variable from library
     # The charts before the work
@@ -54,6 +56,8 @@ proc ready::order {} {
 }
 
 proc ready::prepare {path} {
+    # With nothing before it, it does not belong to the last message.
+    if {$::ready::asked eq ""} { set ::ready::lost {{}} }
     variable asked
     variable busy
     if {$path ni $asked} { lappend asked $path }
@@ -86,12 +90,12 @@ proc ready::Zips {path} {
 }
 
 # 1 when a person need not hear that PATH has no chart: it is any ZIP file in a
-# folder, or a folder whose charts are all in its ZIP files.
+# folder, or a folder with a ZIP file that opened, or that has its own message.
 proc ready::Quiet {path reason} {
     variable inside
     if {$reason ne "there is no chart in it"} { return 0 }
     if {$path in $inside} { return 1 }
-    foreach zip [Zips $path] { if {$zip in $inside && [charts::Find $zip] ne ""} { return 1 } }
+    foreach zip [Zips $path] { if {$zip in $inside && ([charts::Find $zip] ne "" || [dict exists $::charts::failed $zip])} { return 1 } }
     return 0
 }
 
@@ -154,7 +158,17 @@ proc ready::Refused {path reason} {
     if {[Quiet $path $reason]} return
     charts::Failed $path $reason
     # The page says it, when a person looks at it.
-    if {[page::at] ne "Charts"} { screen::note "[file tail $path] did not open: $reason." 1 }
+    if {[page::at] eq "Charts"} return
+    # With a folder, several can come one after the other, and each of them counts.
+    variable lost
+    if {![motion::here .note] || [.note.text cget -text] ne [lindex $lost 0]} { set lost {{}} }
+    set names [lsearch -all -inline -exact -not [lrange $lost 1 end] [file tail $path]]
+    lappend names [file tail $path]
+    set n [llength $names]
+    set words "[lindex $names 0] did not open: $reason."
+    if {$n > 1} { set words "$n files did not open: [join [lrange $names 0 2] {, }][expr {$n > 3 ? ", and [expr {$n - 3}] more" : ""}]. The page Charts has the reason for each." }
+    set lost [list $words {*}$names]
+    screen::note $words 1
 }
 
 # The core reads the sets first. Until then there is only the map of the world.
