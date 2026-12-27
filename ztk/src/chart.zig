@@ -878,6 +878,7 @@ pub const Chart = struct {
             s.withdrawn = api.withdrawn(h) != 0;
             s.refused = api.charts_refused(h);
             s.waiting = api.charts_waiting(h);
+            s.faults = api.chart_faults(h);
             const want: c_int = @intCast(ch.mariner.scheme);
             if (ch.scheme != want) ch.scheme_at = ch.clock();
             ch.scheme = want;

@@ -632,6 +632,7 @@ pub const Library = struct {
                     .{ "outdated", .{ .int = @intCast(x.outdated) } },
                     .{ "unknown", .{ .int = @intCast(x.unknown) } },
                     .{ "incomplete", try l.lacking(a, s, x) },
+                    .{ "made", .{ .text = try l.made(a, x) } },
                     .{ "noaa", .{ .int = @intFromBool(x.managed != 0) } },
                     .{ "size", .{ .int = @intCast(x.bytes) } },
                     .{ "bands", .{ .dict = bands } },
@@ -661,7 +662,16 @@ pub const Library = struct {
         l.paths_list.put(&arena, out);
     }
 
-    /// The names of the charts of a set that lack an update
+    /// The folder of what the app made of a set. A chart of a ZIP that draws from its
+    /// own file lies there too.
+    fn made(l: *Library, a: Allocator, set: *const c.Set) Allocator.Error![]const u8 {
+        const path = set.path orelse return "";
+        var name: [512]u8 = undefined;
+        const n = l.api.prepared_name(path, &name, name.len);
+        return if (n == 0) "" else std.fs.path.join(a, &.{ l.root orelse return "", name[0..n] });
+    }
+
+    /// The names of the prepared charts of a set that lack an update
     fn lacking(l: *Library, a: Allocator, s: *c.Sets, set: *const c.Set) Allocator.Error!Data {
         var names: std.ArrayList(Data) = .empty;
         var n: usize = 0;

@@ -3693,6 +3693,38 @@ test library.bad-1 {a chart file that fails while it is drawn has its name and i
     lappend out [drive::sees US5AA.000]
 } -result {{US5AA.000 and US5CC.000 are not on the chart. "Charts" has the reasons.} 0 {US5BB.000 is not on the chart: it is damaged.} 1 1 1 1 0 0}
 
+test library.bad-2 {a damaged file is named also when another one is whole again at the same time} -body {
+    screen_on phone
+    set out {}
+    foreach f {US5AA US5BB} {
+        set ::core::refused [list /d/bay/$f.000 {it is damaged}]
+        core::tell Chart
+        drive::Settle
+        lappend out [.note.text cget -text]
+    }
+    set out
+} -result {{US5AA.000 is not on the chart: it is damaged.} {US5BB.000 is not on the chart: it is damaged.}}
+
+test library.lacks-2 {a chart that draws from its own file and lacks an update has the same words as a prepared one} -body {
+    set row {path /d/Bay name Bay on 1 read 1 charts 3 pictures 0 unprepared 0 refused 0 outdated 0 incomplete {} noaa 0 size 2400000 bands {}}
+    screen_on phone sets [list $row] charts /d/Bay/US3CU1EF.000
+    set out {}
+    foreach f {/d/Bay/US3CU1EF.000 /d/Bay/a/US5AA.000 {}} {
+        set ::core::lacking $f
+        core::tell Chart
+        drive::Settle
+        page::open Charts; page::go Set /d/Bay
+        drive::Settle
+        lappend out [lindex [hud::Status] 0] [charts::About $row] [expr {[string match "*[file rootname [file tail $f]] lacks an update. Its file is damaged or missing,*" [join [text_of]]]}]
+        page::close
+    }
+    # Another set does not lack it. A ZIP has its charts in the folder of the app.
+    set ::core::lacking {/d/Bayou/US5CC.000 /app/Bay/US5DD/US5DD.000}
+    core::tell Chart
+    drive::Settle
+    lappend out [charts::About $row] [chart::LackingOf {path /d/Bay.zip made /app/Bay}]
+} -result {{Old charts can miss a danger} {3 charts, 2 MB. 1 chart lacks an update} 1 {Old charts can miss a danger} {3 charts, 2 MB. 1 chart lacks an update} 1 {} {3 charts, 2 MB} 0 {3 charts, 2 MB} US5DD}
+
 test library.old-3 {new editions from NOAA that are not ready yet say nothing while the work runs} -body {
     set out {}
     set row {path /n name NOAA on 1 read 1 charts 3 pictures 0 unprepared 3 refused 0 outdated 3 noaa 1 size 5 bands {}}

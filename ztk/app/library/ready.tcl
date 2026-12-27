@@ -323,7 +323,7 @@ proc ready::Read {} {
 # An older Lookout did not mark each danger, and a new file can have a new one.
 # So can a chart that lacks an update. Such charts draw until they are made again, and as long as one of them is on, the line at the top says so.
 proc ready::Old {} {
-    set n [llength $::chart::old]
+    set n [expr {[llength $::chart::old] + [llength $::chart::lacking]}]
     # New editions from NOAA are here some seconds before their charts are ready,
     # and a person has nothing to do then.
     set noaa [::lookout::noaa state]

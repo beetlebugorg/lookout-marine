@@ -16,6 +16,9 @@ title: The view of the chart
 | `building` | State | 1 while the chart draws a new picture, else 0 |
 | `withdrawn` | State | 1 when the producer withdrew the open chart |
 | `outdated -command CMD` | Question | The paths of the open charts that an older version of Lookout prepared. Prepare them again: an old one can miss a danger |
+| `refused ?-command CMD?` | State, Question | How many chart files did not open, or failed while they were drawn. With a command, a list of each path and its reason |
+| `lacking -command CMD` | Question | The paths of the open charts that draw from their own file and lack an update, as its file is damaged or missing. Such a chart looks complete, so tell the person |
+| `faults` | State | A number that changes each time that `refused` or `lacking` have other files |
 | `memory low` | Action | Frees memory that the chart can fill again |
 
 A prepared chart is a `.pmtiles` file. [`lookout::library prepare`](library.md) makes one from a `.000` file.

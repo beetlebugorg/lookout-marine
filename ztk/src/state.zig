@@ -47,6 +47,8 @@ pub const State = struct {
     refused: u32 = 0,
     /// How many chart files still open behind the picture
     waiting: u32 = 0,
+    /// Another number when other files are refused or lack an update
+    faults: u32 = 0,
     /// The colors of the picture, day, dusk, or night
     scheme: c_int = 0,
     view: c.View = .{},
@@ -71,7 +73,7 @@ pub const State = struct {
         s.LookoutView = !std.meta.eql(a.view, b.view) or a.scale != b.scale or a.overscale != b.overscale or
             a.pin_count != b.pin_count or !std.meta.eql(a.pins, b.pins) or a.ready != b.ready;
         s.LookoutFollow = a.follow != b.follow or a.courseup != b.courseup;
-        s.LookoutChart = a.status != b.status or a.opens != b.opens or a.ready != b.ready or a.building != b.building or a.withdrawn != b.withdrawn or a.refused != b.refused or a.waiting != b.waiting or
+        s.LookoutChart = a.status != b.status or a.opens != b.opens or a.ready != b.ready or a.building != b.building or a.withdrawn != b.withdrawn or a.refused != b.refused or a.faults != b.faults or a.waiting != b.waiting or
             a.language_count != b.language_count or !std.meta.eql(a.languages, b.languages) or
             !std.mem.eql(u8, a.reasonText(), b.reasonText());
         s.LookoutMariner = a.scheme != b.scheme;
