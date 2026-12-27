@@ -10,12 +10,18 @@ title: The view of the chart
 
 | Verb of `lookout::chart` | Kind | What it does |
 |---|---|---|
-| `open PATHS` | Action | Opens a list of prepared charts in place of the open ones. An empty list shows the coastline of the world |
+| `open PATHS ?-behind PATHS?` | Action | Opens a list of prepared charts in place of the open ones. Those of `-behind` come to the picture when all of them are open. An empty list shows the coastline of the world |
 | `close` | Action | Closes the chart |
 | `state` | State | `none`, `opening`, `open`, or `failed` and a sentence. `opening symbols` is the first start on a device, which draws the symbols one time |
 | `building` | State | 1 while the chart draws a new picture, else 0 |
 | `withdrawn` | State | 1 when the producer withdrew the open chart |
 | `outdated -command CMD` | Question | The paths of the open charts that an older version of Lookout prepared. Prepare them again: an old one can miss a danger |
+| `waiting` | State | How many files of `open … -behind PATHS` are not in the picture yet |
+| `sooner PATHS` | Action | Those of the paths that still open behind the picture come to it before the others |
+| `coming -command CMD` | Question | 1 until the charts of each `sooner` before are in the picture or are refused, else 0 |
+| `refused ?-command CMD?` | State, Question | How many chart files did not open, or failed while they were drawn. With a command, a list of each path and its reason |
+| `lacking -command CMD` | Question | The paths of the open charts that draw from their own file and lack an update, as its file is damaged or missing. Such a chart looks complete, so tell the person |
+| `faults` | State | A number that changes each time that `refused` or `lacking` have other files |
 | `memory low` | Action | Frees memory that the chart can fill again |
 
 A prepared chart is a `.pmtiles` file. [`lookout::library prepare`](library.md) makes one from a `.000` file.
@@ -89,6 +95,7 @@ ok {-76.50 38.99}
 | Verb of `lookout::chart` | Kind | What it does |
 |---|---|---|
 | `follow ?BOOL?` | State, Action | With a value, the boat stays in the middle or not. With no value, it gives `off`, `on`, or `waiting` |
+| `foot POINTS` | Action | The app covers so much of the foot of the chart, such as with a bar. The boat stands at three quarters of the free height above it. 0 at the start |
 | `courseup ?BOOL?` | State, Action | The same for a chart that turns with the course |
 
 `waiting` means that the chart follows as soon as the boat has a position. `pan`, `go`, and `fit` turn `follow` off.

@@ -36,6 +36,11 @@ extern "C" {
  * it has; the core does not deduplicate. */
 int lookout_charts_add(lookout *h, const char *const *paths, size_t n);
 
+/* As lookout_charts_add, and it returns at once: the files open on a thread of their
+ * own, and all of them come to the picture together. lookout_charts_waiting counts them
+ * until then. Returns 0, or -1 when there is no memory for it. */
+int lookout_charts_add_behind(lookout *h, const char *const *paths, size_t n);
+
 /* How many charts the library holds. */
 uint32_t lookout_charts_count(lookout *h);
 
@@ -43,6 +48,35 @@ uint32_t lookout_charts_count(lookout *h);
  * it and it can miss a danger. NULL for each other chart. It still draws, so the
  * app must say it. The text is valid until the charts change. */
 const char *lookout_chart_outdated(lookout *h, uint32_t i);
+
+/* The path of the file at `i` of those that did not open, and in `reason` why.
+ * NULL past the last one. A file that opens later is off the list. Both texts are
+ * valid until the charts change. */
+const char *lookout_chart_refused(lookout *h, uint32_t i, const char **reason);
+uint32_t lookout_charts_refused(lookout *h);
+
+/* How many files of lookout_charts_add_behind still open. Until it is 0, water with
+ * no chart in the picture can have one of these. */
+uint32_t lookout_charts_waiting(lookout *h);
+
+/* Those of the files that still open, such as the ones around the place where the
+ * person is now, come to the picture before the others. Any other path does nothing.
+ * Returns 0, or -1 when there is no memory for it. */
+int lookout_charts_sooner(lookout *h, const char *const *paths, size_t n);
+
+/* 1 until each file that lookout_charts_sooner took is in the picture or is refused.
+ * lookout_charts_waiting cannot tell it, as the other files can come first. */
+int lookout_charts_coming(lookout *h);
+
+/* The path of the file at `i` of the open charts that draw from their own file and
+ * lack an update, as its file is damaged or missing. NULL past the last one. Such a
+ * chart draws as a complete one does, so the app must say it. The text is valid until
+ * the charts change. */
+const char *lookout_chart_lacking(lookout *h, uint32_t i);
+
+/* Another number each time that lookout_chart_refused or lookout_chart_lacking have
+ * other files, also when there are as many as before. */
+uint32_t lookout_chart_faults(lookout *h);
 
 /* ---- the bake --------------------------------------------------------------
  *
@@ -449,6 +483,12 @@ int lookout_chart_sets_add(lookout_chart_sets *s, const char *path);
  * reads it, and the result raises lookout_chart_sets_changed the same as any
  * other scan. */
 int lookout_chart_sets_rescan(lookout_chart_sets *s, const char *path);
+/* With `on`, the cells of an office are charts as they are: lookout_chart_sets_compose
+ * lists their own files, and lookout_chart_set_to_prepare does not. A cell in a .zip
+ * and a picture still have to be prepared. A prepared chart that is not older than its
+ * file stays in use. Saved, and off at first. Each set is read again. */
+void lookout_chart_sets_set_from_files(lookout_chart_sets *s, int on);
+int lookout_chart_sets_from_files(lookout_chart_sets *s);
 /* Take a folder off the list. 1 when it was on it. This deletes nothing: what
  * a bake produced is the shell's to remove. */
 int lookout_chart_sets_remove(lookout_chart_sets *s, const char *path);
@@ -466,6 +506,13 @@ int lookout_chart_sets_set_managed(lookout_chart_sets *s, const char *path, int 
  * the list lookout_open_charts_in_window reads. Two sets may overlap, and a
  * cell in both is listed once. Borrowed until the list changes. */
 const char *const *lookout_chart_sets_compose(lookout_chart_sets *s, size_t *out_n);
+
+/* West, south, east, and north of each chart of lookout_chart_sets_compose, in its
+ * order, so 4 * *out_n numbers. A chart that draws from its own file takes time to open,
+ * and a shell opens those near the view first. The four are NaN for a prepared chart,
+ * which opens at once, and for one whose place is not known. East is above 180 for a
+ * chart over the 180th meridian. Borrowed as the list is. */
+const double *lookout_chart_sets_compose_boxes(lookout_chart_sets *s, size_t *out_n);
 
 
 /* ---- raster underlay ---------------------------------------------------

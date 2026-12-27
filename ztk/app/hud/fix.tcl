@@ -27,7 +27,7 @@ namespace eval hud {
     variable silent 5
     variable clock ""
     # With no source of a position: the words in two lines, and the name
-    variable nowhere {"Connect\na position" "Connect a position"}
+    variable nowhere {"Connect\na GPS" "Connect a GPS"}
 }
 
 proc hud::fix {w} {

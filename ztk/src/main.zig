@@ -200,6 +200,7 @@ fn open(gpa: std.mem.Allocator, io: std.Io, f: Folders) !void {
             .store = store,
             .sets_list = .{ .gpa = gpa, .io = io },
             .paths_list = .{ .gpa = gpa, .io = io },
+            .boxes_list = .{ .gpa = gpa, .io = io },
             .progress = .{ .gpa = gpa, .io = io },
         },
         .noaa = .{ .api = &c.noaa, .folder = f.downloads, .state = .{ .gpa = gpa, .io = io } },

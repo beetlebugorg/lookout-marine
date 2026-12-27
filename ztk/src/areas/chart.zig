@@ -31,6 +31,7 @@ pub const run = command.area("chart", .{
     .withdrawn = withdrawn,
     .remembered = remembered,
     .follow = follow,
+    .foot = foot,
     .courseup = courseup,
     .pan = pan,
     .fling = fling,
@@ -44,6 +45,12 @@ pub const run = command.area("chart", .{
     .place = place,
     .water = water,
     .outdated = outdated,
+    .refused = refused,
+    .waiting = waiting,
+    .sooner = sooner,
+    .coming = coming,
+    .lacking = lacking,
+    .faults = faults,
     .pin = pin,
     .unpin = unpin,
     .pins = pins,
@@ -107,6 +114,16 @@ fn follow(c: Call) Result {
     try c.count(0, 1, "?on?");
     if (c.args.len == 0) return .{ .str = @tagName(ch().read().follow) };
     try ch().act(followJob, try c.boolean(0));
+    return .empty;
+}
+
+/// How much of the foot of the chart the app covers, in points. The boat that the chart
+/// follows stands above it.
+fn foot(c: Call) Result {
+    try c.count(1, 1, "points");
+    const points = try c.number(0);
+    if (!(points >= 0)) return c.fail("NUMBER", "expected a number of points from 0 up but got \"{d}\"", .{points});
+    try ch().act(footJob, @as(f32, @floatCast(points)));
     return .empty;
 }
 
@@ -211,12 +228,15 @@ fn motion(c: Call) Result {
 }
 
 fn open(c: Call) Result {
-    try c.count(1, 1, "paths");
+    try c.count(1, 3, "paths ?-behind paths?");
     const a = c.it.alloc();
-    const words = try c.it.list(c.args[0]);
-    const paths = try a.alloc([:0]const u8, words.len);
-    for (words, paths) |w, *p| p.* = try a.dupeSentinel(u8, try c.it.str(w), 0);
-    try ch().act(Chart.open, @as([]const [:0]const u8, paths));
+    const o = try c.options(1, struct { behind: []const u8 = "" });
+    const near = try c.it.list(c.args[0]);
+    const far = try c.it.list(.{ .str = o.behind });
+    const paths = try a.alloc([:0]const u8, near.len + far.len);
+    for (near, paths[0..near.len]) |w, *p| p.* = try a.dupeSentinel(u8, try c.it.str(w), 0);
+    for (far, paths[near.len..]) |w, *p| p.* = try a.dupeSentinel(u8, try c.it.str(w), 0);
+    try ch().act(openJob, .{ @as([]const [:0]const u8, paths), near.len });
     ch().asked += 1;
     return .empty;
 }
@@ -252,6 +272,55 @@ fn water(c: Call) Result {
     const o = try c.options(3, struct { command: []const u8 = "" });
     try ch().askAside(o.command, waterSpot, p, waterJob);
     return .empty;
+}
+
+/// How many files of the `-behind` of `open` are not in the picture yet
+fn waiting(c: Call) Result {
+    try c.count(0, 0, "");
+    return .{ .int = ch().read().waiting };
+}
+
+/// Those of the paths that still open behind the picture come before the others.
+fn sooner(c: Call) Result {
+    try c.count(1, 1, "paths");
+    const a = c.it.alloc();
+    const words = try c.it.list(c.args[0]);
+    const paths = try a.alloc([:0]const u8, words.len);
+    for (words, paths) |w, *p| p.* = try a.dupeSentinel(u8, try c.it.str(w), 0);
+    try ch().act(soonerJob, .{@as([]const [:0]const u8, paths)});
+    return .empty;
+}
+
+/// 1 until the charts of each `sooner` before are in the picture
+fn coming(c: Call) Result {
+    try c.count(2, 2, "-command cmd");
+    const o = try c.options(0, struct { command: []const u8 = "" });
+    try ch().ask(o.command, comingJob, {});
+    return .empty;
+}
+
+/// `refused` gives how many files did not open or failed since. With a command it
+/// gives a list of PATH REASON for them.
+fn refused(c: Call) Result {
+    if (c.args.len == 0) return .{ .int = ch().read().refused };
+    try c.count(2, 2, "?-command cmd?");
+    const o = try c.options(0, struct { command: []const u8 = "" });
+    try ch().ask(o.command, refusedJob, {});
+    return .empty;
+}
+
+/// The files of the open charts that draw from their own file and lack an update
+fn lacking(c: Call) Result {
+    try c.count(2, 2, "-command cmd");
+    const o = try c.options(0, struct { command: []const u8 = "" });
+    try ch().ask(o.command, lackingJob, {});
+    return .empty;
+}
+
+/// A number that is another one when `refused` or `lacking` have other files
+fn faults(c: Call) Result {
+    try c.count(0, 0, "");
+    return .{ .int = ch().read().faults };
 }
 
 fn outdated(c: Call) Result {
@@ -338,6 +407,16 @@ fn followJob(x: *Chart, on: bool) void {
     if (on) old.glideOn();
 }
 
+fn footJob(x: *Chart, points: f32) void {
+    x.foot = points;
+    const h = x.h orelse return;
+    // With nothing that follows, a move on its way goes on.
+    if (x.api.follow_active(h) == 0) return x.api.follow_foot(h, points);
+    const old = Before.at(x, h);
+    x.api.follow_foot(h, points);
+    old.glideOn();
+}
+
 fn courseupJob(x: *Chart, on: bool) void {
     const h = x.h orelse return;
     const old = Before.at(x, h);
@@ -416,12 +495,43 @@ fn placeJob(x: *Chart, a: std.mem.Allocator, p: [2]f64) chart.Failure!chart.Data
 }
 
 /// The paths of the open charts that an older engine made
+fn comingJob(x: *Chart, _: std.mem.Allocator, _: void) chart.Failure!chart.Data {
+    return .{ .int = x.api.charts_coming(try x.handle()) };
+}
+
+fn soonerJob(x: *Chart, all: struct { []const [:0]const u8 }) void {
+    x.sooner(all[0]);
+}
+
+fn openJob(x: *Chart, all: struct { []const [:0]const u8, usize }) void {
+    x.open(all[0], all[1]);
+}
+
 fn outdatedJob(x: *Chart, a: std.mem.Allocator, _: void) chart.Failure!chart.Data {
     const h = try x.handle();
     var out: std.ArrayList(chart.Data) = .empty;
     for (0..x.api.charts_count(h)) |i| {
         const p = x.api.chart_outdated(h, @intCast(i)) orelse continue;
         try out.append(a, .{ .text = try a.dupe(u8, std.mem.span(p)) });
+    }
+    return .{ .list = out.items };
+}
+
+fn lackingJob(x: *Chart, a: std.mem.Allocator, _: void) chart.Failure!chart.Data {
+    const h = try x.handle();
+    var out: std.ArrayList(chart.Data) = .empty;
+    var i: u32 = 0;
+    while (x.api.chart_lacking(h, i)) |p| : (i += 1) try out.append(a, .{ .text = try a.dupe(u8, std.mem.span(p)) });
+    return .{ .list = out.items };
+}
+
+fn refusedJob(x: *Chart, a: std.mem.Allocator, _: void) chart.Failure!chart.Data {
+    const h = try x.handle();
+    var out: std.ArrayList(chart.Data) = .empty;
+    for (0..x.api.charts_refused(h)) |i| {
+        var reason: [*:0]const u8 = "";
+        const p = x.api.chart_refused(h, @intCast(i), &reason) orelse break;
+        for ([_][*:0]const u8{ p, reason }) |t| try out.append(a, .{ .text = try a.dupe(u8, std.mem.span(t)) });
     }
     return .{ .list = out.items };
 }

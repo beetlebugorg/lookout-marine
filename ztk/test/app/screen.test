@@ -2006,7 +2006,7 @@ test library.prepare-1 {a cell gets ready with its progress, and opens} -body {
     set ::core::view {-76.5 38.9 12 0}
     core::tell View Chart
     lappend out [lindex [core::calls {chart open *}] end] [lindex [core::calls {chart go *}] end]
-} -cleanup { set ::chart::loose {} } -result {{{library prepare /c/US5MD1MC.000}} {{chart open /c/one.pmtiles}} 0 0.2857142857142857 0 {chart open {/d/a.pmtiles /d/b.pmtiles}} {chart open {/c/one.pmtiles /d/a.pmtiles /d/b.pmtiles}} {chart go -76.5 38.9 -zoom 12 -rotation 0 -ease 0}}
+} -cleanup { set ::chart::loose {} } -result {{{library prepare /c/US5MD1MC.000}} {{chart open /c/one.pmtiles}} 0 0.2857142857142857 0 {chart open {/d/a.pmtiles /d/b.pmtiles}} {chart open {/c/one.pmtiles /d/a.pmtiles /d/b.pmtiles}} {chart go -76.5 38.9 -zoom 12.0 -rotation 0 -ease 0}}
 
 test window.open-error-1 {a file that is no chart says why} -body {
     screen_on phone progress $::work
@@ -3104,8 +3104,8 @@ test library.switch-1 {the switch of a set changes the chart, and the place stay
     set ::core::sets [lreplace $::two 1 1 [dict replace [lindex $::two 1] on 1]]
     set ::core::charts {/d/a.pmtiles /d/b.pmtiles}
     core::tell Library
-    list [core::calls {library switch *}] [core::calls {chart open *}] $chart::fitting $chart::place
-} -result {{{library switch {/d/The Bay.zip} 1}} {{chart open {/d/a.pmtiles /d/b.pmtiles}}} 0 {-76.4767 38.9763 14 0}}
+    list [core::calls {library switch *}] [core::calls {chart open *}] $chart::fitting [core::calls {chart go *}]
+} -result {{{library switch {/d/The Bay.zip} 1}} {{chart open {/d/a.pmtiles /d/b.pmtiles}}} 0 {}}
 
 test library.remove-1 {a set has a page of its own, and Remove asks first} -setup {
     rename ::tk_messageBox ::real_box
@@ -3608,6 +3608,189 @@ test library.prepare-2 {a chart that is ready already comes into view, and not a
     core::tell Library Library
     core::calls {chart open *}
 } -result {{chart open /c/US5MD1MC.pmtiles}}
+
+test library.near-1 {the charts around the place open first, also over the 180th meridian} -body {
+    screen_on phone
+    set charts {/a /b /c /d /e}
+    set boxes {{-76.6 38.8 -76.4 39.0} {} {-71.0 42.0 -70.8 42.2} {179.9 -17.0 180.1 -16.8} {-90 20 -60 50}}
+    list [chart::Near {-76.5 38.9 13 0} $charts $boxes] [chart::Near {-179.95 -16.9 13 0} $charts $boxes] [chart::Near {179.95 -16.9 13 0} $charts $boxes] [chart::Near {-76.5 38.9 13 0} /c {{-71.0 42.0 -70.8 42.2}}] [chart::Near {-76.5 38.9 13 0} $charts {}]
+} -result {{{/a /b /e} {/c /d}} {{/b /d} {/a /c /e}} {{/b /d} {/a /c /e}} {/c {}} {{/a /b /c /d /e} {}}}
+
+test library.near-5 {just outside of the charts those next to the place open first, and far away all do} -body {
+    screen_on phone
+    set charts {/a /b}
+    set boxes {{-76.5 38.8 -76.4 39.0} {-123 47 -122 48}}
+    set step [chart::Reach {-76.5 38.9 13 0}]
+    lmap away {0.9 1.1 3.9 15.9 17} { chart::Near [list [expr {-76.5 - $away * $step}] 38.9 13 0] $charts $boxes }
+} -result {{/a /b} {/a /b} {/a /b} {/a /b} {{/a /b} {}}}
+
+test library.near-2 {with the place of the last time the near charts open, and the others behind them} -body {
+    screen_on phone charts {/near.000 /far.000} boxes {/near.000 {-76.6 38.8 -76.4 39.1} /far.000 {-71.0 42.0 -70.8 42.2}}
+    set out {}
+    trace add execution ::lookout::chart enter {apply {{c op} { if {[lindex $c 1] eq "open"} { lappend ::out $c } }}}
+    set ::out {}
+    chart::Reload
+    set ::out
+} -result {{::lookout::chart open /near.000 -behind /far.000}}
+
+test library.near-3 {a start opens the charts at the last place first, and only when the place is known} -body {
+    set out {}
+    foreach was {1 0} {
+        screen_on phone remembered $was sets {{on 1 read 1 outdated 0}} charts {/near.000 /far.000} boxes {/near.000 {-76.6 38.8 -76.4 39.1} /far.000 {-71.0 42.0 -70.8 42.2}}
+        set ::opened {}
+        trace add execution ::lookout::chart enter {apply {{c op} { if {[lindex $c 1] eq "open"} { lappend ::opened [lrange $c 2 end] } }}}
+        set ::core::state opening
+        ready::open
+        core::tell Library Library
+        lappend out {*}$::opened
+        set ::opened {}
+        set ::core::state open
+        core::tell Chart
+        drive::Settle
+        lappend out -> {*}$::opened
+    }
+    set out
+} -result {{{}} -> {/near.000 -behind /far.000} {{}} {{/near.000 /far.000}} ->}
+
+test library.near-4 {water away from the last place says that its charts still open, until they are there} -body {
+    screen_on phone charts {/near.000 /far.000} boxes {/near.000 {-76.6 38.8 -76.4 39.1} /far.000 {-71.0 42.0 -70.8 42.2}}
+    set home $::core::view
+    chart::Reload
+    set out {}
+    foreach {waiting view} [list 7232 $home 7232 {-71 42 14 0} 7232 $home 7232 [lreplace $home 2 2 9] 7232 {-71 42 14 0} 0 {-71 42 14 0}] {
+        set ::core::view $view
+        set was $::core::waiting
+        set ::core::waiting $waiting
+        core::tell [expr {$was == $waiting ? "View" : "Chart"}]
+        drive::Settle
+        lappend out [chart::Step] [aim::Water {}]
+    }
+    set out
+} -result {{} {No chart here} {Opening the charts here…} {The chart here still opens} {} {No chart here} {Opening the charts here…} {The chart here still opens} {Opening the charts here…} {The chart here still opens} {} {No chart here}}
+
+test library.near-6 {the charts of a new place come before the others, and each of them is asked for once} -body {
+    set charts {}
+    set boxes {}
+    foreach {name lon} {home -76.5 york -74 york2 -74.01 boston -71 maine -68} {
+        lappend charts /$name
+        dict set boxes /$name [list [expr {$lon - 0.1}] 38.8 [expr {$lon + 0.1}] 39.1]
+    }
+    screen_on phone charts $charts boxes $boxes
+    chart::Reload
+    set ::core::waiting 4
+    core::tell Chart
+    set out [list [core::calls {chart open *}]]
+    # The third step has fewer that wait, but the others came first.
+    foreach {lon waiting coming} {-74 4 1 -74 4 1 -74 2 1 -74 2 0 -71 2 1 -71 1 0 -74 1 0 -76.5 1 0 -68 1 1 -68 0 1 -68 0 0} {
+        set ::core::waiting $waiting
+        set ::core::coming $coming
+        set ::core::view [list $lon 38.95 14 0]
+        core::tell Chart
+        core::tell View
+        if {$chart::soon ne ""} { vwait ::chart::soon }
+        set asked [core::calls {chart sooner *}]
+        lappend out [llength $asked] [lindex $asked end 2] [chart::Waits]
+    }
+    set out
+} -result {{{chart open /home -behind {/york /york2 /boston /maine}}} 1 {/york /york2} 1 1 {/york /york2} 1 1 {/york /york2} 1 1 {/york /york2} 0 2 /boston 1 2 /boston 0 2 /boston 0 2 /boston 0 3 /maine 1 3 /maine 1 3 /maine 0}
+
+test library.stays-1 {a person who moves the chart while the charts open stays there} -body {
+    screen_on phone charts /near.000 boxes {/near.000 {-76.6 38.8 -76.4 39.1}}
+    chart::Reload
+    set ::core::view {-74 40.7 13 0}
+    core::tell View
+    core::tell Chart
+    set out [core::calls {chart go *}]
+    chart::Reload {-71 42 12 0}
+    core::tell Chart
+    lappend out {*}[core::calls {chart go *}]
+} -result {{chart go -71 42 -zoom 12 -rotation 0 -ease 0}}
+
+test chart.hand-1 {a drag in the whole app says that a hand moves the chart, also while charts open} -body {
+    screen_on phone charts {/near.000 /far.000} boxes {/near.000 {-76.6 38.8 -76.4 39.1} /far.000 {-71.0 42.0 -70.8 42.2}}
+    chart::Reload
+    set ::core::waiting 1
+    core::tell Chart
+    set ::hands {}
+    bind .chart <<ChartMoved>> {+lappend ::hands %d}
+    event generate .chart <Button-1> -x 200 -y 300
+    foreach x {210 230 260} { event generate .chart <B1-Motion> -x $x -y 300 }
+    event generate .chart <ButtonRelease-1> -x 260 -y 300
+    core::tell View
+    set ::hands
+} -result mouse
+
+test library.near-7 {each corner of a view that is turned or wider counts} -body {
+    screen_on phone charts {/near.000 /far.000} boxes {/near.000 {-0.1 -0.1 0.1 0.1} /far.000 {5 5 5.1 5.1}}
+    set ::core::view {0 0 14 0}
+    chart::Reload
+    set ::core::waiting 1
+    # The corner of the window, in degrees
+    set corner [expr {hypot([winfo width .], [winfo height .]) / 2 * 360 / (256 * 2 ** 14)}]
+    set out {}
+    foreach {lon zoom} [list 0 14 [expr {$corner * 0.49}] 14 [expr {$corner * 0.51}] 14 0 13.5 0 13.3] {
+        set ::core::view [list $lon 0 $zoom 30]
+        lappend out [chart::Waits]
+    }
+    set out
+} -result {0 0 1 0 1}
+
+test library.bad-1 {a chart file that fails while it is drawn has its name and its reason, one time} -body {
+    screen_on phone sets [list [dict create path /d/bay name NOAA on 1 read 1 charts 9 pictures 0 unprepared 0 refused 0 outdated 0 size 1000 noaa 0 bands {Harbor 9}]]
+    set ::core::refused {/d/bay/US5AA.000 {the file changed} /d/bayou/US5CC.000 {it is no chart}}
+    core::tell Chart
+    drive::Settle
+    set out [list [.note.text cget -text]]
+    # A bad message stays until a person closes it.
+    .note.close invoke
+    motion::end .note
+    core::tell Chart
+    drive::Settle
+    lappend out [winfo exists .note]
+    set ::core::refused {/d/bay/US5AA.000 {the file changed} /d/bayou/US5CC.000 {it is no chart} /d/bay/US5BB.000 {it is damaged}}
+    core::tell Chart
+    drive::Settle
+    lappend out [.note.text cget -text]
+    page::open Charts; page::go Set /d/bay
+    drive::Settle
+    lappend out {*}[lmap t {US5AA.000 "The file changed" US5BB.000 "It is damaged" US5CC.000} { drive::sees $t }]
+    set ::core::refused {}
+    core::tell Chart
+    drive::Settle
+    lappend out [drive::sees US5AA.000]
+} -result {{US5AA.000 and US5CC.000 are not on the chart. "Charts" has the reasons.} 0 {US5BB.000 is not on the chart: it is damaged.} 1 1 1 1 0 0}
+
+test library.bad-2 {a damaged file is named also when another one is whole again at the same time} -body {
+    screen_on phone
+    set out {}
+    foreach f {US5AA US5BB} {
+        set ::core::refused [list /d/bay/$f.000 {it is damaged}]
+        core::tell Chart
+        drive::Settle
+        lappend out [.note.text cget -text]
+    }
+    set out
+} -result {{US5AA.000 is not on the chart: it is damaged.} {US5BB.000 is not on the chart: it is damaged.}}
+
+test library.lacks-2 {a chart that draws from its own file and lacks an update has the same words as a prepared one} -body {
+    set row {path /d/Bay name Bay on 1 read 1 charts 3 pictures 0 unprepared 0 refused 0 outdated 0 incomplete {} noaa 0 size 2400000 bands {}}
+    screen_on phone sets [list $row] charts /d/Bay/US3CU1EF.000
+    set out {}
+    foreach f {/d/Bay/US3CU1EF.000 /d/Bay/a/US5AA.000 {}} {
+        set ::core::lacking $f
+        core::tell Chart
+        drive::Settle
+        page::open Charts; page::go Set /d/Bay
+        drive::Settle
+        lappend out [lindex [hud::Status] 0] [charts::About $row] [expr {[string match "*[file rootname [file tail $f]] lacks an update. Its file is damaged or missing,*" [join [text_of]]]}]
+        page::close
+    }
+    # Another set does not lack it. A ZIP has its charts in the folder of the app.
+    set ::core::lacking {/d/Bayou/US5CC.000 /app/Bay/US5DD/US5DD.000}
+    core::tell Chart
+    drive::Settle
+    lappend out [charts::About $row] [chart::LackingOf {path /d/Bay.zip made /app/Bay}]
+} -result {{Old charts can miss a danger} {3 charts, 2 MB. 1 chart lacks an update} 1 {Old charts can miss a danger} {3 charts, 2 MB. 1 chart lacks an update} 1 {} {3 charts, 2 MB} 0 {3 charts, 2 MB} US5DD}
 
 test library.old-3 {new editions from NOAA that are not ready yet say nothing while the work runs} -body {
     set out {}

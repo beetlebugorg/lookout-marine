@@ -126,6 +126,8 @@ const Answer = struct {
     /// A cell zip that was unpacked into the staging directory, and its size.
     stored: bool = false,
     size: usize = 0,
+    /// The charts of it that were damaged or lacked an update. The ones on the disk stayed.
+    stayed: encunpack.Stayed = .{},
     /// Set when the unpack failed, for the error adopt reports.
     write_failed: bool = false,
 };
@@ -308,6 +310,9 @@ pub const Service = struct {
     /// Called after each response is queued, so a shell with no frame loop
     /// running knows to adopt it. Null for a shell that adopts every frame.
     wake: ?WakeFn = null,
+    /// Tells the unpacker how well a chart that came reads. src/capi/noaa.zig sets the
+    /// one of src/bakejob.zig, which this file cannot import.
+    reader: ?encunpack.Reader = null,
     user: ?*anyopaque = null,
 
     cat: ?noaa.Catalog = null,
@@ -1302,11 +1307,11 @@ pub const Service = struct {
 
     /// Remove the part file of a transfer that will not be unpacked.
     /// Unpack the part file a transfer wrote under `dest`, then delete it.
-    fn unpackPart(alloc: std.mem.Allocator, dest: []const u8, name: []const u8, skip: []const []const u8) !void {
+    fn unpackPart(alloc: std.mem.Allocator, dest: []const u8, name: []const u8, skip: []const []const u8, reader: ?encunpack.Reader) !encunpack.Stayed {
         defer dropPart(dest, name);
         var buf: [512]u8 = undefined;
         const zip = try std.fmt.bufPrint(&buf, "{s}/{s}.zip.part", .{ dest, name });
-        try encunpack.unpack(alloc, zip, dest, skip);
+        return encunpack.unpack(alloc, zip, dest, skip, reader);
     }
 
     fn dropPart(dest: []const u8, name: []const u8) void {
@@ -1396,8 +1401,9 @@ pub const Service = struct {
             return;
         }
         var a: Answer = .{ .id = job.id, .bytes = &.{}, .status = job.status };
-        if (unpackPart(self.alloc, job.dest, job.name, u.skip)) {
+        if (unpackPart(self.alloc, job.dest, job.name, u.skip, self.reader)) |stayed| {
             a.stored = true;
+            a.stayed = stayed;
             a.size = @intCast(job.size);
         } else |_| {
             a.write_failed = true;
@@ -1641,7 +1647,13 @@ pub const Service = struct {
             return;
         }
         self.plan.items[job].came = true;
-        self.done += self.plan.items[job].cells;
+        const lacked = @min(a.stayed.n, self.plan.items[job].cells);
+        self.done += self.plan.items[job].cells - lacked;
+        self.failed += lacked;
+        if (lacked > 0) {
+            var words: [128]u8 = undefined;
+            self.setErr(std.fmt.bufPrint(&words, "{s} came damaged or without an update, so the one you have stays", .{a.stayed.name()}) catch "");
+        }
         self.bytes_done += a.size;
         self.changed = true;
     }
@@ -4255,6 +4267,41 @@ test "the unpack thread ends with the download" {
     s.cancelAll();
 }
 
+test "a chart that comes without one of its updates counts as failed, and the old one stays" {
+    const alloc = testing.allocator;
+    const io = std.Io.Threaded.global_single_threaded.io();
+    const dest = "/tmp/lookout-noaa-lacks-update";
+    std.Io.Dir.cwd().deleteTree(io, dest) catch {};
+    defer std.Io.Dir.cwd().deleteTree(io, dest) catch {};
+    var rec = Recorder{ .alloc = alloc };
+    defer rec.deinit();
+    var s = Service.init(alloc);
+    defer s.deinit();
+    s.cat = try oneDistrict(alloc, 5, 1);
+    s.phase = .ready;
+    s.setProvider(Recorder.get, null, null, &rec);
+    const all = [_]encunpack.TestEntry{
+        .{ .name = "ENC_ROOT/US505000/US505000.000", .data = "cell" },
+        .{ .name = "ENC_ROOT/US505000/US505000.002", .data = "second" },
+        .{ .name = "ENC_ROOT/US505000/US505000.001", .data = "first" },
+    };
+    for ([_]usize{ 3, 2 }) |n| {
+        s.start(&.{5}, dest, true);
+        const zip = try encunpack.testZip(alloc, all[0..n]);
+        defer alloc.free(zip);
+        s.respond(rec.ids.items[rec.ids.items.len - 1], zip, 200);
+        var tries: usize = 0;
+        while ((s.phase == .downloading or s.unpackerRunning()) and tries < 2000) : (tries += 1) {
+            s.adopt();
+            lock.sleepMs(1);
+        }
+        try testing.expectEqual(@as(u32, if (n == 3) 1 else 0), s.done);
+        try testing.expectEqual(@as(u32, if (n == 3) 0 else 1), s.failed);
+        try testing.expect(testExists(dest ++ "/ENC_ROOT/US505000/US505000.001"));
+    }
+    try testing.expectEqualStrings("US505000 came damaged or without an update, so the one you have stays", s.err);
+}
+
 /// How many part files are left in `dir`.
 fn testParts(dir: []const u8) !usize {
     const io = std.Io.Threaded.global_single_threaded.io();
@@ -5528,6 +5575,26 @@ test "a download prepares the cells it fetched into the managed set" {
     try testing.expectEqual(@as(usize, 3), row.charts);
     try testing.expectEqual(@as(usize, 0), row.to_prepare);
     try testing.expect(f.sets.takeChanged());
+}
+
+test "with the switch on a download draws from its own files, and nothing is prepared" {
+    var f: ApplyFixture = undefined;
+    try prepareFixture(&f);
+    defer f.deinit();
+    f.sets.setFromFiles(true);
+
+    f.h.download(&.{5}, f.dest, false);
+    try respondCells(&f, 0);
+    const st = adoptUntil(&f, runEnded);
+    try testing.expectEqual(@as(u8, @backingInt(Outcome.finished)), st.outcome);
+    try testing.expectEqual(@as(u8, 0), st.preparing);
+    try testing.expectEqual(@as(u32, 0), st.to_prepare);
+    f.settle();
+    try testing.expectEqual(@as(usize, 3), onlySet(&f).charts);
+    const open = f.sets.compose();
+    try testing.expectEqual(@as(usize, 3), open.len);
+    for (open) |path| try testing.expect(std.mem.endsWith(u8, std.mem.span(path), ".000"));
+    try testing.expect(!f.has("Charts/NOAA/US500001/US500001.pmtiles"));
 }
 
 test "a prepare counts by band while it runs" {

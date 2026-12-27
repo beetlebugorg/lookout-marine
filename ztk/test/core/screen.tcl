@@ -64,7 +64,7 @@ proc fix {} {
     if {$text ne "" && $shown eq [hud::Table $text]} { return $text }
     string map {\n " " "  " " "} $shown
 }
-if {$boat ne "boat"} { check "with no boat, a button connects a position" {[fix] eq "Connect a position"} }
+if {$boat ne "boat"} { check "with no boat, a button connects a GPS" {[fix] eq "Connect a GPS"} }
 if {$boat eq "boat"} {
     check "the position of the boat" {[fix] eq [lookout::format position -76.4767 38.9763]}
     check "the numbers of the boat come" {[string is double [.bar.numbers.speed.value cget -text]] && [string is double [.bar.numbers.depth.value cget -text]] && [string match *° [.bar.numbers.course.value cget -text]]}

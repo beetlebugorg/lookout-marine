@@ -640,6 +640,13 @@ export fn lookout_follow_active(h: ?*lookout) c_int {
     return @backingInt(l.followState());
 }
 
+/// Something covers the foot of the view. See lookout.h.
+export fn lookout_follow_foot(h: ?*lookout, points: f32) void {
+    const l = locked(h);
+    defer l.apiUnlock();
+    l.setFoot(points);
+}
+
 /// Course up: turn the chart so own ship's heading points up the screen, and
 /// keep turning it as the ship turns. Heading when the compass is fresh, else
 /// course over ground; with neither the chart holds and the control waits.
