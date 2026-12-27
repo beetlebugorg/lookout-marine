@@ -3724,6 +3724,33 @@ test library.near-9 {a place whose charts are there stays known when a person as
     set out
 } -result {0 1 0 0 0 1 0}
 
+test pick.early-1 {a report from before the charts of its place were there asks once more, and what a person reads stays} -body {
+    foreach {name class} {wreck WRECKS buoy BOYLAT cable CBLSUB} { set $name [dict create title "A $name" subtitle "" class $class rows [list [dict create label Status value here]]] }
+    set out {}
+    foreach step {first second cable gone} {
+        screen_on phone charts {/near.000 /far.000} boxes {/near.000 {-76.6 38.8 -76.4 39.1} /far.000 {-71.0 42.0 -70.8 42.2}}
+        chart::Reload
+        set ::core::waiting 1
+        set ::core::view {-71 42 14 0}
+        set ::core::at {-71 42}
+        set ::core::objects [list $buoy $cable]
+        core::tell Chart
+        report 200 300
+        if {$step ne "first"} { pick::Next }
+        # Nothing new comes while the charts still open.
+        core::tell Chart
+        drive::Settle
+        set had [llength [core::calls {pick at *}]]
+        set ::core::objects [dict get [dict create first [list $wreck $buoy $cable] second [list $wreck $buoy $cable] cable [list $buoy $cable] gone [list $wreck]] $step]
+        set ::core::waiting 0
+        core::tell Chart
+        core::tell Chart
+        drive::Settle
+        lappend out [list $had [llength [core::calls {pick at *}]] [.report.title cget -text] [.report.next cget -text]]
+    }
+    set out
+} -result {{1 2 {A wreck} {Next: 2 of 3}} {1 2 {A cable} {Next: 1 of 3}} {1 2 {A cable} {Next: 1 of 2}} {1 2 {A wreck} {Next: 1 of 1}}}
+
 test app.names-1 {no file of the app gives a command of another file a second meaning} -body {
     set app [file join [file dirname [file normalize [info script]]] .. .. app]
     set twice {}

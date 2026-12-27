@@ -169,6 +169,7 @@ proc chart::Arrived {for state coming} {
     Known $due
     set due ""
     Tell
+    pick::Whole
 }
 
 # The charts of one more part are there. The parts inside of it say nothing more.
@@ -287,6 +288,7 @@ proc chart::State {} {
     Look
     variable due
     if {$due ne ""} { ::lookout::chart coming -command [list chart::Arrived $due] }
+    pick::Whole
     switch $state {
         opening Tell
         failed {
