@@ -2001,9 +2001,9 @@ test alarm.over-1 {an alarm whose danger is over says so and since when, is not 
     drive::Settle
     set out [list [.alert.r1.title cget -text] [.alert.r1.body cget -text] [expr {"alarm" in [ztk::class .alert]}] [lindex [ztk::announce] end]]
     lappend out [expr {$siren::next ne ""}]
-    drive::click "OK, Thunder Bay is clear now"
+    drive::click "OK, Thunder Bay was clear at 03:12"
     lappend out [core::calls {alert ack *}]
-} -result {{Thunder Bay is clear now} {It was on its way into your safe distance. From 03:08 to 03:12.} 0 {Thunder Bay is clear now. It was on its way into your safe distance. From 03:08 to 03:12.} 1 {{alert ack 7}}}
+} -result {{Thunder Bay was clear at 03:12} {It was on its way into your safe distance. From 03:08 to 03:12.} 0 {Thunder Bay was clear at 03:12. It was on its way into your safe distance. From 03:08 to 03:12.} 1 {{alert ack 7}}}
 
 test alarm.over-2 {the words of each kind of danger that is over} -body {
     set ::env(TZ) :UTC
@@ -2016,9 +2016,9 @@ test alarm.over-2 {the words of each kind of danger that is over} -body {
         "Anchor drags" "42 m"
         "Low battery" ""
     } { alarm::Over $title $body [expr {$today + 11280}] [expr {$today + 11290}] }] \n
-} -result {{Ship 899000001 is clear now} {It came inside your safe distance. At 03:08.}
-{Thunder Bay is clear now} {It came inside your safe distance. At 03:08.}
-{A buoy is in its place again} {Buoy 7. At 03:08.}
+} -result {{Ship 899000001 was clear at 03:08} {It came inside your safe distance. At 03:08.}
+{Thunder Bay was clear at 03:08} {It came inside your safe distance. At 03:08.}
+{A buoy was back in its place at 03:08} {Buoy 7. At 03:08.}
 {The position was lost} {It is back now. At 03:08.}
 {Over: Anchor drags} {42 m. At 03:08.}
 {Over: Low battery} {At 03:08.}}
