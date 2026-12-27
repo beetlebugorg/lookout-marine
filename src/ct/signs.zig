@@ -103,6 +103,8 @@ pub const Signs = struct {
     asked_ms: i64 = 0,
     /// Goes up when the charts or the settings are others.
     round: u32 = 0,
+    /// The round of the tile that the map has
+    shown: u32 = 0,
     work: ?Work = null,
 
     // ---- Of both
@@ -201,7 +203,12 @@ pub const Signs = struct {
                 // Late, for a view of before or for charts that are gone: not shown.
                 if (ask.round == self.round and ask.view.near(view)) {
                     out.changed = self.take(if (w.job.bytes == null) "" else w.job.bytes[0..w.job.len]);
+                    self.shown = ask.round;
                 } else self.asked = null;
+            } else if (ask.round == self.round and ask.round != self.shown) {
+                // No answer for the new charts. The signs of the old ones must not stay.
+                out.changed = self.take("");
+                self.shown = ask.round;
             }
             self.end(w);
             self.work = null;
@@ -318,6 +325,28 @@ test "signs: a view is asked about when it rests, and one time" {
     // Other charts, or other settings
     r.signs.again();
     try t.expectEqual(look_ms, r.step(east(harbor, 100), null, 9100).wait_ms.?);
+}
+
+test "signs: with no answer for new charts the signs of the old ones go" {
+    var r: Rig = undefined;
+    r.init();
+    defer r.deinit();
+    _ = r.step(harbor, null, 1000);
+    _ = r.step(harbor, null, 1000 + rest_ms);
+    try r.answer("signs");
+    try t.expect(r.step(harbor, null, 1200 + rest_ms).changed);
+    // The same charts, and a call that fails: the signs still stand on their areas.
+    _ = r.step(east(harbor, 50), null, 3000);
+    _ = r.step(east(harbor, 50), null, 3000 + rest_ms);
+    _ = try r.finish();
+    try t.expect(!r.step(east(harbor, 50), null, 3200 + rest_ms).changed);
+    try t.expectEqualStrings("signs", r.signs.tile);
+    // Other charts
+    r.signs.again();
+    _ = r.step(east(harbor, 50), null, 6000);
+    _ = try r.finish();
+    try t.expect(r.step(east(harbor, 50), null, 6100).changed);
+    try t.expectEqualStrings("", r.signs.tile);
 }
 
 test "signs: a view that never rests is asked about at times" {

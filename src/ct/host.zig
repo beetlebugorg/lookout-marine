@@ -203,6 +203,7 @@ pub const Host = struct {
         // AFTER the map: its cache workers call fetch on these providers from
         // their own threads, and m.deinit is what stops them.
         self.provided.deinit();
+        // The charts close only after this: the thread of the signs still reads `tiles`.
         self.signs.deinit();
         self.style.deinit();
         if (self.sprite) |*s| s.deinit();
