@@ -417,6 +417,19 @@ pub const noaa_baker = noaajob.Baker{
     .free = bakeFree,
 };
 
+/// How well the engine reads the chart at the `.000` in `path`. It is whole with no record
+/// missing, and with each update that is beside it or has to be there.
+pub fn reads(path: [*:0]const u8) encunpack.Reads {
+    var out: ?[*]u8 = null;
+    var len: usize = 0;
+    var err: cc.tile57_error = undefined;
+    if (cc.tile57_enc_report(path, @ptrCast(&out), &len, &err) != cc.TILE57_OK) return .not;
+    const text = out orelse return .not;
+    defer cc.tile57_free(text);
+    if (std.mem.startsWith(u8, text[0..len], "{\"complete\":true")) return .whole;
+    return if (std.mem.indexOf(u8, text[0..len], "\"lost\":[]") != null) .part else .not;
+}
+
 /// How far a bake has got. A snapshot: every field is read in one call.
 pub const Progress = extern struct {
     done: u32,
@@ -672,4 +685,26 @@ test "a hand that never leaves the chart does not stop the files that only come 
     try t.expectEqual(@as(c_int, 1), p.ok);
     try t.expectEqual(@as(u32, n), p.done);
     try t.expectEqual(@as(u32, n), p.baked);
+}
+
+test "a chart reads whole only with all of its bytes and updates" {
+    const io = std.testing.io;
+    var tmp = t.tmpDir(.{});
+    defer tmp.cleanup();
+    const cell = try std.Io.Dir.cwd().readFileAlloc(io, "test/cells/US5OR2XF.000", t.allocator, .limited(1 << 24));
+    defer t.allocator.free(cell);
+    var buf: [128]u8 = undefined;
+    const path = try std.fmt.bufPrintSentinel(&buf, ".zig-cache/tmp/{s}/US5OR2XF.000", .{tmp.sub_path}, 0);
+    try t.expectEqual(.not, reads(path));
+    try tmp.dir.writeFile(io, .{ .sub_path = "US5OR2XF.000", .data = cell });
+    try t.expectEqual(.whole, reads(path));
+    // An update with nothing in it.
+    try tmp.dir.writeFile(io, .{ .sub_path = "US5OR2XF.001", .data = "" });
+    try t.expectEqual(.part, reads(path));
+    try tmp.dir.deleteFile(io, "US5OR2XF.001");
+    // The base file was cut, near its begin and near its end.
+    for ([_]usize{ cell.len / 2, cell.len - 100 }) |n| {
+        try tmp.dir.writeFile(io, .{ .sub_path = "US5OR2XF.000", .data = cell[0..n] });
+        try t.expect(reads(path) != .whole);
+    }
 }
