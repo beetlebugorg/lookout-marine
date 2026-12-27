@@ -40,6 +40,9 @@ proc menu::Post {w} {
         update idletasks
         if {[winfo reqheight $w.m] > [winfo height .]} { ztk::class $w.m $how $class }
     }
+    # Very large words need the room of the keys.
+    if {[letters::huge]} { for {set i 0} {$i <= [$w.m index end]} {incr i} { if {[$w.m type $i] eq "command"} { $w.m entryconfigure $i -accelerator "" } } }
+    letters::menu $w.m [expr {[winfo width .] - 12}] [expr {[winfo height .] - 12}]
     # Above the button, with its right edge at that of the bar
     tk_popup $w.m [expr {[winfo rootx .bar] + [winfo width .bar] - [winfo reqwidth $w.m]}] [expr {max([winfo rooty .], [winfo rooty .bar] - [winfo reqheight $w.m] - 6)}]
 }

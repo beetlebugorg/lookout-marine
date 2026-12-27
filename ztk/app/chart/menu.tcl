@@ -45,6 +45,7 @@ proc chart::Open {mine x y at status mark args} {
     $m add separator
     $m add command -label [commands::text goto] -command goto::place
     $m add command -label [commands::text fit] -command { ::lookout::chart fit }
+    letters::menu $m [expr {[winfo width .] - 12}] [expr {[winfo height .] - 12}]
     tk_popup $m [expr {[winfo rootx $widget] + $x}] [expr {[winfo rooty $widget] + $y}]
 }
 

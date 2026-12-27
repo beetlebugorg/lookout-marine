@@ -13,13 +13,13 @@ proc start::show {} {
     set w .start
     if {[winfo exists $w]} return
     frame $w
-    ztk::class $w add card
+    foreach class {card start} { ztk::class $w add $class }
     frame $w.words
     frame $w.ways
     ztk::class $w.words add clear
     ztk::class $w.ways add clear
     label $w.title -text "Lookout Marine"
-    label $w.early -text "Not for navigation"
+    label $w.early -text "Not for navigation" -justify center
     label $w.warning -text "Lookout is a prototype, and no certified navigation system. Always have official charts aboard." -wraplength 262 -justify center
     label $w.version -text $version
     # With a damaged file the app is as new, and nobody should think that all is lost.
@@ -56,7 +56,7 @@ proc start::Place {x0 y0 x1 y1} {
     set w .start
     set room [expr {$y1 - $y0}]
     set side [expr {$room < 430 && $x1 - $x0 >= 544}]
-    foreach part {warning kept} { if {[winfo exists $w.$part]} { $w.$part configure -wraplength [expr {$side ? 230 : min(262, $x1 - $x0 - 52)}] } }
+    foreach part {warning kept} { if {[winfo exists $w.$part]} { $w.$part configure -wraplength [expr {$side ? 230 : min([letters::huge] ? 440 : 262, $x1 - $x0 - 52)}] } }
     if {$side} {
         grid $w.words -row 0 -column 0 -padx {24 12} -pady 20
         grid $w.ways -row 0 -column 1 -padx {12 24} -pady 20 -sticky ew
@@ -65,6 +65,9 @@ proc start::Place {x0 y0 x1 y1} {
         grid $w.ways -row 1 -column 0 -padx 24 -pady {18 22} -sticky ew
     }
     grid columnconfigure $w $side -weight 1
+    set words [expr {$side ? 230 : $x1 - $x0 - 52}]
+    letters::whole $w.title $words 20 bold \n
+    letters::whole $w.early $words 17 bold \n
     # Larger text needs a wider card, and on a phone two lines.
     set most [expr {$x1 - $x0}]
     foreach b {noaa open online look} { $w.$b configure -wraplength [expr {$side ? 0 : $most - 84}] }

@@ -26,7 +26,7 @@ proc change::show {} {
     goto::close
     destroy .tray
     frame .tray
-    ztk::class .tray add card
+    foreach class {card tray} { ztk::class .tray add $class }
     label .tray.title -justify left -anchor w -text "Drag the numbers into the bar, out of it, or to another place in it"
     ztk::class .tray.title add word
     frame .tray.all
@@ -109,7 +109,7 @@ proc change::Place {x0 x1 above} {
     if {![on]} return
     place .tray -x $x0 -y $above -anchor sw -width [expr {$x1 - $x0}]
     # The words and the two buttons share a line where they have room.
-    set one [expr {$x1 - $x0 >= $::screen::single - 12}]
+    set one [expr {$x1 - $x0 >= $::screen::single - 12 && ![letters::huge]}]
     .tray.title configure -wraplength [expr {$x1 - $x0 - ($one ? 260 : 30)}]
     grid .tray.title -row 0 -column 0 -columnspan [expr {$one ? 1 : 3}] -sticky ew -padx 13 -pady 10
     grid .tray.auto -row [expr {$one ? 0 : 2}] -column 1 -sticky e -pady [expr {$one ? 8 : {2 10}}]

@@ -79,7 +79,7 @@ proc screen::open {} {
     hud::work .bar.work
     set ::chart::seen 0
     frame .bar.numbers
-    ztk::class .bar.numbers add clear
+    foreach class {clear numbers} { ztk::class .bar.numbers add $class }
     hud::numbers .bar.numbers
     hud::fix .bar.numbers.fix
     hud::what .what aim::open screen::layout
@@ -276,8 +276,8 @@ proc screen::Free {} {
 # highest name so far, and 1 when an alarm had to take the place of the buttons.
 proc screen::Kept {w h} {
     variable kept
-    if {![winfo exists .alert] || [lrange $kept 0 1] ne [list $w $h]} { set kept [list $w $h 0 0] }
-    lrange $kept 2 3
+    if {![winfo exists .alert] || [lindex $kept 0] ne [list $w $h $::letters::now]} { set kept [list [list $w $h $::letters::now] 0 0] }
+    lrange $kept 1 2
 }
 
 proc screen::Place {} {
@@ -373,7 +373,7 @@ proc screen::Place {} {
     # the numbers. The alarm goes before the buttons there.
     set small [expr {!$covered && $top > $first && ($tight || $top > $above)}]
     variable kept
-    if {!$covered && [winfo exists .alert]} { set kept [list $w $h $named [expr {$tight || $small}]] }
+    if {!$covered && [winfo exists .alert]} { set kept [list [list $w $h $::letters::now] $named [expr {$tight || $small}]] }
     if {$small} {
         set covered 1
         set first $y0
@@ -406,14 +406,18 @@ proc screen::Place {} {
     # The panel that a person opened lies on the others, below an alarm.
     foreach panel .goto {
         if {![winfo exists $panel]} continue
-        set room [expr {min(400, $x1 - $x0)}]
+        set room [expr {min([letters::huge] ? 520 : 400, $x1 - $x0)}]
         foreach part {sub state how} { if {[winfo exists $panel.$part]} { $panel.$part configure -wraplength [expr {$room - 40}] } }
         # The panel of the position stands above the position that opened it.
         if {[here::shown]} {
             $panel.title configure -wraplength [expr {$room - 56 - [winfo reqwidth $panel.close]}]
             # Large text on the smallest phone
             app::class $panel.at [expr {[winfo reqwidth $panel.at] > $room - 40 ? "add" : "remove"}] slim
-            place $panel -x $x0 -y $above -anchor sw -width $room
+            letters::whole $panel.at [expr {$room - 40}] 27 bold \n
+            # Without its picture the word has the room.
+            $panel.do.copy configure -image [expr {[letters::huge] ? "" : "icon-copy"}] -compound [expr {[letters::huge] ? "none" : "left"}]
+            foreach b [winfo children $panel.do] { letters::whole $b [expr {($room - 48) / 2 - 6}] 17 }
+            place $panel -x $x0 -y [expr {[letters::huge] ? $y1 : $above}] -anchor sw -width $room
         } else {
             place $panel -x $center -y $under -anchor n -width $room
             Above $panel $under $h
@@ -616,7 +620,9 @@ proc screen::Page {x0 y0 x1 y1 w h above under} {
         # that it comes out of, so it only grows up, and not to the sides.
         # It ends at the bar, so speed, course, and depth stay in sight.
         set top [expr {max($under, $y0 + 40)}]
-        set end [expr {$keys ? $y1 : $above}]
+        # With the largest text the bar would leave no room to read, so the sheet goes
+        # over it.
+        set end [expr {$keys || [letters::huge] ? $y1 : $above}]
         page::Place $x0 $top [expr {$x1 - $x0}] [expr {$end - $top}] 0
         foreach part {.compass .zoom .scale .picture .follow} { Gone $part }
     }
@@ -994,7 +1000,7 @@ proc screen::note {text {bad 0}} {
     if {![motion::here .note]} {
         motion::end .note
         frame .note
-        ztk::class .note add card small
+        foreach class {card small note} { ztk::class .note add $class }
         label .note.text -justify left
         button .note.close -image icon-close -width 40 -height 40 -command { motion::out .note; screen::note "" }
         ztk::accessible .note.close -name "Close the message"
