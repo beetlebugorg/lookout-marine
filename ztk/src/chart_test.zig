@@ -553,6 +553,8 @@ const Core = struct {
         .charts_sooner = sooner,
         .charts_waiting = stillOpen,
         .chart_refused = refusal,
+        .chart_lacking = lacks,
+        .chart_faults = faults,
         .boat_value = boatValue,
         .picks_at_spot = picksAt,
         .picks_free = picksFree,
@@ -1090,6 +1092,12 @@ const Core = struct {
         if (!of(h).refuses or i > 0) return null;
         reason.* = "it is no chart";
         return "/c/b.000";
+    }
+    fn lacks(h: *c.Handle, i: u32) callconv(.c) ?[*:0]const u8 {
+        return if (of(h).refuses and i == 0) "/c/a.000" else null;
+    }
+    fn faults(h: *c.Handle) callconv(.c) u32 {
+        return @intFromBool(of(h).refuses);
     }
     fn isOutdated(_: *c.Handle, i: u32) callconv(.c) ?[*:0]const u8 {
         return if (i == 1) "/c/b.pmtiles" else null;
@@ -1650,6 +1658,9 @@ test "the app hears which file did not open, and why" {
     try r.until("lookout::chart waiting", "7");
     _ = try r.it.eval("proc told {state value args} { set ::told [list $state $value] }; set told {}; lookout::chart refused -command told");
     try r.until("set told", "ok {/c/b.000 {it is no chart}}");
+    try r.until("lookout::chart faults", "1");
+    _ = try r.it.eval("lookout::chart lacking -command told");
+    try r.until("set told", "ok /c/a.000");
 }
 
 test "the app hears that the producer withdrew the chart" {
@@ -2250,7 +2261,8 @@ test "a chart is made of a file, with progress" {
     try r.expect("dict get [lookout::library progress] path", "/a/US5.000");
     try r.until("lookout::library progress", "state done path /a/US5.000 done 1 total 1 chart {} reason {}");
     try r.expect("lookout::library charts", "/p/US5.pmtiles");
-    try r.expect("lookout::library list", "{path /a/US5.000 name NOAA on 1 read 1 charts 1 pictures 0 unprepared 0 refused 0 outdated 0 unknown 0 incomplete {} noaa 0 size 0 bands {Other 0 Other 0 Other 0 Other 0 Harbor 1 Other 0}}");
+    try r.expect("dict remove [lindex [lookout::library list] 0] made", "path /a/US5.000 name NOAA on 1 read 1 charts 1 pictures 0 unprepared 0 refused 0 outdated 0 unknown 0 incomplete {} noaa 0 size 0 bands {Other 0 Other 0 Other 0 Other 0 Harbor 1 Other 0}");
+    try r.expect("string match */set [string map {\\\\ /} [dict get [lindex [lookout::library list] 0] made]]", "1");
     try r.until("expr {\"LookoutLibrary\" in $events}", "1");
     try testing.expect(std.mem.endsWith(u8, std.mem.span(@as([*:0]const u8, &sets.out)), std.fs.path.sep_str ++ "set/US5/US5.pmtiles"));
     try tmp.dir.access(testing.io, "set/US5", .{});

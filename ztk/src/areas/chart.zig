@@ -47,6 +47,8 @@ pub const run = command.area("chart", .{
     .refused = refused,
     .waiting = waiting,
     .sooner = sooner,
+    .lacking = lacking,
+    .faults = faults,
     .pin = pin,
     .unpin = unpin,
     .pins = pins,
@@ -287,6 +289,20 @@ fn refused(c: Call) Result {
     return .empty;
 }
 
+/// The files of the open charts that draw from their own file and lack an update
+fn lacking(c: Call) Result {
+    try c.count(2, 2, "-command cmd");
+    const o = try c.options(0, struct { command: []const u8 = "" });
+    try ch().ask(o.command, lackingJob, {});
+    return .empty;
+}
+
+/// A number that is another one when `refused` or `lacking` have other files
+fn faults(c: Call) Result {
+    try c.count(0, 0, "");
+    return .{ .int = ch().read().faults };
+}
+
 fn outdated(c: Call) Result {
     try c.count(2, 2, "-command cmd");
     const o = try c.options(0, struct { command: []const u8 = "" });
@@ -464,6 +480,14 @@ fn outdatedJob(x: *Chart, a: std.mem.Allocator, _: void) chart.Failure!chart.Dat
         const p = x.api.chart_outdated(h, @intCast(i)) orelse continue;
         try out.append(a, .{ .text = try a.dupe(u8, std.mem.span(p)) });
     }
+    return .{ .list = out.items };
+}
+
+fn lackingJob(x: *Chart, a: std.mem.Allocator, _: void) chart.Failure!chart.Data {
+    const h = try x.handle();
+    var out: std.ArrayList(chart.Data) = .empty;
+    var i: u32 = 0;
+    while (x.api.chart_lacking(h, i)) |p| : (i += 1) try out.append(a, .{ .text = try a.dupe(u8, std.mem.span(p)) });
     return .{ .list = out.items };
 }
 

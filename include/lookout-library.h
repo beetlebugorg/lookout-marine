@@ -64,6 +64,16 @@ uint32_t lookout_charts_waiting(lookout *h);
  * Returns 0, or -1 when there is no memory for it. */
 int lookout_charts_sooner(lookout *h, const char *const *paths, size_t n);
 
+/* The path of the file at `i` of the open charts that draw from their own file and
+ * lack an update, as its file is damaged or missing. NULL past the last one. Such a
+ * chart draws as a complete one does, so the app must say it. The text is valid until
+ * the charts change. */
+const char *lookout_chart_lacking(lookout *h, uint32_t i);
+
+/* Another number each time that lookout_chart_refused or lookout_chart_lacking have
+ * other files, also when there are as many as before. */
+uint32_t lookout_chart_faults(lookout *h);
+
 /* ---- the bake --------------------------------------------------------------
  *
  * A cell as a hydrographic office publishes it is an S-57 dataset: the survey,

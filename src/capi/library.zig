@@ -80,6 +80,19 @@ export fn lookout_chart_refused(h: ?*lookout, i: u32, reason: ?*?[*:0]const u8) 
     return f.path.ptr;
 }
 
+/// An open chart that lacks an update. See lookout-library.h.
+export fn lookout_chart_lacking(h: ?*lookout, i: u32) ?[*:0]const u8 {
+    const l = locked(h);
+    defer l.apiUnlock();
+    return if (l.chartLacking(i)) |p| p.ptr else null;
+}
+
+export fn lookout_chart_faults(h: ?*lookout) u32 {
+    const l = locked(h);
+    defer l.apiUnlock();
+    return l.chartFaults();
+}
+
 pub const lookout_scan = lk.library.Read;
 pub const lookout_chart_file = lk.library.File;
 pub const lookout_scan_summary = lk.library.Found;

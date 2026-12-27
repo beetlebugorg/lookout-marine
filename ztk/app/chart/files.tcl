@@ -27,8 +27,10 @@ namespace eval chart {
     variable old {}
     # The chart files that did not open, or failed while they were drawn: PATH REASON
     variable bad {}
-    # How many of them the core had when the app asked last
-    variable refused 0
+    # The open chart files that lack an update. They draw as complete ones do.
+    variable lacking {}
+    # The number of the core for both lists when the app asked last
+    variable faults 0
     # 1 after the first chart opened
     variable seen 0
     # The part of the world whose charts open first, LON LAT REACH, or nothing when all
@@ -315,11 +317,21 @@ proc chart::State {} {
 # A chart that draws from its own file can also fail later, when its first piece is
 # drawn. The core leaves it out then, and the others go on.
 proc chart::Look {} {
-    variable refused
-    set n [::lookout::chart refused]
-    if {$n == $refused || [lindex [::lookout::chart state] 0] ne "open"} return
-    set refused $n
-    if {$n} { ::lookout::chart refused -command chart::Bad } else { Bad ok {} }
+    variable faults
+    set n [::lookout::chart faults]
+    if {$n == $faults || [lindex [::lookout::chart state] 0] ne "open"} return
+    set faults $n
+    ::lookout::chart refused -command chart::Bad
+    ::lookout::chart lacking -command chart::Lacks
+}
+
+proc chart::Lacks {state paths} {
+    variable lacking
+    if {$state ne "ok" || $paths eq $lacking} return
+    set lacking $paths
+    ready::Old
+    page::refresh Charts
+    page::refresh Set
 }
 
 proc chart::Bad {state paths} {
@@ -336,11 +348,25 @@ proc chart::Bad {state paths} {
     screen::note "[join [lrange $names 0 1] [expr {$more > 0 ? ", " : " and "}]][expr {$more > 0 ? ", and [charts::Count $more {more chart}]" : ""}] are not on the chart. \"Charts\" has the reasons." 1
 }
 
-# The bad files of the set PATH, as FILE REASON
-proc chart::BadOf {path} {
+# The bad files of a set, as FILE REASON
+proc chart::BadOf {set} {
     variable bad
-    set n [string length $path]
-    dict filter $bad script {f why} { expr {[string equal -length $n $path $f] && [string index $f $n] in {"" / "\\"}} }
+    dict filter $bad script {f why} { Inside $set $f }
+}
+
+# The names of the open charts of a set that lack an update
+proc chart::LackingOf {set} {
+    variable lacking
+    lmap f $lacking { if {![Inside $set $f]} continue; file rootname [file tail $f] }
+}
+
+# 1 for a file in the folder of a set, or in the one where the app put the files of a ZIP
+proc chart::Inside {set f} {
+    foreach path [list [dict get $set path] [dict getdef $set made ""]] {
+        set n [string length $path]
+        if {$n && [string equal -length $n $path $f] && [string index $f $n] in {"" / "\\"}} { return 1 }
+    }
+    return 0
 }
 
 # The open charts that an older Lookout made. The list of the library says it of

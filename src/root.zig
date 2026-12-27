@@ -829,6 +829,8 @@ pub const Lookout = struct {
     chart_paths: std.ArrayList([:0]u8) = .empty,
     /// The files that did not open, in the order in which they came.
     refused: std.ArrayList(Refused) = .empty,
+    /// See `chartLacking`.
+    lacking: std.ArrayList([:0]u8) = .empty,
     /// The charts that failed while they were drawn. The composition of before still
     /// reads them, so they close after it.
     dropped: std.ArrayList(*cc.tile57_chart) = .empty,
@@ -1461,13 +1463,46 @@ pub const Lookout = struct {
     fn noteOpened(self: *Lookout, path: []const u8) void {
         for (self.refused.items, 0..) |f, i| if (std.mem.eql(u8, f.path, path)) {
             self.refused.orderedRemove(i).free(self.alloc);
+            self.faultsChanged();
             return;
         };
+    }
+
+    /// The path at `i` of the open charts that lack an update. Such a chart draws as a
+    /// complete one does.
+    pub fn chartLacking(self: *const Lookout, i: usize) ?[:0]const u8 {
+        return if (i < self.lacking.items.len) self.lacking.items[i] else null;
+    }
+
+    fn noteLacking(self: *Lookout, path: []const u8, lacks: bool) void {
+        const at = for (self.lacking.items, 0..) |p, i| {
+            if (std.mem.eql(u8, p, path)) break i;
+        } else null;
+        if ((at != null) == lacks) return;
+        self.faultsChanged();
+        if (at) |i| return self.alloc.free(self.lacking.orderedRemove(i));
+        const own = self.alloc.dupeSentinel(u8, path, 0) catch return;
+        self.lacking.append(self.alloc, own) catch self.alloc.free(own);
+    }
+
+    /// One number for all charts of the program: another chart that opens in the place
+    /// of this one has lists of its own, and a count can be the same for other files.
+    var faults: std.atomic.Value(u32) = .init(0);
+
+    fn faultsChanged(_: *Lookout) void {
+        _ = faults.fetchAdd(1, .monotonic);
+    }
+
+    /// Another number each time that `chartRefused` or `chartLacking` have other files.
+    pub fn chartFaults(_: *const Lookout) u32 {
+        return faults.load(.monotonic);
     }
 
     fn noteRefused(self: *Lookout, path: []const u8, reason: []const u8) void {
         std.debug.print("skip '{s}': {s}\n", .{ path, reason });
         self.noteOpened(path);
+        self.noteLacking(path, false);
+        self.faultsChanged();
         const own = self.alloc.dupeSentinel(u8, path, 0) catch return;
         const why = self.alloc.dupeSentinel(u8, reason, 0) catch return self.alloc.free(own);
         self.refused.append(self.alloc, .{ .path = own, .reason = why }) catch {
@@ -1480,13 +1515,29 @@ pub const Lookout = struct {
     const Slot = struct {
         chart: ?*cc.tile57_chart = null,
         err: cc.tile57_error = std.mem.zeroes(cc.tile57_error),
+        /// The chart draws from its own file, and an update is missing or damaged.
+        lacks: bool = false,
 
         /// Touches nothing but the file, so any thread can do it.
         fn open(path: [:0]const u8) Slot {
             var s: Slot = .{};
             const ask = if (isSource(path)) &cc.tile57_chart_open_tiles else &cc.tile57_chart_open;
             if (ask(path.ptr, &s.chart, &s.err) != cc.TILE57_OK) s.chart = null;
+            if (isSource(path)) if (s.chart) |c| {
+                s.lacks = isIncomplete(c);
+            };
             return s;
+        }
+
+        /// The library cannot tell this: it reads no update of a chart file.
+        fn isIncomplete(chart: *cc.tile57_chart) bool {
+            var out: ?[*]u8 = null;
+            var len: usize = 0;
+            var err: cc.tile57_error = undefined;
+            if (cc.tile57_chart_report(chart, @ptrCast(&out), &len, &err) != cc.TILE57_OK) return true;
+            const text = out orelse return true;
+            defer cc.tile57_free(text);
+            return std.mem.startsWith(u8, text[0..len], "{\"complete\":false");
         }
 
         fn why(self: *const Slot) []const u8 {
@@ -1513,6 +1564,7 @@ pub const Lookout = struct {
             return false;
         };
         self.noteOpened(path);
+        self.noteLacking(path, slot.lacks);
         self.noteChartDir(path);
         return true;
     }
@@ -1846,6 +1898,7 @@ pub const Lookout = struct {
         defer self.engine_mu.unlock();
         self.dropped.appendAssumeCapacity(self.charts.items[i]);
         self.charts.items[i] = chart;
+        self.noteLacking(path, slot.lacks);
         return true;
     }
 
@@ -2816,6 +2869,9 @@ pub const Lookout = struct {
         self.dropped.deinit(self.alloc);
         for (self.again.items) |a| self.alloc.free(a.path);
         self.again.deinit(self.alloc);
+        if (self.refused.items.len + self.lacking.items.len > 0) self.faultsChanged();
+        for (self.lacking.items) |p| self.alloc.free(p);
+        self.lacking.deinit(self.alloc);
         for (self.refused.items) |f| f.free(self.alloc);
         self.refused.deinit(self.alloc);
         for (self.chart_paths.items) |p| self.alloc.free(p);
@@ -6134,6 +6190,42 @@ test "a file that does not open is named with its reason, until it opens" {
     l.noteOpened(names[0]);
     try std.testing.expectEqualStrings(names[1], l.chartRefused(0).?.path);
     try std.testing.expect(l.chartRefused(1) == null);
+}
+
+test "an open chart whose update is damaged is named, until its files are whole" {
+    const alloc = std.testing.allocator;
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var buf: [512]u8 = undefined;
+    const home = buf[0..try tmp.dir.realPath(io, &buf)];
+    const bytes = try std.Io.Dir.cwd().readFileAlloc(io, "test/cells/US5OR2XF.000", alloc, .unlimited);
+    defer alloc.free(bytes);
+    var names: [2][:0]u8 = undefined;
+    for ([_][]const u8{ "whole", "gap" }, &names) |folder, *path| {
+        try tmp.dir.createDirPath(io, folder);
+        path.* = try std.fmt.allocPrintSentinel(alloc, "{s}/{s}/US5OR2XF.000", .{ home, folder }, 0);
+        try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = path.*, .data = bytes });
+    }
+    defer for (names) |n| alloc.free(n);
+    try tmp.dir.writeFile(io, .{ .sub_path = "gap/US5OR2XF.001", .data = "This is a letter." });
+    const l = Lookout.openCharts(std.heap.c_allocator, &.{ names[0], names[1] }, .{ .width = 64, .height = 64 }) catch |e| switch (e) {
+        error.SurfaceFailed => return error.SkipZigTest,
+        else => return e,
+    };
+    defer l.close();
+    try std.testing.expectEqual(@as(usize, 2), l.charts.items.len);
+    try std.testing.expectEqualStrings(names[1], l.chartLacking(0).?);
+    try std.testing.expect(l.chartLacking(1) == null);
+
+    // One file for another: as many as before, and still a change.
+    const before = l.chartFaults();
+    l.noteLacking(names[1], false);
+    l.noteLacking(names[0], true);
+    try std.testing.expect(l.chartFaults() != before);
+    const now = l.chartFaults();
+    l.noteLacking(names[0], true);
+    try std.testing.expectEqual(now, l.chartFaults());
 }
 
 test "a chart that fails while it is drawn has its reason, and the others draw on" {
