@@ -2895,6 +2895,20 @@ test plugin.known-1 {a page has the settings of the plugins from its first momen
     expr {[llength [winfo children .page.view.rows]] - $first}
 } -result 0
 
+test plugin.known-2 {a page opens with the plugins of now, also when they went since the last page} -body {
+    screen_on phone
+    page::open Plugins; update; page::close; update
+    set ::core::plugins {}
+    plugin::Hear; after cancel plugin::Hear; update
+    page::open Display
+    set first [llength [winfo children .page.view.rows]]
+    # The page asks for itself while it is open, and that answer takes a moment.
+    after 1200 {set ::heard 1}
+    vwait ::heard
+    update
+    expr {[llength [winfo children .page.view.rows]] - $first}
+} -result 0
+
 test plugin.notice-2 {the words of the app come first, and a press on the words of a plugin opens the plugins} -body {
     screen_on phone
     hud::status old "Old charts can miss a danger"

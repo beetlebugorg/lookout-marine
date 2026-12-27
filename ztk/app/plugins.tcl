@@ -58,16 +58,19 @@ page::section Plugins
 proc plugin::Hear {} {
     after cancel plugin::Hear
     after 5000 plugin::Hear
-    ::lookout::plugin list -command plugin::Heard
+    variable turn
+    ::lookout::plugin list -command [list plugin::Heard $turn]
 }
 
-proc plugin::Heard {status value args} {
+proc plugin::Heard {mine status value args} {
     if {$status ne "ok"} return
-    # The first answer stays for the pages. One that is open waits for its own.
+    # The next page opens with this answer. One that is open waits for its own, and
+    # an answer from before a change does not count.
     variable all
     variable known
     variable live
-    if {!$known && [page::at] ni $live} { set known 1; set all $value }
+    variable turn
+    if {[page::at] ni $live && $mine == $turn} { set known 1; set all $value }
     hud::status notice [Notice $value] {page::open Plugins}
 }
 
