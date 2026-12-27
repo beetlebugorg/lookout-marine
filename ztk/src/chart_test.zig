@@ -229,6 +229,7 @@ const Sets = struct {
         .set_on = turn,
         .set_from_files = fromFiles,
         .compose = compose,
+        .compose_boxes = composeBoxes,
         .bake_start = start,
         .bake_cancel = cancel,
         .bake_poll = poll,
@@ -348,6 +349,11 @@ const Sets = struct {
         n.* = of(s).set.charts;
         return &one.list;
     }
+    fn composeBoxes(s: *c.Sets, n: *usize) callconv(.c) ?[*]const [4]f64 {
+        const one = [_][4]f64{.{ -76.5, 38.9, -76.4, 39.0 }};
+        n.* = of(s).set.charts;
+        return &one;
+    }
     var working: ?*Sets = null;
     fn start(_: [*:0]const u8, _: [*]const [*:0]const u8, outs: [*]const [*:0]const u8, cells: usize, sheets: usize, lifts: usize, archive: c_int) callconv(.c) ?*c.Bake {
         const x = working.?;
@@ -403,6 +409,7 @@ const Core = struct {
     wait: c.Area = undefined,
     withdrawn: bool = false,
     refuses: bool = false,
+    later: usize = 0,
     /// The colors of the picture, or -1 for those of the settings
     shown: c_int = -1,
     w: u32 = 0,
@@ -536,6 +543,7 @@ const Core = struct {
         .set_wake = setWake,
         .charts_count = count,
         .charts_add = addCharts,
+        .charts_add_behind = addBehind,
         .chart_outdated = isOutdated,
         .charts_refused = refusals,
         .chart_refused = refusal,
@@ -1285,6 +1293,10 @@ const Core = struct {
     fn writeMariner(s: *c.Store, m: *const c.Mariner) callconv(.c) void {
         of(@ptrCast(s)).stored = m.*;
     }
+    fn addBehind(h: *c.Handle, _: [*]const [*:0]const u8, n: usize) callconv(.c) c_int {
+        of(h).later += n;
+        return 0;
+    }
     fn addCharts(h: *c.Handle, paths: [*]const [*:0]const u8, n: usize) callconv(.c) c_int {
         const x = of(h);
         x.adds += 1;
@@ -1372,6 +1384,7 @@ const Rig = struct {
                 .api = &Sets.api,
                 .sets_list = .{ .gpa = gpa, .io = testing.io },
                 .paths_list = .{ .gpa = gpa, .io = testing.io },
+                .boxes_list = .{ .gpa = gpa, .io = testing.io },
                 .progress = .{ .gpa = gpa, .io = testing.io },
             },
             .noaa = .{ .api = &Service.api, .folder = "/d/NOAA", .state = .{ .gpa = gpa, .io = testing.io } },
@@ -1579,6 +1592,22 @@ test "a chart at rest draws no frame" {
     r.core.view.lon = 5;
     r.core.wake.?(r.core.user);
     try r.until("lindex [lookout::chart view] 0", "5.0");
+}
+
+test "the charts far from the view open behind those near it" {
+    var r: Rig = undefined;
+    try rig(&r);
+    defer r.deinit();
+    _ = try r.it.eval("lookout::chart open {/c/near.000} -behind {/c/far.000 /c/away.000}");
+    try r.until("lindex [lookout::chart state] 0", "open");
+    try testing.expectEqual(@as(usize, 2), r.core.later);
+    // The next list has the same charts and one more.
+    _ = try r.it.eval("lookout::chart open {/c/near.000 /c/far.000 /c/away.000} -behind /c/new.000");
+    for (0..2000) |_| {
+        if (r.core.later == 3) break;
+        _ = try r.it.eval("after 1; update");
+    }
+    try testing.expectEqual(@as(usize, 3), r.core.later);
 }
 
 test "the app hears which file did not open, and why" {

@@ -832,6 +832,8 @@ pub const Lookout = struct {
     /// The charts that failed while they were drawn. The composition of before still
     /// reads them, so they close after it.
     dropped: std.ArrayList(*cc.tile57_chart) = .empty,
+    /// The oldest first
+    behind: std.ArrayList(*Behind) = .empty,
     /// The files that changed and were opened again, and when.
     again: std.ArrayList(struct { path: []u8, at: @TypeOf(clock.ticksMs()) }) = .empty,
     /// The failures of the tiles that `dropFailed` has looked at.
@@ -1538,11 +1540,19 @@ pub const Lookout = struct {
     /// drawing chart. Empty on allocation failure: fall back to serial.
     fn openPathsToSlots(self: *Lookout, paths: []const [:0]const u8) []Slot {
         const slots = self.alloc.alloc(Slot, paths.len) catch return &.{};
+        openInto(paths, slots, std.Thread.getCpuCount() catch 1, null);
+        return slots;
+    }
+
+    /// Opens each path into its slot, on `cpus` threads with this one. With `stop` true
+    /// the rest stay empty.
+    fn openInto(paths: []const [:0]const u8, slots: []Slot, cpus: usize, stop: ?*const std.atomic.Value(bool)) void {
         @memset(slots, .{});
 
         const W = struct {
-            fn run(ps: []const [:0]const u8, out: []Slot, next: *std.atomic.Value(usize)) void {
+            fn run(ps: []const [:0]const u8, out: []Slot, next: *std.atomic.Value(usize), end: ?*const std.atomic.Value(bool)) void {
                 while (true) {
+                    if (end) |e| if (e.load(.monotonic)) return;
                     const i = next.fetchAdd(1, .monotonic); // claim, don't partition: cells vary in size
                     if (i >= ps.len) return;
                     out[i] = .open(ps[i]);
@@ -1551,16 +1561,75 @@ pub const Lookout = struct {
         };
 
         var next = std.atomic.Value(usize).init(0);
-        const cpus = std.Thread.getCpuCount() catch 1;
         var threads: [8]std.Thread = undefined;
         const want = @min(@max(cpus, 1), threads.len + 1) - 1; // this thread works too
         var spawned: usize = 0;
         while (spawned < want) : (spawned += 1) {
-            threads[spawned] = std.Thread.spawn(.{}, W.run, .{ paths, slots, &next }) catch break;
+            threads[spawned] = std.Thread.spawn(.{}, W.run, .{ paths, slots, &next, stop }) catch break;
         }
-        W.run(paths, slots, &next);
+        W.run(paths, slots, &next, stop);
         for (threads[0..spawned]) |t| t.join();
-        return slots;
+    }
+
+    /// Charts that open while the ones near the view are on the screen.
+    const Behind = struct {
+        names: std.heap.ArenaAllocator,
+        paths: []const [:0]const u8,
+        slots: []Slot,
+        thread: ?std.Thread = null,
+        stop: std.atomic.Value(bool) = .init(false),
+        done: std.atomic.Value(bool) = .init(false),
+
+        fn run(b: *Behind) void {
+            // The picture needs the other half.
+            openInto(b.paths, b.slots, @max(1, (std.Thread.getCpuCount() catch 1) / 2), &b.stop);
+            b.done.store(true, .release);
+        }
+
+        fn deinit(b: *Behind, gpa: std.mem.Allocator) void {
+            b.stop.store(true, .monotonic);
+            if (b.thread) |t| t.join();
+            for (b.slots) |s| if (s.chart) |c| cc.tile57_chart_close(c);
+            b.names.deinit();
+            gpa.destroy(b);
+        }
+    };
+
+    /// Opens `paths` on a thread of its own. They come to the picture together, with
+    /// `landBehind`.
+    pub fn chartsBehind(self: *Lookout, paths: []const [*:0]const u8) !void {
+        if (paths.len == 0) return;
+        try self.behind.ensureUnusedCapacity(self.alloc, 1);
+        const b = try self.alloc.create(Behind);
+        b.* = .{ .names = .init(self.alloc), .paths = &.{}, .slots = &.{} };
+        errdefer b.deinit(self.alloc);
+        const a = b.names.allocator();
+        const own = try a.alloc([:0]const u8, paths.len);
+        for (paths, own) |p, *o| o.* = try a.dupeSentinel(u8, std.mem.span(p), 0);
+        b.slots = try a.alloc(Slot, paths.len);
+        @memset(b.slots, .{});
+        b.paths = own;
+        b.thread = std.Thread.spawn(.{}, Behind.run, .{b}) catch null;
+        if (b.thread == null) b.run();
+        self.behind.appendAssumeCapacity(b);
+    }
+
+    /// The charts that are open now join the picture. The composition of before draws
+    /// until the new one is made.
+    fn landBehind(self: *Lookout) void {
+        if (self.behind.items.len == 0 or self.loading or self.recomposing or self.adding) return;
+        const b = self.behind.items[0];
+        if (!b.done.load(.acquire)) return;
+        _ = self.behind.orderedRemove(0);
+        defer b.deinit(self.alloc);
+        const before = self.charts.items.len;
+        self.engine_mu.lock();
+        for (b.slots, b.paths) |*slot, p| {
+            _ = self.take(slot, p);
+            slot.chart = null;
+        }
+        self.engine_mu.unlock();
+        if (self.charts.items.len > before) self.recompose();
     }
 
     /// Add baked charts to the open library and compose again.
@@ -2628,6 +2697,9 @@ pub const Lookout = struct {
         // tiles it has outstanding, and those answers go through the renderer.
         self.links.deinit();
         self.pollCompose(true); // finish any in-flight partition build first
+        for (self.behind.items) |b| b.stop.store(true, .monotonic);
+        for (self.behind.items) |b| b.deinit(self.alloc);
+        self.behind.deinit(self.alloc);
         // BEFORE the composition and the charts: the renderer's tile workers
         // read the compositor, and its deinit is what stops them.
         self.ct.deinit();
@@ -3091,6 +3163,7 @@ pub const Lookout = struct {
         const box: clinks.Box = .{ .x0 = seen.x0, .y0 = seen.y0, .x1 = seen.x1, .y1 = seen.y1 };
         self.links.look(box, self.cam.zoom, self.alt_style == null and self.ct.tiles.holeIn(box, self.cam.zoom, self.engine_max_zoom));
         self.dropFailed();
+        self.landBehind();
         // After the adopt, which passes the second handle its responses.
         const pictures_busy = self.pictures.step(self);
         // The store coalesces its writes, so something has to ask it whether
@@ -4208,7 +4281,7 @@ pub const Lookout = struct {
         // with nothing saying why. Over a live link the same recompose is
         // background work nobody is waiting on, and the pill would just be
         // noise on a complete picture.
-        return self.recomposing or !self.ct.idle();
+        return self.recomposing or self.behind.items.len > 0 or !self.ct.idle();
     }
 
     /// Render offscreen and write a PNG.
@@ -5955,6 +6028,35 @@ test "a chart that fails while it is drawn has its reason, and the others draw o
     try std.testing.expect(l.chartRefused(1) == null);
     try std.testing.expectEqual(@as(usize, 1), l.charts.items.len);
     try std.testing.expectEqual(@as(usize, 0), l.dropped.items.len);
+}
+
+test "charts that open behind the picture join it, and a close does not wait for a frame" {
+    const names = [_][:0]const u8{ "test/cells/US5OR2XF.000", "test/cells/US4TE3W0.000" };
+    const l = Lookout.openCharts(std.heap.c_allocator, names[0..1], .{ .width = 64, .height = 64 }) catch |e| switch (e) {
+        error.SurfaceFailed => return error.SkipZigTest,
+        else => return e,
+    };
+    {
+        defer l.close();
+        l.apiLock();
+        l.pollCompose(true);
+        try l.chartsBehind(&.{ names[1].ptr, "test/cells/gone.000" });
+        try std.testing.expectEqual(@as(usize, 1), l.charts.items.len);
+        try std.testing.expect(l.isBuilding());
+        l.apiUnlock();
+        for (0..4000) |_| {
+            l.apiLock();
+            _ = l.frameStep();
+            const done = l.behind.items.len == 0 and !l.recomposing;
+            l.apiUnlock();
+            if (done) break;
+            sleepMs(2);
+        } else return error.NeverThere;
+        try std.testing.expectEqual(@as(usize, 2), l.charts.items.len);
+        try std.testing.expectEqualStrings(names[1], l.chartPath(1).?);
+        try std.testing.expectEqualStrings("test/cells/gone.000", l.chartRefused(0).?.path);
+        try l.chartsBehind(&.{names[0].ptr});
+    }
 }
 
 test "the memory of the charts that draw from their files is a quarter of the device" {

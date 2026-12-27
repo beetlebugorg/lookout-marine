@@ -20,6 +20,13 @@ const capi_io = capi.capi_io;
 // ---- the chart library ------------------------------------------------------
 
 /// Add baked charts to the open library. See lookout.h.
+export fn lookout_charts_add_behind(h: ?*lookout, paths: [*]const [*:0]const u8, n: usize) c_int {
+    const l = locked(h);
+    defer l.apiUnlock();
+    l.chartsBehind(paths[0..n]) catch return -1;
+    return 0;
+}
+
 export fn lookout_charts_add(h: ?*lookout, paths: [*]const [*:0]const u8, n: usize) c_int {
     const l = locked(h);
     defer l.apiUnlock();

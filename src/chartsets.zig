@@ -94,6 +94,9 @@ const Openable = struct {
     stale: bool = false,
     /// An older engine made it.
     outdated: bool = false,
+    /// West, south, east, north, of a chart that draws from its own file: such a one
+    /// takes time to open, so those near the view go first.
+    box: ?[4]f64 = null,
 
     /// True when this chart should replace `other` in the composed list.
     ///
@@ -203,6 +206,8 @@ pub const Sets = struct {
     gen: u64 = 0,
     all_read: ?Kept(*const Set) = null,
     compose_read: ?Kept([*:0]const u8) = null,
+    /// The box of each chart of `compose_read`, in its order
+    compose_boxes: []const [4]f64 = &.{},
     /// One per set path read.
     files_reads: std.ArrayList(Kept(*const library.File)) = .empty,
     /// What landing scans replaced.
@@ -404,6 +409,7 @@ pub const Sets = struct {
         self.gen +%= 1;
         _ = self.reads.reset(.retain_capacity);
         self.all_read = null;
+        self.compose_boxes = &.{};
         self.compose_read = null;
         self.files_reads.clearRetainingCapacity();
         self.todo_reads.clearRetainingCapacity();
@@ -627,7 +633,7 @@ pub const Sets = struct {
     }
 
     /// One chart compose draws, and the row it is drawn from.
-    const Winner = struct { path: [:0]const u8, name: []const u8, row: usize };
+    const Winner = struct { path: [:0]const u8, name: []const u8, row: usize, box: ?[4]f64 };
 
     /// The charts compose draws, in the order first seen: each path once,
     /// and for each dataset name the copy Openable.beats keeps. A file with
@@ -648,7 +654,7 @@ pub const Sets = struct {
             if (!r.on) continue;
             for (r.openable) |o| {
                 if ((paths.get(o.path) orelse 0) > 0) continue;
-                const w: Winner = .{ .path = o.path, .name = o.name, .row = i };
+                const w: Winner = .{ .path = o.path, .name = o.name, .row = i, .box = o.box };
                 if (o.name.len == 0) {
                     try out.append(self.gpa, w);
                     try countPath(&paths, w.path, 1);
@@ -933,17 +939,29 @@ pub const Sets = struct {
         const a = self.reads.allocator();
         const won = self.winners() catch return &.{};
         defer self.gpa.free(won);
-        const out = a.alloc([:0]const u8, won.len) catch return &.{};
-        for (won, out) |w, *p| p.* = w.path;
-        std.mem.sort([:0]const u8, out, {}, struct {
-            fn lt(_: void, x: [:0]const u8, y: [:0]const u8) bool {
-                return std.mem.lessThan(u8, x, y);
+        std.mem.sort(Winner, won, {}, struct {
+            fn lt(_: void, x: Winner, y: Winner) bool {
+                return std.mem.lessThan(u8, x.path, y.path);
             }
         }.lt);
-        const ptrs = a.alloc([*:0]const u8, out.len) catch return &.{};
-        for (out, ptrs) |p, *dst| dst.* = p.ptr;
+        const ptrs = a.alloc([*:0]const u8, won.len) catch return &.{};
+        const boxes = a.alloc([4]f64, won.len) catch return &.{};
+        for (won, ptrs, boxes) |w, *p, *b| {
+            p.* = w.path.ptr;
+            b.* = w.box orelse @splat(std.math.nan(f64));
+        }
         self.compose_read = .{ .gen = self.gen, .out = ptrs };
+        self.compose_boxes = boxes;
         return ptrs;
+    }
+
+    /// West, south, east, north of each chart of `compose`, in its order. Four times
+    /// NaN for a chart that opens at once, and for one whose place is not known.
+    pub fn composeBoxes(self: *Sets) []const [4]f64 {
+        const n = self.compose().len;
+        self.mu.lock();
+        defer self.mu.unlock();
+        return if (self.compose_boxes.len == n) self.compose_boxes else &.{};
     }
 
     // ---- persistence -----------------------------------------------------
@@ -1056,6 +1074,7 @@ pub const Sets = struct {
             .update = id.update,
             .stale = stale,
             .outdated = c.facts.outdated,
+            .box = if (c.kind == .source) c.facts.bounds else null,
         };
     }
 
@@ -2000,6 +2019,9 @@ test "with the switch on a cell draws from its own file, and nothing waits" {
         try t.expectEqual(@as(usize, 2), both.len);
         try t.expect(std.mem.endsWith(u8, std.mem.span(both[0]), "US5MD1MC.pmtiles"));
         try t.expect(std.mem.endsWith(u8, std.mem.span(both[1]), "US5MD1MD.000"));
+        // These files state no place, so nothing can say that they are far away.
+        try t.expectEqual(@as(usize, 2), s.composeBoxes().len);
+        try t.expect(std.math.isNan(s.composeBoxes()[1][0]));
         try t.expectEqual(@as(usize, 0), s.toPrepare(src).len);
         try t.expectEqual(@as(usize, 2), s.all()[0].charts);
         try t.expectEqual(@as(usize, 0), s.all()[0].unprepared);

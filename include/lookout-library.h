@@ -36,6 +36,11 @@ extern "C" {
  * it has; the core does not deduplicate. */
 int lookout_charts_add(lookout *h, const char *const *paths, size_t n);
 
+/* As lookout_charts_add, and it returns at once: the files open on a thread of their
+ * own, and all of them come to the picture together. lookout_is_building is 1 until
+ * then. Returns 0, or -1 when there is no memory for it. */
+int lookout_charts_add_behind(lookout *h, const char *const *paths, size_t n);
+
 /* How many charts the library holds. */
 uint32_t lookout_charts_count(lookout *h);
 
@@ -471,6 +476,13 @@ int lookout_chart_sets_set_managed(lookout_chart_sets *s, const char *path, int 
  * the list lookout_open_charts_in_window reads. Two sets may overlap, and a
  * cell in both is listed once. Borrowed until the list changes. */
 const char *const *lookout_chart_sets_compose(lookout_chart_sets *s, size_t *out_n);
+
+/* West, south, east, and north of each chart of lookout_chart_sets_compose, in its
+ * order, so 4 * *out_n numbers. A chart that draws from its own file takes time to open,
+ * and a shell opens those near the view first. The four are NaN for a prepared chart,
+ * which opens at once, and for one whose place is not known. East is above 180 for a
+ * chart over the 180th meridian. Borrowed as the list is. */
+const double *lookout_chart_sets_compose_boxes(lookout_chart_sets *s, size_t *out_n);
 
 
 /* ---- raster underlay ---------------------------------------------------

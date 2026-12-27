@@ -212,12 +212,15 @@ fn motion(c: Call) Result {
 }
 
 fn open(c: Call) Result {
-    try c.count(1, 1, "paths");
+    try c.count(1, 3, "paths ?-behind paths?");
     const a = c.it.alloc();
-    const words = try c.it.list(c.args[0]);
-    const paths = try a.alloc([:0]const u8, words.len);
-    for (words, paths) |w, *p| p.* = try a.dupeSentinel(u8, try c.it.str(w), 0);
-    try ch().act(Chart.open, @as([]const [:0]const u8, paths));
+    const o = try c.options(1, struct { behind: []const u8 = "" });
+    const near = try c.it.list(c.args[0]);
+    const far = try c.it.list(.{ .str = o.behind });
+    const paths = try a.alloc([:0]const u8, near.len + far.len);
+    for (near, paths[0..near.len]) |w, *p| p.* = try a.dupeSentinel(u8, try c.it.str(w), 0);
+    for (far, paths[near.len..]) |w, *p| p.* = try a.dupeSentinel(u8, try c.it.str(w), 0);
+    try ch().act(openJob, .{ @as([]const [:0]const u8, paths), near.len });
     ch().asked += 1;
     return .empty;
 }
@@ -427,6 +430,10 @@ fn placeJob(x: *Chart, a: std.mem.Allocator, p: [2]f64) chart.Failure!chart.Data
 }
 
 /// The paths of the open charts that an older engine made
+fn openJob(x: *Chart, all: struct { []const [:0]const u8, usize }) void {
+    x.open(all[0], all[1]);
+}
+
 fn outdatedJob(x: *Chart, a: std.mem.Allocator, _: void) chart.Failure!chart.Data {
     const h = try x.handle();
     var out: std.ArrayList(chart.Data) = .empty;

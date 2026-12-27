@@ -3719,6 +3719,22 @@ test library.prepare-2 {a chart that is ready already comes into view, and not a
     core::calls {chart open *}
 } -result {{chart open /c/US5MD1MC.pmtiles}}
 
+test library.near-1 {the charts around the place open first, also over the 180th meridian} -body {
+    screen_on phone
+    set charts {/a /b /c /d /e}
+    set boxes {{-76.6 38.8 -76.4 39.0} {} {-71.0 42.0 -70.8 42.2} {179.9 -17.0 180.1 -16.8} {-90 20 -60 50}}
+    list [chart::Near {-76.5 38.9 13 0} $charts $boxes] [chart::Near {-179.95 -16.9 13 0} $charts $boxes] [chart::Near {179.95 -16.9 13 0} $charts $boxes] [chart::Near {-76.5 38.9 13 0} /c {{-71.0 42.0 -70.8 42.2}}] [chart::Near {-76.5 38.9 13 0} $charts {}]
+} -result {{{/a /b /e} {/c /d}} {{/b /d} {/a /c /e}} {{/b /d} {/a /c /e}} {/c {}} {{/a /b /c /d /e} {}}}
+
+test library.near-2 {with the place of the last time the near charts open, and the others behind them} -body {
+    screen_on phone charts {/near.000 /far.000} boxes {/near.000 {-76.6 38.8 -76.4 39.1} /far.000 {-71.0 42.0 -70.8 42.2}}
+    set out {}
+    trace add execution ::lookout::chart enter {apply {{c op} { if {[lindex $c 1] eq "open"} { lappend ::out $c } }}}
+    set ::out {}
+    chart::Reload
+    set ::out
+} -result {{::lookout::chart open /near.000 -behind /far.000}}
+
 test library.bad-1 {a chart file that fails while it is drawn has its name and its reason, one time} -body {
     screen_on phone sets [list [dict create path /d/bay name NOAA on 1 read 1 charts 9 pictures 0 unprepared 0 refused 0 outdated 0 size 1000 noaa 0 bands {Harbor 9}]]
     set ::core::refused {/d/bay/US5AA.000 {the file changed} /d/bayou/US5CC.000 {it is no chart}}

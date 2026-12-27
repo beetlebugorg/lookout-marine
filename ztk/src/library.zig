@@ -28,6 +28,8 @@ pub const Library = struct {
     /// For the main thread: the sets, the paths for `chart open`, and one dict.
     sets_list: state.List,
     paths_list: state.List,
+    /// The place of each of these charts, or nothing for one that opens at once
+    boxes_list: state.List,
     progress: state.List,
 
     // Only the chart thread:
@@ -183,7 +185,7 @@ pub const Library = struct {
 
     /// For the main thread, after the chart thread ended.
     pub fn deinit(l: *Library) void {
-        for ([_]*state.List{ &l.sets_list, &l.paths_list, &l.progress }) |x| x.deinit();
+        for ([_]*state.List{ &l.sets_list, &l.paths_list, &l.boxes_list, &l.progress }) |x| x.deinit();
     }
 
     // ---- Actions --------------------------------------------------------------
@@ -643,6 +645,18 @@ pub const Library = struct {
         const paths: []const c.Text = if (l.api.compose(s, &n)) |p| p[0..n] else &.{};
         const out = try a.alloc(Data, paths.len);
         for (paths, out) |p, *o| o.* = try text(a, p);
+        const boxes: []const [4]f64 = if (l.api.compose_boxes(s, &n)) |p| p[0..n] else &.{};
+        var there: std.heap.ArenaAllocator = .init(l.gpa);
+        errdefer there.deinit();
+        const places = try there.allocator().alloc(Data, if (boxes.len == paths.len) boxes.len else 0);
+        for (places, 0..) |*o, i| {
+            o.* = .none;
+            if (std.math.isNan(boxes[i][0])) continue;
+            const four = try there.allocator().alloc(Data, 4);
+            for (four, boxes[i]) |*to, x| to.* = .{ .number = x };
+            o.* = .{ .list = four };
+        }
+        l.boxes_list.put(&there, places);
         l.paths_list.put(&arena, out);
     }
 

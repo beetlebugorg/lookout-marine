@@ -404,13 +404,16 @@ pub const Chart = struct {
     /// Opens `paths`. When only new files come to the open ones, they come to the
     /// chart that is there: another chart starts the plugins again, and then each
     /// ship and each alarm is gone until the ship reports once more. When a chart
-    /// does not open, the old one stays.
-    pub fn open(ch: *Chart, paths: []const [:0]const u8) void {
+    /// does not open, the old one stays. The files after the first `near` open behind
+    /// the picture, and come to it when they are ready.
+    pub fn open(ch: *Chart, all: []const [:0]const u8, near: usize) void {
+        const paths = all[0..near];
+        const far = all[near..];
         ch.now.status = .opening;
         ch.now.reason_len = 0;
         ch.publish();
         const a = ch.gpa;
-        if (ch.addFiles(paths) catch return ch.refuse("out of memory")) {
+        if (ch.addFiles(all, near) catch return ch.refuse("out of memory")) {
             ch.asks_languages = true;
             ch.now.status = .open;
             ch.now.opens += 1;
@@ -464,40 +467,56 @@ pub const Chart = struct {
         ch.showFont();
         ch.readLanguages(new);
         ch.online.opened(ch, new);
+        ch.addBehind(new, far) catch return ch.refuse("out of memory");
         ch.now.status = .open;
         ch.now.opens += 1;
         ch.now.ready = true;
     }
 
+    fn addBehind(ch: *Chart, h: *c.Handle, paths: []const [:0]const u8) Allocator.Error!void {
+        if (paths.len == 0) return;
+        const names = try ch.gpa.alloc([*:0]const u8, paths.len);
+        defer ch.gpa.free(names);
+        for (paths, names) |p, *n| n.* = p.ptr;
+        if (ch.api.charts_add_behind(h, names.ptr, names.len) != 0) return error.OutOfMemory;
+        for (paths) |p| ch.noteFile(p) catch {
+            ch.forgetFiles();
+            break;
+        };
+    }
+
     /// Gives the files of `paths` that are not open yet to the open chart. False when
     /// one of the open files must go or was made again, and when nothing is new.
-    fn addFiles(ch: *Chart, paths: []const [:0]const u8) Allocator.Error!bool {
+    fn addFiles(ch: *Chart, paths: []const [:0]const u8, near: usize) Allocator.Error!bool {
         const h = ch.h orelse return false;
         const a = ch.gpa;
         var new: std.StringArrayHashMapUnmanaged([:0]const u8) = .empty;
         defer new.deinit(a);
+        var far: std.StringArrayHashMapUnmanaged([:0]const u8) = .empty;
+        defer far.deinit(a);
         var stay: std.StringHashMapUnmanaged(void) = .empty;
         defer stay.deinit(a);
-        for (paths) |p| {
+        for (paths, 0..) |p, i| {
             const was = ch.files.get(p) orelse {
-                try new.put(a, p, p);
+                if (i < near) try new.put(a, p, p) else if (!new.contains(p)) try far.put(a, p, p);
                 continue;
             };
             if (!std.meta.eql(was, ch.stamp(p))) return false;
             try stay.put(a, p, {});
         }
-        if (new.count() == 0 or stay.count() < ch.files.count()) return false;
+        if (new.count() + far.count() == 0 or stay.count() < ch.files.count()) return false;
         const names = try a.alloc([*:0]const u8, new.count());
         defer a.free(names);
         for (new.values(), names) |p, *n| n.* = p.ptr;
         const before = ch.api.charts_count(h);
-        _ = ch.api.charts_add(h, names.ptr, names.len);
+        if (names.len > 0) _ = ch.api.charts_add(h, names.ptr, names.len);
         // None of them is a chart. A new chart says what is wrong.
-        if (before == 0 and ch.api.charts_count(h) == 0) return false;
+        if (before == 0 and names.len > 0 and ch.api.charts_count(h) == 0) return false;
         for (new.values()) |p| ch.noteFile(p) catch {
             ch.forgetFiles();
             break;
         };
+        try ch.addBehind(h, far.values());
         return true;
     }
 

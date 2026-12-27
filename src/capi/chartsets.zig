@@ -127,6 +127,18 @@ export fn lookout_chart_sets_compose(s: ?*lookout_chart_sets, out_n: ?*usize) ?[
     return paths.ptr;
 }
 
+/// Four numbers for each chart of the list above. See lookout-library.h.
+export fn lookout_chart_sets_compose_boxes(s: ?*lookout_chart_sets, out_n: ?*usize) ?[*]const f64 {
+    const x = s orelse {
+        count(out_n, 0);
+        return null;
+    };
+    const boxes = x.composeBoxes();
+    count(out_n, boxes.len);
+    if (boxes.len == 0) return null;
+    return &boxes[0];
+}
+
 /// The files one set still has to prepare. See lookout-library.h.
 export fn lookout_chart_set_to_prepare(
     s: ?*lookout_chart_sets,

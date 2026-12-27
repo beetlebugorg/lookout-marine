@@ -111,7 +111,31 @@ proc chart::Reload {{at ""}} {
     variable tried {}
     variable all ""
     variable place [expr {$at eq "" ? [::lookout::chart view] : $at}]
-    ::lookout::chart open [list {*}$loose {*}[::lookout::library charts]]
+    lassign [Near $place [::lookout::library charts] [::lookout::library boxes]] near far
+    ::lookout::chart open [list {*}$loose {*}$near] {*}[expr {$far eq "" ? "" : [list -behind $far]}]
+}
+
+# A chart that draws from its own file takes time to open. So those around the view
+# PLACE open first, up to a whole window away, and the others when these are on the
+# screen. BOXES has WEST SOUTH EAST NORTH for each of CHARTS, or nothing for one that
+# opens at once. The answer is NEAR FAR.
+proc chart::Near {place charts boxes} {
+    if {[llength $place] < 3 || [llength $boxes] != [llength $charts]} { return [list $charts {}] }
+    lassign $place lon lat zoom
+    set reach [expr {1.5 * max([winfo width .], [winfo height .]) * 360 / (512 * 2 ** $zoom)}]
+    set near {}
+    set far {}
+    foreach c $charts b $boxes {
+        if {$b ne ""} {
+            lassign $b west south east north
+            # The way to the middle of the chart, the short way around the world
+            set away [expr {abs(fmod($lon - ($west + $east) / 2 + 900, 360) - 180)}]
+            if {$away > $reach + ($east - $west) / 2 || $lat < $south - $reach || $lat > $north + $reach} { lappend far $c; continue }
+        }
+        lappend near $c
+    }
+    # With none here the first picture would be an empty one.
+    expr {$near eq "" ? [list $charts {}] : [list $near $far]}
 }
 
 # Draws these prepared charts, and shows all of them. With NEW it shows only

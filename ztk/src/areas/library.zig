@@ -11,6 +11,7 @@ const Result = ztcl.Error!ztcl.Value;
 pub const run = command.area("library", .{
     .list = list,
     .charts = charts,
+    .boxes = boxes,
     .progress = progress,
     .prepare = prepare,
     .stop = stop,
@@ -28,6 +29,13 @@ fn list(c: Call) Result {
 fn charts(c: Call) Result {
     try c.count(0, 0, "");
     return command.app.chart.library.paths_list.value(c.it);
+}
+
+/// {WEST SOUTH EAST NORTH} for each of `charts`, in its order. Empty for one that
+/// opens at once.
+fn boxes(c: Call) Result {
+    try c.count(0, 0, "");
+    return command.app.chart.library.boxes_list.value(c.it);
 }
 
 fn progress(c: Call) Result {
