@@ -604,7 +604,7 @@ pub const FollowState = enum(c_int) { off = 0, following = 1, waiting = 2 };
 /// and calls setFollow. Camera moves go through here so every entry point
 /// (frame tick, pan, zoom) obeys the same rules.
 const Follow = struct {
-    /// The anchor, as a fraction of the view: horizontal centre, three quarters
+    /// The anchor, as a fraction of the free view: horizontal centre, three quarters
     /// down, so the water ahead fills the screen.
     const anchor_x = 0.5;
     const anchor_y = 0.75;
@@ -614,6 +614,9 @@ const Follow = struct {
     const ROT_DEADBAND = 0.2 * std.math.pi / 180.0;
 
     on: bool = false,
+    /// How much of the foot of the view something covers, in logical px. The anchor
+    /// is above it.
+    foot: f32 = 0,
     /// Course-up: the chart turns so own ship's heading points up the screen.
     /// Independent of follow — the mariner can have either alone.
     course_up: bool = false,
@@ -632,8 +635,10 @@ const Follow = struct {
     };
 
     /// The anchor in the camera's own unit (logical px).
-    fn anchor(cam: camera.Camera) [2]f32 {
-        return .{ cam.vw * anchor_x, cam.vh * anchor_y };
+    fn anchor(self: Follow, cam: camera.Camera) [2]f32 {
+        // A foot of more than half the view is a page over the chart.
+        const free = cam.vh - std.math.clamp(self.foot, 0, cam.vh / 2);
+        return .{ cam.vw * anchor_x, free * anchor_y };
     }
 
     fn clear(self: *Follow) void {
@@ -682,7 +687,7 @@ const Follow = struct {
     fn apply(self: *Follow, cam: *camera.Camera, fix: ?camera.Vec2) bool {
         if (!self.pending(cam.*, fix)) return false;
         const w = fix.?;
-        const a = anchor(cam.*);
+        const a = self.anchor(cam.*);
         cam.placeAt(w, a[0], a[1]);
         self.applied = .{
             .fix = w,
@@ -705,7 +710,7 @@ const Follow = struct {
     /// Where a zoom pivots: the anchor while following, whatever point the
     /// caller passed, so own ship does not drift off it.
     fn zoomFocus(self: Follow, cam: camera.Camera, x: f32, y: f32) [2]f32 {
-        return if (self.on) anchor(cam) else .{ x, y };
+        return if (self.on) self.anchor(cam) else .{ x, y };
     }
 
     fn zoomAbout(self: Follow, cam: *camera.Camera, dz: f64, x: f32, y: f32) void {
@@ -2172,6 +2177,14 @@ pub const Lookout = struct {
         self.tickShip();
         self.followTick();
         self.jumped(old);
+    }
+
+    /// Something covers the foot of the view, `points` high, such as a bar. While the
+    /// chart follows own ship, the ship goes to its place above it at once.
+    pub fn setFoot(self: *Lookout, points: f32) void {
+        if (!(points >= 0) or points == self.follow.foot) return;
+        self.follow.foot = points;
+        if (self.follow.on) self.setFollow(true);
     }
 
     /// Turn course-up on or off. On, the chart turns so own ship's heading
@@ -4921,6 +4934,19 @@ test "follow puts the fix at the centre, three quarters down" {
     // The same fix on the same pose is already anchored: no move, no frame.
     try t.expect(!f.pending(cam, fix));
     try t.expect(!f.apply(&cam, fix));
+}
+
+test "a covered foot puts the fix above it, and a zoom keeps it there" {
+    const t = std.testing;
+    var cam = followTestCamera();
+    const fix = camera.lonLatToWorld(-76.4720, 38.9800);
+    for ([_][2]f64{ .{ 0, 730.0 * 0.75 }, .{ 130, 600.0 * 0.75 }, .{ 700, 365.0 * 0.75 } }) |c| {
+        var f = Follow{ .on = true, .foot = @floatCast(c[0]) };
+        try t.expect(f.apply(&cam, fix));
+        try t.expectApproxEqAbs(c[1], cam.worldToScreen(fix).y, 1e-3);
+        f.zoomAbout(&cam, 1.0, 30, 30);
+        try t.expectApproxEqAbs(c[1], cam.worldToScreen(fix).y, 1e-3);
+    }
 }
 
 test "a pan turns follow off and still pans" {

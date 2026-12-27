@@ -354,6 +354,7 @@ pub const Api = struct {
     geo_to_screen: *const fn (*Handle, f64, f64, *f32, *f32) callconv(.c) void,
     follow_set: *const fn (*Handle, c_int) callconv(.c) void,
     follow_active: *const fn (*Handle) callconv(.c) c_int,
+    follow_foot: *const fn (*Handle, f32) callconv(.c) void,
     course_up_set: *const fn (*Handle, c_int) callconv(.c) void,
     course_up_active: *const fn (*Handle) callconv(.c) c_int,
     own_ship: *const fn (*Handle, ?*f64, ?*f64) callconv(.c) c_int,
@@ -512,6 +513,7 @@ pub const core: Api = .{
     .geo_to_screen = lookout_geo_to_screen,
     .follow_set = lookout_follow_set,
     .follow_active = lookout_follow_active,
+    .follow_foot = lookout_follow_foot,
     .course_up_set = lookout_course_up_set,
     .course_up_active = lookout_course_up_active,
     .own_ship = lookout_own_ship,
@@ -784,6 +786,7 @@ extern fn lookout_water_at_spot(h: *Handle, spot: *const Spot, most: f32, out: [
 extern fn lookout_geo_to_screen(h: *Handle, lon: f64, lat: f64, x_pt: *f32, y_pt: *f32) void;
 extern fn lookout_follow_set(h: *Handle, on: c_int) void;
 extern fn lookout_follow_active(h: *Handle) c_int;
+extern fn lookout_follow_foot(h: *Handle, points: f32) void;
 extern fn lookout_course_up_set(h: *Handle, on: c_int) void;
 extern fn lookout_course_up_active(h: *Handle) c_int;
 extern fn lookout_own_ship(h: *Handle, lon: ?*f64, lat: ?*f64) c_int;

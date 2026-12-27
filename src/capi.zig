@@ -647,6 +647,13 @@ export fn lookout_follow_active(h: ?*lookout) c_int {
 ///
 /// The core turns course up off itself when the mariner rotates the chart by
 /// hand or asks for north up.
+/// Something covers the foot of the view. See lookout.h.
+export fn lookout_follow_foot(h: ?*lookout, points: f32) void {
+    const l = locked(h);
+    defer l.apiUnlock();
+    l.setFoot(points);
+}
+
 export fn lookout_course_up_set(h: ?*lookout, on: c_int) void {
     const l = locked(h);
     defer l.apiUnlock();

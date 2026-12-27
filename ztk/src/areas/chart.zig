@@ -31,6 +31,7 @@ pub const run = command.area("chart", .{
     .withdrawn = withdrawn,
     .remembered = remembered,
     .follow = follow,
+    .foot = foot,
     .courseup = courseup,
     .pan = pan,
     .fling = fling,
@@ -107,6 +108,16 @@ fn follow(c: Call) Result {
     try c.count(0, 1, "?on?");
     if (c.args.len == 0) return .{ .str = @tagName(ch().read().follow) };
     try ch().act(followJob, try c.boolean(0));
+    return .empty;
+}
+
+/// How much of the foot of the chart the app covers, in points. The boat that the chart
+/// follows stands above it.
+fn foot(c: Call) Result {
+    try c.count(1, 1, "points");
+    const points = try c.number(0);
+    if (!(points >= 0)) return c.fail("NUMBER", "expected a number of points from 0 up but got \"{d}\"", .{points});
+    try ch().act(footJob, @as(f32, @floatCast(points)));
     return .empty;
 }
 
@@ -336,6 +347,16 @@ fn followJob(x: *Chart, on: bool) void {
     const old = Before.at(x, h);
     x.api.follow_set(h, @intFromBool(on));
     if (on) old.glideOn();
+}
+
+fn footJob(x: *Chart, points: f32) void {
+    x.foot = points;
+    const h = x.h orelse return;
+    // With nothing that follows, a move on its way goes on.
+    if (x.api.follow_active(h) == 0) return x.api.follow_foot(h, points);
+    const old = Before.at(x, h);
+    x.api.follow_foot(h, points);
+    old.glideOn();
 }
 
 fn courseupJob(x: *Chart, on: bool) void {
