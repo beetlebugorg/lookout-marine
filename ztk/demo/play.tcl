@@ -343,6 +343,11 @@ proc demo::Still {} {
     }
 }
 
+# The part of the screen at a point of the window
+proc demo::Over {x y} {
+    winfo containing [expr {[winfo rootx .] + round($x)}] [expr {[winfo rooty .] + round($y)}]
+}
+
 # The place comes to the middle of the chart, or to BESIDE the middle.
 proc demo::do-move {lat lon seconds {beside {0 0}}} {
     lassign $beside bx by
@@ -373,6 +378,8 @@ proc demo::do-move {lat lon seconds {beside {0 0}}} {
         set dy [expr {$dy * $k}]
         set x0 [expr {$x + $dx / 2}]
         set y0 [expr {$y + $dy / 2}]
+        # On a small screen the scale or a button can lie there: higher up is chart.
+        while {$y0 > 60 && [Over $x0 $y0] ne ".chart"} { set y0 [expr {$y0 - 12}] }
         # A finger goes a little beside the straight line.
         set bow [expr {hypot($dx, $dy) * .04}]
         set at { [expr {$x0 - $dx * $t + $side * $dy}] [expr {$y0 - $dy * $t - $side * $dx}] }
@@ -516,9 +523,10 @@ proc demo::Open {m why} {
 }
 
 proc demo::Aim {lat lon} {
-    # A place that is off the screen comes nearer first.
+    # A place that is off the screen, or under the scale or a button, comes nearer first.
     lassign [Away $lat $lon] dx dy
-    if {abs($dx) > .4 * [winfo width .chart] || abs($dy) > .27 * [winfo height .chart]} { do-move $lat $lon 1.4 }
+    lassign [Hand] x y
+    if {abs($dx) > .4 * [winfo width .chart] || abs($dy) > .27 * [winfo height .chart] || [Over [expr {$x + $dx}] [expr {$y + $dy}]] ne ".chart"} { do-move $lat $lon 1.4 }
     for {set i 0} {$i < 4} {incr i} {
         Still
         lassign [Away $lat $lon] dx dy
@@ -526,8 +534,10 @@ proc demo::Aim {lat lon} {
         set px [expr {[winfo width .chart] / 2.0 + $dx}]
         set py [expr {[winfo height .chart] / 2.0 + $dy}]
         if {[aim::on $px $py] && $::hud::shown} break
-        # A tap brings the place under the cross.
-        Press $px $py
+        # A tap brings the place under the cross. The finger counts from the window,
+        # and the chart can begin below a title bar.
+        lassign [Hand] x y
+        Press [expr {$x + $dx}] [expr {$y + $dy}]
     }
     if {$i == 4} { error "the place $lat $lon did not come under the cross" }
     # A person reads the line at the top, and wants more.
