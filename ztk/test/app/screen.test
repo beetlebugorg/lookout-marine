@@ -845,7 +845,7 @@ test pick.line-2 {a pull down brings the rest, a pull up takes it away, and one 
     set out
 } -result {1 1 1 0 0 0}
 
-test pick.line-3 {the arrow points down in the line and up in the report, and a press on it or on the first line closes} -body {
+test pick.line-4 {the arrow points down in the line and up in the report, and a press on it or on the first line closes} -body {
     crossover [list $light $beacon $water]
     set out [.what.go cget -image]
     cardpress
@@ -1936,7 +1936,7 @@ test alarm.sound-4 {the sound asks for the volume of alarms before it opens the 
     set ::siren::notes {}
 } -result {{{alarm default play} 1} {{default play} 1}}
 
-test alarm.sound-5 {a sound that fails later, or comes back, changes the words of the banner, but not under a finger} -setup {
+test alarm.sound-6 {a sound that fails later, or comes back, changes the words of the banner, but not under a finger} -setup {
     namespace eval ::ztcl {}
     set ::siren::notes {}
     set ::siren::every {alarm 100 over 30000}
@@ -3554,7 +3554,7 @@ test library.drop-1 {a drop on the window goes the way of the dialog} -body {
     lappend out [core::calls {library prepare *}] [page::at] [winfo exists .note]
 } -result {{Let go to add this to your charts.} {{library prepare /d/US5.000} {library prepare {/d/My charts}}} Charts 0}
 
-test library.list-3 {two sets of one office have the name of their file too} -body {
+test library.list-6 {two sets of one office have the name of their file too} -body {
     screen_on phone sets [list [dict replace [lindex $two 0] name NOAA] [dict replace [lindex $two 1] name NOAA]]
     drive::choose Menu Charts
     set out [lmap n {NOAA "NOAA, Annapolis" "NOAA, The Bay.zip"} { expr {$n in [text_of]} }]
