@@ -46,12 +46,11 @@ const cachedir = @import("cachedir.zig"); // where files that can be made again 
 pub const Mariner = cc.tile57_mariner;
 pub const Scheme = cc.tile57_scheme;
 
-/// The wasm plugin host. `-Dplugins=false` leaves it out.
+/// The connections of the boat, its values, and the alarms. `-Dplugins=false` leaves them out.
 const plugins_on = @import("build_options").plugins;
 /// The hash of the engine in the package list, or `../tile57` for a checkout beside.
 const engine: []const u8 = @import("build_options").engine;
-const plugin_read = @import("plugins");
-const phost = if (plugins_on) @import("plugin/host.zig") else struct {};
+const phost = if (plugins_on) @import("plugin/guest.zig") else struct {};
 /// It has no part of the plugins, so a build without them has it too.
 const shallow = @import("plugin/broker/shallow.zig");
 const clock = @import("clock.zig");
@@ -287,15 +286,10 @@ const PluginSystem = if (plugins_on) struct {
     vessels: phost.store.Store,
     ais: phost.aisstore.AisStore,
     br: phost.broker.Broker,
-    host: phost.Host,
-    guests: phost.guest.Guests,
+    guests: phost.Guests,
     /// Set by `lookAhead`, once it has a chart to ask.
     ahead: ?lookahead.Look = null,
-    /// Scratch for the registry and config JSON the C ABI hands out. Borrowed
-    /// by the caller until the next such call, like every other query here.
-    json: std.ArrayList(u8) = .empty,
-
-    fn create(alloc: std.mem.Allocator, overlay: *ov.Store, wake: *Wake, install_root: []const u8, saved: *phost.SavedConfigs) !*@This() {
+    fn create(alloc: std.mem.Allocator, overlay: *ov.Store, wake: *Wake) !*@This() {
         const self = try alloc.create(@This());
         errdefer alloc.destroy(self);
         self.* = .{
@@ -303,53 +297,29 @@ const PluginSystem = if (plugins_on) struct {
             .vessels = try phost.store.Store.init(alloc),
             .ais = phost.aisstore.AisStore.init(alloc),
             .br = undefined,
-            .host = undefined,
             .guests = undefined,
         };
         self.br = phost.broker.Broker.init(alloc, &self.vessels, &self.ais, .{
             .ctx = overlay,
-            .applyFn = applyOverlay,
             .removeFn = removeOverlay,
         });
         self.br.news_ctx = wake;
         self.br.news_fn = news;
-        var opts = optionsFromEnv();
-        // Borrowed for the host's life; the Lookout's copy outlives it.
-        opts.install_root = install_root;
-        opts.saved = saved;
-        opts.grants_in_root = true;
-        self.host = phost.Host.init(alloc, &self.br, opts);
-        self.guests = .{ .br = &self.br, .next_source = &self.host.next_source };
+        self.guests = .{ .br = &self.br };
         return self;
     }
 
-    /// Order matters: the registry stops the dispatch thread (delivering
-    /// SHUTDOWN, which can still draw and publish) before the broker stops the
-    /// I/O thread, and both are down before the stores they write to go. The
-    /// overlay store is the handle's and outlives this.
+    /// Order matters: what writes stops before the broker stops the I/O thread, and both
+    /// are down before the stores they write to go. The overlay store is the handle's and
+    /// outlives this.
     fn destroy(self: *@This()) void {
         const gpa = self.alloc;
         if (self.ahead) |*a| a.stop();
         self.guests.deinit();
-        self.host.deinit();
         self.br.deinit();
         self.ais.deinit();
         self.vessels.deinit();
-        self.json.deinit(gpa);
         gpa.destroy(self);
-    }
-
-    /// `LOOKOUT_NMEA=host:port` is the one piece of plugin configuration the
-    /// prototype carries; it reaches nmea0183 through its lk_start payload.
-    fn optionsFromEnv() phost.Options {
-        var opts = phost.Options{};
-        const raw = std.c.getenv("LOOKOUT_NMEA") orelse return opts;
-        const text = std.mem.span(raw);
-        const colon = std.mem.lastIndexOfScalar(u8, text, ':') orelse return opts;
-        if (colon == 0 or colon + 1 >= text.len) return opts;
-        opts.nmea_host = text[0..colon];
-        opts.nmea_port = std.fmt.parseInt(u16, text[colon + 1 ..], 10) catch return .{};
-        return opts;
     }
 
     fn lookAhead(self: *@This(), chart: lookahead.Chart) void {
@@ -360,11 +330,6 @@ const PluginSystem = if (plugins_on) struct {
     fn news(ctx: ?*anyopaque) void {
         const w: *Wake = @ptrCast(@alignCast(ctx.?));
         w.news(clock.ticksMs());
-    }
-
-    fn applyOverlay(ctx: ?*anyopaque, source: []const u8, json: []const u8) anyerror!void {
-        const s: *ov.Store = @ptrCast(@alignCast(ctx.?));
-        return s.applyBatch(source, json);
     }
 
     fn removeOverlay(ctx: ?*anyopaque, source: []const u8) void {
@@ -1004,9 +969,7 @@ pub const Lookout = struct {
     glyph_face: GlyphFace = undefined,
     glyph_em_px: f32 = 24,
 
-    /// The wasm plugin layer, once something has asked for it (LOOKOUT_PLUGINS
-    /// at open, or lookout_plugins_load). Null costs nothing: no threads, no
-    /// stores, no runtime.
+    /// The connections, the values of the boat, and the alarms. See `pluginLayer`.
     plugins: ?*PluginSystem = null,
     /// The draft of the boat and the water below the keel, in meters. See `setBoat`.
     boat: ?shallow.Boat = null,
@@ -1015,15 +978,6 @@ pub const Lookout = struct {
     /// See `noteUnread`. The thread of `lookahead` reads it.
     unread: std.atomic.Value(bool) = .init(false),
     boat_height: ?f64 = null,
-    /// Where installed plugins live, on platforms whose environment names no
-    /// place (Android: the files dir has no path in the environment). Set by
-    /// the shell before the plugin layer comes up; null takes the platform
-    /// default in plugin/host/install.zig.
-    plugin_install_root: ?[]u8 = null,
-    /// The plugin settings the shell saved, until their plugins load. Here and
-    /// not in the plugin layer, because the shell gives them before there is one.
-    plugin_saved: if (plugins_on) ?phost.SavedConfigs else void = if (plugins_on) null else {},
-
     /// The retained chart overlay: what plugins post and what the core draws
     /// over the chart. The handle owns it, because the marks below go into it
     /// and they exist with no plugin layer at all.
@@ -1076,9 +1030,6 @@ pub const Lookout = struct {
     /// onto the stack to compare it with null.
     frame_prof: ?*FrameProf = null,
     prof_checked: bool = false,
-    /// The view box last handed to the plugin broker, as min_lat, min_lon,
-    /// max_lat, max_lon — so an unmoved camera skips the handoff entirely.
-    last_view_box: ?[4]f64 = null,
     /// The SCAMIN latitude the current style was built at. See STYLE_LAT_DRIFT.
     style_lat: f64 = 0,
     /// The viewing date of the style in the renderer. See `viewingDate`.
@@ -1649,7 +1600,7 @@ pub const Lookout = struct {
         // adds the pictures after the open, so an empty set is not an error.
         if (self.charts.items.len == 0) {
             self.raster_only = true;
-            self.loadDeveloperPlugins();
+            self.startAlarms();
             return;
         }
         // Set an immediate view + zoom clamps from the FIRST cell — no compositor
@@ -1671,38 +1622,24 @@ pub const Lookout = struct {
             };
             self.pollCompose(self.compose_thread == null); // apply immediately if it ran sync
         }
-        self.loadDeveloperPlugins();
+        self.startAlarms();
     }
 
     // ---- plugins ------------------------------------------------------------
 
-    /// LOOKOUT_PLUGINS names a directory of modules that a developer builds, and
-    /// they run beside the ones of the shell, with or without a chart. A shell
-    /// that wants control calls lookout_plugins_load and leaves it unset.
-    fn loadDeveloperPlugins(self: *Lookout) void {
-        if (plugins_on) {
-            const path = std.mem.span(std.c.getenv("LOOKOUT_PLUGINS") orelse return);
-            self.loadPlugins(path) catch |e| {
-                std.debug.print("plugins: LOOKOUT_PLUGINS={s} not loaded: {s}\n", .{ path, @errorName(e) });
-            };
-        }
-    }
-
-    /// Load and start the wasm plugins in `dir` — every `<id>.manifest.json`
-    /// with an `<id>.wasm` beside it, which is what `zig build plugins`
-    /// installs. The plugin layer is created on the first call.
-    pub fn loadPlugins(self: *Lookout, dir: []const u8) !void {
-        if (plugins_on) {
-            const ps = try self.pluginLayer();
-            try ps.host.loadDir(dir);
-            try ps.host.start();
-            self.markDirty();
-        } else return error.PluginsUnavailable;
+    /// The warning of a danger ahead needs no plugin, so its part runs from the start, with
+    /// or without a chart.
+    fn startAlarms(self: *Lookout) void {
+        if (plugins_on) _ = self.pluginLayer() catch |e| {
+            std.log.err("no alarm runs: {s}", .{@errorName(e)});
+        };
     }
 
     fn pluginLayer(self: *Lookout) !*PluginSystem {
         if (self.plugins) |ps| return ps;
-        const ps = try PluginSystem.create(self.alloc, &self.overlay, &self.wake, self.plugin_install_root orelse "", self.savedConfigs());
+        const ps = try PluginSystem.create(self.alloc, &self.overlay, &self.wake);
+        errdefer ps.destroy();
+        try ps.br.start();
         self.plugins = ps;
         ps.lookAhead(.{ .ctx = self, .ask = askWay });
         self.tellBoat(ps);
@@ -1714,16 +1651,6 @@ pub const Lookout = struct {
         if (!plugins_on) return error.PluginsUnavailable;
         const ps = try self.pluginLayer();
         try ps.guests.open(id, grants);
-        try ps.host.start();
-    }
-
-    /// Name the per-user plugin directory. Only before the plugin layer is up:
-    /// the host reads it once at creation and caches what it resolves.
-    pub fn setPluginInstallRoot(self: *Lookout, path: []const u8) !void {
-        if (self.plugins != null) return error.PluginsUnavailable;
-        const dup = try self.alloc.dupe(u8, path);
-        if (self.plugin_install_root) |old| self.alloc.free(old);
-        self.plugin_install_root = dup;
     }
 
     /// The overlay store's view of the renderer's glyph atlas: one metrics
@@ -1840,13 +1767,6 @@ pub const Lookout = struct {
         return self.plugins != null;
     }
 
-    /// What the overlay symbol nearest `x_pt`,`y_pt` says about itself, or
-    /// null. Logical points, the same unit as every other pointer entry point.
-    /// Borrowed: valid until the next call.
-    pub fn overlayAt(self: *Lookout, x_pt: f32, y_pt: f32) ?[]const u8 {
-        return self.overlay.pickAt(self.cam.*, x_pt, y_pt, self.ship_at);
-    }
-
     /// The overlay symbol nearest a logical point, with its id and the anchor
     /// it draws at. A shell pins a bubble to the id and asks `overlayInfo` for
     /// it every frame. Borrowed until the next overlay query.
@@ -1870,74 +1790,6 @@ pub const Lookout = struct {
     /// All drawings of `source` go.
     pub fn overlayClear(self: *Lookout, source: []const u8) void {
         self.overlay.removeSource(source);
-    }
-
-    /// Every loaded plugin with its settings schema and current values, as
-    /// JSON. This is what a shell renders a settings pane from. Borrowed until
-    /// the next call; null when no plugin layer is up.
-    pub fn pluginsJson(self: *Lookout) ?[]const u8 {
-        if (!plugins_on) return null;
-        const ps = self.plugins orelse return null;
-        ps.json.clearRetainingCapacity();
-        ps.host.registryJson(&ps.json) catch return null;
-        return ps.json.items;
-    }
-
-    /// What a shell reads about the plugins: what is loaded, what each asks
-    /// consent for, and what each lets the mariner set. The caller frees it.
-    /// Null when no plugin layer is up.
-    pub fn readPlugins(self: *Lookout) ?*plugin_read.Read {
-        if (!plugins_on) return null;
-        const ps = self.plugins orelse return null;
-        const out = plugin_read.Read.init(self.alloc) catch return null;
-        phost.read.build(&ps.host, out) catch {
-            out.free();
-            return null;
-        };
-        return out;
-    }
-
-    /// One plugin's settings, as JSON. Borrowed until the next call.
-    pub fn pluginConfig(self: *Lookout, id: []const u8) ?[]const u8 {
-        if (!plugins_on) return null;
-        const ps = self.plugins orelse return null;
-        ps.json.clearRetainingCapacity();
-        ps.host.configJson(id, &ps.json) catch return null;
-        return ps.json.items;
-    }
-
-    /// Change one plugin's settings. Keys the schema does not declare are
-    /// ignored; the plugin hears the whole config at once and applies it.
-    pub fn setPluginConfig(self: *Lookout, id: []const u8, json: []const u8) !void {
-        if (!plugins_on) return error.PluginsUnavailable;
-        const ps = self.plugins orelse return error.PluginsUnavailable;
-        try ps.host.configSet(id, json);
-    }
-
-    /// The settings of one plugin from the last run. Before the plugin loads
-    /// they wait, and it starts with them. A plugin that runs already, such as
-    /// one of LOOKOUT_PLUGINS, gets them as a change.
-    pub fn setSavedPluginConfig(self: *Lookout, id: []const u8, json: []const u8) !void {
-        if (!plugins_on) return error.PluginsUnavailable;
-        if (self.plugins) |ps| if (ps.host.find(id) != null) return ps.host.configSet(id, json);
-        try self.savedConfigs().put(id, json);
-    }
-
-    fn savedConfigs(self: *Lookout) *phost.SavedConfigs {
-        if (self.plugin_saved == null) self.plugin_saved = .{ .alloc = self.alloc };
-        return &self.plugin_saved.?;
-    }
-
-    /// Offer a file the mariner opened to the plugins. True when one claimed
-    /// the file type and now has read access to it.
-    ///
-    /// False means no plugin wants it, and the shell should do what it did
-    /// before there were plugins — which is also what a build with no plugin
-    /// layer answers, so a shell needs no second code path for one.
-    pub fn openFileForPlugins(self: *Lookout, path: []const u8) !bool {
-        if (!plugins_on) return false;
-        const ps = self.plugins orelse return false;
-        return ps.host.openFile(path);
     }
 
     // ---- markers ------------------------------------------------------------
@@ -2495,9 +2347,6 @@ pub const Lookout = struct {
                 self.plugins = null;
             }
         }
-        // AFTER the host: it borrows this slice for its life.
-        if (self.plugin_install_root) |r| self.alloc.free(r);
-        if (plugins_on) if (self.plugin_saved) |*s| s.deinit();
         // Now that nothing else can post into them.
         self.overlay.deinit();
         self.markers.deinit();
@@ -3948,7 +3797,6 @@ pub const Lookout = struct {
         self.serviceTrim();
         const t2 = if (prof) clock.ticksUs() else 0;
         self.updateOverlay();
-        self.pushViewBox();
         const t3 = if (prof) clock.ticksUs() else 0;
         // The frame in two halves, with the api lock DROPPED around the second.
         // The present blocks on the swapchain's drawable — 0.2 ms typical, and
@@ -4010,46 +3858,6 @@ pub const Lookout = struct {
             .ct_atlas_us = self.ct.prof_atlas_us,
         });
         return ok;
-    }
-
-    /// Hand the chart camera's ground footprint to the plugin broker, which
-    /// fans it out as VIEW_CHANGED to plugins holding `view.read`. Every camera
-    /// mutation converges on render(), so one call here covers pan, zoom,
-    /// fling, follow and resize. The broker throttles and deduplicates; an
-    /// unmoved camera does not even take its lock.
-    fn pushViewBox(self: *Lookout) void {
-        if (!plugins_on) return;
-        const ps = self.plugins orelse return;
-        // The rotated viewport's world AABB, analytically rather than from
-        // folded corners: wrapDx folds at half a world, so a view wider than
-        // 180° of longitude would report a box narrower than the screen.
-        // Longitude stays a CONTINUOUS span (possibly outside ±180 across the
-        // antimeridian; the subscriber splits), clamped at one full world.
-        const s = self.cam.worldToPx();
-        const c = @abs(std.math.cos(self.cam.rotation));
-        const sn = @abs(std.math.sin(self.cam.rotation));
-        const vw: f64 = self.cam.vw;
-        const vh: f64 = self.cam.vh;
-        const half_x = @min((vw * c + vh * sn) / (2.0 * s), 0.5);
-        const half_y = (vw * sn + vh * c) / (2.0 * s);
-        // World y clamps to [0,1] (the mercator poles); latitude comes out of
-        // the same projection the chart uses. Smaller y is farther north.
-        const max_lat = camera.worldToLonLat(.{ .x = 0, .y = std.math.clamp(self.cam.center.y - half_y, 0.0, 1.0) }).y;
-        const min_lat = camera.worldToLonLat(.{ .x = 0, .y = std.math.clamp(self.cam.center.y + half_y, 0.0, 1.0) }).y;
-        // Rounded the way the broker rounds, and for the same reason: under
-        // follow-ship the camera's arithmetic wobbles in the last bits every
-        // frame, which is not the view moving. Comparing the raw floats would
-        // miss on that wobble and hand the broker a new box each frame.
-        const q = phost.broker.quantizeDeg;
-        const box = [4]f64{
-            q(min_lat),
-            q((self.cam.center.x - half_x) * 360.0 - 180.0),
-            q(max_lat),
-            q((self.cam.center.x + half_x) * 360.0 - 180.0),
-        };
-        if (self.last_view_box) |last| if (std.meta.eql(last, box)) return;
-        self.last_view_box = box;
-        ps.br.setView(.{ .min_lat = box[0], .min_lon = box[1], .max_lat = box[2], .max_lon = box[3] });
     }
 
     /// How often own ship's own motion is allowed to raise a frame. 10 Hz is
@@ -6003,16 +5811,12 @@ fn expectAddedChart(refused: bool) !void {
     }
 }
 
-test "the plugins of LOOKOUT_PLUGINS load with no chart open" {
+test "the alarms run from the start, with no plugin and no chart" {
     if (!plugins_on) return error.SkipZigTest;
-    const environ = @import("environ");
-    // An empty folder is enough: the plugin layer is there once it was read.
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
     var buf: [128]u8 = undefined;
     const dir = try std.fmt.bufPrintSentinel(&buf, ".zig-cache/tmp/{s}", .{tmp.sub_path[0..]}, 0);
-    environ.set("LOOKOUT_PLUGINS", dir.ptr);
-    defer environ.unset("LOOKOUT_PLUGINS");
     marks.test_support_dir = dir;
     defer marks.test_support_dir = null;
     cachedir.setRoot(dir);
@@ -6021,7 +5825,7 @@ test "the plugins of LOOKOUT_PLUGINS load with no chart open" {
         else => return e,
     };
     defer l.close();
-    try std.testing.expect(l.plugins != null);
+    try std.testing.expect(l.plugins.?.ahead != null);
 }
 
 test "the alarm for a save that fails comes again while it lasts" {
@@ -6039,7 +5843,6 @@ test "the alarm for a save that fails comes again while it lasts" {
         else => return e,
     };
     defer l.close();
-    try l.loadPlugins(dir);
     const br = &l.plugins.?.br;
     l.markers.failed = true;
     defer l.markers.failed = false;

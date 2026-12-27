@@ -22,7 +22,7 @@ xcrun --show-sdk-path > /dev/null 2>&1 || { echo "First run: xcode-select --inst
 echo "1 of 2: the core"
 # On the first run the build script must find all packages there.
 PATH=$(dirname "$zig"):$PATH "$zig" build --fetch=all
-PATH=$(dirname "$zig"):$PATH "$zig" build lib plugins -Doptimize=fast
+PATH=$(dirname "$zig"):$PATH "$zig" build lib -Doptimize=fast
 echo "2 of 2: the app"
 cd ztk
 "$zig" build -Doptimize=fast

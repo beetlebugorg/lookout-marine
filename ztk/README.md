@@ -236,36 +236,7 @@ There are no commands that toggle. A toggle reads the value and sets the other o
 - The files go into `~/.local/share/lookout-marine/downloads/NOAA` on Linux, as in the old app, so the charts that the old app loaded are there.
 - `<<LookoutNoaa>>` says that `state` changed.
 
-**`lookout::plugin`**, the plugins and their settings
-
-| Command | Kind | Core |
-|---|---|---|
-| `list` gives each plugin with its state and its settings | Q | `lookout_plugins_read` `lookout_plugins_all` `lookout_plugin_settings` `lookout_plugin_setting_fields` `lookout_plugin_setting_items` |
-| `config ID` gives the values, as a dict | Q | `lookout_plugins_find` `lookout_plugin_item_values` |
-| `config ID DICT` changes the values in `DICT`, and gives all values | Q | `lookout_plugin_config_set` `lookout_plugin_config_get` `lookout_store_set_text` |
-| `grant ID RIGHT BOOL` switches a right of the plugin on or off | Q | `lookout_plugin_grant_set` |
-| `inspect PATH` reads a `.lkplug` file and installs nothing | Q | `lookout_plugin_inspect` |
-| `install PATH` installs it and gives its id | Q | `lookout_plugin_config_saved` `lookout_plugin_install` |
-| `uninstall ID` removes it, with all that it drew and saved | Q | `lookout_plugin_uninstall` |
-| `open PATH` gives a file to the plugin that reads its kind, and says 1, or 0 when no plugin does | Q | `lookout_open_file` |
-
-- A plugin is a dict: `id`, `name`, `version`, `origin`, `live`, `state`, `detail`, `items`, `rights`, and `settings`. Only one with the `origin` `installed` can be uninstalled. `items` has the state of each server or connection: `id`, `state` such as `connected` or `reconnecting`, and `detail`.
-- A right is a dict: `id` such as `net.http`, `about` with a sentence for the person, `on`, and `only` with the servers, ports, or kinds of files that it is good for. A switch works at once, and the next start has it again.
-- `inspect` gives `id`, `name`, `version`, and the sentences as `rights`. When the plugin is there already, `installed` has its `version`, its `origin`, what the new one `adds` and `drops`, what the person switched `off` and stays off, and `older`, which is 1 when the file has an older version. A file that the core refuses is an error with a sentence for the person.
-- **Show `inspect` to the person and ask before `install`.** `install` asks nobody. An update keeps the settings. A right that the person switched off stays off, and a new one is on.
-- A setting is a dict: `key`, `label`, `about`, `kind` (`number`, `toggle`, `text`, or `list`), `section`, `group`, and `value`. A number also has `unit`, `min`, `max`, and `default`. A `list` has its items as `value`, the shape of one item as `fields`, and `max`, `add`, `empty`, `footer`, `switch`, and `services`: what to look for on the network of the boat, each with a `type` such as `_signalk-ws._tcp` and the `values` of an item that comes from there.
-- The app gives each item its `id`, for example `local`, and keeps it. A change of a list sends all items: one that is missing is deleted.
-- A wrong key or value is an error, and then nothing changes.
-- A change works at once. It goes into `settings.json`, and the next start has it again.
-- A plugin does not say when its state changes. A screen that shows the state asks `list` once a second while it is open.
-
-The source of the boat's numbers is a setting of a plugin. This reads a Signal K server on this device:
-
-```tcl
-lookout::plugin config org.beetlebug.signalk {
-    servers {{id local name {This device} host localhost port 3000 websocket 1 enabled 1}}
-} -command saved
-```
+**The plugins** have no command of the core for their settings. The app runs them, installs them, and keeps their settings (`app/guest.tcl`, `app/guest/package.tcl`, `app/guest/settings.tcl`, and [their README](plugins/README.md)). A list among the settings has `services`: what to look for on the network of the boat, each with a `type` such as `_signalk-ws._tcp` and the `values` of an item that comes from there.
 
 The search on the network has no command of its own. `app/boat/nearby.tcl` asks `ztcl::device services` for each type in `services` while the page "Boat data" is open. `src/nearby.zig` has the list of the types that the app may look for, and `NSBonjourServices` of the iPhone has the same list. A new type needs both.
 
@@ -289,7 +260,7 @@ The search on the network has no command of its own. `app/boat/nearby.tcl` asks 
 
 The licenses need no command: the build puts `vendor/licenses/licenses.json` beside `main.tcl`, and `app/licenses.tcl` reads it. The page About takes the version of the chart engine from the same file.
 
-**`lookout::guest`**: a place in the core for each plugin that the app runs (`app/guest.tcl`). `open ID GRANTS` and `close ID FAULT` are actions. `call ID WHAT HANDLE TEXT MORE ?-command CMD?` is an action, and with `-command` a question: `publish`, `ships`, `alarm`, `alarm-over`, `tcp`, `udp`, `web-socket`, `http`, `send`, `end`, `load`, or `save`. `take` gives the events of the connections, a list of `{ID HANDLE KIND STATUS BYTES}`. `ships` gives `{FIELDS NAMES}`: 13 numbers for each ship, in the order of `ship-field` in `app/guests/lookout.wit`, and a dict from MMSI to name. Core: `lookout_guest_open` `lookout_guest_close` `lookout_guest_call` `lookout_guest_next` `lookout_ships`.
+**`lookout::guest`**: a place in the core for each plugin that the app runs (`app/guest.tcl`). `open ID GRANTS` and `close ID FAULT` are actions. `call ID WHAT HANDLE TEXT MORE ?-command CMD?` is an action, and with `-command` a question: `publish`, `ships`, `alarm`, `alarm-over`, `tcp`, `udp`, `web-socket`, `http`, `send`, `end`, `load`, `save`, or `changed` after the person changed a setting. `take` gives the events of the connections, a list of `{ID HANDLE KIND STATUS BYTES}`. `ships` gives `{FIELDS NAMES}`: 13 numbers for each ship, in the order of `ship-field` in `app/guests/lookout.wit`, and a dict from MMSI to name. Core: `lookout_guest_open` `lookout_guest_close` `lookout_guest_call` `lookout_guest_next` `lookout_ships`.
 
 These parts have no command. The app does them inside: the network (`lookout_set_http_provider` `lookout_http_respond` `lookout_http_respond_chunk`), the size of the chart (`lookout_resize`), the frames (`lookout_frame_kick`), the surface that goes and comes back (`lookout_attach_surface` `lookout_detach_surface`), the settings file at the start (`lookout_store_open` `lookout_set_store`), the sets that the chart draws (`lookout_chart_sets_compose`), and the online charts of an old installation (`lookout_chart_links_import`).
 
@@ -309,7 +280,6 @@ An event says "this changed, read it again". It has no data. Events of the same 
 | `<<LookoutRaster>>` | `raster list` |
 | `<<LookoutOnline>>` | `online list`, `online state`, a picture that was not ready |
 | `<<LookoutNoaa>>` | `noaa state` |
-| `<<LookoutPlugins>>` | `plugin config` |
 | `<<LookoutGuests>>` | `guest take`: a connection of a plugin that the app runs has something new |
 | `<<LookoutShips>>` | `guest ships` |
 

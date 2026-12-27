@@ -12,36 +12,31 @@ to find out where something lives.
 | Path | What it is |
 |---|---|
 | `src/` | the core: rendering, camera, raster underlay, the C API |
-| `src/plugin/` | the plugin host: the wasm engine of ztcl, the broker, the stores, sockets |
-| `plugins/common/` | the plugin SDK the plugins import |
-| `plugins/<name>/` | the shipped plugins: nmea0183, signalk, ownship, ais, laylines |
+| `src/plugin/` | the core's side of the plugins: the broker, the stores, sockets, the alarms. The app runs the wasm (`ztk/app/guest.tcl`) |
+| `plugins/common/` | what more than one shipped plugin needs |
+| `plugins/<name>/` | the shipped plugins: nmea0183, signalk, ownship, ais |
+| `ztk/plugins/` | the kit of the plugins, the laylines, and the wind panel |
 | `ztk/` | the app: `app/` has the screens, `src/` the commands and the threads. `ztk/README.md` is its map |
 | `android/` | the older app for Android, until `ztk/` runs there |
 | `include/lookout.h` | the C API every shell calls. Read this first for anything cross-shell |
 | `specs/plugins/` | design contracts, gitignored. Read the one for your feature BEFORE coding |
 | `docs/docs/` | the published site. See docs/STYLE.md, its rules are enforced |
-| `test/` | host-level tests with real plugins |
+| `test/` | the test of the bake, with its cells |
 
 ## The big files, by section
 
 Do not read these end to end. Grep for the section you need.
 
-- `src/plugin/broker.zig` (2.3k) plus `src/plugin/broker/` (eleven parts):
-  every host call a plugin can make, the capability checks, the
-  overlay/store/table/chrome sinks, budgets. `broker.zig` holds the Broker
-  struct and dispatch; the parts hold caps, budgets, tables, the queue,
-  sockets, http, ws, storage, the registry JSON and the natives table. Each
-  part carries its own tests. `broker.zig` has a comptime block referencing
-  every part: without it a part's tests go dead, because a re-export alone
-  does not pull them into a test build.
-- `src/plugin/host.zig` (4k): the manifest parser, plugin load and unload,
-  install and uninstall, grants, the registry JSON the shells read, restart
-  with backoff.
+- `src/plugin/broker.zig` (2.6k) plus `src/plugin/broker/` (thirteen parts):
+  every call of a plugin to the core, the capability checks, the overlay and
+  alert sinks, budgets. `broker.zig` holds the Broker struct; the parts hold
+  caps, budgets, alerts, the queue, sockets, http, ws, storage, the JSON
+  helpers and the calls themselves. Each part carries its own tests.
+  `broker.zig` has a comptime block referencing every part: without it a part's
+  tests go dead, because a re-export alone does not pull them into a test build.
+- `src/plugin/guest.zig`: a place in the broker for each plugin that the app runs.
 - `src/overlay.zig` (3k): the retained overlay scene, the canvas command VM,
   tessellation, the dash and stroke geometry.
-- `plugins/common/lk2.zig` (2.7k): the SDK. `lk.plugin(@This())` wires a
-  module by looking up EXACT declaration names: inputs, draw, draw_rate_ms,
-  Settings, Connections, onData, onEvent, onStart, onShutdown.
 - `src/root.zig`: the core's public Zig surface, and the test collector.
 
 ## Invariants you must not break
@@ -62,17 +57,12 @@ Do not read these end to end. Grep for the section you need.
 Every change runs these. Never trust a pipe's exit code; check the command's.
 
 ```sh
-zig build && zig build plugins && zig build test
-./zig-out/bin/lookout-plugin-dev --chart ~/Charts/ENC_ROOT/US5MD1MC/US5MD1MC.pmtiles \
-  --plugins zig-out/plugins --replay test/annapolis.nmea --rate 20 --until 410 \
-  --view -76.4767,38.9763,15
+zig build && zig build test
 ```
 
-The day-run bar passes when there is **exactly one CPA alarm** (MMSI
-899000101), every plugin reads `live, 0 denied call(s)`, and it exits 0.
-
-`zig build` alone does NOT rebuild plugin wasm. Run `zig build plugins`. A
-stale wasm has sent this project chasing a phantom bug more than once.
+The wasm of the shipped plugins is in the repository. After a change of a plugin
+run `sh ztk/plugins/build.sh`. A stale wasm has sent this project chasing a
+phantom bug more than once.
 
 The bake has a gate of its own, `zig build bake-host`. It bakes the three cells
 in `test/cells/`, one each from bands 3, 4 and 5 and 13.8 KB for all three, and

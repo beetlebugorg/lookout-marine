@@ -17,11 +17,11 @@ const lk = @import("root.zig");
 const cc = @import("c.zig").c;
 const owned = @import("owned");
 
-/// The plugin host, for the install surface below. Present only when the
+/// What the core has for the plugins of the app. Present only when the
 /// build has one; every entry point checks, so a build without plugins keeps
 /// exporting the symbols and answers "no".
 pub const plugins_enabled = @import("build_options").plugins;
-pub const phost = if (plugins_enabled) @import("plugin/host.zig") else struct {};
+pub const phost = if (plugins_enabled) @import("plugin/guest.zig") else struct {};
 
 pub const capi_io = std.Io.Threaded.global_single_threaded.io();
 

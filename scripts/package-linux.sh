@@ -51,7 +51,6 @@ if [ ! -f "$libs/ready" ]; then
 fi
 
 target=(-Dtarget="$arch-linux-gnu.2.36" -Dcpu="$cpu" -Doptimize=fast --search-prefix "$libs/usr" --prefix "$out/build")
-"$zig" build plugins -Doptimize=fast
 "$zig" build lib "${target[@]}"
 (cd ztk && "$zig" build "${target[@]}" "-Dcore=$out/build/lib" "-Dversion=$version")
 
@@ -62,7 +61,6 @@ install -m 755 "$out/build/bin/lookout" "$app/lookout"
 # The debug data is three quarters of the program.
 strip -g "$app/lookout"
 cp -R "$out/build/bin/app" "$app/app"
-cp -R "$out/build/bin/plugins" "$app/plugins"
 ln -s ../lib/lookout-marine/lookout "$tree/usr/bin/lookout-marine"
 cp ztk/linux/org.beetlebug.LookoutMarine.desktop "$tree/usr/share/applications/"
 mkdir -p "$tree/usr/share/icons"

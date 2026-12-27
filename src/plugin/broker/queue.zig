@@ -19,7 +19,7 @@ pub const Event = struct {
     plugin: u32,
     kind: u32,
     handle: u64,
-    /// Owned by the broker; the dispatch thread frees it after delivery.
+    /// Owned by the broker; `freeEvent` frees it.
     payload: []u8,
 };
 
@@ -33,7 +33,7 @@ pub const max_queued = 1024;
 /// Above this depth the I/O thread stops READING that plugin's sockets, which
 /// pushes the backlog into the kernel's receive buffer and then onto the peer
 /// as TCP window pressure. Three quarters leaves room for the events a paused
-/// plugin still gets — timers and fanout, which have nowhere to push back to.
+/// plugin still gets — the ends of its connections, which have nowhere to push back to.
 pub const pause_reads_at = max_queued * 3 / 4;
 
 /// Highest plugin index a queue is kept for. Indices come from the host's
@@ -51,24 +51,9 @@ pub const Queue = struct {
     dropped: u64 = 0,
     /// True while this plugin's sockets are not being read.
     paused: bool = false,
-    /// The plugin's dispatch thread parks on [0]; a push writes a byte to
-    /// [1]. Made with the queue; invalid when the host had no descriptors to
-    /// spare, in which case parking degrades to a bounded poll.
-    wake: [2]net.Socket = .{ net.invalid, net.invalid },
 
     pub fn depth(self: *const Queue) usize {
         return self.items.items.len - self.head;
-    }
-
-    /// True while such an event waits unread. The fanout keeps a newer state
-    /// back until the old one is read. Otherwise a plugin that is slower than
-    /// its events works on older and older positions, and its alarm comes later
-    /// and later.
-    pub fn waits(self: *const Queue, kind: u32, handle: u64) bool {
-        for (self.items.items[self.head..]) |e| {
-            if (e.kind == kind and e.handle == handle) return true;
-        }
-        return false;
     }
 };
 
@@ -83,7 +68,7 @@ test "each plugin's queue is its own FIFO and compacts as it drains" {
     var b = Broker.init(t.allocator, &vessels, &ais, .{});
     defer b.deinit();
 
-    for (0..300) |i| b.push(@intCast(i % 3), Kind.timer, i, "x");
+    for (0..300) |i| b.push(@intCast(i % 3), Kind.tcp_data, i, "x");
     try t.expectEqual(@as(usize, 300), b.queued());
     try t.expectEqual(@as(usize, 100), b.queuedFor(1));
 
@@ -110,8 +95,8 @@ test "a plugin that stops consuming loses its own events and nobody else's" {
     defer b.deinit();
     b.setLog(null, silentLog);
 
-    for (0..max_queued + 50) |i| b.push(0, Kind.timer, i, "");
-    b.push(1, Kind.timer, 7, "");
+    for (0..max_queued + 50) |i| b.push(0, Kind.tcp_data, i, "");
+    b.push(1, Kind.tcp_data, 7, "");
 
     try t.expectEqual(@as(usize, max_queued), b.queuedFor(0));
     try t.expectEqual(@as(u64, 50), b.droppedFor(0));
@@ -125,7 +110,7 @@ test "a plugin that stops consuming loses its own events and nobody else's" {
 
     // SHUTDOWN ignores the cap: a plugin in trouble is exactly the one that
     // has to hear it.
-    b.push(0, Kind.shutdown, 0, "");
+    b.push(0, Kind.tcp_data, 0, "");
     try t.expectEqual(@as(usize, max_queued), b.queuedFor(0));
     try t.expectEqual(@as(u64, 50), b.droppedFor(0));
 }

@@ -40,7 +40,7 @@ echo "==> build $version"
 # no older one. The core needs the SDK by name then, and ztk finds it alone.
 target=aarch64-macos.$oldest
 sdk=$(xcrun --sdk macosx --show-sdk-path)
-"$zig" build lib plugins -Doptimize=fast -Dtarget=$target --sysroot "$sdk" "-Dsysroot=$sdk"
+"$zig" build lib -Doptimize=fast -Dtarget=$target --sysroot "$sdk" "-Dsysroot=$sdk"
 (cd ztk && "$zig" build -Doptimize=fast -Dtarget=$target "-Dversion=$version")
 
 echo "==> $app"
@@ -50,7 +50,6 @@ program=$app/Contents/MacOS/LookoutMarine
 cp ztk/zig-out/bin/lookout "$program"
 cp -R ztk/app "$app/Contents/Resources/app"
 cp vendor/licenses/licenses.json "$app/Contents/Resources/app/licenses.json"
-cp -R zig-out/plugins-bundled "$app/Contents/Resources/plugins"
 cp -R assets/icons/LookoutMarine.iconset "$work/AppIcon.iconset"
 iconutil -c icns -o "$app/Contents/Resources/AppIcon.icns" "$work/AppIcon.iconset"
 # The program itself says which macOS it needs.

@@ -25,7 +25,7 @@ pub const back_ms: i64 = 30_000;
 /// connection that is switched off can still send for a moment.
 pub const settle_ms: i64 = 10_000;
 
-/// The fanout tick runs ten times a second. A step this long says that the
+/// The tick of the broker runs ten times a second. A step this long says that the
 /// computer slept.
 pub const slept_ms: i64 = 5_000;
 
@@ -126,7 +126,7 @@ const t = std.testing;
 /// The steady clock of the tests, far from the monotonic one.
 const steady0: i64 = 1_700_000_000_000;
 
-/// Runs a watch as the fanout does, ten times a second.
+/// Runs a watch as the broker does, ten times a second.
 const Run = struct {
     w: Watch = .{},
     now: i64 = 0,

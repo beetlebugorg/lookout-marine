@@ -28,7 +28,7 @@ the buttons, and the words.
 |---|---|---|
 | The screens | Each panel, button, and word that you see | `ztk/app/` |
 | The commands | Give the screens the core, with no pointer and no thread | `ztk/src/` |
-| The core | The library of charts, the mariner settings, the alarms, the plugin host | `src/` |
+| The core | The library of charts, the mariner settings, the alarms, the connections of the plugins | `src/` |
 | The C headers | All that the app may call in the core | `include/` |
 | The plugins | AIS, NMEA 0183, Signal K, own ship, laylines | `plugins/` |
 
@@ -112,7 +112,7 @@ src/              the core
   root.zig          the chart handle: the views, the boat, the alarms
   ct/               the way to charttable
   capi/             the functions of the headers
-  plugin/           the plugin host and its permissions
+  plugin/           connections, ships, and alarms of the plugins
   shell/            what each screen needs: formats, depths, colors
 plugins/          the plugins that come with Lookout
 ztk/              the app

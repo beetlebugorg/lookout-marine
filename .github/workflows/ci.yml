@@ -28,8 +28,7 @@ env:
   ZIG_VERSION: "0.17.0"
 
 # Two jobs side by side on Linux: the tests of the core, and the app of
-# ztk/ with its tests. The app needs only the plugins of the core, which
-# it builds itself, so the run lasts as long as the longer job. The tests
+# ztk/ with its tests, so the run lasts as long as the longer job. The tests
 # with real charts, and the other systems, run on our own machines.
 #
 # Two caches for each job. The packages (zig-pkg/ and the global cache)
@@ -96,11 +95,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libvulkan-dev libpng-dev libwebp-dev glslc mesa-vulkan-drivers
 
-      # `zig build` does not build the plugins again; `plugins` does.
       - name: Test the core
-        run: |
-          zig build plugins
-          zig build test
+        run: zig build test
 
       - name: Save the build cache
         if: always() && github.ref == 'refs/heads/main'
@@ -155,10 +151,6 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libvulkan-dev libpng-dev libwebp-dev glslc mesa-vulkan-drivers
-
-      # ztk/build.zig installs ../zig-out/plugins, which this makes.
-      - name: Build the plugins
-        run: zig build plugins
 
       # The program `ztk`, which runs the tests of the screens, from the commit
       # that ztk/build.zig.zon names. So the tests and the app have one ztk.

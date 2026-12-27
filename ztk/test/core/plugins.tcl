@@ -1,47 +1,55 @@
-# The commands for a plugin of somebody else. test/core/plugins.sh starts it.
-lassign $argv step home
-set id org.example.test
-set got {}
-
-proc answer {args} { set ::got $args }
-proc ask {args} { set ::got {}; lookout::plugin {*}$args -command answer; while {$::got eq ""} { vwait ::got }; return $::got }
-proc is {what have want} {
-    if {$have ne $want} { puts "FAILED $what: $have"; exit 1 }
+# The pages of a plugin of somebody else, with the real core and a real module.
+# test/core/plugins.sh starts it twice.
+lassign $argv step folder
+# The first one comes as a word of the command line.
+set argv [expr {$step eq "first" ? [list $folder/one.lkplug] : ""}]
+source [file join [file dirname [file normalize [info script]]] ../../app/main.tcl]
+proc find {text {w .page}} {
+    if {![winfo exists $w]} return
+    if {[winfo class $w] eq "Button" && [winfo ismapped $w] && $text in [list [$w cget -text] [dict get [ztk::accessible $w] -name]]} { return $w }
+    foreach c [winfo children $w] { if {[set got [find $text $c]] ne ""} { return $got } }
+}
+proc till {what condition} {
+    set end [expr {[clock milliseconds] + 15000}]
+    while {![uplevel #0 [list expr $condition]]} {
+        if {[clock milliseconds] > $end} { puts "FAILED $what: [page::at] [expr {[winfo exists .note.text] ? [.note.text cget -text] : ""}]"; exit 1 }
+        set ::tick 0; after 5 {set ::tick 1}; vwait ::tick
+    }
     puts "ok $what"
 }
-proc refused {what args} {
-    lassign [ask {*}$args] how why
-    if {$how ne "error" || $why eq ""} { puts "FAILED $what: $::got"; exit 1 }
-    puts "ok $what: $why"
+proc press {text} { till "the button \"$text\" is there" "\[find [list $text]\] ne {}"; [find $text] invoke }
+proc asks {button} {
+    till "the page asks about the file" {[page::at] eq "Install"}
+    press $button
+    till "it is on the list" {[page::at] eq "Plugins" && [find Test] ne ""}
 }
-proc plugin {} { foreach p [lindex [ask list] 1] { if {[dict get $p id] eq $::id} { return $p } } }
-proc rights {} { lmap r [dict get [plugin] rights] { list [dict get $r id] [dict get $r on] [dict get $r only] } }
-proc length {} { dict get [lindex [ask config $::id] 1] length }
-
-lookout::chart open {}
-while {[lookout::chart state] ne "open"} { set tick 0; after 20 {set tick 1}; vwait tick }
-if {$step eq "first"} {
-    set new [lindex [ask inspect $home/one.lkplug] 1]
-    is "the file says what it is" [list [dict get $new id] [dict get $new version] [llength [dict get $new rights]] [dict exists $new installed]] "$id 1.0 2 0"
-    is "a look installs nothing" [plugin] ""
-    refused "a file that is no plugin" install $home/text.lkplug
-    refused "a file that is not there" inspect $home/none.lkplug
-    refused "the name of a plugin of the app" install $home/theirs.lkplug
-    is "it goes in" [ask install $home/one.lkplug] "ok $id"
-    is "it runs" [list [dict get [plugin] live] [dict get [plugin] origin]] "1 installed"
-    ask config $id {length 9}
-    set new [lindex [ask inspect $home/two.lkplug] 1]
-    is "an update says what is new" [list [llength [dict get $new installed adds]] [dict get $new installed older]] "1 0"
-    is "the update goes in" [ask install $home/two.lkplug] "ok $id"
-    is "it has its settings of before" [length] 9
-    is "its rights" [rights] "{vessel.read 1 {}} {overlay.draw 1 {}} {net.http 1 example.com}"
-    is "a right goes off" [ask grant $id net.http 0] "ok {}"
-    refused "a right that it did not ask for" grant $id ais.read 1
-    refused "a plugin of the app stays" uninstall org.beetlebug.ais
-} else {
-    is "the next start has it" [list [dict get [plugin] version] [dict get [plugin] live] [length]] "2.0 1 9"
-    is "the right is still off" [lindex [rights] end] "net.http 0 example.com"
-    is "it goes away" [ask uninstall $id] "ok {}"
-    is "it is gone" [plugin] ""
+proc length {} { dict get [plugin::Setting org.example.test length] value }
+proc runs {} { dict exists $::guest::works org.example.test }
+proc web {} { foreach r [dict get [plugin::Find org.example.test] rights] { if {[dict get $r id] eq "http"} { return [dict get $r on] } } }
+if {$step eq "again"} {
+    till "the next start has it" {[runs] && [dict get [plugin::Find org.example.test] version] eq "2.0.0"}
+    till "with its setting, and with the right still off" {[length] == 9 && ![web]}
+    page::open Plugins
+    press Test
+    press Uninstall
+    press "Yes, uninstall it"
+    till "it is gone" {[page::at] eq "Plugins" && [plugin::Find org.example.test] eq "" && ![runs]}
+    exit
 }
+till "the page asks first" {[page::at] eq "Install"}
+till "nothing of it runs before the yes" {[plugin::Find org.example.test] eq "" && ![runs]}
+asks Install
+till "it runs" {[runs]}
+plugin::Set org.example.test length 9
+till "the plugins of the app are there" {[find "Ships (AIS)"] ne ""}
+chart::Dropped [list $folder/text.lkplug]
+till "a damaged file says so" {[winfo exists .note.text] && [string match "The file is damaged, or it is no plugin*" [.note.text cget -text]]}
+destroy .note
+# The second one comes as from the Finder or a mail.
+ztk::inject . file $folder/two.lkplug
+asks Update
+till "the new version is there" {[dict get [plugin::Find org.example.test] version] eq "2.0.0" && [length] == 9}
+press Test
+plugin::Grant org.example.test http 0
+till "a right goes off" {![web]}
 exit

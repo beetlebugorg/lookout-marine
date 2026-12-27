@@ -25,11 +25,7 @@ of the computer. It never asks the app for the truth.
     the memory  is flat after the first third, in a run of five minutes or more
 
 With ZTK_HEADLESS=1 it needs no xvfb-run, as the app opens no window. That is the
-way for many boats on one computer.
-
-A Lookout with no window (test/deck.zig, `zig build deck -Dplugins=true`) can be
-the APP too, with LOOKOUT_PLUGINS. It has no screen, so the judge looks at the
-core alone. test/sim/fleet.py runs many of them.
+way for many boats on one computer: test/sim/fleet.py runs them.
 
 CELL=FILE.000, the source of the chart, asks for the warning of shallow water:
 the boat crosses the safety contour of SAFE meters (3.6), or the next deeper one of
@@ -67,7 +63,7 @@ from depth import Cell
 OLD, SLACK = 5.0, 1.0
 # docs/docs/user-guide/ais-traffic.md: half a nautical mile and ten minutes,
 # and the plugin looks once a second. With no own place for ten seconds there is
-# no nearest pass (plugins/ais/main.zig).
+# no nearest pass (plugins/ais/work.zig).
 NEAR, SOON, LOOK, ALONE = 926, 600, 2.5, 10.0
 
 

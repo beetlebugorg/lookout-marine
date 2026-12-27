@@ -1,5 +1,5 @@
-//! What the I/O thread keeps for one plugin's sockets and timers, and the
-//! pacing the fanout tick runs at. The thread itself is the Broker's.
+//! What the I/O thread keeps for one plugin's sockets, and the pace of
+//! its tick. The thread itself is the Broker's.
 
 const std = @import("std");
 
@@ -49,29 +49,8 @@ pub const Udp = struct {
     closing: bool = false,
 };
 
-pub const Timer = struct {
-    id: i64,
-    plugin: u32,
-    /// Monotonic ms.
-    due: i64,
-    /// 0 for a one-shot.
-    period: i64,
-};
-
-/// A week. The floor is 1 ms (anything shorter would spin the I/O thread);
-/// the ceiling keeps a plugin-supplied i64 out of the due arithmetic, where
-/// maxInt would overflow — a panic in a safe build, a stuck timer otherwise.
-pub const max_timer_delay_ms: i64 = 7 * 24 * 60 * 60 * 1000;
-
-/// Timers were the one per-plugin resource with no budget, and every armed
-/// timer is a row in the I/O thread's deadline scan.
-pub const max_timers_per_plugin = 64;
-
-/// How often the fanout tick runs. STORE_CHANGED is specified at <=10 Hz, so
-/// the tick sets the rate and the store's dirty set does the coalescing.
+/// How often the tick runs.
 pub const tick_ms: i64 = 100;
-/// AIS_CHANGED is specified at <=2 Hz.
-pub const ais_min_interval_ms: i64 = 500;
 
 /// Read chunk for a plugin socket. One TCP_DATA event per read; the plugin
 /// reassembles lines itself.
@@ -83,7 +62,7 @@ pub const read_chunk = 8192;
 pub const udp_max_datagram = 8192;
 
 /// Native stack for a resolver thread. It runs getaddrinfo and connect and
-/// nothing else — it never enters wasm — so it needs far less than the
+/// nothing else so it needs far less than the
 /// 16 MiB Zig would otherwise reserve per attempt.
 pub const resolver_stack_bytes: usize = 512 * 1024;
 
@@ -189,7 +168,7 @@ test "a backed-up plugin stops being read from, and its neighbour does not" {
 
     // Plugin 0 stops consuming: fill its queue to the watermark, then let the
     // I/O thread rebuild its poll set before anything is written.
-    for (0..pause_reads_at) |i| b.push(0, Kind.timer, i, "");
+    for (0..pause_reads_at) |i| b.push(0, Kind.tcp_data, i, "");
     b.wakeIo();
     sleepMs(150);
 
@@ -342,80 +321,4 @@ test "udp_send reaches a port, and refuses a name it would have to resolve" {
     // The I/O thread closes the port, so the close has a moment to arrive.
     b.closeUdp(0, id);
     try t.expectEqual(@as(usize, 0), broker.udpsLeft(b));
-}
-
-test "a network permission that is switched off ends what is open under it" {
-    const a = t.allocator;
-    const fx = try Fixture.init(a);
-    defer fx.deinit(a);
-    const b = &fx.br;
-    try b.start();
-    var p = broker.Plugin{ .broker = b, .index = 0, .id = "org.beetlebug.online", .source = 1, .caps = caps.Caps.empty };
-    try b.registerPlugin(&p);
-    var other = broker.Plugin{ .broker = b, .index = 1, .id = "org.beetlebug.other", .source = 2, .caps = caps.Caps.empty };
-    try b.registerPlugin(&other);
-
-    // A server that takes each connection and says nothing.
-    var srv = try Listener.open();
-    defer srv.close();
-    const tcp = b.openConn(0, "127.0.0.1", srv.port);
-    const peer = try srv.accept();
-    defer net.close(peer);
-    try t.expectEqual(Kind.tcp_connected, try expectEvent(b, 2_000));
-    try t.expect(b.openConn(1, "127.0.0.1", srv.port) > 0);
-    const peer1 = try srv.accept();
-    defer net.close(peer1);
-
-    // Another permission leaves it open.
-    b.withdraw(0, .net_ws, 0);
-    _ = net.send(peer, "one");
-    try t.expectEqual(Kind.tcp_data, try expectEvent(b, 2_000));
-
-    b.withdraw(0, .net_tcp_client, 0);
-    const ended = try nextEvent(b, 0, 2_000);
-    defer b.freeEvent(ended);
-    try t.expectEqual(Kind.tcp_closed, ended.kind);
-    try t.expectEqual(@as(u64, @bitCast(tcp)), ended.handle);
-    // What the other end still sends reaches nobody, and the plugin beside it
-    // keeps its connection.
-    _ = net.send(peer, "two");
-    _ = net.send(peer1, "three");
-    while (true) {
-        const e = try nextEvent(b, 1, 2_000);
-        defer b.freeEvent(e);
-        if (e.kind == Kind.tcp_data) break;
-    }
-    try t.expect(b.popFor(0) == null);
-
-    // The handshake and the request have no answer yet, and end with one.
-    var url: [64]u8 = undefined;
-    const ws = b.openWs(0, try a.dupe(u8, try std.fmt.bufPrint(&url, "ws://127.0.0.1:{d}/s", .{srv.port})), try a.dupe(u8, ""));
-    const peer2 = try srv.accept();
-    defer net.close(peer2);
-    b.withdraw(0, .net_ws, 0);
-    const cut = try nextEvent(b, 0, 2_000);
-    defer b.freeEvent(cut);
-    try t.expectEqual(Kind.ws_closed, cut.kind);
-    try t.expectEqual(@as(u64, @bitCast(ws)), cut.handle);
-    try t.expect(std.mem.indexOf(u8, cut.payload, "switched off") != null);
-
-    const got = b.startFetch(0, .{
-        .method = try a.dupe(u8, "GET"),
-        .url = try a.dupe(u8, try std.fmt.bufPrint(&url, "http://127.0.0.1:{d}/f", .{srv.port})),
-        .range = try a.dupe(u8, ""),
-        .headers = &.{},
-    });
-    const peer3 = try srv.accept();
-    defer net.close(peer3);
-    b.withdraw(0, .net_http, 0);
-    const answer = try nextEvent(b, 0, 2_000);
-    defer b.freeEvent(answer);
-    try t.expectEqual(Kind.http_response, answer.kind);
-    try t.expectEqual(@as(u64, @bitCast(got)), answer.handle);
-    try t.expect(std.mem.indexOf(u8, answer.payload, "\"status\":0") != null);
-
-    try t.expect(b.openUdp(0, 0) > 0);
-    b.withdraw(0, .net_udp, 0);
-    try t.expectEqual(@as(usize, 0), broker.udpsLeft(b));
-    try t.expect(b.popFor(0) == null);
 }

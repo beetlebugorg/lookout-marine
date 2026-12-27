@@ -10,7 +10,7 @@
 //!   log(text) void
 
 const std = @import("std");
-const nav = @import("lk2");
+const nav = @import("nav");
 const cpa = @import("cpa.zig");
 const aton = @import("aton.zig");
 const age = @import("age.zig");

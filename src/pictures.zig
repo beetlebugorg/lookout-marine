@@ -777,8 +777,11 @@ fn openForTest(tmp: *std.testing.TmpDir, f: *TestFetch) !?*Lookout {
         else => return e,
     };
     main.setHttpProvider(TestFetch.get, TestFetch.cancel, f);
+    // As each shell. Without it the loop asks for news of the boat forever.
+    main.wake.set(noWake, null);
     return main;
 }
+fn noWake(_: ?*anyopaque) callconv(.c) void {}
 
 /// What a windowed shell's frame leaves behind. This handle has no window, so
 /// its frames are never presented. A snapshot builds and posts the overlay as

@@ -4,7 +4,6 @@
 #                            FOLDER/extensions, each one as the file that it came in
 #   package::read PATH       {PLUGIN MODULE} of a package or of a manifest.json, or an
 #                            error with one sentence for the person
-#   package::Ours PATH       1 for a file with a plugin of this interface
 #   package::offer PATH      what the page with the question shows (`plugin::Question`)
 #   package::install PATH    the person said yes. It takes only the bytes of the question
 #   package::remove ID       takes it away, with its settings and all that it kept
@@ -45,10 +44,6 @@ proc package::start {where} {
 
 # ---- Reading a file
 
-proc package::Ours {path} {
-    if {[file tail $path] eq "manifest.json"} { return 1 }
-    return [expr {![catch { Zip [Bytes $path] { file exists $root/plugin.wasm } } is] && $is}]
-}
 proc package::Bytes {path} {
     variable most_module
     set f [::open $path rb]

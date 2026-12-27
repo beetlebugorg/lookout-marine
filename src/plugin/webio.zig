@@ -158,14 +158,6 @@ fn caBundle() !*std.crypto.Certificate.Bundle {
     return &bundle;
 }
 
-/// Release the process-wide certificate bundle. The host calls this when the
-/// last plugin layer goes down; the next HTTPS fetch rescans.
-pub fn deinitCaBundle() void {
-    if (bundle_ready.swap(0, .acq_rel) == 0) return;
-    bundle.deinit(bundle_gpa);
-    bundle = .empty;
-}
-
 /// Seconds since the Unix epoch, for the certificate validity window. Read
 /// from the platform's own clock: POSIX clock_gettime has no declaration
 /// Windows can compile, and importing the broker's wallMs here would make the

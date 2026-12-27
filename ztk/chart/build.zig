@@ -58,8 +58,7 @@ pub fn build(b: *std.Build) void {
 
     // `zig build package`: the folder zig-out/package/LookoutMarine of a
     // Windows release. `ztk bundle` of the ztk of build.zig.zon gives the
-    // program its icon, its name, and its version, and the wasm plugins of
-    // -Dplugin-dir go beside it. scripts/package-windows.sh runs it.
+    // program its icon, its name, and its version.
     if (windows) {
         const host = b.dependency("ztk", .{ .target = b.graph.host, .optimize = .ReleaseFast });
         const bundle = b.addRunArtifact(host.artifact("ztk"));
@@ -72,12 +71,5 @@ pub fn build(b: *std.Build) void {
         bundle.addFileArg(b.path("app.tcl"));
         const step = b.step("package", "The folder zig-out/package/LookoutMarine of a Windows release");
         step.dependOn(&b.addInstallFileWithDir(program, .{ .custom = "package/LookoutMarine" }, "LookoutMarine.exe").step);
-        if (b.option([]const u8, "plugin-dir", "The wasm plugins of `zig build plugins` (zig-out/plugins-bundled of the core)")) |dir| {
-            step.dependOn(&b.addInstallDirectory(.{
-                .source_dir = .{ .cwd_relative = dir },
-                .install_dir = .{ .custom = "package/LookoutMarine" },
-                .install_subdir = "plugins",
-            }).step);
-        }
     }
 }

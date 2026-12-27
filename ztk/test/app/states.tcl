@@ -74,7 +74,8 @@ set ::sets {
 set ::ships {{899000001 ANNE -76.45 38.99 4.1 92.6 250 3} {899000002 "" NaN NaN NaN NaN NaN 0}}
 set ::map https://maps.example.org/style.json
 set ::harbor [list active $::map credit "© The mappers" links [list $::map "Harbor map"]]
-set ::tides {id org.example.tides name Tides version 1.0 rights {"Draw on the chart."}}
+set ::tides {id org.example.tides name Tides version 1.0 rights {"Draw on the chart"}}
+unpacked
 set ::work {state working path /c/charts.zip done 12 total 42 chart US5MD1MC reason {} left 170}
 set ::boat {org.beetlebug.nmea0183 {connections {{id a name Mast host gw.local port 10110 enabled 1}}}}
 
@@ -152,11 +153,11 @@ state "the boat" "Draft in meters" { at Settings Depths Boat }
 state "the boat with a draft" "Use these depths" { at Settings Depths Boat } hull {2.5 0.6}
 state "a license" "Copy the address" { at Settings About Licenses {License tile57} }
 state "a plugin" "" { at Plugins {Plugin org.beetlebug.ais} }
-state "a plugin that a person installed" Uninstall { at Plugins {Plugin org.beetlebug.ais} } plugins [lmap p $::plugins { dict replace $p origin installed }]
+state "a plugin that a person installed" Uninstall { dict set ::guest::all org.beetlebug.ais origin installed; at Plugins {Plugin org.beetlebug.ais} }
 state "the panel of a plugin" "" { set ::guest::stopped {}; set ::guest::allowed {}; guest::offer {id a name Wind panel {height 300}} [module wind]; guest::open a; drive::Settle }
 state "the question of a plugin with a panel" Allow { guest::offer {id b name Tides rights read-boat panel {height 300} origin installed} x; set ::guest::allowed {}; guest::open b; drive::Settle }
-state "what a plugin with a panel may do" "Read your instruments: position, heading, depth, wind." { guest::allow b read-boat; page::open Plugin b; drive::Settle }
-state "what a plugin did" "" { record::did b did read-boat navigation.position; record::check b list; page::open Record b; drive::Settle }
+state "what a plugin with a panel may do" "Read your instruments: position, heading, depth, wind." { guest::offer {id b name Tides rights read-boat panel {height 300} origin installed} x; guest::allow b read-boat; page::open Plugin b; drive::Settle }
+state "what a plugin did" "" { guest::offer {id b name Tides rights read-boat panel {height 300} origin installed} x; record::did b did read-boat navigation.position; record::check b list; page::open Record b; drive::Settle }
 state "the panel of a plugin with a fault" "Start it again" { guest::offer {id a name Wind panel {height 300}} x; guest::open a; drive::Settle }
 state "a plugin of a file" Install { plugin::Offer /d/Tides.lkplug; drive::Settle } file $::tides
 
@@ -175,10 +176,10 @@ state "NOAA with no answer" "Try again" { at Charts Waters } noaa {catalog 0 pro
 
 # The boat data
 state "the boat data" "Add connection" { page::open "Boat data"; drive::Settle }
-state "a connection" "Mast: more" { page::open "Boat data"; drive::Settle } config $::boat
+state "a connection" "Mast: more" { page::open "Boat data"; drive::Settle } chosen $::boat
 state "a server on the network" "Gateway: add" { page::open "Boat data"; drive::Settle; lan::server _nmea-0183._tcp Gateway gw.local. 10110; drive::Settle }
 state "a new connection" Connect { page::open "Boat data"; drive::Settle; plugin::Edit org.beetlebug.nmea0183 connections ""; drive::Settle }
-state "one connection" Save { page::open "Boat data"; drive::Settle; plugin::Edit org.beetlebug.nmea0183 connections a; drive::Settle } config $::boat
+state "one connection" Save { page::open "Boat data"; drive::Settle; plugin::Edit org.beetlebug.nmea0183 connections a; drive::Settle } chosen $::boat
 state "the ships" ANNE { sea $::ships; page::open Table; wait 80 }
 state "with no ships" "Boat data" { set ::table::patience 0; sea {}; page::open Table; wait 80 }
 state "with ships and nobody who looks for a collision" Plugins { set ::table::patience 0; sea $::ships 0; page::open Table; wait 80 }

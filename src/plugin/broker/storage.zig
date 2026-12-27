@@ -21,10 +21,6 @@ pub const storage_max_value = 64 * 1024;
 pub const storage_max_keys = 256;
 pub const storage_max_total = 1024 * 1024;
 
-/// Open files one plugin may hold, and the most one `file_read` returns.
-pub const files_per_plugin = 8;
-pub const file_read_max = 1024 * 1024;
-
 const KvEntry = struct { key: []u8, value: []u8 };
 
 /// One plugin's key-value store, in memory and in `<dir>/<id>.json`.
@@ -199,22 +195,6 @@ pub fn printableKey(key: []const u8) bool {
     return true;
 }
 
-/// One granted file. There is no `file_open` import: every one of these was
-/// handed over by the host on a mariner's behalf.
-pub const FileHandle = struct {
-    id: i64,
-    plugin: u32,
-    file: std.Io.File,
-    write: bool,
-    /// Bytes written so far, so `file_write` appends without a seek.
-    written: u64 = 0,
-};
-
-pub fn baseName(path: []const u8) []const u8 {
-    const cut = std.mem.lastIndexOfAny(u8, path, "/\\") orelse return path;
-    return path[cut + 1 ..];
-}
-
 const t = std.testing;
 const Fixture = testing.Fixture;
 const nextEvent = testing.nextEvent;
@@ -313,62 +293,3 @@ test "a plugin's storage round-trips, caps what it holds and survives a restart"
 }
 
 // -- files ---------------------------------------------------------------------------
-
-test "a granted file reads at an offset, a granted write file appends, and a close ends it" {
-    const a = t.allocator;
-    const dir = try scratchDir(a, "files");
-    defer a.free(dir);
-    defer removeScratch(dir);
-
-    const src = try std.fmt.allocPrint(a, "{s}/gfs.grib2", .{dir});
-    defer a.free(src);
-    try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = src, .data = test_body });
-
-    const fx = try Fixture.init(a);
-    defer fx.deinit(a);
-    const b = &fx.br;
-
-    const handle = try b.grantFile(0, src, false);
-    try t.expect(handle > 0);
-    // The grant arrives as an event, so a plugin learns about a file the same
-    // way it learns about everything else.
-    const opened = try nextEvent(b, 0, 1_000);
-    defer b.freeEvent(opened);
-    try t.expectEqual(Kind.file_opened, opened.kind);
-    try t.expectEqual(@as(u64, @bitCast(handle)), opened.handle);
-    try t.expectEqualStrings("{\"name\":\"gfs.grib2\",\"size\":36,\"mode\":\"read\"}", opened.payload);
-
-    var buf: [16]u8 = undefined;
-    try t.expectEqual(@as(i32, 10), b.fileRead(0, handle, 10, buf[0..10]));
-    try t.expectEqualStrings("abcdefghij", buf[0..10]);
-    // A read past the end is zero bytes, not an error: that is how a plugin
-    // chunking a GRIB knows it is done.
-    try t.expectEqual(@as(i32, 0), b.fileRead(0, handle, test_body.len, &buf));
-    // Another plugin's handle, and a negative offset.
-    try t.expectEqual(@as(i32, -1), b.fileRead(1, handle, 0, &buf));
-    try t.expectEqual(@as(i32, -1), b.fileRead(0, handle, -1, &buf));
-
-    const out = try std.fmt.allocPrint(a, "{s}/out.kap", .{dir});
-    defer a.free(out);
-    const wh = try b.grantFile(0, out, true);
-    const wopened = try nextEvent(b, 0, 1_000);
-    defer b.freeEvent(wopened);
-    try t.expectEqualStrings("{\"name\":\"out.kap\",\"size\":0,\"mode\":\"write\"}", wopened.payload);
-    try t.expectEqual(@as(i32, 5), b.fileWrite(0, wh, "hello"));
-    try t.expectEqual(@as(i32, 6), b.fileWrite(0, wh, " there"));
-    // A read handle is not a write handle.
-    try t.expectEqual(@as(i32, -1), b.fileWrite(0, handle, "no"));
-    b.fileClose(0, wh);
-    try t.expectEqual(@as(i32, -1), b.fileWrite(0, wh, "gone"));
-
-    var written: [32]u8 = undefined;
-    const got = try std.Io.Dir.cwd().readFile(io, out, &written);
-    try t.expectEqualStrings("hello there", got);
-
-    // A plugin holds eight files at most.
-    var opened_count: usize = 1;
-    while (opened_count < 32) : (opened_count += 1) {
-        _ = b.grantFile(0, src, false) catch break;
-    }
-    try t.expectEqual(files_per_plugin, opened_count);
-}

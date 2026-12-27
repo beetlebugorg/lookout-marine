@@ -1,7 +1,7 @@
 //! The ships around the boat, on the interface 1.0.0 of the plugins: it draws them, looks for
 //! a collision, and gives the page "Ships around you" what it found out.
 //!
-//! `judge.zig` has the ruling and the words, and version 1 runs the same file. Here is only
+//! `judge.zig` has the ruling and the words. Here is only
 //! what comes in and what goes out:
 //!
 //!   ruling    with each new report and each new value of the boat, so an alarm waits for no
@@ -15,7 +15,7 @@
 
 const std = @import("std");
 const kit = @import("kit");
-const nav = @import("lk2");
+const nav = @import("nav");
 const jdg = @import("judge.zig");
 const vec = @import("vector.zig");
 const distress = @import("distress.zig");

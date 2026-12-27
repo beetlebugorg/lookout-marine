@@ -1,17 +1,12 @@
-//! Plugins that this host does not run: the app has their modules, each in a frame of its
-//! window and in a thread, and this file is their place in the core.
-//!
-//! The broker keeps sockets, alarms, values, and stored data by the number of a plugin.
-//! A guest has such a number and no `wasm.Instance`, so each call goes through the same
-//! checks of its rights and the same limits as the call of a plugin with a module.
+//! The plugins: the app has their modules, each in a frame of its window and in a thread,
+//! and this file is their place in the core. The broker keeps sockets, alarms, values, and
+//! stored data by the number of a plugin, and checks each call against its rights.
 
 const std = @import("std");
-const broker = @import("broker.zig");
+pub const broker = @import("broker.zig");
 const natives = @import("broker/natives.zig");
-const store = @import("store.zig");
-
-/// The numbers from here on are for guests. The host takes the lower ones.
-pub const first_index = 32;
+pub const store = @import("store.zig");
+pub const aisstore = @import("aisstore.zig");
 
 /// How many places of its own a guest can give values from, such as its connections.
 /// The first one is the guest itself.
@@ -50,8 +45,8 @@ const Guest = struct {
 
 pub const Guests = struct {
     br: *broker.Broker,
-    /// The counter of the host: a source that comes later gives way to one before it.
-    next_source: *store.SourceId,
+    /// A source that comes later gives way to one before it.
+    next_source: store.SourceId = 1,
     /// One that had a fault stays, as an alarm of it can still wait for an answer.
     all: std.ArrayList(*Guest) = .empty,
     /// The event that `next` gave last. The caller reads from it.
@@ -82,10 +77,10 @@ pub const Guests = struct {
             const own = try a.dupe(u8, id);
             errdefer a.free(own);
             try s.all.ensureUnusedCapacity(a, 1);
-            const index = s.br.freeIndex(first_index) orelse return error.TooManyPlugins;
-            const source = s.next_source.*;
+            const index = s.br.freeIndex(0) orelse return error.TooManyPlugins;
+            const source = s.next_source;
             for (0..places) |k| try s.br.vessels.registerSource(source + @as(store.SourceId, @intCast(k)));
-            s.next_source.* += places;
+            s.next_source += places;
             g.* = .{
                 .id = own,
                 .grants = try std.json.parseFromSlice(Grants, a, "{}", .{}),
@@ -203,7 +198,7 @@ const Rig = struct {
             fn quiet(_: ?*anyopaque, _: u32, _: []const u8, _: []const u8) void {}
         }.quiet);
         r.source = 1;
-        r.guests = .{ .br = &r.br, .next_source = &r.source };
+        r.guests = .{ .br = &r.br };
     }
     fn deinit(r: *Rig) void {
         r.guests.deinit();
@@ -311,6 +306,22 @@ test "an alarm that was answered during a fault sounds again when the danger com
     try t.expect(last.id != second and !last.acknowledged and last.ended_ms == null);
 }
 
+test "a connection that the person switches off takes its place along, with no alarm" {
+    var r: Rig = undefined;
+    try r.init();
+    defer r.deinit();
+    try r.guests.open("a", "{\"caps\":[\"vessel.publish\"]}");
+    const wall = broker.wallMs();
+    const g = &r.guests.all.items[0].state;
+    try r.vessels.set("navigation.position", "{\"lat\":1,\"lon\":2}", wall, g.sourceAt(1));
+    r.br.ageStores(0, 0, wall);
+    try t.expectEqual(@as(i64, 0), r.call(.changed, "", ""));
+    var s: i64 = 1;
+    while (s < 60) : (s += 1) r.br.ageStores(s * 1000, s * 1000, wall + s * 1000);
+    try t.expectEqual(@as(usize, 0), r.br.alerts.items.len);
+    try t.expect(r.vessels.readElected("navigation.position", wall + 60_000) == null);
+}
+
 test "a guest gets all that it kept in one piece" {
     var r: Rig = undefined;
     try r.init();
@@ -332,7 +343,7 @@ test "a guest hears of its connections in three words" {
     const index = r.guests.all.items[0].state.index;
     r.br.push(index, broker.Kind.tcp_connected, 7, "");
     r.br.push(index, broker.Kind.tcp_data, 7, "$GPGGA");
-    r.br.push(index, broker.Kind.timer, 1, "");
+    r.br.push(index, 99, 1, "");
     r.br.push(index, broker.Kind.ws_closed, 8, "{\"code\":1006,\"reason\":\"gone\"}");
     r.br.push(index, broker.Kind.http_response, 9, "\x0e\x00\x00\x00{\"status\":404}Not here");
     for ([_]News{

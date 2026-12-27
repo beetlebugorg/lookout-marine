@@ -13,7 +13,7 @@
 //! too, and that does no harm: the store holds a position for 5 seconds.
 
 const std = @import("std");
-const lk = @import("lk2");
+const lk = @import("nav");
 const parser = @import("parser.zig");
 
 const Kind = enum { rmc, gga };
