@@ -2909,6 +2909,30 @@ test plugin.known-2 {a page opens with the plugins of now, also when they went s
     expr {[llength [winfo children .page.view.rows]] - $first}
 } -result 0
 
+test plugin.gone-1 {Save, Remove, and a switch do no harm when the plugin went while the page was open} -setup {
+    set errors {}
+    proc bgerror {text} { lappend ::errors $text }
+} -body {
+    set out {}
+    foreach press {
+        {plugin::Save org.beetlebug.nmea0183 connections a}
+        {plugin::Remove org.beetlebug.nmea0183 connections a}
+        {plugin::Switch org.beetlebug.nmea0183 connections a 0}
+        {plugin::Edit org.beetlebug.nmea0183 connections a}
+    } {
+        screen_on phone
+        page::open "Boat data"; update
+        plugin::Edit org.beetlebug.nmea0183 connections ""
+        update
+        plugin::Draft name Mast
+        set ::core::plugins {}
+        plugin::Hear; after cancel plugin::Hear; update
+        set plugin::sure 1
+        lappend out [catch $press] [drive::sees "The plugin of this connection is not on any more."]
+    }
+    list $out $errors
+} -result {{0 1 0 1 0 1 0 1} {}}
+
 test plugin.notice-2 {the words of the app come first, and a press on the words of a plugin opens the plugins} -body {
     screen_on phone
     hud::status old "Old charts can miss a danger"
