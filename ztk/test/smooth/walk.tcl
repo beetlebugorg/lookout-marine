@@ -24,6 +24,9 @@ set ::motion::slow 0
 # With no display `after` runs much faster than the clock, so the cross of a small
 # screen would be gone in a moment and not after its four seconds.
 proc hud::Tired {} {}
+# The same for the line of the position, which goes after its fifteen seconds. `bar-away`
+# puts it away itself.
+proc tuck::Later {} {}
 wm minsize . 1 1
 wm geometry . $size
 file mkdir $out

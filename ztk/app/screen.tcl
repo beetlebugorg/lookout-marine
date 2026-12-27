@@ -579,6 +579,7 @@ proc screen::Top {part} {
 # sets something still sees the speed and the depth.
 proc screen::Page {x0 y0 x1 y1 w h above under} {
     variable wide
+    variable gap
     if {[motion::held]} return
     # The keyboard of a phone covers the foot of the window.
     set keys [dict get [insets] keyboard]
@@ -591,11 +592,21 @@ proc screen::Page {x0 y0 x1 y1 w h above under} {
         set top [expr {$under > $y0 + $::hud::size ? $under : $y0}]
         page::Place [expr {$x1 - $width}] $top $width [expr {$above - $top}] 1
         set left [expr {[dict get [place info .page] -x] - 8}]
+        # What stands at the left edge goes when the page would cut it: half a scale
+        # says nothing. What stays there keeps its room, and the zoom does not go over it.
+        set taken $x0
+        foreach part {.scale .follow .picture} {
+            set at [Where $part]
+            if {$at eq "" || [dict get $at -anchor] ne "sw"} continue
+            set end [expr {[dict get $at -x] + max([winfo reqwidth $part], [dict exists $at -width] && [dict get $at -width] ne "" ? [dict get $at -width] : 0)}]
+            if {$end > $left} { Gone $part } else { set taken [expr {max($taken, $end + $gap)}] }
+        }
         foreach part {.compass .zoom .follow} {
             set at [Where $part]
             if {$at eq ""} continue
             if {[dict get $at -anchor] in {ne se} && [dict get $at -x] > $left} {
-                if {$left - $::hud::size < $x0 + $::hud::size} { Gone $part } else { Shift $part "page $width" -x $left }
+                set free [expr {$part eq ".zoom" ? $taken : $x0}]
+                if {$left - $::hud::size < max($free, $x0 + $::hud::size)} { Gone $part } else { Shift $part "page $width" -x $left }
             }
         }
     } else {
