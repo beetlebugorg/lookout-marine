@@ -89,7 +89,7 @@ proc rest::wake {{hold 0}} {
     set on 0
     Colors remove
     set ::screen::form ""
-    foreach part {speed course depth} { grid configure .bar.numbers.$part -pady 0 }
+    place forget .rest
     destroy .bar.numbers.says
     if {$hold} { place .rest -in . -x 0 -y 0 -relwidth 1 -relheight 1; after $hold rest::Free } else { destroy .rest }
     screen::layout
@@ -174,7 +174,7 @@ proc rest::Rest {} {
     if {[page::shown]} { depths::Drop; focus .chart; page::close }
     if {[pick::shown]} pick::close
     goto::close
-    screen::rest
+    if {[change::on]} change::done
     destroy .rest
     Colors add
     # It lies on the card and has the first touch there.
@@ -244,32 +244,26 @@ proc rest::Place {} {
     if {!$on} { if {[winfo exists .rest]} { raise .rest }; return }
     if {[winfo exists .alert]} { Call; return }
     set n .bar.numbers
-    foreach w [list .zoom .menu .what .picture .follow .bar.turn .bar.buttons .bar.line $n.fix] { if {[winfo exists $w]} { place forget $w } }
-    pack forget .bar.line .bar.buttons
-    set lost [expr {$::hud::known eq "lost"}]
+    foreach w {.zoom .what .picture .follow} { place forget $w }
+    grid forget .bar.turn
+    if {[winfo exists $n.ruleend]} { grid forget $n.ruleend }
     lassign [screen::Room [winfo width .chart] [winfo height .chart]] x0 y0 x1 y1
     # The words of the app, which the line at the top has in use
     set says [lindex [hud::Status] 0]
     if {$says ne "" && ![winfo exists $n.says]} { label $n.says; ztk::class $n.says add word }
-    if {$says eq ""} { destroy $n.says } else { $n.says configure -text $says }
-    # The large numbers, or the small ones where these have no room.
-    foreach form [list "" both] {
-        hud::arrange $form
-        if {$lost} { grid $n.fix -row 0 -column 0 -columnspan 3 -sticky w -padx 6 -pady 0 } else { grid forget $n.fix }
-        if {$says ne ""} { grid $n.says -row 2 -column 0 -columnspan 3 -sticky w -padx 14 -pady {0 5} }
-        grid columnconfigure $n {0 1 2 3 4} -minsize 0 -weight 0 -uniform ""
-        set column 0
-        foreach part {speed course depth} left {14 8 8} right {8 8 14} {
-            grid $n.$part -row 1 -column $column -sticky w -padx [list $left $right] -pady {5 1}
-            incr column
-        }
-        update idletasks
-        # The update can have ended the rest.
-        if {!$on} return
-        set wide [expr {[winfo reqwidth $n] + 4}]
-        if {$wide <= $x1 - $x0} break
+    if {$says eq ""} { destroy $n.says } else {
+        $n.says configure -text $says
+        grid $n.says -row 30 -column 0 -columnspan 30 -sticky w -padx 14 -pady {0 7}
     }
-    set high [winfo reqheight .bar]
+    # The bar keeps its form and all of its numbers, and it is only as wide as they
+    # need, so it has room to go to and fro. On a phone it goes up and down.
+    grid columnconfigure $n [expr {[llength $::hud::cells] * 2 + 1}] -minsize 0
+    update idletasks
+    # The update can have ended the rest.
+    if {!$on} return
+    set wide [expr {min($x1 - $x0, $x1 - $x0 >= $::screen::single - 12 ? [winfo reqwidth $n] + 14 : $x1 - $x0)}]
+    set bar [expr {[tuck::away] && [winfo exists $n.rulerow] ? [winfo y $n.rulerow] : [winfo reqheight .bar]}]
+    set high $bar
     set above {}
     foreach w {.scale .credit} { if {[winfo manager $w] ne ""} { lappend above $w; incr high [expr {[winfo reqheight $w] + 6}] } }
     set boat ""
@@ -281,8 +275,8 @@ proc rest::Place {} {
     set way [Clear $steps $boat $wide $high $x0 $y0 $x1 $y1]
     if {$way eq ""} { after idle rest::Off; return }
     lassign $way steps x y
-    place .bar -x $x -y $y -anchor sw -width $wide -height [winfo reqheight .bar]
-    set top [expr {$y - [winfo reqheight .bar] - 6}]
+    place .bar -x $x -y $y -anchor sw -width $wide -height $bar
+    set top [expr {$y - $bar - 6}]
     foreach w $above { place $w -x $x -y $top -anchor sw; incr top [expr {-[winfo reqheight $w] - 6}] }
     # With north up it says nothing.
     if {abs([lindex [::lookout::chart view] 3]) < 0.01} { place forget .compass } else { place .compass -x $x1 -y [expr {$y0 + [Way $steps 24]}] -anchor ne }

@@ -55,9 +55,15 @@ check "the report opens, with a ring" {[pick::shown] && [.report.title cget -tex
 check "the copy has the title" {[lindex [split [clipboard get] \n] 0] eq [.report.title cget -text]}
 # The app remembers the colors of the run before.
 screen::scheme day
-.bar.buttons.night invoke
-check "night" {[lookout::mariner get scheme] eq "night" && [.bar.buttons.night cget -text] eq "Day"}
-proc fix {} { string map {\n " " "  " " "} [.bar.numbers.fix.value cget -text] }
+screen::toggle
+check "night" {[lookout::mariner get scheme] eq "night" && $::screen::night}
+# The text of the core, when the two lines in the bar are that text
+proc fix {} {
+    set shown [.bar.numbers.fix.text cget -text]
+    set text [hud::written]
+    if {$text ne "" && $shown eq [hud::Table $text]} { return $text }
+    string map {\n " " "  " " "} $shown
+}
 if {$boat ne "boat"} { check "with no boat, a button connects a position" {[fix] eq "Connect a position"} }
 if {$boat eq "boat"} {
     check "the position of the boat" {[fix] eq [lookout::format position -76.4767 38.9763]}

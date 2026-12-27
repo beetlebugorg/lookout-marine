@@ -7,7 +7,7 @@ source [file join [file dirname [file normalize [info script]]] screen.tcl]
 proc waters {device args} {
     screen_on $device {*}$args
     set ::noaa::agreed 0
-    drive::click Charts
+    drive::choose Menu Charts
     drive::click [expr {$::core::here eq "" ? "Charts from NOAA" : "NOAA ENC: more"}] -role button
 }
 set ::set_of_noaa {{path /n name "NOAA ENC" on 1 read 1 charts 118 pictures 0 unprepared 0 refused 0 outdated 0 noaa 1 size 96000000 bands {Overview 0 Harbor 118}}}

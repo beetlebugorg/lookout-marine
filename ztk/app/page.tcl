@@ -82,7 +82,7 @@ proc page::open {name args} {
     variable trail
     pick::close
     goto::close
-    screen::rest
+    if {[change::on]} change::done
     # A second press on the button of the bar closes it.
     if {[shown] && [lindex $trail 0] eq [list $name {*}$args]} { close; return }
     if {[shown]} Leave

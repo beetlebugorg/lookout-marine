@@ -1,13 +1,14 @@
 # All commands in one menu.
 #
-#   menu::open W B  on Linux and Windows the button W on a large window, and on a
-#                   Mac the menu bar of the system. A small window, a phone, and a
-#                   tablet have the button B in the bar at the foot. It opens the
-#                   page "More", which has only what is nowhere else on the screen.
-#   menu::more SMALL     1 when the window has the button B and not W
+#   menu::open      on a Mac the menu bar of the system. The button in the bar at the
+#                   foot is there on each system
+#   menu::Post W    opens the menu of the button W
 #   menu::fill M    writes the menu as it is now
 #   menu::new M     an empty menu. Its rows are high after the first touch of a
 #                   finger.
+#
+# The four that a person needs most stand first: Charts, Boat data, the colors, and
+# Settings. What the menu bar of a Mac has already is not in the menu of the button.
 #
 # The texts, the keys, and what is off come from app/commands.tcl.
 
@@ -17,29 +18,11 @@ namespace eval menu {
     array set on {}
 }
 
-proc menu::open {w more {system ""}} {
+proc menu::open {{system ""}} {
     if {$system eq ""} { set system [tk windowingsystem] }
-    destroy $more
-    if {$system eq "aqua"} { Bar; return }
-    button $more -image icon-more -text More -compound top -command {page::open More}
-    ztk::class $more add nav
-    if {$system in {uikit android}} return
-    hud::round $w list Menu [list menu::Post $w] menu
-    $w configure -text Menu -compound top
+    if {$system eq "aqua"} Bar
 }
 
-proc menu::more {small} { expr {[winfo exists .bar.buttons.more] && ($small || ![winfo exists .menu])} }
-
-# The rows of "More". A row with no arrow does its work at once.
-proc menu::More {} {
-    page::to "Go to a place" "" "" goto::place 0 icon-none
-    if {[commands::can fit]} { page::to [commands::text fit] "" "" {menu::Leave fit} 0 icon-none }
-    page::to [commands::text vessels] "" "" {page::go Table "" ""}
-    # The window of a phone is the whole screen.
-    if {[tk windowingsystem] ni {uikit android}} { page::to [Full] "" "" {menu::Leave full} 0 icon-none }
-}
-page::define More menu::More
-proc menu::Leave {id} { page::close; commands::run $id }
 proc menu::Full {} { expr {[window::isfull] ? "Leave full screen" : [commands::text full]} }
 
 proc menu::new {m} {
@@ -52,13 +35,33 @@ proc menu::Post {w} {
     destroy $w.m
     new $w.m
     fill $w.m
-    tk_popup $w.m [winfo rootx $w] [expr {[winfo rooty $w] + [winfo height $w] + 6}]
+    # A low window has no room for the high rows of a finger.
+    foreach {how class} {add low remove finger} {
+        update idletasks
+        if {[winfo reqheight $w.m] > [winfo height .]} { ztk::class $w.m $how $class }
+    }
+    # Above the button, with its right edge at that of the bar
+    tk_popup $w.m [expr {[winfo rootx .bar] + [winfo width .bar] - [winfo reqwidth $w.m]}] [expr {max([winfo rooty .], [winfo rooty .bar] - [winfo reqheight $w.m] - 6)}]
 }
 
 proc menu::fill {m} {
-    $m add cascade -label Chart -menu [new $m.chart]
-    Chart $m.chart
-    Items $m {boat vessels - charts folder file - full settings - licenses about}
+    set night [expr {[::lookout::mariner get scheme] ne "day"}]
+    Items $m {charts boat}
+    $m add command -label [expr {$night ? "Day" : "Night"}] -command screen::toggle
+    Items $m {settings}
+    $m add separator
+    Items $m {vessels goto fit}
+    set phone [expr {[tk windowingsystem] in {uikit android}}]
+    if {!$phone} { Items $m full }
+    # A low window has no room for all of them. The pages of the charts and of the
+    # settings have them too.
+    if {!$phone && [tk windowingsystem] ne "aqua" && [winfo height .] >= 480} {
+        $m add cascade -label "More for the chart" -menu [new $m.chart]
+        Chart $m.chart
+        Items $m {folder file about}
+    }
+    $m add separator
+    $m add command -label "Change this bar" -command change::show
 }
 
 proc menu::Chart {m} {

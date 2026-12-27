@@ -73,7 +73,7 @@ it now is.
 
 ## Listing the ships around you
 
-Choose **Ships around you** in the menu. On a small screen, it is under **More**.
+Choose **Ships around you** in the menu.
 
 ![The list of the ships around you](../img/ships.webp)
 
