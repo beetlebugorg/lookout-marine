@@ -697,7 +697,13 @@ proc motion::Freeze {w} {
     variable cards
     variable came
     if {[dict getdef $came $w ""] eq "line"} {
-        grid columnconfigure $w 0 -weight 0 -minsize [expr {[dict get $cards $w place -width] - 2}]
+        # The first column has all the room but that of the scroll bar beside it.
+        set beside 0
+        foreach c [grid slaves $w] {
+            set at [grid info $c]
+            if {[dict get $at -column] > 0} { set beside [expr {max($beside, [winfo reqwidth $c] + [::tcl::mathop::+ {*}[dict get $at -padx]])}] }
+        }
+        grid columnconfigure $w 0 -weight 0 -minsize [expr {[dict get $cards $w place -width] - 2 - $beside}]
         return
     }
     set row ""
