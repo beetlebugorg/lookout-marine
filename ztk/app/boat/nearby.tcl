@@ -108,7 +108,13 @@ proc nearby::Rows {id s} {
     foreach one $all { if {![Has $value $one]} { lappend new $one } }
     variable told
     if {$why ne "" && !$told} {
-        page::say "This device finds no instruments by itself. Add each one with its address."
+        # One search can fail while another one finds a server.
+        variable found
+        if {[lsearch -exact -not [lmap one [dict values $found] { dict get $one host }] ""] < 0} {
+            page::say "This device finds no instruments by itself. Add each one with its address."
+        } else {
+            page::say "This device cannot look for every kind of instrument. Add a missing one with its address."
+        }
         set told 1
     }
     if {$new eq ""} return
