@@ -64,6 +64,8 @@ proc anchor {} { ::lookout::marker add -76.46790 38.97565 -command list; wait 0 
 proc page {name page args} { page::open $page {*}$args; take $name; page::close; wait 0 500 }
 
 wm minsize . 1 1
+# With no window on a Mac, the menu bar of the system stands in the picture.
+. configure -menu ""
 splash::done
 size desktop
 # Makes the charts of the cells, for the other scenes. It takes no picture.
