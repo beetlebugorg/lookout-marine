@@ -550,7 +550,7 @@ const Core = struct {
         .charts_add_behind = addBehind,
         .chart_outdated = isOutdated,
         .charts_refused = refusals,
-        .charts_waiting = waits,
+        .charts_waiting = stillOpen,
         .chart_refused = refusal,
         .boat_value = boatValue,
         .picks_at_spot = picksAt,
@@ -1082,7 +1082,7 @@ const Core = struct {
     fn refusals(h: *c.Handle) callconv(.c) u32 {
         return @intFromBool(of(h).refuses);
     }
-    fn waits(h: *c.Handle) callconv(.c) u32 {
+    fn stillOpen(h: *c.Handle) callconv(.c) u32 {
         return of(h).waiting;
     }
     fn refusal(h: *c.Handle, i: u32, reason: *[*:0]const u8) callconv(.c) ?[*:0]const u8 {
