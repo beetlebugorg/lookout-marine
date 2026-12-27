@@ -100,6 +100,12 @@ pub fn withShip(step: Step, ms: ?c_int) Step {
     return .{ .verdict = .wait, .wait_ms = due, .ticks_since_change = step.ticks_since_change };
 }
 
+/// The step with the signs of the view taken into account, see ct/signs.zig. `ms` is
+/// the time in which they want a look, null with nothing to wait for.
+pub fn withSigns(step: Step, ms: ?c_int) Step {
+    return withShip(step, ms);
+}
+
 /// The step with an unwritten change taken into account: the pose, or a
 /// setting. A stopped loop asks nothing, so the last pan before a mariner sits
 /// down to read never reached the disk. `ms` is how long until the change may
