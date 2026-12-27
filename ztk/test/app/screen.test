@@ -3704,6 +3704,20 @@ test library.stays-1 {a person who moves the chart while the charts open stays t
     lappend out {*}[core::calls {chart go *}]
 } -result {{chart go -71 42 -zoom 12 -rotation 0 -ease 0}}
 
+test chart.hand-1 {a drag in the whole app says that a hand moves the chart, also while charts open} -body {
+    screen_on phone charts {/near.000 /far.000} boxes {/near.000 {-76.6 38.8 -76.4 39.1} /far.000 {-71.0 42.0 -70.8 42.2}}
+    chart::Reload
+    set ::core::waiting 1
+    core::tell Chart
+    set ::hands {}
+    bind .chart <<ChartMoved>> {+lappend ::hands %d}
+    event generate .chart <Button-1> -x 200 -y 300
+    foreach x {210 230 260} { event generate .chart <B1-Motion> -x $x -y 300 }
+    event generate .chart <ButtonRelease-1> -x 260 -y 300
+    core::tell View
+    set ::hands
+} -result mouse
+
 test library.near-7 {each corner of a view that is turned or wider counts} -body {
     screen_on phone charts {/near.000 /far.000} boxes {/near.000 {-0.1 -0.1 0.1 0.1} /far.000 {5 5 5.1 5.1}}
     set ::core::view {0 0 14 0}
