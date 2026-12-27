@@ -102,6 +102,9 @@ pub const Watch = struct {
             // Many sounders send 0 when they lose the bottom. A boat that comes to 0 m
             // had the alarm before, and keeps it.
             if (d > 0) {
+                // Nobody knows how deep the water was in a long silence, so the time of
+                // deep water begins again after it.
+                if (mono_ms - self.depth_ms >= old_ms) self.above_since = null;
                 self.depth = d;
                 self.depth_ms = mono_ms;
                 self.look(b, d, mono_ms);
@@ -251,6 +254,17 @@ test "a sounder that loses the bottom raises nothing, and ends nothing at once" 
     r.go(5, 15, 1000);
     try t.expectEqual(Level.enough, r.w.level);
     try t.expect(!r.w.lost);
+    // The same with nothing at all between the two, as from a loose plug.
+    for ([_]i64{ 12, 15, 40, 58 }) |silent| {
+        r.go(1.9, 5, 1000);
+        r.go(5, 1, 1000);
+        r.go(null, silent, 0);
+        r.go(5, 1, 1000);
+        try t.expectEqual(Level.shallow, r.w.level);
+        r.go(5, 15, 1000);
+        try t.expectEqual(Level.enough, r.w.level);
+        try t.expect(!r.w.lost);
+    }
     // Somebody pulls the plug.
     r.go(1.9, 5, 1000);
     r.go(null, 70, 0);
