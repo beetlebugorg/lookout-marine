@@ -3706,6 +3706,40 @@ test library.stays-1 {a person who moves the chart while the charts open stays t
     lappend out {*}[core::calls {chart go *}]
 } -result {{chart go -71 42 -zoom 12 -rotation 0 -ease 0}}
 
+test library.near-9 {a place whose charts are there stays known when a person asked for another one} -body {
+    foreach {name west} {a -76.6 b -71.1 c -60.1} { lappend charts /$name; dict set boxes /$name [list $west 38.8 [expr {$west + 0.2}] 39.1] }
+    screen_on phone charts $charts boxes $boxes
+    chart::Reload
+    set out {}
+    # At the first place, at another one, back again, and then the charts of the other
+    # one come while the last ones still open.
+    foreach {lon waiting coming} {-76.5 2 0 -71 2 1 -76.5 2 1 -76.5 1 0 -71 1 0 -60 1 1 -71 1 1} {
+        foreach what {waiting coming} { set ::core::$what [set $what] }
+        set ::core::view [list $lon 38.95 14 0]
+        core::tell Chart
+        core::tell View
+        if {$chart::soon ne ""} { vwait ::chart::soon }
+        lappend out [chart::Waits]
+    }
+    set out
+} -result {0 1 0 0 0 1 0}
+
+test app.names-1 {no file of the app gives a command of another file a second meaning} -body {
+    set app [file join [file dirname [file normalize [info script]]] .. .. app]
+    set twice {}
+    unset -nocomplain from
+    foreach f [lsort [glob $app/*.tcl $app/*/*.tcl]] {
+        set f_ [open $f]
+        # A name with :: before it takes the place of another one on purpose.
+        foreach {- name} [regexp -all -inline -line {^proc ([a-z]+::\w+) } [read $f_]] {
+            if {[info exists from($name)]} { lappend twice "$name: $from($name) [file tail $f]" }
+            set from($name) [file tail $f]
+        }
+        close $f_
+    }
+    list [expr {[array size from] > 500}] $twice
+} -result {1 {}}
+
 test chart.hand-1 {a drag in the whole app says that a hand moves the chart, also while charts open} -body {
     screen_on phone charts {/near.000 /far.000} boxes {/near.000 {-76.6 38.8 -76.4 39.1} /far.000 {-71.0 42.0 -70.8 42.2}}
     chart::Reload

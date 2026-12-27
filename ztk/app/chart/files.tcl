@@ -33,9 +33,9 @@ namespace eval chart {
     variable faults 0
     # 1 after the first chart opened
     variable seen 0
-    # The part of the world whose charts open first, LON LAT REACH, or nothing when all
-    # open at once
-    variable round {}
+    # The parts of the world whose charts are there while the others open, each as LON
+    # LAT REACH, or nothing when all open at once
+    variable rounds {}
     # Those that open behind it and are in the line, the place whose charts left the
     # line to come sooner, as LON LAT REACH, and the timer that looks at the place
     variable far {}
@@ -133,7 +133,7 @@ proc chart::Line {round paths} {
     variable soon
     after cancel $soon
     set soon ""
-    set ::chart::round $round
+    set ::chart::rounds [expr {$round eq "" ? "" : [list $round]}]
     variable due ""
     variable far {}
     foreach p $paths { dict set far $p 1 }
@@ -154,7 +154,7 @@ proc chart::Sooner {} {
     if {$others eq ""} return
     set paths [lmap p $near { if {![dict exists $far $p]} continue; set p }]
     if {$paths eq ""} {
-        if {$due eq ""} { variable round [Round $view]; Tell }
+        if {$due eq ""} { Known [Round $view]; Tell }
         return
     }
     set far [dict remove $far {*}$paths]
@@ -166,9 +166,21 @@ proc chart::Sooner {} {
 proc chart::Arrived {for state coming} {
     variable due
     if {$state ne "ok" || $coming || $due ne $for} return
-    variable round $due
+    Known $due
     set due ""
     Tell
+}
+
+# The charts of one more part are there. The parts inside of it say nothing more.
+proc chart::Known {round} {
+    variable rounds
+    set rounds [list {*}[lmap r $rounds { if {[Covers $round [lindex $r 0] [lindex $r 1] [lindex $r 2]]} continue; set r }] $round]
+}
+
+# 1 when all that is as far as FAR from LON LAT is in the part ROUND
+proc chart::Covers {round lon lat far} {
+    lassign $round x y reach
+    expr {abs(fmod($x - $lon + 900, 360) - 180) + $far <= $reach * 1.001 && abs($y - $lat) + $far <= $reach * 1.001}
 }
 
 # A chart that draws from its own file takes time to open. So those around the view
@@ -206,14 +218,15 @@ proc chart::Reach {place} {
 
 # 1 when the view shows water whose charts can be among those that still open
 proc chart::Waits {} {
-    variable round
+    variable rounds
     variable due
     # The last ones do not wait any more, and the picture has them a moment later.
-    if {$round eq "" || $due eq "" && ![::lookout::chart waiting]} { return 0 }
+    if {$rounds eq "" || $due eq "" && ![::lookout::chart waiting]} { return 0 }
     set view [::lookout::chart view]
-    lassign $round lon lat reach
+    lassign $view lon lat
     set corner [expr {[Reach $view] / 1.5}]
-    expr {abs(fmod($lon - [lindex $view 0] + 900, 360) - 180) + $corner > $reach * 1.001 || abs($lat - [lindex $view 1]) + $corner > $reach * 1.001}
+    foreach r $rounds { if {[Covers $r $lon $lat $corner]} { return 0 } }
+    return 1
 }
 
 # Draws these prepared charts, and shows all of them. With NEW it shows only
@@ -432,10 +445,10 @@ proc chart::Tell {} {
 
 # The view moved. As long as charts open behind the picture, it can lie where theirs are.
 proc chart::Elsewhere {} {
-    variable round
+    variable rounds
     variable soon
     variable due
-    if {$round eq "" || $due eq "" && ![::lookout::chart waiting]} return
+    if {$rounds eq "" || $due eq "" && ![::lookout::chart waiting]} return
     Tell
     if {$soon eq "" && [Waits]} { set soon [after 150 chart::Sooner] }
 }
