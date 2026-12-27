@@ -75,7 +75,8 @@ test boat.numbers-4 {a sensor that has no value now shows none, and the other nu
     set out
 } -result {11.7 090° {– –} {– –} {– –} 5.1 11.7 090° {– –} {– –} {– –} 5.1}
 
-proc fix {} { string map {\n " "} [[fix_seen] cget -text] }
+# On a phone the loss of the position stands at the top of the bar.
+proc fix {} { if {[gone] ne ""} { return [gone] }; string map {\n " "} [[fix_seen] cget -text] }
 proc fix_seen {} { return .bar.fix.text }
 proc cut {w} { expr {[winfo width $w] < [winfo reqwidth $w] || [winfo height $w] < [winfo reqheight $w]} }
 
@@ -1048,7 +1049,7 @@ test pick.hold-3 {the next touch, a move of the chart, and Escape close the card
     screen_on phone follow off objects [list $light]
     at_rest
     set out {}
-    foreach how {{tap 100 200} {event generate .chart <<ChartMoved>> -data touch} screen::Escape {goto::scale; goto::close}} {
+    foreach how {{tap 100 200} {event generate .chart <<ChartMoved>> -data touch} screen::Escape {drive::click Menu; .bar.turn.m unpost}} {
         rest_at 180 400
         lappend out [hold::shown]
         eval $how

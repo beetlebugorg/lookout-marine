@@ -450,6 +450,27 @@ test bar.scale-3 {the quiet scale has a contrast of 4.5 on each water and on lan
     set bad
 } -result {}
 
+# The menus with a line for the scale
+proc scales {} {
+    set found {}
+    foreach m {.bar.turn.m .bar.turn.m.chart} {
+        if {![winfo exists $m]} continue
+        for {set i 0} {$i <= [$m index end]} {incr i} { if {[$m type $i] eq "command" && [$m entrycget $i -label] eq "Scale…"} { lappend found [winfo name $m] } }
+    }
+    return $found
+}
+test bar.scale-4 {the menu asks for a scale on each window: in its own line where there is no other menu for the chart} -constraints !mac -body {
+    set out {}
+    foreach size {640x360 390x844} {
+        bar $size
+        drive::click Menu
+        lappend out [scales]
+        .bar.turn.m unpost
+        drive::Settle
+    }
+    set out
+} -result {m chart}
+
 # ---- The parts that stand in the bar
 
 test bar.strip-1 {the line at the top has one thing that the app says, and a press opens its page} -body {
