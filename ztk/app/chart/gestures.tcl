@@ -39,9 +39,13 @@ namespace eval chart {
     variable lock 1.25
     variable minspan 96
     # The speed of a finger comes from its last `recent` milliseconds. Below
-    # `slowest` pixels in each second the chart does not glide.
+    # `slowest` pixels in each second the chart does not glide. A hand that stood still
+    # for `still` milliseconds before it let go throws nothing.
     variable recent 100
     variable slowest 120
+    variable still 40
+    # When the event of now happened, by the clock of the system, or 0 when it has no time
+    variable when 0
     # The glide of the core: it loses its speed with this time, and ends at 12
     # pixels in each second.
     variable glide 320.0
@@ -91,14 +95,14 @@ proc chart::over {w} {
     if {"LookoutChart" ni [bindtags $w]} { bindtags $w [linsert [bindtags $w] 1 LookoutChart] }
 }
 
-bind LookoutChart <<TouchBegan>> { chart::Finger Down %W %x %y %d }
-bind LookoutChart <<TouchMoved>> { chart::Finger Move %W %x %y %d }
-bind LookoutChart <<TouchEnded>> { chart::Finger Up %W %x %y %d }
+bind LookoutChart <<TouchBegan>> { chart::Finger Down %W %x %y %d %t }
+bind LookoutChart <<TouchMoved>> { chart::Finger Move %W %x %y %d %t }
+bind LookoutChart <<TouchEnded>> { chart::Finger Up %W %x %y %d %t }
 bind LookoutChart <Button-1> { chart::Press %W %x %y 0 }
 bind LookoutChart <Shift-Button-1> { chart::Press %W %x %y 1 }
 bind LookoutChart <Double-Button-1> { chart::Press %W %x %y 0 }
-bind LookoutChart <B1-Motion> { chart::Mouse Move %W %x %y }
-bind LookoutChart <ButtonRelease-1> { chart::Mouse Up %W %x %y }
+bind LookoutChart <B1-Motion> { chart::Mouse Move %W %x %y %t }
+bind LookoutChart <ButtonRelease-1> { chart::Mouse Up %W %x %y %t }
 bind LookoutChart <Button-3> { chart::Menu %W %x %y }
 bind LookoutChart <Motion> { chart::Hover %W %x %y }
 bind LookoutChart <MouseWheel> { chart::Wheel %W %x %y [expr {%D / 480.0}] }
@@ -110,6 +114,13 @@ bind LookoutChart <<PinchMoved>> { chart::Pad %W %x %y %d }
 
 proc chart::Now {} { clock milliseconds }
 
+# The time of the event of now. An event can wait while the chart draws, so the time at
+# which the app gets it says little about how fast a hand moved.
+proc chart::When {} {
+    variable when
+    expr {$when ? $when : [Now]}
+}
+
 # X Y of W, in the chart widget.
 proc chart::At {w x y} {
     variable widget
@@ -117,8 +128,9 @@ proc chart::At {w x y} {
     list [expr {$x + [winfo rootx $w] - [winfo rootx $widget]}] [expr {$y + [winfo rooty $w] - [winfo rooty $widget]}]
 }
 
-proc chart::Finger {what w x y id} {
+proc chart::Finger {what w x y id {t 0}} {
     variable touch 1
+    variable when $t
     variable fingers
     after cancel chart::Lifted
     $what $id {*}[At $w $x $y]
@@ -141,8 +153,9 @@ proc chart::Press {w x y shift} {
     }
 }
 
-proc chart::Mouse {what w x y} {
+proc chart::Mouse {what w x y {t 0}} {
     variable touch
+    variable when $t
     if {!$touch} { $what mouse {*}[At $w $x $y] }
 }
 
@@ -265,7 +278,7 @@ proc chart::Drag {x y} {
     lassign $last x0 y0
     ::lookout::chart pan [expr {$x - $x0}] [expr {$y - $y0}]
     set last [list $x $y]
-    lappend trail [Now] $x $y
+    lappend trail [When] $x $y
     if {[llength $trail] > 60} { set trail [lrange $trail end-59 end] }
 }
 
@@ -311,19 +324,23 @@ proc chart::Fling {x y} {
     variable slowest
     variable glide
     variable coast
-    set now [Now]
+    variable still
+    if {$trail eq ""} return
+    set now [When]
+    # The places come one after the other while a hand moves, and stop with it.
+    if {$now - [lindex $trail end-2] > $still} return
     foreach {t x0 y0} $trail {
         if {$now - $t <= $recent} break
     }
     # A finger that rested before the lift, or with one place only, has no speed.
-    if {$trail eq "" || $now - $t > $recent || $now - $t < 8} return
+    if {$now - $t > $recent || $now - $t < 8} return
     set k [expr {1000.0 / ($now - $t)}]
     set vx [expr {($x - $x0) * $k}]
     set vy [expr {($y - $y0) * $k}]
     set v [expr {hypot($vx, $vy)}]
     if {$v < $slowest} return
     ::lookout::chart fling $vx $vy
-    set coast [expr {$now + round($glide * log($v / 12))}]
+    set coast [expr {[Now] + round($glide * log($v / 12))}]
 }
 
 # ---- Taps

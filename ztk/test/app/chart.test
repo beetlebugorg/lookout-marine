@@ -118,6 +118,28 @@ test chart.fling-2 {a finger that rests before the lift gives no speed} -setup s
     touch up 0 160 100
     moves fling
 } -result {}
+test chart.fling-2b {a short rest before the lift is enough, and a slow end is none} -setup screen -body {
+    touch down 0 100 100 move 0 130 100 move 0 160 100
+    incr ::now 45
+    touch up 0 160 100
+    set rest [moves fling]
+    touch down 0 100 100 move 0 130 100 move 0 160 100
+    incr ::now 20
+    touch up 0 160 100
+    list $rest [moves fling]
+} -result {{} {{fling 750 0}}}
+test chart.fling-2c {the times of the mouse count and not when the app gets them} -setup {screen computer} -body {
+    # The app gets all of these at once, as after a long draw. The first hand stood
+    # still for 150 ms, and the second one let go while it moved.
+    chart::Press .chart 100 100 0
+    foreach {x t} {130 2010 160 2020 190 2030} { chart::Mouse Move .chart $x 100 $t }
+    chart::Mouse Up .chart 190 100 2180
+    set rest [moves fling]
+    chart::Press .chart 100 100 0
+    foreach {x t} {130 3010 160 3020 190 3030} { chart::Mouse Move .chart $x 100 $t }
+    chart::Mouse Up .chart 190 100 3040
+    list $rest [moves fling]
+} -result {{} {{fling 2000 0}}}
 test chart.fling-3 {a finger stops the glide, and that touch is no tap} -setup screen -body {
     touch down 0 100 100 move 0 130 100 move 0 160 100 up 0 160 100
     set ::events {}
