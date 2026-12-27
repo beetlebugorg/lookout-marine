@@ -97,7 +97,7 @@ test noaa.download-1 {the page and the chart show the work, and Stop ends it} -b
     set ::core::noaa {work running preparing 1 prepared 30 toprepare 118}
     core::tell Noaa
     lappend out [strip]
-    .bar.strip.words invoke
+    .bar.words invoke
     drive::Settle
     drive::click Stop
     lappend out [page::at] [llength [core::calls {noaa stop}]] [core::calls {library stop}]

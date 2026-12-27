@@ -22,7 +22,7 @@ proc still {device args} {
 }
 proc box {w} { list [winfo rootx $w] [winfo rooty $w] [expr {[winfo rootx $w] + [winfo width $w]}] [expr {[winfo rooty $w] + [winfo height $w]}] }
 proc later {seconds} { incr ::now [expr {$seconds * 1000}]; rest::Step; after cancel $::rest::timer; drive::Settle }
-proc there {} { lmap w {.zoom .compass .follow .scale .bar .bar.turn .bar.numbers.fix .note .alert} { if {![winfo exists $w] || ![winfo ismapped $w]} continue; set w } }
+proc there {} { lmap w {.zoom .compass .follow .scale .bar .bar.turn .bar.fix .note .alert} { if {![winfo exists $w] || ![winfo ismapped $w]} continue; set w } }
 proc done {} { rest::watch 0; after cancel $::rest::timer; destroy .rest; unset -nocomplain ::demo::own ::demo::playing ::demo::still; drive::device phone }
 set boat {200 300}
 set objects {{title "Fl G 4s" subtitle Light rows {} notes {} empty "" footnote ""}}
@@ -37,7 +37,7 @@ test rest.numbers-1 {after three minutes only the chart, the scale, the numbers,
     event generate .chart <<ChartTouch>> -data touch
     drive::Settle
     lappend out [rest::state] [expr {[there] eq $all}] [expr {"calm" in [ztk::class .]}]
-} -cleanup done -result {chart 1 rest {.scale .bar .bar.numbers.fix} 1 chart 1 0}
+} -cleanup done -result {chart 1 rest {.scale .bar .bar.fix} 1 chart 1 0}
 
 test rest.numbers-2 {the bar is as it was after the rest, on each window} -body {
     set out {}
@@ -130,7 +130,7 @@ test rest.lost-1 {a lost position brings all back at once, and three minutes lat
     drive::Settle
     set out [list [rest::state] [expr {".bar.turn" in [there]}]]
     later 185
-    lappend out [rest::state] [expr {".bar.numbers.fix" in [there]}]
+    lappend out [rest::state] [expr {".bar.fix" in [there]}]
 } -cleanup done -result {chart 1 rest 1}
 
 test rest.says-1 {what the app says stands on the card at rest, whole, and goes with it} -body {
@@ -140,7 +140,7 @@ test rest.says-1 {what the app says stands on the card at rest, whole, and goes 
     set out [list [strip]]
     later 185
     lappend out [rest::state] [strip]
-    lassign [box .bar.strip.words] x0 y0 x1 y1
+    lassign [box .bar.words] x0 y0 x1 y1
     lassign [box .bar] bx0 by0 bx1 by1
     lappend out [expr {$x0 >= $bx0 && $x1 <= $bx1 && $y0 >= $by0 && $y1 <= $by1 && $bx0 >= 0 && $bx1 <= [winfo width .]}]
     # The charts are new again: the words go.
@@ -238,7 +238,7 @@ test rest.demo-1 {a demo comes to rest by the clock alone, while its finger is s
     set ::demo::playing 0
     event generate .chart <<ChartTouch>> -data touch
     lappend out [rest::state]
-} -cleanup done -result {chart rest 0 {.scale .bar .bar.numbers.fix} rest chart}
+} -cleanup done -result {chart rest 0 {.scale .bar .bar.fix} rest chart}
 
 test rest.demo-2 {an alarm wakes a demo too} -body {
     still phone

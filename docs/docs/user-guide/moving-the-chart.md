@@ -21,7 +21,7 @@ On a touch screen, the chart starts to turn after a twist of about 18 degrees.
 
 ## Going to a scale
 
-Press the scale at the bottom left.
+Choose **Scale…** in the menu.
 
 ![The window for the scale of the chart](../img/scale.webp)
 

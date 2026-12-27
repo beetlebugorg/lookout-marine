@@ -13,8 +13,7 @@ always there. Everything else on the chart is small and stays at the edges.
 
 ![The chart window, with a number at each part](../img/window-parts.svg)
 
-1. **Scale.** The bar is as long as the distance beside it. Press it to choose another
-   scale.
+1. **Scale.** The line is as long as the distance beside it.
 2. **Back to boat.** Shows your boat, and keeps it on the screen.
 3. **Position.** Where your boat is. Press it to copy it, to send it, or to show a code that
    another phone reads with its camera. With no boat it shows **Connect a GPS**.
@@ -68,36 +67,34 @@ Press the three lines at the right end of the bar.
 
 1. Press the three lines in the bar, then **Change this bar**. What is not in the bar
    stands above it.
-2. Drag a number or the zoom buttons into the bar, out of it, or to another place in it. A
-   press does it too.
+2. Drag a number, the zoom buttons, or the position into the bar, or out of it. A number
+   and the zoom buttons go to another place in it too. A press does it as well.
 3. Press **Done**.
 
-Lookout remembers your choice. **Automatic** gives it back to the app: it shows what your
+While your boat has no position, that stands in the bar, also when you took the position
+out. Lookout remembers your choice. **Automatic** gives it back to the app: it shows what your
 boat sends and what has room.
 
 ## Judging distance and scale
 
-The status line has a small bar with a round distance. Beside it is the scale, such as
-1:11,406, and the kind of chart, such as Harbor. Press the scale to
-[go to another one](moving-the-chart.md#going-to-a-scale). In a narrow window a warning
-takes the room of the scale until it is over.
+A thin line on the chart, just above the bar, shows a round distance. When you zoom, it gets
+clear for two seconds and shows the scale too, such as 1:11,406, and the kind of chart, such
+as Harbor. You can [go to another scale](moving-the-chart.md#going-to-a-scale) from the menu.
 
 **Zoomed in ×1.4 past the survey** means that the chart is shown 1.4 times larger
 than its survey supports. What you see is larger, not more accurate.
 
 ## Using a small window or a phone
 
-A narrow window has the position below the numbers. After 15 seconds with no touch the
-position slides away, and the chart has its room. The numbers and the status line stay. Swipe up on the bar,
-or press it, and the position is back. Swipe down, and it goes at once. While your boat
-has no position, that stays on the screen.
+A narrow window has the button **Back to boat**, the position, and the menu in one line at
+the foot of the bar. The position of the cross has the sign of the cross. Press the position,
+and it opens large. In each window a warning has a line of its own at the top of the bar.
 
 ![The window of a phone, with a number at each part](../img/phone-parts.svg)
 
 1. **Lookout line.** Names what lies under the cross. Press it for the report.
 2. **Cross.** Move the chart until a thing is under it, or tap the thing.
-3. **Scale.** The bar is as long as the distance beside it. Press it to choose another
-   scale.
+3. **Scale.** The line is as long as the distance beside it.
 4. **Numbers.** Speed, depth, and course, or the numbers that you choose.
 5. **Position.** Of the cross or of your boat. The word before it shows which.
 6. **Menu.** Charts, Boat data, Night, Settings, and more.

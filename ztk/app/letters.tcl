@@ -27,8 +27,8 @@ namespace eval letters {
     variable now 1.0
     variable sheet ""
     variable limited {
-        Label.big 34 1.25 Label.big.large 31 1.2 {Label.big.slim, Label.big.low} 28 1.15 Label.big.large.slim 25 1.1 Label.place 20 1.25 Label.place.large 27 1.25
-        Label.place.large.slim 23 1.1 Label.place.low 17 1.15 {Frame.numbers Label.name, Frame.numbers Label.far} 13 1.5 {Frame.numbers Label.unit} 15 1.5
+        Label.big 34 1.25 Label.big.large 31 1.2 {Label.big.slim, Label.big.low} 28 1.15 Label.big.large.slim 25 1.1 Label.place 20 1.25 Label.place.foot 14 1.3
+        Label.place.foot.slim 13 1.15 Label.place.foot.tight 12 1.15 Label.place.low 17 1.15 {Frame.numbers Label.name, Frame.fix Label.name, Frame.fix Label.far} 13 1.5 {Frame.numbers Label.unit} 15 1.5
         {:root.slim Frame.numbers Label.name} 12 1.3 {:root.slim Frame.numbers Label.age} 11 1.3 {:root.slim Frame.numbers Label.unit} 13 1.4
         {Label.thin, Button.thin} 12 1.3 Label.big.tall 41 1.15 Label.title 20 2.0 Checkbutton.switch 25 1.5 Button.word 17 1.8 Label.here 27 1.5 Label.alerttitle 18 2.0 Label.alertbody 15 2.2 Label.alertnote 15 2.2
         Button.chip 15 1.8 Button.two 15 2.0 Button.nav 13 2.4 Button.north 14 1.5

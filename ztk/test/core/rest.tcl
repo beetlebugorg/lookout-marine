@@ -72,7 +72,7 @@ check "it is never on the boat" {!$near}
 check "it rests all the time" {!$woke}
 shoot rest-2
 hud::status old "Old charts can miss a danger"
-check "what the app says stands on the card" {[wait {[winfo ismapped .bar.strip.words] && [.bar.strip.words cget -text] eq "Old charts can miss a danger"} 15000] && [rest::state] eq "rest"}
+check "what the app says stands on the card" {[wait {[winfo ismapped .bar.words] && [.bar.words cget -text] eq "Old charts can miss a danger"} 15000] && [rest::state] eq "rest"}
 shoot rest-says
 screen::scheme night
 shoot night
@@ -89,6 +89,6 @@ rename rest::Call rest::Call0
 proc rest::Call {} { incr ::lost; set ::rest::after 2000; Call0 }
 check "a lost position brings all back" {[wait {$::lost} 60000] && [rest::state] eq "chart"}
 shoot lost
-check "it rests again, with the word" {[wait {[rest::state] eq "rest"} 8000] && [winfo ismapped .bar.numbers.fix]}
+check "it rests again, with the word" {[wait {[rest::state] eq "rest"} 8000] && [winfo ismapped .bar.fix]}
 shoot rest-lost
 exit $bad

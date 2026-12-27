@@ -24,9 +24,6 @@ set ::motion::slow 0
 # With no display `after` runs much faster than the clock, so the cross of a small
 # screen would be gone in a moment and not after its four seconds.
 proc hud::Tired {} {}
-# The same for the line of the position, which goes after its fifteen seconds. `bar-away`
-# puts it away itself.
-proc tuck::Later {} {}
 wm minsize . 1 1
 wm geometry . $size
 file mkdir $out
@@ -71,7 +68,6 @@ proc gone {} {
     if {$::near ne "" && [file exists $::near]} { file delete $::near; wait 1500; catch { press OK }; wait 1500 }
     if {[winfo exists .page]} { page::close; wait 600 }
     if {[here::shown]} { goto::close; wait 600 }
-    tuck::back
 }
 # A short touch at a place of the window
 proc finger {x y} {

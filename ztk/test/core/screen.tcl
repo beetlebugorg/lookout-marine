@@ -30,7 +30,7 @@ proc check {what condition} {
 }
 
 check "the chart opens, and the message goes" {[lookout::chart state] eq "open" && ![lookout::chart building] && ![winfo exists .note]}
-check "the scale has its words" {[string match 1:* [.scale.number cget -text]] && [.scale.band cget -text] ne ""}
+check "the scale has its words" {[string match 1:* [hud::said number]] && [hud::said band] ne ""}
 set before [lookout::chart scale]
 ::lookout::chart zoom 1
 check "plus makes the scale half" {abs([lookout::chart scale] / $before - 0.5) < 0.02}
@@ -59,7 +59,7 @@ screen::toggle
 check "night" {[lookout::mariner get scheme] eq "night" && $::screen::night}
 # The text of the core, when the two lines in the bar are that text
 proc fix {} {
-    set shown [.bar.numbers.fix.text cget -text]
+    set shown [.bar.fix.text cget -text]
     set text [hud::written]
     if {$text ne "" && $shown eq [hud::Table $text]} { return $text }
     string map {\n " " "  " " "} $shown
