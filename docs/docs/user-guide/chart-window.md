@@ -17,7 +17,7 @@ always there. Everything else on the chart is small and stays at the edges.
    scale.
 2. **Back to boat.** Shows your boat, and keeps it on the screen.
 3. **Position.** Where your boat is. Press it to copy it, to send it, or to show a code that
-   another phone reads with its camera. With no boat it shows **Connect a position**.
+   another phone reads with its camera. With no boat it shows **Connect a GPS**.
 4. **Speed.** Over the ground, in knots.
 5. **Depth.** As your depth sounder sends it. Most send the water under the sensor, and
    not under the keel.
@@ -40,7 +40,7 @@ of the system has the commands too.
 A number that your boat sent some time ago shows a clock and its age. After two
 minutes it becomes a dash.
 
-With no boat data, the bar shows **Connect a position**. Press it to
+With no boat data, the bar shows **Connect a GPS**. Press it to
 [connect your instruments](instrument-connections.md).
 
 When the position stops, the bar shows for how long, such as **No position for 40 s**.

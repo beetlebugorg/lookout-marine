@@ -25,7 +25,7 @@ set pictures {
         .bar.numbers.speed  "Speed"     "How fast the boat goes over the ground."
         .bar.numbers.depth  "Depth"     "What the depth sounder of the boat measures."
         .bar.numbers.course "Course"    "Where the boat goes, from true north."
-        .bar.numbers.fix    "Position"  "Where your boat is. Without a boat: \"Connect a position\"."
+        .bar.numbers.fix    "Position"  "Where your boat is. Without a boat: \"Connect a GPS\"."
         .bar.turn           "Menu"      "Everything that the app can do."
     }}
     phone {390 720 1 {

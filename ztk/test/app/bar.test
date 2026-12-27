@@ -89,7 +89,7 @@ test bar.place-3 {the panel keeps the position that a person opened, also when t
 
 test bar.place-4 {with no source a press opens the page of the boat data} -body {
     bar 390x844 fix {state none}
-    drive::click "Connect a position"
+    drive::click "Connect a GPS"
     page::at
 } -result {Boat data}
 
