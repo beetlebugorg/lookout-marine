@@ -72,6 +72,31 @@ test splash.wait-2 {a chart that never comes does not hold the app} -setup {
     list $early [expr {$::splash::left ne ""}]
 } -cleanup { set ::splash::longest 20000; rename ::splash::Whole {}; rename ::splash::Whole1 ::splash::Whole; splash::End } -result {{} 1}
 
+test splash.words-1 {after three seconds a line has the work that goes on, and it stays while the beetle flies} -body {
+    begin charts {/n/a.pmtiles}
+    set word {{} { join [lmap i [.splash find all] { if {[.splash type $i] ne "text"} continue; .splash itemcget $i -text }] }}
+    incr ::splash::t0 -2000
+    splash::Draw
+    set out [list [apply $word]]
+    incr ::splash::t0 -1000
+    splash::Draw
+    lappend out [apply $word] [dict get [ztk::accessible .splash] -name]
+    set ::core::state {opening symbols}
+    splash::Draw
+    lappend out [apply $word]
+    splash::done
+    set ::core::state open
+    splash::Draw
+    lappend out [apply $word]
+} -cleanup { splash::End } -result {{} {Opening your charts…} {Opening your charts…} {Preparing the symbols…} {Preparing the symbols…}}
+
+test splash.words-2 {a still beetle has the line too} -setup { set ::less 1 } -body {
+    begin
+    incr ::splash::t0 -3000
+    for_ms 600
+    join [lmap i [.splash find all] { if {[.splash type $i] ne "text"} continue; .splash itemcget $i -text }]
+} -cleanup { set ::less 0; splash::End } -result {Opening the chart…}
+
 test glass.drift-1 {the still parts take no step in a window that does not fill the screen} -body {
     screen_on phone
     set was [place info .bar]
