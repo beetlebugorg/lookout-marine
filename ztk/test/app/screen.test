@@ -2886,6 +2886,15 @@ test plugin.notice-1 {what a plugin has for the mariner stands in the line at th
     lappend out [says org.beetlebug.ais running "3 targets, 0 in CPA alarm"]
 } -result {{} {No ships heard for 3 min} {No ships heard for 3 min} {} {}}
 
+test plugin.known-1 {a page has the settings of the plugins from its first moment, and does not grow while it opens} -body {
+    screen_on phone
+    plugin::Hear; after cancel plugin::Hear; update
+    page::open Display
+    set first [llength [winfo children .page.view.rows]]
+    update
+    expr {[llength [winfo children .page.view.rows]] - $first}
+} -result 0
+
 test plugin.notice-2 {the words of the app come first, and a press on the words of a plugin opens the plugins} -body {
     screen_on phone
     hud::status old "Old charts can miss a danger"
