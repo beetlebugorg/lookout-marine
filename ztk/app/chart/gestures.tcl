@@ -40,7 +40,8 @@ namespace eval chart {
     variable minspan 96
     # The speed of a finger comes from its last `recent` milliseconds. Below
     # `slowest` pixels in each second the chart does not glide. A hand that stood still
-    # for `still` milliseconds before it let go throws nothing.
+    # for `still` milliseconds before it let go throws nothing. When its places come
+    # further apart, as while the chart draws slowly, it is one and a half such gaps.
     variable recent 100
     variable slowest 120
     variable still 40
@@ -328,7 +329,14 @@ proc chart::Fling {x y} {
     if {$trail eq ""} return
     set now [When]
     # The places come one after the other while a hand moves, and stop with it.
-    if {$now - [lindex $trail end-2] > $still} return
+    set end [lindex $trail end-2]
+    set limit $still
+    set before ""
+    foreach {t x0 y0} $trail {
+        if {$before ne "" && $end - $before <= $recent} { set limit [expr {max($limit, 1.5 * ($t - $before))}] }
+        set before $t
+    }
+    if {$now - $end > $limit} return
     foreach {t x0 y0} $trail {
         if {$now - $t <= $recent} break
     }

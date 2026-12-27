@@ -128,6 +128,18 @@ test chart.fling-2b {a short rest before the lift is enough, and a slow end is n
     touch up 0 160 100
     list $rest [moves fling]
 } -result {{} {{fling 750 0}}}
+test chart.fling-2d {a slow device gives the places further apart, and a throw stays one} -setup {screen computer} -body {
+    set out {}
+    foreach {gap rest} {35 45 35 60 10 45} {
+        chart::Press .chart 100 100 0
+        set t 1000
+        foreach x {130 160 190} { chart::Mouse Move .chart $x 100 [incr t $gap] }
+        set had [llength [moves fling]]
+        chart::Mouse Up .chart 190 100 [incr t $rest]
+        lappend out [expr {[llength [moves fling]] - $had}]
+    }
+    return $out
+} -result {1 0 0}
 test chart.fling-2c {the times of the mouse count and not when the app gets them} -setup {screen computer} -body {
     # The app gets all of these at once, as after a long draw. The first hand stood
     # still for 150 ms, and the second one let go while it moved.
