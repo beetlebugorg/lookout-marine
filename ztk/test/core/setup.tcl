@@ -20,11 +20,14 @@ if {$step eq "first"} {
     # Few charts are ready in a second, so a check by the clock comes too late.
     set steps [list [page::at] [winfo exists .start]]
     foreach n {1 2} {
+        # On a fast computer the charts are ready before the boat, and then there is no
+        # page about the work.
+        set last [expr {[setup::Working] || $::ready::ordered == 1 ? "Preparing" : ""}]
         setup::next
         lappend steps [page::at]
         if {$n == 1} { update; [depths::Field] insert end 1.8 }
     }
-    check "it leads to the list of the charts, the boat, and the work" {$steps eq {Charts 0 Boat Preparing}}
+    check "it leads to the list of the charts, the boat, and the work" {$steps eq [list Charts 0 Boat $last]}
     set all [llength [glob [file join $folder *.000]]]
     check "each chart is made" {[dict get [::lookout::library progress] state] eq "done"}
     set bands [dict get [::lookout::library progress] bands]

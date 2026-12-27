@@ -59,7 +59,7 @@ chart::Add [list $dir/mix]
 check "the good ZIP file of a folder is on the list" [until {"$::dir/mix/good.zip" in [sets] && $::ready::asked eq ""}] [sets]
 check "each broken one has its name and its reason, and the photos have none: [said]" [expr {[regexp {2 files did not open: cut.zip, empty.zip} [said]] && [lmap f [dict keys $charts::failed] { file tail $f }] eq "cut.zip empty.zip" && [regexp -all {a part of it is missing} [said]] == 2}]
 commands::run zoom-in
-check "the keys still work on the good chart" [commands::can zoom-in]
+check "the keys still work on the good chart" [until {[commands::can zoom-in]}]
 
 # The chart opens without its update, and draws as a complete one does.
 chart::Add [list $dir/gap]
