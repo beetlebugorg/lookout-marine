@@ -1,7 +1,8 @@
 # The charts of a folder draw from the files of the office, and nothing is prepared.
 # Its arguments are a folder with one cell and the step. The step
 # "again" is the next start, which finds the switch as it was.
-lassign $argv dir step
+# The step "zip" gets the chart out of the archive instead.
+lassign $argv dir step zip
 proc fail {what} { puts "FAILED $what"; exit 1 }
 proc until {what script {ms 60000}} {
     set end [expr {[clock milliseconds] + $ms}]
@@ -31,8 +32,15 @@ if {$step eq "first"} {
     # The app calls this for a file or a folder that a person picks.
     lookout::library prepare $dir
 }
+if {$step eq "zip"} {
+    lookout::library remove $dir
+    until "empty list" {expr {[lookout::library list] eq ""}}
+    set begin [clock milliseconds]
+    lookout::library prepare $zip
+    until "chart out of the zip" {expr {[lindex [dict get [lookout::library progress] state] 0] eq "done"}}
+}
 shows 1
-if {$step eq "first"} { puts "the first picture after [expr {[clock milliseconds] - $begin}] ms" }
+if {$step ne "again"} { puts "the first picture after [expr {[clock milliseconds] - $begin}] ms" }
 # What lies under a point comes from the file too.
 set found ""
 lookout::pick at -76.4767 38.9736 -command {apply {{state value args} { set ::found [list $state $value] }}}
