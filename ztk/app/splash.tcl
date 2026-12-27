@@ -9,7 +9,8 @@
 #
 # The shape is the one of the site: a view box of 32, lines of 2, round ends. It
 # is never in the way: "done" may come at any time, and a touch or a key ends it at
-# once. With "reduce motion" it stands still and goes with no flight.
+# once. When the navy is gone, only the place of the beetle takes a press, so the first
+# one reaches the chart. With "reduce motion" it stands still and goes with no flight.
 #
 # After three seconds a line below it has the work that still goes on. The first start
 # of a new Lookout can take that long, when it has many charts to look through.
@@ -190,8 +191,8 @@ proc splash::At {t u} {
     variable size
     variable cream
     variable navy
-    set w [winfo width .splash]
-    set h [winfo height .splash]
+    set w [winfo width .]
+    set h [winfo height .]
     set crouch [expr {$u > 0 && $u < 220 ? sin($u / 220.0 * 3.14159265) * 0.07 : 0.0}]
     set g [expr {max(0.0, ($u - 200) / 950.0)}]
     set k [expr {$size * (1 + 0.55 * $g * $g) / 32.0}]
@@ -205,6 +206,16 @@ proc splash::At {t u} {
     set twitch [expr {$t > 1200 && $u < 0 && ($c < 400 || ($c > 650 && $c < 850)) ? 0.20 * sin($c * 0.0314159) : 0.0}]
     # The navy goes, and the chart is there
     set a [expr {$u < 0 ? 255 : int(255 * (1 - [Ease $u 300 800]))}]
+    # The chart is free, but for a box around the beetle.
+    set ox 0
+    set oy 0
+    if {$u >= 0 && $a <= 0} {
+        set r [expr {int(21 * $k)}]
+        set ox [expr {int($cx) - $r}]
+        set oy [expr {int($cy) - $r}]
+        if {$oy + 2 * $r <= 0} { End; return }
+        place .splash -x $ox -y $oy -relwidth 0 -relheight 0 -width [expr {2 * $r}] -height [expr {2 * $r}]
+    }
     .splash delete all
     if {$a > 0} { .splash create rectangle -1 -1 [expr {$w + 1}] [expr {$h + 1}] -outline "" -fill $navy[format %02x $a] }
     variable words
@@ -222,7 +233,7 @@ proc splash::At {t u} {
         }
         set out {}
         foreach {x y} [Turn [Part $p $drawn] 16 16 $lean] {
-            lappend out [expr {$cx + ($x - 16) * $k}] [expr {$cy + ($y - 16) * $k * (1 - $crouch)}]
+            lappend out [expr {$cx - $ox + ($x - 16) * $k}] [expr {$cy - $oy + ($y - 16) * $k * (1 - $crouch)}]
         }
         .splash create line $out -fill $cream -width [expr {2 * $k}] -capstyle round -joinstyle round
     }
