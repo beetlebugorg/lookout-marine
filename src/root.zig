@@ -960,7 +960,7 @@ pub const Lookout = struct {
     zl_zoom: f64 = 0,
     zl_max: f64 = 22,
     /// The answer of `coarsestScale`, and the view that it is for.
-    coarsest: ?struct { cam: camera.Camera, level: u8, scale: i32 } = null,
+    coarsest: ?struct { cam: camera.Camera, step: u4, scale: i32 } = null,
     /// Set by the host on an OS memory warning; served at the next safe point.
     trim_requested: bool = false,
     /// True while a host surface is attached and frames can run. False between
@@ -3323,7 +3323,7 @@ pub const Lookout = struct {
         self.links.adopt();
         const seen = craster.visibleBox(self.cam.*);
         const box: clinks.Box = .{ .x0 = seen.x0, .y0 = seen.y0, .x1 = seen.x1, .y1 = seen.y1 };
-        self.links.look(box, self.cam.zoom, self.alt_style == null and self.ct.tiles.holeIn(box, self.cam.zoom, self.engine_max_zoom));
+        self.links.look(box, self.cam.zoom, self.alt_style == null and self.ct.tiles.holeIn(box, self.cam.zoom, self.engine_max_zoom, self.stepNow()));
         self.dropFailed();
         self.landBehind();
         // After the adopt, which passes the second handle its responses.
@@ -4555,6 +4555,16 @@ pub const Lookout = struct {
         return if (over <= 0) 1.0 else std.math.exp2(over);
     }
 
+    /// The step of the scale of the view (tile57_compose_step): it decides which charts show.
+    fn stepNow(self: *Lookout) u4 {
+        return self.ct.tiles.stepAt(camera.worldToLonLat(self.cam.center).y, self.cam.zoom);
+    }
+
+    /// The step of the tiles on the screen, which can be the one before that of the view.
+    fn shownStep(self: *Lookout) u4 {
+        return self.ct.tileStep() orelse self.stepNow();
+    }
+
     /// The denominator of the coarsest survey in view, or 0 when no chart says it.
     /// Asked again only after the view has moved by 32 points or a tenth of a zoom.
     /// On a turned chart it looks at the box around the view, so a chart that is
@@ -4562,24 +4572,24 @@ pub const Lookout = struct {
     fn coarsestScale(self: *Lookout) i32 {
         if (self.alt_style != null) return 0;
         const cam = self.cam.*;
-        const level = self.ct.tileLevel();
         const c = self.compose orelse {
             if (self.charts.items.len != 1) return 0;
             var info: cc.tile57_info = undefined;
             cc.tile57_chart_get_info(self.charts.items[0], &info);
             return info.native_scale;
         };
+        const step = self.shownStep();
         if (self.coarsest) |had| {
             const near = 32.0 / (std.math.exp2(cam.zoom) * 512.0);
             if (@abs(cam.center.x - had.cam.center.x) <= near and @abs(cam.center.y - had.cam.center.y) <= near and
-                @abs(cam.zoom - had.cam.zoom) <= 0.1 and level == had.level and
+                @abs(cam.zoom - had.cam.zoom) <= 0.1 and step == had.step and
                 cam.vw == had.cam.vw and cam.vh == had.cam.vh and @abs(cam.rotation - had.cam.rotation) <= 0.1) return had.scale;
         }
         const box = craster.visibleBox(cam);
         const nw = camera.worldToLonLat(.{ .x = box.x0, .y = box.y0 });
         const se = camera.worldToLonLat(.{ .x = box.x1, .y = box.y1 });
-        const scale = if (box.x1 - box.x0 >= 1) cc.tile57_compose_coarsest_scale(c, -180, se.y, 180, nw.y, level) else cc.tile57_compose_coarsest_scale(c, nw.x, se.y, se.x, nw.y, level);
-        self.coarsest = .{ .cam = cam, .level = level, .scale = scale };
+        const scale = if (box.x1 - box.x0 >= 1) cc.tile57_compose_coarsest_scale_at_step(c, -180, se.y, 180, nw.y, step) else cc.tile57_compose_coarsest_scale_at_step(c, nw.x, se.y, se.x, nw.y, step);
+        self.coarsest = .{ .cam = cam, .step = step, .scale = scale };
         return scale;
     }
 
@@ -4596,12 +4606,12 @@ pub const Lookout = struct {
         feet: c_int = 0,
         /// The ENC is not on the screen, so nothing is here.
         hidden: c_int = 0,
-        /// The level of the tiles on the screen. It decides which chart shows.
-        level: c_int = 0,
+        /// The step of the tiles on the screen (Host.tileStep). It decides which chart shows.
+        step: c_int = 0,
 
         /// A host gives the spot back, so any number can be in it.
-        fn tileLevel(self: Spot) u8 {
-            return @intCast(std.math.clamp(self.level, 0, 24));
+        fn tileStep(self: Spot) u8 {
+            return @intCast(std.math.clamp(self.step, 0, 15));
         }
     };
 
@@ -4613,7 +4623,7 @@ pub const Lookout = struct {
             .up_deg = -std.math.radiansToDegrees(self.cam.rotation),
             .feet = @intFromBool(self.mariner.depth_unit == cc.TILE57_DEPTH_FEET),
             .hidden = @intFromBool(self.alt_style != null),
-            .level = self.ct.tileLevel(),
+            .step = self.shownStep(),
         };
     }
 
@@ -4654,7 +4664,7 @@ pub const Lookout = struct {
         const drawn = self.getDrawn();
         const m: ?*const Mariner = if (drawn) |*d| d else null;
         if (self.compose) |c| {
-            return cc.tile57_compose_query_at_level(c, spot.lon, spot.lat, spot.zoom, spot.tileLevel(), m, cb, &err) == cc.TILE57_OK;
+            return cc.tile57_compose_query_at_step(c, spot.tileStep(), spot.lon, spot.lat, spot.zoom, m, cb, &err) == cc.TILE57_OK;
         }
         if (self.charts.items.len == 0) return true;
         return cc.tile57_chart_query(self.charts.items[0], spot.lon, spot.lat, spot.zoom, m, cb, &err) == cc.TILE57_OK;
@@ -4675,7 +4685,7 @@ pub const Lookout = struct {
         defer self.engine_mu.unlockShared();
         var err: cc.tile57_error = undefined;
         const st = if (self.compose) |c|
-            cc.tile57_compose_water_at_level(c, spot.lon, spot.lat, spot.zoom, spot.tileLevel(), most, spot.up_deg, out.ptr, out.len, &err)
+            cc.tile57_compose_water_at_level(c, spot.lon, spot.lat, spot.zoom, cc.TILE57_LEVEL_OF_STEP, most, spot.up_deg, out.ptr, out.len, &err)
         else if (self.charts.items.len > 0)
             cc.tile57_chart_water(self.charts.items[0], spot.lon, spot.lat, spot.zoom, most, spot.up_deg, out.ptr, out.len, &err)
         else
