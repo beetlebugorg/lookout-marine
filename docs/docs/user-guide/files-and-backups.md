@@ -127,8 +127,8 @@ Lookout, and not those of your boat.
 
 **Lookout cannot save** means that your last settings or markers are not on the disk yet,
 mostly because it is full. Make room, and leave Lookout open: it tries again each few
-seconds. The line changes when your changes are on the disk. When you close Lookout before
-that, they are lost.
+seconds. The line changes when your changes are on the disk, and it comes back every five
+minutes until then. When you close Lookout before that, they are lost.
 
 ## Opening a chart from the command line
 
