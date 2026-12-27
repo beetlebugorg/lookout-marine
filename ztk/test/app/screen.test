@@ -3625,6 +3625,25 @@ test library.near-2 {with the place of the last time the near charts open, and t
     set ::out
 } -result {{::lookout::chart open /near.000 -behind /far.000}}
 
+test library.near-3 {a start opens the charts at the last place first, and only when the place is known} -body {
+    set out {}
+    foreach was {1 0} {
+        screen_on phone remembered $was sets {{on 1 read 1 outdated 0}} charts {/near.000 /far.000} boxes {/near.000 {-76.6 38.8 -76.4 39.1} /far.000 {-71.0 42.0 -70.8 42.2}}
+        set ::opened {}
+        trace add execution ::lookout::chart enter {apply {{c op} { if {[lindex $c 1] eq "open"} { lappend ::opened [lrange $c 2 end] } }}}
+        set ::core::state opening
+        ready::open
+        core::tell Library Library
+        lappend out {*}$::opened
+        set ::opened {}
+        set ::core::state open
+        core::tell Chart
+        drive::Settle
+        lappend out -> {*}$::opened
+    }
+    set out
+} -result {{{}} -> {/near.000 -behind /far.000} {{}} {{/near.000 /far.000}} ->}
+
 test library.bad-1 {a chart file that fails while it is drawn has its name and its reason, one time} -body {
     screen_on phone sets [list [dict create path /d/bay name NOAA on 1 read 1 charts 9 pictures 0 unprepared 0 refused 0 outdated 0 size 1000 noaa 0 bands {Harbor 9}]]
     set ::core::refused {/d/bay/US5AA.000 {the file changed} /d/bayou/US5CC.000 {it is no chart}}

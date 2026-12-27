@@ -1618,7 +1618,7 @@ test "the charts far from the view open behind those near it" {
 fn laterIs(r: *Rig, n: usize) !void {
     for (0..2000) |_| {
         if (r.core.later == n) return;
-        _ = try r.it.eval("after 1; update");
+        testing.io.sleep(.fromMilliseconds(1), .awake) catch {};
     }
     try testing.expectEqual(n, r.core.later);
 }

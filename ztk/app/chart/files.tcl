@@ -227,6 +227,7 @@ proc chart::State {} {
                 set place ""
                 ::lookout::chart go $lon $lat -zoom $zoom -rotation $turn -ease 0
             }
+            if {$::ready::opening} { ready::Read }
         }
         default Tell
     }
