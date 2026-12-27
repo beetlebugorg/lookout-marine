@@ -36,7 +36,7 @@ proc choose {args} {
     lindex $noaa::cost 1
 }
 # A Mac has the charts of NOAA in the documents of the person.
-set store $dir/home/[expr {$tcl_platform(os) eq "Darwin" ? "Documents/Charts" : "data/lookout-marine/downloads"}]
+set store $dir/home/[expr {[tk windowingsystem] eq "aqua" ? "Documents/Charts" : "data/lookout-marine/downloads"}]
 proc cells {} { lsort [lmap p [glob -nocomplain -directory $::store/NOAA -types d */US* US*] { file tail $p }] }
 proc on_chart {} { lsort [lmap c [lookout::library charts] { file rootname [file tail $c] }] }
 # How many points of the chart have the violet of the place of a better chart
