@@ -27,16 +27,17 @@ proc nodraw::show {} {
         ztk::accessible $w.line -name "The command for Debian and Ubuntu"
         ztk::class $w.line add command
     }
+    label $w.then -text "After that, start Lookout again."
     button $w.quit -text "Quit" -command exit
     ztk::class $w.quit add main
-    foreach part $parts {
+    foreach part [list {*}$parts $w.then] {
         $part configure -justify left -anchor w
         pack $part -in $w.in -fill x -pady {0 12}
         raise $part
     }
     if {[winfo exists $w.line]} {
         pack configure $w.how -pady {0 4}
-        pack $w.line -in $w.in -fill x -pady {0 12}
+        pack $w.line -in $w.in -after $w.how -fill x -pady {0 12}
         raise $w.line
     }
     pack $w.quit -in $w.in -fill x -pady {12 0}
@@ -64,5 +65,5 @@ proc nodraw::Fit {width} {
     if {[winfo exists .nodraw.line]} {
         ztk::class .nodraw.line [expr {$small ? "add" : "remove"}] small
     }
-    foreach part {title why how} { if {[winfo exists .nodraw.$part]} { .nodraw.$part configure -wraplength $room } }
+    foreach part {title why how then} { if {[winfo exists .nodraw.$part]} { .nodraw.$part configure -wraplength $room } }
 }
