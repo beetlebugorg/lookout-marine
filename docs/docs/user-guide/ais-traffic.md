@@ -124,8 +124,8 @@ your boat together. That does not end the tone. **Back to boat** takes the chart
 banner with no arrow beside **OK** has no place to show.
 
 When you do not answer and the danger ends, the banner stays, so that you learn of it
-later. It shows that the ship **is clear now**, and from when to when it was close. It is
-not red, and two low notes sound every 30 seconds until you press **OK**.
+later. It shows when the ship **was clear**, and from when to when it was close. It is not
+red, and two low notes sound every 30 seconds until you press **OK**.
 
 The same ship sounds again when it was clear of you for half a minute and comes back.
 
