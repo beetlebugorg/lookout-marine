@@ -10,7 +10,9 @@
 #
 # A view depends a little on the views before it, and on which tile came first: a name
 # moves by a part of a point. So the charts open anew at each place, and a place gets a
-# few tries until one picture is the same.
+# few tries until one picture is the same. With none it is still right when only a few
+# points have another shade, as at the edge of a name. A symbol, a number, or a line that
+# is missing gives a step of 100 and more.
 lassign $argv what out places
 set bad 0
 proc real {ms} { set end [expr {[clock milliseconds] + $ms}]; while {[clock milliseconds] < $end} { after 5 {set ::tick 1}; vwait ::tick } }
@@ -51,6 +53,24 @@ proc picture {lon lat scale} {
     puts "FAILED the picture never rests"
     exit 1
 }
+# How many points differ, and by how much at most, of 255
+proc apart {a b} {
+    foreach v {a b} { image create photo ::shot$v -data [set $v] }
+    set n 0
+    set most 0
+    foreach r [::shota data] s [::shotb data] {
+        if {$r eq $s} continue
+        foreach p $r q $s {
+            if {$p eq $q} continue
+            incr n
+            scan $p #%2x%2x%2x x y z
+            scan $q #%2x%2x%2x u v w
+            set most [expr {max($most, abs($x - $u), abs($y - $v), abs($z - $w))}]
+        }
+    }
+    image delete ::shota ::shotb
+    list $n $most
+}
 proc under {lon lat} {
     set ::got ""
     lookout::pick at $lon $lat -command {apply {{state value args} { set ::got [list $state $value] }}}
@@ -86,8 +106,10 @@ foreach {lon lat scale} $places {picture things} $seen {
     set at "place $n: $lon $lat 1:[format %.0f $scale]"
     for {set try 1} {$try <= 8} {incr try} { if {[set now [picture $lon $lat $scale]] eq $picture} break }
     if {$try > 8} {
-        incr bad
-        puts "FAILED $at has another picture"
+        lassign [apart $picture $now] points step
+        set right [expr {$points <= 1000 && $step <= 48}]
+        if {!$right} { incr bad }
+        puts "[expr {$right ? "note:" : "FAILED"}] $at has another picture, $points points by at most $step"
         foreach {way p} [list prepared $picture live $now] { set f [open $out/$n-$way.png wb]; puts -nonewline $f [binary decode base64 $p]; close $f }
     }
     set mine [under $lon $lat]
