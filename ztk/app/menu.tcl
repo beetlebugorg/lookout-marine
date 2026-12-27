@@ -53,12 +53,14 @@ proc menu::fill {m} {
     $m add command -label [expr {$night ? "Day" : "Night"}] -command screen::toggle
     Items $m {settings}
     $m add separator
-    Items $m {vessels goto fit}
     set phone [expr {[tk windowingsystem] in {uikit android}}]
+    # With no other menu for the chart, the scale has its line here.
+    set more [expr {!$phone && [tk windowingsystem] ne "aqua" && [winfo height .] >= 480}]
+    Items $m [list vessels goto {*}[expr {$more || [tk windowingsystem] eq "aqua" ? "" : "scale"}] fit]
     if {!$phone} { Items $m full }
     # A low window has no room for all of them. The pages of the charts and of the
     # settings have them too.
-    if {!$phone && [tk windowingsystem] ne "aqua" && [winfo height .] >= 480} {
+    if {$more} {
         $m add cascade -label "More for the chart" -menu [new $m.chart]
         Chart $m.chart
         Items $m {folder file about}
