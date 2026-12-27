@@ -380,7 +380,10 @@ test bar.strip-1 {the line has the scale at the left and one thing that the app 
     core::tell View
     drive::Settle
     lappend out [strip] [expr {"warn" in [ztk::class .bar.strip.words]}]
-    # The words of the app come first.
+    # Words that can stand for days do not hide it.
+    hud::status editions "NOAA has new editions" {page::open Charts}
+    drive::Settle
+    lappend out [strip]
     hud::status old "Old charts can miss a danger" {page::open Charts}
     drive::Settle
     lappend out [strip] [winfo ismapped .what] [crowded]
@@ -388,11 +391,13 @@ test bar.strip-1 {the line has the scale at the left and one thing that the app 
     lappend out [page::at]
     page::close
     hud::status old ""
+    drive::Settle
+    lappend out [strip]
     set ::core::overscale 1.0
     core::tell View
     drive::Settle
     lappend out [strip]
-} -cleanup { hud::status old "" } -result {1 {} {Zoomed in ×2.4 past the survey} 1 {Old charts can miss a danger} 0 {} Charts {}}
+} -cleanup { hud::status old ""; hud::status editions "" } -result {1 {} {Zoomed in ×2.4 past the survey} 1 {Zoomed in ×2.4 past the survey} {Old charts can miss a danger} 0 {} Charts {Zoomed in ×2.4 past the survey} {NOAA has new editions}}
 
 test bar.strip-2 {what is no danger is quiet, and a phone has its words at the top as before} -body {
     set out {}

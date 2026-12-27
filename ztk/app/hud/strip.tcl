@@ -4,8 +4,9 @@
 #   hud::strip W      makes the line. The screen puts the scale into it.
 #   hud::Strip        writes the words again
 #
-# First come the words of the app (hud::status), then the warning that the chart is
-# larger than its survey. What is about safety has the color of a warning. A press on
+# First come the words of the app that are about safety (hud::Dangerous), then the
+# warning that the chart is larger than its survey, and then all other words of the app
+# (hud::status). What is about safety has the color of a warning. A press on
 # the words opens the page that they are about, and one on the scale asks for another. The
 # line is low, so all of its height takes the press.
 
@@ -40,8 +41,9 @@ proc hud::Strip {} {
     variable over
     if {![winfo exists $strip]} return
     lassign [Status] text command
-    set danger [expr {$text eq "" ? $over ne "" : [Dangerous]}]
-    if {$text eq ""} { set text $over }
+    # A word that can stand for days, such as "NOAA has new editions", never hides it.
+    set danger [Dangerous]
+    if {!$danger && $over ne ""} { set text $over; set command {}; set danger 1 }
     set now [list $text $command $danger]
     if {$now eq $stripped} return
     set stripped $now
