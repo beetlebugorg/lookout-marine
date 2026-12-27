@@ -286,6 +286,17 @@ test chart.away-2 {the chart goes to another place between the finger and the ta
     touch up 0 120 130
     list [moves] $::events
 } -result {{} {}}
+test chart.away-4 {after a tap the chart leaves, and a second finger comes down elsewhere: nothing for the first} -setup screen -body {
+    touch down 0 120 130 up 0 120 130
+    set ::trip away
+    touch down 0 300 300 up 0 300 300
+    wait 350
+    set away $::events
+    # With no way the first tap is done when the second finger comes.
+    set ::trip 4
+    touch down 0 120 130 up 0 120 130 down 0 300 300
+    list $away $::events
+} -result {{} {ChartTap 120 130 touch}}
 test chart.away-3 {a finger still ends a long way, and moves the chart} -setup screen -body {
     set ::trip away
     set ::chart::glides 1

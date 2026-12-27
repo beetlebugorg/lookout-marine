@@ -369,23 +369,24 @@ proc chart::Tap {x y kind} {
     variable tap
     variable timer
     variable double
+    variable trip
     if {$caught} return
     if {$second} {
         set second 0
         ::lookout::chart zoom 1 -at [list $x $y]
         return
     }
-    set tap [list $x $y $kind]
+    set tap [list $x $y $kind $trip]
     set timer [after $double chart::Single]
 }
 
 proc chart::Single {} {
     variable tap
-    variable trip
     set t $tap
     Forget
-    # The chart can go to another place between the finger and now.
-    if {$t ne "" && [::lookout::chart trip] eq $trip} { Say ChartTap {*}$t }
+    # The chart can go to another place between the finger and now. The number is of
+    # this tap: a second finger that is down already has its own in `trip`.
+    if {$t ne "" && [::lookout::chart trip] eq [lindex $t 3]} { Say ChartTap {*}[lrange $t 0 2] }
 }
 
 # A finger comes down again while a tap waits: near it is the second tap, and

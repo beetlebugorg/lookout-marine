@@ -4,7 +4,7 @@
 # The core has the new view at once, and the screen shows the old one until the new
 # picture is there. A click in that time got a place of the new view, 24 km from the
 # one under the pointer.
-#: test chart.away-4 {a click right after a long jump names no place that the screen does not show}
+#: test chart.away-5 {a click right after a long jump names no place that the screen does not show}
 foreach f {app.tcl chart/gestures.tcl} { source [file join [file dirname [info script]] ../../app $f] }
 wm geometry . 800x600
 pack [lookout::view .chart] -fill both -expand 1
