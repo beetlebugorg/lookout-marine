@@ -498,11 +498,11 @@ test window.bar-1 {the bar of a wide window has the whole width and all parts bu
         set top [winfo rooty .bar]
         set wide [lmap id $::hud::cells { if {$id eq "zoom"} continue; winfo width .bar.numbers.$id }]
         list [expr {[winfo rootx .bar] == 6 && [winfo rootx .bar] + [winfo width .bar] == [winfo width .] - 6}] \
-            [list [inbar .scale] [inbar .follow] [winfo ismapped .bar.numbers.zoom]] [expr {$top + [winfo height .bar] == [winfo height .] - 6}] \
+            [list [inbar .follow] [winfo ismapped .bar.numbers.zoom]] [expr {$top + [winfo height .bar] == [winfo height .] - 6}] \
             [expr {[tcl::mathfunc::max {*}$wide] - [tcl::mathfunc::min {*}$wide] <= 1 && [lindex $wide 0] > 84}] \
             [expr {[winfo rootx .bar.turn] + [winfo width .bar.turn] > [winfo rootx .bar] + [winfo width .bar] - 24}]
     }
-} -result {{1 {1 1 1} 1 1 1} {1 {1 1 1} 1 1 1} {1 {1 1 1} 1 1 1}}
+} -result {{1 {1 1} 1 1 1} {1 {1 1} 1 1 1} {1 {1 1} 1 1 1}}
 
 test hud.raster-pill-7 {on a phone a long name is cut and "off" is whole, and a finger has 44 points} -body {
     set out {}

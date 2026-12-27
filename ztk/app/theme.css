@@ -33,6 +33,9 @@ Frame.card, Button.round, Frame.round {
     background: var(--card); border: 1px solid var(--edge); border-radius: 6px;
     box-shadow: 0 2px 10px var(--shade);
 }
+/* The scale on the chart (app/hud/scale.tcl). It never goes away. */
+.onchart { background: transparent; }
+
 /* The scale of a small window at rest */
 Frame.small.line { border-radius: 4px; }
 Frame.clear { background: transparent; }
@@ -58,7 +61,7 @@ Button.thin:disabled, Button.thin:disabled:hover { background: transparent; colo
 Button.thin.warn, Button.thin.warn:disabled { color: var(--warn); font-weight: 700; }
 Label.unit { font-size: 15px; font-weight: 600; color: var(--soft); }
 Label.age { font-size: 13px; font-weight: 700; }
-:root.slim Frame.numbers Label.name { font-size: 12px; }
+:root.slim Frame.numbers Label.name, :root.slim Frame.fix Label.name { font-size: 12px; }
 :root.slim Frame.numbers Label.age { font-size: 11px; }
 :root.slim Frame.numbers Label.unit { font-size: 13px; }
 Label.old { font-weight: 400; color: var(--soft); }
@@ -89,13 +92,18 @@ Button.off { color: var(--warn); }
 Button.word { color: var(--go); padding: 0 10px; min-height: 44px; }
 /* "Back to boat" in the bar */
 Button.round.inbar { box-shadow: none; }
-:root.slim Button.round.inbar { min-width: 44px; }
+/* In the line at the foot of a narrow window */
+Button.round.inbar.foot, Button.foot { min-width: 44px; min-height: 44px; border: 0; padding: 0; }
+Button.round.inbar.foot { border-radius: 0 0 0 5px; }
+Button.foot { border-radius: 0 0 5px 0; }
 /* The position in the bar: a table of two lines (app/hud/fix.tcl) */
 Frame.fix { background: transparent; border: 0; }
 Label.place { font-size: 20px; font-weight: 700; border-radius: 4px; outline: 3px solid transparent; }
 Label.place:focus-visible { outline-color: var(--go); }
-Label.place.large { font-size: 27px; }
-Label.place.large.slim { font-size: 23px; }
+/* One small line at the foot of the bar */
+Label.place.foot { font-size: 14px; font-weight: 600; }
+Label.place.foot.slim { font-size: 13px; }
+Label.place.foot.tight { font-size: 12px; }
 Label.place.low { font-size: 17px; }
 Label.place.lost { color: var(--warn); }
 Label.place.none { color: var(--go); }
@@ -107,9 +115,9 @@ Label.here.slim { font-size: 22px; }
 /* The choice of the numbers (app/hud/change.tcl) */
 Button.chip { min-height: 48px; padding: 0 14px; font-size: 15px; }
 Frame.loose { background: var(--press); border-radius: 2px; outline: 5px solid var(--press); }
+/* The line at the foot has no room for a wide edge. */
+Frame.fix.loose { background: var(--press); outline: 0px solid transparent; }
 Frame.away { opacity: 0.35; }
-/* The line that says that the bar has more (app/hud/tuck.tcl) */
-Frame.grab { background: var(--soft); border-radius: 2px; opacity: 0.8; }
 Frame.gap { background: var(--go); border-radius: 2px; }
 /* A button with its word below the icon, in the card of a resting finger */
 Button.nav { min-width: 84px; min-height: 60px; font-size: 13px; border-radius: 6px; }

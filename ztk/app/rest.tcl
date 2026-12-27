@@ -245,8 +245,10 @@ proc rest::Place {} {
     if {[winfo exists .alert]} { Call; return }
     set n .bar.numbers
     foreach w {.what .picture} { if {[screen::Placed $w]} { place forget $w } }
-    grid forget .bar.turn $n.zoom
-    if {[winfo manager .follow] eq "grid"} { grid forget .follow }
+    grid forget $n.zoom
+    if {[winfo manager .bar.turn] ne ""} { [winfo manager .bar.turn] forget .bar.turn }
+    if {[winfo manager .follow] in {grid pack}} { [winfo manager .follow] forget .follow }
+    foreach side {left right} { pack forget .bar.strip.$side }
     if {[winfo exists $n.ruleend]} { grid forget $n.ruleend }
     lassign [screen::Room [winfo width .chart] [winfo height .chart]] x0 y0 x1 y1
     # The bar keeps its form and all of its numbers, and it is only as wide as they
@@ -256,11 +258,11 @@ proc rest::Place {} {
     update idletasks
     # The update can have ended the rest.
     if {!$on} return
-    set wide [expr {min($x1 - $x0, $x1 - $x0 >= $::screen::single - 12 ? max([winfo reqwidth $n] + 14, [winfo reqwidth .scale] + 40 + [font measure [letters 13 bold] [.bar.strip.words cget -text]]) : $x1 - $x0)}]
+    set wide [expr {min($x1 - $x0, $x1 - $x0 >= $::screen::single - 12 ? max([winfo reqwidth $n] + 14, 30 + [font measure [letters 13 bold] [.bar.words cget -text]]) : $x1 - $x0)}]
     set bar [screen::High]
     set high $bar
     set above {}
-    foreach w .credit { if {[screen::Placed $w]} { lappend above $w; incr high [expr {[winfo reqheight $w] + 6}] } }
+    foreach w {.scale .credit} { if {[screen::Placed $w]} { lappend above $w; incr high [expr {[winfo reqheight $w] + 6}] } }
     set boat ""
     if {[dict get [::lookout::boat position] state] eq "live"} {
         variable where

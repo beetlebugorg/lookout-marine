@@ -76,7 +76,7 @@ test boat.numbers-4 {a sensor that has no value now shows none, and the other nu
 } -result {11.7 090° {– –} {– –} {– –} 5.1 11.7 090° {– –} {– –} {– –} 5.1}
 
 proc fix {} { string map {\n " "} [[fix_seen] cget -text] }
-proc fix_seen {} { return .bar.numbers.fix.text }
+proc fix_seen {} { return .bar.fix.text }
 proc cut {w} { expr {[winfo width $w] < [winfo reqwidth $w] || [winfo height $w] < [winfo reqheight $w]} }
 
 test hud.position-2 {it is the boat, and not the middle of the chart} -body {
@@ -109,7 +109,7 @@ test hud.no-gps-1 {a silent source says for how long, and shows no old position}
     set ::core::fix {state live lon -76.4596 lat 38.9671}
     core::tell Boat
     lappend out [fix] [lindex [ztk::announce] end] [drive::sees "Back to boat"]
-} -result {{No position for 5 s} {No position} 1 {No position for 40 s} {} {No position for 40 s} {} {Boat data} {38° 58.212' N 76° 27.978' W} {The position is back} 1}
+} -result {{No position for 5 s} {No position} 1 {No position for 40 s} {} {No position for 40 s} {} {Boat data} {38° 58.212' N   76° 27.978' W} {The position is back} 1}
 
 test hud.no-gps-late {a window that stood still for a time counts from the last position, as the speed does} -body {
     screen_on phone
@@ -486,9 +486,9 @@ test hud.scale-bar-1 {the bar has the length that its text says} -body {
     foreach n {1000 7300 25000 180000 4000000} {
         set ::core::scale $n
         core::tell View
-        lassign [.scale.distance cget -text] number unit
+        lassign [hud::said distance] number unit
         set meters [expr {$number * ($unit eq "km" ? 1000 : 1)}]
-        set length [winfo width .scale.bar]
+        set length [expr {[lindex [.scale coords [lindex [.scale find all] 0]] 4] - 2}]
         if {abs($length * $n * 0.0002645 / $meters - 1) > 0.01 || $length > 131} { lappend wrong $n $length $meters }
     }
     set wrong
@@ -684,7 +684,7 @@ test overlay.pin-4 {a person who reads further down stays there, and a closed ca
     drive::click "Close the report"
     set n [llength [core::calls {pick *}]]
     wait 1300
-    lappend out [expr {[llength [core::calls {pick *}]] - $n}] [lmap id [after info] { if {[lindex [after info $id] 0] eq "tuck::Now"} continue; set id }]
+    lappend out [expr {[llength [core::calls {pick *}]] - $n}] [after info]
 } -result {1 1 0 {}}
 
 test pick.open-3 {text of a vessel is never a script} -body {
@@ -776,7 +776,7 @@ test pick.line-3 {with a report open, the distance from the cross to the boat is
     crossover [list $water]
     cardpress
     set seen {}
-    set say { lappend seen [list [lindex $::hud::where 1] [regexp {from the boat} [dict get [ztk::accessible .bar.numbers.fix.text] -name]]] }
+    set say { lappend seen [list [lindex $::hud::where 1] [regexp {from the boat} [dict get [ztk::accessible .bar.fix.text] -name]]] }
     eval $say
     set ::core::fix {state lost}
     core::tell Boat; drive::Settle
@@ -1048,7 +1048,7 @@ test pick.hold-3 {the next touch, a move of the chart, and Escape close the card
     screen_on phone follow off objects [list $light]
     at_rest
     set out {}
-    foreach how {{tap 100 200} {event generate .chart <<ChartMoved>> -data touch} screen::Escape {drive::click "Change the scale"; goto::close}} {
+    foreach how {{tap 100 200} {event generate .chart <<ChartMoved>> -data touch} screen::Escape {goto::scale; goto::close}} {
         rest_at 180 400
         lappend out [hold::shown]
         eval $how
@@ -1281,9 +1281,9 @@ test chart.goto-3 {a minus in a field does not zoom the chart} -body {
     lappend out [llength [core::calls {chart zoom *}]]
 } -result {0 1}
 
-test chart.scale-entry-1 {a press on the scale asks for another one} -body {
+test chart.scale-entry-1 {the command asks for another scale} -body {
     screen_on phone scale 50000.0
-    drive::click "Change the scale"
+    goto::scale
     drive::fill Scale "1:25k"
     set out [list [.goto.sub cget -text]]
     drive::click Show
@@ -1292,7 +1292,7 @@ test chart.scale-entry-1 {a press on the scale asks for another one} -body {
 
 test chart.scale-entry-2 {a wrong scale says so, and the five known ones are one press} -body {
     screen_on computer scale 24000.0
-    drive::click "Change the scale"
+    goto::scale
     drive::fill Scale abc
     drive::click Show
     set out [list [.goto.sub cget -text] [core::calls {chart zoom *}]]
@@ -1433,20 +1433,20 @@ test alarm.banner-place {the words of the app stand in the bar, and no alarm mov
         wm geometry . $size
         hud::status old "Old charts can miss a danger"
         drive::Settle
-        set was [box .bar.strip.words]
+        set was [box .bar.words]
         set seen {}
         foreach alerts [list [list [danger 1 alarm]] [list [danger 1 alarm] [danger 2 alarm]] [list [danger 1 alarm] [danger 2 alarm] [danger 3 warning]]] {
             set ::core::alerts $alerts
             core::tell Alerts
             drive::Settle
             lassign [box .alert] ax ay ax1 ay1
-            lappend seen [expr {[box .bar.strip.words] eq $was}] [expr {$ay1 <= [lindex $was 1]}] [expr {abs(($ax + $ax1) / 2.0 - [winfo width .] / 2.0) <= 1}]
+            lappend seen [expr {[box .bar.words] eq $was}] [expr {$ay1 <= [lindex $was 1]}] [expr {abs(($ax + $ax1) / 2.0 - [winfo width .] / 2.0) <= 1}]
         }
         lappend out [lsort -unique $seen]
         # The banner goes to the foot, and the words stay.
         set ::core::danger [list vessel [list [expr {[winfo width .] / 2}] 100]]
         wait 3300
-        lappend out $::alarm::side [expr {[box .bar.strip.words] eq $was}]
+        lappend out $::alarm::side [expr {[box .bar.words] eq $was}]
         set ::core::danger {}
         set ::core::alerts {}
         core::tell Alerts
@@ -1465,7 +1465,7 @@ test alarm.banner-whole {the words of the app are whole in the bar of the smalle
         wm geometry . $size
         hud::status old "Old charts can miss a danger"
         drive::Settle
-        lappend out [strip] [expr {[winfo width .bar.strip.words] >= [winfo reqwidth .bar.strip.words]}] [wrong]
+        lappend out [strip] [expr {[winfo width .bar.words] >= [winfo reqwidth .bar.words]}] [wrong]
         hud::status old ""
     }
     lsort -unique $out
@@ -4079,7 +4079,7 @@ test window.loader-2 {the line in the bar says the work on the first charts, als
     drive::Settle
     walk 300
     lappend out [.what.name cget -text] [strip] [wrong]
-    .bar.strip.words invoke
+    .bar.words invoke
     drive::Settle
     lappend out [page::at]
 } -result {{} {Preparing charts, 120 of 939} 0 {} {Depth 1.8 to 3.6 m} {Preparing charts, 120 of 939} {} Charts}

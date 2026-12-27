@@ -25,7 +25,7 @@ set pictures {
         .bar.numbers.speed  "Speed"     "How fast the boat goes over the ground."
         .bar.numbers.depth  "Depth"     "What the depth sounder of the boat measures."
         .bar.numbers.course "Course"    "Where the boat goes, from true north."
-        .bar.numbers.fix    "Position"  "Where your boat is. Without a boat: \"Connect a GPS\"."
+        .bar.fix    "Position"  "Where your boat is. Without a boat: \"Connect a GPS\"."
         .bar.turn           "Menu"      "Everything that the app can do."
     }}
     phone {390 720 1 {
@@ -34,7 +34,7 @@ set pictures {
         cross        "Cross"         "Marks the middle. Move the chart until a thing is under it."
         .scale       "Scale"         "How long this bar is on the water. A press changes it."
         .follow      "Back to boat"  "Brings your boat back into view, and follows it."
-        .bar.numbers.fix    "Position"  "Of the cross, or of your boat. The word before it says which."
+        .bar.fix    "Position"  "Of the cross, or of your boat. The word before it says which."
         .bar.numbers.speed  "Numbers"   "Speed, depth, and course, or the numbers that you choose."
         .bar.turn    "Menu"          "Everything that the app can do."
     }}
