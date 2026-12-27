@@ -24,7 +24,7 @@ proc wrong {} {
     set out {}
     set seen {}
     foreach w {.bar .tray .scale .zoom .follow .compass .report .note .what .alert} {
-        if {![winfo exists $w] || ![winfo ismapped $w]} continue
+        if {![winfo exists $w] || ![winfo ismapped $w] || [inbar $w]} continue
         lassign [box $w] x y r b
         if {$x < 0 || $y < 0 || $r > [winfo width .] || $b > [winfo height .]} { lappend out "$w is outside" }
         foreach {v x2 y2 r2 b2} $seen { if {$x < $r2 && $x2 < $r && $y < $b2 && $y2 < $b} { lappend out "$w lies on $v" } }
@@ -433,7 +433,7 @@ test chart.zoom-buttons-1 {the two buttons zoom one level} -body {
     core::calls {chart zoom *}
 } -result {{chart zoom 1} {chart zoom -1}}
 
-test chart.follow-1 {"Back to boat" when the chart left it, and a round button when it follows} -body {
+test chart.follow-1 {"Back to boat" when the chart left it, and a quiet button when it follows} -body {
     screen_on computer
     drive::click "Back to boat"
     set ::core::follow on
@@ -495,7 +495,7 @@ test hud.scale-bar-1 {the bar has the length that its text says} -body {
 } -result {}
 
 test hud.overscale-1 {the warning is there only when the chart is too large} -body {
-    screen_on computer
+    screen_on phone
     set out [winfo ismapped .scale.over]
     set ::core::overscale 1.8
     core::tell View
@@ -506,7 +506,7 @@ test hud.overscale-1 {the warning is there only when the chart is too large} -bo
 } -result {0 {Zoomed in ×1.8 past the survey} 0}
 
 test hud.overscale-2 {fingers that rest near the limit do not make the warning blink} -body {
-    screen_on computer
+    screen_on phone
     set out {}
     foreach n {1.04 1.06 1.04 1.06 1.01 1.05 1.0 1.04} {
         set ::core::overscale $n
@@ -1428,7 +1428,7 @@ test alarm.banner-5 {other words come into the banner in place: OK stays, and a 
 # comes below that row in each window.
 test alarm.banner-place {the words of the app stand in the middle of the top row, and no alarm moves them} -body {
     set out {}
-    foreach size {1280x800 390x844} {
+    foreach size {700x900 390x844} {
         screen_on computer
         wm geometry . $size
         hud::status old "Old charts can miss a danger"
@@ -1463,7 +1463,7 @@ test alarm.banner-place {the words of the app stand in the middle of the top row
 # 2026-12-25): the middle has less room at its right than at its left there.
 test alarm.banner-whole {the words of the app are whole in the smallest phone, and still in the middle where they fit} -body {
     set out {}
-    foreach size {360x640 390x844 800x480} {
+    foreach size {360x640 390x844 700x480} {
         screen_on computer
         wm geometry . $size
         hud::status old "Old charts can miss a danger"
@@ -2948,7 +2948,7 @@ test app.access-1 {each control has a name, and is large enough for a finger} -b
         pick::ask 200 300
         start::show
         page::open "Boat data"
-        lappend out [drive::unnamed] [drive::small]
+        lappend out [drive::unnamed] [small]
     }
     set out
 } -result {{} {} {} {}}
@@ -3546,7 +3546,7 @@ test settings.live-1 {each page has controls with names and sizes for a finger, 
         screen_on phone languages {jpn zho}
         page::open $page
         update
-        lappend out [drive::unnamed] [drive::small]
+        lappend out [drive::unnamed] [small]
     }
     set out
 } -result {{} {} {} {} {} {} {} {} {} {}}
@@ -3580,7 +3580,7 @@ test settings.open-3 {each kind of row gives its value to its command} -body {
     drive::click "Depth: less"
     drive::click Feet
     drive::click More -role button
-    list $::got [drive::small] [drive::unnamed]
+    list $::got [small] [drive::unnamed]
 } -result {{on 1 step 1 step -1 pick ft to} {} {}}
 
 test library.list-2 {a bar shows how many charts are for each scale} -body {
@@ -3648,18 +3648,13 @@ test library.count-1 {beside a page of a wide window a person sees the count, an
         hud::status ready "Preparing charts, 120 of 490"
         page::open Boat
         drive::Settle
-        set is [winfo ismapped .what]
-        lappend out $is
-        if {$is} {
-            lassign [box .what] x y x1 y1
-            lappend out [expr {$x1 <= [lindex [box .page] 0] - 8 && $x1 <= [lindex [box .compass] 0] - 8}] [wrong]
-        }
+        lappend out [strip] [drive::sees "Preparing charts, 120 of 490"] [wrong]
         page::close
         hud::status ready ""
         drive::Settle
     }
     set out
-} -result {1 1 {} 1 1 {} 0}
+} -result {{Preparing charts, 120 of 490} 1 {} {Preparing charts, 120 of 490} 1 {} {} 0 {}}
 
 test library.old-1 {a chart of an older Lookout says so at the top and on its page, as long as it is on} -body {
     set out {}

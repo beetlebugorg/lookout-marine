@@ -46,6 +46,14 @@ Label.name { font-size: 13px; font-weight: 600; color: var(--soft); }
 Label.big { font-size: 34px; font-weight: 700; }
 /* A phone of 320 points, and a phone on its side */
 Label.big.slim, Label.big.low { font-size: 28px; }
+/* Beside the position in a wide window: as high as its two lines */
+Label.big.tall { font-size: 41px; }
+Label.big.tall.low { font-size: 33px; }
+/* The line at the foot of the bar (app/hud/strip.tcl) */
+Label.thin, Button.thin { font-size: 12px; font-weight: 500; color: var(--soft); }
+Button.thin { min-height: 31px; padding: 0 8px; border-radius: 4px; }
+Button.thin:disabled, Button.thin:disabled:hover { background: transparent; color: var(--soft); opacity: 1; }
+Button.thin.warn, Button.thin.warn:disabled { color: var(--warn); font-weight: 700; }
 Label.unit { font-size: 15px; font-weight: 600; color: var(--soft); }
 Label.age { font-size: 13px; font-weight: 700; }
 Label.old { font-weight: 400; color: var(--soft); }
@@ -74,7 +82,8 @@ Button.picture { min-height: 44px; font-size: 14px; border-radius: 6px; padding:
 Button.off { color: var(--warn); }
 /* "Later" in the place of the cross, in the steps of the first start */
 Button.word { color: var(--go); padding: 0 10px; min-height: 44px; }
-Button.wide { min-width: 176px; }
+/* "Back to boat" in the bar */
+Button.round.inbar { box-shadow: none; }
 /* The position in the bar: a table of two lines (app/hud/fix.tcl) */
 Frame.fix { background: transparent; border: 0; }
 Label.place { font-size: 20px; font-weight: 700; border-radius: 4px; outline: 3px solid transparent; }
@@ -110,6 +119,8 @@ Button.on, Button.main { background: var(--go); border: 1px solid var(--go); col
 Button.on:hover, Button.main:hover { background: var(--go); }
 /* Two buttons in one round frame */
 Button.half { min-width: 50px; min-height: 54px; border-radius: 6px; }
+/* In a cell of the bar, also on a phone of 320 points */
+Button.half.cell { min-width: 38px; min-height: 44px; padding: 0; }
 
 Frame.fade { background: linear-gradient(to bottom, var(--clear), var(--card)); }
 Text.report { background: var(--card); color: var(--ink); border: none; font-size: 16px; outline: none; }

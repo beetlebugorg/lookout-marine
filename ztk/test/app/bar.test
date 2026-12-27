@@ -22,7 +22,7 @@ proc crowded {} {
     update idletasks
     set bad {}
     set seen {}
-    foreach w [list .bar.numbers.fix.text .bar.numbers.fix.who .bar.turn {*}[concat {*}[lmap id $::hud::cells { list .bar.numbers.$id.name .bar.numbers.$id.value .bar.numbers.$id.unit .bar.numbers.$id.age }]]] {
+    foreach w [list .bar.numbers.fix.text .bar.numbers.fix.who .bar.turn .bar.numbers.zoom.out .bar.numbers.zoom.in {*}[expr {[inbar .scale] ? ".scale .follow .bar.strip.words" : ""}] {*}[concat {*}[lmap id $::hud::cells { if {$id eq "zoom"} continue; list .bar.numbers.$id.name .bar.numbers.$id.value .bar.numbers.$id.unit .bar.numbers.$id.age }]]] {
         if {![winfo ismapped $w]} continue
         lassign [box $w] x y r b
         if {[winfo width $w] < [winfo reqwidth $w] || $r > [lindex [box .bar] 2]} { lappend bad "$w is cut" }
@@ -50,7 +50,7 @@ test bar.form-1 {speed, depth, and the position are there at each size, whole, o
 
 test bar.form-2 {a wide window has one line and more numbers, a narrow one has the position below three numbers} -body {
     lmap size {390x844 1024x768 1920x1080} { bar $size; list $::hud::cells [expr {[winfo rooty .bar.numbers.fix] > [winfo rooty .bar.numbers.speed]}] }
-} -result {{{speed depth wind} 1} {{speed depth wind course heading water} 0} {{speed depth wind course heading water warmth} 0}}
+} -result {{{speed depth wind} 1} {{speed depth wind course zoom} 0} {{speed depth wind course heading water warmth zoom} 0}}
 
 test bar.form-3 {a boat with no wind has its course there, and no empty places} -body {
     bar 390x844
@@ -161,7 +161,7 @@ test bar.old-1 {the age of each number is whole at each size, on nothing else, a
         foreach {age says} {47 {45 s}  95 {1 min}  3560 {59 min}  86000 {23 h}} {
             aged $size $age
             foreach x [crowded] { lappend bad "$size $says $x" }
-            foreach id $::hud::order {
+            foreach id [lsearch -all -inline -exact -not $::hud::order zoom] {
                 set f .bar.numbers.$id
                 if {[$f.age cget -text] ne $says || ![winfo ismapped $f.age] || "old" ni [ztk::class $f.value] || [$f.name cget -text] eq ""} { lappend bad "$size $id $says" }
                 foreach part {name value unit age} { if {[winfo x $f.$part] + [winfo reqwidth $f.$part] > [winfo width $f]} { lappend bad "$size $id $says: $part is out of its place, [winfo x $f.$part] + [winfo reqwidth $f.$part] in [winfo width $f]" } }
@@ -338,7 +338,7 @@ test bar.change-3 {the tray stands above the bar in the window, each thing in it
         drive::Settle
         lassign [box .tray] x y r b
         if {$x < 0 || $y < 0 || $r > [winfo width .] || $b > [winfo rooty .bar]} { lappend bad "$size $x $y $r $b" }
-        lappend bad {*}[drive::small]
+        lappend bad {*}[small]
         page::open Settings
         if {[change::on]} { lappend bad "$size stays" }
     }
@@ -359,7 +359,7 @@ test bar.page-3 {beside an open page nothing is cut by the page, and nothing lie
             update idletasks
             set seen {}
             foreach w {.page .bar .scale .follow .zoom .compass .picture} {
-                if {![winfo exists $w] || ![winfo ismapped $w]} continue
+                if {![winfo exists $w] || ![winfo ismapped $w] || [inbar $w]} continue
                 lassign [box $w] x y r b
                 foreach {v x2 y2 r2 b2} $seen { if {$x < $r2 && $x2 < $r && $y < $b2 && $y2 < $b} { lappend bad "$size $name: $w lies on $v" } }
                 lappend seen $w $x $y $r $b
@@ -370,3 +370,90 @@ test bar.page-3 {beside an open page nothing is cut by the page, and nothing lie
     set bad
 } -result {}
 
+
+# ---- The thin line of a wide window, and the parts that stand in the bar
+
+test bar.strip-1 {the line has the scale at the left and one thing that the app says at the right, and a press opens its page} -body {
+    bar 1280x800
+    set out [list [inbar .scale] [strip]]
+    set ::core::overscale 2.4
+    core::tell View
+    drive::Settle
+    lappend out [strip] [expr {"warn" in [ztk::class .bar.strip.words]}]
+    # The words of the app come first.
+    hud::status old "Old charts can miss a danger" {page::open Charts}
+    drive::Settle
+    lappend out [strip] [winfo ismapped .what] [crowded]
+    drive::click "Old charts can miss a danger"
+    lappend out [page::at]
+    page::close
+    hud::status old ""
+    set ::core::overscale 1.0
+    core::tell View
+    drive::Settle
+    lappend out [strip]
+} -cleanup { hud::status old "" } -result {1 {} {Zoomed in ×2.4 past the survey} 1 {Old charts can miss a danger} 0 {} Charts {}}
+
+test bar.strip-2 {what is no danger is quiet, and a phone has its words at the top as before} -body {
+    set out {}
+    foreach size {1280x800 390x844} {
+        bar $size
+        hud::status ready "Preparing charts, 120 of 490"
+        drive::Settle
+        lappend out [strip] [expr {"warn" in [ztk::class .bar.strip.words]}] [winfo ismapped .what] [winfo ismapped .bar.strip]
+        hud::status ready ""
+    }
+    set out
+} -result {{Preparing charts, 120 of 490} 0 0 1 {} 0 1 0}
+
+test bar.strip-3 {all is whole at each wide size, with the longest words, and with larger text of the system} -body {
+    set bad {}
+    foreach scale {1.0 1.3 2.0} {
+        foreach size {800x480 844x390 820x1180 1024x768 1280x800 1920x1080} {
+            bar $size
+            proc ::letters::scale {} "return $scale"
+            letters::look
+            set ::core::overscale 12.4
+            set ::core::scale 12500000.0
+            core::tell View
+            drive::Settle
+            foreach x [crowded] { lappend bad "$scale $size $x" }
+        }
+    }
+    join $bad \n
+} -setup { rename ::letters::scale ::letters::Scale } -cleanup { rename ::letters::scale ""; rename ::letters::Scale ::letters::scale; letters::look } -result {}
+
+test bar.boat-1 {the button of the boat is filled only when a press brings the chart back, and with no boat it does nothing} -body {
+    bar 1280x800
+    set out {}
+    foreach {follow fix} {off "" on "" off {state none}} {
+        set ::core::follow $follow
+        if {$fix ne ""} { set ::core::fix $fix }
+        core::tell Follow Boat
+        drive::Settle
+        lappend out [inbar .follow] [expr {"on" in [ztk::class .follow]}] [.follow cget -state]
+    }
+    set out
+} -result {1 1 normal 1 0 normal 1 0 disabled}
+
+test bar.zoom-1 {the buttons for the zoom go to another place in the bar, out of it, and into the bar of a phone} -body {
+    bar 1280x800
+    drive::click "Zoom in"
+    set out [list [core::calls {chart zoom ?}]]
+    change::show
+    drive::Settle
+    drag .bar.numbers.zoom.in {*}[middle .bar.numbers.speed]
+    lappend out [lsearch $::hud::cells zoom] [core::calls {chart zoom ?}]
+    drag .bar.numbers.zoom.in {*}[middle .chart]
+    lappend out [lsearch $::hud::cells zoom]
+    drive::click Done
+    lappend out [drive::sees "Zoom in"] [winfo ismapped .zoom]
+    bar 390x844
+    lappend out [drive::sees "Zoom in"]
+    change::show
+    drive::Settle
+    drive::click "Zoom buttons"
+    drive::click Done
+    drive::click "Zoom out"
+    lappend out $::hud::cells [lindex [core::calls {chart zoom *}] end] [crowded]
+} -result {{{chart zoom 1}} 0 {{chart zoom 1}} -1 0 0 0 {speed depth wind zoom} {chart zoom -1} {}}

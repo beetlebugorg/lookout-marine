@@ -6,6 +6,9 @@
 #   hud::chosen ?IDS?         what a person chose, or "" for the choice of the app
 #   hud::title ID             the name of a number
 #
+# The buttons for the zoom are one of them, with the id `zoom`. A person who takes
+# them out has none.
+#
 # With no choice the bar has what the boat sends, in the order of `order`, as many as
 # it has room for. A choice is shown whole, in more lines when it needs them.
 #
@@ -33,12 +36,14 @@ namespace eval hud {
         warmth {"Water temp." environment.water.temperature 1 warmth °C}
     }
     # Where a short name says too little: for a screen reader, and in the choice
-    variable long {speed "Speed over ground" wind "True wind" apparent "Apparent wind" course "Course over ground" heading "Heading" depth "Depth" water "Speed through the water" warmth "Temperature of the water"}
+    variable long {speed "Speed over ground" wind "True wind" apparent "Apparent wind" course "Course over ground" heading "Heading" depth "Depth" zoom "Zoom buttons" water "Speed through the water" warmth "Temperature of the water"}
     # The name while an age stands beside it in a narrow cell
     variable tighter {apparent App. heading Hdg water Water warmth Temp.}
-    variable order {speed depth wind apparent course heading water warmth}
+    variable order {speed depth wind apparent course heading water warmth zoom}
     # These three are there also when the boat does not send them.
     variable always {speed depth course}
+    # 1 when the choice of the app has the buttons for the zoom (app/screen.tcl)
+    variable zooms 0
 }
 
 proc hud::title {id} { variable long; dict get $long $id }
@@ -58,6 +63,7 @@ proc hud::shows {most} {
     variable states
     set mine [chosen]
     if {$mine ne ""} { return $mine }
+    variable zooms
     set sent [lmap id $order { if {[dict getdef $states $id none] eq "none"} continue; set id }]
     # One wind is enough for a choice of the app.
     if {"wind" in $sent} { set sent [lmap id $sent { if {$id eq "apparent"} continue; set id }] }
@@ -65,7 +71,7 @@ proc hud::shows {most} {
     set all $sent
     foreach id $always { if {[llength $all] < max(3, $most) && $id ni $all} { lappend all $id } }
     set all [lmap id $order { if {$id ni $all} continue; set id }]
-    lrange $all 0 $most-1
+    concat [lrange $all 0 $most-1] [expr {$zooms ? "zoom" : ""}]
 }
 
 proc hud::numbers {w} {
@@ -89,6 +95,7 @@ proc hud::numbers {w} {
         grid columnconfigure $f 2 -weight 1
         ztk::accessible $f.value -name [title $id]
     }
+    zoomcell $w.zoom
     app::on $w <<LookoutBoat>> hud::Numbers
     app::on $w <<LookoutMariner>> hud::Numbers
     Numbers

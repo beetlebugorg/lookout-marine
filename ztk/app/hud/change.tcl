@@ -27,7 +27,7 @@ proc change::show {} {
     destroy .tray
     frame .tray
     foreach class {card tray} { ztk::class .tray add $class }
-    label .tray.title -justify left -anchor w -text "Drag the numbers into the bar, out of it, or to another place in it"
+    label .tray.title -justify left -anchor w -text "Drag them into the bar, out of it, or to another place in it"
     ztk::class .tray.title add word
     frame .tray.all
     ztk::class .tray.all add clear
@@ -77,7 +77,7 @@ proc change::Add {id {at end}} {
 # One number stays: an empty bar would be the choice of the app again.
 proc change::Take {id} {
     set ids [lsearch -all -inline -exact -not [Now] $id]
-    if {$ids ne ""} { Keep $ids }
+    if {[lsearch -exact -not $ids zoom] >= 0} { Keep $ids }
 }
 
 proc change::Fill {} {
@@ -93,7 +93,7 @@ proc change::Fill {} {
         app::class .bar.numbers.$id remove loose
         # The short name, where large text has no room for the long one
         $b configure -text [hud::title $id]
-        if {[winfo reqwidth $b] > $width} { $b configure -text [lindex [dict get $::hud::data $id] 0] }
+        if {[winfo reqwidth $b] > $width} { $b configure -text [lindex [dict getdef $::hud::data $id Zoom] 0] }
         set w [winfo reqwidth $b]
         if {$x && $x + $w > $width} { set x 0; incr row }
         place $b -x $x -y [expr {$row * 54 + 3}]
@@ -110,7 +110,7 @@ proc change::Place {x0 x1 above} {
     place .tray -x $x0 -y $above -anchor sw -width [expr {$x1 - $x0}]
     # The words and the two buttons share a line where they have room.
     set one [expr {$x1 - $x0 >= $::screen::single - 12 && ![letters::huge]}]
-    .tray.title configure -wraplength [expr {$x1 - $x0 - ($one ? 260 : 30)}]
+    .tray.title configure -wraplength [expr {$x1 - $x0 - ($one ? 290 : 30)}]
     grid .tray.title -row 0 -column 0 -columnspan [expr {$one ? 1 : 3}] -sticky ew -padx 13 -pady 10
     grid .tray.auto -row [expr {$one ? 0 : 2}] -column 1 -sticky e -pady [expr {$one ? 8 : {2 10}}]
     grid .tray.done -row [expr {$one ? 0 : 2}] -column 2 -sticky e -padx {8 9} -pady [expr {$one ? 8 : {2 10}}]

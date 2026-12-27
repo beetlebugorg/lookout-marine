@@ -87,6 +87,7 @@ proc hud::named {title about holds} {
 proc hud::status {who text {command ""}} {
     variable statuses
     if {$text eq ""} { dict unset statuses $who } else { dict set statuses $who [list $text $command] }
+    Strip
     Say
 }
 
@@ -104,6 +105,13 @@ proc hud::called {} {
 proc hud::Status {} {
     variable statuses
     foreach who {ready chart old editions notice} { if {[dict exists $statuses $who]} { return [dict get $statuses $who] } }
+}
+
+# 1 when the words of the app now are about safety
+proc hud::Dangerous {} {
+    variable statuses
+    foreach who {ready chart old editions notice} { if {[dict exists $statuses $who]} { return [expr {$who eq "old"}] } }
+    return 0
 }
 
 proc hud::Press {} {

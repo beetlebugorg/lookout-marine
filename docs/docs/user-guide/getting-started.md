@@ -152,8 +152,8 @@ beetle tells what Lookout does, such as **Opening your charts…**.
 ## Finding your water
 
 - Press the three lines in the bar, and choose **Go to a place…**. Type a position such as `38 58.3 N 76 27.7 W`.
-- Or connect your instruments, and press **Back to boat**. In a small window, this button
-  has only the outline of a boat.
+- Or connect your instruments, and press **Back to boat**, the button
+  with the outline of a boat.
 
 At the next start, the chart opens where you left it.
 

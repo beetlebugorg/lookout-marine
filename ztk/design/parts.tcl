@@ -19,7 +19,7 @@ source [file join [file dirname [file normalize [info script]]] ../app/main.tcl]
 set pictures {
     wide {1100 700 0 {
         .compass     "Compass"       "Shows north. A press turns the chart back to it."
-        .zoom        "Zoom buttons"  "Closer, and farther away. Only on a large window."
+        .bar.numbers.zoom  "Zoom buttons"  "Closer, and farther away."
         .scale       "Scale"         "How long this bar is on the water, and the scale of the chart. A press changes it."
         .follow      "Back to boat"  "Brings your boat back into view, and follows it."
         .bar.numbers.speed  "Speed"     "How fast the boat goes over the ground."

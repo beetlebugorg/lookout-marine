@@ -244,12 +244,13 @@ proc rest::Place {} {
     if {!$on} { if {[winfo exists .rest]} { raise .rest }; return }
     if {[winfo exists .alert]} { Call; return }
     set n .bar.numbers
-    foreach w {.zoom .what .picture .follow} { place forget $w }
-    grid forget .bar.turn
+    foreach w {.zoom .what .picture .follow} { if {[screen::Placed $w]} { place forget $w } }
+    grid forget .bar.turn $n.zoom
+    if {[winfo manager .follow] eq "grid"} { grid forget .follow }
     if {[winfo exists $n.ruleend]} { grid forget $n.ruleend }
     lassign [screen::Room [winfo width .chart] [winfo height .chart]] x0 y0 x1 y1
     # The words of the app, which the line at the top has in use
-    set says [lindex [hud::Status] 0]
+    set says [expr {$::screen::wide ? "" : [lindex [hud::Status] 0]}]
     if {$says ne "" && ![winfo exists $n.says]} { label $n.says; ztk::class $n.says add word }
     if {$says eq ""} { destroy $n.says } else {
         $n.says configure -text $says
@@ -257,15 +258,16 @@ proc rest::Place {} {
     }
     # The bar keeps its form and all of its numbers, and it is only as wide as they
     # need, so it has room to go to and fro. On a phone it goes up and down.
-    grid columnconfigure $n [expr {[llength $::hud::cells] * 2 + 1}] -minsize 0
+    if {$::screen::tail} { grid columnconfigure $n $::screen::tail -minsize 0 }
+    if {"zoom" in $::hud::cells} { grid columnconfigure $n all -minsize 0 }
     update idletasks
     # The update can have ended the rest.
     if {!$on} return
-    set wide [expr {min($x1 - $x0, $x1 - $x0 >= $::screen::single - 12 ? [winfo reqwidth $n] + 14 : $x1 - $x0)}]
+    set wide [expr {min($x1 - $x0, $x1 - $x0 >= $::screen::single - 12 ? max([winfo reqwidth $n] + 14, $::screen::wide ? [winfo reqwidth .scale] + 40 + [font measure [letters 13 bold] [.bar.strip.words cget -text]] : 0) : $x1 - $x0)}]
     set bar [expr {[tuck::away] && [winfo exists $n.rulerow] ? [winfo y $n.rulerow] : [winfo reqheight .bar]}]
     set high $bar
     set above {}
-    foreach w {.scale .credit} { if {[winfo manager $w] ne ""} { lappend above $w; incr high [expr {[winfo reqheight $w] + 6}] } }
+    foreach w {.scale .credit} { if {[screen::Placed $w]} { lappend above $w; incr high [expr {[winfo reqheight $w] + 6}] } }
     set boat ""
     if {[dict get [::lookout::boat position] state] eq "live"} {
         variable where

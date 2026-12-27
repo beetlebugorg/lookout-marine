@@ -40,5 +40,5 @@ act boat-add      {Add connection opens its page}                         { gone
 # The report of the place under the cross. The finger moves the chart first, so that
 # the chart lets the boat go and the cross is there. These come last, as the chart
 # stays where the finger left it. The text of the position changes as the boat sails on.
-act report-open   {A finger on the cross opens its report}                { gone; aside } { finger {*}[hud::Middle] } 1700 .bar.numbers.fix*
-act report-close  {The report closes}                                     { gone; aside; finger {*}[hud::Middle]; wait 1700 } { pick::close } 900 .bar.numbers.fix*
+act report-open   {A finger on the cross opens its report}                { gone; aside } { finger {*}[hud::Middle] } 1700 {.bar.numbers.fix* .scale*}
+act report-close  {The report closes}                                     { gone; aside; finger {*}[hud::Middle]; wait 1700 } { pick::close } 900 {.bar.numbers.fix* .scale*}

@@ -418,7 +418,7 @@ test motion.report-1 {the report comes out of the line at the top, and a new one
     lappend out [pick::shown] [ways .report] $::motion::going
 } -cleanup { pick::close; rest } -match glob -result {1 {m-soft m-under} 0 1 0 1 m-under {}}
 
-test motion.small-1 {the buttons fade in when they come back, but an alarm and a lost boat are there at once} -setup { moving phone-wide } -body {
+test motion.small-1 {the buttons fade in when they come back, but an alarm and a lost boat are there at once} -setup { moving phone } -body {
     change::show
     drive::Settle
     change::done
@@ -505,17 +505,13 @@ proc glides {at} {
     list $way [expr {[tcl::mathfunc::max {*}$steps] < abs($way) / 2.0}] [expr {[tcl::mathfunc::min {*}$steps] >= 0}]
 }
 
-test motion.beside-1 {the compass and the zoom buttons glide beside a page that opens, to a page with another width, and back} -setup { moving computer; set ::motion::way grow } -body {
+test motion.beside-1 {the compass glides beside a page that opens, to a page with another width, and back} -setup { moving computer; set ::motion::way grow } -body {
     set out {}
     foreach do {{page::open Settings} {page::open Charts} page::close} {
-        foreach w {.compass .zoom} {
-            # Each way one time for each of the two
-            if {$w ne ".compass"} { page::close; wait 500; wait 500; if {$do ne "page::open Settings"} { page::open [expr {$do eq "page::close" ? "Charts" : "Settings"}]; wait 500; wait 500 } }
-            lappend out [glides [track $w rootx $do]]
-        }
+        lappend out [glides [track .compass rootx $do]]
     }
     set out
-} -cleanup { rest; set ::motion::way soft } -result {{-688 1 1} {-688 1 1} {200 1 1} {200 1 1} {488 1 1} {488 1 1}}
+} -cleanup { rest; set ::motion::way soft } -result {{-688 1 1} {200 1 1} {488 1 1}}
 
 test motion.beside-2 {on a phone the compass glides down below a report, and up again} -setup { moving phone objects {{title "Fl G 4s" subtitle Light rows {} notes {} empty "" footnote ""}}; set ::motion::way grow } -body {
     set down [track .compass rooty {pick::ask 200 300}]
