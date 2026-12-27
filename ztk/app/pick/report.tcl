@@ -560,7 +560,9 @@ proc pick::Buttons {} {
     variable wide
     grid forget $card.next $card.copy
     # A phone of 320 points has no room for the picture beside larger words.
-    $card.next configure -compound [expr {$wide < 300 && $::letters::now > 1.2 ? "none" : "left"}] -image [expr {$wide < 300 && $::letters::now > 1.2 ? "" : "icon-list"}]
+    set bare [expr {($wide < 300 && $::letters::now > 1.2) || [letters::huge]}]
+    $card.next configure -compound [expr {$bare ? "none" : "left"}] -image [expr {$bare ? "" : "icon-list"}]
+    letters::whole $card.next [expr {$wide - 76}] 17 bold \n
     # Beside "3 more here" the narrow form has room for the picture alone.
     set short [expr {$top && [llength $things] > 1}]
     if {[$card.copy cget -image] eq "icon-chosen"} {

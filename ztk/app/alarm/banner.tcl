@@ -282,7 +282,10 @@ proc alarm::place {x y width rows foot} {
     set n 0
     foreach a [lrange $open 0 $rows-1] {
         set row .alert.r[incr n]
-        Row $row [expr {$width - 184 - 24 * [winfo exists $row.show]}] [lindex $a 3] [expr {$width < 484}]
+        # With the largest text OK stands below the words, and they have the whole width.
+        set below [expr {[letters::huge] && $width < 484}]
+        if {$below} { grid $row.ok -row 2 -column 0 -columnspan 5 -rowspan 1 -sticky ew -padx 10 -pady {8 4} }
+        Row $row [expr {$below ? $width - 72 - 24 * [winfo exists $row.show] : $width - 184 - 24 * [winfo exists $row.show]}] [lindex $a 3] [expr {$width < 484}]
     }
     foreach part {.alert.more .alert.mute} { if {[winfo exists $part]} { $part configure -wraplength [expr {$width - 72}] } }
     Put $side $x $y $width $foot
@@ -364,15 +367,16 @@ proc alarm::Row {row room body phone} {
 }
 
 proc alarm::Fit {row room phone} {
+    letters::whole $row.title $room 18
     if {![winfo exists $row.body]} { $row.title configure -wraplength $room; return }
     foreach part {title body} { $row.$part configure -wraplength 0 }
     if {[winfo reqwidth $row.title] + [winfo reqwidth $row.body] + 12 <= $room} {
         grid $row.body -row 0 -column 2 -rowspan 1 -columnspan 1 -sticky w -padx {12 0}
     } else {
         $row.title configure -wraplength $room
-        $row.body configure -wraplength [expr {$phone ? $room + 106 + 24 * [winfo exists $row.show] : $room}]
+        $row.body configure -wraplength [expr {$phone ? $room + ([letters::huge] ? 0 : 106) + 24 * [winfo exists $row.show] : $room}]
         grid $row.body -row 1 -column 1 -columnspan [expr {$phone ? 4 : 2}] -sticky nw -padx 0
-        foreach w [list $row.ok $row.show] { if {[winfo exists $w]} { grid $w -rowspan [expr {$phone ? 1 : 2}] } }
+        foreach w [list {*}[expr {$phone && [letters::huge] ? "" : "$row.ok"}] $row.show] { if {[winfo exists $w]} { grid $w -rowspan [expr {$phone ? 1 : 2}] } }
     }
 }
 

@@ -54,9 +54,43 @@ proc cut {} {
     return $out
 }
 
-foreach {n scale} {1 1.0 2 1.15 3 1.5} {
-    test app.words-$n "each word is whole with text of $scale" -setup { textsize $scale } -body { walk $::states cut {320x568 390x844 800x480 1280x800} } -cleanup { textsize 1.0 } -result {}
+# With very large words the data of a report is below its first lines, where a person
+# pulls or scrolls to it.
+proc unseen {faults} { join [lsearch -all -inline -not [split $faults \n] {*a report with its data: it has no control*}] \n }
+
+# The last three are sizes for people who see little: 3.12 is the largest one of iOS.
+foreach {n scale} {1 1.0 2 1.15 3 1.5 6 2.0 7 2.35 8 3.12} {
+    test app.words-$n "each word is whole with text of $scale" -setup { textsize $scale } -body { unseen [walk $::states cut {320x568 390x844 800x480 1280x800}] } -cleanup { textsize 1.0 } -result {}
 }
+
+# What a list of widths does not see: two parts of a row that lie on each other, and
+# words or buttons below the window that nobody can scroll to.
+proc under {} {
+    drive::Settle
+    set out {}
+    foreach w [shown] {
+        if {[winfo class $w] ni {Label Button Checkbutton} || [string match .page.* $w] || [string match .report.* $w] || ([string match .bar.* $w] && [tuck::away])} continue
+        if {[winfo rooty $w] + [winfo height $w] > [winfo rooty .] + [winfo height .] + 1 || [winfo rooty $w] < [winfo rooty .] - 1} { lappend out "$w leaves the window" }
+    }
+    if {[winfo exists .page.view.rows]} { foreach row [winfo children .page.view.rows] {
+        set parts [lmap p {name sub both c word} { if {![winfo exists $row.$p] || ![winfo ismapped $row.$p] || ($p eq "c" && [winfo exists $row.both])} continue; set _ $row.$p }]
+        foreach a $parts { foreach b $parts {
+            if {$a >= $b} continue
+            if {[winfo rootx $a] + 1 < [winfo rootx $b] + [winfo width $b] && [winfo rootx $b] + 1 < [winfo rootx $a] + [winfo width $a] && [winfo rooty $a] + 1 < [winfo rooty $b] + [winfo height $b] && [winfo rooty $b] + 1 < [winfo rooty $a] + [winfo height $a]} { lappend out "$a lies on $b" }
+        } }
+    } }
+    return $out
+}
+test app.words-9 {with the largest text no part lies on another one, and none is below the window} -setup { textsize 3.12 } -body { unseen [walk $::states under {390x844 1280x800}] } -cleanup { textsize 1.0 } -result {}
+test app.words-10 {with the largest text a page has the room of the bar, and with a normal one it has not} -body {
+    lmap scale {1.0 3.12} {
+        textsize $scale
+        screen_on phone
+        wm geometry . 390x844
+        at Settings
+        expr {[winfo rooty .page] + [winfo height .page] > [winfo rooty .bar] + 40}
+    }
+} -cleanup { textsize 1.0 } -result {0 1}
 
 # The line at the top has the name of a danger, and no word of it may go away. The
 # largest size here is one of those for people who see little.
@@ -113,6 +147,9 @@ proc ok_at {} { set w .alert.r1.ok; list [winfo rootx $w] [winfo rooty $w] }
 proc ok_middle {} { set w .alert.r1.ok; list [expr {[winfo rootx $w] + [winfo width $w] / 2}] [expr {[winfo rooty $w] + [winfo height $w] / 2}] }
 # An alarm over a chart in the smallest window, with a short name under the cross
 proc alarm_on {scale} {
+    # With the line of the position away there is more room, and the next alarm begins at
+    # another place. This test can last longer than the line waits.
+    set ::tuck::wait 600000
     textsize $scale
     screen_on phone objects [list [thing "Light 1"]] follow off
     wm geometry . 320x568
