@@ -1,5 +1,5 @@
 # test/core/full.sh starts this, with the step and the folder of the home.
-lassign $argv step home
+lassign $argv step disk
 set argv {}
 source [file join [file dirname [file normalize [info script]]] ../../app/main.tcl]
 start::close
@@ -24,24 +24,24 @@ proc contents {file} { set f [open $file]; try { read $f } finally { close $f } 
 proc marks {} { lmap m [ask lookout::marker list] { dict get $m name } }
 
 # Where the app keeps its files is other on each system, so the app writes them first.
-proc place {name} {
-    global home
-    foreach folder [list $home/config $home/data "$home/Library/Application Support"] { foreach f [glob -nocomplain -directory $folder */$name] { return $f } }
+proc where {name} {
+    global disk
+    foreach folder [list $disk/config $disk/data "$disk/Library/Application Support"] { foreach f [glob -nocomplain -directory $folder */$name] { return $f } }
 }
 switch $step {
     full {
         ask lookout::marker add -76.45 38.96
         lookout::setup done 1
-        check "both files are there" {[place markers.json] ne "" && [place settings.json] ne ""}
-        set walls [list [place markers.json].tmp [place settings.json].new]
+        check "both files are there" {[where markers.json] ne "" && [where settings.json] ne ""}
+        set walls [list [where markers.json].tmp [where settings.json].new]
         foreach wall $walls { file mkdir $wall }
         #: test alarm.save-1 {a mark that cannot be saved has a line on the screen, and the file has it when the disk has room}
         ask lookout::marker add -76.46 38.97
         check "the screen has a line" {[lindex [lines] 0] eq "Lookout cannot save"}
-        check "the file does not have the mark" {[string first 38.97 [contents [place markers.json]]] < 0}
+        check "the file does not have the mark" {[string first 38.97 [contents [where markers.json]]] < 0}
         file delete {*}$walls
         check "the line has the end of it" {[lindex [lines] 0] eq "Over: Lookout cannot save"}
-        check "the file has the mark" {[string first 38.97 [contents [place markers.json]]] >= 0}
+        check "the file has the mark" {[string first 38.97 [contents [where markers.json]]] >= 0}
         .alert.r1.ok invoke
         check "OK takes the line away" {[lines] eq ""}
         # The last change before the end: the disk has room in the moment of the close.
@@ -52,7 +52,7 @@ switch $step {
     again {
         check "all three marks are there" {[llength [marks]] == 3}
         check "nothing to tell" {[lines] eq ""}
-        set f [open [place markers.json] w]
+        set f [open [where markers.json] w]
         puts $f {{"markers":[{"id":1,"lon":-76.4,"lat":38.9,"name":"Rock","dropped_ms":5},{"id":2,"lon":"nowhere"}]}}
         close $f
     }
@@ -60,7 +60,7 @@ switch $step {
         #: test alarm.save-2 {a file of marks that does not read well has a line on the screen}
         check "the screen has a line" {[lindex [lines] 0] eq "Some of your marks are missing"}
         check "the good mark is there" {[marks] eq "Rock"}
-        check "the copy is there" {[place markers.json.broken*] ne ""}
+        check "the copy is there" {[where markers.json.broken*] ne ""}
     }
 }
 exit
