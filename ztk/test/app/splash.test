@@ -46,6 +46,8 @@ test splash.free-1 {when the navy is gone the chart takes the first press, but w
     foreach u [lsearch -all -inline -regexp [lmap n [lrepeat 70 x] { incr ::step_ 20 }] .] {
         splash::At 2000 $u
         if {![winfo exists .splash]} break
+        # With all of the beetle above the window, nothing is left to take a press.
+        if {[winfo y .splash] < 0 && [winfo y .splash] + [lindex [.splash bbox all] 3] <= 0} { lappend bad "$u: an empty box" }
         update idletasks
         set clear [expr {![llength [.splash find withtag all]] || [.splash type [lindex [.splash find withtag all] 0]] ne "rectangle"}]
         # A place low in the window, where the beetle never is

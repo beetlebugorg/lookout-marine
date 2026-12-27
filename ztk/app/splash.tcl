@@ -237,4 +237,6 @@ proc splash::At {t u} {
         }
         .splash create line $out -fill $cream -width [expr {2 * $k}] -capstyle round -joinstyle round
     }
+    # The box can still reach into the window when all of the beetle is out of it.
+    if {$oy < 0 && $oy + [lindex [.splash bbox all] 3] <= 0} End
 }
