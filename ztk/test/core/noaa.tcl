@@ -35,7 +35,9 @@ proc choose {args} {
     until {[lindex $noaa::cost 0] eq $noaa::picked && [llength $noaa::cost] == 2}
     lindex $noaa::cost 1
 }
-proc cells {} { lsort [lmap p [glob -nocomplain -directory $::dir/home/data/lookout-marine/downloads/NOAA -types d */US* US*] { file tail $p }] }
+# A Mac has the charts of NOAA in the documents of the person.
+set store $dir/home/[expr {$tcl_platform(os) eq "Darwin" ? "Documents/Charts" : "data/lookout-marine/downloads"}]
+proc cells {} { lsort [lmap p [glob -nocomplain -directory $::store/NOAA -types d */US* US*] { file tail $p }] }
 proc on_chart {} { lsort [lmap c [lookout::library charts] { file rootname [file tail $c] }] }
 # How many points of the chart have the violet of the place of a better chart
 proc violet {} {
@@ -80,7 +82,7 @@ if {$start eq "cut"} {
     page::close
     check "the rest comes by itself, and only the rest" {[until {[S work] eq "done"}] && [lsearch -all -inline [asked] *.zip] eq "US4TE3W0.zip"}
     check "all three are on the chart" {[until {[on_chart] eq {US3CU1EF US4TE3W0 US4TE9X9}}] && [cells] eq {US3CU1EF US4TE3W0 US4TE9X9}}
-    check "nothing half is left" {[glob -nocomplain -directory $dir/home/data/lookout-marine/downloads *.new NOAA/*.part] eq ""}
+    check "nothing half is left" {[glob -nocomplain -directory $store *.new NOAA/*.part] eq ""}
     # The place, with one move and then no frame that would write it
     check "a chart is open" {[until {[lindex [lookout::chart state] 0] eq "open"}]}
     until 0 4000
