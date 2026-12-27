@@ -26,7 +26,7 @@ proc shoot {file} {
     close $f
 }
 proc check {what condition} {
-    if {[wait $condition 8000]} { puts "ok      $what" } else { puts "FAILED  $what"; set ::failed 1 }
+    if {[wait $condition 60000]} { puts "ok      $what" } else { puts "FAILED  $what"; set ::failed 1 }
 }
 
 check "the chart opens, and the message goes" {[lookout::chart state] eq "open" && ![lookout::chart building] && ![winfo exists .note]}

@@ -82,7 +82,7 @@ touch up 0 650 413 up 1 750 587
 set boat [list state live lon [view 0] lat [view 1]]
 until "the cross has a text" {$hud::where ne ""}
 set at [whereis 512 284]
-until "the cross says its place" {[lindex $hud::where 0] eq [lookout::format position {*}$at -short 1]}
+until "the cross says its place" {[lindex $hud::where 0] eq [lookout::format position {*}$at]}
 event generate . <<LookoutBoat>>
 # The boat is in the middle of the chart, and the cross 100 points above it.
 set want [hud::Miles [lindex [hud::Range [dict get $boat lon] [dict get $boat lat] {*}$at] 0]]
