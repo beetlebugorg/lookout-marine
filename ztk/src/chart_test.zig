@@ -1608,15 +1608,19 @@ test "the charts far from the view open behind those near it" {
     try rig(&r);
     defer r.deinit();
     _ = try r.it.eval("lookout::chart open {/c/near.000} -behind {/c/far.000 /c/away.000}");
-    try r.until("lindex [lookout::chart state] 0", "open");
-    try testing.expectEqual(@as(usize, 2), r.core.later);
+    try laterIs(&r, 2);
     // The next list has the same charts and one more.
     _ = try r.it.eval("lookout::chart open {/c/near.000 /c/far.000 /c/away.000} -behind /c/new.000");
+    try laterIs(&r, 3);
+}
+
+/// The chart before this one was open too, so the state says nothing about the new one.
+fn laterIs(r: *Rig, n: usize) !void {
     for (0..2000) |_| {
-        if (r.core.later == 3) break;
+        if (r.core.later == n) return;
         _ = try r.it.eval("after 1; update");
     }
-    try testing.expectEqual(@as(usize, 3), r.core.later);
+    try testing.expectEqual(n, r.core.later);
 }
 
 test "the app hears which file did not open, and why" {
