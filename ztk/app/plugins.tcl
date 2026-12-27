@@ -63,6 +63,11 @@ proc plugin::Hear {} {
 
 proc plugin::Heard {status value args} {
     if {$status ne "ok"} return
+    # The first answer stays for the pages. One that is open waits for its own.
+    variable all
+    variable known
+    variable live
+    if {!$known && [page::at] ni $live} { set known 1; set all $value }
     hud::status notice [Notice $value] {page::open Plugins}
 }
 

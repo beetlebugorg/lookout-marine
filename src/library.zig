@@ -447,6 +447,11 @@ pub fn scanWith(
                         continue;
                     },
                     .other => {
+                        // A .zip that a person chose, which cannot be listed.
+                        if (std.ascii.endsWithIgnoreCase(root, ".zip") and std.mem.eql(u8, r.path, root)) {
+                            counts.refused += 1;
+                            continue;
+                        }
                         const named = classify(std.fs.path.basename(r.path)) == .source;
                         (if (!named) &counts.other else if (isCutOff(io, r.path)) &counts.refused else &counts.unknown).* += 1;
                         continue;
