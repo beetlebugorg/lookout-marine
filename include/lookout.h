@@ -205,6 +205,12 @@ void lookout_follow_set(lookout *h, int on);
  * a pan, so a button that tracks only its own taps goes wrong. */
 int lookout_follow_active(lookout *h);
 
+/* How much of the foot of the view something covers, such as a bar, in the points of
+ * lookout_resize. The chart holds own ship above it, at three quarters of the free
+ * height. 0 at the start. While the chart follows, the new place counts at once: call
+ * lookout_glide_from after it to glide there. */
+void lookout_follow_foot(lookout *h, float points);
+
 /* Course up: turn the chart so own ship's heading points up the screen, and
  * keep turning it as the ship turns. Heading when the compass is fresh, else
  * course over ground; with neither the chart holds and the control waits.

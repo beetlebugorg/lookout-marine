@@ -190,6 +190,8 @@ pub const Chart = struct {
     /// The draft and the water below the keel in meters, or 0 while the person has
     /// chosen none
     boat: [2]f64 = .{ 0, 0 },
+    /// How much of the foot of the chart the app covers, in points
+    foot: f32 = 0,
     /// The scheme that the picture must get, and since when
     scheme: c_int = 0,
     scheme_at: i64 = 0,
@@ -547,6 +549,7 @@ pub const Chart = struct {
         mariner.copy(&m, &ch.mariner);
         ch.api.set_mariner(h, &m);
         ch.showBoat(h);
+        ch.api.follow_foot(h, ch.foot);
     }
 
     /// Gives the core the boat, for the alarm of the sounder. With no draft of the

@@ -389,6 +389,7 @@ const Core = struct {
     view: c.View = .{},
     follow: c_int = 0,
     courseup: c_int = 0,
+    foot: f32 = -1,
     dirty: bool = true,
     density: f32 = 1,
     /// What the chart says is not ready
@@ -510,6 +511,7 @@ const Core = struct {
         .geo_to_screen = toScreen,
         .follow_set = followSet,
         .follow_active = followActive,
+        .follow_foot = followFoot,
         .course_up_set = courseupSet,
         .course_up_active = courseupActive,
         .own_ship = ownShip,
@@ -1180,6 +1182,11 @@ const Core = struct {
     fn followActive(h: *c.Handle) callconv(.c) c_int {
         return of(h).follow;
     }
+    /// With a boat to follow, the view moves by the points.
+    fn followFoot(h: *c.Handle, points: f32) callconv(.c) void {
+        of(h).foot = points;
+        if (of(h).follow != 0) of(h).view.lat += points;
+    }
     fn courseupSet(h: *c.Handle, on: c_int) callconv(.c) void {
         of(h).courseup = on;
     }
@@ -1505,6 +1512,23 @@ test "a move glides from the view of before, and with no time for it each move i
     try r.until("lookout::chart view", "5.0 5.0 4.0 0.0");
     try testing.expectEqual(1, r.core.glided.lon);
     try testing.expect(!r.core.eased);
+}
+
+test "a covered foot moves only a chart that follows, in a glide, and a new chart keeps it" {
+    var r: Rig = undefined;
+    try rig(&r);
+    defer r.deinit();
+    try testing.expectEqual(0, r.core.foot);
+    _ = try r.it.eval("lookout::chart glide 0.4; lookout::chart go 1 2 -zoom 7 -ease 0; lookout::chart foot 120");
+    try r.until("lookout::chart view", "1.0 2.0 7.0 0.0");
+    try testing.expectEqual(120, r.core.foot);
+    try testing.expectEqual(0, r.core.glide);
+    _ = try r.it.eval("lookout::chart follow 1; lookout::chart foot 80");
+    try r.until("lindex [lookout::chart view] 1", "82.0");
+    try testing.expectEqual(80, r.core.foot);
+    try testing.expectEqual(0.4, r.core.glide);
+    try testing.expectEqual(2, r.core.glided.lat);
+    try r.expect("catch {lookout::chart foot -1} e; set e", "expected a number of points from 0 up but got \"-1\"");
 }
 
 test "a long way goes to the widget, with the place of the old view in the new one" {
