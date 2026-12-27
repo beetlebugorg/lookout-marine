@@ -19,7 +19,7 @@ trace add execution ready::Read enter {apply {args {
     set p [lookout::library progress]
     if {$::early eq "" && [dict get $p state] ne "idle"} { set ::early [expr {[dict get $p state] eq "done" || [dict get $p done] > 0 || ![string match *.zip [dict get $p path]]}] }
 }}}
-trace add execution hud::Say leave {apply {args { lappend ::said [.what.name cget -text] }}}
+trace add execution hud::Strip leave {apply {args { if {[winfo exists .bar.words]} { lappend ::said [.bar.words cget -text] } }}}
 # And the charts that had the thin line at the bar.
 set lined {}
 trace add execution hud::working enter {apply {{call op} { if {[lindex $call 1] eq "ready" && [lindex $call 2] ne ""} { lappend ::lined [file tail [dict get [lookout::library progress] path]] } }}}
