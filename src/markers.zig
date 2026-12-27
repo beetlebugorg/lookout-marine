@@ -77,6 +77,9 @@ fn others(alloc: std.mem.Allocator, o: std.json.ObjectMap, mine: []const []const
     return out.toOwnedSlice(alloc);
 }
 
+/// How long after a write that failed the next one comes.
+const retry_ms: i64 = 5_000;
+
 pub const Store = struct {
     alloc: std.mem.Allocator,
     list: std.ArrayList(Marker) = .empty,
@@ -89,6 +92,13 @@ pub const Store = struct {
     /// file that did not read untouched, so a save never writes an empty list
     /// over a mariner's marks.
     loaded: bool = false,
+    /// True while the last write to the file failed.
+    failed: bool = false,
+    /// When `tick` tried it last.
+    tried_ms: i64 = 0,
+    /// True when a mark of the file did not read at this start. A copy of the file is
+    /// beside it, or it could not be moved and `loaded` is false.
+    damaged: bool = false,
     /// What a newer version wrote beside the list, as `Marker.more`
     more: []u8 = &.{},
 
@@ -107,6 +117,7 @@ pub const Store = struct {
     }
 
     pub fn deinit(self: *Store) void {
+        if (self.failed) self.save();
         for (self.list.items) |m| m.free(self.alloc);
         self.list.deinit(self.alloc);
         self.alloc.free(self.more);
@@ -202,11 +213,14 @@ pub const Store = struct {
             // A missing file is a first launch: an empty store a save may write.
             // Any other read failure leaves a file we could not read, so set it
             // aside before a save can write over it.
+            self.damaged = e != error.FileNotFound;
             self.loaded = if (e == error.FileNotFound) true else self.setAside(now_ms);
             return;
         };
         defer self.alloc.free(text);
-        switch (self.parse(text)) {
+        const read = self.parse(text);
+        self.damaged = read != .clean;
+        switch (read) {
             // A whole, well formed file: leave it in place for a save to follow.
             .clean => self.loaded = true,
             // Some marks would not read: copy the whole file aside and leave
@@ -355,20 +369,40 @@ pub const Store = struct {
     /// keeps the marks it had rather than a half file or a whole name on an
     /// empty one.
     pub fn save(self: *Store) void {
-        const path = self.path orelse return;
         // Never write over a file that did not read: the empty list
         // this would write must not land on a mariner's marks.
-        if (!self.loaded) return;
+        if (self.path == null or !self.loaded) return;
+        self.failed = false;
+        self.writeFile() catch {
+            self.failed = true;
+        };
+    }
+
+    /// Try a write that failed once more, when it is time for that.
+    pub fn tick(self: *Store, now_ms: i64) void {
+        if ((self.dueIn(now_ms) orelse return) > 0) return;
+        self.tried_ms = now_ms;
+        self.save();
+    }
+
+    /// How long until `tick` writes the file, in milliseconds. Null when nothing waits.
+    pub fn dueIn(self: *const Store, now_ms: i64) ?i64 {
+        if (!self.failed) return null;
+        return std.math.clamp(retry_ms - (now_ms - self.tried_ms), 0, retry_ms);
+    }
+
+    fn writeFile(self: *const Store) !void {
+        const path = self.path.?;
         var text = std.ArrayList(u8).empty;
         defer text.deinit(self.alloc);
-        self.write(&text) catch return;
+        try self.write(&text);
 
         const io = std.Io.Threaded.global_single_threaded.io();
         const dir = std.fs.path.dirname(path) orelse ".";
         std.Io.Dir.cwd().createDirPath(io, dir) catch {};
-        const tmp = std.fmt.allocPrint(self.alloc, "{s}.tmp", .{path}) catch return;
+        const tmp = try std.fmt.allocPrint(self.alloc, "{s}.tmp", .{path});
         defer self.alloc.free(tmp);
-        atomicfile.writeSyncRename(io, tmp, path, text.items) catch return;
+        try atomicfile.writeSyncRename(io, tmp, path, text.items);
     }
 
     fn write(self: *const Store, out: *std.ArrayList(u8)) !void {
@@ -642,6 +676,35 @@ test "markers survive a restart, with their names and their ids" {
         try t.expectEqual(@as(usize, 2), s.items().len);
         try t.expect(s.find(kept_id) == null);
     }
+}
+
+test "a mark whose write failed is written later, also at the close" {
+    const io = std.Io.Threaded.global_single_threaded.io();
+    var tmp = t.tmpDir(.{});
+    defer tmp.cleanup();
+    const path = try tmpPath(&tmp);
+    defer t.allocator.free(path);
+    var s = Store.open(t.allocator, path, 0);
+    // A folder with the name of the new file: each write fails, as on a full disk.
+    try tmp.dir.createDirPath(io, "markers.json.tmp");
+    try t.expect(s.add(-76.4, 38.9, 5) != 0);
+    s.tick(100_000);
+    // It waits some seconds, and does not try in each frame.
+    try t.expectEqual(@as(?i64, retry_ms - 1), s.dueIn(100_001));
+    try tmp.dir.deleteDir(io, "markers.json.tmp");
+    s.tick(100_001);
+    try t.expect(s.failed);
+    s.tick(100_000 + retry_ms);
+    try t.expect(!s.failed and s.dueIn(200_000) == null);
+
+    try tmp.dir.createDirPath(io, "markers.json.tmp");
+    try t.expect(s.add(-76.5, 38.8, 6) != 0);
+    try tmp.dir.deleteDir(io, "markers.json.tmp");
+    s.deinit();
+    var again = Store.open(t.allocator, path, 0);
+    defer again.deinit();
+    try t.expectEqual(@as(usize, 2), again.items().len);
+    try t.expect(!again.damaged);
 }
 
 test "what a newer version wrote beside a mark stays with it" {
