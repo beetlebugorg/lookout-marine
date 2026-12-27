@@ -1631,6 +1631,8 @@ pub const Lookout = struct {
         paths: []const [:0]const u8,
         slots: []Slot,
         steps: []std.atomic.Value(Step),
+        /// `chartsSooner` made it.
+        asked: bool = false,
         thread: ?std.Thread = null,
         next: std.atomic.Value(usize) = .init(0),
         stop: std.atomic.Value(bool) = .init(false),
@@ -1712,6 +1714,7 @@ pub const Lookout = struct {
             };
         }
         if (b.left() == 0) return b.deinit(self.alloc);
+        b.asked = true;
         self.startBehind(b);
     }
 
@@ -1744,6 +1747,13 @@ pub const Lookout = struct {
         var n: usize = 0;
         for (self.behind.items) |b| n += b.left();
         return n;
+    }
+
+    /// True until each file that `chartsSooner` took is in the composition that draws, or
+    /// is refused.
+    pub fn chartsComing(self: *const Lookout) bool {
+        for (self.behind.items) |b| if (b.asked) return true;
+        return self.recomposing;
     }
 
     /// The charts that are open now join the picture. The composition of before draws
@@ -6350,6 +6360,7 @@ test "charts at a new place leave the line and come before the others" {
         try l.chartsSooner(&.{ near, "test/cells/nobody.000" });
         try std.testing.expectEqual(@as(usize, 2), l.behind.items.len);
         try std.testing.expectEqual(@as(usize, 3), l.chartsWaiting());
+        try std.testing.expect(l.chartsComing());
         for (0..4000) |_| {
             l.landBehind();
             if (l.behind.items.len == 1) break;
@@ -6365,7 +6376,10 @@ test "charts at a new place leave the line and come before the others" {
         // It left the line, so nothing happens now.
         try l.chartsSooner(&.{near});
         try std.testing.expectEqual(@as(usize, 1), l.behind.items.len);
+        try std.testing.expect(l.chartsComing());
         l.pollCompose(true);
+        // The others still open, and nobody waits for them.
+        try std.testing.expect(!l.chartsComing());
         b.work();
         b.done.raw = true;
         l.landBehind();

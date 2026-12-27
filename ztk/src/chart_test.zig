@@ -551,6 +551,7 @@ const Core = struct {
         .chart_outdated = isOutdated,
         .charts_refused = refusals,
         .charts_sooner = sooner,
+        .charts_coming = coming,
         .charts_waiting = stillOpen,
         .chart_refused = refusal,
         .chart_lacking = lacks,
@@ -1325,6 +1326,9 @@ const Core = struct {
         }
         return 0;
     }
+    fn coming(h: *c.Handle) callconv(.c) c_int {
+        return @intFromBool(of(h).later > 100);
+    }
     fn addCharts(h: *c.Handle, paths: [*]const [*:0]const u8, n: usize) callconv(.c) c_int {
         const x = of(h);
         x.adds += 1;
@@ -1634,6 +1638,8 @@ test "the charts far from the view open behind those near it" {
     try laterIs(&r, 3);
     _ = try r.it.eval("lookout::chart sooner {/c/far.000 /c/away.000}");
     try laterIs(&r, 103);
+    _ = try r.it.eval("proc told {state value args} { set ::told [list $state $value] }; set told {}; lookout::chart coming -command told");
+    try r.until("set told", "ok 1");
 }
 
 /// The chart before this one was open too, so the state says nothing about the new one.

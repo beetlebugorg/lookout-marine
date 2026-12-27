@@ -37,11 +37,9 @@ namespace eval chart {
     # open at once
     variable round {}
     # Those that open behind it and are in the line, the place whose charts left the
-    # line to come sooner, as LON LAT REACH, how many still open when these are there,
-    # and the timer that looks at the place
+    # line to come sooner, as LON LAT REACH, and the timer that looks at the place
     variable far {}
     variable due {}
-    variable left 0
     variable soon {}
 }
 
@@ -149,7 +147,6 @@ proc chart::Sooner {} {
     variable soon ""
     variable far
     variable due
-    variable left
     if {![Waits]} return
     set view [::lookout::chart view]
     lassign [Near $view [::lookout::library charts] [::lookout::library boxes]] near others
@@ -161,19 +158,17 @@ proc chart::Sooner {} {
         return
     }
     set far [dict remove $far {*}$paths]
-    if {$due eq ""} { set left [::lookout::chart waiting] }
     set due [Round $view]
-    incr left -[llength $paths]
     ::lookout::chart sooner $paths
 }
 
-# The charts that came sooner are there, so the picture has the others around them now.
-proc chart::Arrived {} {
+# The charts of the place FOR came sooner. A later place asks again.
+proc chart::Arrived {for state coming} {
     variable due
-    variable left
-    if {$due eq "" || [::lookout::chart waiting] > $left} return
+    if {$state ne "ok" || $coming || $due ne $for} return
     variable round $due
     set due ""
+    Tell
 }
 
 # A chart that draws from its own file takes time to open. So those around the view
@@ -275,7 +270,8 @@ proc chart::State {} {
     variable place
     lassign [::lookout::chart state] state reason
     Look
-    Arrived
+    variable due
+    if {$due ne ""} { ::lookout::chart coming -command [list chart::Arrived $due] }
     switch $state {
         opening Tell
         failed {

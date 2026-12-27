@@ -64,6 +64,10 @@ uint32_t lookout_charts_waiting(lookout *h);
  * Returns 0, or -1 when there is no memory for it. */
 int lookout_charts_sooner(lookout *h, const char *const *paths, size_t n);
 
+/* 1 until each file that lookout_charts_sooner took is in the picture or is refused.
+ * lookout_charts_waiting cannot tell it, as the other files can come first. */
+int lookout_charts_coming(lookout *h);
+
 /* The path of the file at `i` of the open charts that draw from their own file and
  * lack an update, as its file is damaged or missing. NULL past the last one. Such a
  * chart draws as a complete one does, so the app must say it. The text is valid until

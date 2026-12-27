@@ -11,7 +11,7 @@
 # A view depends a little on the views before it, and on which tile came first: a name
 # moves by a part of a point. So the charts open anew at each place, and a place gets a
 # few tries until one picture is the same. With none it is still right when only a few
-# points have another shade, as at the edge of a name. A symbol, a number, or a line that
+# points have another shade, as at the edge of a symbol. A symbol, a number, or a line that
 # is missing gives a step of 100 and more.
 lassign $argv what out places
 set bad 0

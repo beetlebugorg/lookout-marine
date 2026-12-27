@@ -3680,8 +3680,10 @@ test library.near-6 {the charts of a new place come before the others, and each 
     set ::core::waiting 4
     core::tell Chart
     set out [list [core::calls {chart open *}]]
-    foreach {lon waiting} {-74 4 -74 4 -71 4 -71 2 -71 1 -74 1 -76.5 1 -68 1 -68 0} {
+    # The third step has fewer that wait, but the others came first.
+    foreach {lon waiting coming} {-74 4 1 -74 4 1 -74 2 1 -74 2 0 -71 2 1 -71 1 0 -74 1 0 -76.5 1 0 -68 1 1 -68 0 0} {
         set ::core::waiting $waiting
+        set ::core::coming $coming
         set ::core::view [list $lon 38.95 14 0]
         core::tell Chart
         core::tell View
@@ -3690,7 +3692,7 @@ test library.near-6 {the charts of a new place come before the others, and each 
         lappend out [llength $asked] [lindex $asked end 2] [chart::Waits]
     }
     set out
-} -result {{{chart open /home -behind {/york /york2 /boston /maine}}} 1 {/york /york2} 1 1 {/york /york2} 1 2 /boston 1 2 /boston 1 2 /boston 0 2 /boston 0 2 /boston 0 3 /maine 1 3 /maine 0}
+} -result {{{chart open /home -behind {/york /york2 /boston /maine}}} 1 {/york /york2} 1 1 {/york /york2} 1 1 {/york /york2} 1 1 {/york /york2} 0 2 /boston 1 2 /boston 0 2 /boston 0 2 /boston 0 3 /maine 1 3 /maine 0}
 
 test library.stays-1 {a person who moves the chart while the charts open stays there} -body {
     screen_on phone charts /near.000 boxes {/near.000 {-76.6 38.8 -76.4 39.1}}

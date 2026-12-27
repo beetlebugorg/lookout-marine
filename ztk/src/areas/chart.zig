@@ -47,6 +47,7 @@ pub const run = command.area("chart", .{
     .refused = refused,
     .waiting = waiting,
     .sooner = sooner,
+    .coming = coming,
     .lacking = lacking,
     .faults = faults,
     .pin = pin,
@@ -279,6 +280,14 @@ fn sooner(c: Call) Result {
     return .empty;
 }
 
+/// 1 until the charts of each `sooner` before are in the picture
+fn coming(c: Call) Result {
+    try c.count(2, 2, "-command cmd");
+    const o = try c.options(0, struct { command: []const u8 = "" });
+    try ch().ask(o.command, comingJob, {});
+    return .empty;
+}
+
 /// `refused` gives how many files did not open or failed since. With a command it
 /// gives a list of PATH REASON for them.
 fn refused(c: Call) Result {
@@ -465,6 +474,10 @@ fn placeJob(x: *Chart, a: std.mem.Allocator, p: [2]f64) chart.Failure!chart.Data
 }
 
 /// The paths of the open charts that an older engine made
+fn comingJob(x: *Chart, _: std.mem.Allocator, _: void) chart.Failure!chart.Data {
+    return .{ .int = x.api.charts_coming(try x.handle()) };
+}
+
 fn soonerJob(x: *Chart, all: struct { []const [:0]const u8 }) void {
     x.sooner(all[0]);
 }
