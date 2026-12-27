@@ -1,7 +1,5 @@
 # What each motion should be. test/smooth/sheet.tcl wrote it, and a person looked at
 # each page first. A line `known` is a fault that waits for its repair.
-bar-away	seen
-bar-back	seen
 settings-open	seen
 settings-open	way	.compass	x	-688	296	0.54	0.78	0.92	0.98	70
 settings-open	way	.page	y	-1039	296	0.55	0.78	0.93	0.98	6
