@@ -2034,7 +2034,7 @@ test alarm.over-4 {a danger that comes back is said once more} -body {
         lappend out [lindex [ztk::announce] end]
     }
     lmap text $out { lrange $text 0 3 }
-} -result {{Thunder Bay is clear} {Thunder Bay passes very} nothing}
+} -result {{Thunder Bay was clear} {Thunder Bay passes very} nothing}
 
 test alarm.over-5 {an alarm of another day says the day} -body {
     set ::env(TZ) :UTC
