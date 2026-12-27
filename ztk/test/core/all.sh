@@ -4,8 +4,10 @@
 # With names, such as `online pick`, it runs only those. Each test gets a home of its
 # own. What a test prints comes only when it fails, or all of it with LOG=FOLDER.
 #
-# Not in it: `noaa-speed`, which goes to the server of NOAA, and the ones with `screen`
-# in their name, which make pictures for a person.
+# Not in it: `noaa-speed`, which goes to the server of NOAA, the ones with `screen` in
+# their name and `demo`, which make pictures for a person, and `chart`, `reference`, and
+# `person`, which have a step or a command of their own. It needs python3 and the
+# `timeout` of GNU, so on a Mac: brew install coreutils.
 here=$(cd "$(dirname "$0")" && pwd)
 program=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
 cell=$(cd "$(dirname "$2")" && pwd)/$(basename "$2")
@@ -50,25 +52,33 @@ mkdir "$all/make"
 HOME=$all/make XDG_CONFIG_HOME=$all/make/config XDG_DATA_HOME=$all/make/data "$program" "$here/prepare.tcl" "$cell" "$made" > "$log/prepare.log" 2>&1 ||
     { cat "$log/prepare.log"; exit 1; }
 
-for name in gestures moving nocharts; do tcl $name; done
+for name in source gestures moving nocharts; do tcl $name; done
 tcl sharp 1
 for name in alone dusk jump night nocover pick tap way screen; do tcl $name "$made"; done
 tcl waits "$cell"
 for name in broken close last mariner marks pictures kinds; do sh_ $name "$made"; done
 for name in depths full level library names noaa online scamin sets; do sh_ $name; done
 sh_ setup "$cell"
+sh_ ahead "$made"
+sh_ plugins "$(dirname "$program")/plugins/org.beetlebug.ownship.wasm"
+for name in signalk nmea0183; do run "odd-$name" sh "$here/odd.sh" "$program" $name; done
+tcl water "$made" -76.47 38.97
 boat boat
 boat follow MOVE=1 QUIET=16
 boat symbols QUIET=30
 chart=$made
 boat rest QUIET=40 MOVE=1
+cp "$made" "$all/other.pmtiles"
+chart="$made $all/other.pmtiles"
+boat more QUIET=60
 run signalk sh "$here/signalk.sh" "$program" "$here/signalk.tcl"
 if command -v xvfb-run > /dev/null; then
     screen single "$made"
     screen ready
     screen charts "$made"
+    run press env -u ZTK_HEADLESS python3 "$here/sharp.py" "$program" "$here/press.tcl" "$made"
 else
-    echo "not run: single, ready, and charts, which need xvfb-run"
+    echo "not run: single, ready, charts, and press, which need Xvfb"
 fi
 
 [ $ran -gt 0 ] || { echo "there is no test$only"; exit 1; }
