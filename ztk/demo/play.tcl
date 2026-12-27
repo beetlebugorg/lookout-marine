@@ -470,7 +470,48 @@ proc demo::do-tap {args} {
         Menu $x $y
         return
     }
-    Press {*}[Middle [Seen [lindex $args 0]]]
+    set name [lindex $args 0]
+    if {$name in {Charts "Boat data" Night Day Settings} && [Control $name] eq "" && [Control Menu] ne ""} { Entry $name; return }
+    Press {*}[Middle [Seen $name]]
+}
+
+# A line of the menu that the button in the bar opens
+proc demo::Entry {name} {
+    set button [Control Menu]
+    if {[tk windowingsystem] eq "aqua"} {
+        # The menu is one of the system there, and no part of this window. So the
+        # line does its work with no finger on it.
+        set m $button.m
+        destroy $m
+        menu::new $m
+        menu::fill $m
+        Wait 400
+        $m invoke [Line $m $name]
+        destroy $m
+        Wait 400
+        return
+    }
+    Press {*}[Middle $button]
+    set m $button.m
+    Open $m "no menu above the bar"
+    Wait 700
+    set n [Line $m $name]
+    lassign [Middle $m] x
+    set top [$m yposition $n]
+    set end [expr {$n == [$m index end] ? [winfo height $m] : [$m yposition [expr {$n + 1}]]}]
+    Press $x [expr {[winfo rooty $m] - [winfo rooty .] + ($top + $end) / 2}]
+}
+proc demo::Line {m name} {
+    for {set i 0} {$i <= [$m index end]} {incr i} { if {[$m type $i] ne "separator" && [$m entrycget $i -label] eq $name} { return $i } }
+    error "the menu has no \"$name\" now"
+}
+# Waits until the menu M is there.
+proc demo::Open {m why} {
+    set end [expr {[Now] + 4000}]
+    while {![winfo exists $m] || ![winfo viewable $m] || [winfo width $m] < 9} {
+        if {[Now] > $end} { error $why }
+        Later 50
+    }
 }
 
 proc demo::Aim {lat lon} {
@@ -506,11 +547,7 @@ proc demo::Menu {x y} {
     Wait 90
     Mouse release $x $y 3
     set m .chart.menu
-    set end [expr {[Now] + 4000}]
-    while {![winfo exists $m] || ![winfo viewable $m] || [winfo width $m] < 9} {
-        if {[Now] > $end} { error "no menu of the chart at $x $y" }
-        Later 50
-    }
+    Open $m "no menu of the chart at $x $y"
     Wait 500
     lassign [Middle $m] mx
     Press $mx [expr {[winfo rooty $m] - [winfo rooty .] + [$m yposition 0] + 12}]
@@ -521,10 +558,6 @@ proc demo::Seen {name} {
     set end [expr {[Now] + 4000}]
     while {[set w [Control $name]] eq ""} {
         if {[Now] > $end} { error "a person sees no \"$name\" now" }
-        # On a small screen it can be behind the button for the others, which close
-        # by themselves after a while.
-        set more [Control "Show the buttons"]
-        if {$more ne "" && ![string match "*: *" $name]} { Press {*}[Middle $more]; Wait 700; continue }
         Later 50
     }
     # A person reads it first.
