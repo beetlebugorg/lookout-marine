@@ -35,7 +35,7 @@ foreach scheme {night day dusk day} {
         set all [image create photo -data [ztk::snapshot .]]
         set s [image width $all]
         set f [expr {double($s) / [winfo width .]}]
-        lassign [list [winfo rootx .bar.buttons.night] [winfo rooty .bar.buttons.night]] x y
+        lassign [list [winfo rootx .bar.turn] [winfo rooty .bar.turn]] x y
         incr x [expr {-[winfo rootx .]}]
         incr y [expr {-[winfo rooty .]}]
         set button [bright $all [expr {int(($x + 6) * $f)}] [expr {int(($y + 4) * $f)}] 6 3]

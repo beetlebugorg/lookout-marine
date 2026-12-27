@@ -7,7 +7,7 @@ source [file join [file dirname [file normalize [info script]]] screen.tcl]
 proc waters {device args} {
     screen_on $device {*}$args
     set ::noaa::agreed 0
-    drive::click Charts
+    drive::choose Menu Charts
     drive::click [expr {$::core::here eq "" ? "Charts from NOAA" : "NOAA ENC: more"}] -role button
 }
 set ::set_of_noaa {{path /n name "NOAA ENC" on 1 read 1 charts 118 pictures 0 unprepared 0 refused 0 outdated 0 noaa 1 size 96000000 bands {Overview 0 Harbor 118}}}
@@ -270,6 +270,25 @@ test noaa.again-1 {all charts come again, after a question with the size} -setup
     drive::Settle
     list $::asked [core::calls {noaa apply *}]
 } -cleanup { rename tk_messageBox {} } -result {{{Get 118 charts again, 96 MB?}} {{noaa apply d5 -again 1}}}
+
+test noaa.lacks-1 {the page names a chart that lacks an update, and the button that gets it} -body {
+    set out {}
+    foreach names {{} US3CU1EF {US3CU1EF US5MD1MC}} {
+        waters phone here d5 sets [list [dict replace [lindex $::set_of_noaa 0] incomplete $names]]
+        set what [expr {[llength $names] == 2 ? "2 charts lack an update: US3CU1EF, US5MD1MC. Their files are damaged or missing, so new dangers may not be on the charts." : "US3CU1EF lacks an update. Its file is damaged or missing, so a new danger may not be on the chart."}]
+        lappend out [drive::sees "$what Press \"Get all of them again\" at the end of the page."]
+        # The button is there, below the part of the page that shows.
+        set all .page
+        set n 0
+        while {$all ne ""} {
+            set all [lassign $all w]
+            if {[winfo class $w] eq "Button" && [$w cget -text] eq "Get all of them again"} { incr n }
+            lappend all {*}[winfo children $w]
+        }
+        lappend out $n
+    }
+    set out
+} -result {0 1 1 1 1 1}
 
 proc wait {ms} { after $ms { set ::waited 1 }; vwait ::waited; drive::Settle }
 # How often the page says that it counts, and how many rows it makes, in SCRIPT

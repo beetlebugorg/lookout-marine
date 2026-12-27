@@ -176,6 +176,8 @@ pub const Facts = struct {
     update: u32 = 0,
     /// An older engine made this chart, and it can miss a danger.
     outdated: bool = false,
+    /// This prepared chart lacks an update, or its file was cut.
+    incomplete: bool = false,
 };
 
 /// What a baked archive turned out to hold.
@@ -212,6 +214,8 @@ pub const InventoryRow = struct {
     update: u32 = 0,
     /// An older engine made this chart, and it can miss a danger.
     outdated: bool = false,
+    /// This prepared chart lacks an update, or its file was cut.
+    incomplete: bool = false,
 };
 
 /// What a path holds. Appends a row per file that looks like a chart and
@@ -443,6 +447,11 @@ pub fn scanWith(
                         continue;
                     },
                     .other => {
+                        // A .zip that a person chose, which cannot be listed.
+                        if (std.ascii.endsWithIgnoreCase(root, ".zip") and std.mem.eql(u8, r.path, root)) {
+                            counts.refused += 1;
+                            continue;
+                        }
                         const named = classify(std.fs.path.basename(r.path)) == .source;
                         (if (!named) &counts.other else if (isCutOff(io, r.path)) &counts.refused else &counts.unknown).* += 1;
                         continue;
@@ -489,6 +498,7 @@ pub fn scanWith(
                         else
                             r.update,
                         .outdated = r.outdated,
+                        .incomplete = r.incomplete,
                     },
                 };
                 if (picture) try raster.append(alloc, cell) else try cells.append(alloc, cell);
@@ -765,6 +775,7 @@ pub const File = extern struct {
     /// so the chart draws an older edition until it is prepared again. Also 1
     /// when an older engine made that chart. 0 for every other file.
     stale: c_int = 0,
+    incomplete: c_int = 0,
 };
 
 /// What one folder or archive holds.

@@ -19,7 +19,10 @@ proc give {text} {
     file rename -force $::sending.new $::sending
 }
 proc bar {} {
-    set place [string map {\n " " "  " " "} [.bar.numbers.fix.value cget -text]]
+    # The text of the core, when the two lines in the bar are that text
+    set place [string map {\n " " "  " " "} [.bar.numbers.fix.text cget -text]]
+    set text [hud::written]
+    if {$text ne "" && [.bar.numbers.fix.text cget -text] eq [hud::Table $text]} { set place $text }
     set out [dict create place [expr {[string match "No position*" $place] ? "none" : $place}]]
     foreach id {speed course depth} {
         set f .bar.numbers.$id

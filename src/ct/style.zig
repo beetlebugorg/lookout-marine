@@ -30,6 +30,7 @@
 const std = @import("std");
 const cc = @import("../c.zig").c;
 const basemap = @import("../basemap.zig");
+const signs = @import("signs.zig");
 
 /// The style source name the template writes, and the name the host binds its
 /// tile provider to. Kept here so the template and the binding cannot drift.
@@ -139,6 +140,9 @@ pub fn build(inputs: Inputs) Error!Style {
         &err,
     ) != cc.TILE57_OK) return Error.TemplateFailed;
     defer cc.tile57_free(tmpl);
+    // With this source tile57 makes the layers for the signs of ct/signs.zig.
+    const template = withSigns(std.heap.c_allocator, tmpl[0..tmpl_len]) catch return Error.SpliceFailed;
+    defer std.heap.c_allocator.free(template);
 
     // The scheme is a MARINER field, not a style argument: the template
     // argument only stamps the template, while the build resolves every
@@ -154,8 +158,8 @@ pub fn build(inputs: Inputs) Error!Style {
     var out: [*c]u8 = null;
     var out_len: usize = 0;
     if (cc.tile57_style_build(
-        @ptrCast(tmpl),
-        tmpl_len,
+        template.ptr,
+        template.len,
         &m,
         @ptrCast(ct),
         ct_len,
@@ -201,6 +205,12 @@ pub fn build(inputs: Inputs) Error!Style {
     }
 
     return style;
+}
+
+fn withSigns(alloc: std.mem.Allocator, json: []const u8) ![]u8 {
+    const tag = "\"sources\":{";
+    const at = (std.mem.indexOf(u8, json, tag) orelse return error.NoSources) + tag.len;
+    return std.mem.concat(alloc, u8, &.{ json[0..at], signs.source_json, json[at..] });
 }
 
 /// Splice the basemap's source and layers into a built style. Same scanner

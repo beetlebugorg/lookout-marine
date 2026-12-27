@@ -43,7 +43,7 @@ proc chart::folder {} { Add [list [tk_chooseDirectory -title "Add a folder with 
 # What a person chose goes on the list, so it is there again at the next start.
 proc chart::Add {files} {
     screen::note ""
-    foreach f $files { if {$f ne ""} { ready::prepare $f } }
+    foreach f $files { if {$f ne ""} { ready::add $f } }
 }
 
 # Files or folders that a person drops on the window go the same way.
@@ -95,7 +95,7 @@ proc chart::open {files} {
     set new {}
     set old {}
     foreach f $files {
-        if {[string tolower [file extension $f]] eq ".pmtiles"} { lappend new $f } else { ready::prepare $f }
+        if {[string tolower [file extension $f]] eq ".pmtiles"} { lappend new $f } else { ready::add $f }
     }
     if {$new eq ""} return
     # Those that were opened before stay, behind the new ones.
@@ -199,6 +199,7 @@ proc chart::State {} {
         opening Tell
         failed {
             set fitting 0
+            if {$reason eq "no graphics"} { hud::status chart ""; nodraw::show; return }
             hud::status chart ""
             screen::note [Unopened $reason] 1
             page::refresh Charts

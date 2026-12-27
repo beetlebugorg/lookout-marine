@@ -22,12 +22,12 @@ proc still {device args} {
 }
 proc box {w} { list [winfo rootx $w] [winfo rooty $w] [expr {[winfo rootx $w] + [winfo width $w]}] [expr {[winfo rooty $w] + [winfo height $w]}] }
 proc later {seconds} { incr ::now [expr {$seconds * 1000}]; rest::Step; after cancel $::rest::timer; drive::Settle }
-proc there {} { lmap w {.menu .zoom .compass .follow .scale .bar .bar.buttons .bar.numbers.fix .note .alert} { if {![winfo exists $w] || ![winfo ismapped $w]} continue; set w } }
+proc there {} { lmap w {.zoom .compass .follow .scale .bar .bar.turn .bar.numbers.fix .note .alert} { if {![winfo exists $w] || ![winfo ismapped $w]} continue; set w } }
 proc done {} { rest::watch 0; after cancel $::rest::timer; destroy .rest; unset -nocomplain ::demo::own ::demo::playing ::demo::still; drive::device phone }
 set boat {200 300}
 set objects {{title "Fl G 4s" subtitle Light rows {} notes {} empty "" footnote ""}}
 
-test rest.numbers-1 {after three minutes only the chart, the scale, and the numbers stay, and a touch brings all back} -body {
+test rest.numbers-1 {after three minutes only the chart, the scale, the numbers, and the position stay, and a touch brings all back} -body {
     still phone
     set all [there]
     later 170
@@ -37,7 +37,7 @@ test rest.numbers-1 {after three minutes only the chart, the scale, and the numb
     event generate .chart <<ChartTouch>> -data touch
     drive::Settle
     lappend out [rest::state] [expr {[there] eq $all}] [expr {"calm" in [ztk::class .]}]
-} -cleanup done -result {chart 1 rest {.scale .bar} 1 chart 1 0}
+} -cleanup done -result {chart 1 rest {.scale .bar .bar.numbers.fix} 1 chart 1 0}
 
 test rest.numbers-2 {the bar is as it was after the rest, on each window} -body {
     set out {}
@@ -128,7 +128,7 @@ test rest.lost-1 {a lost position brings all back at once, and three minutes lat
     set ::core::fix {state lost lon -76.4596 lat 38.9671}
     event generate . <<LookoutBoat>>
     drive::Settle
-    set out [list [rest::state] [expr {".zoom" in [there]}]]
+    set out [list [rest::state] [expr {".bar.turn" in [there]}]]
     later 185
     lappend out [rest::state] [expr {".bar.numbers.fix" in [there]}]
 } -cleanup done -result {chart 1 rest 1}
@@ -244,7 +244,7 @@ test rest.demo-1 {a demo comes to rest by the clock alone, while its finger is s
     set ::demo::playing 0
     event generate .chart <<ChartTouch>> -data touch
     lappend out [rest::state]
-} -cleanup done -result {chart rest 0 {.scale .bar} rest chart}
+} -cleanup done -result {chart rest 0 {.scale .bar .bar.numbers.fix} rest chart}
 
 test rest.demo-2 {an alarm wakes a demo too} -body {
     still phone

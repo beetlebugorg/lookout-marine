@@ -3,7 +3,7 @@
 source [file join [file dirname [file normalize [info script]]] screen.tcl]
 
 test hud.band-1 {the word follows the scale, with the name that the core gives} -body {
-    screen_on phone
+    screen_on computer
     core::does format {verb args} { switch $verb { band { return "Band [lindex $args 0]" } default { return $args } } }
     set out {}
     foreach n {2000.0 700000.0} { set ::core::scale $n; core::tell View; lappend out [drive::sees "Band $n"] }

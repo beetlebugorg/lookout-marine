@@ -246,7 +246,7 @@ proc hud::Text {} {
         set new {}
         if {$shown && $at ne ""} {
             set kept $at
-            set new [list [::lookout::format position {*}$at -short 1] [Far $at]]
+            set new [list [::lookout::format position {*}$at] [Far $at]]
         }
     }
     if {$new eq $where} return

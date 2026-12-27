@@ -79,7 +79,7 @@ proc hold::Open {what} {
     set row -1
     foreach {part text class} [list name $name holdname about $about sub position $position sub] {
         if {$text eq ""} continue
-        label .hold.$part -text $text -anchor w -justify left -wraplength 250
+        label .hold.$part -text $text -anchor w -justify left -wraplength [expr {[letters::huge] ? min(420, [winfo width .] - 60) : 250}]
         ztk::class .hold.$part add $class
         grid .hold.$part -row [incr row] -sticky w -padx 14 -pady [expr {$row ? {2 0} : {10 0}}]
     }
@@ -97,8 +97,11 @@ proc hold::Open {what} {
     foreach {id icon text command} [list report list Report hold::Report {*}$marker copy copy Copy [list chart::CopyText $position]] {
         button .hold.work.$id -image icon-$icon -text $text -compound top -command "hold::close; $command"
         ztk::class .hold.work.$id add nav five
-        grid .hold.work.$id -row 0 -column [incr column] -sticky ew
-        grid columnconfigure .hold.work $column -weight 1 -uniform work
+        incr column
+        # Two in a line, where larger words need the width
+        set line [expr {[letters::huge] ? 2 : 4}]
+        grid .hold.work.$id -row [expr {$column / $line}] -column [expr {$column % $line}] -sticky ew
+        grid columnconfigure .hold.work [expr {$column % $line}] -weight 1 -uniform work
     }
     ztk::accessible .hold.work.copy -name "Copy the position"
     if {$mark eq ""} { ztk::accessible .hold.work.marker -name "Drop a marker" }

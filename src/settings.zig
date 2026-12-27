@@ -50,6 +50,9 @@ pub const file_name = "settings.json";
 /// seconds while the mariner is moving, and one file write a second is plenty.
 pub const coalesce_ms: i64 = 1000;
 
+/// How long after a write that failed the next one comes.
+const retry_ms: i64 = 5_000;
+
 /// What a value was written as. A scalar is held as the text it stands for and
 /// the kind says how it is written and read back, so a number comes back a
 /// number rather than a quoted string. A list holds its items.
@@ -96,9 +99,8 @@ pub const Store = struct {
     /// When the oldest unwritten change was made. Null when nothing is
     /// waiting.
     dirty_at: ?i64 = null,
-    /// Set when a write to the file failed, so `flush` says so once rather
-    /// than on every change.
-    said_write_failed: bool = false,
+    /// True from a write that failed to the next one that works.
+    write_failed: bool = false,
     /// False while a file is there that did not read and could not be moved: a
     /// write would land on it.
     may_write: bool = true,
@@ -300,7 +302,7 @@ pub const Store = struct {
         self.mu.lock();
         defer self.mu.unlock();
         const since = self.dirty_at orelse return;
-        if (clock.wallMs() - since < coalesce_ms) return;
+        if (clock.ticksMs() - since < coalesce_ms) return;
         self.flushLocked();
     }
 
@@ -310,7 +312,7 @@ pub const Store = struct {
         self.mu.lock();
         defer self.mu.unlock();
         const since = self.dirty_at orelse return null;
-        return @max(0, coalesce_ms - (clock.wallMs() - since));
+        return @max(0, coalesce_ms - (clock.ticksMs() - since));
     }
 
     /// Write the file now, whatever the coalesce window says. Does nothing
@@ -431,22 +433,34 @@ pub const Store = struct {
         if (self.dirty_at == null) return;
         self.dirty_at = null;
         if (!self.may_write) return;
+        self.write_failed = false;
+        self.writeLocked() catch {
+            // A full disk can have room again, so the changes wait for the next try.
+            self.write_failed = true;
+            self.dirty_at = clock.ticksMs() + retry_ms - coalesce_ms;
+        };
+    }
 
+    /// True while the last write to the file failed. The changes since the one that
+    /// worked are only in the memory then.
+    pub fn failing(self: *Store) bool {
+        self.mu.lock();
+        defer self.mu.unlock();
+        return self.write_failed;
+    }
+
+    fn writeLocked(self: *Store) !void {
         var out: std.ArrayList(u8) = .empty;
         defer out.deinit(self.gpa);
-        self.writeJson(&out) catch return;
+        try self.writeJson(&out);
 
-        const dir = std.fs.path.dirname(self.path) orelse return;
+        const dir = std.fs.path.dirname(self.path) orelse return error.NoFolder;
         std.Io.Dir.cwd().createDirPath(self.io, dir) catch {};
         // Write beside the file and rename over it, so a crash mid-write
         // leaves the mariner the settings they had rather than half of them.
-        const tmp = std.fmt.allocPrintSentinel(self.gpa, "{s}.new", .{self.path}, 0) catch return;
+        const tmp = try std.fmt.allocPrintSentinel(self.gpa, "{s}.new", .{self.path}, 0);
         defer self.gpa.free(tmp);
-        atomicfile.writeSyncRename(self.io, tmp, self.path, out.items) catch {
-            if (!self.said_write_failed) self.said_write_failed = true;
-            return;
-        };
-        self.said_write_failed = false;
+        try atomicfile.writeSyncRename(self.io, tmp, self.path, out.items);
     }
 
     // ---- the groups ------------------------------------------------------
@@ -585,7 +599,7 @@ pub const Store = struct {
     /// with it.
     fn markDirtyLocked(self: *Store) void {
         _ = self.reads.reset(.retain_capacity);
-        const now = clock.wallMs();
+        const now = clock.ticksMs();
         if (self.dirty_at) |since| {
             if (now - since >= coalesce_ms) self.flushLocked();
             return;
@@ -1044,6 +1058,26 @@ test "the pointer forms the C ABI hands over say the same thing" {
     try t.expectEqual(@as(usize, 0), s.keyPtrs("nonesuch").len);
 }
 
+test "a write that fails comes again, also at the close" {
+    var f = try Fixture.init();
+    defer f.deinit();
+    const s = try f.open();
+    s.setNumber(group_view, "zoom", 15);
+    // A folder with the name of the new file: each write fails, as on a full disk.
+    const wall = try std.fmt.allocPrint(t.allocator, "{s}.new", .{s.path});
+    defer t.allocator.free(wall);
+    try std.Io.Dir.cwd().createDirPath(t.io, wall);
+    s.flush();
+    try t.expect(s.failing());
+    // It waits some seconds, and does not try in each frame.
+    try t.expect(s.dueIn().? > 3_000);
+    try std.Io.Dir.cwd().deleteDir(t.io, wall);
+    s.close();
+    const text = try f.read();
+    defer t.allocator.free(text);
+    try t.expect(std.mem.indexOf(u8, text, "\"zoom\": 15") != null);
+}
+
 test "a write coalesces, and the file lands at the flush" {
     var f = try Fixture.init();
     defer f.deinit();
@@ -1078,7 +1112,7 @@ test "a store written once still reaches the disk" {
 
     // Once it has, the tick lands it.
     s.mu.lock();
-    s.dirty_at = clock.wallMs() - coalesce_ms - 1;
+    s.dirty_at = clock.ticksMs() - coalesce_ms - 1;
     s.mu.unlock();
     s.tick();
     const text = try f.read();

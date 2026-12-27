@@ -367,7 +367,7 @@ pub const Library = struct {
                 if (files.len == 0) return if (set.charts + set.pictures > 0)
                     l.finish(s, .done, "")
                 else
-                    l.finish(s, .failed, if (set.refused > 0) "the chart could not be read" else if (set.unknown > 0) "Lookout cannot read it, and it can be encrypted" else "there is no chart in it");
+                    l.finish(s, .failed, if (set.refused > 0 and set.unprepared == 0 and std.ascii.endsWithIgnoreCase(path, ".zip")) "the file is damaged, or a part of it is missing" else if (set.refused > 0) "the chart could not be read" else if (set.unknown > 0) "Lookout cannot read it, and it can be encrypted" else "there is no chart in it");
                 l.queue.items[0].begins += 1;
                 l.save();
                 l.start(path, files) catch |e| return l.finish(s, .failed, switch (e) {
@@ -631,6 +631,7 @@ pub const Library = struct {
                     .{ "refused", .{ .int = @intCast(x.refused) } },
                     .{ "outdated", .{ .int = @intCast(x.outdated) } },
                     .{ "unknown", .{ .int = @intCast(x.unknown) } },
+                    .{ "incomplete", try l.lacking(a, s, x) },
                     .{ "noaa", .{ .int = @intFromBool(x.managed != 0) } },
                     .{ "size", .{ .int = @intCast(x.bytes) } },
                     .{ "bands", .{ .dict = bands } },
@@ -658,6 +659,16 @@ pub const Library = struct {
         }
         l.boxes_list.put(&there, places);
         l.paths_list.put(&arena, out);
+    }
+
+    /// The names of the charts of a set that lack an update
+    fn lacking(l: *Library, a: Allocator, s: *c.Sets, set: *const c.Set) Allocator.Error!Data {
+        var names: std.ArrayList(Data) = .empty;
+        var n: usize = 0;
+        if (set.incomplete > 0) if (set.path) |path| for (slice(c.File, l.api.files(s, path, &n), n)) |f| {
+            if (f.incomplete != 0) try names.append(a, try text(a, f.name));
+        };
+        return .{ .list = names.items };
     }
 
     fn text(a: Allocator, t: c.Text) Allocator.Error!Data {

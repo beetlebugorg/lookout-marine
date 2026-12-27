@@ -878,6 +878,10 @@ pub const Lookout = struct {
     /// The shell's settings file, when it has handed one over. With none
     /// attached the engine persists nothing and behaves exactly as it did.
     store: ?*settings.Store = null,
+    /// True while the alarm "Lookout cannot save" is up
+    save_failed: bool = false,
+    /// When the alarm for it came last, by `clock.ticksMs`.
+    save_told_ms: i64 = 0,
     /// The pose last written down, so a camera that has not moved is not
     /// written again, and when it was written.
     saved_view: ?View = null,
@@ -3170,11 +3174,14 @@ pub const Lookout = struct {
         // the window has passed. A settings file written once at startup and
         // never again would otherwise never reach the disk.
         if (self.store) |s| s.tick();
+        self.markers.tick(clock.ticksMs());
+        self.watchSaves();
         // The same for the pose: a pan that ended inside the cadence is
         // written here, with no frame after it.
         self.saveView(false);
         // Past midnight a chart with nothing else to draw needs a frame.
         if (self.dayChanged()) self.style_dirty = true;
+        const signs_ms = self.signsMs();
 
         var step = frame_rules.decide(.{
             .animating = self.animating(),
@@ -3186,9 +3193,20 @@ pub const Lookout = struct {
         self.ticks_since_change = step.ticks_since_change;
         step = frame_rules.withPictures(step, pictures_busy);
         step = frame_rules.withShip(step, self.shipStepMs());
+        step = frame_rules.withSigns(step, signs_ms);
         step = frame_rules.withUnsaved(step, self.unsavedMs());
         self.wake.decided(step.verdict == .idle);
         return step;
+    }
+
+    /// The signs of areas that the view lacks. An alt chart has its own.
+    fn signsMs(self: *Lookout) ?c_int {
+        if (self.alt_style != null or self.loading) return null;
+        self.tickShip();
+        var m = self.getDrawn() orelse return null;
+        // A larger sign needs more room.
+        m.size_scale = self.render_size_scale;
+        return self.ct.stepSigns(self.ship_at, m);
     }
 
     /// One picture of a chart for a shell's chart list. See pictures.zig.
@@ -3240,7 +3258,7 @@ pub const Lookout = struct {
         if (readView(store)) |v| {
             self.setView(v);
             self.saved_view = v;
-            self.saved_view_ms = clock.wallMs();
+            self.saved_view_ms = clock.ticksMs();
         }
     }
 
@@ -3266,7 +3284,7 @@ pub const Lookout = struct {
     /// seconds for as long as it lay there.
     fn saveView(self: *Lookout, force: bool) void {
         const store = self.store orelse return;
-        const now = clock.wallMs();
+        const now = clock.ticksMs();
         if (!force and now - self.saved_view_ms < view_save_ms) return;
         const v = self.view();
         if (!viewMoved(self.saved_view, v)) return;
@@ -3275,13 +3293,50 @@ pub const Lookout = struct {
         writeView(store, v);
     }
 
+    const save_again_ms = 5 * std.time.ms_per_min;
+
+    /// The alarm of the host for a file of the person that cannot be written, and the
+    /// one for marks that did not read at the start.
+    fn watchSaves(self: *Lookout) void {
+        if (!plugins_on) return;
+        const ps = self.plugins orelse return;
+        if (self.markers.damaged) {
+            self.markers.damaged = false;
+            ps.br.hostAlarm(.{
+                .severity = .warning,
+                .key = "lookout:marks",
+                .title = "Some of your marks are missing",
+                .body = if (self.markers.loaded)
+                    "Lookout could not read all of the file with your marks. A copy of it is kept beside the settings."
+                else
+                    "Lookout could not read the file with your marks, so it does not save new ones.",
+            }, false);
+        }
+        const key = "lookout:save";
+        const failing = self.markers.failed or if (self.store) |s| s.failing() else false;
+        const now = clock.ticksMs();
+        // It comes again while it lasts: an "OK" of an hour ago does not cover the
+        // changes since then.
+        if (failing == self.save_failed and (!failing or now - self.save_told_ms < save_again_ms)) return;
+        self.save_failed = failing;
+        self.save_told_ms = now;
+        if (failing) ps.br.hostAlarm(.{
+            .severity = .warning,
+            .key = key,
+            .title = "Lookout cannot save",
+            .body = "Your last changes are not on the disk yet. Perhaps it is full. Lookout tries again.",
+        }, true) else ps.br.endHostAlarm(key, "Your changes are on the disk now.");
+    }
+
     /// How long until something this handle persists may be written, or null
     /// when all of it is on the disk.
     fn unsavedMs(self: *Lookout) ?i64 {
-        const store = self.store orelse return null;
-        if (store.dueIn()) |ms| return ms;
+        const marks_ms = self.markers.dueIn(clock.ticksMs());
+        const store = self.store orelse return marks_ms;
+        if (store.dueIn()) |ms| return @min(ms, marks_ms orelse ms);
+        if (marks_ms) |ms| return ms;
         if (!viewMoved(self.saved_view, self.view())) return null;
-        return view_save_ms - (clock.wallMs() - self.saved_view_ms);
+        return view_save_ms - (clock.ticksMs() - self.saved_view_ms);
     }
 
     /// True when this pose is a different one from the last written down.
@@ -3496,6 +3551,7 @@ pub const Lookout = struct {
         if (plugins_on) if (self.plugins) |ps| self.tellBoat(ps);
         self.render_size_scale = if (self.mariner.size_scale == 0) 1.0 else @floatCast(self.mariner.size_scale);
         self.style_dirty = true;
+        self.ct.signs.again();
         self.markDirty();
     }
 
@@ -4840,7 +4896,7 @@ fn askEngine(
     out: *std.ArrayList(library.InventoryRow),
 ) bool {
     // The engine's inventory opens files and folders. An archive is listed.
-    if (bake_rules.isArchive(path)) return takeZip(alloc, path, out) catch false;
+    if (bake_rules.isArchive(path)) return takeZip(alloc, path, out) catch broken(alloc, path, out);
     const zpath = alloc.dupeSentinel(u8, path, 0) catch return false;
     defer alloc.free(zpath);
     var inv: ?*cc.tile57_inventory = null;
@@ -4877,6 +4933,7 @@ fn askEngine(
             .edition = tagNumber(r.edition),
             .update = tagNumber(r.update),
             .outdated = r.outdated,
+            .incomplete = r.incomplete,
         }) catch {
             alloc.free(row_path);
             alloc.free(row_name);
@@ -4886,7 +4943,23 @@ fn askEngine(
     return true;
 }
 
-/// The charts of a .zip, each under its entry name. False when it is no archive.
+/// The one row of a .zip that cannot be listed: it is cut off, empty, or no archive.
+/// `library.scanWith` counts it as refused.
+fn broken(alloc: std.mem.Allocator, path: []const u8, out: *std.ArrayList(library.InventoryRow)) bool {
+    const row_path = alloc.dupe(u8, path) catch return false;
+    const row_name = alloc.dupe(u8, std.fs.path.basename(path)) catch {
+        alloc.free(row_path);
+        return false;
+    };
+    out.append(alloc, .{ .path = row_path, .name = row_name, .kind = .other }) catch {
+        alloc.free(row_path);
+        alloc.free(row_name);
+        return false;
+    };
+    return true;
+}
+
+/// The charts of a .zip, each under its entry name. An error when it cannot be listed.
 fn takeZip(alloc: std.mem.Allocator, path: []const u8, out: *std.ArrayList(library.InventoryRow)) !bool {
     var scan = try scanZip(alloc, path);
     defer scan.deinit();
@@ -4966,6 +5039,7 @@ test {
     // builder and the composed-tile provider carry their tests.
     _ = cstyle;
     _ = @import("ct/tiles.zig");
+    _ = @import("ct/signs.zig");
     _ = ctprovided;
     _ = cthost;
     _ = craster;
@@ -4991,6 +5065,26 @@ test "an S-52 colour reads the same on every call, and an unknown token reads no
     const night = s52Color("DEPDW", cc.TILE57_SCHEME_NIGHT) orelse return error.TestUnexpectedResult;
     try std.testing.expect(!std.meta.eql(first, night));
     try std.testing.expectEqual(@as(?[4]f32, null), s52Color("NOSUCHTOKEN", cc.TILE57_SCHEME_DAY));
+}
+
+test "a zip that is cut off, empty, or no zip counts as refused, and one of photos does not" {
+    const t = std.testing;
+    const io = std.Io.Threaded.global_single_threaded.io();
+    var tmp = t.tmpDir(.{});
+    defer tmp.cleanup();
+    // One stored entry, `a.jpg` with one byte.
+    const whole = "PK\x03\x04\x14\x00\x00\x00\x00\x00\x00\x00\x21\x00\x83\x16\xdc\x8c\x01\x00\x00\x00\x01\x00\x00\x00\x05\x00\x00\x00a.jpgx" ++
+        "PK\x01\x02\x14\x00\x14\x00\x00\x00\x00\x00\x00\x00\x21\x00\x83\x16\xdc\x8c\x01\x00\x00\x00\x01\x00\x00\x00\x05\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00a.jpg" ++
+        "PK\x05\x06\x00\x00\x00\x00\x01\x00\x01\x00\x33\x00\x00\x00\x24\x00\x00\x00\x00\x00";
+    for ([_]struct { []const u8, usize }{ .{ whole, 0 }, .{ whole[0..60], 1 }, .{ "", 1 }, .{ "<html>not found</html>", 1 } }) |case| {
+        try tmp.dir.writeFile(io, .{ .sub_path = "x.zip", .data = case[0] });
+        const path = try std.fmt.allocPrint(t.allocator, ".zig-cache/tmp/{s}/x.zip", .{tmp.sub_path});
+        defer t.allocator.free(path);
+        var scan = try library.scanWith(t.allocator, io, path, null, null, askEngine, null);
+        defer scan.deinit();
+        try t.expectEqual(@as(usize, 0), scan.cells.len);
+        try t.expectEqual(case[1], scan.refused);
+    }
 }
 
 test "a scan of a zip lists its charts by entry name, and none that leads out of it" {
@@ -6263,6 +6357,36 @@ test "the plugins of LOOKOUT_PLUGINS load with no chart open" {
     };
     defer l.close();
     try std.testing.expect(l.plugins != null);
+}
+
+test "the alarm for a save that fails comes again while it lasts" {
+    if (!plugins_on) return error.SkipZigTest;
+    const t = std.testing;
+    var tmp = t.tmpDir(.{});
+    defer tmp.cleanup();
+    var buf: [128]u8 = undefined;
+    const dir = try std.fmt.bufPrintSentinel(&buf, ".zig-cache/tmp/{s}", .{tmp.sub_path[0..]}, 0);
+    marks.test_support_dir = dir;
+    defer marks.test_support_dir = null;
+    cachedir.setRoot(dir);
+    const l = Lookout.openCharts(std.heap.c_allocator, &.{}, .{ .width = 64, .height = 64 }) catch |e| switch (e) {
+        error.SurfaceFailed => return error.SkipZigTest,
+        else => return e,
+    };
+    defer l.close();
+    try l.loadPlugins(dir);
+    const br = &l.plugins.?.br;
+    l.markers.failed = true;
+    defer l.markers.failed = false;
+    l.watchSaves();
+    try t.expectEqual(@as(usize, 1), br.alerts.items.len);
+    try t.expect(br.ackAlert(br.alerts.items[0].id));
+    l.watchSaves();
+    try t.expect(br.alerts.items[0].acknowledged);
+    l.save_told_ms -= Lookout.save_again_ms;
+    l.watchSaves();
+    try t.expectEqual(@as(usize, 1), br.alerts.items.len);
+    try t.expect(!br.alerts.items[0].acknowledged);
 }
 
 test "a thread with the plugin broker's 512 KB stack starts" {

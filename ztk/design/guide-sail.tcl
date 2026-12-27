@@ -16,6 +16,7 @@ depths::Type 1.8
 take your-boat
 page::close
 goto::scale
+set goto::text 25,000
 take scale
 goto::close
 

@@ -159,6 +159,7 @@ pub const Set = extern struct {
     band_count: [6]usize = @splat(0),
     outdated: usize = 0,
     unknown: usize = 0,
+    incomplete: usize = 0,
 };
 /// `lookout_file_kind`
 pub const FileKind = enum(c_int) { baked = 0, source = 1, update = 2, raster = 3, raster_source = 4, other = 5, _ };
@@ -179,6 +180,7 @@ pub const File = extern struct {
     edition: u32 = 0,
     update: u32 = 0,
     stale: c_int = 0,
+    incomplete: c_int = 0,
 };
 /// `lookout_area`
 pub const Area = extern struct { west: f64, south: f64, east: f64, north: f64 };

@@ -22,6 +22,9 @@ pub const least_ms: i64 = 2_000;
 pub const margin = 0.2;
 pub const clear_ms: i64 = 10_000;
 
+/// The time between two readings counts as deep water up to this long
+pub const most_gap_ms: i64 = 3_000;
+
 /// A sounder that gives nothing for this long has lost the bottom, or it is off.
 pub const gone_ms: i64 = 60_000;
 
@@ -79,8 +82,8 @@ pub const Watch = struct {
     lost: bool = false,
     /// The readings below the limit of each level, one after the other
     below: [2]Below = @splat(.{}),
-    /// When the water was above the limit of the level of now, and has been since
-    above_since: ?i64 = null,
+    /// How long the water has been above the limit of the level of now
+    deep_ms: ?i64 = null,
 
     const Below = struct { n: u32 = 0, since: i64 = 0 };
 
@@ -102,10 +105,13 @@ pub const Watch = struct {
             // Many sounders send 0 when they lose the bottom. A boat that comes to 0 m
             // had the alarm before, and keeps it.
             if (d > 0) {
+                // Nobody knows how deep the water was between two readings, so a long
+                // silence counts as a short one. A slow sounder still ends the alarm.
+                const gap = @min(mono_ms - self.depth_ms, most_gap_ms);
                 self.depth = d;
                 self.depth_ms = mono_ms;
-                self.look(b, d, mono_ms);
-            } else self.above_since = null;
+                self.look(b, d, mono_ms, gap);
+            } else self.deep_ms = null;
         };
         self.old = mono_ms - self.depth_ms >= old_ms;
         if (self.stamp != null and mono_ms - self.came_ms >= gone_ms) self.* = .{ .depth = self.depth, .lost = was != .enough };
@@ -114,7 +120,7 @@ pub const Watch = struct {
         return true;
     }
 
-    fn look(self: *Watch, b: Boat, d: f64, now: i64) void {
+    fn look(self: *Watch, b: Boat, d: f64, now: i64, gap: i64) void {
         for ([_]Level{ .shallow, .touch }, &self.below) |level, *run| {
             if (d >= b.limit(level)) {
                 run.* = .{};
@@ -125,20 +131,18 @@ pub const Watch = struct {
             if (@backingInt(level) <= @backingInt(self.level)) continue;
             if (run.n >= looks and now - run.since >= least_ms) {
                 self.level = level;
-                self.above_since = null;
+                self.deep_ms = null;
             }
         }
         if (self.level == .enough) return;
         if (d < b.limit(self.level) + margin) {
-            self.above_since = null;
+            self.deep_ms = null;
             return;
         }
-        const since = self.above_since orelse {
-            self.above_since = now;
-            return;
-        };
-        if (now - since < clear_ms) return;
-        self.above_since = null;
+        const deep = if (self.deep_ms) |ms| ms + gap else 0;
+        self.deep_ms = deep;
+        if (deep < clear_ms) return;
+        self.deep_ms = null;
         self.level = if (self.level == .touch and d < b.limit(.shallow) + margin) .shallow else .enough;
     }
 };
@@ -222,6 +226,19 @@ test "waves at the limit do not end the alarm" {
     try t.expectEqual(Level.enough, r.w.level);
 }
 
+test "a slow sounder ends the alarm too" {
+    for ([_]i64{ 1, 9, 10, 12, 20, 30, 50 }) |every| {
+        var r: Run = .{};
+        r.go(1.9, 5 * every, every * 1000);
+        try t.expectEqual(Level.shallow, r.w.level);
+        r.go(5, 2 * every, every * 1000);
+        try t.expectEqual(Level.shallow, r.w.level);
+        r.go(5, @max(15, 4 * every), every * 1000);
+        try t.expectEqual(Level.enough, r.w.level);
+        try t.expect(!r.w.lost);
+    }
+}
+
 test "a sounder that loses the bottom raises nothing, and ends nothing at once" {
     var r: Run = .{};
     r.go(40, 20, 1000);
@@ -251,6 +268,25 @@ test "a sounder that loses the bottom raises nothing, and ends nothing at once" 
     r.go(5, 15, 1000);
     try t.expectEqual(Level.enough, r.w.level);
     try t.expect(!r.w.lost);
+    // The same with nothing at all between the two, as from a loose plug.
+    for ([_]i64{ 12, 15, 40, 58 }) |silent| {
+        r.go(1.9, 5, 1000);
+        r.go(5, 1, 1000);
+        r.go(null, silent, 0);
+        r.go(5, 1, 1000);
+        try t.expectEqual(Level.shallow, r.w.level);
+        r.go(5, 15, 1000);
+        try t.expectEqual(Level.enough, r.w.level);
+        try t.expect(!r.w.lost);
+    }
+    // A few deep readings, a silence, and one more are not enough.
+    r.go(1.9, 5, 1000);
+    r.go(5, 3, 1000);
+    r.go(null, 9, 0);
+    r.go(5, 1, 1000);
+    try t.expectEqual(Level.shallow, r.w.level);
+    r.go(5, 15, 1000);
+    try t.expectEqual(Level.enough, r.w.level);
     // Somebody pulls the plug.
     r.go(1.9, 5, 1000);
     r.go(null, 70, 0);

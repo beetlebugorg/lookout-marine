@@ -33,7 +33,7 @@ on a second device.
 2. Copy `settings.json` and `markers.json` to their folders there. They take the
    place of the new ones.
 3. Copy your own chart files too, such as the ZIP file from NOAA.
-4. Start Lookout, and press **Charts** in the bar.
+4. Start Lookout, and press the three lines in the bar, then **Charts**.
 5. Add your chart files with **Add a folder** or **Add a file**.
 
 Lookout remembers where each chart file was. On the new computer, that place is
@@ -117,10 +117,18 @@ A power failure can damage a file. Lookout does not delete what it cannot read:
   `settings.json.broken-1766600000000-0`, and Lookout begins with empty settings. The
   first page shows the name.
 - A damaged `markers.json` has a copy with a name such as
-  `markers.json.broken-1766600000000-0`.
+  `markers.json.broken-1766600000000-0`. Lookout shows **Some of your marks are missing**
+  after the start, and keeps the marks that it could read.
 
 Check your depths and your alarm after that. Empty settings have those of a fresh
 Lookout, and not those of your boat.
+
+## When Lookout cannot save
+
+**Lookout cannot save** means that your last settings or markers are not on the disk yet,
+mostly because it is full. Make room, and leave Lookout open: it tries again each few
+seconds. The line changes when your changes are on the disk, and it comes back every five
+minutes until then. When you close Lookout before that, they are lost.
 
 ## Opening a chart from the command line
 

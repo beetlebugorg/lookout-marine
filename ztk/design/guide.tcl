@@ -4,8 +4,8 @@
 #
 #     lookout design/guide.tcl FOLDER SCENE ?CELLS?
 lassign $argv folder scene cells
-# Scene `coming` starts with a folder of cells that are not ready yet.
-set argv [expr {$scene eq "coming" ? [list $cells] : {}}]
+# These two start with a folder of cells that are not ready yet.
+set argv [expr {$scene in {coming prepare} ? [list $cells] : {}}]
 source [file join [file dirname [file normalize [info script]]] ../app/main.tcl]
 set sizes {desktop {1000 700} phone {390 844}}
 
@@ -64,11 +64,25 @@ proc anchor {} { ::lookout::marker add -76.46790 38.97565 -command list; wait 0 
 proc page {name page args} { page::open $page {*}$args; take $name; page::close; wait 0 500 }
 
 wm minsize . 1 1
+# With no window on a Mac, the menu bar of the system stands in the picture.
+. configure -menu ""
 splash::done
 size desktop
+# Makes the charts of the cells, for the other scenes. It takes no picture.
+if {$scene eq "prepare"} {
+    catch {start::over}
+    need {[lookout::library charts] ne ""} "no chart came"
+    if {![wait {[dict get [lookout::library progress] state] ni {reading working} && [lookout::chart state] eq "open" && ![lookout::chart building]} 1800000]} { puts stderr "guide.tcl: the charts are not ready after 30 minutes"; exit 1 }
+    wait 0 3000
+    puts "ok      [llength [lookout::library charts]] charts are ready"
+    exit
+}
+# A computer with no sound says so in each alarm. The one of a reader has sound.
+proc siren::works {} { return 1 }
 if {$scene eq "coming"} { catch {start::over} }
 if {$scene ni {first coming}} {
     catch {start::over}
+    need {[lookout::library charts] ne ""} "HOME has no charts. The scene prepare makes them"
     need {[lookout::chart state] eq "open"} "the chart did not open"
     need {[dict get [lookout::boat position] state] eq "live"} "the boat has no position"
     if {$scene ni {alarm ring}} quiet
