@@ -10,6 +10,8 @@ set noise [binary format c* [lmap i [lseq 60000] { expr {$i * 73 % 251} }]]
 set whole [made::zip [list ENC_ROOT/US3CU1EF.000 $data] 1]
 foreach {name body} [list \
     good/US3CU1EF.000 $data \
+    gap/US3CU1EF.000 $data \
+    gap/US3CU1EF.001 $letter \
     bad/text.000 $letter \
     bad/empty.000 "" \
     bad/half.000 [third $data] \

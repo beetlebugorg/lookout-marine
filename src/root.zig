@@ -4705,6 +4705,7 @@ fn askEngine(
             .edition = tagNumber(r.edition),
             .update = tagNumber(r.update),
             .outdated = r.outdated,
+            .incomplete = r.incomplete,
         }) catch {
             alloc.free(row_path);
             alloc.free(row_name);

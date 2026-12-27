@@ -239,6 +239,9 @@ typedef struct {
      * chart it refreshes. Also 1 when an older engine made that chart. 0 for
      * every other file. */
     int stale;
+    /* 1 for a prepared chart that lacks an update: see `incomplete` of
+     * lookout_chart_set, which counts these. */
+    int incomplete;
 } lookout_chart_file;
 
 /* The totals, and where the scan started. */
@@ -356,6 +359,10 @@ typedef struct {
      * not damaged, as far as Lookout knows: such as an encrypted chart. Not in
      * `refused`. */
     size_t unknown;
+    /* Of `charts`, those that lack an update: it is damaged, or one before it is
+     * missing, or the file of the chart was cut. They draw as the others do, so say
+     * it. With a newer file here, a chart counts in `outdated` and not in this one. */
+    size_t incomplete;
 } lookout_chart_set;
 
 /* Load the saved list off `store` and start the background scans.
