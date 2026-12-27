@@ -175,5 +175,7 @@ start::show
 raise .splash
 after 1300 {splash::done}
 if {$chart eq "cards"} {
+    source $home/tour.tcl
+    after 4000 tour::play
 }
 if {[info exists ::env(ZERO_SHOT)]} {source $::env(ZERO_SHOT)}

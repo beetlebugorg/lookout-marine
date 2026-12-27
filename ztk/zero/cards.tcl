@@ -3,8 +3,8 @@
 #   ::lookout::view W        the chart widget, a canvas of ztk
 #   ::lookout::chart ...     pan, zoom, fling, view, scale, as the core has them
 #
-# A folder charts/SCHEME/ZOOM/X_Y.png has the tiles of 256 points, by the numbers
-# of the web Mercator grid. The canvas shows the tiles of one zoom, at a scale from
+# A folder charts/SCHEME/ZOOM/X_Y.webp (or .png) has the tiles of 256 points, by
+# the numbers of the web Mercator grid. The canvas shows the tiles of one zoom, at a scale from
 # 0.6 to 1.8. A tile that is missing loads between two frames, the nearest one
 # first, and each picture stays in memory until 70 of them are there.
 
@@ -35,11 +35,20 @@ proc cards::open {folder lon lat zoom} {
     variable there
     variable x
     variable y
+    variable levels
+    variable zooms
     lassign [World $lon $lat] x y
+    set all {}
     foreach s {day night} {
         foreach f [glob -nocomplain -directory $folder/$s -types d *] {
-            foreach t [glob -nocomplain -tails -directory $f *.png] { dict set there $s/[file tail $f]/[file rootname $t] 1 }
+            lappend all [file tail $f]
+            foreach t [glob -nocomplain -tails -directory $f *.png *.webp] { dict set there $s/[file tail $f]/[file rootname $t] [file extension $t] }
         }
+    }
+    if {[llength $all]} {
+        set all [lsort -integer $all]
+        set levels [list [lindex $all 0] [lindex $all end]]
+        set zooms $levels
     }
 }
 
@@ -163,13 +172,14 @@ proc cards::Add {i j} {
     variable items
     variable pictures
     variable home
+    variable there
     variable loads
     set key $scheme/$level/${i}_$j
     if {[dict exists $pictures $key]} {
         set image [dict get $pictures $key]
         dict unset pictures $key
     } else {
-        set image [image create photo -file $home/$key.png]
+        set image [image create photo -file $home/$key[dict get $there $key]]
         incr loads
     }
     dict set pictures $key $image
