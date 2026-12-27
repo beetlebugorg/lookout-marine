@@ -271,12 +271,6 @@ report-open	way	.report.copy	y	30	153	0.37	0.67	0.83	0.93	102
 report-open	way	.report.rows	h	27	147	0.37	0.67	0.81	0.93	30
 report-open	way	.report.rows.fade	y	27	147	0.37	0.67	0.81	0.93	2
 report-open	way	.report.bar	h	27	147	0.37	0.67	0.81	0.93	30
-report-open	way	.report.rows	w	-21	0	0.00	0.00	0.00	0.00	327
-report-open	way	.report.buttons	w	-21	0	0.00	0.00	0.00	0.00	328
-report-open	way	.report.copy	w	-21	0	0.00	0.00	0.00	0.00	328
-report-open	known	jump	.report.rows	w
-report-open	known	jump	.report.buttons	w
-report-open	known	jump	.report.copy	w
 report-close	seen
 report-close	way	.report	w	-187	206	0.10	0.39	0.68	0.90	169
 report-close	way	.report	h	-127	206	0.10	0.39	0.69	0.91	40

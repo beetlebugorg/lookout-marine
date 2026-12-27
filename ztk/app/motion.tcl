@@ -601,7 +601,9 @@ proc motion::Bottom {at} { expr {[dict get $at -y] + ([dict get $at -anchor] eq 
 proc motion::Fall {w} {
     variable cards
     set part 1.0
-    if {[dict exists $cards $w]} { set part [Part $w] } else {
+    # A card on its way has its next step already. A second one is double the work.
+    set waits [dict exists $cards $w]
+    if {$waits} { set part [Part $w] } else {
         dict set cards $w [dict create place [place info $w] row "" last ""]
         Freeze $w
     }
@@ -609,7 +611,7 @@ proc motion::Fall {w} {
     dict set cards $w to 0.0
     dict set cards $w since [Now]
     dict set cards $w seen [Now]
-    Next $w
+    if {!$waits} { Next $w }
 }
 
 proc motion::Next {w} { soon [list motion::Step $w [winfo id $w]] }
@@ -697,7 +699,13 @@ proc motion::Freeze {w} {
     variable cards
     variable came
     if {[dict getdef $came $w ""] eq "line"} {
-        grid columnconfigure $w 0 -weight 0 -minsize [expr {[dict get $cards $w place -width] - 2}]
+        # The first column has all the room but that of the scroll bar beside it.
+        set beside 0
+        foreach c [grid slaves $w] {
+            set at [grid info $c]
+            if {[dict get $at -column] > 0} { set beside [expr {max($beside, [winfo reqwidth $c] + [::tcl::mathop::+ {*}[dict get $at -padx]])}] }
+        }
+        grid columnconfigure $w 0 -weight 0 -minsize [expr {[dict get $cards $w place -width] - 2 - $beside}]
         return
     }
     set row ""

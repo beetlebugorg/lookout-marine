@@ -523,6 +523,32 @@ test motion.beside-2 {on a phone the compass glides down below a report, and up 
     list [expr {[lindex [glides $down] 0] > 100}] [lrange [glides $down] 1 end] [expr {[lindex [glides $up] 0] == -[lindex [glides $down] 0]}] [lrange [glides $up] 1 end]
 } -cleanup { pick::close; rest; set ::motion::way soft } -result {1 {1 1} 1 {1 1}}
 
+test motion.report-width {what is in a report has its width from the first picture, and does not jump at the end} -setup { moving phone objects {{title "Fl G 4s" subtitle Light rows {} notes {} empty "" footnote ""}}; set ::motion::way grow } -body {
+    core::tell Settle
+    drive::Settle
+    pick::ask 195 330
+    set wide {}
+    for {set n 0} {$n < 200} {incr n} {
+        wait 10
+        if {[winfo exists .report.buttons] && [winfo ismapped .report.buttons] && [winfo width .report] > 100} { lappend wide [winfo width .report.buttons] }
+    }
+    list [expr {[llength $wide] > 5}] [llength [lsort -unique $wide]]
+} -cleanup rest -result {1 1}
+
+test motion.one-step {a page that closes while it opens takes one step for each picture, and goes} -setup { moving phone; set ::motion::way grow } -body {
+    set out {}
+    foreach before {0 1} {
+        page::open Settings
+        if {$before} { wait 40 } else { wait 600; wait 600 }
+        page::close
+        lappend out [dict size $::motion::cards]
+        lappend out [llength [lsearch -all [lmap id [after info] { lindex [after info $id] 0 }] {*motion::Step .page*}]]
+        for {set n 0} {$n < 200 && [winfo exists .page]} {incr n} { wait 12 }
+        lappend out [winfo exists .page]
+    }
+    set out
+} -cleanup { rest; set ::motion::way soft } -result {1 1 0 1 1 0}
+
 test motion.beside-3 {beside an open page they follow a window of another size at once} -setup { moving computer; set ::motion::way grow } -body {
     page::open Charts
     wait 500; wait 500
