@@ -302,7 +302,7 @@ pub const Store = struct {
         self.mu.lock();
         defer self.mu.unlock();
         const since = self.dirty_at orelse return;
-        if (clock.wallMs() - since < coalesce_ms) return;
+        if (clock.ticksMs() - since < coalesce_ms) return;
         self.flushLocked();
     }
 
@@ -312,7 +312,7 @@ pub const Store = struct {
         self.mu.lock();
         defer self.mu.unlock();
         const since = self.dirty_at orelse return null;
-        return @max(0, coalesce_ms - (clock.wallMs() - since));
+        return @max(0, coalesce_ms - (clock.ticksMs() - since));
     }
 
     /// Write the file now, whatever the coalesce window says. Does nothing
@@ -437,7 +437,7 @@ pub const Store = struct {
         self.writeLocked() catch {
             // A full disk can have room again, so the changes wait for the next try.
             self.write_failed = true;
-            self.dirty_at = clock.wallMs() + retry_ms - coalesce_ms;
+            self.dirty_at = clock.ticksMs() + retry_ms - coalesce_ms;
         };
     }
 
@@ -599,7 +599,7 @@ pub const Store = struct {
     /// with it.
     fn markDirtyLocked(self: *Store) void {
         _ = self.reads.reset(.retain_capacity);
-        const now = clock.wallMs();
+        const now = clock.ticksMs();
         if (self.dirty_at) |since| {
             if (now - since >= coalesce_ms) self.flushLocked();
             return;
@@ -1112,7 +1112,7 @@ test "a store written once still reaches the disk" {
 
     // Once it has, the tick lands it.
     s.mu.lock();
-    s.dirty_at = clock.wallMs() - coalesce_ms - 1;
+    s.dirty_at = clock.ticksMs() - coalesce_ms - 1;
     s.mu.unlock();
     s.tick();
     const text = try f.read();

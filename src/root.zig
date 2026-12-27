@@ -869,6 +869,8 @@ pub const Lookout = struct {
     store: ?*settings.Store = null,
     /// True while the alarm "Lookout cannot save" is up
     save_failed: bool = false,
+    /// When the alarm for it came last, by `clock.ticksMs`.
+    save_told_ms: i64 = 0,
     /// The pose last written down, so a camera that has not moved is not
     /// written again, and when it was written.
     saved_view: ?View = null,
@@ -2944,7 +2946,7 @@ pub const Lookout = struct {
         // the window has passed. A settings file written once at startup and
         // never again would otherwise never reach the disk.
         if (self.store) |s| s.tick();
-        self.markers.tick(clock.wallMs());
+        self.markers.tick(clock.ticksMs());
         self.watchSaves();
         // The same for the pose: a pan that ended inside the cadence is
         // written here, with no frame after it.
@@ -3016,7 +3018,7 @@ pub const Lookout = struct {
         if (readView(store)) |v| {
             self.setView(v);
             self.saved_view = v;
-            self.saved_view_ms = clock.wallMs();
+            self.saved_view_ms = clock.ticksMs();
         }
     }
 
@@ -3042,7 +3044,7 @@ pub const Lookout = struct {
     /// seconds for as long as it lay there.
     fn saveView(self: *Lookout, force: bool) void {
         const store = self.store orelse return;
-        const now = clock.wallMs();
+        const now = clock.ticksMs();
         if (!force and now - self.saved_view_ms < view_save_ms) return;
         const v = self.view();
         if (!viewMoved(self.saved_view, v)) return;
@@ -3050,6 +3052,8 @@ pub const Lookout = struct {
         self.saved_view_ms = now;
         writeView(store, v);
     }
+
+    const save_again_ms = 5 * std.time.ms_per_min;
 
     /// The alarm of the host for a file of the person that cannot be written, and the
     /// one for marks that did not read at the start.
@@ -3070,8 +3074,12 @@ pub const Lookout = struct {
         }
         const key = "lookout:save";
         const failing = self.markers.failed or if (self.store) |s| s.failing() else false;
-        if (failing == self.save_failed) return;
+        const now = clock.ticksMs();
+        // It comes again while it lasts: an "OK" of an hour ago does not cover the
+        // changes since then.
+        if (failing == self.save_failed and (!failing or now - self.save_told_ms < save_again_ms)) return;
         self.save_failed = failing;
+        self.save_told_ms = now;
         if (failing) ps.br.hostAlarm(.{
             .severity = .warning,
             .key = key,
@@ -3083,12 +3091,12 @@ pub const Lookout = struct {
     /// How long until something this handle persists may be written, or null
     /// when all of it is on the disk.
     fn unsavedMs(self: *Lookout) ?i64 {
-        const marks_ms = self.markers.dueIn(clock.wallMs());
+        const marks_ms = self.markers.dueIn(clock.ticksMs());
         const store = self.store orelse return marks_ms;
         if (store.dueIn()) |ms| return @min(ms, marks_ms orelse ms);
         if (marks_ms) |ms| return ms;
         if (!viewMoved(self.saved_view, self.view())) return null;
-        return view_save_ms - (clock.wallMs() - self.saved_view_ms);
+        return view_save_ms - (clock.ticksMs() - self.saved_view_ms);
     }
 
     /// True when this pose is a different one from the last written down.
@@ -5935,6 +5943,36 @@ test "the plugins of LOOKOUT_PLUGINS load with no chart open" {
     };
     defer l.close();
     try std.testing.expect(l.plugins != null);
+}
+
+test "the alarm for a save that fails comes again while it lasts" {
+    if (!plugins_on) return error.SkipZigTest;
+    const t = std.testing;
+    var tmp = t.tmpDir(.{});
+    defer tmp.cleanup();
+    var buf: [128]u8 = undefined;
+    const dir = try std.fmt.bufPrintSentinel(&buf, ".zig-cache/tmp/{s}", .{tmp.sub_path[0..]}, 0);
+    marks.test_support_dir = dir;
+    defer marks.test_support_dir = null;
+    cachedir.setRoot(dir);
+    const l = Lookout.openCharts(std.heap.c_allocator, &.{}, .{ .width = 64, .height = 64 }) catch |e| switch (e) {
+        error.SurfaceFailed => return error.SkipZigTest,
+        else => return e,
+    };
+    defer l.close();
+    try l.loadPlugins(dir);
+    const br = &l.plugins.?.br;
+    l.markers.failed = true;
+    defer l.markers.failed = false;
+    l.watchSaves();
+    try t.expectEqual(@as(usize, 1), br.alerts.items.len);
+    try t.expect(br.ackAlert(br.alerts.items[0].id));
+    l.watchSaves();
+    try t.expect(br.alerts.items[0].acknowledged);
+    l.save_told_ms -= Lookout.save_again_ms;
+    l.watchSaves();
+    try t.expectEqual(@as(usize, 1), br.alerts.items.len);
+    try t.expect(!br.alerts.items[0].acknowledged);
 }
 
 test "a thread with the plugin broker's 512 KB stack starts" {

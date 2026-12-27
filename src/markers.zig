@@ -360,7 +360,10 @@ pub const Store = struct {
         const io = std.Io.Threaded.global_single_threaded.io();
         const broken = self.brokenName(now_ms) orelse return false;
         defer self.alloc.free(broken);
-        std.Io.Dir.cwd().writeFile(io, .{ .sub_path = broken, .data = bytes }) catch return false;
+        const tmp = std.fmt.allocPrint(self.alloc, "{s}.tmp", .{broken}) catch return false;
+        defer self.alloc.free(tmp);
+        // On the disk before the damaged file is written over.
+        atomicfile.writeSyncRename(io, tmp, broken, bytes) catch return false;
         return true;
     }
 
