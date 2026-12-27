@@ -380,6 +380,13 @@ test bar.strip-1 {the line has the scale at the left and one thing that the app 
     core::tell View
     drive::Settle
     lappend out [strip] [expr {"warn" in [ztk::class .bar.strip.words]}]
+    # No count hides old charts, in the bar and at the top.
+    hud::status ready "Preparing charts, 120 of 490" {page::open Charts}
+    hud::status chart "Opening the chart…"
+    hud::status old "Old charts can miss a danger" {page::open Charts}
+    drive::Settle
+    lappend out [strip] [lindex [hud::Status] 0]
+    foreach who {ready chart old} { hud::status $who "" }
     # Words that can stand for days do not hide it.
     hud::status editions "NOAA has new editions" {page::open Charts}
     drive::Settle
@@ -397,7 +404,7 @@ test bar.strip-1 {the line has the scale at the left and one thing that the app 
     core::tell View
     drive::Settle
     lappend out [strip]
-} -cleanup { hud::status old ""; hud::status editions "" } -result {1 {} {Zoomed in ×2.4 past the survey} 1 {Zoomed in ×2.4 past the survey} {Old charts can miss a danger} 0 {} Charts {Zoomed in ×2.4 past the survey} {NOAA has new editions}}
+} -cleanup { hud::status old ""; hud::status editions "" } -result {1 {} {Zoomed in ×2.4 past the survey} 1 {Old charts can miss a danger} {Old charts can miss a danger} {Zoomed in ×2.4 past the survey} {Old charts can miss a danger} 0 {} Charts {Zoomed in ×2.4 past the survey} {NOAA has new editions}}
 
 test bar.strip-2 {what is no danger is quiet, and a phone has its words at the top as before} -body {
     set out {}
