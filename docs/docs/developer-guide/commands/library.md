@@ -30,6 +30,7 @@ state failed path /nothing done 0 total 0 chart {} reason {there is no chart in 
 |---|---|---|
 | `list` | State | A dict for each set: a file or a folder with charts |
 | `charts` | State | The paths of all charts that are on, for `lookout::chart open` |
+| `boxes` | State | The area of each chart of `charts`, in the same order, as `{WEST SOUTH EAST NORTH}`. An empty one is not known yet |
 | `add PATH` | Action | Puts prepared charts on the list |
 | `switch PATH BOOL` | Action | Turns a set on or off |
 | `remove PATH` | Action | Takes the set off the list, and deletes the charts that Lookout prepared from it. The files of the person stay |

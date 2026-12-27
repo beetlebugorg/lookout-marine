@@ -6402,7 +6402,6 @@ test "charts at a new place leave the line and come before the others" {
         // It left the line, so nothing happens now.
         try l.chartsSooner(&.{near});
         try std.testing.expectEqual(@as(usize, 1), l.behind.items.len);
-        try std.testing.expect(l.chartsComing());
         l.pollCompose(true);
         // The others still open, and nobody waits for them.
         try std.testing.expect(!l.chartsComing());

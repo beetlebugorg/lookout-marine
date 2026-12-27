@@ -125,8 +125,8 @@ proc hud::Fix {} {
             set clock [after [expr {($step - $old % $step) * 1000}] hud::Fix]
         }
         none {
-            set text "Connect\na position"
-            set name "Connect a position"
+            set text "Connect\na GPS"
+            set name "Connect a GPS"
         }
     }
     if {$::hud::where ne ""} {

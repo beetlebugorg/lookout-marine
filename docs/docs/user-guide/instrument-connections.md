@@ -126,7 +126,7 @@ bow (MWV with a T) gives no laylines.
 **No answer.** Look at the WiFi first: is this device on the network of the boat? Then
 look at the power of the gateway, the address, and the port.
 
-**Connected, and no boat.** The bar shows **Connect a position**. The gateway sends no
+**Connected, and no boat.** The bar shows **Connect a GPS**. The gateway sends no
 position. Look at the GPS, and at
 [what the gateway passes on](#checking-which-sentences-a-gateway-sends).
 
