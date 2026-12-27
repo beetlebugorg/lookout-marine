@@ -44,7 +44,7 @@ namespace eval demo {
     variable marked {}
     # 0 in the first round, and one more with each new one
     variable round 0
-    variable words {start 3 way {} boat 2 speed 2 back 1 move 3 zoom 2 tap {1 2} try 1 wait 1}
+    variable words {start 3 way {} boat 2 speed 2 back 1 move 3 zoom 2 tap {1 2} try 1 swipe 2 wait 1}
     # finger or mouse, or "" for the one that fits the window
     variable form ""
     variable pointer {}
@@ -71,7 +71,8 @@ proc demo::Read {file} {
         set counts [dict get $words $word]
         set count [llength $args]
         if {$counts ne "" ? $count ni $counts : $count < 4 || $count % 2} { error "$file, line $n: wrong count of words for \"$word\"" }
-        if {$word ni {tap try} || $count == 2} {
+        if {$word eq "swipe" ? ![string is double -strict [lindex $args 1]] : 0} { error "$file, line $n: \"[lindex $args 1]\" is no number" }
+        if {$word ni {tap try swipe} || ($word eq "tap" && $count == 2)} {
             foreach x $args { if {![string is double -strict $x]} { error "$file, line $n: \"$x\" is no number" } }
         }
         lappend out [list $n $only $word {*}$args]
@@ -568,6 +569,21 @@ proc demo::Seen {name} {
 proc demo::do-try {name} {
     set w [Control $name]
     if {$w ne ""} { Press {*}[Middle $w] }
+}
+
+# The finger goes POINTS down from the control NAME, or up with a minus.
+proc demo::do-swipe {name points} {
+    if {[Is mouse] || abs($points) < 12} return
+    lassign [Middle [Seen $name]] x y
+    Touch down 90 $x $y
+    # The app gets the press only with the first real move, so the circle is away
+    # until then: it would take the press.
+    place forget .demofinger90
+    update idletasks
+    Touch move 90 $x [expr {$y + ($points < 0 ? -12 : 12)}]
+    Glide 260 stop { Touch move 90 $x [expr {$y + $points * max($t, 12.0 / abs($points))}] }
+    Touch up 90 $x [expr {$y + $points}]
+    Wait 400
 }
 
 proc demo::do-wait {seconds} {
