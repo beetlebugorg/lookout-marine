@@ -117,10 +117,18 @@ A power failure can damage a file. Lookout does not delete what it cannot read:
   `settings.json.broken-1766600000000-0`, and Lookout begins with empty settings. The
   first page shows the name.
 - A damaged `markers.json` has a copy with a name such as
-  `markers.json.broken-1766600000000-0`.
+  `markers.json.broken-1766600000000-0`. Lookout shows **Some of your marks are missing**
+  after the start, and keeps the marks that it could read.
 
 Check your depths and your alarm after that. Empty settings have those of a fresh
 Lookout, and not those of your boat.
+
+## When Lookout cannot save
+
+**Lookout cannot save** means that your last settings or markers are not on the disk yet,
+mostly because it is full. Make room, and leave Lookout open: it tries again each few
+seconds. The line changes when your changes are on the disk. When you close Lookout before
+that, they are lost.
 
 ## Opening a chart from the command line
 

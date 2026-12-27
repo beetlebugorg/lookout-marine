@@ -867,6 +867,8 @@ pub const Lookout = struct {
     /// The shell's settings file, when it has handed one over. With none
     /// attached the engine persists nothing and behaves exactly as it did.
     store: ?*settings.Store = null,
+    /// True while the alarm "Lookout cannot save" is up
+    save_failed: bool = false,
     /// The pose last written down, so a camera that has not moved is not
     /// written again, and when it was written.
     saved_view: ?View = null,
@@ -2942,6 +2944,8 @@ pub const Lookout = struct {
         // the window has passed. A settings file written once at startup and
         // never again would otherwise never reach the disk.
         if (self.store) |s| s.tick();
+        self.markers.tick(clock.wallMs());
+        self.watchSaves();
         // The same for the pose: a pan that ended inside the cadence is
         // written here, with no frame after it.
         self.saveView(false);
@@ -3047,11 +3051,42 @@ pub const Lookout = struct {
         writeView(store, v);
     }
 
+    /// The alarm of the host for a file of the person that cannot be written, and the
+    /// one for marks that did not read at the start.
+    fn watchSaves(self: *Lookout) void {
+        if (!plugins_on) return;
+        const ps = self.plugins orelse return;
+        if (self.markers.damaged) {
+            self.markers.damaged = false;
+            ps.br.hostAlarm(.{
+                .severity = .warning,
+                .key = "lookout:marks",
+                .title = "Some of your marks are missing",
+                .body = if (self.markers.loaded)
+                    "Lookout could not read all of the file with your marks. A copy of it is kept beside the settings."
+                else
+                    "Lookout could not read the file with your marks, so it does not save new ones.",
+            }, false);
+        }
+        const key = "lookout:save";
+        const failing = self.markers.failed or if (self.store) |s| s.failing() else false;
+        if (failing == self.save_failed) return;
+        self.save_failed = failing;
+        if (failing) ps.br.hostAlarm(.{
+            .severity = .warning,
+            .key = key,
+            .title = "Lookout cannot save",
+            .body = "Your last changes are not on the disk yet. Perhaps it is full. Lookout tries again.",
+        }, true) else ps.br.endHostAlarm(key, "Your changes are on the disk now.");
+    }
+
     /// How long until something this handle persists may be written, or null
     /// when all of it is on the disk.
     fn unsavedMs(self: *Lookout) ?i64 {
-        const store = self.store orelse return null;
-        if (store.dueIn()) |ms| return ms;
+        const marks_ms = self.markers.dueIn(clock.wallMs());
+        const store = self.store orelse return marks_ms;
+        if (store.dueIn()) |ms| return @min(ms, marks_ms orelse ms);
+        if (marks_ms) |ms| return ms;
         if (!viewMoved(self.saved_view, self.view())) return null;
         return view_save_ms - (clock.wallMs() - self.saved_view_ms);
     }
