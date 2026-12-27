@@ -188,7 +188,6 @@ pub const Host = struct {
     }
 
     pub fn deinit(self: *Host) void {
-        self.tiles.deinit();
         // Before the device goes: joins any build whose worker is staging
         // GPU buffers on it, and frees the staged scene.
         self.m.setStagingGpu(null);
@@ -205,6 +204,9 @@ pub const Host = struct {
         self.provided.deinit();
         // The charts close only after this: the thread of the signs still reads `tiles`.
         self.signs.deinit();
+        // Last of the three: the workers of the map and the thread of the signs both
+        // use it until they stop.
+        self.tiles.deinit();
         self.style.deinit();
         if (self.sprite) |*s| s.deinit();
         if (self.glyph_atlas) |*a| a.deinit();
