@@ -1055,6 +1055,11 @@ pub const Host = struct {
         return self.m.buildingScene();
     }
 
+    /// The level of the chart tiles on the screen, for a question to tile57.
+    pub fn tileLevel(self: *const Host) u8 {
+        return self.m.tileLevel();
+    }
+
     pub fn pendingTiles(self: *const Host) usize {
         return self.m.pendingWanted();
     }

@@ -938,7 +938,7 @@ pub const Lookout = struct {
     zl_zoom: f64 = 0,
     zl_max: f64 = 22,
     /// The answer of `coarsestScale`, and the view that it is for.
-    coarsest: ?struct { cam: camera.Camera, scale: i32 } = null,
+    coarsest: ?struct { cam: camera.Camera, level: u8, scale: i32 } = null,
     /// Set by the host on an OS memory warning; served at the next safe point.
     trim_requested: bool = false,
     /// True while a host surface is attached and frames can run. False between
@@ -4119,6 +4119,7 @@ pub const Lookout = struct {
     fn coarsestScale(self: *Lookout) i32 {
         if (self.alt_style != null) return 0;
         const cam = self.cam.*;
+        const level = self.ct.tileLevel();
         const c = self.compose orelse {
             if (self.charts.items.len != 1) return 0;
             var info: cc.tile57_info = undefined;
@@ -4128,15 +4129,14 @@ pub const Lookout = struct {
         if (self.coarsest) |had| {
             const near = 32.0 / (std.math.exp2(cam.zoom) * 512.0);
             if (@abs(cam.center.x - had.cam.center.x) <= near and @abs(cam.center.y - had.cam.center.y) <= near and
-                @abs(cam.zoom - had.cam.zoom) <= 0.1 and @floor(cam.zoom) == @floor(had.cam.zoom) and
+                @abs(cam.zoom - had.cam.zoom) <= 0.1 and level == had.level and
                 cam.vw == had.cam.vw and cam.vh == had.cam.vh and @abs(cam.rotation - had.cam.rotation) <= 0.1) return had.scale;
         }
         const box = craster.visibleBox(cam);
         const nw = camera.worldToLonLat(.{ .x = box.x0, .y = box.y0 });
         const se = camera.worldToLonLat(.{ .x = box.x1, .y = box.y1 });
-        const zoom: u8 = @intFromFloat(std.math.clamp(@floor(cam.zoom), 0, 24));
-        const scale = if (box.x1 - box.x0 >= 1) cc.tile57_compose_coarsest_scale(c, -180, se.y, 180, nw.y, zoom) else cc.tile57_compose_coarsest_scale(c, nw.x, se.y, se.x, nw.y, zoom);
-        self.coarsest = .{ .cam = cam, .scale = scale };
+        const scale = if (box.x1 - box.x0 >= 1) cc.tile57_compose_coarsest_scale(c, -180, se.y, 180, nw.y, level) else cc.tile57_compose_coarsest_scale(c, nw.x, se.y, se.x, nw.y, level);
+        self.coarsest = .{ .cam = cam, .level = level, .scale = scale };
         return scale;
     }
 
@@ -4153,6 +4153,13 @@ pub const Lookout = struct {
         feet: c_int = 0,
         /// The ENC is not on the screen, so nothing is here.
         hidden: c_int = 0,
+        /// The level of the tiles on the screen. It decides which chart shows.
+        level: c_int = 0,
+
+        /// A host gives the spot back, so any number can be in it.
+        fn tileLevel(self: Spot) u8 {
+            return @intCast(std.math.clamp(self.level, 0, 24));
+        }
     };
 
     pub fn spotAt(self: *Lookout, lon: f64, lat: f64) Spot {
@@ -4163,6 +4170,7 @@ pub const Lookout = struct {
             .up_deg = -std.math.radiansToDegrees(self.cam.rotation),
             .feet = @intFromBool(self.mariner.depth_unit == cc.TILE57_DEPTH_FEET),
             .hidden = @intFromBool(self.alt_style != null),
+            .level = self.ct.tileLevel(),
         };
     }
 
@@ -4203,7 +4211,7 @@ pub const Lookout = struct {
         const drawn = self.getDrawn();
         const m: ?*const Mariner = if (drawn) |*d| d else null;
         if (self.compose) |c| {
-            return cc.tile57_compose_query(c, spot.lon, spot.lat, spot.zoom, m, cb, &err) == cc.TILE57_OK;
+            return cc.tile57_compose_query_at_level(c, spot.lon, spot.lat, spot.zoom, spot.tileLevel(), m, cb, &err) == cc.TILE57_OK;
         }
         if (self.charts.items.len == 0) return true;
         return cc.tile57_chart_query(self.charts.items[0], spot.lon, spot.lat, spot.zoom, m, cb, &err) == cc.TILE57_OK;
@@ -4224,7 +4232,7 @@ pub const Lookout = struct {
         defer self.engine_mu.unlockShared();
         var err: cc.tile57_error = undefined;
         const st = if (self.compose) |c|
-            cc.tile57_compose_water(c, spot.lon, spot.lat, spot.zoom, most, spot.up_deg, out.ptr, out.len, &err)
+            cc.tile57_compose_water_at_level(c, spot.lon, spot.lat, spot.zoom, spot.tileLevel(), most, spot.up_deg, out.ptr, out.len, &err)
         else if (self.charts.items.len > 0)
             cc.tile57_chart_water(self.charts.items[0], spot.lon, spot.lat, spot.zoom, most, spot.up_deg, out.ptr, out.len, &err)
         else
