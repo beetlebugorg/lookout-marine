@@ -34,7 +34,7 @@ state failed path /nothing done 0 total 0 chart {} reason {there is no chart in 
 | `switch PATH BOOL` | Action | Turns a set on or off |
 | `remove PATH` | Action | Takes the set off the list, and deletes the charts that Lookout prepared from it. The files of the person stay |
 
-A set has `path`, `name`, `on`, `read`, and `size`, and the counts `charts`, `pictures`, `unprepared`, `refused`, and `outdated`. `noaa` is 1 for the set that `lookout::noaa` loads, and `bands` counts the charts of each kind. While `read` is 0, Lookout still reads the set and its counts are old.
+A set has `path`, `name`, `on`, `read`, and `size`, and the counts `charts`, `pictures`, `unprepared`, `refused`, and `outdated`. `incomplete` has the names of the prepared charts that lack an update, and `made` is the folder of the charts that Lookout made of the set. `noaa` is 1 for the set that `lookout::noaa` loads, and `bands` counts the charts of each kind. While `read` is 0, Lookout still reads the set and its counts are old.
 
 The library does not open a chart. The event `<<LookoutLibrary>>` also comes for each step of the work, so open them only when the list is a new one:
 

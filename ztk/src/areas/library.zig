@@ -11,12 +11,14 @@ const Result = ztcl.Error!ztcl.Value;
 pub const run = command.area("library", .{
     .list = list,
     .charts = charts,
+    .boxes = boxes,
     .progress = progress,
     .prepare = prepare,
     .stop = stop,
     .add = add,
     .remove = remove,
     .@"switch" = turn,
+    .@"from-files" = fromFiles,
 });
 
 fn list(c: Call) Result {
@@ -27,6 +29,13 @@ fn list(c: Call) Result {
 fn charts(c: Call) Result {
     try c.count(0, 0, "");
     return command.app.chart.library.paths_list.value(c.it);
+}
+
+/// {WEST SOUTH EAST NORTH} for each of `charts`, in its order. Empty for one that
+/// opens at once.
+fn boxes(c: Call) Result {
+    try c.count(0, 0, "");
+    return command.app.chart.library.boxes_list.value(c.it);
 }
 
 fn progress(c: Call) Result {
@@ -56,6 +65,12 @@ fn stop(c: Call) Result {
 fn turn(c: Call) Result {
     try c.count(2, 2, "path on");
     try command.app.chart.keep(turnJob, Turn{ .path = try absolute(c), .on = try c.boolean(1) });
+    return .empty;
+}
+
+fn fromFiles(c: Call) Result {
+    try c.count(1, 1, "on");
+    try command.app.chart.keep(fromFilesJob, try c.boolean(0));
     return .empty;
 }
 
@@ -92,6 +107,9 @@ fn removeJob(x: *Chart, p: [:0]const u8) void {
 }
 fn stopJob(x: *Chart, _: void) void {
     x.library.stop();
+}
+fn fromFilesJob(x: *Chart, on: bool) void {
+    x.library.fromFiles(on);
 }
 fn turnJob(x: *Chart, t: Turn) void {
     x.library.turn(t.path, t.on);

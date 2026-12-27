@@ -123,6 +123,8 @@ pub const Tiles = struct {
     /// Tiles that the engine could not make, for the words on the screen. Guarded
     /// by `mu`, as the workers write it.
     holes: std.ArrayListUnmanaged(TileKey) = .empty,
+    /// Under `mu`, as `holes` is.
+    failures: u32 = 0,
 
     pub fn init(alloc: std.mem.Allocator, engine_mu: *RwLock) Tiles {
         return .{
@@ -188,8 +190,16 @@ pub const Tiles = struct {
             return;
         };
         if (ok) return;
+        self.failures +%= 1;
         if (self.holes.items.len >= MAX_HOLES) _ = self.holes.orderedRemove(0);
         self.holes.append(self.alloc, at) catch {};
+    }
+
+    /// How many tiles the engine could not make. It only grows.
+    pub fn failed(self: *Tiles) u32 {
+        self.mu.lock();
+        defer self.mu.unlock();
+        return self.failures;
     }
 
     /// True when a tile that the engine could not make is a part of this view.

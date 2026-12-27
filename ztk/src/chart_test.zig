@@ -201,6 +201,7 @@ const Sets = struct {
     files: [1]*const c.File = undefined,
     baking: bool = false,
     cancelled: bool = false,
+    from_files: bool = false,
     looks: u32 = 0,
     freed: u32 = 0,
     noted: u32 = 0,
@@ -226,7 +227,9 @@ const Sets = struct {
         .rescan = rescan,
         .remove = remove,
         .set_on = turn,
+        .set_from_files = fromFiles,
         .compose = compose,
+        .compose_boxes = composeBoxes,
         .bake_start = start,
         .bake_cancel = cancel,
         .bake_poll = poll,
@@ -336,12 +339,20 @@ const Sets = struct {
         of(s).set.on = on;
         return 1;
     }
+    fn fromFiles(s: *c.Sets, on: c_int) callconv(.c) void {
+        of(s).from_files = on != 0;
+    }
     fn compose(s: *c.Sets, n: *usize) callconv(.c) ?[*]const c.Text {
         const one = struct {
             const list = [_]c.Text{"/p/US5.pmtiles"};
         };
         n.* = of(s).set.charts;
         return &one.list;
+    }
+    fn composeBoxes(s: *c.Sets, n: *usize) callconv(.c) ?[*]const [4]f64 {
+        const one = [_][4]f64{.{ -76.5, 38.9, -76.4, 39.0 }};
+        n.* = of(s).set.charts;
+        return &one;
     }
     var working: ?*Sets = null;
     fn start(_: [*:0]const u8, _: [*]const [*:0]const u8, outs: [*]const [*:0]const u8, cells: usize, sheets: usize, lifts: usize, archive: c_int) callconv(.c) ?*c.Bake {
@@ -398,6 +409,9 @@ const Core = struct {
     betters: usize = 0,
     wait: c.Area = undefined,
     withdrawn: bool = false,
+    refuses: bool = false,
+    waiting: u32 = 0,
+    later: usize = 0,
     /// The colors of the picture, or -1 for those of the settings
     shown: c_int = -1,
     w: u32 = 0,
@@ -535,7 +549,15 @@ const Core = struct {
         .set_wake = setWake,
         .charts_count = count,
         .charts_add = addCharts,
+        .charts_add_behind = addBehind,
         .chart_outdated = isOutdated,
+        .charts_refused = refusals,
+        .charts_sooner = sooner,
+        .charts_coming = coming,
+        .charts_waiting = stillOpen,
+        .chart_refused = refusal,
+        .chart_lacking = lacks,
+        .chart_faults = faults,
         .boat_value = boatValue,
         .picks_at_spot = picksAt,
         .picks_free = picksFree,
@@ -1063,6 +1085,23 @@ const Core = struct {
         return of(h).charts;
     }
     /// The second chart is an old one.
+    fn refusals(h: *c.Handle) callconv(.c) u32 {
+        return @intFromBool(of(h).refuses);
+    }
+    fn stillOpen(h: *c.Handle) callconv(.c) u32 {
+        return of(h).waiting;
+    }
+    fn refusal(h: *c.Handle, i: u32, reason: *[*:0]const u8) callconv(.c) ?[*:0]const u8 {
+        if (!of(h).refuses or i > 0) return null;
+        reason.* = "it is no chart";
+        return "/c/b.000";
+    }
+    fn lacks(h: *c.Handle, i: u32) callconv(.c) ?[*:0]const u8 {
+        return if (of(h).refuses and i == 0) "/c/a.000" else null;
+    }
+    fn faults(h: *c.Handle) callconv(.c) u32 {
+        return @intFromBool(of(h).refuses);
+    }
     fn isOutdated(_: *c.Handle, i: u32) callconv(.c) ?[*:0]const u8 {
         return if (i == 1) "/c/b.pmtiles" else null;
     }
@@ -1284,6 +1323,19 @@ const Core = struct {
     fn writeMariner(s: *c.Store, m: *const c.Mariner) callconv(.c) void {
         of(@ptrCast(s)).stored = m.*;
     }
+    fn addBehind(h: *c.Handle, _: [*]const [*:0]const u8, n: usize) callconv(.c) c_int {
+        of(h).later += n;
+        return 0;
+    }
+    fn sooner(h: *c.Handle, paths: [*]const [*:0]const u8, n: usize) callconv(.c) c_int {
+        for (paths[0..n]) |p| {
+            if (std.mem.eql(u8, std.mem.span(p), "/c/away.000")) of(h).later += 100;
+        }
+        return 0;
+    }
+    fn coming(h: *c.Handle) callconv(.c) c_int {
+        return @intFromBool(of(h).later > 100);
+    }
     fn addCharts(h: *c.Handle, paths: [*]const [*:0]const u8, n: usize) callconv(.c) c_int {
         const x = of(h);
         x.adds += 1;
@@ -1372,6 +1424,7 @@ const Rig = struct {
                 .api = &Sets.api,
                 .sets_list = .{ .gpa = gpa, .io = testing.io },
                 .paths_list = .{ .gpa = gpa, .io = testing.io },
+                .boxes_list = .{ .gpa = gpa, .io = testing.io },
                 .progress = .{ .gpa = gpa, .io = testing.io },
             },
             .noaa = .{ .api = &Service.api, .folder = "/d/NOAA", .state = .{ .gpa = gpa, .io = testing.io } },
@@ -1596,6 +1649,48 @@ test "a chart at rest draws no frame" {
     r.core.view.lon = 5;
     r.core.wake.?(r.core.user);
     try r.until("lindex [lookout::chart view] 0", "5.0");
+}
+
+test "the charts far from the view open behind those near it" {
+    var r: Rig = undefined;
+    try rig(&r);
+    defer r.deinit();
+    _ = try r.it.eval("lookout::chart open {/c/near.000} -behind {/c/far.000 /c/away.000}");
+    try laterIs(&r, 2);
+    // The next list has the same charts and one more.
+    _ = try r.it.eval("lookout::chart open {/c/near.000 /c/far.000 /c/away.000} -behind /c/new.000");
+    try laterIs(&r, 3);
+    _ = try r.it.eval("lookout::chart sooner {/c/far.000 /c/away.000}");
+    try laterIs(&r, 103);
+    _ = try r.it.eval("proc told {state value args} { set ::told [list $state $value] }; set told {}; lookout::chart coming -command told");
+    try r.until("set told", "ok 1");
+}
+
+/// The chart before this one was open too, so the state says nothing about the new one.
+fn laterIs(r: *Rig, n: usize) !void {
+    for (0..2000) |_| {
+        if (r.core.later == n) return;
+        testing.io.sleep(.fromMilliseconds(1), .awake) catch {};
+    }
+    try testing.expectEqual(n, r.core.later);
+}
+
+test "the app hears which file did not open, and why" {
+    var r: Rig = undefined;
+    try rig(&r);
+    defer r.deinit();
+    try r.until("lookout::chart refused", "0");
+    try r.until("lookout::chart waiting", "0");
+    r.core.waiting = 7;
+    r.core.refuses = true;
+    _ = try r.it.eval("lookout::chart northup");
+    try r.until("lookout::chart refused", "1");
+    try r.until("lookout::chart waiting", "7");
+    _ = try r.it.eval("proc told {state value args} { set ::told [list $state $value] }; set told {}; lookout::chart refused -command told");
+    try r.until("set told", "ok {/c/b.000 {it is no chart}}");
+    try r.until("lookout::chart faults", "1");
+    _ = try r.it.eval("lookout::chart lacking -command told");
+    try r.until("set told", "ok /c/a.000");
 }
 
 test "the app hears that the producer withdrew the chart" {
@@ -2196,7 +2291,8 @@ test "a chart is made of a file, with progress" {
     try r.expect("dict get [lookout::library progress] path", "/a/US5.000");
     try r.until("lookout::library progress", "state done path /a/US5.000 done 1 total 1 chart {} reason {}");
     try r.expect("lookout::library charts", "/p/US5.pmtiles");
-    try r.expect("lookout::library list", "{path /a/US5.000 name NOAA on 1 read 1 charts 1 pictures 0 unprepared 0 refused 0 outdated 0 unknown 0 incomplete {} noaa 0 size 0 bands {Other 0 Other 0 Other 0 Other 0 Harbor 1 Other 0}}");
+    try r.expect("dict remove [lindex [lookout::library list] 0] made", "path /a/US5.000 name NOAA on 1 read 1 charts 1 pictures 0 unprepared 0 refused 0 outdated 0 unknown 0 incomplete {} noaa 0 size 0 bands {Other 0 Other 0 Other 0 Other 0 Harbor 1 Other 0}");
+    try r.expect("string match */set [string map {\\\\ /} [dict get [lindex [lookout::library list] 0] made]]", "1");
     try r.until("expr {\"LookoutLibrary\" in $events}", "1");
     try testing.expect(std.mem.endsWith(u8, std.mem.span(@as([*:0]const u8, &sets.out)), std.fs.path.sep_str ++ "set/US5/US5.pmtiles"));
     try tmp.dir.access(testing.io, "set/US5", .{});
@@ -2397,6 +2493,14 @@ test "the chart says where one of the library is not ready" {
     try testing.expectEqual(c.Area{ .west = -76.6, .south = 38.9, .east = -76.4, .north = 39 }, r.core.wait);
     _ = try r.it.eval("lookout::library switch /a/US5.000 0");
     try r.waits(0);
+    _ = try r.it.eval("lookout::library switch /a/US5.000 1");
+    try r.waits(1);
+    _ = try r.it.eval("lookout::library from-files 1");
+    try r.expect("catch {lookout::library from-files}; lrange $::errorCode 0 2", "LOOKOUT library ARGS");
+    // The next order comes after it.
+    _ = try r.it.eval("lookout::library switch /a/US5.000 0");
+    try r.waits(0);
+    try testing.expect(sets.from_files);
     _ = try r.it.eval("lookout::library switch /a/US5.000 1");
     try r.waits(1);
     // A new chart knows it from its start.

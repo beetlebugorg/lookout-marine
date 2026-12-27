@@ -181,9 +181,12 @@ proc ready::open {} {
     Read
 }
 
+# Until the map of the world is open nobody knows the last place either: chart::State
+# calls again then.
 proc ready::finding {} {
     variable opening
     if {!$opening} { return 0 }
+    if {[::lookout::chart remembered] && [lindex [::lookout::chart state] 0] eq "opening"} { return 1 }
     foreach s [::lookout::library list] { if {![dict get $s read]} { return 1 } }
     return 0
 }
@@ -320,7 +323,7 @@ proc ready::Read {} {
 # An older Lookout did not mark each danger, and a new file can have a new one.
 # So can a chart that lacks an update. Such charts draw until they are made again, and as long as one of them is on, the line at the top says so.
 proc ready::Old {} {
-    set n [llength $::chart::old]
+    set n [expr {[llength $::chart::old] + [llength $::chart::lacking]}]
     # New editions from NOAA are here some seconds before their charts are ready,
     # and a person has nothing to do then.
     set noaa [::lookout::noaa state]
@@ -339,9 +342,11 @@ proc ready::Old {} {
 proc ready::First {} {
     variable opening
     if {!$opening || [finding] || [::lookout::library charts] eq ""} { return 0 }
-    All
-    # The core goes to the last place by itself.
-    if {[::lookout::chart remembered]} { set ::chart::fitting 0 }
+    if {![::lookout::chart remembered]} { All; return 1 }
+    # The map of the world is at the last place already, so the charts there open first.
+    set opening 0
+    start::charts
+    chart::Reload
     return 1
 }
 

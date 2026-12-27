@@ -20,6 +20,13 @@ const capi_io = capi.capi_io;
 // ---- the chart library ------------------------------------------------------
 
 /// Add baked charts to the open library. See lookout.h.
+export fn lookout_charts_add_behind(h: ?*lookout, paths: [*]const [*:0]const u8, n: usize) c_int {
+    const l = locked(h);
+    defer l.apiUnlock();
+    l.chartsBehind(paths[0..n]) catch return -1;
+    return 0;
+}
+
 export fn lookout_charts_add(h: ?*lookout, paths: [*]const [*:0]const u8, n: usize) c_int {
     const l = locked(h);
     defer l.apiUnlock();
@@ -41,6 +48,56 @@ export fn lookout_chart_outdated(h: ?*lookout, i: u32) ?[*:0]const u8 {
     const l = locked(h);
     defer l.apiUnlock();
     return if (l.chartOutdated(i)) |p| p.ptr else null;
+}
+
+/// These come before the others that open behind the picture. See lookout-library.h.
+export fn lookout_charts_sooner(h: ?*lookout, paths: [*]const [*:0]const u8, n: usize) c_int {
+    const l = locked(h);
+    defer l.apiUnlock();
+    l.chartsSooner(paths[0..n]) catch return -1;
+    return 0;
+}
+
+/// 1 until the charts of `lookout_charts_sooner` are in the picture. See lookout-library.h.
+export fn lookout_charts_coming(h: ?*lookout) c_int {
+    const l = locked(h);
+    defer l.apiUnlock();
+    return @intFromBool(l.chartsComing());
+}
+
+/// How many files still open behind the picture. See lookout-library.h.
+export fn lookout_charts_waiting(h: ?*lookout) u32 {
+    const l = locked(h);
+    defer l.apiUnlock();
+    return @intCast(l.chartsWaiting());
+}
+
+export fn lookout_charts_refused(h: ?*lookout) u32 {
+    const l = locked(h);
+    defer l.apiUnlock();
+    return @intCast(l.refused.items.len);
+}
+
+/// A file that did not open, and why. See lookout-library.h.
+export fn lookout_chart_refused(h: ?*lookout, i: u32, reason: ?*?[*:0]const u8) ?[*:0]const u8 {
+    const l = locked(h);
+    defer l.apiUnlock();
+    const f = l.chartRefused(i) orelse return null;
+    if (reason) |r| r.* = f.reason.ptr;
+    return f.path.ptr;
+}
+
+/// An open chart that lacks an update. See lookout-library.h.
+export fn lookout_chart_lacking(h: ?*lookout, i: u32) ?[*:0]const u8 {
+    const l = locked(h);
+    defer l.apiUnlock();
+    return if (l.chartLacking(i)) |p| p.ptr else null;
+}
+
+export fn lookout_chart_faults(h: ?*lookout) u32 {
+    const l = locked(h);
+    defer l.apiUnlock();
+    return l.chartFaults();
 }
 
 pub const lookout_scan = lk.library.Read;

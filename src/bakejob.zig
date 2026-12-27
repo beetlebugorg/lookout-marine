@@ -22,6 +22,7 @@ const sleepMs = @import("lock.zig").sleepMs;
 const clock = @import("clock.zig");
 const noaajob = @import("noaajob.zig");
 const encunpack = @import("encunpack.zig");
+const library = @import("library.zig");
 
 /// Called as the count moves, at most every `rules.post_ms`, and once when the
 /// job ends. From a tile57 worker or the job's own thread. It posts and
@@ -295,7 +296,13 @@ pub const Job = struct {
             // One thread lifts them all, so there is no half that could wait.
             self.workers = 1;
             var n: u32 = 0;
-            st = cc.tile57_zip_extract(self.source.ptr, ins_c.ptr + off, outs_c.ptr + off, self.lifts, progress, self, &n, &err);
+            if (self.companions(ins_c[off..])) {
+                st = cc.tile57_zip_extract(self.source.ptr, ins_c.ptr + off, outs_c.ptr + off, self.lifts, progress, self, &n, &err);
+            } else |e| {
+                st = cc.TILE57_ERR_IO;
+                err.message = @splat(0);
+                _ = std.fmt.bufPrint(&err.message, "the files of a chart did not come out of the archive: {s}", .{@errorName(e)}) catch {};
+            }
             total += n;
         }
 
@@ -307,6 +314,121 @@ pub const Job = struct {
         // library.
         self.ok.store(st == cc.TILE57_OK, .release);
         self.running.store(false, .release);
+    }
+
+    // ---- a chart that comes out whole --------------------------------------------
+
+    /// Takes what goes with each `.000` among the lifts out of the archive: its
+    /// updates, its texts, and its pictures. The chart draws from its own file then,
+    /// with these beside it.
+    ///
+    /// The `.000` comes after them, and only when each of its updates is there. So a
+    /// chart on the disk never lacks an update because the work ended in the middle,
+    /// or because the update is damaged. `ins` has the names of the lifts, and a
+    /// chart that has to stay in the archive loses its name there.
+    fn companions(self: *Job, ins: [][*c]const u8) !void {
+        var arena: std.heap.ArenaAllocator = .init(self.gpa);
+        defer arena.deinit();
+        const a = arena.allocator();
+        const first = self.cells + self.sheets;
+        const charts = self.ins[first..][0..ins.len];
+        const outs = self.outs[first..][0..ins.len];
+        for (charts) |c| {
+            if (isBase(c)) break;
+        } else return;
+
+        // The files of the archive by their folder, and the updates by their chart.
+        var folders: std.StringHashMapUnmanaged(std.ArrayList([]const u8)) = .empty;
+        var updates: std.StringHashMapUnmanaged(std.ArrayList([]const u8)) = .empty;
+        const sizes = zipSizes(a, self.source);
+        var it = sizes.keyIterator();
+        while (it.next()) |k| {
+            const name = k.*;
+            if (isBase(name) or isOwnChart(name)) continue;
+            const slot = try folders.getOrPutValue(a, std.fs.path.dirname(name) orelse "", .empty);
+            try slot.value_ptr.append(a, name);
+            if (!isUpdate(name)) continue;
+            const own = try updates.getOrPutValue(a, try library.family(a, name), .empty);
+            try own.value_ptr.append(a, name);
+        }
+
+        const Need = struct { out: [:0]const u8, chart: usize };
+        var needs: std.ArrayList(Need) = .empty;
+        var names: std.ArrayList([*c]const u8) = .empty;
+        var places: std.ArrayList([*c]const u8) = .empty;
+        var taken: std.StringHashMapUnmanaged(void) = .empty;
+        for (charts, outs, 0..) |c, out, i| {
+            if (!isBase(c)) continue;
+            const folder = std.fs.path.dirname(c) orelse "";
+            const to = std.fs.path.dirname(out) orelse ".";
+            try dropUpdates(to, stemOf(out));
+            const near: []const []const u8 = if (folders.get(folder)) |l| l.items else &.{};
+            const own: []const []const u8 = if (updates.get(try library.family(a, c))) |l| l.items else &.{};
+            for ([_][]const []const u8{ near, own }, [_]bool{ false, true }) |list, needed| for (list) |name| {
+                const from = std.fs.path.dirname(name) orelse "";
+                // An update in a numbered folder beside the one of the chart.
+                const place = if (std.mem.eql(u8, from, folder)) to else try std.fs.path.join(a, &.{ std.fs.path.dirname(to) orelse ".", std.fs.path.basename(from) });
+                const file = try std.fs.path.joinZ(a, &.{ place, std.fs.path.basename(name) });
+                if (needed) try needs.append(a, .{ .out = file, .chart = i });
+                if ((try taken.getOrPut(a, file)).found_existing) continue;
+                try encunpack.makeDir(place);
+                try names.append(a, (try a.dupeSentinel(u8, name, 0)).ptr);
+                try places.append(a, file.ptr);
+            };
+        }
+        if (names.items.len == 0) return;
+        var n: u32 = 0;
+        var err: cc.tile57_error = undefined;
+        if (cc.tile57_zip_extract(self.source.ptr, names.items.ptr, places.items.ptr, names.items.len, companionDone, self, &n, &err) != cc.TILE57_OK) return error.Archive;
+        const io = std.Io.Threaded.global_single_threaded.io();
+        for (needs.items) |x| std.Io.Dir.cwd().access(io, x.out, .{}) catch {
+            ins[x.chart] = "";
+        };
+    }
+
+    fn stemOf(path: []const u8) []const u8 {
+        return std.fs.path.stem(path);
+    }
+
+    fn isBase(name: []const u8) bool {
+        return std.mem.eql(u8, std.fs.path.extension(name), ".000");
+    }
+
+    fn isUpdate(name: []const u8) bool {
+        const ext = std.fs.path.extension(name);
+        if (ext.len != 4 or isBase(name)) return false;
+        for (ext[1..]) |c| if (!std.ascii.isDigit(c)) return false;
+        return true;
+    }
+
+    /// A chart or a picture that has a place of its own among the items of a job.
+    fn isOwnChart(name: []const u8) bool {
+        for ([_][]const u8{ ".kap", ".bsb", ".pmtiles", ".mbtiles", ".zip" }) |ext| {
+            if (std.ascii.endsWithIgnoreCase(name, ext)) return true;
+        }
+        return false;
+    }
+
+    /// Deletes the updates that an earlier archive left for the chart `stem`. They
+    /// do not go with another edition.
+    fn dropUpdates(folder: []const u8, stem: []const u8) !void {
+        const io = std.Io.Threaded.global_single_threaded.io();
+        var dir = std.Io.Dir.cwd().openDir(io, folder, .{ .iterate = true }) catch return;
+        defer dir.close(io);
+        var it = dir.iterate();
+        while (try it.next(io)) |e| {
+            if (!std.mem.eql(u8, stemOf(e.name), stem)) continue;
+            if (isUpdate(e.name) or isBase(e.name)) dir.deleteFile(io, e.name) catch {};
+        }
+    }
+
+    /// The files beside the charts are small, so they are an eighth of the way.
+    fn companionDone(ctx: ?*anyopaque, done: u32, total: u32) callconv(.c) bool {
+        const self: *Job = @ptrCast(@alignCast(ctx orelse return false));
+        const part: u32 = @intCast(@as(u64, done) * self.lifts / (8 * @as(u64, @max(1, total))));
+        if (self.done.fetchMax(self.phase_offset + part, .acq_rel) < self.phase_offset + part) self.moved_ms.store(clock.ticksMs(), .release);
+        self.wakeOwner();
+        return !self.cancelled.load(.acquire);
     }
 
     /// tile57's per-chart callback, on its worker threads. False stops the run.
@@ -706,5 +828,73 @@ test "a chart reads whole only with all of its bytes and updates" {
     for ([_]usize{ cell.len / 2, cell.len - 100 }) |n| {
         try tmp.dir.writeFile(io, .{ .sub_path = "US5OR2XF.000", .data = cell[0..n] });
         try t.expect(reads(path) != .whole);
+    }
+}
+
+test "a chart that draws from its own file comes out of the archive with all of its updates, or not at all" {
+    const gpa = t.allocator;
+    var tmp = t.tmpDir(.{});
+    defer tmp.cleanup();
+    const entries = [_]encunpack.TestEntry{
+        .{ .name = "ENC_ROOT/CATALOG.031", .data = "catalog" },
+        .{ .name = "ENC_ROOT/US5AAAAA/US5AAAAA.000", .data = "a base" },
+        .{ .name = "ENC_ROOT/US5AAAAA/US5AAAAA.001", .data = "a one" },
+        .{ .name = "ENC_ROOT/US5AAAAA/NOTE.TXT", .data = "a text" },
+        .{ .name = "ENC_ROOT/US5BBBBB/US5BBBBB.000", .data = "b base" },
+        .{ .name = "ENC_ROOT/US5BBBBB/US5BBBBB.001", .data = "DAMAGED" },
+        .{ .name = "DE/DE5CCCCC/1/0/DE5CCCCC.000", .data = "c base" },
+        .{ .name = "DE/DE5CCCCC/1/1/DE5CCCCC.001", .data = "c one" },
+        .{ .name = "flat/US5DDDDD.000", .data = "d base" },
+        .{ .name = "flat/US5DDDDD.001", .data = "d one" },
+        .{ .name = "flat/other.kap", .data = "a sheet" },
+    };
+    const zip = try encunpack.testZip(gpa, &entries);
+    defer gpa.free(zip);
+    // The bytes change after the check value was made.
+    zip[std.mem.indexOf(u8, zip, "DAMAGED").?] = 'X';
+    try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "charts.zip", .data = zip });
+    // An update of another edition from before.
+    try tmp.dir.createDirPath(std.testing.io, "out/ENC_ROOT/US5AAAAA");
+    try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "out/ENC_ROOT/US5AAAAA/US5AAAAA.007", .data = "old" });
+
+    const bases = [_]usize{ 1, 4, 6, 8 };
+    const ins = try gpa.alloc([:0]u8, bases.len);
+    const outs = try gpa.alloc([:0]u8, bases.len);
+    for (ins, outs, bases) |*i, *o, k| {
+        const name = entries[k].name;
+        i.* = try gpa.dupeSentinel(u8, name, 0);
+        const own = try std.fmt.allocPrint(gpa, ".zig-cache/tmp/{s}/out", .{tmp.sub_path});
+        defer gpa.free(own);
+        const out = try rules.outputPath(gpa, own, "charts.zip", .{ .path = name, .name = std.fs.path.basename(name), .band = 5, .work = .lift });
+        defer gpa.free(out);
+        try encunpack.makeDir(std.fs.path.dirname(out).?);
+        o.* = try gpa.dupeSentinel(u8, out, 0);
+    }
+    const source = try std.fmt.allocPrintSentinel(gpa, ".zig-cache/tmp/{s}/charts.zip", .{tmp.sub_path}, 0);
+    const job = Job.start(gpa, source, ins, outs, 0, 0, bases.len, true).?;
+    defer job.free();
+    settle(job);
+    const p = job.poll();
+    try t.expectEqual(@as(c_int, 1), p.ok);
+    try t.expectEqual(@as(u32, 3), p.baked);
+    for ([_]struct { []const u8, bool }{
+        .{ "ENC_ROOT/US5AAAAA/US5AAAAA.000", true },
+        .{ "ENC_ROOT/US5AAAAA/US5AAAAA.001", true },
+        .{ "ENC_ROOT/US5AAAAA/US5AAAAA.007", false },
+        .{ "ENC_ROOT/US5AAAAA/NOTE.TXT", true },
+        // Its update is damaged.
+        .{ "ENC_ROOT/US5BBBBB/US5BBBBB.000", false },
+        .{ "DE/DE5CCCCC/1/0/DE5CCCCC.000", true },
+        .{ "DE/DE5CCCCC/1/1/DE5CCCCC.001", true },
+        .{ "flat/US5DDDDD.000", true },
+        .{ "flat/US5DDDDD.001", true },
+        .{ "flat/other.kap", false },
+    }) |x| {
+        var buf: [128]u8 = undefined;
+        const there = if (tmp.dir.access(std.testing.io, try std.fmt.bufPrint(&buf, "out/{s}", .{x[0]}), .{})) |_| true else |_| false;
+        t.expectEqual(x[1], there) catch |e| {
+            std.debug.print("{s}\n", .{x[0]});
+            return e;
+        };
     }
 }

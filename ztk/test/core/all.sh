@@ -57,8 +57,11 @@ tcl corner "$made"
 tcl sharp 1
 for name in alone dusk jump night nocover pick tap way screen; do tcl $name "$made"; done
 tcl waits "$cell"
+mkdir "$all/one"
+cp "$cell" "$all/one/"
+tcl same "$all/one" "$all/same"
 for name in broken close last mariner marks pictures kinds; do sh_ $name "$made"; done
-for name in depths full level library names noaa online scamin sets; do sh_ $name; done
+for name in depths fromfiles full level library names noaa online scamin sets; do sh_ $name; done
 sh_ setup "$cell"
 sh_ ahead "$made"
 sh_ plugins "$(dirname "$program")/plugins/org.beetlebug.ownship.wasm"

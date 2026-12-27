@@ -5577,6 +5577,26 @@ test "a download prepares the cells it fetched into the managed set" {
     try testing.expect(f.sets.takeChanged());
 }
 
+test "with the switch on a download draws from its own files, and nothing is prepared" {
+    var f: ApplyFixture = undefined;
+    try prepareFixture(&f);
+    defer f.deinit();
+    f.sets.setFromFiles(true);
+
+    f.h.download(&.{5}, f.dest, false);
+    try respondCells(&f, 0);
+    const st = adoptUntil(&f, runEnded);
+    try testing.expectEqual(@as(u8, @backingInt(Outcome.finished)), st.outcome);
+    try testing.expectEqual(@as(u8, 0), st.preparing);
+    try testing.expectEqual(@as(u32, 0), st.to_prepare);
+    f.settle();
+    try testing.expectEqual(@as(usize, 3), onlySet(&f).charts);
+    const open = f.sets.compose();
+    try testing.expectEqual(@as(usize, 3), open.len);
+    for (open) |path| try testing.expect(std.mem.endsWith(u8, std.mem.span(path), ".000"));
+    try testing.expect(!f.has("Charts/NOAA/US500001/US500001.pmtiles"));
+}
+
 test "a prepare counts by band while it runs" {
     var f: ApplyFixture = undefined;
     try prepareFixture(&f);
