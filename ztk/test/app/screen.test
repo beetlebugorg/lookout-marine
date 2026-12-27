@@ -3719,6 +3719,31 @@ test library.prepare-2 {a chart that is ready already comes into view, and not a
     core::calls {chart open *}
 } -result {{chart open /c/US5MD1MC.pmtiles}}
 
+test library.bad-1 {a chart file that fails while it is drawn has its name and its reason, one time} -body {
+    screen_on phone sets [list [dict create path /d/bay name NOAA on 1 read 1 charts 9 pictures 0 unprepared 0 refused 0 outdated 0 size 1000 noaa 0 bands {Harbor 9}]]
+    set ::core::refused {/d/bay/US5AA.000 {the file changed} /d/bayou/US5CC.000 {it is no chart}}
+    core::tell Chart
+    drive::Settle
+    set out [list [.note.text cget -text]]
+    # A bad message stays until a person closes it.
+    .note.close invoke
+    motion::end .note
+    core::tell Chart
+    drive::Settle
+    lappend out [winfo exists .note]
+    set ::core::refused {/d/bay/US5AA.000 {the file changed} /d/bayou/US5CC.000 {it is no chart} /d/bay/US5BB.000 {it is damaged}}
+    core::tell Chart
+    drive::Settle
+    lappend out [.note.text cget -text]
+    page::open Charts; page::go Set /d/bay
+    drive::Settle
+    lappend out {*}[lmap t {US5AA.000 "The file changed" US5BB.000 "It is damaged" US5CC.000} { drive::sees $t }]
+    set ::core::refused {}
+    core::tell Chart
+    drive::Settle
+    lappend out [drive::sees US5AA.000]
+} -result {{US5AA.000 and US5CC.000 are not on the chart. "Charts" has the reasons.} 0 {US5BB.000 is not on the chart: it is damaged.} 1 1 1 1 0 0}
+
 test library.old-3 {new editions from NOAA that are not ready yet say nothing while the work runs} -body {
     set out {}
     set row {path /n name NOAA on 1 read 1 charts 3 pictures 0 unprepared 3 refused 0 outdated 3 noaa 1 size 5 bands {}}

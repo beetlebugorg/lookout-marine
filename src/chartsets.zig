@@ -178,6 +178,9 @@ pub const Sets = struct {
     /// How the scan asks the engine what a file is. Null reads names instead.
     /// A test with no engine linked passes null.
     inventory: ?library.TakeInventory,
+    /// The chart draws a cell of an office from its own file. Such a cell is a chart
+    /// and nothing to prepare. One in a .zip still is: it has no file of its own.
+    from_files: bool = false,
     mu: Lock = .{},
 
     rows: std.ArrayList(Row) = .empty,
@@ -239,6 +242,7 @@ pub const Sets = struct {
     const off_key = "off";
     const managed_key = "managed";
     const refused_key = "refused";
+    const from_files_key = "from-files";
 
     /// Load the saved list and start scanning it.
     pub fn open(
@@ -255,6 +259,7 @@ pub const Sets = struct {
             .store = store,
             .prepared_root = try gpa.dupe(u8, prepared_root),
             .inventory = inventory,
+            .from_files = store.flag(group, from_files_key, false),
             .reads = std.heap.ArenaAllocator.init(gpa),
         };
         errdefer self.close();
@@ -710,6 +715,32 @@ pub const Sets = struct {
         return found;
     }
 
+    pub fn fromFiles(self: *Sets) bool {
+        self.mu.lock();
+        defer self.mu.unlock();
+        return self.from_files;
+    }
+
+    /// Draw the cells of an office from their own files, or from prepared charts.
+    /// Saved. Each set is read again, as the list of its charts is another one.
+    pub fn setFromFiles(self: *Sets, on: bool) void {
+        self.mu.lock();
+        if (self.from_files == on) return self.mu.unlock();
+        self.from_files = on;
+        self.store.setFlag(group, from_files_key, on);
+        for (self.rows.items) |*r| {
+            const owned = self.gpa.dupeSentinel(u8, r.path, 0) catch continue;
+            self.queue.append(self.gpa, owned) catch {
+                self.gpa.free(owned);
+                continue;
+            };
+            r.scanned = false;
+        }
+        self.resetReads();
+        self.mu.unlock();
+        self.startScans();
+    }
+
     /// Take a folder off the list. False when it was not on it.
     pub fn remove(self: *Sets, path: []const u8) bool {
         self.mu.lock();
@@ -1123,6 +1154,9 @@ pub const Sets = struct {
         // Inside a .zip every chart is prepared before it draws. A baked
         // chart there is lifted out of the archive.
         const archive = bake.isArchive(path);
+        self.mu.lock();
+        const from_files = self.from_files and !archive;
+        self.mu.unlock();
 
         var known = Identities.init(self.gpa, scan);
         defer known.deinit();
@@ -1196,6 +1230,7 @@ pub const Sets = struct {
         if (prepared) |p| {
             for ([_][]const library.Cell{ p.cells, p.raster }) |list| {
                 for (list) |c| {
+                    if (from_files and c.kind == .baked and stale.contains(library.stemOf(c.name))) continue;
                     // The bake drops the source cell from this list, so the
                     // archive has to answer for the edition or a shell asking
                     // what is installed reads none.
@@ -1218,10 +1253,11 @@ pub const Sets = struct {
                 f.update = id.update;
                 // A shell prepares this cell again, and the list holds the
                 // chart made from it as well.
-                f.stale = @intFromBool(stale.contains(stem));
+                const itself = from_files and c.kind == .source;
+                f.stale = @intFromBool(!itself and stale.contains(stem));
                 const at: u32 = @intCast(found.items.len);
                 fill(library.File, found.addOne(fa) catch continue, f);
-                if (c.kind == .source or c.kind == .raster_source or archive) todo.append(fa, at) catch {};
+                if (!itself and (c.kind == .source or c.kind == .raster_source or archive)) todo.append(fa, at) catch {};
             }
         }
 
@@ -1238,8 +1274,10 @@ pub const Sets = struct {
         if (prepared) |p| {
             for (p.cells) |c| {
                 if (c.kind == .source) continue;
-                charts += 1;
                 const stem = library.stemOf(c.name);
+                // The file of the office is newer, and it draws by itself.
+                if (from_files and stale.contains(stem)) continue;
+                charts += 1;
                 if (c.facts.outdated or stale.contains(stem)) outdated += 1;
                 openable.append(self.gpa, self.openableOf(c, &known, newer.contains(stem)) catch continue) catch {};
                 if (c.band >= 1 and c.band <= 6) {
@@ -1255,7 +1293,7 @@ pub const Sets = struct {
         for (scan.cells) |*at_c| {
             const c = at_c.*;
             if (ready.contains(library.stemOf(c.name)) or isEarlier(&sources, at_c)) continue;
-            if (c.kind == .source or archive) {
+            if ((c.kind == .source and !from_files) or archive) {
                 unprepared += 1;
             } else {
                 charts += 1;
@@ -1936,6 +1974,52 @@ test "a set with nothing prepared still reports what it holds" {
     const files = s.files(src);
     try t.expectEqual(@as(usize, 1), files.len);
     try t.expectEqual(library.FileKind.source, files[0].kind);
+}
+
+test "with the switch on a cell draws from its own file, and nothing waits" {
+    var f = try Fixture.init();
+    defer f.deinit();
+    const src = try f.folderNamed("Set A", &.{ "US5MD1MC.000", "US5MD1MD.000" });
+    defer t.allocator.free(src);
+    const root = try f.folderNamed("Prepared", &.{});
+    defer t.allocator.free(root);
+    sleepMs(20);
+    try prepare(&f, "Set A", "US5MD1MC");
+
+    {
+        const s = try Sets.open(t.allocator, f.io, f.store, root, null);
+        defer s.close();
+        try t.expect(s.add(src));
+        settle(s);
+        try t.expectEqual(@as(usize, 1), s.compose().len);
+        try t.expectEqual(@as(usize, 1), s.toPrepare(src).len);
+        s.setFromFiles(true);
+        settle(s);
+        // The prepared chart is as new as its file, so it stays the quick one.
+        const both = s.compose();
+        try t.expectEqual(@as(usize, 2), both.len);
+        try t.expect(std.mem.endsWith(u8, std.mem.span(both[0]), "US5MD1MC.pmtiles"));
+        try t.expect(std.mem.endsWith(u8, std.mem.span(both[1]), "US5MD1MD.000"));
+        try t.expectEqual(@as(usize, 0), s.toPrepare(src).len);
+        try t.expectEqual(@as(usize, 2), s.all()[0].charts);
+        try t.expectEqual(@as(usize, 0), s.all()[0].unprepared);
+    }
+
+    // An update came. The file draws, and the older chart made of it does not.
+    sleepMs(20);
+    try f.tmp.dir.writeFile(f.io, .{ .sub_path = "Set A/US5MD1MC.001", .data = "a new wreck" });
+    const s = try Sets.open(t.allocator, f.io, f.store, root, null);
+    defer s.close();
+    settle(s);
+    const paths = s.compose();
+    try t.expectEqual(@as(usize, 2), paths.len);
+    for (paths) |p| try t.expect(std.mem.endsWith(u8, std.mem.span(p), ".000"));
+    try t.expectEqual(@as(usize, 0), s.all()[0].outdated);
+    try t.expectEqual(@as(usize, 2), s.files(src).len);
+
+    s.setFromFiles(false);
+    settle(s);
+    try t.expectEqual(@as(usize, 2), s.toPrepare(src).len);
 }
 
 test "a set is read again after a bake, and its prepared charts open" {

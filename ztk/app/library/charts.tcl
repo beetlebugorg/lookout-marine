@@ -110,6 +110,7 @@ proc charts::About {s} {
     if {$unprepared} { append out ". [Count $unprepared file] not ready" }
     if {$outdated} { append out ". [Count $outdated chart] can miss a danger" }
     if {$refused} { append out ". [Damaged $refused]" }
+    if {[set n [dict size [chart::BadOf $path]]]} { append out ". [Count $n chart] [expr {$n == 1 ? "is" : "are"}] not on the chart" }
     if {[set n [dict getdef $s unknown 0]]} { append out ". [Unknown $n]" }
     if {$noaa} {
         lassign [noaa::Old] new gone
@@ -140,7 +141,8 @@ proc charts::One {path} {
     set s [Find $path]
     if {$s eq ""} { page::say "This is not on the list any more."; return }
     page::on "Show on the chart" "" [dict get $s on] [list charts::Switch $path]
-    page::state "What is in it" [About $s] "" [expr {[dict get $s refused] || [dict getdef $s unknown 0] || [dict get $s outdated] ? "bad" : "good"}]
+    page::state "What is in it" [About $s] "" [expr {[dict get $s refused] || [dict getdef $s unknown 0] || [dict get $s outdated] || [chart::BadOf $path] ne "" ? "bad" : "good"}]
+    dict for {f why} [chart::BadOf $path] { page::state [file tail $f] "[string toupper $why 0 0]" "Not on the chart" bad }
     if {[dict get $s refused]} { page::say "The other charts opened. Get the damaged file again, and add it once more." }
     set scales [lmap {name n} [dict get $s bands] { if {!$n} continue; set _ "$name $n" }]
     if {$scales ne ""} {

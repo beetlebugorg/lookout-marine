@@ -25,6 +25,10 @@ namespace eval chart {
     variable fits 0
     # Those of them that an older Lookout made. They can miss a danger.
     variable old {}
+    # The chart files that did not open, or failed while they were drawn: PATH REASON
+    variable bad {}
+    # How many of them the core had when the app asked last
+    variable refused 0
     # 1 after the first chart opened
     variable seen 0
 }
@@ -166,6 +170,7 @@ proc chart::State {} {
     variable fitting
     variable place
     lassign [::lookout::chart state] state reason
+    Look
     switch $state {
         opening Tell
         failed {
@@ -200,6 +205,37 @@ proc chart::State {} {
         }
         default Tell
     }
+}
+
+# A chart that draws from its own file can also fail later, when its first piece is
+# drawn. The core leaves it out then, and the others go on.
+proc chart::Look {} {
+    variable refused
+    set n [::lookout::chart refused]
+    if {$n == $refused || [lindex [::lookout::chart state] 0] ne "open"} return
+    set refused $n
+    if {$n} { ::lookout::chart refused -command chart::Bad } else { Bad ok {} }
+}
+
+proc chart::Bad {state paths} {
+    variable bad
+    if {$state ne "ok"} return
+    set new [dict remove $paths {*}[dict keys $bad]]
+    set bad $paths
+    page::refresh Charts
+    page::refresh Set
+    if {$new eq ""} return
+    set names [lmap f [dict keys $new] { charts::Fit [file tail $f] }]
+    if {[llength $names] == 1} { screen::note "$names is not on the chart: [string trimright [lindex $new 1] .]." 1; return }
+    set more [expr {[llength $names] - 2}]
+    screen::note "[join [lrange $names 0 1] [expr {$more > 0 ? ", " : " and "}]][expr {$more > 0 ? ", and [charts::Count $more {more chart}]" : ""}] are not on the chart. \"Charts\" has the reasons." 1
+}
+
+# The bad files of the set PATH, as FILE REASON
+proc chart::BadOf {path} {
+    variable bad
+    set n [string length $path]
+    dict filter $bad script {f why} { expr {[string equal -length $n $path $f] && [string index $f $n] in {"" / "\\"}} }
 }
 
 # The open charts that an older Lookout made. The list of the library says it of

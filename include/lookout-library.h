@@ -44,6 +44,12 @@ uint32_t lookout_charts_count(lookout *h);
  * app must say it. The text is valid until the charts change. */
 const char *lookout_chart_outdated(lookout *h, uint32_t i);
 
+/* The path of the file at `i` of those that did not open, and in `reason` why.
+ * NULL past the last one. A file that opens later is off the list. Both texts are
+ * valid until the charts change. */
+const char *lookout_chart_refused(lookout *h, uint32_t i, const char **reason);
+uint32_t lookout_charts_refused(lookout *h);
+
 /* ---- the bake --------------------------------------------------------------
  *
  * A cell as a hydrographic office publishes it is an S-57 dataset: the survey,
@@ -442,6 +448,12 @@ int lookout_chart_sets_add(lookout_chart_sets *s, const char *path);
  * reads it, and the result raises lookout_chart_sets_changed the same as any
  * other scan. */
 int lookout_chart_sets_rescan(lookout_chart_sets *s, const char *path);
+/* With `on`, the cells of an office are charts as they are: lookout_chart_sets_compose
+ * lists their own files, and lookout_chart_set_to_prepare does not. A cell in a .zip
+ * and a picture still have to be prepared. A prepared chart that is not older than its
+ * file stays in use. Saved, and off at first. Each set is read again. */
+void lookout_chart_sets_set_from_files(lookout_chart_sets *s, int on);
+int lookout_chart_sets_from_files(lookout_chart_sets *s);
 /* Take a folder off the list. 1 when it was on it. This deletes nothing: what
  * a bake produced is the shell's to remove. */
 int lookout_chart_sets_remove(lookout_chart_sets *s, const char *path);

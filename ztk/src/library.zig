@@ -243,6 +243,13 @@ pub const Library = struct {
         l.publish();
     }
 
+    /// The chart draws the cells of an office from their own files, and `prepare`
+    /// has nothing to do for them. The core keeps it for the next start.
+    pub fn fromFiles(l: *Library, on: bool) void {
+        if (l.sets) |s| l.api.set_from_files(s, @intFromBool(on));
+        l.publish();
+    }
+
     // ---- The work ---------------------------------------------------------------
 
     /// One look. Gives the milliseconds to the next one, or null when nothing

@@ -17,6 +17,7 @@ pub const run = command.area("library", .{
     .add = add,
     .remove = remove,
     .@"switch" = turn,
+    .@"from-files" = fromFiles,
 });
 
 fn list(c: Call) Result {
@@ -59,6 +60,12 @@ fn turn(c: Call) Result {
     return .empty;
 }
 
+fn fromFiles(c: Call) Result {
+    try c.count(1, 1, "on");
+    try command.app.chart.keep(fromFilesJob, try c.boolean(0));
+    return .empty;
+}
+
 fn path(c: Call, comptime job: fn (*Chart, [:0]const u8) void) Result {
     try c.count(1, 1, "path");
     try command.app.chart.act(job, try absolute(c));
@@ -92,6 +99,9 @@ fn removeJob(x: *Chart, p: [:0]const u8) void {
 }
 fn stopJob(x: *Chart, _: void) void {
     x.library.stop();
+}
+fn fromFilesJob(x: *Chart, on: bool) void {
+    x.library.fromFiles(on);
 }
 fn turnJob(x: *Chart, t: Turn) void {
     x.library.turn(t.path, t.on);

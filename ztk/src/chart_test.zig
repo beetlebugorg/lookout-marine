@@ -201,6 +201,7 @@ const Sets = struct {
     files: [1]*const c.File = undefined,
     baking: bool = false,
     cancelled: bool = false,
+    from_files: bool = false,
     looks: u32 = 0,
     freed: u32 = 0,
     noted: u32 = 0,
@@ -226,6 +227,7 @@ const Sets = struct {
         .rescan = rescan,
         .remove = remove,
         .set_on = turn,
+        .set_from_files = fromFiles,
         .compose = compose,
         .bake_start = start,
         .bake_cancel = cancel,
@@ -336,6 +338,9 @@ const Sets = struct {
         of(s).set.on = on;
         return 1;
     }
+    fn fromFiles(s: *c.Sets, on: c_int) callconv(.c) void {
+        of(s).from_files = on != 0;
+    }
     fn compose(s: *c.Sets, n: *usize) callconv(.c) ?[*]const c.Text {
         const one = struct {
             const list = [_]c.Text{"/p/US5.pmtiles"};
@@ -397,6 +402,7 @@ const Core = struct {
     betters: usize = 0,
     wait: c.Area = undefined,
     withdrawn: bool = false,
+    refuses: bool = false,
     /// The colors of the picture, or -1 for those of the settings
     shown: c_int = -1,
     w: u32 = 0,
@@ -531,6 +537,8 @@ const Core = struct {
         .charts_count = count,
         .charts_add = addCharts,
         .chart_outdated = isOutdated,
+        .charts_refused = refusals,
+        .chart_refused = refusal,
         .boat_value = boatValue,
         .picks_at_spot = picksAt,
         .picks_free = picksFree,
@@ -1053,6 +1061,14 @@ const Core = struct {
         return of(h).charts;
     }
     /// The second chart is an old one.
+    fn refusals(h: *c.Handle) callconv(.c) u32 {
+        return @intFromBool(of(h).refuses);
+    }
+    fn refusal(h: *c.Handle, i: u32, reason: *[*:0]const u8) callconv(.c) ?[*:0]const u8 {
+        if (!of(h).refuses or i > 0) return null;
+        reason.* = "it is no chart";
+        return "/c/b.000";
+    }
     fn isOutdated(_: *c.Handle, i: u32) callconv(.c) ?[*:0]const u8 {
         return if (i == 1) "/c/b.pmtiles" else null;
     }
@@ -1563,6 +1579,18 @@ test "a chart at rest draws no frame" {
     r.core.view.lon = 5;
     r.core.wake.?(r.core.user);
     try r.until("lindex [lookout::chart view] 0", "5.0");
+}
+
+test "the app hears which file did not open, and why" {
+    var r: Rig = undefined;
+    try rig(&r);
+    defer r.deinit();
+    try r.until("lookout::chart refused", "0");
+    r.core.refuses = true;
+    _ = try r.it.eval("lookout::chart northup");
+    try r.until("lookout::chart refused", "1");
+    _ = try r.it.eval("proc told {state value args} { set ::told [list $state $value] }; set told {}; lookout::chart refused -command told");
+    try r.until("set told", "ok {/c/b.000 {it is no chart}}");
 }
 
 test "the app hears that the producer withdrew the chart" {
@@ -2351,6 +2379,14 @@ test "the chart says where one of the library is not ready" {
     try testing.expectEqual(c.Area{ .west = -76.6, .south = 38.9, .east = -76.4, .north = 39 }, r.core.wait);
     _ = try r.it.eval("lookout::library switch /a/US5.000 0");
     try r.waits(0);
+    _ = try r.it.eval("lookout::library switch /a/US5.000 1");
+    try r.waits(1);
+    _ = try r.it.eval("lookout::library from-files 1");
+    try r.expect("catch {lookout::library from-files}; lrange $::errorCode 0 2", "LOOKOUT library ARGS");
+    // The next order comes after it.
+    _ = try r.it.eval("lookout::library switch /a/US5.000 0");
+    try r.waits(0);
+    try testing.expect(sets.from_files);
     _ = try r.it.eval("lookout::library switch /a/US5.000 1");
     try r.waits(1);
     // A new chart knows it from its start.

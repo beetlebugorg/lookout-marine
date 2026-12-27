@@ -843,6 +843,7 @@ pub const Chart = struct {
             s.scale = api.scale_denominator(h);
             s.overscale = api.overscale(h);
             s.withdrawn = api.withdrawn(h) != 0;
+            s.refused = api.charts_refused(h);
             const want: c_int = @intCast(ch.mariner.scheme);
             if (ch.scheme != want) ch.scheme_at = ch.clock();
             ch.scheme = want;

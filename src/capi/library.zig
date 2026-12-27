@@ -43,6 +43,21 @@ export fn lookout_chart_outdated(h: ?*lookout, i: u32) ?[*:0]const u8 {
     return if (l.chartOutdated(i)) |p| p.ptr else null;
 }
 
+export fn lookout_charts_refused(h: ?*lookout) u32 {
+    const l = locked(h);
+    defer l.apiUnlock();
+    return @intCast(l.refused.items.len);
+}
+
+/// A file that did not open, and why. See lookout-library.h.
+export fn lookout_chart_refused(h: ?*lookout, i: u32, reason: ?*?[*:0]const u8) ?[*:0]const u8 {
+    const l = locked(h);
+    defer l.apiUnlock();
+    const f = l.chartRefused(i) orelse return null;
+    if (reason) |r| r.* = f.reason.ptr;
+    return f.path.ptr;
+}
+
 pub const lookout_scan = lk.library.Read;
 pub const lookout_chart_file = lk.library.File;
 pub const lookout_scan_summary = lk.library.Found;

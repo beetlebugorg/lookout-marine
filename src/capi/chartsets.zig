@@ -85,6 +85,16 @@ export fn lookout_chart_sets_rescan(s: ?*lookout_chart_sets, path: ?[*:0]const u
     return @intFromBool(x.rescan(span(path)));
 }
 
+/// Draw the cells of an office from their own files. See lookout-library.h.
+export fn lookout_chart_sets_set_from_files(s: ?*lookout_chart_sets, on: c_int) void {
+    if (s) |x| x.setFromFiles(on != 0);
+}
+
+export fn lookout_chart_sets_from_files(s: ?*lookout_chart_sets) c_int {
+    const x = s orelse return 0;
+    return @intFromBool(x.fromFiles());
+}
+
 export fn lookout_chart_sets_remove(s: ?*lookout_chart_sets, path: ?[*:0]const u8) c_int {
     const x = s orelse return 0;
     return @intFromBool(x.remove(span(path)));

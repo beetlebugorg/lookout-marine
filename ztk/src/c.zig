@@ -427,6 +427,8 @@ pub const Api = struct {
     charts_count: *const fn (*Handle) callconv(.c) u32,
     charts_add: *const fn (*Handle, [*]const [*:0]const u8, usize) callconv(.c) c_int,
     chart_outdated: *const fn (*Handle, u32) callconv(.c) ?[*:0]const u8,
+    charts_refused: *const fn (*Handle) callconv(.c) u32,
+    chart_refused: *const fn (*Handle, u32, *[*:0]const u8) callconv(.c) ?[*:0]const u8,
     plugins_load_installed: *const fn (*Handle) callconv(.c) c_int,
     plugin_inspect: *const fn (*Handle, [*:0]const u8, *usize) callconv(.c) ?[*]const u8,
     /// Null when it worked, else the reason.
@@ -582,6 +584,8 @@ pub const core: Api = .{
     .charts_count = lookout_charts_count,
     .charts_add = lookout_charts_add,
     .chart_outdated = lookout_chart_outdated,
+    .charts_refused = lookout_charts_refused,
+    .chart_refused = lookout_chart_refused,
     .plugins_load_installed = lookout_plugins_load_installed,
     .plugin_inspect = lookout_plugin_inspect,
     .plugin_install = lookout_plugin_install,
@@ -643,6 +647,7 @@ pub const LibraryApi = struct {
     rescan: *const fn (*Sets, [*:0]const u8) callconv(.c) c_int,
     remove: *const fn (*Sets, [*:0]const u8) callconv(.c) c_int,
     set_on: *const fn (*Sets, [*:0]const u8, c_int) callconv(.c) c_int,
+    set_from_files: *const fn (*Sets, c_int) callconv(.c) void,
     compose: *const fn (*Sets, *usize) callconv(.c) ?[*]const Text,
     bake_start: *const fn ([*:0]const u8, [*]const [*:0]const u8, [*]const [*:0]const u8, usize, usize, usize, c_int) callconv(.c) ?*Bake,
     bake_cancel: *const fn (*Bake) callconv(.c) void,
@@ -674,6 +679,7 @@ pub const library: LibraryApi = .{
     .rescan = lookout_chart_sets_rescan,
     .remove = lookout_chart_sets_remove,
     .set_on = lookout_chart_sets_set_on,
+    .set_from_files = lookout_chart_sets_set_from_files,
     .compose = lookout_chart_sets_compose,
     .bake_start = lookout_bake_start,
     .bake_cancel = lookout_bake_cancel,
@@ -869,6 +875,8 @@ extern fn lookout_alert_place(h: *Handle, id: u64, lon: *f64, lat: *f64, age: *f
 // include/lookout-library.h
 extern fn lookout_charts_count(h: *Handle) u32;
 extern fn lookout_charts_add(h: *Handle, paths: [*]const [*:0]const u8, n: usize) c_int;
+extern fn lookout_charts_refused(h: *Handle) u32;
+extern fn lookout_chart_refused(h: *Handle, i: u32, reason: *[*:0]const u8) ?[*:0]const u8;
 extern fn lookout_chart_outdated(h: *Handle, i: u32) ?[*:0]const u8;
 extern fn lookout_raster_add(h: *Handle, path: [*:0]const u8) c_int;
 extern fn lookout_raster_set_count(h: *Handle) u32;
@@ -893,6 +901,7 @@ extern fn lookout_chart_sets_note_bake(s: *Sets, path: [*:0]const u8, b: *const 
 extern fn lookout_chart_sets_add(s: *Sets, path: [*:0]const u8) c_int;
 extern fn lookout_chart_sets_rescan(s: *Sets, path: [*:0]const u8) c_int;
 extern fn lookout_chart_sets_remove(s: *Sets, path: [*:0]const u8) c_int;
+extern fn lookout_chart_sets_set_from_files(s: *Sets, on: c_int) void;
 extern fn lookout_chart_sets_set_on(s: *Sets, path: [*:0]const u8, on: c_int) c_int;
 extern fn lookout_chart_sets_compose(s: *Sets, out_n: *usize) ?[*]const Text;
 extern fn lookout_bake_start(source: [*:0]const u8, ins: [*]const [*:0]const u8, outs: [*]const [*:0]const u8, cells: usize, sheets: usize, lifts: usize, archive: c_int) ?*Bake;

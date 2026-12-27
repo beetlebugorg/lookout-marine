@@ -43,6 +43,8 @@ pub const State = struct {
     building: bool = false,
     /// The producer withdrew the chart.
     withdrawn: bool = false,
+    /// How many chart files did not open, or failed while they were drawn.
+    refused: u32 = 0,
     /// The colors of the picture, day, dusk, or night
     scheme: c_int = 0,
     view: c.View = .{},
@@ -67,7 +69,7 @@ pub const State = struct {
         s.LookoutView = !std.meta.eql(a.view, b.view) or a.scale != b.scale or a.overscale != b.overscale or
             a.pin_count != b.pin_count or !std.meta.eql(a.pins, b.pins) or a.ready != b.ready;
         s.LookoutFollow = a.follow != b.follow or a.courseup != b.courseup;
-        s.LookoutChart = a.status != b.status or a.opens != b.opens or a.ready != b.ready or a.building != b.building or a.withdrawn != b.withdrawn or
+        s.LookoutChart = a.status != b.status or a.opens != b.opens or a.ready != b.ready or a.building != b.building or a.withdrawn != b.withdrawn or a.refused != b.refused or
             a.language_count != b.language_count or !std.meta.eql(a.languages, b.languages) or
             !std.mem.eql(u8, a.reasonText(), b.reasonText());
         s.LookoutMariner = a.scheme != b.scheme;

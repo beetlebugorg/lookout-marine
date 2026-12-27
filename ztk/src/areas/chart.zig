@@ -44,6 +44,7 @@ pub const run = command.area("chart", .{
     .place = place,
     .water = water,
     .outdated = outdated,
+    .refused = refused,
     .pin = pin,
     .unpin = unpin,
     .pins = pins,
@@ -254,6 +255,16 @@ fn water(c: Call) Result {
     return .empty;
 }
 
+/// `refused` gives how many files did not open or failed since. With a command it
+/// gives a list of PATH REASON for them.
+fn refused(c: Call) Result {
+    if (c.args.len == 0) return .{ .int = ch().read().refused };
+    try c.count(2, 2, "?-command cmd?");
+    const o = try c.options(0, struct { command: []const u8 = "" });
+    try ch().ask(o.command, refusedJob, {});
+    return .empty;
+}
+
 fn outdated(c: Call) Result {
     try c.count(2, 2, "-command cmd");
     const o = try c.options(0, struct { command: []const u8 = "" });
@@ -422,6 +433,17 @@ fn outdatedJob(x: *Chart, a: std.mem.Allocator, _: void) chart.Failure!chart.Dat
     for (0..x.api.charts_count(h)) |i| {
         const p = x.api.chart_outdated(h, @intCast(i)) orelse continue;
         try out.append(a, .{ .text = try a.dupe(u8, std.mem.span(p)) });
+    }
+    return .{ .list = out.items };
+}
+
+fn refusedJob(x: *Chart, a: std.mem.Allocator, _: void) chart.Failure!chart.Data {
+    const h = try x.handle();
+    var out: std.ArrayList(chart.Data) = .empty;
+    for (0..x.api.charts_refused(h)) |i| {
+        var reason: [*:0]const u8 = "";
+        const p = x.api.chart_refused(h, @intCast(i), &reason) orelse break;
+        for ([_][*:0]const u8{ p, reason }) |t| try out.append(a, .{ .text = try a.dupe(u8, std.mem.span(t)) });
     }
     return .{ .list = out.items };
 }
