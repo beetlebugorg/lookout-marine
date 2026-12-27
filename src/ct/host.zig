@@ -471,6 +471,9 @@ pub const Host = struct {
         // The source has to declare where its data stops, or the map asks
         // for tiles that can only ever be answered "no tile there".
         self.tiles.provider.maxzoom = meta.max_zoom;
+        // A chart begins at its own scale, so a tile has other charts at another step.
+        self.tiles.provider.variant = ctiles.Tiles.variant;
+        self.tiles.provider.variant_ctx = &self.tiles;
         // Not bindProvider: it takes the format of the tiles from the style
         // of now, and the style of a file names another one.
         _ = self.m.refreshSource(cstyle.source_name, self.tiles.provider.source()) catch
@@ -1083,9 +1086,10 @@ pub const Host = struct {
         return self.m.buildingScene();
     }
 
-    /// The level of the chart tiles on the screen, for a question to tile57.
-    pub fn tileLevel(self: *const Host) u8 {
-        return self.m.tileLevel();
+    /// The step of the scale of the chart tiles on the screen. For a moment after the
+    /// view passes the scale of a chart it is still the one before.
+    pub fn tileStep(self: *const Host) ?u4 {
+        return self.m.tileVariant(cstyle.source_name);
     }
 
     pub fn pendingTiles(self: *const Host) usize {
