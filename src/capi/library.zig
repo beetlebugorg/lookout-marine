@@ -50,6 +50,14 @@ export fn lookout_chart_outdated(h: ?*lookout, i: u32) ?[*:0]const u8 {
     return if (l.chartOutdated(i)) |p| p.ptr else null;
 }
 
+/// These come before the others that open behind the picture. See lookout-library.h.
+export fn lookout_charts_sooner(h: ?*lookout, paths: [*]const [*:0]const u8, n: usize) c_int {
+    const l = locked(h);
+    defer l.apiUnlock();
+    l.chartsSooner(paths[0..n]) catch return -1;
+    return 0;
+}
+
 /// How many files still open behind the picture. See lookout-library.h.
 export fn lookout_charts_waiting(h: ?*lookout) u32 {
     const l = locked(h);

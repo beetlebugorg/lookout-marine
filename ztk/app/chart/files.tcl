@@ -34,6 +34,13 @@ namespace eval chart {
     # The part of the world whose charts open first, LON LAT REACH, or nothing when all
     # open at once
     variable round {}
+    # Those that open behind it and are in the line, the place whose charts left the
+    # line to come sooner, as LON LAT REACH, how many still open when these are there,
+    # and the timer that looks at the place
+    variable far {}
+    variable due {}
+    variable left 0
+    variable soon {}
 }
 
 proc chart::choose {} {
@@ -107,20 +114,68 @@ proc chart::open {files} {
     Show [list {*}$loose {*}[::lookout::library charts]] $new
 }
 
-# The list of the charts changed. The place stays, or it is {LON LAT ZOOM ROTATION}.
+# The list of the charts changed. The view stays with the person, who can move it while
+# the charts open, or it goes to {LON LAT ZOOM ROTATION}.
 proc chart::Reload {{at ""}} {
     variable loose
     variable fitting 0
     variable tried {}
     variable all ""
-    variable place [expr {$at eq "" ? [::lookout::chart view] : $at}]
-    lassign [Near $place [::lookout::library charts] [::lookout::library boxes]] near far
-    variable round [expr {$far eq "" ? "" : [list {*}[lrange $place 0 1] [Reach $place]]}]
-    ::lookout::chart open [list {*}$loose {*}$near] {*}[expr {$far eq "" ? "" : [list -behind $far]}]
+    variable place $at
+    if {$at eq ""} { set at [::lookout::chart view] }
+    lassign [Near $at [::lookout::library charts] [::lookout::library boxes]] near behind
+    Line [expr {$behind eq "" ? "" : [Round $at]}] $behind
+    ::lookout::chart open [list {*}$loose {*}$near] {*}[expr {$behind eq "" ? "" : [list -behind $behind]}]
+}
+
+# The charts of the place ROUND open now, and those of PATHS behind them.
+proc chart::Line {round paths} {
+    variable soon
+    after cancel $soon
+    set soon ""
+    set ::chart::round $round
+    variable due ""
+    variable far {}
+    foreach p $paths { dict set far $p 1 }
+}
+
+proc chart::Round {place} { list {*}[lrange $place 0 1] [Reach $place] }
+
+# The person looks at a place whose charts are still in the line, so these come before
+# the others.
+proc chart::Sooner {} {
+    variable soon ""
+    variable far
+    variable due
+    variable left
+    if {![Waits]} return
+    set view [::lookout::chart view]
+    lassign [Near $view [::lookout::library charts] [::lookout::library boxes]] near others
+    # None is near, or all are.
+    if {$others eq ""} return
+    set paths [lmap p $near { if {![dict exists $far $p]} continue; set p }]
+    if {$paths eq ""} {
+        if {$due eq ""} { variable round [Round $view]; Tell }
+        return
+    }
+    set far [dict remove $far {*}$paths]
+    if {$due eq ""} { set left [::lookout::chart waiting] }
+    set due [Round $view]
+    incr left -[llength $paths]
+    ::lookout::chart sooner $paths
+}
+
+# The charts that came sooner are there, so the picture has the others around them now.
+proc chart::Arrived {} {
+    variable due
+    variable left
+    if {$due eq "" || [::lookout::chart waiting] > $left} return
+    variable round $due
+    set due ""
 }
 
 # A chart that draws from its own file takes time to open. So those around the view
-# PLACE open first, up to a whole window away, and the others when these are on the
+# PLACE open first, see `chart::Reach`, and the others when these are on the
 # screen. BOXES has WEST SOUTH EAST NORTH for each of CHARTS, or nothing for one that
 # opens at once. The answer is NEAR FAR.
 proc chart::Near {place charts boxes} {
@@ -146,10 +201,10 @@ proc chart::Near {place charts boxes} {
     expr {$near eq "" ? [list $charts {}] : [list $near $far]}
 }
 
-# How far around PLACE the charts are that open first, in degrees: a whole window and
-# a half
+# How far around PLACE the charts are that open first, in degrees: half as far again as
+# the corner of the window, so they are enough for a small move and for each turn
 proc chart::Reach {place} {
-    expr {1.5 * max([winfo width .], [winfo height .]) * 360 / (512 * 2 ** [lindex $place 2])}
+    expr {0.75 * hypot([winfo width .], [winfo height .]) * 360 / (256 * 2 ** [lindex $place 2])}
 }
 
 # 1 when the view shows water whose charts can be among those that still open
@@ -158,8 +213,8 @@ proc chart::Waits {} {
     if {$round eq "" || ![::lookout::chart waiting]} { return 0 }
     set view [::lookout::chart view]
     lassign $round lon lat reach
-    set half [expr {[Reach $view] / 3}]
-    expr {abs(fmod($lon - [lindex $view 0] + 900, 360) - 180) + $half > $reach || abs($lat - [lindex $view 1]) + $half > $reach}
+    set corner [expr {[Reach $view] / 1.5}]
+    expr {abs(fmod($lon - [lindex $view 0] + 900, 360) - 180) + $corner > $reach * 1.001 || abs($lat - [lindex $view 1]) + $corner > $reach * 1.001}
 }
 
 # Draws these prepared charts, and shows all of them. With NEW it shows only
@@ -179,7 +234,7 @@ proc chart::Show {paths {new {}}} {
     variable tried [lmap f $new { if {$f ni $loose} continue; set f }]
     variable all [expr {$new ne "" && [llength $new] < [llength $paths] ? $paths : ""}]
     variable place ""
-    variable round ""
+    Line "" {}
     ::lookout::chart open [expr {$all ne "" ? $new : $paths}]
 }
 
@@ -202,13 +257,11 @@ proc chart::Closer {} {
 # The new charts are in view, so now all charts open at the same place.
 proc chart::Behind {} {
     variable all
-    variable place
     variable from
     variable late
     Closer
     if {$all eq "" || $from eq "" || [::lookout::chart view] eq $from} return
     after cancel $late
-    set place [::lookout::chart view]
     set paths $all
     set all ""
     ::lookout::chart open $paths
@@ -220,6 +273,7 @@ proc chart::State {} {
     variable place
     lassign [::lookout::chart state] state reason
     Look
+    Arrived
     switch $state {
         opening Tell
         failed {
@@ -353,9 +407,12 @@ proc chart::Tell {} {
 }
 
 # The view moved. As long as charts open behind the picture, it can lie where theirs are.
-proc chart::Moved {} {
+proc chart::Elsewhere {} {
     variable round
-    if {$round ne "" && [::lookout::chart waiting]} Tell
+    variable soon
+    if {$round eq "" || ![::lookout::chart waiting]} return
+    Tell
+    if {$soon eq "" && [Waits]} { set soon [after 150 chart::Sooner] }
 }
 
 proc chart::Step {} {

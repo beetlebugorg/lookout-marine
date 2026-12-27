@@ -431,6 +431,7 @@ pub const Api = struct {
     chart_outdated: *const fn (*Handle, u32) callconv(.c) ?[*:0]const u8,
     charts_add_behind: *const fn (*Handle, [*]const [*:0]const u8, usize) callconv(.c) c_int,
     charts_refused: *const fn (*Handle) callconv(.c) u32,
+    charts_sooner: *const fn (*Handle, [*]const [*:0]const u8, usize) callconv(.c) c_int,
     charts_waiting: *const fn (*Handle) callconv(.c) u32,
     chart_refused: *const fn (*Handle, u32, *[*:0]const u8) callconv(.c) ?[*:0]const u8,
     plugins_load_installed: *const fn (*Handle) callconv(.c) c_int,
@@ -590,6 +591,7 @@ pub const core: Api = .{
     .chart_outdated = lookout_chart_outdated,
     .charts_add_behind = lookout_charts_add_behind,
     .charts_refused = lookout_charts_refused,
+    .charts_sooner = lookout_charts_sooner,
     .charts_waiting = lookout_charts_waiting,
     .chart_refused = lookout_chart_refused,
     .plugins_load_installed = lookout_plugins_load_installed,
@@ -885,6 +887,7 @@ extern fn lookout_charts_count(h: *Handle) u32;
 extern fn lookout_charts_add(h: *Handle, paths: [*]const [*:0]const u8, n: usize) c_int;
 extern fn lookout_charts_add_behind(h: *Handle, paths: [*]const [*:0]const u8, n: usize) c_int;
 extern fn lookout_charts_refused(h: *Handle) u32;
+extern fn lookout_charts_sooner(h: *Handle, paths: [*]const [*:0]const u8, n: usize) c_int;
 extern fn lookout_charts_waiting(h: *Handle) u32;
 extern fn lookout_chart_refused(h: *Handle, i: u32, reason: *[*:0]const u8) ?[*:0]const u8;
 extern fn lookout_chart_outdated(h: *Handle, i: u32) ?[*:0]const u8;

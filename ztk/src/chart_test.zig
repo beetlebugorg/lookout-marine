@@ -550,6 +550,7 @@ const Core = struct {
         .charts_add_behind = addBehind,
         .chart_outdated = isOutdated,
         .charts_refused = refusals,
+        .charts_sooner = sooner,
         .charts_waiting = stillOpen,
         .chart_refused = refusal,
         .boat_value = boatValue,
@@ -1310,6 +1311,12 @@ const Core = struct {
         of(h).later += n;
         return 0;
     }
+    fn sooner(h: *c.Handle, paths: [*]const [*:0]const u8, n: usize) callconv(.c) c_int {
+        for (paths[0..n]) |p| {
+            if (std.mem.eql(u8, std.mem.span(p), "/c/away.000")) of(h).later += 100;
+        }
+        return 0;
+    }
     fn addCharts(h: *c.Handle, paths: [*]const [*:0]const u8, n: usize) callconv(.c) c_int {
         const x = of(h);
         x.adds += 1;
@@ -1617,6 +1624,8 @@ test "the charts far from the view open behind those near it" {
     // The next list has the same charts and one more.
     _ = try r.it.eval("lookout::chart open {/c/near.000 /c/far.000 /c/away.000} -behind /c/new.000");
     try laterIs(&r, 3);
+    _ = try r.it.eval("lookout::chart sooner {/c/far.000 /c/away.000}");
+    try laterIs(&r, 103);
 }
 
 /// The chart before this one was open too, so the state says nothing about the new one.

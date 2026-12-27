@@ -490,6 +490,15 @@ pub const Chart = struct {
         };
     }
 
+    /// With no memory for it they come with the others.
+    pub fn sooner(ch: *Chart, paths: []const [:0]const u8) void {
+        const h = ch.h orelse return;
+        const names = ch.gpa.alloc([*:0]const u8, paths.len) catch return;
+        defer ch.gpa.free(names);
+        for (paths, names) |p, *n| n.* = p.ptr;
+        _ = ch.api.charts_sooner(h, names.ptr, names.len);
+    }
+
     /// Gives the files of `paths` that are not open yet to the open chart. False when
     /// one of the open files must go or was made again, and when nothing is new.
     fn addFiles(ch: *Chart, paths: []const [:0]const u8, near: usize) Allocator.Error!bool {

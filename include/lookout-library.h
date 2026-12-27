@@ -37,8 +37,8 @@ extern "C" {
 int lookout_charts_add(lookout *h, const char *const *paths, size_t n);
 
 /* As lookout_charts_add, and it returns at once: the files open on a thread of their
- * own, and all of them come to the picture together. lookout_is_building is 1 until
- * then. Returns 0, or -1 when there is no memory for it. */
+ * own, and all of them come to the picture together. lookout_charts_waiting counts them
+ * until then. Returns 0, or -1 when there is no memory for it. */
 int lookout_charts_add_behind(lookout *h, const char *const *paths, size_t n);
 
 /* How many charts the library holds. */
@@ -58,6 +58,11 @@ uint32_t lookout_charts_refused(lookout *h);
 /* How many files of lookout_charts_add_behind still open. Until it is 0, water with
  * no chart in the picture can have one of these. */
 uint32_t lookout_charts_waiting(lookout *h);
+
+/* Those of the files that still open, such as the ones around the place where the
+ * person is now, come to the picture before the others. Any other path does nothing.
+ * Returns 0, or -1 when there is no memory for it. */
+int lookout_charts_sooner(lookout *h, const char *const *paths, size_t n);
 
 /* ---- the bake --------------------------------------------------------------
  *

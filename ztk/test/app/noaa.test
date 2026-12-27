@@ -191,12 +191,12 @@ test noaa.download-9 {the wide charts open before the harbors, in a view of the 
         set ::core::building $building
         set ::core::noaa [list {*}$work prepared $done]
         core::tell Noaa
-        lappend out [llength [lindex [core::calls {chart open *}] end 2]] [expr {$::chart::place eq [::lookout::chart view] ? "stays" : $::chart::place eq "" ? "-" : "moves"}]
+        lappend out [llength [lindex [core::calls {chart open *}] end 2]] [expr {$::chart::place eq "" ? "-" : "moves"}]
     }
     set ::core::noaa {work done}
     core::tell Noaa
     lappend out [llength [lindex [core::calls {chart open *}] end 2]] $::chart::fitting
-} -result {0 - 1 moves 1 moves 2 stays 2 stays 3 0}
+} -result {0 - 1 moves 1 moves 2 - 2 - 3 0}
 
 test noaa.updates-2 {a new edition has the name of the old chart, so the chart opens again} -body {
     screen_on phone charts /n/a.pmtiles noaa {work running}

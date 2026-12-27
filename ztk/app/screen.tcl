@@ -127,7 +127,7 @@ proc screen::open {} {
     app::on . <<LookoutView>> screen::Follow
     app::on . <<LookoutChart>> chart::State
     app::on . <<LookoutView>> chart::Behind
-    app::on . <<LookoutView>> chart::Moved
+    app::on . <<LookoutView>> chart::Elsewhere
     app::on . <<LookoutMariner>> screen::Scheme
     app::on . <<LookoutMariner>> page::refresh
     app::on . <<LookoutChart>> page::refresh

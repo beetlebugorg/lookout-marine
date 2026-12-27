@@ -46,6 +46,7 @@ pub const run = command.area("chart", .{
     .outdated = outdated,
     .refused = refused,
     .waiting = waiting,
+    .sooner = sooner,
     .pin = pin,
     .unpin = unpin,
     .pins = pins,
@@ -265,6 +266,17 @@ fn waiting(c: Call) Result {
     return .{ .int = ch().read().waiting };
 }
 
+/// Those of the paths that still open behind the picture come before the others.
+fn sooner(c: Call) Result {
+    try c.count(1, 1, "paths");
+    const a = c.it.alloc();
+    const words = try c.it.list(c.args[0]);
+    const paths = try a.alloc([:0]const u8, words.len);
+    for (words, paths) |w, *p| p.* = try a.dupeSentinel(u8, try c.it.str(w), 0);
+    try ch().act(soonerJob, .{@as([]const [:0]const u8, paths)});
+    return .empty;
+}
+
 /// `refused` gives how many files did not open or failed since. With a command it
 /// gives a list of PATH REASON for them.
 fn refused(c: Call) Result {
@@ -437,6 +449,10 @@ fn placeJob(x: *Chart, a: std.mem.Allocator, p: [2]f64) chart.Failure!chart.Data
 }
 
 /// The paths of the open charts that an older engine made
+fn soonerJob(x: *Chart, all: struct { []const [:0]const u8 }) void {
+    x.sooner(all[0]);
+}
+
 fn openJob(x: *Chart, all: struct { []const [:0]const u8, usize }) void {
     x.open(all[0], all[1]);
 }

@@ -2006,7 +2006,7 @@ test library.prepare-1 {a cell gets ready with its progress, and opens} -body {
     set ::core::view {-76.5 38.9 12 0}
     core::tell View Chart
     lappend out [lindex [core::calls {chart open *}] end] [lindex [core::calls {chart go *}] end]
-} -cleanup { set ::chart::loose {} } -result {{{library prepare /c/US5MD1MC.000}} {{chart open /c/one.pmtiles}} 0 0.2857142857142857 0 {chart open {/d/a.pmtiles /d/b.pmtiles}} {chart open {/c/one.pmtiles /d/a.pmtiles /d/b.pmtiles}} {chart go -76.5 38.9 -zoom 12 -rotation 0 -ease 0}}
+} -cleanup { set ::chart::loose {} } -result {{{library prepare /c/US5MD1MC.000}} {{chart open /c/one.pmtiles}} 0 0.2857142857142857 0 {chart open {/d/a.pmtiles /d/b.pmtiles}} {chart open {/c/one.pmtiles /d/a.pmtiles /d/b.pmtiles}} {chart go -76.5 38.9 -zoom 12.0 -rotation 0 -ease 0}}
 
 test window.open-error-1 {a file that is no chart says why} -body {
     screen_on phone progress $::work
@@ -3104,8 +3104,8 @@ test library.switch-1 {the switch of a set changes the chart, and the place stay
     set ::core::sets [lreplace $::two 1 1 [dict replace [lindex $::two 1] on 1]]
     set ::core::charts {/d/a.pmtiles /d/b.pmtiles}
     core::tell Library
-    list [core::calls {library switch *}] [core::calls {chart open *}] $chart::fitting $chart::place
-} -result {{{library switch {/d/The Bay.zip} 1}} {{chart open {/d/a.pmtiles /d/b.pmtiles}}} 0 {-76.4767 38.9763 14 0}}
+    list [core::calls {library switch *}] [core::calls {chart open *}] $chart::fitting [core::calls {chart go *}]
+} -result {{{library switch {/d/The Bay.zip} 1}} {{chart open {/d/a.pmtiles /d/b.pmtiles}}} 0 {}}
 
 test library.remove-1 {a set has a page of its own, and Remove asks first} -setup {
     rename ::tk_messageBox ::real_box
@@ -3667,6 +3667,57 @@ test library.near-4 {water away from the last place says that its charts still o
     }
     set out
 } -result {{} {No chart here} {Opening the charts here…} {The chart here still opens} {} {No chart here} {Opening the charts here…} {The chart here still opens} {Opening the charts here…} {The chart here still opens} {} {No chart here}}
+
+test library.near-6 {the charts of a new place come before the others, and each of them is asked for once} -body {
+    set charts {}
+    set boxes {}
+    foreach {name lon} {home -76.5 york -74 york2 -74.01 boston -71 maine -68} {
+        lappend charts /$name
+        dict set boxes /$name [list [expr {$lon - 0.1}] 38.8 [expr {$lon + 0.1}] 39.1]
+    }
+    screen_on phone charts $charts boxes $boxes
+    chart::Reload
+    set ::core::waiting 4
+    core::tell Chart
+    set out [list [core::calls {chart open *}]]
+    foreach {lon waiting} {-74 4 -74 4 -71 4 -71 2 -71 1 -74 1 -76.5 1 -68 1 -68 0} {
+        set ::core::waiting $waiting
+        set ::core::view [list $lon 38.95 14 0]
+        core::tell Chart
+        core::tell View
+        if {$chart::soon ne ""} { vwait ::chart::soon }
+        set asked [core::calls {chart sooner *}]
+        lappend out [llength $asked] [lindex $asked end 2] [chart::Waits]
+    }
+    set out
+} -result {{{chart open /home -behind {/york /york2 /boston /maine}}} 1 {/york /york2} 1 1 {/york /york2} 1 2 /boston 1 2 /boston 1 2 /boston 0 2 /boston 0 2 /boston 0 3 /maine 1 3 /maine 0}
+
+test library.stays-1 {a person who moves the chart while the charts open stays there} -body {
+    screen_on phone charts /near.000 boxes {/near.000 {-76.6 38.8 -76.4 39.1}}
+    chart::Reload
+    set ::core::view {-74 40.7 13 0}
+    core::tell View
+    core::tell Chart
+    set out [core::calls {chart go *}]
+    chart::Reload {-71 42 12 0}
+    core::tell Chart
+    lappend out {*}[core::calls {chart go *}]
+} -result {{chart go -71 42 -zoom 12 -rotation 0 -ease 0}}
+
+test library.near-7 {each corner of a view that is turned or wider counts} -body {
+    screen_on phone charts {/near.000 /far.000} boxes {/near.000 {-0.1 -0.1 0.1 0.1} /far.000 {5 5 5.1 5.1}}
+    set ::core::view {0 0 14 0}
+    chart::Reload
+    set ::core::waiting 1
+    # The corner of the window, in degrees
+    set corner [expr {hypot([winfo width .], [winfo height .]) / 2 * 360 / (256 * 2 ** 14)}]
+    set out {}
+    foreach {lon zoom} [list 0 14 [expr {$corner * 0.49}] 14 [expr {$corner * 0.51}] 14 0 13.5 0 13.3] {
+        set ::core::view [list $lon 0 $zoom 30]
+        lappend out [chart::Waits]
+    }
+    set out
+} -result {0 0 1 0 1}
 
 test library.bad-1 {a chart file that fails while it is drawn has its name and its reason, one time} -body {
     screen_on phone sets [list [dict create path /d/bay name NOAA on 1 read 1 charts 9 pictures 0 unprepared 0 refused 0 outdated 0 size 1000 noaa 0 bands {Harbor 9}]]
