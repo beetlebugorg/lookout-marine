@@ -23,7 +23,7 @@ if {$step eq "first"} {
     chart::open [list $path]
     check "the chart comes into view" {!$chart::fitting && [lindex [lookout::chart view] 2] > 9}
     calm 500
-    lookout::chart go -76.47 38.975 -zoom 14.5 -rotation 30
+    lookout::chart go -76.47 38.975 -zoom 14.5 -rotation 30 -ease 0
     check "it goes to a place" {[near]}
     screen::toggle
     calm 300
