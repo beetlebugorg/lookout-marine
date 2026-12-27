@@ -417,8 +417,10 @@ proc noaa::Lay {w} {
     set laid($w) $wide
     set high [expr {round([dict get $coast states high] * $wide / 1000.0)}]
     $w configure -height [expr {$high + 14}]
-    # Alaska and Hawaii stand where the map has Mexico and the sea.
-    set small [expr {round($high * .38)}]
+    # Alaska and Hawaii stand where the map has Mexico and the sea, below California and
+    # left of the Gulf, so they cover no water.
+    set small [expr {round($high * .28)}]
+    set boxes [Apart [::lookout::noaa regions]]
     set x 0
     foreach part {states alaska hawaii} {
         set size [expr {$part eq "states" ? $wide : round($small * 1000 / [dict get $coast $part high])}]
@@ -430,12 +432,39 @@ proc noaa::Lay {w} {
         if {$part ne "states"} { place $c -x [expr {20 + $x}] -y [expr {6 + $high - $small}]; raise $c; incr x [expr {$size + 3}] }
         foreach r [::lookout::noaa regions] {
             if {[dict get $r panel] ne $part} continue
-            lassign [dict get $r box] west south east north
+            lassign [dict get $boxes [dict get $r id]] west south east north
             lassign [Point $part $west $north $size] x0 y0
             lassign [Point $part $east $south $size] x1 y1
-            place $c.[dict get $r id] -x [expr {round($x0)}] -y [expr {round($y0)}] -width [expr {round($x1 - $x0)}] -height [expr {round($y1 - $y0)}]
+            place $c.[dict get $r id] -x [expr {round($x0)}] -y [expr {round($y0)}] -width [expr {round($x1) - round($x0)}] -height [expr {round($y1) - round($y0)}]
         }
     }
+}
+# The box of each region as the map draws it. Two that lie over each other a little share
+# one edge, in the middle of what they share. The charts of a region come from the
+# catalog and not from its box, so none is lost.
+proc noaa::Apart {regions} {
+    set boxes {}
+    foreach r $regions {
+        set id [dict get $r id]
+        dict set boxes $id [dict get $r box]
+        foreach other $regions {
+            set o [dict get $other id]
+            if {$o eq $id} break
+            if {[dict get $other panel] ne [dict get $r panel]} continue
+            set a [dict get $boxes $id]
+            set b [dict get $boxes $o]
+            set shared [lmap low {0 1} high {2 3} { expr {min([lindex $a $high], [lindex $b $high]) - max([lindex $a $low], [lindex $b $low])} }]
+            if {min([lindex $shared 0], [lindex $shared 1]) <= 0} continue
+            # Along the side where they share less
+            set low [expr {[lindex $shared 0] > [lindex $shared 1]}]
+            set edge [expr {(max([lindex $a $low], [lindex $b $low]) + min([lindex $a $low+2], [lindex $b $low+2])) / 2.0}]
+            foreach {name box} [list $id $a $o $b] {
+                lset box [expr {[lindex $box $low] < [lindex [expr {$name eq $id ? $b : $a}] $low] ? $low + 2 : $low}] $edge
+                dict set boxes $name $box
+            }
+        }
+    }
+    return $boxes
 }
 proc noaa::Up {lat} { expr {(1 - asinh(tan($lat * acos(-1) / 180)) / acos(-1)) / 2} }
 proc noaa::Point {part lon lat size} {

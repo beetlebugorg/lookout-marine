@@ -2472,6 +2472,43 @@ test boat.connections-5 {an answer that comes while a person writes changes no f
     [drive::find Address -role "text field"] get
 } -result 192.168
 
+test waters.map-1 {on the map of the waters no small map and no area covers another area} -body {
+    set bad {}
+    foreach size {320x568 390x844 1280x800} {
+        screen_on phone
+        wm geometry . $size
+        page::open Charts
+        page::go Waters
+        drive::Settle
+        # The path of the map, from one area of it
+        set all .page
+        set areas {}
+        set maps {}
+        while {$all ne ""} {
+            set all [lassign $all w]
+            if {"water" in [ztk::class $w]} { lappend areas $w }
+            if {[winfo class $w] eq "Canvas" && [winfo name $w] in {states alaska hawaii}} { lappend maps $w }
+            lappend all {*}[winfo children $w]
+        }
+        if {[llength $areas] != 9 || [llength $maps] != 3} { lappend bad "$size: [llength $areas] areas, [llength $maps] maps" }
+        # The large map has each area of the states in it, and the small maps lie on it.
+        set maps [lsearch -all -inline -not $maps *.states]
+        foreach list [list $areas [concat $maps [lsearch -all -inline $areas *.states.*]]] {
+            foreach a $list {
+                foreach b $list {
+                    if {$a eq $b} break
+                    set shared [lmap side {x y} long {width height} {
+                        set ends [lmap w [list $a $b] { expr {[winfo root$side $w] + [winfo $long $w]} }]
+                        expr {min([lindex $ends 0], [lindex $ends 1]) - max([winfo root$side $a], [winfo root$side $b])}
+                    }]
+                    if {[lindex $shared 0] > 0 && [lindex $shared 1] > 0} { lappend bad "$size: [winfo name $a] and [winfo name $b] $shared" }
+                }
+            }
+        }
+    }
+    set bad
+} -result {}
+
 test boat.discovery-1 {a server on the network is one press away, and then it is in the list} -body {
     screen_on phone
     drive::choose Menu "Boat data"
