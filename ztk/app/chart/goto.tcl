@@ -28,7 +28,9 @@ proc goto::place {} {
 proc goto::scale {} {
     variable scales
     Make scale "Scale of the chart" Scale "Close the scale"
-    # Three in the first line, and two in the second one
+    # Three in the first line, and two in the second one. Larger words have two in
+    # each line.
+    set three [expr {[font measure [letters 15 bold] Approach] < 84}]
     frame .goto.scales
     ztk::class .goto.scales add clear
     grid .goto.scales -row 3 -column 0 -columnspan 6 -sticky ew -padx 16
@@ -38,8 +40,9 @@ proc goto::scale {} {
         set b [button .goto.scales.b$n -width 1 -text "$name\n[::lookout::format scale $n]" -command [list goto::To $n]]
         ztk::class $b add press two
         ztk::accessible $b -name "$name, [::lookout::format scale $n]"
-        set wide [expr {$i < 3 ? 2 : 3}]
-        grid $b -row [expr {$i / 3}] -column [expr {$i % 3 * $wide}] -columnspan $wide -sticky ew -padx 4 -pady 4
+        set wide [expr {$three && $i < 3 ? 2 : !$three && $i == 4 ? 6 : 3}]
+        set line [expr {$three ? 3 : 2}]
+        grid $b -row [expr {$i / $line}] -column [expr {$i % $line * $wide}] -columnspan $wide -sticky ew -padx 4 -pady 4
         incr i
     }
     grid [button .goto.go -text Show -command goto::Go] -row 5 -column 0 -columnspan 6 -sticky ew -padx 20 -pady {8 18}
@@ -74,7 +77,7 @@ proc goto::Make {what title field shut} {
     set w .goto
     frame $w
     ztk::class $w add card
-    label $w.title -text $title
+    label $w.title -text $title -wraplength [expr {min(262, [winfo width .] - 110)}] -justify left
     button $w.close -image icon-close -width 44 -height 44 -command goto::close
     ztk::accessible $w.close -name $shut
     entry $w.text -textvariable ::goto::text

@@ -67,6 +67,7 @@ const host = if (builtin.is_test) TestHost else struct {
     extern "lookout" fn table_declare(ptr: [*]const u8, len: u32) i32;
     extern "lookout" fn table_update(ptr: [*]const u8, len: u32) i32;
     extern "lookout" fn alert(ptr: [*]const u8, len: u32) i32;
+    extern "lookout" fn alert_clear(ptr: [*]const u8, len: u32) i32;
     extern "lookout" fn tcp_connect(host_ptr: [*]const u8, host_len: u32, port: u32) i64;
     extern "lookout" fn tcp_send(id: i64, ptr: [*]const u8, len: u32) i32;
     extern "lookout" fn tcp_close(id: i64) void;
@@ -233,8 +234,8 @@ pub fn busPublish(topic: []const u8, data: []const u8) i32 {
 
 /// Bind a UDP port. Returns a socket id, or -1. Every datagram that arrives
 /// becomes one `.udp_data` event carrying that id; a datagram over 8192 bytes
-/// is dropped rather than split. Port 0 takes an ephemeral one, which you can
-/// send from but cannot tell anybody about.
+/// is dropped rather than split. The port must be one that the manifest names,
+/// so port 0 is refused.
 pub fn udpOpen(port: u16) i64 {
     return host.udp_open(port);
 }
@@ -918,6 +919,13 @@ pub const PathValue = struct {
         return self.value == .null;
     }
 
+    /// True when no source is left that gave the path. A source that still
+    /// speaks, and says that it has no value, is `removed` and not `gone`: its
+    /// null has a time.
+    pub fn gone(self: PathValue) bool {
+        return self.removed() and self.ts_ms == 0;
+    }
+
     pub fn number(self: PathValue) ?f64 {
         return jnum(self.value);
     }
@@ -966,6 +974,11 @@ pub const Target = struct {
     sog: ?f64 = null,
     cog: ?f64 = null,
     heading: ?f64 = null,
+    /// With `ais_upsert`: the vessel says that it has no speed, no course, or no heading now.
+    /// The host then forgets the last one, and measures the speed from the places. Without this, a field that is null stays as it is.
+    no_sog: bool = false,
+    no_cog: bool = false,
+    no_heading: bool = false,
     name: ?[]const u8 = null,
     /// True when this is an aid to navigation, not a vessel: no CPA, no
     /// vector, and its own aging.
@@ -977,6 +990,9 @@ pub const Target = struct {
     /// True when the aid reports itself off its charted position; null when it
     /// has never said either way.
     off_position: ?bool = null,
+    /// True while a beacon of distress says that somebody only tests it. Null when
+    /// it has not said.
+    under_test: ?bool = null,
     ts_ms: i64 = 0,
     age_ms: i64 = 0,
 
@@ -988,6 +1004,9 @@ pub const Target = struct {
 /// Parse an `.ais_changed` payload. Scratch-allocated, like `pathValues`.
 pub fn targets(payload: []const u8) []const Target {
     const a = scratch();
+    const m = Arena.mark();
+    if (fastTargets(a, payload)) |all| return all else |_| Arena.release(m);
+    // A value that is not as Lookout writes it. This way skips only that one.
     const root = std.json.parseFromSliceLeaky(std.json.Value, a, payload, .{}) catch return &.{};
     if (root != .object) return &.{};
     const arr = root.object.get("targets") orelse return &.{};
@@ -1011,12 +1030,77 @@ pub fn targets(payload: []const u8) []const Target {
             .aton_type = atonType(o.get("aton_type")),
             .virtual_aton = jboolOpt(o.get("virtual")) orelse false,
             .off_position = jboolOpt(o.get("off_position")),
+            .under_test = jboolOpt(o.get("under_test")),
             .ts_ms = jintOpt(o.get("ts")) orelse 0,
             .age_ms = jintOpt(o.get("age_ms")) orelse 0,
         };
         n += 1;
     }
     return out[0..n];
+}
+
+/// The names and types that Lookout writes. A big harbor has thousands of targets, and
+/// to build a map for each one took most of the time of a plugin.
+const WireTarget = struct {
+    mmsi: u32,
+    lat: ?f64 = null,
+    lon: ?f64 = null,
+    sog: ?f64 = null,
+    cog: ?f64 = null,
+    heading: ?f64 = null,
+    name: ?[]const u8 = null,
+    aton: bool = false,
+    aton_type: ?u5 = null,
+    virtual: bool = false,
+    off_position: ?bool = null,
+    under_test: ?bool = null,
+    ts: i64 = 0,
+    age_ms: i64 = 0,
+};
+
+fn fastTargets(a: std.mem.Allocator, payload: []const u8) ![]const Target {
+    const in = try std.json.parseFromSliceLeaky(struct { targets: []const WireTarget }, a, payload, .{ .ignore_unknown_fields = true });
+    const out = try a.alloc(Target, in.targets.len);
+    for (in.targets, out) |w, *o| {
+        if (w.mmsi == 0) return error.NoMmsi;
+        o.* = .{
+            .mmsi = w.mmsi,
+            .lat = w.lat,
+            .lon = w.lon,
+            .sog = w.sog,
+            .cog = w.cog,
+            .heading = w.heading,
+            .name = w.name,
+            .aton = w.aton,
+            .aton_type = if (w.aton_type) |k| k else null,
+            .virtual_aton = w.virtual,
+            .off_position = w.off_position,
+            .under_test = w.under_test,
+            .ts_ms = w.ts,
+            .age_ms = w.age_ms,
+        };
+    }
+    return out;
+}
+
+test "the list of targets keeps the others when one of them is no good" {
+    const payload =
+        \\{"targets":[{"mmsi":899000101,"lat":38,"lon":-76.5,"sog":5.1,"name":"A \"B\"","ts":1,"age_ms":20},
+        \\{"mmsi":993000001,"aton":true,"aton_type":7,"virtual":true,"off_position":false,"later":[1]}
+    ;
+    const good = targets(payload ++ "]}");
+    try std.testing.expectEqual(2, good.len);
+    try std.testing.expectEqual(38, good[0].lat.?);
+    try std.testing.expectEqualStrings("A \"B\"", good[0].name.?);
+    try std.testing.expectEqual(20, good[0].age_ms);
+    try std.testing.expectEqual(null, good[0].aton_type);
+    try std.testing.expectEqual(7, good[1].aton_type.?);
+    try std.testing.expect(good[1].virtual_aton and !good[1].off_position.?);
+    // One with no MMSI, and one with a type that does not exist.
+    const rest = targets(payload ++ ",{\"mmsi\":0},{\"mmsi\":993000002,\"aton_type\":77}]}");
+    try std.testing.expectEqual(3, rest.len);
+    try std.testing.expectEqualStrings("A \"B\"", rest[0].name.?);
+    try std.testing.expectEqual(null, rest[2].aton_type);
 }
 
 /// The chart camera's footprint, degrees WGS-84, from a `.view_changed`
@@ -1275,15 +1359,15 @@ pub const AisUpsert = struct {
         if (t.sog) |v| {
             self.b.raw(",\"sog\":");
             self.b.num(v);
-        }
+        } else if (t.no_sog) self.b.raw(",\"sog\":null");
         if (t.cog) |v| {
             self.b.raw(",\"cog\":");
             self.b.num(v);
-        }
+        } else if (t.no_cog) self.b.raw(",\"cog\":null");
         if (t.heading) |v| {
             self.b.raw(",\"heading\":");
             self.b.num(v);
-        }
+        } else if (t.no_heading) self.b.raw(",\"heading\":null");
         if (t.name) |n| {
             self.b.raw(",\"name\":");
             self.b.str(n);
@@ -1294,6 +1378,7 @@ pub const AisUpsert = struct {
             if (t.virtual_aton) self.b.raw(",\"virtual\":true");
             if (t.off_position) |v| self.b.print(",\"off_position\":{s}", .{if (v) "true" else "false"});
         }
+        if (t.under_test) |v| self.b.print(",\"under_test\":{s}", .{if (v) "true" else "false"});
         self.b.print(",\"ts\":{d}}}", .{t.ts_ms});
     }
 
@@ -1327,8 +1412,10 @@ pub const Color = enum {
 
 /// The symbol shapes the core draws. `aton` is a physical aid to navigation
 /// and `aton_virtual` one that exists only as a broadcast. `target_old` and
-/// `aton_old` are for one that nobody heard for some time.
-pub const Sym = enum { ownship, target, aton, aton_virtual, target_old, aton_old };
+/// `aton_old` are for one that nobody heard for some time. `distress` is a beacon
+/// that somebody in need switched on. `ownship_old` is the last place of own ship,
+/// after its position was lost.
+pub const Sym = enum { ownship, target, aton, aton_virtual, target_old, aton_old, distress, ownship_old };
 
 /// Builds `{"set":[...],"del":[...]}`.
 ///
@@ -1550,6 +1637,30 @@ pub fn raiseAlertKeyed(key: []const u8, severity: Severity, title: []const u8, b
     return alertJson(b.bytes());
 }
 
+/// Say that the condition raised under `key` is over. Needs `alerts.raise`. An
+/// answered alert goes at once, and the next raise with the key sounds. One
+/// that nobody answered stays until somebody does. A key that the host does not
+/// hold is no error; -1 means the grant is missing or the key did not fit.
+pub fn clearAlert(key: []const u8) i32 {
+    return clearAlertSaying(key, "");
+}
+
+/// As `clearAlert`, and `body` says what happened. A person who has not answered
+/// yet reads it in place of the old words. An empty one changes no word.
+pub fn clearAlertSaying(key: []const u8, body: []const u8) i32 {
+    var buf: [640]u8 = undefined;
+    var b = Buf.init(&buf);
+    b.raw("{\"key\":");
+    b.str(key);
+    if (body.len > 0) {
+        b.raw(",\"body\":");
+        b.str(body);
+    }
+    b.raw("}");
+    if (b.overflowed) return -1;
+    return host.alert_clear(b.bytes().ptr, @intCast(b.bytes().len));
+}
+
 // ---------------------------------------------------------------------------
 // The host imports under a test build
 // ---------------------------------------------------------------------------
@@ -1585,6 +1696,7 @@ const TestHost = struct {
         chrome_status,
         table_declare,
         table_update,
+        alert_clear,
         alert,
         tcp_connect,
         tcp_send,
@@ -1657,6 +1769,14 @@ const TestHost = struct {
     var forced_tcp_connect: Forced = .{};
     var forced_ws_connect: Forced = .{};
     var forced_timer_set: Forced = .{};
+    /// How many of the next batches, of the chart or of a table, are refused.
+    var refused_batches: usize = 0;
+
+    fn batchAnswer() i32 {
+        if (refused_batches == 0) return 0;
+        refused_batches -= 1;
+        return -1;
+    }
 
     const Args = struct {
         id: i64 = 0,
@@ -1708,7 +1828,7 @@ const TestHost = struct {
 
     fn overlay(ptr: [*]const u8, len: u32) i32 {
         record(.overlay, .{ .payload = ptr[0..@intCast(len)] });
-        return 0;
+        return batchAnswer();
     }
 
     fn chrome_status(ptr: [*]const u8, len: u32) void {
@@ -1722,11 +1842,16 @@ const TestHost = struct {
 
     fn table_update(ptr: [*]const u8, len: u32) i32 {
         record(.table_update, .{ .payload = ptr[0..@intCast(len)] });
-        return 0;
+        return batchAnswer();
     }
 
     fn alert(ptr: [*]const u8, len: u32) i32 {
         record(.alert, .{ .payload = ptr[0..@intCast(len)] });
+        return 0;
+    }
+
+    fn alert_clear(ptr: [*]const u8, len: u32) i32 {
+        record(.alert_clear, .{ .payload = ptr[0..@intCast(len)] });
         return 0;
     }
 
@@ -1823,17 +1948,42 @@ const TestHost = struct {
         record(.ws_close, .{ .id = id });
     }
 
-    /// No key is ever present. A test that needs one drives the library's own
-    /// storage path instead.
+    /// A small store, empty after `reset`: 8 keys, 256 bytes a value. More than
+    /// that is refused, as the host refuses what is over its own caps.
+    const Kept = struct {
+        key: [128]u8 = undefined,
+        key_len: usize = 0,
+        value: [256]u8 = undefined,
+        len: usize = 0,
+    };
+    var kept: [8]Kept = @splat(.{});
+
+    fn keptAt(key: []const u8) ?*Kept {
+        for (&kept) |*k| {
+            if (k.len > 0 and std.mem.eql(u8, k.key[0..k.key_len], key)) return k;
+        }
+        return null;
+    }
+
     fn storage_get(kptr: [*]const u8, klen: u32, vptr: [*]u8, vcap: u32) i32 {
-        _ = vptr;
-        record(.storage_get, .{ .num = vcap, .payload = kptr[0..@intCast(klen)] });
-        return -1;
+        const key = kptr[0..@intCast(klen)];
+        record(.storage_get, .{ .num = vcap, .payload = key });
+        const k = keptAt(key) orelse return -1;
+        if (k.len <= vcap) @memcpy(vptr[0..k.len], k.value[0..k.len]);
+        return @intCast(k.len);
     }
 
     fn storage_put(kptr: [*]const u8, klen: u32, vptr: [*]const u8, vlen: u32) i32 {
-        _ = vptr;
-        record(.storage_put, .{ .num = vlen, .payload = kptr[0..@intCast(klen)] });
+        const key = kptr[0..@intCast(klen)];
+        record(.storage_put, .{ .num = vlen, .payload = key });
+        if (key.len > 128 or vlen > 256) return -1;
+        const k = keptAt(key) orelse for (&kept) |*k| {
+            if (k.len == 0) break k;
+        } else return -1;
+        @memcpy(k.key[0..key.len], key);
+        k.key_len = key.len;
+        k.len = vlen;
+        @memcpy(k.value[0..k.len], vptr[0..k.len]);
         return 0;
     }
 
@@ -1861,6 +2011,7 @@ const TestHost = struct {
         /// Forget every call, every forced result and both clocks. The record
         /// is module state and outlives one test, so every test starts here.
         pub fn reset() void {
+            kept = @splat(.{});
             record_len = 0;
             record_overflow = 0;
             mono = 0;
@@ -1871,6 +2022,7 @@ const TestHost = struct {
             forced_tcp_connect = .{};
             forced_ws_connect = .{};
             forced_timer_set = .{};
+            refused_batches = 0;
         }
 
         /// Every call the library made, oldest first.
@@ -1957,6 +2109,10 @@ const TestHost = struct {
 
         /// What the next `times` calls of `timer_set` return. -1 is the host
         /// with no timer to give.
+        pub fn refuseBatches(times: usize) void {
+            refused_batches = times;
+        }
+
         pub fn forceTimerSet(result: i64, times: usize) void {
             forced_timer_set = .{ .result = result, .left = times };
         }

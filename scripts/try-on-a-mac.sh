@@ -15,7 +15,6 @@ set -eu
 what=${1:-}
 case $what in mac | iphone) shift ;; *) sed -n '2,6p' "$0" | cut -c3-; exit 2 ;; esac
 [ "$(uname)" = Darwin ] || { echo "This script needs a Mac." >&2; exit 1; }
-command -v cmake > /dev/null || { echo "The plugins need cmake: brew install cmake" >&2; exit 1; }
 if [ $what = iphone ]; then
   xcrun --sdk iphonesimulator --show-sdk-path > /dev/null 2>&1 || { echo "The iPhone needs Xcode with its iOS platform, and: sudo xcode-select -s /Applications/Xcode.app" >&2; exit 1; }
   if [ -n "${DEVICE:-}" ]; then
@@ -57,7 +56,6 @@ zig() {
 }
 ZIG=${ZIG:-$(zig 0.17.0)}
 export ZIG
-# scripts/build-wamr.sh finds zig by its name.
 PATH=$(dirname "$ZIG"):$PATH
 # Zig compiles the build file of a tile57 or a charttable beside this folder,
 # also when the pinned one is used. The core needs Zig 0.17, and a neighbour for
@@ -94,7 +92,6 @@ if [ $what = iphone ]; then
   exec xcrun simctl launch --console-pty booted org.beetlebug.lookout-marine.preview
 fi
 
-scripts/build-wamr.sh macos
-"$ZIG" build lib plugins -Doptimize=fast -Dplugins=true
+"$ZIG" build lib plugins -Doptimize=fast
 (cd ztk && "$ZIG" build -Doptimize=fast)
 exec ztk/zig-out/bin/lookout "$@"

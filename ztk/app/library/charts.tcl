@@ -109,8 +109,39 @@ proc charts::About {s} {
     set out [join $out ", "]
     if {$unprepared} { append out ". [Count $unprepared file] not ready" }
     if {$outdated} { append out ". [Count $outdated chart] can miss a danger" }
-    if {$refused} { append out ". [Count $refused file] did not open" }
+    if {[set n [llength [dict getdef $s incomplete ""]]]} { append out ". [Lacks $n]" }
+    if {$refused} { append out ". [Damaged $refused]" }
+    if {[set n [dict getdef $s unknown 0]]} { append out ". [Unknown $n]" }
+    if {$noaa} {
+        lassign [noaa::Old] new gone
+        if {$new} { append out ". NOAA has [Count $new {new edition}]" }
+        if {$gone} { append out ". NOAA has withdrawn [Count $gone chart]" }
+    }
     return $out
+}
+# A chart that the check of its file refused is not on the screen, and a person
+# must not believe that it is. NOAA takes a withdrawn chart from its list, so
+# that one is not among these.
+proc charts::Damaged {n} { expr {$n == 1 ? "1 chart is damaged and was left out" : "$n charts are damaged and were left out"} }
+# A chart that a person bought is often encrypted, and to get it again changes nothing.
+proc charts::Unknown {n} { return "Lookout cannot read [Count $n chart], and [expr {$n == 1 ? "it" : "they"}] can be encrypted" }
+# The charts of all sets that were left out: the damaged ones and the unknown ones
+proc charts::Bad {} {
+    lmap key {refused unknown} { tcl::mathop::+ {*}[lmap s [::lookout::library list] { dict getdef $s $key 0 }] }
+}
+# A chart without one of its updates draws as a complete one does
+proc charts::Lacks {n} { expr {$n == 1 ? "1 chart lacks an update" : "$n charts lack an update"} }
+# The charts of a set that lack an update, each by its name, and what to do
+proc charts::Lacking {s way} {
+    set names [dict getdef $s incomplete ""]
+    if {$names eq ""} return
+    # A person must know which files to get, but a list of hundreds is no help.
+    set named [join [lrange $names 0 9] ", "][expr {[llength $names] > 10 ? ", and [expr {[llength $names] - 10}] more" : ""}]
+    if {[llength $names] == 1} {
+        page::say "$named lacks an update. Its file is damaged or missing, so a new danger may not be on the chart. $way."
+    } else {
+        page::say "[Lacks [llength $names]]: $named. Their files are damaged or missing, so new dangers may not be on the charts. $way."
+    }
 }
 proc charts::Count {n what} { expr {$n == 1 ? "1 $what" : "$n ${what}s"} }
 proc charts::Size {bytes} {
@@ -124,7 +155,8 @@ proc charts::One {path} {
     set s [Find $path]
     if {$s eq ""} { page::say "This is not on the list any more."; return }
     page::on "Show on the chart" "" [dict get $s on] [list charts::Switch $path]
-    page::state "What is in it" [About $s] "" [expr {[dict get $s refused] || [dict get $s outdated] ? "bad" : "good"}]
+    page::state "What is in it" [About $s] "" [expr {[dict get $s refused] || [dict getdef $s unknown 0] || [dict getdef $s incomplete ""] ne "" || [dict get $s outdated] ? "bad" : "good"}]
+    if {[dict get $s refused]} { page::say "The other charts opened. Get the damaged file again, and add it once more." }
     set scales [lmap {name n} [dict get $s bands] { if {!$n} continue; set _ "$name $n" }]
     if {$scales ne ""} {
         page::state "Made for" [join $scales ", "] "" good
@@ -135,8 +167,13 @@ proc charts::One {path} {
         page::buttons [list [list "Get [charts::Count [dict get $s unprepared] file] ready" [list ready::prepare $path] main]]
     }
     if {[dict get $s outdated]} {
-        page::say "An older Lookout made [charts::Count [dict get $s outdated] chart] of these, and it did not mark each danger. [expr {[dict get $s unprepared] ? "Get the files ready, and the marks are there." : "The files they came from are not here, so get these charts again."}]"
+        if {[dict get $s unprepared]} {
+            page::say "Newer files or a newer Lookout came after [charts::Count [dict get $s outdated] chart]. Get the files ready to see what is new."
+        } else {
+            page::say "An older Lookout made [charts::Count [dict get $s outdated] chart] of these, and it did not mark each danger. The files they came from are not here, so get these charts again."
+        }
     }
+    Lacking $s "Get the files again and add them"
     Work
     page::buttons [list [list "Remove from the list" [list charts::Remove $path]]]
     page::say "This deletes the charts that the app made. Your own files stay."
@@ -176,6 +213,6 @@ proc charts::ForgetPictures {} {
     foreach path $paths { ready::forget $path; ::lookout::library remove $path }
 }
 
-proc charts::Again {path} { Forget $path; ready::prepare $path }
+proc charts::Again {path} { Forget $path; ready::add $path }
 proc charts::Forget {path} { variable failed; dict unset failed $path; page::refresh }
 proc charts::Failed {path reason} { variable failed; dict set failed $path $reason }

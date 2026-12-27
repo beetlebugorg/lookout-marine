@@ -112,9 +112,12 @@ pub const Budget = enum {
 /// wrote for itself.
 pub const max_budget_note = 24;
 
+/// What a plugin has brought since the app started.
+pub const Brought = struct { position: bool = false, ships: bool = false };
+
 /// What a native needs to know about its caller. The host allocates one per
 /// plugin and hands its address to `Instance.setUserData`, so every native
-/// reaches it with one `wasm.callerUserData`.
+/// reaches it with one `Instance.user_data`.
 pub const Plugin = struct {
     broker: *Broker,
     /// Index into the host's registry. Tags queued events.
@@ -160,9 +163,18 @@ pub const Plugin = struct {
     /// False once the plugin has trapped or been shut down: natives from an
     /// in-flight call still work, but nothing new is delivered.
     enabled: bool = true,
+    /// What it has brought since the app started, for the words of the alarm when
+    /// it stops for good. A restart keeps this. Only the thread of the plugin
+    /// writes and reads it.
+    brought: Brought = .{},
+    /// Wall clock, when the person last changed it or took a right from it, or null
+    /// when it gave a position since. See `Broker.dropSwitchedOff`.
+    fix_off_ms: ?i64 = null,
     /// Its vessel-store subscription, once it has called `subscribe`.
     sub: ?vstore.SubId = null,
     ais_sub: bool = false,
+    /// True while this plugin has not been sent the newest targets.
+    ais_owed: bool = false,
     view_sub: bool = false,
     /// True while this plugin is owed a VIEW_CHANGED whatever the dedupe says:
     /// it just subscribed, or its last one was dropped on a full queue.

@@ -10,7 +10,8 @@ into the store, or does both. Lookout does the rest: it delivers each
 declared input, calls your `draw` function on a timer, puts your scene on
 the chart, dials your connections, and stores your settings.
 
-These pages are the reference. [Recipes](../recipes.md) is the same surface
+These pages are the reference, and [Names and limits](names.md) lists every name on one
+page. [Recipes](../recipes.md) is the same surface
 arranged by what you are trying to do, and
 [Build your first plugin](../build-your-first.md) walks one plugin from an
 empty directory to a chart with a line on it.
@@ -58,6 +59,8 @@ typo like `Setting` is not an error, it is a plugin with no settings.
 | `onData(conn, bytes)` | bytes from one connection's socket | [Connecting to instruments](connections.md) |
 | `onOpen`, `onClose`, `connectionNote`, `endpoint` | the other connection hooks | [Connecting to instruments](connections.md) |
 | `onStart(s)` | runs once at startup | [below](#starting-and-stopping) |
+| `onView(v)` | runs when the chart on the screen moves | [Subscribing to data](subscribing.md#reading-the-chart-view) |
+| `onBus(topic, from, bytes)` | a frame that another plugin sent | [Subscribing to data](subscribing.md#the-bus) |
 | `onEvent(e)` | every event the SDK did not consume | [Handling events](events.md) |
 | `onShutdown()` | runs once at shutdown | [below](#starting-and-stopping) |
 
@@ -116,5 +119,5 @@ This example is in the tree as `plugins/windline/`.
   is a compile error that names the two ways out.
 - **A misdeclared table cell does not compile.** A row field that names no
   column is a compile error.
-- **The limits are fixed arrays.** The scene batch is 64 KiB, an overlay id is
+- **The limits are fixed arrays.** The scene batch is 256 KiB, an overlay id is
   kept to 48 bytes, and a connection list holds 8 connections.

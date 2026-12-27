@@ -82,8 +82,8 @@ pub const spec_multiple_values =
 ;
 
 pub const spec_multiple_values_identity = "vessels.urn:mrn:signalk:uuid:c0d79334-4e25-4245-8892-54e8ccc8021d";
-/// The LAST source in the document wins, and 3.615624078431453 rad is 207.16
-/// degrees exactly. The first source's value is 207.15999999999926.
+/// The second source of the document: 3.615624078431453 rad is 207.16 degrees
+/// exactly. The first source's value is 207.15999999999926.
 pub const spec_multiple_values_expect_cog_deg = 207.16;
 
 // ---------------------------------------------------------------------------
@@ -131,15 +131,25 @@ pub const heading_delta =
 ;
 
 // ---------------------------------------------------------------------------
-// BUILT — the three wind paths in one delta. The specification's schema calls
+// BUILT: a compass that knows only magnetic north. The heading is a quarter
+// turn and the variation is ten degrees west.
+// ---------------------------------------------------------------------------
+
+pub const magnetic_delta =
+    \\{"updates":[{"$source":"n2k.35","values":[{"path":"navigation.headingMagnetic","value":1.5707963267948966},{"path":"navigation.magneticVariation","value":-0.17453292519943295}]}]}
+;
+
+// ---------------------------------------------------------------------------
+// BUILT — the four wind paths in one delta. The specification's schema calls
 // `angleApparent` "negative to port", which is the host's own convention read
 // from the other side.
 // ---------------------------------------------------------------------------
 
 pub const wind_delta =
-    \\{"context":"vessels.self","updates":[{"timestamp":"2026-08-07T12:00:01.000Z","values":[{"path":"environment.wind.speedApparent","value":5.66},{"path":"environment.wind.angleApparent","value":-0.4},{"path":"environment.wind.directionTrue","value":3.5}]}]}
+    \\{"context":"vessels.self","updates":[{"timestamp":"2026-08-07T12:00:01.000Z","values":[{"path":"environment.wind.speedApparent","value":5.66},{"path":"environment.wind.angleApparent","value":-0.4},{"path":"environment.wind.directionTrue","value":3.5},{"path":"environment.wind.speedTrue","value":5.1}]}]}
 ;
 pub const wind_expect_speed_mps = 5.66;
+pub const wind_expect_true_speed_mps = 5.1;
 pub const wind_expect_angle_deg = -22.918311805232918;
 pub const wind_expect_direction_deg = 200.53522829578813;
 
@@ -200,14 +210,32 @@ pub const out_of_range_position_delta =
 // ---------------------------------------------------------------------------
 
 pub const only_unmapped_delta =
-    \\{"context":"vessels.self","updates":[{"values":[{"path":"navigation.headingMagnetic","value":1.2},{"path":"electrical.batteries.house.voltage","value":12.9}]}]}
+    \\{"context":"vessels.self","updates":[{"values":[{"path":"navigation.rateOfTurn","value":0.01},{"path":"electrical.batteries.house.voltage","value":12.9}]}]}
 ;
 
 pub const mixed_delta =
-    \\{"context":"vessels.self","updates":[{"values":[{"path":"navigation.headingMagnetic","value":1.2},{"path":"navigation.speedThroughWater","value":2.4},{"path":"environment.depth.belowKeel","value":1.8},{"path":"navigation.speedOverGround","value":2.6}]}]}
+    \\{"context":"vessels.self","updates":[{"values":[{"path":"navigation.rateOfTurn","value":0.01},{"path":"navigation.speedThroughWater","value":2.4},{"path":"environment.depth.belowKeel","value":1.8},{"path":"navigation.speedOverGround","value":2.6}]}]}
 ;
 pub const mixed_expect_sog_mps = 2.6;
 pub const mixed_expect_unmapped = 3;
+
+// ---------------------------------------------------------------------------
+// SERVER: written by signalk-server 2.38.2 from npm, on 127.0.0.1, fed with
+// made-up NMEA 0183. The instruments fell silent, and 22 s later a client
+// opened the stream. The server answers the subscription with what it holds.
+// The shape is the server's. The times are set to round numbers.
+// ---------------------------------------------------------------------------
+
+pub const server_hello =
+    \\{"name":"signalk-server","version":"2.38.2","self":"vessels.urn:mrn:signalk:uuid:c0d79334-4e25-4245-8892-54e8ccc8021d","roles":["master","main"],"timestamp":"2026-12-25T03:25:00.000Z","serverStartId":"00000000-0000-4000-8000-000000000000"}
+;
+pub const server_cached_depth =
+    \\{"context":"vessels.urn:mrn:signalk:uuid:c0d79334-4e25-4245-8892-54e8ccc8021d","updates":[{"source":{"sentence":"DPT","talker":"SD","type":"NMEA0183","label":"dev"},"$source":"dev.SD","timestamp":"2026-12-25T03:24:38.000Z","values":[{"path":"environment.depth.belowTransducer","value":3.4}]}]}
+;
+pub const server_cached_target =
+    \\{"context":"vessels.urn:mrn:imo:mmsi:899000101","updates":[{"$source":"dev.AI","timestamp":"2026-12-25T03:24:38.000Z","values":[{"path":"navigation.position","value":{"longitude":-76.45,"latitude":38.97}}]},{"$source":"dev.AI","timestamp":"2026-12-25T03:24:59.900Z","values":[{"path":"navigation.speedOverGround","value":5.144445747704034}]}]}
+;
+pub const server_cached_age_ms: i64 = 22_000;
 
 /// Every document in this file, so a test can prove none of them is refused
 /// for a reason nobody meant.
@@ -220,6 +248,7 @@ pub const all = [_][]const u8{
     spec_notifications,
     position_delta,
     heading_delta,
+    magnetic_delta,
     wind_delta,
     no_context_delta,
     null_delta,

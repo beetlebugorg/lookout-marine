@@ -77,6 +77,7 @@ export fn lookout_bake_poll(b: ?*const lookout_bake, out: ?*lookout_bake_progres
             .running = 0,
             .chart = @splat(0),
             .why = @splat(0),
+            .left_s = -1,
         });
         return;
     };

@@ -1,4 +1,4 @@
-//! The plugin layer end to end: a real .wasm module, the real WAMR embedding,
+//! The plugin layer end to end: a real .wasm module, the real wasm engine,
 //! the real broker natives, the real registry, and the real overlay store.
 //!
 //! The subject is plugins/echo — a throwaway that subscribes to a path, sets a
@@ -201,6 +201,96 @@ test "the echo plugin loads, draws, and is refused the grant it never asked for"
     h.stop();
     try std.testing.expect(sink.has("shutdown after"));
     try std.testing.expectEqual(@as(usize, 0), ov.count());
+}
+
+// WHAT THE SHELL SAVED IS THERE AT THE START. A plugin that read its defaults in
+// lk_start, and the settings of the person a moment later, can do harm between
+// the two: an anchor watch sees its switch off and forgets the anchor.
+test "a plugin starts with the settings that the shell saved" {
+    const alloc = std.testing.allocator;
+    var tmp = std.testing.tmpDir(.{ .iterate = true });
+    defer tmp.cleanup();
+    const dir_path = try stage(alloc, &tmp);
+    defer alloc.free(dir_path);
+    var vessels = try vstore.Store.init(alloc);
+    defer vessels.deinit();
+    var ais = aisstore.AisStore.init(alloc);
+    defer ais.deinit();
+    var ov = overlay.Store.init(alloc);
+    defer ov.deinit();
+    var sink = LogSink{ .alloc = alloc };
+    defer sink.text.deinit(alloc);
+    var br = broker.Broker.init(alloc, &vessels, &ais, .{ .ctx = &ov, .applyFn = OvSink.apply, .removeFn = OvSink.remove });
+    defer br.deinit();
+    br.setLog(&sink, LogSink.write);
+
+    var saved = host.SavedConfigs{ .alloc = alloc };
+    defer saved.deinit();
+    try saved.put(echo_id, "{\"scale\":1}");
+    // The second one counts. A value that does not fit takes nothing with it,
+    // and a number outside its range is cut, as in a change.
+    try saved.put(echo_id, "{\"scale\":9,\"gone\":1,\"draw\":false}");
+    try saved.put("org.nobody", "{\"a\":1}");
+
+    var h = host.Host.init(alloc, &br, .{ .saved = &saved });
+    defer h.deinit();
+    try h.loadDir(dir_path);
+    try deliverGrants(&h, 1);
+    const echo = h.find(echo_id) orelse return error.EchoNotLoaded;
+
+    var json: std.ArrayList(u8) = .empty;
+    defer json.deinit(alloc);
+    try h.configJson(echo_id, &json);
+    try std.testing.expectEqualStrings("{\"draw\":false,\"scale\":3}", json.items);
+
+    // The plugin itself knows it, and no change was sent: with a fix it draws
+    // nothing.
+    br.push(echo.index, broker.Kind.store_changed, 0,
+        \\{"values":[{"path":"navigation.position","value":{"lat":38.98,"lon":-76.47},"ts":1000,"age_ms":10}]}
+    );
+    try std.testing.expectEqual(@as(usize, 1), h.pump());
+    try std.testing.expect(!ov.objs.contains(echo_id ++ "/echo"));
+    try std.testing.expect(!sink.has("config draw"));
+
+    // Used one time. The other plugin's wait for it.
+    try std.testing.expect(!saved.map.contains(echo_id));
+    try std.testing.expect(saved.map.contains("org.nobody"));
+}
+
+test "saved settings that cannot be read leave the defaults, and the log says so" {
+    const alloc = std.testing.allocator;
+    var vessels = try vstore.Store.init(alloc);
+    defer vessels.deinit();
+    var ais = aisstore.AisStore.init(alloc);
+    defer ais.deinit();
+    for ([_][3][]const u8{
+        .{ "{draw", "{\"draw\":true,\"scale\":1}", "the saved settings are not read" },
+        .{ "[]", "{\"draw\":true,\"scale\":1}", "the saved settings are not an object" },
+        .{ "{\"draw\":7,\"scale\":2}", "{\"draw\":true,\"scale\":2}", "the saved \"draw\" does not fit" },
+    }) |case| {
+        var tmp = std.testing.tmpDir(.{ .iterate = true });
+        defer tmp.cleanup();
+        const dir_path = try stage(alloc, &tmp);
+        defer alloc.free(dir_path);
+        var ov = overlay.Store.init(alloc);
+        defer ov.deinit();
+        var sink = LogSink{ .alloc = alloc };
+        defer sink.text.deinit(alloc);
+        var br = broker.Broker.init(alloc, &vessels, &ais, .{ .ctx = &ov, .applyFn = OvSink.apply, .removeFn = OvSink.remove });
+        defer br.deinit();
+        br.setLog(&sink, LogSink.write);
+        var saved = host.SavedConfigs{ .alloc = alloc };
+        defer saved.deinit();
+        try saved.put(echo_id, case[0]);
+        var h = host.Host.init(alloc, &br, .{ .saved = &saved });
+        defer h.deinit();
+        try h.loadDir(dir_path);
+        var json: std.ArrayList(u8) = .empty;
+        defer json.deinit(alloc);
+        try h.configJson(echo_id, &json);
+        try std.testing.expectEqualStrings(case[1], json.items);
+        try std.testing.expect(sink.has(case[2]));
+    }
 }
 
 // Settings, end to end: the schema out of the manifest, the defaults into
@@ -610,7 +700,7 @@ test "two plugins claiming one file type both lose it, and the log names them" {
     try std.testing.expectEqual(@as(usize, 3), h.count()); // echo + the two granted
     try deliverGrants(&h, 3);
     try std.testing.expect(h.find("org.beetlebug.ungranted") == null);
-    try std.testing.expect(sink.has("org.beetlebug.ungranted not loaded: BadManifest"));
+    try std.testing.expect(sink.has("org.beetlebug.ungranted not loaded: the manifest is refused: \"file_types\" needs the capability \"files\""));
 
     const grib_path = try std.fmt.allocPrint(alloc, "{s}/gfs.grib2", .{dir_path});
     defer alloc.free(grib_path);

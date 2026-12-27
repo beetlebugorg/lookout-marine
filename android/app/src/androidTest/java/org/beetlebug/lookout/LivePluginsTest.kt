@@ -55,8 +55,7 @@ class LivePluginsTest {
             // layer that will never arrive turns one missing archive into
             // eleven minutes of timeouts.
             assertTrue(
-                "this build has no wasm plugin host: build-libs.sh could not find " +
-                    "vendor/wamr-dist-android-arm64/lib/libvmlib.a",
+                "this build has no wasm plugin host",
                 ChartEngine.get().lookout!!.pluginsActive(),
             )
 
@@ -92,7 +91,7 @@ class LivePluginsTest {
     /**
      * An APK without the wasm host loads nothing and says so in the log rather
      * than failing to build, so this is the check that the host is linked at
-     * all. `build-libs.sh` builds the WAMR archive when it is missing.
+     * all.
      */
     @Test fun theWasmHostIsLinkedAndTheBundledSetComesUp() {
         withRegistry { reg, _ ->

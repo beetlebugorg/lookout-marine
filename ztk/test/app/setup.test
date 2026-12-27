@@ -103,7 +103,7 @@ test setup.flow-3 {with no file the button to go on is off, and an online chart 
     drive::click Back
     drive::click "Choose an online chart"
     lappend out [can "Go on"]
-    drive::click "Open Waters Seamap" -role radio
+    drive::click "Open Waters Seamap" -role button
     lappend out [can "Go on"]
     drive::click "Go on"
     lappend out [here] [online::shown] [::lookout::setup done]
@@ -146,6 +146,14 @@ test setup.flow-5 {"Go on" waits for the draft, and "Later" keeps the depths of 
     lappend out [here] [::lookout::mariner boat] [settings::get safety-contour] [::lookout::setup done]
 } -result {Boat 0 Boat {} 1 0 {} {} 5.0 1}
 
+test setup.boat-keyboard-2 {the draft is a number, and a phone gives the keys for one} -body {
+    begin
+    drive::click "Use charts on this device"
+    page::go Boat
+    drive::Settle
+    ztk::keyboard field [depths::Field]
+} -result number
+
 test setup.importing-1 {the last page has the download, the charts, and the count of each scale} -body {
     begin
     drive::click "Get free charts from NOAA"
@@ -161,6 +169,21 @@ test setup.importing-1 {the last page has the download, the charts, and the coun
     order work done done 118 total 118 prepared 118 toprepare 118 bands {General {done 8 total 8} Harbor {done 110 total 110}}
     lappend out [word_of "Making the charts"] [can Stop] [drive::sees "All charts are ready."]
 } -result {{12 of 118} Waits 1 {4 of 118} {4 of 8} {0 of 110} {40 of 118} {8 of 8} {32 of 110} {118 of 118} {} 1}
+
+test setup.importing-left {the last page says how long the work takes, once the core can tell} -body {
+    begin
+    drive::click "Get free charts from NOAA"
+    setup::next
+    order work running loading 1 done 12 total 118 bytes 9800000 size 96000000 left 170
+    page::go Preparing
+    set out [drive::sees "10 MB of 96 MB, about 3 minutes left"]
+    order work running preparing 1 done 118 total 118 prepared 4 toprepare 118 left -1
+    lappend out [drive::sees "This can take some minutes."]
+    order work running preparing 1 done 118 total 118 prepared 40 toprepare 118 left 400
+    lappend out [drive::sees "About 7 minutes left"]
+    order work running loading 1 done 12 total 118 bytes 9800000 size 96000000 waits 1
+    lappend out [drive::sees "10 MB of 96 MB, waiting for the network"]
+} -result {1 1 1 1}
 
 test setup.importing-2 {"Stop" opens the chart with what is ready} -body {
     set ::chosen /c/charts.zip
@@ -180,3 +203,32 @@ test setup.importing-2 {"Stop" opens the chart with what is ready} -body {
     drive::Settle
     lappend out [core::calls {chart open *}] [can Stop] [can "Show the chart"]
 } -cleanup { set ::chosen "" } -result {{8 of 8} {4 of 34} 1 {{library stop}} {{chart open {/d/US2.pmtiles /d/US5.pmtiles}}} {} 1}
+
+test setup.boat-keyboard-1 {the draft and its name stay in sight with the keyboard, and the button to go on comes back} -body {
+    set out {}
+    foreach {size keyboard} {360x640 230 800x480 172 320x480 230} {
+        begin
+        wm geometry . $size
+        drive::click "Use charts on this device"
+        page::go Boat
+        drive::Settle
+        proc ::screen::insets {} [list return [list top 0 left 0 bottom 0 right 0 keyboard $keyboard]]
+        focus -force [depths::Field]
+        event generate . <<Insets>>
+        drive::Settle
+        set view [winfo rooty .page.view]
+        set below [expr {$view + [winfo height .page.view]}]
+        set field [depths::Field]
+        lappend out [expr {[winfo rooty [winfo parent $field].name] >= $view}] [expr {[winfo rooty $field] + [winfo height $field] <= $below}] [winfo ismapped .page.foot]
+        # A number that comes in brings no button back between.
+        $field insert end 1.8
+        drive::Settle
+        lappend out [winfo ismapped .page.foot]
+        proc ::screen::insets {} { tk insets . }
+        focus .
+        event generate . <<Insets>>
+        drive::Settle
+        lappend out [can "Go on"]
+    }
+    set out
+} -result {1 1 1 1 1 1 1 1 1 1 1 1 0 0 1}

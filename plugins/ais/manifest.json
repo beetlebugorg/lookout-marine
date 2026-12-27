@@ -38,7 +38,7 @@
         "tab": "vessels",
         "fields": [
           {"key": "vector_min", "label": "Course vectors", "desc": "How far ahead of each ship its course line is drawn.", "kind": "number", "unit": "min", "min": 1, "max": 24, "default": 6},
-          {"key": "min_sog", "label": "Hide ships slower than", "desc": "At 0 each ship shows, also one at anchor.", "kind": "number", "unit": "kn", "min": 0, "max": 5, "default": 0}
+          {"key": "min_sog", "label": "Hide ships slower than", "desc": "At 0 each ship shows, also one at anchor. A ship with an alarm always shows.", "kind": "number", "unit": "kn", "min": 0, "max": 5, "default": 0}
         ]
       }
     ]

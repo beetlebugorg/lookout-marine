@@ -8,7 +8,7 @@
 #
 #   DEVICE=1 IDENTITY='Apple Development: ...' PROFILE=FILE.mobileprovision sh scripts/package-iphone.sh
 #
-# It needs Zig 0.17 (ZIG, or zig on the path). The app opens CHART at each start. Its identifier is not the
+# It needs Zig 0.17.1 (ZIG, or zig on the path): 0.17.0 cannot build for iOS. The app opens CHART at each start. Its identifier is not the
 # one of the old app, so a phone can have both.
 set -eu
 chart=${1:+$(cd "$(dirname "$1")" && pwd)/$(basename "$1")}
@@ -16,13 +16,12 @@ zig=${ZIG:-zig}
 cd "$(dirname "$0")/.."
 top=$PWD
 
-if [ -n "${DEVICE:-}" ]; then sdk=iphoneos target=aarch64-ios.26.0 wamr=ios small=aarch64-ios
-else sdk=iphonesimulator target=aarch64-ios.26.0-simulator wamr=iossim small=aarch64-ios-simulator; fi
+if [ -n "${DEVICE:-}" ]; then sdk=iphoneos target=aarch64-ios.26.0 small=aarch64-ios
+else sdk=iphonesimulator target=aarch64-ios.26.0-simulator small=aarch64-ios-simulator; fi
 out=$top/zig-out/iphone
 
-scripts/build-wamr.sh $wamr
 sysroot=$(xcrun --sdk $sdk --show-sdk-path)
-"$zig" build -Doptimize=fast -Dplugins=true -Dtarget=$target --sysroot "$sysroot" "-Dsysroot=$sysroot" --prefix "$out/core"
+"$zig" build -Doptimize=fast -Dtarget=$target --sysroot "$sysroot" "-Dsysroot=$sysroot" --prefix "$out/core"
 "$zig" build plugins
 
 set -- package -Dtarget=$small -Doptimize=fast "-Dcore=$out/core/lib" --prefix "$out"

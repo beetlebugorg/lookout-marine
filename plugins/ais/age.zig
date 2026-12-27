@@ -29,6 +29,11 @@ const under_way = Limits{ .old_ms = 60_000, .gone_ms = 180_000 };
 /// The host drops a ship at ten minutes as well.
 const each_three_minutes = Limits{ .old_ms = 360_000, .gone_ms = 600_000 };
 
+/// A beacon of distress sends each minute. It can drift faster than 2 knots, and the
+/// last place of a person in the water is the most important one on the chart. So it
+/// stays for as long as the host has it.
+pub const of_distress = Limits{ .old_ms = 120_000, .gone_ms = 600_000 };
+
 /// The limits of one target. A ship that never sent its speed can be under way, so
 /// it gets the old look early, and it stays as long as one that lies still.
 pub fn limits(aton: bool, sog_mps: ?f64) Limits {

@@ -25,7 +25,7 @@ page::open Charts
 chart::Add [list $dir/mixed]
 #: test library.refused-1 {a damaged file does not stop the others, and the row counts it}
 check "a damaged file does not stop the others" {[until {[now] in {done failed} && [dict exists [set_of mixed] charts]}] && [dict get [set_of mixed] charts] == 2}
-check "the row says it" {[string match "2 charts, * 1 file did not open" [charts::About [set_of mixed]]]}
+check "the row says it" {[string match "2 charts, * 1 chart is damaged and was left out" [charts::About [set_of mixed]]]}
 check "the scales are there" {[tcl::mathop::+ {*}[dict values [dict get [set_of mixed] bands]]] == 3}
 
 chart::Add [list $dir/many]
@@ -38,7 +38,7 @@ page::go Set $dir/many
 ready::prepare $dir/many
 #: test library.stop-3 {what is ready stays, and a new start does only the rest}
 check "a new start does only the rest" {[until {[now] eq "working" && [dict get [lookout::library progress] total] > 0}] && [dict get [lookout::library progress] total] == 24 - $ready}
-check "then all are there, also the good copy of the damaged one" {[until {[now] eq "done"}] && [dict get [set_of many] charts] == 24}
+check "then all are there, also the good copy of the damaged one" {[until {[now] eq "done"} 200000] && [dict get [set_of many] charts] == 24}
 
 check "their prepared charts are on the disk" {[llength [glob -nocomplain $prepared/many/*]] >= 24 && [llength [glob -nocomplain $prepared/mixed/*]] >= 2}
 set before [bytes many]

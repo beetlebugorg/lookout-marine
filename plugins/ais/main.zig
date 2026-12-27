@@ -50,7 +50,9 @@
 //!
 //! WITHOUT OWN POSITION there is no relative motion to compute, which is why
 //! own ship's three values are optional inputs: the traffic is still drawn,
-//! nothing is flagged, and the status line says degraded.
+//! nothing is flagged, and the status line says degraded. The same holds while the
+//! boat moves and its course is missing, and then the chart says it. A ship that
+//! has an alarm keeps it: a value that is missing ends no danger.
 
 const std = @import("std");
 const lk = @import("lk2");
@@ -59,6 +61,7 @@ const vec = @import("vector.zig");
 const cfg = @import("config.zig");
 const aton = @import("aton.zig");
 const age = @import("age.zig");
+const distress = @import("distress.zig");
 const targets = @import("targets.zig");
 
 comptime {
@@ -80,9 +83,13 @@ pub const Targets = targets.Targets;
 /// worth acting on, and v1 of this plugin used the same number.
 const max_own_age_ms: i64 = 10_000;
 
-/// Targets kept at once. Beyond this the extras are not drawn; a prototype
-/// running in a place with 256 targets in range has other problems.
-const max_targets: usize = 256;
+/// As many as Lookout keeps (`max_targets` in src/plugin/aisstore.zig). Each one is
+/// judged: a limit here would hide a ship that comes behind boats that do not.
+const max_targets: usize = 4096;
+
+/// The most on the chart and in the dialog, as the library has no room for more. The
+/// ones with an alarm go first, and then the nearest.
+const max_shown: usize = 256;
 
 /// The buffer that names a target with no reported name: "AtoN " or "MMSI "
 /// and up to ten digits. A name the target did report is the library's, capped
@@ -123,8 +130,12 @@ pub const inputs = struct {
     });
 };
 
+fn limitsOf(t: *const lk.Target) age.Limits {
+    return if (distress.kind(t.mmsi) != null) age.of_distress else age.limits(t.aton, t.sog_mps);
+}
+
 fn turns(t: *const lk.Target) [2]i64 {
-    const l = age.limits(t.aton, t.sog_mps);
+    const l = limitsOf(t);
     return .{ l.old_ms, l.gone_ms };
 }
 
@@ -138,9 +149,28 @@ const Gate = struct {
     /// True while the target is inside the danger gate. The alarm fires on the
     /// false→true edge only.
     in_gate: bool = false,
+    /// In the gate for its distance alone, as nobody knows where it goes.
+    beside: bool = false,
+    /// The alarm of this approach went out.
+    alarmed: bool = false,
+    /// The alarm of this beacon says that nobody knows where it is.
+    lost: bool = false,
+    /// Lookout holds an alarm of this vessel. It outlives `alarmed`: a vessel at
+    /// the edge of the limit leaves the gate and comes back, and the answer of
+    /// the mariner holds for as long as that goes on.
+    held: bool = false,
+    /// It was inside the limit since that alarm.
+    entered: bool = false,
+    /// How long the two have been past each other.
+    over: cpa.Over = .{},
     /// True once the off-position warning has gone out for this aid. Cleared
     /// when it reports itself back on station.
     warned: bool = false,
+    /// True while a ship that the speed limit hides shows for its alarm. See
+    /// `staysShown`.
+    shown: bool = false,
+    /// It has one of the `max_shown` places.
+    placed: bool = false,
     /// In the snapshot the last evaluation walked. Scratch for one pass.
     seen: bool = false,
     /// The approach the last evaluation solved, or null when own ship's fix
@@ -149,8 +179,21 @@ const Gate = struct {
     sol: ?cpa.Solution = null,
 };
 
-var gates: [max_targets]Gate = @splat(.{});
+var gates: [max_targets]Gate = undefined;
 var n_gates: usize = 0;
+
+/// Where the gate of an MMSI is, plus one, by a hash of the MMSI. 0 is an empty place.
+/// With thousands of ships, a walk along `gates` for each of them takes too long.
+var gate_at: [2 * max_targets]u16 = @splat(0);
+
+/// The ships and aids that belong on the chart and got no place in it.
+var left_out: usize = 0;
+
+/// When a refused alarm may be tried again, on the monotonic clock.
+var alarm_again_ms: i64 = 0;
+
+/// The same for a beacon: a refused ship must not make a person wait.
+var beacon_again_ms: i64 = 0;
 
 /// Set once when the table has overflowed, so the warning is logged once
 /// rather than on every evaluation forever.
@@ -194,32 +237,36 @@ pub fn onUpdate() void {
 fn evaluate() void {
     const set = cfg.Tuned.now();
     const own = ownShip();
+    const here = inputs.boat.fresh();
 
+    // The ones that left go first, so there is a gate for each target.
     for (gates[0..n_gates]) |*g| g.seen = false;
+    for (inputs.traffic.targets()) |*t| if (gateOf(t.mmsi)) |g| {
+        g.seen = true;
+    };
+    prune();
     for (inputs.traffic.targets()) |*t| {
         const g = gateFor(t.mmsi) orelse continue;
         g.seen = true;
         g.sol = null;
 
+        if (distress.kind(t.mmsi) != null) checkBeacon(t, g);
+
         // Off the chart, and out of the gate: a target that has stopped
-        // reporting, slowed under the mariner's limit or lost its position may
-        // alarm again when it comes back.
-        if (!visible(t, set)) {
+        // reporting or lost its position may alarm again when it comes back.
+        if (!known(t)) {
             g.in_gate = false;
+            if (distress.kind(t.mmsi) == null) g.alarmed = false;
+            g.shown = false;
             continue;
         }
         if (t.aton) {
             checkAid(t, g);
-            if (Targets.isOpen()) targets.aid(t, t.at.?, own, isOld(t));
             continue;
         }
         const at = t.at.?;
-        const sol = if (own) |o| cpa.solve(o, .{
-            .lat = at.lat,
-            .lon = at.lon,
-            .sog_mps = t.sog_mps orelse 0,
-            .cog_deg = t.cog_deg orelse t.heading_deg orelse 0,
-        }) else null;
+        const ship = cpa.State.from(at.lat, at.lon, t.sog_mps, t.cog_deg orelse t.heading_deg);
+        const sol = if (own != null and ship != null) cpa.solve(own.?, ship.?) else null;
         g.sol = sol;
 
         // With the alarm switched off there is no danger colour either: the
@@ -228,17 +275,102 @@ fn evaluate() void {
         //
         // An old ship that was in the gate stays in it until it goes. Own ship
         // moves on and the last report does not, so the numbers soon say that the
-        // danger is past, and nobody knows that.
-        const near = if (sol) |s| s.dangerous(set.cpa_limit_m, set.tcpa_limit_s) else false;
-        const in_gate = set.cpa_alarm and (near or (g.in_gate and isOld(t)));
-        if (in_gate and !g.in_gate) alarm(t);
+        // danger is past, and nobody knows that. Nor does anybody know it while a
+        // position or a course is missing.
+        //
+        // A ship that moves and sends no course has no nearest point that we can
+        // solve. It is not farther than the ship is now, so inside the limit the
+        // distance is enough. It ends a quarter outside of it.
+        const range = if (own != null and ship == null) here.?.distanceTo(at) else null;
+        const beside = if (range) |m| m < set.cpa_limit_m or (g.beside and m < set.cpa_limit_m * 1.25) else false;
+        const near = beside or if (sol) |s| s.dangerous(set.cpa_limit_m, set.tcpa_limit_s) else false;
+        const kept = g.in_gate and (isOld(t) or (sol == null and !(g.beside and range != null)));
+        const in_gate = set.cpa_alarm and (near or kept);
+        g.beside = beside or (kept and g.beside);
         g.in_gate = in_gate;
-
-        // The row carries the solution the triangle is coloured by, so the
-        // table and the chart cannot disagree about which vessel is dangerous.
-        if (Targets.isOpen()) targets.vessel(t, at, own, sol, in_gate, isOld(t));
+        if (distress.kind(t.mmsi) != null) {
+            // It has its alarm already. See `checkBeacon`.
+        } else if (!in_gate) {
+            g.alarmed = false;
+        } else if (!g.alarmed and lk.monoMs() >= alarm_again_ms) {
+            g.alarmed = alarm(t, g.beside);
+            // Lookout holds an alert for each ship of `gates`. It can refuse one more
+            // when the ones that nobody answered are of ships that left.
+            // This vessel has its alarm as soon as there is room again.
+            if (!g.alarmed) alarm_again_ms = lk.monoMs() + 5_000;
+            if (g.alarmed) g.held = true;
+        }
+        g.shown = in_gate or (g.shown and set.cpa_alarm and staysShown(sol, set));
+        if (!g.held) g.entered = false else if (!isOld(t)) {
+            if (range orelse if (sol) |s| s.range_m else null) |m| g.entered = g.entered or m < set.cpa_limit_m;
+        }
+        // The two passed each other, or they keep well clear, so this danger is over.
+        // When the vessel turns and comes again, that is a new one, also when the
+        // mariner answered the last one a moment ago: an alarm is raised one time,
+        // so a raise that Lookout holds to that answer is never heard. An old report
+        // does not say that it is over, and neither does a missing position.
+        const past = !in_gate and !isOld(t) and
+            if (sol) |s| s.passed(set.cpa_limit_m) or !staysNear(s, set) else range != null;
+        if (g.over.holds(g.held and past, lk.monoMs())) {
+            var key: [max_key]u8 = undefined;
+            var who: [max_name]u8 = undefined;
+            var body: [200]u8 = undefined;
+            const came = if (g.entered) std.fmt.bufPrint(&body, "{s} came inside your CPA limit", .{whoIs(&who, t)}) catch "" else "";
+            _ = lk.clearAlertSaying(alertKey(&key, "cpa", t.mmsi), came);
+            g.held = false;
+            g.over = .{};
+        }
     }
-    prune();
+    place(set);
+    if (!Targets.isOpen()) return;
+    // The row carries the solution the triangle is coloured by, so the table and
+    // the chart cannot disagree about which vessel is dangerous.
+    for (inputs.traffic.targets()) |*t| {
+        const g = gateOf(t.mmsi) orelse continue;
+        if (!g.placed) continue;
+        if (t.aton) targets.aid(t, t.at.?, here, isOld(t)) else targets.vessel(t, t.at.?, here, g.sol, g.in_gate, isOld(t));
+    }
+}
+
+/// Give the places on the chart and in the dialog. Lookout sends the nearest first, and
+/// one with an alarm goes before all of them.
+fn place(set: cfg.Tuned) void {
+    var free: usize = max_shown;
+    left_out = 0;
+    for ([_]bool{ true, false }) |urgent| for (inputs.traffic.targets()) |*t| {
+        const g = gateOf(t.mmsi) orelse continue;
+        if (urgent) g.placed = false;
+        const first = g.in_gate or g.held or g.warned or distress.kind(t.mmsi) != null;
+        if (first != urgent or !visible(t, g, set)) continue;
+        if (free == 0) {
+            left_out += 1;
+            continue;
+        }
+        free -= 1;
+        g.placed = true;
+    };
+}
+
+/// A beacon of somebody in need sounds with its first signal, and not when it comes
+/// near: a person falls into the water, and the boat sails on, so the two are past
+/// their nearest point from the first second. It can call before it knows its own
+/// place, and then it sounds too. It sounds one time, until nobody hears it for so
+/// long that it goes from the chart. A beacon that somebody only tests is silent.
+fn checkBeacon(t: *const lk.Target, g: *Gate) void {
+    if (t.age_ms > limitsOf(t).gone_ms) {
+        g.alarmed = false;
+        return;
+    }
+    if (t.under_test orelse false) return;
+    const lost = t.at == null;
+    if (g.alarmed and g.lost == lost) return;
+    if (!g.alarmed and lk.monoMs() < beacon_again_ms) return;
+    // An answer to an older call of this beacon must not silence a new one. A place
+    // that comes later is the same call, so only the words change.
+    if (distressAlarm(t, !g.alarmed)) {
+        g.alarmed = true;
+        g.lost = lost;
+    } else if (!g.alarmed) beacon_again_ms = lk.monoMs() + 5_000;
 }
 
 /// One aid to navigation's own ruling: a warning the first time it says it has
@@ -247,21 +379,43 @@ fn checkAid(t: *const lk.Target, g: *Gate) void {
     if (aton.wantsWarning(t.virtual_aton, t.off_position, g.warned)) {
         g.warned = true;
         offPositionWarning(t);
-    } else if (aton.rearm(t.off_position)) g.warned = false;
+    } else if (g.warned and aton.rearm(t.off_position)) {
+        g.warned = false;
+        var key: [max_key]u8 = undefined;
+        _ = lk.clearAlert(alertKey(&key, "aton", t.mmsi));
+    }
 }
 
-/// True when a target belongs on the chart: it has a position, it has been
-/// heard from recently enough, and it is not under the speed the mariner set.
-/// Applied on both paths, so the picture and the ruling cover the same set.
-fn visible(t: *const lk.Target, set: cfg.Tuned) bool {
-    if (t.at == null) return false;
-    if (t.age_ms > age.limits(t.aton, t.sog_mps).gone_ms) return false;
-    return !set.hidden(t.sog_mps, t.aton);
+/// True when a target has a position and was heard recently enough. Each such
+/// ship goes through the gate, also one that the chart does not show.
+fn known(t: *const lk.Target) bool {
+    return t.at != null and t.age_ms <= limitsOf(t).gone_ms;
+}
+
+/// True when a target belongs on the chart and in the table. The speed limit is
+/// for a calm picture. It never hides a ship that has an alarm.
+fn visible(t: *const lk.Target, g: *const Gate, set: cfg.Tuned) bool {
+    return known(t) and (g.shown or !set.hidden(t.mmsi, t.sog_mps, t.aton));
+}
+
+/// True while a hidden ship that had an alarm must still show. The limits are a
+/// quarter wider than those of the alarm, so the ship does not come and go at
+/// their edge. A ship that is past its nearest point is still near for a while, so
+/// the distance counts too. With no own position nobody knows, and it stays.
+fn staysShown(sol: ?cpa.Solution, set: cfg.Tuned) bool {
+    return staysNear(sol orelse return true, set);
+}
+
+/// True while the ship is inside limits that are a quarter wider than those of the
+/// alarm, by its distance or by its nearest point.
+fn staysNear(s: cpa.Solution, set: cfg.Tuned) bool {
+    const wide = set.cpa_limit_m * 1.25;
+    return s.range_m < wide or s.dangerous(wide, set.tcpa_limit_s * 1.25);
 }
 
 /// True when nobody heard this target for so long that the mariner must see it.
 fn isOld(t: *const lk.Target) bool {
-    return t.age_ms > age.limits(t.aton, t.sog_mps).old_ms;
+    return t.age_ms > limitsOf(t).old_ms;
 }
 
 // ---- the scene ----------------------------------------------------------------
@@ -273,11 +427,14 @@ pub fn draw(c: *lk.Chart) void {
 
     var drawn: usize = 0;
     var danger: usize = 0;
+    var hidden: usize = 0;
     for (inputs.traffic.targets()) |*t| {
-        // A target with no gate is one the table had no room for. It is not
-        // drawn, exactly as it is not judged.
         const g = gateOf(t.mmsi) orelse continue;
-        if (!visible(t, set)) continue;
+        if (!visible(t, g, set)) {
+            if (known(t)) hidden += 1;
+            continue;
+        }
+        if (!g.placed) continue;
         const at = t.at.?;
 
         if (t.aton) {
@@ -295,14 +452,40 @@ pub fn draw(c: *lk.Chart) void {
     //
     // Silence that nobody chose comes before all of them: the picture is as it
     // was minutes ago, and the count of the targets says nothing about now.
+    // Ships that are left out come next. A slow ship that the mariner hides is not
+    // one of them.
+    const heard = inputs.traffic.heard();
+    const kept = heard - left_out;
+    // The line counts the ships that the speed limit hides, as nobody sees on the
+    // chart that something is left out.
+    // The boat moves, and nobody knows where to. A mariner who trusts the alarm must
+    // read that it cannot ring.
+    const lost = own == null and inputs.boat.fresh() != null and set.cpa_alarm;
+    var buf: [32]u8 = undefined;
+    const rest = if (hidden > 0) std.fmt.bufPrint(&buf, ", {d} slow hidden", .{hidden}) catch "" else "";
     if (silent) |minutes|
         c.notice("No ships heard for {d} min", .{minutes})
+    else if (left_out > 0)
+        // On the chart, and not only in the settings: a ship that the mariner
+        // sees from the boat and not here is the same silence.
+        c.notice("Only {d} of {d} ships shown{s}{s}", .{
+            kept,
+            heard,
+            rest,
+            if (lost) ", no own course: no collision alarm" else if (own == null) ", no own position: no CPA" else if (!set.cpa_alarm) ", alarms off" else "",
+        })
+    else if (lost)
+        c.notice("No own course: no collision alarm", .{})
+    else if (own == null and inputs.boat.fresh() != null)
+        c.degraded("{d} targets, no own course: no CPA{s}", .{ drawn, rest })
     else if (own == null)
-        c.degraded("{d} targets, no own position: no CPA", .{drawn})
+        c.degraded("{d} targets, no own position: no CPA{s}", .{ drawn, rest })
+    else if (set.cpa_alarm and inputs.sog.fresh() == null)
+        c.degraded("{d} targets, {d} in CPA alarm, no own speed: we count as at rest{s}", .{ drawn, danger, rest })
     else if (set.cpa_alarm)
-        c.status("{d} targets, {d} in CPA alarm", .{ drawn, danger })
+        c.status("{d} targets, {d} in CPA alarm{s}", .{ drawn, danger, rest })
     else
-        c.status("{d} targets, alarms off", .{drawn});
+        c.status("{d} targets, alarms off{s}", .{ drawn, rest });
 }
 
 /// When the youngest report of any target came, on the monotonic clock. Null
@@ -344,6 +527,15 @@ fn drawVessel(
     var pick: Pick = .{};
     pick.vessel(t, sol);
     const old = isOld(t);
+    // Somebody waits there. It is always red, and it keeps its sign when it is old:
+    // the last place is where the search begins. Its words say the age.
+    if (distress.kind(t.mmsi) != null) {
+        c.symbol(objectId(&idb, t.mmsi, .symbol), .distress, at, .{
+            .color = .target_danger,
+            .pick = .{ .title = pick.title(t), .rows = pick.rows() },
+        });
+        return;
+    }
     c.symbol(objectId(&idb, t.mmsi, .symbol), if (old) .target_old else .target, at, .{
         .color = color,
         // Heading is where the hull points and course over ground is where it
@@ -390,50 +582,50 @@ fn drawAid(c: *lk.Chart, t: *const lk.Target, at: lk.Point) void {
     );
 }
 
-/// Own ship as cpa.zig wants it, or null when there is no usable fix.
+/// Own ship as cpa.zig wants it, or null when there is no usable fix, or no course
+/// while the boat moves.
 ///
 /// A missing or stale speed reads as stopped rather than disabling the CPA:
 /// the traffic's own motion is most of the closing rate, and a target bearing
 /// down on a boat whose log has failed is still worth an alarm.
 fn ownShip() ?cpa.State {
     const at = inputs.boat.fresh() orelse return null;
-    return .{
-        .lat = at.lat,
-        .lon = at.lon,
-        .sog_mps = inputs.sog.fresh() orelse 0,
-        .cog_deg = inputs.cog.fresh() orelse 0,
-    };
+    return .from(at.lat, at.lon, inputs.sog.fresh(), inputs.cog.fresh());
 }
 
 // ---- the gate table -------------------------------------------------------
 
 /// The ruling on this MMSI, or null when no evaluation has reached it. `draw`
 /// reads this and never creates: the gate table is the decision path's.
-fn gateOf(mmsi: u32) ?*const Gate {
-    for (gates[0..n_gates]) |*g| {
-        if (g.mmsi == mmsi) return g;
-    }
-    return null;
+fn gateOf(mmsi: u32) ?*Gate {
+    const at = gate_at[placeOf(mmsi)];
+    return if (at == 0) null else &gates[at - 1];
+}
+
+/// The place of this MMSI in `gate_at`, or the empty one where it goes.
+fn placeOf(mmsi: u32) usize {
+    var i: usize = ((mmsi *% 2654435761) >> 16) % gate_at.len;
+    while (gate_at[i] != 0 and gates[gate_at[i] - 1].mmsi != mmsi) i = (i + 1) % gate_at.len;
+    return i;
 }
 
 fn gateFor(mmsi: u32) ?*Gate {
-    for (gates[0..n_gates]) |*g| {
-        if (g.mmsi == mmsi) return g;
-    }
+    if (gateOf(mmsi)) |g| return g;
     if (n_gates == max_targets) {
         if (!table_full_logged) {
             table_full_logged = true;
-            lk.log(.warn, "target table full at {d}; further targets are not drawn", .{max_targets});
+            lk.log(.warn, "target table full at {d}; further targets have no alarm", .{max_targets});
         }
         return null;
     }
     const g = &gates[n_gates];
     n_gates += 1;
     g.* = .{ .mmsi = mmsi };
+    gate_at[placeOf(mmsi)] = @intCast(n_gates);
     return g;
 }
 
-/// Drop the targets this evaluation did not see. They have left the host's
+/// Drop the targets that are not `seen`. They have left the host's
 /// snapshot, so nothing is latched for them any more; the last entry fills the
 /// hole, because order carries no meaning here.
 fn prune() void {
@@ -446,6 +638,8 @@ fn prune() void {
             gates[i] = gates[n_gates];
         }
     }
+    @memset(&gate_at, 0);
+    for (gates[0..n_gates], 1..) |g, at| gate_at[placeOf(g.mmsi)] = @intCast(at);
 }
 
 // ---- what the mariner reads ------------------------------------------------
@@ -509,6 +703,8 @@ const Pick = struct {
                     self.add("TCPA", "{d:.1} min", .{tc / 60.0});
                 }
             }
+        } else if (cpa.State.from(0, 0, t.sog_mps, t.cog_deg orelse t.heading_deg) == null) {
+            self.add("CPA", "unknown, as it sends no course", .{});
         }
         self.add("Age", "{d} s", .{@divTrunc(t.age_ms, 1000)});
     }
@@ -523,6 +719,7 @@ const Pick = struct {
 
     /// The name the target reports, or its MMSI.
     fn title(self: *Pick, t: *const lk.Target) []const u8 {
+        if (distress.called(t.mmsi, t.under_test)) |what| return what;
         if (t.name().len > 0) return t.name();
         if (t.aton) return std.fmt.bufPrint(&self.name_buf, "AtoN {d}", .{t.mmsi}) catch "Aid to navigation";
         return std.fmt.bufPrint(&self.name_buf, "MMSI {d}", .{t.mmsi}) catch "AIS target";
@@ -535,6 +732,7 @@ const Pick = struct {
 
 /// The name to put in an alert, or the MMSI when the target has not sent one.
 fn whoIs(buf: *[max_name]u8, t: *const lk.Target) []const u8 {
+    if (distress.called(t.mmsi, t.under_test)) |what| return what;
     if (t.name().len > 0) return t.name();
     return std.fmt.bufPrint(buf, "{d}", .{t.mmsi}) catch "unknown";
 }
@@ -560,6 +758,24 @@ fn offPositionWarning(t: *const lk.Target) void {
     _ = lk.alertKeyed(alertKey(&key_buf, "aton", t.mmsi), .warning, "AtoN off position", text);
 }
 
+/// The alarm of a beacon that somebody in need switched on. No setting stops it: the
+/// switch of the collision alarm is about ships. `new` is a call that Lookout has not
+/// heard yet, so the alarm of an older one goes first.
+///
+/// False when Lookout refused it.
+fn distressAlarm(t: *const lk.Target, new: bool) bool {
+    var who_buf: [max_name]u8 = undefined;
+    var key_buf: [max_key]u8 = undefined;
+    var body: [200]u8 = undefined;
+    const key = alertKey(&key_buf, "distress", t.mmsi);
+    const text = std.fmt.bufPrint(&body, "{s} sends a distress signal{s}", .{
+        whoIs(&who_buf, t),
+        if (t.at == null) " and no position" else "",
+    }) catch return true;
+    if (new) _ = lk.clearAlert(key);
+    return lk.alertKeyed(key, .alarm, "AIS distress signal", text) >= 0;
+}
+
 /// One alarm, on the edge into the gate.
 ///
 /// The key is the vessel, so the same approach said again is the same alarm
@@ -567,12 +783,15 @@ fn offPositionWarning(t: *const lk.Target) void {
 /// move every second, and an alert whose words move is one the mariner cannot
 /// silence. They are on the chart and in the targets dialog, which is where a
 /// figure that moves belongs.
-fn alarm(t: *const lk.Target) void {
+///
+/// False when Lookout refused it.
+fn alarm(t: *const lk.Target, beside: bool) bool {
     var who_buf: [max_name]u8 = undefined;
     var key_buf: [max_key]u8 = undefined;
     var body: [200]u8 = undefined;
-    const text = std.fmt.bufPrint(&body, "{s} is closing inside your CPA limit", .{
+    const text = std.fmt.bufPrint(&body, "{s} {s}", .{
         whoIs(&who_buf, t),
-    }) catch return;
-    _ = lk.alertKeyed(alertKey(&key_buf, "cpa", t.mmsi), .alarm, "AIS CPA alarm", text);
+        if (beside) "is inside your CPA limit and sends no course" else "is closing inside your CPA limit",
+    }) catch return true;
+    return lk.alertKeyed(alertKey(&key_buf, "cpa", t.mmsi), .alarm, "AIS CPA alarm", text) >= 0;
 }

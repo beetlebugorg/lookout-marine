@@ -16,6 +16,12 @@
 //! mariner's list order: the top row holds own ship while its fixes are fresh,
 //! and the one below it takes over when they go stale.
 //!
+//! INSIDE ONE CONNECTION THE TALKER IS THE SOURCE. A gateway joins the whole
+//! boat into one stream, with a `GP` and a `GN` receiver in it. The first talker
+//! holds a value until it is silent for five seconds; `lk.Hold` has the rule.
+//! Two receivers with the same talker look like one, because the sentences
+//! have nothing else to tell them apart.
+//!
 //! A line that fails its checksum, a sentence type the parser does not decode
 //! and an AIS payload that will not decode are dropped without a log line,
 //! because a real stream carries all three continuously.
@@ -33,6 +39,7 @@ const lk = @import("lk2");
 const parser = @import("parser.zig");
 const paths = @import("paths.zig");
 const cfg = @import("config.zig");
+const datum = @import("datum.zig");
 
 comptime {
     lk.plugin(@This());
@@ -50,6 +57,15 @@ var bus_buf: [16 * 1024]u8 = undefined;
 /// is logged once instead of once per read. GRANTS_CHANGED and reconnects
 /// reset it.
 var bus_denied = false;
+
+/// The MMSI of the boat's own transponder, from its AIVDO, or 0 before one came.
+/// One number for all rows, because another receiver on the boat hears the
+/// same transponder.
+var own_mmsi: u32 = 0;
+/// Where the boat was in the last minute, from the positions that a row
+/// published and that the transponder said of itself. An echo of the
+/// transponder stands at one of these places.
+var own_echo: lk.Echo = .{};
 
 /// A partial sentence and a half-assembled AIS message from the last connection
 /// have nothing to do with this one, so the stream starts over here.
@@ -81,7 +97,8 @@ pub fn onData(conn: *Connection, bytes: []const u8) void {
         const sentence = parser.parse(line) catch continue;
         switch (sentence) {
             .vdm => |v| upsertTarget(conn, v),
-            else => publish(conn, sentence),
+            .dtm => |d| conn.state.datum.note(lk.sourceId(parser.talker(line)), d),
+            else => publish(conn, parser.talker(line), sentence),
         }
     }
     // Publish the whole read as one frame: far fewer events than per-line
@@ -123,28 +140,115 @@ fn appendRaw(len: *usize, tag: []const u8, line: []const u8) void {
     len.* += needed;
 }
 
-fn publish(conn: *Connection, sentence: parser.Sentence) void {
+fn publish(conn: *Connection, talker: []const u8, sentence: parser.Sentence) void {
     const ups = paths.fromSentence(sentence);
     if (ups.slice().len == 0) return;
+    const hold = &conn.state.hold;
+    const who = lk.sourceId(talker);
+    // Its place gets old in the store, so the chart says it and the alarm comes.
+    if (conn.state.frozen.repeats(who, sentence)) return;
+    const now = lk.monoMs();
     var p = lk.Publish.from(conn);
-    for (ups.slice()) |u| switch (u.value) {
-        .number => |v| p.number(u.path.text(), v),
-        .position => |g| p.position(u.path.text(), .{ .lat = g.lat, .lon = g.lon }),
-    };
+    for (ups.slice()) |u| {
+        if (!hold.take(u.path, who, .sent, now, now)) continue;
+        switch (u.value) {
+            .number => |v| switch (u.path) {
+                .variation => conn.state.variation.set(v, now),
+                .heading_mag => {
+                    p.number(u.path.text(), v);
+                    // No variation, no true heading: ownship says so.
+                    const variation = u.variation orelse conn.state.variation.get(now) orelse continue;
+                    const path = paths.Path.heading_true.text();
+                    if (lk.trueHeading(v, variation)) |deg| {
+                        if (hold.take(.heading_true, who, .derived, now, now)) p.number(path, deg);
+                    } else if (hold.drop(.heading_true, who, .derived)) p.clear(path);
+                },
+                else => p.number(u.path.text(), v),
+            },
+            .position => |g| {
+                own_echo.here(g.lat, g.lon, now);
+                judgeDatum(conn, who, g.lat);
+                p.position(u.path.text(), .{ .lat = g.lat, .lon = g.lon });
+            },
+        }
+    }
     _ = p.send();
+}
+
+/// Raises the warning while the receiver that gives the boat its place is on another
+/// datum, and ends it when that one is right.
+fn judgeDatum(conn: *Connection, who: lk.SourceId, lat: f64) void {
+    var key_buf: [16]u8 = undefined;
+    const key = datumKey(&key_buf, conn);
+    var text: [160]u8 = undefined;
+    const w = &conn.state.datum;
+    // Lookout drops an answered warning that nobody raises for two minutes, and the
+    // boat is still beside its place then. The answer stays.
+    const now = lk.monoMs();
+    switch (w.step(&text, who, lat, now)) {
+        .nothing => {},
+        .raise => |body| {
+            if (lk.alertKeyed(key, .warning, datum.title, body) < 0) return;
+            w.up = true;
+            w.said_ms = now;
+        },
+        .clear => {
+            _ = lk.clearAlert(key);
+            w.up = false;
+        },
+    }
+}
+
+/// With a ":" before the number, Lookout takes it for the MMSI of a ship.
+fn datumKey(buf: *[16]u8, conn: *Connection) []const u8 {
+    return std.fmt.bufPrint(buf, "datum-{d}", .{conn.place()}) catch "datum";
+}
+
+/// A source that is switched off sends no wrong place any more. One that only
+/// lost its line comes back the same, and must not sound again for that.
+pub fn onClose(conn: *Connection) void {
+    if (conn.enabled or !conn.state.datum.up) return;
+    var buf: [16]u8 = undefined;
+    _ = lk.clearAlert(datumKey(&buf, conn));
+    conn.state.datum.up = false;
+}
+
+/// A number that is not an MMSI hides nobody, and the row says so.
+pub fn connectionNote(conn: *Connection) []const u8 {
+    const text = conn.cols.mmsi.text();
+    return if (std.mem.trim(u8, text, " \t").len > 0 and lk.mmsiOf(text) == null) "your MMSI is not nine digits" else "";
+}
+
+/// True for the number of our own transponder: the one that an AIVDO said, or
+/// the one that the mariner wrote on this row.
+fn ours(conn: *Connection, mmsi: u32) bool {
+    if (mmsi == 0) return false;
+    return mmsi == own_mmsi or mmsi == lk.mmsiOf(conn.cols.mmsi.text());
 }
 
 /// One AIVDM sentence, which is a fragment of an AIS message. The assembler
 /// answers only when the last fragment lands.
 fn upsertTarget(conn: *Connection, v: parser.Vdm) void {
     const msg = conn.state.assembler.push(v) orelse return;
-    // AIVDO is this receiver's own transmission. Own ship comes from the
-    // position sentences; upserting it as an AIS target would draw the boat
-    // twice.
-    if (msg.own) return;
     var text: [parser.text_scratch_bytes]u8 = undefined;
     const decoded = parser.decode(msg.payload, msg.fill, &text) catch return;
-    const f = paths.fromAis(decoded) orelse return;
+    // AIVDO is this receiver's own transmission. Own ship comes from the
+    // position sentences; upserting it as an AIS target would draw the boat
+    // twice. A second receiver sends the same boat as AIVDM, and a ship that is
+    // on top of us rings the collision alarm, so its number is kept.
+    const fields = paths.fromAis(decoded);
+    const at: ?lk.Point = if (fields) |x| (if (x.lat != null and x.lon != null) lk.Point{ .lat = x.lat.?, .lon = x.lon.? } else null) else null;
+    if (msg.own) {
+        if (decoded.mmsi() != 0) own_mmsi = decoded.mmsi();
+        if (at) |here| own_echo.here(here.lat, here.lon, lk.monoMs());
+        return;
+    }
+    // An echo stands where our boat was. A ship with our number at another
+    // place is a real one: a tender with the number of its yacht, for example.
+    if (ours(conn, decoded.mmsi())) {
+        if (own_echo.hides(if (at) |a| a.lat else null, if (at) |a| a.lon else null, lk.monoMs())) return;
+    }
+    const f = fields orelse return;
 
     var u = lk.Upsert.from(conn);
     var target = lk.Target{
@@ -156,10 +260,14 @@ fn upsertTarget(conn: *Connection, v: parser.Vdm) void {
         .sog_mps = f.sog_mps,
         .cog_deg = f.cog,
         .heading_deg = f.heading,
+        .no_sog = f.no_sog,
+        .no_cog = f.no_cog,
+        .no_heading = f.no_heading,
         .aton = f.aton,
         .aton_type = f.aton_type,
         .virtual_aton = f.virtual_aton,
         .off_position = f.off_position,
+        .under_test = f.under_test,
     };
     if (f.name) |n| target.name_str.set(n);
     u.target(target);

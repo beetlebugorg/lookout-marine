@@ -44,13 +44,27 @@ foreach f [list {*}[lsort [glob $dir/bad/*]] $dir/folder $dir/nothing $dir/gone.
         set ok [until {[string first $::end [said]] >= 0 && [sets] eq [lindex $::before 0]}]
         pass 60
         set words [said]
-        check "$how $name: $words" [expr {$ok && [regexp {no chart|could not be read} $words]}]
+        check "$how $name: $words" [expr {$ok && [regexp {no chart|could not be read|a part of it is missing} $words]}]
         set now [list [sets] [::lookout::library charts]]
         if {$now ne $before || $::chart::loose ne "" || ![chart::There]} {
             check "$how $name: the good chart stays" 0 "$now, loose $::chart::loose, [::lookout::chart state]"
         }
     }
 }
+# A folder as a person downloads it: a good ZIP file, two broken ones, and one of photos.
+set ::charts::failed {}
+screen::note ""
+page::close
+chart::Add [list $dir/mix]
+check "the good ZIP file of a folder is on the list" [until {"$::dir/mix/good.zip" in [sets] && $::ready::asked eq ""}] [sets]
+check "each broken one has its name and its reason, and the photos have none: [said]" [expr {[regexp {2 files did not open: cut.zip, empty.zip} [said]] && [lmap f [dict keys $charts::failed] { file tail $f }] eq "cut.zip empty.zip" && [regexp -all {a part of it is missing} [said]] == 2}]
 commands::run zoom-in
-check "the keys still work on the good chart" [commands::can zoom-in]
+check "the keys still work on the good chart" [until {[commands::can zoom-in]}]
+
+# The chart opens without its update, and draws as a complete one does.
+chart::Add [list $dir/gap]
+proc gap {} { lsearch -inline -index 1 [::lookout::library list] $::dir/gap }
+check "a chart with a damaged update opens" [until {[gap] ne "" && [dict get [gap] charts] == 1}] [gap]
+check "the page of its set says what it lacks" [until {[string match "*1 chart lacks an update*" [charts::About [gap]]] && [dict get [gap] incomplete] eq "US3CU1EF"}] [gap]
+check "the line at the top says so" [until {[lindex [hud::Status] 0] eq "Old charts can miss a danger"}] [hud::Status]
 exit [expr {$failed > 0}]

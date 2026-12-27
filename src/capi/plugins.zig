@@ -76,6 +76,17 @@ export fn lookout_plugin_config_set(h: ?*lookout, id: [*:0]const u8, json: [*:0]
     return 0;
 }
 
+/// Give the settings that the shell saved for one plugin. Call it before
+/// lookout_plugins_load, so the plugin starts with them. 0 also for a plugin
+/// that is not there: the settings then wait for it. -1 when a plugin that runs
+/// already refuses them, or this build has no plugin host.
+export fn lookout_plugin_config_saved(h: ?*lookout, id: [*:0]const u8, json: [*:0]const u8) c_int {
+    const l = locked(h);
+    defer l.apiUnlock();
+    l.setSavedPluginConfig(std.mem.span(id), std.mem.span(json)) catch return -1;
+    return 0;
+}
+
 /// Load the INSTALLED plugin set — what lookout_plugin_install put under the
 /// per-user plugin directory — creating the plugin layer if nothing has yet.
 /// Idempotent: an id already loaded is skipped, so the shell calls it once
@@ -102,8 +113,8 @@ export fn lookout_plugins_install_root(h: ?*lookout, path: [*:0]const u8) c_int 
 
 /// Read a .lkplug without installing it: everything the consent sheet shows,
 /// as JSON. `{"id":..,"name":..,"version":..,"sentences":[..]}`, plus
-/// `"installed":{"version":..,"origin":..,"adds":[..],"drops":[..],
-/// "downgrade":bool}` when the id is already loaded, so the sheet calls out
+/// `"installed":{"version":..,"origin":..,"adds":[..],"off":[..],
+/// "drops":[..],"downgrade":bool}` when the id is already loaded, so the sheet calls out
 /// the grant delta. A refused package answers `{"error":"<sentence>"}`.
 /// Borrowed until the next plugin query; NULL only when no layer can come up.
 export fn lookout_plugin_inspect(h: ?*lookout, path: [*:0]const u8, out_len: ?*usize) ?[*]const u8 {
@@ -242,6 +253,20 @@ export fn lookout_plugin_alert_ack(h: ?*lookout, id: u64) c_int {
     defer l.apiUnlock();
     const ps = l.plugins orelse return -1;
     return if (ps.br.ackAlert(id)) 0 else -1;
+}
+
+/// Where the vessel is that an alert is about. 1, its place, and the seconds since it
+/// said that, or 0 when the alert is about no vessel, or nobody knows where it is.
+export fn lookout_alert_place(h: ?*lookout, id: u64, lon: ?*f64, lat: ?*f64, age: ?*f64) c_int {
+    if (comptime !plugins_enabled) return 0;
+    const l = locked(h);
+    defer l.apiUnlock();
+    const ps = l.plugins orelse return 0;
+    const at = ps.br.alertPlace(id, phost.broker.wallMs()) orelse return 0;
+    if (lon) |p| p.* = at.lon;
+    if (lat) |p| p.* = at.lat;
+    if (age) |p| p.* = @as(f64, @floatFromInt(at.age_ms)) / 1000;
+    return 1;
 }
 
 /// The plugin layer with the installed set loaded, created on first need.

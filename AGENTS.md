@@ -1,7 +1,7 @@
 # Lookout Marine: the map
 
 A cross-platform S-57/S-101 chartplotter. A Zig core renders and holds state;
-each platform has a native shell; wasm plugins bring the boat's data in and
+the app is ztcl on ztk, one for every system; wasm plugins bring the boat's data in and
 draw on the chart.
 
 Read this before exploring. It exists so you do not have to read 16,000 lines
@@ -12,15 +12,15 @@ to find out where something lives.
 | Path | What it is |
 |---|---|
 | `src/` | the core: rendering, camera, raster underlay, the C API |
-| `src/plugin/` | the plugin host: WAMR, the broker, the stores, sockets |
+| `src/plugin/` | the plugin host: the wasm engine of ztcl, the broker, the stores, sockets |
 | `plugins/common/` | the plugin SDK the plugins import |
 | `plugins/<name>/` | the shipped plugins: nmea0183, signalk, ownship, ais, laylines |
-| `apple/LookoutMarine/` | the macOS and iOS shell, SwiftUI. THE REFERENCE SHELL |
-| `android/`, `linux/`, `windows/` | the other shells |
+| `ztk/` | the app: `app/` has the screens, `src/` the commands and the threads. `ztk/README.md` is its map |
+| `android/` | the older app for Android, until `ztk/` runs there |
 | `include/lookout.h` | the C API every shell calls. Read this first for anything cross-shell |
 | `specs/plugins/` | design contracts, gitignored. Read the one for your feature BEFORE coding |
 | `docs/docs/` | the published site. See docs/STYLE.md, its rules are enforced |
-| `test/` | host-level tests that need WAMR |
+| `test/` | host-level tests with real plugins |
 
 ## The big files, by section
 
@@ -81,8 +81,8 @@ checks the order, the counters, the cancel and where each chart landed.
 `LOOKOUT_BAKE_ARCHIVE=<exchange-set.zip>` adds the archive path: entry names,
 the mirrored output, nothing unzipped. That test skips without it.
 
-macOS: `xcodebuild -project apple/LookoutMarine.xcodeproj -scheme LookoutMarine
--configuration Debug -derivedDataPath apple/build-mac`.
+The app: `cd ztk && zig build && zig build test`, and `ztk test` for the files in
+`ztk/test/app/`. `ztk/test/README.md` has the exact commands.
 
 ## Traps that have cost real time
 

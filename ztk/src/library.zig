@@ -43,7 +43,6 @@ pub const Library = struct {
     /// The set was not on the list before.
     fresh: bool = false,
     stopped: bool = false,
-    began: i64 = 0,
     last: c.Progress = .{},
     /// How many files of each band the work has. It goes from the wide charts to
     /// the close ones.
@@ -359,7 +358,7 @@ pub const Library = struct {
                 if (files.len == 0) return if (set.charts + set.pictures > 0)
                     l.finish(s, .done, "")
                 else
-                    l.finish(s, .failed, if (set.refused > 0) "the chart could not be read" else "there is no chart in it");
+                    l.finish(s, .failed, if (set.refused > 0 and set.unprepared == 0 and std.ascii.endsWithIgnoreCase(path, ".zip")) "the file is damaged, or a part of it is missing" else if (set.refused > 0) "the chart could not be read" else if (set.unknown > 0) "Lookout cannot read it, and it can be encrypted" else "there is no chart in it");
                 l.queue.items[0].begins += 1;
                 l.save();
                 l.start(path, files) catch |e| return l.finish(s, .failed, switch (e) {
@@ -368,7 +367,6 @@ pub const Library = struct {
                     error.Start => "the work did not start",
                 });
                 l.phase = .working;
-                l.began = l.clock();
                 l.show(.working, "");
             },
             .working => {
@@ -381,6 +379,8 @@ pub const Library = struct {
                 }
                 if (l.last.running != 0) {
                     if (before.done != l.last.done or before.total != l.last.total or !std.mem.eql(u8, &before.chart, &l.last.chart)) l.show(.working, "");
+                    // A scale that is whole goes onto the chart while the next one is made.
+                    if (!l.stopped and l.last.done < l.last.total and l.scalesDone(l.last.done) > l.scalesDone(before.done)) _ = l.api.rescan(s, path);
                     return;
                 }
                 _ = l.api.note_bake(s, path, b);
@@ -403,19 +403,33 @@ pub const Library = struct {
         }
     }
 
+    /// How many scales are whole when `done` files are. The wide ones come first.
+    fn scalesDone(l: *const Library, done: u32) usize {
+        var n: usize = 0;
+        var sum: u32 = 0;
+        for (l.bands) |b| {
+            sum += b;
+            if (b > 0 and done >= sum) n += 1;
+        }
+        return n;
+    }
+
     fn finish(l: *Library, s: *c.Sets, end: State, why: []const u8) void {
         const path = l.queue.items[0].path;
         // A file with no chart does not stay on the list.
         if (end == .failed and l.fresh) if (l.find(s, path)) |set| if (set.charts + set.pictures == 0) {
             _ = l.api.remove(s, path);
         };
+        // The list without this one is on the disk before a person sees the end: an app
+        // that closes at once then does not do it again. `save` leaves out what stopped.
+        l.stopped = true;
+        l.save();
         l.publish();
         l.show(end, why);
         if (end == .failed) l.blame(path, why) catch {};
         l.gpa.free(l.queue.orderedRemove(0).path);
         l.phase = .idle;
         l.stopped = false;
-        l.save();
     }
 
     fn blame(l: *Library, path: [:0]const u8, why: []const u8) Allocator.Error!void {
@@ -550,11 +564,7 @@ pub const Library = struct {
             .{ "chart", .{ .text = try a.dupe(u8, std.mem.sliceTo(&p.chart, 0)) } },
             .{ "reason", .{ .text = try a.dupe(u8, l.shown.reason) } },
         });
-        // The first charts say little: the large ones come first.
-        if (l.shown.state == .working and p.done >= 3 and p.total > p.done) {
-            const per = @as(f64, @floatFromInt(l.clock() - l.began)) / 1000 / @as(f64, @floatFromInt(p.done));
-            try f.append(a, .{ "left", .{ .int = @trunc(per * @as(f64, @floatFromInt(p.total - p.done))) } });
-        }
+        if (l.shown.state == .working and p.left_s >= 0) try f.append(a, .{ "left", .{ .int = p.left_s } });
         // The count goes through the bands in their order.
         var before: u32 = 0;
         var ready = l.bands;
@@ -611,6 +621,8 @@ pub const Library = struct {
                     .{ "unprepared", .{ .int = @intCast(x.to_prepare) } },
                     .{ "refused", .{ .int = @intCast(x.refused) } },
                     .{ "outdated", .{ .int = @intCast(x.outdated) } },
+                    .{ "unknown", .{ .int = @intCast(x.unknown) } },
+                    .{ "incomplete", try l.lacking(a, s, x) },
                     .{ "noaa", .{ .int = @intFromBool(x.managed != 0) } },
                     .{ "size", .{ .int = @intCast(x.bytes) } },
                     .{ "bands", .{ .dict = bands } },
@@ -626,6 +638,16 @@ pub const Library = struct {
         const out = try a.alloc(Data, paths.len);
         for (paths, out) |p, *o| o.* = try text(a, p);
         l.paths_list.put(&arena, out);
+    }
+
+    /// The names of the charts of a set that lack an update
+    fn lacking(l: *Library, a: Allocator, s: *c.Sets, set: *const c.Set) Allocator.Error!Data {
+        var names: std.ArrayList(Data) = .empty;
+        var n: usize = 0;
+        if (set.incomplete > 0) if (set.path) |path| for (slice(c.File, l.api.files(s, path, &n), n)) |f| {
+            if (f.incomplete != 0) try names.append(a, try text(a, f.name));
+        };
+        return .{ .list = names.items };
     }
 
     fn text(a: Allocator, t: c.Text) Allocator.Error!Data {

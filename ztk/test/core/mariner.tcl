@@ -73,6 +73,13 @@ foreach {name value} {
     lookout::mariner set $name $old
     check "$name $old is as before" {[picture] eq $before}
 }
+# Close in the chart hides nothing, so "far-out" has its test from far away.
+lookout::chart fit
+set before [picture]
+lookout::mariner set far-out 1
+check "far-out 1 is on the chart" {[picture] ne $before}
+lookout::mariner set far-out 0
+check "far-out 0 is as before" {[picture] eq $before}
 foreach name [lookout::mariner list] { lookout::mariner set $name [other $name] }
 check "all are set" {[picture] ne $before}
 # An app with a window stays open at the end of a script.

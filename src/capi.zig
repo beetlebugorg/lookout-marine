@@ -192,8 +192,8 @@ export fn lookout_atlas_cache_ready() c_int {
 }
 
 /// Point the atlas cache at a host-owned writable directory, before opening.
-/// Desktop hosts can skip this (XDG_CACHE_HOME / the platform default under
-/// HOME apply); Android MUST call it, having no cache path in the environment.
+/// Desktop hosts can skip this (XDG_CACHE_HOME, LOCALAPPDATA on Windows, or the
+/// default under HOME apply); Android MUST call it, having no cache path in the environment.
 export fn lookout_set_cache_dir(path: [*:0]const u8) void {
     lk.setCacheRoot(std.mem.span(path));
 }
@@ -334,6 +334,16 @@ export fn lookout_set_mariner(h: ?*lookout, m: *const cc.tile57_mariner) void {
     defer l.apiUnlock();
     l.setMariner(m.*);
 }
+export fn lookout_set_boat(h: ?*lookout, draft_m: f64, clearance_m: f64, known: c_int) void {
+    const l = locked(h);
+    defer l.apiUnlock();
+    l.setBoat(draft_m, clearance_m, known != 0);
+}
+export fn lookout_set_ahead(h: ?*lookout, on: c_int, height_m: f64) void {
+    const l = locked(h);
+    defer l.apiUnlock();
+    l.setAhead(on != 0, height_m);
+}
 /// True when the bundled label face can draw a codepoint. See lookout.h.
 export fn lookout_label_font_covers(codepoint: u32) c_int {
     var covers: bool = false;
@@ -468,7 +478,7 @@ export fn lookout_snapshot_rgba(h: ?*lookout, dst: [*]u8, dst_len: usize) c_int 
 export fn lookout_pick(h: ?*lookout, lon: f64, lat: f64, cb: *const cc.tile57_query_cb) void {
     const l = locked(h);
     defer l.apiUnlock();
-    l.pick(l.spotAt(lon, lat), cb);
+    _ = l.pick(l.spotAt(lon, lat), cb);
 }
 
 /// The cursor pick a shell should show: the objects worth reporting, best
@@ -595,8 +605,9 @@ export fn lookout_scheme_shown(h: ?*lookout) c_int {
     defer l.apiUnlock();
     return @intCast(l.schemeShown());
 }
-/// Live overscale factor (>= 1): how far the view is zoomed past the deepest
-/// data at the centre. Show an overscale indication when > ~1.05 (S-52 wants
+/// Live overscale factor (>= 1): how much larger than its survey the chart is
+/// drawn, for the chart in view that is enlarged the most. Show an overscale
+/// indication when > ~1.05 (S-52 wants
 /// overscale INDICATED, not forbidden).
 export fn lookout_overscale(h: ?*lookout) f64 {
     const l = locked(h);
@@ -773,6 +784,19 @@ export fn lookout_set_waiting(h: ?*lookout, areas: ?[*]const @import("waiting.zi
     const l = locked(h);
     defer l.apiUnlock();
     l.setWaiting(if (areas) |a| a[0..n] else &.{});
+}
+
+/// lookout_better of lookout.h
+const Better = extern struct { area: @import("waiting.zig").Area, coming: u8 };
+
+/// The places that a better chart would show with more detail. See lookout.h.
+export fn lookout_set_better(h: ?*lookout, places: ?[*]const Better, n: usize) void {
+    const l = locked(h);
+    defer l.apiUnlock();
+    const list: []const Better = if (places) |p| p[0..n] else &.{};
+    const marks = l.alloc.alloc(@import("waiting.zig").Mark, list.len) catch return;
+    for (list, marks) |x, *m| m.* = .{ .area = x.area, .kind = if (x.coming != 0) .coming else .not_here };
+    l.setBetter(marks);
 }
 
 comptime {

@@ -38,6 +38,7 @@ const Library = @import("library.zig").Library;
 const Noaa = @import("areas/noaa.zig").Noaa;
 const Online = @import("areas/online.zig").Online;
 const Pictures = @import("pictures.zig").Pictures;
+const way = @import("way.zig");
 const Allocator = std.mem.Allocator;
 const State = state.State;
 
@@ -59,6 +60,13 @@ pub const Surface = struct {
     draw: *const fn (ctx: ?*anyopaque, h: *c.Handle, size: Size) Drawn,
     /// The chart `h` ends after this call.
     close: ?*const fn (ctx: ?*anyopaque, h: *c.Handle) void = null,
+    /// The next frame shows another view, far from that of the last one: how
+    /// to come there. Without it the chart jumps.
+    leap: ?*const fn (ctx: ?*anyopaque, w: way.Way) void = null,
+    /// On the main thread: ends the motion of a long way, and says what shows
+    /// of it now.
+    arrive: ?*const fn () void = null,
+    motion: ?*const fn () ?way.Motion = null,
     /// The least time between two frames. 0 for a surface whose `draw` waits
     /// for the screen.
     frame_ms: i64 = 8,
@@ -73,6 +81,43 @@ pub const Surface = struct {
         /// the one that gives the surface back.
         hidden,
     };
+};
+
+/// The view before a move, and the motion from there after it: the glide of the
+/// core on a short way, and that of the widget on a long one (`way.zig`).
+pub const Before = struct {
+    x: *Chart,
+    h: *c.Handle,
+    v: c.View = .{},
+
+    pub fn at(x: *Chart, h: *c.Handle) Before {
+        var b: Before = .{ .x = x, .h = h };
+        x.api.get_view(h, &b.v);
+        return b;
+    }
+
+    pub fn glideOn(b: Before) void {
+        const x = b.x;
+        const seconds = x.glide orelse return;
+        if (x.surface.leap) |leap| {
+            const size: [2]f64 = .{ @floatFromInt(x.size.w), @floatFromInt(x.size.h) };
+            const m = b.map(size);
+            if (way.long(m, size)) return leap(x.surface.ctx, .{ .map = m, .seconds = seconds });
+        }
+        if (seconds > 0) x.api.glide_from(b.h, &b.v, seconds);
+    }
+
+    /// Where a point of the old view lies in the one that is set now
+    fn map(b: Before, size: [2]f64) way.Map {
+        const api = b.x.api;
+        var v: c.View = .{};
+        api.get_view(b.h, &v);
+        // The middle of the old view, on the screen of the new one
+        var px: f32 = 0;
+        var py: f32 = 0;
+        api.geo_to_screen(b.h, b.v.lon, b.v.lat, &px, &py);
+        return .through(@exp2(v.zoom - b.v.zoom), std.math.degreesToRadians(v.rotation_deg - b.v.rotation_deg), .{ size[0] / 2, size[1] / 2 }, .{ px, py });
+    }
 };
 
 const Job = struct {
@@ -142,6 +187,9 @@ pub const Chart = struct {
     alerts_seq: ?u64 = null,
     /// The settings that the person chose, for each chart that opens.
     mariner: c.Mariner = .{},
+    /// The draft and the water below the keel in meters, or 0 while the person has
+    /// chosen none
+    boat: [2]f64 = .{ 0, 0 },
     /// The scheme that the picture must get, and since when
     scheme: c_int = 0,
     scheme_at: i64 = 0,
@@ -152,8 +200,16 @@ pub const Chart = struct {
     /// The reason of `error.Fail`.
     message: []const u8 = "",
 
+    /// The files of the chart `h`, as they were when it opened
+    files: std.StringHashMapUnmanaged(?Stamp) = .empty,
+    /// Charts came to `h`, and the core still looks which languages they have.
+    asks_languages: bool = false,
+
     /// The pictures of charts that the chart `h` has
     pictures: Pictures = .{},
+
+    /// A file that was made again has another one.
+    const Stamp = struct { size: u64, mtime: i96 };
 
     const Asides = struct {
         thread: ?std.Thread = null,
@@ -195,6 +251,8 @@ pub const Chart = struct {
         ch.noaa.state.deinit();
         ch.online.state.deinit();
         ch.pictures.deinit(ch.gpa);
+        ch.forgetFiles();
+        ch.files.clearAndFree(ch.gpa);
     }
 
     // ---- For the main thread ------------------------------------------------
@@ -343,18 +401,31 @@ pub const Chart = struct {
         return error.Fail;
     }
 
-    /// Opens `paths` in place of the chart that is there. When that does not
-    /// work, the old chart stays.
+    /// The reason of `failed` on a computer that can draw no chart. The app looks
+    /// for these words (app/nodraw.tcl).
+    const no_graphics = "no graphics";
+
+    /// Opens `paths`. When only new files come to the open ones, they come to the
+    /// chart that is there: another chart starts the plugins again, and then each
+    /// ship and each alarm is gone until the ship reports once more. When a chart
+    /// does not open, the old one stays.
     pub fn open(ch: *Chart, paths: []const [:0]const u8) void {
         ch.now.status = .opening;
         ch.now.reason_len = 0;
         ch.publish();
         const a = ch.gpa;
+        if (ch.addFiles(paths) catch return ch.refuse("out of memory")) {
+            ch.asks_languages = true;
+            ch.now.status = .open;
+            ch.now.opens += 1;
+            return;
+        }
         const names = a.alloc([*:0]const u8, paths.len) catch return ch.refuse("out of memory");
         defer a.free(names);
         for (paths, names) |p, *n| n.* = p.ptr;
         const why = if (paths.len == 1) "the chart did not open" else "the charts did not open";
-        const new = ch.surface.open(ch.surface.ctx, names, ch.size) orelse return ch.refuse(why);
+        const new = ch.surface.open(ch.surface.ctx, names, ch.size) orelse
+            return ch.refuse(if (ch.draws()) why else no_graphics);
         // The core skips a file that it cannot read, and opens with none.
         if (paths.len > 0 and ch.api.charts_count(new) == 0) {
             ch.shut(new);
@@ -364,8 +435,17 @@ pub const Chart = struct {
         // never has to end and start again (lookout-marine#98).
         if (ch.h) |old| ch.shut(old);
         ch.h = new;
+        ch.forgetFiles();
+        // With no memory for the names the next chart opens as a new one.
+        for (paths) |p| ch.noteFile(p) catch {
+            ch.forgetFiles();
+            break;
+        };
         ch.alerts_seq = null;
         ch.api.set_wake(new, wake, ch);
+        // Before the plugins load, so each starts with the settings of the person
+        // and not with its defaults.
+        ch.restorePlugins(new);
         // With none the chart still works, so this is no reason to fail.
         // The ones of the app come first, so an installed one never takes the
         // place of one of them.
@@ -373,11 +453,11 @@ pub const Chart = struct {
             _ = ch.api.plugins_load(new, dir.ptr);
             _ = ch.api.plugins_load_installed(new);
         }
-        ch.restorePlugins(new);
         ch.resize(ch.size);
         // Before the view: with no other chart, the pictures say where to look.
         ch.pictures.start(ch, new);
         ch.showWaiting(new);
+        ch.noaa.mark(ch, new);
         var v: c.View = .{};
         ch.api.default_view(new, &v);
         ch.api.set_view(new, &v);
@@ -394,6 +474,56 @@ pub const Chart = struct {
         ch.now.ready = true;
     }
 
+    /// Gives the files of `paths` that are not open yet to the open chart. False when
+    /// one of the open files must go or was made again, and when nothing is new.
+    fn addFiles(ch: *Chart, paths: []const [:0]const u8) Allocator.Error!bool {
+        const h = ch.h orelse return false;
+        const a = ch.gpa;
+        var new: std.StringArrayHashMapUnmanaged([:0]const u8) = .empty;
+        defer new.deinit(a);
+        var stay: std.StringHashMapUnmanaged(void) = .empty;
+        defer stay.deinit(a);
+        for (paths) |p| {
+            const was = ch.files.get(p) orelse {
+                try new.put(a, p, p);
+                continue;
+            };
+            if (!std.meta.eql(was, ch.stamp(p))) return false;
+            try stay.put(a, p, {});
+        }
+        if (new.count() == 0 or stay.count() < ch.files.count()) return false;
+        const names = try a.alloc([*:0]const u8, new.count());
+        defer a.free(names);
+        for (new.values(), names) |p, *n| n.* = p.ptr;
+        const before = ch.api.charts_count(h);
+        _ = ch.api.charts_add(h, names.ptr, names.len);
+        // None of them is a chart. A new chart says what is wrong.
+        if (before == 0 and ch.api.charts_count(h) == 0) return false;
+        for (new.values()) |p| ch.noteFile(p) catch {
+            ch.forgetFiles();
+            break;
+        };
+        return true;
+    }
+
+    fn stamp(ch: *Chart, path: []const u8) ?Stamp {
+        const st = std.Io.Dir.cwd().statFile(ch.io, path, .{}) catch return null;
+        return .{ .size = st.size, .mtime = st.mtime.nanoseconds };
+    }
+
+    fn noteFile(ch: *Chart, path: [:0]const u8) Allocator.Error!void {
+        if (ch.files.contains(path)) return;
+        const name = try ch.gpa.dupe(u8, path);
+        errdefer ch.gpa.free(name);
+        try ch.files.put(ch.gpa, name, ch.stamp(path));
+    }
+
+    fn forgetFiles(ch: *Chart) void {
+        var it = ch.files.keyIterator();
+        while (it.next()) |name| ch.gpa.free(name.*);
+        ch.files.clearRetainingCapacity();
+    }
+
     /// Gives each plugin the settings that the person chose before. A plugin
     /// that is not there keeps its settings in the file.
     fn restorePlugins(ch: *Chart, h: *c.Handle) void {
@@ -403,10 +533,10 @@ pub const Chart = struct {
         for (ids[0..n]) |id| ch.restorePlugin(h, id orelse continue);
     }
 
-    /// Gives one plugin its settings of before.
+    /// Gives one plugin its settings of before, also when it loads only later.
     pub fn restorePlugin(ch: *Chart, h: *c.Handle, id: [*:0]const u8) void {
         const json = ch.api.store_text(ch.store orelse return, c.store_plugins, id) orelse return;
-        _ = ch.api.config_set(h, id, json);
+        _ = ch.api.config_saved(h, id, json);
     }
 
     /// Gives the settings to the chart that is open.
@@ -416,6 +546,16 @@ pub const Chart = struct {
         ch.api.get_mariner(h, &m);
         mariner.copy(&m, &ch.mariner);
         ch.api.set_mariner(h, &m);
+        ch.showBoat(h);
+    }
+
+    /// Gives the core the boat, for the alarm of the sounder. With no draft of the
+    /// person, it is the small boat that the core starts with, so that shallow water
+    /// is not quiet.
+    fn showBoat(ch: *Chart, h: *c.Handle) void {
+        var p: c.DepthPlan = .{};
+        ch.api.depth_plan(ch.boat[0], ch.boat[1], ch.mariner.depth_unit, &p);
+        ch.api.set_boat(h, p.draft_m, p.clearance_m, @intFromBool(ch.boat[0] != 0));
     }
 
     /// Gives the font to the chart that is open.
@@ -425,8 +565,9 @@ pub const Chart = struct {
         ch.api.set_fallback_font(h, b.ptr, b.len);
     }
 
-    /// The languages do not change while a chart is open.
+    /// The languages change only when charts come.
     fn readLanguages(ch: *Chart, h: *c.Handle) void {
+        ch.asks_languages = false;
         ch.now.language_count = 0;
         var n: usize = 0;
         const codes = ch.api.chart_languages(h, &n) orelse return;
@@ -436,6 +577,15 @@ pub const Chart = struct {
             ch.now.languages[ch.now.language_count] = .{ t[0], t[1], t[2], 0 };
             ch.now.language_count += 1;
         }
+    }
+
+    /// False when this computer cannot draw a chart at all, as with no driver for
+    /// its graphics. The core opens with no chart on each one that can.
+    fn draws(ch: *Chart) bool {
+        if (ch.h != null) return true;
+        const none = ch.surface.open(ch.surface.ctx, &.{}, ch.size) orelse return false;
+        ch.shut(none);
+        return true;
     }
 
     fn refuse(ch: *Chart, why: []const u8) void {
@@ -453,6 +603,7 @@ pub const Chart = struct {
     pub fn close(ch: *Chart) void {
         if (ch.h) |h| ch.shut(h);
         ch.h = null;
+        ch.forgetFiles();
         ch.alerts_seq = null;
         const pins = ch.now.pin_count;
         ch.now = .{ .opens = ch.now.opens, .pin_count = pins, .pins = ch.now.pins };
@@ -627,6 +778,7 @@ pub const Chart = struct {
             free_at = began + ch.surface.frame_ms;
             if (until == .none) until = .{ .at = free_at };
             if (look == .at and (until == .never or look.at < until.at)) until = look;
+            if (until == .never and ch.noaa.wake() != std.math.maxInt(i64)) until = .{ .at = ch.noaa.wake() };
         }
         ch.endAsides();
         if (ch.h) |h| ch.shut(h);
@@ -674,6 +826,7 @@ pub const Chart = struct {
         var f: c.Frame = undefined;
         ch.api.frame_next(h, &f);
         ch.now.building = f.building != 0;
+        if (ch.asks_languages and !ch.now.building) ch.readLanguages(h);
         const next: Until = switch (f.verdict) {
             .render => switch (ch.surface.draw(ch.surface.ctx, h, ch.size)) {
                 .drawn => .none,
@@ -769,6 +922,9 @@ pub const Chart = struct {
         var n: usize = 0;
         const all: []const *const c.Alert = if (r) |x| (if (ch.api.alerts_all(x, &n)) |p| p[0..n] else &.{}) else &.{};
         const out = try a.alloc(Data, all.len);
+        var lon: f64 = 0;
+        var lat: f64 = 0;
+        var age: f64 = 0;
         for (all, out) |x, *o| o.* = .{
             .dict = try a.dupe(Data.Field, &.{
                 .{ "id", .{ .int = @bitCast(x.id) } },
@@ -787,7 +943,10 @@ pub const Chart = struct {
                 .{ "body", try text(a, x.body) },
                 .{ "plugin", try text(a, x.plugin) },
                 .{ "raised", .{ .int = @divFloor(x.raised, 1000) } },
+                .{ "ended", .{ .int = @divFloor(x.ended, 1000) } },
                 .{ "acknowledged", .{ .int = @intFromBool(x.acknowledged != 0) } },
+                // If `alert show` finds a vessel
+                .{ "place", .{ .int = ch.api.alert_place(h, x.id, &lon, &lat, &age) } },
             }),
         };
         // Only this thread writes the list, so it can read it with no lock.
@@ -844,4 +1003,6 @@ fn copy(a: Allocator, v: anytype) Allocator.Error!@TypeOf(v) {
 test {
     _ = @import("chart_test.zig");
     _ = @import("disk.zig");
+    _ = @import("driver.zig");
+    _ = @import("heap.zig");
 }

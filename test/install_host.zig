@@ -65,8 +65,7 @@ const developer_manifest =
     \\ "capabilities":["vessel.read","overlay.draw"]}
 ;
 
-extern "c" fn setenv(name: [*:0]const u8, value: [*:0]const u8, overwrite: c_int) c_int;
-extern "c" fn unsetenv(name: [*:0]const u8) c_int;
+const environ = @import("environ");
 
 /// Both inputs the downwind plugin subscribes to, fresh, in the shape the
 /// fanout tick builds. `lat` varies so two events never carry the same fix.
@@ -389,7 +388,7 @@ test "a package that is not exactly manifest.json and <id>.wasm is refused by na
             .{ .name = "manifest.json", .data = manifest_v1 },
             .{ .name = "org.example.other.wasm", .data = "fake" },
         } },
-        .{ .name = "badmanifest.lkplug", .says = "The manifest is not one this host can read.", .members = &.{
+        .{ .name = "badmanifest.lkplug", .says = "The manifest is refused: it is not JSON at line 1, column ", .members = &.{
             .{ .name = "manifest.json", .data = "not json at all" },
             .{ .name = downwind_id ++ ".wasm", .data = "fake" },
         } },
@@ -408,8 +407,7 @@ test "a package that is not exactly manifest.json and <id>.wasm is refused by na
         // code. The AOT format has no field recording whether its bounds
         // checks were compiled in, so no inspection of the file establishes
         // that it is safe to run: running it puts a plugin outside the
-        // sandbox. The runtime is built with WAMR_BUILD_AOT=0 and cannot load
-        // one. This gate runs earlier and matches on the member name. An .aot
+        // sandbox. The engine can not load one. This gate runs earlier and matches on the member name. An .aot
         // is not manifest.json and does not end in .wasm, so the member is
         // refused whether it arrives beside a module or instead of one.
         .{ .name = "aot-beside.lkplug", .says = downwind_id ++ ".aot", .members = &.{
@@ -624,7 +622,7 @@ test "the downwind example installs hot, draws, loses a grant live, and uninstal
     }
 }
 
-test "a reinstall's sheet carries the grant delta, and installing resets consent" {
+test "a reinstall's sheet carries the grant delta, and what is switched off stays off" {
     const alloc = std.testing.allocator;
     var tmp = std.testing.tmpDir(.{ .iterate = true });
     defer tmp.cleanup();
@@ -660,6 +658,7 @@ test "a reinstall's sheet carries the grant delta, and installing resets consent
     try h.inspectPackage(v2, &sheet);
     try must(std.mem.indexOf(u8, sheet.items, "\"installed\":{\"version\":\"1.0\"") != null, "the sheet knows the running copy");
     try must(std.mem.indexOf(u8, sheet.items, "\"adds\":[\"Read AIS traffic.\"]") != null, "the sheet calls out the addition");
+    try must(std.mem.indexOf(u8, sheet.items, "\"off\":[\"Draw on the chart.\"]") != null, "the sheet says what stays off");
     try must(std.mem.indexOf(u8, sheet.items, "\"drops\":[]") != null, "nothing dropped");
     try must(std.mem.indexOf(u8, sheet.items, "\"downgrade\":false") != null, "an upgrade is not a downgrade");
 
@@ -667,24 +666,79 @@ test "a reinstall's sheet carries the grant delta, and installing resets consent
     try h.inspectPackage(v09, &sheet);
     try must(std.mem.indexOf(u8, sheet.items, "\"downgrade\":true") != null, "a downgrade says so");
 
-    // Install v2 over v1: one plugin, the new version, and consent reset to
-    // the sheet's full list — the revocation belonged to the old consent.
+    // Install v2 over v1: one plugin, the new version, the new grant, and the
+    // switch of the mariner as it was. An author cannot have it back for a
+    // new version number.
     try h.installPackage(v2);
     try std.testing.expectEqual(@as(usize, 1), h.count());
     const p = h.find(downwind_id) orelse return error.NotLoaded;
     try std.testing.expect(p.caps.contains(.ais_read));
-    try std.testing.expect(p.caps.contains(.overlay_draw));
+    try std.testing.expect(!p.caps.contains(.overlay_draw));
     var reg: std.ArrayList(u8) = .empty;
     defer reg.deinit(alloc);
     try h.registryJson(&reg);
     try must(std.mem.indexOf(u8, reg.items, "\"version\":\"2.0\"") != null, "the registry shows v2");
     try must(std.mem.indexOf(u8, reg.items, "\"cap\":\"ais.read\",\"sentence\":\"Read AIS traffic.\",\"granted\":true") != null, "the new grant is on");
     try must(std.mem.count(u8, reg.items, downwind_id) >= 1, "one row, not two");
+
+    // It is on the disk too, and an uninstall ends it: the next install asks
+    // for everything.
+    var again = try Rig.init(alloc, root);
+    defer again.deinit();
+    try again.h.loadDir(root);
+    try std.testing.expect(!again.h.find(downwind_id).?.caps.contains(.overlay_draw));
+    try again.h.uninstall(downwind_id);
+    try again.h.installPackage(v1);
+    try std.testing.expect(again.h.find(downwind_id).?.caps.contains(.overlay_draw));
 }
 
 // ---------------------------------------------------------------------------
 // the bundled set: who may claim a core id, and who wins one
 // ---------------------------------------------------------------------------
+
+// The mariner changed the plugin and not its settings, so the new copy starts
+// with the ones the old copy had.
+test "a new version starts with the settings of the one before" {
+    const alloc = std.testing.allocator;
+    var saved = host.SavedConfigs{ .alloc = alloc };
+    defer saved.deinit();
+    var tmp = std.testing.tmpDir(.{ .iterate = true });
+    defer tmp.cleanup();
+    const root = try tmpPath(alloc, &tmp, "plugins");
+    defer alloc.free(root);
+    var rig = try Rig.init(alloc, root);
+    defer rig.deinit();
+    const h = rig.h;
+    h.opts.saved = &saved;
+
+    const with = struct {
+        fn manifest(comptime version: []const u8) []const u8 {
+            return "{\"id\":\"org.example.downwind\",\"name\":\"Downwind line\",\"api\":1,\"version\":\"" ++ version ++
+                "\",\"capabilities\":[\"vessel.read\",\"overlay.draw\"],\"settings\":[" ++
+                "{\"key\":\"length\",\"label\":\"Length\",\"kind\":\"number\",\"min\":1,\"max\":9,\"default\":2}]}";
+        }
+    };
+    const v1 = try writePackage(alloc, &tmp, "v1.lkplug", &.{
+        .{ .name = "manifest.json", .data = with.manifest("1.0") },
+        .{ .name = downwind_id ++ ".wasm", .data = windline_wasm },
+    });
+    defer alloc.free(v1);
+    const v2 = try writePackage(alloc, &tmp, "v2.lkplug", &.{
+        .{ .name = "manifest.json", .data = with.manifest("2.0") },
+        .{ .name = downwind_id ++ ".wasm", .data = windline_wasm },
+    });
+    defer alloc.free(v2);
+
+    try h.installPackage(v1);
+    try h.configSet(downwind_id, "{\"length\":7}");
+    try h.installPackage(v2);
+
+    var json: std.ArrayList(u8) = .empty;
+    defer json.deinit(alloc);
+    try h.configJson(downwind_id, &json);
+    try std.testing.expectEqualStrings("{\"length\":7}", json.items);
+    try must(saved.map.count() == 0, "used one time");
+}
 
 test "a package may not claim the id of a bundled plugin" {
     const alloc = std.testing.allocator;
@@ -694,7 +748,7 @@ test "a package may not claim the id of a bundled plugin" {
     defer alloc.free(root);
 
     // No override in force, so any flat directory is the bundled set.
-    _ = unsetenv("LOOKOUT_PLUGINS");
+    environ.unset("LOOKOUT_PLUGINS");
     const bundled_dir = try writeFlatPlugin(alloc, &tmp, "bundled", bundled_id, bundled_manifest);
     defer alloc.free(bundled_dir);
 
@@ -763,8 +817,8 @@ test "a developer copy from LOOKOUT_PLUGINS overrides the bundled plugin of the 
     // that LOOKOUT_PLUGINS names its directory.
     const dev_z = try alloc.dupeSentinel(u8, dev_dir, 0);
     defer alloc.free(dev_z);
-    _ = setenv("LOOKOUT_PLUGINS", dev_z.ptr, 1);
-    defer _ = unsetenv("LOOKOUT_PLUGINS");
+    environ.set("LOOKOUT_PLUGINS", dev_z.ptr);
+    defer environ.unset("LOOKOUT_PLUGINS");
 
     var rig = try Rig.init(alloc, root);
     defer rig.deinit();

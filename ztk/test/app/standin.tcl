@@ -16,6 +16,8 @@ namespace eval net { variable now {} last 0 on 1 }
 namespace eval ::ztcl {}
 proc ::ztcl::device {verb args} {
     if {$verb eq "cancel"} { dict unset ::lan::now [lindex $args 0]; return }
+    # Only a search counts. A look at the network of the device is none.
+    if {$verb ne "services"} return
     if {!$::lan::on} { error "DNS-SD is not available on this platform" }
     dict set ::lan::now device[incr ::lan::last] $args
     return device$::lan::last
@@ -56,9 +58,9 @@ proc core::plugins {} {
 # Three parts in the place of vendor/licenses/licenses.json, which is outside of
 # the project of these tests.
 set licenses::all [dict create app {name "Lookout Marine" summary {} license MIT copyright "© Jeremy Collins" url https://example.org/lookout text "MIT License"} components [lmap {id name group summary license shells text} {
-    tile57 tile57 "Chart and rendering" "The engine of the chart." MIT {linux ztk-linux ztk-macos ztk-ios ztk-windows} "The terms of tile57"
+    tile57 tile57 "Chart and rendering" "The engine of the chart." MIT {linux ztk-linux ztk-macos ztk-ios ztk-windows ztk-android} "The terms of tile57"
     gtk GTK Platform "The old window." LGPL {linux} "The terms of GTK"
-    inter Inter Fonts "The font of the app." "SIL Open Font License 1.1" {ztk-linux ztk-ios} "The terms of Inter"
+    inter Inter Fonts "The font of the app." "SIL Open Font License 1.1" {ztk-linux ztk-macos ztk-windows} "The terms of Inter"
 } { dict create id $id name $name group $group summary $summary license $license license_short $license license_note {} version {} commit 69b3b1adcf61 copyright "© $name" url https://example.org/$id shells $shells text $text notice {} }]]
 
 # The plan of the core for a boat: its rules in short, and a picture that is only
@@ -95,7 +97,7 @@ proc core::screen {} {
     namespace eval ::lan { variable now {} on 1 }
     namespace eval ::core {
         variable state open building 0 withdrawn 0 view {-76.4767 38.9763 14 0} scale 25000.0 overscale 1.0 follow off courseup off
-        variable water [lrepeat 48 60] outdated {} fix {state live lon -76.4596 lat 38.9671} pins {} pinned {640 300} at {-76.4663 38.9702} symbol {} objects {} alerts {} remembered 0 plugins $::plugins table {} open 0 file {} config {} answer reconnecting scheme day mariner {} languages {} charts {} sets {} noaa {} here {} online {} pictures {} layers {} alone 0 added {} hull {} byhand 0 done 0 progress {state idle path {} done 0 total 0 chart {} reason {}} marks {} on {} full 0
+        variable water [lrepeat 48 60] outdated {} fix {state live lon -76.4596 lat 38.9671} pins {} pinned {640 300} at {-76.4663 38.9702} symbol {} objects {} alerts {} danger {} remembered 0 plugins $::plugins table {} open 0 file {} config {} answer reconnecting scheme day mariner {} languages {} charts {} sets {} noaa {} here {} online {} pictures {} layers {} alone 0 added {} hull {} byhand 0 setup_done 0 setup_full 0 setup_bar {} progress {state idle path {} done 0 total 0 chart {} reason {}} marks {} on {} full 0
     }
     boat {value 2.675 age 0.4 state live} {value 327.2 age 0.4 state live} {value 5.42 age 0.8 state live}
     does chart {verb args} {
@@ -118,7 +120,7 @@ proc core::screen {} {
     }
     does boat {verb args} {
         if {$verb eq "position"} { return $::core::fix }
-        lmap path $args { dict get $::core::values $path }
+        lmap path $args { dict getdef $::core::values $path {state none} }
     }
     does pick {verb args} { {*}[lindex $args end] ok [expr {$verb eq "symbol" ? $::core::symbol : $::core::objects}] }
     # The marks are {id ID name NAME lon LON lat LAT} in ::core::marks. A press at
@@ -142,7 +144,7 @@ proc core::screen {} {
         variable mariner
         variable scheme
         set all [dict merge {
-            category standard simple-symbols 0 boundaries symbolized sectors 0 depth-unit meters shades 4 shallow-contour 2.0
+            category standard far-out 0 simple-symbols 0 boundaries symbolized sectors 0 depth-unit meters shades 4 shallow-contour 2.0
             safety-contour 5.0 deep-contour 10.0 safety-depth 5.0 soundings category names 1 light-descriptions 1 other-text 1 language {}
             data-quality 0 isolated-dangers 0 callouts 0 meta-bounds 0 overscale 1 size 1.0 text-size 1.0 sounding-size 1.0
             dates 1 mark-dates 0 date {}
@@ -175,14 +177,20 @@ proc core::screen {} {
         }
         return
     }
-    does setup {verb args} { if {$args ne ""} { set ::core::done $args }; return $::core::done }
-    does alert {verb args} { if {$verb eq "list"} { return $::core::alerts } }
+    does setup {verb args} { if {$verb eq "damaged"} { return [expr {[info exists ::core::damaged] ? $::core::damaged : ""}] }; if {$args ne ""} { set ::core::setup_$verb [lindex $args 0] }; return [set ::core::setup_$verb] }
+    does alert {verb args} {
+        switch $verb {
+            list { return $::core::alerts }
+            place { {*}[lindex $args end] ok [expr {[dict exists $::core::danger [lindex $args 0]] ? [dict get $::core::danger [lindex $args 0]] : $::core::danger}] }
+        }
+    }
     does plugin {verb args} {
         if {$verb eq "config" && [llength $args] == 4} {
             foreach {key value} [lindex $args 1] { dict set ::core::config [lindex $args 0] $key $value }
         }
         set id [lindex $args 0]
         switch $verb {
+            open { {*}[lindex $args end] {*}[switch [file extension $id] .grib2 { list ok 1 } .two { list error "two plugins read it" } default { list ok 0 }]; return }
             inspect { if {$::core::file eq ""} { {*}[lindex $args end] error "a.lkplug is not a plugin package this host can read."; return } }
             install { lappend ::core::plugins [dict create id [dict get $::core::file id] name [dict get $::core::file name] version [dict get $::core::file version] origin installed live 1 state running detail "" items {} rights {} settings {}] }
             uninstall { set ::core::plugins [lmap p $::core::plugins { if {[dict get $p id] eq $id} continue; set p }] }
@@ -207,7 +215,11 @@ proc core::screen {} {
         set rows [expr {$::core::open ? $::core::table : ""}]
         {*}[lindex $args end] ok [expr {[dict get $args -down] ? [lreverse $rows] : $rows}]
     }
-    does library {verb args} { if {$verb in {list charts progress}} { return [set ::core::[dict get {list sets charts charts progress progress} $verb]] } }
+    # The core gives each key of a set, and a test only those that it is about.
+    does library {verb args} {
+        if {$verb eq "list"} { return [lmap s $::core::sets { dict merge {path /d name d on 1 read 1 charts 0 pictures 0 unprepared 0 refused 0 outdated 0 noaa 0 size 0 bands {}} $s }] }
+        if {$verb in {charts progress}} { return [set ::core::$verb] }
+    }
     # The state is the default with the changes in ::core::online. A new chart is
     # there at once, and a link with "wrong" in it has a problem. ::core::pictures
     # says for a URL what the core answers, and the default is none.
@@ -238,9 +250,10 @@ proc core::screen {} {
         switch $verb {
             state {
                 set waters {}
-                foreach id {d1 d5 d7 d8 d9 d11 d13 d14 d17} { dict set waters $id [expr {$id in $::core::here ? {charts 118 here 118 chosen 1} : {charts 118 here 0 chosen 0}}] }
-                return [dict merge [list catalog 1 reading 0 problem {} work none loading 0 done 0 total 0 failed 0 bytes 0 size 0 preparing 0 prepared 0 toprepare 0 bands {} reason {} run 0 removing 0 check daily checking 0 checked 0 outdated 0 waters $waters] $::core::noaa]
+                foreach id {d1 d5 d7 d8 d9 d11 d13 d14 d17} { dict set waters $id [expr {$id in $::core::here ? {charts 118 here 118 chosen 1 newer 0 waiting 0 older 0 ahead 0 unknown 0 same 1700000000} : {charts 118 here 0 chosen 0 newer 0 waiting 0 older 0 ahead 0 unknown 0 same 0}}] }
+                return [dict merge [list catalog 1 reading 0 problem {} work none loading 0 done 0 total 0 failed 0 bytes 0 size 0 preparing 0 prepared 0 toprepare 0 left -1 waits 0 bands {} reason {} run 0 removing 0 check daily checking 0 checked 0 outdated 0 withdrawn 0 looks 0 look off listed [clock seconds] lacks 0 again 0 own 0 waters $waters] $::core::noaa]
             }
+            looks { dict set ::core::noaa looks [lindex $args 0]; event generate . <<LookoutNoaa>> -when tail }
             regions {
                 return {
                     {id d1 name Northeast box {-74.5 39.6 -66.9 45.2} panel states} {id d5 name Mid-Atlantic box {-78.5 33.8 -73.4 40.6} panel states}

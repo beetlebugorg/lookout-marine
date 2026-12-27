@@ -26,8 +26,8 @@ and is built to wasm by `zig build plugins`.
 
 ## The trap that keeps returning
 
-`zig build` alone does NOT rebuild plugin wasm; `zig build plugins` does, and
-it does not refresh the `org.example.*` modules in `zig-out/plugins` at all.
+`zig build` alone does NOT rebuild plugin wasm; `zig build plugins` does. It
+does not remove the pair of a plugin whose directory is gone.
 Stale wasm has sent this project chasing a phantom bug more than once, most
 recently when three example plugins appeared not to have a change that was in
 fact never compiled into them.

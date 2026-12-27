@@ -1,0 +1,15 @@
+# Each control has a name in each state that a person can reach, because ztk gives a
+# screen reader only the name, the role, and the state of a control. The core is a
+# stand-in.
+#
+# drive::unnamed checks the controls that a person sees now. This test also checks
+# the rows that are scrolled away, the widget with the focus of the keyboard, the
+# lines of a menu, a role that ztk does not pass on, and two controls of one panel
+# with the same name. A new page needs a state in states.tcl, or app.access-3 fails.
+
+source [file join [file dirname [file normalize [info script]]] states.tcl]
+
+test app.access-2 {each control has a name in each state, at each size} -body { walk $::states } -result {}
+test app.access-3 {the states above have each page of the app} -body {
+    lmap p [dict keys $::page::pages] { if {[dict exists $::visited $p]} continue; set p }
+} -result {}

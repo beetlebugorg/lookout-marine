@@ -77,6 +77,14 @@ lookout::chart rotate 612 384 512 484
 until "rotate" {![near [view 3] 0]}
 lookout::chart northup
 until "north up" {[near [view 3] 0]}
+# The point under the pointer stays, also when the compass turned the chart just now
+# (lookout-marine#97).
+lookout::chart pin under {*}[by_hand 300 200]
+lookout::chart zoom 1 -at {300 200}
+until "a zoom at the pointer after north up" {[near [view 2] [expr {$before + 1}]] && [near [lindex [lookout::chart pins] 3 0] 300 1] && [near [lindex [lookout::chart pins] 3 1] 200 1]}
+lookout::chart zoom -1 -at {300 200} -ease no
+until "and back" {[near [view 2] $before]}
+lookout::chart unpin under
 lookout::chart follow on
 until "follow waits for a boat" {[lookout::chart follow] eq "waiting"}
 lookout::chart pan 100 0

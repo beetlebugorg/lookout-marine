@@ -64,8 +64,9 @@ proc drive::reset {} {
     Settle
 }
 
+# An entry has no -text, and `cget -text` gives its -textvariable.
 proc drive::Option {w option} {
-    if {[catch { $w cget $option } value]} { return "" }
+    if {[catch { $w cget $option } value] || [lindex [$w configure $option] 0] ne $option} { return "" }
     return $value
 }
 

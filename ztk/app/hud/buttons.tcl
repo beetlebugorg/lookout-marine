@@ -3,9 +3,8 @@
 #   hud::round W ICON NAME COMMAND ?CLASS ...?    a round button with an icon
 #   hud::compass W          shows north, and turns the chart back to it
 #   hud::zoom W             a frame with plus and minus
+#   hud::zoomcell W         the same two in a cell of the bar (hud/numbers.tcl)
 #   hud::follow W           the boat in the chart: on, or "Back to boat"
-#
-#   hud::followform BRIEF   1: "Back to boat" is only its icon
 #
 # hud::followed SCRIPT runs SCRIPT when the form of the follow button changes.
 
@@ -15,7 +14,6 @@ namespace eval hud {
     variable compass ""
     variable angle 0
     variable follow ""
-    variable brief 0
     # none (no boat), on, or back
     variable form ""
     # The state of the position: none, lost, or live
@@ -37,6 +35,7 @@ proc hud::compass {w} {
     $w configure -text N -compound top
     app::on $w <<LookoutView>> hud::Needle
     app::on $w <<LookoutFollow>> hud::Needle
+    app::on $w <<LookoutBoat>> hud::Needle
     Needle
 }
 
@@ -74,7 +73,9 @@ proc hud::Needle {} {
         icon-north configure -data "M[lrange $points 0 1]L[lrange $points 2 end]z"
     }
     set turned [expr {[::lookout::chart courseup] ne "off" || [Turned]}]
-    set name [expr {$turned ? "Turn north up" : "Turn with the boat"}]
+    # With no live position a press does nothing, so the name has only the state.
+    set live [expr {[dict get [::lookout::boat position] state] eq "live"}]
+    set name [expr {$turned ? "Turn north up" : $live ? "Turn with the boat" : "North is up"}]
     if {[dict get [ztk::accessible $compass] -name] ne $name} { ztk::accessible $compass -name $name }
 }
 
@@ -82,7 +83,7 @@ proc hud::zoom {w} {
     frame $w
     ztk::class $w add round
     foreach {id icon name steps} {in plus "Zoom in" 1 out minus "Zoom out" -1} {
-        button $w.$id -image icon-$icon -width 42 -height 44 -command [list ::lookout::chart zoom $steps]
+        button $w.$id -image icon-$icon -width 36 -height 44 -command [list ::lookout::chart zoom $steps]
         ztk::class $w.$id add half
         ztk::accessible $w.$id -name $name
     }
@@ -93,32 +94,26 @@ proc hud::zoom {w} {
     pack $w.out -padx 1 -pady {0 1}
 }
 
+proc hud::zoomcell {w} {
+    frame $w
+    ztk::class $w add clear
+    foreach {id icon name steps} {out minus "Zoom out" -1 in plus "Zoom in" 1} {
+        button $w.$id -image icon-$icon -width 36 -height 44 -command [list ::lookout::chart zoom $steps]
+        foreach class {half cell} { ztk::class $w.$id add $class }
+        ztk::accessible $w.$id -name $name
+        pack $w.$id -side left -expand 1
+    }
+}
+
 proc hud::follow {w formed_} {
-    variable brief 0
     variable follow $w
     variable form ""
     variable known ""
     variable formed $formed_
-    button $w -image icon-boat -command {::lookout::chart follow 1}
+    button $w -image icon-boat -width 46 -height 46 -command {::lookout::chart follow 1}
     ztk::class $w add round
     foreach e {<<LookoutFollow>> <<LookoutBoat>>} { app::on $w $e hud::Follow }
     Follow
-}
-
-proc hud::followform {want} {
-    variable brief
-    variable form
-    if {$want == $brief} return
-    set brief $want
-    # The same form again, with other words, and no news for the screen
-    if {$form eq "back"} { Words }
-}
-
-proc hud::Words {} {
-    variable follow
-    variable brief
-    app::class $follow [expr {$brief ? "remove" : "add"}] wide
-    if {$brief} { $follow configure -text "" -compound none -width 46 -height 46 } else { $follow configure -text "Back to boat" -compound left -width 0 -height 0 }
 }
 
 proc hud::Follow {} {
@@ -126,8 +121,8 @@ proc hud::Follow {} {
     variable form
     variable formed
     variable known
-    # The chart cannot go to a boat that it never knew, so there is no button
-    # for it. When the position is lost the button stays, and a press says so.
+    # The chart cannot go to a boat that it never knew, so the button does nothing
+    # then, and on a phone it is not there. When the position is lost the button stays, and a press says so.
     set state [dict get [::lookout::boat position] state]
     set new [expr {$state eq "none" ? "none" : [::lookout::chart follow] eq "off" ? "back" : "on"}]
     if {$new eq $form && $state eq $known} return
@@ -135,19 +130,20 @@ proc hud::Follow {} {
     set form $new
     set known $state
     set lost [expr {$state eq "lost"}]
-    # The button is filled in both forms: blue says that it is about the boat.
-    app::class $follow [expr {$lost ? "remove" : "add"}] on
+    # Blue: a press brings the chart back. It is quiet while the chart follows.
+    app::class $follow [expr {$new eq "back" && !$lost ? "add" : "remove"}] on
     app::class $follow [expr {$lost ? "add" : "remove"}] unknown
     $follow configure -image [expr {$lost ? "icon-noboat" : "icon-boat"}]
     if {$new eq "back"} {
-        Words
         $follow configure -command {::lookout::chart follow 1}
         ztk::accessible $follow -name "Back to boat"
     } else {
-        app::class $follow remove wide
-        $follow configure -text "" -compound none -width 46 -height 46 -command {::lookout::chart follow 0}
+        $follow configure -command {::lookout::chart follow 0}
         ztk::accessible $follow -name "Stop following the boat"
     }
+    # In the bar it keeps its place, so that no number moves when a boat comes.
+    $follow configure -state [expr {$new eq "none" ? "disabled" : "normal"}]
+    if {$new eq "none"} { ztk::accessible $follow -name "No position of the boat" }
     if {$lost} {
         $follow configure -command { screen::note [hud::lost]; after 4000 { if {[winfo exists .note] && [string match "No position*" [.note.text cget -text]]} { screen::note "" } } }
         ztk::accessible $follow -name "The place of the boat is not known"

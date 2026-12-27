@@ -81,7 +81,7 @@ proc online::Changed {} {
             set credit [dict get $s credit]
             # An empty place must not look like open water.
             if {[dict get $s missing]} { set credit [string trim "Parts of this chart are missing: no answer from its service.\n$credit"] }
-        }
+        } elseif {[dict get $s missing]} { set credit "Parts of this chart are missing. Lookout tries again." }
         if {[$label cget -text] ne $credit} { $label configure -text $credit; screen::layout }
     }
     variable turn
@@ -256,6 +256,7 @@ proc online::One {url} {
         ztk::class $w.picture add thumb
         ztk::accessible $w.picture -role image -name "Picture of the chart"
         place $w.picture -in $w.room -x 0 -y 0 -relwidth 1 -relheight 1
+        bind $w.room <Configure> [list apply {{l width} { $l configure -wraplength [expr {max(40, $width - 16)}] }} $w.picture %w]
         grid $w.room -sticky ew -padx 20 -pady {8 6}
         grid columnconfigure $w 0 -weight 1
     }
@@ -285,7 +286,7 @@ proc online::Add {} {
     variable wanted
     set s [State]
     page::say "A map service gives you the link: a MapLibre style, or a TileJSON."
-    page::field Link [expr {$wanted ne "" ? "Reading it…" : "It begins with https:// and often ends with .json"}] $link {set ::online::link} online::Go
+    page::field Link [expr {$wanted ne "" ? "Reading it…" : "It begins with https:// and often ends with .json"}] $link {set ::online::link} online::Go 0 url
     if {$wanted eq ""} { Problem $s }
     page::buttons {{"Add it" online::Go main} {"From a file" online::File}}
     page::say "Not for navigation. Lookout shows the chart as its maker drew it."

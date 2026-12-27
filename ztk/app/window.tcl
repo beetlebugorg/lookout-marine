@@ -1,7 +1,8 @@
 # The window: its size, and full screen.
 #
 #   window::size ?SYSTEM?    the size at the start, and the smallest one
-#   window::full             full screen, or back
+#   window::full             full screen, or back. The next start has it too
+#   window::again            the start: as it was the last time
 #   window::isfull
 #   window::front            to the front, for a second start of the app
 
@@ -32,4 +33,14 @@ proc window::front {} {
 }
 
 proc window::isfull {} { wm attributes . -fullscreen }
-proc window::full {} { wm attributes . -fullscreen [expr {![isfull]}] }
+proc window::full {} {
+    set on [expr {![isfull]}]
+    wm attributes . -fullscreen $on
+    ::lookout::setup full $on
+}
+
+# A plotter on a boat starts with nobody there. On a Mac the system does this for
+# each window that a person left so.
+proc window::again {} {
+    if {[tk windowingsystem] ne "aqua" && [::lookout::setup full]} { wm attributes . -fullscreen 1 }
+}

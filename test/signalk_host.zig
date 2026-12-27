@@ -24,6 +24,7 @@ const std = @import("std");
 const host = @import("host");
 
 const broker = host.broker;
+const net = host.net;
 const vstore = host.store;
 const aisstore = host.aisstore;
 
@@ -38,6 +39,16 @@ const nmea_id = "org.beetlebug.nmea0183";
 /// The recorded stream. Line one is the server's hello; the rest are deltas,
 /// replayed in a loop. The file is fixed text, so two runs see the same bytes.
 const recorded = @embedFile("signalk_deltas");
+
+/// What signalk-server 2.38.2 answers to a subscription: its last value of each
+/// path, also of a sounder and a ship that nobody heard for 22 s. The compass
+/// is alive. The hello has the server's clock.
+const kept =
+    \\{"name":"signalk-server","version":"2.38.2","self":"vessels.urn:mrn:signalk:uuid:11111111-2222-4333-8444-555555555555","roles":["master","main"],"timestamp":"2026-12-25T03:25:00.000Z"}
+    \\{"context":"vessels.urn:mrn:signalk:uuid:11111111-2222-4333-8444-555555555555","updates":[{"$source":"dev.SD","timestamp":"2026-12-25T03:24:38.000Z","values":[{"path":"environment.depth.belowTransducer","value":3.4}]}]}
+    \\{"context":"vessels.urn:mrn:imo:mmsi:899000101","updates":[{"$source":"dev.AI","timestamp":"2026-12-25T03:24:38.000Z","values":[{"path":"navigation.position","value":{"longitude":-76.45,"latitude":38.97}}]}]}
+    \\{"context":"vessels.urn:mrn:signalk:uuid:11111111-2222-4333-8444-555555555555","updates":[{"$source":"dev.HE","timestamp":"2026-12-25T03:25:00.100Z","values":[{"path":"navigation.headingTrue","value":1.5707963267948966}]}]}
+;
 
 const io = std.Io.Threaded.global_single_threaded.io();
 
@@ -61,7 +72,9 @@ const Server = struct {
     /// plain TCP stream. The recorded deltas and the hello are the same; only
     /// the framing differs.
     ws: bool = false,
-    fd: std.c.fd_t = -1,
+    /// The hello and the deltas, one document in each line.
+    stream: []const u8 = recorded,
+    fd: net.Socket = net.invalid,
     port: u16 = 0,
     thread: ?std.Thread = null,
     stop: std.atomic.Value(bool) = .init(false),
@@ -70,22 +83,11 @@ const Server = struct {
     /// Clients that sent a subscription.
     subscribed: std.atomic.Value(u32) = .init(0),
     /// The first line a client wrote, for the test to read back.
-    first_request: [256]u8 = undefined,
+    first_request: [2048]u8 = undefined,
     first_request_len: std.atomic.Value(u32) = .init(0),
 
     fn open(self: *Server) !void {
-        const fd = std.c.socket(std.c.AF.INET, std.c.SOCK.STREAM, 0);
-        if (fd < 0) return error.SocketFailed;
-        errdefer _ = std.c.close(fd);
-        var yes: c_int = 1;
-        _ = std.c.setsockopt(fd, std.c.SOL.SOCKET, std.c.SO.REUSEADDR, &yes, @sizeOf(c_int));
-        var addr = std.c.sockaddr.in{ .port = 0, .addr = std.mem.nativeToBig(u32, 0x7f00_0001) };
-        if (std.c.bind(fd, @ptrCast(&addr), @sizeOf(@TypeOf(addr))) != 0) return error.BindFailed;
-        if (std.c.listen(fd, 4) != 0) return error.ListenFailed;
-        var len: std.c.socklen_t = @sizeOf(@TypeOf(addr));
-        if (std.c.getsockname(fd, @ptrCast(&addr), &len) != 0) return error.SockNameFailed;
-        self.fd = fd;
-        self.port = std.mem.bigToNative(u16, addr.port);
+        self.fd = try net.listen4(&self.port);
         self.thread = try std.Thread.spawn(.{}, run, .{self});
     }
 
@@ -93,18 +95,18 @@ const Server = struct {
         self.stop.store(true, .release);
         if (self.thread) |th| th.join();
         self.thread = null;
-        if (self.fd >= 0) _ = std.c.close(self.fd);
-        self.fd = -1;
+        if (net.valid(self.fd)) net.close(self.fd);
+        self.fd = net.invalid;
     }
 
     fn run(self: *Server) void {
         while (!self.stop.load(.acquire)) {
             const peer = acceptOne(self.fd) orelse continue;
-            defer _ = std.c.close(peer);
-            noSigPipe(peer);
+            defer net.close(peer);
+            net.noSigPipe(peer);
             _ = self.accepted.fetchAdd(1, .monotonic);
 
-            var lines = std.mem.splitScalar(u8, std.mem.trimEnd(u8, recorded, "\n"), '\n');
+            var lines = std.mem.splitScalar(u8, std.mem.trimEnd(u8, self.stream, "\n"), '\n');
             const hello = lines.next() orelse continue;
             if (lines.rest().len == 0) continue;
             if (self.ws and !self.upgrade(peer)) continue;
@@ -129,22 +131,22 @@ const Server = struct {
     }
 
     /// One document, framed the way this server's transport frames it.
-    fn send(self: *Server, peer: std.c.fd_t, doc: []const u8) bool {
+    fn send(self: *Server, peer: net.Socket, doc: []const u8) bool {
         return if (self.ws) writeWsText(peer, doc) else writeLine(peer, doc);
     }
 
     /// The RFC 6455 handshake, from the server's side. The accept hash is
     /// computed with the host's own `acceptFor`, which is the thing under
     /// test on the other end of the socket.
-    fn upgrade(self: *Server, peer: std.c.fd_t) bool {
+    fn upgrade(self: *Server, peer: net.Socket) bool {
         var head: [2048]u8 = undefined;
         var used: usize = 0;
         const until = broker.monoMs() + deadline_ms;
         while (std.mem.indexOf(u8, head[0..used], "\r\n\r\n") == null) {
             if (self.stop.load(.acquire) or broker.monoMs() > until or used == head.len) return false;
-            var fds = [_]std.c.pollfd{.{ .fd = peer, .events = std.c.POLL.IN, .revents = 0 }};
-            if ((std.posix.poll(&fds, 50) catch return false) <= 0) continue;
-            const n = std.c.read(peer, head[used..].ptr, head.len - used);
+            var fds = [_]net.pollfd{.{ .fd = peer, .events = net.POLL.IN, .revents = 0 }};
+            if (net.poll(&fds, 50) == 0) continue;
+            const n = net.recv(peer, head[used..]);
             if (n <= 0) return false;
             used += @intCast(n);
         }
@@ -168,18 +170,17 @@ const Server = struct {
     /// Read until the client asks for something. A Signal K stream starts with
     /// no subscription on either transport, so a plugin that never sends one
     /// gets no deltas and this test times out.
-    fn awaitSubscribe(self: *Server, peer: std.c.fd_t) bool {
+    fn awaitSubscribe(self: *Server, peer: net.Socket) bool {
         const until = broker.monoMs() + deadline_ms;
-        var buf: [512]u8 = undefined;
+        var buf: [2048]u8 = undefined;
         var len: usize = 0;
         while (!self.stop.load(.acquire) and broker.monoMs() < until) {
-            var fds = [_]std.c.pollfd{.{ .fd = peer, .events = std.c.POLL.IN, .revents = 0 }};
-            const n = std.posix.poll(&fds, 50) catch return false;
-            if (n <= 0) continue;
-            const got = std.c.read(peer, buf[len..].ptr, buf.len - len);
+            var fds = [_]net.pollfd{.{ .fd = peer, .events = net.POLL.IN, .revents = 0 }};
+            if (net.poll(&fds, 50) == 0) continue;
+            const got = net.recv(peer, buf[len..]);
             if (got <= 0) return false;
             len += @intCast(got);
-            var frame: [512]u8 = undefined;
+            var frame: [2048]u8 = undefined;
             const asked = if (self.ws)
                 (readWsText(buf[0..len], &frame) orelse continue)
             else blk: {
@@ -202,7 +203,7 @@ const Server = struct {
 
 /// One pretend NMEA gateway, so the two plugins can contend for one path.
 const NmeaFeed = struct {
-    fd: std.c.fd_t = -1,
+    fd: net.Socket = net.invalid,
     port: u16 = 0,
     /// A whole sentence with its checksum, terminated.
     line: []const u8,
@@ -211,18 +212,7 @@ const NmeaFeed = struct {
     accepted: std.atomic.Value(u32) = .init(0),
 
     fn open(self: *NmeaFeed) !void {
-        const fd = std.c.socket(std.c.AF.INET, std.c.SOCK.STREAM, 0);
-        if (fd < 0) return error.SocketFailed;
-        errdefer _ = std.c.close(fd);
-        var yes: c_int = 1;
-        _ = std.c.setsockopt(fd, std.c.SOL.SOCKET, std.c.SO.REUSEADDR, &yes, @sizeOf(c_int));
-        var addr = std.c.sockaddr.in{ .port = 0, .addr = std.mem.nativeToBig(u32, 0x7f00_0001) };
-        if (std.c.bind(fd, @ptrCast(&addr), @sizeOf(@TypeOf(addr))) != 0) return error.BindFailed;
-        if (std.c.listen(fd, 4) != 0) return error.ListenFailed;
-        var len: std.c.socklen_t = @sizeOf(@TypeOf(addr));
-        if (std.c.getsockname(fd, @ptrCast(&addr), &len) != 0) return error.SockNameFailed;
-        self.fd = fd;
-        self.port = std.mem.bigToNative(u16, addr.port);
+        self.fd = try net.listen4(&self.port);
         self.thread = try std.Thread.spawn(.{}, run, .{self});
     }
 
@@ -230,15 +220,15 @@ const NmeaFeed = struct {
         self.stop.store(true, .release);
         if (self.thread) |th| th.join();
         self.thread = null;
-        if (self.fd >= 0) _ = std.c.close(self.fd);
-        self.fd = -1;
+        if (net.valid(self.fd)) net.close(self.fd);
+        self.fd = net.invalid;
     }
 
     fn run(self: *NmeaFeed) void {
         while (!self.stop.load(.acquire)) {
             const peer = acceptOne(self.fd) orelse continue;
-            defer _ = std.c.close(peer);
-            noSigPipe(peer);
+            defer net.close(peer);
+            net.noSigPipe(peer);
             _ = self.accepted.fetchAdd(1, .monotonic);
             while (!self.stop.load(.acquire)) {
                 if (!writeAll(peer, self.line)) break;
@@ -248,27 +238,16 @@ const NmeaFeed = struct {
     }
 };
 
-fn acceptOne(fd: std.c.fd_t) ?std.c.fd_t {
-    var fds = [_]std.c.pollfd{.{ .fd = fd, .events = std.c.POLL.IN, .revents = 0 }};
-    const n = std.posix.poll(&fds, 50) catch return null;
-    if (n <= 0) return null;
-    const peer = std.c.accept(fd, null, null);
-    return if (peer < 0) null else peer;
-}
-
-/// macOS raises SIGPIPE on a write to a socket the plugin closed; the error
-/// return is enough.
-fn noSigPipe(peer: std.c.fd_t) void {
-    if (@hasDecl(std.c.SO, "NOSIGPIPE")) {
-        var yes: c_int = 1;
-        _ = std.c.setsockopt(peer, std.c.SOL.SOCKET, std.c.SO.NOSIGPIPE, &yes, @sizeOf(c_int));
-    }
+fn acceptOne(fd: net.Socket) ?net.Socket {
+    var fds = [_]net.pollfd{.{ .fd = fd, .events = net.POLL.IN, .revents = 0 }};
+    if (net.poll(&fds, 50) == 0) return null;
+    return net.accept(fd) catch null;
 }
 
 /// One unmasked server text frame. A server frame is never masked (RFC 6455
 /// section 5.1), and a client that unmasked one anyway would pass this test
 /// while failing against a real server.
-fn writeWsText(fd: std.c.fd_t, payload: []const u8) bool {
+fn writeWsText(fd: net.Socket, payload: []const u8) bool {
     var head: [4]u8 = undefined;
     var n: usize = 0;
     head[0] = 0x81;
@@ -304,15 +283,15 @@ fn readWsText(raw: []const u8, out: []u8) ?[]const u8 {
     return out[0..len];
 }
 
-fn writeLine(fd: std.c.fd_t, line: []const u8) bool {
+fn writeLine(fd: net.Socket, line: []const u8) bool {
     // CR LF, which is the terminator the Signal K TCP stream specifies.
     return writeAll(fd, line) and writeAll(fd, "\r\n");
 }
 
-fn writeAll(fd: std.c.fd_t, data: []const u8) bool {
+fn writeAll(fd: net.Socket, data: []const u8) bool {
     var off: usize = 0;
     while (off < data.len) {
-        const n = std.c.write(fd, data.ptr + off, data.len - off);
+        const n = net.send(fd, data[off..]);
         if (n <= 0) return false;
         off += @intCast(n);
     }
@@ -494,7 +473,10 @@ test "a Signal K server feeds the chart, and the mariner can pause it" {
     // The subscription is the one the spec's schema describes.
     const req = sk.request();
     try must(std.mem.indexOf(u8, req, "\"context\":\"*\"") != null, "the subscription asks for every context");
-    try must(std.mem.indexOf(u8, req, "\"path\":\"*\"") != null, "the subscription asks for every path");
+    try must(std.mem.indexOf(u8, req, "\"path\":\"*\"") == null, "the subscription does not ask for every path");
+    try must(std.mem.indexOf(u8, req, "\"path\":\"\"") != null, "the subscription asks for the names of the ships");
+    try must(std.mem.indexOf(u8, req, "\"path\":\"navigation.position\"") != null, "the subscription asks for the position");
+    try must(std.mem.indexOf(u8, req, "eriod") == null, "no rate limit, which the server shares between all ships");
 
     // Radians in, degrees out. pi/2 is 90, and a plugin that forgot to
     // convert would have published 1.5707963267948966.
@@ -572,6 +554,47 @@ test "a Signal K server feeds the chart, and the mariner can pause it" {
     try must(!rig.log.has("trapped"), "nothing trapped");
     try must(!rig.log.has("denied"), "no grant was refused");
     try std.testing.expectEqual(@as(u32, 0), plugin.denied);
+}
+
+test "a value from the server's memory is as old as its instrument, not new" {
+    const alloc = std.testing.allocator;
+
+    var tmp = std.testing.tmpDir(.{ .iterate = true });
+    defer tmp.cleanup();
+    const dir_path = try plugDir(alloc, &tmp, .sk);
+    defer alloc.free(dir_path);
+
+    var sk = Server{ .stream = kept };
+    try sk.open();
+    defer sk.close();
+
+    var rig = try Rig.init(alloc, dir_path);
+    defer rig.deinit();
+    try rig.h.start();
+
+    var cfg: std.ArrayList(u8) = .empty;
+    defer cfg.deinit(alloc);
+    try serverRow(alloc, &cfg, sk.port, true);
+    try rig.h.configSet(sk_id, cfg.items);
+
+    // The heading is the last document, so the others are there when it is.
+    try waitFor("the live heading", rig.vessels, struct {
+        fn ready(v: *vstore.Store) bool {
+            return number(v, heading_path) != null;
+        }
+    }.ready);
+    try must(!pathValue(rig.vessels, heading_path).?.stale, "the live heading is fresh");
+
+    // The depth is there, and it says that it is old.
+    const depth = pathValue(rig.vessels, depth_path) orelse return error.PathMissing;
+    try std.testing.expectApproxEqAbs(@as(f64, 3.4), depth.value.number, 1e-9);
+    try must(depth.stale, "the depth of a dead sounder is stale");
+    try must(broker.wallMs() - depth.ts_ms >= 22_000, "the depth is as old as the sounder's last word");
+
+    // So is the ship. The ais plugin takes the age from here.
+    const ship = rig.ais.get(899000101) orelse return error.NoTarget;
+    try must(ship.ageMs(broker.wallMs()) >= 22_000, "the ship is as old as its last report");
+    try must(!rig.log.has("trapped"), "the plugin never trapped");
 }
 
 test "a Signal K server and a NMEA gateway contend for one path, and it fails over" {

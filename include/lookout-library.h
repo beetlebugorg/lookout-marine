@@ -86,6 +86,11 @@ typedef struct {
      * for a failure the baker gave no detail for, where an import that
      * produced nothing has to say so in the shell's own words. */
     char why[256];
+    /* About how many seconds are left, or -1 when nobody can tell: before the
+     * third chart, and once the worker stopped. It goes by the size of the
+     * files and not by their count, as the wide charts come first and take
+     * the longest. */
+    int32_t left_s;
 } lookout_bake_progress;
 
 /* Start a bake on a thread of its own. NULL when it does not start. The
@@ -234,6 +239,9 @@ typedef struct {
      * chart it refreshes. Also 1 when an older engine made that chart. 0 for
      * every other file. */
     int stale;
+    /* 1 for a prepared chart that lacks an update: see `incomplete` of
+     * lookout_chart_set, which counts these. */
+    int incomplete;
 } lookout_chart_file;
 
 /* The totals, and where the scan started. */
@@ -329,9 +337,10 @@ typedef struct {
      * download". They stay installed. 0 for a set switched off. */
     size_t held_back;
     /* The files lookout_chart_set_to_prepare lists: `unprepared` less
-     * `refused`. */
+     * those that a bake refused. */
     size_t to_prepare;
-    /* Files a finished bake of this set did not prepare. They stay out of
+    /* Files a finished bake of this set did not prepare, and chart files
+     * that are cut off or empty. They stay out of
      * `to_prepare` until a new edition or update of the cell arrives. See
      * lookout_chart_sets_note_bake. */
     size_t refused;
@@ -342,9 +351,18 @@ typedef struct {
      * band 1. `charts` and the vector files in `unprepared`, less any cell
      * with no band. Pictures are in no entry. */
     size_t band_count[6];
-    /* Of `charts`, those that an older engine made and that can miss a danger.
-     * They draw. With its source here, a chart is in `to_prepare` too. */
+    /* Of `charts`, those that can miss a danger: an older engine made them, or
+     * a new edition or an update came since. They draw. With its source here, a
+     * chart is in `to_prepare` too. */
     size_t outdated;
+    /* Files with the name of a chart that the engine cannot read and that are
+     * not damaged, as far as Lookout knows: such as an encrypted chart. Not in
+     * `refused`. */
+    size_t unknown;
+    /* Of `charts`, those that lack an update: it is damaged, or one before it is
+     * missing, or the file of the chart was cut. They draw as the others do, so say
+     * it. With a newer file here, a chart counts in `outdated` and not in this one. */
+    size_t incomplete;
 } lookout_chart_set;
 
 /* Load the saved list off `store` and start the background scans.
@@ -977,7 +995,36 @@ typedef struct {
     /* Why the last catalog read failed, or an empty string. The next read
      * clears it. `error` is the download's. */
     char catalog_error[256];
+    /* About how many seconds the prepare still takes, or -1. See `left_s` of
+     * lookout_bake_progress. */
+    int32_t prepare_left_s;
+    /* What the charts that come by themselves do, a LOOKOUT_NOAA_LOOK_* value.
+     * See lookout_noaa_look. */
+    uint8_t look;
+    /* The charts that the view would show better with and that do not draw
+     * yet. lookout_noaa_look_missing has their boxes. */
+    uint32_t look_missing;
+    /* The seconds until the next try after a fault, or 0. Nothing wakes the
+     * shell then: it calls lookout_noaa_changed after them. */
+    uint32_t look_wait_s;
+    /* 1 when the download numbered `run` came by itself, and no person ordered
+     * it. */
+    uint8_t look_run;
 } lookout_noaa_state;
+
+/* lookout_noaa_state.look */
+#define LOOKOUT_NOAA_LOOK_OFF     0 /* nobody asked for them */
+/* Nothing is left to get. With look_missing above 0, NOAA does not have those
+ * charts, so the shell must not say that all is here. */
+#define LOOKOUT_NOAA_LOOK_DONE    1
+#define LOOKOUT_NOAA_LOOK_GETTING 2
+#define LOOKOUT_NOAA_LOOK_NETWORK 3 /* the network does not answer */
+/* This device could not store a chart: most often it has no room. */
+#define LOOKOUT_NOAA_LOOK_STORE   4
+#define LOOKOUT_NOAA_LOOK_REFUSED 5 /* NOAA answers, and gives nothing */
+#define LOOKOUT_NOAA_LOOK_STOPPED 6 /* a person stopped it, until the next view */
+/* The device has little room left. What comes by itself leaves 512 MB free. */
+#define LOOKOUT_NOAA_LOOK_FULL    7
 
 /* ---- The NOAA service handle ----------------------------------------------
  *
@@ -1041,6 +1088,15 @@ void lookout_noaa_http_respond_chunk(lookout_noaa *n, uint64_t req_id,
                                      const void *bytes, size_t len,
                                      int status, int done);
 
+/* Say what the server calls the file of an answer: its ETag, in letters that a
+ * URL can have (letters, digits, and - . _ ~ %). Optional. Call it before the
+ * last piece. The next GET of the catalog then has `mark` as the fragment of
+ * its URL. A shell that sends it as If-None-Match answers with the status 304
+ * and no bytes when the catalog did not change. Safe from any thread, and does
+ * not take the lock of the handle. */
+void lookout_noaa_http_respond_mark(lookout_noaa *n, uint64_t req_id,
+                                    const char *mark);
+
 /* Adopt the responses that arrived, start the next transfers, and return 1
  * when the state lookout_noaa_poll reads has changed since the last
  * call, else 0. An idle service returns 0 on every call. Call it from the
@@ -1077,6 +1133,50 @@ int lookout_noaa_cost(lookout_noaa *n, const char *region_ids,
  * paints across Miami. These boxes are the catalog's own. */
 size_t lookout_noaa_region_coverage(lookout_noaa *n, const char *region_id,
                                     lookout_noaa_box *out, size_t cap);
+
+/* Get the charts that a view needs by themselves, into `dest_dir`, and go on
+ * until all of them are here: the charts that touch `seen` and that the screen
+ * can show at `zoom` (of lookout_view), the coarse ones first. Then come the
+ * new editions of the charts that are here, and then the overview of all
+ * waters. Call it when the chart rests. A new view takes the place of the last
+ * one, and what is on its way still comes.
+ *
+ * With NULL or an empty text for `dest_dir` nothing comes and nothing asks the
+ * network. lookout_noaa_look_missing then says what the view lacks, by the list
+ * of NOAA that is on this device, and `look` is OFF.
+ *
+ * NULL for `seen` ends both. Without a call nothing comes by itself.
+ *
+ * It gives way: a download that a person orders goes first, and
+ * lookout_noaa_cancel stops it until the next view. After a fault it waits 30
+ * seconds, and longer after each one, up to an hour. It adds nothing to the
+ * regions that lookout_noaa_region_state reads as recorded, and deletes
+ * nothing. It reads a new catalog when `checked_at` is more than a day ago. Give
+ * it the `dest_dir` of lookout_noaa_apply. */
+void lookout_noaa_look(lookout_noaa *n, const lookout_noaa_box *seen,
+                       double zoom, const char *dest_dir);
+
+/* 1 when a person said that the charts of a view come by themselves. It is kept
+ * in the store, and 0 as long as nobody said it. The shell calls lookout_noaa_look
+ * only then: NOAA's agreement comes first. Setting 0 also ends the look. */
+int lookout_noaa_looks(lookout_noaa *n);
+void lookout_noaa_set_looks(lookout_noaa *n, int on);
+
+/* A place that the view would show better with a chart that does not draw yet.
+ * A chart with two panels has two of them. The box goes around the coverage,
+ * which can have a cut corner. A box over the 180th meridian has an east above
+ * 180. */
+typedef struct {
+    lookout_noaa_box box;
+    uint32_t scale;          /* 1:N, or 0 when NOAA does not say it */
+    uint8_t coming;          /* 1 on its way, 0 when it cannot come now */
+} lookout_noaa_missing;
+
+/* The places of the charts that the last view lacks, coarse ones first. Writes
+ * at most `cap` and returns how many there are. The place under such a box shows a coarser
+ * chart than the best one, and the shell has to say so. */
+size_t lookout_noaa_look_missing(lookout_noaa *n, lookout_noaa_missing *out,
+                                 size_t cap);
 
 /* Download the cells covering these regions into `dest_dir`, created if it is
  * not there. Each cell's exchange set is unpacked as it arrives, so `dest_dir`
@@ -1118,6 +1218,23 @@ typedef struct {
      * a lost connection left its charts unfinished. A picker ticks it as
      * well, because the mariner has asked for it. */
     uint8_t coming;
+    /* Of `held`, the charts with a newer edition or update in the catalog. */
+    uint32_t newer;
+    /* Of `held`, the charts whose newest file is on the device while an older
+     * one draws. lookout_noaa_update or the next prepare ends it. */
+    uint32_t waiting;
+    /* Of the rest, the charts that an older engine made. Each has to be prepared
+     * again, as it can miss a danger. There is no new chart in it. */
+    uint32_t older_engine;
+    /* Of the rest, the charts that are newer than the catalog. Its list is older
+     * than they are, and there is nothing to load for them. */
+    uint32_t ahead;
+    /* Of `held`, the charts that state no edition, so nobody can compare them. */
+    uint32_t unknown;
+    /* Unix seconds of NOAA's last answer, when each chart in `held` draws the
+     * edition and update of that answer. 0 in every other case. A read that
+     * fails leaves it as it is. */
+    int64_t same_at;
 } lookout_noaa_region_info;
 
 /* Fill `out` for the region `region_id` ("d5"). Returns 1, or 0 with `out`
@@ -1170,13 +1287,19 @@ size_t lookout_noaa_gives_back(lookout_noaa *n, const char *picked_ids,
 
 /* How many of the managed sets' cells NOAA has reissued: the catalog lists a
  * higher edition, or the same edition with a higher update number. A cell the
- * catalog no longer lists does not count, because NOAA withdraws cells and
- * the one on the device is the last good edition of it.
+ * catalog no longer lists does not count here. See lookout_noaa_withdrawn.
  *
- * Returns 0 until a catalog has been read from the network since the handle
- * opened. The cached catalog can predate a reissue. The count follows the
- * sets, so a shell reads it again when lookout_chart_sets_changed returns 1. */
+ * Until a catalog has been read from the network since the handle opened, the
+ * count is that of the cached catalog when the last check found some, and else
+ * 0. The count follows the sets, so a shell reads it again when
+ * lookout_chart_sets_changed returns 1. */
 uint32_t lookout_noaa_outdated(lookout_noaa *n);
+
+/* How many of the managed sets' cells NOAA has withdrawn: the catalog no longer
+ * lists them, so they get no new edition and no update. On the terms of
+ * lookout_noaa_outdated. A catalog that is cut off, or that lists far fewer
+ * cells than NOAA has, withdraws none. */
+uint32_t lookout_noaa_withdrawn(lookout_noaa *n);
 
 /* Download the reissued editions of the managed sets' cells into `dest_dir`,
  * on the terms of lookout_noaa_download. Cells that are current are

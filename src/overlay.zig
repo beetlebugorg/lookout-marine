@@ -71,6 +71,9 @@ pub const Token = enum(u8) {
     layline_port,
     layline_stbd,
     warning,
+    /// The place of a better chart that does not draw. For the core alone: the guide of
+    /// the plugins does not name it. No object of a chart has this color.
+    better_chart,
 };
 
 pub const Kind = enum(u8) { symbol, polyline, polygon, canvas };
@@ -78,7 +81,9 @@ pub const Kind = enum(u8) { symbol, polyline, polygon, canvas };
 /// The symbol shapes the prototype draws. Expanded to vector geometry here —
 /// no sprite atlas, so the overlay pass carries no texture.
 /// `target_old` and `aton_old` are for one that nobody heard for some time.
-pub const Sym = enum(u8) { ownship, target, aton, aton_virtual, target_old, aton_old };
+/// `ownship_old` is the last place of own ship, after its position was lost.
+/// `distress` is a beacon that somebody in need switched on.
+pub const Sym = enum(u8) { ownship, target, aton, aton_virtual, target_old, aton_old, distress, ownship_old };
 
 /// Straight-alpha RGBA, 0..1 (what the shader wants).
 pub const Rgba = [4]f32;
@@ -224,7 +229,7 @@ fn rgb(hex: u24, a: f32) Rgba {
 /// Token -> RGBA per scheme, indexed [token][scheme]. Not from a standard;
 /// see PROTOTYPE-CONCERNS.md. Night values are held under 0.35 encoded
 /// luminance, which the token test enforces.
-const TOKENS: [7][3]Rgba = .{
+const TOKENS: [@typeInfo(Token).@"enum".field_names.len][3]Rgba = .{
     .{ rgb(0x101418, 1.0), rgb(0xC8D2D8, 1.0), rgb(0x9A4218, 1.0) }, // ownship
     .{ rgb(0x8C1EA8, 1.0), rgb(0xB478D2, 1.0), rgb(0x7A4A10, 1.0) }, // target
     .{ rgb(0xD40B1E, 1.0), rgb(0xE03A44, 1.0), rgb(0xC2301C, 1.0) }, // target_danger
@@ -232,6 +237,7 @@ const TOKENS: [7][3]Rgba = .{
     .{ rgb(0xC8102E, 0.95), rgb(0xE0505F, 0.95), rgb(0x8E2418, 0.95) }, // layline_port
     .{ rgb(0x0F8A3C, 0.95), rgb(0x4FBD74, 0.95), rgb(0x2A5C1C, 0.95) }, // layline_stbd
     .{ rgb(0xE06A00, 1.0), rgb(0xF0A040, 1.0), rgb(0x7E5008, 1.0) }, // warning
+    .{ rgb(0x5A34B4, 1.0), rgb(0xB49AFF, 1.0), rgb(0x64488C, 1.0) }, // better_chart: no magenta, and no blue of the water
 };
 
 /// The RGBA a token resolves to under `scheme`.
@@ -347,6 +353,9 @@ const HULL: [7][2]f64 = .{
     .{ 0.20, -1.00 }, // port shoulder
 };
 
+/// The outline of the hull in `ownship_old`.
+const OWNSHIP_OLD_HALF = 1.0;
+
 /// The AIS target triangle: acute isosceles, 20 pt long by 14 pt at the base.
 const TARGET_TIP = 13.0; // apex ahead of the anchor
 const TARGET_TAIL = 7.0; // base behind it
@@ -368,6 +377,13 @@ const OLD_CROSS = 14.0;
 /// Its outline is thinner than the cross, so the two stay apart where they meet.
 const OLD_SIDE_HALF = 0.7;
 
+/// The sign of a beacon of distress: a circle with a cross in it, as IMO
+/// SN.1/Circ.243/Rev.2 has it for an AIS search and rescue transmitter. It is larger
+/// than a target, 22 pt across, and it does not turn.
+const DISTRESS_R = 11.0;
+const DISTRESS_HALF = 1.4;
+const DISTRESS_SIDES = 32;
+
 const DASH_ON = 7.0;
 const DASH_OFF = 5.0;
 /// Above this many dash cycles a segment draws solid — see emitPolyline.
@@ -375,6 +391,8 @@ const MAX_DASHES_PER_SEG = 4096;
 
 /// Vertices one `ownship` symbol expands to: the hull, fanned.
 pub const OWNSHIP_VERTS = (HULL.len - 2) * 3;
+/// Vertices one `ownship_old` symbol expands to: a stroke for each side.
+pub const OWNSHIP_OLD_VERTS = HULL.len * 6;
 /// Vertices one `target` symbol expands to.
 pub const TARGET_VERTS = 3;
 /// Vertices one physical `aton` symbol expands to: the diamond, two triangles.
@@ -387,6 +405,8 @@ pub const ATON_VIRTUAL_VERTS = 8 * 6;
 pub const TARGET_OLD_VERTS = 5 * 6;
 /// Vertices one `aton_old` symbol expands to: four sides and the cross.
 pub const ATON_OLD_VERTS = 6 * 6;
+/// Vertices one `distress` symbol expands to: the circle and the cross.
+pub const DISTRESS_VERTS = (DISTRESS_SIDES + 2) * 6;
 
 /// How near a logical point must be to a symbol's anchor for `pickAt` to
 /// report it.
@@ -1160,7 +1180,7 @@ pub const Store = struct {
         const fx = std.math.sin(th); // unit vector along the heading
         const fy = -std.math.cos(th);
         switch (o.sym) {
-            .ownship => {
+            .ownship, .ownship_old => {
                 const len = ownshipLenWorld(at_geo[1], wpp, o.scale);
                 const half_beam = len * OWNSHIP_BEAM_RATIO * 0.5;
                 const px = -fy; // starboard unit vector
@@ -1173,6 +1193,10 @@ pub const Store = struct {
                         .x = at.x + fx * along + px * across,
                         .y = at.y + fy * along + py * across,
                     };
+                }
+                if (o.sym == .ownship_old) {
+                    for (pts, 0..) |a, k| try self.stroke(a, pts[(k + 1) % pts.len], OWNSHIP_OLD_HALF * s, c);
+                    return;
                 }
                 var i: usize = 1;
                 while (i + 1 < pts.len) : (i += 1) {
@@ -1193,6 +1217,20 @@ pub const Store = struct {
                 };
                 if (o.sym == .target) return self.tri(l, tip, r, c);
                 try self.openWithCross(&.{ l, tip, r }, at, s, c);
+            },
+            .distress => {
+                const r = DISTRESS_R * s;
+                const hw = DISTRESS_HALF * s;
+                var a = camera.Vec2{ .x = at.x + r, .y = at.y };
+                for (1..DISTRESS_SIDES + 1) |i| {
+                    const turn = @as(f64, @floatFromInt(i % DISTRESS_SIDES)) * std.math.tau / DISTRESS_SIDES;
+                    const b = camera.Vec2{ .x = at.x + r * @cos(turn), .y = at.y + r * @sin(turn) };
+                    try self.stroke(a, b, hw, c);
+                    a = b;
+                }
+                const e = r * std.math.sqrt1_2;
+                try self.stroke(.{ .x = at.x - e, .y = at.y - e }, .{ .x = at.x + e, .y = at.y + e }, hw, c);
+                try self.stroke(.{ .x = at.x - e, .y = at.y + e }, .{ .x = at.x + e, .y = at.y - e }, hw, c);
             },
             // An aid to navigation is a diamond: filled when there is
             // something in the water, and drawn as a broken outline when a
@@ -2580,6 +2618,51 @@ test "an old target is an open symbol with a cross that does not turn" {
     try t.expectEqual(@as(usize, ATON_OLD_VERTS), fr.verts.len);
 }
 
+test "the last place of own ship is an open hull of the same size" {
+    var s = Store.init(t.allocator);
+    defer s.deinit();
+    const zoom = 8.0;
+    const at = geo(.{ -76.4767, 38.9763 });
+    const wpp = worldPerPt(zoom);
+    var far: [2]f64 = undefined;
+    for ([_][]const u8{ "ownship", "ownship_old" }, &far) |sym, *f| {
+        var buf: [256]u8 = undefined;
+        try s.applyBatch("p", try std.fmt.bufPrint(&buf,
+            \\{{"set":[{{"id":"b","kind":"symbol","sym":"{s}","at":[-76.4767,38.9763],"rot_deg":70,"color":"ownship"}}]}}
+        , .{sym}));
+        const fr = try s.buildIfNeeded(zoom, 0, .day, null);
+        f.* = 0;
+        var filled = false;
+        for (0..fr.verts.len) |i| f.* = @max(f.*, dist(absAt(fr, i), at));
+        for (0..fr.verts.len / 3) |k| {
+            if (inTriangle(.{ .x = at.x + wpp, .y = at.y + wpp }, absAt(fr, 3 * k), absAt(fr, 3 * k + 1), absAt(fr, 3 * k + 2))) filled = true;
+        }
+        const old = sym.len > "ownship".len;
+        try t.expectEqual(!old, filled);
+        if (old) try t.expectEqual(@as(usize, OWNSHIP_OLD_VERTS), fr.verts.len);
+    }
+    try t.expectApproxEqAbs(far[0], far[1], 2 * OWNSHIP_OLD_HALF * wpp);
+}
+
+test "a beacon of distress is a circle with a cross, larger than a target" {
+    var s = Store.init(t.allocator);
+    defer s.deinit();
+    const zoom = 8.0;
+    const at = geo(.{ -76.4767, 38.9763 });
+    const wpp = worldPerPt(zoom);
+    try s.applyBatch("p",
+        \\{"set":[{"id":"d","kind":"symbol","sym":"distress","at":[-76.4767,38.9763],"rot_deg":40,"color":"target_danger"}]}
+    );
+    const fr = try s.buildIfNeeded(zoom, 0, .day, null);
+    try t.expectEqual(@as(usize, DISTRESS_VERTS), fr.verts.len);
+    for (0..fr.verts.len) |i| {
+        try t.expect(dist(absAt(fr, i), at) < (DISTRESS_R + 2 * DISTRESS_HALF) * wpp);
+        // The circle itself is on the ring. The last two strokes are the cross.
+        if (i < DISTRESS_SIDES * 6) try t.expect(dist(absAt(fr, i), at) > (DISTRESS_R - 2 * DISTRESS_HALF) * wpp);
+    }
+    try t.expect(DISTRESS_R > TARGET_HALF);
+}
+
 fn inTriangle(p: camera.Vec2, a: camera.Vec2, b: camera.Vec2, c: camera.Vec2) bool {
     const d1 = (p.x - b.x) * (a.y - b.y) - (a.x - b.x) * (p.y - b.y);
     const d2 = (p.x - c.x) * (b.y - c.y) - (b.x - c.x) * (p.y - c.y);
@@ -2860,7 +2943,7 @@ test "token resolution per scheme" {
     // Every token resolves to something in range, in all three schemes, and no
     // two tokens collide within a scheme.
     for ([_]Scheme{ .day, .dusk, .night }) |sch| {
-        var seen: [7]Rgba = undefined;
+        var seen: [std.enums.values(Token).len]Rgba = undefined;
         for (std.enums.values(Token), 0..) |tok, i| {
             const c = resolve(tok, sch);
             for (c) |ch| try t.expect(ch >= 0 and ch <= 1);

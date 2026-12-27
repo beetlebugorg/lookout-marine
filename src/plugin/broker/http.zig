@@ -26,6 +26,10 @@ const writeJsonStringTo = registry_json.writeJsonStringTo;
 /// is already doing more than one mariner asked for.
 pub const http_max_inflight: u32 = 4;
 
+/// Fetches allowed at once for one plugin, so one with a slow server leaves room
+/// for the others.
+pub const http_max_inflight_each: u32 = 2;
+
 /// Largest response body a fetch will hold. Over this the fetch fails and says
 /// so: a plugin that wants a 200 MB GRIB asks for it in ranges.
 pub const http_max_body: usize = 4 * 1024 * 1024;
@@ -145,15 +149,24 @@ fn deliverFetchError(f: *Fetch, reason: []const u8) void {
     f.br.say(level_warn, f.br.idOf(f.plugin), "http_fetch {s}: {s}", .{ f.req.url, reason });
     if (fetchCancelled(f)) return;
     var buf: [768]u8 = undefined;
-    var w = std.Io.Writer.fixed(buf[4..]);
-    w.writeAll("{\"status\":0,\"url\":") catch return;
-    writeJsonStringTo(&w, f.req.url);
-    w.writeAll(",\"headers\":{},\"error\":") catch return;
-    writeJsonStringTo(&w, reason);
-    w.writeAll("}") catch return;
-    const json_len = w.buffered().len;
-    std.mem.writeInt(u32, buf[0..4], @intCast(json_len), .little);
-    f.br.push(f.plugin, Kind.http_response, @bitCast(f.id), buf[0 .. 4 + json_len]);
+    f.br.push(f.plugin, Kind.http_response, @bitCast(f.id), errorPayload(&buf, f.req.url, reason));
+}
+
+/// The payload of an HTTP_RESPONSE with status 0. An address too long for the
+/// buffer is left out, so the plugin always gets its answer.
+pub fn errorPayload(buf: *[768]u8, url: []const u8, reason: []const u8) []const u8 {
+    for ([_][]const u8{ url, "" }) |shown| {
+        var w = std.Io.Writer.fixed(buf[4..]);
+        w.writeAll("{\"status\":0,\"url\":") catch continue;
+        writeJsonStringTo(&w, shown);
+        w.writeAll(",\"headers\":{},\"error\":") catch continue;
+        writeJsonStringTo(&w, reason);
+        w.writeAll("}") catch continue;
+        const json_len = w.buffered().len;
+        std.mem.writeInt(u32, buf[0..4], @intCast(json_len), .little);
+        return buf[0 .. 4 + json_len];
+    }
+    return "";
 }
 
 const t = std.testing;
@@ -422,4 +435,26 @@ test "the fetch count is capped, and a refused fetch frees what it was given" {
     b.fetching = 0;
     b.mu.unlock();
     try t.expectEqual(@as(usize, 0), listed);
+}
+
+test "one plugin leaves room for the fetches of the others" {
+    const a = t.allocator;
+    const fx = try Fixture.init(a);
+    defer fx.deinit(a);
+    const b = &fx.br;
+
+    // Two fetches that stand in the list and have no thread.
+    var running: [http_max_inflight_each]Fetch = undefined;
+    b.mu.lock();
+    for (&running) |*f| {
+        f.* = .{ .br = b, .id = 0, .plugin = 0, .req = undefined };
+        try b.fetches.append(a, f);
+    }
+    try t.expect(!b.mayFetchLocked(0));
+    try t.expect(b.mayFetchLocked(1));
+    b.fetching = http_max_inflight;
+    try t.expect(!b.mayFetchLocked(1));
+    b.fetching = 0;
+    b.fetches.clearRetainingCapacity();
+    b.mu.unlock();
 }

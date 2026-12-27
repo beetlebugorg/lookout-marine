@@ -117,6 +117,13 @@ test drive.small-1 {the controls that are too small for a finger} -setup sample 
     pack configure .save -ipadx 40 -ipady 40
     list [expr {"Save" in $before}] [expr {"Save" in [lmap c [drive::small] { lindex $c 0 }]}]
 } -result {1 0}
+test drive.unnamed-2 {a field with a variable and no name} -setup { drive::reset } -body {
+    pack [entry .field -textvariable ::typed]
+    set before [drive::unnamed]
+    ztk::accessible .field -name Port
+    list $before [drive::unnamed]
+} -cleanup { destroy .field } -result {.field {}}
+
 test drive.unnamed-1 {a control with no name} -setup sample -body {
     set before [drive::unnamed]
     button .icon -width 4

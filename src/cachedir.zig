@@ -24,17 +24,26 @@ pub fn setRoot(path: []const u8) void {
     root = dup;
 }
 
-/// The root itself: the host's if it gave one, else XDG_CACHE_HOME, else the
-/// platform default under HOME. Owned by `alloc`, null when none resolves.
+/// The root itself: the host's if it gave one, else that of the system. Owned
+/// by `alloc`, null when none resolves.
 pub fn rootPath(alloc: std.mem.Allocator) ?[]u8 {
     if (root) |r| return alloc.dupe(u8, r) catch null;
-    if (std.c.getenv("XDG_CACHE_HOME")) |x| {
-        const s = std.mem.span(x);
-        if (s.len > 0) return alloc.dupe(u8, s) catch null;
-    }
-    const home = std.mem.span(std.c.getenv("HOME") orelse return null);
+    return systemRoot(alloc, builtin.os.tag, struct {
+        fn get(name: [:0]const u8) ?[]const u8 {
+            return std.mem.span(std.c.getenv(name) orelse return null);
+        }
+    }.get);
+}
+
+/// The cache folder that the system `os` names in its environment:
+/// XDG_CACHE_HOME, else LOCALAPPDATA on Windows, which has no HOME, else the
+/// usual one under HOME.
+fn systemRoot(alloc: std.mem.Allocator, os: std.Target.Os.Tag, get: *const fn ([:0]const u8) ?[]const u8) ?[]u8 {
+    if (get("XDG_CACHE_HOME")) |x| if (x.len > 0) return alloc.dupe(u8, x) catch null;
+    if (os == .windows) if (get("LOCALAPPDATA")) |x| if (x.len > 0) return alloc.dupe(u8, x) catch null;
+    const home = get("HOME") orelse return null;
     if (home.len == 0) return null;
-    return switch (builtin.os.tag) {
+    return switch (os) {
         .macos, .ios => std.fmt.allocPrint(alloc, "{s}/Library/Caches", .{home}) catch null,
         else => std.fmt.allocPrint(alloc, "{s}/.cache", .{home}) catch null,
     };
@@ -67,4 +76,34 @@ pub fn fetchedDir(alloc: std.mem.Allocator) ?[]u8 {
         return null;
     };
     return dir;
+}
+
+test "each system names a cache folder" {
+    const env = struct {
+        fn unix(name: [:0]const u8) ?[]const u8 {
+            return if (std.mem.eql(u8, name, "HOME")) "/home/ann" else null;
+        }
+        fn set(name: [:0]const u8) ?[]const u8 {
+            return if (std.mem.eql(u8, name, "XDG_CACHE_HOME")) "/fast" else unix(name);
+        }
+        // Windows has no HOME.
+        fn windows(name: [:0]const u8) ?[]const u8 {
+            return if (std.mem.eql(u8, name, "LOCALAPPDATA")) "C:\\Users\\Ann\\AppData\\Local" else null;
+        }
+        fn none(_: [:0]const u8) ?[]const u8 {
+            return null;
+        }
+    };
+    const a = std.testing.allocator;
+    for ([_]struct { std.Target.Os.Tag, *const fn ([:0]const u8) ?[]const u8, ?[]const u8 }{
+        .{ .linux, env.unix, "/home/ann/.cache" },
+        .{ .linux, env.set, "/fast" },
+        .{ .macos, env.unix, "/home/ann/Library/Caches" },
+        .{ .windows, env.windows, "C:\\Users\\Ann\\AppData\\Local" },
+        .{ .windows, env.none, null },
+    }) |c| {
+        const got = systemRoot(a, c[0], c[1]);
+        defer if (got) |g| a.free(g);
+        if (c[2]) |want| try std.testing.expectEqualStrings(want, got.?) else try std.testing.expectEqual(null, got);
+    }
 }

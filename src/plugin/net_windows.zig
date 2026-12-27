@@ -214,6 +214,8 @@ fn lookup(host: []const u8, port: u16, out: *[max_addrs]Addr, socktype: i32, num
     startup();
     var host_z: [256]u8 = undefined;
     if (host.len >= host_z.len) return error.HostTooLong;
+    // The system reads the name up to a zero byte, and the rules read all of it.
+    for (host) |c| if (c <= ' ' or c == 0x7f) return error.BadHost;
     @memcpy(host_z[0..host.len], host);
     host_z[host.len] = 0;
     var port_z: [8]u8 = undefined;
@@ -345,6 +347,9 @@ pub fn listen4(port_out: *u16) !Socket {
     port_out.* = std.mem.bigToNative(u16, addr.port);
     return s;
 }
+
+/// Winsock has no SIGPIPE: a send to a closed socket gives its error.
+pub fn noSigPipe(_: Socket) void {}
 
 pub fn accept(s: Socket) !Socket {
     const peer = ws.accept(s, null, null);

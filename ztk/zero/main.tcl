@@ -75,25 +75,14 @@ catch { ztk::style scheme light }
 catch { ztk::keyboard configure -mode on }
 # This build knows only the chart. What it can not do is not offered, and what it
 # says about the water is what the tiles really have.
-rename screen::Bar screen::BarOfAll
-proc screen::Bar {free args} {
-    BarOfAll $free {*}$args
-    # No boat is connected, so only the place of the cross stands in the bar.
-    pack forget .bar.line
-    foreach n {speed course depth} { grid forget .bar.numbers.$n }
-    foreach b {charts source settings} {
-        set b .bar.buttons.$b
-        if {![winfo exists $b] || [grid info $b] eq ""} continue
-        # The two that are left share the bar.
-        grid columnconfigure .bar.buttons [dict get [grid info $b] -column] -weight 0 -uniform "" -minsize 0
-        grid forget $b
-    }
-    update idletasks
-}
+# No boat is connected, so only the place of the cross and the zoom stand in the bar.
+set ::hud::always {}
+proc hud::shows {most} { list zoom }
 proc chart::menu {x y} {}
-proc menu::More {} {
-    page::to "Go to a place" "" "" goto::place 0 icon-none
-    page::to "Show all of the chart" "" "" {menu::Leave fit} 0 icon-none
+proc menu::fill {m} {
+    $m add command -label "Go to a place" -command goto::place
+    $m add command -label "Show all of the chart" -command {commands::run fit}
+    $m add command -label [expr {[::lookout::mariner get scheme] ne "day" ? "Day" : "Night"}] -command screen::toggle
 }
 rename start::show start::ShowAll
 proc start::show {} {
@@ -159,19 +148,17 @@ proc board::open {} {
         pack $w.text -padx 12 -pady 6
     }
     app::on .truth <<LookoutView>> board::look
-    bind .scale <Configure> {+after idle {catch board::look}}
+    bind .bar <Configure> {+after idle {catch board::look}}
     look
 }
 proc board::look {} {
-    # Above the scale, which grows when the chart is larger than its survey
-    set top [expr {[winfo exists .scale] && [winfo ismapped .scale] ? [winfo y .scale] - 12 : [winfo height .] - 76}]
-    place .truth -x 16 -y $top -anchor sw
+    place .truth -x [winfo x .bar] -y [expr {[winfo y .bar] - 6}] -anchor sw
     if {[${::chart}::covered]} { place forget .nochart } else { place .nochart -relx .5 -rely .5 -y -60 -anchor center }
 }
 
 ask::open $home/ask
 if {$chart eq "drawn"} { drawn::open $home/chart.t57 -76.4767 38.9763 13.4 } else { cards::open $home/charts -76.4767 38.9763 13.4 }
-set ::hud::nowhere {"Move the chart to read a place" screen::turn}
+set ::hud::nowhere {"Move the chart\nto read a place" "Move the chart to read a place"}
 window::size
 splash::show
 screen::open
@@ -179,18 +166,14 @@ glass::drift
 board::open
 # The compass turns the chart, and this build cannot.
 rename screen::Place screen::PlaceAll
-# And the buttons of the zoom stay, as not each panel feels two fingers.
 proc screen::Place {} {
-    variable compact
-    variable opened
     PlaceAll
     place forget .compass
-    if {$compact && !$opened && [page::at] eq "" && ![winfo exists .goto] && ![pick::shown]} {
-        place .zoom -x [expr {[winfo width .chart] - 12}] -y [expr {[winfo height .chart] - [winfo reqheight .bar] - 12}] -anchor se
-    }
 }
 start::show
 . configure -menu {}
 raise .splash
 after 1300 {splash::done}
+if {$chart eq "cards"} {
+}
 if {[info exists ::env(ZERO_SHOT)]} {source $::env(ZERO_SHOT)}

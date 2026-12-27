@@ -56,9 +56,10 @@ pub const Set = extern struct {
     /// edition or is in the managed set. They stay installed. 0 for a set
     /// switched off.
     held_back: usize = 0,
-    /// The files `Sets.toPrepare` lists: `unprepared` less `refused`.
+    /// The files `Sets.toPrepare` lists: `unprepared` less those that a bake refused.
     to_prepare: usize = 0,
-    /// Files a finished bake of this set did not prepare. They stay out of
+    /// Files a finished bake of this set did not prepare, and chart files that are
+    /// cut off or empty. They stay out of
     /// `to_prepare` until a new edition or update of the cell arrives.
     refused: usize = 0,
     /// `to_prepare` by usage band: `band_todo[0]` is band 1. A file with no
@@ -68,9 +69,17 @@ pub const Set = extern struct {
     /// band 1. `charts` and the vector files in `unprepared`, less any cell
     /// with no band. Pictures are in no entry.
     band_count: [6]usize = @splat(0),
-    /// Of `charts`, those that an older engine made and that can miss a danger.
-    /// They draw. With its source here, a chart is in `to_prepare` too.
+    /// Of `charts`, those that can miss a danger: an older engine made them, or
+    /// a new edition or an update came since. They draw. With its source here, a
+    /// chart is in `to_prepare` too.
     outdated: usize = 0,
+    /// Files with the name of a chart that the engine cannot read and that are not
+    /// damaged, as far as Lookout knows: such as an encrypted chart. Not in `refused`.
+    unknown: usize = 0,
+    /// Of `charts`, those that lack an update: it is damaged, or one before it is
+    /// missing, or the file of the chart was cut. They draw as the others do. With
+    /// a newer file here, a chart counts in `outdated` and not in this one.
+    incomplete: usize = 0,
 };
 
 /// One chart that can be handed to the engine, and the dataset it holds.
@@ -85,6 +94,10 @@ const Openable = struct {
     /// DSID EDTN and UPDN. Both 0 for a baked archive, which states neither.
     edition: u32 = 0,
     update: u32 = 0,
+    /// The files it was made from are newer.
+    stale: bool = false,
+    /// An older engine made it.
+    outdated: bool = false,
 
     /// True when this chart should replace `other` in the composed list.
     ///
@@ -115,6 +128,12 @@ const Row = struct {
     band_hi: u8 = 0,
     band_count: [6]usize = @splat(0),
     outdated: usize = 0,
+    /// Files of the last scan with the name of a chart that are cut off or empty
+    unread: usize = 0,
+    /// Files of the last scan with the name of a chart and in no form the engine knows
+    unknown: usize = 0,
+    /// See `Set.incomplete`
+    incomplete: usize = 0,
     /// Every chart in this set that can be handed to the engine now, sorted.
     openable: []Openable = &.{},
     /// Every file the scan found, as the scan found it. A shell bakes from
@@ -181,9 +200,9 @@ pub const Sets = struct {
     /// shell reads `files` inside a loop over `all`, and a scan can land
     /// between the two reads.
     reads: std.heap.ArenaAllocator,
-    /// Bumped by every landing scan. A read made in the same generation as
-    /// the last one of its kind returns that one again, so reads between two
-    /// changes allocate once.
+    /// Bumped by every landing scan and by every call that changes the list.
+    /// A read made in the same generation as the last one of its kind returns
+    /// that one again, so reads between two changes allocate once.
     gen: u64 = 0,
     all_read: ?Kept(*const Set) = null,
     compose_read: ?Kept([*:0]const u8) = null,
@@ -346,6 +365,13 @@ pub const Sets = struct {
         return self.scans;
     }
 
+    /// True when no scan runs or waits, so the list says what is on the disk.
+    pub fn quiet(self: *Sets) bool {
+        self.mu.lock();
+        defer self.mu.unlock();
+        return !self.running and self.queue.items.len == 0;
+    }
+
     /// Whether a scan of `path` numbered above `after` has been read into its
     /// row.
     pub fn scannedSince(self: *Sets, path: []const u8, after: u64) ScanState {
@@ -365,9 +391,18 @@ pub const Sets = struct {
         self.dirty = true;
     }
 
+    /// Moves with every change to the list or to what a set holds. A caller
+    /// that keeps what it read off the sets reads again when this moved.
+    pub fn generation(self: *Sets) u64 {
+        self.mu.lock();
+        defer self.mu.unlock();
+        return self.gen;
+    }
+
     /// Free everything a read handed out, and what landing scans replaced.
     /// Called with `mu` held, by each call that changes the list.
     fn resetReads(self: *Sets) void {
+        self.gen +%= 1;
         _ = self.reads.reset(.retain_capacity);
         self.all_read = null;
         self.compose_read = null;
@@ -559,10 +594,12 @@ pub const Sets = struct {
                 .band_hi = r.band_hi,
                 .held_back = held,
                 .to_prepare = todo.to_prepare,
-                .refused = todo.refused,
+                .refused = todo.refused + r.unread,
                 .band_todo = todo.bands,
                 .band_count = r.band_count,
                 .outdated = r.outdated,
+                .unknown = r.unknown,
+                .incomplete = r.incomplete,
             });
             p.* = dst;
         }
@@ -604,30 +641,41 @@ pub const Sets = struct {
         // The winner so far for each dataset name, as its index in `out`.
         var byName = std.StringHashMap(struct { at: usize, held: Openable, managed: bool }).init(self.gpa);
         defer byName.deinit();
+        // How many times each path is in `out`. A search of `out` for each
+        // chart compared each one with all the others, and a bake asks for
+        // the list at each chart it prepares.
+        var paths = std.StringHashMap(u32).init(self.gpa);
+        defer paths.deinit();
         for (self.rows.items, 0..) |r, i| {
             if (!r.on) continue;
             for (r.openable) |o| {
-                var seen = false;
-                for (out.items) |q| {
-                    if (std.mem.eql(u8, q.path, o.path)) seen = true;
-                }
-                if (seen) continue;
+                if ((paths.get(o.path) orelse 0) > 0) continue;
                 const w: Winner = .{ .path = o.path, .name = o.name, .row = i };
                 if (o.name.len == 0) {
                     try out.append(self.gpa, w);
+                    try countPath(&paths, w.path, 1);
                     continue;
                 }
                 if (byName.get(o.name)) |won| {
                     if (!o.beats(won.held, r.managed, won.managed)) continue;
+                    try countPath(&paths, w.path, 1);
+                    try countPath(&paths, out.items[won.at].path, -1);
                     out.items[won.at] = w;
                     try byName.put(o.name, .{ .at = won.at, .held = o, .managed = r.managed });
                     continue;
                 }
                 try byName.put(o.name, .{ .at = out.items.len, .held = o, .managed = r.managed });
                 try out.append(self.gpa, w);
+                try countPath(&paths, w.path, 1);
             }
         }
         return out.toOwnedSlice(self.gpa);
+    }
+
+    fn countPath(paths: *std.StringHashMap(u32), path: []const u8, by: i2) !void {
+        const n = try paths.getOrPut(path);
+        if (!n.found_existing) n.value_ptr.* = 0;
+        n.value_ptr.* = if (by > 0) n.value_ptr.* + 1 else n.value_ptr.* - 1;
     }
 
     /// Put a folder on the list and scan it. False when it is already there.
@@ -750,7 +798,16 @@ pub const Sets = struct {
     }
 
     /// One survey cell the sets hold, by dataset name.
-    pub const Held = struct { name: []u8, edition: u32, update: u32 };
+    pub const Held = struct {
+        name: []u8,
+        edition: u32,
+        update: u32,
+        /// The files of the chart are newer than what draws. Only `charts` knows this
+        /// and the next one.
+        stale: bool = false,
+        /// An older engine made what draws, and it can miss a danger.
+        outdated: bool = false,
+    };
 
     /// Which cells heldCells reads.
     pub const HeldOf = enum {
@@ -785,13 +842,13 @@ pub const Sets = struct {
             for (self.rows.items) |r| {
                 if (of != .names and !r.managed) continue;
                 if (of == .charts) {
-                    for (r.openable) |o| try putHeld(alloc, &by_name, o.name, o.edition, o.update);
+                    for (r.openable) |o| try putHeld(alloc, &by_name, o.name, .{ .name = &.{}, .edition = o.edition, .update = o.update, .stale = o.stale, .outdated = o.outdated });
                     continue;
                 }
                 for (r.files) |f| {
                     if (f.kind != .baked and f.kind != .source) continue;
                     if (of == .editions and f.edition == 0) continue;
-                    try putHeld(alloc, &by_name, library.stemOf(std.mem.span(f.name)), f.edition, f.update);
+                    try putHeld(alloc, &by_name, library.stemOf(std.mem.span(f.name)), .{ .name = &.{}, .edition = f.edition, .update = f.update });
                 }
             }
         }
@@ -807,27 +864,24 @@ pub const Sets = struct {
         return out;
     }
 
-    /// Add one cell to a heldCells map by its upper case name, keeping the
-    /// higher edition and update.
-    fn putHeld(alloc: std.mem.Allocator, by_name: *std.StringHashMapUnmanaged(Held), stem: []const u8, edition: u32, update: u32) !void {
+    /// Add the cell `new` to a heldCells map by the upper case name of `stem`. The
+    /// one of the higher edition and update stays, with all that belongs to it.
+    fn putHeld(alloc: std.mem.Allocator, by_name: *std.StringHashMapUnmanaged(Held), stem: []const u8, new: Held) !void {
         var buf: [64]u8 = undefined;
         if (stem.len == 0 or stem.len > buf.len) return;
         const upper = std.ascii.upperString(&buf, stem);
         const gop = try by_name.getOrPut(alloc, upper);
-        if (gop.found_existing) {
-            const had = gop.value_ptr;
-            if (edition > had.edition or (edition == had.edition and update > had.update)) {
-                had.edition = edition;
-                had.update = update;
-            }
-            return;
-        }
-        const name = alloc.dupe(u8, upper) catch |e| {
+        const name = if (gop.found_existing) gop.value_ptr.name else alloc.dupe(u8, upper) catch |e| {
             by_name.removeByPtr(gop.key_ptr);
             return e;
         };
+        if (gop.found_existing) {
+            const had = gop.value_ptr;
+            if (new.edition < had.edition or (new.edition == had.edition and new.update <= had.update)) return;
+        }
         gop.key_ptr.* = name;
-        gop.value_ptr.* = .{ .name = name, .edition = edition, .update = update };
+        gop.value_ptr.* = new;
+        gop.value_ptr.name = name;
     }
 
     pub fn freeHeld(alloc: std.mem.Allocator, cells: []Held) void {
@@ -967,7 +1021,7 @@ pub const Sets = struct {
     }
 
     /// One openable chart, with the dataset identity compose deduplicates on.
-    fn openableOf(self: *Sets, c: library.Cell, source: *const Identities) !Openable {
+    fn openableOf(self: *Sets, c: library.Cell, source: *const Identities, stale: bool) !Openable {
         const id = source.of(c);
         const path = try self.gpa.dupeSentinel(u8, c.path, 0);
         errdefer self.gpa.free(path);
@@ -976,6 +1030,8 @@ pub const Sets = struct {
             .name = try self.gpa.dupe(u8, library.stemOf(c.name)),
             .edition = id.edition,
             .update = id.update,
+            .stale = stale,
+            .outdated = c.facts.outdated,
         };
     }
 
@@ -986,6 +1042,20 @@ pub const Sets = struct {
         defer f.close(self.io);
         const st = f.stat(self.io) catch return null;
         return st.mtime.nanoseconds;
+    }
+
+    /// When a file came to its place, or null when it does not read. A copy and an
+    /// unpacked archive keep the old time of a file, so the time of its last change
+    /// of any kind counts too.
+    fn arrivalOf(self: *Sets, path: []const u8) ?i128 {
+        const st = std.Io.Dir.cwd().statFile(self.io, path, .{}) catch return null;
+        return @max(st.mtime.nanoseconds, st.ctime.nanoseconds);
+    }
+
+    /// True for a prepared chart without one of its updates. An old one gets a new
+    /// chart, so nobody has to look for its files.
+    fn lacks(c: library.Cell, stale: *const std.StringHashMap(void)) bool {
+        return c.facts.incomplete and !c.facts.outdated and !stale.contains(library.stemOf(c.name));
     }
 
     /// Where the shell would have put what it prepared from `path`, or null
@@ -1070,22 +1140,36 @@ pub const Sets = struct {
         var known = Identities.init(self.gpa, scan);
         defer known.deinit();
 
-        // The first cell to prepare of each stem, for the stale test below.
+        // The latest cell to prepare of each stem. A folder can hold two editions of
+        // a chart, and each one is prepared into the same file: only the latest is.
         var sources = std.StringHashMap(*const library.Cell).init(self.gpa);
         defer sources.deinit();
         for (scan.cells) |*o| {
             if (o.kind != .source and !archive) continue;
             const gop = sources.getOrPut(library.stemOf(o.name)) catch continue;
-            if (!gop.found_existing) gop.value_ptr.* = o;
+            if (!gop.found_existing or library.isLater(o.*, gop.value_ptr.*.*)) gop.value_ptr.* = o;
         }
+        // When the last update of each chart came to its place.
+        var keys = std.heap.ArenaAllocator.init(self.gpa);
+        defer keys.deinit();
+        var updated = std.StringHashMap(i128).init(keys.allocator());
+        if (prepared != null) for (scan.update_files) |file| {
+            const at = self.arrivalOf(file) orelse continue;
+            const key = library.family(keys.allocator(), file) catch continue;
+            const slot = updated.getOrPutValue(key, at) catch continue;
+            slot.value_ptr.* = @max(slot.value_ptr.*, at);
+        };
 
-        // The stems whose prepared chart is older than the cell it was made
-        // from. An update writes a new base cell beside the chart prepared
-        // from the edition before it, and that chart goes on drawing the old
-        // edition until it is prepared again. A chart of an older engine is
+        // The stems whose prepared chart is older than the files it was made
+        // from. A new edition writes the base cell again, and an update comes
+        // as a file beside it. The chart goes on drawing the state before it
+        // until it is prepared again. A chart of an older engine is
         // stale too, because it can miss a danger.
         var stale = std.StringHashMap(void).init(self.gpa);
         defer stale.deinit();
+        // Of these, the ones with a newer file.
+        var newer = std.StringHashMap(void).init(self.gpa);
+        defer newer.deinit();
         if (prepared) |p| {
             for ([_][]const library.Cell{ p.cells, p.raster }) |list| {
                 for (list) |c| {
@@ -1093,13 +1177,14 @@ pub const Sets = struct {
                     const o = sources.get(stem) orelse continue;
                     // A baked chart in an archive is only lifted out, so it
                     // would come out as old as before.
-                    if (c.facts.outdated and o.kind == .source) {
-                        stale.put(stem, {}) catch {};
-                        continue;
-                    }
+                    if (c.facts.outdated and o.kind == .source) stale.put(stem, {}) catch {};
                     const at = self.modifiedAt(c.path) orelse continue;
-                    const src = self.modifiedAt(o.path) orelse continue;
-                    if (src > at) stale.put(stem, {}) catch {};
+                    const base = self.arrivalOf(o.path) orelse continue;
+                    const update = updated.get(library.family(keys.allocator(), o.path) catch continue) orelse base;
+                    if (@max(base, update) > at) {
+                        stale.put(stem, {}) catch {};
+                        newer.put(stem, {}) catch {};
+                    }
                 }
             }
         }
@@ -1131,14 +1216,16 @@ pub const Sets = struct {
                     const id = known.of(c);
                     f.edition = id.edition;
                     f.update = id.update;
+                    f.incomplete = @intFromBool(lacks(c, &stale));
                     fill(library.File, found.addOne(fa) catch continue, f);
                 }
             }
         }
         for ([_][]const library.Cell{ scan.cells, scan.raster }) |list| {
-            for (list) |c| {
+            for (list) |*at_c| {
+                const c = at_c.*;
                 const stem = library.stemOf(c.name);
-                if (ready.contains(stem)) continue;
+                if (ready.contains(stem) or isEarlier(&sources, at_c)) continue;
                 var f = library.fileOf(fa, c) catch continue;
                 const id = known.of(c);
                 f.edition = id.edition;
@@ -1146,6 +1233,7 @@ pub const Sets = struct {
                 // A shell prepares this cell again, and the list holds the
                 // chart made from it as well.
                 f.stale = @intFromBool(stale.contains(stem));
+                f.incomplete = @intFromBool(lacks(c, &stale));
                 const at: u32 = @intCast(found.items.len);
                 fill(library.File, found.addOne(fa) catch continue, f);
                 if (c.kind == .source or c.kind == .raster_source or archive) todo.append(fa, at) catch {};
@@ -1160,14 +1248,17 @@ pub const Sets = struct {
         var hi: u8 = 0;
         var bands: [6]usize = @splat(0);
         var outdated: usize = 0;
+        var incomplete: usize = 0;
         // The prepared charts first, then whatever the source folder still
         // holds that they did not replace.
         if (prepared) |p| {
             for (p.cells) |c| {
                 if (c.kind == .source) continue;
                 charts += 1;
-                if (c.facts.outdated) outdated += 1;
-                openable.append(self.gpa, self.openableOf(c, &known) catch continue) catch {};
+                const stem = library.stemOf(c.name);
+                if (c.facts.outdated or stale.contains(stem)) outdated += 1;
+                if (lacks(c, &stale)) incomplete += 1;
+                openable.append(self.gpa, self.openableOf(c, &known, newer.contains(stem)) catch continue) catch {};
                 if (c.band >= 1 and c.band <= 6) {
                     if (lo == 0 or c.band < lo) lo = c.band;
                     if (c.band > hi) hi = c.band;
@@ -1178,14 +1269,16 @@ pub const Sets = struct {
                 if (c.kind != .raster_source) pictures += 1;
             }
         }
-        for (scan.cells) |c| {
-            if (ready.contains(library.stemOf(c.name))) continue;
+        for (scan.cells) |*at_c| {
+            const c = at_c.*;
+            if (ready.contains(library.stemOf(c.name)) or isEarlier(&sources, at_c)) continue;
             if (c.kind == .source or archive) {
                 unprepared += 1;
             } else {
                 charts += 1;
                 if (c.facts.outdated) outdated += 1;
-                openable.append(self.gpa, self.openableOf(c, &known) catch continue) catch {};
+                if (lacks(c, &stale)) incomplete += 1;
+                openable.append(self.gpa, self.openableOf(c, &known, false) catch continue) catch {};
             }
             if (c.band >= 1 and c.band <= 6) {
                 if (lo == 0 or c.band < lo) lo = c.band;
@@ -1226,6 +1319,9 @@ pub const Sets = struct {
             r.band_hi = hi;
             r.band_count = bands;
             r.outdated = outdated;
+            r.unread = scan.refused;
+            r.unknown = scan.unknown;
+            r.incomplete = incomplete;
             r.scanned = true;
             r.last_scan = number;
             // The agency when the charts agree on one, else the folder name.
@@ -1283,7 +1379,9 @@ const Identities = struct {
         for (source.cells) |o| {
             if (o.facts.edition == 0) continue;
             const slot = self.by_stem.getOrPut(library.stemOf(o.name)) catch continue;
-            if (!slot.found_existing) slot.value_ptr.* = .{ .edition = o.facts.edition, .update = o.facts.update };
+            const had: Identity = if (slot.found_existing) slot.value_ptr.* else .{};
+            if (o.facts.edition < had.edition or (o.facts.edition == had.edition and o.facts.update < had.update)) continue;
+            slot.value_ptr.* = .{ .edition = o.facts.edition, .update = o.facts.update };
         }
         return self;
     }
@@ -1297,6 +1395,12 @@ const Identities = struct {
         return self.by_stem.get(library.stemOf(c.name)) orelse .{};
     }
 };
+
+/// True for a source cell when the set has a later one of the same chart.
+fn isEarlier(sources: *const std.StringHashMap(*const library.Cell), c: *const library.Cell) bool {
+    const latest = sources.get(library.stemOf(c.name)) orelse return false;
+    return latest != c and latest.kind == .source and c.kind == .source;
+}
 
 /// The longest `refusalKey`: an 8 character name with room to spare, two u32s
 /// and a u64.
@@ -1731,6 +1835,105 @@ test "a cell written after its prepared chart is prepared again" {
     try t.expectEqual(@as(usize, 1), baked);
 }
 
+test "an update that comes beside a cell makes its chart stale, also with an old time" {
+    var f = try Fixture.init();
+    defer f.deinit();
+    const src = try f.folderNamed("Set A", &.{ "US5MD1MC.000", "US5MD1MC.001" });
+    defer t.allocator.free(src);
+    const root = try f.folderNamed("Prepared", &.{});
+    defer t.allocator.free(root);
+    try prepare(&f, "Set A", "US5MD1MC");
+
+    const s = try Sets.open(t.allocator, f.io, f.store, root, null);
+    defer s.close();
+    try t.expect(s.add(src));
+    settle(s);
+    try t.expectEqual(@as(usize, 0), s.all()[0].unprepared);
+
+    // A new time of the folder prepares nothing.
+    sleepMs(20);
+    try f.tmp.dir.writeFile(f.io, .{ .sub_path = "Set A/notes.txt", .data = "x" });
+    try t.expect(s.rescan(src));
+    settle(s);
+    try t.expectEqual(@as(usize, 0), s.all()[0].unprepared);
+
+    // A copy keeps the time of the file, which is before the chart was made.
+    try f.tmp.dir.writeFile(f.io, .{ .sub_path = "Set A/US5MD1MC.002", .data = "a new wreck" });
+    const file = try f.tmp.dir.openFile(f.io, "Set A/US5MD1MC.002", .{ .mode = .read_write });
+    try file.setTimestamps(f.io, .{ .modify_timestamp = .{ .new = .{ .nanoseconds = 0 } } });
+    file.close(f.io);
+    try t.expect(s.rescan(src));
+    settle(s);
+    try t.expectEqual(@as(usize, 1), s.all()[0].charts);
+    try t.expectEqual(@as(usize, 1), s.all()[0].unprepared);
+    try t.expectEqual(@as(usize, 1), s.all()[0].outdated);
+
+    // The chart made from it is right again, and the next update counts too.
+    sleepMs(20);
+    try prepare(&f, "Set A", "US5MD1MC");
+    try t.expect(s.rescan(src));
+    settle(s);
+    try t.expectEqual(@as(usize, 0), s.all()[0].unprepared);
+    try t.expectEqual(@as(usize, 0), s.all()[0].outdated);
+    sleepMs(20);
+    try f.tmp.dir.writeFile(f.io, .{ .sub_path = "Set A/US5MD1MC.003", .data = "x" });
+    try t.expect(s.rescan(src));
+    settle(s);
+    try t.expectEqual(@as(usize, 1), s.all()[0].unprepared);
+}
+
+test "an update or an edition with a folder of its own reaches the chart" {
+    var f = try Fixture.init();
+    defer f.deinit();
+    const src = try f.folderNamed("Set A", &.{});
+    defer t.allocator.free(src);
+    const root = try f.folderNamed("Prepared", &.{});
+    defer t.allocator.free(root);
+    const put = struct {
+        fn put(fx: *Fixture, comptime folder: []const u8, comptime file: []const u8) !void {
+            try fx.tmp.dir.createDirPath(fx.io, "Set A/US5MD1MC/" ++ folder);
+            try fx.tmp.dir.writeFile(fx.io, .{ .sub_path = "Set A/US5MD1MC/" ++ folder ++ "/" ++ file, .data = "x" });
+        }
+    }.put;
+    try put(&f, "1/0", "US5MD1MC.000");
+    try prepare(&f, "Set A", "US5MD1MC");
+
+    const s = try Sets.open(t.allocator, f.io, f.store, root, null);
+    defer s.close();
+    try t.expect(s.add(src));
+    settle(s);
+    try t.expectEqual(@as(usize, 0), s.all()[0].outdated);
+
+    // Each step comes after the chart was made, and makes it old one time.
+    inline for (.{
+        .{ "1/1", "US5MD1MC.001", "1/0" },
+        .{ "2/0", "US5MD1MC.000", "2/0" },
+        .{ "10/0", "US5MD1MC.000", "10/0" },
+        .{ "10/1", "US5MD1MC.001", "10/0" },
+    }) |step| {
+        sleepMs(20);
+        try put(&f, step[0], step[1]);
+        try t.expect(s.rescan(src));
+        settle(s);
+        try t.expectEqual(@as(usize, 1), s.all()[0].outdated);
+        try t.expectEqual(@as(usize, 1), s.all()[0].charts);
+        const list = s.toPrepare(src);
+        // The latest edition alone: each one is prepared into the same file.
+        try t.expectEqual(@as(usize, 1), list.len);
+        var buf: [1024]u8 = undefined;
+        const path = try std.fmt.bufPrint(&buf, "{s}", .{std.mem.span(list[0].path)});
+        std.mem.replaceScalar(u8, path, '\\', '/');
+        try t.expect(std.mem.endsWith(u8, path, step[2] ++ "/US5MD1MC.000"));
+
+        sleepMs(20);
+        try prepare(&f, "Set A", "US5MD1MC");
+        try t.expect(s.rescan(src));
+        settle(s);
+        try t.expectEqual(@as(usize, 0), s.all()[0].outdated);
+        try t.expectEqual(@as(usize, 0), s.toPrepare(src).len);
+    }
+}
+
 test "a set with nothing prepared still reports what it holds" {
     var f = try Fixture.init();
     defer f.deinit();
@@ -1875,6 +2078,20 @@ test "two sets holding one cell compose it once" {
     try t.expectEqual(@as(usize, 1), s.compose().len);
 }
 
+test "the newest copy of a chart decides alone if it is stale" {
+    const old: Sets.Held = .{ .name = &.{}, .edition = 27, .update = 9, .stale = true, .outdated = true };
+    const new: Sets.Held = .{ .name = &.{}, .edition = 28, .update = 0 };
+    for ([_][2]Sets.Held{ .{ old, new }, .{ new, old } }) |pair| {
+        var by_name = std.StringHashMapUnmanaged(Sets.Held).empty;
+        defer by_name.deinit(t.allocator);
+        for (pair) |h| try Sets.putHeld(t.allocator, &by_name, "us5md1mc", h);
+        const h = by_name.get("US5MD1MC").?;
+        defer t.allocator.free(h.name);
+        try t.expectEqual(@as(u32, 28), h.edition);
+        try t.expect(!h.stale and !h.outdated);
+    }
+}
+
 test "the managed set wins a cell the mariner also holds" {
     var f = try Fixture.init();
     defer f.deinit();
@@ -1969,6 +2186,27 @@ test "the managed mark is saved and read back" {
     settle(s);
     try t.expect(s.isManaged(dir));
     try t.expectEqual(@as(c_int, 1), s.all()[0].managed);
+}
+
+test "the generation moves with each change of what the sets hold" {
+    var f = try Fixture.init();
+    defer f.deinit();
+    const dir = try f.folder("NOAA");
+    defer t.allocator.free(dir);
+    const s = try f.open();
+    defer s.close();
+
+    const empty = s.generation();
+    try t.expect(s.add(dir));
+    try t.expect(s.generation() != empty);
+    settle(s);
+    const scanned = s.generation();
+    try t.expect(s.setManaged(dir, true));
+    try t.expect(s.generation() != scanned);
+    // Marking it twice changes nothing, so the generation stays.
+    const marked = s.generation();
+    try t.expect(!s.setManaged(dir, true));
+    try t.expectEqual(marked, s.generation());
 }
 
 test "a baked chart reports the edition of the cell it was made from" {
@@ -2330,6 +2568,47 @@ test "a chart of an older engine draws, and is made again when its source is her
     return error.NoRow;
 }
 
+/// An engine that finds each prepared chart without one of its updates.
+fn gapEngine(ctx: ?*anyopaque, alloc: std.mem.Allocator, path: []const u8, out: *std.ArrayList(library.InventoryRow)) bool {
+    if (!olderEngine(ctx, alloc, path, out)) return false;
+    const row = &out.items[out.items.len - 1];
+    row.incomplete = row.outdated;
+    row.outdated = false;
+    return true;
+}
+
+test "a chart that lacks an update is counted, and one with a newer file is only old" {
+    var f = try Fixture.init();
+    defer f.deinit();
+    const src = try f.folderNamed("Set A", &.{"US5MD1MC.000"});
+    defer t.allocator.free(src);
+    const root = try f.folderNamed("Prepared", &.{});
+    defer t.allocator.free(root);
+    sleepMs(20);
+    try prepare(&f, "Set A", "US5MD1MC");
+    // The place that `olderEngine` names
+    try f.tmp.dir.writeFile(f.io, .{ .sub_path = "Prepared/Set A/US5MD1MC.pmtiles", .data = "x" });
+
+    const s = try Sets.open(t.allocator, f.io, f.store, root, gapEngine);
+    defer s.close();
+    try t.expect(s.add(src));
+    settle(s);
+    try t.expectEqual(@as(usize, 1), s.all()[0].charts);
+    try t.expectEqual(@as(usize, 1), s.all()[0].incomplete);
+    for (s.files(src)) |file| try t.expectEqual(@as(c_int, @intFromBool(file.kind == .baked)), file.incomplete);
+    try t.expectEqual(@as(usize, 0), s.all()[0].outdated);
+    // To make it again from the same files gives the same chart.
+    try t.expectEqual(@as(usize, 0), s.all()[0].to_prepare);
+
+    // The files came again: now there is something to do.
+    sleepMs(20);
+    try f.tmp.dir.writeFile(f.io, .{ .sub_path = "Set A/US5MD1MC.000", .data = "the whole chart" });
+    try t.expect(s.rescan(src));
+    settle(s);
+    try t.expectEqual(@as(usize, 0), s.all()[0].incomplete);
+    try t.expectEqual(@as(usize, 1), s.all()[0].outdated);
+}
+
 test "a set counts its vector charts by band, prepared or not" {
     var f = try Fixture.init();
     defer f.deinit();
@@ -2556,6 +2835,43 @@ fn oneBakedEntry(
         .bytes = 900,
     }) catch return false;
     return true;
+}
+
+/// An inventory of a good chart, one that was cut off, an encrypted one, and a text.
+fn oneCutOff(
+    _: ?*anyopaque,
+    alloc: std.mem.Allocator,
+    path: []const u8,
+    out: *std.ArrayList(library.InventoryRow),
+) bool {
+    const Entry = struct { []const u8, library.InventoryKind };
+    for ([_]Entry{ .{ "US5MD1MC.pmtiles", .baked }, .{ "US5MD2MC.000", .other }, .{ "US5MD3MC.000", .other }, .{ "CATALOG.031", .other }, .{ "US5MD1MC.TXT", .other } }) |r| {
+        out.append(alloc, .{
+            .path = std.fmt.allocPrint(alloc, "{s}/{s}", .{ path, r[0] }) catch return false,
+            .name = alloc.dupe(u8, "") catch return false,
+            .kind = r[1],
+            .bytes = 900,
+        }) catch return false;
+    }
+    return true;
+}
+
+test "a chart that was cut off is counted, and an encrypted one apart from it" {
+    var f = try Fixture.init();
+    defer f.deinit();
+    const dir = try f.folder("Set");
+    defer t.allocator.free(dir);
+    try f.tmp.dir.writeFile(f.io, .{ .sub_path = "Set/US5MD2MC.000", .data = "01582" });
+    try f.tmp.dir.writeFile(f.io, .{ .sub_path = "Set/US5MD3MC.000", .data = "\x8f\x02 locked" });
+    const s = try Sets.open(t.allocator, f.io, f.store, "", oneCutOff);
+    defer s.close();
+    try t.expect(s.add(dir));
+    settle(s);
+    const row = s.all()[0];
+    try t.expectEqual(@as(usize, 1), row.charts);
+    try t.expectEqual(@as(usize, 1), row.refused);
+    try t.expectEqual(@as(usize, 1), row.unknown);
+    try t.expectEqual(@as(usize, 0), row.to_prepare);
 }
 
 test "a zip's baked chart is listed to prepare until it is lifted" {

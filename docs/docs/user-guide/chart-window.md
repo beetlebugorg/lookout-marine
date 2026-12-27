@@ -6,54 +6,140 @@ sidebar_position: 2
 
 # Chart window
 
-The chart fills the window and the controls float in the corners. Everything
-between them is chart: a drag there pans, even close to a button.
+The chart fills the window. A bar at the bottom has the numbers of your boat. It is
+always there. Everything else on the chart is small and stays at the edges.
 
-![The chart window on macOS](../img/macos-day.webp)
+## Finding the parts of the window
 
-## Reading the numbers along the bottom
+![The chart window, with a number at each part](../img/window-parts.svg)
 
-![The readout capsule](../img/detail/readout-capsule.webp)
+1. **Scale.** The bar is as long as the distance beside it. Press it to choose another
+   scale.
+2. **Back to boat.** Shows your boat, and keeps it on the screen.
+3. **Position.** Where your boat is. Press it to copy it, to send it, or to show a code that
+   another phone reads with its camera. With no boat it shows **Connect a position**.
+4. **Speed.** Over the ground, in knots.
+5. **Depth.** As your depth sounder sends it. Most send the water under the sensor, and
+   not under the keel.
+6. **Course.** Over the ground, in degrees from true north. When your boat sends the wind,
+   the wind stands beside it.
+7. **Menu.** Your charts, your instruments, the colors for the night, all settings, and
+   the other commands.
+8. **Compass.** The needle points north. Press it, and north is up again.
+9. **Zoom buttons.** One step closer, or one step away. A narrow window begins without
+   them: use two fingers. You can [put them into the bar](#choosing-the-numbers-in-the-bar),
+   and also take them out.
 
-- **Band.** The kind of chart you are on: Berthing, Harbor, Approach, Coastal,
-  General or Overview.
-- **Scale**, in blue. Click it to [go to a scale](moving-the-chart.md#going-to-a-scale).
-- **Zoom.** How far in you are. It is finer than the scale, and it is the quick
-  way to return to the same view twice.
-- **Position.** Under the pointer while you hover, otherwise the centre of the
-  view. A touch screen has nothing to hover with, so a tablet and a phone always
-  state the centre.
-- **Overscale**, in amber. The chart is magnified past its survey. `×1.4` means
-  you are looking 1.4 times closer than the data supports. What you see is
-  larger, not more accurate.
+**Back to boat** is blue when a press brings the chart back to your boat. While the chart
+follows your boat, the button is quiet. The right end of the thin line at the foot shows
+one thing that Lookout tells you, such as **Old charts can miss a danger**. On a Mac, the menu bar
+of the system has the commands too.
 
-A phone hides the band and sets the type smaller. Position and scale always stay.
+## Reading a number that is old
 
-## Using the corner buttons
+A number that your boat sent some time ago shows a clock and its age. After two
+minutes it becomes a dash.
 
-![The zoom and settings bubbles](../img/detail/zoom-settings.webp)
+With no boat data, the bar shows **Connect a position**. Press it to
+[connect your instruments](instrument-connections.md).
 
-- **Search**, top left. Go to a position.
-- **North**, top right. It points north as you turn the chart. Click it to
-  square the chart up again.
-- **Plus and minus**, bottom right. One zoom step about the centre.
-- **Gear**, bottom right. [Mariner settings](mariner-settings.md).
+When the position stops, the bar shows for how long, such as **No position for 40 s**.
+It never shows an old position.
 
-## Judging distance with the scale bar
+After half a minute without a position, an alarm sounds: **No position**. Lookout
+cannot warn you of a ship until the position is back. Press **OK** to end the tone,
+and look at the [state of the connection](instrument-connections.md#reading-the-state-of-a-connection).
+No alarm comes when you switch the connection off, or never had one.
+A GPS that hangs, and sends the same time and place again and again, counts as silent.
+When the position comes back before you press **OK**, the alarm stays, with
+the words **The position was lost**.
 
-![The scale bar](../img/detail/scale-bar.webp)
+## Using the menu
 
-A round distance at the current scale, in the bottom left corner.
+Press the three lines at the right end of the bar.
 
-## Identifying a feature
+- **Charts.** Your charts, the charts of NOAA, and online charts.
+- **Boat data.** The connections to your instruments.
+- **Night** or **Day.** Changes the colors at once.
+- **Settings.** All [settings](mariner-settings.md).
+- **Change this bar.** Your choice of the numbers.
 
-Click or tap a feature. The report lists each object under the cursor and the
-chart cell it came from.
+## Choosing the numbers in the bar
+
+1. Press the three lines in the bar, then **Change this bar**. What is not in the bar
+   stands above it.
+2. Drag a number or the zoom buttons into the bar, out of it, or to another place in it. A
+   press does it too.
+3. Press **Done**.
+
+Lookout remembers your choice. **Automatic** gives it back to the app: it shows what your
+boat sends and what has room.
+
+## Judging distance and scale
+
+The thin line at the foot of the bar has a small bar with a round distance. Beside it is
+the scale, such as 1:11,406, and the kind of chart, such as Harbor. In a narrow window a
+card above the bar has only the distance. Press the scale to
+[go to another one](moving-the-chart.md#going-to-a-scale).
+
+**Zoomed in ×1.4 past the survey** means that the chart is shown 1.4 times larger
+than its survey supports. What you see is larger, not more accurate.
+
+## Using a small window or a phone
+
+A narrow window has the position below the numbers. After 15 seconds with no touch the
+position slides away, and the chart has its room. The numbers stay. Swipe up on the bar,
+or press it, and the position is back. Swipe down, and it goes at once. While your boat
+has no position, that stays on the screen.
+
+![The window of a phone, with a number at each part](../img/phone-parts.svg)
+
+1. **Lookout line.** Names what lies under the cross. Press it for the report.
+2. **Cross.** Move the chart until a thing is under it, or tap the thing.
+3. **Scale.** The bar is as long as the distance beside it. Press the card to choose
+   another scale.
+4. **Numbers.** Speed, depth, and course, or the numbers that you choose.
+5. **Position.** Of the cross or of your boat. The word before it shows which.
+6. **Menu.** Charts, Boat data, Night, Settings, and more.
+7. **Compass.** The needle points north. Press it, and north is up again.
+8. **Back to boat.** Shows your boat, and keeps it on the screen.
+
+## Letting the screen rest
+
+On a screen that is always on, press F11 for the whole screen. After three minutes with no
+touch, only the chart, its scale, and the numbers of your boat stay.
+
+![The screen at rest, with the boat and its numbers](../img/rest.webp)
+
+Touch the screen, and all buttons come back. An alarm or a lost position brings them back at
+once. An open page or report waits ten minutes.
+
+The screen does not rest while your boat is outside of the picture.
+
+## Asking what is on the chart
+
+With a mouse, press the right button and choose **What is here?**
+
+With a finger, tap the place. The chart brings it under the cross in the middle,
+and a line at the top names it. Press that line, and it grows into the report. Pull the
+report down to see the rest. Push it up to close it.
+
+A finger that rests on the chart opens a small card with the same name, and moves
+nothing.
+
+![The report of a depth area](../img/report.webp)
+
+The report lists what the chart knows about the object, and which chart it comes from. **Next** goes to the other objects at this place, with a count.
+**Data of the chart** shows the values as they are in the file. **Copy** copies
+the whole report as text.
+
+## Dropping a marker
+
+Press the right button, or let a finger rest, and choose **Drop a marker**. It
+gets a name at once. Open the menu on the marker to rename or remove it.
 
 ## Waiting while the chart loads
 
-The first start prepares the chart symbols and takes a few seconds. Later starts
-skip that work. While a library opens, the app states what it is doing.
-
-When you pan into new water, a small pill appears at the top. The chart stays
-live while the new area fills in.
+The first start prepares the symbols of the chart and takes a few seconds. Later
+starts skip that work. A line at the top shows the progress. You can move the
+chart meanwhile.

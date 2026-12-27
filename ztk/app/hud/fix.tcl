@@ -1,144 +1,150 @@
-# The position: that of the boat, and if a person can trust it, or that of the
-# cross while it shows. The word "Boat" or "Cross" stands before it, because the
-# one must never look like the other.
+# The position in the bar: that of the boat, and if a person can trust it, or that of
+# the cross while it shows. The word "Boat" or "Cross" stands above it, because the one
+# must never look like the other.
 #
-#   hud::fix W                     makes the frame W with .name, .who, .value, and
-#                                  .far, the way from the boat to the cross
-#   hud::fixform FORM              "line", "column" (two lines below the word), or
-#                                  "stack" (a line, and .far below it)
+#   hud::fix W                     makes the frame W with .who, .far (the way from the
+#                                  boat to the cross), and .text with the two lines
 #   hud::lost                      "No position for 40 s", or "" when it is not lost
+#   hud::written                   the position as the core writes it, or ""
 #
-# With a position, a press copies it. When the source is silent, the time since
-# then stands in its place, and never an old position: a boat length matters
-# here. With no source it is a button that opens "Boat data". Each form has the
-# same size, so nothing moves when the position goes.
+# The position is a table, so a person reads down as well as across: the degrees stand
+# below the degrees, the minutes below the minutes, and the letters below each other.
+# All of it is one text, so a screen reader says it as one: the digits of Inter are all
+# as wide as the space U+2007, which fills a place with no digit.
+#
+# A press on it opens the panel of the position (app/hud/here.tcl). When the source is
+# silent, the time since then stands in its place, and never an old position: a boat
+# length matters here. With no source a press opens "Boat data".
 
 namespace eval hud {
     variable fix ""
-    variable shape ""
     # none, lost, or live, and "" before the first look
     variable fixed ""
-    # What the button says now: live, lost, or none
-    variable said ""
-    # When the position was lost. The core waits 5 seconds before it says so.
-    variable since 0
+    variable written ""
+    # When the last position came, on two clocks
+    variable since {0 0}
+    # The least age of a position that is lost: the core waits that long.
     variable silent 5
     variable clock ""
-    # With no source of a position: the words, and what a press does
-    variable nowhere {"Connect a position" {page::open "Boat data"}}
+    # With no source of a position: the words in two lines, and the name
+    variable nowhere {"Connect\na position" "Connect a position"}
 }
 
 proc hud::fix {w} {
     variable fix $w
     variable fixed ""
-    variable said ""
-    variable shape ""
+    variable written ""
     frame $w
-    ztk::class $w add clear
-    foreach {part class} {name name who name far name} { label $w.$part; ztk::class $w.$part add $class }
-    button $w.value -justify left -anchor w
-    ztk::class $w.value add fix
-    # In a column each form is as wide as a position.
-    frame $w.room -width 146 -height 0
-    ztk::class $w.room add clear
+    ztk::class $w add fix
+    foreach {part class} {who name far far} { label $w.$part; ztk::class $w.$part add $class }
+    label $w.text -justify left -anchor w -takefocus 1
+    ztk::class $w.text add place
+    grid $w.who -row 0 -column 0 -sticky w
+    grid $w.far -row 0 -column 1 -sticky w -padx {8 0}
+    grid $w.text -row 1 -column 0 -columnspan 2 -sticky w
+    grid columnconfigure $w 1 -weight 1
+    foreach p [list $w $w.who $w.far $w.text] { bindtags $p [linsert [bindtags $p] 1 HudFix]; $p configure -cursor hand2 }
     app::on $w <<LookoutBoat>> hud::Fix
     app::on $w <<HudCross>> hud::Fix
-    fixform line
+    Fix
+}
+# A finger that slides away from it and lifts there wants something else.
+bind HudFix <ButtonRelease-1> { if {%x >= 0 && %y >= 0 && %x < [winfo width %W] && %y < [winfo height %W]} hud::Pressed }
+bind HudFix <Key-space> hud::Pressed
+bind HudFix <Key-Return> hud::Pressed
+
+proc hud::Pressed {} {
+    variable written
+    if {[change::on]} return
+    if {$written eq ""} { page::open "Boat data" } else { here::show }
+}
+proc hud::written {} { variable written; return $written }
+
+# Seconds of a clock that nobody can set. It can stand still while the computer
+# sleeps, so the time with no position is what the longer of the two clocks gives.
+proc hud::Even {} { expr {[clock monotonic] / 1000000} }
+proc hud::Away {} {
+    variable since
+    lassign $since seconds even
+    expr {max([clock seconds] - $seconds, [Even] - $even)}
 }
 
-proc hud::fixform {form} {
-    variable fix
-    variable shape
-    if {$form eq $shape} return
-    set shape $form
-    if {$form eq "column"} {
-        grid forget $fix.who $fix.far
-        grid $fix.name -row 0 -sticky w -padx 8
-        grid $fix.value -row 1 -column 0 -sticky w
-        grid $fix.room -row 2
-    } else {
-        grid forget $fix.name $fix.room
-        grid $fix.who -row 1 -column 0 -padx {9 0}
-        grid $fix.value -row 1 -column 1 -sticky w
-        if {$form eq "stack"} { grid $fix.far -row 2 -column 1 -sticky w -padx 6 } else { grid $fix.far -row 1 -column 2 -sticky "" -padx 0 }
-    }
-    app::class $fix.value [expr {$form eq "column" ? "add" : "remove"}] column
-    Fix
+# When the last position came. The core knows its age, so this is right too when
+# the window stood still and heard of the loss late.
+proc hud::Last {age} {
+    variable silent
+    set age [expr {max($silent, int($age))}]
+    list [expr {[clock seconds] - $age}] [expr {[Even] - $age}]
 }
 
 proc hud::lost {} {
     variable fixed
-    variable since
-    expr {$fixed eq "lost" ? "No position for [Age [expr {[clock seconds] - $since}]]" : ""}
+    expr {$fixed eq "lost" ? "No position for [Age [Away]]" : ""}
+}
+
+# "38°58.212'N  076°27.978'W" in two lines with columns. A chart has the zero before 76,
+# and here it only moves the numbers apart. Another text of the core stays as it is.
+proc hud::Table {text} {
+    if {![regexp {^(\d+)°([\d.]+)'([NS])\s+(\d+)°([\d.]+)'([EW])$} $text -> a b c d e f]} { return $text }
+    set a [scan $a %d]
+    set d [scan $d %d]
+    set most [expr {max([string length $a], [string length $d])}]
+    set lines [lmap {deg min side} [list $a $b $c $d $e $f] { string cat [string repeat \u2007 [expr {$most - [string length $deg]}]] "$deg° $min' $side" }]
+    join $lines \n
 }
 
 proc hud::Fix {} {
     variable fix
     variable fixed
-    variable shape
     variable since
-    variable silent
     variable clock
+    variable written
     after cancel $clock
     set now [::lookout::boat position]
+    # Each time, as the core gives a value only from the second ask on.
+    set last [lindex [::lookout::boat value navigation.position] 0]
     set before $fixed
     set fixed [dict get $now state]
-    set b $fix.value
-    set who ""
     if {$fixed eq "lost" && $before ne "lost"} {
-        set since [expr {[clock seconds] - $silent}]
+        set since [Last [dict getdef $last age 0]]
         ztk::announce "No position"
     } elseif {$fixed eq "live" && $before eq "lost"} { ztk::announce "The position is back" }
+    set who Boat
+    set far ""
+    set at ""
+    set state $fixed
     switch $fixed {
         live {
-            set text [::lookout::format position [dict get $now lon] [dict get $now lat]]
-            set name "Position of the boat, $text"
-            set do [list chart::CopyText $text]
-            set who Boat
+            set at [::lookout::format position [dict get $now lon] [dict get $now lat]]
+            set name "Position of the boat, $at"
         }
         lost {
-            set text [lost]
+            set text [string map {" for" "\nfor"} [lost]]
             set name "No position of the boat"
-            set do {page::open "Boat data"}
             # The next look is when the age in words changes, not each second.
-            set old [expr {[clock seconds] - $since}]
+            set old [Away]
             set step [expr {$old < 60 ? 5 : $old < 3600 ? 60 : 3600}]
             set clock [after [expr {($step - $old % $step) * 1000}] hud::Fix]
         }
         none {
-            lassign $::hud::nowhere text do
-            set name $text
+            lassign $::hud::nowhere text name
         }
     }
-    set far ""
-    set state $fixed
     if {$::hud::where ne ""} {
-        lassign $::hud::where text far
+        lassign $::hud::where at far
+        # A boat with no position has no distance, for the eye and for a screen reader.
+        if {$fixed ne "live"} { set far "" }
         set who Cross
-        set state live
-        set name "Position of the cross, $text[expr {$far eq "" ? "" : ", $far from the boat"}]"
-        set do [list chart::CopyText $text]
+        set state cross
+        set name "Position of the cross, $at[expr {$far eq "" ? "" : ", $far from the boat"}]"
         if {$fixed eq "lost"} { set far "Boat unknown" }
-        # A phone of 320 points has room for the distance.
-        if {"slim" in [ztk::class .]} { set far [expr {$fixed eq "lost" ? "" : [lindex [split $far ,] 0]}] }
     }
-    # At rest a press on the line shows the buttons.
-    if {$::hud::arranged ne "" && $state eq "live"} { set do screen::turn }
-    foreach w {name who} { Set $fix.$w -text $who }
+    set written $at
+    Set $fix.who -text $who
     Set $fix.far -text $far
-    # With nothing to say below it, the position is in the middle of the bar.
-    if {$shape eq "stack"} { if {$far eq ""} { grid remove $fix.far } else { grid $fix.far } }
-    # Two spaces, so that nobody reads the two numbers as one.
-    set text [string map [expr {$shape eq "column" ? {"N " "N\n" "S " "S\n" " for" "\nfor" " a p" " a\np"} : {"N " "N  " "S " "S  "}}] $text]
-    Set $b -text $text
-    Set $b -command $do
-    if {[dict get [ztk::accessible $b] -name] ne $name} { ztk::accessible $b -name $name }
-    if {$fixed ne $before} Arranged
-    variable said
-    if {$said eq $state} return
-    set said $state
-    app::class $b [expr {$state eq "lost" ? "add" : "remove"}] lost
-    app::class $b [expr {$state eq "none" ? "add" : "remove"}] connect
-    # With an image and -compound none, the text would not show.
-    if {$state eq "lost"} { $b configure -image icon-clock -compound left } else { $b configure -image "" -compound none }
+    if {$at ne ""} { set text [Table $at] }
+    Set $fix.text -text $text
+    if {[dict get [ztk::accessible $fix.text] -name] ne $name} { ztk::accessible $fix.text -role button -name $name }
+    foreach c {cross lost none} { foreach w [list $fix.who $fix.far $fix.text] { app::class $w [expr {$state eq $c ? "add" : "remove"}] $c } }
+    if {$at ne "" && [here::shown]} here::Again
 }

@@ -44,7 +44,7 @@ namespace eval demo {
     variable marked {}
     # 0 in the first round, and one more with each new one
     variable round 0
-    variable words {start 3 way {} boat 2 speed 2 back 1 move 3 zoom 2 tap {1 2} try 1 wait 1}
+    variable words {start 3 way {} boat 2 speed 2 back 1 move 3 zoom 2 tap {1 2} try 1 swipe 2 wait 1}
     # finger or mouse, or "" for the one that fits the window
     variable form ""
     variable pointer {}
@@ -71,7 +71,8 @@ proc demo::Read {file} {
         set counts [dict get $words $word]
         set count [llength $args]
         if {$counts ne "" ? $count ni $counts : $count < 4 || $count % 2} { error "$file, line $n: wrong count of words for \"$word\"" }
-        if {$word ni {tap try} || $count == 2} {
+        if {$word eq "swipe" ? ![string is double -strict [lindex $args 1]] : 0} { error "$file, line $n: \"[lindex $args 1]\" is no number" }
+        if {$word ni {tap try swipe} || ($word eq "tap" && $count == 2)} {
             foreach x $args { if {![string is double -strict $x]} { error "$file, line $n: \"$x\" is no number" } }
         }
         lappend out [list $n $only $word {*}$args]
@@ -125,10 +126,52 @@ proc demo::Wait {ms} {
     while {[set left [expr {$end - [Now]}]] > 0} { Later [expr {round(min($left, 100))}] }
 }
 
+# The sign "Demo" covers no words. It stands below the compass, or at the next of
+# its places that is free. On a screen at rest it goes to and fro with the card, as
+# a thing that stands still leaves its shadow on some panels.
+proc demo::Sign {} {
+    if {![winfo exists .demomark]} return
+    set wide [winfo reqwidth .demomark]
+    set high [winfo reqheight .demomark]
+    set all [winfo width .]
+    set taken {}
+    foreach w [winfo children .] {
+        if {$w in {.chart .ripple .rest .splash} || [string match .demo* $w] || ![winfo ismapped $w]} continue
+        set x [expr {[winfo rootx $w] - [winfo rootx .]}]
+        set y [expr {[winfo rooty $w] - [winfo rooty .]}]
+        dict set taken $w [list $x $y [expr {$x + [winfo width $w]}] [expr {$y + [winfo height $w]}]]
+    }
+    set places {}
+    set card [expr {[dict exists $taken .scale] ? ".scale" : ".bar"}]
+    if {[dict exists $taken .compass]} {
+        lassign [dict get $taken .compass] x0 y0 x1 y1
+        lappend places [list [expr {$x1 - $wide}] [expr {$y1 + 8}]]
+    } else { lappend places [list [expr {$all - $wide - 12}] 12] }
+    if {[dict exists $taken $card]} {
+        lassign [dict get $taken $card] x0 y0 x1 y1
+        # The card at rest can be at the top, and then the sign is beside its scale.
+        set above [expr {$y0 - $high - 8 < 4 ? [list [expr {$x1 + 8}] [expr {($y0 + $y1 - $high) / 2}]] : [list $x0 [expr {$y0 - $high - 8}]]}]
+        set places [expr {[info commands ::rest::state] ne "" && [::rest::state] eq "rest" ? [list $above {*}$places] : [list {*}$places $above]}]
+    }
+    lappend places [list [expr {($all - $wide) / 2}] 10] [list 12 12]
+    foreach at $places {
+        lassign $at x y
+        set free 1
+        dict for {w b} $taken {
+            lassign $b x0 y0 x1 y1
+            if {$x < $x1 && $x + $wide > $x0 && $y < $y1 && $y + $high > $y0} { set free 0; break }
+        }
+        if {$free} { place .demomark -x $x -y $y -anchor nw; return }
+    }
+    # A page over the whole window leaves no place, and there it stays.
+    if {[winfo manager .demomark] eq ""} { place .demomark -x [lindex $places 0 0] -y [lindex $places 0 1] -anchor nw }
+}
+
 proc demo::Later {ms} {
     # A message that came meanwhile goes below the cover.
     if {[winfo exists .democover]} { raise .democover; raise .demomark }
     if {[winfo exists .splash]} { raise .splash }
+    Sign
     variable next [after $ms [info coroutine]]
     yield
 }
@@ -233,8 +276,6 @@ proc demo::do-start {lat lon zoom} {
     }
     Whole
     Clear
-    # The line of the lookout has the top of a small screen.
-    if {[Is finger]} { place .demomark -relx 0 -x 12 -y 72 -anchor nw }
     Cover 0
 }
 
@@ -430,7 +471,48 @@ proc demo::do-tap {args} {
         Menu $x $y
         return
     }
-    Press {*}[Middle [Seen [lindex $args 0]]]
+    set name [lindex $args 0]
+    if {$name in {Charts "Boat data" Night Day Settings} && [Control $name] eq "" && [Control Menu] ne ""} { Entry $name; return }
+    Press {*}[Middle [Seen $name]]
+}
+
+# A line of the menu that the button in the bar opens
+proc demo::Entry {name} {
+    set button [Control Menu]
+    if {[tk windowingsystem] eq "aqua"} {
+        # The menu is one of the system there, and no part of this window. So the
+        # line does its work with no finger on it.
+        set m $button.m
+        destroy $m
+        menu::new $m
+        menu::fill $m
+        Wait 400
+        $m invoke [Line $m $name]
+        destroy $m
+        Wait 400
+        return
+    }
+    Press {*}[Middle $button]
+    set m $button.m
+    Open $m "no menu above the bar"
+    Wait 700
+    set n [Line $m $name]
+    lassign [Middle $m] x
+    set top [$m yposition $n]
+    set end [expr {$n == [$m index end] ? [winfo height $m] : [$m yposition [expr {$n + 1}]]}]
+    Press $x [expr {[winfo rooty $m] - [winfo rooty .] + ($top + $end) / 2}]
+}
+proc demo::Line {m name} {
+    for {set i 0} {$i <= [$m index end]} {incr i} { if {[$m type $i] ne "separator" && [$m entrycget $i -label] eq $name} { return $i } }
+    error "the menu has no \"$name\" now"
+}
+# Waits until the menu M is there.
+proc demo::Open {m why} {
+    set end [expr {[Now] + 4000}]
+    while {![winfo exists $m] || ![winfo viewable $m] || [winfo width $m] < 9} {
+        if {[Now] > $end} { error $why }
+        Later 50
+    }
 }
 
 proc demo::Aim {lat lon} {
@@ -466,11 +548,7 @@ proc demo::Menu {x y} {
     Wait 90
     Mouse release $x $y 3
     set m .chart.menu
-    set end [expr {[Now] + 4000}]
-    while {![winfo exists $m] || ![winfo viewable $m] || [winfo width $m] < 9} {
-        if {[Now] > $end} { error "no menu of the chart at $x $y" }
-        Later 50
-    }
+    Open $m "no menu of the chart at $x $y"
     Wait 500
     lassign [Middle $m] mx
     Press $mx [expr {[winfo rooty $m] - [winfo rooty .] + [$m yposition 0] + 12}]
@@ -481,10 +559,6 @@ proc demo::Seen {name} {
     set end [expr {[Now] + 4000}]
     while {[set w [Control $name]] eq ""} {
         if {[Now] > $end} { error "a person sees no \"$name\" now" }
-        # On a small screen it can be behind the button for the others, which close
-        # by themselves after a while.
-        set more [Control "Show the buttons"]
-        if {$more ne "" && ![string match "*: *" $name]} { Press {*}[Middle $more]; Wait 700; continue }
         Later 50
     }
     # A person reads it first.
@@ -495,6 +569,21 @@ proc demo::Seen {name} {
 proc demo::do-try {name} {
     set w [Control $name]
     if {$w ne ""} { Press {*}[Middle $w] }
+}
+
+# The finger goes POINTS down from the control NAME, or up with a minus.
+proc demo::do-swipe {name points} {
+    if {[Is mouse] || abs($points) < 12} return
+    lassign [Middle [Seen $name]] x y
+    Touch down 90 $x $y
+    # The app gets the press only with the first real move, so the circle is away
+    # until then: it would take the press.
+    place forget .demofinger90
+    update idletasks
+    Touch move 90 $x [expr {$y + ($points < 0 ? -12 : 12)}]
+    Glide 260 stop { Touch move 90 $x [expr {$y + $points * max($t, 12.0 / abs($points))}] }
+    Touch up 90 $x [expr {$y + $points}]
+    Wait 400
 }
 
 proc demo::do-wait {seconds} {
@@ -805,6 +894,6 @@ bind all <Button> {+demo::Real %b}
 demo::Cover 1
 label .demomark -text "Demo"
 ztk::class .demomark add demomark
-place .demomark -relx .5 -y 10 -anchor n
+demo::Sign
 raise [expr {[winfo exists .splash] ? ".splash" : ".demomark"}]
 after 0 { coroutine demo::Player demo::play }

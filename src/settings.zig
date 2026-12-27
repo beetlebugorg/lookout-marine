@@ -21,15 +21,17 @@
 //! produce: both read the file, both write it, and the second write loses the
 //! first one's group.
 //!
-//! A FILE THAT WILL NOT PARSE is set aside as `<name>.broken` before an empty
-//! store replaces it. The next write overwrites the live file either way. The
-//! copy keeps a mariner's library recoverable.
+//! A FILE THAT WILL NOT PARSE is set aside as `<name>.broken-<ms>-<n>` before an
+//! empty store replaces it, so each damaged copy stays and a mariner's library
+//! is recoverable. `aside` names the copy for the shell to say so. When the file
+//! can not be set aside, the store never writes, and the file stays as it is.
 
 const std = @import("std");
 
 const Lock = @import("lock.zig").Lock;
 const clock = @import("clock.zig");
 const atomicfile = @import("atomicfile.zig");
+const jsonString = @import("markers.zig").jsonString;
 
 /// The groups a shell writes. The names are the file's, so a shell that names
 /// its own group here is naming it for every shell.
@@ -48,10 +50,16 @@ pub const file_name = "settings.json";
 /// seconds while the mariner is moving, and one file write a second is plenty.
 pub const coalesce_ms: i64 = 1000;
 
+/// How long after a write that failed the next one comes.
+const retry_ms: i64 = 5_000;
+
 /// What a value was written as. A scalar is held as the text it stands for and
 /// the kind says how it is written and read back, so a number comes back a
 /// number rather than a quoted string. A list holds its items.
-const Kind = enum { text, number, flag, list };
+///
+/// `other` is JSON that this version has no name for: a newer one wrote it. No
+/// read sees it, and it goes back into the file as it was.
+const Kind = enum { text, number, flag, list, other };
 
 const Entry = struct {
     key: [:0]u8,
@@ -81,6 +89,8 @@ pub const Store = struct {
     path: [:0]u8,
     mu: Lock = .{},
     groups: std.ArrayList(Group) = .empty,
+    /// What stands beside the groups and is none, as `other`.
+    beside: Group = .{ .name = @constCast("") },
 
     /// Everything a read hands out lives here, and it is reset by the next
     /// write. That is the borrow contract the header states.
@@ -89,9 +99,13 @@ pub const Store = struct {
     /// When the oldest unwritten change was made. Null when nothing is
     /// waiting.
     dirty_at: ?i64 = null,
-    /// Set when a write to the file failed, so `flush` says so once rather
-    /// than on every change.
-    said_write_failed: bool = false,
+    /// True from a write that failed to the next one that works.
+    write_failed: bool = false,
+    /// False while a file is there that did not read and could not be moved: a
+    /// write would land on it.
+    may_write: bool = true,
+    /// The copy that `load` made of a damaged file, else null.
+    aside: ?[:0]u8 = null,
 
     /// Open the store under `dir`, reading `settings.ini` if it is there. The
     /// directory is made at the first write, so a shell that only reads leaves
@@ -117,8 +131,10 @@ pub const Store = struct {
         self.mu.lock();
         self.clearGroups();
         self.groups.deinit(self.gpa);
+        self.beside.entries.deinit(self.gpa);
         self.mu.unlock();
         self.reads.deinit();
+        if (self.aside) |a| self.gpa.free(a);
         self.gpa.free(self.path);
         self.gpa.destroy(self);
     }
@@ -130,6 +146,8 @@ pub const Store = struct {
             self.gpa.free(g.name);
         }
         self.groups.clearRetainingCapacity();
+        for (self.beside.entries.items) |e| e.free(self.gpa);
+        self.beside.entries.clearRetainingCapacity();
     }
 
     // ---- reading ---------------------------------------------------------
@@ -190,9 +208,9 @@ pub const Store = struct {
         defer self.mu.unlock();
         const g = self.groupLocked(group) orelse return &.{};
         const a = self.reads.allocator();
-        const out = a.alloc([*:0]const u8, g.entries.items.len) catch return &.{};
-        for (g.entries.items, out) |e, *dst| dst.* = e.key.ptr;
-        return out;
+        var out: std.ArrayList([*:0]const u8) = .empty;
+        for (g.entries.items) |e| if (e.kind != .other) out.append(a, e.key.ptr) catch return &.{};
+        return out.items;
     }
 
     /// The keys set under a group, in the order they were written. Borrowed
@@ -202,9 +220,9 @@ pub const Store = struct {
         defer self.mu.unlock();
         const g = self.groupLocked(group) orelse return &.{};
         const a = self.reads.allocator();
-        const out = a.alloc([:0]const u8, g.entries.items.len) catch return &.{};
-        for (g.entries.items, out) |e, *dst| dst.* = e.key;
-        return out;
+        var out: std.ArrayList([:0]const u8) = .empty;
+        for (g.entries.items) |e| if (e.kind != .other) out.append(a, e.key) catch return &.{};
+        return out.items;
     }
 
     // ---- writing ---------------------------------------------------------
@@ -284,7 +302,7 @@ pub const Store = struct {
         self.mu.lock();
         defer self.mu.unlock();
         const since = self.dirty_at orelse return;
-        if (clock.wallMs() - since < coalesce_ms) return;
+        if (clock.ticksMs() - since < coalesce_ms) return;
         self.flushLocked();
     }
 
@@ -294,7 +312,7 @@ pub const Store = struct {
         self.mu.lock();
         defer self.mu.unlock();
         const since = self.dirty_at orelse return null;
-        return @max(0, coalesce_ms - (clock.wallMs() - since));
+        return @max(0, coalesce_ms - (clock.ticksMs() - since));
     }
 
     /// Write the file now, whatever the coalesce window says. Does nothing
@@ -323,13 +341,15 @@ pub const Store = struct {
         };
     }
 
-    /// Keep a file that will not parse, under `<name>.broken`, so a mariner's
+    /// Keep a file that did not read under a name of its own, so a mariner's
     /// library and settings are recoverable after the damage.
     fn setAside(self: *Store) void {
-        const broken = std.fmt.allocPrintSentinel(self.gpa, "{s}.broken", .{self.path}, 0) catch return;
-        defer self.gpa.free(broken);
+        self.may_write = false;
+        const broken = atomicfile.asideName(self.gpa, self.path, clock.wallMs()) catch return;
         const cwd = std.Io.Dir.cwd();
-        cwd.rename(self.path, cwd, broken, self.io) catch return;
+        cwd.rename(self.path, cwd, broken, self.io) catch return self.gpa.free(broken);
+        self.aside = broken;
+        self.may_write = true;
     }
 
     /// One object of groups, each an object of keys.
@@ -349,7 +369,10 @@ pub const Store = struct {
             const members = switch (entry.value_ptr.*) {
                 .object => |o| o,
                 // A group that is not an object is not a group.
-                else => continue,
+                else => {
+                    try self.putOtherLocked(&self.beside, entry.key_ptr.*, entry.value_ptr.*);
+                    continue;
+                },
             };
             _ = try self.addGroupLocked(entry.key_ptr.*);
             // A later group appends to the list, which moves the one being
@@ -364,7 +387,8 @@ pub const Store = struct {
 
     /// One JSON value as the text the accessors read, with the kind it keeps.
     fn putJsonLocked(self: *Store, g: *Group, key: []const u8, value: std.json.Value) !void {
-        var buf: [40]u8 = undefined;
+        // The longest number: the smallest one with all of its digits.
+        var buf: [400]u8 = undefined;
         switch (value) {
             .string => |v| try self.putLocked(g, key, v, .text),
             .bool => |v| try self.putLocked(g, key, if (v) "true" else "false", .flag),
@@ -372,19 +396,17 @@ pub const Store = struct {
             .float => |v| try self.putLocked(g, key, try std.fmt.bufPrint(&buf, "{d}", .{v}), .number),
             .number_string => |v| try self.putLocked(g, key, v, .number),
             .array => |items| {
+                // A list is a list of strings.
+                for (items.items) |item| if (item != .string) return self.putOtherLocked(g, key, value);
                 var owned: std.ArrayList([:0]u8) = .empty;
                 errdefer {
                     for (owned.items) |o| self.gpa.free(o);
                     owned.deinit(self.gpa);
                 }
                 for (items.items) |item| {
-                    // A list is a list of strings. Anything else in one is not
-                    // an item this store ever wrote.
-                    const text_item = switch (item) {
-                        .string => |v| v,
-                        else => continue,
-                    };
-                    try owned.append(self.gpa, try self.gpa.dupeSentinel(u8, text_item, 0));
+                    const one = try self.gpa.dupeSentinel(u8, item.string, 0);
+                    errdefer self.gpa.free(one);
+                    try owned.append(self.gpa, one);
                 }
                 // An empty array is a key with no items, which is how an unset
                 // key reads anyway.
@@ -394,30 +416,51 @@ pub const Store = struct {
                 }
                 try self.putListLocked(g, key, try owned.toOwnedSlice(self.gpa));
             },
-            // A null is a key nobody set, and this store nests no objects.
-            .null, .object => {},
+            // A null is a key nobody set.
+            .null => {},
+            .object => try self.putOtherLocked(g, key, value),
         }
+    }
+
+    /// Keep a value of a newer version, as the JSON that it is.
+    fn putOtherLocked(self: *Store, g: *Group, key: []const u8, value: std.json.Value) !void {
+        const json = try std.json.Stringify.valueAlloc(self.gpa, value, .{});
+        defer self.gpa.free(json);
+        try self.putLocked(g, key, json, .other);
     }
 
     fn flushLocked(self: *Store) void {
         if (self.dirty_at == null) return;
         self.dirty_at = null;
+        if (!self.may_write) return;
+        self.write_failed = false;
+        self.writeLocked() catch {
+            // A full disk can have room again, so the changes wait for the next try.
+            self.write_failed = true;
+            self.dirty_at = clock.ticksMs() + retry_ms - coalesce_ms;
+        };
+    }
 
+    /// True while the last write to the file failed. The changes since the one that
+    /// worked are only in the memory then.
+    pub fn failing(self: *Store) bool {
+        self.mu.lock();
+        defer self.mu.unlock();
+        return self.write_failed;
+    }
+
+    fn writeLocked(self: *Store) !void {
         var out: std.ArrayList(u8) = .empty;
         defer out.deinit(self.gpa);
-        self.writeJson(&out) catch return;
+        try self.writeJson(&out);
 
-        const dir = std.fs.path.dirname(self.path) orelse return;
+        const dir = std.fs.path.dirname(self.path) orelse return error.NoFolder;
         std.Io.Dir.cwd().createDirPath(self.io, dir) catch {};
         // Write beside the file and rename over it, so a crash mid-write
         // leaves the mariner the settings they had rather than half of them.
-        const tmp = std.fmt.allocPrintSentinel(self.gpa, "{s}.new", .{self.path}, 0) catch return;
+        const tmp = try std.fmt.allocPrintSentinel(self.gpa, "{s}.new", .{self.path}, 0);
         defer self.gpa.free(tmp);
-        atomicfile.writeSyncRename(self.io, tmp, self.path, out.items) catch {
-            if (!self.said_write_failed) self.said_write_failed = true;
-            return;
-        };
-        self.said_write_failed = false;
+        try atomicfile.writeSyncRename(self.io, tmp, self.path, out.items);
     }
 
     // ---- the groups ------------------------------------------------------
@@ -442,7 +485,7 @@ pub const Store = struct {
     fn findLocked(self: *Store, group: []const u8, key: []const u8) ?*Entry {
         const g = self.groupLocked(group) orelse return null;
         for (g.entries.items) |*e| {
-            if (std.mem.eql(u8, e.key, key)) return e;
+            if (e.kind != .other and std.mem.eql(u8, e.key, key)) return e;
         }
         return null;
     }
@@ -509,12 +552,23 @@ pub const Store = struct {
             }
             try out.appendSlice(a, "\n  }");
         }
+        for (self.beside.entries.items) |e| {
+            // This version has a group of the same name now. A name that is in the
+            // file two times makes the next start refuse all of it.
+            if (self.groupLocked(e.key)) |g| if (g.entries.items.len > 0) continue;
+            try out.appendSlice(a, if (first_group) "  " else ",\n  ");
+            first_group = false;
+            try jsonString(a, out, e.key);
+            try out.appendSlice(a, ": ");
+            try out.appendSlice(a, e.value);
+        }
         try out.appendSlice(a, "\n}\n");
     }
 
     fn writeValue(self: *Store, out: *std.ArrayList(u8), e: Entry) !void {
         const a = self.gpa;
         switch (e.kind) {
+            .other => try out.appendSlice(a, e.value),
             .flag => try out.appendSlice(a, if (std.mem.eql(u8, e.value, "true")) "true" else "false"),
             .number => {
                 // A value that is not finite has no JSON number, so it goes
@@ -545,7 +599,7 @@ pub const Store = struct {
     /// with it.
     fn markDirtyLocked(self: *Store) void {
         _ = self.reads.reset(.retain_capacity);
-        const now = clock.wallMs();
+        const now = clock.ticksMs();
         if (self.dirty_at) |since| {
             if (now - since >= coalesce_ms) self.flushLocked();
             return;
@@ -553,30 +607,6 @@ pub const Store = struct {
         self.dirty_at = now;
     }
 };
-
-// ---- the ini's escapes ---------------------------------------------------------
-
-/// Escape into `out`. A list item also escapes the separator, so a path with a
-/// semicolon in it is one item and not two.
-/// One JSON string. A local copy, like the four other writers in this repo:
-/// this module is rooted on its own so its tests can run without the engine.
-fn jsonString(alloc: std.mem.Allocator, out: *std.ArrayList(u8), s: []const u8) !void {
-    const hex = "0123456789abcdef";
-    try out.append(alloc, '"');
-    for (s) |c| switch (c) {
-        '"' => try out.appendSlice(alloc, "\\\""),
-        '\\' => try out.appendSlice(alloc, "\\\\"),
-        '\n' => try out.appendSlice(alloc, "\\n"),
-        '\r' => try out.appendSlice(alloc, "\\r"),
-        '\t' => try out.appendSlice(alloc, "\\t"),
-        else => if (c < 0x20) {
-            try out.appendSlice(alloc, "\\u00");
-            try out.append(alloc, hex[(c >> 4) & 0xf]);
-            try out.append(alloc, hex[c & 0xf]);
-        } else try out.append(alloc, c),
-    };
-    try out.append(alloc, '"');
-}
 
 /// A slice of slices as a slice of pointers. A `[:0]const u8` is a slice of
 /// its own, so a cast would hand C an array of the wrong stride.
@@ -688,6 +718,95 @@ test "the file is JSON, a group to an object" {
         \\}
         \\
     , text);
+}
+
+test "what a newer version wrote stays in the file, and no read sees it" {
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const dir = try tmp.dir.realPathFileAlloc(std.testing.io, ".", std.testing.allocator);
+    defer std.testing.allocator.free(dir);
+    try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "settings.json", .data =
+        \\{"version": 7, "view": {"lon": 1.5, "tilt": {"deg": 30, "on": [true, null]}, "mixed": ["a", 2]},
+        \\ "history": [{"t": 1}], "later": {"only": {}}}
+    });
+    for (0..2) |i| {
+        const s = try Store.open(std.testing.allocator, std.testing.io, dir);
+        defer s.close();
+        try std.testing.expectEqual(@as(f64, 1.5 + @as(f64, @floatFromInt(i))), s.number("view", "lon", 0));
+        try std.testing.expect(!s.has("view", "tilt") and s.text("view", "tilt") == null);
+        try std.testing.expectEqual(@as(usize, 0), s.list("view", "mixed").len);
+        try std.testing.expectEqual(@as(usize, 1), s.keys("view").len);
+        try std.testing.expectEqual(@as(usize, 1), s.keyPtrs("view").len);
+        s.setNumber("view", "lon", 2.5);
+        s.flush();
+        const now = try tmp.dir.readFileAlloc(std.testing.io, "settings.json", std.testing.allocator, .unlimited);
+        defer std.testing.allocator.free(now);
+        for ([_][]const u8{ "\"version\": 7", "\"tilt\": {\"deg\":30,\"on\":[true,null]}", "\"mixed\": [\"a\",2]", "\"history\": [{\"t\":1}]", "\"only\": {}" }) |want| {
+            if (std.mem.indexOf(u8, now, want) == null) {
+                std.debug.print("no {s} in {s}\n", .{ want, now });
+                return error.Lost;
+            }
+        }
+    }
+    // A person who sets it in this version gets the value of this version.
+    const s = try Store.open(std.testing.allocator, std.testing.io, dir);
+    defer s.close();
+    s.setText("view", "tilt", "flat");
+    try std.testing.expectEqualStrings("flat", s.text("view", "tilt").?);
+}
+
+test "a name of a newer version that this one has as a group is in the file one time" {
+    inline for (.{ "{\"history\": [1], \"view\": {\"zoom\": 3}}", "{\"history\": null, \"view\": {\"zoom\": 3}}" }) |text| {
+        var f = try Fixture.init();
+        defer f.deinit();
+        try f.write(file_name, text);
+        {
+            const s = try f.open();
+            defer s.close();
+            s.setNumber("history", "n", 1);
+        }
+        const s = try f.open();
+        defer s.close();
+        try t.expectEqual(null, s.aside);
+        try t.expectEqualStrings("1", s.text("history", "n").?);
+        try t.expectEqualStrings("3", s.text("view", "zoom").?);
+    }
+}
+
+test "a number of any length does not set the file aside" {
+    var f = try Fixture.init();
+    defer f.deinit();
+    try f.write(file_name, "{\"new\": {\"a\": 1e300, \"b\": 1.2345678901234567e-25, \"c\": -5e-324, \"d\": 123456789012345678901234567890}, \"view\": {\"zoom\": 3}}");
+    {
+        const s = try f.open();
+        defer s.close();
+        try t.expectEqual(null, s.aside);
+        s.setNumber("view", "zoom", 4);
+    }
+    const s = try f.open();
+    defer s.close();
+    try t.expectEqual(@as(f64, 1e300), try std.fmt.parseFloat(f64, s.text("new", "a").?));
+    try t.expectEqual(@as(f64, 1.2345678901234567e-25), try std.fmt.parseFloat(f64, s.text("new", "b").?));
+    try t.expectEqual(@as(f64, -5e-324), try std.fmt.parseFloat(f64, s.text("new", "c").?));
+    try t.expectEqualStrings("4", s.text("view", "zoom").?);
+}
+
+test "a folder whose name is no UTF-8 loses only its own name" {
+    var f = try Fixture.init();
+    defer f.deinit();
+    {
+        const s = try f.open();
+        defer s.close();
+        s.setNumber("view", "zoom", 4);
+        s.setList("charts", "folders", &.{ "/home/k/\xfcber", "/home/k/charts" });
+    }
+    const s = try f.open();
+    defer s.close();
+    try t.expectEqual(null, s.aside);
+    try t.expectEqualStrings("4", s.text("view", "zoom").?);
+    const folders = s.list("charts", "folders");
+    try t.expectEqualStrings("/home/k/\u{fffd}ber", folders[0]);
+    try t.expectEqualStrings("/home/k/charts", folders[1]);
 }
 
 test "a value keeps the type it was written with" {
@@ -811,6 +930,49 @@ test "removing the last key of a group leaves the group out of the file" {
     , text);
 }
 
+fn expectAside(s: *Store, want: []const u8) !void {
+    const kept = try std.Io.Dir.cwd().readFileAlloc(s.io, s.aside.?, t.allocator, .limited(1 << 20));
+    defer t.allocator.free(kept);
+    try t.expectEqualStrings(want, kept);
+}
+
+test "a second damaged file does not write over the copy of the first" {
+    var f = try Fixture.init();
+    defer f.deinit();
+    try f.write(file_name, "the first\n");
+    const one = try f.open();
+    defer one.close();
+    try f.write(file_name, "the second\n");
+    const two = try f.open();
+    defer two.close();
+    try expectAside(one, "the first\n");
+    try expectAside(two, "the second\n");
+
+    // A good file has no copy.
+    try f.write(file_name, "{}");
+    const good = try f.open();
+    defer good.close();
+    try t.expectEqual(null, good.aside);
+}
+
+test "a file that can not be set aside is never written over" {
+    var f = try Fixture.init();
+    defer f.deinit();
+    try f.write(file_name, "still here\n");
+    {
+        const s = try f.open();
+        defer s.close();
+        // As if the rename had failed: the file is in its place again.
+        try f.write(file_name, "still here\n");
+        s.may_write = false;
+        s.setNumber(group_view, "zoom", 15);
+        try t.expectEqualStrings("15", s.text(group_view, "zoom").?);
+    }
+    const text = try f.read();
+    defer t.allocator.free(text);
+    try t.expectEqualStrings("still here\n", text);
+}
+
 test "a file that will not parse is set aside and the store starts empty" {
     var f = try Fixture.init();
     defer f.deinit();
@@ -820,13 +982,10 @@ test "a file that will not parse is set aside and the store starts empty" {
         const s = try f.open();
         defer s.close();
         try t.expectEqual(@as(usize, 0), s.keys(group_view).len);
+        try expectAside(s, "this is not a settings file at all\n");
         // The next write replaces the live file.
         s.setNumber(group_view, "zoom", 15);
     }
-
-    const broken = try f.tmp.dir.readFileAlloc(f.io, file_name ++ ".broken", t.allocator, .limited(1 << 20));
-    defer t.allocator.free(broken);
-    try t.expectEqualStrings("this is not a settings file at all\n", broken);
 
     const text = try f.read();
     defer t.allocator.free(text);
@@ -899,6 +1058,26 @@ test "the pointer forms the C ABI hands over say the same thing" {
     try t.expectEqual(@as(usize, 0), s.keyPtrs("nonesuch").len);
 }
 
+test "a write that fails comes again, also at the close" {
+    var f = try Fixture.init();
+    defer f.deinit();
+    const s = try f.open();
+    s.setNumber(group_view, "zoom", 15);
+    // A folder with the name of the new file: each write fails, as on a full disk.
+    const wall = try std.fmt.allocPrint(t.allocator, "{s}.new", .{s.path});
+    defer t.allocator.free(wall);
+    try std.Io.Dir.cwd().createDirPath(t.io, wall);
+    s.flush();
+    try t.expect(s.failing());
+    // It waits some seconds, and does not try in each frame.
+    try t.expect(s.dueIn().? > 3_000);
+    try std.Io.Dir.cwd().deleteDir(t.io, wall);
+    s.close();
+    const text = try f.read();
+    defer t.allocator.free(text);
+    try t.expect(std.mem.indexOf(u8, text, "\"zoom\": 15") != null);
+}
+
 test "a write coalesces, and the file lands at the flush" {
     var f = try Fixture.init();
     defer f.deinit();
@@ -933,7 +1112,7 @@ test "a store written once still reaches the disk" {
 
     // Once it has, the tick lands it.
     s.mu.lock();
-    s.dirty_at = clock.wallMs() - coalesce_ms - 1;
+    s.dirty_at = clock.ticksMs() - coalesce_ms - 1;
     s.mu.unlock();
     s.tick();
     const text = try f.read();

@@ -36,6 +36,7 @@ proc settings::Display {} {
         standard "Standard is right for most trips."
         other "All has everything that the chart knows."
     } [get category]]
+    On "Small things from far away" "They hide until you zoom in. The chart can get very full." far-out
     page::head Symbols
     On "Simple symbols" "Easy to see from far away" simple-symbols
     On "Full lines of the lights" "To the end of their range" sectors

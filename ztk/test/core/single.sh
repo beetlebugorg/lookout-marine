@@ -17,14 +17,18 @@ if [ "$(uname)" = Linux ] && [ -z "$DISPLAY$WAYLAND_DISPLAY" ]; then
     [ -s "$home/display" ] || { echo "single: SKIP, no display and no Xvfb"; exit 77; }
     export DISPLAY=":$(cat "$home/display")"
 fi
-door="$home/config/lookout-marine/window"
+case $(uname) in
+    Darwin) config="$home/Library/Application Support/LookoutMarine" ;;
+    *) config="$home/config/lookout-marine" ;;
+esac
+door="$config/window"
 chart="$home/a [chart] {ä.pmtiles"
 cp "$2" "$chart"
 fail() { echo "single: $1" >&2; exit 1; }
 private() { [ "$(stat -c %a "$door" 2>/dev/null || stat -f %Lp "$door")" = 600 ] || fail "the mode of the door is not 600"; }
 up() { for i in $(seq 100); do [ -s "$door" ] && return; sleep 0.1; done; fail "no door after 10 s"; }
 
-"$app" "$here/single.tcl" "$home/config/lookout-marine" "$chart" > "$home/out" 2>&1 & first=$!
+"$app" "$here/single.tcl" "$config" "$chart" > "$home/out" 2>&1 & first=$!
 up
 private
 cd "$home"
@@ -34,7 +38,7 @@ wait $first || { cat "$home/out" >&2; fail "the first program"; }
 # Another program can have the port of an app that crashed. It gets no path, and
 # the app opens.
 rm "$door"
-"$app" "$here/single.tcl" "$home/config/lookout-marine" false > "$home/out" 2>&1 & first=$!
+"$app" "$here/single.tcl" "$config" false > "$home/out" 2>&1 & first=$!
 up
 timeout 15 "$app" "$chart" > "$home/more" 2>&1 || true
 grep -q "charts opened" "$home/more" || fail "a false app keeps the app closed"

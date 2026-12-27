@@ -16,6 +16,7 @@
 //!   zig test --dep lk2 -Mroot=plugins/ais/config.zig -Mlk2=plugins/common/lk2.zig
 
 const std = @import("std");
+const distress = @import("distress.zig");
 const lk = @import("lk2");
 
 const knot_mps: f64 = 1852.0 / 3600.0;
@@ -61,7 +62,7 @@ pub const Vessels = struct {
     },
     min_sog: lk.Num = .{
         .label = "Hide ships slower than",
-        .desc = "At 0 each ship shows, also one at anchor.",
+        .desc = "At 0 each ship shows, also one at anchor. A ship with an alarm always shows.",
         .unit = "kn",
         .min = 0,
         .max = 5,
@@ -99,11 +100,13 @@ pub const Tuned = struct {
         };
     }
 
-    /// True when a vessel this slow is to be left off the chart. An aid to
-    /// navigation never moves and is never hidden by this.
-    pub fn hidden(self: Tuned, sog_mps: ?f64, aton: bool) bool {
-        if (aton or self.min_sog_mps <= 0) return false;
-        return (sog_mps orelse 0) < self.min_sog_mps;
+    /// True when a vessel this slow is to be left off the chart while it has no
+    /// alarm. An aid to navigation never moves and is never hidden by this. A ship
+    /// that has not sent its speed is not a slow one. A signal of distress drifts,
+    /// and somebody waits there.
+    pub fn hidden(self: Tuned, mmsi: u32, sog_mps: ?f64, aton: bool) bool {
+        if (aton or distress.kind(mmsi) != null) return false;
+        return (sog_mps orelse return false) < self.min_sog_mps;
     }
 };
 
@@ -136,15 +139,17 @@ test "the declared defaults convert to the SI numbers the plugin works in" {
 
 test "the slow-target gate hides vessels and never an aid to navigation" {
     const off = Tuned{};
-    try t.expect(!off.hidden(0, false));
-    try t.expect(!off.hidden(null, false));
+    try t.expect(!off.hidden(899000101, 0, false));
+    try t.expect(!off.hidden(899000101, null, false));
 
     const on = Tuned{ .min_sog_mps = knot_mps }; // 1 kn = 0.514 m/s
-    try t.expect(on.hidden(0.4, false));
-    try t.expect(!on.hidden(0.6, false));
-    // A target that has never reported a speed reads as stopped.
-    try t.expect(on.hidden(null, false));
+    try t.expect(on.hidden(899000101, 0.4, false));
+    try t.expect(!on.hidden(899000101, 0.6, false));
+    // Nobody knows the speed of a target that never reported one.
+    try t.expect(!on.hidden(899000101, null, false));
     // An aid to navigation is not a vessel: it is drawn however slow it is.
-    try t.expect(!on.hidden(0, true));
-    try t.expect(!on.hidden(null, true));
+    try t.expect(!on.hidden(899000101, 0, true));
+    // A person in the water drifts.
+    for ([_]u32{ 970000001, 972000001, 974000001 }) |mmsi| try t.expect(!on.hidden(mmsi, 0, false));
+    try t.expect(on.hidden(971000001, 0, false));
 }

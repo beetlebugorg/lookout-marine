@@ -72,11 +72,7 @@ in a level, long-press cycles day/dusk/night.
 
 Own ship, AIS targets, laylines and the NMEA 0183 / Signal K sources are wasm
 modules run by the host in `src/plugin/`, which on Android is the **interpreter**
-(no JIT, so no executable pages; WAMR's hardware bound check is off, so the JVM
-keeps SIGSEGV). `build-libs.sh` passes `-Dplugins=true` for `arm64-v8a` and
-copies `libvmlib.a` beside the two core archives; `jni/src/CMakeLists.txt` links
-it when it is there, so an ABI without a `vendor/wamr-dist-android-*` archive
-still builds — without the host.
+(no JIT, so no executable pages). It is part of the core, on each ABI.
 
 The shipped set (`zig-out/plugins-bundled`) rides in the APK as assets under
 `assets/plugins/`, staged by the `stageBundledPlugins` gradle task. An APK asset

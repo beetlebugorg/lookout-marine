@@ -155,6 +155,7 @@ pub const Alert = extern struct {
     acknowledged: c_int,
     /// Wall clock in milliseconds since the epoch.
     raised: i64,
+    ended: i64,
 };
 
 pub const AlertRec = extern struct { alert: Alert };

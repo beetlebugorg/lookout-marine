@@ -105,6 +105,8 @@ pub fn shutdownBoth(s: Socket) void {
 fn lookup(host: []const u8, port: u16, out: *[max_addrs]Addr, socktype: i32, numeric: bool) !usize {
     var host_z: [256]u8 = undefined;
     if (host.len >= host_z.len) return error.HostTooLong;
+    // The system reads the name up to a zero byte, and the rules read all of it.
+    for (host) |c| if (c <= ' ' or c == 0x7f) return error.BadHost;
     @memcpy(host_z[0..host.len], host);
     host_z[host.len] = 0;
     var port_z: [8]u8 = undefined;
@@ -222,6 +224,15 @@ pub fn listen4(port_out: *u16) !Socket {
     if (std.c.getsockname(s, @ptrCast(&addr), &len) != 0) return error.SockNameFailed;
     port_out.* = std.mem.bigToNative(u16, addr.port);
     return s;
+}
+
+/// macOS raises SIGPIPE on a write to a socket that the peer closed. With this
+/// the write gives its error and no signal. Test support only.
+pub fn noSigPipe(s: Socket) void {
+    if (@hasDecl(std.c.SO, "NOSIGPIPE")) {
+        var yes: c_int = 1;
+        _ = std.c.setsockopt(s, std.c.SOL.SOCKET, std.c.SO.NOSIGPIPE, &yes, @sizeOf(c_int));
+    }
 }
 
 pub fn accept(s: Socket) !Socket {

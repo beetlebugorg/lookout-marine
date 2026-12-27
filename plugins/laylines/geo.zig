@@ -43,7 +43,44 @@ pub fn stbdBearingDeg(twd_deg: f64, angle_deg: f64) f64 {
     return normalizeDeg(twd_deg - angle_deg);
 }
 
+/// How far the bow must go past abeam of the wind before the other pair shows.
+/// A boat on a beam reach swings through 90 all the time.
+const swing_deg: f64 = 10.0;
+
+/// The leg that the boat sails: a beat to windward or a run before the wind.
+pub const Leg = struct {
+    beat: bool = true,
+
+    /// `way_deg` is where the bow points, or where the boat goes. With neither
+    /// the leg stays as it was.
+    pub fn update(self: *Leg, twd_deg: f64, way_deg: ?f64) bool {
+        const way = way_deg orelse return self.beat;
+        const d = normalizeDeg(way - twd_deg);
+        const off = @min(d, 360.0 - d);
+        self.beat = if (self.beat) off <= 90.0 + swing_deg else off < 90.0 - swing_deg;
+        return self.beat;
+    }
+};
+
 // ---------------------------------------------------------------------------
+
+test "the leg follows the bow, and does not go to and fro on a beam reach" {
+    const t = std.testing;
+    var leg: Leg = .{};
+    try t.expect(leg.update(0, 45));
+    try t.expect(leg.update(0, 315));
+    for ([_]f64{ 85, 95, 88, 99, 270, 262 }) |way| try t.expect(leg.update(0, way));
+    try t.expect(!leg.update(0, 101));
+    for ([_]f64{ 95, 85, 81, 270, 279 }) |way| try t.expect(!leg.update(0, way));
+    // Nobody knows where the bow points: nothing changes.
+    try t.expect(!leg.update(0, null));
+    try t.expect(leg.update(0, 79));
+    // Across north
+    try t.expect(leg.update(350, 35));
+    try t.expect(!leg.update(350, 180));
+    // In irons and head to wind it is a beat.
+    try t.expect(leg.update(10, 10));
+}
 
 test "normalizeDeg folds into [0,360)" {
     const t = std.testing;

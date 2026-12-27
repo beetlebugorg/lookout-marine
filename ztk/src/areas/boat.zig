@@ -38,9 +38,13 @@ fn value(c: Call) Result {
     for (out, 0..) |*o, i| {
         const r = s.values[try index(c, try c.text(i))];
         const name: []const u8 = @tagName(r.fix);
-        const v = if (r.fix == .none) null else r.value;
-        o.* = if (v) |x|
-            try c.list(.{ "value", x, "age", @as(f64, @floatFromInt(@max(0, now - (r.at orelse now)))) / 1000, "state", name })
+        const known = r.fix != .none;
+        const age = @as(f64, @floatFromInt(@max(0, now - (r.at orelse now)))) / 1000;
+        o.* = if (known and r.value != null)
+            try c.list(.{ "value", r.value.?, "age", age, "state", name })
+        else if (known and r.at != null)
+            // A position is no number, and a source can have none now.
+            try c.list(.{ "age", age, "state", name })
         else
             try c.list(.{ "state", name });
     }

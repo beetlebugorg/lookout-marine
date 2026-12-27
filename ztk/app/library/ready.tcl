@@ -5,6 +5,7 @@
 #
 #   ready::watch             follows the work
 #   ready::prepare PATH      makes the chart of a cell, a zip, or a folder
+#   ready::add PATH          the same, with the ZIP files in a folder too
 #   ready::open              opens the charts of this device
 #   ready::finding           1 until the core has read the list of them
 
@@ -14,6 +15,10 @@ namespace eval ready {
     # work on a small file can begin and end between two looks of the app.
     variable asked {}
     variable opening 0
+    # The ZIP files that came with a folder. A person did not choose each one.
+    variable inside {}
+    # The last message about files that did not open, and their names
+    variable lost {{}}
     # Who does the work: the chart sets, or the service of NOAA
     variable from library
     # The charts before the work
@@ -27,6 +32,10 @@ namespace eval ready {
     variable turned 0
     # 1 while the work is for the first charts
     variable first 0
+    # The damaged charts that were left out before this work
+    variable bad {0 0}
+    # 1 when the wide charts of this work are on the screen, before the others
+    variable early 0
 }
 
 proc ready::watch {} {
@@ -39,9 +48,16 @@ proc ready::watch {} {
 }
 
 # A person orders charts now.
-proc ready::order {} { variable ordered 1 }
+proc ready::order {} {
+    variable ordered 1
+    variable busy
+    # The core counts a file that is cut off before the work begins.
+    if {!$busy} { variable bad [charts::Bad] }
+}
 
 proc ready::prepare {path} {
+    # With nothing before it, it does not belong to the last message.
+    if {$::ready::asked eq ""} { set ::ready::lost {{}} }
     variable asked
     variable busy
     if {$path ni $asked} { lappend asked $path }
@@ -49,6 +65,38 @@ proc ready::prepare {path} {
     order
     if {!$busy} { set had [::lookout::library charts] }
     ::lookout::library prepare $path
+}
+
+# The core reads the charts of a folder, and not the ZIP files in it. NOAA gives
+# its charts only as ZIP files, so each of them comes before the folder.
+proc ready::add {path} {
+    variable inside
+    # A person who chooses one of them by itself hears when it has no chart.
+    set inside [lmap f $inside { if {$f eq $path} continue; set f }]
+    foreach zip [Zips $path] {
+        if {$zip ni $inside} { lappend inside $zip }
+        prepare $zip
+    }
+    prepare $path
+}
+
+# The ZIP files in the folder at PATH. A disk that cannot be read has none here,
+# and the core says why.
+proc ready::Zips {path} {
+    try {
+        if {![file isdirectory $path]} { return {} }
+        lsort [lmap f [glob -nocomplain -types f -directory $path *] { if {[string tolower [file extension $f]] ne ".zip"} continue; set f }]
+    } on error {} { return {} }
+}
+
+# 1 when a person need not hear that PATH has no chart: it is any ZIP file in a
+# folder, or a folder with a ZIP file that opened, or that has its own message.
+proc ready::Quiet {path reason} {
+    variable inside
+    if {$reason ne "there is no chart in it"} { return 0 }
+    if {$path in $inside} { return 1 }
+    foreach zip [Zips $path] { if {$zip in $inside && ([charts::Find $zip] ne "" || [dict exists $::charts::failed $zip])} { return 1 } }
+    return 0
 }
 
 # A person does not want PATH any more, or none of them.
@@ -88,9 +136,11 @@ proc ready::Passed {path {why {}}} {
     }
     # More comes that the person asked for too.
     variable ordered
+    variable early
     set keep $ordered
     Came $new
     set ordered $keep
+    set early 0
     # A chart is there now, so the line at the top is for other things.
     variable first
     if {$first} { hud::status ready "" }
@@ -105,9 +155,20 @@ proc ready::Of {path} {
 }
 
 proc ready::Refused {path reason} {
+    if {[Quiet $path $reason]} return
     charts::Failed $path $reason
     # The page says it, when a person looks at it.
-    if {[page::at] ne "Charts"} { screen::note "[file tail $path] did not open: $reason." 1 }
+    if {[page::at] eq "Charts"} return
+    # With a folder, several can come one after the other, and each of them counts.
+    variable lost
+    if {![motion::here .note] || [.note.text cget -text] ne [lindex $lost 0]} { set lost {{}} }
+    set names [lsearch -all -inline -exact -not [lrange $lost 1 end] [file tail $path]]
+    lappend names [file tail $path]
+    set n [llength $names]
+    set words "[lindex $names 0] did not open: $reason."
+    if {$n > 1} { set words "$n files did not open: [join [lrange $names 0 2] {, }][expr {$n > 3 ? ", and [expr {$n - 3}] more" : ""}]. The page Charts has the reason for each." }
+    set lost [list $words {*}$names]
+    screen::note $words 1
 }
 
 # The core reads the sets first. Until then there is only the map of the world.
@@ -142,10 +203,16 @@ proc ready::Now {} {
 # The charts that came since the start of the work
 proc ready::New {} {
     variable had
-    lmap c [::lookout::library charts] { if {$c in $had} continue; set c }
+    # A dict, as `in` compared each chart with each chart that was there:
+    # with thousands of them that kept a core busy at each step of a
+    # download (#146).
+    set was [dict create]
+    foreach c $had { dict set was $c {} }
+    lmap c [::lookout::library charts] { if {[dict exists $was $c]} continue; set c }
 }
 
 proc ready::Read {} {
+    variable early
     variable ordered
     variable late
     variable from
@@ -163,7 +230,9 @@ proc ready::Read {} {
             set had [::lookout::library charts]
             if {$ordered == 2} { set ordered 0 }
             set late 0
+            set early 0
             set first [expr {$had eq "" && $::chart::loose eq ""}]
+            if {!$ordered} { variable bad [charts::Bad] }
             ztk::announce "Getting charts ready"
         }
         set busy 1
@@ -172,6 +241,17 @@ proc ready::Read {} {
         if {$first} { hud::status ready [Words $p] {page::open Charts} }
         set total [dict get $p total]
         hud::working ready [expr {$total < 2 ? 0 : double([dict get $p done]) / $total}]
+        # The core reads the list again when a scale is whole. With much more to
+        # come, a person sees the coast now, and the harbors come into it. A new
+        # list starts the picture again, so it waits until the last one is there.
+        if {!$opening && ![::lookout::chart building] && $total - [dict get $p done] > 20 && [New] ne ""} {
+            # Another file that the person asked for can come after this one.
+            set keep $ordered
+            Came [New]
+            set ordered $keep
+            set early 1
+            set had [::lookout::library charts]
+        }
         page::refresh
         return
     }
@@ -187,6 +267,17 @@ proc ready::Read {} {
         } elseif {$state eq "failed"} {
             Refused [dict get $p path] [dict get $p reason]
         }
+        # The work ends well, and a chart of it was damaged: its file did not
+        # pass the check. The others are on the screen, so a person must hear
+        # that one is not. The page Charts says it in the row of the set, and at
+        # a start of the app only there: a person heard it when it happened.
+        variable bad
+        lassign [lmap now [charts::Bad] before $bad { expr {$now - $before} }] damaged unknown
+        set told {}
+        if {$damaged > 0} { lappend told "[charts::Damaged $damaged]. Get the file again." }
+        if {$unknown > 0} { lappend told "[charts::Unknown $unknown]." }
+        if {$told ne "" && !$opening && $state ne "failed" && [page::at] ne "Charts"} { screen::note [join $told " "] 1 }
+        set bad [charts::Bad]
         if {$state eq "done" || $from eq "noaa" || ($state eq "stopped" && [dict get $p done] > 0)} {
             set new {}
             # At the start the other charts can be new to the app too, and a
@@ -226,11 +317,20 @@ proc ready::Read {} {
     page::refresh
 }
 
-# An older Lookout did not mark each danger. Its charts draw until they are made
-# again, and as long as one of them is on, the line at the top says so.
+# An older Lookout did not mark each danger, and a new file can have a new one.
+# So can a chart that lacks an update. Such charts draw until they are made again, and as long as one of them is on, the line at the top says so.
 proc ready::Old {} {
     set n [llength $::chart::old]
-    foreach s [::lookout::library list] { if {[dict get $s on]} { incr n [dict get $s outdated] } }
+    # New editions from NOAA are here some seconds before their charts are ready,
+    # and a person has nothing to do then.
+    set noaa [::lookout::noaa state]
+    set busy [expr {$noaa ne "" && [noaa::Busy $noaa]}]
+    foreach s [::lookout::library list] {
+        if {![dict get $s on]} continue
+        # No new edition comes by itself for a chart that lacks an update.
+        incr n [llength [dict getdef $s incomplete ""]]
+        if {!($busy && [dict get $s noaa])} { incr n [dict get $s outdated] }
+    }
     hud::status old [expr {$n ? "Old charts can miss a danger" : ""}] {page::open Charts}
 }
 
@@ -249,9 +349,21 @@ proc ready::First {} {
 proc ready::Came {new} {
     variable ordered
     variable had
-    set see [expr {$ordered || $had eq "" || ![::lookout::chart remembered]}]
+    variable early
+    variable from
+    variable opening
+    set see [expr {!$early && ($ordered || $had eq "" || ![::lookout::chart remembered])}]
+    # Charts that come by themselves are for the place that the person looks at.
+    if {!$ordered && $from eq "noaa" && [dict get [::lookout::noaa state] own]} { set see 0 }
+    # A person who chose a water sees all of it.
+    set at [expr {$ordered && $from eq "noaa" ? [noaa::Whole] : ""}]
     set ordered 0
-    if {$see} { All $new } else { chart::Reload }
+    set ::noaa::aim ""
+    if {!$see} { chart::Reload; return }
+    if {$at eq ""} { All $new; return }
+    set opening 0
+    start::charts
+    chart::Reload $at
 }
 
 # Opens the charts of this device, with NEW in view.

@@ -16,7 +16,7 @@ pub const run = command.area("font", .{ .has = has, .use = use });
 fn has(c: Call) Result {
     try c.count(1, 2, "letter ?file?");
     const text = try c.text(0);
-    const letter = std.unicode.utf8Decode(text) catch return c.fail("ARGS", "expected one letter but got \"{s}\"", .{text});
+    const letter = one(text) orelse return c.fail("ARGS", "expected one letter but got \"{s}\"", .{text});
     const api = command.app.chart.api;
     if (c.args.len == 1) return .{ .int = api.label_font_covers(letter) };
     const gpa = command.app.chart.gpa;
@@ -24,6 +24,14 @@ fn has(c: Call) Result {
     const bytes = map(gpa, io, try name(c, 1)) orelse return .{ .int = 0 };
     defer unmap(gpa, bytes);
     return .{ .int = api.font_covers(bytes.ptr, bytes.len, letter) };
+}
+
+/// The one letter of a text, or null when it has none, more, or broken bytes.
+fn one(text: []const u8) ?u21 {
+    if (text.len == 0) return null;
+    // `utf8Decode` stops the program for a length that is not the one of the letter.
+    if ((std.unicode.utf8ByteSequenceLength(text[0]) catch return null) != text.len) return null;
+    return std.unicode.utf8Decode(text) catch null;
 }
 
 /// An empty name takes the font away.

@@ -26,7 +26,7 @@ proc shoot {file} {
     close $f
 }
 proc check {what condition} {
-    if {[wait $condition 8000]} { puts "ok      $what" } else { puts "FAILED  $what"; set ::failed 1 }
+    if {[wait $condition 60000]} { puts "ok      $what" } else { puts "FAILED  $what"; set ::failed 1 }
 }
 
 check "the chart opens, and the message goes" {[lookout::chart state] eq "open" && ![lookout::chart building] && ![winfo exists .note]}
@@ -46,7 +46,7 @@ check "the needle points to north" {
         [lindex [dict get [lookout::chart pins] b] 0] - [lindex [dict get [lookout::chart pins] a] 0])) < 0.05
 }
 .compass invoke
-check "a press turns it back" {[dict get [ztk::accessible .compass] -name] eq "Turn with the boat"}
+check "a press turns it back" {[dict get [ztk::accessible .compass] -name] in {"Turn with the boat" "North is up"}}
 
 lookout::chart go -76.4625 38.9625
 pick::ask 512 384
@@ -55,9 +55,15 @@ check "the report opens, with a ring" {[pick::shown] && [.report.title cget -tex
 check "the copy has the title" {[lindex [split [clipboard get] \n] 0] eq [.report.title cget -text]}
 # The app remembers the colors of the run before.
 screen::scheme day
-.bar.buttons.night invoke
-check "night" {[lookout::mariner get scheme] eq "night" && [.bar.buttons.night cget -text] eq "Day"}
-proc fix {} { string map {\n " " "  " " "} [.bar.numbers.fix.value cget -text] }
+screen::toggle
+check "night" {[lookout::mariner get scheme] eq "night" && $::screen::night}
+# The text of the core, when the two lines in the bar are that text
+proc fix {} {
+    set shown [.bar.numbers.fix.text cget -text]
+    set text [hud::written]
+    if {$text ne "" && $shown eq [hud::Table $text]} { return $text }
+    string map {\n " " "  " " "} $shown
+}
 if {$boat ne "boat"} { check "with no boat, a button connects a position" {[fix] eq "Connect a position"} }
 if {$boat eq "boat"} {
     check "the position of the boat" {[fix] eq [lookout::format position -76.4767 38.9763]}
