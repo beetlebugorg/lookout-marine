@@ -98,6 +98,15 @@ pub const RwLock = struct {
         }
     }
 
+    /// False when somebody has the lock alone, or waits for it.
+    pub fn tryLockShared(self: *RwLock) bool {
+        self.mu.lock();
+        defer self.mu.unlock();
+        if (self.writer or self.writer_waiting) return false;
+        self.readers += 1;
+        return true;
+    }
+
     pub fn unlockShared(self: *RwLock) void {
         self.mu.lock();
         self.readers -= 1;

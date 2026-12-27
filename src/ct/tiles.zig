@@ -122,9 +122,15 @@ pub const Tiles = struct {
     asks: std.ArrayListUnmanaged(Request) = .empty,
     /// Tiles that the engine could not make, for the words on the screen. Guarded
     /// by `mu`, as the workers write it.
-    holes: std.ArrayListUnmanaged(TileKey) = .empty,
+    holes: std.ArrayListUnmanaged(Hole) = .empty,
     /// Under `mu`, as `holes` is.
     failures: u32 = 0,
+    /// The step of the last answer of tile57, for the moment when the library is
+    /// exchanged.
+    step: std.atomic.Value(u8) = .init(0),
+
+    /// A tile has other charts at another step of the scale.
+    const Hole = struct { at: TileKey, step: u4 };
 
     pub fn init(alloc: std.mem.Allocator, engine_mu: *RwLock) Tiles {
         return .{
@@ -170,6 +176,26 @@ pub const Tiles = struct {
         self.compose = c;
     }
 
+    /// Which charts a view shows, for the variants of charttable: a chart begins at its
+    /// own scale and not at a level of tiles. The map asks some times in each update, so
+    /// this waits for nobody. ZOOM is the one of charttable.
+    pub fn stepAt(self: *Tiles, lat: f64, zoom: f64) u4 {
+        if (self.engine_mu.tryLockShared()) {
+            defer self.engine_mu.unlockShared();
+            self.mu.lock();
+            const compose = self.compose;
+            self.mu.unlock();
+            if (compose) |c| self.step.store(@min(cc.tile57_compose_step(c, lat, zoom + 1), 15), .monotonic);
+        }
+        return @intCast(self.step.load(.monotonic));
+    }
+
+    /// `ctx` is a Tiles.
+    pub fn variant(ctx: ?*anyopaque, lat: f64, zoom: f64) u4 {
+        const self: *Tiles = @ptrCast(@alignCast(ctx.?));
+        return self.stepAt(lat, zoom);
+    }
+
     /// Drop each ask and each answer. One that a worker has in its hands comes
     /// to nothing. Charttable asks again for the tiles that it still wants.
     pub fn forget(self: *Tiles) void {
@@ -182,7 +208,7 @@ pub const Tiles = struct {
 
     /// Keep in mind whether the engine made this tile.
     fn made(self: *Tiles, job: Request, ok: bool) void {
-        const at: TileKey = .{ .z = job.z, .x = @intCast(job.x), .y = @intCast(job.y) };
+        const at: Hole = .{ .at = .{ .z = job.z, .x = @intCast(job.x), .y = @intCast(job.y) }, .step = job.variant };
         self.mu.lock();
         defer self.mu.unlock();
         for (self.holes.items, 0..) |h, i| if (std.meta.eql(h, at)) {
@@ -202,12 +228,12 @@ pub const Tiles = struct {
         return self.failures;
     }
 
-    /// True when a tile that the engine could not make is a part of this view.
+    /// True when a tile that the engine could not make is a part of this view at STEP.
     /// Past `deepest`, the largest zoom of the charts, the hole is drawn larger.
-    pub fn holeIn(self: *Tiles, box: Box, zoom: f64, deepest: f64) bool {
+    pub fn holeIn(self: *Tiles, box: Box, zoom: f64, deepest: f64, step: u4) bool {
         self.mu.lock();
         defer self.mu.unlock();
-        for (self.holes.items) |h| if (h.shows(@intFromFloat(@floor(deepest)), box, zoom)) return true;
+        for (self.holes.items) |h| if (h.step == step and h.at.shows(@intFromFloat(@floor(deepest)), box, zoom)) return true;
         return false;
     }
 
@@ -316,7 +342,7 @@ pub const Tiles = struct {
             return;
         }
         const t1 = clock.ticksUs();
-        const st = cc.tile57_compose_tile(compose, job.z, job.x, job.y, &bytes, &len, &owned, &err);
+        const st = cc.tile57_compose_tile_at_step(compose, job.variant, job.z, job.x, job.y, &bytes, &len, &owned, &err);
         const t2 = clock.ticksUs();
         self.engine_mu.unlockShared();
         stats.add(t1 - t0, t2 - t1);
@@ -409,15 +435,52 @@ test "tiles: a tile that the engine could not make is a hole until it comes" {
     const all: Box = .{ .x0 = 0, .y0 = 0, .x1 = 1, .y1 = 1 };
     const east: Box = .{ .x0 = 0.5, .y0 = 0, .x1 = 1, .y1 = 1 };
     const job: Request = .{ .id = 1, .z = 4, .x = 3, .y = 5 };
-    try std.testing.expect(!t.holeIn(all, 4, 14));
+    try std.testing.expect(!t.holeIn(all, 4, 14, 0));
     t.made(job, false);
     t.made(job, false);
-    try std.testing.expect(t.holeIn(all, 4, 14) and !t.holeIn(east, 4, 14));
-    try std.testing.expect(!t.holeIn(all, 7, 14) and t.holeIn(all, 7, 4));
+    try std.testing.expect(t.holeIn(all, 4, 14, 0) and !t.holeIn(east, 4, 14, 0));
+    try std.testing.expect(!t.holeIn(all, 7, 14, 0) and t.holeIn(all, 7, 4, 0));
+    // At another scale the tile has other charts.
+    try std.testing.expect(!t.holeIn(all, 4, 14, 1));
+    var other = job;
+    other.variant = 1;
+    t.made(other, true);
+    try std.testing.expect(t.holeIn(all, 4, 14, 0));
     t.made(job, true);
-    try std.testing.expect(!t.holeIn(all, 4, 14));
+    try std.testing.expect(!t.holeIn(all, 4, 14, 0));
     // Another library: its tiles are all new.
     t.made(job, false);
     t.forget();
-    try std.testing.expect(!t.holeIn(all, 4, 14));
+    try std.testing.expect(!t.holeIn(all, 4, 14, 0));
+}
+
+test "tiles: the step of the scale waits for nobody while the library is exchanged" {
+    var engine_mu: RwLock = .{};
+    var t = Tiles.init(std.testing.allocator, &engine_mu);
+    defer t.deinit();
+    try std.testing.expectEqual(@as(u4, 0), t.stepAt(38.97, 12));
+    t.step.raw = 7;
+    engine_mu.lock();
+    try std.testing.expectEqual(@as(u4, 7), Tiles.variant(&t, 38.97, 15));
+    engine_mu.unlock();
+    // The lock is free again after a look.
+    _ = t.stepAt(38.97, 12);
+    engine_mu.lock();
+    engine_mu.unlock();
+}
+
+test "tiles: an ask has the step of its view" {
+    var engine_mu: RwLock = .{};
+    var t = Tiles.init(std.testing.allocator, &engine_mu);
+    defer t.deinit();
+    const src = t.provider.source();
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    for ([_]u4{ 3, 4 }) |step| {
+        try std.testing.expect(src.fetch(src.ptr, arena.allocator(), .{ .z = 5, .x = 9, .y = 12, .variant = step }) == .not_ready);
+    }
+    try std.testing.expectEqual(@as(usize, 2), t.enqueueAsks());
+    try std.testing.expectEqual(@as(u4, 4), t.take().?.variant);
+    try std.testing.expectEqual(@as(u4, 3), t.take().?.variant);
+    t.in_flight = 0;
 }
