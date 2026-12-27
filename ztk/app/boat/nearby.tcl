@@ -108,7 +108,7 @@ proc nearby::Rows {id s} {
     foreach one $all { if {![Has $value $one]} { lappend new $one } }
     variable told
     if {$why ne "" && !$told} {
-        page::say "This computer finds no instruments by itself. Add each one with its address."
+        page::say "This device finds no instruments by itself. Add each one with its address."
         set told 1
     }
     if {$new eq ""} return

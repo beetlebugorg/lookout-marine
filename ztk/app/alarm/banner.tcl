@@ -512,7 +512,7 @@ proc alarm::Make {rows} {
     }
     set words {}
     if {[llength $open] > $rows} { lappend words more "[expr {[llength $open] - $rows}] more" }
-    if {[lsearch -exact -index 1 $open alarm] >= 0 && ![siren::works]} { lappend words mute "This computer makes no sound." }
+    if {[lsearch -exact -index 1 $open alarm] >= 0 && ![siren::works]} { lappend words mute "This device makes no sound." }
     foreach {part text} $words {
         label .alert.$part -text $text -anchor w -justify left
         ztk::class .alert.$part add alertbody alertnote
