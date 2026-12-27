@@ -132,7 +132,7 @@ The same ship sounds again when it was clear of you for half a minute and comes 
 :::warning Keep a lookout
 Do not leave the screen and expect to be called. The tone comes out of the speaker of
 your device, and can be too quiet to hear. If the device has no sound, the banner shows
-**This computer makes no sound.** Lookout must run, and needs your position and AIS.
+**This device makes no sound.** Lookout must run, and needs your position and AIS.
 :::
 
 Without a position of your own, no collision alarm can come. The ships still show. When

@@ -1983,7 +1983,7 @@ test alarm.sound-2 {with no sound the banner says so} -body {
     screen_on phone alerts [list [danger 1 alarm]]
     drive::Settle
     .alert.mute cget -text
-} -cleanup { siren::sound "" } -result {This computer makes no sound.}
+} -cleanup { siren::sound "" } -result {This device makes no sound.}
 
 test library.prepare-1 {a cell gets ready with its progress, and opens} -body {
     screen_on phone
@@ -2533,18 +2533,29 @@ test boat.discovery-5 {a system with no search shows the page as before, and an 
     page::open "Boat data"
     update
     lan::says browse _nmea-0183._tcp {error {the Avahi daemon is not running}}
-    lappend out [drive::sees "This computer finds no instruments by itself. Add each one with its address."] [drive::sees "Add connection"]
+    lappend out [drive::sees "This device finds no instruments by itself. Add each one with its address."] [drive::sees "Add connection"]
     lan::says browse _signalk-ws._tcp {error {the Avahi daemon is not running}}
     page::refresh
     set times 0
     set all .page
     while {$all ne ""} {
         set all [lassign $all w]
-        if {[winfo class $w] in {Label Message} && [string match "This computer finds no*" [$w cget -text]]} { incr times }
+        if {[winfo class $w] in {Label Message} && [string match "This device finds no*" [$w cget -text]]} { incr times }
         lappend all {*}[winfo children $w]
     }
     lappend out $times
 } -result {1 1 1 1}
+
+test boat.discovery-6 {when one search fails and another one finds a server, the page does not say that it finds nothing} -body {
+    screen_on phone
+    drive::choose Menu "Boat data"
+    lan::says browse _nmea-0183._tcp {error {the Avahi daemon is not running}}
+    set out [list [drive::sees "This device finds no instruments by itself. Add each one with its address."]]
+    lan::server _signalk-ws._tcp Aurora aurora.local. 3000
+    lappend out [drive::sees Aurora] \
+        [drive::sees "This device finds no instruments by itself. Add each one with its address."] \
+        [drive::sees "This device cannot look for every kind of instrument. Add a missing one with its address."]
+} -result {1 1 0 1}
 
 test settings.plugin-rows-1 {the pages show what each plugin has for them, with no plugin by name} -body {
     set out {}
