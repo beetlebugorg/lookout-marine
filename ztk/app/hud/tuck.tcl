@@ -9,9 +9,9 @@
 #   tuck::back           the line comes back, and its time begins again
 #
 # A swipe up on the bar, a press on it, or the focus of the keyboard brings it back.
-# A swipe down puts it away at once. It comes by itself with the cross, whose position
-# a person wants to read, and it never goes while the position is lost: that must
-# stand on the screen.
+# A swipe down puts it away at once. It comes by itself when a finger moves the chart,
+# because a person wants to read the position of the cross then. It never goes while the
+# position is lost: that must stand on the screen.
 
 namespace eval tuck {
     variable wait 15000
@@ -21,19 +21,17 @@ namespace eval tuck {
     # The y of the press on the bar, and 1 when it was a swipe or brought the line
     variable from ""
     variable used 0
-    variable cross ""
     # The state of the position
     variable known ""
 }
 
 proc tuck::start {} {
     variable away 0
-    variable cross ""
     foreach w [concat .bar .bar.turn [Parts .bar.numbers]] { bindtags $w [linsert [bindtags $w] 0 BarSwipe] }
     # A small line at the top edge says that there is more.
     frame .bar.grip
     ztk::class .bar.grip add grab
-    bind . <<HudCross>> {+tuck::Cross}
+    bind .chart <<ChartMoved>> {+tuck::Hand %d}
     app::on .bar <<LookoutBoat>> tuck::Boat
     variable timer
     after cancel $timer
@@ -64,7 +62,7 @@ proc tuck::Now {} {
     variable may
     variable timer ""
     if {![winfo exists .bar] || !$may || $away || [Needed]} return
-    if {[grab current] ne "" || [string match .bar* [focus]]} { Later; return }
+    if {[grab current] ne "" || [dict size $::chart::fingers] || [string match .bar* [focus]]} { Later; return }
     set away 1
     screen::layout
 }
@@ -77,12 +75,9 @@ proc tuck::back {} {
     set away 0
     screen::layout
 }
-proc tuck::Cross {} {
-    variable cross
-    # Only a cross that moves: one that rests on a thing lets the line go.
-    set at [lindex $::hud::where 0]
-    if {$at ne $cross} { set cross $at; if {$cross ne ""} back }
-}
+# The hand counts, and not the place of the cross: that changes with no hand too, when
+# the chart turns or a panel comes.
+proc tuck::Hand {kind} { if {$kind eq "touch"} back }
 proc tuck::Boat {} {
     variable known
     if {$::hud::fixed eq $known} return

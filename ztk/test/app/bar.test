@@ -207,6 +207,70 @@ test bar.tuck-4 {a cross that rests lets the line go, also while the boat sails 
     lappend out [expr {[.bar.numbers.fix.far cget -text] ne $far}] [tuck::away]
 } -result {1 1 1}
 
+test bar.tuck-5 {the line goes and the cross stays on its place, and a new place under it brings no line back: only a finger on the chart does} -body {
+    bar 390x844 follow off
+    event generate .chart <<ChartMoved>> -data touch
+    drive::Settle
+    set was [box .chart.crossline1]
+    swipe .bar.numbers.fix.text 60
+    set out [list [tuck::away] [expr {[box .chart.crossline1] eq $was}]]
+    # Another place under the cross, as when the chart turns
+    set old [lindex $::hud::where 0]
+    set ::core::at [list -76.4663 38.9602]
+    rename ::lookout::format ::kept
+    proc ::lookout::format {verb args} { if {$verb eq "position"} { return "38°57.612'N 076°27.978'W" }; ::kept $verb {*}$args }
+    core::tell View
+    drive::Settle
+    lappend out [expr {[lindex $::hud::where 0] ne $old}] [tuck::away]
+    event generate .chart <<ChartMoved>> -data mouse
+    drive::Settle
+    lappend out [tuck::away]
+    event generate .chart <<ChartMoved>> -data touch
+    drive::Settle
+    lappend out [tuck::away]
+} -cleanup { rename ::lookout::format ""; rename ::kept ::lookout::format } -result {1 1 1 1 1 0}
+
+test bar.tuck-6 {it does not go while a finger is on the chart} -body {
+    bar 390x844 follow off
+    ztk::inject . touch down 5 150 300
+    ztk::inject . touch move 5 150 340
+    tuck::Now
+    drive::Settle
+    set out [tuck::away]
+    ztk::inject . touch up 5 150 340
+    tuck::Now
+    drive::Settle
+    lappend out [tuck::away]
+} -cleanup { set ::app::finger 0 } -result {0 1}
+
+test bar.tuck-7 {a real finger does it too, and not only a mouse} -body {
+    bar 390x844
+    set out {}
+    foreach {part way} {fix.text 1 speed.value -1} {
+        lassign [middle .bar.numbers.$part] x y
+        ztk::inject . touch down 5 $x $y
+        foreach by {6 14 28 40} { ztk::inject . touch move 5 $x [expr {$y + $way * $by}] }
+        ztk::inject . touch up 5 $x [expr {$y + $way * 40}]
+        drive::Settle
+        lappend out [tuck::away] [here::shown]
+    }
+    set out
+} -cleanup { set ::app::finger 0 } -result {1 0 0 0}
+
+test bar.press-1 {a finger that slides away from the position opens nothing, and a press on it opens its panel} -body {
+    bar 1280x800
+    lassign [middle .bar.numbers.fix.text] x y
+    set out {}
+    foreach by {-60 0} {
+        ztk::inject . touch down 5 $x $y
+        if {$by} { ztk::inject . touch move 5 $x [expr {$y + $by / 2}]; ztk::inject . touch move 5 $x [expr {$y + $by}] }
+        ztk::inject . touch up 5 $x [expr {$y + $by}]
+        drive::Settle
+        lappend out [here::shown]
+    }
+    set out
+} -cleanup { set ::app::finger 0 } -result {0 1}
+
 test bar.menu-1 {the button has the four things that a person needs first, and they work} -body {
     bar 390x844
     menu::Post .bar.turn
@@ -221,18 +285,19 @@ test bar.menu-1 {the button has the four things that a person needs first, and t
     lappend out $screen::night
 } -result {Charts {Boat data} Night Settings Charts {Boat data} Settings 1 0}
 
-test bar.menu-2 {the menu is in the window at each size, and above the bar but in a low window} -body {
+test bar.menu-2 {the menu is in the window at each size, with a mouse and with a finger, and above the bar but in a low window} -body {
     set bad {}
-    foreach size {390x844 844x390 1280x800} {
+    foreach size {390x844 844x390 1280x800 390x844 844x390 667x375 568x320} finger {0 0 0 1 1 1 1} {
         bar $size
+        set ::app::finger $finger
         menu::Post .bar.turn
         drive::Settle
         lassign [box .bar.turn.m] x y r b
-        if {$b > ($size eq "844x390" ? 390 : [winfo rooty .bar]) || $y < 0 || $x < 0 || $r > [winfo width .]} { lappend bad "$size $x $y $r $b" }
+        if {$b > ([winfo height .] < 480 ? [winfo height .] : [winfo rooty .bar]) || $y < 0 || $x < 0 || $r > [winfo width .]} { lappend bad "$size $finger $x $y $r $b" }
         destroy .bar.turn.m
     }
     join $bad \n
-} -result {}
+} -cleanup { set ::app::finger 0 } -result {}
 
 test bar.change-1 {a drag brings a number to its place in the bar, out of it, and to another place, and the choice stays} -body {
     bar 390x844

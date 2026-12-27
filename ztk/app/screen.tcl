@@ -430,7 +430,9 @@ proc screen::Place {} {
     if {[page::shown] || [pick::shown]} hold::close
     hold::stand $x0 $y0 $x1 $above
     if {[page::shown]} { Page $x0 $y0 $x1 $y1 $w $h $above $under }
-    hud::cross .chart -top [expr {$rest ? ($top > $first ? $top : $y0) : max($top, $y0 + $::hud::size)}] -bottom [expr {$h - $above}]
+    # The line of the position that goes does not move the cross: it would leave the thing
+    # that a person aimed at.
+    hud::cross .chart -top [expr {$rest ? ($top > $first ? $top : $y0) : max($top, $y0 + $::hud::size)}] -bottom [expr {$h - $above + ($away ? [winfo reqheight .bar] - $high : 0)}]
     # In a low window the report stands beside the cross. The line is no wider than
     # that, so its words stay where they are when it becomes the report.
     lassign [Half {*}$line $room $above] room

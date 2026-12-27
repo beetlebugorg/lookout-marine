@@ -35,6 +35,11 @@ proc menu::Post {w} {
     destroy $w.m
     new $w.m
     fill $w.m
+    # A low window has no room for the high rows of a finger.
+    foreach {how class} {add low remove finger} {
+        update idletasks
+        if {[winfo reqheight $w.m] > [winfo height .]} { ztk::class $w.m $how $class }
+    }
     # Above the button, with its right edge at that of the bar
     tk_popup $w.m [expr {[winfo rootx .bar] + [winfo width .bar] - [winfo reqwidth $w.m]}] [expr {max([winfo rooty .], [winfo rooty .bar] - [winfo reqheight $w.m] - 6)}]
 }

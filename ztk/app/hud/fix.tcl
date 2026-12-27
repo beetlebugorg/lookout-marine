@@ -46,7 +46,8 @@ proc hud::fix {w} {
     app::on $w <<HudCross>> hud::Fix
     Fix
 }
-bind HudFix <ButtonRelease-1> hud::Pressed
+# A finger that slides away from it and lifts there wants something else.
+bind HudFix <ButtonRelease-1> { if {%x >= 0 && %y >= 0 && %x < [winfo width %W] && %y < [winfo height %W]} hud::Pressed }
 bind HudFix <Key-space> hud::Pressed
 bind HudFix <Key-Return> hud::Pressed
 
