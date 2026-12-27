@@ -6,6 +6,6 @@
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 . "$here/server.sh"
-serve "$1" serve-boat.tcl "${QUIET-8}" "${MOVE-}" "${FLEET-0}"
+serve "$1" serve-boat.tcl "${QUIET-8}" "${MOVE-}" "" "${FLEET-0}"
 export LOOKOUT_NMEA="127.0.0.1:$port"
 "$@"

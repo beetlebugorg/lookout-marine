@@ -49,7 +49,36 @@ pub const Marker = struct {
     name: [:0]u8,
     /// When it was dropped, Unix epoch milliseconds.
     dropped_ms: i64,
+    /// What a newer version wrote beside these, as JSON: `,"color":"red"`. It
+    /// goes back into the file as it was. Owned by the store.
+    more: []u8 = &.{},
+
+    fn free(m: Marker, alloc: std.mem.Allocator) void {
+        alloc.free(m.name);
+        alloc.free(m.more);
+    }
 };
+
+/// The members of `o` whose names are not in `mine`, as they stand in a file
+/// behind the others.
+fn others(alloc: std.mem.Allocator, o: std.json.ObjectMap, mine: []const []const u8) ![]u8 {
+    var out: std.ArrayList(u8) = .empty;
+    errdefer out.deinit(alloc);
+    var it = o.iterator();
+    next: while (it.next()) |e| {
+        for (mine) |n| if (std.mem.eql(u8, n, e.key_ptr.*)) continue :next;
+        const json = try std.json.Stringify.valueAlloc(alloc, e.value_ptr.*, .{});
+        defer alloc.free(json);
+        try out.append(alloc, ',');
+        try jsonString(alloc, &out, e.key_ptr.*);
+        try out.append(alloc, ':');
+        try out.appendSlice(alloc, json);
+    }
+    return out.toOwnedSlice(alloc);
+}
+
+/// How long after a write that failed the next one comes.
+const retry_ms: i64 = 5_000;
 
 pub const Store = struct {
     alloc: std.mem.Allocator,
@@ -63,6 +92,15 @@ pub const Store = struct {
     /// file that did not read untouched, so a save never writes an empty list
     /// over a mariner's marks.
     loaded: bool = false,
+    /// True while the last write to the file failed.
+    failed: bool = false,
+    /// When `tick` tried it last.
+    tried_ms: i64 = 0,
+    /// True when a mark of the file did not read at this start. A copy of the file is
+    /// beside it, or it could not be moved and `loaded` is false.
+    damaged: bool = false,
+    /// What a newer version wrote beside the list, as `Marker.more`
+    more: []u8 = &.{},
 
     pub fn init(alloc: std.mem.Allocator) Store {
         return .{ .alloc = alloc };
@@ -79,8 +117,10 @@ pub const Store = struct {
     }
 
     pub fn deinit(self: *Store) void {
-        for (self.list.items) |m| self.alloc.free(m.name);
+        if (self.failed) self.save();
+        for (self.list.items) |m| m.free(self.alloc);
         self.list.deinit(self.alloc);
+        self.alloc.free(self.more);
         if (self.path) |p| self.alloc.free(p);
         self.* = undefined;
     }
@@ -138,7 +178,7 @@ pub const Store = struct {
     pub fn remove(self: *Store, id: u64) bool {
         for (self.list.items, 0..) |m, i| {
             if (m.id != id) continue;
-            self.alloc.free(m.name);
+            m.free(self.alloc);
             _ = self.list.orderedRemove(i);
             self.save();
             return true;
@@ -173,11 +213,14 @@ pub const Store = struct {
             // A missing file is a first launch: an empty store a save may write.
             // Any other read failure leaves a file we could not read, so set it
             // aside before a save can write over it.
+            self.damaged = e != error.FileNotFound;
             self.loaded = if (e == error.FileNotFound) true else self.setAside(now_ms);
             return;
         };
         defer self.alloc.free(text);
-        switch (self.parse(text)) {
+        const read = self.parse(text);
+        self.damaged = read != .clean;
+        switch (read) {
             // A whole, well formed file: leave it in place for a save to follow.
             .clean => self.loaded = true,
             // Some marks would not read: copy the whole file aside and leave
@@ -210,8 +253,11 @@ pub const Store = struct {
         const arr = parsed.value.object.get("markers") orelse return .bad_shape;
         if (arr != .array) return .bad_shape;
 
-        for (self.list.items) |m| self.alloc.free(m.name);
+        for (self.list.items) |m| m.free(self.alloc);
         self.list.clearRetainingCapacity();
+        const beside = others(self.alloc, parsed.value.object, &.{"markers"}) catch return .bad_shape;
+        self.alloc.free(self.more);
+        self.more = beside;
         self.next_id = 1;
 
         var bad = false;
@@ -263,14 +309,21 @@ pub const Store = struct {
                 bad = true;
                 continue;
             };
+            const more = others(self.alloc, o, &.{ "id", "lon", "lat", "dropped_ms", "name" }) catch {
+                self.alloc.free(name);
+                bad = true;
+                continue;
+            };
             self.list.append(self.alloc, .{
                 .id = if (id > 0) id else self.next_id,
                 .lon = lon,
                 .lat = lat,
                 .name = name,
                 .dropped_ms = dropped,
+                .more = more,
             }) catch {
                 self.alloc.free(name);
+                self.alloc.free(more);
                 bad = true;
                 continue;
             };
@@ -280,14 +333,9 @@ pub const Store = struct {
         return if (bad) .some_bad else .clean;
     }
 
-    var broken_serial: std.atomic.Value(u32) = .init(0);
-
-    /// A fresh `<name>.broken-<ms>-<n>`: the time and a per-process count, so
-    /// repeated damage never writes over an earlier copy. Free it with `alloc`.
-    fn brokenName(self: *Store, now_ms: i64) ?[]u8 {
-        const path = self.path orelse return null;
-        const n = broken_serial.fetchAdd(1, .monotonic);
-        return std.fmt.allocPrint(self.alloc, "{s}.broken-{d}-{d}", .{ path, now_ms, n }) catch null;
+    /// A fresh name for a damaged copy. Free it with `alloc`.
+    fn brokenName(self: *Store, now_ms: i64) ?[:0]u8 {
+        return atomicfile.asideName(self.alloc, self.path orelse return null, now_ms) catch null;
     }
 
     /// Move a file that will not read at all to a broken name, leaving the path
@@ -312,7 +360,10 @@ pub const Store = struct {
         const io = std.Io.Threaded.global_single_threaded.io();
         const broken = self.brokenName(now_ms) orelse return false;
         defer self.alloc.free(broken);
-        std.Io.Dir.cwd().writeFile(io, .{ .sub_path = broken, .data = bytes }) catch return false;
+        const tmp = std.fmt.allocPrint(self.alloc, "{s}.tmp", .{broken}) catch return false;
+        defer self.alloc.free(tmp);
+        // On the disk before the damaged file is written over.
+        atomicfile.writeSyncRename(io, tmp, broken, bytes) catch return false;
         return true;
     }
 
@@ -321,20 +372,40 @@ pub const Store = struct {
     /// keeps the marks it had rather than a half file or a whole name on an
     /// empty one.
     pub fn save(self: *Store) void {
-        const path = self.path orelse return;
         // Never write over a file that did not read: the empty list
         // this would write must not land on a mariner's marks.
-        if (!self.loaded) return;
+        if (self.path == null or !self.loaded) return;
+        self.failed = false;
+        self.writeFile() catch {
+            self.failed = true;
+        };
+    }
+
+    /// Try a write that failed once more, when it is time for that.
+    pub fn tick(self: *Store, now_ms: i64) void {
+        if ((self.dueIn(now_ms) orelse return) > 0) return;
+        self.tried_ms = now_ms;
+        self.save();
+    }
+
+    /// How long until `tick` writes the file, in milliseconds. Null when nothing waits.
+    pub fn dueIn(self: *const Store, now_ms: i64) ?i64 {
+        if (!self.failed) return null;
+        return std.math.clamp(retry_ms - (now_ms - self.tried_ms), 0, retry_ms);
+    }
+
+    fn writeFile(self: *const Store) !void {
+        const path = self.path.?;
         var text = std.ArrayList(u8).empty;
         defer text.deinit(self.alloc);
-        self.write(&text) catch return;
+        try self.write(&text);
 
         const io = std.Io.Threaded.global_single_threaded.io();
         const dir = std.fs.path.dirname(path) orelse ".";
         std.Io.Dir.cwd().createDirPath(io, dir) catch {};
-        const tmp = std.fmt.allocPrint(self.alloc, "{s}.tmp", .{path}) catch return;
+        const tmp = try std.fmt.allocPrint(self.alloc, "{s}.tmp", .{path});
         defer self.alloc.free(tmp);
-        atomicfile.writeSyncRename(io, tmp, path, text.items) catch return;
+        try atomicfile.writeSyncRename(io, tmp, path, text.items);
     }
 
     fn write(self: *const Store, out: *std.ArrayList(u8)) !void {
@@ -345,9 +416,12 @@ pub const Store = struct {
                 m.id, m.lon, m.lat, m.dropped_ms,
             });
             try jsonString(self.alloc, out, m.name);
+            try out.appendSlice(self.alloc, m.more);
             try out.append(self.alloc, '}');
         }
-        try out.appendSlice(self.alloc, "]}\n");
+        try out.append(self.alloc, ']');
+        try out.appendSlice(self.alloc, self.more);
+        try out.appendSlice(self.alloc, "}\n");
     }
 };
 
@@ -405,6 +479,13 @@ fn jint(comptime T: type, v: std.json.Value) ?T {
 /// because the core writes marker names into the overlay batch it posts, and
 /// one escaper for both is one behaviour to get right.
 pub fn jsonString(alloc: std.mem.Allocator, out: *std.ArrayList(u8), s: []const u8) !void {
+    // Linux allows a name of a file that is no UTF-8. One such byte makes the next
+    // start refuse the whole file, so the sign for an unknown letter stands for it.
+    if (!std.unicode.utf8ValidateSlice(s)) {
+        const text = try std.fmt.allocPrint(alloc, "{f}", .{std.unicode.fmtUtf8(s)});
+        defer alloc.free(text);
+        return jsonString(alloc, out, text);
+    }
     const hex = "0123456789abcdef";
     try out.append(alloc, '"');
     for (s) |c| switch (c) {
@@ -598,6 +679,61 @@ test "markers survive a restart, with their names and their ids" {
         try t.expectEqual(@as(usize, 2), s.items().len);
         try t.expect(s.find(kept_id) == null);
     }
+}
+
+test "a mark whose write failed is written later, also at the close" {
+    const io = std.Io.Threaded.global_single_threaded.io();
+    var tmp = t.tmpDir(.{});
+    defer tmp.cleanup();
+    const path = try tmpPath(&tmp);
+    defer t.allocator.free(path);
+    var s = Store.open(t.allocator, path, 0);
+    // A folder with the name of the new file: each write fails, as on a full disk.
+    try tmp.dir.createDirPath(io, "markers.json.tmp");
+    try t.expect(s.add(-76.4, 38.9, 5) != 0);
+    s.tick(100_000);
+    // It waits some seconds, and does not try in each frame.
+    try t.expectEqual(@as(?i64, retry_ms - 1), s.dueIn(100_001));
+    try tmp.dir.deleteDir(io, "markers.json.tmp");
+    s.tick(100_001);
+    try t.expect(s.failed);
+    s.tick(100_000 + retry_ms);
+    try t.expect(!s.failed and s.dueIn(200_000) == null);
+
+    try tmp.dir.createDirPath(io, "markers.json.tmp");
+    try t.expect(s.add(-76.5, 38.8, 6) != 0);
+    try tmp.dir.deleteDir(io, "markers.json.tmp");
+    s.deinit();
+    var again = Store.open(t.allocator, path, 0);
+    defer again.deinit();
+    try t.expectEqual(@as(usize, 2), again.items().len);
+    try t.expect(!again.damaged);
+}
+
+test "what a newer version wrote beside a mark stays with it" {
+    const io = std.Io.Threaded.global_single_threaded.io();
+    var tmp = t.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(io, .{ .sub_path = "markers.json", .data =
+        \\{"version": 3, "markers": [
+        \\ {"id": 1, "lon": -76.4, "lat": 38.9, "name": "Rock", "dropped_ms": 5, "color": "red", "notes": ["a \"b\"", {"n": 2}]},
+        \\ {"id": 2, "lon": -76.5, "lat": 38.8, "name": "Pot", "dropped_ms": 6, "color": "blue"}]}
+    });
+    const path = try tmpPath(&tmp);
+    defer t.allocator.free(path);
+    {
+        var s = Store.open(t.allocator, path, 0);
+        defer s.deinit();
+        try t.expect(s.rename(1, "Big rock"));
+        try t.expect(s.remove(2));
+        try t.expect(s.add(-76.6, 38.7, 7) != 0);
+    }
+    const now = try tmp.dir.readFileAlloc(io, "markers.json", t.allocator, .unlimited);
+    defer t.allocator.free(now);
+    try t.expectEqualStrings(
+        \\{"markers":[{"id":1,"lon":-76.4,"lat":38.9,"dropped_ms":5,"name":"Big rock","color":"red","notes":["a \"b\"",{"n":2}]},{"id":3,"lon":-76.6,"lat":38.7,"dropped_ms":7,"name":"Mark 1"}],"version":3}
+        \\
+    , now);
 }
 
 test "a damaged markers file is set aside, not written over" {

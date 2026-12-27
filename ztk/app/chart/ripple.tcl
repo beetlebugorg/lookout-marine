@@ -85,7 +85,7 @@ proc ripple::Make {} {
 proc ripple::stop {} {
     variable at
     variable next
-    after cancel $next
+    motion::unsoon $next
     if {$at eq ""} return
     set at {}
     ::lookout::chart unpin ripple
@@ -110,7 +110,7 @@ proc ripple::Draw {} {
     # Above the chart, and below all else
     lower .ripple
     raise .ripple .chart
-    set next [after 16 ripple::Draw]
+    set next [motion::soon ripple::Draw]
 }
 
 # The stops of the light and the outline of the water at the part P of the time.

@@ -99,6 +99,8 @@ draft 1.8 clearance 0.6 rounded 2.0 safety-depth 3.0 shallow-contour 3.0 safety-
 | `full ?BOOL?` | State | The same for a window that fills the screen |
 | `guests ?TEXT?` | State | What the person allows each plugin, as the app writes it. A script leaves it alone |
 | `old ID` | State | The settings that this plugin had with version 1 of the plugin interface, as JSON, or nothing |
+| `bar ?NAMES?` | State | The numbers that a person chose for the bar at the foot, as a text with commas, such as `speed,depth,wind`. Empty when the app chooses. A text of more than 160 bytes is an error |
+| `damaged` | State | The path of the copy of a settings file that would not read at this start. Empty when nothing was wrong. The path of `settings.json` itself: the file could not be moved, and nothing is saved until a person moves it |
 
 ```tcl
 % lookout::setup done

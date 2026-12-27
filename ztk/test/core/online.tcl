@@ -20,7 +20,8 @@ proc until {script {ms 25000}} {
         after 10 { set ::tick 1 }
         vwait ::tick
     }
-    return 0
+    # One turn of a debug build can take longer than the time.
+    return [expr {[uplevel #0 [list expr $script]] ? 1 : 0}]
 }
 proc S {key} { dict getdef [lookout::online state] $key "" }
 proc turn {name on} { if {$on} { close [open $::dir/$name w] } else { file delete $::dir/$name } }

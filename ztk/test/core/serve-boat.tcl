@@ -3,10 +3,12 @@
 #
 # It sends position, course, speed, and depth five times a second, and one vessel that
 # comes toward the boat, so the AIS plugin raises an alarm. After QUIET seconds it
-# sends nothing more. With FLEET=N there are N more vessels, which lie still around the
-# boat: each one says its place once in 2 seconds, one part of them each time. With one more word the boat really moves, 0.0002 degrees each
-# time: east for 5 seconds, and then south.
-lassign $argv folder quiet moves fleet
+# sends nothing more. With one more word the boat really moves, 0.0002 degrees each
+# time: east for 5 seconds, and then south. With the name of a file NEAR the vessel is
+# ten miles off and sails away, and it comes toward the boat only while that file exists.
+# With FLEET=N there are N more vessels, which lie still around the boat: each one says its
+# place once in 2 seconds, one part of them each time.
+lassign $argv folder quiet moves near fleet
 if {$fleet eq ""} { set fleet 0 }
 set lat 38.9763
 set lon -76.4767
@@ -64,7 +66,8 @@ proc feed {to since} {
     lassign [clock format [clock seconds] -format {%H%M%S %d%m%y} -gmt 1] time day
     set text [line GPRMC,$time.00,A,[position $lat 2],N,[position $lon 3],W,6.0,$course,$day,,,A]
     append text [line SDDBT,13.8,f,4.2,M,2.3,F]
-    append text [ais [expr {$::lat + 0.01 - $nearer}] [expr {$::lon + 0.0129 - $nearer * 1.29}] 8.0 225.0]
+    if {$::near ne "" && ![file exists $::near]} { append text [ais [expr {$::lat + 0.12}] [expr {$::lon + 0.15}] 8.0 45.0]
+    } else { append text [ais [expr {$::lat + 0.01 - $nearer}] [expr {$::lon + 0.0129 - $nearer * 1.29}] 8.0 225.0] }
     for {set i $::part} {$i < $::fleet} {incr i 10} {
         append text [ais [expr {$::lat - 0.02 - 0.002 * ($i / 25)}] [expr {$::lon - 0.03 + 0.0025 * ($i % 25)}] 0.0 45.0 [expr {899001000 + $i}]]
     }

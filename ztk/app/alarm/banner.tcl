@@ -175,12 +175,14 @@ proc alarm::When {raised ended {now ""}} {
 # The same for a danger that is over: what it was, and when.
 proc alarm::Over {title body raised ended} {
     set when [When $raised $ended]
+    # The line can stay for hours, so its title names the moment and not "now".
+    set at [clock format $ended -format %H:%M]
     if {$title eq "AIS CPA alarm" && [regexp {^(.+) (is closing|is inside|came inside) } $body -> who how]} {
         set name [expr {[string is digit $who] ? [table::Called $who] : $who}]
-        return [list "$name is clear now" "[expr {$how eq "is closing" ? "It was on its way into your safe distance." : "It came inside your safe distance."}] $when"]
+        return [list "$name was clear at $at" "[expr {$how eq "is closing" ? "It was on its way into your safe distance." : "It came inside your safe distance."}] $when"]
     }
     if {$title eq "AtoN off position" && [regexp {^(.+) reports itself off position$} $body -> who]} {
-        return [list "A buoy is in its place again" "$who. $when"]
+        return [list "A buoy was back in its place at $at" "$who. $when"]
     }
     if {$title eq "The position was lost"} { return [list $title "$body $when"] }
     lassign [Words $title $body] title body
@@ -196,10 +198,10 @@ proc alarm::Where {lon lat {age 0}} {
     if {[dict get $boat state] ne "live"} { return "" }
     lassign [hud::Range [dict get $boat lon] [dict get $boat lat] $lon $lat] meters degrees
     set miles [expr {$meters / 1852.0}]
-    set far [expr {$miles < 0.1 ? "Under 0.1 nm" : "[format %.1f $miles] nm"}]
+    set far [expr {$miles < 0.0995 ? [hud::Miles $meters] : "[format %.1f $miles] nm"}]
     set old [expr {$age < 60 ? "" : ", [expr {int($age / 60)}] min ago"}]
     # So near, the errors of both places are larger than the way between them.
-    if {$meters < 30} { return $far$old }
+    if {$meters < 30} { return "Under 30 m$old" }
     set bow [Bow]
     if {$bow eq ""} {
         set names {north northeast east southeast south southwest west northwest}
@@ -280,7 +282,15 @@ proc alarm::place {x y width rows foot} {
     set n 0
     foreach a [lrange $open 0 $rows-1] {
         set row .alert.r[incr n]
-        Row $row [expr {$width - 184 - 24 * [winfo exists $row.show]}] [lindex $a 3] [expr {$width < 484}]
+        # With the largest text OK stands below the words, and they have the whole width.
+        set below [expr {[letters::huge] && $width < 484}]
+        if {$below} {
+            grid $row.ok -row 2 -column 0 -columnspan 5 -rowspan 1 -sticky ew -padx 10 -pady {8 4}
+        } elseif {[dict get [grid info $row.ok] -row] == 2} {
+            # The person made the text smaller again.
+            grid $row.ok -row 0 -column 4 -columnspan 1 -rowspan 2 -sticky {} -padx {8 10} -pady 0
+        }
+        Row $row [expr {$below ? $width - 72 - 24 * [winfo exists $row.show] : $width - 184 - 24 * [winfo exists $row.show]}] [lindex $a 3] [expr {$width < 484}]
     }
     foreach part {.alert.more .alert.mute} { if {[winfo exists $part]} { $part configure -wraplength [expr {$width - 72}] } }
     Put $side $x $y $width $foot
@@ -353,7 +363,7 @@ proc alarm::Put {side x y width foot} {
 proc alarm::Row {row room body phone} {
     if {[winfo exists $row.body]} {
         set now [$row.body cget -text]
-        set long [Placed $body "Under 0.1 nm, astern to starboard, 10 min ago"]
+        set long [Placed $body "Under 30 m, astern to starboard, 10 min ago"]
         $row.body configure -text [expr {[string length $long] > [string length $body] ? $long : $body}]
         Fit $row $room $phone
         grid rowconfigure $row 1 -minsize [expr {[dict get [grid info $row.body] -row] == 1 ? [winfo reqheight $row.body] : 0}]
@@ -362,15 +372,16 @@ proc alarm::Row {row room body phone} {
 }
 
 proc alarm::Fit {row room phone} {
+    letters::whole $row.title $room 18
     if {![winfo exists $row.body]} { $row.title configure -wraplength $room; return }
     foreach part {title body} { $row.$part configure -wraplength 0 }
     if {[winfo reqwidth $row.title] + [winfo reqwidth $row.body] + 12 <= $room} {
         grid $row.body -row 0 -column 2 -rowspan 1 -columnspan 1 -sticky w -padx {12 0}
     } else {
         $row.title configure -wraplength $room
-        $row.body configure -wraplength [expr {$phone ? $room + 106 + 24 * [winfo exists $row.show] : $room}]
+        $row.body configure -wraplength [expr {$phone ? $room + ([letters::huge] ? 0 : 106) + 24 * [winfo exists $row.show] : $room}]
         grid $row.body -row 1 -column 1 -columnspan [expr {$phone ? 4 : 2}] -sticky nw -padx 0
-        foreach w [list $row.ok $row.show] { if {[winfo exists $w]} { grid $w -rowspan [expr {$phone ? 1 : 2}] } }
+        foreach w [list {*}[expr {$phone && [letters::huge] ? "" : "$row.ok"}] $row.show] { if {[winfo exists $w]} { grid $w -rowspan [expr {$phone ? 1 : 2}] } }
     }
 }
 
@@ -510,7 +521,7 @@ proc alarm::Make {rows} {
     }
     set words {}
     if {[llength $open] > $rows} { lappend words more "[expr {[llength $open] - $rows}] more" }
-    if {[lsearch -exact -index 1 $open alarm] >= 0 && ![siren::works]} { lappend words mute "This computer makes no sound." }
+    if {[lsearch -exact -index 1 $open alarm] >= 0 && ![siren::works]} { lappend words mute "This device makes no sound." }
     foreach {part text} $words {
         label .alert.$part -text $text -anchor w -justify left
         ztk::class .alert.$part add alertbody alertnote

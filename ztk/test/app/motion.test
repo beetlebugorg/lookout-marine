@@ -36,7 +36,7 @@ test motion.page-2 {a second press in the middle opens the page again, and it st
     page::open Settings
     wait 400
     list [page::at] [winfo exists .page] [ways .page] [expr {[winfo y .page] + [winfo height .page]}] $::motion::going
-} -cleanup rest -result {Settings 1 {} 836 {}}
+} -cleanup rest -result {Settings 1 {} 654 {}}
 
 test motion.page-3 {the window turns while the page moves, and the page is in its place} -setup { moving phone } -body {
     page::open Settings
@@ -57,8 +57,10 @@ test motion.page-3 {the window turns while the page moves, and the page is in it
 proc edges {w} { update idletasks; list [winfo y $w] [expr {[winfo y $w] + [winfo height $w]}] }
 proc parts {w} { lmap c [grid slaves $w] { list [winfo width $c] [winfo height $c] } }
 
-test motion.grow-1 {a page grows out of the bar: only its top edge moves, and nothing in it gets another size} -setup { moving phone; set ::motion::way grow; set ::now 0; proc motion::Next {w} {} } -body {
-    page::open Settings
+test motion.grow-1 {a page grows out of the bar: only its top edge moves, and nothing in it gets another size} -setup { moving phone; set ::motion::way grow; set ::now 0; rename motion::Next motion::Next0; proc motion::Next {w} {} } -body {
+    # A page with fewer rows than the sheet has room for: a longer one is cut at the
+    # foot of the sheet, and the view that scrolls gets its true height at the end.
+    page::open Charts
     lassign [edges .page] top low
     # The first picture: the way begins with it.
     motion::Step .page [winfo id .page]
@@ -70,16 +72,16 @@ test motion.grow-1 {a page grows out of the bar: only its top edge moves, and no
     motion::Step .page [winfo id .page]
     list [expr {$top > [winfo y .bar] - 90}] [expr {$tops eq [lsort -integer -decreasing -unique $tops]}] [lsort -unique [concat $low [lmap {a b} $all { set b }]]] \
         [expr {[lindex [edges .page] 0] < [lindex $tops end]}] [expr {[parts .page] eq $sizes}] $::motion::cards [grid rowconfigure .page 1 -weight]
-} -cleanup { rest; proc motion::Next {w} { after 12 [list motion::Step $w [winfo id $w]] } } -result {1 1 836 1 1 {} 1}
+} -cleanup { rest; rename motion::Next {}; rename motion::Next0 motion::Next } -result {1 1 654 1 1 {} 1}
 
 test motion.grow-4 {a sheet has the edges of the bar that it comes out of, so it grows only up} -setup { moving phone; set ::motion::way grow } -body {
     page::open Settings
     drive::Settle
     list [expr {[winfo x .page] == [winfo x .bar]}] [expr {[winfo width .page] == [winfo width .bar]}] \
-        [expr {[winfo y .page] + [winfo height .page] == [winfo y .bar] + [winfo height .bar]}] [expr {[winfo x .page] > 0}]
+        [expr {[winfo y .page] + [winfo height .page] == [winfo y .bar] - 6}] [expr {[winfo x .page] > 0}]
 } -cleanup rest -result {1 1 1 1}
 
-test motion.slow-1 {a picture that takes long takes no more than a sixth of the time} -setup { moving phone; set ::motion::way grow; set ::now 0; proc motion::Next {w} {} } -body {
+test motion.slow-1 {a picture that takes long takes no more than a sixth of the time} -setup { moving phone; set ::motion::way grow; set ::now 0; rename motion::Next motion::Next0; proc motion::Next {w} {} } -body {
     page::open Settings
     update idletasks
     set parts {}
@@ -87,7 +89,7 @@ test motion.slow-1 {a picture that takes long takes no more than a sixth of the 
     lassign $parts a b c
     # A clock with no such rule has the page at its end after the second one.
     list [expr {$a < .7}] [expr {$a < $b && $b < $c && $c < 1}] [dict exists $::motion::cards .page]
-} -cleanup { rest; proc motion::Next {w} { after 12 [list motion::Step $w [winfo id $w]] } } -result {1 1 1}
+} -cleanup { rest; rename motion::Next {}; rename motion::Next0 motion::Next } -result {1 1 1}
 
 test motion.slow-2 {after a card with slow pictures the next one fades at its place, and it can be pulled, and a fast one brings the travel back} -setup { moving phone; set ::motion::way grow } -body {
     set out {}
@@ -125,7 +127,7 @@ test motion.grow-2 {it goes back the same way, and a page that opens in the midd
     page::open Settings
     wait 500
     lappend out [winfo exists .page] $::motion::cards
-} -cleanup rest -match glob -result {{* 836} {} 0.0 {} 0 {} 1 {}}
+} -cleanup rest -match glob -result {{* 654} {} 0.0 {} 0 {} 1 {}}
 
 test motion.grow-3 {the report grows, and one beside its object opens from its top edge} -setup { moving tablet objects {{title "Fl G 4s" subtitle Light rows {} notes {} empty "" footnote ""}}; set ::motion::way grow } -body {
     pick::ask 300 200
@@ -240,7 +242,7 @@ test motion.pull-2 {the screen lays out its parts, and the page stays with the f
     drive::Settle
     set out [expr {[winfo y .page] - $top}]
     # The system took the finger away, and it never lets go.
-    set ::motion::pulled 0
+    set ::motion::pulled -1000
     screen::layout
     drive::Settle
     lappend out [expr {[winfo y .page] - $top}]
@@ -324,7 +326,8 @@ test motion.report-5 {a chart that moved since the line got its words: the repor
 
 test motion.report-6 {the chart stays when the place is beside the report or below it} -body {
     set out {}
-    foreach {size at} {768x1024 {650 300} 744x1133 {640 250} 800x480 {300 440} 390x720 {200 300}} {
+    # In an upright window the report has the whole width, so a place that stays is below it.
+    foreach {size at} {768x1024 {650 800} 744x1133 {640 900} 800x480 {300 440} 390x720 {200 220}} {
         foreach way {grow soft} {
             moving phone follow off objects [list [dict create title "Buoy 5" subtitle Light rows [lrepeat [expr {$size eq "800x480" ? 1 : 20}] {label Shape value pillar depth 0 file ""}] notes {} empty "" footnote ""]]
             set ::motion::way $way
@@ -341,6 +344,32 @@ test motion.report-6 {the chart stays when the place is beside the report or bel
     }
     set out
 } -cleanup { rest; set ::motion::way soft } -result {0 0 0 0 0 0 1 1}
+
+test motion.report-7 {each tap opens the report with its ring, also the second one and one in the middle of the way back, in each window} -body {
+    set bad {}
+    foreach size {390x844 700x500 844x390 1024x768 1400x900} {
+        foreach way {grow soft} {
+            foreach pause {0 60 600} {
+                moving phone follow off objects [list [dict create title "Buoy 5" subtitle Light rows {{label Shape value pillar depth 0 file ""}} notes {} empty "" footnote ""]]
+                set ::motion::way $way
+                wm geometry . $size
+                drive::Settle
+                set ::core::pinned {200 200}
+                for {set n 1} {$n <= 3} {incr n} {
+                    set failed [catch { pick::ask 200 200; wait 500 } why]
+                    if {$failed || ![winfo exists .report] || ![winfo exists .mark]} { lappend bad "$size $way $pause tap $n: $why" }
+                    pick::close
+                    wait $pause
+                }
+                wait 600
+                if {[winfo exists .report] || [winfo exists .mark]} { lappend bad "$size $way $pause: something stays" }
+                destroy .mark
+                rest
+            }
+        }
+    }
+    join $bad \n
+} -cleanup { rest; set ::motion::way soft; drive::device phone } -result {}
 
 test motion.report-4 {the ring stays until the report is the line again, and the line and the numbers of the cross never change} -body {
     moving phone follow off objects [list [dict create title "Buoy 5" class BOYLAT subtitle Light rows [lrepeat 20 {label Shape value pillar depth 0 file ""}] notes {} empty "" footnote ""]]
@@ -389,10 +418,12 @@ test motion.report-1 {the report comes out of the line at the top, and a new one
     lappend out [pick::shown] [ways .report] $::motion::going
 } -cleanup { pick::close; rest } -match glob -result {1 {m-soft m-under} 0 1 0 1 m-under {}}
 
-test motion.small-1 {the buttons fade in when they come back, but an alarm and a lost boat are there at once} -setup { moving phone; at_rest } -body {
-    screen::turn 1
+test motion.small-1 {the buttons fade in when they come back, but an alarm and a lost boat are there at once} -setup { moving phone } -body {
+    change::show
     drive::Settle
-    set out [list [ways .zoom]]
+    change::done
+    drive::Settle
+    set out [list [ways .scale]]
     set ::core::fix {state lost lon -76 lat 38}
     set ::core::alerts {{id 1 plugin ais severity alarm title "CPA 0.1 nm" body "" acknowledged 0 raised 0}}
     core::tell Boat Alerts
@@ -458,3 +489,67 @@ test motion.put-5 {a part that waits for its first step goes along with the part
     for {set i 0} {$i < 40} {incr i} { wait 15 }
     lappend seen [winfo y .glider]
 } -cleanup { motion::unput .glider; destroy .glider; rest } -result {260 250 235 160}
+
+# The places of W, one for each picture, from the press on: DO runs first.
+proc track {w what do} {
+    set at [list [winfo $what $w]]
+    uplevel #0 $do
+    for {set i 0} {$i < 60} {incr i} { wait 12; lappend at [winfo $what $w] }
+    return $at
+}
+# How far it went, and 1 when no step was half of the way and none went back. A slow
+# picture, as all are here, takes up to two fifths of the way.
+proc glides {at} {
+    set way [expr {[lindex $at end] - [lindex $at 0]}]
+    set steps [lmap a [lrange $at 0 end-1] b [lrange $at 1 end] { expr {($b - $a) * ($way < 0 ? -1 : 1)} }]
+    list $way [expr {[tcl::mathfunc::max {*}$steps] < abs($way) / 2.0}] [expr {[tcl::mathfunc::min {*}$steps] >= 0}]
+}
+
+test motion.beside-1 {the compass glides beside a page that opens, to a page with another width, and back} -setup { moving computer; set ::motion::way grow } -body {
+    set out {}
+    foreach do {{page::open Settings} {page::open Charts} page::close} {
+        lappend out [glides [track .compass rootx $do]]
+    }
+    set out
+} -cleanup { rest; set ::motion::way soft } -result {{-688 1 1} {200 1 1} {488 1 1}}
+
+test motion.beside-2 {on a phone the compass glides down below a report, and up again} -setup { moving phone objects {{title "Fl G 4s" subtitle Light rows {} notes {} empty "" footnote ""}}; set ::motion::way grow } -body {
+    set down [track .compass rooty {pick::ask 200 300}]
+    set up [track .compass rooty pick::close]
+    list [expr {[lindex [glides $down] 0] > 100}] [lrange [glides $down] 1 end] [expr {[lindex [glides $up] 0] == -[lindex [glides $down] 0]}] [lrange [glides $up] 1 end]
+} -cleanup { pick::close; rest; set ::motion::way soft } -result {1 {1 1} 1 {1 1}}
+
+test motion.report-width {what is in a report has its width from the first picture, and does not jump at the end} -setup { moving phone objects {{title "Fl G 4s" subtitle Light rows {} notes {} empty "" footnote ""}}; set ::motion::way grow } -body {
+    core::tell Settle
+    drive::Settle
+    pick::ask 195 330
+    set wide {}
+    for {set n 0} {$n < 200} {incr n} {
+        wait 10
+        if {[winfo exists .report.buttons] && [winfo ismapped .report.buttons] && [winfo width .report] > 100} { lappend wide [winfo width .report.buttons] }
+    }
+    list [expr {[llength $wide] > 5}] [llength [lsort -unique $wide]]
+} -cleanup rest -result {1 1}
+
+test motion.one-step {a page that closes while it opens takes one step for each picture, and goes} -setup { moving phone; set ::motion::way grow } -body {
+    set out {}
+    foreach before {0 1} {
+        page::open Settings
+        if {$before} { wait 40 } else { wait 600; wait 600 }
+        page::close
+        lappend out [dict size $::motion::cards]
+        lappend out [llength [lsearch -all [lmap id [after info] { lindex [after info $id] 0 }] {*motion::Step .page*}]]
+        for {set n 0} {$n < 200 && [winfo exists .page]} {incr n} { wait 12 }
+        lappend out [winfo exists .page]
+    }
+    set out
+} -cleanup { rest; set ::motion::way soft } -result {1 1 0 1 1 0}
+
+test motion.beside-3 {beside an open page they follow a window of another size at once} -setup { moving computer; set ::motion::way grow } -body {
+    page::open Charts
+    wait 500; wait 500
+    set was [winfo rootx .compass]
+    wm geometry . [expr {[winfo width .] - 60}]x[winfo height .]
+    update
+    expr {$was - [winfo rootx .compass]}
+} -cleanup { rest; drive::device computer; set ::motion::way soft } -result 60

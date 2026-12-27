@@ -4,7 +4,7 @@
 #                                     with nothing known, and HEALTH as good, old, or none
 #   hud::other ID                     it has none any more
 #   hud::given                        {ID {NAME WORDS HEALTH} ...}, for a page with all
-#   hud::others FREE                  the frames for a window with FREE points
+#   hud::others ROOM                  the ids of at most ROOM cells in the bar
 #
 # They look like the numbers of the boat, with the name of the plugin in front: "Tides: Height".
 # So no plugin can pass a number of its own as one of the boat. A press opens its panel.
@@ -24,7 +24,7 @@ proc hud::other {id args} {
     if {$args eq ""} { dict unset all_others $id } else { dict set all_others $id $args }
     if {![winfo exists $numbers]} return
     # The bar has other columns when one comes or goes.
-    if {[dict keys $all_others] ne $was} screen::layout
+    if {[dict keys $all_others] ne $was} { set ::screen::form ""; screen::layout }
     Other $id
 }
 
@@ -49,13 +49,12 @@ proc hud::given {} {
     return [dict merge $all $all_others]
 }
 
-proc hud::others {free} {
+proc hud::others {room} {
     variable all_others
     variable places
     variable places_next
     variable numbers
-    set room [expr {$free >= 1060 ? min(3, int($free - 1040) / 160) : 0}]
-    set show [lrange [dict keys [given]] 0 [expr {$room - 1}]]
+    set show [lrange [dict keys [given]] 0 [expr {min(3, $room) - 1}]]
     dict for {id f} $places { if {$id ni $show} { dict unset places $id; destroy $f } }
     foreach id $show {
         if {[dict exists $places $id]} continue
@@ -65,7 +64,14 @@ proc hud::others {free} {
         dict set places $id $f
         Other $id
     }
-    return [dict values $places]
+    return [lmap f [dict values $places] { winfo name $f }]
+}
+
+# The name in the bar of the plugin with the cell ID
+proc hud::Called {id} {
+    variable places
+    variable all_others
+    dict for {plugin f} $places { if {[winfo name $f] eq $id && [dict exists $all_others $plugin]} { return [Owned $plugin [lindex [dict get $all_others $plugin] 0] 10] } }
 }
 
 proc hud::Other {id} {
@@ -80,8 +86,7 @@ proc hud::Other {id} {
     # "12.4 kn" has its unit in small letters, and "075°" has none.
     regexp {^(\S*) ?(.*)$} $words -> text unit
     if {$text eq ""} { set text "– –" }
-    Set $f.name -text $name
-    Number $f $name $text [string range $unit 0 5] "" 0 0
+    Number $f $name $text [string range $unit 0 5] "" ""
     ztk::accessible $f.value -name "$full [expr {$words eq "" ? "not known" : $words}]"
     if {$health eq "old" && $words ne ""} {
         # An old number is thin and has a line below it, as those of the boat.

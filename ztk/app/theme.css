@@ -6,7 +6,7 @@
     --card: #ffffff; --ink: #14212b; --soft: #52616c; --line: #d9e0e5;
     --go: #0b5cad; --goink: #ffffff; --edge: #ffffff; --shade: rgba(10,25,40,0.28);
     --press: #e6ecf1; --warn: #8a4b00; --bad: #b3131b; --badink: #ffffff;
-    --clear: rgba(255,255,255,0); --work: rgba(11,92,173,0.3); --badtext: #b3131b; --cross: #14212b; --halo: #ffffff;
+    --clear: rgba(255,255,255,0); --work: rgba(11,92,173,0.3); --badtext: #b3131b; --cross: #14212b; --halo: #ffffff; --aim: #9a3412;
     /* The scales from overview to berthing: BAND1 to BAND6 of the core */
     --part0: #e4f5ff; --part1: #c9edff; --part2: #a7d9fb; --part3: #82caff; --part4: #61b7ff; --part5: #2f8fe0;
     background: #c9edff;
@@ -17,7 +17,7 @@
     --card: #0d1215; --ink: #a9a08f; --soft: #857d70; --line: #252b2f;
     --go: #7a4a12; --goink: #e0c9a6; --edge: #333a3e; --shade: rgba(0,0,0,0.6);
     --press: #1b2226; --warn: #b98235; --bad: #7a1216; --badink: #f0c4bc;
-    --clear: rgba(13,18,21,0); --work: rgba(122,74,18,0.45); --badtext: #d8504c; --cross: #a9a08f; --halo: #05080a;
+    --clear: rgba(13,18,21,0); --work: rgba(122,74,18,0.45); --badtext: #d8504c; --cross: #a9a08f; --halo: #05080a; --aim: #c98a5a;
     --part0: #0a131c; --part1: #0d1a27; --part2: #112234; --part3: #152b43; --part4: #1a3552; --part5: #1f3f63;
     background: #000000;
 }
@@ -27,27 +27,33 @@
 :root.night.calm { --card: rgba(17,34,52,0.93); --ink: #a9a08f; --soft: #a9a08f; }
 * { layout-animation: none; width-hold: none; }
 
-/* One corner for each part that lies on the chart: 16. A part inside of such a
-   card has 12, so its corner runs with the one around it. */
+/* The corners of the theme of ztk (src/themes/modern.css): 6 for each part that lies on
+   the chart, each button, and each field, and 4 for a small part inside of another. */
 Frame.card, Button.round, Frame.round {
-    background: var(--card); border: 1px solid var(--edge); border-radius: 16px;
+    background: var(--card); border: 1px solid var(--edge); border-radius: 6px;
     box-shadow: 0 2px 10px var(--shade);
 }
 /* The scale of a small window at rest */
-Frame.small.line { border-radius: 7px; }
+Frame.small.line { border-radius: 4px; }
 Frame.clear { background: transparent; }
+/* The page of a computer that cannot draw (app/nodraw.tcl) */
+Frame.plain { background: var(--card); }
 Frame.rule { background: var(--line); }
 Frame.tick { background: var(--ink); }
 
 Label { background: transparent; color: var(--ink); padding: 0; font-size: 15px; }
 Label.name { font-size: 13px; font-weight: 600; color: var(--soft); }
 Label.big { font-size: 34px; font-weight: 700; }
-Label.big.wide { font-size: 38px; }
-/* A phone of 320 points */
-Label.big.slim { font-size: 30px; }
-/* The numbers of a narrow window, before a person opens the large ones */
-Label.big.little { font-size: 28px; }
-Label.big.little.slim, Label.big.little.aged { font-size: 24px; }
+/* A phone of 320 points, and a phone on its side */
+Label.big.slim, Label.big.low { font-size: 28px; }
+/* Beside the position in a wide window: as high as its two lines */
+Label.big.tall { font-size: 41px; }
+Label.big.tall.low { font-size: 33px; }
+/* The line at the foot of the bar (app/hud/strip.tcl) */
+Label.thin, Button.thin { font-size: 12px; font-weight: 500; color: var(--soft); }
+Button.thin { min-height: 31px; padding: 0 8px; border-radius: 4px; }
+Button.thin:disabled, Button.thin:disabled:hover { background: transparent; color: var(--soft); opacity: 1; }
+Button.thin.warn, Button.thin.warn:disabled { color: var(--warn); font-weight: 700; }
 Label.unit { font-size: 15px; font-weight: 600; color: var(--soft); }
 Label.age { font-size: 13px; font-weight: 700; }
 Label.old { font-weight: 400; color: var(--soft); }
@@ -60,37 +66,50 @@ Label.tipnames { font-size: 14px; color: var(--soft); }
 Label.tipvalues { font-size: 14px; font-weight: 600; }
 Label.sub { font-size: 14px; color: var(--soft); }
 Label.sub.warn { color: var(--warn); }
-Label.credit { background: var(--card); color: var(--ink); font-size: 12px; border-radius: 8px; padding: 2px 8px; }
-Label.thumb { background: var(--line); color: var(--soft); border-radius: 10px; font-size: 14px; }
+Label.credit { background: var(--card); color: var(--ink); font-size: 12px; border-radius: 4px; padding: 2px 8px; }
+Label.thumb { background: var(--line); color: var(--soft); border-radius: 4px; font-size: 14px; }
 
 /* Only the colors of a button fade. Its size changes at once, or the bar moves
    for a moment at each new size of the window. */
 Button { transition: color 120ms ease, background-color 120ms ease, border-color 120ms ease; }
-Button { color: var(--ink); background: transparent; border: 1px solid transparent; border-radius: 12px; font-size: 17px; font-weight: 600; box-shadow: none; padding: 0; outline: 3px solid transparent; outline-offset: 1px; }
+Button { color: var(--ink); background: transparent; border: 1px solid transparent; border-radius: 6px; font-size: 17px; font-weight: 600; box-shadow: none; padding: 0; outline: 3px solid transparent; outline-offset: 1px; }
 Button:hover { background: var(--press); }
 Button:active { background: var(--line); }
 Button:focus-visible { outline-color: var(--go); }
 Button.round { color: var(--ink); min-width: 56px; min-height: 56px; }
 /* The name of the picture under the chart (app/hud/picture.tcl) */
-Button.picture { min-height: 44px; font-size: 14px; border-radius: 16px; padding: 0 14px; }
+Button.picture { min-height: 44px; font-size: 14px; border-radius: 6px; padding: 0 14px; }
 Button.off { color: var(--warn); }
 /* "Later" in the place of the cross, in the steps of the first start */
 Button.word { color: var(--go); padding: 0 10px; min-height: 44px; }
-Button.wide { min-width: 176px; }
-/* The position of the boat. The same height in each form, app/hud/fix.tcl */
-Button.fix { min-height: 44px; padding: 0 8px; border-radius: 12px; font-size: 15px; font-weight: 600; }
-Button.fix.little { min-height: 24px; padding: 0 6px; font-size: 14px; }
-Label.name.little { font-size: 13px; color: var(--ink); font-weight: 500; }
-Button.fix.column { font-size: 17px; min-height: 48px; }
-Button.fix.lost { color: var(--warn); }
-Button.fix.column.lost { font-size: 15px; }
-Button.fix.connect { color: var(--go); text-decoration: underline; }
-Button.north { font-size: 14px; }
-Button.menu { font-size: 12px; }
-Button.nav { min-width: 84px; min-height: 60px; font-size: 13px; border-radius: 12px; }
+/* "Back to boat" in the bar */
+Button.round.inbar { box-shadow: none; }
+/* The position in the bar: a table of two lines (app/hud/fix.tcl) */
+Frame.fix { background: transparent; border: 0; }
+Label.place { font-size: 20px; font-weight: 700; border-radius: 4px; outline: 3px solid transparent; }
+Label.place:focus-visible { outline-color: var(--go); }
+Label.place.large { font-size: 27px; }
+Label.place.large.slim { font-size: 23px; }
+Label.place.low { font-size: 17px; }
+Label.place.lost { color: var(--warn); }
+Label.place.none { color: var(--go); }
+Label.far { font-size: 13px; font-weight: 600; color: var(--soft); }
+/* The cross has a color of its own beside its word, so it is not the boat. */
+Label.place.cross, Label.name.cross, Label.far.cross { color: var(--aim); }
+Label.here { font-size: 27px; font-weight: 700; }
+Label.here.slim { font-size: 22px; }
+/* The choice of the numbers (app/hud/change.tcl) */
+Button.chip { min-height: 48px; padding: 0 14px; font-size: 15px; }
+Frame.loose { background: var(--press); border-radius: 2px; outline: 5px solid var(--press); }
+Frame.away { opacity: 0.35; }
+/* The line that says that the bar has more (app/hud/tuck.tcl) */
+Frame.grab { background: var(--soft); border-radius: 2px; opacity: 0.8; }
+Frame.gap { background: var(--go); border-radius: 2px; }
+/* A button with its word below the icon, in the card of a resting finger */
+Button.nav { min-width: 84px; min-height: 60px; font-size: 13px; border-radius: 6px; }
 Button.five { min-width: 56px; min-height: 56px; padding: 0; }
-:root.slim Button.fix { font-size: 13px; padding: 0 6px; }
 :root.slim Button.five { font-size: 12px; }
+Button.north { font-size: 14px; }
 Button.press, Button.main { min-height: 48px; }
 /* A button with two lines */
 Button.two { min-height: 58px; font-size: 15px; padding: 0; }
@@ -99,25 +118,29 @@ Button.unknown { color: var(--warn); }
 Button.on, Button.main { background: var(--go); border: 1px solid var(--go); color: var(--goink); }
 Button.on:hover, Button.main:hover { background: var(--go); }
 /* Two buttons in one round frame */
-Button.half { min-width: 50px; min-height: 54px; border-radius: 14px; }
+Button.half { min-width: 50px; min-height: 54px; border-radius: 6px; }
+/* In a cell of the bar, also on a phone of 320 points */
+Button.half.cell { min-width: 38px; min-height: 44px; padding: 0; }
 
 Frame.fade { background: linear-gradient(to bottom, var(--clear), var(--card)); }
 Text.report { background: var(--card); color: var(--ink); border: none; font-size: 16px; outline: none; }
-Menu { background: var(--card); color: var(--ink); font-size: 16px; border: 1px solid var(--edge); border-radius: 16px; box-shadow: 0 2px 10px var(--shade); }
-Menu::item, Menu::item-active { border-radius: 8px; color: var(--ink); }
+Menu { background: var(--card); color: var(--ink); font-size: 16px; border: 1px solid var(--edge); border-radius: 6px; box-shadow: 0 2px 10px var(--shade); }
+Menu::item, Menu::item-active { border-radius: 4px; color: var(--ink); }
 Menu.finger::item, Menu.finger::item-active { padding: 11px 14px; }
+/* In a phone that lies on its side */
+Menu.finger.low::item, Menu.finger.low::item-active { padding: 6px 14px; }
 Menu::item-active { background-color: var(--go); color: var(--goink); }
 Menu::separator { background-color: var(--line); }
 Menu::accelerator { color: var(--soft); }
 
-Frame.crosshalo { background: var(--halo); border-radius: 3px; }
-Frame.crossline { background: var(--cross); border-radius: 1px; }
-Button.what { background: transparent; border: 0; color: var(--ink); min-height: 38px; padding: 0 0 0 13px; border-radius: 12px; font-size: 16px; font-weight: 700; transition: none; }
+Frame.crosshalo { background: var(--halo); border-radius: 3px;; }
+Frame.crossline { background: var(--cross); border-radius: 1px;; }
+Button.what { background: transparent; border: 0; color: var(--ink); min-height: 38px; padding: 0 0 0 13px; border-radius: 6px; font-size: 16px; font-weight: 700; transition: none; }
 Label.holdname { font-size: 16px; font-weight: 700; }
 /* The report that grew out of the line has the words of the line as its first line. */
 Label.lined { font-size: 16px; font-weight: 700; }
-Button.arrow { border-radius: 12px; }
-Frame.grab { background: var(--line); border: 0; border-radius: 2px; }
+Button.arrow { border-radius: 6px; }
+Frame.grab { background: var(--line); border: 0; border-radius: 2px;; }
 Label.whatgo { background: transparent; padding: 0; }
 Label.early { font-size: 17px; font-weight: 700; color: var(--warn); }
 /* The ring around the object of the report */
@@ -126,7 +149,7 @@ Canvas.ripple { background: transparent; }
 Frame.ring { background: transparent; border: 3px solid var(--cross); border-radius: 26px; }
 
 /* The banner of an alarm (app/alarm/banner.tcl). Only an alarm is filled. */
-Frame.alert { background: var(--card); border: 2px solid var(--warn); border-radius: 16px; box-shadow: 0 2px 12px var(--shade); }
+Frame.alert { background: var(--card); border: 2px solid var(--warn); border-radius: 6px; box-shadow: 0 2px 12px var(--shade); }
 Frame.alarm { background: var(--bad); border-color: var(--bad); }
 Label.alerttitle { font-size: 18px; font-weight: 700; }
 Label.alertbody { font-size: 15px; }
@@ -135,8 +158,8 @@ Button.show.onbad { color: var(--badink); }
 Label.alertnote { padding: 0 15px 0 53px; }
 /* An alarm that is over, below one that is there */
 Frame.over, Label.over { background: var(--card); }
-Frame.overend, Label.overend { border-radius: 0 0 7px 7px; }
-Frame.overtop, Label.overtop { border-radius: 7px 7px 0 0; }
+Frame.overend, Label.overend { border-radius: 0 0 4px 4px; }
+Frame.overtop, Label.overtop { border-radius: 4px 4px 0 0; }
 Label.alerticon { color: var(--warn); }
 Label.onbad { color: var(--badink); }
 Button.ok { min-width: 88px; min-height: 52px; border: 2px solid var(--line); }
@@ -145,20 +168,23 @@ Button.onbad:hover, Button.onbad:active { background: rgba(255,255,255,0.15); }
 Button.onbad:focus-visible { outline-color: var(--badink); }
 
 /* The work on a new chart (app/library/ready.tcl) */
-Frame.track { background: var(--line); border-radius: 4px; }
-Frame.work { background: transparent; border-radius: 2px; }
+Frame.track { background: var(--line); border-radius: 4px;; }
+Frame.work { background: transparent; border-radius: 2px;; }
 Frame.work.on { background: var(--work); }
-Frame.done { background: var(--go); border-radius: 4px; }
+Frame.done { background: var(--go); border-radius: 4px;; }
 
 /* A field to type in */
-Entry.field { background: var(--card); color: var(--ink); border: 1px solid var(--soft); border-radius: 12px; font-size: 17px; min-height: 48px; padding: 0 12px; }
+Entry.field { background: var(--card); color: var(--ink); border: 1px solid var(--soft); border-radius: 6px; font-size: 17px; min-height: 48px; padding: 0 12px; }
+Entry.command { background: transparent; color: var(--ink); border: 1px solid var(--line); border-radius: 6px; font-size: 14px; min-height: 40px; padding: 0 12px; }
+Entry.command.small { font-size: 12px; padding: 0 8px; }
+Entry.command:focus { border-color: var(--go); outline: none; }
 Entry.field:focus { border: 2px solid var(--go); outline: none; }
 
 /* The panel with pages (app/page.tcl) */
 Frame.view { background: transparent; display: flex; flex-direction: column; overflow-y: auto; }
 Frame.foot { background: var(--card); border: 0; padding: 0; }
 Frame.rows { background: transparent; flex-shrink: 0; padding: 0 0 16px 0; }
-Frame.parts { background: transparent; border: 1px solid var(--soft); border-radius: 5px; }
+Frame.parts { background: transparent; border: 1px solid var(--soft); border-radius: 4px; }
 Frame.part0 { background: var(--part0); }
 Frame.part1 { background: var(--part1); }
 Frame.part2 { background: var(--part2); }
@@ -169,7 +195,7 @@ Label.group { font-size: 14px; font-weight: 700; color: var(--soft); }
 Label.row { font-size: 17px; font-weight: 600; }
 Label.word { font-size: 14px; font-weight: 600; color: var(--soft); }
 Label.badtext, Button.to.badtext { color: var(--badtext); }
-Frame.box { background: transparent; border: 1px solid var(--line); border-radius: 12px; }
+Frame.box { background: transparent; border: 1px solid var(--line); border-radius: 6px; }
 Button.choice { min-height: 46px; min-width: 76px; }
 Button.to { min-height: 48px; min-width: 48px; font-weight: 400; color: var(--soft); }
 Button.chosen { color: var(--go); }
@@ -177,7 +203,7 @@ Button.to.do { font-weight: 600; color: var(--ink); text-decoration: underline; 
 Button.section { min-height: 48px; min-width: 176px; padding: 0 14px; }
 Button.picked, Button.picked:hover { background: var(--line); }
 Checkbutton.switch { background: transparent; min-height: 48px; padding: 0; font-size: 25px; outline: 3px solid transparent; }
-Checkbutton.switch:focus-visible { outline-color: var(--go); border-radius: 12px; }
+Checkbutton.switch:focus-visible { outline-color: var(--go); border-radius: 6px; }
 Checkbutton.switch::indicator { background-color: var(--soft); color: var(--card); border: 0; border-radius: 16px; }
 Checkbutton.switch:checked::indicator { background-color: var(--go); color: var(--goink); }
 

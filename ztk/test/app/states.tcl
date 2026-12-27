@@ -93,15 +93,19 @@ proc hold {} { event generate .chart <<ChartMenu>> -x 200 -y 300 -data touch; dr
 proc start {source args} { set ::noaa::agreed 0; start::show; drive::Settle; if {$source ne ""} { setup::from $source }; foreach p $args { page::go {*}$p }; drive::Settle }
 
 # The chart and the bar
-state "the chart" "Zoom in" {}
-state "the chart at rest" "Position of the boat, 38°58.212'N 076°27.978'W" at_rest
+state "the chart" Menu {}
+state "the chart with its menu" "Change this bar" { menu::Post .bar.turn }
+state "the position away" Menu { focus .chart; tuck::Now }
+state "the position large" "Close the position" { hud::Pressed }
+state "the choice of the numbers" Done { change::show }
+state "the chart at rest" "Change the scale" at_rest
 state "with no boat" "North is up" {} fix {state none}
 state "with a lost boat" "The place of the boat is not known" {} fix {state lost}
 state "away from the boat" "Back to boat" {} follow off
 state "away from the boat, at rest" "Back to boat" { at_rest; core::tell Follow } follow off view {-76.4 38.9 14 40}
-state "that follows the boat" "Stop following the boat" { core::tell Follow } follow on
+state "that follows the boat" "Turn with the boat" { core::tell Follow } follow on
 state "a turned chart" "Turn north up" { core::tell View } view {-76.4 38.9 14 40}
-state "at night" Day { core::tell Mariner } scheme night
+state "at night" Menu { core::tell Mariner } scheme night
 state "a picture under the chart" "The picture under the chart: Bing" { core::tell Raster } layers {{name Bing here 1 shown 1 active 1}}
 state "a picture that is off" "The picture under the chart: Bing, off" { core::tell Raster } layers {{name Bing here 1 shown 0 active 0}}
 state "an online chart" "" { core::tell Online } online $::harbor
@@ -137,7 +141,7 @@ state "the name of a marker" "Close the name" { goto::name 1 Reef }
 
 # The pages
 state "the settings" "" { at Settings }
-foreach {page sees} {Display Dusk Depths "Safety line: more" Text Lights Advanced "Seasonal objects" Date "Year: more" About Licenses Licenses "Find a part" More "Go to a place" Plugins "Install a plugin…" Waters Northeast Terms "I agree"} {
+foreach {page sees} {Display Dusk Depths "Safety line: more" Text Lights Advanced "Seasonal objects" Date "Year: more" About Licenses Licenses "Find a part" Plugins "Install a plugin…" Waters Northeast Terms "I agree"} {
     state "the page $page" $sees [list at Settings $page]
 }
 state "the page Ships" "Ships around you" { at Settings Ships }

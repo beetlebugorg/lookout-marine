@@ -30,6 +30,7 @@ const cc = @import("../c.zig").c;
 const ct = @import("charttable");
 const cstyle = @import("style.zig");
 const ctiles = @import("tiles.zig");
+const csigns = @import("signs.zig");
 const cprovided = @import("provided.zig");
 const cbasemap = @import("../basemap.zig");
 const Lock = @import("../lock.zig").Lock;
@@ -91,6 +92,8 @@ pub const Host = struct {
 
     /// Composed chart sets. Idle (no workers, no queue) until a set binds.
     tiles: ctiles.Tiles,
+    /// The signs that the view of these tiles lacks.
+    signs: csigns.Signs,
     /// The sources an alt style names, served by the host. Empty until one is
     /// set — lookout's own chart never goes through here.
     provided: cprovided.Provided,
@@ -173,6 +176,7 @@ pub const Host = struct {
             .alloc = alloc,
             .m = Map.init(alloc, .{}),
             .tiles = ctiles.Tiles.init(alloc, engine_mu),
+            .signs = csigns.Signs.init(alloc, engine_mu),
             .provided = cprovided.Provided.init(alloc),
         };
         errdefer h.deinit();
@@ -199,6 +203,8 @@ pub const Host = struct {
         // AFTER the map: its cache workers call fetch on these providers from
         // their own threads, and m.deinit is what stops them.
         self.provided.deinit();
+        // The charts close only after this: the thread of the signs still reads `tiles`.
+        self.signs.deinit();
         self.style.deinit();
         if (self.sprite) |*s| s.deinit();
         if (self.glyph_atlas) |*a| a.deinit();
@@ -330,6 +336,7 @@ pub const Host = struct {
         }
         // The basemap's archive, for the same reason.
         try self.bindBasemap();
+        _ = self.m.bindSource(csigns.source_name, self.signs.source()) catch return Error.SourceFailed;
         // A new style re-lays-out everything, so nothing the GPU holds is
         // current.
         self.uploaded = .{};
@@ -468,6 +475,7 @@ pub const Host = struct {
             return Error.SourceFailed;
         self.bound = .compositor;
         self.tiles.start();
+        self.signs.again();
     }
 
     /// Show or hide every chart layer at once, leaving the tiles and the style
@@ -1038,6 +1046,24 @@ pub const Host = struct {
         self.prof_serve_us = clock.ticksUs() - t1;
     }
 
+    /// Asks for the signs that the view lacks, once it rests. The answer is the time
+    /// in which this wants to be called again, or null.
+    pub fn stepSigns(self: *Host, ship: ?[2]f64, mariner: cc.tile57_mariner) ?c_int {
+        const st = self.m.style orelse return null;
+        if (self.bound != .compositor or !st.sources.contains(csigns.source_name)) return null;
+        const v = self.view();
+        const s = self.signs.step(&self.tiles, .{
+            .lon = v.lon,
+            .lat = v.lat,
+            .zoom = v.zoom,
+            .rotation_deg = v.rotation_deg,
+            .w = @intFromFloat(@max(1, self.m.cam.vw)),
+            .h = @intFromFloat(@max(1, self.m.cam.vh)),
+        }, ship, mariner, clock.ticksMs());
+        if (s.changed) _ = self.m.refreshSource(csigns.source_name, self.signs.source()) catch {};
+        return s.wait_ms;
+    }
+
     pub fn needsRedraw(self: *Host) bool {
         return self.m.needsRedraw();
     }
@@ -1053,6 +1079,11 @@ pub const Host = struct {
     /// what the mariner is looking at, so it does not count here.
     pub fn buildingScene(self: *Host) bool {
         return self.m.buildingScene();
+    }
+
+    /// The level of the chart tiles on the screen, for a question to tile57.
+    pub fn tileLevel(self: *const Host) u8 {
+        return self.m.tileLevel();
     }
 
     pub fn pendingTiles(self: *const Host) usize {

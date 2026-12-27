@@ -47,6 +47,20 @@ pub const Cell = struct {
     band: u8 = 0,
     /// Coverage, from every vertex of every panel.
     box: Box = .{},
+    /// The box of each panel, when it has more than one. The water between two
+    /// panels has no chart.
+    panels: []const Box = &.{},
+
+    /// The boxes that have a chart in them: `box`, or one for each panel.
+    pub fn boxes(self: *const Cell) []const Box {
+        return if (self.panels.len > 0) self.panels else (&self.box)[0..1];
+    }
+
+    /// Is there a chart of this cell in `b`?
+    pub fn touches(self: *const Cell, b: Box) bool {
+        for (self.boxes()) |p| if (p.overlaps(b)) return true;
+        return false;
+    }
 };
 
 /// A cell's coverage as a longitude span and a latitude span.
@@ -375,6 +389,19 @@ fn coverage(alloc: std.mem.Allocator, block: []const u8) !Box {
     };
 }
 
+/// The box of each panel of a cell, or none for a cell with one panel.
+fn panelBoxes(alloc: std.mem.Allocator, block: []const u8) ![]const Box {
+    if (std.mem.count(u8, block, "<panel>") < 2) return &.{};
+    var out: std.ArrayList(Box) = .empty;
+    var it = std.mem.splitSequence(u8, block, "<panel>");
+    _ = it.next();
+    while (it.next()) |p| {
+        const b = try coverage(alloc, p);
+        if (b.known) try out.append(alloc, b);
+    }
+    return out.toOwnedSlice(alloc);
+}
+
 /// The narrowest longitude span containing every one of these points.
 ///
 /// Sort the points and find the widest gap between neighbors. The span is the
@@ -438,6 +465,7 @@ pub fn parse(gpa: std.mem.Allocator, xml: []const u8) !Catalog {
             .district = tagInt(block, "coast_guard_district", u8),
             .band = bandOf(name),
             .box = try coverage(a, block),
+            .panels = try panelBoxes(a, block),
         });
     }
 
@@ -510,6 +538,68 @@ pub fn selectRegions(
         if (hit) try out.append(alloc, @intCast(i));
     }
     return out.toOwnedSlice(alloc);
+}
+
+/// What a person sees: the box, and the zoom of the camera, with a world of 512
+/// pixels at zoom 0.
+pub const View = struct {
+    box: Box,
+    zoom: f64,
+
+    /// How far the middle of the chart `b` is from the middle of the view, in
+    /// halves of the view. It only puts charts in order.
+    pub fn away(v: View, b: Box) f64 {
+        const x = @mod(b.start + b.width / 2 - v.box.start - v.box.width / 2 + 540, 360) - 180;
+        const y = (b.south + b.north - v.box.south - v.box.north) / 2;
+        return @max(@abs(x) / @max(v.box.width, 1e-9), @abs(y) / @max(v.box.north - v.box.south, 1e-9));
+    }
+};
+
+/// The zoom from which a chart of the scale 1:`scale` is on the screen. The
+/// numbers are the ones of tile57 (src/tiles/band.zig).
+pub fn shownFrom(scale: u32) f64 {
+    return if (scale == 0) 11 else if (scale <= 8_000) 16 else if (scale <= 32_000) 13 else if (scale <= 130_000) 11 else if (scale <= 500_000) 9 else if (scale <= 2_300_000) 7 else 0;
+}
+
+/// The answer of `wanted`. The first `seen` charts touch the view.
+pub const Wanted = struct { charts: []u32, seen: usize };
+
+/// The charts that the view needs and this device does not have, by index into
+/// `cat.cells`: each one that touches the view and that the screen can show at
+/// its zoom. The coarse ones come first, because each fills more of the empty
+/// screen, and of one kind the nearest to the middle.
+///
+/// After them come the overview charts of all waters, so that no place is empty
+/// later. They are about 100, and small.
+///
+/// The caller frees `charts`.
+pub fn wanted(alloc: std.mem.Allocator, cat: *const Catalog, view: View, held: []const []const u8) !Wanted {
+    const Pick = struct { i: u32, rest: bool, from: f64, away: f64 };
+    var picks: std.ArrayList(Pick) = .empty;
+    defer picks.deinit(alloc);
+    for (cat.cells, 0..) |*c, i| {
+        if (!c.box.known or c.zip_url.len == 0) continue;
+        const from = shownFrom(c.scale);
+        const seen = from <= view.zoom and c.touches(view.box);
+        if (!seen and from > shownFrom(2_300_000)) continue;
+        if (isHeld(held, c.name)) continue;
+        try picks.append(alloc, .{ .i = @intCast(i), .rest = !seen, .from = from, .away = view.away(c.box) });
+    }
+    std.mem.sort(Pick, picks.items, {}, struct {
+        fn before(_: void, a: Pick, b: Pick) bool {
+            if (a.rest != b.rest) return b.rest;
+            if (a.from != b.from) return a.from < b.from;
+            if (a.away != b.away) return a.away < b.away;
+            return a.i < b.i;
+        }
+    }.before);
+    const out = try alloc.alloc(u32, picks.items.len);
+    var seen: usize = 0;
+    for (picks.items, out) |p, *o| {
+        o.* = p.i;
+        seen += @intFromBool(!p.rest);
+    }
+    return .{ .charts = out, .seen = seen };
 }
 
 /// What a set of selected indices costs to download.
@@ -1148,6 +1238,57 @@ test "the plan never asks for a chart twice" {
     // planCovers fails the test on any cell brought by two transfers.
     const seen = try planCovers(testing.allocator, &cat, plan);
     defer testing.allocator.free(seen);
+}
+
+/// A chart for the tests of `wanted`: its box is `size` degrees high and wide.
+fn chartAt(name: []const u8, scale: u32, west: f64, south: f64, size: f64) Cell {
+    return .{
+        .name = name,
+        .title = "",
+        .scale = scale,
+        .zip_url = "https://charts.example/x.zip",
+        .box = .{ .start = west, .width = size, .south = south, .north = south + size, .known = true },
+    };
+}
+
+fn expectWanted(cells: []Cell, view: View, held: []const []const u8, seen: usize, names: []const []const u8) !void {
+    const cat: Catalog = .{ .arena = undefined, .cells = cells };
+    const got = try wanted(testing.allocator, &cat, view, held);
+    defer testing.allocator.free(got.charts);
+    try testing.expectEqual(seen, got.seen);
+    try testing.expectEqual(names.len, got.charts.len);
+    for (names, got.charts) |n, i| try testing.expectEqualStrings(n, cells[i].name);
+}
+
+test "a view needs the charts that the screen can show there, the coarse and the near ones first" {
+    var cells = [_]Cell{
+        chartAt("far harbor", 12_000, -70, 38, 0.1),
+        chartAt("harbor", 12_000, -76.55, 38.9, 0.1),
+        chartAt("next harbor", 12_000, -76.45, 38.9, 0.1),
+        chartAt("berth", 4_000, -76.5, 38.95, 0.02),
+        chartAt("approach", 80_000, -76.8, 38.7, 0.6),
+        chartAt("coast", 180_000, -77, 38, 3),
+        chartAt("sea", 1_200_000, -80, 30, 12),
+        chartAt("other sea", 1_200_000, -160, 50, 12),
+        chartAt("ocean", 3_500_000, -80, 10, 40),
+    };
+    const box: Box = .{ .start = -76.54, .width = 0.1, .south = 38.92, .north = 39.0, .known = true };
+    try expectWanted(&cells, .{ .box = box, .zoom = 13.2 }, &.{}, 6, &.{ "ocean", "sea", "coast", "approach", "harbor", "next harbor", "other sea" });
+    // One step away the harbors are too fine for the screen.
+    try expectWanted(&cells, .{ .box = box, .zoom = 12.9 }, &.{ "ocean", "other sea", "sea" }, 2, &.{ "coast", "approach" });
+    try expectWanted(&cells, .{ .box = box, .zoom = 16 }, &.{ "approach", "coast", "harbor", "next harbor", "ocean", "other sea", "sea" }, 1, &.{"berth"});
+    // The whole country is the overview, and never all of its charts.
+    try expectWanted(&cells, .{ .box = .{ .start = -180, .width = 360, .south = -80, .north = 80, .known = true }, .zoom = 3 }, &.{}, 1, &.{ "ocean", "sea", "other sea" });
+}
+
+test "a view over the 180th meridian needs the charts of both sides" {
+    var cells = [_]Cell{
+        chartAt("west side", 80_000, 179.5, 51, 0.4),
+        chartAt("east side", 80_000, -179.9, 51, 0.4),
+        chartAt("not near", 80_000, 0, 51, 0.4),
+    };
+    const view: View = .{ .box = .{ .start = 179.8, .width = 0.5, .south = 51.1, .north = 51.3, .known = true }, .zoom = 11 };
+    try expectWanted(&cells, view, &.{}, 2, &.{ "east side", "west side" });
 }
 
 test "a chart that NOAA cancelled is withdrawn, and no water loads or counts it" {

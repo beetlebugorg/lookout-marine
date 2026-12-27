@@ -66,7 +66,7 @@ pub fn build(b: *std.Build) void {
         bundle.addArgs(&.{ "bundle", "--runner" });
         bundle.addArtifactArg(exe);
         bundle.addArg("--icon");
-        bundle.addFileArg(b.path("../../windows/LookoutMarine.ico"));
+        bundle.addFileArg(b.path("../../assets/icons/LookoutMarine.ico"));
         bundle.addArgs(&.{ "--name", "Lookout Marine", "--version", version, "-o" });
         const program = bundle.addOutputFileArg("LookoutMarine.exe");
         bundle.addFileArg(b.path("app.tcl"));

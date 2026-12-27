@@ -87,6 +87,7 @@ proc hud::named {title about holds} {
 proc hud::status {who text {command ""}} {
     variable statuses
     if {$text eq ""} { dict unset statuses $who } else { dict set statuses $who [list $text $command] }
+    Strip
     Say
 }
 
@@ -106,11 +107,22 @@ proc hud::Status {} {
     foreach who {silent ready chart old editions notice} { if {[dict exists $statuses $who]} { return [dict get $statuses $who] } }
 }
 
+# 1 when the words of the app now are about safety
+proc hud::Dangerous {} {
+    variable statuses
+    foreach who {ready chart old editions notice} { if {[dict exists $statuses $who]} { return [expr {$who eq "old"}] } }
+    return 0
+}
+
 proc hud::Press {} {
     variable whats
     variable shown
     if {$shown} { {*}[lindex $whats 0] } else { {*}[lindex [Status] 1] }
 }
+
+# The font of the line. Very large words get twice their size at most, so a low window
+# has each word whole. The line draws with the font that measures it.
+proc hud::Letters {} { expr {[letters::huge] ? [list Inter [expr {-round(16 * min(2.0, $::letters::now))}] bold] : [letters 16 bold]} }
 
 proc hud::Say {} {
     variable what
@@ -137,7 +149,7 @@ proc hud::Say {} {
     } elseif {$status ne ""} {
         lassign $status text command
         set says $text
-        set lines [split [Fitted [expr {$lineroom - 28}] $text ""] \n]
+        set lines [split [Fitted [expr {$lineroom - 28 - 4 * [letters::huge]}] $text ""] \n]
         # A page opens from the foot, so no arrow points down to it.
         set arrow 0
     } else {
@@ -145,11 +157,12 @@ proc hud::Say {} {
         return
     }
     Set $what.name -text [join $lines \n]
+    Set $what.name -font [expr {[letters::huge] ? [Letters] : "TkDefaultFont"}]
     if {[dict get [ztk::accessible $what.name] -name] ne $says} { ztk::accessible $what.name -name $says }
     # The arrow stays beside the first line.
     if {$arrow} { place $what.go -relx 1 -y [expr {[High 1] / 2}] -x -10 -anchor e } else { place forget $what.go }
-    set wide [tcl::mathfunc::max {*}[lmap line $lines { font measure [letters 16 bold] $line }]]
-    set lineneed [list [expr {min($lineroom, max(120, $wide + ($arrow ? 62 : 28)))}] [High [llength $lines]]]
+    set wide [tcl::mathfunc::max {*}[lmap line $lines { font measure [Letters] $line }]]
+    set lineneed [list [expr {min($lineroom, max(120, $wide + ($arrow ? 62 : 28) + 4 * [letters::huge]))}] [High [llength $lines]]]
     if {!$talks} {
         motion::size $what {*}$lineneed
         set linegoal $lineneed
@@ -160,7 +173,7 @@ proc hud::Say {} {
 }
 
 # The height of N lines: 40 and 56, and more for larger text
-proc hud::High {n} { expr {max(24 + 16 * $n, 16 + $n * [font metrics [letters 16 bold] -linespace])} }
+proc hud::High {n} { expr {max(24 + 16 * $n, 16 + $n * [font metrics [Letters] -linespace])} }
 
 proc hud::whatsize {space} {
     variable what
@@ -249,13 +262,13 @@ proc hud::Fitted {room name about} {
     return [join $lines \n]
 }
 
-proc hud::Fits {room text} { expr {[font measure [letters 16 bold] $text] <= $room} }
+proc hud::Fits {room text} { expr {[font measure [Letters] $text] <= $room} }
 
 proc hud::Ended {room words} {
     if {[Fits $room [join $words]]} { return [join $words] }
     foreach n {1 0} {
         set end [join [lrange $words end-$n end]]
-        if {[llength $words] > $n + 1 && [font measure [letters 16 bold] $end] < $room * .6} {
+        if {[llength $words] > $n + 1 && [font measure [Letters] $end] < $room * .6} {
             set start [lrange $words 0 end-[expr {$n + 1}]]
             while {[llength $start] && ![Fits $room "[join $start]… $end"]} { set start [lrange $start 0 end-1] }
             return "[join $start]… $end"

@@ -1,0 +1,369 @@
+# What each motion should be. test/smooth/sheet.tcl wrote it, and a person looked at
+# each page first. A line `known` is a fault that waits for its repair.
+bar-away	seen
+bar-away	way	.follow	y	103	278	0.43	0.71	0.87	0.96	701
+bar-away	way	.scale	y	103	278	0.43	0.71	0.87	0.96	733
+bar-away	way	.bar	y	103	123	0.42	0.72	0.88	0.96	763
+bar-away	way	.bar	h	-103	123	0.42	0.72	0.88	0.96	75
+bar-away	way	.bar.numbers	h	-103	123	0.42	0.72	0.88	0.96	73
+bar-back	seen
+bar-back	way	.follow	y	-103	277	0.45	0.71	0.88	0.96	598
+bar-back	way	.scale	y	-103	277	0.45	0.71	0.88	0.96	630
+bar-back	way	.bar	y	-103	119	0.49	0.73	0.89	0.97	660
+bar-back	way	.bar	h	103	119	0.49	0.73	0.89	0.97	178
+bar-back	way	.bar.numbers	h	103	119	0.49	0.73	0.89	0.97	176
+settings-open	seen
+settings-open	way	.page	y	-564	297	0.48	0.75	0.90	0.98	46
+settings-open	way	.page	h	564	297	0.48	0.75	0.90	0.98	608
+settings-open	way	.page.view	h	-89	0	0.00	0.00	0.00	0.00	536
+settings-open	known	jump	.page.view	h
+settings-close	seen
+settings-close	way	.page.view	h	89	0	0.00	0.00	0.00	0.00	625
+settings-close	way	.page	y	564	207	0.15	0.42	0.74	0.92	610
+settings-close	way	.page	h	-564	207	0.15	0.42	0.74	0.92	44
+settings-close	known	jump	.page.view	h
+charts-open	seen
+charts-open	way	.page	y	-564	310	0.46	0.75	0.91	0.98	46
+charts-open	way	.page	h	564	310	0.46	0.75	0.91	0.98	608
+boat-open	seen
+boat-open	way	.page	y	-564	303	0.45	0.75	0.91	0.97	46
+boat-open	way	.page	h	564	303	0.45	0.75	0.91	0.97	608
+boat-open	way	.page.view	h	-63	0	0.00	0.00	0.00	0.00	536
+boat-open	known	lurch	.page	y
+boat-open	known	lurch	.page	h
+boat-open	known	jump	.page.view	h
+page-to-page	seen
+page-to-page	way	.page	y	0	313	1.00	1.00	1.00	1.00	46
+page-to-page	way	.page	h	0	313	1.00	1.00	1.00	1.00	608
+page-to-page	way	.page.top.title	w	-16	0	0.00	0.00	0.00	0.00	66
+page-to-page	way	.page.view.rows	h	-267	0	0.00	0.00	0.00	0.00	358
+page-to-page	way	.page.view.rows.row1.name	y	-10	0	0.00	0.00	0.00	0.00	9
+page-to-page	way	.page.view.rows.row1.name	w	158	0	0.00	0.00	0.00	0.00	219
+page-to-page	way	.page.view.rows.row1.c	x	16	0	0.00	0.00	0.00	0.00	316
+page-to-page	way	.page.view.rows.row1.c	w	-16	0	0.00	0.00	0.00	0.00	48
+page-to-page	way	.page.view.rows.row2	h	-27	0	0.00	0.00	0.00	0.00	34
+page-to-page	way	.page.view.rows.row3	y	-27	0	0.00	0.00	0.00	0.00	95
+page-to-page	way	.page.view.rows.row3	h	9	0	0.00	0.00	0.00	0.00	70
+page-to-page	way	.page.view.rows.row4	y	-18	0	0.00	0.00	0.00	0.00	165
+page-to-page	way	.page.view.rows.row4.name	y	-10	0	0.00	0.00	0.00	0.00	9
+page-to-page	way	.page.view.rows.row4.name	w	98	0	0.00	0.00	0.00	0.00	153
+page-to-page	way	.page.view.rows.row4.c	x	27	0	0.00	0.00	0.00	0.00	316
+page-to-page	way	.page.view.rows.row4.c	w	-27	0	0.00	0.00	0.00	0.00	48
+page-to-page	way	.page.view.rows.row5	y	-18	0	0.00	0.00	0.00	0.00	226
+page-to-page	way	.page.view.rows.row5	h	3	0	0.00	0.00	0.00	0.00	64
+page-to-page	way	.page.view.rows.row6	y	-15	0	0.00	0.00	0.00	0.00	290
+page-to-page	way	.page.view.rows.row6	h	-9	0	0.00	0.00	0.00	0.00	52
+page-to-page	known	jump	.page.top.title	w
+page-to-page	known	jump	.page.view.rows	h
+page-to-page	known	jump	.page.view.rows.row1.name	y
+page-to-page	known	jump	.page.view.rows.row1.name	w
+page-to-page	known	jump	.page.view.rows.row1.c	x
+page-to-page	known	jump	.page.view.rows.row1.c	w
+page-to-page	known	jump	.page.view.rows.row2	h
+page-to-page	known	jump	.page.view.rows.row3	y
+page-to-page	known	jump	.page.view.rows.row3	h
+page-to-page	known	jump	.page.view.rows.row4	y
+page-to-page	known	jump	.page.view.rows.row4.name	y
+page-to-page	known	jump	.page.view.rows.row4.name	w
+page-to-page	known	jump	.page.view.rows.row4.c	x
+page-to-page	known	jump	.page.view.rows.row4.c	w
+page-to-page	known	jump	.page.view.rows.row5	y
+page-to-page	known	jump	.page.view.rows.row5	h
+page-to-page	known	jump	.page.view.rows.row6	y
+page-to-page	known	jump	.page.view.rows.row6	h
+page-to-page	known	back	.page	y
+page-to-page	known	lurch	.page	y
+page-to-page	known	back	.page	h
+page-to-page	known	lurch	.page	h
+night	seen
+day	seen
+zoom-in	seen
+north	seen
+alarm-ok	seen
+zoom-out	seen
+place-format	seen
+cross-close	seen
+cross-close	way	.page.view	h	89	0	0.00	0.00	0.00	0.00	625
+cross-close	way	.page	y	564	202	0.18	0.46	0.74	0.93	610
+cross-close	way	.page	h	-564	202	0.18	0.46	0.74	0.93	44
+cross-close	known	jump	.page.view	h
+settings-row	seen
+settings-row	way	.page.top.title	x	39	0	0.00	0.00	0.00	0.00	58
+settings-row	way	.page.top.title	w	-9	0	0.00	0.00	0.00	0.00	73
+settings-row	way	.page.view.rows	h	325	0	0.00	0.00	0.00	0.00	950
+settings-row	way	.page.view.rows.row1	h	-27	0	0.00	0.00	0.00	0.00	34
+settings-row	way	.page.view.rows.row2	y	-27	0	0.00	0.00	0.00	0.00	34
+settings-row	way	.page.view.rows.row2	h	61	0	0.00	0.00	0.00	0.00	122
+settings-row	way	.page.view.rows.row3	y	34	0	0.00	0.00	0.00	0.00	156
+settings-row	way	.page.view.rows.row3	h	-27	0	0.00	0.00	0.00	0.00	34
+settings-row	way	.page.view.rows.row4	y	7	0	0.00	0.00	0.00	0.00	190
+settings-row	way	.page.view.rows.row4	h	3	0	0.00	0.00	0.00	0.00	64
+settings-row	way	.page.view.rows.row4.c	x	-269	0	0.00	0.00	0.00	0.00	20
+settings-row	way	.page.view.rows.row4.c	w	261	0	0.00	0.00	0.00	0.00	336
+settings-row	way	.page.view.rows.row5	y	10	0	0.00	0.00	0.00	0.00	254
+settings-row	way	.page.view.rows.row5	h	-27	0	0.00	0.00	0.00	0.00	34
+settings-row	way	.page.view.rows.row6	y	-17	0	0.00	0.00	0.00	0.00	288
+settings-row	way	.page.view.rows.row6	h	36	0	0.00	0.00	0.00	0.00	97
+settings-row	way	.page.view.rows.row6.name	y	-4	0	0.00	0.00	0.00	0.00	15
+settings-row	way	.page.view.rows.row6.name	w	173	0	0.00	0.00	0.00	0.00	219
+settings-row	way	.page.view.rows.row6.c	x	-16	0	0.00	0.00	0.00	0.00	300
+settings-row	way	.page.view.rows.row6.c	w	8	0	0.00	0.00	0.00	0.00	56
+settings-row	way	.page.view.rows.row7	y	19	0	0.00	0.00	0.00	0.00	385
+settings-row	way	.page.view.rows.row7	h	-27	0	0.00	0.00	0.00	0.00	34
+settings-row	way	.page.view.rows.row8	y	-8	0	0.00	0.00	0.00	0.00	419
+settings-row	way	.page.view.rows.row8.name	y	-10	0	0.00	0.00	0.00	0.00	9
+settings-row	way	.page.view.rows.row8.name	w	69	0	0.00	0.00	0.00	0.00	130
+settings-row	way	.page.view.rows.row8.c	x	-16	0	0.00	0.00	0.00	0.00	300
+settings-row	way	.page.view.rows.row8.c	w	8	0	0.00	0.00	0.00	0.00	56
+settings-row	way	.page.view.rows.row9	y	-7	0	0.00	0.00	0.00	0.00	481
+settings-row	way	.page.view.rows.row9.name	y	-10	0	0.00	0.00	0.00	0.00	9
+settings-row	way	.page.view.rows.row9.name	w	90	0	0.00	0.00	0.00	0.00	174
+settings-row	way	.page.view.rows.row9.c	x	-16	0	0.00	0.00	0.00	0.00	300
+settings-row	way	.page.view.rows.row9.c	w	8	0	0.00	0.00	0.00	0.00	56
+settings-row	way	.page.view.rows.row10	y	-6	0	0.00	0.00	0.00	0.00	543
+settings-row	way	.page.view.rows.row10.name	y	-10	0	0.00	0.00	0.00	0.00	9
+settings-row	way	.page.view.rows.row10.name	w	144	0	0.00	0.00	0.00	0.00	194
+settings-row	way	.page.view.rows.row10.c	x	-16	0	0.00	0.00	0.00	0.00	300
+settings-row	way	.page.view.rows.row10.c	w	8	0	0.00	0.00	0.00	0.00	56
+settings-row	known	jump	.page.top.title	x
+settings-row	known	jump	.page.top.title	w
+settings-row	known	jump	.page.view.rows	h
+settings-row	known	jump	.page.view.rows.row1	h
+settings-row	known	jump	.page.view.rows.row2	y
+settings-row	known	jump	.page.view.rows.row2	h
+settings-row	known	jump	.page.view.rows.row3	y
+settings-row	known	jump	.page.view.rows.row3	h
+settings-row	known	jump	.page.view.rows.row4	y
+settings-row	known	jump	.page.view.rows.row4	h
+settings-row	known	jump	.page.view.rows.row4.c	x
+settings-row	known	jump	.page.view.rows.row4.c	w
+settings-row	known	jump	.page.view.rows.row5	y
+settings-row	known	jump	.page.view.rows.row5	h
+settings-row	known	jump	.page.view.rows.row6	y
+settings-row	known	jump	.page.view.rows.row6	h
+settings-row	known	jump	.page.view.rows.row6.name	y
+settings-row	known	jump	.page.view.rows.row6.name	w
+settings-row	known	jump	.page.view.rows.row6.c	x
+settings-row	known	jump	.page.view.rows.row6.c	w
+settings-row	known	jump	.page.view.rows.row7	y
+settings-row	known	jump	.page.view.rows.row7	h
+settings-row	known	jump	.page.view.rows.row8	y
+settings-row	known	jump	.page.view.rows.row8.name	y
+settings-row	known	jump	.page.view.rows.row8.name	w
+settings-row	known	jump	.page.view.rows.row8.c	x
+settings-row	known	jump	.page.view.rows.row8.c	w
+settings-row	known	jump	.page.view.rows.row9	y
+settings-row	known	jump	.page.view.rows.row9.name	y
+settings-row	known	jump	.page.view.rows.row9.name	w
+settings-row	known	jump	.page.view.rows.row9.c	x
+settings-row	known	jump	.page.view.rows.row9.c	w
+settings-row	known	jump	.page.view.rows.row10	y
+settings-row	known	jump	.page.view.rows.row10.name	y
+settings-row	known	jump	.page.view.rows.row10.name	w
+settings-row	known	jump	.page.view.rows.row10.c	x
+settings-row	known	jump	.page.view.rows.row10.c	w
+waters-open	seen
+waters-open	way	.page	y	0	313	1.00	1.00	1.00	1.00	46
+waters-open	way	.page	h	0	313	1.00	1.00	1.00	1.00	608
+waters-open	way	.page.top.title	w	116	0	0.00	0.00	0.00	0.00	182
+waters-open	way	.page.view	h	369	0	0.00	0.00	0.00	0.00	905
+waters-open	way	.page.view	h	-404	0	0.00	0.00	0.00	0.00	501
+waters-open	way	.page.view.rows	h	547	0	0.00	0.00	0.00	0.00	905
+waters-open	way	.page.view.rows.row1	h	36	0	0.00	0.00	0.00	0.00	97
+waters-open	way	.page.view.rows.row1.name	y	6	0	0.00	0.00	0.00	0.00	15
+waters-open	way	.page.view.rows.row1.name	w	6	0	0.00	0.00	0.00	0.00	225
+waters-open	way	.page.view.rows.row1.sub	y	21	0	0.00	0.00	0.00	0.00	52
+waters-open	way	.page.view.rows.row1.sub	w	177	0	0.00	0.00	0.00	0.00	334
+waters-open	way	.page.view.rows.row1.sub	h	18	0	0.00	0.00	0.00	0.00	36
+waters-open	way	.page.view.rows.row1.c	x	-16	0	0.00	0.00	0.00	0.00	300
+waters-open	way	.page.view.rows.row1.c	w	8	0	0.00	0.00	0.00	0.00	56
+waters-open	way	.page.view.rows.row2	y	36	0	0.00	0.00	0.00	0.00	97
+waters-open	way	.page.view.rows.row2.text	w	116	0	0.00	0.00	0.00	0.00	195
+waters-open	way	.page.view.rows.row3	y	36	0	0.00	0.00	0.00	0.00	131
+waters-open	way	.page.view.rows.row3	h	131	0	0.00	0.00	0.00	0.00	201
+waters-open	way	.page.view.rows.row4	y	167	0	0.00	0.00	0.00	0.00	332
+waters-open	way	.page.view.rows.row4.name	w	-70	0	0.00	0.00	0.00	0.00	83
+waters-open	way	.page.view.rows.row4.sub	w	-125	0	0.00	0.00	0.00	0.00	140
+waters-open	way	.page.view.rows.row4.c	x	-16	0	0.00	0.00	0.00	0.00	300
+waters-open	way	.page.view.rows.row4.c	w	8	0	0.00	0.00	0.00	0.00	56
+waters-open	way	.page.view.rows.row5	y	168	0	0.00	0.00	0.00	0.00	394
+waters-open	way	.page.view.rows.row6	y	166	0	0.00	0.00	0.00	0.00	456
+waters-open	way	.page.view.rows.row6	h	10	0	0.00	0.00	0.00	0.00	62
+waters-open	way	.page.foot	y	-404	0	0.00	0.00	0.00	0.00	564
+waters-open	known	jump	.page.top.title	w
+waters-open	known	jump	.page.view	h
+waters-open	known	jump	.page.view.rows	h
+waters-open	known	jump	.page.view.rows.row1	h
+waters-open	known	jump	.page.view.rows.row1.name	y
+waters-open	known	jump	.page.view.rows.row1.name	w
+waters-open	known	jump	.page.view.rows.row1.sub	y
+waters-open	known	jump	.page.view.rows.row1.sub	w
+waters-open	known	jump	.page.view.rows.row1.sub	h
+waters-open	known	jump	.page.view.rows.row1.c	x
+waters-open	known	jump	.page.view.rows.row1.c	w
+waters-open	known	jump	.page.view.rows.row2	y
+waters-open	known	jump	.page.view.rows.row2.text	w
+waters-open	known	jump	.page.view.rows.row3	y
+waters-open	known	jump	.page.view.rows.row3	h
+waters-open	known	jump	.page.view.rows.row4	y
+waters-open	known	jump	.page.view.rows.row4.name	w
+waters-open	known	jump	.page.view.rows.row4.sub	w
+waters-open	known	jump	.page.view.rows.row4.c	x
+waters-open	known	jump	.page.view.rows.row4.c	w
+waters-open	known	jump	.page.view.rows.row5	y
+waters-open	known	jump	.page.view.rows.row6	y
+waters-open	known	jump	.page.view.rows.row6	h
+waters-open	known	back	.page	y
+waters-open	known	lurch	.page	y
+waters-open	known	back	.page	h
+waters-open	known	lurch	.page	h
+waters-open	known	jump	.page.view	h
+waters-open	known	jump	.page.foot	y
+ships-open	seen
+ships-open	way	.page	y	-564	304	0.46	0.74	0.90	0.98	46
+ships-open	way	.page	h	564	304	0.46	0.74	0.90	0.98	608
+ships-step	seen
+ships-step	way	.page.view.rows	h	64	0	0.00	0.00	0.00	0.00	528
+ships-step	way	.page.view.rows.row5	y	64	0	0.00	0.00	0.00	0.00	372
+ships-step	way	.page.view.rows.row6	y	64	0	0.00	0.00	0.00	0.00	406
+ships-step	known	jump	.page.view.rows	h
+ships-step	known	jump	.page.view.rows.row5	y
+ships-step	known	jump	.page.view.rows.row6	y
+alarms-open	seen
+alarms-open	way	.page	y	-564	304	0.47	0.75	0.91	0.98	46
+alarms-open	way	.page	h	564	304	0.47	0.75	0.91	0.98	608
+alarms-open	known	lurch	.page	y
+alarms-open	known	lurch	.page	h
+alarms-switch	seen
+alarms-switch	way	.page.view.rows	h	64	0	0.00	0.00	0.00	0.00	395
+alarms-switch	known	jump	.page.view.rows	h
+plugins-open	seen
+plugins-open	way	.page	y	-564	301	0.49	0.75	0.91	0.98	46
+plugins-open	way	.page	h	564	301	0.49	0.75	0.91	0.98	608
+plugin-one	seen
+plugin-one	way	.page.top.title	x	39	0	0.00	0.00	0.00	0.00	58
+plugin-one	way	.page.top.title	w	36	0	0.00	0.00	0.00	0.00	109
+plugin-one	way	.page.view.rows	h	-35	0	0.00	0.00	0.00	0.00	406
+plugin-one	way	.page.view.rows.row1	h	9	0	0.00	0.00	0.00	0.00	61
+plugin-one	way	.page.view.rows.row2	y	9	0	0.00	0.00	0.00	0.00	61
+plugin-one	way	.page.view.rows.row2	h	-28	0	0.00	0.00	0.00	0.00	34
+plugin-one	way	.page.view.rows.row3	y	-19	0	0.00	0.00	0.00	0.00	95
+plugin-one	way	.page.view.rows.row3.name	w	199	0	0.00	0.00	0.00	0.00	267
+plugin-one	way	.page.view.rows.row3.name	h	22	0	0.00	0.00	0.00	0.00	44
+plugin-one	way	.page.view.rows.row3.c	x	28	0	0.00	0.00	0.00	0.00	300
+plugin-one	way	.page.view.rows.row3.c	w	-36	0	0.00	0.00	0.00	0.00	56
+plugin-one	way	.page.view.rows.row4	y	-20	0	0.00	0.00	0.00	0.00	156
+plugin-one	way	.page.view.rows.row4.name	y	10	0	0.00	0.00	0.00	0.00	19
+plugin-one	way	.page.view.rows.row4.name	w	37	0	0.00	0.00	0.00	0.00	133
+plugin-one	way	.page.view.rows.row4.c	x	-8	0	0.00	0.00	0.00	0.00	300
+plugin-one	way	.page.view.rows.row5	y	-21	0	0.00	0.00	0.00	0.00	217
+plugin-one	way	.page.view.rows.row5.name	y	10	0	0.00	0.00	0.00	0.00	19
+plugin-one	way	.page.view.rows.row5.name	w	75	0	0.00	0.00	0.00	0.00	152
+plugin-one	way	.page.view.rows.row5.c	x	-8	0	0.00	0.00	0.00	0.00	300
+plugin-one	way	.page.view.rows.row6	y	-22	0	0.00	0.00	0.00	0.00	278
+plugin-one	way	.page.view.rows.row6.name	y	10	0	0.00	0.00	0.00	0.00	19
+plugin-one	way	.page.view.rows.row6.name	w	43	0	0.00	0.00	0.00	0.00	110
+plugin-one	way	.page.view.rows.row6.c	x	28	0	0.00	0.00	0.00	0.00	300
+plugin-one	way	.page.view.rows.row6.c	w	-36	0	0.00	0.00	0.00	0.00	56
+plugin-one	way	.page.view.rows.row7	y	-23	0	0.00	0.00	0.00	0.00	338
+plugin-one	way	.page.view.rows.row7	h	-12	0	0.00	0.00	0.00	0.00	52
+plugin-one	known	jump	.page.top.title	x
+plugin-one	known	jump	.page.top.title	w
+plugin-one	known	jump	.page.view.rows	h
+plugin-one	known	jump	.page.view.rows.row1	h
+plugin-one	known	jump	.page.view.rows.row2	y
+plugin-one	known	jump	.page.view.rows.row2	h
+plugin-one	known	jump	.page.view.rows.row3	y
+plugin-one	known	jump	.page.view.rows.row3.name	w
+plugin-one	known	jump	.page.view.rows.row3.name	h
+plugin-one	known	jump	.page.view.rows.row3.c	x
+plugin-one	known	jump	.page.view.rows.row3.c	w
+plugin-one	known	jump	.page.view.rows.row4	y
+plugin-one	known	jump	.page.view.rows.row4.name	y
+plugin-one	known	jump	.page.view.rows.row4.name	w
+plugin-one	known	jump	.page.view.rows.row4.c	x
+plugin-one	known	jump	.page.view.rows.row5	y
+plugin-one	known	jump	.page.view.rows.row5.name	y
+plugin-one	known	jump	.page.view.rows.row5.name	w
+plugin-one	known	jump	.page.view.rows.row5.c	x
+plugin-one	known	jump	.page.view.rows.row6	y
+plugin-one	known	jump	.page.view.rows.row6.name	y
+plugin-one	known	jump	.page.view.rows.row6.name	w
+plugin-one	known	jump	.page.view.rows.row6.c	x
+plugin-one	known	jump	.page.view.rows.row6.c	w
+plugin-one	known	jump	.page.view.rows.row7	y
+plugin-one	known	jump	.page.view.rows.row7	h
+about-open	seen
+about-open	way	.page	y	-564	307	0.46	0.73	0.91	0.98	46
+about-open	way	.page	h	564	307	0.46	0.73	0.91	0.98	608
+boat-add	seen
+boat-add	way	.page.top.title	x	39	0	0.00	0.00	0.00	0.00	58
+boat-add	way	.page.top.title	w	66	0	0.00	0.00	0.00	0.00	159
+boat-add	way	.page.view.rows	h	19	0	0.00	0.00	0.00	0.00	618
+boat-add	way	.page.view.rows.row1	h	96	0	0.00	0.00	0.00	0.00	130
+boat-add	way	.page.view.rows.row1.text	y	76	0	0.00	0.00	0.00	0.00	90
+boat-add	way	.page.view.rows.row1.text	w	240	0	0.00	0.00	0.00	0.00	328
+boat-add	way	.page.view.rows.row1.text	h	18	0	0.00	0.00	0.00	0.00	36
+boat-add	way	.page.view.rows.row2	y	96	0	0.00	0.00	0.00	0.00	130
+boat-add	way	.page.view.rows.row2	h	69	0	0.00	0.00	0.00	0.00	130
+boat-add	way	.page.view.rows.row2.name	y	3	0	0.00	0.00	0.00	0.00	12
+boat-add	way	.page.view.rows.row2.name	w	-26	0	0.00	0.00	0.00	0.00	69
+boat-add	way	.page.view.rows.row2.c	x	-280	0	0.00	0.00	0.00	0.00	20
+boat-add	way	.page.view.rows.row2.c	y	32	0	0.00	0.00	0.00	0.00	38
+boat-add	way	.page.view.rows.row2.c	w	280	0	0.00	0.00	0.00	0.00	336
+boat-add	way	.page.view.rows.row3	y	113	0	0.00	0.00	0.00	0.00	260
+boat-add	way	.page.view.rows.row3	h	66	0	0.00	0.00	0.00	0.00	130
+boat-add	way	.page.view.rows.row4	y	295	0	0.00	0.00	0.00	0.00	390
+boat-add	way	.page.view.rows.row4	h	96	0	0.00	0.00	0.00	0.00	148
+boat-add	way	.page.view.rows.row4.text	y	84	0	0.00	0.00	0.00	0.00	90
+boat-add	way	.page.view.rows.row4.text	w	-7	0	0.00	0.00	0.00	0.00	318
+boat-add	way	.page.view.rows.row4.text	h	18	0	0.00	0.00	0.00	0.00	54
+boat-add	way	.page.view.rows.row5	y	239	0	0.00	0.00	0.00	0.00	538
+boat-add	way	.page.view.rows.row5	h	30	0	0.00	0.00	0.00	0.00	64
+boat-add	known	jump	.page.top.title	x
+boat-add	known	jump	.page.top.title	w
+boat-add	known	jump	.page.view.rows	h
+boat-add	known	jump	.page.view.rows.row1	h
+boat-add	known	jump	.page.view.rows.row1.text	y
+boat-add	known	jump	.page.view.rows.row1.text	w
+boat-add	known	jump	.page.view.rows.row1.text	h
+boat-add	known	jump	.page.view.rows.row2	y
+boat-add	known	jump	.page.view.rows.row2	h
+boat-add	known	jump	.page.view.rows.row2.name	y
+boat-add	known	jump	.page.view.rows.row2.name	w
+boat-add	known	jump	.page.view.rows.row2.c	x
+boat-add	known	jump	.page.view.rows.row2.c	y
+boat-add	known	jump	.page.view.rows.row2.c	w
+boat-add	known	jump	.page.view.rows.row3	y
+boat-add	known	jump	.page.view.rows.row3	h
+boat-add	known	jump	.page.view.rows.row4	y
+boat-add	known	jump	.page.view.rows.row4	h
+boat-add	known	jump	.page.view.rows.row4.text	y
+boat-add	known	jump	.page.view.rows.row4.text	w
+boat-add	known	jump	.page.view.rows.row4.text	h
+boat-add	known	jump	.page.view.rows.row5	y
+boat-add	known	jump	.page.view.rows.row5	h
+report-open	seen
+report-open	way	.compass	y	173	286	0.46	0.72	0.89	0.97	179
+report-open	way	.report	w	209	291	0.46	0.72	0.89	0.98	378
+report-open	way	.report	h	127	282	0.43	0.72	0.89	0.97	167
+report-open	way	.report.close	x	209	291	0.46	0.72	0.89	0.98	324
+report-open	way	.report.buttons	y	30	156	0.40	0.60	0.83	0.93	102
+report-open	way	.report.copy	y	30	156	0.40	0.60	0.83	0.93	102
+report-open	way	.report.rows	h	29	150	0.41	0.66	0.83	0.93	30
+report-open	way	.report.rows.fade	y	29	150	0.41	0.66	0.83	0.93	2
+report-open	way	.report.bar	h	29	150	0.41	0.66	0.83	0.93	30
+report-open	known	lurch	.compass	y
+report-open	known	lurch	.report	w
+report-open	known	lurch	.report	h
+report-open	known	lurch	.report.close	x
+report-close	seen
+report-close	way	.compass	y	-173	292	0.45	0.73	0.90	0.97	6
+report-close	way	.report	w	-209	219	0.10	0.35	0.69	0.90	169
+report-close	way	.report	h	-127	219	0.10	0.35	0.69	0.91	40
+report-close	way	.report.close	x	-209	219	0.10	0.35	0.69	0.90	115
+report-close	way	.report.rows	h	-27	65	0.04	0.26	0.41	0.67	3
+report-close	way	.report.buttons	y	-30	70	0.10	0.23	0.43	0.70	72
+report-close	way	.report.copy	y	-30	70	0.10	0.23	0.43	0.70	72
+settings-open	sometimes	.page.view.rows.row5.c	w
+settings-open	sometimes	.page.view.rows.row5.c	x

@@ -7,7 +7,7 @@ source [file join [file dirname [file normalize [info script]]] screen.tcl]
 proc gallery {device args} {
     screen_on $device {*}$args
     foreach {name value} {wanted "" begun 0 link "" pictures {} place {}} { set ::online::$name $value }
-    drive::click Charts
+    drive::choose Menu Charts
     drive::click "Shown now: [expr {[dict exists $::core::online active] ? "Harbor map" : "Lookout chart"}]" -role button
 }
 # The core with one chart that a person added, and it shows
@@ -171,9 +171,13 @@ test hud.credit-2 {parts that do not come are missing on the chart, so the app s
     dict set ::core::online missing 1
     ::lookout::online select
     drive::Settle
+    # The chart of Lookout has no service and no credit, and can have a hole too.
+    lappend out [.credit cget -text] [word .credit]
+    dict set ::core::online missing 0
+    core::tell Online
     lappend out [.credit cget -text]
 } -result {{Parts of this chart are missing: no answer from its service.
-© The mappers} {} {© The mappers} {}}
+© The mappers} {} {© The mappers} {Parts of this chart are missing. Lookout tries again.} {} {}}
 
 test setup.online-1 {the first screen leads to the online charts} -body {
     screen_on phone

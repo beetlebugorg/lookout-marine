@@ -292,6 +292,9 @@ pub fn build(b: *std.Build) void {
     // instead of panicking; the runner then fetches and re-runs.
     const tile57_lib = tile57_dep.builder.named_lazy_paths.get("libtile57_a") orelse return;
     const tile57_inc = tile57_dep.path("include");
+    // Each commit of the engine has the version 0.0.0-dev. Its hash tells them
+    // apart. A checkout beside this one has its path there.
+    build_opts.addOption([]const u8, "engine", tile57_dep.builder.pkg_hash);
 
     // System image codecs, handed to charttable.
     //
@@ -390,8 +393,8 @@ pub fn build(b: *std.Build) void {
         sysroot: ?[]const u8,
         build_opts_mod: *std.Build.Module,
         /// charttable leaves the Vulkan loader to its host, so every
-        /// executable on a Vulkan target links it (the meson and gradle
-        /// shells do the same for theirs).
+        /// executable on a Vulkan target links it (the gradle
+        /// shell does the same for its own).
         vk_loader: bool,
         /// `link_archives` adds the prebuilt archive of tile57: for an exe, and
         /// never for a static lib (see addObjectFile below).
@@ -499,8 +502,7 @@ pub fn build(b: *std.Build) void {
     lib.installHeader(tile57_dep.path("include/tile57.h"), "tile57.h");
     b.installArtifact(lib);
     // The engine archive lands next to liblookout_marine.a: the app links the
-    // pair from one <prefix>/lib (after the ld64 loose-object repack — see
-    // apple/project.yml).
+    // pair from one <prefix>/lib (after the ld64 loose-object repack).
     b.getInstallStep().dependOn(&b.addInstallLibFile(tile57_lib, "libtile57.a").step);
     // Archive + headers, no demo exe: what a native shell links, and all that's
     // buildable when the target's Vulkan loader isn't on this machine.
@@ -603,7 +605,7 @@ pub fn build(b: *std.Build) void {
     test_mod.addImport("owned", owned_mod);
     cfg.apply(test_mod, true);
     test_mod.addImport("environ", environ_mod);
-    for ([_][]const u8{ "US4TE3W0", "US5OR2XF" }) |cell| {
+    for ([_][]const u8{ "US3CU1EF", "US4TE3W0", "US5OR2XF" }) |cell| {
         test_mod.addAnonymousImport(b.fmt("cell_{s}", .{cell}), .{
             .root_source_file = b.path(b.fmt("test/cells/{s}.000", .{cell})),
         });
@@ -638,6 +640,7 @@ pub fn build(b: *std.Build) void {
         "src/settings.zig",
         "src/clock.zig",
         "src/background.zig",
+        "src/diskroom.zig",
         "src/cachedir.zig",
         "src/chartsets.zig",
         "src/plugins.zig",
@@ -1191,12 +1194,14 @@ pub fn build(b: *std.Build) void {
         // Pictures of charts open a second handle, so they cannot be a root.
         "src/pictures.zig",
         "src/shell/glide.zig",
+        "src/shell/ahead.zig",
         // The bake job @cImports tile57, so it cannot be a root of its own:
         // only a compilation with the engine's include path analyses it.
         "src/bakejob.zig",
         "src/ct/host.zig",
         "src/ct/style.zig",
         "src/ct/tiles.zig",
+        "src/ct/signs.zig",
         "src/ct/provided.zig",
         "src/ct/raster.zig",
         // The host test module's root, and the plugin layer under it. The
@@ -1216,6 +1221,7 @@ pub fn build(b: *std.Build) void {
         "src/plugin/broker/caps.zig",
         "src/plugin/broker/fix.zig",
         "src/plugin/broker/shallow.zig",
+        "src/lookahead.zig",
         "src/plugin/broker/http.zig",
         "src/plugin/broker/natives.zig",
         "src/plugin/broker/queue.zig",

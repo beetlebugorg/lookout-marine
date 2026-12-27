@@ -90,6 +90,12 @@ export fn lookout_noaa_http_respond_chunk(n: ?*lookout_noaa, req_id: u64, bytes:
     x.respondChunk(req_id, slice, status, done != 0);
 }
 
+/// What the server calls the file of an answer. See lookout-library.h.
+export fn lookout_noaa_http_respond_mark(n: ?*lookout_noaa, req_id: u64, mark: ?[*:0]const u8) void {
+    const x = n orelse return;
+    x.respondMark(req_id, std.mem.span(mark orelse return));
+}
+
 /// Adopt what arrived, and say whether the state changed. See
 /// lookout-library.h.
 export fn lookout_noaa_changed(n: ?*lookout_noaa) c_int {
@@ -121,6 +127,41 @@ export fn lookout_noaa_cost(n: ?*lookout_noaa, region_ids: ?[*:0]const u8, out_c
 export fn lookout_noaa_region_coverage(n: ?*lookout_noaa, region_id: ?[*:0]const u8, out: ?[*]lookout_noaa_box, cap: usize) usize {
     const x = n orelse return 0;
     return regionCoverage(x, region_id, out, cap);
+}
+
+export fn lookout_noaa_look(n: ?*lookout_noaa, seen: ?*const lookout_noaa_box, zoom: f64, dest_dir: ?[*:0]const u8) void {
+    const x = n orelse return;
+    const b = seen orelse return x.lookOff();
+    const dest = dest_dir orelse "";
+    if (!std.math.isFinite(b.west) or !std.math.isFinite(b.east) or b.south > b.north) return;
+    const width = b.east - b.west;
+    x.look(.{
+        .zoom = zoom,
+        .box = .{
+            .start = @mod(b.west + 180, 360) - 180,
+            // An east below the west is a view over the 180th meridian.
+            .width = @min(360, if (width < 0) width + 360 else width),
+            .south = b.south,
+            .north = b.north,
+            .known = true,
+        },
+    }, std.mem.span(dest));
+}
+
+export fn lookout_noaa_looks(n: ?*lookout_noaa) c_int {
+    const x = n orelse return 0;
+    x.mu.lock();
+    defer x.mu.unlock();
+    return @intFromBool(x.looks());
+}
+
+export fn lookout_noaa_set_looks(n: ?*lookout_noaa, on: c_int) void {
+    if (n) |x| x.setLooks(on != 0);
+}
+
+export fn lookout_noaa_look_missing(n: ?*lookout_noaa, out: ?[*]noaajob.Missing, cap: usize) usize {
+    const x = n orelse return 0;
+    return x.lookMissing(if (out) |o| o[0..cap] else &.{});
 }
 
 export fn lookout_noaa_download(n: ?*lookout_noaa, region_ids: ?[*:0]const u8, dest_dir: ?[*:0]const u8, again: c_int) void {

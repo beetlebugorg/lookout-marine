@@ -22,11 +22,14 @@ const Service = struct {
     user: ?*anyopaque = null,
     order: [256]u8 = undefined,
     order_len: usize = 0,
+    order_mu: std.Io.Mutex = .init,
     body: [16]u8 = undefined,
     body_len: usize = 0,
     ends: std.atomic.Value(u32) = .init(0),
     status: c_int = 0,
     check: c_int = 2,
+    looks: c_int = 0,
+    lacks: []const c.NoaaMissing = &.{},
     dues: u32 = 0,
     closed: u32 = 0,
     /// How often the loader asked for the rest of an old download.
@@ -43,6 +46,7 @@ const Service = struct {
         .close = close,
         .set_http_provider = provider,
         .http_respond_chunk = respond,
+        .http_respond_mark = marked,
         .changed = changed,
         .poll = poll,
         .refresh = refresh,
@@ -57,6 +61,10 @@ const Service = struct {
         .@"resume" = goOn,
         .update_check = checkOf,
         .set_update_check = setCheck,
+        .look = lookAt,
+        .look_missing = lookMissing,
+        .looks = looksOf,
+        .set_looks = setLooks,
         .update_due = due,
         .cancel = stop,
     };
@@ -114,12 +122,20 @@ const Service = struct {
     }
     fn regionState(n: *c.Noaa, region: [*:0]const u8, out: *c.NoaaHeld) callconv(.c) c_int {
         const mine = std.mem.eql(u8, std.mem.span(region), "d5") and of(n).held;
-        out.* = .{ .cells = 118, .held = if (mine) 118 else 0, .recorded = @intFromBool(mine) };
+        out.* = .{ .cells = 118, .held = if (mine) 118 else 0, .recorded = @intFromBool(mine), .newer = if (mine) 3 else 0, .same_at = if (mine) 0 else 1_700_000_000 };
         return 1;
     }
     fn did(n: *c.Noaa, comptime fmt: []const u8, args: anytype) void {
         const x = of(n);
+        x.order_mu.lockUncancelable(testing.io);
+        defer x.order_mu.unlock(testing.io);
         x.order_len = (std.fmt.bufPrint(&x.order, fmt, args) catch unreachable).len;
+    }
+    /// For a test that waits: the service writes the order on its own thread.
+    fn ordered(x: *@This(), want: []const u8) bool {
+        x.order_mu.lockUncancelable(testing.io);
+        defer x.order_mu.unlock(testing.io);
+        return std.mem.eql(u8, want, x.order[0..x.order_len]);
     }
     fn apply(n: *c.Noaa, ids: [*:0]const u8, folder: [*:0]const u8, again: c_int) callconv(.c) u32 {
         did(n, "apply {s} {s} {d}", .{ ids, folder, again });
@@ -144,6 +160,24 @@ const Service = struct {
     }
     fn setCheck(n: *c.Noaa, cadence: c_int) callconv(.c) void {
         of(n).check = cadence;
+    }
+    fn lookAt(n: *c.Noaa, box: ?*const c.NoaaBox, zoom: f64, _: [*:0]const u8) callconv(.c) void {
+        const b = box orelse return did(n, "look off", .{});
+        did(n, "look {d:.2} {d:.2} {d:.2} {d:.2} at {d:.1}", .{ b.west, b.south, b.east, b.north, zoom });
+    }
+    fn lookMissing(n: *c.Noaa, out: ?[*]c.NoaaMissing, cap: usize) callconv(.c) usize {
+        const k = @min(of(n).lacks.len, cap);
+        @memcpy(out.?[0..k], of(n).lacks[0..k]);
+        return of(n).lacks.len;
+    }
+    fn looksOf(n: *c.Noaa) callconv(.c) c_int {
+        return of(n).looks;
+    }
+    fn setLooks(n: *c.Noaa, on: c_int) callconv(.c) void {
+        of(n).looks = on;
+    }
+    fn marked(n: *c.Noaa, _: u64, mark: [*:0]const u8) callconv(.c) void {
+        did(n, "mark {s}", .{mark});
     }
     fn due(n: *c.Noaa) callconv(.c) c_int {
         of(n).dues += 1;
@@ -359,6 +393,8 @@ const Core = struct {
     density: f32 = 1,
     /// What the chart says is not ready
     waits: usize = 0,
+    better: c.Better = undefined,
+    betters: usize = 0,
     wait: c.Area = undefined,
     withdrawn: bool = false,
     /// The colors of the picture, or -1 for those of the settings
@@ -400,6 +436,7 @@ const Core = struct {
     grants: u32 = 0,
     /// The settings file: one key.
     saved: [512:0]u8 = @splat(0),
+    bar: [200:0]u8 = @splat(0),
     kept: bool = false,
     /// The place of the vessel of the alert, when it is not beside the view
     vessel: ?[2]f64 = null,
@@ -408,6 +445,8 @@ const Core = struct {
     flushed: u32 = 0,
     /// The boat of `lookout_set_boat`
     needs: [3]f64 = .{ 0, 0, 0 },
+    /// The damaged settings file that the store set aside
+    aside: c.Text = null,
     by_hand: bool = false,
     /// The text of the boat in the settings file
     boat: [64:0]u8 = @splat(0),
@@ -429,6 +468,8 @@ const Core = struct {
     open_reads: i32 = 0,
     /// An open and the draw of a frame wait while it is set.
     hold: std.atomic.Value(bool) = .init(false),
+    /// The computer has no driver for its graphics, so nothing opens.
+    blind: bool = false,
     drawing: std.atomic.Value(bool) = .init(false),
     /// The question about the water waits while it is set.
     think: std.atomic.Value(bool) = .init(false),
@@ -514,6 +555,7 @@ const Core = struct {
         .marker_rename = markerRename,
         .marker_remove = markerRemove,
         .set_waiting = setWaiting,
+        .set_better = setBetter,
         .overlay_hit = overlayHit,
         .overlay_info = overlayInfo,
         .overlay_draw = overlayDraw,
@@ -586,6 +628,7 @@ const Core = struct {
         .set_store = setStore,
         .store_set_text = storeSetText,
         .store_flush = storeFlush,
+        .store_aside = storeAside,
         .store_read_mariner = readMariner,
         .store_write_mariner = writeMariner,
     };
@@ -727,12 +770,17 @@ const Core = struct {
         return &keys.all;
     }
     fn storeText(s: *c.Store, group: [*:0]const u8, key: [*:0]const u8) callconv(.c) c.Text {
+        if (std.mem.eql(u8, std.mem.span(key), "bar")) return &of(@ptrCast(s)).bar;
         if (std.mem.eql(u8, std.mem.span(key), "by")) return if (of(@ptrCast(s)).by_hand) "hand" else "boat";
         if (std.mem.eql(u8, std.mem.span(group), "depths")) return if (of(@ptrCast(s)).boat[0] == 0) null else &of(@ptrCast(s)).boat;
         return &of(@ptrCast(s)).saved;
     }
     fn storeSetText(s: *c.Store, group: [*:0]const u8, key: [*:0]const u8, text: [*:0]const u8) callconv(.c) void {
         const t = std.mem.span(text);
+        if (std.mem.eql(u8, std.mem.span(key), "bar")) {
+            @memcpy(of(@ptrCast(s)).bar[0 .. t.len + 1], t[0 .. t.len + 1]);
+            return;
+        }
         if (std.mem.eql(u8, std.mem.span(key), "by")) {
             of(@ptrCast(s)).by_hand = std.mem.eql(u8, t, "hand");
             return;
@@ -746,6 +794,9 @@ const Core = struct {
     }
     fn storeFlush(s: *c.Store) callconv(.c) void {
         of(@ptrCast(s)).flushed += 1;
+    }
+    fn storeAside(s: *const c.Store) callconv(.c) c.Text {
+        return of(@ptrCast(@constCast(s))).aside;
     }
 
     fn storeList(s: *c.Store, _: [*:0]const u8, _: [*:0]const u8, n: *usize) callconv(.c) ?[*]const c.Text {
@@ -840,7 +891,7 @@ const Core = struct {
     const row_b: c.Row = .{ .label = "Picture", .value = "A.TIF", .depth = 1, .file = 1, .picture = 1 };
     const rows = [_]*const c.Row{ &row_a, &row_b };
     const notes = [_]c.Text{"Caution {"};
-    const light: c.Feature = .{ .cls = "LIGHTS", .chart = "US5", .title = "Light", .subtitle = "", .chip = null, .footnote = "US5 1:10 000", .empty = 0, .raw = "{}" };
+    const light: c.Feature = .{ .cls = "LIGHTS", .chart = "US5", .title = "Light", .subtitle = "Crabi\xe8re Est", .chip = null, .footnote = "US5 1:10 000", .empty = 0, .raw = "{}" };
     const area: c.Feature = .{ .cls = "LNDARE", .chart = "US5", .title = "Land", .subtitle = "", .chip = "", .footnote = "", .empty = 1, .raw = "" };
     const features = [_]*const c.Feature{ &light, &area };
 
@@ -898,6 +949,10 @@ const Core = struct {
     fn setWaiting(h: *c.Handle, areas: [*]const c.Area, n: usize) callconv(.c) void {
         of(h).waits = n;
         if (n > 0) of(h).wait = areas[0];
+    }
+    fn setBetter(h: *c.Handle, places: [*]const c.Better, n: usize) callconv(.c) void {
+        if (n > 0) of(h).better = places[0];
+        @atomicStore(usize, &of(h).betters, n, .release);
     }
     fn markerRemove(h: *c.Handle, id: u64) callconv(.c) c_int {
         if (id == 0 or of(h).mark.id != id) return -1;
@@ -1270,6 +1325,7 @@ const Core = struct {
     fn open(ctx: ?*anyopaque, paths: []const [*:0]const u8, _: chart.Size) ?*c.Handle {
         const x: *Core = @ptrCast(@alignCast(ctx.?));
         while (x.hold.load(.acquire)) std.Thread.yield() catch {};
+        if (x.blind) return null;
         x.charts = 0;
         for (paths) |p| {
             const name = std.mem.span(p);
@@ -1652,6 +1708,19 @@ test "an error in the command of a question is reported, and the next answer sti
     try r.expect("lsearch -all -inline -not $events Lookout*", "failed");
 }
 
+test "a computer that cannot draw says so, and one bad file does not say it" {
+    var r: Rig = undefined;
+    try r.init();
+    defer r.deinit();
+    _ = try r.it.eval("lookout::chart open bad");
+    try r.until("lookout::chart state", "failed {the chart did not open}");
+    r.core.blind = true;
+    _ = try r.it.eval("lookout::chart open good");
+    try r.until("lookout::chart state", "failed {no graphics}");
+    _ = try r.it.eval("lookout::chart open {}");
+    try r.until("lookout::chart state", "failed {no graphics}");
+}
+
 test "events with one name that wait become one" {
     var r: Rig = undefined;
     try r.init();
@@ -1896,6 +1965,8 @@ test "a pick has the objects with their rows, and text of a chart stays text" {
     try r.until("llength $got", "1");
     try r.expect("lindex $got 0 0", "ok");
     try r.expect("lassign [lindex $got 0 1] a b; list [dict get $a title] [dict get $a chip] [dict get $a notes] [dict get $b title] [dict get $b empty] [dict get $b rows]", "Light {} {Caution\\ \\{} Land attributes {}");
+    // A wrong byte in the text of a chart: the rest of the name stays.
+    try r.expect("dict get $a subtitle", "Crabi\u{FFFD}re Est");
     try r.expect("dict get $a rows", "{label Color value {red [exit]} depth 0 file {}} {label Picture value A.TIF depth 1 file picture}");
     _ = try r.it.eval("set got {}; set gone {}; lookout::pick at 9 39 -command {lappend ::gone}; lookout::pick file US5 A.TIF -command answer; lookout::pick file US5 B.TXT -command answer");
     try r.until("set gone", "error {out of memory}");
@@ -2143,7 +2214,7 @@ test "a chart is made of a file, with progress" {
     try r.expect("dict get [lookout::library progress] path", "/a/US5.000");
     try r.until("lookout::library progress", "state done path /a/US5.000 done 1 total 1 chart {} reason {}");
     try r.expect("lookout::library charts", "/p/US5.pmtiles");
-    try r.expect("lookout::library list", "{path /a/US5.000 name NOAA on 1 read 1 charts 1 pictures 0 unprepared 0 refused 0 outdated 0 unknown 0 noaa 0 size 0 bands {Other 0 Other 0 Other 0 Other 0 Harbor 1 Other 0}}");
+    try r.expect("lookout::library list", "{path /a/US5.000 name NOAA on 1 read 1 charts 1 pictures 0 unprepared 0 refused 0 outdated 0 unknown 0 incomplete {} noaa 0 size 0 bands {Other 0 Other 0 Other 0 Other 0 Harbor 1 Other 0}}");
     try r.until("expr {\"LookoutLibrary\" in $events}", "1");
     try testing.expect(std.mem.endsWith(u8, std.mem.span(@as([*:0]const u8, &sets.out)), std.fs.path.sep_str ++ "set/US5/US5.pmtiles"));
     try tmp.dir.access(testing.io, "set/US5", .{});
@@ -2516,6 +2587,11 @@ test "the first start is over for good after one time" {
     setup.recall(&r.ch);
     try r.expect("lookout::setup done", "1");
     try r.expect("lookout::setup done 0", "0");
+    try r.expect("lookout::setup damaged", "");
+    r.core.aside = "/home/me/settings.json.broken-1-0";
+    setup.recall(&r.ch);
+    try r.expect("lookout::setup damaged", "/home/me/settings.json.broken-1-0");
+
     // What the person allows each plugin with a panel
     try r.expect("lookout::setup guests", "");
     try r.expect("lookout::setup guests {a {panel 1}}; lookout::setup guests", "a {panel 1}");
@@ -2547,6 +2623,30 @@ test "full screen is as it was left, and no other setting moves with it" {
     setup.recall(&r.ch);
     try r.expect("list [lookout::setup full] [lookout::setup done]", "1 0");
     try r.expect("lookout::setup full 0", "0");
+}
+
+test "the numbers of the bar stay as a person chose them, and an empty text gives the choice back to the app" {
+    var r: Rig = undefined;
+    try r.init();
+    defer r.deinit();
+    r.ch.store = @ptrCast(&r.core);
+    const setup = @import("areas/setup.zig");
+    setup.recall(&r.ch);
+    try r.expect("lookout::setup bar", "");
+    try r.expect("lookout::setup bar speed,depth,heading", "speed,depth,heading");
+    // It is written in the background, before the chart opens. Then the next start.
+    _ = try r.it.eval("lookout::chart open {a}");
+    try r.until("lookout::chart state", "open");
+    setup.recall(&r.ch);
+    try r.expect("lookout::setup bar", "speed,depth,heading");
+    try r.expect("lookout::setup bar {}; lookout::setup bar", "");
+    _ = try r.it.eval("lookout::chart open {b}");
+    try r.until("lookout::chart state", "open");
+    setup.recall(&r.ch);
+    try r.expect("lookout::setup bar", "");
+    // Too long: it says so, and what was there stays.
+    try r.expect("lookout::setup bar wind; catch {lookout::setup bar [string repeat a 200]}", "1");
+    try r.expect("lookout::setup bar", "wind");
 }
 
 test "each setting has a type, a value, a default, and its limits" {
@@ -2742,7 +2842,7 @@ test "the charts of NOAA: the script brings the files, and the service orders th
     {
         defer r.deinit();
         _ = try r.it.eval("lookout::noaa loader {lappend loads}");
-        try r.until("llength [lookout::noaa state]", "50");
+        try r.until("llength [lookout::noaa state]", "62");
         // The page is there first, and then the service goes on.
         for (0..400) |_| {
             if (@atomicLoad(u32, &x.resumed, .acquire) != 0) break;
@@ -2758,7 +2858,8 @@ test "the charts of NOAA: the script brings the files, and the service orders th
         _ = try r.it.eval("lookout::noaa refresh");
         try r.until("info exists loads", "1");
         try r.expect("lassign [lindex $loads 1] what id url; list [lindex $loads 0] $what $url", "ok get https://charts.example/list.xml");
-        _ = try r.it.eval("lookout::noaa give $id \\x00\\xffa 200 0; lookout::noaa give $id b 200 1");
+        _ = try r.it.eval("lookout::noaa give $id \\x00\\xffa 200 0; lookout::noaa give $id b 200 1 6162");
+        try testing.expectEqualStrings("mark 6162", x.order[0..x.order_len]);
         try testing.expectEqualStrings("\x00\xffab", x.body[0..x.body_len]);
         try testing.expectEqual(1, x.ends.load(.acquire));
         try testing.expectEqual(200, x.status);
@@ -2775,7 +2876,38 @@ test "the charts of NOAA: the script brings the files, and the service orders th
 
         x.held = true;
         _ = try r.it.eval("lookout::noaa check never; lookout::noaa update");
-        try r.until("list [dict get [lookout::noaa state] check] [dict get [lookout::noaa state] outdated] [dict get [lookout::noaa state] withdrawn] [dict get [lookout::noaa state] waters]", "never 3 2 {d5 {charts 118 here 118 chosen 1} d17 {charts 118 here 0 chosen 0}}");
+        try r.until("list [dict get [lookout::noaa state] check] [dict get [lookout::noaa state] outdated] [dict get [lookout::noaa state] withdrawn] [dict get [lookout::noaa state] waters]", "never 3 2 {d5 {charts 118 here 118 chosen 1 newer 3 waiting 0 older 0 ahead 0 unknown 0 same 0} d17 {charts 118 here 0 chosen 0 newer 0 waiting 0 older 0 ahead 0 unknown 0 same 1700000000}}");
+        // On a network that can cost money no list comes by itself.
+        const asked = x.dues;
+        _ = try r.it.eval("lookout::noaa saves 1; lookout::noaa check daily");
+        try r.until("dict get [lookout::noaa state] check", "daily");
+        try testing.expectEqual(asked, x.dues);
+        _ = try r.it.eval("lookout::noaa saves 0; lookout::noaa saves 0; lookout::noaa check never");
+        try r.until("dict get [lookout::noaa state] check", "never");
+        try testing.expectEqual(asked + 2, x.dues);
+        // Nobody said yes yet, so a look asks for nothing.
+        _ = try r.it.eval("lookout::noaa look 1; lookout::noaa looks 1; lookout::noaa look 1");
+        try r.until("dict get [lookout::noaa state] looks", "1");
+        // With no chart open there is no view, and the overview still comes. The
+        // look changes no state, so the test waits for the order itself.
+        const look = "look 0.00 0.00 0.00 0.00 at 0.0";
+        for (0..10_000) |_| {
+            if (x.ordered(look)) break;
+            testing.io.sleep(.fromMilliseconds(1), .awake) catch {};
+        } else try testing.expectEqualStrings(look, x.order[0..x.order_len]);
+        // A chart that is open says where a better one is missing, and a new one too.
+        const lack = [_]c.NoaaMissing{.{ .box = .{ .west = -76.6, .south = 38.9, .east = -76.4, .north = 39 }, .scale = 12000, .coming = 1 }};
+        x.lacks = &lack;
+        for ([_][:0]const u8{ "lookout::chart open /a.pmtiles", "lookout::noaa looks 1", "lookout::chart open /b.pmtiles" }) |script| {
+            @atomicStore(usize, &r.core.betters, 0, .release);
+            _ = try r.it.eval(script);
+            for (0..400) |_| {
+                if (@atomicLoad(usize, &r.core.betters, .acquire) == 1) break;
+                try testing.io.sleep(.fromMilliseconds(5), .awake);
+            } else return error.NoMark;
+        }
+        try testing.expectEqual(c.Better{ .area = .{ .west = -76.6, .south = 38.9, .east = -76.4, .north = 39 }, .coming = 1 }, r.core.better);
+        x.lacks = &.{};
         try r.expect("expr {\"LookoutNoaa\" in $events}", "1");
         try r.expect("catch {lookout::noaa check weekly} m o; list $m [dict get $o -errorcode]", "{bad time \"weekly\": must be never, start, or daily} {LOOKOUT noaa ARGS}");
     }

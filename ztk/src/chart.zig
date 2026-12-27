@@ -405,6 +405,10 @@ pub const Chart = struct {
         return error.Fail;
     }
 
+    /// The reason of `failed` on a computer that can draw no chart. The app looks
+    /// for these words (app/nodraw.tcl).
+    const no_graphics = "no graphics";
+
     /// Opens `paths`. When only new files come to the open ones, they come to the
     /// chart that is there: another chart starts the plugins again, and then each
     /// ship and each alarm is gone until the ship reports once more. When a chart
@@ -424,7 +428,8 @@ pub const Chart = struct {
         defer a.free(names);
         for (paths, names) |p, *n| n.* = p.ptr;
         const why = if (paths.len == 1) "the chart did not open" else "the charts did not open";
-        const new = ch.surface.open(ch.surface.ctx, names, ch.size) orelse return ch.refuse(why);
+        const new = ch.surface.open(ch.surface.ctx, names, ch.size) orelse
+            return ch.refuse(if (ch.draws()) why else no_graphics);
         // The core skips a file that it cannot read, and opens with none.
         if (paths.len > 0 and ch.api.charts_count(new) == 0) {
             ch.shut(new);
@@ -458,6 +463,7 @@ pub const Chart = struct {
         // Before the view: with no other chart, the pictures say where to look.
         ch.pictures.start(ch, new);
         ch.showWaiting(new);
+        ch.noaa.mark(ch, new);
         var v: c.View = .{};
         ch.api.default_view(new, &v);
         ch.api.set_view(new, &v);
@@ -577,6 +583,15 @@ pub const Chart = struct {
             ch.now.languages[ch.now.language_count] = .{ t[0], t[1], t[2], 0 };
             ch.now.language_count += 1;
         }
+    }
+
+    /// False when this computer cannot draw a chart at all, as with no driver for
+    /// its graphics. The core opens with no chart on each one that can.
+    fn draws(ch: *Chart) bool {
+        if (ch.h != null) return true;
+        const none = ch.surface.open(ch.surface.ctx, &.{}, ch.size) orelse return false;
+        ch.shut(none);
+        return true;
     }
 
     fn refuse(ch: *Chart, why: []const u8) void {

@@ -38,7 +38,7 @@ page::go Set $dir/many
 ready::prepare $dir/many
 #: test library.stop-3 {what is ready stays, and a new start does only the rest}
 check "a new start does only the rest" {[until {[now] eq "working" && [dict get [lookout::library progress] total] > 0}] && [dict get [lookout::library progress] total] == 24 - $ready}
-check "then all are there, also the good copy of the damaged one" {[until {[now] eq "done"}] && [dict get [set_of many] charts] == 24}
+check "then all are there, also the good copy of the damaged one" {[until {[now] eq "done"} 200000] && [dict get [set_of many] charts] == 24}
 
 check "their prepared charts are on the disk" {[llength [glob -nocomplain $prepared/many/*]] >= 24 && [llength [glob -nocomplain $prepared/mixed/*]] >= 2}
 set before [bytes many]

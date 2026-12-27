@@ -81,7 +81,7 @@ proc online::Changed {} {
             set credit [dict get $s credit]
             # An empty place must not look like open water.
             if {[dict get $s missing]} { set credit [string trim "Parts of this chart are missing: no answer from its service.\n$credit"] }
-        }
+        } elseif {[dict get $s missing]} { set credit "Parts of this chart are missing. Lookout tries again." }
         if {[$label cget -text] ne $credit} { $label configure -text $credit; screen::layout }
     }
     variable turn

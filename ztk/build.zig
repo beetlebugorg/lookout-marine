@@ -55,11 +55,11 @@ pub fn build(b: *std.Build) void {
     // How the core and ztk share a texture, with the test program that measures it.
     const shared = b.createModule(.{ .root_source_file = b.path("chart/shared.zig"), .target = target, .optimize = optimize, .link_libc = true, .imports = &.{.{ .name = "ztk", .module = ztk }} });
     mod.addImport("shared", shared);
-    const lib = b.option(std.Build.LazyPath, "core", "The folder of liblookout_marine.a and libtile57.a") orelse b.path("../zig-out/lib");
+    const lib = b.option(std.Build.LazyPath, "core", "The folder of liblookout_marine.a and libtile57.a") orelse coreFolder(b, target.result.os.tag);
     if (target.result.abi.isAndroid()) return android(b, ztk_dep, text, lib);
     const os = target.result.os.tag;
     // The notes on each system are in chart/build.zig, which has the same lines.
-    mod.addObjectFile(lib.path(b, if (os == .windows) "lookout_marine.lib" else "liblookout_marine.a"));
+    mod.addObjectFile(lib.path(b, coreName(os)));
     mod.addObjectFile(lib.path(b, "libtile57.a"));
     switch (os) {
         .windows => for ([_][]const u8{ "ntdll", "gdi32", "shell32", "user32", "winmm", "dnsapi", "d3d12", "dxgi", "dxguid", "winhttp" }) |name| mod.linkSystemLibrary(name, .{}),
@@ -120,13 +120,13 @@ fn windows(b: *std.Build, exe: *std.Build.Step.Compile, version: ?[]const u8) vo
     bundle.addArgs(&.{ "bundle", "--target", "x86_64-windows", "--runner" });
     bundle.addArtifactArg(exe);
     bundle.addArg("--icon");
-    bundle.addFileArg(b.path("../windows/LookoutMarine.ico"));
+    bundle.addFileArg(b.path("../assets/icons/LookoutMarine.ico"));
     bundle.addArgs(&.{ "--name", "Lookout Marine", "--version", version orelse "0.0.0", "-o" });
     const program = bundle.addOutputFileArg("LookoutMarine.exe");
     // The app slot needs a main script. The program reads the one in app/.
     bundle.addFileArg(b.path("app/main.tcl"));
     const dir: std.Build.InstallDir = .{ .custom = "package/LookoutMarine" };
-    const step = b.step("package", "The folder zig-out/package/LookoutMarine of a Windows release");
+    const step = package(b, "The folder zig-out/package/LookoutMarine of a Windows release") orelse return;
     step.dependOn(&b.addInstallFileWithDir(program, dir, "LookoutMarine.exe").step);
     step.dependOn(&b.addInstallDirectory(.{ .source_dir = b.path("app"), .install_dir = dir, .install_subdir = "app" }).step);
     step.dependOn(&b.addInstallFileWithDir(b.path("../vendor/licenses/licenses.json"), dir, "app/licenses.json").step);
@@ -182,12 +182,13 @@ fn android(b: *std.Build, dep: *std.Build.Dependency, text: std.Build.LazyPath, 
     // Not the id of the old app, so a phone can have both.
     bundle.addArgs(&.{ "--id", "org.beetlebug.lookout_marine.preview", "--name", "Lookout Marine", "--allow", "file,channels,clock,event,socket,audio,device" });
     bundle.addArg("--icon");
-    bundle.addFileArg(b.path("../apple/LookoutMarine-iOS/Assets.xcassets/AppIcon.appiconset/icon_1024.png"));
+    bundle.addFileArg(b.path("../assets/icons/phone-1024.png"));
     bundle.addArg("-o");
     const apk = bundle.addOutputFileArg("LookoutMarine.apk");
     bundle.addFileArg(all.getDirectory().path(b, "main.tcl"));
     bundle.addDirectoryArg(all.getDirectory());
-    b.step("package", "LookoutMarine.apk for Android, with the debug key of this computer").dependOn(&b.addInstallFile(apk, "LookoutMarine.apk").step);
+    const step = package(b, "LookoutMarine.apk for Android, with the debug key of this computer") orelse return;
+    step.dependOn(&b.addInstallFile(apk, "LookoutMarine.apk").step);
 }
 
 /// `zig build package -Dtarget=aarch64-ios-simulator`: the app of an iPhone and an
@@ -214,7 +215,7 @@ fn iphone(b: *std.Build, mod: *std.Build.Module, target: std.Build.ResolvedTarge
     bundle.addArgs(&.{ "--id", b.option([]const u8, "id", "The bundle identifier") orelse "org.beetlebug.lookout-marine.preview", "--name", "Lookout Marine" });
     bundle.addArgs(&.{ "--version", version orelse "0.0.0" });
     bundle.addArg("--icon");
-    bundle.addFileArg(b.path("../apple/LookoutMarine-iOS/Assets.xcassets/AppIcon.appiconset/icon_1024.png"));
+    bundle.addFileArg(b.path("../assets/icons/phone-1024.png"));
     bundle.addArg("--ios-plist");
     bundle.addFileArg(b.path("iphone.plist"));
     if (b.option([]const u8, "ios-identity", "The identity that signs the app for a device")) |x| bundle.addArgs(&.{ "--ios-identity", x });
@@ -223,8 +224,43 @@ fn iphone(b: *std.Build, mod: *std.Build.Module, target: std.Build.ResolvedTarge
     const app = bundle.addOutputDirectoryArg("LookoutMarine.app");
     bundle.addFileArg(all.getDirectory().path(b, "main.tcl"));
     bundle.addDirectoryArg(all.getDirectory());
-    b.step("package", "LookoutMarine.app for an iPhone or its simulator").dependOn(&b.addInstallDirectory(.{ .source_dir = app, .install_dir = .prefix, .install_subdir = "LookoutMarine.app" }).step);
     b.installArtifact(exe);
+    const step = package(b, "LookoutMarine.app for an iPhone or its simulator") orelse return;
+    step.dependOn(&b.addInstallDirectory(.{ .source_dir = app, .install_dir = .prefix, .install_subdir = "LookoutMarine.app" }).step);
+}
+
+fn coreName(os: std.Target.Os.Tag) []const u8 {
+    return if (os == .windows) "lookout_marine.lib" else "liblookout_marine.a";
+}
+
+/// The folder of the core that `zig build lib` makes above. With no core there, what
+/// links it fails with the command that makes it, and not with "file not found".
+fn coreFolder(b: *std.Build, os: std.Target.Os.Tag) std.Build.LazyPath {
+    const file = b.root.joinString(b.allocator, b.fmt("../zig-out/lib/{s}", .{coreName(os)})) catch @panic("OOM");
+    std.Io.Dir.cwd().access(b.graph.io, file, .{}) catch {
+        b.graph.poisonCache();
+        const none = b.addWriteFiles();
+        none.step.dependOn(&b.addFail("the app needs the core: run `zig build lib plugins` for the same system in the folder above first").step);
+        return none.getDirectory();
+    };
+    b.dependOnDirectoryContents(b.path("../zig-out/lib"));
+    return b.path("../zig-out/lib");
+}
+
+/// `zig build package`, or null when the plugins that go into it are not built. The
+/// step says then which command makes them.
+fn package(b: *std.Build, what: []const u8) ?*std.Build.Step {
+    const step = b.step("package", what);
+    const plugins = b.root.joinString(b.allocator, "../zig-out/plugins-bundled") catch @panic("OOM");
+    std.Io.Dir.cwd().access(b.graph.io, plugins, .{}) catch {
+        // Zig keeps the answer of a build file. This one must be asked again.
+        b.graph.poisonCache();
+        step.dependOn(&b.addFail("the package needs the plugins: run `zig build plugins` in the folder above first").step);
+        return null;
+    };
+    // The answer holds until something in that folder goes.
+    b.dependOnDirectoryContents(b.path("../zig-out"));
+    return step;
 }
 
 fn hereOf(b: *std.Build) []const u8 {

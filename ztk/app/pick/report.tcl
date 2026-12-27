@@ -564,7 +564,9 @@ proc pick::Buttons {} {
     variable wide
     grid forget $card.next $card.copy
     # A phone of 320 points has no room for the picture beside larger words.
-    $card.next configure -compound [expr {$wide < 300 && $::letters::now > 1.2 ? "none" : "left"}] -image [expr {$wide < 300 && $::letters::now > 1.2 ? "" : "icon-list"}]
+    set bare [expr {($wide < 300 && $::letters::now > 1.2) || [letters::huge]}]
+    $card.next configure -compound [expr {$bare ? "none" : "left"}] -image [expr {$bare ? "" : "icon-list"}]
+    letters::whole $card.next [expr {$wide - 76}] 17 bold \n
     # Beside "3 more here" the narrow form has room for the picture alone.
     set short [expr {$top && [llength $things] > 1}]
     if {[$card.copy cget -image] eq "icon-chosen"} {
@@ -631,18 +633,27 @@ proc pick::Next {{step 1}} {
     screen::layout
 }
 
+# All of the report: what stands on the card, and the data of the chart, also when
+# the person has not opened it.
 proc pick::Copy {} {
     variable things
     variable index
     variable card
     variable place
     variable wide
-    set thing [dict merge {title "" subtitle "" rows {} notes {} empty "" footnote ""} [lindex $things $index]]
+    set thing [dict merge {title "" subtitle "" rows {} notes {} empty "" footnote "" class "" cell "" source {}} [lindex $things $index]]
     set lines [list [dict get $thing title]]
     if {[dict get $thing subtitle] ne ""} { lappend lines [dict get $thing subtitle] }
     lappend lines [::lookout::format position {*}$place]
     foreach n [dict get $thing notes] { lappend lines $n }
     foreach r [dict get $thing rows] { lappend lines "[dict get $r label]: [dict get $r value]" }
+    if {[dict get $thing empty] ne ""} { lappend lines "The chart has no more to say about it." }
+    # A sailor who sends this on says from which chart it is.
+    if {[dict get $thing footnote] ne ""} { lappend lines [string map [list \u00a0 " "] [dict get $thing footnote]] }
+    # The words of the chart itself, for a person who reports a fault of it.
+    lappend lines "" [string trim "[dict get $thing class] [dict get $thing cell]"]
+    foreach r [dict get $thing source] { lappend lines [string trimright "[string repeat "  " [dict get $r depth]][dict get $r label]: [dict get $r value]" ": "] }
+    while {[lindex $lines end] eq ""} { set lines [lrange $lines 0 end-1] }
     clipboard clear
     clipboard append [join $lines \n]
     # The picture alone gets a check, where the word has no room.
@@ -665,7 +676,8 @@ proc pick::close {} {
     after cancel $next
     if {![shown]} { set homing 0; return }
     motion::out $card [expr {$top ? "pick::Gone" : ""}]
-    if {![motion::grows $card]} {
+    if {!$top || ![motion::grows $card]} {
+        # `pick::Gone` comes only at the end of a report at the top that grew.
         # Without the edges that move, the chart goes back by itself.
         if {$top} screen::Uncarry
         Unmark

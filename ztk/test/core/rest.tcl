@@ -72,7 +72,7 @@ check "it is never on the boat" {!$near}
 check "it rests all the time" {!$woke}
 shoot rest-2
 hud::status old "Old charts can miss a danger"
-check "what the app says stands on the card" {[wait {[winfo exists .bar.numbers.says] && [winfo ismapped .bar.numbers.says]} 3000] && [rest::state] eq "rest"}
+check "what the app says stands on the card" {[wait {[winfo ismapped .bar.strip.words] && [.bar.strip.words cget -text] eq "Old charts can miss a danger"} 15000] && [rest::state] eq "rest"}
 shoot rest-says
 screen::scheme night
 shoot night

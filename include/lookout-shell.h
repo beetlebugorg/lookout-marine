@@ -24,14 +24,15 @@ extern "C" {
  *       "license_short":"BSD-2-Clause",
  *       "license_note":"...","version":"1.0.0","commit":"25bd7eb...",
  *       "pinned_in":"build.zig.zon","copyright":"...","url":"...",
- *       "shells":["macos","ios","android","linux","windows"],
+ *       "shells":["android","ztk-linux","ztk-macos","ztk-windows","ztk-ios","ztk-android"],
  *       "text":"<the full license text>","notice":""}]}
  *
  * `app` is this app's own terms. It is not a component and does not belong in
  * the component count.
  *
- * `shells` is which builds carry that component: "macos", "ios", "android",
- * "linux" or "windows". One manifest serves every build, so a shell draws the
+ * `shells` is which builds carry that component: "android" for the app in
+ * android/, and "ztk-linux", "ztk-macos", "ztk-windows", "ztk-ios" or
+ * "ztk-android" for the app in ztk/. One manifest serves every build, so a shell draws the
  * entries that name it and no others.
  *
  * `license_short` names the same terms in twenty characters or less, for the
@@ -83,9 +84,8 @@ typedef struct {
     const char *notice;
 } lookout_license;
 
-/* The components `shell` ships with: "macos", "ios", "android", "linux" or
- * "windows", and for the new app in ztk/ "ztk-linux", "ztk-macos", "ztk-windows"
- * or "ztk-ios". One manifest serves every build, so a shell reads the entries
+/* The components `shell` ships with: "android", "ztk-linux", "ztk-macos",
+ * "ztk-windows", "ztk-ios" or "ztk-android". One manifest serves every build, so a shell reads the entries
  * that name it and no others. A shell the manifest never names gets this app's
  * terms and no components. NULL only when the read cannot be allocated. */
 lookout_licenses *lookout_licenses_read(const char *shell);
@@ -120,8 +120,10 @@ const lookout_license *lookout_licenses_app(const lookout_licenses *l);
  *
  * ONE LOCK over the file, so two writers cannot interleave and lose a group.
  *
- * A FILE THAT WILL NOT PARSE is set aside as settings.json.broken before an
- * empty store replaces it, so a mariner's library stays recoverable.
+ * A FILE THAT WILL NOT PARSE is set aside as settings.json.broken-<ms>-<n>
+ * before an empty store replaces it, so each damaged copy stays and a mariner's
+ * library is recoverable. lookout_store_aside names it. When the file can not be
+ * set aside, the store never writes over it.
  *
  * No handle: a shell reads its store before it opens anything. */
 
@@ -141,6 +143,11 @@ const lookout_license *lookout_licenses_app(const lookout_licenses *l);
  * directory is made at the first write, so a shell that only reads leaves no
  * trace. NULL only when the store cannot be allocated. */
 lookout_store *lookout_store_open(const char *dir);
+/* The path of the file that this open set aside, because it would not parse.
+ * NULL when nothing was wrong. A shell tells the person, as the app starts with
+ * no settings then. The path of settings.json itself means that the file could not
+ * be set aside: the store saves nothing until the person moves it. Borrowed until the store closes. */
+const char *lookout_store_aside(const lookout_store *s);
 /* Write anything waiting, then close. */
 void lookout_store_close(lookout_store *s);
 /* Write anything waiting now, whatever the coalesce window says. */

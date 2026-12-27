@@ -9,7 +9,7 @@ set root [file dirname [file dirname [file dirname [file normalize [info script]
 source [file join $root test/drive.tcl]
 source [file join $root test/core.tcl]
 source [file join $root test/app/plugins.tcl]
-foreach file {app letters motion net icons chart/gestures chart/ripple chart/menu chart/files chart/goto chart/font hud/cross hud/numbers hud/others hud/scale hud/picture hud/buttons hud/fix hud/work hud/what pick/report pick/aim pick/hold pick/hover alarm/sound alarm/banner library/ready page settings/chart setup/depths setup/flow setup/ready library/charts noaa/coast noaa/waters online/links plugins boat/nearby boat/tables settings/advanced guest guest/core guest/layer guest/settings guest/record guest/package licenses about window single commands menu screen start splash glass rest} {
+foreach file {app letters motion net icons chart/gestures chart/ripple chart/menu chart/files chart/goto chart/font hud/cross hud/numbers hud/others hud/scale hud/picture hud/buttons hud/fix qr hud/here hud/change hud/tuck hud/work hud/what hud/strip pick/report pick/aim pick/hold pick/hover alarm/sound alarm/banner library/ready page settings/chart setup/depths setup/flow setup/ready library/charts noaa/coast noaa/waters noaa/look online/links plugins boat/nearby boat/tables settings/advanced guest guest/core guest/layer guest/settings guest/record guest/package licenses about window single commands menu screen start nodraw splash glass rest} {
     source [file join $root app/$file.tcl]
 }
 set f [open [file join $root app/theme.css]]
@@ -26,6 +26,8 @@ namespace eval net { variable now {} last 0 on 1 }
 namespace eval ::ztcl {}
 proc ::ztcl::device {verb args} {
     if {$verb eq "cancel"} { dict unset ::lan::now [lindex $args 0]; return }
+    # Only a search counts. A look at the network of the device is none.
+    if {$verb ne "services"} return
     if {!$::lan::on} { error "DNS-SD is not available on this platform" }
     dict set ::lan::now device[incr ::lan::last] $args
     return device$::lan::last
@@ -66,7 +68,7 @@ proc core::plugins {} {
 # Three parts in the place of vendor/licenses/licenses.json, which is outside of
 # the project of these tests.
 set licenses::all [dict create app {name "Lookout Marine" summary {} license MIT copyright "© Jeremy Collins" url https://example.org/lookout text "MIT License"} components [lmap {id name group summary license shells text} {
-    tile57 tile57 "Chart and rendering" "The engine of the chart." MIT {linux ztk-linux ztk-macos ztk-ios ztk-windows} "The terms of tile57"
+    tile57 tile57 "Chart and rendering" "The engine of the chart." MIT {linux ztk-linux ztk-macos ztk-ios ztk-windows ztk-android} "The terms of tile57"
     gtk GTK Platform "The old window." LGPL {linux} "The terms of GTK"
     inter Inter Fonts "The font of the app." "SIL Open Font License 1.1" {ztk-linux ztk-macos ztk-windows} "The terms of Inter"
 } { dict create id $id name $name group $group summary $summary license $license license_short $license license_note {} version {} commit 69b3b1adcf61 copyright "© $name" url https://example.org/$id shells $shells text $text notice {} }]]
@@ -105,7 +107,7 @@ proc core::screen {} {
     namespace eval ::lan { variable now {} on 1 }
     namespace eval ::core {
         variable state open opens 1 cores 1 building 0 withdrawn 0 view {-76.4767 38.9763 14 0} scale 25000.0 overscale 1.0 follow off courseup off
-        variable water [lrepeat 48 60] outdated {} fix {state live lon -76.4596 lat 38.9671} pins {} pinned {640 300} at {-76.4663 38.9702} symbol {} objects {} alerts {} danger {} remembered 0 plugins $::plugins file {} config {} answer reconnecting scheme day mariner {} languages {} charts {} sets {} noaa {} here {} online {} pictures {} layers {} alone 0 added {} hull {} byhand 0 setup_done 0 setup_full 0 setup_guests {} news {} ships {{} {}} refuses {} old {} kept {} number 0 progress {state idle path {} done 0 total 0 chart {} reason {}} marks {} on {} full 0
+        variable water [lrepeat 48 60] outdated {} fix {state live lon -76.4596 lat 38.9671} pins {} pinned {640 300} at {-76.4663 38.9702} symbol {} objects {} alerts {} danger {} remembered 0 plugins $::plugins file {} config {} answer reconnecting scheme day mariner {} languages {} charts {} sets {} noaa {} here {} online {} pictures {} layers {} alone 0 added {} hull {} byhand 0 setup_done 0 setup_full 0 setup_bar {} setup_guests {} news {} ships {{} {}} refuses {} old {} kept {} number 0 progress {state idle path {} done 0 total 0 chart {} reason {}} marks {} on {} full 0
     }
     boat {value 2.675 age 0.4 state live} {value 327.2 age 0.4 state live} {value 5.42 age 0.8 state live}
     does chart {verb args} {
@@ -192,7 +194,7 @@ proc core::screen {} {
         }
         return
     }
-    does setup {verb args} { if {$verb eq "old"} { return $::core::old }; if {$args ne ""} { set ::core::setup_$verb [lindex $args 0] }; return [set ::core::setup_$verb] }
+    does setup {verb args} { if {$verb eq "damaged"} { return [expr {[info exists ::core::damaged] ? $::core::damaged : ""}] }; if {$verb eq "old"} { return $::core::old }; if {$args ne ""} { set ::core::setup_$verb [lindex $args 0] }; return [set ::core::setup_$verb] }
     does alert {verb args} {
         switch $verb {
             list { return $::core::alerts }
@@ -267,9 +269,10 @@ proc core::screen {} {
         switch $verb {
             state {
                 set waters {}
-                foreach id {d1 d5 d7 d8 d9 d11 d13 d14 d17} { dict set waters $id [expr {$id in $::core::here ? {charts 118 here 118 chosen 1} : {charts 118 here 0 chosen 0}}] }
-                return [dict merge [list catalog 1 reading 0 problem {} work none loading 0 done 0 total 0 failed 0 bytes 0 size 0 preparing 0 prepared 0 toprepare 0 left -1 waits 0 bands {} reason {} run 0 removing 0 check daily checking 0 checked 0 outdated 0 withdrawn 0 waters $waters] $::core::noaa]
+                foreach id {d1 d5 d7 d8 d9 d11 d13 d14 d17} { dict set waters $id [expr {$id in $::core::here ? {charts 118 here 118 chosen 1 newer 0 waiting 0 older 0 ahead 0 unknown 0 same 1700000000} : {charts 118 here 0 chosen 0 newer 0 waiting 0 older 0 ahead 0 unknown 0 same 0}}] }
+                return [dict merge [list catalog 1 reading 0 problem {} work none loading 0 done 0 total 0 failed 0 bytes 0 size 0 preparing 0 prepared 0 toprepare 0 left -1 waits 0 bands {} reason {} run 0 removing 0 check daily checking 0 checked 0 outdated 0 withdrawn 0 looks 0 look off listed [clock seconds] lacks 0 again 0 own 0 waters $waters] $::core::noaa]
             }
+            looks { dict set ::core::noaa looks [lindex $args 0]; event generate . <<LookoutNoaa>> -when tail }
             regions {
                 return {
                     {id d1 name Northeast box {-74.5 39.6 -66.9 45.2} panel states} {id d5 name Mid-Atlantic box {-78.5 33.8 -73.4 40.6} panel states}
@@ -333,8 +336,6 @@ proc screen_on {device args} {
     proc ::screen::insets {} { tk insets . }
     # The most tests are about the controls, so they show and stay. `at_rest`
     # gives the window that a person sees.
-    set ::screen::opened 1
-    set ::screen::stay 1
     screen::open
     drive::device $device
 }
@@ -342,7 +343,19 @@ proc screen_on {device args} {
 # The bytes of a plugin of test/app/guest
 proc module {name} { set f [open [file join $::root [expr {$name eq "bad" ? "test/app/guest" : "app/guests"}] $name.wasm]]; fconfigure $f -translation binary; set b [read $f]; close $f; return $b }
 
-proc at_rest {} { set ::screen::stay 0; screen::turn 0; drive::Settle }
+# 1 for a part that stands in the bar of a wide window
+proc inbar {w} { expr {$w in {.scale .follow} && [winfo manager $w] in {grid pack}} }
+# The words at the right of the line in the bar, or "" with none
+proc strip {} { expr {[winfo ismapped .bar.strip.words] ? [.bar.strip.words cget -text] : ""} }
+# What is too small for a finger. The two controls in the thin line of the bar have all of
+# its height, which is 31 points: Jeremy wants that line small, and what they do is also
+# in the menu and on the pages.
+proc small {} {
+    set thin [concat [expr {[inbar .scale] ? [drive::Name .scale] : ""}]]
+    lmap is [drive::small] { if {[lindex $is 2] >= 31 && [lindex $is 0] in [list $thin [strip]]} continue; set is }
+}
+
+proc at_rest {} { drive::Settle }
 
 set ::buoy {
     title "Lighted Buoy 5" subtitle "Annapolis Harbor Channel, port side" chip "" class BOYLAT cell US5MD1MC empty ""
