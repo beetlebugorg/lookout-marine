@@ -3543,7 +3543,7 @@ test library.lacks-1 {a chart that lacks an update is named on the page, on the 
     screen_on phone sets [list $row] charts /d/Bay/a.pmtiles
     ready::Read
     set out [list [lindex [hud::Status] 0] [charts::About $row]]
-    drive::click Charts
+    drive::choose Menu Charts
     drive::click "Bay: more"
     lappend out [expr {[string match "*US3CU1EF lacks an update. Its file is damaged or missing,*" [join [text_of]]]}]
     foreach {key value} {incomplete {} on 0} {
