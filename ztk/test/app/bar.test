@@ -531,6 +531,25 @@ test bar.right-1 {the menu is at the right edge at each width, whatever a person
     join $bad \n
 } -result {}
 
+test bar.zoom-2 {with the cross on the chart, the buttons, the keys, and the scale keep the place under it} -body {
+    set out {}
+    foreach size {800x480 1280x800} {
+        bar $size follow off
+        lappend out [hud::Held]
+        drive::click "Zoom in"
+        lappend out [lindex [core::calls {chart zoom *}] end]
+        event generate .chart <<ChartMoved>> -data touch
+        drive::Settle
+        set at [hud::Middle]
+        foreach way {{drive::click "Zoom in"} {drive::click "Zoom out"} {commands::run zoom-in} {event generate . <Key-minus>}} {
+            {*}$way
+            set last [lindex [core::calls {chart zoom *}] end]
+            lappend out [lindex $last 2] [expr {[lrange $last 3 end] eq [list -at $at]}]
+        }
+    }
+    set out
+} -result {{} {chart zoom 1} 1 1 -1 1 1 1 -1 1 {} {chart zoom 1} 1 1 -1 1 1 1 -1 1}
+
 test bar.zoom-1 {the buttons for the zoom go to another place in the bar, out of it, and into the bar of a phone} -body {
     bar 1280x800
     drive::click "Zoom in"

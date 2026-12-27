@@ -119,6 +119,13 @@ proc hud::Held {} {
     expr {$shown ? [Middle] : ""}
 }
 
+# A zoom with a button or a key. The place under the cross stays under it, as with a
+# pinch, and with no cross the core chooses the point.
+proc hud::Zoom {steps} {
+    set at [Held]
+    ::lookout::chart zoom $steps {*}[expr {$at eq "" ? "" : [list -at $at]}]
+}
+
 proc hud::Hand {kind} {
     variable hand
     set now [expr {$kind eq "touch"}]

@@ -160,6 +160,6 @@ proc goto::Go {} {
 # The place in the middle and the turn of the chart stay.
 proc goto::To {n} {
     set now [::lookout::chart scale]
-    if {$now > 0} { ::lookout::chart zoom [expr {log($now / double($n)) / log(2)}] }
+    if {$now > 0} { hud::Zoom [expr {log($now / double($n)) / log(2)}] }
     close
 }
