@@ -2455,7 +2455,82 @@ test library.add-4 {files whose work begins and ends between two looks of the ap
     dict set ::core::progress state stopped
     core::tell Library
     lappend out [dict keys $::charts::failed]
-} -cleanup { set ::charts::failed $::failed; set ::ready::asked {} } -result {{{chart open /c/A.pmtiles}} {text.000 did not open: there is no chart in it.} {/d/B.000 /d/gone.000 /d/C.000} {B.000 did not open: the chart could not be read.} {/d/gone.000 /d/C.000} 1 {} {/d/text.000 /d/B.000}}
+} -cleanup { set ::charts::failed $::failed; set ::ready::asked {} } -result {{{chart open /c/A.pmtiles}} {text.000 did not open: there is no chart in it.} {/d/B.000 /d/gone.000 /d/C.000} {2 files did not open: text.000, B.000. The page Charts has the reason for each.} {/d/gone.000 /d/C.000} 1 {} {/d/text.000 /d/B.000}}
+
+test library.add-10 {a folder brings its ZIP files, and one without charts is quiet until a person chooses it (#153)} -setup { set ::failed $::charts::failed } -body {
+    screen_on phone remembered 1
+    set ::charts::failed {}
+    set d /d
+    # These tests read no folder. test/core/library.tcl has the real list.
+    rename ready::Zips ready::RealZips
+    proc ready::Zips {path} {
+        switch $path { /d { return {/d/A.zip /d/B.ZIP /d/photos.zip} } /d/none { return /d/none/photos.zip } }
+        return {}
+    }
+    proc row {path} { list path $path name [file tail $path] on 1 read 1 charts 1 pictures 0 unprepared 0 refused 0 outdated 0 noaa 0 size 5 bands {} }
+    # The core is done with PATH, and it had no chart.
+    proc none {path} {
+        set ::core::progress [list state failed path $path done 0 total 0 chart {} reason "there is no chart in it"]
+        core::tell Library
+    }
+    set out {}
+    chart::Add [list $d]
+    lappend out [lmap f $::ready::asked { string range $f [string length $d] end }]
+    set ::core::sets [list [row $d/A.zip] [row $d/B.ZIP]]
+    set ::core::charts {/c/A.pmtiles /c/B.pmtiles}
+    none $d/photos.zip
+    none $d
+    lappend out [winfo exists .note] [dict size $::charts::failed]
+    # The same file, chosen by itself
+    chart::Add [list $d/photos.zip]
+    none $d/photos.zip
+    lappend out [.note.text cget -text]
+    # A folder where no ZIP file has a chart: one answer, and it names the folder
+    set ::charts::failed {}
+    chart::Add [list $d/none]
+    none $d/none/photos.zip
+    none $d/none
+    lappend out [.note.text cget -text] [lmap f [dict keys $::charts::failed] { file tail $f }]
+    # "Try again" takes the ZIP files too.
+    charts::Again $d/none
+    lappend out [lmap f $::ready::asked { file tail $f }]
+} -cleanup {
+    rename ready::Zips ""; rename ready::RealZips ready::Zips
+    rename row ""; rename none ""
+    set ::charts::failed $::failed
+    set ::ready::asked {}
+    set ::ready::inside {}
+} -result {{/A.zip /B.ZIP /photos.zip {}} 0 0 {photos.zip did not open: there is no chart in it.} {none did not open: there is no chart in it.} none {photos.zip none}}
+
+test library.add-11 {each ZIP file of a folder that did not open has its name on the screen and its reason on the page (#153)} -setup { set ::failed $::charts::failed } -body {
+    screen_on phone remembered 1
+    set ::charts::failed {}
+    rename ready::Zips ready::RealZips
+    proc ready::Zips {path} { if {$path eq "/d"} { return {/d/A.zip /d/cut.zip /d/empty.zip /d/more.zip /d/page.zip} }; return {} }
+    proc end {path reason} {
+        set ::core::progress [list state failed path $path done 0 total 0 chart {} reason $reason]
+        core::tell Library
+    }
+    set why "the file is damaged, or a part of it is missing"
+    set out {}
+    chart::Add /d
+    set ::core::sets [list [list path /d/A.zip name A.zip on 1 read 1 charts 1 pictures 0 unprepared 0 refused 0 outdated 0 noaa 0 size 5 bands {}]]
+    set ::core::charts /c/A.pmtiles
+    foreach f {cut empty more page} { end /d/$f.zip $why; lappend out [.note.text cget -text] }
+    # The folder itself has no chart, and its files have their messages.
+    end /d "there is no chart in it"
+    lappend out [.note.text cget -text] [dict size $::charts::failed]
+    # A new try begins a new message.
+    chart::Add /d/cut.zip
+    end /d/cut.zip $why
+    lappend out [.note.text cget -text]
+} -cleanup {
+    rename ready::Zips ""; rename ready::RealZips ready::Zips
+    rename end ""
+    set ::charts::failed $::failed
+    set ::ready::asked {}
+    set ::ready::inside {}
+} -result {{cut.zip did not open: the file is damaged, or a part of it is missing.} {2 files did not open: cut.zip, empty.zip. The page Charts has the reason for each.} {3 files did not open: cut.zip, empty.zip, more.zip. The page Charts has the reason for each.} {4 files did not open: cut.zip, empty.zip, more.zip, and 1 more. The page Charts has the reason for each.} {4 files did not open: cut.zip, empty.zip, more.zip, and 1 more. The page Charts has the reason for each.} 4 {cut.zip did not open: the file is damaged, or a part of it is missing.}}
 
 test library.add-5 {the core says why a file failed that nobody saw} -setup { set ::failed $::charts::failed } -body {
     screen_on phone remembered 1

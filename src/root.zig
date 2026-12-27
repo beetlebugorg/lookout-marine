@@ -4612,7 +4612,7 @@ fn askEngine(
     out: *std.ArrayList(library.InventoryRow),
 ) bool {
     // The engine's inventory opens files and folders. An archive is listed.
-    if (bake_rules.isArchive(path)) return takeZip(alloc, path, out) catch false;
+    if (bake_rules.isArchive(path)) return takeZip(alloc, path, out) catch broken(alloc, path, out);
     const zpath = alloc.dupeSentinel(u8, path, 0) catch return false;
     defer alloc.free(zpath);
     var inv: ?*cc.tile57_inventory = null;
@@ -4658,7 +4658,23 @@ fn askEngine(
     return true;
 }
 
-/// The charts of a .zip, each under its entry name. False when it is no archive.
+/// The one row of a .zip that cannot be listed: it is cut off, empty, or no archive.
+/// `library.scanWith` counts it as refused.
+fn broken(alloc: std.mem.Allocator, path: []const u8, out: *std.ArrayList(library.InventoryRow)) bool {
+    const row_path = alloc.dupe(u8, path) catch return false;
+    const row_name = alloc.dupe(u8, std.fs.path.basename(path)) catch {
+        alloc.free(row_path);
+        return false;
+    };
+    out.append(alloc, .{ .path = row_path, .name = row_name, .kind = .other }) catch {
+        alloc.free(row_path);
+        alloc.free(row_name);
+        return false;
+    };
+    return true;
+}
+
+/// The charts of a .zip, each under its entry name. An error when it cannot be listed.
 fn takeZip(alloc: std.mem.Allocator, path: []const u8, out: *std.ArrayList(library.InventoryRow)) !bool {
     var scan = try scanZip(alloc, path);
     defer scan.deinit();
@@ -4763,6 +4779,26 @@ test "an S-52 colour reads the same on every call, and an unknown token reads no
     const night = s52Color("DEPDW", cc.TILE57_SCHEME_NIGHT) orelse return error.TestUnexpectedResult;
     try std.testing.expect(!std.meta.eql(first, night));
     try std.testing.expectEqual(@as(?[4]f32, null), s52Color("NOSUCHTOKEN", cc.TILE57_SCHEME_DAY));
+}
+
+test "a zip that is cut off, empty, or no zip counts as refused, and one of photos does not" {
+    const t = std.testing;
+    const io = std.Io.Threaded.global_single_threaded.io();
+    var tmp = t.tmpDir(.{});
+    defer tmp.cleanup();
+    // One stored entry, `a.jpg` with one byte.
+    const whole = "PK\x03\x04\x14\x00\x00\x00\x00\x00\x00\x00\x21\x00\x83\x16\xdc\x8c\x01\x00\x00\x00\x01\x00\x00\x00\x05\x00\x00\x00a.jpgx" ++
+        "PK\x01\x02\x14\x00\x14\x00\x00\x00\x00\x00\x00\x00\x21\x00\x83\x16\xdc\x8c\x01\x00\x00\x00\x01\x00\x00\x00\x05\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00a.jpg" ++
+        "PK\x05\x06\x00\x00\x00\x00\x01\x00\x01\x00\x33\x00\x00\x00\x24\x00\x00\x00\x00\x00";
+    for ([_]struct { []const u8, usize }{ .{ whole, 0 }, .{ whole[0..60], 1 }, .{ "", 1 }, .{ "<html>not found</html>", 1 } }) |case| {
+        try tmp.dir.writeFile(io, .{ .sub_path = "x.zip", .data = case[0] });
+        const path = try std.fmt.allocPrint(t.allocator, ".zig-cache/tmp/{s}/x.zip", .{tmp.sub_path});
+        defer t.allocator.free(path);
+        var scan = try library.scanWith(t.allocator, io, path, null, null, askEngine, null);
+        defer scan.deinit();
+        try t.expectEqual(@as(usize, 0), scan.cells.len);
+        try t.expectEqual(case[1], scan.refused);
+    }
 }
 
 test "a scan of a zip lists its charts by entry name, and none that leads out of it" {

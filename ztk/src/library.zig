@@ -358,7 +358,7 @@ pub const Library = struct {
                 if (files.len == 0) return if (set.charts + set.pictures > 0)
                     l.finish(s, .done, "")
                 else
-                    l.finish(s, .failed, if (set.refused > 0) "the chart could not be read" else if (set.unknown > 0) "Lookout cannot read it, and it can be encrypted" else "there is no chart in it");
+                    l.finish(s, .failed, if (set.refused > 0 and set.unprepared == 0 and std.ascii.endsWithIgnoreCase(path, ".zip")) "the file is damaged, or a part of it is missing" else if (set.refused > 0) "the chart could not be read" else if (set.unknown > 0) "Lookout cannot read it, and it can be encrypted" else "there is no chart in it");
                 l.queue.items[0].begins += 1;
                 l.save();
                 l.start(path, files) catch |e| return l.finish(s, .failed, switch (e) {
