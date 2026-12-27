@@ -58,7 +58,7 @@ test noaa.pick-3 {by keys, and each control has a name and room for a finger} -b
     waters phone
     focus [drive::find Northeast -role {check box}]
     drive::key space
-    list [on d1] [drive::unnamed] [lsearch -all -inline -not [drive::small] {{* on the map} *}]
+    list [on d1] [drive::unnamed] [lsearch -all -inline -not [small] {{* on the map} *}]
 } -result {1 {} {}}
 
 test noaa.catalog-1 {with no connection the page says so, and Try again works} -body {
@@ -93,11 +93,11 @@ test noaa.download-1 {the page and the chart show the work, and Stop ends it} -b
     set out [list [drive::sees "Download: 12 of 118, 41 MB of 96 MB"] [on d5]]
     drive::click Stop
     drive::click Close
-    lappend out [.what.name cget -text]
+    lappend out [strip]
     set ::core::noaa {work running preparing 1 prepared 30 toprepare 118}
     core::tell Noaa
-    lappend out [.what.name cget -text]
-    .what.name invoke
+    lappend out [strip]
+    .bar.strip.words invoke
     drive::Settle
     drive::click Stop
     lappend out [page::at] [llength [core::calls {noaa stop}]] [core::calls {library stop}]
@@ -132,7 +132,7 @@ test noaa.download-2 {the new charts open at the end} -body {
     set ::core::charts {/d/a.pmtiles /n/b.pmtiles}
     set ::core::noaa {work done}
     core::tell Noaa
-    list [winfo ismapped .what] [core::calls {chart open *}]
+    list [expr {[strip] ne ""}] [core::calls {chart open *}]
 } -result {0 {{chart open /n/b.pmtiles}}}
 
 test noaa.download-3 {the set can come after the end of the work} -body {

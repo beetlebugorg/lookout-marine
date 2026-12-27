@@ -142,7 +142,7 @@ proc demo::Sign {} {
         dict set taken $w [list $x $y [expr {$x + [winfo width $w]}] [expr {$y + [winfo height $w]}]]
     }
     set places {}
-    set card [expr {[dict exists $taken .scale] ? ".scale" : ".bar"}]
+    set card .bar
     if {[dict exists $taken .compass]} {
         lassign [dict get $taken .compass] x0 y0 x1 y1
         lappend places [list [expr {$x1 - $wide}] [expr {$y1 + 8}]]

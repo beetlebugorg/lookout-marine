@@ -32,7 +32,7 @@ proc check {what condition} {
 check "the chart opens, and the message goes" {[lookout::chart state] eq "open" && ![lookout::chart building] && ![winfo exists .note]}
 check "the scale has its words" {[string match 1:* [.scale.number cget -text]] && [.scale.band cget -text] ne ""}
 set before [lookout::chart scale]
-.zoom.in invoke
+::lookout::chart zoom 1
 check "plus makes the scale half" {abs([lookout::chart scale] / $before - 0.5) < 0.02}
 
 lookout::chart rotate 740 400 640 500
