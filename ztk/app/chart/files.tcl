@@ -126,19 +126,23 @@ proc chart::Reload {{at ""}} {
 proc chart::Near {place charts boxes} {
     if {[llength $place] < 3 || [llength $boxes] != [llength $charts]} { return [list $charts {}] }
     lassign $place lon lat zoom
-    set reach [Reach $place]
-    set near {}
-    set far {}
-    foreach c $charts b $boxes {
-        if {$b ne ""} {
-            lassign $b west south east north
-            # The way to the middle of the chart, the short way around the world
-            set away [expr {abs(fmod($lon - ($west + $east) / 2 + 900, 360) - 180)}]
-            if {$away > $reach + ($east - $west) / 2 || $lat < $south - $reach || $lat > $north + $reach} { lappend far $c; continue }
+    # At a place just outside of all charts, those around it are a little farther away.
+    foreach wider {1 4 16} {
+        set reach [expr {$wider * [Reach $place]}]
+        set near {}
+        set far {}
+        foreach c $charts b $boxes {
+            if {$b ne ""} {
+                lassign $b west south east north
+                # The way to the middle of the chart, the short way around the world
+                set away [expr {abs(fmod($lon - ($west + $east) / 2 + 900, 360) - 180)}]
+                if {$away > $reach + ($east - $west) / 2 || $lat < $south - $reach || $lat > $north + $reach} { lappend far $c; continue }
+            }
+            lappend near $c
         }
-        lappend near $c
+        if {$near ne ""} break
     }
-    # With none here the first picture would be an empty one.
+    # With none here either, all open at once.
     expr {$near eq "" ? [list $charts {}] : [list $near $far]}
 }
 

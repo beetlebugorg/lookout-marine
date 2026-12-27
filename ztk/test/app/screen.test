@@ -3616,6 +3616,14 @@ test library.near-1 {the charts around the place open first, also over the 180th
     list [chart::Near {-76.5 38.9 13 0} $charts $boxes] [chart::Near {-179.95 -16.9 13 0} $charts $boxes] [chart::Near {179.95 -16.9 13 0} $charts $boxes] [chart::Near {-76.5 38.9 13 0} /c {{-71.0 42.0 -70.8 42.2}}] [chart::Near {-76.5 38.9 13 0} $charts {}]
 } -result {{{/a /b /e} {/c /d}} {{/b /d} {/a /c /e}} {{/b /d} {/a /c /e}} {/c {}} {{/a /b /c /d /e} {}}}
 
+test library.near-5 {just outside of the charts those next to the place open first, and far away all do} -body {
+    screen_on phone
+    set charts {/a /b}
+    set boxes {{-76.5 38.8 -76.4 39.0} {-123 47 -122 48}}
+    set step [chart::Reach {-76.5 38.9 13 0}]
+    lmap away {0.9 1.1 3.9 15.9 17} { chart::Near [list [expr {-76.5 - $away * $step}] 38.9 13 0] $charts $boxes }
+} -result {{/a /b} {/a /b} {/a /b} {/a /b} {{/a /b} {}}}
+
 test library.near-2 {with the place of the last time the near charts open, and the others behind them} -body {
     screen_on phone charts {/near.000 /far.000} boxes {/near.000 {-76.6 38.8 -76.4 39.1} /far.000 {-71.0 42.0 -70.8 42.2}}
     set out {}
