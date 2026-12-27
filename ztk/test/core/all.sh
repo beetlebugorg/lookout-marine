@@ -55,7 +55,7 @@ HOME=$all/make XDG_CONFIG_HOME=$all/make/config XDG_DATA_HOME=$all/make/data "$p
 for name in source gestures moving nocharts; do tcl $name; done
 tcl corner "$made"
 tcl sharp 1
-for name in alone dusk jump night nocover pick tap way screen; do tcl $name "$made"; done
+for name in alone away dusk jump night nocover pick tap way screen; do tcl $name "$made"; done
 tcl waits "$cell"
 mkdir "$all/one"
 cp "$cell" "$all/one/"

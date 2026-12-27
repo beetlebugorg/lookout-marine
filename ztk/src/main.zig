@@ -185,7 +185,7 @@ fn open(gpa: std.mem.Allocator, io: std.Io, f: Folders) !void {
         .gpa = gpa,
         .io = io,
         .api = &c.core,
-        .surface = screen.surface(view.arrive, view.motion),
+        .surface = screen.surface(view.arrive, view.motion, view.trip),
         .answers = &answers,
         .shared = .{ .io = io },
         .alerts = .{ .gpa = gpa, .io = io },

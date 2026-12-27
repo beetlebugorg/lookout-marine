@@ -65,6 +65,8 @@ namespace eval chart {
     # 1 when a new place is a glide and no jump. app/motion.tcl sets it.
     variable glides 0
     variable caught 0
+    # The view that was on the screen when the first finger came down (lookout::chart trip)
+    variable trip 0
     variable tap {}
     variable timer ""
     variable second 0
@@ -163,11 +165,15 @@ proc chart::Mouse {what w x y {t 0}} {
 proc chart::Menu {w x y} {
     variable touch
     variable mode
+    variable trip
+    set now [::lookout::chart trip]
     if {$touch} {
         if {$mode ne "wait"} return
         set mode held
+        if {$now ne $trip} { Forget; return }
     }
     Forget
+    if {$now eq "away"} return
     Say ChartMenu {*}[At $w $x $y] [expr {$touch ? "touch" : "mouse"}]
 }
 
@@ -217,6 +223,7 @@ proc chart::Down {id x y} {
     variable trail
     variable coast
     variable caught
+    variable trip
     dict set fingers $id [list $x $y]
     switch [dict size $fingers] {
         1 {
@@ -224,8 +231,10 @@ proc chart::Down {id x y} {
             set start [list $x $y]
             set last $start
             set trail {}
-            # A finger that stops a glide is no tap.
-            set caught [expr {[Now] < $coast}]
+            # A finger that stops a glide is no tap. On a long way to another place
+            # the screen still shows the old one, so it is none there either.
+            set trip [::lookout::chart trip]
+            set caught [expr {[Now] < $coast || $trip eq "away"}]
             # The chart can also be on its way to another place, after a button.
             variable glides
             if {$coast || $glides} { ::lookout::chart fling 0 0; set coast 0 }
@@ -372,9 +381,11 @@ proc chart::Tap {x y kind} {
 
 proc chart::Single {} {
     variable tap
+    variable trip
     set t $tap
     Forget
-    if {$t ne ""} { Say ChartTap {*}$t }
+    # The chart can go to another place between the finger and now.
+    if {$t ne "" && [::lookout::chart trip] eq $trip} { Say ChartTap {*}$t }
 }
 
 # A finger comes down again while a tap waits: near it is the second tap, and

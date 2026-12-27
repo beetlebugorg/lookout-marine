@@ -1620,6 +1620,22 @@ test "a long way goes to the widget, with the place of the old view in the new o
     try testing.expectEqual(0, Got.last.?.seconds);
 }
 
+test "the chart is away from the order to go until the thread has done it" {
+    var r: Rig = undefined;
+    try rig(&r);
+    defer r.deinit();
+    try r.expect("lookout::chart trip", "0");
+    r.core.hold.store(true, .release);
+    _ = try r.it.eval("lookout::chart pan 1 0");
+    while (!r.core.drawing.load(.acquire)) std.Thread.yield() catch {};
+    // The frame stands, so the thread cannot take the order.
+    _ = try r.it.eval("lookout::chart go 12 2 -zoom 12");
+    try r.expect("lookout::chart trip", "away");
+    r.core.hold.store(false, .release);
+    try r.until("lookout::chart view", "12.0 2.0 12.0 0.0");
+    try r.until("lookout::chart trip", "0");
+}
+
 test "a slow frame does not hold the main thread, and the moves that wait become one" {
     var r: Rig = undefined;
     try rig(&r);

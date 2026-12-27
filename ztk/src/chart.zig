@@ -67,6 +67,9 @@ pub const Surface = struct {
     /// of it now.
     arrive: ?*const fn () void = null,
     motion: ?*const fn () ?way.Motion = null,
+    /// On the main thread: the number of the long way whose view is on the screen,
+    /// or null until that of the last one is there.
+    trip: ?*const fn () ?u32 = null,
     /// The least time between two frames. 0 for a surface whose `draw` waits
     /// for the screen.
     frame_ms: i64 = 8,
@@ -159,6 +162,8 @@ pub const Chart = struct {
     remembers: bool = false,
     /// The count of the `open` that the script gave. Only the main thread.
     asked: u32 = 0,
+    /// How many orders to go to another place the chart thread has not done
+    leaving: std.atomic.Value(u32) = .init(0),
     thread: ?std.Thread = null,
 
     lock: std.Io.Mutex = .init,
@@ -267,6 +272,20 @@ pub const Chart = struct {
     /// Does `f(ch, args)` on the chart thread.
     pub fn act(ch: *Chart, comptime f: anytype, args: anytype) Allocator.Error!void {
         try ch.order(f, args, false);
+    }
+
+    /// As `act`, for an order that can take the chart far away. Until the thread did it,
+    /// the screen shows a place that the chart leaves (`leaving`).
+    pub fn leave(ch: *Chart, comptime f: anytype, args: anytype) Allocator.Error!void {
+        const S = struct {
+            fn call(x: *Chart, a: @TypeOf(args)) void {
+                defer _ = x.leaving.fetchSub(1, .release);
+                f(x, a);
+            }
+        };
+        _ = ch.leaving.fetchAdd(1, .monotonic);
+        errdefer _ = ch.leaving.fetchSub(1, .monotonic);
+        try ch.act(S.call, args);
     }
 
     /// As `act`, for a choice of the person that a next start must know. The

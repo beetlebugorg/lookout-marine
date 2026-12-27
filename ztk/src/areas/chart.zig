@@ -42,6 +42,7 @@ pub const run = command.area("chart", .{
     .fit = fit,
     .glide = glide,
     .motion = motion,
+    .trip = trip,
     .place = place,
     .water = water,
     .outdated = outdated,
@@ -113,7 +114,7 @@ fn status(c: Call) Result {
 fn follow(c: Call) Result {
     try c.count(0, 1, "?on?");
     if (c.args.len == 0) return .{ .str = @tagName(ch().read().follow) };
-    try ch().act(followJob, try c.boolean(0));
+    try ch().leave(followJob, try c.boolean(0));
     return .empty;
 }
 
@@ -191,7 +192,7 @@ fn go(c: Call) Result {
     const o = try c.options(2, struct { zoom: ?f64 = null, scale: ?f64 = null, rotation: ?f64 = null, ease: bool = true });
     if (o.zoom != null and o.scale != null) return c.fail("OPTION", "-zoom and -scale do not go together", .{});
     if (o.scale) |n| if (n <= 0) return c.fail("NUMBER", "expected a scale above 0 but got \"{d}\"", .{n});
-    try ch().act(goJob, Go{ .at = at, .zoom = o.zoom, .scale = o.scale, .rotation = o.rotation, .ease = o.ease });
+    try ch().leave(goJob, Go{ .at = at, .zoom = o.zoom, .scale = o.scale, .rotation = o.rotation, .ease = o.ease });
     return .empty;
 }
 
@@ -200,7 +201,7 @@ const Fit = struct { detail: bool = false, ease: bool = true };
 
 fn fit(c: Call) Result {
     try c.count(0, null, "?-detail bool? ?-ease bool?");
-    try ch().act(fitJob, try c.options(0, Fit));
+    try ch().leave(fitJob, try c.options(0, Fit));
     return .empty;
 }
 
@@ -225,6 +226,15 @@ fn motion(c: Call) Result {
         "old",  try c.list(.{ o.map.scale, o.map.turn, o.map.x, o.map.y, o.opacity }),
         "new",  try c.list(.{ n.map.scale, n.map.turn, n.map.x, n.map.y, n.opacity }),
     });
+}
+
+/// The number of the long way whose view is on the screen, or `away`
+fn trip(c: Call) Result {
+    try c.count(0, 0, "");
+    // The number is read after the count: the thread counts the way before it ends the order.
+    const leaves = ch().leaving.load(.acquire) > 0;
+    const n = if (ch().surface.trip) |f| f() else 0;
+    return if (leaves or n == null) .{ .str = "away" } else .{ .int = n.? };
 }
 
 fn open(c: Call) Result {
