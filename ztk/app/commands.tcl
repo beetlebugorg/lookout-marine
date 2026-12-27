@@ -77,8 +77,8 @@ proc commands::label {id} {
 
 # ---- The commands
 
-commands::define zoom-in "Zoom in" Plus {::lookout::chart zoom 1} chart
-commands::define zoom-out "Zoom out" Minus {::lookout::chart zoom -1} chart
+commands::define zoom-in "Zoom in" Plus {hud::Zoom 1} chart
+commands::define zoom-out "Zoom out" Minus {hud::Zoom -1} chart
 commands::define fit "Show all charts" 0 {::lookout::chart fit} chart
 commands::define north "North up" Up hud::north chart
 commands::define goto "Go to a place…" F goto::place
