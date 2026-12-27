@@ -81,7 +81,7 @@ light or a wreck. Lookout fetches both in the same way.
 1. Open **Charts**, and press **NOAA** in the list.
 2. Choose **Each day** or **Each start** under **Look for new editions**. It is on
    **Each day** when you install Lookout.
-3. When the line at the top of the chart shows **NOAA has new editions**, press it.
+3. When the status line, at the foot of the bar, shows **NOAA has new editions**, press it.
 4. Press the blue button, such as **Get 3 new editions**.
 
 Lookout fetches only the charts that changed, so three charts take some seconds. You
@@ -105,7 +105,7 @@ Lookout has five messages about a chart that you must not trust.
 | **NOAA has new editions** | NOAA changed the chart after you got it. A new wreck or a moved buoy can be missing | Press the line, and then the blue button, such as **Get 3 new editions** |
 | **NOAA has withdrawn charts** | NOAA does not list the chart any more. It gets no updates | Press the line. When NOAA has a chart in its place, press **Get them** at the foot of the page. Leave the water switched on: a press on it switches it off |
 | **Old charts can miss a danger** | A newer file is in your folder, or an older Lookout made the chart | Press the line, press the name of the folder, and then the blue button, such as **Get 2 files ready**. With no such button, the source files are gone: get these charts again |
-| **1 chart lacks an update**, on the page **Charts** | The file of an update is damaged or missing. The line at the top shows **Old charts can miss a danger** | Press the name of the folder to see which chart it is. Get its files again and add them. For charts from NOAA, press **Get all of them again** on that page |
+| **1 chart lacks an update**, on the page **Charts** | The file of an update is damaged or missing. The status line shows **Old charts can miss a danger** | Press the name of the folder to see which chart it is. Get its files again and add them. For charts from NOAA, press **Get all of them again** on that page |
 | **2 files not ready**, on the page **Charts** | Lookout made no chart from these files yet | Press the name of the folder, and then **Get 2 files ready** |
 
 A chart that is old still draws. An old chart with a warning is better than an empty

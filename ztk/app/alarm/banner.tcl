@@ -253,7 +253,7 @@ proc alarm::Show {id} {
     set foot [lindex [dict get $places foot] [expr {$side eq "top" ? 3 : 1}]]
     if {$side eq "top"} { set y0 $y1 }
     # A small phone on its side has no room beside the banner.
-    if {$foot - $y0 < 3 * $free} { set y0 0; set foot [winfo height .chart] }
+    if {$foot - $y0 < 4 * $free} { set y0 0; set foot [winfo height .chart] }
     ::lookout::alert show $id $x0 $y0 $x1 $foot
 }
 

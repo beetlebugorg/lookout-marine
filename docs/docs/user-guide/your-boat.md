@@ -64,9 +64,8 @@ The track is not saved. It begins empty each time the app starts.
 Press **Back to boat**, and the chart follows your boat. The boat then stays in the
 lower part of the screen, so you see more of the water ahead.
 
-The button has the outline of a boat. In a wide window it stands in the bar, beside the
-position. While the chart follows, it is quiet, and a press ends it. In a small window the
-button stands above the bar, and it goes while the chart follows.
+The button has the outline of a boat, and it stands at the left end of the bar. While the
+chart follows, it is quiet, and a press ends it.
 
 Drag the chart, and it stops following. Zoom, and it goes on.
 

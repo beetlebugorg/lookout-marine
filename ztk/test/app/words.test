@@ -69,7 +69,7 @@ proc under {} {
     drive::Settle
     set out {}
     foreach w [shown] {
-        if {[winfo class $w] ni {Label Button Checkbutton} || [string match .page.* $w] || [string match .report.* $w] || ([string match .bar.* $w] && [tuck::away])} continue
+        if {[winfo class $w] ni {Label Button Checkbutton} || [string match .page.* $w] || [string match .report.* $w]} continue
         if {[winfo rooty $w] + [winfo height $w] > [winfo rooty .] + [winfo height .] + 1 || [winfo rooty $w] < [winfo rooty .] - 1} { lappend out "$w leaves the window" }
     }
     if {[winfo exists .page.view.rows]} { foreach row [winfo children .page.view.rows] {
@@ -123,7 +123,7 @@ proc moved {} {
 # "Copied" is there for a moment only. A report with its data lays itself out again, as
 # at each change, and then it can show more than before.
 proc still {faults} { join [lsearch -all -inline -regexp -not [split $faults \n] { copied: |, a report with its data: }] \n }
-test app.words-11 {after the largest text and back each part has its place and its size} -setup { set ::tuck::wait 600000 } -body { still [walk $::states moved {390x844 1280x800}] } -cleanup { textsize 1.0 } -result {}
+test app.words-11 {after the largest text and back each part has its place and its size} -body { still [walk $::states moved {390x844 1280x800}] } -cleanup { textsize 1.0 } -result {}
 
 # The line at the top has the name of a danger, and no word of it may go away. The
 # largest size here is one of those for people who see little.
@@ -180,9 +180,6 @@ proc ok_at {} { set w .alert.r1.ok; list [winfo rootx $w] [winfo rooty $w] }
 proc ok_middle {} { set w .alert.r1.ok; list [expr {[winfo rootx $w] + [winfo width $w] / 2}] [expr {[winfo rooty $w] + [winfo height $w] / 2}] }
 # An alarm over a chart in the smallest window, with a short name under the cross
 proc alarm_on {scale} {
-    # With the line of the position away there is more room, and the next alarm begins at
-    # another place. This test can last longer than the line waits.
-    set ::tuck::wait 600000
     textsize $scale
     screen_on phone objects [list [thing "Light 1"]] follow off
     wm geometry . 320x568

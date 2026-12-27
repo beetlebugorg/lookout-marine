@@ -112,8 +112,8 @@ then gets the charts of each place that you move to. This needs the internet, so
 get your waters before you leave.
 
 NOAA has new editions each week, and you are the one who must have the newest.
-**Look for new editions** can do that at each start, or each day. The line at the top of
-the chart then shows **NOAA has new editions**. See
+**Look for new editions** can do that at each start, or each day. The status line,
+at the foot of the bar, then shows **NOAA has new editions**. See
 [many charts and their updates](many-charts.md).
 
 ### Getting charts of other countries
@@ -141,7 +141,7 @@ A chart file has the data of a survey, and no drawing. Lookout makes its own cha
 from each file, one time. The wide charts come first, so you see all of your
 waters early.
 
-You can use the chart meanwhile. The line at the top shows the count. Press it to
+You can use the chart meanwhile. The status line shows the count. Press it to
 open **Charts**, where **Stop** is.
 
 Your files stay where they are, and Lookout never writes to them.

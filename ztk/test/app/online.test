@@ -131,12 +131,12 @@ test online.manage-2 {a chart that everybody has cannot go, and a press shows it
 
 test online.gallery-3 {each control has a name and room for a finger} -body {
     gallery phone {*}$::harbor
-    set out [list [drive::unnamed] [drive::small]]
+    set out [list [drive::unnamed] [small]]
     drive::click "Harbor map: more"
-    lappend out [drive::unnamed] [drive::small]
+    lappend out [drive::unnamed] [small]
     drive::click Back
     drive::click "Add an online chart" -role button
-    lappend out [drive::unnamed] [drive::small]
+    lappend out [drive::unnamed] [small]
 } -result {{} {} {} {} {} {}}
 
 test hud.credit-1 {the credit is on the chart while it shows, also with a page or a report open} -body {

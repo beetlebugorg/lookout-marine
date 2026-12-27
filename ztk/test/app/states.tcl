@@ -98,10 +98,9 @@ proc start {source args} { set ::noaa::agreed 0; start::show; drive::Settle; if 
 # The chart and the bar
 state "the chart" Menu {}
 state "the chart with its menu" "Change this bar" { menu::Post .bar.turn }
-state "the position away" Menu { focus .chart; tuck::Now }
 state "the position large" "Close the position" { hud::Pressed }
 state "the choice of the numbers" Done { change::show }
-state "the chart at rest" "Change the scale" at_rest
+state "the chart at rest" Menu at_rest
 state "with no boat" "North is up" {} fix {state none}
 state "with a lost boat" "The place of the boat is not known" {} fix {state lost}
 state "away from the boat" "Back to boat" {} follow off
