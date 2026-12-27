@@ -483,14 +483,6 @@ pub fn build(b: *std.Build) void {
     run.addPassthruArgs();
     b.step("run", "Run the lookout demo").dependOn(&run.step);
 
-    // Tests and the harness set a variable of their own process.
-    const environ_mod = b.createModule(.{
-        .root_source_file = b.path("src/environ.zig"),
-        .target = target,
-        .optimize = optimize,
-        .link_libc = true,
-    });
-
     // ---- the bake, over a real archive ----
     // A raw S-57 cell is 300 KB of survey and the repository holds none, so
     // this bakes an exchange set the mariner already has, named by
@@ -533,7 +525,6 @@ pub fn build(b: *std.Build) void {
     test_mod.addImport("plugins", plugins_mod);
     test_mod.addImport("owned", owned_mod);
     cfg.apply(test_mod, true);
-    test_mod.addImport("environ", environ_mod);
     for ([_][]const u8{ "US3CU1EF", "US4TE3W0", "US5OR2XF" }) |cell| {
         test_mod.addAnonymousImport(b.fmt("cell_{s}", .{cell}), .{
             .root_source_file = b.path(b.fmt("test/cells/{s}.000", .{cell})),
@@ -581,7 +572,6 @@ pub fn build(b: *std.Build) void {
         "src/png.zig",
         "src/firstrun.zig",
         "src/jni_rows.zig",
-        "src/environ.zig",
         // The generator's round trip re-parses the log it writes and runs the
         // ais plugin's own solver over it, so the scenario the harness replays
         // is checked by the gate here rather than only by eye in the harness.

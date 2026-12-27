@@ -1,7 +1,6 @@
 #: allow thread
 # The collision alarm on its way through the app: what the core hears of the boat and of the
-# ships goes to the plugin in its thread, and its alarms go back to the core. These are the
-# cases of test/ais_alarm.zig, which has the plugin of the first interface.
+# ships goes to the plugin in its thread, and its alarms go back to the core.
 #
 # The core has the answer of a person: a second alarm with the same key is the same alarm,
 # and it stays answered. So here it counts which keys go out, and which end.
@@ -254,3 +253,25 @@ test alarm-16 {a person has the alarm at once when the core has just refused a s
     set ::core::refuses {}
     lappend all [soon {} { dict getdef $::guest::rings $source {} }] [lsort [alarms]]
 } -cleanup { proc guest::Rang {id key number status args} $was; set ::core::refuses {}; unplug } -result {{001 101} {cpa:899000101 distress:972899001} {} {001 101}}
+
+test alarm-17 {the speed limit hides a slow ship and never an aid to navigation} -setup { starts; guest::Choose $source min_sog 2 } -body {
+    later 0 [ship 1 5000 0 speed .4 course NaN] [ship 2 5000 200 speed 1.5 course NaN] [ship 0 5000 400 mmsi 993899001 speed 0 course NaN aid 1 kind 14]
+    list [soon {{001 fine} {102 fine}} states] [soon "2 targets, 0 in CPA alarm, 1 slow hidden" says_ships]
+} -cleanup unplug -result {{{001 fine} {102 fine}} {2 targets, 0 in CPA alarm, 1 slow hidden}}
+
+test alarm-18 {two ships with one number ring for the one that comes, one time} -setup starts -body {
+    # One goes away far behind, and the other one comes.
+    foreach i {0 1 2 3 4 5 6 7 8 9 10 11} {
+        if {$i % 2} { later 1 [ship 1 2000 50 name NEAR] } else { later 1 [ship 1 -30000 9000 name FAR] }
+    }
+    list [lsort -unique [alarms]] [ended]
+} -cleanup unplug -result {101 {}}
+
+test alarm-19 {a ship that sends only its place rings inside the limit of a boat that lies still, and one at anchor does not} -setup { starts; sails 0 {} } -body {
+    # The core has no speed for it at first, and then the one of its places (aisstore.zig).
+    set all [lmap {m speed} {2000 NaN 1940 NaN 1400 6 1000 6 800 6 200 6} {
+        later 10 [ship 1 $m 0 speed $speed course NaN] [ship 2 80 0 speed 0 course NaN]
+        list $m [lsort -unique [alarms]]
+    }]
+    lappend all [soon {{101 danger} {102 fine}} states]
+} -cleanup unplug -result {{2000 {}} {1940 {}} {1400 {}} {1000 {}} {800 101} {200 101} {{101 danger} {102 fine}}}
