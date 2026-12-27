@@ -5,6 +5,23 @@
 const std = @import("std");
 const noaa = @import("noaa.zig");
 
+/// How well the chart at a `.000` reads, with the updates beside it. The engine that
+/// draws the chart answers.
+pub const Reads = enum { not, part, whole };
+pub const Reader = *const fn (path: [*:0]const u8) Reads;
+
+/// The cells of one archive that did not replace those on the disk
+pub const Stayed = struct {
+    n: u32 = 0,
+    /// The first one of them
+    room: [16]u8 = undefined,
+    len: u8 = 0,
+
+    pub fn name(s: *const Stayed) []const u8 {
+        return s.room[0..s.len];
+    }
+};
+
 /// Unpack the exchange set in the zip at `zip_path` into `dest`.
 ///
 /// Leaving NOAA's zips in place gave the shell a directory of 829 archives,
@@ -22,8 +39,8 @@ const noaa = @import("noaa.zig");
 /// An entry in the directory of a cell named in `skip` is left out.
 ///
 /// A cell that came without an update that is on the disk leaves the disk as it
-/// is. Returns how many did.
-pub fn unpack(alloc: std.mem.Allocator, zip_path: []const u8, dest: []const u8, skip: []const []const u8) !u32 {
+/// is, and so does one that reads worse than the one on the disk.
+pub fn unpack(alloc: std.mem.Allocator, zip_path: []const u8, dest: []const u8, skip: []const []const u8, reader: ?Reader) !Stayed {
     const io = std.Io.Threaded.global_single_threaded.io();
     const cwd = std.Io.Dir.cwd();
     var dir = try cwd.openDir(io, dest, .{});
@@ -69,10 +86,15 @@ pub fn unpack(alloc: std.mem.Allocator, zip_path: []const u8, dest: []const u8, 
         for (cells.items) |c| alloc.free(c);
         cells.deinit(alloc);
     }
-    var kept: u32 = 0;
+    var stayed: Stayed = .{};
     for (cells.items) |c| {
-        if (try lacksUpdate(alloc, dir, stage, c)) {
-            kept += 1;
+        if (try lacksUpdate(alloc, dir, stage, c) or try isWorse(alloc, reader, dest, own, c)) {
+            if (stayed.n == 0) {
+                const base = std.fs.path.basename(c);
+                stayed.len = @intCast(@min(base.len, stayed.room.len));
+                @memcpy(stayed.room[0..stayed.len], base[0..stayed.len]);
+            }
+            stayed.n += 1;
             continue;
         }
         if (std.fs.path.dirname(c)) |up| try dir.createDirPath(io, up);
@@ -105,7 +127,7 @@ pub fn unpack(alloc: std.mem.Allocator, zip_path: []const u8, dest: []const u8, 
             else => return e,
         };
     }
-    return kept;
+    return stayed;
 }
 
 /// True when `cell` of `new` is the same edition as the one in `old`, and lacks an
@@ -133,6 +155,21 @@ fn lacksUpdate(alloc: std.mem.Allocator, old: std.Io.Dir, new: std.Io.Dir, cell:
         now.access(io, e.name, .{}) catch return true;
     }
     return false;
+}
+
+/// True when `cell` reads worse in `new` than in `old`: a file is cut or empty, or an
+/// update of a new edition is missing.
+fn isWorse(alloc: std.mem.Allocator, reader: ?Reader, old: []const u8, new: []const u8, cell: []const u8) !bool {
+    const ask = reader orelse return false;
+    const base = try std.fmt.allocPrint(alloc, "{s}.000", .{std.fs.path.basename(cell)});
+    defer alloc.free(base);
+    const now = try std.fs.path.joinZ(alloc, &.{ new, cell, base });
+    defer alloc.free(now);
+    const reads = ask(now.ptr);
+    if (reads == .whole) return false;
+    const was = try std.fs.path.joinZ(alloc, &.{ old, cell, base });
+    defer alloc.free(was);
+    return @backingInt(reads) < @backingInt(ask(was.ptr));
 }
 
 fn sameFile(a: std.Io.Dir, b: std.Io.Dir, name: []const u8) !bool {
@@ -428,7 +465,7 @@ test "a reissued cell replaces the edition already unpacked" {
     });
     defer alloc.free(first);
     try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = dest ++ "/a.zip", .data = first });
-    _ = try unpack(alloc, dest ++ "/a.zip", dest, &.{});
+    _ = try unpack(alloc, dest ++ "/a.zip", dest, &.{}, null);
 
     // The reissue has a new base and no update files.
     const second = try testZip(alloc, &.{
@@ -437,7 +474,7 @@ test "a reissued cell replaces the edition already unpacked" {
     });
     defer alloc.free(second);
     try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = dest ++ "/b.zip", .data = second });
-    _ = try unpack(alloc, dest ++ "/b.zip", dest, &.{});
+    _ = try unpack(alloc, dest ++ "/b.zip", dest, &.{}, null);
 
     const base = try std.Io.Dir.cwd().readFileAlloc(io, dest ++ "/ENC_ROOT/US5MD1MC/US5MD1MC.000", alloc, .limited(1 << 20));
     defer alloc.free(base);
@@ -476,7 +513,7 @@ test "a cell that comes without an update leaves the one on the disk" {
         const zip = try testZip(alloc, s[0]);
         defer alloc.free(zip);
         try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = dest ++ "/a.zip", .data = zip });
-        try testing.expectEqual(s[1], try unpack(alloc, dest ++ "/a.zip", dest, &.{}));
+        try testing.expectEqual(s[1], (try unpack(alloc, dest ++ "/a.zip", dest, &.{}, null)).n);
         var have = "---".*;
         for (&have, [_][]const u8{ "001", "002", "003" }, "123") |*h, ext, n| {
             const path = try std.mem.concat(alloc, u8, &.{ dest, "/", base, ext });
@@ -488,6 +525,54 @@ test "a cell that comes without an update leaves the one on the disk" {
     }
     // The neighbour in the archive with the gap came in.
     try testing.expect(exists(dest ++ "/ENC_ROOT/US5MD1MD/US5MD1MD.000"));
+}
+
+/// A stand-in for the engine: a base with BAD in it does not open, and an update with it
+/// is left out.
+fn withoutBad(path: [*:0]const u8) Reads {
+    const io = std.Io.Threaded.global_single_threaded.io();
+    const base = std.mem.span(path);
+    std.Io.Dir.cwd().access(io, base, .{}) catch return .not;
+    var buf: [std.fs.max_path_bytes]u8 = undefined;
+    for ([_][]const u8{ "000", "001" }, [_]Reads{ .not, .part }) |ext, bad| {
+        const file = std.fmt.bufPrint(&buf, "{s}{s}", .{ base[0 .. base.len - 3], ext }) catch return .not;
+        const text = std.Io.Dir.cwd().readFileAlloc(io, file, testing.allocator, .limited(1 << 20)) catch continue;
+        defer testing.allocator.free(text);
+        if (std.mem.indexOf(u8, text, "BAD") != null) return bad;
+    }
+    return .whole;
+}
+
+test "a cell that reads worse than the one on the disk never replaces it" {
+    const alloc = testing.allocator;
+    const io = std.Io.Threaded.global_single_threaded.io();
+    const dest = "/tmp/lookout-noaa-worse";
+    std.Io.Dir.cwd().deleteTree(io, dest) catch {};
+    defer std.Io.Dir.cwd().deleteTree(io, dest) catch {};
+    try makeDir(dest);
+    const base = "ENC_ROOT/US5MD1MC/US5MD1MC.";
+    // The base, the update, how many stay behind, and the base after it.
+    for ([_]struct { []const u8, []const u8, u32, []const u8 }{
+        .{ "BAD first", "one", 0, "BAD first" }, // a bad chart is all there is
+        .{ "BAD again", "one", 0, "BAD again" },
+        .{ "edition 26", "BAD", 0, "edition 26" }, // it opens, so it is better
+        .{ "BAD cut", "one", 1, "edition 26" },
+        .{ "edition 27", "one", 0, "edition 27" },
+        .{ "edition 27", "BAD", 1, "edition 27" },
+        .{ "BAD cut", "one", 1, "edition 27" },
+        .{ "edition 28", "BAD", 1, "edition 27" },
+        .{ "edition 28", "one", 0, "edition 28" },
+    }) |s| {
+        const zip = try testZip(alloc, &.{ .{ .name = base ++ "000", .data = s[0] }, .{ .name = base ++ "001", .data = s[1] } });
+        defer alloc.free(zip);
+        try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = dest ++ "/a.zip", .data = zip });
+        const stayed = try unpack(alloc, dest ++ "/a.zip", dest, &.{}, withoutBad);
+        try testing.expectEqual(s[2], stayed.n);
+        try testing.expectEqualStrings(if (s[2] > 0) "US5MD1MC" else "", stayed.name());
+        const there = try std.Io.Dir.cwd().readFileAlloc(io, dest ++ "/" ++ base ++ "000", alloc, .limited(1 << 20));
+        defer alloc.free(there);
+        try testing.expectEqualStrings(s[3], there);
+    }
 }
 
 test "an archive that breaks off leaves the edition on the disk whole" {
@@ -508,7 +593,7 @@ test "an archive that breaks off leaves the edition on the disk whole" {
     });
     defer alloc.free(first);
     try cwd.writeFile(io, .{ .sub_path = path, .data = first });
-    _ = try unpack(alloc, path, dest, &.{});
+    _ = try unpack(alloc, path, dest, &.{}, null);
 
     // The second file of the reissue has a local header that is no header.
     const second = try testZip(alloc, &.{
@@ -518,7 +603,7 @@ test "an archive that breaks off leaves the edition on the disk whole" {
     defer alloc.free(second);
     second[std.mem.indexOfPos(u8, second, 4, "PK\x03\x04").?] = 'x';
     try cwd.writeFile(io, .{ .sub_path = path, .data = second });
-    if (unpack(alloc, path, dest, &.{})) |_| return error.TestUnexpectedResult else |_| {}
+    if (unpack(alloc, path, dest, &.{}, null)) |_| return error.TestUnexpectedResult else |_| {}
 
     var buf: [32]u8 = undefined;
     try testing.expectEqualStrings("edition 27", try tmp.dir.readFile(io, "NOAA/ENC_ROOT/US5MD1MC/US5MD1MC.000", &buf));

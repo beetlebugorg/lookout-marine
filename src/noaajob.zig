@@ -126,8 +126,8 @@ const Answer = struct {
     /// A cell zip that was unpacked into the staging directory, and its size.
     stored: bool = false,
     size: usize = 0,
-    /// The charts of it that lacked an update. The ones on the disk stayed.
-    lacked: u32 = 0,
+    /// The charts of it that were damaged or lacked an update. The ones on the disk stayed.
+    stayed: encunpack.Stayed = .{},
     /// Set when the unpack failed, for the error adopt reports.
     write_failed: bool = false,
 };
@@ -310,6 +310,9 @@ pub const Service = struct {
     /// Called after each response is queued, so a shell with no frame loop
     /// running knows to adopt it. Null for a shell that adopts every frame.
     wake: ?WakeFn = null,
+    /// Tells the unpacker how well a chart that came reads. src/capi/noaa.zig sets the
+    /// one of src/bakejob.zig, which this file cannot import.
+    reader: ?encunpack.Reader = null,
     user: ?*anyopaque = null,
 
     cat: ?noaa.Catalog = null,
@@ -1304,11 +1307,11 @@ pub const Service = struct {
 
     /// Remove the part file of a transfer that will not be unpacked.
     /// Unpack the part file a transfer wrote under `dest`, then delete it.
-    fn unpackPart(alloc: std.mem.Allocator, dest: []const u8, name: []const u8, skip: []const []const u8) !u32 {
+    fn unpackPart(alloc: std.mem.Allocator, dest: []const u8, name: []const u8, skip: []const []const u8, reader: ?encunpack.Reader) !encunpack.Stayed {
         defer dropPart(dest, name);
         var buf: [512]u8 = undefined;
         const zip = try std.fmt.bufPrint(&buf, "{s}/{s}.zip.part", .{ dest, name });
-        return encunpack.unpack(alloc, zip, dest, skip);
+        return encunpack.unpack(alloc, zip, dest, skip, reader);
     }
 
     fn dropPart(dest: []const u8, name: []const u8) void {
@@ -1398,9 +1401,9 @@ pub const Service = struct {
             return;
         }
         var a: Answer = .{ .id = job.id, .bytes = &.{}, .status = job.status };
-        if (unpackPart(self.alloc, job.dest, job.name, u.skip)) |lacked| {
+        if (unpackPart(self.alloc, job.dest, job.name, u.skip, self.reader)) |stayed| {
             a.stored = true;
-            a.lacked = lacked;
+            a.stayed = stayed;
             a.size = @intCast(job.size);
         } else |_| {
             a.write_failed = true;
@@ -1644,10 +1647,13 @@ pub const Service = struct {
             return;
         }
         self.plan.items[job].came = true;
-        const lacked = @min(a.lacked, self.plan.items[job].cells);
+        const lacked = @min(a.stayed.n, self.plan.items[job].cells);
         self.done += self.plan.items[job].cells - lacked;
         self.failed += lacked;
-        if (lacked > 0) self.setErr("a chart came without one of its updates, so the one you have stays");
+        if (lacked > 0) {
+            var words: [128]u8 = undefined;
+            self.setErr(std.fmt.bufPrint(&words, "{s} came damaged or without an update, so the one you have stays", .{a.stayed.name()}) catch "");
+        }
         self.bytes_done += a.size;
         self.changed = true;
     }
@@ -4293,7 +4299,7 @@ test "a chart that comes without one of its updates counts as failed, and the ol
         try testing.expectEqual(@as(u32, if (n == 3) 0 else 1), s.failed);
         try testing.expect(testExists(dest ++ "/ENC_ROOT/US505000/US505000.001"));
     }
-    try testing.expectEqualStrings("a chart came without one of its updates, so the one you have stays", s.err);
+    try testing.expectEqualStrings("US505000 came damaged or without an update, so the one you have stays", s.err);
 }
 
 /// How many part files are left in `dir`.

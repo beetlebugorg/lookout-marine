@@ -66,6 +66,7 @@ export fn lookout_noaa_open(store: ?*anyopaque, sets: ?*anyopaque) ?*lookout_noa
     n.store = @ptrCast(@alignCast(store));
     n.sets = @ptrCast(@alignCast(sets));
     n.baker = bakejob.noaa_baker;
+    n.svc.reader = bakejob.reads;
     n.follow();
     return n;
 }
