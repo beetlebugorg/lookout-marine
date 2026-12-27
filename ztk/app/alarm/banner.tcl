@@ -284,7 +284,12 @@ proc alarm::place {x y width rows foot} {
         set row .alert.r[incr n]
         # With the largest text OK stands below the words, and they have the whole width.
         set below [expr {[letters::huge] && $width < 484}]
-        if {$below} { grid $row.ok -row 2 -column 0 -columnspan 5 -rowspan 1 -sticky ew -padx 10 -pady {8 4} }
+        if {$below} {
+            grid $row.ok -row 2 -column 0 -columnspan 5 -rowspan 1 -sticky ew -padx 10 -pady {8 4}
+        } elseif {[dict get [grid info $row.ok] -row] == 2} {
+            # The person made the text smaller again.
+            grid $row.ok -row 0 -column 4 -columnspan 1 -rowspan 2 -sticky {} -padx {8 10} -pady 0
+        }
         Row $row [expr {$below ? $width - 72 - 24 * [winfo exists $row.show] : $width - 184 - 24 * [winfo exists $row.show]}] [lindex $a 3] [expr {$width < 484}]
     }
     foreach part {.alert.more .alert.mute} { if {[winfo exists $part]} { $part configure -wraplength [expr {$width - 72}] } }

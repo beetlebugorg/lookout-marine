@@ -424,7 +424,7 @@ proc page::Form {w} {
 # A box with a border stays away from the lines above and below it.
 proc page::Pad {control below} { expr {"box" in [ztk::class $control] ? ($below ? {5 2} : 5) : ($below ? {4 0} : 0)} }
 
-proc page::Control {w control} { grid $control -row 0 -column 1 -rowspan 4 -sticky e -padx {0 20} -pady [Pad $control 0] }
+proc page::Control {w control} { grid $control -row 0 -column 1 -columnspan 1 -rowspan 4 -sticky e -padx {0 20} -pady [Pad $control 0] }
 
 # A press on the words does what the control of the row does.
 proc page::Words {w control} {
@@ -773,6 +773,12 @@ proc page::Wrap {} {
             foreach c [list $w.both $w.c $w.word] { if {[winfo exists $c]} { Under $w [Tight $w $c $all]; break } }
             # A long value in a line of its own
             if {[info exists value($w,under)] && $c in [list $w.c $w.word] && [winfo class $c] in {Button Label}} { $c configure -wraplength [expr {$all - 40 - ($c eq "$w.c" ? 30 : 0)}] -justify right }
+            set value($w,large) $c
+        } elseif {[info exists value($w,large)]} {
+            # The person made the text smaller again.
+            Under $w 0
+            if {[winfo exists $value($w,large)] && [winfo class $value($w,large)] in {Button Label}} { $value($w,large) configure -wraplength 0 }
+            unset value($w,large)
         }
         if {[winfo exists $w.bnight]} {
             # The three schemes have letters of one size: those of the longest name.

@@ -92,6 +92,39 @@ test app.words-10 {with the largest text a page has the room of the bar, and wit
     }
 } -cleanup { textsize 1.0 } -result {0 1}
 
+# A person can change the size in the system while the app is open. After the largest
+# text and back, each part is where it was.
+proc boxes {} {
+    drive::Settle
+    wait 400
+    set out {}
+    # A row that a page makes again has another path, so the words are the name here.
+    foreach w [shown] {
+        # How far the work is: it grows by itself.
+        if {$w eq ".bar.work.done"} continue
+        set words [expr {[winfo class $w] in {Label Button Checkbutton} ? [$w cget -text] : ""}]
+        lappend out "[winfo class $w] \"$words\" at [winfo rootx $w] [winfo rooty $w], [winfo width $w]x[winfo height $w]"
+    }
+    return [lsort $out]
+}
+proc moved {} {
+    set was [boxes]
+    textsize 3.12
+    boxes
+    textsize 1.0
+    set now [boxes]
+    # The line at the top gets smaller after a moment.
+    for {set i 0} {$i < 8 && $now ne $was} {incr i} { set now [boxes] }
+    set out {}
+    foreach w $was { if {$w ni $now} { lappend out "was $w" } }
+    foreach w $now { if {$w ni $was} { lappend out "is now $w" } }
+    return $out
+}
+# "Copied" is there for a moment only. A report with its data lays itself out again, as
+# at each change, and then it can show more than before.
+proc still {faults} { join [lsearch -all -inline -regexp -not [split $faults \n] { copied: |, a report with its data: }] \n }
+test app.words-11 {after the largest text and back each part has its place and its size} -setup { set ::tuck::wait 600000 } -body { still [walk $::states moved {390x844 1280x800}] } -cleanup { textsize 1.0 } -result {}
+
 # The line at the top has the name of a danger, and no word of it may go away. The
 # largest size here is one of those for people who see little.
 test app.words-4 {the name of a danger is whole in the smallest window, also with text of 2.0} -body {

@@ -276,8 +276,8 @@ proc screen::Free {} {
 # highest name so far, and 1 when an alarm had to take the place of the buttons.
 proc screen::Kept {w h} {
     variable kept
-    if {![winfo exists .alert] || [lrange $kept 0 1] ne [list $w $h]} { set kept [list $w $h 0 0] }
-    lrange $kept 2 3
+    if {![winfo exists .alert] || [lindex $kept 0] ne [list $w $h $::letters::now]} { set kept [list [list $w $h $::letters::now] 0 0] }
+    lrange $kept 1 2
 }
 
 proc screen::Place {} {
@@ -373,7 +373,7 @@ proc screen::Place {} {
     # the numbers. The alarm goes before the buttons there.
     set small [expr {!$covered && $top > $first && ($tight || $top > $above)}]
     variable kept
-    if {!$covered && [winfo exists .alert]} { set kept [list $w $h $named [expr {$tight || $small}]] }
+    if {!$covered && [winfo exists .alert]} { set kept [list [list $w $h $::letters::now] $named [expr {$tight || $small}]] }
     if {$small} {
         set covered 1
         set first $y0
@@ -415,7 +415,7 @@ proc screen::Place {} {
             app::class $panel.at [expr {[winfo reqwidth $panel.at] > $room - 40 ? "add" : "remove"}] slim
             letters::whole $panel.at [expr {$room - 40}] 27 bold \n
             # Without its picture the word has the room.
-            if {[letters::huge]} { $panel.do.copy configure -image "" -compound none }
+            $panel.do.copy configure -image [expr {[letters::huge] ? "" : "icon-copy"}] -compound [expr {[letters::huge] ? "none" : "left"}]
             foreach b [winfo children $panel.do] { letters::whole $b [expr {($room - 48) / 2 - 6}] 17 }
             place $panel -x $x0 -y [expr {[letters::huge] ? $y1 : $above}] -anchor sw -width $room
         } else {
