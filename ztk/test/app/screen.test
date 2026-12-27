@@ -3644,6 +3644,22 @@ test library.near-3 {a start opens the charts at the last place first, and only 
     set out
 } -result {{{}} -> {/near.000 -behind /far.000} {{}} {{/near.000 /far.000}} ->}
 
+test library.near-4 {water away from the last place says that its charts still open, until they are there} -body {
+    screen_on phone charts {/near.000 /far.000} boxes {/near.000 {-76.6 38.8 -76.4 39.1} /far.000 {-71.0 42.0 -70.8 42.2}}
+    set home $::core::view
+    chart::Reload
+    set out {}
+    foreach {waiting view} [list 7232 $home 7232 {-71 42 14 0} 7232 $home 7232 [lreplace $home 2 2 9] 7232 {-71 42 14 0} 0 {-71 42 14 0}] {
+        set ::core::view $view
+        set was $::core::waiting
+        set ::core::waiting $waiting
+        core::tell [expr {$was == $waiting ? "View" : "Chart"}]
+        drive::Settle
+        lappend out [chart::Step] [aim::Water {}]
+    }
+    set out
+} -result {{} {No chart here} {Opening the charts here…} {The chart here still opens} {} {No chart here} {Opening the charts here…} {The chart here still opens} {Opening the charts here…} {The chart here still opens} {} {No chart here}}
+
 test library.bad-1 {a chart file that fails while it is drawn has its name and its reason, one time} -body {
     screen_on phone sets [list [dict create path /d/bay name NOAA on 1 read 1 charts 9 pictures 0 unprepared 0 refused 0 outdated 0 size 1000 noaa 0 bands {Harbor 9}]]
     set ::core::refused {/d/bay/US5AA.000 {the file changed} /d/bayou/US5CC.000 {it is no chart}}

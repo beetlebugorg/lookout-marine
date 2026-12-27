@@ -356,7 +356,7 @@ proc aim::Water {list} {
     }
     if {$water ne ""} { return $water }
     if {$land ne ""} { return $land }
-    expr {[llength $list] ? "No depth here" : "No chart here"}
+    expr {[llength $list] ? "No depth here" : [chart::Waits] ? "The chart here still opens" : "No chart here"}
 }
 
 proc aim::Is {class patterns} {

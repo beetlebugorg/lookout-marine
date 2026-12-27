@@ -45,6 +45,7 @@ pub const run = command.area("chart", .{
     .water = water,
     .outdated = outdated,
     .refused = refused,
+    .waiting = waiting,
     .pin = pin,
     .unpin = unpin,
     .pins = pins,
@@ -256,6 +257,12 @@ fn water(c: Call) Result {
     const o = try c.options(3, struct { command: []const u8 = "" });
     try ch().askAside(o.command, waterSpot, p, waterJob);
     return .empty;
+}
+
+/// How many files of the `-behind` of `open` are not in the picture yet
+fn waiting(c: Call) Result {
+    try c.count(0, 0, "");
+    return .{ .int = ch().read().waiting };
 }
 
 /// `refused` gives how many files did not open or failed since. With a command it

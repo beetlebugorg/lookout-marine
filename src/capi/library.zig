@@ -50,6 +50,13 @@ export fn lookout_chart_outdated(h: ?*lookout, i: u32) ?[*:0]const u8 {
     return if (l.chartOutdated(i)) |p| p.ptr else null;
 }
 
+/// How many files still open behind the picture. See lookout-library.h.
+export fn lookout_charts_waiting(h: ?*lookout) u32 {
+    const l = locked(h);
+    defer l.apiUnlock();
+    return @intCast(l.chartsWaiting());
+}
+
 export fn lookout_charts_refused(h: ?*lookout) u32 {
     const l = locked(h);
     defer l.apiUnlock();

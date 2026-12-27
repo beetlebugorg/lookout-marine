@@ -55,6 +55,10 @@ const char *lookout_chart_outdated(lookout *h, uint32_t i);
 const char *lookout_chart_refused(lookout *h, uint32_t i, const char **reason);
 uint32_t lookout_charts_refused(lookout *h);
 
+/* How many files of lookout_charts_add_behind still open. Until it is 0, water with
+ * no chart in the picture can have one of these. */
+uint32_t lookout_charts_waiting(lookout *h);
+
 /* ---- the bake --------------------------------------------------------------
  *
  * A cell as a hydrographic office publishes it is an S-57 dataset: the survey,

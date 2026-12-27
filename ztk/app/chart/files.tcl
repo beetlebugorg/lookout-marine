@@ -31,6 +31,9 @@ namespace eval chart {
     variable refused 0
     # 1 after the first chart opened
     variable seen 0
+    # The part of the world whose charts open first, LON LAT REACH, or nothing when all
+    # open at once
+    variable round {}
 }
 
 proc chart::choose {} {
@@ -112,6 +115,7 @@ proc chart::Reload {{at ""}} {
     variable all ""
     variable place [expr {$at eq "" ? [::lookout::chart view] : $at}]
     lassign [Near $place [::lookout::library charts] [::lookout::library boxes]] near far
+    variable round [expr {$far eq "" ? "" : [list {*}[lrange $place 0 1] [Reach $place]]}]
     ::lookout::chart open [list {*}$loose {*}$near] {*}[expr {$far eq "" ? "" : [list -behind $far]}]
 }
 
@@ -122,7 +126,7 @@ proc chart::Reload {{at ""}} {
 proc chart::Near {place charts boxes} {
     if {[llength $place] < 3 || [llength $boxes] != [llength $charts]} { return [list $charts {}] }
     lassign $place lon lat zoom
-    set reach [expr {1.5 * max([winfo width .], [winfo height .]) * 360 / (512 * 2 ** $zoom)}]
+    set reach [Reach $place]
     set near {}
     set far {}
     foreach c $charts b $boxes {
@@ -136,6 +140,22 @@ proc chart::Near {place charts boxes} {
     }
     # With none here the first picture would be an empty one.
     expr {$near eq "" ? [list $charts {}] : [list $near $far]}
+}
+
+# How far around PLACE the charts are that open first, in degrees: a whole window and
+# a half
+proc chart::Reach {place} {
+    expr {1.5 * max([winfo width .], [winfo height .]) * 360 / (512 * 2 ** [lindex $place 2])}
+}
+
+# 1 when the view shows water whose charts can be among those that still open
+proc chart::Waits {} {
+    variable round
+    if {$round eq "" || ![::lookout::chart waiting]} { return 0 }
+    set view [::lookout::chart view]
+    lassign $round lon lat reach
+    set half [expr {[Reach $view] / 3}]
+    expr {abs(fmod($lon - [lindex $view 0] + 900, 360) - 180) + $half > $reach || abs($lat - [lindex $view 1]) + $half > $reach}
 }
 
 # Draws these prepared charts, and shows all of them. With NEW it shows only
@@ -155,6 +175,7 @@ proc chart::Show {paths {new {}}} {
     variable tried [lmap f $new { if {$f ni $loose} continue; set f }]
     variable all [expr {$new ne "" && [llength $new] < [llength $paths] ? $paths : ""}]
     variable place ""
+    variable round ""
     ::lookout::chart open [expr {$all ne "" ? $new : $paths}]
 }
 
@@ -322,9 +343,15 @@ proc chart::Tell {} {
     # moves tells of itself for each picture.
     variable loose
     if {!$seen && $state eq "open" && ![ready::finding] && ($loose ne "" || [::lookout::library charts] ne "")} { set seen 1 }
-    hud::working chart [expr {$state eq "opening" || [::lookout::chart building] ? -1 : ""}]
+    hud::working chart [expr {$state eq "opening" || [Waits] || [::lookout::chart building] ? -1 : ""}]
     hud::status chart [Step]
     screen::note ""
+}
+
+# The view moved. As long as charts open behind the picture, it can lie where theirs are.
+proc chart::Moved {} {
+    variable round
+    if {$round ne "" && [::lookout::chart waiting]} Tell
 }
 
 proc chart::Step {} {
@@ -333,4 +360,5 @@ proc chart::Step {} {
     if {[ready::finding]} { return "Finding your charts…" }
     variable seen
     if {$state eq "opening" && !$seen} { return "Opening the chart…" }
+    if {[Waits]} { return "Opening the charts here…" }
 }

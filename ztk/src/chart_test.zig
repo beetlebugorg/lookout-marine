@@ -409,6 +409,7 @@ const Core = struct {
     wait: c.Area = undefined,
     withdrawn: bool = false,
     refuses: bool = false,
+    waiting: u32 = 0,
     later: usize = 0,
     /// The colors of the picture, or -1 for those of the settings
     shown: c_int = -1,
@@ -549,6 +550,7 @@ const Core = struct {
         .charts_add_behind = addBehind,
         .chart_outdated = isOutdated,
         .charts_refused = refusals,
+        .charts_waiting = waits,
         .chart_refused = refusal,
         .boat_value = boatValue,
         .picks_at_spot = picksAt,
@@ -1079,6 +1081,9 @@ const Core = struct {
     /// The second chart is an old one.
     fn refusals(h: *c.Handle) callconv(.c) u32 {
         return @intFromBool(of(h).refuses);
+    }
+    fn waits(h: *c.Handle) callconv(.c) u32 {
+        return of(h).waiting;
     }
     fn refusal(h: *c.Handle, i: u32, reason: *[*:0]const u8) callconv(.c) ?[*:0]const u8 {
         if (!of(h).refuses or i > 0) return null;
@@ -1628,9 +1633,12 @@ test "the app hears which file did not open, and why" {
     try rig(&r);
     defer r.deinit();
     try r.until("lookout::chart refused", "0");
+    try r.until("lookout::chart waiting", "0");
+    r.core.waiting = 7;
     r.core.refuses = true;
     _ = try r.it.eval("lookout::chart northup");
     try r.until("lookout::chart refused", "1");
+    try r.until("lookout::chart waiting", "7");
     _ = try r.it.eval("proc told {state value args} { set ::told [list $state $value] }; set told {}; lookout::chart refused -command told");
     try r.until("set told", "ok {/c/b.000 {it is no chart}}");
 }

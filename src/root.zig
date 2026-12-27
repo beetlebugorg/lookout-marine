@@ -1618,6 +1618,13 @@ pub const Lookout = struct {
         self.behind.appendAssumeCapacity(b);
     }
 
+    /// How many files `chartsBehind` has that are not in the picture yet.
+    pub fn chartsWaiting(self: *const Lookout) usize {
+        var n: usize = 0;
+        for (self.behind.items) |b| n += b.paths.len;
+        return n;
+    }
+
     /// The charts that are open now join the picture. The composition of before draws
     /// until the new one is made.
     fn landBehind(self: *Lookout) void {
@@ -6136,6 +6143,7 @@ test "charts that open behind the picture join it, and a close does not wait for
         l.apiLock();
         l.pollCompose(true);
         try l.chartsBehind(&.{ names[1].ptr, "test/cells/gone.000" });
+        try std.testing.expectEqual(@as(usize, 2), l.chartsWaiting());
         try std.testing.expectEqual(@as(usize, 1), l.charts.items.len);
         // The picture is whole without them, but the frames go on until they are there.
         try std.testing.expect(!l.recomposing);
@@ -6151,6 +6159,7 @@ test "charts that open behind the picture join it, and a close does not wait for
             if (done) break;
             sleepMs(2);
         } else return error.NeverThere;
+        try std.testing.expectEqual(@as(usize, 0), l.chartsWaiting());
         try std.testing.expectEqual(@as(usize, 2), l.charts.items.len);
         try std.testing.expectEqualStrings(names[1], l.chartPath(1).?);
         try std.testing.expectEqualStrings("test/cells/gone.000", l.chartRefused(0).?.path);
