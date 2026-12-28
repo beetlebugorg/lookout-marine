@@ -158,7 +158,9 @@ proc demo::Sign {} {
         lassign [dict get $taken $card] x0 y0 x1 y1
         # The card at rest can be at the top, and then the sign is beside its scale.
         set above [expr {$y0 - $high - 8 < 4 ? [list [expr {$x1 + 8}] [expr {($y0 + $y1 - $high) / 2}]] : [list $x0 [expr {$y0 - $high - 8}]]}]
-        set places [expr {[info commands ::rest::state] ne "" && [::rest::state] eq "rest" ? [list $above {*}$places] : [list {*}$places $above]}]
+        # The scale stands above the left end of the card, so the sign has the right end too.
+        set right [list [expr {$x1 - $wide}] [expr {$y0 - $high - 8}]]
+        set places [expr {[info commands ::rest::state] ne "" && [::rest::state] eq "rest" ? [list $above $right {*}$places] : [list {*}$places $above]}]
     }
     lappend places [list [expr {($all - $wide) / 2}] 10] [list 12 12]
     foreach at $places {
