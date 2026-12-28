@@ -144,8 +144,9 @@ if {$start eq "cut"} {
     noaa::Agree
     until {[S work] eq "done"}
     page::close
-    until {[on_chart] eq {US3CU1EF US4TE3W0 US4TE9X9} && [lindex [lookout::chart state] 0] eq "open"}
-    # The app goes to its new charts by itself, so the test goes to its place after that.
+    # The app goes to its new charts by itself, so the test goes to its place after that:
+    # `chart::place` is the place that the app still has to go to.
+    until {[on_chart] eq {US3CU1EF US4TE3W0 US4TE9X9} && [lindex [lookout::chart state] 0] eq "open" && $::chart::place eq ""}
     proc there {} { expr {[lmap v [lrange [lookout::chart view] 0 2] { format %.2f $v }] eq {-81.45 23.95 12.00}} }
     for {set i 0} {$i < 10 && ![there]} {incr i} {
         lookout::chart go -81.45 23.95 -zoom 12
