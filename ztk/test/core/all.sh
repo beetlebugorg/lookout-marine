@@ -4,6 +4,10 @@
 # With names, such as `online pick`, it runs only those. Each test gets a home of its
 # own. What a test prints comes only when it fails, or all of it with LOG=FOLDER.
 #
+# With LIVE=1 each test draws from the chart file: its home begins with the switch
+# `lookout::library from-files` on, and it gets the cell and no prepared chart. What fails
+# then and not without it is work for the live charts, or a test of the prepared ones only.
+#
 # Not in it: `noaa-speed`, which goes to the server of NOAA, the ones with `screen` in
 # their name and `demo`, which make pictures for a person, and `chart`, `reference`, and
 # `person`, which have a step or a command of their own. It needs python3 and the
@@ -30,6 +34,10 @@ run() {
     ran=$((ran + 1))
     home=$all/home
     mkdir "$home"
+    if [ -n "${LIVE:-}" ]; then
+        mkdir -p "$home/config/lookout-marine"
+        echo '{"chartsets": {"from-files": true}}' > "$home/config/lookout-marine/settings.json"
+    fi
     from=$(date +%s)
     HOME=$home XDG_CONFIG_HOME=$home/config XDG_DATA_HOME=$home/data XDG_CACHE_HOME=$home/cache timeout 400 "$@" > "$log/$name.log" 2>&1
     code=$?
@@ -52,15 +60,22 @@ mkdir "$all/make"
 HOME=$all/make XDG_CONFIG_HOME=$all/make/config XDG_DATA_HOME=$all/make/data "$program" "$here/prepare.tcl" "$cell" "$made" > "$log/prepare.log" 2>&1 ||
     { cat "$log/prepare.log"; exit 1; }
 
+# Two tests are about a prepared file, so they get one in both ways. A live chart is ready
+# at once, so with LIVE there is nothing for `waits` to see.
+prepared=$made
+[ -z "${LIVE:-}" ] || made=$cell
+
 for name in source gestures moving nocharts; do tcl $name; done
 tcl corner "$made"
 tcl sharp 1
-for name in alone away dusk jump night nocover pick tap way screen; do tcl $name "$made"; done
-tcl waits "$cell"
+for name in alone away dusk jump night pick tap way screen; do tcl $name "$made"; done
+tcl nocover "$prepared"
+[ -n "${LIVE:-}" ] || tcl waits "$cell"
 mkdir "$all/one"
 cp "$cell" "$all/one/"
 tcl same "$all/one" "$all/same"
-for name in broken close last mariner marks pictures kinds; do sh_ $name "$made"; done
+for name in broken close last mariner marks pictures; do sh_ $name "$made"; done
+sh_ kinds "$prepared"
 for name in depths fromfiles full level library names noaa online scamin sets; do sh_ $name; done
 sh_ setup "$cell"
 sh_ ahead "$made"
@@ -72,8 +87,8 @@ boat follow MOVE=1 QUIET=16
 boat symbols QUIET=30
 chart=$made
 boat rest QUIET=40 MOVE=1
-cp "$made" "$all/other.pmtiles"
-chart="$made $all/other.pmtiles"
+cp "$made" "$all/other.${made##*.}"
+chart="$made $all/other.${made##*.}"
 boat more QUIET=60
 run signalk sh "$here/signalk.sh" "$program" "$here/signalk.tcl"
 if command -v xvfb-run > /dev/null; then
