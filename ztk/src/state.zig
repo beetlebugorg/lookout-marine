@@ -54,6 +54,8 @@ pub const State = struct {
     view: c.View = .{},
     scale: f64 = 0,
     overscale: f64 = 1,
+    /// The zoom at which a more detailed chart comes, or 0
+    finer: f64 = 0,
     pins: [max_pins]Pin = @splat(.{}),
     pin_count: u8 = 0,
     follow: Mode = .off,
@@ -70,7 +72,7 @@ pub const State = struct {
     /// The events for the parts that are different in `b`.
     pub fn changes(a: *const State, b: *const State) Event.Set {
         var s: Event.Set = .{};
-        s.LookoutView = !std.meta.eql(a.view, b.view) or a.scale != b.scale or a.overscale != b.overscale or
+        s.LookoutView = !std.meta.eql(a.view, b.view) or a.scale != b.scale or a.overscale != b.overscale or a.finer != b.finer or
             a.pin_count != b.pin_count or !std.meta.eql(a.pins, b.pins) or a.ready != b.ready;
         s.LookoutFollow = a.follow != b.follow or a.courseup != b.courseup;
         s.LookoutChart = a.status != b.status or a.opens != b.opens or a.ready != b.ready or a.building != b.building or a.withdrawn != b.withdrawn or a.refused != b.refused or a.faults != b.faults or a.waiting != b.waiting or

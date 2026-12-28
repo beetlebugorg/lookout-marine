@@ -517,6 +517,7 @@ const Core = struct {
         .fit_all = fitAll,
         .scale_denominator = scale,
         .overscale = one,
+        .finer_zoom = finerZoom,
         .withdrawn = isWithdrawn,
         .scheme_shown = schemeShown,
         .atlas_cache_ready = symbolsReady,
@@ -1166,6 +1167,9 @@ const Core = struct {
     fn schemeShown(h: *c.Handle) callconv(.c) c_int {
         const now = @atomicLoad(c_int, &of(h).shown, .acquire);
         return if (now < 0) @intCast(of(h).mariner.scheme) else now;
+    }
+    fn finerZoom(_: *c.Handle) callconv(.c) f64 {
+        return 0;
     }
     fn one(_: *c.Handle) callconv(.c) f64 {
         return 1;

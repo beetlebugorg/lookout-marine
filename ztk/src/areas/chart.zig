@@ -27,6 +27,7 @@ pub const run = command.area("chart", .{
     .view = view,
     .scale = scale,
     .overscale = overscale,
+    .finer = finer,
     .building = building,
     .withdrawn = withdrawn,
     .remembered = remembered,
@@ -81,6 +82,12 @@ fn scale(c: Call) Result {
 fn overscale(c: Call) Result {
     try c.count(0, 0, "");
     return .{ .double = ch().read().overscale };
+}
+
+/// The zoom from which on a more detailed chart of this view shows, or 0 when none waits
+fn finer(c: Call) Result {
+    try c.count(0, 0, "");
+    return .{ .double = ch().read().finer };
 }
 
 fn building(c: Call) Result {

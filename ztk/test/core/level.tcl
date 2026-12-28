@@ -80,5 +80,34 @@ foreach scale {64000 42000 32000 26000 22300 21700 18000 12000 9000 21700 22300 
     check "1:$scale has the chart of its scale" {$chart eq ($scale > 22000 ? "US3CU1EF" : "US5CU1EF")}
     check "1:$scale: the screen has $chart ($pixels pixels), and the tap names $named" {$named eq $chart}
 }
+#: test hud.overscale-3 {the words name the better chart as long as it waits, and they change one time on the way in and one time on the way out}
+# The words, each time that they change, on a way in small steps
+proc way {from to} {
+    lookout::chart go -81.443314 23.8837207 -scale $from -ease false
+    set ::from $from
+    until {abs([lookout::chart scale] / $::from - 1) < 1e-4 && ![lookout::chart building]}
+    real 300
+    set out [list [words]]
+    for {set i 1} {$i <= 60} {incr i} {
+        lookout::chart go -81.443314 23.8837207 -scale [expr {$from * ($to / double($from)) ** ($i / 60.)}] -ease false
+        real 40
+        if {[words] ne [lindex $out end]} { lappend out [words] }
+    }
+    real 1500
+    if {[words] ne [lindex $out end]} { lappend out [words] }
+    return $out
+}
+proc words {} { expr {[string match "Zoomed in *" $hud::over] ? "past" : $hud::over eq "" ? "none" : $hud::over} }
+set sign "Zoom in for a more detailed chart"
+set in [way 32000 14000]
+check "on the way in the words change one time: $in" {$in eq [list $sign none]}
+set out [way 14000 32000]
+check "and on the way out: $out" {$out eq [list none $sign]}
+set zoom [lookout::chart finer]
+lookout::chart go -81.443314 23.8837207 -zoom [expr {$zoom + 0.01}] -ease false
+# The zoom is right to a thousandth: the scale is not the same at the top of the view.
+check "the zoom that the app names brings that chart" {$zoom > 0 && [until {[lookout::chart finer] == 0 && $hud::over eq ""}] && [report] eq "US5CU1EF"}
+lookout::chart go -81.443314 23.8837207 -scale 9000 -ease false
+check "closer than each survey, the old words are there" {[until {[words] eq "past"}]}
 check "the test saw both charts" {$seen eq "US3CU1EF US5CU1EF"}
 exit $failed

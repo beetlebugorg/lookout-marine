@@ -84,6 +84,10 @@ as Harbor. You can [go to another scale](moving-the-chart.md#going-to-a-scale) f
 **Zoomed in ×1.4 past the survey** means that the chart is shown 1.4 times larger
 than its survey supports. What you see is larger, not more accurate.
 
+**Zoom in for a more detailed chart** means that another chart with more detail covers
+this water. Zoom in, and it comes. Until then the chart that you see can lack a danger
+that the other one has.
+
 ## Using a small window or a phone
 
 A narrow window has the button **Back to boat**, the position, and the menu in one line at

@@ -1061,7 +1061,7 @@ pub const Lookout = struct {
     zl_zoom: f64 = 0,
     zl_max: f64 = 22,
     /// The answer of `coarsestScale`, and the view that it is for.
-    coarsest: ?struct { cam: camera.Camera, step: u4, scale: i32 } = null,
+    coarsest: ?struct { cam: camera.Camera, step: u4, scale: i32, finer: f64 } = null,
     /// Set by the host on an OS memory warning; served at the next safe point.
     trim_requested: bool = false,
     /// True while a host surface is attached and frames can run. False between
@@ -4652,11 +4652,18 @@ pub const Lookout = struct {
     /// the most (S-52 PresLib e4.0.0 Part I 10.1.10.1): a harbor chart in the
     /// middle says nothing about the coast chart beside it.
     pub fn overscale(self: *Lookout) f64 {
-        const scale = self.coarsestScale();
+        const scale = self.surveys().scale;
         if (scale > 0) return @max(1.0, @as(f64, @floatFromInt(scale)) / self.scaleDenominator());
         // A map by link, or a library with nothing here: only its zooms are known.
         const over = self.cam.zoom - self.viewMaxZoom();
         return if (over <= 0) 1.0 else std.math.exp2(over);
+    }
+
+    /// The zoom, in that of lookout.h, from which on a more detailed chart of this view is on
+    /// the screen, or 0 when none waits. Between the scales of two charts the wider one
+    /// stays, larger than its survey, and it can lack a danger that the finer one has.
+    pub fn finerZoom(self: *Lookout) f64 {
+        return self.surveys().finer;
     }
 
     /// The step of the scale of the view (tile57_compose_step): it decides which charts show.
@@ -4669,32 +4676,42 @@ pub const Lookout = struct {
         return self.ct.tileStep() orelse self.stepNow();
     }
 
-    /// The denominator of the coarsest survey in view, or 0 when no chart says it.
+    const Surveys = struct { scale: i32 = 0, finer: f64 = 0 };
+
+    /// The denominator of the coarsest survey in view, or 0 when no chart says it, and
+    /// `finerZoom`.
     /// Asked again only after the view has moved by 32 points or a tenth of a zoom.
     /// On a turned chart it looks at the box around the view, so a chart that is
     /// just outside of a corner counts too.
-    fn coarsestScale(self: *Lookout) i32 {
-        if (self.alt_style != null) return 0;
+    fn surveys(self: *Lookout) Surveys {
+        if (self.alt_style != null) return .{};
         const cam = self.cam.*;
         const c = self.compose orelse {
-            if (self.charts.items.len != 1) return 0;
+            if (self.charts.items.len != 1) return .{};
             var info: cc.tile57_info = undefined;
             cc.tile57_chart_get_info(self.charts.items[0], &info);
-            return info.native_scale;
+            return .{ .scale = info.native_scale };
         };
         const step = self.shownStep();
         if (self.coarsest) |had| {
             const near = 32.0 / (std.math.exp2(cam.zoom) * 512.0);
             if (@abs(cam.center.x - had.cam.center.x) <= near and @abs(cam.center.y - had.cam.center.y) <= near and
                 @abs(cam.zoom - had.cam.zoom) <= 0.1 and step == had.step and
-                cam.vw == had.cam.vw and cam.vh == had.cam.vh and @abs(cam.rotation - had.cam.rotation) <= 0.1) return had.scale;
+                cam.vw == had.cam.vw and cam.vh == had.cam.vh and @abs(cam.rotation - had.cam.rotation) <= 0.1) return .{ .scale = had.scale, .finer = had.finer };
         }
         const box = craster.visibleBox(cam);
         const nw = camera.worldToLonLat(.{ .x = box.x0, .y = box.y0 });
         const se = camera.worldToLonLat(.{ .x = box.x1, .y = box.y1 });
         const scale = if (box.x1 - box.x0 >= 1) cc.tile57_compose_coarsest_scale_at_step(c, -180, se.y, 180, nw.y, step) else cc.tile57_compose_coarsest_scale_at_step(c, nw.x, se.y, se.x, nw.y, step);
-        self.coarsest = .{ .cam = cam, .step = step, .scale = scale };
-        return scale;
+        // A view of the whole world has all charts, and none of them waits near by.
+        var held: cc.tile57_held = undefined;
+        const waits = box.x1 - box.x0 < 1 and cc.tile57_compose_held(c, nw.x, se.y, se.x, nw.y, cthost.fromCt(cam.zoom), cc.TILE57_LEVEL_OF_STEP, &held);
+        // The tiles of a new step come some frames after the view. Until then the wider chart
+        // is still there, and the finer one of before still waits.
+        const kept = if (step != self.stepNow()) (if (self.coarsest) |had| had.finer else 0) else 0;
+        const finer = if (waits) held.zoom else kept;
+        self.coarsest = .{ .cam = cam, .step = step, .scale = scale, .finer = finer };
+        return .{ .scale = scale, .finer = finer };
     }
 
     /// A place on the chart and what the view says about it: all that a question

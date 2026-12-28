@@ -66,6 +66,8 @@ proc hud::Scale {} {
     # of them do not make it blink.
     variable over
     set over [expr {$by <= ($over ne "" ? 1.0 : 1.05) ? "" : $by < 1.05 ? "Zoomed in past the survey" : [format "Zoomed in ×%.1f past the survey" $by]}]
+    # A more detailed chart is here, and it comes a little closer in: that is what to do.
+    if {$over ne "" && [::lookout::chart finer] > 0} { set over "Zoom in for a more detailed chart" }
     # The way of the boat to the north changes the scale by a hair, and that is no zoom.
     if {$from == 0} { set from $n }
     if {abs($n / double($from) - 1) > 0.01} { set from $n; Loud }

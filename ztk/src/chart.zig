@@ -906,6 +906,7 @@ pub const Chart = struct {
             api.get_view(h, &s.view);
             s.scale = api.scale_denominator(h);
             s.overscale = api.overscale(h);
+            s.finer = api.finer_zoom(h);
             s.withdrawn = api.withdrawn(h) != 0;
             s.refused = api.charts_refused(h);
             s.waiting = api.charts_waiting(h);

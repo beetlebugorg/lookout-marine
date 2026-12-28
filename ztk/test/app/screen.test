@@ -506,6 +506,18 @@ test hud.overscale-1 {the warning is there only when the chart is too large} -bo
     lappend out [strip]
 } -result {{} {Zoomed in ×1.8 past the survey} {}}
 
+test hud.overscale-2 {with a more detailed chart closer in, the warning says what to do} -body {
+    screen_on phone
+    set out {}
+    foreach {over finer} {1.8 0 1.8 14.35 1.0 14.35 1.8 14.35 1.8 0} {
+        set ::core::overscale $over
+        set ::core::finer $finer
+        core::tell View
+        lappend out [strip]
+    }
+    set out
+} -result {{Zoomed in ×1.8 past the survey} {Zoom in for a more detailed chart} {} {Zoom in for a more detailed chart} {Zoomed in ×1.8 past the survey}}
+
 test hud.overscale-2 {fingers that rest near the limit do not make the warning blink} -body {
     screen_on phone
     set out {}

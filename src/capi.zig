@@ -615,6 +615,13 @@ export fn lookout_overscale(h: ?*lookout) f64 {
     return l.overscale();
 }
 
+/// The zoom from which on a more detailed chart of this view shows, or 0 (lookout.h).
+export fn lookout_finer_zoom(h: ?*lookout) f64 {
+    const l = locked(h);
+    defer l.apiUnlock();
+    return l.finerZoom();
+}
+
 // ---- follow mode -----------------------------------------------------------
 /// Hold own ship at a fixed point on screen — the horizontal centre, three
 /// quarters down the view — and move the chart under it as the fix updates.

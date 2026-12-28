@@ -335,6 +335,7 @@ pub const Api = struct {
     fit_all: *const fn (*Handle, *View) callconv(.c) void,
     scale_denominator: *const fn (*Handle) callconv(.c) f64,
     overscale: *const fn (*Handle) callconv(.c) f64,
+    finer_zoom: *const fn (*Handle) callconv(.c) f64,
     withdrawn: *const fn (*Handle) callconv(.c) c_int,
     scheme_shown: *const fn (*Handle) callconv(.c) c_int,
     atlas_cache_ready: *const fn () callconv(.c) c_int,
@@ -503,6 +504,7 @@ pub const core: Api = .{
     .fit_all = lookout_fit_all,
     .scale_denominator = lookout_scale_denominator,
     .overscale = lookout_overscale,
+    .finer_zoom = lookout_finer_zoom,
     .withdrawn = lookout_withdrawn,
     .scheme_shown = lookout_scheme_shown,
     .atlas_cache_ready = lookout_atlas_cache_ready,
@@ -790,6 +792,7 @@ extern fn lookout_fit_chart(h: *Handle, out: *View) void;
 extern fn lookout_fit_all(h: *Handle, out: *View) void;
 extern fn lookout_scale_denominator(h: *Handle) f64;
 extern fn lookout_overscale(h: *Handle) f64;
+extern fn lookout_finer_zoom(h: *Handle) f64;
 extern fn lookout_withdrawn(h: *Handle) c_int;
 extern fn lookout_scheme_shown(h: *Handle) c_int;
 extern fn lookout_atlas_cache_ready() c_int;

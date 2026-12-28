@@ -648,6 +648,10 @@ int  lookout_scheme_shown(lookout *h);
 /* Live overscale factor (>=1), of the chart in view that is enlarged the most;
  * indicate when > ~1.05. */
 double lookout_overscale(lookout *h);
+/* About the zoom at which a more detailed chart of this view comes on the screen, or 0 when
+ * none waits. Between the scales of two charts the wider one stays, larger than its survey,
+ * and it can lack a danger that the finer one has: tell the person to zoom in. */
+double lookout_finer_zoom(lookout *h);
 double lookout_scale_denominator(lookout *h);
 
 /* The rest of the surface. Including lookout.h includes all four headers. */
