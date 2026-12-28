@@ -136,6 +136,45 @@ if {$start eq "cut"} {
     lookout::noaa looks 0
     check "the switch turns it off" {[until {![S looks] && [S look] eq "off"}]}
     turn new 0
+} elseif {$start in {stop fails}} {
+    noaa::open
+    until {[S catalog]}
+    choose d5
+    noaa::Get
+    noaa::Agree
+    until {[S work] eq "done"}
+    page::close
+    until {[on_chart] eq {US3CU1EF US4TE3W0 US4TE9X9} && [lindex [lookout::chart state] 0] eq "open"}
+    lookout::chart go -81.45 23.95 -zoom 12
+    proc Depth {status value args} { set ::depth [list $status [lmap x $value { dict getdef $x title "" }]] }
+    # The names of what lies in the middle of the screen
+    proc depth {} {
+        set ::depth ""
+        lookout::pick at {*}[lrange [lookout::chart view] 0 1] -command Depth
+        until {$::depth ne ""} 5000
+        return [lindex $::depth 1]
+    }
+    proc whole {} { until {![lookout::chart building] && [lookout::chart waiting] == 0}; until 0 1500; ztk::snapshot .chart }
+    check "the chart is on the screen" {[until {"914.4 m\u20131828.8 m" in [depth]}]}
+    set before [whole]
+
+    # Both have a new edition. That of US3CU1EF comes, the other one does not.
+    turn new 1
+    turn shoal 1
+    turn slow 1
+    noaa::open
+    lookout::noaa refresh
+    until {[S outdated] == 2}
+    forget
+    noaa::Update
+    check "one new edition came, the other one did not" {[until {[S work] eq "running" && [S done] == 1}] && [S total] == 2}
+    if {$start eq "stop"} { lookout::noaa stop } else { turn slow 0 }
+    check "the work ends as $start" {[until {[S work] ni {running none} && ![S preparing]} 60000]}
+    page::close
+    #: test noaa.updates-4 {after a stop the map has the new editions that came}
+    check "$start: a tap gives the new depths" {[until {"001.4 m\u20130003.8 m" in [depth]} 15000]}
+    check "$start: the picture is another one" {[whole] ne $before}
+    turn slow 0
 } elseif {$start eq "first"} {
     # The loader
     proc loads {path} {

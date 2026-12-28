@@ -289,9 +289,10 @@ proc ready::Read {} {
             if {$new eq ""} { set new [New] }
             if {$new eq "" && $from eq "noaa"} {
                 # The set can come to the list after the end of the work. And a
-                # new edition of a chart has the name of the old one.
+                # new edition of a chart has the name of the old one. Those that came
+                # before a stop are here too.
                 set late 1
-                if {$state eq "done" && $had ne ""} { set ::ready::turned 1 }
+                if {$had ne "" && ($state eq "done" || [dict getdef [::lookout::noaa state] done 0] > 0)} { set ::ready::turned 1 }
             } else {
                 if {$new eq "" && [Only [dict get $p path]]} { Pictures 1 } else { Came $new }
                 page::refresh
