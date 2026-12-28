@@ -98,10 +98,16 @@ proc twist {x y r deg} {
 
 # ---- Drag and glide
 
-test chart.pan-1 {the chart goes as far as the finger} -setup screen -body {
+test chart.pan-1 {the chart goes as far as the finger after the slop} -setup screen -body {
     touch down 0 100 100 move 0 105 100 move 0 150 130 move 0 180 90
     list [panned] $::events
-} -result {{80 -10} {ChartMoved 100 100 touch}}
+} -result {{71 -15} {ChartMoved 100 100 touch}}
+test chart.pan-1b {a drag begins with no jump: the chart does not go back over the slop} -setup screen -body {
+    touch down 0 100 100 move 0 106 100 move 0 112 100
+    set first [panned]
+    touch move 0 122 100
+    list $first [panned]
+} -result {{2 0} {12 0}}
 test chart.pan-2 {the chart goes as far as the mouse, and no finger has part in it} -setup {screen computer} -body {
     drive::drag Chart 60 40
     list [panned] [lindex $::events 3]
@@ -183,7 +189,7 @@ test chart.fling-4 {after the glide a tap is a tap} -setup screen -body {
 test chart.pan-4 {a palm on the glass does not stop the drag, and does not zoom} -setup screen -body {
     touch down 0 100 100 move 0 140 100 down 1 300 380 up 1 300 380 move 0 200 100
     list [panned] [moves zoom]
-} -result {{100 0} {}}
+} -result {{80 0} {}}
 test chart.pan-5 {a finger that lifts just after a palm came does not zoom} -setup screen -body {
     touch down 0 100 100 move 0 140 100 down 1 300 380 up 0 140 100 up 1 300 380
     moves zoom
@@ -191,7 +197,7 @@ test chart.pan-5 {a finger that lifts just after a palm came does not zoom} -set
 test chart.pan-6 {the second finger can go on after the first} -setup screen -body {
     touch down 0 100 100 down 1 200 200 up 0 100 100 move 1 230 200
     list [panned] [moves zoom]
-} -result {{30 0} {}}
+} -result {{20 0} {}}
 
 # ---- Taps
 
@@ -312,7 +318,7 @@ test chart.away-3 {a finger still ends a long way, and moves the chart} -setup s
     set ::chart::glides 1
     touch down 0 200 200 move 0 240 200 move 0 260 200
     list [lindex [moves] 0] [panned]
-} -cleanup { set ::chart::glides 0 } -result {{fling 0 0} {60 0}}
+} -cleanup { set ::chart::glides 0 } -result {{fling 0 0} {50 0}}
 test menu.open-2 {the right button} -setup {screen computer} -body {
     ztk::inject . motion 90 80
     ztk::inject . press 3 90 80
@@ -503,7 +509,7 @@ test hud.cross-8 {a finger on the cross and on its card moves the chart} -setup 
     set b [panned]
     touch down 0 182 330 move 0 222 330
     list $a $b [panned]
-} -result {{30 0} {30 -40} {70 -40}}
+} -result {{20 0} {20 -30} {50 -30}}
 test hud.cross-9 {the distance and the direction} -setup crossscreen -body {
     set out {}
     foreach place {{0 0 0 1} {0 0 1 0} {-76 39 -76 38.9} {179.9 0 -179.9 0} {5 5 5 5} {0 60 -10 60}} {

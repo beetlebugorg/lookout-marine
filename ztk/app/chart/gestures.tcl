@@ -276,6 +276,13 @@ proc chart::Move {id x y} {
             if {hypot($x - $x0, $y - $y0) <= ($id eq "mouse" ? $mouseslop : $slop)} return
             set mode drag
             Moved
+            # The chart starts where the finger left the slop. With the way since the
+            # touch, it would jump by the slop at once. The slop of a mouse is too
+            # small to see, and its arrow stays on its place of the chart.
+            if {$id ne "mouse"} {
+                set k [expr {$slop / hypot($x - $x0, $y - $y0)}]
+                set last [list [expr {$x0 + ($x - $x0) * $k}] [expr {$y0 + ($y - $y0) * $k}]]
+            }
             Drag $x $y
         }
         drag { Drag $x $y }
