@@ -57,6 +57,13 @@ if {$gone ne ""} {
     keep gone
     check "gone: the ground stays, with words" [expr {[share #dfe2e5] > 0.4 && [share #ffffff] > 0.1}]
     check "gone: no line that Lookout tries again" [until {![string match "Parts of*" [$::online::label cget -text]]}]
+    check "gone: the file is on the list of those that failed" [until {[lookout::chart refused] == 1}]
+    # The file is back, and the map asks for tiles that it has not asked for before.
+    file rename $cell.kept $cell
+    lookout::chart go -76.45 38.955 -scale 12000 -ease false
+    check "back: the chart takes the place of the ground" [until {[share #dfe2e5] < 0.02 && ![lookout::chart building]}]
+    check "back: the file is off the list" [until {[lookout::chart refused] == 0} 5000]
+    keep back
     exit $failed
 }
 check "the chart is open" [until {[lindex [lookout::chart state] 0] eq "open"}]

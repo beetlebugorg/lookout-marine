@@ -2030,6 +2030,7 @@ pub const Lookout = struct {
             a.at = now;
             break;
         } else self.again.appendAssumeCapacity(.{ .path = own, .at = now });
+        self.noteOpened(path); // one chart alone stays open when it fails, and is on the list
         self.engine_mu.lock();
         defer self.engine_mu.unlock();
         self.dropped.appendAssumeCapacity(self.charts.items[i]);
