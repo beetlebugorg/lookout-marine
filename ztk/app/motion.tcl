@@ -145,6 +145,8 @@ proc motion::begin {} {
     variable steps
     variable side
     variable lift
+    variable rise
+    variable shrink
     # The type of the widget is in the rules of a shadow, or that of Frame.card is
     # the stronger one.
     set css "
@@ -161,6 +163,10 @@ proc motion::begin {} {
         .m-lift { translate: 0px ${lift}px; }
         Frame.m-under.m-thin { translate: 0px -${lift}px; }
         .m-gone { opacity: 0; }
+        .m-veil *, .m-veil Checkbutton::indicator, .m-hide Checkbutton::indicator { opacity: 0; color: transparent; }
+        .m-show * { transition: opacity [expr {$rise / 3}]ms ease-out; }
+        .m-hide * { transition: opacity [expr {$shrink / 3}]ms ease-in; opacity: 0; }
+        Frame.m-bare { background: transparent; border-color: transparent; box-shadow: none; }
         .m-turn { transition: translate ${turn}ms cubic-bezier(0.2, 0.7, 0.2, 1); }
         .m-right { translate: ${far}px 0px; }
         .m-left { translate: -${far}px 0px; }
@@ -504,7 +510,9 @@ proc motion::in {w form {from ""}} {
     dict set came $w $form
     if {!$new} return
     if {[less]} return
-    # One frame has it outside, and from there it moves.
+    # One frame has it outside, and from there it moves. A slow screen shows each
+    # frame, so a soft one is thin before the first.
+    if {[Soft $w $form]} { ztk::class $w add m-thin }
     update idletasks
     set away [Away $w $form]
     ztk::class $w add $away
@@ -563,16 +571,49 @@ proc motion::Free {w} {
     bindtags $w {LookoutChart all}
 }
 
-# W stays where it is until the part that comes covers it, and takes no press.
-proc motion::stay {w} {
+# One card changes into another: what is in W fades, and W has no ground of its own
+# from now on. The card that comes has the place of W, and lies below it.
+proc motion::melt {w} {
     variable going
     variable rise
     if {![here $w]} return
-    if {[less]} { dict set going $w ""; end $w; return }
     dict set going $w ""
+    if {[less]} { end $w; return }
     if {[string match $w.* [focus]]} { focus . }
     Free $w
-    after [expr {$rise + 40}] [list motion::Over $w [winfo id $w]]
+    ztk::class $w add m-bare
+    ztk::class $w add m-hide
+    after [expr {$rise / 3 + 20}] [list motion::Over $w [winfo id $w]]
+}
+
+# What is in W shows after DELAY milliseconds, at its place.
+proc motion::unveil {w {delay 0}} {
+    variable rise
+    if {[less]} return
+    ztk::class $w add m-veil
+    after $delay [list motion::Unveiled $w [winfo id $w]]
+}
+proc motion::Unveiled {w id} {
+    variable rise
+    if {![winfo exists $w] || [winfo id $w] ne $id} return
+    ztk::class $w add m-show
+    ztk::class $w remove m-veil
+    after [expr {$rise / 3 + 40}] [list motion::Clear $w $id]
+}
+proc motion::Clear {w id} { if {[winfo exists $w] && [winfo id $w] eq $id} { ztk::class $w remove m-show } }
+
+# W, a part with its place at the middle X0 Y0, goes with the card that rises to the
+# point that the command TO gives, and is gone when the sign of the card shows. TO
+# gives also the part of the way, 0 to 1, that the card has behind it.
+proc motion::fly {w x0 y0 to} { variable rise; Fly $w $x0 $y0 $to [Now]; after [expr {$rise + $rise / 3}] [list destroy $w] }
+proc motion::Fly {w x0 y0 to since} {
+    variable rise
+    if {![winfo exists $w]} return
+    lassign [{*}$to] x y e
+    if {$y eq ""} { destroy $w; return }
+    place $w -anchor center -x [expr {round($x0 + ($x - $x0) * $e)}] -y [expr {round($y0 + ($y - $y0) * $e)}]
+    raise $w
+    if {$e < 1 && [Now] - $since < 2 * $rise} { soon [list motion::Fly $w $x0 $y0 $to $since] }
 }
 
 proc motion::Over {w id} { if {[winfo exists $w] && [winfo id $w] eq $id} { end $w } }

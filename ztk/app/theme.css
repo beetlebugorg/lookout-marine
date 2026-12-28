@@ -39,6 +39,9 @@ Frame.card, Button.round, Frame.round {
 /* The scale of a small window at rest */
 Frame.small.line { border-radius: 4px; }
 Frame.clear { background: transparent; }
+/* A row and a cell that a finger pressed */
+Frame.lit { background: var(--line); }
+Label.bare { background: transparent; }
 /* The page of a computer that cannot draw (app/nodraw.tcl) */
 Frame.plain { background: var(--card); }
 Frame.rule { background: var(--line); }
@@ -82,7 +85,7 @@ Label.thumb { background: var(--line); color: var(--soft); border-radius: 4px; f
 Button { transition: color 120ms ease, background-color 120ms ease, border-color 120ms ease; }
 Button { color: var(--ink); background: transparent; border: 1px solid transparent; border-radius: 6px; font-size: 17px; font-weight: 600; box-shadow: none; padding: 0; outline: 3px solid transparent; outline-offset: 1px; }
 Button:hover { background: var(--press); }
-Button:active { background: var(--line); }
+Button:active, Button.lit { background: var(--line); }
 Button:focus-visible { outline-color: var(--go); }
 Button.round { color: var(--ink); min-width: 56px; min-height: 56px; }
 /* The name of the picture under the chart (app/hud/picture.tcl) */

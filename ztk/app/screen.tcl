@@ -170,7 +170,7 @@ proc screen::Moved {} {
     if {$::pick::homing} { motion::end .report }
     hold::close
     menu::close
-    if {[page::shown] && [beside] eq ""} page::close
+    if {[page::shown]} page::close
     if {[here::shown]} goto::close
     if {[aim::shows]} pick::close
 }
@@ -187,9 +187,8 @@ proc screen::Hold {x y kind} {
 proc screen::Tap {x y kind} {
     if {[menu::shown]} { menu::close; return }
     if {[hold::shown]} { hold::close; return }
-    # A press beside an open page closes it, and does nothing else. On a large
-    # window the page stands beside the chart, and the chart has its own work.
-    if {[page::shown] && [beside] eq ""} { page::close; return }
+    # A press beside an open page closes it, and does nothing else.
+    if {[page::shown]} { page::close; return }
     if {[change::on]} { change::done; return }
     if {[here::shown]} { goto::close; return }
     # The cross itself opens the report too, as a thumb does not reach the top.

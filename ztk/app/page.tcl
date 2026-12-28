@@ -64,6 +64,9 @@ namespace eval page {
     # `back` runs for Back on the first page, `left` when the panel goes, `foot PAGE`
     # adds rows, and `close PAGE` gives the word in the place of the cross
     variable guide {}
+    # 1 for a page that came out of the card of the menu: "Back" goes there
+    variable home 0
+    variable coming 0
     # The value of each switch, by its path
     variable value
     array set value {}
@@ -88,8 +91,11 @@ proc page::open {name args} {
     if {[shown] && [lindex $trail 0] eq [list $name {*}$args]} { close; return }
     if {[shown]} Leave
     set trail [list [list $name {*}$args]]
+    variable coming
+    variable home $coming
     Make
     screen::layout
+    if {$home} { motion::unveil .page [expr {$::motion::rise * 3 / 5}] }
 }
 
 proc page::go {name args} {
@@ -103,6 +109,8 @@ proc page::back {} {
     variable trail
     variable guide
     if {[llength $trail] < 2} {
+        variable home
+        if {$home && $guide eq ""} { menu::back; return }
         set back [dict getdef $guide back ""]
         if {$back ne ""} { set guide {} }
         close
@@ -114,10 +122,12 @@ proc page::back {} {
     motion::turn .page.view.rows -1
 }
 
-proc page::close {} {
+# INTO is the box or the part that the page goes into, and THEN runs after that.
+proc page::close {{into .bar.turn} {then ""}} {
+    variable home 0
     if {![shown]} return
-    if {[winfo ismapped .bar.turn]} { motion::from .page .bar.turn }
-    motion::out .page { array unset ::page::value }
+    if {[llength $into] == 4} { dict set ::motion::froms .page $into; if {[dict exists $::motion::came .page]} { dict set ::motion::came .page from } } elseif {[winfo ismapped $into]} { motion::from .page $into }
+    motion::out .page "array unset ::page::value; $then"
     variable trail {}
     variable rows {}
     screen::layout
@@ -245,7 +255,9 @@ proc page::Fill {} {
     if {$title ne ""} { set name [{*}$title {*}$args] }
     if {[Beside] && !$deep} { set name Settings }
     # The first page of the setup has a page before it too.
-    if {$guide ne ""} { set deep 1 }
+    set first [expr {!$deep}]
+    variable home
+    if {$guide ne "" || $home} { set deep 1 }
     set word [expr {$guide eq "" ? "" : [{*}[dict get $guide close] [lindex $trail end 0]]}]
     if {[.page.top.close cget -text] ne $word} {
         # With a text, the two sizes are characters and lines, and the class has them.
@@ -256,7 +268,7 @@ proc page::Fill {} {
     }
     if {[.page.top.title cget -text] ne $name} { .page.top.title configure -text $name }
     # The first page has the sign of its button in the menu.
-    set sign [expr {$deep ? "" : [dict getdef {Charts charts "Boat data" signal Settings settings Table ships} [lindex $trail 0 0] ""]}]
+    set sign [expr {!$first || $guide ne "" ? "" : [dict getdef {Charts charts "Boat data" signal Settings settings Table ships} [lindex $trail 0 0] ""]}]
     .page.top.title configure -image [expr {$sign eq "" ? "" : "icon-$sign"}] -compound left
     # The sign of the button begins where the words of the rows begin.
     if {$deep} { pack .page.top.back -side left -before .page.top.title } else { pack forget .page.top.back }
@@ -326,6 +338,7 @@ proc page::Place {x y width height is} {
     set high [expr {$sheet && ![letters::huge] ? min($height, 720) : $height}]
     place .page -y [expr {$sheet ? $y + $height - $high : $y}] -height $high
     motion::in .page [expr {$sheet ? "sheet" : "side"}]
+    menu::Fly
 }
 
 proc page::Need {} {
@@ -434,11 +447,21 @@ proc page::Control {w control} { grid $control -row 0 -column 1 -columnspan 1 -r
 # A press on the words does what the control of the row does.
 proc page::Words {w control} {
     foreach l [list $w $w.name $w.sub] {
+        bind $l <Button-1> {page::Light %W}
         bind $l <ButtonRelease-1> [list page::Press $control %W %x %y]
     }
 }
+# The row of W lights up for a moment. A finger that taps on a page that scrolls gives
+# its press after the lift, so the light has its own time.
+proc page::Light {w} {
+    if {![regexp {^\.page\.(?:view|foot)\.rows\.r\d+} $w row]} return
+    ztk::class $row add lit
+    after 160 [list page::Dark $row]
+}
+proc page::Dark {row} { if {[winfo exists $row]} { ztk::class $row remove lit } }
+proc page::Inside {w x y} { expr {$x >= 0 && $y >= 0 && $x < [winfo width $w] && $y < [winfo height $w]} }
 proc page::Press {control w x y} {
-    if {$x >= 0 && $y >= 0 && $x < [winfo width $w] && $y < [winfo height $w]} { $control invoke }
+    if {[Inside $w $x $y]} { $control invoke }
 }
 
 proc page::on {name sub is command {more ""}} {
@@ -616,7 +639,7 @@ proc page::state {name sub text sign {command ""}} {
     Set $w.word $text
     $w.word configure -image [dict get {good icon-dot bad icon-alarm off icon-ring none ""} $sign]
     ztk::class $w.word [expr {$sign eq "bad" ? "add" : "remove"}] badtext
-    if {$command ne ""} { foreach l [list $w $w.name $w.sub $w.word] { bind $l <ButtonRelease-1> $command } }
+    if {$command ne ""} { foreach l [list $w $w.name $w.sub $w.word] { bind $l <Button-1> {page::Light %W}; bind $l <ButtonRelease-1> "if {\[page::Inside %W %x %y]} { $command }" } }
 }
 
 proc page::parts {counts} {
