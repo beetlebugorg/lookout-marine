@@ -18,6 +18,12 @@ foreach {name data} {
     back "M15 5l-7 7l7 7"
     next "M9 5l7 7l-7 7"
     settings "M4 7h9M17 7h3M4 17h3M11 17h9M15 5a2 2 0 1 0 0 4a2 2 0 0 0 0-4M9 15a2 2 0 1 0 0 4a2 2 0 0 0 0-4"
+    place "M12 21.5c-4.500-5-7-8.500-7-12a7 7 0 0 1 14 0c0 3.500-2.500 7-7 12zM12 7a2.500 2.500 0 1 0 0 5a2.500 2.500 0 0 0 0-5"
+    ships "M3 14h18l-2.500 6h-13zM7 14v-5h7l3 5M10 9v-4.500"
+    fit "M4 9v-5h5M15 4h5v5M20 15v5h-5M9 20h-5v-5M9 9h6v6h-6z"
+    full "M4 9v-5h5M15 4h5v5M20 15v5h-5M9 20h-5v-5"
+    scale "M3 8.500h18v7h-18zM7.500 8.500v3M12 8.500v4M16.500 8.500v3"
+    change "M3 13h18v7h-18zM9 13v7M15 13v7M12 9.500v-7M9 5l3-3l3 3"
     list "M4 7h16M4 12h16M4 17h16"
 } { image create icon icon-$name -data $data -size 26 -stroke 2 -viewbox {0 0 24 24} }
 # The arrow of the line at the top, from down (0) to up (8). A `transform` would turn
