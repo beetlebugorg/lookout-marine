@@ -5,13 +5,9 @@ settings-open	way	.page	y	-5	0	0.00	0.00	0.00	0.00	572
 settings-open	way	.page	y	-526	254	0.69	0.86	0.95	0.99	46
 settings-open	way	.page	h	5	0	0.00	0.00	0.00	0.00	49
 settings-open	way	.page	h	526	254	0.69	0.86	0.95	0.99	575
-settings-open	way	.page.view	h	-122	0	0.00	0.00	0.00	0.00	503
-settings-open	known	jump	.page.view	h
 settings-close	seen
-settings-close	way	.page.view	h	122	0	0.00	0.00	0.00	0.00	625
 settings-close	way	.page	y	531	221	0.14	0.40	0.73	0.93	577
 settings-close	way	.page	h	-531	221	0.14	0.40	0.73	0.93	44
-settings-close	known	jump	.page.view	h
 charts-open	seen
 charts-open	way	.page	y	-531	299	0.48	0.76	0.91	0.96	46
 charts-open	way	.page	h	531	299	0.48	0.76	0.91	0.96	575
@@ -71,10 +67,8 @@ alarm-ok	seen
 zoom-out	seen
 place-format	seen
 cross-close	seen
-cross-close	way	.page.view	h	122	0	0.00	0.00	0.00	0.00	625
 cross-close	way	.page	y	530	214	0.08	0.34	0.65	0.91	576
 cross-close	way	.page	h	-530	214	0.08	0.34	0.65	0.91	45
-cross-close	known	jump	.page.view	h
 settings-row	seen
 settings-row	way	.page.top.title	x	39	0	0.00	0.00	0.00	0.00	58
 settings-row	way	.page.top.title	w	-9	0	0.00	0.00	0.00	0.00	73
@@ -177,7 +171,6 @@ waters-open	way	.page.view.rows.row4.c	w	8	0	0.00	0.00	0.00	0.00	56
 waters-open	way	.page.view.rows.row5	y	168	0	0.00	0.00	0.00	0.00	394
 waters-open	way	.page.view.rows.row6	y	166	0	0.00	0.00	0.00	0.00	456
 waters-open	way	.page.view.rows.row6	h	10	0	0.00	0.00	0.00	0.00	62
-waters-open	way	.page.foot	y	-437	0	0.00	0.00	0.00	0.00	531
 waters-open	known	jump	.page.top.title	w
 waters-open	known	jump	.page.view	h
 waters-open	known	jump	.page.view.rows	h
@@ -206,7 +199,6 @@ waters-open	known	lurch	.page	y
 waters-open	known	back	.page	h
 waters-open	known	lurch	.page	h
 waters-open	known	jump	.page.view	h
-waters-open	known	jump	.page.foot	y
 ships-open	seen
 ships-open	way	.page	y	-531	292	0.53	0.77	0.92	0.98	46
 ships-open	way	.page	h	531	292	0.53	0.77	0.92	0.98	575

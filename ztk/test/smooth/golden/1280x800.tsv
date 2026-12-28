@@ -4,18 +4,10 @@ settings-open	seen
 settings-open	way	.compass	x	-688	281	0.50	0.79	0.91	0.98	530
 settings-open	way	.page	y	-659	281	0.50	0.79	0.91	0.98	6
 settings-open	way	.page	h	611	281	0.50	0.79	0.91	0.98	655
-settings-open	way	.page.line	h	-313	0	0.00	0.00	0.00	0.00	575
-settings-open	way	.page.view	h	-313	0	0.00	0.00	0.00	0.00	583
-settings-open	known	jump	.page.line	h
-settings-open	known	jump	.page.view	h
 settings-close	seen
-settings-close	way	.page.line	h	313	0	0.00	0.00	0.00	0.00	888
-settings-close	way	.page.view	h	313	0	0.00	0.00	0.00	0.00	896
 settings-close	way	.page	y	659	200	0.19	0.44	0.73	0.93	665
 settings-close	way	.page	h	-611	200	0.18	0.44	0.73	0.93	44
 settings-close	way	.compass	x	688	285	0.55	0.79	0.92	0.98	1218
-settings-close	known	jump	.page.line	h
-settings-close	known	jump	.page.view	h
 charts-open	seen
 charts-open	way	.compass	x	-488	311	0.47	0.75	0.92	0.98	730
 charts-open	way	.page	y	-659	323	0.51	0.75	0.93	0.99	6
@@ -86,13 +78,9 @@ alarm-ok	seen
 zoom-out	seen
 place-format	seen
 cross-close	seen
-cross-close	way	.page.line	h	313	0	0.00	0.00	0.00	0.00	888
-cross-close	way	.page.view	h	313	0	0.00	0.00	0.00	0.00	896
 cross-close	way	.page	y	658	190	0.19	0.50	0.75	0.84	664
 cross-close	way	.page	h	-610	190	0.19	0.50	0.75	0.84	45
 cross-close	way	.compass	x	688	302	0.44	0.74	0.92	0.98	1218
-cross-close	known	jump	.page.line	h
-cross-close	known	jump	.page.view	h
 settings-row	seen
 waters-open	seen
 waters-open	way	.page	y	0	327	1.00	1.00	1.00	1.00	6
@@ -121,7 +109,6 @@ waters-open	way	.page.view.rows.row4.c	w	8	0	0.00	0.00	0.00	0.00	56
 waters-open	way	.page.view.rows.row5	y	243	0	0.00	0.00	0.00	0.00	451
 waters-open	way	.page.view.rows.row6	y	241	0	0.00	0.00	0.00	0.00	513
 waters-open	way	.page.view.rows.row6	h	10	0	0.00	0.00	0.00	0.00	62
-waters-open	way	.page.foot	y	-414	0	0.00	0.00	0.00	0.00	611
 waters-open	known	jump	.page.top.title	w
 waters-open	known	jump	.page.view	h
 waters-open	known	jump	.page.view.rows	h
@@ -150,7 +137,6 @@ waters-open	known	lurch	.page	y
 waters-open	known	back	.page	h
 waters-open	known	lurch	.page	h
 waters-open	known	jump	.page.view	h
-waters-open	known	jump	.page.foot	y
 ships-open	seen
 ships-open	way	.compass	x	-488	288	0.53	0.76	0.91	0.98	730
 ships-open	way	.page	y	-659	294	0.53	0.78	0.92	0.98	6
