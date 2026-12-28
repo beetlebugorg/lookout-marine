@@ -501,10 +501,30 @@ test hud.overscale-1 {the warning is there only when the chart is too large} -bo
     set ::core::overscale 1.8
     core::tell View
     lappend out [strip]
+    drive::Wait [expr {$hud::patience + 100}]
+    lappend out [strip]
     set ::core::overscale 1.0
     core::tell View
     lappend out [strip]
-} -result {{} {Zoomed in ×1.8 past the survey} {}}
+} -result {{} {} {Zoomed in ×1.8 past the survey} {}}
+
+test hud.overscale-4 {a chart that is too large for a moment only gives no warning} -body {
+    screen_on phone
+    set ::core::overscale 1.3
+    core::tell View
+    drive::Wait [expr {$hud::patience / 2}]
+    set ::core::overscale 1.0
+    core::tell View
+    drive::Wait [expr {$hud::patience + 100}]
+    strip
+} -result {}
+
+test hud.overscale-3 {the warning comes also while the boat moves the chart} -body {
+    screen_on phone
+    set ::core::overscale 1.8
+    for {set i 0} {$i < 8} {incr i} { core::tell View; drive::Wait [expr {$hud::patience / 5}] }
+    strip
+} -result {Zoomed in ×1.8 past the survey}
 
 test hud.overscale-2 {with a more detailed chart closer in, the warning says what to do} -body {
     screen_on phone
@@ -513,10 +533,12 @@ test hud.overscale-2 {with a more detailed chart closer in, the warning says wha
         set ::core::overscale $over
         set ::core::finer $finer
         core::tell View
-        lappend out [strip]
+        set first [strip]
+        drive::Wait [expr {$hud::patience + 100}]
+        lappend out [list $first [strip]]
     }
     set out
-} -result {{Zoomed in ×1.8 past the survey} {Zoom in for a more detailed chart} {} {Zoom in for a more detailed chart} {Zoomed in ×1.8 past the survey}}
+} -result {{{} {Zoomed in ×1.8 past the survey}} {{Zoom in for a more detailed chart} {Zoom in for a more detailed chart}} {{} {}} {{} {Zoom in for a more detailed chart}} {{Zoomed in ×1.8 past the survey} {Zoomed in ×1.8 past the survey}}}
 
 test hud.overscale-2 {fingers that rest near the limit do not make the warning blink} -body {
     screen_on phone
@@ -524,6 +546,7 @@ test hud.overscale-2 {fingers that rest near the limit do not make the warning b
     foreach n {1.04 1.06 1.04 1.06 1.01 1.05 1.0 1.04} {
         set ::core::overscale $n
         core::tell View
+        drive::Wait [expr {$hud::patience + 100}]
         lappend out [expr {[strip] ne ""}]
     }
     set out

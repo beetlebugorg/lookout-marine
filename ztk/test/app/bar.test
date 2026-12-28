@@ -423,6 +423,7 @@ test bar.scale-2 {the scale is quiet, a zoom makes it clear with its number for 
     # Larger than the survey allows, it stays clear.
     set ::core::overscale 2.0
     core::tell View
+    drive::Wait [expr {$hud::patience + 100}]
     drive::Settle
     hud::Calm
     lappend out [lindex [eval $look] 0]
@@ -478,6 +479,7 @@ test bar.strip-1 {the line at the top has one thing that the app says, and a pre
     set out [list [strip]]
     set ::core::overscale 2.4
     core::tell View
+    drive::Wait [expr {$hud::patience + 100}]
     drive::Settle
     lappend out [strip] [expr {"warn" in [ztk::class .bar.words]}]
     # No count hides old charts, in the bar and at the top.
