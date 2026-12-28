@@ -3712,6 +3712,28 @@ test library.stays-1 {a person who moves the chart while the charts open stays t
     lappend out {*}[core::calls {chart go *}]
 } -result {{chart go -71 42 -zoom 12 -rotation 0 -ease 0}}
 
+test library.near-10 {the charts around the boat come before the others, when the view is somewhere else} -body {
+    set charts {}
+    set boxes {}
+    foreach {name west} {a -76.6 b -71.1 c -60.1} { lappend charts /$name; dict set boxes /$name [list $west 38.8 [expr {$west + 0.2}] 39.1] }
+    screen_on phone charts $charts boxes $boxes
+    dict set ::core::fix state none
+    chart::Reload
+    set ::core::waiting 2
+    set out {}
+    # No position, then one far from the view. The next words of the boat ask for nothing.
+    foreach fix {{state none lon 0 lat 0} {state live lon -60 lat 38.95} {state live lon -60.001 lat 38.95} {state live lon -71 lat 38.95}} {
+        set ::core::fix $fix
+        core::tell Boat
+        drive::Settle
+        lappend out [lmap c [core::calls {chart sooner *}] { lindex $c 2 }]
+        # Those of the boat are there.
+        core::tell Chart
+        drive::Settle
+    }
+    set out
+} -result {{} /c /c {/c /b}}
+
 test library.near-9 {a place whose charts are there stays known when a person asked for another one} -body {
     foreach {name west} {a -76.6 b -71.1 c -60.1} { lappend charts /$name; dict set boxes /$name [list $west 38.8 [expr {$west + 0.2}] 39.1] }
     screen_on phone charts $charts boxes $boxes

@@ -214,6 +214,7 @@ pub fn atlasCacheDir(alloc: std.mem.Allocator) ?[]u8 {
 /// this takes some milliseconds, and it leaves the file to the large one.
 const partition_charts = 200;
 var partition_mu: Lock = .{};
+var partitions_swept: std.atomic.Value(bool) = .init(false);
 
 /// The file of the partition, in `room`, or with OF the copy that one handle works on.
 /// Null: the engine works it out each time.
@@ -225,11 +226,28 @@ fn partitionFile(room: *[std.fs.max_path_bytes]u8, of: ?*const anyopaque) ?[:0]c
     return std.fmt.bufPrintSentinel(room, "{s}/library.tpart", .{dir}, 0) catch null;
 }
 
+/// A start that ended in the middle left its copy. A young one can be of another window.
+fn oldPartitions(folder: []const u8, now: i96) void {
+    const io = std.Io.Threaded.global_single_threaded.io();
+    var dir = std.Io.Dir.cwd().openDir(io, folder, .{ .iterate = true }) catch return;
+    defer dir.close(io);
+    var it = dir.iterate();
+    while (it.next(io) catch null) |e| {
+        if (e.kind != .file or !std.mem.startsWith(u8, e.name, "library-") or !std.mem.endsWith(u8, e.name, ".tpart")) continue;
+        const s = dir.statFile(io, e.name, .{}) catch continue;
+        if (now - s.mtime.nanoseconds > std.time.ns_per_hour) dir.deleteFile(io, e.name) catch {};
+    }
+}
+
 /// The engine writes its answer over the file that it read. While most charts still open
 /// behind the picture, that answer is only for the few near the view, and the next start
 /// would have to work out all the others again. So a composition works on a copy.
 fn partitionCopy(l: *const anyopaque, room: *[std.fs.max_path_bytes]u8) ?[:0]const u8 {
     const copy = partitionFile(room, l) orelse return null;
+    if (!partitions_swept.swap(true, .monotonic)) {
+        const io = std.Io.Threaded.global_single_threaded.io();
+        oldPartitions(std.fs.path.dirname(copy).?, std.Io.Clock.real.now(io).nanoseconds);
+    }
     var whole: [std.fs.max_path_bytes]u8 = undefined;
     const from = partitionFile(&whole, null) orelse return null;
     const cwd = std.Io.Dir.cwd();
@@ -253,6 +271,22 @@ fn partitionLands(l: *const anyopaque, whole: bool) void {
         if (cwd.rename(copy, cwd, to, io)) |_| return else |_| {}
     }
     cwd.deleteFile(io, copy) catch {};
+}
+
+test "the copy of a start that ended in the middle goes after an hour" {
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const io = std.testing.io;
+    var room: [std.fs.max_path_bytes]u8 = undefined;
+    const folder = room[0..try tmp.dir.realPath(io, &room)];
+    for ([_][]const u8{ "library-7f00.tpart", "library.tpart", "library-1.zip" }) |name| try tmp.dir.writeFile(io, .{ .sub_path = name, .data = "x" });
+    const now = std.Io.Clock.real.now(io).nanoseconds;
+    oldPartitions(folder, now);
+    try tmp.dir.access(io, "library-7f00.tpart", .{});
+    oldPartitions(folder, now + 2 * std.time.ns_per_hour);
+    try std.testing.expectError(error.FileNotFound, tmp.dir.access(io, "library-7f00.tpart", .{}));
+    try tmp.dir.access(io, "library.tpart", .{});
+    try tmp.dir.access(io, "library-1.zip", .{});
 }
 
 test "the charts near the view do not take the place of the partition of the whole library" {
