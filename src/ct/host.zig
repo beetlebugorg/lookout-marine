@@ -1057,6 +1057,10 @@ pub const Host = struct {
         const st = self.m.style orelse return null;
         if (self.bound != .compositor or !st.sources.contains(csigns.source_name)) return null;
         const v = self.view();
+        // The signs change with the charts: until the tiles of a new step are on the screen,
+        // those of before belong to it.
+        const step = self.tiles.stepAt(v.lat, self.m.cam.zoom);
+        if (self.tileStep()) |on_screen| if (on_screen != step) return csigns.look_ms;
         const s = self.signs.step(&self.tiles, .{
             .lon = v.lon,
             .lat = v.lat,
@@ -1064,6 +1068,7 @@ pub const Host = struct {
             .rotation_deg = v.rotation_deg,
             .w = @intFromFloat(@max(1, self.m.cam.vw)),
             .h = @intFromFloat(@max(1, self.m.cam.vh)),
+            .step = step,
         }, ship, mariner, clock.ticksMs());
         if (s.changed) _ = self.m.refreshSource(csigns.source_name, self.signs.source()) catch {};
         return s.wait_ms;

@@ -30,7 +30,7 @@ const rest_ms: i64 = 150;
 /// A view that follows the ship never rests, so then this is the time between two calls.
 const longest_ms: i64 = 2000;
 /// While the thread works
-const look_ms: c_int = 16;
+pub const look_ms: c_int = 16;
 /// Under this a view is the same: points on the screen, levels, and degrees.
 const same_px: f64 = 8;
 const same_zoom: f64 = 0.02;
@@ -48,6 +48,9 @@ pub const View = struct {
     rotation_deg: f64,
     w: u32,
     h: u32,
+    /// The step of the scale (`Tiles.stepAt`), which says which charts show. It can change
+    /// between two views that are the same by all else.
+    step: u4 = 0,
 
     /// The way between two places, each LON LAT, in points on the screen.
     fn way(v: View, a: [2]f64, b: [2]f64) f64 {
@@ -103,6 +106,8 @@ pub const Signs = struct {
     asked_ms: i64 = 0,
     /// Goes up when the charts or the settings are others.
     round: u32 = 0,
+    /// The step of the last view
+    at_step: ?u4 = null,
     /// The round of the tile that the map has
     shown: u32 = 0,
     work: ?Work = null,
@@ -197,6 +202,10 @@ pub const Signs = struct {
 
     pub fn step(self: *Signs, tiles: *Tiles, view: View, at: ?[2]f64, mariner: cc.tile57_mariner, now: i64) Step {
         var out: Step = .{};
+        // At another step the map shows other charts, and the signs of before stand on
+        // areas that are not there.
+        if (self.at_step) |before| if (before != view.step) self.again();
+        self.at_step = view.step;
         if (self.work) |w| if (w.job.done.load(.acquire)) {
             const ask = w.job.ask;
             if (w.job.ok) {
@@ -346,6 +355,30 @@ test "signs: with no answer for new charts the signs of the old ones go" {
     _ = r.step(east(harbor, 50), null, 6000);
     _ = try r.finish();
     try t.expect(r.step(east(harbor, 50), null, 6100).changed);
+    try t.expectEqualStrings("", r.signs.tile);
+}
+
+test "signs: a small zoom that brings other charts brings their signs" {
+    var r: Rig = undefined;
+    r.init();
+    defer r.deinit();
+    _ = r.step(harbor, null, 1000);
+    _ = r.step(harbor, null, 1200);
+    try r.answer("of the wide chart");
+    // The answer comes late, when the finer chart is on the screen.
+    var fine = harbor;
+    fine.zoom += 0.001;
+    fine.step = 1;
+    try t.expect(harbor.same(fine));
+    try t.expect(!r.step(fine, null, 1210).changed);
+    try t.expectEqualStrings("", r.signs.tile);
+    try r.answer("of the fine chart");
+    try t.expect(r.step(fine, null, 1220).changed);
+    try t.expectEqual(null, r.step(fine, null, 9000).wait_ms);
+    // Back, and the call fails: the signs of the fine chart must not stay.
+    try t.expectEqual(look_ms, r.step(harbor, null, 9100).wait_ms.?);
+    _ = try r.finish();
+    try t.expect(r.step(harbor, null, 9200).changed);
     try t.expectEqualStrings("", r.signs.tile);
 }
 
