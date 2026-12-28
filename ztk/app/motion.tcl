@@ -617,14 +617,16 @@ proc motion::Uncovered {w id} { if {[winfo exists $w] && [winfo id $w] eq $id} {
 # The label W goes from the middle X0 Y0 to the point that the command TO gives, with
 # the part of the way, 0 to 1, and with 1 when W has to go along with that point still.
 # TO gives nothing when there is no way any more. DONE runs at the end.
-proc motion::fly {w x0 y0 to {done ""}} {
+proc motion::fly {w x0 y0 to {done ""} {id ""}} {
+    # A second press can make W anew while this way still runs: that one is not ours.
     if {![winfo exists $w]} return
+    if {$id eq ""} { set id [winfo id $w] } elseif {[winfo id $w] ne $id} return
     lassign [{*}$to] x y p on
     if {$y eq ""} { destroy $w; uplevel #0 $done; return }
     place $w -anchor center -x [expr {round($x0 + ($x - $x0) * $p)}] -y [expr {round($y0 + ($y - $y0) * $p)}]
     raise $w
     if {$p >= 1 && $on ne 1} { uplevel #0 $done; return }
-    soon [list motion::fly $w $x0 $y0 $to $done]
+    soon [list motion::fly $w $x0 $y0 $to $done $id]
 }
 # The part of the way that W has behind it, 1 at its place
 proc motion::part {w} { variable cards; expr {[dict exists $cards $w] ? [dict getdef [dict get $cards $w] part [dict get $cards $w from]] : 1.0} }

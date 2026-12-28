@@ -115,8 +115,7 @@ proc menu::Do {id command} {
     if {![motion::less]} { $b configure -image [Empty $image] }
     motion::melt .menucard
     set ::page::coming 1
-    uplevel #0 $command
-    set ::page::coming 0
+    try { uplevel #0 $command } finally { set ::page::coming 0 }
 }
 
 # The middle of the sign in the cell B: above its word, and both in the middle of B
@@ -173,12 +172,27 @@ proc menu::back {} {
     if {[lrange $box 1 2] ne [list [winfo width .] [winfo height .]]} { page::close; return }
     lassign $cell image x y
     lassign [There] x0 y0
+    # A press that comes early: the sign turns where it is, also when it did not leave yet.
+    variable flight
+    if {$flight ne ""} { lassign $flight - x0 y0 } elseif {[winfo exists .menuicon]} {
+        set at [place info .menuicon]
+        set x0 [dict get $at -x]
+        set y0 [dict get $at -y]
+    }
+    set flight ""
     set flies [expr {$y0 ne "" && ![motion::less]}]
     if {$flies} { .page.top.sign configure -image [Empty $image]; Sign $image }
+    set start [expr {max(0.01, [motion::part .page])}]
     page::close [lindex $box 0] {menu::Card 1}
-    if {$flies} { motion::fly .menuicon $x0 $y0 [list menu::Home $x $y] [list after $::motion::veil {destroy .menuicon}] }
+    if {$flies} { motion::fly .menuicon $x0 $y0 [list menu::Home $x $y $start] [list after $::motion::veil [list menu::Away [winfo id .menuicon]]] }
 }
-proc menu::Home {x y} { list $x $y [expr {[winfo exists .page] ? 1 - [motion::part .page] : 1.0}] }
+# Takes the sign ID away, and not one that a later press made.
+proc menu::Away {id} { if {[winfo exists .menuicon] && [winfo id .menuicon] eq $id} { destroy .menuicon } }
+# START is the part of its way that the page had when the person went back.
+proc menu::Home {x y start} {
+    if {![winfo exists .page]} { return [list $x $y 1.0] }
+    list $x $y [expr {min(1.0, max(0.0, 1 - [motion::part .page] / $start))}] 1
+}
 
 proc menu::close {} {
     if {![shown]} return
