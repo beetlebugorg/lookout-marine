@@ -203,20 +203,29 @@ pub const Signs = struct {
     pub fn step(self: *Signs, tiles: *Tiles, view: View, at: ?[2]f64, mariner: cc.tile57_mariner, now: i64) Step {
         var out: Step = .{};
         // At another step the map shows other charts, and the signs of before stand on
-        // areas that are not there.
-        if (self.at_step) |before| if (before != view.step) self.again();
+        // areas that are not there. They go now, and not when the new ones come.
+        if (self.at_step) |before| if (before != view.step) {
+            self.again();
+            out.changed = self.wipe();
+        };
         self.at_step = view.step;
         if (self.work) |w| if (w.job.done.load(.acquire)) {
             const ask = w.job.ask;
             if (w.job.ok) {
                 // Late, for a view of before or for charts that are gone: not shown.
                 if (ask.round == self.round and ask.view.near(view)) {
-                    out.changed = self.take(if (w.job.bytes == null) "" else w.job.bytes[0..w.job.len]);
-                    self.shown = ask.round;
+                    if (self.take(if (w.job.bytes == null) "" else w.job.bytes[0..w.job.len])) |other| {
+                        out.changed = other;
+                        self.shown = ask.round;
+                    } else |_| {
+                        // No memory for the new ones: ask again.
+                        self.asked = null;
+                        if (ask.round != self.shown) out.changed = self.wipe();
+                    }
                 } else self.asked = null;
             } else if (ask.round == self.round and ask.round != self.shown) {
                 // No answer for the new charts. The signs of the old ones must not stay.
-                out.changed = self.take("");
+                out.changed = self.wipe();
                 self.shown = ask.round;
             }
             self.end(w);
@@ -251,21 +260,32 @@ pub const Signs = struct {
     }
 
     fn start(self: *Signs, ask: Ask, tiles: *Tiles, mariner: cc.tile57_mariner) void {
-        self.asked = ask;
+        // With no memory or no thread, nothing is asked yet, and the next step tries again.
+        self.asked = null;
         const job = self.alloc.create(Job) catch return;
         job.* = .{ .ask = ask, .mariner = mariner, .tiles = tiles, .engine_mu = self.engine_mu };
         const thread = std.Thread.spawn(.{}, Job.run, .{job}) catch return self.alloc.destroy(job);
+        self.asked = ask;
         self.work = .{ .thread = thread, .job = job };
     }
 
     /// True when the bytes are others. With the same ones the map does no work.
-    fn take(self: *Signs, bytes: []const u8) bool {
+    fn take(self: *Signs, bytes: []const u8) error{OutOfMemory}!bool {
         if (std.mem.eql(u8, bytes, self.tile)) return false;
-        const copy = self.alloc.dupe(u8, bytes) catch return false;
+        const copy = try self.alloc.dupe(u8, bytes);
         self.mu.lock();
         defer self.mu.unlock();
         self.alloc.free(self.tile);
         self.tile = copy;
+        return true;
+    }
+
+    fn wipe(self: *Signs) bool {
+        if (self.tile.len == 0) return false;
+        self.mu.lock();
+        defer self.mu.unlock();
+        self.alloc.free(self.tile);
+        self.tile = "";
         return true;
     }
 };
@@ -375,11 +395,39 @@ test "signs: a small zoom that brings other charts brings their signs" {
     try r.answer("of the fine chart");
     try t.expect(r.step(fine, null, 1220).changed);
     try t.expectEqual(null, r.step(fine, null, 9000).wait_ms);
-    // Back, and the call fails: the signs of the fine chart must not stay.
-    try t.expectEqual(look_ms, r.step(harbor, null, 9100).wait_ms.?);
-    _ = try r.finish();
-    try t.expect(r.step(harbor, null, 9200).changed);
+    // Back: the signs of the fine chart go at once, and not when the answer comes.
+    const back = r.step(harbor, null, 9100);
+    try t.expect(back.changed);
+    try t.expectEqual(look_ms, back.wait_ms.?);
     try t.expectEqualStrings("", r.signs.tile);
+    // The call fails.
+    _ = try r.finish();
+    try t.expect(!r.step(harbor, null, 9200).changed);
+    try t.expectEqualStrings("", r.signs.tile);
+}
+
+test "signs: with no memory for a moment the signs come a little later" {
+    var r: Rig = undefined;
+    r.init();
+    defer r.deinit();
+    var none: std.testing.FailingAllocator = .init(t.allocator, .{ .fail_index = 0 });
+    _ = r.step(harbor, null, 1000);
+    // No memory for the question
+    r.signs.alloc = none.allocator();
+    try t.expectEqual(look_ms, r.step(harbor, null, 1200).wait_ms.?);
+    try t.expect(r.signs.work == null);
+    r.signs.alloc = t.allocator;
+    _ = r.step(harbor, null, 1300);
+    try r.answer("signs");
+    // No memory for the answer
+    r.signs.alloc = none.allocator();
+    try t.expect(!r.step(harbor, null, 1400).changed);
+    r.signs.alloc = t.allocator;
+    _ = r.step(harbor, null, 1500);
+    try r.answer("signs");
+    try t.expect(r.step(harbor, null, 1600).changed);
+    try t.expectEqualStrings("signs", r.signs.tile);
+    try t.expectEqual(null, r.step(harbor, null, 9000).wait_ms);
 }
 
 test "signs: a view that never rests is asked about at times" {
