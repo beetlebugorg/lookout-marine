@@ -153,8 +153,9 @@ lookout::chart go -76.48 38.97 -ease 0
 rest
 lookout::chart go -76.47 38.97
 spin 100
+# In the app it is app/motion.tcl that says that a new place is a glide.
+set chart::glides 1
 touch down 0 600 500
-lookout::chart fling 0 0
 spin 250
 set held [lookout::chart view]
 spin 300
