@@ -16,6 +16,13 @@ namespace eval menu {
     # The marks of the entries that are on or off
     variable on
     array set on {}
+    # The box of the card when a page came out of it, and the size of the window then
+    variable box {}
+    # The sign that goes to the title of a page, {IMAGE X Y}, and where it came from
+    variable flight ""
+    variable cell ""
+    # 1 while the card comes again when the page is gone
+    variable comes 0
 }
 
 proc menu::open {{system ""}} {
@@ -33,15 +40,28 @@ proc menu::new {m} {
 
 # A card of large buttons above the bar, the same on each device. A finger that brushes
 # over it chooses nothing, and it never fills the window.
-proc menu::Post {w} { if {[shown]} close else Card }
+# A press on the menu button closes all that is open, and opens nothing in the same press.
+proc menu::Post {w} { if {![All]} Card }
+
+# Closes each part that a person opened. Gives 1 when there was one.
+proc menu::All {} {
+    set any 0
+    foreach {is does} {shown close page::shown page::close here::shown goto::close {winfo exists .goto} goto::close change::on change::done} {
+        if {[{*}$is]} { set any 1; {*}$does }
+    }
+    return $any
+}
 
 proc menu::shown {} { motion::here .menucard }
 
-proc menu::Card {} {
+# With LAND, the card is a page that a person left, and only its cells come.
+proc menu::Card {{land 0}} {
+    variable comes 0
     hold::close
     if {[pick::shown]} pick::close
     if {[here::shown] || [winfo exists .goto]} { goto::close }
     motion::end .menucard
+    motion::from .menucard .bar.turn
     set night [expr {[::lookout::mariner get scheme] ne "day"}]
     set lines [list \
         {goto place "Go to a place" ships ships "Ships around you" fit fit "Show all charts"} \
@@ -57,28 +77,133 @@ proc menu::Card {} {
         if {$row} {
             frame .menucard.rule$row -height 1
             ztk::class .menucard.rule$row add rule
-            grid .menucard.rule$row -row $row -column 0 -columnspan 3 -sticky ew -padx 12
-            incr row
+            grid .menucard.rule$row -row $row -column 0 -columnspan 3 -sticky new -padx 12
         }
         set column 0
         foreach {id icon text} $line {
             set b .menucard.$id
-            button $b -image icon-$icon -text $text -compound top -command [list menu::Do [dict get $does $id]]
+            button $b -image icon-$icon -text $text -compound top -command [list menu::Do $id [dict get $does $id]]
             ztk::class $b add nav
             if {$id in {fit scale} && ![commands::can $id]} { $b configure -state disabled }
-            grid $b -row $row -column $column -sticky nsew -padx 2 -pady 3
+            grid $b -row $row -column $column -sticky nsew -ipadx 2 -ipady 3
             incr column
         }
         incr row
     }
     grid columnconfigure .menucard all -weight 1 -uniform menu
+    # The cells touch each other, so no press between two of them is lost.
+    foreach b [winfo children .menucard] { if {[winfo class $b] eq "Frame"} { raise $b } }
+    if {$land} { dict set ::motion::came .menucard from; motion::Cover .menucard }
     screen::layout
+    if {$land} { motion::Uncover .menucard }
     if {!$::app::finger} { focus .menucard.goto }
 }
 
-proc menu::Do {command} { close; uplevel #0 $command }
+# One card changes, and never a second one comes: the cells fade, the card grows to the
+# size of the page, the icon goes to its place beside the title, and the rows come at
+# their own place.
+proc menu::Do {id command} {
+    set b .menucard.$id
+    ztk::class $b add lit
+    if {$id in {goto scale}} { motion::end .goto; motion::from .goto $b; close; uplevel #0 $command; return }
+    if {$id ni {ships charts boat settings}} { close; uplevel #0 $command; return }
+    motion::end .page
+    motion::from .page .menucard
+    variable box [list [dict get $::motion::froms .page] [winfo width .] [winfo height .]]
+    set image [$b cget -image]
+    lassign [Middle $b $image] x y
+    variable flight [list $image $x $y]
+    variable cell $flight
+    # The sign itself goes, so none stays behind.
+    if {![motion::less]} { $b configure -image [Empty $image] }
+    motion::melt .menucard
+    set ::page::coming 1
+    try { uplevel #0 $command } finally { set ::page::coming 0 }
+}
+
+# The middle of the sign in the cell B: above its word, and both in the middle of B
+proc menu::Middle {b image} {
+    list [expr {[winfo x .menucard] + [winfo x $b] + [winfo width $b] / 2}] \
+        [expr {[winfo y .menucard] + [winfo y $b] + ([winfo height $b] - [winfo reqheight $b]) / 2 + [Above $b $image]}]
+}
+# From the top of what B asks for to the middle of its sign
+proc menu::Above {b image} {
+    set word [font metrics [$b cget -font] -linespace]
+    expr {([winfo reqheight $b] - $word) / 2}
+}
+proc menu::Empty {image} {
+    set name menu-empty-[image width $image]x[image height $image]
+    if {$name ni [image names]} { image create photo $name -width [image width $image] -height [image height $image] }
+    return $name
+}
+
+# The page has its place now: the sign goes with it to its title, and is the sign there.
+proc menu::Fly {} {
+    variable flight
+    if {$flight eq "" || [motion::less]} { set flight ""; return }
+    lassign $flight image x y
+    set flight ""
+    if {[winfo exists .menucard]} { raise .menucard }
+    .page.top.sign configure -image [Empty $image]
+    Sign $image
+    motion::fly .menuicon $x $y menu::There [list menu::Landed $image]
+}
+proc menu::Sign {image} {
+    destroy .menuicon
+    label .menuicon -image $image
+    ztk::class .menuicon add bare
+}
+proc menu::Landed {image} {
+    if {[winfo exists .page.top.sign]} { .page.top.sign configure -image $image }
+    destroy .menuicon
+}
+# The middle of the sign in the title of the page, as the page stands now. The sign is
+# there before the rows show, so it does not go through them, and rides on the page then.
+proc menu::There {} {
+    if {![page::shown] || ![winfo exists .page.top.sign]} return
+    set w .page.top.sign
+    set part [motion::part .page]
+    list [expr {[winfo rootx $w] - [winfo rootx .] + [winfo width $w] / 2}] [expr {[winfo rooty $w] - [winfo rooty .] + [winfo height $w] / 2}] \
+        [expr {min(1.0, $part / 0.6)}] [expr {$part < 1}]
+}
+
+# Back from the first page: the card gets its size again, the sign goes back to its
+# cell, and the others come.
+proc menu::back {} {
+    variable box
+    variable cell
+    if {[lrange $box 1 2] ne [list [winfo width .] [winfo height .]]} { page::close; return }
+    lassign $cell image x y
+    lassign [There] x0 y0
+    # A press that comes early: the sign turns where it is, also when it did not leave yet.
+    variable flight
+    if {$flight ne ""} { lassign $flight - x0 y0 } elseif {[winfo exists .menuicon]} {
+        set at [place info .menuicon]
+        set x0 [dict get $at -x]
+        set y0 [dict get $at -y]
+    }
+    set flight ""
+    set flies [expr {$y0 ne "" && ![motion::less]}]
+    if {$flies} { .page.top.sign configure -image [Empty $image]; Sign $image }
+    set start [expr {max(0.01, [motion::part .page])}]
+    variable comes 1
+    page::close [lindex $box 0] menu::Return
+    if {$flies} { motion::fly .menuicon $x0 $y0 [list menu::Home $x $y $start] [list after $::motion::veil [list menu::Away [winfo id .menuicon]]] }
+}
+proc menu::Return {} { variable comes; if {$comes} { Card 1 } }
+# Takes the sign ID away, and not one that a later press made.
+proc menu::Away {id} { if {[winfo exists .menuicon] && [winfo id .menuicon] eq $id} { destroy .menuicon } }
+# START is the part of its way that the page had when the person went back.
+proc menu::Home {x y start} {
+    if {![winfo exists .page]} { return [list $x $y 1.0] }
+    list $x $y [expr {min(1.0, max(0.0, 1 - [motion::part .page] / $start))}] 1
+}
 
 proc menu::close {} {
+    # A card that is still to come, after a page that goes back, comes no more: what a
+    # person did last wins.
+    variable comes
+    if {$comes} { set comes 0; destroy .menuicon }
     if {![shown]} return
     if {[string match .menucard* [focus]]} { focus .chart }
     motion::out .menucard
@@ -92,7 +217,7 @@ proc menu::stand {left top right bottom} {
     foreach b [winfo children .menucard] { if {[winfo class $b] eq "Button"} { $b configure -wraplength [expr {$width / 3 - 16}] } }
     update idletasks
     set bottom [expr {max($bottom, $top + [winfo reqheight .menucard])}]
-    place .menucard -x $right -y $bottom -anchor se -width $width
+    place .menucard -x $right -y $bottom -anchor se -width $width -height [winfo reqheight .menucard]
     raise .menucard
     if {[winfo exists .alert]} { raise .alert }
     motion::in .menucard card

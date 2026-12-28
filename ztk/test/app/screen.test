@@ -3197,7 +3197,7 @@ test settings.open-1 {on a computer the settings have their list beside the page
     lappend out [.page.top.title cget -text]
     drive::click Close
     lappend out [winfo exists .page]
-} -result {1 0 Settings 1 0 About Settings 0}
+} -result {1 1 Settings 1 0 About Settings 0}
 
 # Opens a page of the settings and gives what the core has for NAME after SCRIPT.
 proc setting {name script} { uplevel 1 $script; drive::Settle; lookout::mariner get $name }

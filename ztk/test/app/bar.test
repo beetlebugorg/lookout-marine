@@ -303,7 +303,7 @@ test bar.menu-1 {the menu is a card with three lines: where to look, how it look
     lappend out $screen::night
     drive::choose Menu Day
     lappend out $screen::night
-} -result {{{Go to a place} {Ships around you} {Show all charts} - Night {Full screen} {Change this bar} - Charts {Boat data} Settings} {{Go to a place} {Ships around you} {Show all charts} - Night Scale {Change this bar} - Charts {Boat data} Settings} Charts {Boat data} Display 1 0}
+} -result {{{Go to a place} {Ships around you} {Show all charts} Night {Full screen} {Change this bar} Charts {Boat data} Settings - -} {{Go to a place} {Ships around you} {Show all charts} Night Scale {Change this bar} Charts {Boat data} Settings - -} Charts {Boat data} Display 1 0}
 
 test bar.menu-2 {the menu stands above the bar in the window at each size, for a finger and for a mouse, and each button is large} -body {
     set bad {}
@@ -323,6 +323,48 @@ test bar.menu-2 {the menu stands above the bar in the window at each size, for a
     }
     join $bad \n
 } -cleanup { set ::app::finger 0 } -result {}
+
+test bar.menu-6 {the cells of the menu touch each other, so no press between two of them is lost} -body {
+    set bad {}
+    foreach size {390x844 800x480 1280x800 320x568} {
+        bar $size
+        menu::Post .bar.turn
+        drive::Settle
+        lassign [box .menucard] x0 y0 x1 y1
+        for {set y [expr {$y0 + 2}]} {$y < $y1 - 2} {incr y} {
+            foreach x [list [expr {$x0 + 20}] [expr {($x0 + $x1) / 2}] [expr {$x1 - 20}]] {
+                set w [winfo containing [expr {$x + [winfo rootx .]}] [expr {$y + [winfo rooty .]}]]
+                if {![string match .menucard.* $w] || ([winfo class $w] ne "Button" && [winfo height $w] > 1)} { lappend bad "$size $x $y $w" }
+            }
+        }
+        for {set x [expr {$x0 + 2}]} {$x < $x1 - 2} {incr x} {
+            set w [winfo containing [expr {$x + [winfo rootx .]}] [expr {$y0 + 30 + [winfo rooty .]}]]
+            if {![string match .menucard.* $w]} { lappend bad "$size $x across $w" }
+        }
+        menu::close
+        drive::Settle
+    }
+    lrange $bad 0 5
+} -result {}
+
+test bar.menu-7 {a page out of the menu goes back there with its arrow and with its title, and the cross and the button of the menu close all} -body {
+    set out {}
+    foreach how {{drive::click Back} {event generate .page.top.title <Button-1> -x 5 -y 5; event generate .page.top.title <ButtonRelease-1> -x 5 -y 5} {drive::click Close} {drive::click Menu} {screen::Tap 60 200 touch} screen::Moved} {
+        bar 800x480
+        drive::choose Menu Charts
+        lappend out [page::at] [menu::shown]
+        eval $how
+        drive::Settle
+        lappend out [page::at] [menu::shown]
+        menu::close
+        drive::Settle
+    }
+    # A page that the menu did not open has nothing to go back to.
+    page::open Charts
+    lappend out [winfo manager .page.top.back]
+    page::close
+    set out
+} -result {Charts 0 {} 1 Charts 0 {} 1 Charts 0 {} 0 Charts 0 {} 0 Charts 0 {} 0 Charts 0 {} 0 {}}
 
 test bar.menu-3 {each button of the card does its work and closes it, and the button of the menu, Escape, and a tap on the chart only close it} -body {
     set out {}

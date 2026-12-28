@@ -64,6 +64,11 @@ namespace eval page {
     # `back` runs for Back on the first page, `left` when the panel goes, `foot PAGE`
     # adds rows, and `close PAGE` gives the word in the place of the cross
     variable guide {}
+    # 1 for a page that came out of the card of the menu: "Back" goes there
+    variable home 0
+    variable coming 0
+    # Where a finger touched the title
+    variable press 0
     # The value of each switch, by its path
     variable value
     array set value {}
@@ -88,8 +93,17 @@ proc page::open {name args} {
     if {[shown] && [lindex $trail 0] eq [list $name {*}$args]} { close; return }
     if {[shown]} Leave
     set trail [list [list $name {*}$args]]
+    variable coming
+    variable home $coming
     Make
     screen::layout
+}
+
+# A press on the title goes back, as the arrow beside it does: on the Pi a person pressed
+# there ten times (2026-12-28). A pull is no press.
+proc page::Title {y} {
+    variable press
+    if {[shown] && [winfo manager .page.top.back] ne "" && abs($y - $press) < 12} back
 }
 
 proc page::go {name args} {
@@ -103,6 +117,8 @@ proc page::back {} {
     variable trail
     variable guide
     if {[llength $trail] < 2} {
+        variable home
+        if {$home && $guide eq ""} { menu::back; return }
         set back [dict getdef $guide back ""]
         if {$back ne ""} { set guide {} }
         close
@@ -114,9 +130,16 @@ proc page::back {} {
     motion::turn .page.view.rows -1
 }
 
-proc page::close {} {
+# INTO is the box that the page goes into, and THEN runs after that. With no INTO, a
+# page out of the menu goes into the button of the menu, and each other one the way
+# that it came.
+proc page::close {{into ""} {then ""}} {
+    variable home
+    set from $home
+    set home 0
     if {![shown]} return
-    motion::out .page { array unset ::page::value }
+    if {[llength $into] == 4} { dict set ::motion::froms .page $into; if {[dict exists $::motion::came .page]} { dict set ::motion::came .page from } } elseif {$from} { motion::from .page .bar.turn }
+    motion::out .page "array unset ::page::value; $then"
     variable trail {}
     variable rows {}
     screen::layout
@@ -147,6 +170,8 @@ proc page::Make {} {
     ztk::class .page.top add clear
     button .page.top.back -image icon-back -width 44 -height 44 -command page::back
     ztk::accessible .page.top.back -name Back
+    # The first page has the sign of its button in the menu.
+    label .page.top.sign
     label .page.top.title -anchor w
     ztk::class .page.top.title add title
     button .page.top.close -image icon-close -width 44 -height 44 -command page::close
@@ -173,7 +198,11 @@ proc page::Make {} {
     pack .page.top.close -side right
     pack .page.top.title -side left -padx {19 4}
     bind .page.view <Configure> {+page::Wrap; screen::Field}
-    motion::pull {.page.top .page.top.title} .page page::close
+    motion::pull {.page.top .page.top.title .page.top.sign} .page page::close
+    foreach w {.page.top.title .page.top.sign} {
+        bind $w <Button-1> {+set ::page::press %Y}
+        bind $w <ButtonRelease-1> {+page::Title %Y}
+    }
     Turn
 }
 
@@ -244,7 +273,8 @@ proc page::Fill {} {
     if {$title ne ""} { set name [{*}$title {*}$args] }
     if {[Beside] && !$deep} { set name Settings }
     # The first page of the setup has a page before it too.
-    if {$guide ne ""} { set deep 1 }
+    variable home
+    if {$guide ne "" || $home} { set deep 1 }
     set word [expr {$guide eq "" ? "" : [{*}[dict get $guide close] [lindex $trail end 0]]}]
     if {[.page.top.close cget -text] ne $word} {
         # With a text, the two sizes are characters and lines, and the class has them.
@@ -254,9 +284,17 @@ proc page::Fill {} {
         ztk::accessible .page.top.close -name [expr {$word eq "" ? "Close" : $word}]
     }
     if {[.page.top.title cget -text] ne $name} { .page.top.title configure -text $name }
-    # The sign of the button begins where the words of the rows begin.
-    if {$deep} { pack .page.top.back -side left -before .page.top.title } else { pack forget .page.top.back }
-    pack configure .page.top.title -padx [list [expr {$deep ? 4 : 19}] 4]
+    set sign [expr {!$home ? "" : [dict getdef {Charts charts "Boat data" signal Settings settings Table ships} [lindex $trail 0 0] ""]}]
+    # A page out of the menu, and each page behind it, has the sign of the button that a
+    # person pressed, so the title stays in its place from one page to the next. The sign
+    # begins where the words of the rows begin.
+    pack forget .page.top.back .page.top.sign
+    if {$deep} { pack .page.top.back -side left -before .page.top.title }
+    if {$sign ne ""} {
+        .page.top.sign configure -image icon-$sign
+        pack .page.top.sign -side left -padx [list [expr {$deep ? 4 : 19}] 0] -before .page.top.title
+    }
+    pack configure .page.top.title -padx [list [expr {$sign ne "" ? 10 : $deep ? 4 : 19}] 4]
     Wrap
 }
 
@@ -322,6 +360,7 @@ proc page::Place {x y width height is} {
     set high [expr {$sheet && ![letters::huge] ? min($height, 720) : $height}]
     place .page -y [expr {$sheet ? $y + $height - $high : $y}] -height $high
     motion::in .page [expr {$sheet ? "sheet" : "side"}]
+    menu::Fly
 }
 
 proc page::Need {} {
@@ -430,11 +469,21 @@ proc page::Control {w control} { grid $control -row 0 -column 1 -columnspan 1 -r
 # A press on the words does what the control of the row does.
 proc page::Words {w control} {
     foreach l [list $w $w.name $w.sub] {
+        bind $l <Button-1> {page::Light %W}
         bind $l <ButtonRelease-1> [list page::Press $control %W %x %y]
     }
 }
+# The row of W lights up for a moment. A finger that taps on a page that scrolls gives
+# its press after the lift, so the light has its own time.
+proc page::Light {w} {
+    if {![regexp {^\.page\.(?:view|foot)\.rows\.r\d+} $w row]} return
+    ztk::class $row add lit
+    after 160 [list page::Dark $row]
+}
+proc page::Dark {row} { if {[winfo exists $row]} { ztk::class $row remove lit } }
+proc page::Inside {w x y} { expr {$x >= 0 && $y >= 0 && $x < [winfo width $w] && $y < [winfo height $w]} }
 proc page::Press {control w x y} {
-    if {$x >= 0 && $y >= 0 && $x < [winfo width $w] && $y < [winfo height $w]} { $control invoke }
+    if {[Inside $w $x $y]} { $control invoke }
 }
 
 proc page::on {name sub is command {more ""}} {
@@ -612,7 +661,7 @@ proc page::state {name sub text sign {command ""}} {
     Set $w.word $text
     $w.word configure -image [dict get {good icon-dot bad icon-alarm off icon-ring none ""} $sign]
     ztk::class $w.word [expr {$sign eq "bad" ? "add" : "remove"}] badtext
-    if {$command ne ""} { foreach l [list $w $w.name $w.sub $w.word] { bind $l <ButtonRelease-1> $command } }
+    if {$command ne ""} { foreach l [list $w $w.name $w.sub $w.word] { bind $l <Button-1> {page::Light %W}; bind $l <ButtonRelease-1> "if {\[page::Inside %W %x %y]} { $command }" } }
 }
 
 proc page::parts {counts} {
@@ -761,7 +810,7 @@ proc page::Wrap {} {
     if {![shown] || ![winfo exists .page.view.rows]} return
     set all [winfo width .page.view]
     if {$all < 100} return
-    set room [expr {[winfo width .page] - [winfo reqwidth .page.top.close] - ([winfo manager .page.top.back] eq "" ? 25 : 66)}]
+    set room [expr {[winfo width .page] - [winfo reqwidth .page.top.close] - ([winfo manager .page.top.back] eq "" ? 25 : 66) - ([winfo manager .page.top.sign] eq "" ? 0 : [winfo reqwidth .page.top.sign] + 14)}]
     if {[.page.top.title cget -wraplength] != $room} { .page.top.title configure -wraplength $room -justify left }
     letters::whole .page.top.title $room 20
     foreach w [dict values $rows] {

@@ -260,7 +260,9 @@ test window.grid-1 {on each page, words begin at one margin, and controls end at
             drive::Settle
             # The button has space around its sign, so it ends nearer to the edge.
             if {[right .page.top.close] != 2} { lappend out "$size $page close" }
-            if {[winfo rootx .page.top.title] - [winfo rootx .page] != 21 && [winfo manager .page.top.back] eq ""} { lappend out "$size $page title" }
+            # The first page has the sign of its button before its title.
+            set first [expr {[winfo manager .page.top.sign] eq "" ? ".page.top.title" : ".page.top.sign"}]
+            if {[winfo rootx $first] - [winfo rootx .page] != 21 && [winfo manager .page.top.back] eq ""} { lappend out "$size $page title" }
             foreach w [winfo children .page.view.rows] {
                 foreach part {name sub text} {
                     if {[winfo exists $w.$part] && [winfo ismapped $w.$part] && [winfo rootx $w.$part] - [winfo rootx $w] != 20} { lappend out "$size $page $w.$part" }
