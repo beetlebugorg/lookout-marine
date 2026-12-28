@@ -580,10 +580,17 @@ proc demo::Aim {lat lon} {
     for {set i 0} {$i < 4} {incr i} {
         Still
         lassign [Away $lat $lon] dx dy
-        # On the cross itself a tap opens the report, and that is what comes next.
+        # On the cross itself a tap opens the report, and that is what comes next. The
+        # cross stands above the middle, as the bar is over the chart. A place that is
+        # only near it can have another name in the line: a short drag brings it there.
+        lassign [hud::Middle] cx cy
         set px [expr {[winfo width .chart] / 2.0 + $dx}]
         set py [expr {[winfo height .chart] / 2.0 + $dy}]
-        if {[aim::on $px $py] && $::hud::shown} break
+        if {[aim::on $px $py] && $::hud::shown} {
+            if {hypot($px - $cx, $py - $cy) < 12} break
+            do-move $lat $lon .5 [list [expr {$cx - [winfo width .chart] / 2.0}] [expr {$cy - [winfo height .chart] / 2.0}]]
+            continue
+        }
         # A tap brings the place under the cross. The finger counts from the window,
         # and the chart can begin below a title bar.
         lassign [Hand] x y
