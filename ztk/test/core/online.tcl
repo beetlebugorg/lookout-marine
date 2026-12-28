@@ -115,6 +115,31 @@ if {$start eq "first"} {
     check "another chart with the same names in it shows its own tiles" {$seen eq {1 1 1 1}}
     lookout::online remove $server/red.json
 
+    # The points of the colors in COLORS, and the height of each patch of the last one
+    proc paint {colors} {
+        set photo [image create photo -data [ztk::snapshot .chart]]
+        set rows [$photo data]
+        image delete $photo
+        foreach c $colors { set n($c) 0 }
+        set high 0
+        set run 0
+        foreach row $rows {
+            foreach c $colors { incr n($c) [set some [llength [lsearch -all -exact $row $c]]] }
+            if {$some} { incr run } else { set run 0 }
+            set high [expr {max($high, $run)}]
+        }
+        list {*}[lmap c $colors { set n($c) }] $high
+    }
+    online::Select $server/signs.json
+    until {[S active] eq "$server/signs.json"}
+    lookout::chart go 10 54 -zoom 12
+    check "a chart with signs: buoys, piles, borders, and names" {[until {[tcl::mathop::> [tcl::mathfunc::min {*}[lrange [set ::painted [paint {#ff0000 #0000ff #000000 #00ff00}]] 0 3]] 100]}]}
+    # A capital has 0.71 of the 48 points of its text. With letters of another
+    # size it was 45 points high.
+    check "its names have the size of the style" {[until {[set ::high [lindex [paint {#00ff00}] end]] >= 31 && $high <= 36}]}
+    puts "   $painted $high"
+    lookout::online remove $server/signs.json
+
     online::Select $server/broken.json
     check "tiles that do not come: the app says so" {[until {[string match "Parts of this chart are missing*" [.credit cget -text]]}]}
     online::Select $server/style.json

@@ -329,6 +329,9 @@ pub const Host = struct {
         var built = cstyle.build(inputs) catch return Error.StyleFailed;
         errdefer built.deinit();
         self.m.setStyleJson(built.json) catch return Error.StyleFailed;
+        // This style was made for the older rules of names and signs, and the
+        // chart keeps its look. An online chart follows the standard.
+        self.m.assets.old_layout = true;
         self.dropProvidedSources();
         self.style.deinit();
         self.style = built;
@@ -353,6 +356,7 @@ pub const Host = struct {
     /// borrowed for the call.
     pub fn setStyleJson(self: *Host, json: []const u8) Error!void {
         self.m.setStyleJson(json) catch return Error.StyleFailed;
+        self.m.assets.old_layout = false;
         self.style.deinit();
         self.reportDiagnostics();
         self.dropProvidedSources();
@@ -598,6 +602,7 @@ pub const Host = struct {
         self.m.setAssets(.{
             .sprite = if (self.sprite) |*s| s else null,
             .glyph_atlas = if (self.glyph_atlas) |*a| a else null,
+            .old_layout = self.m.assets.old_layout,
         });
         self.sheets_after = self.m.scene_generation;
     }
