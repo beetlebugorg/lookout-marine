@@ -303,7 +303,7 @@ proc page::Fill {} {
         }
     }
     variable typing
-    if {$foot ne "" && !$typing} { 
+    if {$foot ne "" && !$typing} {
         # In two parts the foot is below the left one, so the rows have the whole height.
         if {[Split]} { grid .page.foot -row 2 -column 0 -columnspan 1 -sticky ew } else { grid .page.foot -row 2 -column 0 -columnspan 3 -sticky ew }
         pack [expr {[Split] ? "forget" : "configure"}] .page.foot.line {*}[expr {[Split] ? "" : "-fill x -before .page.foot.rows"}]

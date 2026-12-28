@@ -1565,6 +1565,29 @@ test alarm.place-2 {the banner does not go away from under a finger} -body {
     lappend out [lindex [stands] 0]
 } -result {top foot}
 
+test alarm.page-1 {an alarm over an open page leaves the arrow, the title, and the cross of it free, and OK too} -body {
+    set bad {}
+    foreach {device size} {phone 390x844 phone 320x568 phone 667x375 computer 800x480 computer 844x390 computer 1280x800} {
+        foreach page {Settings Waters} {
+            screen_on $device
+            wm geometry . $size
+            drive::Settle
+            page::open Charts
+            page::go $page
+            drive::Settle
+            set ::core::alerts [list [danger 1 alarm]]
+            core::tell Alerts
+            drive::Settle
+            update
+            foreach w {.page.top.back .page.top.title .page.top.close .alert.r1.ok} {
+                set at [winfo containing [expr {[winfo rootx $w] + [winfo width $w] / 2}] [expr {[winfo rooty $w] + [winfo height $w] / 2}]]
+                if {$at ne $w} { lappend bad "$size $page $w is under $at" }
+            }
+        }
+    }
+    join $bad \n
+} -result {}
+
 test alarm.place-3 {a second alarm does not move the OK of the first one, and "no sound" is the last line} -body {
     set out {}
     foreach y {600 100} {

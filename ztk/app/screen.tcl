@@ -349,7 +349,9 @@ proc screen::Place {} {
     # It goes down for a higher name, and not up again before its answer.
     lassign [Kept $w $h] most tight
     set named [expr {max($most, [pick::shown] ? 0 : [hud::whathigh])}]
-    set first [expr {$covered ? $y0 : $y0 + $gap + ($named > $::hud::size ? ($::hud::size - 40) / 2 + $named : $::hud::size)}]
+    # On a page that has all of a small window it leaves the title and the cross free.
+    set head [expr {$covered && [page::Large] ? [winfo reqheight .page.top] + $gap : 0}]
+    set first [expr {$covered ? $y0 + $head : $y0 + $gap + ($named > $::hud::size ? ($::hud::size - 40) / 2 + $named : $::hud::size)}]
     set middle [expr {$x1 - $x0}]
     set across [expr {min(620, $middle)}]
     # At the foot it stands above the parts that are in its way. An open page of a

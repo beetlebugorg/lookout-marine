@@ -21,8 +21,9 @@ namespace eval menu {
     # The sign that goes to the title of a page, {IMAGE X Y}, and where it came from
     variable flight ""
     variable cell ""
-    # 1 when the card has all of a small window
+    # 1 when the card has all of a small window, and the size that its signs are for
     variable large 0
+    variable fits ""
     # 1 while the card comes again when the page is gone
     variable comes 0
 }
@@ -77,6 +78,7 @@ proc menu::Card {{land 0}} {
 # title, and a cross where that of a page is.
 proc menu::Cells {} {
     variable large [screen::small]
+    variable fits ""
     destroy {*}[winfo children .menucard]
     set night [expr {[::lookout::mariner get scheme] ne "day"}]
     set lines [list \
@@ -109,9 +111,8 @@ proc menu::Cells {} {
         set column 0
         foreach {id icon text} $line {
             set b .menucard.$id
-            button $b -image [Image $icon] -text $text -compound top -command [list menu::Do $id [dict get $does $id]]
+            button $b -image icon-$icon -text $text -compound top -command [list menu::Do $id [dict get $does $id]]
             ztk::class $b add nav
-            if {$large} { ztk::class $b add big }
             if {$id in {fit scale} && ![commands::can $id]} { $b configure -state disabled }
             grid $b -row $row -column $column -sticky nsew -ipadx 2 -ipady 3
             incr column
@@ -124,13 +125,32 @@ proc menu::Cells {} {
     foreach b [winfo children .menucard] { if {[winfo class $b] eq "Frame"} { raise $b } }
 }
 
-# The sign ICON in the size of the card
-proc menu::Image {icon} {
-    variable large
-    if {!$large} { return icon-$icon }
-    set size [expr {[winfo height .] < 440 ? 48 : 64}]
-    set name icon-$icon-$size
-    if {$name ni [image names]} { image create icon $name -data [icon-$icon cget -data] -size $size -stroke 1.7 -viewbox {0 0 24 24} }
+# The largest signs and words that the cells of a card with all of the window have room
+# for. Larger text leaves less for the signs, and no word is cut.
+proc menu::Fit {width height} {
+    variable fits
+    set now [list $width $height $::letters::now]
+    if {$fits eq $now} return
+    set fits $now
+    set cells [lmap b [winfo children .menucard] { if {[winfo class $b] ne "Button"} continue; set b }]
+    foreach {size big} {64 1 48 1 48 0 26 0} {
+        foreach b $cells {
+            $b configure -image [Image [Small [$b cget -image]] $size] -wraplength [expr {$width / 3 - 12}]
+            ztk::class $b [expr {$big ? "add" : "remove"}] big
+        }
+        update idletasks
+        if {![winfo exists .menucard.top]} return
+        set room [expr {($height - 2 - [winfo reqheight .menucard.top] - 2) / 3 - 6}]
+        if {[::tcl::mathfunc::max {*}[lmap b $cells { winfo reqheight $b }]] <= $room} return
+    }
+}
+
+# The sign NAME, such as icon-charts, in another size
+proc menu::Image {name size} {
+    if {$size == 26} { return $name }
+    set icon $name
+    set name $icon-$size
+    if {$name ni [image names]} { image create icon $name -data [$icon cget -data] -size $size -stroke 1.7 -viewbox {0 0 24 24} }
     return $name
 }
 
@@ -270,7 +290,8 @@ proc menu::stand {left top right bottom low} {
     variable large
     if {$large != [screen::small]} Cells
     if {$large} {
-        foreach b [winfo children .menucard] { if {[winfo class $b] eq "Button"} { $b configure -wraplength [expr {($right - $left) / 3 - 12}] } }
+        Fit [expr {$right - $left}] [expr {$low - $top}]
+        if {![shown]} return
         place .menucard -x $right -y $low -anchor se -width [expr {$right - $left}] -height [expr {$low - $top}]
         raise .menucard
         if {[winfo exists .alert]} { raise .alert }
