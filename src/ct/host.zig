@@ -488,6 +488,15 @@ pub const Host = struct {
         self.signs.again();
     }
 
+    /// Ask for each tile again, as charttable keeps the answer of a tile that failed. The
+    /// picture stays until the new tiles are here.
+    pub fn askAgain(self: *Host) void {
+        if (self.bound != .compositor) return;
+        self.tiles.forget();
+        _ = self.m.refreshSource(cstyle.source_name, self.tiles.provider.source()) catch return;
+        self.tiles.start();
+    }
+
     /// Show or hide every chart layer at once, leaving the tiles and the style
     /// where they are. A visibility diff, not a restyle: turning the chart back
     /// on costs a relayout and no refetch.

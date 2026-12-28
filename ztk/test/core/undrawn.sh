@@ -5,11 +5,16 @@ set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 t=$(mktemp -d)
 trap 'rm -rf "$t"' EXIT
+# A home of its own: with a saved view, the picture of the start stays until the chart is there.
+mkdir "$t/home"
+export HOME="$t/home" XDG_CONFIG_HOME="$t/home/config" XDG_DATA_HOME="$t/home/data" XDG_CACHE_HOME="$t/home/cache"
 cp "$2" "$t/"
 LOOKOUT_TILE_WAIT_MS=3000 "$1" "$here/undrawn.tcl" "$t/$(basename "$2")" 3000 "${3:-}"
 case $2 in *.000)
     cp "$2" "$t/"
-    LOOKOUT_TILE_WAIT_MS=3000 "$1" "$here/undrawn.tcl" "$t/$(basename "$2")" 3000 "${3:-}" gone ;;
+    LOOKOUT_TILE_WAIT_MS=3000 "$1" "$here/undrawn.tcl" "$t/$(basename "$2")" 3000 "${3:-}" gone
+    cp "$2" "$t/"
+    LOOKOUT_TILE_WAIT_MS=500 "$1" "$here/undrawn.tcl" "$t/$(basename "$2")" 500 "${3:-}" still ;;
 *)
     # The header and the directories stay whole, and each tile is damaged.
     python3 - "$2" "$t/bad.pmtiles" <<'END'

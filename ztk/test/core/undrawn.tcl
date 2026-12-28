@@ -1,8 +1,8 @@
 #: test view.undrawn-1 {the place of a chart that is still being drawn has gray ground with lines, then words, then the chart}
 # See undrawn.sh, which makes each tile wait for WAIT milliseconds. With a FOLDER the
 # picture of each step goes there, for a person. With GONE the file goes away after the
-# chart opened, and before its first tile, and then it comes back. With GONE as `bad`
-# the tiles of the file do not read.
+# chart opened, and before its first tile, and then it comes back. With GONE as `still`
+# nobody moves the map then. With GONE as `bad` the tiles of the file do not read.
 lassign $argv cell wait folder gone
 set argv {}
 source [file join [file dirname [file normalize [info script]]] ../../app/main.tcl]
@@ -74,10 +74,21 @@ if {$gone ne ""} {
     until {![lookout::chart building]}
     real 4000
     file rename $cell.kept $cell
+    if {$gone eq "still"} {
+        # Nobody moves the map, so it is Lookout that looks for the file.
+        check "still: the chart comes by itself" [until {[share #dfe2e5] < 0.02 && ![lookout::chart building]}]
+        check "still: the file is off the list" [until {[lookout::chart refused] == 0} 5000]
+        keep still
+        exit $failed
+    }
     lookout::chart go -76.45 38.955 -scale 12000 -ease false
     check "back: the chart takes the place of the ground" [until {[share #dfe2e5] < 0.02 && ![lookout::chart building]}]
     check "back: the file is off the list" [until {[lookout::chart refused] == 0} 5000]
     keep back
+    # The place that failed at first
+    lookout::chart go -76.4767 38.9736 -scale 12000 -ease false
+    check "back: the place that failed before has its chart" [until {[share #dfe2e5] < 0.02 && ![lookout::chart building]}]
+    keep back-first
     exit $failed
 }
 check "the chart is open" [until {[lindex [lookout::chart state] 0] eq "open"}]
