@@ -125,12 +125,17 @@ pub const Tiles = struct {
     holes: std.ArrayListUnmanaged(Hole) = .empty,
     /// Under `mu`, as `holes` is.
     failures: u32 = 0,
+    /// Goes up with each `forget`, under `mu`.
+    turn: u32 = 0,
     /// The step of the last answer of tile57, for the moment when the library is
     /// exchanged.
     step: std.atomic.Value(u8) = .init(0),
 
     /// A tile has other charts at another step of the scale.
     const Hole = struct { at: TileKey, step: u4 };
+
+    /// An ask in the hands of a worker, and the `turn` in which it took it.
+    const Job = struct { ask: Request, turn: u32 };
 
     pub fn init(alloc: std.mem.Allocator, engine_mu: *RwLock) Tiles {
         return .{
@@ -202,15 +207,18 @@ pub const Tiles = struct {
         self.mu.lock();
         self.queue.clearRetainingCapacity();
         self.holes.clearRetainingCapacity();
+        self.turn +%= 1;
         self.mu.unlock();
         self.provider.reset();
     }
 
-    /// Keep in mind whether the engine made this tile.
-    fn made(self: *Tiles, job: Request, ok: bool) void {
-        const at: Hole = .{ .at = .{ .z = job.z, .x = @intCast(job.x), .y = @intCast(job.y) }, .step = job.variant };
+    /// Keep in mind whether the engine made this tile. A late answer from before a
+    /// `forget` is about other charts: it neither makes nor removes a hole of now.
+    fn made(self: *Tiles, job: Job, ok: bool) void {
+        const at: Hole = .{ .at = .{ .z = job.ask.z, .x = @intCast(job.ask.x), .y = @intCast(job.ask.y) }, .step = job.ask.variant };
         self.mu.lock();
         defer self.mu.unlock();
+        if (job.turn != self.turn) return;
         for (self.holes.items, 0..) |h, i| if (std.meta.eql(h, at)) {
             if (ok) _ = self.holes.swapRemove(i);
             return;
@@ -306,7 +314,7 @@ pub const Tiles = struct {
         return self.queue.items.len != 0;
     }
 
-    fn take(self: *Tiles) ?Request {
+    fn take(self: *Tiles) ?Job {
         self.mu.lock();
         defer self.mu.unlock();
         if (self.queue.items.len == 0) return null;
@@ -314,10 +322,11 @@ pub const Tiles = struct {
         // mariner is looking at now are the ones at the end of the queue.
         const job = self.queue.pop() orelse return null;
         self.in_flight += 1;
-        return job;
+        return .{ .ask = job, .turn = self.turn };
     }
 
-    fn serve(self: *Tiles, job: Request) void {
+    fn serve(self: *Tiles, taken: Job) void {
+        const job = taken.ask;
         defer {
             self.mu.lock();
             self.in_flight -= 1;
@@ -347,7 +356,7 @@ pub const Tiles = struct {
         self.engine_mu.unlockShared();
         stats.add(t1 - t0, t2 - t1);
 
-        self.made(job, st == cc.TILE57_OK);
+        self.made(taken, st == cc.TILE57_OK);
         if (st != cc.TILE57_OK) {
             self.provider.respond(job.id, "", .failed);
             return;
@@ -406,6 +415,7 @@ test "tiles: a new composition forgets each ask, and the next one is new" {
 
     t.forget();
     try std.testing.expectEqual(@as(usize, 0), t.queue.items.len);
+    try std.testing.expect(job.turn != t.turn);
     t.serve(job); // the answer of before, late
     try std.testing.expect(src.fetch(src.ptr, arena.allocator(), held) == .not_ready);
     try std.testing.expectEqual(@as(usize, 1), t.enqueueAsks());
@@ -434,7 +444,7 @@ test "tiles: a tile that the engine could not make is a hole until it comes" {
     defer t.deinit();
     const all: Box = .{ .x0 = 0, .y0 = 0, .x1 = 1, .y1 = 1 };
     const east: Box = .{ .x0 = 0.5, .y0 = 0, .x1 = 1, .y1 = 1 };
-    const job: Request = .{ .id = 1, .z = 4, .x = 3, .y = 5 };
+    const job: Tiles.Job = .{ .ask = .{ .id = 1, .z = 4, .x = 3, .y = 5 }, .turn = 0 };
     try std.testing.expect(!t.holeIn(all, 4, 14, 0));
     t.made(job, false);
     t.made(job, false);
@@ -443,7 +453,7 @@ test "tiles: a tile that the engine could not make is a hole until it comes" {
     // At another scale the tile has other charts.
     try std.testing.expect(!t.holeIn(all, 4, 14, 1));
     var other = job;
-    other.variant = 1;
+    other.ask.variant = 1;
     t.made(other, true);
     try std.testing.expect(t.holeIn(all, 4, 14, 0));
     t.made(job, true);
@@ -451,6 +461,16 @@ test "tiles: a tile that the engine could not make is a hole until it comes" {
     // Another library: its tiles are all new.
     t.made(job, false);
     t.forget();
+    try std.testing.expect(!t.holeIn(all, 4, 14, 0));
+    // A late answer about the charts of before makes no hole here, and removes none.
+    t.made(job, false);
+    try std.testing.expect(!t.holeIn(all, 4, 14, 0) and t.failed() == 2);
+    var next = job;
+    next.turn = 1;
+    t.made(next, false);
+    t.made(job, true);
+    try std.testing.expect(t.holeIn(all, 4, 14, 0));
+    t.made(next, true);
     try std.testing.expect(!t.holeIn(all, 4, 14, 0));
 }
 
@@ -480,7 +500,7 @@ test "tiles: an ask has the step of its view" {
         try std.testing.expect(src.fetch(src.ptr, arena.allocator(), .{ .z = 5, .x = 9, .y = 12, .variant = step }) == .not_ready);
     }
     try std.testing.expectEqual(@as(usize, 2), t.enqueueAsks());
-    try std.testing.expectEqual(@as(u4, 4), t.take().?.variant);
-    try std.testing.expectEqual(@as(u4, 3), t.take().?.variant);
+    try std.testing.expectEqual(@as(u4, 4), t.take().?.ask.variant);
+    try std.testing.expectEqual(@as(u4, 3), t.take().?.ask.variant);
     t.in_flight = 0;
 }
