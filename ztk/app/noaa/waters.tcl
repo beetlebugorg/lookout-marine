@@ -37,7 +37,7 @@ namespace eval noaa {
 
 page::define Waters noaa::Page noaa::Title
 page::define Terms noaa::Terms noaa::Title
-set ::page::large {Waters 1 Terms 0}
+lappend ::page::parts Waters
 
 proc noaa::Title {} { return "Charts from NOAA" }
 

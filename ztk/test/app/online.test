@@ -139,7 +139,7 @@ test online.gallery-3 {each control has a name and room for a finger} -body {
     lappend out [drive::unnamed] [small]
 } -result {{} {} {} {} {} {}}
 
-test hud.credit-1 {the credit is on the chart while it shows, also with a page or a report open} -body {
+test hud.credit-1 {the credit is on the chart while it shows, also with a report open, and with a page that leaves some of the chart in sight} -body {
     set out {}
     foreach device {phone computer} {
         screen_on $device {*}$::harbor
@@ -147,8 +147,9 @@ test hud.credit-1 {the credit is on the chart while it shows, also with a page o
         lappend out [.credit cget -text] [word .credit]
         page::open Charts
         drive::Settle
-        lappend out [word .credit]
+        lappend out [expr {$device eq "phone" ? [winfo manager .credit] : [word .credit]}]
         page::close
+        drive::Settle
         pick::Show {{class LIGHTS name "Thomas Point" rows {}}} -76.4663 38.9702
         drive::Settle
         lappend out [word .credit]

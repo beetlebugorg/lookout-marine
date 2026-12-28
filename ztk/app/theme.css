@@ -126,6 +126,8 @@ Frame.away { opacity: 0.35; }
 Frame.gap { background: var(--go); border-radius: 2px; }
 /* A button with its word below the icon, in the card of a resting finger */
 Button.nav { min-width: 84px; min-height: 60px; font-size: 13px; border-radius: 6px; }
+/* The same in a card that has all of a small window */
+Button.nav.big { font-size: 16px; }
 Button.five { min-width: 56px; min-height: 56px; padding: 0; }
 :root.slim Button.five { font-size: 12px; }
 Button.north { font-size: 14px; }

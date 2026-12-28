@@ -819,7 +819,7 @@ proc motion::Edge {w {p ""}} {
     dict set cards $w last [place info $w]
 }
 
-# The row of W that takes the free height keeps the height of the end.
+# The rows of W that take the free height keep the height of the end.
 proc motion::Freeze {w} {
     variable cards
     variable came
@@ -857,7 +857,7 @@ proc motion::Freeze {w} {
     set free [dict get $cards $w place -height]
     if {$free eq ""} { set free [winfo reqheight $w] }
     for {set i 0} {$i < $rows} {incr i} {
-        if {[grid rowconfigure $w $i -weight] > 0} { set row $i; continue }
+        if {[grid rowconfigure $w $i -weight] > 0} { lappend row $i; continue }
         set high 0
         foreach c [grid slaves $w -row $i] {
             if {[dict get [grid info $c] -rowspan] > 1} continue
@@ -868,10 +868,10 @@ proc motion::Freeze {w} {
     }
     dict set cards $w row $row
     if {$row eq ""} return
-    grid rowconfigure $w $row -weight 0 -minsize [expr {max(1, $free - 2)}]
+    foreach i $row { grid rowconfigure $w $i -weight 0 -minsize [expr {max(1, ($free - 2) / [llength $row])}] }
     # A part that scrolls can hold more than fits. It asks for no height on the way, or
     # the row is higher than at the end, and the last picture jumps.
-    foreach c [Scrolls $w $row] { flex propagate $c 0; $c configure -height 1 }
+    foreach i $row { foreach c [Scrolls $w $i] { flex propagate $c 0; $c configure -height 1 } }
 }
 
 # The parts in the row ROW of W that have rows of their own and scroll
@@ -881,9 +881,9 @@ proc motion::Thaw {w} {
     variable cards
     foreach i [dict getdef [dict get $cards $w] cols ""] { grid columnconfigure $w $i -weight 1 -minsize 0 }
     set row [dict get $cards $w row]
-    if {$row ne ""} {
-        grid rowconfigure $w $row -weight 1 -minsize 0
-        foreach c [Scrolls $w $row] { flex propagate $c 1; $c configure -height 0 }
+    foreach i $row {
+        grid rowconfigure $w $i -weight 1 -minsize 0
+        foreach c [Scrolls $w $i] { flex propagate $c 1; $c configure -height 0 }
     }
     variable came
     if {[dict getdef $came $w ""] eq "line"} { grid columnconfigure $w 0 -weight 1 -minsize 0 }

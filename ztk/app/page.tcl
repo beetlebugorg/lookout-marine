@@ -52,9 +52,9 @@ namespace eval page {
     # The pages from the first one to the open one, each {NAME ARGUMENT ...}
     variable trail {}
     variable wide 0
-    # The pages that have the whole of a small window, each with 1 when it has a part
-    # beside its rows there, and how the open page stands now
-    variable large {}
+    # The pages that have a part beside their rows on a small window, and how the open
+    # page stands now
+    variable parts {}
     variable stands {}
     # The height that all rows need
     variable need 0
@@ -146,15 +146,14 @@ proc page::Show {way was} {
     screen::layout
 }
 
-# 1 when the open page has the whole window: a small one has no room for a map or a long
-# list beside the chart.
+# 1 when the open page has the whole window: a small one has no room for a list beside
+# the chart.
 proc page::Large {} {
-    variable large
     variable trail
-    expr {[dict exists $large [lindex $trail end 0]] && (!$::screen::wide || [winfo height .] < 600)}
+    expr {$trail ne "" && [screen::small]}
 }
 # 1 when such a page has a part at the left of its rows: the window is low and wide.
-proc page::Split {} { variable large; variable trail; expr {[Large] && [dict get $large [lindex $trail end 0]] && $::screen::wide && [winfo width .] >= 720 && ![letters::huge]} }
+proc page::Split {} { variable parts; variable trail; expr {[Large] && [lindex $trail end 0] in $parts && $::screen::wide && [winfo width .] >= 720 && ![letters::huge]} }
 proc page::beside {key} {
     set w .page.beside
     if {[winfo exists $w]} { return [list $w 0] }

@@ -225,6 +225,10 @@ proc screen::Glide {status at args} {
 
 # ---- The places
 
+# 1 on a phone, and on a window as low as that of a screen of 7 inches: the menu and the
+# pages have all of it.
+proc screen::small {} { variable wide; expr {!$wide || [winfo height .] < 600} }
+
 proc screen::layout {} {
     variable due
     # Many parts can ask in one turn.
@@ -429,7 +433,7 @@ proc screen::Place {} {
     set line [list $x $y0]
     if {[page::shown] || [pick::shown]} hold::close
     hold::stand $x0 $y0 $x1 $above
-    menu::stand $x0 $y0 $x1 $above
+    menu::stand $x0 $y0 $x1 $above $y1
     if {[page::shown]} { Page $x0 $y0 $x1 $y1 $w $h [expr {[alarm::low] || !$::hud::narrow ? $above : $above + $lift}] $under }
     hud::cross .chart -top [expr {$rest ? ($top > $first ? $top : $y0) : max($top, $y0 + $::hud::size)}] -bottom [expr {$h - $above - $lift}]
     # In a low window the report stands beside the cross. The line is no wider than
@@ -507,7 +511,8 @@ proc screen::Picture {x0 x1 low} {
 # The credit of an online chart: above LOW, or above the label of the picture.
 proc screen::Credit {x0 x1 low} {
     variable gap
-    if {[.credit cget -text] eq ""} { place forget .credit; return }
+    # A page that has all of a small window leaves no chart to say the credit of.
+    if {[.credit cget -text] eq "" || ([page::shown] && [page::Large])} { place forget .credit; return }
     if {[winfo manager .picture] ne ""} { set low [expr {min($low, [dict get [place info .picture] -y] - [winfo reqheight .picture] - $gap)}] }
     # The buttons at the right stay free.
     .credit configure -wraplength [expr {max(120, min(360, $x1 - $x0 - $::hud::size - 2 * $gap))}]
@@ -755,7 +760,7 @@ proc screen::beside {} {
     variable edge
     variable gap
     variable wide
-    if {!$wide} { return "" }
+    if {!$wide || [page::Large]} { return "" }
     # The page stands at the right. A report needs 370 points at its left, beside
     # the compass. The answer is where that room ends.
     set x [expr {[dict get [place info .page] -x] - $gap}]
