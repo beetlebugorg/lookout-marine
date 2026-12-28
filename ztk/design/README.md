@@ -52,3 +52,7 @@ The pictures above are the design, drawn before the app. These two scripts take 
 ## Not checked
 
 Sunlight, wet hands, and a real device. The light descriptions and the depth numbers overlap on a phone. That is the drawing of the chart in tile57, and not this screen.
+
+## The pictures of the guide
+
+`guide.sh` takes them with the real app, a made-up boat, and made-up ships, and with no window. Each one is the whole window, in one of two sizes: `desktop`, or `phone` for small screens. The count of new editions in `new-editions` is made up too.

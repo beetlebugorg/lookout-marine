@@ -15,7 +15,7 @@ too old.
 With one switch, Lookout gets the charts of NOAA for the place on your screen, and new
 editions of the NOAA charts that you have. It is off until you switch it on.
 
-1. Press **Charts** in the bar, and then **Charts from NOAA**.
+1. Press the three lines in the bar, then **Charts**, and then **Charts from NOAA**.
 2. Switch on **Charts of the place I look at**. The first time, read the three rules of
    NOAA and press **I agree**.
 3. Move the chart to your harbor, and zoom in. When the chart rests, Lookout gets what is
@@ -29,6 +29,21 @@ wide charts of all other waters of the United States come too.
 :::warning A place that you did not look at has no detailed chart
 There is no network at sea. Before you leave, get the whole water, as in the next section.
 :::
+
+### Seeing where a better chart is missing
+
+A thin violet outline on the chart marks a place where NOAA has a chart with more detail
+than the one you see. The words at the outline say what happens with it:
+
+- **Better chart on its way:** Lookout is getting it. The outline goes when the chart is
+  there.
+- **Better chart not here:** nothing is getting it, for example because there is no
+  network or the switch is off. The chart that you see can lack a danger there. Do not
+  steer by it.
+
+The outline also shows when the switch is off, as soon as the list of NOAA is on your
+device. With no list there is no outline, so its absence does not prove that you have the
+best chart.
 
 ### Knowing what it costs on the network of a phone
 
@@ -64,8 +79,12 @@ at** off, and set **Look for new editions** to **Never**.
 
 ## Choosing your waters
 
-Press **Charts** in the bar, and then **Charts from NOAA**. Under **Get a water before you
-leave**, press your water on the map, or its name in the list. The line at the bottom says what the choice costs.
+Press the three lines in the bar, then **Charts**, and then **Charts from NOAA**. Under
+**Get a water before you leave**, press your water on the map, or its switch in the list.
+The line at the bottom shows the number of charts and the size.
+
+When you have charts from NOAA, the page **Charts** has them in the list, with the name
+**NOAA**. Press this name to open **Charts from NOAA** again.
 
 | Water | Charts | Download |
 |---|---|---|
@@ -96,7 +115,7 @@ needs no connection for these charts.
 Press **Get them**, read the three rules of NOAA, and press **I agree**. Lookout
 then makes its own chart from each file. The wide charts come first.
 
-![The coast from New Jersey to North Carolina, with boxes over the harbors that are not ready yet](../img/charts-coming.webp)
+![The Chesapeake Bay, with orange boxes over the charts that are not ready yet](../img/charts-coming.webp)
 
 - **After some seconds, you see the whole coast.** The harbors come into it, one after
   the other.
@@ -126,17 +145,17 @@ light or a wreck. Lookout fetches both in the same way.
 
 ![The page Charts from NOAA with the button Get 3 new editions](../img/new-editions.webp)
 
-1. Open **Charts from NOAA**.
+1. Open **Charts**, and press **NOAA** in the list.
 2. Choose **Each day** or **Each start** under **Look for new editions**. It is on
    **Each day** when you install Lookout.
-3. When the line at the top of the chart says **NOAA has new editions**, press it.
+3. When the status line, at the foot of the bar, shows **NOAA has new editions**, press it.
 4. Press the blue button, such as **Get 3 new editions**.
 
 Lookout fetches only the charts that changed, so three charts take some seconds. You
 can use the chart meanwhile.
 
 The line also comes at the next start, and without the internet, until you have the new
-editions. It cannot know what NOAA did after the last look. The page says when that was,
+editions. The page shows the time of the last look,
 such as **The app looked today at 08:14**. Read this date before a passage.
 
 :::warning No message does not mean that your charts are new
@@ -146,13 +165,14 @@ charts, you must look for new editions yourself.
 
 ## Knowing what an old chart means
 
-Lookout has four messages about a chart that you must not trust.
+Lookout has five messages about a chart that you must not trust.
 
-| Lookout says | What it means | What to do |
+| Message | What it means | What to do |
 |---|---|---|
 | **NOAA has new editions** | NOAA changed the chart after you got it. A new wreck or a moved buoy can be missing | Press the line, and then the blue button, such as **Get 3 new editions** |
 | **NOAA has withdrawn charts** | NOAA does not list the chart any more. It gets no updates | Press the line. When NOAA has a chart in its place, press **Get them** at the foot of the page. Leave the water switched on: a press on it switches it off |
 | **Old charts can miss a danger** | A newer file is in your folder, or an older Lookout made the chart | Press the line, press the name of the folder, and then the blue button, such as **Get 2 files ready**. With no such button, the source files are gone: get these charts again |
+| **1 chart lacks an update**, on the page **Charts** | The file of an update is damaged or missing. The status line shows **Old charts can miss a danger** | Press the name of the folder to see which chart it is. Get its files again and add them. For charts from NOAA, press **Get all of them again** on that page |
 | **2 files not ready**, on the page **Charts** | Lookout made no chart from these files yet | Press the name of the folder, and then **Get 2 files ready** |
 
 With **Charts of the place I look at** switched on, Lookout gets new editions by itself, and
@@ -169,7 +189,7 @@ ends in `.000`, with its updates as `.001`, `.002`, and so on. Add the whole fol
 that the updates come too.
 
 For a new update, copy its file beside the `.000` file of the same name. At the next
-start, Lookout says **Old charts can miss a danger**. Get the file ready, and the update
+start, Lookout shows **Old charts can miss a danger**. Get the file ready, and the update
 is in the chart.
 
 :::warning Lookout does not look for updates of these charts

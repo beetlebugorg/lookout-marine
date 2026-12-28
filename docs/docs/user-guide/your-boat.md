@@ -18,9 +18,8 @@ than about 9 mm on the screen.
 Two lines run out of it.
 
 - **The heading line** is short and always has the same length. It shows where the
-  bow points, from the compass. At anchor it goes, and also when
-  the boat stands still over the ground against a current, so that it does not read as a
-  way that the boat makes. It comes back at one knot.
+  bow points, from the compass. It goes when the boat lies
+  still over the ground, and comes back at one knot.
 - **The course line** has a small circle on its end. It shows your way over the
   ground, from the GPS. It reaches as far as you travel in six minutes: at one knot it
   is as long as the heading line, and longer when you go faster. To change the six
@@ -33,7 +32,7 @@ the angle between them is your drift.
 A magnetic compass is enough. Lookout adds the variation that your GPS or your Signal
 K server sends, and shows the true heading. If nobody sends the variation, Lookout
 does not guess one: the boat then behaves as with no compass, and the line of **Own
-ship** under **Plugins** says "magnetic compass, no variation". A GPS that sends the
+ship** under **Plugins** shows "magnetic compass, no variation". A GPS that sends the
 variation, or a compass with the variation set in it, ends that.
 
 With no compass on the boat, the hull and both lines follow the course over
@@ -63,8 +62,10 @@ The track is not saved. It begins empty each time the app starts.
 ## Holding the boat on the screen
 
 Press **Back to boat**, and the chart follows your boat. The boat then stays in the
-lower part of the screen, so you see more of the water ahead. The button becomes a
-round one while the chart follows.
+lower part of the screen, so you see more of the water ahead.
+
+The button has the outline of a boat, and it stands at the left end of the bar. While the
+chart follows, it is quiet, and a press ends it.
 
 Drag the chart, and it stops following. Zoom, and it goes on.
 
@@ -76,8 +77,7 @@ up, and goes on turning with your boat. Press the compass again for north up.
 ## Losing the position and getting it back
 
 If no position arrives for five seconds, the boat turns into an open outline at the
-last place that it reported. Its two lines go, as nobody knows where it points or goes
-now. The bar says how long there has been no position.
+last place that it reported. Its two lines go. The bar shows how long there has been no position.
 
 **The open outline is not where you are.** It is where you were. It stays until a new
 position comes, also after you press OK on the alarm. It goes when you change or switch

@@ -30,11 +30,12 @@ state failed path /nothing done 0 total 0 chart {} reason {there is no chart in 
 |---|---|---|
 | `list` | State | A dict for each set: a file or a folder with charts |
 | `charts` | State | The paths of all charts that are on, for `lookout::chart open` |
+| `boxes` | State | The area of each chart of `charts`, in the same order, as `{WEST SOUTH EAST NORTH}`. An empty one is not known yet |
 | `add PATH` | Action | Puts prepared charts on the list |
 | `switch PATH BOOL` | Action | Turns a set on or off |
 | `remove PATH` | Action | Takes the set off the list, and deletes the charts that Lookout prepared from it. The files of the person stay |
 
-A set has `path`, `name`, `on`, `read`, and `size`, and the counts `charts`, `pictures`, `unprepared`, `refused`, and `outdated`. `noaa` is 1 for the set that `lookout::noaa` loads, and `bands` counts the charts of each kind. While `read` is 0, Lookout still reads the set and its counts are old.
+A set has `path`, `name`, `on`, `read`, and `size`, and the counts `charts`, `pictures`, `unprepared`, `refused`, and `outdated`. `incomplete` has the names of the prepared charts that lack an update, and `made` is the folder of the charts that Lookout made of the set. `noaa` is 1 for the set that `lookout::noaa` loads, and `bands` counts the charts of each kind. While `read` is 0, Lookout still reads the set and its counts are old.
 
 The library does not open a chart. The event `<<LookoutLibrary>>` also comes for each step of the work, so open them only when the list is a new one:
 
@@ -60,6 +61,9 @@ bind . <<LookoutLibrary>> {
 | `apply IDS ?-again BOOL?` | Action | Makes the device have the charts of these waters, **and no other charts from NOAA** |
 | `update` | Action | Loads the new editions |
 | `check never`, `check start`, `check daily` | Action | When to look for new editions |
+| `looks BOOL` | Action | Keeps the choice of the user, if charts for the view load by themselves. The key `looks` of `state` has it |
+| `look BOOL` | Action | Looks at the view of now, after each move of the chart. With 1, the charts that it lacks load. With 0, nothing loads, and `lacks` still counts them |
+| `saves BOOL` | Action | 1 on a network that costs money. Lookout does not look for new editions by itself then |
 | `stop` | Action | Ends the work |
 | `loader CMD`, `give ID BYTES STATUS DONE` | Action | The network, see below |
 
@@ -70,7 +74,25 @@ id d5 name Mid-Atlantic box {-78.5 33.8 -73.4 40.6} panel states
 error {there is no catalogue yet}
 ```
 
-`state` has `catalog`, which is 1 when the list of NOAA is there, and `reading` and `problem` about the list. `work` is `none`, `running`, `done`, `empty`, `stopped`, `failed`, or `refused`, and `reason` says why. `done` and `total` count the files, `bytes` and `size` the download, and `prepared` and `toprepare` the charts that Lookout makes of them. `left` is about how many seconds are left, or -1 when nobody can tell. `waits` is 1 when the download had no byte for ten seconds.
+`state` has `catalog`, which is 1 when the list of NOAA is there, and `reading` and `problem` about the list. `work` is `none`, `running`, `done`, `empty`, `stopped`, `failed`, or `refused`, and `reason` has the cause. `done` and `total` count the files, `bytes` and `size` the download, and `prepared` and `toprepare` the charts that Lookout makes of them. `left` is about how many seconds are left, or -1 when nobody can tell. `waits` is 1 when the download had no byte for ten seconds.
+
+`look` tells what the charts that load by themselves do: `off`, `done`, `getting`, `network` when NOAA does not answer, `store` when this device cannot keep a chart, `refused`, `stopped`, or `full`. `lacks` counts the charts that the view still needs, `again` has the seconds until the next try, and `own` is 1 when nobody ordered the work of now.
+
+`waters` has a dict for each water:
+
+| Key | What it has |
+|---|---|
+| `charts` | How many charts NOAA has for it |
+| `here` | How many of them draw on this device |
+| `chosen` | 1 when the user chose this water |
+| `newer` | Of `here`, how many have a newer edition or update at NOAA |
+| `waiting` | Of `here`, how many still draw an old edition while the new file is on the device |
+| `older` | Of `here`, how many an older version of Lookout made. Lookout makes them again |
+| `ahead` | Of `here`, how many are newer than the last list of NOAA |
+| `unknown` | Of `here`, how many state no edition, so that nobody can compare them |
+| `same` | When NOAA answered last, in seconds, if each chart of `here` is the one of that answer. 0 in every other case |
+
+Show "Same as NOAA on 25 December" only with a `same` above 0. It stays as it is when a later question to NOAA fails.
 
 ## Showing a map from a link
 
@@ -88,7 +110,7 @@ Show the `credit` on the screen beside the map. The map services ask for it.
 
 ## Giving Lookout the network
 
-The chart opens no connection by itself. A script that uses `noaa` or `online` gives it a loader, and with no loader both say so in `problem`:
+The chart opens no connection by itself. A script that uses `noaa` or `online` gives it a loader, and with no loader both report it in `problem`:
 
 ```tcl
 % lookout::online add https://example.com/map.json

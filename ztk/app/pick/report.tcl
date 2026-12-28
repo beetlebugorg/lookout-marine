@@ -46,6 +46,8 @@ namespace eval pick {
     variable said ""
     variable next ""
     variable missed 0
+    # 1 when the report can lack a thing, as the charts of its place still opened
+    variable early 0
     # The words of a sailor for the short ones of a plugin
     variable words {
         SOG {Speed "%s"} COG {Course "%s"} HDG {Heading "%s"} Age {"Last report" "%s ago"}
@@ -60,6 +62,7 @@ proc pick::ask {x y {only ""}} {
     variable touched
     variable coming
     variable line $coming
+    variable early [chart::Waits]
     incr turn
     set touched [list $x $y]
     ::lookout::pick symbol $x $y -command [list pick::Symbol $turn $x $y $only]
@@ -71,6 +74,8 @@ proc pick::these {list lon lat x y} {
     variable touched [list $x $y]
     variable coming
     variable line $coming
+    # The answer is a moment old, and a chart can have come meanwhile.
+    variable early [expr {$::chart::rounds ne ""}]
     incr turn
     Show $list $lon $lat
 }
@@ -107,6 +112,7 @@ proc pick::Live {value} {
     variable symbol
     variable said
     variable missed 0
+    variable early 0
     set said $value
     Show [list [Thing $value]] [dict get $value lon] [dict get $value lat]
     set symbol [dict get $value id]
@@ -115,6 +121,70 @@ proc pick::Live {value} {
 
 # The same form as an object of the chart. How near a vessel comes stands first,
 # and a line that only repeats the title goes.
+# The words of the standard are British, and the app writes American: only in a name
+# of a row and in a value of a list of the standard, never in a text that the maker
+# of the chart wrote, as the name of a place.
+namespace eval pick {
+    variable american {Colour Color colour color Discoloured Discolored discoloured discolored Harbour Harbor harbour harbor Centreline Centerline centreline centerline}
+    variable listed {{yacht harbour/marina} {yacht harbor/marina} {fishing harbour} {fishing harbor} {service harbour} {service harbor} {historical artefacts} {historical artifacts}}
+}
+
+# The year of a notice has two digits: 50 to 99 are of the last century. The charts
+# of NOAA have notices from 1971 on.
+proc pick::Year {two} { expr {$two >= "50" ? "19$two" : "20$two"} }
+
+# The source of an object as the chart has it, in words for a sailor. It has four
+# parts: country, office, kind, and name. "12/25" in a notice is issue 12 of 2025,
+# and no date. A text of another form stays as it is: a chart of another country has
+# codes of its own.
+proc pick::Origin {text} {
+    # The charts write the kind and the words with large and small letters, and with
+    # spaces and commas where they like.
+    if {![regexp -nocase {^[A-Z]{2},[A-Z0-9]{2},(graph|reprt),\s*(.+)$} $text -> kind name]} { return $text }
+    set kind [string tolower $kind]
+    if {$kind eq "graph" && [regexp -nocase {^Chart (\S+)$} $name -> number]} { return "Paper chart $number" }
+    if {$kind eq "reprt"} {
+        if {[regexp -nocase {^(\d+)(?:st|nd|rd|th)?\s*CGD,?\s*LNM\s*(\d+)/(\d\d)$} $name -> district issue year]} {
+            return "Coast Guard District $district, Local Notice to Mariners [scan $issue %d] of [Year $year]"
+        }
+        if {[regexp -nocase {^LNM\s*(\d+)/(\d\d)$} $name -> issue year]} { return "Local Notice to Mariners [scan $issue %d] of [Year $year]" }
+        if {[regexp {^USCG Light List,?\s+(.+)$} $name -> volume]} { return "Coast Guard Light List, $volume" }
+    }
+    return "[expr {$kind eq "graph" ? "Drawing" : "Report"}] $name"
+}
+
+# The line below a report: the chart, the source, its date, and the scales. A short
+# fact stays in one piece, so the line breaks at a dot and leaves no word alone.
+proc pick::Foot {text} {
+    set facts {}
+    foreach fact [split [regsub -all {\s+\u00b7\s+} $text \u0001] \u0001] {
+        set fact [Origin $fact]
+        if {[string length $fact] <= 24} { set fact [string map [list " " \u00a0] $fact] }
+        lappend facts $fact
+    }
+    join $facts "\u00a0\u00b7 "
+}
+
+# The object THING of the chart with the words that a person reads
+proc pick::Plain {thing} {
+    variable american
+    variable listed
+    if {[dict exists $thing rows]} {
+        dict set thing rows [lmap r [dict get $thing rows] {
+            if {[dict exists $r label]} { dict set r label [string map $american [dict get $r label]] }
+            if {[dict exists $r value]} {
+                set parts [lmap v [split [dict get $r value] ,] { string trim $v }]
+                set known 0
+                foreach v $parts { incr known [dict exists $listed $v] }
+                if {$known} { dict set r value [join [lmap v $parts { expr {[dict exists $listed $v] ? [dict get $listed $v] : $v} }] ", "] }
+            }
+            set r
+        }]
+    }
+    if {[dict exists $thing footnote]} { dict set thing footnote [Foot [dict get $thing footnote]] }
+    return $thing
+}
+
 proc pick::Thing {value} {
     variable words
     set first {}
@@ -214,7 +284,7 @@ proc pick::Objects {mine at status value args} {
 
 proc pick::Show {list lon lat} {
     variable card
-    variable things $list
+    variable things [lmap thing $list { Plain $thing }]
     variable index 0
     variable place [list $lon $lat]
     variable fold 0
@@ -226,6 +296,37 @@ proc pick::Show {list lon lat} {
     if {[page::shown] && [screen::beside] eq ""} page::close
     ::lookout::chart pin report $lon $lat
     Fill
+    screen::layout
+    Whole
+}
+
+# The charts of the place are there now, so the report asks once more. What a person
+# reads stays where it is, as long as the chart still has it.
+proc pick::Whole {} {
+    variable early
+    variable turn
+    variable place
+    variable symbol
+    if {!$early || ![shown] || $symbol ne "" || [chart::Waits]} return
+    set early 0
+    ::lookout::pick at {*}$place -command [list pick::More $turn]
+}
+
+proc pick::More {mine status value args} {
+    variable turn
+    variable things
+    variable index
+    variable fold
+    variable card
+    if {$mine != $turn || $status ne "ok" || $value eq ""} return
+    set new [lmap thing $value { Plain $thing }]
+    if {$new eq $things} return
+    set now [lindex $things $index]
+    set things $new
+    # At the first thing a person sees what is the most important now.
+    set at [expr {$index ? max(0, [lsearch -exact $new $now]) : 0}]
+    set index $at
+    if {[lindex $new $at] eq $now} { Count } else { set fold 0; Fill }
     screen::layout
 }
 
@@ -334,7 +435,14 @@ proc pick::Fill {} {
     $t tag configure raw -font [letters 14]
     # An open fold begins at the top, so a person sees its data at once.
     $t yview [expr {$fold ? "data" : "1.0"}]
-    # What a press shows, so a person knows when all of them were there.
+    Count
+}
+
+# What a press shows, so a person knows when all of them were there
+proc pick::Count {} {
+    variable card
+    variable things
+    variable index
     $card.next configure -text "Next: [expr {($index + 1) % [llength $things] + 1}] of [llength $things]"
     Buttons
 }
@@ -496,7 +604,9 @@ proc pick::Buttons {} {
     variable wide
     grid forget $card.next $card.copy
     # A phone of 320 points has no room for the picture beside larger words.
-    $card.next configure -compound [expr {$wide < 300 && $::letters::now > 1.2 ? "none" : "left"}] -image [expr {$wide < 300 && $::letters::now > 1.2 ? "" : "icon-list"}]
+    set bare [expr {($wide < 300 && $::letters::now > 1.2) || [letters::huge]}]
+    $card.next configure -compound [expr {$bare ? "none" : "left"}] -image [expr {$bare ? "" : "icon-list"}]
+    letters::whole $card.next [expr {$wide - 76}] 17 bold \n
     # Beside "3 more here" the narrow form has room for the picture alone.
     set short [expr {$top && [llength $things] > 1}]
     if {[$card.copy cget -image] eq "icon-chosen"} {
@@ -563,18 +673,27 @@ proc pick::Next {{step 1}} {
     screen::layout
 }
 
+# All of the report: what stands on the card, and the data of the chart, also when
+# the person has not opened it.
 proc pick::Copy {} {
     variable things
     variable index
     variable card
     variable place
     variable wide
-    set thing [dict merge {title "" subtitle "" rows {} notes {} empty "" footnote ""} [lindex $things $index]]
+    set thing [dict merge {title "" subtitle "" rows {} notes {} empty "" footnote "" class "" cell "" source {}} [lindex $things $index]]
     set lines [list [dict get $thing title]]
     if {[dict get $thing subtitle] ne ""} { lappend lines [dict get $thing subtitle] }
     lappend lines [::lookout::format position {*}$place]
     foreach n [dict get $thing notes] { lappend lines $n }
     foreach r [dict get $thing rows] { lappend lines "[dict get $r label]: [dict get $r value]" }
+    if {[dict get $thing empty] ne ""} { lappend lines "The chart has no more to say about it." }
+    # A sailor who sends this on says from which chart it is.
+    if {[dict get $thing footnote] ne ""} { lappend lines [string map [list \u00a0 " "] [dict get $thing footnote]] }
+    # The words of the chart itself, for a person who reports a fault of it.
+    lappend lines "" [string trim "[dict get $thing class] [dict get $thing cell]"]
+    foreach r [dict get $thing source] { lappend lines [string trimright "[string repeat "  " [dict get $r depth]][dict get $r label]: [dict get $r value]" ": "] }
+    while {[lindex $lines end] eq ""} { set lines [lrange $lines 0 end-1] }
     clipboard clear
     clipboard append [join $lines \n]
     # The picture alone gets a check, where the word has no room.
@@ -597,7 +716,8 @@ proc pick::close {} {
     after cancel $next
     if {![shown]} { set homing 0; return }
     motion::out $card [expr {$top ? "pick::Gone" : ""}]
-    if {![motion::grows $card]} {
+    if {!$top || ![motion::grows $card]} {
+        # `pick::Gone` comes only at the end of a report at the top that grew.
         # Without the edges that move, the chart goes back by itself.
         if {$top} screen::Uncarry
         Unmark

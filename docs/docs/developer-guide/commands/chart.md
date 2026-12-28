@@ -4,18 +4,24 @@ title: The view of the chart
 
 # The view of the chart
 
-`lookout::chart` opens a chart, moves the view, and says where the view is. `lookout::raster` shows pictures of charts, and `lookout::font` gives the chart letters that its own font does not have.
+`lookout::chart` opens a chart, moves the view, and gives its place. `lookout::raster` shows pictures of charts, and `lookout::font` gives the chart letters that its own font does not have.
 
 ## Opening a chart
 
 | Verb of `lookout::chart` | Kind | What it does |
 |---|---|---|
-| `open PATHS` | Action | Opens a list of prepared charts in place of the open ones. An empty list shows the coastline of the world |
+| `open PATHS ?-behind PATHS?` | Action | Opens a list of prepared charts in place of the open ones. Those of `-behind` come to the picture when all of them are open. An empty list shows the coastline of the world |
 | `close` | Action | Closes the chart |
 | `state` | State | `none`, `opening`, `open`, or `failed` and a sentence. `opening symbols` is the first start on a device, which draws the symbols one time |
 | `building` | State | 1 while the chart draws a new picture, else 0 |
 | `withdrawn` | State | 1 when the producer withdrew the open chart |
 | `outdated -command CMD` | Question | The paths of the open charts that an older version of Lookout prepared. Prepare them again: an old one can miss a danger |
+| `waiting` | State | How many files of `open … -behind PATHS` are not in the picture yet |
+| `sooner PATHS` | Action | Those of the paths that still open behind the picture come to it before the others |
+| `coming -command CMD` | Question | 1 until the charts of each `sooner` before are in the picture or are refused, else 0 |
+| `refused ?-command CMD?` | State, Question | How many chart files did not open, or failed while they were drawn. With a command, a list of each path and its reason |
+| `lacking -command CMD` | Question | The paths of the open charts that draw from their own file and lack an update, as its file is damaged or missing. Such a chart looks complete, so tell the person |
+| `faults` | State | A number that changes each time that `refused` or `lacking` have other files |
 | `memory low` | Action | Frees memory that the chart can fill again |
 
 A prepared chart is a `.pmtiles` file. [`lookout::library prepare`](library.md) makes one from a `.000` file.
@@ -46,6 +52,7 @@ open
 | `view` | State | `LON LAT ZOOM ROTATION` of the middle of the chart. The rotation is in degrees |
 | `scale` | State | The number under the line of the scale: 25000 is 1:25,000 |
 | `overscale` | State | How many times the chart is larger than its producer made it, and at least 1. Warn the person above 1.05 |
+| `finer` | State | About the zoom at which a chart with more detail comes on the screen, for some place in the view. 0 when none waits: no better chart is open there, or the chart is not larger than its survey |
 | `remembered` | State | 1 when the settings have a place of the last time |
 | `place X Y -command CMD` | Question | `LON LAT` of a point of the widget |
 | `water X Y DISTANCE -command CMD` | Question | 48 lengths: how far the water goes from a point, at most `DISTANCE`, which is at most 64 points. The first length is up, and the others go around clockwise. On land each length is 0 |
@@ -55,6 +62,8 @@ open
 -76.47 38.97 14.17 0.0
 % lookout::chart place 0 0 -command answer
 ok {-76.50 38.99}
+% lookout::chart finer
+0.0
 ```
 
 `water` is for a drawing that must stay on the water, such as a ripple under a finger. It is not for finding a route.
@@ -71,6 +80,7 @@ ok {-76.50 38.99}
 | `go LON LAT ?-zoom Z? ?-scale N? ?-rotation DEGREES? ?-ease BOOL?` | Action | Goes to a place. Give the zoom or the scale, not both |
 | `fit ?-detail BOOL? ?-ease BOOL?` | Action | Shows all open charts. With `-detail 1` it shows the chart with the most detail |
 | `glide SECONDS` | Action | How long the way to a new view takes from now on. With 0 the chart jumps |
+| `trip` | State | The number of the long way whose view is on the screen. It is `away` while the chart goes a long way, and until the picture of the new view is there. A point of the screen is another place for the chart then, so take no tap |
 | `motion` | State | For a test: the two pictures of a long way as they were drawn last, or nothing when the chart is at its place |
 
 ```tcl
@@ -89,6 +99,7 @@ ok {-76.50 38.99}
 | Verb of `lookout::chart` | Kind | What it does |
 |---|---|---|
 | `follow ?BOOL?` | State, Action | With a value, the boat stays in the middle or not. With no value, it gives `off`, `on`, or `waiting` |
+| `foot POINTS` | Action | The app covers so much of the foot of the chart, such as with a bar. The boat stands at three quarters of the free height above it. 0 at the start |
 | `courseup ?BOOL?` | State, Action | The same for a chart that turns with the course |
 
 `waiting` means that the chart follows as soon as the boat has a position. `pan`, `go`, and `fit` turn `follow` off.
@@ -104,7 +115,7 @@ off
 
 ## Holding a widget at a place
 
-A pin has a name and a place. The chart says at each new picture where the pin is in the widget, so your label can stand there.
+A pin has a name and a place. At each new picture, the chart gives the place of the pin in the widget, so your label can stand there.
 
 | Verb of `lookout::chart` | Kind | What it does |
 |---|---|---|

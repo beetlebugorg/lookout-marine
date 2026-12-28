@@ -28,6 +28,8 @@ proc commands::key {id} { variable all; lindex [dict get $all $id] 1 }
 proc commands::Has {id flag} { variable all; expr {$flag in [lindex [dict get $all $id] 3]} }
 
 proc commands::can {id} {
+    # Nothing works below the page of a computer that cannot draw. See `nodraw`.
+    if {[winfo exists .nodraw]} { return 0 }
     if {[Has $id picture] && [hud::pictures] eq ""} { return 0 }
     if {[Has $id pictures] && [charts::WithPictures] eq ""} { return 0 }
     expr {![Has $id chart] || [chart::There]}
@@ -75,8 +77,8 @@ proc commands::label {id} {
 
 # ---- The commands
 
-commands::define zoom-in "Zoom in" Plus {::lookout::chart zoom 1} chart
-commands::define zoom-out "Zoom out" Minus {::lookout::chart zoom -1} chart
+commands::define zoom-in "Zoom in" Plus {hud::Zoom 1} chart
+commands::define zoom-out "Zoom out" Minus {hud::Zoom -1} chart
 commands::define fit "Show all charts" 0 {::lookout::chart fit} chart
 commands::define north "North up" Up hud::north chart
 commands::define goto "Go to a place…" F goto::place

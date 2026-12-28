@@ -273,8 +273,10 @@ proc app_text {} {
             if {![file exists $f]} continue
             if {[string match ztk/app/* $f] && [file extension $f] eq ".tcl"} { append ::app [read_file $f] \n }
             if {[string match plugins/* $f] && [file extension $f] in {.json .zig}} { append ::app [read_file $f] \n }
-            # The words of the alarm for a lost position are in the core.
-            if {$f eq "src/plugin/broker.zig"} { append ::app [read_file $f] \n }
+            # The words at the outline of a better chart are in the core.
+            if {$f eq "src/waiting.zig"} { append ::app [read_file $f] \n }
+            # The core has the words of its own alarms.
+            if {$f eq "src/root.zig"} { append ::app [join [regexp -all -inline {\.title = "[^"]*"} [read_file $f]] \n] \n }
         }
         # The app puts a count and its noun together: "Get [Count $n {new edition}]"
         # is "Get 3 new editions" on the screen.

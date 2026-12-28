@@ -79,8 +79,10 @@ set limit 999999
 #: test pick.open-21 {a tap names an object at the scale where it just shows, and not one step before, at three latitudes}
 foreach {lon lat} {-81.443314 23.8837207 -81.3208521 23.9374336} {
     foreach {step scale shows} [list before [expr {$limit * 1.2}] 0 after [expr {$limit * .8}] 1] {
-        lookout::chart go $lon [expr {$lat + $north}] -scale $scale
-        until {abs([lookout::chart scale] / $::scale - 1) < 1e-4} 5000
+        # With no glide: on a Mac the chart was not there after 5 seconds, and the test
+        # judged another scale.
+        lookout::chart go $lon [expr {$lat + $north}] -scale $scale -ease false
+        until {abs([lookout::chart scale] / $::scale - 1) < 1e-4} 20000
         set real [lookout::chart scale]
         set pixels [drawn]
         set named [report]

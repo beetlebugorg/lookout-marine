@@ -11,7 +11,8 @@ This is a prototype. Keep your official charts and your paper backup.
 :::
 
 :::note This guide is about 1.0.0-alpha1
-It is the first alpha of the new app. The older releases, 0.3.0 and before, are another
+It is the first alpha of the new app, and it is not out yet. You can
+[build it from source](../developer-guide/building.md) today. The older releases, 0.3.0 and before, are another
 app that looks different.
 :::
 
@@ -70,25 +71,25 @@ charts come from.
 - **Use charts on this device.** For charts that you already have as files. A window opens at
   once, where you choose them.
 - **Choose an online chart.** A map from the internet. It needs a connection.
-- **Set up later.** Closes the screen. You find all of this again under **Charts** in the
-  bar.
+- **Set up later.** Closes the screen. You find all of this again when you press the three
+  lines in the bar, and then **Charts**.
 
 **Go on** leads to the next step, and the arrow leads back. **Later** ends the setup.
 
 With charts from NOAA, the download starts first, when you press **I agree**. It goes on while
 you set the depths for your boat. The last page shows how far it is, and **Show the chart**
-closes it. With an online chart, the setup ends after your choice, as the depths for your boat
-do not change such a chart.
+closes it. With an online chart, the setup ends after your choice.
 
 ### Setting the depths for your boat
 
 Type the draft of your boat, and choose how much water must be left under the keel.
+**Go on** works as soon as there is a draft. If you do not know it now, press **Later**.
 
 ![The page Your boat, with the depths for a draft of 1.8 meters](../img/your-boat.webp)
 
 The picture shows at once what your chart will color as danger, shallow, safe, and deep.
 
-:::warning The water can be lower than the chart says
+:::warning The water can be lower than on the chart
 The depths of a chart are for low water. A tide or the wind can take the water lower
 still. Waves take more, and a survey can be old. Leave room for that.
 :::
@@ -101,13 +102,18 @@ settings.
 
 ### Getting charts from NOAA
 
-Choose your waters, such as Maine to New Jersey. The page shows how many charts
-that is, and how large the download is. Press **Get them**. NOAA has three rules for its
-charts. Read them and press **I agree**, and the download starts.
+Choose your waters on the map or in the list, such as **Northeast**, from Maine to New
+Jersey. The foot of the page shows how many charts that is, and how large the download is.
+Press **Get them**. NOAA has three rules for its charts. Read them and press **I agree**,
+and the download starts.
+
+You can also switch on **Charts of the place I look at**, at the top of the page. Lookout
+then gets the charts of each place that you move to. This needs the internet, so
+get your waters before you leave.
 
 NOAA has new editions each week, and you are the one who must have the newest.
-**Look for new editions** can do that at each start, or each day. The line at the top of
-the chart then says **NOAA has new editions**. See
+**Look for new editions** can do that at each start, or each day. The status line,
+at the foot of the bar, then shows **NOAA has new editions**. See
 [many charts and their updates](many-charts.md).
 
 ### Getting charts of other countries
@@ -118,9 +124,11 @@ sell their charts, and most encrypt them with S-63. Lookout cannot read those ye
 
 ## Opening your charts
 
-Press **Charts** in the bar.
+Press the three lines in the bar, then **Charts**.
 
-- **Add a folder** takes a folder with many charts.
+- **Add a folder** takes a folder with many charts, or with `.zip` files as you
+  downloaded them. When one of them is damaged or not whole, Lookout names it, and the
+  others still come in. Get that one again.
 - **Add a file** takes a `.zip` as you downloaded it, one chart, or a picture of a
   chart. See [raster charts](raster-charts.md).
 
@@ -133,17 +141,19 @@ A chart file has the data of a survey, and no drawing. Lookout makes its own cha
 from each file, one time. The wide charts come first, so you see all of your
 waters early.
 
-You can use the chart meanwhile. The line at the top shows the count. Press it to
+You can use the chart meanwhile. The status line shows the count. Press it to
 open **Charts**, where **Stop** is.
 
 Your files stay where they are, and Lookout never writes to them.
 
+With many charts, a start can take some seconds. After three seconds, a line below the
+beetle tells what Lookout does, such as **Opening your charts…**.
+
 ## Finding your water
 
-- Open **Menu**, then **Chart**, and choose **Go to a place…**. On a Mac, **Chart** is in the
-  menu bar at the top of the screen. In a small window, press **More**, and then **Go to a
-  place**. Type a position such as `38 58.3 N 76 27.7 W`.
-- Or connect your instruments, and press **Back to boat**.
+- Press the three lines in the bar, and choose **Go to a place…**. Type a position such as `38 58.3 N 76 27.7 W`.
+- Or connect your instruments, and press **Back to boat**, the button
+  with the outline of a boat.
 
 At the next start, the chart opens where you left it.
 

@@ -126,7 +126,7 @@ scene holds `lk.max_objects` (1024) objects, and the changes of one call go into
 (48) bytes.
 
 An object that does not fit waits for the next call, and the others go on the chart. An
-object that is there already stays as it was. The status line says how many are not drawn.
+object that is there already stays as it was. The status line shows how many are not drawn.
 
 ## Posting the status line
 
@@ -140,7 +140,7 @@ Lookout logs every status text it has not seen before, and nothing is sent
 while the text is unchanged. Round anything live before you print it, or the
 text changes every tick and every tick becomes a log line.
 
-Say nothing in `draw` and the plugin reads `running`. A missing input already
+Post no status in `draw` and the plugin reads `running`. A missing input already
 produces the degraded line, so `c.degraded` is for what Lookout cannot see.
 Outside `draw`, `lk.say(.running, fmt, args)` posts the same line; the states
 are `starting`, `running`, `degraded` and `stopped`. The text is cut at 160
@@ -149,5 +149,5 @@ bytes.
 The status line belongs to your `draw` function while the chart grant is on:
 the text comes off the chart your plugin was handed, and Lookout posts it after
 each frame. With the grant off there is no frame, so Lookout posts one line
-naming the reason and then writes nothing more. Say what you like from the
+naming the reason and then writes nothing more. Post what you like from the
 update hook after that.

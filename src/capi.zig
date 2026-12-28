@@ -334,6 +334,16 @@ export fn lookout_set_mariner(h: ?*lookout, m: *const cc.tile57_mariner) void {
     defer l.apiUnlock();
     l.setMariner(m.*);
 }
+export fn lookout_set_boat(h: ?*lookout, draft_m: f64, clearance_m: f64, known: c_int) void {
+    const l = locked(h);
+    defer l.apiUnlock();
+    l.setBoat(draft_m, clearance_m, known != 0);
+}
+export fn lookout_set_ahead(h: ?*lookout, on: c_int, height_m: f64) void {
+    const l = locked(h);
+    defer l.apiUnlock();
+    l.setAhead(on != 0, height_m);
+}
 /// True when the bundled label face can draw a codepoint. See lookout.h.
 export fn lookout_label_font_covers(codepoint: u32) c_int {
     var covers: bool = false;
@@ -468,7 +478,7 @@ export fn lookout_snapshot_rgba(h: ?*lookout, dst: [*]u8, dst_len: usize) c_int 
 export fn lookout_pick(h: ?*lookout, lon: f64, lat: f64, cb: *const cc.tile57_query_cb) void {
     const l = locked(h);
     defer l.apiUnlock();
-    l.pick(l.spotAt(lon, lat), cb);
+    _ = l.pick(l.spotAt(lon, lat), cb);
 }
 
 /// The cursor pick a shell should show: the objects worth reporting, best
@@ -605,6 +615,13 @@ export fn lookout_overscale(h: ?*lookout) f64 {
     return l.overscale();
 }
 
+/// The zoom from which on a more detailed chart of this view shows, or 0 (lookout.h).
+export fn lookout_finer_zoom(h: ?*lookout) f64 {
+    const l = locked(h);
+    defer l.apiUnlock();
+    return l.finerZoom();
+}
+
 // ---- follow mode -----------------------------------------------------------
 /// Hold own ship at a fixed point on screen — the horizontal centre, three
 /// quarters down the view — and move the chart under it as the fix updates.
@@ -628,6 +645,13 @@ export fn lookout_follow_active(h: ?*lookout) c_int {
     const l = locked(h);
     defer l.apiUnlock();
     return @backingInt(l.followState());
+}
+
+/// Something covers the foot of the view. See lookout.h.
+export fn lookout_follow_foot(h: ?*lookout, points: f32) void {
+    const l = locked(h);
+    defer l.apiUnlock();
+    l.setFoot(points);
 }
 
 /// Course up: turn the chart so own ship's heading points up the screen, and
@@ -774,6 +798,19 @@ export fn lookout_set_waiting(h: ?*lookout, areas: ?[*]const @import("waiting.zi
     const l = locked(h);
     defer l.apiUnlock();
     l.setWaiting(if (areas) |a| a[0..n] else &.{});
+}
+
+/// lookout_better of lookout.h
+const Better = extern struct { area: @import("waiting.zig").Area, coming: u8 };
+
+/// The places that a better chart would show with more detail. See lookout.h.
+export fn lookout_set_better(h: ?*lookout, places: ?[*]const Better, n: usize) void {
+    const l = locked(h);
+    defer l.apiUnlock();
+    const list: []const Better = if (places) |p| p[0..n] else &.{};
+    const marks = l.alloc.alloc(@import("waiting.zig").Mark, list.len) catch return;
+    for (list, marks) |x, *m| m.* = .{ .area = x.area, .kind = if (x.coming != 0) .coming else .not_here };
+    l.setBetter(marks);
 }
 
 comptime {

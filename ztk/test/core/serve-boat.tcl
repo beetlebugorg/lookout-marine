@@ -4,8 +4,9 @@
 # It sends position, course, speed, and depth five times a second, and one vessel that
 # comes toward the boat, so the AIS plugin raises an alarm. After QUIET seconds it
 # sends nothing more. With one more word the boat really moves, 0.0002 degrees each
-# time: east for 5 seconds, and then south.
-lassign $argv folder quiet moves
+# time: east for 5 seconds, and then south. With the name of a file NEAR the vessel is
+# ten miles off and sails away, and it comes toward the boat only while that file exists.
+lassign $argv folder quiet moves near
 set lat 38.9763
 set lon -76.4767
 proc now {} { expr {[clock milliseconds] / 1000.0} }
@@ -62,7 +63,8 @@ proc feed {to since} {
     lassign [clock format [clock seconds] -format {%H%M%S %d%m%y} -gmt 1] time day
     set text [line GPRMC,$time.00,A,[position $lat 2],N,[position $lon 3],W,6.0,$course,$day,,,A]
     append text [line SDDBT,13.8,f,4.2,M,2.3,F]
-    append text [ais [expr {$::lat + 0.01 - $nearer}] [expr {$::lon + 0.0129 - $nearer * 1.29}] 8.0 225.0]
+    if {$::near ne "" && ![file exists $::near]} { append text [ais [expr {$::lat + 0.12}] [expr {$::lon + 0.15}] 8.0 45.0]
+    } else { append text [ais [expr {$::lat + 0.01 - $nearer}] [expr {$::lon + 0.0129 - $nearer * 1.29}] 8.0 225.0] }
     if {[catch {puts -nonewline $to $text; flush $to}]} { dict unset ::ships $to; catch {close $to} }
 }
 

@@ -5,7 +5,7 @@ title: Names and limits
 
 # Names and limits
 
-Every public name of the SDK, for a look while you write. The other pages say how to use
+Every public name of the SDK, for a look while you write. The other pages show how to use
 them. `lk` is `@import("lk2")`.
 
 ## Functions and types
@@ -101,8 +101,8 @@ Each limit below is a constant of `lk`, so your code can use it.
 
 | Constant | Value | What happens over it |
 |---|---|---|
-| `max_objects` | 1024 | The object is not drawn, and the status line says how many are not. |
-| `scene_bytes` | 256 KiB | The object waits for the next call. The status line says how many wait. |
+| `max_objects` | 1024 | The object is not drawn, and the status line shows how many are not. |
+| `scene_bytes` | 256 KiB | The object waits for the next call. The status line shows how many wait. |
 | `max_object_id` | 48 bytes | The id is cut. |
 | `max_canvas_cmds` | 2048 | The rest of the canvas is not drawn. |
 | `max_canvas_text` | 256 bytes | The text is cut. |

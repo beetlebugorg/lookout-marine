@@ -29,6 +29,7 @@ const Service = struct {
     status: c_int = 0,
     check: c_int = 2,
     looks: c_int = 0,
+    lacks: []const c.NoaaMissing = &.{},
     dues: u32 = 0,
     closed: u32 = 0,
     /// How often the loader asked for the rest of an old download.
@@ -61,6 +62,7 @@ const Service = struct {
         .update_check = checkOf,
         .set_update_check = setCheck,
         .look = lookAt,
+        .look_missing = lookMissing,
         .looks = looksOf,
         .set_looks = setLooks,
         .update_due = due,
@@ -120,7 +122,7 @@ const Service = struct {
     }
     fn regionState(n: *c.Noaa, region: [*:0]const u8, out: *c.NoaaHeld) callconv(.c) c_int {
         const mine = std.mem.eql(u8, std.mem.span(region), "d5") and of(n).held;
-        out.* = .{ .cells = 118, .held = if (mine) 118 else 0, .recorded = @intFromBool(mine) };
+        out.* = .{ .cells = 118, .held = if (mine) 118 else 0, .recorded = @intFromBool(mine), .newer = if (mine) 3 else 0, .same_at = if (mine) 0 else 1_700_000_000 };
         return 1;
     }
     fn did(n: *c.Noaa, comptime fmt: []const u8, args: anytype) void {
@@ -163,6 +165,11 @@ const Service = struct {
         const b = box orelse return did(n, "look off", .{});
         did(n, "look {d:.2} {d:.2} {d:.2} {d:.2} at {d:.1}", .{ b.west, b.south, b.east, b.north, zoom });
     }
+    fn lookMissing(n: *c.Noaa, out: ?[*]c.NoaaMissing, cap: usize) callconv(.c) usize {
+        const k = @min(of(n).lacks.len, cap);
+        @memcpy(out.?[0..k], of(n).lacks[0..k]);
+        return of(n).lacks.len;
+    }
     fn looksOf(n: *c.Noaa) callconv(.c) c_int {
         return of(n).looks;
     }
@@ -194,6 +201,7 @@ const Sets = struct {
     files: [1]*const c.File = undefined,
     baking: bool = false,
     cancelled: bool = false,
+    from_files: bool = false,
     looks: u32 = 0,
     freed: u32 = 0,
     noted: u32 = 0,
@@ -202,6 +210,10 @@ const Sets = struct {
     orders: [4][160:0]u8 = @splat(@splat(0)),
     order_ptrs: [4]c.Text = @splat(null),
     order_count: usize = 0,
+    /// The library that has these sets, and true when it named the folder as read with no
+    /// charts beside it
+    beside: ?*const @import("library.zig").Library = null,
+    early: bool = false,
 
     fn of(p: anytype) *Sets {
         return @ptrCast(@alignCast(@constCast(p)));
@@ -219,7 +231,9 @@ const Sets = struct {
         .rescan = rescan,
         .remove = remove,
         .set_on = turn,
+        .set_from_files = fromFiles,
         .compose = compose,
+        .compose_boxes = composeBoxes,
         .bake_start = start,
         .bake_cancel = cancel,
         .bake_poll = poll,
@@ -274,6 +288,7 @@ const Sets = struct {
         x.reads += 1;
         if (x.reads % 2 == 1) return 0;
         x.set.scanned = 1;
+        if (x.beside != null) x.set.charts = 1;
         return 1;
     }
     fn all(s: *c.Sets, n: *usize) callconv(.c) c.List(c.Set) {
@@ -329,12 +344,25 @@ const Sets = struct {
         of(s).set.on = on;
         return 1;
     }
+    fn fromFiles(s: *c.Sets, on: c_int) callconv(.c) void {
+        of(s).from_files = on != 0;
+    }
     fn compose(s: *c.Sets, n: *usize) callconv(.c) ?[*]const c.Text {
         const one = struct {
             const list = [_]c.Text{"/p/US5.pmtiles"};
         };
-        n.* = of(s).set.charts;
+        const x = of(s);
+        // The list of the sets that the app has now
+        if (x.beside) |l| for (l.sets_list.list) |set| for (set.dict) |f| {
+            if (std.mem.eql(u8, f[0], "read") and f[1].int == 1 and l.paths_list.list.len == 0) x.early = true;
+        };
+        n.* = x.set.charts;
         return &one.list;
+    }
+    fn composeBoxes(s: *c.Sets, n: *usize) callconv(.c) ?[*]const [4]f64 {
+        const one = [_][4]f64{.{ -76.5, 38.9, -76.4, 39.0 }};
+        n.* = of(s).set.charts;
+        return &one;
     }
     var working: ?*Sets = null;
     fn start(_: [*:0]const u8, _: [*]const [*:0]const u8, outs: [*]const [*:0]const u8, cells: usize, sheets: usize, lifts: usize, archive: c_int) callconv(.c) ?*c.Bake {
@@ -382,12 +410,18 @@ const Core = struct {
     view: c.View = .{},
     follow: c_int = 0,
     courseup: c_int = 0,
+    foot: f32 = -1,
     dirty: bool = true,
     density: f32 = 1,
     /// What the chart says is not ready
     waits: usize = 0,
+    better: c.Better = undefined,
+    betters: usize = 0,
     wait: c.Area = undefined,
     withdrawn: bool = false,
+    refuses: bool = false,
+    waiting: u32 = 0,
+    later: usize = 0,
     /// The colors of the picture, or -1 for those of the settings
     shown: c_int = -1,
     w: u32 = 0,
@@ -422,8 +456,17 @@ const Core = struct {
     grants: u32 = 0,
     /// The settings file: one key.
     saved: [512:0]u8 = @splat(0),
+    bar: [200:0]u8 = @splat(0),
     kept: bool = false,
+    /// The place of the vessel of the alert, when it is not beside the view
+    vessel: ?[2]f64 = null,
+    /// The place of a live boat, when it does not go with the view
+    boat_at: ?[2]f64 = null,
     flushed: u32 = 0,
+    /// The boat of `lookout_set_boat`
+    needs: [3]f64 = .{ 0, 0, 0 },
+    /// The damaged settings file that the store set aside
+    aside: c.Text = null,
     by_hand: bool = false,
     /// The text of the boat in the settings file
     boat: [64:0]u8 = @splat(0),
@@ -445,6 +488,8 @@ const Core = struct {
     open_reads: i32 = 0,
     /// An open and the draw of a frame wait while it is set.
     hold: std.atomic.Value(bool) = .init(false),
+    /// The computer has no driver for its graphics, so nothing opens.
+    blind: bool = false,
     drawing: std.atomic.Value(bool) = .init(false),
     /// The question about the water waits while it is set.
     think: std.atomic.Value(bool) = .init(false),
@@ -472,6 +517,7 @@ const Core = struct {
         .fit_all = fitAll,
         .scale_denominator = scale,
         .overscale = one,
+        .finer_zoom = finerZoom,
         .withdrawn = isWithdrawn,
         .scheme_shown = schemeShown,
         .atlas_cache_ready = symbolsReady,
@@ -490,6 +536,7 @@ const Core = struct {
         .geo_to_screen = toScreen,
         .follow_set = followSet,
         .follow_active = followActive,
+        .follow_foot = followFoot,
         .course_up_set = courseupSet,
         .course_up_active = courseupActive,
         .own_ship = ownShip,
@@ -501,6 +548,7 @@ const Core = struct {
         .parse_scale = parseScale,
         .get_mariner = getMariner,
         .set_mariner = setMariner,
+        .set_boat = setBoat,
         .mariner_defaults = marinerDefaults,
         .depth_plan = depthPlan,
         .depth_preview = depthPreview,
@@ -512,7 +560,15 @@ const Core = struct {
         .set_wake = setWake,
         .charts_count = count,
         .charts_add = addCharts,
+        .charts_add_behind = addBehind,
         .chart_outdated = isOutdated,
+        .charts_refused = refusals,
+        .charts_sooner = sooner,
+        .charts_coming = coming,
+        .charts_waiting = stillOpen,
+        .chart_refused = refusal,
+        .chart_lacking = lacks,
+        .chart_faults = faults,
         .boat_value = boatValue,
         .picks_at_spot = picksAt,
         .picks_free = picksFree,
@@ -529,6 +585,7 @@ const Core = struct {
         .marker_rename = markerRename,
         .marker_remove = markerRemove,
         .set_waiting = setWaiting,
+        .set_better = setBetter,
         .overlay_hit = overlayHit,
         .overlay_info = overlayInfo,
         .alerts_read = alertsRead,
@@ -603,6 +660,7 @@ const Core = struct {
         .set_store = setStore,
         .store_set_text = storeSetText,
         .store_flush = storeFlush,
+        .store_aside = storeAside,
         .store_read_mariner = readMariner,
         .store_write_mariner = writeMariner,
     };
@@ -788,12 +846,17 @@ const Core = struct {
         return &keys.all;
     }
     fn storeText(s: *c.Store, group: [*:0]const u8, key: [*:0]const u8) callconv(.c) c.Text {
+        if (std.mem.eql(u8, std.mem.span(key), "bar")) return &of(@ptrCast(s)).bar;
         if (std.mem.eql(u8, std.mem.span(key), "by")) return if (of(@ptrCast(s)).by_hand) "hand" else "boat";
         if (std.mem.eql(u8, std.mem.span(group), "depths")) return if (of(@ptrCast(s)).boat[0] == 0) null else &of(@ptrCast(s)).boat;
         return &of(@ptrCast(s)).saved;
     }
     fn storeSetText(s: *c.Store, group: [*:0]const u8, key: [*:0]const u8, text: [*:0]const u8) callconv(.c) void {
         const t = std.mem.span(text);
+        if (std.mem.eql(u8, std.mem.span(key), "bar")) {
+            @memcpy(of(@ptrCast(s)).bar[0 .. t.len + 1], t[0 .. t.len + 1]);
+            return;
+        }
         if (std.mem.eql(u8, std.mem.span(key), "by")) {
             of(@ptrCast(s)).by_hand = std.mem.eql(u8, t, "hand");
             return;
@@ -807,6 +870,9 @@ const Core = struct {
     }
     fn storeFlush(s: *c.Store) callconv(.c) void {
         of(@ptrCast(s)).flushed += 1;
+    }
+    fn storeAside(s: *const c.Store) callconv(.c) c.Text {
+        return of(@ptrCast(@constCast(s))).aside;
     }
 
     fn storeList(s: *c.Store, _: [*:0]const u8, _: [*:0]const u8, n: *usize) callconv(.c) ?[*]const c.Text {
@@ -901,7 +967,7 @@ const Core = struct {
     const row_b: c.Row = .{ .label = "Picture", .value = "A.TIF", .depth = 1, .file = 1, .picture = 1 };
     const rows = [_]*const c.Row{ &row_a, &row_b };
     const notes = [_]c.Text{"Caution {"};
-    const light: c.Feature = .{ .cls = "LIGHTS", .chart = "US5", .title = "Light", .subtitle = "", .chip = null, .footnote = "US5 1:10 000", .empty = 0, .raw = "{}" };
+    const light: c.Feature = .{ .cls = "LIGHTS", .chart = "US5", .title = "Light", .subtitle = "Crabi\xe8re Est", .chip = null, .footnote = "US5 1:10 000", .empty = 0, .raw = "{}" };
     const area: c.Feature = .{ .cls = "LNDARE", .chart = "US5", .title = "Land", .subtitle = "", .chip = "", .footnote = "", .empty = 1, .raw = "" };
     const features = [_]*const c.Feature{ &light, &area };
 
@@ -960,6 +1026,10 @@ const Core = struct {
         of(h).waits = n;
         if (n > 0) of(h).wait = areas[0];
     }
+    fn setBetter(h: *c.Handle, places: [*]const c.Better, n: usize) callconv(.c) void {
+        if (n > 0) of(h).better = places[0];
+        @atomicStore(usize, &of(h).betters, n, .release);
+    }
     fn markerRemove(h: *c.Handle, id: u64) callconv(.c) c_int {
         if (id == 0 or of(h).mark.id != id) return -1;
         of(h).mark = .{};
@@ -1000,6 +1070,10 @@ const Core = struct {
         if (id != of(h).alert.id) return 0;
         lon.* = of(h).view.lon + 5;
         lat.* = of(h).view.lat - 7;
+        if (of(h).vessel) |at| {
+            lon.* = at[0];
+            lat.* = at[1];
+        }
         age.* = 2.5;
         return 1;
     }
@@ -1022,6 +1096,23 @@ const Core = struct {
         return of(h).charts;
     }
     /// The second chart is an old one.
+    fn refusals(h: *c.Handle) callconv(.c) u32 {
+        return @intFromBool(of(h).refuses);
+    }
+    fn stillOpen(h: *c.Handle) callconv(.c) u32 {
+        return of(h).waiting;
+    }
+    fn refusal(h: *c.Handle, i: u32, reason: *[*:0]const u8) callconv(.c) ?[*:0]const u8 {
+        if (!of(h).refuses or i > 0) return null;
+        reason.* = "it is no chart";
+        return "/c/b.000";
+    }
+    fn lacks(h: *c.Handle, i: u32) callconv(.c) ?[*:0]const u8 {
+        return if (of(h).refuses and i == 0) "/c/a.000" else null;
+    }
+    fn faults(h: *c.Handle) callconv(.c) u32 {
+        return @intFromBool(of(h).refuses);
+    }
     fn isOutdated(_: *c.Handle, i: u32) callconv(.c) ?[*:0]const u8 {
         return if (i == 1) "/c/b.pmtiles" else null;
     }
@@ -1077,6 +1168,9 @@ const Core = struct {
         const now = @atomicLoad(c_int, &of(h).shown, .acquire);
         return if (now < 0) @intCast(of(h).mariner.scheme) else now;
     }
+    fn finerZoom(_: *c.Handle) callconv(.c) f64 {
+        return 0;
+    }
     fn one(_: *c.Handle) callconv(.c) f64 {
         return 1;
     }
@@ -1130,7 +1224,9 @@ const Core = struct {
     }
     fn toScreen(h: *c.Handle, lon: f64, lat: f64, x: *f32, y: *f32) callconv(.c) void {
         const k = of(h);
-        x.* = @floatCast((lon - k.view.lon) * 2);
+        // On the turn of the world that is nearest to the view, as the core does it
+        const east = lon - k.view.lon;
+        x.* = @floatCast((east - 360 * @round(east / 360)) * 2);
         y.* = @floatCast((k.view.lat - lat) * 2);
     }
     fn followSet(h: *c.Handle, on: c_int) callconv(.c) void {
@@ -1138,6 +1234,11 @@ const Core = struct {
     }
     fn followActive(h: *c.Handle) callconv(.c) c_int {
         return of(h).follow;
+    }
+    /// With a boat to follow, the view moves by the points.
+    fn followFoot(h: *c.Handle, points: f32) callconv(.c) void {
+        of(h).foot = points;
+        if (of(h).follow != 0) of(h).view.lat += points;
     }
     fn courseupSet(h: *c.Handle, on: c_int) callconv(.c) void {
         of(h).courseup = on;
@@ -1184,6 +1285,9 @@ const Core = struct {
     }
     fn getMariner(h: *c.Handle, out: *c.Mariner) callconv(.c) void {
         out.* = of(h).mariner;
+    }
+    fn setBoat(h: *c.Handle, draft: f64, clearance: f64, known: c_int) callconv(.c) void {
+        of(h).needs = .{ draft, clearance, @floatFromInt(known) };
     }
     fn setMariner(h: *c.Handle, m: *const c.Mariner) callconv(.c) void {
         of(h).mariner = m.*;
@@ -1233,6 +1337,19 @@ const Core = struct {
     fn writeMariner(s: *c.Store, m: *const c.Mariner) callconv(.c) void {
         of(@ptrCast(s)).stored = m.*;
     }
+    fn addBehind(h: *c.Handle, _: [*]const [*:0]const u8, n: usize) callconv(.c) c_int {
+        of(h).later += n;
+        return 0;
+    }
+    fn sooner(h: *c.Handle, paths: [*]const [*:0]const u8, n: usize) callconv(.c) c_int {
+        for (paths[0..n]) |p| {
+            if (std.mem.eql(u8, std.mem.span(p), "/c/away.000")) of(h).later += 100;
+        }
+        return 0;
+    }
+    fn coming(h: *c.Handle) callconv(.c) c_int {
+        return @intFromBool(of(h).later > 100);
+    }
     fn addCharts(h: *c.Handle, paths: [*]const [*:0]const u8, n: usize) callconv(.c) c_int {
         const x = of(h);
         x.adds += 1;
@@ -1256,12 +1373,17 @@ const Core = struct {
             lon.?.* = of(h).view.lon + 1;
             lat.?.* = of(h).view.lat - 2;
         }
+        if (of(h).own == 2) if (of(h).boat_at) |at| {
+            lon.?.* = at[0];
+            lat.?.* = at[1];
+        };
         return of(h).own;
     }
 
     fn open(ctx: ?*anyopaque, paths: []const [*:0]const u8, _: chart.Size) ?*c.Handle {
         const x: *Core = @ptrCast(@alignCast(ctx.?));
         while (x.hold.load(.acquire)) std.Thread.yield() catch {};
+        if (x.blind) return null;
         x.charts = 0;
         for (paths) |p| {
             const name = std.mem.span(p);
@@ -1316,6 +1438,7 @@ const Rig = struct {
                 .api = &Sets.api,
                 .sets_list = .{ .gpa = gpa, .io = testing.io },
                 .paths_list = .{ .gpa = gpa, .io = testing.io },
+                .boxes_list = .{ .gpa = gpa, .io = testing.io },
                 .progress = .{ .gpa = gpa, .io = testing.io },
             },
             .noaa = .{ .api = &Service.api, .folder = "/d/NOAA", .state = .{ .gpa = gpa, .io = testing.io } },
@@ -1458,6 +1581,23 @@ test "a move glides from the view of before, and with no time for it each move i
     try testing.expect(!r.core.eased);
 }
 
+test "a covered foot moves only a chart that follows, in a glide, and a new chart keeps it" {
+    var r: Rig = undefined;
+    try rig(&r);
+    defer r.deinit();
+    try testing.expectEqual(0, r.core.foot);
+    _ = try r.it.eval("lookout::chart glide 0.4; lookout::chart go 1 2 -zoom 7 -ease 0; lookout::chart foot 120");
+    try r.until("lookout::chart view", "1.0 2.0 7.0 0.0");
+    try testing.expectEqual(120, r.core.foot);
+    try testing.expectEqual(0, r.core.glide);
+    _ = try r.it.eval("lookout::chart follow 1; lookout::chart foot 80");
+    try r.until("lindex [lookout::chart view] 1", "82.0");
+    try testing.expectEqual(80, r.core.foot);
+    try testing.expectEqual(0.4, r.core.glide);
+    try testing.expectEqual(2, r.core.glided.lat);
+    try r.expect("catch {lookout::chart foot -1} e; set e", "expected a number of points from 0 up but got \"-1\"");
+}
+
 test "a long way goes to the widget, with the place of the old view in the new one" {
     var r: Rig = undefined;
     try rig(&r);
@@ -1494,6 +1634,22 @@ test "a long way goes to the widget, with the place of the old view in the new o
     try testing.expectEqual(0, Got.last.?.seconds);
 }
 
+test "the chart is away from the order to go until the thread has done it" {
+    var r: Rig = undefined;
+    try rig(&r);
+    defer r.deinit();
+    try r.expect("lookout::chart trip", "0");
+    r.core.hold.store(true, .release);
+    _ = try r.it.eval("lookout::chart pan 1 0");
+    while (!r.core.drawing.load(.acquire)) std.Thread.yield() catch {};
+    // The frame stands, so the thread cannot take the order.
+    _ = try r.it.eval("lookout::chart go 12 2 -zoom 12");
+    try r.expect("lookout::chart trip", "away");
+    r.core.hold.store(false, .release);
+    try r.until("lookout::chart view", "12.0 2.0 12.0 0.0");
+    try r.until("lookout::chart trip", "0");
+}
+
 test "a slow frame does not hold the main thread, and the moves that wait become one" {
     var r: Rig = undefined;
     try rig(&r);
@@ -1523,6 +1679,48 @@ test "a chart at rest draws no frame" {
     r.core.view.lon = 5;
     r.core.wake.?(r.core.user);
     try r.until("lindex [lookout::chart view] 0", "5.0");
+}
+
+test "the charts far from the view open behind those near it" {
+    var r: Rig = undefined;
+    try rig(&r);
+    defer r.deinit();
+    _ = try r.it.eval("lookout::chart open {/c/near.000} -behind {/c/far.000 /c/away.000}");
+    try laterIs(&r, 2);
+    // The next list has the same charts and one more.
+    _ = try r.it.eval("lookout::chart open {/c/near.000 /c/far.000 /c/away.000} -behind /c/new.000");
+    try laterIs(&r, 3);
+    _ = try r.it.eval("lookout::chart sooner {/c/far.000 /c/away.000}");
+    try laterIs(&r, 103);
+    _ = try r.it.eval("proc told {state value args} { set ::told [list $state $value] }; set told {}; lookout::chart coming -command told");
+    try r.until("set told", "ok 1");
+}
+
+/// The chart before this one was open too, so the state says nothing about the new one.
+fn laterIs(r: *Rig, n: usize) !void {
+    for (0..2000) |_| {
+        if (r.core.later == n) return;
+        testing.io.sleep(.fromMilliseconds(1), .awake) catch {};
+    }
+    try testing.expectEqual(n, r.core.later);
+}
+
+test "the app hears which file did not open, and why" {
+    var r: Rig = undefined;
+    try rig(&r);
+    defer r.deinit();
+    try r.until("lookout::chart refused", "0");
+    try r.until("lookout::chart waiting", "0");
+    r.core.waiting = 7;
+    r.core.refuses = true;
+    _ = try r.it.eval("lookout::chart northup");
+    try r.until("lookout::chart refused", "1");
+    try r.until("lookout::chart waiting", "7");
+    _ = try r.it.eval("proc told {state value args} { set ::told [list $state $value] }; set told {}; lookout::chart refused -command told");
+    try r.until("set told", "ok {/c/b.000 {it is no chart}}");
+    try r.until("lookout::chart faults", "1");
+    _ = try r.it.eval("lookout::chart lacking -command told");
+    try r.until("set told", "ok /c/a.000");
 }
 
 test "the app hears that the producer withdrew the chart" {
@@ -1641,6 +1839,19 @@ test "an error in the command of a question is reported, and the next answer sti
     try r.until("set got", "{ok 0.5}");
     // The other threads can send their own events at any time.
     try r.expect("lsearch -all -inline -not $events Lookout*", "failed");
+}
+
+test "a computer that cannot draw says so, and one bad file does not say it" {
+    var r: Rig = undefined;
+    try r.init();
+    defer r.deinit();
+    _ = try r.it.eval("lookout::chart open bad");
+    try r.until("lookout::chart state", "failed {the chart did not open}");
+    r.core.blind = true;
+    _ = try r.it.eval("lookout::chart open good");
+    try r.until("lookout::chart state", "failed {no graphics}");
+    _ = try r.it.eval("lookout::chart open {}");
+    try r.until("lookout::chart state", "failed {no graphics}");
 }
 
 test "events with one name that wait become one" {
@@ -1798,6 +2009,8 @@ test "an alert shows its vessel and the boat, also when the position of the boat
     try rig(&r);
     defer r.deinit();
     r.core.own = 2;
+    r.core.vessel = .{ 5, -7 };
+    r.core.boat_at = .{ 1, -2 };
     // The core tells the place of the boat with a frame.
     _ = try r.it.eval("lookout::chart go 0 0 -zoom 7; lookout::alert place 3 -command {lappend ::where}");
     try r.until("info exists ::where", "1");
@@ -1805,7 +2018,6 @@ test "an alert shows its vessel and the boat, also when the position of the boat
     // Live, lost, and never known
     for (&went, [_]c_int{ 2, 1, 0 }) |*v, own| {
         r.core.own = own;
-        // The boat of the stand-in goes with the view, so its last place is set here.
         r.ch.now.lon = if (own == 0) 0 else 1;
         r.ch.now.lat = if (own == 0) 0 else -2;
         r.core.view = .{ .lon = 0, .lat = 0, .zoom = 7 };
@@ -1815,6 +2027,27 @@ test "an alert shows its vessel and the boat, also when the position of the boat
     }
     try testing.expectEqual(went[0], went[1]);
     try testing.expect(went[2].lon != went[0].lon);
+}
+
+test "an alert at the date line shows the same place from each view" {
+    var r: Rig = undefined;
+    try rig(&r);
+    defer r.deinit();
+    r.core.vessel = .{ -179, 0 };
+    _ = try r.it.eval("lookout::chart go 0 0 -zoom 7; lookout::alert place 3 -command {lappend ::where}");
+    try r.until("info exists ::where", "1");
+    r.core.own = 1;
+    r.ch.now.lon = 179;
+    r.ch.now.lat = 0;
+    var went: [3]c.View = undefined;
+    for (&went, [_]f64{ 0, 178, -178 }) |*v, lon| {
+        r.core.view = .{ .lon = lon, .lat = 0, .zoom = 7 };
+        _ = try r.it.eval("lookout::alert show 3 0 100 300 400; unset -nocomplain ::where; lookout::alert place 3 -command {lappend ::where}");
+        try r.until("info exists ::where", "1");
+        v.* = r.core.view;
+    }
+    try testing.expectEqual(went[1], went[0]);
+    try testing.expectEqual(went[1], went[2]);
 }
 
 test "an alert is state, and an ack of one that is over does nothing" {
@@ -1864,6 +2097,8 @@ test "a pick has the objects with their rows, and text of a chart stays text" {
     try r.until("llength $got", "1");
     try r.expect("lindex $got 0 0", "ok");
     try r.expect("lassign [lindex $got 0 1] a b; list [dict get $a title] [dict get $a chip] [dict get $a notes] [dict get $b title] [dict get $b empty] [dict get $b rows]", "Light {} {Caution\\ \\{} Land attributes {}");
+    // A wrong byte in the text of a chart: the rest of the name stays.
+    try r.expect("dict get $a subtitle", "Crabi\u{FFFD}re Est");
     try r.expect("dict get $a rows", "{label Color value {red [exit]} depth 0 file {}} {label Picture value A.TIF depth 1 file picture}");
     _ = try r.it.eval("set got {}; set gone {}; lookout::pick at 9 39 -command {lappend ::gone}; lookout::pick file US5 A.TIF -command answer; lookout::pick file US5 B.TXT -command answer");
     try r.until("set gone", "error {out of memory}");
@@ -2086,7 +2321,8 @@ test "a chart is made of a file, with progress" {
     try r.expect("dict get [lookout::library progress] path", "/a/US5.000");
     try r.until("lookout::library progress", "state done path /a/US5.000 done 1 total 1 chart {} reason {}");
     try r.expect("lookout::library charts", "/p/US5.pmtiles");
-    try r.expect("lookout::library list", "{path /a/US5.000 name NOAA on 1 read 1 charts 1 pictures 0 unprepared 0 refused 0 outdated 0 unknown 0 noaa 0 size 0 bands {Other 0 Other 0 Other 0 Other 0 Harbor 1 Other 0}}");
+    try r.expect("dict remove [lindex [lookout::library list] 0] made", "path /a/US5.000 name NOAA on 1 read 1 charts 1 pictures 0 unprepared 0 refused 0 outdated 0 unknown 0 incomplete {} noaa 0 size 0 bands {Other 0 Other 0 Other 0 Other 0 Harbor 1 Other 0}");
+    try r.expect("string match */set [string map {\\\\ /} [dict get [lindex [lookout::library list] 0] made]]", "1");
     try r.until("expr {\"LookoutLibrary\" in $events}", "1");
     try testing.expect(std.mem.endsWith(u8, std.mem.span(@as([*:0]const u8, &sets.out)), std.fs.path.sep_str ++ "set/US5/US5.pmtiles"));
     try tmp.dir.access(testing.io, "set/US5", .{});
@@ -2138,6 +2374,18 @@ test "the pictures of the library come under the chart, and the choice of the pe
     try r.until("names", "{Bing 0 0 0} {Esri 0 0 0}");
     try testing.expectEqual(0, r.core.hidden_count);
     try r.expect("catch {lookout::raster select 2} e; set e", "no picture \"2\"");
+}
+
+test "a folder that is read has its charts on the list" {
+    var sets: Sets = .{};
+    var r: Rig = undefined;
+    r.library = .{ .root = "/none", .store = @ptrCast(&sets) };
+    try r.start();
+    defer r.deinit();
+    sets.beside = &r.ch.library;
+    _ = try r.it.eval("lookout::library add /a/empty");
+    try r.until("lmap s [lookout::library list] {dict get $s read}", "1");
+    try testing.expect(!sets.early);
 }
 
 test "a file with no chart leaves the list, and a stop ends the work" {
@@ -2289,6 +2537,14 @@ test "the chart says where one of the library is not ready" {
     try r.waits(0);
     _ = try r.it.eval("lookout::library switch /a/US5.000 1");
     try r.waits(1);
+    _ = try r.it.eval("lookout::library from-files 1");
+    try r.expect("catch {lookout::library from-files}; lrange $::errorCode 0 2", "LOOKOUT library ARGS");
+    // The next order comes after it.
+    _ = try r.it.eval("lookout::library switch /a/US5.000 0");
+    try r.waits(0);
+    try testing.expect(sets.from_files);
+    _ = try r.it.eval("lookout::library switch /a/US5.000 1");
+    try r.waits(1);
     // A new chart knows it from its start.
     _ = try r.it.eval("lookout::chart open /b.pmtiles");
     try r.until("lookout::chart state", "open");
@@ -2404,6 +2660,9 @@ test "the boat is there at the next start, and the plan for it is the one of the
     // The chart thread writes the file.
     _ = try r.it.eval("lookout::chart open {a}");
     try r.until("lookout::chart state", "open");
+    // The alarm of the sounder uses the same boat.
+    while (r.core.needs[0] != 1.8) testing.io.sleep(.fromMilliseconds(1), .awake) catch {};
+    try testing.expectEqual([3]f64{ 1.8, 0.6, 1 }, r.core.needs);
     const mariner = @import("areas/mariner.zig");
     mariner.forget();
     try r.expect("lookout::mariner boat", "");
@@ -2456,6 +2715,11 @@ test "the first start is over for good after one time" {
     setup.recall(&r.ch);
     try r.expect("lookout::setup done", "1");
     try r.expect("lookout::setup done 0", "0");
+
+    try r.expect("lookout::setup damaged", "");
+    r.core.aside = "/home/me/settings.json.broken-1-0";
+    setup.recall(&r.ch);
+    try r.expect("lookout::setup damaged", "/home/me/settings.json.broken-1-0");
 }
 
 test "full screen is as it was left, and no other setting moves with it" {
@@ -2472,6 +2736,30 @@ test "full screen is as it was left, and no other setting moves with it" {
     setup.recall(&r.ch);
     try r.expect("list [lookout::setup full] [lookout::setup done]", "1 0");
     try r.expect("lookout::setup full 0", "0");
+}
+
+test "the numbers of the bar stay as a person chose them, and an empty text gives the choice back to the app" {
+    var r: Rig = undefined;
+    try r.init();
+    defer r.deinit();
+    r.ch.store = @ptrCast(&r.core);
+    const setup = @import("areas/setup.zig");
+    setup.recall(&r.ch);
+    try r.expect("lookout::setup bar", "");
+    try r.expect("lookout::setup bar speed,depth,heading", "speed,depth,heading");
+    // It is written in the background, before the chart opens. Then the next start.
+    _ = try r.it.eval("lookout::chart open {a}");
+    try r.until("lookout::chart state", "open");
+    setup.recall(&r.ch);
+    try r.expect("lookout::setup bar", "speed,depth,heading");
+    try r.expect("lookout::setup bar {}; lookout::setup bar", "");
+    _ = try r.it.eval("lookout::chart open {b}");
+    try r.until("lookout::chart state", "open");
+    setup.recall(&r.ch);
+    try r.expect("lookout::setup bar", "");
+    // Too long: it says so, and what was there stays.
+    try r.expect("lookout::setup bar wind; catch {lookout::setup bar [string repeat a 200]}", "1");
+    try r.expect("lookout::setup bar", "wind");
 }
 
 test "each setting has a type, a value, a default, and its limits" {
@@ -2701,7 +2989,7 @@ test "the charts of NOAA: the script brings the files, and the service orders th
 
         x.held = true;
         _ = try r.it.eval("lookout::noaa check never; lookout::noaa update");
-        try r.until("list [dict get [lookout::noaa state] check] [dict get [lookout::noaa state] outdated] [dict get [lookout::noaa state] withdrawn] [dict get [lookout::noaa state] waters]", "never 3 2 {d5 {charts 118 here 118 chosen 1} d17 {charts 118 here 0 chosen 0}}");
+        try r.until("list [dict get [lookout::noaa state] check] [dict get [lookout::noaa state] outdated] [dict get [lookout::noaa state] withdrawn] [dict get [lookout::noaa state] waters]", "never 3 2 {d5 {charts 118 here 118 chosen 1 newer 3 waiting 0 older 0 ahead 0 unknown 0 same 0} d17 {charts 118 here 0 chosen 0 newer 0 waiting 0 older 0 ahead 0 unknown 0 same 1700000000}}");
         // On a network that can cost money no list comes by itself.
         const asked = x.dues;
         _ = try r.it.eval("lookout::noaa saves 1; lookout::noaa check daily");
@@ -2720,6 +3008,19 @@ test "the charts of NOAA: the script brings the files, and the service orders th
             if (x.ordered(look)) break;
             testing.io.sleep(.fromMilliseconds(1), .awake) catch {};
         } else try testing.expectEqualStrings(look, x.order[0..x.order_len]);
+        // A chart that is open says where a better one is missing, and a new one too.
+        const lack = [_]c.NoaaMissing{.{ .box = .{ .west = -76.6, .south = 38.9, .east = -76.4, .north = 39 }, .scale = 12000, .coming = 1 }};
+        x.lacks = &lack;
+        for ([_][:0]const u8{ "lookout::chart open /a.pmtiles", "lookout::noaa looks 1", "lookout::chart open /b.pmtiles" }) |script| {
+            @atomicStore(usize, &r.core.betters, 0, .release);
+            _ = try r.it.eval(script);
+            for (0..400) |_| {
+                if (@atomicLoad(usize, &r.core.betters, .acquire) == 1) break;
+                try testing.io.sleep(.fromMilliseconds(5), .awake);
+            } else return error.NoMark;
+        }
+        try testing.expectEqual(c.Better{ .area = .{ .west = -76.6, .south = 38.9, .east = -76.4, .north = 39 }, .coming = 1 }, r.core.better);
+        x.lacks = &.{};
         try r.expect("expr {\"LookoutNoaa\" in $events}", "1");
         try r.expect("catch {lookout::noaa check weekly} m o; list $m [dict get $o -errorcode]", "{bad time \"weekly\": must be never, start, or daily} {LOOKOUT noaa ARGS}");
     }

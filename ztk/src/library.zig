@@ -28,6 +28,8 @@ pub const Library = struct {
     /// For the main thread: the sets, the paths for `chart open`, and one dict.
     sets_list: state.List,
     paths_list: state.List,
+    /// The place of each of these charts, or nothing when it is not known
+    boxes_list: state.List,
     progress: state.List,
 
     // Only the chart thread:
@@ -183,7 +185,7 @@ pub const Library = struct {
 
     /// For the main thread, after the chart thread ended.
     pub fn deinit(l: *Library) void {
-        for ([_]*state.List{ &l.sets_list, &l.paths_list, &l.progress }) |x| x.deinit();
+        for ([_]*state.List{ &l.sets_list, &l.paths_list, &l.boxes_list, &l.progress }) |x| x.deinit();
     }
 
     // ---- Actions --------------------------------------------------------------
@@ -240,6 +242,13 @@ pub const Library = struct {
 
     pub fn turn(l: *Library, path: [:0]const u8, on: bool) void {
         if (l.sets) |s| _ = l.api.set_on(s, path, @intFromBool(on));
+        l.publish();
+    }
+
+    /// The chart draws the cells of an office from their own files, and `prepare`
+    /// has nothing to do for them. The core keeps it for the next start.
+    pub fn fromFiles(l: *Library, on: bool) void {
+        if (l.sets) |s| l.api.set_from_files(s, @intFromBool(on));
         l.publish();
     }
 
@@ -358,7 +367,7 @@ pub const Library = struct {
                 if (files.len == 0) return if (set.charts + set.pictures > 0)
                     l.finish(s, .done, "")
                 else
-                    l.finish(s, .failed, if (set.refused > 0) "the chart could not be read" else if (set.unknown > 0) "Lookout cannot read it, and it can be encrypted" else "there is no chart in it");
+                    l.finish(s, .failed, if (set.refused > 0 and set.unprepared == 0 and std.ascii.endsWithIgnoreCase(path, ".zip")) "the file is damaged, or a part of it is missing" else if (set.refused > 0) "the chart could not be read" else if (set.unknown > 0) "Lookout cannot read it, and it can be encrypted" else "there is no chart in it");
                 l.queue.items[0].begins += 1;
                 l.save();
                 l.start(path, files) catch |e| return l.finish(s, .failed, switch (e) {
@@ -599,36 +608,14 @@ pub const Library = struct {
         l.answers.changed(.{ .LookoutLibrary = true });
     }
 
+    /// The list of the sets comes last. It says that a folder is read, and then the app
+    /// looks for the charts of it: it must not find the list of before. With thousands of
+    /// charts that list takes some milliseconds.
     fn publishSets(l: *Library) Allocator.Error!void {
         const s = l.sets orelse return;
-        {
-            var arena: std.heap.ArenaAllocator = .init(l.gpa);
-            errdefer arena.deinit();
-            const a = arena.allocator();
-            var n: usize = 0;
-            const all = slice(c.Set, l.api.all(s, &n), n);
-            const out = try a.alloc(Data, all.len);
-            for (all, out) |x, *o| {
-                const bands = try a.alloc(Data.Field, x.band_count.len);
-                for (x.band_count, bands, 1..) |have, *b, i| b.* = .{ try a.dupe(u8, std.mem.span(l.api.band_name(@intCast(i)) orelse "")), .{ .int = @intCast(have) } };
-                o.* = .{ .dict = try a.dupe(Data.Field, &.{
-                    .{ "path", try text(a, x.path) },
-                    .{ "name", try text(a, x.title) },
-                    .{ "on", .{ .int = @intFromBool(x.on != 0) } },
-                    .{ "read", .{ .int = @intFromBool(x.scanned != 0) } },
-                    .{ "charts", .{ .int = @intCast(x.charts) } },
-                    .{ "pictures", .{ .int = @intCast(x.pictures) } },
-                    .{ "unprepared", .{ .int = @intCast(x.to_prepare) } },
-                    .{ "refused", .{ .int = @intCast(x.refused) } },
-                    .{ "outdated", .{ .int = @intCast(x.outdated) } },
-                    .{ "unknown", .{ .int = @intCast(x.unknown) } },
-                    .{ "noaa", .{ .int = @intFromBool(x.managed != 0) } },
-                    .{ "size", .{ .int = @intCast(x.bytes) } },
-                    .{ "bands", .{ .dict = bands } },
-                }) };
-            }
-            l.sets_list.put(&arena, out);
-        }
+        var sets: std.heap.ArenaAllocator = .init(l.gpa);
+        errdefer sets.deinit();
+        const list = try l.setData(sets.allocator(), s);
         var arena: std.heap.ArenaAllocator = .init(l.gpa);
         errdefer arena.deinit();
         const a = arena.allocator();
@@ -636,7 +623,67 @@ pub const Library = struct {
         const paths: []const c.Text = if (l.api.compose(s, &n)) |p| p[0..n] else &.{};
         const out = try a.alloc(Data, paths.len);
         for (paths, out) |p, *o| o.* = try text(a, p);
+        const boxes: []const [4]f64 = if (l.api.compose_boxes(s, &n)) |p| p[0..n] else &.{};
+        var there: std.heap.ArenaAllocator = .init(l.gpa);
+        errdefer there.deinit();
+        const places = try there.allocator().alloc(Data, if (boxes.len == paths.len) boxes.len else 0);
+        for (places, 0..) |*o, i| {
+            o.* = .none;
+            if (std.math.isNan(boxes[i][0])) continue;
+            const four = try there.allocator().alloc(Data, 4);
+            for (four, boxes[i]) |*to, x| to.* = .{ .number = x };
+            o.* = .{ .list = four };
+        }
+        l.boxes_list.put(&there, places);
         l.paths_list.put(&arena, out);
+        l.sets_list.put(&sets, list);
+    }
+
+    fn setData(l: *Library, a: Allocator, s: *c.Sets) Allocator.Error![]const Data {
+        var n: usize = 0;
+        const all = slice(c.Set, l.api.all(s, &n), n);
+        const out = try a.alloc(Data, all.len);
+        for (all, out) |x, *o| {
+            const bands = try a.alloc(Data.Field, x.band_count.len);
+            for (x.band_count, bands, 1..) |have, *b, i| b.* = .{ try a.dupe(u8, std.mem.span(l.api.band_name(@intCast(i)) orelse "")), .{ .int = @intCast(have) } };
+            o.* = .{ .dict = try a.dupe(Data.Field, &.{
+                .{ "path", try text(a, x.path) },
+                .{ "name", try text(a, x.title) },
+                .{ "on", .{ .int = @intFromBool(x.on != 0) } },
+                .{ "read", .{ .int = @intFromBool(x.scanned != 0) } },
+                .{ "charts", .{ .int = @intCast(x.charts) } },
+                .{ "pictures", .{ .int = @intCast(x.pictures) } },
+                .{ "unprepared", .{ .int = @intCast(x.to_prepare) } },
+                .{ "refused", .{ .int = @intCast(x.refused) } },
+                .{ "outdated", .{ .int = @intCast(x.outdated) } },
+                .{ "unknown", .{ .int = @intCast(x.unknown) } },
+                .{ "incomplete", try l.lacking(a, s, x) },
+                .{ "made", .{ .text = try l.made(a, x) } },
+                .{ "noaa", .{ .int = @intFromBool(x.managed != 0) } },
+                .{ "size", .{ .int = @intCast(x.bytes) } },
+                .{ "bands", .{ .dict = bands } },
+            }) };
+        }
+        return out;
+    }
+
+    /// The folder of what the app made of a set. A chart of a ZIP that draws from its
+    /// own file lies there too.
+    fn made(l: *Library, a: Allocator, set: *const c.Set) Allocator.Error![]const u8 {
+        const path = set.path orelse return "";
+        var name: [512]u8 = undefined;
+        const n = l.api.prepared_name(path, &name, name.len);
+        return if (n == 0) "" else std.fs.path.join(a, &.{ l.root orelse return "", name[0..n] });
+    }
+
+    /// The names of the prepared charts of a set that lack an update
+    fn lacking(l: *Library, a: Allocator, s: *c.Sets, set: *const c.Set) Allocator.Error!Data {
+        var names: std.ArrayList(Data) = .empty;
+        var n: usize = 0;
+        if (set.incomplete > 0) if (set.path) |path| for (slice(c.File, l.api.files(s, path, &n), n)) |f| {
+            if (f.incomplete != 0) try names.append(a, try text(a, f.name));
+        };
+        return .{ .list = names.items };
     }
 
     fn text(a: Allocator, t: c.Text) Allocator.Error!Data {

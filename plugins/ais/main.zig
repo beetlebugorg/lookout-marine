@@ -83,9 +83,13 @@ pub const Targets = targets.Targets;
 /// worth acting on, and v1 of this plugin used the same number.
 const max_own_age_ms: i64 = 10_000;
 
-/// Targets kept at once. Beyond this the extras are not drawn; a prototype
-/// running in a place with 256 targets in range has other problems.
-const max_targets: usize = 256;
+/// As many as Lookout keeps (`max_targets` in src/plugin/aisstore.zig). Each one is
+/// judged: a limit here would hide a ship that comes behind boats that do not.
+const max_targets: usize = 4096;
+
+/// The most on the chart and in the dialog, as the library has no room for more. The
+/// ones with an alarm go first, and then the nearest.
+const max_shown: usize = 256;
 
 /// The buffer that names a target with no reported name: "AtoN " or "MMSI "
 /// and up to ten digits. A name the target did report is the library's, capped
@@ -165,6 +169,8 @@ const Gate = struct {
     /// True while a ship that the speed limit hides shows for its alarm. See
     /// `staysShown`.
     shown: bool = false,
+    /// It has one of the `max_shown` places.
+    placed: bool = false,
     /// In the snapshot the last evaluation walked. Scratch for one pass.
     seen: bool = false,
     /// The approach the last evaluation solved, or null when own ship's fix
@@ -173,8 +179,15 @@ const Gate = struct {
     sol: ?cpa.Solution = null,
 };
 
-var gates: [max_targets]Gate = @splat(.{});
+var gates: [max_targets]Gate = undefined;
 var n_gates: usize = 0;
+
+/// Where the gate of an MMSI is, plus one, by a hash of the MMSI. 0 is an empty place.
+/// With thousands of ships, a walk along `gates` for each of them takes too long.
+var gate_at: [2 * max_targets]u16 = @splat(0);
+
+/// The ships and aids that belong on the chart and got no place in it.
+var left_out: usize = 0;
 
 /// When a refused alarm may be tried again, on the monotonic clock.
 var alarm_again_ms: i64 = 0;
@@ -226,9 +239,11 @@ fn evaluate() void {
     const own = ownShip();
     const here = inputs.boat.fresh();
 
-    // The ones that left go first. In a harbor with more vessels than places, a
-    // vessel that comes near takes the place of a far one in this very round.
-    for (gates[0..n_gates]) |*g| g.seen = inputs.traffic.find(g.mmsi) != null;
+    // The ones that left go first, so there is a gate for each target.
+    for (gates[0..n_gates]) |*g| g.seen = false;
+    for (inputs.traffic.targets()) |*t| if (gateOf(t.mmsi)) |g| {
+        g.seen = true;
+    };
     prune();
     for (inputs.traffic.targets()) |*t| {
         const g = gateFor(t.mmsi) orelse continue;
@@ -247,7 +262,6 @@ fn evaluate() void {
         }
         if (t.aton) {
             checkAid(t, g);
-            if (Targets.isOpen()) targets.aid(t, t.at.?, here, isOld(t));
             continue;
         }
         const at = t.at.?;
@@ -306,12 +320,35 @@ fn evaluate() void {
             g.held = false;
             g.over = .{};
         }
-        if (!visible(t, g, set)) continue;
-
-        // The row carries the solution the triangle is coloured by, so the
-        // table and the chart cannot disagree about which vessel is dangerous.
-        if (Targets.isOpen()) targets.vessel(t, at, here, sol, in_gate, isOld(t));
     }
+    place(set);
+    if (!Targets.isOpen()) return;
+    // The row carries the solution the triangle is coloured by, so the table and
+    // the chart cannot disagree about which vessel is dangerous.
+    for (inputs.traffic.targets()) |*t| {
+        const g = gateOf(t.mmsi) orelse continue;
+        if (!g.placed) continue;
+        if (t.aton) targets.aid(t, t.at.?, here, isOld(t)) else targets.vessel(t, t.at.?, here, g.sol, g.in_gate, isOld(t));
+    }
+}
+
+/// Give the places on the chart and in the dialog. Lookout sends the nearest first, and
+/// one with an alarm goes before all of them.
+fn place(set: cfg.Tuned) void {
+    var free: usize = max_shown;
+    left_out = 0;
+    for ([_]bool{ true, false }) |urgent| for (inputs.traffic.targets()) |*t| {
+        const g = gateOf(t.mmsi) orelse continue;
+        if (urgent) g.placed = false;
+        const first = g.in_gate or g.held or g.warned or distress.kind(t.mmsi) != null;
+        if (first != urgent or !visible(t, g, set)) continue;
+        if (free == 0) {
+            left_out += 1;
+            continue;
+        }
+        free -= 1;
+        g.placed = true;
+    };
 }
 
 /// A beacon of somebody in need sounds with its first signal, and not when it comes
@@ -392,13 +429,12 @@ pub fn draw(c: *lk.Chart) void {
     var danger: usize = 0;
     var hidden: usize = 0;
     for (inputs.traffic.targets()) |*t| {
-        // A target with no gate is one the table had no room for. It is not
-        // drawn, exactly as it is not judged.
         const g = gateOf(t.mmsi) orelse continue;
         if (!visible(t, g, set)) {
             if (known(t)) hidden += 1;
             continue;
         }
+        if (!g.placed) continue;
         const at = t.at.?;
 
         if (t.aton) {
@@ -416,10 +452,10 @@ pub fn draw(c: *lk.Chart) void {
     //
     // Silence that nobody chose comes before all of them: the picture is as it
     // was minutes ago, and the count of the targets says nothing about now.
-    // Ships that are left out come next. The count is of the ones that Lookout
-    // gave us, and not of the drawn ones: a hidden slow ship is not missing.
-    const kept = inputs.traffic.targets().len;
+    // Ships that are left out come next. A slow ship that the mariner hides is not
+    // one of them.
     const heard = inputs.traffic.heard();
+    const kept = heard - left_out;
     // The line counts the ships that the speed limit hides, as nobody sees on the
     // chart that something is left out.
     // The boat moves, and nobody knows where to. A mariner who trusts the alarm must
@@ -429,7 +465,7 @@ pub fn draw(c: *lk.Chart) void {
     const rest = if (hidden > 0) std.fmt.bufPrint(&buf, ", {d} slow hidden", .{hidden}) catch "" else "";
     if (silent) |minutes|
         c.notice("No ships heard for {d} min", .{minutes})
-    else if (heard > kept)
+    else if (left_out > 0)
         // On the chart, and not only in the settings: a ship that the mariner
         // sees from the boat and not here is the same silence.
         c.notice("Only {d} of {d} ships shown{s}{s}", .{
@@ -561,27 +597,31 @@ fn ownShip() ?cpa.State {
 
 /// The ruling on this MMSI, or null when no evaluation has reached it. `draw`
 /// reads this and never creates: the gate table is the decision path's.
-fn gateOf(mmsi: u32) ?*const Gate {
-    for (gates[0..n_gates]) |*g| {
-        if (g.mmsi == mmsi) return g;
-    }
-    return null;
+fn gateOf(mmsi: u32) ?*Gate {
+    const at = gate_at[placeOf(mmsi)];
+    return if (at == 0) null else &gates[at - 1];
+}
+
+/// The place of this MMSI in `gate_at`, or the empty one where it goes.
+fn placeOf(mmsi: u32) usize {
+    var i: usize = ((mmsi *% 2654435761) >> 16) % gate_at.len;
+    while (gate_at[i] != 0 and gates[gate_at[i] - 1].mmsi != mmsi) i = (i + 1) % gate_at.len;
+    return i;
 }
 
 fn gateFor(mmsi: u32) ?*Gate {
-    for (gates[0..n_gates]) |*g| {
-        if (g.mmsi == mmsi) return g;
-    }
+    if (gateOf(mmsi)) |g| return g;
     if (n_gates == max_targets) {
         if (!table_full_logged) {
             table_full_logged = true;
-            lk.log(.warn, "target table full at {d}; further targets are not drawn", .{max_targets});
+            lk.log(.warn, "target table full at {d}; further targets have no alarm", .{max_targets});
         }
         return null;
     }
     const g = &gates[n_gates];
     n_gates += 1;
     g.* = .{ .mmsi = mmsi };
+    gate_at[placeOf(mmsi)] = @intCast(n_gates);
     return g;
 }
 
@@ -598,6 +638,8 @@ fn prune() void {
             gates[i] = gates[n_gates];
         }
     }
+    @memset(&gate_at, 0);
+    for (gates[0..n_gates], 1..) |g, at| gate_at[placeOf(g.mmsi)] = @intCast(at);
 }
 
 // ---- what the mariner reads ------------------------------------------------

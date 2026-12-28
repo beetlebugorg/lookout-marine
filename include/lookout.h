@@ -177,7 +177,7 @@ void lookout_water_logical(lookout *h, float x_pt, float y_pt, float most, float
  * The fields are for the core. */
 typedef struct {
     double lon, lat, zoom, up_deg;
-    int feet, hidden;
+    int feet, hidden, step;
 } lookout_spot;
 void lookout_spot_at(lookout *h, double lon, double lat, lookout_spot *out);
 void lookout_spot_at_logical(lookout *h, float x_pt, float y_pt, lookout_spot *out);
@@ -204,6 +204,12 @@ void lookout_follow_set(lookout *h, int on);
  * draws two states. Poll it on your render tick: the core turns follow off on
  * a pan, so a button that tracks only its own taps goes wrong. */
 int lookout_follow_active(lookout *h);
+
+/* How much of the foot of the view something covers, such as a bar, in the points of
+ * lookout_resize. The chart holds own ship above it, at three quarters of the free
+ * height. 0 at the start. While the chart follows, the new place counts at once: call
+ * lookout_glide_from after it to glide there. */
+void lookout_follow_foot(lookout *h, float points);
 
 /* Course up: turn the chart so own ship's heading points up the screen, and
  * keep turning it as the ship turns. Heading when the compass is fresh, else
@@ -340,6 +346,20 @@ typedef struct {
  * still draws its older chart. */
 void lookout_set_waiting(lookout *h, const lookout_area *areas, size_t n);
 
+/* A place that a better chart would show with more detail than the one that draws.
+ * An area over the 180th meridian has an east above 180. */
+typedef struct {
+    lookout_area area;
+    uint8_t coming; /* 1 while the better chart is on its way */
+} lookout_better;
+
+/* Say on the chart where a better one exists and does not draw. Without it a coarse
+ * chart looks like the best one. Each place gets a thin outline and the words
+ * "Better chart on its way" or "Better chart not here", in a color that no object of
+ * a chart has. The list takes the place of the one before it, and it is copied. A new
+ * handle has none. lookout_noaa_look_missing gives the places for the charts of NOAA. */
+void lookout_set_better(lookout *h, const lookout_better *places, size_t n);
+
 /* Free a string the API handed over. lookout and the shell need not share a
  * malloc, so bytes lookout allocates only lookout can free. */
 void lookout_string_free(char *s);
@@ -353,6 +373,22 @@ void lookout_get_mariner(lookout *h, tile57_mariner *out);
  * viewing groups, point/boundary style, overscale, extra size scales) mark a
  * rebuild, done lazily on the next render. */
 void lookout_set_mariner(lookout *h, const tile57_mariner *m);
+/* The draft of the boat and the water that must be left below the keel, in meters. The
+ * core raises an alarm when the sounder shows less than both. Pass 0 for `known` when the
+ * draft is not from the person: the words of the alarm then ask for it. A draft of 0 or of
+ * more than 100 m switches the alarm off, and it is off until the first call. */
+void lookout_set_boat(lookout *h, double draft_m, double clearance_m, int known);
+/* The warning of a danger on the chart ahead of the boat: 1 is on, and it is on until the
+ * first call. It looks along the course for the next minute, and half a minute for land and
+ * for water that is less deep than the safety contour. It needs a position, a course, a
+ * speed of more than 0.75 m/s, and the plugins. No warning does not say that the way is
+ * safe. A warning says that nobody looks ahead: at once when the chart is a picture or one
+ * from the network with no chart of ours under it, and after half a minute when the chart
+ * gives no answer, when no chart of ours has the water at the boat, or when the position
+ * comes with no course or no speed. Water with no survey and water that only a coarse chart
+ * has give no such warning. `height_m` is the height of the boat over the water. With 0,
+ * nobody knows it, and a bridge or a cable is in no warning. */
+void lookout_set_ahead(lookout *h, int on, double height_m);
 /* The label languages the open charts state, as NUL-terminated ISO 639-2
  * codes, ascending. A shell offers the mariner these and nothing else: a
  * preferred_language outside the set draws the portrayed name. An S-57 chart
@@ -547,7 +583,8 @@ typedef struct {
 } lookout_pick_feature;
 
 /* The features under a point, best first, by the rules lookout_pick_ranked
- * applies. NULL only when the read cannot be allocated. */
+ * applies. NULL when the engine could not look or there is no memory: a shell
+ * must not show that as a place with nothing in it. */
 lookout_picks *lookout_picks_read(lookout *h, double lon, double lat);
 /* The same for a spot, with no lock of a frame. */
 lookout_picks *lookout_picks_at_spot(lookout *h, const lookout_spot *spot);
@@ -611,6 +648,10 @@ int  lookout_scheme_shown(lookout *h);
 /* Live overscale factor (>=1), of the chart in view that is enlarged the most;
  * indicate when > ~1.05. */
 double lookout_overscale(lookout *h);
+/* About the zoom at which a more detailed chart of this view comes on the screen, or 0 when
+ * none waits. Between the scales of two charts the wider one stays, larger than its survey,
+ * and it can lack a danger that the finer one has: tell the person to zoom in. */
+double lookout_finer_zoom(lookout *h);
 double lookout_scale_denominator(lookout *h);
 
 /* The rest of the surface. Including lookout.h includes all four headers. */

@@ -21,7 +21,7 @@ real boat.
 
 For a first look, one command builds your plugins, makes a log, and runs the
 harness for 60 seconds of the log. What you write after `--` goes to the harness,
-and wins over what the command says itself:
+and wins over the command itself:
 
 ```sh
 zig build try-plugin
@@ -82,7 +82,7 @@ The log is served group by group, paced by its own timestamps at `rate` times
 real time, and the socket is then held open: an EOF would send the `nmea0183`
 plugin into its reconnect backoff and the log would replay from the start.
 
-If nothing dials the listener within five seconds the harness says so, because
+If nothing dials the listener within five seconds the harness reports it, because
 the replay clock cannot advance and the run would otherwise sit there until the
 wall-clock cap.
 
@@ -90,7 +90,7 @@ wall-clock cap.
 reconnect delays and the AIS fanout all run on real time. At `--rate 20` a
 410-second replay takes 20 real seconds, so the own-ship track holds about 20
 points instead of 410, and the collision alarm lands a couple of replay seconds
-later than the geometry says. Use `--rate 1` when the timing is what you are
+later than the geometry gives. Use `--rate 1` when the timing is what you are
 testing.
 
 ## Making the replay log
@@ -195,7 +195,7 @@ frames: 14 rendered, 1 alert(s) raised
 ```
 
 Three things to read every time. **`live`.** Anything else means the plugin
-trapped or was killed. **The status.** It says why a plugin stopped, and it says
+trapped or was killed. **The status.** It shows why a plugin stopped, and it shows
 when a permission is missing: "not drawing: permission to draw on the chart is
 off". The SDK asks before it calls, so `denied call(s)` stays 0 then.
 **`alert(s) raised`.** How many alerts came out of the whole run, which is the
@@ -205,10 +205,10 @@ The PNG is the other half. A plugin can publish and draw correctly and still put
 its line in the wrong place, or in a colour that disappears at night; only the
 render shows that. Run `--scheme night` as well as day.
 
-One thing the print streams miss: everything the plugin layer says **before** the
+One thing the print streams miss: everything the plugin layer prints **before** the
 chart is open. Module load and the plugin's start go straight to stderr, so if
 your plugin never appears in any stream at all, look further up the terminal for a
-line with `not loaded`. It says why, and the run ends with `FAIL`.
+line with `not loaded`. It has the cause, and the run ends with `FAIL`.
 
 ## Trying a restart
 
@@ -275,33 +275,15 @@ change:
 |---|---|
 | `LOOKOUT_PLUGINS=<dir>` | Load and start every `<id>.wasm` + `<id>.manifest.json` pair in the directory while the chart opens. An app that wants control of loading calls `lookout_plugins_load` instead and leaves this unset. |
 | `LOOKOUT_NMEA=host:port` | Where the `nmea0183` plugin dials. It arrives in that plugin's start config. |
-| `LOOKOUT_OPEN=<chart\|dir>` | Open a chart at startup, so you do not have to pick one by hand on every launch. |
-| `LOOKOUT_VIEW=lon,lat,zoom[,rot]` | The first camera position. |
 
-On the iOS simulator each name takes the `SIMCTL_CHILD_` prefix, as in
-`SIMCTL_CHILD_LOOKOUT_PLUGINS`, and the simulator reaches a replay server on the
-host over loopback. A python or netcat server serving the same log at a fixed
-port is enough:
+Name a chart as the last word, so that you do not have to pick one on every start.
+A server that sends the same log at a fixed port is enough for the data:
 
 ```sh
 LOOKOUT_PLUGINS=$PWD/zig-out/plugins LOOKOUT_NMEA=127.0.0.1:10110 \
-    open apple/build-mac/Build/Products/Debug/LookoutMarine.app
+    ztk/zig-out/bin/lookout /path/to/chart.pmtiles
 ```
 
-Everything the plugin layer prints goes to stderr. `open` detaches from your
-terminal, so capture it with `open --stderr /tmp/lookout.log ...` and tail the
-file, or launch the binary directly and keep it in the terminal:
-
-```bash
-apple/build-mac/Build/Products/Debug/LookoutMarine.app/Contents/MacOS/LookoutMarine
-```
-
-The Windows app is a Windows-subsystem binary with no console attached, so
-redirect stderr to a file there or you will see nothing at all.
-
-One more thing to expect from a live feed. An app that renders only when
-something changes can freeze your plugin's traffic on screen while nobody
-touches the machine: your plugin is still running, but the picture stops
-updating. The Mac app polls for redraws while any plugin is active and does not
-have this problem; the GTK and Windows apps still do. Pan the chart to force a
-frame, or test on macOS.
+[Building Lookout](../building.md) covers building the app. Everything that the
+plugins print goes to stderr, so start the app from a terminal to read it. On
+Windows, send stderr to a file.

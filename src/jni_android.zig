@@ -1860,17 +1860,9 @@ const lookout_noaa_region = @import("capi/library.zig").lookout_noaa_region;
 
 const lookout_noaa_box = extern struct { west: f64, south: f64, east: f64, north: f64 };
 
-const lookout_noaa_region_info = extern struct {
-    cells: u32,
-    held: u32,
-    bytes: u64,
-    held_bytes: u64,
-    all_held: u8,
-    recorded: u8,
-};
-
-// The core's own type, the one lookout_noaa_poll writes. A hand-copied
-// layout drifts when the core appends a field.
+// The core's own types, the ones lookout_noaa_region_state and lookout_noaa_poll
+// write. A hand-copied layout drifts when the core appends a field.
+const lookout_noaa_region_info = @import("noaajob.zig").RegionInfo;
 const lookout_noaa_state = @import("noaajob.zig").State;
 
 extern fn lookout_noaa_regions(out: *?[*]const lookout_noaa_region) usize;

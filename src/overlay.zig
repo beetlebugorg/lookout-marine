@@ -71,6 +71,9 @@ pub const Token = enum(u8) {
     layline_port,
     layline_stbd,
     warning,
+    /// The place of a better chart that does not draw. For the core alone: the guide of
+    /// the plugins does not name it. No object of a chart has this color.
+    better_chart,
 };
 
 pub const Kind = enum(u8) { symbol, polyline, polygon, canvas };
@@ -226,7 +229,7 @@ fn rgb(hex: u24, a: f32) Rgba {
 /// Token -> RGBA per scheme, indexed [token][scheme]. Not from a standard;
 /// see PROTOTYPE-CONCERNS.md. Night values are held under 0.35 encoded
 /// luminance, which the token test enforces.
-const TOKENS: [7][3]Rgba = .{
+const TOKENS: [@typeInfo(Token).@"enum".field_names.len][3]Rgba = .{
     .{ rgb(0x101418, 1.0), rgb(0xC8D2D8, 1.0), rgb(0x9A4218, 1.0) }, // ownship
     .{ rgb(0x8C1EA8, 1.0), rgb(0xB478D2, 1.0), rgb(0x7A4A10, 1.0) }, // target
     .{ rgb(0xD40B1E, 1.0), rgb(0xE03A44, 1.0), rgb(0xC2301C, 1.0) }, // target_danger
@@ -234,6 +237,7 @@ const TOKENS: [7][3]Rgba = .{
     .{ rgb(0xC8102E, 0.95), rgb(0xE0505F, 0.95), rgb(0x8E2418, 0.95) }, // layline_port
     .{ rgb(0x0F8A3C, 0.95), rgb(0x4FBD74, 0.95), rgb(0x2A5C1C, 0.95) }, // layline_stbd
     .{ rgb(0xE06A00, 1.0), rgb(0xF0A040, 1.0), rgb(0x7E5008, 1.0) }, // warning
+    .{ rgb(0x5A34B4, 1.0), rgb(0xB49AFF, 1.0), rgb(0x64488C, 1.0) }, // better_chart: no magenta, and no blue of the water
 };
 
 /// The RGBA a token resolves to under `scheme`.
@@ -2939,7 +2943,7 @@ test "token resolution per scheme" {
     // Every token resolves to something in range, in all three schemes, and no
     // two tokens collide within a scheme.
     for ([_]Scheme{ .day, .dusk, .night }) |sch| {
-        var seen: [7]Rgba = undefined;
+        var seen: [std.enums.values(Token).len]Rgba = undefined;
         for (std.enums.values(Token), 0..) |tok, i| {
             const c = resolve(tok, sch);
             for (c) |ch| try t.expect(ch >= 0 and ch <= 1);

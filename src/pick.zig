@@ -85,7 +85,9 @@ const areas = [_][]const u8{
     "DEPARE", "DRGARE", "SBDARE", "LNDARE", "BUAARE", "SEAARE", "ACHARE",
     "RESARE", "FAIRWY", "CBLARE", "PIPARE", "MIPARE", "DWRTPT", "TSSLPT",
     "UNSARE", "LNDRGN", "VEGATN", "HRBFAC", "BERTHS", "ADMARE", "CTNARE",
-    "OSPARE", "SPLARE", "MARCUL", "DMPGRD",
+    "OSPARE", "SPLARE", "MARCUL", "DMPGRD", "MAGVAR", "TWRTPT", "ISTZNE",
+    "TSEZNE", "TSSCRS", "TSSRON", "CUSZNE", "EXEZNE", "FSHZNE", "CONZNE",
+    "FSHGRD", "RADRNG", "TIDEWY", "LOKBSN", "DRYDOC",
 };
 
 /// What you steer by, then what can hurt you, then the water, then the ground.
@@ -94,7 +96,7 @@ const kinds = [_][]const []const u8{
     &.{ "BOYLAT", "BOYCAR", "BOYSAW", "BOYISD", "BOYSPP", "BOYINB", "BCNLAT", "BCNCAR", "BCNSAW", "BCNISD", "BCNSPP", "DAYMAR", "TOPMAR" },
     &.{ "WRECKS", "OBSTRN", "UWTROC", "ROCKS", "MORFAC", "PILPNT" },
     &.{ "SOUNDG", "DEPCNT", "DEPARE", "DRGARE", "SBDARE" },
-    &.{ "ACHARE", "RESARE", "TSSLPT", "TSELNE", "FAIRWY", "NAVLNE", "RECTRC", "CBLARE", "PIPARE", "CBLSUB", "PIPSOL", "DWRTPT", "MIPARE", "CTNARE", "PRCARE", "OSPARE", "SPLARE", "DMPGRD", "UNSARE", "MARCUL" },
+    &.{ "ACHARE", "RESARE", "TSSLPT", "TSELNE", "TSEZNE", "TSSCRS", "TSSRON", "TWRTPT", "ISTZNE", "FAIRWY", "NAVLNE", "RECTRC", "CBLARE", "PIPARE", "CBLSUB", "PIPSOL", "DWRTPT", "MIPARE", "CTNARE", "PRCARE", "OSPARE", "SPLARE", "DMPGRD", "UNSARE", "MARCUL" },
     &.{ "COALNE", "SLCONS", "PONTON", "HRBFAC", "BERTHS", "LNDMRK", "BUISGL" },
     &.{ "LNDARE", "BUAARE", "SEAARE", "LNDRGN", "VEGATN" },
 };
@@ -655,6 +657,19 @@ test "a warning about a place reads before the name of the place" {
     };
     order(&found);
     for ([_][]const u8{ "DEPARE", "CTNARE", "PRCARE", "DMPGRD", "UNSARE", "RESARE", "SEAARE", "BUAARE" }, found) |want, f|
+        try std.testing.expectEqualStrings(want, f.cls);
+}
+
+test "the magnetic variation and a traffic zone do not hide the depth contour" {
+    // Both cover the water around the tap, and no list of S-57 calls them an area by name.
+    const text = "{\"INFORM\":\"x\"}";
+    var found = [_]Feature{
+        .{ .cls = "MAGVAR", .s57 = text, .chart = "" }, .{ .cls = "TSEZNE", .s57 = text, .chart = "" },
+        .{ .cls = "DEPARE", .s57 = text, .chart = "" }, .{ .cls = "DEPCNT", .s57 = text, .chart = "" },
+        .{ .cls = "WRECKS", .s57 = text, .chart = "" },
+    };
+    order(&found);
+    for ([_][]const u8{ "WRECKS", "DEPCNT", "DEPARE", "TSEZNE", "MAGVAR" }, found) |want, f|
         try std.testing.expectEqualStrings(want, f.cls);
 }
 

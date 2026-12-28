@@ -98,7 +98,7 @@ A command of the core for the screens is `lookout::AREA VERB`, such as
 | Action | Returns at once, and the chart does it soon | `lookout::chart zoom 1` |
 | Question | Calls your `-command` one time with the answer | `lookout::chart water -command CMD` |
 
-An event has no data. It says "this changed, read it again". A screen that missed one
+An event has no data. It means "this changed, read it again". A screen that missed one
 event is right again after the next one.
 
 `ztk/README.md` in the repository lists each command, each event, and the function of
@@ -122,8 +122,7 @@ ztk/              the app
 scripts/          the packages for each system
 docs/             these pages
 android/          the app for Android, until the new app runs there
-apple/ linux/ windows/   the apps before this one
 ```
 
-The folders `apple/`, `linux/`, and `windows/` have the apps of version 0.3 and
-older. They get no new work and will go.
+The tag `v0.3.0` has the apps for Mac, iPhone, Linux, and Windows that came before
+this one.

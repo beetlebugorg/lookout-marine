@@ -57,6 +57,10 @@ puts "   [now reason]"
 lookout::library prepare $dir/empty
 check "a folder with no chart says so" {expr {[ended] && [now state] eq "failed" && [string match */empty [now path]]}}
 puts "   [now reason]"
+# The core leaves the ZIP files of a folder to the app, and the app asks for each.
+source [file join [file dirname [file normalize [info script]]] .. .. app library ready.tcl]
+check "the ZIP files of a folder, with a name in capitals, and no folder" {expr {[lmap f [ready::Zips $dir/zips] { file tail $f }] eq "a.zip b.ZIP"}}
+check "a cell and a folder that is not there have none" {expr {[ready::Zips $dir/US5MD1MC.000] eq "" && [ready::Zips $dir/gone] eq ""}}
 check "neither stays on the list" {expr {[llength [lookout::library list]] == 2}}
 
 lookout::library prepare $dir/US5MD1MC.000

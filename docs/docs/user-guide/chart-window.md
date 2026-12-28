@@ -6,89 +6,104 @@ sidebar_position: 2
 
 # Chart window
 
-The chart fills the window. A bar at the bottom has the numbers of your boat and
-the buttons. Everything else on the chart is small and stays at the edges.
+The chart fills the window. A bar at the bottom has the numbers of your boat. It is
+always there. Everything else on the chart is small and stays at the edges.
 
 ## Finding the parts of the window
 
 ![The chart window, with a number at each part](../img/window-parts.svg)
 
-1. **Menu.** All commands, each with its key.
-2. **Scale.** The bar is as long as the distance above it. Press the card to choose
-   another scale.
-3. **Back to boat.** Shows your boat, and keeps it on the screen.
-4. **Position.** Where your boat is. Press it to copy it. With no boat it says **Connect
-   a position**.
-5. **Speed.** Over the ground, in knots.
-6. **Course.** Over the ground, in degrees from true north.
-7. **Depth.** As your depth sounder sends it. Most send the water under the sensor, and
+1. **Scale.** The line is as long as the distance beside it.
+2. **Back to boat.** Shows your boat, and keeps it on the screen.
+3. **Position.** Where your boat is. Press it to copy it, to send it, or to show a code that
+   another phone reads with its camera. With no boat it shows **Connect a GPS**.
+4. **Speed.** Over the ground, in knots.
+5. **Depth.** As your depth sounder sends it. Most send the water under the sensor, and
    not under the keel.
-8. **Buttons.** Your charts, your instruments, the colors for the night, and all
-   settings.
-9. **Compass.** The needle points north. Press it, and north is up again.
-10. **Zoom buttons.** One step closer, or one step away. A small window has none: use
-   two fingers.
+6. **Course.** Over the ground, in degrees from true north. When your boat sends the wind,
+   the wind stands beside it.
+7. **Menu.** Your charts, your instruments, the colors for the night, all settings, and
+   the other commands.
+8. **Compass.** The needle points north. Press it, and north is up again.
+9. **Zoom buttons.** One step closer, or one step away. A narrow window begins without
+   them: use two fingers. You can [put them into the bar](#choosing-the-numbers-in-the-bar),
+   and also take them out.
 
-**Back to boat** shows only when the chart does not follow your boat. On a Mac, the menu is
-in the menu bar of the system.
+**Back to boat** is blue when a press brings the chart back to your boat. While the chart
+follows your boat, the button is quiet. The status line, at the foot of the bar, shows
+one thing that Lookout tells you, such as **Old charts can miss a danger**. On a Mac, the menu bar
+of the system has the commands too.
 
 ## Reading a number that is old
 
 A number that your boat sent some time ago shows a clock and its age. After two
 minutes it becomes a dash.
 
-With no boat data, the bar shows **Connect a position**. Press it to
+With no boat data, the bar shows **Connect a GPS**. Press it to
 [connect your instruments](instrument-connections.md).
 
-When the position stops, the bar says so, such as **No position for 40 s**. It
-never shows an old position.
+When the position stops, the bar shows for how long, such as **No position for 40 s**.
+It never shows an old position.
 
 After half a minute without a position, an alarm sounds: **No position**. Lookout
 cannot warn you of a ship until the position is back. Press **OK** to end the tone,
 and look at the [state of the connection](instrument-connections.md#reading-the-state-of-a-connection).
 No alarm comes when you switch the connection off, or never had one.
 A GPS that hangs, and sends the same time and place again and again, counts as silent.
-When the position comes back before you press **OK**, the alarm stays and says so:
-**The position was lost**.
+When the position comes back before you press **OK**, the alarm stays, with
+the words **The position was lost**.
 
-## Using the buttons in the bar
+## Using the menu
+
+Press the three lines at the right end of the bar.
 
 - **Charts.** Your charts, the charts of NOAA, and online charts.
 - **Boat data.** The connections to your instruments.
 - **Night** or **Day.** Changes the colors at once.
 - **Settings.** All [settings](mariner-settings.md).
+- **Change this bar.** Your choice of the numbers.
+
+## Choosing the numbers in the bar
+
+1. Press the three lines in the bar, then **Change this bar**. What is not in the bar
+   stands above it.
+2. Drag a number, the zoom buttons, or the position into the bar, or out of it. A number
+   and the zoom buttons go to another place in it too. A press does it as well.
+3. Press **Done**.
+
+While your boat has no position, that stands in the bar, also when you took the position
+out. Lookout remembers your choice. **Automatic** gives it back to the app: it shows what your
+boat sends and what has room.
 
 ## Judging distance and scale
 
-The card at the bottom left has a bar with a round distance. Beside it is the
-scale, such as 1:11,406, and the kind of chart, such as Harbor. Press the scale to
-[go to another one](moving-the-chart.md#going-to-a-scale).
+A thin line on the chart, just above the bar, shows a round distance. When you zoom, it gets
+clear for two seconds and shows the scale too, such as 1:11,406, and the kind of chart, such
+as Harbor. You can [go to another scale](moving-the-chart.md#going-to-a-scale) from the menu.
 
 **Zoomed in ×1.4 past the survey** means that the chart is shown 1.4 times larger
 than its survey supports. What you see is larger, not more accurate.
 
+**Zoom in for a more detailed chart** means that another chart with more detail covers
+this water. Zoom in, and it comes. Until then the chart that you see can lack a danger
+that the other one has.
+
 ## Using a small window or a phone
 
-A window below 800 points in width, or 600 in height, is almost all chart.
+A narrow window has the button **Back to boat**, the position, and the menu in one line at
+the foot of the bar. The position of the cross has the sign of the cross. Press the position,
+and it opens large. In each window a warning has a line of its own at the top of the bar.
 
 ![The window of a phone, with a number at each part](../img/phone-parts.svg)
 
 1. **Lookout line.** Names what lies under the cross. Press it for the report.
 2. **Cross.** Move the chart until a thing is under it, or tap the thing.
-3. **Scale.** The bar is as long as the distance beside it. Press the card to choose
-   another scale.
-4. **Position.** Of the cross or of your boat. The word before it says which.
-5. **Speed.** Over the ground, in knots.
-6. **Course.** Over the ground, in degrees from true north.
-7. **Depth.** As your depth sounder sends it. Most send the water under the sensor, and
-   not under the keel.
-8. **Menu button.** Brings up the other buttons: Charts, Boat data, Night, Settings, and
-   More.
-9. **Compass.** The needle points north. Press it, and north is up again.
-10. **Back to boat.** Shows your boat, and keeps it on the screen.
-
-Press the chart, and the other buttons go away again. **More** has the commands that have
-no button of their own.
+3. **Scale.** The line is as long as the distance beside it.
+4. **Numbers.** Speed, depth, and course, or the numbers that you choose.
+5. **Position.** Of the cross or of your boat. The word before it shows which.
+6. **Menu.** Charts, Boat data, Night, Settings, and more.
+7. **Compass.** The needle points north. Press it, and north is up again.
+8. **Back to boat.** Shows your boat, and keeps it on the screen.
 
 ## Letting the screen rest
 
@@ -96,8 +111,6 @@ On a screen that is always on, press F11 for the whole screen. After three minut
 touch, only the chart, its scale, and the numbers of your boat stay.
 
 ![The screen at rest, with the boat and its numbers](../img/rest.webp)
-
-The card with the numbers moves slowly to and fro. So no picture burns into the screen.
 
 Touch the screen, and all buttons come back. An alarm or a lost position brings them back at
 once. An open page or report waits ten minutes.
@@ -117,8 +130,7 @@ nothing.
 
 ![The report of a depth area](../img/report.webp)
 
-The report says in words what the chart knows about the object, and which chart it
-comes from. **Next** goes to the other objects at this place, with a count.
+The report lists what the chart knows about the object, and which chart it comes from. **Next** goes to the other objects at this place, with a count.
 **Data of the chart** shows the values as they are in the file. **Copy** copies
 the whole report as text.
 
@@ -130,5 +142,5 @@ gets a name at once. Open the menu on the marker to rename or remove it.
 ## Waiting while the chart loads
 
 The first start prepares the symbols of the chart and takes a few seconds. Later
-starts skip that work. A line at the top says what the app does. You can move the
+starts skip that work. The status line shows the progress. You can move the
 chart meanwhile.

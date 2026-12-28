@@ -67,6 +67,9 @@ pub const Surface = struct {
     /// of it now.
     arrive: ?*const fn () void = null,
     motion: ?*const fn () ?way.Motion = null,
+    /// On the main thread: the number of the long way whose view is on the screen,
+    /// or null until that of the last one is there.
+    trip: ?*const fn () ?u32 = null,
     /// The least time between two frames. 0 for a surface whose `draw` waits
     /// for the screen.
     frame_ms: i64 = 8,
@@ -159,6 +162,8 @@ pub const Chart = struct {
     remembers: bool = false,
     /// The count of the `open` that the script gave. Only the main thread.
     asked: u32 = 0,
+    /// How many orders to go to another place the chart thread has not done
+    leaving: std.atomic.Value(u32) = .init(0),
     thread: ?std.Thread = null,
 
     lock: std.Io.Mutex = .init,
@@ -187,6 +192,11 @@ pub const Chart = struct {
     alerts_seq: ?u64 = null,
     /// The settings that the person chose, for each chart that opens.
     mariner: c.Mariner = .{},
+    /// The draft and the water below the keel in meters, or 0 while the person has
+    /// chosen none
+    boat: [2]f64 = .{ 0, 0 },
+    /// How much of the foot of the chart the app covers, in points
+    foot: f32 = 0,
     /// The scheme that the picture must get, and since when
     scheme: c_int = 0,
     scheme_at: i64 = 0,
@@ -262,6 +272,20 @@ pub const Chart = struct {
     /// Does `f(ch, args)` on the chart thread.
     pub fn act(ch: *Chart, comptime f: anytype, args: anytype) Allocator.Error!void {
         try ch.order(f, args, false);
+    }
+
+    /// As `act`, for an order that can take the chart far away. Until the thread did it,
+    /// the screen shows a place that the chart leaves (`leaving`).
+    pub fn leave(ch: *Chart, comptime f: anytype, args: anytype) Allocator.Error!void {
+        const S = struct {
+            fn call(x: *Chart, a: @TypeOf(args)) void {
+                defer _ = x.leaving.fetchSub(1, .release);
+                f(x, a);
+            }
+        };
+        _ = ch.leaving.fetchAdd(1, .monotonic);
+        errdefer _ = ch.leaving.fetchSub(1, .monotonic);
+        try ch.act(S.call, args);
     }
 
     /// As `act`, for a choice of the person that a next start must know. The
@@ -398,16 +422,23 @@ pub const Chart = struct {
         return error.Fail;
     }
 
+    /// The reason of `failed` on a computer that can draw no chart. The app looks
+    /// for these words (app/nodraw.tcl).
+    const no_graphics = "no graphics";
+
     /// Opens `paths`. When only new files come to the open ones, they come to the
     /// chart that is there: another chart starts the plugins again, and then each
     /// ship and each alarm is gone until the ship reports once more. When a chart
-    /// does not open, the old one stays.
-    pub fn open(ch: *Chart, paths: []const [:0]const u8) void {
+    /// does not open, the old one stays. The files after the first `near` open behind
+    /// the picture, and come to it when they are ready.
+    pub fn open(ch: *Chart, all: []const [:0]const u8, near: usize) void {
+        const paths = all[0..near];
+        const far = all[near..];
         ch.now.status = .opening;
         ch.now.reason_len = 0;
         ch.publish();
         const a = ch.gpa;
-        if (ch.addFiles(paths) catch return ch.refuse("out of memory")) {
+        if (ch.addFiles(all, near) catch return ch.refuse("out of memory")) {
             ch.asks_languages = true;
             ch.now.status = .open;
             ch.now.opens += 1;
@@ -417,7 +448,8 @@ pub const Chart = struct {
         defer a.free(names);
         for (paths, names) |p, *n| n.* = p.ptr;
         const why = if (paths.len == 1) "the chart did not open" else "the charts did not open";
-        const new = ch.surface.open(ch.surface.ctx, names, ch.size) orelse return ch.refuse(why);
+        const new = ch.surface.open(ch.surface.ctx, names, ch.size) orelse
+            return ch.refuse(if (ch.draws()) why else no_graphics);
         // The core skips a file that it cannot read, and opens with none.
         if (paths.len > 0 and ch.api.charts_count(new) == 0) {
             ch.shut(new);
@@ -449,6 +481,7 @@ pub const Chart = struct {
         // Before the view: with no other chart, the pictures say where to look.
         ch.pictures.start(ch, new);
         ch.showWaiting(new);
+        ch.noaa.mark(ch, new);
         var v: c.View = .{};
         ch.api.default_view(new, &v);
         ch.api.set_view(new, &v);
@@ -460,40 +493,65 @@ pub const Chart = struct {
         ch.showFont();
         ch.readLanguages(new);
         ch.online.opened(ch, new);
+        ch.addBehind(new, far) catch return ch.refuse("out of memory");
         ch.now.status = .open;
         ch.now.opens += 1;
         ch.now.ready = true;
     }
 
+    fn addBehind(ch: *Chart, h: *c.Handle, paths: []const [:0]const u8) Allocator.Error!void {
+        if (paths.len == 0) return;
+        const names = try ch.gpa.alloc([*:0]const u8, paths.len);
+        defer ch.gpa.free(names);
+        for (paths, names) |p, *n| n.* = p.ptr;
+        if (ch.api.charts_add_behind(h, names.ptr, names.len) != 0) return error.OutOfMemory;
+        for (paths) |p| ch.noteFile(p) catch {
+            ch.forgetFiles();
+            break;
+        };
+    }
+
+    /// With no memory for it they come with the others.
+    pub fn sooner(ch: *Chart, paths: []const [:0]const u8) void {
+        const h = ch.h orelse return;
+        const names = ch.gpa.alloc([*:0]const u8, paths.len) catch return;
+        defer ch.gpa.free(names);
+        for (paths, names) |p, *n| n.* = p.ptr;
+        _ = ch.api.charts_sooner(h, names.ptr, names.len);
+    }
+
     /// Gives the files of `paths` that are not open yet to the open chart. False when
     /// one of the open files must go or was made again, and when nothing is new.
-    fn addFiles(ch: *Chart, paths: []const [:0]const u8) Allocator.Error!bool {
+    fn addFiles(ch: *Chart, paths: []const [:0]const u8, near: usize) Allocator.Error!bool {
         const h = ch.h orelse return false;
         const a = ch.gpa;
         var new: std.StringArrayHashMapUnmanaged([:0]const u8) = .empty;
         defer new.deinit(a);
+        var far: std.StringArrayHashMapUnmanaged([:0]const u8) = .empty;
+        defer far.deinit(a);
         var stay: std.StringHashMapUnmanaged(void) = .empty;
         defer stay.deinit(a);
-        for (paths) |p| {
+        for (paths, 0..) |p, i| {
             const was = ch.files.get(p) orelse {
-                try new.put(a, p, p);
+                if (i < near) try new.put(a, p, p) else if (!new.contains(p)) try far.put(a, p, p);
                 continue;
             };
             if (!std.meta.eql(was, ch.stamp(p))) return false;
             try stay.put(a, p, {});
         }
-        if (new.count() == 0 or stay.count() < ch.files.count()) return false;
+        if (new.count() + far.count() == 0 or stay.count() < ch.files.count()) return false;
         const names = try a.alloc([*:0]const u8, new.count());
         defer a.free(names);
         for (new.values(), names) |p, *n| n.* = p.ptr;
         const before = ch.api.charts_count(h);
-        _ = ch.api.charts_add(h, names.ptr, names.len);
+        if (names.len > 0) _ = ch.api.charts_add(h, names.ptr, names.len);
         // None of them is a chart. A new chart says what is wrong.
-        if (before == 0 and ch.api.charts_count(h) == 0) return false;
+        if (before == 0 and names.len > 0 and ch.api.charts_count(h) == 0) return false;
         for (new.values()) |p| ch.noteFile(p) catch {
             ch.forgetFiles();
             break;
         };
+        try ch.addBehind(h, far.values());
         return true;
     }
 
@@ -537,6 +595,17 @@ pub const Chart = struct {
         ch.api.get_mariner(h, &m);
         mariner.copy(&m, &ch.mariner);
         ch.api.set_mariner(h, &m);
+        ch.showBoat(h);
+        ch.api.follow_foot(h, ch.foot);
+    }
+
+    /// Gives the core the boat, for the alarm of the sounder. With no draft of the
+    /// person, it is the small boat that the core starts with, so that shallow water
+    /// is not quiet.
+    fn showBoat(ch: *Chart, h: *c.Handle) void {
+        var p: c.DepthPlan = .{};
+        ch.api.depth_plan(ch.boat[0], ch.boat[1], ch.mariner.depth_unit, &p);
+        ch.api.set_boat(h, p.draft_m, p.clearance_m, @intFromBool(ch.boat[0] != 0));
     }
 
     /// Gives the font to the chart that is open.
@@ -558,6 +627,15 @@ pub const Chart = struct {
             ch.now.languages[ch.now.language_count] = .{ t[0], t[1], t[2], 0 };
             ch.now.language_count += 1;
         }
+    }
+
+    /// False when this computer cannot draw a chart at all, as with no driver for
+    /// its graphics. The core opens with no chart on each one that can.
+    fn draws(ch: *Chart) bool {
+        if (ch.h != null) return true;
+        const none = ch.surface.open(ch.surface.ctx, &.{}, ch.size) orelse return false;
+        ch.shut(none);
+        return true;
     }
 
     fn refuse(ch: *Chart, why: []const u8) void {
@@ -828,7 +906,11 @@ pub const Chart = struct {
             api.get_view(h, &s.view);
             s.scale = api.scale_denominator(h);
             s.overscale = api.overscale(h);
+            s.finer = api.finer_zoom(h);
             s.withdrawn = api.withdrawn(h) != 0;
+            s.refused = api.charts_refused(h);
+            s.waiting = api.charts_waiting(h);
+            s.faults = api.chart_faults(h);
             const want: c_int = @intCast(ch.mariner.scheme);
             if (ch.scheme != want) ch.scheme_at = ch.clock();
             ch.scheme = want;
@@ -975,4 +1057,6 @@ fn copy(a: Allocator, v: anytype) Allocator.Error!@TypeOf(v) {
 test {
     _ = @import("chart_test.zig");
     _ = @import("disk.zig");
+    _ = @import("driver.zig");
+    _ = @import("heap.zig");
 }

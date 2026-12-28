@@ -6,7 +6,7 @@ sidebar_position: 4
 
 # Mariner settings
 
-Press **Settings** in the bar, or Ctrl+, (Command on a Mac). Every change shows on
+Press the three lines in the bar, then **Settings**, or Ctrl+, (Command on a Mac). Every change shows on
 the chart at once, and Lookout keeps it. There is no button to save.
 
 ## Choosing the colors and the detail
@@ -112,11 +112,10 @@ lets you choose it.
 ## Adding a plugin
 
 A plugin adds something to the chart, or reads your instruments. **Plugins** lists
-those that you have. Each has a page with a switch, and says what it may do.
+those that you have. Each has a page with a switch and a list of what it may do.
 
 **Install a plugin…** takes a `.lkplug` file. Lookout first shows what the plugin
-wants to do. Install only what you trust. [Plugins](plugins.md) tells what each line
-means, and how to take a permission back.
+wants to do. Install only what you trust. [Plugins](plugins.md) explains each line, and how to take a permission back.
 
 ## Changing the Advanced settings
 

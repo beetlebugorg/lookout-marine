@@ -18,16 +18,15 @@ source [file join [file dirname [file normalize [info script]]] ../app/main.tcl]
 # NAME {WIDTH HEIGHT FINGER {WIDGET NAME SENTENCE ...}}
 set pictures {
     wide {1100 700 0 {
-        .menu        "Menu"          "Everything that the app can do."
         .compass     "Compass"       "Shows north. A press turns the chart back to it."
-        .zoom        "Zoom buttons"  "Closer, and farther away. Only on a large window."
+        .bar.numbers.zoom  "Zoom buttons"  "Closer, and farther away."
         .scale       "Scale"         "How long this bar is on the water, and the scale of the chart. A press changes it."
         .follow      "Back to boat"  "Brings your boat back into view, and follows it."
-        .bar.numbers.fix    "Position"  "Where your boat is. Without a boat: \"Connect a position\"."
         .bar.numbers.speed  "Speed"     "How fast the boat goes over the ground."
-        .bar.numbers.course "Course"    "Where the boat goes, from true north."
         .bar.numbers.depth  "Depth"     "What the depth sounder of the boat measures."
-        .bar.buttons        "Buttons"   "Charts, Boat data, Night, and Settings."
+        .bar.numbers.course "Course"    "Where the boat goes, from true north."
+        .bar.fix    "Position"  "Where your boat is. Without a boat: \"Connect a GPS\"."
+        .bar.turn           "Menu"      "Everything that the app can do."
     }}
     phone {390 720 1 {
         .what        "Lookout line"  "Says what lies under the cross. A press opens the report."
@@ -35,11 +34,9 @@ set pictures {
         cross        "Cross"         "Marks the middle. Move the chart until a thing is under it."
         .scale       "Scale"         "How long this bar is on the water. A press changes it."
         .follow      "Back to boat"  "Brings your boat back into view, and follows it."
-        .bar.numbers.fix    "Position"  "Of the cross, or of your boat. The word before it says which."
-        .bar.numbers.speed  "Speed"     "How fast the boat goes over the ground."
-        .bar.numbers.course "Course"    "Where the boat goes, from true north."
-        .bar.numbers.depth  "Depth"     "What the depth sounder of the boat measures."
-        .bar.turn    "Menu button"   "Opens Charts, Boat data, Night, Settings, and More."
+        .bar.fix    "Position"  "Of the cross, or of your boat. The word before it says which."
+        .bar.numbers.speed  "Numbers"   "Speed, depth, and course, or the numbers that you choose."
+        .bar.turn    "Menu"          "Everything that the app can do."
     }}
 }
 
@@ -88,7 +85,7 @@ proc draw {name wide high parts} {
         set b [box $part]
         if {$b eq ""} { stop "the picture \"$name\" has no \"$title\" ($part) any more" }
         lassign $b x0 y0 x1 y1
-        set near [lindex [lsort -real -index 0 [list [list $x0 left] [list [expr {$wide - $x1}] right] [list [expr {$high - $y1 + ($part in {.scale .follow .zoom .compass .menu .what} ? 9999 : 0)}] foot]]] 0 1]
+        set near [lindex [lsort -real -index 0 [list [list $x0 left] [list [expr {$wide - $x1}] right] [list [expr {$high - $y1 + ($part in {.scale .follow .compass .what} ? 9999 : 0)}] foot]]] 0 1]
         # The line of a part in the bar goes down, and must not cross another part.
         if {[string match .bar* $part]} {
             set near foot

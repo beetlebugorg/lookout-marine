@@ -3,8 +3,8 @@
     noaa.py CELLS DIR
 
 It writes its port to DIR/port and each request to DIR/log. A file in DIR changes
-what it does: `down` answers nothing, `slow` stops in the middle of a zip, and
-`new` lists a new edition of US4TE3W0."""
+what it does: `down` answers nothing, `slow` stops in the middle of US4TE3W0, `new`
+lists a new edition of US4TE3W0, and `shoal` one of US3CU1EF, with other depths."""
 import http.server
 import io
 import os
@@ -25,10 +25,13 @@ def is_on(name):
     return os.path.exists(os.path.join(here, name))
 
 
-def pack(name):
+def pack(name, was=(), now=()):
     source = COPY.get(name, name)
     with open(os.path.join(cells, source + ".000"), "rb") as f:
         chart = f.read().replace(source.encode(), name.encode())
+    for a, b in zip(was, now):
+        assert chart.count(a) == 1 and len(a) == len(b)
+        chart = chart.replace(a, b)
     out = io.BytesIO()
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr(f"ENC_ROOT/{name}/{name}.000", chart)
@@ -36,12 +39,13 @@ def pack(name):
 
 
 ZIPS = {name: pack(name) for name, *_ in LIST}
+SHOAL = pack("US3CU1EF", (b"914.4", b"1828.8"), (b"001.4", b"0003.8"))
 
 
 def catalog():
     out = "<ENC_Product_Catalog><date_valid>20260301</date_valid>"
     for name, district, (w, s, e, n) in LIST:
-        edition = 999 if name == "US4TE3W0" and is_on("new") else 1
+        edition = 999 if name == "US4TE3W0" and is_on("new") or name == "US3CU1EF" and is_on("shoal") else 1
         out += (f"<cell><name>{name}</name><lname>{name}</lname><cscale>80000</cscale><edtn>{edition}</edtn><updn>0</updn><isdt>20260301</isdt>"
                 f"<zipfile_location>https://www.charts.noaa.gov/ENCs/{name}.zip</zipfile_location><zipfile_size>{len(ZIPS[name])}</zipfile_size>"
                 f"<coast_guard_district>{district}</coast_guard_district><panel><vertex><lat>{s}</lat><long>{w}</long></vertex>"
@@ -90,7 +94,7 @@ class Server(http.server.BaseHTTPRequestHandler):
             else:
                 self.send(200, body, ETag=mark)
         elif name[:-4] in ZIPS:
-            body = ZIPS[name[:-4]]
+            body = SHOAL if name == "US3CU1EF.zip" and is_on("shoal") else ZIPS[name[:-4]]
             if name == "US4TE3W0.zip" and is_on("slow"):
                 self.send(200, body[: len(body) // 2], len(body))
                 self.wfile.flush()

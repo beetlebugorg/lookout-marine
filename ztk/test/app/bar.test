@@ -1,0 +1,672 @@
+# The bar at the foot: the numbers, the position, the menu, and the choice of the
+# numbers. The core is a stand-in.
+
+source [file join [file dirname [file normalize [info script]]] screen.tcl]
+
+proc live {value} { dict create value $value age 0.4 state live }
+set all [dict create navigation.speedOverGround [live 2.7] navigation.courseOverGroundTrue [live 335] navigation.headingTrue [live 331] environment.depth.belowTransducer [live 6.9] environment.wind.speedTrue [live 6.2] environment.wind.directionTrue [live 240] navigation.speedThroughWater [live 2.4] environment.water.temperature [live 294.2]]
+proc bar {size args} { screen_on computer {*}$args; set ::core::values $::all; wm geometry . $size; core::tell Boat; drive::Settle; focus .chart }
+proc box {w} { list [winfo rootx $w] [winfo rooty $w] [expr {[winfo rootx $w] + [winfo width $w]}] [expr {[winfo rooty $w] + [winfo height $w]}] }
+proc middle {w} { lassign [box $w] x y r b; list [expr {($x + $r) / 2}] [expr {($y + $b) / 2}] }
+proc drag {w x y} {
+    lassign [middle $w] a b
+    event generate $w <ButtonPress-1> -rootx $a -rooty $b
+    foreach f {0.5 1} { event generate $w <B1-Motion> -rootx [expr {int($a + ($x - $a) * $f)}] -rooty [expr {int($b + ($y - $b) * $f)}] }
+    event generate $w <ButtonRelease-1> -rootx $x -rooty $y
+    drive::Settle
+}
+proc swipe {w dy} { lassign [middle $w] x y; drag $w $x [expr {$y + $dy}] }
+proc written {} { string map {\n " " \u2007 _ "   " " "} [.bar.fix.text cget -text] }
+# Each part of the bar that is cut, or lies on another one
+proc crowded {} {
+    update idletasks
+    set bad {}
+    set seen {}
+    foreach w [list .bar.fix.text .bar.fix.who .bar.turn .bar.numbers.zoom.out .bar.numbers.zoom.in .follow .bar.words .bar.lost {*}[concat {*}[lmap id $::hud::cells { if {$id eq "zoom"} continue; list .bar.numbers.$id.name .bar.numbers.$id.value .bar.numbers.$id.unit .bar.numbers.$id.age }]]] {
+        if {![winfo ismapped $w]} continue
+        lassign [box $w] x y r b
+        if {[winfo width $w] < [winfo reqwidth $w] || $r > [lindex [box .bar] 2]} { lappend bad "$w is cut" }
+        # The box of an age is a little higher than its words.
+        set thin [expr {[string match *.age $w] ? 4 : 0}]
+        foreach {v x2 y2 r2 b2} $seen { if {$x < $r2 && $x2 < $r && $y < $b2 - $thin && $y2 < $b - $thin} { lappend bad "$w lies on $v" } }
+        lappend seen $w $x $y $r $b
+    }
+    return $bad
+}
+set sizes {320x568 360x640 390x844 599x700 600x700 640x360 667x375 844x390 800x480 820x1180 1024x768 1280x800 1920x1080}
+
+test bar.form-1 {speed, depth, and the position are there at each size, whole, on one another nowhere, and 6 points from the edges} -body {
+    set bad {}
+    foreach size $sizes {
+        bar $size
+        foreach id {speed depth} { if {$id ni $::hud::cells || ![winfo ismapped .bar.numbers.$id.value]} { lappend bad "$size no $id" } }
+        if {[written] ne "38° 58.212' N 76° 27.978' W"} { lappend bad "$size [written]" }
+        foreach x [crowded] { lappend bad "$size $x" }
+        lassign [box .bar] x - r b
+        if {[list $x $r $b] ne [list 6 [expr {[winfo width .] - 6}] [expr {[winfo height .] - 6}]]} { lappend bad "$size edge [box .bar]" }
+    }
+    join $bad \n
+} -result {}
+
+test bar.form-2 {a wide window has one line and more numbers, a narrow one has the position below three numbers} -body {
+    lmap size {390x844 1024x768 1920x1080} { bar $size; list $::hud::cells [expr {[winfo rooty .bar.fix] > [winfo rooty .bar.numbers.speed]}] }
+} -result {{{speed depth wind} 1} {{speed depth wind course zoom} 0} {{speed depth wind course heading water warmth zoom} 0}}
+
+test bar.form-3 {a boat with no wind has its course there, and no empty places} -body {
+    bar 390x844
+    dict unset ::core::values environment.wind.speedTrue
+    dict unset ::core::values environment.wind.directionTrue
+    screen_on phone
+    core::tell Boat
+    drive::Settle
+    set ::hud::cells
+} -result {speed depth course}
+
+test bar.place-1 {the degrees, the minutes, and the letters stand below each other, with no zero before 76} -body {
+    bar 390x844
+    set f [.bar.fix.text cget -font]
+    set out [list [expr {[font measure $f "0"] == [font measure $f "\u2007"]}]]
+    foreach text {"38°58.212'N  076°27.978'W" "08°30.111'S  151°12.000'E" "38.97020, -76.46630"} { lappend out [string map {\u2007 _ \n |} [hud::Table $text]] }
+    set out
+} -result {1 {38° 58.212' N|76° 27.978' W} {__8° 30.111' S|151° 12.000' E} {38.97020, -76.46630}}
+
+test bar.place-2 {a press on the position opens it large, with a code, and Copy has the text as a chart writes it} -body {
+    bar 390x844
+    drive::click "Position of the boat, 38°58.212'N 076°27.978'W"
+    set out [list [here::shown] [.goto.at cget -text] [here::Link] [winfo exists .goto.code]]
+    drive::click Copy
+    lappend out [here::shown] [clipboard get]
+} -result {1 {38° 58.212' N
+76° 27.978' W} geo:38.967100,-76.459600 1 0 {38°58.212'N 076°27.978'W}}
+
+test bar.place-3 {the panel keeps the position that a person opened, also when the boat goes on} -body {
+    bar 1280x800
+    hud::Pressed
+    set ::core::fix {state live lon -70 lat 10}
+    core::tell Boat
+    here::Link
+} -result geo:38.967100,-76.459600
+
+test bar.place-4 {with no source a press opens the page of the boat data} -body {
+    bar 390x844 fix {state none}
+    drive::click "Connect a GPS"
+    page::at
+} -result {Boat data}
+
+test bar.place-5 {nothing moves when the position goes or comes} -body {
+    set bad {}
+    foreach size {320x640 390x844 844x390 1280x800} {
+        set seen {}
+        foreach fix {{state live lon -76.4596 lat 38.9671} {state lost} {state none}} { bar $size fix $fix follow on; lappend seen [lmap w [concat [expr {$::hud::narrow ? "" : ".bar"}] {.bar.numbers.depth .bar.turn .follow}] { box $w }] }
+        if {[llength [lsort -unique $seen]] != 1} { lappend bad $size {*}$seen }
+    }
+    join $bad \n
+} -result {}
+
+test bar.place-6 {the cross has its position, its word, and its color, and the way from the boat} -body {
+    bar 390x844 follow off
+    event generate .chart <<ChartMoved>> -data touch
+    drive::Settle
+    list [.bar.fix.who cget -text] [expr {"cross" in [ztk::class .bar.fix.text]}] [.bar.fix.far cget -text] [crowded]
+} -result {Cross 1 {0.36 nm, 301°} {}}
+
+test bar.foot-2 {in a narrow window the position is one small line at the foot with the menu, and a warning hides neither it nor its loss} -body {
+    set out {}
+    foreach size {320x568 390x844 480x900} {
+        foreach {fix words} {{state live lon -76.4596 lat 38.9671} "" {state live lon -76.4596 lat 38.9671} "Old charts can miss a danger" {state lost} "Old charts can miss a danger" {state none} ""} {
+            bar $size fix $fix follow on
+            hud::status old $words {page::open Charts}
+            drive::Settle
+            foreach x [crowded] { lappend out "$size $words: $x" }
+            set text [.bar.fix.text cget -text]
+            if {[string first \n $text] >= 0 || ![winfo ismapped .bar.fix.text]} { lappend out "$size: $text" }
+            if {[winfo ismapped .bar.words] != ($words ne "")} { lappend out "$size: the words $words" }
+            if {[winfo ismapped .bar.lost] != ([dict get $fix state] eq "lost")} { lappend out "$size: the loss" }
+            lassign [box .bar] - y - b
+            if {$b - $y > 116 + 32 * (($words ne "") + ([dict get $fix state] eq "lost"))} { lappend out "$size $words: [expr {$b - $y}] high" }
+            if {[winfo width .bar.turn] < 44 || [winfo height .bar.turn] < 44} { lappend out "$size: a small menu" }
+            hud::status old ""
+        }
+    }
+    join $out \n
+} -result {}
+
+test bar.foot-5 {a phone says at the top that the boat has no position, also while the cross has its place, and above another warning} -body {
+    bar 390x844 fix {state lost} follow off
+    hud::status old "Old charts can miss a danger" {page::open Charts}
+    event generate .chart <<ChartMoved>> -data touch
+    drive::Settle
+    set out [list [.bar.fix.who cget -text] [gone] [strip] [expr {[winfo rooty .bar.lost] < [winfo rooty .bar.words]}] [crowded]]
+    drive::click [gone]
+    lappend out [page::at]
+    page::close
+    set ::core::follow on
+    core::tell Follow
+    drive::Settle
+    lappend out [.bar.fix.text cget -text] [gone] [strip]
+} -cleanup { hud::status old "" } -result {Cross {No position for 5 s} {Old charts can miss a danger} 1 {} {Boat data} – {No position for 5 s} {Old charts can miss a danger}}
+
+test bar.foot-6 {on a phone the button of the boat is in the line at the foot, and it is a whole cell for a finger} -body {
+    set out {}
+    foreach size {320x568 390x844} {
+        bar $size follow off
+        lassign [box .follow] x y r b
+        lassign [box .bar.strip] x0 y0 r0 b0
+        lappend out [expr {$x >= $x0 && $y >= $y0 && $b <= $b0}] [expr {$r < [winfo rootx .bar.fix.text]}]
+        lappend out [expr {$r - $x >= 44 && $b - $y >= 44}]
+        drive::click "Back to boat"
+        lappend out [lindex [core::calls {chart follow *}] end]
+    }
+    set out
+} -result {1 1 1 {chart follow 1} 1 1 1 {chart follow 1}}
+
+test bar.foot-4 {the longest position is whole at each width, for the boat and for the cross, also with larger text} -setup {
+    rename ::letters::scale ::letters::Scale
+} -body {
+    set out {}
+    foreach scale {1.0 1.3 2.0} {
+        proc ::letters::scale {} "return $scale"
+        foreach size {320x568 360x640 390x844 430x900 480x900 540x900 600x960 700x480 768x1024 800x480} {
+            foreach cross {0 1} {
+                bar $size follow [expr {$cross ? "off" : "on"}]
+                letters::look
+                proc ::lookout::format {what args} { dict getdef {position "58°59.999'N 179°59.999'W" scale 1:12,000 band Harbor} $what "0.36 nm" }
+                core::tell Boat
+                if {$cross} { event generate .chart <<ChartMoved>> -data touch }
+                drive::Settle
+                if {$cross != ([.bar.fix.who cget -text] eq "Cross")} { lappend out "$size: no cross" }
+                foreach x [crowded] { lappend out "$scale $size $cross $x" }
+                if {![regexp {58° 59\.999' N\s+179° 59\.999' W} [.bar.fix.text cget -text]]} { lappend out "$size [.bar.fix.text cget -text]" }
+            }
+        }
+    }
+    join $out \n
+} -cleanup {
+    rename ::letters::scale ""
+    rename ::letters::Scale ::letters::scale
+    letters::look
+} -result {}
+
+test bar.change-4 {the position goes out of the bar and back, the numbers stay the choice of the app, and no position shows all the same} -body {
+    set out {}
+    foreach size {390x844 1280x800} {
+        bar $size
+        change::show
+        drive::Settle
+        lappend out [winfo ismapped .tray.all.fix]
+        drive::Press .bar.fix.text
+        drive::Settle
+        lappend out [winfo ismapped .bar.fix] [winfo ismapped .tray.all.fix] [::lookout::setup bar] [crowded]
+        drive::click Done
+        foreach state {{state lost} {state live lon -76.4596 lat 38.9671}} {
+            set ::core::fix $state
+            core::tell Boat
+            drive::Settle
+            # On a phone its line at the top says it.
+            lappend out [expr {[winfo ismapped .bar.fix] || [gone] ne ""}]
+        }
+        change::show
+        drive::Settle
+        drive::click Position
+        lappend out [winfo ismapped .bar.fix] [::lookout::setup bar]
+        drive::Press .bar.fix.text
+        drive::click "Let the app choose the numbers"
+        lappend out [winfo ismapped .bar.fix] [::lookout::setup bar]
+        change::done
+    }
+    set out
+} -result {0 0 1 nofix {} 1 0 1 {} 1 {} 0 0 1 nofix {} 1 0 1 {} 1 {}}
+
+test bar.foot-3 {a window that gets wide and narrow again has the position in its place each time} -body {
+    bar 390x844
+    set out {}
+    foreach size {390x844 1280x800 390x844} {
+        wm geometry . $size
+        drive::Settle
+        lappend out [winfo manager .bar.fix] [regexp -all \n [.bar.fix.text cget -text]] [crowded]
+    }
+    set out
+} -result {pack 0 {} grid 1 {} pack 0 {}}
+
+# Each number with the AGE in seconds, all eight in the bar
+proc aged {size age} {
+    bar $size setup_bar [join $::hud::order ,]
+    set ::core::values [dict map {path v} [dict merge $::all [dict create environment.wind.speedApparent [live 8]]] { dict create value [dict get $v value] age $age state lost }]
+    core::tell Boat
+    drive::Settle
+}
+test bar.old-1 {the age of each number is whole at each size, on nothing else, and the number has its thin digits} -body {
+    set bad {}
+    foreach size $sizes {
+        foreach {age says} {47 {45 s}  95 {1 min}  3560 {59 min}  86000 {23 h}} {
+            aged $size $age
+            foreach x [crowded] { lappend bad "$size $says $x" }
+            foreach id [lsearch -all -inline -exact -not $::hud::order zoom] {
+                set f .bar.numbers.$id
+                if {[$f.age cget -text] ne $says || ![winfo ismapped $f.age] || "old" ni [ztk::class $f.value] || [$f.name cget -text] eq ""} { lappend bad "$size $id $says" }
+                foreach part {name value unit age} { if {[winfo x $f.$part] + [winfo reqwidth $f.$part] > [winfo width $f]} { lappend bad "$size $id $says: $part is out of its place, [winfo x $f.$part] + [winfo reqwidth $f.$part] in [winfo width $f]" } }
+            }
+        }
+    }
+    join $bad \n
+} -result {}
+
+test bar.old-2 {a new number has its whole name again} -body {
+    aged 390x844 3560
+    set out [.bar.numbers.water.name cget -text]
+    set ::core::values $::all
+    core::tell Boat
+    drive::Settle
+    list $out [.bar.numbers.water.name cget -text] [winfo ismapped .bar.numbers.water.age] [crowded]
+} -result {Water {Water speed} 0 {}}
+
+test bar.old-3 {an old direction of the wind is not there, beside a new speed of the wind} -body {
+    bar 1280x800 setup_bar speed,wind,apparent
+    dict set ::core::values environment.wind.speedApparent [live 8]
+    dict set ::core::values environment.wind.angleApparent [live 38]
+    core::tell Boat
+    drive::Settle
+    set out [lmap id {wind apparent} { .bar.numbers.$id.unit cget -text }]
+    foreach path {environment.wind.directionTrue environment.wind.angleApparent} { dict set ::core::values $path {value 240 age 900 state lost} }
+    core::tell Boat
+    drive::Settle
+    lappend out {*}[lmap id {wind apparent} { list [.bar.numbers.$id.unit cget -text] [dict get [ztk::accessible .bar.numbers.$id.value] -name] }]
+} -result {{kn 240°} {kn 38° stb} {kn {True wind 12 kn}} {kn {Apparent wind 16 kn}}}
+
+test bar.press-1 {a finger that slides away from the position opens nothing, and a press on it opens its panel} -body {
+    bar 1280x800
+    lassign [middle .bar.fix.text] x y
+    set out {}
+    foreach by {-60 0} {
+        ztk::inject . touch down 5 $x $y
+        if {$by} { ztk::inject . touch move 5 $x [expr {$y + $by / 2}]; ztk::inject . touch move 5 $x [expr {$y + $by}] }
+        ztk::inject . touch up 5 $x [expr {$y + $by}]
+        drive::Settle
+        lappend out [here::shown]
+    }
+    set out
+} -cleanup { set ::app::finger 0 } -result {0 1}
+
+test bar.menu-1 {the button has the four things that a person needs first, and they work} -body {
+    bar 390x844
+    menu::Post .bar.turn
+    drive::Settle
+    set m .bar.turn.m
+    set out [lmap i {0 1 2 3} { $m entrycget $i -label }]
+    destroy $m
+    foreach name {Charts "Boat data" Settings} { drive::choose Menu $name; lappend out [page::at]; page::close; drive::Settle }
+    drive::choose Menu Night
+    lappend out $screen::night
+    drive::choose Menu Day
+    lappend out $screen::night
+} -result {Charts {Boat data} Night Settings Charts {Boat data} Settings 1 0}
+
+test bar.menu-2 {the menu is in the window at each size, with a mouse and with a finger, and above the bar but in a low window} -body {
+    set bad {}
+    foreach size {390x844 844x390 1280x800 390x844 844x390 667x375 568x320} finger {0 0 0 1 1 1 1} {
+        bar $size
+        set ::app::finger $finger
+        menu::Post .bar.turn
+        drive::Settle
+        lassign [box .bar.turn.m] x y r b
+        if {$b > ([winfo height .] < 480 ? [winfo height .] : [winfo rooty .bar]) || $y < 0 || $x < 0 || $r > [winfo width .]} { lappend bad "$size $finger $x $y $r $b" }
+        destroy .bar.turn.m
+    }
+    join $bad \n
+} -cleanup { set ::app::finger 0 } -result {}
+
+test bar.change-1 {a drag brings a number to its place in the bar, out of it, and to another place, and the choice stays} -body {
+    bar 390x844
+    drive::choose Menu "Change this bar"
+    set out [list [change::on] $::hud::cells]
+    drag .tray.all.heading {*}[middle .bar.numbers.depth.name]
+    lappend out $::hud::cells
+    drag .bar.numbers.speed {*}[middle .chart]
+    lappend out $::hud::cells
+    lassign [box .bar.numbers.depth] x y r b
+    drag .bar.numbers.heading [expr {$r - 4}] [expr {($y + $b) / 2}]
+    lappend out $::hud::cells [::lookout::setup bar]
+    drive::click Done
+    lappend out [change::on] [winfo exists .tray]
+    # The next start
+    set saved $::core::setup_bar
+    bar 390x844 setup_bar $saved
+    lappend out $::hud::cells
+} -result {1 {speed depth wind} {speed heading depth wind} {heading depth wind} {depth heading wind} depth,heading,wind 0 0 {depth heading wind}}
+
+test bar.change-2 {a press does it too, the last number stays, and Automatic gives the choice back} -body {
+    bar 390x844
+    change::show
+    drive::Settle
+    drive::click "Temperature of the water"
+    set out [list $::hud::cells]
+    foreach id {speed depth wind warmth} { drive::Press .bar.numbers.$id.name; drive::Settle }
+    lappend out $::hud::cells
+    drive::click "Let the app choose the numbers"
+    lappend out $::hud::cells [::lookout::setup bar]
+} -result {{speed depth wind warmth} warmth {speed depth wind} {}}
+
+test bar.change-3 {the tray stands above the bar in the window, each thing in it is for a finger, and a page ends it} -body {
+    set bad {}
+    foreach size {320x568 390x844 844x390 1280x800} {
+        bar $size
+        change::show
+        drive::Settle
+        lassign [box .tray] x y r b
+        if {$x < 0 || $y < 0 || $r > [winfo width .] || $b > [winfo rooty .bar]} { lappend bad "$size $x $y $r $b" }
+        lappend bad {*}[small]
+        page::open Settings
+        if {[change::on]} { lappend bad "$size stays" }
+    }
+    join $bad \n
+} -result {}
+
+test bar.page-3 {beside an open page nothing is cut by the page, and nothing lies on another part} -body {
+    set bad {}
+    foreach size {600x700 667x375 820x1180 834x1194 1024x768 1280x800} {
+        foreach name {Settings Charts} {
+            bar $size
+            set ::core::view {-70 40 12 0}
+            set ::core::follow off
+            core::tell View Follow Chart
+            drive::Settle
+            page::open $name
+            drive::Settle
+            update idletasks
+            set seen {}
+            foreach w {.page .bar .scale .follow .zoom .compass .picture} {
+                if {![winfo exists $w] || ![winfo ismapped $w] || [inbar $w]} continue
+                lassign [box $w] x y r b
+                foreach {v x2 y2 r2 b2} $seen { if {$x < $r2 && $x2 < $r && $y < $b2 && $y2 < $b} { lappend bad "$size $name: $w lies on $v" } }
+                lappend seen $w $x $y $r $b
+            }
+            page::close
+        }
+    }
+    set bad
+} -result {}
+
+
+# ---- The scale on the chart
+
+test bar.scale-1 {the scale stands on the chart just above the bar at each size, also with a warning, and a press goes through it} -body {
+    set out {}
+    foreach size $sizes {
+        bar $size
+        foreach words {"" "Old charts can miss a danger"} {
+            hud::status old $words
+            drive::Settle
+            lassign [box .scale] x y r b
+            set top [winfo rooty .bar]
+            if {![winfo ismapped .scale] || $b > $top || $b < $top - 8 || $y < 0} { lappend out "$size $words: $y $b $top" }
+        }
+        hud::status old ""
+    }
+    lappend out [bindtags .scale]
+} -result {{LookoutChart all}}
+
+test bar.scale-2 {the scale is quiet, a zoom makes it clear with its number for two seconds, and the way of the boat does not} -body {
+    bar 390x844
+    set look { list [expr {"quiet" in [ztk::class .scale]}] [.scale itemcget says -text] }
+    set out [list [eval $look]]
+    set was [::lookout::chart scale]
+    set ::core::scale [expr {$was * 1.001}]
+    core::tell View
+    drive::Settle
+    lappend out [lindex [eval $look] 0]
+    set ::core::scale [expr {$was / 2.0}]
+    core::tell View
+    drive::Settle
+    lappend out [eval $look]
+    hud::Calm
+    lappend out [eval $look]
+    # Larger than the survey allows, it stays clear.
+    set ::core::overscale 2.0
+    core::tell View
+    drive::Settle
+    hud::Calm
+    lappend out [lindex [eval $look] 0]
+} -result {{1 {200 m}} 1 {0 {200 m   1:12,500  Harbor}} {1 {200 m}} 0}
+
+# The colors of the chart, from the color profile of S-101: water from the beach to the deep, and land
+test bar.scale-3 {the quiet scale has a contrast of 4.5 on each water and on land, by day, at dusk, and at night} -body {
+    set light { {c} { set out .05; foreach v $c k {.2126 .7152 .0722} { set v [expr {$v / 255.0}]; set out [expr {$out + $k * ($v <= .03928 ? $v / 12.92 : (($v + .055) / 1.055) ** 2.4)}] }; set out } }
+    set bad {}
+    foreach {look grounds} {
+        day {58af9c 61b7ff 82caff a7d9fb c9edff bfbe8f}
+        dusk {234c44 1e4165 1d3246 0f1b21 000000 40402e}
+        night {0b201c 071727 050e16 03070a 000000 17160e}
+    } {
+        lassign [dict get $::hud::inks $look] ink rest
+        scan $ink #%2x%2x%2x r g b
+        set part [expr {"0x$rest" / 255.0}]
+        foreach ground $grounds {
+            scan $ground %2x%2x%2x x y z
+            set mix [lmap i [list $r $g $b] c [list $x $y $z] { expr {$i * $part + $c * (1 - $part)} }]
+            lassign [lsort -real [list [apply $light $mix] [apply $light [list $x $y $z]]]] low high
+            if {$high / $low < 4.5} { lappend bad "$look $ground [format %.2f [expr {$high / $low}]]" }
+        }
+    }
+    set bad
+} -result {}
+
+# The menus with a line for the scale
+proc scales {} {
+    set found {}
+    foreach m {.bar.turn.m .bar.turn.m.chart} {
+        if {![winfo exists $m]} continue
+        for {set i 0} {$i <= [$m index end]} {incr i} { if {[$m type $i] eq "command" && [$m entrycget $i -label] eq "Scale…"} { lappend found [winfo name $m] } }
+    }
+    return $found
+}
+test bar.scale-4 {the menu asks for a scale on each window: in its own line where there is no other menu for the chart} -constraints !mac -body {
+    set out {}
+    foreach size {640x360 390x844} {
+        bar $size
+        drive::click Menu
+        lappend out [scales]
+        .bar.turn.m unpost
+        drive::Settle
+    }
+    set out
+} -result {m chart}
+
+# ---- The parts that stand in the bar
+
+test bar.strip-1 {the line at the top has one thing that the app says, and a press opens its page} -body {
+    bar 1280x800
+    set out [list [strip]]
+    set ::core::overscale 2.4
+    core::tell View
+    drive::Settle
+    lappend out [strip] [expr {"warn" in [ztk::class .bar.words]}]
+    # No count hides old charts, in the bar and at the top.
+    hud::status ready "Preparing charts, 120 of 490" {page::open Charts}
+    hud::status chart "Opening the chart…"
+    hud::status old "Old charts can miss a danger" {page::open Charts}
+    drive::Settle
+    lappend out [strip] [lindex [hud::Status] 0]
+    foreach who {ready chart old} { hud::status $who "" }
+    # Words that can stand for days do not hide it.
+    hud::status editions "NOAA has new editions" {page::open Charts}
+    drive::Settle
+    lappend out [strip]
+    hud::status old "Old charts can miss a danger" {page::open Charts}
+    drive::Settle
+    lappend out [strip] [winfo ismapped .what] [crowded]
+    drive::click "Old charts can miss a danger"
+    lappend out [page::at]
+    page::close
+    hud::status old ""
+    drive::Settle
+    lappend out [strip]
+    set ::core::overscale 1.0
+    core::tell View
+    drive::Settle
+    lappend out [strip]
+} -cleanup { hud::status old ""; hud::status editions "" } -result {{} {Zoomed in ×2.4 past the survey} 1 {Old charts can miss a danger} {Old charts can miss a danger} {Zoomed in ×2.4 past the survey} {Old charts can miss a danger} 0 {} Charts {Zoomed in ×2.4 past the survey} {NOAA has new editions}}
+
+test bar.strip-2 {what is no danger is quiet, also on a phone} -body {
+    set out {}
+    foreach size {1280x800 390x844} {
+        bar $size
+        hud::status ready "Preparing charts, 120 of 490"
+        drive::Settle
+        lappend out [strip] [expr {"warn" in [ztk::class .bar.words]}] [winfo ismapped .what] [expr {[winfo rooty .bar.words] < [winfo rooty .bar.numbers]}]
+        hud::status ready ""
+    }
+    set out
+} -result {{Preparing charts, 120 of 490} 0 0 1 {Preparing charts, 120 of 490} 0 0 1}
+
+test bar.strip-3 {all is whole at each size, with the longest words, and with larger text of the system} -body {
+    set bad {}
+    foreach scale {1.0 1.3 2.0} {
+        foreach size $sizes {
+            bar $size
+            proc ::letters::scale {} "return $scale"
+            letters::look
+            set ::core::overscale 12.4
+            set ::core::scale 12500000.0
+            core::tell View
+            drive::Settle
+            foreach x [crowded] { lappend bad "$scale $size $x" }
+        }
+    }
+    join $bad \n
+} -setup { rename ::letters::scale ::letters::Scale } -cleanup { rename ::letters::scale ""; rename ::letters::Scale ::letters::scale; letters::look } -result {}
+
+test bar.strip-4 {the longest words of a plugin have a line of a phone, and lose only their end} -body {
+    set long "The receiver of the ships is silent, look at its cable now"
+    set out {}
+    foreach size {320x568 390x844 1280x800} {
+        bar $size
+        hud::status notice $long {page::open Plugins}
+        drive::Settle
+        lappend out [expr {[strip] eq $long || ([string match *… [strip]] && [string match "[string range [strip] 0 end-1]*" $long])}] [expr {[strip] eq $long}] [winfo ismapped .scale] [crowded]
+        hud::status notice ""
+        drive::Settle
+        lappend out [winfo ismapped .scale]
+    }
+    set out
+} -result {1 0 1 {} 1 1 1 1 {} 1 1 1 1 {} 1}
+
+test bar.width-1 {a window that somebody pulls from 320 to 1600 points cuts nothing, and nothing lies on another part} -body {
+    set bad {}
+    foreach scale {1.0 2.0} {
+        proc ::letters::scale {} "return $scale"
+        letters::look
+        foreach height {800 390} {
+            bar 320x$height
+            hud::status editions "NOAA has new editions"
+            for {set width 320} {$width <= 1600} {incr width 20} {
+                wm geometry . ${width}x$height
+                drive::Settle
+                foreach x [crowded] { lappend bad "$scale ${width}x$height $x" }
+            }
+            hud::status editions ""
+        }
+    }
+    join $bad \n
+} -setup { rename ::letters::scale ::letters::Scale } -cleanup { rename ::letters::scale ""; rename ::letters::Scale ::letters::scale; letters::look } -result {}
+
+test bar.boat-1 {the button of the boat is filled only when a press brings the chart back, and with no boat it does nothing} -body {
+    bar 1280x800
+    set out {}
+    foreach {follow fix} {off "" on "" off {state none}} {
+        set ::core::follow $follow
+        if {$fix ne ""} { set ::core::fix $fix }
+        core::tell Follow Boat
+        drive::Settle
+        lappend out [inbar .follow] [expr {"on" in [ztk::class .follow]}] [.follow cget -state]
+    }
+    set out
+} -result {1 1 normal 1 0 normal 1 0 disabled}
+
+test bar.foot-1 {the core gets how much of the chart the bar covers, once for each new height} -body {
+    set out {}
+    foreach size {390x844 1280x800} {
+        bar $size
+        set from [llength [core::calls {chart foot *}]]
+        for {set i 0} {$i < 5} {incr i} { screen::layout; drive::Settle }
+        lappend out [expr {[llength [core::calls {chart foot *}]] - $from}]
+        # The bar and the space below it
+        set covers [expr {[winfo height .chart] - [winfo y .bar]}]
+        lappend out [expr {$::screen::covers == $covers}] [expr {[lindex [core::calls {chart foot *}] end 2] == $covers}]
+    }
+    # A line of words makes the bar of a phone higher.
+    bar 390x844
+    set was $::screen::covers
+    hud::status notice "NOAA has new editions" {page::open Charts}
+    drive::Settle
+    lappend out [expr {$::screen::covers > $was}] [expr {[lindex [core::calls {chart foot *}] end 2] == $::screen::covers}]
+} -result {0 1 1 0 1 1 1 1}
+
+test bar.strip-5 {words that are too long are cut once, and not for each step of the chart} -body {
+    bar 320x568
+    hud::status notice "The receiver of the ships is silent, look at its cable now" {page::open Plugins}
+    drive::Settle
+    set ::cuts 0
+    trace add execution .bar.words enter {apply {{call args} { if {[lindex $call 1] eq "configure" && [lindex $call 2] eq "-text"} { incr ::cuts } }}}
+    for {set i 0} {$i < 20} {incr i} { hud::Strip }
+    set ::cuts
+} -result 0
+
+test bar.right-1 {the menu is at the right edge at each width, whatever a person put in the bar, and the zoom buttons stand beside it when they are last} -body {
+    set bad {}
+    foreach size {600x700 1000x800 1400x900 2560x1300} {
+        foreach mine {{} zoom {speed zoom} {zoom speed} {speed depth wind apparent course heading water warmth zoom}} {
+            bar $size
+            hud::chosen $mine
+            drive::Settle
+            set gap [expr {[lindex [box .bar] 2] - [lindex [box .bar.turn] 2]}]
+            if {$gap > 16} { lappend bad "$size $mine: the menu ends $gap before the edge" }
+            if {[llength $mine] <= 2 && [lindex $::hud::cells end] eq "zoom"} {
+                set gap [expr {[winfo rootx .bar.turn] - [lindex [box .bar.numbers.zoom.in] 2]}]
+                if {$gap > 24} { lappend bad "$size $mine: the zoom buttons end $gap before the menu" }
+            }
+            lappend bad {*}[crowded]
+        }
+    }
+    join $bad \n
+} -result {}
+
+test bar.zoom-2 {with the cross on the chart, the buttons, the keys, and the scale keep the place under it} -body {
+    set out {}
+    foreach size {800x480 1280x800} {
+        bar $size follow off
+        lappend out [hud::Held]
+        drive::click "Zoom in"
+        lappend out [lindex [core::calls {chart zoom *}] end]
+        event generate .chart <<ChartMoved>> -data touch
+        drive::Settle
+        set at [hud::Middle]
+        foreach way {{drive::click "Zoom in"} {drive::click "Zoom out"} {commands::run zoom-in} {event generate . <Key-minus>}} {
+            {*}$way
+            set last [lindex [core::calls {chart zoom *}] end]
+            lappend out [lindex $last 2] [expr {[lrange $last 3 end] eq [list -at $at]}]
+        }
+    }
+    set out
+} -result {{} {chart zoom 1} 1 1 -1 1 1 1 -1 1 {} {chart zoom 1} 1 1 -1 1 1 1 -1 1}
+
+test bar.zoom-1 {the buttons for the zoom go to another place in the bar, out of it, and into the bar of a phone} -body {
+    bar 1280x800
+    drive::click "Zoom in"
+    set out [list [core::calls {chart zoom ?}]]
+    change::show
+    drive::Settle
+    drag .bar.numbers.zoom.in {*}[middle .bar.numbers.speed]
+    lappend out [lsearch $::hud::cells zoom] [core::calls {chart zoom ?}]
+    drag .bar.numbers.zoom.in {*}[middle .chart]
+    lappend out [lsearch $::hud::cells zoom]
+    drive::click Done
+    lappend out [drive::sees "Zoom in"]
+    bar 390x844
+    lappend out [drive::sees "Zoom in"]
+    change::show
+    drive::Settle
+    drive::click "Zoom buttons"
+    drive::click Done
+    drive::click "Zoom out"
+    lappend out $::hud::cells [lindex [core::calls {chart zoom *}] end] [crowded]
+} -result {{{chart zoom 1}} 0 {{chart zoom 1}} -1 0 0 {speed depth wind zoom} {chart zoom -1} {}}

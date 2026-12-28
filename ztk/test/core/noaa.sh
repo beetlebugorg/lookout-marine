@@ -21,7 +21,7 @@ all = json.load(open(path))
 groups = [g for g in all.values() if isinstance(g, dict) and "noaa-update-checked" in g]
 assert len(groups) == 1
 groups[0].update({"noaa-update-checked": int(time.time()) - 2 * 86400, "noaa-update-check": choice})
-json.dump(all, open(path, "w"))' "$t/home/config/lookout-marine/settings.json" "$1"
+json.dump(all, open(path, "w"))' "$(find "$t/home" -name settings.json)" "$1"
 }
 for choice in never daily; do
     old $choice
@@ -54,3 +54,15 @@ rm -f "$t/log" "$t/kill"
 "$app" "$here/noaa.tcl" "$t" looks
 rm -f "$t/log"
 "$app" "$here/noaa.tcl" "$t" looked
+
+# Another device, where a new edition comes while its chart is on the screen, with
+# prepared charts and with those that draw from their own files
+for live in false true; do
+    for end in stop fails; do
+        rm -rf "$t/home"
+        rm -f "$t/log" "$t/new" "$t/shoal"
+        mkdir -p "$t/home/config/lookout-marine"
+        echo "{\"chartsets\": {\"from-files\": $live}}" > "$t/home/config/lookout-marine/settings.json"
+        "$app" "$here/noaa.tcl" "$t" $end
+    done
+done

@@ -57,7 +57,7 @@ Record what the event gave you, and draw from a 1 Hz timer.
 
 The host applies every delete before every set, whatever order they are in inside
 the JSON. `lk.Overlay` makes you write them that way round too: it refuses a `del`
-that comes after a `symbol` or a `polyline`, and says so in the log, so that what
+that comes after a `symbol` or a `polyline`, and writes it to the log, so that what
 you read matches what happens.
 
 *One batch that deletes a stale target and sets a fresh one with the same id must
@@ -123,7 +123,7 @@ I/O thread exists.
 A trap, a watchdog kill, or the module failing to allocate memory for a payload
 takes the plugin out of service. Everything it contributed is erased: overlay
 objects, published values, AIS targets, sockets, timers, queued events. The
-status line says why.
+status line shows why.
 
 *A chartplotter that keeps drawing the last position a crashed plugin published
 is worse than one that draws nothing.*
@@ -207,7 +207,7 @@ then receives nothing is harder to diagnose than one that refuses to start.
 
 Look at the status line of your plugin first. The Zig SDK asks for a permission
 before it makes the call. So a missing capability is no denied call: the plugin
-stays quiet, and its status says, for example, "not drawing: permission to draw
+stays quiet, and its status is, for example, "not drawing: permission to draw
 on the chart is off".
 
 [The dev harness](dev-harness.md) prints the status and `N denied call(s)` for
@@ -295,13 +295,13 @@ wildcards: name the exact paths.
 ## Never be silent
 
 This is what every rule above comes back to. When your plugin cannot do its job,
-say so, in the place a person will look:
+show it, in the place a person will look:
 
 - Post a `degraded` status line and name **every** missing input. "no wind" while
   the GPS is also out sends the mariner after the wrong instrument.
 - Take the drawing off the chart. Stale geometry that still looks current is the
   failure mode that puts a boat on a rock.
-- Say when a choice was made, not just when something broke. With its alarm
+- Show when a choice was made, not just when something broke. With its alarm
   switched off, the `ais` plugin posts "alarms off" rather than a count of zero,
   because a mariner has to be able to see that the silence was chosen and not
   broken.

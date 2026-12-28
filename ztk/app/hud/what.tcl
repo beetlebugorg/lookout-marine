@@ -1,40 +1,33 @@
-# The line at the top of the window. It says one thing at a time, and it is away
-# with nothing to say:
+# The line at the top of the window. It names what lies under the cross, and it is away
+# with nothing to name:
 #
 #   hud::what W COMMAND COMMAND2 makes the line. COMMAND opens the report of the
 #                                thing under the cross, and COMMAND2 runs when the
 #                                line comes or goes
 #   hud::named NAME ABOUT HOLD   what lies under the cross. With HOLD the cross
 #                                stays for the thing
-#   hud::status WHO TEXT ?COMMAND?
-#                                what the app does before the first chart is there,
-#                                such as "Finding your charts…". A press runs
-#                                COMMAND. "" ends the words of WHO. The first of
-#                                "ready", "chart", "old", "editions", and "notice"
-#                                has the line
 #   hud::says                    1 while the line has words
-#   hud::called                  the name of the thing under the cross as the line
-#                                writes it, or "" with none. The words of the app
-#                                are not in it
-#
+#   hud::called                  the name as the line writes it, or "" with none
 #   hud::whatsize ROOM           {WIDTH HEIGHT} of the line now, with ROOM points
 #                                for its width
-#   hud::whatwide                the width that it goes to
 #   hud::whathigh                the height that it goes to with a name, or 0
 #
+# What the app says is in the bar (hud/strip.tcl), and it comes from here:
+#
+#   hud::status WHO TEXT ?COMMAND?
+#                                such as "Finding your charts…". A press runs
+#                                COMMAND. "" ends the words of WHO. The first of
+#                                "old", "ready", "chart", "editions", and "notice"
+#                                has the line. "old" is about safety, and no count
+#                                hides it
+#
 # The arrow points down: the report opens there, out of this line, and the line is
-# the first line of it (pick/report.tcl).
+# the first line of it (pick/report.tcl). It stands at the top, where the hand that
+# moves the chart does not cover it. An alarm and a fault have their own place
+# (alarm/banner.tcl, screen::note).
 #
-# The words of the cross go before those of the app. It stands at the top, where
-# the hand that moves the chart does not cover it. An alarm and a fault have
-# their own place (alarm/banner.tcl, screen::note).
-#
-# What the app says stands in the middle of the row of the buttons, and no alarm
-# moves it (app/screen.tcl). The name of the thing under the cross stands at the
-# left of that row, where its report opens.
-#
-# The line is as large as its words. With a name, its left and its upper edge
-# never move, and the words stay where they are: only the right and the lower edge go. It grows
+# The line is as large as its words. Its left and its upper edge never move, and the
+# words stay where they are: only the right and the lower edge go. It grows
 # at once, and gets smaller when the shorter words stood for a while, so it does
 # not breathe in a drag. A name that is too long has two or three lines, and more with larger
 # text.
@@ -87,7 +80,7 @@ proc hud::named {title about holds} {
 proc hud::status {who text {command ""}} {
     variable statuses
     if {$text eq ""} { dict unset statuses $who } else { dict set statuses $who [list $text $command] }
-    Say
+    Strip
 }
 
 proc hud::says {} { variable talks; return $talks }
@@ -103,14 +96,24 @@ proc hud::called {} {
 # The words of the app now, as {TEXT COMMAND}
 proc hud::Status {} {
     variable statuses
-    foreach who {ready chart old editions notice} { if {[dict exists $statuses $who]} { return [dict get $statuses $who] } }
+    foreach who {old ready chart editions notice} { if {[dict exists $statuses $who]} { return [dict get $statuses $who] } }
+}
+
+# 1 when the words of the app now are about safety
+proc hud::Dangerous {} {
+    variable statuses
+    dict exists $statuses old
 }
 
 proc hud::Press {} {
     variable whats
     variable shown
-    if {$shown} { {*}[lindex $whats 0] } else { {*}[lindex [Status] 1] }
+    if {$shown} { {*}[lindex $whats 0] }
 }
+
+# The font of the line. Very large words get twice their size at most, so a low window
+# has each word whole. The line draws with the font that measures it.
+proc hud::Letters {} { expr {[letters::huge] ? [list Inter [expr {-round(16 * min(2.0, $::letters::now))}] bold] : [letters 16 bold]} }
 
 proc hud::Say {} {
     variable what
@@ -124,32 +127,20 @@ proc hud::Say {} {
     variable lineneed
     # The words wait too while somebody presses on an alarm (screen::Free).
     if {![winfo exists $what] || [alarm::pressed]} return
-    set status [Status]
     after cancel hud::Quiet
-    if {$shown} {
-        lassign $name title about
-        # The line comes with its first words.
-        if {$title eq ""} return
-        set text [called]
-        set lines [split $text \n]
-        set says [expr {$title eq "" ? "What is here" : "Open the report: $title"}]
-        set arrow 1
-    } elseif {$status ne ""} {
-        lassign $status text command
-        set says $text
-        set lines [split [Fitted [expr {$lineroom - 28}] $text ""] \n]
-        # A page opens from the foot, so no arrow points down to it.
-        set arrow 0
-    } else {
-        if {$talks} { after $pause hud::Quiet }
-        return
-    }
+    if {!$shown} { if {$talks} { after $pause hud::Quiet }; return }
+    lassign $name title about
+    # The line comes with its first words.
+    if {$title eq ""} return
+    set lines [split [called] \n]
+    set says "Open the report: $title"
     Set $what.name -text [join $lines \n]
+    Set $what.name -font [expr {[letters::huge] ? [Letters] : "TkDefaultFont"}]
     if {[dict get [ztk::accessible $what.name] -name] ne $says} { ztk::accessible $what.name -name $says }
     # The arrow stays beside the first line.
-    if {$arrow} { place $what.go -relx 1 -y [expr {[High 1] / 2}] -x -10 -anchor e } else { place forget $what.go }
-    set wide [tcl::mathfunc::max {*}[lmap line $lines { font measure [letters 16 bold] $line }]]
-    set lineneed [list [expr {min($lineroom, max(120, $wide + ($arrow ? 62 : 28)))}] [High [llength $lines]]]
+    place $what.go -relx 1 -y [expr {[High 1] / 2}] -x -10 -anchor e
+    set wide [tcl::mathfunc::max {*}[lmap line $lines { font measure [Letters] $line }]]
+    set lineneed [list [expr {min($lineroom, max(120, $wide + 62 + 4 * [letters::huge]))}] [High [llength $lines]]]
     if {!$talks} {
         motion::size $what {*}$lineneed
         set linegoal $lineneed
@@ -160,7 +151,7 @@ proc hud::Say {} {
 }
 
 # The height of N lines: 40 and 56, and more for larger text
-proc hud::High {n} { expr {max(24 + 16 * $n, 16 + $n * [font metrics [letters 16 bold] -linespace])} }
+proc hud::High {n} { expr {max(24 + 16 * $n, 16 + $n * [font metrics [Letters] -linespace])} }
 
 proc hud::whatsize {space} {
     variable what
@@ -204,9 +195,6 @@ proc hud::Go {to} {
     if {$other} { {*}[lindex $whats 1] }
 }
 
-# The width that the line goes to
-proc hud::whatwide {} { variable linegoal; lindex $linegoal 0 }
-
 # The height that the line goes to with a name from the cross, or 0
 proc hud::whathigh {} {
     variable linegoal
@@ -249,13 +237,13 @@ proc hud::Fitted {room name about} {
     return [join $lines \n]
 }
 
-proc hud::Fits {room text} { expr {[font measure [letters 16 bold] $text] <= $room} }
+proc hud::Fits {room text} { expr {[font measure [Letters] $text] <= $room} }
 
 proc hud::Ended {room words} {
     if {[Fits $room [join $words]]} { return [join $words] }
     foreach n {1 0} {
         set end [join [lrange $words end-$n end]]
-        if {[llength $words] > $n + 1 && [font measure [letters 16 bold] $end] < $room * .6} {
+        if {[llength $words] > $n + 1 && [font measure [Letters] $end] < $room * .6} {
             set start [lrange $words 0 end-[expr {$n + 1}]]
             while {[llength $start] && ![Fits $room "[join $start]… $end"]} { set start [lrange $start 0 end-1] }
             return "[join $start]… $end"

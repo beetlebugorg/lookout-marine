@@ -9,7 +9,7 @@ set root [file dirname [file dirname [file dirname [file normalize [info script]
 source [file join $root test/drive.tcl]
 source [file join $root test/core.tcl]
 source [file join $root test/app/plugins.tcl]
-foreach file {app letters motion net icons chart/gestures chart/ripple chart/menu chart/files chart/goto chart/font hud/cross hud/numbers hud/scale hud/picture hud/buttons hud/fix hud/work hud/what pick/report pick/aim pick/hold pick/hover alarm/sound alarm/banner library/ready page settings/chart setup/depths setup/flow setup/ready library/charts noaa/coast noaa/waters noaa/look online/links plugins boat/nearby boat/tables settings/advanced licenses about window single commands menu screen start splash glass rest} {
+foreach file {app letters motion net icons chart/gestures chart/ripple chart/menu chart/files chart/goto chart/font hud/cross hud/numbers hud/scale hud/picture hud/buttons hud/fix qr hud/here hud/change hud/work hud/what hud/strip pick/report pick/aim pick/hold pick/hover alarm/sound alarm/banner library/ready page settings/chart setup/depths setup/flow setup/ready library/charts noaa/coast noaa/waters noaa/look online/links plugins boat/nearby boat/tables settings/advanced licenses about window single commands menu screen start nodraw splash glass rest} {
     source [file join $root app/$file.tcl]
 }
 set f [open [file join $root app/theme.css]]
@@ -68,7 +68,7 @@ proc core::plugins {} {
 # Three parts in the place of vendor/licenses/licenses.json, which is outside of
 # the project of these tests.
 set licenses::all [dict create app {name "Lookout Marine" summary {} license MIT copyright "© Jeremy Collins" url https://example.org/lookout text "MIT License"} components [lmap {id name group summary license shells text} {
-    tile57 tile57 "Chart and rendering" "The engine of the chart." MIT {linux ztk-linux ztk-macos ztk-ios ztk-windows} "The terms of tile57"
+    tile57 tile57 "Chart and rendering" "The engine of the chart." MIT {linux ztk-linux ztk-macos ztk-ios ztk-windows ztk-android} "The terms of tile57"
     gtk GTK Platform "The old window." LGPL {linux} "The terms of GTK"
     inter Inter Fonts "The font of the app." "SIL Open Font License 1.1" {ztk-linux ztk-macos ztk-windows} "The terms of Inter"
 } { dict create id $id name $name group $group summary $summary license $license license_short $license license_note {} version {} commit 69b3b1adcf61 copyright "© $name" url https://example.org/$id shells $shells text $text notice {} }]]
@@ -106,14 +106,14 @@ proc core::screen {} {
     nearby::Stop
     namespace eval ::lan { variable now {} on 1 }
     namespace eval ::core {
-        variable state open building 0 withdrawn 0 view {-76.4767 38.9763 14 0} scale 25000.0 overscale 1.0 follow off courseup off
-        variable water [lrepeat 48 60] outdated {} fix {state live lon -76.4596 lat 38.9671} pins {} pinned {640 300} at {-76.4663 38.9702} symbol {} objects {} alerts {} danger {} remembered 0 plugins $::plugins table {} open 0 file {} config {} answer reconnecting scheme day mariner {} languages {} charts {} sets {} noaa {} here {} online {} pictures {} layers {} alone 0 added {} hull {} byhand 0 setup_done 0 setup_full 0 progress {state idle path {} done 0 total 0 chart {} reason {}} marks {} on {} full 0
+        variable state open building 0 waiting 0 withdrawn 0 view {-76.4767 38.9763 14 0} scale 25000.0 overscale 1.0 finer 0.0 follow off courseup off
+        variable water [lrepeat 48 60] outdated {} refused {} lacking {} coming 0 faults 0 faulty {} boxes {} fix {state live lon -76.4596 lat 38.9671} pins {} pinned {640 300} at {-76.4663 38.9702} symbol {} objects {} alerts {} danger {} remembered 0 plugins $::plugins table {} open 0 file {} config {} answer reconnecting scheme day mariner {} languages {} charts {} sets {} noaa {} here {} online {} pictures {} layers {} alone 0 added {} hull {} byhand 0 setup_done 0 setup_full 0 setup_bar {} progress {state idle path {} done 0 total 0 chart {} reason {}} marks {} on {} full 0
     }
     boat {value 2.675 age 0.4 state live} {value 327.2 age 0.4 state live} {value 5.42 age 0.8 state live}
     does chart {verb args} {
         switch $verb {
-            view - scale - overscale - state - pins { return [set ::core::$verb] }
-            building - withdrawn { return [set ::core::$verb] }
+            view - scale - overscale - finer - state - pins { return [set ::core::$verb] }
+            building - withdrawn - waiting { return [set ::core::$verb] }
             remembered { return $::core::remembered }
             follow - courseup { if {$args eq ""} { return [set ::core::$verb] } }
             place { {*}[lindex $args end] ok $::core::at }
@@ -124,7 +124,19 @@ proc core::screen {} {
                 Pan {*}$args
             }
             unpin { dict unset ::core::pins [lindex $args 0] }
-            water - outdated { {*}[lindex $args end] ok [set ::core::$verb] }
+            refused {
+                if {$args eq ""} { return [expr {[llength $::core::refused] / 2}] }
+                {*}[lindex $args end] ok $::core::refused
+            }
+            faults {
+                # The core gives another number when its lists have other files.
+                if {$::core::faulty ne [list $::core::refused $::core::lacking]} {
+                    set ::core::faulty [list $::core::refused $::core::lacking]
+                    incr ::core::faults
+                }
+                return $::core::faults
+            }
+            water - outdated - lacking - coming { {*}[lindex $args end] ok [set ::core::$verb] }
         }
         return
     }
@@ -187,7 +199,7 @@ proc core::screen {} {
         }
         return
     }
-    does setup {verb args} { if {$args ne ""} { set ::core::setup_$verb $args }; return [set ::core::setup_$verb] }
+    does setup {verb args} { if {$verb eq "damaged"} { return [expr {[info exists ::core::damaged] ? $::core::damaged : ""}] }; if {$args ne ""} { set ::core::setup_$verb [lindex $args 0] }; return [set ::core::setup_$verb] }
     does alert {verb args} {
         switch $verb {
             list { return $::core::alerts }
@@ -228,6 +240,7 @@ proc core::screen {} {
     # The core gives each key of a set, and a test only those that it is about.
     does library {verb args} {
         if {$verb eq "list"} { return [lmap s $::core::sets { dict merge {path /d name d on 1 read 1 charts 0 pictures 0 unprepared 0 refused 0 outdated 0 noaa 0 size 0 bands {}} $s }] }
+        if {$verb eq "boxes"} { return [lmap c $::core::charts { dict getdef $::core::boxes $c "" }] }
         if {$verb in {charts progress}} { return [set ::core::$verb] }
     }
     # The state is the default with the changes in ::core::online. A new chart is
@@ -260,7 +273,7 @@ proc core::screen {} {
         switch $verb {
             state {
                 set waters {}
-                foreach id {d1 d5 d7 d8 d9 d11 d13 d14 d17} { dict set waters $id [expr {$id in $::core::here ? {charts 118 here 118 chosen 1} : {charts 118 here 0 chosen 0}}] }
+                foreach id {d1 d5 d7 d8 d9 d11 d13 d14 d17} { dict set waters $id [expr {$id in $::core::here ? {charts 118 here 118 chosen 1 newer 0 waiting 0 older 0 ahead 0 unknown 0 same 1700000000} : {charts 118 here 0 chosen 0 newer 0 waiting 0 older 0 ahead 0 unknown 0 same 0}}] }
                 return [dict merge [list catalog 1 reading 0 problem {} work none loading 0 done 0 total 0 failed 0 bytes 0 size 0 preparing 0 prepared 0 toprepare 0 left -1 waits 0 bands {} reason {} run 0 removing 0 check daily checking 0 checked 0 outdated 0 withdrawn 0 looks 0 look off listed [clock seconds] lacks 0 again 0 own 0 waters $waters] $::core::noaa]
             }
             looks { dict set ::core::noaa looks [lindex $args 0]; event generate . <<LookoutNoaa>> -when tail }
@@ -326,13 +339,24 @@ proc screen_on {device args} {
     proc ::screen::insets {} { tk insets . }
     # The most tests are about the controls, so they show and stay. `at_rest`
     # gives the window that a person sees.
-    set ::screen::opened 1
-    set ::screen::stay 1
     screen::open
     drive::device $device
 }
 
-proc at_rest {} { set ::screen::stay 0; screen::turn 0; drive::Settle }
+# 1 for a part that stands in the bar of a wide window
+proc inbar {w} { expr {[winfo manager $w] in {grid pack}} }
+# The words at the right of the line in the bar, or "" with none
+# The loss of the position at the top of a phone, or ""
+proc gone {} { expr {[winfo ismapped .bar.lost] ? [.bar.lost cget -text] : ""} }
+proc strip {} { expr {[winfo ismapped .bar.words] ? [.bar.words cget -text] : ""} }
+# What is too small for a finger. The two controls in the thin line of the bar have all of
+# its height, which is 31 points: Jeremy wants that line small, and what they do is also
+# in the menu and on the pages.
+proc small {} {
+    lmap is [drive::small] { if {[lindex $is 2] >= 31 && [lindex $is 0] in [list [strip] [gone]]} continue; set is }
+}
+
+proc at_rest {} { drive::Settle }
 
 set ::buoy {
     title "Lighted Buoy 5" subtitle "Annapolis Harbor Channel, port side" chip "" class BOYLAT cell US5MD1MC empty ""

@@ -35,8 +35,23 @@ proc choose {args} {
     until {[lindex $noaa::cost 0] eq $noaa::picked && [llength $noaa::cost] == 2}
     lindex $noaa::cost 1
 }
-proc cells {} { lsort [lmap p [glob -nocomplain -directory $::dir/home/data/lookout-marine/downloads/NOAA -types d */US* US*] { file tail $p }] }
+# A Mac has the charts of NOAA in the documents of the person.
+set store $dir/home/[expr {[tk windowingsystem] eq "aqua" ? "Documents/Charts" : "data/lookout-marine/downloads"}]
+proc cells {} { lsort [lmap p [glob -nocomplain -directory $::store/NOAA -types d */US* US*] { file tail $p }] }
 proc on_chart {} { lsort [lmap c [lookout::library charts] { file rootname [file tail $c] }] }
+# How many points of the chart have the violet of the place of a better chart
+proc violet {} {
+    image create photo shot -data [ztk::snapshot .chart]
+    set n 0
+    foreach row [shot data] {
+        foreach c $row {
+            scan $c #%2x%2x%2x r g b
+            if {$b > $r + 35 && $r > $g + 20} { incr n }
+        }
+    }
+    image delete shot
+    return $n
+}
 proc tk_messageBox {args} { return ok }
 # The end with no warning, as from the system: noaa.sh kills the app when it sees
 # the file.
@@ -67,13 +82,15 @@ if {$start eq "cut"} {
     page::close
     check "the rest comes by itself, and only the rest" {[until {[S work] eq "done"}] && [lsearch -all -inline [asked] *.zip] eq "US4TE3W0.zip"}
     check "all three are on the chart" {[until {[on_chart] eq {US3CU1EF US4TE3W0 US4TE9X9}}] && [cells] eq {US3CU1EF US4TE3W0 US4TE9X9}}
-    check "nothing half is left" {[glob -nocomplain -directory $dir/home/data/lookout-marine/downloads *.new NOAA/*.part] eq ""}
+    check "nothing half is left" {[glob -nocomplain -directory $store *.new NOAA/*.part] eq ""}
     # The place, with one move and then no frame that would write it
     check "a chart is open" {[until {[lindex [lookout::chart state] 0] eq "open"}]}
     until 0 4000
     lookout::chart go -76.25 35.5 -zoom 9.5
     until 0 500
     lookout::chart go -76.5 35.25 -zoom 10.5
+    # A slow computer draws few pictures, and then the way there takes longer.
+    check "the chart is at the place" {[until {[lmap v [lrange [lookout::chart view] 0 2] { format %.3f $v }] eq {-76.500 35.250 10.500}} 60000]}
     until 0 6000
     die
 } elseif {$start eq "stays"} {
@@ -102,8 +119,12 @@ if {$start eq "cut"} {
     turn down 1
     lookout::chart go -123.5 45.5 -zoom 12
     check "with no network it says so, and the charts stay" {[until {[S look] eq "network"}] && [S lacks] == 1 && [S again] > 0 && [llength [on_chart]] == 3}
+    check "inside of the place of a better chart, the words are there" {[until {[violet] > 20}]}
+    lookout::chart go -124 45.5 -zoom 12
+    check "at its edge the line is there too" {[until {[violet] > 500}]}
     turn down 0
     check "it tries again by itself, and nobody touches a thing" {[until {[on_chart] eq {US3CU1EF US4TE3W0 US4TE9X9 US5OR2XF}} 60000] && [until {[S look] eq "done"}]}
+    check "the line goes when the chart is here" {[until {[violet] == 0}]}
 } elseif {$start eq "looked"} {
     turn new 1
     check "the switch is on after a start" {[until {[lindex [lookout::chart state] 0] eq "open"}] && [S looks]}
@@ -115,6 +136,54 @@ if {$start eq "cut"} {
     lookout::noaa looks 0
     check "the switch turns it off" {[until {![S looks] && [S look] eq "off"}]}
     turn new 0
+} elseif {$start in {stop fails}} {
+    noaa::open
+    until {[S catalog]}
+    choose d5
+    noaa::Get
+    noaa::Agree
+    until {[S work] eq "done"}
+    page::close
+    # The app goes to its new charts by itself, so the test goes to its place after that:
+    # `chart::place` is the place that the app still has to go to.
+    until {[on_chart] eq {US3CU1EF US4TE3W0 US4TE9X9} && [lindex [lookout::chart state] 0] eq "open" && $::chart::place eq ""}
+    proc there {} { expr {[lmap v [lrange [lookout::chart view] 0 2] { format %.2f $v }] eq {-81.45 23.95 12.00}} }
+    for {set i 0} {$i < 10 && ![there]} {incr i} {
+        lookout::chart go -81.45 23.95 -zoom 12
+        until {[there]} 3000
+        until 0 2000
+    }
+    check "the map is at the place" {[there]}
+    proc Depth {status value args} { set ::depth [list $status [lmap x $value { dict getdef $x title "" }]] }
+    # The names of what lies in the middle of the screen
+    proc depth {} {
+        set ::depth ""
+        lookout::pick at {*}[lrange [lookout::chart view] 0 1] -command Depth
+        until {$::depth ne ""} 5000
+        return [lindex $::depth 1]
+    }
+    proc whole {} { until {![lookout::chart building] && [lookout::chart waiting] == 0}; until 0 1500; ztk::snapshot .chart }
+    check "the chart is on the screen" {[until {"914.4 m\u20131828.8 m" in [depth]}]}
+    set before [whole]
+
+    # Both have a new edition. That of US3CU1EF comes, the other one does not.
+    turn new 1
+    turn shoal 1
+    turn slow 1
+    noaa::open
+    lookout::noaa refresh
+    until {[S outdated] == 2}
+    forget
+    noaa::Update
+    check "one new edition came, the other one did not" {[until {[S work] eq "running" && [S done] == 1}] && [S total] == 2}
+    if {$start eq "stop"} { lookout::noaa stop } else { turn slow 0 }
+    # A run with one lost file ends as done, and it counts the file.
+    check "$start: the work ends as it must" {[until {[S work] ni {running none} && ![S preparing]} 60000] && [list [S work] [S done] [S failed]] eq [dict get {stop {stopped 1 0} fails {done 1 1}} $start]}
+    page::close
+    #: test noaa.updates-4 {after a stop the map has the new editions that came}
+    check "$start: a tap gives the new depths" {[until {"001.4 m\u20130003.8 m" in [depth]} 15000]}
+    check "$start: the picture is another one" {[whole] ne $before}
+    turn slow 0
 } elseif {$start eq "first"} {
     # The loader
     proc loads {path} {

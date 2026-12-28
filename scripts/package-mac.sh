@@ -51,8 +51,7 @@ cp ztk/zig-out/bin/lookout "$program"
 cp -R ztk/app "$app/Contents/Resources/app"
 cp vendor/licenses/licenses.json "$app/Contents/Resources/app/licenses.json"
 cp -R zig-out/plugins-bundled "$app/Contents/Resources/plugins"
-cp -R apple/LookoutMarine/Assets.xcassets/AppIcon.appiconset "$work/AppIcon.iconset"
-rm "$work/AppIcon.iconset/Contents.json"
+cp -R assets/icons/LookoutMarine.iconset "$work/AppIcon.iconset"
 iconutil -c icns -o "$app/Contents/Resources/AppIcon.icns" "$work/AppIcon.iconset"
 # The program itself says which macOS it needs.
 needs=$(otool -l "$program" | awk '$1 == "minos" { print $2; exit }')

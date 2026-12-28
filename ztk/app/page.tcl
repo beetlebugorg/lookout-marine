@@ -82,7 +82,7 @@ proc page::open {name args} {
     variable trail
     pick::close
     goto::close
-    screen::rest
+    if {[change::on]} change::done
     # A second press on the button of the bar closes it.
     if {[shown] && [lindex $trail 0] eq [list $name {*}$args]} { close; return }
     if {[shown]} Leave
@@ -95,6 +95,7 @@ proc page::go {name args} {
     variable trail
     set trail [list {*}[Shown] [list $name {*}$args]]
     Turn
+    motion::turn .page.view.rows 1
 }
 
 proc page::back {} {
@@ -109,6 +110,7 @@ proc page::back {} {
     }
     set trail [lrange $trail 0 end-1]
     Turn
+    motion::turn .page.view.rows -1
 }
 
 proc page::close {} {
@@ -276,7 +278,7 @@ proc page::Side {} {
     }
 }
 
-proc page::Choose {name} { variable trail; set trail [list Settings [list $name]]; Turn }
+proc page::Choose {name} { variable trail; set trail [list Settings [list $name]]; Turn; motion::turn .page.view.rows 1 }
 
 # "Settings" on a narrow window: a row for each section.
 proc page::List {} {
@@ -297,20 +299,26 @@ proc page::Place {x y width height is} {
     variable need
     variable sections
     set sheet [expr {!$is}]
+    # With no height for the list beside it, the page is narrow, and keeps its right edge.
     set foot [expr {$::page::foot ne "" && [winfo manager .page.foot] ne "" ? [winfo reqheight .page.foot] : 0}]
-    if {max([dict size $sections] * 50 + 90, [dict size $sections] * 48 + [winfo reqheight .page.top] + 24 + $foot) > $height} { set is 0; if {!$sheet} { set width [expr {min($width, 480)}] } }
+    # Larger text needs the width for the words of the page.
+    if {[letters::huge] || max([dict size $sections] * 50 + 90, [dict size $sections] * 48 + [winfo reqheight .page.top] + 24 + $foot) > $height} { set is 0; if {!$sheet && $width > 480} { incr x [expr {$width - 480}]; set width 480 } }
     if {$is != $wide} {
         set wide $is
         # The list beside the page is a page of its own on a narrow window.
         Fill
     }
     grid configure .page.view -padx 0
-    place .page -x $x -width $width
+    # A new page is measured below the window, where nobody sees it. With its place
+    # of the start, a picture could show it at the top in full before it came in (#138).
+    if {[winfo manager .page] eq ""} { place .page -x $x -y [expr {[winfo height .] + 100}] -width $width } else { place .page -x $x -width $width }
     update idletasks
     Wrap
     set need [Need]
-    # A short sheet covers the bar too, and nothing of it looks out behind.
-    set high [expr {min($height, max($sheet ? [winfo reqheight .bar] + 32 : 160, $need))}]
+    # One height for as long as it is open: the whole room at the side, and 720
+    # points at most above the bar, so that a part of the chart stays in sight. A
+    # short page has free room at its end.
+    set high [expr {$sheet && ![letters::huge] ? min($height, 720) : $height}]
     place .page -y [expr {$sheet ? $y + $height - $high : $y}] -height $high
     motion::in .page [expr {$sheet ? "sheet" : "side"}]
 }
@@ -353,7 +361,7 @@ proc page::Set {w text} { if {[$w cget -text] ne $text} { $w configure -text $te
 proc page::head {text} {
     lassign [Row head $text] w new
     if {!$new} return
-    label $w.text -text $text -anchor w
+    label $w.text -text $text -anchor w -justify left
     ztk::class $w.text add group
     grid $w.text -sticky w -padx 20 -pady {14 2}
 }
@@ -401,7 +409,7 @@ proc page::Form {w} {
     set below $value($w,below)
     set control [lindex [grid slaves $w -column 1] 0]
     if {[$w.sub cget -text] eq ""} {
-        grid $w.name -row 0 -column 0 -rowspan 4 -sticky w -padx {20 8}
+        grid $w.name -row 0 -column 0 -rowspan [expr {[info exists value($w,under)] ? 3 : 4}] -sticky w -padx {20 8}
         grid remove $w.sub
     } elseif {$below} {
         grid $w.name -row 0 -column 0 -rowspan 2 -sticky w -padx {20 8}
@@ -416,7 +424,7 @@ proc page::Form {w} {
 # A box with a border stays away from the lines above and below it.
 proc page::Pad {control below} { expr {"box" in [ztk::class $control] ? ($below ? {5 2} : 5) : ($below ? {4 0} : 0)} }
 
-proc page::Control {w control} { grid $control -row 0 -column 1 -rowspan 4 -sticky e -padx {0 20} -pady [Pad $control 0] }
+proc page::Control {w control} { grid $control -row 0 -column 1 -columnspan 1 -rowspan 4 -sticky e -padx {0 20} -pady [Pad $control 0] }
 
 # A press on the words does what the control of the row does.
 proc page::Words {w control} {
@@ -458,7 +466,6 @@ proc page::choice {name sub is command image {more ""}} {
     if {$new} {
         label $w.picture
         ztk::class $w.picture add thumb
-        place $w.picture -x 20 -rely 0.5 -y -1 -width 72 -height 54 -anchor w
         grid rowconfigure $w {0 3} -minsize 18
         frame $w.both
         ztk::class $w.both add clear
@@ -479,7 +486,10 @@ proc page::choice {name sub is command image {more ""}} {
         Words $w $w.c
         bind $w.picture <ButtonRelease-1> [list page::Press $w.c %W %x %y]
     }
-    foreach l [list $w.name $w.sub] { if {[winfo manager $l] ne ""} { grid configure $l -padx {104 8} } }
+    # Very large words need the room of the picture.
+    set thumb [expr {![letters::huge]}]
+    if {$thumb} { place $w.picture -x 20 -rely 0.5 -y -1 -width 72 -height 54 -anchor w } else { place forget $w.picture }
+    foreach l [list $w.name $w.sub] { if {[winfo manager $l] ne ""} { grid configure $l -padx [list [expr {$thumb ? 104 : 20}] 8] } }
     if {[$w.picture cget -image] ne $image} { $w.picture configure -image $image }
     set image [expr {$is ? "icon-chosen" : "icon-none"}]
     if {[$w.c cget -image] ne $image} { $w.c configure -image $image }
@@ -543,7 +553,7 @@ proc page::field {name sub text command enter {wrong 0} {kind text}} {
     variable value
     lassign [Row field $name] w new
     if {$new} {
-        label $w.name -text $name -anchor w
+        label $w.name -text $name -anchor w -justify left
         ztk::class $w.name add row
         entry $w.c -textvariable ::page::value($w)
         ztk::class $w.c add field
@@ -622,10 +632,13 @@ proc page::parts {counts} {
     grid $w
     set text [join $text ", "]
     if {[dict get [ztk::accessible $w] -name] ne $text} { ztk::accessible $w -role image -name $text }
+    # A few charts beside thousands still have a part that a person can see.
+    set shares [lmap {- count} $counts { expr {$count ? max(0.02, double($count) / $all) : 0.0} }]
+    set sum [tcl::mathop::+ {*}$shares]
     set n 0
     set x 0.0
-    foreach {- count} $counts {
-        set part [expr {double($count) / $all}]
+    foreach {- count} $counts share $shares {
+        set part [expr {$share / $sum}]
         if {$count} { place $w.p$n -relx $x -y 0 -relheight 1 -relwidth $part } else { place forget $w.p$n }
         set x [expr {$x + $part}]
         incr n
@@ -696,14 +709,27 @@ proc page::Choices {w all} {
 proc page::Under {w under} {
     variable value
     if {$under == [info exists value($w,under)]} return
+    foreach c [list $w.both $w.c $w.word] { if {[winfo exists $c]} break }
     if {$under} {
-        set value($w,under) 1
-        grid $w.c -row 3 -column 0 -columnspan 2 -rowspan 1 -sticky ew -padx 20 -pady {6 10}
+        set value($w,under) [dict get [grid info $c] -padx]
+        # A box has the whole width, and a switch or an arrow stays at the right.
+        set box [expr {"box" in [ztk::class $c]}]
+        grid $c -row 3 -column 0 -columnspan 2 -rowspan 1 -sticky [expr {$box ? "ew" : "e"}] -padx [expr {$box ? 20 : $value($w,under)}] -pady {6 10}
+        Form $w
     } else {
+        set pad $value($w,under)
         unset value($w,under)
-        Control $w $w.c
+        Control $w $c
+        grid configure $c -padx $pad
         Form $w
     }
+}
+
+# With very large text: 1 when the longest word of the name has no room beside the
+# control.
+proc page::Tight {w c all} {
+    set wide [tcl::mathfunc::max 0 {*}[lmap word [split [$w.name cget -text]] { font measure [letters 17 bold] $word }]]
+    expr {$wide > $all - 48 - [winfo reqwidth $c]}
 }
 
 # Buttons side by side, or below each other when a word has no room.
@@ -736,10 +762,28 @@ proc page::Wrap {} {
     if {$all < 100} return
     set room [expr {[winfo width .page] - [winfo reqwidth .page.top.close] - ([winfo manager .page.top.back] eq "" ? 25 : 66)}]
     if {[.page.top.title cget -wraplength] != $room} { .page.top.title configure -wraplength $room -justify left }
+    letters::whole .page.top.title $room 20
     foreach w [dict values $rows] {
         if {[winfo exists $w.c.b0]} { Choices $w $all } elseif {[winfo exists $w.b0]} { Buttons $w $all } elseif {[winfo exists $w.c.now]} {
             Under $w [expr {$all - 48 - [winfo reqwidth $w.c] < 75}]
             grid columnconfigure $w.c 1 -weight 1
+            letters::whole $w.c.now [expr {$all - 40 - 108}] 17
+        }
+        if {[letters::huge] && [winfo exists $w.rule] && ![winfo exists $w.picture] && ![winfo exists $w.c.b0]} {
+            foreach c [list $w.both $w.c $w.word] { if {[winfo exists $c]} { Under $w [Tight $w $c $all]; break } }
+            # A long value in a line of its own
+            if {[info exists value($w,under)] && $c in [list $w.c $w.word] && [winfo class $c] in {Button Label}} { $c configure -wraplength [expr {$all - 40 - ($c eq "$w.c" ? 30 : 0)}] -justify right }
+            set value($w,large) $c
+        } elseif {[info exists value($w,large)]} {
+            # The person made the text smaller again.
+            Under $w 0
+            if {[winfo exists $value($w,large)] && [winfo class $value($w,large)] in {Button Label}} { $value($w,large) configure -wraplength 0 }
+            unset value($w,large)
+        }
+        if {[winfo exists $w.bnight]} {
+            # The three schemes have letters of one size: those of the longest name.
+            letters::whole $w.bnight [expr {($all - 64) / 3 - 4}] 17
+            foreach b [list $w.bday $w.bdusk] { $b configure -font [$w.bnight cget -font] }
         }
         set room [expr {$all - 40}]
         foreach c [list $w.both $w.c $w.word] { if {[winfo exists $w.rule] && [winfo exists $c] && ![info exists value($w,under)]} {
@@ -749,7 +793,7 @@ proc page::Wrap {} {
             set room [expr {max(40, $all - 48 - min([winfo reqwidth $c], $most + 40))}]
             break
         } }
-        if {[winfo exists $w.picture]} { set room [expr {max(40, $room - 72)}] }
+        if {[winfo exists $w.picture] && ![letters::huge]} { set room [expr {max(40, $room - 72)}] }
         set wrap [list $w.name $room $w.sub $room $w.text $room]
         if {[winfo exists $w.rule] && ![winfo exists $w.picture]} {
             set below [expr {[winfo exists $w.parts] ? 0 : [font measure [letters 14] [$w.sub cget -text]] > $room}]
@@ -757,7 +801,9 @@ proc page::Wrap {} {
             if {$below != $value($w,below)} { set value($w,below) $below; Form $w }
         }
         dict for {l room} $wrap {
-            if {[winfo exists $l] && [$l cget -wraplength] != $room} { $l configure -wraplength $room }
+            if {![winfo exists $l]} continue
+            if {[$l cget -wraplength] != $room} { $l configure -wraplength $room }
+            if {$l eq "$w.name"} { letters::whole $l $room 17 } else { letters::whole $l $room 14 [expr {"group" in [ztk::class $l] ? "bold" : "normal"}] }
         }
     }
     # Other rows can need another height.

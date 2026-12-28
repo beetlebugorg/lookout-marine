@@ -32,7 +32,7 @@ proc charts::Page {} {
     set sets [::lookout::library list]
     online::Row
     page::head "Your charts"
-    foreach f [Loose] { page::to [Fit [file tail $f]] "Open now, and not on your list[expr {$f in $::chart::old ? ". It can miss a danger" : ""}]" "Add to the list" [list ready::prepare $f] 0 "" }
+    foreach f [Loose] { page::to [Fit [file tail $f]] "Open now, and not on your list[expr {$f in $::chart::old || $f in $::chart::lacking ? ". It can miss a danger" : ""}]" "Add to the list" [list ready::prepare $f] 0 "" }
     if {$sets eq "" && $failed eq "" && [Loose] eq ""} { page::say "There is no chart on this device yet. Add a file or a folder from a chart office, or a chart that is ready (.pmtiles)." }
     foreach s $sets {
         set path [dict get $s path]
@@ -109,7 +109,9 @@ proc charts::About {s} {
     set out [join $out ", "]
     if {$unprepared} { append out ". [Count $unprepared file] not ready" }
     if {$outdated} { append out ". [Count $outdated chart] can miss a danger" }
+    if {[set n [llength [Incomplete $s]]]} { append out ". [Lacks $n]" }
     if {$refused} { append out ". [Damaged $refused]" }
+    if {[set n [dict size [chart::BadOf $s]]]} { append out ". [Count $n chart] [expr {$n == 1 ? "is" : "are"}] not on the chart" }
     if {[set n [dict getdef $s unknown 0]]} { append out ". [Unknown $n]" }
     if {$noaa} {
         lassign [noaa::Old] new gone
@@ -128,6 +130,22 @@ proc charts::Unknown {n} { return "Lookout cannot read [Count $n chart], and [ex
 proc charts::Bad {} {
     lmap key {refused unknown} { tcl::mathop::+ {*}[lmap s [::lookout::library list] { dict getdef $s $key 0 }] }
 }
+# A chart without one of its updates draws as a complete one does
+proc charts::Lacks {n} { expr {$n == 1 ? "1 chart lacks an update" : "$n charts lack an update"} }
+# Their names: the prepared ones, and those that draw from their own file
+proc charts::Incomplete {s} { list {*}[dict getdef $s incomplete ""] {*}[chart::LackingOf $s] }
+# The charts of a set that lack an update, each by its name, and what to do
+proc charts::Lacking {s way} {
+    set names [Incomplete $s]
+    if {$names eq ""} return
+    # A person must know which files to get, but a list of hundreds is no help.
+    set named [join [lrange $names 0 9] ", "][expr {[llength $names] > 10 ? ", and [expr {[llength $names] - 10}] more" : ""}]
+    if {[llength $names] == 1} {
+        page::say "$named lacks an update. Its file is damaged or missing, so a new danger may not be on the chart. $way."
+    } else {
+        page::say "[Lacks [llength $names]]: $named. Their files are damaged or missing, so new dangers may not be on the charts. $way."
+    }
+}
 proc charts::Count {n what} { expr {$n == 1 ? "1 $what" : "$n ${what}s"} }
 proc charts::Size {bytes} {
     if {$bytes >= 1000000000} { return "[format %.1f [expr {$bytes / 1e9}]] GB" }
@@ -140,7 +158,8 @@ proc charts::One {path} {
     set s [Find $path]
     if {$s eq ""} { page::say "This is not on the list any more."; return }
     page::on "Show on the chart" "" [dict get $s on] [list charts::Switch $path]
-    page::state "What is in it" [About $s] "" [expr {[dict get $s refused] || [dict getdef $s unknown 0] || [dict get $s outdated] ? "bad" : "good"}]
+    page::state "What is in it" [About $s] "" [expr {[dict get $s refused] || [dict getdef $s unknown 0] || [Incomplete $s] ne "" || [dict get $s outdated] || [chart::BadOf $s] ne "" ? "bad" : "good"}]
+    dict for {f why} [chart::BadOf $s] { page::state [file tail $f] "[string toupper $why 0 0]" "Not on the chart" bad }
     if {[dict get $s refused]} { page::say "The other charts opened. Get the damaged file again, and add it once more." }
     set scales [lmap {name n} [dict get $s bands] { if {!$n} continue; set _ "$name $n" }]
     if {$scales ne ""} {
@@ -158,6 +177,7 @@ proc charts::One {path} {
             page::say "An older Lookout made [charts::Count [dict get $s outdated] chart] of these, and it did not mark each danger. The files they came from are not here, so get these charts again."
         }
     }
+    Lacking $s "Get the files again and add them"
     Work
     page::buttons [list [list "Remove from the list" [list charts::Remove $path]]]
     page::say "This deletes the charts that the app made. Your own files stay."
@@ -197,6 +217,6 @@ proc charts::ForgetPictures {} {
     foreach path $paths { ready::forget $path; ::lookout::library remove $path }
 }
 
-proc charts::Again {path} { Forget $path; ready::prepare $path }
+proc charts::Again {path} { Forget $path; ready::add $path }
 proc charts::Forget {path} { variable failed; dict unset failed $path; page::refresh }
 proc charts::Failed {path reason} { variable failed; dict set failed $path $reason }

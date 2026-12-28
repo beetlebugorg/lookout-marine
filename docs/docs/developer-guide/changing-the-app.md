@@ -26,8 +26,8 @@ see it. You need the program one time: [build Lookout](building.md) first.
    commands::define fit "Show all charts" 0 {::lookout::chart fit} chart
    ```
 
-3. Change the words, save the file, and start the app again. Open **Menu**, then **Chart**:
-   your words are there.
+3. Change the words, save the file, and start the app again. Press the three lines in the
+   bar: your words are there.
 
 The app keeps its settings in your home folder. To leave them alone while you try
 things, give it an empty folder:
@@ -44,7 +44,7 @@ A command is one line in `app/commands.tcl`. It gives the words, the key, and wh
 commands::define close-in "Zoom in two steps" Shift+Z {::lookout::chart zoom 2} chart
 ```
 
-The last word `chart` says that the command needs an open chart. The menu and the keys
+The last word `chart` means that the command needs an open chart. The menu and the keys
 read the same table.
 
 ## Showing a number from the chart
@@ -122,6 +122,6 @@ Do this when a screen needs something that no command gives.
 
 ## Sending your change
 
-Open a pull request on [GitHub](https://github.com/beetlebugorg/lookout-marine). Say
+Open a pull request on [GitHub](https://github.com/beetlebugorg/lookout-marine). Write
 what a person sees that was not so before, and what you tried it on. Never put data of
 real ships into a test or a picture: it has the names and the places of other people.

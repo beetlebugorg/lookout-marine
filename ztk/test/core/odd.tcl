@@ -19,13 +19,17 @@ proc give {text} {
     file rename -force $::sending.new $::sending
 }
 proc bar {} {
-    set place [string map {\n " " "  " " "} [.bar.numbers.fix.value cget -text]]
+    # The text of the core, when the two lines in the bar are that text
+    set place [string map {\n " " "  " " "} [.bar.fix.text cget -text]]
+    set text [hud::written]
+    if {$text ne "" && [.bar.fix.text cget -text] eq [hud::Table $text]} { set place $text }
     set out [dict create place [expr {[string match "No position*" $place] ? "none" : $place}]]
     foreach id {speed course depth} {
         set f .bar.numbers.$id
         dict set out $id "[$f.value cget -text][expr {[winfo ismapped $f.age] ? " old" : ""}]"
     }
-    dict set out alarm [lmap a [::lookout::alert list] { string cat [dict get $a title] ". " [dict get $a body] }]
+    # An alarm that is over is still in the list while nobody has answered it.
+    dict set out alarm [lmap a [::lookout::alert list] { if {[dict getdef $a ended 0]} continue; string cat [dict get $a title] ". " [dict get $a body] }]
     return $out
 }
 proc check {name want} {
@@ -36,7 +40,7 @@ proc check {name want} {
 }
 proc good {sends shows} {
     set ::sends $sends
-    set ::shows $shows
+    set ::shows [set shows [dict merge $shows {alarm {}}]]
     give $sends
     set end [expr {[clock milliseconds] + 15000}]
     while {[dict remove [bar] alarm] ne $shows && [clock milliseconds] < $end} { nap 100 }

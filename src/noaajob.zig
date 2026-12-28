@@ -126,6 +126,8 @@ const Answer = struct {
     /// A cell zip that was unpacked into the staging directory, and its size.
     stored: bool = false,
     size: usize = 0,
+    /// The charts of it that were damaged or lacked an update. The ones on the disk stayed.
+    stayed: encunpack.Stayed = .{},
     /// Set when the unpack failed, for the error adopt reports.
     write_failed: bool = false,
 };
@@ -180,6 +182,9 @@ const Unpacker = struct {
     /// download fetches held cells as well.
     skip: [][]u8 = &.{},
 };
+
+/// A transfer that ended, and what it brought.
+const Landed = struct { id: u64, size: u64 };
 
 /// One bin of removed charts and the thread deleting it.
 const Remover = struct {
@@ -305,6 +310,9 @@ pub const Service = struct {
     /// Called after each response is queued, so a shell with no frame loop
     /// running knows to adopt it. Null for a shell that adopts every frame.
     wake: ?WakeFn = null,
+    /// Tells the unpacker how well a chart that came reads. src/capi/noaa.zig sets the
+    /// one of src/bakejob.zig, which this file cannot import.
+    reader: ?encunpack.Reader = null,
     user: ?*anyopaque = null,
 
     cat: ?noaa.Catalog = null,
@@ -368,6 +376,10 @@ pub const Service = struct {
     failed: u32 = 0,
     bytes_done: u64 = 0,
     bytes_total: u64 = 0,
+    /// The furthest share of the bytes a snapshot of this run gave, as
+    /// `most_bytes` of `most_total`. See forward.
+    most_bytes: u64 = 0,
+    most_total: u64 = 0,
     dest: []u8 = &.{},
     /// The districts the download is fetching, so an apply can stop one whose
     /// water was given back. `run_update` marks an update, which fetches by
@@ -400,6 +412,9 @@ pub const Service = struct {
     stage_mu: Lock = .{},
     stage_dest: []u8 = &.{},
     stage: std.ArrayList(Stage) = .empty,
+    /// The transfers that have ended and whose answer adopt has not taken.
+    /// A bundle unpacks for seconds, and its charts count all that time.
+    landed: std.ArrayList(Landed) = .empty,
 
     /// The cells this device already holds, sorted by name, so picking water
     /// that is already downloaded fetches what is missing from it. The Handle
@@ -474,6 +489,7 @@ pub const Service = struct {
         self.freeStr(&self.stage_dest);
         self.stage.deinit(self.alloc);
         self.dropRegions();
+        self.landed.deinit(self.alloc);
         if (self.cat) |*c| c.deinit();
         self.cat = null;
         self.freeStr(&self.err);
@@ -595,6 +611,7 @@ pub const Service = struct {
                 f.close(std.Io.Threaded.global_single_threaded.io());
                 taken.file = null;
             }
+            if (!taken.broken) self.landed.append(self.alloc, .{ .id = id, .size = taken.size }) catch {};
             return taken;
         }
         return null;
@@ -610,6 +627,17 @@ pub const Service = struct {
         self.stage_dest = own;
     }
 
+    /// Forget a transfer that landed, now that its answer counts.
+    fn unland(self: *Service, id: u64) void {
+        self.stage_mu.lock();
+        defer self.stage_mu.unlock();
+        for (self.landed.items, 0..) |l, i| {
+            if (l.id != id) continue;
+            _ = self.landed.swapRemove(i);
+            return;
+        }
+    }
+
     fn clearStage(self: *Service) void {
         const io = std.Io.Threaded.global_single_threaded.io();
         self.stage_mu.lock();
@@ -620,6 +648,7 @@ pub const Service = struct {
             if (st.dest.len != 0) self.alloc.free(st.dest);
         }
         self.stage.clearRetainingCapacity();
+        self.landed.clearRetainingCapacity();
     }
 
     fn issue(self: *Service, url: []const u8, kind: Kind, job: usize) u64 {
@@ -966,6 +995,9 @@ pub const Service = struct {
         self.run_look = false;
         self.fault = .off;
         self.transfers_end = null;
+        // Each kind of download begins its bar at nothing.
+        self.most_bytes = 0;
+        self.most_total = 0;
         if (!self.prep.preparing) self.prep = .{};
         self.changed = true;
     }
@@ -1275,11 +1307,11 @@ pub const Service = struct {
 
     /// Remove the part file of a transfer that will not be unpacked.
     /// Unpack the part file a transfer wrote under `dest`, then delete it.
-    fn unpackPart(alloc: std.mem.Allocator, dest: []const u8, name: []const u8, skip: []const []const u8) !void {
+    fn unpackPart(alloc: std.mem.Allocator, dest: []const u8, name: []const u8, skip: []const []const u8, reader: ?encunpack.Reader) !encunpack.Stayed {
         defer dropPart(dest, name);
         var buf: [512]u8 = undefined;
         const zip = try std.fmt.bufPrint(&buf, "{s}/{s}.zip.part", .{ dest, name });
-        try encunpack.unpack(alloc, zip, dest, skip);
+        return encunpack.unpack(alloc, zip, dest, skip, reader);
     }
 
     fn dropPart(dest: []const u8, name: []const u8) void {
@@ -1369,8 +1401,9 @@ pub const Service = struct {
             return;
         }
         var a: Answer = .{ .id = job.id, .bytes = &.{}, .status = job.status };
-        if (unpackPart(self.alloc, job.dest, job.name, u.skip)) {
+        if (unpackPart(self.alloc, job.dest, job.name, u.skip, self.reader)) |stayed| {
             a.stored = true;
+            a.stayed = stayed;
             a.size = @intCast(job.size);
         } else |_| {
             a.write_failed = true;
@@ -1536,6 +1569,7 @@ pub const Service = struct {
                 .catalog => self.tookCatalog(a),
                 .cell => {
                     self.inflight -= 1;
+                    self.unland(a.id);
                     self.tookCell(req.job, a);
                 },
             };
@@ -1613,7 +1647,13 @@ pub const Service = struct {
             return;
         }
         self.plan.items[job].came = true;
-        self.done += self.plan.items[job].cells;
+        const lacked = @min(a.stayed.n, self.plan.items[job].cells);
+        self.done += self.plan.items[job].cells - lacked;
+        self.failed += lacked;
+        if (lacked > 0) {
+            var words: [128]u8 = undefined;
+            self.setErr(std.fmt.bufPrint(&words, "{s} came damaged or without an update, so the one you have stays", .{a.stayed.name()}) catch "");
+        }
         self.bytes_done += a.size;
         self.changed = true;
     }
@@ -1782,7 +1822,8 @@ pub const Service = struct {
         return self.pub_state;
     }
 
-    /// What the transfers in flight have brought so far.
+    /// What the transfers in flight have brought so far, and those that wait
+    /// for their unpack.
     ///
     /// Bytes are exact: they are what has been written to the part files. The
     /// chart count is the share of each transfer's bytes that has landed,
@@ -1797,15 +1838,37 @@ pub const Service = struct {
         for (self.stage.items) |st| {
             if (st.broken or st.size == 0) continue;
             bytes += st.size;
-            const job = self.jobOf(st.id) orelse continue;
-            const t = self.plan.items[job];
-            // One cell rounds to nothing, and a transfer with no stated size
-            // has no share to take.
-            if (t.cells <= 1 or t.bytes == 0) continue;
-            const got = @min(st.size, t.bytes);
-            cells += (got * t.cells) / t.bytes;
+            cells += self.cellShare(st.id, st.size);
+        }
+        for (self.landed.items) |l| {
+            bytes += l.size;
+            cells += self.cellShare(l.id, l.size);
         }
         return .{ .cells = std.math.cast(u32, cells) orelse 0, .bytes = bytes };
+    }
+
+    /// The charts that `size` bytes of a transfer stand for. One cell rounds
+    /// to nothing, and a transfer with no stated size has no share to take.
+    fn cellShare(self: *const Service, id: u64, size: u64) u64 {
+        const t = self.plan.items[self.jobOf(id) orelse return 0];
+        if (t.cells <= 1 or t.bytes == 0) return 0;
+        return (@min(size, t.bytes) * t.cells) / t.bytes;
+    }
+
+    /// The bytes to state for `now` of bytes_total, so that a bar only moves
+    /// forward. A transfer that breaks takes its bytes back, and a bundle
+    /// asked for chart by chart changes the total. The bar then waits at the
+    /// share it had until the download passes it.
+    fn forward(self: *Service, now: u64) u64 {
+        const total = self.bytes_total;
+        var give = now;
+        if (self.most_total != 0) {
+            const held = std.math.divCeil(u128, @as(u128, self.most_bytes) * total, self.most_total) catch unreachable;
+            give = @max(give, std.math.cast(u64, held) orelse give);
+        }
+        self.most_bytes = give;
+        self.most_total = total;
+        return give;
     }
 
     /// Which plan entry a request is fetching, for the counts above.
@@ -1827,7 +1890,7 @@ pub const Service = struct {
             .done = @min(self.done + live.cells, total),
             .failed = self.failed,
             .bytes_total = self.bytes_total,
-            .bytes_done = self.bytes_done + live.bytes,
+            .bytes_done = self.forward(self.bytes_done + live.bytes),
             .outcome = @backingInt(self.outcome),
             .run = self.run,
             .retry = @intFromBool(self.retry),
@@ -1869,6 +1932,12 @@ pub const RegionInfo = extern struct {
     all_held: u8 = 0,
     recorded: u8 = 0,
     coming: u8 = 0,
+    newer: u32 = 0,
+    waiting: u32 = 0,
+    older_engine: u32 = 0,
+    ahead: u32 = 0,
+    unknown: u32 = 0,
+    same_at: i64 = 0,
 };
 
 /// One box of a region's coverage, in degrees.
@@ -2320,16 +2389,43 @@ pub const Handle = struct {
         return fresh;
     }
 
-    const Holding = struct { cells: u32 = 0, held: u32 = 0, held_bytes: u64 = 0 };
+    const Holding = struct {
+        cells: u32 = 0,
+        held: u32 = 0,
+        held_bytes: u64 = 0,
+        /// Of `held`: NOAA has a newer one, the newer one is here and does not
+        /// draw yet, an older engine made it, it is newer than the list of NOAA, and
+        /// nobody can compare it.
+        newer: u32 = 0,
+        waiting: u32 = 0,
+        older_engine: u32 = 0,
+        ahead: u32 = 0,
+        unknown: u32 = 0,
+
+        /// True when each chart that is here is the one of the list of NOAA.
+        fn same(h: Holding) bool {
+            return h.held != 0 and h.newer + h.waiting + h.older_engine + h.ahead + h.unknown == 0;
+        }
+    };
 
     /// How much of one district's water `charts` holds.
     fn holding(self: *Handle, cat: *const noaa.Catalog, district: u8, charts: []const chartsets.Sets.Held) Holding {
         const picked = self.svc.regionOf(cat, district) catch return .{};
         var h: Holding = .{ .cells = @intCast(picked.len) };
         for (picked) |i| {
-            if (heldIndex(charts, cat.cells[i].name) == null) continue;
+            const c = cat.cells[i];
+            const have = charts[heldIndex(charts, c.name) orelse continue];
             h.held += 1;
-            h.held_bytes += cat.cells[i].zip_bytes;
+            h.held_bytes += c.zip_bytes;
+            if (have.edition == 0 or c.edition == 0) {
+                h.unknown += 1;
+            } else if (isNewer(c, have)) {
+                h.newer += 1;
+            } else if (have.stale) {
+                h.waiting += 1;
+            } else if (have.outdated) {
+                h.older_engine += 1;
+            } else if (have.edition != c.edition or have.update != c.update) h.ahead += 1;
         }
         return h;
     }
@@ -2360,6 +2456,8 @@ pub const Handle = struct {
         const charts = self.chartsNow() catch return null;
         const h = self.holding(cat, district, charts);
         const whole = h.cells != 0 and h.held == h.cells;
+        // A list that is cut off can miss a chart of this water.
+        const same = cat.whole and h.same();
         const rec = self.readRecord();
         return .{
             .cells = h.cells,
@@ -2369,6 +2467,12 @@ pub const Handle = struct {
             .all_held = @intFromBool(whole),
             .recorded = @intFromBool(whole and (rec == null or rec.? & bit(at) != 0)),
             .coming = @intFromBool(self.unfinishedOnDisk() & bit(at) != 0),
+            .newer = h.newer,
+            .waiting = h.waiting,
+            .older_engine = h.older_engine,
+            .ahead = h.ahead,
+            .unknown = h.unknown,
+            .same_at = if (same) self.svc.checked_at else 0,
         };
     }
 
@@ -2613,8 +2717,7 @@ pub const Handle = struct {
         var n: u32 = 0;
         for (cat.cells) |c| {
             const i = heldIndex(held, c.name) orelse continue;
-            const h = held[i];
-            if (c.edition > h.edition or (c.edition == h.edition and c.update > h.update)) n += 1;
+            if (isNewer(c, held[i])) n += 1;
         }
         return n;
     }
@@ -3505,6 +3608,11 @@ comptime {
     std.debug.assert(noaa.regions.len <= 64);
 }
 
+/// True when NOAA has a later edition or update of the chart `have`.
+fn isNewer(c: noaa.Cell, have: chartsets.Sets.Held) bool {
+    return c.edition > have.edition or (c.edition == have.edition and c.update > have.update);
+}
+
 /// The index of `name` in `have`, sorted by name, or null.
 fn heldIndex(have: []const chartsets.Sets.Held, name: []const u8) ?usize {
     var lo: usize = 0;
@@ -3812,6 +3920,107 @@ test "a bundle part way down counts the charts its bytes have brought" {
     std.Io.Dir.cwd().deleteTree(std.Io.Threaded.global_single_threaded.io(), dest) catch {};
 }
 
+/// The share of the download a bar shows, in millionths.
+fn testShare(s: State) u64 {
+    return s.bytes_done * 1_000_000 / s.bytes_total;
+}
+
+test "a bundle that landed stays counted while it is unpacked" {
+    const alloc = testing.allocator;
+    const dest = "/tmp/lookout-noaa-landed";
+    std.Io.Dir.cwd().deleteTree(std.Io.Threaded.global_single_threaded.io(), dest) catch {};
+    defer std.Io.Dir.cwd().deleteTree(std.Io.Threaded.global_single_threaded.io(), dest) catch {};
+
+    var rec = Recorder{ .alloc = alloc };
+    defer rec.deinit();
+    var s = Service.init(alloc);
+    defer s.deinit();
+    s.cat = try oneDistrict(alloc, 5, 30);
+    s.phase = .ready;
+    s.setProvider(Recorder.get, null, null, &rec);
+    s.start(&.{5}, dest, false);
+
+    // Two thirds of the stated bytes, which is the whole file. The unpack
+    // waits, so the bundle has landed and nothing of it is stored.
+    s.unpack_work.lock();
+    defer s.cancelAll();
+    defer s.unpack_work.unlock();
+    const body: [20000]u8 = @splat(0);
+    s.respondChunk(rec.ids.items[0], &body, 200, true);
+    const at = s.snapshot();
+    try testing.expectEqual(@as(u64, 20000), at.bytes_done);
+    try testing.expectEqual(@as(u32, 20), at.done);
+    // The count is the bundle's own, and no floor holds it.
+    try testing.expectEqual(@as(u64, 20000), s.inFlight().bytes);
+}
+
+test "the share of a download never falls when a bundle breaks into charts" {
+    const alloc = testing.allocator;
+    const dest = "/tmp/lookout-noaa-one-way";
+    std.Io.Dir.cwd().deleteTree(std.Io.Threaded.global_single_threaded.io(), dest) catch {};
+    defer std.Io.Dir.cwd().deleteTree(std.Io.Threaded.global_single_threaded.io(), dest) catch {};
+
+    var rec = Recorder{ .alloc = alloc };
+    defer rec.deinit();
+    var s = Service.init(alloc);
+    defer s.deinit();
+    s.cat = try oneDistrict(alloc, 5, 30);
+    s.phase = .ready;
+    s.setProvider(Recorder.get, null, null, &rec);
+    s.start(&.{5}, dest, false);
+
+    const half: [15000]u8 = @splat(0);
+    s.respondChunk(rec.ids.items[0], &half, 200, false);
+    var last = testShare(s.snapshot());
+    try testing.expectEqual(@as(u64, 500_000), last);
+
+    // The connection breaks, and each chart is asked for on its own. They
+    // come to more than the bundle said.
+    s.respondChunk(rec.ids.items[0], "", 0, true);
+    s.adopt();
+    s.bytes_total += 7000;
+    try testing.expect(testShare(s.snapshot()) >= last);
+
+    // The bar waits until the charts pass it, and goes on. Each chart comes
+    // in two pieces.
+    const filler: [1300]u8 = @splat('x');
+    const zip = try encunpack.testZip(alloc, &.{.{ .name = "ENC_ROOT/US505000/US505000.000", .data = &filler }});
+    defer alloc.free(zip);
+    var at: usize = 1;
+    var tries: usize = 0;
+    while (s.phase == .downloading and tries < 5000) : (tries += 1) {
+        while (at < rec.ids.items.len) : (at += 1) {
+            for ([_][]const u8{ zip[0..600], zip[600..] }, 0..) |piece, k| {
+                s.respondChunk(rec.ids.items[at], piece, 200, k == 1);
+                const now = testShare(s.snapshot());
+                try testing.expect(now >= last);
+                last = now;
+            }
+        }
+        s.adopt();
+        const now = testShare(s.snapshot());
+        try testing.expect(now >= last);
+        last = now;
+        lock.sleepMs(1);
+    }
+    try testing.expectEqual(Phase.ready, s.phase);
+    try testing.expectEqual(@as(u32, 30), s.snapshot().done);
+    try testing.expect(last > 900_000);
+
+    // A new download starts at nothing.
+    s.cancelAll();
+    s.start(&.{5}, dest, false);
+    try testing.expectEqual(@as(u64, 0), s.snapshot().bytes_done);
+
+    // The charts of a view do too, after a download that came half way.
+    s.respondChunk(rec.ids.items[rec.ids.items.len - 1], &half, 200, false);
+    try testing.expectEqual(@as(u64, 500_000), testShare(s.snapshot()));
+    s.startLook(&.{.{ .cell = 0 }}, dest);
+    try testing.expect(s.snapshot().bytes_total != 0);
+    try testing.expectEqual(@as(u64, 0), s.snapshot().bytes_done);
+    s.cancelAll();
+}
+
 /// Read a file a test expects to exist. Owned by `alloc`.
 fn testRead(alloc: std.mem.Allocator, path: []const u8) ![]u8 {
     const io = std.Io.Threaded.global_single_threaded.io();
@@ -4056,6 +4265,41 @@ test "the unpack thread ends with the download" {
     s.start(&.{5}, dest, true);
     try testing.expect(s.unpackerRunning());
     s.cancelAll();
+}
+
+test "a chart that comes without one of its updates counts as failed, and the old one stays" {
+    const alloc = testing.allocator;
+    const io = std.Io.Threaded.global_single_threaded.io();
+    const dest = "/tmp/lookout-noaa-lacks-update";
+    std.Io.Dir.cwd().deleteTree(io, dest) catch {};
+    defer std.Io.Dir.cwd().deleteTree(io, dest) catch {};
+    var rec = Recorder{ .alloc = alloc };
+    defer rec.deinit();
+    var s = Service.init(alloc);
+    defer s.deinit();
+    s.cat = try oneDistrict(alloc, 5, 1);
+    s.phase = .ready;
+    s.setProvider(Recorder.get, null, null, &rec);
+    const all = [_]encunpack.TestEntry{
+        .{ .name = "ENC_ROOT/US505000/US505000.000", .data = "cell" },
+        .{ .name = "ENC_ROOT/US505000/US505000.002", .data = "second" },
+        .{ .name = "ENC_ROOT/US505000/US505000.001", .data = "first" },
+    };
+    for ([_]usize{ 3, 2 }) |n| {
+        s.start(&.{5}, dest, true);
+        const zip = try encunpack.testZip(alloc, all[0..n]);
+        defer alloc.free(zip);
+        s.respond(rec.ids.items[rec.ids.items.len - 1], zip, 200);
+        var tries: usize = 0;
+        while ((s.phase == .downloading or s.unpackerRunning()) and tries < 2000) : (tries += 1) {
+            s.adopt();
+            lock.sleepMs(1);
+        }
+        try testing.expectEqual(@as(u32, if (n == 3) 1 else 0), s.done);
+        try testing.expectEqual(@as(u32, if (n == 3) 0 else 1), s.failed);
+        try testing.expect(testExists(dest ++ "/ENC_ROOT/US505000/US505000.001"));
+    }
+    try testing.expectEqualStrings("US505000 came damaged or without an update, so the one you have stays", s.err);
 }
 
 /// How many part files are left in `dir`.
@@ -5008,6 +5252,148 @@ test "the region state counts the charts a partial download has prepared" {
     try testing.expectEqual(@as(u8, 0), f.h.regionState("d5").?.recorded);
 }
 
+/// Charts of district 5 that draw. The folder "Same" has two of edition 2. Each
+/// other one adds the first, at edition 1, one of an older engine, and one with no
+/// edition. "Edition" and "Update" have one chart that the list does not know yet,
+/// and "Newer", "Older", and "Unknown" have one of the other reasons each.
+fn drawnCharts(_: ?*anyopaque, alloc: std.mem.Allocator, path: []const u8, out: *std.ArrayList(library.InventoryRow)) bool {
+    const same = std.mem.endsWith(u8, path, "Same");
+    const rows = [_]library.InventoryRow{
+        .{ .path = "", .name = "US505000", .edition = 2 },
+        .{ .path = "", .name = "US505001", .edition = 2 },
+        .{ .path = "", .name = "US505002", .edition = 1, .update = 9 },
+        .{ .path = "", .name = "US505003", .edition = 2, .outdated = true },
+        .{ .path = "", .name = "US505004" },
+    };
+    const ahead = [_]library.InventoryRow{
+        .{ .path = "", .name = "US505000", .edition = 3 },
+        .{ .path = "", .name = "US505000", .edition = 2, .update = 1 },
+    };
+    const alone = [_]struct { []const u8, []const library.InventoryRow }{
+        .{ "Edition", ahead[0..1] },
+        .{ "Update", ahead[1..2] },
+        .{ "Newer", rows[2..3] },
+        .{ "Older", rows[3..4] },
+        .{ "Unknown", rows[4..5] },
+    };
+    var picked: []const library.InventoryRow = rows[0..if (same) 2 else 5];
+    for (alone) |x| if (std.mem.endsWith(u8, path, x[0])) {
+        picked = x[1];
+    };
+    for (picked) |r| {
+        var row = r;
+        row.kind = .baked;
+        row.bytes = 900;
+        row.path = std.fmt.allocPrint(alloc, "{s}/{s}.pmtiles", .{ path, r.name }) catch return false;
+        row.name = alloc.dupe(u8, r.name) catch return false;
+        out.append(alloc, row) catch return false;
+    }
+    return true;
+}
+
+test "a water is the same as NOAA only when each chart of it draws the newest edition" {
+    const alloc = testing.allocator;
+    var f = try SetsFixture.init(drawnCharts);
+    defer f.deinit();
+    var h = Handle.init(alloc);
+    defer h.deinit();
+    h.sets = f.sets;
+    h.store = f.store;
+    const xml = try districtXml(alloc, 5, 8, 2);
+    defer alloc.free(xml);
+    h.svc.cat = try noaa.parse(alloc, xml);
+    h.svc.checked_at = 1_700_000_000;
+
+    // Nothing is here, and nothing is compared.
+    try testing.expectEqual(@as(i64, 0), h.regionState("d5").?.same_at);
+
+    const mixed = try f.folder("Mixed", &.{});
+    defer alloc.free(mixed);
+    try testing.expect(f.sets.add(mixed));
+    try testing.expect(f.sets.setManaged(mixed, true));
+    f.settle();
+    const m = h.regionState("d5").?;
+    try testing.expectEqual(@as(u32, 5), m.held);
+    try testing.expectEqual(@as(u32, 1), m.newer);
+    // The one of an older engine is no new chart.
+    try testing.expectEqual(@as(u32, 0), m.waiting);
+    try testing.expectEqual(@as(u32, 1), m.older_engine);
+    try testing.expectEqual(@as(u32, 1), m.unknown);
+    try testing.expectEqual(@as(i64, 0), m.same_at);
+    try testing.expect(f.sets.remove(mixed));
+
+    // One chart with one reason is enough. A chart that is newer than the last list
+    // of NOAA is `ahead`, and there is nothing to load for it.
+    for ([_]struct { []const u8, [4]u32 }{
+        .{ "Newer", .{ 1, 0, 0, 0 } },
+        .{ "Older", .{ 0, 1, 0, 0 } },
+        .{ "Edition", .{ 0, 0, 1, 0 } },
+        .{ "Update", .{ 0, 0, 1, 0 } },
+        .{ "Unknown", .{ 0, 0, 0, 1 } },
+    }) |case| {
+        const at = try f.folder(case[0], &.{});
+        defer alloc.free(at);
+        try testing.expect(f.sets.add(at));
+        try testing.expect(f.sets.setManaged(at, true));
+        f.settle();
+        const a = h.regionState("d5").?;
+        try testing.expectEqual(@as(u32, 1), a.held);
+        try testing.expectEqual(case[1], [4]u32{ a.newer, a.older_engine, a.ahead, a.unknown });
+        try testing.expectEqual(@as(u32, 0), a.waiting);
+        try testing.expectEqual(@as(i64, 0), a.same_at);
+        try testing.expect(f.sets.remove(at));
+    }
+
+    // Two of the eight charts are here, and both are the newest.
+    const same = try f.folder("Same", &.{});
+    defer alloc.free(same);
+    try testing.expect(f.sets.add(same));
+    try testing.expect(f.sets.setManaged(same, true));
+    f.settle();
+    const s = h.regionState("d5").?;
+    try testing.expectEqual(@as(u32, 2), s.held);
+    try testing.expectEqual(@as(u32, 0), s.newer + s.waiting + s.older_engine + s.ahead + s.unknown);
+    try testing.expectEqual(@as(i64, 1_700_000_000), s.same_at);
+
+    // A read that fails moves no day.
+    h.svc.setCatalogErr("no network");
+    try testing.expectEqual(@as(i64, 1_700_000_000), h.regionState("d5").?.same_at);
+
+    // The list was cut off on its way.
+    h.svc.cat.?.whole = false;
+    try testing.expectEqual(@as(i64, 0), h.regionState("d5").?.same_at);
+}
+
+test "each reason alone keeps a water from being the same as NOAA" {
+    try testing.expect(!(Handle.Holding{}).same());
+    try testing.expect((Handle.Holding{ .held = 2 }).same());
+    inline for (.{ "newer", "waiting", "older_engine", "ahead", "unknown" }) |name| {
+        var h: Handle.Holding = .{ .held = 2 };
+        @field(h, name) = 1;
+        try testing.expect(!h.same());
+    }
+}
+
+test "a newer file beside a chart that still draws the old one is waiting" {
+    var f: ApplyFixture = undefined;
+    try f.init(&.{"US500001"}, &.{"US500001"});
+    defer f.deinit();
+    try testing.expectEqual(@as(u32, 0), try staleHeld(f.sets));
+    lock.sleepMs(20);
+    try f.put("NOAA/ENC_ROOT", "US500001", "000");
+    _ = f.sets.rescan(f.dest);
+    f.settle();
+    try testing.expectEqual(@as(u32, 1), try staleHeld(f.sets));
+}
+
+fn staleHeld(sets: *chartsets.Sets) !u32 {
+    const held = try sets.heldCells(testing.allocator, .charts);
+    defer chartsets.Sets.freeHeld(testing.allocator, held);
+    var n: u32 = 0;
+    for (held) |x| n += @intFromBool(x.stale);
+    return n;
+}
+
 test "a record under an old key is read into the core's key" {
     var f: ApplyFixture = undefined;
     try f.init(&.{}, &.{});
@@ -5189,6 +5575,26 @@ test "a download prepares the cells it fetched into the managed set" {
     try testing.expectEqual(@as(usize, 3), row.charts);
     try testing.expectEqual(@as(usize, 0), row.to_prepare);
     try testing.expect(f.sets.takeChanged());
+}
+
+test "with the switch on a download draws from its own files, and nothing is prepared" {
+    var f: ApplyFixture = undefined;
+    try prepareFixture(&f);
+    defer f.deinit();
+    f.sets.setFromFiles(true);
+
+    f.h.download(&.{5}, f.dest, false);
+    try respondCells(&f, 0);
+    const st = adoptUntil(&f, runEnded);
+    try testing.expectEqual(@as(u8, @backingInt(Outcome.finished)), st.outcome);
+    try testing.expectEqual(@as(u8, 0), st.preparing);
+    try testing.expectEqual(@as(u32, 0), st.to_prepare);
+    f.settle();
+    try testing.expectEqual(@as(usize, 3), onlySet(&f).charts);
+    const open = f.sets.compose();
+    try testing.expectEqual(@as(usize, 3), open.len);
+    for (open) |path| try testing.expect(std.mem.endsWith(u8, std.mem.span(path), ".000"));
+    try testing.expect(!f.has("Charts/NOAA/US500001/US500001.pmtiles"));
 }
 
 test "a prepare counts by band while it runs" {

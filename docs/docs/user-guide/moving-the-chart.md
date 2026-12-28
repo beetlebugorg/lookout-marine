@@ -17,13 +17,12 @@ turned chart, and north is up again. Ctrl+↑ does the same.
 Press the compass when north is up already, and the chart turns with your boat.
 See [turning the chart course up](your-boat.md#turning-the-chart-course-up).
 
-On a touch screen, the twist waits until you have turned about 18 degrees. Two
-fingers never pinch without some twist, and without this pause every zoom would
-also turn the chart.
+On a touch screen, the chart starts to turn after a twist of about 18 degrees.
 
 ## Going to a scale
 
-Press the scale at the bottom left.
+Choose **Scale…** in the menu. On a computer it is under **More for the chart**, and on a Mac
+in the menu **Chart** at the top of the screen.
 
 ![The window for the scale of the chart](../img/scale.webp)
 
@@ -33,8 +32,7 @@ Press the scale at the bottom left.
 
 ## Going to a position
 
-Choose **Go to a place…** in the menu, or press Ctrl+F. On a small screen, it is under
-**More**. Type the latitude first:
+Choose **Go to a place…** in the menu, or press Ctrl+F. Type the latitude first:
 
 - `38 58.3 N 76 27.7 W`
 - `38.9717, -76.4617`

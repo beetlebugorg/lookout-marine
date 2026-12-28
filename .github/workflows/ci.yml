@@ -27,31 +27,67 @@ concurrency:
 env:
   ZIG_VERSION: "0.17.0"
 
-# One job: the core, the plugins, and the app of ztk/ on Linux. The tests with
-# real charts, and the other systems, run on our own machines.
+# Two jobs side by side on Linux: the tests of the core, and the app of
+# ztk/ with its tests. The app needs only the plugins of the core, which
+# it builds itself, so the run lasts as long as the longer job. The tests
+# with real charts, and the other systems, run on our own machines.
+#
+# Two caches for each job. The packages (zig-pkg/ and the global cache)
+# have the key of both build.zig.zon, and are saved right after the
+# fetch. The build cache (.zig-cache/) is saved by each run of main, in a
+# cache of the week: Zig never empties it, so a new week starts it again.
+# A run of another branch only reads them.
 jobs:
-  app:
-    name: The core and the app
+  core:
+    name: The core
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
-      - uses: mlugg/setup-zig@v2
+      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
         with:
           version: ${{ env.ZIG_VERSION }}
           use-cache: false
-
+      - id: keys
+        name: The keys of the caches
+        run: |
+          echo "ZIG_GLOBAL_CACHE_DIR=$RUNNER_TEMP/zig-global" >> "$GITHUB_ENV"
+          echo "week=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
+      - id: pkg
+        name: Restore the packages
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            zig-pkg
+            ztk/zig-pkg
+            ${{ runner.temp }}/zig-global
+          key: zig-pkg-${{ hashFiles('build.zig.zon', 'ztk/build.zig.zon') }}
       # Zig 0.17.0 stops with a fault when the global and the local cache are
       # one folder, as setup-zig makes them, and when it fetches a package in
       # the middle of a build (beetlebugorg/ztcl#1119). So the global cache has
       # its own folder, and the packages come first.
       - name: Fetch the packages
         run: |
-          export ZIG_GLOBAL_CACHE_DIR="$RUNNER_TEMP/zig-global"
-          echo "ZIG_GLOBAL_CACHE_DIR=$ZIG_GLOBAL_CACHE_DIR" >> "$GITHUB_ENV"
           zig build --fetch=all || zig build --fetch=all
           cd ztk
           zig build --fetch=all || zig build --fetch=all
+          cd zig-pkg/ztk-*/
+          zig build --fetch=all || zig build --fetch=all
+      - name: Save the packages
+        if: steps.pkg.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            zig-pkg
+            ztk/zig-pkg
+            ${{ runner.temp }}/zig-global
+          key: zig-pkg-${{ hashFiles('build.zig.zon', 'ztk/build.zig.zon') }}
+      - name: Restore the build cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: .zig-cache
+          key: zig-build-core-${{ steps.keys.outputs.week }}-${{ github.sha }}
+          restore-keys: zig-build-core-${{ steps.keys.outputs.week }}-
 
       # glslc makes the shaders of ztk. mesa-vulkan-drivers has lavapipe, a Vulkan
       # driver that needs no GPU.
@@ -66,12 +102,69 @@ jobs:
           zig build plugins
           zig build test
 
+      - name: Save the build cache
+        if: always() && github.ref == 'refs/heads/main'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: .zig-cache
+          key: zig-build-core-${{ steps.keys.outputs.week }}-${{ github.sha }}
+
+  app:
+    name: The app
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
+        with:
+          version: ${{ env.ZIG_VERSION }}
+          use-cache: false
+      - id: keys
+        name: The keys of the caches
+        run: |
+          echo "ZIG_GLOBAL_CACHE_DIR=$RUNNER_TEMP/zig-global" >> "$GITHUB_ENV"
+          echo "week=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
+      - id: pkg
+        name: Restore the packages
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            zig-pkg
+            ztk/zig-pkg
+            ${{ runner.temp }}/zig-global
+          key: zig-pkg-${{ hashFiles('build.zig.zon', 'ztk/build.zig.zon') }}
+      # The same fetch as in the job core.
+      - name: Fetch the packages
+        run: |
+          zig build --fetch=all || zig build --fetch=all
+          cd ztk
+          zig build --fetch=all || zig build --fetch=all
+          cd zig-pkg/ztk-*/
+          zig build --fetch=all || zig build --fetch=all
+      - name: Restore the build cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            .zig-cache
+            ztk/.zig-cache
+            ztk/zig-pkg/ztk-*/.zig-cache
+          key: zig-build-app-${{ steps.keys.outputs.week }}-${{ github.sha }}
+          restore-keys: zig-build-app-${{ steps.keys.outputs.week }}-
+
+      - name: Install the libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libvulkan-dev libpng-dev libwebp-dev glslc mesa-vulkan-drivers
+
+      # ztk/build.zig installs ../zig-out/plugins, which this makes.
+      - name: Build the plugins
+        run: zig build plugins
+
       # The program `ztk`, which runs the tests of the screens, from the commit
       # that ztk/build.zig.zon names. So the tests and the app have one ztk.
       - name: Build ztk
         run: |
           cd ztk/zig-pkg/ztk-*/
-          zig build --fetch=all || zig build --fetch=all
           zig build -Doptimize=debug --prefix "$RUNNER_TEMP/ztk"
 
       - name: Test the screens
@@ -91,8 +184,37 @@ jobs:
         working-directory: ztk
         run: ZTK_HEADLESS=1 zig-out/bin/lookout test/core/chart.tcl
 
+      # Each interaction at three sizes: no part jumps that did not before. After a change
+      # by design, write the golden anew (ztk/test/README.md).
+      - name: Test the motions
+        working-directory: ztk
+        shell: bash
+        run: |
+          export ZTK_HEADLESS=1
+          zig-out/bin/lookout test/smooth/judge.tcl
+          sh test/smooth/golden.sh zig-out/bin/lookout
+          # One size after the other: at the same time they take each other's pictures, and
+          # a motion of 140 ms with three pictures looks like a jump.
+          bad=0
+          for size in 390x844 820x1180 1280x800; do
+            FIRM=1 sh test/smooth/walk.sh zig-out/bin/lookout "$size" "$RUNNER_TEMP/motions/$size" > "$RUNNER_TEMP/$size.log" 2>&1 ||
+              { bad=1; echo "::error::a motion at $size is other than its golden"; }
+            grep -E '^(try [123],|[a-z-]+: (new and|the golden|not tried|in the golden|[.]))' "$RUNNER_TEMP/$size.log" || true
+          done
+          exit $bad
+
       # Each example of the pages about the chart commands, with a real chart and
       # a simulated boat. The chart is in the package of tile57.
       - name: Test the examples of the docs
         working-directory: ztk
         run: test/core/reference.sh zig-out/bin/lookout "$(find ../zig-pkg -path '*/testdata/US5MD1MC.000' | head -1)"
+
+      - name: Save the build cache
+        if: always() && github.ref == 'refs/heads/main'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            .zig-cache
+            ztk/.zig-cache
+            ztk/zig-pkg/ztk-*/.zig-cache
+          key: zig-build-app-${{ steps.keys.outputs.week }}-${{ github.sha }}

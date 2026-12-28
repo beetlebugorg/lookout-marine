@@ -50,11 +50,12 @@ if {$step eq "add"} {
     check "a folder with three pictures adds three" {[llength [names]] == 3 && [dict get [charts::Find $::dir/folder] pictures] == 3}
     to -76.47 38.975
     check "two of them are here, and the first one shows" {[lmap p [hud::pictures] { dict get $p name }] eq {Bing ESRI} && [shows] eq "Bing" && [red] > 20 && [green] == 0}
+    # The last depths of the chart can come after the first look at it.
+    check "the chart is whole" {![::lookout::chart building] && [red] == [pass 300; red]}
     set with [red]
     hud::Alone 1
     check "only the picture shows" {[red] > 95 && [string match "* chart hidden" [.picture cget -text]]}
     hud::Alone 0
-    # The last depths of the chart can come after the first look at it.
     check "the chart is on it again" {abs([red] - $::with) <= 3}
     hud::NextPicture
     check "the next one is the second" {[shows] eq "ESRI" && [green] > 20 && [red] == 0}

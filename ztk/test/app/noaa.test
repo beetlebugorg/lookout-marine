@@ -7,7 +7,7 @@ source [file join [file dirname [file normalize [info script]]] screen.tcl]
 proc waters {device args} {
     screen_on $device {*}$args
     set ::noaa::agreed 0
-    drive::click Charts
+    drive::choose Menu Charts
     drive::click [expr {$::core::here eq "" ? "Charts from NOAA" : "NOAA ENC: more"}] -role button
 }
 set ::set_of_noaa {{path /n name "NOAA ENC" on 1 read 1 charts 118 pictures 0 unprepared 0 refused 0 outdated 0 noaa 1 size 96000000 bands {Overview 0 Harbor 118}}}
@@ -58,7 +58,7 @@ test noaa.pick-3 {by keys, and each control has a name and room for a finger} -b
     waters phone
     focus [drive::find Northeast -role {check box}]
     drive::key space
-    list [on d1] [drive::unnamed] [lsearch -all -inline -not [drive::small] {{* on the map} *}]
+    list [on d1] [drive::unnamed] [lsearch -all -inline -not [small] {{* on the map} *}]
 } -result {1 {} {}}
 
 test noaa.catalog-1 {with no connection the page says so, and Try again works} -body {
@@ -93,11 +93,11 @@ test noaa.download-1 {the page and the chart show the work, and Stop ends it} -b
     set out [list [drive::sees "Download: 12 of 118, 41 MB of 96 MB"] [on d5]]
     drive::click Stop
     drive::click Close
-    lappend out [.what.name cget -text]
+    lappend out [strip]
     set ::core::noaa {work running preparing 1 prepared 30 toprepare 118}
     core::tell Noaa
-    lappend out [.what.name cget -text]
-    .what.name invoke
+    lappend out [strip]
+    .bar.words invoke
     drive::Settle
     drive::click Stop
     lappend out [page::at] [llength [core::calls {noaa stop}]] [core::calls {library stop}]
@@ -132,7 +132,7 @@ test noaa.download-2 {the new charts open at the end} -body {
     set ::core::charts {/d/a.pmtiles /n/b.pmtiles}
     set ::core::noaa {work done}
     core::tell Noaa
-    list [winfo ismapped .what] [core::calls {chart open *}]
+    list [expr {[strip] ne ""}] [core::calls {chart open *}]
 } -result {0 {{chart open /n/b.pmtiles}}}
 
 test noaa.download-3 {the set can come after the end of the work} -body {
@@ -191,12 +191,12 @@ test noaa.download-9 {the wide charts open before the harbors, in a view of the 
         set ::core::building $building
         set ::core::noaa [list {*}$work prepared $done]
         core::tell Noaa
-        lappend out [llength [lindex [core::calls {chart open *}] end 2]] [expr {$::chart::place eq [::lookout::chart view] ? "stays" : $::chart::place eq "" ? "-" : "moves"}]
+        lappend out [llength [lindex [core::calls {chart open *}] end 2]] [expr {$::chart::place eq "" ? "-" : "moves"}]
     }
     set ::core::noaa {work done}
     core::tell Noaa
     lappend out [llength [lindex [core::calls {chart open *}] end 2]] $::chart::fitting
-} -result {0 - 1 moves 1 moves 2 stays 2 stays 3 0}
+} -result {0 - 1 moves 1 moves 2 - 2 - 3 0}
 
 test noaa.updates-2 {a new edition has the name of the old chart, so the chart opens again} -body {
     screen_on phone charts /n/a.pmtiles noaa {work running}
@@ -270,6 +270,25 @@ test noaa.again-1 {all charts come again, after a question with the size} -setup
     drive::Settle
     list $::asked [core::calls {noaa apply *}]
 } -cleanup { rename tk_messageBox {} } -result {{{Get 118 charts again, 96 MB?}} {{noaa apply d5 -again 1}}}
+
+test noaa.lacks-1 {the page names a chart that lacks an update, and the button that gets it} -body {
+    set out {}
+    foreach names {{} US3CU1EF {US3CU1EF US5MD1MC}} {
+        waters phone here d5 sets [list [dict replace [lindex $::set_of_noaa 0] incomplete $names]]
+        set what [expr {[llength $names] == 2 ? "2 charts lack an update: US3CU1EF, US5MD1MC. Their files are damaged or missing, so new dangers may not be on the charts." : "US3CU1EF lacks an update. Its file is damaged or missing, so a new danger may not be on the chart."}]
+        lappend out [drive::sees "$what Press \"Get all of them again\" at the end of the page."]
+        # The button is there, below the part of the page that shows.
+        set all .page
+        set n 0
+        while {$all ne ""} {
+            set all [lassign $all w]
+            if {[winfo class $w] eq "Button" && [$w cget -text] eq "Get all of them again"} { incr n }
+            lappend all {*}[winfo children $w]
+        }
+        lappend out $n
+    }
+    set out
+} -result {0 1 1 1 1 1}
 
 proc wait {ms} { after $ms { set ::waited 1 }; vwait ::waited; drive::Settle }
 # How often the page says that it counts, and how many rows it makes, in SCRIPT

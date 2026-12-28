@@ -14,7 +14,7 @@ later in your `onEvent` function. [Handling events](events.md) has the table of
 all events.
 
 A call answers -1 when the manifest does not ask for its capability, or when it
-runs into a limit. The log of the plugin says which.
+runs into a limit. The log of the plugin names it.
 
 Each example below is a whole part of a plugin. Put it into a file that begins
 like this:
@@ -152,7 +152,7 @@ pub fn onEvent(e: lk.raw.Event) !void {
 | Time | 20 seconds to connect, and 20 seconds for each read |
 | Redirects | 5, and only to the same host |
 
-A boat is often without a network. Say so on the status line, and ask again from a
+A boat is often without a network. Show it on the status line, and ask again from a
 timer that waits longer after each failure.
 
 ## Listening on a UDP port
@@ -415,7 +415,7 @@ pub fn onStart(_: lk.raw.Start) !void {
 ## Staying inside the budgets
 
 Each plugin has the same budgets, and a manifest cannot ask for more. The status line
-says `throttled` with the name of the budget when your plugin runs into one.
+shows `throttled` with the name of the budget when your plugin runs into one.
 
 | Budget | Value | What happens over it |
 |---|---|---|

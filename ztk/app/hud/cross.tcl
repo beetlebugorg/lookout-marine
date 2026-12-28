@@ -119,6 +119,13 @@ proc hud::Held {} {
     expr {$shown ? [Middle] : ""}
 }
 
+# A zoom with a button or a key. The place under the cross stays under it, as with a
+# pinch, and with no cross the core chooses the point.
+proc hud::Zoom {steps} {
+    set at [Held]
+    ::lookout::chart zoom $steps {*}[expr {$at eq "" ? "" : [list -at $at]}]
+}
+
 proc hud::Hand {kind} {
     variable hand
     set now [expr {$kind eq "touch"}]
@@ -246,7 +253,7 @@ proc hud::Text {} {
         set new {}
         if {$shown && $at ne ""} {
             set kept $at
-            set new [list [::lookout::format position {*}$at -short 1] [Far $at]]
+            set new [list [::lookout::format position {*}$at] [Far $at]]
         }
     }
     if {$new eq $where} return
@@ -269,7 +276,9 @@ proc hud::Range {lon0 lat0 lon1 lat1} {
         [expr {$h == 0 ? 0.0 : fmod(atan2($y, $x) / $r + 360, 360)}]
 }
 
+# A distance on the water. Under a tenth of a mile it is in meters: "0.00 nm" says nothing.
 proc hud::Miles {meters} {
     set n [expr {$meters / 1852.0}]
+    if {$n < 0.0995} { return "[expr {round($meters)}] m" }
     format "%.*f nm" [expr {$n < 9.995 ? 2 : $n < 99.95 ? 1 : 0}] $n
 }

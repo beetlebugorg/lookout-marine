@@ -36,6 +36,11 @@ extern "C" {
  * it has; the core does not deduplicate. */
 int lookout_charts_add(lookout *h, const char *const *paths, size_t n);
 
+/* As lookout_charts_add, and it returns at once: the files open on a thread of their
+ * own, and all of them come to the picture together. lookout_charts_waiting counts them
+ * until then. Returns 0, or -1 when there is no memory for it. */
+int lookout_charts_add_behind(lookout *h, const char *const *paths, size_t n);
+
 /* How many charts the library holds. */
 uint32_t lookout_charts_count(lookout *h);
 
@@ -43,6 +48,35 @@ uint32_t lookout_charts_count(lookout *h);
  * it and it can miss a danger. NULL for each other chart. It still draws, so the
  * app must say it. The text is valid until the charts change. */
 const char *lookout_chart_outdated(lookout *h, uint32_t i);
+
+/* The path of the file at `i` of those that did not open, and in `reason` why.
+ * NULL past the last one. A file that opens later is off the list. Both texts are
+ * valid until the charts change. */
+const char *lookout_chart_refused(lookout *h, uint32_t i, const char **reason);
+uint32_t lookout_charts_refused(lookout *h);
+
+/* How many files of lookout_charts_add_behind still open. Until it is 0, water with
+ * no chart in the picture can have one of these. */
+uint32_t lookout_charts_waiting(lookout *h);
+
+/* Those of the files that still open, such as the ones around the place where the
+ * person is now, come to the picture before the others. Any other path does nothing.
+ * Returns 0, or -1 when there is no memory for it. */
+int lookout_charts_sooner(lookout *h, const char *const *paths, size_t n);
+
+/* 1 until each file that lookout_charts_sooner took is in the picture or is refused.
+ * lookout_charts_waiting cannot tell it, as the other files can come first. */
+int lookout_charts_coming(lookout *h);
+
+/* The path of the file at `i` of the open charts that draw from their own file and
+ * lack an update, as its file is damaged or missing. NULL past the last one. Such a
+ * chart draws as a complete one does, so the app must say it. The text is valid until
+ * the charts change. */
+const char *lookout_chart_lacking(lookout *h, uint32_t i);
+
+/* Another number each time that lookout_chart_refused or lookout_chart_lacking have
+ * other files, also when there are as many as before. */
+uint32_t lookout_chart_faults(lookout *h);
 
 /* ---- the bake --------------------------------------------------------------
  *
@@ -239,6 +273,9 @@ typedef struct {
      * chart it refreshes. Also 1 when an older engine made that chart. 0 for
      * every other file. */
     int stale;
+    /* 1 for a prepared chart that lacks an update: see `incomplete` of
+     * lookout_chart_set, which counts these. */
+    int incomplete;
 } lookout_chart_file;
 
 /* The totals, and where the scan started. */
@@ -356,6 +393,10 @@ typedef struct {
      * not damaged, as far as Lookout knows: such as an encrypted chart. Not in
      * `refused`. */
     size_t unknown;
+    /* Of `charts`, those that lack an update: it is damaged, or one before it is
+     * missing, or the file of the chart was cut. They draw as the others do, so say
+     * it. With a newer file here, a chart counts in `outdated` and not in this one. */
+    size_t incomplete;
 } lookout_chart_set;
 
 /* Load the saved list off `store` and start the background scans.
@@ -442,6 +483,12 @@ int lookout_chart_sets_add(lookout_chart_sets *s, const char *path);
  * reads it, and the result raises lookout_chart_sets_changed the same as any
  * other scan. */
 int lookout_chart_sets_rescan(lookout_chart_sets *s, const char *path);
+/* With `on`, the cells of an office are charts as they are: lookout_chart_sets_compose
+ * lists their own files, and lookout_chart_set_to_prepare does not. A cell in a .zip
+ * and a picture still have to be prepared. A prepared chart that is not older than its
+ * file stays in use. Saved, and off at first. Each set is read again. */
+void lookout_chart_sets_set_from_files(lookout_chart_sets *s, int on);
+int lookout_chart_sets_from_files(lookout_chart_sets *s);
 /* Take a folder off the list. 1 when it was on it. This deletes nothing: what
  * a bake produced is the shell's to remove. */
 int lookout_chart_sets_remove(lookout_chart_sets *s, const char *path);
@@ -459,6 +506,13 @@ int lookout_chart_sets_set_managed(lookout_chart_sets *s, const char *path, int 
  * the list lookout_open_charts_in_window reads. Two sets may overlap, and a
  * cell in both is listed once. Borrowed until the list changes. */
 const char *const *lookout_chart_sets_compose(lookout_chart_sets *s, size_t *out_n);
+
+/* West, south, east, and north of each chart of lookout_chart_sets_compose, in its
+ * order, so 4 * *out_n numbers. A shell opens the charts near the view first, as a
+ * library of thousands takes time to open. The four are NaN for a chart whose place is
+ * not known. East is above 180 for a chart over the 180th meridian. Borrowed as the
+ * list is. */
+const double *lookout_chart_sets_compose_boxes(lookout_chart_sets *s, size_t *out_n);
 
 
 /* ---- raster underlay ---------------------------------------------------
@@ -1211,6 +1265,23 @@ typedef struct {
      * a lost connection left its charts unfinished. A picker ticks it as
      * well, because the mariner has asked for it. */
     uint8_t coming;
+    /* Of `held`, the charts with a newer edition or update in the catalog. */
+    uint32_t newer;
+    /* Of `held`, the charts whose newest file is on the device while an older
+     * one draws. lookout_noaa_update or the next prepare ends it. */
+    uint32_t waiting;
+    /* Of the rest, the charts that an older engine made. Each has to be prepared
+     * again, as it can miss a danger. There is no new chart in it. */
+    uint32_t older_engine;
+    /* Of the rest, the charts that are newer than the catalog. Its list is older
+     * than they are, and there is nothing to load for them. */
+    uint32_t ahead;
+    /* Of `held`, the charts that state no edition, so nobody can compare them. */
+    uint32_t unknown;
+    /* Unix seconds of NOAA's last answer, when each chart in `held` draws the
+     * edition and update of that answer. 0 in every other case. A read that
+     * fails leaves it as it is. */
+    int64_t same_at;
 } lookout_noaa_region_info;
 
 /* Fill `out` for the region `region_id` ("d5"). Returns 1, or 0 with `out`

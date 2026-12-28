@@ -48,8 +48,12 @@ pub const Scheme = cc.tile57_scheme;
 
 /// The wasm plugin host. `-Dplugins=false` leaves it out.
 const plugins_on = @import("build_options").plugins;
+/// The hash of the engine in the package list, or `../tile57` for a checkout beside.
+const engine: []const u8 = @import("build_options").engine;
 const plugin_read = @import("plugins");
 const phost = if (plugins_on) @import("plugin/host.zig") else struct {};
+/// It has no part of the plugins, so a build without them has it too.
+const shallow = @import("plugin/broker/shallow.zig");
 const clock = @import("clock.zig");
 pub const settings = @import("settings.zig");
 /// The bake, for the host test that drives it over a real archive, and the
@@ -177,12 +181,28 @@ pub fn setCacheRoot(path: []const u8) void {
     cachedir.setRoot(path);
 }
 
+/// What names the engine in the cache. The version alone is the same for each
+/// commit between two releases. A checkout beside this one has a path and no hash,
+/// so delete the folder by hand after a change in it.
+fn engineKey(hash: []const u8, version: []const u8) []const u8 {
+    return if (hash.len == 0 or hash[0] == '.') version else hash;
+}
+
+test "the cache has a folder for each engine, also between two releases" {
+    const version = "0.0.0-dev";
+    const old = engineKey("tile57-0.0.0-dev-AAAA", version);
+    try std.testing.expect(!std.mem.eql(u8, old, engineKey("tile57-0.0.0-dev-BBBB", version)));
+    try std.testing.expectEqualStrings(version, engineKey("../tile57", version));
+    // The app is built with the engine of the package list, so it has a hash.
+    if (engine[0] != '.') try std.testing.expect(!std.mem.eql(u8, engine, std.mem.span(cc.tile57_version())));
+}
+
 /// The app's atlas cache directory — purgeable by the OS (it's a rebuildable
 /// cache). Created here; owned by `alloc`. Null if no root can be resolved.
-/// Keyed by tile57 version so a catalogue/engine change invalidates old atlases.
+/// Keyed by the exact engine, so another engine never draws with the symbols of
+/// this one.
 pub fn atlasCacheDir(alloc: std.mem.Allocator) ?[]u8 {
-    const ver = std.mem.span(cc.tile57_version());
-    const dir = cachedir.versionedPath(alloc, ver) orelse return null;
+    const dir = cachedir.versionedPath(alloc, engineKey(engine, std.mem.span(cc.tile57_version()))) orelse return null;
     const io = std.Io.Threaded.global_single_threaded.io();
     std.Io.Dir.cwd().createDirPath(io, dir) catch {};
     return dir;
@@ -194,13 +214,114 @@ pub fn atlasCacheDir(alloc: std.mem.Allocator) ?[]u8 {
 /// this takes some milliseconds, and it leaves the file to the large one.
 const partition_charts = 200;
 var partition_mu: Lock = .{};
+var partitions_swept: std.atomic.Value(bool) = .init(false);
 
-/// The file of the partition, in `room`. Null: the engine works it out each time.
-fn partitionFile(room: *[std.fs.max_path_bytes]u8) ?[:0]const u8 {
+/// The file of the partition, in `room`, or with OF the copy that one handle works on.
+/// Null: the engine works it out each time.
+fn partitionFile(room: *[std.fs.max_path_bytes]u8, of: ?*const anyopaque) ?[:0]const u8 {
     var buf: [2 * std.fs.max_path_bytes]u8 = undefined;
     var fixed = std.heap.FixedBufferAllocator.init(&buf);
     const dir = atlasCacheDir(fixed.allocator()) orelse return null;
+    if (of) |l| return std.fmt.bufPrintSentinel(room, "{s}/library-{x}.tpart", .{ dir, @intFromPtr(l) }, 0) catch null;
     return std.fmt.bufPrintSentinel(room, "{s}/library.tpart", .{dir}, 0) catch null;
+}
+
+/// A start that ended in the middle left its copy. A young one can be of another window.
+fn oldPartitions(folder: []const u8, now: i96) void {
+    const io = std.Io.Threaded.global_single_threaded.io();
+    var dir = std.Io.Dir.cwd().openDir(io, folder, .{ .iterate = true }) catch return;
+    defer dir.close(io);
+    var it = dir.iterate();
+    while (it.next(io) catch null) |e| {
+        if (e.kind != .file or !std.mem.startsWith(u8, e.name, "library-") or !std.mem.endsWith(u8, e.name, ".tpart")) continue;
+        const s = dir.statFile(io, e.name, .{}) catch continue;
+        if (now - s.mtime.nanoseconds > std.time.ns_per_hour) dir.deleteFile(io, e.name) catch {};
+    }
+}
+
+/// The engine writes its answer over the file that it read. While most charts still open
+/// behind the picture, that answer is only for the few near the view, and the next start
+/// would have to work out all the others again. So a composition works on a copy.
+fn partitionCopy(l: *const anyopaque, room: *[std.fs.max_path_bytes]u8) ?[:0]const u8 {
+    const copy = partitionFile(room, l) orelse return null;
+    if (!partitions_swept.swap(true, .monotonic)) {
+        const io = std.Io.Threaded.global_single_threaded.io();
+        oldPartitions(std.fs.path.dirname(copy).?, std.Io.Clock.real.now(io).nanoseconds);
+    }
+    var whole: [std.fs.max_path_bytes]u8 = undefined;
+    const from = partitionFile(&whole, null) orelse return null;
+    const cwd = std.Io.Dir.cwd();
+    const io = std.Io.Threaded.global_single_threaded.io();
+    cwd.deleteFile(io, copy) catch {};
+    cwd.copyFile(from, cwd, copy, io, .{}) catch {}; // the first start has none
+    return copy;
+}
+
+/// The copy is the file for the next start when it has the whole library.
+fn partitionLands(l: *const anyopaque, whole: bool) void {
+    var a: [std.fs.max_path_bytes]u8 = undefined;
+    var b: [std.fs.max_path_bytes]u8 = undefined;
+    const copy = partitionFile(&a, l) orelse return;
+    const to = partitionFile(&b, null) orelse return;
+    const cwd = std.Io.Dir.cwd();
+    const io = std.Io.Threaded.global_single_threaded.io();
+    if (whole) {
+        partition_mu.lock();
+        defer partition_mu.unlock();
+        if (cwd.rename(copy, cwd, to, io)) |_| return else |_| {}
+    }
+    cwd.deleteFile(io, copy) catch {};
+}
+
+test "the copy of a start that ended in the middle goes after an hour" {
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const io = std.testing.io;
+    var room: [std.fs.max_path_bytes]u8 = undefined;
+    const folder = room[0..try tmp.dir.realPath(io, &room)];
+    for ([_][]const u8{ "library-7f00.tpart", "library.tpart", "library-1.zip" }) |name| try tmp.dir.writeFile(io, .{ .sub_path = name, .data = "x" });
+    const now = std.Io.Clock.real.now(io).nanoseconds;
+    oldPartitions(folder, now);
+    try tmp.dir.access(io, "library-7f00.tpart", .{});
+    oldPartitions(folder, now + 2 * std.time.ns_per_hour);
+    try std.testing.expectError(error.FileNotFound, tmp.dir.access(io, "library-7f00.tpart", .{}));
+    try tmp.dir.access(io, "library.tpart", .{});
+    try tmp.dir.access(io, "library-1.zip", .{});
+}
+
+test "the charts near the view do not take the place of the partition of the whole library" {
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const io = std.testing.io;
+    const a = std.testing.allocator;
+    var room: [std.fs.max_path_bytes]u8 = undefined;
+    const n = try tmp.dir.realPath(io, &room);
+    const was = cachedir.rootPath(a);
+    defer if (was) |w| {
+        cachedir.setRoot(w);
+        a.free(w);
+    };
+    cachedir.setRoot(room[0..n]);
+    const Turn = struct {
+        /// The engine reads what the start before left, and writes ANSWER in its place.
+        fn run(l: *const u8, read: []const u8, answer: []const u8, whole: bool) !void {
+            var buf: [std.fs.max_path_bytes]u8 = undefined;
+            const file = partitionCopy(l, &buf).?;
+            var text: [16]u8 = undefined;
+            const cwd = std.Io.Dir.cwd();
+            const had = cwd.readFile(std.testing.io, file, &text) catch "";
+            try std.testing.expectEqualStrings(read, had);
+            try cwd.writeFile(std.testing.io, .{ .sub_path = file, .data = answer });
+            partitionLands(l, whole);
+            try std.testing.expectError(error.FileNotFound, cwd.access(std.testing.io, file, .{}));
+        }
+    };
+    const handles = [2]u8{ 0, 0 };
+    try Turn.run(&handles[0], "", "near", false);
+    try Turn.run(&handles[0], "", "all", true);
+    try Turn.run(&handles[1], "all", "near", false);
+    try Turn.run(&handles[0], "all", "all and one", true);
+    try Turn.run(&handles[1], "all and one", "", true);
 }
 
 /// True when the atlas cache is already populated (the density-independent glyph
@@ -260,12 +381,16 @@ const sleepMs = @import("lock.zig").sleepMs;
 ///
 /// Heap-allocated and built in place because the broker holds pointers to the
 /// stores beside it — moving this struct would dangle them.
+const lookahead = if (plugins_on) @import("lookahead.zig") else struct {};
+
 const PluginSystem = if (plugins_on) struct {
     alloc: std.mem.Allocator,
     vessels: phost.store.Store,
     ais: phost.aisstore.AisStore,
     br: phost.broker.Broker,
     host: phost.Host,
+    /// Set by `lookAhead`, once it has a chart to ask.
+    ahead: ?lookahead.Look = null,
     /// Scratch for the registry and config JSON the C ABI hands out. Borrowed
     /// by the caller until the next such call, like every other query here.
     json: std.ArrayList(u8) = .empty,
@@ -302,6 +427,7 @@ const PluginSystem = if (plugins_on) struct {
     /// overlay store is the handle's and outlives this.
     fn destroy(self: *@This()) void {
         const gpa = self.alloc;
+        if (self.ahead) |*a| a.stop();
         self.host.deinit();
         self.br.deinit();
         self.ais.deinit();
@@ -321,6 +447,11 @@ const PluginSystem = if (plugins_on) struct {
         opts.nmea_host = text[0..colon];
         opts.nmea_port = std.fmt.parseInt(u16, text[colon + 1 ..], 10) catch return .{};
         return opts;
+    }
+
+    fn lookAhead(self: *@This(), chart: lookahead.Chart) void {
+        self.ahead = .{ .vessels = &self.vessels, .br = &self.br, .chart = chart };
+        self.ahead.?.start();
     }
 
     fn news(ctx: ?*anyopaque) void {
@@ -574,7 +705,7 @@ pub const FollowState = enum(c_int) { off = 0, following = 1, waiting = 2 };
 /// and calls setFollow. Camera moves go through here so every entry point
 /// (frame tick, pan, zoom) obeys the same rules.
 const Follow = struct {
-    /// The anchor, as a fraction of the view: horizontal centre, three quarters
+    /// The anchor, as a fraction of the free view: horizontal centre, three quarters
     /// down, so the water ahead fills the screen.
     const anchor_x = 0.5;
     const anchor_y = 0.75;
@@ -584,6 +715,9 @@ const Follow = struct {
     const ROT_DEADBAND = 0.2 * std.math.pi / 180.0;
 
     on: bool = false,
+    /// How much of the foot of the view something covers, in logical px. The anchor
+    /// is above it.
+    foot: f32 = 0,
     /// Course-up: the chart turns so own ship's heading points up the screen.
     /// Independent of follow — the mariner can have either alone.
     course_up: bool = false,
@@ -602,8 +736,10 @@ const Follow = struct {
     };
 
     /// The anchor in the camera's own unit (logical px).
-    fn anchor(cam: camera.Camera) [2]f32 {
-        return .{ cam.vw * anchor_x, cam.vh * anchor_y };
+    fn anchor(self: Follow, cam: camera.Camera) [2]f32 {
+        // A foot of more than half the view is a page over the chart.
+        const free = cam.vh - std.math.clamp(self.foot, 0, cam.vh / 2);
+        return .{ cam.vw * anchor_x, free * anchor_y };
     }
 
     fn clear(self: *Follow) void {
@@ -652,7 +788,7 @@ const Follow = struct {
     fn apply(self: *Follow, cam: *camera.Camera, fix: ?camera.Vec2) bool {
         if (!self.pending(cam.*, fix)) return false;
         const w = fix.?;
-        const a = anchor(cam.*);
+        const a = self.anchor(cam.*);
         cam.placeAt(w, a[0], a[1]);
         self.applied = .{
             .fix = w,
@@ -675,7 +811,7 @@ const Follow = struct {
     /// Where a zoom pivots: the anchor while following, whatever point the
     /// caller passed, so own ship does not drift off it.
     fn zoomFocus(self: Follow, cam: camera.Camera, x: f32, y: f32) [2]f32 {
-        return if (self.on) anchor(cam) else .{ x, y };
+        return if (self.on) self.anchor(cam) else .{ x, y };
     }
 
     fn zoomAbout(self: Follow, cam: *camera.Camera, dz: f64, x: f32, y: f32) void {
@@ -797,6 +933,19 @@ pub const Lookout = struct {
     chart_dirs: std.StringHashMapUnmanaged([]u8) = .empty,
     /// Every opened archive's path, in the order the charts were opened.
     chart_paths: std.ArrayList([:0]u8) = .empty,
+    /// The files that did not open, in the order in which they came.
+    refused: std.ArrayList(Refused) = .empty,
+    /// See `chartLacking`.
+    lacking: std.ArrayList([:0]u8) = .empty,
+    /// The charts that failed while they were drawn. The composition of before still
+    /// reads them, so they close after it.
+    dropped: std.ArrayList(*cc.tile57_chart) = .empty,
+    /// The oldest first
+    behind: std.ArrayList(*Behind) = .empty,
+    /// The files that changed and were opened again, and when.
+    again: std.ArrayList(struct { path: []u8, at: @TypeOf(clock.ticksMs()) }) = .empty,
+    /// The failures of the tiles that `dropFailed` has looked at.
+    failures_seen: u32 = 0,
     /// The aux handles already opened, by cell name. Opened on first ask.
     aux: std.StringHashMapUnmanaged(?*cc.tile57_aux) = .empty,
     compose: ?*cc.tile57_compose = null, // set once the partition is built
@@ -837,6 +986,10 @@ pub const Lookout = struct {
     /// The shell's settings file, when it has handed one over. With none
     /// attached the engine persists nothing and behaves exactly as it did.
     store: ?*settings.Store = null,
+    /// True while the alarm "Lookout cannot save" is up
+    save_failed: bool = false,
+    /// When the alarm for it came last, by `clock.ticksMs`.
+    save_told_ms: i64 = 0,
     /// The pose last written down, so a camera that has not moved is not
     /// written again, and when it was written.
     saved_view: ?View = null,
@@ -908,7 +1061,7 @@ pub const Lookout = struct {
     zl_zoom: f64 = 0,
     zl_max: f64 = 22,
     /// The answer of `coarsestScale`, and the view that it is for.
-    coarsest: ?struct { cam: camera.Camera, scale: i32 } = null,
+    coarsest: ?struct { cam: camera.Camera, step: u4, scale: i32, finer: f64 } = null,
     /// Set by the host on an OS memory warning; served at the next safe point.
     trim_requested: bool = false,
     /// True while a host surface is attached and frames can run. False between
@@ -970,6 +1123,13 @@ pub const Lookout = struct {
     /// at open, or lookout_plugins_load). Null costs nothing: no threads, no
     /// stores, no runtime.
     plugins: ?*PluginSystem = null,
+    /// The draft of the boat and the water below the keel, in meters. See `setBoat`.
+    boat: ?shallow.Boat = null,
+    /// The warning of a danger ahead. See `setAhead`.
+    ahead_on: bool = true,
+    /// See `noteUnread`. The thread of `lookahead` reads it.
+    unread: std.atomic.Value(bool) = .init(false),
+    boat_height: ?f64 = null,
     /// Where installed plugins live, on platforms whose environment names no
     /// place (Android: the files dir has no path in the environment). Set by
     /// the shell before the plugin layer comes up; null takes the platform
@@ -995,7 +1155,9 @@ pub const Lookout = struct {
     /// has to re-post them; comparing here is what notices.
     markers_scheme: ov.Scheme = .day,
     /// The charts that are known and not ready. Owned.
-    waits: []waiting.Area = &.{},
+    waits: []waiting.Mark = &.{},
+    /// The places that a better chart would show with more detail.
+    betters: []waiting.Mark = &.{},
     /// The views that their words and their outlines were placed for, and the
     /// palette of the words.
     words_at: ?waiting.Pose = null,
@@ -1063,7 +1225,16 @@ pub const Lookout = struct {
         return self;
     }
 
+    /// What the charts that draw from their own files can keep in memory together: a
+    /// quarter of the device. Under 256 MB a view runs its rules again and again,
+    /// so a smaller limit is only for a device that has less than 1 GB.
+    fn liveMemory(device: u64) usize {
+        const mb: u64 = 1 << 20;
+        return @intCast(std.math.clamp(device / 4, if (device < 1024 * mb) 128 * mb else 256 * mb, 768 * mb));
+    }
+
     fn create(alloc: std.mem.Allocator, opts: OpenOptions) !*Lookout {
+        cc.tile57_set_tiles_memory(liveMemory(std.process.totalSystemMemory() catch 0));
         const dbg = std.c.getenv("LOOKOUT_TIMING") != null;
         var t = clock.ticksMs();
         cc.tile57_warmup();
@@ -1379,6 +1550,131 @@ pub const Lookout = struct {
         }
     }
 
+    /// A file that did not open, and the words of the engine for it.
+    pub const Refused = struct {
+        path: [:0]u8,
+        reason: [:0]u8,
+
+        fn free(self: Refused, a: std.mem.Allocator) void {
+            a.free(self.path);
+            a.free(self.reason);
+        }
+    };
+
+    /// The file at `i` of those that did not open. One that opens later is off the list.
+    pub fn chartRefused(self: *const Lookout, i: usize) ?*const Refused {
+        return if (i < self.refused.items.len) &self.refused.items[i] else null;
+    }
+
+    fn noteOpened(self: *Lookout, path: []const u8) void {
+        for (self.refused.items, 0..) |f, i| if (std.mem.eql(u8, f.path, path)) {
+            self.refused.orderedRemove(i).free(self.alloc);
+            self.faultsChanged();
+            return;
+        };
+    }
+
+    /// The path at `i` of the open charts that lack an update. Such a chart draws as a
+    /// complete one does.
+    pub fn chartLacking(self: *const Lookout, i: usize) ?[:0]const u8 {
+        return if (i < self.lacking.items.len) self.lacking.items[i] else null;
+    }
+
+    fn noteLacking(self: *Lookout, path: []const u8, lacks: bool) void {
+        const at = for (self.lacking.items, 0..) |p, i| {
+            if (std.mem.eql(u8, p, path)) break i;
+        } else null;
+        if ((at != null) == lacks) return;
+        self.faultsChanged();
+        if (at) |i| return self.alloc.free(self.lacking.orderedRemove(i));
+        const own = self.alloc.dupeSentinel(u8, path, 0) catch return;
+        self.lacking.append(self.alloc, own) catch self.alloc.free(own);
+    }
+
+    /// One number for all charts of the program: another chart that opens in the place
+    /// of this one has lists of its own, and a count can be the same for other files.
+    var faults: std.atomic.Value(u32) = .init(0);
+
+    fn faultsChanged(_: *Lookout) void {
+        _ = faults.fetchAdd(1, .monotonic);
+    }
+
+    /// Another number each time that `chartRefused` or `chartLacking` have other files.
+    pub fn chartFaults(_: *const Lookout) u32 {
+        return faults.load(.monotonic);
+    }
+
+    fn noteRefused(self: *Lookout, path: []const u8, reason: []const u8) void {
+        std.debug.print("skip '{s}': {s}\n", .{ path, reason });
+        self.noteOpened(path);
+        self.noteLacking(path, false);
+        self.faultsChanged();
+        const own = self.alloc.dupeSentinel(u8, path, 0) catch return;
+        const why = self.alloc.dupeSentinel(u8, reason, 0) catch return self.alloc.free(own);
+        self.refused.append(self.alloc, .{ .path = own, .reason = why }) catch {
+            self.alloc.free(own);
+            self.alloc.free(why);
+        };
+    }
+
+    /// One file on its way in: the chart, or why there is none.
+    const Slot = struct {
+        chart: ?*cc.tile57_chart = null,
+        err: cc.tile57_error = std.mem.zeroes(cc.tile57_error),
+        /// The chart draws from its own file, and an update is missing or damaged.
+        lacks: bool = false,
+
+        /// Touches nothing but the file, so any thread can do it.
+        fn open(path: [:0]const u8) Slot {
+            var s: Slot = .{};
+            const ask = if (isSource(path)) &cc.tile57_chart_open_tiles else &cc.tile57_chart_open;
+            if (ask(path.ptr, &s.chart, &s.err) != cc.TILE57_OK) s.chart = null;
+            if (isSource(path)) if (s.chart) |c| {
+                s.lacks = isIncomplete(c);
+            };
+            return s;
+        }
+
+        /// The library cannot tell this: it reads no update of a chart file.
+        fn isIncomplete(chart: *cc.tile57_chart) bool {
+            var out: ?[*]u8 = null;
+            var len: usize = 0;
+            var err: cc.tile57_error = undefined;
+            if (cc.tile57_chart_report(chart, @ptrCast(&out), &len, &err) != cc.TILE57_OK) return true;
+            const text = out orelse return true;
+            defer cc.tile57_free(text);
+            return std.mem.startsWith(u8, text[0..len], "{\"complete\":false");
+        }
+
+        fn why(self: *const Slot) []const u8 {
+            const text = std.mem.sliceTo(@as([*:0]const u8, @ptrCast(&self.err.message)), 0);
+            return if (text.len > 0) text else "the chart could not be read";
+        }
+    };
+
+    /// The base file of a cell, as a chart office gives it. tile57 takes its updates
+    /// from the same folder.
+    fn isSource(path: []const u8) bool {
+        return std.ascii.endsWithIgnoreCase(path, ".000");
+    }
+
+    /// Takes in what `Slot.open` brought. False when there is no chart.
+    fn take(self: *Lookout, slot: *const Slot, path: [:0]const u8) bool {
+        const chart = slot.chart orelse {
+            self.noteRefused(path, slot.why());
+            return false;
+        };
+        self.charts.append(self.alloc, chart) catch {
+            cc.tile57_chart_close(chart);
+            self.noteRefused(path, "there is not enough memory");
+            return false;
+        };
+        self.noteOpened(path);
+        self.noteLacking(path, slot.lacks);
+        self.noteChartDir(path);
+        return true;
+    }
+
     /// Open every path, in parallel. A real library is thousands of cells and
     /// each open is an openat + stat + mmap and a metadata/coverage decode —
     /// mostly waiting on the filesystem (charts usually sit on Android's
@@ -1397,36 +1693,34 @@ pub const Lookout = struct {
         }
         defer self.alloc.free(slots);
 
-        for (slots, paths) |c, p| {
-            if (c) |ch| {
-                self.charts.append(self.alloc, ch) catch {};
-                self.noteChartDir(p);
-            } else std.debug.print("skip '{s}'\n", .{p});
-        }
+        for (slots, paths) |*slot, p| _ = self.take(slot, p);
     }
 
     /// Open every path in parallel into a slots array the caller owns and
     /// frees. Touches nothing a build worker shares — safe WITHOUT the
     /// engine lock, which is what lets a whole library arrive behind a
     /// drawing chart. Empty on allocation failure: fall back to serial.
-    fn openPathsToSlots(self: *Lookout, paths: []const [:0]const u8) []?*cc.tile57_chart {
-        const slots = self.alloc.alloc(?*cc.tile57_chart, paths.len) catch return &.{};
-        @memset(slots, null);
+    fn openPathsToSlots(self: *Lookout, paths: []const [:0]const u8) []Slot {
+        const slots = self.alloc.alloc(Slot, paths.len) catch return &.{};
+        openInto(paths, slots, std.Thread.getCpuCount() catch 1);
+        return slots;
+    }
+
+    /// Opens each path into its slot, on `cpus` threads with this one.
+    fn openInto(paths: []const [:0]const u8, slots: []Slot, cpus: usize) void {
+        @memset(slots, .{});
 
         const W = struct {
-            fn run(ps: []const [:0]const u8, out: []?*cc.tile57_chart, next: *std.atomic.Value(usize)) void {
+            fn run(ps: []const [:0]const u8, out: []Slot, next: *std.atomic.Value(usize)) void {
                 while (true) {
                     const i = next.fetchAdd(1, .monotonic); // claim, don't partition: cells vary in size
                     if (i >= ps.len) return;
-                    var err: cc.tile57_error = undefined;
-                    var chart: ?*cc.tile57_chart = null;
-                    if (cc.tile57_chart_open(ps[i].ptr, &chart, &err) == cc.TILE57_OK) out[i] = chart;
+                    out[i] = .open(ps[i]);
                 }
             }
         };
 
         var next = std.atomic.Value(usize).init(0);
-        const cpus = std.Thread.getCpuCount() catch 1;
         var threads: [8]std.Thread = undefined;
         const want = @min(@max(cpus, 1), threads.len + 1) - 1; // this thread works too
         var spawned: usize = 0;
@@ -1435,7 +1729,158 @@ pub const Lookout = struct {
         }
         W.run(paths, slots, &next);
         for (threads[0..spawned]) |t| t.join();
-        return slots;
+    }
+
+    /// Charts that open while the ones near the view are on the screen.
+    const Behind = struct {
+        names: std.heap.ArenaAllocator,
+        paths: []const [:0]const u8,
+        slots: []Slot,
+        steps: []std.atomic.Value(Step),
+        /// `chartsSooner` made it.
+        asked: bool = false,
+        thread: ?std.Thread = null,
+        next: std.atomic.Value(usize) = .init(0),
+        stop: std.atomic.Value(bool) = .init(false),
+        done: std.atomic.Value(bool) = .init(false),
+
+        /// What became of a file. One that is `gone` comes with other charts, before these.
+        const Step = enum(u8) { waits, opens, here, gone };
+
+        fn run(b: *Behind) void {
+            // The picture needs the other half.
+            const want = @max(1, (std.Thread.getCpuCount() catch 1) / 2) - 1;
+            var threads: [8]std.Thread = undefined;
+            var spawned: usize = 0;
+            while (spawned < @min(want, threads.len)) : (spawned += 1) {
+                threads[spawned] = std.Thread.spawn(.{}, work, .{b}) catch break;
+            }
+            b.work();
+            for (threads[0..spawned]) |t| t.join();
+            b.done.store(true, .release);
+        }
+
+        fn work(b: *Behind) void {
+            while (!b.stop.load(.monotonic)) {
+                const i = b.next.fetchAdd(1, .monotonic);
+                if (i >= b.paths.len) return;
+                if (b.steps[i].cmpxchgStrong(.waits, .opens, .acq_rel, .acquire) != null) continue;
+                b.slots[i] = .open(b.paths[i]);
+                // Somebody took it meanwhile. The slot closes with the others.
+                _ = b.steps[i].cmpxchgStrong(.opens, .here, .acq_rel, .acquire);
+            }
+        }
+
+        /// Takes a file away. `here` comes with its chart, or with why there is none.
+        /// One that opens just now `waits`, as it then opens anew.
+        fn give(b: *Behind, i: usize, slot: *Slot) Step {
+            switch (b.steps[i].swap(.gone, .acq_rel)) {
+                .gone => return .gone,
+                .waits, .opens => return .waits,
+                .here => {
+                    slot.* = b.slots[i];
+                    b.slots[i] = .{};
+                    return .here;
+                },
+            }
+        }
+
+        fn left(b: *const Behind) usize {
+            var n: usize = 0;
+            for (b.steps) |*s| n += @intFromBool(s.load(.monotonic) != .gone);
+            return n;
+        }
+
+        fn deinit(b: *Behind, gpa: std.mem.Allocator) void {
+            b.stop.store(true, .monotonic);
+            if (b.thread) |t| t.join();
+            for (b.slots) |s| if (s.chart) |c| cc.tile57_chart_close(c);
+            b.names.deinit();
+            gpa.destroy(b);
+        }
+    };
+
+    /// Opens `paths` on a thread of its own. They come to the picture together, with
+    /// `landBehind`.
+    pub fn chartsBehind(self: *Lookout, paths: []const [*:0]const u8) !void {
+        const b = try self.newBehind(paths) orelse return;
+        self.startBehind(b);
+    }
+
+    /// Those of `paths` that still open behind the picture come to it before the others.
+    pub fn chartsSooner(self: *Lookout, paths: []const [*:0]const u8) !void {
+        const all = self.behind.items.len;
+        const b = try self.newBehind(paths) orelse return;
+        for (b.paths, b.slots, b.steps) |p, *slot, *step| {
+            step.raw = .gone;
+            find: for (self.behind.items[0..all]) |other| for (other.paths, 0..) |q, i| {
+                if (!std.mem.eql(u8, p, q)) continue;
+                step.raw = other.give(i, slot);
+                if (step.raw != .gone) break :find;
+            };
+        }
+        if (b.left() == 0) return b.deinit(self.alloc);
+        b.asked = true;
+        self.startBehind(b);
+    }
+
+    fn startBehind(self: *Lookout, b: *Behind) void {
+        b.thread = std.Thread.spawn(.{}, Behind.run, .{b}) catch null;
+        if (b.thread == null) b.run();
+        self.behind.appendAssumeCapacity(b);
+    }
+
+    /// With room for it in `behind`
+    fn newBehind(self: *Lookout, paths: []const [*:0]const u8) !?*Behind {
+        if (paths.len == 0) return null;
+        try self.behind.ensureUnusedCapacity(self.alloc, 1);
+        const b = try self.alloc.create(Behind);
+        b.* = .{ .names = .init(self.alloc), .paths = &.{}, .slots = &.{}, .steps = &.{} };
+        errdefer b.deinit(self.alloc);
+        const a = b.names.allocator();
+        const own = try a.alloc([:0]const u8, paths.len);
+        for (paths, own) |p, *o| o.* = try a.dupeSentinel(u8, std.mem.span(p), 0);
+        b.slots = try a.alloc(Slot, paths.len);
+        @memset(b.slots, .{});
+        b.steps = try a.alloc(std.atomic.Value(Behind.Step), paths.len);
+        @memset(b.steps, .init(.waits));
+        b.paths = own;
+        return b;
+    }
+
+    /// How many files `chartsBehind` has that are not in the picture yet.
+    pub fn chartsWaiting(self: *const Lookout) usize {
+        var n: usize = 0;
+        for (self.behind.items) |b| n += b.left();
+        return n;
+    }
+
+    /// True until each file that `chartsSooner` took is in the composition that draws, or
+    /// is refused.
+    pub fn chartsComing(self: *const Lookout) bool {
+        for (self.behind.items) |b| if (b.asked) return true;
+        return self.recomposing;
+    }
+
+    /// The charts that are open now join the picture. The composition of before draws
+    /// until the new one is made.
+    fn landBehind(self: *Lookout) void {
+        if (self.behind.items.len == 0 or self.loading or self.recomposing or self.adding) return;
+        const b = for (self.behind.items, 0..) |b, i| {
+            if (!b.done.load(.acquire)) continue;
+            _ = self.behind.orderedRemove(i);
+            break b;
+        } else return;
+        defer b.deinit(self.alloc);
+        const before = self.charts.items.len;
+        self.engine_mu.lock();
+        for (b.slots, b.paths, b.steps) |*slot, p, *step| {
+            if (step.load(.acquire) == .gone) continue;
+            _ = self.take(slot, p);
+            slot.chart = null;
+        }
+        self.engine_mu.unlock();
+        if (self.charts.items.len > before) self.recompose();
     }
 
     /// Add baked charts to the open library and compose again.
@@ -1480,20 +1925,16 @@ pub const Lookout = struct {
             // No room for the slots: serially, under the lock — slower,
             // never wrong.
             for (paths) |p| self.addChartPath(p);
-        } else for (opened, paths) |c, p| {
-            if (c) |ch| {
-                self.charts.append(self.alloc, ch) catch {
-                    cc.tile57_chart_close(ch);
-                    std.debug.print("skip '{s}': no memory to hold it\n", .{p});
-                    continue;
-                };
-                self.noteChartDir(p);
-            } else std.debug.print("skip '{s}'\n", .{p});
-        }
+        } else for (opened, paths) |*slot, p| _ = self.take(slot, p);
         const added = self.charts.items.len - before;
         self.engine_mu.unlock();
         if (added == 0) return 0;
+        self.recompose();
+        return added;
+    }
 
+    /// Composes the charts of now, behind the picture of before.
+    fn recompose(self: *Lookout) void {
         // NOT `loading`. That flag means there is nothing to draw yet, and it
         // frees the scene and paints the loader pulse over the window. The
         // charts already open are still drawable, and a mariner adding charts
@@ -1507,18 +1948,84 @@ pub const Lookout = struct {
             break :blk null;
         };
         self.pollCompose(self.compose_thread == null);
-        return added;
+    }
+
+    /// A chart that draws from its own file can fail when its first tile is made, and
+    /// it takes each tile with it that it has a part of. So it leaves the
+    /// composition, and `chartRefused` has its name and the reason. Alone it stays,
+    /// as without it there is nothing to compose.
+    fn dropFailed(self: *Lookout) void {
+        if (self.loading or self.recomposing or self.adding) return;
+        const failures = self.ct.tiles.failed();
+        if (failures == self.failures_seen) return;
+        self.failures_seen = failures;
+        var left = false;
+        var i: usize = 0;
+        while (i < self.charts.items.len) {
+            const path = self.chartPath(i) orelse break;
+            var err = std.mem.zeroes(cc.tile57_error);
+            const status = if (isSource(path)) cc.tile57_chart_tiles_status(self.charts.items[i], &err) else cc.TILE57_OK;
+            if (status == cc.TILE57_OK) {
+                i += 1;
+                continue;
+            }
+            if (status == cc.TILE57_ERR_IO and self.openAgain(i, path)) {
+                i += 1;
+                left = true;
+                continue;
+            }
+            const slot: Slot = .{ .err = err };
+            self.noteRefused(path, slot.why());
+            if (self.charts.items.len == 1) return;
+            self.dropped.ensureUnusedCapacity(self.alloc, 1) catch return;
+            // A build worker reads the list.
+            self.engine_mu.lock();
+            self.dropped.appendAssumeCapacity(self.charts.orderedRemove(i));
+            self.engine_mu.unlock();
+            self.alloc.free(self.chart_paths.orderedRemove(i));
+            left = true;
+        }
+        if (left) self.recompose();
+    }
+
+    const again_ms = 10_000;
+
+    /// An update of the office can replace a chart file while its chart is open. The
+    /// file of now takes its place. A file that fails again so soon after that is not
+    /// one that changed, and its chart leaves.
+    fn openAgain(self: *Lookout, i: usize, path: [:0]const u8) bool {
+        const now = clock.ticksMs();
+        for (self.again.items) |a| if (std.mem.eql(u8, a.path, path) and now - a.at < again_ms) return false;
+        self.dropped.ensureUnusedCapacity(self.alloc, 1) catch return false;
+        self.again.ensureUnusedCapacity(self.alloc, 1) catch return false;
+        const own = self.alloc.dupe(u8, path) catch return false;
+        const slot: Slot = .open(path);
+        const chart = slot.chart orelse {
+            self.alloc.free(own);
+            return false;
+        };
+        for (self.again.items) |*a| {
+            if (!std.mem.eql(u8, a.path, path)) continue;
+            self.alloc.free(own);
+            a.at = now;
+            break;
+        } else self.again.appendAssumeCapacity(.{ .path = own, .at = now });
+        self.engine_mu.lock();
+        defer self.engine_mu.unlock();
+        self.dropped.appendAssumeCapacity(self.charts.items[i]);
+        self.charts.items[i] = chart;
+        self.noteLacking(path, slot.lacks);
+        return true;
+    }
+
+    fn closeDropped(self: *Lookout) void {
+        for (self.dropped.items) |chart| cc.tile57_chart_close(chart);
+        self.dropped.clearRetainingCapacity();
     }
 
     fn addChartPath(self: *Lookout, path: [:0]const u8) void {
-        var err: cc.tile57_error = undefined;
-        var chart: ?*cc.tile57_chart = null;
-        if (cc.tile57_chart_open(path.ptr, &chart, &err) != cc.TILE57_OK or chart == null) {
-            std.debug.print("skip '{s}': {s}\n", .{ path, @as([*:0]const u8, @ptrCast(&err.message)) });
-            return;
-        }
-        self.charts.append(self.alloc, chart.?) catch {};
-        self.noteChartDir(path);
+        const slot: Slot = .open(path);
+        _ = self.take(&slot, path);
     }
 
     /// The archive path of the chart at `i`, as it was opened.
@@ -1649,6 +2156,8 @@ pub const Lookout = struct {
             const ps = self.plugins orelse blk: {
                 const created = try PluginSystem.create(self.alloc, &self.overlay, &self.wake, self.plugin_install_root orelse "", self.savedConfigs());
                 self.plugins = created;
+                created.lookAhead(.{ .ctx = self, .ask = askWay });
+                self.tellBoat(created);
                 break :blk created;
             };
             try ps.host.loadDir(dir);
@@ -1935,16 +2444,30 @@ pub const Lookout = struct {
     /// Say on the chart where a chart is known and not ready. Takes the place
     /// of the list before it.
     pub fn setWaiting(self: *Lookout, areas: []const waiting.Area) void {
-        if (std.mem.eql(u8, std.mem.sliceAsBytes(areas), std.mem.sliceAsBytes(self.waits))) return;
-        const own = self.alloc.dupe(waiting.Area, areas) catch return;
-        self.alloc.free(self.waits);
-        self.waits = own;
+        const places = self.alloc.alloc(waiting.Mark, areas.len) catch return;
+        for (areas, places) |x, *m| m.* = .{ .area = x };
+        self.setMarks(&self.waits, places);
+    }
+
+    /// Say on the chart where a better one would show more. Takes the place of the
+    /// list before it, and owns `places`.
+    pub fn setBetter(self: *Lookout, places: []waiting.Mark) void {
+        self.setMarks(&self.betters, places);
+    }
+
+    fn setMarks(self: *Lookout, list: *[]waiting.Mark, places: []waiting.Mark) void {
+        const same = list.len == places.len and for (list.*, places) |x, y| {
+            if (!std.meta.eql(x, y)) break false;
+        } else true;
+        if (same) return self.alloc.free(places);
+        self.alloc.free(list.*);
+        list.* = places;
         self.outlines_at = null;
         self.postWaiting();
     }
 
     fn waitsMoved(self: *Lookout) bool {
-        if (self.waits.len == 0) return false;
+        if (self.waits.len + self.betters.len == 0) return false;
         const at = self.words_at orelse return true;
         return self.waits_scheme != self.overlayScheme() or at.wordsMoved(self.cam.*);
     }
@@ -1954,18 +2477,25 @@ pub const Lookout = struct {
         const scheme = self.overlayScheme();
         self.waits_scheme = scheme;
         self.words_at = waiting.Pose.of(cam);
-        const ink: [4]f64, const paper: [4]f64 = switch (scheme) {
-            .day => .{ .{ 0.45, 0.20, 0, 1 }, .{ 1, 1, 1, 0.9 } },
-            .dusk => .{ .{ 0.94, 0.63, 0.25, 1 }, .{ 0, 0, 0, 0.8 } },
-            .night => .{ .{ 0.49, 0.31, 0.03, 1 }, .{ 0, 0, 0, 0.8 } },
+        var inks: waiting.Inks = switch (scheme) {
+            .day => .{ .ink = .{ 0.45, 0.20, 0, 1 }, .paper = .{ 1, 1, 1, 0.9 } },
+            .dusk => .{ .ink = .{ 0.94, 0.63, 0.25, 1 }, .paper = .{ 0, 0, 0, 0.8 } },
+            .night => .{ .ink = .{ 0.49, 0.31, 0.03, 1 }, .paper = .{ 0, 0, 0, 0.8 } },
         };
+        for (ov.resolve(.better_chart, scheme), &inks.edge) |c, *to| to.* = c;
+        // The ground of the cards of the app. The color of the line is too dark for words at night.
+        const card = [4]f64{ 13.0 / 255.0, 18.0 / 255.0, 21.0 / 255.0, 1 };
+        inks.plate = if (scheme == .day) .{ 1, 1, 1, 1 } else card;
+        inks.better = if (scheme == .night) .{ 170.0 / 255.0, 183.0 / 255.0, 191.0 / 255.0, 1 } else inks.edge;
+        const all = std.mem.concat(self.alloc, waiting.Mark, &.{ self.waits, self.betters }) catch return;
+        defer self.alloc.free(all);
         var json = std.ArrayList(u8).empty;
         defer json.deinit(self.alloc);
-        waiting.labels(self.alloc, &json, self.waits, cam, ink, paper) catch return;
+        waiting.labels(self.alloc, &json, all, cam, inks) catch return;
         self.replaceSource(waiting_words, json.items);
         if (self.outlines_at) |at| if (!at.outlinesMoved(cam)) return;
         json.clearRetainingCapacity();
-        waiting.outlines(self.alloc, &json, self.waits, cam) catch return;
+        waiting.outlines(self.alloc, &json, all, cam) catch return;
         self.replaceSource(waiting_source, json.items);
         self.outlines_at = waiting.Pose.of(cam);
     }
@@ -2108,6 +2638,14 @@ pub const Lookout = struct {
         self.jumped(old);
     }
 
+    /// Something covers the foot of the view, `points` high, such as a bar. While the
+    /// chart follows own ship, the ship goes to its place above it at once.
+    pub fn setFoot(self: *Lookout, points: f32) void {
+        if (!(points >= 0) or points == self.follow.foot) return;
+        self.follow.foot = points;
+        if (self.follow.on) self.setFollow(true);
+    }
+
     /// Turn course-up on or off. On, the chart turns so own ship's heading
     /// points up the screen and keeps turning with it.
     pub fn setCourseUp(self: *Lookout, on: bool) void {
@@ -2159,11 +2697,13 @@ pub const Lookout = struct {
         var err: cc.tile57_error = undefined;
         var c: ?*cc.tile57_compose = null;
         var room: [std.fs.max_path_bytes]u8 = undefined;
-        const file = if (self.charts.items.len < partition_charts) null else partitionFile(&room);
-        // One open at a time writes the file, and there can be more than one handle.
-        if (file != null) partition_mu.lock();
+        const file = if (self.charts.items.len < partition_charts) null else copy: {
+            // There can be more than one handle, and one can put its file there just now.
+            partition_mu.lock();
+            defer partition_mu.unlock();
+            break :copy partitionCopy(self, &room);
+        };
         const st = cc.tile57_compose_open(self.charts.items.ptr, self.charts.items.len, if (file) |f| f.ptr else null, &c, &err);
-        if (file != null) partition_mu.unlock();
         if (st == cc.TILE57_OK and c != null) {
             // charttable follows the style spec's 512 px world tile, while
             // S-101 lays its linestyle figures out in 256-px-per-tile space.
@@ -2207,6 +2747,7 @@ pub const Lookout = struct {
         self.loading = false;
         self.recomposing = false;
         self.withdrawn = self.compose_withdrawn;
+        if (self.charts.items.len >= partition_charts) partitionLands(self, self.compose_result != null and self.behind.items.len == 0);
         if (self.compose_result) |c| {
             // The engine lock, not the API lock. A build worker reads
             // `compose` on its own thread and holds this lock while tile57
@@ -2219,6 +2760,7 @@ pub const Lookout = struct {
             self.compose_prev = null;
             self.ct.tiles.setCompose(c); // before the close: a worker reads it
             if (replaced) |old| cc.tile57_compose_close(old);
+            self.closeDropped();
             self.engine_mu.unlock();
 
             self.zl_valid = false; // new partition — the cached per-view max is stale
@@ -2245,6 +2787,7 @@ pub const Lookout = struct {
                 std.debug.print("chart source: {s}\n", .{@errorName(e)});
             };
         }
+        self.noteUnread();
         // The loader animated self.g.clear to a dark pulse (see render()); now that
         // we're drawing the chart again, re-derive the live state so the clear goes
         // back to the scheme's NODATA. Without this the composed view keeps the last
@@ -2407,6 +2950,7 @@ pub const Lookout = struct {
         self.overlay.deinit();
         self.markers.deinit();
         self.alloc.free(self.waits);
+        self.alloc.free(self.betters);
         // BEFORE the links: the second handle's fetches are relayed through
         // them, and closing it cancels those.
         self.pictures.deinit(self);
@@ -2416,6 +2960,9 @@ pub const Lookout = struct {
         // tiles it has outstanding, and those answers go through the renderer.
         self.links.deinit();
         self.pollCompose(true); // finish any in-flight partition build first
+        for (self.behind.items) |b| b.stop.store(true, .monotonic);
+        for (self.behind.items) |b| b.deinit(self.alloc);
+        self.behind.deinit(self.alloc);
         // BEFORE the composition and the charts: the renderer's tile workers
         // read the compositor, and its deinit is what stops them.
         self.ct.deinit();
@@ -2445,6 +2992,15 @@ pub const Lookout = struct {
             self.alloc.free(kv.value_ptr.*);
         }
         self.chart_dirs.deinit(self.alloc);
+        self.closeDropped();
+        self.dropped.deinit(self.alloc);
+        for (self.again.items) |a| self.alloc.free(a.path);
+        self.again.deinit(self.alloc);
+        if (self.refused.items.len + self.lacking.items.len > 0) self.faultsChanged();
+        for (self.lacking.items) |p| self.alloc.free(p);
+        self.lacking.deinit(self.alloc);
+        for (self.refused.items) |f| f.free(self.alloc);
+        self.refused.deinit(self.alloc);
         for (self.chart_paths.items) |p| self.alloc.free(p);
         self.chart_paths.deinit(self.alloc);
         self.alloc.destroy(self);
@@ -2870,32 +3426,50 @@ pub const Lookout = struct {
         // A resolve's answer stalls on the first one without this.
         self.links.adopt();
         const seen = craster.visibleBox(self.cam.*);
-        self.links.look(.{ .x0 = seen.x0, .y0 = seen.y0, .x1 = seen.x1, .y1 = seen.y1 }, self.cam.zoom);
+        const box: clinks.Box = .{ .x0 = seen.x0, .y0 = seen.y0, .x1 = seen.x1, .y1 = seen.y1 };
+        self.links.look(box, self.cam.zoom, self.alt_style == null and self.ct.tiles.holeIn(box, self.cam.zoom, self.engine_max_zoom, self.stepNow()));
+        self.dropFailed();
+        self.landBehind();
         // After the adopt, which passes the second handle its responses.
         const pictures_busy = self.pictures.step(self);
         // The store coalesces its writes, so something has to ask it whether
         // the window has passed. A settings file written once at startup and
         // never again would otherwise never reach the disk.
         if (self.store) |s| s.tick();
+        self.markers.tick(clock.ticksMs());
+        self.watchSaves();
         // The same for the pose: a pan that ended inside the cadence is
         // written here, with no frame after it.
         self.saveView(false);
         // Past midnight a chart with nothing else to draw needs a frame.
         if (self.dayChanged()) self.style_dirty = true;
+        const signs_ms = self.signsMs();
 
         var step = frame_rules.decide(.{
             .animating = self.animating(),
             .needs_redraw = self.needsRedraw(),
-            .building = self.isBuilding(),
+            // The charts far away come to the picture in a frame, and it is whole without them.
+            .building = self.isBuilding() or self.behind.items.len > 0,
             .plugins_active = self.pluginsActive() and (self.wake.mustPoll(now) or self.alertsUp()),
             .ticks_since_change = self.ticks_since_change,
         });
         self.ticks_since_change = step.ticks_since_change;
         step = frame_rules.withPictures(step, pictures_busy);
         step = frame_rules.withShip(step, self.shipStepMs());
+        step = frame_rules.withSigns(step, signs_ms);
         step = frame_rules.withUnsaved(step, self.unsavedMs());
         self.wake.decided(step.verdict == .idle);
         return step;
+    }
+
+    /// The signs of areas that the view lacks. An alt chart has its own.
+    fn signsMs(self: *Lookout) ?c_int {
+        if (self.alt_style != null or self.loading) return null;
+        self.tickShip();
+        var m = self.getDrawn() orelse return null;
+        // A larger sign needs more room.
+        m.size_scale = self.render_size_scale;
+        return self.ct.stepSigns(self.ship_at, m);
     }
 
     /// One picture of a chart for a shell's chart list. See pictures.zig.
@@ -2947,7 +3521,7 @@ pub const Lookout = struct {
         if (readView(store)) |v| {
             self.setView(v);
             self.saved_view = v;
-            self.saved_view_ms = clock.wallMs();
+            self.saved_view_ms = clock.ticksMs();
         }
     }
 
@@ -2973,7 +3547,7 @@ pub const Lookout = struct {
     /// seconds for as long as it lay there.
     fn saveView(self: *Lookout, force: bool) void {
         const store = self.store orelse return;
-        const now = clock.wallMs();
+        const now = clock.ticksMs();
         if (!force and now - self.saved_view_ms < view_save_ms) return;
         const v = self.view();
         if (!viewMoved(self.saved_view, v)) return;
@@ -2982,13 +3556,50 @@ pub const Lookout = struct {
         writeView(store, v);
     }
 
+    const save_again_ms = 5 * std.time.ms_per_min;
+
+    /// The alarm of the host for a file of the person that cannot be written, and the
+    /// one for marks that did not read at the start.
+    fn watchSaves(self: *Lookout) void {
+        if (!plugins_on) return;
+        const ps = self.plugins orelse return;
+        if (self.markers.damaged) {
+            self.markers.damaged = false;
+            ps.br.hostAlarm(.{
+                .severity = .warning,
+                .key = "lookout:marks",
+                .title = "Some of your marks are missing",
+                .body = if (self.markers.loaded)
+                    "Lookout could not read all of the file with your marks. A copy of it is kept beside the settings."
+                else
+                    "Lookout could not read the file with your marks, so it does not save new ones.",
+            }, false);
+        }
+        const key = "lookout:save";
+        const failing = self.markers.failed or if (self.store) |s| s.failing() else false;
+        const now = clock.ticksMs();
+        // It comes again while it lasts: an "OK" of an hour ago does not cover the
+        // changes since then.
+        if (failing == self.save_failed and (!failing or now - self.save_told_ms < save_again_ms)) return;
+        self.save_failed = failing;
+        self.save_told_ms = now;
+        if (failing) ps.br.hostAlarm(.{
+            .severity = .warning,
+            .key = key,
+            .title = "Lookout cannot save",
+            .body = "Your last changes are not on the disk yet. Perhaps it is full. Lookout tries again.",
+        }, true) else ps.br.endHostAlarm(key, "Your changes are on the disk now.");
+    }
+
     /// How long until something this handle persists may be written, or null
     /// when all of it is on the disk.
     fn unsavedMs(self: *Lookout) ?i64 {
-        const store = self.store orelse return null;
-        if (store.dueIn()) |ms| return ms;
+        const marks_ms = self.markers.dueIn(clock.ticksMs());
+        const store = self.store orelse return marks_ms;
+        if (store.dueIn()) |ms| return @min(ms, marks_ms orelse ms);
+        if (marks_ms) |ms| return ms;
         if (!viewMoved(self.saved_view, self.view())) return null;
-        return view_save_ms - (clock.wallMs() - self.saved_view_ms);
+        return view_save_ms - (clock.ticksMs() - self.saved_view_ms);
     }
 
     /// True when this pose is a different one from the last written down.
@@ -3147,13 +3758,63 @@ pub const Lookout = struct {
         self.deriveLive();
     }
 
+    /// What the boat needs below it, in meters, for the alarm of the sounder. `known` is
+    /// false when the draft is not from the person. A draft that no boat has switches the
+    /// alarm off.
+    pub fn setBoat(self: *Lookout, draft: f64, clearance: f64, known: bool) void {
+        const most = shallow.most;
+        const ok = draft > 0 and draft <= most and clearance >= 0 and clearance <= most;
+        self.boat = if (ok) .{ .draft = draft, .clearance = clearance, .known = known } else null;
+        if (plugins_on) if (self.plugins) |ps| self.tellBoat(ps);
+    }
+
+    /// The warning of a danger ahead: on or off, and how high the boat is over the water in
+    /// meters. With no height, or one that no boat has, a bridge is in no warning.
+    pub fn setAhead(self: *Lookout, on: bool, height: f64) void {
+        self.ahead_on = on;
+        self.boat_height = if (height > 0 and height <= shallow.most) height else null;
+        if (plugins_on) if (self.plugins) |ps| self.tellBoat(ps);
+    }
+
+    /// A chart can be on the screen, and nobody can look ahead in it: one that says nothing
+    /// about its coverage, a picture, or a chart from the network. This holds only with no
+    /// composition of our own charts under it. A chart that still opens is not one of them.
+    fn noteUnread(self: *Lookout) void {
+        const shows = self.charts.items.len > 0 or self.rasters.setCount() > 0 or self.alt_style != null;
+        self.unread.store(self.compose == null and !self.loading and shows, .release);
+    }
+
+    /// What lies on a way, from the thread of `lookahead`. It takes no api_mu.
+    fn askWay(ctx: *anyopaque, points: []const cc.tile57_way_point, boat: *const cc.tile57_vessel, cb: *const cc.tile57_way_cb) lookahead.Answer {
+        const self: *Lookout = @ptrCast(@alignCast(ctx));
+        // Shared, as for a tile: it only reads the charts.
+        self.engine_mu.lockShared();
+        defer self.engine_mu.unlockShared();
+        var err: cc.tile57_error = undefined;
+        const compose = self.compose orelse return if (self.unread.load(.acquire)) .unread else .closed;
+        return if (cc.tile57_compose_way(compose, points.ptr, points.len, boat, cb, &err) == cc.TILE57_OK) .given else .failed;
+    }
+
+    fn tellBoat(self: *Lookout, ps: *PluginSystem) void {
+        ps.br.setFeet(self.mariner.depth_unit == cc.TILE57_DEPTH_FEET);
+        ps.br.setBoat(self.boat);
+        if (ps.ahead) |*a| a.set(.{
+            .on = self.ahead_on,
+            .contour = self.mariner.safety_contour,
+            .height = self.boat_height,
+            .feet = self.mariner.depth_unit == cc.TILE57_DEPTH_FEET,
+        });
+    }
+
     fn deriveLive(self: *Lookout) void {
         // Every path that changes the mariner state comes through here,
         // including the convenience toggles, which set the field themselves
         // rather than going back through setMariner.
         self.saveMariner();
+        if (plugins_on) if (self.plugins) |ps| self.tellBoat(ps);
         self.render_size_scale = if (self.mariner.size_scale == 0) 1.0 else @floatCast(self.mariner.size_scale);
         self.style_dirty = true;
+        self.ct.signs.again();
         self.markDirty();
     }
 
@@ -3242,6 +3903,7 @@ pub const Lookout = struct {
         self.alt_style = null;
         self.alt_applied = false;
         self.clearAltPacks();
+        defer self.noteUnread();
         if (json) |j| self.alt_style = try self.alloc.dupe(u8, j);
         self.style_dirty = true;
         self.markDirty();
@@ -3654,9 +4316,15 @@ pub const Lookout = struct {
     /// under a percent at any working latitude — far less than the gap between
     /// adjacent SCAMIN denominators — so this fires when a mariner has genuinely
     /// travelled, not while they pan around a harbor.
+    ///
+    /// With no chart open, as on the map of the world at the first start, nothing in the
+    /// style needs the latitude. A flick there goes over many degrees, and each picture
+    /// built the whole style again. A chart with no SCAMIN needs it too: the lines over a
+    /// chart that is enlarged too much begin at a scale.
     const STYLE_LAT_DRIFT = 1.0;
 
     fn styleLatMoved(self: *Lookout) bool {
+        if (self.charts.items.len == 0) return false;
         return @abs(self.scaminLat() - self.style_lat) > STYLE_LAT_DRIFT;
     }
 
@@ -3984,39 +4652,66 @@ pub const Lookout = struct {
     /// the most (S-52 PresLib e4.0.0 Part I 10.1.10.1): a harbor chart in the
     /// middle says nothing about the coast chart beside it.
     pub fn overscale(self: *Lookout) f64 {
-        const scale = self.coarsestScale();
+        const scale = self.surveys().scale;
         if (scale > 0) return @max(1.0, @as(f64, @floatFromInt(scale)) / self.scaleDenominator());
         // A map by link, or a library with nothing here: only its zooms are known.
         const over = self.cam.zoom - self.viewMaxZoom();
         return if (over <= 0) 1.0 else std.math.exp2(over);
     }
 
-    /// The denominator of the coarsest survey in view, or 0 when no chart says it.
+    /// The zoom, in that of lookout.h, from which on a more detailed chart of this view is on
+    /// the screen, or 0 when none waits. Between the scales of two charts the wider one
+    /// stays, larger than its survey, and it can lack a danger that the finer one has.
+    pub fn finerZoom(self: *Lookout) f64 {
+        return self.surveys().finer;
+    }
+
+    /// The step of the scale of the view (tile57_compose_step): it decides which charts show.
+    fn stepNow(self: *Lookout) u4 {
+        return self.ct.tiles.stepAt(camera.worldToLonLat(self.cam.center).y, self.cam.zoom);
+    }
+
+    /// The step of the tiles on the screen, which can be the one before that of the view.
+    fn shownStep(self: *Lookout) u4 {
+        return self.ct.tileStep() orelse self.stepNow();
+    }
+
+    const Surveys = struct { scale: i32 = 0, finer: f64 = 0 };
+
+    /// The denominator of the coarsest survey in view, or 0 when no chart says it, and
+    /// `finerZoom`.
     /// Asked again only after the view has moved by 32 points or a tenth of a zoom.
     /// On a turned chart it looks at the box around the view, so a chart that is
     /// just outside of a corner counts too.
-    fn coarsestScale(self: *Lookout) i32 {
-        if (self.alt_style != null) return 0;
+    fn surveys(self: *Lookout) Surveys {
+        if (self.alt_style != null) return .{};
         const cam = self.cam.*;
         const c = self.compose orelse {
-            if (self.charts.items.len != 1) return 0;
+            if (self.charts.items.len != 1) return .{};
             var info: cc.tile57_info = undefined;
             cc.tile57_chart_get_info(self.charts.items[0], &info);
-            return info.native_scale;
+            return .{ .scale = info.native_scale };
         };
+        const step = self.shownStep();
         if (self.coarsest) |had| {
             const near = 32.0 / (std.math.exp2(cam.zoom) * 512.0);
             if (@abs(cam.center.x - had.cam.center.x) <= near and @abs(cam.center.y - had.cam.center.y) <= near and
-                @abs(cam.zoom - had.cam.zoom) <= 0.1 and @floor(cam.zoom) == @floor(had.cam.zoom) and
-                cam.vw == had.cam.vw and cam.vh == had.cam.vh and @abs(cam.rotation - had.cam.rotation) <= 0.1) return had.scale;
+                @abs(cam.zoom - had.cam.zoom) <= 0.1 and step == had.step and
+                cam.vw == had.cam.vw and cam.vh == had.cam.vh and @abs(cam.rotation - had.cam.rotation) <= 0.1) return .{ .scale = had.scale, .finer = had.finer };
         }
         const box = craster.visibleBox(cam);
         const nw = camera.worldToLonLat(.{ .x = box.x0, .y = box.y0 });
         const se = camera.worldToLonLat(.{ .x = box.x1, .y = box.y1 });
-        const zoom: u8 = @intFromFloat(std.math.clamp(@floor(cam.zoom), 0, 24));
-        const scale = if (box.x1 - box.x0 >= 1) cc.tile57_compose_coarsest_scale(c, -180, se.y, 180, nw.y, zoom) else cc.tile57_compose_coarsest_scale(c, nw.x, se.y, se.x, nw.y, zoom);
-        self.coarsest = .{ .cam = cam, .scale = scale };
-        return scale;
+        const scale = if (box.x1 - box.x0 >= 1) cc.tile57_compose_coarsest_scale_at_step(c, -180, se.y, 180, nw.y, step) else cc.tile57_compose_coarsest_scale_at_step(c, nw.x, se.y, se.x, nw.y, step);
+        // A view of the whole world has all charts, and none of them waits near by.
+        var held: cc.tile57_held = undefined;
+        const waits = box.x1 - box.x0 < 1 and cc.tile57_compose_held(c, nw.x, se.y, se.x, nw.y, cthost.fromCt(cam.zoom), cc.TILE57_LEVEL_OF_STEP, &held);
+        // The tiles of a new step come some frames after the view. Until then the wider chart
+        // is still there, and the finer one of before still waits.
+        const kept = if (step != self.stepNow()) (if (self.coarsest) |had| had.finer else 0) else 0;
+        const finer = if (waits) held.zoom else kept;
+        self.coarsest = .{ .cam = cam, .step = step, .scale = scale, .finer = finer };
+        return .{ .scale = scale, .finer = finer };
     }
 
     /// A place on the chart and what the view says about it: all that a question
@@ -4032,6 +4727,13 @@ pub const Lookout = struct {
         feet: c_int = 0,
         /// The ENC is not on the screen, so nothing is here.
         hidden: c_int = 0,
+        /// The step of the tiles on the screen (Host.tileStep). It decides which chart shows.
+        step: c_int = 0,
+
+        /// A host gives the spot back, so any number can be in it.
+        fn tileStep(self: Spot) u8 {
+            return @intCast(std.math.clamp(self.step, 0, 15));
+        }
     };
 
     pub fn spotAt(self: *Lookout, lon: f64, lat: f64) Spot {
@@ -4042,6 +4744,7 @@ pub const Lookout = struct {
             .up_deg = -std.math.radiansToDegrees(self.cam.rotation),
             .feet = @intFromBool(self.mariner.depth_unit == cc.TILE57_DEPTH_FEET),
             .hidden = @intFromBool(self.alt_style != null),
+            .step = self.shownStep(),
         };
     }
 
@@ -4063,13 +4766,14 @@ pub const Lookout = struct {
         return self.drawn;
     }
 
-    /// From any thread, with or without api_mu.
-    pub fn pick(self: *Lookout, spot: Spot, cb: *const cc.tile57_query_cb) void {
+    /// From any thread, with or without api_mu. False when the engine could not
+    /// look: then an empty answer does not mean that nothing is there.
+    pub fn pick(self: *Lookout, spot: Spot, cb: *const cc.tile57_query_cb) bool {
         // An alt chart is a WHOLE chart, not an overlay: while one is up the
         // ENC is not what the mariner is looking at, and answering a tap
         // from it reports objects that are not on screen. No alt-chart
         // feature pick exists yet, so the honest answer is nothing.
-        if (spot.hidden != 0) return;
+        if (spot.hidden != 0) return true;
         self.pick_mu.lock();
         defer self.pick_mu.unlock();
         // Shared, as for a tile: a pick only reads the charts.
@@ -4081,11 +4785,10 @@ pub const Lookout = struct {
         const drawn = self.getDrawn();
         const m: ?*const Mariner = if (drawn) |*d| d else null;
         if (self.compose) |c| {
-            _ = cc.tile57_compose_query(c, spot.lon, spot.lat, spot.zoom, m, cb, &err);
-        } else {
-            if (self.charts.items.len == 0) return;
-            _ = cc.tile57_chart_query(self.charts.items[0], spot.lon, spot.lat, spot.zoom, m, cb, &err);
+            return cc.tile57_compose_query_at_step(c, spot.tileStep(), spot.lon, spot.lat, spot.zoom, m, cb, &err) == cc.TILE57_OK;
         }
+        if (self.charts.items.len == 0) return true;
+        return cc.tile57_chart_query(self.charts.items[0], spot.lon, spot.lat, spot.zoom, m, cb, &err) == cc.TILE57_OK;
     }
 
     /// The largest distance of `water`, in logical points.
@@ -4103,7 +4806,7 @@ pub const Lookout = struct {
         defer self.engine_mu.unlockShared();
         var err: cc.tile57_error = undefined;
         const st = if (self.compose) |c|
-            cc.tile57_compose_water(c, spot.lon, spot.lat, spot.zoom, most, spot.up_deg, out.ptr, out.len, &err)
+            cc.tile57_compose_water_at_level(c, spot.lon, spot.lat, spot.zoom, cc.TILE57_LEVEL_OF_STEP, most, spot.up_deg, out.ptr, out.len, &err)
         else if (self.charts.items.len > 0)
             cc.tile57_chart_water(self.charts.items[0], spot.lon, spot.lat, spot.zoom, most, spot.up_deg, out.ptr, out.len, &err)
         else
@@ -4119,7 +4822,7 @@ pub const Lookout = struct {
         var arena = std.heap.ArenaAllocator.init(self.alloc);
         defer arena.deinit();
         const a = arena.allocator();
-        const kept = self.rankedFeatures(a, spot);
+        const kept = self.rankedFeatures(a, spot) catch return;
 
         // The engine composes each feature's page. The page and the raw
         // payload travel together as {"report":...,"s57":...}: the report
@@ -4151,12 +4854,15 @@ pub const Lookout = struct {
     /// The features under a point that a pick should report, without the ones
     /// it reports twice, best first. Allocated in `a`. Both `pickRanked` and
     /// `pickRead` start here, so the two answer with the same objects in the
-    /// same order.
-    fn rankedFeatures(self: *Lookout, a: std.mem.Allocator, spot: Spot) []pick_rules.Feature {
+    /// same order. An error when the engine could not look: an answer with less
+    /// in it reads as a chart with less in it.
+    fn rankedFeatures(self: *Lookout, a: std.mem.Allocator, spot: Spot) ![]pick_rules.Feature {
         var collected = std.ArrayList(pick_rules.Feature).empty;
         const Collect = struct {
             list: *std.ArrayList(pick_rules.Feature),
             alloc: std.mem.Allocator,
+            /// An object did not fit, so the answer is not whole.
+            short: bool = false,
 
             fn feature(ctx: ?*anyopaque, cls: [*c]const u8, cls_len: usize, s57: [*c]const u8, s57_len: usize, chart: [*c]const u8, chart_len: usize) callconv(.c) void {
                 const self_: *@This() = @ptrCast(@alignCast(ctx orelse return));
@@ -4170,12 +4876,14 @@ pub const Lookout = struct {
                     .cls = dup(self_.alloc, cls, cls_len),
                     .s57 = dup(self_.alloc, s57, s57_len),
                     .chart = dup(self_.alloc, chart, chart_len),
-                }) catch {};
+                }) catch {
+                    self_.short = true;
+                };
             }
         };
         var collector = Collect{ .list = &collected, .alloc = a };
         var collect_cb = cc.tile57_query_cb{ .ctx = &collector, .feature = Collect.feature };
-        self.pick(spot, &collect_cb);
+        if (!self.pick(spot, &collect_cb) or collector.short) return error.CannotLook;
 
         // Drop what a pick should not report and what it reports twice, then
         // order what is left.
@@ -4186,7 +4894,7 @@ pub const Lookout = struct {
             for (kept.items) |k| {
                 if (pick_rules.same(k, f)) seen = true;
             }
-            if (!seen) kept.append(a, f) catch {};
+            if (!seen) try kept.append(a, f);
         }
         pick_rules.order(kept.items);
         return kept.items;
@@ -4203,7 +4911,7 @@ pub const Lookout = struct {
         var scratch = std.heap.ArenaAllocator.init(self.alloc);
         defer scratch.deinit();
         const sa = scratch.allocator();
-        const kept = self.rankedFeatures(sa, spot);
+        const kept = try self.rankedFeatures(sa, spot);
 
         const feet = spot.feet != 0;
         const recs = try a.alloc(pick_rules.ReportRec, kept.len);
@@ -4260,6 +4968,7 @@ pub const Lookout = struct {
     /// rebuilt rather than diffed.
     pub fn addRaster(self: *Lookout, path: [:0]const u8) bool {
         if (!self.rasters.add(path)) return false;
+        self.noteUnread();
         self.style_dirty = true;
         self.view_dirty = true;
         return true;
@@ -4454,7 +5163,7 @@ fn tagNumber(p: [*c]const u8) u32 {
     return std.fmt.parseInt(u32, std.mem.trim(u8, text, " "), 10) catch 0;
 }
 
-/// What a path holds. The sources of a folder that did not change since the last
+/// What a path holds. The charts of a folder that did not change since the last
 /// look come from the cache, and the engine reads the rest.
 fn takeInventory(
     ctx: ?*anyopaque,
@@ -4477,7 +5186,7 @@ fn askEngine(
     out: *std.ArrayList(library.InventoryRow),
 ) bool {
     // The engine's inventory opens files and folders. An archive is listed.
-    if (bake_rules.isArchive(path)) return takeZip(alloc, path, out) catch false;
+    if (bake_rules.isArchive(path)) return takeZip(alloc, path, out) catch broken(alloc, path, out);
     const zpath = alloc.dupeSentinel(u8, path, 0) catch return false;
     defer alloc.free(zpath);
     var inv: ?*cc.tile57_inventory = null;
@@ -4514,6 +5223,7 @@ fn askEngine(
             .edition = tagNumber(r.edition),
             .update = tagNumber(r.update),
             .outdated = r.outdated,
+            .incomplete = r.incomplete,
         }) catch {
             alloc.free(row_path);
             alloc.free(row_name);
@@ -4523,7 +5233,23 @@ fn askEngine(
     return true;
 }
 
-/// The charts of a .zip, each under its entry name. False when it is no archive.
+/// The one row of a .zip that cannot be listed: it is cut off, empty, or no archive.
+/// `library.scanWith` counts it as refused.
+fn broken(alloc: std.mem.Allocator, path: []const u8, out: *std.ArrayList(library.InventoryRow)) bool {
+    const row_path = alloc.dupe(u8, path) catch return false;
+    const row_name = alloc.dupe(u8, std.fs.path.basename(path)) catch {
+        alloc.free(row_path);
+        return false;
+    };
+    out.append(alloc, .{ .path = row_path, .name = row_name, .kind = .other }) catch {
+        alloc.free(row_path);
+        alloc.free(row_name);
+        return false;
+    };
+    return true;
+}
+
+/// The charts of a .zip, each under its entry name. An error when it cannot be listed.
 fn takeZip(alloc: std.mem.Allocator, path: []const u8, out: *std.ArrayList(library.InventoryRow)) !bool {
     var scan = try scanZip(alloc, path);
     defer scan.deinit();
@@ -4603,6 +5329,7 @@ test {
     // builder and the composed-tile provider carry their tests.
     _ = cstyle;
     _ = @import("ct/tiles.zig");
+    _ = @import("ct/signs.zig");
     _ = ctprovided;
     _ = cthost;
     _ = craster;
@@ -4616,6 +5343,8 @@ test {
     _ = pics;
     // The way to a new view, on the camera of charttable.
     _ = @import("shell/glide.zig");
+    _ = @import("shell/ahead.zig");
+    if (plugins_on) _ = @import("lookahead.zig");
 }
 
 test "an S-52 colour reads the same on every call, and an unknown token reads none" {
@@ -4626,6 +5355,26 @@ test "an S-52 colour reads the same on every call, and an unknown token reads no
     const night = s52Color("DEPDW", cc.TILE57_SCHEME_NIGHT) orelse return error.TestUnexpectedResult;
     try std.testing.expect(!std.meta.eql(first, night));
     try std.testing.expectEqual(@as(?[4]f32, null), s52Color("NOSUCHTOKEN", cc.TILE57_SCHEME_DAY));
+}
+
+test "a zip that is cut off, empty, or no zip counts as refused, and one of photos does not" {
+    const t = std.testing;
+    const io = std.Io.Threaded.global_single_threaded.io();
+    var tmp = t.tmpDir(.{});
+    defer tmp.cleanup();
+    // One stored entry, `a.jpg` with one byte.
+    const whole = "PK\x03\x04\x14\x00\x00\x00\x00\x00\x00\x00\x21\x00\x83\x16\xdc\x8c\x01\x00\x00\x00\x01\x00\x00\x00\x05\x00\x00\x00a.jpgx" ++
+        "PK\x01\x02\x14\x00\x14\x00\x00\x00\x00\x00\x00\x00\x21\x00\x83\x16\xdc\x8c\x01\x00\x00\x00\x01\x00\x00\x00\x05\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00a.jpg" ++
+        "PK\x05\x06\x00\x00\x00\x00\x01\x00\x01\x00\x33\x00\x00\x00\x24\x00\x00\x00\x00\x00";
+    for ([_]struct { []const u8, usize }{ .{ whole, 0 }, .{ whole[0..60], 1 }, .{ "", 1 }, .{ "<html>not found</html>", 1 } }) |case| {
+        try tmp.dir.writeFile(io, .{ .sub_path = "x.zip", .data = case[0] });
+        const path = try std.fmt.allocPrint(t.allocator, ".zig-cache/tmp/{s}/x.zip", .{tmp.sub_path});
+        defer t.allocator.free(path);
+        var scan = try library.scanWith(t.allocator, io, path, null, null, askEngine, null);
+        defer scan.deinit();
+        try t.expectEqual(@as(usize, 0), scan.cells.len);
+        try t.expectEqual(case[1], scan.refused);
+    }
 }
 
 test "a scan of a zip lists its charts by entry name, and none that leads out of it" {
@@ -4690,6 +5439,19 @@ test "follow puts the fix at the centre, three quarters down" {
     // The same fix on the same pose is already anchored: no move, no frame.
     try t.expect(!f.pending(cam, fix));
     try t.expect(!f.apply(&cam, fix));
+}
+
+test "a covered foot puts the fix above it, and a zoom keeps it there" {
+    const t = std.testing;
+    var cam = followTestCamera();
+    const fix = camera.lonLatToWorld(-76.4720, 38.9800);
+    for ([_][2]f64{ .{ 0, 730.0 * 0.75 }, .{ 130, 600.0 * 0.75 }, .{ 700, 365.0 * 0.75 } }) |c| {
+        var f = Follow{ .on = true, .foot = @floatCast(c[0]) };
+        try t.expect(f.apply(&cam, fix));
+        try t.expectApproxEqAbs(c[1], cam.worldToScreen(fix).y, 1e-3);
+        f.zoomAbout(&cam, 1.0, 30, 30);
+        try t.expectApproxEqAbs(c[1], cam.worldToScreen(fix).y, 1e-3);
+    }
 }
 
 test "a pan turns follow off and still pans" {
@@ -5029,6 +5791,41 @@ test "the style and a pick know the settings, and when the view has turned" {
     try t.expect(l.getDrawn().?.display_other != m.display_other);
     l.ensureStyle();
     try t.expectEqual(m.display_other, l.getDrawn().?.display_other);
+}
+
+test "a flick over the map of the world with no chart builds no style again" {
+    const t = std.testing;
+    var tmp = t.tmpDir(.{});
+    defer tmp.cleanup();
+    const home = try std.fmt.allocPrint(t.allocator, ".zig-cache/tmp/{s}", .{tmp.sub_path});
+    defer t.allocator.free(home);
+    marks.test_support_dir = home;
+    defer marks.test_support_dir = null;
+    cachedir.setRoot(home);
+    const l = Lookout.openCharts(std.heap.c_allocator, &.{}, .{ .width = 64, .height = 64 }) catch |e| switch (e) {
+        error.SurfaceFailed => return error.SkipZigTest,
+        else => return e,
+    };
+    defer l.close();
+
+    l.setView(.{ .lon = 0, .lat = 0, .zoom = 3, .rotation_deg = 0 });
+    l.ensureStyle();
+    l.setView(.{ .lon = 0, .lat = 40, .zoom = 3, .rotation_deg = 0 });
+    try t.expect(!l.styleLatMoved());
+
+    // A chart that is open needs the latitude of the view, with a SCAMIN and without
+    // one. Only the count of the charts is read here, so a stand-in is enough.
+    try l.charts.append(l.alloc, @ptrFromInt(0x1000));
+    defer l.charts.clearRetainingCapacity();
+    try t.expectEqual(@as(usize, 0), l.scamin.len);
+    try t.expect(l.styleLatMoved());
+    l.scamin = try l.alloc.dupe(i32, &.{89_999});
+    try t.expect(l.styleLatMoved());
+    l.style_dirty = true;
+    l.ensureStyle();
+    try t.expect(!l.styleLatMoved());
+    l.setView(.{ .lon = 0, .lat = 40.5, .zoom = 3, .rotation_deg = 0 });
+    try t.expect(!l.styleLatMoved());
 }
 
 test "the name of a marker shows on the chart, and is twice as wide on a sharp screen" {
@@ -5524,6 +6321,283 @@ test "the look for the charts of NOAA has the zooms at which the engine draws a 
     }
 }
 
+fn askThere(l: *Lookout) lookahead.Answer {
+    const quiet = struct {
+        fn find(_: ?*anyopaque, _: [*c]const cc.tile57_way_find) callconv(.c) void {}
+    }.find;
+    const way = [_]cc.tile57_way_point{ .{ .lon = -123.8625, .lat = 45.6375, .port_m = 10, .starboard_m = 10 }, .{ .lon = -123.86, .lat = 45.6375, .port_m = 10, .starboard_m = 10 } };
+    return Lookout.askWay(l, &way, &.{ .safety_contour_m = 2 }, &.{ .ctx = null, .find = quiet });
+}
+
+test "a file that does not open is named with its reason, until it opens" {
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var buf: [512]u8 = undefined;
+    const home = buf[0..try tmp.dir.realPath(io, &buf)];
+    var names: [2][:0]u8 = undefined;
+    for ([_][]const u8{ "US5AA.000", "US5BB.pmtiles" }, &names) |name, *path| {
+        try tmp.dir.writeFile(io, .{ .sub_path = name, .data = "no chart" });
+        path.* = try std.fmt.allocPrintSentinel(std.testing.allocator, "{s}/{s}", .{ home, name }, 0);
+    }
+    defer for (names) |n| std.testing.allocator.free(n);
+    const l = Lookout.openCharts(std.heap.c_allocator, &.{ names[0], names[1] }, .{ .width = 64, .height = 64 }) catch |e| switch (e) {
+        error.SurfaceFailed => return error.SkipZigTest,
+        else => return e,
+    };
+    defer l.close();
+    for (names, 0..) |n, i| {
+        const f = l.chartRefused(i).?;
+        try std.testing.expectEqualStrings(n, f.path);
+        try std.testing.expect(f.reason.len > 0);
+    }
+    // A second try that fails does not list it twice.
+    l.addChartPath(names[1]);
+    try std.testing.expect(l.chartRefused(2) == null);
+    l.noteOpened(names[0]);
+    try std.testing.expectEqualStrings(names[1], l.chartRefused(0).?.path);
+    try std.testing.expect(l.chartRefused(1) == null);
+}
+
+test "an open chart whose update is damaged is named, until its files are whole" {
+    const alloc = std.testing.allocator;
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var buf: [512]u8 = undefined;
+    const home = buf[0..try tmp.dir.realPath(io, &buf)];
+    const bytes = try std.Io.Dir.cwd().readFileAlloc(io, "test/cells/US5OR2XF.000", alloc, .unlimited);
+    defer alloc.free(bytes);
+    var names: [2][:0]u8 = undefined;
+    for ([_][]const u8{ "whole", "gap" }, &names) |folder, *path| {
+        try tmp.dir.createDirPath(io, folder);
+        path.* = try std.fmt.allocPrintSentinel(alloc, "{s}/{s}/US5OR2XF.000", .{ home, folder }, 0);
+        try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = path.*, .data = bytes });
+    }
+    defer for (names) |n| alloc.free(n);
+    try tmp.dir.writeFile(io, .{ .sub_path = "gap/US5OR2XF.001", .data = "This is a letter." });
+    const l = Lookout.openCharts(std.heap.c_allocator, &.{ names[0], names[1] }, .{ .width = 64, .height = 64 }) catch |e| switch (e) {
+        error.SurfaceFailed => return error.SkipZigTest,
+        else => return e,
+    };
+    defer l.close();
+    try std.testing.expectEqual(@as(usize, 2), l.charts.items.len);
+    try std.testing.expectEqualStrings(names[1], l.chartLacking(0).?);
+    try std.testing.expect(l.chartLacking(1) == null);
+
+    // One file for another: as many as before, and still a change.
+    const before = l.chartFaults();
+    l.noteLacking(names[1], false);
+    l.noteLacking(names[0], true);
+    try std.testing.expect(l.chartFaults() != before);
+    const now = l.chartFaults();
+    l.noteLacking(names[0], true);
+    try std.testing.expectEqual(now, l.chartFaults());
+}
+
+test "a chart that fails while it is drawn has its reason, and the others draw on" {
+    const alloc = std.testing.allocator;
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var buf: [512]u8 = undefined;
+    const home = buf[0..try tmp.dir.realPath(io, &buf)];
+    var names: [2][:0]u8 = undefined;
+    for ([_][]const u8{ "US5OR2XF.000", "US4TE3W0.000" }, &names) |name, *path| {
+        var from: [64]u8 = undefined;
+        const bytes = try std.Io.Dir.cwd().readFileAlloc(io, try std.fmt.bufPrint(&from, "test/cells/{s}", .{name}), alloc, .unlimited);
+        defer alloc.free(bytes);
+        try tmp.dir.writeFile(io, .{ .sub_path = name, .data = bytes });
+        path.* = try std.fmt.allocPrintSentinel(alloc, "{s}/{s}", .{ home, name }, 0);
+    }
+    defer for (names) |n| alloc.free(n);
+    const l = Lookout.openCharts(std.heap.c_allocator, &.{ names[0], names[1] }, .{ .width = 128, .height = 128 }) catch |e| switch (e) {
+        error.SurfaceFailed => return error.SkipZigTest,
+        else => return e,
+    };
+    defer l.close();
+    try std.testing.expectEqual(@as(usize, 2), l.charts.items.len);
+    try std.testing.expect(l.chartRefused(0) == null);
+    // The rules read the file with the first tile, and by then it is another one.
+    try tmp.dir.writeFile(io, .{ .sub_path = "US5OR2XF.000", .data = "a stick that came out" });
+    const out = try alloc.alloc(u8, 128 * 128 * 4);
+    defer alloc.free(out);
+    l.apiLock();
+    l.setView(.{ .lon = -123.8625, .lat = 45.6375, .zoom = 12 });
+    l.apiUnlock();
+    for (0..4000) |_| {
+        l.apiLock();
+        _ = l.frameStep();
+        _ = l.renderRgba(out) catch false;
+        const done = l.charts.items.len == 1 and !l.recomposing;
+        l.apiUnlock();
+        if (done) break;
+        sleepMs(2);
+    } else return error.StillThere;
+    const f = l.chartRefused(0).?;
+    try std.testing.expectEqualStrings(names[0], f.path);
+    try std.testing.expect(f.reason.len > 0);
+    try std.testing.expectEqualStrings(names[1], l.chartPath(0).?);
+    try std.testing.expect(l.compose != null);
+    try std.testing.expectEqual(@as(usize, 0), l.dropped.items.len);
+
+    // Another good chart in the place of this file is the chart from then on.
+    const old = l.charts.items[0];
+    const bytes = try std.Io.Dir.cwd().readFileAlloc(io, "test/cells/US5OR2XF.000", alloc, .unlimited);
+    defer alloc.free(bytes);
+    try tmp.dir.writeFile(io, .{ .sub_path = "US4TE3W0.000", .data = bytes });
+    l.apiLock();
+    l.setView(.{ .lon = 161.0212, .lat = 9.8235, .zoom = 12 });
+    l.apiUnlock();
+    for (0..4000) |_| {
+        l.apiLock();
+        _ = l.frameStep();
+        _ = l.renderRgba(out) catch false;
+        const done = l.charts.items[0] != old and !l.recomposing;
+        l.apiUnlock();
+        if (done) break;
+        sleepMs(2);
+    } else return error.StillTheOldOne;
+    try std.testing.expect(l.chartRefused(1) == null);
+    try std.testing.expectEqual(@as(usize, 1), l.charts.items.len);
+    try std.testing.expectEqual(@as(usize, 0), l.dropped.items.len);
+}
+
+test "charts that open behind the picture join it, and a close does not wait for a frame" {
+    const names = [_][:0]const u8{ "test/cells/US5OR2XF.000", "test/cells/US4TE3W0.000" };
+    const l = Lookout.openCharts(std.heap.c_allocator, names[0..1], .{ .width = 64, .height = 64 }) catch |e| switch (e) {
+        error.SurfaceFailed => return error.SkipZigTest,
+        else => return e,
+    };
+    {
+        defer l.close();
+        l.apiLock();
+        l.pollCompose(true);
+        try l.chartsBehind(&.{ names[1].ptr, "test/cells/gone.000" });
+        try std.testing.expectEqual(@as(usize, 2), l.chartsWaiting());
+        try std.testing.expectEqual(@as(usize, 1), l.charts.items.len);
+        // The picture is whole without them, but the frames go on until they are there.
+        try std.testing.expect(!l.recomposing);
+        try std.testing.expect(l.frameStep().verdict != .idle);
+        l.apiUnlock();
+        for (0..4000) |_| {
+            l.apiLock();
+            _ = l.frameStep();
+            // A frame that is drawn does this.
+            l.pollCompose(false);
+            const done = l.behind.items.len == 0 and !l.recomposing;
+            l.apiUnlock();
+            if (done) break;
+            sleepMs(2);
+        } else return error.NeverThere;
+        try std.testing.expectEqual(@as(usize, 0), l.chartsWaiting());
+        try std.testing.expectEqual(@as(usize, 2), l.charts.items.len);
+        try std.testing.expectEqualStrings(names[1], l.chartPath(1).?);
+        try std.testing.expectEqualStrings("test/cells/gone.000", l.chartRefused(0).?.path);
+        try l.chartsBehind(&.{names[0].ptr});
+    }
+}
+
+test "charts at a new place leave the line and come before the others" {
+    const l = Lookout.openCharts(std.heap.c_allocator, &.{"test/cells/US5OR2XF.000"}, .{ .width = 64, .height = 64 }) catch |e| switch (e) {
+        error.SurfaceFailed => return error.SkipZigTest,
+        else => return e,
+    };
+    defer l.close();
+    const near: [*:0]const u8 = "test/cells/US5OR2XF.000";
+    const others = [_][*:0]const u8{ "test/cells/US4TE3W0.000", near, "test/cells/gone.000" };
+    l.apiLock();
+    // The line of the others stands still at each step of a file.
+    for ([_]Lookout.Behind.Step{ .waits, .opens, .here }) |step| {
+        const before = l.charts.items.len;
+        const b = (try l.newBehind(&others)).?;
+        if (step == .here) b.slots[1] = .open(b.paths[1]);
+        b.steps[1].raw = step;
+        l.behind.appendAssumeCapacity(b);
+        try l.chartsSooner(&.{ near, "test/cells/nobody.000" });
+        try std.testing.expectEqual(@as(usize, 2), l.behind.items.len);
+        try std.testing.expectEqual(@as(usize, 3), l.chartsWaiting());
+        try std.testing.expect(l.chartsComing());
+        for (0..4000) |_| {
+            l.landBehind();
+            if (l.behind.items.len == 1) break;
+            l.pollCompose(false);
+            l.apiUnlock();
+            sleepMs(2);
+            l.apiLock();
+        }
+        // Only the one that was asked for is here, and the line has the others.
+        try std.testing.expectEqual(before + 1, l.charts.items.len);
+        try std.testing.expectEqualStrings(std.mem.span(near), l.chartPath(before).?);
+        try std.testing.expectEqual(@as(usize, 2), l.chartsWaiting());
+        // It left the line, so nothing happens now.
+        try l.chartsSooner(&.{near});
+        try std.testing.expectEqual(@as(usize, 1), l.behind.items.len);
+        l.pollCompose(true);
+        // The others still open, and nobody waits for them.
+        try std.testing.expect(!l.chartsComing());
+        b.work();
+        b.done.raw = true;
+        l.landBehind();
+        l.pollCompose(true);
+        try std.testing.expectEqual(before + 2, l.charts.items.len);
+        try std.testing.expectEqual(@as(usize, 0), l.chartsWaiting());
+    }
+    l.apiUnlock();
+}
+
+test "the memory of the charts that draw from their files is a quarter of the device" {
+    const gb: u64 = 1 << 30;
+    try std.testing.expectEqual(@as(usize, 128 << 20), Lookout.liveMemory(gb / 2));
+    try std.testing.expectEqual(@as(usize, 256 << 20), Lookout.liveMemory(gb));
+    try std.testing.expectEqual(@as(usize, 512 << 20), Lookout.liveMemory(2 * gb));
+    try std.testing.expectEqual(@as(usize, 768 << 20), Lookout.liveMemory(16 * gb));
+}
+
+test "a chart from the network or a picture alone has nobody who looks ahead" {
+    if (!plugins_on) return error.SkipZigTest;
+    const alloc = std.testing.allocator;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var buf: [512]u8 = undefined;
+    const home = buf[0..try tmp.dir.realPath(std.testing.io, &buf)];
+    // A sheet of one color, 64 by 64: runs of eight points.
+    const sheet = "BSB/NA=TEST SHEET,NU=1,RA=64,64,DU=254\nKNP/SC=50000,GD=WGS84,PR=MERCATOR\n" ++
+        "CED/SE=01,RE=02,ED=07/04/1999\nDTM/0,0\nIFM/4\nRGB/1,255,0,0\n" ++
+        "REF/1,0,0,41.1,-70.0\nREF/2,63,0,41.1,-69.9\nREF/3,0,63,41.0,-70.0\nREF/4,63,63,41.0,-69.9\n" ++
+        "PLY/1,41.1,-70.0\nPLY/2,41.1,-69.9\nPLY/3,41.0,-69.9\nPLY/4,41.0,-70.0\n\x1a\x00\x04";
+    var file: std.ArrayListUnmanaged(u8) = .empty;
+    defer file.deinit(alloc);
+    try file.appendSlice(alloc, sheet);
+    for (0..64) |y| try file.appendSlice(alloc, &([_]u8{@intCast(y)} ++ @as([8]u8, @splat(1 << 3 | 7)) ++ [_]u8{0}));
+    try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "sheet.kap", .data = file.items });
+    const kap = try std.fmt.allocPrintSentinel(alloc, "{s}/sheet.kap", .{home}, 0);
+    defer alloc.free(kap);
+    const picture = try std.fmt.allocPrintSentinel(alloc, "{s}/sheet.pmtiles", .{home}, 0);
+    defer alloc.free(picture);
+    var baked: u32 = 0;
+    var err: cc.tile57_error = undefined;
+    const in = [_][*c]const u8{kap.ptr};
+    const out = [_][*c]const u8{picture.ptr};
+    try std.testing.expect(cc.tile57_bake_rasters(&in, &out, 1, 1, null, null, null, &baked, &err) == cc.TILE57_OK);
+    try std.testing.expectEqual(@as(u32, 1), baked);
+
+    const l = Lookout.openCharts(std.heap.c_allocator, &.{}, .{ .width = 64, .height = 64 }) catch |e| switch (e) {
+        error.SurfaceFailed => return error.SkipZigTest,
+        else => return e,
+    };
+    defer l.close();
+    l.apiLock();
+    defer l.apiUnlock();
+    try std.testing.expectEqual(.closed, askThere(l));
+    try l.setAltStyle("{\"version\":8,\"sources\":{},\"layers\":[]}");
+    try std.testing.expectEqual(.unread, askThere(l));
+    try l.setAltStyle(null);
+    try std.testing.expectEqual(.closed, askThere(l));
+    try std.testing.expect(l.addRaster(picture));
+    try std.testing.expectEqual(.unread, askThere(l));
+}
+
 fn expectAddedChart(refused: bool) !void {
     const alloc = std.testing.allocator;
     const io = std.testing.io;
@@ -5618,6 +6692,17 @@ fn expectAddedChart(refused: bool) !void {
             return error.FirstChartDoesNotShow;
         }
     }
+    // From Tess: the chart is on the screen, and nobody can look ahead in it.
+    // From Cole: a chart that is hidden under a picture is still open, so the look goes on.
+    if (plugins_on) {
+        l.apiLock();
+        l.setChartHidden(true);
+        l.apiUnlock();
+        try std.testing.expectEqual(if (refused) lookahead.Answer.unread else .given, askThere(l));
+        l.apiLock();
+        l.setChartHidden(false);
+        l.apiUnlock();
+    }
     l.apiLock();
     const added = l.chartsAdd(&.{paths[1]});
     l.apiUnlock();
@@ -5665,6 +6750,36 @@ test "the plugins of LOOKOUT_PLUGINS load with no chart open" {
     };
     defer l.close();
     try std.testing.expect(l.plugins != null);
+}
+
+test "the alarm for a save that fails comes again while it lasts" {
+    if (!plugins_on) return error.SkipZigTest;
+    const t = std.testing;
+    var tmp = t.tmpDir(.{});
+    defer tmp.cleanup();
+    var buf: [128]u8 = undefined;
+    const dir = try std.fmt.bufPrintSentinel(&buf, ".zig-cache/tmp/{s}", .{tmp.sub_path[0..]}, 0);
+    marks.test_support_dir = dir;
+    defer marks.test_support_dir = null;
+    cachedir.setRoot(dir);
+    const l = Lookout.openCharts(std.heap.c_allocator, &.{}, .{ .width = 64, .height = 64 }) catch |e| switch (e) {
+        error.SurfaceFailed => return error.SkipZigTest,
+        else => return e,
+    };
+    defer l.close();
+    try l.loadPlugins(dir);
+    const br = &l.plugins.?.br;
+    l.markers.failed = true;
+    defer l.markers.failed = false;
+    l.watchSaves();
+    try t.expectEqual(@as(usize, 1), br.alerts.items.len);
+    try t.expect(br.ackAlert(br.alerts.items[0].id));
+    l.watchSaves();
+    try t.expect(br.alerts.items[0].acknowledged);
+    l.save_told_ms -= Lookout.save_again_ms;
+    l.watchSaves();
+    try t.expectEqual(@as(usize, 1), br.alerts.items.len);
+    try t.expect(!br.alerts.items[0].acknowledged);
 }
 
 test "a thread with the plugin broker's 512 KB stack starts" {

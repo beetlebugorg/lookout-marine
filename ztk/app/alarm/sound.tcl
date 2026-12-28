@@ -15,6 +15,8 @@ namespace eval siren {
     variable works 1
     variable changed ""
     variable notes {}
+    # The notes of the last strike: some of them can still wait for their moment.
+    variable played {}
 }
 
 proc siren::works {} { variable works; return $works }
@@ -22,11 +24,14 @@ proc siren::works {} { variable works; return $works }
 proc siren::sound {to} {
     variable kind
     variable next
+    variable played
     if {$to eq $kind} return
     set kind $to
     after cancel $next
     set next ""
-    if {$to ne ""} { Strike } else { catch { ::ztcl::audio stop } }
+    foreach v $played { catch { ::ztcl::audio stop $v } }
+    set played {}
+    if {$to ne ""} { Strike }
 }
 
 proc siren::Strike {} {
@@ -36,6 +41,8 @@ proc siren::Strike {} {
     variable song
     variable works
     variable notes
+    variable played
+    set played {}
     set next [after [dict get $every $kind] siren::Again]
     set before $works
     set works [expr {![catch {
@@ -47,7 +54,7 @@ proc siren::Strike {} {
         }
         foreach {f at} [dict get $song $kind] {
             if {![dict exists $notes $f]} { dict set notes $f [::ztcl::audio load -wave square -freq $f -length 120 -attack 5 -release 5] }
-            ::ztcl::audio play [dict get $notes $f] -in $at
+            lappend played [::ztcl::audio play [dict get $notes $f] -in $at]
         }
     } message]}]
     if {!$works && $before} { puts stderr "alarm: no sound: $message" }

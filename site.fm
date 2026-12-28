@@ -35,6 +35,12 @@ pdf {
     skip      {docs/docs/intro.md docs/docs/developer-guide/android.md}
     cover     docs/fm/book/cover.jpg
 }
+# The pages about the old apps. Their addresses lead to the page that took over.
+redirects {
+    developer-guide/linux/    docs/docs/developer-guide/building.md
+    developer-guide/macos/    docs/docs/developer-guide/building.md
+    developer-guide/windows/  docs/docs/developer-guide/building.md
+}
 pages {
     docs/docs/intro.md  ""  "Lookout Marine"
     group {On the water}
@@ -67,7 +73,7 @@ pages {
     docs/docs/developer-guide/commands/library.md  developer-guide/commands/library/  "Chart files"
     docs/docs/developer-guide/commands/boat.md  developer-guide/commands/boat/  "The boat and the ships"
     docs/docs/developer-guide/commands/plugins.md  developer-guide/commands/plugins/  "Plugins"
-    docs/docs/developer-guide/commands/formats.md  developer-guide/commands/formats/  "Text for a person"
+    docs/docs/developer-guide/commands/formats.md  developer-guide/commands/formats/  "Marine text formatters"
     group {Developer guide/Plugins}
     docs/docs/developer-guide/plugins/index.md  developer-guide/plugins/  "Plugins"
     docs/docs/developer-guide/plugins/recipes.md  developer-guide/plugins/recipes/  "Recipes"

@@ -58,11 +58,19 @@ page::section Plugins
 proc plugin::Hear {} {
     after cancel plugin::Hear
     after 5000 plugin::Hear
-    ::lookout::plugin list -command plugin::Heard
+    variable turn
+    ::lookout::plugin list -command [list plugin::Heard $turn]
 }
 
-proc plugin::Heard {status value args} {
+proc plugin::Heard {mine status value args} {
     if {$status ne "ok"} return
+    # The next page opens with this answer. One that is open waits for its own, and
+    # an answer from before a change does not count.
+    variable all
+    variable known
+    variable live
+    variable turn
+    if {[page::at] ni $live && $mine == $turn} { set known 1; set all $value }
     hud::status notice [Notice $value] {page::open Plugins}
 }
 
@@ -260,7 +268,8 @@ proc plugin::State {p item on} {
             }
             reconnecting { return "Not connected. The app tries again by itself." }
             unreachable { return "No answer. Is the address right, and is it switched on?" }
-            default { return [string trim "[Line [dict get $i state]] [Line $detail]"] }
+            no_address { return "No address yet. Put one in, and the app connects." }
+            default { return [string trim "[Line [string map {_ { }} [dict get $i state]]] [Line $detail]"] }
         }
     }
     return "Connecting…"
@@ -278,6 +287,7 @@ proc plugin::Linked {} {
 
 proc plugin::Switch {id key item on} {
     set s [Setting $id $key]
+    if {$s eq ""} { page::refresh; return }
     Set $id $key [lmap i [dict get $s value] { if {[dict get $i id] eq $item} { dict set i [dict get $s switch] $on }; set i }]
 }
 
@@ -288,6 +298,7 @@ proc plugin::Edit {id key item} {
     variable wrong {}
     variable sure 0
     set s [Setting $id $key]
+    if {$s eq ""} { page::refresh; return }
     foreach f [dict get $s fields] { dict set draft [dict get $f key] [dict get $f default] }
     foreach i [dict get $s value] { if {[dict get $i id] eq $item} { set draft [dict merge $draft $i] } }
     page::go Connection $id $key $item
@@ -316,11 +327,15 @@ proc plugin::Connection {id key item} {
 
 proc plugin::Draft {name value} { variable draft; dict set draft $name $value }
 
+# The plugin of a connection can go away while its page is open. Then a press shows
+# the page as it is now, which has the words for that.
+
 # Saves the draft, or ITEM, which is the whole item. An empty ID is a new one.
 proc plugin::Save {id key old {item ""}} {
     variable draft
     variable wrong {}
     set s [Setting $id $key]
+    if {$s eq ""} { page::refresh; return }
     set new [expr {$item eq "" ? $draft : $item}]
     foreach f [dict get $s fields] {
         set name [dict get $f key]
@@ -353,7 +368,9 @@ proc plugin::Save {id key old {item ""}} {
 proc plugin::Remove {id key item} {
     variable sure
     if {!$sure} { set sure 1; page::refresh; return }
-    Set $id $key [lmap i [dict get [Setting $id $key] value] { if {[dict get $i id] eq $item} continue; set i }]
+    set s [Setting $id $key]
+    if {$s eq ""} { page::refresh; return }
+    Set $id $key [lmap i [dict get $s value] { if {[dict get $i id] eq $item} continue; set i }]
     page::back
 }
 
