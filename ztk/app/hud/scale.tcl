@@ -22,6 +22,8 @@ namespace eval hud {
     variable from 0
     variable clear 0
     variable calms ""
+    variable soon ""
+    variable patience 1000
     # The ink, how much of it stands at rest, and the fine edge that holds it off the
     # chart. At rest the letters have a contrast of 4.5 on each water and on land.
     variable inks {day {#14212b d8 #ffffff} dusk {#d8d2c4 c8 #05080a} night {#a9a08f d0 #05080a}}
@@ -65,7 +67,16 @@ proc hud::Scale {} {
     # It comes and goes at two numbers, so fingers that rest on a pinch near one
     # of them do not make it blink.
     variable over
-    set over [expr {$by <= ($over ne "" ? 1.0 : 1.05) ? "" : $by < 1.05 ? "Zoomed in past the survey" : [format "Zoomed in ×%.1f past the survey" $by]}]
+    variable soon
+    set zooms [expr {$from != 0 && abs($n / double($from) - 1) > 0.01}]
+    set now [expr {$by <= ($over ne "" ? 1.0 : 1.05) ? "" : $by < 1.05 ? "Zoomed in past the survey" : [format "Zoomed in ×%.1f past the survey" $by]}]
+    # A zoom goes through many scales, and a chart that glides has a coarse one for a
+    # moment. The line comes when it was true for a second with no zoom, and goes at once.
+    if {$now eq "" || $over ne ""} {
+        after cancel $soon; set soon ""; set over $now
+    } elseif {$zooms || $soon eq ""} {
+        after cancel $soon; variable patience; set soon [after $patience hud::Rests]
+    }
     # A more detailed chart is here, and it comes a little closer in: that is what to do.
     if {$over ne "" && [::lookout::chart finer] > 0} { set over "Zoom in for a more detailed chart" }
     # The way of the boat to the north changes the scale by a hair, and that is no zoom.
@@ -73,6 +84,12 @@ proc hud::Scale {} {
     if {abs($n / double($from) - 1) > 0.01} { set from $n; Loud }
     Ruler [expr {round($meters / $each)}]
     Strip
+}
+
+proc hud::Rests {} {
+    variable soon ""
+    if {[::lookout::chart overscale] > 1.05} { variable over " " }
+    Scale
 }
 
 proc hud::Loud {} {
