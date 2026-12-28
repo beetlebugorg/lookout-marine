@@ -145,7 +145,14 @@ if {$start eq "cut"} {
     until {[S work] eq "done"}
     page::close
     until {[on_chart] eq {US3CU1EF US4TE3W0 US4TE9X9} && [lindex [lookout::chart state] 0] eq "open"}
-    lookout::chart go -81.45 23.95 -zoom 12
+    # The app goes to its new charts by itself, so the test goes to its place after that.
+    proc there {} { expr {[lmap v [lrange [lookout::chart view] 0 2] { format %.2f $v }] eq {-81.45 23.95 12.00}} }
+    for {set i 0} {$i < 10 && ![there]} {incr i} {
+        lookout::chart go -81.45 23.95 -zoom 12
+        until {[there]} 3000
+        until 0 2000
+    }
+    check "the map is at the place" {[there]}
     proc Depth {status value args} { set ::depth [list $status [lmap x $value { dict getdef $x title "" }]] }
     # The names of what lies in the middle of the screen
     proc depth {} {
@@ -170,8 +177,7 @@ if {$start eq "cut"} {
     check "one new edition came, the other one did not" {[until {[S work] eq "running" && [S done] == 1}] && [S total] == 2}
     if {$start eq "stop"} { lookout::noaa stop } else { turn slow 0 }
     # A run with one lost file ends as done, and it counts the file.
-    until {[S work] ni {running none} && ![S preparing]} 60000
-    check "$start: the work ends as it must" {[list [S work] [S done] [S failed]] eq [dict get {stop {stopped 1 0} fails {done 1 1}} $start]}
+    check "$start: the work ends as it must" {[until {[S work] ni {running none} && ![S preparing]} 60000] && [list [S work] [S done] [S failed]] eq [dict get {stop {stopped 1 0} fails {done 1 1}} $start]}
     page::close
     #: test noaa.updates-4 {after a stop the map has the new editions that came}
     check "$start: a tap gives the new depths" {[until {"001.4 m\u20130003.8 m" in [depth]} 15000]}
