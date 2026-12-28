@@ -41,6 +41,8 @@ namespace eval chart {
     variable far {}
     variable due {}
     variable soon {}
+    # The place of the boat whose charts were looked for last, as LON LAT REACH
+    variable aboard {}
 }
 
 proc chart::choose {} {
@@ -135,6 +137,7 @@ proc chart::Line {round paths} {
     set soon ""
     set ::chart::rounds [expr {$round eq "" ? "" : [list $round]}]
     variable due ""
+    variable aboard ""
     variable far {}
     foreach p $paths { dict set far $p 1 }
 }
@@ -148,7 +151,29 @@ proc chart::Sooner {} {
     variable far
     variable due
     if {![Waits]} return
-    set view [::lookout::chart view]
+    Before [::lookout::chart view]
+}
+
+# Lookout looks ahead for dangers on the way of the boat, and a wide chart can miss a rock
+# that the detailed one has. So the charts around the boat come before the others too.
+proc chart::Aboard {} {
+    variable far
+    variable due
+    variable aboard
+    if {$far eq "" || $due ne "" || ![::lookout::chart waiting]} return
+    set boat [::lookout::boat position]
+    if {[dict get $boat state] ne "live"} return
+    set place [list [dict get $boat lon] [dict get $boat lat] 13]
+    # The way that Lookout looks ahead is much shorter than this.
+    if {$aboard ne "" && [Covers $aboard {*}[lrange $place 0 1] [expr {[Reach $place] / 2}]]} return
+    set aboard [Round $place]
+    Before $place
+}
+
+# The charts of the place VIEW leave the line.
+proc chart::Before {view} {
+    variable far
+    variable due
     lassign [Near $view [::lookout::library charts] [::lookout::library boxes]] near others
     # None is near, or all are.
     if {$others eq ""} return
