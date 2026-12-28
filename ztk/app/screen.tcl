@@ -225,6 +225,10 @@ proc screen::Glide {status at args} {
 
 # ---- The places
 
+# 1 on a phone, and on a window as low as that of a screen of 7 inches: the menu and the
+# pages have all of it.
+proc screen::small {} { variable wide; expr {!$wide || [winfo height .] < 600} }
+
 proc screen::layout {} {
     variable due
     # Many parts can ask in one turn.
@@ -345,7 +349,9 @@ proc screen::Place {} {
     # It goes down for a higher name, and not up again before its answer.
     lassign [Kept $w $h] most tight
     set named [expr {max($most, [pick::shown] ? 0 : [hud::whathigh])}]
-    set first [expr {$covered ? $y0 : $y0 + $gap + ($named > $::hud::size ? ($::hud::size - 40) / 2 + $named : $::hud::size)}]
+    # On a page that has all of a small window it leaves the title and the cross free.
+    set head [expr {$covered && [page::Large] ? [winfo reqheight .page.top] + $gap : 0}]
+    set first [expr {$covered ? $y0 + $head : $y0 + $gap + ($named > $::hud::size ? ($::hud::size - 40) / 2 + $named : $::hud::size)}]
     set middle [expr {$x1 - $x0}]
     set across [expr {min(620, $middle)}]
     # At the foot it stands above the parts that are in its way. An open page of a
@@ -429,7 +435,7 @@ proc screen::Place {} {
     set line [list $x $y0]
     if {[page::shown] || [pick::shown]} hold::close
     hold::stand $x0 $y0 $x1 $above
-    menu::stand $x0 $y0 $x1 $above
+    menu::stand $x0 $y0 $x1 $above $y1
     if {[page::shown]} { Page $x0 $y0 $x1 $y1 $w $h [expr {[alarm::low] || !$::hud::narrow ? $above : $above + $lift}] $under }
     hud::cross .chart -top [expr {$rest ? ($top > $first ? $top : $y0) : max($top, $y0 + $::hud::size)}] -bottom [expr {$h - $above - $lift}]
     # In a low window the report stands beside the cross. The line is no wider than
@@ -507,7 +513,8 @@ proc screen::Picture {x0 x1 low} {
 # The credit of an online chart: above LOW, or above the label of the picture.
 proc screen::Credit {x0 x1 low} {
     variable gap
-    if {[.credit cget -text] eq ""} { place forget .credit; return }
+    # A page that has all of a small window leaves no chart to say the credit of.
+    if {[.credit cget -text] eq "" || ([page::shown] && [page::Large])} { place forget .credit; return }
     if {[winfo manager .picture] ne ""} { set low [expr {min($low, [dict get [place info .picture] -y] - [winfo reqheight .picture] - $gap)}] }
     # The buttons at the right stay free.
     .credit configure -wraplength [expr {max(120, min(360, $x1 - $x0 - $::hud::size - 2 * $gap))}]
@@ -537,7 +544,10 @@ proc screen::Page {x0 y0 x1 y1 w h above under} {
         # room to read above the bar, so the page goes over it.
         set width [expr {min($x1 - $x0, [lindex $::page::trail 0 0] eq "Settings" ? 680 : 480)}]
         set top [expr {$under > $y0 + $::hud::size ? $under : $y0}]
-        page::Place [expr {$x1 - $width}] $top $width [expr {($h < 600 && [letters::huge] ? $y1 : $above) - $top}] 1
+        # A page that needs the room has all of a low window.
+        if {[page::Large]} { page::Place $x0 $y0 [expr {$x1 - $x0}] [expr {$y1 - $y0}] 1 } else {
+            page::Place [expr {$x1 - $width}] $top $width [expr {($h < 600 && [letters::huge] ? $y1 : $above) - $top}] 1
+        }
         set left [expr {[dict get [place info .page] -x] - 8}]
         # What stands at the left edge goes when the page would cut it: half a scale
         # says nothing
@@ -559,10 +569,10 @@ proc screen::Page {x0 y0 x1 y1 w h above under} {
         # A part of the chart shows above it. The sheet has the edges of the bar
         # that it comes out of, so it only grows up, and not to the sides.
         # It ends at the bar, so speed, course, and depth stay in sight.
-        set top [expr {max($under, $y0 + 40)}]
+        set top [expr {[page::Large] ? $y0 : max($under, $y0 + 40)}]
         # With the largest text the bar would leave no room to read, so the sheet goes
         # over it.
-        set end [expr {$keys || [letters::huge] ? $y1 : $above}]
+        set end [expr {$keys || [letters::huge] || [page::Large] ? $y1 : $above}]
         page::Place $x0 $top [expr {$x1 - $x0}] [expr {$end - $top}] 0
         foreach part {.compass .picture} { Gone $part }
     }
@@ -752,7 +762,7 @@ proc screen::beside {} {
     variable edge
     variable gap
     variable wide
-    if {!$wide} { return "" }
+    if {!$wide || [page::Large]} { return "" }
     # The page stands at the right. A report needs 370 points at its left, beside
     # the compass. The answer is where that room ends.
     set x [expr {[dict get [place info .page] -x] - $gap}]

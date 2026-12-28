@@ -106,7 +106,8 @@ test hud.no-gps-1 {a silent source says for how long, and shows no old position}
     # The line is a text, and the button for it is one of the buttons above it.
     drive::choose Menu "Boat data"
     lappend out [page::at]
-    page::back
+    page::close
+    drive::Settle
     set ::core::fix {state live lon -76.4596 lat 38.9671}
     core::tell Boat
     lappend out [fix] [lindex [ztk::announce] end] [drive::sees "Back to boat"]
@@ -1017,17 +1018,29 @@ test page.parts-1 {24 charts beside 7,060 others have a part that a person can s
     list [expr {[lindex $wide 0] >= 4}] [expr {abs([tcl::mathop::+ {*}$wide] - [winfo width $bars]) <= 3}] [winfo ismapped $bars.p1] [dict get [ztk::accessible $bars] -name]
 } -result {1 1 0 {Overview 24, Harbor 7060}}
 
-test page.close-1 {a press beside an open page closes it and moves nothing, and the next press moves the chart} -body {
+# A page of a small window has all of it, so there is no place beside it.
+test page.close-0 {a press at the top of a page of a phone does not come to the chart} -body {
     screen_on phone objects [list $::buoy]
     page::open "Boat data"
     drive::Settle
+    tap 200 20
+    set out [list [winfo exists .page] [llength [core::calls {chart go *}]]]
+    page::close
+    drive::Settle
+    tap 200 100
+    lappend out [winfo exists .page] [llength [core::calls {chart go *}]]
+} -result {1 0 0 1}
+
+test page.close-1 {beside a page of a wide window the chart moves, and the page stays} -body {
+    screen_on computer objects [list $::buoy]
+    page::open "Boat data"
+    drive::Settle
     set out [winfo exists .page]
-    # The chart shows above the page, and in no other place of a phone.
     tap 200 20
     lappend out [winfo exists .page] [llength [core::calls {chart go *}]]
     tap 200 100
     lappend out [llength [core::calls {chart go *}]]
-} -result {1 0 0 1}
+} -result {1 1 1 2}
 
 test pick.keys-1 {Escape closes the report} -body {
     screen_on computer objects [list $::buoy]
@@ -1564,6 +1577,29 @@ test alarm.place-2 {the banner does not go away from under a finger} -body {
     wait 4300
     lappend out [lindex [stands] 0]
 } -result {top foot}
+
+test alarm.page-1 {an alarm over an open page leaves the arrow, the title, and the cross of it free, and OK too} -body {
+    set bad {}
+    foreach {device size} {phone 390x844 phone 320x568 phone 667x375 computer 800x480 computer 844x390 computer 1280x800} {
+        foreach page {Settings Waters} {
+            screen_on $device
+            wm geometry . $size
+            drive::Settle
+            page::open Charts
+            page::go $page
+            drive::Settle
+            set ::core::alerts [list [danger 1 alarm]]
+            core::tell Alerts
+            drive::Settle
+            update
+            foreach w {.page.top.back .page.top.title .page.top.close .alert.r1.ok} {
+                set at [winfo containing [expr {[winfo rootx $w] + [winfo width $w] / 2}] [expr {[winfo rooty $w] + [winfo height $w] / 2}]]
+                if {$at ne $w} { lappend bad "$size $page $w is under $at" }
+            }
+        }
+    }
+    join $bad \n
+} -result {}
 
 test alarm.place-3 {a second alarm does not move the OK of the first one, and "no sound" is the last line} -body {
     set out {}
@@ -3947,7 +3983,7 @@ test library.lacks-1 {a chart that lacks an update is named on the page, on the 
     set out
 } -result {{Old charts can miss a danger} {3 charts, 2 MB. 1 chart lacks an update} 1 {} {}}
 
-test library.count-1 {beside a page of a wide window a person sees the count, and above a page of a phone too} -body {
+test library.count-1 {beside a page of a wide window a person sees the count, and on a phone after the page} -body {
     set out {}
     foreach {form size} {computer 1280x800 computer 1024x600 phone 390x844} {
         screen_on $form
@@ -3957,11 +3993,13 @@ test library.count-1 {beside a page of a wide window a person sees the count, an
         drive::Settle
         lappend out [strip] [drive::sees "Preparing charts, 120 of 490"] [wrong]
         page::close
+        drive::Settle
+        if {$form eq "phone"} { lappend out [drive::sees "Preparing charts, 120 of 490"] }
         hud::status ready ""
         drive::Settle
     }
     set out
-} -result {{Preparing charts, 120 of 490} 1 {} {Preparing charts, 120 of 490} 1 {} {Preparing charts, 120 of 490} 1 {}}
+} -result {{Preparing charts, 120 of 490} 1 {} {Preparing charts, 120 of 490} 1 {} {Preparing charts, 120 of 490} 0 {} 1}
 
 test library.old-1 {a chart of an older Lookout says so at the top and on its page, as long as it is on} -body {
     set out {}

@@ -25,6 +25,8 @@ namespace eval noaa {
     variable seen {0 0}
     # The water that a person ordered last, to look at when its charts are here
     variable aim ""
+    # The water of the place that the chart shows when the page opens
+    variable near ""
     variable about {
         d1 "Maine to New Jersey" d5 "New Jersey to North Carolina" d7 "South Carolina to Florida, Puerto Rico"
         d8 "Florida to Texas, and the rivers" d9 "All five, and the St Lawrence" d11 "The whole coast"
@@ -35,6 +37,7 @@ namespace eval noaa {
 
 page::define Waters noaa::Page noaa::Title
 page::define Terms noaa::Terms noaa::Title
+lappend ::page::parts Waters
 
 proc noaa::Title {} { return "Charts from NOAA" }
 
@@ -62,6 +65,7 @@ proc noaa::open {} {
 proc noaa::Look {} {
     variable picked
     variable touched
+    variable near [Near]
     set s [::lookout::noaa state]
     # The core calls a water chosen when all of its charts are here or on their way.
     # A choice of this person stays while the app works on it.
@@ -149,12 +153,13 @@ proc noaa::Page {} {
     foreach set [::lookout::library list] {
         if {[dict get $set noaa] && ![Busy $s]} { charts::Lacking $set {Press "Get all of them again" at the end of the page} }
     }
-    looks::Switch $s
+    set split [page::Split]
+    if {!$split} { looks::Switch $s }
     page::head "Get a water before you leave"
-    lassign [page::own map] w new
+    lassign [expr {$split ? [page::beside map] : [page::own map]}] w new
     if {$new} { Map $w }
     Marks $w
-    foreach r [::lookout::noaa regions] {
+    foreach r [Nearest] {
         set id [dict get $r id]
         set n [expr {[dict exists $s waters $id] ? [dict get $s waters $id here] : 0}]
         set sub [expr {[dict exists $about $id] ? [dict get $about $id] : ""}]
@@ -162,6 +167,7 @@ proc noaa::Page {} {
         if {$n} { set sub "[charts::Count $n chart] here" }
         page::on [dict get $r name] $sub [expr {$id in $picked}] [list noaa::Pick $id]
     }
+    if {$split} { looks::Switch $s }
     if {[here]} {
         page::head "Look for new editions"
         page::pick "" "" {never Never start "Each start" daily "Each day"} [dict get $s check] {::lookout::noaa check}
@@ -170,6 +176,25 @@ proc noaa::Page {} {
     }
     page::foot
     Foot $s
+}
+
+# The water at the place of the chart is the first one, and the others keep their order:
+# a person mostly wants the charts of where the boat is.
+proc noaa::Nearest {} {
+    variable near
+    set all [::lookout::noaa regions]
+    if {$near eq ""} { return $all }
+    set first [lsearch -all -inline -index [lsearch [lindex $all 0] id]+1 -exact $all $near]
+    list {*}$first {*}[lmap r $all { if {[dict get $r id] eq $near} continue; set r }]
+}
+# The water with the middle of the chart in its box
+proc noaa::Near {} {
+    lassign [::lookout::chart view] lon lat
+    if {![string is double -strict $lon] || ![string is double -strict $lat]} { return "" }
+    foreach r [::lookout::noaa regions] {
+        lassign [dict get $r box] west south east north
+        if {$lon >= $west && $lon <= $east && $lat >= $south && $lat <= $north} { return [dict get $r id] }
+    }
 }
 
 proc noaa::Looked {s} {
@@ -389,6 +414,9 @@ proc noaa::Progress {} {
 # ---- The map: the coast in the colors of the chart, and a box for each water
 
 proc noaa::Map {w} {
+    # A map beside the rows has the same path each time.
+    variable laid
+    unset -nocomplain laid($w)
     foreach part {states alaska hawaii} {
         canvas $w.$part -width 10 -height 10 -highlightthickness 0 -borderwidth 0
         dict with ::noaa::coast $part {}
@@ -415,11 +443,17 @@ proc noaa::Map {w} {
 proc noaa::Lay {w} {
     variable coast
     variable laid
-    set wide [expr {[winfo width .page.view] - 40}]
+    # Beside the rows it has half of the page, and as much as its height allows.
+    set beside [expr {$w eq ".page.beside"}]
+    # The page can be on its way: the map has the size of the end from the first picture on.
+    set at [expr {$beside ? [motion::at .page] : ""}]
+    if {$beside && ($at eq "" || [dict get $at -height] eq "")} return
+    set wide [expr {$beside ? min([dict get $at -width] * 49 / 100, ([dict get $at -height] - [winfo reqheight .page.top] - [winfo reqheight .page.foot] - 40) * 1000 / [dict get $coast states high]) : [winfo width .page.view] - 40}]
     if {$wide < 100 || ([info exists laid($w)] && $laid($w) == $wide)} return
     set laid($w) $wide
     set high [expr {round([dict get $coast states high] * $wide / 1000.0)}]
     $w configure -height [expr {$high + 14}]
+    if {$beside} { $w configure -width [expr {$wide + 20}] }
     # Alaska and Hawaii stand where the map has Mexico and the sea, below California and
     # left of the Gulf, so they cover no water.
     set small [expr {round($high * .28)}]
