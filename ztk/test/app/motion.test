@@ -597,3 +597,29 @@ test motion.beside-3 {beside an open page they follow a window of another size a
     update
     expr {$was - [winfo rootx .compass]}
 } -cleanup { rest; drive::device computer; set ::motion::way soft } -result 60
+
+test motion.large-1 {a page that takes the whole of a small window comes there, also when a second layout runs inside the first one} -setup { moving computer; wm geometry . 800x480; drive::Settle; set ::motion::way grow } -body {
+    set out {}
+    foreach nested {0 1} {
+        page::open Charts
+        drive::Settle
+        wait 700
+        if {$nested} { trace add execution page::Place enter {apply {{args} { trace remove execution page::Place enter [lindex [trace info execution page::Place] 0 1]; after idle screen::Layout }}} }
+        page::go Waters
+        update idletasks
+        # Where it goes, right after the press
+        lappend out [dict get [motion::at .page] -width]
+        wait 0
+        for {set i 0} {$i < 80 && [motion::part .page] < 1} {incr i} { wait 20 }
+        wait 300
+        lassign [box .page] x0 y0 x1 y1
+        lappend out [expr {$x1 - $x0 > 700 && $y1 - $y0 > 440}]
+        page::back
+        for {set i 0} {$i < 80 && [motion::part .page] < 1} {incr i} { wait 20 }
+        wait 300
+        lappend out [page::at] [expr {[winfo width .page] < 500}]
+        page::close
+        wait 700
+    }
+    set out
+} -cleanup { rest; drive::device phone } -result {788 1 Charts 1 788 1 Charts 1}

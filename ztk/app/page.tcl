@@ -403,7 +403,9 @@ proc page::Place {x y width height is} {
     # points at most above the bar, so that a part of the chart stays in sight. A
     # short page has free room at its end.
     set high [expr {$sheet && ![letters::huge] && ![Large] ? min($height, 720) : $height}]
-    place .page -y [expr {$sheet ? $y + $height - $high : $y}] -height $high
+    # All four sides again: a layout can run inside `update` above, and then the page stands
+    # at the start of its way already.
+    place .page -x $x -y [expr {$sheet ? $y + $height - $high : $y}] -width $width -height $high
     motion::in .page [expr {$sheet ? "sheet" : "side"}]
     menu::Fly
 }
