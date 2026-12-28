@@ -123,6 +123,8 @@ set report [open [file join $out found.tsv] w]
 foreach a $acts {
     lassign $a name words before do ms chart
     if {[llength $only] && $name ni $only} continue
+    # When the app stops here, walk.sh says in which interaction.
+    set f [open [file join $out now.txt] w]; puts $f $name; close $f
     # First the numbers, with nothing else that takes time.
     if {[catch { uplevel #0 $before; wait 300 } why]} { puts $report "$name\t$words\tnot tried\t$why"; puts "$name: not tried: $why"; continue }
     smooth::start

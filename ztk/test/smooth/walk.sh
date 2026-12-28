@@ -9,6 +9,9 @@
 # it makes no pictures, it does each interaction that is other than the golden twice
 # more, and it ends with 1 only for what is other in all three. ZTK_HEADLESS= shows the
 # window, for the true rate of pictures.
+#
+# When the app stops on a fault, FOLDER/stopped-DATE.txt has the interaction and all that
+# the app said, with the place of the fault.
 set -eu
 mine=$(cd "$(dirname "$0")" && pwd)
 app=$1 size=${2:-390x844} out=${3:-$mine/out}
@@ -27,7 +30,15 @@ walk() {
     export HOME="$t/home-$runs" XDG_CONFIG_HOME="$t/home-$runs/config" XDG_DATA_HOME="$t/home-$runs/data"
     mkdir "$HOME"
     # shellcheck disable=SC2086 # -window or nothing
-    "$app" "$mine/walk.tcl" "$size" "$1" $window "-near=$t/near" $2
+    ended=0
+    "$app" "$mine/walk.tcl" "$size" "$1" $window "-near=$t/near" $2 2>"$t/errors" || ended=$?
+    cat "$t/errors" >&2
+    [ $ended -ne 0 ] || return 0
+    # The app stopped. What it said stays, also when the next run writes this folder anew.
+    kept="$1/stopped-$(date +%Y%m%d-%H%M%S).txt"
+    { echo "the app ended with $ended at $size, in: $(cat "$1/now.txt" 2>/dev/null)"; cat "$t/errors"; } > "$kept"
+    echo "the app ended with $ended in: $(cat "$1/now.txt" 2>/dev/null). What it said: $kept" >&2
+    exit $ended
 }
 export LOOKOUT_NMEA="127.0.0.1:$port"
 # A script of the app sees no environment, so the recorder gets a word for a true window.
