@@ -947,6 +947,8 @@ pub const Lookout = struct {
     again: std.ArrayList(struct { path: []u8, at: @TypeOf(clock.ticksMs()) }) = .empty,
     /// The failures of the tiles that `dropFailed` has looked at.
     failures_seen: u32 = 0,
+    /// A chart that failed stays open, as it is the only one. Its next good tile ends that.
+    fails_alone: bool = false,
     /// The aux handles already opened, by cell name. Opened on first ask.
     aux: std.StringHashMapUnmanaged(?*cc.tile57_aux) = .empty,
     compose: ?*cc.tile57_compose = null, // set once the partition is built
@@ -1973,6 +1975,7 @@ pub const Lookout = struct {
     /// as without it there is nothing to compose.
     fn dropFailed(self: *Lookout) void {
         if (self.loading or self.recomposing or self.adding) return;
+        if (self.fails_alone) self.noteWorks();
         const failures = self.ct.tiles.failed();
         if (failures == self.failures_seen) return;
         self.failures_seen = failures;
@@ -1993,7 +1996,10 @@ pub const Lookout = struct {
             }
             const slot: Slot = .{ .err = err };
             self.noteRefused(path, slot.why());
-            if (self.charts.items.len == 1) return;
+            if (self.charts.items.len == 1) {
+                self.fails_alone = true;
+                return;
+            }
             self.dropped.ensureUnusedCapacity(self.alloc, 1) catch return;
             for (self.refused.items) |*f| if (std.mem.eql(u8, f.path, path)) {
                 f.place = placeOfChart(self.charts.items[i]);
@@ -2006,6 +2012,21 @@ pub const Lookout = struct {
             left = true;
         }
         if (left) self.recompose();
+    }
+
+    /// The engine reads the file of a chart again by itself, so one that is back draws with
+    /// no new failure. It leaves the list of `chartRefused` then.
+    fn noteWorks(self: *Lookout) void {
+        self.fails_alone = false;
+        for (self.charts.items, 0..) |chart, i| {
+            const path = self.chartPath(i) orelse return;
+            const listed = for (self.refused.items) |f| {
+                if (std.mem.eql(u8, f.path, path)) break true;
+            } else false;
+            if (!listed) continue;
+            var err = std.mem.zeroes(cc.tile57_error);
+            if (cc.tile57_chart_tiles_status(chart, &err) == cc.TILE57_OK) self.noteOpened(path) else self.fails_alone = true;
+        }
     }
 
     const again_ms = 10_000;
