@@ -116,6 +116,7 @@ proc page::back {} {
 
 proc page::close {} {
     if {![shown]} return
+    if {[winfo ismapped .bar.turn]} { motion::from .page .bar.turn }
     motion::out .page { array unset ::page::value }
     variable trail {}
     variable rows {}
@@ -254,6 +255,9 @@ proc page::Fill {} {
         ztk::accessible .page.top.close -name [expr {$word eq "" ? "Close" : $word}]
     }
     if {[.page.top.title cget -text] ne $name} { .page.top.title configure -text $name }
+    # The first page has the sign of its button in the menu.
+    set sign [expr {$deep ? "" : [dict getdef {Charts charts "Boat data" signal Settings settings Table ships} [lindex $trail 0 0] ""]}]
+    .page.top.title configure -image [expr {$sign eq "" ? "" : "icon-$sign"}] -compound left
     # The sign of the button begins where the words of the rows begin.
     if {$deep} { pack .page.top.back -side left -before .page.top.title } else { pack forget .page.top.back }
     pack configure .page.top.title -padx [list [expr {$deep ? 4 : 19}] 4]

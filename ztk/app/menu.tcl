@@ -41,7 +41,10 @@ proc menu::Card {} {
     hold::close
     if {[pick::shown]} pick::close
     if {[here::shown] || [winfo exists .goto]} { goto::close }
+    # A page that covers the chart is done when a person opens the menu again.
+    if {[page::shown] && [screen::beside] eq ""} page::close
     motion::end .menucard
+    motion::from .menucard .bar.turn
     set night [expr {[::lookout::mariner get scheme] ne "day"}]
     set lines [list \
         {goto place "Go to a place" ships ships "Ships around you" fit fit "Show all charts"} \
@@ -63,7 +66,7 @@ proc menu::Card {} {
         set column 0
         foreach {id icon text} $line {
             set b .menucard.$id
-            button $b -image icon-$icon -text $text -compound top -command [list menu::Do [dict get $does $id]]
+            button $b -image icon-$icon -text $text -compound top -command [list menu::Do $id [dict get $does $id]]
             ztk::class $b add nav
             if {$id in {fit scale} && ![commands::can $id]} { $b configure -state disabled }
             grid $b -row $row -column $column -sticky nsew -padx 2 -pady 3
@@ -76,7 +79,21 @@ proc menu::Card {} {
     if {!$::app::finger} { focus .menucard.goto }
 }
 
-proc menu::Do {command} { close; uplevel #0 $command }
+# What a button opens grows out of that button. A page ends at the same corner as the
+# card and is larger, so the card stays below it until the page covers it.
+proc menu::Do {id command} {
+    set b .menucard.$id
+    switch $id {
+        ships - charts - boat - settings {
+            motion::end .page
+            motion::from .page $b
+            motion::stay .menucard
+        }
+        goto - scale { motion::end .goto; motion::from .goto $b; close }
+        default close
+    }
+    uplevel #0 $command
+}
 
 proc menu::close {} {
     if {![shown]} return
@@ -92,7 +109,7 @@ proc menu::stand {left top right bottom} {
     foreach b [winfo children .menucard] { if {[winfo class $b] eq "Button"} { $b configure -wraplength [expr {$width / 3 - 16}] } }
     update idletasks
     set bottom [expr {max($bottom, $top + [winfo reqheight .menucard])}]
-    place .menucard -x $right -y $bottom -anchor se -width $width
+    place .menucard -x $right -y $bottom -anchor se -width $width -height [winfo reqheight .menucard]
     raise .menucard
     if {[winfo exists .alert]} { raise .alert }
     motion::in .menucard card

@@ -170,6 +170,7 @@ proc screen::Moved {} {
     if {$::pick::homing} { motion::end .report }
     hold::close
     menu::close
+    if {[page::shown] && [beside] eq ""} page::close
     if {[here::shown]} goto::close
     if {[aim::shows]} pick::close
 }
@@ -409,9 +410,10 @@ proc screen::Place {} {
             foreach b [winfo children $panel.do] { letters::whole $b [expr {($room - 48) / 2 - 6}] 17 }
             place $panel -x $x0 -y [expr {[letters::huge] ? $y1 : $above}] -anchor sw -width $room
         } else {
-            place $panel -x $center -y $under -anchor n -width $room
+            place $panel -x $center -y $under -anchor n -width $room -height {}
             Above $panel $under $h
         }
+        if {[dict exists $::motion::froms $panel]} { motion::in $panel from }
         raise $panel
         if {[winfo exists .alert]} { raise .alert }
     }

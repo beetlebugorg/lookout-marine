@@ -11,6 +11,9 @@
 #                             has the same corner, and goes back into it
 #   motion::out W ?SCRIPT?    W goes the same way back, and is destroyed then.
 #                             SCRIPT runs after that
+#   motion::from W PART       W grows out of the part PART, or goes back into it. Call
+#                             it before `in` or `out`. What a press opens comes out
+#                             of what was pressed (Jeremy, 2026-12-28)
 #   motion::here W            1 when W exists and is not on its way out. Ask this,
 #                             and not `winfo exists`, for a part that goes
 #   motion::end W             ends the way out of W at once
@@ -103,6 +106,8 @@ namespace eval motion {
     variable came {}
     # W to the size {WIDTH HEIGHT} of the part that it grows out of
     variable starts {}
+    # W to the box {LEFT TOP RIGHT BOTTOM} that it grows out of
+    variable froms {}
     variable there {}
     variable still 0
     # The press on a handle: its y, the place of the sheet, and the time and the y
@@ -122,6 +127,7 @@ proc motion::begin {} {
     variable cards {}
     variable came {}
     variable starts {}
+    variable froms {}
     variable thrown 0
     variable plain {}
     variable slow 0
@@ -339,8 +345,8 @@ proc motion::Setting {} {
 
 # 1 for a card that fades. ztk fades each part of it by itself, so the style has
 # a rule for all of them, and the text of a report fades by its color.
-proc motion::Soft {w form} { variable way; variable plain; expr {$form eq "card" || ($form ne "fade" && ($way eq "soft" || $w in $plain))} }
-proc motion::Grows {w form} { variable way; variable plain; expr {$way eq "grow" && $form ni {fade card} && $w ni $plain} }
+proc motion::Soft {w form} { variable way; variable plain; expr {$form eq "card" || ($form ni {fade from} && ($way eq "soft" || $w in $plain))} }
+proc motion::Grows {w form} { variable way; variable plain; expr {$form eq "from" || ($way eq "grow" && $form ni {fade card} && $w ni $plain)} }
 
 # Counts the pictures of the card W for MS milliseconds, and says then if the
 # computer is slow. The first one also makes the card, so it does not count.
@@ -437,7 +443,44 @@ proc motion::Away {w form} {
     return m-low[expr {min($steps, max(1, int(ceil($high / double($step)))))}]
 }
 
+proc motion::from {w part} {
+    variable froms
+    variable came
+    if {![winfo exists $part] || ![winfo ismapped $part]} return
+    set x [expr {[winfo rootx $part] - [winfo rootx .]}]
+    set y [expr {[winfo rooty $part] - [winfo rooty .]}]
+    dict set froms $w [list $x $y [expr {$x + [winfo width $part]}] [expr {$y + [winfo height $part]}]]
+    if {[dict exists $came $w]} { dict set came $w from }
+}
+
+# The box {LEFT TOP RIGHT BOTTOM} of W with the options AT of `place`
+proc motion::Box {w at} {
+    set wide [dict get $at -width]
+    set high [dict get $at -height]
+    if {$wide eq ""} { set wide [winfo reqwidth $w] }
+    if {$high eq ""} { set high [winfo reqheight $w] }
+    set x [dict get $at -x]
+    set y [dict get $at -y]
+    switch [dict get $at -anchor] {
+        n { set x [expr {$x - $wide / 2}] }
+        ne { incr x -$wide }
+        se { incr x -$wide; incr y -$high }
+        sw { incr y -$high }
+    }
+    list $x $y [expr {$x + $wide}] [expr {$y + $high}]
+}
+
+# Milliseconds for the way of W. A card is small, so it needs less.
+proc motion::Time {w to} {
+    variable rise
+    variable shrink
+    set ms [expr {$to > 0 ? $rise : $shrink}]
+    expr {$w eq ".menucard" ? $ms * 2 / 3 : $ms}
+}
+
 proc motion::in {w form {from ""}} {
+    variable froms
+    if {[dict exists $froms $w]} { set form from }
     variable starts
     # Its size now, as the part goes when W is there.
     if {$from eq ""} { dict unset starts $w } elseif {[size $from] ne ""} { dict set starts $w [size $from] }
@@ -520,12 +563,27 @@ proc motion::Free {w} {
     bindtags $w {LookoutChart all}
 }
 
+# W stays where it is until the part that comes covers it, and takes no press.
+proc motion::stay {w} {
+    variable going
+    variable rise
+    if {![here $w]} return
+    if {[less]} { dict set going $w ""; end $w; return }
+    dict set going $w ""
+    if {[string match $w.* [focus]]} { focus . }
+    Free $w
+    after [expr {$rise + 40}] [list motion::Over $w [winfo id $w]]
+}
+
 proc motion::Over {w id} { if {[winfo exists $w] && [winfo id $w] eq $id} { end $w } }
 
 proc motion::end {w} {
     variable came
     variable going
     variable cards
+    variable froms
+    # A part that is not made yet keeps its start.
+    if {[dict exists $came $w]} { dict unset froms $w }
     dict unset came $w
     dict unset cards $w
     variable thrown 0
@@ -629,7 +687,7 @@ proc motion::Step {w id} {
         dict unset cards $w fresh
         dict set cards $w since [Now]
     } else {
-        dict set cards $w since [expr {$since + [Slow $seen [expr {$to > 0 ? $rise : $shrink}]]}]
+        dict set cards $w since [expr {$since + [Slow $seen [Time $w $to]]}]
     }
     dict set cards $w seen [Now]
     Edge $w
@@ -648,7 +706,7 @@ proc motion::Part {w} {
     variable rise
     variable shrink
     dict with cards $w {}
-    set t [expr {min(1.0, ([Now] - $since) / double($to > 0 ? $rise : $shrink))}]
+    set t [expr {min(1.0, ([Now] - $since) / double([Time $w $to]))}]
     if {$t == 1} { return $to }
     variable thrown
     set e [expr {$to > 0 || $thrown ? 1 - (1 - $t) ** 3 : $t < .5 ? 2 * $t * $t : 1 - 2 * (1 - $t) ** 2}]
@@ -666,6 +724,13 @@ proc motion::Edge {w {p ""}} {
     set at [dict get $cards $w place]
     if {$p eq ""} { set p [Part $w] }
     dict set cards $w part $p
+    if {[dict get $came $w] eq "from"} {
+        variable froms
+        lassign [lmap a [dict get $froms $w] b [Box $w $at] { expr {round($a + ($b - $a) * $p)} }] left top right bottom
+        place $w -anchor nw -x $left -y $top -width [expr {max(1, $right - $left)}] -height [expr {max(1, $bottom - $top)}]
+        dict set cards $w last [place info $w]
+        return
+    }
     if {[dict get $came $w] eq "line"} {
         # The corner at the left stays, and the other one goes.
         set first [dict getdef $starts $w {120 40}]
@@ -710,7 +775,27 @@ proc motion::Freeze {w} {
     }
     set row ""
     lassign [grid size $w] columns rows
+    if {[dict getdef $came $w ""] eq "from"} {
+        # The columns have the width of the end from the first picture on.
+        lassign [Box $w [dict get $cards $w place]] left top right bottom
+        set room [expr {$right - $left - 2}]
+        set cols {}
+        for {set i 0} {$i < $columns} {incr i} {
+            if {[grid columnconfigure $w $i -weight] > 0} { lappend cols $i; continue }
+            set most 0
+            foreach c [grid slaves $w -column $i] {
+                set info [grid info $c]
+                if {[dict get $info -columnspan] > 1} continue
+                set pad [dict get $info -padx]
+                set most [expr {max($most, [winfo reqwidth $c] + [lindex $pad 0] + [lindex $pad end])}]
+            }
+            incr room -$most
+        }
+        foreach i $cols { grid columnconfigure $w $i -weight 0 -minsize [expr {max(1, $room / [llength $cols])}] }
+        dict set cards $w cols $cols
+    }
     set free [dict get $cards $w place -height]
+    if {$free eq ""} { set free [winfo reqheight $w] }
     for {set i 0} {$i < $rows} {incr i} {
         if {[grid rowconfigure $w $i -weight] > 0} { set row $i; continue }
         set high 0
@@ -733,6 +818,7 @@ proc motion::Scrolls {w row} { lmap c [grid slaves $w -row $row] { if {[winfo cl
 
 proc motion::Thaw {w} {
     variable cards
+    foreach i [dict getdef [dict get $cards $w] cols ""] { grid columnconfigure $w $i -weight 1 -minsize 0 }
     set row [dict get $cards $w row]
     if {$row ne ""} {
         grid rowconfigure $w $row -weight 1 -minsize 0
