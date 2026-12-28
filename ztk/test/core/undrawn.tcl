@@ -49,6 +49,7 @@ proc plate {} { expr {[lookout::mariner shown] eq "day" ? "#ffffff" : "#0d1215"}
 lookout::chart open [list $cell]
 if {$gone eq "bad"} {
     lookout::mariner set scheme day
+    until {[lindex [lookout::chart state] 0] eq "open"}
     lookout::chart go -76.4767 38.9736 -scale 12000 -ease false
     check "bad: the ground is gray" [until {[share #dfe2e5] > 0.4}]
     until {![lookout::chart building]}
@@ -59,8 +60,9 @@ if {$gone eq "bad"} {
 }
 if {$gone ne ""} {
     lookout::mariner set scheme day
-    lookout::chart go -76.4767 38.9736 -scale 12000 -ease false
+    # The first chart of a new home brings its own view when it opens.
     until {[lindex [lookout::chart state] 0] eq "open"}
+    lookout::chart go -76.4767 38.9736 -scale 12000 -ease false
     file rename $cell $cell.kept
     check "gone: the ground is gray" [until {[share #dfe2e5] > 0.6}]
     until {![lookout::chart building]}
