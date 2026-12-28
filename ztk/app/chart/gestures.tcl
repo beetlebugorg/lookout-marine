@@ -45,6 +45,10 @@ namespace eval chart {
     variable recent 100
     variable slowest 120
     variable still 40
+    # A finger rolls a little while it lifts, and that is fast. A hand that was never
+    # this far from where it came down throws nothing.
+    variable throw 30
+    variable farthest 0
     # When the event of now happened, by the clock of the system, or 0 when it has no time
     variable when 0
     # The glide of the core: it loses its speed with this time, and ends at 12
@@ -231,6 +235,7 @@ proc chart::Down {id x y} {
             set start [list $x $y]
             set last $start
             set trail {}
+            variable farthest 0
             # A finger that stops a glide is no tap. On a long way to another place
             # the screen still shows the old one, so it is none there either.
             set trip [::lookout::chart trip]
@@ -285,6 +290,10 @@ proc chart::Move {id x y} {
 proc chart::Drag {x y} {
     variable last
     variable trail
+    variable start
+    variable farthest
+    lassign $start x0 y0
+    set farthest [expr {max($farthest, hypot($x - $x0, $y - $y0))}]
     lassign $last x0 y0
     ::lookout::chart pan [expr {$x - $x0}] [expr {$y - $y0}]
     set last [list $x $y]
@@ -335,7 +344,9 @@ proc chart::Fling {x y} {
     variable glide
     variable coast
     variable still
-    if {$trail eq ""} return
+    variable throw
+    variable farthest
+    if {$trail eq "" || $farthest < $throw} return
     set now [When]
     # The places come one after the other while a hand moves, and stop with it.
     set end [lindex $trail end-2]
