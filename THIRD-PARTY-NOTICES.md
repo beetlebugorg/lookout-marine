@@ -19,7 +19,7 @@ in [android/](android/).
 The S-57, S-101 and raster chart engine.
 
 - License: MIT
-- Commit: `7995d71035d1f9527b414c6ec3765b5947750106`
+- Commit: `4acd503a1e059f3c1f2277baee4db1d54c9d0abc`
 - Copyright: © 2026 Jeremy Collins
 - Pinned in: `build.zig.zon`
 - Upstream: <https://github.com/beetlebugorg/tile57>
