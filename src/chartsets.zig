@@ -98,8 +98,8 @@ const Openable = struct {
     stale: bool = false,
     /// An older engine made it.
     outdated: bool = false,
-    /// West, south, east, north, of a chart that draws from its own file: such a one
-    /// takes time to open, so those near the view go first.
+    /// West, south, east, north. The charts near the view open first: one that draws
+    /// from its own file takes time to open, and of the prepared ones there are thousands.
     box: ?[4]f64 = null,
 
     /// True when this chart should replace `other` in the composed list.
@@ -963,7 +963,7 @@ pub const Sets = struct {
     }
 
     /// West, south, east, north of each chart of `compose`, in its order. Four times
-    /// NaN for a chart that opens at once, and for one whose place is not known.
+    /// NaN for one whose place is not known, which opens with those near the view.
     pub fn composeBoxes(self: *Sets) []const [4]f64 {
         const n = self.compose().len;
         self.mu.lock();
@@ -1081,7 +1081,7 @@ pub const Sets = struct {
             .update = id.update,
             .stale = stale,
             .outdated = c.facts.outdated,
-            .box = if (c.kind == .source) c.facts.bounds else null,
+            .box = c.facts.bounds,
         };
     }
 
@@ -2185,6 +2185,33 @@ fn editionByFolder(
         .edition = edition,
     }) catch return false;
     return true;
+}
+
+/// Two prepared charts, and the engine knows the place of one.
+fn twoPrepared(_: ?*anyopaque, alloc: std.mem.Allocator, path: []const u8, out: *std.ArrayList(library.InventoryRow)) bool {
+    for ([_][]const u8{ "US5MD1MC", "US5MD1NC" }, [_]?[4]f64{ .{ -76.6, 38.9, -76.4, 39.0 }, null }) |name, bounds| out.append(alloc, .{
+        .path = std.fmt.allocPrint(alloc, "{s}/{s}.pmtiles", .{ path, name }) catch return false,
+        .name = alloc.dupe(u8, name) catch return false,
+        .kind = .baked,
+        .bytes = 900,
+        .bounds = bounds,
+    }) catch return false;
+    return true;
+}
+
+test "a prepared chart has its place, so the ones near the view can open first" {
+    var f = try Fixture.init();
+    defer f.deinit();
+    const a = try f.folder("Set A");
+    defer t.allocator.free(a);
+    const s = try Sets.open(t.allocator, f.io, f.store, "/nowhere", twoPrepared);
+    defer s.close();
+    try t.expect(s.add(a));
+    settle(s);
+    try t.expectEqual(@as(usize, 2), s.compose().len);
+    const boxes = s.composeBoxes();
+    try t.expectEqual([4]f64{ -76.6, 38.9, -76.4, 39.0 }, boxes[0]);
+    try t.expect(std.math.isNan(boxes[1][0]));
 }
 
 test "two sets holding one cell compose it once" {

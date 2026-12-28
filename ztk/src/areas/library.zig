@@ -31,8 +31,8 @@ fn charts(c: Call) Result {
     return command.app.chart.library.paths_list.value(c.it);
 }
 
-/// {WEST SOUTH EAST NORTH} for each of `charts`, in its order. Empty for one that
-/// opens at once.
+/// {WEST SOUTH EAST NORTH} for each of `charts`, in its order. Empty for one
+/// whose place is not known.
 fn boxes(c: Call) Result {
     try c.count(0, 0, "");
     return command.app.chart.library.boxes_list.value(c.it);
