@@ -201,13 +201,15 @@ proc page::Make {} {
     ztk::class .page add card
     frame .page.top
     ztk::class .page.top add clear
-    button .page.top.back -image icon-back -width 44 -height 44 -command page::back
+    # A finger lands lower than a person means near the top edge (13 points on the screen
+    # of 7 inches), so the two buttons reach further down than their signs need.
+    button .page.top.back -image icon-back -width 44 -height 56 -command page::back
     ztk::accessible .page.top.back -name Back
     # The first page has the sign of its button in the menu.
     label .page.top.sign
     label .page.top.title -anchor w
     ztk::class .page.top.title add title
-    button .page.top.close -image icon-close -width 44 -height 44 -command page::close
+    button .page.top.close -image icon-close -width 44 -height 56 -command page::close
     ztk::accessible .page.top.close -name Close
     frame .page.side
     frame .page.line -width 1
@@ -216,7 +218,7 @@ proc page::Make {} {
     # The part that scrolls
     frame .page.view
     ztk::class .page.view add view
-    grid .page.top -row 0 -column 0 -columnspan 3 -sticky ew -padx 1 -pady {8 0}
+    grid .page.top -row 0 -column 0 -columnspan 3 -sticky ew -padx 1 -pady {2 0}
     grid .page.view -row 1 -column 2 -sticky nsew
     frame .page.foot
     ztk::class .page.foot add foot
@@ -229,7 +231,7 @@ proc page::Make {} {
     grid columnconfigure .page 2 -weight 1
     grid rowconfigure .page 1 -weight 1
     pack .page.top.close -side right
-    pack .page.top.title -side left -padx {19 4}
+    pack .page.top.title -side left -padx {19 4} -fill y
     bind .page.view <Configure> {+page::Wrap; screen::Field}
     motion::pull {.page.top .page.top.title .page.top.sign} .page page::close
     foreach w {.page.top.title .page.top.sign} {
@@ -318,7 +320,7 @@ proc page::Fill {} {
     if {[.page.top.close cget -text] ne $word} {
         # With a text, the two sizes are characters and lines, and the class has them.
         set size [expr {$word eq "" ? 44 : 0}]
-        .page.top.close configure -text $word -image [expr {$size ? "icon-close" : ""}] -width $size -height $size
+        .page.top.close configure -text $word -image [expr {$size ? "icon-close" : ""}] -width $size -height [expr {$size ? 56 : 0}]
         ztk::class .page.top.close [expr {$word eq "" ? "remove" : "add"}] word
         ztk::accessible .page.top.close -name [expr {$word eq "" ? "Close" : $word}]
     }
@@ -331,7 +333,7 @@ proc page::Fill {} {
     if {$deep} { pack .page.top.back -side left -before .page.top.title }
     if {$sign ne ""} {
         .page.top.sign configure -image icon-$sign
-        pack .page.top.sign -side left -padx [list [expr {$deep ? 4 : 19}] 0] -before .page.top.title
+        pack .page.top.sign -side left -fill y -padx [list [expr {$deep ? 4 : 19}] 0] -before .page.top.title
     }
     pack configure .page.top.title -padx [list [expr {$sign ne "" ? 10 : $deep ? 4 : 19}] 4]
     Wrap
