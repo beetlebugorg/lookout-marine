@@ -518,7 +518,7 @@ test hud.overscale-2 {with a more detailed chart closer in, the warning says wha
     set out
 } -result {{Zoomed in ×1.8 past the survey} {Zoom in for a more detailed chart} {} {Zoom in for a more detailed chart} {Zoomed in ×1.8 past the survey}}
 
-test hud.overscale-2 {fingers that rest near the limit do not make the warning blink} -body {
+test hud.overscale-4 {fingers that rest near the limit do not make the warning blink} -body {
     screen_on phone
     set out {}
     foreach n {1.04 1.06 1.04 1.06 1.01 1.05 1.0 1.04} {

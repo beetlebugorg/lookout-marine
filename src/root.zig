@@ -39,6 +39,7 @@ const ctglyphs = @import("charttable").glyphs;
 const ctscene = @import("charttable").scene;
 const ov = @import("overlay.zig");
 const waiting = @import("waiting.zig"); // where a chart is not ready yet
+const undrawn = @import("undrawn.zig"); // where a chart is still being drawn
 const marks = @import("markers.zig"); // the mariner's own marks on the water
 const sourcelist = @import("sourcelist.zig"); // the sources of a folder, from the last look
 const cachedir = @import("cachedir.zig"); // where files that can be made again live
@@ -1163,6 +1164,20 @@ pub const Lookout = struct {
     words_at: ?waiting.Pose = null,
     outlines_at: ?waiting.Pose = null,
     waits_scheme: ov.Scheme = .day,
+    /// The places of the open charts, for the gray ground where one is not drawn yet.
+    places: std.ArrayList(undrawn.Chart) = .empty,
+    /// The words on that ground, and the palette that they have.
+    undrawn_words: undrawn.Words = .{},
+    undrawn_scheme: ov.Scheme = .day,
+    /// Since when the picture is of a much wider view, see `roughFor`.
+    rough_ms: ?i64 = null,
+    /// What goes to the GPU above the chart while such a place is in the view: the ground,
+    /// and the rest of the overlay from the same origin.
+    above: std.ArrayList(ov.Vertex) = .empty,
+    above_letters: std.ArrayList(ctscene.Quad) = .empty,
+    above_gen: u64 = 0,
+    /// The generation of the overlay that the GPU has when nothing is below it.
+    plain_gen: ?u64 = null,
 
     /// Follow mode and course-up, off until a shell turns them on.
     follow: Follow = .{},
@@ -1554,6 +1569,8 @@ pub const Lookout = struct {
     pub const Refused = struct {
         path: [:0]u8,
         reason: [:0]u8,
+        /// Of one that opened, and failed while it was drawn.
+        place: ?undrawn.Chart = null,
 
         fn free(self: Refused, a: std.mem.Allocator) void {
             a.free(self.path);
@@ -1978,6 +1995,9 @@ pub const Lookout = struct {
             self.noteRefused(path, slot.why());
             if (self.charts.items.len == 1) return;
             self.dropped.ensureUnusedCapacity(self.alloc, 1) catch return;
+            for (self.refused.items) |*f| if (std.mem.eql(u8, f.path, path)) {
+                f.place = placeOfChart(self.charts.items[i]);
+            };
             // A build worker reads the list.
             self.engine_mu.lock();
             self.dropped.appendAssumeCapacity(self.charts.orderedRemove(i));
@@ -2211,7 +2231,11 @@ pub const Lookout = struct {
     }
 
     fn overlayScheme(self: *Lookout) ov.Scheme {
-        return switch (self.schemeShown()) {
+        return schemeOf(self.schemeShown());
+    }
+
+    fn schemeOf(scheme: Scheme) ov.Scheme {
+        return switch (scheme) {
             cc.TILE57_SCHEME_NIGHT => .night,
             cc.TILE57_SCHEME_DUSK => .dusk,
             else => .day,
@@ -2233,6 +2257,18 @@ pub const Lookout = struct {
         // night chart.
         if (self.markers_scheme != self.overlayScheme()) self.postMarkers();
         if (self.waitsMoved()) self.postWaiting();
+    }
+
+    /// The other half, once the map has the tiles that came: what a new picture has must not
+    /// be under the gray ground for one more frame.
+    fn uploadOverlay(self: *Lookout) void {
+        var list: std.ArrayList(undrawn.Place) = .empty;
+        defer list.deinit(self.alloc);
+        self.findUndrawn(&list) catch list.clearRetainingCapacity();
+        // The sign has the colors of the bar, which changes with the picture.
+        const sign = self.overlayScheme();
+        const moved = self.undrawn_words.step(self.alloc, list.items, self.cam.*, clock.ticksMs()) catch false;
+        if (moved or (self.undrawn_scheme != sign and self.undrawn_words.n > 0)) self.postUndrawn(sign);
         // Hand the store the glyph face, so canvas text lays out against the
         // same atlas the labels draw with. Idempotent: only a change marks the
         // store dirty. One face for both slots — the renderer holds a single
@@ -2260,15 +2296,102 @@ pub const Lookout = struct {
         // 24 bytes in the same order — asserted, because a silent skew here
         // would draw the mariner's marks as noise rather than fail.
         comptime std.debug.assert(@sizeOf(ov.Vertex) == @sizeOf(ctscene.OverlayVertex));
-        const verts: []const ctscene.OverlayVertex = @ptrCast(frame.verts);
-        self.ct.setOverlay(.{
-            .generation = frame.generation,
-            .triangles = verts,
+        var over: ctscene.Overlay = .{
+            .generation = 0,
+            .triangles = @ptrCast(frame.verts),
             .letters = frame.letters,
             .letter_paint = frame.letter_paint,
-        }, u) catch |e| {
+        };
+        if (list.items.len > 0) {
+            if (self.withGround(list.items, frame)) {
+                over.triangles = @ptrCast(self.above.items);
+                over.letters = self.above_letters.items;
+                u.mvp = self.cam.mvpOrigin(self.cam.center);
+                self.plain_gen = null;
+                self.above_gen += 1;
+            } else |_| {}
+        } else if (self.plain_gen != frame.generation) {
+            self.plain_gen = frame.generation;
+            self.above_gen += 1;
+        }
+        over.generation = self.above_gen;
+        self.ct.setOverlay(over, u) catch |e| {
             std.debug.print("overlay upload failed: {s}\n", .{@errorName(e)});
         };
+    }
+
+    /// The overlay source of the words on the gray ground.
+    const undrawn_source = "lookout.undrawn";
+
+    /// The places of the view where a chart is, and the picture does not have it. A chart
+    /// from the network has its own rules, and a picture in place of the chart is no water.
+    fn findUndrawn(self: *Lookout, list: *std.ArrayList(undrawn.Place)) !void {
+        if (self.alt_style != null or self.chart_hidden or self.places.items.len == 0 or self.ct.bound == .none) return;
+        var tiles: std.ArrayList(undrawn.Tile) = .empty;
+        defer tiles.deinit(self.alloc);
+        if (!self.roughFor(undrawn.words_after_ms)) try self.ct.sceneTiles(self.alloc, &tiles);
+        var gone: std.ArrayList(undrawn.Chart) = .empty;
+        defer gone.deinit(self.alloc);
+        for (self.refused.items) |f| if (f.place) |p| try gone.append(self.alloc, p);
+        try undrawn.places(self.alloc, list, self.cam.*, tiles.items, self.places.items, gone.items, self.ct.m.tileLevel());
+    }
+
+    /// True when for so long the picture is one that was made for a view four times wider,
+    /// or more. That one lacks buoys, rocks, and depths, and it is only large.
+    fn roughFor(self: *Lookout, ms: i64) bool {
+        const m = &self.ct.m;
+        if (!m.has_coverage or m.buildZoom() - m.cov_zoom < 2) {
+            self.rough_ms = null;
+            return false;
+        }
+        const now = clock.ticksMs();
+        const since = self.rough_ms orelse now;
+        self.rough_ms = since;
+        return now - since >= ms;
+    }
+
+    /// Reads the places of the open charts again.
+    fn notePlaces(self: *Lookout) void {
+        self.places.clearRetainingCapacity();
+        for (self.charts.items) |ch| if (placeOfChart(ch)) |p| self.places.append(self.alloc, p) catch return;
+    }
+
+    fn placeOfChart(ch: *cc.tile57_chart) ?undrawn.Chart {
+        var info: cc.tile57_info = undefined;
+        cc.tile57_chart_get_info(ch, &info);
+        return if (info.has_bounds) .of(info.west, info.south, info.east, info.north, info.min_zoom) else null;
+    }
+
+    fn postUndrawn(self: *Lookout, scheme: ov.Scheme) void {
+        self.undrawn_scheme = scheme;
+        var json = std.ArrayList(u8).empty;
+        defer json.deinit(self.alloc);
+        const ink: [4]f64 = if (scheme == .day) .{ 0.09, 0.14, 0.17, 1 } else .{ 170.0 / 255.0, 183.0 / 255.0, 191.0 / 255.0, 1 };
+        self.undrawn_words.write(self.alloc, &json, waitingInks(scheme), ink) catch return;
+        self.replaceSource(undrawn_source, json.items);
+    }
+
+    /// The gray ground with the overlay above it, all from the middle of the view.
+    fn withGround(self: *Lookout, list: []const undrawn.Place, frame: ov.Frame) !void {
+        self.above.clearRetainingCapacity();
+        self.above_letters.clearRetainingCapacity();
+        try undrawn.draw(self.alloc, &self.above, list, self.cam.*, .of(schemeOf(self.mariner.scheme)));
+        const dx = camera.wrapDx(frame.origin.x, self.cam.center.x);
+        const dy = frame.origin.y - self.cam.center.y;
+        try self.above.ensureUnusedCapacity(self.alloc, frame.verts.len);
+        for (frame.verts) |v| {
+            var w = v;
+            w.x = @floatCast(v.x + dx);
+            w.y = @floatCast(v.y + dy);
+            self.above.appendAssumeCapacity(w);
+        }
+        try self.above_letters.ensureUnusedCapacity(self.alloc, frame.letters.len);
+        for (frame.letters) |q| {
+            var w = q;
+            w.x = @floatCast(q.x + dx);
+            w.y = @floatCast(q.y + dy);
+            self.above_letters.appendAssumeCapacity(w);
+        }
     }
 
     /// True when something has posted geometry the current frame does not
@@ -2477,16 +2600,7 @@ pub const Lookout = struct {
         const scheme = self.overlayScheme();
         self.waits_scheme = scheme;
         self.words_at = waiting.Pose.of(cam);
-        var inks: waiting.Inks = switch (scheme) {
-            .day => .{ .ink = .{ 0.45, 0.20, 0, 1 }, .paper = .{ 1, 1, 1, 0.9 } },
-            .dusk => .{ .ink = .{ 0.94, 0.63, 0.25, 1 }, .paper = .{ 0, 0, 0, 0.8 } },
-            .night => .{ .ink = .{ 0.49, 0.31, 0.03, 1 }, .paper = .{ 0, 0, 0, 0.8 } },
-        };
-        for (ov.resolve(.better_chart, scheme), &inks.edge) |c, *to| to.* = c;
-        // The ground of the cards of the app. The color of the line is too dark for words at night.
-        const card = [4]f64{ 13.0 / 255.0, 18.0 / 255.0, 21.0 / 255.0, 1 };
-        inks.plate = if (scheme == .day) .{ 1, 1, 1, 1 } else card;
-        inks.better = if (scheme == .night) .{ 170.0 / 255.0, 183.0 / 255.0, 191.0 / 255.0, 1 } else inks.edge;
+        const inks = waitingInks(scheme);
         const all = std.mem.concat(self.alloc, waiting.Mark, &.{ self.waits, self.betters }) catch return;
         defer self.alloc.free(all);
         var json = std.ArrayList(u8).empty;
@@ -2498,6 +2612,20 @@ pub const Lookout = struct {
         waiting.outlines(self.alloc, &json, all, cam) catch return;
         self.replaceSource(waiting_source, json.items);
         self.outlines_at = waiting.Pose.of(cam);
+    }
+
+    fn waitingInks(scheme: ov.Scheme) waiting.Inks {
+        var inks: waiting.Inks = switch (scheme) {
+            .day => .{ .ink = .{ 0.45, 0.20, 0, 1 }, .paper = .{ 1, 1, 1, 0.9 } },
+            .dusk => .{ .ink = .{ 0.94, 0.63, 0.25, 1 }, .paper = .{ 0, 0, 0, 0.8 } },
+            .night => .{ .ink = .{ 0.49, 0.31, 0.03, 1 }, .paper = .{ 0, 0, 0, 0.8 } },
+        };
+        for (ov.resolve(.better_chart, scheme), &inks.edge) |c, *to| to.* = c;
+        // The ground of the cards of the app. The color of the line is too dark for words at night.
+        const card = [4]f64{ 13.0 / 255.0, 18.0 / 255.0, 21.0 / 255.0, 1 };
+        inks.plate = if (scheme == .day) .{ 1, 1, 1, 1 } else card;
+        inks.better = if (scheme == .night) .{ 170.0 / 255.0, 183.0 / 255.0, 191.0 / 255.0, 1 } else inks.edge;
+        return inks;
     }
 
     fn replaceSource(self: *Lookout, source: []const u8, json: []const u8) void {
@@ -2779,10 +2907,12 @@ pub const Lookout = struct {
                 std.debug.print("chart source: {s}\n", .{@errorName(e)});
             };
             self.refreshLibraryFacts();
+            self.notePlaces();
             if (replaced != null or was_file) self.style_dirty = true;
         } else if (self.compose == null and self.charts.items.len == 1) {
             // A chart with no coverage can own no ground, so there is no
             // composition of it. The archive alone still shows it.
+            self.notePlaces();
             if (self.chartPath(0)) |p| self.ct.bindChart(p) catch |e| {
                 std.debug.print("chart source: {s}\n", .{@errorName(e)});
             };
@@ -2948,6 +3078,8 @@ pub const Lookout = struct {
         if (plugins_on) if (self.plugin_saved) |*s| s.deinit();
         // Now that nothing else can post into them.
         self.overlay.deinit();
+        self.above.deinit(self.alloc);
+        self.above_letters.deinit(self.alloc);
         self.markers.deinit();
         self.alloc.free(self.waits);
         self.alloc.free(self.betters);
@@ -2960,6 +3092,7 @@ pub const Lookout = struct {
         // tiles it has outstanding, and those answers go through the renderer.
         self.links.deinit();
         self.pollCompose(true); // finish any in-flight partition build first
+        self.places.deinit(self.alloc); // the build above fills it once more
         for (self.behind.items) |b| b.stop.store(true, .monotonic);
         for (self.behind.items) |b| b.deinit(self.alloc);
         self.behind.deinit(self.alloc);
@@ -3427,7 +3560,8 @@ pub const Lookout = struct {
         self.links.adopt();
         const seen = craster.visibleBox(self.cam.*);
         const box: clinks.Box = .{ .x0 = seen.x0, .y0 = seen.y0, .x1 = seen.x1, .y1 = seen.y1 };
-        self.links.look(box, self.cam.zoom, self.alt_style == null and self.ct.tiles.holeIn(box, self.cam.zoom, self.engine_max_zoom, self.stepNow()));
+        // Where the words "This chart did not open" stand, a second sentence is too much.
+        self.links.look(box, self.cam.zoom, self.alt_style == null and !self.undrawn_words.failed() and self.ct.tiles.holeIn(box, self.cam.zoom, self.engine_max_zoom, self.stepNow()));
         self.dropFailed();
         self.landBehind();
         // After the adopt, which passes the second handle its responses.
@@ -4423,6 +4557,7 @@ pub const Lookout = struct {
         var ok = false;
         if (self.ct.renderPrepare()) |uniforms| {
             if (self.holds()) return false;
+            self.uploadOverlay();
             // Captured while the lock is held: what this frame actually shows.
             // A gesture landing mid-present moves the camera, and marking THAT
             // view drawn would swallow its frame.
@@ -4608,6 +4743,7 @@ pub const Lookout = struct {
         self.pollCompose(true);
         try self.build();
         self.updateOverlay();
+        self.uploadOverlay();
         const px = try self.ct.snapshotRgba();
         defer self.alloc.free(px);
         try png.write(self.alloc, path, px, self.ct.width(), self.ct.height());
@@ -4627,6 +4763,7 @@ pub const Lookout = struct {
     pub fn snapshotNow(self: *Lookout, dst: []u8) !void {
         self.buildStep();
         self.updateOverlay();
+        self.uploadOverlay();
         const px = try self.ct.snapshotRgba();
         defer self.alloc.free(px);
         if (dst.len < px.len) return error.BufferTooSmall;
@@ -4638,6 +4775,7 @@ pub const Lookout = struct {
         self.pollCompose(true);
         try self.build();
         self.updateOverlay();
+        self.uploadOverlay();
         const px = try self.ct.snapshotRgba();
         defer self.alloc.free(px);
         if (dst.len < px.len) return error.BufferTooSmall;
