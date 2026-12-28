@@ -133,10 +133,11 @@ proc menu::Fit {width height} {
     if {$fits eq $now} return
     set fits $now
     set cells [lmap b [winfo children .menucard] { if {[winfo class $b] ne "Button"} continue; set b }]
-    foreach {size big} {64 1 48 1 48 0 26 0} {
+    foreach {size big less} {64 1 0 48 1 0 48 0 0 26 0 0 26 0 1} {
         foreach b $cells {
             $b configure -image [Image [Small [$b cget -image]] $size] -wraplength [expr {$width / 3 - 12}]
             ztk::class $b [expr {$big ? "add" : "remove"}] big
+            ztk::class $b [expr {$less ? "add" : "remove"}] less
         }
         update idletasks
         if {![winfo exists .menucard.top]} return

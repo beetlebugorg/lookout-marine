@@ -128,6 +128,8 @@ Frame.gap { background: var(--go); border-radius: 2px; }
 Button.nav { min-width: 84px; min-height: 60px; font-size: 13px; border-radius: 6px; }
 /* The same in a card that has all of a small window */
 Button.nav.big { font-size: 16px; }
+/* The largest text of a person on the smallest phone: three lines still have room */
+Button.nav.less { font-size: 13px; }
 Button.five { min-width: 56px; min-height: 56px; padding: 0; }
 :root.slim Button.five { font-size: 12px; }
 Button.north { font-size: 14px; }
