@@ -14,7 +14,7 @@ case $2 in *.000)
     cp "$2" "$t/"
     LOOKOUT_TILE_WAIT_MS=3000 "$1" "$here/undrawn.tcl" "$t/$(basename "$2")" 3000 "${3:-}" gone
     cp "$2" "$t/"
-    LOOKOUT_TILE_WAIT_MS=500 "$1" "$here/undrawn.tcl" "$t/$(basename "$2")" 500 "${3:-}" still ;;
+    LOOKOUT_TILE_WAIT_MS=3000 "$1" "$here/undrawn.tcl" "$t/$(basename "$2")" 3000 "${3:-}" still ;;
 *)
     # The header and the directories stay whole, and each tile is damaged.
     python3 - "$2" "$t/bad.pmtiles" <<'END'

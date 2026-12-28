@@ -158,7 +158,9 @@ proc demo::Sign {} {
         lassign [dict get $taken $card] x0 y0 x1 y1
         # The card at rest can be at the top, and then the sign is beside its scale.
         set above [expr {$y0 - $high - 8 < 4 ? [list [expr {$x1 + 8}] [expr {($y0 + $y1 - $high) / 2}]] : [list $x0 [expr {$y0 - $high - 8}]]}]
-        set places [expr {[info commands ::rest::state] ne "" && [::rest::state] eq "rest" ? [list $above {*}$places] : [list {*}$places $above]}]
+        # The scale stands above the left end of the card, so the sign has the right end too.
+        set right [list [expr {$x1 - $wide}] [expr {$y0 - $high - 8}]]
+        set places [expr {[info commands ::rest::state] ne "" && [::rest::state] eq "rest" ? [list $above $right {*}$places] : [list {*}$places $above]}]
     }
     lappend places [list [expr {($all - $wide) / 2}] 10] [list 12 12]
     foreach at $places {
@@ -927,6 +929,7 @@ ztk::style add {
     Frame.democover Label { background: transparent; color: white; font-size: 24px; font-weight: 600; }
     Frame.democover Label.away { color: transparent; }
     Label.demomark { background: rgba(40, 50, 60, 0.70); color: white; font-size: 13px; font-weight: 600; border-radius: 9px; padding: 2px 10px; }
+    :root.night Label.demomark { color: var(--soft); }
 }
 foreach e {<<TouchBegan>> <Key> <MouseWheel>} { bind all $e +demo::Real }
 bind all <Button> {+demo::Real %b}
