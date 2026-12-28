@@ -52,7 +52,7 @@ open
 | `view` | State | `LON LAT ZOOM ROTATION` of the middle of the chart. The rotation is in degrees |
 | `scale` | State | The number under the line of the scale: 25000 is 1:25,000 |
 | `overscale` | State | How many times the chart is larger than its producer made it, and at least 1. Warn the person above 1.05 |
-| `finer` | State | How many steps of `zoom` the person must go in for a chart with more detail at the middle of the view. 0 when the best chart is on the screen, or when no better one is open there |
+| `finer` | State | About the zoom at which a chart with more detail comes on the screen, for some place in the view. 0 when none waits: no better chart is open there, or the chart is not larger than its survey |
 | `remembered` | State | 1 when the settings have a place of the last time |
 | `place X Y -command CMD` | Question | `LON LAT` of a point of the widget |
 | `water X Y DISTANCE -command CMD` | Question | 48 lengths: how far the water goes from a point, at most `DISTANCE`, which is at most 64 points. The first length is up, and the others go around clockwise. On land each length is 0 |
