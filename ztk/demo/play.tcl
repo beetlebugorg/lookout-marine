@@ -50,6 +50,13 @@ namespace eval demo {
     variable pointer {}
     # The settings of the person
     variable mine {}
+    # So long the charts of the first view may take, in milliseconds. A small computer
+    # that was off needs a minute for the charts of a whole country.
+    variable patience 180000
+    # 1 when they were there
+    variable ready 0
+    # What the chart has in the middle of the first view, or "" with no answer yet
+    variable found ""
 }
 
 proc demo::Read {file} {
@@ -278,6 +285,47 @@ proc demo::do-start {lat lon zoom} {
     Clear
     Cover 0
 }
+
+# Waits for the charts of the first `start`, before a boat sails and before a finger comes.
+# The app can stand for a minute before its charts open. The world that it draws until then
+# looks whole too, so only a chart that has something in the middle of the view counts.
+proc demo::Ready {} {
+    variable steps
+    variable line
+    variable patience
+    variable ready
+    variable found
+    set at [lsearch -exact -index 2 $steps start]
+    if {$at < 0} { set ready 1; return }
+    lassign [lindex $steps $at] line - - lat lon zoom
+    set from [Now]
+    set told 0
+    set same 0
+    set was ""
+    while 1 {
+        if {[Now] - $from > $patience} { error "no chart came to $lat $lon in [expr {round($patience / 1000.0)}] seconds" }
+        if {!$told && [Now] - $from > 8000} { set told 1; Cover 1 "The demo waits for its charts" }
+        Later 100
+        if {[::lookout::chart state] ne "open"} { set same 0; continue }
+        # The app moves its first view for some seconds, and each new part of the charts can
+        # do it again. So the view has to stay for two seconds.
+        lassign [Away $lat $lon] x y
+        set is [::lookout::chart view]
+        if {hypot($x, $y) > 2 || abs([lindex $is 2] - $zoom) > .01} {
+            if {$is eq $was} { ::lookout::chart follow 0; ::lookout::chart go $lon $lat -zoom $zoom -rotation 0 -ease 0 }
+            set was $is
+            set same 0
+            continue
+        }
+        set was $is
+        if {[chart::Waits] || [::lookout::chart building]} { set same 0; continue }
+        if {$same % 5 == 0} { set found ""; ::lookout::pick at $lon $lat -command demo::Found }
+        if {$found eq "0"} { set same 0; continue }
+        if {[incr same] > 20 && $found eq "1"} break
+    }
+    set ready 1
+}
+proc demo::Found {status value args} { variable found [expr {$status eq "ok" && [llength $value] > 0}] }
 
 # Only the chart is there: the first window of the app, a page, and a report close.
 proc demo::Clear {} {
@@ -786,23 +834,17 @@ proc demo::play {} {
     variable again
     variable down
     variable round 0
-    # The first view of a chart moves for some seconds.
-    set was ""
-    set same 0
-    while {$same < 20} {
-        Later 100
-        set is [::lookout::chart view]
-        set same [expr {[::lookout::chart state] eq "open" && $is eq $was ? $same + 1 : 0}]
-        set was $is
-    }
+    variable ready 0
     variable mine [::lookout::mariner get]
     while 1 {
         set fault ""
         set rested 0
-        foreach step $steps {
+        variable line
+        if {!$ready && [catch Ready fault]} {
+            puts stderr "demo, line $line: $fault"
+        } else { foreach step $steps {
             # What was open before the rest is closed, so it begins again.
             if {[set rested [Rested]]} break
-            variable line
             set args [lassign $step line only word]
             if {$only ne "" && ![Is $only]} continue
             if {[catch { do-$word {*}$args } fault]} {
@@ -810,7 +852,7 @@ proc demo::play {} {
                 break
             }
             set fault ""
-        }
+        } }
         # A demo that stands still tells nobody why.
         if {$fault ne ""} {
             foreach id [dict keys $down] { Touch up $id {*}[dict get $down $id] }

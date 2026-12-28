@@ -81,8 +81,9 @@ if command -v xvfb-run > /dev/null; then
     screen ready
     screen charts "$made"
     run press env -u ZTK_HEADLESS python3 "$here/sharp.py" "$program" "$here/press.tcl" "$made"
+    run demowait env -u ZTK_HEADLESS xvfb-run -a -s "-screen 0 1400x1000x24 -noreset" "$program" "$here/demowait.tcl" "$made"
 else
-    echo "not run: single, ready, charts, and press, which need Xvfb"
+    echo "not run: single, ready, charts, press, and demowait, which need Xvfb"
 fi
 
 [ $ran -gt 0 ] || { echo "there is no test$only"; exit 1; }
