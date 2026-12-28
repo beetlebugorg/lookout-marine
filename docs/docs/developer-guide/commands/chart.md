@@ -52,6 +52,7 @@ open
 | `view` | State | `LON LAT ZOOM ROTATION` of the middle of the chart. The rotation is in degrees |
 | `scale` | State | The number under the line of the scale: 25000 is 1:25,000 |
 | `overscale` | State | How many times the chart is larger than its producer made it, and at least 1. Warn the person above 1.05 |
+| `finer` | State | How many steps of `zoom` the person must go in for a chart with more detail at the middle of the view. 0 when the best chart is on the screen, or when no better one is open there |
 | `remembered` | State | 1 when the settings have a place of the last time |
 | `place X Y -command CMD` | Question | `LON LAT` of a point of the widget |
 | `water X Y DISTANCE -command CMD` | Question | 48 lengths: how far the water goes from a point, at most `DISTANCE`, which is at most 64 points. The first length is up, and the others go around clockwise. On land each length is 0 |
@@ -61,6 +62,8 @@ open
 -76.47 38.97 14.17 0.0
 % lookout::chart place 0 0 -command answer
 ok {-76.50 38.99}
+% lookout::chart finer
+0.0
 ```
 
 `water` is for a drawing that must stay on the water, such as a ripple under a finger. It is not for finding a route.
