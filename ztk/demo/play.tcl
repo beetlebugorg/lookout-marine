@@ -951,6 +951,7 @@ ztk::style add {
     Frame.democover Label { background: transparent; color: white; font-size: 24px; font-weight: 600; }
     Frame.democover Label.away { color: transparent; }
     Label.demomark { background: rgba(40, 50, 60, 0.70); color: white; font-size: 13px; font-weight: 600; border-radius: 9px; padding: 2px 10px; }
+    :root.night Label.demomark { color: var(--soft); }
 }
 foreach e {<<TouchBegan>> <Key> <MouseWheel>} { bind all $e +demo::Real }
 bind all <Button> {+demo::Real %b}
