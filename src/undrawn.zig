@@ -12,8 +12,7 @@ const camera = @import("charttable").camera;
 const overlay = @import("overlay.zig");
 const waiting = @import("waiting.zig");
 
-/// A box in fractions of the world. Its x lies in the copy of the world that is next to
-/// the middle of the view, so it can be below 0 or above 1.
+/// A box in fractions of the world. The x of one in the view can be below 0 or above 1.
 pub const Rect = struct {
     x0: f64,
     y0: f64,
@@ -39,12 +38,6 @@ pub const Rect = struct {
 
     fn area(a: Rect) f64 {
         return (a.x1 - a.x0) * (a.y1 - a.y0);
-    }
-
-    fn near(r: Rect, x: f64) Rect {
-        const mid = (r.x0 + r.x1) / 2;
-        const d = x + camera.wrapDx(mid, x) - mid;
-        return .{ .x0 = r.x0 + d, .y0 = r.y0, .x1 = r.x1 + d, .y1 = r.y1 };
     }
 };
 
@@ -82,39 +75,84 @@ const parts_max = 8;
 pub fn places(a: std.mem.Allocator, out: *std.ArrayList(Place), cam: camera.Camera, tiles: []const Tile, charts: []const Chart, gone: []const Chart, level: u8) !void {
     const he = cam.halfExtents();
     const view: Rect = .{ .x0 = cam.center.x - he.x, .x1 = cam.center.x + he.x, .y0 = cam.center.y - he.y, .y1 = cam.center.y + he.y };
-    var made: ?Rect = null;
+    // The tiles are full rows, so the rows and the columns can be looked at apart.
+    var top = std.math.inf(f64);
+    var bottom = -std.math.inf(f64);
     var whole = true;
     for (tiles) |one| {
-        const r = placeOf(one, cam);
-        made = if (made) |m| m.around(r) else r;
+        const r = placeOf(one);
+        top = @min(top, r.y0);
+        bottom = @max(bottom, r.y1);
         whole = whole and one.state == .drawn;
     }
-    // A picture of the whole world has no side.
-    const sides = if (made) |m| m.x1 - m.x0 < 0.5 and !m.holds(view) else true;
-    if (whole and !sides and gone.len == 0) return; // nearly each frame
+    const high = top <= view.y0 and bottom >= view.y1;
+    if (whole and high and gone.len == 0 and nextGap(tiles, view.x0, view.x1) == null) return; // nearly each frame
 
     var close: std.ArrayList(Chart) = .empty;
     defer close.deinit(a);
     for (charts) |c| {
-        const box = c.box.near(cam.center.x);
-        if (box.and_(view)) |b| try close.append(a, .{ .box = b, .min_zoom = c.min_zoom });
+        var copies: Copies = .of(c.box, view);
+        while (copies.next()) |b| try close.append(a, .{ .box = b, .min_zoom = c.min_zoom });
     }
     for (gone) |g| {
         if (g.min_zoom > level) continue;
-        const box = g.box.near(cam.center.x).and_(view) orelse continue;
-        try without(a, out, box, close.items, level);
+        var copies: Copies = .of(g.box, view);
+        while (copies.next()) |b| try without(a, out, b, close.items, level);
     }
     if (close.items.len == 0) return;
 
-    for (tiles) |one| if (one.state != .drawn) try add(a, out, placeOf(one, cam), close.items, one.z, one.state == .failed);
-    if (!sides) return;
-    const m = made orelse return add(a, out, view, close.items, level, false);
-    for ([_]Rect{
-        .{ .x0 = view.x0, .x1 = view.x1, .y0 = view.y0, .y1 = m.y0 },
-        .{ .x0 = view.x0, .x1 = view.x1, .y0 = m.y1, .y1 = view.y1 },
-        .{ .x0 = view.x0, .x1 = m.x0, .y0 = m.y0, .y1 = m.y1 },
-        .{ .x0 = m.x1, .x1 = view.x1, .y0 = m.y0, .y1 = m.y1 },
-    }) |side| if (side.x1 > side.x0 and side.y1 > side.y0) try add(a, out, side, close.items, level, false);
+    for (tiles) |one| if (one.state != .drawn) {
+        var copies: Copies = .of(placeOf(one), view);
+        while (copies.next()) |b| try add(a, out, b, close.items, one.z, one.state == .failed);
+    };
+    const y0 = std.math.clamp(top, view.y0, view.y1);
+    const y1 = std.math.clamp(bottom, y0, view.y1);
+    for ([_][2]f64{ .{ view.y0, y0 }, .{ y1, view.y1 } }) |y| {
+        if (y[1] > y[0]) try add(a, out, .{ .x0 = view.x0, .x1 = view.x1, .y0 = y[0], .y1 = y[1] }, close.items, level, false);
+    }
+    if (y1 <= y0) return;
+    var x = view.x0;
+    while (nextGap(tiles, x, view.x1)) |gap| : (x = gap[1]) {
+        try add(a, out, .{ .x0 = gap[0], .x1 = gap[1], .y0 = y0, .y1 = y1 }, close.items, level, false);
+    }
+}
+
+/// The parts of a box in the view, one for each copy of the world.
+const Copies = struct {
+    box: Rect,
+    view: Rect,
+    d: f64,
+
+    fn of(box: Rect, view: Rect) Copies {
+        return .{ .box = box, .view = view, .d = @floor(view.x0 - box.x1) };
+    }
+
+    fn next(self: *Copies) ?Rect {
+        while (self.box.x0 + self.d < self.view.x1) {
+            const b: Rect = .{ .x0 = self.box.x0 + self.d, .y0 = self.box.y0, .x1 = self.box.x1 + self.d, .y1 = self.box.y1 };
+            self.d += 1;
+            if (b.and_(self.view)) |r| return r;
+        }
+        return null;
+    }
+};
+
+/// The first columns between `from` and `to` that no tile has. The tiles go on round the
+/// world, so what counts is each column, and not the box around them.
+fn nextGap(tiles: []const Tile, from: f64, to: f64) ?[2]f64 {
+    var x = from;
+    while (x < to - eps) {
+        var end = x; // of the tiles that begin before x
+        var start = to; // of the first one that begins after it
+        for (tiles) |one| {
+            const r = placeOf(one);
+            const d = @floor(x - r.x0 + eps);
+            if (r.x1 + d > x + eps) end = @max(end, r.x1 + d) else start = @min(start, r.x0 + d + 1);
+        }
+        if (end == x) return .{ x, start };
+        x = end;
+    }
+    return null;
 }
 
 /// The parts of a chart that failed where no other chart is. A wider chart shows by itself.
@@ -142,11 +180,11 @@ fn without(a: std.mem.Allocator, out: *std.ArrayList(Place), box: Rect, charts: 
     }
 }
 
-fn placeOf(tile: Tile, cam: camera.Camera) Rect {
+fn placeOf(tile: Tile) Rect {
     const n = std.math.exp2(@as(f64, @floatFromInt(tile.z)));
     const x: f64 = @floatFromInt(tile.x);
     const y: f64 = @floatFromInt(tile.y);
-    return (Rect{ .x0 = x / n, .y0 = y / n, .x1 = (x + 1) / n, .y1 = (y + 1) / n }).near(cam.center.x);
+    return .{ .x0 = x / n, .y0 = y / n, .x1 = (x + 1) / n, .y1 = (y + 1) / n };
 }
 
 /// The parts of `r` that a chart of this level has.
@@ -500,6 +538,63 @@ test "the room round the picture has the lines, and no picture has them everywhe
     try testing.expectApproxEqAbs(0, try share(aside, &four, &.{everywhere}), 1e-9);
     aside.center.x += 0.5 / 1024.0;
     try testing.expectApproxEqAbs(0.25, try share(aside, &four, &.{everywhere}), 1e-9);
+}
+
+test "a picture of half the world has a side in the north and in the south" {
+    var cam = look();
+    cam.vw = 1280;
+    cam.vh = 640;
+    cam.zoom = 3;
+    cam.center = .{ .x = 0.25, .y = 0.375 };
+    var half: [8]Tile = undefined;
+    for (&half, 0..) |*t, i| t.* = .{ .z = 3, .x = @intCast(i % 4), .y = @intCast(2 + i / 4), .state = .drawn };
+    const all: Chart = .of(-180, -85, 180, 85, 0);
+    try testing.expectEqual(0, try share(cam, &half, &.{all}));
+    for ([_]f64{ -1, 1 }) |side_| {
+        var on = cam;
+        on.center.y += side_ * 320.0 / 4096.0;
+        try testing.expectApproxEqAbs(0.2, try share(on, &half, &.{all}), 1e-9);
+    }
+    // One that goes round the world has none in the west and in the east, and still those.
+    var round: [16]Tile = undefined;
+    for (&round, 0..) |*t, i| t.* = .{ .z = 3, .x = @intCast(i % 8), .y = @intCast(2 + i / 8), .state = .drawn };
+    cam.center.x = 0.9;
+    try testing.expectEqual(0, try share(cam, &round, &.{all}));
+    cam.center.y -= 320.0 / 4096.0;
+    try testing.expectApproxEqAbs(0.2, try share(cam, &round, &.{all}), 1e-9);
+}
+
+test "after a jump round the world, each column that the old picture lacks has the lines" {
+    var cam = look();
+    cam.vw = 1280;
+    cam.vh = 640;
+    cam.zoom = 3;
+    cam.center.y = 0.375;
+    const all: Chart = .of(-180, -85, 180, 85, 0);
+    var buf: [16]Tile = undefined;
+    for (0..8) |first| for (1..9) |columns| for (0..64) |to| {
+        for (buf[0 .. 2 * columns], 0..) |*t, i| t.* = .{ .z = 3, .x = @intCast((first + i / 2) % 8), .y = @intCast(2 + i % 2), .state = .drawn };
+        cam.center.x = @as(f64, @floatFromInt(to)) / 64;
+        // Each 64th of the world is in the picture or not, and the view has 20 of them.
+        var lacks: f64 = 0;
+        for (0..20) |k| {
+            const column = ((to + 64 - 10 + k) % 64) / 8;
+            if ((column + 8 - first) % 8 >= columns) lacks += 1;
+        }
+        try testing.expectApproxEqAbs(lacks / 20, try share(cam, buf[0 .. 2 * columns], &.{all}), 1e-9);
+    };
+}
+
+test "a view wider than the world has the lines in each copy" {
+    var cam = look();
+    cam.vw = 1280;
+    cam.vh = 512;
+    cam.zoom = 1; // 1.25 worlds
+    cam.center = .{ .x = 0.5, .y = 0.5 };
+    const all: Chart = .of(-180, -85, 180, 85, 0);
+    const two = [_]Tile{ .{ .z = 1, .x = 0, .y = 0, .state = .coming }, .{ .z = 1, .x = 1, .y = 0, .state = .drawn }, .{ .z = 1, .x = 0, .y = 1, .state = .coming }, .{ .z = 1, .x = 1, .y = 1, .state = .drawn } };
+    try testing.expectApproxEqAbs(0.625 / 1.25, try share(cam, &two, &.{all}), 1e-9);
+    try testing.expectApproxEqAbs(1, try share(cam, &.{}, &.{all}), 1e-9);
 }
 
 test "a chart that failed and left has the lines where no other chart is" {
