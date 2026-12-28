@@ -85,6 +85,29 @@ const Stats = struct {
 
 var stats: Stats = .{};
 
+/// $LOOKOUT_TILE_WAIT_MS=<ms>: each tile takes at least so long, for a test that looks at
+/// the place of a chart before it is there. Read one time.
+const Slow = struct {
+    checked: std.atomic.Value(bool) = .init(false),
+    ms: std.atomic.Value(u32) = .init(0),
+
+    fn wait(self: *Slow, tiles: *Tiles) void {
+        if (!self.checked.load(.acquire)) {
+            if (std.c.getenv("LOOKOUT_TILE_WAIT_MS")) |v|
+                self.ms.store(std.fmt.parseInt(u32, std.mem.span(v), 10) catch 0, .release);
+            self.checked.store(true, .release);
+        }
+        var left = self.ms.load(.acquire);
+        while (left > 0 and !tiles.stopping.load(.acquire)) {
+            const part = @min(left, 20);
+            sleepMs(part);
+            left -= part;
+        }
+    }
+};
+
+var slow: Slow = .{};
+
 /// How many compose workers. One per view level was the difference, on the
 /// maplibre branch, between a zoom-out filling in over several seconds and
 /// filling in as fast as the tiles decode.
@@ -245,6 +268,15 @@ pub const Tiles = struct {
         return false;
     }
 
+    /// True when the engine could not make this tile.
+    pub fn holeAt(self: *Tiles, z: u8, x: u32, y: u32, step: u4) bool {
+        const at: Hole = .{ .at = .{ .z = z, .x = @intCast(x), .y = @intCast(y) }, .step = step };
+        self.mu.lock();
+        defer self.mu.unlock();
+        for (self.holes.items) |h| if (std.meta.eql(h, at)) return true;
+        return false;
+    }
+
     /// Take charttable's outstanding asks and hand them to the workers. Call
     /// once per frame, from whichever thread drives the map.
     pub fn pump(self: *Tiles) void {
@@ -332,6 +364,7 @@ pub const Tiles = struct {
             self.in_flight -= 1;
             self.mu.unlock();
         }
+        slow.wait(self);
         var bytes: [*c]u8 = null;
         var len: usize = 0;
         var owned: bool = false;

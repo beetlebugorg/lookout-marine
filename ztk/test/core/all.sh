@@ -75,6 +75,7 @@ mkdir "$all/one"
 cp "$cell" "$all/one/"
 tcl same "$all/one" "$all/same"
 for name in broken close last mariner marks pictures; do sh_ $name "$made"; done
+sh_ undrawn "$made"
 sh_ kinds "$prepared"
 for name in depths fromfiles full level library names noaa online scamin sets; do sh_ $name; done
 sh_ setup "$cell"
