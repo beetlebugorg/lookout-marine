@@ -324,6 +324,8 @@ proc demo::Ready {} {
         if {[incr same] > 20 && $found eq "1"} break
     }
     set ready 1
+    # `Run` takes an answer for a fault.
+    return
 }
 proc demo::Found {status value args} { variable found [expr {$status eq "ok" && [llength $value] > 0}] }
 
