@@ -45,6 +45,9 @@ namespace eval chart {
     variable recent 100
     variable slowest 120
     variable still 40
+    # A finger rolls a little while it lifts, and that is fast. A hand that is less
+    # than this far from where it came down throws nothing.
+    variable throw 30
     # When the event of now happened, by the clock of the system, or 0 when it has no time
     variable when 0
     # The glide of the core: it loses its speed with this time, and ends at 12
@@ -335,7 +338,11 @@ proc chart::Fling {x y} {
     variable glide
     variable coast
     variable still
+    variable start
+    variable throw
     if {$trail eq ""} return
+    lassign $start x0 y0
+    if {hypot($x - $x0, $y - $y0) < $throw} return
     set now [When]
     # The places come one after the other while a hand moves, and stop with it.
     set end [lindex $trail end-2]
