@@ -88,6 +88,11 @@ than its survey supports. What you see is larger, not more accurate.
 this water. Zoom in, and it comes. Until then the chart that you see can lack a danger
 that the other one has.
 
+**Drawing the chart...** on gray ground with thin lines means that a chart belongs there and is
+not on the screen yet. It comes in a moment. **This chart did not open** on the same ground
+means that a part of its file could not be read. The page **Charts** names a file that fails
+as a whole. Do not take gray ground for free water.
+
 ## Using a small window or a phone
 
 A narrow window has the button **Back to boat**, the position, and the menu in one line at

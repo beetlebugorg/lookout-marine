@@ -33,6 +33,7 @@ const ctiles = @import("tiles.zig");
 const csigns = @import("signs.zig");
 const cprovided = @import("provided.zig");
 const cbasemap = @import("../basemap.zig");
+const undrawn = @import("../undrawn.zig");
 const Lock = @import("../lock.zig").Lock;
 const RwLock = @import("../lock.zig").RwLock;
 const clock = @import("../clock.zig");
@@ -136,6 +137,9 @@ pub const Host = struct {
     /// is acquired while it is held.
     gpu_mu: Lock = .{},
     bound: Bound = .none,
+    /// The tiles of the charts in the scene `scene_seen` of the map.
+    scene_tiles: std.ArrayList(struct { key: ct.cache.Key, answered: bool = false }) = .empty,
+    scene_seen: u64 = 0,
 
     style: cstyle.Style = .{},
     sprite: ?ct.sprite.Sprite = null,
@@ -207,6 +211,7 @@ pub const Host = struct {
         // Last of the three: the workers of the map and the thread of the signs both
         // use it until they stop.
         self.tiles.deinit();
+        self.scene_tiles.deinit(self.alloc);
         self.style.deinit();
         if (self.sprite) |*s| s.deinit();
         if (self.glyph_atlas) |*a| a.deinit();
@@ -1035,6 +1040,7 @@ pub const Host = struct {
         // swap instead of a buffer upload.
         self.m.setStagingGpu(if (self.g) |*g| g else null);
         self.tick = self.m.update() catch .{};
+        self.noteScene();
         // Before the missing signs below: they change the sheet for the next
         // scene, and this one needs it as it was.
         const ta = clock.ticksUs();
@@ -1049,6 +1055,41 @@ pub const Host = struct {
         self.serveMissingGlyphs();
         self.prof_pump_us = t1 - t0;
         self.prof_serve_us = clock.ticksUs() - t1;
+    }
+
+    /// Keep in mind which tiles of the charts a new picture was made for.
+    fn noteScene(self: *Host) void {
+        if (self.scene_seen == self.m.scene_generation) return;
+        self.scene_seen = self.m.scene_generation;
+        self.scene_tiles.clearRetainingCapacity();
+        const source = for (self.m.bound.items) |b| {
+            if (std.mem.eql(u8, b.name, cstyle.source_name)) break b.index;
+        } else return;
+        for (self.m.wanted.items) |k| {
+            const key: ct.cache.Key = @bitCast(k);
+            if (key.source == source) self.scene_tiles.append(self.alloc, .{ .key = key }) catch return;
+        }
+    }
+
+    /// The tiles of the charts that the picture on the screen was made for, and whether it
+    /// has them.
+    pub fn sceneTiles(self: *Host, a: std.mem.Allocator, out: *std.ArrayList(undrawn.Tile)) !void {
+        try out.ensureUnusedCapacity(a, self.scene_tiles.items.len);
+        for (self.scene_tiles.items) |*s| {
+            // The picture has the tile, also when it is the one of another step.
+            if (!s.answered) s.answered = for (self.m.resident.items) |k| {
+                var have: ct.cache.Key = @bitCast(k);
+                have.variant = s.key.variant;
+                if (have == s.key) break true;
+            } else false;
+            // No chart is there. The answer can leave the cache before the picture goes.
+            if (!s.answered) s.answered = self.m.cache.state(s.key) == .empty;
+            const failed = !s.answered and self.m.cache.state(s.key) == .failed;
+            // The map also fails a tile whose bytes it cannot read, so each one counts but
+            // the one that has no bytes.
+            const drawn = s.answered or failed and self.tiles.bareAt(s.key.z, s.key.x, s.key.y, s.key.variant);
+            out.appendAssumeCapacity(.{ .z = s.key.z, .x = s.key.x, .y = s.key.y, .state = if (drawn) .drawn else if (failed) .failed else .coming });
+        }
     }
 
     /// Asks for the signs that the view lacks, once it rests. The answer is the time
