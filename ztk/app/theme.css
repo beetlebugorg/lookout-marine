@@ -143,7 +143,6 @@ Menu { background: var(--card); color: var(--ink); font-size: 16px; border: 1px 
 Menu::item, Menu::item-active { border-radius: 4px; color: var(--ink); }
 Menu.finger::item, Menu.finger::item-active { padding: 12px 14px; }
 /* In a phone that lies on its side */
-Menu.finger.low::item, Menu.finger.low::item-active { padding: 6px 14px; }
 Menu::item-active { background-color: var(--go); color: var(--goink); }
 Menu::separator { background-color: var(--line); }
 Menu::accelerator { color: var(--soft); }

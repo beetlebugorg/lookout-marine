@@ -1084,7 +1084,7 @@ test pick.hold-3 {the next touch, a move of the chart, and Escape close the card
     screen_on phone follow off objects [list $light]
     at_rest
     set out {}
-    foreach how {{tap 100 200} {event generate .chart <<ChartMoved>> -data touch} screen::Escape {drive::click Menu; .bar.turn.m unpost}} {
+    foreach how {{tap 100 200} {event generate .chart <<ChartMoved>> -data touch} screen::Escape {drive::click Menu; menu::close}} {
         rest_at 180 400
         lappend out [hold::shown]
         eval $how
@@ -1122,7 +1122,7 @@ test menu.open-3 {the entries for a place, and for a marker} -body {
     lappend out [drive::sees "Lighted Buoy 5"]
     menu_at 300 200
     lappend out [lrange [choices] 1 2]
-} -cleanup { destroy .chart.menu } -result {{{What is here?} {Drop a marker} {Copy 38°58.212'N 076°27.978'W} {Go to a place…} {Show all charts}} 1 {{Rename “Mark 1”…} {Remove “Mark 1”}}}
+} -cleanup { destroy .chart.menu } -result {{{What is here?} {Drop a marker} {Copy 38°58.212'N 076°27.978'W} {Go to a place…} {Show all charts} {More for the chart}} 1 {{Rename “Mark 1”…} {Remove “Mark 1”}}}
 
 test menu.open-4 {a press beside the menu closes it, and does nothing else} -body {
     screen_on computer objects [list $::buoy]

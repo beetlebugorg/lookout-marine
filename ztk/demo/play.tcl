@@ -533,34 +533,12 @@ proc demo::do-tap {args} {
     Press {*}[Middle [Seen $name]]
 }
 
-# A line of the menu that the button in the bar opens
+# A button of the menu that the button in the bar opens
 proc demo::Entry {name} {
-    set button [Control Menu]
-    if {[tk windowingsystem] eq "aqua"} {
-        # The menu is one of the system there, and no part of this window. So the
-        # line does its work with no finger on it.
-        set m $button.m
-        destroy $m
-        menu::new $m
-        menu::fill $m
-        Wait 400
-        $m invoke [Line $m $name]
-        destroy $m
-        Wait 400
-        return
-    }
-    Press {*}[Middle $button]
-    set m $button.m
-    Open $m "no menu above the bar"
+    Press {*}[Middle [Control Menu]]
+    Open .menucard "no menu above the bar"
     Wait 700
-    set n [Line $m $name]
-    lassign [Middle $m] x
-    set top [$m yposition $n]
-    set end [expr {$n == [$m index end] ? [winfo height $m] : [$m yposition [expr {$n + 1}]]}]
-    Press $x [expr {[winfo rooty $m] - [winfo rooty .] + ($top + $end) / 2}]
-}
-proc demo::Line {m name} {
-    for {set i 0} {$i <= [$m index end]} {incr i} { if {[$m type $i] ne "separator" && [$m entrycget $i -label] eq $name} { return $i } }
+    foreach w [winfo children .menucard] { if {[winfo class $w] eq "Button" && [$w cget -text] eq $name} { Press {*}[Middle $w]; return } }
     error "the menu has no \"$name\" now"
 }
 # Waits until the menu M is there.
