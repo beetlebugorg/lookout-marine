@@ -5112,7 +5112,7 @@ fn tagNumber(p: [*c]const u8) u32 {
     return std.fmt.parseInt(u32, std.mem.trim(u8, text, " "), 10) catch 0;
 }
 
-/// What a path holds. The sources of a folder that did not change since the last
+/// What a path holds. The charts of a folder that did not change since the last
 /// look come from the cache, and the engine reads the rest.
 fn takeInventory(
     ctx: ?*anyopaque,

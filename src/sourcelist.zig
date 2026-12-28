@@ -1,17 +1,16 @@
-//! The source charts of a folder, as the last look into it found them.
+//! The charts of a folder, as the last look into it found them.
 //!
 //! To say what a source is, the engine reads the whole file. For all charts of
 //! NOAA that is 7,236 files and 11 seconds on a Pi 5 after its start, for files
-//! that did not change since yesterday. So the rows of the last look stay in a
-//! text file, with the size and the times of each source. The next look asks the
-//! folder for these, and only a source that is new or differs is read.
-//!
-//! Only sources and their updates are in it. A prepared chart is cheap to open,
-//! and whether it is outdated changes with the engine.
+//! that did not change since yesterday. Of a prepared chart it reads only the start
+//! and the metadata, and that is still 6 seconds. So the rows of the last look stay
+//! in a text file, with the size and the times of each chart. The next look asks the
+//! folder for these, and only a chart that is new or differs is read.
 //!
 //! The file is in a folder of the cache for each version of the engine
-//! (root.zig), because another engine can read a source in another way. Without
-//! the file each source is read again, and nothing else changes.
+//! (root.zig), because another engine can read a source in another way, and an older
+//! one made a prepared chart that is outdated now. Without the file each chart is read
+//! again, and nothing else changes.
 
 const std = @import("std");
 const library = @import("library.zig");
@@ -19,9 +18,9 @@ const library = @import("library.zig");
 const Row = library.InventoryRow;
 
 /// The first line. A file with another one is not read. Its number goes up when
-/// the engine says something else about a source, as builds between two releases
+/// the engine says something else about a chart, as builds between two releases
 /// have the same version.
-const head = "lookout sources 1";
+const head = "lookout charts 2";
 
 /// A file that changed less than this before the look can change again and keep
 /// its size and its times, as some file systems count in steps of 2 seconds.
@@ -33,7 +32,7 @@ const few = 8;
 
 const Known = struct { bytes: u64, mtime: i128, ctime: i128, row: Row };
 
-/// The rows of `root`, as `ask` gives them, with the sources of the last look
+/// The rows of `root`, as `ask` gives them, with the charts of the last look
 /// from the file for `root` in the folder `memory`. The rows have the order of
 /// the engine: by path. A `root` that is no folder goes to `ask` as it is.
 pub fn take(
@@ -75,9 +74,14 @@ fn isSource(name: []const u8) bool {
     return true;
 }
 
-/// A file that the engine looks at and that is no source.
-fn isOtherChart(name: []const u8) bool {
-    for ([_][]const u8{ ".pmtiles", ".mbtiles", ".kap", ".bsb" }) |e| {
+/// A source, or a prepared chart
+fn isKept(name: []const u8) bool {
+    return isSource(name) or std.ascii.endsWithIgnoreCase(name, ".pmtiles");
+}
+
+/// A picture of a chart, which the engine looks at each time.
+fn isPicture(name: []const u8) bool {
+    for ([_][]const u8{ ".mbtiles", ".kap", ".bsb" }) |e| {
         if (std.ascii.endsWithIgnoreCase(name, e)) return true;
     }
     return false;
@@ -102,18 +106,18 @@ fn remembering(
     const last = try read(a, io, file, root, &known);
 
     var kept: usize = 0;
-    var sources = false;
+    var keeps = false;
     var paths = std.ArrayList([]const u8).empty;
     var stats = std.StringHashMap(std.Io.File.Stat).init(a);
     var walker = try dir.walk(a);
     defer walker.deinit();
     while (try walker.next(io)) |e| {
         if (e.kind != .file) continue;
-        const source = isSource(e.basename);
-        if (!source and !isOtherChart(e.basename)) continue;
+        const keep = isKept(e.basename);
+        if (!keep and !isPicture(e.basename)) continue;
         const path = try std.fs.path.join(a, &.{ root, e.path });
-        if (source) {
-            sources = true;
+        if (keep) {
+            keeps = true;
             const st = try dir.statFile(io, e.path, .{});
             try stats.put(path, st);
             if (known.get(path)) |k| {
@@ -140,7 +144,7 @@ fn remembering(
         }
     }.lessThan);
     // A disk that takes no file only costs the time of the next look.
-    if (sources) write(a, io, file, last, root, out.items, &stats) catch {};
+    if (keeps) write(a, io, file, last, root, out.items, &stats) catch {};
     return true;
 }
 
@@ -154,8 +158,9 @@ fn append(alloc: std.mem.Allocator, out: *std.ArrayList(Row), row: Row) !void {
 }
 
 /// The lines after the head and the folder: the size, the two times, the kind,
-/// the scale, the edition, the update, the four bounds or `-`, the name, and the
-/// path. A tab is between two of them. Gives the text of the file.
+/// the scale, the edition, the update, `outdated` and `incomplete` as 0 or 1, the four
+/// bounds or `-`, the name, and the path. A tab is between two of them. Gives the text
+/// of the file.
 fn read(a: std.mem.Allocator, io: std.Io, file: []const u8, root: []const u8, known: *std.StringHashMap(Known)) ![]const u8 {
     const text = std.Io.Dir.cwd().readFileAlloc(io, file, a, .limited(64 << 20)) catch return "";
     // The last line says that the file is whole.
@@ -184,6 +189,8 @@ fn parse(line: []const u8) ?Known {
     k.row.scale = std.fmt.parseInt(i32, f.next() orelse return null, 10) catch return null;
     k.row.edition = std.fmt.parseInt(u32, f.next() orelse return null, 10) catch return null;
     k.row.update = std.fmt.parseInt(u32, f.next() orelse return null, 10) catch return null;
+    k.row.outdated = flag(f.next()) orelse return null;
+    k.row.incomplete = flag(f.next()) orelse return null;
     const bounds = f.next() orelse return null;
     if (!std.mem.eql(u8, bounds, "-")) {
         var b: [4]f64 = undefined;
@@ -194,6 +201,12 @@ fn parse(line: []const u8) ?Known {
     k.row.name = f.next() orelse return null;
     k.row.path = f.next() orelse return null;
     return if (f.next() == null and k.row.path.len > 0) k else null;
+}
+
+fn flag(text: ?[]const u8) ?bool {
+    const s = text orelse return null;
+    if (std.mem.eql(u8, s, "1")) return true;
+    return if (std.mem.eql(u8, s, "0")) false else null;
 }
 
 /// Writes the list, when it differs from the text `last` of its file.
@@ -216,7 +229,7 @@ fn write(
         if (r.kind == .other or r.bytes != st.size) continue;
         if (now - @max(st.mtime.nanoseconds, st.ctime.nanoseconds) < settled_ns) continue;
         if (std.mem.indexOfAny(u8, r.path, "\t\n") != null or std.mem.indexOfAny(u8, r.name, "\t\n") != null) continue;
-        try w.print("{d}\t{d}\t{d}\t{t}\t{d}\t{d}\t{d}\t", .{ st.size, st.mtime.nanoseconds, st.ctime.nanoseconds, r.kind, r.scale, r.edition, r.update });
+        try w.print("{d}\t{d}\t{d}\t{t}\t{d}\t{d}\t{d}\t{d}\t{d}\t", .{ st.size, st.mtime.nanoseconds, st.ctime.nanoseconds, r.kind, r.scale, r.edition, r.update, @intFromBool(r.outdated), @intFromBool(r.incomplete) });
         if (r.bounds) |b| try w.print("{d} {d} {d} {d}", .{ b[0], b[1], b[2], b[3] }) else try w.writeByte('-');
         try w.print("\t{s}\t{s}\n", .{ r.name, r.path });
     }
@@ -273,7 +286,9 @@ const Engine = struct {
             .bounds = if (source) .{ -76.5, 38.9, -76.25, 39.0125 } else null,
             .edition = data[0] - '0',
             .update = 3,
-            .outdated = !source,
+            // A file made by an older engine has the edition 0, and a half one 1.
+            .outdated = !source and data[0] == '0',
+            .incomplete = !source and data[0] == '1',
         });
     }
 };
@@ -319,7 +334,7 @@ const Look = struct {
         try t.expect(take(io, self.memory, Engine.ask, &self.engine, t.allocator, self.root, &rows));
         var w = std.Io.Writer.fixed(buf);
         for (rows.items) |r| {
-            try w.print("{s} {s} {t} {d} {d}.{d} {any} {}\n", .{ r.path[self.root.len + 1 ..], r.name, r.kind, r.bytes, r.edition, r.update, r.bounds, r.outdated });
+            try w.print("{s} {s} {t} {d} {d}.{d} {any} {} {}\n", .{ r.path[self.root.len + 1 ..], r.name, r.kind, r.bytes, r.edition, r.update, r.bounds, r.outdated, r.incomplete });
         }
         std.mem.replaceScalar(u8, w.buffered(), '\\', '/');
         return w.buffered();
@@ -341,32 +356,40 @@ test "a second look reads only what is new or differs, and says the same" {
     }
     try l.put("charts/a/US5MD03M.001", "4 update");
     try l.put("charts/a/US5MD03M.pmtiles", "0 prepared");
+    try l.put("charts/a/US5MD04M.pmtiles", "1 prepared");
+    try l.put("charts/a/US5MD05M.pmtiles", "2 prepared");
+    try l.put("charts/a/13283.kap", "7 picture");
     var one: [8000]u8 = undefined;
     var two: [8000]u8 = undefined;
 
     // A file that is this new does not stay in the list.
     _ = try l.look(&one);
-    try t.expectEqual(@as(usize, 42), l.engine.read);
+    try t.expectEqual(@as(usize, 45), l.engine.read);
     _ = try l.look(&one);
-    try t.expectEqual(@as(usize, 42), l.engine.read);
+    try t.expectEqual(@as(usize, 45), l.engine.read);
     l.settle();
     const first = try l.look(&one);
-    try t.expectEqual(@as(usize, 42), l.engine.read);
+    try t.expectEqual(@as(usize, 45), l.engine.read);
 
-    // Only the prepared chart.
+    // Only the picture.
     try t.expectEqualStrings(first, try l.look(&two));
     try t.expectEqual(@as(usize, 1), l.engine.read);
+    for ([_][]const u8{ "US5MD03M.pmtiles baked 10 0.3 null true false", "US5MD04M.pmtiles baked 10 1.3 null false true", "US5MD05M.pmtiles baked 10 2.3 null false false" }) |row| {
+        try t.expect(std.mem.indexOf(u8, first, row) != null);
+    }
 
-    // One differs with the same size, one is new, and one went.
+    // Two differ with the same size, one is new, and one went.
+    try l.put("charts/a/US5MD03M.pmtiles", "2 made now");
     try l.put("charts/a/US5MD04M.000", "5 two");
     try l.put("charts/a/US5MD90M.000", "1 new");
     try l.tmp.dir.deleteFile(Look.io, "charts/a/US5MD05M.000");
     const next = try l.look(&two);
-    try t.expectEqual(@as(usize, 3), l.engine.read);
+    try t.expectEqual(@as(usize, 4), l.engine.read);
+    try t.expect(std.mem.indexOf(u8, next, "US5MD03M.pmtiles baked 10 2.3 null false false") != null);
     try t.expect(std.mem.indexOf(u8, next, "a/US5MD04M.000 US5MD04M source 5 5.3") != null);
     try t.expect(std.mem.indexOf(u8, next, "a/US5MD90M.000 US5MD90M source 5 1.3") != null);
-    try t.expect(std.mem.indexOf(u8, next, "US5MD05M") == null);
-    try t.expectEqual(@as(usize, 42), std.mem.count(u8, next, "\n"));
+    try t.expect(std.mem.indexOf(u8, next, "US5MD05M.000") == null);
+    try t.expectEqual(@as(usize, 45), std.mem.count(u8, next, "\n"));
 }
 
 test "a broken list, or one of another form, is no list" {
@@ -385,9 +408,9 @@ test "a broken list, or one of another form, is no list" {
     defer t.allocator.free(name);
     const good = try l.tmp.dir.readFileAlloc(Look.io, name, t.allocator, .limited(4000));
     defer t.allocator.free(good);
-    const older = try std.mem.replaceOwned(u8, t.allocator, good, head, "lookout sources 0");
+    const older = try std.mem.replaceOwned(u8, t.allocator, good, head, "lookout sources 1");
     defer t.allocator.free(older);
-    const bad = try std.mem.replaceOwned(u8, t.allocator, good, "source\t", "sauce\t");
+    const bad = try std.mem.replaceOwned(u8, t.allocator, good, "\tsource\t", "\tsauce\t");
     defer t.allocator.free(bad);
     for ([_][]const u8{ "", good[0 .. good.len - 9], older, bad }) |text| {
         try l.put(name, text);
