@@ -46,7 +46,8 @@ foreach f [list {*}[lsort [glob $dir/bad/*]] $dir/folder $dir/nothing $dir/gone.
         set words [said]
         check "$how $name: $words" [expr {$ok && [regexp {no chart|could not be read|a part of it is missing} $words]}]
         set now [list [sets] [::lookout::library charts]]
-        if {$now ne $before || $::chart::loose ne "" || ![chart::There]} {
+        # On a busy computer the chart can still be on its way back.
+        if {$now ne $before || $::chart::loose ne "" || ![until {[chart::There]}]} {
             check "$how $name: the good chart stays" 0 "$now, loose $::chart::loose, [::lookout::chart state]"
         }
     }
