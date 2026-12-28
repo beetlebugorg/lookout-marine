@@ -224,16 +224,13 @@ test chart.goto-6 {a phone, a Mac, and Windows keep the keyboard of their system
     set out
 } -cleanup { set ::app::finger 0; ztk::keyboard configure -mode off; goto::close } -result {0 0 0 0 1}
 
-test window.full-screen-2 {in full screen the menu says Leave} -constraints !mac -body {
+test window.full-screen-2 {in full screen the menu says how to leave it} -constraints !mac -body {
     screen_on computer
-    drive::click Menu
-    .bar.turn.m invoke "Full screen"
-    destroy .bar.turn.m
-    drive::click Menu
+    drive::choose Menu "Full screen"
     set out [window::isfull]
-    .bar.turn.m invoke "Leave full screen"
+    drive::choose Menu "Small window"
     lappend out [window::isfull]
-} -cleanup { destroy .bar.turn.m } -result {1 0}
+} -result {1 0}
 
 proc rows {} { lmap w [grid slaves .page.view.rows] { $w.name cget -text } }
 
@@ -559,9 +556,9 @@ test window.menu-2 {the menu of the chart, and what is off with no chart} -const
     # A test before this one had a finger, and that has no keys.
     set ::app::finger 0
     screen_on computer state none
-    drive::click Menu
-    join [entries .bar.turn.m.chart] \n
-} -cleanup { destroy .bar.turn.m } -result {{Zoom in} Ctrl++ off
+    menu::Chart [menu::new .more]
+    join [entries .more] \n
+} -cleanup { destroy .more } -result {{Zoom in} Ctrl++ off
 {Zoom out} Ctrl+- off
 {Show all charts} Ctrl+0 off
 {North up} Ctrl+Up off
@@ -578,31 +575,19 @@ Colors
 
 test window.menu-3 {each entry runs its command, and the marks say what is on} -constraints !mac -body {
     screen_on computer
-    drive::click Menu
-    set m .bar.turn.m.chart
+    set m .more
+    menu::Chart [menu::new $m]
     foreach entry {"Zoom in" "Text on the chart" "Depth numbers"} { $m invoke $entry }
     $m.colors invoke Dusk
     drive::Settle
     set out [list [moves] [settings names soundings scheme]]
-    destroy .bar.turn.m
-    drive::click Menu
+    destroy $m
+    menu::Chart [menu::new $m]
     lappend out [lmap id {scheme text soundings other} { set ::menu::on($id) }]
-    .bar.turn.m invoke "About Lookout Marine"
+    commands::run about
     drive::Settle
     lappend out [.page.top.title cget -text]
-} -cleanup { destroy .bar.turn.m } -result {{{chart zoom 1}} {0 on dusk} {dusk 0 1 0} About}
-
-test window.menu-4 {after the touch of a finger the rows are high} -constraints !mac -body {
-    screen_on computer
-    set out {}
-    foreach finger {0 1} {
-        set ::app::finger $finger
-        menu::Post .bar.turn
-        lappend out [ztk::class .bar.turn.m] [expr {[.bar.turn.m yposition 1] - [.bar.turn.m yposition 0] >= 40}]
-        destroy .bar.turn.m
-    }
-    set out
-} -cleanup { set ::app::finger 0; destroy .bar.turn.m } -result {{} 0 finger 1}
+} -cleanup { destroy .more } -result {{{chart zoom 1}} {0 on dusk} {dusk 0 1 0} About}
 
 test window.menu-5 {a Mac has the menu bar too, and a phone has only the button} -body {
     screen_on computer

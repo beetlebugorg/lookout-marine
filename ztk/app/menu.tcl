@@ -1,14 +1,14 @@
-# All commands in one menu.
+# The menu of the app.
 #
-#   menu::open      on a Mac the menu bar of the system. The button in the bar at the
-#                   foot is there on each system
-#   menu::Post W    opens the menu of the button W
-#   menu::fill M    writes the menu as it is now
+#   menu::open      on a Mac the menu bar of the system
+#   menu::Post W    opens the card of the button W in the bar at the foot, or closes it
+#   menu::Chart M   writes the menu for the chart as it is now
 #   menu::new M     an empty menu. Its rows are high after the first touch of a
 #                   finger.
 #
-# The four that a person needs most stand first: Charts, Boat data, the colors, and
-# Settings. What the menu bar of a Mac has already is not in the menu of the button.
+# The card has three lines: where to look, how it looks, and the pages. The pages are the
+# last, as the card stands above its button, so its foot is nearest to the finger. What a
+# page has too is not on the card: Charts adds a file or a folder, and Settings has About.
 #
 # The texts, the keys, and what is off come from app/commands.tcl.
 
@@ -31,42 +31,71 @@ proc menu::new {m} {
     return $m
 }
 
-proc menu::Post {w} {
-    destroy $w.m
-    new $w.m
-    fill $w.m
-    # A low window has no room for the high rows of a finger.
-    foreach {how class} {add low remove finger} {
-        update idletasks
-        if {[winfo reqheight $w.m] > [winfo height .]} { ztk::class $w.m $how $class }
+# A card of large buttons above the bar, the same on each device. A finger that brushes
+# over it chooses nothing, and it never fills the window.
+proc menu::Post {w} { if {[shown]} close else Card }
+
+proc menu::shown {} { motion::here .menucard }
+
+proc menu::Card {} {
+    hold::close
+    if {[pick::shown]} pick::close
+    if {[here::shown] || [winfo exists .goto]} { goto::close }
+    motion::end .menucard
+    set night [expr {[::lookout::mariner get scheme] ne "day"}]
+    set lines [list \
+        {goto place "Go to a place" ships ships "Ships around you" fit fit "Show all charts"} \
+        [list night [expr {$night ? "day" : "night"}] [expr {$night ? "Day" : "Night"}] full full [string map {"Leave full screen" "Small window"} [Full]] change change "Change this bar"] \
+        {charts charts Charts boat signal "Boat data" settings settings Settings}]
+    # A phone has no other size of its window, and no other menu with the scale.
+    if {[tk windowingsystem] in {uikit android}} { lset lines 1 [lreplace [lindex $lines 1] 3 5 scale scale Scale] }
+    set does {goto {commands::run goto} ships {commands::run vessels} fit {commands::run fit} night screen::toggle full {commands::run full} scale {commands::run scale} change change::show charts {commands::run charts} boat {commands::run boat} settings {commands::run settings}}
+    frame .menucard
+    ztk::class .menucard add card
+    set row 0
+    foreach line $lines {
+        if {$row} {
+            frame .menucard.rule$row -height 1
+            ztk::class .menucard.rule$row add rule
+            grid .menucard.rule$row -row $row -column 0 -columnspan 3 -sticky ew -padx 12
+            incr row
+        }
+        set column 0
+        foreach {id icon text} $line {
+            set b .menucard.$id
+            button $b -image icon-$icon -text $text -compound top -command [list menu::Do [dict get $does $id]]
+            ztk::class $b add nav
+            if {$id in {fit scale} && ![commands::can $id]} { $b configure -state disabled }
+            grid $b -row $row -column $column -sticky nsew -padx 2 -pady 3
+            incr column
+        }
+        incr row
     }
-    # Very large words need the room of the keys.
-    if {[letters::huge]} { for {set i 0} {$i <= [$w.m index end]} {incr i} { if {[$w.m type $i] eq "command"} { $w.m entryconfigure $i -accelerator "" } } }
-    letters::menu $w.m [expr {[winfo width .] - 12}] [expr {[winfo height .] - 12}]
-    # Above the button, with its right edge at that of the bar
-    tk_popup $w.m [expr {[winfo rootx .bar] + [winfo width .bar] - [winfo reqwidth $w.m]}] [expr {max([winfo rooty .], [winfo rooty .bar] - [winfo reqheight $w.m] - 6)}]
+    grid columnconfigure .menucard all -weight 1 -uniform menu
+    screen::layout
+    if {!$::app::finger} { focus .menucard.goto }
 }
 
-proc menu::fill {m} {
-    set night [expr {[::lookout::mariner get scheme] ne "day"}]
-    Items $m {charts boat}
-    $m add command -label [expr {$night ? "Day" : "Night"}] -command screen::toggle
-    Items $m {settings}
-    $m add separator
-    set phone [expr {[tk windowingsystem] in {uikit android}}]
-    # With no other menu for the chart, the scale has its line here.
-    set more [expr {!$phone && [tk windowingsystem] ne "aqua" && [winfo height .] >= 480}]
-    Items $m [list vessels goto {*}[expr {$more || [tk windowingsystem] eq "aqua" ? "" : "scale"}] fit]
-    if {!$phone} { Items $m full }
-    # A low window has no room for all of them. The pages of the charts and of the
-    # settings have them too.
-    if {$more} {
-        $m add cascade -label "More for the chart" -menu [new $m.chart]
-        Chart $m.chart
-        Items $m {folder file about}
-    }
-    $m add separator
-    $m add command -label "Change this bar" -command change::show
+proc menu::Do {command} { close; uplevel #0 $command }
+
+proc menu::close {} {
+    if {![shown]} return
+    if {[string match .menucard* [focus]]} { focus .chart }
+    motion::out .menucard
+}
+
+# With its right edge at that of the bar, and its foot above the bar. The lowest windows
+# have no room for that, and it lies on the bar there.
+proc menu::stand {left top right bottom} {
+    if {![shown]} return
+    set width [expr {min($right - $left, [letters::huge] ? 560 : 390)}]
+    foreach b [winfo children .menucard] { if {[winfo class $b] eq "Button"} { $b configure -wraplength [expr {$width / 3 - 16}] } }
+    update idletasks
+    set bottom [expr {max($bottom, $top + [winfo reqheight .menucard])}]
+    place .menucard -x $right -y $bottom -anchor se -width $width
+    raise .menucard
+    if {[winfo exists .alert]} { raise .alert }
+    motion::in .menucard card
 }
 
 proc menu::Chart {m} {

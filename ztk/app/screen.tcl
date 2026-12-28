@@ -103,6 +103,7 @@ proc screen::open {} {
 
     # A press on another part closes the card of a resting finger. The chart does
     # it by itself.
+    bind . <Button-1> {+if {[menu::shown] && ![string match .menucard* %W] && ![string match .chart* %W] && ![string match .bar.turn %W]} menu::close}
     bind . <Button-1> {+if {[hold::shown] && ![string match .hold* %W] && ![string match .chart* %W]} hold::close}
     bind . <Escape> screen::Escape
     tkdnd::drop_target register . DND_Files
@@ -157,6 +158,7 @@ proc screen::Object {step} {
 # One press closes one thing: the panel, then the report below it. A message of
 # a fault is last, because a person has to read it.
 proc screen::Escape {} {
+    if {[menu::shown]} { menu::close; return }
     if {[hold::shown]} { hold::close; return }
     if {[change::on]} change::done elseif {[winfo exists .goto]} goto::close elseif {[page::at] ne ""} page::back elseif {[pick::shown]} pick::close elseif {[winfo exists .note.close] && [winfo manager .note.close] ne ""} { .note.close invoke }
 }
@@ -167,12 +169,14 @@ proc screen::Moved {} {
     variable rests 0
     if {$::pick::homing} { motion::end .report }
     hold::close
+    menu::close
     if {[here::shown]} goto::close
     if {[aim::shows]} pick::close
 }
 
 # A finger that rests gets a card beside itself, and a mouse gets a menu.
 proc screen::Hold {x y kind} {
+    menu::close
     if {$kind ne "touch"} { chart::menu $x $y; return }
     if {[page::shown] && [beside] eq ""} { page::close; return }
     pick::close
@@ -180,6 +184,7 @@ proc screen::Hold {x y kind} {
 }
 
 proc screen::Tap {x y kind} {
+    if {[menu::shown]} { menu::close; return }
     if {[hold::shown]} { hold::close; return }
     # A press beside an open page closes it, and does nothing else. On a large
     # window the page stands beside the chart, and the chart has its own work.
@@ -420,6 +425,7 @@ proc screen::Place {} {
     set line [list $x $y0]
     if {[page::shown] || [pick::shown]} hold::close
     hold::stand $x0 $y0 $x1 $above
+    menu::stand $x0 $y0 $x1 $above
     if {[page::shown]} { Page $x0 $y0 $x1 $y1 $w $h [expr {[alarm::low] || !$::hud::narrow ? $above : $above + $lift}] $under }
     hud::cross .chart -top [expr {$rest ? ($top > $first ? $top : $y0) : max($top, $y0 + $::hud::size)}] -bottom [expr {$h - $above - $lift}]
     # In a low window the report stands beside the cross. The line is no wider than

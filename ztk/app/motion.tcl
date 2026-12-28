@@ -721,13 +721,23 @@ proc motion::Freeze {w} {
         incr free -$high
     }
     dict set cards $w row $row
-    if {$row ne ""} { grid rowconfigure $w $row -weight 0 -minsize [expr {max(1, $free - 2)}] }
+    if {$row eq ""} return
+    grid rowconfigure $w $row -weight 0 -minsize [expr {max(1, $free - 2)}]
+    # A part that scrolls can hold more than fits. It asks for no height on the way, or
+    # the row is higher than at the end, and the last picture jumps.
+    foreach c [Scrolls $w $row] { flex propagate $c 0; $c configure -height 1 }
 }
+
+# The parts in the row ROW of W that have rows of their own and scroll
+proc motion::Scrolls {w row} { lmap c [grid slaves $w -row $row] { if {[winfo class $c] ne "Frame" || [flex slaves $c] eq ""} continue; set c } }
 
 proc motion::Thaw {w} {
     variable cards
     set row [dict get $cards $w row]
-    if {$row ne ""} { grid rowconfigure $w $row -weight 1 -minsize 0 }
+    if {$row ne ""} {
+        grid rowconfigure $w $row -weight 1 -minsize 0
+        foreach c [Scrolls $w $row] { flex propagate $c 1; $c configure -height 0 }
+    }
     variable came
     if {[dict getdef $came $w ""] eq "line"} { grid columnconfigure $w 0 -weight 1 -minsize 0 }
 }

@@ -57,11 +57,15 @@ the words **The position was lost**.
 
 Press the three lines at the right end of the bar.
 
-- **Charts.** Your charts, the charts of NOAA, and online charts.
-- **Boat data.** The connections to your instruments.
-- **Night** or **Day.** Changes the colors at once.
-- **Settings.** All [settings](mariner-settings.md).
-- **Change this bar.** Your choice of the numbers.
+- **Go to a place**, **Ships around you**, and **Show all charts** change where you look.
+- **Night** or **Day** changes the colors at once. **Full screen** and **Change this bar**
+  are beside it.
+- **Charts** has your charts, the charts of NOAA, and online charts. **Boat data** has the
+  connections to your instruments, and **Settings** has all [settings](mariner-settings.md).
+
+On an iPhone and an iPad, **Scale** stands in the place of **Full screen**. On other devices
+it is in **Settings**, on the page **Display**. With a mouse, a right click on the chart has
+**More for the chart**.
 
 ## Choosing the numbers in the bar
 

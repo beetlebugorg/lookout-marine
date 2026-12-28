@@ -22,6 +22,7 @@ proc here::Link {} { variable at; lassign $at - lon lat; format geo:%.6f,%.6f $l
 proc here::Web {} { variable at; lassign $at - lon lat; format https://maps.google.com/?q=%.6f,%.6f $lat $lon }
 
 proc here::show {} {
+    menu::close
     variable at
     if {[shown]} { goto::close; return }
     set text [hud::written]

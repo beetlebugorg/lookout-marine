@@ -146,6 +146,14 @@ test motion.room-1 {the chart makes room for a report with a glide, after the en
     lappend out [expr {[lindex $c 3] - [winfo height .chart] / 2.0}] [llength [core::calls {chart go *}]] [llength [core::calls {chart pan *}]]
 } -cleanup rest -result {0 100.0 2 0}
 
+test motion.grow-11 {a page with more rows than room has the height of its rows from the first picture, and the end does not jump} -setup { moving tablet; set ::motion::way grow; wm geometry . 820x900; update } -body {
+    page::open Settings
+    set seen {}
+    set end [expr {[clock milliseconds] + 900}]
+    while {[clock milliseconds] < $end} { update; if {[winfo ismapped .page.view]} { dict set seen [winfo height .page.view] 1 }; after 10 }
+    list [dict size $seen] [expr {[winfo reqheight .page.view] > [winfo height .page.view]}]
+} -cleanup { page::close; drive::Settle } -result {1 1}
+
 test motion.card-1 {a small card fades as one, whatever form a page has} -setup { moving phone; set ::motion::way grow } -body {
     frame .part
     label .part.words -text "4.6 m"

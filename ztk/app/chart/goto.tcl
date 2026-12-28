@@ -72,6 +72,7 @@ proc goto::Make {what title field shut} {
     variable text ""
     variable wrong 0
     # One panel at a time
+    menu::close
     page::close
     destroy .goto
     set w .goto
