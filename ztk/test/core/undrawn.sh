@@ -10,4 +10,14 @@ LOOKOUT_TILE_WAIT_MS=3000 "$1" "$here/undrawn.tcl" "$t/$(basename "$2")" 3000 "$
 case $2 in *.000)
     cp "$2" "$t/"
     LOOKOUT_TILE_WAIT_MS=3000 "$1" "$here/undrawn.tcl" "$t/$(basename "$2")" 3000 "${3:-}" gone ;;
+*)
+    # The header and the directories stay whole, and each tile is damaged.
+    python3 - "$2" "$t/bad.pmtiles" <<'END'
+import sys
+b = bytearray(open(sys.argv[1], "rb").read())
+at, n = (int.from_bytes(b[i:i + 8], "little") for i in (56, 64))
+b[at:at + n] = bytes([0xAA]) * n
+open(sys.argv[2], "wb").write(b)
+END
+    LOOKOUT_TILE_WAIT_MS=500 "$1" "$here/undrawn.tcl" "$t/bad.pmtiles" 500 "${3:-}" bad ;;
 esac

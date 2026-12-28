@@ -1085,8 +1085,9 @@ pub const Host = struct {
             // No chart is there. The answer can leave the cache before the picture goes.
             if (!s.answered) s.answered = self.m.cache.state(s.key) == .empty;
             const failed = !s.answered and self.m.cache.state(s.key) == .failed;
-            // A tile that has no bytes yet, though a chart has the place, is no failure.
-            const drawn = s.answered or failed and !self.tiles.holeAt(s.key.z, s.key.x, s.key.y, s.key.variant);
+            // The map also fails a tile whose bytes it cannot read, so each one counts but
+            // the one that has no bytes.
+            const drawn = s.answered or failed and self.tiles.bareAt(s.key.z, s.key.x, s.key.y, s.key.variant);
             out.appendAssumeCapacity(.{ .z = s.key.z, .x = s.key.x, .y = s.key.y, .state = if (drawn) .drawn else if (failed) .failed else .coming });
         }
     }

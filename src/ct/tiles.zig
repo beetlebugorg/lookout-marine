@@ -146,6 +146,8 @@ pub const Tiles = struct {
     /// Tiles that the engine could not make, for the words on the screen. Guarded
     /// by `mu`, as the workers write it.
     holes: std.ArrayListUnmanaged(Hole) = .empty,
+    /// Tiles without a byte, though a chart has the ground there. Under `mu` too.
+    bare: std.ArrayListUnmanaged(Hole) = .empty,
     /// Under `mu`, as `holes` is.
     failures: u32 = 0,
     /// Goes up with each `forget`, under `mu`.
@@ -192,6 +194,7 @@ pub const Tiles = struct {
         self.queue.deinit(self.alloc);
         self.asks.deinit(self.alloc);
         self.holes.deinit(self.alloc);
+        self.bare.deinit(self.alloc);
         self.provider.deinit();
     }
 
@@ -230,6 +233,7 @@ pub const Tiles = struct {
         self.mu.lock();
         self.queue.clearRetainingCapacity();
         self.holes.clearRetainingCapacity();
+        self.bare.clearRetainingCapacity();
         self.turn +%= 1;
         self.mu.unlock();
         self.provider.reset();
@@ -268,12 +272,24 @@ pub const Tiles = struct {
         return false;
     }
 
-    /// True when the engine could not make this tile.
-    pub fn holeAt(self: *Tiles, z: u8, x: u32, y: u32, step: u4) bool {
+    /// Keep in mind that a chart has the ground of this tile, and draws nothing there.
+    fn noteBare(self: *Tiles, job: Job) void {
+        const at: Hole = .{ .at = .{ .z = job.ask.z, .x = @intCast(job.ask.x), .y = @intCast(job.ask.y) }, .step = job.ask.variant };
+        self.mu.lock();
+        defer self.mu.unlock();
+        if (job.turn != self.turn) return;
+        for (self.bare.items) |b| if (std.meta.eql(b, at)) return;
+        if (self.bare.items.len >= MAX_HOLES) _ = self.bare.orderedRemove(0);
+        self.bare.append(self.alloc, at) catch {};
+    }
+
+    /// True when the engine made this tile, and it has nothing in it. That is the one tile
+    /// that the map calls failed and that is none.
+    pub fn bareAt(self: *Tiles, z: u8, x: u32, y: u32, step: u4) bool {
         const at: Hole = .{ .at = .{ .z = z, .x = @intCast(x), .y = @intCast(y) }, .step = step };
         self.mu.lock();
         defer self.mu.unlock();
-        for (self.holes.items) |h| if (std.meta.eql(h, at)) return true;
+        for (self.bare.items) |b| if (std.meta.eql(b, at)) return true;
         return false;
     }
 
@@ -402,6 +418,7 @@ pub const Tiles = struct {
             // finishes. Remembering the second one as empty leaves a hole
             // that never fills, so it is reported as a failure — cacheable
             // too, but the tile is asked for again after an eviction.
+            if (owned) self.noteBare(taken);
             self.provider.respond(job.id, "", if (owned) .failed else .empty);
             return;
         }
@@ -505,6 +522,13 @@ test "tiles: a tile that the engine could not make is a hole until it comes" {
     try std.testing.expect(t.holeIn(all, 4, 14, 0));
     t.made(next, true);
     try std.testing.expect(!t.holeIn(all, 4, 14, 0));
+    // The same for one without a byte.
+    t.noteBare(job);
+    try std.testing.expect(!t.bareAt(4, 3, 5, 0));
+    t.noteBare(next);
+    try std.testing.expect(t.bareAt(4, 3, 5, 0) and !t.bareAt(4, 3, 5, 1));
+    t.forget();
+    try std.testing.expect(!t.bareAt(4, 3, 5, 0));
 }
 
 test "tiles: the step of the scale waits for nobody while the library is exchanged" {

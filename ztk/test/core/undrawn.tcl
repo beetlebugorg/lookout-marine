@@ -1,7 +1,8 @@
 #: test view.undrawn-1 {the place of a chart that is still being drawn has gray ground with lines, then words, then the chart}
 # See undrawn.sh, which makes each tile wait for WAIT milliseconds. With a FOLDER the
 # picture of each step goes there, for a person. With GONE the file goes away after the
-# chart opened, and before its first tile.
+# chart opened, and before its first tile, and then it comes back. With GONE as `bad`
+# the tiles of the file do not read.
 lassign $argv cell wait folder gone
 set argv {}
 source [file join [file dirname [file normalize [info script]]] ../../app/main.tcl]
@@ -46,6 +47,16 @@ set ground {day #dfe2e5 dusk #3a4046 night #12181d}
 # The sign has the colors of the bar, which changes with the chart.
 proc plate {} { expr {[lookout::mariner shown] eq "day" ? "#ffffff" : "#0d1215"} }
 lookout::chart open [list $cell]
+if {$gone eq "bad"} {
+    lookout::mariner set scheme day
+    lookout::chart go -76.4767 38.9736 -scale 12000 -ease false
+    check "bad: the ground is gray" [until {[share #dfe2e5] > 0.4}]
+    until {![lookout::chart building]}
+    real 1500
+    keep bad
+    check "bad: the ground stays, with words" [expr {[share #dfe2e5] > 0.4 && [share #ffffff] > 0.1}]
+    exit $failed
+}
 if {$gone ne ""} {
     lookout::mariner set scheme day
     lookout::chart go -76.4767 38.9736 -scale 12000 -ease false
