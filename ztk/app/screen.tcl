@@ -176,6 +176,7 @@ proc screen::Moved {} {
 
 # A finger that rests gets a card beside itself, and a mouse gets a menu.
 proc screen::Hold {x y kind} {
+    menu::close
     if {$kind ne "touch"} { chart::menu $x $y; return }
     if {[page::shown] && [beside] eq ""} { page::close; return }
     pick::close

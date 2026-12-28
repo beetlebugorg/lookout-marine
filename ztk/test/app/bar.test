@@ -344,6 +344,34 @@ test bar.menu-3 {each button of the card does its work and closes it, and the bu
     set out
 } -result {0 Charts 0 {Boat data} 0 Settings 0 1 0 1 0 1 1 0 0 1 0 0 1 0 0 1 0 0}
 
+test bar.menu-4 {one card at a time: whatever opens another one closes the menu} -body {
+    set out {}
+    foreach how {{screen::Hold 200 100 touch} {screen::Hold 200 100 mouse} {commands::run goto} {commands::run scale} change::show here::show {pick::ask 200 100}} {
+        bar 800x480
+        drive::click Menu
+        lappend out [menu::shown]
+        {*}$how
+        drive::Settle
+        lappend out [menu::shown]
+        destroy .chart.menu
+        if {[change::on]} change::done
+    }
+    set out
+} -result {1 0 1 0 1 0 1 0 1 0 1 0 1 0}
+
+test bar.menu-5 {the open card never covers the button that opened it, as the finger that lifts there would choose a line} -body {
+    set bad {}
+    foreach size $sizes {
+        bar $size
+        drive::click Menu
+        update idletasks
+        lassign [box .menucard] x y r b
+        lassign [box .bar.turn] x2 y2 r2 b2
+        if {![menu::shown] || $x < $r2 && $x2 < $r && $y < $b2 && $y2 < $b} { lappend bad $size }
+    }
+    set bad
+} -result {}
+
 test bar.change-1 {a drag brings a number to its place in the bar, out of it, and to another place, and the choice stays} -body {
     bar 390x844
     drive::choose Menu "Change this bar"
