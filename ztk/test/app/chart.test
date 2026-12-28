@@ -154,13 +154,16 @@ test chart.fling-2c {the times of the mouse count and not when the app gets them
     chart::Mouse Up .chart 190 100 3040
     list $rest [moves fling]
 } -result {{} {{fling 2000 0}}}
-test chart.fling-2e {a finger that rolls while it lifts throws nothing, and a short throw stays one} -setup screen -body {
+test chart.fling-2e {a finger that rolls while it lifts throws nothing, and a short throw or one back to the start stays one} -setup screen -body {
     # 14 pixels in 20 ms are fast, and still a tap that rolled
     touch down 0 100 100 move 0 104 100 move 0 111 101 up 0 114 101
     set roll [moves fling]
     touch down 0 100 100 move 0 112 100 move 0 124 100 move 0 136 100 up 0 136 100
-    list $roll [llength [moves fling]]
-} -result {{} 1}
+    set short [llength [moves fling]]
+    incr ::now 5000
+    touch down 0 100 100 move 0 200 100 move 0 300 100 move 0 200 100 move 0 110 100 up 0 110 100
+    list $roll $short [lindex [moves fling] end]
+} -match glob -result {{} 1 {fling -* 0}}
 test chart.fling-3 {a finger stops the glide, and that touch is no tap} -setup screen -body {
     touch down 0 100 100 move 0 130 100 move 0 160 100 up 0 160 100
     set ::events {}
