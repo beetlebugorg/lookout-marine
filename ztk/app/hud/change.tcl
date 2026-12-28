@@ -26,6 +26,7 @@ proc change::Part {id} { expr {$id eq "fix" ? ".bar.fix" : ".bar.numbers.$id"} }
 
 proc change::show {} {
     variable open 1
+    menu::close
     page::close
     if {[pick::shown]} pick::close
     goto::close

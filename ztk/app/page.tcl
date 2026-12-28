@@ -83,6 +83,7 @@ proc page::open {name args} {
     pick::close
     goto::close
     if {[change::on]} change::done
+    menu::close
     # A second press on the button of the bar closes it.
     if {[shown] && [lindex $trail 0] eq [list $name {*}$args]} { close; return }
     if {[shown]} Leave

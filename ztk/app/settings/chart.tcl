@@ -42,6 +42,9 @@ proc settings::Display {} {
     On "Full lines of the lights" "To the end of their range" sectors
     page::on "Symbols on boundaries" "Not only a line" [expr {[get boundaries] eq "symbolized"}] settings::Boundaries
     Size "All symbols and text" size
+    page::head "The chart now"
+    page::buttons {{"Scale…" {commands::run scale}} {"Add a picture…" {commands::run pictures}}}
+    if {[commands::can forget]} { page::buttons {{"Forget all pictures…" {commands::run forget}}} }
     plugin::Section display
 }
 
