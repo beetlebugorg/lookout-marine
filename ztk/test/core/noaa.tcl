@@ -169,7 +169,9 @@ if {$start eq "cut"} {
     noaa::Update
     check "one new edition came, the other one did not" {[until {[S work] eq "running" && [S done] == 1}] && [S total] == 2}
     if {$start eq "stop"} { lookout::noaa stop } else { turn slow 0 }
-    check "the work ends as $start" {[until {[S work] ni {running none} && ![S preparing]} 60000]}
+    # A run with one lost file ends as done, and it counts the file.
+    until {[S work] ni {running none} && ![S preparing]} 60000
+    check "$start: the work ends as it must" {[list [S work] [S done] [S failed]] eq [dict get {stop {stopped 1 0} fails {done 1 1}} $start]}
     page::close
     #: test noaa.updates-4 {after a stop the map has the new editions that came}
     check "$start: a tap gives the new depths" {[until {"001.4 m\u20130003.8 m" in [depth]} 15000]}
