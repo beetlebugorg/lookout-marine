@@ -160,7 +160,8 @@ proc chart::Aboard {} {
     variable far
     variable due
     variable aboard
-    if {$far eq "" || $due ne "" || ![::lookout::chart waiting]} return
+    # Its size, and not `eq ""`: that makes a text of thousands of paths for each position.
+    if {[dict size $far] == 0 || $due ne "" || ![::lookout::chart waiting]} return
     set boat [::lookout::boat position]
     if {[dict get $boat state] ne "live"} return
     set place [list [dict get $boat lon] [dict get $boat lat] 13]
@@ -298,7 +299,7 @@ proc chart::Behind {} {
     variable from
     variable late
     Closer
-    if {$all eq "" || $from eq "" || [::lookout::chart view] eq $from} return
+    if {$from eq "" || [llength $all] == 0 || [::lookout::chart view] eq $from} return
     after cancel $late
     set paths $all
     set all ""
