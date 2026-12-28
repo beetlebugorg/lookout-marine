@@ -210,6 +210,10 @@ const Sets = struct {
     orders: [4][160:0]u8 = @splat(@splat(0)),
     order_ptrs: [4]c.Text = @splat(null),
     order_count: usize = 0,
+    /// The library that has these sets, and true when it named the folder as read with no
+    /// charts beside it
+    beside: ?*const @import("library.zig").Library = null,
+    early: bool = false,
 
     fn of(p: anytype) *Sets {
         return @ptrCast(@alignCast(@constCast(p)));
@@ -284,6 +288,7 @@ const Sets = struct {
         x.reads += 1;
         if (x.reads % 2 == 1) return 0;
         x.set.scanned = 1;
+        if (x.beside != null) x.set.charts = 1;
         return 1;
     }
     fn all(s: *c.Sets, n: *usize) callconv(.c) c.List(c.Set) {
@@ -346,7 +351,12 @@ const Sets = struct {
         const one = struct {
             const list = [_]c.Text{"/p/US5.pmtiles"};
         };
-        n.* = of(s).set.charts;
+        const x = of(s);
+        // The list of the sets that the app has now
+        if (x.beside) |l| for (l.sets_list.list) |set| for (set.dict) |f| {
+            if (std.mem.eql(u8, f[0], "read") and f[1].int == 1 and l.paths_list.list.len == 0) x.early = true;
+        };
+        n.* = x.set.charts;
         return &one.list;
     }
     fn composeBoxes(s: *c.Sets, n: *usize) callconv(.c) ?[*]const [4]f64 {
@@ -2360,6 +2370,18 @@ test "the pictures of the library come under the chart, and the choice of the pe
     try r.until("names", "{Bing 0 0 0} {Esri 0 0 0}");
     try testing.expectEqual(0, r.core.hidden_count);
     try r.expect("catch {lookout::raster select 2} e; set e", "no picture \"2\"");
+}
+
+test "a folder that is read has its charts on the list" {
+    var sets: Sets = .{};
+    var r: Rig = undefined;
+    r.library = .{ .root = "/none", .store = @ptrCast(&sets) };
+    try r.start();
+    defer r.deinit();
+    sets.beside = &r.ch.library;
+    _ = try r.it.eval("lookout::library add /a/empty");
+    try r.until("lmap s [lookout::library list] {dict get $s read}", "1");
+    try testing.expect(!sets.early);
 }
 
 test "a file with no chart leaves the list, and a stop ends the work" {

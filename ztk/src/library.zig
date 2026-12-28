@@ -608,38 +608,14 @@ pub const Library = struct {
         l.answers.changed(.{ .LookoutLibrary = true });
     }
 
+    /// The list of the sets comes last. It says that a folder is read, and then the app
+    /// looks for the charts of it: it must not find the list of before. With thousands of
+    /// charts that list takes some milliseconds.
     fn publishSets(l: *Library) Allocator.Error!void {
         const s = l.sets orelse return;
-        {
-            var arena: std.heap.ArenaAllocator = .init(l.gpa);
-            errdefer arena.deinit();
-            const a = arena.allocator();
-            var n: usize = 0;
-            const all = slice(c.Set, l.api.all(s, &n), n);
-            const out = try a.alloc(Data, all.len);
-            for (all, out) |x, *o| {
-                const bands = try a.alloc(Data.Field, x.band_count.len);
-                for (x.band_count, bands, 1..) |have, *b, i| b.* = .{ try a.dupe(u8, std.mem.span(l.api.band_name(@intCast(i)) orelse "")), .{ .int = @intCast(have) } };
-                o.* = .{ .dict = try a.dupe(Data.Field, &.{
-                    .{ "path", try text(a, x.path) },
-                    .{ "name", try text(a, x.title) },
-                    .{ "on", .{ .int = @intFromBool(x.on != 0) } },
-                    .{ "read", .{ .int = @intFromBool(x.scanned != 0) } },
-                    .{ "charts", .{ .int = @intCast(x.charts) } },
-                    .{ "pictures", .{ .int = @intCast(x.pictures) } },
-                    .{ "unprepared", .{ .int = @intCast(x.to_prepare) } },
-                    .{ "refused", .{ .int = @intCast(x.refused) } },
-                    .{ "outdated", .{ .int = @intCast(x.outdated) } },
-                    .{ "unknown", .{ .int = @intCast(x.unknown) } },
-                    .{ "incomplete", try l.lacking(a, s, x) },
-                    .{ "made", .{ .text = try l.made(a, x) } },
-                    .{ "noaa", .{ .int = @intFromBool(x.managed != 0) } },
-                    .{ "size", .{ .int = @intCast(x.bytes) } },
-                    .{ "bands", .{ .dict = bands } },
-                }) };
-            }
-            l.sets_list.put(&arena, out);
-        }
+        var sets: std.heap.ArenaAllocator = .init(l.gpa);
+        errdefer sets.deinit();
+        const list = try l.setData(sets.allocator(), s);
         var arena: std.heap.ArenaAllocator = .init(l.gpa);
         errdefer arena.deinit();
         const a = arena.allocator();
@@ -660,6 +636,35 @@ pub const Library = struct {
         }
         l.boxes_list.put(&there, places);
         l.paths_list.put(&arena, out);
+        l.sets_list.put(&sets, list);
+    }
+
+    fn setData(l: *Library, a: Allocator, s: *c.Sets) Allocator.Error![]const Data {
+        var n: usize = 0;
+        const all = slice(c.Set, l.api.all(s, &n), n);
+        const out = try a.alloc(Data, all.len);
+        for (all, out) |x, *o| {
+            const bands = try a.alloc(Data.Field, x.band_count.len);
+            for (x.band_count, bands, 1..) |have, *b, i| b.* = .{ try a.dupe(u8, std.mem.span(l.api.band_name(@intCast(i)) orelse "")), .{ .int = @intCast(have) } };
+            o.* = .{ .dict = try a.dupe(Data.Field, &.{
+                .{ "path", try text(a, x.path) },
+                .{ "name", try text(a, x.title) },
+                .{ "on", .{ .int = @intFromBool(x.on != 0) } },
+                .{ "read", .{ .int = @intFromBool(x.scanned != 0) } },
+                .{ "charts", .{ .int = @intCast(x.charts) } },
+                .{ "pictures", .{ .int = @intCast(x.pictures) } },
+                .{ "unprepared", .{ .int = @intCast(x.to_prepare) } },
+                .{ "refused", .{ .int = @intCast(x.refused) } },
+                .{ "outdated", .{ .int = @intCast(x.outdated) } },
+                .{ "unknown", .{ .int = @intCast(x.unknown) } },
+                .{ "incomplete", try l.lacking(a, s, x) },
+                .{ "made", .{ .text = try l.made(a, x) } },
+                .{ "noaa", .{ .int = @intFromBool(x.managed != 0) } },
+                .{ "size", .{ .int = @intCast(x.bytes) } },
+                .{ "bands", .{ .dict = bands } },
+            }) };
+        }
+        return out;
     }
 
     /// The folder of what the app made of a set. A chart of a ZIP that draws from its
