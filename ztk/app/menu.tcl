@@ -98,7 +98,7 @@ proc menu::Card {{land 0}} {
 
 # One card changes, and never a second one comes: the cells fade, the card grows to the
 # size of the page, the icon goes to its place beside the title, and the rows come at
-# their own place (Faye, 2026-12-28).
+# their own place.
 proc menu::Do {id command} {
     set b .menucard.$id
     ztk::class $b add lit

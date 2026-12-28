@@ -13,7 +13,7 @@
 #                             SCRIPT runs after that
 #   motion::from W PART       W grows out of the part PART, or goes back into it. Call
 #                             it before `in` or `out`. What a press opens comes out
-#                             of what was pressed (Jeremy, 2026-12-28)
+#                             of what was pressed
 #   motion::here W            1 when W exists and is not on its way out. Ask this,
 #                             and not `winfo exists`, for a part that goes
 #   motion::end W             ends the way out of W at once

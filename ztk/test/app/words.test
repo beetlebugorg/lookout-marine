@@ -81,6 +81,25 @@ proc under {} {
     } }
     return $out
 }
+test app.words-12 {the title of a page out of the menu is whole beside its sign, at each size of text} -body {
+    set out {}
+    foreach scale {1.0 1.15 1.5 2.0 2.35 3.12} { foreach size {320x568 390x844} { foreach id {ships charts boat settings} {
+        screen_on phone
+        textsize $scale
+        wm geometry . $size
+        drive::Settle
+        menu::Card
+        drive::Settle
+        .menucard.$id invoke
+        drive::Settle
+        if {[winfo manager .page.top.sign] eq ""} { lappend out "$id has no sign" }
+        foreach f [lsearch -all -inline [cut] .page.*] { lappend out "$scale $size $id: $f" }
+        page::close
+        drive::Settle
+    } } }
+    join $out \n
+} -cleanup { textsize 1.0 } -result {}
+
 test app.words-9 {with the largest text no part lies on another one, and none is below the window} -setup { textsize 3.12 } -body { unseen [walk $::states under {390x844 1280x800}] } -cleanup { textsize 1.0 } -result {}
 test app.words-10 {with the largest text a page has the room of the bar, and with a normal one it has not} -body {
     lmap scale {1.0 3.12} {

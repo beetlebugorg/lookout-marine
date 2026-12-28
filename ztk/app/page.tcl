@@ -273,7 +273,6 @@ proc page::Fill {} {
     if {$title ne ""} { set name [{*}$title {*}$args] }
     if {[Beside] && !$deep} { set name Settings }
     # The first page of the setup has a page before it too.
-    set first [expr {!$deep}]
     variable home
     if {$guide ne "" || $home} { set deep 1 }
     set word [expr {$guide eq "" ? "" : [{*}[dict get $guide close] [lindex $trail end 0]]}]
@@ -285,8 +284,10 @@ proc page::Fill {} {
         ztk::accessible .page.top.close -name [expr {$word eq "" ? "Close" : $word}]
     }
     if {[.page.top.title cget -text] ne $name} { .page.top.title configure -text $name }
-    set sign [expr {!$first || $guide ne "" ? "" : [dict getdef {Charts charts "Boat data" signal Settings settings Table ships} [lindex $trail 0 0] ""]}]
-    # The sign of the button begins where the words of the rows begin.
+    set sign [expr {!$home ? "" : [dict getdef {Charts charts "Boat data" signal Settings settings Table ships} [lindex $trail 0 0] ""]}]
+    # A page out of the menu, and each page behind it, has the sign of the button that a
+    # person pressed, so the title stays in its place from one page to the next. The sign
+    # begins where the words of the rows begin.
     pack forget .page.top.back .page.top.sign
     if {$deep} { pack .page.top.back -side left -before .page.top.title }
     if {$sign ne ""} {
@@ -809,7 +810,7 @@ proc page::Wrap {} {
     if {![shown] || ![winfo exists .page.view.rows]} return
     set all [winfo width .page.view]
     if {$all < 100} return
-    set room [expr {[winfo width .page] - [winfo reqwidth .page.top.close] - ([winfo manager .page.top.back] eq "" ? 25 : 66)}]
+    set room [expr {[winfo width .page] - [winfo reqwidth .page.top.close] - ([winfo manager .page.top.back] eq "" ? 25 : 66) - ([winfo manager .page.top.sign] eq "" ? 0 : [winfo reqwidth .page.top.sign] + 14)}]
     if {[.page.top.title cget -wraplength] != $room} { .page.top.title configure -wraplength $room -justify left }
     letters::whole .page.top.title $room 20
     foreach w [dict values $rows] {
