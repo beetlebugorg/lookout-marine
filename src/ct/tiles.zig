@@ -246,6 +246,11 @@ pub const Tiles = struct {
         self.mu.lock();
         defer self.mu.unlock();
         if (job.turn != self.turn) return;
+        // What the tile was before has no meaning now. `noteBare` comes after this.
+        for (self.bare.items, 0..) |b, i| if (std.meta.eql(b, at)) {
+            _ = self.bare.swapRemove(i);
+            break;
+        };
         for (self.holes.items, 0..) |h, i| if (std.meta.eql(h, at)) {
             if (ok) _ = self.holes.swapRemove(i);
             return;
@@ -527,6 +532,14 @@ test "tiles: a tile that the engine could not make is a hole until it comes" {
     try std.testing.expect(!t.bareAt(4, 3, 5, 0));
     t.noteBare(next);
     try std.testing.expect(t.bareAt(4, 3, 5, 0) and !t.bareAt(4, 3, 5, 1));
+    // Asked again, the same tile fails, or it has bytes that the map may not read.
+    t.made(next, false);
+    try std.testing.expect(!t.bareAt(4, 3, 5, 0) and t.holeIn(all, 4, 14, 0));
+    t.made(next, true);
+    t.noteBare(next);
+    t.made(next, true);
+    try std.testing.expect(!t.bareAt(4, 3, 5, 0));
+    t.noteBare(next);
     t.forget();
     try std.testing.expect(!t.bareAt(4, 3, 5, 0));
 }
