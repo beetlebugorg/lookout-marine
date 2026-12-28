@@ -508,10 +508,10 @@ int lookout_chart_sets_set_managed(lookout_chart_sets *s, const char *path, int 
 const char *const *lookout_chart_sets_compose(lookout_chart_sets *s, size_t *out_n);
 
 /* West, south, east, and north of each chart of lookout_chart_sets_compose, in its
- * order, so 4 * *out_n numbers. A chart that draws from its own file takes time to open,
- * and a shell opens those near the view first. The four are NaN for a prepared chart,
- * which opens at once, and for one whose place is not known. East is above 180 for a
- * chart over the 180th meridian. Borrowed as the list is. */
+ * order, so 4 * *out_n numbers. A shell opens the charts near the view first, as a
+ * library of thousands takes time to open. The four are NaN for a chart whose place is
+ * not known. East is above 180 for a chart over the 180th meridian. Borrowed as the
+ * list is. */
 const double *lookout_chart_sets_compose_boxes(lookout_chart_sets *s, size_t *out_n);
 
 

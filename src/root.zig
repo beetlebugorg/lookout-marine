@@ -215,12 +215,79 @@ pub fn atlasCacheDir(alloc: std.mem.Allocator) ?[]u8 {
 const partition_charts = 200;
 var partition_mu: Lock = .{};
 
-/// The file of the partition, in `room`. Null: the engine works it out each time.
-fn partitionFile(room: *[std.fs.max_path_bytes]u8) ?[:0]const u8 {
+/// The file of the partition, in `room`, or with OF the copy that one handle works on.
+/// Null: the engine works it out each time.
+fn partitionFile(room: *[std.fs.max_path_bytes]u8, of: ?*const anyopaque) ?[:0]const u8 {
     var buf: [2 * std.fs.max_path_bytes]u8 = undefined;
     var fixed = std.heap.FixedBufferAllocator.init(&buf);
     const dir = atlasCacheDir(fixed.allocator()) orelse return null;
+    if (of) |l| return std.fmt.bufPrintSentinel(room, "{s}/library-{x}.tpart", .{ dir, @intFromPtr(l) }, 0) catch null;
     return std.fmt.bufPrintSentinel(room, "{s}/library.tpart", .{dir}, 0) catch null;
+}
+
+/// The engine writes its answer over the file that it read. While most charts still open
+/// behind the picture, that answer is only for the few near the view, and the next start
+/// would have to work out all the others again. So a composition works on a copy.
+fn partitionCopy(l: *const anyopaque, room: *[std.fs.max_path_bytes]u8) ?[:0]const u8 {
+    const copy = partitionFile(room, l) orelse return null;
+    var whole: [std.fs.max_path_bytes]u8 = undefined;
+    const from = partitionFile(&whole, null) orelse return null;
+    const cwd = std.Io.Dir.cwd();
+    const io = std.Io.Threaded.global_single_threaded.io();
+    cwd.deleteFile(io, copy) catch {};
+    cwd.copyFile(from, cwd, copy, io, .{}) catch {}; // the first start has none
+    return copy;
+}
+
+/// The copy is the file for the next start when it has the whole library.
+fn partitionLands(l: *const anyopaque, whole: bool) void {
+    var a: [std.fs.max_path_bytes]u8 = undefined;
+    var b: [std.fs.max_path_bytes]u8 = undefined;
+    const copy = partitionFile(&a, l) orelse return;
+    const to = partitionFile(&b, null) orelse return;
+    const cwd = std.Io.Dir.cwd();
+    const io = std.Io.Threaded.global_single_threaded.io();
+    if (whole) {
+        partition_mu.lock();
+        defer partition_mu.unlock();
+        if (cwd.rename(copy, cwd, to, io)) |_| return else |_| {}
+    }
+    cwd.deleteFile(io, copy) catch {};
+}
+
+test "the charts near the view do not take the place of the partition of the whole library" {
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const io = std.testing.io;
+    const a = std.testing.allocator;
+    var room: [std.fs.max_path_bytes]u8 = undefined;
+    const n = try tmp.dir.realPath(io, &room);
+    const was = cachedir.rootPath(a);
+    defer if (was) |w| {
+        cachedir.setRoot(w);
+        a.free(w);
+    };
+    cachedir.setRoot(room[0..n]);
+    const Turn = struct {
+        /// The engine reads what the start before left, and writes ANSWER in its place.
+        fn run(l: *const u8, read: []const u8, answer: []const u8, whole: bool) !void {
+            var buf: [std.fs.max_path_bytes]u8 = undefined;
+            const file = partitionCopy(l, &buf).?;
+            var text: [16]u8 = undefined;
+            const cwd = std.Io.Dir.cwd();
+            const had = cwd.readFile(std.testing.io, file, &text) catch "";
+            try std.testing.expectEqualStrings(read, had);
+            try cwd.writeFile(std.testing.io, .{ .sub_path = file, .data = answer });
+            partitionLands(l, whole);
+            try std.testing.expectError(error.FileNotFound, cwd.access(std.testing.io, file, .{}));
+        }
+    };
+    const handles = [2]u8{ 0, 0 };
+    try Turn.run(&handles[0], "", "near", false);
+    try Turn.run(&handles[0], "", "all", true);
+    try Turn.run(&handles[1], "all", "near", false);
+    try Turn.run(&handles[0], "all", "all and one", true);
+    try Turn.run(&handles[1], "all and one", "", true);
 }
 
 /// True when the atlas cache is already populated (the density-independent glyph
@@ -2596,11 +2663,13 @@ pub const Lookout = struct {
         var err: cc.tile57_error = undefined;
         var c: ?*cc.tile57_compose = null;
         var room: [std.fs.max_path_bytes]u8 = undefined;
-        const file = if (self.charts.items.len < partition_charts) null else partitionFile(&room);
-        // One open at a time writes the file, and there can be more than one handle.
-        if (file != null) partition_mu.lock();
+        const file = if (self.charts.items.len < partition_charts) null else copy: {
+            // There can be more than one handle, and one can put its file there just now.
+            partition_mu.lock();
+            defer partition_mu.unlock();
+            break :copy partitionCopy(self, &room);
+        };
         const st = cc.tile57_compose_open(self.charts.items.ptr, self.charts.items.len, if (file) |f| f.ptr else null, &c, &err);
-        if (file != null) partition_mu.unlock();
         if (st == cc.TILE57_OK and c != null) {
             // charttable follows the style spec's 512 px world tile, while
             // S-101 lays its linestyle figures out in 256-px-per-tile space.
@@ -2644,6 +2713,7 @@ pub const Lookout = struct {
         self.loading = false;
         self.recomposing = false;
         self.withdrawn = self.compose_withdrawn;
+        if (self.charts.items.len >= partition_charts) partitionLands(self, self.compose_result != null and self.behind.items.len == 0);
         if (self.compose_result) |c| {
             // The engine lock, not the API lock. A build worker reads
             // `compose` on its own thread and holds this lock while tile57
@@ -5042,7 +5112,7 @@ fn tagNumber(p: [*c]const u8) u32 {
     return std.fmt.parseInt(u32, std.mem.trim(u8, text, " "), 10) catch 0;
 }
 
-/// What a path holds. The sources of a folder that did not change since the last
+/// What a path holds. The charts of a folder that did not change since the last
 /// look come from the cache, and the engine reads the rest.
 fn takeInventory(
     ctx: ?*anyopaque,

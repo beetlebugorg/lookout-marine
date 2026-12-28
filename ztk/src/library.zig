@@ -28,7 +28,7 @@ pub const Library = struct {
     /// For the main thread: the sets, the paths for `chart open`, and one dict.
     sets_list: state.List,
     paths_list: state.List,
-    /// The place of each of these charts, or nothing for one that opens at once
+    /// The place of each of these charts, or nothing when it is not known
     boxes_list: state.List,
     progress: state.List,
 
