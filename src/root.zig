@@ -949,6 +949,14 @@ pub const Lookout = struct {
     failures_seen: u32 = 0,
     /// A chart that failed stays open, as it is the only one. Its next good tile ends that.
     fails_alone: bool = false,
+    /// A chart works again, and the places that failed before are to be asked for.
+    failed_again: undrawn.Again = .{},
+    /// The failed places were asked for since the last failure, so a chart that works
+    /// now needs no second time.
+    failed_asked: bool = false,
+    /// When to look next whether the file of the chart that failed is back. Null: it did
+    /// not fail because of its file.
+    file_look_ms: ?i64 = null,
     /// The aux handles already opened, by cell name. Opened on first ask.
     aux: std.StringHashMapUnmanaged(?*cc.tile57_aux) = .empty,
     compose: ?*cc.tile57_compose = null, // set once the partition is built
@@ -1976,6 +1984,11 @@ pub const Lookout = struct {
     fn dropFailed(self: *Lookout) void {
         if (self.loading or self.recomposing or self.adding) return;
         if (self.fails_alone) self.noteWorks();
+        self.lookForFile();
+        if (self.failed_again.take(clock.ticksMs())) {
+            self.failed_asked = true;
+            self.ct.askAgain();
+        }
         const failures = self.ct.tiles.failed();
         if (failures == self.failures_seen) return;
         self.failures_seen = failures;
@@ -1998,6 +2011,8 @@ pub const Lookout = struct {
             self.noteRefused(path, slot.why());
             if (self.charts.items.len == 1) {
                 self.fails_alone = true;
+                self.failed_asked = false;
+                self.file_look_ms = if (status == cc.TILE57_ERR_IO) clock.ticksMs() + file_look_every_ms else null;
                 return;
             }
             self.dropped.ensureUnusedCapacity(self.alloc, 1) catch return;
@@ -2025,8 +2040,35 @@ pub const Lookout = struct {
             } else false;
             if (!listed) continue;
             var err = std.mem.zeroes(cc.tile57_error);
-            if (cc.tile57_chart_tiles_status(chart, &err) == cc.TILE57_OK) self.noteOpened(path) else self.fails_alone = true;
+            if (cc.tile57_chart_tiles_status(chart, &err) == cc.TILE57_OK) {
+                self.noteOpened(path);
+                self.file_look_ms = null;
+                self.failed_again.due = !self.failed_asked;
+            } else self.fails_alone = true;
         }
+    }
+
+    const file_look_every_ms = 5_000;
+
+    /// The file of a chart can come back while nobody moves the map, and then nothing
+    /// asks for a tile. This looks whether it is there, and asks for the failed places.
+    fn lookForFile(self: *Lookout) void {
+        if (!self.fails_alone) self.file_look_ms = null;
+        const at = self.file_look_ms orelse return;
+        const now = clock.ticksMs();
+        if (now < at) return;
+        self.file_look_ms = now + file_look_every_ms;
+        const path = self.chartPath(0) orelse return;
+        const io = std.Io.Threaded.global_single_threaded.io();
+        std.Io.Dir.cwd().access(io, path, .{}) catch return;
+        if (!self.failed_asked) self.failed_again.due = true;
+    }
+
+    /// How long until `dropFailed` has something to do for a chart that failed.
+    fn failedMs(self: *Lookout) ?i64 {
+        const now = clock.ticksMs();
+        if (self.failed_again.dueIn(now)) |ms| return ms;
+        return (self.file_look_ms orelse return null) - now;
     }
 
     const again_ms = 10_000;
@@ -3614,6 +3656,7 @@ pub const Lookout = struct {
         step = frame_rules.withShip(step, self.shipStepMs());
         step = frame_rules.withSigns(step, signs_ms);
         step = frame_rules.withUnsaved(step, self.unsavedMs());
+        step = frame_rules.withUnsaved(step, self.failedMs());
         self.wake.decided(step.verdict == .idle);
         return step;
     }

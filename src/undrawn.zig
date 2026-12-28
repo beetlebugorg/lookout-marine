@@ -317,6 +317,38 @@ fn fan(a: std.mem.Allocator, out: *std.ArrayList(overlay.Vertex), shape: []const
 
 /// So long a place has only its lines.
 pub const words_after_ms = 1000;
+
+/// When to ask for the failed places of a chart that works again. The first time is at
+/// once. A file with one bad spot works and fails in turn, so each next time waits twice
+/// as long, or the chart would be drawn again and again.
+pub const Again = struct {
+    due: bool = false,
+    last: ?i64 = null,
+    wait: i64 = first,
+
+    const first = 10_000;
+    const most = 600_000;
+
+    /// True one time for each `due` that has waited long enough.
+    pub fn take(self: *Again, now: i64) bool {
+        if (!self.due) return false;
+        if (self.last) |last| {
+            const past = now - last;
+            if (past < self.wait) return false;
+            // A long time with no trouble: the next one is a new trouble.
+            self.wait = if (past > 2 * most) first else @min(2 * self.wait, most);
+        }
+        self.due = false;
+        self.last = now;
+        return true;
+    }
+
+    /// How long until `take` can be true, or null with nothing due.
+    pub fn dueIn(self: *const Again, now: i64) ?i64 {
+        if (!self.due) return null;
+        return @max(0, self.wait - (now - (self.last orelse return 0)));
+    }
+};
 const words_max = 6;
 const half_h = 17.0;
 
@@ -648,6 +680,30 @@ test "the lines stand still while the chart moves, and stay in their place" {
             try testing.expect(d < line_width + 0.02);
         }
     }
+}
+
+test "a chart that works again is asked for at once, and then with a longer wait each time" {
+    var again: Again = .{};
+    try std.testing.expect(!again.take(0));
+    again.due = true;
+    try std.testing.expectEqual(@as(?i64, 0), again.dueIn(5));
+    try std.testing.expect(again.take(5) and !again.take(6));
+    try std.testing.expectEqual(@as(?i64, null), again.dueIn(6));
+    again.due = true;
+    try std.testing.expectEqual(@as(?i64, 9_999), again.dueIn(6));
+    // A file with one bad spot: it is due in each step.
+    var times: u32 = 0;
+    var now: i64 = 6;
+    while (now < 3_600_000) : (now += 100) {
+        again.due = true;
+        if (again.take(now)) times += 1;
+    }
+    try std.testing.expect(times >= 6 and times <= 12);
+    // After a quiet time the first wait is short again.
+    again.due = true;
+    try std.testing.expect(again.take(now + 3_600_000));
+    again.due = true;
+    try std.testing.expect(!again.take(now + 3_605_000) and again.take(now + 3_610_000));
 }
 
 test "the words come after a second, one time for a place, and stay where they are" {
