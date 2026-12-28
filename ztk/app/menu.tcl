@@ -18,8 +18,9 @@ namespace eval menu {
     array set on {}
     # The box of the card when a page came out of it, and the size of the window then
     variable box {}
-    # The sign that goes to the title of a page: IMAGE X Y
+    # The sign that goes to the title of a page, {IMAGE X Y}, and where it came from
     variable flight ""
+    variable cell ""
 }
 
 proc menu::open {{system ""}} {
@@ -89,8 +90,9 @@ proc menu::Card {{land 0}} {
     grid columnconfigure .menucard all -weight 1 -uniform menu
     # The cells touch each other, so no press between two of them is lost.
     foreach b [winfo children .menucard] { if {[winfo class $b] eq "Frame"} { raise $b } }
-    if {$land} { dict set ::motion::came .menucard from; motion::unveil .menucard }
+    if {$land} { dict set ::motion::came .menucard from; motion::Cover .menucard }
     screen::layout
+    if {$land} { motion::Uncover .menucard }
     if {!$::app::finger} { focus .menucard.goto }
 }
 
@@ -105,43 +107,78 @@ proc menu::Do {id command} {
     motion::end .page
     motion::from .page .menucard
     variable box [list [dict get $::motion::froms .page] [winfo width .] [winfo height .]]
-    set x [expr {[winfo x .menucard] + [winfo x $b] + [winfo width $b] / 2}]
-    set y [expr {[winfo y .menucard] + [winfo y $b] + [winfo height $b] / 2 - 10}]
-    variable flight [list [$b cget -image] $x $y]
+    set image [$b cget -image]
+    lassign [Middle $b $image] x y
+    variable flight [list $image $x $y]
+    variable cell $flight
+    # The sign itself goes, so none stays behind.
+    if {![motion::less]} { $b configure -image [Empty $image] }
     motion::melt .menucard
     set ::page::coming 1
     uplevel #0 $command
     set ::page::coming 0
 }
 
-# The page has its place now: the sign flies to its title.
+# The middle of the sign in the cell B: above its word, and both in the middle of B
+proc menu::Middle {b image} {
+    list [expr {[winfo x .menucard] + [winfo x $b] + [winfo width $b] / 2}] \
+        [expr {[winfo y .menucard] + [winfo y $b] + ([winfo height $b] - [winfo reqheight $b]) / 2 + [Above $b $image]}]
+}
+# From the top of what B asks for to the middle of its sign
+proc menu::Above {b image} {
+    set word [font metrics [$b cget -font] -linespace]
+    expr {([winfo reqheight $b] - $word) / 2}
+}
+proc menu::Empty {image} {
+    set name menu-empty-[image width $image]x[image height $image]
+    if {$name ni [image names]} { image create photo $name -width [image width $image] -height [image height $image] }
+    return $name
+}
+
+# The page has its place now: the sign goes with it to its title, and is the sign there.
 proc menu::Fly {} {
     variable flight
-    if {$flight eq "" || [motion::less]} return
+    if {$flight eq "" || [motion::less]} { set flight ""; return }
     lassign $flight image x y
     set flight ""
     if {[winfo exists .menucard]} { raise .menucard }
+    .page.top.sign configure -image [Empty $image]
+    Sign $image
+    motion::fly .menuicon $x $y menu::There [list menu::Landed $image]
+}
+proc menu::Sign {image} {
     destroy .menuicon
     label .menuicon -image $image
     ztk::class .menuicon add bare
-    motion::fly .menuicon $x $y [list menu::Sign [image width $image] [winfo y .menucard]]
 }
-# The middle of the sign in the title of the page, when the page is at its end
-proc menu::Sign {wide from} {
-    if {![winfo exists .page.top.title] || ![page::shown]} return
-    lassign [motion::Box .page [motion::at .page]] left top
-    set e [expr {$from == $top ? 1.0 : min(1.0, max(0.0, double($from - [winfo y .page]) / ($from - $top)))}]
-    list [expr {$left + [winfo x .page.top] + [winfo x .page.top.title] + $wide / 2 + 1}] \
-        [expr {$top + [winfo y .page.top] + [winfo y .page.top.title] + [winfo height .page.top.title] / 2}] $e
+proc menu::Landed {image} {
+    if {[winfo exists .page.top.sign]} { .page.top.sign configure -image $image }
+    destroy .menuicon
+}
+# The middle of the sign in the title of the page, as the page stands now. The sign is
+# there before the rows show, so it does not go through them, and rides on the page then.
+proc menu::There {} {
+    if {![page::shown] || ![winfo exists .page.top.sign]} return
+    set w .page.top.sign
+    set part [motion::part .page]
+    list [expr {[winfo rootx $w] - [winfo rootx .] + [winfo width $w] / 2}] [expr {[winfo rooty $w] - [winfo rooty .] + [winfo height $w] / 2}] \
+        [expr {min(1.0, $part / 0.6)}] [expr {$part < 1}]
 }
 
-# Back from the first page: the card gets its size again, and the cells come.
+# Back from the first page: the card gets its size again, the sign goes back to its
+# cell, and the others come.
 proc menu::back {} {
     variable box
+    variable cell
     if {[lrange $box 1 2] ne [list [winfo width .] [winfo height .]]} { page::close; return }
-    ztk::class .page add m-hide
+    lassign $cell image x y
+    lassign [There] x0 y0
+    set flies [expr {$y0 ne "" && ![motion::less]}]
+    if {$flies} { .page.top.sign configure -image [Empty $image]; Sign $image }
     page::close [lindex $box 0] {menu::Card 1}
+    if {$flies} { motion::fly .menuicon $x0 $y0 [list menu::Home $x $y] [list after $::motion::veil {destroy .menuicon}] }
 }
+proc menu::Home {x y} { list $x $y [expr {[winfo exists .page] ? 1 - [motion::part .page] : 1.0}] }
 
 proc menu::close {} {
     if {![shown]} return

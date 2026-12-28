@@ -67,6 +67,8 @@ namespace eval page {
     # 1 for a page that came out of the card of the menu: "Back" goes there
     variable home 0
     variable coming 0
+    # Where a finger touched the title
+    variable press 0
     # The value of each switch, by its path
     variable value
     array set value {}
@@ -95,7 +97,13 @@ proc page::open {name args} {
     variable home $coming
     Make
     screen::layout
-    if {$home} { motion::unveil .page [expr {$::motion::rise * 3 / 5}] }
+}
+
+# A press on the title goes back, as the arrow beside it does: on the Pi a person pressed
+# there ten times (2026-12-28). A pull is no press.
+proc page::Title {y} {
+    variable press
+    if {[shown] && [winfo manager .page.top.back] ne "" && abs($y - $press) < 12} back
 }
 
 proc page::go {name args} {
@@ -122,11 +130,15 @@ proc page::back {} {
     motion::turn .page.view.rows -1
 }
 
-# INTO is the box or the part that the page goes into, and THEN runs after that.
-proc page::close {{into .bar.turn} {then ""}} {
-    variable home 0
+# INTO is the box that the page goes into, and THEN runs after that. With no INTO, a
+# page out of the menu goes into the button of the menu, and each other one the way
+# that it came.
+proc page::close {{into ""} {then ""}} {
+    variable home
+    set from $home
+    set home 0
     if {![shown]} return
-    if {[llength $into] == 4} { dict set ::motion::froms .page $into; if {[dict exists $::motion::came .page]} { dict set ::motion::came .page from } } elseif {[winfo ismapped $into]} { motion::from .page $into }
+    if {[llength $into] == 4} { dict set ::motion::froms .page $into; if {[dict exists $::motion::came .page]} { dict set ::motion::came .page from } } elseif {$from} { motion::from .page .bar.turn }
     motion::out .page "array unset ::page::value; $then"
     variable trail {}
     variable rows {}
@@ -158,6 +170,8 @@ proc page::Make {} {
     ztk::class .page.top add clear
     button .page.top.back -image icon-back -width 44 -height 44 -command page::back
     ztk::accessible .page.top.back -name Back
+    # The first page has the sign of its button in the menu.
+    label .page.top.sign
     label .page.top.title -anchor w
     ztk::class .page.top.title add title
     button .page.top.close -image icon-close -width 44 -height 44 -command page::close
@@ -184,7 +198,11 @@ proc page::Make {} {
     pack .page.top.close -side right
     pack .page.top.title -side left -padx {19 4}
     bind .page.view <Configure> {+page::Wrap; screen::Field}
-    motion::pull {.page.top .page.top.title} .page page::close
+    motion::pull {.page.top .page.top.title .page.top.sign} .page page::close
+    foreach w {.page.top.title .page.top.sign} {
+        bind $w <Button-1> {+set ::page::press %Y}
+        bind $w <ButtonRelease-1> {+page::Title %Y}
+    }
     Turn
 }
 
@@ -267,12 +285,15 @@ proc page::Fill {} {
         ztk::accessible .page.top.close -name [expr {$word eq "" ? "Close" : $word}]
     }
     if {[.page.top.title cget -text] ne $name} { .page.top.title configure -text $name }
-    # The first page has the sign of its button in the menu.
     set sign [expr {!$first || $guide ne "" ? "" : [dict getdef {Charts charts "Boat data" signal Settings settings Table ships} [lindex $trail 0 0] ""]}]
-    .page.top.title configure -image [expr {$sign eq "" ? "" : "icon-$sign"}] -compound left
     # The sign of the button begins where the words of the rows begin.
-    if {$deep} { pack .page.top.back -side left -before .page.top.title } else { pack forget .page.top.back }
-    pack configure .page.top.title -padx [list [expr {$deep ? 4 : 19}] 4]
+    pack forget .page.top.back .page.top.sign
+    if {$deep} { pack .page.top.back -side left -before .page.top.title }
+    if {$sign ne ""} {
+        .page.top.sign configure -image icon-$sign
+        pack .page.top.sign -side left -padx [list [expr {$deep ? 4 : 19}] 0] -before .page.top.title
+    }
+    pack configure .page.top.title -padx [list [expr {$sign ne "" ? 10 : $deep ? 4 : 19}] 4]
     Wrap
 }
 

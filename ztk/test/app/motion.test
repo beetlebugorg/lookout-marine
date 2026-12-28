@@ -38,6 +38,42 @@ test motion.page-2 {a second press in the middle opens the page again, and it st
     list [page::at] [winfo exists .page] [ways .page] [expr {[winfo y .page] + [winfo height .page]}] $::motion::going
 } -cleanup rest -result {Settings 1 {} 717 {}}
 
+proc box {w} { list [winfo rootx $w] [winfo rooty $w] [expr {[winfo rootx $w] + [winfo width $w]}] [expr {[winfo rooty $w] + [winfo height $w]}] }
+test motion.one-1 {the menu becomes the page in one card: it grows from the size of the menu, its words show when its width is there, and the sign ends in the title} -setup { moving tablet; wm geometry . 800x480; drive::Settle; set ::motion::way grow } -body {
+    menu::Post .bar.turn
+    drive::Settle
+    wait 600
+    set box [box .menucard]
+    set out [list [winfo exists .menucard.cover]]
+    set ::now 0
+    .menucard.charts invoke
+    update idletasks
+    lappend out [expr {[box .page] eq $box}] [winfo exists .page.cover] [winfo exists .menuicon] [.page.top.sign cget -image]
+    for {set i 0} {$i < 60 && [motion::part .page] < 1} {incr i} { wait 20 }
+    wait 300
+    lappend out [winfo exists .menucard] [winfo exists .page.cover] [winfo exists .menuicon] [.page.top.sign cget -image] [expr {[lrange [box .page] 2 3] eq [lrange $box 2 3]}]
+    page::back
+    for {set i 0} {$i < 60 && [winfo exists .page]} {incr i} { wait 20 }
+    wait 300
+    lappend out [expr {[box .menucard] eq $box}] [winfo exists .menucard.cover] [winfo exists .menuicon]
+} -cleanup { rest; menu::close; motion::end .menucard; drive::device phone } -match glob -result {0 1 1 1 menu-empty-* 0 0 0 icon-charts 1 1 0 0}
+
+test motion.one-2 {a finger pulls a page out of the menu down, as each other one} -setup { moving phone; set ::motion::way grow } -body {
+    drive::click Menu
+    wait 400
+    drive::click Settings
+    for {set i 0} {$i < 60 && [motion::part .page] < 1} {incr i} { wait 20 }
+    wait 200
+    set y [winfo rooty .page]
+    motion::Grip .page [expr {$y + 10}]
+    motion::Pull .page [expr {$y + 160}]
+    update idletasks
+    set out [expr {[winfo rooty .page] - $y}]
+    motion::Pull .page [expr {$y + 500}]
+    motion::Let .page [expr {$y + 500}] page::close
+    lappend out [page::shown]
+} -cleanup rest -result {150 0}
+
 test motion.page-3 {the window turns while the page moves, and the page is in its place} -setup { moving phone } -body {
     page::open Settings
     update

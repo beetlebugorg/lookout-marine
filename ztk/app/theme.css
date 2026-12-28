@@ -42,6 +42,8 @@ Frame.clear { background: transparent; }
 /* A row and a cell that a finger pressed */
 Frame.lit { background: var(--line); }
 Label.bare { background: transparent; }
+/* Over what is in a card that grows (app/motion.tcl) */
+Frame.cover { background: var(--card); border: 0; border-radius: 5px; }
 /* The page of a computer that cannot draw (app/nodraw.tcl) */
 Frame.plain { background: var(--card); }
 Frame.rule { background: var(--line); }
