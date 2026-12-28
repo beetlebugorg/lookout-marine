@@ -21,6 +21,8 @@ namespace eval menu {
     # The sign that goes to the title of a page, {IMAGE X Y}, and where it came from
     variable flight ""
     variable cell ""
+    # 1 while the card comes again when the page is gone
+    variable comes 0
 }
 
 proc menu::open {{system ""}} {
@@ -54,6 +56,7 @@ proc menu::shown {} { motion::here .menucard }
 
 # With LAND, the card is a page that a person left, and only its cells come.
 proc menu::Card {{land 0}} {
+    variable comes 0
     hold::close
     if {[pick::shown]} pick::close
     if {[here::shown] || [winfo exists .goto]} { goto::close }
@@ -183,9 +186,11 @@ proc menu::back {} {
     set flies [expr {$y0 ne "" && ![motion::less]}]
     if {$flies} { .page.top.sign configure -image [Empty $image]; Sign $image }
     set start [expr {max(0.01, [motion::part .page])}]
-    page::close [lindex $box 0] {menu::Card 1}
+    variable comes 1
+    page::close [lindex $box 0] menu::Return
     if {$flies} { motion::fly .menuicon $x0 $y0 [list menu::Home $x $y $start] [list after $::motion::veil [list menu::Away [winfo id .menuicon]]] }
 }
+proc menu::Return {} { variable comes; if {$comes} { Card 1 } }
 # Takes the sign ID away, and not one that a later press made.
 proc menu::Away {id} { if {[winfo exists .menuicon] && [winfo id .menuicon] eq $id} { destroy .menuicon } }
 # START is the part of its way that the page had when the person went back.
@@ -195,6 +200,10 @@ proc menu::Home {x y start} {
 }
 
 proc menu::close {} {
+    # A card that is still to come, after a page that goes back, comes no more: what a
+    # person did last wins.
+    variable comes
+    if {$comes} { set comes 0; destroy .menuicon }
     if {![shown]} return
     if {[string match .menucard* [focus]]} { focus .chart }
     motion::out .menucard
