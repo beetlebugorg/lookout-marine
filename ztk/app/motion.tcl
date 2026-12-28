@@ -860,6 +860,7 @@ proc motion::Freeze {w} {
         if {[grid rowconfigure $w $i -weight] > 0} { set row $i; continue }
         set high 0
         foreach c [grid slaves $w -row $i] {
+            if {[dict get [grid info $c] -rowspan] > 1} continue
             set pad [dict get [grid info $c] -pady]
             set high [expr {max($high, [winfo reqheight $c] + [lindex $pad 0] + [lindex $pad end])}]
         }

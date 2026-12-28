@@ -560,3 +560,69 @@ test noaa.look-6 {with the switch off the core only says what is missing here} -
     looks::Ask
     looked
 } -cleanup { proc ::looks::Costly {} $::looks_costly } -result 0
+
+# ---- A small window
+
+# How many waters a person sees whole and can press without a pull
+proc pressable {} {
+    set names [lmap r [::lookout::noaa regions] { dict get $r name }]
+    set low [expr {[winfo rooty .page.view] + [winfo height .page.view]}]
+    set n 0
+    foreach w [dict values $::page::rows] {
+        if {[winfo exists $w.name] && [$w.name cget -text] in $names && [winfo rooty $w] + [winfo height $w] <= $low + 1} { incr n }
+    }
+    return $n
+}
+test noaa.small-1 {on a small window the page has all of it, and a person can press waters without a pull} -body {
+    set out {}
+    foreach {device size} {phone 390x844 phone 320x568 computer 800x480 computer 844x390 computer 1280x800} {
+        waters $device
+        wm geometry . $size
+        drive::Settle
+        update
+        lappend out $size [page::Large] [winfo exists .page.beside] [expr {[winfo rooty .page] + [winfo height .page] > [winfo rooty .bar]}] [pressable]
+    }
+    set out
+} -cleanup { drive::device phone } -match glob -result {390x844 1 0 1 [56] 320x568 1 0 1 * 800x480 1 1 1 [56] 844x390 1 1 1 [45] 1280x800 0 0 0 *}
+
+test noaa.small-2 {the window turns while the page is open: the map goes to its place, and the choice stays} -body {
+    waters phone
+    noaa::Pick d7 1
+    drive::Settle
+    set out {}
+    foreach size {844x390 390x844 844x390} {
+        wm geometry . $size
+        drive::Settle
+        update
+        lappend out [winfo exists .page.beside] [llength [lsearch -all -inline [dict keys $::page::rows] {own *}]] $::noaa::picked
+    }
+    page::back
+    drive::Settle
+    lappend out [page::at] [winfo exists .page.beside]
+} -cleanup { drive::device phone } -result {1 0 d7 0 1 d7 1 0 d7 Charts 0}
+
+test noaa.near-1 {the water at the place of the chart is the first row, and with no water there the order is that of NOAA} -body {
+    set out {}
+    foreach view {{-76.4 38.9 9 0} {-122.5 47.6 9 0} {10 54 9 0} {}} {
+        rename ::lookout::chart chart0
+        proc ::lookout::chart {args} [format {if {[lindex $args 0] eq "view"} { return %s }; uplevel 1 [list chart0 {*}$args]} [list $view]]
+        set ::noaa::near [noaa::Near]
+        rename ::lookout::chart {}
+        rename chart0 ::lookout::chart
+        lappend out [lmap r [lrange [noaa::Nearest] 0 1] { dict get $r id }] [llength [noaa::Nearest]]
+    }
+    set out
+} -cleanup { set ::noaa::near "" } -result {{d5 d1} 9 {d13 d1} 9 {d1 d5} 9 {d1 d5} 9}
+
+test noaa.small-3 {the three rules and back: the map beside the rows has its size again} -body {
+    waters computer
+    wm geometry . 800x480
+    drive::Settle
+    set was [list [winfo width .page.beside.states] [winfo height .page.beside.states]]
+    page::go Terms
+    drive::Settle
+    set out [list [page::Large] [winfo exists .page.beside]]
+    page::back
+    drive::Settle
+    lappend out [expr {[winfo width .page.beside.states] > 300}] [expr {[list [winfo width .page.beside.states] [winfo height .page.beside.states]] eq $was}]
+} -cleanup { drive::device phone } -result {1 0 1 1}

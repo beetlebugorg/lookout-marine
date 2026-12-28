@@ -35,6 +35,8 @@
 #   page::buttons {TEXT COMMAND ?main? ...}      one line: {{TEXT COMMAND main} ...}
 #   page::foot                                   the rows after it stay at the foot
 #                                                of the panel, and do not scroll
+#   page::beside KEY                             {PATH NEW}: the same, at the left of
+#                                                the rows, while `page::Split`
 #   page::own KEY                                {PATH NEW}: a frame for a widget
 #                                                of the page itself
 #
@@ -50,6 +52,10 @@ namespace eval page {
     # The pages from the first one to the open one, each {NAME ARGUMENT ...}
     variable trail {}
     variable wide 0
+    # The pages that have the whole of a small window, each with 1 when it has a part
+    # beside its rows there, and how the open page stands now
+    variable large {}
+    variable stands {}
     # The height that all rows need
     variable need 0
     # The rows: KEY to the path, the keys in their order, and the next number
@@ -108,9 +114,10 @@ proc page::Title {y} {
 
 proc page::go {name args} {
     variable trail
+    set was [Large]
     set trail [list {*}[Shown] [list $name {*}$args]]
     Turn
-    motion::turn .page.view.rows 1
+    Show 1 $was
 }
 
 proc page::back {} {
@@ -125,9 +132,35 @@ proc page::back {} {
         {*}$back
         return
     }
+    set was [Large]
     set trail [lrange $trail 0 end-1]
     Turn
-    motion::turn .page.view.rows -1
+    Show -1 $was
+}
+
+# Another page slides in. When it has another size, the card goes there from where it is.
+proc page::Show {way was} {
+    if {[Large] == $was || [motion::less]} { motion::turn .page.view.rows $way; return }
+    dict set ::motion::froms .page [list [winfo x .page] [winfo y .page] [expr {[winfo x .page] + [winfo width .page]}] [expr {[winfo y .page] + [winfo height .page]}]]
+    dict unset ::motion::came .page
+    screen::layout
+}
+
+# 1 when the open page has the whole window: a small one has no room for a map or a long
+# list beside the chart.
+proc page::Large {} {
+    variable large
+    variable trail
+    expr {[dict exists $large [lindex $trail end 0]] && (!$::screen::wide || [winfo height .] < 600)}
+}
+# 1 when such a page has a part at the left of its rows: the window is low and wide.
+proc page::Split {} { variable large; variable trail; expr {[Large] && [dict get $large [lindex $trail end 0]] && $::screen::wide && [winfo width .] >= 720 && ![letters::huge]} }
+proc page::beside {key} {
+    set w .page.beside
+    if {[winfo exists $w]} { return [list $w 0] }
+    frame $w
+    ztk::class $w add clear
+    return [list $w 1]
 }
 
 # INTO is the box that the page goes into, and THEN runs after that. With no INTO, a
@@ -138,7 +171,7 @@ proc page::close {{into ""} {then ""}} {
     set from $home
     set home 0
     if {![shown]} return
-    if {[llength $into] == 4} { dict set ::motion::froms .page $into; if {[dict exists $::motion::came .page]} { dict set ::motion::came .page from } } elseif {$from} { motion::from .page .bar.turn }
+    if {[llength $into] == 4} { dict set ::motion::froms .page $into; if {[dict exists $::motion::came .page]} { dict set ::motion::came .page from } } elseif {$from || [dict getdef $::motion::came .page ""] eq "from"} { motion::from .page .bar.turn }
     motion::out .page "array unset ::page::value; $then"
     variable trail {}
     variable rows {}
@@ -211,7 +244,7 @@ proc page::Turn {} {
     variable rows {}
     variable order {}
     variable value
-    destroy .page.view.rows {*}[winfo children .page.foot.rows]
+    destroy .page.beside .page.view.rows {*}[winfo children .page.foot.rows]
     array unset value
     frame .page.view.rows
     ztk::class .page.view.rows add rows
@@ -241,6 +274,8 @@ proc page::Fill {} {
     variable foot ""
     set old $order
     set order {}
+    # What stands beside the rows goes when the window turned.
+    if {![Split]} { destroy .page.beside }
     lassign [dict get $pages $name] body title
     {*}$body {*}$args
     variable guide
@@ -267,7 +302,11 @@ proc page::Fill {} {
         }
     }
     variable typing
-    if {$foot ne "" && !$typing} { grid .page.foot -row 2 -column 0 -columnspan 3 -sticky ew } else { grid remove .page.foot }
+    if {$foot ne "" && !$typing} { 
+        # In two parts the foot is below the left one, so the rows have the whole height.
+        if {[Split]} { grid .page.foot -row 2 -column 0 -columnspan 1 -sticky ew } else { grid .page.foot -row 2 -column 0 -columnspan 3 -sticky ew }
+        pack [expr {[Split] ? "forget" : "configure"}] .page.foot.line {*}[expr {[Split] ? "" : "-fill x -before .page.foot.rows"}]
+    } else { grid remove .page.foot }
     Side
     set deep [expr {[llength $trail] > ([Beside] ? 2 : 1)}]
     if {$title ne ""} { set name [{*}$title {*}$args] }
@@ -301,6 +340,8 @@ proc page::Fill {} {
 proc page::Side {} {
     variable sections
     set trail [Shown]
+    if {[winfo exists .page.beside]} { grid .page.beside -row 1 -column 0 -sticky nsew }
+    grid .page.view -rowspan [expr {[winfo exists .page.beside] ? 2 : 1}]
     if {![Beside]} { grid remove .page.side .page.line; return }
     grid .page.side -row 1 -column 0 -sticky n -padx {12 0}
     grid .page.line -row 1 -column 1 -sticky ns -padx {12 0} -pady {0 16}
@@ -341,9 +382,11 @@ proc page::Place {x y width height is} {
     # With no height for the list beside it, the page is narrow, and keeps its right edge.
     set foot [expr {$::page::foot ne "" && [winfo manager .page.foot] ne "" ? [winfo reqheight .page.foot] : 0}]
     # Larger text needs the width for the words of the page.
-    if {[letters::huge] || max([dict size $sections] * 50 + 90, [dict size $sections] * 48 + [winfo reqheight .page.top] + 24 + $foot) > $height} { set is 0; if {!$sheet && $width > 480} { incr x [expr {$width - 480}]; set width 480 } }
-    if {$is != $wide} {
+    if {[letters::huge] || max([dict size $sections] * 50 + 90, [dict size $sections] * 48 + [winfo reqheight .page.top] + 24 + $foot) > $height} { set is 0; if {!$sheet && $width > 480 && ![Large]} { incr x [expr {$width - 480}]; set width 480 } }
+    variable stands
+    if {$is != $wide || $stands ne [list [Large] [Split]]} {
         set wide $is
+        set stands [list [Large] [Split]]
         # The list beside the page is a page of its own on a narrow window.
         Fill
     }
@@ -357,7 +400,7 @@ proc page::Place {x y width height is} {
     # One height for as long as it is open: the whole room at the side, and 720
     # points at most above the bar, so that a part of the chart stays in sight. A
     # short page has free room at its end.
-    set high [expr {$sheet && ![letters::huge] ? min($height, 720) : $height}]
+    set high [expr {$sheet && ![letters::huge] && ![Large] ? min($height, 720) : $height}]
     place .page -y [expr {$sheet ? $y + $height - $high : $y}] -height $high
     motion::in .page [expr {$sheet ? "sheet" : "side"}]
     menu::Fly
