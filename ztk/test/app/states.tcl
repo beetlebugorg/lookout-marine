@@ -170,6 +170,14 @@ state "the charts from NOAA" "Download all again" { at Charts Waters } here d5 s
 state "NOAA at work" Stop { at Charts Waters } noaa {work running loading 1 done 12 total 118 bytes 9800000 size 96000000}
 state "NOAA with no answer" "Try again" { at Charts Waters } noaa {catalog 0 problem "no connection"}
 
+# The charts from a store
+state "the store, up to date" "Get more charts" { at Charts } sets $::sets noaa [list from store catalog 1 seen [clock seconds]]
+state "the store, with updates" "Download 3 updates, 2 MB" { at Charts } sets $::sets noaa [list from store catalog 1 seen [clock seconds] outdated 3 updatesize 2000000]
+state "the store, not checked for days" "Get more charts" { at Charts } sets $::sets noaa [list from store catalog 1 seen [expr {[clock seconds] - 12 * 86400}]]
+state "the store, behind NOAA" "Get more charts" { at Charts } sets $::sets noaa [list from store catalog 1 seen [clock seconds] behind 2]
+state "the store of a test" "Get charts" { at Charts } noaa [list from tests catalog 1 seen [clock seconds]]
+state "the terms of the copies" "The originals at NOAA" { start noaa Terms } noaa [list from store catalog 1 seen [clock seconds]]
+
 # The boat data
 state "the boat data" "Add connection" { page::open "Boat data"; drive::Settle }
 state "a connection" "Mast: more" { page::open "Boat data"; drive::Settle } config $::boat

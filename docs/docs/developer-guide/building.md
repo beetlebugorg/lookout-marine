@@ -126,6 +126,22 @@ times are from a computer with four cores:
 
 A build after a change does again only what the change touches.
 
+## Using a store of charts
+
+Lookout gets free charts from NOAA. A build can get copies of them from a store, with a
+signed list. Give the build of the core all of this:
+
+| Option | What it is |
+|---|---|
+| `-Dchart-store=https://charts.example` | The address of the store, with no `/` at the end |
+| `-Dchart-store-root=KEY` | The public root key of the store, 64 letters `0-9` and `a-f` |
+| `-Dchart-store-from=EPOCH.VERSION` | The oldest list that this build takes. You can leave it out |
+| `-Dchart-store-test` | The key is for tests. Then the address can begin with `http://` |
+
+Nothing else can change the address or the key: no setting, no plugin, and no file on the
+device. An app with a test key says so on the page **Charts**, and it does not start as a
+release. `ztk/test/core/store.sh` tests a store on your computer.
+
 ## Running the tests
 
 | Command | What it tests | What it needs |

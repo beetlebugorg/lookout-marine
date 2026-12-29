@@ -29,7 +29,7 @@ state failed path /nothing done 0 total 0 chart {} reason {there is no chart in 
 | Verb of `lookout::library` | Kind | What it does |
 |---|---|---|
 | `list` | State | A dict for each set: a file or a folder with charts |
-| `charts` | State | The paths of all charts that are on, for `lookout::chart open` |
+| `charts` | State | The paths of all charts that are on, for `lookout::chart open`. With a store of charts, a loaded chart that NOAA cancelled is not in it |
 | `boxes` | State | The area of each chart of `charts`, in the same order, as `{WEST SOUTH EAST NORTH}`. An empty one is not known yet |
 | `add PATH` | Action | Puts prepared charts on the list |
 | `switch PATH BOOL` | Action | Turns a set on or off |
@@ -77,6 +77,8 @@ error {there is no catalogue yet}
 `state` has `catalog`, which is 1 when the list of NOAA is there, and `reading` and `problem` about the list. `work` is `none`, `running`, `done`, `empty`, `stopped`, `failed`, or `refused`, and `reason` has the cause. `done` and `total` count the files, `bytes` and `size` the download, and `prepared` and `toprepare` the charts that Lookout makes of them. `left` is about how many seconds are left, or -1 when nobody can tell. `waits` is 1 when the download had no byte for ten seconds.
 
 `look` tells what the charts that load by themselves do: `off`, `done`, `getting`, `network` when NOAA does not answer, `store` when this device cannot keep a chart, `refused`, `stopped`, or `full`. `lacks` counts the charts that the view still needs, `again` has the seconds until the next try, and `own` is 1 when nobody ordered the work of now.
+
+`from` tells where the charts come from: `noaa`, `store` for a store with copies of NOAA's charts, or `tests` for such a store with a key that everybody knows. `seen` is the time when that store last looked at NOAA, in seconds, and 0 with `noaa`. `behind` counts the charts here that are the newest ones of the store while NOAA has a newer one. `outdated` counts the charts that have an update, and `updatesize` is its size in bytes.
 
 `waters` has a dict for each water:
 
