@@ -39,4 +39,18 @@ pdf {
 
 The book cannot read WebP. So each picture of a page needs a JPEG beside it with the same name, `NAME.jpg` beside `NAME.webp`, and the build fails without it.
 
+## The pictures of the guide
+
+They lie outside of git, as one set in the pre-release `pictures` of this repository, and `docs/pictures.tsv` names the set that the guide uses with the sha256 of each picture. Before a build of the site, at home too, put them into `docs/docs/img`:
+
+```sh
+sh docs/pictures.sh fetch
+```
+
+A file whose sha256 is not the one of the list stops the fetch, and the folder stays as it was.
+
+The job "Pictures" (`.github/workflows/pictures.yml`) makes a new set with the real app and no window (`ztk/design/guide.sh`). It starts by hand, and at each change of `ztk/` on main. Each PNG becomes `NAME.webp` for the site and `NAME.jpg` for the book, each at most 200 KB. The job adds the set to the release, and never replaces a file there. Its summary shows the new list: look at the pictures, then commit the list. The charts of the pictures are a fixed set of the charts of Maryland of NOAA in the same release, also named in the list; for new charts, start the job by hand with `charts` set to `noaa`.
+
+The owner makes the release once, as a pre-release with the tag `pictures` and this text: "The pictures of the guide of Lookout, for the build of the website. Nobody needs to download them."
+
 CI builds this site and deploys it to GitHub Pages. See `.github/workflows/docs.yml`.
