@@ -494,11 +494,12 @@ proc noaa::Terms {} {
     page::foot
     page::buttons {{"No, go back" page::back} {"I agree" noaa::Agree main}}
 }
-proc noaa::agree {next} { variable agrees $next; page::go Terms }
+# STEP is page::open when the agreement is the first page.
+proc noaa::agree {next {step page::go}} { variable agrees $next; $step Terms }
 proc noaa::Agree {} {
     variable agreed 1
     variable agrees
-    page::back
+    if {[llength $::page::trail] > 1} page::back
     $agrees
 }
 proc noaa::Read {} {

@@ -12,6 +12,8 @@ namespace eval looks {
     variable since 0
     # 1 when a person takes a network that can cost money, until the app ends
     variable costs 0
+    # 1 from the agreement at the first start until the overview charts are here
+    variable overview 0
     # What the device said of the network last
     variable network ""
 }
@@ -47,8 +49,21 @@ proc looks::Moved {} {
 # on this device.
 proc looks::Ask {} {
     variable since 0
-    ::lookout::noaa look [expr {[On] && ![Costly]}]
+    variable overview
+    # A new person sees no word on charts that are not here before the choice is made.
+    if {!$overview && ![On] && ([winfo exists .start] || [setup::on])} return
+    if {$overview && ![On]} {
+        set s [::lookout::noaa state]
+        if {$s ne "" && [dict get $s look] eq "done"} { set overview 0 }
+    }
+    ::lookout::noaa look [expr {[Costly] ? 0 : [On] ? 1 : $overview ? "overview" : 0}]
     page::refresh Waters
+}
+
+# Gets the overview charts of all waters, one time: about 100, and small.
+proc looks::Overview {} {
+    variable overview 1
+    Ask
 }
 
 proc looks::Network {state} {
@@ -81,6 +96,7 @@ proc looks::Agreed {} { Turn 1 }
 # Stop ends all of it. What a person stopped does not begin again by itself.
 proc looks::Stop {} {
     ::lookout::noaa stop
+    variable overview 0
     if {![On]} return
     Turn 0
     if {[page::at] ne "Waters"} { screen::note "Automatic charts are off. Turn them on in Charts from NOAA." }

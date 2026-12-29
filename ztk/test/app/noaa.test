@@ -383,9 +383,12 @@ test noaa.updates-5 {a chart that NOAA has withdrawn is said at the top, in the 
 test noaa.pick-4 {the first screen leads there} -body {
     screen_on phone
     start::show
+    set ::noaa::agreed 0
     drive::click "Get free charts from NOAA"
-    list [page::at] [winfo exists .start]
-} -result {Waters 0}
+    set out [list [page::at] [winfo exists .start]]
+    drive::click "I agree"
+    lappend out [page::at]
+} -cleanup { page::close; set ::looks::overview 0 } -result {Terms 0 Waters}
 
 # ---- Charts that come by themselves (#145)
 
