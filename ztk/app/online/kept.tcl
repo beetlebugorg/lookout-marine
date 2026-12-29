@@ -113,8 +113,9 @@ namespace eval kept {
         proc save {url status meta bytes} {
             set path [Path $url]
             set life [Allowed $status $meta]
-            # A place with no file is worth keeping only when the service allows it.
-            if {$life < 0 || $status != 200 && $life == 0} { Remove $path; return }
+            # A place with nothing (204) is a part of the chart, as a file is. One that is not
+            # there (404, 410) can be a fault, so it stays only when the service allows it.
+            if {$life < 0 || $status ni {200 204} && $life == 0} { Remove $path; return }
             set now [clock seconds]
             Write $path [list $status [expr {$now + $life}] $now [dict getdef $meta etag ""] [dict getdef $meta last-modified ""]] $bytes
         }

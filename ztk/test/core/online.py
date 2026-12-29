@@ -106,7 +106,8 @@ class Service(http.server.BaseHTTPRequestHandler):
 
     def keep(self):
         """/keep/RULE/N.png with the rule of the service for it: `fresh` for an hour, `check` each
-        time, `never` to keep it, or `plain` with no word. The file DIR/new gives another edition,
+        time, `never` to keep it, or `plain` with no word. `empty` is a place with nothing (204),
+        and `gone` one that is not there (404), both with no word. The file DIR/new gives another edition,
         and DIR/dead no file."""
         has = lambda name: os.path.exists(os.path.join(here, name))
         if has("slow"):
@@ -114,6 +115,8 @@ class Service(http.server.BaseHTTPRequestHandler):
         if has("dead"):
             return self.answer(503, b"")
         rule = self.path.split("/")[2]
+        if rule in ("empty", "gone"):
+            return self.answer(204 if rule == "empty" else 404, b"")
         mark = '"2"' if has("new") else '"1"'
         more = {"fresh": {"Cache-Control": "public, max-age=3600", "ETag": mark}, "check": {"Cache-Control": "no-cache", "ETag": mark},
                 "never": {"Cache-Control": "no-store"}, "plain": {}}[rule]

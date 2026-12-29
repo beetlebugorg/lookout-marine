@@ -19,6 +19,10 @@ check "one that nobody may keep loads each time" {[keeps never/1.png] eq {200 1 
 check "and it is not on the disk" {[llength [kept_files]] == 2}
 check "with no word about it, it loads each time" {[keeps plain/1.png] eq {200 1 get} && [settled] eq "" && [keeps plain/1.png] eq {200 1 get}}
 
+check "a place with nothing: the service is asked each time" {[keeps empty/1.png] eq {204 {} get} && [settled] eq "" && [keeps empty/1.png] eq {204 {} get}}
+check "and one that is not there" {[keeps gone/1.png] eq {404 {} get}}
+settled
+
 turn new 1
 check "a new edition: the fresh one stays, and the other one comes" {[keeps fresh/1.png] eq {200 1 {}} && [keeps check/1.png] eq {200 2 get}}
 settled
@@ -30,6 +34,8 @@ turn new 0
 
 turn dead 1
 check "the service has a fault: the kept files show" {[lrange [keeps check/1.png] 0 1] eq {200 2} && [lrange [keeps plain/1.png] 0 1] eq {200 1}}
+check "and a place with nothing stays one" {[lindex [keeps empty/1.png] 0] == 204}
+check "one that was not there is not kept" {[lindex [keeps gone/1.png] 0] == 503}
 check "and one that nobody has kept does not" {[lindex [keeps check/9.png] 0] == 503 && [lindex [keeps never/1.png] 0] == 503}
 turn dead 0
 
@@ -56,12 +62,12 @@ kept::Row
 check "the page knows the room" {[until {$kept::room > 1000}]}
 for {set i 10} {$i < 30} {incr i} { keeps fresh/$i.png }
 settled
-check "each file is there" {[until {[llength [kept_files]] == 23}]}
+check "each file is there" {[until {[llength [kept_files]] == 24}]}
 set old [lindex [kept_files] 3]
 file mtime $old 1000000000
 thread::send [kept::Thread] {set most [expr {$total - 1}]}
 keeps fresh/31.png
-check "past the limit the oldest ones go" {[until {[llength [kept_files]] < 23}] && ![file exists $old]}
+check "past the limit the oldest ones go" {[until {[llength [kept_files]] < 24}] && ![file exists $old]}
 thread::send [kept::Thread] [list set most $kept::most]
 kept::Tell empty
 check "Remove them: the folder is empty" {[until {[kept_files] eq "" && $kept::room == 0}]}
