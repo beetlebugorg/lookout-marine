@@ -12,7 +12,8 @@ pub const every_ms = 5_000;
 /// More charts than this come with the next look, so that few are in the memory twice.
 const most = 16;
 /// An update has its name in the folder before all of it is there, and the time of the folder
-/// stays from then on. So after a change this many looks read the updates themselves.
+/// stays from then on. So after a change this many looks read the updates themselves, and
+/// after that one look of this many does, as a copy can rest for longer.
 const wary = 12;
 
 /// A file as it was. `beside` stands for the updates of a chart in the same folder.
@@ -35,7 +36,18 @@ pub const Place = struct { file: []const u8, zip: bool = false };
 pub fn Watch(comptime Opened: type, comptime placeOf: fn ([]const u8) Place, comptime open: fn ([:0]const u8) Opened, comptime close: fn (Opened) void) type {
     return struct {
         const Self = @This();
-        const Seen = struct { open: State, last: State, look: u32, calm: u8 = wary };
+        const Seen = struct {
+            open: State,
+            last: State,
+            look: u32,
+            calm: u8 = wary,
+
+            /// True when the time of the folder is enough at `turn`. The charts have their
+            /// turns one after the other, so that no look reads all of a large folder.
+            fn isCalm(o: *const @This(), turn: usize) bool {
+                return o.calm >= wary and (o.last.beside == 0 or turn % wary != 0);
+            }
+        };
         pub const Change = struct { path: [:0]const u8, now: Opened };
 
         gpa: std.mem.Allocator,
@@ -113,10 +125,10 @@ pub fn Watch(comptime Opened: type, comptime placeOf: fn ([]const u8) Place, com
             w.look +%= 1;
             var archive: []const u8 = "";
             var state: ?State = null;
-            for (w.paths) |path| {
+            for (w.paths, 0..) |path, i| {
                 const at = placeOf(path);
                 const old = w.seen.getPtr(path);
-                if (!at.zip or !std.mem.eql(u8, archive, at.file)) state = stateOf(at, if (old) |o| if (o.calm >= wary) o.last else null else null);
+                if (!at.zip or !std.mem.eql(u8, archive, at.file)) state = stateOf(at, if (old) |o| if (o.isCalm(w.look +% i)) o.last else null else null);
                 archive = if (at.zip) at.file else "";
                 const o = old orelse {
                     const s = state orelse continue;
@@ -261,6 +273,17 @@ test "a chart opens again when its file or an update changed and then stayed for
         try t.expectEqualStrings(want, try Try.look(&w, &buf, &paths));
     }
     try t.expectEqualStrings("A.000 ", try Try.look(&w, &buf, &paths));
+
+    // It can rest for longer than that, and also be on its way when the chart opens.
+    for (0..2) |_| {
+        for (0..wary + 3) |_| try t.expectEqualStrings("", try Try.look(&w, &buf, &paths));
+        try update.writeStreamingAll(io, " after a rest");
+        var opens: usize = 0;
+        for (0..wary + 1) |_| opens += (try Try.look(&w, &buf, &paths)).len;
+        try t.expectEqual("A.000 ".len, opens);
+        w.rest();
+        try t.expectEqualStrings("", try Try.look(&w, &buf, &paths));
+    }
 
     // A file that is away changes nothing, and one that closed is forgotten.
     try tmp.dir.deleteFile(io, "A.000");
