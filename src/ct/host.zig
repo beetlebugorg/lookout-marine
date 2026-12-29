@@ -66,7 +66,7 @@ pub const Options = struct {
     native_kind: NativeKind = .none,
 };
 
-pub const Error = error{ SurfaceFailed, StyleFailed, SourceFailed, OutOfMemory };
+pub const Error = error{ SurfaceFailed, StyleFailed, SourceFailed, TooManySources, OutOfMemory };
 
 /// One raster underlay set: the style source name and the provider that
 /// answers its tiles (ct/raster.zig).
@@ -380,7 +380,7 @@ pub const Host = struct {
             // A source of the engine's own style can have this name too.
             self.m.unbindSource(name);
             s.bound = true;
-            _ = self.m.bindProvider(name, &s.provider) catch return Error.SourceFailed;
+            _ = self.m.bindProvider(name, &s.provider) catch |e| return if (e == error.TooManySources) Error.TooManySources else Error.SourceFailed;
         }
     }
 
@@ -1101,8 +1101,9 @@ pub const Host = struct {
             const failed = !s.answered and self.m.cache.state(s.key) == .failed;
             // The map also fails a tile whose bytes it cannot read, so each one counts but
             // the one that has no bytes.
-            const drawn = s.answered or failed and self.tiles.bareAt(s.key.z, s.key.x, s.key.y, s.key.variant);
-            out.appendAssumeCapacity(.{ .z = s.key.z, .x = s.key.x, .y = s.key.y, .state = if (drawn) .drawn else if (failed) .failed else .coming });
+            const at = s.key.tileId();
+            const drawn = s.answered or failed and self.tiles.bareAt(at.z, at.x, at.y, at.variant);
+            out.appendAssumeCapacity(.{ .z = at.z, .x = at.x, .y = at.y, .state = if (drawn) .drawn else if (failed) .failed else .coming });
         }
     }
 

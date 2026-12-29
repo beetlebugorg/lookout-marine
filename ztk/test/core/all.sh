@@ -77,7 +77,8 @@ tcl same "$all/one" "$all/same"
 for name in broken close last mariner marks pictures; do sh_ $name "$made"; done
 sh_ undrawn "$made"
 sh_ kinds "$prepared"
-for name in depths fromfiles full level library names noaa online scamin sets; do sh_ $name; done
+for name in depths fromfiles full level library names noaa scamin sets; do sh_ $name; done
+sh_ online "$made"
 sh_ setup "$cell"
 sh_ ahead "$made"
 sh_ plugins "$(dirname "$program")/plugins/org.beetlebug.ownship.wasm"

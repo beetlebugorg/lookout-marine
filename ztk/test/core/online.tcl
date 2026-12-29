@@ -1,6 +1,7 @@
 # The online charts with the real core, the loader, and the map service of
-# online.py in DIR. online.sh starts it two times: the second is the next start.
-lassign $argv dir start
+# online.py in DIR. online.sh starts it three times: the second is the next start,
+# and the third has CHART open too.
+lassign $argv dir start chart
 set argv ""
 set f [open $dir/port]
 set server http://127.0.0.1:[read $f]
@@ -153,9 +154,12 @@ if {$start eq "first"} {
     until {[S active] eq "$server/style.json"}
     lookout::online remove $server/gap.json
 
-    # A map has room for 8 sources at one time.
+    # A map has room for some sources only, and a chart that goes gives its place back.
     set seen {}
     for {set i 0} {$i < 12} {incr i} { online::Select $server/n$i.json; lappend seen [until {[S active] eq "$server/n$i.json"} 30000]; lookout::online remove $server/n$i.json }
+    online::Select $server/many.json
+    check "a chart with more sources than a map holds has its own words" {[until {[S problem] ne ""}] && [S problem] eq "That chart has too many sources of data." && [S active] eq ""}
+    lookout::online remove $server/many.json
     check "12 charts, each with another name in it" {0 ni $seen}
     online::Select $server/style.json
     until {[S active] eq "$server/style.json"}
@@ -192,6 +196,21 @@ if {$start eq "first"} {
     lookout::online select $server/style.json
     until {[S active] eq "$server/style.json"}
     turn slow 0
+} elseif {$start eq "beside"} {
+    # A person has charts, and their sources stay in the map beside those of the online one.
+    lookout::online select
+    until {[S active] eq ""}
+    chart::Show [list $chart]
+    check "a chart of this device is open" {[until {[lindex [lookout::chart state] 0] eq "open" && ![lookout::chart building]}]}
+    foreach name {six style six} {
+        online::Select $server/$name.json
+        check "$name beside it" {[until {[S active] eq "$server/$name.json" && ![S busy]}] && [S problem] eq ""}
+    }
+    lookout::chart go -76.48 38.97 -zoom 12
+    forget
+    check "and its tiles come" {[until {[llength [tiles]] > 4}]}
+    lookout::online select
+    check "the chart of this device again" {[until {[S active] eq ""}] && [until {[lindex [lookout::chart state] 0] eq "open"}]}
 } else {
     check "the next start shows the same chart" {[until {[S active] eq "$server/style.json"}] && [dict values [S links]] eq {{Harbor map} Satellite Mine} && [until {[.credit cget -text] eq "© The mappers"}]}
     lookout::online select

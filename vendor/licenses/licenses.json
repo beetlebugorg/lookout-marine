@@ -41,7 +41,7 @@
       "license_short": "MIT",
       "license_note": "",
       "version": "",
-      "commit": "812d145f8b4f723b38da3283dc1900c92d51446f",
+      "commit": "ede268371af1e6d26eb1b2c398cc59178abf8338",
       "pinned_in": "build.zig.zon",
       "copyright": "© 2026 Jeremy Collins",
       "url": "https://github.com/beetlebugorg/charttable",

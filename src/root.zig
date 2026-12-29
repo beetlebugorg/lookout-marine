@@ -4269,22 +4269,26 @@ pub const Lookout = struct {
         };
     }
 
-    /// Set a link's style and hand it to the renderer AT ONCE, answering
-    /// whether the renderer took it. The machine needs the verdict now: a
+    /// Set a link's style and hand it to the renderer AT ONCE, answering null,
+    /// or why the renderer did not take it. The machine needs the verdict now: a
     /// style the core refuses drops the mariner's pick, and a refusal noticed
     /// a frame later would already have claimed the publisher's credit.
-    fn linkSetStyle(ctx: *anyopaque, json: ?[]const u8) bool {
+    fn linkSetStyle(ctx: *anyopaque, json: ?[]const u8) ?[]const u8 {
         const self: *Lookout = @ptrCast(@alignCast(ctx));
-        self.setAltStyle(json) catch return false;
-        const j = json orelse return true; // lookout's own chart always draws
+        self.setAltStyle(json) catch return "There is not enough memory for that chart.";
+        const j = json orelse return null; // lookout's own chart always draws
         self.style_dirty = false;
         self.style_lat = self.scaminLat();
         self.ct.setStyleJson(j) catch |e| {
             std.debug.print("chart link style: {s}\n", .{@errorName(e)});
-            return false;
+            return switch (e) {
+                error.TooManySources => "That chart has too many sources of data.",
+                error.OutOfMemory => "There is not enough memory for that chart.",
+                else => "That chart style could not be drawn.",
+            };
         };
         self.alt_applied = true;
-        return true;
+        return null;
     }
 
     fn linkSpritePack(ctx: *anyopaque, prefix: []const u8, index_json: []const u8, png_bytes: []const u8) usize {

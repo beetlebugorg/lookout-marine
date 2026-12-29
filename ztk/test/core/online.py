@@ -4,7 +4,8 @@
 
 It writes its port to DIR/port and each request to DIR/log. /style.json is a map
 style with PNG tiles, /red.json another one with the same names in it, and
-/n0.json and so on have a name of their own. The tiles
+/n0.json and so on have a name of their own. /six.json has six sources, and
+/many.json has more than a map can hold. The tiles
 of /broken.json do not come, and /gap.json has one hole in each 16 tiles. /spy.json is one that names files of this device.
 /signs.json has a red sign, a green name, a blue circle, and a black border on each tile.
 /satellite/tiles.json is a TileJSON, and /satellite/moved.json an address that
@@ -139,6 +140,10 @@ class Service(http.server.BaseHTTPRequestHandler):
         elif self.path.startswith("/n"):
             name = self.path[1:-5]
             style = {"version": 8, "name": name, "sources": {name: source}, "layers": [{"id": "a", "type": "raster", "source": name}]}
+            self.answer(200, json.dumps(style).encode())
+        elif self.path in ("/six.json", "/many.json"):
+            names = [f"s{i}" for i in range(6 if self.path == "/six.json" else 130)]
+            style = {"version": 8, "name": "Sources", "sources": {n: source for n in names}, "layers": [{"id": n, "type": "raster", "source": n} for n in names]}
             self.answer(200, json.dumps(style).encode())
         elif self.path == "/spy.json":
             source["tiles"] = ["file://" + here + "/secret/{z}/{x}/{y}.png"]
