@@ -20,6 +20,9 @@ mkdir -p "$t/gap/ENC_ROOT/US3CU1EF"
 cp "$here/../../../test/cells/US3CU1EF.000" "$t/gap/ENC_ROOT/US3CU1EF/"
 echo "This is a letter, and no chart." > "$t/gap/ENC_ROOT/US3CU1EF/US3CU1EF.001"
 (cd "$t/gap" && python3 -m zipfile -c "$t/gap.zip" ENC_ROOT)
+mkdir -p "$t/whole/ENC_ROOT/US3CU1EF"
+cp "$t/gap/ENC_ROOT/US3CU1EF/US3CU1EF.000" "$t/whole/ENC_ROOT/US3CU1EF/"
+(cd "$t/whole" && python3 -m zipfile -c "$t/gap.zip.whole" ENC_ROOT)
 for from in gap gap.zip; do
   HOME=$t/$from.home XDG_CONFIG_HOME=$t/$from.home/config XDG_DATA_HOME=$t/$from.home/data ZTK_HEADLESS="${ZTK_HEADLESS-1}" "$1" "$here/lacking.tcl" "$t/$from"
 done
