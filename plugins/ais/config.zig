@@ -43,7 +43,7 @@ pub const Alarms = struct {
     },
     cpa_alarm: lk.Flag = .{
         .label = "Collision alarm",
-        .desc = "Sound the alarm and color the ship red. Off silences both.",
+        .desc = "Sound the alarm and color the ship red. Off stops both.",
         .default = true,
     },
 };

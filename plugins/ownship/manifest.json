@@ -9,7 +9,7 @@
         "label": "Own ship",
         "tab": "vessels",
         "fields": [
-          {"key": "vector_min", "label": "Course line", "desc": "How far ahead it reaches at the speed of now.", "kind": "number", "unit": "min", "min": 1, "max": 24, "default": 6}
+          {"key": "vector_min", "label": "Course line", "desc": "How far ahead it reaches at your speed now.", "kind": "number", "unit": "min", "min": 1, "max": 24, "default": 6}
         ]
       }
     ]

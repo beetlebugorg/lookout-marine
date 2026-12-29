@@ -56,7 +56,7 @@ pub const Connections = lk.connections(.{
     .key = "servers",
     .group = "Signal K servers",
     .footer = "A Signal K server sends the whole boat as one stream of updates on port 8375. " ++
-        "Give its address, and everything switched on here feeds the same chart.",
+        "Give its address, and everything turned on here feeds the same chart.",
     .empty = "No servers yet.",
     .add_label = "Add Server",
     // This is the WEBSOCKET of a server, on port 3000. A discovered row therefore
