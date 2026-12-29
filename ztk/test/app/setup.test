@@ -152,6 +152,37 @@ test setup.connect-1 {the search offers what answers, one press connects it, and
     lappend out [drive::sees "Your boat is on the chart"]
 } -result {1 1 1 {{Nothing connected yet} none} {{Connected, waiting for a position} none} 1}
 
+# The first N lists of connections have one entry, and room for no more.
+proc fill_lists {n} {
+    set ::plugin::all [lmap p $::plugin::all {
+        dict set p settings [lmap s [dict get $p settings] {
+            if {[dict get $s section] eq "connections" && [dict get $s kind] eq "list" && [incr n -1] >= 0} {
+                set item {id 1}
+                foreach f [dict get $s fields] { dict set item [dict get $f key] [dict get $f default] }
+                set s [dict replace $s max 1 value [list $item]]
+            }
+            set s
+        }]
+        set p
+    }]
+}
+proc words_in {w} { concat {*}[lmap c [winfo children $w] { concat [expr {[winfo class $c] in {Label Button} && [winfo ismapped $c] ? [list [$c cget -text]] : ""}] [words_in $c] }] }
+
+test setup.connect-2 {a full list offers no device and no row to add one, and the other list still does} -body {
+    begin fix {state none}
+    drive::click "Choose an online chart"
+    page::go "Boat data"
+    drive::Settle
+    set out {}
+    foreach full {0 1 2} {
+        fill_lists $full
+        page::refresh "Boat data"
+        drive::Settle
+        lappend out [llength [lsearch -all -exact [words_in .page] Add]] [drive::sees "By address"]
+    }
+    set out
+} -result {2 1 1 1 0 0}
+
 test setup.flow-3 {with no file the button to go on is off, and an online chart ends the setup} -body {
     begin
     drive::click "Open charts on this device"

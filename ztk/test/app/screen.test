@@ -2143,7 +2143,19 @@ test start.view-2 {a device with charts or a place of the last time keeps its vi
     wm geometry . 1024x768
     drive::Settle
     lappend out [llength [core::calls {chart go *}]]
-} -result {0 0 1 1}
+    # Also after a step and back, and when only a turn of the map is theirs.
+    drive::click "Get free charts from NOAA"
+    drive::click Back
+    lappend out [winfo exists .start] [llength [core::calls {chart go *}]]
+    screen_on phone
+    start::show
+    drive::Settle
+    lset ::core::view 3 45
+    set ::core::calls {}
+    wm geometry . 1024x768
+    drive::Settle
+    lappend out [llength [core::calls {chart go *}]]
+} -result {0 0 1 1 1 1 0}
 
 test start.kept-1 {a settings file that would not read is named on the first page, and nothing is said else} -cleanup { unset -nocomplain ::core::damaged } -body {
     set out {}

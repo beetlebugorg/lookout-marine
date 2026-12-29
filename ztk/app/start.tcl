@@ -13,11 +13,14 @@ namespace eval start {
 
 # The settings have the list of the charts at once, before the core reads them. So
 # the buttons have their order from the start, and none moves under a finger.
-proc start::show {} {
+# BACK is 1 when a person comes back here from a step. A place that they chose on the
+# map stays then.
+proc start::show {{back 0}} {
     variable version
     set w .start
     if {[winfo exists $w]} return
-    variable mine {}
+    variable mine
+    if {!$back} { set mine {} }
     frame $w
     foreach class {card start} { ztk::class $w add $class }
     frame $w.words
@@ -118,13 +121,15 @@ proc start::Frame {x0 y0 x1 y1} {
     set lon [expr {($west + $east) / 2.0 + ([winfo width .chart] - $x0 - $x1) / 2.0 / $world * 360}]
     set y [expr {$top + $high / 2 + ([winfo height .chart] - $y0 - $y1) / 2.0 / $world}]
     set pi 3.14159265358979
-    set to [list $lon [expr {atan(sinh($pi * (1 - 2 * $y))) * 180 / $pi}] [expr {log($world / 256) / log(2)}]]
+    set to [list $lon [expr {atan(sinh($pi * (1 - 2 * $y))) * 180 / $pi}] [expr {log($world / 256) / log(2)}] 0]
     if {$mine ne "" && [Near $to [lindex $mine 1]]} return
     set mine [list $now $to]
     lassign $to lon lat zoom
     ::lookout::chart go $lon $lat -zoom $zoom -rotation 0 -ease 0
 }
+# The same view: the place, the zoom, and what is up
 proc start::Near {a b} {
+    if {abs(fmod([lindex $a 3] - [lindex $b 3] + 540, 360) - 180) > .01} { return 0 }
     foreach x [lrange $a 0 2] y [lrange $b 0 2] { if {abs($x - $y) > .01} { return 0 } }
     return 1
 }

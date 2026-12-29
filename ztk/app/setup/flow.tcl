@@ -14,7 +14,7 @@ proc setup::on {} { expr {$::page::guide ne ""} }
 proc setup::from {source} {
     start::close
     page::close
-    set ::page::guide {back start::show left setup::over foot setup::Foot close setup::Word}
+    set ::page::guide {back {start::show 1} left setup::over foot setup::Foot close setup::Word}
     switch $source {
         noaa {
             noaa::Look

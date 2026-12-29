@@ -27,6 +27,12 @@ proc connect::Page {} {
     lassign [Position $linked] word good
     page::state Position $word "" $good
     foreach {name state good} $rows { page::state $name $state "" [expr {$good ? "good" : "none"}] }
+    # A full list takes no more, as on the page in the settings.
+    set lists [concat {*}[lmap {p s} $lists {
+        if {[dict get $s max] && [llength [dict get $s value]] >= [dict get $s max]} continue
+        list $p $s
+    }]]
+    if {$lists eq ""} return
     page::head "Found on this network"
     set any 0
     foreach {p s} $lists {
