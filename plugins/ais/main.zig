@@ -328,7 +328,7 @@ fn evaluate() void {
     for (inputs.traffic.targets()) |*t| {
         const g = gateOf(t.mmsi) orelse continue;
         if (!g.placed) continue;
-        if (t.aton) targets.aid(t, t.at.?, here, isOld(t)) else targets.vessel(t, t.at.?, here, g.sol, g.in_gate, isOld(t));
+        if (t.aton) targets.aid(t, t.at.?, here, isOld(t)) else targets.vessel(t, t.at.?, here, g.sol, passOf(t, g.sol), g.in_gate, isOld(t));
     }
 }
 
@@ -593,6 +593,10 @@ fn ownShip() ?cpa.State {
     return .from(at.lat, at.lon, inputs.sog.fresh(), inputs.cog.fresh());
 }
 
+fn passOf(t: *const lk.Target, sol: ?cpa.Solution) cpa.Pass {
+    return .of(sol, inputs.boat.fresh() != null, ownShip() != null, .from(0, 0, t.sog_mps, t.cog_deg orelse t.heading_deg));
+}
+
 // ---- the gate table -------------------------------------------------------
 
 /// The ruling on this MMSI, or null when no evaluation has reached it. `draw`
@@ -703,9 +707,15 @@ const Pick = struct {
                     self.add("TCPA", "{d:.1} min", .{tc / 60.0});
                 }
             }
-        } else if (cpa.State.from(0, 0, t.sog_mps, t.cog_deg orelse t.heading_deg) == null) {
-            self.add("CPA", "unknown, as it sends no course", .{});
         }
+        if (t.mmsi >= 10_000_000) switch (passOf(t, sol)) {
+            .ahead => {},
+            .away => self.add("CPA", "moves away", .{}),
+            .steady => self.add("CPA", "keeps its distance", .{}),
+            .no_course => self.add("CPA", "unknown, as it sends no course", .{}),
+            .no_place => self.add("CPA", "unknown, as your boat has no position", .{}),
+            .no_own_course => self.add("CPA", "unknown, as your boat has no course", .{}),
+        };
         self.add("Age", "{d} s", .{@divTrunc(t.age_ms, 1000)});
     }
 

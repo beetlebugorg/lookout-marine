@@ -46,11 +46,14 @@ finger, and a card stays open. The card follows the ship.
 | Heading | Where the bow points. Missing when the ship does not send it. |
 | Passes at | How close it will pass. |
 | Passes in | How long until then. |
+| Pass | Why it has no distance: the ship moves away, keeps its distance, or its pass is unknown. |
 | Last report | How long since the ship last sent its position. |
 
 The two rows about the pass need the position and the course of your own boat. When
 your boat moves and its course is missing, the chart shows "No own course: no collision
-alarm". The rows go when the ship is past its nearest point.
+alarm". When the ship is past its nearest point, the card shows "moves away" in their
+place. A ship that is under way and sends no course has an unknown pass, and never
+"moves away".
 
 ## Reading the aids to navigation
 
@@ -77,9 +80,13 @@ Choose **Ships around you** in the menu.
 
 ![The list of the ships around you](../img/ships.webp)
 
-Each row has the name, the distance, the bearing, and the speed. It also has how close the
-ship passes and when. Press a button at the top to sort by it, and press it again to
-turn the order around. The closest pass is first at the start.
+Each row has the name of the ship, how close it passes and when, its bearing, and its
+speed. The distance is at the right side. Press a button at the top to sort by it, and
+press it again to turn the order around. The closest pass is first at the start.
+
+When nobody can work out how close a ship passes, its row shows "Pass not known". It
+stands above the ships that move away. A ship with no name has its number, the MMSI, in
+place of it, and so have two ships with the same name.
 
 A ship in the collision alarm stays at the top, with the word **Alarm** in red.
 Press a row to see that ship on the chart. The chart then stops following your

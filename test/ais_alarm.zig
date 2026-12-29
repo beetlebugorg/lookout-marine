@@ -811,6 +811,7 @@ test "with no own course no distance is made up, and an alarm that rings stays" 
     try waitForColor(&rig, other_mmsi, .target_danger);
     try waitForColor(&rig, target_mmsi, .target);
     try must(picksHave(rig.ov, "unknown, as it sends no course"), "the ship says why it has no distance");
+    try must(!picksHave(rig.ov, "moves away"), "a ship with no course never moves away");
 
     // The compass of the receiver fails for longer than its window of 10 s. The ship
     // stays red, and it rings no second time when the course is back.

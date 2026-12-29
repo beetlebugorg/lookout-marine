@@ -787,7 +787,7 @@ Two rules decide what you do NOT get:
            "desc": "Alarm when a vessel will pass closer than this.",
            "kind": "number", "unit": "m", "min": 93, "max": 9260, "default": 926},
           {"key": "cpa_alarm", "label": "Collision alarm",
-           "desc": "Sound the alarm and color the vessel red. Off silences both.",
+           "desc": "Sound the alarm and color the ship red. Off stops both.",
            "kind": "toggle", "default": true}
         ]
       }

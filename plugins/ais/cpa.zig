@@ -67,6 +67,42 @@ pub const State = struct {
     }
 };
 
+/// What the two do from now on. A list must not write that a ship moves away when nobody
+/// knows where it goes.
+pub const Pass = enum {
+    ahead,
+    /// The nearest point is in the past.
+    away,
+    /// Both lie still, or move the same way at the same speed.
+    steady,
+    /// The ship moves and sends no course.
+    no_course,
+    /// Our own position is not known, or our own course while we move.
+    no_place,
+    no_own_course,
+
+    pub fn of(sol: ?Solution, has_place: bool, has_own_course: bool, ship: ?State) Pass {
+        if (!has_place) return .no_place;
+        if (!has_own_course) return .no_own_course;
+        if (ship == null) return .no_course;
+        // An old ship can have lost its answer while its last report stays.
+        const t = (sol orelse return .no_course).tcpa_s orelse return .steady;
+        return if (t >= 0) .ahead else .away;
+    }
+
+    /// The word for the list, which the app turns into words for a person.
+    pub fn word(p: Pass) []const u8 {
+        return switch (p) {
+            .ahead => "ahead",
+            .away => "away",
+            .steady => "steady",
+            .no_course => "no course",
+            .no_place => "no position",
+            .no_own_course => "no own course",
+        };
+    }
+};
+
 pub const Solution = struct {
     /// Distance at the closest approach, metres.
     cpa_m: f64,
@@ -344,4 +380,19 @@ test "a danger is over after 30 seconds with no break" {
     try testing.expect(!over.holds(true, 32_000));
     try testing.expect(!over.holds(true, 61_999));
     try testing.expect(over.holds(true, 62_000));
+}
+
+test "a pass that nobody can work out is never one that is over" {
+    const own: State = .{ .lat = 39, .lon = -76 };
+    // North of us: one goes north, one comes, one lies still, and one goes somewhere.
+    const away = State.from(39.01, -76, 5, 0);
+    const comes = State.from(39.01, -76, 5, 180);
+    const still = State.from(39.01, -76, 0, null);
+    const lost = State.from(39.01, -76, 5, null);
+    try testing.expectEqual(Pass.away, Pass.of(solve(own, away.?), true, true, away));
+    try testing.expectEqual(Pass.ahead, Pass.of(solve(own, comes.?), true, true, comes));
+    try testing.expectEqual(Pass.steady, Pass.of(solve(own, still.?), true, true, still));
+    try testing.expectEqual(Pass.no_course, Pass.of(null, true, true, lost));
+    try testing.expectEqual(Pass.no_place, Pass.of(null, false, false, away));
+    try testing.expectEqual(Pass.no_own_course, Pass.of(null, true, false, away));
 }

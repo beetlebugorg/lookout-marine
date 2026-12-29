@@ -40,6 +40,8 @@ pub const Targets = lk.table(.{
         .{ .key = "sog", .label = "SOG", .type = .speed },
         .{ .key = "cpa", .label = "CPA", .type = .distance },
         .{ .key = "tcpa", .label = "TCPA", .type = .duration },
+        // Why a row has a pass or none, by the words of cpa.Pass
+        .{ .key = "pass", .label = "Pass", .type = .text },
         .{ .key = "state", .label = "", .type = .flag },
     },
     // The mariner opens this dialog to find out what is closing on the boat.
@@ -55,6 +57,7 @@ pub fn vessel(
     at: lk.Point,
     own: ?lk.Point,
     sol: ?cpa.Solution,
+    pass: cpa.Pass,
     in_gate: bool,
     old: bool,
 ) void {
@@ -65,14 +68,16 @@ pub fn vessel(
     // solution that has already passed is history, not a warning.
     var cpa_m: ?f64 = null;
     var tcpa_s: ?f64 = null;
-    if (sol) |s| {
+    // The number of a coast station begins with 00 (ITU-R M.585). It passes nobody.
+    const ashore = t.mmsi < 10_000_000;
+    if (!ashore) if (sol) |s| {
         if (s.tcpa_s) |tc| {
             if (tc >= 0) {
                 cpa_m = s.cpa_m;
                 tcpa_s = tc;
             }
         }
-    }
+    };
 
     Targets.upsert(.{
         .id = id,
@@ -87,6 +92,7 @@ pub fn vessel(
         .sog = t.sog_mps,
         .cpa = cpa_m,
         .tcpa = tcpa_s,
+        .pass = if (ashore) null else pass.word(),
         .state = @as(?[]const u8, if (in_gate or (distress.kind(t.mmsi) != null and !(t.under_test orelse false))) "alarm" else if (old) "old" else null),
         .lat = at.lat,
         .lon = at.lon,

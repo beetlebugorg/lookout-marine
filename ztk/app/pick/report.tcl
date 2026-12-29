@@ -198,7 +198,10 @@ proc pick::Thing {value} {
         # the app.
         if {$name eq "CPA" && [scan $text {%f %[m]%s} meters unit rest] == 2} { set text [table::text distance $meters] }
         if {$name eq "TCPA" && [scan $text {%f %[min]%s} minutes unit rest] == 2} { set text [table::text duration [expr {$minutes * 60}]] }
-        lassign [dict getdef $words $name [list $name %s]] name form
+        lassign [dict getdef $words $name [list $name %s]] title form
+        # With no distance it is why there is none.
+        if {$name eq "CPA" && ![string match {[0-9]*} $text]} { set title Pass }
+        set name $title
         list label $name value [string map [list %s $text] $form] depth 0 file ""
     }]
     dict create title [table::Called [dict get $value title]] rows $rows
