@@ -1156,6 +1156,35 @@ pub const Host = struct {
         return self.m.tileVariant(cstyle.source_name);
     }
 
+    /// The tile of the charts that the screen shows at this place of the world, whose sides
+    /// go from 0 to 1. Null when no tile is there yet. The finer of two lies on top.
+    pub fn tileAt(self: *const Host, x: f64, y: f64) ?ct.coord.TileId {
+        const source = for (self.m.bound.items) |b| {
+            if (std.mem.eql(u8, b.name, cstyle.source_name)) break b.index;
+        } else return null;
+        var best: ?ct.coord.TileId = null;
+        for (self.m.resident.items) |k| {
+            const key: ct.cache.Key = @bitCast(k);
+            if (key.source != source) continue;
+            const t = key.tileId();
+            if (best != null and best.?.z >= t.z) continue;
+            if (holds(t, x, y)) best = t;
+        }
+        return best;
+    }
+
+    fn holds(t: ct.coord.TileId, x: f64, y: f64) bool {
+        const n = std.math.exp2(@as(f64, @floatFromInt(t.z)));
+        // East of the date line the world begins again.
+        return @floor((x - @floor(x)) * n) == @as(f64, @floatFromInt(t.x)) and @floor(y * n) == @as(f64, @floatFromInt(t.y));
+    }
+
+    test holds {
+        const t: ct.coord.TileId = .{ .z = 2, .x = 1, .y = 3 };
+        try std.testing.expect(holds(t, 0.25, 0.75) and holds(t, 0.49, 0.99) and holds(t, 1.3, 0.8) and holds(t, -0.7, 0.8));
+        try std.testing.expect(!holds(t, 0.5, 0.75) and !holds(t, 0.25, 0.74));
+    }
+
     pub fn pendingTiles(self: *const Host) usize {
         return self.m.pendingWanted();
     }

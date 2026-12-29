@@ -188,7 +188,7 @@ void lookout_water_logical(lookout *h, float x_pt, float y_pt, float most, float
  * The fields are for the core. */
 typedef struct {
     double lon, lat, zoom, up_deg;
-    int feet, hidden, step;
+    int feet, hidden, step, level;
 } lookout_spot;
 void lookout_spot_at(lookout *h, double lon, double lat, lookout_spot *out);
 void lookout_spot_at_logical(lookout *h, float x_pt, float y_pt, lookout_spot *out);
