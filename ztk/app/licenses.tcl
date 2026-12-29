@@ -52,7 +52,7 @@ page::define License licenses::One licenses::Name
 
 proc licenses::List {} {
     variable find
-    page::say "This app is made with the work of many people. Here are the parts, and the terms of each one."
+    page::say "Lookout is made with the work of many people. These are the parts and their licenses."
     Field
     set app [dict get [All] app]
     if {[Fits $app]} { page::to [dict get $app name] "This app" [dict get $app license] {page::go License app} }

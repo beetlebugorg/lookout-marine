@@ -68,7 +68,7 @@ charts come from.
 ![The first screen of Lookout](../img/start.webp)
 
 - **Get free charts from NOAA.** For the waters of the United States.
-- **Use charts on this device.** For charts that you already have as files. A window opens at
+- **Open charts on this device.** For charts that you already have as files. A window opens at
   once, where you choose them.
 - **Choose an online chart.** A map from the internet. It needs a connection.
 - **Set up later.** Closes the screen. You find all of this again when you press the three
@@ -104,15 +104,15 @@ settings.
 
 Choose your waters on the map or in the list, such as **Northeast**, from Maine to New
 Jersey. The foot of the page shows how many charts that is, and how large the download is.
-Press **Get them**. NOAA has three rules for its charts. Read them and press **I agree**,
+Press **Download**. NOAA has three rules for its charts. Read them and press **I agree**,
 and the download starts.
 
-You can also switch on **Charts of the place I look at**, at the top of the page. Lookout
+You can also switch on **Get charts as I move the map**, at the top of the page. Lookout
 then gets the charts of each place that you move to. This needs the internet, so
 get your waters before you leave.
 
 NOAA has new editions each week, and you are the one who must have the newest.
-**Look for new editions** can do that at each start, or each day. The status line,
+**Check for updates** can do that at each start, or each day. The status line,
 at the foot of the bar, then shows **NOAA has new editions**. See
 [many charts and their updates](many-charts.md).
 

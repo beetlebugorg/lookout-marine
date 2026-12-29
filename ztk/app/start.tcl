@@ -20,18 +20,18 @@ proc start::show {} {
     ztk::class $w.ways add clear
     label $w.title -text "Lookout Marine"
     label $w.early -text "Not for navigation" -justify center
-    label $w.warning -text "Lookout is a prototype, and no certified navigation system. Always have official charts aboard." -wraplength 262 -justify center
+    label $w.warning -text "Lookout is a prototype, not a certified navigation system. Always carry official charts." -wraplength 262 -justify center
     label $w.version -text $version
     # With a damaged file the app is as new, and nobody should think that all is lost.
     set kept [file tail [::lookout::setup damaged]]
     # With its own name the file could not be moved, and the app writes nothing over it.
-    set words [expr {$kept eq "settings.json" ? "Lookout could not read your settings, and it cannot save new ones. Give this file another name, and start again: [::lookout::setup damaged]" : "Lookout could not read your settings, so it starts with new ones. The old file is kept: $kept"}]
+    set words [expr {$kept eq "settings.json" ? "Lookout can't read or save your settings. Rename this file and start again: [::lookout::setup damaged]" : "Your settings could not be read, so Lookout starts with new ones. Old file: $kept"}]
     if {$kept ne ""} { label $w.kept -text $words -wraplength 262 -justify center }
     set order {noaa open online look}
     foreach s [::lookout::library list] { if {[dict get $s on]} { set order {look noaa open online}; break } }
     foreach b $order { button $w.$b -justify center }
     $w.noaa configure -text "Get free charts from NOAA" -command { setup::from noaa }
-    $w.open configure -text "Use charts on this device" -command { setup::from device }
+    $w.open configure -text "Open charts on this device" -command { setup::from device }
     $w.online configure -text "Choose an online chart" -command { setup::from online }
     $w.look configure -text "Show my charts" -command start::over
     if {[lindex $order 0] ne "look" || ![ready::finding]} charts

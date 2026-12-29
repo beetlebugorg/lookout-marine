@@ -37,7 +37,7 @@ namespace eval hud {
         warmth {"Water temp." environment.water.temperature 1 warmth °C}
     }
     # Where a short name says too little: for a screen reader, and in the choice
-    variable long {fix "Position" speed "Speed over ground" wind "True wind" apparent "Apparent wind" course "Course over ground" heading "Heading" depth "Depth" zoom "Zoom buttons" water "Speed through the water" warmth "Temperature of the water"}
+    variable long {fix "Position" speed "Speed over ground" wind "True wind" apparent "Apparent wind" course "Course over ground" heading "Heading" depth "Depth" zoom "Zoom buttons" water "Speed through the water" warmth "Water temperature"}
     # The name while an age stands beside it in a narrow cell
     variable tighter {apparent App. heading Hdg water Water warmth Temp.}
     variable order {speed depth wind apparent course heading water warmth zoom}

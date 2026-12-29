@@ -94,7 +94,7 @@ Type the folder into the address bar of the Explorer, with the percent signs.
 ## Making room on the disk
 
 The prepared charts take the most room. Remove a chart that you do not need in
-**Charts**, with **Remove from the list**. This deletes the charts that Lookout made,
+**Charts**, with **Remove**. This deletes the charts that Lookout made,
 and never your own files.
 
 You can delete the folder with the symbols and the pictures while Lookout is closed.

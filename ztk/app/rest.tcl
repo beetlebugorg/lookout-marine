@@ -13,7 +13,7 @@
 # It rests only in a window that fills the screen, and only while the picture says
 # all that it must: the boat is on it, no alarm waits, and no work is under way. An
 # alarm, a lost position, and a lost source of boat data bring all back at once.
-# What the app says in the line at the top, such as "Old charts can miss a danger",
+# What the app says in the line at the top, such as "Old charts may be missing a danger",
 # stands on the card then: a person who comes to the wheel at night must still
 # read it.
 #
@@ -206,7 +206,7 @@ proc rest::Sources {status plugins} {
     foreach id $sources {
         if {$id in $now} continue
         Call
-        screen::note "The connection to a source of your boat data is lost.\nShips near you can be missing on the chart." 1
+        screen::note "A source of your boat data is lost.\nShips near you may be missing on the chart." 1
         return
     }
     set sources $now

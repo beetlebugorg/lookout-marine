@@ -73,8 +73,8 @@ check "it rests all the time" {!$woke}
 shoot rest-2
 # The look of the app at its own charts would take these words away again.
 proc ready::Old {} {}
-hud::status old "Old charts can miss a danger"
-check "what the app says stands on the card" {[wait {[winfo ismapped .bar.words] && [.bar.words cget -text] eq "Old charts can miss a danger"} 15000] && [rest::state] eq "rest"}
+hud::status old "Old charts may be missing a danger"
+check "what the app says stands on the card" {[wait {[winfo ismapped .bar.words] && [.bar.words cget -text] eq "Old charts may be missing a danger"} 15000] && [rest::state] eq "rest"}
 shoot rest-says
 screen::scheme night
 shoot night

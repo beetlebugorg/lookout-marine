@@ -9,7 +9,7 @@
 #   pick::shown          1 while the report is there
 #
 # A vessel or another symbol of a plugin comes before the objects of the chart.
-# "Data of the chart" opens a fold with each attribute as the chart file has it. The
+# "Chart data" opens a fold with each attribute as the chart file has it. The
 # up and down arrows go through the objects.
 # Its card stays with it: it has the newest values, and goes with the vessel.
 # What opens comes out of the thing that a person touched. The report of the line
@@ -278,7 +278,7 @@ proc pick::Objects {mine at status value args} {
     variable turn
     if {$mine != $turn} return
     if {$status ne "ok"} { set value [list [dict create title "The report did not open" subtitle $value]] }
-    if {$value eq ""} { set value [list [dict create title "Nothing here" subtitle "The chart says nothing about this place."]] }
+    if {$value eq ""} { set value [list [dict create title "Nothing here" subtitle "The chart has no information here."]] }
     Show $value {*}$at
 }
 
@@ -357,7 +357,7 @@ proc pick::Make {} {
     chart::over .mark.ring
     text $card.rows -wrap word -state disabled -highlightthickness 0 -borderwidth 0 -padx 0 -pady 0 -cursor "" -yscrollcommand [list pick::Scrolled $card.bar] -width 10 -height 4
     ztk::class $card.rows add report
-    ztk::accessible $card.rows -name "What the chart says"
+    ztk::accessible $card.rows -name "Chart report"
     scrollbar $card.bar -command [list $card.rows yview]
     # More lines below fade out, so none is cut through its middle.
     frame $card.rows.fade -height 28
@@ -635,7 +635,7 @@ proc pick::Text {thing} {
     set out {}
     foreach n [dict get $thing notes] { lappend out note $n }
     foreach r [dict get $thing rows] { lappend out label [dict get $r label] value [dict get $r value] }
-    if {[dict get $thing empty] ne ""} { lappend out note "The chart has no more to say about it." }
+    if {[dict get $thing empty] ne ""} { lappend out note "No more details." }
     if {[dict get $thing footnote] ne ""} { lappend out note [dict get $thing footnote] }
     return $out
 }
@@ -645,7 +645,7 @@ proc pick::Source {t source} {
     variable fold
     variable form
     variable wide
-    button $t.fold -text [expr {$fold ? "Hide the data of the chart" : "Data of the chart"}] -font [letters 16 bold] -padx 16 -wraplength [expr {max(120, ($form ? 520 - 168 : $wide) - 80)}] -command pick::Fold
+    button $t.fold -text [expr {$fold ? "Hide the data of the chart" : "Chart data"}] -font [letters 16 bold] -padx 16 -wraplength [expr {max(120, ($form ? 520 - 168 : $wide) - 80)}] -command pick::Fold
     ztk::class $t.fold add press
     $t insert end \n
     $t window create end -window $t.fold -pady 10
@@ -688,7 +688,7 @@ proc pick::Copy {} {
     lappend lines [::lookout::format position {*}$place]
     foreach n [dict get $thing notes] { lappend lines $n }
     foreach r [dict get $thing rows] { lappend lines "[dict get $r label]: [dict get $r value]" }
-    if {[dict get $thing empty] ne ""} { lappend lines "The chart has no more to say about it." }
+    if {[dict get $thing empty] ne ""} { lappend lines "No more details." }
     # A sailor who sends this on says from which chart it is.
     if {[dict get $thing footnote] ne ""} { lappend lines [string map [list \u00a0 " "] [dict get $thing footnote]] }
     # The words of the chart itself, for a person who reports a fault of it.

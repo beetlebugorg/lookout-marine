@@ -33,12 +33,12 @@ proc change::show {} {
     destroy .tray
     frame .tray
     foreach class {card tray} { ztk::class .tray add $class }
-    label .tray.title -justify left -anchor w -text "Drag them into the bar, out of it, or to another place in it"
+    label .tray.title -justify left -anchor w -text "Drag to add, remove, or move"
     ztk::class .tray.title add word
     frame .tray.all
     ztk::class .tray.all add clear
     button .tray.auto -text Automatic -command {change::Keep {}}
-    ztk::accessible .tray.auto -name "Let the app choose the numbers"
+    ztk::accessible .tray.auto -name "Lookout chooses what to show"
     button .tray.done -text Done -command change::done
     ztk::class .tray.auto add press chip
     ztk::class .tray.done add main chip

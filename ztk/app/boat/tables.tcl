@@ -146,12 +146,12 @@ proc table::Page {plugin key} {
     if {$next eq ""} { set next [after idle table::Ask] }
     set t [Find $plugin $key]
     if {$t eq "" || !$known} {
-        if {$known} { page::say "Nothing here can show ships. Is the plugin \"Ships (AIS)\" on?" }
+        if {$known} { page::say "To see ships, turn on the plugin \"Ships (AIS)\"." }
         return
     }
     set columns [dict get $t columns]
     if {$rows eq ""} {
-        page::say "Nothing to show yet. The ships come from the AIS of your boat, see \"Boat data\"."
+        page::say "No ships yet. They come from the AIS of your boat. Connect it in \"Boat data\"."
         page::to "Boat data" "" [plugin::Linked] {page::go "Boat data"}
         return
     }

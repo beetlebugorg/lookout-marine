@@ -13,7 +13,7 @@ proc nodraw::show {} {
     frame $w.in
     ztk::class $w.in add clear
     label $w.title -text "Lookout cannot draw the chart on this device"
-    label $w.why -text "It needs a graphics driver with Vulkan. Until one is installed, the app shows no position and gives no alarm."
+    label $w.why -text "It needs a Vulkan graphics driver. Without one, Lookout shows no position and gives no alarm."
     ztk::class $w.title add title
     set parts [list $w.title $w.why]
     if {[tk windowingsystem] ni {aqua uikit win32 android}} {

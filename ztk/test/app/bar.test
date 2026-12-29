@@ -113,7 +113,7 @@ test bar.place-6 {the cross has its position, its word, and its color, and the w
 test bar.foot-2 {in a narrow window the position is one small line at the foot with the menu, and a warning hides neither it nor its loss} -body {
     set out {}
     foreach size {320x568 390x844 480x900} {
-        foreach {fix words} {{state live lon -76.4596 lat 38.9671} "" {state live lon -76.4596 lat 38.9671} "Old charts can miss a danger" {state lost} "Old charts can miss a danger" {state none} ""} {
+        foreach {fix words} {{state live lon -76.4596 lat 38.9671} "" {state live lon -76.4596 lat 38.9671} "Old charts may be missing a danger" {state lost} "Old charts may be missing a danger" {state none} ""} {
             bar $size fix $fix follow on
             hud::status old $words {page::open Charts}
             drive::Settle
@@ -133,7 +133,7 @@ test bar.foot-2 {in a narrow window the position is one small line at the foot w
 
 test bar.foot-5 {a phone says at the top that the boat has no position, also while the cross has its place, and above another warning} -body {
     bar 390x844 fix {state lost} follow off
-    hud::status old "Old charts can miss a danger" {page::open Charts}
+    hud::status old "Old charts may be missing a danger" {page::open Charts}
     event generate .chart <<ChartMoved>> -data touch
     drive::Settle
     set out [list [.bar.fix.who cget -text] [gone] [strip] [expr {[winfo rooty .bar.lost] < [winfo rooty .bar.words]}] [crowded]]
@@ -144,7 +144,7 @@ test bar.foot-5 {a phone says at the top that the boat has no position, also whi
     core::tell Follow
     drive::Settle
     lappend out [.bar.fix.text cget -text] [gone] [strip]
-} -cleanup { hud::status old "" } -result {Cross {No position for 5 s} {Old charts can miss a danger} 1 {} {Boat data} – {No position for 5 s} {Old charts can miss a danger}}
+} -cleanup { hud::status old "" } -result {Cross {No position for 5 s} {Old charts may be missing a danger} 1 {} {Boat data} – {No position for 5 s} {Old charts may be missing a danger}}
 
 test bar.foot-6 {on a phone the button of the boat is in the line at the foot, and it is a whole cell for a finger} -body {
     set out {}
@@ -210,7 +210,7 @@ test bar.change-4 {the position goes out of the bar and back, the numbers stay t
         drive::click Position
         lappend out [winfo ismapped .bar.fix] [::lookout::setup bar]
         drive::Press .bar.fix.text
-        drive::click "Let the app choose the numbers"
+        drive::click "Lookout chooses what to show"
         lappend out [winfo ismapped .bar.fix] [::lookout::setup bar]
         change::done
     }
@@ -449,11 +449,11 @@ test bar.change-2 {a press does it too, the last number stays, and Automatic giv
     bar 390x844
     change::show
     drive::Settle
-    drive::click "Temperature of the water"
+    drive::click "Water temperature"
     set out [list $::hud::cells]
     foreach id {speed depth wind warmth} { drive::Press .bar.numbers.$id.name; drive::Settle }
     lappend out $::hud::cells
-    drive::click "Let the app choose the numbers"
+    drive::click "Lookout chooses what to show"
     lappend out $::hud::cells [::lookout::setup bar]
 } -result {{speed depth wind warmth} warmth {speed depth wind} {}}
 
@@ -504,7 +504,7 @@ test bar.scale-1 {the scale stands on the chart just above the bar at each size,
     set out {}
     foreach size $sizes {
         bar $size
-        foreach words {"" "Old charts can miss a danger"} {
+        foreach words {"" "Old charts may be missing a danger"} {
             hud::status old $words
             drive::Settle
             lassign [box .scale] x y r b
@@ -582,7 +582,7 @@ test bar.strip-1 {the line at the top has one thing that the app says, and a pre
     # No count hides old charts, in the bar and at the top.
     hud::status ready "Preparing charts, 120 of 490" {page::open Charts}
     hud::status chart "Opening the chart…"
-    hud::status old "Old charts can miss a danger" {page::open Charts}
+    hud::status old "Old charts may be missing a danger" {page::open Charts}
     drive::Settle
     lappend out [strip] [lindex [hud::Status] 0]
     foreach who {ready chart old} { hud::status $who "" }
@@ -590,10 +590,10 @@ test bar.strip-1 {the line at the top has one thing that the app says, and a pre
     hud::status editions "NOAA has new editions" {page::open Charts}
     drive::Settle
     lappend out [strip]
-    hud::status old "Old charts can miss a danger" {page::open Charts}
+    hud::status old "Old charts may be missing a danger" {page::open Charts}
     drive::Settle
     lappend out [strip] [winfo ismapped .what] [crowded]
-    drive::click "Old charts can miss a danger"
+    drive::click "Old charts may be missing a danger"
     lappend out [page::at]
     page::close
     hud::status old ""
@@ -603,7 +603,7 @@ test bar.strip-1 {the line at the top has one thing that the app says, and a pre
     core::tell View
     drive::Settle
     lappend out [strip]
-} -cleanup { hud::status old ""; hud::status editions "" } -result {{} {Zoomed in ×2.4 past the survey} 1 {Old charts can miss a danger} {Old charts can miss a danger} {Zoomed in ×2.4 past the survey} {Old charts can miss a danger} 0 {} Charts {Zoomed in ×2.4 past the survey} {NOAA has new editions}}
+} -cleanup { hud::status old ""; hud::status editions "" } -result {{} {Zoomed in ×2.4 past the survey} 1 {Old charts may be missing a danger} {Old charts may be missing a danger} {Zoomed in ×2.4 past the survey} {Old charts may be missing a danger} 0 {} Charts {Zoomed in ×2.4 past the survey} {NOAA has new editions}}
 
 test bar.strip-2 {what is no danger is quiet, also on a phone} -body {
     set out {}

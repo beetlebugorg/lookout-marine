@@ -135,7 +135,7 @@ test rest.lost-1 {a lost position brings all back at once, and three minutes lat
 
 test rest.says-1 {what the app says stands on the card at rest, whole, and goes with it} -body {
     still phone
-    hud::status old "Old charts can miss a danger" {page::open Charts}
+    hud::status old "Old charts may be missing a danger" {page::open Charts}
     drive::Settle
     set out [list [strip]]
     later 185
@@ -147,7 +147,7 @@ test rest.says-1 {what the app says stands on the card at rest, whole, and goes 
     hud::status old ""
     later 5
     lappend out [rest::state] [strip]
-} -cleanup { hud::status old ""; done } -result {{Old charts can miss a danger} rest {Old charts can miss a danger} 1 rest {}}
+} -cleanup { hud::status old ""; done } -result {{Old charts may be missing a danger} rest {Old charts may be missing a danger} 1 rest {}}
 
 test rest.away-1 {it does not rest while the boat is not on the screen, and ends when the boat goes} -body {
     set ::boat {-40 300}
@@ -173,7 +173,7 @@ test rest.source-1 {a source of boat data that is lost brings all back, and says
     set ::core::answer reconnecting
     later 5
     drive::Settle
-    lappend out [rest::state] [string match "*Ships near you can be missing*" [.note.text cget -text]]
+    lappend out [rest::state] [string match "*Ships near you may be missing*" [.note.text cget -text]]
     set out
 } -cleanup done -result {rest rest chart 1}
 
