@@ -40,17 +40,25 @@ const most = 4;
 var lanes: [most]Lock = @splat(.{});
 var next: std.atomic.Value(usize) = .init(0);
 
-/// True for a chart in a ZIP. A folder can have such a name too.
-pub fn holds(path: []const u8) bool {
-    const at = bake.inside(path) orelse return false;
+/// The archive and the entry of a chart in a ZIP, or null for a file on the disk
+pub fn split(path: []const u8) ?bake.Inside {
+    return bake.inside(path, isFolder);
+}
+
+fn isFolder(path: []const u8) bool {
     const io = std.Io.Threaded.global_single_threaded.io();
-    const st = std.Io.Dir.cwd().statFile(io, at.archive, .{}) catch return true;
-    return st.kind != .directory;
+    const st = std.Io.Dir.cwd().statFile(io, path, .{}) catch return false;
+    return st.kind == .directory;
+}
+
+/// True for a chart in a ZIP.
+pub fn holds(path: []const u8) bool {
+    return split(path) != null;
 }
 
 /// The chart at `path`, which `bake.pathInside` made. Null with the reason in `err`.
 pub fn open(path: [:0]const u8, err: *cc.tile57_error) ?*cc.tile57_chart {
-    const at = bake.inside(path) orelse return null;
+    const at = split(path) orelse return null;
     const lane = &lanes[next.fetchAdd(1, .monotonic) % most];
     lane.lock();
     defer lane.unlock();
@@ -119,8 +127,8 @@ fn stateOf(path: []const u8) ?State {
 /// The caller frees the name of the folder, and deletes the folder.
 pub fn texts(alloc: std.mem.Allocator, root: []const u8, path: []const u8) !?[:0]u8 {
     // A chart at the top of the archive has no folder.
-    const top: @TypeOf(bake.inside("").?) = .{ .archive = path, .entry = "" };
-    const at = bake.inside(path) orelse if (bake.isArchive(path)) top else return null;
+    const top: bake.Inside = .{ .archive = path, .entry = "" };
+    const at = split(path) orelse if (bake.isArchive(path)) top else return null;
     var arena: std.heap.ArenaAllocator = .init(gpa);
     defer arena.deinit();
     const a = arena.allocator();

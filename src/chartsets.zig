@@ -3083,6 +3083,10 @@ fn oneRow(alloc: std.mem.Allocator, out: *std.ArrayList(library.InventoryRow), p
     return true;
 }
 
+fn noFolder(_: []const u8) bool {
+    return false;
+}
+
 test "with the switch on a cell of a zip draws from there, and nothing comes out" {
     var f = try Fixture.init();
     defer f.deinit();
@@ -3103,7 +3107,7 @@ test "with the switch on a cell of a zip draws from there, and nothing comes out
     try t.expectEqual(@as(usize, 0), s.all()[0].unprepared);
     try t.expectEqual(@as(usize, 1), s.all()[0].charts);
     try t.expectEqual(@as(usize, 1), s.compose().len);
-    try t.expectEqualStrings(zip, bake.inside(std.mem.span(s.compose()[0])).?.archive);
+    try t.expectEqualStrings(zip, bake.inside(std.mem.span(s.compose()[0]), noFolder).?.archive);
     try t.expect(std.mem.endsWith(u8, std.mem.span(s.compose()[0]), "US5MD1MC.000"));
 
     // A chart that an earlier version took out of it draws from its own file.
@@ -3113,7 +3117,7 @@ test "with the switch on a cell of a zip draws from there, and nothing comes out
     settle(s);
     try t.expectEqual(@as(usize, 0), s.toPrepare(zip).len);
     try t.expectEqual(@as(usize, 1), s.compose().len);
-    try t.expect(bake.inside(std.mem.span(s.compose()[0])) == null);
+    try t.expect(bake.inside(std.mem.span(s.compose()[0]), noFolder) == null);
     try t.expect(std.mem.endsWith(u8, std.mem.span(s.compose()[0]), ".000"));
     try t.expectEqual(@as(usize, 1), s.all()[0].charts);
 

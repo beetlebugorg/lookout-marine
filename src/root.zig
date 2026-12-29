@@ -2068,7 +2068,7 @@ pub const Lookout = struct {
         const path = self.chartPath(0) orelse return;
         const io = std.Io.Threaded.global_single_threaded.io();
         // A chart in a ZIP is there again when the ZIP is.
-        const file = if (bake_rules.inside(path)) |in| in.archive else path;
+        const file = if (zips.split(path)) |in| in.archive else path;
         std.Io.Dir.cwd().access(io, file, .{}) catch return;
         if (!self.failed_asked) self.failed_again.due = true;
     }
