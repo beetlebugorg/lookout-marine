@@ -131,7 +131,7 @@ proc hud::Follow {} {
     if {$new eq "none"} { ztk::accessible $follow -name "No position of the boat" }
     if {$lost} {
         $follow configure -command { screen::note [hud::lost]; after 4000 { if {[winfo exists .note] && [string match "No position*" [.note.text cget -text]]} { screen::note "" } } }
-        ztk::accessible $follow -name "The place of the boat is not known"
+        ztk::accessible $follow -name "Boat position unknown"
     }
     if {$same} return
     {*}$formed

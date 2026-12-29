@@ -23,8 +23,8 @@ Two lines run out of it.
 - **The course line** has a small circle on its end. It shows your way over the
   ground, from the GPS. It reaches as far as you travel in six minutes: at one knot it
   is as long as the heading line, and longer when you go faster. To change the six
-  minutes, open **Ships** in the settings, and set **Course vector** under **Own ship**.
-  **Course vectors** is for the other ships.
+  minutes, open **Ships** in the settings, and set **Course line** under **Own ship**.
+  **Course lines** is for the other ships.
 
 In still water the two lines lie on top of each other. In a tide they do not, and
 the angle between them is your drift.

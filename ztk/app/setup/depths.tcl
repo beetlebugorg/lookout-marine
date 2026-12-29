@@ -69,7 +69,7 @@ proc depths::Page {} {
     set mine [expr {[Mine] ne ""}]
     if {[focus] ne [Field] && (!$mine || abs($now - $draft) > 1e-6)} { set typed [expr {$mine ? [Bare $draft] : ""}] }
     set why [Wrong $typed $plan]
-    set sub "From the waterline to the lowest point of the keel"
+    set sub "From the waterline to the bottom of the keel"
     # An empty field of a new person is no mistake.
     if {!$mine && $typed eq ""} { set why ""; append sub ", such as [Such]" }
     Picture [expr {$mine ? $plan : [dict merge $plan {spots {}}]}]
@@ -83,19 +83,19 @@ proc depths::Page {} {
     set choices {}
     foreach x [dict get $plan clearances] { lappend choices [format %.4f $x] [settings::Depth $x] }
     page::pick "" "" $choices [format %.4f [dict get $plan clearance]] depths::Keep
-    page::say "What must be left at the shallowest place of your way."
+    page::say "The least water you want under the keel."
     if {!$mine} {
         page::say "With no number the safety line stays at [settings::Depth [settings::get safety-contour]]."
         return
     }
-    page::head "What the chart shows for it"
+    page::head "On the chart"
     foreach {name sub text} {
         safety-depth "Depth numbers are bold up to here" "Your boat needs"
-        safety-contour "Less is not safe" "Safety line"
+        safety-contour "Shallower is not safe" "Safety line"
         deep-contour "From this depth" "Deep water"
     } { page::state $text $sub [settings::Depth [dict get $plan $name]] none }
-    page::say "A chart has lines only at some depths. With none at your number, it draws the next deeper one."
-    page::say "The depths of a chart have no tide and no waves in them, and a survey can be old. Leave room for that."
+    page::say "Charts have lines only at some depths. If yours has no line at your number, Lookout uses the next deeper one."
+    page::say "Chart depths do not include tide or waves, and surveys can be old. Leave room for that."
     variable half
     if {$::page::guide eq "" && $why eq "" && $half eq "" && ![Is $plan]} { page::foot; page::buttons {{"Use these depths" depths::Use main}} }
 }

@@ -71,7 +71,7 @@ proc noaa::Look {} {
     # A choice of this person stays while the app works on it.
     if {!$touched || ![Busy $s]} { set touched 0; set picked [Chosen $s] }
     # When some charts of a water did not come, it is not whole, and so not chosen.
-    # It stays on, so that `Get them` gets the rest.
+    # It stays on, so that `Download` gets the rest.
     variable ordered
     if {$s ne "" && ![Busy $s] && ![dict get $s own] && [dict get $s failed]} {
         foreach id $ordered { if {$id ni $picked} { lappend picked $id; set touched 1 } }
@@ -139,7 +139,7 @@ proc noaa::Page {} {
     variable picked
     variable about
     set s [::lookout::noaa state]
-    if {$s eq ""} { page::say "This device gives the app no folder for its charts."; return }
+    if {$s eq ""} { page::say "Lookout has no folder for charts on this device."; return }
     set old [lindex [Old] 0]
     after idle noaa::Tell
     if {$old && ![Busy $s]} {
@@ -151,11 +151,11 @@ proc noaa::Page {} {
         page::state "NOAA has withdrawn [charts::Count $gone chart]" "New charts of the same water can have other names." "" bad
     }
     foreach set [::lookout::library list] {
-        if {[dict get $set noaa] && ![Busy $s]} { charts::Lacking $set {Press "Get all of them again" at the end of the page} }
+        if {[dict get $set noaa] && ![Busy $s]} { charts::Lacking $set {Press "Download all again" at the end of the page} }
     }
     set split [page::Split]
     if {!$split} { looks::Switch $s }
-    page::head "Get a water before you leave"
+    page::head "Download an area"
     lassign [expr {$split ? [page::beside map] : [page::own map]}] w new
     if {$new} { Map $w }
     Marks $w
@@ -169,10 +169,10 @@ proc noaa::Page {} {
     }
     if {$split} { looks::Switch $s }
     if {[here]} {
-        page::head "Look for new editions"
+        page::head "Check for updates"
         page::pick "" "" {never Never start "Each start" daily "Each day"} [dict get $s check] {::lookout::noaa check}
-        page::say "[Looked $s][expr {[dict get $s check] ne "never" && [looks::Costly] ? " Not over a network that can cost money." : ""}]"
-        if {![Busy $s] && [dict get $s catalog]} { page::buttons [list [list "Look now[Large]" {::lookout::noaa refresh}] {"Get all of them again" noaa::Again}] }
+        page::say "[Looked $s][expr {[dict get $s check] ne "never" && [looks::Costly] ? " Paused: this network may cost money." : ""}]"
+        if {![Busy $s] && [dict get $s catalog]} { page::buttons [list [list "Check now[Large]" {::lookout::noaa refresh}] {"Download all again" noaa::Again}] }
     }
     page::foot
     Foot $s
@@ -200,7 +200,7 @@ proc noaa::Near {} {
 proc noaa::Looked {s} {
     if {[dict get $s checking]} { return "Looking now…" }
     set at [dict get $s checked]
-    if {!$at} { return "The app did not look yet." }
+    if {!$at} { return "Not checked yet." }
     set day [clock format $at -format %Y-%m-%d]
     return "The app looked [expr {$day eq [clock format [clock seconds] -format %Y-%m-%d] ? "today at" : "on $day at"}] [clock format $at -format %H:%M]."
 }
@@ -219,17 +219,17 @@ proc noaa::Foot {s} {
     }
     if {![dict get $s catalog]} {
         if {![dict get $s reading] && [dict get $s problem] eq "" && [looks::Costly]} {
-            page::say "This network can cost money, so the app did not ask NOAA for the list of charts."
+            page::say "This network may cost money, so Lookout has not asked NOAA for the list."
             page::buttons [list [list "Get the list[Large]" {::lookout::noaa refresh} main]]
             return
         }
         if {[dict get $s reading] || [dict get $s problem] eq ""} { page::say "Asking NOAA for the list of charts…"; return }
-        page::state "The list of charts did not come" "[Sentence [dict get $s problem]] Look at the connection to the internet." "" bad
+        page::state "Can't get the list of charts" "[Sentence [dict get $s problem]] Check your internet connection." "" bad
         page::buttons [list [list "Try again[Large]" {::lookout::noaa refresh} main]]
         return
     }
-    if {[dict get $s own]} {} elseif {[dict get $s work] in {failed refused}} { page::state "The charts did not come" [Sentence [dict get $s reason]] "" bad } \
-    elseif {[dict get $s failed]} { page::state "[charts::Count [dict get $s failed] chart] did not come" "Press Get them to get the rest." "" bad }
+    if {[dict get $s own]} {} elseif {[dict get $s work] in {failed refused}} { page::state "Download failed" [Sentence [dict get $s reason]] "" bad } \
+    elseif {[dict get $s failed]} { page::state "[charts::Count [dict get $s failed] chart] did not come" "Press Download for the rest." "" bad }
     Count
     # The count of the choice before stays for a moment. Most counts are done then,
     # and the page does not jump at each press. `Get` waits for the right count.
@@ -241,13 +241,13 @@ proc noaa::Foot {s} {
         set text "[charts::Count [dict get $c charts] chart], [charts::Size [dict get $c size]]"
         if {[dict get $c here]} { append text ". [dict get $c here] more [expr {[dict get $c here] == 1 ? "is" : "are"}] here already" }
         page::say $text
-        page::buttons {{"Get them" noaa::Get main}}
+        page::buttons {{"Download" noaa::Get main}}
     } elseif {$gone ne ""} {
-        page::say "[Names $gone] will go from this device"
-        page::buttons {{"Take away" noaa::Get main}}
+        page::say "[Names $gone] will be removed"
+        page::buttons {{"Remove" noaa::Get main}}
     } elseif {$picked eq ""} {
-        page::say "Choose your waters. The charts are free."
-        page::buttons {{"Get them" "" main}}
+        page::say "Choose an area. The charts are free."
+        page::buttons {{"Download" "" main}}
     } else {
         page::say "[charts::Count [dict get $c here] chart], all here"
     }
@@ -309,8 +309,8 @@ proc noaa::Get {} {
     if {[dict get [lindex $cost 1] charts] && !$agreed && ![here]} { agree noaa::Get; return }
     set gone [dict get [lindex $cost 1] gone]
     if {$gone ne ""} {
-        set answer [tk_messageBox -type okcancel -default cancel -icon question -title "Take away" -message "Take [Names $gone] away?" \
-            -detail "The charts that only [expr {[llength $gone] == 1 ? "this water needs" : "these waters need"}] are deleted from this device. You can get them again."]
+        set answer [tk_messageBox -type okcancel -default cancel -icon question -title "Remove" -message "Remove [Names $gone]?" \
+            -detail "The charts that only [expr {[llength $gone] == 1 ? "this area needs" : "these areas need"}] are deleted from this device. You can download them again."]
         if {$answer ne "ok"} return
         set ::ready::turned 1
     }

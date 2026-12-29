@@ -59,31 +59,30 @@ pub const Connections = lk.connections(.{
     .columns = .{
         .name = .{
             .label = "Name",
-            .desc = "What you call this source. Leave it empty to show the address.",
+            .desc = "Empty shows the address.",
             .optional = true,
         },
         .host = .{
             .label = "Address",
-            .desc = "The name or IP address of the instrument network's gateway.",
+            .desc = "The name or IP address of your gateway.",
             .default = "",
         },
         .port = .{
             .label = "Port",
-            .desc = "Most WiFi gateways serve NMEA 0183 on port 10110.",
+            .desc = "Often 10110.",
             .min = 1,
             .max = 65535,
             .default = default_port,
         },
         .enabled = .{
             .label = "On",
-            .desc = "Off closes the connection and stops reconnecting.",
             .default = true,
         },
     },
     .Extra = struct {
         mmsi: lk.Text = .{
             .label = "Your MMSI",
-            .desc = "The number of your own AIS transponder, when this source hears it as a ship. A ship with this number near your boat is then not shown.",
+            .desc = "The number of your own AIS. A ship with this number near your boat is not shown.",
             .optional = true,
         },
     },

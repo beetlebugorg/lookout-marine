@@ -144,7 +144,7 @@ proc plugin::Did {status value args} {
 # ---- The rows of a page
 
 proc plugin::Ships {} {
-    page::to "Ships around you" "A list, with the closest pass first" "" {page::go Table "" ""}
+    page::to "Ships around you" "Closest pass first" "" {page::go Table "" ""}
     Section vessels
 }
 
@@ -172,7 +172,7 @@ proc plugin::Section {section} {
         }
         Reset $id $changed
     }
-    if {!$any && $known && $section ne "display"} { page::say "No plugin that is on has settings here." }
+    if {!$any && $known && $section ne "display"} { page::say "Nothing to set here." }
 }
 
 proc plugin::Row {p s} {
@@ -263,12 +263,12 @@ proc plugin::State {p item on} {
         switch [dict get $i state] {
             connected {
                 # The rate changes each second, and a person needs to know only if nothing comes.
-                if {[string match "0 */s" $detail]} { return "Connected. Nothing comes yet." }
+                if {[string match "0 */s" $detail]} { return "Connected. No data yet." }
                 return [expr {$detail eq "" || [string match "* */s" $detail] ? "Connected" : "Connected. [Line $detail]"}]
             }
-            reconnecting { return "Not connected. The app tries again by itself." }
-            unreachable { return "No answer. Is the address right, and is it switched on?" }
-            no_address { return "No address yet. Put one in, and the app connects." }
+            reconnecting { return "Not connected. Trying again…" }
+            unreachable { return "No answer. Check the address, and that it is turned on." }
+            no_address { return "Enter an address to connect." }
             default { return [string trim "[Line [string map {_ { }} [dict get $i state]]] [Line $detail]"] }
         }
     }
@@ -380,7 +380,7 @@ proc plugin::List {} {
     variable all
     variable known
     Watch
-    page::say "A plugin adds something to the chart, or reads the instruments of the boat."
+    page::say "Plugins add things to the chart or read your instruments."
     if {$known && $all eq ""} { page::say "This app has no plugins." }
     foreach p $all {
         lassign [Works $p] word sign why
@@ -392,7 +392,7 @@ proc plugin::List {} {
 proc plugin::From {p} {
     # The plugins of the app have no version of their own.
     set version [expr {[dict get $p version] eq "" ? "" : "Version [dict get $p version]. "}]
-    return "$version[dict get {bundled "Part of the app." installed "You installed it." developer "A copy of a developer."} [dict get $p origin]]"
+    return "$version[dict get {bundled "Part of Lookout." installed "You installed it." developer "A copy of a developer."} [dict get $p origin]]"
 }
 
 proc plugin::Look {id} { variable sure 0; page::go Plugin $id }
@@ -407,15 +407,15 @@ proc plugin::One {id} {
     lassign [Works $p] word sign why
     page::state State [string trim "[From $p] $why"] $word $sign
     set rights [dict get $p rights]
-    page::head "What it may do"
-    if {$rights eq ""} { page::say "It asks for nothing." }
+    page::head "Permissions"
+    if {$rights eq ""} { page::say "None needed." }
     foreach r $rights {
         page::on [Line [dict get $r about]] "" [dict get $r on] [list plugin::Grant $id [dict get $r id]]
     }
-    if {$rights ne "" && [dict get $p origin] eq "bundled"} { page::say "The app needs these for the boat, the ships, and the alarms. Switch one off only if you know why." }
+    if {$rights ne "" && [dict get $p origin] eq "bundled"} { page::say "Your boat, the ships, and the alarms need these. Turn one off only if you know why." }
     if {[dict get $p origin] eq "installed"} {
         page::buttons [list [list [expr {$sure ? "Yes, uninstall it" : "Uninstall"}] [list plugin::Uninstall $id]]]
-        page::say "What it drew and its settings go too."
+        page::say "Its drawings and settings go too."
     }
 }
 
@@ -473,20 +473,20 @@ proc plugin::Question {path} {
     # A package can have no version.
     set text [expr {$version eq "" ? "" : $update && [dict get $old version] ne "" ? "Version $version, in place of version [dict get $old version]." : "Version $version."}]
     page::state $name $text "" none
-    if {$update && [dict get $old older]} { page::say "This version is older than the one that you have." }
+    if {$update && [dict get $old older]} { page::say "You have a newer version." }
     if {$update} {
         set adds [dict get $old adds]
         if {$adds ne ""} { page::head "New: it wants to" } else { page::say "It asks for nothing new." }
         foreach line $adds { page::state [Line $line] "" "" none }
         set off [dict get $old off]
-        if {$off ne ""} { page::head "You switched off, and it stays off" }
+        if {$off ne ""} { page::head "Stays off" }
         foreach line $off { page::state [Line $line] "" Off off }
         set rights [lmap line $rights { if {$line in $adds || $line in $off} continue; set line }]
         if {$rights ne ""} { page::head "It has already" }
     } else { page::head "It wants to" }
-    if {$rights eq "" && !$update} { page::say "It asks for nothing." }
+    if {$rights eq "" && !$update} { page::say "None needed." }
     foreach line $rights { page::state [Line $line] "" "" none }
-    page::say "Install only what you trust. You can switch each of these off later."
+    page::say "Install only what you trust. You can turn these off later."
     page::buttons [list {Cancel page::back} [list [expr {$update ? "Update" : "Install"}] [list plugin::Install $path $name] main]]
 }
 proc plugin::Asks {path} { variable offer; expr {[dict exists $offer installed] ? "Update" : "Install"} }

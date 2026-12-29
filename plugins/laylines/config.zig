@@ -27,7 +27,7 @@ pub const Angles = struct {
     /// line is not a beat and the mariner is better served by a bearing.
     upwind_deg: lk.Num = .{
         .label = "Upwind angle",
-        .desc = "How close to the true wind the boat holds on the beat. Half the angle you tack through.",
+        .desc = "How close to the true wind you can sail. Half of your tacking angle.",
         .unit = "deg",
         .min = 25,
         .max = 60,
@@ -37,7 +37,7 @@ pub const Angles = struct {
     /// a poled-out headsail dead before it, which is what a cruiser does.
     downwind_deg: lk.Num = .{
         .label = "Downwind angle",
-        .desc = "How deep the boat runs, measured off the true wind the same way. At 180 the two lines lie on top of each other.",
+        .desc = "How far off the true wind you run. At 180 the two lines are one.",
         .unit = "deg",
         .min = 120,
         .max = 180,

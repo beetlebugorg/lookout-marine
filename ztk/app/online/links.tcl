@@ -81,7 +81,7 @@ proc online::Changed {} {
             set credit [dict get $s credit]
             # An empty place must not look like open water.
             if {[dict get $s missing]} { set credit [string trim "Parts of this chart are missing: no answer from its service.\n$credit"] }
-        } elseif {[dict get $s missing]} { set credit "Parts of this chart are missing. Lookout tries again." }
+        } elseif {[dict get $s missing]} { set credit "Parts of this chart are missing. Trying again…" }
         if {[$label cget -text] ne $credit} { $label configure -text $credit; screen::layout }
     }
     variable turn
@@ -194,9 +194,9 @@ proc online::Host {url} { if {[regexp {^https?://([^/:]+)} $url - host]} { retur
 proc online::About {url} {
     variable known
     variable wanted
-    if {$wanted eq $url && $url ne ""} { return "Reading it…" }
+    if {$wanted eq $url && $url ne ""} { return "Loading…" }
     if {$url eq ""} { return "S-57 and S-101 charts" }
-    if {![regexp -nocase {^https?://} $url]} { return "From a file of this device" }
+    if {![regexp -nocase {^https?://} $url]} { return "From a file" }
     expr {[dict exists $known $url] ? "Online chart" : "Online, from [Host $url]"}
 }
 
@@ -217,7 +217,7 @@ proc online::Gallery {} {
             [expr {$url eq "" ? "" : [list page::go Online $url]}]
     }
     Problem $s
-    page::to "Add an online chart" "With its link, or from a file" "" [list page::go "Add online"]
+    page::to "Add an online chart" "From a link or a file" "" [list page::go "Add online"]
 }
 proc online::Problem {s} {
     if {[dict get $s problem] ne ""} { page::state "It did not open" "[string trimright [string toupper [dict get $s problem] 0 0] .]." "" bad }
@@ -236,7 +236,7 @@ proc online::Select {url} {
 
 # For the settings that shape only the chart of Lookout
 proc online::Note {} {
-    if {[shown]} { page::say "An online chart shows now. It looks as its maker drew it, so this page does not change it." }
+    if {[shown]} { page::say "These settings do not change online charts." }
 }
 
 # ---- One online chart
@@ -262,14 +262,14 @@ proc online::One {url} {
     }
     if {[$w.picture cget -image] ne $image} { $w.picture configure -image $image }
     set none [expr {$image eq "" ? [lindex [dict get $::online::pictures [list $url large]] 1] : ""}]
-    page::Set $w.picture [dict get {"" "" ask "" busy "" pending "Drawing a picture of this place…" none "There is no picture of this place."} $none]
+    page::Set $w.picture [dict get {"" "" ask "" busy "" pending "Making a preview…" none "No preview here"} $none]
     if {$active} { page::state "Shown now" "" "" good } else { page::buttons [list [list "Show this chart" [list online::Select $url] main]] }
     Problem $s
-    page::say "Not for navigation. The chart looks as its maker drew it. Depths and marks can be missing, old, or wrong, and Lookout does not change them."
-    page::state "Where it comes from" $url "" none
+    page::say "Not for navigation. Depths and marks can be missing, old, or wrong. Lookout does not correct them."
+    page::state "Source" $url "" none
     if {$active && [dict get $s credit] ne ""} { page::state "Made by" [dict get $s credit] "" none }
     if {![dict exists [dict get $s links] $url]} return
-    set more [list [list [expr {[dict get $s busy] ? "Reading it…" : "Read it again"}] [list ::lookout::online refresh $url]]]
+    set more [list [list [expr {[dict get $s busy] ? "Loading…" : "Reload"}] [list ::lookout::online refresh $url]]]
     if {![dict exists $known $url]} { lappend more [list Remove [list online::Remove $url]] }
     page::buttons $more
 }
@@ -285,11 +285,11 @@ proc online::Add {} {
     variable link
     variable wanted
     set s [State]
-    page::say "A map service gives you the link: a MapLibre style, or a TileJSON."
-    page::field Link [expr {$wanted ne "" ? "Reading it…" : "It begins with https:// and often ends with .json"}] $link {set ::online::link} online::Go 0 url
+    page::say "Paste a link to a MapLibre style or a TileJSON."
+    page::field Link [expr {$wanted ne "" ? "Loading…" : "Begins with https://"}] $link {set ::online::link} online::Go 0 url
     if {$wanted eq ""} { Problem $s }
     page::buttons {{"Add it" online::Go main} {"From a file" online::File}}
-    page::say "Not for navigation. Lookout shows the chart as its maker drew it."
+    page::say "Not for navigation. Lookout does not check this chart."
 }
 
 proc online::Go {} {

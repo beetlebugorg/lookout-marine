@@ -31,7 +31,7 @@ always there. Everything else on the chart is small and stays at the edges.
 
 **Back to boat** is blue when a press brings the chart back to your boat. While the chart
 follows your boat, the button is quiet. The status line, at the foot of the bar, shows
-one thing that Lookout tells you, such as **Old charts can miss a danger**. On a Mac, the menu bar
+one thing that Lookout tells you, such as **Old charts may be missing a danger**. On a Mac, the menu bar
 of the system has the commands too.
 
 ## Reading a number that is old
@@ -140,7 +140,7 @@ nothing.
 ![The report of a depth area](../img/report.webp)
 
 The report lists what the chart knows about the object, and which chart it comes from. **Next** goes to the other objects at this place, with a count.
-**Data of the chart** shows the values as they are in the file. **Copy** copies
+**Chart data** shows the values as they are in the file. **Copy** copies
 the whole report as text.
 
 ## Dropping a marker

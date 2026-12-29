@@ -12,8 +12,6 @@ namespace eval looks {
     variable since 0
     # 1 when a person takes a network that can cost money, until the app ends
     variable costs 0
-    # 1 after a press on Stop, until a person switches it on again
-    variable stopped 0
     # What the device said of the network last
     variable network ""
 }
@@ -74,7 +72,6 @@ proc looks::Costly {} {
 proc looks::Pay {} { variable costs 1; Save; Ask }
 
 proc looks::Turn {on} {
-    variable stopped 0
     if {$on && !$::noaa::agreed && ![noaa::here]} { noaa::agree looks::Agreed; return }
     ::lookout::noaa looks $on
     Moved
@@ -83,42 +80,36 @@ proc looks::Agreed {} { Turn 1 }
 
 # Stop ends all of it. What a person stopped does not begin again by itself.
 proc looks::Stop {} {
-    variable stopped
     ::lookout::noaa stop
     if {![On]} return
     Turn 0
-    set stopped 1
-    if {[page::at] ne "Waters"} { screen::note "No chart comes by itself any more. You can switch it on again in Charts from NOAA." }
+    if {[page::at] ne "Waters"} { screen::note "Automatic charts are off. Turn them on in Charts from NOAA." }
     page::refresh Waters
 }
 
 proc looks::Switch {s} {
-    page::on "Charts of the place I look at" "The app gets them by itself. Free, for the waters of the United States." [dict get $s looks] looks::Turn
-    variable stopped
-    if {![dict get $s looks]} {
-        if {$stopped} { page::say "You stopped it. Switch it on here when you want it again." }
-        return
-    }
+    page::on "Get charts as I move the map" "Free, U.S. waters only" [dict get $s looks] looks::Turn
+    if {![dict get $s looks]} return
     page::say [Words $s]
-    if {[Costly]} { page::buttons {{"Use this network until I close Lookout" looks::Pay}} }
+    if {[Costly]} { page::buttons {{"Use it until I close Lookout" looks::Pay}} }
 }
 
 # The worst one, and never two.
 proc looks::Words {s} {
     set look [dict get $s look]
-    if {$look eq "store"} { return "The app cannot save the charts. Is there room on this device?" }
-    if {$look eq "full"} { return "This device has little room left, so no chart comes by itself. It goes on when there is more." }
-    if {$look eq "refused"} { return "NOAA does not answer. The app tries again in [Soon [dict get $s again]]." }
+    if {$look eq "store"} { return "Charts can't be saved. Is this device full?" }
+    if {$look eq "full"} { return "This device is almost full. Free some space to get more charts." }
+    if {$look eq "refused"} { return "NOAA does not answer. Trying again in [Soon [dict get $s again]]." }
     if {$look eq "network"} { return "Waiting for the network. The charts on this device stay." }
-    if {[Costly]} { return "Not over a network that can cost money." }
+    if {[Costly]} { return "Paused: this network may cost money." }
     if {![dict get $s catalog]} { return "Asking NOAA for the list of charts…" }
     if {$look eq "getting"} {
         set n [dict get $s lacks]
         return [expr {$n ? "Getting [charts::Count $n chart] for this place." : "Getting more charts."}]
     }
     if {$look eq "stopped"} { return "You stopped it." }
-    if {$look eq "off"} { return "Looking at what this place needs…" }
-    if {[dict get $s lacks]} { return "[charts::Count [dict get $s lacks] chart] of this place did not come from NOAA." }
+    if {$look eq "off"} { return "Checking this place…" }
+    if {[dict get $s lacks]} { return "[charts::Count [dict get $s lacks] chart] for this place could not be downloaded." }
     set n 0
     set size 0
     foreach x [::lookout::library list] { if {[dict get $x noaa]} { incr n [dict get $x charts]; incr size [dict get $x size] } }

@@ -102,7 +102,7 @@ state "the position large" "Close the position" { hud::Pressed }
 state "the choice of the numbers" Done { change::show }
 state "the chart at rest" Menu at_rest
 state "with no boat" "North is up" {} fix {state none}
-state "with a lost boat" "The place of the boat is not known" {} fix {state lost}
+state "with a lost boat" "Boat position unknown" {} fix {state lost}
 state "away from the boat" "Back to boat" {} follow off
 state "away from the boat, at rest" "Back to boat" { at_rest; core::tell Follow } follow off view {-76.4 38.9 14 40}
 state "that follows the boat" "Turn with the boat" { core::tell Follow } follow on
@@ -162,11 +162,11 @@ state "the charts" "NOAA ENC: more" { at Charts } sets $::sets
 state "the charts at work" Stop { at Charts } sets $::sets progress $::work
 state "a file that did not open" "Try again" { charts::Failed /d/bad.000 "it is cut off"; at Charts }
 state "a file that is not on the list" "one.pmtiles: add to the list" { set ::chart::loose /d/one.pmtiles; at Charts }
-state "a set of charts" "Remove from the list" { at Charts {Set "/d/The Bay.zip"} } sets $::sets
+state "a set of charts" "Remove" { at Charts {Set "/d/The Bay.zip"} } sets $::sets
 state "the online charts" "Harbor map: more" { at Charts Shown } online $::harbor
-state "one online chart" "Read it again" [list at Charts Shown [list Online $::map]] online $::harbor
+state "one online chart" "Reload" [list at Charts Shown [list Online $::map]] online $::harbor
 state "a new online chart" "Add it" { at Charts Shown {{Add online}} }
-state "the charts from NOAA" "Get all of them again" { at Charts Waters } here d5 sets $::sets
+state "the charts from NOAA" "Download all again" { at Charts Waters } here d5 sets $::sets
 state "NOAA at work" Stop { at Charts Waters } noaa {work running loading 1 done 12 total 118 bytes 9800000 size 96000000}
 state "NOAA with no answer" "Try again" { at Charts Waters } noaa {catalog 0 problem "no connection"}
 

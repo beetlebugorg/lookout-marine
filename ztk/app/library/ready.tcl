@@ -335,7 +335,7 @@ proc ready::Old {} {
         incr n [llength [dict getdef $s incomplete ""]]
         if {!($busy && [dict get $s noaa])} { incr n [dict get $s outdated] }
     }
-    hud::status old [expr {$n ? "Old charts can miss a danger" : ""}] {page::open Charts}
+    hud::status old [expr {$n ? "Old charts may be missing a danger" : ""}] {page::open Charts}
 }
 
 # Opens the charts of this device at a start. 0 when there are none, or when the
