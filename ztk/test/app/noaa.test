@@ -377,7 +377,7 @@ test noaa.updates-5 {a chart that NOAA has withdrawn is said at the top, in the 
     page::open Charts
     lappend out [drive::sees "118 charts, 96 MB. NOAA has withdrawn 3 charts"]
     noaa::open
-    lappend out [drive::sees "They get no updates any more."]
+    lappend out [drive::sees "New charts of the same water can have other names."]
 } -result {{NOAA has withdrawn charts} {NOAA has new editions} {} {} {NOAA has withdrawn charts} 1 1}
 
 test noaa.pick-4 {the first screen leads there} -body {

@@ -195,7 +195,7 @@ proc online::About {url} {
     variable known
     variable wanted
     if {$wanted eq $url && $url ne ""} { return "Reading it…" }
-    if {$url eq ""} { return "Drawn from your charts" }
+    if {$url eq ""} { return "S-57 and S-101 charts" }
     if {![regexp -nocase {^https?://} $url]} { return "From a file of this device" }
     expr {[dict exists $known $url] ? "Online chart" : "Online, from [Host $url]"}
 }

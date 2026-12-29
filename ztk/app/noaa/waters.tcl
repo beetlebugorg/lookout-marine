@@ -148,7 +148,7 @@ proc noaa::Page {} {
     }
     set gone [dict get $s withdrawn]
     if {$gone && ![Busy $s]} {
-        page::state "NOAA has withdrawn [charts::Count $gone chart]" "[expr {$gone == 1 ? "It gets" : "They get"}] no updates any more." "" bad
+        page::state "NOAA has withdrawn [charts::Count $gone chart]" "New charts of the same water can have other names." "" bad
     }
     foreach set [::lookout::library list] {
         if {[dict get $set noaa] && ![Busy $s]} { charts::Lacking $set {Press "Get all of them again" at the end of the page} }
