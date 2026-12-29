@@ -46,6 +46,11 @@ set found ""
 lookout::pick at -76.4767 38.9736 -command {apply {{state value args} { set ::found [list $state $value] }}}
 until "answer of a tap" {expr {$found ne ""}}
 if {[lindex $found 0] ne "ok" || [lindex $found 1] eq ""} { fail "a tap found nothing: $found" }
+# So does a text beside it, also when another file of the ZIP has a strange name.
+set text ""
+lookout::pick file US5MD1MC note.txt -command {apply {{state value args} { set ::text [list $state $value] }}}
+until "text" {expr {$text ne ""}}
+if {[lindex $text 0] ne "ok" || [string trim [lindex $text 1 1]] ne "a text"} { fail "the text of the chart is not there: $text" }
 foreach s [lookout::library list] {
     if {[dict get $s unprepared] || [dict get $s outdated] || ![dict get $s charts]} { fail "something still has to be prepared: $s" }
 }

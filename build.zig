@@ -642,6 +642,7 @@ pub fn build(b: *std.Build) void {
         "src/clock.zig",
         "src/background.zig",
         "src/diskroom.zig",
+        "src/filewatch.zig",
         "src/cachedir.zig",
         "src/chartsets.zig",
         "src/plugins.zig",

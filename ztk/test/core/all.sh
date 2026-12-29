@@ -77,6 +77,7 @@ cp "$cell" "$all/one/"
 tcl same "$all/one" "$all/same"
 for name in broken close last mariner marks pictures; do sh_ $name "$made"; done
 sh_ undrawn "$made"
+sh_ sheet "$made"
 sh_ kinds "$prepared"
 for name in depths fromfiles full level library names noaa scamin sets; do sh_ $name; done
 sh_ online "$made"
@@ -100,8 +101,10 @@ if command -v xvfb-run > /dev/null; then
     screen charts "$made"
     run press env -u ZTK_HEADLESS python3 "$here/sharp.py" "$program" "$here/press.tcl" "$made"
     run demowait env -u ZTK_HEADLESS xvfb-run -a -s "-screen 0 1400x1000x24 -noreset" "$program" "$here/demowait.tcl" "$made"
+    # The empty ZTK_HEADLESS is for boat.sh: this one needs the clock of a real window
+    run memory env ZTK_HEADLESS= QUIET=300 MOVE=1 xvfb-run -a -s "-screen 0 1400x1000x24 -noreset" sh "$here/boat.sh" "$program" "$here/memory.tcl" "$made"
 else
-    echo "not run: single, ready, charts, press, and demowait, which need Xvfb"
+    echo "not run: single, ready, charts, press, demowait, and memory, which need Xvfb"
 fi
 
 [ $ran -gt 0 ] || { echo "there is no test$only"; exit 1; }

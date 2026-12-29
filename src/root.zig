@@ -64,6 +64,7 @@ pub const noaa = @import("noaa.zig");
 pub const bakejob = @import("bakejob.zig");
 pub const bake_rules = @import("shell/bake.zig");
 const zips = @import("zips.zig");
+const filewatch = @import("filewatch.zig");
 const extent = @import("shell/extent.zig"); // the box around all charts
 const frame_rules = @import("shell/frame.zig"); // when the next frame is
 const Glide = @import("shell/glide.zig").Glide; // the way to a new view
@@ -933,8 +934,9 @@ pub const Lookout = struct {
     /// and pictures live there (see tile57_aux_*), and a pick report names the
     /// cell, so this is what turns that name into files.
     chart_dirs: std.StringHashMapUnmanaged([]u8) = .empty,
-    /// Folders in the cache with the texts of charts in a ZIP. They go with this handle.
-    text_dirs: std.ArrayList([:0]u8) = .empty,
+    /// The texts and pictures that somebody asked for, of charts that draw from their own
+    /// files. An old one is of a file that was replaced, and somebody can still read it.
+    texts: std.ArrayList(struct { cell: []u8, name: []u8, bytes: []u8, old: bool = false }) = .empty,
     /// Every opened archive's path, in the order the charts were opened.
     chart_paths: std.ArrayList([:0]u8) = .empty,
     /// The files that did not open, in the order in which they came.
@@ -948,6 +950,8 @@ pub const Lookout = struct {
     behind: std.ArrayList(*Behind) = .empty,
     /// The files that changed and were opened again, and when.
     again: std.ArrayList(struct { path: []u8, at: @TypeOf(clock.ticksMs()) }) = .empty,
+    /// Looks for the files that a person replaced.
+    file_watch: FileWatch,
     /// The failures of the tiles that `dropFailed` has looked at.
     failures_seen: u32 = 0,
     /// A chart that failed stays open, as it is the only one. Its next good tile ends that.
@@ -1108,8 +1112,8 @@ pub const Lookout = struct {
     /// line styles are day-bright or night-dim, and a scheme change has to load
     /// the sheet for the new palette.
     sprite_scheme: ?Scheme = null,
-    /// The density the sprite sheet was baked at, and the one runtime symbol
-    /// runs are rendered at so they match it.
+    /// The density that a sheet was asked for. The sheet can have a smaller scale, where
+    /// the device cannot hold it.
     sprite_density: f32 = 0,
     /// The app's atlas cache dir ($HOME/Library/Caches/lookout/...), or null.
     assets_root: ?[]u8 = null,
@@ -1281,6 +1285,7 @@ pub const Lookout = struct {
                 break :blk marks.Store.open(alloc, p, clock.wallMs());
             } else marks.Store.init(alloc),
             .rasters = craster.Rasters.init(alloc),
+            .file_watch = .init(alloc),
         };
         // After the struct is in place: the tile workers take a pointer to the
         // engine lock that lives in it, so the Host cannot be built before its
@@ -1478,8 +1483,9 @@ pub const Lookout = struct {
         // "sprite-mln-", not "sprite-": the GPU-path atlas cached under
         // `sprite-<scheme>@<density>` is baked at 8 px/mm, this sheet at 2.83.
         // Sharing the key draws every symbol 2.8x too large.
+        // The number is whole: 1.33 is the sheet of another screen than 1.3333334.
         var keybuf: [40]u8 = undefined;
-        const key = std.fmt.bufPrint(&keybuf, "sprite-mln-{s}@{d:.2}", .{ schemeName(scheme), density }) catch "sprite-mln-day@x";
+        const key = std.fmt.bufPrint(&keybuf, "sprite-mln-{s}@{d}", .{ schemeName(scheme), density }) catch "sprite-mln-day@x";
         var pn: [40]u8 = undefined;
         var jn: [40]u8 = undefined;
         var sn: [40]u8 = undefined;
@@ -1506,7 +1512,6 @@ pub const Lookout = struct {
                 if (@max(size[0], size[1]) <= spriteMaxDim() and
                     self.ct.setSprite(.{ .json = json, .png = png_b }, patterns, scale, scheme))
                 {
-                    self.sprite_density = scale;
                     self.reapplyAltSprites(); // the new sheet lost the alt style's cells
                     std.debug.print("sprite sheet {s} @ {d:.2}x (cache)\n", .{ schemeName(scheme), scale });
                     return;
@@ -1567,13 +1572,12 @@ pub const Lookout = struct {
                 continue;
             }
             if (!self.ct.setSprite(.{ .json = json, .png = png_bytes }, patterns, scale, scheme)) return;
-            self.sprite_density = scale;
             self.reapplyAltSprites(); // the new sheet lost the alt style's cells
             std.debug.print("sprite sheet: {s} {d}x{d} @ {d:.2}x (baked)\n", .{ schemeName(scheme), size[0], size[1], scale });
             self.writeCache(png_name, png_bytes);
             self.writeCache(json_name, json);
-            var sbuf: [16]u8 = undefined;
-            if (std.fmt.bufPrint(&sbuf, "{d:.4}", .{scale})) |s| self.writeCache(scale_name, s) else |_| {}
+            var sbuf: [32]u8 = undefined;
+            if (std.fmt.bufPrint(&sbuf, "{d}", .{scale})) |s| self.writeCache(scale_name, s) else |_| {}
             return;
         }
     }
@@ -2111,6 +2115,62 @@ pub const Lookout = struct {
         return true;
     }
 
+    const FileWatch = filewatch.Watch(Slot, placeOfFile, Slot.open, closeSlot);
+
+    fn placeOfFile(path: []const u8) filewatch.Place {
+        return if (zips.split(path)) |in| .{ .file = in.archive, .zip = true } else .{ .file = path };
+    }
+
+    fn closeSlot(slot: Slot) void {
+        if (slot.chart) |c| cc.tile57_chart_close(c);
+    }
+
+    /// A person can replace the file of a chart that is open. The chart of now takes its
+    /// place, and the picture of before stays until the new one is made.
+    fn watchFiles(self: *Lookout) void {
+        if (self.loading or self.recomposing or self.adding) return;
+        const now = clock.ticksMs();
+        if (self.file_watch.due(now)) {
+            var from: std.ArrayList([:0]const u8) = .empty;
+            defer from.deinit(self.alloc);
+            for (self.chart_paths.items) |p| if (isSource(p)) from.append(self.alloc, p) catch return;
+            return if (from.items.len > 0) self.file_watch.start(now, from.items) else self.file_watch.rest();
+        }
+        const changes = self.file_watch.changed() orelse return;
+        defer self.file_watch.took();
+        var new = false;
+        for (changes) |c| {
+            const i = for (self.chart_paths.items, 0..) |p, i| {
+                if (std.mem.eql(u8, p, c.path)) break i;
+            } else self.charts.items.len;
+            const chart = c.now.chart orelse {
+                // The old chart stays, and the list says that its file does not read.
+                if (i < self.charts.items.len) self.noteRefused(c.path, c.now.why());
+                continue;
+            };
+            self.dropped.ensureUnusedCapacity(self.alloc, 1) catch {
+                closeSlot(c.now);
+                continue;
+            };
+            if (i >= self.charts.items.len) {
+                closeSlot(c.now);
+                continue;
+            }
+            self.engine_mu.lock();
+            self.dropped.appendAssumeCapacity(self.charts.items[i]);
+            self.charts.items[i] = chart;
+            self.engine_mu.unlock();
+            self.noteOpened(c.path);
+            // The texts beside a new file can be new ones too.
+            for (self.texts.items) |*t| if (std.mem.eql(u8, t.cell, std.fs.path.stem(c.path))) {
+                t.old = true;
+            };
+            self.noteLacking(self.chart_paths.items[i], c.now.lacks);
+            new = true;
+        }
+        if (new) self.recompose();
+    }
+
     fn closeDropped(self: *Lookout) void {
         for (self.dropped.items) |chart| cc.tile57_chart_close(chart);
         self.dropped.clearRetainingCapacity();
@@ -2160,8 +2220,8 @@ pub const Lookout = struct {
     /// The bytes and MIME type of a file a feature of `cell` references, or null
     /// when the chart carries no such file. The bytes belong to the aux handle
     /// and stay valid until close.
-    pub fn auxFile(self: *Lookout, cell: []const u8, name: []const u8) ?struct { bytes: []const u8, mime: [*:0]const u8 } {
-        const handle = self.auxHandle(cell) orelse return null;
+    pub fn auxFile(self: *Lookout, cell: []const u8, name: []const u8) ?AuxFile {
+        const handle = self.auxHandle(cell) orelse return self.textFile(cell, name);
         var buf: [512]u8 = undefined;
         if (name.len >= buf.len) return null;
         @memcpy(buf[0..name.len], name);
@@ -2183,18 +2243,10 @@ pub const Lookout = struct {
     fn auxHandle(self: *Lookout, cell: []const u8) ?*cc.tile57_aux {
         if (self.aux.get(cell)) |cached| return cached;
         const at = self.chart_dirs.get(cell) orelse return null;
-        const root = self.assets_root orelse "";
-        const texts: ?[:0]u8 = if (root.len > 0) zips.texts(self.alloc, root, at) catch null else null;
-        if (texts) |dir| self.text_dirs.append(self.alloc, dir) catch {
-            dropFolder(dir);
-            self.alloc.free(dir);
-            return null;
-        };
-        const dir: []const u8 = texts orelse at;
         var buf: [1024]u8 = undefined;
-        if (dir.len >= buf.len) return null;
-        @memcpy(buf[0..dir.len], dir);
-        buf[dir.len] = 0;
+        if (at.len >= buf.len) return null;
+        @memcpy(buf[0..at.len], at);
+        buf[at.len] = 0;
         var handle: ?*cc.tile57_aux = null;
         var err: cc.tile57_error = undefined;
         _ = cc.tile57_aux_open(@ptrCast(&buf), &handle, &err);
@@ -2203,9 +2255,32 @@ pub const Lookout = struct {
         return handle;
     }
 
-    fn dropFolder(dir: []const u8) void {
-        const io = std.Io.Threaded.global_single_threaded.io();
-        std.Io.Dir.cwd().deleteTree(io, dir) catch {};
+    const AuxFile = struct { bytes: []const u8, mime: [*:0]const u8 };
+
+    /// The same for a chart that draws from its own file. Nothing was prepared for it, so
+    /// this looks beside that file.
+    fn textFile(self: *Lookout, cell: []const u8, name: []const u8) ?AuxFile {
+        const mime = zips.mimeOf(name) orelse return null;
+        for (self.texts.items) |t| {
+            if (!t.old and std.mem.eql(u8, t.cell, cell) and std.mem.eql(u8, t.name, name)) return .{ .bytes = t.bytes, .mime = mime };
+        }
+        for (self.chart_paths.items) |p| {
+            if (isSource(p) and std.mem.eql(u8, std.fs.path.stem(p), cell)) break;
+        } else return null;
+        const at = self.chart_dirs.get(cell) orelse return null;
+        self.texts.ensureUnusedCapacity(self.alloc, 1) catch return null;
+        const bytes = (zips.file(self.alloc, self.assets_root orelse "", at, name) catch null) orelse return null;
+        const of = self.alloc.dupe(u8, cell) catch {
+            self.alloc.free(bytes);
+            return null;
+        };
+        const called = self.alloc.dupe(u8, name) catch {
+            self.alloc.free(bytes);
+            self.alloc.free(of);
+            return null;
+        };
+        self.texts.appendAssumeCapacity(.{ .cell = of, .name = called, .bytes = bytes });
+        return .{ .bytes = bytes, .mime = mime };
     }
 
     fn finishOpen(self: *Lookout) !void {
@@ -3206,11 +3281,12 @@ pub const Lookout = struct {
             self.alloc.free(kv.key_ptr.*);
         }
         self.aux.deinit(self.alloc);
-        for (self.text_dirs.items) |dir| {
-            dropFolder(dir);
-            self.alloc.free(dir);
+        for (self.texts.items) |t| {
+            self.alloc.free(t.cell);
+            self.alloc.free(t.name);
+            self.alloc.free(t.bytes);
         }
-        self.text_dirs.deinit(self.alloc);
+        self.texts.deinit(self.alloc);
         var dir_it = self.chart_dirs.iterator();
         while (dir_it.next()) |kv| {
             self.alloc.free(kv.key_ptr.*);
@@ -3219,6 +3295,7 @@ pub const Lookout = struct {
         self.chart_dirs.deinit(self.alloc);
         self.closeDropped();
         self.dropped.deinit(self.alloc);
+        self.file_watch.deinit();
         for (self.again.items) |a| self.alloc.free(a.path);
         self.again.deinit(self.alloc);
         if (self.refused.items.len + self.lacking.items.len > 0) self.faultsChanged();
@@ -3655,6 +3732,7 @@ pub const Lookout = struct {
         // Where the words "This chart did not open" stand, a second sentence is too much.
         self.links.look(box, self.cam.zoom, self.alt_style == null and !self.undrawn_words.failed() and self.ct.tiles.holeIn(box, self.cam.zoom, self.engine_max_zoom, self.stepNow()));
         self.dropFailed();
+        self.watchFiles();
         self.landBehind();
         // After the adopt, which passes the second handle its responses.
         const pictures_busy = self.pictures.step(self);
@@ -3685,6 +3763,7 @@ pub const Lookout = struct {
         step = frame_rules.withSigns(step, signs_ms);
         step = frame_rules.withUnsaved(step, self.unsavedMs());
         step = frame_rules.withUnsaved(step, self.failedMs());
+        step = frame_rules.withUnsaved(step, self.file_watch.dueIn(clock.ticksMs()));
         self.wake.decided(step.verdict == .idle);
         return step;
     }
