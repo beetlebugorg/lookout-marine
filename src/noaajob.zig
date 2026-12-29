@@ -2283,6 +2283,8 @@ pub const Handle = struct {
     cadence_mem: Cadence = .daily,
     /// The least charts of a catalog that can say a chart is withdrawn.
     least_listed: usize = noaa.least_listed,
+    /// The hash of the signed list whose cancelled charts the sets know
+    cancelled_of: ?[32]u8 = null,
     /// The cached catalog was read for `outdated`, one time.
     cache_read: bool = false,
 
@@ -2364,6 +2366,12 @@ pub const Handle = struct {
     /// Call once the handle is at the address it keeps.
     pub fn follow(self: *Handle) void {
         const sets = self.sets orelse return;
+        // Before the first chart draws, and also with no network.
+        if (self.svc.store != null) {
+            self.mu.lock();
+            defer self.mu.unlock();
+            _ = self.checkedCatalog();
+        }
         sets.followScans(.{ .call = scanMoved, .ctx = self });
         self.following = true;
         self.scans_moved.store(true, .release);
@@ -2400,6 +2408,7 @@ pub const Handle = struct {
         self.mu.lock();
         defer self.mu.unlock();
         self.svc.adopt();
+        self.tellCancelled();
         self.stepLeft();
         self.settleUnfinished();
         if (self.scans_moved.load(.acquire)) self.look_due = true;
@@ -2904,6 +2913,17 @@ pub const Handle = struct {
 
     /// How many of the managed sets' cells NOAA has withdrawn, on the terms of
     /// `outdated`.
+    /// A signed list names the charts that NOAA cancelled, and a downloaded copy of one
+    /// draws no more. Called with `mu` held.
+    fn tellCancelled(self: *Handle) void {
+        if (self.svc.store == null) return;
+        const cat = &(self.svc.cat orelse return);
+        const hash = (self.svc.head orelse return)[48..80];
+        if (self.cancelled_of) |*of| if (std.mem.eql(u8, of, hash)) return;
+        self.cancelled_of = hash.*;
+        if (self.sets) |sets| sets.setCancelled(cat.cancelled);
+    }
+
     /// The bytes of the files that `update` loads
     pub fn updateSize(self: *Handle) u64 {
         self.mu.lock();
@@ -2949,6 +2969,7 @@ pub const Handle = struct {
         if (self.svc.store != null) {
             if (!self.cache_read) self.svc.loadCachedCatalog();
             self.cache_read = true;
+            self.tellCancelled();
             return self.svc.cat != null;
         }
         const st = self.store orelse return false;

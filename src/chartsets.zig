@@ -190,6 +190,9 @@ pub const Sets = struct {
     /// The chart draws a cell of an office from its own file. Such a cell is a chart
     /// and nothing to prepare. One in a .zip still is: it has no file of its own.
     from_files: bool = false,
+    /// The charts that their office cancelled, by dataset name in capitals. No managed set
+    /// draws one.
+    cancelled: std.StringHashMapUnmanaged(void) = .empty,
     mu: Lock = .{},
 
     rows: std.ArrayList(Row) = .empty,
@@ -332,6 +335,8 @@ pub const Sets = struct {
         var keys = self.refused.keyIterator();
         while (keys.next()) |k| self.gpa.free(k.*);
         self.refused.deinit(self.gpa);
+        self.clearCancelled();
+        self.cancelled.deinit(self.gpa);
         for (self.notes.items) |*n| n.free(self.gpa);
         self.notes.deinit(self.gpa);
         self.gpa.free(self.prepared_root);
@@ -399,6 +404,41 @@ pub const Sets = struct {
         self.mu.lock();
         defer self.mu.unlock();
         self.dirty = true;
+    }
+
+    /// Take `names` as the charts that no managed set draws any more. The files stay, so a
+    /// chart that comes back draws again. A copy in a folder of the mariner stays too.
+    pub fn setCancelled(self: *Sets, names: []const []const u8) void {
+        self.mu.lock();
+        defer self.mu.unlock();
+        const same = for (names) |n| {
+            if (!self.isCancelled(n)) break false;
+        } else self.cancelled.count() == names.len;
+        if (same) return;
+        self.clearCancelled();
+        for (names) |n| {
+            const own = self.gpa.dupe(u8, n) catch continue;
+            _ = std.ascii.upperString(own, own);
+            const slot = self.cancelled.getOrPut(self.gpa, own) catch {
+                self.gpa.free(own);
+                continue;
+            };
+            if (slot.found_existing) self.gpa.free(own);
+        }
+        self.gen +%= 1;
+        self.dirty = true;
+    }
+
+    fn isCancelled(self: *const Sets, name: []const u8) bool {
+        var buf: [64]u8 = undefined;
+        const stem = library.stemOf(name);
+        return stem.len <= buf.len and self.cancelled.contains(std.ascii.upperString(&buf, stem));
+    }
+
+    fn clearCancelled(self: *Sets) void {
+        var it = self.cancelled.keyIterator();
+        while (it.next()) |k| self.gpa.free(k.*);
+        self.cancelled.clearRetainingCapacity();
     }
 
     /// Moves with every change to the list or to what a set holds. A caller
@@ -661,6 +701,7 @@ pub const Sets = struct {
             if (!r.on) continue;
             for (r.openable) |o| {
                 if ((paths.get(o.path) orelse 0) > 0) continue;
+                if (r.managed and self.isCancelled(o.name)) continue;
                 const w: Winner = .{ .path = o.path, .name = o.name, .row = i, .box = o.box };
                 if (o.name.len == 0) {
                     try out.append(self.gpa, w);
@@ -2265,6 +2306,42 @@ test "the managed set wins a cell the mariner also holds" {
     // Neither states an edition, so the downloaded copy wins even though the
     // mariner's folder was added first.
     try t.expect(std.mem.startsWith(u8, std.mem.span(paths[0]), downloaded));
+}
+
+test "a chart that its office cancelled draws no more from the managed set" {
+    var f = try Fixture.init();
+    defer f.deinit();
+    const mine = try f.folder("Mine");
+    defer t.allocator.free(mine);
+    const downloaded = try f.folder("NOAA");
+    defer t.allocator.free(downloaded);
+
+    const s = try f.open();
+    defer s.close();
+    try t.expect(s.add(downloaded));
+    try t.expect(s.setManaged(downloaded, true));
+    settle(s);
+    try t.expectEqual(1, s.compose().len);
+    _ = s.takeChanged();
+
+    s.setCancelled(&.{ "US5MD1MC", "US5MD1ND" });
+    try t.expect(s.takeChanged());
+    try t.expectEqual(0, s.compose().len);
+    // The same names once more change nothing.
+    const gen = s.generation();
+    s.setCancelled(&.{ "US5MD1ND", "US5MD1MC" });
+    try t.expect(!s.takeChanged() and s.generation() == gen);
+
+    // The file of the mariner is not NOAA's to take away.
+    try t.expect(s.add(mine));
+    settle(s);
+    const paths = s.compose();
+    try t.expectEqual(1, paths.len);
+    try t.expect(std.mem.startsWith(u8, std.mem.span(paths[0]), mine));
+
+    // One that is back on the list draws again, and wins as before.
+    s.setCancelled(&.{"US5MD1ND"});
+    try t.expect(std.mem.startsWith(u8, std.mem.span(s.compose()[0]), downloaded));
 }
 
 test "the set that loses a cell by name counts it as held back" {
