@@ -8,8 +8,8 @@
 #                                stays for the thing
 #   hud::says                    1 while the line has words
 #   hud::called                  the name as the line writes it, or "" with none
-#   hud::whatsize ROOM           {WIDTH HEIGHT} of the line now, with ROOM points
-#                                for its width
+#   hud::whatsize WIDTH          {WIDTH HEIGHT} of the line now, when it is WIDTH
+#                                points wide
 #   hud::whathigh                the height that it goes to with a name, or 0
 #
 # What the app says is in the bar (hud/strip.tcl), and it comes from here:
@@ -26,11 +26,10 @@
 # moves the chart does not cover it. An alarm and a fault have their own place
 # (alarm/banner.tcl, screen::note).
 #
-# The line is as large as its words. Its left and its upper edge never move, and the
-# words stay where they are: only the right and the lower edge go. It grows
-# at once, and gets smaller when the shorter words stood for a while, so it does
-# not breathe in a drag. A name that is too long has two or three lines, and more with larger
-# text.
+# The line lies on the bar at the top (hud/top.tcl), and it has one width and one place
+# in a window, whatever its words are. So nothing jumps while a finger moves the chart.
+# A name that is too long has two or three lines, and more with larger text. Then the
+# lower edge goes down at once, and up again when the shorter name stood for a while.
 
 namespace eval hud {
     variable what ""
@@ -61,7 +60,7 @@ proc hud::what {w command changed} {
     after cancel $lineshrinks
     after cancel hud::Quiet
     frame $w
-    ztk::class $w add card small
+    ztk::class $w add clear
     button $w.name -anchor w -justify left -command hud::Press
     ztk::class $w.name add what
     place $w.name -x 0 -y 0 -width 120 -height 40
@@ -137,10 +136,9 @@ proc hud::Say {} {
     Set $what.name -text [join $lines \n]
     Set $what.name -font [expr {[letters::huge] ? [Letters] : "TkDefaultFont"}]
     if {[dict get [ztk::accessible $what.name] -name] ne $says} { ztk::accessible $what.name -name $says }
-    # The arrow stays beside the first line.
-    place $what.go -relx 1 -y [expr {[High 1] / 2}] -x -10 -anchor e
-    set wide [tcl::mathfunc::max {*}[lmap line $lines { font measure [Letters] $line }]]
-    set lineneed [list [expr {min($lineroom, max(120, $wide + 62 + 4 * [letters::huge]))}] [High [llength $lines]]]
+    # The arrow stands in the middle of one line or two.
+    place $what.go -relx 1 -y [expr {[High [expr {min(2, [llength $lines])}]] / 2}] -x -10 -anchor e
+    set lineneed [list $lineroom [High [llength $lines]]]
     if {!$talks} {
         motion::size $what {*}$lineneed
         set linegoal $lineneed

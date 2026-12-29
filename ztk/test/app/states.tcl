@@ -105,8 +105,8 @@ state "with no boat" "North is up" {} fix {state none}
 state "with a lost boat" "Boat position unknown" {} fix {state lost}
 state "away from the boat" "Back to boat" {} follow off
 state "away from the boat, at rest" "Back to boat" { at_rest; core::tell Follow } follow off view {-76.4 38.9 14 40}
-state "that follows the boat" "Turn with the boat" { core::tell Follow } follow on
-state "a turned chart" "Turn north up" { core::tell View } view {-76.4 38.9 14 40}
+state "that follows the boat" "North is up" { core::tell Follow } follow on
+state "a turned chart" "The chart is turned" { core::tell View } view {-76.4 38.9 14 40}
 state "at night" Menu { core::tell Mariner } scheme night
 state "a picture under the chart" "The picture under the chart: Bing" { core::tell Raster } layers {{name Bing here 1 shown 1 active 1}}
 state "a picture that is off" "The picture under the chart: Bing, off" { core::tell Raster } layers {{name Bing here 1 shown 0 active 0}}

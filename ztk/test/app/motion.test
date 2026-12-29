@@ -549,19 +549,21 @@ proc glides {at} {
     list $way [expr {[tcl::mathfunc::max {*}$steps] < abs($way) / 2.0}] [expr {[tcl::mathfunc::min {*}$steps] >= 0}]
 }
 
-test motion.beside-1 {the compass glides beside a page that opens, to a page with another width, and back} -setup { moving computer; set ::motion::way grow } -body {
+test motion.beside-1 {the bar at the top gets small beside a page that opens, and glides to a page with another width, and back} -setup { moving computer; set ::motion::way grow } -body {
     set out {}
     foreach do {{page::open Settings} {page::open Charts} page::close} {
         lappend out [glides [track .compass rootx $do]]
     }
     set out
-} -cleanup { rest; set ::motion::way soft } -result {{-688 1 1} {200 1 1} {488 1 1}}
+} -cleanup { rest; set ::motion::way soft } -result {{-294 1 1} {200 1 1} {94 1 1}}
 
-test motion.beside-2 {on a phone the compass glides down below a report, and up again} -setup { moving phone objects {{title "Fl G 4s" subtitle Light rows {} notes {} empty "" footnote ""}}; set ::motion::way grow } -body {
-    set down [track .compass rooty {pick::ask 200 300}]
-    set up [track .compass rooty pick::close]
-    list [expr {[lindex [glides $down] 0] > 100}] [lrange [glides $down] 1 end] [expr {[lindex [glides $up] 0] == -[lindex [glides $down] 0]}] [lrange [glides $up] 1 end]
-} -cleanup { pick::close; rest; set ::motion::way soft } -result {1 {1 1} 1 {1 1}}
+test motion.beside-2 {the report opens out of the bar at the top, and the search and the compass stay on it} -setup { moving phone objects {{title "Fl G 4s" subtitle Light rows {} notes {} empty "" footnote ""}}; set ::motion::way grow } -body {
+    set out {}
+    foreach do {{pick::ask 200 300} pick::close} {
+        lappend out [llength [lsort -unique [track .compass rooty $do]]] {*}[lmap w {.compass .find} { winfo containing [expr {[winfo rootx $w] + 20}] [expr {[winfo rooty $w] + 20}] }]
+    }
+    set out
+} -cleanup { pick::close; rest; set ::motion::way soft } -result {1 .compass .find 1 .compass .find}
 
 test motion.report-width {what is in a report has its width from the first picture, and does not jump at the end} -setup { moving phone objects {{title "Fl G 4s" subtitle Light rows {} notes {} empty "" footnote ""}}; set ::motion::way grow } -body {
     core::tell Settle

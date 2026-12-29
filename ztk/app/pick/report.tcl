@@ -20,6 +20,8 @@
 # person clicked is a card beside it, and moves with it (app/screen.tcl places both).
 
 namespace eval pick {
+    # See pick::inset
+    variable insets {0 0}
     variable card .report
     variable things {}
     variable index 0
@@ -530,9 +532,8 @@ proc pick::shape {on width} {
         # The words and the arrow stand where the line has them.
         grid forget $card.close
         $card.close configure -image icon-arrow0 -width 40 -height 40
-        place $card.close -relx 1 -x -3 -y 20 -anchor e
-        grid rowconfigure $card 0 -minsize 39
-        grid configure $card.title -columnspan 3 -padx {13 37} -pady 0
+        grid rowconfigure $card 0 -minsize [expr {$::hud::size - 1}]
+        inset {*}$::pick::insets 1
         grid configure $card.sub -padx 13 -pady {0 6}
         grid configure $card.rows -padx {13 14} -columnspan 3
         grid configure $card.buttons -padx 13 -pady {8 16}
@@ -549,6 +550,16 @@ proc pick::shape {on width} {
     }
     # The rows have another width now.
     Fill
+}
+
+# The points at the left and at the right of the first line that other parts stand on
+proc pick::inset {left right {now 0}} {
+    variable card
+    variable insets
+    if {!$now && $insets eq [list $left $right]} return
+    set insets [list $left $right]
+    place $card.close -relx 1 -x [expr {-3 - $right}] -y [expr {$::hud::size / 2}] -anchor e
+    grid configure $card.title -columnspan 3 -padx [list [expr {13 + $left}] [expr {37 + $right}]] -pady 0
 }
 
 # The heights of the form at the top: the upper half, and all that has room

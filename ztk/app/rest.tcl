@@ -245,6 +245,7 @@ proc rest::Place {} {
     if {[winfo exists .alert]} { Call; return }
     set n .bar.numbers
     foreach w {.what .picture} { if {[screen::Placed $w]} { place forget $w } }
+    hud::away
     grid forget $n.zoom
     if {[winfo manager .bar.turn] ne ""} { [winfo manager .bar.turn] forget .bar.turn }
     if {[winfo manager .follow] in {grid pack}} { [winfo manager .follow] forget .follow }

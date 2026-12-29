@@ -25,6 +25,10 @@ foreach {name data} {
     scale "M3 8.500h18v7h-18zM7.500 8.500v3M12 8.500v4M16.500 8.500v3"
     change "M3 13h18v7h-18zM9 13v7M15 13v7M12 9.500v-7M9 5l3-3l3 3"
     list "M4 7h16M4 12h16M4 17h16"
+    search "M10.500 4a6.500 6.500 0 1 0 0 13a6.500 6.500 0 0 0 0-13M15.500 15.500l5 5"
+    up "M12 3l5 16l-5-3.5l-5 3.5z"
+    course "M12 21v-17M6.500 9.500l5.500-5.500l5.500 5.500"
+    heading "M12 2.5c3.5 4 4.5 8 4.5 12v6.5h-9v-6.5c0-4 1-8 4.5-12z"
 } { image create icon icon-$name -data $data -size 26 -stroke 2 -viewbox {0 0 24 24} }
 # The arrow of the line at the top, from down (0) to up (8). A `transform` would turn
 # it too, but with one each picture of the whole window took eight times as long.

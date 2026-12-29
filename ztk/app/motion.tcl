@@ -292,6 +292,8 @@ proc motion::Puts {} {
         if {[dict get $p from] ne ""} { Start $w; incr more [Put $w]; continue }
         if {[dict get $p since]} { incr more [Put $w] }
     }
+    # The bar at the top goes with the compass, which is its end.
+    if {[dict exists $puts .compass] && [winfo manager .top] ne ""} hud::Topped
     if {$more} { set putting [soon motion::Puts] }
 }
 # W rides on a part that moves, such as the bar: OFF points under its place. 0 for a
