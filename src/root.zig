@@ -3748,6 +3748,10 @@ pub const Lookout = struct {
         const now = clock.ticksMs();
         self.wake.deciding();
         const dt = frame_rules.delta(self.last_tick_ms, now);
+        // What moves next begins at its first tick, and not with the time the chart stood.
+        defer if (!self.animating()) {
+            self.last_tick_ms = 0;
+        };
         self.last_tick_ms = now;
 
         if (self.animating()) {
@@ -3820,9 +3824,6 @@ pub const Lookout = struct {
     /// Start the loop again after a change a shell made itself.
     pub fn frameKick(self: *Lookout) void {
         self.ticks_since_change = 0;
-        // The next tick is the first one back, so it advances nothing rather
-        // than the whole time the loop was stopped.
-        self.last_tick_ms = 0;
         self.markDirty();
     }
 
@@ -6070,6 +6071,42 @@ test "a marker posts a canvas the overlay store draws" {
 
     // A name with a quote in it is escaped, not a broken batch.
     try t.expect(std.mem.indexOf(u8, json.items, "\\\"rock\\\"") != null);
+}
+
+test "a way comes to its end when the app gives an order before each frame" {
+    const t = std.testing;
+    var tmp = t.tmpDir(.{});
+    defer tmp.cleanup();
+    const home = try std.fmt.allocPrint(t.allocator, ".zig-cache/tmp/{s}", .{tmp.sub_path});
+    defer t.allocator.free(home);
+    marks.test_support_dir = home;
+    defer marks.test_support_dir = null;
+    cachedir.setRoot(home);
+    const l = Lookout.openCharts(std.heap.c_allocator, &.{}, .{ .width = 64, .height = 64 }) catch |e| switch (e) {
+        error.SurfaceFailed => return error.SkipZigTest,
+        else => return e,
+    };
+    defer l.close();
+
+    l.setView(.{ .lon = -76.25, .lat = 38.5, .zoom = 9.5, .rotation_deg = 0 });
+    const from = l.view();
+    // The chart stood for a while, and that time is no part of the way.
+    _ = l.frameStep();
+    @import("lock.zig").sleepMs(60);
+    l.setView(.{ .lon = -76.5, .lat = 38.25, .zoom = 10.5, .rotation_deg = 0 });
+    l.glideFrom(from, 0.1);
+    l.hold_ms = 0;
+    l.frameKick();
+    _ = l.frameStep();
+    try t.expectApproxEqAbs(@as(f64, 0), l.glide.at, 1e-9);
+    for (0..100) |_| {
+        @import("lock.zig").sleepMs(5);
+        l.frameKick();
+        _ = l.frameStep();
+        if (!l.animating()) break;
+    }
+    try t.expectApproxEqAbs(@as(f64, 10.5), l.view().zoom, 1e-6);
+    try t.expectApproxEqAbs(@as(f64, -76.5), l.view().lon, 1e-6);
 }
 
 test "a turn to north goes to its end when a script moves the chart on the way" {
