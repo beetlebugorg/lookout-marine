@@ -428,7 +428,8 @@ pub fn build(b: *std.Build) void {
             // shim): pass -Dsysroot; Zig only bundles macOS's.
             if (self.sysroot) |sysroot| {
                 mod.addSystemIncludePath(.{ .cwd_relative = bb.pathJoin(&.{ sysroot, "usr/include" }) });
-                mod.addSystemFrameworkPath(.{ .cwd_relative = bb.pathJoin(&.{ sysroot, "System/Library/Frameworks" }) });
+                // The linker puts --sysroot before this path, so the folder of the SDK is not in it.
+                mod.addSystemFrameworkPath(.{ .cwd_relative = "/System/Library/Frameworks" });
             }
             mod.addIncludePath(self.tile57_inc);
             mod.addIncludePath(bb.path("vendor/stb"));
