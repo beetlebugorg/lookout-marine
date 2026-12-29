@@ -2461,11 +2461,13 @@ pub const Handle = struct {
     /// Call once the handle is at the address it keeps.
     pub fn follow(self: *Handle) void {
         const sets = self.sets orelse return;
-        // Before the first chart draws, and also with no network.
-        if (self.svc.store != null) {
+        {
             self.mu.lock();
             defer self.mu.unlock();
-            _ = self.checkedCatalog();
+            // Before the first chart draws, and also with no network.
+            if (self.svc.store != null) _ = self.checkedCatalog();
+            // The app asks where its charts come from before anything else is published.
+            self.svc.publish();
         }
         sets.followScans(.{ .call = scanMoved, .ctx = self });
         self.following = true;
@@ -6799,6 +6801,22 @@ test "a store gives a head, then the index that it names, and the next start nee
     s.store = .{ .base = "https://store.example", .root = @splat(7) };
     s.loadCachedCatalog();
     try testing.expect(!s.haveCatalog());
+}
+
+test "the first state names the store of the build" {
+    const f = try SetsFixture.init(null);
+    defer {
+        var x = f;
+        x.deinit();
+    }
+    var h = Handle.init(testing.allocator);
+    defer h.deinit();
+    h.sets = f.sets;
+    h.svc.store = chartstore.test_store;
+    h.svc.store_is_test = true;
+    h.follow();
+    // The app looks at it before there is a loader: a release with a key for tests ends then.
+    try testing.expectEqual(@as(u8, @backingInt(Source.tests)), h.poll().store);
 }
 
 test "a list that is not written whole leaves the one before, with what NOAA cancelled" {
