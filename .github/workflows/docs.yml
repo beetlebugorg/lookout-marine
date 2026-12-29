@@ -40,6 +40,11 @@ jobs:
           restore-keys: fm-cache-
 
       # The site of site.fm, built by Flight Manual into _site/.
+      # The pictures of the guide lie outside of git (docs/pictures.sh). A set
+      # that differs from its list stops the build, and the site of before
+      # stays online.
+      - name: Fetch the pictures of the guide
+        run: if [ -f docs/pictures.tsv ]; then sh docs/pictures.sh fetch; fi
       - uses: beetlebugorg/flight-manual@66a9b5b2c71d43e739d9e4644445c8d591f365bb # v1.0.0-alpha.12
         with:
           args: -strict
