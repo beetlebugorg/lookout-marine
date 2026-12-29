@@ -934,8 +934,9 @@ pub const Lookout = struct {
     /// and pictures live there (see tile57_aux_*), and a pick report names the
     /// cell, so this is what turns that name into files.
     chart_dirs: std.StringHashMapUnmanaged([]u8) = .empty,
-    /// Folders in the cache with the texts of charts in a ZIP. They go with this handle.
-    text_dirs: std.ArrayList([:0]u8) = .empty,
+    /// The texts and pictures that somebody asked for, of charts that draw from their own
+    /// files. An old one is of a file that was replaced, and somebody can still read it.
+    texts: std.ArrayList(struct { cell: []u8, name: []u8, bytes: []u8, old: bool = false }) = .empty,
     /// Every opened archive's path, in the order the charts were opened.
     chart_paths: std.ArrayList([:0]u8) = .empty,
     /// The files that did not open, in the order in which they came.
@@ -2161,6 +2162,10 @@ pub const Lookout = struct {
             self.charts.items[i] = chart;
             self.engine_mu.unlock();
             self.noteOpened(c.path);
+            // The texts beside a new file can be new ones too.
+            for (self.texts.items) |*t| if (std.mem.eql(u8, t.cell, std.fs.path.stem(c.path))) {
+                t.old = true;
+            };
             self.noteLacking(self.chart_paths.items[i], c.now.lacks);
             new = true;
         }
@@ -2216,8 +2221,8 @@ pub const Lookout = struct {
     /// The bytes and MIME type of a file a feature of `cell` references, or null
     /// when the chart carries no such file. The bytes belong to the aux handle
     /// and stay valid until close.
-    pub fn auxFile(self: *Lookout, cell: []const u8, name: []const u8) ?struct { bytes: []const u8, mime: [*:0]const u8 } {
-        const handle = self.auxHandle(cell) orelse return null;
+    pub fn auxFile(self: *Lookout, cell: []const u8, name: []const u8) ?AuxFile {
+        const handle = self.auxHandle(cell) orelse return self.textFile(cell, name);
         var buf: [512]u8 = undefined;
         if (name.len >= buf.len) return null;
         @memcpy(buf[0..name.len], name);
@@ -2239,18 +2244,10 @@ pub const Lookout = struct {
     fn auxHandle(self: *Lookout, cell: []const u8) ?*cc.tile57_aux {
         if (self.aux.get(cell)) |cached| return cached;
         const at = self.chart_dirs.get(cell) orelse return null;
-        const root = self.assets_root orelse "";
-        const texts: ?[:0]u8 = if (root.len > 0) zips.texts(self.alloc, root, at) catch null else null;
-        if (texts) |dir| self.text_dirs.append(self.alloc, dir) catch {
-            dropFolder(dir);
-            self.alloc.free(dir);
-            return null;
-        };
-        const dir: []const u8 = texts orelse at;
         var buf: [1024]u8 = undefined;
-        if (dir.len >= buf.len) return null;
-        @memcpy(buf[0..dir.len], dir);
-        buf[dir.len] = 0;
+        if (at.len >= buf.len) return null;
+        @memcpy(buf[0..at.len], at);
+        buf[at.len] = 0;
         var handle: ?*cc.tile57_aux = null;
         var err: cc.tile57_error = undefined;
         _ = cc.tile57_aux_open(@ptrCast(&buf), &handle, &err);
@@ -2259,9 +2256,32 @@ pub const Lookout = struct {
         return handle;
     }
 
-    fn dropFolder(dir: []const u8) void {
-        const io = std.Io.Threaded.global_single_threaded.io();
-        std.Io.Dir.cwd().deleteTree(io, dir) catch {};
+    const AuxFile = struct { bytes: []const u8, mime: [*:0]const u8 };
+
+    /// The same for a chart that draws from its own file. Nothing was prepared for it, so
+    /// this looks beside that file.
+    fn textFile(self: *Lookout, cell: []const u8, name: []const u8) ?AuxFile {
+        const mime = zips.mimeOf(name) orelse return null;
+        for (self.texts.items) |t| {
+            if (!t.old and std.mem.eql(u8, t.cell, cell) and std.mem.eql(u8, t.name, name)) return .{ .bytes = t.bytes, .mime = mime };
+        }
+        for (self.chart_paths.items) |p| {
+            if (isSource(p) and std.mem.eql(u8, std.fs.path.stem(p), cell)) break;
+        } else return null;
+        const at = self.chart_dirs.get(cell) orelse return null;
+        self.texts.ensureUnusedCapacity(self.alloc, 1) catch return null;
+        const bytes = (zips.file(self.alloc, self.assets_root orelse "", at, name) catch null) orelse return null;
+        const of = self.alloc.dupe(u8, cell) catch {
+            self.alloc.free(bytes);
+            return null;
+        };
+        const called = self.alloc.dupe(u8, name) catch {
+            self.alloc.free(bytes);
+            self.alloc.free(of);
+            return null;
+        };
+        self.texts.appendAssumeCapacity(.{ .cell = of, .name = called, .bytes = bytes });
+        return .{ .bytes = bytes, .mime = mime };
     }
 
     fn finishOpen(self: *Lookout) !void {
@@ -3262,11 +3282,12 @@ pub const Lookout = struct {
             self.alloc.free(kv.key_ptr.*);
         }
         self.aux.deinit(self.alloc);
-        for (self.text_dirs.items) |dir| {
-            dropFolder(dir);
-            self.alloc.free(dir);
+        for (self.texts.items) |t| {
+            self.alloc.free(t.cell);
+            self.alloc.free(t.name);
+            self.alloc.free(t.bytes);
         }
-        self.text_dirs.deinit(self.alloc);
+        self.texts.deinit(self.alloc);
         var dir_it = self.chart_dirs.iterator();
         while (dir_it.next()) |kv| {
             self.alloc.free(kv.key_ptr.*);
