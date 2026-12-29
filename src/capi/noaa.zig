@@ -79,6 +79,7 @@ export fn lookout_noaa_open(store: ?*anyopaque, sets: ?*anyopaque) ?*lookout_noa
     n.svc.editions = bakejob.edition;
     n.svc.store = store_of_build;
     n.svc.store_is_test = options.chart_store_test;
+    if (n.store) |st| n.svc.kept_dir = std.fs.path.dirname(st.path) orelse "";
     n.follow();
     return n;
 }

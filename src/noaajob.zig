@@ -23,6 +23,7 @@ const Lock = lock.Lock;
 const clock = @import("clock.zig");
 const httpgather = @import("httpgather.zig");
 const cachedir = @import("cachedir.zig");
+const atomicfile = @import("atomicfile.zig");
 const chartstore = @import("chartstore.zig");
 const chartsets = @import("chartsets.zig");
 const settings = @import("settings.zig");
@@ -340,6 +341,9 @@ pub const Service = struct {
     store: ?chartstore.Store = null,
     /// Its root key is for tests, so the app says that and is no release.
     store_is_test: bool = false,
+    /// Where the list of the store stays, or "" for the folder of what the core fetched.
+    /// Not owned.
+    kept_dir: []const u8 = "",
     /// The last good head of the store, and the one whose index is on its way.
     head: ?[chartstore.head_size]u8 = null,
     head_next: ?[chartstore.head_size]u8 = null,
@@ -1756,8 +1760,7 @@ pub const Service = struct {
 
     // ---- the signed list of a store ----------------------------------------
 
-    const head_file = "chart-store.head";
-    const index_file = "chart-store.index";
+    const list_file = "chart-store.list";
 
     fn noList(self: *Service, why: []const u8) void {
         self.head_next = null;
@@ -1775,10 +1778,16 @@ pub const Service = struct {
         });
         const bytes = a.bytes[0..chartstore.head_size].*;
         if (known) |k| if (self.cat != null and std.mem.eql(u8, k[48..80], &head.index_hash)) {
-            // Nothing is new, and this says when the store looked.
-            self.head = bytes;
-            self.writeCached(head_file, &bytes);
-            return self.readNow();
+            // Nothing is new, and this says when the store looked. When the disk has another
+            // index, as it was full the last time, the index comes once more.
+            var at: i64 = 0;
+            const old: []u8 = self.readList(&at) orelse &.{};
+            defer self.alloc.free(old);
+            if (old.len > 0 and std.mem.eql(u8, old[48..80], &head.index_hash)) {
+                self.head = bytes;
+                self.writeList(&bytes, old[chartstore.head_size..]);
+                return self.readNow();
+            }
         };
         var room: [512]u8 = undefined;
         const url = chartstore.indexUrl(&room, s.base, &head) catch return self.noList("could not start the catalog request");
@@ -1798,10 +1807,7 @@ pub const Service = struct {
         self.cat = parsed;
         self.head = bytes;
         self.head_next = null;
-        // The index is there before the head that names it, so a lost power leaves two that
-        // belong together, or two that a check refuses.
-        self.writeCached(index_file, a.bytes);
-        self.writeCached(head_file, &bytes);
+        self.writeList(&bytes, a.bytes);
         self.readNow();
     }
 
@@ -1809,27 +1815,23 @@ pub const Service = struct {
     /// on a disk can change.
     fn loadCachedIndex(self: *Service) void {
         const s = self.store orelse return;
-        const dir = cachedir.fetchedDir(self.alloc) orelse return;
+        var at: i64 = 0;
+        const bytes = self.readList(&at) orelse return;
+        defer self.alloc.free(bytes);
+        const head = chartstore.Head.read(bytes[0..chartstore.head_size], s.root, s.floor, null) catch return;
+        // Its version counts from here on, also when the index after it is damaged.
+        self.head = bytes[0..chartstore.head_size].*;
+        const dir = self.listDir() orelse return;
         defer self.alloc.free(dir);
         const io = std.Io.Threaded.global_single_threaded.io();
         var buf: [std.fs.max_path_bytes]u8 = undefined;
-        const head_path = std.fmt.bufPrint(&buf, "{s}/" ++ head_file, .{dir}) catch return;
-        const at = cachedFileSeconds(io, head_path);
-        var room: [chartstore.head_size + 1]u8 = undefined;
-        const bytes = std.Io.Dir.cwd().readFile(io, head_path, &room) catch return;
-        const head = chartstore.Head.read(bytes, s.root, s.floor, null) catch return;
-        // Its version counts from here on, also when the index beside it is gone.
-        self.head = bytes[0..chartstore.head_size].*;
         const tried_path = std.fmt.bufPrint(&buf, "{s}/" ++ tried_file, .{dir}) catch return;
         if (std.Io.Dir.cwd().readFileAlloc(io, tried_path, self.alloc, .limited(1024 * 1024))) |text| {
             defer self.alloc.free(text);
             var lines = std.mem.tokenizeScalar(u8, text, '\n');
             while (lines.next()) |l| self.addTried(l);
         } else |_| {}
-        const index_path = std.fmt.bufPrint(&buf, "{s}/" ++ index_file, .{dir}) catch return;
-        const index = std.Io.Dir.cwd().readFileAlloc(io, index_path, self.alloc, .limited(head.index_size + 1)) catch return;
-        defer self.alloc.free(index);
-        const parsed = chartstore.readIndex(self.alloc, index, &head, s.base) catch return;
+        const parsed = chartstore.readIndex(self.alloc, bytes[chartstore.head_size..], &head, s.base) catch return;
         self.dropRegions();
         self.cat = parsed;
         self.checked_at = at;
@@ -1837,17 +1839,44 @@ pub const Service = struct {
         self.changed = true;
     }
 
-    fn writeCached(self: *Service, name: []const u8, bytes: []const u8) void {
-        const dir = cachedir.fetchedDir(self.alloc) orelse return;
+    /// The folder of the list. It says which charts nobody may draw, so it is no cache: a
+    /// system can empty that one at any time. Owned by the caller.
+    fn listDir(self: *Service) ?[]u8 {
+        if (self.kept_dir.len == 0) return cachedir.fetchedDir(self.alloc);
+        std.Io.Dir.cwd().createDirPath(std.Io.Threaded.global_single_threaded.io(), self.kept_dir) catch return null;
+        return self.alloc.dupe(u8, self.kept_dir) catch null;
+    }
+
+    fn writeKept(self: *Service, name: []const u8, bytes: []const u8) void {
+        const dir = self.listDir() orelse return;
         defer self.alloc.free(dir);
-        const io = std.Io.Threaded.global_single_threaded.io();
-        const cwd = std.Io.Dir.cwd();
         var a: [std.fs.max_path_bytes]u8 = undefined;
         var b: [std.fs.max_path_bytes]u8 = undefined;
         const path = std.fmt.bufPrint(&a, "{s}/{s}", .{ dir, name }) catch return;
         const new = std.fmt.bufPrint(&b, "{s}.new", .{path}) catch return;
-        cwd.writeFile(io, .{ .sub_path = new, .data = bytes }) catch return;
-        cwd.rename(new, cwd, path, io) catch cwd.deleteFile(io, new) catch {};
+        atomicfile.writeSyncRename(std.Io.Threaded.global_single_threaded.io(), new, path, bytes) catch {};
+    }
+
+    /// The head and the index that it names are one file. A lost power leaves the old two or
+    /// the new two, and never one of each.
+    fn writeList(self: *Service, head: *const [chartstore.head_size]u8, index: []const u8) void {
+        const all = std.mem.concat(self.alloc, u8, &.{ head, index }) catch return;
+        defer self.alloc.free(all);
+        self.writeKept(list_file, all);
+    }
+
+    /// The bytes of that file, or none. Owned by the caller.
+    fn readList(self: *Service, at: *i64) ?[]u8 {
+        const dir = self.listDir() orelse return null;
+        defer self.alloc.free(dir);
+        const io = std.Io.Threaded.global_single_threaded.io();
+        var buf: [std.fs.max_path_bytes]u8 = undefined;
+        const path = std.fmt.bufPrint(&buf, "{s}/" ++ list_file, .{dir}) catch return null;
+        at.* = cachedFileSeconds(io, path);
+        const all = std.Io.Dir.cwd().readFileAlloc(io, path, self.alloc, .limited(chartstore.head_size + chartstore.most_index + 1)) catch return null;
+        if (all.len >= chartstore.head_size) return all;
+        self.alloc.free(all);
+        return null;
     }
 
     const tried_file = "chart-store.tried";
@@ -1860,7 +1889,7 @@ pub const Service = struct {
         defer text.deinit(self.alloc);
         var it = self.tried.keyIterator();
         while (it.next()) |k| text.print(self.alloc, "{s}\n", .{k.*}) catch return;
-        self.writeCached(tried_file, text.items);
+        self.writeKept(tried_file, text.items);
     }
 
     fn addTried(self: *Service, name: []const u8) void {
@@ -6770,6 +6799,61 @@ test "a store gives a head, then the index that it names, and the next start nee
     s.store = .{ .base = "https://store.example", .root = @splat(7) };
     s.loadCachedCatalog();
     try testing.expect(!s.haveCatalog());
+}
+
+test "a list that is not written whole leaves the one before, with what NOAA cancelled" {
+    const alloc = testing.allocator;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var room: [128]u8 = undefined;
+    const kept = try std.fmt.bufPrint(&room, ".zig-cache/tmp/{s}/kept", .{tmp.sub_path});
+    var rec = Recorder{ .alloc = alloc };
+    defer rec.deinit();
+    const old = try chartstore.testList(alloc, 42, 1500, &.{ .{ .name = "US5MD1MC", .zip = "a zip" }, .{ .name = "US5MD1ND", .state = 2, .edition = 0 } });
+    defer alloc.free(old.index);
+    const new = try chartstore.testList(alloc, 43, 1600, &.{ .{ .name = "US5MD1MC", .edition = 2, .zip = "a zip" }, .{ .name = "US5MD1ND", .state = 2, .edition = 0 } });
+    defer alloc.free(new.index);
+    const start = struct {
+        /// A start with no network finds the list of this time, and the cancelled chart.
+        fn finds(dir: []const u8, looked: i64) !void {
+            var s = Service.init(testing.allocator);
+            defer s.deinit();
+            s.store = chartstore.test_store;
+            s.kept_dir = dir;
+            s.loadCachedCatalog();
+            try testing.expectEqual(1, s.cat.?.cancelled.len);
+            try testing.expectEqualStrings("US5MD1ND", s.cat.?.cancelled[0]);
+            try testing.expectEqual(looked, s.storeLooked());
+        }
+    };
+    var s = Service.init(alloc);
+    defer s.deinit();
+    s.store = chartstore.test_store;
+    s.kept_dir = kept;
+    s.setProvider(Recorder.get, null, null, &rec);
+    s.refresh();
+    LastAsk.answer(&s, &rec, &old.head, 200);
+    LastAsk.answer(&s, &rec, old.index, 200);
+    try start.finds(kept, 1500);
+    // The new one does not get to its name: here a folder has the name to write to first.
+    try tmp.dir.createDirPath(testing.io, "kept/chart-store.list.new");
+    s.refresh();
+    LastAsk.answer(&s, &rec, &new.head, 200);
+    LastAsk.answer(&s, &rec, new.index, 200);
+    try testing.expectEqual(2, s.cat.?.cells[0].edition);
+    try start.finds(kept, 1500);
+    // The half of a file that a lost power leaves there counts for nothing.
+    try tmp.dir.deleteDir(testing.io, "kept/chart-store.list.new");
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "kept/chart-store.list.new", .data = new.head[0..200] });
+    try start.finds(kept, 1500);
+    s.refresh();
+    const later = try chartstore.testHead(44, 1700, new.index);
+    LastAsk.answer(&s, &rec, &later, 200);
+    // This head has the index that is known, and the disk has the one before. The two are
+    // never joined: the index comes again.
+    try start.finds(kept, 1500);
+    LastAsk.answer(&s, &rec, new.index, 200);
+    try start.finds(kept, 1700);
 }
 
 test "a chart from a store goes in only when it is the one that the list names" {
