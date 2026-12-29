@@ -258,6 +258,7 @@ pub fn build(b: *std.Build) void {
 
     const build_opts = b.addOptions();
     build_opts.addOption(bool, "plugins", plugins);
+    addChartStore(b, build_opts);
     const build_opts_mod = build_opts.createModule();
 
     // Android cross-compile (mirrors tile57's -Dandroid-ndk): the C deps need the
@@ -1249,4 +1250,33 @@ pub fn build(b: *std.Build) void {
         "test/bake_host.zig",
     };
     checkTestCoverage(b, test_step, test_roots, &reached_test_files);
+}
+
+/// The store of charts of this build. With none of these options the charts come from
+/// NOAA. Only here can the address and the root key come in: no setting, no plugin, and no
+/// file on the device names them.
+fn addChartStore(b: *std.Build, to: *std.Build.Step.Options) void {
+    const base = b.option([]const u8, "chart-store", "The address of a store of charts, such as https://charts.example (default: NOAA)");
+    const root = b.option([]const u8, "chart-store-root", "The public root key of that store: 64 letters 0-9 and a-f");
+    const from = b.option([]const u8, "chart-store-from", "The oldest list this build takes: EPOCH.VERSION") orelse "0.0";
+    const is_test = b.option(bool, "chart-store-test", "The root key is for tests. The app says so, and is no release") orelse false;
+    var key: [32]u8 = @splat(0);
+    var epoch: u32 = 0;
+    var version: u64 = 0;
+    if ((base == null) != (root == null)) std.process.fatal("-Dchart-store and -Dchart-store-root belong together", .{});
+    if (base) |url| {
+        if (std.mem.endsWith(u8, url, "/")) std.process.fatal("-Dchart-store ends with no /", .{});
+        // Only a test talks to a store with no TLS.
+        if (!std.mem.startsWith(u8, url, "https://") and !(is_test and std.mem.startsWith(u8, url, "http://"))) std.process.fatal("-Dchart-store begins with https://", .{});
+        if (root.?.len != 64) std.process.fatal("-Dchart-store-root has 64 letters", .{});
+        _ = std.fmt.hexToBytes(&key, root.?) catch std.process.fatal("-Dchart-store-root has the letters 0-9 and a-f", .{});
+        var it = std.mem.splitScalar(u8, from, '.');
+        epoch = std.fmt.parseInt(u32, it.first(), 10) catch std.process.fatal("-Dchart-store-from is EPOCH.VERSION", .{});
+        version = std.fmt.parseInt(u64, it.rest(), 10) catch std.process.fatal("-Dchart-store-from is EPOCH.VERSION", .{});
+    }
+    to.addOption([]const u8, "chart_store", base orelse "");
+    to.addOption([]const u8, "chart_store_root", b.dupe(&key));
+    to.addOption(u32, "chart_store_epoch", epoch);
+    to.addOption(u64, "chart_store_version", version);
+    to.addOption(bool, "chart_store_test", is_test);
 }

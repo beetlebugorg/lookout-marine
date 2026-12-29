@@ -109,6 +109,7 @@ const Job = struct {
     came: bool = false,
     /// What the signed list says of this file. Null for one that comes from NOAA.
     proof: ?Proof = null,
+    tries: u8 = 0,
 };
 
 const Proof = struct { hash: chartstore.Hash, want: encunpack.Want };
@@ -270,7 +271,7 @@ pub const State = extern struct {
     look_wait_s: u32 = 0,
     /// 1 when the download numbered `run` came by itself.
     look_run: u8 = 0,
-    /// 1 when the charts come from a store of our own, and not from NOAA.
+    /// A Source: where the list and the charts come from.
     store: u8 = 0,
     /// When that store last looked at NOAA, in unix seconds. 0 for never.
     store_looked_at: i64 = 0,
@@ -294,6 +295,9 @@ pub const Looking = enum(u8) {
     /// This device has little room left, so nothing comes by itself.
     full = 7,
 };
+
+/// Where the charts come from, for State.store.
+pub const Source = enum(u8) { noaa = 0, store = 1, tests = 2 };
 
 pub const LookView = struct { looking: Looking = .off, missing: u32 = 0, again_at: i64 = 0 };
 
@@ -334,6 +338,8 @@ pub const Service = struct {
     editions: ?encunpack.Editions = null,
     /// Where the charts come from. Null for NOAA itself.
     store: ?chartstore.Store = null,
+    /// Its root key is for tests, so the app says that and is no release.
+    store_is_test: bool = false,
     /// The last good head of the store, and the one whose index is on its way.
     head: ?[chartstore.head_size]u8 = null,
     head_next: ?[chartstore.head_size]u8 = null,
@@ -395,6 +401,11 @@ pub const Service = struct {
 
     plan: std.ArrayList(Job) = .empty,
     next_job: usize = 0,
+    /// The jobs that the store refused, for later, and the requests that it allows now
+    later: std.ArrayList(usize) = .empty,
+    asks: f64 = asks_at_once,
+    asks_at: i64 = 0,
+    quiet_until: i64 = 0,
     inflight: usize = 0,
     done: u32 = 0,
     failed: u32 = 0,
@@ -522,6 +533,7 @@ pub const Service = struct {
         self.dest = &.{};
         self.freePlan();
         self.plan.deinit(self.alloc);
+        self.later.deinit(self.alloc);
         self.forgetAbsent();
         self.absent.deinit(self.alloc);
         self.reqs.deinit(self.alloc);
@@ -996,6 +1008,7 @@ pub const Service = struct {
             self.alloc.free(j.url);
         }
         self.plan.clearRetainingCapacity();
+        self.later.clearRetainingCapacity();
     }
 
     /// Take one transfer onto the plan, copying the strings it needs.
@@ -1262,9 +1275,12 @@ pub const Service = struct {
     /// Fill the transfer budget from the plan.
     fn pump(self: *Service) void {
         const most: usize = if (self.run_look) LOOK_INFLIGHT else MAX_INFLIGHT;
-        while (self.inflight < most and self.next_job < self.plan.items.len) {
-            const i = self.next_job;
-            self.next_job += 1;
+        while (self.inflight < most and (self.next_job < self.plan.items.len or self.later.items.len > 0)) {
+            if (!self.mayAsk()) break;
+            const i = self.later.pop() orelse next: {
+                self.next_job += 1;
+                break :next self.next_job - 1;
+            };
             if (self.issue(self.plan.items[i].url, .cell, i) == 0) {
                 self.failed += self.plan.items[i].cells;
                 self.fault = .network;
@@ -1272,7 +1288,7 @@ pub const Service = struct {
             }
             self.inflight += 1;
         }
-        if (self.inflight == 0 and self.next_job >= self.plan.items.len and self.phase == .downloading) {
+        if (self.inflight == 0 and self.next_job >= self.plan.items.len and self.later.items.len == 0 and self.phase == .downloading) {
             self.phase = .ready;
             if (self.prepares and self.done > 0) {
                 // The run ends once what arrived is prepared.
@@ -1280,6 +1296,43 @@ pub const Service = struct {
                 self.changed = true;
             } else self.endRun(if (self.done > 0) .finished else .failed, "");
         }
+    }
+
+    /// A store refuses an address that asks for more than 2,000 files in five minutes.
+    /// This many at once, and then so many in a second, stay below that.
+    const asks_at_once = 700;
+    const asks_a_second = 4;
+    /// After a refusal nothing goes out for this long.
+    const pause_ms = 60_000;
+    /// The refusals that a file can have before it counts as failed
+    const most_tries = 5;
+
+    /// Takes one of the requests that a store allows now. True for NOAA, which has no limit
+    /// that we know.
+    fn mayAsk(self: *Service) bool {
+        if (self.store == null) return true;
+        const now = clock.ticksMs();
+        if (now < self.quiet_until) return false;
+        const gained = @as(f64, @floatFromInt(@max(0, now - self.asks_at))) / 1000 * asks_a_second;
+        self.asks = @min(asks_at_once, self.asks + gained);
+        self.asks_at = now;
+        if (self.asks < 1) return false;
+        self.asks -= 1;
+        return true;
+    }
+
+    /// True when the store refused `job` because of too many requests, and it comes later. A
+    /// look has a wait of its own.
+    fn putOff(self: *Service, job: usize, a: Answer) bool {
+        if (self.store == null or self.run_look or (a.status != 403 and a.status != 429)) return false;
+        const t = &self.plan.items[job];
+        if (t.tries >= most_tries) return false;
+        self.later.append(self.alloc, job) catch return false;
+        t.tries += 1;
+        self.asks = 0;
+        self.quiet_until = clock.ticksMs() + pause_ms;
+        self.asks_at = self.quiet_until;
+        return true;
     }
 
     /// Create `dest` and point the fetch threads at it. Ends the run and
@@ -1604,6 +1657,8 @@ pub const Service = struct {
     pub fn adopt(self: *Service) void {
         const moved = self.progress.swap(false, .acq_rel);
         if (!self.pending()) {
+            // A store that wants fewer requests can take more by now.
+            if (self.store != null and self.phase == .downloading) self.pump();
             // No answer arrived. The api side may still have changed the
             // state since the last frame, and bytes may have arrived.
             self.idleUnpacker();
@@ -1631,7 +1686,7 @@ pub const Service = struct {
                 .cell => {
                     self.inflight -= 1;
                     self.unland(a.id);
-                    self.tookCell(req.job, a);
+                    if (!self.putOff(req.job, a)) self.tookCell(req.job, a);
                 },
             };
         }
@@ -2068,7 +2123,7 @@ pub const Service = struct {
             .look_run = @intFromBool(self.run_look),
             .update_checking = @intFromBool(self.check.checking),
             .update_checked_at = self.check.checked_at,
-            .store = @intFromBool(self.store != null),
+            .store = @backingInt(if (self.store == null) Source.noaa else if (self.store_is_test) Source.tests else Source.store),
             .store_looked_at = self.storeLooked(),
         };
         for (self.removers.items) |r| {
@@ -6607,4 +6662,55 @@ test "a water of a store comes chart by chart, and no file of a district" {
     defer alloc.free(plan);
     try testing.expectEqual(60, plan.len);
     for (plan) |p| try testing.expect(p.cell != null);
+}
+
+test "a store that wants fewer requests gets them later, and never too many" {
+    const alloc = testing.allocator;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var room: [128]u8 = undefined;
+    const dest = try std.fmt.bufPrint(&room, ".zig-cache/tmp/{s}/charts", .{tmp.sub_path});
+    var rec = Recorder{ .alloc = alloc };
+    defer rec.deinit();
+    const list = try chartstore.testList(alloc, 42, 1500, &.{ .{ .name = "US5MD1MC", .edition = 2, .zip = "a zip" }, .{ .name = "US5MD1ND", .edition = 2, .zip = "a zip" } });
+    defer alloc.free(list.index);
+    var s = Service.init(alloc);
+    defer s.deinit();
+    s.store = chartstore.test_store;
+    s.setProvider(Recorder.get, null, null, &rec);
+    const head = try chartstore.Head.read(&list.head, s.store.?.root, .{}, null);
+    s.cat = try chartstore.readIndex(alloc, list.index, &head, s.store.?.base);
+    s.phase = .ready;
+    // One request is left.
+    s.asks = 1;
+    s.asks_at = clock.ticksMs() + 1000;
+    s.startUpdate(&.{ .{ .name = "US5MD1MC", .edition = 1, .update = 0 }, .{ .name = "US5MD1ND", .edition = 1, .update = 0 } }, dest);
+    try testing.expectEqual(1, rec.ids.items.len);
+    s.asks_at = clock.ticksMs() - 1000;
+    s.adopt();
+    try testing.expectEqual(2, rec.ids.items.len);
+    // The store refuses: nothing goes out, and no chart failed.
+    s.respond(rec.ids.items[0], "", 403);
+    s.adopt();
+    try testing.expect(s.phase == .downloading and s.failed == 0);
+    try testing.expectEqual(2, rec.ids.items.len);
+    s.quiet_until = 0;
+    s.asks_at = clock.ticksMs() - 1000;
+    s.adopt();
+    try testing.expectEqual(3, rec.ids.items.len);
+    try testing.expectEqualStrings(rec.urls.items[0], rec.urls.items[2]);
+    // One that is refused each time fails at the end.
+    for (0..10) |_| {
+        if (s.phase != .downloading) break;
+        s.respond(rec.ids.items[rec.ids.items.len - 1], "", 429);
+        s.respond(rec.ids.items[1], "", 500);
+        s.quiet_until = 0;
+        s.asks_at = clock.ticksMs() - 1000;
+        s.adopt();
+        s.quiet_until = 0;
+        s.asks_at = clock.ticksMs() - 1000;
+        s.adopt();
+    }
+    try testing.expectEqual(Phase.ready, s.phase);
+    try testing.expectEqual(2, s.failed);
 }

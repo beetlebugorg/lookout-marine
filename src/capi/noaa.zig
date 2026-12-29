@@ -12,6 +12,15 @@ const clinks = @import("../chartlinks.zig");
 const capi = @import("../capi.zig");
 const clock = @import("../clock.zig");
 const bakejob = @import("../bakejob.zig");
+const chartstore = @import("../chartstore.zig");
+const options = @import("build_options");
+
+/// The store of charts that this build has. See addChartStore in build.zig.
+const store_of_build: ?chartstore.Store = if (options.chart_store.len == 0) null else .{
+    .base = options.chart_store,
+    .root = options.chart_store_root[0..32].*,
+    .floor = .{ .epoch = options.chart_store_epoch, .version = options.chart_store_version },
+};
 
 const gpa = capi.gpa;
 
@@ -67,6 +76,9 @@ export fn lookout_noaa_open(store: ?*anyopaque, sets: ?*anyopaque) ?*lookout_noa
     n.sets = @ptrCast(@alignCast(sets));
     n.baker = bakejob.noaa_baker;
     n.svc.reader = bakejob.reads;
+    n.svc.editions = bakejob.edition;
+    n.svc.store = store_of_build;
+    n.svc.store_is_test = options.chart_store_test;
     n.follow();
     return n;
 }

@@ -176,6 +176,9 @@ pub const Noaa = struct {
         var s: core.NoaaState = .{};
         x.api.poll(n, &s);
         x.again_at = if (s.look_wait_s > 0) ch.clock() + @as(i64, s.look_wait_s) * 1000 else std.math.maxInt(i64);
+        // A store allows so many files in a minute, and the core asks for the next ones only
+        // when somebody calls it.
+        if (s.store != .noaa and s.phase == .loading) x.again_at = ch.clock() + 500;
         var all: ?[*]const core.NoaaRegion = null;
         const count = x.api.regions(&all);
         const waters = try a.alloc(Data.Field, count);
@@ -235,6 +238,9 @@ pub const Noaa = struct {
                 .{ "again", .{ .int = s.look_wait_s } },
                 // The work came by itself, and nobody ordered it.
                 .{ "own", .{ .int = s.look_run } },
+                // `noaa`, or `store` for copies with a signed list, or `tests`
+                .{ "from", .{ .text = @tagName(s.store) } },
+                .{ "seen", .{ .int = s.store_looked_at } },
                 .{ "waters", .{ .dict = waters } },
             }),
         }});

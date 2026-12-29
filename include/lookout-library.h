@@ -1057,7 +1057,18 @@ typedef struct {
     /* 1 when the download numbered `run` came by itself, and no person ordered
      * it. */
     uint8_t look_run;
+    /* Where the charts come from, a LOOKOUT_NOAA_FROM_* value. The build of the
+     * core says it. */
+    uint8_t store;
+    /* When that store last looked at NOAA, in unix seconds, or 0. An old time
+     * means that NOAA can have newer charts. Always 0 with LOOKOUT_NOAA_FROM_NOAA. */
+    int64_t store_looked_at;
 } lookout_noaa_state;
+
+/* lookout_noaa_state.store */
+#define LOOKOUT_NOAA_FROM_NOAA  0
+#define LOOKOUT_NOAA_FROM_STORE 1 /* copies of NOAA's charts, with a signed list */
+#define LOOKOUT_NOAA_FROM_TEST  2 /* the same with a key for tests: never a release */
 
 /* lookout_noaa_state.look */
 #define LOOKOUT_NOAA_LOOK_OFF     0 /* nobody asked for them */
