@@ -1105,8 +1105,8 @@ pub const Lookout = struct {
     /// line styles are day-bright or night-dim, and a scheme change has to load
     /// the sheet for the new palette.
     sprite_scheme: ?Scheme = null,
-    /// The density the sprite sheet was baked at, and the one runtime symbol
-    /// runs are rendered at so they match it.
+    /// The density that a sheet was asked for. The sheet can have a smaller scale, where
+    /// the device cannot hold it.
     sprite_density: f32 = 0,
     /// The app's atlas cache dir ($HOME/Library/Caches/lookout/...), or null.
     assets_root: ?[]u8 = null,
@@ -1475,8 +1475,9 @@ pub const Lookout = struct {
         // "sprite-mln-", not "sprite-": the GPU-path atlas cached under
         // `sprite-<scheme>@<density>` is baked at 8 px/mm, this sheet at 2.83.
         // Sharing the key draws every symbol 2.8x too large.
+        // The number is whole: 1.33 is the sheet of another screen than 1.3333334.
         var keybuf: [40]u8 = undefined;
-        const key = std.fmt.bufPrint(&keybuf, "sprite-mln-{s}@{d:.2}", .{ schemeName(scheme), density }) catch "sprite-mln-day@x";
+        const key = std.fmt.bufPrint(&keybuf, "sprite-mln-{s}@{d}", .{ schemeName(scheme), density }) catch "sprite-mln-day@x";
         var pn: [40]u8 = undefined;
         var jn: [40]u8 = undefined;
         var sn: [40]u8 = undefined;
@@ -1503,7 +1504,6 @@ pub const Lookout = struct {
                 if (@max(size[0], size[1]) <= spriteMaxDim() and
                     self.ct.setSprite(.{ .json = json, .png = png_b }, patterns, scale, scheme))
                 {
-                    self.sprite_density = scale;
                     self.reapplyAltSprites(); // the new sheet lost the alt style's cells
                     std.debug.print("sprite sheet {s} @ {d:.2}x (cache)\n", .{ schemeName(scheme), scale });
                     return;
@@ -1564,13 +1564,12 @@ pub const Lookout = struct {
                 continue;
             }
             if (!self.ct.setSprite(.{ .json = json, .png = png_bytes }, patterns, scale, scheme)) return;
-            self.sprite_density = scale;
             self.reapplyAltSprites(); // the new sheet lost the alt style's cells
             std.debug.print("sprite sheet: {s} {d}x{d} @ {d:.2}x (baked)\n", .{ schemeName(scheme), size[0], size[1], scale });
             self.writeCache(png_name, png_bytes);
             self.writeCache(json_name, json);
-            var sbuf: [16]u8 = undefined;
-            if (std.fmt.bufPrint(&sbuf, "{d:.4}", .{scale})) |s| self.writeCache(scale_name, s) else |_| {}
+            var sbuf: [32]u8 = undefined;
+            if (std.fmt.bufPrint(&sbuf, "{d}", .{scale})) |s| self.writeCache(scale_name, s) else |_| {}
             return;
         }
     }
