@@ -41,7 +41,8 @@ echo "==> build $version"
 # no older one. The core needs the SDK by name then, and ztk finds it alone.
 target=aarch64-macos.$oldest
 sdk=$(xcrun --sdk macosx --show-sdk-path)
-"$zig" build lib plugins -Doptimize=fast -Dtarget=$target --sysroot "$sdk" "-Dsysroot=$sdk"
+. "$top/scripts/chart-store.sh"
+"$zig" build lib plugins -Doptimize=fast $store -Dtarget=$target --sysroot "$sdk" "-Dsysroot=$sdk"
 (cd ztk && "$zig" build -Doptimize=fast -Dtarget=$target "-Dversion=$version")
 
 echo "==> $app"

@@ -140,8 +140,10 @@ A build after a change does again only what the change touches.
 
 ## Using a store of charts
 
-Lookout gets free charts from NOAA. A build can get copies of them from a store, with a
-signed list. Give the build of the core all of this:
+A build of your own gets free charts from NOAA. The packages of Lookout get copies of
+them from the store at `charts.beetlebug.org`, with a signed list:
+`scripts/chart-store.sh` has its address and its key. To use a store in your own build,
+give the build of the core all of this:
 
 | Option | What it is |
 |---|---|
