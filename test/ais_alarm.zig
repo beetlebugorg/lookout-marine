@@ -774,7 +774,25 @@ test "a ship in the danger gate stays red when it falls silent" {
     try publishOwnShip(rig.vessels, gap_m + 1_000);
     broker.sleepMs(2_500);
     try waitFor(rig.ov, isOldAndRed);
+    try must(picksHave(rig.ov, "unknown, as its last report is old"), "nobody knows how close an old ship passes");
+    try must(!picksHave(rig.ov, "moves away"), "a red ship never moves away");
     try std.testing.expectEqual(@as(usize, 1), rig.log.count("AIS CPA alarm"));
+}
+
+test "a ship with a course and no speed has no numbers" {
+    var rig = try Rig.init(std.testing.allocator);
+    defer rig.deinit();
+    try rig.start();
+    // It is 3 km to the east and points away. As one that lies still it would pass at 3 km.
+    try publishOwnShip(rig.vessels, 0);
+    try rig.ais.upsert(.{ .mmsi = target_mmsi, .lat = latAt(1_000), .lon = lonAt(3_000), .cog = 90, .ts_ms = broker.wallMs() }, test_source);
+    try waitForColor(&rig, target_mmsi, .target);
+    try waitFor(rig.ov, struct {
+        fn says(ov: *overlay.Store) bool {
+            return picksHave(ov, "unknown, as it sends no speed");
+        }
+    }.says);
+    try must(!picksHave(rig.ov, "TCPA"), "a time that nobody can work out");
 }
 
 test "with no own course no distance is made up, and an alarm that rings stays" {

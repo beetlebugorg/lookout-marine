@@ -2901,11 +2901,12 @@ test ais.target-list-1 {each vessel with what is known, and nothing for what is 
 
 test ais.pass-1 {a ship under way with no course never moves away, and stands above those that do} -body {
     set out {}
-    foreach pass {"no course" "no position" "no own course"} {
+    foreach sort {Passes Time} {
         screen_on phone table [list \
             {id 1 at {} cells {AWAY 899000001 900 45 4 "" "" away ""}} {id 2 at {} cells {SAME 899000002 900 45 4 "" "" steady ""}} \
-            {id 3 at {} cells {"Buoy" 993672001 900 45 "" "" "" "" ""}} [list id 4 at {} cells [list UNKNOWN 899000004 900 45 4 "" "" $pass ""]]]
+            {id 3 at {} cells {"Buoy" 993672001 900 45 "" "" "" "" ""}} {id 4 at {} cells {UNKNOWN 899000004 900 45 4 "" "" unknown ""}}]
         table::open; drive::Settle; after 50 {set ::go 1}; vwait ::go; drive::Settle
+        if {$sort eq "Time"} { drive::click Time; drive::Settle }
         set rows [lsearch -all -inline -regexp [drive::names] {^(AWAY|SAME|Buoy|UNKNOWN)$}]
         lappend out $rows [drive::sees "Pass not known, at 045°, 7.8 kn"] [drive::sees "Moves away, at 045°, 7.8 kn"] [drive::sees "Keeps its distance, at 045°, 7.8 kn"] [drive::sees "At 045°"]
         drive::click Distance; drive::Settle

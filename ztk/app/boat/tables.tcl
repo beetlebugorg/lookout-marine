@@ -31,7 +31,7 @@ namespace eval table {
         CPA {Passes "passes at %s"} TCPA {Time "in %s"}
     }
     # Why a ship passes at no distance, by the words of the plugin (plugins/ais/cpa.zig)
-    variable passes {away "moves away" steady "keeps its distance" "no course" "pass not known" "no position" "pass not known" "no own course" "pass not known"}
+    variable passes {away "moves away" steady "keeps its distance" unknown "pass not known"}
 }
 
 page::define Table table::Page table::Title
@@ -177,7 +177,7 @@ proc table::Known? {columns rows} {
         set pass [lindex $cells $at]
         if {$pass eq "ahead" || [lindex $cells [lsearch -exact $keys state]] eq "alarm"} continue
         lappend places $n
-        if {$pass in {"no course" "no position" "no own course"}} { lappend unknown $row } else { lappend rest $row }
+        if {$pass eq "unknown"} { lappend unknown $row } else { lappend rest $row }
     }
     foreach n $places row [concat $unknown $rest] { lset rows $n $row }
     return $rows

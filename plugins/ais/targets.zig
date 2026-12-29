@@ -64,20 +64,13 @@ pub fn vessel(
     var id_buf: [max_mmsi_text]u8 = undefined;
     const id = std.fmt.bufPrint(&id_buf, "t{d}", .{t.mmsi}) catch return;
 
-    // Only a closing target has a time to closest approach worth reading; a
-    // solution that has already passed is history, not a warning.
-    var cpa_m: ?f64 = null;
-    var tcpa_s: ?f64 = null;
-    // The number of a coast station begins with 00 (ITU-R M.585). It passes nobody.
+    // Only a pass that is ahead has numbers worth reading. One that is over is history,
+    // not a warning. The number of a coast station begins with 00 (ITU-R M.585), and it
+    // passes nobody.
     const ashore = t.mmsi < 10_000_000;
-    if (!ashore) if (sol) |s| {
-        if (s.tcpa_s) |tc| {
-            if (tc >= 0) {
-                cpa_m = s.cpa_m;
-                tcpa_s = tc;
-            }
-        }
-    };
+    const s: ?cpa.Solution = if (ashore or pass != .ahead) null else sol;
+    const cpa_m: ?f64 = if (s) |x| x.cpa_m else null;
+    const tcpa_s: ?f64 = if (s) |x| x.tcpa_s else null;
 
     Targets.upsert(.{
         .id = id,
